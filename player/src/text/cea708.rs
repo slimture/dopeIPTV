@@ -1,15 +1,15 @@
-//! Den digitala textningen i amerikansk och kanadensisk tv (CEA-708). Reglerna för
-//! mottagare står i 47 CFR 79.102.
+//! The digital captions in American and Canadian TV (CEA-708). The rules for
+//! receivers are in 47 CFR 79.102.
 use super::{Align, Line, Lines, Place, Rgba, Style, Text};
 use std::collections::VecDeque;
 
-/// Så mycket får vänta medan en tjänst har bett om en paus.
+/// How much may wait while a service has asked for a pause.
 const MOST_WAITING: usize = 128;
-/// Så många rader och kolumner får ett fönster ha.
+/// How many rows and columns a window may have.
 const ROWS: usize = 16;
 const COLUMNS: usize = 64;
 
-/// Sätter ihop paketen, som ligger utspridda över flera bilder.
+/// Assembles the packets, which are spread over several pictures.
 #[derive(Debug, Default)]
 pub struct Packets {
     data: Vec<u8>,
@@ -18,7 +18,7 @@ pub struct Packets {
     lost: bool,
 }
 
-/// Ett block till en tjänst. `lost`: något före det saknas.
+/// A block for a service. `lost`: something before it is missing.
 pub struct Block<'a> {
     pub service: u8,
     pub data: &'a [u8],
@@ -26,10 +26,10 @@ pub struct Block<'a> {
 }
 
 impl Packets {
-    /// Två bytes till, och om de börjar ett nytt paket.
+    /// Two more bytes, and whether they begin a new packet.
     pub fn take(&mut self, start: bool, bytes: [u8; 2], mut each: impl FnMut(Block)) {
         if start {
-            // Ett paket kan vara kortare än det säger. De block som är hela gäller ändå.
+            // A packet can be shorter than it says. The blocks that are complete still apply.
             self.finish(&mut each);
             self.open = true;
         }
@@ -41,7 +41,7 @@ impl Packets {
         }
     }
 
-    /// Något gick förlorat i strömmen.
+    /// Something was lost in the stream.
     pub fn lost(&mut self) {
         self.data.clear();
         (self.open, self.lost, self.number) = (false, true, None);
@@ -70,7 +70,7 @@ impl Packets {
                 let [more, after @ ..] = rest else { break };
                 (service, rest) = (more & 0x3f, after);
             }
-            // Resten är utfyllnad.
+            // The rest is padding.
             if service == 0 || size == 0 {
                 break;
             }
@@ -85,11 +85,11 @@ impl Packets {
     }
 }
 
-/// Vad som börjar i `data`, och hur långt det är. Inget när det inte är helt.
+/// What begins in `data`, and how long it is. Nothing when it is not complete.
 fn code(data: &[u8]) -> Option<(Code, usize)> {
     let first = *data.first()?;
     let (code, size) = match first {
-        // Den utökade delen: ett tecken till, eller något som får hoppas över.
+        // The extended part: one more character, or something that may be skipped.
         0x10 => {
             let second = *data.get(1)?;
             match second {
@@ -134,7 +134,7 @@ enum Code {
     Nothing,
 }
 
-/// De extra tecknen, G2. Det som saknas blir ett understreck.
+/// The extra characters, G2. What is missing becomes an underscore.
 fn more(byte: u8) -> char {
     match byte {
         0x20 => ' ',
@@ -167,8 +167,8 @@ fn more(byte: u8) -> char {
     }
 }
 
-/// Har tjänsten något att visa? Ett fönster ska ha beskrivits, och sedan ska det
-/// komma bokstäver. `opened` minns fönstret mellan blocken.
+/// Does the service have something to show? A window must have been described, and then
+/// letters must come. `opened` remembers the window between the blocks.
 pub fn speaks(mut data: &[u8], opened: &mut bool) -> bool {
     while let Some((code, size)) = code(data) {
         match code {
@@ -186,21 +186,21 @@ struct Pen {
     size: u8,
     italic: bool,
     underline: bool,
-    /// Färg och täckning: hel, blinkande, halv eller ingen.
+    /// Color and opacity: solid, flashing, half or none.
     front: (u8, u8),
     back: (u8, u8),
 }
 
-/// Vitt på svart. De andra färdiga stilarna skiljer sig bara i typsnitt och bakgrund.
+/// White on black. The other predefined styles differ only in typeface and background.
 const PEN: Pen = Pen { size: 1, italic: false, underline: false, front: (0b10_1010, 0), back: (0, 0) };
 
 #[derive(Debug, Clone)]
 struct Window {
     visible: bool,
     priority: u8,
-    /// Vilken punkt i fönstret som ligger på platsen: 0 uppe till vänster, 8 nere till höger.
+    /// Which point of the window is at the position: 0 top left, 8 bottom right.
     corner: u8,
-    /// Uppifrån och från vänster, i delar av den säkra ytan.
+    /// From the top and from the left, as fractions of the safe area.
     at: (f32, f32),
     rows: usize,
     columns: usize,
@@ -212,23 +212,23 @@ struct Window {
     cells: Vec<Vec<Option<(char, Pen)>>>,
 }
 
-/// En av tjänsterna.
+/// One of the services.
 #[derive(Default)]
 pub struct Service {
     windows: [Option<Window>; 8],
     current: usize,
-    /// Början på en kod som inte är hel, eller det som väntar på att pausen tar slut.
+    /// The beginning of a code that is not complete, or what is waiting for the pause to end.
     waiting: VecDeque<u8>,
     until: Option<i64>,
 }
 
 impl Service {
-    /// När pausen tar slut, om det är en.
+    /// When the pause ends, if there is one.
     pub fn until(&self) -> Option<i64> {
         self.until
     }
 
-    /// Pausen är slut vid `time`. Sant när det som syns kan ha ändrats.
+    /// The pause is over at `time`. True when what is shown may have changed.
     pub fn go_on(&mut self, time: i64) -> bool {
         self.until = None;
         self.run(time)
@@ -239,7 +239,7 @@ impl Service {
             self.waiting.clear();
         }
         self.waiting.extend(block.data);
-        // Det går att ångra pausen, och den är slut när inget mer får plats.
+        // The pause can be undone, and it is over when nothing more fits.
         if self.until.is_some() && (self.waiting.len() > MOST_WAITING || self.is_undone()) {
             self.until = None;
         }
@@ -265,7 +265,7 @@ impl Service {
             at += size;
             match code {
                 Code::Command(0x8d) => {
-                    // Tiondels sekunder. Kommer det en avbrytning senare i blocket är den ingen paus.
+                    // Tenths of a second. If a cancel comes later in the block it is not a pause.
                     let rest = data.split_off(at);
                     let length = i64::from(data[at - 1]) * super::SECOND / 10;
                     self.waiting = rest.into();
@@ -364,7 +364,7 @@ impl Service {
             0x97 => {
                 if let Some(w) = self.window() {
                     let justify = body[2] & 3;
-                    // En ny justering tömmer fönstret.
+                    // A new justification empties the window.
                     if w.justify != justify {
                         w.clear();
                     }
@@ -382,7 +382,7 @@ impl Service {
         self.current = n;
         let (rows, columns) = (usize::from(d[3] & 0xf) + 1, usize::from(d[4] & 0x3f) + 1);
         let (down, across) = (f32::from(d[1] & 0x7f), f32::from(d[2]));
-        // Antingen i procent, eller i ett rutnät på 75 och 210.
+        // Either in percent, or in a grid of 75 and 210.
         let at = if d[1] & 0x80 != 0 { (down / 99.0, across / 99.0) } else { (down / 74.0, across / 209.0) };
         let (window, pen) = (d[5] >> 3 & 7, d[5] & 7);
         let old = self.windows[n].take();
@@ -396,7 +396,7 @@ impl Service {
         w.cells.resize_with(rows, Vec::new);
         w.cells.iter_mut().for_each(|r| r.resize(columns, None));
         (w.row, w.column) = (w.row.min(rows - 1), w.column.min(columns));
-        // De färdiga stilarna. Noll är den första för ett nytt fönster, annars samma som förut.
+        // The predefined styles. Zero is the first one for a new window, otherwise the same as before.
         if new || window > 0 {
             (w.justify, w.wrap) = (if matches!(window, 3 | 6) { 2 } else { 0 }, matches!(window, 4..=6));
         }
@@ -408,7 +408,7 @@ impl Service {
         was || shown
     }
 
-    /// Det som syns nu, i samma rutnät som text-tv.
+    /// What is shown now, in the same grid as teletext.
     pub fn text(&self) -> Option<Text> {
         let mut windows: Vec<&Window> = self.windows.iter().flatten().filter(|w| w.visible).collect();
         windows.sort_by_key(|w| w.priority);
@@ -437,7 +437,7 @@ impl Window {
 
     fn write(&mut self, c: char) {
         if self.column >= self.columns {
-            // Raden är full. Med radbrytning följer det påbörjade ordet med ner.
+            // The row is full. With word wrap the started word moves down too.
             let row = &self.cells[self.row];
             let blank = |cell: &Option<(char, Pen)>| cell.is_none_or(|(c, _)| c == ' ');
             let word = row.iter().rposition(|cell| blank(cell) || cell.is_some_and(|c| c.0 == '-')).map_or(0, |at| at + 1);
@@ -456,8 +456,8 @@ impl Window {
     }
 
     fn lines(&self) -> Vec<Line> {
-        // Text-tv:s 25 rader och 40 kolumner ligger mitt i bilden. Den säkra ytan är
-        // fyra femtedelar av den, och här räknas den om till samma rutor.
+        // The 25 rows and 40 columns of teletext are in the middle of the picture. The safe area is
+        // four fifths of it, and here it is converted to the same cells.
         const HIGH: f32 = 25.0 / 0.94;
         const WIDE: f32 = 40.0 / 0.94 * 4.0 / 3.0;
         const ROW: f32 = 0.8 / 15.0 * HIGH;
@@ -465,7 +465,7 @@ impl Window {
         let top = (0.07 + 0.8 * self.at.0) * HIGH - part(self.corner / 3) * self.rows as f32 * ROW;
         let columns = self.columns as f32;
         let left = 20.0 + (0.8 * self.at.1 - 0.4) * WIDE - part(self.corner % 3) * columns;
-        // Hellre inåt än utanför kanten.
+        // Rather inward than outside the edge.
         let left = left.min(40.0 - columns).max(0.0);
         let line = |(row, cells): (usize, &Vec<Option<(char, Pen)>>)| {
             let seen = |c: &Option<(char, Pen)>| c.is_some_and(|(c, pen)| !matches!(c, ' ' | '\u{a0}') || shade(pen.back).is_some());
@@ -488,14 +488,14 @@ impl Window {
     }
 }
 
-/// Två bitar för varje färg. Standarden räknar två som full styrka, och tre som ännu
-/// starkare: finns ingen trea blir den starkaste den högsta.
+/// Two bits for each color. The standard counts two as full strength, and three as even
+/// stronger: if there is no three, the strongest becomes the highest.
 fn rgb(color: u8) -> [u8; 3] {
     let parts = [color >> 4 & 3, color >> 2 & 3, color & 3];
     parts.map(|p| if parts.contains(&3) { p * 85 } else { [0, 128, 255, 255][usize::from(p)] })
 }
 
-/// Svart är det vanliga, och då är det tittaren som bestämmer hur det ser ut.
+/// Black is the usual color, and then the viewer decides how it looks.
 fn shade((color, cover): (u8, u8)) -> Option<Rgba> {
     let [r, g, b] = rgb(color);
     (color != 0 && cover != 3).then_some([r, g, b, if cover == 2 { 128 } else { 255 }])
@@ -510,7 +510,7 @@ fn style(pen: Pen) -> Style {
         italic: pen.italic,
         underline: pen.underline,
         flash: cover == 1,
-        // Den vanliga storleken är spelarens egen.
+        // The usual size is the player's own.
         size: match pen.size {
             0 => Some(0.042),
             2 => Some(0.073),

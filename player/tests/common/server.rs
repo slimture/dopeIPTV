@@ -1,5 +1,5 @@
-//! En server för tester, som kan bete sig hur illa som helst. Den räknar hur
-//! många förbindelser klienten har öppna samtidigt.
+//! A server for tests, which can behave as badly as you like. It counts how
+//! many connections the client has open at the same time.
 #![allow(dead_code)]
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Har klienten kvar sin ände? Systemet vet det direkt, även om ingen läser.
+/// Does the client still have its end? The system knows at once, even if nobody reads.
 #[cfg(unix)]
 fn is_open(stream: &TcpStream) -> bool {
     use std::ffi::{c_int, c_short};
@@ -21,15 +21,15 @@ fn is_open(stream: &TcpStream) -> bool {
     unsafe extern "C" {
         fn poll(fds: *mut PollFd, count: Count, ms: c_int) -> c_int;
     }
-    // Apple har inget RDHUP. Där sägs det med HUP, om man frågar efter läsbart.
+    // Apple has no RDHUP. There it is said with HUP, if you ask about readable.
     let (ask, gone): (c_short, c_short) = if cfg!(target_vendor = "apple") { (1, 0x10 | 8 | 0x20) } else { (0x2000, -1) };
     let mut fd = PollFd(stream.as_raw_fd(), ask, 0);
-    // SAFETY: en giltig fd och en giltig pekare.
+    // SAFETY: a valid fd and a valid pointer.
     unsafe { poll(&mut fd, 1, 0) };
     fd.2 & gone == 0
 }
 
-/// Windows säger det inte medan något är oläst, men klienten väntar alltid på svar.
+/// Windows does not say it while something is unread, but the client always waits for an answer.
 #[cfg(windows)]
 fn is_open(stream: &TcpStream) -> bool {
     use std::os::windows::io::AsRawSocket;
@@ -41,13 +41,13 @@ fn is_open(stream: &TcpStream) -> bool {
     }
     const READABLE: i16 = 0x100;
     let mut fd = PollFd(stream.as_raw_socket() as usize, READABLE, 0);
-    // SAFETY: en giltig förbindelse och en giltig pekare.
+    // SAFETY: a valid connection and a valid pointer.
     let ready = unsafe { WSAPoll(&mut fd, 1, 0) } != 0;
     !ready || fd.2 & !READABLE == 0 && matches!(stream.peek(&mut [0]), Ok(count) if count > 0)
 }
 
-/// Klientens portar som är öppna på riktigt, enligt systemet: den som har sagt hej
-/// då är inte kvar här, även om det inte har kommit fram till servern än.
+/// The client's ports that are really open, according to the system: one that has said
+/// goodbye is no longer here, even if that has not reached the server yet.
 #[cfg(target_os = "linux")]
 fn client_ports() -> Option<std::collections::HashSet<u16>> {
     let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
@@ -64,9 +64,9 @@ fn client_ports() -> Option<std::collections::HashSet<u16>> {
     None
 }
 
-/// Klientens hej då kan ligga i kö, till exempel medan en tråd skriver, och länge
-/// när datorn är upptagen. Linux vet ändå vad klienten har gjort. Annars räknas de
-/// som är öppna i mer än ett par millisekunder.
+/// The client's goodbye can be queued, for example while a thread is writing, and for long
+/// when the computer is busy. Linux still knows what the client has done. Otherwise those
+/// that are open for more than a couple of milliseconds are counted.
 fn count_open(streams: &[TcpStream]) -> usize {
     if streams.iter().any(is_open)
         && let Some(ports) = client_ports()
@@ -88,9 +88,9 @@ pub struct Request {
     pub path: String,
     pub head: String,
     pub range: Option<(usize, Option<usize>)>,
-    /// Vilken förbindelse i ordningen, från noll.
+    /// Which connection in order, from zero.
     pub connection: usize,
-    /// Vilken fråga i ordningen, från noll.
+    /// Which request in order, from zero.
     pub number: usize,
     pub time: Instant,
 }
@@ -124,12 +124,12 @@ fn read_request(stream: &mut TcpStream) -> Option<String> {
 }
 
 impl Server {
-    /// `handler` svarar på en fråga och säger om förbindelsen får leva kvar.
+    /// `handler` answers a request and says whether the connection may live on.
     pub fn new(handler: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> Self {
         Self::with(false, handler)
     }
 
-    /// Som ett konto som bara tillåter en förbindelse: den andra nekas.
+    /// Like an account that only allows one connection: the second is refused.
     pub fn single(handler: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> Self {
         Self::with(true, handler)
     }
@@ -188,7 +188,7 @@ impl Server {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
-    /// Flest samtidigt öppna, räknat varje gång en ny öppnades.
+    /// The most open at the same time, counted every time a new one was opened.
     pub fn most_open(&self) -> usize {
         self.state.most.load(Ordering::SeqCst)
     }
@@ -205,7 +205,7 @@ impl Server {
         self.state.streams.lock().unwrap().len()
     }
 
-    /// Portarna som någon har ringt från, en för varje förbindelse.
+    /// The ports that someone has connected from, one for each connection.
     pub fn peers(&self) -> Vec<u16> {
         self.state.peers.lock().unwrap().clone()
     }
@@ -215,9 +215,9 @@ impl Server {
     }
 }
 
-/// Räkningen själv: två öppna är två, och en som just har stängts är ingen. Här sägs hej
-/// då som spelaren gör. Att bara släppa förbindelsen räcker inte: startar ett annat prov
-/// ett program just då har det en kopia ett ögonblick, se `tests/arv.rs`.
+/// The counting itself: two open are two, and one that has just been closed is none. Here goodbye
+/// is said as the player does. Just dropping the connection is not enough: if another test starts
+/// a program at that moment, it has a copy for an instant, see `tests/arv.rs`.
 #[test]
 fn rakningen_stammer() {
     let server = Server::new(|r, s| respond(s, "200 OK", "", r.path.as_bytes()));
@@ -244,13 +244,13 @@ impl Drop for Server {
     }
 }
 
-/// Ett helt svar. `extra` är färdiga rader.
+/// A whole response. `extra` is finished header lines.
 pub fn respond(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) -> bool {
     let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}\r\n", body.len());
     stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body)).is_ok()
 }
 
-/// En fil, i delar om klienten ber om det.
+/// A file, in parts if the client asks for it.
 pub fn file(request: &Request, stream: &mut TcpStream, data: &[u8]) -> bool {
     let Some((from, to)) = request.range else { return respond(stream, "200 OK", "Accept-Ranges: bytes\r\n", data) };
     if from >= data.len() {
@@ -261,7 +261,7 @@ pub fn file(request: &Request, stream: &mut TcpStream, data: &[u8]) -> bool {
     respond(stream, "206 Partial Content", &range, &data[from..to])
 }
 
-/// Nollställer förbindelsen i stället för att stänga den snyggt.
+/// Resets the connection instead of closing it cleanly.
 #[cfg(unix)]
 pub fn reset(stream: &TcpStream) {
     use std::ffi::c_int;
@@ -271,11 +271,11 @@ pub fn reset(stream: &TcpStream) {
     unsafe extern "C" {
         fn setsockopt(fd: c_int, level: c_int, name: c_int, value: *const Linger, length: u32) -> c_int;
     }
-    // SAFETY: SOL_SOCKET och SO_LINGER med en giltig struktur.
+    // SAFETY: SOL_SOCKET and SO_LINGER with a valid structure.
     unsafe { setsockopt(stream.as_raw_fd(), 1, 13, &Linger(1, 0), 8) };
 }
 
-/// Nollställer förbindelsen i stället för att stänga den snyggt.
+/// Resets the connection instead of closing it cleanly.
 #[cfg(windows)]
 pub fn reset(stream: &TcpStream) {
     use std::os::windows::io::AsRawSocket;
@@ -285,12 +285,12 @@ pub fn reset(stream: &TcpStream) {
     unsafe extern "system" {
         fn setsockopt(socket: usize, level: i32, name: i32, value: *const Linger, length: i32) -> i32;
     }
-    // SAFETY: SOL_SOCKET och SO_LINGER med en giltig struktur.
+    // SAFETY: SOL_SOCKET and SO_LINGER with a valid structure.
     unsafe { setsockopt(stream.as_raw_socket() as usize, 0xffff, 0x80, &Linger(1, 0), 4) };
 }
 
-/// Skickar `data[from..]` i verklig tid, som en sändning. `now` är var i
-/// sändningen vi är, från noll till ett. Slutar vid `until` eller när klienten går.
+/// Sends `data[from..]` in real time, like a live stream. `now` is where in
+/// the live stream we are, from zero to one. Ends at `until` or when the client leaves.
 pub fn live(stream: &mut TcpStream, data: &[u8], from: usize, until: usize, now: impl Fn() -> f64) -> bool {
     let mut at = from;
     while at < until {

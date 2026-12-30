@@ -1,7 +1,7 @@
-//! Förutsägelse inom bilden (7.11.2) och färg ur luma (7.11.5). En ruta
-//! förutsägs ur punkterna strax ovanför och till vänster om den, som redan är
-//! avkodade. Det standarden läser ur globala variabler kommer här in som
-//! parametrar.
+//! Intra prediction (7.11.2) and chroma from luma (7.11.5). A block is
+//! predicted from the pixels just above it and to its left, which are already
+//! decoded. What the standard reads from global variables comes in here as
+//! parameters.
 use super::consts::{
     ANGLE_STEP, D67_PRED, DC_PRED, INTRA_FILTER_SCALE_BITS, INTRA_FRAME, MAX_ANGLE_DELTA, MI_SIZE, PAETH_PRED,
     SMOOTH_H_PRED, SMOOTH_PRED, SMOOTH_V_PRED, V_PRED,
@@ -17,62 +17,62 @@ use super::types::{Mi, MiView};
 #[cfg(target_arch = "x86_64")]
 #[path = "intra_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/intra_sse.rs"));
 }
 
-/// Det 7.11.2 läser utöver sina indata. Gäller ett plan i ett block.
+/// What 7.11.2 reads besides its inputs. Applies to one plane in one block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntraParams {
-    /// 0 är luma, 1 och 2 färgplanen.
+    /// 0 is luma, 1 and 2 the chroma planes.
     pub plane: u8,
-    /// subsampling_x och subsampling_y, 0 eller 1. Läses bara för färgplanen.
+    /// subsampling_x and subsampling_y, 0 or 1. Read only for the chroma planes.
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// BitDepth: 8 med `u8`, annars 10 eller 12.
+    /// BitDepth: 8 with `u8`, otherwise 10 or 12.
     pub bit_depth: u8,
-    /// MiCols och MiRows för hela bilden.
+    /// MiCols and MiRows for the whole picture.
     pub mi_cols: usize,
     pub mi_rows: usize,
     pub enable_intra_edge_filter: bool,
-    /// AngleDeltaY för luma och AngleDeltaUV för färgplanen, -3 till 3.
+    /// AngleDeltaY for luma and AngleDeltaUV for the chroma planes, -3 to 3.
     pub angle_delta: i8,
-    /// use_filter_intra. Gäller bara luma.
+    /// use_filter_intra. Applies only to luma.
     pub use_filter_intra: bool,
-    /// filter_intra_mode, 0 till 4.
+    /// filter_intra_mode, 0 to 4.
     pub filter_intra_mode: u8,
-    /// Svaret från `filter_type` (7.11.2.8). Läses bara för sneda vinklar när
-    /// kantfiltret är på.
+    /// The answer from `filter_type` (7.11.2.8). Read only for slanted angles when
+    /// the edge filter is on.
     pub filter_type: bool,
 }
 
-/// Det 7.11.5 läser utöver sina indata.
+/// What 7.11.5 reads besides its inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CflParams {
-    /// CflAlphaU för plan 1 och CflAlphaV för plan 2, -16 till 16.
+    /// CflAlphaU for plane 1 and CflAlphaV for plane 2, -16 to 16.
     pub alpha: i8,
-    /// MaxLumaW och MaxLumaH: så långt är luma förutsagd i blocket.
+    /// MaxLumaW and MaxLumaH: luma is predicted this far in the block.
     pub max_luma_w: usize,
     pub max_luma_h: usize,
-    /// subsampling_x och subsampling_y, 0 eller 1.
+    /// subsampling_x and subsampling_y, 0 or 1.
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// BitDepth: 8 med `u8`, annars 10 eller 12.
+    /// BitDepth: 8 with `u8`, otherwise 10 or 12.
     pub bit_depth: u8,
 }
 
-/// Kanterna ligger i fält där plats `EDGE_PAD + i` är standardens
-/// AboveRow[ i ] eller LeftCol[ i ]. Före 0 behövs hörnet (-1) och efter
-/// uppsampling även -2. Efter 0 behövs högst bredden plus höjden.
+/// The edges lie in arrays where position `EDGE_PAD + i` is the standard's
+/// AboveRow[ i ] or LeftCol[ i ]. Before 0 the corner (-1) is needed, and after
+/// upsampling also -2. From 0 on, at most the width plus the height is needed.
 const EDGE_PAD: usize = 2;
 const EDGE_LEN: usize = EDGE_PAD + 2 * 64;
 type Edge<P> = [P; EDGE_LEN];
 
-/// Rutan som förutsägs, och det som räknas ut en gång för den.
+/// The block being predicted, and what is computed once for it.
 struct Block<'a, P> {
-    /// Raden ovanför rutan, i planets hela bredd från `over_x`.
+    /// The row above the block, over the full width of the plane from `over_x`.
     over: &'a [P],
     over_x: usize,
     x: usize,
@@ -85,24 +85,24 @@ struct Block<'a, P> {
     have_above: bool,
     have_above_rt: bool,
     have_below_lft: bool,
-    /// maxX och maxY: de sista punkterna i bilden.
+    /// maxX and maxY: the last pixels in the picture.
     max_x: usize,
     max_y: usize,
     /// 1 << ( BitDepth - 1 ).
     mid: i32,
-    /// Det största en punkt kan vara (Clip1).
+    /// The largest a pixel can be (Clip1).
     max: i32,
 }
 
 impl<P: Pixel> Block<'_, P> {
-    /// Punkten i kolumnen x på raden ovanför.
+    /// The pixel in column x on the row above.
     #[inline(always)]
     fn over(&self, x: usize) -> P {
         self.over[x - self.over_x]
     }
 }
 
-/// Bitdjupet som räkningen görs med. En byte rymmer bara åtta bitar.
+/// The bit depth the computation uses. A byte holds only eight bits.
 fn bit_depth_for<P: Pixel>(bit_depth: u8) -> u32 {
     if P::BYTES == 1 { 8 } else { u32::from(bit_depth).clamp(8, 12) }
 }
@@ -113,20 +113,20 @@ fn round2_signed(value: i32, bits: i32) -> i32 {
     if value >= 0 { (value + half) >> bits } else { -((half - value) >> bits) }
 }
 
-/// 7.11.2. Förutsäger rutan med hörnet (x, y) och sidorna `1 << log2_w` och
-/// `1 << log2_h` ur punkterna ovanför och till vänster om den i samma plan.
+/// 7.11.2. Predicts the block with its corner at (x, y) and the sides `1 << log2_w` and
+/// `1 << log2_h` from the pixels above it and to its left in the same plane.
 ///
-/// `mode` är DC_PRED till PAETH_PRED. För färg ur luma ges DC_PRED, och sedan
-/// anropas `predict_chroma_from_luma`. Flaggorna är de som syntaxen räknar ut
-/// i transform_block och compute_prediction (5.11.33 till 5.11.35).
+/// `mode` is DC_PRED to PAETH_PRED. For chroma from luma, DC_PRED is given, and then
+/// `predict_chroma_from_luma` is called. The flags are the ones the syntax computes
+/// in transform_block and compute_prediction (5.11.33 to 5.11.35).
 ///
-/// `top` är raden närmast ovanför rutan och kolumnen den börjar vid, när den
-/// i `frame` redan kan ha ändrats av filtren.
+/// `top` is the row just above the block and the column it starts at, when the one
+/// in `frame` may already have been changed by the filters.
 ///
-/// Förutsättningar: sidorna är 4 till 64 punkter, rutan ryms i planet och
-/// börjar inom bilden (x <= maxX och y <= maxY), och punkterna som flaggorna
-/// lovar är avkodade. Med andra värden skrivs inget alls eller fel bild, men
-/// inget läses eller skrivs utanför planet.
+/// Preconditions: the sides are 4 to 64 pixels, the block fits in the plane and
+/// starts inside the picture (x <= maxX and y <= maxY), and the pixels the flags
+/// promise are decoded. With other values nothing at all or a wrong picture is written, but
+/// nothing is read or written outside the plane.
 #[allow(clippy::too_many_arguments)]
 pub fn predict_intra<P: Pixel>(
     frame: &mut PlaneMut<P>,
@@ -145,7 +145,7 @@ pub fn predict_intra<P: Pixel>(
     predict_intra_at(cpu::level(), frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p);
 }
 
-/// `predict_intra` på en bestämd väg.
+/// `predict_intra` on a given path.
 #[allow(clippy::too_many_arguments)]
 fn predict_intra_at<P: Pixel>(
     level: Level,
@@ -163,13 +163,13 @@ fn predict_intra_at<P: Pixel>(
     p: &IntraParams,
 ) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(level, k => return unsafe { k::predict_intra(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p) });
     let _ = level;
     predict_intra_plain(frame, x, y, have_left, have_above, have_above_rt, have_below_lft, mode, log2_w, log2_h, top, p);
 }
 
-/// `predict_intra` för alla processorer.
+/// `predict_intra` for all processors.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn predict_intra_plain<P: Pixel>(
@@ -211,7 +211,7 @@ fn predict_intra_plain<P: Pixel>(
         h,
         log2_w,
         log2_h,
-        // En kant som inte kan finnas läses inte, vad anroparen än säger.
+        // An edge that cannot exist is not read, whatever the caller says.
         have_left: have_left && x > 0,
         have_above,
         have_above_rt,
@@ -253,7 +253,7 @@ fn predict_intra_plain<P: Pixel>(
     }
 }
 
-/// AboveRow[ -1 ] i 7.11.2, som också är LeftCol[ -1 ].
+/// AboveRow[ -1 ] in 7.11.2, which is also LeftCol[ -1 ].
 #[inline(always)]
 fn corner<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>) -> P {
     match (b.have_above, b.have_left) {
@@ -264,7 +264,7 @@ fn corner<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>) -> P {
     }
 }
 
-/// AboveRow[ 0..n-1 ] i 7.11.2.
+/// AboveRow[ 0..n-1 ] in 7.11.2.
 #[inline(always)]
 fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut Edge<P>) {
     let dst = &mut edge[EDGE_PAD..EDGE_PAD + n];
@@ -273,7 +273,7 @@ fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut 
         return;
     }
     let limit = b.max_x.min(b.x + if b.have_above_rt { 2 * b.w } else { b.w } - 1);
-    // Gränsen ligger före rutan bara om anroparen har gett en ruta utanför bilden.
+    // The limit lies before the block only if the caller has given a block outside the picture.
     let real = if limit >= b.x { (limit - b.x + 1).min(n) } else { 0 };
     dst[..real].copy_from_slice(&b.over[b.x - b.over_x..][..real]);
     if real < n {
@@ -281,7 +281,7 @@ fn load_above<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut 
     }
 }
 
-/// LeftCol[ 0..n-1 ] i 7.11.2.
+/// LeftCol[ 0..n-1 ] in 7.11.2.
 #[inline(always)]
 fn load_left<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut Edge<P>) {
     let dst = &mut edge[EDGE_PAD..EDGE_PAD + n];
@@ -299,7 +299,7 @@ fn load_left<P: Pixel>(frame: &PlaneMut<P>, b: &Block<P>, n: usize, edge: &mut E
     }
 }
 
-/// 7.11.2.5: medelvärdet av de kanter som finns.
+/// 7.11.2.5: the average of the edges that exist.
 #[inline(always)]
 fn dc<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, above: &mut Edge<P>, left: &mut Edge<P>) {
     let (w, h) = (b.w, b.h);
@@ -321,7 +321,7 @@ fn dc<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, above: &mut Edge<P>, left
     frame.fill(b.x, b.y, w, h, P::from_i32(value));
 }
 
-/// smWeights i 7.11.2.6 för en sida om `1 << log2` punkter.
+/// smWeights in 7.11.2.6 for a side of `1 << log2` pixels.
 fn sm_weights(log2: usize) -> &'static [u8] {
     match log2 {
         2 => &SM_WEIGHTS_TX_4X4,
@@ -332,7 +332,7 @@ fn sm_weights(log2: usize) -> &'static [u8] {
     }
 }
 
-/// 7.11.2.6. `above` och `left` är kanterna från plats 0, så långa som rutan.
+/// 7.11.2.6. `above` and `left` are the edges from position 0, as long as the block.
 #[inline(always)]
 fn smooth<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, mode: u8, above: &[P], left: &[P]) {
     let (weights_x, weights_y) = (sm_weights(b.log2_w), sm_weights(b.log2_h));
@@ -349,7 +349,7 @@ fn smooth<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, mode: u8, above: &[P]
     }
 }
 
-/// En rad av SMOOTH_PRED.
+/// One row of SMOOTH_PRED.
 #[inline(always)]
 fn smooth_row<P: Pixel>(
     dst: &mut [P],
@@ -368,7 +368,7 @@ fn smooth_row<P: Pixel>(
     }
 }
 
-/// En rad av SMOOTH_V_PRED.
+/// One row of SMOOTH_V_PRED.
 #[inline(always)]
 fn smooth_v_row<P: Pixel>(dst: &mut [P], above: &[P], weight_y: i32, bottom_left: i32) {
     let fixed = (256 - weight_y) * bottom_left + 128;
@@ -377,7 +377,7 @@ fn smooth_v_row<P: Pixel>(dst: &mut [P], above: &[P], weight_y: i32, bottom_left
     }
 }
 
-/// En rad av SMOOTH_H_PRED.
+/// One row of SMOOTH_H_PRED.
 #[inline(always)]
 fn smooth_h_row<P: Pixel>(dst: &mut [P], weights_x: &[u8], left: i32, top_right: i32) {
     for (dst, &weight_x) in dst.iter_mut().zip(weights_x) {
@@ -386,8 +386,8 @@ fn smooth_h_row<P: Pixel>(dst: &mut [P], weights_x: &[u8], left: i32, top_right:
     }
 }
 
-/// En rad av 7.11.2.2 (PAETH_PRED): den av de tre grannarna som ligger
-/// närmast vänster plus ovan minus hörnet.
+/// One row of 7.11.2.2 (PAETH_PRED): the one of the three neighbors that is
+/// closest to left plus above minus the corner.
 #[inline(always)]
 fn paeth_row<P: Pixel>(dst: &mut [P], above: &[P], left: P, top_left: P) {
     let (l, tl) = (left.to_i32(), top_left.to_i32());
@@ -405,12 +405,12 @@ fn paeth_row<P: Pixel>(dst: &mut [P], above: &[P], left: P, top_left: P) {
     }
 }
 
-/// 7.11.2.3: rutor om 4 gånger 2 punkter, var och en filtrerad ur sju grannar
-/// som delvis är rutorna före. `above` ska ha hörnet på plats.
+/// 7.11.2.3: blocks of 4 by 2 pixels, each filtered from seven neighbors
+/// that are partly the blocks before it. `above` must have the corner in place.
 #[inline(always)]
 fn recursive<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, taps: &[[i8; 7]; 8], above: &Edge<P>, left: &Edge<P>) {
     let (w, h) = (b.w, b.h);
-    // Raden ovanför bandet, med punkten snett upp till vänster först.
+    // The row above the band, with the pixel diagonally up to the left first.
     let mut prev = [0i32; 65];
     for (prev, above) in prev[..=w].iter_mut().zip(&above[EDGE_PAD - 1..]) {
         *prev = above.to_i32();
@@ -436,7 +436,7 @@ fn recursive<P: Pixel>(frame: &mut PlaneMut<P>, b: &Block<P>, taps: &[[i8; 7]; 8
     }
 }
 
-/// 7.11.2.9: hur hårt kanten filtreras, 0 till 3.
+/// 7.11.2.9: how strongly the edge is filtered, 0 to 3.
 fn edge_filter_strength(w: usize, h: usize, filter_type: bool, delta: i32) -> usize {
     let d = delta.abs();
     let blk_wh = w + h;
@@ -495,7 +495,7 @@ fn edge_filter_strength(w: usize, h: usize, filter_type: bool, delta: i32) -> us
     strength
 }
 
-/// 7.11.2.10: om kanten ska göras dubbelt så tät.
+/// 7.11.2.10: whether the edge is to be made twice as dense.
 fn use_upsample(w: usize, h: usize, filter_type: bool, delta: i32) -> bool {
     let d = delta.abs();
     if d <= 0 || d >= 40 {
@@ -507,8 +507,8 @@ fn use_upsample(w: usize, h: usize, filter_type: bool, delta: i32) -> bool {
     }
 }
 
-/// 7.11.2.12. `edge` är standardens edge[ 0..sz-1 ]: hörnet och kanten efter
-/// det. Hörnet läses men ändras inte.
+/// 7.11.2.12. `edge` is the standard's edge[ 0..sz-1 ]: the corner and the edge after
+/// it. The corner is read but not changed.
 #[inline(always)]
 fn edge_filter<P: Pixel>(edge: &mut [P], strength: usize) {
     let (Some(kernel), Some(last)) = (INTRA_EDGE_KERNEL.get(strength.wrapping_sub(1)), edge.len().checked_sub(1))
@@ -516,7 +516,7 @@ fn edge_filter<P: Pixel>(edge: &mut [P], strength: usize) {
         return;
     };
     let kernel = kernel.map(i32::from);
-    // De två punkterna före den som filtreras, så som de var före filtret.
+    // The two pixels before the one being filtered, as they were before the filter.
     let mut before = [edge[0].to_i32(); 2];
     for i in 1..=last {
         let here = edge[i].to_i32();
@@ -528,9 +528,9 @@ fn edge_filter<P: Pixel>(edge: &mut [P], strength: usize) {
     }
 }
 
-/// 7.11.2.11. In gäller platserna -1 till num_px - 1 i `edge`, ut -2 till
-/// 2 * num_px - 2. Standarden väljer bara uppsampling när bredden plus höjden
-/// är högst 16, så `num_px` är aldrig mer än så.
+/// 7.11.2.11. The input is positions -1 to num_px - 1 in `edge`, the output -2 to
+/// 2 * num_px - 2. The standard only chooses upsampling when the width plus the height
+/// is at most 16, so `num_px` is never more than that.
 #[inline(always)]
 fn edge_upsample<P: Pixel>(edge: &mut Edge<P>, num_px: usize, max: i32) {
     let num_px = num_px.min(16);
@@ -548,9 +548,9 @@ fn edge_upsample<P: Pixel>(edge: &mut Edge<P>, num_px: usize, max: i32) {
     }
 }
 
-/// En rad längs en kant: varje punkt ligger mellan två grannar i kanten, med
-/// vikten `shift` av 32 på den senare. Med `up` är kanten uppsamplad och
-/// varannan punkt i den hoppas över.
+/// One row along an edge: every pixel lies between two neighbors in the edge, with
+/// the weight `shift` out of 32 on the later one. With `up` the edge is upsampled and
+/// every other pixel in it is skipped.
 #[inline(always)]
 fn dir_row<P: Pixel>(dst: &mut [P], edge: &[P], shift: i32, up: usize) {
     let blend = |a: P, b: P| P::from_i32((a.to_i32() * (32 - shift) + b.to_i32() * shift + 16) >> 5);
@@ -565,12 +565,12 @@ fn dir_row<P: Pixel>(dst: &mut [P], edge: &[P], shift: i32, up: usize) {
     }
 }
 
-/// En rad tvärs över en kant: varje kolumn har sin egen plats `base` i
-/// kanten, räknad från `offset`, och sin egen vikt.
+/// One row across an edge: every column has its own position `base` in
+/// the edge, counted from `offset`, and its own weight.
 #[inline(always)]
 fn dir_gather<P: Pixel>(dst: &mut [P], edge: &[P], base: &[i16], shift: &[u8], offset: i32) {
     for ((dst, &base), &shift) in dst.iter_mut().zip(base).zip(shift) {
-        // Platsen finns alltid enligt standardens geometri (se testerna).
+        // The position always exists according to the standard's geometry (see the tests).
         let at = usize::try_from(i32::from(base) + offset).ok();
         let Some(pair) = at.and_then(|at| edge.get(at..at + 2)) else {
             continue;
@@ -580,8 +580,8 @@ fn dir_gather<P: Pixel>(dst: &mut [P], edge: &[P], base: &[i16], shift: &[u8], o
     }
 }
 
-/// 7.11.2.4: förutsägelse längs en vinkel. `p_angle` är pAngle, 36 till 212
-/// grader: under 90 pekar den upp till höger, över 180 ned till vänster.
+/// 7.11.2.4: prediction along an angle. `p_angle` is pAngle, 36 to 212
+/// degrees: below 90 it points up to the right, above 180 down to the left.
 #[inline(always)]
 fn directional<P: Pixel>(
     frame: &mut PlaneMut<P>,
@@ -608,8 +608,8 @@ fn directional<P: Pixel>(
         return;
     }
 
-    // Under 90 grader läses bara kanten ovanför och över 180 bara den till
-    // vänster. Den andra kanten ändrar inget i rutan och görs inte i ordning.
+    // Below 90 degrees only the edge above is read, and above 180 only the one to
+    // the left. The other edge changes nothing in the block and is not prepared.
     let (use_above, use_left) = (p_angle < 180, p_angle > 90);
     let num_above = if p_angle < 90 { w + h } else { w };
     let num_left = if p_angle > 180 { w + h } else { h };
@@ -626,7 +626,7 @@ fn directional<P: Pixel>(
     let (mut upsample_above, mut upsample_left) = (0, 0);
     if enable_intra_edge_filter {
         if use_above && use_left && w + h >= 24 {
-            // 7.11.2.7: hörnet jämnas ut mot sina två grannar.
+            // 7.11.2.7: the corner is smoothed toward its two neighbors.
             let sum = left[EDGE_PAD].to_i32() * 5 + top_left.to_i32() * 6 + above[EDGE_PAD].to_i32() * 5;
             let smoothed = P::from_i32((sum + 8) >> 4);
             above[EDGE_PAD - 1] = smoothed;
@@ -656,10 +656,10 @@ fn directional<P: Pixel>(
         }
     }
 
-    // Vinkeln är en av dem standarden tillåter, så platsen finns i tabellen.
+    // The angle is one of those the standard allows, so the position exists in the table.
     let derivative = |angle: i32| i32::from(DR_INTRA_DERIVATIVE[angle as usize]);
-    // Plats och vikt i vänsterkanten för varje kolumn, på rutans första rad.
-    // Varje rad längre ned ligger ett steg längre fram i kanten.
+    // Position and weight in the left edge for every column, on the first row of the block.
+    // Every row further down lies one step further along the edge.
     let mut left_base = [0i16; 64];
     let mut left_shift = [0u8; 64];
 
@@ -672,7 +672,7 @@ fn directional<P: Pixel>(
             let idx = (i + 1) * dx;
             let base = idx >> (6 - up);
             let shift = (((idx << up) >> 1) & 0x1F) as i32;
-            // Så många punkter ligger före kantens slut. Resten får kantens sista punkt.
+            // This many pixels lie before the end of the edge. The rest get the last pixel of the edge.
             let inside = if base < max_base_x { ((max_base_x - base + up) >> up).min(w) } else { 0 };
             let dst = frame.row_mut(b.x, b.y + i, w);
             if inside > 0 {
@@ -702,13 +702,13 @@ fn directional<P: Pixel>(
             *shift = (((idx << up_left) >> 1) & 0x1F) as u8;
         }
         for i in 0..h {
-            // idx för kolumn 0. Varje kolumn längre till höger ligger ett steg
-            // längre fram i kanten ovanför, med samma vikt.
+            // idx for column 0. Every column further to the right lies one step
+            // further along the edge above, with the same weight.
             let idx = -(i as i32 + 1) * dx;
             let base = idx >> (6 - up_above);
             let shift = ((idx << up_above) >> 1) & 0x1F;
-            // Kolumnerna före `split` pekar till vänster om kanten ovanför
-            // (base < -(1 << upsampleAbove)) och tas ur vänsterkanten.
+            // The columns before `split` point to the left of the edge above
+            // (base < -(1 << upsampleAbove)) and are taken from the left edge.
             let split = ((-1 - base) >> up_above).clamp(0, w as i32) as usize;
             let dst = frame.row_mut(b.x, b.y + i, w);
             let offset = (EDGE_PAD + (i << up_left)) as i32;
@@ -721,7 +721,7 @@ fn directional<P: Pixel>(
     }
 }
 
-/// is_smooth i 7.11.2.8: blocket förutsäger planet med ett av de mjuka lägena.
+/// is_smooth in 7.11.2.8: the block predicts the plane with one of the smooth modes.
 pub fn is_smooth(mi: &Mi, plane: u8) -> bool {
     let mode = if plane == 0 {
         mi.y_mode
@@ -733,17 +733,17 @@ pub fn is_smooth(mi: &Mi, plane: u8) -> bool {
     matches!(mode, SMOOTH_PRED | SMOOTH_V_PRED | SMOOTH_H_PRED)
 }
 
-/// 7.11.2.8 (get_filter_type): om blocket ovanför eller det till vänster är
-/// mjukt. Svaret gäller ett plan i ett block och ges till `IntraParams`.
+/// 7.11.2.8 (get_filter_type): whether the block above or the one to the left is
+/// smooth. The answer applies to one plane in one block and is given to `IntraParams`.
 ///
-/// `mi_row` och `mi_col` är blockets MiRow och MiCol. `avail_u` och `avail_l`
-/// är AvailU och AvailL för luma, AvailUChroma och AvailLChroma för färgplanen.
+/// `mi_row` and `mi_col` are the block's MiRow and MiCol. `avail_u` and `avail_l`
+/// are AvailU and AvailL for luma, AvailUChroma and AvailLChroma for the chroma planes.
 ///
-/// Grannarna är rutorna (MiRow - 1, MiCol) och (MiRow, MiCol - 1). I ett
-/// förminskat färgplan delar två rutor på samma punkter, och då läses den av
-/// dem som bär färgen, den udda: ovanför blir raden MiRow - 2 när MiRow är
-/// udda och kolumnen MiCol + 1 när MiCol är jämn, till vänster kolumnen
-/// MiCol - 2 när MiCol är udda och raden MiRow + 1 när MiRow är jämn.
+/// The neighbors are the blocks (MiRow - 1, MiCol) and (MiRow, MiCol - 1). In a
+/// subsampled chroma plane two blocks share the same pixels, and then the one of
+/// them that carries the chroma is read, the odd one: above, the row becomes MiRow - 2 when
+/// MiRow is odd and the column MiCol + 1 when MiCol is even; to the left, the column becomes
+/// MiCol - 2 when MiCol is odd and the row MiRow + 1 when MiRow is even.
 #[allow(clippy::too_many_arguments)]
 pub fn filter_type(
     mi: MiView,
@@ -773,14 +773,14 @@ pub fn filter_type(
     above || left
 }
 
-/// 7.11.5. Lägger lumas avvikelse från sitt medelvärde, gånger alpha, på
-/// färgrutan med hörnet (start_x, start_y) och sidorna `1 << log2_w` och
-/// `1 << log2_h`. I rutan ska DC-förutsägelsen redan ligga (`predict_intra`
-/// med DC_PRED), och `luma` är samma bilds luma, förutsagd och återskapad
-/// fram till MaxLumaW och MaxLumaH.
+/// 7.11.5. Adds luma's deviation from its average, times alpha, to the
+/// chroma block with its corner at (start_x, start_y) and the sides `1 << log2_w` and
+/// `1 << log2_h`. The block must already hold the DC prediction (`predict_intra`
+/// with DC_PRED), and `luma` is the same picture's luma, predicted and reconstructed
+/// up to MaxLumaW and MaxLumaH.
 ///
-/// Förutsättningar: sidorna är 4 till 64 punkter (standarden tillåter högst
-/// 32 här) och rutan ryms i färgplanet. Annars skrivs inget.
+/// Preconditions: the sides are 4 to 64 pixels (the standard allows at most
+/// 32 here) and the block fits in the chroma plane. Otherwise nothing is written.
 pub fn predict_chroma_from_luma<P: Pixel>(
     luma: PlaneRef<P>,
     chroma: &mut PlaneMut<P>,
@@ -793,7 +793,7 @@ pub fn predict_chroma_from_luma<P: Pixel>(
     predict_chroma_from_luma_at(cpu::level(), luma, chroma, start_x, start_y, log2_w, log2_h, p);
 }
 
-/// `predict_chroma_from_luma` på en bestämd väg.
+/// `predict_chroma_from_luma` on a given path.
 #[allow(clippy::too_many_arguments)]
 fn predict_chroma_from_luma_at<P: Pixel>(
     level: Level,
@@ -806,13 +806,13 @@ fn predict_chroma_from_luma_at<P: Pixel>(
     p: &CflParams,
 ) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(level, k => return unsafe { k::predict_chroma_from_luma(luma, chroma, start_x, start_y, log2_w, log2_h, p) });
     let _ = level;
     predict_chroma_from_luma_plain(luma, chroma, start_x, start_y, log2_w, log2_h, p);
 }
 
-/// `predict_chroma_from_luma` för alla processorer.
+/// `predict_chroma_from_luma` for all processors.
 #[inline(always)]
 fn predict_chroma_from_luma_plain<P: Pixel>(
     luma: PlaneRef<P>,
@@ -826,7 +826,7 @@ fn predict_chroma_from_luma_plain<P: Pixel>(
     if !(2..=6).contains(&log2_w) || !(2..=6).contains(&log2_h) {
         return;
     }
-    // Arbetsminnet för L ligger på stacken och är så stort som rutan kräver.
+    // The working memory for L is on the stack and is as large as the block requires.
     match log2_w + log2_h {
         4 => cfl::<P, 16>(luma, chroma, start_x, start_y, log2_w, log2_h, p),
         5 | 6 => cfl::<P, 64>(luma, chroma, start_x, start_y, log2_w, log2_h, p),
@@ -836,7 +836,7 @@ fn predict_chroma_from_luma_plain<P: Pixel>(
     }
 }
 
-/// Min( c << sub, limit ) utan att c << sub behöver rymmas.
+/// Min( c << sub, limit ) without c << sub having to fit.
 fn luma_position(c: usize, sub: usize, limit: usize) -> usize {
     if c > limit >> sub { limit } else { c << sub }
 }
@@ -860,15 +860,15 @@ fn cfl<P: Pixel, const N: usize>(
     if luma.width() <= sub_x || luma.height() <= sub_y {
         return;
     }
-    // Den sista lumapunkten som räknas, i varje led. Standardens gräns är
-    // MaxLuma; planets egen kant gäller bara om anroparen har gett för mycket.
+    // The last luma pixel that counts, in each direction. The standard's limit is
+    // MaxLuma; the plane's own edge matters only if the caller has given too much.
     let limit_x = p.max_luma_w.saturating_sub(1 << sub_x).min(luma.width() - 1 - sub_x);
     let limit_y = p.max_luma_h.saturating_sub(1 << sub_y).min(luma.height() - 1 - sub_y);
-    // Så många kolumner ligger före gränsen. Resten får värdet vid gränsen.
+    // This many columns lie before the limit. The rest get the value at the limit.
     let inside = ((limit_x >> sub_x) + 1).saturating_sub(start_x).min(w);
 
-    // L: luma i färgplanets upplösning med tre bitar efter kommat. Värdena är
-    // högst 8 * 4095.
+    // L: luma at the resolution of the chroma plane with three fractional bits. The values are
+    // at most 8 * 4095.
     let mut l = [0u16; N];
     let mut sum = 0i32;
     for (i, row) in l.chunks_exact_mut(w).take(h).enumerate() {
@@ -896,8 +896,8 @@ fn cfl<P: Pixel, const N: usize>(
     }
 }
 
-/// En rad av L i 7.11.5 ur en eller två lumarader: summan av de lumapunkter
-/// som hör till varje färgpunkt, skalad så att en ensam punkt blir gånger 8.
+/// One row of L in 7.11.5 from one or two luma rows: the sum of the luma pixels
+/// that belong to each chroma pixel, scaled so that a single pixel becomes times 8.
 #[inline(always)]
 fn cfl_luma_row<P: Pixel>(dst: &mut [u16], row0: &[P], row1: &[P], sub_x: usize, sub_y: usize) {
     match (sub_x, sub_y) {
@@ -924,7 +924,7 @@ fn cfl_luma_row<P: Pixel>(dst: &mut [u16], row0: &[P], row1: &[P], sub_x: usize,
     }
 }
 
-/// En rad av 7.11.5: DC-förutsägelsen i `dst` plus lumas avvikelse gånger alpha.
+/// One row of 7.11.5: the DC prediction in `dst` plus luma's deviation times alpha.
 #[inline(always)]
 fn cfl_apply_row<P: Pixel>(dst: &mut [P], l: &[u16], alpha: i32, luma_avg: i32, max: i32) {
     for (dst, &l) in dst.iter_mut().zip(l) {
@@ -938,7 +938,7 @@ mod tests {
     use super::super::consts::{D113_PRED, D135_PRED, D157_PRED, D203_PRED, D45_PRED, H_PRED, LAST_FRAME};
     use super::*;
 
-    /// Slumptal som blir likadana varje gång.
+    /// Random numbers that are the same every time.
     struct Rng(u64);
 
     impl Rng {
@@ -958,8 +958,8 @@ mod tests {
         }
     }
 
-    /// Ett plan med vanliga tal, så som standarden skriver det: `at(y, x)` är
-    /// CurrFrame[ plane ][ y ][ x ]. Att läsa utanför är ett fel.
+    /// A plane with ordinary numbers, the way the standard writes it: `at(y, x)` is
+    /// CurrFrame[ plane ][ y ][ x ]. Reading outside is an error.
     #[derive(Clone, PartialEq, Debug)]
     struct Image {
         width: usize,
@@ -991,8 +991,8 @@ mod tests {
 
     const GUARD: i32 = 0xA5;
 
-    /// En bild som ett plan med punkter av sorten `P`. Raderna är längre än
-    /// bilden är bred, och det som ligger emellan ska vara orört efteråt.
+    /// A picture as a plane with pixels of the type `P`. The rows are longer than
+    /// the picture is wide, and what lies in between must be untouched afterwards.
     struct Pixels<P: Pixel> {
         data: Vec<P>,
         stride: usize,
@@ -1030,7 +1030,7 @@ mod tests {
         }
     }
 
-    /// Ett anrop av `predict_intra`.
+    /// One call of `predict_intra`.
     #[derive(Clone, Copy, Debug)]
     struct Case {
         x: usize,
@@ -1080,10 +1080,10 @@ mod tests {
         pixels.image()
     }
 
-    /// Standardens text för 7.11.2 och 7.11.5 rakt av: en punkt i taget, med
-    /// textens egna namn och mellanled och utan genvägar. Värden som texten
-    /// inte har gett går inte att läsa, så att en läsning som texten inte
-    /// täcker märks.
+    /// The standard's text for 7.11.2 and 7.11.5 taken literally: one pixel at a time, with
+    /// the text's own names and intermediate steps and without shortcuts. Values that the text
+    /// has not given cannot be read, so that a read the text does not
+    /// cover is noticed.
     mod texten {
         use super::super::super::tables::{
             DR_INTRA_DERIVATIVE, INTRA_FILTER_TAPS, MODE_TO_ANGLE, SM_WEIGHTS_TX_4X4, SM_WEIGHTS_TX_8X8,
@@ -1127,7 +1127,7 @@ mod tests {
 
         const LINE_PAD: i32 = 8;
 
-        /// AboveRow eller LeftCol.
+        /// AboveRow or LeftCol.
         struct Line([Option<i32>; 300]);
 
         impl Line {
@@ -1139,7 +1139,7 @@ mod tests {
                 self.0[(i + LINE_PAD) as usize] = Some(value);
             }
 
-            /// Bara platserna `from` till och med `to` har värden efteråt.
+            /// Only positions `from` through `to` have values afterwards.
             fn keep(&mut self, from: i32, to: i32) {
                 for (at, value) in self.0.iter_mut().enumerate() {
                     if at as i32 - LINE_PAD < from || at as i32 - LINE_PAD > to {
@@ -1171,14 +1171,14 @@ mod tests {
             }
         }
 
-        /// Det processerna får veta utöver kanterna.
+        /// What the processes get to know besides the edges.
         struct Globals {
             bit_depth: i32,
             angle_delta_y: i32,
             angle_delta_uv: i32,
             enable_intra_edge_filter: bool,
             filter_intra_mode: usize,
-            /// Det get_filter_type( plane ) skulle svara.
+            /// What get_filter_type( plane ) would answer.
             filter_type: i32,
         }
 
@@ -1326,7 +1326,7 @@ mod tests {
             pred
         }
 
-        /// 7.11.2.4. `position` är plane, x, y, maxX och maxY.
+        /// 7.11.2.4. `position` is plane, x, y, maxX and maxY.
         #[allow(clippy::too_many_arguments)]
         fn directional(
             g: &Globals,
@@ -1345,7 +1345,7 @@ mod tests {
             let mut upsample_above = 0;
             let mut upsample_left = 0;
             if g.enable_intra_edge_filter {
-                // Utan värde om vinkeln är 90 eller 180: då frågar ingen efter den.
+                // No value if the angle is 90 or 180: then nobody asks for it.
                 let mut filter_type = None;
                 if p_angle != 90 && p_angle != 180 {
                     if p_angle > 90 && p_angle < 180 && (w + h) >= 24 {
@@ -1625,7 +1625,7 @@ mod tests {
             buf.keep(-2, 2 * num_px - 2);
         }
 
-        /// 7.11.2.12. `line` är LeftCol om left är 1, annars AboveRow.
+        /// 7.11.2.12. `line` is LeftCol if left is 1, otherwise AboveRow.
         fn edge_filter(line: &mut Line, sz: i32, strength: i32) {
             assert!(sz <= 129);
             if strength == 0 {
@@ -1645,7 +1645,7 @@ mod tests {
             }
         }
 
-        /// 7.11.5. `luma` är CurrFrame[ 0 ] och `chroma` CurrFrame[ plane ].
+        /// 7.11.5. `luma` is CurrFrame[ 0 ] and `chroma` CurrFrame[ plane ].
         pub fn predict_chroma_from_luma(
             luma: &Image,
             chroma: &mut Image,
@@ -1693,7 +1693,7 @@ mod tests {
         }
     }
 
-    /// Första punkten där bilderna skiljer sig, om någon.
+    /// The first pixel where the pictures differ, if any.
     fn difference(a: &Image, b: &Image) -> Option<String> {
         assert_eq!((a.width, a.height), (b.width, b.height));
         let at = a.data.iter().zip(&b.data).position(|(a, b)| a != b)?;
@@ -1702,8 +1702,8 @@ mod tests {
 
     const DIRECTIONAL: [u8; 8] = [V_PRED, H_PRED, D45_PRED, D135_PRED, D113_PRED, D157_PRED, D203_PRED, D67_PRED];
 
-    /// Varje sätt att förutsäga en ruta: läget med vinkel och kantfilter, eller
-    /// ett av filtren i 7.11.2.3. Det som inte läses av läget är satt på måfå.
+    /// Every way to predict a block: the mode with angle and edge filter, or
+    /// one of the filters in 7.11.2.3. What the mode does not read is set at random.
     fn every_mode(rng: &mut Rng) -> Vec<(u8, IntraParams)> {
         let mut modes = Vec::new();
         let any = |rng: &mut Rng| IntraParams {
@@ -1729,8 +1729,8 @@ mod tests {
         modes
     }
 
-    /// Hela 7.11.2 mot texten: alla storlekar, lägen, vinklar och flaggor,
-    /// med rutan på olika ställen i förhållande till bildens kanter.
+    /// All of 7.11.2 against the text: all sizes, modes, angles and flags,
+    /// with the block in different places relative to the picture edges.
     fn compare_with_text<P: Pixel>(bit_depth: u8, seed: u64) {
         let mut rng = Rng(seed);
         let mut cases = 0;
@@ -1739,16 +1739,16 @@ mod tests {
                 let (w, h) = (1usize << log2_w, 1usize << log2_h);
                 for (mode, mode_params) in every_mode(&mut rng) {
                     for flags in 0..16 {
-                        // De största rutorna tar tid i texten. Var fjärde räcker.
+                        // The largest blocks take time in the text. Every fourth is enough.
                         if w * h >= 1024 && rng.below(4) != 0 {
                             continue;
                         }
                         let (have_left, have_above) = (flags & 1 != 0, flags & 2 != 0);
-                        // Utan kant kan rutan ligga vid planets början.
+                        // Without an edge the block may lie at the start of the plane.
                         let x = 4 * (rng.below(if have_left { 2 } else { 3 }) + usize::from(have_left));
                         let y = 4 * (rng.below(if have_above { 2 } else { 3 }) + usize::from(have_above));
                         let (width, height) = (x + w + rng.below(w + 4), y + h + rng.below(h + 4));
-                        // Bilden slutar någonstans mellan rutans början och planets kant.
+                        // The picture ends somewhere between the start of the block and the edge of the plane.
                         let plane = rng.below(3) as u8;
                         let (subsampling_x, subsampling_y) = (rng.below(2) as u8, rng.below(2) as u8);
                         let (shift_x, shift_y) = if plane > 0 { (subsampling_x, subsampling_y) } else { (0, 0) };
@@ -1804,13 +1804,13 @@ mod tests {
         compare_with_text::<u16>(12, 3);
     }
 
-    /// Alla storlekar som `predict_intra` tar emot, också de som standarden
-    /// aldrig ger (till exempel 4x64).
+    /// All sizes that `predict_intra` accepts, also those the standard
+    /// never gives (for example 4x64).
     fn every_size() -> impl Iterator<Item = (usize, usize)> {
         (2..=6).flat_map(|log2_w| (2..=6).map(move |log2_h| (log2_w, log2_h)))
     }
 
-    /// De tre sorternas bildpunkter: `f::<u8>(8)`, `f::<u16>(10)` och `f::<u16>(12)`.
+    /// The three kinds of pixels: `f::<u8>(8)`, `f::<u16>(10)` and `f::<u16>(12)`.
     macro_rules! every_depth {
         ($test:ident) => {
             $test::<u8>(8);
@@ -1828,7 +1828,7 @@ mod tests {
                     let value = rng.below(1 << bit_depth) as i32;
                     let (x, y) = (4 + 4 * rng.below(2), 4 + 4 * rng.below(2));
                     let flat = Image::flat(x + 2 * w, y + 2 * h, value);
-                    // Det som ligger i rutan före ska inte synas efteråt.
+                    // What is in the block before must not show afterwards.
                     let mut image = flat.clone();
                     for i in 0..h {
                         for j in 0..w {
@@ -1865,7 +1865,7 @@ mod tests {
         let mid = 1 << (bit_depth - 1);
         for (log2_w, log2_h) in every_size() {
             let (w, h) = (1usize << log2_w, 1usize << log2_h);
-            // Rutan ligger i planets hörn, och inget finns att läsa.
+            // The block lies in the corner of the plane, and there is nothing to read.
             for (mode, expected) in [(DC_PRED, mid), (V_PRED, mid - 1), (H_PRED, mid + 1), (PAETH_PRED, mid)] {
                 let image = Image::random(w, h, bit_depth, &mut rng);
                 let c = Case {
@@ -1896,7 +1896,7 @@ mod tests {
             let (w, h) = (1usize << log2_w, 1usize << log2_h);
             for round in 0..8 {
                 let (x, y) = (4 + 4 * rng.below(2), 4 + 4 * rng.below(2));
-                // Varannan gång slutar bilden mitt i rutan, och då upprepas den sista punkten.
+                // Every other time the picture ends in the middle of the block, and then the last pixel is repeated.
                 let (width, height) = (x + w + rng.below(8), y + h + rng.below(8));
                 let (mi_cols, mi_rows) = if round % 2 == 0 {
                     (width / 4, height / 4)
@@ -1952,7 +1952,7 @@ mod tests {
                 for round in 0..6 {
                     let (have_left, have_above) = (flags & 1 != 0, flags & 2 != 0);
                     let (x, y) = (4 * usize::from(have_left), 4 * usize::from(have_above));
-                    // Ibland är alla punkter så ljusa de kan bli: då syns det om summan inte ryms.
+                    // Sometimes all pixels are as bright as they can be: that shows if the sum does not fit.
                     let image = if round == 0 {
                         Image::flat(x + w, y + h, (1 << bit_depth) - 1)
                     } else {
@@ -1999,15 +1999,15 @@ mod tests {
 
     #[test]
     fn paeth_valjer_den_narmaste_grannen() {
-        // (ovanför, vänster, hörn) och svaret. Avstånden är |ovan - hörn| för
-        // vänster, |vänster - hörn| för ovan och |ovan + vänster - 2 hörn| för hörnet.
+        // (above, left, corner) and the answer. The distances are |above - corner| for
+        // left, |left - corner| for above and |above + left - 2 corner| for the corner.
         let cases = [
-            (20, 12, 10, 20), // ovan närmast
-            (12, 20, 10, 20), // vänster närmast
-            (10, 20, 15, 15), // hörnet närmast
-            (12, 6, 10, 6),   // vänster och hörn lika nära: vänster går före
-            (6, 12, 10, 6),   // ovan och hörn lika nära: ovan går före
-            (13, 10, 10, 13), // ovan på avståndet 0
+            (20, 12, 10, 20), // above closest
+            (12, 20, 10, 20), // left closest
+            (10, 20, 15, 15), // the corner closest
+            (12, 6, 10, 6),   // left and corner equally close: left goes first
+            (6, 12, 10, 6),   // above and corner equally close: above goes first
+            (13, 10, 10, 13), // above at distance 0
             (255, 0, 0, 255),
             (0, 255, 255, 0),
         ];
@@ -2020,7 +2020,7 @@ mod tests {
             assert_eq!(dst[0], u16::from(expected) * 16);
         }
 
-        // En hel ruta: varje punkt väljer för sig.
+        // A whole block: every pixel chooses for itself.
         let mut image = Image::flat(5, 5, 0);
         let (above, left, top_left) = ([20, 12, 10, 12], [12, 20, 15, 6], 10);
         image.set(0, 0, top_left);
@@ -2051,8 +2051,8 @@ mod tests {
 
     #[test]
     fn kanda_svar_langs_vinklar() {
-        // 45 grader utan kantfilter: varje rad är raden ovanför flyttad ett
-        // steg till, och efter kantens sista punkt upprepas den.
+        // 45 degrees without the edge filter: every row is the row above moved one
+        // more step, and after the last pixel of the edge that pixel is repeated.
         let mut image = Image::flat(9, 5, 0);
         for j in 0..9 {
             image.set(0, j, 10 * j);
@@ -2075,7 +2075,7 @@ mod tests {
                 assert_eq!(found.at(i + 1, j + 1), 10 * (i + j + 2).min(8), "45 grader ({j}, {i})");
             }
         }
-        // Utan punkterna uppe till höger upprepas rutans sista punkt ovanför.
+        // Without the pixels at the top right, the block's last pixel above is repeated.
         c.have_above_rt = false;
         let found = run::<u8>(&image, &c);
         for i in 0..4 {
@@ -2084,8 +2084,8 @@ mod tests {
             }
         }
 
-        // 135 grader: diagonalen kommer från hörnet, det ovanför den från
-        // kanten ovanför och det under den från vänsterkanten.
+        // 135 degrees: the diagonal comes from the corner, what is above it from
+        // the edge above and what is below it from the left edge.
         let mut image = Image::flat(5, 5, 0);
         image.set(0, 0, 100);
         for k in 1..5 {
@@ -2100,8 +2100,8 @@ mod tests {
             }
         }
 
-        // 203 grader: dy är 27, så första kolumnen ligger 27/64 in mellan två
-        // punkter i vänsterkanten: (19 * a + 13 * b + 16) >> 5.
+        // 203 degrees: dy is 27, so the first column lies 27/64 of the way between two
+        // pixels in the left edge: (19 * a + 13 * b + 16) >> 5.
         let mut image = Image::flat(5, 9, 0);
         let left = [0, 32, 64, 96, 128, 160, 192, 224];
         for (k, &value) in left.iter().enumerate() {
@@ -2113,8 +2113,8 @@ mod tests {
         for i in 0..4 {
             assert_eq!(found.at(i as i32 + 1, 1), (19 * left[i] + 13 * left[i + 1] + 16) >> 5, "203 grader rad {i}");
         }
-        // Tredje kolumnen: idx är 81, alltså ett helt steg och 17/64 till.
-        // Vikten är (81 >> 1) & 31 = 8.
+        // The third column: idx is 81, that is, one whole step and 17/64 more.
+        // The weight is (81 >> 1) & 31 = 8.
         for i in 0..4 {
             assert_eq!(found.at(i as i32 + 1, 3), (24 * left[i + 1] + 8 * left[i + 2] + 16) >> 5, "203 grader rad {i}");
         }
@@ -2122,15 +2122,15 @@ mod tests {
 
     #[test]
     fn kanda_svar_for_kantfilter_och_uppsampling() {
-        // 7.11.2.12 med kärnan 0, 4, 8, 4, 0. Hörnet står kvar.
+        // 7.11.2.12 with the kernel 0, 4, 8, 4, 0. The corner stays.
         let mut edge = [10u8, 20, 40, 80];
         edge_filter(&mut edge, 1);
         assert_eq!(edge, [10, 23, 45, 70]);
-        // Kärnan 2, 4, 4, 4, 2.
+        // The kernel 2, 4, 4, 4, 2.
         let mut edge = [10u16, 20, 40, 80];
         edge_filter(&mut edge, 3);
         assert_eq!(edge, [10, 29, 46, 63]);
-        // Styrkan 0 ändrar inget, och en platt kant förblir platt.
+        // Strength 0 changes nothing, and a flat edge stays flat.
         let mut edge = [10u8, 20, 40, 80];
         edge_filter(&mut edge, 0);
         assert_eq!(edge, [10, 20, 40, 80]);
@@ -2140,23 +2140,23 @@ mod tests {
             assert_eq!(edge, [77; 129]);
         }
 
-        // 7.11.2.11 med numPx 3: buf[ -1..2 ] är 10, 20, 40, 80.
+        // 7.11.2.11 with numPx 3: buf[ -1..2 ] is 10, 20, 40, 80.
         let mut edge = [0u8; EDGE_LEN];
         edge[EDGE_PAD - 1..EDGE_PAD + 3].copy_from_slice(&[10, 20, 40, 80]);
         edge_upsample(&mut edge, 3, 255);
         assert_eq!(edge[..EDGE_PAD + 5], [10, 14, 20, 28, 40, 61, 80]);
-        // Filtret skjuter över vid en skarp kant, och då klipps värdet.
+        // The filter overshoots at a sharp edge, and then the value is clipped.
         let mut edge = [0u16; EDGE_LEN];
         edge[EDGE_PAD - 1..EDGE_PAD + 4].copy_from_slice(&[0, 0, 1023, 1023, 0]);
         edge_upsample(&mut edge, 4, 1023);
-        // -0 + 9 * 0 + 9 * 1023 - 1023 = 8184, och 9 * 2046 = 18414 som blir 1151 och klipps.
+        // -0 + 9 * 0 + 9 * 1023 - 1023 = 8184, and 9 * 2046 = 18414 which becomes 1151 and is clipped.
         assert_eq!(edge[..EDGE_PAD + 7], [0, 0, 0, 512, 1023, 1023, 1023, 512, 0]);
     }
 
     #[test]
     fn kanda_svar_for_filtret_i_rutor() {
-        // FILTER_DC_PRED på de första 4x2 punkterna, räknat för hand ur
-        // tabellen: grannarna är 10 till 50 ovanför och 60, 70 till vänster.
+        // FILTER_DC_PRED on the first 4x2 pixels, computed by hand from
+        // the table: the neighbors are 10 to 50 above and 60, 70 to the left.
         let mut image = Image::flat(5, 5, 0);
         for j in 0..5 {
             image.set(0, j, 10 + 10 * j);
@@ -2185,13 +2185,13 @@ mod tests {
         for (log2_w, log2_h) in every_size() {
             let (w, h) = (1usize << log2_w, 1usize << log2_h);
             for (mode, mode_params) in every_mode(&mut rng) {
-                // Alla flaggor, också de som inte kan stämma i planets hörn.
+                // All flags, also those that cannot be right in the corner of the plane.
                 for flags in 0..16 {
-                    // Planet slutar där rutan slutar och börjar högst en punkt
-                    // före den. Läser någon längre bort säger vyn ifrån.
+                    // The plane ends where the block ends and starts at most one pixel
+                    // before it. If anything reads further away, the view complains.
                     let (x, y) = (rng.below(2), rng.below(2));
                     let image = Image::random(x + w, y + h, bit_depth, &mut rng);
-                    // Bilden kan sluta var som helst, också före rutan eller långt efter planet.
+                    // The picture can end anywhere, also before the block or far beyond the plane.
                     let limits = [0, 1, w / 4, h / 4, (x + w) / 4 + 1, usize::MAX];
                     let c = Case {
                         x,
@@ -2214,8 +2214,8 @@ mod tests {
                         },
                     };
                     let found = run::<P>(&image, &c);
-                    // Det som ligger före rutan är orört, och rutan är skriven
-                    // med värden som ryms i bitdjupet.
+                    // What lies before the block is untouched, and the block is written
+                    // with values that fit in the bit depth.
                     for row in 0..y + h {
                         for col in 0..x + w {
                             let value = found.at(row as i32, col as i32);
@@ -2244,7 +2244,7 @@ mod tests {
         let bytes = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13, 16, 127, 128, 255];
         for round in 0..40_000 {
             let mut pick = |values: &[usize]| values[rng.below(values.len())];
-            // Varannan gång ryms rutan i planet, så att resten av värdena hinner läsas.
+            // Every other time the block fits in the plane, so that the rest of the values get read too.
             let (x, y, log2_w, log2_h) = if round % 2 == 0 {
                 (pick(&[0, 1, 4]), pick(&[0, 1, 4]), pick(&[2, 3, 4]), pick(&[2, 3, 4]))
             } else {
@@ -2285,8 +2285,8 @@ mod tests {
             };
             let valid = fits(x, log2_w, width) && fits(y, log2_h, height) && c.mode <= PAETH_PRED;
             for found in [run::<u8>(&image, &c), run::<u16>(&image, &c)] {
-                // Utanför rutan är planet orört, och en ruta som inte finns
-                // eller inte ryms ändrar ingenting.
+                // Outside the block the plane is untouched, and a block that does not exist
+                // or does not fit changes nothing.
                 for row in 0..height {
                     for col in 0..width {
                         let inside =
@@ -2325,9 +2325,9 @@ mod tests {
                         log2_h,
                         params: IntraParams { bit_depth, mi_cols, mi_rows, ..mode_params },
                     };
-                    // Det standarden låter processen läsa: raden ovanför fram
-                    // till aboveLimit, kolumnen till vänster ned till leftLimit
-                    // och hörnet när båda kanterna finns.
+                    // What the standard lets the process read: the row above up
+                    // to aboveLimit, the column to the left down to leftLimit
+                    // and the corner when both edges exist.
                     let last_above = max_x.min(x + if have_above_rt { 2 * w } else { w } - 1);
                     let last_left = max_y.min(y + if have_below_lft { 2 * h } else { h } - 1);
                     let readable = |col: usize, row: usize| {
@@ -2361,8 +2361,8 @@ mod tests {
         every_depth!(only_what_may_be_read);
     }
 
-    /// get_filter_type och is_smooth så som de står i 7.11.2.8. `None` om
-    /// någon av rutorna som läses ligger utanför rutnätet.
+    /// get_filter_type and is_smooth as they are written in 7.11.2.8. `None` if
+    /// any of the blocks read lies outside the grid.
     #[allow(clippy::too_many_arguments)]
     fn get_filter_type(
         grid: &[Mi],
@@ -2431,7 +2431,7 @@ mod tests {
         let (rows, cols) = (7, 6);
         let mut compared = 0;
         for _ in 0..200 {
-            // Hälften av rutorna är mjuka i något plan, och några förutsäger ur andra bilder.
+            // Half of the blocks are smooth in some plane, and some predict from other pictures.
             let grid: Vec<Mi> = (0..rows * cols)
                 .map(|_| Mi {
                     y_mode: [DC_PRED, SMOOTH_PRED, SMOOTH_V_PRED, SMOOTH_H_PRED, PAETH_PRED, 14, 25][rng.below(7)],
@@ -2447,7 +2447,7 @@ mod tests {
                         let plane = (bits & 3) as u8 % 3;
                         let (subsampling_x, subsampling_y) = (bits & 4 != 0, bits & 8 != 0);
                         let (avail_u, avail_l) = (bits & 16 != 0, bits & 32 != 0);
-                        // Flaggorna för det andra slaget av plan ska inte spela någon roll.
+                        // The flags for the other kind of plane must not matter.
                         let (other_u, other_l) = (rng.flag(), rng.flag());
                         let (luma, chroma) = if plane == 0 {
                             ((avail_u, avail_l), (other_u, other_l))
@@ -2477,7 +2477,7 @@ mod tests {
                             avail_u,
                             avail_l,
                         );
-                        // Utanför rutnätet finns inget facit, men inget får krascha.
+                        // Outside the grid there is no reference, but nothing may crash.
                         if let Some(expected) = expected {
                             assert_eq!(found, expected, "rad {mi_row}, kolumn {mi_col}, plan {plane}");
                             compared += 1;
@@ -2488,7 +2488,7 @@ mod tests {
         }
         assert!(compared > 100_000);
 
-        // Grannarna en i taget, i 4:2:0: bara den ruta standarden pekar ut räknas.
+        // The neighbors one at a time, in 4:2:0: only the block the standard points out counts.
         let smooth = Mi { y_mode: SMOOTH_PRED, uv_mode: SMOOTH_H_PRED, ..Mi::default() };
         let check = |at: (usize, usize), block: (usize, usize), plane: u8, above: bool| {
             let mut grid = vec![Mi::default(); 64];
@@ -2496,22 +2496,22 @@ mod tests {
             let view = MiView::from_slice(&grid, 8, 8, 8);
             filter_type(view, block.0, block.1, plane, 1, 1, above, !above)
         };
-        // Luma: rutan rakt ovanför och rutan rakt till vänster.
+        // Luma: the block straight above and the block straight to the left.
         assert!(check((3, 4), (4, 4), 0, true));
         assert!(check((4, 3), (4, 4), 0, false));
         assert!(!check((3, 5), (4, 4), 0, true));
         assert!(!check((3, 4), (4, 4), 0, false));
-        // Färg, blocket på jämn rad och jämn kolumn: (rad - 1, kolumn + 1) och (rad + 1, kolumn - 1).
+        // Chroma, the block on an even row and even column: (row - 1, column + 1) and (row + 1, column - 1).
         assert!(check((3, 5), (4, 4), 1, true));
         assert!(!check((3, 4), (4, 4), 1, true));
         assert!(check((5, 3), (4, 4), 2, false));
         assert!(!check((4, 3), (4, 4), 2, false));
-        // Färg, blocket på udda rad och udda kolumn: (rad - 2, kolumn) och (rad, kolumn - 2).
+        // Chroma, the block on an odd row and odd column: (row - 2, column) and (row, column - 2).
         assert!(check((3, 5), (5, 5), 1, true));
         assert!(!check((4, 5), (5, 5), 1, true));
         assert!(check((5, 3), (5, 5), 2, false));
         assert!(!check((5, 4), (5, 5), 2, false));
-        // En mjuk granne som förutsäger ur en annan bild räknas inte för färgen.
+        // A smooth neighbor that predicts from another picture does not count for chroma.
         let mut grid = vec![Mi::default(); 64];
         grid[3 * 8 + 5] = Mi { ref_frame: [LAST_FRAME, -1], ..smooth };
         assert!(!filter_type(MiView::from_slice(&grid, 8, 8, 8), 4, 4, 1, 1, 1, true, true));
@@ -2539,12 +2539,12 @@ mod tests {
             for (subsampling_x, subsampling_y) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
                 for round in 0..if w * h >= 1024 { 6 } else { 24 } {
                     let (start_x, start_y) = (4 * rng.below(3), 4 * rng.below(3));
-                    // Luma är förutsagd till rutans slut, eller slutar någonstans före eller efter.
+                    // Luma is predicted to the end of the block, or ends somewhere before or after.
                     let (end_x, end_y) = ((start_x + w) << subsampling_x, (start_y + h) << subsampling_y);
                     let (max_luma_w, max_luma_h) = match round % 3 {
                         0 => (end_x, end_y),
                         1 => (4 + 4 * rng.below(end_x / 4 + 2), 4 + 4 * rng.below(end_y / 4 + 2)),
-                        // Standarden ger alltid hela fyror, men gränsen ska hålla för vilka tal som helst.
+                        // The standard always gives whole fours, but the limit must hold for any numbers.
                         _ => (2 + rng.below(end_x + 6), 2 + rng.below(end_y + 6)),
                     };
                     let p = CflParams {
@@ -2556,7 +2556,7 @@ mod tests {
                         bit_depth,
                     };
                     let luma = Image::random(max_luma_w + rng.below(3), max_luma_h + rng.below(3), bit_depth, &mut rng);
-                    // Värdet som ligger i färgrutan före kan vara vad som helst.
+                    // The value in the chroma block beforehand can be anything.
                     let chroma = if round % 2 == 0 {
                         Image::random(start_x + w + rng.below(3), start_y + h + rng.below(3), bit_depth, &mut rng)
                     } else {
@@ -2584,9 +2584,9 @@ mod tests {
 
     #[test]
     fn farg_ur_luma_med_kanda_svar() {
-        // 4:4:4 och 4x4: femton lumapunkter är 100 och en är 116. Med tre
-        // bitar efter kommat är medelvärdet (15 * 800 + 928 + 8) >> 4 = 808,
-        // och med alpha 4 flyttas färgen -1 respektive +8 från 50.
+        // 4:4:4 and 4x4: fifteen luma pixels are 100 and one is 116. With three
+        // fractional bits the average is (15 * 800 + 928 + 8) >> 4 = 808,
+        // and with alpha 4 the chroma moves -1 and +8 respectively from 50.
         let mut luma = Image::flat(4, 4, 100);
         luma.set(2, 1, 116);
         let chroma = Image::flat(4, 4, 50);
@@ -2596,14 +2596,14 @@ mod tests {
         expected.set(2, 1, 58);
         assert_eq!(run_cfl::<u8>(&luma, &chroma, (0, 0), (2, 2), &p), expected);
         assert_eq!(run_cfl::<u16>(&luma, &chroma, (0, 0), (2, 2), &p), expected);
-        // Åt andra hållet: +1 och -8, och avrundningen är speglad kring noll.
+        // The other way: +1 and -8, and the rounding is mirrored around zero.
         p.alpha = -4;
         let mut expected = Image::flat(4, 4, 51);
         expected.set(2, 1, 42);
         assert_eq!(run_cfl::<u8>(&luma, &chroma, (0, 0), (2, 2), &p), expected);
 
-        // 4:2:0: fyra lumapunkter per färgpunkt. En fyrkant med summan 464
-        // bland fyrkanter med summan 400 ger samma tal som ovan.
+        // 4:2:0: four luma pixels per chroma pixel. A square with the sum 464
+        // among squares with the sum 400 gives the same numbers as above.
         let mut luma = Image::flat(8, 8, 100);
         for (row, col, value) in [(4, 2, 110), (4, 3, 120), (5, 2, 130), (5, 3, 104)] {
             luma.set(row, col, value);
@@ -2613,7 +2613,7 @@ mod tests {
         expected.set(2, 1, 58);
         assert_eq!(run_cfl::<u8>(&luma, &chroma, (0, 0), (2, 2), &p), expected);
 
-        // Resultatet klipps till bitdjupet.
+        // The result is clipped to the bit depth.
         let mut luma = Image::flat(4, 4, 0);
         luma.set(0, 0, 1023);
         p = CflParams { alpha: 16, max_luma_w: 4, max_luma_h: 4, subsampling_x: 0, subsampling_y: 0, bit_depth: 10 };
@@ -2639,10 +2639,10 @@ mod tests {
                     bit_depth,
                 };
                 let chroma = Image::random(w, h, bit_depth, &mut rng);
-                // Utan alpha händer inget, vad luma än är.
+                // Without alpha nothing happens, whatever luma is.
                 let luma = Image::random(luma_w, luma_h, bit_depth, &mut rng);
                 assert_eq!(run_cfl::<P>(&luma, &chroma, (0, 0), (log2_w, log2_h), &p), chroma);
-                // Platt luma avviker inte från sitt medelvärde.
+                // Flat luma does not deviate from its average.
                 p.alpha = rng.below(33) as i8 - 16;
                 let luma = Image::flat(luma_w, luma_h, rng.below(1 << bit_depth) as i32);
                 assert_eq!(run_cfl::<P>(&luma, &chroma, (0, 0), (log2_w, log2_h), &p), chroma, "{p:?}");
@@ -2663,7 +2663,7 @@ mod tests {
         let bytes = [0, 1, 2, 8, 10, 12, 16, 127, 128, 255];
         for round in 0..40_000 {
             let mut pick = |values: &[usize]| values[rng.below(values.len())];
-            // Varannan gång ryms rutan i färgplanet, vad luma än räcker till.
+            // Every other time the block fits in the chroma plane, however far luma reaches.
             let (at, log2) = if round % 2 == 0 {
                 ((pick(&[0, 1, 4]), pick(&[0, 1, 4])), (pick(&[2, 3, 4]), pick(&[2, 3, 4])))
             } else {
@@ -2683,13 +2683,13 @@ mod tests {
                 subsampling_y: pick(&bytes) as u8,
                 bit_depth: pick(&bytes) as u8,
             };
-            // Luma är platt, så färgen ska stå kvar hur resten än ser ut.
+            // Luma is flat, so the chroma must stay whatever the rest looks like.
             assert_eq!(run_cfl::<u8>(&luma, &chroma, at, log2, &p), chroma, "{at:?} {log2:?} {p:?}");
             assert_eq!(run_cfl::<u16>(&luma, &chroma, at, log2, &p), chroma, "{at:?} {log2:?} {p:?}");
         }
     }
 
-    /// FNV-1a över punkterna, två byte per punkt.
+    /// FNV-1a over the pixels, two bytes per pixel.
     fn checksum(values: impl Iterator<Item = i32>) -> u64 {
         let mut hash = 0xCBF2_9CE4_8422_2325_u64;
         for value in values {
@@ -2700,7 +2700,7 @@ mod tests {
         hash
     }
 
-    /// Gör om en rad ur `FACIT` och jämför rutan med den som avkodarna fick.
+    /// Converts a row from `FACIT` and compares the block with the one the decoders got.
     fn facit_case<P: Pixel>(line: &str) {
         let parts: Vec<&str> = line.split('|').collect();
         let head: Vec<&str> = parts[0].split(' ').collect();
@@ -2718,7 +2718,7 @@ mod tests {
         let (above, left, luma) = (samples(parts[1]), samples(parts[2]), samples(parts[3]));
         assert_eq!((above.len(), left.len()), (w + h + 1, w + h), "{line}");
 
-        // Rutan ligger i (1, 1), med kanterna längs planets första rad och kolumn.
+        // The block lies at (1, 1), with the edges along the first row and column of the plane.
         let mut image = Image::flat(1 + w + h, 1 + w + h, 0);
         for (i, &value) in above.iter().enumerate() {
             image.set(0, i as i32, value);
@@ -2751,13 +2751,13 @@ mod tests {
         };
         let mut found = run::<P>(&image, &case);
         if case.params.plane > 0 {
-            // Blockets use_filter_intra står kvar när färgen förutsägs, men gäller bara luma.
+            // The block's use_filter_intra remains set when chroma is predicted, but applies only to luma.
             let mut with_flag = case;
             with_flag.params.use_filter_intra = true;
             assert_eq!(run::<P>(&image, &with_flag), found, "{line}");
         }
         if alpha != 0 {
-            // Luma ligger på samma plats som färgrutan, i sin egen upplösning.
+            // Luma is at the same position as the chroma block, in its own resolution.
             let luma_w = w << sub_x;
             assert_eq!(luma.len(), luma_w * (h << sub_y), "{line}");
             let mut luma_image = Image::flat((1 + w) << sub_x, (1 + h) << sub_y, 0);
@@ -2789,14 +2789,14 @@ mod tests {
         }
     }
 
-    /// Hur lång tid varje sorts förutsägelse tar per punkt, för kvadratiska
-    /// rutor. Kör med `cargo test --release intra::tests::fart -- --ignored --nocapture`.
+    /// How long each kind of prediction takes per pixel, for square
+    /// blocks. Run with `cargo test --release intra::tests::fart -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn fart() {
         use std::time::{Duration, Instant};
         fn time<P: Pixel>(bit_depth: u8, level: Level) {
-            // En mjuk bild med lite brus.
+            // A smooth picture with a little noise.
             let (width, height) = (256usize, 256usize);
             let mut state = 1u32;
             let mut data: Vec<P> = (0..width * height)
@@ -2841,7 +2841,7 @@ mod tests {
                     let mut frame = PlaneMut::from_slice(&mut data, width, width, height);
                     let took = best_of(&mut || {
                         for call in 0..calls {
-                            // Några olika ställen, alla med kanterna på plats.
+                            // A few different places, all with the edges in place.
                             let (x, y) = (64 + 4 * (call & 7), 64 + 4 * ((call >> 3) & 7));
                             predict_intra_at(level, &mut frame, x, y, true, true, true, true, mode, log2, log2, None, &p);
                         }
@@ -2873,20 +2873,20 @@ mod tests {
         }
     }
 
-    /// Kända svar från två andra avkodare. Varje rad är en ruta ur en bild som
-    /// både libaom (aomdec) och dav1d har avkodat, bit för bit lika, ur en
-    /// ström från aomenc. Rutorna är valda så att de bara är en förutsägelse,
-    /// utan rest, och så att ingen annan sorts förutsägelse ger samma punkter.
-    /// Kanterna är tagna ur den avkodade bilden, och rutan som avkodarna fick
-    /// är sparad som en kontrollsumma.
+    /// Known answers from two other decoders. Every row is a block from a picture that
+    /// both libaom (aomdec) and dav1d have decoded, identical bit for bit, from a
+    /// stream from aomenc. The blocks are chosen so that they are only a prediction,
+    /// without a residual, and so that no other kind of prediction gives the same pixels.
+    /// The edges are taken from the decoded picture, and the block the decoders got
+    /// is saved as a checksum.
     ///
-    /// En rad är: BitDepth, plan, subsampling_x, subsampling_y, log2 av
-    /// bredden, log2 av höjden, läget, AngleDelta, filter_intra_mode + 1 (0 är
-    /// utan), alpha (annat än 0 är färg ur luma), haveLeft haveAbove
-    /// haveAboveRt haveBelowLft, filterType, enable_intra_edge_filter | raden
-    /// ovanför från hörnet | kolumnen till vänster | luma under rutan (bara
-    /// för färg ur luma) | kontrollsumman. En punkt är två hexsiffror med 8
-    /// bitar och tre annars.
+    /// A row is: BitDepth, plane, subsampling_x, subsampling_y, log2 of
+    /// the width, log2 of the height, the mode, AngleDelta, filter_intra_mode + 1 (0 is
+    /// without), alpha (anything but 0 is chroma from luma), haveLeft haveAbove
+    /// haveAboveRt haveBelowLft, filterType, enable_intra_edge_filter | the row
+    /// above from the corner | the column to the left | luma under the block (only
+    /// for chroma from luma) | the checksum. A pixel is two hex digits with 8
+    /// bits and three otherwise.
     const FACIT: &[&str] = &[
         "8 1 1 0 2 2 0 0 0 -5 1111 1 1|c3b49b8c8769696969|c2724132322e2526|7e7772706e6d6c6c87807b7773716f6e8c86817d797673718e8a87837f7b7875|8c35f5ba0dcd7471",
         "8 1 1 1 2 2 0 0 0 15 1110 1 1|b58e83736d49494949|b6b6b6b6b9b9b9b9|202c3438474f54571e293338434e53561c2631373e4c51561b232f363a4b50551a212d3538484f541b1f2a3338444e531c1d2631373f4d521d1b2430363b4c51|7aa1617ab767fc12",

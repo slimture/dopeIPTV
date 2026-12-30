@@ -1,25 +1,25 @@
-//! Intraprediktion (ITU-T H.265, 8.4.4.2).
+//! Intra prediction (ITU-T H.265, 8.4.4.2).
 use super::ctu::{CU_INTRA, Dec};
 use super::frame::Pixel;
 use super::step::{self, Step};
 use super::tables::{INTRA_ANGLE, INV_ANGLE};
 use crate::video::lanes::{Lanes, Work};
 
-/// Platsen för hörnet i `Slope::near`, med plats för negativa index.
+/// The position of the corner in `Slope::near`, with room for negative indices.
 const ZERO: usize = 64;
 
-/// 8.4.4.2.6 utan kantens utjämning: blocket i en lutande riktning.
+/// 8.4.4.2.6 without the edge smoothing: the block in a slanting direction.
 struct Slope<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
     size: usize,
-    /// Lodräta lägen läser överkanten. Vågräta läser vänsterkanten, och då
-    /// är blocket speglat i diagonalen.
+    /// Vertical modes read the top edge. Horizontal ones read the left edge, and then
+    /// the block is mirrored in the diagonal.
     vertical: bool,
     angle: i32,
-    /// ref[ ], med ref[ 0 ] på plats `ZERO`.
+    /// ref[ ], with ref[ 0 ] at position `ZERO`.
     near: &'a [i16; 3 * 64 + 16],
 }
 
@@ -45,21 +45,21 @@ impl<P: Pixel> Work for Slope<'_, P> {
         let Self { rows, stride, x, size, vertical, angle, near } = self;
         assert!([4, 8, 16, 32].contains(&size) && (-32..=32).contains(&angle));
         assert!(x + size <= stride && (size - 1) * stride + x + size <= rows.len());
-        /// `a + ( fraction * ( b - a ) + 16 ) >> 5`, som är samma sak.
+        /// `a + ( fraction * ( b - a ) + 16 ) >> 5`, which is the same thing.
         ///
         /// # Safety
-        /// `L::N + 1` tal ska gå att läsa.
+        /// `L::N + 1` numbers must be readable.
         #[inline(always)]
         unsafe fn one<L: Lanes>(near: *const i16, fraction: i32) -> L {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             let (a, b) = unsafe { (L::read(near), L::read(near.add(1))) };
             a.plus(b.minus(a).scale(L::all((fraction as i16) << 10)))
         }
         let to = rows.as_mut_ptr();
-        // SAFETY: processorn är lovad av den som anropar, och rutan i
-        // bilden är prövad ovan. Raden i `near` börjar mellan `ZERO` - 31
-        // och `ZERO` + 33, och `size` + 1 tal, uppräknat till 33 som mest,
-        // slutar på plats 130 av 208. En rad om fyra läser åtta och en till.
+        // SAFETY: the processor is guaranteed by the caller, and the square in
+        // the picture is checked above. The row in `near` begins between `ZERO` - 31
+        // and `ZERO` + 33, and `size` + 1 numbers, 33 at most,
+        // end at position 130 of 208. A row of four reads eight and one more.
         unsafe {
             let source = |line: usize| {
                 let step = (line as i32 + 1) * angle;
@@ -91,7 +91,7 @@ impl<P: Pixel> Work for Slope<'_, P> {
                     }
                 }
             } else {
-                // Åtta kolumner i taget speglas till rader.
+                // Eight columns at a time are mirrored to rows.
                 for left in (0..size).step_by(8) {
                     for top in (0..size).step_by(8) {
                         let mut block = [H::all(0); 8];
@@ -111,12 +111,12 @@ impl<P: Pixel> Work for Slope<'_, P> {
 
 /// 8.4.4.2.4: planar.
 struct Planar<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
     log2: usize,
-    /// p[ x ][ -1 ] och p[ -1 ][ y ] med en till efter blocket.
+    /// p[ x ][ -1 ] and p[ -1 ][ y ] with one more after the block.
     top: &'a [i16; 40],
     left: &'a [i16; 40],
     depth: u32,
@@ -141,7 +141,7 @@ impl<P: Pixel> Work for Planar<'_, P> {
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // Med fler än tio bitar ryms inte summan i sexton.
+        // With more than ten bits the sum does not fit in sixteen.
         if self.depth > 10 {
             return self.plain();
         }
@@ -158,11 +158,11 @@ impl<P: Pixel> Work for Planar<'_, P> {
             steps
         };
         /// # Safety
-        /// `i` och `L::N` framåt ska ligga inom 32.
+        /// `i` and `L::N` onwards must lie within 32.
         #[inline(always)]
         unsafe fn one<L: Lanes>(top: &[i16; 40], left: &[i16; 40], log2: usize, i: usize, j: usize) -> L {
             let size = 1usize << log2;
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             let (step, top_row) = unsafe { (L::read(STEPS.as_ptr().add(i)), L::read(top.as_ptr().add(i))) };
             let fixed = (j as i16 + 1).wrapping_mul(left[size]).wrapping_add(size as i16);
             let sum = L::all(size as i16 - 1).minus(step).times(L::all(left[j]));
@@ -171,8 +171,8 @@ impl<P: Pixel> Work for Planar<'_, P> {
             sum.fall(log2 as u32 + 1)
         }
         for j in 0..size {
-            // SAFETY: processorn är lovad av den som anropar, och rutan i
-            // bilden är prövad ovan.
+            // SAFETY: the processor is guaranteed by the caller, and the square in
+            // the picture is checked above.
             unsafe {
                 let to = rows.as_mut_ptr().add(j * stride + x);
                 if size == 4 {
@@ -192,16 +192,16 @@ impl<P: Pixel> Work for Planar<'_, P> {
 }
 
 impl<P: Pixel> Dec<'_, P> {
-    /// Gissar ett block ur dess grannar och skriver det i bilden. Platsen
-    /// och storleken räknas i planets egna punkter.
+    /// Predicts a block from its neighbors and writes it to the picture. The position
+    /// and size are counted in the plane's own pixels.
     pub(super) fn intra_predict(&mut self, c: usize, x: usize, y: usize, log2: usize, mode: usize) {
         let _step = step::enter(Step::Intra);
         let size = 1usize << log2;
         let (sx, sy) = if c == 0 { (0, 0) } else { (self.sx, self.sy) };
         let (xl, yl) = (x << sx, y << sy);
         let depth = if c == 0 { self.depth_luma } else { self.depth_chroma };
-        // Grannarna prövas i bitar om de minsta transformblocken. I 4:2:2
-        // är färgens block hälften så höga som de, och prövas var för sig.
+        // The neighbors are checked in pieces of the smallest transform blocks. In 4:2:2
+        // the color blocks are half as high as those, and are checked separately.
         let unit = 1usize << self.log2_min_tb;
         let (unit_w, unit_h) = ((unit >> sx).min(size), (unit >> sy).min(size));
         let constrained = self.pps.constrained_intra_pred;
@@ -209,18 +209,18 @@ impl<P: Pixel> Dec<'_, P> {
             dec.available(xl, yl, xn, yn) && (!constrained || dec.cu_at(xn as usize, yn as usize) & CU_INTRA != 0)
         };
 
-        // Grannarna i en följd: nedifrån och upp längs vänsterkanten, sedan
-        // hörnet, sedan överkanten åt höger. p[ -1 ][ y ] står på plats
-        // 2 * size - 1 - y, hörnet på 2 * size och p[ x ][ -1 ] på 2 * size + 1 + x.
+        // The neighbors in sequence: from the bottom up along the left edge, then
+        // the corner, then the top edge to the right. p[ -1 ][ y ] is at position
+        // 2 * size - 1 - y, the corner at 2 * size and p[ x ][ -1 ] at 2 * size + 1 + x.
         let mut p = [0u16; 4 * 64 + 1];
         let corner = 2 * size;
         let total = 4 * size + 1;
-        // Första platsen som ännu inte har något värde, och om något värde finns.
+        // The first position that does not yet have a value, and whether there is any value.
         let mut filled = 0;
         let mut any = false;
         let fill = |p: &mut [u16; 257], filled: &mut usize, any: &mut bool, from: usize, to: usize| {
             if !*any {
-                // Det första som finns gäller också allt före det.
+                // The first one that exists also applies to everything before it.
                 let first = p[from];
                 p[..from].fill(first);
                 *any = true;
@@ -230,7 +230,7 @@ impl<P: Pixel> Dec<'_, P> {
             }
             *filled = to;
         };
-        // Vänsterkanten, nedifrån.
+        // The left edge, from the bottom.
         let plane = &self.planes[c];
         for j in (0..2 * size / unit_h).rev() {
             if usable(self, xl as isize - 1, ((y + j * unit_h) << sy) as isize) {
@@ -242,8 +242,8 @@ impl<P: Pixel> Dec<'_, P> {
                 fill(&mut p, &mut filled, &mut any, from, to);
             }
         }
-        // Raden ovanför ligger i bilden, eller i den sparade raden när
-        // den hör till trädraden ovanför, som kan vara filtrerad.
+        // The row above is in the picture, or in the saved row when
+        // it belongs to the CTU row above, which may be filtered.
         let above_ctb = yl & ((1 << self.log2_ctb) - 1) == 0;
         let line = &self.info.top[c][(self.ctb_y + 1) & 1];
         let above = |column: usize| if above_ctb { line[column] } else { plane.get(column, y - 1).to_i32() as u16 };
@@ -265,7 +265,7 @@ impl<P: Pixel> Dec<'_, P> {
                 fill(&mut p, &mut filled, &mut any, from, to);
             }
         }
-        // 8.4.4.2.2: det som saknas ersätts.
+        // 8.4.4.2.2: what is missing is substituted.
         if !any {
             p[..total].fill(1 << (depth - 1));
         } else if filled < total {
@@ -273,7 +273,7 @@ impl<P: Pixel> Dec<'_, P> {
             p[filled..total].fill(last);
         }
 
-        // 8.4.4.2.3: utjämning av grannarna.
+        // 8.4.4.2.3: smoothing of the neighbors.
         let smooth = !self.sps.range.intra_smoothing_disabled && (c == 0 || self.chroma == 3);
         if smooth && mode != 1 && size != 4 {
             let distance = mode.abs_diff(26).min(mode.abs_diff(10));
@@ -296,7 +296,7 @@ impl<P: Pixel> Dec<'_, P> {
                         p[64 + i] = (((64 - i as i32) * middle + i as i32 * right + 32) >> 6) as u16;
                     }
                 } else {
-                    // Tolv bitar gånger fyra ryms i sexton.
+                    // Twelve bits times four fits in sixteen.
                     let old = p;
                     for (value, near) in p[1..total - 1].iter_mut().zip(old[..total].windows(3)) {
                         *value = (near[0] + 2 * near[1] + near[2] + 2) >> 2;
@@ -339,14 +339,14 @@ impl<P: Pixel> Dec<'_, P> {
                 }
             }
             _ => {
-                // 8.4.4.2.6: ref[ ] med plats för negativa index. Lodräta
-                // lägen läser överkanten, vågräta vänsterkanten, och då
-                // byggs blocket speglat i diagonalen.
+                // 8.4.4.2.6: ref[ ] with room for negative indices. Vertical
+                // modes read the top edge, horizontal ones the left edge, and then
+                // the block is built mirrored in the diagonal.
                 let vertical = mode >= 18;
                 let angle = i32::from(INTRA_ANGLE[mode]);
                 let mut near = [0i16; 3 * 64 + 16];
                 near[ZERO] = p[corner] as i16;
-                // Vänsterkanten står baklänges i p.
+                // The left edge is stored backwards in p.
                 let fill = |to: &mut [i16], from: usize| {
                     if vertical {
                         for (to, &value) in to.iter_mut().zip(&p[corner + 1 + from..]) {
@@ -379,7 +379,7 @@ impl<P: Pixel> Dec<'_, P> {
                     fill(&mut near[ZERO + 1 + size..=ZERO + 2 * size], size);
                 }
                 self.path.run(Slope { rows, stride, x, size, vertical, angle, near: &near });
-                // (8-60) och (8-68): kanten närmast grannarna jämnas ut.
+                // (8-60) and (8-68): the edge nearest the neighbors is smoothed.
                 let boundary = edge_filter && !(self.sps.range.implicit_rdpcm_enabled && self.cu.bypass);
                 if boundary && (mode == 26 || mode == 10) {
                     let rows = self.planes[c].rows_mut(y, size);
@@ -412,7 +412,7 @@ mod prov {
         for round in 0..4000 {
             let log2 = 2 + round % 4;
             let (size, x) = (1usize << log2, 4 * below(9));
-            // Antingen vad som helst eller bara det minsta och det största.
+            // Either anything at all or only the smallest and the largest.
             let extreme = below(3) == 0;
             let mut dot = || (if extreme { below(2) * ((1 << depth) - 1) } else { below(1 << depth) }) as i16;
             let near: [i16; 208] = std::array::from_fn(|_| dot());

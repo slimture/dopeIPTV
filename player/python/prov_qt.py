@@ -1,8 +1,8 @@
-"""Prov: spelar en fil eller adress i en QOpenGLWidget, på samma sätt som
-dopeIPTV visar mpv. Körs så här:
+"""Test: plays a file or address in a QOpenGLWidget, in the same way as
+dopeIPTV shows mpv. Run like this:
 
     cargo build --release
-    DOPEPLAYER_LIB=target/release/libdopeplayer.so python python/prov_qt.py FIL
+    DOPEPLAYER_LIB=target/release/libdopeplayer.so python python/prov_qt.py FILE
 """
 import sys
 import threading

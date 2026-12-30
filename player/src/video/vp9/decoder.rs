@@ -1,4 +1,4 @@
-//! Avkodaren: paket in, bilder ut i den ordning de ska visas.
+//! The decoder: packets in, pictures out in the order they are to be shown.
 use std::sync::Arc;
 
 use crate::demux::ColourInfo;
@@ -10,15 +10,15 @@ use super::pool::{Pool, Waker};
 use super::simd::Simd;
 use super::work::{Entropy, Picture, Slot};
 
-/// En plats för en bild som andra bygger på.
+/// A slot for a picture that others refer to.
 #[derive(Clone)]
 struct Held {
     frame: Frame,
-    /// Data har saknats sedan den kom, så strömmen kan ha menat en annan.
+    /// Data has been missing since it came, so the stream may have meant another.
     stale: bool,
 }
 
-/// Förra bilden, för det som ärvs mellan bilder.
+/// The previous picture, for what is inherited between pictures.
 #[derive(Clone, Copy)]
 struct Last {
     size: (usize, usize),
@@ -26,8 +26,8 @@ struct Last {
     key: bool,
 }
 
-/// Avkodar VP9 i programvara. Ett paket är det som ligger i ett block i
-/// Matroska eller en sample i MP4: en bild, eller flera i en superframe.
+/// Decodes VP9 in software. A packet is what is in one block in
+/// Matroska or one sample in MP4: a picture, or several in a superframe.
 pub struct Decoder {
     state: State,
     slots: [Option<Held>; 8],
@@ -38,12 +38,12 @@ pub struct Decoder {
     pub(in crate::video) budget: Budget,
     pool: Pool<Picture>,
     simd: Simd,
-    /// Det filen säger om färgerna. Följer med bilderna som kommer efter.
+    /// What the file says about the colors. Goes with the pictures that come after.
     pub described: Option<ColourInfo>,
-    /// Bilder som inte gick att avkoda: trasiga, eller byggda på bilder
-    /// som aldrig kom.
+    /// Pictures that could not be decoded: broken, or referring to pictures
+    /// that never came.
     pub dropped: u64,
-    /// Det senaste i strömmen som vi inte stöder.
+    /// The latest thing in the stream that we do not support.
     pub unsupported: Option<&'static str>,
 }
 
@@ -71,23 +71,23 @@ impl Decoder {
         }
     }
 
-    /// Med en tråd görs allt i `push`. Med fler görs det vid sidan om, och
-    /// flera bilder på en gång.
+    /// With one thread everything is done in `push`. With more it is done on the side, and
+    /// several pictures at once.
     pub fn set_threads(&mut self, threads: usize) {
         self.pool.set_threads(threads);
     }
 
-    /// För prov: räkna på ett visst sätt.
+    /// For tests: compute in a certain way.
     pub fn set_simd(&mut self, simd: Simd) {
         self.simd = simd;
     }
 
-    /// Anropas från en annan tråd när en bild har blivit färdig.
+    /// Called from another thread when a picture has been finished.
     pub fn set_waker(&mut self, waker: Waker) {
         self.pool.set_waker(waker);
     }
 
-    /// Ett paket. Är det redan fullt med arbete väntar den på plats.
+    /// A packet. If there is already a full load of work, it waits on the spot.
     pub fn push(&mut self, data: &[u8], pts: Option<u64>) {
         let (frames, whole) = superframe(data);
         for part in frames {
@@ -98,13 +98,13 @@ impl Decoder {
         }
     }
 
-    /// En bild som redan är utplockad ur paketet.
+    /// A picture that is already extracted from the packet.
     pub(crate) fn push_frame(&mut self, data: &[u8], pts: Option<u64>) {
         self.frame(data, pts);
     }
 
-    /// Något saknas före nästa paket. Bilder räknas som skadade tills en
-    /// nyckelbild har kommit.
+    /// Something is missing before the next packet. Pictures are counted as damaged until a
+    /// key frame has come.
     pub fn discontinuity(&mut self) {
         for held in self.slots.iter_mut().flatten() {
             held.stale = true;
@@ -112,27 +112,27 @@ impl Decoder {
         self.lost = true;
     }
 
-    /// Strömmen är slut. `next` väntar sedan in det sista.
+    /// The stream is over. `next` then waits for what is left.
     pub fn finish(&mut self) {
         self.pool.finish();
     }
 
-    /// Så många bilder väntar på att hämtas, färdiga eller inte.
+    /// This many pictures are waiting to be fetched, finished or not.
     pub(crate) fn waiting(&self) -> usize {
         self.pool.output.len()
     }
 
-    /// Finns en bild att hämta utan att vänta?
+    /// Is there a picture to fetch without waiting?
     pub fn ready(&self) -> bool {
         self.pool.ready()
     }
 
-    /// Nästa bild, om den är färdig.
+    /// The next picture, if it is finished.
     pub fn poll(&mut self) -> Option<Frame> {
         if self.ready() { self.next() } else { None }
     }
 
-    /// Nästa bild. Väntar om den är på gång.
+    /// The next picture. Waits if it is on its way.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Frame> {
         self.pool.next()
@@ -165,7 +165,7 @@ impl Decoder {
         if let Err(why) = self.pool.make_room(&mut self.budget, &self.recycler, h.format, parsed) {
             self.unsupported = Some(why);
             self.lose();
-            // De gamla som skulle ha bytts ut får inte hindra dem som kommer.
+            // The old ones that should have been replaced must not block those to come.
             self.slots.iter_mut().enumerate().filter(|(i, _)| h.refresh >> i & 1 != 0).for_each(|(_, slot)| *slot = None);
             return;
         }
@@ -208,14 +208,14 @@ impl Decoder {
     }
 }
 
-/// Före den första bilden.
+/// Before the first picture.
 fn first() -> Slot {
     let slot = Slot::default();
     let _ = slot.set(Entropy::default());
     slot
 }
 
-/// Går bilderna i paketet att avkoda? Inget när ingen av dem står på egna ben.
+/// Can the pictures in the packet be decoded? None when none of them stands on its own.
 pub fn verdict(data: &[u8]) -> Option<Result<(), &'static str>> {
     superframe(data).0.into_iter().find_map(|part| match State::default().parse(&data[part], &[None; 8]) {
         Ok(Parsed::Frame(header)) if header.key => Some(Ok(())),
@@ -224,7 +224,7 @@ pub fn verdict(data: &[u8]) -> Option<Result<(), &'static str>> {
     })
 }
 
-/// Bilderna i ett paket (bilaga B), och om indexet gick att följa.
+/// The pictures in a packet (annex B), and whether the index could be followed.
 pub(super) fn superframe(data: &[u8]) -> (Vec<std::ops::Range<usize>>, bool) {
     let whole = |ok| (std::iter::once(0..data.len()).filter(|part| !part.is_empty()).collect(), ok);
     let Some(&last) = data.last() else { return whole(true) };
@@ -234,7 +234,7 @@ pub(super) fn superframe(data: &[u8]) -> (Vec<std::ops::Range<usize>>, bool) {
     let (count, bytes) = (usize::from(last & 7) + 1, usize::from(last >> 3 & 3) + 1);
     let index = 2 + count * bytes;
     if data.len() == 1 {
-        // Ett ensamt märke, som kodaren skriver i stället för ingenting.
+        // A lone marker, which the encoder writes instead of nothing.
         return (Vec::new(), true);
     }
     if data.len() < index || data[data.len() - index] != last {
@@ -257,7 +257,7 @@ pub(super) fn superframe(data: &[u8]) -> (Vec<std::ops::Range<usize>>, bool) {
     (parts, true)
 }
 
-/// Bara för den som vill veta vad som kommer: formen på nästa bild.
+/// Only for those who want to know what is coming: the shape of the next picture.
 pub fn describe(data: &[u8]) -> Option<(Format, ColourSpace, bool)> {
     let part = superframe(data).0.into_iter().next()?;
     match State::default().parse(&data[part], &[None; 8]) {

@@ -1,13 +1,13 @@
-//! Bitar ur skivans data, efter att skyddsbyten är borttagna.
+//! Bits from the slice data, after the emulation prevention bytes are removed.
 use crate::video::h264::bits::{Fault, Res};
 
-/// Nästa byte som är noll, från `at`. Åtta i taget: de flesta är det inte.
+/// The next byte that is zero, from `at`. Eight at a time: most are not.
 #[inline(always)]
 fn next_zero(data: &[u8], mut at: usize) -> Option<usize> {
     const ONES: u64 = 0x0101_0101_0101_0101;
     while let Some(bytes) = data.get(at..).and_then(|rest| rest.first_chunk::<8>()) {
         let v = u64::from_le_bytes(*bytes);
-        // Den lägsta satta biten står i den första byten som är noll.
+        // The lowest set bit is in the first byte that is zero.
         let zeros = v.wrapping_sub(ONES) & !v & (ONES << 7);
         if zeros != 0 {
             return Some(at + zeros.trailing_zeros() as usize / 8);
@@ -17,7 +17,7 @@ fn next_zero(data: &[u8], mut at: usize) -> Option<usize> {
     data.get(at..)?.iter().position(|&byte| byte == 0).map(|i| at + i)
 }
 
-/// Kopierar en NAL-enhet utan dess skyddsbyte (0x03 efter två nollor).
+/// Copies a NAL unit without its emulation prevention bytes (0x03 after two zeros).
 pub fn unescape(nal: &[u8], out: &mut Vec<u8>) {
     out.clear();
     out.reserve(nal.len() + 8);
@@ -35,21 +35,21 @@ pub fn unescape(nal: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(&nal[from..]);
 }
 
-/// Var den avslutande ettan står (rbsp_stop_one_bit), räknat i bitar.
-/// `None` om datat bara är nollor.
+/// Where the terminating one is (rbsp_stop_one_bit), counted in bits.
+/// `None` if the data is only zeros.
 pub fn stop_bit(data: &[u8]) -> Option<usize> {
     let last = data.iter().rposition(|&b| b != 0)?;
     Some(last * 8 + 7 - data[last].trailing_zeros() as usize)
 }
 
-/// Läser bitar. Efter slutet kommer nollor, och `overrun` säger till.
+/// Reads bits. After the end come zeros, and `overrun` tells.
 #[derive(Clone)]
 pub struct Reader<'a> {
     data: &'a [u8],
-    /// Från så många byte räknat från början går det att läsa åtta.
+    /// From this many bytes counted from the start it is possible to read eight.
     whole: usize,
     at: usize,
-    /// Där datat slutar: platsen för den avslutande ettan.
+    /// Where the data ends: the position of the terminating one.
     end: usize,
 }
 
@@ -58,19 +58,19 @@ impl<'a> Reader<'a> {
         Self { data, whole: data.len().saturating_sub(7), at, end: stop_bit(data).unwrap_or(0) }
     }
 
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     #[inline]
     pub fn peek(&self, count: u32) -> u32 {
-        // Två skift, så att noll bitar blir noll.
+        // Two shifts, so that zero bits become zero.
         (self.window() >> 1 >> (63 - count)) as u32
     }
 
-    /// De närmaste bitarna överst: minst 57 gäller, resten är nollor.
+    /// The nearest bits at the top: at least 57 are valid, the rest are zeros.
     #[inline]
     pub fn window(&self) -> u64 {
         let byte = self.at / 8;
         let window = if byte < self.whole {
-            // SAFETY: `whole` är så många platser som har åtta byte efter sig.
+            // SAFETY: `whole` is how many positions have eight bytes after them.
             u64::from_be_bytes(unsafe { self.data.as_ptr().add(byte).cast::<[u8; 8]>().read() })
         } else {
             self.near_the_end(byte)
@@ -107,7 +107,7 @@ impl<'a> Reader<'a> {
         let window = self.window();
         let zeros = window.leading_zeros();
         if zeros < 28 {
-            // Nollorna, ettan och lika många bitar till ryms i ett fönster.
+            // The zeros, the one and as many bits again fit in one window.
             self.skip(2 * zeros + 1);
             return Ok((window >> (63 - 2 * zeros)) as u32 - 1);
         }
@@ -133,7 +133,7 @@ impl<'a> Reader<'a> {
         Ok(if code % 2 == 1 { size } else { -size })
     }
 
-    /// te(v) med största värdet `max` (9.1).
+    /// te(v) with the largest value `max` (9.1).
     #[inline]
     pub fn te(&mut self, max: u32) -> Res<u32> {
         if max > 1 { self.ue() } else { Ok(u32::from(!self.flag())) }
@@ -148,13 +148,13 @@ impl<'a> Reader<'a> {
         self.at = self.at.next_multiple_of(8);
     }
 
-    /// more_rbsp_data(): finns det mer före den avslutande ettan?
+    /// more_rbsp_data(): is there more before the terminating one?
     #[inline]
     pub fn more_data(&self) -> bool {
         self.at < self.end
     }
 
-    /// Har vi läst förbi den avslutande ettan?
+    /// Have we read past the terminating one?
     #[inline]
     pub fn overrun(&self) -> bool {
         self.at > self.end
@@ -201,8 +201,8 @@ mod tests {
 
     #[test]
     fn talen_i_alla_langder() {
-        // Varje längd av kodordet, från varje bit i en byte, och ända fram
-        // till slutet av datat.
+        // Every length of the code word, from every bit in a byte, and all the way
+        // to the end of the data.
         for zeros in 0..32u32 {
             for value in [0u64, 1, (1 << zeros) / 3, (1 << zeros) - 1] {
                 let value = value.min((1 << zeros) - 1);
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn laser_till_slutet() {
-        // 1, 010, 011, 00100, sedan avslutningen 1 och nollor.
+        // 1, 010, 011, 00100, then the terminating 1 and zeros.
         let data = [0b1010_0110, 0b0100_1000];
         let mut bits = Reader::new(&data, 0);
         assert_eq!([0; 4].map(|_| bits.ue().unwrap()), [0, 1, 2, 3]);
@@ -233,7 +233,7 @@ mod tests {
         assert!(bits.overrun());
         assert_eq!(bits.peek(32), 0);
         assert_eq!(bits.ue(), Err(Fault::Invalid("ue(v)")));
-        // 010, 011, 0, 1, 1 och sedan avslutningen.
+        // 010, 011, 0, 1, 1 and then the termination.
         let mut bits = Reader::new(&[0b0100_1101, 0b1100_0000], 0);
         assert_eq!((bits.se(), bits.se(), bits.te(1), bits.te(1), bits.te(2)), (Ok(1), Ok(-1), Ok(1), Ok(0), Ok(0)));
         assert_eq!(stop_bit(&[0, 0x10, 0]), Some(11));

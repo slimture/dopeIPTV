@@ -1,5 +1,5 @@
-//! Avkodaren så som spelaren använder den: från fil till bild genom
-//! `video::Decoder`. Facit är dav1d, för sig eller genom FFmpeg.
+//! The decoder as the player uses it: from file to picture through
+//! `video::Decoder`. The reference is dav1d, by itself or through FFmpeg.
 use dopeplayer::demux::auto::Auto;
 use dopeplayer::demux::{Codec, ColourInfo, Demuxer, Mastering, Packet, Track};
 use dopeplayer::video::{Decoder, Picture, Primaries, Sampling, Samples, Transfer};
@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-/// Kör ett program med `input` på stdin och ger stdout.
+/// Runs a program with `input` on stdin and returns stdout.
 pub fn run(program: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     let mut child = Command::new(program)
         .args(args)
@@ -26,7 +26,7 @@ pub fn run(program: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     output.stdout
 }
 
-/// En fil som tas bort när den inte behövs mer.
+/// A file that is removed when it is no longer needed.
 struct Temp(std::path::PathBuf);
 
 impl Temp {
@@ -49,19 +49,19 @@ impl Drop for Temp {
     }
 }
 
-/// Kodar en provbild med aomenc till IVF.
+/// Encodes a test picture with aomenc to IVF.
 pub fn aomenc(source: &str, format: &str, frames: usize, options: &[&str]) -> Vec<u8> {
     let frames = frames.to_string();
     let y4m = run("ffmpeg", &["-v", "error", "-f", "lavfi", "-i", source, "-frames:v", &frames, "-pix_fmt", format, "-strict", "-1", "-f", "yuv4mpegpipe", "-"], &[]);
     let mut args = vec!["--ivf", "--threads=2", "--cpu-used=6", "--end-usage=q", "--cq-level=30", "--quiet"];
     args.extend(options);
-    // Filen läses två gånger.
+    // The file is read twice.
     let input = Temp::with(&y4m);
     args.extend(["-o", "-", input.path()]);
     run("aomenc", &args, &[])
 }
 
-/// Samma ström i en annan fil.
+/// The same stream in another file.
 pub fn remux(file: &[u8], container: &str) -> Vec<u8> {
     let from = Temp::with(file);
     if container == "mp4" {
@@ -86,7 +86,7 @@ pub fn read(file: &[u8]) -> (Track, Vec<Packet>) {
     (demuxer.tracks()[0].clone(), packets)
 }
 
-/// Paketen i en IVF-fil.
+/// The packets in an IVF file.
 pub fn ivf_packets(file: &[u8]) -> Vec<Packet> {
     let mut packets = Vec::new();
     let mut rest = &file[32..];
@@ -120,7 +120,7 @@ pub fn bare(packets: &[Packet]) -> Vec<Arc<Picture>> {
     feed(&mut Decoder::new(Codec::Av1, &[]).unwrap(), packets)
 }
 
-/// Alla bitar, plan för plan, som facit skriver dem.
+/// All bits, plane by plane, as the reference writes them.
 pub fn raw(picture: &Picture) -> Vec<u8> {
     let mut out = Vec::new();
     for view in (0..3).map(|i| picture.plane(i)) {
@@ -154,7 +154,7 @@ fn samma_bilder_ur_alla_filer() {
     for container in ["mp4", "fmp4", "matroska", "webm", "mpegts"] {
         let file = remux(&stream, container);
         let source = Temp::with(&file);
-        // FFmpeg känner inte igen sin egen AV1 i TS, så där är IVF-filen facit.
+        // FFmpeg does not recognize its own AV1 in TS, so there the IVF file is the reference.
         let facit = if container == "mpegts" {
             dav1d(&stream)
         } else {
@@ -198,7 +198,7 @@ fn alla_farger_och_djup() {
         let pictures = bare(&ivf_packets(&stream));
         assert_eq!((pictures[0].format.sampling, pictures[0].plane(1).width), (Sampling::Mono, 0));
         same("svartvitt", &pictures, &dav1d(&stream));
-        // I 8 bitar 4:2:0 får den grå färg.
+        // In 8-bit 4:2:0 it gets gray chroma.
         assert!(pictures[0].plain().bytes(2).0.iter().all(|&v| v == 128));
     }
 }
@@ -227,7 +227,7 @@ fn filmkorn_superres_skalning_och_rutor() {
         if name.starts_with("skala") {
             let sizes: std::collections::HashSet<usize> = pictures.iter().map(|p| p.format.width).collect();
             assert!(sizes.len() > 1, "{name}: alla bilder har samma storlek");
-            // Formen på skärmen är den samma hur få punkter bilden än har.
+            // The shape on the screen is the same however few pixels the picture has.
             assert!(pictures.iter().all(|p| p.format.width == 352 || p.format.aspect == (352, 288)), "{name}");
         }
     }
@@ -243,7 +243,7 @@ fn udda_storlekar() {
     }
 }
 
-/// Två nyckelbilder in i strömmen, bilderna före och efter i var sin storlek.
+/// Two key frames into the stream, the pictures before and after of different sizes.
 fn joined() -> &'static [Vec<Packet>; 2] {
     static BOTH: OnceLock<[Vec<Packet>; 2]> = OnceLock::new();
     BOTH.get_or_init(|| {
@@ -266,12 +266,12 @@ fn storleken_och_djupet_byts_mitt_i() {
 fn borjar_mitt_i_och_spolar() {
     let whole = &joined()[0];
     let right: Vec<Vec<u8>> = bare(whole).iter().map(|p| raw(p)).collect();
-    // Utan nyckelbild visas inget förrän nästa kommer.
+    // Without a key frame nothing is shown until the next one comes.
     let found = bare(&whole[3..]);
     assert_eq!(found[0].pts, whole[8].pts);
     assert!(found.iter().map(|p| raw(p)).eq(right[8..].iter().cloned()));
     assert!(found.iter().all(|p| !p.damaged));
-    // Ett hopp bakåt och framåt, mitt i en grupp bilder.
+    // A seek backwards and forwards, in the middle of a group of pictures.
     let mut back = whole.clone();
     back[8].discontinuity = true;
     let found = bare(&[&whole[..13], &back[8..]].concat());
@@ -284,7 +284,7 @@ fn borjar_mitt_i_och_spolar() {
     assert!(found.iter().map(|p| raw(p)).eq(wanted.cloned()), "{} bilder", found.len());
 }
 
-/// I MP4 får sekvenshuvudet stå bara i spårets beskrivning.
+/// In MP4 the sequence header may be only in the track description.
 #[test]
 fn sekvenshuvudet_bara_i_beskrivningen() {
     let stream = aomenc(MOVING, "yuv420p", 12, &["--kf-max-dist=6"]);
@@ -314,8 +314,8 @@ impl Random {
     }
 }
 
-/// Vad som än är trasigt: ingen krasch, inget som fastnar, och allt efter
-/// nästa hela nyckelbild är rätt.
+/// Whatever is broken: no crash, nothing that gets stuck, and everything after
+/// the next whole key frame is right.
 #[test]
 fn trasiga_strommar() {
     static PANICS: AtomicUsize = AtomicUsize::new(0);
@@ -339,7 +339,7 @@ fn trasiga_strommar() {
         let which = round % sources.len();
         let mut packets = sources[which].clone();
         for _ in 0..1 + random.below(3) {
-            // Bara de två första grupperna: den tredje ska bli hel.
+            // Only the first two groups: the third must be whole.
             let at = random.below(16);
             let length = packets[at].data.len();
             match random.below(6) {
@@ -372,21 +372,21 @@ fn trasiga_strommar() {
 #[test]
 fn hdr_foljer_med() {
     let source = Temp::with(&aomenc(MOVING, "yuv420p10le", 2, &["--bit-depth=10", "--color-primaries=bt2020", "--transfer-characteristics=smpte2084", "--matrix-coefficients=bt2020ncl", "--chroma-sample-position=colocated"]));
-    // Ur strömmen själv: bara färgerna.
+    // From the stream itself: only the colors.
     let pictures = bare(&ivf_packets(&std::fs::read(&source.0).unwrap()));
     let colour = pictures[0].format.colour;
     assert_eq!((colour.primaries, colour.transfer, colour.place, colour.light), (Primaries::Bt2020, Transfer::Pq, 2, None));
-    // SVT-AV1 skriver ljuset i strömmen.
+    // SVT-AV1 writes the light levels in the stream.
     let encoded = run("ffmpeg", &["-v", "error", "-i", source.path(), "-c:v", "libsvtav1", "-svtav1-params",
         "mastering-display=G(0.265,0.690)B(0.150,0.060)R(0.680,0.320)WP(0.3127,0.3290)L(1000,0.005):content-light=1000,400", "-f", "ivf", "-"], &[]);
     let pictures = bare(&ivf_packets(&encoded));
     let colour = pictures[0].format.colour;
     assert_eq!((colour.transfer, colour.light), (Transfer::Pq, Some((1000, 400))));
-    let master = colour.mastering.expect("skärmen saknas");
+    let master = colour.mastering.expect("the display is missing");
     let near = |a: (u16, u16), b: (u16, u16)| a.0.abs_diff(b.0) <= 1 && a.1.abs_diff(b.1) <= 1;
     assert!([(34000, 16000), (13250, 34500), (7500, 3000)].into_iter().zip(master.primaries).all(|(a, b)| near(a, b)), "{master:?}");
     assert!(near(master.white, (15635, 16450)) && master.brightest == 10_000_000 && master.darkest.abs_diff(50) <= 1, "{master:?}");
-    // Det filen säger gäller när strömmen inget säger.
+    // What the file says applies when the stream says nothing.
     let plain = ivf_packets(&aomenc(MOVING, "yuv420p", 1, &[]));
     let mut decoder = Decoder::new(Codec::Av1, &[]).unwrap();
     let light = Some((600, 100));
@@ -396,9 +396,9 @@ fn hdr_foljer_med() {
     assert_eq!((colour.primaries, colour.transfer, colour.light, colour.mastering), (Primaries::Bt2020, Transfer::Hlg, light, mastering));
 }
 
-/// Den enkla koden och den för processorn ger samma bilder som dav1d, med en
-/// och med fyra trådar. AV1_MAPP är en mapp med strömmar, `namn.ivf`, och
-/// dav1d:s bilder, `namn.yuv`. Går att köra där det inte finns någon kodare.
+/// The plain code and the one for the processor give the same pictures as dav1d, with one
+/// and with four threads. AV1_MAPP is a folder with streams, `namn.ivf`, and
+/// dav1d's pictures, `namn.yuv`. Can be run where there is no encoder.
 #[test]
 #[ignore = "behöver AV1_MAPP"]
 fn alla_vagar_over_en_mapp() {

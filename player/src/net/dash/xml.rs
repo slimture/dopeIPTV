@@ -1,5 +1,5 @@
-//! Så mycket XML som en MPD behöver: element, attribut och text. Inga egna
-//! entiteter, för dem kan en elak fil växa med.
+//! As much XML as an MPD needs: elements, attributes and text. No custom
+//! entities, because a malicious file can grow with them.
 use std::borrow::Cow;
 
 const MOST_NODES: usize = 300_000;
@@ -7,14 +7,14 @@ const MOST_DEPTH: usize = 40;
 
 #[derive(Debug, Default)]
 pub struct Node<'a> {
-    /// Utan prefix.
+    /// Without prefix.
     pub name: &'a str,
     attributes: Vec<(&'a str, &'a str)>,
     pub children: Vec<Node<'a>>,
     text: &'a str,
 }
 
-/// `&amp;` och liknande. Det som inte går att förstå får stå kvar.
+/// `&amp;` and the like. What cannot be understood is left as it is.
 fn plain(text: &str) -> Cow<'_, str> {
     if !text.contains('&') {
         return Cow::Borrowed(text);
@@ -70,7 +70,7 @@ impl<'a> Node<'a> {
     }
 }
 
-/// Namnet och attributen i en tagg.
+/// The name and the attributes in a tag.
 fn tag(text: &str) -> Node<'_> {
     let end = text.find(|c: char| c.is_whitespace()).unwrap_or(text.len());
     let mut node = Node { name: local(&text[..end]), ..Node::default() };
@@ -85,7 +85,7 @@ fn tag(text: &str) -> Node<'_> {
     node
 }
 
-/// Det yttersta elementet. `None` när det inte är hel XML.
+/// The outermost element. `None` when it is not complete XML.
 pub fn parse(text: &str) -> Option<Node<'_>> {
     let mut open: Vec<Node> = Vec::new();
     let (mut rest, mut count) = (text, 0);
@@ -107,7 +107,7 @@ pub fn parse(text: &str) -> Option<Node<'_>> {
             rest = &rest[rest.find('>')? + 1..];
             continue;
         }
-        // Ett större-än inuti citattecken hör till värdet.
+        // A greater-than sign inside quotation marks belongs to the value.
         let mut quote = None;
         let end = rest.bytes().position(|b| match quote {
             Some(q) => {

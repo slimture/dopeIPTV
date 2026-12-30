@@ -1,9 +1,9 @@
-"""Kör facitprogrammen åt testerna under wine, se ombud.rs.
+"""Runs the reference programs for the tests under wine, see ombud.rs.
 
-    python3 ombud.py KOMMANDO...
+    python3 ombud.py COMMAND...
 
-Startar KOMMANDO med OMBUD satt, och slutar när det är klart. Tar bara emot från
-den här datorn, bara med rätt hemlighet och bara programmen i listan.
+Starts COMMAND with OMBUD set, and ends when it is finished. Only accepts connections from
+this computer, only with the right secret and only the programs in the list.
 """
 import os
 import secrets
@@ -37,12 +37,12 @@ def serve(connection, secret):
         got, program, *arguments = message(connection)[1].decode().split("\0")
         if not secrets.compare_digest(got, secret):
             return
-        # "kor" kör ett program som testet självt nyss har byggt.
+        # "kor" runs a program that the test itself has just built.
         if program == "kor" and "/target/" in arguments[0] and ".." not in arguments[0]:
             program, *arguments = arguments
         elif program not in PROGRAMS:
             return
-        # Windows sätter ihop sökvägar med omvända snedstreck.
+        # Windows joins paths with backslashes.
         arguments = [a.replace("\\", "/") if "/target/" in a else a for a in arguments]
         child = subprocess.Popen([program, *arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         lock = threading.Lock()
@@ -72,7 +72,7 @@ def serve(connection, secret):
                     pass
                 message(connection)
             except (EOFError, OSError):
-                child.kill()  # Den som frågade har slutat.
+                child.kill()  # The one that asked has ended.
 
         reader = threading.Thread(target=into, daemon=True)
         reader.start()
@@ -82,7 +82,7 @@ def serve(connection, secret):
         code = child.wait()
         try:
             send(3, bytes([code & 255 or (1 if code else 0)]))
-            # Stängs den medan något är oläst kastas svaret på vägen. Den som frågade lägger på först.
+            # If it is closed while something is unread, the answer is thrown away on the way. The one that asked hangs up first.
             connection.shutdown(socket.SHUT_WR)
             reader.join(30)
         except OSError:

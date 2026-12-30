@@ -1,4 +1,4 @@
-//! Det spelaren läser ifrån. Vad adressen leder till syns först på svaret.
+//! What the player reads from. What the address leads to is not seen until the response.
 use super::backoff::Backoff;
 use super::cancel::Cancel;
 use super::error::{Cause, Error, Kind};
@@ -16,31 +16,31 @@ use crate::demux::{auto::PAIR, music};
 use crate::protect::Vault;
 use std::time::{Duration, Instant};
 
-/// Så många försök får en adress som aldrig har fungerat.
+/// How many attempts an address that has never worked gets.
 const FIRST_TRIES: usize = 5;
-/// Och så många när kontot kan vara upptaget av kanalen vi nyss lämnade.
+/// And how many when the account may be busy with the channel we just left.
 const FULL_TRIES: usize = 4;
-/// Så många gånger i rad provas samma plats i en fil.
+/// How many times in a row the same position in a file is tried.
 const FILE_TRIES: usize = 10;
-/// Så mycket letar vi igenom efter början på en ström.
+/// How much we search through for the beginning of a stream.
 const LOOK: usize = 16 << 10;
-/// Närmare än så läses det mellan i stället för att fråga på nytt.
+/// Closer than this, what lies between is read instead of asking again.
 const NEAR: u64 = 256 << 10;
-/// Så mycket av början jämförs för att se om det är samma fil igen, och så mycket ska
-/// ha kommit för att det ska gå att avgöra. I början av en kanal kan bara tabeller stå.
+/// How much of the beginning is compared to see if it is the same file again, and how much must
+/// have arrived to be able to decide. The beginning of a channel may hold only tables.
 const ALIKE: usize = 64 << 10;
 const TELLS: u64 = 32 << 10;
-/// En kanal kan ge samma sekunder en gång till ur sitt minne. Har det inte kommit mer
-/// än så här läses det om, för att se om det fortsätter, men bara så här länge.
+/// A channel can give the same seconds once more from its memory. If no more than this has
+/// arrived, it is read again, to see if it continues, but only for this long.
 const REPLAYED: u64 = 16 << 20;
 const REPLAY_TIME: Duration = Duration::from_secs(3);
-/// Så mycket av det senast lästa sparas, för att känna igen en fil som har fått ett nytt märke.
+/// How much of what was last read is kept, to recognize a file that has a new tag.
 const KNOWN: usize = 4 << 10;
-/// Så länge får en fråga ta i varje steg, när det går att klara sig utan svaret.
+/// How long a request may take in each step, when it is possible to do without the answer.
 const MORE_TIME: Duration = Duration::from_secs(2);
-/// Så mycket ska ha kommit innan en förbindelse räknas som en som fungerar.
+/// How much must have arrived before a connection counts as one that works.
 const PROGRESS: u64 = 64 << 10;
-/// Så länge i taget väntar vi på en nyckel som någon annan hämtar.
+/// How long at a time we wait for a key that someone else is fetching.
 const NAP: Duration = Duration::from_millis(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,18 +48,18 @@ enum Format {
     Ts,
     Mkv,
     Mp4,
-    /// Bara ljud, som i webbradio.
+    /// Only audio, as in web radio.
     Sound,
     Flv,
-    /// Något annat som läsarna kan, bara från början.
+    /// Something else that the demuxers know, only from the beginning.
     Other,
-    /// Ogg börjar alltid om med sina huvuden, så den går att hämta på nytt men
-    /// inte att börja läsa var som helst.
+    /// Ogg always starts over with its headers, so it can be fetched again but
+    /// not read starting anywhere.
     Ogg,
-    /// Musikfiler, som bara går att läsa från början.
+    /// Music files, which can only be read from the beginning.
     Music,
     List,
-    /// Bara adresser till något annat.
+    /// Only addresses to something else.
     Pointer,
 }
 
@@ -67,23 +67,24 @@ struct File {
     url: Url,
     total: u64,
     etag: Option<String>,
-    /// Så länge sedan den ändrades, när den öppnades.
+    /// How long ago it was changed, when it was opened.
     age: Option<Duration>,
     offset: u64,
-    /// Läses och kastas.
+    /// Read and thrown away.
     skip: u64,
     open: bool,
     since: u64,
     known: Known,
-    /// Servern ger filen ett nytt märke när den växer.
+    /// The server gives the file a new tag when it grows.
     renames: bool,
-    /// Adressen vi skickas till gäller bara en gång, så den första frågas direkt.
+    /// The address we are redirected to is only valid once, so the first one is asked directly.
     once: bool,
-    /// Senast kom hela filen, fast vi bad om en del. Då börjar varje ny fråga om från början.
+    /// The last time the whole file came, although we asked for a part. Then every new request starts over
+    /// from the beginning.
     whole: bool,
 }
 
-/// Det senast lästa, och var i filen det slutar.
+/// What was last read, and where in the file it ends.
 #[derive(Default)]
 struct Known {
     end: u64,
@@ -94,7 +95,7 @@ impl Known {
     fn add(&mut self, at: u64, data: &[u8]) {
         if at != self.end {
             if data.len() < KNOWN {
-                return; // Det förra säger mer.
+                return; // The previous one says more.
             }
             self.data.clear();
         }
@@ -110,29 +111,29 @@ impl Known {
 
 enum Source {
     Unknown,
-    /// `finite`: servern sade hur långt det är, men kan inte ge delar.
+    /// `finite`: the server said how long it is, but cannot give parts.
     Live { open: bool, finite: bool, format: Format, given: Given },
     File(File),
     Hls(Box<Hls>),
-    /// RTSP och andra med ett eget protokoll.
+    /// RTSP and others with a protocol of their own.
     Direct(Box<dyn Direct>),
     Udp(Box<udp::Channel>),
-    /// En egen tråd läser, och det går att pausa och spola.
+    /// A thread of its own reads, and it is possible to pause and seek.
     Shifted(Shift),
-    /// Detsamma, i bitar från en lista.
+    /// The same, in segments from a list.
     ShiftedList(Box<list::Shift>),
-    /// Bild och ljud från varsin adress.
+    /// Video and audio from separate addresses.
     Pair(Box<Pair>),
-    /// En inspelning läser ur samma ring.
+    /// A recording reads from the same ring.
     Follow(Follower),
 }
 
-/// Det som har kommit på förbindelsen, för att känna igen en fil som börjar om.
+/// What has arrived on the connection, to recognize a file that starts over.
 #[derive(Default)]
 struct Given {
     begins: Vec<u8>,
     count: u64,
-    /// Så många gånger i rad har samma plats i filen inte gått att passera.
+    /// How many times in a row the same position in the file could not be passed.
     stuck: usize,
 }
 
@@ -143,22 +144,22 @@ impl Given {
     }
 }
 
-/// Vad en ny förbindelse visade sig ge.
+/// What a new connection turned out to give.
 enum Again {
-    /// Något nytt: en kanal.
+    /// Something new: a channel.
     New,
-    /// Samma fil en gång till, som nu är framme där den bröts, eller slut.
+    /// The same file once more, which is now at the point where it was interrupted, or at the end.
     Onward,
     End,
 }
 
 pub struct Feed {
-    /// Det som läses, och listan som ledde dit.
+    /// What is being read, and the list that led there.
     url: Url,
     origin: Option<Url>,
     client: Client,
     source: Source,
-    /// Början, som lästes för att se vad det är, och titeln som kom i den.
+    /// The beginning, which was read to see what it is, and the title that came in it.
     head: Vec<u8>,
     title: Option<String>,
     quiet: Quiet,
@@ -167,7 +168,7 @@ pub struct Feed {
     patience: Patience,
 }
 
-/// Något med taggar som inte är en webbsida.
+/// Something with tags that is not a web page.
 fn is_xml(data: &[u8]) -> bool {
     let text = data.trim_ascii_start();
     text.starts_with(b"<") && !text.get(1..5).is_some_and(|t| t.eq_ignore_ascii_case(b"html") || t.eq_ignore_ascii_case(b"!doc"))
@@ -203,14 +204,14 @@ fn format(data: &[u8]) -> Option<Format> {
     crate::demux::auto::knows(data).then_some(Format::Other)
 }
 
-/// Källan för adresser som inte är HTTP.
+/// The source for addresses that are not HTTP.
 fn other(address: &str, options: &Options) -> Result<Option<Source>, Error> {
     Ok(Some(if rtsp::is_rtsp(address) {
         Source::Direct(Box::new(rtsp::new(address, options.waits)?))
     } else if rtmp::is_rtmp(address) {
         Source::Direct(Box::new(rtmp::new(address, options.waits)?))
     } else if (udp::is_channel(address) || srt::is_srt(address)) && options.proxy.is_some() {
-        return Err(Kind::Unsupported("UDP går inte genom en proxy").into());
+        return Err(Kind::Unsupported("UDP does not go through a proxy").into());
     } else if srt::is_srt(address) {
         Source::Direct(Box::new(srt::new(address, options.waits)?))
     } else if udp::is_channel(address) {
@@ -230,7 +231,7 @@ impl Drop for Feed {
 }
 
 impl Feed {
-    /// Tolkar bara adressen. Uppkopplingen görs vid första läsningen.
+    /// Only parses the address. The connection is made at the first read.
     pub fn new(address: &str, options: Options) -> Result<Self, Error> {
         let (url, source) = match other(address, &options)? {
             Some(source) => (udp::no_url(), source),
@@ -256,8 +257,8 @@ impl Feed {
         }
     }
 
-    /// Bilden från en adress och ljudet från en annan, med samma tider. De får var sin
-    /// förbindelse. En sådan sändning sparas inte för spolning.
+    /// The video from one address and the audio from another, with the same times. They get a
+    /// connection each. Such a live stream is not kept for seeking.
     pub fn pair(mut picture: Self, mut sound: Self) -> Self {
         let client = picture.client.split();
         picture.client.options.timeshift = 0;
@@ -270,50 +271,50 @@ impl Feed {
         }
     }
 
-    /// Strömmen som ligger efter, för bild och ljud från varsin adress. Med `only`
-    /// läses bara den.
+    /// The stream that is behind, for video and audio from separate addresses. With `only`
+    /// just that one is read.
     pub fn turn(&mut self, lane: usize, only: bool) {
         if let Source::Pair(pair) = &mut self.source {
             pair.turn(lane, only);
         }
     }
 
-    /// Längden på filen som det senast lästa kom ur.
+    /// The length of the file that the last read data came from.
     pub fn length_here(&self) -> Option<u64> {
         if let Source::Pair(pair) = &self.source { pair.length_here() } else { self.length() }
     }
 
-    /// Till en plats i bildens fil, eller i ljudets.
+    /// To a position in the file of the video, or of the audio.
     pub fn seek_in(&mut self, lane: usize, offset: u64) -> Result<(), Error> {
         if let Source::Pair(pair) = &mut self.source { pair.seek(lane, offset) } else { self.seek(offset) }
     }
 
-    /// Får allt som väntar att släppa genast.
+    /// Makes everything that waits let go at once.
     pub fn cancel(&self) -> Cancel {
         self.client.cancel().clone()
     }
 
-    /// Hit säger spelaren hur mycket den har kvar.
+    /// This is where the player says how much it has left.
     pub fn supply(&self) -> Supply {
         self.patience.supply.clone()
     }
 
-    /// Så länge har servern varit tyst och sedan fortsatt.
+    /// How long the server has been silent and then continued.
     pub fn quiet(&self) -> f64 {
         self.client.options.servers.quiet(&self.url.host, self.url.port).max(self.patience.shown)
     }
 
-    /// Det en tidigare gång sade om samma sak.
+    /// What an earlier time said about the same thing.
     pub fn expect_quiet(&mut self, seconds: f64) {
         self.patience.shown = self.patience.shown.max(seconds);
     }
 
-    /// Varför den senaste läsningen inte gick alls.
+    /// Why the latest read did not work at all.
     pub fn cause(&self) -> Option<Cause> {
         self.cause
     }
 
-    /// Så många bitar per sekund har nätet klarat, när det går att veta.
+    /// How many bits per second the network has managed, when that can be known.
     pub fn speed(&self) -> Option<u64> {
         match &self.source {
             Source::Hls(hls) => hls.speed(),
@@ -323,7 +324,7 @@ impl Feed {
         }
     }
 
-    /// Så många bitar per sekund klarade nätet förra gången.
+    /// How many bits per second the network managed last time.
     pub fn expect(&mut self, speed: Option<u64>) {
         self.client.options.expected = speed;
         if let Source::Pair(pair) = &mut self.source {
@@ -331,8 +332,8 @@ impl Feed {
         }
     }
 
-    /// Hur strömmen är låst, så långt den är läst. Den som läser härifrån kan vänta på
-    /// nycklar: de hämtas mellan läsningarna.
+    /// How the stream is encrypted, as far as it has been read. Whoever reads from here can wait for
+    /// keys: they are fetched between the reads.
     pub fn vault(&self) -> Vault {
         self.client.vault.serve();
         self.client.vault.clone()
@@ -342,7 +343,7 @@ impl Feed {
         self.client.trouble().clone()
     }
 
-    /// Så länge har vi väntat på servern hittills, sammanlagt.
+    /// How long we have waited for the server so far, in total.
     pub fn waited(&self) -> Duration {
         self.client.waited()
     }
@@ -351,7 +352,7 @@ impl Feed {
         self.client.notes().clone()
     }
 
-    /// Filens längd i bytes, när det går att läsa var som helst i den.
+    /// The length of the file in bytes, when it is possible to read anywhere in it.
     pub fn length(&self) -> Option<u64> {
         match &self.source {
             Source::File(file) => Some(file.total),
@@ -360,7 +361,7 @@ impl Feed {
         }
     }
 
-    /// Spellistan eller protokollet som strömmen kommer genom.
+    /// The playlist or the protocol that the stream comes through.
     pub fn list(&self) -> Option<&'static str> {
         match &self.source {
             Source::Hls(hls) => Some(if hls.is_dash() { "DASH" } else { "HLS" }),
@@ -372,7 +373,7 @@ impl Feed {
         }
     }
 
-    /// Hela längden i 90 kHz, när den inte står i själva strömmen.
+    /// The whole duration in 90 kHz, when it is not in the stream itself.
     pub fn duration(&self) -> Option<i64> {
         match &self.source {
             Source::Hls(hls) => hls.duration(),
@@ -381,7 +382,7 @@ impl Feed {
         }
     }
 
-    /// Går det att hoppa till en tid utan att veta var i filen den ligger?
+    /// Is it possible to seek to a time without knowing where in the file it is?
     pub fn can_seek_time(&self) -> bool {
         match &self.source {
             Source::Hls(hls) => hls.can_seek(),
@@ -392,7 +393,7 @@ impl Feed {
         }
     }
 
-    /// Från och till vilken tid en sändning går att spola, i 90 kHz.
+    /// From and to which time it is possible to seek in a live stream, in 90 kHz.
     pub fn window(&self) -> Option<(i64, i64)> {
         match &self.source {
             Source::Hls(hls) => hls.window(),
@@ -403,7 +404,7 @@ impl Feed {
         }
     }
 
-    /// Från och till vilken tid något är sparat, i 90 kHz.
+    /// From and to which time something is saved, in 90 kHz.
     pub fn range(&self) -> Option<(i64, i64)> {
         match &self.source {
             Source::Shifted(shift) => shift.range(),
@@ -412,7 +413,7 @@ impl Feed {
         }
     }
 
-    /// Är det en sändning, som inte väntar på oss?
+    /// Is it a live stream, which does not wait for us?
     pub fn is_live(&self) -> bool {
         match &self.source {
             Source::Unknown | Source::File(_) => false,
@@ -423,7 +424,7 @@ impl Feed {
         }
     }
 
-    /// Kommer det i bitar, från en lista?
+    /// Does it come in segments, from a list?
     pub fn is_list(&self) -> bool {
         match &self.source {
             Source::Pair(pair) => pair.picture.is_list(),
@@ -432,12 +433,12 @@ impl Feed {
         }
     }
 
-    /// Bilden ska inte visas. Gäller före första läsningen.
+    /// The video is not to be shown. Applies before the first read.
     pub fn only_sound(&mut self, only: bool) {
         self.client.options.only_sound = only;
     }
 
-    /// Språken på ljudet, i den ordning de önskas. Gäller före första läsningen.
+    /// The languages of the audio, in the order they are wanted. Applies before the first read.
     pub fn prefer(&mut self, languages: &[String]) {
         self.client.options.languages = languages.to_vec();
         if let Source::Pair(pair) = &mut self.source {
@@ -445,7 +446,7 @@ impl Feed {
         }
     }
 
-    /// Ljud och undertexter som ligger för sig. Bara det som är valt hämtas.
+    /// Audio and subtitles that are separate. Only what is chosen is fetched.
     pub fn listed(&self) -> Vec<Listed> {
         match &self.source {
             Source::Hls(hls) => hls.listed(),
@@ -456,7 +457,7 @@ impl Feed {
         }
     }
 
-    /// Hämtar ett av dem, från ungefär `now`, eller inget. Numret är `Listed::lane`.
+    /// Fetches one of them, from about `now`, or none. The number is `Listed::lane`.
     pub fn choose(&mut self, text: bool, lane: Option<usize>, now: Option<i64>) {
         match &mut self.source {
             Source::Hls(hls) => hls.choose(text, lane, now),
@@ -466,8 +467,8 @@ impl Feed {
         }
     }
 
-    /// Datorn hinner inte med bilder på så många rader. Finns det en lättare
-    /// variant tas den från nästa bit.
+    /// The computer cannot keep up with pictures of this many rows. If there is a lighter
+    /// variant, it is used from the next segment.
     pub fn lighten(&mut self, height: usize) {
         match &mut self.source {
             Source::Hls(hls) => hls.lighten(height),
@@ -477,7 +478,7 @@ impl Feed {
         }
     }
 
-    /// Nästa läsning börjar med `Chunk::At`, vid eller före `time`.
+    /// The next read starts with `Chunk::At`, at or before `time`.
     pub fn seek_time(&mut self, time: i64) {
         match &mut self.source {
             Source::Hls(hls) => hls.seek(&mut self.client, time),
@@ -488,12 +489,13 @@ impl Feed {
         }
     }
 
-    /// Betyder `Chunk::At` något för den som inte spelar? Inte i en sändning, om den inte sparas.
+    /// Does `Chunk::At` mean anything to someone who is not playing? Not in a live stream, unless it is
+    /// saved.
     pub(crate) fn has_place(&self) -> bool {
         !self.is_live() || matches!(self.source, Source::Follow(_))
     }
 
-    /// Så många bitar har inte funnits på servern, och hoppades över.
+    /// How many segments were not on the server, and were skipped.
     pub(crate) fn missing(&self) -> u64 {
         match &self.source {
             Source::Hls(hls) => hls.missing(),
@@ -502,12 +504,12 @@ impl Feed {
         }
     }
 
-    /// Var i filmen nästa bit ur listan börjar, i 90 kHz.
+    /// Where in the film the next segment from the list begins, in 90 kHz.
     pub(crate) fn place_in_list(&self) -> Option<i64> {
         if let Source::Hls(hls) = &self.source { Some((hls.first() * 90_000.0) as i64) } else { None }
     }
 
-    /// En sändning direkt från nätet, som går att spara.
+    /// A live stream straight from the network, which can be saved.
     fn is_whole(&self) -> bool {
         match &self.source {
             Source::Hls(hls) => hls.duration().is_none(),
@@ -517,7 +519,7 @@ impl Feed {
         }
     }
 
-    /// Listan och förbindelsen, för den som sparar.
+    /// The list and the connection, for whoever saves.
     pub(super) fn parts(&mut self) -> Option<(&mut Hls, &mut Client)> {
         if let Source::Hls(hls) = &mut self.source { Some((hls, &mut self.client)) } else { None }
     }
@@ -526,12 +528,12 @@ impl Feed {
         self.client.note(note);
     }
 
-    /// Ska det som kommer sparas, om det är en sändning?
+    /// Should what arrives be saved, if it is a live stream?
     pub fn is_kept(&self) -> bool {
         self.client.options.timeshift > 0
     }
 
-    /// Härifrån går det att läsa samma sak en gång till, när det sparas.
+    /// From here the same thing can be read once more, when it is saved.
     pub fn tail(&self) -> Option<Tail> {
         let from = match &self.source {
             Source::Shifted(shift) => Kept::Whole(shift.tail()),
@@ -547,7 +549,7 @@ impl Feed {
         this
     }
 
-    /// Paketet med tiden `raw` i strömmen visas vid `time`.
+    /// The packet with the time `raw` in the stream is shown at `time`.
     pub fn placed(&mut self, raw: u64, time: i64) {
         match &mut self.source {
             Source::Shifted(shift) => shift.placed(raw, time),
@@ -556,7 +558,7 @@ impl Feed {
         }
     }
 
-    /// Efter `seek_time`: vilken tid i strömmen som är vilken i spelaren.
+    /// After `seek_time`: which time in the stream is which in the player.
     pub fn landing(&mut self) -> Option<(u64, i64)> {
         match &mut self.source {
             Source::Shifted(shift) => shift.landing(),
@@ -565,7 +567,7 @@ impl Feed {
         }
     }
 
-    /// Har någon pausat eller spolat bakåt? Då är det inget att ta igen.
+    /// Has there been a pause or a seek backward? Then there is nothing to catch up on.
     pub fn is_behind(&self) -> bool {
         match &self.source {
             Source::Shifted(shift) => shift.is_behind(),
@@ -575,9 +577,9 @@ impl Feed {
     }
 
     pub fn seek(&mut self, offset: u64) -> Result<(), Error> {
-        let Source::File(file) = &mut self.source else { return Err(Kind::Unsupported("spolning här").into()) };
+        let Source::File(file) = &mut self.source else { return Err(Kind::Unsupported("seeking here").into()) };
         self.head.clear();
-        // Det som redan ska kastas ligger mellan servern och `offset`.
+        // What is already to be thrown away lies between the server and `offset`.
         let server = file.offset - file.skip;
         if file.open && offset >= server && (file.whole || offset - server <= NEAR) {
             file.skip = offset - server;
@@ -593,7 +595,7 @@ impl Feed {
         let result = self.next(out);
         self.cause = result.as_ref().err().map(Error::cause);
         if result.is_err() || result == Ok(Chunk::End) {
-            self.client.close(); // Kontot ska vara ledigt när vi inte läser.
+            self.client.close(); // The account should be free when we are not reading.
             match &mut self.source {
                 Source::Direct(direct) => direct.close(),
                 Source::Udp(channel) => channel.close(),
@@ -659,20 +661,20 @@ impl Feed {
         }
     }
 
-    /// Låser systemet upp det här? Då får det inte sparas i en fil.
+    /// Does the system decrypt this? Then it may not be saved to a file.
     pub(super) fn is_sealed(&self) -> bool {
         self.client.vault.is_sealed()
     }
 
-    /// Hämtar det som väntar hos licensservern när allt redan är läst.
+    /// Fetches what is waiting at the license server when everything has already been read.
     pub fn license(&mut self) {
         if !matches!(self.source, Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_)) {
             let _ = license::fetch(&mut self.client);
         }
     }
 
-    /// Läsaren väntar på en nyckel. Den hämtas på strömmens egen förbindelse, som alltid är den
-    /// enda, och sedan går det vidare där det var. Inget när det är någon annans sak.
+    /// The demuxer is waiting for a key. It is fetched on the stream's own connection, which is always the
+    /// only one, and then things continue where they were. Nothing when it is someone else's business.
     fn unlock(&mut self) -> Result<Option<Chunk>, Error> {
         match &mut self.source {
             Source::Hls(hls) => {
@@ -685,7 +687,7 @@ impl Feed {
                 license::fetch(&mut self.client)?;
             }
             Source::Live { open, finite, format: Format::Mp4, given } if *open => {
-                // Den går bara att läsa från början, så den börjar om.
+                // It can only be read from the beginning, so it starts over.
                 let (finite, read) = (*finite, given.count - self.head.len() as u64);
                 self.client.close();
                 license::fetch(&mut self.client)?;
@@ -695,7 +697,7 @@ impl Feed {
                 }
                 self.pass(read)?;
             }
-            // En annan tråd har förbindelsen.
+            // Another thread has the connection.
             Source::Shifted(_) | Source::ShiftedList(_) | Source::Follow(_) if self.client.vault.is_waiting() => {}
             _ => return Ok(None),
         }
@@ -704,7 +706,7 @@ impl Feed {
         Ok(Some(Chunk::Nothing))
     }
 
-    /// Fram till dit vi hade kommit i en fil som just har öppnats från början.
+    /// Up to where we had come in a file that has just been opened from the beginning.
     fn pass(&mut self, count: u64) -> Result<(), Error> {
         if matches!(self.source, Source::File(_)) {
             return self.seek(count);
@@ -729,10 +731,10 @@ impl Feed {
         }
     }
 
-    /// Den första uppkopplingen. Ett konto som nyss användes på en annan
-    /// kanal kan säga nej en liten stund, därför flera försök.
+    /// The first connection. An account that was just used on another
+    /// channel can say no for a little while, hence several attempts.
     fn start(&mut self) -> Result<(), Error> {
-        // Efter ett kanalbyte kan 403 vara vår egen gamla förbindelse som räknas än.
+        // After a channel change, 403 can be our own old connection that is still counted.
         let just_left = self.client.options.servers.just_left(&self.url.host, self.url.port);
         loop {
             match self.open() {
@@ -751,7 +753,7 @@ impl Feed {
                         self.client.rest_for(wait)?;
                         continue;
                     }
-                    // Bryter servern den nya medan den räknar den gamla är det vi som har stängt.
+                    // If the server drops the new one while it still counts the old one, it is because of what we closed.
                     let ours = just_left && self.backoff.failures() == 0 && error.is_broken();
                     let wait = self.backoff.refused(&error);
                     if error.is_final() || self.client.gives_up(&error) || self.backoff.is_enough(&error, FIRST_TRIES) {
@@ -766,10 +768,10 @@ impl Feed {
         }
     }
 
-    /// Frågar och läser så mycket att det syns vad det är.
+    /// Asks and reads enough to see what it is.
     fn ask(&mut self) -> Result<(Head, Url, Format), Error> {
         let begun = Instant::now();
-        // Andra spelare frågar också så, och svaret visar om det går att spola.
+        // Other players ask this way too, and the response shows whether it is possible to seek.
         let url = self.url.clone();
         let (head, url) = match self.client.get_titled(&url, Some((0, None))) {
             Err(Error { kind: Kind::Status { code: 416, .. }, .. }) => self.client.get_titled(&url, None)?,
@@ -786,7 +788,7 @@ impl Feed {
                 self.patience.opening = begun.elapsed().as_secs_f64();
                 return Ok((head, url, format));
             }
-            // I XML kan det stå annat före det som säger vad det är.
+            // In XML there can be other things before what says what it is.
             let words = matches!(self.head.first(), Some(b'<' | b'{')) && !(is_xml(&self.head) && self.head.len() < LOOK / 2);
             if count == 0 || self.head.len() >= LOOK || words {
                 let listed = head.content_type.ends_with("mpegurl") || head.content_type.ends_with("scpls");
@@ -810,12 +812,12 @@ impl Feed {
         self.look(0, &mut 0)
     }
 
-    /// Provar det listan pekar på, i tur och ordning, tills något går att öppna och ger data.
+    /// Tries what the list points to, one after another, until something can be opened and gives data.
     fn point(&mut self, from: &Url, entries: Vec<String>, depth: usize, asked: &mut usize) -> Result<Source, Error> {
         let origin = self.url.clone();
         let mut first = None;
         for entry in entries {
-            self.client.close(); // Den förra förbindelsen är slut innan nästa börjar.
+            self.client.close(); // The previous connection has ended before the next one begins.
             self.head.clear();
             if depth >= pointer::DEPTH || *asked >= pointer::MOST {
                 break;
@@ -845,7 +847,7 @@ impl Feed {
                     return Ok(source);
                 }
                 Err(error) if error.is_cancelled() => return Err(error),
-                // Något som kan gå över är värt ett nytt försök, vad de andra än sade.
+                // Something that may pass is worth a new attempt, whatever the others said.
                 Err(error) => {
                     let passing = matches!(error.cause(), Cause::Full | Cause::Down | Cause::Silent | Cause::Unreachable);
                     if first.is_none() || passing { first = Some(error) }
@@ -864,7 +866,7 @@ impl Feed {
         }
         if format == Format::List {
             let begun = std::mem::take(&mut self.head);
-            let text = self.client.rest(&head, begun, playlist::MAX, "spellistan").map_err(|e| e.at(&url))?;
+            let text = self.client.rest(&head, begun, playlist::MAX, "the playlist").map_err(|e| e.at(&url))?;
             if let Some(entries) = pointer::entries(&text, false, true) {
                 return self.point(&url, entries, depth, asked);
             }
@@ -873,14 +875,14 @@ impl Feed {
             return Ok(Source::Hls(Box::new(hls)));
         }
         let total = match head.range {
-            // Titlarna ligger mitt i, så platserna stämmer inte.
+            // The titles are in the middle of the data, so the positions do not match.
             _ if self.client.is_titled() => None,
             Some((0, total)) if head.status == 206 => total,
             _ => head.length.filter(|_| head.ranges),
         };
         if let Some(total) = total {
             let file = File { url, total, age: head.age(), etag: head.etag, offset: 0, skip: 0, open: true, since: 0, known: Known::default(), renames: false, once: false, whole: false };
-            // Hela filen kom fast vi bad om en del av den, så löftet om delar är oprövat.
+            // The whole file came although we asked for a part of it, so the promise of parts is untested.
             if head.status == 206 || total <= NEAR {
                 return Ok(Source::File(file));
             }
@@ -891,8 +893,9 @@ impl Feed {
         Ok(Source::Live { open: true, finite: head.length.is_some(), format, given })
     }
 
-    /// Ger servern delar av filen? Det märks genom att fråga efter resten av den, innan någon har
-    /// hoppat. Kommer allt från början igen går den bara att spela rakt igenom.
+    /// Does the server give parts of the file? That is found out by asking for the rest of it, before there
+    /// has been any seek. If everything comes from the beginning again, it can only be played straight
+    /// through.
     fn prove(&mut self, mut file: File, format: Format) -> Result<Source, Error> {
         let usual = hurry(&mut self.client.options);
         self.client.close();
@@ -923,7 +926,7 @@ impl Feed {
                 return Ok(Source::Live { open: true, finite: true, format, given });
             }
             Ok(part) if !part.whole && part.total == file.total && !part.etag.as_ref().zip(file.etag.as_ref()).is_some_and(|(a, b)| a != b) => file.url = part.url,
-            // Det gick inte att få veta, eller så har filen ändrats. Det reds ut när den läses.
+            // It was not possible to find out, or the file has changed. That is sorted out when it is read.
             _ => {
                 self.client.close();
                 file.open = false;
@@ -932,14 +935,14 @@ impl Feed {
         Ok(Source::File(file))
     }
 
-    /// En sändning i ett stycke. Bryts den hämtas den på nytt, hur länge det
-    /// än tar: tittaren har redan sett att kanalen finns.
+    /// A live stream in one piece. If it is interrupted it is fetched again, however long
+    /// it takes: the viewer has already seen that the channel exists.
     fn live(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
         let Source::Live { open, finite, format, given } = &mut self.source else { return Ok(Chunk::End) };
         if !*open {
             return Ok(Chunk::End);
         }
-        // De här går att börja läsa var som helst.
+        // These can be read starting anywhere.
         let again = matches!(format, Format::Ts | Format::Sound | Format::Flv | Format::Ogg);
         let format = *format;
         self.patience.wait = self.backoff.coming(Instant::now()).as_secs_f64();
@@ -948,7 +951,7 @@ impl Feed {
             self.patience.shown = silent;
             self.client.options.servers.heard(&self.url.host, self.url.port, silent);
         }
-        // En fil är kanske bara slut, och det är inget att säga än.
+        // A file may simply have ended, and that is nothing to report yet.
         let ended = matches!(result, Ok(0));
         let error = match result {
             Ok(0) if *finite || !again => {
@@ -1001,7 +1004,7 @@ impl Feed {
                 },
                 Ok(_) => Kind::NotMedia.into(),
                 Err(error) if error.is_cancelled() => return Err(error),
-                // Kanalen gick nyss, så det är troligen vår egen gamla förbindelse som räknas än.
+                // The channel worked just now, so it is probably our own old connection that is still counted.
                 Err(error) if matches!(error.kind, Kind::Status { code: 401 | 403 | 407, .. }) => error.because(Some(Cause::Full)),
                 Err(error) => error,
             };
@@ -1025,8 +1028,8 @@ impl Feed {
         Ok(Chunk::Lost)
     }
 
-    /// Som `ask`. Var tredje gång läses listan som ledde hit på nytt, för adressen i den
-    /// kan ha gått ut.
+    /// Like `ask`. Every third time the list that led here is read again, because the address in it
+    /// may have expired.
     fn ask_again(&mut self) -> Result<Format, Error> {
         if self.origin.is_none() || self.backoff.failures() % 3 != 2 {
             return self.ask().map(|a| a.2);
@@ -1042,9 +1045,9 @@ impl Feed {
         }
     }
 
-    /// Är det samma fil från början en gång till? Servrar som varken säger hur lång den är
-    /// eller kan ge delar gör så, medan en kanal har nya data. `ended`: förbindelsen
-    /// stängdes utan fel, så filen kan vara slut.
+    /// Is it the same file from the beginning once more? Servers that neither say how long it is
+    /// nor can give parts do so, while a channel has new data. `ended`: the connection
+    /// was closed without an error, so the file may have ended.
     fn compare(&mut self, ended: bool) -> Result<Again, Error> {
         let Source::Live { given, .. } = &mut self.source else { return Ok(Again::New) };
         if given.count < TELLS {
@@ -1064,7 +1067,7 @@ impl Feed {
         if ended && given.count > REPLAYED {
             return Ok(Again::End);
         }
-        // Fram till dit vi hade kommit. Sedan tar det slut, eller så fortsätter det.
+        // Up to where we had come. Then it ends, or it continues.
         let begun = Instant::now();
         if ended {
             while !over && self.head.len() as u64 <= given.count {
@@ -1080,7 +1083,7 @@ impl Feed {
                     Err(_) => over = true,
                 }
             }
-            // Något som tog slut och nu är längre är en kanal, som ger ett överlapp.
+            // Something that ended and is now longer is a channel, which gives an overlap.
             return Ok(if self.head.len() as u64 > given.count { Again::New } else { Again::End });
         }
         let mut read = self.head.len() as u64;
@@ -1107,12 +1110,13 @@ impl Feed {
         Ok(Again::Onward)
     }
 
-    /// Så länge sedan filen ändrades när den öppnades, om servern sade det.
+    /// How long ago the file was changed when it was opened, if the server said so.
     pub fn age(&self) -> Option<Duration> {
         if let Source::File(file) = &self.source { file.age } else { None }
     }
 
-    /// Allt är läst. Har filen vuxit sedan dess? En enda fråga, och går den inte bra är svaret nej.
+    /// Everything has been read. Has the file grown since then? A single request, and if it does not go
+    /// well the answer is no.
     pub fn more(&mut self) -> bool {
         let Source::File(file) = &mut self.source else { return false };
         if file.offset < file.total {
@@ -1123,7 +1127,7 @@ impl Feed {
         let mut quiet = Quiet::new(&self.client.options);
         let url = file.url.clone();
         let mut result = reopen(&mut self.client, &mut quiet, file, &url);
-        // Adressen vi skickades till kan ha gått ut under filmen.
+        // The address we were redirected to may have expired during the film.
         if result.as_ref().is_err_and(is_gone) && url != self.url {
             self.client.close();
             result = reopen(&mut self.client, &mut quiet, file, &self.url);
@@ -1140,7 +1144,7 @@ impl Feed {
 
     fn file(&mut self, out: &mut [u8]) -> Result<Chunk, Error> {
         let Source::File(file) = &mut self.source else { return Ok(Chunk::End) };
-        // Adressen vi skickades till sade nej, så nu är det den första som gäller.
+        // The address we were redirected to said no, so now the first one applies.
         let mut turned = false;
         loop {
             if file.offset >= file.total {
@@ -1151,7 +1155,7 @@ impl Feed {
                 self.quiet.read(&mut self.client, out)
             } else {
                 self.quiet = Quiet::new(&self.client.options);
-                // Adressen vi skickades till kan ha gått ut, men sparar en fråga.
+                // The address we were redirected to may have expired, but saves a request.
                 let first = turned || (self.backoff.failures() % 2 == 0) == file.once;
                 let url = if first { self.url.clone() } else { file.url.clone() };
                 match reopen(&mut self.client, &mut self.quiet, file, &url) {
@@ -1174,13 +1178,14 @@ impl Feed {
                     let skip = file.skip.min(count as u64) as usize;
                     file.skip -= skip as u64;
                     if skip == count {
-                        // Kommer hela filen kan det vara långt kvar, och någon kan hoppa igen under tiden.
+                        // If the whole file comes there may be a long way left, and someone may seek again in the meantime.
                         if file.skip > NEAR {
                             return Ok(Chunk::Nothing);
                         }
                         continue;
                     }
-                    // Först nu har det kommit längre. Annars kunde den som bryts på vägen dit börja om i evighet.
+                    // Only now has it come further. Otherwise one that is interrupted on the way there could start over
+                    // forever.
                     if file.since >= PROGRESS || file.offset + (count - skip) as u64 >= file.total {
                         self.backoff.working(Instant::now());
                     }
@@ -1192,12 +1197,12 @@ impl Feed {
                 }
                 Err(error) => error,
             };
-            // Efter ett hopp kan servern bryta den nya medan den räknar den som vi stängde.
+            // After a seek the server may drop the new one while it still counts the one we closed.
             let ours = self.client.just_left() && file.since == 0 && self.backoff.failures() == 0 && error.is_broken();
             self.client.close();
             (file.open, file.skip, file.since) = (false, 0, 0);
             if std::mem::take(&mut turned) {
-                self.backoff.again(); // Båda sade nej, och det är två försök.
+                self.backoff.again(); // Both said no, and that is two attempts.
             }
             let wait = self.backoff.refused(&error);
             let hopeless = error.is_final() && !matches!(error.kind, Kind::Status { .. });
@@ -1212,7 +1217,7 @@ impl Feed {
     }
 }
 
-/// Kortare tidsgränser än vanligt. Ger de vanliga, för `rest`.
+/// Shorter time limits than usual. Returns the usual ones, for `rest`.
 fn hurry(options: &mut Options) -> [Duration; 3] {
     [&mut options.connect_timeout, &mut options.response_timeout, &mut options.silence].map(|time| std::mem::replace(time, MORE_TIME.min(*time)))
 }
@@ -1221,19 +1226,19 @@ fn rest(options: &mut Options, usual: [Duration; 3]) {
     [options.connect_timeout, options.response_timeout, options.silence] = usual;
 }
 
-/// Svaret från en adress som har gått ut.
+/// The response from an address that has expired.
 fn is_gone(error: &Error) -> bool {
     matches!(error.kind, Kind::Status { code: 401 | 403 | 404 | 410, .. })
 }
 
-/// Ett svar med filen från en plats till slutet. Kom hela filen är platsen nära början,
-/// och det som är före den vi ville ha får läsas förbi.
+/// A response with the file from a position to the end. If the whole file came, the position is near
+/// the beginning, and what comes before the one we wanted has to be read past.
 struct Part {
     from: u64,
     total: u64,
     etag: Option<String>,
     url: Url,
-    /// Hela filen kom, fast vi bad om en del.
+    /// The whole file came, although we asked for a part.
     whole: bool,
 }
 
@@ -1241,16 +1246,17 @@ fn part(client: &mut Client, file: &File, url: &Url, from: u64) -> Result<Part, 
     let (head, url) = client.get(url, Some((from, None)))?;
     let (from, total, whole) = match head.range {
         Some((given, _)) if head.status == 206 && given != from => {
-            return Err(Error::from(Kind::Malformed("fel del av filen")).at(&url));
+            return Err(Error::from(Kind::Malformed("wrong part of the file")).at(&url));
         }
         Some((_, total)) if head.status == 206 => (from, total, false),
-        // En sida om att något är fel, fast svaret säger att allt är bra. Det kan gå över.
+        // A page saying that something is wrong, although the response says that everything is fine. It may
+        // pass.
         _ if head.length != Some(file.total) && head.content_type.contains("html") => {
             return Err(Error::from(Kind::NotMedia).because(Cause::from_page(&client.page())).at(&url));
         }
-        // Ett tomt svar säger inget om filen, och kan gå över det också.
+        // An empty response says nothing about the file, and may pass as well.
         _ if head.length == Some(0) => return Err(Error::from(Kind::Closed).at(&url)),
-        // Hela filen i stället för en del. Det som läses här ligger långt före `from`.
+        // The whole file instead of a part. What is read here lies far before `from`.
         _ if from > NEAR && head.length != Some(file.total) => {
             let page = client.page();
             if matches!(page.trim_ascii_start().first(), Some(b'<' | b'{')) {
@@ -1266,7 +1272,8 @@ fn part(client: &mut Client, file: &File, url: &Url, from: u64) -> Result<Part, 
     Ok(Part { from, total: total.unwrap_or(file.total), etag: head.etag, url, whole })
 }
 
-/// Står det vi redan har läst kvar på samma plats? Efteråt är svaret framme där det slutar.
+/// Is what we have already read still in the same position? Afterwards the response is at the point
+/// where it ends.
 fn is_known(client: &mut Client, quiet: &mut Quiet, known: &Known, from: u64) -> Result<bool, Error> {
     let mut at = from;
     let mut buffer = vec![0; KNOWN];
@@ -1285,20 +1292,20 @@ fn is_known(client: &mut Client, quiet: &mut Quiet, known: &Known, from: u64) ->
     Ok(true)
 }
 
-/// Fortsätter i filen, om det är samma fil.
+/// Continues in the file, if it is the same file.
 fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) -> Result<(), Error> {
-    let other = |url: &Url| Err(Error::from(Kind::Malformed("filen har bytts ut")).at(url));
+    let other = |url: &Url| Err(Error::from(Kind::Malformed("the file has been replaced")).at(url));
     let known = &file.known;
     let joins = !known.data.is_empty() && known.end == file.offset;
     let mut found = part(client, file, url, if file.renames && joins { known.start() } else { file.offset })?;
     let mut at = found.from;
-    // En inspelning som pågår, eller ett arkiv som slutar nu, är samma fil fast den har vuxit.
-    // Många servrar gör märket av storlek och tid, så då avgör det vi redan har läst.
+    // A recording in progress, or an archive that ends now, is the same file even though it has grown.
+    // Many servers make the tag from size and time, so then what we have already read decides.
     if found.total > file.total && found.etag != file.etag {
         if known.data.is_empty() {
             return other(&found.url);
         }
-        // Läste vi slutet senast kan det vara långt dit, och då är en egen fråga fortare.
+        // If we last read the end it may be a long way there, and then a separate request is faster.
         if found.from > known.start() || !found.whole && known.start() - found.from > NEAR {
             client.close();
             found = part(client, file, url, known.start())?;
@@ -1311,7 +1318,7 @@ fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) ->
         }
         at = known.end;
         if file.offset < at || file.offset - at > NEAR {
-            // Den kan ha vuxit igen, och då är märket ett annat igen.
+            // It may have grown again, and then the tag is another one again.
             client.close();
             let total = found.total;
             found = part(client, file, url, file.offset)?;
@@ -1322,7 +1329,7 @@ fn reopen(client: &mut Client, quiet: &mut Quiet, file: &mut File, url: &Url) ->
         }
         file.renames = true;
     } else {
-        // Speglar av samma fil kan ha olika märken.
+        // Mirrors of the same file can have different tags.
         let tags = file.etag.as_ref().zip(found.etag.as_ref()).filter(|_| found.url.same_place(&file.url));
         if found.total < file.total || tags.is_some_and(|(a, b)| a != b) {
             return other(&found.url);

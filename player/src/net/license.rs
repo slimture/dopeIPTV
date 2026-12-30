@@ -1,10 +1,10 @@
-//! Nycklar från en licensserver, i W3C:s format för ClearKey (Encrypted Media Extensions,
-//! "Clear Key License Format"): namnen på nycklarna skickas som JSON, och svaret är en
+//! Keys from a license server, in the W3C format for ClearKey (Encrypted Media Extensions,
+//! "Clear Key License Format"): the names of the keys are sent as JSON, and the response is a
 //! JWK Set (RFC 7517).
 //!
-//! För Widevine på Android är frågan och svaret systemets egna, och skickas som de är.
+//! For Widevine on Android the request and the response are the system's own, and are sent as they are.
 //!
-//! Felen säger aldrig vart frågan gick, för adressen kan ge vem som helst nycklarna.
+//! The errors never say where the request went, because the address can give anyone the keys.
 use super::error::{Cause, Error, Kind};
 use super::http::Client;
 use crate::demux::keys::number;
@@ -16,20 +16,21 @@ use std::fmt::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// En licens för ClearKey är några hundra bytes.
+/// A license for ClearKey is a few hundred bytes.
 const MOST: usize = 64 << 10;
-/// En för Widevine kan vara större.
+/// One for Widevine can be larger.
 const MOST_SYSTEM: usize = 1 << 20;
 const MOST_KEYS: usize = 1000;
-/// Så länge får varje steg ta: bilden kan inte börja förrän svaret har kommit.
+/// How long each step may take: the picture cannot start until the response has arrived.
 const TIME: Duration = Duration::from_secs(10);
-/// Och när samma nyckel inte har gått att få förut: det andra i strömmen kan spela.
+/// And when the same key could not be obtained before: the rest of the stream can play.
 const SHORT: Duration = Duration::from_secs(3);
-/// Så många gånger frågar vi när servern inte går att nå eller är trasig, och väntan emellan.
+/// How many times we ask when the server cannot be reached or is broken, and the wait in between.
 const TRIES: u32 = 3;
 const WAIT: Duration = Duration::from_millis(500);
 
-/// Frågan: `{"kids":[…],"type":"temporary"}`, med namnen i base64 för adresser utan utfyllnad.
+/// The request: `{"kids":[…],"type":"temporary"}`, with the names in base64 for addresses without
+/// padding.
 fn question(ids: &[Id]) -> Vec<u8> {
     let mut out = String::from("{\"kids\":[");
     for (n, id) in ids.iter().enumerate() {
@@ -40,19 +41,19 @@ fn question(ids: &[Id]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// Nycklarna i svaret. `None` när det inte är en licens.
+/// The keys in the response. `None` when it is not a license.
 fn answer(data: &[u8]) -> Option<Vec<(Id, Id)>> {
     let text = std::str::from_utf8(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data)).ok()?;
     let json = Json::parse(text)?;
     let Json::List(keys) = json.get("keys")? else { return None };
     let get = |key: &Json, name| key.get(name).and_then(Json::text).and_then(number);
-    // Andra sorters nycklar ska hoppas över.
+    // Other kinds of keys are to be skipped.
     let ours = keys.iter().filter(|k| k.get("kty").is_none_or(|t| t.text() == Some("oct")));
     Some(ours.filter_map(|k| Some((get(k, "kid")?, get(k, "k")?))).take(MOST_KEYS).collect())
 }
 
-/// Hämtar det som någon läsare väntar på, på den här förbindelsen. Bara ett avbrott är ett fel
-/// här: hur det gick i övrigt står i `Vault`.
+/// Fetches what some demuxer is waiting for, on this connection. Only a cancellation is an error
+/// here: how it went otherwise is in `Vault`.
 pub(super) fn fetch(client: &mut Client) -> Result<(), Error> {
     while let Some(order) = client.vault.take() {
         let usual = (client.options.connect_timeout, client.options.response_timeout);
@@ -90,22 +91,22 @@ fn outcome(error: &Error) -> Outcome {
     match error.kind {
         Kind::Status { code, .. } => Outcome::Refused(code),
         Kind::TooLarge(_) | Kind::Malformed(_) | Kind::Unsupported(_) | Kind::Redirects | Kind::Address(_) => Outcome::Wrong,
-        // En stängd förbindelse betyder annars att kanalen inte sänder.
+        // A closed connection otherwise means that the channel is not broadcasting.
         _ => Outcome::Silent(Some(error.cause()).filter(|c| *c != Cause::Missing).unwrap_or(Cause::Down)),
     }
 }
 
-/// Det som hindrar en licens från systemet: ett svar att spara, eller ett avbrott.
+/// What prevents a license from the system: an answer to save, or a cancellation.
 enum Hinder {
     Outcome(Outcome),
     Cancelled,
-    /// Enheten behöver ett certifikat först.
+    /// The device needs a certificate first.
     Certificate,
-    /// Alla sessioner är upptagna just nu.
+    /// All sessions are busy right now.
     Busy,
 }
 
-/// `else_` är vad andra fel betyder.
+/// `else_` is what other errors mean.
 fn hinder(trouble: Trouble, else_: Outcome) -> Hinder {
     match trouble {
         Trouble::Cancelled => Hinder::Cancelled,
@@ -120,7 +121,7 @@ fn hindered(error: &Error) -> Hinder {
     if error.is_cancelled() { Hinder::Cancelled } else { Hinder::Outcome(outcome(error)) }
 }
 
-/// En licens genom systemets Widevine. Bara ett avbrott är ett fel.
+/// A license through the system's Widevine. Only a cancellation is an error.
 fn licensed(client: &mut Client, order: &Order, pssh: &[u8], old: Option<Arc<Session>>) -> Result<Result<Arc<Session>, Outcome>, Error> {
     let cancel = client.cancel().clone();
     let stop = || cancel.is_cancelled();
@@ -135,7 +136,7 @@ fn licensed(client: &mut Client, order: &Order, pssh: &[u8], old: Option<Arc<Ses
         tries += 1;
         let hinder = match exchange(client, order, pssh, old.clone(), &module, &stop) {
             Ok(session) => return Ok(Ok(session)),
-            // En gång räcker: hjälper det inte är det något annat som är fel.
+            // Once is enough: if it does not help, something else is wrong.
             Err(Hinder::Certificate) if !certified => {
                 certified = true;
                 match certify(client, &module, &stop) {
@@ -148,7 +149,7 @@ fn licensed(client: &mut Client, order: &Order, pssh: &[u8], old: Option<Arc<Ses
         match hinder {
             Hinder::Outcome(outcome) => return Ok(Err(outcome)),
             Hinder::Cancelled => return Err(Kind::Cancelled.into()),
-            // En spelare som just stängdes kan ha den kvar en stund.
+            // A player that was just closed may keep it for a while.
             Hinder::Busy if tries < TRIES => client.rest_for((WAIT * tries).mul_f32(client.options.waits))?,
             Hinder::Busy | Hinder::Certificate => return Ok(Err(Outcome::Unsupported)),
         }
@@ -170,8 +171,8 @@ fn exchange(client: &mut Client, order: &Order, pssh: &[u8], old: Option<Arc<Ses
     Ok(session)
 }
 
-/// Hämtar enhetens certifikat, från adressen som systemet säger. Den är tillverkarens, så inget
-/// av det som hör till leverantören följer med.
+/// Fetches the device's certificate, from the address that the system says. It is the manufacturer's,
+/// so nothing that belongs to the provider follows along.
 fn certify(client: &mut Client, module: &Arc<Module>, stop: &dyn Fn() -> bool) -> Result<(), Hinder> {
     let (request, address) = module.provision(stop).map_err(|t| hinder(t, Outcome::Unsupported))?;
     let mark = if address.contains('?') { '&' } else { '?' };
@@ -182,7 +183,7 @@ fn certify(client: &mut Client, module: &Arc<Module>, stop: &dyn Fn() -> bool) -
     let answer = ask(client, &url, &[], &[("Content-Type".into(), "application/json".into())], MOST_SYSTEM, true);
     (client.options.headers, client.options.user_agent) = (headers, agent);
     let answer = answer.map_err(|error| match hindered(&error) {
-        // Det var inte licensservern som sade nej.
+        // It was not the license server that said no.
         Hinder::Outcome(Outcome::Refused(_) | Outcome::Wrong) => Hinder::Outcome(Outcome::Unsupported),
         other => other,
     })?;
@@ -190,7 +191,7 @@ fn certify(client: &mut Client, module: &Arc<Module>, stop: &dyn Fn() -> bool) -
 }
 
 fn ask(client: &mut Client, url: &Url, body: &[u8], headers: &[(String, String)], most: usize, patient: bool) -> Result<Vec<u8>, Error> {
-    // Allt tillsammans, med omdirigeringar och nya försök, får ta en uppkoppling och ett svar.
+    // Everything together, with redirects and new attempts, may take one connection and one response.
     client.limit = Some(Instant::now() + client.options.connect_timeout + client.options.response_timeout);
     let result = insist(client, url, body, headers, most, patient);
     client.limit = None;
@@ -201,12 +202,12 @@ fn insist(client: &mut Client, url: &Url, body: &[u8], headers: &[(String, Strin
     let mut tries = 0;
     loop {
         tries += 1;
-        let error = match client.post(url, body, headers, most, "licensen") {
+        let error = match client.post(url, body, headers, most, "the license") {
             Ok(data) => return Ok(data),
             Err(error) => error,
         };
         client.close();
-        // Ett nej är ett nej, och den som är tyst har redan fått lång tid.
+        // A no is a no, and one that is silent has already had a long time.
         let passing = match error.kind {
             Kind::Status { code, .. } => code >= 500 || code == 429,
             _ => !error.is_final() && matches!(error.cause(), Cause::Down | Cause::Missing | Cause::Unreachable),
@@ -224,13 +225,13 @@ mod tests {
 
     #[test]
     fn fraga_och_svar_som_i_beskrivningen() {
-        // Exemplen i W3C:s text.
+        // The examples in the W3C text.
         let id: Id = number("LwVHf8JLtPrv2GUXFW2v_A").unwrap();
         assert_eq!(question(&[id]), br#"{"kids":["LwVHf8JLtPrv2GUXFW2v_A"],"type":"temporary"}"#);
         let text = r#"{"keys":[{"kty":"oct","kid":"LwVHf8JLtPrv2GUXFW2v_A","k":"FmY0xnWCPCNaSpRG-tUuTQ"}],"type":"temporary"}"#;
         assert_eq!(answer(text.as_bytes()), Some(vec![(id, number("FmY0xnWCPCNaSpRG-tUuTQ").unwrap())]));
         assert_eq!(question(&[[0xff; 16], [0; 16]]), br#"{"kids":["_____________________w","AAAAAAAAAAAAAAAAAAAAAA"],"type":"temporary"}"#);
-        // En nyckel av annan sort, en trasig och en rätt.
+        // A key of another kind, a broken one and a correct one.
         let mixed = r#"{"keys":[{"kty":"RSA","kid":"LwVHf8JLtPrv2GUXFW2v_A","k":"x"},{"kty":"oct","kid":"kort","k":"a"},3,{"kid":"LwVHf8JLtPrv2GUXFW2v_A","k":"FmY0xnWCPCNaSpRG+tUuTQ=="}]}"#;
         assert_eq!(answer(mixed.as_bytes()).map(|k| k.len()), Some(1));
         for wrong in ["", "{", "[]", "{}", r#"{"keys":3}"#, "<html>", r#"{"keys":[{"kty":"oct""#, "\u{0}"] {

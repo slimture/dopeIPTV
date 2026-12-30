@@ -1,16 +1,16 @@
-//! Från band till ljud (bilaga C.3.6 och C.3.7).
+//! From bands to audio (annexes C.3.6 and C.3.7).
 use super::super::dct::Dct4;
 use super::tables;
 
-/// Så många gånger längre än antalet band filtret är.
+/// The filter is this many times longer than the number of bands.
 const LENGTH: usize = 16;
 
-/// Hela filtret ur sin första halva.
+/// The whole filter from its first half.
 fn mirrored(half: &[f32], sign: f32) -> Vec<f32> {
     half.iter().copied().chain(half.iter().rev().map(|v| v * sign)).collect()
 }
 
-/// Det som alla kanaler har gemensamt.
+/// What all channels have in common.
 pub struct Shared {
     narrow: Dct4,
     exact: Vec<f32>,
@@ -23,7 +23,7 @@ pub struct Shared {
 
 impl Shared {
     pub fn new() -> Self {
-        // Texten säger inget om nivån. Den här är uppmätt mot FFmpeg.
+        // The text says nothing about the level. This one is measured against FFmpeg.
         let level = 32.0 * std::f32::consts::SQRT_2;
         Self {
             narrow: Dct4::new(32, level),
@@ -37,21 +37,21 @@ impl Shared {
     }
 }
 
-/// Filtret för basen när det förlustfria ska läggas till den. Det är skarpare än
-/// det i bilaga D.8, och texten nämner det inte. Formen är mätt på vad
-/// FFmpeg ger ut och beskriven med sex svängningar, på 1,3e-4 när.
+/// The filter for the bass when the lossless part is to be added to it. It is sharper than
+/// the one in annex D.8, and the text does not mention it. The shape is measured on what
+/// FFmpeg outputs and described with six oscillations, to within 1.3e-4.
 fn residual() -> Vec<f32> {
     const WAVES: [f64; 6] = [0.124_999, 0.250_381, 0.220_486, 0.122_881, 0.029_633, 0.001_508];
     let at = |n: usize| {
         let angle = std::f64::consts::TAU * (n as f64 - 255.5) / 512.0;
         let sum: f64 = WAVES.iter().enumerate().map(|(m, a)| a * (m as f64 * angle).cos()).sum();
-        // De yttersta är dubbelt så stora.
+        // The outermost ones are twice as large.
         if n == 0 || n == 511 { 2.0 * sum } else { sum }
     };
     (0..512).map(|n| at(n) as f32).collect()
 }
 
-/// En kanals minne för `N` band. Det nyaste ligger först, från `at`.
+/// A channel's memory for `N` bands. The newest is first, from `at`.
 pub struct Synthesis<const N: usize> {
     past: Vec<f32>,
     at: usize,
@@ -62,7 +62,7 @@ impl<const N: usize> Synthesis<N> {
         Self { past: vec![0.0; 4 * LENGTH * N], at: 3 * LENGTH * N }
     }
 
-    /// Ett tal ur varje band blir lika många prov.
+    /// One number from each band becomes equally many samples.
     pub fn run(&mut self, shared: &mut Shared, exact: bool, bands: &mut [f32; N]) -> [f32; N] {
         let taps = LENGTH * N;
         if self.at < N {
@@ -89,7 +89,7 @@ impl<const N: usize> Synthesis<N> {
     }
 }
 
-/// Baskanalen sänds med vart 64:e eller vart 128:e prov.
+/// The bass channel is sent with every 64th or every 128th sample.
 pub struct Bass {
     past: [f32; 8],
     double: [f32; 3],
@@ -100,7 +100,7 @@ impl Bass {
         Self { past: [0.0; 8], double: [0.0; 3] }
     }
 
-    /// Till dubbla takten (tabell 6-11).
+    /// To double the rate (table 6-11).
     pub fn double(&mut self, plane: &[f32]) -> Vec<f32> {
         let mut out = Vec::with_capacity(2 * plane.len());
         for &v in plane {
@@ -115,7 +115,7 @@ impl Bass {
     pub fn run(&mut self, shared: &Shared, value: f32, times: usize, residual: bool, out: &mut Vec<f32>) {
         self.past.copy_within(..7, 1);
         self.past[0] = value;
-        // Filtret för 128 är samma som för 64 men dubbelt så starkt, och når över färre värden.
+        // The filter for 128 is the same as for 64 but twice as strong, and spans fewer values.
         let strength = times as f32 / 64.0;
         let filter = if residual { &shared.residual } else { &shared.bass };
         for k in 0..times {

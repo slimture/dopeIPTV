@@ -1,6 +1,6 @@
-//! Makroblocken i en hel bild med rader ur två tider (avsnitt 10.7 och 10.8), och
-//! filtret efteråt (10.10.4). Varje makroblock rör sig som en bild eller som två
-//! halvbilder, och skillnaderna ligger på det ena eller det andra sättet.
+//! The macroblocks in a frame with lines from two points in time (sections 10.7 and 10.8), and
+//! the filter afterwards (10.10.4). Each macroblock moves as a frame or as two
+//! fields, and the residuals are laid out in one way or the other.
 use super::fields::average;
 use super::filter::smooth;
 use super::frame::{RANGE_BITS, Way, Work};
@@ -8,10 +8,10 @@ use super::header::Kind;
 use super::motion::{Vector, chroma, median3, wrap};
 use crate::video::mpeg2::bits::Bits;
 
-/// Makroblockets sorter i den ordning tabell 160 och 164 har dem: om rörelsen är
-/// halvbildernas, hur många den är, om den skiljer från gissningen, och om
-/// skillnaderna har halvbildernas rader för sig. Inget av det sista när det inte
-/// finns några skillnader. Efter dem kommer intra.
+/// The macroblock's types in the order of tables 160 and 164: whether the motion is
+/// that of the fields, how many motions there are, whether it differs from the prediction, and whether
+/// the residuals have the lines of the fields separately. None for the last when there
+/// are no residuals. After them comes intra.
 const MODES: [(bool, u8, bool, Option<bool>); 14] = [
     (false, 1, true, Some(false)), (false, 1, true, Some(true)), (false, 1, true, None), (false, 1, false, Some(false)), (false, 1, false, Some(true)),
     (true, 2, true, Some(false)), (true, 2, true, Some(true)), (true, 2, true, None),
@@ -24,8 +24,8 @@ fn mean(a: Vector, b: Vector) -> Vector {
 }
 
 impl Work<'_> {
-    /// Grannarnas rörelser (figur 134 till 144): till vänster, ovanför och snett
-    /// ovanför. `parted` är om det är en halvbilds rörelse som ska gissas.
+    /// The neighbors' motions (figures 134 to 144): to the left, above and diagonally
+    /// above. `parted` is whether it is a field's motion that is to be predicted.
     fn neighbours(&self, (x, y): (usize, usize), n: usize, parted: bool, way: usize) -> ([Vector; 3], usize) {
         let vectors = &self.vectors[way];
         let (w, mb) = (self.mbs.0, y * self.mbs.0 + x);
@@ -36,8 +36,8 @@ impl Work<'_> {
             count += 1;
         };
         let (row, column) = (n / 2, n % 2);
-        // Ett block i kolumnen `side` hos en granne. Det nedre eller övre när
-        // grannen rör sig som en bild.
+        // A block in the column `side` of a neighbor. The lower or upper one when
+        // the neighbor moves as a frame.
         let look = |other: usize, side: usize, low: usize| -> Option<Vector> {
             if self.colour_intra[other] {
                 return None;
@@ -52,7 +52,7 @@ impl Work<'_> {
             })
         };
         if !parted && row == 1 {
-            // De två nedre blocken: det bredvid, och de två ovanför.
+            // The two lower blocks: the one beside, and the two above.
             let first = if column == 1 { Some(vectors[own[2]]) } else { (x > 0).then(|| look(mb - 1, 1, 1)).flatten() };
             first.into_iter().chain([vectors[own[0]], vectors[own[1]]]).for_each(&mut put);
             return (found, count);
@@ -67,7 +67,7 @@ impl Work<'_> {
         (found, count)
     }
 
-    /// 10.7.3.5.6 och 10.7.3.5.7.
+    /// 10.7.3.5.6 and 10.7.3.5.7.
     fn guess_woven(&self, mb: (usize, usize), n: usize, parted: bool, way: usize) -> Vector {
         let (v, count) = self.neighbours(mb, n, parted, way);
         let middle = || std::array::from_fn(|k| median3(v[0][k], v[1][k], v[2][k]));
@@ -93,7 +93,7 @@ impl Work<'_> {
         Some([wrap(guess[0] + difference[0], 1 << (x - 1)), wrap(guess[1] + difference[1], 1 << (y - 1))])
     }
 
-    /// Ett makroblock.
+    /// A macroblock.
     pub(super) fn woven(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<()> {
         let (head, mb, tables) = (self.head, y * self.mbs.0 + x, &self.tables.woven);
         let between = head.kind == Kind::B;
@@ -116,7 +116,7 @@ impl Work<'_> {
         self.single[mb] = count == 1;
         let told = told && !skipped;
         let direct = between && head.direct.at(bits, mb);
-        // Vart de övre och de undre raderna går.
+        // Where the upper and the lower lines go.
         let mut ways = [Way::Forward; 2];
         if between && !direct {
             ways = [self.way(bits); 2];
@@ -136,7 +136,7 @@ impl Work<'_> {
             }
         } else {
             let both = ways[0] == Way::Both;
-            // Vilka rörelser som skiljer från gissningen, den första i den högsta biten.
+            // Which motions differ from the prediction, the first in the highest bit.
             let differs = match (count, both) {
                 (1, false) => usize::from(told),
                 (1, true) if skipped => 0,
@@ -147,7 +147,7 @@ impl Work<'_> {
             let all = usize::from(count) * each;
             for k in 0..all {
                 let on = differs >> (all - 1 - k) & 1 != 0;
-                // Blocket det gäller, och alla det täcker.
+                // The block it concerns, and all that it covers.
                 let n = match count {
                     1 => 0,
                     2 => 2 * (k / each),
@@ -180,11 +180,11 @@ impl Work<'_> {
         self.changed(bits, (x, y), coded)
     }
 
-    /// 10.8.6.7.1: den riktning som inte används får det den skulle ha gissats till.
+    /// 10.8.6.7.1: the direction that is not used gets what it would have been predicted to be.
     fn fill(&mut self, x: usize, y: usize, parted: bool, ways: [Way; 2]) {
         let places = self.places(x, y);
         if ways[0] != ways[1] {
-            // En åt varje håll: båda raderna får den.
+            // One in each direction: both lines get it.
             for (half, way) in ways.into_iter().enumerate() {
                 let way = usize::from(way == Way::Backward);
                 let v = self.vectors[way][places[2 * half]];
@@ -199,18 +199,18 @@ impl Work<'_> {
         }
     }
 
-    /// Hämtar det som en rörelse gäller, i ljuset och färgen.
+    /// Fetches what a motion covers, in the luma and the chroma.
     fn bring(&mut self, x: usize, y: usize, n: usize, count: u8, way: usize, mean: bool) {
         let v = self.vectors[way][self.places(x, y)[n]];
         let parted = self.parted[y * self.mbs.0 + x];
-        // Figur 148.
+        // Figure 148.
         const ROUND: [i32; 16] = [0, 0, 1, 2, 4, 4, 5, 6, 2, 2, 3, 8, 6, 6, 7, 12];
         let colour = [chroma(v, false)[0], if parted { (v[1] >> 4) * 8 + ROUND[(v[1] & 15) as usize] } else { chroma(v, false)[1] }];
         let across = if count == 4 { n % 2 } else { 0 };
         for plane in 0..3 {
             let size = if plane == 0 { 16 } else { 8 };
             let v = if plane == 0 { v } else { colour };
-            // Halvbildernas rader ligger om varandra, annars ligger blocken under varandra.
+            // The lines of the fields are interleaved, otherwise the blocks are below each other.
             let down = if count == 1 { 0 } else if parted { n / 2 } else { n / 2 * size / 2 };
             let at = [size * x + across * size / 2, size * y + down];
             let high = if count == 1 { size } else { size / 2 };
@@ -223,7 +223,7 @@ impl Work<'_> {
         }
     }
 
-    /// 10.7.4.1: raderna i en halvbild hämtas ur dem som rörelsen pekar på.
+    /// 10.7.4.1: the lines of a field are fetched from those the motion points to.
     #[allow(clippy::too_many_arguments)]
     fn strip<const W: usize>(&mut self, n: usize, at: [usize; 2], high: usize, v: Vector, parted: bool, way: usize, mean: bool) {
         let Some(from) = self.references[way] else { return };
@@ -246,7 +246,7 @@ impl Work<'_> {
         }
     }
 
-    /// Figur 153 till 156: raderna filtreras bara mot andra ur samma halvbild.
+    /// Figures 153 to 156: the lines are filtered only against others from the same field.
     pub(super) fn smooth_woven(&mut self) {
         let quant = self.head.quant as i32;
         let (w, h) = self.mbs;
@@ -258,7 +258,7 @@ impl Work<'_> {
             let plane = &mut self.planes[0];
             let stride = plane.stride;
             let base = 16 * y * stride + 16 * x;
-            // Två rader om två segment, tvärs över kanten under rad `row`.
+            // Two rows of two segments, across the edge below row `row`.
             let mut edge = |row: usize, column: usize| {
                 (0..2).for_each(|k| smooth(&mut plane.data, base + row * stride + 8 * column + 4 * k, 2 * stride, 1, quant));
             };

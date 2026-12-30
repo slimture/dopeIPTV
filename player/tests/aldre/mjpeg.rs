@@ -1,4 +1,4 @@
-//! Motion JPEG: ruta för ruta mot FFmpeg, i AVI, MOV och Matroska.
+//! Motion JPEG: frame by frame against FFmpeg, in AVI, MOV and Matroska.
 use super::bild::{compare, damage, decode, film, play, visible, windows};
 use super::common::Temp;
 use super::{straight, tid};
@@ -28,15 +28,15 @@ fn samma_bilder_som_ffmpeg() {
     }
 }
 
-/// Bilderna i en AVI utan egna koder och med två halvbilder i varje paket, som
-/// capturekort skrev dem.
+/// The pictures in an AVI without codes of their own and with two fields in each packet, as
+/// capture cards wrote them.
 #[test]
 fn halvbilder_och_koder_som_inte_star_med() {
     for order in [1u8, 2] {
         let name = format!("mjpeg-halv{order}.avi");
         let file = film(&name, "352x144", "-pix_fmt yuvj422p -c:v mjpeg -q:v 3 -huffman default");
         let (demuxer, packets) = straight(&file.read(), 5000);
-        // Märket efter början, och tabellerna bort.
+        // The marker after the start, and the tables removed.
         let mark = |data: &[u8]| {
             let mut out = [&[0xff, 0xd8, 0xff, 0xe0, 0, 16][..], b"AVI1", &[order], &[0; 9]].concat();
             let mut at = 2;
@@ -56,7 +56,7 @@ fn halvbilder_och_koder_som_inte_star_med() {
         assert_eq!((ours.len(), ours[0].format.height, ours[0].progressive, ours[0].top_first), (25, 288, false, false));
         let (whole, first) = (visible(&ours[3]), visible(&apart[6]));
         assert!(whole[352..704] == first[..352], "första halvbilden ligger fel");
-        // Samma sak i en riktig fil, mot FFmpeg.
+        // The same thing in a real file, against FFmpeg.
         let packed: Vec<Vec<u8>> = joined.into_iter().map(|p| p.data).collect();
         let whole = Temp::with(&format!("{name}.mkv"), &windows(&packed, b"MJPG", (352, 288), &[]));
         let (worst, share) = compare(&name, &whole.0, &play(&whole.read()).unwrap().1, "yuvj422p");

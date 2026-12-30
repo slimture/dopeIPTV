@@ -1,9 +1,10 @@
-//! Hur nära gränsen avkodningen ligger, och provet av grafikkortet, genom gränssnittet.
+//! How close to the limit the decoding is, and the test of the GPU, through the interface.
 use super::{Handle, fixed, with};
 use crate::player::Trial;
+use crate::swedish::say;
 use crate::video::card::trial::Verdict;
 
-/// Nytt läggs sist i båda, och den som anropar säger hur mycket den känner till.
+/// New fields are added last in both, and the caller says how much of it it knows.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Load {
@@ -34,10 +35,10 @@ pub struct Try {
 }
 
 /// # Safety
-/// `out` rymmer `size` bytes, eller är noll. `value` är ett av strukturerna ovan.
+/// `out` holds `size` bytes, or is null. `value` is one of the structs above.
 unsafe fn give<T: Copy>(value: &T, out: *mut T, size: usize) {
     if !out.is_null() {
-        // SAFETY: enligt ovan, och aldrig mer än `value` har.
+        // SAFETY: as above, and never more than `value` has.
         unsafe {
             out.cast::<u8>().write_bytes(0, size);
             out.cast::<u8>().copy_from_nonoverlapping((&raw const *value).cast(), size.min(size_of::<T>()));
@@ -46,10 +47,10 @@ unsafe fn give<T: Copy>(value: &T, out: *mut T, size: usize) {
 }
 
 /// # Safety
-/// Som `dope_new`. `out` rymmer `size` bytes, eller är noll.
+/// As `dope_new`. `out` holds `size` bytes, or is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_get_load(handle: *mut Handle, out: *mut Load, size: usize) {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let load = with(handle, None, |p| Some(p.player.as_ref()?.load())).flatten();
         let load = load.map_or(Load::default(), |l| Load {
@@ -70,19 +71,19 @@ pub unsafe extern "C" fn dope_get_load(handle: *mut Handle, out: *mut Load, size
 }
 
 /// # Safety
-/// Som `dope_new`.
+/// As `dope_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_try_card(handle: *mut Handle) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     let begun = unsafe { with(handle, false, |p| p.player.as_ref().is_some_and(|player| player.try_card())) };
     if begun == Some(true) { 0 } else { -1 }
 }
 
 /// # Safety
-/// Som `dope_new`. `out` rymmer `size` bytes, eller är noll.
+/// As `dope_new`. `out` holds `size` bytes, or is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_get_try(handle: *mut Handle, out: *mut Try, size: usize) {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let trial = with(handle, Trial::None, |p| p.player.as_ref().map_or(Trial::None, |player| player.trial()));
         give(&told(trial.unwrap_or_default()), out, size);
@@ -110,7 +111,7 @@ fn told(trial: Trial) -> Try {
             interval_ms: interval,
             card: fixed(&outcome.name),
             driver: fixed(&outcome.driver),
-            why: fixed(&outcome.why),
+            why: fixed(&say(&outcome.why)),
         },
     }
 }

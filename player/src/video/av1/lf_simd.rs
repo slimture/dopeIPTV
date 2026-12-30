@@ -1,11 +1,11 @@
-//! Kantfiltret för sexton linjer i taget: samma räkning som `filter_line` i
-//! lf.rs, med tal om 16 bitar och med jämförelserna som masker i stället för
-//! grenar. Byggstenarna (`arch`) finns för AVX2 och NEON; resten är gemensamt.
+//! The deblocking filter for sixteen lines at a time: the same computation as `filter_line` in
+//! lf.rs, with 16-bit numbers and with the comparisons as masks instead of
+//! branches. The building blocks (`arch`) exist for AVX2 and NEON; the rest is shared.
 //!
-//! Sexton linjer är fyra rutor om 4x4 punkter längs kanten. Vid en vågrät
-//! kant ligger de bredvid varandra och raderna läses som de är. Vid en lodrät
-//! ligger de under varandra, och punkterna vänds så att varje register får en
-//! kolumn.
+//! Sixteen lines are four cells of 4x4 pixels along the edge. At a horizontal
+//! edge they lie side by side and the rows are read as they are. At a vertical one
+//! they lie below each other, and the pixels are transposed so that every register gets one
+//! column.
 use super::super::consts::{MAX_LOOP_FILTER, MI_SIZE};
 use super::super::cpu::Level;
 use super::super::plane::{Pixel, PlaneMut};
@@ -20,7 +20,7 @@ mod arch;
 
 use arch::*;
 
-/// Vägen som den här koden är byggd för.
+/// The path this code is built for.
 #[cfg(target_arch = "x86_64")]
 pub const LEVEL: Level = Level::Avx2;
 #[cfg(target_arch = "aarch64")]
@@ -28,25 +28,25 @@ pub const LEVEL: Level = Level::Neon;
 
 type Strengths = [Strength; MAX_LOOP_FILTER as usize + 1];
 
-/// Om räkningen ryms: summorna håller sig inom 16 bitar upp till tolv bitars
-/// djup, och i en byte får bara åtta bitar plats. Bildpunkterna ska ligga
-/// inom bitdjupet, som de gör i en avkodad bild. Gör de inte det blir talen
-/// andra än på den enkla vägen, men inget läses eller skrivs någon annanstans.
+/// Whether the computation fits: the sums stay within 16 bits up to a depth of twelve
+/// bits, and a byte only has room for eight bits. The pixels must be
+/// within the bit depth, as they are in a decoded picture. If they are not, the numbers differ
+/// from those of the plain version, but nothing is read or written anywhere else.
 pub fn fits<P: Pixel>(bit_depth: u8) -> bool {
     let bits = bit_depth.clamp(8, 16);
     if P::BYTES == 1 { bits == 8 } else { bits <= 12 }
 }
 
-/// Det som bara beror på bitdjupet, i alla sexton tal.
+/// What depends only on the bit depth, in all sixteen numbers.
 struct Bounds {
     flat: W,
     lo: W,
     hi: W,
-    /// Det största värdet en bildpunkt kan ha.
+    /// The largest value a pixel can have.
     top: W,
 }
 
-/// limit, blimit och thresh för var och en av de sexton linjerna.
+/// limit, blimit and thresh for each of the sixteen lines.
 struct Limits {
     limit: W,
     blimit: W,
@@ -65,8 +65,8 @@ fn bounds(depth: &Depth) -> Bounds {
     }
 }
 
-/// Styrkorna för de fyra rutorna längs kanten. Nivån 0 betyder att rutan
-/// inte är med: den får en blimit som ingen linje klarar.
+/// The strengths for the four cells along the edge. Level 0 means that the cell
+/// is not included: it gets a blimit that no line passes.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -86,8 +86,8 @@ fn limits(strength: &Strengths, levels: [u8; 4]) -> Limits {
     Limits { limit: units(limit), blimit: units(blimit), thresh: units(thresh) }
 }
 
-/// 7.14.6.4 för sexton linjer, som `wide_filter` i lf.rs. `out[i]` hör till
-/// platsen `Q0 - N + i`. Summorna blir som mest 16 gånger 4095 plus 8.
+/// 7.14.6.4 for sixteen lines, like `wide_filter` in lf.rs. `out[i]` belongs to
+/// position `Q0 - N + i`. The sums are at most 16 times 4095 plus 8.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -108,22 +108,22 @@ fn wide<const N: usize, const N2: usize, const LOG2: i32>(source: &[W; 14]) -> [
     out
 }
 
-/// 7.14.6.1 till 7.14.6.3 för sexton linjer: varje linje får samma tal som
-/// av `filter_line`. Svaret är hur många punkter på var sida om kanten som
-/// kan ha ändrats: 0 om ingen linje filtrerades.
+/// 7.14.6.1 to 7.14.6.3 for sixteen lines: every line gets the same numbers as
+/// from `filter_line`. The answer is how many pixels on each side of the edge
+/// can have changed: 0 if no line was filtered.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) -> usize {
     let kind = const { Kind::with_reach(REACH) };
-    // `line` skrivs först när allt är läst ur den: en kopia av den är 448 byte.
+    // `line` is written only when everything has been read from it: a copy of it is 448 bytes.
     let source = &*line;
     let (p1, p0, q0, q1) = (source[Q0 - 2], source[Q0 - 1], source[Q0], source[Q0 + 1]);
     let step = max(absd(p1, p0), absd(q1, q0));
     let jump = absd(p0, q0);
-    // filterMask, omvänd: ettor där linjen lämnas som den är.
+    // filterMask, inverted: ones where the line is left as it is.
     let mut skip = or(gt(step, s.limit), gt(add(add(jump, jump), shr::<1>(absd(p1, q1))), s.blimit));
-    // flatMask, omvänd. Filtret med fyra punkter frågar aldrig efter den.
+    // flatMask, inverted. The filter with four pixels never asks for it.
     let mut rough = splat(-1);
     if kind != Kind::Four {
         let (p2, q2) = (source[Q0 - 3], source[Q0 + 2]);
@@ -141,8 +141,8 @@ fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) 
     let mut middle = [p1, p0, q0, q1];
     let narrow = andnot(skip, rough);
     if any(narrow) {
-        // 7.14.6.3. Mitten (0x80 << (BitDepth - 8)) tar ut sig själv i
-        // skillnaderna, och gränserna för svaren blir 0 och största värdet.
+        // 7.14.6.3. The middle (0x80 << (BitDepth - 8)) cancels out in
+        // the differences, and the limits for the answers become 0 and the largest value.
         let hev = gt(step, s.thresh);
         let clamp = |value: W| min(max(value, b.lo), b.hi);
         let pixel = |value: W| min(max(value, zero()), b.top);
@@ -197,7 +197,7 @@ fn filter_lines<const REACH: usize>(line: &mut [W; 14], s: &Limits, b: &Bounds) 
     changed
 }
 
-/// De första punkterna i en rad, fyra till sexton; resten blir noll.
+/// The first pixels in a row, four to sixteen; the rest become zero.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -209,7 +209,7 @@ fn load_part<P: Pixel>(row: &[P]) -> W {
     load16(&whole)
 }
 
-/// Så många tal som raden rymmer, fyra till sexton.
+/// As many numbers as the row holds, four to sixteen.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -221,9 +221,9 @@ fn store_part<P: Pixel>(row: &mut [P], value: W) {
     }
 }
 
-/// En vågrät kant: rutorna i rad från (x, y) som har en nivå i `levels`,
-/// alltid de första. Bara rutornas egna kolumner läses och skrivs, och bara
-/// de rader som filtret når: andra trådar kan arbeta strax intill.
+/// A horizontal edge: the cells in a row from (x, y) that have a level in `levels`,
+/// always the first ones. Only the cells' own columns are read and written, and only
+/// the rows the filter reaches: other threads can be working right next to them.
 #[inline(never)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -247,7 +247,7 @@ fn across<P: Pixel, const REACH: usize>(
     }
     let changed = filter_lines::<REACH>(&mut line, &limits(strength, levels), bounds);
     for tap in 0..2 * REACH {
-        // Bara raderna som kan ha ändrats skrivs.
+        // Only the rows that can have changed are written.
         if tap + changed >= REACH && tap < REACH + changed {
             let (row, value) = (buf.row_mut(x, y - REACH + tap, len), line[Q0 - REACH + tap]);
             match len {
@@ -259,7 +259,7 @@ fn across<P: Pixel, const REACH: usize>(
     }
 }
 
-/// Rad i, tal j blir rad j, tal i: åtta gånger åtta tal, i var halva för sig.
+/// Row i, number j becomes row j, number i: eight by eight numbers, in each half separately.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -279,7 +279,7 @@ fn transpose8(r: [W; 8]) -> [W; 8] {
     [c0, c1, c2, c3, c4, c5, c6, c7]
 }
 
-/// Sexton gånger sexton tal.
+/// Sixteen by sixteen numbers.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -294,13 +294,13 @@ fn transpose16(r: &[W; 16]) -> [W; 16] {
     out
 }
 
-/// Åtta kolumner tillbaka till sina rader: åtta punkter från x i de första
-/// `4 * units` raderna från y.
+/// Eight columns back to their rows: eight pixels from x in the first
+/// `4 * units` rows from y.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 fn store_columns8<P: Pixel>(buf: &mut PlaneMut<P>, x: usize, y: usize, units: usize, columns: [W; 8]) {
-    // Rad i ligger i den låga halvan och rad i + 8 i den höga.
+    // Row i is in the low half and row i + 8 in the high one.
     let pairs = transpose8(columns);
     if units == 4 {
         for (i, &pair) in pairs.iter().enumerate() {
@@ -317,7 +317,7 @@ fn store_columns8<P: Pixel>(buf: &mut PlaneMut<P>, x: usize, y: usize, units: us
     }
 }
 
-/// Utan plats för hela bredden: en linje i taget, som den enkla vägen.
+/// Without room for the full width: one line at a time, like the plain version.
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 fn down_plain<P: Pixel, const REACH: usize>(
@@ -335,11 +335,11 @@ fn down_plain<P: Pixel, const REACH: usize>(
     }
 }
 
-/// En lodrät kant vid x med ett filter som når högst fyra punkter åt var
-/// sida, för de `units` rutorna under varandra från y; `levels` har nivån
-/// för dem som filtreras och noll för de andra. Åtta punkter läses och
-/// skrivs i varje rad, också i rutor och punkter som filtret lämnar: de
-/// hör alla till raderna som det här anropet äger.
+/// A vertical edge at x with a filter that reaches at most four pixels on each
+/// side, for the `units` cells below each other from y; `levels` has the level
+/// for those that are filtered and zero for the others. Eight pixels are read and
+/// written in every row, also in cells and pixels that the filter leaves alone: they
+/// all belong to the rows that this call owns.
 #[inline(never)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -357,8 +357,8 @@ fn down<P: Pixel, const REACH: usize>(
     if x < 4 || x + 4 > buf.width() {
         return down_plain::<P, REACH>(buf, x, y, levels, strength, depth);
     }
-    // Rad i i den låga halvan och rad i + 8 i den höga; vända blir de
-    // kolumner med alla sexton raderna i ordning.
+    // Row i in the low half and row i + 8 in the high one; transposed they become
+    // columns with all sixteen rows in order.
     let mut pairs = [zero(); 8];
     if units == 4 {
         for (i, pair) in pairs.iter_mut().enumerate() {
@@ -383,7 +383,7 @@ fn down<P: Pixel, const REACH: usize>(
     store_columns8(buf, x - 4, y, units, columns);
 }
 
-/// Som `down` för filtret som når sju punkter: sexton punkter i varje rad.
+/// Like `down` for the filter that reaches seven pixels: sixteen pixels in every row.
 #[inline(never)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -411,7 +411,7 @@ fn down16<P: Pixel>(
             *row = load16(buf.row(x - 8, y + i, 16));
         }
     }
-    // Kolumn k är punkten x - 8 + k. Den första och den sista når filtret inte.
+    // Column k is pixel x - 8 + k. The filter does not reach the first and the last.
     let mut columns = transpose16(&rows);
     let mut line = [zero(); 14];
     line.copy_from_slice(&columns[1..15]);
@@ -420,7 +420,7 @@ fn down16<P: Pixel>(
         return;
     }
     if changed <= 4 {
-        // Bara de åtta punkterna närmast kanten kan ha ändrats.
+        // Only the eight pixels closest to the edge can have changed.
         let mut middle = [zero(); 8];
         middle.copy_from_slice(&line[Q0 - 4..Q0 + 4]);
         return store_columns8(buf, x - 4, y, units, middle);
@@ -438,11 +438,11 @@ fn down16<P: Pixel>(
     }
 }
 
-/// Lodräta kanter (pass 0) för de `units` rutorna under varandra från y,
-/// högst fyra: de ska ligga i planet och höra till raderna som anropet
-/// äger. `codes[i]` gäller kanten vid `x0 + 4 * i` för var och en av dem,
-/// med koderna från `rows_at` i lf.rs: nivån 0 är ingen kant, och en annan
-/// nivå lovar att filtret ryms i planet.
+/// Vertical edges (pass 0) for the `units` cells below each other from y,
+/// at most four: they must lie in the plane and belong to the rows that the call
+/// owns. `codes[i]` applies to the edge at `x0 + 4 * i` for each of them,
+/// with the codes from `rows_at` in lf.rs: level 0 is no edge, and any other
+/// level promises that the filter fits in the plane.
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 pub fn vertical<P: Pixel>(
@@ -455,13 +455,13 @@ pub fn vertical<P: Pixel>(
     depth: &Depth,
 ) {
     let bounds = bounds(depth);
-    // Koder för rutor som inte finns läses aldrig.
+    // Codes for cells that do not exist are never read.
     let units = units.min(4);
     let known = u32::MAX.unbounded_shr(32 - 8 * units as u32);
     for (i, column) in codes.iter().enumerate() {
         let mut left = u32::from_le_bytes(*column) & known;
         let x = x0 + MI_SIZE * i;
-        // Rutor med samma sorts filter tas tillsammans, en sort i taget.
+        // Cells with the same kind of filter are taken together, one kind at a time.
         while left != 0 {
             let first = left.trailing_zeros() & !7;
             let kind = (left >> first) as u8 >> 6;
@@ -480,23 +480,23 @@ pub fn vertical<P: Pixel>(
     }
 }
 
-/// Nivåns bitar i fyra koder.
+/// The bits of the level in four codes.
 const LEVELS: u32 = 0x3f3f_3f3f;
 
-/// 0xff i var byte där koden har sorten `kind` och en nivå över noll.
+/// 0xff in every byte where the code has the kind `kind` and a level above zero.
 #[inline(always)]
 fn same_kind(codes: u32, kind: u8) -> u32 {
     const ONES: u32 = 0x0101_0101;
     let differs = codes ^ (u32::from(kind) << 6) * ONES;
     let other = (differs >> 6 | differs >> 7) & ONES;
-    // En nivå över noll ger en etta i bit 6 när 63 läggs till.
+    // A level above zero gives a one in bit 6 when 63 is added.
     let real = ((codes & LEVELS) + LEVELS) >> 6 & ONES;
     (real & !other) * 0xff
 }
 
-/// Vågräta kanter (pass 1). `codes[i]` gäller kanten över rutan vid
-/// `(x0 + 4 * i, y)`: nivån 0 är ingen kant, och en annan nivå lovar att
-/// filtret ryms i planet.
+/// Horizontal edges (pass 1). `codes[i]` applies to the edge above the cell at
+/// `(x0 + 4 * i, y)`: level 0 is no edge, and any other level promises that
+/// the filter fits in the plane.
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 pub fn horizontal<P: Pixel>(
@@ -510,7 +510,7 @@ pub fn horizontal<P: Pixel>(
     let bounds = bounds(depth);
     let mut i = 0;
     while i < codes.len() {
-        // Fram till nästa ruta med en kant, åtta rutor i taget där det går.
+        // On to the next cell with an edge, eight cells at a time where possible.
         if let Some(group) = codes[i..].first_chunk::<8>() {
             let group = u64::from_le_bytes(*group);
             if group == 0 {
@@ -522,7 +522,7 @@ pub fn horizontal<P: Pixel>(
             i += 1;
             continue;
         }
-        // Upp till fyra rutor i rad med samma sorts filter.
+        // Up to four cells in a row with the same kind of filter.
         let mut four = [0u8; 4];
         for (to, from) in four.iter_mut().zip(&codes[i..]) {
             *to = *from;

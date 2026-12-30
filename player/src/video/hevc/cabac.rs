@@ -1,8 +1,8 @@
-//! Den aritmetiska avkodaren (ITU-T H.265, 9.3). Tabellerna är tagna ur
-//! standardens text med ett skript, inte skrivna för hand.
+//! The arithmetic decoder (ITU-T H.265, 9.3). The tables are taken from
+//! the text of the standard with a script, not written by hand.
 use std::hint::select_unpredictable;
 
-/// Var varje syntaxelements kontexter börjar.
+/// Where the contexts of each syntax element begin.
 pub const SAO_MERGE: usize = 0;
 pub const SAO_TYPE: usize = SAO_MERGE + 1;
 pub const SPLIT_CU: usize = SAO_TYPE + 1;
@@ -39,7 +39,7 @@ pub const LOG2_RES_SCALE_ABS: usize = CU_CHROMA_QP_OFFSET_IDX + 1;
 pub const RES_SCALE_SIGN: usize = LOG2_RES_SCALE_ABS + 8;
 pub const CONTEXTS: usize = RES_SCALE_SIGN + 2;
 
-/// Tabell 9-52: rangeTabLps[ pStateIdx ][ qRangeIdx ].
+/// Table 9-52: rangeTabLps[ pStateIdx ][ qRangeIdx ].
 const RANGE_LPS: [[u8; 4]; 64] = [
     [128, 176, 208, 240],
     [128, 167, 197, 227],
@@ -106,71 +106,71 @@ const RANGE_LPS: [[u8; 4]; 64] = [
     [6, 7, 8, 9],
     [2, 2, 2, 2],
 ];
-/// Tabell 9-53: transIdxLps.
+/// Table 9-53: transIdxLps.
 const TRANS_LPS: [u8; 64] = [
     0, 0, 1, 2, 2, 4, 4, 5, 6, 7, 8, 9, 9, 11, 11, 12, 13, 13, 15, 15, 16, 16, 18, 18, 19, 19,
     21, 21, 22, 22, 23, 24, 24, 25, 26, 26, 27, 27, 28, 29, 29, 30, 30, 30, 31, 32, 32, 33, 33,
     33, 34, 34, 35, 35, 35, 36, 36, 36, 37, 37, 37, 38, 38, 63,
 ];
-/// Tabell 9-5.
+/// Table 9-5.
 const INIT_SAO_MERGE: [u8; 3] = [153, 153, 153];
-/// Tabell 9-6.
+/// Table 9-6.
 const INIT_SAO_TYPE: [u8; 3] = [200, 185, 160];
-/// Tabell 9-7.
+/// Table 9-7.
 const INIT_SPLIT_CU: [u8; 9] = [139, 141, 157, 107, 139, 126, 107, 139, 126];
-/// Tabell 9-8.
+/// Table 9-8.
 const INIT_CU_TRANSQUANT_BYPASS: [u8; 3] = [154, 154, 154];
-/// Tabell 9-9.
+/// Table 9-9.
 const INIT_CU_SKIP: [u8; 6] = [197, 185, 201, 197, 185, 201];
-/// Tabell 9-10.
+/// Table 9-10.
 const INIT_PRED_MODE: [u8; 2] = [149, 134];
-/// Tabell 9-11.
+/// Table 9-11.
 const INIT_PART_MODE: [u8; 9] = [184, 154, 139, 154, 154, 154, 139, 154, 154];
-/// Tabell 9-12.
+/// Table 9-12.
 const INIT_PREV_INTRA_LUMA_PRED: [u8; 3] = [184, 154, 183];
-/// Tabell 9-13.
+/// Table 9-13.
 const INIT_INTRA_CHROMA_PRED_MODE: [u8; 3] = [63, 152, 152];
-/// Tabell 9-14.
+/// Table 9-14.
 const INIT_RQT_ROOT_CBF: [u8; 2] = [79, 79];
-/// Tabell 9-15.
+/// Table 9-15.
 const INIT_MERGE_FLAG: [u8; 2] = [110, 154];
-/// Tabell 9-16.
+/// Table 9-16.
 const INIT_MERGE_IDX: [u8; 2] = [122, 137];
-/// Tabell 9-17.
+/// Table 9-17.
 const INIT_INTER_PRED_IDC: [u8; 10] = [95, 79, 63, 31, 31, 95, 79, 63, 31, 31];
-/// Tabell 9-18.
+/// Table 9-18.
 const INIT_REF_IDX: [u8; 4] = [153, 153, 153, 153];
-/// Tabell 9-19.
+/// Table 9-19.
 const INIT_MVP_FLAG: [u8; 2] = [168, 168];
-/// Tabell 9-20.
+/// Table 9-20.
 const INIT_SPLIT_TRANSFORM: [u8; 9] = [153, 138, 138, 124, 138, 94, 224, 167, 122];
-/// Tabell 9-21.
+/// Table 9-21.
 const INIT_CBF_LUMA: [u8; 6] = [111, 141, 153, 111, 153, 111];
-/// Tabell 9-22.
+/// Table 9-22.
 const INIT_CBF_CHROMA: [u8; 15] = [
     94, 138, 182, 154, 149, 107, 167, 154, 149, 92, 167, 154, 154, 154, 154,
 ];
-/// Tabell 9-23.
+/// Table 9-23.
 const INIT_ABS_MVD_GREATER: [u8; 4] = [140, 198, 169, 198];
-/// Tabell 9-24.
+/// Table 9-24.
 const INIT_CU_QP_DELTA_ABS: [u8; 6] = [154, 154, 154, 154, 154, 154];
-/// Tabell 9-25.
+/// Table 9-25.
 const INIT_TRANSFORM_SKIP: [u8; 6] = [139, 139, 139, 139, 139, 139];
-/// Tabell 9-26.
+/// Table 9-26.
 const INIT_LAST_X_PREFIX: [u8; 54] = [
     110, 110, 124, 125, 140, 153, 125, 127, 140, 109, 111, 143, 127, 111, 79, 108, 123, 63, 125,
     110, 94, 110, 95, 79, 125, 111, 110, 78, 110, 111, 111, 95, 94, 108, 123, 108, 125, 110,
     124, 110, 95, 94, 125, 111, 111, 79, 125, 126, 111, 111, 79, 108, 123, 93,
 ];
-/// Tabell 9-27.
+/// Table 9-27.
 const INIT_LAST_Y_PREFIX: [u8; 54] = [
     110, 110, 124, 125, 140, 153, 125, 127, 140, 109, 111, 143, 127, 111, 79, 108, 123, 63, 125,
     110, 94, 110, 95, 79, 125, 111, 110, 78, 110, 111, 111, 95, 94, 108, 123, 108, 125, 110,
     124, 110, 95, 94, 125, 111, 111, 79, 125, 126, 111, 111, 79, 108, 123, 93,
 ];
-/// Tabell 9-28.
+/// Table 9-28.
 const INIT_CODED_SUB_BLOCK: [u8; 12] = [91, 171, 134, 141, 121, 140, 61, 154, 121, 140, 61, 154];
-/// Tabell 9-29.
+/// Table 9-29.
 const INIT_SIG_COEFF: [u8; 132] = [
     111, 111, 125, 110, 110, 94, 124, 108, 124, 107, 125, 141, 179, 153, 125, 107, 125, 141,
     179, 153, 125, 107, 125, 141, 179, 153, 125, 140, 139, 182, 182, 152, 136, 152, 136, 153,
@@ -181,31 +181,31 @@ const INIT_SIG_COEFF: [u8; 132] = [
     136, 153, 154, 170, 153, 138, 138, 122, 121, 122, 121, 167, 151, 183, 140, 151, 183, 140,
     141, 111, 140, 140, 140, 140,
 ];
-/// Tabell 9-30.
+/// Table 9-30.
 const INIT_GREATER1: [u8; 72] = [
     140, 92, 137, 138, 140, 152, 138, 139, 153, 74, 149, 92, 139, 107, 122, 152, 140, 179, 166,
     182, 140, 227, 122, 197, 154, 196, 196, 167, 154, 152, 167, 182, 182, 134, 149, 136, 153,
     121, 136, 137, 169, 194, 166, 167, 154, 167, 137, 182, 154, 196, 167, 167, 154, 152, 167,
     182, 182, 134, 149, 136, 153, 121, 136, 122, 169, 208, 166, 167, 154, 152, 167, 182,
 ];
-/// Tabell 9-31.
+/// Table 9-31.
 const INIT_GREATER2: [u8; 18] = [
     138, 153, 136, 167, 152, 152, 107, 167, 91, 122, 107, 167, 107, 167, 91, 107, 107, 167,
 ];
-/// Tabell 9-32.
+/// Table 9-32.
 const INIT_EXPLICIT_RDPCM: [u8; 4] = [139, 139, 139, 139];
-/// Tabell 9-33.
+/// Table 9-33.
 const INIT_EXPLICIT_RDPCM_DIR: [u8; 4] = [139, 139, 139, 139];
-/// Tabell 9-34.
+/// Table 9-34.
 const INIT_CU_CHROMA_QP_OFFSET_FLAG: [u8; 3] = [154, 154, 154];
-/// Tabell 9-35.
+/// Table 9-35.
 const INIT_CU_CHROMA_QP_OFFSET_IDX: [u8; 3] = [154, 154, 154];
-/// Tabell 9-36.
+/// Table 9-36.
 const INIT_LOG2_RES_SCALE_ABS: [u8; 24] = [
     154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154, 154,
     154, 154, 154, 154, 154, 154,
 ];
-/// Tabell 9-37.
+/// Table 9-37.
 const INIT_RES_SCALE_SIGN: [u8; 6] = [154, 154, 154, 154, 154, 154];
 
 const fn put(table: &mut [u8; CONTEXTS], at: usize, from: &[u8], start: usize, count: usize) {
@@ -216,7 +216,7 @@ const fn put(table: &mut [u8; CONTEXTS], at: usize, from: &[u8], start: usize, c
     }
 }
 
-/// initValue för varje kontext och initType, lagt i vår ordning (tabell 9-4).
+/// initValue for each context and initType, laid out in our order (table 9-4).
 const fn init_values(kind: usize) -> [u8; CONTEXTS] {
     let mut t = [154u8; CONTEXTS];
     put(&mut t, SAO_MERGE, &INIT_SAO_MERGE, kind, 1);
@@ -246,7 +246,7 @@ const fn init_values(kind: usize) -> [u8; CONTEXTS] {
     if kind == 0 {
         put(&mut t, PART_MODE, &INIT_PART_MODE, 0, 1);
     } else {
-        // De här finns bara i skivor med rörelse.
+        // These exist only in slices with motion.
         let k = kind - 1;
         put(&mut t, PART_MODE, &INIT_PART_MODE, 1 + 4 * k, 4);
         put(&mut t, CU_SKIP, &INIT_CU_SKIP, 3 * k, 3);
@@ -269,8 +269,8 @@ const fn init_values(kind: usize) -> [u8; CONTEXTS] {
 
 static INIT: [[u8; CONTEXTS]; 3] = [init_values(0), init_values(1), init_values(2)];
 
-/// Ett tillstånd är pStateIdx * 2 + valMps. Här står rangeTabLps för
-/// varje tillstånd och qRangeIdx.
+/// A state is pStateIdx * 2 + valMps. This holds rangeTabLps for
+/// each state and qRangeIdx.
 const fn lps_ranges() -> [u8; 512] {
     let mut t = [0u8; 512];
     let mut i = 0;
@@ -281,7 +281,7 @@ const fn lps_ranges() -> [u8; 512] {
     t
 }
 
-/// Nästa tillstånd efter den troliga och efter den otroliga symbolen.
+/// The next state after the probable and after the improbable symbol.
 const fn transitions() -> [[u8; 2]; 128] {
     let mut t = [[0u8; 2]; 128];
     let mut i = 0;
@@ -299,10 +299,10 @@ const fn transitions() -> [[u8; 2]; 128] {
 static LPS: [u8; 512] = lps_ranges();
 static NEXT: [[u8; 2]; 128] = transitions();
 
-/// Det motorn slår upp i varje steg, ett tal per tillstånd: rangeTabLps för de
-/// fyra delarna av ivlCurrRange i var sin byte, sedan nästa tillstånd efter den
-/// otroliga symbolen och sist efter den troliga. Dubbelt så lång som den
-/// behöver vara, så att varje byte är en plats i den.
+/// What the engine looks up in each step, one number per state: rangeTabLps for the
+/// four parts of ivlCurrRange in one byte each, then the next state after the
+/// improbable symbol and last after the probable one. Twice as long as it
+/// needs to be, so that every byte is a position in it.
 static STEPS: [u64; 256] = {
     let mut t = [0; 256];
     let mut i = 0;
@@ -313,8 +313,8 @@ static STEPS: [u64; 256] = {
     t
 };
 
-/// Kontexterna och det som följer med dem när de sparas och läses
-/// tillbaka (9.3.2.4): också StatCoeff.
+/// The contexts and what goes with them when they are saved and read
+/// back (9.3.2.4): also StatCoeff.
 #[derive(Clone)]
 pub struct Contexts {
     state: [u8; 256],
@@ -322,7 +322,7 @@ pub struct Contexts {
 }
 
 impl Contexts {
-    /// 9.3.2.2: `kind` är initType och `qp` är SliceQpY.
+    /// 9.3.2.2: `kind` is initType and `qp` is SliceQpY.
     pub fn new(kind: usize, qp: i32) -> Self {
         let mut state = [0u8; 256];
         let qp = qp.clamp(0, 51);
@@ -334,34 +334,34 @@ impl Contexts {
         Self { state, stat_coeff: [0; 4] }
     }
 
-    /// För en kodare (proven har en): rangeTabLps för kontexten vid
-    /// den här bredden, och den troliga symbolen.
+    /// For an encoder (the tests have one): rangeTabLps for the context at
+    /// this width, and the probable symbol.
     pub fn lps(&self, ctx: usize, range: u32) -> (u32, bool) {
         let state = usize::from(self.state[ctx & 255] & 127);
         (u32::from(LPS[state << 2 | (range >> 6 & 3) as usize]), state & 1 != 0)
     }
 
-    /// Flyttar kontexten efter en symbol, som avkodaren gör.
+    /// Moves the context after a symbol, as the decoder does.
     pub fn update(&mut self, ctx: usize, bin: bool) {
         let state = usize::from(self.state[ctx & 255] & 127);
         self.state[ctx & 255] = NEXT[state][usize::from(bin != (state & 1 != 0))];
     }
 }
 
-/// Var avkodaren är. En kopia kan ligga i processorns register medan ett
-/// helt block läses, och läggs sedan tillbaka i `Cabac`.
+/// Where the decoder is. A copy can live in the processor's registers while a
+/// whole block is read, and is then put back in `Cabac`.
 #[derive(Clone, Copy)]
 pub struct Engine {
-    /// Så många byte som har lästs in i `value`.
+    /// This many bytes have been read into `value`.
     pos: usize,
-    /// ivlOffset följt av `bits` bitar som är lästa i förväg.
+    /// ivlOffset followed by `bits` bits that are read ahead.
     value: u64,
     range: u32,
     bits: u32,
 }
 
-/// 2^34 delat med varje bredd från 256 till 510, uppåt. `bypass_bits` delar
-/// med dem: täljaren är under 2^25, så svaret blir alltid rätt.
+/// 2^34 divided by each width from 256 to 510, rounded up. `bypass_bits` divides
+/// by them: the numerator is below 2^25, so the answer is always right.
 static SHARES: [u32; 256] = {
     let mut t = [0; 256];
     let mut i = 0;
@@ -374,11 +374,11 @@ static SHARES: [u32; 256] = {
 };
 
 impl Engine {
-    /// Ser till att minst `least` bitar är lästa i förväg, högst 40.
+    /// Makes sure that at least `least` bits are read ahead, at most 40.
     #[inline(always)]
     fn refill(&mut self, data: &[u8], least: u32) {
         if self.bits < least {
-            // Hela byte, så många som ryms bredvid ivlOffset i 64 bitar.
+            // Whole bytes, as many as fit beside ivlOffset in 64 bits.
             let more = (64 - 9 - self.bits) & !7;
             self.value = self.value.wrapping_shl(more) | next(data, self.pos).wrapping_shr(64 - more);
             self.pos += (more / 8) as usize;
@@ -386,12 +386,12 @@ impl Engine {
         }
     }
 
-    /// 9.3.4.3.2: en symbol med kontext. Det blir inget hopp på utfallet, för
-    /// det går inte att gissa. Båda utfallen flyttas på plats medan jämförelsen
-    /// görs: varje symbol väntar på den förra, så det är kedjan som tar tid.
+    /// 9.3.4.3.2: a symbol with context. There is no branch on the outcome, since
+    /// it cannot be guessed. Both outcomes are moved into place while the comparison
+    /// is made: each symbol waits for the previous one, so it is the chain that takes time.
     #[inline(always)]
     pub fn bin(&mut self, data: &[u8], contexts: &mut Contexts, ctx: usize) -> u32 {
-        // Den otroliga symbolens bredd är minst två: sju steg.
+        // The width of the improbable symbol is at least two: seven steps.
         self.refill(data, 8);
         let slot = &mut contexts.state[ctx & 255];
         let old = *slot;
@@ -407,7 +407,7 @@ impl Engine {
         u32::from((old ^ u8::from(!usual)) & 1)
     }
 
-    /// 9.3.4.3.4: en symbol utan kontext.
+    /// 9.3.4.3.4: a symbol without context.
     #[inline(always)]
     pub fn bypass(&mut self, data: &[u8]) -> u32 {
         self.refill(data, 8);
@@ -417,10 +417,10 @@ impl Engine {
         u32::from(!less)
     }
 
-    /// De sexton symboler utan kontext som kommer härnäst, den första överst,
-    /// utan att de räknas som lästa. Varje symbol är en siffra i en binär
-    /// division med bredden, så alla tas på en gång. I trasiga data kan talen
-    /// vara för stora, och då får svaret bli vad som helst.
+    /// The sixteen symbols without context that come next, the first at the top,
+    /// without counting them as read. Each symbol is a digit in a binary
+    /// division by the width, so all are taken at once. In broken data the numbers can
+    /// be too large, and then the answer may be anything.
     #[inline(always)]
     pub fn peek(&mut self, data: &[u8]) -> u32 {
         self.refill(data, 16);
@@ -428,7 +428,7 @@ impl Engine {
         (top.wrapping_mul(SHARES[(self.range & 255) as usize].into()) >> 34) as u32 & 0xffff
     }
 
-    /// Läser de `count` första av symbolerna från `peek`. Högst sexton.
+    /// Reads the first `count` of the symbols from `peek`. At most sixteen.
     #[inline(always)]
     pub fn take(&mut self, seen: u32, count: u32) -> u32 {
         let share = seen >> (16 - count);
@@ -437,7 +437,7 @@ impl Engine {
         share
     }
 
-    /// Flera symboler utan kontext, den första överst. Högst 32.
+    /// Several symbols without context, the first at the top. At most 32.
     #[inline(always)]
     pub fn bypass_bits(&mut self, data: &[u8], mut count: u32) -> u32 {
         let mut value = 0;
@@ -451,7 +451,7 @@ impl Engine {
     }
 }
 
-/// De åtta byten från `pos`.
+/// The eight bytes from `pos`.
 #[inline(always)]
 fn next(data: &[u8], pos: usize) -> u64 {
     match data.get(pos..).and_then(|rest| rest.first_chunk::<8>()) {
@@ -460,7 +460,7 @@ fn next(data: &[u8], pos: usize) -> u64 {
     }
 }
 
-/// Efter slutet kommer nollor.
+/// After the end come zeros.
 #[cold]
 #[inline(never)]
 fn tail(data: &[u8], pos: usize) -> u64 {
@@ -468,7 +468,7 @@ fn tail(data: &[u8], pos: usize) -> u64 {
 }
 
 pub struct Cabac {
-    /// Skivsegmentet utan skyddsbyte.
+    /// The slice segment without emulation prevention bytes.
     pub data: Vec<u8>,
     pub engine: Engine,
     pub contexts: Contexts,
@@ -485,7 +485,7 @@ impl Cabac {
         Self { data: Vec::new(), engine: Engine { pos: 0, value: 0, range: 510, bits: 0 }, contexts: Contexts::new(0, 26) }
     }
 
-    /// 9.3.2.6: börjar om vid byte `at` i `data`.
+    /// 9.3.2.6: starts over at byte `at` in `data`.
     pub fn start(&mut self, at: usize) {
         self.engine = Engine { pos: at + 7, value: next(&self.data, at) >> 8, range: 510, bits: 56 - 9 };
     }
@@ -510,8 +510,8 @@ impl Cabac {
         self.engine.bypass_bits(&self.data, count)
     }
 
-    /// 9.3.4.3.5: symbolen före ett slut. Efter en etta är avkodaren
-    /// färdig, och nästa data börjar vid `aligned`.
+    /// 9.3.4.3.5: the symbol before an end. After a one the decoder is
+    /// finished, and the next data begins at `aligned`.
     pub fn terminate(&mut self) -> bool {
         self.engine.range -= 2;
         let scaled = u64::from(self.engine.range) << self.engine.bits;
@@ -526,26 +526,26 @@ impl Cabac {
         false
     }
 
-    /// Första hela byte efter det som avkodaren har läst.
+    /// The first whole byte after what the decoder has read.
     pub fn aligned(&self) -> usize {
         self.engine.pos - (self.engine.bits >> 3) as usize
     }
 
-    /// Efter en etta från `terminate`: den sista biten som lästes ska vara
-    /// en etta, och resten av byten nollor (9.3.4.3.5). Annars är data
-    /// trasiga, fast de gick att avkoda.
+    /// After a one from `terminate`: the last bit read must be
+    /// a one, and the rest of the byte zeros (9.3.4.3.5). Otherwise the data is
+    /// broken, although it could be decoded.
     pub fn clean_end(&self) -> bool {
         let read = self.engine.pos * 8 - self.engine.bits as usize;
         let Some(&byte) = read.checked_sub(1).and_then(|last| self.data.get(last / 8)) else { return false };
         byte << ((read - 1) % 8) == 0x80
     }
 
-    /// Efter skivans slut kommer bara nollor (cabac_zero_words).
+    /// After the end of the slice come only zeros (cabac_zero_words).
     pub fn nothing_left(&self) -> bool {
         self.data.get(self.aligned()..).is_some_and(|rest| rest.iter().all(|&byte| byte == 0))
     }
 
-    /// Avkodaren har läst förbi slutet: data är trasiga.
+    /// The decoder has read past the end: the data is broken.
     pub fn overrun(&self) -> bool {
         self.aligned() > self.data.len()
     }
@@ -570,7 +570,7 @@ mod prov {
                 cabac.data = (0..64).map(|_| [next() as u8, 0, 255][kind % 3]).collect();
                 cabac.start(0);
                 cabac.engine.range = range;
-                // Störst möjliga och slumpade början.
+                // The largest possible and random starts.
                 let first = if kind < 3 { u64::from(range) - 1 } else { next() % u64::from(range) };
                 cabac.engine.value = first << cabac.engine.bits | cabac.engine.value & ((1 << cabac.engine.bits) - 1);
                 let mut one = cabac.engine;
@@ -578,7 +578,7 @@ mod prov {
                     let wanted = (0..count).fold(0, |v, _| v << 1 | one.bypass(&cabac.data));
                     assert_eq!(cabac.bypass_bits(count), wanted, "{range} {count}");
                 }
-                // Hur mycket som är läst i förväg kan skilja, men inte platsen.
+                // How much is read ahead may differ, but not the position.
                 assert_eq!(cabac.engine.pos * 8 - cabac.engine.bits as usize, one.pos * 8 - one.bits as usize);
             }
         }

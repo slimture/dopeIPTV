@@ -1,7 +1,7 @@
-//! VP8 i programvara, efter RFC 6386: beskrivningen och tabellerna, inte
-//! källkoden i den. Siffror som 9.3 i kommentarerna är avsnitt i den.
+//! VP8 in software, following RFC 6386: the description and the tables, not
+//! the source code in it. Numbers like 9.3 in the comments are sections in it.
 //!
-//! Bilder, trådar, rörelsefilter och SIMD delas med VP9.
+//! Pictures, threads, motion filters and SIMD are shared with VP9.
 mod decoder;
 mod filter;
 mod header;

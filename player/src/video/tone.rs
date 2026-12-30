@@ -1,33 +1,33 @@
-//! Hur starkt ljus trycks ihop för att rymmas på en vanlig skärm: vilken kurva,
-//! och hur ljus skärmen är. Kurvorna räknar i cd/m², med svart på noll.
+//! How strong light is compressed to fit on an ordinary screen: which curve, and how bright the
+//! screen is. The curves compute in cd/m², with black at zero.
 use super::light::{WHITE, from_pq, to_pq};
 
-/// En namngiven kurva. Alla lämnar ljuset i fred när det redan ryms.
+/// A named curve. All leave the light alone when it already fits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Curve {
-    /// BT.2390, som håller mörkt och mellantoner orörda.
+    /// BT.2390, which keeps dark and midtones untouched.
     #[default]
     Bt2390,
-    /// Det som inte ryms blir vitt.
+    /// What does not fit becomes white.
     Clip,
-    /// Rak upp till en gräns och sedan en mjuk båge som når precis fram.
+    /// Straight up to a limit and then a soft bend that just reaches the end.
     Mobius,
-    /// Reinhards från 2002, med ljusaste punkten som vitt.
+    /// Reinhard's from 2002, with the brightest pixel as white.
     Reinhard,
-    /// John Hables från 2010: mörkare mellantoner och mycket teckning i det ljusa.
+    /// John Hable's from 2010: darker midtones and much detail in the highlights.
     Hable,
 }
 
-/// Upp till så stor del av skärmens ljus är `Mobius` rak.
+/// Up to this large a part of the screen's light `Mobius` is straight.
 const STRAIGHT: f64 = 0.3;
 
 impl Curve {
-    /// Ljus på en skärm som når `peak`, till en som når `target`.
+    /// Light on a screen that reaches `peak`, to one that reaches `target`.
     pub fn tone(self, light: f64, peak: f64, target: f64) -> f64 {
         if peak <= target {
             return light.min(target);
         }
-        // I delar av skärmens ljus.
+        // In parts of the screen's light.
         let (x, most) = (light.clamp(0.0, peak) / target, peak / target);
         target
             * match self {
@@ -35,7 +35,7 @@ impl Curve {
                 Self::Clip => x.min(1.0),
                 Self::Mobius if x <= STRAIGHT => x,
                 Self::Mobius => {
-                    // Lutar 1 vid gränsen, och är 1 vid `most`.
+                    // Has slope 1 at the limit, and is 1 at `most`.
                     let bend = (most - STRAIGHT) * (1.0 - STRAIGHT) / (most - 1.0);
                     let over = x - STRAIGHT;
                     STRAIGHT + over / (1.0 + over / bend)
@@ -47,13 +47,13 @@ impl Curve {
     }
 }
 
-/// Hables kurva med hans egna sex tal.
+/// Hable's curve with his own six numbers.
 fn filmic(x: f64) -> f64 {
     let (a, b, c, d, e, f) = (0.15, 0.50, 0.10, 0.20, 0.02, 0.30);
     (x * (a * x + c * b) + d * e) / (x * (a * x + b) + d * f) - e / f
 }
 
-/// Tonkurvan i BT.2390-10, avsnitt 5.4.1.
+/// The tone curve in BT.2390-10, section 5.4.1.
 fn bt2390(light: f64, peak: f64, target: f64) -> f64 {
     let top = to_pq(peak);
     let most = to_pq(target) / top;
@@ -68,16 +68,16 @@ fn bt2390(light: f64, peak: f64, target: f64) -> f64 {
     from_pq(bent * top).min(target)
 }
 
-/// Gränserna för `Mapping::target`, i cd/m².
+/// The limits for `Mapping::target`, in cd/m².
 pub const DIMMEST: f64 = 50.0;
 pub const BRIGHTEST: f64 = 2000.0;
 
-/// Tittarens val. Gäller bara HDR på en vanlig skärm.
+/// The viewer's choice. Applies only to HDR on an ordinary screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mapping {
     pub curve: Curve,
-    /// Så ljust är skärmens vita, i cd/m². Är den ljusare ryms mer av det starka
-    /// ljuset, och resten blir i gengäld mörkare i signalen.
+    /// The screen's white is this bright, in cd/m². If it is brighter, more of the strong light
+    /// fits, and the rest in return becomes darker in the signal.
     pub target: f64,
 }
 
@@ -88,7 +88,7 @@ impl Default for Mapping {
 }
 
 impl Mapping {
-    /// Namnen i `dope_set`. "auto" är det vi tycker är bäst, just nu BT.2390.
+    /// The names in `dope_set`. "auto" is what we think is best, right now BT.2390.
     pub fn curve(name: &str) -> Option<Curve> {
         Some(match name {
             "" | "auto" | "bt.2390" => Curve::Bt2390,
@@ -128,12 +128,12 @@ mod tests {
         assert_eq!(at(Curve::Clip, 100.0), 0.5);
         assert_eq!(at(Curve::Clip, 500.0), 1.0);
         assert!((at(Curve::Mobius, 50.0) - 0.25).abs() < 1e-12, "rak i det mörka");
-        // Gränsen är en jämn övergång: samma lutning på båda sidor.
+        // The limit is a smooth transition: the same slope on both sides.
         let slope = |x: f64| (at(Curve::Mobius, x + 0.01) - at(Curve::Mobius, x)) * 200.0 / 0.01;
         assert!((slope(59.98) - slope(60.0)).abs() < 1e-3);
-        // L(1 + L/25) / (1 + L) vid L = 1.
+        // L(1 + L/25) / (1 + L) at L = 1.
         assert!((at(Curve::Reinhard, 200.0) - 0.52).abs() < 1e-12);
-        // Hables tal för hand: ((0,15 + 0,05) + 0,004) / ((0,15 + 0,5) + 0,06) - 1/15 vid 1.
+        // Hable's numbers by hand: ((0.15 + 0.05) + 0.004) / ((0.15 + 0.5) + 0.06) - 1/15 at 1.
         let hand = |x: f64| (x * (0.15 * x + 0.05) + 0.004) / (x * (0.15 * x + 0.5) + 0.06) - 1.0 / 15.0;
         assert!((at(Curve::Hable, 200.0) - hand(1.0) / hand(5.0)).abs() < 1e-12);
     }

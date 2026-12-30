@@ -1,12 +1,12 @@
-//! Strömmar från libx264, där FFmpeg är facit för allt: varje fält i
-//! parametrar och skivhuvuden, bildordning, bildminne och visningsordning.
+//! Streams from libx264, where FFmpeg is the reference for everything: every field in
+//! parameters and slice headers, picture order, picture buffer and display order.
 use crate::fields;
 use crate::tools::{self, Output, Unit};
 use dopeplayer::video::h264::slice::{Marking, SliceType};
 use dopeplayer::video::h264::{Event, Kind, Mark, Picture, Structure, Trust};
 use std::collections::HashSet;
 
-/// Hur mycket som jämfördes, så att inget test går igenom på tomgång.
+/// How much was compared, so that no test passes while idling.
 #[derive(Debug, Default)]
 pub struct Checked {
     pub sps: usize,
@@ -18,7 +18,7 @@ pub struct Checked {
     pub dpb: usize,
 }
 
-/// Jämför allt vi får ut av strömmen med vad FFmpeg får ut av den.
+/// Compares everything we get out of the stream with what FFmpeg gets out of it.
 pub fn check(ts: &[u8]) -> (Output, Checked) {
     let output = tools::decode(&tools::packets(ts));
     let mut checked = Checked::default();
@@ -26,7 +26,7 @@ pub fn check(ts: &[u8]) -> (Output, Checked) {
     order(&output, &tools::probe(ts, "mpegts", &[]), &mut checked);
     memory(&output, &tools::debug(ts, "mpegts"), &mut checked);
     events(&output);
-    // Det som räknas ut ur sekvensen: storlek, format, färg och takt.
+    // What is computed from the sequence: size, format, color and frame rate.
     let info = tools::stream_info(ts, "mpegts");
     for (key, ours) in described(&output) {
         let theirs = info.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
@@ -35,8 +35,8 @@ pub fn check(ts: &[u8]) -> (Output, Checked) {
     (output, checked)
 }
 
-/// Det vi räknar ut ur den första sekvensen, med ffprobes ord för det.
-/// Fältordningen står inte med: den jämförs bild för bild i `order`.
+/// What we compute from the first sequence, in ffprobe's words for it.
+/// The field order is not included: it is compared picture by picture in `order`.
 fn described(output: &Output) -> Vec<(&'static str, String)> {
     let sps = &output.pictures()[0].sps;
     let (_, _, width, height) = sps.visible();
@@ -101,13 +101,13 @@ fn described(output: &Output) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Parametrar, SEI och skivhuvuden mot trace_headers, fält för fält.
+/// Parameters, SEI and slice headers against trace_headers, field by field.
 pub fn headers(output: &Output, units: &[Unit], checked: &mut Checked) {
     let pictures = output.pictures();
     let mut slices = pictures.iter().flat_map(|p| p.slices.iter().enumerate().map(move |(i, s)| (*p, i, s))).peekable();
     let mut sei: Vec<&Unit> = Vec::new();
     for unit in units {
-        // Parametrar och SEI hör till bilden som nästa skiva börjar.
+        // Parameters and SEI belong to the picture that the next slice begins.
         let next = slices.peek().map(|&(p, _, _)| p);
         match unit.kind.as_str() {
             "Sequence Parameter Set" => {
@@ -135,7 +135,7 @@ pub fn headers(output: &Output, units: &[Unit], checked: &mut Checked) {
                 checked.fields += unit.fields.len();
             }
             "Recovery Point" | "Picture Timing" => sei.push(unit),
-            // Extra kopior av bilden (redundant pictures) lämnar vi inte ut.
+            // We do not give out extra copies of the picture (redundant pictures).
             "Slice Header" if unit.get("redundant_pic_cnt").is_some_and(|count| count > 0) => {}
             "Slice Header" => {
                 let (picture, index, slice) = slices.next().expect("fler skivor hos FFmpeg än hos oss");
@@ -153,11 +153,11 @@ pub fn headers(output: &Output, units: &[Unit], checked: &mut Checked) {
                 assert_eq!(fields::traced(unit), fields::slice(header, &picture.sps, &picture.pps), "{what}");
                 assert_eq!(unit.get("nal_ref_idc"), Some(i64::from(header.nal_ref_idc)), "{what}");
                 assert_eq!(unit.get("nal_unit_type"), Some(if header.idr { 5 } else { 1 }), "{what}");
-                // Huvudet slutar där FFmpeg slutar läsa, före utfyllnaden till hel byte.
+                // The header ends where FFmpeg stops reading, before the padding to a whole byte.
                 let fill = unit.fields.iter().find(|f| f.name == "cabac_alignment_one_bit").map(|f| f.pos);
                 let end = fill.unwrap_or_else(|| unit.fields.last().map(|f| f.pos + f.bits).unwrap());
                 assert_eq!(header.header_bits as usize, end, "huvudets längd, {what}");
-                // Skivans data ligger i bilden som den låg i strömmen.
+                // The slice data is in the picture as it was in the stream.
                 let nal = &picture.data[slice.nal.clone()];
                 assert_eq!(picture.data[slice.nal.start - 3..slice.nal.start], [0, 0, 1], "{what}");
                 assert_eq!(nal[0] & 31, if header.idr { 5 } else { 1 }, "{what}");
@@ -170,7 +170,7 @@ pub fn headers(output: &Output, units: &[Unit], checked: &mut Checked) {
     assert!(slices.next().is_none(), "fler skivor hos oss än hos FFmpeg");
 }
 
-/// Visningsordning, tid och bildtyp mot ffprobe.
+/// Display order, time and picture type against ffprobe.
 pub fn order(output: &Output, probed: &[tools::Probed], checked: &mut Checked) {
     let shown = output.shown();
     assert_eq!(shown.len(), probed.len(), "antal visade bilder");
@@ -188,19 +188,19 @@ pub fn order(output: &Output, probed: &[tools::Probed], checked: &mut Checked) {
     }
 }
 
-/// Bildordning och bildminnets innehåll mot FFmpegs avkodare, skiva för
-/// skiva. Bara för strömmar utan ensamma fält.
+/// Picture order and the contents of the picture buffer against FFmpeg's decoder, slice by
+/// slice. Only for streams without lone fields.
 pub fn memory(output: &Output, seen: &[tools::Seen], checked: &mut Checked) {
     let pictures = output.pictures();
     let slices: Vec<_> = pictures.iter().flat_map(|p| p.slices.iter().map(move |s| (*p, s))).collect();
     assert_eq!(slices.len(), seen.len(), "antal skivor i FFmpegs avkodare");
     for (n, ((picture, slice), theirs)) in slices.iter().zip(seen).enumerate() {
         let what = format!("skiva {n} (frame_num {})", picture.frame_num);
-        // Med bildordning av typ 0 börjar FFmpeg räkna på 65536 (uppmätt).
+        // With picture order of type 0 FFmpeg starts counting at 65536 (measured).
         let base = if picture.sps.pic_order_cnt_type == 0 { 1 << 16 } else { 0 };
         assert_eq!(picture.frame_num, theirs.frame_num, "{what}");
         assert_eq!(picture.poc.map(|poc| poc + base), theirs.poc, "bildordning, {what}");
-        // För lista 1 säger FFmpeg bara något säkert i B-skivor.
+        // For list 1 FFmpeg says something certain only in B slices.
         let lists = if slice.header.slice_type == SliceType::B { 2 } else { 1 };
         let active = slice.header.num_ref_idx_active.map(u32::from);
         assert_eq!(active[..lists], theirs.refs[..lists], "listornas längd, {what}");
@@ -214,8 +214,8 @@ pub fn memory(output: &Output, seen: &[tools::Seen], checked: &mut Checked) {
     }
 }
 
-/// Det som ska gälla för varje ström: varje yta avkodas, visas en gång
-/// och släpps en gång, i den ordningen, och listorna pekar rätt.
+/// What must hold for every stream: each surface is decoded, shown once
+/// and released once, in that order, and the lists point right.
 pub fn events(output: &Output) {
     let mut live = HashSet::new();
     let mut shown = HashSet::new();
@@ -253,7 +253,7 @@ pub fn events(output: &Output) {
 
 const SOURCE: &str = "testsrc2=size=320x240:rate=25";
 
-/// Hur många av bilderna som har något visst.
+/// How many of the pictures that have something specific.
 fn count(output: &Output, test: impl Fn(&Picture) -> bool) -> usize {
     output.pictures().into_iter().filter(|p| test(p)).count()
 }
@@ -296,8 +296,8 @@ fn radsprang_med_mbaff() {
         assert_eq!((checked.frames, checked.sei), (50, 50));
         let pictures = output.pictures();
         assert!(pictures.iter().all(|p| p.sps.mb_adaptive_frame_field && p.structure == Structure::Frame));
-        // Fälten har var sin plats i bildordningen, och den avgör vilket
-        // som visas först: x264 skriver oftast pic_struct 3 i båda fallen.
+        // The fields each have their place in the picture order, and it decides which
+        // is shown first: x264 mostly writes pic_struct 3 in both cases.
         assert!(pictures.iter().all(|p| p.poc[1] == p.poc[0] + delta));
         assert!(output.shown().iter().all(|s| matches!(s.pic_struct, Some(3 | 4)) && !s.field_coded));
         assert!(output.shown().iter().filter(|s| s.pic_struct == Some(3)).count() > 40);
@@ -314,7 +314,7 @@ fn b_pyramid_och_oppen_gop() {
     let (output, checked) = check(&ts);
     eprintln!("öppen gop: {checked:?}");
     assert_eq!(checked.frames, 96);
-    // B-bilder som själva är referenser, och startpunkter som inte är IDR.
+    // B pictures that are themselves references, and starting points that are not IDR.
     assert!(count(&output, |p| p.kind == Kind::B && p.nal_ref_idc != 0) > 10);
     assert_eq!(count(&output, |p| p.idr), 1);
     assert_eq!(count(&output, |p| p.recovery_point.is_some() && p.kind == Kind::I), 3);
@@ -337,7 +337,7 @@ fn manga_referenser_och_andrade_listor() {
 
 #[test]
 fn viktad_prediktion() {
-    // Bilden tonas in och ut, så att kodaren har nytta av vikter.
+    // The picture fades in and out, so that the encoder benefits from weights.
     let source = "testsrc2=size=320x240:rate=25,fade=in:0:30,fade=out:50:30";
     let ts = tools::encode(source, 80, &["-x264-params", "weightp=2:weightb=1:bframes=2:ref=3"]);
     let (output, checked) = check(&ts);
@@ -357,7 +357,7 @@ fn baseline_med_bildordning_typ_2() {
     eprintln!("baseline: {checked:?}");
     let pictures = output.pictures();
     assert!(pictures.iter().all(|p| p.sps.pic_order_cnt_type == 2 && !p.pps.entropy_coding_mode));
-    // Utan omkastade bilder visas varje bild så fort den är avkodad.
+    // Without reordered pictures each picture is shown as soon as it is decoded.
     let order: Vec<u32> = output.events.iter().filter_map(|e| if let Event::Show(s) = e { Some(s.id) } else { None }).collect();
     assert_eq!(order, pictures.iter().map(|p| p.id).collect::<Vec<_>>());
     assert!(output.events.windows(2).all(|w| !matches!(w, [Event::Decode(_), Event::Decode(_)])));
@@ -376,17 +376,17 @@ fn farg_tid_och_buffertar_i_vui() {
     assert_eq!((vui.colour_primaries, vui.transfer_characteristics, vui.matrix_coefficients), (1, 1, 1));
     assert_eq!((vui.chroma_loc, vui.overscan_appropriate), (Some((2, 2)), Some(true)));
     assert!(vui.nal_hrd.is_some() && vui.pic_struct_present);
-    // Varje bild har sina tidsuppgifter.
+    // Every picture has its timing information.
     assert!(pictures.iter().all(|p| p.pic_timing.as_ref().is_some_and(|t| t.pic_struct == Some(0) && t.delays.is_some())));
     assert_eq!(checked.sei, 40);
 }
 
-/// 4x4-block i den ordning de läses i strömmen (zigzag, figur 6-10).
+/// 4x4 blocks in the order they are read in the stream (zigzag, figure 6-10).
 const ZIGZAG: [usize; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
 
 #[test]
 fn egna_skalningslistor() {
-    // Listorna ges rad för rad till kodaren och ska komma ut i zigzag.
+    // The lists are given row by row to the encoder and must come out in zigzag.
     let intra: Vec<u8> = (16..32).collect();
     let inter: Vec<u8> = (16..32).rev().collect();
     let text = |list: &[u8]| list.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
@@ -398,7 +398,7 @@ fn egna_skalningslistor() {
     assert!(pps.scaling_matrix_present && pps.transform_8x8_mode);
     assert_eq!(pps.scaling.l4x4[0], ZIGZAG.map(|at| intra[at]));
     assert_eq!(pps.scaling.l4x4[3], ZIGZAG.map(|at| inter[at]));
-    // Färgens listor ärver ljushetens (tabell 7-2).
+    // The chroma lists inherit those of luma (table 7-2).
     assert_eq!(pps.scaling.l4x4[2], pps.scaling.l4x4[0]);
     assert_eq!(pps.scaling.l4x4[5], pps.scaling.l4x4[3]);
     let mut eight = pps.scaling.l8x8[0];
@@ -408,14 +408,14 @@ fn egna_skalningslistor() {
 
 #[test]
 fn standardlistor_och_fler_format() {
-    // cqm=jvt ger standardlistorna genom regeln för listor som inte skickas.
+    // cqm=jvt gives the default lists through the rule for lists that are not sent.
     let ts = tools::encode(SOURCE, 10, &["-x264-params", "cqm=jvt:bframes=1"]);
     let (output, _) = check(&ts);
     let pps = &output.pictures()[0].pps;
     assert!(pps.scaling_matrix_present);
     assert_eq!(pps.scaling.l4x4[1][..4], [6, 13, 13, 20]);
     assert_eq!(pps.scaling.l8x8[1][60..], [32, 33, 33, 35]);
-    // 4:4:4 med tolv listor, och tio bitar.
+    // 4:4:4 with twelve lists, and ten bits.
     let ts = tools::encode(SOURCE, 10, &["-pix_fmt", "yuv444p", "-x264-params", "cqm=jvt:bframes=1"]);
     let (output, _) = check(&ts);
     let picture = output.pictures()[0];

@@ -1,5 +1,5 @@
-//! Hål i ljudet medan bilden går vidare: det ska vara tyst så länge, och varje bild
-//! ska synas en gång i rätt tid.
+//! Gaps in the sound while the picture goes on: it must be silent for that long, and each picture must
+//! be shown once at the right time.
 use super::common::{fair, ffmpeg};
 use super::mp4::whole;
 use super::nat::{alone, net, server::{Server, live}};
@@ -8,13 +8,13 @@ use dopeplayer::player::tracks::Kind;
 use std::io::{Cursor, Write};
 use std::time::{Duration, Instant};
 
-/// Film där ljudet saknas mellan två tider, i sekunder.
+/// Film where the sound is missing between two times, in seconds.
 pub fn holed(seconds: u32, from: f64, to: f64, extra: &[&str]) -> Vec<u8> {
     let drop = format!("noise=drop=gte(pts*tb\\,{from})*lt(pts*tb\\,{to})");
     film(seconds, &[&["-bsf:a", &drop], extra].concat())
 }
 
-/// Varje bild en gång och i rätt tid, och pip bara där det finns ljud.
+/// Each picture once and at the right time, and beeps only where there is sound.
 fn whole_picture(name: &str, seen: &Seen, seconds: usize, silent: std::ops::Range<usize>) {
     let at: Vec<f64> = seen.shown.iter().map(|s| (*s - seen.shown[0]).as_secs_f64()).collect();
     let most = at.windows(2).skip(1).map(|w| w[1] - w[0]).fold(0.0, f64::max);
@@ -23,7 +23,7 @@ fn whole_picture(name: &str, seen: &Seen, seconds: usize, silent: std::ops::Rang
     assert!(frames.iter().copied().eq(0..seconds as u64 * 25), "{name}: {frames:?}");
     assert_eq!((seen.stats.dropped, seen.stats.stalls), (0, 0), "{name}");
     assert_eq!((seen.flashes.len(), seen.beeps.len()), (seconds, seconds - silent.len()), "{name}");
-    // Bara blinkningarna med ett eget pip går att jämföra med det.
+    // Only the flashes with a beep of their own can be compared with it.
     let heard = (0..seconds).filter(|s| !silent.contains(s));
     let errors: Vec<f64> = heard.zip(&seen.beeps).map(|(s, b)| {
         let flash = seen.flashes[s];
@@ -54,7 +54,7 @@ fn tystnad_i_halet() {
     });
 }
 
-/// Var i en TS varje bild börjar, och när den visas räknat från den första.
+/// Where in a TS each picture starts, and when it is shown counted from the first.
 fn places(data: &[u8]) -> Vec<(usize, f64)> {
     let mut found: Vec<(usize, f64)> = Vec::new();
     let mut first = None;
@@ -70,7 +70,7 @@ fn places(data: &[u8]) -> Vec<(usize, f64)> {
     found
 }
 
-/// Samma sak i en sändning, som kommer i sin egen takt.
+/// The same thing in a live stream, which comes at its own pace.
 #[test]
 fn tystnad_i_halet_i_en_sandning() {
     fair(|| {
@@ -84,7 +84,7 @@ fn tystnad_i_halet_i_en_sandning() {
                         let begun = Instant::now();
                         s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_ok()
                             && live(s, &data, 0, data.len(), || {
-                                // Tre sekunder före, efter tiderna i strömmen och inte efter storleken.
+                                // Three seconds ahead, by the times in the stream and not by the size.
                                 let now = begun.elapsed().as_secs_f64() + 3.0;
                                 places.iter().find(|p| p.1 > now).map_or(1.0, |p| p.0 as f64 / data.len() as f64)
                             })
@@ -96,7 +96,7 @@ fn tystnad_i_halet_i_en_sandning() {
                     let frames: Vec<u64> = seen.pts.iter().map(|p| (p - seen.pts[0] + 900) / 3600).collect();
                     assert!(frames.windows(2).all(|w| w[1] == w[0] + 1), "{name}: {frames:?}");
                     assert!(frames.len() > 25 * (seconds as usize - 2) && most < 0.15 && seen.stats.stalls == 0, "{name}");
-                    // Efter hålet hör varje pip fortfarande till sin blinkning.
+                    // After the gap each beep still belongs to its flash.
                     let late = seen.beeps.iter().filter(|b| **b > seen.shown[0] + Duration::from_secs_f64(to));
                     let late: Vec<f64> = late.map(|b| seen.flashes.iter().map(|f| (*f.max(b) - *f.min(b)).as_secs_f64()).fold(9.0, f64::min)).collect();
                     assert!(late.len() >= 3 && late.iter().all(|l| *l < 0.04), "{name}: {late:.3?}");
@@ -107,7 +107,7 @@ fn tystnad_i_halet_i_en_sandning() {
     });
 }
 
-/// Saknas bilden också är det ett hopp, som förut.
+/// If the picture is missing too it is a jump, as before.
 #[test]
 fn hopp_nar_bilden_ocksa_saknas() {
     for smooth in [false, true] {
@@ -120,7 +120,8 @@ fn hopp_nar_bilden_ocksa_saknas() {
     }
 }
 
-/// Två lika ljud, där bara det första har ett hål. Den som byter i tystnaden hör det andra genast.
+/// Two identical sounds, where only the first has a gap. Whoever switches in the silence hears the
+/// other at once.
 #[test]
 fn byter_ljud_i_tystnaden() {
     fair(|| {
@@ -137,20 +138,20 @@ fn byter_ljud_i_tystnaden() {
         });
         let at: Vec<f64> = seen.beeps.iter().map(|b| (*b - seen.shown[0]).as_secs_f64()).collect();
         println!("pip {at:.2?}, {:?}", seen.stats);
-        // 0 till 3, och sedan från 7: bytet hörs inom en sekund.
+        // 0 to 3, and then from 7: the switch is heard within a second.
         assert!(at.len() == 11 || at.len() == 12, "{at:.2?}");
         assert!(at[4] < 7.1 && at.iter().skip(1).all(|t| (t - t.round()).abs() < 0.04), "{at:.2?}");
         assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.stalls), (350, 0, 0));
     });
 }
 
-/// Ett ljud som inte går att spela säger varför. Byter man till ett som går är felet borta.
+/// A sound that cannot be played says why. When switching to one that works the error is gone.
 #[test]
 fn felet_forsvinner_med_ljudet_som_hade_det() {
     fair(|| {
         let args = ["-i", "pipe:0", "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy", "-f", "matroska"];
         let mut data = ffmpeg(&args, &film(12, &["-c:a", "aac", "-f", "matroska"]));
-        // Beskrivningen av andra spårets AAC görs om till en sort som ingen spelar (typ 3, SSR).
+        // The description of the second track's AAC is made into a kind that no one plays (type 3, SSR).
         let found: Vec<usize> = (0..data.len() - 8).filter(|&i| data[i..].starts_with(b"\x63\xa2") && data[i + 3] >> 3 == 2).collect();
         let [_, second] = found[..] else { panic!("{found:?}") };
         data[second + 3] = 3 << 3 | data[second + 3] & 7;
@@ -175,13 +176,13 @@ fn felet_forsvinner_med_ljudet_som_hade_det() {
             }
         });
         println!("{told:?}, {} pip, {:?}", seen.beeps.len(), seen.stats);
-        assert!(step == 3 && told.is_some_and(|t| t.starts_with("Ljudet: ")));
+        assert!(step == 3 && told.is_some_and(|t| t.starts_with("Sound: ")));
         assert!(seen.error.is_none() && (7..=10).contains(&seen.beeps.len()), "{:?} {}", seen.error, seen.beeps.len());
         assert_eq!((seen.stats.shown, seen.stats.stalls), (300, 0));
     });
 }
 
-/// In i hålet, ut ur det medan det är tyst, och paus i tystnaden.
+/// Into the gap, out of it while it is silent, and a pause in the silence.
 #[test]
 fn spolar_och_pausar_i_tystnaden() {
     fair(|| {
@@ -207,14 +208,14 @@ fn spolar_och_pausar_i_tystnaden() {
                 step = 4;
             }
         });
-        // 0 och 1, sedan 9, 10 och 11 utan ljud, och 17 till 19.
+        // 0 and 1, then 9, 10 and 11 without sound, and 17 to 19.
         println!("{} blink, {} pip, {:?}", seen.flashes.len(), seen.beeps.len(), seen.stats);
         assert_eq!((step, seen.beeps.len(), seen.stats.dropped, seen.stats.stalls), (4, 5, 0, 0));
         assert!((seen.length.as_secs_f64() - 8.5).abs() < 0.6, "{:?}", seen.length);
     });
 }
 
-/// Mer bild i hålet än vad som får läsas i förväg. Ljudet hoppar in där bilden är.
+/// More picture in the gap than may be read ahead. The sound joins in where the picture is.
 #[test]
 fn halet_ar_storre_an_forradet() {
     let noise = "drawbox=color=white:t=fill:enable=lt(mod(t\\,1)\\,0.04),scale=1280:720,noise=alls=60:allf=t";
@@ -228,7 +229,7 @@ fn halet_ar_storre_an_forradet() {
     let still = seen.shown.windows(2).skip(1).map(|w| (w[1] - w[0]).as_secs_f64()).fold(0.0, f64::max);
     println!("som mest {:.0} MB i förväg, {still:.3} s still, {:?}, {:.1?}", most * rate / 1e6, seen.stats, super::errors(&seen));
     assert!(frames.iter().copied().eq(0..450), "{frames:?}");
-    // Kön får 64 MB, och utanför den ligger det avkodaren har tagit: en knapp sekund.
+    // The queue gets 64 MB, and outside it lies what the decoder has taken: just under a second.
     assert!(still < 0.25 && seen.stats.stalls == 0 && most * rate < 95e6);
     assert_eq!(seen.beeps.len(), 6);
     let last = seen.flashes[17].max(seen.beeps[5]) - seen.flashes[17].min(seen.beeps[5]);

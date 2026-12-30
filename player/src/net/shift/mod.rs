@@ -1,7 +1,7 @@
-//! Paus och spolning bakåt i en sändning. En egen tråd äger den enda
-//! förbindelsen och fyller en ring i minnet eller på disken, som spelaren läser
-//! ur. En inspelning läser ur samma ring på egen hand, så paus och spolning stör
-//! den inte. Kommer sändningen i bitar från en lista är det `list` som gäller.
+//! Pause and seeking back in a live stream. A thread of its own owns the only connection and fills a
+//! ring in memory or on disk, which the player reads from. A recording reads from the same ring on
+//! its own, so pause and seeking do not disturb it. If the live stream comes in segments from a list,
+//! `list` applies.
 pub mod list;
 mod store;
 
@@ -16,40 +16,40 @@ use std::time::Duration;
 use store::{Body, Limits, Store};
 
 const SECOND: i64 = 90_000;
-/// Så långt före målet börjar det läsas, för att få med en nyckelbild.
+/// Reading starts this far before the target, to include a key frame.
 const BEFORE: i64 = 5 * SECOND / 2;
-/// Så nära sändningen går det att spola: där finns en liten reserv.
+/// This close to live it is possible to seek: there is a small reserve there.
 const EDGE: i64 = SECOND;
-/// Mindre än så är inget att spola i.
+/// Less than this is nothing to seek in.
 const LEAST: i64 = 5 * SECOND;
-/// Hoppar tiden så långt har källan bytts. Då räknas den vidare ändå.
+/// If the time jumps this far, the source has been changed. Then it is counted onwards anyway.
 const BACK: i64 = SECOND;
 const LEAP: i64 = 10 * SECOND;
-/// Så mycket kan komma en gång till efter ett avbrott.
+/// This much can come once more after an interruption.
 const AGAIN: i64 = 60 * SECOND;
-/// Tätare än så behöver ingen veta var bilderna är.
+/// Nobody needs to know where the pictures are more densely than this.
 const APART: i64 = SECOND / 5;
-/// Så länge får läsaren vänta innan den får veta att inget har kommit. Under
-/// tiden kan någon vilja spola.
+/// How long the reader may wait before it is told that nothing has arrived. Meanwhile someone may
+/// want to seek.
 const NAP: Duration = Duration::from_millis(100);
-/// Det kopieringsskyddade hamnar aldrig i en fil.
-const ONLY_MEMORY: &str = "sändningen är kopieringsskyddad och sparas bara i minnet";
+/// What is copy protected never ends up in a file.
+const ONLY_MEMORY: &str = "the broadcast is copy-protected and is only kept in memory";
 
-/// Det som sparas för en sändning.
+/// What is saved for a live stream.
 fn limits(options: &Options) -> Limits {
     Limits { most: options.timeshift, folder: options.timeshift_folder.clone(), time: options.timeshift_time }
 }
 
-/// Numret på en del, och platsen i den.
+/// The number of a part, and the position in it.
 type Place = (u64, usize);
 
 enum Item {
     Data(Arc<Body>),
-    /// Och titeln, om det är en sådan.
+    /// And the title, if it is one.
     Event(Chunk, Vec<u8>),
 }
 
-/// En bild börjar här: platsen, tiden som den står, och räknad i ett.
+/// A picture starts here: the position, the time as it is written, and counted without wrapping.
 #[derive(Debug, Clone, Copy)]
 struct Mark {
     at: Place,
@@ -57,21 +57,21 @@ struct Mark {
     time: i64,
 }
 
-/// Hittar bildernas tider i MPEG-TS, eller ljudets när ingen bild finns.
+/// Finds the times of the pictures in MPEG-TS, or of the sound when there is no picture.
 #[derive(Default)]
 struct Scanner {
     part: Vec<u8>,
-    /// Räknaren slår runt efter 2^33: den senaste utan det.
+    /// The counter wraps around after 2^33: the latest one without that.
     whole: Option<i64>,
     offset: i64,
     last: Option<i64>,
     video: bool,
-    /// Efter ett avbrott kan samma sak komma en gång till.
+    /// After an interruption the same thing can come once more.
     again: bool,
 }
 
 impl Scanner {
-    /// `found` får också veta hur många bytes före slutet av `data` paketet börjar.
+    /// `found` is also told how many bytes before the end of `data` the packet starts.
     fn push(&mut self, data: &[u8], mut found: impl FnMut(u64, i64, bool, usize)) {
         self.part.extend_from_slice(data);
         let mut at = 0;
@@ -97,7 +97,7 @@ impl Scanner {
         self.part.drain(..at);
     }
 
-    /// Tiden räknad i ett, om det inte är något som redan har kommit.
+    /// The time counted without wrapping, unless it is something that has already arrived.
     fn count(&mut self, raw: u64) -> Option<i64> {
         const ROUND: i64 = 1 << 33;
         let raw = raw as i64;
@@ -117,7 +117,7 @@ impl Scanner {
     }
 }
 
-/// Tiden i början av en bild eller ett ljud, och om det är en bild.
+/// The time at the start of a picture or a sound, and whether it is a picture.
 fn pes_time(packet: &[u8]) -> Option<(u64, bool)> {
     let begins = packet[1] & 0x40 != 0 && packet[1] & 0x80 == 0 && packet[3] & 0x10 != 0 && packet[3] & 0xc0 == 0;
     let skip = if packet[3] & 0x20 != 0 { 5 + usize::from(packet[4]) } else { 4 };
@@ -134,16 +134,16 @@ fn pes_time(packet: &[u8]) -> Option<(u64, bool)> {
 struct Ring {
     items: VecDeque<Item>,
     store: Store,
-    /// Numret på den första delen, och platsen som läses.
+    /// The number of the first part, and the position being read.
     first: u64,
     next: Place,
     bytes: usize,
     marks: VecDeque<Mark>,
-    /// Det som inte fick plats har kastats innan det lästes.
+    /// What did not fit was discarded before it was read.
     lost: bool,
     end: Option<Result<Chunk, Error>>,
     quit: bool,
-    /// Spelarens tid minus vår.
+    /// The player's time minus ours.
     apart: i64,
 }
 
@@ -167,36 +167,36 @@ pub struct Shift {
     thread: Option<JoinHandle<()>>,
     cancel: Cancel,
     landing: Option<(u64, i64)>,
-    /// Tittaren har spolat bakåt, och inte tillbaka till sändningen.
+    /// The viewer has seeked back, and not returned to live.
     chosen: bool,
-    /// Protokollet som sändningen kommer genom.
+    /// The protocol that the live stream comes through.
     pub list: Option<&'static str>,
 }
 
-/// Det som finns vid en plats.
+/// What there is at a position.
 enum Found {
     Event(Chunk, Vec<u8>),
     Data(Arc<Body>, usize, usize),
 }
 
 impl Found {
-    /// Disken kan vara långsam, så det här görs utan låset.
+    /// The disk can be slow, so this is done without the lock.
     fn read(self, out: &mut [u8]) -> Chunk {
         match self {
             Self::Event(chunk, title) => {
-                // En titel ryms alltid: den är högst fyra kilobyte.
+                // A title always fits: it is at most four kilobytes.
                 let count = title.len().min(out.len());
                 out[..count].copy_from_slice(&title[..count]);
                 chunk
             }
-            // Det som inte går att läsa från disken är borta.
+            // What cannot be read from the disk is gone.
             Self::Data(body, at, count) => body.read(at, &mut out[..count]).map_or(Chunk::Skipped, Chunk::Data),
         }
     }
 }
 
 impl Shift {
-    /// `feed` har redan börjat, och så mycket som `options` säger sparas.
+    /// `feed` has already started, and as much as `options` says is saved.
     pub fn new(mut feed: Feed, options: &Options) -> Self {
         let shared = Arc::new(Shared { ring: Mutex::new(Ring::new(Store::new(&limits(options)))), changed: Condvar::new() });
         let (s, cancel, list) = (shared.clone(), feed.cancel(), feed.list());
@@ -212,7 +212,7 @@ impl Shift {
                 if done || ring.quit {
                     ring.end = Some(result);
                     s.changed.notify_all();
-                    return; // Förbindelsen stängs med `feed`.
+                    return; // The connection is closed with `feed`.
                 }
                 if let Ok(chunk) = result && chunk != Chunk::Nothing {
                     ring.add(chunk, &part, &mut scanner);
@@ -254,8 +254,8 @@ impl Shift {
         Ok(Chunk::Nothing)
     }
 
-    /// Paketet med tiden `raw` visas vid `time`. Så hänger våra tider ihop
-    /// med spelarens, även när den har hoppat över något.
+    /// The packet with the time `raw` is shown at `time`. That is how our times relate to the player's,
+    /// even when it has skipped something.
     pub fn placed(&mut self, raw: u64, time: i64) {
         let mut ring = self.shared.lock();
         let until = ring.marks.partition_point(|m| m.at <= ring.next);
@@ -264,19 +264,19 @@ impl Shift {
         }
     }
 
-    /// Från och till vilken tid det går att spola.
+    /// From and to what time it is possible to seek.
     pub fn window(&self) -> Option<(i64, i64)> {
         let (first, last) = self.range()?;
         (last - EDGE - first >= LEAST).then_some((first, last - EDGE))
     }
 
-    /// Från och till vilken tid det finns något.
+    /// From and to what time there is something.
     pub fn range(&self) -> Option<(i64, i64)> {
         let ring = self.shared.lock();
         Some((ring.marks.front()?.time + ring.apart, ring.marks.back()?.time + ring.apart))
     }
 
-    /// Ligger spelaren efter sändningen med flit?
+    /// Is the player behind live on purpose?
     pub fn is_behind(&self) -> bool {
         self.chosen || self.shared.lock().waiting() > 3.0
     }
@@ -289,8 +289,8 @@ impl Shift {
         self.landing = Some((mark.raw, mark.time + ring.apart));
     }
 
-    /// Efter en spolning: tiden på bilden som kommer först, som den står och
-    /// som den ska räknas.
+    /// After a seek: the time of the picture that comes first, as it is written and as it should be
+    /// counted.
     pub fn landing(&mut self) -> Option<(u64, i64)> {
         self.landing.take()
     }
@@ -300,12 +300,12 @@ impl Shift {
     }
 }
 
-/// Läser ringen en gång till, från en egen plats och utan att röra spelarens.
+/// Reads the ring once more, from its own position and without touching the player's.
 pub struct Follow {
     shared: Arc<Shared>,
     cancel: Cancel,
     next: Place,
-    /// Den första tiden, som den står och som den ska räknas.
+    /// The first time, as it is written and as it should be counted.
     pub landing: Option<(u64, i64)>,
 }
 
@@ -314,7 +314,7 @@ impl Follow {
         let mut ring = self.shared.lock();
         loop {
             if self.next.0 < ring.first {
-                self.next = (ring.first, 0); // Vi hann inte med.
+                self.next = (ring.first, 0); // We did not keep up.
                 return Ok(Chunk::Skipped);
             }
             if self.cancel.is_cancelled() {
@@ -325,7 +325,7 @@ impl Follow {
                 return Ok(found.read(out));
             }
             match &ring.end {
-                // Kanalen byttes. Allt som hann komma helt är med, och det är inget fel.
+                // The channel was changed. Everything that arrived completely is included, and it is not an error.
                 Some(Err(error)) if error.is_cancelled() => self.cancel.cancel(),
                 Some(end) => return end.clone(),
                 None => ring = self.shared.wait(ring),
@@ -334,7 +334,7 @@ impl Follow {
     }
 }
 
-/// Härifrån går det att läsa det som är sparat, och det som kommer sedan.
+/// From here it is possible to read what is saved, and what comes after it.
 #[derive(Clone)]
 pub struct Tail {
     pub(super) from: Kept,
@@ -350,8 +350,8 @@ pub(super) enum Kept {
 }
 
 impl Tail {
-    /// Från en nyckelbild strax före `time`, eller allt. Öppnar ingen förbindelse.
-    /// `None` när det inte går att se var bilderna är.
+    /// From a key frame just before `time`, or everything. Opens no connection. `None` when it is not
+    /// possible to see where the pictures are.
     pub fn follow(&self, time: Option<i64>) -> Option<(Feed, Trouble)> {
         let cancel = Cancel::new().ok()?;
         let source = match &self.from {
@@ -375,8 +375,8 @@ pub(super) enum Follower {
     List(list::Follow),
 }
 
-/// Platsen så många bytes före slutet. Ett paket kan ha börjat i en tidigare del, och
-/// den som läser ska få det från första byten: mitt i ser det ut som något annat.
+/// The position this many bytes before the end. A packet may have started in an earlier part, and the
+/// reader must get it from the first byte: in the middle it looks like something else.
 fn back(items: &VecDeque<Item>, first: u64, mut left: usize) -> Place {
     for (n, item) in items.iter().enumerate().rev() {
         if let Item::Data(body) = item {
@@ -394,19 +394,19 @@ impl Ring {
         Self { items: VecDeque::new(), store, first: 0, next: (0, 0), bytes: 0, marks: VecDeque::new(), lost: false, end: None, quit: false, apart: 0 }
     }
 
-    /// Så många sekunder har spelaren inte läst än.
+    /// How many seconds the player has not read yet.
     fn waiting(&self) -> f64 {
         let here = self.marks.partition_point(|m| m.at < self.next);
         self.marks.get(here).zip(self.marks.back()).map_or(0.0, |(a, b)| (b.time - a.time) as f64 / SECOND as f64)
     }
 
-    /// Där det går att börja läsa för att få med det som visas vid `time`.
+    /// Where reading can start in order to include what is shown at `time`.
     fn before(&self, time: i64) -> Option<Mark> {
         let wanted = time - self.apart - BEFORE;
         self.marks.get(self.marks.partition_point(|m| m.time <= wanted).saturating_sub(1)).copied()
     }
 
-    /// Det som finns vid en plats, som flyttas fram. Den sista delen kan växa.
+    /// What there is at a position, which is moved forward. The last part can grow.
     fn take(&self, next: &mut Place, most: usize) -> Option<Found> {
         loop {
             match self.items.get((next.0 - self.first) as usize)? {
@@ -442,11 +442,11 @@ impl Ring {
             self.items.push_back(Item::Event(chunk, title));
         }
         let (items, first) = (&self.items, self.first);
-        // Det sista hela paketet före ett avbrott väntar på nästas början.
+        // The last complete packet before an interruption waits for the start of the next.
         scanner.push(if lost { &[0x47] } else { data }, |raw, time, afresh, left| {
             let at = back(items, first, left - usize::from(lost));
             if afresh {
-                self.marks.clear(); // Ljudets tider, tills bilden syntes.
+                self.marks.clear(); // The times of the sound, until the picture was seen.
             }
             if self.marks.back().is_none_or(|m| time - m.time >= APART) {
                 self.marks.push_back(Mark { at, raw, time });
@@ -474,7 +474,7 @@ impl Ring {
 
 impl Drop for Shift {
     fn drop(&mut self) {
-        // Kontot ska vara ledigt när vi är klara här.
+        // The account must be free when we are done here.
         self.shared.lock().quit = true;
         self.cancel.cancel();
         if let Some(thread) = self.thread.take() {
@@ -487,7 +487,7 @@ impl Drop for Shift {
 mod tests {
     use super::*;
 
-    /// Ett paket som börjar en bild med den tiden.
+    /// A packet that starts a picture with that time.
     fn packet(id: u8, pts: u64) -> Vec<u8> {
         let mut p = vec![0x47, 0x41, 0, 0x10, 0, 0, 1, id, 0, 0, 0x80, 0x80, 5];
         p.extend([0x21 | (pts >> 29) as u8 & 14, (pts >> 22) as u8, (pts >> 14) as u8 | 1, (pts >> 7) as u8, (pts << 1) as u8 | 1]);
@@ -513,20 +513,20 @@ mod tests {
         let mut scanner = Scanner::default();
         const STEP: u64 = 18_000;
         let add = |ring: &mut Ring, scanner: &mut Scanner, n: u64, raw: u64| {
-            // Bilden är ett paket, och sedan fyllnad i bitar av olika storlek.
+            // The picture is one packet, and then filler in pieces of varying size.
             ring.add(Chunk::Data(188), &packet(0xe0, raw), scanner);
             ring.add(Chunk::Data(188 * (1 + n as usize % 3)), &[0x47, 0x1f, 0xff, 0x10].iter().copied().chain([0xff; 184]).collect::<Vec<_>>().repeat(3), scanner);
         };
         for n in 0..1000u64 {
-            // Källan börjar om vid 500, men tiden går vidare.
+            // The source starts over at 500, but the time goes on.
             add(&mut ring, &mut scanner, n, if n < 500 { 900_000 + n * STEP } else { (n - 500) * STEP });
         }
         assert!((MOST - 10_000..=MOST).contains(&ring.bytes) && ring.first > 0 && ring.lost && ring.next == (ring.first, 0), "{}", ring.bytes);
-        // Efter bytet räknas en bild på 40 ms, för det vet ingen.
+        // After the change a picture is counted as 40 ms, because nobody knows.
         let steps: Vec<i64> = ring.marks.iter().zip(ring.marks.iter().skip(1)).map(|(a, b)| b.time - a.time).collect();
         assert!(steps.iter().filter(|s| **s != STEP as i64).eq([&21_600]) && steps.len() > 300, "{steps:?}");
         assert!(ring.marks.front().unwrap().at.0 >= ring.first);
-        // Läst från ett märke kommer bilden inom ett par paket.
+        // Read from a mark, the picture comes within a couple of packets.
         for mark in ring.marks.iter().step_by(17) {
             let (mut at, mut data) = (mark.at, Vec::new());
             while data.len() < 188 * 3 {
@@ -540,7 +540,7 @@ mod tests {
             Scanner::default().push(&data, |raw, _, _, _| found.push(raw));
             assert!(found.contains(&mark.raw));
         }
-        // Ett avbrott där de sista tio kommer igen: de räknas en gång.
+        // An interruption where the last ten come again: they are counted once.
         let (count, last) = (ring.marks.len(), ring.marks.back().unwrap().time);
         ring.add(Chunk::Lost, &[], &mut scanner);
         for n in 490..510u64 {
@@ -550,13 +550,13 @@ mod tests {
         assert!(ring.marks.len() <= count + 10);
     }
 
-    /// Började läsningen mitt i ett paket kunde det se ut som en ren ljudfil, och då kom
-    /// det aldrig någon bild efter en spolning.
+    /// If reading started in the middle of a packet it could look like a pure audio file, and then no
+    /// picture ever came after a seek.
     #[test]
     fn marken_pekar_pa_paketets_forsta_byte() {
         let data: Vec<u8> = (0..200).flat_map(|n| [packet(0xe0, n * 9000), vec![0x47; 188]].concat()).collect();
         for size in [1, 50, 188, 189, 700, 1316, 5000] {
-            // Med korta delar, så att paketen ofta ligger i två.
+            // With short parts, so that the packets often are in two.
             let mut ring = Ring::new(Store::new(&Limits { most: 64 * 5000, ..Limits::default() }));
             let mut scanner = Scanner::default();
             for (n, part) in data.chunks(size).enumerate() {

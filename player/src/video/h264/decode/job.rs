@@ -1,5 +1,5 @@
-//! En bild från skivor till färdig yta: skivorna i tur och ordning, rad
-//! för rad med kantfiltret en rad efter, och det som saknas ifyllt.
+//! A picture from slices to finished surface: the slices in order, row
+//! by row with the deblocking filter one row behind, and what is missing filled in.
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -14,27 +14,27 @@ use super::cabac::Bmi;
 use super::syntax::{CabacSource, CavlcSource, Source};
 use crate::video::h264::bits::Fault;
 
-/// Hur bilden delar yta med andra.
+/// How the picture shares a surface with others.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Share {
-    /// En helbild: ytan är bara dess.
+    /// A frame: the surface is its alone.
     Whole,
-    /// Första fältet: inget lämnas ut förrän det andra är på väg.
+    /// The first field: nothing is handed out until the second one is on its way.
     First,
-    /// Andra fältet, i samma yta som det första.
+    /// The second field, in the same surface as the first.
     Second,
 }
 
-/// Hur det gick för en bild.
+/// How it went for a picture.
 pub struct Outcome {
-    /// Något saknades eller gick inte att avkoda.
+    /// Something was missing or could not be decoded.
     pub damaged: bool,
-    /// Den senaste skadan bland bilderna som användes.
+    /// The latest damage among the pictures that were used.
     pub inherited: Option<u64>,
     pub seen: Coverage,
-    /// Något i strömmen som vi inte stöder.
+    /// Something in the stream that we do not support.
     pub note: Option<&'static str>,
-    /// Det första felet: makroblockets adress och vad som var fel.
+    /// The first error: the address of the macroblock and what was wrong.
     pub fault: Option<(usize, &'static str)>,
 }
 
@@ -43,23 +43,23 @@ enum Reader<'a> {
     #[cfg(target_arch = "x86_64")]
     Quick(CabacSource<'a, Bmi>),
     Cavlc(CavlcSource<'a>),
-    /// För proven: makroblocken hittas på i stället för att läsas, och
-    /// skrivs med CAVLC eller CABAC.
+    /// For the tests: the macroblocks are made up instead of being read, and
+    /// written with CAVLC or CABAC.
     Scribe(Box<Scribe<false>>),
     Coder(Box<Scribe<true>>),
 }
 
-/// För proven: skivorna skrivs om med påhittade makroblock, och det som
-/// avkodas är det som skrevs.
+/// For the tests: the slices are rewritten with made-up macroblocks, and what
+/// is decoded is what was written.
 pub struct Rewrite {
     pub seed: u64,
-    /// Skriv inget som FFmpeg avkodar på annat sätt än standarden.
+    /// Write nothing that FFmpeg decodes in another way than the standard.
     pub wary: bool,
-    /// Varje skivas NAL-enhet, som den kom och som den blev.
+    /// The NAL unit of every slice, as it came and as it became.
     pub written: Mutex<Vec<(Vec<u8>, Vec<u8>)>>,
 }
 
-/// Luma- och kromarader som kantfiltret på nästa rad ännu kan ändra.
+/// Luma and chroma rows that the deblocking filter on the next row can still change.
 pub(super) const MARGIN: usize = 4;
 
 fn cabac(data: &[u8], start: usize, table: usize, qp: i32) -> Reader<'_> {
@@ -70,8 +70,8 @@ fn cabac(data: &[u8], start: usize, table: usize, qp: i32) -> Reader<'_> {
     Reader::Cabac(CabacSource::new(data, start, table, qp))
 }
 
-/// Avkodar en bild, en helbild eller ett fält, till ytan. `rewrite` är
-/// för proven, med bildens nummer.
+/// Decodes a picture, a frame or a field, to the surface. `rewrite` is
+/// for the tests, with the number of the picture.
 pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, rewrite: Option<(&Rewrite, u64)>) -> Outcome {
     let picture = &frame.picture;
     let own = writer.surface().clone();
@@ -92,7 +92,7 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
         };
         writer.set_layout(layout);
     }
-    // Skivorna utan skyddsbyte, och var de börjar.
+    // The slices without emulation prevention bytes, and where they start.
     let data: Vec<Vec<u8>> = picture
         .slices
         .iter()
@@ -126,10 +126,10 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                     match result {
                         Ok(false) => {}
                         Ok(true) => {
-                            // Skivan ska sluta på sin avslutande etta.
+                            // The slice must end at its terminating one.
                             if !finished {
                                 damaged = true;
-                                fault.get_or_insert((addr, "skivan slutar inte på sin avslutande etta"));
+                                fault.get_or_insert((addr, "the slice does not end with its stop bit"));
                             }
                             let written = match reader.take() {
                                 Some((Reader::Scribe(source), _)) => Some(source.finish()),
@@ -144,7 +144,7 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                         Err(error) => {
                             damaged = true;
                             let what = match error {
-                                Fault::End => "skivan tog slut för tidigt",
+                                Fault::End => "the slice ended too early",
                                 Fault::Invalid(what) | Fault::Unsupported(what) => what,
                             };
                             fault.get_or_insert((addr, what));
@@ -153,12 +153,12 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                     }
                     continue;
                 }
-                // Skivor som börjar bakom oss kom i fel ordning, eller
-                // går in i varandra.
+                // Slices that start behind us came in the wrong order, or
+                // overlap each other.
                 while starts.get(upcoming).is_some_and(|&start| start < addr) {
                     damaged = true;
                     if picture.sps.profile_idc == 66 && !picture.sps.constraint_set(1) {
-                        note = Some("skivor i godtycklig ordning (ASO)");
+                        note = Some("slices in arbitrary order (ASO)");
                     }
                     upcoming += 1;
                 }
@@ -168,13 +168,13 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                     upcoming += 1;
                     let Ok(ctx) = SliceCtx::new(frame, slice, work.slices.len() as u16 + 1, limit) else {
                         damaged = true;
-                        fault.get_or_insert((addr, "skivans huvud"));
+                        fault.get_or_insert((addr, "the slice header"));
                         continue;
                     };
                     let bytes = &data[upcoming - 1];
                     let at = slice.header.header_bits as usize;
                     let source = if let Some((rewrite, counter)) = rewrite {
-                        // Ett eget flöde av slump för varje skiva.
+                        // A separate flow of randomness for every slice.
                         let mut dice = Dice::new(rewrite.seed ^ counter.wrapping_mul(0x9e37_79b9_7f4a_7c15));
                         let seed = dice.next() ^ (upcoming as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
                         if frame.cabac {
@@ -192,16 +192,16 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
                     reader = Some((source, ctx));
                     continue;
                 }
-                // Inget står om de här makroblocken.
+                // Nothing is said about these macroblocks.
                 let until = starts.get(upcoming).copied().unwrap_or(total).min(end);
                 work.conceal(&mut canvas, addr, until);
                 damaged = true;
-                fault.get_or_insert((addr, "makroblock saknas"));
+                fault.get_or_insert((addr, "macroblocks are missing"));
                 addr = until;
             }
         }
-        // Kantfiltret går en rad efter: raden ovanför behövs ofiltrerad
-        // tills raden under den är avkodad.
+        // The deblocking filter runs one row behind: the row above is needed unfiltered
+        // until the row below it is decoded.
         for row in unit.saturating_sub(1)..=unit {
             if row == unit && unit + 1 < total / length {
                 break;
@@ -219,7 +219,7 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
             }
         }
     }
-    // Skivor som aldrig fick sin tur.
+    // Slices that never got their turn.
     damaged |= upcoming < starts.len() || reader.is_some();
     if picture.slices.len() > 1 {
         work.seen.counts[seen::MULTI_SLICE] += 1;
@@ -241,10 +241,10 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
     counts[seen::CONSTRAINED_INTRA] += u64::from(picture.pps.constrained_intra_pred);
     if work.missing {
         damaged = true;
-        fault.get_or_insert((0, "en referensbild saknas"));
+        fault.get_or_insert((0, "a reference picture is missing"));
     }
-    // Skador i bilderna vi hämtade från följer med hit. Vi vet först
-    // när de är färdiga om de blev hela.
+    // Damage in the pictures we fetched from follows along. Only when they
+    // are finished do we know whether they became intact.
     let mut inherited = None;
     for reference in &frame.references {
         if reference.used.get()
@@ -256,13 +256,13 @@ pub fn decode<P: Pixel>(frame: &Frame<P>, writer: &mut Writer<P>, share: Share, 
     Outcome { damaged, inherited, seen: work.seen, note, fault }
 }
 
-/// Ett fält som aldrig fick sitt par: det som kom får fylla hela bilden.
+/// A field that never got its pair: what came gets to fill the whole picture.
 pub fn fill_missing_field<P: Pixel>(writer: &mut Writer<P>, bottom: bool) {
     let g = writer.surface().geometry;
     let (mut planes, info) = writer.live();
     for (plane, live) in planes.iter_mut().enumerate() {
         let (stride, rows) = (g.stride(plane), g.rows(plane));
-        // Inget är utlämnat än, men räkna ändå från där vi får skriva.
+        // Nothing is handed out yet, but still count from where we may write.
         let first = live.start.div_ceil(2 * stride.max(1));
         for pair in first..rows / 2 {
             let top = 2 * pair * stride - live.start;

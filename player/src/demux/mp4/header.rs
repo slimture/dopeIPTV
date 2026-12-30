@@ -1,4 +1,4 @@
-//! `moov`: spåren, deras tabeller och klipplistor (ISO 14496-12, kapitel 8).
+//! `moov`: the tracks, their tables and edit lists (ISO 14496-12, section 8).
 use super::boxes::{Boxes, Fields, find};
 use super::codec::{self, Medium};
 use crate::demux::keys::Keys;
@@ -9,7 +9,7 @@ use crate::demux::music::tags::Silence;
 use crate::demux::{Chapter, Codec, Tags, Track, inflate};
 
 const MAX_TRACKS: usize = 512;
-/// Så många prov av ljud utan packning blir ett paket.
+/// This many samples of uncompressed audio become one packet.
 const GROUP: u32 = 1024;
 
 #[derive(Default)]
@@ -17,30 +17,30 @@ pub struct Movie {
     pub tracks: Vec<Track>,
     pub streams: Vec<Stream>,
     pub duration: Option<u64>,
-    /// Resten av provens tabeller kommer i bitar, i `moof`.
+    /// The rest of the sample tables come in fragments, in `moof`.
     pub fragmented: bool,
     pub encrypted: Vec<Medium>,
     pub chapters: Vec<Chapter>,
     pub tags: Tags,
 }
 
-/// Ett stycke av spåret som ska spelas.
+/// A part of the track that is to be played.
 #[derive(Debug, Clone, Copy)]
 pub struct Edit {
-    /// När det börjar, i filmens steg.
+    /// When it starts, in the steps of the film.
     pub out: u64,
-    /// Var i spåret det börjar och hur långt det är, i spårets steg.
+    /// Where in the track it starts and how long it is, in the steps of the track.
     pub media: i64,
     pub length: Option<i64>,
-    /// Proven som behövs, till men inte med `last`.
+    /// The samples needed, up to but not including `last`.
     pub first: u32,
     pub last: u32,
 }
 
-/// Med `going` räknas ett spår som går att spela när nyckeln väl finns.
+/// With `going`, a track counts if it can be played once the key is there.
 pub fn movie(data: &[u8], keys: &Keys, going: bool) -> Option<Movie> {
     if let Some(packed) = find(data, b"cmov") {
-        // Gamla QuickTime-filer kan ha hela huvudet packat.
+        // Old QuickTime files can have the whole header packed.
         let data = find(packed, b"cmvd")?.get(4..)?;
         let whole = inflate::zlib(data, MAX_MOVIE)?;
         let moov = find(&whole, b"moov")?;
@@ -89,9 +89,9 @@ pub fn movie(data: &[u8], keys: &Keys, going: bool) -> Option<Movie> {
         movie.streams.push(stream);
     }
     if movie.fragmented && movie.streams.iter().any(|s| s.table.count > 0) && !extended {
-        movie.duration = None; // Gäller bara det som ligger i `moov`.
+        movie.duration = None; // Only applies to what is in `moov`.
     }
-    // Ett spår med kapitelnamn är ingen undertext.
+    // A track with chapter names is not a subtitle.
     for (track, stream) in movie.tracks.iter_mut().zip(&mut movie.streams) {
         if chapters.contains(&track.id) {
             let text = stream.medium == Medium::Text && stream.guard.is_none();
@@ -105,7 +105,7 @@ pub fn movie(data: &[u8], keys: &Keys, going: bool) -> Option<Movie> {
     }
     let list = find(data, b"udta").and_then(|u| find(u, b"chpl")).map(chapters::listed).unwrap_or_default();
     if movie.chapters.len() <= list.len() {
-        // Listan har redan namnen, så spåret behöver inte läsas.
+        // The list already has the names, so the track does not need to be read.
         for (chapter, named) in movie.chapters.iter_mut().zip(&list) {
             chapter.title = named.title.clone();
         }
@@ -160,7 +160,7 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
         track.seek_pre_roll = track.seek_pre_roll.max(nanos(u64::from(packets) * table.step().unwrap_or(0) as u64));
     }
     let edits = find(trak, b"edts").and_then(|e| find(e, b"elst")).unwrap_or(&[]);
-    // Utan lista säger iTunes egen uppgift vad kodaren lade till.
+    // Without a list, iTunes' own entry says what the encoder added.
     let silence = silence.filter(|s| edits.is_empty() && s.length > 0 && medium == Medium::Audio);
     let edits = edit_list(edits, &table, medium, movie_scale, timescale, (fragmented, silence));
     let readable = !notes.encrypted;
@@ -176,7 +176,7 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
             other.turn = track.turn;
             size(&mut other, header, header_version);
             (other.frame_duration, other.seek_pre_roll) = (track.frame_duration, track.seek_pre_roll);
-            // Det som är låst eller saknar packning går inte att byta till mitt i.
+            // What is encrypted or uncompressed cannot be switched to midway.
             (!notes.encrypted && notes.guard.is_none() && notes.raw.is_none()).then_some(other)
         }).collect();
     }
@@ -184,7 +184,7 @@ fn read_track(trak: &[u8], movie_scale: u32, fragmented: bool, silence: Option<S
     Some((track, stream, notes.encrypted))
 }
 
-/// Kvarts varv medurs, ur matrisen som lägger bilden på duken.
+/// Quarter turns clockwise, from the matrix that places the picture on the canvas.
 fn turn(mut header: Fields, version: u8) -> u8 {
     let matrix = (|| {
         header.take(4)?;
@@ -201,7 +201,8 @@ fn turn(mut header: Fields, version: u8) -> u8 {
     }
 }
 
-/// Formen bilden visas i kan stå i spårets huvud i stället för hos bilden.
+/// The shape the picture is shown in can be stated in the header of the track instead of with the
+/// picture.
 fn size(track: &mut Track, mut header: Fields, version: u8) {
     let shown = (|| {
         header.take(4)?;
@@ -212,9 +213,9 @@ fn size(track: &mut Track, mut header: Fields, version: u8) {
     let Some((width, height)) = shown.filter(|&(w, h)| w > 0 && h > 0) else { return };
     match &mut track.video {
         Some(video) if video.display == (video.width, video.height) => {
-            // Skillnader under en punkt är avrundning.
+            // Differences below one pixel are rounding.
             let near = |a: u32, b: u32| a.abs_diff(b.saturating_mul(1 << 16)) < 1 << 16;
-            // Bara storleken räknas: en vriden bild har samma form här.
+            // Only the size counts: a rotated picture has the same shape here.
             let same = u64::from(width) * u64::from(video.height) == u64::from(height) * u64::from(video.width);
             if !same && !(near(width, video.width) && near(height, video.height)) {
                 video.display = codec::shorten(width.into(), height.into()).unwrap_or(video.display);
@@ -228,7 +229,7 @@ fn size(track: &mut Track, mut header: Fields, version: u8) {
     }
 }
 
-/// Tre bokstäver på fem bitar var, eller ett nummer från gamla Macintosh.
+/// Three letters of five bits each, or a number from old Macintosh.
 fn language(code: u16) -> Option<String> {
     const OLD: [&str; 24] = [
         "eng", "fra", "deu", "ita", "nld", "swe", "spa", "dan", "por", "nor", "heb", "jpn", "ara", "fin", "ell", "isl",
@@ -242,7 +243,7 @@ fn language(code: u16) -> Option<String> {
     (letters.iter().all(|l| (1..=26).contains(l)) && text != "und").then_some(text)
 }
 
-/// Så många paket före ett hopp behöver ljudet, enligt `sgpd` med namnet `roll`.
+/// The audio needs this many packets before a seek, according to `sgpd` with the name `roll`.
 fn roll(stbl: &[u8]) -> Option<u32> {
     for (_, d) in Boxes(stbl).filter(|b| &b.0 == b"sgpd") {
         let (version, _, mut fields) = Fields::full(d)?;
@@ -270,10 +271,10 @@ fn edit_list(
             let media = if version == 0 { i64::from(media as u32 as i32) } else { media as i64 };
             let own = (u128::from(length) * u128::from(timescale) + u128::from(movie_scale) / 2) / u128::from(movie_scale);
             let own = i64::try_from(own).ok().filter(|&l| l > 0 && l < 1 << 60);
-            // Under noll är ett tomrum, och farten noll en stillbild: där spelas inget nytt.
+            // Below zero is an empty space, and speed zero a still picture: nothing new is played there.
             if (0..1 << 60).contains(&media) && (rate >> 16 != 0 || count == 1) {
                 match edits.last_mut() {
-                    // Fortsätter där det förra slutade.
+                    // Continues where the previous one ended.
                     Some(e) if e.length.is_some_and(|l| e.media + l == media) => {
                         e.length = own.zip(e.length).map(|(a, b)| a + b);
                     }
@@ -291,19 +292,19 @@ fn edit_list(
         edits.push(Edit { out: 0, media, length, first: 0, last: 0 });
     }
     if fragmented {
-        // Då är listan skriven innan någon visste hur lång filmen blev.
+        // Then the list was written before anyone knew how long the film would be.
         edits.truncate(1);
         edits[0].length = None;
     }
     let single = edits.len() == 1;
-    // Samma prov får komma flera gånger, men inte hur många som helst.
+    // The same sample may come several times, but not without limit.
     let mut room = u64::from(table.count) * 8 + 1000;
     for edit in &mut edits {
         edit.first = match medium {
             _ if single && medium != Medium::Audio && edit.media == 0 => 0,
-            // Med B-bilder kan nyckelbilden visas efter det prov som avkodas samtidigt.
+            // With B-frames the key frame can be shown after the sample that is decoded at the same time.
             Medium::Video => key_shown_by(table, edit.media, 0),
-            // Ljudet behöver lite som avkodas före.
+            // The audio needs a little that is decoded before.
             Medium::Audio => table.at(edit.media - i64::from(timescale) / 10),
             _ => table.at(edit.media),
         };
@@ -320,7 +321,7 @@ fn edit_list(
     edits
 }
 
-/// Den sista nyckelbilden som visas vid eller före `time`, eller `least`.
+/// The last key frame shown at or before `time`, or `least`.
 pub fn key_shown_by(table: &Table, time: i64, least: u32) -> u32 {
     let mut sample = table.at(time.saturating_sub(table.least_shift.into()));
     while let Some(key) = table.key_before(sample).filter(|&k| k > least) {

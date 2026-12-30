@@ -1,4 +1,4 @@
-//! Ritar text och former i minnet, utan hjälp av plattformen.
+//! Draws text and shapes in memory, without help from the platform.
 pub mod bidi;
 pub mod canvas;
 mod cff;

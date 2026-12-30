@@ -1,8 +1,8 @@
-//! Tabellerna i ISO 14496-3 för AAC. Kodorden står i stigande ordning: hur
-//! många som har en viss längd, och vilket värde vart och ett betyder.
+//! The tables in ISO 14496-3 for AAC. The code words are in ascending order: how
+//! many that have a certain length, and which value each one means.
 use super::huffman::Canonical;
 
-/// Skillnaden mot förra skalfaktorn, plus 60.
+/// The difference from the previous scale factor, plus 60.
 pub const SCALE_FACTORS: Canonical = Canonical {
     counts: &[(1, 1), (3, 1), (4, 3), (5, 2), (6, 4), (7, 3), (8, 5), (9, 4), (10, 6), (11, 6), (12, 6), (13, 5), (14, 8), (15, 4), (16, 7), (17, 3), (18, 7), (19, 46)],
     order: &[
@@ -14,7 +14,7 @@ pub const SCALE_FACTORS: Canonical = Canonical {
     ],
 };
 
-/// De elva kodböckerna för spektrum, bok 1 först.
+/// The eleven codebooks for the spectrum, book 1 first.
 pub const SPECTRUM: [Canonical; 11] = [B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11];
 const B1: Canonical = Canonical {
     counts: &[(1, 1), (5, 8), (7, 24), (9, 24), (10, 8), (11, 16)],
@@ -132,7 +132,7 @@ const B11: Canonical = Canonical {
     ],
 };
 
-// Var skalfaktorbanden börjar, för långa och korta fönster.
+// Where the scale factor bands start, for long and short windows.
 const LONG_96: &[u16] = &[
     0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 156,
     172, 188, 212, 240, 276, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960, 1024,
@@ -185,7 +185,7 @@ const SHORT_8: &[u16] = &[
 pub const RATES: [u32; 13] =
     [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350];
 
-/// Banden för ett fönster, och hur många av dem TNS får röra.
+/// The bands for a window, and how many of them TNS may touch.
 pub fn bands(rate_index: usize, short: bool) -> (&'static [u16], usize) {
     match (rate_index, short) {
         (0 | 1, false) => (LONG_96, 31),
@@ -205,7 +205,7 @@ pub fn bands(rate_index: usize, short: bool) -> (&'static [u16], usize) {
     }
 }
 
-/// Närmaste tabell för en takt som inte står i listan.
+/// The nearest table for a rate that is not in the list.
 pub fn rate_index(rate: u32) -> usize {
     [92_017, 75_132, 55_426, 46_009, 37_566, 27_713, 23_004, 18_783, 13_856, 11_502, 9_391]
         .iter()

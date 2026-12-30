@@ -1,13 +1,13 @@
-//! Från ljud till frekvens (7.2.3), och var det kommer slag (7.2.2).
+//! From audio to frequency (7.2.3), and where attacks come (7.2.2).
 use super::super::transform::Transform;
 use super::{BLOCK, Values};
 use crate::audio::dct::Dct4;
 
-/// Så många delar jämförs i varje block.
+/// This many parts are compared in each block.
 const PART: usize = BLOCK / 4;
-/// Så mycket starkare än det som var före är ett slag.
+/// This much stronger than what came before is an attack.
 const SUDDEN: f32 = 15.0;
-/// Svagare än så här hörs inget slag.
+/// Weaker than this, no attack is heard.
 const LEAST: f32 = 1e-6 * PART as f32;
 
 #[derive(Default, Clone)]
@@ -17,7 +17,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Kommer det ett slag i det här blocket? Bara diskanten räknas.
+    /// Does an attack come in this block? Only the treble counts.
     pub fn look(&mut self, pcm: &[f32]) -> bool {
         let mut found = false;
         for part in pcm.chunks_exact(PART) {
@@ -45,7 +45,7 @@ impl Forward {
         Self { long: Dct4::new(BLOCK, scale(BLOCK)), short: Dct4::new(BLOCK / 2, scale(BLOCK / 2)), window: Transform::new().window }
     }
 
-    /// 512 prov blir 256 värden. Två korta fönster läggs varvade.
+    /// 512 samples become 256 values. Two short windows are interleaved.
     pub fn run(&mut self, pcm: &[f32], short: bool) -> Values {
         let x = |n: usize| pcm[n] * self.window[if n < BLOCK { n } else { 2 * BLOCK - 1 - n }];
         const HALF: usize = BLOCK / 2;

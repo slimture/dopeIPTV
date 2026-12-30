@@ -1,5 +1,5 @@
-//! Från det som står om ett makroblock till bildpunkter: förutsägelsen
-//! inom bilden eller från andra bilder, och resten ovanpå den.
+//! From what is stated about a macroblock to pixels: the prediction
+//! within the picture or from other pictures, and the residual on top of it.
 use super::inter::{self, ChromaNear, EDGE, LumaNear, PATCH, Source};
 use super::intra;
 use super::mb::{Canvas, I16, INTRA, RASTER, T8, Work, cell, seen};
@@ -10,53 +10,53 @@ use super::surface::Surface;
 use super::transform::{self, Kind, Rest, Run};
 use crate::video::lanes::{self, Lanes, Path, Simple, Way, Wide};
 
-/// Var en förutsägelse hämtas.
+/// Where a prediction is fetched.
 enum Target<'b, P: Pixel> {
-    /// En annan yta, och 0 för hela bilden, 1 eller 2 för ett fält.
+    /// Another surface, and 0 for the whole picture, 1 or 2 for a field.
     Other(&'b Surface<P>, u8),
-    /// Vårt eget första fält, och om det är det nedre.
+    /// Our own first field, and whether it is the bottom one.
     Own(bool),
     Missing,
 }
 
-/// En bild eller ett fält ur en av skivans listor, uträknat en gång för alla
-/// makroblock: där det vanligaste hämtas, se `Work::close`.
+/// A picture or field from one of the slice's lists, computed once for all
+/// macroblocks: where the most common case is fetched, see `Work::close`.
 #[derive(Clone, Copy)]
 pub struct Origin<'a, P: Pixel> {
-    /// Inget när bilden saknas, är vår egen eller har uttalade vikter.
+    /// Nothing when the picture is missing, is our own or has explicit weights.
     reference: Option<&'a Reference<P>>,
-    /// Första provet i varje plan.
+    /// The first sample of each plane.
     start: [*const P; 3],
     stride: usize,
-    /// Lumarader.
+    /// Luma rows.
     height: i32,
-    /// Ett fält är varannan rad: 1, och om det är det nedre.
+    /// A field is every other row: 1, and whether it is the bottom one.
     fields: u32,
     lower: usize,
-    /// Fält av olika slag ligger förskjutna i kromat (tabell 8-10).
+    /// Fields of different parity are offset in chroma (table 8-10).
     shift: i32,
 }
 
 impl<P: Pixel> Origin<'_, P> {
     const NONE: Self = Self { reference: None, start: [std::ptr::null(); 3], stride: 0, height: 0, fields: 0, lower: 0, shift: 0 };
 
-    /// Platsen i `Work::origins`. `way` är 0, eller för ett fältmakroblock i en
-    /// helbild 1 i det övre fältet och 2 i det nedre.
+    /// The position in `Work::origins`. `way` is 0, or for a field macroblock in a
+    /// frame 1 in the top field and 2 in the bottom.
     #[inline(always)]
     fn place(way: usize, list: usize, index: usize) -> usize {
         (2 * way + list) * LIST + index
     }
 }
 
-/// Så många makroblock räcker en cacherad till i luman: fyra, eller två när
-/// proven tar två byte. I kromat är det dubbelt så många.
+/// This many macroblocks are covered by one cache line in luma: four, or two when
+/// the samples take two bytes. In chroma it is twice as many.
 pub const fn per_line<P>() -> usize {
     4 / size_of::<P>()
 }
 
-/// Hämtar det som makroblocken längre fram på raden troligen läser: rörelsen
-/// är ofta densamma. Vart och ett tar sin del av de `rows` raderna, så att
-/// alla är hämtade när `share` makroblock har gått.
+/// Fetches what the macroblocks further along the row will probably read: the motion
+/// is often the same. Each one takes its share of the `rows` rows, so that
+/// all are fetched when `share` macroblocks have passed.
 #[inline(always)]
 fn ahead<P>(src: *const P, stride: usize, rows: usize, x: usize, share: usize) {
     for row in 0..rows / share {
@@ -64,7 +64,7 @@ fn ahead<P>(src: *const P, stride: usize, rows: usize, x: usize, share: usize) {
     }
 }
 
-/// Bilden som en plats i en lista pekar på.
+/// The picture that a position in a list points to.
 fn target<P: Pixel>(frame: &Frame<P>, entry: Entry) -> Target<'_, P> {
     match frame.references.get(usize::from(entry.frame)) {
         Some(reference) if reference.own && entry.part != 0 => Target::Own(entry.part == 2),
@@ -76,8 +76,8 @@ fn target<P: Pixel>(frame: &Frame<P>, entry: Entry) -> Target<'_, P> {
     }
 }
 
-/// Kopierar ett område ur vårt eget första fält, där en del är fryst
-/// och en del ligger i våra händer.
+/// Copies an area from our own first field, where one part is frozen
+/// and one part is in our hands.
 #[allow(clippy::too_many_arguments)]
 fn copy_own<P: Pixel>(own: &Surface<P>, canvas: &Canvas<P>, plane: usize, bottom: bool, x: i32, y: i32, w: usize, h: usize, patch: &mut [P; PATCH]) {
     let g = own.geometry;
@@ -95,7 +95,7 @@ fn copy_own<P: Pixel>(own: &Surface<P>, canvas: &Canvas<P>, plane: usize, bottom
 }
 
 impl<P: Pixel> Work<'_, P> {
-    /// Var ett plan med lumans storlek börjar i makroblocket, och dess rad.
+    /// Where a plane of luma size starts in the macroblock, and its row.
     #[inline(always)]
     fn whole(&self, canvas: &Canvas<P>, plane: usize) -> (usize, usize) {
         let at = &self.cur.at;
@@ -103,8 +103,8 @@ impl<P: Pixel> Work<'_, P> {
         (start - canvas.planes[plane].start, self.frame.geometry.stride(plane) * at.step)
     }
 
-    /// Lägger koefficienterna för ett block om 4x4 till luman, eller till Cb
-    /// eller Cr i 4:4:4. `run` gäller bara utan transform.
+    /// Adds the coefficients of a 4x4 block to luma, or to Cb
+    /// or Cr in 4:4:4. `run` only applies without transform.
     #[inline(always)]
     fn add_luma4(&mut self, canvas: &mut Canvas<P>, plane: usize, block: usize, run: Run) {
         if self.cur.coded[plane] >> block & 1 == 0 {
@@ -139,10 +139,10 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Resten för hela makroblocket i ett plan med lumans storlek.
+    /// The residual for the whole macroblock in a plane of luma size.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn add_luma<Y: Way>(&mut self, canvas: &mut Canvas<P>, plane: usize) {
         let (coded, full) = (u32::from(self.cur.coded[plane]), u32::from(self.cur.full[plane]));
@@ -163,15 +163,15 @@ impl<P: Pixel> Work<'_, P> {
         let (base, stride) = self.whole(canvas, plane);
         let dst = &mut canvas.planes[plane].data[base..];
         let coef = &mut self.coef[plane * 256..][..256];
-        // Stora block har bara den första biten av fyra satt.
+        // Large blocks have only the first bit of four set.
         let each = |bits: u32| if large { bits & 1 | bits >> 3 & 2 | bits >> 6 & 4 | bits >> 9 & 8 } else { bits };
         let kind = if large { Kind::Large } else { Kind::Small };
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Y::go(Rest { dst, stride, coef, coded: each(coded), full: each(full), kind, max: self.frame.max }) }
     }
 
-    /// Utan transform, när skillnaderna summeras genom hela makroblocket
-    /// (8.5.15): `w` gånger `h` prov ur block om 4x4 från `first` i `coef`.
+    /// Without transform, when the differences are summed through the whole macroblock
+    /// (8.5.15): `w` by `h` samples from 4x4 blocks starting at `first` in `coef`.
     #[allow(clippy::too_many_arguments)]
     fn add_summed(&mut self, canvas: &mut Canvas<P>, plane: usize, first: usize, w: usize, h: usize, run: Run) {
         let (base, stride) = self.whole(canvas, plane);
@@ -186,10 +186,10 @@ impl<P: Pixel> Work<'_, P> {
         transform::add_plain(&mut canvas.planes[plane].data[base..], stride, &mut rest[..w * h], w, run, self.frame.max);
     }
 
-    /// Resten för kromat.
+    /// The residual for chroma.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn add_chroma<Y: Way>(&mut self, canvas: &mut Canvas<P>) {
         if self.cur.plain {
@@ -218,21 +218,21 @@ impl<P: Pixel> Work<'_, P> {
             let coef = &mut self.coef[256 + plane * 128..][..128];
             let full = self.cur.chroma_full[plane].into();
             let rest = Rest { dst: &mut out.data[base..], stride, coef, coded: coded.into(), full, kind: Kind::Colour, max: self.frame.max };
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe { Y::go(rest) }
         }
     }
 
-    /// Ett makroblock som förutsägs inom bilden (8.3).
+    /// A macroblock predicted within the picture (8.3).
     pub(super) fn reconstruct_intra(&mut self, canvas: &mut Canvas<P>) {
         let frame = self.frame;
         let g = frame.geometry;
         let at = self.cur.at;
         let e = self.cur.edge;
-        // I 4:4:4 förutsägs Cb och Cr som luman, med samma lägen (8.3.4.5).
+        // In 4:4:4 Cb and Cr are predicted like luma, with the same modes (8.3.4.5).
         for plane in 0..if g.chroma == 3 { 3 } else { 1 } {
             let (base, stride) = self.whole(canvas, plane);
-            // Läge 0 är lodrätt och 1 vågrätt, i alla tre storlekarna.
+            // Mode 0 is vertical and 1 horizontal, in all three sizes.
             let run = |mode: u8| match mode {
                 0 => Run::Down,
                 1 => Run::Right,
@@ -275,12 +275,12 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Ett makroblock som förutsägs från andra bilder (8.4.2).
+    /// A macroblock predicted from other pictures (8.4.2).
     pub(super) fn reconstruct_inter(&mut self, s: &SliceCtx, canvas: &mut Canvas<P>) {
         if self.cur.shape == 0 {
             return Path::chosen().run(Inter { work: self, s, canvas, parts: &[] });
         }
-        // Delarna: var de börjar och hur stora de är, i block om 4x4.
+        // The parts: where they start and how large they are, in 4x4 blocks.
         let mut parts = [(0u8, 0u8, 4u8, 4u8); 16];
         let mut count;
         match self.cur.shape {
@@ -300,13 +300,13 @@ impl<P: Pixel> Work<'_, P> {
         Path::chosen().run(Inter { work: self, s, canvas, parts: &parts[..count] });
     }
 
-    /// Med `parts` tom är hela makroblocket en enda del.
+    /// With `parts` empty the whole macroblock is a single part.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn rebuild<Y: Way>(&mut self, s: &SliceCtx, canvas: &mut Canvas<P>, parts: &[(u8, u8, u8, u8)]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if parts.is_empty() {
                 let part = (0, 0, 4, 4);
@@ -327,7 +327,7 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Räknar ut var skivans referenser ligger.
+    /// Computes where the slice's references are.
     pub(super) fn find_origins(&mut self, s: &SliceCtx) {
         let frame = self.frame;
         self.origins.clear();
@@ -347,7 +347,7 @@ impl<P: Pixel> Work<'_, P> {
                         continue;
                     }
                     let (fields, lower) = (u32::from(entry.part != 0), usize::from(entry.part == 2));
-                    // Fältet vi själva hör till, om något.
+                    // The field we belong to ourselves, if any.
                     let parity = if way > 0 { Some(way == 2) } else { frame.field };
                     let shift = if fields != 0 { parity.map_or(0, |parity| 2 * (i32::from(parity) - lower as i32)) } else { 0 };
                     let start = std::array::from_fn(|plane| surface.start(plane).wrapping_add(lower * frame.geometry.stride(plane)));
@@ -359,9 +359,9 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Var en del hämtas i en lista, när allt som filtren läser runt om ligger
-    /// inne i en annan bild. Väntar tills det är färdigt. Annars är svaret
-    /// inget, och `near` får försöka.
+    /// Where a part is fetched in a list, when everything the filters read around it lies
+    /// inside another picture. Waits until it is finished. Otherwise the answer is
+    /// nothing, and `near` gets to try.
     #[inline(always)]
     fn close(&self, list: usize, index: usize, (bx, by): (usize, usize), (w, h): (usize, usize)) -> Option<Near<P>> {
         let at = &self.cur.at;
@@ -373,9 +373,9 @@ impl<P: Pixel> Work<'_, P> {
         let (x, y) = ((16 * at.x + 4 * bx) as i32 + (v[0] >> 2), at.y + 4 * by as i32 + (v[1] >> 2));
         let (cx, cy) = ((8 * at.x + 2 * bx) as i32 + (v[0] >> 3), at.y / 2 + 2 * by as i32 + (vy >> 3));
         let (frac, small) = (((v[0] & 3) as usize, (v[1] & 3) as usize), ((v[0] & 7) as usize, (vy & 7) as usize));
-        // Luman läser två prov före och tre efter i de riktningar som har en
-        // bråkdel, och kromat en rad efter. Hela register läses: åtta prov i
-        // luman och sexton i kromat, och de får inte nå in på nästa rad.
+        // Luma reads two samples before and three after in the directions that have a
+        // fraction, and chroma one row after. Whole registers are read: eight samples in
+        // luma and sixteen in chroma, and they must not reach into the next row.
         let (across, down, below) = (i32::from(frac.0 != 0), i32::from(frac.1 != 0), i32::from(small.1 != 0));
         let (width, w, h) = (16 * self.frame.mbw as i32, w as i32, h as i32);
         let sides = (x - 2 * across) | (width - x - w.max(8) - 3 * across) | (width / 2 - cx - 16);
@@ -383,18 +383,18 @@ impl<P: Pixel> Work<'_, P> {
         if sides | rows < 0 {
             return None;
         }
-        // Med två rader till är också kromats sista rad färdig: den ligger högst
-        // en halv rad under lumans.
+        // With two more rows the last chroma row is finished too: it lies at most
+        // half a row below that of luma.
         let last = (y + h + 2).min(origin.height - 1) as usize;
         reference.ready((last << origin.fields) + origin.lower);
         let (stride, cstride) = (origin.stride, origin.stride / 2);
-        // SAFETY: gränserna är prövade ovan, och ytan är lika stor som vår.
+        // SAFETY: the bounds are checked above, and the surface is the same size as ours.
         let (from, both) = unsafe {
             let within = cy as usize * cstride + cx as usize;
             (origin.start[0].add(y as usize * stride + x as usize), [origin.start[1].add(within), origin.start[2].add(within)])
         };
         if bx + by == 0 {
-            // Det som makroblocken längre fram på raden troligen läser.
+            // What the macroblocks further along the row will probably read.
             ahead(from, stride, 16, at.x, per_line::<P>());
             ahead(both[0], cstride, 8, at.x, 4);
             ahead(both[1], cstride, 8, at.x, 4);
@@ -402,10 +402,10 @@ impl<P: Pixel> Work<'_, P> {
         Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
     }
 
-    /// Som `close`, också när en del ligger utanför bilden: då läggs det i
-    /// `edges`. Svaret är inget när bilden saknas. Ur vårt eget första fält
-    /// hämtas det som går: `live` är var det vi skriver i börjar i varje plan,
-    /// och hur långt det är.
+    /// Like `close`, also when a part lies outside the picture: it is then placed in
+    /// `edges`. The answer is nothing when the picture is missing. From our own first field
+    /// what is possible is fetched: `live` is where what we write to starts in each plane,
+    /// and how long it is.
     #[inline(always)]
     fn near(&mut self, s: &SliceCtx, live: &[(usize, *const P, usize); 3], list: usize, index: usize, (bx, by): (usize, usize), (w, h): (usize, usize)) -> Option<Near<P>> {
         let frame = self.frame;
@@ -421,17 +421,17 @@ impl<P: Pixel> Work<'_, P> {
         let surface = if reference.own { self.own } else { reference.surface.as_ref()? };
         let v = self.motion.mv[list][cell(bx, by)].map(i32::from);
         let (width, cwidth) = (16 * frame.mbw, 8 * frame.mbw);
-        // Ett fält är varannan rad.
+        // A field is every other row.
         let (fields, lower) = (usize::from(entry.part != 0), usize::from(entry.part == 2));
         let height = (16 * frame.geometry.mbh) >> fields;
         let (x, y) = ((16 * at.x + 4 * bx) as i32 + (v[0] >> 2), at.y + 4 * by as i32 + (v[1] >> 2));
-        // Fält av olika slag ligger förskjutna i kromat (tabell 8-10).
+        // Fields of different parity are offset in chroma (table 8-10).
         let vy = v[1] + if at.interlaced && fields != 0 { 2 * (i32::from(at.parity) - lower as i32) } else { 0 };
         let (cx, cy) = ((8 * at.x + 2 * bx) as i32 + (v[0] >> 3), at.y / 2 + 2 * by as i32 + (vy >> 3));
         let part = |v: i32, most: i32| (v & most) as usize;
         let (frac, small) = ((part(v[0], 3), part(v[1], 3)), (part(v[0], 7), part(vy, 7)));
-        // Luman läser två prov före och tre efter i de riktningar som har en
-        // bråkdel, och kromat ett efter. I bredd räcker lumans gräns för båda.
+        // Luma reads two samples before and three after in the directions that have a
+        // fraction, and chroma one after. In width the luma limit is enough for both.
         let (across, down, below) = (usize::from(frac.0 != 0), usize::from(frac.1 != 0), usize::from(small.1 != 0));
         let sides = x >= 2 * across as i32 && x + (w + 3 * across) as i32 <= width as i32;
         let rows = y >= 2 * down as i32 && y + (h + 3 * down) as i32 <= height as i32 && cy >= 0 && cy as usize + h / 2 + below <= height / 2;
@@ -442,23 +442,23 @@ impl<P: Pixel> Work<'_, P> {
         let (stride, cstride) = (width << fields, cwidth << fields);
         let planes = [surface.plane(0), surface.plane(1), surface.plane(2)];
         let (luma, chroma) = (lower * width + y.max(0) as usize * stride + x.max(0) as usize, lower * cwidth + cy.max(0) as usize * cstride + cx.max(0) as usize);
-        // Slutet på det som `LumaNear` och `ChromaNear` får läsa: hela
-        // register, så allra sist i planen räcker de inte till.
+        // The end of what `LumaNear` and `ChromaNear` may read: whole
+        // registers, so at the very end of the plane there is not enough room for them.
         let end = luma + (h - 1 + 3 * down) * stride + w.max(8) + 3 * across;
         let cend = chroma + (h / 2 - 1 + below) * cstride + if small.0 != 0 { 16 } else { 8 };
         if reference.own {
-            // Vårt eget första fält: en del är fryst, och resten ligger i våra
-            // händer. Ett block som ligger i båda tas av den som anropar.
+            // Our own first field: one part is frozen, and the rest is in our
+            // hands. A block that lies in both is handled by the caller.
             if !(sides && rows) {
                 return None;
             }
             let pick = |plane: usize, first: usize, at: usize, end: usize| {
                 let (start, data, length) = live[plane];
                 if first >= start && end - start <= length {
-                    // SAFETY: prövat på raden ovan.
+                    // SAFETY: checked on the line above.
                     Some(unsafe { data.add(at - start) })
                 } else if end <= planes[plane].len() {
-                    // SAFETY: prövat på raden ovan.
+                    // SAFETY: checked on the line above.
                     Some(unsafe { planes[plane].as_ptr().add(at) })
                 } else {
                     None
@@ -475,17 +475,17 @@ impl<P: Pixel> Work<'_, P> {
             let (luma, chroma) = edges.places();
             return Some(Near { luma, chroma, stride: EDGE, cstride: EDGE, frac, small });
         }
-        // SAFETY: gränserna är prövade ovan.
+        // SAFETY: the bounds are checked above.
         let (from, both) = unsafe { (planes[0].as_ptr().add(luma), [planes[1].as_ptr().add(chroma), planes[2].as_ptr().add(chroma)]) };
         Some(Near { luma: from, chroma: both, stride, cstride, frac, small })
     }
 
-    /// `compensate` för det vanliga: 4:2:0 ur en annan bild. Svaret är falskt
-    /// när det inte gäller, och då är delen inte klar. Utan `BEYOND` ska det som läses också ligga
-    /// inne i bilden: det är för sig, för att det vanligaste ska bli kort.
+    /// `compensate` for the common case: 4:2:0 from another picture. The answer is false
+    /// when it does not apply, and then the part is not done. Without `BEYOND`, what is read must also lie
+    /// inside the picture: that is separate to keep the most common case short.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn straight<Y: Way, const BEYOND: bool>(&mut self, s: &SliceCtx, canvas: &mut Canvas<P>, (bx, by, w, h): (usize, usize, usize, usize)) -> bool {
         let g = &self.frame.geometry;
@@ -495,7 +495,7 @@ impl<P: Pixel> Work<'_, P> {
         if BEYOND && g.chroma != 1 {
             return false;
         }
-        // Uttalade vikter (8.4.2.3), om någon av delens bilder har det.
+        // Explicit weights (8.4.2.3), if any of the part's pictures has them.
         let mut weights = None;
         if let Some(explicit) = &s.explicit {
             let pick = |list: usize| {
@@ -508,7 +508,7 @@ impl<P: Pixel> Work<'_, P> {
             }
         }
         let size = (4 * w, 4 * h);
-        // Pekarna gäller både det som läses och det som skrivs nedan.
+        // The pointers cover both what is read and what is written below.
         let planes = canvas.planes.each_mut().map(|live| (live.start, live.data.as_mut_ptr(), live.data.len()));
         let live = if BEYOND { planes.map(|(start, data, length)| (start, data.cast_const(), length)) } else { [(0, std::ptr::null(), 0); 3] };
         let one = usize::from(rf[0] < 0);
@@ -521,21 +521,21 @@ impl<P: Pixel> Work<'_, P> {
             };
         }
         let Some(first) = find!(one) else { return false };
-        // Makroblocket ligger i det vi får skriva i, också dess sista rad.
+        // The macroblock lies in what we may write to, including its last row.
         let (dstride, cdstride) = (g.stride(0) * at.step, g.stride(1) * at.step);
         let [luma, cb, cr] = planes;
         let (start, cstart) = (at.luma - luma.0, at.chroma - cb.0);
         assert!(cb.0 == cr.0 && start + 15 * dstride + 16 <= luma.2 && cstart + 7 * cdstride + 8 <= cb.2.min(cr.2));
         assert!(bx + w <= 4 && by + h <= 4);
-        // SAFETY: gränserna är prövade ovan.
+        // SAFETY: the bounds are checked above.
         let (out, small) = unsafe {
             let within = cstart + 2 * by * cdstride + 2 * bx;
             (luma.1.add(start + 4 * by * dstride + 4 * bx), [cb.1.add(within), cr.1.add(within)])
         };
         let max = self.frame.max;
-        // SAFETY: processorn är lovad av den som anropar, `near` svarar för
-        // det som läses och raderna ovan för det som skrivs. `second` har 256
-        // prov per plan.
+        // SAFETY: the processor is guaranteed by the caller, `near` answers for
+        // what is read and the lines above for what is written. `second` has 256
+        // samples per plane.
         unsafe {
             first.lay::<Y, false>((out, dstride), (small, cdstride), size, max);
             let (long, short) = ((size.1 - 1) * dstride + size.0, (size.1 / 2 - 1) * cdstride + size.0 / 2);
@@ -555,8 +555,8 @@ impl<P: Pixel> Work<'_, P> {
                 }
                 return true;
             }
-            // Går den andra inte att hämta så görs allt om av den som
-            // anropar, och då skrivs den första över.
+            // If the second cannot be fetched, everything is redone by the
+            // caller, and the first is then overwritten.
             let Some(second) = find!(1) else { return false };
             let mut implicit = 32;
             if s.implicit {
@@ -588,14 +588,14 @@ impl<P: Pixel> Work<'_, P> {
         true
     }
 
-    /// En del av makroblocket, `w` gånger `h` block om 4x4 från
-    /// (`bx`, `by`), förutsagd från en eller två bilder.
+    /// A part of the macroblock, `w` by `h` 4x4 blocks from
+    /// (`bx`, `by`), predicted from one or two pictures.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn compensate<Y: Way>(&mut self, s: &SliceCtx, canvas: &mut Canvas<P>, (bx, by, w, h): (usize, usize, usize, usize)) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         if unsafe { self.straight::<Y, true>(s, canvas, (bx, by, w, h)) } {
             return;
         }
@@ -603,11 +603,11 @@ impl<P: Pixel> Work<'_, P> {
         let g = frame.geometry;
         let at = self.cur.at;
         let place = cell(bx, by);
-        // I en P-skiva finns bara lista 0.
+        // In a P slice there is only list 0.
         let rf = [self.motion.rf[0][place], if s.kind == 1 { self.motion.rf[1][place] } else { -1 }];
         let both = rf[0] >= 0 && rf[1] >= 0;
-        // Vikterna (8.4.2.3): uttalade i skivans huvud, eller underförstådda
-        // av avstånden när två bilder vägs ihop.
+        // The weights (8.4.2.3): explicit in the slice header, or implied
+        // by the distances when two pictures are weighted together.
         let mut weights = None;
         let mut implicit = 32;
         if let Some(explicit) = &s.explicit {
@@ -627,15 +627,15 @@ impl<P: Pixel> Work<'_, P> {
             implicit = i32::from(s.implicit_weights[way].get(index).copied().unwrap_or(32));
             self.seen.counts[seen::IMPLICIT] += 1;
         }
-        // Medelvärdet av två utan vikter tas direkt när den andra räknas ut.
+        // The mean of two without weights is taken directly when the second is computed.
         let mean = both && weights.is_none() && implicit == 32;
-        // Delens storlek och plats i luman och i kromat.
+        // The size and position of the part in luma and in chroma.
         let luma = Part { w: 4 * w, h: 4 * h, dstride: g.stride(0) * at.step, start: 0 };
         let luma = Part { start: at.luma + 4 * by * luma.dstride + 4 * bx, ..luma };
         let tall = if g.chroma == 1 { 2 } else { 4 };
         let small = Part { w: 2 * w, h: tall * h, dstride: g.stride(1) * at.step, start: 0 };
         let small = Part { start: at.chroma + tall * by * small.dstride + 2 * bx, ..small };
-        // Lumans plats i den bild eller det fält makroblocket hör till.
+        // The position of luma in the picture or field the macroblock belongs to.
         let (px, py) = ((16 * at.x + 4 * bx) as i32, at.y + 4 * by as i32);
         let mut first = true;
         for list in 0..2 {
@@ -650,8 +650,8 @@ impl<P: Pixel> Work<'_, P> {
             self.missing |= entry.missing;
             let v = self.motion.mv[list][place];
             let pull = Pull { frame, own: self.own, target: target(frame, entry), entry, outside: std::cell::Cell::new(0) };
-            // Var i referensen delen börjar, och bråkdelen därifrån. Cb och
-            // Cr i 4:4:4 hämtas med lumans filter (8.4.2.2).
+            // Where in the reference the part starts, and the fraction from there. Cb and
+            // Cr in 4:4:4 are fetched with the luma filter (8.4.2.2).
             let (fx, fy) = (usize::from(v[0] as u16 & 3), usize::from(v[1] as u16 & 3));
             for plane in 0..if g.chroma == 3 { 3 } else { 1 } {
                 let part = if plane == 0 { luma } else { Part { start: luma.start - at.luma + at.chroma, ..luma } };
@@ -660,7 +660,7 @@ impl<P: Pixel> Work<'_, P> {
                 let corner = (px + i32::from(v[0] >> 2) - left as i32, py + i32::from(v[1] >> 2) - above as i32);
                 let (src, begin, sstride) = pull.area(canvas, plane, corner, size, &mut self.patch[0]);
                 let (out, ostride) = part.out(canvas, plane, first || mean, &mut self.second);
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe { inter::luma::<Y, P>(out, ostride, src, begin + above * sstride + left, sstride, (part.w, part.h), (fx, fy), frame.max, mean && !first) };
                 if plane == 0 && bx + by == 0 {
                     ahead(src.as_ptr().wrapping_add(begin), sstride, 16, at.x, per_line::<P>());
@@ -668,8 +668,8 @@ impl<P: Pixel> Work<'_, P> {
             }
             if g.sparse() {
                 let (y, fy) = if g.chroma == 1 {
-                    // Fält av olika slag ligger förskjutna i kromat
-                    // (tabell 8-10).
+                    // Fields of different parity are offset in chroma
+                    // (table 8-10).
                     let mut vy = i32::from(v[1]);
                     if at.interlaced && entry.part != 0 {
                         vy += match (entry.part == 2, at.parity) {
@@ -693,7 +693,7 @@ impl<P: Pixel> Work<'_, P> {
                     ahead(cr.as_ptr().wrapping_add(at_cr), stride_cr, 8, at.x, 4);
                 }
                 let (out, ostride) = small.out_both(canvas, first || mean, &mut self.second);
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe { inter::chroma::<Y, P>(out, ostride, [cb, cr], [at_cb, at_cr], [stride_cb, stride_cr], (small.w, small.h), (fx, fy), mean && !first) };
             }
             self.seen.counts[seen::OUTSIDE] += pull.outside.get();
@@ -713,9 +713,9 @@ impl<P: Pixel> Work<'_, P> {
             let second = &self.second[256 * plane..];
             let size = (part.w, part.h);
             let kind = usize::from(plane != 0);
-            // En förutsägelse, eller två med var sin vikt.
+            // One prediction, or two with a weight each.
             let mut pair = None;
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 match (weights, both) {
                     (Some((log_wd, w0, w1)), true) => {
@@ -740,7 +740,7 @@ impl<P: Pixel> Work<'_, P> {
     }
 }
 
-/// Ett makroblock från andra bilder, med vägen vald en gång för allt.
+/// A macroblock from other pictures, with the path chosen once for everything.
 struct Inter<'b, 'a, 'c, P: Pixel> {
     work: &'b mut Work<'a, P>,
     s: &'b SliceCtx,
@@ -752,18 +752,18 @@ impl<P: Pixel> lanes::Work for Inter<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version runs on all processors.
         unsafe { self.work.rebuild::<Simple>(self.s, self.canvas, self.parts) }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.work.rebuild::<Wide<V, H>>(self.s, self.canvas, self.parts) }
     }
 }
 
-/// Delarna i ett makroblock som har flera.
+/// The parts of a macroblock that has several.
 struct Parts<'b, 'a, 'c, P: Pixel> {
     work: &'b mut Work<'a, P>,
     s: &'b SliceCtx,
@@ -773,12 +773,12 @@ struct Parts<'b, 'a, 'c, P: Pixel> {
 
 impl<P: Pixel> Parts<'_, '_, '_, P> {
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn all<Y: Way>(self) {
         for &(bx, by, w, h) in self.parts {
             let part = (bx.into(), by.into(), w.into(), h.into());
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 if !self.work.straight::<Y, false>(self.s, self.canvas, part) {
                     Y::call(Crooked { work: self.work, s: self.s, canvas: self.canvas, part });
@@ -792,18 +792,18 @@ impl<P: Pixel> lanes::Work for Parts<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version runs on all processors.
         unsafe { self.all::<Simple>() }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.all::<Wide<V, H>>() }
     }
 }
 
-/// `Work::compensate` för sig: en del som inte går den raka vägen.
+/// `Work::compensate` on its own: a part that does not take the straight path.
 struct Crooked<'b, 'a, 'c, P: Pixel> {
     work: &'b mut Work<'a, P>,
     s: &'b SliceCtx,
@@ -815,18 +815,18 @@ impl<P: Pixel> lanes::Work for Crooked<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version runs on all processors.
         unsafe { self.work.compensate::<Simple>(self.s, self.canvas, self.part) }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.work.compensate::<Wide<V, H>>(self.s, self.canvas, self.part) }
     }
 }
 
-/// `Work::add_luma` för sig.
+/// `Work::add_luma` on its own.
 struct AddLuma<'b, 'a, 'c, P: Pixel> {
     work: &'b mut Work<'a, P>,
     canvas: &'b mut Canvas<'c, P>,
@@ -837,18 +837,18 @@ impl<P: Pixel> lanes::Work for AddLuma<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version runs on all processors.
         unsafe { self.work.add_luma::<Simple>(self.canvas, self.plane) }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.work.add_luma::<Wide<V, H>>(self.canvas, self.plane) }
     }
 }
 
-/// `Work::add_chroma` för sig.
+/// `Work::add_chroma` on its own.
 struct AddChroma<'b, 'a, 'c, P: Pixel> {
     work: &'b mut Work<'a, P>,
     canvas: &'b mut Canvas<'c, P>,
@@ -858,31 +858,31 @@ impl<P: Pixel> lanes::Work for AddChroma<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version runs on all processors.
         unsafe { self.work.add_chroma::<Simple>(self.canvas) }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.work.add_chroma::<Wide<V, H>>(self.canvas) }
     }
 }
 
-/// Den del av makroblocket som förutsägs, i ett plan.
+/// The part of the macroblock being predicted, in one plane.
 #[derive(Clone, Copy)]
 struct Part {
     w: usize,
     h: usize,
-    /// Mellan två rader i makroblocket.
+    /// Between two rows in the macroblock.
     dstride: usize,
-    /// Första provets plats i hela planet.
+    /// The position of the first sample in the whole plane.
     start: usize,
 }
 
 impl Part {
-    /// Dit en förutsägelse ska: den första rakt i bilden, och den andra i
-    /// `second`, som har 256 prov per plan.
+    /// Where a prediction goes: the first straight into the picture, and the second into
+    /// `second`, which has 256 samples per plane.
     #[inline(always)]
     fn out<'b, P: Pixel>(&self, canvas: &'b mut Canvas<P>, plane: usize, first: bool, second: &'b mut [P]) -> (&'b mut [P], usize) {
         if !first {
@@ -892,7 +892,7 @@ impl Part {
         (&mut live.data[self.start - live.start..], self.dstride)
     }
 
-    /// Samma för Cb och Cr på en gång.
+    /// The same for Cb and Cr at once.
     #[inline(always)]
     fn out_both<'b, P: Pixel>(&self, canvas: &'b mut Canvas<P>, first: bool, second: &'b mut [P; 768]) -> ([&'b mut [P]; 2], usize) {
         if !first {
@@ -904,8 +904,8 @@ impl Part {
     }
 }
 
-/// Plats för en del och det runt den som filtren läser, när något av det
-/// ligger utanför bilden: luma, Cb och Cr under varandra.
+/// Room for a part and what the filters read around it, when some of it
+/// lies outside the picture: luma, Cb and Cr below one another.
 pub struct Edges<P>([P; EDGE * 39]);
 
 impl<P: Pixel> Edges<P> {
@@ -913,14 +913,14 @@ impl<P: Pixel> Edges<P> {
         Self([P::default(); EDGE * 39])
     }
 
-    /// Hämtar delen, om `size` prov, från platserna i luman och i kromat.
-    /// `bases` är var bilden eller fältet börjar i planen.
+    /// Fetches the part, of `size` samples, from the positions in luma and in chroma.
+    /// `bases` is where the picture or field starts in the planes.
     #[cold]
     #[inline(never)]
     fn fill(&mut self, planes: [&[P]; 3], bases: (usize, usize), (width, height): (usize, usize), fields: usize, [(x, y), corner]: [(i32, i32); 2], (w, h): (usize, usize)) {
         let (one, rest) = self.0.split_at_mut(21 * EDGE);
         let (two, three) = rest.split_at_mut(9 * EDGE);
-        // Smala block läses åtta prov breda.
+        // Narrow blocks are read eight samples wide.
         let luma = Source { plane: planes[0], base: bases.0, stride: width << fields, width, height };
         inter::around(luma, (x - 2, y - 2), (w.max(8) + 5, h + 5), one);
         for (plane, out) in [(planes[1], &mut *two), (planes[2], &mut *three)] {
@@ -929,31 +929,31 @@ impl<P: Pixel> Edges<P> {
         }
     }
 
-    /// Var delen ligger, i luma och i kroma.
+    /// Where the part lies, in luma and in chroma.
     #[inline(always)]
     fn places(&self) -> (*const P, [*const P; 2]) {
         (self.0[2 * EDGE + 2..].as_ptr(), [self.0[21 * EDGE..].as_ptr(), self.0[30 * EDGE..].as_ptr()])
     }
 }
 
-/// En del i en bild där allt runt den finns, se `Work::near`.
+/// A part in a picture where everything around it exists, see `Work::near`.
 #[derive(Clone, Copy)]
 struct Near<P> {
     luma: *const P,
     chroma: [*const P; 2],
     stride: usize,
     cstride: usize,
-    /// Bråkdelarna, i fjärdedelar och för kromat i åttondelar.
+    /// The fractions, in quarters and for chroma in eighths.
     frac: (usize, usize),
     small: (usize, usize),
 }
 
 impl<P: Pixel> Near<P> {
-    /// Lägger förutsägelsen för alla tre planen, eller med `MEAN` medelvärdet
-    /// med det som står där.
+    /// Writes the prediction for all three planes, or with `MEAN` the mean
+    /// with what is already there.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`, och blocken gå att skriva.
+    /// The processor must support `Y`, and the blocks must be writable.
     #[inline(always)]
     unsafe fn lay<Y: Way, const MEAN: bool>(&self, (dst, dstride): (*mut P, usize), (small, cdstride): ([*mut P; 2], usize), (w, h): (usize, usize), max: i32) {
         macro_rules! luma {
@@ -961,7 +961,7 @@ impl<P: Pixel> Near<P> {
                 inter::luma_near::<Y, P, $w, MEAN>(LumaNear { dst, dstride, src: self.luma, sstride: self.stride, h, frac: self.frac, max })
             };
         }
-        // SAFETY: lovat av den som anropar och av `near`.
+        // SAFETY: guaranteed by the caller and by `near`.
         unsafe {
             match w {
                 16 => luma!(16),
@@ -974,18 +974,18 @@ impl<P: Pixel> Near<P> {
     }
 }
 
-/// Bilden en förutsägelse hämtas ur.
+/// The picture a prediction is fetched from.
 struct Pull<'b, P: Pixel> {
     frame: &'b Frame<P>,
     own: &'b Surface<P>,
     target: Target<'b, P>,
     entry: Entry,
-    /// Hur många hämtningar som låg delvis utanför bilden.
+    /// How many fetches lay partly outside the picture.
     outside: std::cell::Cell<u64>,
 }
 
 impl<P: Pixel> Pull<'_, P> {
-    /// `w` gånger `h` prov från (`x`, `y`) i ett plan, som `Source::area`.
+    /// `w` by `h` samples from (`x`, `y`) in a plane, like `Source::area`.
     #[inline(always)]
     fn area<'c>(
         &'c self,
@@ -1002,7 +1002,7 @@ impl<P: Pixel> Pull<'_, P> {
                 let height = g.rows(plane) / if part == 0 { 1 } else { 2 };
                 let last = (y + h as i32 - 1).clamp(0, height as i32 - 1) as usize;
                 let row = if part == 0 { last } else { 2 * last + usize::from(part == 2) };
-                // Kromarader blir färdiga i takt med lumans.
+                // Chroma rows are finished in step with those of luma.
                 self.wait(if plane != 0 && g.chroma == 1 { 2 * row + 1 } else { row });
                 if x < 0 || y < 0 || x as usize + w > stride || y as usize + h > height {
                     self.outside.set(self.outside.get() + 1);
@@ -1027,7 +1027,7 @@ impl<P: Pixel> Pull<'_, P> {
         }
     }
 
-    /// Väntar tills lumaraden `row` i referensen är färdig.
+    /// Waits until luma row `row` in the reference is finished.
     #[inline(always)]
     fn wait(&self, row: usize) {
         self.frame.references[usize::from(self.entry.frame)].ready(row);

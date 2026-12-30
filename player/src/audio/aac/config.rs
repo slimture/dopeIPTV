@@ -1,10 +1,10 @@
-//! Vad strömmen säger om sig själv: takt, kanaler och typ.
+//! What the stream says about itself: rate, channels and type.
 use super::Unsupported;
 use super::channel::Broken;
 use super::huffman::Bits;
 use super::tables;
 
-/// Högtalare i den ordning de lämnas ut. Samma ordning som WAV och FFmpeg.
+/// Speakers in the order they are output. The same order as WAV and FFmpeg.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Speaker {
     FrontLeft,
@@ -28,18 +28,18 @@ pub enum Kind {
     Lfe,
 }
 
-/// Ett ljudelement i strömmen och högtalarna det hör till.
+/// An audio element in the stream and the speakers it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub kind: Kind,
-    /// Numret i strömmen. Utan nummer gäller ordningen.
+    /// The number in the stream. Without a number, the order applies.
     pub tag: Option<u8>,
     pub speakers: Vec<Speaker>,
 }
 
 pub type Layout = Vec<Place>;
 
-/// De färdiga uppställningarna.
+/// The predefined layouts.
 pub fn standard(number: u8) -> Option<Layout> {
     let center: &[Speaker] = &[FrontCenter];
     let front: &[Speaker] = &[FrontLeft, FrontRight];
@@ -53,8 +53,8 @@ pub fn standard(number: u8) -> Option<Layout> {
         5 => &[center, front, back],
         6 => &[center, front, back, &[Lfe]],
         11 => &[center, front, back, &[BackCenter], &[Lfe]],
-        // Enligt standarden är 7 fem högtalare fram. I verkligheten menar
-        // kodarna vanlig 7.1, och FFmpeg läser det också så.
+        // According to the standard, 7 is five speakers in front. In reality the
+        // encoders mean ordinary 7.1, and FFmpeg reads it that way too.
         7 | 12 => &[center, front, side, back, &[Lfe]],
         _ => return None,
     };
@@ -70,15 +70,15 @@ pub fn standard(number: u8) -> Option<Layout> {
     Some(list.iter().map(place).collect())
 }
 
-/// En uppställning som strömmen beskriver själv. `None` i svaret betyder att
-/// den gick att läsa men att vi inte vet vilka högtalare som menas.
+/// A layout that the stream describes itself. `None` in the answer means that
+/// it could be read but that we do not know which speakers are meant.
 pub fn read_layout(bits: &mut Bits, start: usize) -> Result<Option<Layout>, Broken> {
     bits.skip(4 + 2 + 4);
     let counts = [bits.take(4), bits.take(4), bits.take(4)];
     let (lfe, data, coupled) = (bits.take(2), bits.take(3), bits.take(4));
     for size in [4, 4, 3] {
         if bits.flag() {
-            bits.skip(size); // Färdiga råd för nedmixning.
+            bits.skip(size); // Predefined advice for downmixing.
         }
     }
     let mut parts = counts.map(|count| (0..count).map(|_| (bits.flag(), bits.take(4) as u8)).collect::<Vec<_>>());
@@ -91,7 +91,7 @@ pub fn read_layout(bits: &mut Bits, start: usize) -> Result<Option<Layout>, Brok
         return Err(Broken);
     }
     let pairs = parts.each_ref().map(|p| p.iter().filter(|p| p.0).count());
-    // Två par bak och inget på sidan: det första är sidan.
+    // Two pairs at the back and nothing at the side: the first is the side.
     if pairs[1] == 0 && pairs[2] == 2 {
         let at = parts[2].iter().position(|p| p.0).unwrap();
         let side = parts[2].remove(at);
@@ -123,13 +123,13 @@ pub fn read_layout(bits: &mut Bits, start: usize) -> Result<Option<Layout>, Brok
     Ok((count > 0 && all.len() == count).then_some(layout))
 }
 
-/// Vad som är sagt om SBR, som ger dubbla takten.
+/// What is said about SBR, which doubles the rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sbr {
-    /// Inget sagt: det märks i strömmen.
+    /// Nothing said: it shows in the stream.
     Unknown,
     Absent,
-    /// Med den här takten ut.
+    /// With this output rate.
     Rate(u32),
 }
 
@@ -137,9 +137,9 @@ pub enum Sbr {
 pub struct Config {
     pub rate: u32,
     pub sbr: Sbr,
-    /// PS är utlovat, så en ensam kanal blir stereo från början.
+    /// PS is promised, so a single channel becomes stereo from the start.
     pub ps: bool,
-    /// Saknas när uppställningen kommer i själva ljudet.
+    /// Missing when the layout comes in the audio itself.
     pub layout: Option<Layout>,
 }
 
@@ -169,8 +169,8 @@ fn read_rate(bits: &mut Bits) -> Result<u32, Broken> {
 }
 
 impl Config {
-    /// AudioSpecificConfig. `whole` när inget annat följer efteråt, så att
-    /// tillägget om SBR i slutet kan läsas.
+    /// AudioSpecificConfig. `whole` when nothing else follows, so that the
+    /// extension about SBR at the end can be read.
     pub fn read(bits: &mut Bits, whole: bool) -> Result<Self, ConfigError> {
         let start = bits.position();
         let mut kind = read_type(bits);
@@ -208,7 +208,7 @@ impl Config {
             sbr = if bits.flag() { Sbr::Rate(read_rate(bits)?) } else { Sbr::Absent };
             ps = sbr != Sbr::Absent && bits.left() >= 12 && bits.take(11) == 0x548 && bits.flag();
         }
-        // Takten ut är den dubbla, eller densamma om bara ljudet lagas.
+        // The output rate is double, or the same if the audio is only repaired.
         if let Sbr::Rate(out) = sbr
             && out != rate
             && out != 2 * rate

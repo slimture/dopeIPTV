@@ -1,13 +1,13 @@
-//! Tabellerna i ITU-T H.264 (08/2021) som avkodningen behöver.
+//! The tables in ITU-T H.264 (08/2021) that decoding needs.
 //!
-//! Allt mellan märkena nedan är utläst med ett skript ur standardens text
-//! (tabell 8-16, 8-17, 9-4, 9-5, 9-7 till 9-10, 9-18 till 9-24 och 9-43
-//! till 9-45), inte avskrivet för hand. Tabell 9-12 till 9-17 är lästa
-//! för hand: skriptet jämförde dem mot texten, utom 9-14 som är trasig i
-//! textutdraget. Den har bara testerna mot FFmpeg som kontroll.
+//! Everything between the markers below is extracted with a script from the text of the standard
+//! (tables 8-16, 8-17, 9-4, 9-5, 9-7 to 9-10, 9-18 to 9-24 and 9-43
+//! to 9-45), not copied by hand. Tables 9-12 to 9-17 are read
+//! by hand: the script compared them with the text, except 9-14, which is broken in
+//! the text extract. That one has only the tests against FFmpeg as a check.
 
-// --- utläst ur standarden ---
-/// Kodord, TrailingOnes och TotalCoeff.
+// --- extracted from the standard ---
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_0: [(&str, u8, u8); 62] = [
     ("1", 0, 0), ("000101", 0, 1), ("01", 1, 1), ("00000111", 0, 2), ("000100", 1, 2), ("001", 2, 2),
     ("000000111", 0, 3), ("00000110", 1, 3), ("0000101", 2, 3), ("00011", 3, 3), ("0000000111", 0, 4),
@@ -27,7 +27,7 @@ pub const TOKEN_0: [(&str, u8, u8); 62] = [
     ("0000000000001000", 3, 16),
 ];
 
-/// Kodord, TrailingOnes och TotalCoeff.
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_2: [(&str, u8, u8); 62] = [
     ("11", 0, 0), ("001011", 0, 1), ("10", 1, 1), ("000111", 0, 2), ("00111", 1, 2), ("011", 2, 2),
     ("0000111", 0, 3), ("001010", 1, 3), ("001001", 2, 3), ("0101", 3, 3), ("00000111", 0, 4), ("000110", 1, 4),
@@ -45,7 +45,7 @@ pub const TOKEN_2: [(&str, u8, u8); 62] = [
     ("00000000000100", 3, 16),
 ];
 
-/// Kodord, TrailingOnes och TotalCoeff.
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_4: [(&str, u8, u8); 62] = [
     ("1111", 0, 0), ("001111", 0, 1), ("1110", 1, 1), ("001011", 0, 2), ("01111", 1, 2), ("1101", 2, 2),
     ("001000", 0, 3), ("01100", 1, 3), ("01110", 2, 3), ("1100", 3, 3), ("0001111", 0, 4), ("01010", 1, 4),
@@ -61,7 +61,7 @@ pub const TOKEN_4: [(&str, u8, u8); 62] = [
     ("0000000001", 0, 16), ("0000000100", 1, 16), ("0000000011", 2, 16), ("0000000010", 3, 16),
 ];
 
-/// Kodord, TrailingOnes och TotalCoeff.
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_8: [(&str, u8, u8); 62] = [
     ("000011", 0, 0), ("000000", 0, 1), ("000001", 1, 1), ("000100", 0, 2), ("000101", 1, 2), ("000110", 2, 2),
     ("001000", 0, 3), ("001001", 1, 3), ("001010", 2, 3), ("001011", 3, 3), ("001100", 0, 4), ("001101", 1, 4),
@@ -77,14 +77,14 @@ pub const TOKEN_8: [(&str, u8, u8); 62] = [
     ("111111", 3, 16),
 ];
 
-/// Kodord, TrailingOnes och TotalCoeff.
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_DC_420: [(&str, u8, u8); 14] = [
     ("01", 0, 0), ("000111", 0, 1), ("1", 1, 1), ("000100", 0, 2), ("000110", 1, 2), ("001", 2, 2),
     ("000011", 0, 3), ("0000011", 1, 3), ("0000010", 2, 3), ("000101", 3, 3), ("000010", 0, 4), ("00000011", 1, 4),
     ("00000010", 2, 4), ("0000000", 3, 4),
 ];
 
-/// Kodord, TrailingOnes och TotalCoeff.
+/// Codeword, TrailingOnes and TotalCoeff.
 pub const TOKEN_DC_422: [(&str, u8, u8); 30] = [
     ("1", 0, 0), ("0001111", 0, 1), ("01", 1, 1), ("0001110", 0, 2), ("0001101", 1, 2), ("001", 2, 2),
     ("000000111", 0, 3), ("0001100", 1, 3), ("0001011", 2, 3), ("00001", 3, 3), ("000000110", 0, 4),
@@ -94,7 +94,7 @@ pub const TOKEN_DC_422: [(&str, u8, u8); 30] = [
     ("0000000000111", 0, 8), ("000000000101", 1, 8), ("000000000100", 2, 8), ("00000000100", 3, 8),
 ];
 
-/// total_zeros för 4x4-block, tzVlcIndex 1 till 7 (tabell 9-7).
+/// total_zeros for 4x4 blocks, tzVlcIndex 1 to 7 (table 9-7).
 pub const TOTAL_ZEROS_1: [&[&str]; 7] = [
     &["1", "011", "010", "0011", "0010", "00011", "00010", "000011", "000010", "0000011", "0000010", "00000011", "00000010", "000000011", "000000010", "000000001"],
     &["111", "110", "101", "100", "011", "0101", "0100", "0011", "0010", "00011", "00010", "000011", "000010", "000001", "000000"],
@@ -105,7 +105,7 @@ pub const TOTAL_ZEROS_1: [&[&str]; 7] = [
     &["000001", "00001", "101", "100", "011", "11", "010", "0001", "001", "000000"],
 ];
 
-/// tzVlcIndex 8 till 15 (tabell 9-8).
+/// tzVlcIndex 8 to 15 (table 9-8).
 pub const TOTAL_ZEROS_8: [&[&str]; 8] = [
     &["000001", "0001", "00001", "011", "11", "10", "010", "001", "000000"],
     &["000001", "000000", "0001", "11", "10", "001", "01", "00001"],
@@ -117,14 +117,14 @@ pub const TOTAL_ZEROS_8: [&[&str]; 8] = [
     &["0", "1"],
 ];
 
-/// total_zeros för kromats DC i 4:2:0 (tabell 9-9 a).
+/// total_zeros for chroma DC in 4:2:0 (table 9-9 a).
 pub const TOTAL_ZEROS_DC_420: [&[&str]; 3] = [
     &["1", "01", "001", "000"],
     &["1", "01", "00"],
     &["1", "0"],
 ];
 
-/// total_zeros för kromats DC i 4:2:2 (tabell 9-9 b).
+/// total_zeros for chroma DC in 4:2:2 (table 9-9 b).
 pub const TOTAL_ZEROS_DC_422: [&[&str]; 7] = [
     &["1", "010", "011", "0010", "0011", "0001", "00001", "00000"],
     &["000", "01", "001", "100", "101", "110", "111"],
@@ -135,7 +135,7 @@ pub const TOTAL_ZEROS_DC_422: [&[&str]; 7] = [
     &["0", "1"],
 ];
 
-/// run_before för zerosLeft 1 till 6 och över 6 (tabell 9-10).
+/// run_before for zerosLeft 1 to 6 and above 6 (table 9-10).
 pub const RUN_BEFORE: [&[&str]; 7] = [
     &["1", "0"],
     &["1", "01", "00"],
@@ -146,35 +146,35 @@ pub const RUN_BEFORE: [&[&str]; 7] = [
     &["111", "110", "101", "100", "011", "010", "001", "0001", "00001", "000001", "0000001", "00000001", "000000001", "0000000001", "00000000001"],
 ];
 
-/// coded_block_pattern för codeNum: intra och inter (tabell 9-4 a).
+/// coded_block_pattern for codeNum: intra and inter (table 9-4 a).
 pub const CBP_CHROMA: [[u8; 48]; 2] = [
     [47, 31, 15, 0, 23, 27, 29, 30, 7, 11, 13, 14, 39, 43, 45, 46, 16, 3, 5, 10, 12, 19, 21, 26, 28, 35, 37, 42, 44, 1, 2, 4, 8, 17, 18, 20, 24, 6, 9, 22, 25, 32, 33, 34, 36, 40, 38, 41],
     [0, 16, 1, 2, 4, 8, 32, 3, 5, 10, 12, 15, 47, 7, 11, 13, 14, 6, 9, 31, 35, 37, 42, 44, 33, 34, 36, 40, 39, 43, 45, 46, 17, 18, 20, 24, 19, 21, 26, 28, 23, 27, 29, 30, 22, 25, 38, 41],
 ];
-/// Utan kroma (tabell 9-4 b).
+/// Without chroma (table 9-4 b).
 pub const CBP_LUMA: [[u8; 16]; 2] = [
     [15, 0, 7, 11, 13, 14, 3, 5, 10, 12, 1, 2, 4, 8, 6, 9],
     [0, 1, 2, 4, 8, 3, 5, 10, 12, 15, 7, 11, 13, 14, 6, 9],
 ];
 
-/// α′ och β′ för indexA och indexB (tabell 8-16).
+/// α′ and β′ for indexA and indexB (table 8-16).
 pub const ALPHA: [u8; 52] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 17, 20, 22, 25, 28, 32, 36, 40, 45, 50, 56, 63, 71, 80, 90, 101, 113, 127, 144, 162, 182, 203, 226, 255, 255];
 pub const BETA: [u8; 52] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18];
-/// t′C0 för bS 1, 2 och 3 (tabell 8-17).
+/// t′C0 for bS 1, 2 and 3 (table 8-17).
 pub const TC0: [[u8; 52]; 3] = [
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 6, 7, 8, 9, 10, 11, 13],
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 8, 8, 10, 11, 12, 13, 15, 17],
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 23, 25],
 ];
 
-/// ctxIdxInc för significant_coeff_flag i 8x8-block, helbild (tabell 9-43).
+/// ctxIdxInc for significant_coeff_flag in 8x8 blocks, frame (table 9-43).
 pub const SIG_8X8_FRAME: [u8; 63] = [0, 1, 2, 3, 4, 5, 5, 4, 4, 3, 3, 4, 4, 4, 5, 5, 4, 4, 4, 4, 3, 3, 6, 7, 7, 7, 8, 9, 10, 9, 8, 7, 7, 6, 11, 12, 13, 11, 6, 7, 8, 9, 14, 10, 9, 8, 6, 11, 12, 13, 11, 6, 9, 14, 10, 9, 11, 12, 13, 11, 14, 10, 12];
-/// ctxIdxInc för samma för fält (tabell 9-43).
+/// ctxIdxInc for the same for fields (table 9-43).
 pub const SIG_8X8_FIELD: [u8; 63] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 7, 7, 8, 4, 5, 6, 9, 10, 10, 8, 11, 12, 11, 9, 9, 10, 10, 8, 11, 12, 11, 9, 9, 10, 10, 8, 11, 12, 11, 9, 9, 10, 10, 8, 13, 13, 9, 9, 10, 10, 8, 13, 13, 9, 9, 10, 10, 14, 14, 14, 14, 14];
-/// ctxIdxInc för last_significant_coeff_flag i 8x8-block (tabell 9-43).
+/// ctxIdxInc for last_significant_coeff_flag in 8x8 blocks (table 9-43).
 pub const LAST_8X8: [u8; 63] = [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8];
 
-/// rangeTabLPS (tabell 9-44).
+/// rangeTabLPS (table 9-44).
 pub const RANGE_LPS: [[u8; 4]; 64] = [
     [128, 176, 208, 240], [128, 167, 197, 227], [128, 158, 187, 216], [123, 150, 178, 205], [116, 142, 169, 195], [111, 135, 160, 185], [105, 128, 152, 175], [100, 122, 144, 166],
     [95, 116, 137, 158], [90, 110, 130, 150], [85, 104, 123, 142], [81, 99, 117, 135], [77, 94, 111, 128], [73, 89, 105, 122], [69, 85, 100, 116], [66, 80, 95, 110],
@@ -185,11 +185,11 @@ pub const RANGE_LPS: [[u8; 4]; 64] = [
     [12, 14, 17, 20], [11, 14, 16, 19], [11, 13, 15, 18], [10, 12, 15, 17], [10, 12, 14, 16], [9, 11, 13, 15], [9, 11, 12, 14], [8, 10, 12, 14],
     [8, 9, 11, 13], [7, 9, 11, 12], [7, 9, 10, 12], [7, 8, 10, 11], [6, 8, 9, 11], [6, 7, 9, 10], [6, 7, 8, 9], [2, 2, 2, 2],
 ];
-/// transIdxLPS (tabell 9-45). transIdxMPS är nästa tillstånd, högst 62.
+/// transIdxLPS (table 9-45). transIdxMPS is the next state, at most 62.
 pub const NEXT_LPS: [u8; 64] = [0, 0, 1, 2, 2, 4, 4, 5, 6, 7, 8, 9, 9, 11, 11, 12, 13, 13, 15, 15, 16, 16, 18, 18, 19, 19, 21, 21, 22, 22, 23, 24, 24, 25, 26, 26, 27, 27, 28, 29, 29, 30, 30, 30, 31, 32, 32, 33, 33, 33, 34, 34, 35, 35, 35, 36, 36, 36, 37, 37, 37, 38, 38, 63];
 
-/// m och n för ctxIdx 0 till 459 (tabell 9-12 till 9-24): I-skivor, sedan
-/// cabac_init_idc 0, 1 och 2. (0, 0) där tabellen inte har något värde.
+/// m and n for ctxIdx 0 to 459 (tables 9-12 to 9-24): I slices, then
+/// cabac_init_idc 0, 1 and 2. (0, 0) where the table has no value.
 pub const CTX_INIT: [[(i8, i8); 460]; 4] = [
     [
         (20, -15), (2, 54), (3, 74), (20, -15), (2, 54), (3, 74), (-28, 127), (-23, 104), (-6, 53), (-1, 54),
@@ -379,16 +379,16 @@ pub const CTX_INIT: [[(i8, i8); 460]; 4] = [
         (20, 64),
     ],
 ];
-// --- slut på det utlästa ---
+// --- end of the extracted part ---
 
-/// Plats i blocket (rad * 4 + kolumn) för varje koefficient i sicksack
-/// och i fältordning (tabell 8-13).
+/// Position in the block (row * 4 + column) for each coefficient in zigzag
+/// and in field order (table 8-13).
 pub const SCAN_4X4: [[u8; 16]; 2] = [
     [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15],
     [0, 4, 1, 8, 12, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15],
 ];
 
-/// Samma för 8x8 (rad * 8 + kolumn), sicksack och fältordning (tabell 8-14).
+/// The same for 8x8 (row * 8 + column), zigzag and field order (table 8-14).
 pub const SCAN_8X8: [[u8; 64]; 2] = [
     [
         0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7,
@@ -402,7 +402,7 @@ pub const SCAN_8X8: [[u8; 64]; 2] = [
     ],
 ];
 
-/// normAdjust4x4 (8-315): för plats (0,0), (1,1) och övriga, per qP % 6.
+/// normAdjust4x4 (8-315): for positions (0,0), (1,1) and the others, per qP % 6.
 pub const NORM_4X4: [[u8; 3]; 6] = [[10, 16, 13], [11, 18, 14], [13, 20, 16], [14, 23, 18], [16, 25, 20], [18, 29, 23]];
 
 /// normAdjust8x8 (8-318), per qP % 6.
@@ -415,7 +415,7 @@ pub const NORM_8X8: [[u8; 6]; 6] = [
     [36, 32, 58, 34, 46, 43],
 ];
 
-/// Vilken kolumn i `NORM_4X4` som gäller för en plats i blocket (8-314).
+/// Which column in `NORM_4X4` applies to a position in the block (8-314).
 pub fn norm_4x4_class(row: usize, col: usize) -> usize {
     match (row % 2, col % 2) {
         (0, 0) => 0,
@@ -424,7 +424,7 @@ pub fn norm_4x4_class(row: usize, col: usize) -> usize {
     }
 }
 
-/// Vilken kolumn i `NORM_8X8` som gäller för en plats i blocket (8-317).
+/// Which column in `NORM_8X8` applies to a position in the block (8-317).
 pub fn norm_8x8_class(row: usize, col: usize) -> usize {
     match (row % 4, col % 4) {
         (0, 0) => 0,
@@ -436,10 +436,10 @@ pub fn norm_8x8_class(row: usize, col: usize) -> usize {
     }
 }
 
-/// QPC för qPI 30 till 51 (tabell 8-15). Under 30 är de lika.
+/// QPC for qPI 30 to 51 (table 8-15). Below 30 they are equal.
 const CHROMA_QP: [u8; 22] = [29, 30, 31, 32, 32, 33, 34, 34, 35, 35, 36, 36, 37, 37, 37, 38, 38, 38, 39, 39, 39, 39];
 
-/// QPC för ett qPI från -QpBdOffsetC till 51.
+/// QPC for a qPI from -QpBdOffsetC to 51.
 pub fn chroma_qp(qpi: i32) -> i32 {
     if qpi < 30 { qpi } else { i32::from(CHROMA_QP[(qpi.min(51) - 30) as usize]) }
 }
@@ -448,8 +448,8 @@ pub fn chroma_qp(qpi: i32) -> i32 {
 mod tests {
     use super::*;
 
-    /// Inget kodord får vara början på ett annat. Svaret är hur stor del
-    /// av kodrymden de tar tillsammans, i 65536-delar (Krafts olikhet).
+    /// No codeword may be the beginning of another. The answer is how large a part
+    /// of the code space they take together, in parts of 65536 (Kraft's inequality).
     fn check(codes: &[&str]) -> u32 {
         for (i, a) in codes.iter().enumerate() {
             assert!(!a.is_empty() && a.len() <= 16 && a.bytes().all(|c| c == b'0' || c == b'1'), "{a}");
@@ -462,9 +462,9 @@ mod tests {
 
     #[test]
     fn kodorden_krockar_inte() {
-        // Så mycket av kodrymden tar varje tabell. Det som fattas är
-        // kodord som standarden lämnar oanvända: en enda felskriven
-        // längd hade rubbat summan.
+        // This is how much of the code space each table takes. What is missing are
+        // codewords that the standard leaves unused: a single mistyped
+        // length would have upset the sum.
         let tokens: [(&[(&str, u8, u8)], u32); 6] = [
             (&TOKEN_0, 65534),
             (&TOKEN_2, 65528),
@@ -476,7 +476,7 @@ mod tests {
         for (table, space) in tokens {
             let codes: Vec<&str> = table.iter().map(|t| t.0).collect();
             assert_eq!(check(&codes), space);
-            // Varje par av TrailingOnes och TotalCoeff finns en gång.
+            // Every pair of TrailingOnes and TotalCoeff exists once.
             let mut pairs: Vec<(u8, u8)> = table.iter().map(|t| (t.1, t.2)).collect();
             pairs.sort();
             pairs.dedup();
@@ -494,8 +494,8 @@ mod tests {
 
     #[test]
     fn fast_langd_for_manga_koefficienter() {
-        // Kolumnen för nC från 8 är sex bitar: TotalCoeff - 1 och
-        // TrailingOnes, och 0000 11 för ett tomt block.
+        // The column for nC from 8 is six bits: TotalCoeff - 1 and
+        // TrailingOnes, and 0000 11 for an empty block.
         for &(code, ones, total) in &TOKEN_8 {
             let value = u8::from_str_radix(code, 2).unwrap();
             assert_eq!(code.len(), 6);
@@ -515,8 +515,8 @@ mod tests {
             seen.sort();
             assert!(seen.iter().enumerate().all(|(i, &v)| i == usize::from(v)));
         }
-        // Sicksack går längs diagonalerna: summan av rad och kolumn
-        // minskar aldrig med mer än den ökar tillbaka.
+        // Zigzag goes along the diagonals: the sum of row and column
+        // never decreases by more than it increases back.
         for (i, &at) in SCAN_8X8[0].iter().enumerate().skip(1) {
             let (row, col) = (i32::from(at / 8), i32::from(at % 8));
             let before = SCAN_8X8[0][i - 1];
@@ -532,8 +532,8 @@ mod tests {
 
     #[test]
     fn tillstanden_hanger_ihop() {
-        // Sannolikheten för det ovanliga utfallet sjunker med tillståndet,
-        // och intervallen växer med qCodIRangeIdx.
+        // The probability of the unlikely outcome falls with the state,
+        // and the intervals grow with qCodIRangeIdx.
         for state in 0..63 {
             for q in 0..4 {
                 assert!(RANGE_LPS[state][q] >= RANGE_LPS[state + 1][q]);
@@ -552,8 +552,8 @@ mod tests {
     #[test]
     fn startvarden_ger_giltiga_tillstand() {
         // preCtxState = Clip3(1, 126, ((m * Clip3(0, 51, SliceQPY)) >> 4) + n)
-        // ska gå att räkna för alla, och I-skivor har inga värden för
-        // det som bara finns i P och B.
+        // must be computable for all, and I slices have no values for
+        // what only exists in P and B.
         assert!(CTX_INIT[0][11..60].iter().all(|&v| v == (0, 0)));
         assert!((1..4).all(|k| CTX_INIT[k][11..60].iter().any(|&v| v != (0, 0))));
         assert_eq!(CTX_INIT[1][70], (0, 45));

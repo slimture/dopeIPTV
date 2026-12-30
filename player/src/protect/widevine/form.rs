@@ -1,6 +1,6 @@
-//! Hur systemets avkodare vill ha strömmen: namnet på formatet, det som ska vara känt före
-//! första provet (`csd-0` och vidare), och startkoder i stället för längder i H.264 och HEVC.
-//! Efter Androids beskrivning av MediaCodec, ISO/IEC 14496-15 och för Opus RFC 7845.
+//! How the system's decoder wants the stream: the name of the format, what must be known before
+//! the first sample (`csd-0` and on), and start codes instead of lengths in H.264 and HEVC.
+//! After Android's description of MediaCodec, ISO/IEC 14496-15 and for Opus RFC 7845.
 use crate::demux::{AudioInfo, Codec, VideoInfo};
 use crate::video::{h264, hevc};
 use std::ffi::CStr;
@@ -10,18 +10,18 @@ pub struct Form {
     pub mime: &'static CStr,
     pub numbers: Vec<(&'static CStr, i32)>,
     pub private: Vec<Vec<u8>>,
-    /// Så många byte tar varje längd. Noll när det inte är NAL-enheter.
+    /// Each length takes this many bytes. Zero when it is not NAL units.
     pub nal: usize,
-    /// Den synliga bilden, och bildens form. Noll för ljud.
+    /// The visible picture, and the shape of the picture. Zero for sound.
     pub size: (usize, usize),
     pub aspect: (u32, u32),
 }
 
 const CODE: [u8; 4] = [0, 0, 0, 1];
-/// Så stort får ett låst prov minst bli.
+/// Room for an encrypted sample is at least this large.
 const LEAST: usize = 1 << 20;
 
-/// Listor av NAL-enheter där varje har sin längd i två byte.
+/// Lists of NAL units where each has its length in two bytes.
 fn sets(data: &mut &[u8], count: usize) -> Option<Vec<Vec<u8>>> {
     (0..count).map(|_| {
         let (size, rest) = data.split_first_chunk()?;
@@ -45,7 +45,7 @@ fn avc(private: &[u8]) -> Option<Head> {
     let pps = sets(&mut rest, usize::from(count))?;
     let seen = sps.first().and_then(|nal| h264::sps::Sps::parse(nal).ok());
     let seen = seen.map(|s| { let (_, _, w, h) = s.visible(); ((w, h), s.vui.map_or((0, 0), |v| v.sar)) });
-    // Utan parametrar här (avc3) ligger de i strömmen.
+    // Without parameters here (avc3) they are in the stream.
     let private = [&sps, &pps].into_iter().filter(|s| !s.is_empty()).map(|s| coded(s)).collect();
     Some((nal, private, seen))
 }
@@ -67,19 +67,19 @@ fn hvc(private: &[u8]) -> Option<Head> {
     Some((nal, if all.is_empty() { Vec::new() } else { vec![coded(&all)] }, seen))
 }
 
-/// Bilden, eller varför den inte går.
+/// The picture, or why it does not work.
 pub fn video(codec: Codec, private: &[u8], info: Option<VideoInfo>) -> Result<Form, String> {
-    let broken = || "beskrivningen av bilden är trasig".to_owned();
+    let broken = || "the description of the picture is broken".to_owned();
     let (mime, (nal, private, seen)) = match codec {
         Codec::H264 => (c"video/avc", avc(private).ok_or_else(broken)?),
         Codec::Hevc => (c"video/hevc", hvc(private).ok_or_else(broken)?),
         Codec::Av1 => (c"video/av01", (0, Some(private.to_vec()).filter(|p| !p.is_empty()).into_iter().collect(), None)),
         Codec::Vp9 => (c"video/x-vnd.on2.vp9", (0, Vec::new(), None)),
-        _ => return Err(format!("låst bild i {codec:?} stöds inte")),
+        _ => return Err(format!("locked picture in {codec:?} is not supported")),
     };
     let size = seen.map(|s| s.0).or(info.map(|i| (i.width, i.height))).filter(|&(w, h)| w > 0 && h > 0 && w <= 16384 && h <= 16384);
-    let (width, height) = size.ok_or("bildens storlek är okänd")?;
-    // Filens form går före strömmens, som i resten av spelaren.
+    let (width, height) = size.ok_or("the size of the picture is unknown")?;
+    // The shape from the file goes before that of the stream, as in the rest of the player.
     let filed = info.filter(|i| i.width > 0 && i.height > 0 && i.display != (i.width, i.height));
     let aspect = match (filed, seen.map(|s| s.1).filter(|s| s.0 > 0 && s.1 > 0)) {
         (Some(info), _) => info.display,
@@ -91,14 +91,14 @@ pub fn video(codec: Codec, private: &[u8], info: Option<VideoInfo>) -> Result<Fo
         (c"width", width as i32),
         (c"height", height as i32),
         (c"max-input-size", most),
-        // Realtid, och vi väljer själva vilka bilder som hoppas över.
+        // Real time, and we choose ourselves which pictures are skipped.
         (c"priority", 0),
         (c"allow-frame-drop", 0),
     ];
     Ok(Form { mime, numbers, private, nal, size: (width as usize, height as usize), aspect })
 }
 
-/// Ljudet, eller varför det inte går.
+/// The sound, or why it does not work.
 pub fn audio(codec: Codec, private: &[u8], info: Option<AudioInfo>) -> Result<Form, String> {
     let nanos = |n: u64| n.to_ne_bytes().to_vec();
     let (mime, private) = match codec {
@@ -109,15 +109,15 @@ pub fn audio(codec: Codec, private: &[u8], info: Option<AudioInfo>) -> Result<Fo
             let skip = u64::from(u16::from_le_bytes([private[10], private[11]])) * 1_000_000_000 / 48_000;
             (c"audio/opus", vec![private.to_vec(), nanos(skip), nanos(80_000_000)])
         }
-        _ => return Err(format!("låst ljud i {codec:?} stöds inte")),
+        _ => return Err(format!("locked sound in {codec:?} is not supported")),
     };
     let info = info.filter(|i| i.rate > 0 && i.channels > 0).unwrap_or(AudioInfo { rate: 48_000, channels: 2, bits: 0 });
     let numbers = vec![(c"sample-rate", info.rate as i32), (c"channel-count", info.channels as i32), (c"max-input-size", 64 << 10)];
     Ok(Form { mime, numbers, private, nal: 0, size: (0, 0), aspect: (0, 0) })
 }
 
-/// Provet så som avkodaren vill ha det, och vad i det som är öppet och låst. `None` när det är
-/// trasigt, eller när en längd ligger i det låsta så att den inte går att läsa.
+/// The sample the way the decoder wants it, and what in it is clear and encrypted. `None` when it is
+/// broken, or when a length lies in the encrypted part so that it cannot be read.
 pub fn sample(mut data: Vec<u8>, parts: &[(u32, u32)], nal: usize) -> Option<(Vec<u8>, Vec<(usize, usize)>)> {
     let mut all: Vec<(usize, usize)> = Vec::with_capacity(parts.len());
     for &(open, locked) in parts {
@@ -132,7 +132,7 @@ pub fn sample(mut data: Vec<u8>, parts: &[(u32, u32)], nal: usize) -> Option<(Ve
     if nal == 0 {
         return Some((data, all));
     }
-    // Där enheterna börjar, och hur långt den här delen räcker.
+    // Where the units start, and how far this part reaches.
     let (mut at, mut part, mut from) = (0, 0, 0);
     let mut starts = Vec::new();
     while at < data.len() {
@@ -172,14 +172,14 @@ mod tests {
         let data = [&[0, 0, 0, 5, 1, 2, 3, 4, 5][..], &[0, 0, 0, 3, 7, 8, 9]].concat();
         let (out, parts) = sample(data, &[(6, 3), (5, 2)], 4).unwrap();
         assert_eq!((out, parts), (vec![0, 0, 0, 1, 1, 2, 3, 4, 5, 0, 0, 0, 1, 7, 8, 9], vec![(6, 3), (5, 2)]));
-        // Korta längder gör den öppna delen längre.
+        // Short lengths make the clear part longer.
         let data = vec![0, 5, 1, 2, 3, 4, 5, 0, 3, 7, 8, 9];
         let (out, parts) = sample(data, &[(3, 0), (0, 4), (3, 2)], 2).unwrap();
         assert_eq!((out, parts), (vec![0, 0, 0, 1, 1, 2, 3, 4, 5, 0, 0, 0, 1, 7, 8, 9], vec![(5, 4), (5, 2)]));
-        // Två enheter i samma öppna del.
+        // Two units in the same clear part.
         let (out, parts) = sample(vec![1, 9, 2, 8, 7], &[(4, 1)], 1).unwrap();
         assert_eq!((out, parts), (vec![0, 0, 0, 1, 9, 0, 0, 0, 1, 8, 7], vec![(10, 1)]));
-        // Längden är låst, delarna räcker inte, och enheten är längre än provet.
+        // The length is encrypted, the parts are not enough, and the unit is longer than the sample.
         assert_eq!(sample(vec![0, 0, 0, 1, 5], &[(0, 5)], 4), None);
         assert_eq!(sample(vec![0, 0, 0, 1, 5], &[(4, 0)], 4), None);
         assert_eq!(sample(vec![0, 0, 0, 9, 5], &[(5, 0)], 4), None);

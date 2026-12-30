@@ -1,5 +1,5 @@
-//! DTS, skriven från ETSI TS 102 114: kärnan, och tilläggen för fler kanaler,
-//! bättre ljud, dubbla takten och förlustfritt.
+//! DTS, written from ETSI TS 102 114: the core, and the extensions for more channels,
+//! better audio, double the rate and lossless.
 mod core;
 mod extensions;
 mod filter;
@@ -17,7 +17,7 @@ use filter::{Bass, Shared, Synthesis};
 use split::Splitter;
 use std::f32::consts::FRAC_1_SQRT_2;
 
-/// Banden räknas i heltal om 24 bitar.
+/// The bands are computed in 24-bit integers.
 const SCALE: f32 = 1.0 / (1 << 23) as f32;
 
 const SYNC: u32 = 0x7ffe_8001;
@@ -25,15 +25,15 @@ const EXTRA_CENTER: u32 = 0x5a5a_5a5a;
 const EXTRA_CHANNELS: u32 = 0x4700_4a03;
 const DOUBLE_RATE: u32 = 0x1d95_f262;
 
-/// Bilaga B. Med summan själv sist blir svaret noll.
+/// Annex B. With the sum itself last the answer is zero.
 fn crc(data: &[u8]) -> u16 {
     data.iter().fold(0xffff, |crc, &byte| {
         (0..8).fold(crc ^ u16::from(byte) << 8, |crc, _| crc << 1 ^ if crc >> 15 != 0 { 0x1021 } else { 0 })
     })
 }
 
-/// Kanalernas platser är bitar i tabell 6-22. Det som saknas i en vanlig
-/// högtalaruppställning får den närmaste platsen.
+/// The places of the channels are bits in table 6-22. What does not exist in an ordinary
+/// speaker layout gets the nearest place.
 fn speaker(place: u32) -> Speaker {
     match place {
         0 => FrontCenter,
@@ -50,7 +50,7 @@ fn speaker(place: u32) -> Speaker {
     }
 }
 
-/// Kärnans kanaler i den ordning de sänds, som platser (tabell 5-4).
+/// The core's channels in the order they are sent, as places (table 5-4).
 fn arrangement(code: u32) -> Option<&'static [u32]> {
     Some(match code {
         0 => &[0],
@@ -77,51 +77,51 @@ impl Channel {
     }
 }
 
-/// Kanaler som är kodade tillsammans: kärnan, eller ett tillägg med fler.
+/// Channels that are coded together: the core, or an extension with more.
 struct Group {
     places: Vec<u32>,
-    /// Inget om gruppen är trasig.
+    /// Nothing if the group is broken.
     parts: Option<Vec<Part>>,
-    /// Styrkorna i finare steg.
+    /// The strengths in finer steps.
     fine: Vec<bool>,
-    /// Det som ska läggas till banden.
+    /// What is to be added to the bands.
     added: Vec<Vec<[f32; BANDS]>>,
     active: Vec<usize>,
-    /// De aktiva banden i X96, om de finns.
+    /// The active bands in X96, if they exist.
     wide: Option<Vec<usize>>,
     mix: Mix,
 }
 
-/// Hur en grupp är inblandad i de tidigare.
+/// How a group is mixed into the earlier ones.
 #[derive(Default)]
 struct Mix {
-    /// Det omvända mot hur mycket de tidigare sänktes.
+    /// The inverse of how much the earlier ones were lowered.
     raise: f32,
-    /// Kanal i gruppen, plats bland de tidigare och andel.
+    /// Channel in the group, place among the earlier ones and share.
     parts: Vec<(usize, u32, f32)>,
 }
 
-/// Ljud per plats, som heltal om 24 bitar men med decimaler.
+/// Audio per place, as 24-bit integers but with decimals.
 type Planes = Vec<(u32, Vec<f32>)>;
 
 pub struct Decoder {
     input: Splitter,
-    /// Var den senaste ramen började.
+    /// Where the latest frame started.
     pub position: u64,
-    /// Förra ramen hade en tilläggsström.
+    /// The previous frame had an extension stream.
     extended: bool,
     shared: Shared,
     groups: Vec<Vec<Channel>>,
     bass: Bass,
     noise: u32,
     lossless: lossless::Buffer,
-    /// Förlustfritt ljud har dubbla kärnans takt.
+    /// Lossless audio has double the core's rate.
     double: bool,
     feeds: bool,
-    /// Takt, prov och kanaler i den förra ramen, för tystnad när en går sönder.
+    /// Rate, samples and channels in the previous frame, for silence when one breaks.
     last: Option<(Format, usize)>,
     speakers: Vec<Speaker>,
-    /// Så många decibel under fullt ligger talet, i den senaste ramen med kärna.
+    /// Speech is this many decibels below full scale, in the latest frame with a core.
     pub dialogue: Option<u8>,
     pub damaged: u64,
 }
@@ -171,7 +171,7 @@ impl Decoder {
         self.bass = Bass::new();
     }
 
-    /// Nästa ram, alla kanaler omlott.
+    /// The next frame, all channels interleaved.
     pub fn next_frame(&mut self, end: bool) -> Option<Result<(Format, Vec<f32>), String>> {
         loop {
             let unit = self.input.next(end)?;
@@ -183,13 +183,13 @@ impl Decoder {
         }
     }
 
-    /// Inget svar om ramen inte har något ljud ännu.
+    /// No answer if the frame has no audio yet.
     fn frame(&mut self, core: Option<(Header, Vec<u8>)>, more: &[u8]) -> Option<Result<(Format, Vec<f32>), String>> {
         let found = if more.is_empty() { None } else { substream::parts(more) };
         let broken = !more.is_empty() && found.is_none();
         let found = found.unwrap_or_default();
         self.feeds = found.speakers.unwrap_or(self.feeds);
-        // Kärnan kan också ligga i tilläggsströmmen, med ett annat märke.
+        // The core can also be in the extension stream, with another mark.
         let core = core.or_else(|| {
             let data = [&SYNC.to_be_bytes(), found.core?.get(4..)?].concat();
             Some((Header::read(&mut Bits::new(&data))?, data))
@@ -208,7 +208,7 @@ impl Decoder {
         if let Some((header, data)) = &core {
             let Some(places) = arrangement(header.arrangement) else {
                 self.silence();
-                return Some(Err(format!("DTS med kanaluppställning {} stöds inte", header.arrangement)));
+                return Some(Err(format!("DTS with channel layout {} is not supported", header.arrangement)));
             };
             if let Some(lossless) = &lossless {
                 self.double = lossless.rate == 2 * header.rate;
@@ -230,7 +230,7 @@ impl Decoder {
         if let Some(lossless) = lossless.filter(|l| core.is_none() || l.rate == rate) {
             rate = lossless.rate;
             let (joined, complete) = lossless.join(|place| {
-                // Bakre och sido är samma kanaler i kärnan.
+                // Back and side are the same channels in the core.
                 let near = |p: u32| planes.iter().find(|c| c.0 == p).map(|c| c.1.clone());
                 near(place).or_else(|| match place {
                     9 | 10 => near(place - 6),
@@ -239,7 +239,7 @@ impl Decoder {
                     _ => None,
                 })
             });
-            // Utan kärnan är det som saknades i den bara brus.
+            // Without the core, what it lacked is just noise.
             if complete || planes.is_empty() {
                 damaged |= !complete;
                 planes = joined;
@@ -248,7 +248,7 @@ impl Decoder {
         self.damaged += u64::from(damaged);
         if planes.is_empty() {
             if found.small {
-                return Some(Err("DTS Express stöds inte".into()));
+                return Some(Err("DTS Express is not supported".into()));
             }
             let (format, length) = self.last.filter(|_| damaged)?;
             return Some(Ok((format, vec![0.0; length * format.channels])));
@@ -273,8 +273,8 @@ impl Decoder {
         group
     }
 
-    /// Inget svar betyder att huvudet är trasigt. Går underramarna sönder blir
-    /// resten av ramen tyst.
+    /// No answer means that the header is broken. If the subframes break the
+    /// rest of the frame is silent.
     fn core(
         &mut self, header: &Header, places: &[u32], data: &[u8], found: &substream::Parts, plain: bool,
         damaged: &mut bool,
@@ -297,8 +297,8 @@ impl Decoder {
         }
         self.groups.truncate(groups.len());
         if plain {
-            // Det förlustfria lägger till det som saknades i kärnan som den är,
-            // utan X96, och tar själv isär det som är hopblandat.
+            // The lossless part adds what was missing in the core as it is,
+            // without X96, and itself separates what is mixed together.
             for group in &mut groups {
                 group.wide = None;
                 group.mix = Mix { raise: 1.0, parts: Vec::new() };
@@ -354,7 +354,7 @@ impl Decoder {
             bass.list.resize(header.slots * header.bass / 4, 0.0);
             bass.list.iter().for_each(|&v| self.bass.run(&self.shared, v, 128 / header.bass, plain && header.bass == 2, &mut plane));
             plane.resize(header.slots * BANDS, 0.0);
-            // Den finns i kärnan, och sänks som allt annat där.
+            // It is in the core, and is lowered like everything else there.
             let raise: f32 = groups.iter().map(|g| g.mix.raise).product();
             plane.iter_mut().for_each(|v| *v *= raise);
             planes.push((5, if double { self.bass.double(&plane) } else { plane }));
@@ -362,7 +362,8 @@ impl Decoder {
         Some(planes)
     }
 
-    /// Allt som gör kärnan bättre, i kärnans egen ram från `from` och i tilläggsströmmen.
+    /// Everything that makes the core better, in the core's own frame from `from` and in the extension
+    /// stream.
     fn extensions(
         &mut self, header: &Header, data: &[u8], from: usize, found: &substream::Parts, groups: &mut Vec<Group>,
     ) -> Option<()> {
@@ -409,7 +410,7 @@ impl Decoder {
                 let mut mix = Mix { raise: 1.0, parts: Vec::new() };
                 if bits.flag() {
                     let embedded = bits.flag();
-                    // Samma tabell som i XLL, men bara var fjärde styrka.
+                    // The same table as in XLL, but only every fourth strength.
                     let fine = |code: u32| (code << 2 & 0x100) | (4 * (code & 0x3f)).saturating_sub(3);
                     let raise = lossless::raise(fine(bits.take(6) | 0x40))?;
                     let maps: Vec<u32> = (0..channels).map(|_| bits.take(mask)).collect();
@@ -508,7 +509,7 @@ impl Decoder {
         &mut self, bits: &mut Bits, header: &Header, revision: u32, substream: bool, groups: &mut [Group], number: usize,
     ) -> Option<()> {
         let Some(parts) = groups[number].parts.as_ref().filter(|_| revision < 9) else { return Some(()) };
-        // Alla tidigare grupper har X96 om den här har det.
+        // All earlier groups have X96 if this one does.
         let before: Vec<usize> = groups[..number].iter().filter_map(|g| g.wide.clone()).flatten().collect();
         let mut channels: Vec<&mut Channel> = self.groups[..=number].iter_mut().flatten().collect();
         if before.len() + groups[number].places.len() != channels.len() {
@@ -531,7 +532,7 @@ impl Group {
     }
 }
 
-/// Från summa och skillnad till vänster och höger.
+/// From sum and difference to left and right.
 fn apart<const N: usize>(bands: &mut [[f32; N]], pairs: [Option<(usize, usize)>; 2]) {
     for (a, b) in pairs.into_iter().flatten() {
         for n in 0..N {
@@ -548,8 +549,8 @@ fn give(channels: &mut [Channel], bands: impl IntoIterator<Item = Bands>) {
     channels.iter_mut().zip(bands).for_each(|(c, b)| c.bands = b);
 }
 
-/// Huvudet till fler kanaler (6.5.2): dess längd, bitar i en mask, kärnans platser
-/// och storleken på varje grupp.
+/// The header for more channels (6.5.2): its length, bits in a mask, the core's places
+/// and the size of each group.
 fn channels_header(data: &[u8]) -> Option<(usize, u32, u32, Vec<usize>)> {
     let mut bits = Bits::new(data);
     let sync = bits.take(32);

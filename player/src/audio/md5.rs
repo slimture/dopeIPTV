@@ -1,4 +1,4 @@
-//! Summan som FLAC har över allt ljud (RFC 1321).
+//! The sum that FLAC has over all audio (RFC 1321).
 
 pub struct Md5 {
     state: [u32; 4],

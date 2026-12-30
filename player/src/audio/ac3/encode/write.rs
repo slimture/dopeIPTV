@@ -1,5 +1,5 @@
-//! Fälten i en ram, i den ordning som standarden har dem: 4.3 för AC-3 och E.1.2 för
-//! E-AC-3. Värdena skrivs sist i varje block.
+//! The fields in a frame, in the order the standard has them: 4.3 for AC-3 and E.1.2 for
+//! E-AC-3. The values are written last in each block.
 use super::super::header::{KBPS, crc};
 use super::super::tables::FRAME_STRATEGY;
 use super::couple::{Coupling, joined, pairs};
@@ -7,7 +7,7 @@ use super::envelope::Envelope;
 use super::values::Block;
 use super::{BLOCKS, CPL, LFE, Shape};
 
-/// De viktigaste bitarna först.
+/// The most significant bits first.
 #[derive(Default)]
 pub struct Writer {
     data: Vec<u8>,
@@ -16,7 +16,7 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     pub fn put(&mut self, value: u32, count: u32) {
         self.hold = self.hold << count | u64::from(value);
         self.held += count;
@@ -41,11 +41,11 @@ impl Writer {
     }
 }
 
-/// Allt om en ram utom värdena.
+/// Everything about a frame except the values.
 pub struct Frame<'a> {
     pub shape: Shape,
     pub enhanced: bool,
-    /// I byte, och koden för den i AC-3.
+    /// In bytes, and the code for it in AC-3.
     pub size: usize,
     pub size_code: usize,
     pub rate_code: usize,
@@ -53,20 +53,20 @@ pub struct Frame<'a> {
     pub short: [[bool; BLOCKS]; 5],
     pub dither: [[bool; BLOCKS]; 5],
     pub coupling: Option<&'a Coupling>,
-    /// Så långt den högsta tonen når, som strömmen säger det.
+    /// The highest tone reaches this far, as the stream states it.
     pub width: usize,
     pub rematrix: [bool; 4],
     pub envelopes: [Envelope; 7],
     pub model: [u8; 5],
     pub fast_gain: u8,
     pub leak: (u8, u8),
-    /// Mellan 0 och 1023.
+    /// Between 0 and 1023.
     pub snr: usize,
-    /// Så många byte i varje block är bara utfyllnad.
+    /// This many bytes in each block are only padding.
     pub fill: [usize; BLOCKS],
 }
 
-/// Hastigheterna som AC-3 kan ha, i bitar per sekund.
+/// The bit rates that AC-3 can have, in bits per second.
 pub fn nearest(bitrate: u32) -> (usize, u32) {
     let (n, kbps) = KBPS.iter().enumerate().min_by_key(|(_, k)| (*k * 1000).abs_diff(bitrate)).unwrap_or((0, &32));
     (2 * n, kbps * 1000)
@@ -77,7 +77,7 @@ impl Frame<'_> {
         self.shape.full
     }
 
-    /// Kopplingskanalen, de vanliga och basen: ordningen för nästan alla fält.
+    /// The coupling channel, the ordinary ones and the bass: the order for almost all fields.
     fn active(&self) -> impl Iterator<Item = usize> {
         self.coupling.map(|_| CPL).into_iter().chain(0..self.full()).chain(self.shape.lfe.then_some(LFE))
     }
@@ -86,7 +86,7 @@ impl Frame<'_> {
         self.coupling.is_some_and(|k| c < 5 && k.members[c])
     }
 
-    /// Hela ramen, och var varje block slutade. Utan värden blir det bara resten.
+    /// The whole frame, and where each block ended. Without values only the rest is written.
     pub fn write(&self, values: Option<&[Block]>) -> (Vec<u8>, [usize; BLOCKS]) {
         let mut w = Writer::default();
         w.put(0x0b77, 16);
@@ -112,7 +112,7 @@ impl Frame<'_> {
         w.put(8, 5);
         w.put(0, 3);
         w.put(mode.into(), 3);
-        // Mitten och sidorna 3 dB svagare i stereo.
+        // Center and sides 3 dB weaker in stereo.
         if mode & 1 == 1 && mode != 1 {
             w.put(0, 2);
         }
@@ -124,7 +124,7 @@ impl Frame<'_> {
         }
         w.flag(self.shape.lfe);
         w.put(self.dialogue.into(), 5);
-        // Inget av komprimering, språk och rum, men originalet.
+        // Nothing about compression, language and room, but the original.
         w.put(0b00001, 5);
         w.put(0, 3);
     }
@@ -141,7 +141,7 @@ impl Frame<'_> {
         w.put(16, 5);
         w.put(self.dialogue.into(), 5);
         w.flag(false);
-        // Samma nivåer i stereo som i AC-3. Annars gäller andra.
+        // The same levels in stereo as in AC-3. Otherwise others apply.
         w.flag(mode > 2);
         if mode > 2 {
             w.put(0, 2);
@@ -157,7 +157,7 @@ impl Frame<'_> {
             w.put(0, 2 + 2 + 1);
         }
         w.put(0, 2);
-        // audfrm: strategier för varje block, en kvalitet för hela ramen.
+        // audfrm: strategies for each block, one quality for the whole frame.
         w.put(0b10, 2);
         w.put(0, 2);
         w.flag(false);
@@ -177,7 +177,7 @@ impl Frame<'_> {
         if self.shape.lfe {
             (0..BLOCKS).for_each(|block| w.put(self.strategy(LFE, block).into(), 1));
         }
-        // Den strategi som ligger närmast, för den som gör om till AC-3.
+        // The strategy that is closest, for anyone converting to AC-3.
         for c in 0..self.full() {
             let same = |row: &[u8; BLOCKS]| (0..BLOCKS).all(|b| (row[b] > 0) == (self.strategy(c, b) > 0));
             w.put(FRAME_STRATEGY.iter().position(same).unwrap_or(0) as u32, 5);
@@ -196,7 +196,7 @@ impl Frame<'_> {
         (0..full).for_each(|c| w.flag(self.dither[c][block]));
         w.flag(false);
         if self.enhanced {
-            // Ingen spektral utökning.
+            // No spectral extension.
             w.flag(false);
         }
         self.write_coupling(w, block);
@@ -238,7 +238,7 @@ impl Frame<'_> {
                 }
             }
         } else {
-            // Utan besked gäller standardens eget värde igen.
+            // Unless stated, the standard's own value applies again.
             w.flag(true);
             self.active().for_each(|_| w.put(self.fast_gain.into(), 3));
             w.flag(false);
@@ -309,19 +309,19 @@ impl Frame<'_> {
     }
 }
 
-/// Bitar sist i ramen: ingen extra data, en bit att vända, och kontrollsumman.
+/// Bits last in the frame: no extra data, one bit to flip, and the checksum.
 pub const TAIL: usize = 18;
 
-/// Så många byte täcker den första kontrollsumman i AC-3 (6.10.1).
+/// The first checksum in AC-3 covers this many bytes (6.10.1).
 pub fn front(size: usize) -> usize {
     let words = size / 2;
     2 * ((words >> 1) + (words >> 3))
 }
 
-/// Skriver kontrollsummorna.
+/// Writes the checksums.
 fn seal(data: &mut [u8], enhanced: bool) {
     if !enhanced {
-        // Den första ligger före det den täcker, så den räknas baklänges.
+        // The first one is before what it covers, so it is computed backwards.
         let end = front(data.len());
         let mut sum = u32::from(crc(&data[4..end]));
         for _ in 0..16 + 8 * (end - 4) {
@@ -332,7 +332,7 @@ fn seal(data: &mut [u8], enhanced: bool) {
     let end = data.len() - 2;
     let mut sum = crc(&data[2..end]);
     if sum == 0x0b77 {
-        // Den får inte se ut som början på nästa ram.
+        // It must not look like the start of the next frame.
         data[end - 1] ^= 1;
         sum = crc(&data[2..end]);
     }

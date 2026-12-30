@@ -1,4 +1,4 @@
-//! Ljud som görs om, WAV och VTT, flera delar i rad, och det som går till programmet.
+//! Sound that is transcoded, WAV and VTT, several parts in a row, and what goes to the program.
 use super::cenc::{BITS, KEY, KID, lock, repair};
 use super::common::{Temp, ffmpeg, ffprobe, library};
 use super::format::clean;
@@ -40,14 +40,14 @@ pub fn flow(name: &str, inputs: Vec<Source>, keys: Keys, options: Options) -> (V
 }
 
 pub fn mono(path: &str, rate: u32) -> Vec<f32> {
-    // Som en spelare: ljudet där tiderna säger, räknat från noll.
+    // Like a player: the sound where the times say, counted from zero.
     let filter = format!("aresample={rate}:async=1:first_pts=0,aformat=channel_layouts=stereo,pan=mono|c0=0.5*c0+0.5*c1");
     let raw = ffmpeg(&["-copyts", "-i", path, "-map", "0:a:0", "-af", &filter, "-f", "f32le"], &[]);
     raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
 }
 
-/// Så många prov senare än i `a` ligger samma ljud i `b`, och hur likt det är.
-/// Letar så långt åt var håll från `near`.
+/// This many samples later than in `a` the same sound is in `b`, and how similar it is.
+/// Searches this far in each direction from `near`.
 fn apart(a: &[f32], b: &[f32], near: i64, most: i64) -> (i64, f64) {
     let (from, count) = (a.len() as i64 / 3, 16_000);
     let like = |by: i64| {
@@ -79,13 +79,13 @@ fn ljud_som_blir_aac() {
                 clean(codec, &to.0);
                 let sound = ffprobe(&["-select_streams", "a", "-show_entries", "stream=codec_name,profile,channels,sample_rate"], &to.0);
                 assert_eq!((&sound[0]["codec_name"][..], &sound[0]["channels"][..]), ("aac", "2"), "{codec}");
-                // Bilden börjar där den ska mot ljudet.
+                // The video starts where it should relative to the sound.
                 let begins = |path: &str| lines(path).iter().find(|l| l.codec == "h264").unwrap().pieces[0].pts.unwrap();
                 let moved = (begins(&to.0) - begins(&from.0)) as f64 / 90_000.0;
                 let (by, like) = apart(&mono(&from.0, 48_000), &mono(&to.0, 48_000), (moved * 48_000.0) as i64, 2000);
                 let off = by as f64 / 48.0 - moved * 1000.0;
                 println!("{codec} till {end}: {off:.2} ms fel, likhet {like:.4}, {} Hz", sound[0]["sample_rate"]);
-                // Opus delas inte i matroska, och FFmpegs egna kodare kan ligga någon ms fel.
+                // Opus is not split in matroska, and FFmpeg's own encoders can be a few ms off.
                 assert!(like > 0.9 && off.abs() < 3.0, "{codec}");
                 assert_eq!(pictures(&from.0), pictures(&to.0), "{codec}");
             });
@@ -93,11 +93,11 @@ fn ljud_som_blir_aac() {
     });
 }
 
-/// DTS, TrueHD och annat till AC-3 och E-AC-3: 5.1 förblir 5.1, varje kanal på sin plats
-/// och lika stark, och ljudet ligger rätt mot bilden.
+/// DTS, TrueHD and others to AC-3 and E-AC-3: 5.1 stays 5.1, each channel in its place
+/// and equally loud, and the sound is right relative to the video.
 #[test]
 fn ljud_som_blir_dolby() {
-    // En ton i varje kanal, i WAV-ordning, och en som stiger och visar tiden.
+    // A tone in each channel, in WAV order, and one that rises and shows the time.
     let hertz = [500, 800, 1100, 60, 1400, 1700];
     std::thread::scope(|scope| {
         for (n, (codec, channels, extra)) in [
@@ -119,7 +119,7 @@ fn ljud_som_blir_dolby() {
                     assert!(status.omitted.is_empty() && (status.seconds - 6.0).abs() < 0.1, "{what}: {status:?}");
                     clean(&what, &to.0);
                     let told = &ffprobe(&["-select_streams", "a", "-show_entries", "stream=codec_name,channels,sample_rate,bit_rate"], &to.0)[0];
-                    // AC-3 är redan bra nog, också när E-AC-3 önskas.
+                    // AC-3 is already good enough, also when E-AC-3 is wanted.
                     let (wanted, count) = (if codec == "ac3" { "ac3" } else { wanted }, if channels == 6 { 6 } else { 2 });
                     assert_eq!((&told["codec_name"][..], &told["channels"][..]), (wanted, &count.to_string()[..]), "{what}");
                     let rate: usize = told["sample_rate"].parse().unwrap();
@@ -133,7 +133,7 @@ fn ljud_som_blir_dolby() {
                     let moved = (begins(&to.0) - begins(&from.0)) as f64 / 90_000.0;
                     let (by, like) = apart(&mono(&from.0, 48_000), &mono(&to.0, 48_000), (moved * 48_000.0) as i64, 2000);
                     let off = by as f64 / 48.0 - moved * 1000.0;
-                    // Styrkan i en ton, mitt i filen.
+                    // The strength of a tone, in the middle of the file.
                     let tone = |pcm: &[f64], hz: i32| {
                         let part = &pcm[48_000..48_000 * 5];
                         let turn = |n: usize| std::f64::consts::TAU * f64::from(hz) * n as f64 / 48_000.0;
@@ -157,12 +157,12 @@ fn ljud_som_blir_dolby() {
     });
 }
 
-/// Ett hål i ljudet ska bli tystnad, så att resten ligger rätt.
+/// A gap in the sound must become silence, so that the rest is in the right place.
 #[test]
 fn hal_i_ljudet_som_gors_om() {
     let args = [PICTURE, &["-map", "1", "-af", "lowpass=6000", "-c:a", "mp2"]].concat();
     let part = |from: &str| film(3, &[&args[..], &["-output_ts_offset", from]].concat());
-    // Tre sekunder, 0,6 som fattas, och tre till.
+    // Three seconds, 0.6 missing, and three more.
     let data = super::avbrott::joined(&[part("10"), part("13.6")]);
     let (from, to) = (Temp::with("hal.ts", &data), Temp::new("hal-till.mkv"));
     keep("hål", vec![whole(&data)], &to.0, Keys::default(), Options { sound: Some(Sound::Aac), ..Options::default() });
@@ -210,10 +210,10 @@ fn text_till_vtt() {
     }
     let to = Temp::new("till-3.vtt");
     let status = keep("ingen", vec![whole(&film)], &to.0, Keys::default(), Options { text: 5, ..Options::default() });
-    assert_eq!(status.omitted, ["spåret med text finns inte"]);
+    assert_eq!(status.omitted, ["the text track does not exist"]);
 }
 
-/// Text-tv i en sändning, som sidor som byts och försvinner.
+/// Teletext in a broadcast, as pages that change and disappear.
 #[test]
 fn text_tv_till_vtt_och_hls() {
     let picture = film(8, &["-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-bf", "0"]);
@@ -228,7 +228,7 @@ fn text_tv_till_vtt_och_hls() {
         let pts = packet.pts.unwrap();
         ts.pes(0x101, pts, &packet.data);
         let flags = Flags { erase: true, subtitle: true, ..Flags::default() };
-        // Sekund 1 till 3 en text, sänd två gånger, och sedan inget.
+        // Seconds 1 to 3 one text, sent twice, and then nothing.
         let lines = match n {
             25 | 50 => vec![header(8, 0x99, flags, b""), row(8, 22, b"\x0d\x0b\x0bHej")],
             75 => vec![header(8, 0x99, flags, b"")],
@@ -251,7 +251,7 @@ fn text_tv_till_vtt_och_hls() {
 #[test]
 fn delar_i_rad_start_och_eget_format() {
     let whole_film = film(12, &[PICTURE, &["-map", "1", "-c:a", "aac"]].concat());
-    // Samma film i tre delar, var och en med egna tider från noll.
+    // The same film in three parts, each with its own times from zero.
     let names = [0, 1, 2].map(|n| Temp::new(&format!("del-{n}.ts")));
     let pattern = names[0].0.replace("del-0", "del-%d");
     ffmpeg(&["-i", "pipe:0", "-map", "0", "-c", "copy", "-f", "segment", "-segment_time", "4", "-reset_timestamps", "1", &pattern, "-map", "0", "-t", "0.1", "-f", "null"], &whole_film);
@@ -264,7 +264,7 @@ fn delar_i_rad_start_och_eget_format() {
     clean("delar", &to.0);
     let times: Vec<i64> = lines(&to.0)[0].pieces.iter().map(|p| p.dts.unwrap()).collect();
     assert!(times.windows(2).all(|w| (1800..=9900).contains(&(w[1] - w[0]))), "tiderna hoppar");
-    // Från en tid i filmen, i varje form som går att spola i.
+    // From a time in the film, in every form that can be seeked in.
     for end in ["ts", "mp4", "matroska"] {
         let from = Temp::new(&format!("start-{end}"));
         let film = Temp::with(&format!("start-in-{end}.ts"), &whole_film);
@@ -274,14 +274,14 @@ fn delar_i_rad_start_och_eget_format() {
         assert!((status.seconds - 5.0).abs() < 0.15, "{end}: {status:?}");
         assert!(pictures(&film.0).ends_with(&pictures(&to.0)[..]), "{end}");
     }
-    // Kortare än så går inte att spola i: då tas allt.
+    // Anything shorter cannot be seeked in: then everything is taken.
     let short = film(2, PICTURE);
     let to = Temp::new("start-kort.ts");
     let status = keep("kort", vec![whole(&short)], &to.0, Keys::default(), Options { start: 1.0, ..Options::default() });
     assert!(status.seconds > 0.9, "{status:?}");
 }
 
-/// Låsta filmer och HLS blir en öppen TS som går till programmet.
+/// Encrypted films and HLS become an open TS that goes to the program.
 #[test]
 fn ts_till_programmet() {
     let film = film(8, &[PICTURE, &["-map", "1", "-c:a", "aac"]].concat());
@@ -291,7 +291,7 @@ fn ts_till_programmet() {
     let (data, _) = flow("hls", vec![net(&server.url("/master.m3u8"))], Keys::default(), Options::default());
     let to = Temp::with("flode-hls.ts", &data);
     alike("hls till ts", &right.0, &to.0);
-    // Samma HLS, bara för att se efter vad det är och hämta en bild.
+    // The same HLS, only to see what it is and fetch a picture.
     let address = server.url("/master.m3u8");
     let seen = look::contents(net(&address), &Keys::default()).unwrap();
     println!("hls: {:?} {} s, {:?}", seen.container, seen.seconds, seen.lines.iter().map(|l| (&l.format, l.rate)).collect::<Vec<_>>());
@@ -310,25 +310,25 @@ fn ts_till_programmet() {
     let (data, _) = flow("clearkey", vec![whole(&locked)], Keys::parse(&format!("{KID}:{KEY}")).unwrap(), Options::default());
     let to = Temp::with("flode-last.ts", &data);
     alike("clearkey till ts", &right.0, &to.0);
-    // MP4 i bitar går att läsa från början till slut utan att spola.
+    // Fragmented MP4 can be read from beginning to end without seeking.
     let (data, _) = flow("mp4", vec![whole(&film)], Keys::default(), Options { format: Some(Format::Mp4), ..Options::default() });
     let to = Temp::with("flode.mp4", &data);
     clean("mp4 i bitar", &to.0);
     assert_eq!(pictures(&to.0), pictures(&right.0));
-    // Den som inte vill ha mer får sluta.
+    // Whoever wants no more may stop.
     let goal = Goal::Flow(Box::new(|_, _| false));
     let recording = start_as(vec![whole(&film)], goal, Keys::default(), Options::default()).unwrap();
     wait("nej", &recording, |_| false);
-    assert_eq!(recording.finish().error.as_deref(), Some("mottagaren ville inte ha mer"));
+    assert_eq!(recording.finish().error.as_deref(), Some("the receiver did not want any more"));
 }
 
-/// Avkodarens ord för ljudet som vi själva har kodat.
+/// The decoder's word for the sound that we have encoded ourselves.
 #[test]
 fn vart_eget_aac_avkodas() {
     let (data, _) = flow("eget", vec![whole(&film(3, &[PICTURE, &["-map", "1", "-c:a", "mp2"]].concat()))], Keys::default(), Options { sound: Some(Sound::Fit), format: Some(Format::Mp4), ..Options::default() });
-    // MP2 ryms i MP4, så här görs inget om.
+    // MP2 fits in MP4, so nothing is transcoded here.
     let to = Temp::with("fit.mp4", &data);
-    assert_eq!(about(&lines(&to.0)).iter().map(|l| l.0).collect::<Vec<_>>(), ["h264", "mp3"]); // Så kallar ffprobe allt MPEG-ljud i MP4.
+    assert_eq!(about(&lines(&to.0)).iter().map(|l| l.0).collect::<Vec<_>>(), ["h264", "mp3"]); // This is what ffprobe calls all MPEG sound in MP4.
     let mut decoder = aac::Decoder::new(aac::Framing::Adts);
     let mut encoder = aac::Encoder::new(48_000, 2, 192_000).unwrap();
     encoder.push(&vec![0.25; 48_000]);
@@ -365,7 +365,7 @@ fn vad_filen_innehaller_och_en_bild() {
         assert_eq!((seen.container, video.width, video.height, picture.rate), (Some(wanted.0), 320, 240, 25.0), "{name}");
         assert!(picture.format.as_deref().unwrap().starts_with(wanted.1) && sound.format.as_deref().unwrap_or("") == wanted.2, "{name}");
         assert_eq!(sound.audio.unwrap().channels, wanted.3, "{name}");
-        // Filens början är det första som hörs eller syns.
+        // The start of the file is the first thing heard or seen.
         let begins = |of: &str| -> Vec<f64> { ffprobe(&["-show_entries", of], &from.0).iter().filter_map(|s| s.get("start_time")?.parse().ok()).collect() };
         let starts = begins("stream=start_time");
         let late = starts[0] - starts.iter().copied().fold(f64::MAX, f64::min);
@@ -384,9 +384,9 @@ fn vad_filen_innehaller_och_en_bild() {
             assert!(at == number && error > 23.0, "{name} vid {seconds}: bild {at} i stället för {number}");
         }
     }
-    // Fler än en rad skräp är ingen film.
+    // More than one line of garbage is not a film.
     assert!(look::contents(whole(&[7; 100_000]), &Keys::default()).is_err() && look::picture(whole(&[7; 100_000]), &Keys::default(), 1.0, 0).is_err());
-    // Bara ljud, och en längd som räknas ut.
+    // Only sound, and a length that is computed.
     let sound = ffmpeg(&["-f", "lavfi", "-i", "sine=duration=5", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3"], &[]);
     println!("mp3: {:?}", look::contents(whole(&sound), &Keys::default()).unwrap());
 }
@@ -431,14 +431,14 @@ int main(int argc, char **argv) {
     assert(dope_record_job(p, &job, sizeof job) == 0);
     dope_recording first = end(p);
     assert(first.state == 3 && first.started >= 0 && first.started < 0.05 && first.missing == 0 && first.reason == 0);
-    /* Ett program som byggdes förut får det gamla och inget mer. */
+    /* A program that was built earlier gets the old part and nothing more. */
     dope_recording old;
     memset(&old, 7, sizeof old);
     dope_get_recording(p, &old, offsetof(dope_recording, started));
     assert(old.state == 3 && ((char *)&old.started)[0] == 7);
     fclose(b.out);
 
-    /* HLS med ett fönster, ur två filer. */
+    /* HLS with a window, from two files. */
     const char *two[] = { argv[1], argv[1] };
     dope_job next = { .addresses = two, .count = 2, .write = to, .user = &b };
     assert(dope_set(p, "record-format", "hls") == 0 && dope_set(p, "record-segment", "1") == 0 && dope_set(p, "record-window", "3") == 0);
@@ -447,7 +447,7 @@ int main(int argc, char **argv) {
     printf("%d filer, %d listor, %d borta\n", b.files, b.lists, b.removed);
     assert(r.state == 3 && r.seconds > 15 && b.files >= 16 && b.removed >= 6);
 
-    /* Fel i jobbet. */
+    /* Errors in the job. */
     dope_job wrong = { .addresses = two, .count = 2 };
     assert(dope_record_job(p, &wrong, sizeof wrong) == -1 && dope_record_job(p, NULL, sizeof wrong) == -1 && dope_record_job(p, &next, 8) == -1);
     wrong.write = to; wrong.path = argv[3];

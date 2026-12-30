@@ -1,4 +1,4 @@
-//! En TCP-förbindelse där allt som väntar har en tidsgräns och går att avbryta.
+//! A TCP connection where everything that waits has a deadline and can be cancelled.
 use super::cancel::{Cancel, For};
 use super::error::{Error, Kind};
 use super::start::start;
@@ -7,16 +7,16 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-/// Finns det fler adresser att prova väntar vi inte längre än så på en.
+/// If there are more addresses to try, we wait no longer than this for one.
 const PER_ADDRESS: Duration = Duration::from_secs(3);
 const MOST_ADDRESSES: usize = 8;
 
-/// Det som HTTP går genom: en vanlig förbindelse eller en krypterad.
+/// What HTTP goes through: an ordinary connection or an encrypted one.
 pub trait Stream: Send {
-    /// Noll betyder att andra sidan har stängt.
+    /// Zero means that the other side has closed.
     fn read(&mut self, out: &mut [u8], deadline: Instant) -> Result<usize, Error>;
     fn write_all(&mut self, data: &[u8], deadline: Instant) -> Result<(), Error>;
-    /// Tyst och öppen, så att en ny fråga kan ställas?
+    /// Silent and open, so that a new request can be made?
     fn is_idle(&mut self) -> bool;
 }
 
@@ -29,7 +29,7 @@ fn io(error: std::io::Error) -> Error {
     Kind::Io(error.kind()).into()
 }
 
-/// Namnet slås upp i en egen tråd, för systemet låter ingen avbryta det.
+/// The name is looked up in a thread of its own, because the system lets nobody cancel it.
 pub(super) fn resolve(host: &str, port: u16, cancel: &Cancel, deadline: Instant) -> Result<Vec<SocketAddr>, Error> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
@@ -44,7 +44,7 @@ pub(super) fn resolve(host: &str, port: u16, cancel: &Cancel, deadline: Instant)
 }
 
 impl Socket {
-    /// Provar datorns adresser en i taget, aldrig två samtidigt.
+    /// Tries the addresses of the host one at a time, never two at once.
     pub fn connect(host: &str, port: u16, cancel: &Cancel, deadline: Instant) -> Result<Self, Error> {
         let addresses = resolve(host, port, cancel, deadline)?;
         let mut result = Err(Kind::Resolve.into());
@@ -73,19 +73,19 @@ impl Socket {
         Ok(Self { inner, cancel: cancel.clone() })
     }
 
-    /// För bibliotek som läser och skriver själva.
+    /// For libraries that read and write themselves.
     #[cfg(target_os = "linux")]
     pub fn fd(&self) -> std::ffi::c_int {
         std::os::fd::AsRawFd::as_raw_fd(&self.inner)
     }
 
-    /// Det som finns nu, utan att vänta.
+    /// What is there now, without waiting.
     #[cfg(any(target_vendor = "apple", test))]
     pub fn read_now(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         self.inner.read(out)
     }
 
-    /// Skickar det som får plats nu, utan att vänta.
+    /// Sends what fits now, without waiting.
     #[cfg(any(windows, target_vendor = "apple"))]
     pub fn write_now(&mut self, data: &[u8]) -> std::io::Result<usize> {
         self.inner.write(data)
@@ -96,7 +96,7 @@ impl Socket {
         &self.cancel
     }
 
-    /// För den som väntar på flera.
+    /// For a caller that waits for several.
     pub fn source(&self) -> Source<'_> {
         source(&self.inner)
     }
@@ -105,7 +105,7 @@ impl Socket {
         self.inner.peer_addr().ok()
     }
 
-    /// Säger ett sista ord om det går direkt, även när allt är avbrutet.
+    /// Says a last word if it can be done at once, even when everything is cancelled.
     pub fn farewell(&mut self, data: &[u8]) {
         let _ = self.inner.write(data);
     }
@@ -124,7 +124,7 @@ impl Socket {
 
 impl Drop for Socket {
     fn drop(&mut self) {
-        // Säger hej då även om en annan process råkar ha ärvt förbindelsen.
+        // Says goodbye even if another process happens to have inherited the connection.
         let _ = self.inner.shutdown(std::net::Shutdown::Both);
     }
 }
@@ -156,7 +156,7 @@ impl Stream for Socket {
     }
 
     fn is_idle(&mut self) -> bool {
-        // Något att läsa är antingen ett slut eller ett svar ingen bad om.
+        // Something to read is either an end or an answer nobody asked for.
         matches!(self.inner.peek(&mut [0]), Err(e) if e.kind() == ErrorKind::WouldBlock)
     }
 }

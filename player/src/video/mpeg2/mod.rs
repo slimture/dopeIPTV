@@ -1,5 +1,5 @@
-//! MPEG-2-bild (ISO 13818-2), 4:2:0, det som äldre tv och DVD har, och MPEG-1
-//! (ISO 11172-2), som är samma sak med färre val. Skriven efter standarderna.
+//! MPEG-2 video (ISO 13818-2), 4:2:0, what older TV and DVD have, and MPEG-1 (ISO 11172-2),
+//! which is the same thing with fewer choices. Written from the standards.
 pub(crate) mod bits;
 mod crew;
 mod frame;
@@ -22,11 +22,11 @@ use tables::{INTRA_MATRIX, Tables};
 
 static TABLES: LazyLock<Tables> = LazyLock::new(Tables::new);
 
-/// En bildpunkts höjd mot bredden i MPEG-1, i tiotusendelar.
+/// The height of a pixel to its width in MPEG-1, in ten-thousandths.
 const SHAPES: [u32; 15] =
     [0, 10_000, 6_735, 7_031, 7_615, 8_055, 8_437, 8_935, 9_157, 9_815, 10_255, 10_695, 10_950, 11_575, 12_015];
 
-/// En start utan slut får inte äta minnet.
+/// A start without an end must not eat the memory.
 const MAX_UNIT: usize = 8 << 20;
 
 use super::lanes::Path;
@@ -39,7 +39,7 @@ struct Sequence {
     supported: bool,
     /// MPEG-1.
     first: bool,
-    /// Bredd och höjd i makroblock.
+    /// Width and height in macroblocks.
     mb: (usize, usize),
 }
 
@@ -53,7 +53,7 @@ enum Structure {
 #[derive(Clone)]
 struct PictureHeader {
     kind: Kind,
-    /// [framåt, bakåt][vågrätt, lodrätt]
+    /// [forward, backward][horizontal, vertical]
     f_code: [[u32; 2]; 2],
     dc_precision: u32,
     structure: Structure,
@@ -62,80 +62,80 @@ struct PictureHeader {
     non_linear: bool,
     intra_vlc: bool,
     alternate_scan: bool,
-    /// MPEG-1, där vektorerna kan räknas i hela punkter: framåt och bakåt.
+    /// MPEG-1, where the vectors can be counted in whole pixels: forward and backward.
     first: bool,
     whole: [bool; 2],
 }
 
-/// En bild som andra bygger på.
+/// A picture that others build on.
 struct Reference {
     picture: Arc<Picture>,
     frame: Arc<Frame>,
 }
 
 struct Current {
-    /// Får sina punkter när den är klar.
+    /// Gets its pixels when it is done.
     picture: Picture,
     canvas: Canvas,
-    /// Vilket halvbildspar som är först; None för en hel bild.
+    /// Which field of the pair is first; None for a frame.
     first_field: Option<Structure>,
     second: bool,
-    /// Makroblock som har kommit.
+    /// Macroblocks that have come.
     done: usize,
-    /// Den senaste raden.
+    /// The latest row.
     row: usize,
 }
 
-/// En rad makroblock, eller en del av en, som väntar på att avkodas.
+/// A row of macroblocks, or a part of one, waiting to be decoded.
 struct Slice {
     row: usize,
-    /// Var i bufferten den ligger, efter startkoden.
+    /// Where in the buffer it is, after the start code.
     data: Range<usize>,
-    /// Bitar som redan är lästa.
+    /// Bits that have already been read.
     read: u32,
 }
 
-/// Så många makroblock ska varje hjälpare åtminstone ha, annars kostar det mer
-/// att väcka den än den hinner göra.
+/// Each helper must have at least this many macroblocks, otherwise it costs more to wake it
+/// than it has time to do.
 const LEAST: usize = 1500;
 
 pub struct Decoder {
     tables: &'static Tables,
     buffer: Vec<u8>,
-    /// Var i `buffer` sökandet efter nästa startkod fortsätter.
+    /// Where in `buffer` the search for the next start code continues.
     searched: usize,
-    /// Tider som väntar på en bild: från vilken byte de gäller.
+    /// Times waiting for a picture: from which byte they apply.
     times: VecDeque<(usize, u64)>,
     matrices: [[u8; 64]; 2],
-    /// Början på en beskrivning, och numret på formen: i MPEG-2 kommer det mer.
+    /// The beginning of a description, and the number of the pixel shape: in MPEG-2 more follows.
     pending: Option<(VideoFormat, usize)>,
     sequence: Option<Sequence>,
     closed_gop: bool,
     header: Option<(Kind, Option<u64>)>,
     coding: Option<PictureHeader>,
     current: Option<Current>,
-    /// Näst senaste och senaste bilden som andra bygger på.
+    /// The second latest and the latest picture that others build on.
     references: [Option<Reference>; 2],
-    /// Den senaste referensen har inte visats än.
+    /// The latest reference has not been shown yet.
     held: bool,
     damaged: bool,
-    /// Bilderna före den senaste I-bilden i visningsordning bygger på något skadat.
+    /// The pictures before the latest I picture in display order build on something damaged.
     leading: bool,
-    /// Paketet som tolkas nu har en lucka.
+    /// The packet being parsed now has a gap.
     tearing: bool,
-    /// Minnet som bilderna turas om med.
+    /// The memory that the pictures take turns with.
     stock: Stock,
     path: Path,
-    /// Raderna som har kommit men inte är avkodade. De avkodas innan något
-    /// annat händer, och senast när allt som matats in är genomgånget.
+    /// The rows that have come but are not decoded. They are decoded before anything else happens,
+    /// and at the latest when everything fed in has been gone through.
     slices: Vec<Slice>,
     threads: usize,
     crew: Crew,
-    /// När den som matar in senast fick tillbaka tråden, och hur länge den
-    /// sedan dröjde med nästa.
+    /// When the one feeding in last got the thread back, and how long it then took with the next
+    /// one.
     left: Instant,
     idle: Duration,
-    /// Vad den senaste bilden tog, på alla trådar tillsammans.
+    /// What the latest picture took, on all threads together.
     cost: Duration,
     out: VecDeque<Arc<Picture>>,
 }
@@ -151,7 +151,7 @@ impl Decoder {
         Self::with_threads(1)
     }
 
-    /// Med högst så många trådar. Bilderna blir desamma, och kommer lika fort.
+    /// With at most this many threads. The pictures are the same, and come just as soon.
     pub fn with_threads(threads: usize) -> Self {
         Self {
             slices: Vec::new(),
@@ -182,7 +182,7 @@ impl Decoder {
         }
     }
 
-    /// Något gick förlorat. Bilder märks som skadade fram till nästa I-bild.
+    /// Something was lost. Pictures are marked as damaged until the next I picture.
     pub fn discontinuity(&mut self) {
         self.buffer.clear();
         self.searched = 0;
@@ -193,7 +193,7 @@ impl Decoder {
         }
     }
 
-    /// Som `push`, för ett paket med en lucka i. Raderna som kom fram är bra.
+    /// Like `push`, for a packet with a gap in it. The rows that arrived are good.
     pub fn push_torn(&mut self, data: &[u8], pts: Option<u64>) {
         self.tearing = true;
         self.push(data, pts);
@@ -217,7 +217,7 @@ impl Decoder {
         }
     }
 
-    /// Inget mer kommer: lämna ut det som finns kvar.
+    /// Nothing more is coming: hand out what is left.
     pub fn finish(&mut self) {
         self.buffer.extend_from_slice(&[0, 0, 1, 0xb7]);
         self.units();
@@ -232,7 +232,7 @@ impl Decoder {
         self.out.pop_front()
     }
 
-    /// Tar varje bit mellan två startkoder.
+    /// Takes each piece between two start codes.
     fn units(&mut self) {
         let buffer = std::mem::take(&mut self.buffer);
         let mut start = None;
@@ -271,7 +271,7 @@ impl Decoder {
             0xb2 => return,
             _ => {}
         }
-        // Allt annat börjar något nytt, så bilden före är klar.
+        // Everything else starts something new, so the picture before is done.
         self.picture_done();
         if matches!(unit[0], 0x00 | 0xb8) {
             self.first_sequence();
@@ -315,7 +315,7 @@ impl Decoder {
         self.pending = Some((VideoFormat { width, height, rate, ..VideoFormat::default() }, shape));
     }
 
-    /// En bild direkt efter beskrivningen: det är MPEG-1, som inte har något mer.
+    /// A picture right after the description: it is MPEG-1, which has nothing more.
     fn first_sequence(&mut self) {
         let Some((mut format, shape)) = self.pending.take() else { return };
         format.progressive = true;
@@ -378,7 +378,7 @@ impl Decoder {
                 format.rate.1 *= bits.take(5) + 1;
                 let mb_height =
                     if format.progressive { format.height.div_ceil(16) } else { format.height.div_ceil(32) * 2 };
-                // Större än så finns inte i någon nivå; trasig data ska inte ta minne.
+                // Nothing larger than this exists in any level; broken data must not take memory.
                 let sane = (16..=4096).contains(&format.width) && (16..=2304).contains(&format.height);
                 self.begin(Sequence {
                     format,
@@ -433,7 +433,7 @@ impl Decoder {
                 && current.first_field.is_some_and(|f| f != coding.structure)
                 && (current.picture.kind == Kind::B) == (kind == Kind::B);
             if pair {
-                // Den andra kan bygga på den första, så den ska vara hel.
+                // The second can build on the first, so it must be whole.
                 let bottom = current.first_field == Some(Structure::Bottom);
                 current.canvas.fill(self.references[1].as_ref().map(|r| &*r.frame), true, Some(bottom));
                 current.second = true;
@@ -441,7 +441,7 @@ impl Decoder {
                 self.coding = Some(coding);
                 return;
             }
-            // Andra halvan kom aldrig.
+            // The second field never came.
             current.picture.damaged = true;
             self.complete();
         }
@@ -480,7 +480,7 @@ impl Decoder {
         self.coding = Some(coding);
     }
 
-    /// En rad har kommit. Den avkodas tillsammans med de andra.
+    /// A row has come. It is decoded together with the others.
     fn slice(&mut self, code: u8, mut bits: Bits, data: Range<usize>) {
         let (Some(current), Some(coding), Some(sequence)) =
             (&mut self.current, &self.coding, &self.sequence)
@@ -497,8 +497,8 @@ impl Decoder {
             current.picture.damaged = true;
             return;
         }
-        // Raderna börjar om fast ingen ny bild har börjat: början av nästa
-        // bild låg i luckan, och den här är redan klar.
+        // The rows start over although no new picture has started: the beginning of the next picture
+        // was in the gap, and this one is already done.
         if self.tearing && row < current.row {
             return;
         }
@@ -506,7 +506,7 @@ impl Decoder {
         self.slices.push(Slice { row, data, read: bits.position() as u32 });
     }
 
-    /// Avkodar raderna som väntar. `buffer` är den de pekar in i.
+    /// Decodes the rows that are waiting. `buffer` is the one they point into.
     fn decode(&mut self, buffer: &[u8]) {
         let slices = std::mem::take(&mut self.slices);
         let (Some(current), Some(coding), Some(sequence), false) =
@@ -527,7 +527,7 @@ impl Decoder {
                 && planes.iter().zip([16, 8, 8]).all(|(p, size)| p.stride == width * size)
         };
         let whole = |p: &Reference| fits(&p.frame.planes).then(|| [0, 1, 2].map(|i| p.frame.planes[i].data.as_ptr()));
-        // Det här stämmer alltid, men raderna skrivs genom pekare.
+        // This is always true, but the rows are written through pointers.
         assert!(fits(planes) && arrived.len() == width * height);
         let context = SliceContext {
             tables: self.tables,
@@ -550,22 +550,22 @@ impl Decoder {
             for slice in slices {
                 let mut bits = Bits::new(&buffer[slice.data.clone()]);
                 bits.skip(slice.read);
-                // SAFETY: storlekarna är kontrollerade ovan, `row` är under
-                // `rows`, och bilden är vår egen. En referens lånas ut så länge
-                // och ändras aldrig. Samma rad går aldrig till två trådar.
+                // SAFETY: the sizes are checked above, `row` is below `rows`, and the picture is our own. A
+                // reference is lent out for that long and never changes. The same row never goes to two
+                // threads.
                 match unsafe { context.decode(bits, slice.row) } {
                     Some(count) => _ = done.fetch_add(count, Ordering::Relaxed),
                     None => damaged.store(true, Ordering::Relaxed),
                 }
             }
         };
-        // I MPEG-1 kan en del gå över flera rader, och i trasiga strömmar kan
-        // raderna komma huller om buller. Då avkodas de i den ordning de kom.
+        // In MPEG-1 a slice can span several rows, and in broken streams the rows can come in any
+        // order. Then they are decoded in the order they came.
         let apart = !coding.first && slices.is_sorted_by_key(|s| s.row);
         let blocks = (slices[slices.len() - 1].row + 1).saturating_sub(slices[0].row) * width;
-        // Att väcka hjälpare kostar mer än det smakar när en tråd hinner ändå.
-        // Det gör den om vi väntade längre på bilden än den lär ta. Vid start,
-        // spolning och på en dator som inte hinner med är väntan kort.
+        // Waking helpers costs more than it is worth when one thread keeps up anyway. It does if we
+        // waited longer for the picture than it is likely to take. At start, when seeking and on a
+        // computer that cannot keep up the wait is short.
         let needed = self.idle <= self.cost;
         let helpers = if apart && needed { (blocks / LEAST).min(self.threads) } else { 1 }.saturating_sub(1);
         let start = Instant::now();
@@ -573,7 +573,7 @@ impl Decoder {
             work(&slices);
         } else {
             let same: Vec<&[Slice]> = slices.chunk_by(|a, b| a.row == b.row).collect();
-            // Några rader i taget, så att trådarna sällan tar varandras.
+            // A few rows at a time, so that the threads rarely take each other's.
             let (next, step) = (AtomicUsize::new(0), same.len().div_ceil(4 * (helpers + 1)));
             self.crew.run(helpers, &|| {
                 while let Some(part) = same.get(next.fetch_add(step, Ordering::Relaxed)..) {
@@ -589,12 +589,12 @@ impl Decoder {
         }
         current.done += done.into_inner();
         current.picture.damaged |= damaged.into_inner();
-        // Minnet för listan återanvänds.
+        // The memory of the list is reused.
         self.slices = slices;
         self.slices.clear();
     }
 
-    /// Alla delar av en bild eller halvbild har kommit.
+    /// All parts of a picture or field have come.
     fn picture_done(&mut self) {
         self.coding = None;
         if self.current.as_ref().is_some_and(|c| c.first_field.is_none() || c.second) {
@@ -611,7 +611,7 @@ impl Decoder {
         current.canvas.fill(before, current.first_field.is_some(), None);
         let is_reference = current.picture.kind != Kind::B;
         if is_reference && current.picture.damaged {
-            self.damaged = true; // Felet följer med till nästa I-bild.
+            self.damaged = true; // The error carries over until the next I picture.
         }
         let frame = Arc::new(Frame::new(current.canvas.planes, self.stock.clone()));
         current.picture.pixels = frame.clone().pixels();
@@ -629,7 +629,7 @@ impl Decoder {
         }
     }
 
-    /// Visar den senaste referensen, om den inte redan är visad.
+    /// Shows the latest reference, if it is not already shown.
     fn release(&mut self) {
         if std::mem::take(&mut self.held)
             && let Some(Reference { picture, .. }) = &self.references[1]

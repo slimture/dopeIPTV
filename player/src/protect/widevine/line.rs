@@ -1,7 +1,7 @@
-//! En av systemets avkodare med en licens i, på en egen tråd: låsta prov in, och ut kommer bilder
-//! som ligger i kretsen tills de ska visas i fönstret, eller färdigt ljud.
+//! One of the system's decoders with a license in it, on a thread of its own: encrypted samples in, and
+//! out come pictures that stay in the chip until they are shown in the window, or finished sound.
 //!
-//! Tråden tar slut när något går fel, och `fault` säger vad. Då får den som har den göra en ny.
+//! The thread ends when something goes wrong, and `fault` says what. Then its owner has to make a new one.
 use super::form::Form;
 use super::ndk::{self, Codec, END, Lock, Output, Settings};
 use super::stage::{Grip, Stage};
@@ -12,18 +12,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Så många prov väntar som mest på avkodaren.
+/// At most this many samples wait for the decoder.
 const INPUTS: usize = 8;
-/// Så många färdiga bilder får ligga i kretsen. Tar vi fler blir den utan.
+/// This many finished pictures may stay in the chip. If we take more the decoder runs out.
 pub const SHOTS: usize = 5;
 const SOUNDS: usize = 16;
-/// Så länge får det vara stilla fast det finns något att göra, och så länge får starten ta.
+/// It may stand still this long although there is something to do, and the start may take this long.
 const SILENT: Duration = Duration::from_secs(5);
 const START: Duration = Duration::from_secs(15);
 const TRIES: u32 = 3;
 const WAIT: Duration = Duration::from_millis(400);
 
-/// Ett prov, så som `form::sample` lämnar det.
+/// A sample, the way `form::sample` returns it.
 pub struct Sample {
     pub data: Vec<u8>,
     pub parts: Vec<(usize, usize)>,
@@ -31,21 +31,21 @@ pub struct Sample {
     pub iv: Id,
     pub chained: bool,
     pub pattern: (u32, u32),
-    /// När det hör hemma, i 90 kHz.
+    /// When it belongs, in 90 kHz.
     pub time: Option<u64>,
-    /// Följer med till det som kommer ut.
+    /// Comes along to what comes out.
     pub tag: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
-    /// Fönstret togs tillbaka.
+    /// The window was taken back.
     Window,
-    /// Avkodaren slutade. En ny med samma licens räcker.
+    /// The decoder stopped. A new one with the same license is enough.
     Again,
-    /// Licensen går inte att använda mer.
+    /// The license can no longer be used.
     Lost,
-    /// Det går inte, och därför.
+    /// It does not work, and this is why.
     Final(String),
 }
 
@@ -60,20 +60,20 @@ struct State {
     inputs: VecDeque<Sample>,
     shots: VecDeque<Shot>,
     sounds: VecDeque<Sound>,
-    /// Bilder som ska släppas, och om de ska synas.
+    /// Pictures to be released, and whether they are to be shown.
     releases: VecDeque<(usize, u64, bool)>,
-    /// Så många bilder från kretsen är inte släppta än.
+    /// This many pictures from the chip have not been released yet.
     out: usize,
-    /// Efter en tömning gäller inte de gamla bilderna.
+    /// After a flush the old pictures are not valid.
     turn: u64,
     flush: bool,
-    /// Inget mer kommer, och allt har kommit ut.
+    /// Nothing more comes, and everything has come out.
     ending: bool,
     ended: bool,
     fault: Option<Fault>,
     closed: bool,
     started: bool,
-    /// Tråden levde då.
+    /// The thread was alive then.
     beat: Instant,
 }
 
@@ -88,7 +88,7 @@ impl Shared {
     }
 }
 
-/// En färdig bild i kretsen. Den som inte visas släpps när den kastas.
+/// A finished picture in the chip. One that is not shown is released when it is dropped.
 pub struct Shot {
     shared: Arc<Shared>,
     at: usize,
@@ -105,7 +105,7 @@ impl Shot {
         }
     }
 
-    /// Visar bilden i fönstret nu.
+    /// Shows the picture in the window now.
     pub fn show(&self) {
         self.release(true);
     }
@@ -137,7 +137,7 @@ impl Drop for Line {
 }
 
 impl Line {
-    /// Med `stage` är det bild, och annars ljud. `wake` anropas när något har hänt.
+    /// With `stage` it is picture, and otherwise sound. `wake` is called when something has happened.
     pub fn new(ndk: &Arc<Ndk>, form: Form, session: Arc<Session>, stage: Option<Stage>, wake: Wake) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -154,8 +154,8 @@ impl Line {
                 wake();
             }
         };
-        if std::thread::Builder::new().name("låst".into()).spawn(run).is_err() {
-            shared.lock().fault = Some(Fault::Final("det går inte att starta en tråd".into()));
+        if std::thread::Builder::new().name("locked".into()).spawn(run).is_err() {
+            shared.lock().fault = Some(Fault::Final("a thread can't be started".into()));
         }
         Self { shared, session }
     }
@@ -172,13 +172,13 @@ impl Line {
         self.shared.changed.notify_all();
     }
 
-    /// Inget mer kommer.
+    /// Nothing more comes.
     pub fn finish(&self) {
         self.shared.lock().ending = true;
         self.shared.changed.notify_all();
     }
 
-    /// Glömmer allt som är på väg.
+    /// Forgets everything on its way.
     pub fn flush(&self) {
         let mut state = self.shared.lock();
         state.inputs.clear();
@@ -208,7 +208,7 @@ impl Line {
         !state.shots.is_empty() || !state.sounds.is_empty()
     }
 
-    /// Allt är ute efter `finish`.
+    /// Everything is out after `finish`.
     pub fn has_ended(&self) -> bool {
         let state = self.shared.lock();
         state.ended && state.shots.is_empty() && state.sounds.is_empty()
@@ -216,13 +216,13 @@ impl Line {
 
     pub fn fault(&self) -> Option<Fault> {
         let state = self.shared.lock();
-        // Ett anrop som hänger får inte ta med sig resten.
+        // A call that hangs must not take the rest down with it.
         let hangs = || state.beat.elapsed() > if state.started { SILENT } else { START };
         state.fault.clone().or_else(|| hangs().then(|| Fault::Final(MUTE.into())))
     }
 }
 
-const MUTE: &str = "systemets avkodare svarar inte";
+const MUTE: &str = "the system's decoder does not answer";
 
 struct Worker {
     ndk: Arc<Ndk>,
@@ -230,10 +230,10 @@ struct Worker {
     session: Arc<Session>,
     shared: Arc<Shared>,
     wake: Wake,
-    /// Mikrosekunderna som avkodaren har fått, och vad de betyder.
+    /// The microseconds the decoder has been given, and what they mean.
     times: VecDeque<(u64, Option<u64>)>,
     last: u64,
-    /// Takt, kanaler och om det är flyttal.
+    /// Sample rate, channels and whether it is floating point.
     pcm: Option<(u32, usize, bool)>,
 }
 
@@ -242,7 +242,7 @@ impl Worker {
         let shared = self.shared.clone();
         let closed = || {
             let mut state = shared.lock();
-            state.beat = Instant::now(); // Att vänta på ett fönster är inte att hänga sig.
+            state.beat = Instant::now(); // Waiting for a window is not hanging.
             state.closed
         };
         let grip = match stage.map(|stage| stage.take(&closed)).transpose().map_err(Fault::Final)? {
@@ -252,7 +252,7 @@ impl Worker {
         };
         let mut codec = self.start(&grip)?;
         self.shared.lock().started = true;
-        // Efter en tömning innan något har kommit ut måste avkodaren få beskrivningen igen.
+        // After a flush before anything has come out, the decoder must be given the description again.
         let mut produced = false;
         let mut moved = Instant::now();
         let mut refused: Option<Instant> = None;
@@ -284,7 +284,7 @@ impl Worker {
             let room = state.out < SHOTS && state.sounds.len() < SOUNDS && !state.closed;
             let input = state.inputs.pop_front();
             let ending = state.ending && input.is_none() && !told_end;
-            told_end &= state.ending; // Något kom efter slutet.
+            told_end &= state.ending; // Something came after the end.
             drop(state);
             let mut busy = !releases.is_empty();
             for (at, _, show) in releases.into_iter().filter(|r| r.1 == turn) {
@@ -294,7 +294,7 @@ impl Worker {
                 match self.give(&mut codec, &sample) {
                     Ok(true) => (busy, refused) = (true, None),
                     Ok(false) => self.give_back(sample, turn),
-                    // Nyckeln kan vara på väg ännu, strax efter att licensen kom.
+                    // The key may still be on its way, right after the license came.
                     Err(Fault::Again) if self.is_pending(&sample.id) && refused.get_or_insert_with(Instant::now).elapsed() < SILENT => self.give_back(sample, turn),
                     Err(fault) => return Err(fault),
                 }
@@ -323,7 +323,7 @@ impl Worker {
             if works && room && state.out == 0 && moved.elapsed() > SILENT {
                 return Err(Fault::Final(MUTE.into()));
             }
-            // Avkodaren säger inte själv till, så vi frågar ofta medan något är på gång.
+            // The decoder does not tell us by itself, so we ask often while something is in progress.
             if state.releases.is_empty() && !state.flush {
                 let nap = if moved.elapsed() < Duration::from_millis(200) || works && room { 4 } else { 20 };
                 drop(self.shared.changed.wait_timeout(state, Duration::from_millis(nap)).unwrap_or_else(PoisonError::into_inner));
@@ -331,7 +331,7 @@ impl Worker {
         }
     }
 
-    /// Provet fick inte plats. Har kön tömts under tiden är det inte önskat längre.
+    /// The sample did not fit. If the queue has been flushed meanwhile it is no longer wanted.
     fn give_back(&self, sample: Sample, turn: u64) {
         let mut state = self.shared.lock();
         if state.turn == turn && !state.closed {
@@ -349,23 +349,23 @@ impl Worker {
             };
             if tries >= TRIES || !matches!(code, Some(ndk::TAKEN | ndk::RECLAIMED)) {
                 return Err(Fault::Final(match code {
-                    None => format!("enheten kan inte avkoda {}", self.form.mime.to_string_lossy()),
-                    Some(ndk::TAKEN | ndk::RECLAIMED) => "enhetens avkodare är upptagna".into(),
-                    Some(code) => format!("systemets avkodare gick inte att starta ({code})"),
+                    None => format!("the device can't decode {}", self.form.mime.to_string_lossy()),
+                    Some(ndk::TAKEN | ndk::RECLAIMED) => "the device's decoders are busy".into(),
+                    Some(code) => format!("the system's decoder could not be started ({code})"),
                 }));
             }
-            // En spelare som just stängdes kan ha avkodaren kvar en stund.
+            // A player that was just closed may keep the decoder for a while.
             std::thread::sleep(WAIT * tries);
         }
     }
 
-    /// `None` när ingen avkodare finns för formatet.
+    /// `None` when there is no decoder for the format.
     fn open(&self, grip: &Option<Grip>) -> Result<Codec, Option<i32>> {
         let window = grip.as_ref().map_or(0, |g| g.window);
         let settings = Settings { mime: self.form.mime, numbers: self.form.numbers.clone(), private: &self.form.private };
         let mut code = None;
-        // På L1 kommer bilden aldrig ut ur det skyddade minnet, och då krävs en särskild avkodare.
-        // Den heter som den vanliga, med ett tillägg.
+        // On L1 the picture never leaves the protected memory, and then a special decoder is required.
+        // It is named like the usual one, with a suffix.
         if grip.is_some() && self.session.module().level() == "L1" {
             let name = Codec::usual(&self.ndk, self.form.mime).and_then(|c| c.name());
             if let Some(mut codec) = name.and_then(|name| Codec::named(&self.ndk, &(name + ".secure"))) {
@@ -382,7 +382,7 @@ impl Worker {
 
     fn give(&mut self, codec: &mut Codec, sample: &Sample) -> Result<bool, Fault> {
         if sample.pattern != (0, 0) && !codec.has_patterns() {
-            return Err(Fault::Final("filmen är låst på ett sätt som kräver Android 7".into()));
+            return Err(Fault::Final("the film is locked in a way that requires Android 7".into()));
         }
         let mut time = sample.time.map_or(self.last + 1, |t| (u128::from(t) * 100 / 9).min(i64::MAX as u128 / 2) as u64);
         while self.times.iter().any(|t| t.0 == time) {
@@ -393,7 +393,7 @@ impl Worker {
         match codec.give(&sample.data, Some(&lock).filter(|_| is_locked), time, 0) {
             Ok(true) => {}
             Ok(false) => return Ok(false),
-            // Större än bufferten. Det är inget riktigt prov, och nästa kan gå.
+            // Larger than the buffer. It is not a real sample, and the next may work.
             Err(0) => return Ok(true),
             Err(code) => return Err(self.explain(code, Some(&sample.id))),
         }
@@ -409,7 +409,7 @@ impl Worker {
         matches!(self.session.status(id), Some(Some(status)) if status > ndk::NOT_ALLOWED)
     }
 
-    /// NDK:n säger bara att det gick fel, men nycklarnas läge kan säga varför.
+    /// The NDK only says that it failed, but the status of the keys may say why.
     fn explain(&self, code: i32, id: Option<&Id>) -> Fault {
         if matches!(code, ndk::TAKEN | ndk::RECLAIMED) {
             return Fault::Again;
@@ -418,8 +418,8 @@ impl Worker {
             return Fault::Lost;
         }
         match id.map(|id| self.session.status(id)) {
-            Some(Some(None)) => Fault::Final("licensen saknar nyckeln".into()),
-            Some(Some(Some(ndk::NOT_ALLOWED))) => Fault::Final("licensen tillåter inte skärmen (HDCP)".into()),
+            Some(Some(None)) => Fault::Final("the license lacks the key".into()),
+            Some(Some(Some(ndk::NOT_ALLOWED))) => Fault::Final("the license does not allow the screen (HDCP)".into()),
             Some(Some(Some(ndk::EXPIRED))) | Some(None) => Fault::Lost,
             _ => Fault::Again,
         }
@@ -428,7 +428,7 @@ impl Worker {
     fn take(&mut self, codec: &mut Codec, at: usize, info: &ndk::Info, turn: u64, picture: bool) -> Result<(), Fault> {
         let over = info.flags & END != 0;
         let time = info.time.max(0) as u64;
-        // En avkodare kan dela upp ljudet på egna tider. Då gäller den närmast före.
+        // A decoder can split the sound at times of its own. Then the nearest one before applies.
         let tag = self.times.iter().filter(|t| t.0 <= time).max_by_key(|t| t.0).and_then(|t| t.1);
         let empty = over && info.size == 0;
         if picture && !empty {
@@ -459,14 +459,14 @@ impl Worker {
             Some(pcm) => pcm,
             None => {
                 let [rate, channels, kind] = codec.numbers([c"sample-rate", c"channel-count", c"pcm-encoding"]);
-                // ENCODING_PCM_16BIT och ENCODING_PCM_FLOAT. Saknas den är det 16 bitar.
+                // ENCODING_PCM_16BIT and ENCODING_PCM_FLOAT. If it is missing it is 16 bits.
                 let float = match kind {
                     None | Some(2) => false,
                     Some(4) => true,
-                    Some(other) => return Err(Fault::Final(format!("systemet gav ljud i ett okänt format ({other})"))),
+                    Some(other) => return Err(Fault::Final(format!("the system gave sound in an unknown format ({other})"))),
                 };
                 let (Some(rate @ 1..), Some(channels @ 1..=24)) = (rate, channels) else {
-                    return Err(Fault::Final("systemet sade inte hur ljudet ser ut".into()));
+                    return Err(Fault::Final("the system did not say what the sound looks like".into()));
                 };
                 *self.pcm.insert((rate as u32, channels as usize, float))
             }

@@ -1,15 +1,17 @@
-//! Säger till Wayland att fönstret är i HDR, med protokollet color-management-v1.
+//! Tells Wayland that the window is in HDR, with the protocol color-management-v1.
 //!
-//! Skrivet efter protokollets egen beskrivning (wayland-protocols, staging/color-management). Det som
-//! styr hur det är gjort:
-//! - Förbindelsen och ytan är programmets. Våra svar går därför till en egen kö, som bara
-//!   visningstråden läser, och ytans färger ändras först vid nästa `wl_surface.commit`, som är vårt
-//!   byte av buffert. De sätts precis före det, så att ingen annan hinner emellan.
-//! - En yta får bara ha en `wp_color_management_surface_v1`, och annars bryts hela förbindelsen. Den
-//!   görs därför först när skärmen och filmen är i HDR och programmet har bett om det, och tas bort
-//!   så fort bilden är vanlig igen. Att ta bort den tar också bort beskrivningen.
-//! - Samma sak händer den som ber om något som inte finns. Allt frågas efter först.
-//! - Inget får vänta: svaren läses när de har kommit.
+//! Written after the protocol's own description (wayland-protocols, staging/color-management). What
+//! governs how it is done:
+//! - The connection and the surface belong to the program. Our answers therefore go to a queue of our own,
+//!   which only the display thread reads, and the colors of the surface change only at the next
+//!   `wl_surface.commit`, which is our buffer swap. They are set right before it, so that nobody else gets
+//!   in between.
+//! - A surface may have only one `wp_color_management_surface_v1`, and otherwise the whole connection is
+//!   broken. It is therefore created only when the screen and the film are in HDR and the program has asked
+//!   for it, and is removed as soon as the picture is ordinary again. Removing it also removes the
+//!   description.
+//! - The same thing happens to whoever asks for something that does not exist. Everything is asked about first.
+//! - Nothing may wait: the answers are read when they have come.
 use super::wide::{Answer, Dresser, Light};
 use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -78,14 +80,14 @@ struct Interface {
     events: *const Message,
 }
 
-// SAFETY: allt de pekar på är konstanter.
+// SAFETY: everything they point to is constant.
 unsafe impl Sync for Message {}
-// SAFETY: som ovan.
+// SAFETY: as above.
 unsafe impl Sync for Interface {}
 
-/// Inget av det vi tar emot har objekt som biblioteket måste känna till.
+/// None of what we receive has objects that the library must know of.
 struct Untyped([*const Interface; 8]);
-// SAFETY: bara nollor.
+// SAFETY: only zeros.
 unsafe impl Sync for Untyped {}
 static UNTYPED: Untyped = Untyped([null(); 8]);
 
@@ -105,7 +107,7 @@ macro_rules! interface {
     };
 }
 
-// Version 1 av allt, i protokollets ordning.
+// Version 1 of everything, in the order of the protocol.
 interface!(MANAGER, c"wp_color_manager_v1",
     [c"destroy" c"", c"get_output" c"no", c"get_surface" c"no", c"get_surface_feedback" c"no", c"create_icc_creator" c"n", c"create_parametric_creator" c"n", c"create_windows_scrgb" c"n"],
     [c"supported_intent" c"u", c"supported_feature" c"u", c"supported_tf_named" c"u", c"supported_primaries_named" c"u", c"done" c""]);
@@ -123,7 +125,7 @@ interface!(INFORMATION, c"wp_image_description_info_v1", [],
 const DESTROY: u32 = 0;
 const PERCEPTUAL: u32 = 0;
 const PARAMETRIC: u32 = 1;
-/// `set_mastering_display_primaries` och `set_mastering_luminance` finns.
+/// `set_mastering_display_primaries` and `set_mastering_luminance` exist.
 const MASTERING: u32 = 5;
 const BT2020: u32 = 6;
 const PQ: u32 = 11;
@@ -136,12 +138,12 @@ enum State {
     Failed,
 }
 
-/// Det som servern har sagt. Skrivs bara av `hear`, som bara körs i visningstråden från `listen`.
+/// What the server has said. Written only by `hear`, which runs only in the display thread from `listen`.
 #[derive(Default)]
 struct Heard {
-    /// Protokollets nummer hos servern.
+    /// The number of the protocol at the server.
     name: Cell<Option<u32>>,
-    /// Alla protokoll är uppräknade, och allt som det här kan.
+    /// All protocols are listed, and everything that this one can do.
     listed: Cell<bool>,
     known: Cell<bool>,
     perceptual: Cell<bool>,
@@ -149,16 +151,16 @@ struct Heard {
     mastering: Cell<bool>,
     pq: Cell<bool>,
     bt2020: Cell<bool>,
-    /// Skärmen har andra egenskaper än sist.
+    /// The screen has other properties than last time.
     moved: Cell<bool>,
-    /// Skärmens beskrivning, och vad den säger.
+    /// The description of the screen, and what it says.
     preferred: Cell<State>,
-    /// I cd/m²: vitt i vanlig bild, det ljusaste som formatet rymmer, och det ljusaste som skärmen klarar.
+    /// In cd/m²: white in ordinary picture, the brightest the format holds, and the brightest the screen can do.
     white: Cell<u32>,
     room: Cell<u32>,
     most: Cell<u32>,
     told: Cell<bool>,
-    /// Vår egen beskrivning.
+    /// Our own description.
     ours: Cell<State>,
 }
 
@@ -171,9 +173,9 @@ const SCREEN: u8 = 5;
 const OURS: u8 = 6;
 
 /// # Safety
-/// `told` är vår `Heard`, och värdena är av den sort som protokollet säger för `KIND`.
+/// `told` is our `Heard`, and the values are of the kind the protocol states for `KIND`.
 unsafe extern "C" fn hear<const KIND: u8>(told: *const c_void, _: Proxy, event: u32, _: *const Message, values: *const Value) -> c_int {
-    // SAFETY: enligt ovan. Biblioteket läser bara värden som stämmer med signaturen.
+    // SAFETY: according to the above. The library only reads values that match the signature.
     unsafe {
         let heard = &*told.cast::<Heard>();
         let uint = |at: usize| (*values.add(at)).uint;
@@ -209,32 +211,32 @@ pub(crate) struct Colors {
     sync: Proxy,
     manager: Proxy,
     heard: Box<Heard>,
-    /// Programmets yta.
+    /// The program's surface.
     window: usize,
     feedback: Proxy,
     preferred: Proxy,
     information: Proxy,
-    /// Skärmen är i HDR, när det är känt.
+    /// The screen is in HDR, when that is known.
     bright: Option<bool>,
-    /// Vår egen beskrivning, vad den säger, och om den fick vara med allt.
+    /// Our own description, what it says, and whether everything could be included.
     ours: Proxy,
     light: Option<Light>,
     plain: bool,
-    /// Finns bara medan ytan är i HDR, och då med de här uppgifterna.
+    /// Exists only while the surface is in HDR, and then with these values.
     surface: Proxy,
     shown: Option<Light>,
-    /// Det senaste som någon frågade om.
+    /// The latest that someone asked about.
     asked: Option<Light>,
 }
 
-// SAFETY: allt används i en tråd i taget.
+// SAFETY: everything is used in one thread at a time.
 unsafe impl Send for Colors {}
 
 impl Colors {
-    /// Säger inget till servern förrän någon frågar.
+    /// Says nothing to the server until someone asks.
     ///
     /// # Safety
-    /// `display` är en levande wl_display som lever längre än det här.
+    /// `display` is a live wl_display that outlives this.
     pub unsafe fn new(display: Proxy) -> Option<Self> {
         load().ok()?;
         let none = null_mut();
@@ -244,12 +246,12 @@ impl Colors {
         })
     }
 
-    /// Gör ett nytt objekt, som svarar till `hear::<KIND>`.
+    /// Creates a new object, which answers to `hear::<KIND>`.
     ///
     /// # Safety
-    /// `kind` hör ihop med anropet och med `KIND`, och `values` med anropets signatur.
+    /// `kind` belongs with the request and with `KIND`, and `values` with the signature of the request.
     unsafe fn make<const KIND: u8>(&self, from: Proxy, request: u32, kind: *const Interface, values: &mut [Value]) -> Proxy {
-        // SAFETY: enligt ovan. `heard` ligger still tills alla objekt är borta.
+        // SAFETY: according to the above. `heard` stays in place until all objects are gone.
         unsafe {
             let made = wl_proxy_marshal_array_flags(from, request, kind, 1, 0, values.as_mut_ptr());
             if !made.is_null() {
@@ -260,31 +262,31 @@ impl Colors {
     }
 
     /// # Safety
-    /// Värdena hör ihop med anropet, som inte gör något nytt objekt.
+    /// The values belong with the request, which does not create a new object.
     unsafe fn send(object: Proxy, request: u32, values: &mut [Value]) {
-        // SAFETY: enligt ovan.
+        // SAFETY: according to the above.
         unsafe { wl_proxy_marshal_array_flags(object, request, null(), 1, 0, values.as_mut_ptr()) };
     }
 
-    /// Tar bort ett objekt hos servern och hos oss, om det finns.
+    /// Removes an object at the server and here, if it exists.
     fn drop_one(object: &mut Proxy) {
         let object = std::mem::replace(object, null_mut());
         if !object.is_null() {
-            // SAFETY: det är vårt och används inte mer. Första anropet är `destroy` i alla som får hit.
+            // SAFETY: it is ours and is not used any more. The first request is `destroy` in all that come here.
             unsafe { wl_proxy_marshal_array_flags(object, DESTROY, null(), 1, 1, null_mut()) };
         }
     }
 
-    /// Som `drop_one`, för dem som servern själv tar bort.
+    /// Like `drop_one`, for those that the server itself removes.
     fn forget(object: &mut Proxy) {
         let object = std::mem::replace(object, null_mut());
         if !object.is_null() {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { wl_proxy_destroy(object) };
         }
     }
 
-    /// Något har skickats som ska få ett svar.
+    /// Something has been sent that is to get an answer.
     fn pending(&self) -> bool {
         !self.registry.is_null() && !self.heard.listed.get()
             || !self.manager.is_null() && !self.heard.known.get()
@@ -292,9 +294,10 @@ impl Colors {
             || !self.ours.is_null() && self.heard.ours.get() == State::Asked
     }
 
-    /// Tar emot det som har kommit, utan att vänta. `false` när förbindelsen är bruten.
+    /// Receives what has come, without waiting. `false` when the connection is broken.
     fn listen(&mut self) -> bool {
-        // SAFETY: förbindelsen lever, och kön är vår egen. Varje `prepare` följs av `read` eller `cancel`.
+        // SAFETY: the connection is alive, and the queue is our own. Every `prepare` is followed by `read` or
+        // `cancel`.
         unsafe {
             if !self.pending() {
                 return wl_display_dispatch_queue_pending(self.display, self.queue) >= 0 && wl_display_get_error(self.display) == 0;
@@ -306,7 +309,7 @@ impl Colors {
                 }
             }
             let mut fd = Poll { fd: wl_display_get_fd(self.display), events: 1, found: 0 };
-            // Utan något att läsa skulle `read` vänta på de andra trådarna.
+            // Without anything to read, `read` would wait for the other threads.
             if poll(&mut fd, 1, 0) > 0 && fd.found & 1 != 0 {
                 wl_display_read_events(self.display);
             } else {
@@ -316,9 +319,9 @@ impl Colors {
         }
     }
 
-    /// Frågar vilka protokoll som finns. `false` när det inte gick.
+    /// Asks which protocols exist. `false` when it failed.
     fn start(&mut self) -> bool {
-        // SAFETY: skärmen lever, och biblioteket har de två beskrivningarna.
+        // SAFETY: the display is alive, and the library has the two descriptions.
         unsafe {
             let Some(library) = crate::library::open(&[c"libwayland-client.so.0"]) else { return false };
             let find = |name| crate::library::find(library, name).map_or(null(), |found| found.cast_const().cast::<Interface>());
@@ -339,7 +342,7 @@ impl Colors {
         }
     }
 
-    /// Servern kan det som behövs, eller inget förrän den har svarat.
+    /// Whether the server can do what is needed, or nothing until it has answered.
     fn able(&mut self) -> Option<bool> {
         let heard = &self.heard;
         if !heard.listed.get() {
@@ -348,23 +351,24 @@ impl Colors {
         let Some(name) = heard.name.get() else { return Some(false) };
         if self.manager.is_null() {
             let mut values = [Value { uint: name }, Value { text: MANAGER.name }, Value { uint: 1 }, Value { object: null_mut() }];
-            // SAFETY: `wl_registry.bind` med namnet, versionen och det nya objektet.
+            // SAFETY: `wl_registry.bind` with the name, the version and the new object.
             self.manager = unsafe { self.make::<COLORS>(self.registry, 0, &MANAGER, &mut values) };
             return if self.manager.is_null() { Some(false) } else { None };
         }
         heard.known.get().then(|| [&heard.perceptual, &heard.parametric, &heard.pq, &heard.bt2020].iter().all(|can| can.get()))
     }
 
-    /// Är skärmen som fönstret är på i HDR? Annars räknar vi om bilden bättre än servern.
+    /// Is the screen that the window is on in HDR? Otherwise we convert the picture better than the server.
     fn bright(&mut self) -> Option<bool> {
         let new = || Value { object: null_mut() };
-        // SAFETY: servern kan det parametriska, ytan lever, och en beskrivning läses först när den är klar.
+        // SAFETY: the server supports the parametric one, the surface is alive, and a description is read only
+        // when it is ready.
         unsafe {
             if self.feedback.is_null() {
                 self.feedback = self.make::<MOVED>(self.manager, 3, &FEEDBACK, &mut [new(), Value { object: self.window as Proxy }]);
                 self.heard.moved.set(true);
             }
-            // En fråga i taget. Kommer en ändring under tiden frågas det om efteråt.
+            // One question at a time. If a change comes meanwhile it is asked again afterwards.
             if self.preferred.is_null() && self.heard.moved.replace(false) {
                 self.heard.preferred.set(State::Asked);
                 self.preferred = self.make::<PREFERRED>(self.feedback, 2, &DESCRIPTION, &mut [new()]);
@@ -386,7 +390,7 @@ impl Colors {
             if !self.information.is_null() && self.heard.told.get() {
                 Self::forget(&mut self.information);
                 Self::drop_one(&mut self.preferred);
-                // Skärmen kan visa något som är ljusare än vitt.
+                // The screen can show something brighter than white.
                 let (white, room, most) = (self.heard.white.get(), self.heard.room.get(), self.heard.most.get());
                 self.bright = Some(white > 0 && if most > 0 { most } else { room } > white);
             }
@@ -394,14 +398,14 @@ impl Colors {
         self.bright
     }
 
-    /// Beskriver bilden för servern.
+    /// Describes the picture to the server.
     fn describe(&mut self, light: &Light) {
         Self::drop_one(&mut self.ours);
         self.heard.ours.set(State::Asked);
         self.light = Some(*light);
         let uint = |uint: u32| Value { uint };
-        // SAFETY: servern har sagt att den kan allt som används, och varje uppgift sätts en gång. Ljuset är
-        // större än det mörka och ryms i PQ, vilket `Light` ser till.
+        // SAFETY: the server has said that it supports everything used, and each value is set once. The light is
+        // greater than the dark and fits in PQ, which `Light` ensures.
         unsafe {
             let mut creator = wl_proxy_marshal_array_flags(self.manager, 5, &CREATOR, 1, 0, [Value { object: null_mut() }].as_mut_ptr());
             if creator.is_null() {
@@ -412,7 +416,7 @@ impl Colors {
             Self::send(creator, 3, &mut [uint(BT2020)]);
             if !self.plain {
                 if self.heard.mastering.get() {
-                    let mut darkest = 50; // 0,005 cd/m²
+                    let mut darkest = 50; // 0.005 cd/m²
                     let mut brightest = light.most;
                     if let Some(screen) = light.screen {
                         let [r, g, b] = screen.primaries;
@@ -423,13 +427,13 @@ impl Colors {
                     Self::send(creator, 7, &mut [uint(darkest), uint(brightest)]);
                 }
                 Self::send(creator, 8, &mut [uint(light.most)]);
-                // Ett genomsnitt måste vara ljusare än det mörkaste, som är högst 1 cd/m².
+                // An average must be brighter than the darkest, which is at most 1 cd/m².
                 if light.average > 1 {
                     Self::send(creator, 9, &mut [uint(light.average)]);
                 }
             }
             self.ours = self.make::<OURS>(creator, 0, &DESCRIPTION, &mut [Value { object: null_mut() }]);
-            // `create` tog bort den hos servern.
+            // `create` removed it at the server.
             Self::forget(&mut creator);
         }
     }
@@ -453,7 +457,7 @@ impl Colors {
             self.describe(light);
         }
         if self.heard.ours.get() == State::Failed && !self.plain {
-            // Filmens uppgifter kan vara mer än servern klarar. Bara färgrymden räcker långt.
+            // The film's values can be more than the server supports. The color space alone goes a long way.
             self.plain = true;
             self.describe(light);
         }
@@ -473,7 +477,7 @@ impl Dresser for Colors {
         Self::forget(&mut self.information);
         (self.shown, self.bright, self.window) = (None, None, window);
         if !self.registry.is_null() {
-            // SAFETY: förbindelsen lever.
+            // SAFETY: the connection is alive.
             unsafe { wl_display_flush(self.display) };
         }
     }
@@ -482,7 +486,7 @@ impl Dresser for Colors {
         self.asked = Some(*light);
         let answer = self.answer(light);
         if answer == Answer::Wait && !self.registry.is_null() {
-            // SAFETY: förbindelsen lever. Frågorna ska i väg nu, och inte med nästa bild.
+            // SAFETY: the connection is alive. The questions are to be sent now, and not with the next picture.
             unsafe { wl_display_flush(self.display) };
         }
         answer
@@ -501,11 +505,12 @@ impl Dresser for Colors {
             self.shown = None;
             return;
         };
-        // Beskrivningen gäller alltid den som `ask` senast sa ja till.
+        // The description always applies to the one that `ask` last said yes to.
         if self.ours.is_null() || self.heard.ours.get() != State::Ready || self.light != Some(*light) {
             return;
         }
-        // SAFETY: ytan lever och har ingen annan, beskrivningen är klar, och servern kan `PERCEPTUAL`.
+        // SAFETY: the surface is alive and has no other, the description is ready, and the server supports
+        // `PERCEPTUAL`.
         unsafe {
             if self.surface.is_null() {
                 let mut values = [Value { object: null_mut() }, Value { object: self.window as Proxy }];
@@ -527,7 +532,7 @@ impl Drop for Colors {
         Self::drop_one(&mut self.manager);
         Self::forget(&mut self.sync);
         Self::forget(&mut self.registry);
-        // SAFETY: inget objekt använder kön längre.
+        // SAFETY: no object uses the queue any longer.
         unsafe {
             if !self.wrapper.is_null() {
                 wl_proxy_wrapper_destroy(self.wrapper);

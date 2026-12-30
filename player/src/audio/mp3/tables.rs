@@ -1,6 +1,6 @@
-//! Tabeller för lager 3 (ISO 11172-3, bilaga B, och 13818-3).
+//! Tables for layer 3 (ISO 11172-3, annex B, and 13818-3).
 
-/// Var varje band börjar, för långa och korta block.
+/// Where each band starts, for long and short blocks.
 pub struct Bands {
     pub long: [u16; 23],
     pub short: [u16; 14],
@@ -42,35 +42,35 @@ pub fn bands(rate: u32) -> &'static Bands {
     }
 }
 
-/// Bitar per skalfaktor i MPEG-1: för de låga och de höga banden.
+/// Bits per scale factor in MPEG-1: for the low and the high bands.
 pub const SCALE_BITS: [(u32, u32); 16] = [
     (0, 0), (0, 1), (0, 2), (0, 3), (3, 0), (1, 1), (1, 2), (1, 3),
     (2, 1), (2, 2), (2, 3), (3, 1), (3, 2), (3, 3), (4, 2), (4, 3),
 ];
 
-/// Extra höjning av de högsta banden.
+/// Extra raise of the highest bands.
 pub const PRETAB: [u8; 22] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0];
 
-/// Hur många skalfaktorer som har var och en av fyra storlekar i MPEG-2, för
-/// långa, korta och blandade block.
+/// How many scale factors have each of four sizes in MPEG-2, for
+/// long, short and mixed blocks.
 pub const SCALE_COUNTS: [[[u8; 4]; 3]; 6] = [
     [[6, 5, 5, 5], [9, 9, 9, 9], [6, 9, 9, 9]],
     [[6, 5, 7, 3], [9, 9, 12, 6], [6, 9, 12, 6]],
     [[11, 10, 0, 0], [18, 18, 0, 0], [15, 18, 0, 0]],
-    // Höger kanal när den säger var ljudet ligger.
+    // The right channel when it says where the audio is.
     [[7, 7, 7, 0], [12, 12, 12, 0], [6, 15, 12, 0]],
     [[6, 6, 6, 3], [12, 9, 9, 6], [6, 12, 9, 6]],
     [[8, 8, 5, 0], [15, 12, 9, 0], [6, 18, 9, 0]],
 ];
 
-/// Extra bitar för de största värdena, i tabell 16 till 31.
+/// Extra bits for the largest values, in tables 16 to 31.
 pub const LINBITS: [u8; 16] = [1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13];
 
-/// Fyra värden som är noll eller ett: kod och längd.
+/// Four values that are zero or one: code and length.
 pub const QUADS: [(u32, u8); 16] = [
     (1, 1), (5, 4), (4, 4), (5, 5), (6, 4), (5, 6), (4, 5), (4, 6),
     (7, 4), (3, 5), (6, 5), (0, 6), (7, 5), (2, 6), (3, 6), (1, 6),
 ];
 
-/// Mellan delbanden: hur mycket som läcker åt var sida.
+/// Between the subbands: how much leaks in each direction.
 pub const ALIAS: [f64; 8] = [-0.6, -0.535, -0.33, -0.185, -0.095, -0.041, -0.0142, -0.0037];

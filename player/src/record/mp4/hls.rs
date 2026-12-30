@@ -1,16 +1,16 @@
-//! HLS (RFC 8216) med bitar i fMP4 och undertexter i WebVTT. Alla listor har samma
-//! bitar, med samma nummer och samma längd:
+//! HLS (RFC 8216) with segments in fMP4 and subtitles in WebVTT. All playlists have the same
+//! segments, with the same number and the same length:
 //!
 //! ```text
-//! film.m3u8              huvudlistan
-//! film-main.m3u8         bilden, och ljudet när det bara finns ett
-//! film-main-init.mp4     det avkodaren behöver veta
-//! film-main-00000.m4s    en bit
-//! film-audio1.m3u8 ...   ljuden för sig, när de är flera
-//! film-text1.m3u8 ...    undertexterna
+//! film.m3u8              the master playlist
+//! film-main.m3u8         the picture, and the sound when there is only one
+//! film-main-init.mp4     what the decoder needs to know
+//! film-main-00000.m4s    a segment
+//! film-audio1.m3u8 ...   the sounds separately, when there are several
+//! film-text1.m3u8 ...    the subtitles
 //! ```
 //!
-//! Huvudlistan kommer sist, så att allt den pekar på redan finns.
+//! The master playlist comes last, so that everything it points to already exists.
 use super::boxes::{boxed, moof, moov};
 use super::{Line, Runs};
 use crate::demux::Track;
@@ -25,22 +25,22 @@ use crate::record::vtt::{Cues, pages};
 use std::collections::VecDeque;
 use std::fmt::Write;
 
-/// Tiden noll ligger så här långt in, så att bilder som avkodas före den ryms.
+/// Time zero lies this far in, so that pictures decoded before it fit.
 const AHEAD: i64 = SECOND;
-/// Så mycket kortare än önskat får en bit vara, när nyckelbilden kommer då.
+/// A segment may be this much shorter than wanted, when the key frame comes then.
 const EARLY: i64 = SECOND / 5;
-/// Så länge väntar en bild på ljudet bredvid.
+/// A picture waits this long for the sound beside it.
 const PATIENCE: i64 = SECOND;
-/// Så länge får den första biten vänta på en nyckelbild, i sekunder.
+/// The first segment may wait this long for a key frame, in seconds.
 const FIRST: f64 = 20.0;
-/// Ingen bit får bli mer än så längre än det listan lovar.
+/// No segment may be longer than this beyond what the playlist promises.
 const ROUNDING: i64 = SECOND * 2 / 5;
 
 struct Media {
     line: Line,
     waiting: VecDeque<Piece>,
     gone: bool,
-    /// Beskrivningen för det senaste som kom.
+    /// The description for the latest that came.
     setup: Option<usize>,
 }
 
@@ -49,30 +49,30 @@ enum Stream {
     Text(Vec<Cues>),
 }
 
-/// En spellista: bild och ljud, ett ljud, eller en undertext.
+/// A playlist: picture and sound, one sound, or one subtitle.
 struct List {
     name: String,
     lines: Vec<usize>,
-    /// Undertexten, och vilken av sidorna i spåret.
+    /// The subtitle, and which of the pages in the track.
     page: Option<(usize, usize)>,
-    /// Så många beskrivningar är skrivna.
+    /// This many descriptions are written.
     inits: u32,
-    /// Bitar i sekunden: högst, och allt som är skrivet.
+    /// Bits per second: the highest, and everything that is written.
     peak: f64,
     bytes: u64,
 }
 
-/// En bit, i alla listor.
+/// A segment, in all playlists.
 struct Part {
     number: u64,
     seconds: f64,
-    /// Något i den har en ny beskrivning.
+    /// Something in it has a new description.
     broken: bool,
-    /// Beskrivningen som gäller, i varje lista.
+    /// The description that applies, in each playlist.
     inits: Vec<u32>,
 }
 
-/// Här ska biten sluta: tiden, och så många av de bilder som väntar.
+/// The segment is to end here: the time, and this many of the pictures that are waiting.
 struct Cut {
     at: i64,
     pictures: usize,
@@ -82,10 +82,10 @@ pub struct Hls {
     master: String,
     prefix: String,
     wish: i64,
-    /// Längre får ingen bit bli, var nyckelbilderna än ligger.
+    /// No segment may be longer, wherever the key frames are.
     most: Option<i64>,
-    /// Där den förra bilden började, och det längsta av de två senaste stegen: är tiderna
-    /// avrundade är vartannat lite för kort.
+    /// Where the previous picture started, and the longest of the last two steps: if the times
+    /// are rounded every other one is a little too short.
     before: Option<i64>,
     steps: [i64; 2],
     window: usize,
@@ -93,13 +93,13 @@ pub struct Hls {
     tracks: Vec<Track>,
     lists: Vec<List>,
     video: Option<usize>,
-    /// Var biten börjar, och skillnaden mellan när bilder visas och avkodas.
+    /// Where the segment starts, and the difference between when pictures are shown and decoded.
     from: Option<i64>,
     delay: i64,
     cut: Option<Cut>,
-    /// En beskrivning har bytts, så biten ska sluta så fort det går.
+    /// A description has changed, so the segment is to end as soon as possible.
     hurry: bool,
-    /// Det listorna lovar att ingen bit är längre än, i sekunder.
+    /// What the playlists promise that no segment is longer than, in seconds.
     target: Option<i64>,
     parts: VecDeque<Part>,
     count: u64,
@@ -108,19 +108,19 @@ pub struct Hls {
     leaves: Vec<Leaf>,
 }
 
-/// Namnet så som det får stå i en lista.
+/// The name the way it may appear in a playlist.
 fn uri(name: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.~".contains(&b);
     name.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// En text inom citattecken.
+/// A text within quotation marks.
 fn quoted(text: &str) -> String {
     text.chars().filter(|c| *c != '"' && !c.is_control()).collect()
 }
 
 impl Hls {
-    /// `name` är huvudlistans namn. De andra börjar likadant.
+    /// `name` is the name of the master playlist. The others start the same way.
     pub fn new(options: &Options, name: &str) -> Self {
         let time = |seconds: f64| (seconds.clamp(0.5, 60.0) * SECOND as f64) as i64;
         let most = options.most.map(time);
@@ -160,9 +160,9 @@ impl Hls {
             let limit = self.target.map_or(self.wish.max((FIRST * SECOND as f64) as i64), |t| t * SECOND + ROUNDING);
             let next = piece.order + self.delay;
             let good = piece.key && (self.hurry || pts - from >= self.wish - EARLY.min(self.wish / 10));
-            // Hellre en bit som inte börjar på en nyckelbild än en som är för lång.
+            // Rather a segment that does not start at a key frame than one that is too long.
             let late = match self.most {
-                // Med nästa bild också blir den för lång.
+                // With the next picture too it becomes too long.
                 Some(most) => {
                     let step = self.before.map_or(0, |before| next - before);
                     next + step.max(self.steps[0]).max(self.steps[1]) - from > most
@@ -181,7 +181,7 @@ impl Hls {
         if video {
             self.delay = if piece.key { pts - piece.order } else { self.delay };
             if self.video != Some(stream) {
-                // Den nya bilden tar över där den gamla slutar.
+                // The new picture takes over where the old one ends.
                 let old = self.video.replace(stream).and_then(|v| self.media(v)).map_or(0, |m| m.waiting.len());
                 if old > 0 {
                     self.cut = Some(Cut { at: pts, pictures: old });
@@ -195,7 +195,7 @@ impl Hls {
         self.end_part(false);
     }
 
-    /// Skriver biten om den ska sluta och allt är framme. Med `now` väntar vi inte.
+    /// Writes the segment if it is to end and everything has arrived. With `now` we do not wait.
     fn end_part(&mut self, now: bool) {
         let Some(at) = self.cut.as_ref().map(|c| c.at) else { return };
         let last = |m: &Media| m.waiting.back().and_then(|p| p.pts).unwrap_or(i64::MIN);
@@ -207,10 +207,10 @@ impl Hls {
         }
     }
 
-    /// Vilka listor det blir. Bestäms när den första biten är klar.
+    /// Which playlists there will be. Decided when the first segment is finished.
     fn arrange(&mut self) {
         let list = |name: String, lines: Vec<usize>, page| List { name, lines, page, inits: 0, peak: 0.0, bytes: 0 };
-        // Numret i namnet räknar också de tysta, så att det går att veta vilket det är.
+        // The number in the name also counts the silent ones, so that it can be known which one it is.
         let all = (0..self.streams.len()).filter(|&n| self.media(n).is_some_and(|m| !m.line.video));
         let known: Vec<(usize, usize)> = (1..).zip(all).filter(|s| self.media(s.1).is_some_and(|m| !m.waiting.is_empty())).collect();
         let sounds: Vec<usize> = known.iter().map(|s| s.1).collect();
@@ -231,7 +231,8 @@ impl Hls {
         }
     }
 
-    /// Spår som har bytts mot andra av samma sort. Svarar om något ändrades i listan.
+    /// Tracks that have been replaced by others of the same kind. Returns whether something changed in the
+    /// playlist.
     fn replace(&mut self, list: usize) -> bool {
         let mut changed = false;
         let taken: Vec<usize> = self.lists.iter().flat_map(|l| l.lines.iter().copied()).collect();
@@ -251,7 +252,7 @@ impl Hls {
                 changed = true;
             }
         }
-        // Ljudet kom i gång först nu.
+        // The sound got going only now.
         let sounds = self.lists.iter().flat_map(|l| &l.lines).any(|&n| self.media(n).is_some_and(|m| !m.line.video));
         if list == 0 && self.video.is_some() && !sounds && let Some(new) = (0..self.streams.len()).find(|&n| free(self, n)) {
             self.lists[0].lines.push(new);
@@ -260,7 +261,7 @@ impl Hls {
         changed
     }
 
-    /// Skriver biten som slutar här, i alla listor. Med `all` är det den sista.
+    /// Writes the segment that ends here, in all playlists. With `all` it is the last.
     fn part(&mut self, cut: Cut, all: bool) {
         let Some(from) = self.from.replace(cut.at) else { return };
         if self.lists.is_empty() {
@@ -290,7 +291,7 @@ impl Hls {
         }
         let seconds = ((end - from) as f64 / SECOND as f64).max(0.001);
         for (list, fresh) in made {
-            // Spår utan något i sig än har ingen beskrivning.
+            // Tracks with nothing in them yet have no description.
             let lines: Vec<usize> = self.lists[list].lines.iter().copied().filter(|&n| self.media(n).is_some_and(|m| !m.line.setups().is_empty())).collect();
             for &line in &lines {
                 self.media_mut(line).into_iter().for_each(|m| m.line.listed = true);
@@ -332,7 +333,7 @@ impl Hls {
         self.count += 1;
         let first = self.target.is_none();
         self.target.get_or_insert(match self.most {
-            // Löftet räknas i hela sekunder, avrundat som i standarden.
+            // The promise is counted in whole seconds, rounded as in the standard.
             Some(most) => (seconds.max(most as f64 / SECOND as f64).round() as i64).max(1),
             None => (seconds.max(self.wish as f64 / SECOND as f64) - 0.001).ceil() as i64,
         });
@@ -341,7 +342,7 @@ impl Hls {
             let text = self.playlist(n, all);
             self.leaves.push((format!("{}{}.m3u8", self.prefix, self.lists[n].name), Some(text.into_bytes())));
         }
-        // Den sista gången är takten känd.
+        // The last time, the frame rate is known.
         if first || all {
             let text = self.master();
             self.leaves.push((self.master.clone(), Some(text.into_bytes())));
@@ -352,13 +353,13 @@ impl Hls {
         for n in 0..self.lists.len() {
             let Some((stream, page)) = self.lists[n].page else { continue };
             let Some(Stream::Text(all)) = self.streams.get_mut(stream) else { continue };
-            // Tiden i texten räknas från filmens början, och den ligger så här långt in.
+            // The time in the text is counted from the start of the film, and that lies this far in.
             let text = format!("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:{AHEAD},LOCAL:00:00:00.000\n\n{}", all[page].between(from, to));
             self.leaves.push((format!("{}{}-{:05}.vtt", self.prefix, self.lists[n].name, self.count), Some(text.into_bytes())));
         }
     }
 
-    /// Det som inte är med i någon lista sparas inte.
+    /// What is not in any playlist is not kept.
     fn drop_unlisted(&mut self, before: i64) {
         let listed: Vec<usize> = self.lists.iter().flat_map(|l| l.lines.iter().copied()).collect();
         for (n, stream) in self.streams.iter_mut().enumerate() {
@@ -368,7 +369,7 @@ impl Hls {
         }
     }
 
-    /// Tar bort det gamla ur listorna, och filerna en stund senare: någon kan läsa dem.
+    /// Removes the old from the playlists, and the files a while later: someone may be reading them.
     fn slide(&mut self) {
         if self.window == 0 {
             return;
@@ -425,7 +426,7 @@ impl Hls {
         let mut names: Vec<(String, String)> = Vec::new();
         let mut entry = |kind: &str, group: &str, list: &List, track: &Track, language: Option<&str>, hearing: bool, main: bool| {
             let mut name = quoted(track.name.as_deref().or(language).unwrap_or(&list.name));
-            // Två i samma grupp får inte heta lika.
+            // Two in the same group must not have the same name.
             if names.iter().any(|n| n.0 == kind && n.1 == name) {
                 name = format!("{name} ({})", list.name);
             }
@@ -452,7 +453,7 @@ impl Hls {
             }
             let _ = writeln!(out, ",URI=\"{}{}.m3u8\"", uri(&self.prefix), list.name);
         };
-        // En grupp för varje format, för den som bara kan ett av dem. Det föreslagna först.
+        // A group for each format, for whoever handles only one of them. The suggested one first.
         let main = sounds.iter().position(|l| self.tracks[l.lines[0]].default).unwrap_or(0);
         let mut groups: Vec<(Option<String>, String)> = Vec::new();
         if apart {
@@ -500,7 +501,7 @@ impl Hls {
         }
         let seconds = self.seconds.max(0.001);
         for (kind, group) in &groups {
-            // Listan själv, och det tyngsta av ljuden i gruppen.
+            // The playlist itself, and the heaviest of the sounds in the group.
             let own = |l: &&&List| apart && l.name != main.name && self.kind(l.lines[0]) == *kind;
             let extra = |of: fn(&List) -> f64| sounds.iter().filter(own).map(|l| of(l)).fold(0.0, f64::max);
             let (peak, bytes) = (main.peak + extra(|l| l.peak), main.bytes as f64 + extra(|l| l.bytes as f64));
@@ -510,14 +511,14 @@ impl Hls {
             if apart {
                 let _ = write!(out, ",AUDIO=\"{group}\"");
             }
-            // Utan bild är varje ljud sin egen variant.
+            // Without picture each sound is a variant of its own.
             let list = if self.video.is_some() { main } else { sounds.iter().copied().find(|l| self.kind(l.lines[0]) == *kind).unwrap_or(main) };
             let _ = write!(out, "\n{}{}.m3u8\n", uri(&self.prefix), list.name);
         }
         out
     }
 
-    /// Formatet just nu, så som det står i CODECS.
+    /// The format right now, the way it is written in CODECS.
     fn kind(&self, stream: usize) -> Option<String> {
         let line = &self.media(stream)?.line;
         line.setups().get(line.now)?.format(line.media.track.codec)
@@ -529,12 +530,12 @@ fn init_name(name: &str, number: u32) -> String {
 }
 
 impl Media {
-    /// Lägger de första som väntar i nästa bit. Svarar om beskrivningen är ny.
+    /// Puts the first ones waiting in the next segment. Returns whether the description is new.
     fn fill(&mut self, count: usize) -> bool {
         let line = &mut self.line;
         let pieces: Vec<Piece> = self.waiting.drain(..count).collect();
         let Some(first) = pieces.first() else { return false };
-        // Första gången finns det ingen tidigare, och då gäller spårets egen beskrivning.
+        // The first time there is no earlier one, and then the track's own description applies.
         let fresh = std::mem::replace(&mut line.now, first.setup) != first.setup;
         let (end, known) = (line.end, line.base.is_some());
         for piece in pieces {
@@ -560,17 +561,17 @@ impl Media {
 }
 
 impl Line {
-    /// Så långt räcker det som är taget, på inspelningens tidslinje.
+    /// What has been taken reaches this far, on the timeline of the recording.
     fn until(&self) -> i64 {
-        // Det sista visas så här långt efter att det avkodas.
+        // The last is shown this long after it is decoded.
         let shift = self.base.map_or(0, |b| if self.video { b.1 } else { b.0 });
         self.end * SECOND / self.scale.max(1) + shift
     }
 
-    /// Det som är skrivet behövs inte mer. Bara den vanligaste längden sparas.
+    /// What is written is not needed any more. Only the most common length is kept.
     fn forget(&mut self) {
         if self.video && self.rate.is_none() {
-            // Längderna är ofta avrundade var för sig, men inte sammanlagt.
+            // The lengths are often rounded one by one, but not in total.
             let scale = self.scale.max(1);
             self.rate = remake::rate(self.ready.iter().scan(0, |at, e| {
                 *at += i64::from(e.length);
@@ -629,7 +630,7 @@ impl Container for Hls {
         let listed = |n: usize| self.lists.iter().any(|l| l.lines.contains(&n)) || Some(n) == self.video;
         (0..self.streams.len())
             .filter(|&n| self.media(n).is_some_and(|m| !m.gone) && !listed(n))
-            .map(|n| format!("{:?} kom inte i gång i tid för att vara med i HLS", self.tracks[n].codec))
+            .map(|n| format!("{:?} did not start in time to be included in HLS", self.tracks[n].codec))
             .collect()
     }
 
@@ -643,7 +644,7 @@ impl Container for Hls {
             pieces.into_iter().for_each(|p| self.piece(n, p));
         }
         self.end_part(true);
-        // Ljudet kan räcka mycket längre än bilden. Är det bara lite får det vara med i den sista.
+        // The sound may reach much further than the picture. If it is only a little it may go in the last one.
         while let (Some(from), Some(most)) = (self.from, self.most) {
             let last = self.streams.iter().filter_map(|s| if let Stream::Media(m) = s { m.waiting.back()?.pts } else { None }).max();
             if last.is_none_or(|last| last - from <= most + SECOND / 10) {

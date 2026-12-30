@@ -1,12 +1,12 @@
-//! Spår vi inte kan spela, så att loggen kan säga varför bild eller ljud saknas.
+//! Tracks we cannot play, so that the log can say why picture or sound is missing.
 use super::pulse::{Event, Journal};
 use super::{can_show, decoder, text};
 use crate::demux::{AC4, Codec, ENHANCEMENT, Track};
 use std::time::{Duration, Instant};
 
-/// Så länge får innehållet på sig att visa vad ett spår är.
+/// The content gets this long to show what a track is.
 const SURE: Duration = Duration::from_secs(1);
-/// En trasig fil kan ha hur många som helst.
+/// A broken file can have any number of them.
 const MOST: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,23 +14,23 @@ pub enum Role {
     Picture,
     Sound,
     Text,
-    /// Reklammärken och annat som inte är till för tittaren.
+    /// Ad markers and other things not meant for the viewer.
     Data,
     Unknown,
 }
 
-/// Vad strömtypen i TS är, bland dem vi inte spelar.
+/// What the stream type in TS is, among those we do not play.
 fn stream_type(number: u8) -> (Role, &'static str) {
     match number {
-        0x05 => (Role::Data, "privata tabeller"),
+        0x05 => (Role::Data, "private tables"),
         0x0a..=0x0d => (Role::Data, "DSM-CC"),
         0x15 => (Role::Data, "metadata"),
-        0x1c => (Role::Sound, "AAC utan ram"),
-        0x1f | 0x20 => (Role::Picture, "H.264 i flera lager"),
+        0x1c => (Role::Sound, "AAC without a frame"),
+        0x1f | 0x20 => (Role::Picture, "H.264 in several layers"),
         0x21 => (Role::Picture, "JPEG 2000"),
         0x2d | 0x2e => (Role::Sound, "MPEG-H"),
         0x33 => (Role::Picture, "VVC"),
-        0x34 => (Role::Picture, "extra lager till VVC"),
+        0x34 => (Role::Picture, "extra layers for VVC"),
         0x35 => (Role::Picture, "EVC"),
         0x36 => (Role::Picture, "LCEVC"),
         0x42 => (Role::Picture, "AVS"),
@@ -42,7 +42,7 @@ fn stream_type(number: u8) -> (Role, &'static str) {
     }
 }
 
-/// Finns det en bild i spåret, också en som inte går att visa?
+/// Is there a picture in the track, even one that cannot be shown?
 pub(crate) fn is_picture(track: &Track) -> bool {
     role(track) == Role::Picture
 }
@@ -67,12 +67,12 @@ fn role(track: &Track) -> Role {
     }
 }
 
-/// Ljudet AC-4 känns igen men går inte att spela. MP4 skriver namnet med små bokstäver.
+/// The sound AC-4 is recognized but can't be played. MP4 writes the name in lower case.
 fn is_ac4(track: &Track) -> bool {
     track.codec_id.trim_end().rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(AC4))
 }
 
-/// Namnet kommer ur filen, så bara det som hör hemma i ett formatnamn släpps ut.
+/// The name comes from the file, so only what belongs in a format name is let out.
 pub(crate) fn name(track: &Track) -> String {
     if is_ac4(track) {
         return AC4.into();
@@ -103,20 +103,20 @@ pub struct Unplayable {
 }
 
 impl Unplayable {
-    /// Spåren är andra än nyss.
+    /// The tracks are other than a moment ago.
     pub fn changed(&mut self) {
         (self.since, self.done) = (None, false);
     }
 
-    /// Skriver upp det som är nytt. Med `last` kommer inget mer att läsas. Ger formatet
-    /// när det finns bild men ingen av dem går att visa.
+    /// Records what is new. With `last`, nothing more will be read. Returns the format
+    /// when there is picture but none that can be shown.
     pub fn tell(&mut self, tracks: &[Track], last: bool, journal: &mut Journal, now: Instant) -> Option<String> {
         if self.done || tracks.is_empty() || !last && now.duration_since(*self.since.get_or_insert(now)) < SURE {
             return None;
         }
         self.done = true;
         let plays = |t: &Track| can_show(t.codec) || decoder::can_play(t.codec) || text::can_decode(t.codec);
-        // Spåret med kapitelnamn har inget format, och är redan läst.
+        // The track with chapter names has no format, and has already been read.
         for track in tracks.iter().filter(|t| !plays(t) && !(t.codec == Codec::Unknown(0) && t.codec_id.is_empty())) {
             let what = (role(track), name(track));
             if self.told.len() < MOST && !self.told.contains(&what) {
@@ -134,13 +134,13 @@ impl Unplayable {
     }
 }
 
-/// Bildens format när strömmen har bild, men ingen som `can` klarar.
+/// The format of the picture when the stream has picture, but none that `can` handles.
 pub(crate) fn lost_picture(tracks: &[Track], can: impl Fn(Codec) -> bool) -> Option<String> {
     let picture = tracks.iter().find(|t| role(t) == Role::Picture)?;
     (!tracks.iter().any(|t| can(t.codec))).then(|| name(picture))
 }
 
-/// Ljudets format när det är AC-4 eller Windows Media och inget ljud går att spela.
+/// The format of the sound when it is AC-4 or Windows Media and no sound can be played.
 pub(crate) fn lost_sound(tracks: &[Track]) -> Option<String> {
     let sound = tracks.iter().find(|t| matches!(t.codec, Codec::Wma(5..)) || is_ac4(t))?;
     (!tracks.iter().any(|t| decoder::can_play(t.codec))).then(|| name(sound))
@@ -170,21 +170,21 @@ mod tests {
     #[test]
     fn bara_ljud_skiljs_fran_okand_bild() {
         let sound = track(Codec::Aac, "");
-        assert_eq!(told(&[sound.clone()], false), ["strömmen har bara ljud"]);
-        let line = "kan inte spela bilden: format 0xd2 (AVS2)";
+        assert_eq!(told(&[sound.clone()], false), ["the stream has only sound"]);
+        let line = "can't play the picture: format 0xd2 (AVS2)";
         assert_eq!(told(&[track(Codec::Unknown(0xd2), "0xd2"), sound.clone()], false), [line]);
-        let line = "kan inte spela ett okänt spår: format 0x06 HEVX";
+        let line = "can't play an unknown track: format 0x06 HEVX";
         assert_eq!(told(&[sound.clone(), track(Codec::Unknown(6), "0x06 HEVX")], true), [line]);
         let ads = track(Codec::Unknown(0x86), "0x86 CUEI");
-        let line = "hoppar över data: format 0x86 CUEI (SCTE-35)";
-        assert_eq!(told(&[sound, ads.clone(), ads], false), [line, "strömmen har bara ljud"]);
+        let line = "skips data: format 0x86 CUEI (SCTE-35)";
+        assert_eq!(told(&[sound, ads.clone(), ads], false), [line, "the stream has only sound"]);
         assert_eq!(told(&[track(Codec::H264, "")], false), [""; 0]);
         let voice = [track(Codec::Wmv(2), "WMV2"), track(Codec::Wma(5), "0x000a")];
-        assert_eq!(told(&voice, false), ["kan inte spela ett ljud: format 0x000a (WMA Voice)"]);
-        // Så heter det ur TS och ur MP4, öppet och låst.
+        assert_eq!(told(&voice, false), ["can't play a sound: format 0x000a (WMA Voice)"]);
+        // This is its name from TS and from MP4, clear and encrypted.
         for (codec, id) in [(Codec::Unknown(6), "AC-4"), (Codec::Unknown(0), "ac-4"), (Codec::Unknown(0), "enca/ac-4")] {
             let mut tracks = vec![track(Codec::Hevc, ""), track(codec, id)];
-            assert_eq!(told(&tracks, false), ["kan inte spela ett ljud: format AC-4"]);
+            assert_eq!(told(&tracks, false), ["can't play a sound: format AC-4"]);
             assert_eq!(lost_sound(&tracks).as_deref(), Some("AC-4"));
             tracks.push(track(Codec::Aac, ""));
             assert_eq!(lost_sound(&tracks), None, "det finns ett ljud att spela");
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn namnet_slapper_inte_ut_adresser_och_blir_inte_for_langt() {
         let lines = told(&[track(Codec::Unknown(0), "V_http://a.b/c?d=e")], true);
-        assert_eq!(lines, ["kan inte spela bilden: format V_http?//a?b/c?d?e"]);
+        assert_eq!(lines, ["can't play the picture: format V_http?//a?b/c?d?e"]);
         assert!(told(&[track(Codec::Unknown(0), &"å".repeat(5000))], true)[0].len() < 100);
         let many: Vec<_> = (0..200).map(|n| track(Codec::Unknown(0), &format!("V_{n}"))).collect();
         assert_eq!(told(&many, true).len(), MOST);

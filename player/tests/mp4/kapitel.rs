@@ -1,4 +1,4 @@
-//! Kapitel och vridning, med ffprobe som facit.
+//! Chapters and rotation, with ffprobe as the reference.
 use super::common::{Temp, ffmpeg, ffprobe};
 use super::play;
 use dopeplayer::demux::{Demuxer, chapters::complete, mp4::Mp4Demuxer};
@@ -40,7 +40,7 @@ fn kapitel_som_i_ffprobe() {
         for seek in [None, Some(4 * 90_000)] {
             let mut demuxer = Mp4Demuxer::new();
             if let Some(time) = seek {
-                // Spolar så fort huvudet är läst, innan namnen är hämtade.
+                // Seeks as soon as the header is read, before the names are fetched.
                 let mut at = 0;
                 while demuxer.tracks().is_empty() {
                     let from = demuxer.jump().map_or(at, |j| j as usize);
@@ -50,7 +50,7 @@ fn kapitel_som_i_ffprobe() {
                 demuxer.seek(time, Some(data.len() as u64));
             }
             let played = play(&mut demuxer, &data, 4096);
-            // Pekar inget på textspåret är det en vanlig undertext.
+            // If nothing points to the text track it is an ordinary subtitle.
             assert_eq!(played.packets.iter().any(|p| p.track == 3), name == "bara listan", "{name}: namnen är inga paket");
             println!("{name}: {} hopp, {:?}", played.jumps, demuxer.chapters());
             let ours = complete(demuxer.chapters().to_vec(), demuxer.duration());

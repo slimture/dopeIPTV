@@ -1,18 +1,18 @@
-//! Bildtexterna på DVD. Standarden är inte öppen. Upplägget är de allmänt
-//! kända fälten: en bild med fyra färger packad i längder, och en lista med
-//! kommandon för färg, plats och tid. I Matroska står DVD:ns 16 färger som
-//! text i spårets egna data.
+//! The picture subtitles on DVD. The standard is not open. The layout is the publicly
+//! known fields: a picture with four colors packed in runs, and a list of
+//! commands for color, position and time. In Matroska the DVD's 16 colors are
+//! text in the track's private data.
 use super::{Bitmap, Content, Cue, Event, Part, Rgba};
 use super::bits::Bits;
 
 pub struct VobSub {
     size: (u32, u32),
     colors: [[u8; 3]; 16],
-    /// Bara det som är märkt som tvingat ska visas.
+    /// Only what is marked as forced is shown.
     pub only_forced: bool,
 }
 
-/// Det som kommandona har bestämt så här långt.
+/// What the commands have set so far.
 #[derive(Default)]
 struct Setup {
     colors: [u8; 4],
@@ -26,7 +26,7 @@ struct Setup {
 
 impl VobSub {
     pub fn new(private: &[u8]) -> Self {
-        // Utan lista: gråskala, så att texten i alla fall går att läsa.
+        // Without a list: grayscale, so that the text can at least be read.
         let mut this = Self { size: (720, 576), colors: std::array::from_fn(|n| [n as u8 * 17; 3]), only_forced: false };
         for line in String::from_utf8_lossy(private).lines() {
             let Some((key, value)) = line.split_once(':') else { continue };
@@ -49,7 +49,7 @@ impl VobSub {
         this
     }
 
-    /// `end` är filens egen längd. Den används när bilden inte själv säger när den tar slut.
+    /// `end` is the file's own length. It is used when the picture does not say itself when it ends.
     pub fn decode(&self, data: &[u8], start: i64, end: Option<i64>) -> Option<Event> {
         let setup = commands(data)?;
         let begin = start.saturating_add(setup.start?);
@@ -87,7 +87,7 @@ fn commands(data: &[u8]) -> Option<Setup> {
     let mut setup = Setup::default();
     let mut block = word(2)?;
     loop {
-        // Tiden räknas i 1024-delar av 90 kHz.
+        // The time is counted in units of 1024 of 90 kHz.
         let time = word(block)? as i64 * 1024;
         let next = word(block + 2)?;
         let mut at = block + 4;
@@ -110,7 +110,7 @@ fn commands(data: &[u8]) -> Option<Setup> {
                     at += 2;
                 }
                 4 => {
-                    // Senare byten är en toning: den första täckningen som syns gäller.
+                    // Later changes are a fade: the first visible opacity applies.
                     let alpha = nibbles(at)?;
                     if setup.alpha == [0; 4] {
                         setup.alpha = alpha;
@@ -136,7 +136,7 @@ fn commands(data: &[u8]) -> Option<Setup> {
                 _ => break,
             }
         }
-        // Den sista pekar på sig själv.
+        // The last one points to itself.
         if next <= block {
             return Some(setup);
         }
@@ -144,8 +144,8 @@ fn commands(data: &[u8]) -> Option<Setup> {
     }
 }
 
-/// Varannan rad av bilden. Längden är 2, 4, 6 eller 8 bitar, efter hur många
-/// nollor koden börjar med. Noll betyder resten av raden.
+/// Every other row of the picture. The length is 2, 4, 6 or 8 bits, depending on how many
+/// zeros the code begins with. Zero means the rest of the row.
 pub(super) fn field<'a>(data: &[u8], width: usize, lines: impl Iterator<Item = &'a mut [u8]>) {
     let mut bits = Bits::new(data);
     for line in lines {

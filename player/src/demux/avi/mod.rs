@@ -1,9 +1,9 @@
-//! AVI, med tillägget OpenDML för filer över en gigabyte.
+//! AVI, with the OpenDML extension for files over one gigabyte.
 //!
-//! Filen är en rad bitar med namn och längd, och de spelas i den ordning de
-//! ligger. Ingen av dem säger sin tid: den räknas ur hur många som har kommit
-//! före i samma ström. Därför behövs registret bara för att hoppa framåt, och
-//! hämtas först då. Saknas det, eller pekar fel, läses filen fram till målet.
+//! The file is a row of chunks with name and length, and they are played in the order they are
+//! stored. None of them states its time: it is computed from how many have come before in the same
+//! stream. The index is therefore only needed to jump forward, and is not fetched until then. If it
+//! is missing, or points wrong, the file is read up to the target.
 use super::order::Order;
 use super::windows::{u16_at, u32_at};
 use super::{Codec, Demuxer, Packet, Track};
@@ -16,45 +16,45 @@ mod index;
 mod seek;
 mod text;
 
-/// Större än så är det inte en bild utan en trasig längd.
+/// Larger than this is not a picture but a broken length.
 const MOST: usize = 64 << 20;
 const MOST_HEADER: usize = 16 << 20;
 
 type Name = [u8; 4];
 
 struct Stream {
-    /// Tiden för en enhet är `scale / rate` sekunder.
+    /// The time for one unit is `scale / rate` seconds.
     scale: u32,
     rate: u32,
-    /// Enheter före den första.
+    /// Units before the first one.
     first: u64,
     length: u64,
-    /// Bytes per enhet, när ljudet räknas så. Annars är varje bit minst en.
+    /// Bytes per unit, when the audio is counted that way. Otherwise each chunk is at least one.
     size: u32,
-    /// En bit med ojämnt ljud räknas som så många ramar som får plats.
+    /// A chunk with uneven audio counts as as many frames as fit.
     block: u32,
-    /// Enheter som har passerat.
+    /// Units that have passed.
     count: u64,
-    /// Lämna inget före den här enheten.
+    /// Hand out nothing before this unit.
     gate: u64,
     lost: bool,
     video: bool,
-    /// Beskrivningen som låg i den första bilden. Efter ett hopp behövs den igen.
+    /// The description that was in the first picture. It is needed again after a seek.
     head: Option<Vec<u8>>,
     order: Order,
     index: Index,
-    /// Strömmen är en textfil.
+    /// The stream is a text file.
     texts: Option<text::Texts>,
 }
 
 impl Stream {
-    /// I 90 kHz.
+    /// In 90 kHz.
     fn time(&self, count: u64) -> u64 {
         let units = u128::from(self.first.saturating_add(count));
         (units * 90_000 * u128::from(self.scale) / u128::from(self.rate)) as u64
     }
 
-    /// Enheten som hörs eller syns då.
+    /// The unit heard or seen at that time.
     fn at(&self, time: u64) -> u64 {
         let units = (u128::from(time) + 1) * u128::from(self.rate) / (90_000 * u128::from(self.scale));
         (units as u64).saturating_sub(self.first)
@@ -63,7 +63,7 @@ impl Stream {
     fn units(&self, size: u32) -> u64 {
         match (self.size, self.video) {
             (_, true) => 1,
-            // Ett block på några få bytes är ett prov, inte en ram.
+            // A block of just a few bytes is a sample, not a frame.
             (0, _) if self.block <= 4 => 1,
             (0, _) => u64::from(size.div_ceil(self.block)),
             (one, _) => u64::from(size / one),
@@ -73,56 +73,56 @@ impl Stream {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// Här och framåt lämnas paketen ut.
+    /// From here on the packets are handed out.
     Play,
-    /// Hämtar registret.
+    /// Fetches the index.
     Index { goal: u64 },
-    /// Läser fram till målet, för att det inte finns något register dit.
+    /// Reads up to the target, because there is no index that far.
     Scan { goal: u64 },
-    /// Nästa bit ska vara den som registret lovade.
+    /// The next chunk should be the one the index promised.
     Land { goal: u64 },
-    /// Hämtar en textfil som ligger före målet.
+    /// Fetches a text file located before the target.
     Text { goal: u64, stream: usize },
-    /// Läser bara den här strömmen, fram till platsen. `fresh` tills dess första bit är funnen.
+    /// Reads only this stream, up to the position. `fresh` until its first chunk is found.
     Run { stream: usize, end: u64, fresh: bool },
 }
 
-/// Hoppen går till som i `MkvDemuxer`.
+/// The jumps work as in `MkvDemuxer`.
 pub struct AviDemuxer {
     buffer: Vec<u8>,
-    /// Det här är redan läst i `buffer`.
+    /// This much of `buffer` has already been read.
     start: usize,
-    /// Var i filen `buffer[start]` ligger.
+    /// Where in the file `buffer[start]` is.
     position: u64,
     skip: u64,
-    /// Letar efter nästa bit, efter ett fel.
+    /// Searching for the next chunk, after an error.
     searching: bool,
     streams: Vec<Stream>,
     tracks: Vec<Track>,
-    /// Var namnet "movi" står, och var bitarna i den första delen slutar.
+    /// Where the name "movi" is, and where the chunks in the first part end.
     movi: Option<u64>,
     movi_end: u64,
     mode: Mode,
-    /// Ett hopp som väntar på att huvudet är läst.
+    /// A seek waiting for the header to be read.
     wish: Option<u64>,
     jump: Option<u64>,
-    /// Källan går att hoppa i.
+    /// The source is seekable.
     can_jump: bool,
-    /// Hit ska vi tillbaka när registret är hämtat.
+    /// This is where to return when the index has been fetched.
     back: Option<apart::Back>,
-    /// Se efter om något ligger långt bort.
+    /// Check whether something is stored far away.
     drifting: bool,
-    /// Delar av registret som inte är hämtade: ström och plats.
+    /// Parts of the index that have not been fetched: stream and position.
     places: Vec<(usize, u64)>,
-    /// Registret är hämtat, eller går inte att lita på.
+    /// The index has been fetched, or cannot be trusted.
     indexed: bool,
-    /// Alla bitar före den här platsen står i `Stream::index`.
+    /// All chunks before this position are in `Stream::index`.
     covered: u64,
     out: VecDeque<Packet>,
     duration: Option<u64>,
-    /// Ställen där något var trasigt.
+    /// Places where something was broken.
     pub losses: u64,
-    /// Så många gånger har ett hopp hamnat fel sedan det senaste lyckades.
+    /// This many times a jump has landed wrong since the last one that succeeded.
     wrong: u32,
 }
 
@@ -136,13 +136,13 @@ pub fn looks_like(data: &[u8]) -> bool {
     data.starts_with(b"RIFF") && matches!(data.get(8..12), Some(b"AVI " | b"AVIX" | b"AVI\x19"))
 }
 
-/// Strömmens nummer, i bitar som heter till exempel "01wb".
+/// The number of the stream, in chunks named for example "01wb".
 fn number(name: Name) -> Option<usize> {
     let [a @ b'0'..=b'9', b @ b'0'..=b'9', ..] = name else { return None };
     Some(usize::from(a - b'0') * 10 + usize::from(b - b'0'))
 }
 
-/// Skulle en bit kunna heta så här?
+/// Could a chunk have a name like this?
 fn known(name: Name) -> bool {
     match name {
         [b'0'..=b'9', b'0'..=b'9', a, b] => a.is_ascii_alphanumeric() && b.is_ascii_alphanumeric(),
@@ -160,7 +160,7 @@ impl AviDemuxer {
         }
     }
 
-    /// För en källa som bara går att läsa rakt fram.
+    /// For a source that can only be read straight ahead.
     pub fn forward_only() -> Self {
         Self { can_jump: false, ..Self::new() }
     }
@@ -182,7 +182,7 @@ impl AviDemuxer {
         }
     }
 
-    /// Falskt när det behövs mer data.
+    /// False when more data is needed.
     fn step(&mut self, end: bool) -> bool {
         if self.skip > 0 {
             let count = self.skip.min(self.data().len() as u64);
@@ -226,7 +226,7 @@ impl AviDemuxer {
             _ => {}
         }
         if index && &name != b"idx1" && name[..2] != *b"ix" {
-            // Här skulle registret ligga.
+            // The index should be here.
             self.end_reached();
             return true;
         }
@@ -238,7 +238,7 @@ impl AviDemuxer {
             return true;
         }
         let size = size as usize;
-        // Filen kan vara avklippt mitt i den sista biten.
+        // The file may be cut off in the middle of the last chunk.
         let whole = self.data().len() >= 8 + size;
         if !whole && !end {
             return false;
@@ -260,7 +260,7 @@ impl AviDemuxer {
         true
     }
 
-    /// Bitarna börjar på jämna platser, utom i filer som har glömt det.
+    /// The chunks start at even positions, except in files that have forgotten it.
     fn pad(&mut self, size: usize) {
         if size % 2 == 1 {
             let next = |at: usize| self.data().get(at..).and_then(|d| d.first_chunk()).is_some_and(|n| known(*n));
@@ -275,7 +275,7 @@ impl AviDemuxer {
         self.skip = u64::from(size) + u64::from(size % 2);
     }
 
-    /// En lista öppnas, och det som ligger i den läses som om den inte fanns.
+    /// A list is opened, and what is in it is read as if the list was not there.
     fn list(&mut self, size: u32) -> bool {
         let Some(kind) = self.data().get(8..12).map(|k| [k[0], k[1], k[2], k[3]]) else { return false };
         match &kind {
@@ -311,7 +311,7 @@ impl AviDemuxer {
             return true;
         }
         if let Mode::Run { stream, fresh: true, .. } = self.mode {
-            // Registret pekar fel. Ta om därifrån det fattas något.
+            // The index points wrong. Resume from where something is missing.
             let goal = self.streams[stream].time(self.streams[stream].count);
             self.distrust(goal);
             return true;
@@ -324,19 +324,19 @@ impl AviDemuxer {
         true
     }
 
-    /// Strömmen som läses för sig.
+    /// The stream being read separately.
     fn only(&self) -> Option<usize> {
         if let Mode::Run { stream, .. } = self.mode { Some(stream) } else { None }
     }
 
     fn search(&mut self) -> bool {
-        // Ett namn kan dyka upp av en slump: längden ska också vara rimlig.
+        // A name can appear by chance: the length must also be reasonable.
         let good = |w: &[u8]| known([w[0], w[1], w[2], w[3]]) && (w[7] == 0 || &w[..4] == b"RIFF" || &w[..4] == b"LIST");
         let found = self.data().windows(8).position(good);
         self.searching = found.is_none();
         self.consume(found.unwrap_or(self.data().len().saturating_sub(7)));
         if found.is_some() && self.position < self.covered {
-            // Registret vet hur mycket som gick förlorat.
+            // The index knows how much was lost.
             let at = self.position;
             let only = self.only();
             let streams = self.streams.iter_mut().enumerate().filter(|s| only.is_none_or(|n| n == s.0));
@@ -345,7 +345,8 @@ impl AviDemuxer {
         found.is_some()
     }
 
-    /// En bit av en ström, som börjar på platsen `at`. Är den tom visas förra bilden en gång till.
+    /// A chunk of a stream, which starts at the position `at`. If it is empty the previous picture is
+    /// shown once more.
     fn chunk(&mut self, n: usize, data: Vec<u8>, at: u64) {
         let main = self.main();
         let (stream, track) = (&mut self.streams[n], &mut self.tracks[n]);
@@ -358,7 +359,7 @@ impl AviDemuxer {
                 let goal = *goal;
                 return self.land(goal);
             }
-            // Bildtexter ligger bland bilderna.
+            // Picture subtitles are stored among the pictures.
             Mode::Run { stream: only, .. } if *only != n && !(Some(*only) == main && track.codec == Codec::Xsub) => return,
             Mode::Run { stream: only, fresh, .. } if *only == n => (*fresh, self.wrong) = (false, 0),
             _ => {}
@@ -405,7 +406,7 @@ impl AviDemuxer {
         self.after(n, pts);
     }
 
-    /// Ett paket är utlämnat.
+    /// A packet has been handed out.
     fn after(&mut self, n: usize, time: u64) {
         if Some(n) == self.main() {
             self.say(time);

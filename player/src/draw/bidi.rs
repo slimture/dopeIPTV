@@ -1,5 +1,5 @@
-//! Ordningen när text från höger till vänster blandas med siffror och latinska
-//! ord (Unicodes bilaga 9). Varje tecken får en nivå: jämn åt höger, udda åt vänster.
+//! The order when right-to-left text is mixed with digits and Latin words
+//! (Unicode Annex 9). Every character gets a level: even is rightward, odd is leftward.
 use super::unicode::{Bidi, bidi, bracket};
 use Bidi::*;
 
@@ -9,7 +9,7 @@ fn way(level: u8) -> Bidi {
     if level & 1 == 0 { L } else { R }
 }
 
-/// Styckets håll, efter den första bokstaven som har ett.
+/// The direction of the paragraph, from the first letter that has one.
 fn first(kinds: &[Bidi], inside: bool) -> Option<u8> {
     let mut depth = 0u32;
     for kind in kinds {
@@ -25,10 +25,10 @@ fn first(kinds: &[Bidi], inside: bool) -> Option<u8> {
     None
 }
 
-/// Nivån för hela raden och för varje tecken.
+/// The level of the whole line and of each character.
 pub fn levels(text: &[char]) -> (u8, Vec<u8>) {
     let original: Vec<Bidi> = text.iter().map(|&c| bidi(c)).collect();
-    // Vanlig text åt höger, som nästan allt är.
+    // Ordinary left-to-right text, which is almost everything.
     if original.iter().all(|k| matches!(k, L | EN | ES | ET | CS | NSM | BN | WS | ON | S | B)) {
         return (0, vec![0; text.len()]);
     }
@@ -40,8 +40,8 @@ pub fn levels(text: &[char]) -> (u8, Vec<u8>) {
     for run in runs(&original, &given, removed) {
         resolve(text, &original, &mut kinds, &given, &mut levels, &run, whole);
     }
-    // Borttagna tecken följer med det som står före, och mellanrum sist på raden
-    // hör till stycket.
+    // Removed characters follow what comes before them, and spaces at the end of the line
+    // belong to the paragraph.
     for n in (0..text.len()).filter(|&n| removed(n)) {
         levels[n] = if n > 0 { levels[n - 1] } else { whole };
     }
@@ -55,10 +55,10 @@ pub fn levels(text: &[char]) -> (u8, Vec<u8>) {
     (whole, levels)
 }
 
-/// Styrtecken som säger åt vilket håll det som följer går (X1–X8).
+/// Control characters that say which direction the following text runs (X1–X8).
 fn explicit(kinds: &mut [Bidi], whole: u8) -> Vec<u8> {
     let mut levels = vec![whole; kinds.len()];
-    // Nivå, påtvingat håll, och om det är en avskild del.
+    // Level, forced direction, and whether it is an isolate.
     let mut stack = vec![(whole, None, false)];
     let (mut lost, mut lost_isolates, mut isolates) = (0u32, 0u32, 0u32);
     for n in 0..kinds.len() {
@@ -118,7 +118,7 @@ fn explicit(kinds: &mut [Bidi], whole: u8) -> Vec<u8> {
     levels
 }
 
-/// Följder på samma nivå. En avskild del hoppas över av det som står runt om.
+/// Runs on the same level. An isolate is skipped by the text around it.
 fn runs(original: &[Bidi], levels: &[u8], removed: impl Fn(usize) -> bool) -> Vec<Vec<usize>> {
     let mut done: Vec<Vec<usize>> = Vec::new();
     let mut waiting: Vec<usize> = Vec::new();
@@ -152,7 +152,7 @@ fn resolve(text: &[char], original: &[Bidi], kinds: &mut [Bidi], given: &[u8], l
     let mut k: Vec<Bidi> = run.iter().map(|&n| kinds[n]).collect();
     let count = k.len();
 
-    // Märken, siffror och tecknen mellan dem (W1–W7).
+    // Marks, digits and the characters between them (W1–W7).
     let mut old = start;
     for kind in &mut k {
         if *kind == NSM {
@@ -197,7 +197,7 @@ fn resolve(text: &[char], original: &[Bidi], kinds: &mut [Bidi], given: &[u8], l
         }
     }
 
-    // Parenteser följer det de står runt (N0), och resten sina grannar (N1–N2).
+    // Brackets follow what they enclose (N0), and the rest their neighbors (N1–N2).
     let strong = |kind: Bidi| match kind {
         L => Some(L),
         R | EN | AN => Some(R),
@@ -242,9 +242,9 @@ fn resolve(text: &[char], original: &[Bidi], kinds: &mut [Bidi], given: &[u8], l
     }
 }
 
-/// Parenteser som hör ihop, i den ordning de öppnas.
+/// Brackets that belong together, in the order they open.
 fn pairs(text: &[char], run: &[usize], kinds: &[Bidi]) -> Vec<(usize, usize)> {
-    // Två sorters vinklar räknas som samma tecken.
+    // Two kinds of angle brackets count as the same character.
     let same = |c: char| match c {
         '\u{2329}' => '\u{3008}',
         '\u{232a}' => '\u{3009}',
@@ -269,7 +269,7 @@ fn pairs(text: &[char], run: &[usize], kinds: &[Bidi]) -> Vec<(usize, usize)> {
     found
 }
 
-/// I vilken ordning delarna ska stå från vänster, om de har de här nivåerna.
+/// The order in which the parts go from the left, given these levels.
 pub fn order(levels: &[u8]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..levels.len()).collect();
     let most = levels.iter().copied().max().unwrap_or(0);

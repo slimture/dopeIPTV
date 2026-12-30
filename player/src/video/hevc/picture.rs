@@ -1,4 +1,4 @@
-//! Det som kommer ut ur tolkningen: bilder att avkoda och bilder att visa.
+//! What comes out of the parsing: pictures to decode and pictures to show.
 use std::ops::Range;
 use std::sync::Arc;
 use super::super::dolby::Told;
@@ -10,24 +10,22 @@ use super::sps::Sps;
 use super::vps::Vps;
 use crate::video::Raw;
 
-/// Hur säker en bild är att visa, sämst först.
+/// How safe a picture is to show, worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Trust {
-    /// Bilden är ofullständig, eller bygger på bilder som saknas eller
-    /// är trasiga. Visa den inte.
+    /// The picture is incomplete, or builds on pictures that are missing or broken. Do not show it.
     Broken,
-    /// Avkodad efter en förlust i strömmen. Inget som den bygger på
-    /// saknas vad vi vet, men den kan vara fel.
+    /// Decoded after a loss in the stream. Nothing it builds on is missing as far as we know, but
+    /// it can be wrong.
     Uncertain,
-    /// Efter en start på en helt intrakodad bild som strömmen inte har
-    /// lovat något om. Troligen rätt.
+    /// After a start on a fully intra coded picture that the stream has promised nothing about.
+    /// Probably right.
     Probable,
-    /// Följer en IRAP-bild eller en återhämtningspunkt, och inget har
-    /// gått förlorat sedan dess.
+    /// Follows an IRAP picture or a recovery point, and nothing has been lost since then.
     Safe,
 }
 
-/// Bildens typ: den mest krävande av dess skivor.
+/// The type of the picture: the most demanding of its slices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     I,
@@ -35,19 +33,18 @@ pub enum Kind {
     B,
 }
 
-/// Färgerna så som strömmen beskriver dem (bilaga E och D). Siffrorna
-/// är de i ITU-T H.273; 2 betyder att inget är sagt.
+/// The colors as the stream describes them (annexes E and D). The numbers are those in ITU-T
+/// H.273; 2 means that nothing is said.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Colour {
     pub primaries: u8,
     pub transfer: u8,
     pub matrix: u8,
     pub full_range: bool,
-    /// chroma_sample_loc_type för övre och nedre fältet.
+    /// chroma_sample_loc_type for the top and bottom field.
     pub chroma_loc: Option<(u8, u8)>,
-    /// Överföringen som bilden egentligen är gjord för, till exempel HLG
-    /// i en ström som också går att visa som vanlig (alternative
-    /// transfer characteristics).
+    /// The transfer the picture is really made for, for example HLG in a stream that can also be
+    /// shown as an ordinary one (alternative transfer characteristics).
     pub preferred_transfer: Option<u8>,
     pub mastering_display: Option<MasteringDisplay>,
     pub content_light: Option<ContentLight>,
@@ -71,12 +68,12 @@ impl Default for Colour {
 }
 
 impl Colour {
-    /// Överföringen att visa med.
+    /// The transfer to show with.
     pub fn transfer(&self) -> u8 {
         self.preferred_transfer.unwrap_or(self.transfer)
     }
 
-    /// PQ (SMPTE ST 2084), som i HDR10.
+    /// PQ (SMPTE ST 2084), as in HDR10.
     pub fn pq(&self) -> bool {
         self.transfer() == 16
     }
@@ -87,21 +84,21 @@ impl Colour {
     }
 }
 
-/// En bild i referensuppsättningen (8.3.2).
+/// A picture in the reference picture set (8.3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefPic {
-    /// Ytan, samma nummer som i `Picture::id`. `None` för en bild som
-    /// saknas: den har gått förlorad eller aldrig sänts.
+    /// The surface, the same number as in `Picture::id`. `None` for a picture that is missing: it
+    /// has been lost or was never sent.
     pub id: Option<u32>,
     pub poc: i32,
     pub long_term: bool,
     pub trust: Trust,
-    /// Vilken startpunkt bilden räknas till.
+    /// Which starting point the picture is counted to.
     pub(super) cover: u32,
 }
 
 impl RefPic {
-    /// En hel bild, för den som bara har det ett grafikkort får.
+    /// A whole picture, for those who only have what a GPU gets.
     #[doc(hidden)]
     pub fn whole(id: u32, poc: i32, long_term: bool) -> Self {
         Self { id: Some(id), poc, long_term, trust: Trust::Safe, cover: 0 }
@@ -110,84 +107,82 @@ impl RefPic {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slice {
-    /// NAL-enheten i `Picture::data`, utan startkod.
+    /// The NAL unit in `Picture::data`, without start code.
     pub nal: Range<usize>,
     pub header: SliceHeader,
-    /// RefPicList0 och RefPicList1 efter alla ändringar, så långa som
-    /// `num_ref_idx_active` säger: platser i `Picture::refs`.
+    /// RefPicList0 and RefPicList1 after all modifications, as long as `num_ref_idx_active` says:
+    /// positions in `Picture::refs`.
     pub ref_lists: [Vec<u8>; 2],
 }
 
-/// En kodad bild med allt som behövs för att avkoda den.
+/// A coded picture with everything needed to decode it.
 #[derive(Debug, Clone)]
 pub struct Picture {
-    /// Ytan bilden ska avkodas till.
+    /// The surface the picture is decoded to.
     pub id: u32,
     pub nal_unit_type: u8,
     pub temporal_id: u8,
     pub irap: bool,
     pub idr: bool,
-    /// NoRaslOutputFlag: bilden börjar en ny sekvens (8.1.3).
+    /// NoRaslOutputFlag: the picture starts a new sequence (8.1.3).
     pub no_rasl_output: bool,
     pub kind: Kind,
     pub vps: Option<Arc<Vps>>,
     pub sps: Arc<Sps>,
     pub pps: Arc<Pps>,
-    /// Alla PPS som hör till samma SPS, så som de låg i strömmen. För kretsar
-    /// som vill veta allt på en gång.
+    /// All PPSs that belong to the same SPS, as they were in the stream. For chips that want to
+    /// know everything at once.
     pub known: Arc<[Raw]>,
-    /// Första bilden med en ny SPS: storlek och format kan ha ändrats.
-    /// Alla äldre bilder är då redan visade och släppta.
+    /// The first picture with a new SPS: size and format can have changed. All older pictures are
+    /// then already shown and released.
     pub new_sequence: bool,
     /// PicOrderCntVal.
     pub poc: i32,
-    /// Från paketet där bilden börjar, i 90 kHz.
+    /// From the packet where the picture starts, in 90 kHz.
     pub pts: Option<u64>,
     pub trust: Trust,
-    /// PicOutputFlag: bilden ska visas.
+    /// PicOutputFlag: the picture is to be shown.
     pub output: bool,
     pub recovery_point: Option<RecoveryPoint>,
     pub pic_timing: Option<PicTiming>,
-    /// Summan som strömmen säger att den avkodade bilden ska ha.
+    /// The checksum that the stream says the decoded picture should have.
     pub hash: Option<PictureHash>,
     pub colour: Colour,
-    /// Referensuppsättningen: först de bilden själv får peka på, sedan
-    /// de som bara ska ligga kvar åt senare bilder.
+    /// The reference picture set: first those the picture itself may point to, then those that are
+    /// only kept for later pictures.
     pub refs: Vec<RefPic>,
-    /// RefPicSetStCurrBefore, RefPicSetStCurrAfter och RefPicSetLtCurr:
-    /// platser i `refs`.
+    /// RefPicSetStCurrBefore, RefPicSetStCurrAfter and RefPicSetLtCurr: positions in `refs`.
     pub st_curr_before: Vec<u8>,
     pub st_curr_after: Vec<u8>,
     pub lt_curr: Vec<u8>,
     pub slices: Vec<Slice>,
-    /// Alla skivsegment i följd, vart och ett med startkoden 00 00 01 före.
+    /// All slice segments in sequence, each with the start code 00 00 01 before it.
     pub data: Vec<u8>,
 }
 
 impl Picture {
-    /// Antalet bilder som bilden själv får peka på (NumPicTotalCurr).
+    /// The number of pictures that the picture itself may point to (NumPicTotalCurr).
     pub fn curr_refs(&self) -> usize {
         self.st_curr_before.len() + self.st_curr_after.len() + self.lt_curr.len()
     }
 
-    /// Ingen annan bild får bygga på den: jämna tal under 16 behövs inte av andra
-    /// i samma lager (7.4.2.2), och lagret är det översta som strömmen säger att
-    /// den har.
+    /// No other picture may build on it: even numbers below 16 are not needed by others in the same
+    /// layer (7.4.2.2), and the layer is the highest that the stream says it has.
     pub fn is_alone(&self) -> bool {
         self.nal_unit_type < 16 && self.nal_unit_type % 2 == 0 && self.temporal_id + 1 >= self.sps.max_sub_layers
     }
 }
 
-/// En bild som är färdig att visa.
+/// A picture that is ready to show.
 #[derive(Debug, Clone)]
 pub struct Shown {
     pub id: u32,
-    /// I 90 kHz.
+    /// In 90 kHz.
     pub pts: Option<u64>,
     pub poc: i32,
     pub trust: Trust,
     pub irap: bool,
-    /// IRAP-bild eller återhämtningspunkt: här går det att börja.
+    /// IRAP picture or recovery point: it is possible to start here.
     pub key: bool,
     pub kind: Kind,
     pub pic_timing: Option<PicTiming>,
@@ -197,10 +192,10 @@ pub struct Shown {
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    /// Avkoda bilden till ytan `Picture::id`.
+    /// Decode the picture to the surface `Picture::id`.
     Decode(Box<Picture>),
-    /// Visa den här bilden härnäst.
+    /// Show this picture next.
     Show(Shown),
-    /// Ytan behövs inte mer, varken för visning eller som referens.
+    /// The surface is no longer needed, neither for display nor as a reference.
     Free(u32),
 }

@@ -1,18 +1,18 @@
-//! Från koefficienter till skillnaden som läggs på bilden (8.7).
+//! From coefficients to the residual that is added to the picture (8.7).
 use std::mem::MaybeUninit;
 
 use super::frame::Pixel;
 use super::steps;
 
-/// Flera tal som räknas likadant på en gång: en rad eller kolumn var.
-/// Varje steg i standarden är summan av två eller fyra produkter, som
-/// rundas och skiftas 14 steg.
+/// Several numbers computed alike at once: one row or column each.
+/// Every step in the standard is the sum of two or four products, which
+/// is rounded and shifted 14 steps.
 pub trait Lanes: Copy {
     const COUNT: usize;
-    /// Plats för 32 gånger 32 tal.
+    /// Room for 32 times 32 numbers.
     type Block;
     /// # Safety
-    /// `COUNT` tal ska gå att läsa.
+    /// `COUNT` numbers must be readable.
     unsafe fn load(from: *const i32) -> Self;
     fn zero() -> Self;
     fn add(self, other: Self) -> Self;
@@ -22,20 +22,20 @@ pub trait Lanes: Copy {
     fn dot2(a: Self, by_a: i32, b: Self, by_b: i32) -> Self;
     #[allow(clippy::too_many_arguments)]
     fn dot4(a: Self, by_a: i32, b: Self, by_b: i32, c: Self, by_c: i32, d: Self, by_d: i32) -> Self;
-    /// Byter rader mot kolumner i `COUNT` gånger `COUNT` tal.
+    /// Swaps rows and columns in `COUNT` times `COUNT` numbers.
     fn transpose(block: &mut [Self]);
 }
 
-/// En sorts bildpunkter att lägga på resultatet.
+/// One kind of pixels to add the result to.
 pub trait Sink<P>: Lanes {
-    /// Lägger talen, rundade och skiftade, på de `count` första punkterna.
+    /// Adds the numbers, rounded and shifted, to the `count` first pixels.
     ///
     /// # Safety
-    /// `count` punkter ska gå att läsa och skriva.
+    /// `count` pixels must be readable and writable.
     unsafe fn add_to(self, to: *mut P, count: usize, shift: i32, max: i32);
 }
 
-/// Utan SIMD: ett tal i taget.
+/// Without SIMD: one number at a time.
 #[derive(Clone, Copy)]
 pub struct Plain(i32);
 
@@ -53,7 +53,7 @@ impl Lanes for Plain {
     const COUNT: usize = 1;
     type Block = [Self; MAX * MAX];
     unsafe fn load(from: *const i32) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         Self(unsafe { *from })
     }
     fn zero() -> Self {
@@ -82,7 +82,7 @@ impl Lanes for Plain {
 
 impl<P: Pixel> Sink<P> for Plain {
     unsafe fn add_to(self, to: *mut P, _: usize, shift: i32, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let value = to.read().to_i32() + (self.0.wrapping_add(1 << (shift - 1)) >> shift);
             to.write(P::from_i32(value.clamp(0, max)));
@@ -90,7 +90,7 @@ impl<P: Pixel> Sink<P> for Plain {
     }
 }
 
-/// 8.7.1.6, med produkterna samlade för varje resultat.
+/// 8.7.1.6, with the products gathered for each result.
 #[inline(always)]
 fn adst4<V: Lanes>(t: &mut [V]) {
     let [a, b, c, d] = [t[0], t[1], t[2], t[3]];
@@ -100,8 +100,8 @@ fn adst4<V: Lanes>(t: &mut [V]) {
     t[3] = V::dot4(a, 15212, b, -13377, c, 9929, d, -5283);
 }
 
-/// En transform i en led. `live` är hur många av de första talen som kan
-/// vara annat än noll.
+/// A transform in one direction. `live` is how many of the first numbers may
+/// be nonzero.
 #[inline(always)]
 fn line<V: Lanes>(t: &mut [V], adst: bool, live: usize) {
     match (t.len(), adst) {
@@ -120,15 +120,15 @@ fn line<V: Lanes>(t: &mut [V], adst: bool, live: usize) {
     }
 }
 
-/// Bredaste blocket.
+/// The widest block.
 pub const MAX: usize = 32;
 
-/// Hela transformen (8.7.2) av ett block om `N` gånger `N`. Koefficienterna
-/// ligger kolumn för kolumn, `high` och `wide` är hur många rader och
-/// kolumner som kan ha några, och `kind` är som i `TX_TYPE`.
+/// The whole transform (8.7.2) of a block of `N` times `N`. The coefficients
+/// are laid out column by column, `high` and `wide` are how many rows and
+/// columns may have any, and `kind` is as in `TX_TYPE`.
 ///
 /// # Safety
-/// `to` ska rymma blocket, och `COUNT` punkter på varje rad.
+/// `to` must hold the block, and `COUNT` pixels on each row.
 #[inline(always)]
 pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
     coefs: &[i32],
@@ -139,19 +139,19 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
     max: i32,
 ) {
     assert!(coefs.len() >= N * N.max(V::COUNT) && N <= MAX && wide <= N && high <= N);
-    // Nollas inte: allt som läses i andra ledet skrivs i det första.
+    // Not zeroed: everything read in the second pass is written in the first.
     let mut middle = MaybeUninit::<V::Block>::uninit();
     let middle: *mut V = middle.as_mut_ptr().cast();
     const { assert!(size_of::<V::Block>() == size_of::<V>() * MAX * MAX.div_ceil(V::COUNT)) };
-    // Raderna, `COUNT` i taget. Resultatet vänds rätt med en gång.
+    // The rows, `COUNT` at a time. The result is transposed right away.
     for (part, rows) in (0..high).step_by(V::COUNT).enumerate() {
         let mut t = [V::zero(); N];
         for (x, t) in t[..wide].iter_mut().enumerate() {
-            // SAFETY: inom `coefs`, för `rows + COUNT` är högst N eller COUNT.
+            // SAFETY: within `coefs`, because `rows + COUNT` is at most N or COUNT.
             *t = unsafe { V::load(coefs.as_ptr().add(x * N + rows)) };
         }
         line(&mut t, kind & 2 != 0, wide);
-        // Block om COUNT gånger COUNT: rader av åttor efter varandra.
+        // Blocks of COUNT times COUNT: rows of eights one after another.
         for (group, columns) in (0..N).step_by(V::COUNT).enumerate() {
             let mut square = [V::zero(); 16];
             let square = &mut square[..V::COUNT];
@@ -159,8 +159,8 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
             square[..count].copy_from_slice(&t[columns..columns + count]);
             V::transpose(square);
             for (i, v) in square[..count].iter().enumerate() {
-                // SAFETY: `part * COUNT + i` är mindre än MAX, och `group`
-                // mindre än MAX / COUNT.
+                // SAFETY: `part * COUNT + i` is less than MAX, and `group`
+                // less than MAX / COUNT.
                 unsafe { middle.add((part * V::COUNT + i) + group * MAX).write(*v) };
             }
         }
@@ -170,38 +170,38 @@ pub unsafe fn inverse<P: Pixel, V: Sink<P>, const N: usize>(
         let mut t = [V::zero(); N];
         let live = high.next_multiple_of(V::COUNT).min(N);
         for (i, t) in t[..live].iter_mut().enumerate() {
-            // SAFETY: de `live` första i gruppen skrevs ovan: `high` avrundat
-            // uppåt till hela varv.
+            // SAFETY: the first `live` in the group were written above: `high` rounded
+            // up to whole passes.
             *t = unsafe { middle.add(group * MAX + i).read() };
         }
         line(&mut t, kind & 1 != 0, high);
         for (y, v) in t.iter().enumerate() {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { v.add_to(to.add(y * stride + columns), N, shift, max) };
         }
     }
 }
 
-/// Bara den första koefficienten: samma tal överallt.
+/// Only the first coefficient: the same number everywhere.
 ///
 /// # Safety
-/// `to` ska rymma blocket.
+/// `to` must hold the block.
 #[inline(always)]
 pub unsafe fn constant<P: Pixel, const N: usize>(dc: i32, to: *mut P, stride: usize, max: i32) {
     let once = |v: i32| ((i64::from(v) * 11585 + 8192) >> 14) as i32;
     let shift = (N.trailing_zeros() + 2).min(6);
     let value = (once(once(dc)) + (1 << (shift - 1))) >> shift;
     for y in 0..N {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         P::lift(unsafe { std::slice::from_raw_parts_mut(to.add(y * stride), N) }, value, max);
     }
 }
 
-/// Utan förlust (8.7.1.10), alltid 4x4. Koefficienterna ligger kolumn
-/// för kolumn.
+/// Lossless (8.7.1.10), always 4x4. The coefficients are laid out column
+/// by column.
 ///
 /// # Safety
-/// `to` ska rymma blocket.
+/// `to` must hold the block.
 pub unsafe fn lossless<P: Pixel>(coefs: &[i32; 16], to: *mut P, stride: usize, max: i32) {
     fn line(t: [i32; 4], shift: u32) -> [i32; 4] {
         let [mut a, mut c, mut d, mut b] = t.map(|v| v >> shift);
@@ -215,7 +215,7 @@ pub unsafe fn lossless<P: Pixel>(coefs: &[i32; 16], to: *mut P, stride: usize, m
     let rows: [[i32; 4]; 4] = std::array::from_fn(|y| line(std::array::from_fn(|x| coefs[x * 4 + y]), 2));
     for x in 0..4 {
         for (y, value) in line(std::array::from_fn(|y| rows[y][x]), 0).into_iter().enumerate() {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let to = to.add(y * stride + x);
                 to.write(P::from_i32(to.read().to_i32().wrapping_add(value).clamp(0, max)));
@@ -228,7 +228,7 @@ pub unsafe fn lossless<P: Pixel>(coefs: &[i32; 16], to: *mut P, stride: usize, m
 mod tests {
     use super::*;
 
-    /// Standardens steg rakt av, med liggande namn (8.7.1.1 till 8.7.1.3).
+    /// The standard's steps verbatim, with its names (8.7.1.1 to 8.7.1.3).
     fn dct(t: &mut [f64]) {
         let n = t.len();
         let input = t.to_vec();

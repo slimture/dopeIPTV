@@ -1,11 +1,11 @@
-//! Verktyg för testerna: FFmpeg som facit och vår egen väg från ström
-//! till bilder.
+//! Tools for the tests: FFmpeg as reference and our own path from stream
+//! to pictures.
 use dopeplayer::demux::{Codec, Demuxer, Packet, ts::TsDemuxer};
 use dopeplayer::video::h264::{Event, Frontend, Picture, Shown};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-/// Kör ett program med `input` på stdin och ger tillbaka stdout och stderr.
+/// Runs a program with `input` on stdin and returns stdout and stderr.
 pub fn run(program: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, String) {
     let mut child = Command::new(program)
         .args(args)
@@ -26,13 +26,13 @@ pub fn run(program: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, String) {
     (output.stdout, errors)
 }
 
-/// Avkodar en ren H.264-ström med standardens egen avkodare, JM, vars
-/// program `ldecod` ligger på den sökväg som sägs. Bilderna kommer som
-/// råa prov, 16 bitar per prov när strömmen har fler än 8.
+/// Decodes a raw H.264 stream with the standard's own decoder, JM, whose
+/// program `ldecod` is at the given path. The pictures come as
+/// raw samples, 16 bits per sample when the stream has more than 8.
 pub fn jm(decoder: &str, stream: &[u8]) -> Vec<u8> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // JM skriver loggar där den står, så var körning får en egen mapp.
+    // JM writes logs where it runs, so each run gets its own folder.
     let dir = std::env::temp_dir().join(format!("dopeplayer-jm-{}-{number}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("in.264"), stream).unwrap();
@@ -49,7 +49,7 @@ pub fn jm(decoder: &str, stream: &[u8]) -> Vec<u8> {
     pictures
 }
 
-/// En rörlig testbild kodad med libx264 till en transportström.
+/// A moving test picture encoded with libx264 to a transport stream.
 pub fn encode(source: &str, frames: u32, options: &[&str]) -> Vec<u8> {
     let frames = frames.to_string();
     let mut args = vec!["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", source, "-frames:v", &frames];
@@ -59,7 +59,7 @@ pub fn encode(source: &str, frames: u32, options: &[&str]) -> Vec<u8> {
     run("ffmpeg", &args, &[]).0
 }
 
-/// Bildspårets paket ur en transportström.
+/// The packets of the video track from a transport stream.
 pub fn packets(ts: &[u8]) -> Vec<Packet> {
     let mut demuxer = TsDemuxer::new();
     demuxer.push(ts);
@@ -74,7 +74,7 @@ pub fn packets(ts: &[u8]) -> Vec<Packet> {
     packets
 }
 
-/// Allt som kommer ut ur vår H.264-del, i den ordning det kommer.
+/// Everything that comes out of our H.264 part, in the order it comes.
 pub struct Output {
     pub events: Vec<Event>,
     pub frontend: Frontend,
@@ -94,7 +94,7 @@ pub fn decode(packets: &[Packet]) -> Output {
     feed(Frontend::new(), packets)
 }
 
-/// Som `decode`, med en avkodare som testet har ställt in.
+/// Like `decode`, with a decoder that the test has set up.
 pub fn feed(mut frontend: Frontend, packets: &[Packet]) -> Output {
     let mut events = Vec::new();
     for packet in packets {
@@ -106,7 +106,7 @@ pub fn feed(mut frontend: Frontend, packets: &[Packet]) -> Output {
     Output { events, frontend }
 }
 
-/// Ett fält i en NAL-enhet, så som FFmpegs trace_headers skriver ut det.
+/// A field in a NAL unit, as FFmpeg's trace_headers prints it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
     pub pos: usize,
@@ -115,7 +115,7 @@ pub struct Field {
     pub value: i64,
 }
 
-/// En NAL-enhet eller ett SEI-meddelande ur trace_headers.
+/// A NAL unit or an SEI message from trace_headers.
 #[derive(Debug, Clone)]
 pub struct Unit {
     pub kind: String,
@@ -128,16 +128,16 @@ impl Unit {
     }
 }
 
-/// FFmpegs tolkning av varje NAL-enhet i strömmen. `format` är
-/// "mpegts" eller "h264".
+/// FFmpeg's parsing of every NAL unit in the stream. `format` is
+/// "mpegts" or "h264".
 pub fn trace(input: &[u8], format: &str) -> Vec<Unit> {
-    // Filtret sitter på ingången, i samma tråd som den som läser strömmen.
-    // På utgången flätas dess rader ihop med den trådens klagomål (uppmätt).
+    // The filter is on the input, in the same thread as the one reading the stream.
+    // On the output its lines get interleaved with that thread's complaints (measured).
     let args =
         ["-hide_banner", "-nostats", "-bsf:v", "trace_headers", "-f", format, "-i", "pipe:0", "-c", "copy", "-f", "null", "-"];
     let (_, log) = run("ffmpeg", &args, input);
     let mut units: Vec<Unit> = Vec::new();
-    // Före första paketet skriver FFmpeg ut parametrarna en gång extra.
+    // Before the first packet FFmpeg prints the parameters one extra time.
     let mut started = false;
     for line in log.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -167,7 +167,7 @@ pub fn trace(input: &[u8], format: &str) -> Vec<Unit> {
     units
 }
 
-/// En bild så som ffprobe ser den, i visningsordning.
+/// A picture as ffprobe sees it, in display order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Probed {
     pub key: bool,
@@ -198,7 +198,7 @@ pub fn probe(input: &[u8], format: &str, options: &[&str]) -> Vec<Probed> {
     frames
 }
 
-/// Uppgifter om bildspåret ur ffprobe, som nyckel och värde.
+/// Information about the video track from ffprobe, as key and value.
 pub fn stream_info(input: &[u8], format: &str) -> Vec<(String, String)> {
     let args = ["-v", "error", "-f", format, "-i", "pipe:0", "-select_streams", "v:0", "-show_streams", "-of", "default=nw=1"];
     let (out, _) = run("ffprobe", &args, input);
@@ -206,17 +206,17 @@ pub fn stream_info(input: &[u8], format: &str) -> Vec<(String, String)> {
     text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
-/// En skiva så som FFmpegs avkodare ser den (-debug pict+mmco).
+/// A slice as FFmpeg's decoder sees it (-debug pict+mmco).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seen {
     pub frame_num: u32,
-    /// Bildordning för övre och nedre fältet, så som FFmpeg räknar.
+    /// Picture order for the top and bottom field, as FFmpeg counts.
     pub poc: [i32; 2],
-    /// Längden på lista 0 och 1.
+    /// The length of lists 0 and 1.
     pub refs: [u32; 2],
-    /// Korta referenser i bildminnet: frame_num och bildordning.
+    /// Short-term references in the picture buffer: frame_num and picture order.
     pub short: Vec<(u32, i32)>,
-    /// Långa referenser: index, frame_num och bildordning.
+    /// Long-term references: index, frame_num and picture order.
     pub long: Vec<(u32, u32, i32)>,
 }
 
@@ -227,7 +227,7 @@ pub fn debug(input: &[u8], format: &str) -> Vec<Seen> {
     let mut slices = Vec::new();
     let mut seen = Seen::default();
     let mut long = false;
-    // Det som står före den här raden kommer från provläsningen av strömmen.
+    // What is before this line comes from the probing of the stream.
     let log = log.split_once("Stream mapping:").expect("ffmpeg startade aldrig").1;
     for line in log.lines() {
         let Some(line) = line.strip_prefix("[h264 @ ").and_then(|l| l.split_once("] ")).map(|l| l.1) else { continue };
@@ -258,22 +258,22 @@ pub fn debug(input: &[u8], format: &str) -> Vec<Seen> {
     slices
 }
 
-/// FFmpegs avkodade bilder i visningsordning som de är, i 4:2:0 med
-/// färgen efter ljusheten. Det som FFmpeg klagar på kommer med, så att
-/// testet kan kräva att det är tomt. Med `all` visar FFmpeg också
-/// bilder den själv räknar som trasiga.
+/// FFmpeg's decoded pictures in display order as they are, in 4:2:0 with
+/// the chroma after the luma. What FFmpeg complains about is included, so that
+/// the test can require it to be empty. With `all` FFmpeg also shows
+/// pictures it considers broken itself.
 pub fn raw(input: &[u8], format: &str, all: bool) -> (Vec<u8>, String) {
     raw_as(input, format, "yuv420p", all)
 }
 
-/// Som `raw`, i det bildformat som sägs: det ska vara strömmens eget,
-/// så att FFmpeg inte räknar om något.
+/// Like `raw`, in the given pixel format: it must be the stream's own,
+/// so that FFmpeg does not convert anything.
 pub fn raw_as(input: &[u8], format: &str, pixels: &str, all: bool) -> (Vec<u8>, String) {
     raw_with(input, format, pixels, all, false)
 }
 
-/// Som `raw_as`. Med `plain` räknar FFmpeg med sin vanliga C-kod och
-/// inte med den handskrivna maskinkoden, och på en tråd.
+/// Like `raw_as`. With `plain` FFmpeg computes with its ordinary C code and
+/// not with the handwritten machine code, and on one thread.
 pub fn raw_with(input: &[u8], format: &str, pixels: &str, all: bool, plain: bool) -> (Vec<u8>, String) {
     let mut args = vec!["-hide_banner", "-loglevel", "warning"];
     if plain {
@@ -284,8 +284,8 @@ pub fn raw_with(input: &[u8], format: &str, pixels: &str, all: bool, plain: bool
     }
     args.extend(["-f", format, "-i", "pipe:0"]);
     if pixels == "gray" {
-        // FFmpeg avkodar åtta bitar utan färg till ett format med färg.
-        // Planet plockas ut som det är, utan omräkning.
+        // FFmpeg decodes eight bits without color to a format with color.
+        // The plane is extracted as it is, without conversion.
         args.extend(["-vf", "extractplanes=y"]);
     } else {
         args.extend(["-pix_fmt", pixels]);
@@ -294,8 +294,8 @@ pub fn raw_with(input: &[u8], format: &str, pixels: &str, all: bool, plain: bool
     run("ffmpeg", &args, input)
 }
 
-/// En kontrollsumma per avkodad bild, i visningsordning. Med `all`
-/// visar FFmpeg också bilder den själv räknar som trasiga.
+/// One checksum per decoded picture, in display order. With `all`
+/// FFmpeg also shows pictures it considers broken itself.
 pub fn hashes(input: &[u8], format: &str, all: bool) -> Vec<String> {
     let mut args = vec!["-hide_banner", "-loglevel", "fatal"];
     if all {
@@ -308,7 +308,7 @@ pub fn hashes(input: &[u8], format: &str, all: bool) -> Vec<String> {
     lines.filter_map(|l| l.rsplit(',').next()).map(|hash| hash.trim().to_string()).collect()
 }
 
-/// NAL-enheterna i en byteström, utan startkoder.
+/// The NAL units in a byte stream, without start codes.
 pub fn units(stream: &[u8]) -> Vec<&[u8]> {
     let codes: Vec<usize> = (0..stream.len().saturating_sub(2)).filter(|&i| stream[i..i + 3] == [0, 0, 1]).collect();
     let ends = codes.iter().skip(1).copied().chain([stream.len()]);
@@ -317,12 +317,12 @@ pub fn units(stream: &[u8]) -> Vec<&[u8]> {
     units.map(|unit| &unit[..trimmed(unit)]).filter(|unit| !unit.is_empty()).collect()
 }
 
-/// Samma slumptal varje gång (xorshift).
+/// The same random numbers every time (xorshift).
 pub struct Random(pub u64);
 
 impl Random {
-    /// Ett eget flöde för omgång `n`, så att en omgång går att köra om
-    /// ensam (splitmix64).
+    /// A flow of its own for round `n`, so that a round can be rerun
+    /// alone (splitmix64).
     pub fn round(seed: u64, n: u64) -> Random {
         let mut z = seed.wrapping_add(n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -337,7 +337,7 @@ impl Random {
         self.0
     }
 
-    /// Ett tal från 0 och upp till, men inte med, `limit`.
+    /// A number from 0 up to, but not including, `limit`.
     pub fn below(&mut self, limit: usize) -> usize {
         ((self.next() >> 11) % limit as u64) as usize
     }
@@ -346,7 +346,7 @@ impl Random {
         self.below(2) == 1
     }
 
-    /// Ett tal från `low` till och med `high`.
+    /// A number from `low` up to and including `high`.
     pub fn range(&mut self, low: i64, high: i64) -> i64 {
         low + ((self.next() >> 11) % (high - low + 1) as u64) as i64
     }

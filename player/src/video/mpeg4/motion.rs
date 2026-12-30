@@ -1,9 +1,9 @@
-//! Punkter hämtade ur en annan bild, mellan bildpunkterna (ISO 14496-2, 7.6.2).
+//! Pixels fetched from another picture, between the pixels (ISO 14496-2, 7.6.2).
 use crate::video::Plane;
 
 pub type Vector = [i32; 2];
 
-/// Ett plan, eller varannan rad av det.
+/// A plane, or every other row of it.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     pub data: &'a [u8],
@@ -14,14 +14,14 @@ pub struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    /// `field` är den undre halvbilden om sant, eller hela bilden.
+    /// `field` is the bottom field if true, or the whole frame.
     pub fn new(plane: &'a Plane, field: Option<bool>) -> Self {
         let step = plane.stride << usize::from(field.is_some());
         let start = if field == Some(true) { plane.stride } else { 0 };
         Self { data: &plane.data, start, step, width: plane.stride, height: plane.data.len() / step }
     }
 
-    /// Ett område, och avståndet mellan raderna. Utanför bilden upprepas kanten.
+    /// An area, and the distance between the rows. Outside the picture the edge is repeated.
     #[inline]
     pub fn area<'b, const N: usize>(&self, left: i32, top: i32, w: usize, h: usize, spare: &'b mut [[u8; N]; N]) -> (&'b [u8], usize)
     where
@@ -33,7 +33,7 @@ impl<'a> View<'a> {
             return (&self.data[from..], self.step);
         }
         for (y, line) in spare.iter_mut().enumerate().take(h) {
-            // Kanten är hela bildens, också för en halvbild: så gör alla andra.
+            // The edge is that of the whole frame, also for a field: that is what everyone else does.
             let (first, apart) = ((self.start / self.width) as i32, (self.step / self.width) as i32);
             let row = (top.saturating_add(y as i32).saturating_mul(apart) + first).clamp(0, bottom * apart - 1) as usize * self.width;
             for (x, pixel) in line[..w].iter_mut().enumerate() {
@@ -43,7 +43,7 @@ impl<'a> View<'a> {
         (spare.as_flattened(), N)
     }
 
-    /// Ett block från `at`, flyttat i halva punkter.
+    /// A block from `at`, moved in half pixels.
     #[inline]
     pub fn half<const W: usize>(&self, at: Vector, v: Vector, h: usize, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = (v[0] & 1 != 0, v[1] & 1 != 0);
@@ -78,19 +78,19 @@ impl<'a> View<'a> {
         }
     }
 
-    /// Ett block från `at`, flyttat i fjärdedels punkter.
+    /// A block from `at`, moved in quarter pixels.
     pub fn quarter<const W: usize, const H: usize>(&self, at: Vector, v: Vector, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = (v[0] & 3, v[1] & 3);
         let mut spare = [[0; SIDE]; SIDE];
         let (area, stride) = self.area(at[0] + (v[0] >> 2), at[1] + (v[1] >> 2), W + usize::from(fx > 0), H + usize::from(fy > 0), &mut spare);
-        // Först längs raderna, en rad mer än blocket har.
+        // First along the rows, one row more than the block has.
         let mut middle = [[0u8; W]; SIDE];
         for (to, from) in middle.iter_mut().zip(area.chunks(stride)).take(H + usize::from(fy > 0)) {
             if fx == 0 {
                 to.copy_from_slice(&from[..W]);
                 continue;
             }
-            // Filtret når tre punkter utanför, och där speglas blocket.
+            // The filter reaches three pixels outside, and there the block is mirrored.
             let mut e = [0i16; SIDE + 6];
             for (wide, &p) in e[3..W + 4].iter_mut().zip(from) {
                 *wide = p.into();
@@ -114,7 +114,7 @@ impl<'a> View<'a> {
                 to.copy_from_slice(&middle[y]);
                 continue;
             }
-            // Samma spegling uppåt och nedåt.
+            // The same mirroring up and down.
             let row = |n: i32| {
                 let n = y as i32 + n;
                 let last = H as i32;
@@ -134,10 +134,10 @@ impl<'a> View<'a> {
     }
 }
 
-/// Det största området med det extra för filtret.
+/// The largest area with the extra for the filter.
 const SIDE: usize = 17;
 
-/// 7.6.2.2: halvvägs mellan två punkter, ur åtta.
+/// 7.6.2.2: halfway between two pixels, from eight.
 #[inline(always)]
 fn filter(f: [i16; 8], rounding: i32) -> i16 {
     let sum = 20 * (f[3] + f[4]) - 6 * (f[2] + f[5]) + 3 * (f[1] + f[6]) - (f[0] + f[7]);
@@ -149,12 +149,13 @@ fn mean(a: i16, b: i16, rounding: i32) -> u8 {
     ((a + b + 1 - rounding as i16) >> 1) as u8
 }
 
-/// Färgens rörelse i halva punkter, ur ljusets. Allt mellan två lägen blir ett halvt.
+/// The motion of chroma in half pixels, from that of luma. Everything between two positions
+/// becomes a half.
 pub fn chroma(v: Vector) -> Vector {
     v.map(|c| c >> 1 | c & 1)
 }
 
-/// Och ur fyra vektorers summa (tabell 7-9).
+/// And from the sum of four vectors (table 7-9).
 pub fn chroma_of_four(sum: Vector) -> Vector {
     const PLACE: [i32; 16] = [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2];
     sum.map(|c| {

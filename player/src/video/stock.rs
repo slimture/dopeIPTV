@@ -1,13 +1,13 @@
-//! Minne som bilder turas om med. Nytt minne ska nollas och delas ut sida
-//! för sida av systemet, och det tar lika lång tid som att räkna fram bilden.
+//! Memory that pictures take turns with. New memory has to be zeroed and handed out page by
+//! page by the system, and that takes as long as computing the picture.
 use super::{Memory, Pixels, Plane, View};
 use std::sync::{Arc, Mutex};
 
-/// Så många plan får ligga och vänta. Fler behövs bara när tittaren håller
-/// många bilder, och då tas nytt minne.
+/// This many planes may lie waiting. More are only needed when the viewer holds many pictures,
+/// and then new memory is taken.
 const SPARE: usize = 4;
 
-/// Minne från bilder som ingen längre håller i.
+/// Memory from pictures that nobody holds any longer.
 pub struct Stock<T>(Arc<Mutex<Vec<[Plane<T>; 3]>>>);
 
 impl<T> Clone for Stock<T> {
@@ -23,7 +23,7 @@ impl<T> Default for Stock<T> {
 }
 
 impl<T: Copy + Default> Stock<T> {
-    /// Plan med den bredden och höjden. Vad som ligger i dem är inte bestämt.
+    /// Planes with that width and height. What is in them is not defined.
     pub fn take(&self, sizes: [(usize, usize); 3]) -> [Plane<T>; 3] {
         let fits = |p: &[Plane<T>; 3]| p.iter().zip(sizes).all(|(p, (width, height))| p.stride == width && p.data.len() == width * height);
         let mut spare = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -34,7 +34,7 @@ impl<T: Copy + Default> Stock<T> {
     }
 }
 
-/// En färdig bild. Minnet går tillbaka när ingen håller den.
+/// A finished picture. The memory goes back when nobody holds it.
 pub struct Frame<T: 'static> {
     pub planes: [Plane<T>; 3],
     stock: Stock<T>,

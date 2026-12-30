@@ -1,5 +1,5 @@
-//! Bilden rad för rad: när en trädrad är avkodad filtreras den och lämnas
-//! ut till dem som bygger på bilden.
+//! The picture row by row: when a CTU row is decoded it is filtered and handed out to those
+//! that build on the picture.
 use super::cabac::Cabac;
 use super::ctu::{CU_INTRA, Dec, Info, Reference};
 use super::frame::{ColMv, FrameBuf, Pixel};
@@ -7,12 +7,12 @@ use super::picture::Picture;
 use super::step::{self, Step};
 
 impl<P: Pixel> Dec<'_, P> {
-    /// Trädet är avkodat.
+    /// The CTU is decoded.
     pub(super) fn ctb_done(&mut self) {
         let _step = step::enter(Step::Rows);
         let size = 1usize << self.log2_ctb;
         let (x0, y0) = (self.ctb_x << self.log2_ctb, self.ctb_y << self.log2_ctb);
-        // Nedersta raden sparas ofiltrerad åt intraprediktionen i raden under.
+        // The bottom row is saved unfiltered for the intra prediction in the row below.
         if self.ctb_y + 1 < self.info.hctb {
             for c in 0..if self.chroma != 0 { 3 } else { 1 } {
                 let (sx, sy) = if c == 0 { (0, 0) } else { (self.sx, self.sy) };
@@ -30,8 +30,8 @@ impl<P: Pixel> Dec<'_, P> {
         self.filter_rows(false);
     }
 
-    /// Sparar rörelsen i trädet åt senare bilder, en ruta om 16x16 i taget
-    /// (8.5.3.2.8 läser bara rutans övre vänstra hörn).
+    /// Saves the motion in the CTU for later pictures, one 16x16 square at a time (8.5.3.2.8 reads
+    /// only the top left corner of the square).
     fn store_motion(&mut self, x0: usize, y0: usize) {
         let size = 1usize << self.log2_ctb;
         for y in (y0..(y0 + size).min(self.height)).step_by(16) {
@@ -54,8 +54,8 @@ impl<P: Pixel> Dec<'_, P> {
         }
     }
 
-    /// Filtrerar de trädrader som är färdiga, uppifrån. Med `all` räknas
-    /// alla rader som färdiga.
+    /// Filters the CTU rows that are finished, from the top. With `all`, all rows count as
+    /// finished.
     fn filter_rows(&mut self, all: bool) {
         let (wctb, hctb) = (self.info.wctb, self.info.hctb);
         let sao = self.sps.sample_adaptive_offset_enabled && !self.coarse;
@@ -71,12 +71,12 @@ impl<P: Pixel> Dec<'_, P> {
                 self.sao_row(row);
             }
             self.info.rows_filtered += 1;
-            // Raden ovanför ändras inte mer.
+            // The row above does not change any more.
             self.frame.publish(row << self.log2_ctb);
         }
     }
 
-    /// Fyller i träd som aldrig kom, ur närmaste bild eller med grått.
+    /// Fills in CTUs that never came, from the nearest picture or with gray.
     fn conceal(&mut self) {
         let size = 1usize << self.log2_ctb;
         let nearest = self.pic.refs.iter().zip(&self.refs).filter(|(r, _)| r.id.is_some()).min_by_key(|(r, _)| r.poc.abs_diff(self.pic.poc));
@@ -87,7 +87,7 @@ impl<P: Pixel> Dec<'_, P> {
             }
             self.damaged = true;
             let (x0, y0) = ((rs % self.info.wctb) << self.log2_ctb, (rs / self.info.wctb) << self.log2_ctb);
-            // Ingen rörelse att ärva härifrån.
+            // No motion to inherit from here.
             for y in (y0..(y0 + size).min(self.height)).step_by(16) {
                 for x in (x0..(x0 + size).min(self.width)).step_by(16) {
                     self.frame.set_col((y >> 4) * self.frame.col_width + (x >> 4), ColMv::default());
@@ -114,9 +114,8 @@ impl<P: Pixel> Dec<'_, P> {
         }
     }
 
-    /// Bilden är slut: det som saknas fylls i, och resten filtreras. Alla
-    /// rader lämnas ut, men bilden är inte färdig förrän den som anropar
-    /// säger det.
+    /// The picture is over: what is missing is filled in, and the rest is filtered. All rows are
+    /// handed out, but the picture is not finished until the caller says so.
     pub(super) fn finish(&mut self) {
         if self.info.rows_filtered < self.info.hctb {
             self.conceal();
@@ -129,8 +128,8 @@ impl<P: Pixel> Dec<'_, P> {
     }
 }
 
-/// Avkodar en bild till `frame`. `refs` är bilderna i `Picture::refs`, i
-/// samma ordning. Med `coarse` går den varken genom kantfiltret eller SAO.
+/// Decodes a picture into `frame`. `refs` are the pictures in `Picture::refs`, in the same
+/// order. With `coarse` it goes through neither the deblocking filter nor SAO.
 pub(super) fn decode<P: Pixel>(pic: &Picture, coarse: bool, frame: &FrameBuf, refs: &[&FrameBuf], info: &mut Info, cabac: &mut Cabac) {
     let _step = step::enter(Step::Syntax);
     {

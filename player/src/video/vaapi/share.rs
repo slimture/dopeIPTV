@@ -1,10 +1,10 @@
-//! Ytor från VA-API som OpenGL ritar som de är, utan datorns minne.
+//! Surfaces from VA-API that OpenGL draws as they are, without the computer's memory.
 //!
-//! Drivrutinen lämnar ut ytans minne som DMA-BUF:ar (`vaExportSurfaceHandle`), och den som ritar
-//! tar in dem genom EGL (src/gl/dmabuf.rs). Bilden kopieras inte ens på kortet: OpenGL får läsa
-//! den medan avkodaren har den som referens, och lånet i `card/loan.rs` ser till att ytan inte
-//! får en ny bild så länge. Ytan lämnas ut på nytt för varje bild, för en drivrutin kan byta
-//! minnet bakom den.
+//! The driver hands out the surface's memory as DMA-BUFs (`vaExportSurfaceHandle`), and whoever draws
+//! imports them through EGL (src/gl/dmabuf.rs). The picture is not even copied on the GPU: OpenGL may
+//! read it while the decoder has it as a reference, and the loan in `card/loan.rs` makes sure that the
+//! surface does not get a new picture meanwhile. The surface is handed out anew for every picture,
+//! because a driver can change the memory behind it.
 use std::any::Any;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::{Mutex, OnceLock};
@@ -13,13 +13,13 @@ use crate::video::card::loan::Loan;
 use crate::video::card::surfaces::lock;
 use crate::video::{Card, Memory, Pixels, View};
 
-/// Kortet, så som både VA-API och EGL kan säga det.
+/// The GPU, in a form that both VA-API and EGL can state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key(String);
 
 impl Key {
-    /// Ur en fil i /dev/dri. Samma kort har en fil för skärmen och en för att räkna, och båda
-    /// pekar på samma enhet i systemet.
+    /// From a file in /dev/dri. The same GPU has one file for the display and one for computing, and both
+    /// point to the same device in the system.
     pub fn new(path: &str) -> Self {
         let name = path.rsplit('/').next().unwrap_or(path);
         let found = std::fs::canonicalize(format!("/sys/class/drm/{name}/device"));
@@ -30,20 +30,20 @@ impl Key {
 struct Entry {
     id: u64,
     key: Key,
-    /// Tar emot åtta bitar, och tio.
+    /// Accepts eight bits, and ten.
     able: [bool; 2],
 }
 
-/// De som ritar just nu. Utan dem går bilderna genom minnet.
+/// Those drawing right now. Without them the pictures go through memory.
 static VIEWERS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-/// Varför den som ritar inte kunde ta emot, senast det hände.
+/// Why the one drawing could not accept, the last time it happened.
 static REFUSED: Mutex<Option<&str>> = Mutex::new(None);
 
 pub fn refuse(why: &'static str) {
     *lock(&REFUSED) = Some(why);
 }
 
-/// Någon som kan rita ytor från det här kortet, så länge den här finns.
+/// Someone who can draw surfaces from this GPU, as long as this exists.
 pub struct Viewer(u64);
 
 impl Viewer {
@@ -59,7 +59,7 @@ impl Viewer {
         Self(id)
     }
 
-    /// OpenGL tog inte emot en yta med åtta eller tio bitar. Då kommer inga fler sådana.
+    /// OpenGL did not accept a surface with eight or ten bits. Then no more of those come.
     pub fn unable(&self, deep: bool, why: &'static str) {
         refuse(why);
         if let Some(entry) = lock(&VIEWERS).iter_mut().find(|entry| entry.id == self.0) {
@@ -74,10 +74,10 @@ impl Drop for Viewer {
     }
 }
 
-/// Varför ingen kan rita en yta från det här kortet just nu.
+/// Why no one can draw a surface from this GPU right now.
 pub fn hinder(key: &Key, deep: bool, (x, y, ..): (u32, u32, u32, u32)) -> Option<&'static str> {
     if (x, y) != (0, 0) {
-        return Some("bilden börjar inte i ytans hörn");
+        return Some("the picture does not start in the corner of the surface");
     }
     let viewers = lock(&VIEWERS);
     let here = |entry: &&Entry| entry.key == *key;
@@ -86,13 +86,13 @@ pub fn hinder(key: &Key, deep: bool, (x, y, ..): (u32, u32, u32, u32)) -> Option
     }
     let why = *lock(&REFUSED);
     Some(match viewers.iter().find(here) {
-        Some(_) => why.unwrap_or("OpenGL tog inte emot ytan"),
-        None if viewers.is_empty() => why.unwrap_or("OpenGL har inte börjat rita"),
-        None => "OpenGL ritar på ett annat kort",
+        Some(_) => why.unwrap_or("OpenGL did not accept the surface"),
+        None if viewers.is_empty() => why.unwrap_or("OpenGL has not started drawing"),
+        None => "OpenGL draws on another GPU",
     })
 }
 
-/// VADRMPRIMESurfaceDescriptor, ur libvas va_drmcommon.h (MIT).
+/// VADRMPRIMESurfaceDescriptor, from libva's va_drmcommon.h (MIT).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct Descriptor {
@@ -136,17 +136,18 @@ impl Default for Descriptor {
     }
 }
 
-/// DRM_FORMAT_MOD_INVALID: drivrutinen säger inte hur minnet ligger, och den som tar emot vet själv.
+/// DRM_FORMAT_MOD_INVALID: the driver does not say how the memory is laid out, and the receiver
+/// knows by itself.
 pub const INVALID: u64 = 0x00ff_ffff_ffff_ffff;
-/// DRM_FORMAT_R8 och GR88, och för tio bitar R16 och GR1616 (drm_fourcc.h).
+/// DRM_FORMAT_R8 and GR88, and for ten bits R16 and GR1616 (drm_fourcc.h).
 pub const FORMATS: [[u32; 2]; 2] =
     [[u32::from_le_bytes(*b"R8  "), u32::from_le_bytes(*b"GR88")], [u32::from_le_bytes(*b"R16 "), u32::from_le_bytes(*b"GR32")]];
 
-/// DRM_FORMAT_RG88 och RG1616. NVIDIA:s VA-API säger så om samma ordning på färgerna, och deras
-/// EGL tar bara emot dem med det namnet.
+/// DRM_FORMAT_RG88 and RG1616. NVIDIA's VA-API uses these names for the same order of the components,
+/// and their EGL accepts them only under that name.
 const SWAPPED: [u32; 2] = [u32::from_le_bytes(*b"RG88"), u32::from_le_bytes(*b"RG32")];
 
-/// Ett av minnena som ett plan ligger i: numret i `Frame::objects`, början, och längden på en rad.
+/// One of the memories a plane is in: the index in `Frame::objects`, the start, and the length of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Part {
     pub object: usize,
@@ -154,30 +155,30 @@ pub struct Part {
     pub pitch: u32,
 }
 
-/// En utlämnad yta. Filerna stängs när den släpps.
+/// An exported surface. The files are closed when it is dropped.
 pub struct Frame {
-    /// Den synliga delen, som börjar i ytans hörn.
+    /// The visible part, which begins in the surface's corner.
     pub width: u32,
     pub height: u32,
     pub deep: bool,
-    /// Planens format, som drivrutinen säger dem.
+    /// The planes' formats, as the driver gives them.
     pub formats: [u32; 2],
     pub objects: Vec<(OwnedFd, u64)>,
-    /// Ljusstyrkan, och de två färgerna om vartannat. Ett plan kan ha mer än en del, som när
-    /// kortet har uppgifter om packningen för sig.
+    /// The luma, and the two chroma components interleaved. A plane can have more than one part, as when
+    /// the GPU keeps the compression data separately.
     pub sheets: [Vec<Part>; 2],
 }
 
 impl Frame {
-    /// Tar över filerna i `d`, också när den inte går att använda.
+    /// Takes over the files in `d`, also when it cannot be used.
     ///
     /// # Safety
-    /// `d` är ifylld av `vaExportSurfaceHandle`, och ingen annan stänger dess filer.
+    /// `d` is filled in by `vaExportSurfaceHandle`, and no one else closes its files.
     pub unsafe fn take(d: &Descriptor, (width, height): (u32, u32), deep: bool) -> Result<Self, &'static str> {
         let objects: Vec<_> = d.objects.iter().take(d.num_objects as usize).filter(|o| o.fd >= 0)
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             .map(|o| (unsafe { OwnedFd::from_raw_fd(o.fd) }, o.modifier)).collect();
-        const ODD: &str = "ytan ligger på ett sätt som vi inte kan rita";
+        const ODD: &str = "the surface is laid out in a way that we can't draw";
         if objects.is_empty() || objects.len() != d.num_objects as usize || d.num_layers != 2 || width > d.width || height > d.height {
             return Err(ODD);
         }
@@ -190,7 +191,7 @@ impl Frame {
             }
             for plane in 0..layer.num_planes as usize {
                 let part = Part { object: layer.object[plane] as usize, offset: layer.offset[plane], pitch: layer.pitch[plane] };
-                // EGL tar talen som heltal med tecken.
+                // EGL takes the numbers as signed integers.
                 if part.object >= objects.len() || i32::try_from(part.offset).is_err() || i32::try_from(part.pitch).is_err() {
                     return Err(ODD);
                 }
@@ -199,7 +200,7 @@ impl Frame {
             let first = sheet[0];
             let row = u64::from(width) * if deep { 2 } else { 1 };
             let end = u64::from(first.offset) + u64::from((height >> n).saturating_sub(1)) * u64::from(first.pitch) + row;
-            // Bara när raderna ligger i ordning vet vi var planet slutar.
+            // Only when the rows are in order do we know where the plane ends.
             let linear = objects[first.object].1 == 0;
             if u64::from(first.pitch) < row || linear && end > u64::from(d.objects[first.object].size) {
                 return Err(ODD);
@@ -209,9 +210,9 @@ impl Frame {
     }
 }
 
-/// En bild som ligger på en utlånad yta. Den hämtas till datorns minne om någon vill läsa den.
+/// A picture on a loaned surface. It is fetched to the computer's memory if someone wants to read it.
 pub struct Surface {
-    // Före lånet, så att filerna är stängda när avkodaren får tillbaka ytan.
+    // Before the loan, so that the files are closed when the decoder gets the surface back.
     pub frame: Frame,
     loan: Loan,
     memory: OnceLock<Pixels>,
@@ -247,13 +248,13 @@ mod tests {
     use super::*;
     use std::os::fd::{AsRawFd, IntoRawFd};
 
-    /// En riktig fil för varje minne, och vad den heter så att det syns om den stängs.
+    /// A real file for each memory, and what it is called so that it shows if it is closed.
     fn yta(deep: bool, objects: usize) -> (Descriptor, Vec<std::fs::File>) {
         let mut d = Descriptor { width: 1920, height: 1088, num_objects: objects as u32, num_layers: 2, ..Default::default() };
         let mut ends = Vec::new();
         for object in &mut d.objects[..objects] {
             let (end, file) = std::io::pipe().unwrap();
-            // SAFETY: filen är vår.
+            // SAFETY: the file is ours.
             ends.push(unsafe { std::fs::File::from_raw_fd(end.into_raw_fd()) });
             *object = Object { fd: file.into_raw_fd(), size: 4096 * 1632, modifier: 0 };
         }
@@ -264,7 +265,7 @@ mod tests {
         (d, ends)
     }
 
-    /// Andra änden av varje rör är stängd: då tar läsningen slut i stället för att vänta.
+    /// The other end of each pipe is closed: then the read ends instead of waiting.
     fn stangda(ends: Vec<std::fs::File>) {
         use std::io::Read;
         for mut end in ends {
@@ -276,7 +277,7 @@ mod tests {
     fn ytan_lases_ratt_och_filerna_stangs_alltid() {
         for (deep, objects) in [(false, 1), (false, 2), (true, 1), (true, 2)] {
             let (d, ends) = yta(deep, objects);
-            // SAFETY: filerna är gjorda nyss, här och nedan.
+            // SAFETY: the files were just made, here and below.
             let frame = unsafe { Frame::take(&d, (1920, 1080), deep) }.unwrap_or_else(|why| panic!("{why}"));
             assert_eq!((frame.objects.len(), frame.objects[0].0.as_raw_fd()), (objects, d.objects[0].fd));
             assert_eq!(frame.sheets[1], [Part { object: objects - 1, offset: if objects == 1 { 4096 * 1088 } else { 0 }, pitch: 4096 }]);
@@ -288,7 +289,7 @@ mod tests {
             ("ett lager", |d| d.num_layers = 1),
             ("fel format", |d| d.layers[1].format = FORMATS[1][1]),
             ("inga delar", |d| d.layers[0].num_planes = 0),
-            ("för många delar", |d| d.layers[0].num_planes = 5),
+            ("too many parts", |d| d.layers[0].num_planes = 5),
             ("ett minne som inte finns", |d| d.layers[1].object[0] = 2),
             ("för korta rader", |d| d.layers[0].pitch[0] = 1900),
             ("för litet minne", |d| d.objects[1].size = 4096 * 539),
@@ -299,21 +300,21 @@ mod tests {
         for (what, change) in wrong {
             let (mut d, ends) = yta(false, 2);
             change(&mut d);
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             assert!(unsafe { Frame::take(&d, (1920, 1080), false) }.is_err(), "{what}");
             stangda(ends);
         }
-        // Så säger NVIDIA:s drivrutin, och namnet går vidare till EGL.
+        // This is what NVIDIA's driver says, and the name is passed on to EGL.
         for deep in [false, true] {
             let (mut d, ends) = yta(deep, 2);
             d.layers[1].format = SWAPPED[usize::from(deep)];
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             let frame = unsafe { Frame::take(&d, (1920, 1080), deep) }.unwrap_or_else(|why| panic!("{why}"));
             assert_eq!(frame.formats, [FORMATS[usize::from(deep)][0], SWAPPED[usize::from(deep)]]);
             drop(frame);
             stangda(ends);
         }
-        // SAFETY: inga filer alls.
+        // SAFETY: no files at all.
         assert!(unsafe { Frame::take(&Descriptor::default(), (16, 16), false) }.is_err());
     }
 
@@ -323,13 +324,13 @@ mod tests {
         let (one, other) = (Key::new("/dev/dri/prov-ett"), Key::new("/dev/dri/prov-två"));
         let viewer = Viewer::new(one.clone());
         assert_eq!(hinder(&one, false, whole), None);
-        assert_eq!(hinder(&other, false, whole), Some("OpenGL ritar på ett annat kort"));
-        assert_eq!(hinder(&one, false, (2, 0, 16, 16)), Some("bilden börjar inte i ytans hörn"));
+        assert_eq!(hinder(&other, false, whole), Some("OpenGL draws on another GPU"));
+        assert_eq!(hinder(&one, false, (2, 0, 16, 16)), Some("the picture does not start in the corner of the surface"));
         viewer.unable(true, "nej tack");
         assert_eq!((hinder(&one, true, whole), hinder(&one, false, whole)), (Some("nej tack"), None));
         drop(viewer);
         assert_eq!(hinder(&one, false, whole), Some("nej tack"));
         drop(Viewer::new(other));
-        assert_eq!(hinder(&one, false, whole), Some("OpenGL har inte börjat rita"));
+        assert_eq!(hinder(&one, false, whole), Some("OpenGL has not started drawing"));
     }
 }

@@ -1,11 +1,12 @@
-//! Transformerna i egna register: passen i 7.13.3 och tillägget till bilden.
-//! Kärnorna är desamma som på den enkla vägen (`Num` i itx.rs).
+//! The transforms in registers of their own: the passes in 7.13.3 and the addition to the picture.
+//! The kernels are the same as in the plain version (`Num` in itx.rs).
 //!
-//! Med 8 bitar i bilden ryms allt som sparas i 16 bitar (det enkla passet
-//! klipper det annars dit), så varje register får dubbelt så många rader
-//! eller kolumner som med 32. Med 10 gäller det kolumnerna, och raderna när
-//! talen är små (se `small`). Resten räknas med 32 bitar (`Long`). Raderna vänds åtta kolumner i taget, både på
-//! vägen in och ut, och kolumnernas svar läggs direkt till bilden.
+//! With 8 bits in the picture everything that is stored fits in 16 bits (the plain pass
+//! otherwise clips it to that), so every register holds twice as many rows
+//! or columns as with 32. With 10 this applies to the columns, and to the rows when
+//! the numbers are small (see `small`). The rest is computed with 32 bits (`Long`). The rows are
+//! transposed eight columns at a time, both on the way in and out, and the answers of the columns
+//! are added directly to the picture.
 use super::super::plane::{Pixel, PlaneMut};
 use super::*;
 use std::mem::MaybeUninit;
@@ -17,31 +18,31 @@ mod arch;
 #[path = "itx_neon.rs"]
 mod arch;
 
-/// Vägen som den här koden är byggd för.
+/// The path this code is built for.
 #[cfg(target_arch = "x86_64")]
 pub const LEVEL: Level = Level::Avx2;
 #[cfg(target_arch = "aarch64")]
 pub const LEVEL: Level = Level::Neon;
 
-/// Ett register med en plats i T för `LANES` rader eller kolumner.
+/// A register with one position in T for `LANES` rows or columns.
 ///
-/// Funktionerna använder instruktioner som bara finns på vägen `LEVEL`. De
-/// nås bara genom `block`, som kräver den.
+/// The functions use instructions that exist only on the path `LEVEL`. They
+/// are reached only through `block`, which requires it.
 trait Reg: Num {
-    /// Så som resten ligger mellan passen.
+    /// How the residual is stored between the passes.
     type Elem: Copy;
     const NOTHING: Self::Elem;
     const LANES: usize;
 
-    /// Kolumnerna `at` till `at + 8` ur de `LANES` första raderna i `coefs`,
-    /// ett register per kolumn, och om något av talen är annat än noll. Det
-    /// lästa nollas. Med `tw` 4 finns bara fyra kolumner. Det som ligger
-    /// utanför `coefs` är noll.
+    /// Columns `at` to `at + 8` from the first `LANES` rows in `coefs`,
+    /// one register per column, and whether any of the numbers is nonzero. What is
+    /// read is zeroed. With `tw` 4 there are only four columns. What lies
+    /// outside `coefs` is zero.
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool);
 
     fn load(from: &[Self::Elem]) -> Self;
 
-    /// 7.12.3: klippt till `r`.
+    /// 7.12.3: clipped to `r`.
     fn clipped(self, r: Clip) -> Self;
 
     /// Round2( v * 2896, 12 )
@@ -50,34 +51,34 @@ trait Reg: Num {
     /// Round2( v, n )
     fn rounded(self, n: u32) -> Self;
 
-    /// Identiteten av längd N och `rounded` i ett steg. Dubblingarna i den
-    /// får bli större än det som ryms i registret, men inte svaret efter
-    /// klippningen till kolumnernas gränser. `n` är 0 till 2.
+    /// The identity of length N and `rounded` in one step. The doublings in it
+    /// may become larger than what fits in the register, but not the answer after
+    /// the clipping to the limits of the columns. `n` is 0 to 2.
     fn identity_rounded<const N: usize>(self, n: u32) -> Self;
 
-    /// Lägger talen till bildpunkterna, 4 eller `LANES`, och klipper till `max`.
+    /// Adds the numbers to the pixels, 4 or `LANES`, and clips to `max`.
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32);
 }
 
-/// Hur ett register läggs i `res` mellan passen, som tal av sorten `E`.
+/// How a register is put in `res` between the passes, as numbers of the type `E`.
 trait Put<E>: Reg {
-    /// Skriver åtta kolumner till `LANES` rader om `stride` tal. Talen är
-    /// klippta till kolumnernas gränser och ryms i E.
+    /// Writes eight columns to `LANES` rows of `stride` numbers. The numbers are
+    /// clipped to the limits of the columns and fit in E.
     fn put_rows(t: &[Self; 8], res: &mut [E], stride: usize);
 }
 
-/// Det som ett `Num` med 16 bitar kan utöver kärnornas steg.
+/// What a 16-bit `Num` can do besides the steps of the kernels.
 trait Narrow: Num {
-    /// ( v * k + 2^14 ) >> 15, där k ryms i 16 bitar.
+    /// ( v * k + 2^14 ) >> 15, where k fits in 16 bits.
     fn scaled(self, k: i32) -> Self;
-    /// ( a + b + 1 ) >> 1 utan att summan behöver rymmas.
+    /// ( a + b + 1 ) >> 1 without the sum having to fit.
     fn middle(self, other: Self) -> Self;
     /// v >> 1
     fn halved(self) -> Self;
 }
 
-/// `Num::identity` där det som inte ryms mättas. Räcker för kolumnerna: ett
-/// mättat tal är efter skiftet ändå större än hela bitdjupet.
+/// `Num::identity` where what does not fit is saturated. Enough for the columns: a
+/// saturated number is still larger than the whole bit depth after the shift.
 #[inline(always)]
 fn identity_narrow<T: Narrow, const N: usize>(v: T) -> T {
     let add = |a: T, b: T| T::had(a, b, Clip::signed(16)).0;
@@ -89,10 +90,10 @@ fn identity_narrow<T: Narrow, const N: usize>(v: T) -> T {
     }
 }
 
-/// `Reg::identity_rounded`. m är den del av produkten som inte är hela v.
-/// För N = 16 och n = 2 är ( 2v + m + 2 ) >> 2 lika med
-/// ( v + ( m >> 1 ) + 1 ) >> 1: den bit av m som faller bort kan inte ändra
-/// den hela delen.
+/// `Reg::identity_rounded`. m is the part of the product that is not the whole of v.
+/// For N = 16 and n = 2, ( 2v + m + 2 ) >> 2 equals
+/// ( v + ( m >> 1 ) + 1 ) >> 1: the bit of m that is dropped cannot change
+/// the whole part.
 #[inline(always)]
 fn identity_shifted<T: Narrow, const N: usize>(v: T, n: u32) -> T {
     let add = |a: T, b: T| T::had(a, b, Clip::signed(16)).0;
@@ -104,12 +105,12 @@ fn identity_shifted<T: Narrow, const N: usize>(v: T, n: u32) -> T {
         (16, 2) => v.middle(v.scaled(3394 * 8).halved()),
         (32, 1) => add(v, v),
         (_, 0) => identity_narrow::<T, N>(v),
-        // Finns inte i standardens tabell över skiften.
+        // Not in the standard's table of shifts.
         _ => identity_narrow::<T, N>(v).scaled(1 << (15 - n)),
     }
 }
 
-/// Om vägen räknar det här bitdjupet.
+/// Whether the path computes this bit depth.
 pub fn fits<P: Pixel>(bit_depth: u8) -> bool {
     if bit_depth == 8 { P::BYTES == 1 } else { P::BYTES == 2 }
 }
@@ -135,7 +136,7 @@ fn adst16<T: Num>(t: &mut [T; 16], r: Clip) {
     inverse_adst16(t, r)
 }
 
-/// Valet i 7.13.3 när talen från och med plats `known` är noll.
+/// The choice in 7.13.3 when the numbers from position `known` on are zero.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -169,8 +170,8 @@ fn transform<T: Num, const N: usize>(kind: Kind, t: &mut [T; N], r: Clip, known:
     }
 }
 
-/// `row_pass` i itx.rs. `res` har `stride` tal per rad, minst åtta, och är
-/// noll när det kommer hit.
+/// `row_pass` in itx.rs. `res` has `stride` numbers per row, at least eight, and is
+/// zero when it gets here.
 #[inline]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
@@ -209,7 +210,7 @@ fn rows_of<R: Put<E>, const N: usize, E>(tx: &Tx, coefs: &mut [i32], rows: usize
         for (at, part) in parts.iter().enumerate() {
             R::put_rows(part, &mut res[at * 8..], stride);
         }
-        // Bara blocken som är fyra breda.
+        // Only the blocks that are four wide.
         if let Some(rest) = rest.first_chunk::<4>() {
             let [a, b, c, d] = *rest;
             R::put_rows(&[a, b, c, d, R::ZERO, R::ZERO, R::ZERO, R::ZERO], res, stride);
@@ -217,7 +218,7 @@ fn rows_of<R: Put<E>, const N: usize, E>(tx: &Tx, coefs: &mut [i32], rows: usize
     }
 }
 
-/// `col_pass` i itx.rs och sista steget i 7.12.3.
+/// `col_pass` in itx.rs and the last step in 7.12.3.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
@@ -246,8 +247,8 @@ fn columns_of<R: Reg, const N: usize, P: Pixel>(
     }
 }
 
-/// Båda passen med register `R` för raderna och `C` för kolumnerna. `AREA` är
-/// minst bredden gånger höjden, var och en räknad som minst åtta.
+/// Both passes with registers `R` for the rows and `C` for the columns. `AREA` is
+/// at least the width times the height, each counted as at least eight.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
@@ -263,34 +264,34 @@ fn passes<R: Put<C::Elem>, C: Reg, P: Pixel, const AREA: usize>(
 ) {
     let mut res = [const { MaybeUninit::<C::Elem>::uninit() }; AREA];
     let stride = (1usize << tx.log2w).max(8);
-    // Kolumnerna läser bara raderna som räknas, så bara de behöver vara noll.
-    // Ett helt block om 64x64 är 16 kB, och oftast har det bara några rader.
-    // Raderna görs i grupper om `LANES`, så det blir jämna sådana.
+    // The columns read only the rows that count, so only those need to be zero.
+    // A whole 64x64 block is 16 kB, and usually it has only a few rows.
+    // The rows are done in groups of `LANES`, so it is whole groups.
     let used = &mut res[..(rows.next_multiple_of(R::LANES) * stride).min(AREA)];
     used.fill(MaybeUninit::new(C::NOTHING));
-    // SAFETY: alla platser i `used` skrevs just.
+    // SAFETY: all positions in `used` were just written.
     let res = unsafe { &mut *(std::ptr::from_mut(used) as *mut [C::Elem]) };
     by_length!(tx.log2w, rows_of [R] [_] (tx, coefs, rows, res, stride));
     by_length!(tx.log2h, columns_of [C] [P] (dst, x, y, tx, rows, res, stride, max));
 }
 
-/// Så stor får summan av en rads koefficienter vara, utan tecken, för att
-/// raden ska räknas med 16 bitar fast bilden har 10.
+/// How large the sum of a row's coefficients may be, unsigned, for
+/// the row to be computed with 16 bits even though the picture has 10.
 ///
-/// Varje tal i kärnorna är en summa av koefficienterna gånger faktorer som är
-/// högst 2 (provat i `inget_vaxer_mer_an_dubbelt`). Allt ligger då under
-/// 32000 och lite avrundning, så varken mättnad eller klippning händer på
-/// vägen, och svaret blir detsamma som med 32 bitar.
+/// Every number in the kernels is a sum of the coefficients times factors that are
+/// at most 2 (tested in `inget_vaxer_mer_an_dubbelt`). Everything is then below
+/// 32000 plus a little rounding, so neither saturation nor clipping happens on the
+/// way, and the answer is the same as with 32 bits.
 pub const SMALL: u32 = 16000;
 
-/// Om koefficienterna är så små i alla rader om `tw` tal.
+/// Whether the coefficients are this small in all rows of `tw` numbers.
 #[inline(always)]
 fn small(coefs: &[i32], tw: usize) -> bool {
-    // Med taket per tal kan summan inte slå runt.
+    // With the cap per number the sum cannot wrap around.
     coefs.chunks_exact(tw).all(|row| row.iter().map(|c| c.unsigned_abs().min(SMALL + 1)).sum::<u32>() <= SMALL)
 }
 
-/// `plain::block` på den här vägen, för bitdjup som `fits` och utan WHT.
+/// `plain::block` on this path, for bit depths that `fits` accepts and without WHT.
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 pub fn block<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, tx: &Tx, coefs: &mut [i32], rows: usize, max: i32) {
@@ -304,7 +305,7 @@ pub fn block<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, tx: &Tx, coefs
             _ => passes::<Long, Long, P, 4096>(dst, x, y, tx, coefs, rows, max),
         };
     }
-    // Med 10 bitar får raderna 18, men kolumnerna 16 som med 8.
+    // With 10 bits the rows get 18, but the columns 16 as with 8.
     if max != 255 && !small(&coefs[..rows << tx.log2w.min(5)], 1 << tx.log2w.min(5)) {
         return match (tx.log2w > 3, area) {
             (false, _) => passes::<Long, Eight, P, 256>(dst, x, y, tx, coefs, rows, max),
@@ -323,7 +324,7 @@ pub fn block<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, tx: &Tx, coefs
     }
 }
 
-/// `add_dc` byggd för den här vägen.
+/// `add_dc` built for this path.
 #[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
 #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 pub fn dc<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, w: usize, h: usize, dc: i32, max: i32) {

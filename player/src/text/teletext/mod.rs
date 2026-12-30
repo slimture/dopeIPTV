@@ -1,7 +1,7 @@
-//! Undertexter i text-tv (ETSI EN 300 706 V1.2.1, i TS enligt EN 300 472).
+//! Subtitles in teletext (ETSI EN 300 706 V1.2.1, in TS according to EN 300 472).
 //!
-//! Läser nivå 1 och 1.5: sidans tecken och färger, och tecken ur paket 26.
-//! Av de högre nivåerna används valet av teckentabell, kursiv och fetstil.
+//! Reads levels 1 and 1.5: the page's characters and colors, and characters from packet 26.
+//! From the higher levels the choice of character table, italics and bold are used.
 use super::{Cue, Event, SECOND};
 use charset::Charset;
 use coding::{eight, four, triplet};
@@ -10,31 +10,31 @@ mod charset;
 mod coding;
 mod page;
 
-/// Så länge ligger en text kvar om den varken sänds igen eller tas bort.
+/// How long a text stays if it is neither sent again nor removed.
 const LONGEST: i64 = 60 * SECOND;
-/// En sida slutar när nästa börjar. Dröjer det visas den ändå.
+/// A page ends when the next one begins. If that takes long it is shown anyway.
 const PATIENCE: i64 = SECOND / 2;
 
-/// En sida så som den sänds.
+/// A page as it is sent.
 #[derive(Clone)]
 struct Stored {
-    /// Rad 0 till 24. Fel tecken är `BAD`.
+    /// Rows 0 to 24. Wrong characters are `BAD`.
     rows: Vec<Option<[u8; 40]>>,
-    /// Paket 26, efter ordningsnummer. En trasig trea är tom.
+    /// Packet 26, by sequence number. A broken triplet is empty.
     extra: Vec<Option<[Option<u32>; 13]>>,
-    /// Teckentabeller ur paket 28.
+    /// Character tables from packet 28.
     charsets: Designation,
-    /// C5 eller C6: bara det i rutor ska synas.
+    /// C5 or C6: only what is in boxes is to be shown.
     boxed: bool,
     hide_header: bool,
     hide_all: bool,
-    /// C12 till C14.
+    /// C12 to C14.
     option: u8,
 }
 
 const BAD: u8 = 0xff;
 
-/// De två teckentabellerna, sju bitar var. Format 1 går före nivå 3.5.
+/// The two character tables, seven bits each. Format 1 takes precedence over level 3.5.
 #[derive(Clone, Copy, Default)]
 struct Designation {
     first: Option<(u8, u8)>,
@@ -62,23 +62,23 @@ impl Default for Stored {
 }
 
 pub struct Teletext {
-    /// Magasin 1 till 8 och sida. Utan önskemål gäller den första sidan som
-    /// är märkt som undertext.
+    /// Magazine 1 to 8 and page. Without a request the first page that is
+    /// marked as subtitles applies.
     wanted: Option<(u8, u8)>,
     found: Option<(u8, u8)>,
     group: u8,
     stored: Stored,
     subcode: Option<u16>,
     magazines: [Designation; 8],
-    /// Tiden för sidan som tas emot just nu.
+    /// The time of the page being received right now.
     open: Option<i64>,
-    /// Något har kommit som inte är visat.
+    /// Something has come that has not been shown.
     fresh: bool,
     time: Option<i64>,
 }
 
 impl Teletext {
-    /// Språket används bara för att gissa teckentabell.
+    /// The language is used only to guess the character table.
     pub fn new(page: Option<(u8, u8)>, language: Option<&str>) -> Self {
         Self {
             wanted: page,
@@ -101,12 +101,12 @@ impl Teletext {
         self.time = None;
     }
 
-    /// Ett helt paket ur TS-strömmen. `lost`: något saknas före det här.
+    /// A whole packet from the TS stream. `lost`: something is missing before this one.
     pub fn decode(&mut self, data: &[u8], time: Option<i64>, lost: bool) -> Vec<Event> {
         self.time = time.or(self.time);
         let mut events = Vec::new();
         if lost {
-            // Sidans slut kan ha försvunnit: raderna som kommer nu kan vara en annans.
+            // The end of the page may have been lost: the rows that come now can be another page's.
             events.extend(self.close());
         }
         let Some((&kind, mut rest)) = data.split_first() else { return events };
@@ -116,7 +116,7 @@ impl Teletext {
         while let [unit, length, after @ ..] = rest {
             let Some((body, after)) = after.split_at_checked(usize::from(*length)) else { break };
             rest = after;
-            // Fält, synk, adress och 40 tecken. Bitarna ligger i sändningens ordning.
+            // Field, sync, address and 40 characters. The bits are in broadcast order.
             if matches!(unit, 2 | 3) && body.len() == 44 && body[1] == 0xe4 {
                 let line: Vec<u8> = body[2..].iter().map(|b| b.reverse_bits()).collect();
                 events.extend(self.line(&line));
@@ -146,7 +146,7 @@ impl Teletext {
             designate(&mut self.magazines[usize::from(magazine - 1)], d);
             return None;
         }
-        // Bara rader i samma magasin som en öppen sida hör till den.
+        // Only rows in the same magazine as an open page belong to it.
         if self.open.is_none() || self.page().is_none_or(|p| p.0 != magazine) {
             return None;
         }
@@ -154,7 +154,7 @@ impl Teletext {
             1..=24 => {
                 let line = self.stored.rows[usize::from(row)].get_or_insert([BAD; 40]);
                 for (to, &from) in line.iter_mut().zip(d) {
-                    // Är tecknet trasigt får det som stod där förut stå kvar.
+                    // If the character is broken, what was there before stays.
                     *to = coding::parity(from).unwrap_or(*to);
                 }
                 self.fresh = true;
@@ -179,13 +179,13 @@ impl Teletext {
     }
 
     fn header(&mut self, magazine: u8, d: &[u8]) -> Option<Event> {
-        // Går sidhuvudet inte att läsa kan det vara början på en annan sida.
+        // If the page header cannot be read it may be the beginning of another page.
         let number = eight(d);
         let codes: Option<Vec<u8>> = d[2..8].iter().map(|&b| four(b)).collect();
         let own = self.page().is_some_and(|p| p.0 == magazine);
         let (Some(number), Some(codes)) = (number, codes) else { return self.close().filter(|_| own) };
         let serial = codes[5] & 1 != 0;
-        // I seriell sändning slutar sidan vid nästa huvud i vilket magasin som helst.
+        // In serial transmission the page ends at the next header in any magazine.
         let event = if own || serial { self.close() } else { None };
         let subtitle = codes[3] & 8 != 0;
         if self.page().is_none() && subtitle && number != 0xff {
@@ -229,10 +229,10 @@ impl Teletext {
     }
 }
 
-/// Teckentabellerna ur paket 28 och 29, ordningsnummer 0 och 4.
+/// The character tables from packets 28 and 29, designation codes 0 and 4.
 fn designate(target: &mut Designation, d: &[u8]) {
     let (Some(number), Some(one), Some(two)) = (four(d[0]), triplet(&d[1..]), triplet(&d[4..])) else { return };
-    // De första sju bitarna är noll för en vanlig sida.
+    // The first seven bits are zero for an ordinary page.
     if one & 0x7f != 0 {
         return;
     }

@@ -1,6 +1,5 @@
-//! Egna strömmar: riktiga huvuden med slumpade val, och slump som data.
-//! Aritmetisk kodning gör att vilka byte som helst blir block, vektorer
-//! och koefficienter, också sådana som ingen kodare skriver.
+//! Streams of our own: real headers with random choices, and random data. Arithmetic coding means that
+//! any bytes at all become blocks, vectors and coefficients, including ones that no encoder writes.
 use crate::tools::{Decoder, vpxdec, compare, decode, ivf};
 use dopeplayer::video::vp9::{self, Frame, Simd};
 
@@ -50,17 +49,17 @@ impl Bits {
     }
 }
 
-/// Formen på strömmen.
+/// The form of the stream.
 #[derive(Clone, Copy)]
 pub struct Kind {
     pub profile: u8,
-    /// 8, 10 eller 12.
+    /// 8, 10 or 12.
     pub depth: u8,
     pub sub: (bool, bool),
     pub max: (u64, u64),
-    /// Referenser får ha en annan storlek än bilden.
+    /// References may have another size than the picture.
     pub resize: bool,
-    /// Högsta kvantiseringen: stora tal kan slå över i libvpx.
+    /// The highest quantization: large numbers can overflow in libvpx.
     pub quant: u64,
 }
 
@@ -77,7 +76,7 @@ fn colour(b: &mut Bits, k: &Kind) {
     }
 }
 
-/// En ström med `frames` bilder.
+/// A stream with `frames` pictures.
 pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
     let r = &mut Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut slots = [(0u64, 0u64); 8];
@@ -171,7 +170,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
             b.flag(r.one_in(4));
         }
         b.put(r.below(4), 2);
-        // Kantfiltret.
+        // The deblocking filter.
         b.put(if r.one_in(6) { 0 } else { r.below(64) }, 6);
         b.put(if r.one_in(2) { 0 } else { r.below(8) }, 3);
         if b.flag(!r.one_in(3)) && b.flag(r.one_in(2)) {
@@ -181,7 +180,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
                 }
             }
         }
-        // Kvantiseringen, ibland utan förlust.
+        // The quantization, sometimes lossless.
         let lossless = r.one_in(10);
         b.put(if lossless { 0 } else { r.below(k.quant + 1) }, 8);
         for _ in 0..3 {
@@ -189,7 +188,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
                 b.signed(r.below(31) as i64 - 15, 4);
             }
         }
-        // Segment.
+        // Segments.
         if b.flag(r.one_in(3)) {
             if b.flag(key || intra || resilient || r.one_in(2)) {
                 for _ in 0..7 {
@@ -219,8 +218,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
                     if b.flag(r.one_in(8)) {
                         b.put(r.below(4), 2);
                     }
-                    // Överhoppade block får inte vara mindre än 8x8, och
-                    // det går inte att lova med slump.
+                    // Skipped blocks must not be smaller than 8x8, and that cannot be promised with random data.
                     b.put(0, 1);
                 }
             }
@@ -242,7 +240,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
         let tiles = 1usize << (log2 + rows);
         let area = (size.0.next_multiple_of(64) * size.1.next_multiple_of(64)) as usize;
         for tile in 0..tiles {
-            // Räcker alltid, så att ingen läser förbi slutet.
+            // Always enough, so that no one reads past the end.
             let mut data = r.bytes(area * 4 / tiles.min(4) + 64);
             data[0] &= 0x7f;
             if tile + 1 < tiles {
@@ -255,7 +253,7 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
                 *slot = size;
             }
         }
-        // Ett index, annars letar libvpx efter en bild till i slumpen.
+        // An index, otherwise libvpx looks for one more picture in the random data.
         let size = (packet.len() as u32).to_le_bytes();
         packet.push(0xd8);
         packet.extend(size);
@@ -265,15 +263,15 @@ pub fn stream(k: &Kind, seed: u64, frames: usize) -> Vec<Vec<u8>> {
     out
 }
 
-/// Kör `seeds` mot libvpx, utom `skip`: där blir någon koefficient större
-/// än vad en riktig ström får ha, och resultatet är odefinierat.
+/// Runs `seeds` against libvpx, except `skip`: there some coefficient becomes larger than a real stream
+/// may have, and the result is undefined.
 fn check(k: Kind, seeds: std::ops::Range<u64>, skip: &[u64], sum: u64) {
     against_libvpx::<vp9::Decoder>(b"VP90", |seed| stream(&k, seed, 12), seeds, skip, sum);
 }
 
-/// `sum` är summan av alla punkter så som libvpx ger dem på x86. För ARM har libvpx
-/// egna genvägar, som ger annat när en koefficient blir för stor. Där räcker det
-/// därför att våra bilder är samma som libvpx på x86 (sett på en M1 Pro).
+/// `sum` is the checksum of all pixels as libvpx gives them on x86. For ARM libvpx has shortcuts of its
+/// own, which give something else when a coefficient gets too large. There it is therefore enough that
+/// our pictures are the same as libvpx on x86 (seen on an M1 Pro).
 pub fn against_libvpx<D: Decoder>(fourcc: &[u8; 4], stream: impl Fn(u64) -> Vec<Vec<u8>>, seeds: std::ops::Range<u64>, skip: &[u64], sum: u64) {
     let every = std::env::var_os("VPX_FRO").is_none();
     let seeds = match std::env::var("VPX_FRO") {
@@ -291,7 +289,7 @@ pub fn against_libvpx<D: Decoder>(fourcc: &[u8; 4], stream: impl Fn(u64) -> Vec<
         let (truth, error) = vpxdec(&file);
         let mut frames = decode::<D>(&packets, 1 + seed as usize % 4, simds[seed as usize % simds.len()]);
         if let Some(error) = error {
-            // Slumpen kan ge vektorer som är för långa. Då slutar libvpx.
+            // The random data can give vectors that are too long. Then libvpx stops.
             assert!(error.contains("Corrupt frame"), "frö {seed}: {error}");
             let mut size = 0;
             let bytes = |f: &Frame| (0..3).map(|i| f.format().plane(i)).map(|(w, h)| w * h * f.format().bytes()).sum::<usize>();
@@ -333,8 +331,8 @@ fn referenser_med_andra_storlekar() {
     check(Kind { resize: true, ..BASE }, 1..400, &[26, 184, 228, 234, 285], 0xc20931a9712737df);
 }
 
-// Med 4:2:2 och 4:4:0 är en del av blocken otillåtna, och slumpen
-// träffar dem genast. De formaten provas med kodade strömmar.
+// With 4:2:2 and 4:4:0 some of the blocks are not allowed, and the random data hits them at once.
+// Those formats are tested with encoded streams.
 #[test]
 fn full_farg() {
     check(Kind { profile: 1, sub: (false, false), ..BASE }, 1..200, &[56, 68, 113], 0x260c6b3e130188a6);

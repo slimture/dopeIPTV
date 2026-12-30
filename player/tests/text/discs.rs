@@ -1,4 +1,4 @@
-//! Bildtexter från Blu-ray (PGS) och DVD (VobSub), mot FFmpeg.
+//! Bitmap subtitles from Blu-ray (PGS) and DVD (VobSub), against FFmpeg.
 use crate::common::{Temp, ffmpeg, ffprobe};
 use crate::dvb::{broadcast, picture};
 use crate::tools::{Random, bitmap, canvas, decode, difference, pictures};
@@ -16,7 +16,7 @@ pub fn words(list: &[usize]) -> Vec<u8> {
     list.iter().flat_map(|&v| (v as u16).to_be_bytes()).collect()
 }
 
-/// Objektets nummer, plats, flagga (0x40 tvingad, 0x80 beskuren) och beskärning.
+/// The object's number, place, flag (0x40 forced, 0x80 cropped) and cropping.
 pub struct Placed(pub u16, pub usize, pub usize, pub u8, pub [usize; 4]);
 
 pub fn composition(size: (u32, u32), state: u8, palette: u8, list: &[Placed]) -> Vec<u8> {
@@ -46,7 +46,7 @@ pub fn palette(id: u8, colors: &[[u8; 4]]) -> Vec<u8> {
     part(0x14, &d)
 }
 
-/// Bilden i högst `piece` bytes per del.
+/// The picture in at most `piece` bytes per part.
 pub fn object(id: u16, width: usize, dots: &[u8], piece: usize) -> Vec<u8> {
     let mut packed = Vec::new();
     for line in dots.chunks(width) {
@@ -79,7 +79,7 @@ pub fn object(id: u16, width: usize, dots: &[u8], piece: usize) -> Vec<u8> {
     out
 }
 
-/// En `.sup`-fil: varje del med tid framför.
+/// A `.sup` file: each part with the time in front.
 fn sup(sets: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     for (time, set) in sets {
@@ -123,7 +123,7 @@ fn pgs_i_matroska_som_ffmpeg() {
             set.extend(object(2, w2, &picture(&mut r, w2, h2, colors), 60_000));
             set.extend(part(0x80, &[]));
             sets.push((time, set));
-            // Bara nya färger, som när texten tonas bort.
+            // Only new colors, as when the text is faded out.
             let fade = [composition(size, 0, 0, &places(x)), palette(0, &table(&mut r, colors)), part(0x80, &[])];
             sets.push((time + 90_000, fade.concat()));
             sets.push((time + 180_000, [composition(size, 0, 0, &[]), part(0x80, &[])].concat()));
@@ -172,29 +172,29 @@ fn pgs_beskuren_tvingad_och_trasig() {
     assert_eq!((part_.x, part_.y, part_.width, part_.height), (5, 6, 4, 3));
     let expected: Vec<u8> = (1..4).flat_map(|y| dots[y * 10 + 2..][..4].to_vec()).collect();
     assert_eq!(part_.pixels, expected);
-    // Bara det tvingade: av två objekt blir det märkta kvar, och utan märke blir det tomt.
+    // Only what is forced: of two objects the marked one remains, and without a mark it is empty.
     let shown = |marks: [u8; 2]| {
         let list = marks.map(|mark| Placed(1, 5, 6 + usize::from(mark), mark, [0; 4]));
         let set = [composition((720, 576), 0x80, 0, &list), whole[1].clone(), whole[2].clone(), whole[3].clone()].concat();
         let mut pgs = Pgs::default();
         pgs.only_forced = true;
-        pgs.reset(); // Som efter en spolning.
+        pgs.reset(); // As after a seek.
         pgs.decode(&set, SECOND, None)
     };
     let [Event::Page(cue)] = &shown([0, 0x40])[..] else { panic!() };
     assert_eq!(bitmap(cue).parts.iter().map(|p| p.y).collect::<Vec<_>>(), [70]);
     assert!(matches!(shown([0, 0])[..], [Event::Clear(SECOND)]));
-    // Bilden tappade en bit: ingenting visas, hellre än en halv text.
+    // The picture lost a piece: nothing is shown, rather that than half a text.
     let parts = object(1, 10, &dots, 20);
     let broken = [&whole[0][..], &whole[1], &parts[..parts.len() - 24], &whole[3]].concat();
     assert!(matches!(Pgs::default().decode(&broken, 0, None)[..], [Event::Clear(0)]));
-    // Samma sak en del i taget.
+    // The same thing one part at a time.
     let mut pgs = Pgs::default();
     let one: Vec<Event> = whole.iter().flat_map(|w| pgs.decode(w, SECOND, None)).collect();
     assert_eq!(one, events);
 }
 
-/// Bilder i DVD:ns format från FFmpegs kodare, gjorda av våra DVB-bilder.
+/// Pictures in the DVD format from FFmpeg's encoder, made from our DVB pictures.
 #[test]
 fn vobsub_i_matroska_som_ffmpeg() {
     let mut r = Random(22);
@@ -230,7 +230,7 @@ fn vobsub_i_matroska_som_ffmpeg() {
     }
 }
 
-/// DivX lägger bildtexter bland bilderna i AVI.
+/// DivX puts bitmap subtitles among the pictures in AVI.
 #[test]
 fn xsub_i_avi_som_ffmpeg() {
     let mut r = Random(23);
@@ -249,14 +249,14 @@ fn xsub_i_avi_som_ffmpeg() {
     }
     let source = Temp::with("xsub-in.sup", &sup(&sets));
     let video = ["-f", "lavfi", "-i", "color=black:s=720x576:r=5:d=26", "-map", "1:v", "-map", "0:s", "-c:v", "mpeg4"];
-    // Via DVD, för kodaren vill veta när varje text tar slut.
+    // Via DVD, because the encoder wants to know when each text ends.
     let dvd = ffmpeg(&["-copyts", "-i", &source.0, "-c:s", "dvdsub", "-s", "720x576", "-f", "matroska"], &[]);
     let dvd = Temp::with("xsub-in.mkv", &dvd);
     let data = ffmpeg(&[&["-copyts", "-i", &dvd.0][..], &video, &["-c:s", "xsub", "-f", "avi"]].concat(), &[]);
     let ours = decode(&data);
     let mut theirs = pictures("xsub.avi", &data, (720, 576), &[]);
     theirs.retain(|c| c.iter().any(|&b| b != 0));
-    // Tiderna står som text först i varje bit. FFmpeg läser dem först i avkodaren.
+    // The times are text first in each piece. FFmpeg reads them only in the decoder.
     let times: Vec<_> = data.windows(27).filter(|w| w.starts_with(b"[00:") && w.ends_with(b"]")).map(|w| String::from_utf8_lossy(w)).collect();
     assert_eq!((ours.len(), theirs.len(), times.len()), (8, 8, 8));
     for (n, ((ours, theirs), times)) in ours.iter().zip(&theirs).zip(&times).enumerate() {
@@ -268,7 +268,7 @@ fn xsub_i_avi_som_ffmpeg() {
     }
 }
 
-/// Den nyare sorten har täckning för varje färg.
+/// The newer kind has coverage for each color.
 #[test]
 fn xsub_med_tackning() {
     let mut track = Track::new(1, Codec::Xsub);
@@ -276,7 +276,7 @@ fn xsub_med_tackning() {
     let mut data = b"[00:00:01.000-00:00:02.500]".to_vec();
     data.extend([20, 2, 16, 32, 35, 33, 2].iter().flat_map(|v: &u16| v.to_le_bytes()));
     data.extend([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0, 100, 200, 255]);
-    // Fyra punkter av färg 1, och resten av raden färg 2. Sedan en rad av färg 3.
+    // Four pixels of color 1, and the rest of the row color 2. Then a row of color 3.
     data.extend([0x11, 0x00, 0x02, 0x00, 0x03]);
     data.splice(39..41, 3u16.to_le_bytes());
     let packet = Packet { track: 1, data: data.clone(), ..Packet::default() };
@@ -288,7 +288,7 @@ fn xsub_med_tackning() {
     let dots: Vec<_> = map.parts[0].rgba().chunks(4).map(|c| c.to_vec()).collect();
     let row = |a: [u8; 4], b: [u8; 4]| [vec![a.to_vec(); 4], vec![b.to_vec(); 16]].concat();
     assert_eq!(dots, [row([4, 5, 6, 100], [7, 8, 9, 200]), row([10, 11, 12, 255], [10, 11, 12, 255])].concat());
-    // Avklippt och skräpig: aldrig en krasch.
+    // Cut off and garbled: never a crash.
     let mut r = Random(77);
     for _ in 0..20_000 {
         let mut bad = data[..r.below(data.len() + 1)].to_vec();
@@ -318,7 +318,7 @@ fn vobsub_slutar_nar_kodaren_sa() {
     let source = Temp::with("slut.ts", &broadcast(&sets));
     let data = ffmpeg(&["-i", &source.0, "-c:s", "dvdsub", "-f", "matroska"], &[]);
     let events = decode(&data);
-    // FFmpeg kortar varje text till nästa, en sekund bort, och lämnar inte ut den sista.
+    // FFmpeg shortens each text to the next, one second away, and does not hand out the last.
     let file = Temp::with("slut.mkv", &data);
     assert_eq!(events.len(), ffprobe(&["-show_entries", "packet=pts"], &file.0).len());
     assert_eq!(events.len(), 2);
@@ -331,7 +331,7 @@ fn vobsub_slutar_nar_kodaren_sa() {
 
 #[test]
 fn vobsub_for_hand() {
-    // Två rader: fyra punkter av färg 1, och resten av raden färg 2.
+    // Two rows: four pixels of color 1, and the rest of the row color 2.
     let mut d = vec![0, 0, 0, 0, 0x11, 0x00, 0x02, 0x11, 0x00, 0x02];
     let commands = d.len();
     d.extend(words(&[0, commands + 24]));
@@ -353,7 +353,7 @@ fn vobsub_for_hand() {
     assert_eq!(part.palette[1], [0x11, 0x22, 0x33, 255]);
     assert_eq!(part.palette[2], [0x44, 0x55, 0x66, 255]);
     assert_eq!(part.palette[0][3], 0);
-    // Kommandot noll är det tvingade, och ett är det vanliga.
+    // Command zero is the forced one, and one is the ordinary one.
     let mut forced = VobSub::new(private);
     forced.only_forced = true;
     assert_eq!(forced.decode(&d, SECOND, None).unwrap(), event);

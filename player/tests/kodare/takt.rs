@@ -1,12 +1,12 @@
-//! Takten: bufferten i mottagaren blir aldrig tom, medeltakten hålls, och
-//! delarna börjar när de ska.
+//! The bitrate: the buffer in the receiver never runs empty, the average bitrate is kept, and
+//! the parts start when they should.
 use crate::tools::{check, encode, least, pictures, source};
 use dopeplayer::video::h264::encode::{Coded, Rate, Settings};
 use dopeplayer::video::{Picture, VideoFormat};
 
 const SIZE: (usize, usize) = (640, 360);
 
-/// Flera källor efter varandra, med tider som fortsätter.
+/// Several sources one after the other, with times that continue.
 fn joined(parts: Vec<Vec<Picture>>) -> Vec<Picture> {
     let step = |f: &VideoFormat| 90_000 * u64::from(f.rate.1) / u64::from(f.rate.0);
     parts.into_iter().flatten().enumerate().map(|(n, p)| Picture { pts: Some(90_000 + n as u64 * step(&p.format)), ..p }).collect()
@@ -17,7 +17,7 @@ fn average(coded: &[Coded]) -> f64 {
     coded.iter().map(|c| 8 * c.annexb().len()).sum::<usize>() as f64 * 90_000.0 / time as f64
 }
 
-/// Det värsta: från stillbild till brus och tillbaka, med hårda klipp.
+/// The worst case: from still picture to noise and back, with hard cuts.
 #[test]
 fn bufferten_blir_aldrig_tom() {
     let still = vec![source("testsrc2", SIZE, 25, 1).remove(0); 30];
@@ -34,7 +34,7 @@ fn bufferten_blir_aldrig_tom() {
     }
 }
 
-/// Brus i varje punkt: mer än någon takt räcker till.
+/// Noise in every pixel: more than any bitrate is enough for.
 fn noise(count: usize) -> Vec<Picture> {
     let format = VideoFormat { width: SIZE.0, height: SIZE.1, ..VideoFormat::default() };
     let mut seed = 1u32;
@@ -48,7 +48,7 @@ fn noise(count: usize) -> Vec<Picture> {
 }
 
 #[test]
-// Högre än så når den inte: vid QP 14 räcker 1,8 Mbit/s till de här bilderna.
+// It does not reach higher than this: at QP 14 1.8 Mbit/s is enough for these pictures.
 fn medeltakten_halls() {
     let all = joined(vec![source("mandelbrot", SIZE, 25, 125), source("testsrc2", SIZE, 25, 125)]);
     for (bits, b_pictures) in [(400_000, 0), (1_000_000, 0), (1_500_000, 0), (400_000, 2), (1_500_000, 2)] {
@@ -59,7 +59,7 @@ fn medeltakten_halls() {
     }
 }
 
-/// Första bilden i varje del står för sig själv, och delarna är lika långa.
+/// The first picture in each part stands on its own, and the parts are equally long.
 #[test]
 fn delarna_borjar_i_tid() {
     for (rate, wanted) in [((25, 1), 50), ((50, 1), 100), ((24_000, 1001), 48), ((60_000, 1001), 120)] {
@@ -69,8 +69,8 @@ fn delarna_borjar_i_tid() {
         let (coded, seen) = encode(&Settings { b_pictures, ..Settings::new(&format) }, &all);
         let keys: Vec<usize> = coded.iter().enumerate().filter(|(_, c)| c.keyframe).map(|(n, _)| n).collect();
         assert!(coded.windows(2).all(|c| c[0].dts < c[1].dts));
-        // Med 23,976 bilder är två sekunder 47,95 bilder: delarna är de
-        // bilder som ligger närmast efter jämna två sekunder.
+        // With 23.976 pictures two seconds is 47.95 pictures: the parts are the
+        // pictures that are closest after even two seconds.
         assert_eq!(keys, [0, wanted, 2 * wanted, 3 * wanted], "{rate:?}");
         assert!(coded.iter().filter(|c| c.keyframe).all(|c| c.nals.len() == 4));
         check(&coded, &seen, &format!("{rate:?}"));

@@ -1,40 +1,40 @@
-//! Lägger strömmar i MPEG-TS, så att det som kommer på andra sätt kan läsas
-//! som en vanlig kanal, och för inspelningar.
+//! Puts streams in MPEG-TS, so that what comes in other ways can be read as an ordinary channel, and
+//! for recordings.
 use super::ts::crc32;
 
 const TABLE: u16 = 0x1000;
 const FIRST: u16 = 0x100;
-/// Tiden räknas i 90 kHz och slår runt här.
+/// The time is counted in 90 kHz and wraps around here.
 const WRAP: u64 = 1 << 33;
 
 struct Stream {
     kind: u8,
     about: Vec<u8>,
     counter: u8,
-    /// Det senaste paketet saknar längd.
+    /// The latest packet has no length.
     open: bool,
-    /// Står i tabellen.
+    /// Is in the table.
     listed: bool,
 }
 
-/// Det som står före innehållet, utöver tiden.
+/// What comes before the content, apart from the time.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Head {
     pub pts: Option<u64>,
-    /// När den ska avkodas, om det inte är vid `pts`.
+    /// When it is to be decoded, if that is not at `pts`.
     pub dts: Option<u64>,
-    /// Sändningens klocka (PCR) just här, i 90 kHz.
+    /// The clock of the broadcast (PCR) right here, in 90 kHz.
     pub clock: Option<u64>,
-    /// Det går att börja avkoda här.
+    /// Decoding can start here.
     pub key: bool,
 }
 
 pub struct TsWriter {
     streams: Vec<Stream>,
-    /// Räknarna för de två tabellerna.
+    /// The counters for the two tables.
     counters: [u8; 2],
     version: u8,
-    /// Strömmen som bär klockan.
+    /// The stream that carries the clock.
     clock: usize,
 }
 
@@ -42,7 +42,7 @@ fn packets(pid: u16, counter: &mut u8, first: &[u8], data: &[u8], out: &mut Vec<
     let mut left = data;
     while !left.is_empty() {
         let start = left.len() == data.len();
-        // Det extra fältet: en byte för längden, och sedan flaggorna.
+        // The extra field: one byte for the length, and then the flags.
         let extra = if start { first } else { &[] };
         let least = if extra.is_empty() { 0 } else { 1 + extra.len() };
         let count = left.len().min(184 - least);
@@ -68,7 +68,7 @@ fn stamp(kind: u8, time: u64, head: &mut Vec<u8>) {
 }
 
 impl TsWriter {
-    /// Strömmarnas typ och beskrivningar. Högst 16 strömmar, med korta beskrivningar.
+    /// The type and descriptions of the streams. At most 16 streams, with short descriptions.
     pub fn new(streams: Vec<(u8, Vec<u8>)>) -> Self {
         let mut this = Self { streams: Vec::new(), counters: [0; 2], version: 0, clock: 0 };
         streams.into_iter().for_each(|(kind, about)| {
@@ -78,21 +78,21 @@ impl TsWriter {
         this
     }
 
-    /// En ström till. Skriv tabellerna efteråt.
+    /// One more stream. Write the tables afterwards.
     pub fn add(&mut self, kind: u8, about: Vec<u8>) -> usize {
         self.version = (self.version + 1) & 31;
         self.streams.push(Stream { kind, about, counter: 0, open: false, listed: true });
         self.streams.len() - 1
     }
 
-    /// Strömmen finns inte mer. Numret används aldrig till en annan.
+    /// The stream no longer exists. The number is never used for another one.
     pub fn remove(&mut self, at: usize) {
         self.version = (self.version + 1) & 31;
         self.streams[at].listed = false;
     }
 
-    /// Strömmen är något annat från och med nu, med samma nummer. Svarar om tabellerna
-    /// behöver skrivas.
+    /// The stream is something else from now on, with the same number. Answers whether the tables need to
+    /// be written.
     pub fn change(&mut self, at: usize, kind: u8, about: Vec<u8>) -> bool {
         let stream = &mut self.streams[at];
         if stream.listed && (stream.kind, &stream.about) == (kind, &about) {
@@ -103,7 +103,7 @@ impl TsWriter {
         true
     }
 
-    /// Strömmen som `Head::clock` skrivs i.
+    /// The stream that `Head::clock` is written in.
     pub fn set_clock(&mut self, at: usize) {
         if self.clock != at {
             (self.clock, self.version) = (at, (self.version + 1) & 31);
@@ -114,16 +114,16 @@ impl TsWriter {
         self.clock
     }
 
-    /// Numret strömmen får i läsaren.
+    /// The number the stream gets in the reader.
     pub fn id(at: usize) -> u32 {
         u32::from(FIRST) + at as u32
     }
 
-    /// Ska komma först, och gärna då och då.
+    /// Must come first, and preferably now and then.
     pub fn tables(&mut self, out: &mut Vec<u8>) {
         let version = 0xc1 | self.version << 1;
         let section = |id: u8, version: u8, body: &[u8]| {
-            // Pekaren till början ligger före.
+            // The pointer to the start comes before.
             let mut section = vec![0, id, 0xb0 | (body.len() + 9 >> 8) as u8, (body.len() + 9) as u8, 0, 1, version, 0, 0];
             section.extend_from_slice(body);
             section.extend(crc32(&section[1..]).to_be_bytes());
@@ -142,16 +142,16 @@ impl TsWriter {
         packets(TABLE, &mut self.counters[1], &[], &section(2, version, &body), out);
     }
 
-    /// Något fattas här. Det som kom före är helt.
+    /// Something is missing here. What came before is whole.
     pub fn lost(&mut self, at: usize, out: &mut Vec<u8>) {
         if self.streams[at].open {
-            // En bild utan längd är inte klar förrän nästa börjar.
+            // A picture without a length is not finished until the next one starts.
             self.packet(at, None, &[], out);
         }
         self.streams[at].counter = (self.streams[at].counter + 1) & 15;
     }
 
-    /// En bild, eller en eller flera hela ljudramar. Tiden är i 90 kHz.
+    /// A picture, or one or more whole audio frames. The time is in 90 kHz.
     pub fn packet(&mut self, at: usize, pts: Option<u64>, data: &[u8], out: &mut Vec<u8>) {
         self.write(at, Head { pts, ..Head::default() }, data, out);
     }
@@ -172,11 +172,11 @@ impl TsWriter {
             dts.into_iter().for_each(|dts| stamp(1, dts, &mut head));
         }
         if teletext {
-            head.resize(9 + 36, 0xff); // EN 300 472, 4.2: alltid så långt.
+            head.resize(9 + 36, 0xff); // EN 300 472, 4.2: always this long.
         }
         head[8] = head.len() as u8 - 9;
         let length = head.len() - 6 + data.len();
-        // Med längden kommer paketet ut direkt i andra änden. Bara bilder får vara utan.
+        // With the length the packet comes out directly at the other end. Only pictures may lack it.
         if length <= 0xffff && !data.is_empty() {
             (head[4], head[5]) = ((length >> 8) as u8, length as u8);
         }

@@ -1,4 +1,4 @@
-//! Spellistorna (RFC 8216).
+//! The playlists (RFC 8216).
 use crate::net::error::{Cause, Error, Kind};
 use crate::net::url::{Url, decode};
 use crate::protect::{Protection, System, Systems, id_of};
@@ -14,7 +14,7 @@ pub enum Playlist {
     Media(Media),
 }
 
-/// En lista över listor.
+/// A list of lists.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Master {
     pub variants: Vec<Variant>,
@@ -28,54 +28,54 @@ pub struct Variant {
     pub bandwidth: u64,
     pub codecs: String,
     pub height: u32,
-    /// Grupperna av ljud och undertexter som hör till.
+    /// The groups of audio and subtitles that belong to it.
     pub audio: Option<String>,
     pub text: Option<String>,
-    /// Gruppen av dold textning. "NONE" är ett löfte om att det inte finns någon.
+    /// The group of closed captions. "NONE" is a promise that there are none.
     pub captions: Option<String>,
 }
 
-/// Dold textning som ligger i bilden (`TYPE=CLOSED-CAPTIONS`).
+/// Closed captions that are in the picture (`TYPE=CLOSED-CAPTIONS`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caption {
     pub group: String,
-    /// Tjänst 1 till 63, annars CC1 till CC4.
+    /// Service 1 to 63, otherwise CC1 to CC4.
     pub digital: bool,
     pub number: u8,
     pub language: Option<String>,
     pub name: String,
 }
 
-/// Ett ljud eller en undertext att välja på (`EXT-X-MEDIA`).
+/// An audio track or a subtitle to choose from (`EXT-X-MEDIA`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendition {
-    /// Annars ljud.
+    /// Otherwise audio.
     pub text: bool,
     pub group: String,
-    /// Saknas den ligger ljudet i variantens egna bitar.
+    /// If it is missing, the audio is in the variant's own segments.
     pub uri: Option<String>,
     pub name: String,
     pub language: Option<String>,
     pub default: bool,
-    /// Får väljas av sig själv.
+    /// May be chosen automatically.
     pub auto: bool,
     pub forced: bool,
-    /// Syntolkat ljud.
+    /// Audio description.
     pub described: bool,
-    /// Ljud med objekt (Atmos).
+    /// Audio with objects (Atmos).
     pub atmos: bool,
     pub hearing_impaired: bool,
-    /// Bara i DASH. I HLS står det hos varianten.
+    /// Only in DASH. In HLS the variant says it.
     pub codecs: String,
 }
 
 impl Master {
-    /// Ljuden i variantens grupp.
+    /// The audio tracks in the variant's group.
     pub fn sounds<'a>(&'a self, variant: &'a Variant) -> impl Iterator<Item = (usize, &'a Rendition)> {
         self.renditions.iter().enumerate().filter(|(_, r)| !r.text && Some(&r.group) == variant.audio.as_ref())
     }
 
-    /// Ljudet som listan föreslår. Inget betyder det i variantens egna bitar.
+    /// The audio track that the list proposes. Nothing means the one in the variant's own segments.
     pub fn proposed(&self, variant: &Variant) -> Option<usize> {
         if self.sounds(variant).any(|(_, r)| r.uri.is_none()) {
             return None;
@@ -87,58 +87,58 @@ impl Master {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Media {
     pub target: f64,
-    /// Numret på den första biten.
+    /// The number of the first segment.
     pub first: u64,
     pub segments: Vec<Segment>,
-    /// Så många avbrott har varit före den första biten.
+    /// How many discontinuities there have been before the first segment.
     pub breaks: u64,
-    /// Inget mer kommer.
+    /// Nothing more will come.
     pub ended: bool,
-    /// Var uppspelningen helst börjar, negativt från slutet.
+    /// Where the playback preferably begins, negative from the end.
     pub start: Option<f64>,
-    /// `date` är varje bits exakta plats i strömmens tid, som i DASH.
+    /// `date` is each segment's exact place in the time of the stream, as in DASH.
     pub placed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lock {
     pub uri: String,
-    /// Saknas den är det bitens nummer.
+    /// If it is missing, it is the number of the segment.
     pub iv: Option<[u8; 16]>,
-    /// Bara delar av varje bild och ljudram är låsta, inte hela biten.
+    /// Only parts of each picture and audio frame are encrypted, not the whole segment.
     pub samples: bool,
 }
 
-/// Det som ska läsas före bitarna: huvudet i fMP4 (`EXT-X-MAP`).
+/// What is to be read before the segments: the header in fMP4 (`EXT-X-MAP`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Map {
     pub uri: String,
     pub range: Option<(u64, u64)>,
     pub lock: Option<Arc<Lock>>,
-    /// Vad `uri` räknas från, om det inte är listan.
+    /// What `uri` is relative to, if it is not the list.
     pub base: Option<Arc<Url>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
-    /// Så som den står i listan: allt annat vore slöseri i långa listor.
+    /// As it is in the list: anything else would be wasteful in long lists.
     pub uri: String,
     pub duration: f64,
     pub range: Option<(u64, u64)>,
     pub lock: Option<Arc<Lock>>,
     pub map: Option<Arc<Map>>,
-    /// När den sändes, i sekunder från 1970, om listan säger det.
+    /// When it was broadcast, in seconds since 1970, if the list says it.
     pub date: Option<f64>,
-    /// Tiderna eller formatet börjar om här.
+    /// The times or the format start over here.
     pub discontinuity: bool,
-    /// Servern saknar den här biten.
+    /// The server lacks this segment.
     pub gap: bool,
     pub base: Option<Arc<Url>>,
-    /// Så mycket ska läggas till tiderna i biten, i 90 kHz, om de är exakta.
+    /// How much is to be added to the times in the segment, in 90 kHz, if they are exact.
     pub shift: Option<i64>,
 }
 
-/// `NAMN=värde,NAMN="värde, med komma"`.
+/// `NAME=value,NAME="value, with comma"`.
 fn attributes(text: &str) -> impl Iterator<Item = (&str, &str)> {
     let mut rest = text;
     std::iter::from_fn(move || {
@@ -163,7 +163,7 @@ fn seconds(text: &str) -> f64 {
     text.trim().parse::<f64>().ok().filter(|s| s.is_finite()).unwrap_or(0.0).clamp(0.0, 3600.0)
 }
 
-/// `2024-05-01T12:00:00.5+02:00` (ISO 8601) som sekunder från 1970.
+/// `2024-05-01T12:00:00.5+02:00` (ISO 8601) as seconds since 1970.
 pub fn date(text: &str) -> Option<f64> {
     let (day, time) = text.trim().split_once(['T', 't', ' '])?;
     let mut day = day.splitn(3, '-').map(|n| n.parse::<i64>().ok());
@@ -183,15 +183,15 @@ pub fn date(text: &str) -> Option<f64> {
         }
         _ => 0.0,
     };
-    // Dagar från 1970, med året räknat från mars så att skottdagen är sist.
+    // Days since 1970, with the year counted from March so that the leap day is last.
     let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
     let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468;
     Some(days as f64 * 86_400.0 + clock(time)? - zone)
 }
 
-/// `längd@plats`. Platsen får saknas.
+/// `length@position`. The position may be missing.
 fn byte_range(text: &str) -> Result<(u64, Option<u64>), Error> {
-    let number = |text: &str| text.trim().parse().map_err(|_| Error::from(Kind::Malformed("bitens plats")));
+    let number = |text: &str| text.trim().parse().map_err(|_| Error::from(Kind::Malformed("the segment's place")));
     match text.split_once('@') {
         Some((length, from)) => Ok((number(length)?, Some(number(from)?))),
         None => Ok((number(text)?, None)),
@@ -200,7 +200,7 @@ fn byte_range(text: &str) -> Result<(u64, Option<u64>), Error> {
 
 fn part(from: u64, length: u64) -> Result<(u64, u64), Error> {
     let end = from.checked_add(length).filter(|_| length > 0);
-    Ok((from, end.ok_or(Error::from(Kind::Malformed("bitens plats")))?))
+    Ok((from, end.ok_or(Error::from(Kind::Malformed("the segment's place")))?))
 }
 
 fn iv(text: &str) -> Option<[u8; 16]> {
@@ -209,11 +209,11 @@ fn iv(text: &str) -> Option<[u8; 16]> {
     if ok { u128::from_str_radix(digits, 16).ok().map(u128::to_be_bytes) } else { None }
 }
 
-/// Så många olika skydd ur en lista. De sista gäller när en sändning byter.
+/// This many different protections from a list. The last ones apply when a live stream changes.
 const MOST_PROTECTIONS: usize = 64;
 
-/// Hur strömmen är låst, enligt `EXT-X-KEY` och `EXT-X-SESSION-KEY` med ett annat system än
-/// HLS egna nycklar.
+/// How the stream is encrypted, according to `EXT-X-KEY` and `EXT-X-SESSION-KEY` with a system other
+/// than HLS's own keys.
 pub fn protections(data: &[u8]) -> Vec<Protection> {
     const NAME: &[u8] = b"KEYFORMAT=";
     let mut out: Vec<Protection> = Vec::new();
@@ -221,7 +221,7 @@ pub fn protections(data: &[u8]) -> Vec<Protection> {
     for line in data.split(|&b| b == b'\n') {
         let line = line.trim_ascii();
         let known = line.strip_prefix(b"#EXT-X-KEY:").or(line.strip_prefix(b"#EXT-X-SESSION-KEY:"));
-        // Samma rad kommer ofta igen och igen.
+        // The same line often comes again and again.
         let Some(value) = known.filter(|v| *v != last && v.windows(NAME.len()).any(|w| w == NAME)) else { continue };
         last = value;
         let value = String::from_utf8_lossy(value);
@@ -231,7 +231,7 @@ pub fn protections(data: &[u8]) -> Vec<Protection> {
         let inside = uri.strip_prefix("data:").and_then(|d| d.split_once(";base64,")).and_then(|d| decode(d.1));
         let mut found = match &inside {
             Some(data) => Protection::from_pssh(data).or_else(|| {
-                // PlayReady ligger ofta utan låda.
+                // PlayReady is often without a box.
                 let id = id_of(format.trim_start_matches("urn:uuid:")).or((system == System::PlayReady).then_some(PLAYREADY))?;
                 Some(Protection::from_data(system, id, data))
             }),
@@ -260,7 +260,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
     let text = String::from_utf8_lossy(data);
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
     if !lines.next().is_some_and(|l| l.starts_with("#EXTM3U")) {
-        return Err(bad("spellistan"));
+        return Err(bad("the playlist"));
     }
     let mut master = Master::default();
     let mut variant: Option<&str> = None;
@@ -270,13 +270,13 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
     let mut range: Option<(u64, Option<u64>)> = None;
     let (mut lock, mut map, mut dated) = (None, None, None);
     let (mut discontinuity, mut gap, mut foreign) = (false, false, false);
-    // Var den förra biten slutade i sin fil.
+    // Where the previous segment ended in its file.
     let mut last: Option<(&str, u64)> = None;
     for line in lines {
         let Some(tag) = line.strip_prefix('#') else {
             if let Some(info) = variant.take() {
                 if master.variants.len() >= MAX_VARIANTS {
-                    return Err(Kind::TooLarge("spellistan").into());
+                    return Err(Kind::TooLarge("the playlist").into());
                 }
                 let number = |name| get(info, name).and_then(|v| v.parse::<u64>().ok());
                 let height = get(info, "RESOLUTION").and_then(|r| r.split_once('x')).and_then(|r| r.1.parse().ok());
@@ -293,15 +293,15 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                 continue;
             }
             if media.segments.len() >= MAX_SEGMENTS {
-                return Err(Kind::TooLarge("spellistan").into());
+                return Err(Kind::TooLarge("the playlist").into());
             }
-            // I fMP4 står det i filen vilken nyckel som behövs, och den kan vara given.
+            // In fMP4 the file says which key is needed, and it may have been given.
             if foreign && lock.is_none() && map.is_none() {
                 return Err(protected(data));
             }
             let range = match range.take() {
                 Some((length, from)) => {
-                    let from = from.or(last.filter(|l| l.0 == line).map(|l| l.1)).ok_or(bad("bitens plats"))?;
+                    let from = from.or(last.filter(|l| l.0 == line).map(|l| l.1)).ok_or(bad("the segment's place"))?;
                     Some(part(from, length)?)
                 }
                 None => None,
@@ -330,7 +330,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                 is_media = true;
             }
             "EXT-X-MEDIA-SEQUENCE" => {
-                media.first = value.trim().parse::<u64>().ok().filter(|n| *n < 1 << 62).ok_or(bad("bitarnas nummer"))?;
+                media.first = value.trim().parse::<u64>().ok().filter(|n| *n < 1 << 62).ok_or(bad("the segments' numbers"))?;
                 is_media = true;
             }
             "EXT-X-ENDLIST" => {
@@ -343,16 +343,16 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
             "EXT-X-BYTERANGE" => range = Some(byte_range(value)?),
             "EXT-X-PROGRAM-DATE-TIME" => dated = date(value),
             "EXT-X-KEY" => {
-                // Samma bit kan ha nycklar för flera system. Vi kan bara det enkla.
+                // The same segment can have keys for several systems. We only support the simple one.
                 let ours = get(value, "KEYFORMAT").is_none_or(|f| f == "identity");
                 match get(value, "METHOD") {
                     Some("NONE") => (lock, foreign) = (None, false),
                     Some(method @ ("AES-128" | "SAMPLE-AES")) if ours => {
                         let iv = match get(value, "IV") {
-                            Some(text) => Some(iv(text).ok_or(bad("nyckeln"))?),
+                            Some(text) => Some(iv(text).ok_or(bad("the key"))?),
                             None => None,
                         };
-                        let uri = get(value, "URI").ok_or(bad("nyckeln"))?.into();
+                        let uri = get(value, "URI").ok_or(bad("the key"))?.into();
                         lock = Some(Arc::new(Lock { uri, iv, samples: method != "AES-128" }));
                     }
                     Some(_) if !ours => foreign = true,
@@ -360,7 +360,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                 }
             }
             "EXT-X-MAP" => {
-                let uri = get(value, "URI").ok_or(bad("filhuvudet"))?.into();
+                let uri = get(value, "URI").ok_or(bad("the file header"))?.into();
                 let range = match get(value, "BYTERANGE").map(byte_range).transpose()? {
                     Some((length, from)) => Some(part(from.unwrap_or(0), length)?),
                     None => None,
@@ -370,8 +370,8 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
             "EXT-X-START" => {
                 media.start = get(value, "TIME-OFFSET").and_then(|t| t.parse::<f64>().ok()).filter(|t| t.is_finite());
             }
-            "EXT-X-DEFINE" => return Err(Kind::Unsupported("variabler i spellistan").into()),
-            "EXT-X-I-FRAMES-ONLY" => return Err(Kind::Unsupported("listor med bara nyckelbilder").into()),
+            "EXT-X-DEFINE" => return Err(Kind::Unsupported("variables in the playlist").into()),
+            "EXT-X-I-FRAMES-ONLY" => return Err(Kind::Unsupported("playlists with only key frames").into()),
             "EXT-X-STREAM-INF" => variant = Some(value),
             "EXT-X-MEDIA" => {
                 let text = match get(value, "TYPE") {
@@ -384,7 +384,7 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
                     _ => continue,
                 };
                 if master.renditions.len() >= MAX_VARIANTS {
-                    return Err(Kind::TooLarge("spellistan").into());
+                    return Err(Kind::TooLarge("the playlist").into());
                 }
                 let yes = |name| get(value, name) == Some("YES");
                 let is = |what| get(value, "CHARACTERISTICS").is_some_and(|c| c.contains(what));
@@ -411,12 +411,12 @@ pub fn parse(data: &[u8]) -> Result<Playlist, Error> {
         return Ok(Playlist::Master(master));
     }
     if !is_media {
-        return Err(bad("spellistan är tom"));
+        return Err(bad("the playlist is empty"));
     }
     Ok(Playlist::Media(media))
 }
 
-/// Textning som ligger i bilden: vilken det är, språket och namnet.
+/// Captions that are in the picture: which one it is, the language and the name.
 fn caption(value: &str) -> Option<Caption> {
     let id = get(value, "INSTREAM-ID")?;
     let (digital, number) = match id.strip_prefix("SERVICE") {
@@ -432,13 +432,13 @@ fn caption(value: &str) -> Option<Caption> {
     })
 }
 
-/// Ett lås vi inte kan, och ingen nyckel är given.
+/// An encryption we do not support, and no key has been given.
 fn protected(list: &[u8]) -> Error {
     let systems: Systems = protections(list).iter().map(|p| p.system).collect();
     if !systems.foreign().is_empty() && !systems.has(System::ClearKey) {
         return Kind::Locked(systems.foreign()).into();
     }
-    Error::from(Kind::Unsupported("det här kopieringsskyddet")).because(Some(Cause::Key))
+    Error::from(Kind::Unsupported("this copy protection")).because(Some(Cause::Key))
 }
 
 #[cfg(test)]
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!((maps[0].uri.as_str(), maps[0].range, &maps[0].lock), ("a.mp4", Some((20, 720)), &None));
         assert_eq!(maps[0], maps[1]);
         assert_eq!((maps[2].uri.as_str(), maps[2].range, maps[2].lock.is_some()), ("b.mp4", Some((0, 5)), true));
-        // Facit från `date -u -d ... +%s`.
+        // The expected answer is from `date -u -d ... +%s`.
         assert_eq!((list.segments[0].date, list.segments[1].date), (Some(1_709_247_599.5), None));
         for (text, seconds) in [
             ("1970-01-01T00:00:00Z", Some(0.0)),
@@ -576,15 +576,15 @@ mod tests {
     #[test]
     fn det_som_inte_gar_sags_tydligt() {
         for (text, why) in [
-            ("#EXT-X-MAP:BYTERANGE=\"5@5\"\n#EXTINF:1,\na.mp4", "filhuvudet"),
-            ("#EXT-X-MAP:URI=\"i\",BYTERANGE=\"0@5\"\n#EXTINF:1,\na.mp4", "plats"),
-            ("#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"y\",URI=\"x\"\n#EXTINF:1,\na.ts", "kopieringsskyddet"),
-            ("#EXT-X-DEFINE:NAME=\"a\",VALUE=\"b\"", "variabler"),
-            ("#EXT-X-BYTERANGE:5\n#EXTINF:1,\na.ts", "plats"),
-            ("#EXT-X-BYTERANGE:18446744073709551615@5\n#EXTINF:1,\na.ts", "plats"),
-            ("#EXT-X-MEDIA-SEQUENCE:-1", "nummer"),
-            ("#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x\n", "nyckeln"),
-            ("hej", "tom"),
+            ("#EXT-X-MAP:BYTERANGE=\"5@5\"\n#EXTINF:1,\na.mp4", "the file header"),
+            ("#EXT-X-MAP:URI=\"i\",BYTERANGE=\"0@5\"\n#EXTINF:1,\na.mp4", "place"),
+            ("#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"y\",URI=\"x\"\n#EXTINF:1,\na.ts", "copy protection"),
+            ("#EXT-X-DEFINE:NAME=\"a\",VALUE=\"b\"", "variables"),
+            ("#EXT-X-BYTERANGE:5\n#EXTINF:1,\na.ts", "place"),
+            ("#EXT-X-BYTERANGE:18446744073709551615@5\n#EXTINF:1,\na.ts", "place"),
+            ("#EXT-X-MEDIA-SEQUENCE:-1", "number"),
+            ("#EXT-X-KEY:METHOD=AES-128,URI=\"k\",IV=0x\n", "the key"),
+            ("hej", "empty"),
         ] {
             let text = if text == "hej" { "#EXTM3U\n#hej".into() } else { format!("#EXTM3U\n{text}\n") };
             let error = parse(text.as_bytes()).unwrap_err().to_string();

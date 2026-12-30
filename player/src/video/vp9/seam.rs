@@ -1,24 +1,24 @@
-//! Kantfiltret för åtta bitar (8.8.5), med en byte per punkt. Då ryms 16
-//! eller 32 punkter i ett register, och bara de breda filtren behöver mer.
+//! The deblocking filter for eight bits (8.8.5), with one byte per pixel. Then 16
+//! or 32 pixels fit in a register, and only the wide filters need more.
 use super::filter::{TWO, WHOLE};
 
-/// Punkter i rad, i rutor om åtta. En mask har alla bitar satta eller inga.
+/// Pixels in a row, in units of eight. A mask has all bits set or none.
 pub trait Dots: Copy {
-    /// Samma punkter med sexton bitar var.
+    /// The same pixels with sixteen bits each.
     type Words: Copy;
     /// # Safety
-    /// Alla punkterna ska gå att läsa.
+    /// All the pixels must be readable.
     unsafe fn load(from: *const u8) -> Self;
     /// # Safety
-    /// Alla punkterna ska gå att skriva.
+    /// All the pixels must be writable.
     unsafe fn store(self, to: *mut u8);
     fn all(value: u8) -> Self;
-    /// En byte för varje ruta, den lägsta först.
+    /// One byte for each unit, the lowest first.
     fn spread(values: u32) -> Self;
-    /// Utan att gå förbi 255 eller under 0.
+    /// Without going past 255 or below 0.
     fn plus_full(self, o: Self) -> Self;
     fn minus_full(self, o: Self) -> Self;
-    /// Med tecken, från -128 till 127.
+    /// Signed, from -128 to 127.
     fn plus_signed(self, o: Self) -> Self;
     fn minus_signed(self, o: Self) -> Self;
     fn plus(self, o: Self) -> Self;
@@ -29,11 +29,11 @@ pub trait Dots: Copy {
     fn and(self, o: Self) -> Self;
     fn or(self, o: Self) -> Self;
     fn turn_sign(self) -> Self;
-    /// `self` där masken inte är satt.
+    /// `self` where the mask is not set.
     fn without(self, mask: Self) -> Self;
     fn down<const N: i32>(self) -> Self;
     fn any(self) -> bool;
-    /// `yes` där masken är satt, annars `self`.
+    /// `yes` where the mask is set, otherwise `self`.
     #[inline(always)]
     fn choose(self, yes: Self, mask: Self) -> Self {
         yes.and(mask).or(self.without(mask))
@@ -42,18 +42,18 @@ pub trait Dots: Copy {
     fn word(value: i16) -> Self::Words;
     fn add(a: Self::Words, b: Self::Words) -> Self::Words;
     fn sub(a: Self::Words, b: Self::Words) -> Self::Words;
-    /// Skiftat ned och packat till byte igen.
+    /// Shifted down and packed to bytes again.
     fn close<const N: i32>(words: Self::Words) -> Self;
-    /// Åtta kolumner bredvid varandra, med en rad för varje punkt.
+    /// Eight columns side by side, with one row for each pixel.
     ///
     /// # Safety
-    /// Punkterna ska gå att läsa, och åtta till på varje rad.
+    /// The pixels must be readable, and eight more on each row.
     unsafe fn columns(from: *const u8, stride: usize) -> [Self; 8];
     /// # Safety
-    /// Punkterna ska gå att skriva.
+    /// The pixels must be writable.
     unsafe fn put_columns(columns: [Self; 8], to: *mut u8, stride: usize);
     /// # Safety
-    /// Punkterna ska gå att skriva.
+    /// The pixels must be writable.
     unsafe fn put_four(columns: [Self; 4], to: *mut u8, stride: usize);
 
     #[inline(always)]
@@ -62,8 +62,8 @@ pub trait Dots: Copy {
     }
 }
 
-/// Skarvarna i några rutor bredvid varandra. En byte för varje ruta i alla
-/// tre: bredden som i `filter::Square`, styrkan och dess gräns.
+/// The edges in some units side by side. One byte for each unit in all
+/// three: the width as in `filter::Square`, the strength and its limit.
 #[derive(Clone, Copy)]
 pub struct Seams {
     pub kinds: u32,
@@ -71,13 +71,13 @@ pub struct Seams {
     pub limits: u32,
 }
 
-/// Filtrerar längs en skarv, som är vid `at`: lodrät om `UPRIGHT`.
+/// Filters along an edge, which is at `at`: vertical if `UPRIGHT`.
 ///
 /// # Safety
-/// Åtta punkter på var sida ska finnas, fyra när ingen är bredast.
+/// Eight pixels on each side must exist, four when none is the widest.
 #[inline(always)]
 pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: Seams) {
-    // SAFETY: lovat av den som anropar, gäller alla block i funktionen.
+    // SAFETY: promised by the caller, applies to all blocks in the function.
     let [p3, p2, p1, p0, q0, q1, q2, q3] = unsafe {
         if UPRIGHT {
             D::columns(at.sub(4), stride)
@@ -99,7 +99,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
     let (zero, one) = (D::all(0), D::all(1));
     let kinds = D::spread(s.kinds);
     let (level, limit) = (D::spread(s.levels), D::spread(s.limits));
-    // 2 * (level + 2) + limit, högst 193.
+    // 2 * (level + 2) + limit, at most 193.
     let edge = level.plus(level).plus(D::all(4)).plus(limit);
     let thresh = level.down::<4>();
     let (inner_p, inner_q) = (p1.apart(p0), q1.apart(q0));
@@ -113,7 +113,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
         return;
     }
     let mut flat3 = zero;
-    // Den största bredden är 3, så byten har bara två bitar.
+    // The largest width is 3, so the byte has only two bits.
     if s.kinds & 0x0202_0202 != 0 {
         let most = inner.most(p2.apart(p0).most(p3.apart(p0))).most(q2.apart(q0).most(q3.apart(q0)));
         flat3 = most.minus_full(one).same(zero).and(moving).without(kinds.minus_full(one).same(zero));
@@ -124,7 +124,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
     let apart = qs0.minus_signed(ps0);
     let filter = ps1.minus_signed(qs1).without(calm);
     let filter = filter.plus_signed(apart).plus_signed(apart).plus_signed(apart).and(moving);
-    // Med 16 till, så att talen är positiva.
+    // With 16 more, so that the numbers are positive.
     let bias = D::all(16);
     let a = filter.plus_signed(D::all(4)).turn_sign().down::<3>();
     let b = filter.plus_signed(D::all(3)).turn_sign().down::<3>();
@@ -135,7 +135,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
     let m0 = qs0.minus_signed(a).turn_sign();
     let m1 = qs1.minus_signed(c).turn_sign();
     if !flat3.any() {
-        // SAFETY: se ovan.
+        // SAFETY: see above.
         unsafe {
             if UPRIGHT {
                 D::put_four([n1, n0, m0, m1], at.sub(2), stride);
@@ -152,7 +152,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
     let mut out = [p3, p2, n1, n0, m0, m1, q2, q3];
     smooth::<D, 8, 3, 3>(&near, &mut out, flat3);
     if s.kinds & (s.kinds >> 1) & 0x0101_0101 != 0 {
-        // SAFETY: någon är bredast, så åtta punkter finns.
+        // SAFETY: some unit is the widest, so eight pixels exist.
         let (far_p, far_q) = unsafe {
             if UPRIGHT {
                 let [a, b, c, d, ..] = D::columns(at.sub(8), stride);
@@ -176,7 +176,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
             let mut new = old;
             new[4..12].copy_from_slice(&out);
             smooth::<D, 16, 7, 4>(&old, &mut new, flat7);
-            // SAFETY: se ovan.
+            // SAFETY: see above.
             unsafe {
                 if UPRIGHT {
                     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = new;
@@ -194,7 +194,7 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
             return;
         }
     }
-    // SAFETY: se ovan.
+    // SAFETY: see above.
     unsafe {
         if UPRIGHT {
             D::put_columns(out, at.sub(4), stride);
@@ -209,8 +209,8 @@ pub unsafe fn seam<D: Dots, const UPRIGHT: bool>(at: *mut u8, stride: usize, s: 
     }
 }
 
-/// 8.8.5.3: medelvärdet av de `2 * REACH + 1` punkterna runt varje punkt och
-/// punkten själv, där masken är satt. `TWICE` är `2 * REACH + 2`.
+/// 8.8.5.3: the average of the `2 * REACH + 1` pixels around each pixel and
+/// the pixel itself, where the mask is set. `TWICE` is `2 * REACH + 2`.
 #[inline(always)]
 fn smooth<D: Dots, const TWICE: usize, const REACH: usize, const SHIFT: i32>(from: &[D; TWICE], to: &mut [D; TWICE], mask: D) {
     let mut wide = [D::word(0); TWICE];
@@ -219,7 +219,7 @@ fn smooth<D: Dots, const TWICE: usize, const REACH: usize, const SHIFT: i32>(fro
         wide[i] = from[i].words();
         i += 1;
     }
-    // Fönstret flyttas en punkt i taget. Utanför är det sista punkten.
+    // The window moves one pixel at a time. Outside it is the last pixel.
     let mut sum = D::word(REACH as i16 + 1);
     let mut j = 0;
     while j < REACH {
@@ -242,7 +242,7 @@ fn smooth<D: Dots, const TWICE: usize, const REACH: usize, const SHIFT: i32>(fro
 
 const _: () = assert!(TWO == 2 && WHOLE == 3);
 
-/// Vanlig kod.
+/// Plain code.
 #[derive(Clone, Copy)]
 pub struct Array([u8; 16]);
 
@@ -257,12 +257,12 @@ impl Dots for Array {
     type Words = [i16; 16];
     #[inline(always)]
     unsafe fn load(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         Self(unsafe { from.cast::<[u8; 16]>().read_unaligned() })
     }
     #[inline(always)]
     unsafe fn store(self, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { to.cast::<[u8; 16]>().write_unaligned(self.0) }
     }
     #[inline(always)]
@@ -355,14 +355,14 @@ impl Dots for Array {
     }
     #[inline(always)]
     unsafe fn columns(from: *const u8, stride: usize) -> [Self; 8] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         std::array::from_fn(|x| Self(std::array::from_fn(|y| unsafe { from.add(y * stride + x).read() })))
     }
     #[inline(always)]
     unsafe fn put_columns(columns: [Self; 8], to: *mut u8, stride: usize) {
         for y in 0..16 {
             let row: [u8; 8] = std::array::from_fn(|x| columns[x].0[y]);
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { to.add(y * stride).cast::<[u8; 8]>().write_unaligned(row) };
         }
     }
@@ -370,7 +370,7 @@ impl Dots for Array {
     unsafe fn put_four(columns: [Self; 4], to: *mut u8, stride: usize) {
         for y in 0..16 {
             let row: [u8; 4] = std::array::from_fn(|x| columns[x].0[y]);
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { to.add(y * stride).cast::<[u8; 4]>().write_unaligned(row) };
         }
     }
@@ -382,18 +382,18 @@ pub mod x86 {
     use crate::video::vp9::x86::{to_bytes, to_bytes_wide};
     use std::arch::x86_64::*;
 
-    /// Sexton punkter. Med `VEX` finns AVX2, och de breda talen ligger i ett
-    /// dubbelt register.
+    /// Sixteen pixels. With `VEX` AVX2 exists, and the wide numbers are in a
+    /// double register.
     #[derive(Clone, Copy)]
     pub struct Sse(__m128i);
     #[derive(Clone, Copy)]
     pub struct Avx(__m128i);
-    /// Trettiotvå punkter, två gånger sexton.
+    /// Thirty-two pixels, two times sixteen.
     #[derive(Clone, Copy)]
     pub struct Wide(__m256i);
 
-    // SSE2 finns alltid på x86-64, och de andra två används bara där AVX2
-    // finns. `unsafe` gäller i övrigt pekarna.
+    // SSE2 always exists on x86-64, and the other two are used only where AVX2
+    // exists. `unsafe` otherwise concerns the pointers.
     macro_rules! dots {
         ($me:ty, $words:ty, $load:ident, $store:ident, $set:ident, $adds:ident, $subs:ident, $addsi:ident, $subsi:ident,
          $add:ident, $sub:ident, $max:ident, $avg:ident, $eq:ident, $and:ident, $or:ident, $xor:ident, $andnot:ident, $srl:ident, $mask:ident,
@@ -402,12 +402,12 @@ pub mod x86 {
                 type Words = $words;
                 #[inline(always)]
                 unsafe fn load(from: *const u8) -> Self {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     Self(unsafe { $load(from.cast()) })
                 }
                 #[inline(always)]
                 unsafe fn store(self, to: *mut u8) {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     unsafe { $store(to.cast(), self.0) }
                 }
                 #[inline(always)]
@@ -479,12 +479,12 @@ pub mod x86 {
         };
     }
 
-    /// Sexton rader om åtta punkter blir åtta kolumner om sexton.
+    /// Sixteen rows of eight pixels become eight columns of sixteen.
     macro_rules! turns {
         () => {
             #[inline(always)]
             unsafe fn columns(from: *const u8, stride: usize) -> [Self; 8] {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe {
                     let mut r = [_mm_setzero_si128(); 8];
                     let mut i = 0;
@@ -494,14 +494,14 @@ pub mod x86 {
                         r[i] = _mm_unpacklo_epi8(a, b);
                         i += 1;
                     }
-                    // Rad i och i + 8 ligger växelvis; tre varv till.
+                    // Rows i and i + 8 alternate; three more rounds.
                     let r = round(round(round(r)));
                     [Self(r[0]), Self(r[1]), Self(r[2]), Self(r[3]), Self(r[4]), Self(r[5]), Self(r[6]), Self(r[7])]
                 }
             }
             #[inline(always)]
             unsafe fn put_columns(c: [Self; 8], to: *mut u8, stride: usize) {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe {
                     let r = round(round(round([c[0].0, c[1].0, c[2].0, c[3].0, c[4].0, c[5].0, c[6].0, c[7].0])));
                     let mut i = 0;
@@ -514,7 +514,7 @@ pub mod x86 {
             }
             #[inline(always)]
             unsafe fn put_four(c: [Self; 4], to: *mut u8, stride: usize) {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe {
                     let (a, b) = (_mm_unpacklo_epi8(c[0].0, c[1].0), _mm_unpackhi_epi8(c[0].0, c[1].0));
                     let (d, e) = (_mm_unpacklo_epi8(c[2].0, c[3].0), _mm_unpackhi_epi8(c[2].0, c[3].0));
@@ -529,13 +529,13 @@ pub mod x86 {
         };
     }
 
-    /// Fyra punkter på varje rad.
+    /// Four pixels on each row.
     ///
     /// # Safety
-    /// Punkterna ska gå att skriva.
+    /// The pixels must be writable.
     #[inline(always)]
     unsafe fn four_rows(v: __m128i, to: *mut u8, stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let (low, high) = (_mm_cvtsi128_si64(v), _mm_cvtsi128_si64(_mm_unpackhi_epi64(v, v)));
             to.cast::<i32>().write_unaligned(low as i32);
@@ -545,13 +545,13 @@ pub mod x86 {
         }
     }
 
-    /// Som `round`, i vardera halvan.
+    /// Like `round`, in each half.
     ///
     /// # Safety
-    /// AVX2 finns.
+    /// AVX2 exists.
     #[inline(always)]
     unsafe fn round_wide(b: [__m256i; 8]) -> [__m256i; 8] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             [
                 _mm256_unpacklo_epi8(b[0], b[4]),
@@ -566,10 +566,10 @@ pub mod x86 {
         }
     }
 
-    /// Flätar ihop i och i + 4.
+    /// Interleaves i and i + 4.
     #[inline(always)]
     unsafe fn round(b: [__m128i; 8]) -> [__m128i; 8] {
-        // SAFETY: SSE2 finns alltid.
+        // SAFETY: SSE2 always exists.
         unsafe {
             [
                 _mm_unpacklo_epi8(b[0], b[4]),
@@ -695,11 +695,11 @@ pub mod x86 {
         fn close<const N: i32>(w: Self::Words) -> Self {
             unsafe { Self(to_bytes_wide(_mm256_srli_epi16::<N>(w[0]), _mm256_srli_epi16::<N>(w[1]))) }
         }
-        // Rad 0 till 15 i de låga halvorna och 16 till 31 i de höga.
+        // Rows 0 to 15 in the low halves and 16 to 31 in the high ones.
         #[inline(always)]
         unsafe fn columns(from: *const u8, stride: usize) -> [Self; 8] {
-            // SAFETY: lovat av den som anropar. Varje läsning går åtta
-            // punkter förbi kolumnerna.
+            // SAFETY: promised by the caller. Each read goes eight
+            // pixels past the columns.
             unsafe {
                 let two = |i: usize| _mm256_loadu2_m128i(from.add((i + 16) * stride).cast(), from.add(i * stride).cast());
                 let mut r = [_mm256_setzero_si256(); 8];
@@ -714,7 +714,7 @@ pub mod x86 {
         }
         #[inline(always)]
         unsafe fn put_columns(c: [Self; 8], to: *mut u8, stride: usize) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let r = round_wide(round_wide(round_wide([c[0].0, c[1].0, c[2].0, c[3].0, c[4].0, c[5].0, c[6].0, c[7].0])));
                 let mut i = 0;
@@ -730,7 +730,7 @@ pub mod x86 {
         }
         #[inline(always)]
         unsafe fn put_four(c: [Self; 4], to: *mut u8, stride: usize) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let (a, b) = (_mm256_unpacklo_epi8(c[0].0, c[1].0), _mm256_unpackhi_epi8(c[0].0, c[1].0));
                 let (d, e) = (_mm256_unpacklo_epi8(c[2].0, c[3].0), _mm256_unpackhi_epi8(c[2].0, c[3].0));
@@ -745,43 +745,43 @@ pub mod x86 {
         }
     });
 
-    /// Fyra rutor.
+    /// Four units.
     ///
     /// # Safety
-    /// Som `seam`, och AVX2 finns.
+    /// As `seam`, and AVX2 exists.
     #[target_feature(enable = "avx2")]
     pub unsafe fn upright(at: *mut u8, stride: usize, s: super::Seams) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { super::seam::<Wide, true>(at, stride, s) }
     }
 
-    /// Två rutor.
+    /// Two units.
     ///
     /// # Safety
-    /// Som `seam`, och AVX2 finns.
+    /// As `seam`, and AVX2 exists.
     #[target_feature(enable = "avx2")]
     pub unsafe fn upright_two(at: *mut u8, stride: usize, s: super::Seams) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { super::seam::<Avx, true>(at, stride, s) }
     }
 
-    /// Fyra rutor.
+    /// Four units.
     ///
     /// # Safety
-    /// Som `seam`, och AVX2 finns.
+    /// As `seam`, and AVX2 exists.
     #[target_feature(enable = "avx2")]
     pub unsafe fn flat(at: *mut u8, stride: usize, s: super::Seams) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { super::seam::<Wide, false>(at, stride, s) }
     }
 
-    /// Två rutor.
+    /// Two units.
     ///
     /// # Safety
-    /// Som `seam`, och AVX2 finns.
+    /// As `seam`, and AVX2 exists.
     #[target_feature(enable = "avx2")]
     pub unsafe fn flat_two(at: *mut u8, stride: usize, s: super::Seams) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { super::seam::<Avx, false>(at, stride, s) }
     }
 }
@@ -799,7 +799,7 @@ pub mod neon {
         unsafe { vreinterpretq_s8_u8(v.0) }
     }
 
-    /// Flätar ihop i och i + 4.
+    /// Interleaves i and i + 4.
     #[inline(always)]
     fn round(b: [uint8x16_t; 8]) -> [uint8x16_t; 8] {
         unsafe {
@@ -816,19 +816,19 @@ pub mod neon {
         }
     }
 
-    // NEON finns alltid på aarch64. Därför är anropen nedan säkra; `unsafe`
-    // gäller bara pekarna.
+    // NEON always exists on aarch64. That is why the calls below are safe; `unsafe`
+    // concerns only the pointers.
     #[allow(unused_unsafe)]
     impl Dots for Neon {
         type Words = [uint16x8_t; 2];
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             Self(unsafe { vld1q_u8(from) })
         }
         #[inline(always)]
         unsafe fn store(self, to: *mut u8) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { vst1q_u8(to, self.0) }
         }
         #[inline(always)]
@@ -929,7 +929,7 @@ pub mod neon {
         }
         #[inline(always)]
         unsafe fn columns(from: *const u8, stride: usize) -> [Self; 8] {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let mut r = [vdupq_n_u8(0); 8];
                 for (i, r) in r.iter_mut().enumerate() {
@@ -941,7 +941,7 @@ pub mod neon {
         }
         #[inline(always)]
         unsafe fn put_columns(c: [Self; 8], to: *mut u8, stride: usize) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 for (i, r) in round(round(round(c.map(|v| v.0)))).into_iter().enumerate() {
                     vst1_u8(to.add(2 * i * stride), vget_low_u8(r));
@@ -951,7 +951,7 @@ pub mod neon {
         }
         #[inline(always)]
         unsafe fn put_four(c: [Self; 4], to: *mut u8, stride: usize) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let (a, b) = (vzip1q_u8(c[0].0, c[1].0), vzip2q_u8(c[0].0, c[1].0));
                 let (d, e) = (vzip1q_u8(c[2].0, c[3].0), vzip2q_u8(c[2].0, c[3].0));
@@ -977,8 +977,8 @@ mod tests {
     use crate::video::vp9::filter::seam_words;
     use crate::video::vp9::simd::{self, Base, Engine, Portable, Simd};
 
-    /// Slumpade skarvar i alla blandningar av sorter mot räkningen med
-    /// sexton bitar, som skrevs efter standarden.
+    /// Random edges in all mixtures of types against the computation with
+    /// sixteen bits, which was written from the standard.
     #[test]
     fn byte_ger_samma_som_ord() {
         const STRIDE: usize = 64;
@@ -991,7 +991,7 @@ mod tests {
         };
         let avx2 = Simd::available().len() > 2;
         for round in 0..60000 {
-            // Ojämnheter från nästan inga till hela skalan, och ett hopp.
+            // Roughness from almost none to the full range, and a jump.
             let (rough, middle, jump) = ([2, 3, 6, 20, 80, 255][next(6) as usize], next(256) as i32, next(1 + round % 40) as i32);
             let upright = next(2) == 0;
             let from: Vec<u8> = (0..STRIDE * 56)
@@ -1004,8 +1004,8 @@ mod tests {
             let s = Seams { kinds: four(4), levels: four(64), limits: four(63) + 0x0101_0101 };
             let at = 16 * STRIDE + 16;
             let mut words = from.clone();
-            // SAFETY: skarven och åtta punkter om den ryms, och
-            // instruktionerna finns.
+            // SAFETY: the edge and eight pixels around it fit, and
+            // the instructions exist.
             unsafe {
                 seam_words::<u8, simd::Array>(words.as_mut_ptr().add(at), STRIDE, upright, s, 8, false);
                 let check = |name: &str, run: unsafe fn(*mut u8, usize, bool, Seams, u8)| {

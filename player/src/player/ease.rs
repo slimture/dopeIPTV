@@ -1,42 +1,42 @@
-//! Vårdar reserven utan att stanna: går några procent långsammare när den är
-//! för liten, och tar lika mjukt igen det när sändningen har kommit för långt före.
+//! Looks after the reserve without stopping: goes a few percent slower when it is too small, and
+//! catches up just as gently when the live stream has got too far ahead.
 
-/// Så mycket får farten ändras. Tonhöjden ändras aldrig.
+/// How much the speed may be changed. The pitch never changes.
 const SLOWER: f64 = 0.04;
 const FASTER: f64 = 0.03;
 const LEAST: f64 = 0.01;
-/// Farten per sekund som fattas, och så mycket ska fattas innan något görs.
+/// The speed per missing second, and how much must be missing before anything is done.
 const PER_SECOND: f64 = 0.1;
 const START: f64 = 0.08;
-/// Så mycket är alltid bra att ha. Det byggs medan det spelas.
+/// This much is always good to have. It is built up during playback.
 const COMFORT: f64 = 0.5;
-/// Tar det slut inom så många sekunder är det dags att spara.
+/// If it runs out within this many seconds it is time to save.
 const LASTS: f64 = 60.0;
-/// Så mycket mer än det som behövs får vi ligga efter, som mest.
+/// How much more than what is needed we may be behind, at most.
 const ROOM: f64 = 1.5;
-/// Och så mycket för mycket ska det vara innan det tas igen.
+/// And how much too much it must be before it is caught up.
 const SPARE: f64 = 0.3;
 
-/// Hur kanalen ligger till, i sekunder.
+/// The state of the channel, in seconds.
 #[derive(Debug, Clone, Copy)]
 pub struct Reserve {
-    /// Så långt efter det som kan ha kommit är det som spelas.
+    /// How far what is playing is behind what may have arrived.
     pub lead: f64,
-    /// Så mycket finns just nu.
+    /// How much there is right now.
     pub here: f64,
-    /// Så mycket behövs.
+    /// How much is needed.
     pub wanted: f64,
-    /// Så mycket gav servern från början. Det är inget att ta igen.
+    /// How much the server gave from the start. That is nothing to catch up on.
     pub given: f64,
-    /// Så många sekunder per sekund förlorar vi, om data kommer för långsamt.
+    /// How many seconds per second we lose, if data arrives too slowly.
     pub losing: f64,
-    /// Går det att komma för långt efter?
+    /// Is it possible to fall too far behind?
     pub live: bool,
 }
 
-/// Farten, när den nu är `speed`.
+/// The speed, when it is now `speed`.
 pub fn speed(now: f64, r: Reserve) -> f64 {
-    // Så här räcker det inte länge till: spara på det i god tid.
+    // At this rate it will not last much longer: save it in good time.
     if r.losing > 0.0 && (r.here < r.wanted + 2.0 || r.here / r.losing < LASTS) {
         let missing = (r.wanted.max(COMFORT) - r.here).max(0.0);
         return 1.0 - (r.losing + 0.003 + missing * PER_SECOND).min(SLOWER);
@@ -57,7 +57,7 @@ pub fn speed(now: f64, r: Reserve) -> f64 {
 mod tests {
     use super::*;
 
-    /// Spelar i jämn takt tills farten är 1 igen, och ger hur lång tid det tog.
+    /// Plays at an even pace until the speed is 1 again, and gives how long it took.
     fn settle(mut r: Reserve) -> (f64, f64) {
         let (mut rate, mut time) = (speed(1.0, r), 0.0);
         while rate != 1.0 && time < 1000.0 {
@@ -72,7 +72,7 @@ mod tests {
         let r = Reserve { lead: 0.3, here: 0.3, wanted: 1.0, given: 0.3, losing: 0.0, live: true };
         let (time, lead) = settle(r);
         assert!((10.0..60.0).contains(&time) && (0.99..1.05).contains(&lead), "{time} {lead}");
-        // Efter ett långt uppehåll är vi sju sekunder efter.
+        // After a long pause we are seven seconds behind.
         let late = Reserve { lead: 7.0, here: 7.0, wanted: 0.2, ..r };
         let (time, lead) = settle(late);
         assert!((150.0..400.0).contains(&time) && (0.75..0.85).contains(&lead), "{time} {lead}");
@@ -81,7 +81,7 @@ mod tests {
         assert_eq!(speed(1.0, Reserve { lead: 0.45, here: 0.45, wanted: 0.2, given: 0.0, losing: 0.0, live: true }), 1.0);
     }
 
-    /// Går det långsammare för att spara hamnar vi efter. Det är inget servern gav.
+    /// If it goes slower in order to save, we fall behind. That is not something the server gave.
     #[test]
     fn det_vi_sparade_tas_igen() {
         use super::super::pulse::Pulse;
@@ -91,7 +91,7 @@ mod tests {
         for n in 0..65_000 {
             let wall = f64::from(n) * 0.04;
             let now = start + Duration::from_secs_f64(wall);
-            // Var femte minut kommer data för långsamt en stund, och sedan allt på en gång.
+            // Every five minutes data arrives too slowly for a while, and then everything at once.
             let media = 8.0 + wall - ((wall % 300.0) - 240.0).max(0.0) * 0.1;
             pulse.arrived(media, Some(media - at), now);
             let lead = pulse.lead(at, now).unwrap();

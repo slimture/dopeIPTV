@@ -1,4 +1,4 @@
-//! Undertexter som WebVTT (W3C): en hel fil, eller det som syns i en bit av HLS.
+//! Subtitles as WebVTT (W3C): a whole file, or what is shown in a segment of HLS.
 use super::Unit;
 use super::container::Container;
 use super::disk::Patch;
@@ -7,30 +7,30 @@ use crate::demux::{Codec, Packet, PageKind, Track};
 use crate::text::{Align, Content, Cue, Decoder, Event, Height, Span, Text};
 use std::fmt::Write;
 
-/// Så länge syns den sista texten, när inget säger när den ska bort.
+/// The last text is shown this long, when nothing says when it is to go.
 const LAST: i64 = 4 * SECOND;
-/// Text-tv har 25 rader. Det som ligger längre ned än så här får ligga längst ned.
+/// Teletext has 25 rows. What lies further down than this may be at the very bottom.
 const ROWS: u32 = 25;
 const LOW: u8 = 17;
 
 struct Line {
     start: i64,
     end: Option<i64>,
-    /// Försvinner när nästa sida kommer.
+    /// Disappears when the next page comes.
     paged: bool,
-    /// Kan fortsätta i nästa bit.
+    /// May continue in the next segment.
     split: bool,
     text: Text,
 }
 
-/// Texterna ur ett spår, eller ur en sida i ett spår.
+/// The texts from a track, or from a page in a track.
 pub struct Cues {
     decoder: Decoder,
     lines: Vec<Line>,
     front: i64,
 }
 
-/// Sidorna i ett spår som är undertexter. Text-tv:s startsida är ingen.
+/// The pages in a track that are subtitles. The start page of teletext is not.
 pub fn pages(track: &Track) -> Vec<usize> {
     if track.pages.is_empty() {
         return if track.codec == Codec::Teletext { Vec::new() } else { vec![0] };
@@ -63,7 +63,7 @@ impl Cues {
         };
         let Content::Text(text) = cue.content else { return };
         if paged {
-            // Text-tv sänder samma sida om och om igen.
+            // Teletext sends the same page over and over again.
             let same = self.lines.iter_mut().rfind(|l| l.paged).filter(|l| l.end.is_none_or(|e| e >= cue.start) && l.text == text);
             if let Some(line) = same {
                 line.end = cue.end;
@@ -76,7 +76,7 @@ impl Cues {
         }
     }
 
-    /// En text som är delad mellan två bitar blir en.
+    /// A text that is split between two segments becomes one.
     fn again(&mut self, cue: Cue) {
         let Content::Text(text) = cue.content else { return };
         let same = self.lines.iter_mut().rfind(|l| !l.paged && l.text == text && l.start <= cue.start && l.end.is_none_or(|e| e >= cue.start));
@@ -96,8 +96,8 @@ impl Cues {
         events.into_iter().for_each(|e| self.event(e));
     }
 
-    /// Det som syns mellan två tider. Det som inte har något säkert slut än
-    /// fortsätter i nästa bit.
+    /// What is shown between two times. What has no certain end yet
+    /// continues in the next segment.
     pub fn between(&mut self, from: i64, to: i64) -> String {
         let mut out = String::new();
         self.lines.sort_by_key(|l| l.start);
@@ -112,7 +112,7 @@ impl Cues {
         out
     }
 
-    /// Det som inte kan ändras mer. Med `all` kommer inget mer.
+    /// What can no longer change. With `all` nothing more comes.
     fn settled(&mut self, all: bool) -> String {
         let mut out = String::new();
         let ready = |l: &Line| all || l.end.is_some_and(|e| if l.split { e < self.front } else { !l.paged || e <= self.front });
@@ -132,7 +132,7 @@ fn clock(time: i64) -> String {
 
 fn write_cue(start: i64, end: i64, text: &Text, out: &mut String) {
     let lines: Vec<String> = text.lines.iter().map(|l| l.spans.iter().map(span).collect::<String>()).collect();
-    // En tom rad skulle ta slut på texten.
+    // An empty line would end the text.
     let lines: Vec<&str> = lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
     if end <= 0 || lines.is_empty() {
         return;
@@ -151,7 +151,7 @@ fn span(span: &Span) -> String {
             text = format!("<{tag}>{text}</{tag}>");
         }
     }
-    // Färgerna som finns i formatet, och i text-tv. Vitt är det vanliga.
+    // The colors that exist in the format, and in teletext. White is the usual one.
     let name = style.color.and_then(|[r, g, b, _]| match [r, g, b].map(|c| c > 127) {
         _ if [r, g, b].iter().any(|c| (32..224).contains(c)) => None,
         [true, true, false] => Some("yellow"),
@@ -195,9 +195,9 @@ fn place(text: &Text) -> String {
     out
 }
 
-/// Ett enda spår, som en hel fil.
+/// One single track, as a whole file.
 pub struct VttFile {
-    /// Vilken av alla sidor med undertexter som ska med.
+    /// Which of all pages with subtitles is to be included.
     wanted: usize,
     seen: usize,
     streams: usize,
@@ -241,7 +241,7 @@ impl Container for VttFile {
     }
 
     fn omitted(&self) -> Vec<String> {
-        if self.cues.is_none() { vec!["spåret med text finns inte".into()] } else { Vec::new() }
+        if self.cues.is_none() { vec!["the text track does not exist".into()] } else { Vec::new() }
     }
 
     fn finish(&mut self, out: &mut Vec<u8>) -> Vec<Patch> {
@@ -255,7 +255,7 @@ impl Container for VttFile {
 mod tests {
     use super::*;
 
-    /// Varje bit är en hel fil med det som syns i den, så samma text kommer flera gånger.
+    /// Each segment is a whole file with what is shown in it, so the same text comes several times.
     #[test]
     fn en_delad_text_blir_en() {
         let mut file = VttFile::new(0);
@@ -265,7 +265,7 @@ mod tests {
             let words = [(1.0, 1.6, "ett"), (1.6, 4.2, "lång"), (4.2, 5.0, "sist")];
             let rows: String = words.iter().filter(|w| w.0 < n as f64 + 1.0 && w.1 > n as f64).map(|(a, b, t)| format!("<p begin=\"{a}s\" end=\"{b}s\">{t}</p>")).collect();
             let at = n * SECOND;
-            // Spelarens klocka visar tio sekunder mer än filens.
+            // The player's clock shows ten seconds more than that of the file.
             let unit = Unit {
                 pts: Some(at + 10 * SECOND), order: at + 10 * SECOND, duration: Some(SECOND), settings: at.to_string().into_bytes(),
                 data: format!("<tt><body><div>{rows}</div></body></tt>").into_bytes(), ..Unit::default()

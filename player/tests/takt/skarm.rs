@@ -1,8 +1,9 @@
-//! Bildbytena efter skärmens, i verklig tid: en låtsasskärm med 60 Hz som håller
-//! kvar den som ritar till nästa byte, som ett fönster gör.
+//! The picture changes follow the screen's, in real time: a pretend screen at 60 Hz that holds whoever
+//! draws until the next refresh, as a window does.
 use super::*;
 
-/// Spelar filmen och ger vilket byte varje bild syntes vid, och blinkningarnas fel mot ljudet.
+/// Plays the film and returns at which refresh each picture showed, and the error of the flashes
+/// against the sound.
 fn play(display: Option<f64>, adapt: bool) -> (Vec<i64>, Vec<f64>, Stats) {
     const PERIOD: f64 = 1.0 / 60.0;
     let beeps = Times::default();
@@ -46,13 +47,13 @@ fn play(display: Option<f64>, adapt: bool) -> (Vec<i64>, Vec<f64>, Stats) {
 fn bilderna_foljer_skarmens_byten() {
     let [before, after, both] = [(None, false), (Some(60.0), false), (Some(60.0), true)].map(|(display, adapt)| {
         let (swaps, errors, stats) = play(display, adapt);
-        // Efter två sekunder är skärmen känd. Fem bilder ska alltid ta tolv byten.
+        // After two seconds the screen is known. Five pictures must always take twelve refreshes.
         let known = &swaps[50..];
         let broken = known.windows(6).filter(|w| w[5] - w[0] != 12).count();
         println!("{display:?} {adapt}: {broken} av {} femtal bröt mönstret, ms efter ljudet {errors:.1?}, {stats:?}", known.len() - 5);
         assert!(errors[1..].iter().all(|e| e.abs() < 40.0), "{errors:?}");
         broken
     });
-    // En enda bild på fel plats märks i fem femtal.
+    // A single picture in the wrong place is noticed in five groups of five.
     assert!(after <= 5 && both <= 5, "{before} före, {after} och {both} efter");
 }

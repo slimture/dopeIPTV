@@ -1,22 +1,22 @@
-//! SILK-delen av Opus (RFC 6716, avsnitt 4.2): tal på 8, 12 eller 16 kHz.
+//! The SILK part of Opus (RFC 6716, section 4.2): speech at 8, 12 or 16 kHz.
 use super::range::Range;
 use super::silk_tables::*;
 
-/// Så långt tillbaka som tonhöjden kan peka, på 16 kHz.
+/// The pitch can point this far back, at 16 kHz.
 const REACH: usize = 288 + 2 + 16;
 const LONGEST: usize = 320;
 
 #[derive(Clone)]
 struct Channel {
-    /// Ljudet hittills, före och efter att det klippts till -1..1.
+    /// The audio so far, before and after it is clipped to -1..1.
     clean: Vec<f32>,
     clipped: Vec<f32>,
-    /// LSF i förra ramen, om det finns någon.
+    /// LSF in the previous frame, if there is one.
     lsf: Option<[i32; 16]>,
     gain: Option<i32>,
-    /// Tonhöjden i förra ramen, om den var tonande.
+    /// The pitch in the previous frame, if it was voiced.
     lag: Option<i32>,
-    /// Det som ersättningsljudet bygger på.
+    /// What the concealment audio builds on.
     last: Last,
 }
 
@@ -49,23 +49,23 @@ impl Channel {
     }
 }
 
-/// Vad som läses på samma sätt i en ram och i en reserv.
+/// What is read the same way in a frame and in a backup copy.
 #[derive(Clone, Copy)]
 struct Kind {
     active: bool,
-    /// Första ramen av sitt slag, eller efter en som inte sändes.
+    /// The first frame of its kind, or after one that was not sent.
     fresh: bool,
-    /// Om skalan för den långa förutsägelsen sänds.
+    /// Whether the scale for the long-term prediction is sent.
     scaled: bool,
 }
 
 pub struct Silk {
     channels: [Channel; 2],
-    /// Tusental värden per sekund.
+    /// Thousands of values per second.
     rate: usize,
     stereo: bool,
     weights: [i32; 2],
-    /// Två värden mitt och ett sida från förra ramen.
+    /// Two values of mid and one of side from the previous frame.
     middle: [f32; 2],
     side: f32,
     side_skipped: bool,
@@ -92,8 +92,8 @@ impl Silk {
         *self = Self::new();
     }
 
-    /// Alla ramar i ett paket: `parts` ramar på `size` värden vid `rate` kHz.
-    /// Mono ger samma ljud i båda kanalerna.
+    /// All frames in a packet: `parts` frames of `size` values at `rate` kHz.
+    /// Mono gives the same audio in both channels.
     pub fn decode(&mut self, range: &mut Range, rate: usize, size: usize, parts: usize, stereo: bool) -> Vec<[f32; 2]> {
         if rate != self.rate {
             self.channels = [Channel::new(), Channel::new()];
@@ -117,7 +117,7 @@ impl Silk {
                 *spare = std::array::from_fn(|i| flags >> i & 1 == 1);
             }
         }
-        // Reserven för förra paketet läses bara för att komma förbi den.
+        // The backup copy of the previous packet is only read to get past it.
         let mut unused = [Channel::new(), Channel::new()];
         for i in 0..parts {
             for c in 0..count {
@@ -170,7 +170,7 @@ impl Silk {
         out
     }
 
-    /// Ersättningsljud för en förlorad ram.
+    /// Concealment audio for a lost frame.
     pub fn conceal(&mut self, size: usize, parts: usize) -> Vec<[f32; 2]> {
         let mut out = Vec::with_capacity(size * parts);
         for _ in 0..parts {
@@ -185,7 +185,7 @@ impl Silk {
         out
     }
 
-    /// Mitt och sida till vänster och höger, ett värde sent.
+    /// Mid and side to left and right, one value late.
     fn unmix(&mut self, weights: [i32; 2], size: usize, out: &mut Vec<[f32; 2]>) {
         let ramp = 8 * self.rate;
         let [middle, side] = &self.channels;
@@ -226,12 +226,12 @@ fn read_weights(range: &mut Range) -> [i32; 2] {
     [first - second, second]
 }
 
-/// Allt i en ram utom det som följer av ramarna före.
+/// Everything in a frame except what follows from the frames before.
 struct Frame {
     gains: [f32; 4],
-    /// Filtret i ramens båda halvor.
+    /// The filter in both halves of the frame.
     filters: [[f32; 16]; 2],
-    /// Om första halvan har ett eget.
+    /// Whether the first half has its own.
     mixed: bool,
     voiced: bool,
     lags: [usize; 4],
@@ -325,11 +325,11 @@ impl Channel {
         Frame { gains, filters, mixed, voiced, lags, taps, scale, pulses }
     }
 
-    /// Lägger ramens ljud efter det gamla.
+    /// Puts the frame's audio after the old.
     fn build(&mut self, frame: &Frame, rate: usize, size: usize) {
         let step = 5 * rate;
         let order = if rate == 16 { 16 } else { 10 };
-        // Det som ska in i filtret, med det gamla räknat baklänges ur ljudet.
+        // What goes into the filter, with the old part computed backwards from the audio.
         let mut input = [0.0f32; REACH + LONGEST];
         for (part, pulses) in frame.pulses[..size].chunks_exact(step).enumerate() {
             let filter = &frame.filters[(part >= 2 || !frame.mixed) as usize][..order];
@@ -374,12 +374,12 @@ impl Channel {
         };
     }
 
-    /// Fortsätter som förra ramen, allt svagare.
+    /// Continues like the previous frame, weaker and weaker.
     fn extend(&mut self, rate: usize, size: usize) {
         let last = &mut self.last;
         let order = if rate == 16 { 16 } else { 10 };
         let level = 0.8f32.powi(last.lost.min(40));
-        // Filtret dras ihop så att det säkert klingar av.
+        // The filter is contracted so that it is sure to die away.
         let mut shrink = 1.0;
         let filter: [f32; 16] = std::array::from_fn(|k| {
             shrink *= 0.985;
@@ -406,7 +406,7 @@ fn energy(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
 }
 
-/// 2^(v/128), räknat som i standarden.
+/// 2^(v/128), computed as in the standard.
 fn power(v: i32) -> i32 {
     let (whole, part) = (v >> 7, v & 127);
     (1 << whole) + ((-174 * part * (128 - part) >> 16) + part) * ((1 << whole) >> 7)
@@ -451,7 +451,7 @@ fn read_lsf(range: &mut Range, wide: bool, voiced: bool) -> [i32; 16] {
     lsf
 }
 
-/// Ser till att värdena växer, med minst `spacing` mellan sig.
+/// Makes sure that the values increase, with at least `spacing` between them.
 fn stabilize(lsf: &mut [i32], spacing: &[i32]) {
     let order = lsf.len();
     for _ in 0..20 {
@@ -489,7 +489,7 @@ fn stabilize(lsf: &mut [i32], spacing: &[i32]) {
     }
 }
 
-/// Från LSF till ett filter som säkert är stabilt.
+/// From LSF to a filter that is sure to be stable.
 fn filter(lsf: &[i32]) -> [f32; 16] {
     let order = lsf.len();
     let places: &[u8] = if order == 16 { &LSF_ORDER_WIDE } else { &LSF_ORDER_NARROW };
@@ -499,7 +499,7 @@ fn filter(lsf: &[i32]) -> [f32; 16] {
         cosines[place as usize] = (COSINE[i] * 256 + (COSINE[i + 1] - COSINE[i]) * part + 4 >> 3) as i64;
     }
     let half = order / 2;
-    // De två polynomen är symmetriska, så bara första halvan räknas ut.
+    // The two polynomials are symmetric, so only the first half is computed.
     let polynomial = |first: usize| {
         let mut p = [0i64; 10];
         (p[0], p[1]) = (1 << 16, -cosines[first]);
@@ -554,7 +554,7 @@ fn filter(lsf: &[i32]) -> [f32; 16] {
     out
 }
 
-/// Räknar fram reflektionerna. Alla måste vara tydligt under ett.
+/// Works out the reflections. All of them must be clearly below one.
 fn stable(a: &[i64]) -> bool {
     let mut row = [0i64; 16];
     row.iter_mut().zip(a).for_each(|(r, a)| *r = (*a + 16 >> 5) << 12);
@@ -572,7 +572,7 @@ fn stable(a: &[i64]) -> bool {
         if inverse < 107374 {
             return false;
         }
-        // Ett delat med `left`, först grovt och sedan rättat en gång.
+        // One divided by `left`, first coarsely and then corrected once.
         let width = log2(left as i32) as i64;
         let coarse = ((1 << 29) - 1) / (left >> (width - 15));
         let error = (1 << 29) - ((left << (31 - width)) * coarse >> 16);
@@ -629,7 +629,7 @@ fn read_pulses(range: &mut Range, size: usize, voiced: bool, signs: &[[u8; 2]], 
     out
 }
 
-/// Delar pulserna mellan halvorna tills de har var sin plats.
+/// Divides the pulses between the halves until each one has its place.
 fn place(range: &mut Range, block: &mut [i32], count: usize) {
     if count == 0 {
         return;

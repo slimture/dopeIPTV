@@ -1,5 +1,5 @@
-//! ClearKey från en licensserver med hela spelaren: film, sändning, tillbakaspolning och
-//! inspelning. Och beskedet när strömmen är låst med något annat.
+//! ClearKey from a license server with the whole player: film, live stream, seeking back and recording.
+//! And the notice when the stream is encrypted with something else.
 use super::cenc::{BITS, KEY, KID, OTHER, PLAYREADY, WIDEVINE, bytes, lock, pieces, pssh, repair, turn, within_head};
 use super::common::{Temp, fair};
 use super::nat::{alone, net, server::{Request, Server, file, respond}};
@@ -14,10 +14,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 const LONG: usize = 40;
-/// Härifrån har bilden en annan nyckel.
+/// From here on the picture has another key.
 const TURN: usize = 16;
 
-/// En blinkning och ett pip i sekunden, i låsta bitar om en sekund. Bilden byter nyckel.
+/// One flash and one beep per second, in encrypted fragments of one second. The picture changes key.
 static CHANNEL: LazyLock<Arc<Vec<u8>>> = LazyLock::new(|| {
     let clear = film(LONG as u32, &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-sc_threshold", "0", "-bf", "0", "-c:a", "aac", "-movflags", BITS.split_once(' ').unwrap().1, "-f", "mp4"]);
     let locked = repair(&lock(&Temp::with("takt-licens.mp4", &clear), "takt-licens-last.mp4", BITS).read());
@@ -30,7 +30,7 @@ fn name(id: &str) -> String {
     (0..22).map(|n| char::from(SIGNS[if n < 21 { number >> (122 - 6 * n) } else { number << 4 } as usize & 63])).collect()
 }
 
-/// Frågan som kom efter huvudet.
+/// The question that came after the header.
 fn asked_for(r: &Request, s: &mut TcpStream) -> String {
     let size = r.head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).unwrap().parse().unwrap();
     let mut asked = vec![0; size];
@@ -38,14 +38,14 @@ fn asked_for(r: &Request, s: &mut TcpStream) -> String {
     String::from_utf8(asked).unwrap()
 }
 
-/// Ger bara nyckeln som det frågas efter.
+/// Gives only the key that is asked for.
 fn license(r: &Request, s: &mut TcpStream) -> bool {
     let asked = asked_for(r, s);
     let keys: Vec<_> = [KID, OTHER].into_iter().map(name).filter(|n| asked.contains(n)).map(|n| format!("{{\"kty\":\"oct\",\"kid\":\"{n}\",\"k\":\"{}\"}}", name(KEY))).collect();
     respond(s, "200 OK", "", format!("{{\"keys\":[{}]}}", keys.join(",")).as_bytes())
 }
 
-/// Samma film som sändning i DASH och HLS sedan `begun`, och som fil.
+/// The same film as a live stream in DASH and HLS since `begun`, and as a file.
 fn serve(begun: Instant) -> Server {
     serve_with(begun, CHANNEL.clone())
 }
@@ -92,7 +92,7 @@ fn line(server: &Server) -> Keys {
     Keys::parse(&server.url("/licens")).unwrap()
 }
 
-/// Nyckeln byts mitt i, och det ska varken synas eller höras.
+/// The key is changed midway, and that must be neither seen nor heard.
 #[test]
 fn licens_i_film_och_sandning() {
     fair(licens_i_film_och_sandning_en_gang);
@@ -116,7 +116,7 @@ fn licens_i_film_och_sandning_en_gang() {
     });
 }
 
-/// Hela filmen är läst innan licensen har kommit. Början ska ändå vara med.
+/// The whole film is read before the license has come. The beginning must still be included.
 #[test]
 fn kort_film_med_sen_licens_borjar_fran_borjan() {
     fair(kort_film_med_sen_licens_borjar_fran_borjan_en_gang);
@@ -135,7 +135,7 @@ fn kort_film_med_sen_licens_borjar_fran_borjan_en_gang() {
                         license(r, s)
                     }
                     "/fil" => file(r, s, &data),
-                    // Utan delar, så att allt måste läsas från början.
+                    // Without ranges, so that everything must be read from the start.
                     _ => respond(s, "200 OK", "", &data),
                 });
                 let seen = watch_locked(net(&server.url(path)), line(&server), 1.0, Duration::MAX, |_, _| {});
@@ -146,7 +146,7 @@ fn kort_film_med_sen_licens_borjar_fran_borjan_en_gang() {
     });
 }
 
-/// Sändningen sparas, och den som spolar tillbaka över bytet behöver inte fråga igen.
+/// The live stream is saved, and whoever seeks back past the change does not need to ask again.
 #[test]
 fn licens_nar_man_spolar_tillbaka() {
     fair(licens_nar_man_spolar_tillbaka_en_gang);
@@ -177,8 +177,8 @@ fn licens_nar_man_spolar_tillbaka_en_gang() {
     });
 }
 
-/// Servern nekar, och bilden behöver en nyckel hela tiden: en ny för varje sekund. Ljudet spelar
-/// vidare när det är öppet, och servern får några få frågor.
+/// The server refuses, and the picture needs a key all the time: a new one for each second. The sound
+/// plays on when it is clear, and the server gets only a few questions.
 #[test]
 fn nekad_licens_fragas_inte_i_ett() {
     let name = |n: usize| format!("{:032x}", 0xabc0 + n);
@@ -193,7 +193,7 @@ fn nekad_licens_fragas_inte_i_ett() {
                     let asked = server.requests().iter().filter(|r| r.path == "/nekar").count();
                     println!("{path} {open}: {asked} frågor på {:?}, pip {}, {:?}, {} hämtningar", seen.length, seen.beeps.len(), seen.error, server.requests().len());
                     assert!((1..=6).contains(&asked), "{path} {open} {asked}");
-                    assert!(open || seen.error.as_deref() == Some("bilden är krypterad och licensservern nekade (403)"), "{path} {:?}", seen.error);
+                    assert!(open || seen.error.as_deref() == Some("the picture is encrypted and the license server refused (403)"), "{path} {:?}", seen.error);
                     assert!(!open || seen.beeps.len() >= 8, "{path} {}", seen.beeps.len());
                     alone(&server);
                 });
@@ -208,7 +208,7 @@ fn licens_nar_man_spelar_in() {
     std::thread::scope(|scope| {
         for path in ["/fil", "/m3u8", "/mpd"] {
             scope.spawn(move || {
-                // Listan i HLS tar slut, och de andra stoppas.
+                // The list in HLS ends, and the others are stopped.
                 let server = serve(Instant::now() - Duration::from_secs(if path == "/m3u8" { LONG as u64 - 6 } else { TURN as u64 - 4 }));
                 let out = Temp::unique(".mkv");
                 let recording = record::start_as(vec![net(&server.url(path))], Goal::File(out.0.clone()), line(&server), record::Options::default()).unwrap();
@@ -228,14 +228,14 @@ fn licens_nar_man_spelar_in() {
     });
 }
 
-/// Låst med något vi inte kan: det ska sägas genast, vilket det är, och en licensrad för det
-/// systemet får inte skickas någonstans.
+/// Encrypted with something we cannot handle: it must be said at once, which one it is, and a license
+/// line for that system must not be sent anywhere.
 #[test]
 fn last_med_widevine_sager_det() {
     let clear = CHANNEL.clone();
     let boxes = [pssh(WIDEVINE), pssh(PLAYREADY)].concat();
     let locked = within_head(&clear, &boxes);
-    let both = "bilden är låst med Widevine och PlayReady, som inte stöds här";
+    let both = "the picture is locked with Widevine and PlayReady, which is not supported here";
     let list = |data: &[u8], key: &str| {
         let (head, parts) = pieces(data);
         let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{key}\n#EXT-X-MAP:URI=\"/fil\",BYTERANGE=\"{head}@0\"\n");
@@ -247,7 +247,7 @@ fn last_med_widevine_sager_det() {
     let cases = [
         ("mp4", String::new(), both),
         ("hls", list(&locked, wide), both),
-        ("hls, FairPlay", list(&clear, fair), "bilden är låst med FairPlay, som inte stöds här"),
+        ("hls, FairPlay", list(&clear, fair), "the picture is locked with FairPlay, which is not supported here"),
     ];
     for (name, text, wanted) in cases {
         let data = if name.contains("Fair") { clear.to_vec() } else { locked.clone() };

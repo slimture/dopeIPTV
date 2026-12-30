@@ -1,7 +1,7 @@
-//! Tabellerna i ATSC A/52 (samma text som ETSI TS 102 366), uttagna ur
-//! standardens dokument med ett skript och kontrollerade mot varandra.
+//! The tables in ATSC A/52 (the same text as ETSI TS 102 366), extracted from
+//! the standard's documents with a script and checked against each other.
 
-/// Första koefficienten i varje bitfördelningsband (6.12).
+/// The first coefficient in each bit allocation band (6.12).
 pub const BAND_START: [usize; 51] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 31, 34, 37,
@@ -9,7 +9,7 @@ pub const BAND_START: [usize; 51] = [
     205, 229, 253,
 ];
 
-/// Summan av två effekter i logaritmisk skala (6.14); noll därefter.
+/// The sum of two powers on a logarithmic scale (6.14); zero after that.
 pub const LOG_ADD: [i32; 256] = [
     0x40, 0x3f, 0x3e, 0x3d, 0x3c, 0x3b, 0x3a, 0x39, 0x38, 0x37, 0x36, 0x35, 0x34, 0x34, 0x33, 0x32,
     0x31, 0x30, 0x2f, 0x2f, 0x2e, 0x2d, 0x2c, 0x2c, 0x2b, 0x2a, 0x29, 0x29, 0x28, 0x27, 0x26, 0x26,
@@ -29,7 +29,7 @@ pub const LOG_ADD: [i32; 256] = [
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
 ];
 
-/// Hörseltröskeln för 48, 44,1 och 32 kHz (6.15).
+/// The hearing threshold for 48, 44.1 and 32 kHz (6.15).
 pub const HEARING: [[i32; 50]; 3] = [
     [
         0x4d0, 0x4d0, 0x440, 0x400, 0x3e0, 0x3c0, 0x3b0, 0x3b0, 0x3a0, 0x3a0,
@@ -54,7 +54,7 @@ pub const HEARING: [[i32; 50]; 3] = [
     ],
 ];
 
-/// Hur noga ett värde är sparat (6.16).
+/// How precisely a value is stored (6.16).
 pub const BAP: [u8; 64] = [
     0, 1, 1, 1, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6,
     6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10,
@@ -62,7 +62,7 @@ pub const BAP: [u8; 64] = [
     14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15, 15,
 ];
 
-/// Samma, finare delat, för AHT (E.2.1).
+/// The same, divided more finely, for AHT (E.2.1).
 pub const HEBAP: [u8; 64] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8, 9, 9, 9, 10,
     10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14,
@@ -70,7 +70,7 @@ pub const HEBAP: [u8; 64] = [
     18, 18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19,
 ];
 
-/// Exponenternas strategi i sex block: 0 är som förut (E.1.9).
+/// The strategy of the exponents in six blocks: 0 is as before (E.1.9).
 pub const FRAME_STRATEGY: [[u8; 6]; 32] = [
     [1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 3], [1, 0, 0, 0, 2, 0], [1, 0, 0, 0, 3, 3],
     [2, 0, 0, 2, 0, 0], [2, 0, 0, 2, 0, 3], [2, 0, 0, 3, 2, 0], [2, 0, 0, 3, 3, 3],
@@ -82,8 +82,8 @@ pub const FRAME_STRATEGY: [[u8; 6]; 32] = [
     [3, 3, 3, 2, 0, 0], [3, 3, 3, 2, 0, 3], [3, 3, 3, 3, 2, 0], [3, 3, 3, 3, 3, 3],
 ];
 
-/// Rättning av AHT-värden, för hebap 8 och uppåt (E.2.6), i 1/32768: lutningen
-/// för förstärkning 1, sedan lutning och tillägg (positiv, negativ) för 2 och 4.
+/// Correction of AHT values, for hebap 8 and up (E.2.6), in 1/32768: the slope
+/// for gain 1, then slope and offset (positive, negative) for 2 and 4.
 pub const REMAP: [[i32; 7]; 12] = [
     [4681, -10923, 16384, -5461, -4681, 8192, -1170],
     [2185, -14043, 16384, -11703, -6554, 8192, -4915],

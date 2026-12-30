@@ -1,6 +1,6 @@
-//! Jämför med FFmpeg, som bara används som facit, på två slags strömmar:
-//! de som FFmpegs kodare gör, och egna slumpade ramar som prövar det den aldrig
-//! använder. Bruset stängs av i själva strömmen, så att varje prov går att jämföra.
+//! Compares with FFmpeg, which is only used as a reference, on two kinds of streams:
+//! those that FFmpeg's encoder makes, and our own random frames that test what it never
+//! uses. The noise is turned off in the stream itself, so that every sample can be compared.
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
@@ -16,9 +16,9 @@ use common::ffmpeg;
 use generator::{Case, Random};
 
 thread_local! {
-    /// Läs tabellen för hebap 4 som FFmpeg, se `slumpad_hybridtransform`.
+    /// Read the table for hebap 4 like FFmpeg, see `slumpad_hybridtransform`.
     pub static SHIFTED: Cell<bool> = const { Cell::new(false) };
-    /// Omöjliga värden i en slumpad ram, när generatorn vill ha dem.
+    /// Impossible values in a random frame, when the generator wants them.
     pub static BAD: RefCell<Option<Vec<usize>>> = const { RefCell::new(None) };
 }
 
@@ -41,7 +41,7 @@ impl Writer {
     }
 }
 
-/// Sista ordet görs om så att hela ramen stämmer.
+/// The last word is redone so that the whole frame is right.
 pub fn seal(frame: &mut [u8]) {
     let end = frame.len() - 2;
     let sum = crc(&frame[2..end]);
@@ -53,7 +53,7 @@ fn marks(h: &Header, data: &[u8]) -> (Marks, usize) {
     (audio.marks, audio.info.full)
 }
 
-/// Samma ström, men där inget värde ersätts med brus.
+/// The same stream, but where no value is replaced by noise.
 fn without_dither(stream: &[u8], features: &mut BTreeSet<&'static str>) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -121,14 +121,14 @@ fn play(stream: &[u8], compression: u32) -> (Format, Vec<f32>) {
     (format.unwrap(), pcm)
 }
 
-/// Största skillnaden, och den starkaste punkten.
+/// The largest difference, and the strongest point.
 fn compare(ours: &[f32], theirs: &[f32]) -> (f32, f32) {
     assert_eq!(ours.len(), theirs.len());
     let worst = ours.iter().zip(theirs).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     (worst, theirs.iter().fold(0.0, |m, v| m.max(v.abs())))
 }
 
-/// Kör fallen på flera trådar.
+/// Runs the cases on several threads.
 fn parallel<T: Sync>(cases: &[T], run: impl Fn(&T) + Sync) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
@@ -142,7 +142,7 @@ fn parallel<T: Sync>(cases: &[T], run: impl Fn(&T) + Sync) {
     });
 }
 
-/// Svep, brus och anslag, olika i varje kanal.
+/// Sweeps, noise and attacks, different in each channel.
 fn encoded(name: &str, rate: u32, layout: &str, channels: usize, kbps: u32, extra: &[&str]) -> Vec<u8> {
     let sound: Vec<String> = (0..channels)
         .map(|c| {
@@ -208,14 +208,14 @@ fn check_generated(cases: &[Case], frames: usize, limit: f32) -> BTreeSet<&'stat
             let mut theirs = reference(&stream, case.enhanced, compression);
             let (_, mut ours) = play(&stream, compression);
             if case.mode == 0 && case.lfe && compression == 1 {
-                // Två skilda program med en gemensam bas: standarden säger inte vems
-                // utjämning basen följer, och vi väljer olika.
+                // Two separate programs with a shared bass: the standard does not say whose
+                // leveling the bass follows, and we choose differently.
                 for pcm in [&mut ours, &mut theirs] {
                     pcm.iter_mut().skip(2).step_by(3).for_each(|v| *v = 0.0);
                 }
             }
             let (worst, loudest) = compare(&ours, &theirs);
-            // Slumpade ramar kan bli mycket starkare än ett, så felet mäts mot nivån.
+            // Random frames can become much stronger than one, so the error is measured against the level.
             let error = worst / loudest.max(1.0);
             if error > limit {
                 println!("{case:?} utjämning {compression}: {worst:e} av {loudest}");
@@ -242,7 +242,7 @@ fn slumpade_ac3_ramar() {
         .map(|seed| Case { seed, mode: (seed % 8) as u8, lfe: seed / 8 % 2 == 1, rate: seed as usize % 3, ..Case::default() })
         .collect();
     let features = check_generated(&cases, 6, 1e-6);
-    for wanted in ["koppling", "fasbitar", "korta block", "summa och skillnad", "ändrad bitfördelning"] {
+    for wanted in ["coupling", "phase bits", "short blocks", "sum and difference", "changed bit allocation"] {
         assert!(features.contains(wanted), "{wanted}");
     }
 }
@@ -264,7 +264,7 @@ fn kopplingens_andrade_band_pa_bada_satten() {
     assert!(changed > 12, "{changed}");
 }
 
-/// Alla lägen med olika många block per ram.
+/// All modes with different numbers of blocks per frame.
 fn enhanced(count: u32) -> Vec<Case> {
     (0..count)
         .map(|seed| Case {
@@ -286,8 +286,8 @@ fn slumpade_eac3_ramar() {
     check_generated(&cases, 8, 1e-6);
 }
 
-/// FFmpeg läser kvaliteten per block annorlunda än standarden säger (en bit i första
-/// blocket, sedan inget), så här är facit samma värden skickade en gång per ram.
+/// FFmpeg reads the quality per block differently from what the standard says (one bit in the first
+/// block, then nothing), so here the reference is the same values sent once per frame.
 #[test]
 fn kvalitet_per_block_ger_samma_ljud_som_per_ram() {
     for case in enhanced(64) {
@@ -309,7 +309,7 @@ fn slumpad_spektral_utokning() {
     check_generated(&cases, 8, 1e-6);
 }
 
-/// Koefficienterna i ett långt block, räknade ur ljudet. Grannblocken tar ut sig.
+/// The coefficients in a long block, computed from the audio. The neighboring blocks cancel out.
 fn coefficients(pcm: &[f32], window: &[f32; 256]) -> [f32; 256] {
     let turn: Vec<f64> = (0..2048).map(|i| (std::f64::consts::PI / 1024.0 * f64::from(i)).cos()).collect();
     let weighted: Vec<f64> =
@@ -320,10 +320,10 @@ fn coefficients(pcm: &[f32], window: &[f32; 256]) -> [f32; 256] {
     })
 }
 
-/// I AHT lägger FFmpeg brus där inget skickas även när brus är avstängt, så här
-/// är bruset på. Bara det som blir lika med två olika brus jämförs exakt; resten
-/// jämförs i styrka. FFmpegs tabell för hebap 4 saknar standardens första rad och
-/// har nollor sist, så testet läser den likadant. Annars följs standarden.
+/// In AHT FFmpeg puts noise where nothing is sent even when noise is turned off, so here
+/// the noise is on. Only what is the same with two different noises is compared exactly; the rest
+/// is compared in strength. FFmpeg's table for hebap 4 lacks the standard's first row and
+/// has zeros last, so the test reads it the same way. Otherwise the standard is followed.
 #[test]
 fn slumpad_hybridtransform() {
     let mut cases = enhanced(48);
@@ -351,7 +351,7 @@ fn slumpad_hybridtransform() {
                     continue;
                 }
                 for c in (0..channels).filter(|&c| !a.block(block, c).1) {
-                    // Ljudet ligger i utordning, koefficienterna i strömmens.
+                    // The audio is in output order, the coefficients in the stream's.
                     let place = a.info.speakers.iter().filter(|&&s| s < a.info.speakers[c]).count();
                     let pcm: Vec<f32> =
                         theirs[from + place..from + 512 * channels].iter().step_by(channels).copied().collect();
@@ -382,9 +382,9 @@ fn slumpad_hybridtransform() {
     assert!(level.abs() < 0.5, "{level}");
 }
 
-/// Fler kanaler än 5.1. Nya och ersatta kanaler jämförs med FFmpegs avkodning av
-/// hela strömmen, de orörda med strömmen utan delströmmar: FFmpeg blandar ibland
-/// ihop dem. Det jämnar också ut varje del för sig, så här är utjämningen av.
+/// More channels than 5.1. New and replaced channels are compared with FFmpeg's decoding of
+/// the whole stream, the untouched ones with the stream without substreams: FFmpeg sometimes mixes
+/// them up. It also levels each part separately, so here the leveling is off.
 #[test]
 fn slumpade_beroende_delstrommar() {
     use super::Speaker::{self, *};
@@ -439,8 +439,8 @@ fn slumpade_beroende_delstrommar() {
     assert!(worst < 1e-6, "{worst}");
 }
 
-/// Utan karta gäller delströmmens eget ljudläge. FFmpeg klarar inte det fallet,
-/// så facit är samma delström med kartan utskriven.
+/// Without a map the substream's own channel mode applies. FFmpeg does not handle that case,
+/// so the reference is the same substream with the map written out.
 #[test]
 fn delstrom_utan_kanalkarta() {
     for seed in 1..9 {
@@ -453,9 +453,9 @@ fn delstrom_utan_kanalkarta() {
     }
 }
 
-/// FFmpeg har ingen förbättrad koppling. Med tvåpotenser som mått och samma band
-/// ska den låta exakt som den vanliga, som är jämförd med FFmpeg. De fyra lägsta
-/// delbanden och måtten däremellan prövas inte av något oberoende.
+/// FFmpeg has no enhanced coupling. With powers of two as gains and the same bands
+/// it must sound exactly like the ordinary one, which is compared with FFmpeg. The four lowest
+/// subbands and the gains in between are not tested by anything independent.
 #[test]
 fn forbattrad_koppling_som_den_vanliga() {
     let mut coupled = 0;
@@ -467,7 +467,7 @@ fn forbattrad_koppling_som_den_vanliga() {
             };
             let mut random = Random(seed * 7919 + 1, true);
             let stream: Vec<u8> = (0..3).flat_map(|_| generator::program(&case, &mut random)).collect();
-            coupled += usize::from(marks(&Header::parse(&stream).unwrap(), &stream).0.features.contains("förbättrad koppling"));
+            coupled += usize::from(marks(&Header::parse(&stream).unwrap(), &stream).0.features.contains("enhanced coupling"));
             play(&stream, 1).1
         });
         assert!(plain == fine, "{seed}");
@@ -475,7 +475,7 @@ fn forbattrad_koppling_som_den_vanliga() {
     assert!(coupled > 30, "{coupled}");
 }
 
-/// FFmpeg mixar också till Lo/Ro med strömmens nivåer, men utan basen.
+/// FFmpeg also mixes to Lo/Ro with the stream's levels, but without the bass.
 #[test]
 fn stereomix_som_ffmpeg() {
     let cases = [
@@ -512,7 +512,7 @@ fn stereomix_som_ffmpeg() {
     assert!(worst < 1.0 / 65536.0, "{worst}");
 }
 
-/// Kontrollsumman stämmer här, så skadan når ända in i avkodaren.
+/// The checksum is right here, so the damage reaches all the way into the decoder.
 #[test]
 fn skador_med_ratt_kontrollsumma_kraschar_inte() {
     let mut cases = enhanced(64);
@@ -540,7 +540,7 @@ fn skador_med_ratt_kontrollsumma_kraschar_inte() {
                 let size = Header::parse(&stream[at..]).unwrap().size;
                 let frame = &mut broken[at..at + size];
                 for _ in 0..random.within(1, 6) {
-                    // Mest i början, där fälten som styr allt ligger.
+                    // Mostly at the start, where the fields that control everything are.
                     let most = if random.chance(70) { 80.min(size - 3) } else { size - 3 };
                     let place = random.within(5, most as u32) as usize;
                     frame[place] ^= 1 << random.within(0, 7);

@@ -1,5 +1,5 @@
-//! Paket som försvinner på vägen: det som kom fram av bilden ska synas, och
-//! bilden ska fortsätta rulla. FFmpeg gör strömmarna.
+//! Packets that get lost on the way: what arrived of the picture is shown, and the picture keeps
+//! rolling. FFmpeg makes the streams.
 use dopeplayer::demux::{Codec, Demuxer, Packet, ts::TsDemuxer};
 use dopeplayer::video::{Decoder, Picture};
 use std::sync::Arc;
@@ -48,19 +48,19 @@ fn bytes(picture: &Picture) -> Vec<u8> {
     out
 }
 
-/// Så mycket skiljer bilderna i snitt, av 255.
+/// How much the pictures differ on average, out of 255.
 fn error(a: &[u8], b: &[u8]) -> f64 {
     let sum: u64 = a.iter().zip(b).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
     sum as f64 / a.len() as f64
 }
 
-/// Tar bort ett paket i taget, jämnt spritt över strömmen, och svarar hur
-/// många bilder som kom i sämsta fallet och hur fel de var i snitt.
+/// Removes one packet at a time, spread evenly over the stream, and returns how many pictures came in
+/// the worst case and how wrong they were on average.
 fn lose(name: &str, options: &[&str]) {
     let ts = stream(options);
     let whole: Vec<_> = play(&ts).iter().map(|p| (p.pts, bytes(p))).collect();
     assert_eq!(whole.len(), PICTURES, "{name}");
-    // Tabellerna och första bilden måste finnas för att något ska gå att laga.
+    // The tables and the first picture must be there for anything to be repairable.
     let count = ts.len() / PACKET;
     let (mut least, mut wrong, mut tried, mut marked) = (usize::MAX, 0.0, 0, 0);
     for at in (count / 4..count).step_by(count / 24) {
@@ -70,7 +70,7 @@ fn lose(name: &str, options: &[&str]) {
         for picture in &played {
             let Some((_, same)) = whole.iter().find(|w| w.0 == picture.pts) else { continue };
             let found = bytes(picture);
-            // En bild som inte är märkt ska vara helt rätt.
+            // A picture that is not marked must be entirely right.
             assert!(picture.damaged || found == *same, "{name}: {at} {:?}", picture.pts);
             if picture.damaged {
                 (wrong, marked) = (wrong + error(&found, same), marked + 1);
@@ -80,7 +80,7 @@ fn lose(name: &str, options: &[&str]) {
     }
     let wrong = wrong / f64::from(marked.max(1));
     println!("{name}: {tried} luckor, minst {least} av {PICTURES} bilder, {marked} märkta med i snitt {wrong:.2} av 255 fel");
-    // Var paketet det första i bilden är den borta, annars inte.
+    // If the packet was the first in the picture, the picture is gone, otherwise not.
     assert!(least >= PICTURES - 1, "{name}: {least}");
     assert!(marked > 0 && wrong < 8.0, "{name}: {marked} {wrong}");
 }
@@ -105,8 +105,7 @@ fn hevc() {
     lose("HEVC", &["-c:v", "libx265", "-preset", "fast", "-b:v", "3M", "-x265-params", "log-level=none"]);
 }
 
-/// Samma luckor med ett låtsaskort: det ska få de skadade bilderna, och
-/// bilden ska rulla vidare där också.
+/// The same gaps with a pretend GPU: it gets the damaged pictures, and the picture rolls on there too.
 fn lose_on_card(name: &str, codec: Codec, options: &[&str]) {
     let ts = stream(options);
     let count = ts.len() / PACKET;

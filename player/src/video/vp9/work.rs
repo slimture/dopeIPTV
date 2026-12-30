@@ -1,10 +1,10 @@
-//! Arbetet med en bild, delat i bitar som flera trådar kan ta.
+//! The work on a picture, divided into pieces that several threads can take.
 //!
-//! Tolkningen går bild för bild, för varje bild bygger på sannolikheter
-//! och rörelse från den förra. Kolumnerna av tiles är fristående och tas
-//! samtidigt. Punkterna räknas sedan i rader av rutor om 64x64. Raderna
-//! delas ut strängt i ordning, äldsta bilden först, och en rad väntar
-//! bara på rader som delats ut före den. Därför kan ingen fastna.
+//! The parsing goes picture by picture, because each picture builds on probabilities
+//! and motion from the previous one. The tile columns are independent and are taken
+//! simultaneously. The pixels are then computed in rows of 64x64 squares. The rows
+//! are handed out strictly in order, the oldest picture first, and a row waits
+//! only for rows that were handed out before it. Therefore no one can get stuck.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -19,19 +19,19 @@ use super::recon::{self, Cursor, Recon, Reference};
 use super::simd::{self, Engine, Kind, Portable, Simd};
 use super::tile::{Block, Chunk, Context, Derived, Mi, Tile, tile_offset};
 
-/// Det tolkningen av en bild lämnar till nästa.
+/// What the parsing of a picture leaves to the next.
 pub struct Entropy {
     contexts: [Arc<Probs>; 4],
-    /// Vilket segment varje ruta om 8x8 hör till.
+    /// Which segment each 8x8 unit belongs to.
     segments: Arc<Vec<u8>>,
     motion: Arc<Vec<Mi>>,
     tainted: Taint,
 }
 
-/// Vad av det ovan som kan vara fel, för att något före var trasigt.
+/// What of the above may be wrong, because something earlier was broken.
 #[derive(Clone, Copy)]
 struct Taint {
-    /// En bit för varje sammanhang.
+    /// One bit for each context.
     contexts: u8,
     segments: bool,
     motion: bool,
@@ -48,21 +48,21 @@ impl Default for Entropy {
 
 pub type Slot = Arc<OnceLock<Entropy>>;
 
-/// Det tolkningen behöver, efter det komprimerade huvudet.
+/// What the parsing needs, after the compressed header.
 struct Ready {
     modes: Modes,
     contexts: [Arc<Probs>; 4],
     probs: Probs,
     segments: Arc<Vec<u8>>,
     motion: Option<Arc<Vec<Mi>>>,
-    /// Var varje tile ligger i data, rad för rad.
+    /// Where each tile is in the data, row by row.
     tiles: Vec<(usize, usize)>,
-    /// Det som gäller efter nollställningen, och om bilden själv drabbas.
+    /// What applies after the reset, and whether the picture itself is affected.
     taint: Taint,
     tainted: bool,
 }
 
-/// Vad en kolumn gav.
+/// What a column gave.
 struct Column {
     counts: Box<Counts>,
     grid: Vec<Mi>,
@@ -74,13 +74,13 @@ pub struct Picture {
     pub data: Vec<u8>,
     pub frame: Arc<FrameBuf>,
     pub refs: [Option<Arc<FrameBuf>>; 3],
-    /// Referenser som kan vara fel för att data har saknats, en bit var.
+    /// References that may be wrong because data has been missing, one bit each.
     pub stale: u8,
-    /// Data har saknats sedan förra bilden.
+    /// Data has been missing since the previous picture.
     pub lost: bool,
-    /// Rörelsen i förra bilden får användas.
+    /// The motion in the previous picture may be used.
     pub use_motion: bool,
-    /// Förra bilden var lika stor.
+    /// The previous picture was the same size.
     pub same_size: bool,
     pub after_key: bool,
     pub simd: Simd,
@@ -92,14 +92,14 @@ pub struct Picture {
     columns_left: AtomicUsize,
     damaged: AtomicBool,
     used: AtomicU8,
-    /// [rad][kolumn av tiles]
+    /// [row][tile column]
     chunks: Vec<Mutex<Chunk>>,
-    /// Hur många av kolumnerna som är tolkade i varje rad.
+    /// How many of the columns are parsed in each row.
     parsed: Vec<AtomicUsize>,
     recon: Vec<Progress>,
     filtered: Vec<Progress>,
     rows_left: AtomicUsize,
-    /// Det tolkade, så länge bilden finns.
+    /// The parsed data, as long as the picture exists.
     pub charge: Option<Charge>,
 }
 
@@ -107,13 +107,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Minne som används om och om igen.
+/// Memory that is used over and over.
 #[derive(Default)]
 pub struct Spare {
     chunks: Mutex<Vec<Chunk>>,
 }
 
-/// Arbetsminne för en tråd.
+/// Working memory for a thread.
 #[derive(Default)]
 pub struct Bench {
     small: recon::Bench<u8>,
@@ -121,10 +121,10 @@ pub struct Bench {
     filter: filter::Rows,
 }
 
-/// Det som skiljer sorterna av bildpunkter åt.
+/// What distinguishes the kinds of pixels.
 trait Pick: Pixel {
     fn pick(bench: &mut Bench) -> (&mut recon::Bench<Self>, &mut filter::Rows);
-    /// Kör `row_with` på det sätt som bilden säger.
+    /// Runs `row_with` in the way the picture says.
     fn row(picture: &Picture, row: usize, bench: &mut Bench, spare: &Spare);
 }
 
@@ -136,8 +136,8 @@ macro_rules! pick {
             }
 
             fn row(picture: &Picture, row: usize, bench: &mut Bench, spare: &Spare) {
-                // SAFETY: raden delas ut en gång, och `Simd` ger bara det
-                // som processorn klarar.
+                // SAFETY: the row is handed out once, and `Simd` gives only what
+                // the processor supports.
                 unsafe {
                     match picture.simd.kind() {
                         Kind::Portable => picture.row_with::<$pixel, Portable>(row, bench, spare),
@@ -153,7 +153,7 @@ macro_rules! pick {
         #[cfg(target_arch = "x86_64")]
         #[target_feature(enable = "avx2")]
         unsafe fn $avx2(picture: &Picture, row: usize, bench: &mut Bench, spare: &Spare) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { picture.row_with::<$pixel, super::x86::Avx2>(row, bench, spare) }
         }
     };
@@ -162,12 +162,12 @@ macro_rules! pick {
 pick!(u8, small, small_avx2);
 pick!(u16, large, large_avx2);
 
-/// Större bitar än så sparas inte: hela förrådet är då högst 64 MB.
+/// Pieces larger than this are not kept: the whole reserve is then at most 64 MB.
 const SPARE: usize = 256 << 10;
 
 impl Picture {
-    /// Så många byte tar det tolkade i en bild som mest, med `data` byte i strömmen. Varje
-    /// koefficient är fyra byte här och minst en bit där: sitt tecken.
+    /// The most bytes the parsed data of a picture takes, with `data` bytes in the stream. Each
+    /// coefficient is four bytes here and at least one bit there: its sign.
     pub fn parsed(format: &Format, data: usize) -> usize {
         let blocks = format.width.div_ceil(8) * format.height.div_ceil(8);
         let samples: usize = (0..3).map(|i| format.plane(i)).map(|(w, h)| w * h).sum();
@@ -206,8 +206,8 @@ impl Picture {
         }
     }
 
-    /// Tolkningen gick fel, så det som nästa bild ärver är också fel. Fel
-    /// som bara rör punkterna går direkt till bilden.
+    /// The parsing went wrong, so what the next picture inherits is also wrong. Errors
+    /// that concern only the pixels go directly to the picture.
     fn damage(&self) {
         self.damaged.store(true, Ordering::Relaxed);
     }
@@ -234,7 +234,7 @@ impl Picture {
             for row in rows.step_by(8) {
                 let recycled = lock(&spare.chunks).pop().unwrap_or_default();
                 let chunk = tile.row(row, recycled);
-                // Före raden, så att ingen hinner bli färdig utan att veta.
+                // Before the row, so that no one manages to finish without knowing.
                 if tile.damaged {
                     self.damage();
                 }
@@ -245,7 +245,7 @@ impl Picture {
         Some(Column { counts: tile.counts, grid: tile.grid, map: tile.map })
     }
 
-    /// Slår ihop kolumnerna till det nästa bild behöver.
+    /// Merges the columns into what the next picture needs.
     fn hand_over(&self) -> Entropy {
         let Some(ready) = self.ready.get() else { return Entropy::default() };
         let h = &self.header;
@@ -297,7 +297,7 @@ impl Picture {
     }
 
     /// # Safety
-    /// Varje rad räknas en gång, och processorn klarar `E`.
+    /// Each row is computed once, and the processor supports `E`.
     #[inline(always)]
     unsafe fn row_with<P: Pick, E: Engine<P>>(&self, row: usize, bench: &mut Bench, spare: &Spare) {
         let h = &self.header;
@@ -312,14 +312,14 @@ impl Picture {
         if filtering {
             filter.begin(h, row * 8);
         }
-        // Så många rutor som är filtrerade.
+        // This many squares have been filtered.
         let mut filtered = 0;
-        // Kantfiltret följer en ruta efter, medan punkterna ligger nära: rutan
-        // till höger bygger på dem som de är innan. Räcker inte raden
-        // ovanför till ännu får det vänta.
+        // The deblocking filter follows one square behind, while the pixels are close: the square
+        // to the right is predicted from them as they are before. If the row
+        // above has not come far enough yet, it has to wait.
         let mut follow = |filter: &filter::Rows, ready: usize, wait: bool| {
             while filtered < ready {
-                // Rutan snett ovanför till höger ändrar punkter ovanför den här.
+                // The square diagonally above to the right changes pixels above this one.
                 let need = (filtered + 2).min(squares);
                 if row > 0 {
                     if wait {
@@ -328,7 +328,7 @@ impl Picture {
                         return;
                     }
                 }
-                // SAFETY: därmed är det bara den här tråden som rör rutan.
+                // SAFETY: thus only this thread touches the square.
                 unsafe { filter.block::<P, E>(&planes, filtered * 8) };
                 filtered += 1;
                 self.filtered[row].reach(filtered);
@@ -343,8 +343,8 @@ impl Picture {
                     self.recon[row - 1].wait(col / 8 + 1);
                 }
                 let first = cursor.block();
-                // SAFETY: rutan ovanför är klar, och den till vänster
-                // gjordes just.
+                // SAFETY: the square above is done, and the one to the left
+                // was just made.
                 unsafe {
                     if !recon.square::<E>(&chunk, &mut cursor, col, bench) {
                         self.frame.set_damaged();
@@ -369,7 +369,7 @@ impl Picture {
             follow(filter, squares, true);
         }
         self.filtered[row].reach(squares);
-        // Nästa rad filtrerar åtta punkter in i den här.
+        // The next row filters eight pixels into this one.
         let margin = if filtering { 8 << h.format.sy } else { 0 };
         self.frame.publish((row + 1) * 64 - margin);
     }
@@ -395,8 +395,8 @@ impl Work for Picture {
         self.parsed[row].load(Ordering::Acquire) >= self.columns()
     }
 
-    /// Det komprimerade huvudet och var varje tile ligger. `before` måste
-    /// vara ifyllt.
+    /// The compressed header and where each tile is. `before` must
+    /// be filled in.
     fn prepare(&self) {
         let h = &self.header;
         let fresh = Entropy::default();
@@ -444,8 +444,8 @@ impl Work for Picture {
         let _ = self.ready.set(Ready { modes, contexts, probs, segments, motion, tiles, taint, tainted });
     }
 
-    /// Tolkar en kolumn av tiles. `row_done` anropas när en rad kan vara
-    /// redo.
+    /// Parses a tile column. `row_done` is called when a row may be
+    /// ready.
     fn parse(&self, column: usize, spare: &Spare, row_done: &dyn Fn()) {
         let done = AtomicUsize::new(0);
         let deliver = |row: usize, chunk: Chunk| {
@@ -473,8 +473,8 @@ impl Work for Picture {
         }
     }
 
-    /// Räknar punkterna i en rad av rutor om 64x64, och filtrerar det som
-    /// går. Säger om bilden blev färdig.
+    /// Computes the pixels in a row of 64x64 squares, and filters what
+    /// it can. Tells whether the picture was finished.
     fn row(&self, row: usize, bench: &mut Bench, spare: &Spare) -> bool {
         let done = catch_unwind(AssertUnwindSafe(|| {
             if self.header.format.depth == 8 { u8::row(self, row, bench, spare) } else { u16::row(self, row, bench, spare) }
@@ -483,13 +483,13 @@ impl Work for Picture {
             self.frame.set_damaged();
             *bench = Bench::default();
         }
-        // Ingen får bli stående, vad som än hände.
+        // No one may be left waiting, whatever happened.
         self.recon[row].reach(usize::MAX);
         self.filtered[row].reach(usize::MAX);
         if self.rows_left.fetch_sub(1, Ordering::AcqRel) > 1 {
             return false;
         }
-        // En bild är inte helare än dem den bygger på.
+        // A picture is no more intact than those it refers to.
         let used = self.used.load(Ordering::Relaxed);
         for (i, reference) in self.refs.iter().enumerate().filter(|(i, _)| used >> i & 1 != 0) {
             let whole = reference.as_ref().is_some_and(|reference| {

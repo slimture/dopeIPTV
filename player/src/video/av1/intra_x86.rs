@@ -1,6 +1,6 @@
-//! Förutsägelsen inom bilden för x86-64 med AVX2. Förlagan i `intra` byggs
-//! här en gång till med AVX2 påslaget, så att kompilatorn räknar fler
-//! punkter i taget i dess slingor.
+//! Intra prediction for x86-64 with AVX2. The model in `intra` is built
+//! here once more with AVX2 turned on, so that the compiler computes more
+//! pixels at a time in its loops.
 use super::super::plane::{Pixel, PlaneMut, PlaneRef};
 use super::{CflParams, IntraParams};
 

@@ -1,11 +1,10 @@
-//! Matroska och WebM (RFC 9559), formatet många filmfiler ligger i.
+//! Matroska and WebM (RFC 9559), the format many film files are in.
 //!
-//! Tider: filens klocka går oftast i millisekunder, och en millisekund är
-//! precis 90 steg i vår klocka på 90 kHz. Då går inget förlorat, och takt och
-//! klocka blir gemensamma med TS. Går filens klocka finare räknas allt i
-//! nanosekunder och avrundas en gång per paket: högst 5,6 mikrosekunder fel,
-//! som aldrig växer. Det som måste vara på punkten när är `trim_start` och
-//! `trim_end`, och de är i nanosekunder.
+//! Times: the clock of the file usually runs in milliseconds, and one millisecond is exactly 90 steps
+//! in our clock of 90 kHz. Then nothing is lost, and pace and clock are shared with TS. If the clock
+//! of the file is finer, everything is computed in nanoseconds and rounded once per packet: at most
+//! 5.6 microseconds of error, which never grows. What must be exact is `trim_start` and `trim_end`,
+//! and they are in nanoseconds.
 use super::order::Order;
 use super::{Chapter, Demuxer, Lock, Packet, Tags, Track};
 use block::Encoding;
@@ -36,15 +35,15 @@ const TIMESTAMP: u32 = 0xe7;
 const SIMPLE_BLOCK: u32 = 0xa3;
 const BLOCK_GROUP: u32 = 0xa0;
 
-/// Större än så här är det inte en ram, utan en trasig längd.
+/// Larger than this is not a frame, but a broken length.
 const MAX_BLOCK: usize = 64 << 20;
 const MAX_HEADER: usize = 16 << 20;
-/// Okända element som är större än så är troligen skräp.
+/// Unknown elements larger than this are probably garbage.
 const MAX_UNKNOWN: u64 = 1 << 20;
-/// Så mycket behövs för att avgöra om ett kluster är äkta.
+/// This much is needed to decide whether a cluster is genuine.
 const LOOK_AHEAD: usize = 16;
 
-/// Nanosekunder till 90 kHz, till närmaste steg.
+/// Nanoseconds to 90 kHz, to the nearest step.
 fn to_ticks(ns: i64) -> i64 {
     ((i128::from(ns) * 9 + 50_000).div_euclid(100_000)) as i64
 }
@@ -55,14 +54,14 @@ fn clamp(ns: i128) -> i64 {
 
 struct Stream {
     id: u32,
-    /// Bild från Windows, som får sina tider här.
+    /// Pictures from Windows, which get their times here.
     order: Option<Order>,
-    /// 1 är bild, 2 är ljud.
+    /// 1 is picture, 2 is audio.
     kind: u64,
     default: bool,
     readable: bool,
     encodings: Vec<Encoding>,
-    /// Rader i början av varje paket som inte är text.
+    /// Lines at the start of each packet that are not text.
     extra_lines: usize,
     webvtt: bool,
     frame_duration: Option<u64>,
@@ -70,53 +69,53 @@ struct Stream {
     scale: f64,
     lost: bool,
     started: bool,
-    /// Efter ett hopp: vänta på en nyckelbild från den här tiden.
+    /// After a seek: wait for a key frame from this time.
     gate: Option<i64>,
 }
 
 struct Cluster {
     offset: u64,
-    /// Saknas när längden är okänd, som i direktsändningar.
+    /// Missing when the length is unknown, as in live streams.
     end: Option<u64>,
-    /// I filens steg.
+    /// In the steps of the file.
     time: Option<u64>,
 }
 
-/// Läser en ström eller en fil. Så här hoppar man i en fil:
+/// Reads a stream or a file. This is how to seek in a file:
 ///
-/// 1. Anropa `seek`.
-/// 2. Fråga `jump` före varje läsning. Ger den en plats ska nästa `push`
-///    börja där. Det kan bli flera hopp innan rätt ställe är hittat.
-/// 3. Vid filens slut, eller när platsen ligger bortom det: anropa `finish`
-///    och fråga `jump` en gång till innan du ger upp.
+/// 1. Call `seek`.
+/// 2. Ask `jump` before each read. If it gives a position, the next `push` must start there. There
+///   can be several jumps before the right place is found.
+/// 3. At the end of the file, or when the position is beyond it: call `finish` and ask `jump` once
+///   more before you give up.
 #[derive(Default)]
 pub struct MkvDemuxer {
     buffer: Vec<u8>,
-    /// Det här är redan läst i `buffer`.
+    /// This much of `buffer` has already been read.
     start: usize,
-    /// Var i filen `buffer[start]` ligger.
+    /// Where in the file `buffer[start]` is.
     position: u64,
     skip: u64,
-    /// Letar efter nästa kluster, efter ett fel eller ett hopp.
+    /// Searching for the next cluster, after an error or a jump.
     searching: bool,
     segment: Option<u64>,
     segment_end: Option<u64>,
-    /// Nanosekunder per steg.
+    /// Nanoseconds per step.
     scale: u64,
     cluster: Option<Cluster>,
     tracks: Vec<Track>,
     streams: Vec<Stream>,
     out: VecDeque<Packet>,
-    /// Så mycket ligger i `out`, sedan den var tom.
+    /// This much is in `out`, since it was empty.
     waiting: usize,
     seeking: Seeking,
-    /// Hela filens längd i 90 kHz, när den står i filen.
+    /// The length of the whole file in 90 kHz, when it is stated in the file.
     pub duration: Option<u64>,
     pub chapters: Vec<Chapter>,
     tags: Option<Arc<Tags>>,
-    /// Bytes som hoppades över för att hitta tillbaka efter fel.
+    /// Bytes skipped to find the way back after errors.
     pub skipped: u64,
-    /// Ställen där något var trasigt.
+    /// Places where something was broken.
     pub losses: u64,
 }
 
@@ -142,7 +141,7 @@ impl MkvDemuxer {
         }
     }
 
-    /// Falskt när det behövs mer data.
+    /// False when more data is needed.
     fn step(&mut self) -> bool {
         if self.skip > 0 {
             let count = self.skip.min(self.data().len() as u64);
@@ -185,7 +184,7 @@ impl MkvDemuxer {
                 return true;
             }
             CLUSTER => {
-                // En längd som går utanför segmentet är fel: läs det som okänt.
+                // A length that goes outside the segment is wrong: read it as unknown.
                 let end = end.filter(|&e| !self.outside(e));
                 self.cluster = Some(Cluster { offset: self.position, end, time: None });
                 let offset = self.position;
@@ -195,7 +194,7 @@ impl MkvDemuxer {
             }
             _ => {}
         }
-        // Bara segment och kluster får ha okänd längd.
+        // Only segments and clusters may have unknown length.
         let (Some(size), Some(end)) = (size, end) else { return self.lose() };
         let limit = match id {
             EBML => 4096,
@@ -208,7 +207,7 @@ impl MkvDemuxer {
         };
         let top = matches!(id, EBML | INFO | TRACKS | SEEK_HEAD | CHAPTERS | CUES | TAGS | ATTACHMENTS);
         if top {
-            // Kommer något av de här är klustret slut, vad dess längd än säger.
+            // If any of these comes the cluster has ended, whatever its length says.
             self.cluster = None;
         }
         let cluster_end = self.cluster.as_ref().and_then(|c| c.end);
@@ -227,7 +226,7 @@ impl MkvDemuxer {
             return true;
         }
         if id == EBML && self.seeking.active() {
-            // Här börjar nästa fil: den vi letar i är slut.
+            // Here the next file starts: the one we are searching in has ended.
             self.end_reached();
             return true;
         }
@@ -235,7 +234,7 @@ impl MkvDemuxer {
         if self.data().len() < total {
             return false;
         }
-        // Lånas ut medan innehållet läses, utan att kopieras.
+        // Lent out while the content is read, without being copied.
         let buffer = std::mem::take(&mut self.buffer);
         let data = &buffer[self.start + header..self.start + total];
         self.consume(total);
@@ -249,7 +248,7 @@ impl MkvDemuxer {
                     self.tag(|tags| tags.add("TITLE", &title));
                 }
             }
-            // De kan upprepas i en direktsändning, men är då desamma.
+            // They can be repeated in a live stream, but are then the same.
             TRACKS if self.tracks.is_empty() => (self.tracks, self.streams) = header::tracks(data),
             SEEK_HEAD => self.seek_head(data),
             CHAPTERS => self.chapters = header::chapters(data),
@@ -260,7 +259,7 @@ impl MkvDemuxer {
             BLOCK_GROUP => self.group(data),
             _ => {}
         }
-        // Ett hopp har redan tömt bufferten.
+        // A jump has already emptied the buffer.
         if self.seeking.jump.is_none() {
             self.buffer = buffer;
         }
@@ -275,12 +274,12 @@ impl MkvDemuxer {
         }
     }
 
-    /// Ligger slutet utanför segmentet, fast början inte gör det?
+    /// Is the end outside the segment, although the start is not?
     fn outside(&self, end: u64) -> bool {
         self.segment_end.is_some_and(|s| self.position < s && end > s)
     }
 
-    /// En ny fil kan börja mitt i strömmen, till exempel när en sändning startar om.
+    /// A new file can start in the middle of the stream, for example when a broadcast restarts.
     fn new_file(&mut self) {
         self.segment = None;
         self.segment_end = None;
@@ -384,7 +383,7 @@ impl MkvDemuxer {
         let relative = i16::from_be_bytes([a, b]);
         let raw = clamp(i128::from(time) * i128::from(self.scale) + scaled(relative.into()));
         let keyframe = group.as_ref().map_or(flags & 0x80 != 0, |g| g.keyframe);
-        // Längden gäller hela blocket.
+        // The length is for the whole block.
         let duration = group.as_ref().and_then(|g| g.duration).map(|d| clamp(scaled(d.into())));
         if self.seeking.active() {
             return self.block_seen(at, to_ticks(raw), keyframe);
@@ -402,7 +401,7 @@ impl MkvDemuxer {
         if self.out.is_empty() {
             self.waiting = 0;
         }
-        // Packade block kan bli tusen gånger större, så alla som väntar delar på utrymmet.
+        // Packed blocks can become a thousand times larger, so all that are waiting share the space.
         let mut room = MAX_BLOCK.saturating_sub(self.waiting);
         for (n, frame) in frames.into_iter().enumerate() {
             let limit = room;
@@ -413,7 +412,7 @@ impl MkvDemuxer {
             };
             room = room.saturating_sub(data.len());
             self.waiting += data.len();
-            // Placeringen: rad två i WebM, första raden bredvid blocket i Matroska.
+            // The positioning: line two in WebM, the first line next to the block in Matroska.
             let mut settings = Vec::new();
             for _ in 0..stream.extra_lines {
                 let line = data.iter().position(|&b| b == b'\n').map_or(0, |n| n + 1);
@@ -423,7 +422,7 @@ impl MkvDemuxer {
                 settings = added.split(|&b| b == b'\n').next().unwrap_or(&[]).to_vec();
             }
             let n = n as i64;
-            // Bara den första ramens tid står i blocket.
+            // Only the time of the first frame is in the block.
             let after = match (stream.frame_duration, duration) {
                 _ if n == 0 => Some(0),
                 (Some(one), _) => Some(i128::from(one) * i128::from(n)),
@@ -432,8 +431,8 @@ impl MkvDemuxer {
             };
             let time = after.map(|a| clamp(i128::from(raw) + a - i128::from(stream.delay)));
             let discontinuity = std::mem::take(&mut stream.lost);
-            // Det före noll ska avkodas men aldrig höras. Det sägs en gång:
-            // följande tider är avrundade, och skulle ta bort lite för mycket.
+            // What is before zero must be decoded but never heard. It is said once: the following times are
+            // rounded, and would remove slightly too much.
             let first = !std::mem::replace(&mut stream.started, true) || discontinuity;
             let mut trim_start = time.filter(|_| first).map_or(0, |t| t.min(0).unsigned_abs());
             if n == 0 {
@@ -469,18 +468,18 @@ impl MkvDemuxer {
 struct Group<'a> {
     keyframe: bool,
     duration: Option<u64>,
-    /// Tystnad som fyllts på: över noll i slutet, under noll i början.
+    /// Silence that has been padded: above zero at the end, below zero at the start.
     padding: i64,
-    /// Det som ligger bredvid blocket.
+    /// What is next to the block.
     settings: &'a [u8],
 }
 
 impl Stream {
-    /// Får blocket lämnas ut, eller väntar spåret på en nyckelbild?
+    /// May the block be handed out, or is the track waiting for a key frame?
     fn open(&mut self, time: i64, keyframe: bool) -> bool {
         const GIVE_UP: i64 = 10 * 90_000;
         if let Some(gate) = self.gate {
-            // Pekar registret på en bild utan märkning får den duga.
+            // If the index points at a picture that is not marked, it has to do.
             let good = keyframe && time + 1 >= gate || time == gate;
             if !good && time < gate.saturating_add(GIVE_UP) {
                 return false;
@@ -491,7 +490,7 @@ impl Stream {
     }
 }
 
-/// Fyra rätta bytes kan dyka upp av en slump: titta även på det som följer.
+/// Four correct bytes can appear by chance: also look at what follows.
 fn genuine(d: &[u8]) -> bool {
     let Ok(Some((size, n))) = vint(&d[4..]) else { return false };
     let Ok(Some((child, _))) = ebml::id(&d[4 + n..]) else { return false };
@@ -505,7 +504,7 @@ fn genuine(d: &[u8]) -> bool {
 impl Demuxer for MkvDemuxer {
     fn push(&mut self, data: &[u8]) {
         if self.seeking.jump.is_some() {
-            return; // Det här är från fel ställe.
+            return; // This is from the wrong place.
         }
         self.buffer.extend_from_slice(data);
         self.process();
@@ -530,7 +529,7 @@ impl Demuxer for MkvDemuxer {
         &self.tracks
     }
 
-    /// Är längden okänd, som i en sändning, går det inte att veta.
+    /// If the length is unknown, as in a live stream, there is no way to know.
     fn breaks_off(&self, last: u64) -> Option<(u64, Option<u64>)> {
         let end = self.position + self.data().len() as u64;
         self.segment_end.is_some_and(|s| end < s).then_some((last, self.duration))
@@ -560,7 +559,7 @@ impl Demuxer for MkvDemuxer {
         MkvDemuxer::jump(self)
     }
 
-    /// Längden skrivs först när inspelningen är klar.
+    /// The length is not written until the recording is finished.
     fn may_grow(&self) -> bool {
         self.segment.is_some() && self.segment_end.is_none()
     }
@@ -569,7 +568,7 @@ impl Demuxer for MkvDemuxer {
         self.may_grow() && !self.tracks.is_empty() && self.seeking.jump.is_none() && self.seeking.is_idle()
     }
 
-    /// Hur lång den är i tid står ingenstans.
+    /// How long it is in time is not stated anywhere.
     fn grown(&mut self, _length: u64, _tail: &[u8]) -> bool {
         true
     }

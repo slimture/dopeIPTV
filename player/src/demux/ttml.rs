@@ -1,23 +1,23 @@
-//! Undertexter i TTML som egna filer: en hel, eller små bitar som i DASH. Varje bit är en hel
-//! fil, med tider som räknas från samma ställe som bildens.
+//! Subtitles in TTML as separate files: a whole one, or small segments as in DASH. Each segment is a
+//! whole file, with times counted from the same place as those of the picture.
 use super::{Codec, Demuxer, Packet, Track};
 use crate::text::{to_text, ttml};
 use std::collections::VecDeque;
 
 const MOST: usize = 16 << 20;
-/// Så långt in ska den yttersta taggen börja.
+/// The outermost tag must start within this distance.
 const HEAD: usize = 4096;
 
 pub fn looks_like(data: &[u8]) -> bool {
     is_marked(data) && ttml::looks_like(to_text(&data[..data.len().min(HEAD)]).trim_start())
 }
 
-/// Är det XML där den yttersta taggen inte har kommit än?
+/// Is it XML where the outermost tag has not arrived yet?
 pub fn is_unsure(data: &[u8]) -> bool {
     data.len() < HEAD && is_marked(data) && ttml::is_unsure(to_text(data).trim_start())
 }
 
-/// Billigt att se: XML börjar med en tagg, i UTF-8 eller UTF-16.
+/// Cheap to see: XML starts with a tag, in UTF-8 or UTF-16.
 fn is_marked(data: &[u8]) -> bool {
     let first = data.iter().find(|b| !matches!(b, 0 | 0xef | 0xbb | 0xbf | 0xfe | 0xff | b' ' | b'\t' | b'\r' | b'\n'));
     first == Some(&b'<')
@@ -34,7 +34,7 @@ impl TtmlDemuxer {
         Self { buffer: Vec::new(), tracks: vec![Track::new(1, Codec::Ttml)], out: VecDeque::new() }
     }
 
-    /// Filen lämnas hel, för stilarna och rutorna gäller allt i den.
+    /// The file is handed out whole, because the styles and the regions apply to everything in it.
     fn file(&mut self) {
         let data = std::mem::take(&mut self.buffer);
         if data.is_empty() {

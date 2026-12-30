@@ -1,4 +1,4 @@
-//! Från avkodade block till bildpunkter, en rad av rutor om 64x64 i taget.
+//! From decoded blocks to pixels, one row of 64x64 squares at a time.
 use std::ops::Range;
 
 use super::frame::{FrameBuf, Pixel, Raw};
@@ -10,19 +10,19 @@ use super::simd::Engine;
 use super::tile::{BLOCK_8X8, Block, Chunk, HIGH_4, HIGH_8, TX_TYPE, WIDE_4, WIDE_8};
 use super::transform;
 
-/// En bild att bygga på.
+/// A picture to refer to.
 #[derive(Clone, Copy)]
 pub struct Reference<'a, P> {
     pub buf: &'a FrameBuf,
     pub planes: [Raw<P>; 3],
-    /// Storleken jämfört med den här bilden, 1 << 14 är lika stor.
+    /// The size compared to this picture, 1 << 14 is equally large.
     pub scale: (i64, i64),
 }
 
 const SAME: (i64, i64) = (1 << 14, 1 << 14);
 
 impl<'a, P: Pixel> Reference<'a, P> {
-    /// Inget om bilden har en form som inte går att bygga på.
+    /// None if the picture has a shape that cannot be referred to.
     pub fn new(buf: &'a FrameBuf, h: &Header) -> Option<Self> {
         let (from, to) = (&buf.format, &h.format);
         let same = (from.depth, from.sx, from.sy) == (to.depth, to.sx, to.sy);
@@ -34,11 +34,11 @@ impl<'a, P: Pixel> Reference<'a, P> {
     }
 }
 
-/// Arbetsminne.
+/// Working memory.
 pub struct Bench<P> {
-    /// Koefficienterna i ett block, kolumn för kolumn.
+    /// The coefficients in a block, column by column.
     coefs: Box<[i32; 1024]>,
-    /// Kopia av ett område som når utanför bilden.
+    /// A copy of an area that reaches outside the picture.
     around: Box<[P; AROUND * AROUND]>,
 }
 
@@ -50,7 +50,7 @@ impl<P: Pixel> Default for Bench<P> {
     }
 }
 
-/// Var i en `Chunk` nästa block börjar.
+/// Where in a `Chunk` the next block begins.
 #[derive(Clone, Copy, Default)]
 pub struct Cursor {
     block: usize,
@@ -63,15 +63,15 @@ impl Cursor {
     }
 }
 
-/// Ett transformblock att förutsäga ur bilden själv.
+/// A transform block to predict from the picture itself.
 pub struct Spot {
     plane: usize,
     x: usize,
     y: usize,
     mode: u8,
-    /// Finns något till vänster och ovanför?
+    /// Is there anything to the left and above?
     near: (bool, bool),
-    /// Raden ovanför går att läsa förbi blocket. Bara för 4x4.
+    /// The row above can be read past the block. Only for 4x4.
     more: bool,
 }
 
@@ -79,17 +79,17 @@ pub struct Recon<'a, P> {
     pub header: &'a Header,
     pub planes: [Raw<P>; 3],
     pub refs: [Option<Reference<'a, P>>; 3],
-    /// Första kolumnen i kolumnen av tiles, i rutor om 8x8.
+    /// The first column in the tile column, in 8x8 units.
     pub start: usize,
 }
 
 impl<P: Pixel> Recon<'_, P> {
-    /// Blocken i rutan om 64x64 med kolumn `col`, i rutor om 8x8. Säger
-    /// om alla gick att göra.
+    /// The blocks in the 64x64 square at column `col`, in 8x8 units. Tells
+    /// whether all could be done.
     ///
     /// # Safety
-    /// Bara en tråd skriver i rutan. Rutan ovanför och den till vänster
-    /// är klara.
+    /// Only one thread writes to the square. The square above and the one to the left
+    /// are done.
     #[inline(always)]
     pub unsafe fn square<E: Engine<P>>(&self, chunk: &Chunk, cursor: &mut Cursor, col: usize, bench: &mut Bench<P>) -> bool {
         let mut whole = true;
@@ -98,7 +98,7 @@ impl<P: Pixel> Recon<'_, P> {
                 break;
             }
             cursor.block += 1;
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 if b.inter() {
                     whole &= self.inter::<E>(b, bench);
@@ -112,16 +112,16 @@ impl<P: Pixel> Recon<'_, P> {
         whole
     }
 
-    /// Sparar rutans nedersta rad innan den filtreras, åt raden under.
+    /// Saves the square's bottom line before it is filtered, for the row below.
     ///
     /// # Safety
-    /// Som `square`.
+    /// As `square`.
     #[inline(always)]
     pub unsafe fn save(&self, row: usize, col: usize) {
         for (i, plane) in self.planes.iter().enumerate() {
             let (sx, sy) = self.shift(i);
             let (x, y) = ((col * 8) >> sx, ((row * 8 + 64) >> sy) - 1);
-            // SAFETY: raderna ligger i planet, den sparade efter bilden.
+            // SAFETY: the lines are within the plane, the saved one after the picture.
             unsafe {
                 let to = plane.data.add((plane.rows + row / 8) * plane.stride + x);
                 std::ptr::copy_nonoverlapping(plane.data.add(y * plane.stride + x), to, 64 >> sx);
@@ -134,7 +134,7 @@ impl<P: Pixel> Recon<'_, P> {
         if plane == 0 { (0, 0) } else { (self.header.format.sx.into(), self.header.format.sy.into()) }
     }
 
-    /// 6.4.21 utan läsningen: förutsägelsen och skillnaden.
+    /// 6.4.21 without the reading: the prediction and the residual.
     #[inline(always)]
     unsafe fn residual<E: Engine<P>>(&self, b: &Block, chunk: &Chunk, cursor: &mut usize, bench: &mut Bench<P>) {
         let size = usize::from(b.size);
@@ -149,14 +149,14 @@ impl<P: Pixel> Recon<'_, P> {
             let (x0, y0) = ((usize::from(b.col) * 8) >> sx, (usize::from(b.row) * 8) >> sy);
             let right = ((mi_cols * 8) >> sx).saturating_sub(x0).div_ceil(4).min(w);
             let below = ((mi_rows * 8) >> sy).saturating_sub(y0).div_ceil(4).min(h);
-            // SAFETY: blocket ligger i rutan, som ligger i planet.
+            // SAFETY: the block is in the square, which is within the plane.
             let first = unsafe { raw.data.add(y0 * raw.stride + x0) };
             let mut y = 0;
             while y < below {
                 let mut x = 0;
                 while x < right {
                     let part = if b.size < BLOCK_8X8 { (2 * y + x) & 3 } else { 0 };
-                    // SAFETY: som ovan.
+                    // SAFETY: as above.
                     unsafe {
                         let to = first.add(4 * (y * raw.stride + x));
                         if !inter {
@@ -192,13 +192,13 @@ impl<P: Pixel> Recon<'_, P> {
         }
     }
 
-    /// Lägger skillnaden på det förutsagda.
+    /// Adds the residual to the prediction.
     #[inline(always)]
     unsafe fn add<E: Engine<P>>(&self, coefs: &[u32], tx: u8, kind: u8, to: *mut P, stride: usize, bench: &mut Bench<P>) {
         let size = 4usize << tx;
         let max = (1 << self.header.format.depth) - 1;
         let block = &mut *bench.coefs;
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if let (&[only], 0, false) = (coefs, kind, self.header.lossless)
                 && only & 1023 == 0
@@ -220,13 +220,13 @@ impl<P: Pixel> Recon<'_, P> {
             if self.header.lossless {
                 transform::lossless(block[..16].try_into().unwrap(), to, stride, max);
             } else {
-                // Så många kolumner och rader kan ha något: uppåt till 1, 2, 4, 8, 16 eller
-                // 32, och finare än så delar transformen inte.
+                // This many columns and rows may have something: rounded up to 1, 2, 4, 8, 16 or
+                // 32, and the transform does not divide more finely than that.
                 let reach = |bits: usize| 1 << (usize::BITS - bits.leading_zeros());
                 let all = (all & 1023) as usize;
                 E::inverse(block, tx, (reach((all >> (tx + 2)) & (size - 1)), reach(all & (size - 1))), kind, to, stride, max);
             }
-            // Små block nollas i ett svep. Det går fortare än att leta upp dem.
+            // Small blocks are zeroed in one sweep. That is faster than looking them up.
             match tx {
                 0 => block[..16].fill(0),
                 1 => block[..64].fill(0),
@@ -235,10 +235,10 @@ impl<P: Pixel> Recon<'_, P> {
         }
     }
 
-    /// Förutsägelsen ur bilden själv, i ett transformblock om `N` gånger `N`.
+    /// The prediction from the picture itself, in a transform block of `N` times `N`.
     ///
     /// # Safety
-    /// Som `square`, och `to` är platsen som `spot` säger.
+    /// As `square`, and `to` is the place that `spot` says.
     #[inline(always)]
     pub unsafe fn intra<const N: usize>(&self, spot: &Spot, to: *mut P) {
         let &Spot { plane, x, y, mode, near, more } = spot;
@@ -248,16 +248,16 @@ impl<P: Pixel> Recon<'_, P> {
         let base = 1 << (self.header.format.depth - 1);
         let (have_left, have_above) = near;
         let mut edges = Edges { corner: P::from_i32(base - 1), above: [P::from_i32(base - 1); 64], left: [P::from_i32(base + 1); 32] };
-        // SAFETY: grannarna finns, och ligger i planet.
+        // SAFETY: the neighbors exist, and are within the plane.
         unsafe {
             if have_above {
-                // Raden ovanför rutan om 64x64 kan redan vara filtrerad.
+                // The line above the 64x64 square may already be filtered.
                 let line = if y & ((64 >> sy) - 1) == 0 { raw.rows + (y << sy) / 64 - 1 } else { y - 1 };
                 let above = raw.data.add(line * raw.stride + x);
                 let left = ((mi_cols * 8) >> sx) - x;
                 let to = edges.above.as_mut_ptr();
                 let more = more && N == 4;
-                // Fasta längder där det går, så att det inte blir anrop.
+                // Fixed lengths where possible, so that there are no calls.
                 if left >= if more { 8 } else { N } {
                     if more {
                         std::ptr::copy_nonoverlapping(above, to, 8);
@@ -292,16 +292,16 @@ impl<P: Pixel> Recon<'_, P> {
         let mut whole = true;
         for list in 0..1 + usize::from(b.refs[1] > 0) {
             let Some(reference) = &self.refs[usize::from(b.refs[list] - 1) % 3] else {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { self.grey(b) };
                 whole = false;
                 continue;
             };
-            // Färgplanen är lika stora och rör sig lika: läget räknas en gång.
+            // The chroma planes are equally large and move alike: the position is computed once.
             for planes in [0..1, 1..3] {
                 let (sx, sy) = self.shift(planes.start);
                 let (x, y) = ((usize::from(b.col) * 8) >> sx, (usize::from(b.row) * 8) >> sy);
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe {
                     if b.size >= BLOCK_8X8 {
                         let area = (x, y, (usize::from(WIDE_4[size]) * 4) >> sx, (usize::from(HIGH_4[size]) * 4) >> sy);
@@ -319,22 +319,22 @@ impl<P: Pixel> Recon<'_, P> {
         whole
     }
 
-    /// I stället för en bild som inte går att använda.
+    /// In place of a picture that cannot be used.
     unsafe fn grey(&self, b: &Block) {
         let size = usize::from(b.size);
         for (plane, raw) in self.planes.iter().enumerate() {
             let (sx, sy) = self.shift(plane);
             let (x, y) = ((usize::from(b.col) * 8) >> sx, (usize::from(b.row) * 8) >> sy);
             for line in y..y + (usize::from(HIGH_8[size] * 8) >> sy) {
-                // SAFETY: blocket ligger i rutan, som ligger i planet.
+                // SAFETY: the block is in the square, which is within the plane.
                 let line = unsafe { std::slice::from_raw_parts_mut(raw.data.add(line * raw.stride + x), usize::from(WIDE_8[size] * 8) >> sx) };
                 line.fill(P::from_i32(1 << (self.header.format.depth - 1)));
             }
         }
     }
 
-    /// Ett block ur en annan bild (8.5.2.2 till 8.5.2.4), i plan som är lika
-    /// stora.
+    /// A block from another picture (8.5.2.2 to 8.5.2.4), in planes that are equally
+    /// large.
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     unsafe fn fetch<E: Engine<P>>(
@@ -361,7 +361,7 @@ impl<P: Pixel> Recon<'_, P> {
         let from = &reference.planes[planes.start];
         let max = (1 << self.header.format.depth) - 1;
         let mut f = Fetch { wide, high, filter: b.filter, fx: 0, fy: 0, average, max };
-        // SAFETY: blocket ligger i rutan, som ligger i planet.
+        // SAFETY: the block is in the square, which is within the plane.
         let out = |to: &Raw<P>| unsafe { to.data.add(y * to.stride + x) };
         if reference.scale != SAME {
             let along = |at: usize, shift: usize, d: i32, scale: i64| {
@@ -377,14 +377,14 @@ impl<P: Pixel> Recon<'_, P> {
             let last = ((s.y + s.step.1 * (high as i64 - 1)) >> 4) + 6;
             reference.buf.wait((last.clamp(1, from.height as i64) as usize) << sy);
             for (from, to) in reference.planes[planes.clone()].iter().zip(&self.planes[planes]) {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { motion::fetch_scaled(f, s, from, out(to), to.stride) };
             }
             return;
         }
         let (px, py) = (x as i32 + (dx >> 4), y as i32 + (dy >> 4));
         (f.fx, f.fy) = ((dx & 15) as usize, (dy & 15) as usize);
-        // Punkterna runt om som filtret läser.
+        // The surrounding pixels that the filter reads.
         let around = |fraction: usize| if fraction != 0 { (3, 4) } else { (0, 0) };
         let ((left, right), (above, below)) = (around(f.fx), around(f.fy));
         let last = (py + high as i32 + below).clamp(1, from.height as i32);
@@ -394,7 +394,7 @@ impl<P: Pixel> Recon<'_, P> {
             && px + wide as i32 + right <= from.width as i32
             && py + high as i32 + below <= from.height as i32;
         for (from, to) in reference.planes[planes.clone()].iter().zip(&self.planes[planes]) {
-            // SAFETY: området är inom bilden, eller i kopian.
+            // SAFETY: the area is within the picture, or in the copy.
             unsafe {
                 if inside {
                     E::fetch(f, from.data.add(py as usize * from.stride + px as usize), from.stride, out(to), to.stride);
@@ -408,7 +408,7 @@ impl<P: Pixel> Recon<'_, P> {
     }
 }
 
-/// 8.5.2.1 för block under 8x8.
+/// 8.5.2.1 for blocks below 8x8.
 #[inline(always)]
 fn sub_mv(b: &Block, list: usize, i: usize, sx: usize, sy: usize) -> Mv {
     let sum = |parts: &[usize]| {

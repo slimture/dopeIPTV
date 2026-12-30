@@ -1,4 +1,4 @@
-//! Väntan med poll. Signalen är ett rör, som poll också kan vänta på.
+//! Waiting with poll. The signal is a pipe, which poll can also wait for.
 use super::{For, Other};
 use std::ffi::{c_int, c_short};
 use std::io::{PipeReader, PipeWriter, Write};
@@ -31,7 +31,7 @@ pub fn source(of: &impl AsFd) -> Source<'_> {
 }
 
 pub struct Signal {
-    /// Töms aldrig: den som väntar efteråt väcks också.
+    /// Never drained: anyone who waits afterwards is woken too.
     reader: PipeReader,
     writer: PipeWriter,
 }
@@ -42,14 +42,14 @@ impl Signal {
         Ok(Self { reader, writer })
     }
 
-    /// Görs högst en gång.
+    /// Done at most once.
     pub fn set(&self) {
         let _ = (&self.writer).write_all(&[1]);
     }
 }
 
-/// Väntar på `other` eller `stop`. Sant om det var `other`. Kan också komma
-/// tillbaka utan att något har hänt.
+/// Waits for `other` or `stop`. True if it was `other`. Can also return without anything having
+/// happened.
 pub fn wait(stop: &Signal, other: Option<Other>, left: Option<Duration>) -> std::io::Result<bool> {
     let mut fds = vec![PollFd { fd: stop.reader.as_raw_fd(), events: IN, happened: 0 }];
     match other {
@@ -60,9 +60,9 @@ pub fn wait(stop: &Signal, other: Option<Other>, left: Option<Duration>) -> std:
         }
         Some(Other::Signal(signal)) => fds.push(PollFd { fd: signal.reader.as_raw_fd(), events: IN, happened: 0 }),
     }
-    // Uppåt, annars snurrar vi den sista millisekunden.
+    // Upwards, otherwise we spin during the last millisecond.
     let ms = left.map_or(-1, |left| left.as_micros().div_ceil(1000).min(1 << 30) as c_int);
-    // SAFETY: `fds` gäller under anropet och alla är öppna så länge.
+    // SAFETY: `fds` is valid during the call and all are open for that long.
     let count = unsafe { poll(fds.as_mut_ptr(), fds.len() as Count, ms) };
     if count < 0 {
         let error = std::io::Error::last_os_error();

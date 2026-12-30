@@ -1,5 +1,5 @@
-//! Dolby Vision: uppgifterna som FFmpeg läser dem, färgerna som de var
-//! från början, och samma bild ur alla behållare.
+//! Dolby Vision: the metadata as FFmpeg reads it, the colors as they were
+//! from the start, and the same picture from all containers.
 #[path = "../common/mod.rs"]
 #[allow(dead_code)]
 mod files;
@@ -15,7 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SIZE: (usize, usize) = (320, 192);
-/// Så stora rutor har en färg var, så att färgens lägre upplösning inte stör.
+/// Squares of this size have one color each, so that the lower resolution of the chroma does not
+/// interfere.
 const TILE: usize = 16;
 
 fn random(mut seed: u64) -> impl FnMut(usize) -> usize {
@@ -27,12 +28,12 @@ fn random(mut seed: u64) -> impl FnMut(usize) -> usize {
     }
 }
 
-/// En förlustfri ström med rutor i `colour(bild, ruta)`, och `told` efter varje bild.
+/// A lossless stream with squares in `colour(picture, square)`, and `told` after each picture.
 fn stream(count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
     marked("range=full", count, colour, told)
 }
 
-/// Så är en HDR10-bild märkt.
+/// This is how an HDR10 picture is marked.
 const HDR10: &str = "range=limited:colorprim=9:transfer=16:colormatrix=9";
 
 fn marked(marks: &str, count: usize, colour: impl Fn(usize, usize) -> [u16; 3], told: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
@@ -51,7 +52,7 @@ fn marked(marks: &str, count: usize, colour: impl Fn(usize, usize) -> [u16; 3], 
           "-x265-params", &format!("lossless=1:bframes=0:log-level=none:{marks}:aud=1:slices=1"), "-f", "hevc"],
         &raw,
     );
-    // Uppgifterna ligger sist i varje bild, före nästa avgränsare.
+    // The metadata is last in each picture, before the next delimiter.
     let mut out = Vec::new();
     let starts: Vec<usize> = (0..plain.len() - 5).filter(|&n| plain[n..].starts_with(&[0, 0, 0, 1]) && plain[n + 4] >> 1 == 35).chain([plain.len()]).collect();
     assert_eq!(starts.len(), count + 1);
@@ -59,7 +60,7 @@ fn marked(marks: &str, count: usize, colour: impl Fn(usize, usize) -> [u16; 3], 
         out.extend(&plain[part[0]..part[1]]);
         out.extend([0, 0, 0, 1]);
         out.extend(told(n));
-        // Utan uppgifter alls blir det inget kvar av NAL-enheten.
+        // Without any metadata nothing is left of the NAL unit.
         if out.ends_with(&[0, 0, 0, 1]) {
             out.truncate(out.len() - 4);
         }
@@ -98,7 +99,7 @@ fn play(data: &[u8]) -> Vec<Arc<Picture>> {
     out
 }
 
-/// Rutornas värden i mitten, i delar av 1024.
+/// The values of the squares in the middle, in parts of 1024.
 fn tiles(picture: &Picture) -> Vec<[f64; 3]> {
     let (w, h) = SIZE;
     let at = |plane: usize, x: usize, y: usize| {
@@ -118,8 +119,8 @@ fn colours(seed: u64) -> impl Fn(usize, usize) -> [u16; 3] {
     }
 }
 
-/// Från färg till bildens värden, åt andra hållet mot spelaren. Skriven för sig
-/// med talen för IPT (Ebner och Fairchild) och två procents blandning.
+/// From color to the values of the picture, in the opposite direction to the player. Written separately
+/// with the numbers for IPT (Ebner and Fairchild) and two percent mixing.
 fn made(rgb: [f64; 3]) -> [f64; 3] {
     let mul = |m: [[f64; 3]; 3], v: [f64; 3]| m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
     let light = rgb.map(from_pq);
@@ -146,7 +147,7 @@ fn fargerna_blir_som_de_var() {
     let colour = pictures[0].format.colour;
     assert_eq!((colour.matrix, colour.primaries, colour.transfer), (Matrix::Ipt, Primaries::Bt2020, Transfer::Pq));
     assert_eq!(colour.mastering.unwrap().brightest / 10_000, 1000, "3079 av 4095 i PQ är 1000 cd/m²");
-    // Först utan avrundning. Sedan ska strömmen ha precis de avrundade värdena.
+    // First without rounding. Then the stream must have exactly the rounded values.
     let worst = wanted.iter().flat_map(|w| {
         let shown = own.show(made(*w));
         (0..3).map(move |n| (shown[n] - w[n]).abs())
@@ -154,7 +155,7 @@ fn fargerna_blir_som_de_var() {
     println!("240 färger fram och tillbaka: störst fel {:.2} av 1023 i PQ", worst * 1023.0);
     assert!(worst * 1023.0 < 0.5);
     assert!(tiles(&pictures[0]).iter().zip(&codes).all(|(s, c)| s.map(|v| v * 1024.0) == *c));
-    // Den som inte räknar om själv får en vanlig HDR10-bild, inte en lila.
+    // Those who do not convert by themselves get an ordinary HDR10 picture, not a purple one.
     let plain = pictures[0].plain();
     assert!(plain.dolby.is_none() && plain.format.colour.matrix == Matrix::Bt2020);
     let at = |n: usize, x: usize, y: usize| f64::from(plain.bytes(n).0[y * plain.bytes(n).1 + x]);
@@ -168,7 +169,7 @@ fn fargerna_blir_som_de_var() {
     assert!(far < 4.0);
 }
 
-/// Alla tal i uppgifterna, som ffprobe skriver dem.
+/// All numbers in the metadata, as ffprobe writes them.
 #[test]
 fn uppgifterna_som_ffprobe_laser_dem() {
     let mut next = random(77);
@@ -196,7 +197,7 @@ fn uppgifterna_som_ffprobe_laser_dem() {
                 }
             }
         }
-        // FFmpeg skriver bara de tal som finns, och våra som saknas är noll.
+        // FFmpeg writes only the numbers that exist, and ours that are missing are zero.
         let same = |ours: &[Vec<f64>], theirs: &[Vec<f64>]| {
             ours.len() == theirs.len() && ours.iter().zip(theirs).all(|(a, b)| a[..b.len()] == b[..] && a[b.len()..].iter().all(|&v| v == 0.0))
         };
@@ -222,7 +223,7 @@ fn samma_ur_alla_behallare() {
         let mut data = pack(&data, options);
         let names: &[Option<&[u8; 4]>] = if name.starts_with("mp4") { &[None, Some(b"dvh1"), Some(b"dvhe")] } else { &[None] };
         for tag in names {
-            // Så märks de som bara går att visa som Dolby Vision.
+            // This is how those that can only be shown as Dolby Vision are marked.
             if let Some(tag) = tag {
                 let at = data.windows(4).position(|w| matches!(w, b"hvc1" | b"hev1" | b"dvh1") && w != b"mp41").unwrap();
                 let at = at + data[at + 4..].windows(4).position(|w| matches!(w, b"hvc1" | b"hev1" | b"dvh1")).map_or(0, |n| n + 4);
@@ -237,16 +238,16 @@ fn samma_ur_alla_behallare() {
     }
 }
 
-/// Bilderna i en HDR10-ström med de här uppgifterna, och samma ström utan.
+/// The pictures in an HDR10 stream with this metadata, and the same stream without.
 fn over(all: &[Vec<u8>]) -> (Vec<Arc<Picture>>, Vec<Arc<Picture>>) {
-    // Inom det tillåtna, från 64 till 940.
+    // Within what is allowed, from 64 to 940.
     let safe = |n: usize, t: usize| colours(4)(n, t).map(|v| (64 + u32::from(v) * 876 / 1023) as u16);
     let with = play(&pack(&marked(HDR10, all.len(), safe, |n| all[n].clone()), &MKV));
     let without = play(&pack(&marked(HDR10, all.len(), safe, |_| Vec::new()), &MKV));
     assert!(with.len() == all.len() && without.len() == all.len());
     for (a, b) in with.iter().zip(&without) {
         assert!(tiles(a) == tiles(b), "själva bilden ska aldrig ändras");
-        // Det enda nya i formatet är det som gäller scenen.
+        // The only thing new in the format is what applies to the scene.
         let mut format = a.format;
         format.colour.vision = None;
         assert_eq!(format, b.format);
@@ -255,13 +256,14 @@ fn over(all: &[Vec<u8>]) -> (Vec<Arc<Picture>>, Vec<Arc<Picture>>) {
     (with, without)
 }
 
-/// Profil 7 och 8 har en HDR10-bild i botten. Kurvorna läggs bara på när de säger något rimligt.
+/// Profiles 7 and 8 have an HDR10 picture as the base. The curves are applied only when they say
+/// something reasonable.
 #[test]
 fn kurvor_ovanpa_hdr10() {
     let bent = Told::eight(true);
     let minimal = Told { second: Some(MINIMAL), ..Told::eight(true) };
     let full = Told { second: Some(FULL), ..Told::eight(true) };
-    // Grönt i stället för grått, mycket ljusare, och profil 5:s egna tal på en vanlig bild.
+    // Green instead of gray, much brighter, and profile 5's own numbers on an ordinary picture.
     let mut green = Told::eight(true);
     green.offset[1] += 1 << 25;
     let mut bright = Told::eight(true);
@@ -278,21 +280,21 @@ fn kurvor_ovanpa_hdr10() {
         assert_eq!(picture.format.colour.vision.unwrap().profile, profile, "{name}");
         assert_eq!(picture.dolby.is_some(), used, "{name}");
     }
-    // Räknat för sig: mitten blir ljusare, grått är grått, och svart och vitt ligger kvar.
+    // Computed separately: the middle gets brighter, gray is gray, and black and white stay in place.
     let own = with[0].dolby.as_ref().unwrap();
     for n in 0..=20 {
         let y = 64.0 + 876.0 * f64::from(n) / 20.0;
         let s = y / 1024.0;
         let wanted = ((s * (1.06 - 0.06 * s)) * 1024.0 - 64.0) / 876.0;
         let shown = own.show([s, 0.5, 0.5]);
-        // Talen i matrisen är avrundade till 8192-delar.
+        // The numbers in the matrix are rounded to 8192ths.
         assert!(shown.iter().all(|v| (v - wanted.clamp(0.0, 1.0)).abs() < 0.002), "{n}: {shown:?} mot {wanted}");
     }
-    // I åtta bitar är det basbilden som gäller, och den är redan rätt.
+    // In eight bits it is the base picture that applies, and it is already right.
     assert_eq!(with[0].plain().format.colour.transfer, Transfer::Pq);
 }
 
-/// Är bilden inte den HDR10 som kurvorna är gjorda för visas den som den är.
+/// If the picture is not the HDR10 that the curves are made for it is shown as it is.
 #[test]
 fn bara_pa_hdr10() {
     for marks in ["range=limited:colorprim=9:transfer=18:colormatrix=9", "range=limited:colorprim=1:transfer=1:colormatrix=1", "range=limited"] {
@@ -302,14 +304,14 @@ fn bara_pa_hdr10() {
     }
 }
 
-/// Skadade uppgifter mitt i: då visas basbilden, och ljuset i scenen står kvar.
+/// Damaged metadata in the middle: then the base picture is shown, and the light of the scene stays.
 #[test]
 fn skadade_uppgifter_ger_basbilden() {
     let good = Told { light: Some([10, 2500, 1200]), ..Told::eight(true) }.nal();
     let mut next = random(5);
     let all: Vec<Vec<u8>> = (0..12).map(|n| match n {
         0 | 4 | 8 | 11 => good.clone(),
-        // Ingen alls, avhuggen, fel byte, och fel byte med rätt summa.
+        // None at all, truncated, a wrong byte, and a wrong byte with the right checksum.
         1 => Vec::new(),
         2 | 5 => good[..10 + next(40)].to_vec(),
         _ => {
@@ -322,13 +324,13 @@ fn skadade_uppgifter_ger_basbilden() {
     for (n, picture) in with.iter().enumerate() {
         match n {
             0 | 4 | 8 | 11 => assert!(picture.dolby.is_some(), "bild {n}"),
-            // Rätt summa: kurvorna får användas, men bara nära basen.
+            // Right checksum: the curves may be used, but only close to the base.
             3 | 7 | 9 => assert!(picture.dolby.as_ref().is_none_or(|own| own.distance().0 < 0.2), "bild {n}"),
             _ => assert!(picture.dolby.is_none(), "bild {n}"),
         }
         assert!(n > 2 || picture.format.colour.vision.unwrap().brightest > 200, "bild {n}");
     }
-    // Vad som helst: aldrig något som ligger långt från basen.
+    // Anything at all: never something that is far from the base.
     let (mut used, mut refused) = (0, 0);
     for _ in 0..20_000 {
         let mut nal = good.clone();
@@ -344,7 +346,7 @@ fn skadade_uppgifter_ger_basbilden() {
                 assert!(far < 0.2 && tinted < 0.05);
                 assert!(own.table().iter().flatten().all(|v| v.is_finite()));
             }
-            // Talen som skiljer profil 5 från de andra är två. Slår båda om är det profil 5.
+            // The numbers that tell profile 5 from the others are two. If both flip it is profile 5.
             Some(_) => {}
             None => refused += 1,
         }
@@ -353,7 +355,7 @@ fn skadade_uppgifter_ger_basbilden() {
     assert!(refused > 5000 && used > 1000);
 }
 
-/// Kurvor som pekar på en tidigare bild, och lagren.
+/// Curves that point to an earlier picture, and the layers.
 #[test]
 fn uppgifter_som_bygger_pa_de_forra() {
     let first = dolby::parse(&Told::eight(true).nal(), None).unwrap();
@@ -363,15 +365,15 @@ fn uppgifter_som_bygger_pa_de_forra() {
     assert!(dolby::parse(&Told { reuse: Some(3), ..Told::eight(true) }.nal(), Some(&first.bend)).is_err());
     let profile = |second| dolby::parse(&Told { second, ..Told::eight(true) }.nal(), None).unwrap().profile;
     assert_eq!([None, Some(MINIMAL), Some(FULL)].map(profile), [Profile::Eight, Profile::Minimal, Profile::Full]);
-    // Ett lager med bara en färg i är inte tomt.
+    // A layer with only one color in it is not empty.
     assert_eq!(profile(Some((0, [ONE, 5, 0]))), Profile::Full);
 }
 
-/// Scenens ljus styr tonkurvan på en vanlig skärm, men aldrig en skärm för HDR.
+/// The light of the scene controls the tone curve on an ordinary screen, but never a screen for HDR.
 #[test]
 fn ljuset_i_scenen() {
     let light = |most: u64| Told { light: Some([0, most, most / 2]), ..Told::eight(false) }.nal();
-    // 0 är inte uppmätt. 1500 är 14 cd/m², 2500 är 243, 3079 är 1000 och 4095 är 10 000.
+    // 0 is not measured. 1500 is 14 cd/m², 2500 is 243, 3079 is 1000 and 4095 is 10,000.
     let (with, without) = over(&[light(0), light(1500), light(2500), light(3079), light(4095)]);
     let grey = to_pq(150.0);
     let old = Plan::new(&without[0].format.colours(), false).unwrap().show([grey; 3])[0];
@@ -383,11 +385,11 @@ fn ljuset_i_scenen() {
         assert!(Plan::new(&colour, true).is_none());
     }
     assert_eq!(shown[0], old);
-    // Ryms scenen på skärmen ändras inget ljus: 150 av 203.
+    // If the scene fits on the screen no light changes: 150 of 203.
     let right = (150.0f64 / 203.0).powf(1.0 / 2.4);
     assert!((shown[1] - right).abs() < 1e-3);
     assert!(shown[1] >= shown[2] && shown[2] > shown[3] && shown[3] > shown[4], "{shown:?}");
-    // Säger filen själv vad som är ljusast går uppgifterna aldrig över det.
+    // If the file itself says what is brightest the metadata never goes above it.
     let mut colour = with[4].format.colours();
     colour.light = Some((1000, 200));
     let most = Plan::new(&colour, false).unwrap().show([grey; 3])[0];
@@ -395,13 +397,14 @@ fn ljuset_i_scenen() {
     assert_eq!(most, Plan::new(&colour, false).unwrap().show([grey; 3])[0]);
 }
 
-/// Lagret ovanpå i egna NAL-enheter (typ 63) och i ett eget spår: bilden är basen i båda.
+/// The layer on top in NAL units of its own (type 63) and in a track of its own: the picture is the
+/// base in both.
 #[test]
 fn lagret_ovanpa_stor_inte_bilden() {
     let told = Told { second: Some(FULL), light: Some([0, 3000, 1000]), ..Told::eight(true) }.nal();
     let safe = |n: usize, t: usize| colours(4)(n, t).map(|v| (64 + u32::from(v) * 876 / 1023) as u16);
     let plain = play(&pack(&marked(HDR10, 3, safe, |_| told.clone()), &MKV));
-    // En hel bild till, i förpackningen, före uppgifterna.
+    // Another whole picture, in the wrapping, before the metadata.
     let layer = marked(HDR10, 3, |_, _| [512; 3], |_| Vec::new());
     let units: Vec<&[u8]> = split(&layer);
     let wrapped: Vec<u8> = units.iter().flat_map(|u| [&[0x7e, 1], *u, &[0, 0, 0, 1]].concat()).collect();
@@ -415,7 +418,7 @@ fn lagret_ovanpa_stor_inte_bilden() {
     }
 }
 
-/// NAL-enheterna i en byteström.
+/// The NAL units in a byte stream.
 fn split(data: &[u8]) -> Vec<&[u8]> {
     let starts: Vec<usize> = (0..data.len() - 3).filter(|&n| data[n..].starts_with(&[0, 0, 1])).collect();
     let ends = starts.iter().skip(1).map(|&n| if data[n - 1] == 0 { n - 1 } else { n }).chain([data.len()]);
@@ -435,7 +438,7 @@ fn trasiga_uppgifter() {
         if next(3) == 0 {
             nal.truncate(next(nal.len()));
         }
-        // Varannan med rätt summa, så att felen når tolkningen.
+        // Every other one with the right checksum, so that the errors reach the parsing.
         if round % 2 == 0 && nal.len() > 10 {
             nal = resummed(&nal);
         }
@@ -450,7 +453,7 @@ fn trasiga_uppgifter() {
     }
     println!("20000 skadade uppgifter: {refused} avvisade, {fine} gick att räkna med");
     assert!(refused > 10_000 && fine > 100);
-    // Utan hela uppgifter gäller de förra.
+    // Without complete metadata the previous applies.
     let good = Told::usual().nal();
     let mut bad = good.clone();
     bad[20] ^= 0x10;
@@ -461,7 +464,7 @@ fn trasiga_uppgifter() {
 fn resummed(nal: &[u8]) -> Vec<u8> {
     let mut plain = Vec::new();
     for (n, &byte) in nal.iter().enumerate().skip(2) {
-        // En trea efter två nollor är bara till för förpackningen. Kommer det en till är den på riktigt.
+        // A three after two zeros is only there for the wrapping. If another one comes it is real.
         if !nal[2..=n].ends_with(&[0, 0, 3]) {
             plain.push(byte);
         }
@@ -483,8 +486,8 @@ fn resummed(nal: &[u8]) -> Vec<u8> {
     out
 }
 
-/// libplacebo räknar om profil 5 på ett grafikkort. Kräver en Vulkan som FFmpeg
-/// kan använda: sätt LIBPLACEBO=1, och VK_DRIVER_FILES om den ska vara i programvara.
+/// libplacebo converts profile 5 on a GPU. Requires a Vulkan that FFmpeg
+/// can use: set LIBPLACEBO=1, and VK_DRIVER_FILES if it is to be in software.
 #[test]
 fn samma_farger_som_libplacebo() {
     if std::env::var("LIBPLACEBO").is_err() {
@@ -505,18 +508,18 @@ fn samma_farger_som_libplacebo() {
             let at = ((tile / (w / TILE) * TILE + TILE / 2) * w + tile % (w / TILE) * TILE + TILE / 2) * 6;
             let shown = own.show(*s).map(from_pq);
             let right = [0, 2, 4].map(|c| from_pq(f64::from(u16::from_le_bytes([facit[at + c], facit[at + c + 1]])) / 65535.0));
-            // I ljus: nära svart är ett steg i PQ nästan ingenting.
+            // In light: close to black a step in PQ is almost nothing.
             let top = right.into_iter().fold(0.1, f64::max);
             (0..3).map(move |c| (shown[c] - right[c]).abs() / top * 100.0)
         }).collect();
         far.sort_by(f64::total_cmp);
         println!("bild {n}: {} delar, felet i ljus är i mitten {:.3} %, 99 av 100 under {:.2} %, störst {:.2} %", all[n].curves.iter().map(|c| c.1.len()).sum::<usize>(), far[far.len() / 2], far[far.len() * 99 / 100], far[far.len() - 1]);
-        // Precis på gränsen mellan två delar kan de välja olika.
+        // Exactly on the boundary between two parts they may choose differently.
         assert!(far[far.len() / 2] < 0.2 && far[far.len() * 95 / 100] < 1.0);
     }
 }
 
-/// Alla filer i mappen PROVA_FILER: känns rätt profil igen, och är bilden hel?
+/// All files in the folder PROVA_FILER: is the right profile recognized, and is the picture whole?
 #[test]
 fn riktiga_filer() {
     let Ok(folder) = std::env::var("PROVA_FILER") else { return println!("PROVA_FILER är inte satt: inget provat") };
@@ -529,7 +532,7 @@ fn riktiga_filer() {
     }
 }
 
-/// Med huvudet först i MP4, så att filen går att läsa rakt fram.
+/// With the header first in MP4, so that the file can be read straight through.
 fn pack_file(path: &str) -> Vec<u8> {
     if path.ends_with(".ts") {
         return std::fs::read(path).unwrap();
@@ -539,7 +542,7 @@ fn pack_file(path: &str) -> Vec<u8> {
     to.read()
 }
 
-/// Alla RPU-filer i mappen PROVA_RPU, så som dovi_tool sparar dem: en startkod före varje.
+/// All RPU files in the folder PROVA_RPU, as dovi_tool saves them: a start code before each.
 #[test]
 fn riktiga_uppgifter() {
     let Ok(folder) = std::env::var("PROVA_RPU") else { return println!("PROVA_RPU är inte satt: inget provat") };
@@ -557,7 +560,7 @@ fn riktiga_uppgifter() {
                 }
                 Err(e) => println!("{name}: {e:?}"),
             }
-            // Profil 8.4 har HLG i botten. Så långt ifrån kurvorna hamnar vår egen omräkning av den.
+            // Profile 8.4 has HLG as the base. This is how far from the curves our own conversion of it ends up.
             if name.contains("84") && let Some(own) = dolby::parse(&[&[0x7c, 1], *unit].concat(), None).ok().and_then(|r| r.dolby) {
                 let hlg = Colour { matrix: Matrix::Bt2020, primaries: Primaries::Bt2020, transfer: Transfer::Hlg, ..Colour::default() };
                 let plan = Plan::new(&hlg, true).unwrap();

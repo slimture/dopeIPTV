@@ -9,7 +9,7 @@ id does not match the manifest the diagnosis says so before anything plays
 """
 from __future__ import annotations
 
-OWN, OWN_WORDS = "dopeplayer", "nyckeln passar inte"
+OWN, OWN_WORDS = "dopeplayer", "the key does not fit"
 
 
 def said_outright(prefix: str, text: str) -> bool:

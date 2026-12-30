@@ -1,8 +1,8 @@
-//! Bitar ut: syntaxens talkoder (9.1) och den aritmetiska kodaren (9.3.4).
+//! Bits out: the number codes of the syntax (9.1) and the arithmetic encoder (9.3.4).
 use crate::video::h264::decode::cabac::{CONTEXTS, MOVES, Moves};
 use crate::video::h264::decode::tables::RANGE_LPS;
 
-/// Bitar i följd, den mest värda först.
+/// Bits in sequence, most significant first.
 #[derive(Default)]
 pub struct Bits {
     pub bytes: Vec<u8>,
@@ -36,7 +36,7 @@ impl Bits {
         self.ue(if value > 0 { 2 * value - 1 } else { -2 * value } as u32);
     }
 
-    /// Fyller ut till hel byte.
+    /// Pads to a whole byte.
     pub fn align(&mut self, bit: bool) {
         while self.count != 0 {
             self.flag(bit);
@@ -51,12 +51,12 @@ impl Bits {
     }
 }
 
-/// En NAL-enhet runt innehållet, med skyddsbyte (7.4.1).
+/// A NAL unit around the content, with emulation prevention bytes (7.4.1).
 pub fn nal(head: u8, body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + body.len() / 64 + 4);
     out.push(head);
     let (mut from, mut at) = (0, 2);
-    // Bara två nollor följda av högst tre behöver skydd.
+    // Only two zeros followed by at most three need protection.
     while at < body.len() {
         if body[at] > 3 {
             at += 3;
@@ -73,23 +73,23 @@ pub fn nal(head: u8, body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Den aritmetiska kodaren. Intervallets botten växer uppåt, och de bitar som
-/// inte ryms i `low` ligger redan i `out`. En minnessiffra går bakåt dit.
+/// The arithmetic encoder. The bottom of the interval grows upwards, and the bits that
+/// do not fit in `low` are already in `out`. A carry goes back into it.
 pub struct Cabac {
     pub out: Vec<u8>,
     low: u64,
     range: u32,
-    /// Bitar i `low` ovanför de nio som intervallet räknas i.
+    /// Bits in `low` above the nine that the interval is counted in.
     waiting: u32,
     states: [u8; CONTEXTS],
     moves: &'static Moves,
 }
 
 impl Cabac {
-    /// `out` slutar på en hel byte. `table` är som i avkodaren.
+    /// `out` ends on a whole byte. `table` is as in the decoder.
     pub fn new(out: Vec<u8>, table: usize, qp: u8) -> Self {
         let moves = &*MOVES;
-        // Den första biten är alltid noll och räknas inte (9.3.4.2).
+        // The first bit is always zero and is not counted (9.3.4.2).
         Self { out, low: 0, range: 510, waiting: 0, states: moves.start[table * 52 + usize::from(qp)], moves }
     }
 
@@ -132,7 +132,7 @@ impl Cabac {
         }
     }
 
-    /// Bitar som väger lika, högst sexton.
+    /// Bits with equal weight, at most sixteen.
     #[inline(always)]
     pub fn raw(&mut self, value: u32, count: u32) {
         self.low = (self.low << count) + u64::from(self.range) * u64::from(value);
@@ -142,7 +142,7 @@ impl Cabac {
         }
     }
 
-    /// end_of_slice_flag, och I_PCM.
+    /// end_of_slice_flag, and I_PCM.
     pub fn terminate(&mut self, bit: bool) {
         self.range -= 2;
         if bit {
@@ -155,8 +155,8 @@ impl Cabac {
         }
     }
 
-    /// Efter den sista `terminate`: de sista bitarna, och rbsp_trailing_bits
-    /// där den sista kodade biten är stoppbiten (9.3.4.5).
+    /// After the last `terminate`: the last bits, and rbsp_trailing_bits
+    /// where the last coded bit is the stop bit (9.3.4.5).
     pub fn finish(mut self) -> Vec<u8> {
         let count = self.waiting + 2;
         let word = self.low >> 7 | 1;
@@ -168,8 +168,8 @@ impl Cabac {
         self.out
     }
 
-    /// Unär kod med ett tillstånd för första biten, ett för andra och ett för
-    /// resten, högst `max` ettor.
+    /// Unary code with one state for the first bit, one for the second and one for
+    /// the rest, at most `max` ones.
     pub fn unary(&mut self, [first, second, rest]: [usize; 3], value: u32, max: u32) {
         let mut ctx = first;
         for i in 0..value {
@@ -181,7 +181,7 @@ impl Cabac {
         }
     }
 
-    /// Exp-Golomb av ordning `k` (9.3.2.3).
+    /// Exp-Golomb of order `k` (9.3.2.3).
     pub fn golomb(&mut self, mut k: u32, mut value: u32) {
         while value >= 1 << k {
             self.raw(1, 1);
@@ -220,7 +220,7 @@ mod tests {
             let mut script = Vec::new();
             let mut cabac = Cabac::new(vec![0xff; round % 5], round % 4, 20 + (round % 20) as u8);
             for _ in 0..next() % 4000 {
-                // Sneda val, och långa följder av ettor som ger minnessiffror.
+                // Skewed choices, and long runs of ones that give carries.
                 let (kind, ctx, bit) = (next() % 8, (next() % 400) as usize, next() % 100 < if round % 2 == 0 { 97 } else { 30 });
                 match kind {
                     0 => cabac.terminate(false),
@@ -264,7 +264,7 @@ mod tests {
         let mut bits = Bits::default();
         (0..4).for_each(|v| bits.ue(v));
         bits.se(-2);
-        // 1 010 011 00100 00101, och stoppbiten.
+        // 1 010 011 00100 00101, and the stop bit.
         assert_eq!(bits.finish(), [0b1010_0110, 0b0100_0010, 0b1100_0000]);
     }
 }

@@ -1,4 +1,4 @@
-//! DVB-undertexter mot FFmpeg, punkt för punkt, och för hand där FFmpeg inte kan.
+//! DVB subtitles against FFmpeg, pixel by pixel, and by hand where FFmpeg cannot.
 use crate::common::{Temp, ffmpeg};
 use crate::tools::{Random, bitmap, canvas, difference, pictures};
 use crate::writer::{Region, Ts, clut, composition, dvb_pes, object, segment};
@@ -8,7 +8,7 @@ use dopeplayer::text::{Decoder, Event, SECOND};
 
 const INFO: [u8; 10] = [0x59, 8, b's', b'w', b'e', 0x10, 0, 1, 0, 2];
 
-/// Varje uppsättning får nästa versionsnummer, som FFmpeg kräver för att läsa om den.
+/// Each set gets the next version number, which FFmpeg requires to read it again.
 fn numbered(set: &[Vec<u8>], n: usize) -> Vec<Vec<u8>> {
     let mut set = set.to_vec();
     for part in &mut set {
@@ -31,7 +31,7 @@ pub fn broadcast(sets: &[Vec<Vec<u8>>]) -> Vec<u8> {
     ts.data
 }
 
-/// Alla händelser genom hela kedjan från TS.
+/// All events through the whole chain from TS.
 fn events(data: &[u8]) -> Vec<Event> {
     let mut demuxer = TsDemuxer::new();
     demuxer.push(data);
@@ -56,7 +56,7 @@ fn display(width: u16, height: u16, window: Option<[u16; 4]>) -> Vec<u8> {
     segment(0x14, 1, &body)
 }
 
-/// En bild med långa och korta bitar av samma färg, så att alla koder kommer med.
+/// A picture with long and short runs of the same color, so that all codes are included.
 pub fn picture(r: &mut Random, width: usize, height: usize, colors: usize) -> Vec<u8> {
     let mut dots = Vec::new();
     while dots.len() < width * height {
@@ -81,9 +81,9 @@ fn compare(name: &str, data: &[u8], size: (u32, u32)) -> (usize, u8) {
     let mut ours: Vec<Vec<u8>> = events(data).iter().map(canvas).collect();
     ours.iter_mut().filter(|c| c.is_empty()).for_each(|c| *c = vec![0; (size.0 * size.1 * 4) as usize]);
     ours.dedup();
-    // Annars gissar FFmpeg egna färger när sändningen inte har några.
+    // Otherwise FFmpeg guesses colors of its own when the broadcast has none.
     let mut theirs = pictures(&format!("{name}.ts"), data, size, &["-compute_clut", "0"]);
-    // FFmpeg kan börja och sluta med en tom yta.
+    // FFmpeg can start and end with an empty surface.
     let blank = |c: &Vec<u8>| c.iter().all(|&b| b == 0);
     for list in [&mut ours, &mut theirs] {
         while list.first().is_some_and(blank) {
@@ -140,9 +140,9 @@ fn slumpade_bilder_som_ffmpeg() {
             set.push(composition(1, 30, 2, &places));
             set.extend(regions.iter().map(|r| r.write(1)));
             for region in &regions {
-                // Var fjärde region använder färgerna som finns från början.
+                // Every fourth region uses the colors that exist from the start.
                 if r.below(4) > 0 {
-                    // FFmpeg missar den sista färgen när den är skriven kort, så den får komma två gånger.
+                    // FFmpeg misses the last color when it is written short, so it may come twice.
                     let mut list = colors(&mut r, (1 << depth).min(60));
                     list.push(list[list.len() - 1]);
                     set.push(clut(1, region.clut, depth, r.flag(), &list));
@@ -151,7 +151,7 @@ fn slumpade_bilder_som_ffmpeg() {
                     let width = usize::from(region.width) / 2 - r.below(4);
                     let height = usize::from(region.height) - 4;
                     let dots = picture(&mut r, width, height, 1 << depth);
-                    // Smalare färger i en bredare region, med och utan egen tabell.
+                    // Narrower colors in a wider region, with and without a table of their own.
                     let narrow = [depth, 2, 4][r.below(3)].min(depth);
                     let dots: Vec<u8> = dots.iter().map(|d| d & ((1u16 << narrow) - 1) as u8).collect();
                     let map: Vec<u8> = match (narrow, depth, r.below(2)) {
@@ -163,8 +163,8 @@ fn slumpade_bilder_som_ffmpeg() {
                     let mut dots = dots;
                     let keep_one = n == 3 && map.is_empty() && narrow == depth;
                     if keep_one {
-                        // FFmpeg flyttar resten av raden när färg 1 hoppas över, så
-                        // här får den bara stå sist. Resten provas för hand nedan.
+                        // FFmpeg moves the rest of the row when color 1 is skipped, so here it may only be last. The rest is
+                        // tested by hand below.
                         for line in dots.chunks_mut(width) {
                             line.iter_mut().filter(|d| **d == 1).for_each(|d| *d = 2);
                             line[width - 5..].fill(1);
@@ -208,27 +208,27 @@ fn andrade_delar_pa_samma_sida_som_ffmpeg() {
             object(1, 2, 100, &dots(), 4, &[], false),
             end(),
         ],
-        // Bara en ny bild, ovanpå det som redan ligger i regionen.
+        // Only a new picture, on top of what is already in the region.
         vec![
             show(0, &[(0, 10, 20), (1, 200, 100)]),
             region(1, 100, 24, 4, None, &[2]).write(1),
             object(1, 2, 100, &dots()[..600], 4, &[], false),
             end(),
         ],
-        // Regionerna flyttas.
+        // The regions are moved.
         vec![show(0, &[(0, 30, 90), (1, 150, 10)]), end()],
-        // Den ena försvinner.
+        // One of them disappears.
         vec![show(0, &[(1, 150, 10)]), end()],
-        // Nya färger.
+        // New colors.
         vec![show(0, &[(1, 150, 10)]), clut(1, 0, 4, true, &table.iter().map(|c| (15 - c.0.min(15), c.1)).collect::<Vec<_>>()), end()],
-        // Fyllningen tömmer regionen först.
+        // The fill empties the region first.
         vec![
             show(0, &[(1, 150, 10)]),
             region(1, 100, 24, 4, Some(9), &[2]).write(1),
             object(1, 2, 50, &dots()[..500], 4, &[], false),
             end(),
         ],
-        // Ny sida utan fönster.
+        // New page without a window.
         vec![
             display(720, 576, None),
             show(1, &[(2, 0, 0)]),
@@ -300,7 +300,7 @@ fn delade_delar_kommer_fran_den_andra_sidan() {
         region(0, 4, 2, 2, Some(0), &[7]).write(1),
         clut(2, 0, 2, true, &[RED, BLUE]),
         object(2, 7, 4, &[1, 2, 1, 2, 2, 1, 2, 1], 2, &[], false),
-        // Ett annat språk i samma ström.
+        // Another language in the same stream.
         composition(3, 5, 2, &[(0, 50, 50)]),
         object(3, 7, 4, &[3; 8], 2, &[], false),
     ];
@@ -323,13 +323,13 @@ fn en_tom_sida_tar_bort_texten_och_en_tappad_bild_visas_inte() {
     assert!(matches!(decoder.decode(&whole.concat(), Some(SECOND))[..], [Event::Page(_)]));
     let empty = composition(1, 5, 0, &[]);
     assert!(matches!(decoder.decode(&empty, Some(2 * SECOND))[..], [Event::Clear(t)] if t == 2 * SECOND));
-    // Mitt i strömmen: en sida som pekar på regioner vi aldrig har sett.
+    // In the middle of the stream: a page that points to regions we have never seen.
     let mut late = Dvb::new(Some((1, 1)));
     let normal = composition(1, 5, 0, &[(0, 0, 0)]);
     assert!(matches!(late.decode(&normal, Some(0))[..], [Event::Clear(0)]));
 }
 
-/// FFmpeg skriver PNG, som packar punkterna på samma sätt. Utan annan referens.
+/// FFmpeg writes PNG, which packs the pixels in the same way. Without another reference.
 #[test]
 fn hela_bilder_packade_som_png() {
     let (width, height) = (160usize, 90usize);

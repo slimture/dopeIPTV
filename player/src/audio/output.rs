@@ -1,6 +1,6 @@
-//! Utgången som spelaren använder. Den väljer ljudkort, byter när användaren vill,
-//! ger kortet så många kanaler som det har, och kommer tillbaka när ett kort som
-//! försvann finns igen. Går inget kort att använda är det tyst, men i takt.
+//! The output that the player uses. It chooses the audio device, switches when the user wants to,
+//! gives the device as many channels as it has, and comes back when a device that
+//! disappeared is there again. If no device can be used it is silent, but in pace.
 use super::mix::{self, Joint, Limiter, Settings};
 use super::mp2::Format;
 use super::passthrough::{Kind, Kinds, Line};
@@ -9,55 +9,55 @@ use super::{Card, Sink};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Ett ljudkort som går att välja.
+/// An audio device that can be chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
-    /// Det som ges till `Wishes::device`.
+    /// What is given to `Wishes::device`.
     pub id: String,
     pub name: String,
-    /// Noll när det inte är känt.
+    /// Zero when it is not known.
     pub channels: usize,
-    /// Det som används när inget är valt.
+    /// What is used when nothing is chosen.
     pub default: bool,
 }
 
-/// Alla ljudkort som datorn har, eller inget om systemet inte vill säga.
+/// All audio devices that the computer has, or none if the system will not say.
 pub fn devices() -> Vec<Device> {
     super::system::devices()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Channels {
-    /// Så många som kortet säger att det har.
+    /// As many as the device says it has.
     #[default]
     Auto,
     Stereo,
-    /// Flera kanaler även om kortet säger sig bara ha två.
+    /// Several channels even if the device says it only has two.
     Surround,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Wishes {
-    /// Tomt eller `default` är systemets val.
+    /// Empty or `default` is the system's choice.
     pub device: String,
     pub channels: Channels,
     pub loudness: bool,
     pub compression: Option<bool>,
-    /// Det som en förstärkare ska få orört, om utgången klarar det.
+    /// What an amplifier is to get untouched, if the output can handle it.
     pub passthrough: Kinds,
 }
 
 #[derive(Default)]
 struct Inner {
     wishes: Wishes,
-    /// Ökar när önskemålen ändras.
+    /// Increases when the wishes change.
     version: u64,
     trouble: Option<String>,
-    /// Den senast öppnade. En äldre kan leva kvar en stund, och ska inte synas.
+    /// The most recently opened. An older one can live on for a while, and must not be visible.
     latest: u64,
 }
 
-/// Styr en `Output` från en annan tråd.
+/// Controls an `Output` from another thread.
 #[derive(Default)]
 pub struct Control(Mutex<Inner>);
 
@@ -74,7 +74,7 @@ impl Control {
         self.lock().wishes.clone()
     }
 
-    /// Gäller genast, utan att det som spelas stannar.
+    /// Applies at once, without stopping what is playing.
     pub fn change(&self, change: impl FnOnce(&mut Wishes)) {
         let mut inner = self.lock();
         let before = inner.wishes.clone();
@@ -84,27 +84,27 @@ impl Control {
         }
     }
 
-    /// Varför det önskade kortet inte används just nu.
+    /// Why the wanted device is not in use right now.
     pub fn trouble(&self) -> Option<String> {
         self.lock().trouble.clone()
     }
 }
 
 const USUAL: &str = "default";
-/// Så länge väntar vi innan ett kort som inte gick provas igen, och som mest.
+/// We wait this long before a device that failed is tried again, and at most this long.
 const AGAIN: Duration = Duration::from_secs(2);
 const SELDOM: Duration = Duration::from_secs(60);
-/// Så länge får det sista höras när kortet byts.
+/// The last part may be heard for this long when the device is switched.
 const LAST: Duration = Duration::from_millis(700);
 
 struct Playing {
     sink: Box<dyn Sink>,
     device: String,
-    /// Så många kanaler kortet säger sig ha.
+    /// The device says it has this many channels.
     most: usize,
     since: Instant,
     format: Option<Format>,
-    /// Kortet är öppet för ljud som går orört fram, och `format` finns då inte.
+    /// The device is open for audio that is passed through untouched, and `format` is not set then.
     line: Option<Line>,
 }
 
@@ -123,28 +123,28 @@ pub struct Output {
     wishes: Wishes,
     version: u64,
     playing: Option<Playing>,
-    /// Det som kommer hit.
+    /// What arrives here.
     given: Option<Format>,
     paused: bool,
-    /// När något bättre än det som spelas ska provas, och väntan till nästa gång.
+    /// When something better than what is playing is to be tried, and the wait until the next time.
     again: Option<Instant>,
     wait: Duration,
     joint: Joint,
     limiter: Limiter,
-    /// Det som den valda utgången inte tog emot orört, och när det senast provades.
+    /// What the chosen output did not accept untouched, and when it was last tried.
     refused: Kinds,
     tried: Instant,
-    /// Nästa bit kommer efter tystnad.
+    /// The next piece comes after silence.
     fresh: bool,
 }
 
 impl Output {
-    /// Datorns ljudkort.
+    /// The computer's audio device.
     pub fn new(control: Arc<Control>) -> Self {
         Self::with(control, |device| Box::new(Card::new(device)))
     }
 
-    /// Med egna ljudkort, för tester.
+    /// With audio devices of our own, for tests.
     pub fn with(control: Arc<Control>, make: impl Fn(&str) -> Box<dyn Sink> + 'static) -> Self {
         let (wishes, version, number) = {
             let mut inner = control.lock();
@@ -169,7 +169,7 @@ impl Output {
         if self.wishes.device.is_empty() { USUAL } else { &self.wishes.device }
     }
 
-    /// Så många kanaler ska ljudet ha som mest till ett kort med så många.
+    /// The audio is to have at most this many channels for a device with that many.
     fn most(&self, has: usize) -> usize {
         match (self.wishes.channels, has) {
             (Channels::Stereo, _) => 2,
@@ -179,7 +179,7 @@ impl Output {
         }
     }
 
-    /// Öppnar ett kort för det som kommer hit, med färre kanaler om det krävs.
+    /// Opens a device for what arrives here, with fewer channels if necessary.
     fn open(&self, device: &str) -> Result<Playing, String> {
         let mut sink = (self.make)(device);
         let most = sink.channels();
@@ -205,7 +205,7 @@ impl Output {
         Ok(Playing { sink, device: device.into(), most, since: Instant::now(), format, line: None })
     }
 
-    /// Det önskade kortet, annars det vanliga, annars inget. `not` gick nyss sönder.
+    /// The wanted device, otherwise the usual one, otherwise none. `not` just broke.
     fn choose(&mut self, not: Option<(&str, String)>) {
         let wanted = self.wanted().to_owned();
         let mut errors: Vec<String> = not.iter().map(|n| n.1.clone()).collect();
@@ -228,13 +228,13 @@ impl Output {
             let given = self.given.map(|g| Format { channels: g.channels.min(2), ..g });
             let _ = given.map(|given| sink.configure(given));
             sink.pause(self.paused);
-            // Tomt namn: det är inget kort alls.
+            // Empty name: it is no device at all.
             Playing { sink, device: String::new(), most: 2, since: Instant::now(), format: given, line: None }
         });
         let fine = playing.device == wanted;
         let trouble = trouble.filter(|_| !fine).map(|error| match &*playing.device {
-            "" => format!("Ljudkortet: {error}"),
-            _ => format!("Den valda ljudutgången går inte att använda, det vanliga kortet spelar: {error}"),
+            "" => format!("Audio device: {error}"),
+            _ => format!("The chosen audio output can't be used, the default device plays: {error}"),
         });
         self.again = None;
         if !fine {
@@ -245,26 +245,26 @@ impl Output {
         self.silence();
     }
 
-    /// Det som kommer härnäst börjar från tystnad.
+    /// What comes next starts from silence.
     fn silence(&mut self) {
         self.joint.clear();
         self.fresh = true;
     }
 
-    /// Låter det gamla kortet sluta mjukt.
+    /// Lets the old device stop smoothly.
     fn fade(&mut self, old: &mut Playing) {
         if let Some(format) = old.format.filter(|_| !self.paused) {
-            let _ = old.sink.write(&self.joint.tail(format.rate)); // Är det redan borta gör det inget.
+            let _ = old.sink.write(&self.joint.tail(format.rate)); // If it is already gone that does not matter.
         }
     }
 
-    /// Prova det önskade kortet om en stund, och längre för varje gång.
+    /// Try the wanted device in a while, and longer each time.
     fn later(&mut self) {
         self.again = Some(Instant::now() + self.wait);
         self.wait = (2 * self.wait).min(SELDOM);
     }
 
-    /// Spelar klart och släpper det gamla kortet.
+    /// Finishes playing and releases the old device.
     fn finish(&self, mut old: Playing) {
         if self.paused {
             return;
@@ -275,7 +275,7 @@ impl Output {
         }
     }
 
-    /// Nya önskemål, eller dags att prova det önskade kortet igen.
+    /// New wishes, or time to try the wanted device again.
     fn follow(&mut self) {
         let (wishes, version) = {
             let inner = self.control.lock();
@@ -289,15 +289,15 @@ impl Output {
             }
             self.wishes = wishes;
             let Some(playing) = &self.playing else { return };
-            // Fler kanaler kommer som ett nytt format, men för många måste bort nu.
+            // More channels come as a new format, but too many must go now.
             if same && playing.format.is_none_or(|f| f.channels <= self.most(playing.most)) {
                 return;
             }
             self.wait = AGAIN;
             let Some(mut old) = self.playing.take() else { return };
             self.fade(&mut old);
-            // Ett annat kort öppnas först, så att uppehållet blir kort. Samma
-            // kort kan behöva bli ledigt.
+            // Another device is opened first, so that the interruption is short. The same
+            // device may need to be freed.
             if same {
                 self.finish(old);
                 self.choose(None);
@@ -308,7 +308,7 @@ impl Output {
         } else if self.again.is_some_and(|at| at <= Instant::now()) && !self.paused {
             self.again = None;
             let wanted = self.wanted().to_owned();
-            // Är det tyst duger det vanliga kortet också.
+            // If it is silent the usual device will do too.
             let silent = self.playing.as_ref().is_none_or(|p| p.device.is_empty());
             let found = self.open(&wanted).or_else(|e| if silent && wanted != USUAL { self.open(USUAL) } else { Err(e) });
             let Ok(new) = found else {
@@ -328,7 +328,7 @@ impl Output {
         }
     }
 
-    /// Kortet tog inte emot.
+    /// The device did not accept.
     fn lost(&mut self, error: String) {
         let Some(old) = self.playing.take() else { return };
         if old.since.elapsed() > SELDOM {
@@ -337,11 +337,11 @@ impl Output {
         self.choose(Some((&old.device, error)));
     }
 
-    /// Den valda utgången tar inte emot det orört.
+    /// The chosen output does not accept the untouched audio.
     fn refuse(&mut self, line: Line) {
         (self.refused, self.tried) = (self.refused.with(line.kind), Instant::now());
         if line.kind == Kind::Dts {
-            // Den som inte kan kärnan kan inte resten heller.
+            // One that cannot handle the core cannot handle the rest either.
             self.refused = self.refused.with(Kind::DtsHd);
         }
     }
@@ -364,8 +364,8 @@ impl Drop for Output {
 impl Sink for Output {
     fn configure(&mut self, format: Format) -> Result<(), String> {
         self.given = Some(format);
-        // Färre kanaler går bra i samma kort, så att det inte blir ett avbrott vid
-        // varje reklam i stereo.
+        // Fewer channels work fine in the same device, so that there is no interruption at
+        // every commercial in stereo.
         let enough = |p: &Playing| p.format.is_some_and(|f| f.rate == format.rate && f.channels >= format.channels.min(self.most(p.most)));
         if self.playing.as_ref().is_some_and(enough) {
             return Ok(());
@@ -392,9 +392,9 @@ impl Sink for Output {
         self.follow();
         let wanted = self.wanted().to_owned();
         if self.playing.as_ref().is_some_and(|p| p.device != wanted) {
-            return Err("den valda ljudutgången går inte att använda".into());
+            return Err("the chosen audio output can't be used".into());
         }
-        // Kortet måste bli ledigt först.
+        // The device must be freed first.
         if let Some(mut old) = self.playing.take() {
             self.fade(&mut old);
             self.finish(old);
@@ -418,7 +418,7 @@ impl Sink for Output {
     fn write_raw(&mut self, data: &[u8]) -> Result<(), String> {
         self.follow();
         let Some(Playing { sink, line: Some(line), .. }) = &mut self.playing else {
-            return Err("ljudutgången är bytt".into());
+            return Err("the audio output has been changed".into());
         };
         let line = *line;
         sink.write_raw(data).inspect_err(|error| {
@@ -445,11 +445,11 @@ impl Sink for Output {
     fn flush(&mut self) {
         self.silence();
         if self.tried.elapsed() > SELDOM {
-            self.refused = Kinds::default(); // Förstärkaren kan ha slagits på.
+            self.refused = Kinds::default(); // The amplifier may have been turned on.
         }
         if let Some(playing) = &mut self.playing {
             playing.sink.flush();
-            // En ny kanal: kortet kan ha bytts eller kopplats om.
+            // A new channel: the device may have been replaced or reconnected.
             playing.most = playing.sink.channels();
         }
     }
@@ -465,7 +465,7 @@ impl Sink for Output {
 
     fn settings(&mut self) -> Settings {
         let channels = self.channels();
-        // Tills den valda utgången är tillbaka går allt som vanligt ljud.
+        // Until the chosen output is back everything goes as ordinary audio.
         let there = self.playing.as_ref().is_some_and(|p| p.device == self.wanted());
         let passthrough = if there { self.wishes.passthrough.without(self.refused) } else { Kinds::default() };
         Settings { channels, loudness: self.wishes.loudness, compression: self.wishes.compression, passthrough }

@@ -1,4 +1,5 @@
-//! Picture parameter set (ITU-T H.265, 7.3.2.3) och hur bilden delas i rutor (6.5.1).
+//! Picture parameter set (ITU-T H.265, 7.3.2.3) and how the picture is divided into tiles
+//! (6.5.1).
 use super::bits::{Bits, Fault, Res};
 use crate::video::Raw;
 use super::sps::{ScalingList, Sps};
@@ -11,7 +12,7 @@ pub struct PpsRange {
     pub cross_component_prediction_enabled: bool,
     pub chroma_qp_offset_list_enabled: bool,
     pub diff_cu_chroma_qp_offset_depth: u8,
-    /// cb_qp_offset_list och cr_qp_offset_list.
+    /// cb_qp_offset_list and cr_qp_offset_list.
     pub chroma_qp_offset_list: Vec<(i8, i8)>,
     pub log2_sao_offset_scale_luma: u8,
     pub log2_sao_offset_scale_chroma: u8,
@@ -31,19 +32,19 @@ impl Default for PpsRange {
     }
 }
 
-/// Rutorna (tiles) och ordningen som träden avkodas i.
+/// The tiles and the order the CTUs are decoded in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tiles {
     pub uniform_spacing: bool,
-    /// colBd och rowBd: var varje kolumn och rad börjar, i träd, och sist
-    /// bildens bredd och höjd.
+    /// colBd and rowBd: where each column and row starts, in CTUs, and last the picture's width and
+    /// height.
     pub columns: Vec<u32>,
     pub rows: Vec<u32>,
     pub loop_filter_across: bool,
-    /// CtbAddrRsToTs och CtbAddrTsToRs.
+    /// CtbAddrRsToTs and CtbAddrTsToRs.
     pub rs_to_ts: Vec<u32>,
     pub ts_to_rs: Vec<u32>,
-    /// TileId för varje adress i rutordning.
+    /// TileId for each address in tile order.
     pub tile_id: Vec<u16>,
 }
 
@@ -78,14 +79,14 @@ impl Tiles {
     }
 }
 
-/// Gränserna för `count` lika stora delar av `size` (6-3 och 6-4).
+/// The boundaries of `count` equally large parts of `size` (6-3 and 6-4).
 fn uniform(count: u32, size: u32) -> Vec<u32> {
     (0..=count).map(|i| i * size / count).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pps {
-    /// NAL-enheten som den lästes ur, för kretsar som vill ha den så.
+    /// The NAL unit it was read from, for chips that want it that way.
     pub raw: Raw,
     pub id: u8,
     pub sps_id: u8,
@@ -94,7 +95,7 @@ pub struct Pps {
     pub num_extra_slice_header_bits: u8,
     pub sign_data_hiding_enabled: bool,
     pub cabac_init_present: bool,
-    /// num_ref_idx_l0_default_active_minus1 + 1 och samma för lista 1.
+    /// num_ref_idx_l0_default_active_minus1 + 1 and the same for list 1.
     pub num_ref_idx_default_active: [u8; 2],
     /// 26 + init_qp_minus26.
     pub init_qp: i8,
@@ -117,7 +118,7 @@ pub struct Pps {
     pub deblocking_filter_disabled: bool,
     pub beta_offset_div2: i8,
     pub tc_offset_div2: i8,
-    /// Listor som står här går före sekvensens.
+    /// Lists that are here take precedence over the sequence's.
     pub scaling_list: Option<Box<ScalingList>>,
     pub lists_modification_present: bool,
     /// Log2ParMrgLevel.
@@ -127,14 +128,14 @@ pub struct Pps {
 }
 
 impl Pps {
-    /// pps_pic_parameter_set_id och pps_seq_parameter_set_id, som går att
-    /// läsa utan sekvensen.
+    /// pps_pic_parameter_set_id and pps_seq_parameter_set_id, which can be read without the
+    /// sequence.
     pub fn ids(nal: &[u8]) -> Res<(u8, u8)> {
         let mut b = Bits::new(nal.get(2..).ok_or(Fault::End)?);
         Ok((b.ue_max(63, "pps_pic_parameter_set_id")? as u8, b.ue_max(15, "pps_seq_parameter_set_id")? as u8))
     }
 
-    /// Tolkar en hel NAL-enhet av typ 34, med sitt huvud, mot sin sekvens.
+    /// Parses a whole NAL unit of type 34, with its header, against its sequence.
     pub fn parse(nal: &[u8], sps: &Sps) -> Res<Self> {
         let mut bits = Bits::new(nal.get(2..).ok_or(Fault::End)?);
         let b = &mut bits;
@@ -176,7 +177,7 @@ impl Pps {
                 for (edges, (count, size)) in edges.iter_mut().zip([(columns, width), (rows, height)]) {
                     let mut at = 0;
                     for _ in 1..count {
-                        // Den sista får det som blir över, och det ska vara något.
+                        // The last one gets what is left over, and that must be something.
                         let most = (size - at).checked_sub(2).ok_or(Fault::Invalid("column_width_minus1"))?;
                         at += 1 + b.ue_max(most, "column_width_minus1")?;
                         edges.push(at);
@@ -226,7 +227,7 @@ impl Pps {
                 let most = |depth: u8| u32::from(depth.saturating_sub(10));
                 range.log2_sao_offset_scale_luma = b.ue_max(most(sps.bit_depth_luma), "log2_sao_offset_scale_luma")? as u8;
                 range.log2_sao_offset_scale_chroma = b.ue_max(most(sps.bit_depth_chroma), "log2_sao_offset_scale_chroma")? as u8;
-                // Bara för 4:4:4 (7.4.3.3.2).
+                // Only for 4:4:4 (7.4.3.3.2).
                 if sps.chroma_array_type() != 3 && range.cross_component_prediction_enabled {
                     return Err(Fault::Invalid("cross_component_prediction_enabled_flag"));
                 }
@@ -234,15 +235,15 @@ impl Pps {
                     return Err(Fault::Invalid("chroma_qp_offset_list_enabled_flag"));
                 }
             }
-            // Flera lager (F.7.3.2.3.4) och 3D går inte att hoppa över utan att tolkas.
+            // Multiple layers (F.7.3.2.3.4) and 3D cannot be skipped without being parsed.
             if flags & 0x60 != 0 {
-                return Err(Fault::Unsupported("tillägg för flera lager"));
+                return Err(Fault::Unsupported("extensions for several layers"));
             }
-            // Skärminnehåll (7.3.2.3.3): går bra så länge inget av det används.
+            // Screen content (7.3.2.3.3): fine as long as none of it is used.
             if flags & 0x10 != 0 {
                 let (curr_pic_ref, colour_transform) = (b.flag()?, b.flag()?);
                 if curr_pic_ref || colour_transform || b.flag()? {
-                    return Err(Fault::Unsupported("tillägget för skärminnehåll"));
+                    return Err(Fault::Unsupported("the extension for screen content"));
                 }
             }
         }
@@ -301,7 +302,7 @@ mod tests {
 
     #[test]
     fn jamna_rutor_delar_som_standarden() {
-        // (6-3): ( ( i + 1 ) * storlek ) / antal − ( i * storlek ) / antal.
+        // (6-3): ( ( i + 1 ) * size ) / count − ( i * size ) / count.
         assert_eq!(uniform(3, 10), [0, 3, 6, 10]);
         assert_eq!(uniform(4, 7), [0, 1, 3, 5, 7]);
         assert_eq!(uniform(1, 5), [0, 5]);

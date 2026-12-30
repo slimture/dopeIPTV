@@ -1,6 +1,6 @@
-"""Provar kopplingen med riktig Qt, utan skärm. Körs av tests/python.rs med två
-filmer: en röd i 720p och en blå i 576p. Båda är 4 sekunder och har ljud.
-Den röda har en svensk undertext. Den tredje filen har bara ljud: en ton på 1000 Hz."""
+"""Tests the binding with real Qt, without a screen. Run by tests/python.rs with two
+films: a red one in 720p and a blue one in 576p. Both are 4 seconds and have audio.
+The red one has a Swedish subtitle. The third film has only audio: a tone at 1000 Hz."""
 import ctypes
 import sys
 import tempfile
@@ -24,8 +24,8 @@ def main(red, blue, music):
     video.show()
 
     def play(seconds):
-        """Kör fönstret. Ger hur många bilder som kom medan ritningen väntade på processorn.
-        Mesa ritar i egna trådar, och Qt slår ihop det som ska ritas under tiden till en gång."""
+        """Runs the window. Returns how many pictures came while the drawing waited for the CPU.
+        Mesa draws in threads of its own, and Qt merges what should be drawn meanwhile into one time."""
         end, missed = time.monotonic() + seconds, 0
         while time.monotonic() < end:
             wall, own = time.monotonic(), time.thread_time()
@@ -47,7 +47,7 @@ def main(red, blue, music):
         print("ingen OpenGL i Qt här")
         return 77
     assert middle() == (0, 0, 0), middle()
-    # Egna bilder ovanpå, också innan något spelas: blågrön, och en halv röd över den.
+    # Pictures of our own on top, also before anything plays: cyan, and a half-transparent red over it.
     video.player.overlay(1, 300, 160, 40, 40, 160, bytes((200, 100, 0, 255)) * 1600)
     red_half = ctypes.create_string_buffer(bytes((0, 0, 128, 128)) * 1600)
     assert middle() == (0, 100, 200), middle()
@@ -70,7 +70,7 @@ def main(red, blue, music):
     for path, wanted in [(red, (254, 0, 0)), (blue, (0, 0, 254))] * 3:
         video.player.open(path)
         busy = play(0.5)
-        end = time.monotonic() + 5  # En lastad dator är långsam i gång.
+        end = time.monotonic() + 5  # A loaded computer is slow to get going.
         while not (right := all(abs(a - b) < 6 for a, b in zip(middle(), wanted))) and time.monotonic() < end:
             busy += play(0.1)
         assert right, (path, middle())
@@ -90,12 +90,12 @@ def main(red, blue, music):
     assert [getattr(info, n) for n in ("depth", "sampling", "transfer", "range")] == [8, 420, 1, 1], info.depth
     load, card = video.player.load, video.player.card_try
     assert (load.strain, load.on_card, load.skipped, card.state) == (0, 0, 0, dopeplayer.TRY_NONE)
-    # Filmen är MPEG-2, som inget kort avkodar hos oss. Då blir det inget prov.
+    # The film is MPEG-2, which no GPU decodes with us. Then there is no test.
     assert not video.player.try_card() and video.player.card_try.state == dopeplayer.TRY_UNSUPPORTED
     assert video.player.card_try.why and dopeplayer.TRY_NO_ANSWER == 8
     print(f"{shown} bilder på 2 s, {video.drawn - drawn} ritade, {after.dropped} för sena, {missed} kom medan ritningen väntade")
-    # Spelaren ska lämna alla i tid. Ritas färre, eller är någon tappad för att den aldrig
-    # ritades, ska det bero på att datorn var upptagen.
+    # The player should hand over all of them in time. If fewer are drawn, or any is dropped because it was
+    # never drawn, it must be because the computer was busy.
     assert 46 <= shown <= 54 and after.dropped <= busy + missed and video.drawn - drawn + missed >= 44
     try:
         video.player.open("http://hemlis@/")
@@ -115,7 +115,7 @@ def main(red, blue, music):
     play(0.2)
     assert letters() > 200
     player = video.player
-    # En egen undertext upptill, samtidigt som filmens, och sedan i annan stil.
+    # A subtitle of our own at the top, at the same time as that of the film, and then in another style.
     with tempfile.NamedTemporaryFile("w", suffix=".srt") as file:
         file.write("1\n00:00:00,000 --> 00:00:09,000\nMMMMMMMMMM\n")
         file.flush()
@@ -148,7 +148,7 @@ def main(red, blue, music):
     image = QImage.fromData(player.still())
     assert (image.width(), image.height()) == (1280, 720) and image.pixelColor(640, 300).red() > 250
     assert player.still() != player.still(text=False)
-    assert player.seek(1)  # Filmen är kort, och på en lastad dator hinner den ta slut.
+    assert player.seek(1)  # The film is short, and on a loaded computer it has time to end.
     play(0.2)
     assert player.step() and player.state.paused
     play(0.2)
@@ -168,13 +168,13 @@ def main(red, blue, music):
     assert player.choose(dopeplayer.TEXT, dopeplayer.OFF)
     play(0.2)
     assert letters() == 0
-    # Rött på 203 cd/m² som PQ i BT.2020, uträknat ur BT.2087 och BT.2100.
+    # Red at 203 cd/m² as PQ in BT.2020, computed from BT.2087 and BT.2100.
     assert video.player.media.hdr == 0 and abs(middle()[0] - 254) < 6, middle()
     video.painter.hdr(True)
     assert all(abs(a - b) < 6 for a, b in zip(middle(), (136, 83, 56))), middle()
     video.painter.hdr(False)
     assert abs(middle()[0] - 254) < 6, middle()
-    # Bara ljud: svart tills någon vill ha en figur av musiken, och stilla i paus.
+    # Only audio: black until someone wants a figure of the music, and still when paused.
     def lit():
         image = video.grabFramebuffer()
         return [(x, y) for y in range(0, 360, 4) for x in range(640) if max(image.pixelColor(x, y).getRgb()[:3]) > 60]
@@ -187,7 +187,7 @@ def main(red, blue, music):
         player.set("visualizer", name)
         before = video.drawn
         missed = play(0.8)
-        end = time.monotonic() + 5  # Också här kan ritningen få vänta på processorn.
+        end = time.monotonic() + 5  # Here too the drawing may have to wait for the CPU.
         while len(shown := lit()) <= 20 and missed and time.monotonic() < end:
             missed += play(0.1)
         print(f"{name}: {(video.drawn - before) / 0.8:.0f} ritningar i sekunden, {len(shown)} av 57600 punkter lyser")

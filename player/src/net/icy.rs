@@ -1,15 +1,15 @@
-//! Titlarna i webbradio. Servern lägger dem mitt i ljudet, med jämna mellanrum
-//! som den säger i `icy-metaint`: en byte med längden i 16-tal, och sedan texten.
+//! The titles in web radio. The server puts them in the middle of the audio, at regular intervals
+//! that it states in `icy-metaint`: one byte with the length in units of 16, and then the text.
 
 pub struct Icy {
     every: usize,
-    /// Så mycket ljud är det kvar till nästa text.
+    /// How much audio is left until the next text.
     sound: usize,
-    /// Texten som är på väg, och hur lång den blir.
+    /// The text on its way, and how long it will be.
     text: Vec<u8>,
     wanted: usize,
-    /// Det som kom efter en titel väntar tills titeln är hämtad, så att den
-    /// hamnar på rätt ställe i ljudet.
+    /// What came after a title waits until the title has been fetched, so that it
+    /// ends up in the right place in the audio.
     title: Option<String>,
     rest: Vec<u8>,
 }
@@ -19,12 +19,12 @@ impl Icy {
         Self { every, sound: every, text: Vec::new(), wanted: 0, title: None, rest: Vec::new() }
     }
 
-    /// En titel som gäller från det ljud som kommer nu.
+    /// A title that applies from the audio that comes now.
     pub fn title(&mut self) -> Option<String> {
         self.title.take()
     }
 
-    /// Det som redan har kommit, så mycket som får plats.
+    /// What has already arrived, as much as fits.
     pub fn waiting(&mut self, out: &mut [u8]) -> usize {
         let count = out.len().min(self.rest.len());
         out[..count].copy_from_slice(&self.rest[..count]);
@@ -32,7 +32,7 @@ impl Icy {
         count
     }
 
-    /// Lämnar bara ljudet kvar i `data`, fram till nästa titel, och säger hur mycket det är.
+    /// Leaves only the audio in `data`, up to the next title, and says how much it is.
     pub fn strip(&mut self, data: &mut [u8]) -> usize {
         let (mut from, mut to) = (0, 0);
         while from < data.len() {
@@ -67,7 +67,7 @@ impl Icy {
     }
 }
 
-/// `StreamTitle='Artist - Låt';StreamUrl='...';`. En apostrof kan ingå i titeln.
+/// `StreamTitle='Artist - Song';StreamUrl='...';`. An apostrophe can be part of the title.
 fn parse(data: &[u8]) -> Option<String> {
     let text = match std::str::from_utf8(data) {
         Ok(text) => text.into(),

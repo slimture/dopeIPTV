@@ -1,5 +1,5 @@
-//! Gränser: vad det värsta en ström kan hitta på får kosta i minne och
-//! tid.
+//! Limits: what the worst a stream can come up with may cost in memory and
+//! time.
 use crate::tools::{self, Random, kind, units};
 use crate::trasigt;
 use dopeplayer::demux::Packet;
@@ -8,8 +8,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::time::Instant;
 
-/// Räknar minnet som varje tråd har begärt, så att ett test ser sin
-/// egen topp fast andra tester kör samtidigt.
+/// Counts the memory each thread has requested, so that a test sees its
+/// own peak although other tests run at the same time.
 struct Counting;
 
 thread_local! {
@@ -51,8 +51,8 @@ static COUNTING: Counting = Counting;
 
 const MIB: usize = 1 << 20;
 
-/// Vad en körning kostade: mest minne utöver det som fanns före, antal
-/// bilder som kom ut, och byte per sekund.
+/// What a run cost: most memory beyond what was there before, number of
+/// pictures that came out, and bytes per second.
 #[derive(Debug, Clone, Copy)]
 struct Cost {
     peak: usize,
@@ -60,9 +60,9 @@ struct Cost {
     speed: f64,
 }
 
-/// Matar en ny avkodare, som avkodar i den här tråden, med `first` och
-/// sedan `total` byte som `fill` lägger i paket om `size` byte. Bilderna
-/// kastas genast.
+/// Feeds a new decoder, which decodes in this thread, with `first` and
+/// then `total` bytes that `fill` puts in packets of `size` bytes. The pictures
+/// are thrown away at once.
 fn feed(first: &[u8], total: usize, size: usize, mut fill: impl FnMut(&mut Vec<u8>)) -> Cost {
     let mut packet = Packet { data: Vec::with_capacity(2 * size + first.len()), ..Packet::default() };
     let before = NOW.with(Cell::get);
@@ -85,7 +85,7 @@ fn feed(first: &[u8], total: usize, size: usize, mut fill: impl FnMut(&mut Vec<u
     Cost { peak: PEAK.with(Cell::get) - before, frames, speed: fed as f64 / started.elapsed().as_secs_f64() }
 }
 
-/// Lägger strömmen i paketen om och om igen, `step` byte i taget.
+/// Puts the stream in the packets over and over, `step` bytes at a time.
 fn looped(stream: &[u8], step: usize) -> impl FnMut(&mut Vec<u8>) {
     let mut at = 0;
     move |data| {
@@ -103,7 +103,7 @@ fn det_varsta_en_strom_kan_gora() {
         eprintln!("{name}: {peak:.1} MiB som mest, {} bilder, {speed:.1} MiB/s", cost.frames);
         costs.push((name, cost));
     };
-    // En skiva ur en IDR-bild: typ 19.
+    // A slice from an IDR picture: type 19.
     let unit = [0, 0, 1, 19 << 1, 1];
     run("ingen startkod", feed(&[], 12 * MIB, 65536, |data| data.extend([0x55; 4096])));
     run("bara nollor", feed(&[], 12 * MIB, 65536, |data| data.extend([0; 4096])));
@@ -112,8 +112,8 @@ fn det_varsta_en_strom_kan_gora() {
     run("tomma enheter", feed(&[], 12 * MIB, 65536, |data| data.extend([0, 0, 1])));
     run("skräp", feed(&[], 12 * MIB, 65536, |data| data.extend([0, 0, 1, 0x42, 0x01, 0xff, 0x26, 0xff])));
 
-    // Samma skiva ur bildens mitt om och om igen: var och en blir en ny,
-    // halv bild.
+    // The same slice from the middle of the picture over and over: each one becomes a new
+    // half picture.
     let stream = tools::encode_as("testsrc2=size=320x240:rate=25", 2, &[], "slices=4:bframes=0", "hevc");
     let all = units(&stream);
     let first = all.iter().position(|unit| kind(unit) == 19 || kind(unit) == 20).expect("ingen IDR-bild");
@@ -122,7 +122,7 @@ fn det_varsta_en_strom_kan_gora() {
     let small = tools::stream([all[first + 1]]);
     run("skivor utan slut", feed(&start, 6 * MIB, 65536, |data| data.extend(&small)));
 
-    // En bild som är större än vi tar emot: fyra skivor om 6 MiB var.
+    // A picture that is larger than we accept: four slices of 6 MiB each.
     let mut huge = tools::stream(all[..first].iter().copied());
     for slice in &all[first..first + 4] {
         let mut padded = tools::stream([*slice]);
@@ -131,18 +131,18 @@ fn det_varsta_en_strom_kan_gora() {
     }
     run("en bild på 24 MiB", feed(&[], 72 * MIB, 65536, looped(&huge, 65536)));
 
-    // Parametrar om och om igen, och aldrig en bild.
+    // Parameters over and over, and never a picture.
     let parameters = tools::stream(all[..first].iter().copied().filter(|unit| (32..=34).contains(&kind(unit))));
     run("bara parametrar", feed(&[], 12 * MIB, 65536, looped(&parameters, usize::MAX)));
 
     let cost = |name: &str| costs.iter().find(|(n, _)| *n == name).unwrap().1;
-    // Gränserna nås: en enhet på 8 MiB, en bild på 16 MiB.
+    // The limits are reached: a unit of 8 MiB, a picture of 16 MiB.
     assert!(cost("en enhet utan slut").peak >= 8 * MIB && cost("en bild på 24 MiB").peak >= 16 * MIB);
     assert!(cost("skivor utan slut").frames > 5000 && cost("en bild på 24 MiB").frames == 3);
-    // Och längre än så här växer det aldrig.
+    // And it never grows further than this.
     let worst = costs.iter().map(|(_, cost)| cost.peak).max().unwrap();
     assert!(worst <= 80 * MIB, "{} MiB", worst / MIB);
-    // Inget får gå i stå. Måttet är grovt, för andra tester kör samtidigt.
+    // Nothing may get stuck. The measure is rough, since other tests run at the same time.
     for (name, cost) in &costs {
         assert!(cost.speed > 20_000.0, "{name}: {:.0} byte i sekunden", cost.speed);
     }
@@ -156,8 +156,8 @@ fn minnet_vaxer_inte_med_strommens_langd() {
     eprintln!("kort: {:.2} MiB och {} bilder, lång: {:.2} MiB och {} bilder", short.peak as f64 / MIB as f64, short.frames, long.peak as f64 / MIB as f64, long.frames);
     assert!(short.frames >= 60 && long.frames >= 900);
     assert!(long.peak <= short.peak + short.peak / 8, "{} och {}", short.peak, long.peak);
-    // Bilderna är på 115 kB: bildminnet, det som väntar på att användas
-    // igen och arbetsminnet ryms med god marginal.
+    // The pictures are 115 kB: the picture buffer, what is waiting to be
+    // reused and the working memory fit with a good margin.
     assert!(long.peak < 6 * MIB, "{} byte", long.peak);
 }
 
@@ -178,6 +178,6 @@ fn trasiga_strommar_haller_sig_inom_ramarna() {
     }
     eprintln!("150 trasiga strömmar: {:.2} MiB som mest, {frames} bilder", worst as f64 / MIB as f64);
     assert!(frames > 2000);
-    // De största bilderna är 128x128 med 16 bitar per punkt: 49 kB.
+    // The largest pictures are 128x128 with 16 bits per pixel: 49 kB.
     assert!(worst < 4 * MIB, "{worst} byte");
 }

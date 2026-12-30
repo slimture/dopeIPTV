@@ -1,17 +1,17 @@
-//! Snabb cosinustransform av typ IV. Både AAC:s filterbank och SBR:s
-//! frekvensband räknas om till den.
+//! Fast cosine transform of type IV. Both AAC's filterbank and SBR's
+//! frequency bands are converted to it.
 use std::f64::consts::PI;
 
-/// X[k] = skala * summa x[n] cos(pi/M (n + 1/2)(k + 1/2))
+/// X[k] = scale * sum x[n] cos(pi/M (n + 1/2)(k + 1/2))
 pub struct Dct4 {
     size: usize,
     twist: Vec<(f32, f32)>,
-    /// Vridningar för varje steg i FFT:n, efter varandra.
+    /// Rotations for each step of the FFT, one after another.
     turns: Vec<(f32, f32)>,
     scale: f32,
 }
 
-/// Arbetsminne, så att inget behöver skapas för varje block.
+/// Scratch memory, so that nothing needs to be created for each block.
 #[derive(Clone, Default)]
 pub struct Work([Vec<f32>; 4]);
 
@@ -44,7 +44,7 @@ impl Dct4 {
             re[n] = a * c - b * s;
             im[n] = a * s + b * c;
         }
-        // Stockhams FFT: varje steg skriver i ordning, så inget behöver kastas om.
+        // Stockham's FFT: every step writes in order, so nothing needs to be reordered.
         let (mut n, mut stride, mut turns) = (half, 1, &self.turns[..]);
         let (mut re, mut im, mut re2, mut im2) = (re, im, re2, im2);
         while n > 1 {

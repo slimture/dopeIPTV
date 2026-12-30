@@ -1,6 +1,6 @@
-//! Ytor som lämnas ut som DMA-BUF:ar, på låtsas. Minnet är vanliga filer i minnet (memfd), som
-//! Mesas llvmpipe tar in genom samma EGL-anrop som en DMA-BUF: den läser båda med mmap. Här
-//! låtsas vi bara vilket kort EGL ritar på, och när kortet är klart. Resten är riktiga Mesa.
+//! Mock surfaces exported as DMA-BUFs. The memory is ordinary files in memory (memfd), which
+//! Mesa's llvmpipe imports through the same EGL call as a DMA-BUF: it reads both with mmap. Here
+//! we only pretend which GPU EGL draws on, and when the GPU is done. The rest is real Mesa.
 use super::strom::Decoded;
 use super::ytor::{Fail, World};
 use dopeplayer::video::Card;
@@ -21,43 +21,43 @@ unsafe extern "C" {
     fn memfd_create(name: *const c_char, flags: u32) -> c_int;
 }
 
-/// Kortet som avkodar.
+/// The GPU that decodes.
 pub const NODE: &CStr = c"/dev/dri/prov-kort";
 
-/// Hur ytorna lämnas ut.
+/// How the surfaces are exported.
 #[derive(Debug, Clone, Copy)]
 pub struct Way {
-    /// Ljusstyrkan och färgerna i var sitt minne, eller i samma.
+    /// The luma and the chroma in separate memories, or in the same one.
     pub apart: bool,
-    /// Drivrutinen säger inte hur minnet ligger.
+    /// The driver does not say how the memory is laid out.
     pub silent: bool,
-    /// Den lämnar något som vi inte känner igen.
+    /// It delivers something that we do not recognize.
     pub odd: bool,
-    /// Som på ett riktigt kort: rutor i stället för rader, och uppgifter om packningen för sig.
+    /// As on a real GPU: tiles instead of rows, and metadata about the compression separately.
     pub tiled: bool,
 }
 
-/// En påhittad modifierare, med olika tal i båda halvorna.
+/// A made-up modifier, with different numbers in the two halves.
 const TILED: u64 = 0x0100_0000_dead_0004;
 const PACKING: (i32, i32) = (512, 128);
 
-/// Minnet bakom ytorna i en session.
+/// The memory behind the surfaces in a session.
 pub struct Yard {
     way: Way,
     pitch: usize,
     needs: Needs,
     files: Vec<Vec<File>>,
-    /// Bilderna som är utlämnade, så länge någon har dem.
+    /// The pictures that are handed out, as long as someone has them.
     shown: Mutex<Vec<Option<Weak<dyn Card>>>>,
 }
 
-/// Så många filer till våra ytor har programmet öppna.
+/// This many files to our surfaces the program has open.
 pub fn open_files() -> usize {
     let all = std::fs::read_dir("/proc/self/fd").unwrap();
     all.filter_map(|f| std::fs::read_link(f.ok()?.path()).ok()).filter(|to| to.to_string_lossy().contains("dope-yta")).count()
 }
 
-/// Platsen där det första planet börjar, så att noll inte duger av en slump.
+/// The place where the first plane starts, so that zero does not work by chance.
 const START: usize = 4096;
 
 impl Yard {
@@ -67,7 +67,7 @@ impl Yard {
         let luma = START + pitch * height as usize;
         let sizes = if way.apart { vec![luma, START + pitch * height as usize / 2] } else { vec![luma + pitch * height as usize / 2] };
         let file = |size: &usize| {
-            // SAFETY: ett namn med avslutande nolla, och filen är vår. 1 är MFD_CLOEXEC.
+            // SAFETY: a name with a terminating zero, and the file is ours. 1 is MFD_CLOEXEC.
             let file = unsafe { File::from_raw_fd(memfd_create(c"dope-yta".as_ptr(), 1)) };
             file.set_len(*size as u64).unwrap();
             file
@@ -75,7 +75,7 @@ impl Yard {
         Self { way, pitch, needs: *needs, files: (0..needs.surfaces).map(|_| sizes.iter().map(file).collect()).collect(), shown: Mutex::new((0..needs.surfaces).map(|_| None).collect()) }
     }
 
-    /// Ytan får en ny bild, och tills den är klar är det skräp på den.
+    /// The surface gets a new picture, and until that is done there is junk on it.
     pub fn begin(&self, surface: usize) -> Result<(), String> {
         if self.shown.lock().unwrap()[surface].as_ref().is_some_and(|card| card.strong_count() > 0) {
             return Err("ytan fick en ny bild medan den gamla var utlånad".into());
@@ -102,10 +102,10 @@ impl Yard {
         [luma, chroma]
     }
 
-    /// Det som `vaExportSurfaceHandle` ger, och hela vägen därifrån till bilden.
+    /// What `vaExportSurfaceHandle` gives, and all the way from there to the picture.
     pub fn lend(self: &Arc<Self>, world: &World, surface: usize, picture: &Decoded, (_, _, width, height): Visible) -> Result<Lend, Fault> {
         if world.fails(Fail::Export, world.exports.fetch_add(1, Ordering::Relaxed)).is_err() {
-            return Ok(Lend::Not("drivrutinen lämnar inte ut ytan"));
+            return Ok(Lend::Not("the driver does not hand out the surface"));
         }
         let deep = self.needs.depth > 8;
         let places = self.write(surface, picture);
@@ -124,7 +124,7 @@ impl Yard {
                 (layer.num_planes, layer.object[1], layer.offset[1], layer.pitch[1]) = (2, layer.object[0], PACKING.0 as u32, PACKING.1 as u32);
             }
         }
-        // SAFETY: filerna öppnades nyss för den som tar emot dem.
+        // SAFETY: the files were just opened for the one that receives them.
         Ok(match unsafe { Frame::take(&d, (width, height), deep) } {
             Err(why) => Lend::Not(why),
             Ok(frame) => {
@@ -143,24 +143,24 @@ impl Yard {
     }
 }
 
-/// Minnen som OpenGL läser ur just nu, en gång för varje bild.
+/// Memories that OpenGL is reading from right now, once for each picture.
 static READING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
-/// Vad som fattas eller går fel när OpenGL ska ta emot ytan.
+/// What is missing or goes wrong when OpenGL is to receive the surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refuse {
     Nothing,
-    /// Som med GLX: inget är i gång i EGL.
+    /// As with GLX: nothing is running in EGL.
     Glx,
     NoExtension,
     OtherCard,
     NoCard,
-    /// Bara det äldre sättet att göra en textur av bilden.
+    /// Only the older way to make a texture of the picture.
     OldWay,
-    /// Första eller andra planet går inte att öppna.
+    /// The first or second plane cannot be opened.
     Luma,
     Chroma,
-    /// Bilden öppnas, men blir ingen textur.
+    /// The picture opens, but does not become a texture.
     Texture,
 }
 
@@ -169,12 +169,12 @@ type Get = Box<dyn Fn(&CStr) -> *const c_void>;
 #[derive(Default)]
 struct Here {
     get: Option<Get>,
-    /// Vad varje stängsel väntar på, och hur många gånger det har frågats.
+    /// What each fence is waiting for, and how many times it has been asked.
     fences: HashMap<usize, (Vec<u64>, usize)>,
     current: Vec<u64>,
     created: usize,
     imported: usize,
-    /// Texturer som håller i en yta.
+    /// Textures that hold on to a surface.
     textures: Vec<u32>,
 }
 
@@ -184,7 +184,7 @@ thread_local! {
     static ERROR: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Så många plan har OpenGL tagit in.
+/// This many planes OpenGL has imported.
 pub fn imported() -> usize {
     HERE.with_borrow(|h| h.imported)
 }
@@ -196,7 +196,7 @@ pub fn refuse(what: Refuse) {
 macro_rules! real {
     ($name:literal, $out:ty, $($arg:expr => $kind:ty),*) => {{
         let at = HERE.with_borrow(|h| h.get.as_ref().unwrap()($name));
-        // SAFETY: Mesas egen funktion, med rätt typer.
+        // SAFETY: Mesa's own function, with the right types.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> $out>(at)($($arg),*) }
     }};
 }
@@ -216,7 +216,7 @@ extern "C" fn query(display: *mut c_void, what: i32) -> *const c_char {
 
 extern "C" fn attribute(_: *mut c_void, what: i32, out: *mut isize) -> u32 {
     assert_eq!(what, 0x322c);
-    // SAFETY: den som frågar äger platsen.
+    // SAFETY: the one that asks owns the place.
     unsafe { *out = DEVICE as isize };
     1
 }
@@ -234,9 +234,9 @@ extern "C" fn device_text(device: *mut c_void, what: i32) -> *const c_char {
 
 extern "C" fn create(display: *mut c_void, context: *mut c_void, target: u32, buffer: *mut c_void, list: *const i32) -> *mut c_void {
     assert!(context.is_null() && buffer.is_null() && target == 0x3270);
-    // SAFETY: listan slutar med EGL_NONE.
+    // SAFETY: the list ends with EGL_NONE.
     let pairs: HashMap<i32, i32> = (0..).map(|n| unsafe { (*list.add(2 * n), *list.add(2 * n)) }).take_while(|p| p.0 != 0x3038).enumerate()
-        // SAFETY: som ovan, och efter varje namn står ett värde.
+        // SAFETY: as above, and after each name there is a value.
         .map(|(n, (name, _))| (name, unsafe { *list.add(2 * n + 1) })).collect();
     assert_eq!(pairs[&0x30d2], 1, "punkterna får försvinna när bilden öppnas");
     assert_eq!(pairs.contains_key(&0x3443), pairs.contains_key(&0x3444));
@@ -245,16 +245,16 @@ extern "C" fn create(display: *mut c_void, context: *mut c_void, target: u32, bu
         h.created % 2 == 1
     });
     if (REFUSE.get(), first) == (Refuse::Luma, true) || (REFUSE.get(), first) == (Refuse::Chroma, false) {
-        // Nästa försök börjar om med det första planet.
+        // The next attempt starts over with the first plane.
         HERE.with_borrow_mut(|h| h.created = 0);
         abandon();
         return std::ptr::null_mut();
     }
-    // SAFETY: filen är öppen under anropet och lämnas orörd.
+    // SAFETY: the file is open during the call and is left untouched.
     let file = std::mem::ManuallyDrop::new(unsafe { File::from_raw_fd(pairs[&0x3272]) });
     assert!(file.as_raw_fd() >= 0);
     let name = file.metadata().unwrap().ino();
-    // Mesa får veta hur minnet ligger på riktigt, efter att vi har sett att allt kom fram.
+    // Mesa is told how the memory is really laid out, after we have seen that everything arrived.
     let mut own: Vec<i32> = pairs.iter().filter(|(name, _)| !(0x3275..=0x327a).contains(*name) && !(0x3443..=0x344a).contains(*name)).flat_map(|(a, b)| [*a, *b]).collect();
     if pairs.get(&0x3443).is_some_and(|&low| low != 0) {
         let halves = (TILED as i32, (TILED >> 32) as i32);
@@ -276,7 +276,7 @@ extern "C" fn create(display: *mut c_void, context: *mut c_void, target: u32, bu
     image
 }
 
-/// Bilden som var på väg in ritas aldrig.
+/// The picture that was on its way in is never drawn.
 fn abandon() {
     let current = HERE.with_borrow_mut(|h| std::mem::take(&mut h.current));
     done(&current);
@@ -316,12 +316,12 @@ extern "C" fn get_error() -> u32 {
 
 extern "C" fn get_string(what: u32, n: u32) -> *const c_char {
     let text = real!(c"glGetStringi", *const c_char, what => u32, n => u32);
-    // SAFETY: OpenGL:s egen text.
+    // SAFETY: OpenGL's own text.
     let new = !text.is_null() && unsafe { CStr::from_ptr(text) } == c"GL_EXT_EGL_image_storage";
     if new && REFUSE.get() == Refuse::OldWay { c"GL_EXT_borttaget".as_ptr() } else { text }
 }
 
-/// Så många gånger får någon fråga innan kortet är klart.
+/// This many times someone gets to ask before the GPU is done.
 const READY: usize = 3;
 
 extern "C" fn fence(_: u32, _: u32) -> *mut c_void {
@@ -346,7 +346,8 @@ extern "C" fn client_wait(fence: *mut c_void, _: u32, _: u64) -> u32 {
     })
 }
 
-/// Släpps det innan kortet är klart läses minnet för alltid, och det märks när någon skriver.
+/// If it is released before the GPU is done the memory is read forever, and that is noticed when
+/// someone writes.
 extern "C" fn delete_fence(fence: *mut c_void) {
     let (names, asked) = HERE.with_borrow_mut(|h| h.fences.remove(&(fence as usize)).expect("ett stängsel"));
     if asked >= READY {
@@ -354,7 +355,7 @@ extern "C" fn delete_fence(fence: *mut c_void) {
     }
 }
 
-/// OpenGL och EGL på låtsaskortet, ovanpå `get`.
+/// OpenGL and EGL on the mock GPU, on top of `get`.
 pub fn over(get: Get) -> impl Fn(&CStr) -> *const c_void {
     HERE.set(Here { get: Some(get), ..Here::default() });
     READING.lock().unwrap().clear();
@@ -377,7 +378,7 @@ pub fn over(get: Get) -> impl Fn(&CStr) -> *const c_void {
     }
 }
 
-/// Texturen som är vald håller i ytan tills den släpps.
+/// The texture that is selected holds on to the surface until it is released.
 fn holds() {
     let mut texture = 0;
     real!(c"glGetIntegerv", (), 0x8069 => u32, &mut texture => *mut i32);
@@ -385,18 +386,18 @@ fn holds() {
 }
 
 extern "C" fn delete_textures(count: i32, names: *const u32) {
-    // SAFETY: den som anropar har så många namn.
+    // SAFETY: the caller has that many names.
     let gone = unsafe { std::slice::from_raw_parts(names, count as usize) };
     HERE.with_borrow_mut(|h| h.textures.retain(|one| !gone.contains(one)));
     real!(c"glDeleteTextures", (), count => i32, names => *const u32);
 }
 
-/// Så många texturer håller i en yta.
+/// This many textures hold on to a surface.
 pub fn held() -> usize {
     HERE.with_borrow(|h| h.textures.len())
 }
 
-/// Läser OpenGL fortfarande ur något minne?
+/// Is OpenGL still reading from some memory?
 pub fn still_read() -> usize {
     READING.lock().unwrap().len()
 }

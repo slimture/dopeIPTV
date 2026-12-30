@@ -1,4 +1,4 @@
-//! Ritar figurerna av musiken, från `draw::figure`, på en yta som redan är svart.
+//! Draws the figures of the music, from `draw::figure`, on a surface that is already black.
 use super::{CLAMP, LINEAR, NEAREST, Renderer, TEXTURE, UNPACK, BYTE, columns};
 use crate::draw::figure::Figure;
 use crate::video::{Primaries, light};
@@ -10,7 +10,7 @@ in vec2 at;
 out vec4 color;
 uniform sampler2D plane0;
 uniform vec3 accent;
-// Sort, antal kolumner och hur hög en punkt på skärmen är.
+// Kind, number of columns and how tall a pixel on the screen is.
 uniform vec3 shape;
 uniform float wide;
 uniform mat3 gamut;
@@ -39,16 +39,16 @@ void main() {
 }";
 
 impl Renderer {
-    /// Ritas från nästa `draw`, men bara när där inte finns någon bild.
+    /// Drawn from the next `draw`, but only where there is no picture.
     pub fn set_figure(&mut self, figure: Option<Arc<Figure>>) {
         self.figure = figure;
     }
 
     pub(super) unsafe fn paint_figure(&mut self, figure: &Figure, width: i32, height: i32, turned: bool) {
-        // SAFETY: sammanhanget är aktivt, och texturen rymmer det som finns i figuren.
+        // SAFETY: the context is current, and the texture holds what is in the figure.
         unsafe {
             if self.figures == 0 {
-                // Görs först när någon vill ha den. Går det inte blir det svart.
+                // Not made until someone wants it. If it fails, it is black.
                 let Ok(program) = self.build(self.head, FRAGMENT) else { return };
                 self.figures = program;
                 (self.gl.gen_textures)(1, &mut self.figure_texture);

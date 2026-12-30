@@ -1,4 +1,4 @@
-//! AV1 på grafikkortet: hela vägen genom src/video/gpu, på låtsaskortet.
+//! AV1 on the GPU: all the way through src/video/gpu, on the mock GPU.
 use crate::common::{Seen, alone, play, same};
 use crate::gpu::{self, drivrutin::{Fail, Setup}};
 use crate::spelare::{MOVING, aomenc, bare, ivf_packets, raw, read, remux};
@@ -11,18 +11,18 @@ fn film(source: &str, format: &str, frames: usize, options: &[&str]) -> Vec<Pack
     ivf_packets(&aomenc(source, format, frames, options))
 }
 
-/// Dolda bilder, och bilder som visas igen.
+/// Hidden pictures, and pictures that are shown again.
 const HIDDEN: &[&str] = &["--lag-in-frames=25", "--auto-alt-ref=1", "--kf-max-dist=24"];
 
 #[derive(Default, Debug)]
 struct Kinds {
     hidden: usize,
     again: usize,
-    /// Nyckelbilder som avkodades dolda och visades senare.
+    /// Key frames that were decoded hidden and shown later.
     forward: usize,
     grain: usize,
     superres: usize,
-    /// Med CDEF:s högsta andra styrka, som skrivs på ett annat sätt.
+    /// With the highest secondary strength of CDEF, which is written in another way.
     strong: usize,
     tiles: usize,
     several: usize,
@@ -60,9 +60,9 @@ fn av1_pa_alla_sorters_kort() {
     gpu::all(Codec::Av1, &[], &packets, "vanlig ström");
 }
 
-/// Den första nyckelbilden, omskriven till en dold som visas senare: tre fält
-/// till i huvudet, och resten av bitarna flyttade. Hur lång den blir märks
-/// först när den avkodas.
+/// The first key frame, rewritten to a hidden one that is shown later: three more
+/// fields in the header, and the rest of the bits moved. How long it becomes is
+/// only noticed when it is decoded.
 fn hide(packet: &Packet) -> [Packet; 2] {
     let mut front = av1::Frontend::default();
     front.push(&packet.data, packet.pts);
@@ -73,7 +73,7 @@ fn hide(packet: &Packet) -> [Packet; 2] {
     let (head, tile) = (&key.data[from..key.tiles[0].0 as usize], &key.data[key.tiles[0].0 as usize..]);
     let bits: Vec<bool> = head.iter().flat_map(|byte| (0..8).map(move |i| byte << i & 128 != 0)).collect();
     // disable_cdf_update, allow_screen_content_tools, force_integer_mv,
-    // frame_size_override_flag och order_hint.
+    // frame_size_override_flag and order_hint.
     let tools = seq.seq_force_screen_content_tools == 2;
     let kept = 1 + usize::from(tools) + usize::from(h.allow_screen_content_tools && seq.seq_force_integer_mv == 2) + 1 + usize::from(seq.order_hint_bits);
     let mut new = vec![false, false, false, false, true, false];
@@ -96,8 +96,8 @@ fn hide(packet: &Packet) -> [Packet; 2] {
     panic!("bilden gick inte att skriva om");
 }
 
-/// En nyckelbild som visas först senare byter ut alla referenser. Programvaran
-/// ska kunna ta över också efter den.
+/// A key frame that is only shown later replaces all references. The software
+/// must be able to take over after it too.
 #[test]
 fn nyckelbilder_som_visas_senare() {
     let clean = film(MOVING, "yuv420p", 14, &["--lag-in-frames=10", "--kf-max-dist=9999"]);
@@ -145,7 +145,7 @@ fn sorters_strommar() {
     assert!(superres > 2 && tiles > 10 && several > 4 && strong > 0, "{superres} {tiles} {several} {strong}");
 }
 
-/// Ur en fil, där sekvenshuvudet kan stå bara i spårets beskrivning.
+/// From a file, where the sequence header can be only in the track description.
 #[test]
 fn ur_filer() {
     let stream = aomenc(MOVING, "yuv420p", 20, &["--kf-max-dist=10"]);
@@ -166,7 +166,7 @@ fn ur_filer() {
     }
 }
 
-/// Det som kortet inte klarar får programvaran.
+/// The software gets what the GPU cannot handle.
 #[test]
 fn andra_strommar_far_programvaran() {
     let cases: [(&str, &str, &[&str]); 5] = [
@@ -186,7 +186,7 @@ fn andra_strommar_far_programvaran() {
     }
 }
 
-/// Kortet försvinner, och tas i bruk igen vid nästa nyckelbild.
+/// The GPU disappears, and is taken into use again at the next key frame.
 #[test]
 fn kortet_kommer_tillbaka() {
     let packets = film(MOVING, "yuv420p", 60, &["--kf-max-dist=12", "--lag-in-frames=10"]);
@@ -197,8 +197,8 @@ fn kortet_kommer_tillbaka() {
     assert_eq!(routes.iter().map(|r| r.card.is_some()).collect::<Vec<_>>(), [true, false, true], "{routes:?}");
 }
 
-/// Paket som saknas: det som är helt är som i programvaran. Bitar som ändras
-/// märker inte kortet säkert, men inget får gå sönder av dem.
+/// Missing packets: what is whole is as in the software. The GPU does not reliably
+/// notice changed bits, but nothing may break because of them.
 #[test]
 fn trasiga_strommar_till_kortet() {
     let clean = film(MOVING, "yuv420p", 48, HIDDEN);
@@ -235,7 +235,7 @@ fn trasiga_strommar_till_kortet() {
     assert!(shown > 20 * 20, "bara {shown} bilder");
 }
 
-/// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+/// The same streams through Direct3D 11, on a mock Windows.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn ytor() {
@@ -261,8 +261,8 @@ fn ytor() {
     assert!(strong > 0);
 }
 
-/// Filmkorn och superres är inte kontrollerade mot något riktigt kort genom
-/// Direct3D eller VA-API, så de tar programvaran.
+/// Film grain and superres are not checked against any real GPU through
+/// Direct3D or VA-API, so they take the software.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn ytor_det_som_programvaran_tar() {
@@ -273,7 +273,7 @@ fn ytor_det_som_programvaran_tar() {
     }
 }
 
-/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+/// The same streams through MediaCodec, on a mock phone.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon() {

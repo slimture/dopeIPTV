@@ -1,6 +1,6 @@
-//! Mesas Vulkan i programvara, med låtsad videoavkodning ovanpå: varje bild
-//! blir ett mönster. Så provas minnet mellan en riktig Vulkan och en riktig
-//! OpenGL. Drivrutinen hör inte till repot: LAVAPIPE pekar ut libvulkan_lvp.so.
+//! Mesa's Vulkan in software, with mock video decoding on top: each picture
+//! becomes a pattern. This tests the memory between a real Vulkan and a real
+//! OpenGL. The driver does not belong to the repo: LAVAPIPE points out libvulkan_lvp.so.
 #![allow(non_snake_case)]
 use dopeplayer::video::gpu::vk::*;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -24,7 +24,7 @@ fn real() -> PFN_vkGetInstanceProcAddr {
     static REAL: OnceLock<PFN_vkGetInstanceProcAddr> = OnceLock::new();
     *REAL.get_or_init(|| {
         let path = CString::new(std::env::var("LAVAPIPE").expect("LAVAPIPE=libvulkan_lvp.so")).unwrap();
-        // SAFETY: drivrutinen är ett vanligt bibliotek, och funktionen har den typen.
+        // SAFETY: the driver is an ordinary library, and the function has that type.
         unsafe {
             let library = dlopen(path.as_ptr(), 2);
             assert!(!library.is_null(), "drivrutinen går inte att ladda");
@@ -41,9 +41,9 @@ macro_rules! call {
     }};
 }
 
-/// OpenGL:s UUID för kortet. Mesa skriver sin version i det, och en löst
-/// hämtad lavapipe kan vara en annan än systemets llvmpipe. Bara här får de
-/// räknas som samma.
+/// OpenGL's UUID for the GPU. Mesa writes its version in it, and a separately
+/// downloaded lavapipe can be another one than the system's llvmpipe. Only here may they
+/// count as the same.
 pub static DEVICE_ID: OnceLock<[u8; 16]> = OnceLock::new();
 
 unsafe extern "system" fn vkGetPhysicalDeviceProperties2(card: VkPhysicalDevice, out: *mut VkPhysicalDeviceProperties2) {
@@ -63,7 +63,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties2(card: VkPhysicalDevice,
     }
 }
 
-/// Mönstret i bild `n`: ljusstyrkan, och sedan färgerna om vartannat.
+/// The pattern in picture `n`: the luma, and then the chroma interleaved.
 pub fn pattern(n: u32, width: usize, height: usize) -> Vec<u8> {
     let luma = (0..width * height).map(|i| ((i % width) * 3 + (i / width) * 5 + n as usize * 7) as u8);
     let chroma = (0..width * height / 2).map(|i| ((i % width) * 2 + (i / width) * 11 + n as usize * 13) as u8);
@@ -171,7 +171,7 @@ unsafe extern "system" fn vkCreateBuffer(device: VkDevice, info: *const VkBuffer
     }
 }
 
-/// Vyerna är bara bildens eget namn.
+/// The views are just the picture's own name.
 unsafe extern "system" fn vkCreateImageView(_: VkDevice, info: *const VkImageViewCreateInfo, _: *const VkAllocationCallbacks, out: *mut VkImageView) -> VkResult {
     unsafe { *out = (*info).image };
     VK_SUCCESS
@@ -191,14 +191,14 @@ unsafe extern "system" fn no_memory(_: VkDevice, _: u64, count: *mut u32, _: *mu
 
 unsafe extern "system" fn quiet(_: VkCommandBuffer, _: *const c_void) {}
 
-/// "Avkodar": lägger nästa mönster i bilden.
+/// "Decodes": puts the next pattern in the picture.
 unsafe extern "system" fn vkCmdDecodeVideoKHR(commands: VkCommandBuffer, info: *const VkVideoDecodeInfoKHR) {
     unsafe {
         let device = DEVICE.load(Ordering::Relaxed);
         let target = &(*info).dstPictureResource;
         let (w, h) = (target.codedExtent.width, target.codedExtent.height);
         let data = pattern(PICTURES.fetch_add(1, Ordering::Relaxed), w as usize, h as usize);
-        // Bufferten finns kvar tills programmet är slut.
+        // The buffer remains until the program ends.
         let (mut buffer, mut memory, mut place) = (0, 0, std::ptr::null_mut());
         assert_eq!(vkCreateBuffer(device, &VkBufferCreateInfo { size: data.len() as u64, ..Default::default() }, null(), &mut buffer), VK_SUCCESS);
         let mut need = VkMemoryRequirements::default();
@@ -222,7 +222,7 @@ unsafe extern "system" fn vkCmdDecodeVideoKHR(commands: VkCommandBuffer, info: *
 macro_rules! ours {
     ($wanted:expr; $($name:ident: $kind:ident,)*) => {
         match $wanted {
-            // SAFETY: den som får funktionen vet vad den har för typ.
+            // SAFETY: the receiver of the function knows what type it has.
             $(stringify!($name) => return Some(unsafe { std::mem::transmute::<$kind, Function>($name) }),)*
             _ => {}
         }
@@ -245,7 +245,7 @@ pub unsafe extern "system" fn entry(instance: VkInstance, name: *const c_char) -
         vkCreateImageView: PFN_vkCreateImageView,
         vkCmdDecodeVideoKHR: PFN_vkCmdDecodeVideoKHR,
     }
-    // SAFETY: samma antal argument, och bara det som används har en typ.
+    // SAFETY: the same number of arguments, and only what is used has a type.
     unsafe {
         match wanted {
             "vkCreateVideoSessionKHR" | "vkCreateVideoSessionParametersKHR" => {

@@ -1,5 +1,5 @@
-//! Allt genom proxyn: varje sorts trafik, från Python, där servrarna räknar vem som
-//! ringer. De går att nå direkt, så en väg förbi hade både fungerat och synts.
+//! Everything through the proxy: every kind of traffic, from Python, where the servers count who calls.
+//! They can be reached directly, so a way around would both have worked and been seen.
 use super::common::{Temp, ffmpeg, library};
 use super::hls::{KEY, openssl};
 use super::rtmp::{How, Rtmp, USUAL, film};
@@ -12,16 +12,17 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-/// Det proxyn har gjort: portarna den ringt från, och de första raderna den fått.
+/// What the proxy has done: the ports it has called from, and the first lines it has received.
 #[derive(Default)]
 pub struct Log {
     pub ports: Mutex<Vec<u16>>,
     pub asked: Mutex<Vec<String>>,
-    /// Porten som nekas, och svaret då.
+    /// The port that is refused, and the response then.
     pub refused: Option<(u16, &'static str)>,
 }
 
-/// En proxy där alla namn är den här datorn. Resten går rakt igenom, så servrarna ser hela adressen.
+/// A proxy where all names are this computer. The rest goes straight through, so the servers see the
+/// whole address.
 pub fn proxy(log: Arc<Log>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -47,7 +48,7 @@ fn serve(mut client: TcpStream, log: &Log) -> Option<()> {
     let place = target.strip_prefix("http://").unwrap_or(target).split('/').next().unwrap();
     if let Some((_, answer)) = log.refused.filter(|(port, _)| place.ends_with(&format!(":{port}"))) {
         log.asked.lock().unwrap().push(first);
-        // Stängs den med något oläst bryter Windows, och då försvinner svaret.
+        // If it is closed with something unread Windows breaks the connection, and then the response is lost.
         let length = text.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map_or(0, |l| l.parse().unwrap());
         client.read_exact(&mut vec![0; length]).ok()?;
         client.write_all(answer.as_bytes()).ok()?;
@@ -71,7 +72,7 @@ fn serve(mut client: TcpStream, log: &Log) -> Option<()> {
     Some(())
 }
 
-/// Vägen i adressen, som är hel när frågan kom genom proxyn.
+/// The path in the address, which is complete when the request came through the proxy.
 pub fn path(r: &Request) -> &str {
     r.path.strip_prefix("http://").and_then(|p| p.find('/').map(|at| &p[at..])).unwrap_or(&r.path)
 }
@@ -102,7 +103,7 @@ def show(p, name, *address, sound=True, **more):
     assert not sound or any(t.kind == d.AUDIO for t in p.tracks), name
 p = player()
 show(p, "ts efter omdirigering", a + "/start.ts")
-# En undertext som ligger hos någon annan, bakom en omdirigering.
+# A subtitle that lies with someone else, behind a redirect.
 assert p.choose(d.TEXT, p.add_text(a + "/text.srt", "swe", "egen"))
 time.sleep(2)
 show(p, "hls", a + "/hls/alla.m3u8")
@@ -117,7 +118,7 @@ p.stop()
 assert p.record(out, a + "/hls/alla.m3u8")
 while p.recording.state < 3: time.sleep(0.01)
 assert p.recording.state == 3 and p.record_error is None, p.record_error
-# UDP går inte genom en proxy, och då inte alls. Inte heller en krypterad eller annan sorts proxy.
+# UDP does not go through a proxy, and then not at all. Nor does an encrypted or other kind of proxy.
 for address in ("udp://127.0.0.1:9", "rtp://127.0.0.1:9", "srt://127.0.0.1:9"):
     try: p.open(address); raise SystemExit(address)
     except OSError as e: assert "proxy" in str(e), e
@@ -128,7 +129,7 @@ p.close()
 print("klart")
 "#;
 
-// Ljudkortet null finns bara i ALSA, och på en Mac hade det hörts.
+// The null audio device exists only in ALSA, and on a Mac it would have been heard.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "spelar genom ALSA:s null")]
 fn inget_gar_forbi_proxyn() {
@@ -139,7 +140,7 @@ fn inget_gar_forbi_proxyn() {
     let (picture, sound) = (make(&[&["-map", "0:v"][..], &bits].concat()), make(&[&["-map", "0:a"][..], &bits].concat()));
     let (both, one, two) = (make(&["-f", "mpegts"]), make(&["-map", "0:v", "-f", "mpegts"]), make(&["-map", "0:a", "-f", "mpegts"]));
     let list = |more: &str, name: &str| format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n{more}#EXTINF:4,\n{name}\n#EXT-X-ENDLIST\n").into_bytes();
-    // Allt utom det första ligger hos den andra servern.
+    // Everything except the first is on the other server.
     let mut files = HashMap::from([
         ("/film.ts", both), ("/bild.mp4", picture.clone()), ("/ljud.mp4", sound), ("/film.mp4", picture),
         ("/hls/1.ts", openssl("-e", &format!("{:032x}", 0), &one)), ("/hls/2.ts", two), ("/hls/nyckel", KEY.to_vec()),
@@ -180,12 +181,12 @@ fn inget_gar_forbi_proxyn() {
     assert!(output.status.success() && text.contains("klart"), "{}\n{text}\n{:?}", text.trim_end().lines().last().unwrap_or("inget sagt"), log.asked.lock().unwrap());
 
     let ports = log.ports.lock().unwrap().clone();
-    // Den krypterade servern har egna förbindelser till `near`, så där räknas frågorna i stället.
+    // The encrypted server has its own connections to `near`, so there the requests are counted instead.
     let outside = |s: &Server| s.peers().iter().filter(|p| !ports.contains(p)).count();
     let whole = near.requests().iter().filter(|r| r.path.starts_with("http://")).count();
     println!("{} förbindelser genom proxyn, {} förbi: {} frågor nära, {} långt bort", ports.len(), outside(&far) + outside(&rtsp), near.requests().len(), far.requests().len());
     assert_eq!((outside(&far), outside(&rtsp)), (0, 0));
-    // Räkningen ser verkligen den som går förbi.
+    // The count really sees whoever goes around.
     drop(TcpStream::connect(("127.0.0.1", far.port)).unwrap());
     while outside(&far) == 0 {
         std::thread::yield_now();

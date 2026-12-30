@@ -1,5 +1,5 @@
-//! Mot en låtsad Wayland-server, som följer protokollets regler lika strängt som en riktig: det som
-//! där bryter förbindelsen hamnar i `wrong`. Biblioteket libwayland-client är det riktiga.
+//! Against a pretend Wayland server, which follows the rules of the protocol as strictly as a real one:
+//! what breaks the connection there ends up in `wrong`. The library libwayland-client is the real one.
 use super::*;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -20,15 +20,15 @@ mod app {
         load().is_ok()
     }
     pub unsafe fn connect(fd: c_int) -> Proxy {
-        // SAFETY: enligt ovan.
+        // SAFETY: according to the above.
         unsafe { wl_display_connect_to_fd(fd) }
     }
     pub unsafe fn disconnect(display: Proxy) {
-        // SAFETY: enligt ovan.
+        // SAFETY: according to the above.
         unsafe { wl_display_disconnect(display) }
     }
     pub unsafe fn dispatch(display: Proxy) -> c_int {
-        // SAFETY: enligt ovan.
+        // SAFETY: according to the above.
         unsafe { wl_display_dispatch(display) }
     }
 }
@@ -45,19 +45,19 @@ enum Thing {
     Description,
 }
 
-/// Vad servern kan, och hur den beter sig.
+/// What the server supports, and how it behaves.
 #[derive(Clone, Copy)]
 struct Setup {
     colors: bool,
     pq: bool,
     mastering: bool,
-    /// Säger nej till beskrivningar med uppgifter om skärm och ljus.
+    /// Says no to descriptions with values for screen and light.
     simple: bool,
-    /// Säger nej till alla egna beskrivningar.
+    /// Says no to all descriptions of our own.
     refuses: bool,
-    /// Svarar aldrig om beskrivningar.
+    /// Never answers about descriptions.
     silent: bool,
-    /// Skärmens vitt och ljusaste.
+    /// The screen's white and brightest.
     screen: (u32, u32),
 }
 
@@ -66,11 +66,11 @@ const HDR: Setup = Setup { colors: true, pq: true, mastering: true, simple: fals
 struct World {
     setup: Setup,
     things: HashMap<u32, Thing>,
-    /// Det som en beskrivning säger, och om den är klar. Skärmens egen är tom.
+    /// What a description says, and whether it is ready. The screen's own is empty.
     creators: HashMap<u32, Vec<(u32, Vec<u32>)>>,
     descriptions: HashMap<u32, (Vec<(u32, Vec<u32>)>, bool)>,
     pending: Option<Vec<(u32, Vec<u32>)>>,
-    /// Vad varje `commit` visade: ljusaste punkten, noll utan uppgift, eller inget för vanlig bild.
+    /// What each `commit` showed: the brightest pixel, zero without a value, or nothing for ordinary picture.
     commits: Vec<Option<u32>>,
     last: Option<Vec<(u32, Vec<u32>)>>,
     made: usize,
@@ -194,7 +194,7 @@ impl World {
         }
     }
 
-    /// Reglerna för `wp_image_description_creator_params_v1`.
+    /// The rules for `wp_image_description_creator_params_v1`.
     fn check(&mut self, said: &[(u32, Vec<u32>)]) {
         let get = |number| said.iter().find(|s| s.0 == number).map(|s| &s.1);
         let mut wrong = |what: &str| self.wrong.push(what.into());
@@ -217,7 +217,7 @@ impl World {
 }
 
 impl Server {
-    /// Servern, och programmets ände av förbindelsen.
+    /// The server, and the program's end of the connection.
     fn new(setup: Setup) -> (Self, UnixStream) {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let world = World {
@@ -242,7 +242,7 @@ impl Server {
         self.world.lock().unwrap()
     }
 
-    /// Fönstret flyttas till en annan skärm.
+    /// The window is moved to another screen.
     fn screen(&mut self, screen: (u32, u32)) {
         let mut world = self.world.lock().unwrap();
         world.setup.screen = screen;
@@ -251,7 +251,7 @@ impl Server {
     }
 }
 
-/// Programmet, med en yta och en egen tråd som läser förbindelsen, som Qt har.
+/// The program, with a surface and a thread of its own that reads the connection, which Qt has.
 struct Client {
     display: Proxy,
     surface: Proxy,
@@ -260,7 +260,7 @@ struct Client {
 }
 
 struct Moved(Proxy);
-// SAFETY: förbindelsen går att använda från flera trådar.
+// SAFETY: the connection can be used from several threads.
 unsafe impl Send for Moved {}
 
 impl Client {
@@ -270,7 +270,7 @@ impl Client {
             return None;
         }
         let (server, theirs) = Server::new(setup);
-        // SAFETY: anropen följer wayland.xml, och servern har `wl_compositor` som nummer 1.
+        // SAFETY: the requests follow wayland.xml, and the server has `wl_compositor` as number 1.
         unsafe {
             let display = app::connect(theirs.into_raw_fd());
             assert!(!display.is_null());
@@ -292,7 +292,7 @@ impl Client {
     }
 
     fn colors(&self) -> Colors {
-        // SAFETY: förbindelsen lever längre.
+        // SAFETY: the connection lives longer.
         let mut colors = unsafe { Colors::new(self.display) }.unwrap();
         colors.window(self.surface as usize);
         colors
@@ -306,7 +306,7 @@ impl Client {
         }
     }
 
-    /// En bild, som `Egl::swap` gör den. Ger det som servern visade.
+    /// A picture, the way `Egl::swap` does it. Returns what the server showed.
     fn swap(&self, colors: &mut Colors, light: Option<&Light>) -> Option<u32> {
         let before = self.server.world().commits.len();
         colors.show(null_mut(), light);
@@ -328,7 +328,7 @@ impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.server.out.shutdown(std::net::Shutdown::Both);
         self.reader.take().unwrap().join().unwrap();
-        // SAFETY: inget använder den längre.
+        // SAFETY: nothing uses it any longer.
         unsafe { app::disconnect(self.display) };
     }
 }
@@ -337,7 +337,7 @@ fn light(most: u32) -> Light {
     Light { most, average: 0, screen: None }
 }
 
-/// Frågar som filmen gör, tills svaret kommer. Inget av anropen får vänta.
+/// Asks the way the film does, until the answer comes. None of the calls may wait.
 fn settle(colors: &mut Colors, light: &Light) -> Answer {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
@@ -362,14 +362,14 @@ fn ytan_byter_till_hdr_och_tillbaka() {
     assert_eq!(client.server.world().made, 0, "ytan är orörd tills bilden är klar");
     assert_eq!(client.swap(&mut colors, Some(&light(1000))), Some(1000));
     assert_eq!(client.swap(&mut colors, Some(&light(1000))), Some(1000));
-    // En ljusare film, utan att ytan görs om.
+    // A brighter film, without the surface being recreated.
     assert_eq!(settle(&mut colors, &light(4000)), Answer::Yes);
     assert_eq!(client.swap(&mut colors, Some(&light(4000))), Some(4000));
     assert_eq!(client.server.world().made, 1);
     assert_eq!(client.swap(&mut colors, None), None);
     assert_eq!(settle(&mut colors, &light(4000)), Answer::Yes);
     assert_eq!(client.swap(&mut colors, Some(&light(4000))), Some(4000));
-    // Fönstret släpps, och ytan är som förut för den som tar över.
+    // The window is released, and the surface is as before for whoever takes over.
     drop(colors);
     client.sent(|w| !w.things.values().any(|t| [Thing::Color, Thing::Manager, Thing::Feedback, Thing::Description].contains(t)));
     let mut colors = client.colors();
@@ -447,7 +447,7 @@ fn filmens_uppgifter_skickas_om_servern_kan() {
         drop(colors);
         client.fine();
     }
-    // Det dunklaste som `Light` släpper igenom bryter inte mot protokollet.
+    // The dimmest that `Light` lets through does not violate the protocol.
     let Some(client) = Client::new(HDR) else { return };
     let mut colors = client.colors();
     let odd = Light { most: 100, average: 1, screen: Some(crate::demux::Mastering { brightest: 1_000_000, darkest: 10_000, ..screen }) };

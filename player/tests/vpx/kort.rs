@@ -1,4 +1,4 @@
-//! VP9 på grafikkortet: hela vägen genom src/video/gpu, på låtsaskortet.
+//! VP9 on the GPU: all the way through src/video/gpu, on the pretend GPU.
 use crate::common::{Seen, alone, play, same};
 use crate::gpu::{self, drivrutin::Setup};
 use crate::kodade::encode;
@@ -41,8 +41,8 @@ fn sorters_strommar() {
     }
 }
 
-/// Slumpade bilder med allt i huvudet: dolda bilder som visas senare, fristående
-/// bilder, nollställda sannolikheter, delar och referenser åt båda håll.
+/// Random pictures with everything in the header: hidden pictures that are shown later, independent
+/// pictures, reset probabilities, tiles and references in both directions.
 #[test]
 fn slumpade_strommar() {
     let kinds = [BASE, Kind { profile: 2, depth: 10, ..BASE }, Kind { resize: true, ..BASE }];
@@ -69,7 +69,7 @@ fn slumpade_strommar() {
     assert!(decoded > 500 && hidden > 50 && again > 20);
 }
 
-/// Det som kortet inte klarar får programvaran, från första bilden.
+/// What the GPU cannot handle goes to the software, from the first picture.
 #[test]
 fn andra_farger_far_programvaran() {
     for options in [&["-pix_fmt", "yuv444p"][..], &["-pix_fmt", "yuv420p12le"]] {
@@ -84,7 +84,7 @@ fn andra_farger_far_programvaran() {
     assert!(vp8.use_card(&Choice::Yes).is_some_and(|r| r.card.is_none()));
 }
 
-/// Kortet försvinner, och tas i bruk igen vid nästa nyckelbild.
+/// The GPU disappears, and is taken into use again at the next key frame.
 #[test]
 fn kortet_kommer_tillbaka() {
     let packets = film(MOVING, 60, HIDDEN);
@@ -96,8 +96,8 @@ fn kortet_kommer_tillbaka() {
     assert_eq!(kinds, [true, false, true], "{routes:?}");
 }
 
-/// Paket som saknas: det som är helt är som i programvaran. Bitar som ändras
-/// märker inte kortet säkert, men inget får gå sönder av dem.
+/// Packets that are missing: what is whole is as in the software. Bits that change are not surely
+/// noticed by the GPU, but nothing may break from them.
 #[test]
 fn trasiga_strommar() {
     let clean = film(MOVING, 48, HIDDEN);
@@ -124,7 +124,7 @@ fn trasiga_strommar() {
         let software = alone(Codec::Vp9, &[], &packets);
         let setups: Vec<_> = gpu::setups().into_iter().filter(|s| s.status).collect();
         gpu::either(Codec::Vp9, &packets, setups[round % setups.len()], &format!("omgång {round}"), |card, what| {
-            // Kortet väntar på en nyckelbild efter en förlust. Programvaran kan ta sig tillbaka förr.
+            // The GPU waits for a key frame after a loss. The software can recover sooner.
             let right: Vec<&Seen> = software.iter().filter(|s| !s.damaged).collect();
             for picture in card.iter().filter(|s| round % 2 == 0 && !s.damaged) {
                 assert!(right.contains(&picture), "{what}: en bild som programvaran inte har, {picture:?} mot {:?}", software.iter().filter(|s| s.time == picture.time).collect::<Vec<_>>());
@@ -135,7 +135,7 @@ fn trasiga_strommar() {
     assert!(shown > 40 * 20, "bara {shown} bilder");
 }
 
-/// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+/// The same streams through Direct3D 11, on a pretend Windows.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn ytor() {
@@ -169,7 +169,7 @@ fn ytor_slumpade_strommar() {
     assert!(decoded > 500);
 }
 
-/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+/// The same streams through MediaCodec, on a pretend phone.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon() {

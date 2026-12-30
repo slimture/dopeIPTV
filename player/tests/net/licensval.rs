@@ -1,5 +1,5 @@
-//! Reglerna runt frågan till licensservern: vem som får frågas, vägen dit, hur ofta, vad som
-//! följer med och hur många förbindelser det blir.
+//! The rules around the question to the license server: who may be asked, the way there, how often,
+//! what goes along and how many connections there are.
 use super::cenc::{KEY, KID, OTHER, turn};
 use super::common::{Temp, library};
 use super::genom::{self, Log};
@@ -17,13 +17,13 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const LOCKED: &str = "bilden är krypterad och nyckeln saknas";
+const LOCKED: &str = "the picture is encrypted and the key is missing";
 
 fn mode(license: Licensing) -> Options {
     Options { license, ..hasty() }
 }
 
-/// Strömmens egen adress står i DASH, och i HLS som `URI` i raden med nyckeln.
+/// The stream's own address is in DASH, and in HLS as `URI` in the line with the key.
 #[test]
 fn vem_som_far_fragas() {
     let film = FILM.clone();
@@ -33,7 +33,7 @@ fn vem_som_far_fragas() {
         ADDRESS => grant(r, s),
         "/dash" => respond(s, "200 OK", "", dash(&film, &from_list).as_bytes()),
         "/hls" => respond(s, "200 OK", "", hls(&film).replace("URI=\"x\"", &format!("URI=\"{from_list}\"")).as_bytes()),
-        // En rad för Kodi i själva strömmen är ingen vi lyder, i någon form av lista.
+        // A line for Kodi in the stream itself is nothing we obey, in any form of list.
         "/rad" => {
             let kodi = format!("#EXTM3U\n#KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey\n#KODIPROP:inputstream.adaptive.license_key={from_list}\n");
             respond(s, "200 OK", "", hls(&film).replacen("#EXTM3U\n", &kodi, 1).as_bytes())
@@ -47,7 +47,7 @@ fn vem_som_far_fragas() {
     let line = server.url(ADDRESS);
     let key = format!("{KID}:{KEY}");
     let mut before = (0, 0);
-    // Vad som är angivet, och om strömmens egen server och den angivna får frågan.
+    // What is given, and whether the stream's own server and the given one get the question.
     for (license, given, listed, wanted) in [
         (Licensing::Stream, "", true, Some(true)), (Licensing::Stream, &line[..], true, Some(false)), (Licensing::Stream, &key, true, None),
         (Licensing::Given, "", true, None), (Licensing::Given, &line, true, Some(false)), (Licensing::Given, &key, true, None),
@@ -63,7 +63,7 @@ fn vem_som_far_fragas() {
                 before = now;
                 let open = wanted.is_some() || given == key;
                 assert_eq!(got.error.as_deref(), Some(LOCKED).filter(|_| !open), "{name}");
-                // Det finns någon att fråga, men den får inte frågas. Med nyckeln angiven behövs ingen.
+                // There is someone to ask, but asking is not allowed. With the key given no one is needed.
                 let barred = !open && match license {
                     Licensing::Stream => false,
                     Licensing::Given => listed,
@@ -77,7 +77,7 @@ fn vem_som_far_fragas() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Hela vägen genom gränssnittet i C, för varje sak som läser en ström.
+/// All the way through the C interface, for each thing that reads a stream.
 const PYTHON: &str = r#"
 import sys, time
 sys.path.insert(0, sys.argv[1])
@@ -126,7 +126,7 @@ for mode, given, opens, asks in [("stream", "", True, True), ("given", "", False
     except (OSError, ValueError) as e: said.append(str(e))
     assert bool(picture) == opens, (mode, "bild", picture and len(picture))
     p.close()
-# En server som nekar: inget av det som sägs avslöjar något.
+# A server that refuses: nothing of what is said reveals anything.
 p = player("given", line.replace("/licens", "/nekar") + "|X-Konto=hemlis&Authorization=Bearer+hemlis")
 p.open(base + "/dash")
 for _ in range(400):
@@ -194,7 +194,7 @@ fn fragan_gar_genom_proxyn() {
         let film = film.clone();
         move |r, s| file(r, s, &film)
     });
-    // Krypterad, sedan vanlig hos en annan, och tillbaka till den krypterade.
+    // Encrypted, then ordinary on another server, and back to the encrypted one.
     let there = Arc::new(std::sync::OnceLock::<String>::new());
     let safe = Server::new({
         let there = there.clone();
@@ -206,7 +206,7 @@ fn fragan_gar_genom_proxyn() {
     there.set(format!("http://annan.invalid:{}/x", plain.port)).unwrap();
     let log = Arc::<Log>::default();
     let proxy = genom::proxy(log.clone());
-    // Namnen finns inte, så en väg förbi hade inte heller kommit fram.
+    // The names do not exist, so a way around would not have arrived either.
     let got = read(&stream.url("/f"), &format!("https://licens.invalid:{}/licens?hemlig=1", front.port), through(proxy, Some(&ca)));
     assert_eq!((&got.error, got.outcome), (&None, Some(Outcome::Granted)));
     assert!(got.data() == right.data());
@@ -261,10 +261,10 @@ fn bara_webben_och_med_tak() {
         let answer = to.clone();
         let server = serve(FILM.clone(), None, move |r, s| { question(r, s); respond(s, "302 X", &format!("Location: {answer}\r\n"), b"") });
         let got = read(&server.url("/dash"), "", hasty());
-        // Ett tomt mål är samma adress igen.
+        // An empty target is the same address again.
         assert_eq!((got.outcome, asked(&server)), (Some(Outcome::Wrong), if to.is_empty() { 11 } else { 1 }), "{to}");
         assert!(got.time < Duration::from_secs(2), "{to} {:?}", got.time);
-        // Samma adresser i strömmen, eller som angivna.
+        // The same addresses in the stream, or as given.
         if to.contains(':') && !to.starts_with("http") {
             let server = serve(FILM.clone(), Some(to.clone()), |_, _| panic!("ingen ska hit"));
             let got = read(&server.url("/dash"), "", hasty());
@@ -273,7 +273,8 @@ fn bara_webben_och_med_tak() {
         }
     }
     assert_eq!(elsewhere.connections(), 0);
-    // Runt i en ring, och varje steg strax under gränsen för ett svar: allt tillsammans får ändå ett slut.
+    // Around in a ring, and each step just below the limit for a response: all of it together still gets
+    // an end.
     let ring = serve(FILM.clone(), None, |r, s| {
         question(r, s);
         std::thread::sleep(Duration::from_millis(450));
@@ -282,7 +283,7 @@ fn bara_webben_och_med_tak() {
     let got = read(&ring.url("/dash"), "", hasty());
     println!("i en långsam ring: {:?} {} frågor {:?}", got.outcome, asked(&ring), got.time);
     assert!(matches!(got.outcome, Some(Outcome::Silent(_))) && asked(&ring) <= 7 && got.time < Duration::from_millis(3600), "{:?}", got.time);
-    // En byte i taget är inget svar.
+    // One byte at a time is no response.
     let drip = serve(FILM.clone(), None, |r, s| {
         question(r, s);
         (0..200).all(|n| {
@@ -294,7 +295,7 @@ fn bara_webben_och_med_tak() {
     assert!(matches!(got.outcome, Some(Outcome::Silent(_))) && asked(&drip) == 1 && got.time < Duration::from_secs(2), "{:?} {:?}", got.outcome, got.time);
 }
 
-/// Strömmen och licensen hos samma server, som skickar oss vidare och får oss tillbaka.
+/// The stream and the license on the same server, which sends us on and gets us back.
 #[test]
 fn inget_hemligt_foljer_med_en_kedja() {
     let film = FILM.clone();
@@ -315,7 +316,7 @@ fn inget_hemligt_foljer_med_en_kedja() {
     let named = |path: &str| server.url(path).replace("http://", "http://namn:losen@");
     let options = || Options { headers: vec![("Authorization".into(), "Bearer strom".into()), ("Cookie".into(), "strom=1".into())], ..hasty() };
     let line = |address: &str| format!("{address}|X-Konto=rad&Cookie=rad%3D1");
-    // Radens rubriker, inloggningen i radens adress, och strömmens egna.
+    // The headers of the line, the login in the address of the line, and the stream's own.
     for (address, given, options) in [
         (server.url("/f"), line(&server.url(ADDRESS)), options()),
         (server.url("/f"), line(&named(ADDRESS)), hasty()),
@@ -328,14 +329,14 @@ fn inget_hemligt_foljer_med_en_kedja() {
         let requests = server.requests().split_off(from.0);
         let secret = |head: &str| ["Authorization", "Cookie", "X-Konto"].iter().filter(|n| head.contains(&format!("\r\n{n}: "))).count();
         for r in requests.iter().filter(|r| r.head.starts_with("POST ")) {
-            // Till den egna servern, tills någon annan har fått bestämma vägen.
+            // To our own server, until someone else has been allowed to decide the way.
             let own = r.path == ADDRESS || r.path == "/steg";
             assert_eq!(secret(&r.head) > 0, own, "{}", r.head);
         }
         assert_eq!(requests.iter().filter(|r| r.head.starts_with("POST ")).count(), 4);
         let there = other.requests().split_off(from.1);
         assert!(there.len() == 1 && secret(&there[0].head) == 0, "{}", there[0].head);
-        // Och strömmen har kvar sitt efteråt.
+        // And the stream still has its own afterward.
         let after = requests.iter().rposition(|r| r.head.starts_with("POST ")).unwrap();
         let sent = |r: &Request| (r.head.contains("strom"), r.head.contains("Authorization"));
         assert!(requests.len() > after + 1 && requests[after + 1..].iter().all(|r| sent(r) == sent(&requests[0]) && !r.head.contains("rad")));
@@ -343,14 +344,13 @@ fn inget_hemligt_foljer_med_en_kedja() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// En film där varje bit har en egen nyckel, och servern nekar alla.
+/// A film where each fragment has a key of its own, and the server refuses all.
 #[test]
 fn manga_namn_som_nekas_ger_fa_fragor() {
     let name = |n: usize| format!("{:032x}", 0xabc0 + n);
     let film = (0..8).fold(FILM.clone(), |film, n| turn(&film, 1, n..n + 1, &name(n)));
-    // Nyckeln till ljudet är given, så filmen läses till slut.
-    // Tre frågor. Ett nej strax efter att filen har lagts på prövas en gång till, och en trasig
-    // server får tre försök första gången.
+    // The key to the sound is given, so the film is read to the end. Three questions. A no soon after the
+    // file has been hung up is tried once more, and a broken server gets three attempts the first time.
     for (status, most) in [("403 Nej", 6), ("500 Oj", 5), ("200 OK", 3)] {
         for path in ["/dash", "/hls", "/f", "/hel"] {
             let server = serve(film.clone(), None, move |r, s| { question(r, s); respond(s, status, "", b"") });
@@ -363,7 +363,8 @@ fn manga_namn_som_nekas_ger_fa_fragor() {
     }
 }
 
-/// Utan längd och fyra gånger fortare än verkligheten, som en kanal. Varje fråga får den från början.
+/// Without a length and four times faster than real time, like a channel. Each request gets it from the
+/// start.
 fn slowly(s: &mut TcpStream, data: &[u8]) -> bool {
     let _ = std::io::Write::write_all(s, b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n\r\n");
     let from = Instant::now();
@@ -371,8 +372,8 @@ fn slowly(s: &mut TcpStream, data: &[u8]) -> bool {
     false
 }
 
-/// Ligger licensen hos samma server som strömmen är strömmens förbindelse stängd innan frågan
-/// ställs, vad som än läser. Servern nekar en andra, och räknar.
+/// If the license is on the same server as the stream the stream's connection is closed before the
+/// question is asked, whatever is reading. The server refuses a second one, and counts.
 #[test]
 fn aldrig_tva_forbindelser_till_samma_server() {
     let film = turn(&FILM, 1, 3..6, OTHER);
@@ -418,8 +419,8 @@ fn aldrig_tva_forbindelser_till_samma_server() {
     println!("allt tog {:?}", begun.elapsed());
 }
 
-/// Bild och ljud från varsin adress har två förbindelser. Den som frågar stänger sin egen, så
-/// det blir aldrig en tredje.
+/// Picture and sound from separate addresses have two connections. The one that asks closes its own, so
+/// there is never a third.
 #[test]
 fn ett_par_har_hogst_tva() {
     let film = turn(&FILM, 1, 3..6, OTHER);

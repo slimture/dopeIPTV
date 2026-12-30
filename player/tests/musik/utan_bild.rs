@@ -1,4 +1,4 @@
-//! Bara ljudet ur en film eller kanal: ingen bild avkodas, och den hämtas inte i onödan.
+//! Only the sound from a film or channel: no picture is decoded, and it is not fetched needlessly.
 use crate::common::Temp;
 use crate::server::{Server, respond};
 use crate::verktyg::*;
@@ -14,7 +14,7 @@ fn film(name: &str, args: &[&str]) -> Vec<u8> {
     out.read()
 }
 
-/// Spelar utan bild, och ger så många sekunder ljud det blev.
+/// Plays without a picture, and returns how many seconds of sound there were.
 fn blind(input: Source) -> f64 {
     let playing = Playing::new();
     playing.player.show_video(false);

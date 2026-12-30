@@ -1,4 +1,4 @@
-//! Nätet mot servrar på den här datorn, snälla och elaka.
+//! The network against servers on this computer, kind and nasty.
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/cenc.rs"]
@@ -36,7 +36,7 @@ mod vard;
 use dopeplayer::net::{Chunk, Error, Feed, Options};
 use std::time::Duration;
 
-/// Korta tidsgränser, så att testerna går fort.
+/// Short time limits, so that the tests run fast.
 fn hasty() -> Options {
     Options {
         connect_timeout: Duration::from_secs(2),
@@ -46,7 +46,7 @@ fn hasty() -> Options {
     }
 }
 
-/// Allt som kommer, och vad som hände på vägen.
+/// Everything that comes, and what happened on the way.
 fn everything(feed: &mut Feed) -> Result<(Vec<u8>, Vec<Chunk>), Error> {
     let (mut data, mut events) = (Vec::new(), Vec::new());
     let mut part = vec![0; 64 << 10];
@@ -60,7 +60,7 @@ fn everything(feed: &mut Feed) -> Result<(Vec<u8>, Vec<Chunk>), Error> {
     }
 }
 
-/// Paket som ser ut som TS, alla olika.
+/// Packets that look like TS, all different.
 fn packets(count: usize) -> Vec<u8> {
     (0..count)
         .flat_map(|i| {

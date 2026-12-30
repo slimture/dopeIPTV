@@ -1,4 +1,4 @@
-//! Börjar koppla upp utan att vänta, vilket standardbiblioteket inte kan.
+//! Starts connecting without waiting, which the standard library cannot do.
 use std::ffi::{c_int, c_void};
 use std::io::{Error, ErrorKind};
 use std::net::{SocketAddr, TcpStream};
@@ -23,7 +23,7 @@ struct V6 {
     scope: u32,
 }
 
-/// Linux och Android.
+/// Linux and Android.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod system {
     use super::{Error, STREAM, TcpStream, c_int, c_void};
@@ -44,7 +44,7 @@ mod system {
     }
 
     pub fn open(family: u16) -> std::io::Result<TcpStream> {
-        // SAFETY: skapar en ny fd, som ägs av `TcpStream` direkt efteråt.
+        // SAFETY: creates a new fd, which is owned by `TcpStream` directly afterwards.
         unsafe {
             let fd = socket(family.into(), STREAM | NONBLOCK | CLOEXEC, 0);
             if fd < 0 { Err(Error::last_os_error()) } else { Ok(TcpStream::from(OwnedFd::from_raw_fd(fd))) }
@@ -52,14 +52,14 @@ mod system {
     }
 
     /// # Safety
-    /// `address` är en giltig adress som är `length` lång.
+    /// `address` is a valid address that is `length` long.
     pub unsafe fn begin(stream: &TcpStream, address: *const c_void, length: usize) -> std::io::Result<()> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as above.
         if unsafe { connect(stream.as_raw_fd(), address, length as u32) } < 0 { Err(Error::last_os_error()) } else { Ok(()) }
     }
 }
 
-/// macOS, iOS och tvOS. Bara kompilerat, inte provat.
+/// macOS, iOS and tvOS. Only compiled, not tested.
 #[cfg(target_vendor = "apple")]
 mod system {
     use super::{Error, STREAM, TcpStream, c_int, c_void};
@@ -77,16 +77,16 @@ mod system {
     const SET_FD: c_int = 2;
     const CLOEXEC: c_int = 1;
     const SOCKET: c_int = 0xffff;
-    /// Utan den fälls hela programmet när andra sidan har stängt.
+    /// Without it the whole program is killed when the other side has closed.
     const NO_SIGPIPE: c_int = 0x1022;
 
-    /// Här är första byten längden och nästa familjen.
+    /// Here the first byte is the length and the next one the family.
     pub const fn head(family: u16, length: usize) -> u16 {
         u16::from_ne_bytes([length as u8, family as u8])
     }
 
     pub fn open(family: u16) -> std::io::Result<TcpStream> {
-        // SAFETY: skapar en ny fd, som ägs av `TcpStream` direkt efteråt.
+        // SAFETY: creates a new fd, which is owned by `TcpStream` directly afterwards.
         unsafe {
             let fd = socket(family.into(), STREAM, 0);
             if fd < 0 {
@@ -103,9 +103,9 @@ mod system {
     }
 
     /// # Safety
-    /// `address` är en giltig adress som är `length` lång.
+    /// `address` is a valid address that is `length` long.
     pub unsafe fn begin(stream: &TcpStream, address: *const c_void, length: usize) -> std::io::Result<()> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as above.
         if unsafe { connect(stream.as_raw_fd(), address, length as u32) } < 0 { Err(Error::last_os_error()) } else { Ok(()) }
     }
 }
@@ -125,7 +125,7 @@ mod system {
     }
 
     pub const INET6: u16 = 23;
-    /// WSAEWOULDBLOCK, som Windows säger när det är på väg.
+    /// WSAEWOULDBLOCK, which Windows says when it is on its way.
     pub const IN_PROGRESS: c_int = 10035;
     const TCP: c_int = 6;
     const OVERLAPPED: u32 = 1;
@@ -136,18 +136,18 @@ mod system {
     }
 
     fn last() -> Error {
-        // SAFETY: läser bara trådens senaste fel.
+        // SAFETY: only reads the latest error of the thread.
         Error::from_raw_os_error(unsafe { WSAGetLastError() })
     }
 
     pub fn open(family: u16) -> std::io::Result<TcpStream> {
         static STARTED: Once = Once::new();
-        // Får göras flera gånger, så det krockar inte med standardbiblioteket.
-        // SAFETY: WSADATA är cirka 400 bytes.
+        // May be done several times, so it does not clash with the standard library.
+        // SAFETY: WSADATA is about 400 bytes.
         STARTED.call_once(|| unsafe {
             WSAStartup(0x202, [0u64; 64].as_mut_ptr().cast());
         });
-        // SAFETY: skapar en ny förbindelse, som ägs av `TcpStream` direkt efteråt.
+        // SAFETY: creates a new connection, which is owned by `TcpStream` directly afterwards.
         let stream = unsafe {
             let socket = WSASocketW(family.into(), STREAM, TCP, std::ptr::null(), 0, OVERLAPPED | NO_INHERIT);
             if socket == usize::MAX {
@@ -160,14 +160,14 @@ mod system {
     }
 
     /// # Safety
-    /// `address` är en giltig adress som är `length` lång.
+    /// `address` is a valid address that is `length` long.
     pub unsafe fn begin(stream: &TcpStream, address: *const c_void, length: usize) -> std::io::Result<()> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as above.
         if unsafe { connect(stream.as_raw_socket() as usize, address, length as c_int) } != 0 { Err(last()) } else { Ok(()) }
     }
 }
 
-/// När den är redo att skriva till är det klart, eller misslyckat.
+/// When it is ready to be written to, it is done, or has failed.
 pub fn start(address: SocketAddr) -> std::io::Result<TcpStream> {
     use system::{INET6, begin, head, open};
     let port = address.port().to_be_bytes();
@@ -175,14 +175,14 @@ pub fn start(address: SocketAddr) -> std::io::Result<TcpStream> {
         SocketAddr::V4(a) => {
             let stream = open(INET)?;
             let raw = V4 { head: head(INET, size_of::<V4>()), port, address: a.ip().octets(), zero: [0; 8] };
-            // SAFETY: V4 är uppbyggd som sockaddr_in och gäller under anropet.
+            // SAFETY: V4 is laid out as sockaddr_in and is valid during the call.
             let result = unsafe { begin(&stream, (&raw const raw).cast(), size_of::<V4>()) };
             (stream, result)
         }
         SocketAddr::V6(a) => {
             let stream = open(INET6)?;
             let raw = V6 { head: head(INET6, size_of::<V6>()), port, flow: 0, address: a.ip().octets(), scope: a.scope_id() };
-            // SAFETY: V6 är uppbyggd som sockaddr_in6 och gäller under anropet.
+            // SAFETY: V6 is laid out as sockaddr_in6 and is valid during the call.
             let result = unsafe { begin(&stream, (&raw const raw).cast(), size_of::<V6>()) };
             (stream, result)
         }

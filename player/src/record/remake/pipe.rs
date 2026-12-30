@@ -1,6 +1,6 @@
-//! Två trådar gör om bilden: en avkodar och gör halvbilder till hela, och en gör dem i
-//! ordning och kodar. Mellan alla steg får bara några få bilder vänta, så den som är
-//! långsammast bestämmer takten och minnet växer inte.
+//! Two threads transcode the picture: one decodes and turns fields into frames, and one gets them
+//! ready and encodes. Between all steps only a few pictures may wait, so the slowest
+//! one sets the pace and memory does not grow.
 use super::pace::{LAST, Pace};
 use super::text::Painter;
 use super::{Link, Wishes, bitrate};
@@ -19,23 +19,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så mycket får vänta på varje steg: paket, bilder före kodaren och färdiga efter.
+/// This much may wait for each step: packets, pictures before the encoder and finished ones after.
 const COMING: usize = 8;
 const SHOTS: usize = 3;
 const MADE: usize = 8;
-/// Så många texter får vänta på en bild.
+/// This many texts may wait for a picture.
 const TEXTS: usize = 10_000;
-/// Så många bilder räcker för att veta hur tätt de kommer.
+/// This many pictures are enough to know how closely they come.
 const LOOK: usize = 9;
-/// Så ofta ser den som väntar efter om allt är avbrutet.
+/// Whoever waits checks this often whether everything is aborted.
 const TICK: Duration = Duration::from_millis(20);
-/// Har ett paket i en sändning väntat så här länge hoppas allt över, till en nyckelbild
-/// som har väntat kortare än så här.
+/// If a packet in a broadcast has waited this long everything is skipped, up to a key frame
+/// that has waited less than this.
 const STALE: Duration = Duration::from_secs(4);
 const FRESH: Duration = Duration::from_secs(1);
-/// Är hålet större än så här, i 90 kHz, fylls det inte.
+/// If the gap is larger than this, in 90 kHz, it is not filled.
 const HOLE: i64 = 60 * SECOND;
-/// Så länge får trådarna på sig att sluta innan vi går vidare utan dem.
+/// The threads get this long to stop before we move on without them.
 const LEAVE: Duration = Duration::from_millis(100);
 
 struct Ready {
@@ -46,13 +46,13 @@ struct Ready {
 #[derive(Default)]
 struct State {
     coming: VecDeque<Unit>,
-    /// Det kommer inte fler paket, bilder eller färdiga.
+    /// No more packets, pictures or finished ones come.
     ends: [bool; 3],
     shots: VecDeque<Ready>,
     texts: Vec<Event>,
     made: VecDeque<Unit>,
     level: usize,
-    /// Allt fram till en nyckelbild hoppades över.
+    /// Everything up to a key frame was skipped.
     leapt: bool,
     skipped: u64,
     notes: Vec<String>,
@@ -67,7 +67,7 @@ struct Shared {
     gone: AtomicBool,
 }
 
-/// Allt är avbrutet.
+/// Everything is aborted.
 struct Stopped;
 
 impl Shared {
@@ -75,7 +75,7 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Väntar tills `ready` ger något.
+    /// Waits until `ready` returns something.
     fn wait<T>(&self, link: &Link, mut ready: impl FnMut(&mut State) -> Option<T>) -> Result<T, Stopped> {
         let mut state = self.lock();
         loop {
@@ -96,7 +96,7 @@ impl Shared {
     }
 }
 
-/// Säger till när en tråd är borta, även om den gick sönder.
+/// Tells when a thread is gone, even if it broke.
 struct Alive(Arc<Shared>, Link);
 
 impl Drop for Alive {
@@ -133,8 +133,8 @@ impl Pipe {
         Self { shared, link }
     }
 
-    /// Lämnar ett paket. Är det fullt väntar den, och tar under tiden hand om det
-    /// som blir klart: annars väntar alla på varandra.
+    /// Hands over a packet. If it is full it waits, and meanwhile takes care of what
+    /// gets finished: otherwise everyone waits for each other.
     pub fn push(&self, unit: Unit, made: &mut VecDeque<Unit>) {
         let mut unit = Some(unit);
         let _ = self.shared.wait(&self.link, |state| {
@@ -162,13 +162,13 @@ impl Pipe {
         }
     }
 
-    /// Det kommer inget mer.
+    /// Nothing more comes.
     pub fn end(&self) {
         self.shared.lock().ends[0] = true;
         self.shared.changed.notify_all();
     }
 
-    /// Väntar på mer efter `end`. Falskt när allt är framme, eller avbrutet.
+    /// Waits for more after `end`. False when everything has arrived, or is aborted.
     pub fn more(&self, made: &mut VecDeque<Unit>) -> bool {
         let more = self.shared.wait(&self.link, |state| {
             made.extend(state.made.drain(..));
@@ -177,7 +177,7 @@ impl Pipe {
         more.unwrap_or(false)
     }
 
-    /// Väntar inget paket på att bli avkodat?
+    /// Is no packet waiting to be decoded?
     pub fn is_idle(&self) -> bool {
         self.shared.lock().coming.is_empty()
     }
@@ -186,7 +186,7 @@ impl Pipe {
         self.shared.lock().failed
     }
 
-    /// Bilder som har hoppats över sedan sist, och det som är värt att berätta.
+    /// Pictures that have been skipped since last time, and what is worth telling.
     pub fn news(&self) -> (u64, Vec<String>) {
         let mut state = self.shared.lock();
         (std::mem::take(&mut state.skipped), std::mem::take(&mut state.notes))
@@ -205,25 +205,25 @@ impl Drop for Pipe {
     }
 }
 
-/// Låter det som spelas gå före. Trådarna som startas härifrån ärver det i Linux.
+/// Lets what is playing go first. The threads started from here inherit it in Linux.
 fn yield_to_others() {
     if !cfg!(windows) {
         crate::video::effort::give_way();
     }
 }
 
-/// Avkodaren, och det som är inne i den.
+/// The decoder, and what is inside it.
 struct Decoding {
     track: Arc<Track>,
     decoder: Decoder,
     spare: Spare,
-    /// När paketen kom, efter deras tider, och den senaste bilden ut.
+    /// When the packets came, by their times, and the latest picture out.
     arrived: BTreeMap<i64, Option<Instant>>,
     last: i64,
     fields: Fields,
-    /// Hoppades något över måste avkodaren börja om på en nyckelbild.
+    /// If something was skipped the decoder has to start over at a key frame.
     lost: bool,
-    /// Vi är för sent ute, och väntar på en nyckelbild som är ny.
+    /// We are too late, and wait for a key frame that is new.
     stale: bool,
 }
 
@@ -238,11 +238,11 @@ fn decode(shared: &Shared, link: &Link, threads: usize, card: &Choice, live: boo
             if let Some(old) = &mut now {
                 old.finish(shared, link)?;
             }
-            // Parametrarna ligger i bilderna i de här formaten.
+            // The parameters are in the pictures in these formats.
             let private = if matches!(track.codec, Codec::H264 | Codec::Hevc | Codec::Mpeg2Video) { &[][..] } else { &track.private };
             now = Decoder::with_threads(track.codec, private, threads).map(|mut decoder| {
                 decoder.describe(track.colour);
-                // Utan valet är det programvaran, och det behöver inte sägas.
+                // Without the choice it is software, and that does not need to be said.
                 if *card != Choice::No && let Some(route) = decoder.use_card(card) {
                     shared.lock().notes.push(route.to_string());
                 }
@@ -265,21 +265,21 @@ fn decode(shared: &Shared, link: &Link, threads: usize, card: &Choice, live: boo
 }
 
 impl Decoding {
-    /// Berättar vem som avkodar, varje gång det ändras.
+    /// Tells who decodes, every time it changes.
     fn tell(&mut self, card: &Choice, shared: &Shared) {
         if *card != Choice::No && let Some(route) = self.decoder.news() {
             shared.lock().notes.push(route.to_string());
         }
     }
 
-    /// Är det för sent? Då är det bättre att hoppa fram än att visa allt.
+    /// Is it too late? Then it is better to jump ahead than to show everything.
     fn hurry(&mut self, unit: &Unit, live: bool, shared: &Shared) {
         let Some(waited) = unit.arrived.filter(|_| live).map(|a| a.elapsed()) else { return };
         if !self.stale && waited > STALE {
             self.stale = true;
             let mut state = shared.lock();
             state.leapt = true;
-            state.notes.push(format!("bilden var {:.0} sekunder sen, och hoppar fram", waited.as_secs_f64()));
+            state.notes.push(format!("the picture was {:.0} seconds late, and skips ahead", waited.as_secs_f64()));
         } else if self.stale && waited < FRESH && unit.key {
             self.stale = false;
         }
@@ -302,12 +302,12 @@ impl Decoding {
         let packet = Packet { pts: unit.pts.map(|t| t.max(0) as u64), keyframe: unit.key, discontinuity: unit.fresh, torn: unit.torn, data: unit.data, ..Packet::default() };
         self.decoder.push(&packet);
         self.look(false, shared, link)?;
-        // Har den mycket kvar får den arbeta undan det, annars växer det.
+        // If it has much left it has to work that off, otherwise it grows.
         while self.arrived.range(self.last.saturating_add(1)..).count() > threads + 2 && self.look(true, shared, link)? {}
         Ok(())
     }
 
-    /// Tar hand om det som är avkodat. Med `wait` också nästa bild, om en är på väg.
+    /// Takes care of what is decoded. With `wait` also the next picture, if one is on its way.
     fn look(&mut self, wait: bool, shared: &Shared, link: &Link) -> Result<bool, Stopped> {
         let mut any = false;
         while let Some(picture) = self.decoder.next_picture(wait && !any) {
@@ -322,7 +322,7 @@ impl Decoding {
             self.fields.push(Shot { time, length, picture }, Deinterlace::Auto, &mut out);
             give(out, arrived, shared, link)?;
         }
-        // En ström som aldrig ger någon bild ska inte fylla listan.
+        // A stream that never gives a picture must not fill the list.
         while self.arrived.len() > 256 {
             self.arrived.pop_first();
         }
@@ -351,14 +351,14 @@ fn give(shots: Vec<Shot>, arrived: Option<Instant>, shared: &Shared, link: &Link
     Ok(())
 }
 
-/// Det som gör en färdig bild av en avkodad.
+/// What makes a finished picture of a decoded one.
 struct Maker {
     preparer: Preparer,
     encoder: Encoder,
     painter: Painter,
-    /// Tiderna på de senaste bilderna in i kodaren.
+    /// The times of the latest pictures into the encoder.
     times: VecDeque<i64>,
-    /// Färdigt av en kodare som är utbytt.
+    /// Finished by an encoder that has been replaced.
     done: VecDeque<Coded>,
     last: Option<Picture>,
 }
@@ -374,7 +374,7 @@ fn encode(shared: &Shared, link: &Link, wishes: &Wishes) -> Result<(), Stopped> 
         })?;
         let end = next.is_none();
         first.extend(next.map(|mut ready| {
-            // Dolby Vision profil 5 har egna färger, och blir HDR10 först.
+            // Dolby Vision profile 5 has colors of its own, and becomes HDR10 first.
             if ready.shot.picture.is_odd() {
                 ready.shot.picture = ready.shot.picture.plain();
             }
@@ -422,8 +422,8 @@ fn encode(shared: &Shared, link: &Link, wishes: &Wishes) -> Result<(), Stopped> 
     Ok(())
 }
 
-/// Bilder i sekunden, efter det vanligaste avståndet mellan tiderna. Inget när det
-/// inte går att säga.
+/// Pictures per second, by the most common distance between the times. Nothing when it
+/// cannot be said.
 pub fn rate(times: impl Iterator<Item = i64>) -> Option<(u32, u32)> {
     const RATES: [(u32, u32); 11] =
         [(24_000, 1001), (24, 1), (25, 1), (30_000, 1001), (30, 1), (48, 1), (50, 1), (60_000, 1001), (60, 1), (100, 1), (120, 1)];
@@ -431,7 +431,7 @@ pub fn rate(times: impl Iterator<Item = i64>) -> Option<(u32, u32)> {
     let mut steps: Vec<i64> = times.windows(2).map(|w| w[1] - w[0]).filter(|&s| s > 0).collect();
     steps.sort_unstable();
     let usual = *steps.get(steps.len() / 2)?;
-    // Tiderna kan vara avrundade till millisekunder. Medlet av dem som är lika är säkrare.
+    // The times may be rounded to milliseconds. The mean of those that are alike is safer.
     let near: Vec<i64> = steps.into_iter().filter(|s| s.abs_diff(usual) <= 180).collect();
     let rate = near.len() as f64 * SECOND as f64 / near.iter().sum::<i64>() as f64;
     let of = |r: &(u32, u32)| f64::from(r.0) / f64::from(r.1);
@@ -442,10 +442,10 @@ pub fn rate(times: impl Iterator<Item = i64>) -> Option<(u32, u32)> {
 impl Maker {
     fn new(first: &[Ready], wishes: &Wishes) -> Self {
         let source = first[0].shot.picture.format;
-        // Avkodaren vet inte alltid takten, men tiderna finns.
+        // The decoder does not always know the frame rate, but the times are there.
         let rate = rate(first.iter().map(|r| r.shot.time)).unwrap_or(source.rate);
         let of = |r: (u32, u32)| f64::from(r.0) / f64::from(r.1.max(1));
-        // Några få tider räcker inte för att skilja 23,976 från 24.
+        // A few times are not enough to tell 23.976 from 24.
         let rate = if (of(rate) / of(source.rate) - 1.0).abs() < 0.01 { source.rate } else { rate };
         let (width, height) = wishes.height.map_or((4096, 2304), |h| (h * 16 / 9, h));
         let wish = Wish { width, height, rate: wishes.rate.unwrap_or(240), deinterlace: false, threads: wishes.threads };
@@ -471,12 +471,12 @@ impl Maker {
         let Rate::Target { average, .. } = to.rate_control else { return String::new() };
         let rate = f64::from(to.rate.0) / f64::from(to.rate.1.max(1));
         format!(
-            "bilden görs om från {}x{} till H.264 i {}x{}, {} bilder i sekunden och {:.1} Mbit/s, med {} trådar",
+            "the picture is converted from {}x{} to H.264 at {}x{}, {} pictures per second and {:.1} Mbit/s, with {} threads",
             source.width, source.height, to.width, to.height, (rate * 100.0).round() / 100.0, f64::from(average) / 1e6, wishes.threads,
         )
     }
 
-    /// Falskt när bilden hoppades över.
+    /// False when the picture was skipped.
     fn take(&mut self, shot: &Shot, wishes: &Wishes) -> bool {
         self.preparer.push(&Arc::new(Picture { pts: Some(shot.time.max(0) as u64), ..Picture::clone(&shot.picture) }));
         let mut any = false;
@@ -496,13 +496,13 @@ impl Maker {
         any
     }
 
-    /// Fattas det bild där en bit i HLS ska börja får den förra stå kvar, annars blir
-    /// biten längre än listan har lovat.
+    /// If picture is missing where a segment in HLS is to start, the previous one stays, otherwise
+    /// the segment becomes longer than the playlist has promised.
     fn fill(&mut self, time: i64) {
         let Some(last) = &mut self.last else { return };
         let long = SECOND * i64::from(last.format.rate.1.max(1)) / i64::from(last.format.rate.0.max(1));
         let gap = time - last.pts.unwrap_or(0) as i64;
-        // I 23,976 hamnar gränsen ofta mellan två bilder utan att någon fattas.
+        // In 23.976 the limit often ends up between two pictures without any being missing.
         if gap > HOLE || gap < long * 3 / 2 {
             return;
         }
@@ -512,8 +512,8 @@ impl Maker {
         }
     }
 
-    /// Kommer bilderna mycket tätare än kodaren har fått veta räcker inte nivån som
-    /// står i strömmen, och de får för få bitar. Då börjar en ny.
+    /// If the pictures come much more closely than the encoder has been told, the level stated in the
+    /// stream is not enough, and they get too few bits. Then a new one starts.
     fn follow(&mut self, wishes: &Wishes) {
         let settings = self.encoder.settings();
         let Some(now) = rate(self.times.iter().copied()) else { return };
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn takten_ur_tiderna() {
         assert_eq!(rate((0..9).map(|n| n * 1800)), Some((50, 1)));
-        // Avrundat till millisekunder, som i Matroska.
+        // Rounded to milliseconds, as in Matroska.
         assert_eq!(rate((0..9).map(|n| (n * 1000 / 30) * 90)), Some((30, 1)));
         assert_eq!(rate([0, 3600, 7200, 14_400, 18_000].into_iter()), Some((25, 1)));
         assert_eq!((rate([5].into_iter()), rate([5, 5].into_iter())), (None, None));

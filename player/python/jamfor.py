@@ -1,15 +1,15 @@
-"""Samma störningar mot dopeplayer, mpv och VLC, och vad tittaren märker.
+"""The same disturbances against dopeplayer, mpv and VLC, and what the viewer notices.
 
-    cargo build --release --lib && python3 python/jamfor.py [-n 3] [-s dopeplayer,mpv] [störning ...]
+    cargo build --release --lib && python3 python/jamfor.py [-n 3] [-s dopeplayer,mpv] [disturbance ...]
 
-Varv två och framåt får dopeplayer en rad till: samma kanal igen, med det den minns från varvet före.
-mpv och VLC laddas från datorn om de finns. De är bara facit och följer aldrig med.
-Kanalen är påhittad: varje bild bär sitt nummer, så att alla mäts på det som visas.
-MINNE är kanalminnet och VAL är dope_set för dopeplayer, och VISA skriver ut allt.
+From round two on dopeplayer gets one more line: the same channel again, with what it remembers from the
+round before. mpv and VLC are loaded from the computer if they are there. They are only a reference and are
+never shipped. The channel is made up: every picture carries its number, so that all are measured on what is shown.
+MINNE is the channel memory and VAL is dope_set for dopeplayer, and VISA prints everything.
 
-KANAL=h264 eller hevc ger 1080p25 i 6 Mbit/s, SEKUNDER är hur långt varje prov är, och KANALER en
-mapp där de sparas till nästa gång. Störningarna "resa: train" med flera är python/resa.py, med FRO
-som frö.
+KANAL=h264 or hevc gives 1080p25 at 6 Mbit/s, SEKUNDER is how long each test is, and KANALER a
+folder where they are saved until next time. The disturbances "resa: train" and others are python/resa.py, with FRO
+as the seed.
 """
 import ctypes as c
 import json
@@ -34,11 +34,11 @@ KANAL = os.environ.get("KANAL")
 W, H, FPS, BLOCK = (1920, 1080, 25, 120) if KANAL else (640, 360, 25, 40)
 SECONDS = int(os.environ.get("SEKUNDER", 40))
 LENGTH, RATE = SECONDS + 24, 6_000_000 if KANAL else 2_000_000
-ROUND = 4096  # Så långt räcker numret i bilden.
-STOP = 0.12  # Så länge utan ny bild är ett stopp.
+ROUND = 4096  # This is how far the number in the picture reaches.
+STOP = 0.12  # This long without a new picture is a stall.
 
 
-# Kanalen: numret i översta raden, och ett känt mönster under.
+# The channel: the number in the top row, and a known pattern below.
 def expected(n):
     n %= ROUND
     y, x = np.mgrid[1:H // BLOCK, 0:W // BLOCK]
@@ -57,7 +57,7 @@ def make(path):
                "-c:v", "libx264", "-preset", "fast", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0", "-bf", "2",
                "-b:v", "1500k", "-maxrate", "1500k", "-bufsize", "750k", "-c:a", "aac", "-b:a", "128k",
                "-muxrate", str(RATE), "-f", "mpegts", str(path)]
-    if KANAL:  # Brus, så att bilden är lika tung som en riktig.
+    if KANAL:  # Noise, so that the picture is as heavy as a real one.
         at = command.index("-c:v")
         coder = ["libx265", "-x265-params", "log-level=1:keyint=50:min-keyint=50:scenecut=0:open-gop=0"] if KANAL == "hevc" else ["libx264"]
         command[at:command.index("-c:a")] = ["-vf", "noise=alls=14:allf=t", "-c:v", *coder, "-preset", "veryfast", "-g", "50", "-keyint_min", "50",
@@ -72,8 +72,8 @@ def make(path):
 
 
 def nearest(grid, last):
-    """Numret ur mönstret när det inte går att läsa: bilden rör sig fast den är skadad.
-    Bara nära den förra bilden, för mönstret går runt på 125 bilder."""
+    """The number from the pattern when it cannot be read: the picture moves although it is damaged.
+    Only near the previous picture, because the pattern repeats every 125 pictures."""
     if last is None:
         return None
     near = range(max(last - 5, 0), min(last + 56, LENGTH * FPS))
@@ -82,7 +82,7 @@ def nearest(grid, last):
 
 
 def read(gray, limited=False, last=None):
-    """Bildens nummer, och om den är trasig. None när varken numret eller mönstret går att läsa."""
+    """The number of the picture, and whether it is broken. None when neither the number nor the pattern can be read."""
     half = BLOCK // 2
     gray = gray[half - 4:]
     rows = np.stack([gray[i * BLOCK:i * BLOCK + 8].mean(0) for i in range(H // BLOCK)])
@@ -96,9 +96,9 @@ def read(gray, limited=False, last=None):
     return n, int((abs(grid[1:] - expected(n)) > 40).sum()) > 3
 
 
-# Störningarna. t är sekunder sedan första uppkopplingen och since när den här
-# förbindelsen kom. Svaret är hur mycket av kanalen som finns att få, eller None
-# när förbindelsen stängs. En ny förbindelse börjar vid sändningens t.
+# The disturbances. t is seconds since the first connection and since is when this
+# connection came. The answer is how much of the channel is available, or None
+# when the connection is closed. A new connection starts at the broadcast's t.
 def jerky(t, every, still):
     at = t % every
     return t - at + every - still if at > every - still else t
@@ -113,7 +113,7 @@ def cut(t, since, lead, at):
     return None if since < at <= t else t + lead
 
 
-KINDS = {  # namn: (försprång, det som finns, när servern nekar)
+KINDS = {  # name: (head start, what is available, when the server refuses)
     "jämn": (0, lambda t, s: t, None),
     "ryckig 0,9 s var 3:e": (0, lambda t, s: jerky(t, 3, 0.9), None),
     "ryckig 1,4 s, 1 s försprång": (1, lambda t, s: jerky(t, 5, 1.4) + 1, None),
@@ -136,19 +136,19 @@ BROKEN = "trasiga paket, 2 s försprång"
 
 
 def damaged(data):
-    """Var fjärde sekund försvinner tre paket, och ett fjärde får fel innehåll."""
+    """Every four seconds three packets disappear, and a fourth gets the wrong content."""
     data = bytearray(data)
     second = RATE // 8 // 188 * 188
     for at in range(second * 6, len(data) - second, second * 4):
         found = [p for p in range(at, at + second, 188) if (data[p + 1] & 31) << 8 | data[p + 2] == 256][20:24]
         data[found[3] + 60:found[3] + 100] = bytes(range(40))
-        for p in found[:3]:  # Tomma i stället, så att tiden per byte är kvar.
+        for p in found[:3]:  # Empty ones instead, so that the time per byte stays the same.
             data[p:p + 188] = b"\x47\x1f\xff\x10" + b"\xff" * 184
     return bytes(data)
 
 
 class Server:
-    """En kanal för en tittare. Skriver upp när den togs, och hur många som läste samtidigt."""
+    """A channel for one viewer. Notes when it was taken, and how many read at the same time."""
 
     def __init__(self, data, kind):
         self.data, self.kind = data, KINDS[kind]
@@ -177,7 +177,7 @@ class Server:
         lead, clock, refuses = self.kind
         link = self.link
         try:
-            if link:  # Resan ligger i servern, så att alla spelare får samma.
+            if link:  # The journey is in the server, so that all players get the same one.
                 client.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 64 << 10)
                 if not self.begun:
                     link.start = time.monotonic()
@@ -228,7 +228,7 @@ class Server:
             client.close()
 
 
-# Spelarna. Var och en kallar show med ljusstyrkan i varje bild den visar.
+# The players. Each one calls show with the luma of every picture it shows.
 def dope(address, show, over):
     os.environ.setdefault("DOPEPLAYER_LIB", str(ROOT / "target/release/libdopeplayer.so"))
     import dopeplayer
@@ -238,7 +238,7 @@ def dope(address, show, over):
                     ("rest", c.c_int32 * 4)]
     lib = dopeplayer._lib
     lib.dope_next_frame.argtypes = [c.c_void_p, c.POINTER(Frame), c.POINTER(c.c_int32)]
-    player = dopeplayer.Player("null_finns_inte")  # Då låtsas den ha ett ljudkort.
+    player = dopeplayer.Player("null_finns_inte")  # Then it pretends to have an audio device.
     if memory := os.environ.get("MINNE"):
         player.set("memory", memory)
     for pair in filter(None, os.environ.get("VAL", "").split(",")):
@@ -254,7 +254,7 @@ def dope(address, show, over):
     return [text for _, text in player.events()] + [f"minne: {player.memory}"]
 
 
-# Det dopeIPTV sätter för en kanal med vanliga inställningar (media/embedded.py och media/video_surface.py).
+# What dopeIPTV sets for a channel with default settings (media/embedded.py and media/video_surface.py).
 APP = {"user-agent": "dopeIPTV/1.0", "keep-open": "yes", "cache": "yes", "cache-secs": "10", "cache-on-disk": "no",
        "demuxer-max-back-bytes": "50MiB", "hwdec": "no"}
 
@@ -286,7 +286,7 @@ def mpv(address, show, over, app=False):
     lib.mpv_render_context_set_update_callback(render, c.cast(callback, p), None)
 
     def load():
-        lib.mpv_set_option_string(core, b"pause", b"no")  # keep-open pausar när det tar slut, och appen startar igen.
+        lib.mpv_set_option_string(core, b"pause", b"no")  # keep-open pauses when it ends, and the app starts again.
         lib.mpv_command(core, (s * 3)(b"loadfile", address.encode(), None))
 
     def value(name):
@@ -296,7 +296,7 @@ def mpv(address, show, over, app=False):
         return text
 
     def watch():
-        """Som appen: om efter 0,3 s när det tog slut och efter 12 s stillastående, två gånger och sedan var 15:e s."""
+        """Like the app: again after 0.3 s when it ended and after 12 s of standing still, twice and then every 15 s."""
         idle, tries, last = None, 0, -99
         while not over():
             time.sleep(0.05)
@@ -361,13 +361,13 @@ PLAYERS = {"dopeplayer": dope, "mpv": mpv, "mpv i dopeIPTV": lambda *a: mpv(*a, 
 
 
 def one(film, player, kind):
-    """En spelare och en störning. Skriver resultatet som JSON."""
+    """One player and one disturbance. Writes the result as JSON."""
     data = Path(film).read_bytes()
     server = Server(damaged(data) if kind == BROKEN else data, kind)
     shown, late = [], [0.0]
 
     def lag():
-        """Hur länge datorn som mest lät oss vänta: då är måttet osäkert."""
+        """The longest time the computer made us wait: then the measurement is uncertain."""
         while True:
             at = time.monotonic()
             time.sleep(0.01)
@@ -383,7 +383,7 @@ def one(film, player, kind):
         shown.append((at, seen))
     log = PLAYERS[player](f"http://127.0.0.1:{server.socket.getsockname()[1]}/1.ts", show, over)
     end = (server.begun or start) + SECONDS
-    # En bild som ritas om räknas inte som ny.
+    # A picture that is redrawn does not count as new.
     news, last = [], None
     for at, seen in shown:
         if seen and at < end:
@@ -403,12 +403,12 @@ def one(film, player, kind):
             "behind": statistics.median(behind) if behind else None,
             "skipped": sum(d - 1 for d in steps if d > 1) / FPS, "again": -sum(d for d in steps if d < 0) / FPS,
             "broken": sum(b for _, _, b in news), "gaps": [(round(a, 1), round(b, 2)) for a, b in gaps]}
-    if server.link:  # Vad som var fel med nätet strax före varje stopp.
+    if server.link:  # What was wrong with the network just before each stall.
         begun = news[0][0] - server.link.start if news else 0
         result["why"] = [server.link.journey.blame(begun + at) for at, _ in result.get("gaps", [])]
     result |= {"open": server.most, "asked": server.asked, "late": late[0], "log": log}
     print("\n" + json.dumps(result), flush=True)
-    os._exit(0)  # mpv och VLC får inte hänga kvar.
+    os._exit(0)  # mpv and VLC must not be left hanging.
 
 
 def main():

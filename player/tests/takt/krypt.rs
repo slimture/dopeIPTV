@@ -1,4 +1,4 @@
-//! Låsta filmer med nyckel: från fil, och med HLS och DASH.
+//! Encrypted films with a key: from a file, and with HLS and DASH.
 use super::cenc::{BITS, KEY, KID, OTHER, convert, lock, open_starts, pieces, rename, repair, turn};
 use super::common::Temp;
 use super::mp4::{Files, SECONDS, give, seeks, whole};
@@ -13,8 +13,8 @@ fn lasta_filmer_med_nyckel() {
     let clear = |sound: &[&str]| film(12, &[&SECONDS[..], sound, &BITS.split(' ').collect::<Vec<_>>(), &["-c:a", "aac", "-f", "mp4"]].concat());
     let locked = |name: &str, data: &[u8], bits: &str| repair(&lock(&Temp::with(&format!("takt-{name}.mp4"), data), &format!("takt-last-{name}.mp4"), bits).read());
     let both = locked("allt", &clear(&["-g", "50", "-sc_threshold", "1000000000"]), BITS);
-    // Var för sig behöver de en redigeringslista, och den skrivs inte med empty_moov:
-    // då ligger bilden 40 ms och ljudet 21 ms fel redan i filerna.
+    // Separately they need an edit list, and it is not written with empty_moov: then the picture is 40 ms
+    // and the sound 21 ms wrong already in the files.
     let listed = "frag_keyframe+delay_moov+default_base_moof";
     let single = |args: &[&str]| film(12, &[args, &["-movflags", listed, "-c:a", "aac", "-f", "mp4"]].concat());
     let picture = locked("bild", &single(&[&SECONDS[..], &["-g", "50", "-sc_threshold", "1000000000", "-an"]].concat()), &format!("-movflags {listed}"));
@@ -42,7 +42,7 @@ fn lasta_filmer_med_nyckel() {
         ("fil", None, [("/m".into(), both.clone())].into(), given.as_str()),
         ("fil, cbcs", None, [("/m".into(), convert(&both, b"cbcs", true))].into(), &given),
         ("dash", Some(()), dash, &given),
-        // Nyckeln för ett annat system går inte att hämta, men är given.
+        // The key for another system cannot be fetched, but is given.
         ("hls, given nyckel", Some(()), hls(convert(&both, b"cbcs", false), "#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"com.x\",URI=\"skd://x\""), &given),
         ("hls, hämtad nyckel", Some(()), hls(convert(&both, b"cbcs", true), "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"/k\""), ""),
     ];
@@ -62,14 +62,14 @@ fn lasta_filmer_med_nyckel() {
             });
         }
     });
-    // Utan nyckel ska det sägas genast, inte läsas vidare.
+    // Without a key that is to be said at once, not read on.
     let seen = watch(whole(&both), 1.0, |_, _| {});
-    assert_eq!(seen.error.as_deref(), Some("bilden är krypterad och nyckeln saknas"));
+    assert_eq!(seen.error.as_deref(), Some("the picture is encrypted and the key is missing"));
     assert!(seen.length < Duration::from_secs(1));
 }
 
-/// En sändning där nyckeln har rätt namn men fel innehåll. Inget syns, och det ska sägas
-/// inom några sekunder i stället för att vara tyst för alltid.
+/// A live stream where the key has the right name but the wrong content. Nothing is shown, and that
+/// must be said within a few seconds instead of being silent forever.
 #[test]
 fn direkt_med_fel_nyckel_sager_det() {
     let clear = |sound: &[&str]| film(40, &[&SECONDS[..], sound, &BITS.split(' ').collect::<Vec<_>>(), &["-c:a", "aac", "-f", "mp4"]].concat());
@@ -117,9 +117,9 @@ fn direkt_med_fel_nyckel_sager_det() {
                 println!("{name}: {told:?} {:?} {:?} pip: {}", seen.error, seen.stats, seen.beeps.len());
                 let (time, cause, _) = told.expect("inget fel sades");
                 assert!(time < Duration::from_secs(5) && cause == Some(Cause::Key), "{name} {time:?} {cause:?}");
-                assert_eq!(seen.error.as_deref(), Some("bilden är krypterad och nyckeln passar inte"), "{name}");
+                assert_eq!(seen.error.as_deref(), Some("the picture is encrypted and the key does not fit"), "{name}");
                 assert!(seen.stats.shown == 0 && seen.stats.damaged >= 25, "{name}: {:?}", seen.stats);
-                // Går ljudet att spela gör det det. Annars är det slut, och förbindelsen stängd.
+                // If the sound can be played it is. Otherwise it is over, and the connection closed.
                 let sounds = name.contains("olåst");
                 assert!(if sounds { seen.beeps.len() >= 5 } else { seen.length < Duration::from_secs(6) }, "{name} {:?} {}", seen.length, seen.beeps.len());
                 alone(&server);
@@ -128,7 +128,7 @@ fn direkt_med_fel_nyckel_sager_det() {
     });
 }
 
-/// En film där spåren har var sitt namn på nyckeln, i bitar om en sekund.
+/// A film where the tracks each have their own name for the key, in fragments of one second.
 fn filmed(name: &str, args: &[&str], sound: &[&str]) -> Vec<u8> {
     let clear = film(12, &[args, &BITS.split(' ').collect::<Vec<_>>(), &["-g", "25", "-pix_fmt", "yuv420p"], sound, &["-f", "mp4"]].concat());
     repair(&lock(&Temp::with(&format!("takt-{name}.mp4"), &clear), &format!("takt-last-{name}.mp4"), BITS).read())
@@ -139,12 +139,12 @@ const VP9: [&str; 6] = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-use
 const AV1: [&str; 4] = ["-c:v", "libsvtav1", "-preset", "12"];
 const AAC: [&str; 2] = ["-c:a", "aac"];
 
-const PICTURE_WRONG: &str = "bilden är krypterad och nyckeln passar inte";
-const PICTURE_GONE: &str = "bilden är krypterad och den nya nyckeln saknas";
-const SOUND_WRONG: &str = "ljudet är krypterat och nyckeln passar inte";
-const SOUND_GONE: &str = "ljudet är krypterat och den nya nyckeln saknas";
+const PICTURE_WRONG: &str = "the picture is encrypted and the key does not fit";
+const PICTURE_GONE: &str = "the picture is encrypted and the new key is missing";
+const SOUND_WRONG: &str = "the sound is encrypted and the key does not fit";
+const SOUND_GONE: &str = "the sound is encrypted and the new key is missing";
 
-/// Det som sades, och när.
+/// What was said, and when.
 type Told = Vec<(Duration, Option<String>, Option<Cause>)>;
 
 fn told(input: dopeplayer::player::Source, keys: &str) -> (Seen, Told, bool) {
@@ -159,14 +159,14 @@ fn told(input: dopeplayer::player::Source, keys: &str) -> (Seen, Told, bool) {
     (seen, told, failed)
 }
 
-/// Nycklar till bilden och ljudet när ljudet heter `OTHER`: rätt och fel innehåll.
+/// Keys to the picture and the sound when the sound is called `OTHER`: right and wrong content.
 fn keys() -> (String, String, String) {
     let back = KEY.chars().rev().collect::<String>();
     (format!("{KID}:{KEY}"), format!("{KID}:{back}"), format!("{KID}:{KEY},{OTHER}:{back}"))
 }
 
-/// Fel nyckel från början. Brus i VP9, AV1 och Opus går att avkoda, men ska varken synas
-/// eller höras. Går ett av spåren att spela ska det göra det.
+/// The wrong key from the start. Noise in VP9, AV1 and Opus can be decoded, but must be neither seen
+/// nor heard. If one of the tracks can be played it must be.
 #[test]
 fn fel_nyckel_till_bilden_eller_ljudet() {
     fair(fel_nyckel_till_bilden_eller_ljudet_en_gang);
@@ -178,7 +178,7 @@ fn fel_nyckel_till_bilden_eller_ljudet_en_gang() {
     let (vp9, av1, h264) = (filmed("vp9", &VP9, &AAC), filmed("av1", &AV1, &AAC), filmed("h264", &X264, &AAC));
     let (opus, radio) = (filmed("opus", &X264, &["-c:a", "libopus"]), filmed("radio", &["-vn"], &AAC));
     let opened = open_starts(&vp9);
-    // Vad som ska synas och höras, och felet som är kvar till slut.
+    // What is to be seen and heard, and the error that remains in the end.
     type Case<'a> = (&'a str, Vec<u8>, &'a str, (bool, bool), Option<&'a str>);
     let films: [Case; 15] = [
         ("vp9, rätt", vp9.clone(), &right, (true, true), None),
@@ -209,14 +209,15 @@ fn fel_nyckel_till_bilden_eller_ljudet_en_gang() {
                         assert_eq!((seen.stats.shown + seen.stats.dropped, seen.stats.damaged, seen.flashes.len()), (300, 0, 12), "{name}");
                         assert!(seen.stats.dropped < 5, "{name}");
                     } else {
-                        // Något brus hinner fram innan det går att säga.
+                        // Some noise gets through before it can be told.
                         assert!(seen.stats.shown < 25, "{name}: {}", seen.stats.shown);
                     }
-                    // Ljudet börjar med bilden. Kommer den första, som är brus, sent saknas några pip.
+                    // The sound starts with the picture. If the first one, which is noise, comes late a few beeps are
+                    // missing.
                     let least = if *sees { 12 } else { 9 };
                     assert!(if *hears { (least..=12).contains(&seen.beeps.len()) } else { seen.beeps.is_empty() }, "{name}: {} pip", seen.beeps.len());
-                    // Bruset är olika varje gång. Ibland ser inget i det ut som en början på en bild, och då läses
-                    // tio sekunder av filmen innan det går att säga att nyckeln är fel: 4,45 s uppmätt.
+                    // The noise is different every time. Sometimes nothing in it looks like the start of a picture, and
+                    // then ten seconds of the film are read before it can be said that the key is wrong: 4.45 s measured.
                     assert!(failed != (*sees || *hears) && (*sees || *hears || seen.length < Duration::from_secs(6)), "{name} {:?}", seen.length);
                 });
             }
@@ -224,8 +225,9 @@ fn fel_nyckel_till_bilden_eller_ljudet_en_gang() {
     }
 }
 
-/// Mitt i filmen byts nyckeln mot en som saknas, eller som har fel innehåll, och sedan
-/// tillbaka. Felet sägs, det andra spåret spelas hela tiden, och felet är borta efteråt.
+/// In the middle of the film the key is replaced by one that is missing, or that has the wrong content,
+/// and then back. The error is said, the other track plays all the time, and the error is gone
+/// afterward.
 #[test]
 fn byte_till_okand_nyckel_och_tillbaka() {
     fair(byte_till_okand_nyckel_och_tillbaka_en_gang);
@@ -236,7 +238,7 @@ fn byte_till_okand_nyckel_och_tillbaka_en_gang() {
     let (vp9, av1, h264) = (open_starts(&filmed("byte-vp9", &VP9, &AAC)), filmed("byte-av1", &AV1, &AAC), filmed("byte-h264", &X264, &AAC));
     let silent = filmed("byte-tyst", &X264, &["-an"]);
     let picture = |data: &[u8]| turn(data, 1, 3..8, OTHER);
-    // Huvudet säger det nya namnet i stället för bitarna.
+    // The header gives the new name instead of the segments.
     let hls = |tracks: &[usize]| -> Files {
         let (head, parts) = pieces(&h264);
         let other = tracks.iter().fold(h264.clone(), |d, &n| rename(&d, n, OTHER));
@@ -278,7 +280,7 @@ fn byte_till_okand_nyckel_och_tillbaka_en_gang() {
                     let [begins, .., ends] = &told[..] else { panic!("{name}: {told:?}") };
                     assert!((2.0..5.5).contains(&begins.0.as_secs_f64()) && told.iter().any(|t| t.1.as_deref() == Some(wanted) && t.2 == Some(Cause::Key)), "{name}");
                     assert!((7.5..9.5).contains(&ends.0.as_secs_f64()) && ends.1.is_none() && ends.2.is_none(), "{name}");
-                    // Brus i AV1 och VP9 kan se ut som en blinkning, eller dölja en.
+                    // Noise in AV1 and VP9 can look like a flash, or hide one.
                     let near = if name.contains('9') || name.contains("av1") { 1 } else { 0 };
                     assert!(seen.flashes.len().abs_diff(*flashes) <= near && seen.beeps.len() == *beeps, "{name}");
                     assert!(!failed && seen.stats.stalls == 0 && (11.5..13.5).contains(&seen.length.as_secs_f64()), "{name}");
@@ -288,8 +290,8 @@ fn byte_till_okand_nyckel_och_tillbaka_en_gang() {
     }
 }
 
-/// Låser paketen i TS som `locked` pekar ut, som en kanal för den med kort i mottagaren.
-/// Den får paketets plats, från 0 till 1, och om det är bilden.
+/// Encrypts the packets in TS that `locked` points out, like a channel for those with a card in the
+/// receiver. It gets the place of the packet, from 0 to 1, and whether it is the picture.
 fn scramble(data: &[u8], locked: impl Fn(f64, bool) -> bool) -> Vec<u8> {
     let (mut data, all) = (data.to_vec(), data.len() as f64);
     for (n, packet) in data.chunks_mut(188).enumerate() {
@@ -306,7 +308,7 @@ fn scramble(data: &[u8], locked: impl Fn(f64, bool) -> bool) -> Vec<u8> {
 #[test]
 fn last_kanal_i_ts_sager_att_nyckeln_saknas() {
     const LONG: f64 = 16.0;
-    const WHY: &str = "sändningen är krypterad och nyckeln saknas";
+    const WHY: &str = "the broadcast is encrypted and the key is missing";
     let clear = film(LONG as u32, &[]);
     std::thread::scope(|scope| {
         for (name, data) in [
@@ -337,7 +339,7 @@ fn last_kanal_i_ts_sager_att_nyckeln_saknas() {
                 alone(&server);
             });
         }
-        // En fil är läst på en gång, och då behöver ingen vänta.
+        // A file is read all at once, and then no one has to wait.
         scope.spawn(|| {
             let seen = watch(whole(&scramble(&clear, |_, _| true)), 1.0, |_, _| {});
             assert_eq!(seen.error.as_deref(), Some(WHY));

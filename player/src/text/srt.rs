@@ -1,10 +1,10 @@
-//! SRT, eller SubRip. Formatet har ingen standard: tider med pil, och några
-//! få taggar lånade från HTML.
+//! SRT, or SubRip. The format has no standard: times with an arrow, and a
+//! few tags borrowed from HTML.
 use super::ass::Borrowed;
 use super::{Content, Cue, Lines, Place, Rgba, Style, Text};
 
-/// En hel fil. En ny text börjar vid varje rad med tider, även om numret eller
-/// den tomma raden före saknas.
+/// A whole file. A new text begins at every line with times, even if the number or
+/// the empty line before it is missing.
 pub fn file(text: &str) -> Vec<Cue> {
     let cue = |(start, end, text): (i64, i64, String)| Some(Cue { start, end: Some(end), content: Content::Text(body(&text)?) });
     let mut cues: Vec<Cue> = parts(text).into_iter().filter_map(cue).collect();
@@ -12,7 +12,7 @@ pub fn file(text: &str) -> Vec<Cue> {
     cues
 }
 
-/// Start, slut och innehåll för varje text, i den ordning de står.
+/// Start, end and content of each text, in the order they appear.
 pub(super) fn parts(text: &str) -> Vec<(i64, i64, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let times: Vec<(usize, i64, i64)> =
@@ -22,7 +22,7 @@ pub(super) fn parts(text: &str) -> Vec<(i64, i64, String)> {
         let mut to = lines.len();
         if let Some(next) = times.get(n + 1) {
             to = next.0;
-            // Numret hör till nästa text, om det står för sig själv eller är vårt plus ett.
+            // The number belongs to the next text, if it stands by itself or is ours plus one.
             let number = |at: usize| lines[at].trim().parse::<u32>().ok();
             let ours = at.checked_sub(1).and_then(number);
             let last = number(to - 1).filter(|_| to > at + 1);
@@ -40,11 +40,11 @@ pub(super) fn parts(text: &str) -> Vec<(i64, i64, String)> {
 
 fn timing(line: &str) -> Option<(i64, i64)> {
     let (start, end) = line.split_once("-->")?;
-    // Efter tiden kan det stå koordinater.
+    // There can be coordinates after the time.
     Some((time(start.trim())?, time(end.split_whitespace().next()?)?))
 }
 
-/// `HH:MM:SS,mmm`. Punkt går också bra, och timmarna kan saknas.
+/// `HH:MM:SS,mmm`. A point works too, and the hours can be missing.
 pub(crate) fn time(text: &str) -> Option<i64> {
     let (clock, part) = text.split_once([',', '.']).unwrap_or((text, "0"));
     let mut seconds = 0u64;
@@ -63,12 +63,12 @@ pub(crate) fn time(text: &str) -> Option<i64> {
     Some(((seconds * 1000 + milli) * 90) as i64)
 }
 
-/// Texten i en ruta. Ger inget när den är tom.
+/// The text in a cue. Gives nothing when it is empty.
 pub fn body(text: &str) -> Option<Text> {
     let borrowed = Borrowed::new();
     let (mut lines, mut place) = (Lines::default(), Place::default());
     let mut style = Style::default();
-    // Stilen före varje öppen tagg, så att den kan tas tillbaka.
+    // The style before each open tag, so that it can be restored.
     let mut open: Vec<(String, Style)> = Vec::new();
     let mut rest = text;
     let mut closes = true;
@@ -79,7 +79,7 @@ pub fn body(text: &str) -> Option<Text> {
             if let Some(name) = name.strip_prefix('/') {
                 if let Some(at) = open.iter().rposition(|t| t.0 == name) {
                     style = open[at].1.clone();
-                    // Taggar som öppnats efter den gäller fortfarande.
+                    // Tags opened after it still apply.
                     let later: Vec<_> = open.drain(at..).skip(1).collect();
                     for (n, (name, _)) in later.into_iter().enumerate() {
                         let before = style.clone();
@@ -117,7 +117,7 @@ pub fn body(text: &str) -> Option<Text> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Namnet, resten av taggen och hur lång den är. Annat med `<` är vanlig text.
+/// The name, the rest of the tag and how long it is. Anything else with `<` is ordinary text.
 fn tag(text: &str) -> Option<(String, &str, usize)> {
     let end = text.bytes().take(300).position(|b| b == b'>')?;
     let inside = text[1..end].trim();
@@ -154,7 +154,7 @@ fn attribute<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 
-/// `#rrggbb`, `#rgb` eller ett av namnen i HTML.
+/// `#rrggbb`, `#rgb` or one of the names in HTML.
 pub(super) fn html_color(text: &str) -> Option<Rgba> {
     let text = text.trim().to_ascii_lowercase();
     let hex = text.trim_start_matches('#');

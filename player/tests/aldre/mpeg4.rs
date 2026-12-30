@@ -1,4 +1,4 @@
-//! MPEG-4 del 2: ruta för ruta mot FFmpeg, i alla förpackningar.
+//! MPEG-4 part 2: frame by frame against FFmpeg, in all containers.
 use super::bild::windows;
 use super::common::{Temp, ffmpeg};
 use super::{random, straight, tid};
@@ -11,7 +11,7 @@ const SIZE: &str = "352x288";
 
 fn stream(name: &str, size: &str, options: &str) -> Vec<u8> {
     let file = Temp::new(name);
-    // Bilden rör sig, snurrar och brusar, så att varje sorts block kommer med.
+    // The picture moves, rotates and has noise, so that every kind of block is included.
     let source = format!("testsrc2=s={size}:r=50:d=1.6,noise=alls=10:allf=t,rotate=0.05*sin(3*t):bilinear=1,format=yuv420p");
     let options: Vec<_> = options.split_whitespace().collect();
     ffmpeg(&[&["-f", "lavfi", "-i", &source][..], &options, &["-y", &file.0, "-t", "0", "-f", "null"]].concat(), &[]);
@@ -44,8 +44,8 @@ fn visible(p: &Picture) -> Vec<u8> {
 }
 
 fn compare(name: &str, data: &[u8], ours: &[Arc<Picture>], most: u8, share: f64) {
-    // Med flera trådar räknar FFmpeg fel på direkta block i sammanflätade B-bilder.
-    // En noggrann omvandling och FFmpegs exakta kvantisering, så att bara verkliga fel syns.
+    // With several threads FFmpeg computes direct blocks in interlaced B pictures wrong.
+    // An accurate transform and FFmpeg's exact quantization, so that only real errors show.
     let raw = ffmpeg(
         &["-threads", "1", "-flags", "+bitexact", "-idct", "faani", "-i", "pipe:0", "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p"],
         data,
@@ -112,7 +112,7 @@ fn samma_bilder_som_ffmpeg() {
     });
 }
 
-/// Bildernas bitar i en AVI, som de ligger i filen.
+/// The chunks of the pictures in an AVI, as they are in the file.
 fn chunks(avi: &[u8]) -> Vec<Vec<u8>> {
     let mut at = avi.windows(4).position(|w| w == b"movi").unwrap() + 4;
     let mut out = Vec::new();
@@ -124,14 +124,14 @@ fn chunks(avi: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Bilderna och tiderna ska bli desamma, vad de än ligger i.
+/// The pictures and the times must be the same, whatever they are in.
 #[test]
 fn samma_bilder_i_alla_forpackningar() {
     let hash = |pictures: &[Arc<Picture>]| pictures.iter().map(|p| (visible(p), p.pts.unwrap().saturating_sub(pictures[1].pts.unwrap()))).collect::<Vec<_>>();
     let avi = stream("ursprung.avi", SIZE, "-c:v libxvid -g 12 -bf 2 -q:v 5");
     let right = hash(&play(&avi));
     assert_eq!(right.len(), 79);
-    // Xvid lämnar två platser tomma efter den första bilden.
+    // Xvid leaves two places empty after the first picture.
     assert!(right.windows(2).skip(1).all(|w| w[1].1 - w[0].1 == 1800), "{:?}", right.iter().map(|r| r.1).collect::<Vec<_>>());
     let same = |name: &str, data: &[u8], right: &[(Vec<u8>, u64)]| {
         let found = hash(&play(data));
@@ -148,7 +148,7 @@ fn samma_bilder_i_alla_forpackningar() {
         let args: Vec<_> = ["-i", &whole.0, "-c", "copy"].into_iter().chain(args.split(' ')).collect();
         same(name, &ffmpeg(&args, &[]), &plain);
     }
-    // En bild som delas mellan två paket, som i strömmar som är klippta på fel ställe.
+    // A picture split between two packets, as in streams that are cut in the wrong place.
     let (demuxer, packets) = straight(&avi, 1 << 16);
     let mut split = Vec::new();
     for (n, p) in packets.iter().enumerate() {
@@ -161,7 +161,7 @@ fn samma_bilder_i_alla_forpackningar() {
     assert!(hash(&decode(&split, &demuxer.tracks()[0].private)) == right, "delade paket");
 }
 
-/// Skadat, avhugget och rent skräp: aldrig stopp, och det som saknas är inte svart.
+/// Damaged, cut off and pure junk: never a halt, and what is missing is not black.
 #[test]
 fn skadade_bilder_lagas() {
     let mut random = random(7);
@@ -198,7 +198,7 @@ fn skadade_bilder_lagas() {
     println!("{pictures} bilder, {damaged} märkta som skadade, högst {slowest:?} per bild");
     assert!(pictures > 5000 && damaged > pictures / 4 && slowest < Duration::from_millis(40));
 
-    // En borttappad del i mitten av en bild fylls ur bilden före.
+    // A lost part in the middle of a picture is filled from the picture before.
     let data = stream("lagad.avi", SIZE, "-c:v mpeg4 -g 50 -q:v 4 -ps 400");
     let (demuxer, mut packets) = straight(&data, 1 << 16);
     let right = decode(&packets, &demuxer.tracks()[0].private);

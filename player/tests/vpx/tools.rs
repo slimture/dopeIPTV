@@ -1,18 +1,18 @@
-//! Verktyg för testerna: kodare, facit och läsare.
+//! Tools for the tests: encoders, references and readers.
 use dopeplayer::demux::{Codec, Demuxer, mkv::MkvDemuxer, mp4::Mp4Demuxer};
 use dopeplayer::video::{vp8, vp9};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 
-/// Kör ett program med `input` på stdin och ger tillbaka stdout.
+/// Runs a program with `input` on stdin and returns stdout.
 pub fn run(program: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     let (out, error) = attempt(program, args, input);
     assert!(error.is_none(), "{program} misslyckades: {args:?}\n{}", error.unwrap());
     out
 }
 
-/// Som `run`, men ger också felet om det blev något.
+/// Like `run`, but also returns the error if there was one.
 pub fn attempt(program: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, Option<String>) {
     let mut child = Command::new(program)
         .args(args)
@@ -32,9 +32,9 @@ pub fn attempt(program: &str, args: &[&str], input: &[u8]) -> (Vec<u8>, Option<S
     (output.stdout, error)
 }
 
-/// Bilderna enligt libvpx, ur en IVF-fil. Homebrew har biblioteket men inte
-/// programmet vpxdec, och då byggs `vpxdec.c`. På Linux gav de båda samma byte och
-/// slutkod för 1766 slumpade strömmar.
+/// The pictures according to libvpx, from an IVF file. Homebrew has the library but not the program
+/// vpxdec, and then `vpxdec.c` is built. On Linux the two gave the same bytes and exit code for 1766
+/// random streams.
 pub fn vpxdec(file: &[u8]) -> (Vec<u8>, Option<String>) {
     static OWN: OnceLock<Option<String>> = OnceLock::new();
     let own = OWN.get_or_init(|| {
@@ -53,7 +53,7 @@ pub fn vpxdec(file: &[u8]) -> (Vec<u8>, Option<String>) {
     }
 }
 
-/// Läser en hel fil, WebM eller MP4.
+/// Reads a whole file, WebM or MP4.
 pub fn demuxer(file: &[u8]) -> Box<dyn Demuxer> {
     let mut demuxer: Box<dyn Demuxer> =
         if file.get(4..8) == Some(b"ftyp") { Box::new(Mp4Demuxer::new()) } else { Box::new(MkvDemuxer::new()) };
@@ -62,7 +62,7 @@ pub fn demuxer(file: &[u8]) -> Box<dyn Demuxer> {
     demuxer
 }
 
-/// Paketen i en IVF-fil, i Matroska och WebM, eller i MP4.
+/// The packets in an IVF file, in Matroska and WebM, or in MP4.
 pub fn packets(file: &[u8]) -> Vec<Vec<u8>> {
     if file.starts_with(b"DKIF") {
         let mut packets = Vec::new();
@@ -81,7 +81,7 @@ pub fn packets(file: &[u8]) -> Vec<Vec<u8>> {
     packets
 }
 
-/// Packar i IVF, för programmen som är facit.
+/// Packs in IVF, for the programs that are the reference.
 pub fn ivf(fourcc: &[u8; 4], packets: &[Vec<u8>]) -> Vec<u8> {
     let mut file = b"DKIF\0\0\x20\0".to_vec();
     file.extend(fourcc);
@@ -96,7 +96,7 @@ pub fn ivf(fourcc: &[u8; 4], packets: &[Vec<u8>]) -> Vec<u8> {
     file
 }
 
-/// Det som avkodarna för VP8 och VP9 har gemensamt.
+/// What the decoders for VP8 and VP9 have in common.
 pub trait Decoder: Default {
     fn set_threads(&mut self, threads: usize);
     fn set_simd(&mut self, simd: vp9::Simd);
@@ -145,7 +145,7 @@ macro_rules! decoder {
 decoder!(vp8::Decoder);
 decoder!(vp9::Decoder);
 
-/// Allt vår avkodare visar, med ett visst antal trådar.
+/// Everything our decoder shows, with a certain number of threads.
 pub fn decode<D: Decoder>(packets: &[Vec<u8>], threads: usize, simd: vp9::Simd) -> Vec<vp9::Frame> {
     let mut decoder = D::default();
     decoder.set_threads(threads);
@@ -160,14 +160,14 @@ pub fn decode<D: Decoder>(packets: &[Vec<u8>], threads: usize, simd: vp9::Simd) 
     frames
 }
 
-/// Avkodar filen med formatet den har.
+/// Decodes the file with the format it has.
 pub fn decode_any(file: &[u8], packets: &[Vec<u8>], threads: usize, simd: vp9::Simd) -> Vec<vp9::Frame> {
     let old = if file.starts_with(b"DKIF") { &file[8..12] == b"VP80" } else { demuxer(file).tracks()[0].codec == Codec::Vp8 };
     if old { decode::<vp8::Decoder>(packets, threads, simd) } else { decode::<vp9::Decoder>(packets, threads, simd) }
 }
 
-/// Jämför bilderna med facit, som är samma punkter i en följd. Felet
-/// säger var den första skillnaden är.
+/// Compares the pictures with the reference, which is the same pixels in sequence. The error says where
+/// the first difference is.
 pub fn compare(frames: &[vp9::Frame], truth: &[u8]) -> Result<(), String> {
     let mut at = 0;
     for (n, frame) in frames.iter().enumerate() {

@@ -1,5 +1,5 @@
-//! Visningen på egen tråd i ett riktigt fönster i Windows. Wine behöver en skärm för det, så där
-//! provas inget utan DISPLAY.
+//! The display on its own thread in a real window in Windows. Wine needs a screen for it, so there
+//! nothing is tested without DISPLAY.
 #![cfg(windows)]
 use dopeplayer::show::{Numbers, Show};
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -38,17 +38,17 @@ unsafe extern "C" {
 
 fn window(x: i32) -> Handle {
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-    // SAFETY: Windows egen fönsterklass. WS_POPUP och WS_VISIBLE.
+    // SAFETY: Windows' own window class. WS_POPUP and WS_VISIBLE.
     let made = unsafe { CreateWindowExW(0, class.as_ptr(), null(), 0x9000_0000, x, 0, 320, 180, null_mut(), null_mut(), null_mut(), null()) };
     assert!(!made.is_null());
     made
 }
 
-/// Fönstrets egen slinga, tills så många nya bilder har visats.
+/// The window's own loop, until that many new pictures have been shown.
 fn wait(what: &str, show: *mut Show, count: u64) -> Numbers {
     let get = || {
         let mut out = Numbers::default();
-        // SAFETY: `out` är så stor som det sägs.
+        // SAFETY: `out` is as large as stated.
         unsafe { dope_show_get(show, &mut out, size_of::<Numbers>()) };
         out
     };
@@ -61,9 +61,9 @@ fn wait(what: &str, show: *mut Show, count: u64) -> Numbers {
         }
         assert!(begun.elapsed() < Duration::from_secs(20) && now.running == 1, "{what}: {now:?}");
         let mut message = [0; 8];
-        // SAFETY: MSG är 48 byte.
+        // SAFETY: MSG is 48 bytes.
         while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, 1) } != 0 {
-            // SAFETY: nyss hämtat.
+            // SAFETY: just fetched.
             unsafe { DispatchMessageW(&message) };
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -79,7 +79,7 @@ fn spelar_i_ett_fonster_som_byts_och_slapps() {
     let film = Temp::with("visning-w.ts", &ffmpeg(&["-f", "lavfi", "-i", "color=red:s=320x180:r=25,format=yuv420p", "-t", "20", "-c:v", "mpeg2video", "-f", "mpegts"], &[]));
     let address = CString::new(film.0.clone()).unwrap();
     let (one, two, mut text) = (window(0), window(330), [0 as c_char; 200]);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let show = dope_show_windows(one, text.as_mut_ptr(), text.len());
         assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
@@ -104,8 +104,8 @@ fn spelar_i_ett_fonster_som_byts_och_slapps() {
     }
 }
 
-/// Skärmen under Wine är inte i HDR-läge, och tillägget i OpenGL finns inte. Då ska filmen gå precis
-/// som förut, hur ofta programmet än säger till och fönstret än byts.
+/// The screen under Wine is not in HDR mode, and the extension in OpenGL does not exist. Then the film
+/// must run exactly as before, however often the program says so and the window is changed.
 #[test]
 fn en_film_i_hdr_gar_vidare_nar_skarmen_inte_kan() {
     if std::env::var_os("PROVA_MED").is_some() && std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) {
@@ -116,7 +116,7 @@ fn en_film_i_hdr_gar_vidare_nar_skarmen_inte_kan() {
     let film = Temp::with("visning-w-hdr.ts", &ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25,format=yuv420p10le", "-t", "20", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", tags, "-f", "mpegts"], &[]));
     let address = CString::new(film.0.clone()).unwrap();
     let (one, two, mut text) = (window(0), window(330), [0 as c_char; 200]);
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe {
         let show = dope_show_windows(one, text.as_mut_ptr(), text.len());
         assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());

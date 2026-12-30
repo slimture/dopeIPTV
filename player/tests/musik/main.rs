@@ -1,4 +1,4 @@
-//! Musik: filer utan bild, effekter och skarvar, mot ffmpeg.
+//! Music: files without a picture, effects and splices, against ffmpeg.
 #[path = "../common/mod.rs"]
 mod common;
 mod effekter;

@@ -1,5 +1,5 @@
-//! Det som filtren efter avkodningen behöver ur rutan: cdef_idx (5.11.55 och
-//! 5.11.56) och enheterna för loop restoration (5.11.57 och 5.11.58).
+//! What the filters after the decoding need from the tile: cdef_idx (5.11.55 and
+//! 5.11.56) and the units for loop restoration (5.11.57 and 5.11.58).
 use super::super::consts::*;
 use super::super::lr::{LrUnit, count_units_in_frame};
 use super::super::tables::*;
@@ -35,12 +35,12 @@ impl TileParser<'_> {
         }
         if *self.cdef_idx.at(r, c) == -1 {
             let value = self.sym.literal(u32::from(hdr.cdef_bits.min(3))) as i8;
-            // Ett block som är bredare eller högre än 64 fyller alla sina delar.
+            // A block that is wider or higher than 64 fills all its parts.
             self.cdef_idx.fill(r, c, b.bh4.div_ceil(16), b.bw4.div_ceil(16), value);
         }
     }
 
-    /// 5.11.57, för superblocket på (r, c).
+    /// 5.11.57, for the superblock at (r, c).
     pub(super) fn read_lr(&mut self, r: usize, c: usize) {
         let hdr = self.hdr;
         if hdr.allow_intrabc {
@@ -94,7 +94,7 @@ impl TileParser<'_> {
         let mut unit = LrUnit { kind: restoration_type, ..LrUnit::default() };
         if restoration_type == RESTORE_WIENER {
             for pass in 0..2 {
-                // I färgplanen är den första koefficienten alltid noll.
+                // In the chroma planes the first coefficient is always zero.
                 let first_coeff = usize::from(plane > 0);
                 for j in first_coeff..3 {
                     let min = i32::from(WIENER_TAPS_MIN[j]);
@@ -131,7 +131,7 @@ impl TileParser<'_> {
         }
     }
 
-    /// decode_signed_subexp_with_ref_bool, 5.11.58. Svaret ligger alltid i
+    /// decode_signed_subexp_with_ref_bool, 5.11.58. The answer is always in
     /// low..high.
     pub(super) fn decode_signed_subexp_with_ref_bool(&mut self, low: i32, high: i32, k: u32, r: i32) -> i32 {
         let mx = high - low;
@@ -145,7 +145,7 @@ impl TileParser<'_> {
     /// decode_subexp_bool, 5.11.58.
     fn decode_subexp_bool(&mut self, num_syms: i32, k: u32) -> i32 {
         let mut mk = 0;
-        // Efter några varv är mk + 3 * a större än alla num_syms som finns.
+        // After a few rounds mk + 3 * a is larger than any num_syms there is.
         for i in 0..16 {
             let b2 = if i != 0 { k + i - 1 } else { k };
             let a = 1 << b2;

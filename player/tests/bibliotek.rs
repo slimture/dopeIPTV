@@ -1,5 +1,5 @@
-//! Det färdiga biblioteket, laddat som ett annat program gör det. Går på alla
-//! system, till skillnad från provet i C.
+//! The finished library, loaded the way another program does it. Works on all
+//! systems, unlike the test in C.
 use std::ffi::{CString, c_char, c_void};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ fn find(name: &str) -> *const c_void {
         fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     }
     let (file, name) = (CString::new(library().to_str().unwrap()).unwrap(), CString::new(name).unwrap());
-    // SAFETY: båda texterna slutar med en nolla.
+    // SAFETY: both texts end with a zero.
     unsafe { dlsym(dlopen(file.as_ptr(), 2), name.as_ptr()) }
 }
 
@@ -29,20 +29,20 @@ fn find(name: &str) -> *const c_void {
     }
     let file: Vec<u16> = library().to_str().unwrap().encode_utf16().chain([0]).collect();
     let name = CString::new(name).unwrap();
-    // SAFETY: båda texterna slutar med en nolla.
+    // SAFETY: both texts end with a zero.
     unsafe { GetProcAddress(LoadLibraryW(file.as_ptr()), name.as_ptr()) }
 }
 
 macro_rules! call {
     ($name:ident($($arg:expr => $kind:ty),*) $(-> $out:ty)?) => {{
         let function = find(stringify!($name));
-        assert!(!function.is_null(), "{} saknas", stringify!($name));
-        // SAFETY: funktionerna ser ut så i include/dopeplayer.h.
+        assert!(!function.is_null(), "{} is missing", stringify!($name));
+        // SAFETY: the functions look like that in include/dopeplayer.h.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) $(-> $out)?>(function)($($arg),*) }
     }};
 }
 
-/// Som dope_frame.
+/// Like dope_frame.
 #[repr(C)]
 struct Frame {
     planes: [*const u8; 3],
@@ -73,15 +73,15 @@ impl Player {
         String::from_utf8(text).unwrap()
     }
 
-    /// Bredden på den sista av `count` bilder.
+    /// The width of the last of `count` pictures.
     fn play(&self, count: usize) -> i32 {
         let mut shown = 0;
         for _ in 0..5000 {
-            // SAFETY: bara siffror och pekare, som får vara noll.
+            // SAFETY: only numbers and pointers, which may be zero.
             let (mut frame, mut wait) = (unsafe { std::mem::zeroed::<Frame>() }, 0);
             if call!(dope_next_frame(self.0 => *mut c_void, &mut frame => *mut Frame, &mut wait => *mut i32) -> i32) == 1 {
                 let last = (frame.size[1] - 1) * frame.strides[0] + frame.size[0] - 1;
-                // SAFETY: hela planet går att läsa tills nästa anrop.
+                // SAFETY: the whole plane can be read until the next call.
                 assert!(unsafe { *frame.planes[0].offset(last as isize) } > 0 && frame.damaged == 0);
                 shown += 1;
                 if shown == count {
@@ -100,7 +100,7 @@ fn film(size: &str, format: &str) -> Vec<u8> {
     ffmpeg(&[&args[..], &["-f", format]].concat(), &[])
 }
 
-/// Lagret står i ljudet och inte i behållaren: i TS är det samma sort för alla.
+/// The layer is in the audio and not in the container: in TS it is the same type for all.
 #[test]
 fn mp3_heter_mp3() {
     #[repr(C)]
@@ -116,7 +116,7 @@ fn mp3_heter_mp3() {
     let device = CString::new("finnsinte").unwrap();
     let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
     for format in ["mpegts", "matroska", "avi", "flv"] {
-        // I FLV finns bara MP3.
+        // In FLV there is only MP3.
         for (kinds, right) in [(["mp2", "libmp3lame"], ["MPEG", "MP3"]), (["libmp3lame"; 2], ["MP3"; 2])].into_iter().skip(usize::from(format == "flv")) {
             let video = if format == "flv" { "libx264" } else { "mpeg2video" };
             let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=176x144:r=25", "-f", "lavfi", "-i", "sine=r=44100", "-t", "2", "-map", "0", "-map", "1"];
@@ -136,7 +136,7 @@ fn mp3_heter_mp3() {
     }
 }
 
-/// En bild som inte går att avkoda finns ändå, och vad den är i står där.
+/// A picture that cannot be decoded exists anyway, and what it is in is stated there.
 #[test]
 fn bild_som_inte_gar_syns_i_laget() {
     #[repr(C)]
@@ -164,7 +164,7 @@ fn bild_som_inte_gar_syns_i_laget() {
         args.extend(["-f", format]);
         let movie = Temp::with(&format!("okand-bild.{format}"), &ffmpeg(&args, &[]));
         assert_eq!(player.open(&movie.0), 0);
-        // SAFETY: bara siffror.
+        // SAFETY: only numbers.
         let mut media = unsafe { std::mem::zeroed::<Media>() };
         let reason = (0..300).map(|_| {
             std::thread::sleep(Duration::from_millis(10));
@@ -192,7 +192,7 @@ fn spelar_byter_kanal_och_stangs() {
     assert_eq!(call!(dope_api() -> i32), 1);
     let device = CString::new("finnsinte").unwrap();
     let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
-    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // Hittas ett vanligt kort ska det inte höras.
+    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // If an ordinary audio device is found it must not be heard.
     assert!(!player.0.is_null());
     for (name, value, result) in [("tls-ca-file", "/finns/inte", -1), ("tls-verify", "no", 0), ("tls-verify", "yes", 0), ("okänd", "1", -1)] {
         assert_eq!(player.set(name, value), result, "{name}");
@@ -200,11 +200,11 @@ fn spelar_byter_kanal_och_stangs() {
     for n in 0..4 {
         assert_eq!(player.open(&server.url(&format!("/hemlis/{}", n % 2))), 0);
         assert_eq!(player.play(5), [320, 640][n % 2]);
-        // Ljudkortet finns inte: bild utan ljud, och ett fel.
-        // Det kan komma efter bilden: Core Audio svarar sent på en lastad Mac.
+        // The audio device does not exist: video without audio, and an error.
+        // It can come after the picture: Core Audio answers late on a loaded Mac.
         let told = n > 0 || (0..500).any(|_| {
-            // Har datorn ett annat kort spelar det i stället.
-            let told = ["Ljudkortet", "Den valda ljudutgången"].iter().any(|t| player.error().contains(t));
+            // If the computer has another device it plays there instead.
+            let told = ["Audio device", "The chosen audio output"].iter().any(|t| player.error().contains(t));
             std::thread::sleep(Duration::from_millis(if told { 0 } else { 10 }));
             told
         });
@@ -220,7 +220,7 @@ fn spelar_byter_kanal_och_stangs() {
     assert_eq!(player.play(3), 176);
     assert_eq!(call!(dope_seek(player.0 => *mut c_void, 2.0 => f64) -> i32), 0);
     assert_eq!(player.play(3), 176);
-    // Stängs mitt i en kanal.
+    // Closed in the middle of a channel.
     assert_eq!(player.open(&server.url("/hemlis/1")), 0);
     assert_eq!(player.play(2), 640);
     call!(dope_free(player.0 => *mut c_void));
@@ -235,7 +235,7 @@ fn musik_genom_granssnittet() {
     let last = Temp::with("bibliotek-2.mp3", &ffmpeg(&["-f", "lavfi", "-i", "sine=d=1", "-c:a", "libmp3lame", "-metadata", "title=Två", "-f", "mp3"], &[]));
     let device = CString::new("finnsinte").unwrap();
     let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
-    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // Hittas ett vanligt kort ska det inte höras.
+    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // If an ordinary audio device is found it must not be heard.
     let tag = |name: &str| {
         let (name, mut text) = (CString::new(name).unwrap(), vec![0u8; 100]);
         let length = call!(dope_tag(player.0 => *mut c_void, name.as_ptr() => *const c_char, text.as_mut_ptr() => *mut u8, 100 => usize) -> usize);
@@ -245,7 +245,7 @@ fn musik_genom_granssnittet() {
     let picture = || {
         let mut size = 0usize;
         let data = call!(dope_cover(player.0 => *mut c_void, &mut size => *mut usize) -> *mut u8);
-        // SAFETY: så många bytes är det, tills de lämnas tillbaka.
+        // SAFETY: that is how many bytes there are, until they are handed back.
         let copy = (!data.is_null()).then(|| unsafe { std::slice::from_raw_parts(data, size) }.to_vec());
         call!(dope_still_free(data => *mut u8, size => usize));
         copy
@@ -274,7 +274,7 @@ fn musik_genom_granssnittet() {
         scope(&mut drawn) == 44_100 && drawn[..20].iter().any(|b| *b > -40.0)
     });
     assert!(seen && drawn[20..].iter().all(|b| *b == 0.0), "{drawn:?}");
-    // Nästa låt, utan att något ritas: det räcker att fråga om läget.
+    // The next song, without anything being drawn: asking about the state is enough.
     let next = |address: &str| {
         let address = CString::new(address).unwrap();
         call!(dope_next(player.0 => *mut c_void, address.as_ptr() => *const c_char) -> i32)
@@ -289,10 +289,10 @@ fn musik_genom_granssnittet() {
     call!(dope_free(player.0 => *mut c_void));
 }
 
-/// Radions låttitel byts när låten hörs, fast allt är hämtat på en gång.
+/// The radio's song title changes when the song is heard, even though everything is fetched at once.
 #[test]
 fn radions_titel_genom_granssnittet() {
-    const EVERY: usize = 16_000; // En sekund.
+    const EVERY: usize = 16_000; // One second.
     let song = ffmpeg(&["-f", "lavfi", "-i", "sine=d=4", "-c:a", "libmp3lame", "-b:a", "128k", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3"], &[]);
     let mut stream = Vec::new();
     for (n, part) in song.chunks(EVERY).enumerate() {
@@ -307,7 +307,7 @@ fn radions_titel_genom_granssnittet() {
     let server = Server::new(move |r, s| r.number == 0 && respond(s, "200 OK", &format!("Content-Type: audio/mpeg\r\nicy-name: P9\r\nicy-metaint: {EVERY}\r\n"), &stream));
     let device = CString::new("finnsinte").unwrap();
     let player = Player(call!(dope_new(device.as_ptr() => *const c_char) -> *mut c_void));
-    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // Hittas ett vanligt kort ska det inte höras.
+    call!(dope_volume(player.0 => *mut c_void, 0.0 => f64)); // If an ordinary audio device is found it must not be heard.
     let tag = |name: &str| {
         let (name, mut text) = (CString::new(name).unwrap(), vec![0u8; 100]);
         let length = call!(dope_tag(player.0 => *mut c_void, name.as_ptr() => *const c_char, text.as_mut_ptr() => *mut u8, 100 => usize) -> usize);
@@ -329,7 +329,7 @@ fn radions_titel_genom_granssnittet() {
     call!(dope_free(player.0 => *mut c_void));
 }
 
-/// Samma sak från Python, som appen gör.
+/// The same thing from Python, as the app does.
 #[test]
 #[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn musik_fran_python() {

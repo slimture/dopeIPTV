@@ -1,7 +1,7 @@
-//! Direct3D 11 på låtsas, ovanpå `ytor.rs`: det som Windows skulle få (DXVA) läses
-//! tillbaka. Det som DXVA inte säger, för att drivrutinen inte behöver det, tas ur
-//! strömmens egna huvuden. VP9 och AV1 har hela huvudet i strömmen, så där granskas
-//! att DXVA säger detsamma.
+//! A mock Direct3D 11, on top of `ytor.rs`: what Windows would get (DXVA) is read
+//! back. What DXVA does not say, because the driver does not need it, is taken from
+//! the stream's own headers. VP9 and AV1 have the whole header in the stream, so there it is checked
+//! that DXVA says the same.
 use super::strom::{Parameters, Reference, Std};
 use super::ytor::{Language, Res, State, Surface, bits, judge, told};
 use dopeplayer::video::card::numbers::Plain;
@@ -11,17 +11,17 @@ use dopeplayer::video::gpu::vk::*;
 use dopeplayer::video::{av1, h264, hevc, vp9};
 use std::sync::Arc;
 
-/// Strömmens namn på bilden på varje yta i listan.
+/// The stream's name for the picture on each surface in the list.
 fn names(state: &State, map: [u8; 8]) -> [Option<u32>; 8] {
     map.map(|entry| if entry == NONE { None } else { there(state, entry).ok().map(|s| s.name) })
 }
 
-/// Bilden på en yta i sju bitar, med en flagga överst.
+/// The picture on a surface in seven bits, with a flag at the top.
 fn there(state: &State, entry: u8) -> Res<&Surface> {
     state.there(u32::from(entry & 0x7f))
 }
 
-/// Skivorna, som ligger tätt och börjar med en startkod.
+/// The slices, which are packed tightly and start with a start code.
 fn slices(buffers: &Buffers) -> Res<Vec<u32>> {
     let mut end = 0;
     let mut starts = Vec::new();
@@ -59,7 +59,7 @@ impl Language for Dxva {
             ("egna block", flag(15) == (truth.kind == h264::Kind::I)),
         ])?;
         let frame_only = flag(12);
-        // Utan fält i bilden är MbaffFrameFlag det som sekvensen säger.
+        // Without fields in the picture MbaffFrameFlag is what the sequence says.
         let mbaff = if field { truth.sps.mb_adaptive_frame_field } else { flag(1) };
         let sps = h264::Sps {
             chroma_format_idc: bits(flags, 4, 2) as u8,
@@ -210,7 +210,7 @@ impl Language for Dxva {
         };
         let (across, down) = sps.ctb_size();
         let (columns, rows) = (u32::from(p.num_tile_columns_minus1) + 1, u32::from(p.num_tile_rows_minus1) + 1);
-        // Jämna rutor räknas ut som i 6.5.1.
+        // Uniform tiles are computed as in 6.5.1.
         let bounds = |count: u32, end: u32, sizes: &[u16]| -> Vec<u32> {
             if set(9) || count == 1 {
                 return (0..=count).map(|n| n * end / count).collect();
@@ -341,7 +341,7 @@ impl Language for Dxva {
         let (tools, number) = (p.CodingParamToolFlags, p.StatusReportFeedbackNumber);
         let (tiles, filter, steps, cdef, parts, refs) = (p.tiles, p.loop_filter, p.quantization, p.cdef, p.segmentation, p.frame_refs);
         let block = if seq.use_128x128_superblock { 32 } else { 16 };
-        // Rutornas storlek läggs ihop till var de börjar.
+        // The sizes of the tiles are added up to where they start.
         let starts = |sizes: [u16; 64], own: &[usize]| own.windows(2).enumerate().all(|(n, w)| w[0] + usize::from(sizes[n]) * block >= w[1] && w[0] + (usize::from(sizes[n]) - 1) * block < w[1]) && sizes[own.len() - 1..].iter().all(|&s| s == 0);
         let list = [
             seq.use_128x128_superblock, seq.enable_intra_edge_filter, seq.enable_interintra_compound, seq.enable_masked_compound, h.allow_warped_motion,

@@ -1,29 +1,29 @@
-//! Lodräta kanter i åtta bitar med NEON: rutan om 8x8 spegelvänds som byte,
-//! innan talen breddas och efter att de har smalnats av. Det är hälften så
-//! många register att flytta om som med sexton bitar.
+//! Vertical edges in eight bits with NEON: the 8x8 square is transposed as bytes,
+//! before the numbers are widened and after they have been narrowed. That is half as
+//! many registers to shuffle as with sixteen bits.
 use std::arch::aarch64::*;
 
-/// Spegelvänder 64 byte, åtta rader i fyra register. Varje varv flätar ihop
-/// de två halvorna, och flyttar numrets översta bit längst ner. Efter tre varv
-/// har rad och kolumn bytt plats.
+/// Transposes 64 bytes, eight rows in four registers. Each round interleaves
+/// the two halves, and moves the top bit of the number to the bottom. After three rounds
+/// row and column have changed places.
 #[inline(always)]
 unsafe fn turn(mut rows: [uint8x16_t; 4]) -> [uint8x16_t; 4] {
     for _ in 0..3 {
         let [a, b, c, d] = rows;
-        // SAFETY: alla processorer med aarch64 har NEON.
+        // SAFETY: all processors with aarch64 have NEON.
         rows = unsafe { [vzip1q_u8(a, c), vzip2q_u8(a, c), vzip1q_u8(b, d), vzip2q_u8(b, d)] };
     }
     rows
 }
 
-/// Åtta punkter ur åtta rader. Svaret är kolumnerna, i sexton bitar.
+/// Eight pixels from eight rows. The answer is the columns, in sixteen bits.
 ///
 /// # Safety
-/// Åtta byte ska gå att läsa från `from` på var och en av åtta rader.
+/// Eight bytes must be readable from `from` on each of eight rows.
 #[inline(always)]
 pub(super) unsafe fn columns(from: *const u8, stride: usize) -> [[i16; 8]; 8] {
     let mut out = [[0i16; 8]; 8];
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let pair = |y: usize| {
             let low = vld1q_dup_u64(from.add(y * stride).cast());
@@ -37,13 +37,13 @@ pub(super) unsafe fn columns(from: *const u8, stride: usize) -> [[i16; 8]; 8] {
     out
 }
 
-/// Tvärtom: skriver tillbaka kolumnerna. Talen ska rymmas i en byte.
+/// The reverse: writes back the columns. The numbers must fit in a byte.
 ///
 /// # Safety
-/// Som `columns`, för att skriva.
+/// Like `columns`, for writing.
 #[inline(always)]
 pub(super) unsafe fn put_columns(columns: &[[i16; 8]; 8], to: *mut u8, stride: usize) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let pair = |x: usize| {
             let (a, b) = (vld1q_s16(columns[x].as_ptr()), vld1q_s16(columns[x + 1].as_ptr()));

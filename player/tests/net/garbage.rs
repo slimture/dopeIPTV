@@ -1,4 +1,4 @@
-//! Skräp med fröer: inget får krascha, hänga eller äta minne.
+//! Garbage with seeds: nothing may crash, hang or eat memory.
 use super::everything;
 use super::server::{Server, respond};
 use dopeplayer::net::hls::playlist;
@@ -12,7 +12,7 @@ use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Minns den största biten minne som tråden har bett om.
+/// Remembers the largest piece of memory the thread has asked for.
 struct Watching;
 
 thread_local!(static LARGEST: Cell<usize> = const { Cell::new(0) });
@@ -21,7 +21,7 @@ fn note(size: usize) {
     let _ = LARGEST.try_with(|l| l.set(l.get().max(size)));
 }
 
-// SAFETY: allt lämnas vidare till systemet.
+// SAFETY: everything is passed on to the system.
 unsafe impl GlobalAlloc for Watching {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         note(layout.size());
@@ -53,7 +53,7 @@ impl Random {
         (self.next() % limit.max(1) as u64) as usize
     }
 
-    /// Ändrar, tar bort, dubblar och stoppar in lite här och där.
+    /// Changes, removes, duplicates and inserts a little here and there.
     fn spoil(&mut self, data: &mut Vec<u8>, words: &[&str]) {
         for _ in 0..1 + self.below(6) {
             let at = self.below(data.len());
@@ -111,7 +111,7 @@ fn spellistor() {
     println!("{good} gick att tolka, {bad} inte, på {:?}, största bit minne {}", start.elapsed(), LARGEST.get());
     assert!(good > 10_000 && bad > 10_000);
     assert!(LARGEST.get() < 64 << 10);
-    // Åtta megabyte av det som tar mest plats.
+    // Eight megabytes of what takes the most space.
     let large = format!("#EXTM3U\n{}", "a\n".repeat(playlist::MAX / 2 - 10));
     let start = Instant::now();
     assert!(playlist::parse(large.as_bytes()).is_err());
@@ -160,7 +160,7 @@ fn beskrivningar_i_dash() {
     assert!(LARGEST.get() < 32 << 20 && start.elapsed() < Duration::from_secs(20));
 }
 
-/// Ljud utan förpackning och WebVTT, hela och trasiga, i olika stora bitar.
+/// Sound without a container and WebVTT, whole and broken, in pieces of different sizes.
 #[test]
 fn rent_ljud_och_text() {
     use dopeplayer::demux::{Demuxer, auto::Auto};
@@ -201,7 +201,7 @@ fn svar() {
     let head = "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp2t\r\nContent-Range: bytes 0-1879/1880\r\n";
     let asked = Mutex::new(HashMap::new());
     let server = Server::new(move |r, s| {
-        // Samma svar varje gång testet körs: adressen och gången bestämmer.
+        // The same response every time the test runs: the address and the count decide.
         let times = *asked.lock().unwrap().entry(r.path.clone()).and_modify(|n| *n += 1).or_insert(0u64);
         let mut hasher = DefaultHasher::new();
         (&r.path, times).hash(&mut hasher);
@@ -227,7 +227,7 @@ fn svar() {
         s.write_all(&data).is_ok() && random.below(2) == 0
     });
     let start = Instant::now();
-    // Varje tråd räknar sitt eget minne.
+    // Each thread counts its own memory.
     let largest = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..4)
             .map(|thread| {
@@ -243,7 +243,7 @@ fn svar() {
                     for i in 0..120 {
                         let mut feed = Feed::new(&server.url(&format!("/{thread}-{i}")), options.clone()).unwrap();
                         let cancel = feed.cancel();
-                        // En sändning tar aldrig slut, så avbryt efter en stund.
+                        // A live stream never ends, so stop after a while.
                         let (done, wait) = std::sync::mpsc::channel::<()>();
                         let timer = std::thread::spawn(move || {
                             let _ = wait.recv_timeout(Duration::from_millis(60));
@@ -262,6 +262,6 @@ fn svar() {
         threads.into_iter().map(|t| t.join().unwrap()).max().unwrap()
     });
     println!("{} svar på {:?}, största bit minne {largest}", server.requests().len(), start.elapsed());
-    // `everything` samlar allt den får, därav några megabyte som mest.
+    // `everything` collects all it gets, hence a few megabytes at most.
     assert!(largest < 32 << 20);
 }

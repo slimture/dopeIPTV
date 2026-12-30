@@ -1,4 +1,4 @@
-//! Vilket ljud och vilken undertext som spelas, och byte mellan dem.
+//! Which sound and which subtitle are played, and switching between them.
 use crate::audio::atmos;
 use super::{Format, SECOND, State, Timed, decoder};
 use crate::demux::{auto::lane_of, bare};
@@ -8,20 +8,20 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Så gammal text sparas, så att en undertext som väljs syns genast.
+/// Text this old is kept, so that a subtitle that is chosen shows at once.
 const HISTORY: i64 = 30 * SECOND;
-/// En hel fil med texter är ett enda paket, och får ligga kvar så här länge.
+/// A whole file of texts is a single packet, and may stay this long.
 const LONGEST: u64 = 24 * 3600 * SECOND as u64;
 
-/// Så länge efter sin början behövs ett paket med text.
+/// A packet of text is needed this long after its start.
 fn kept(packet: &Packet) -> i64 {
     packet.duration.filter(|d| *d > HISTORY as u64).unwrap_or(0).min(LONGEST) as i64
 }
-/// Och så mycket som mest, för ljud och text var för sig.
+/// And at most this much, for sound and text separately.
 const MOST_BYTES: usize = 16 << 20;
 const MOST_PACKETS: usize = 50_000;
 
-/// Ett spår, och vilken av undertexterna i det. Ljud har alltid noll.
+/// A track, and which of the subtitles in it. Sound always has zero.
 pub type Id = (u32, usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,47 +30,47 @@ pub enum Kind {
     Text,
 }
 
-/// Något man kan välja.
+/// Something that can be chosen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     pub kind: Kind,
     pub id: Id,
     pub codec: Codec,
-    /// 1, 2 eller 3 i ljud från MPEG när det är känt, annars 0.
+    /// 1, 2 or 3 in MPEG sound when known, otherwise 0.
     pub layer: u8,
-    /// Ljud med objekt (Atmos). Vi spelar kanalerna under dem.
+    /// Sound with objects (Atmos). We play the channels beneath them.
     pub atmos: bool,
     pub language: Option<String>,
     pub name: Option<String>,
     pub default: bool,
-    /// Bara det som inte är på filmens språk, till exempel skyltar.
+    /// Only what is not in the language of the film, for example signs.
     pub forced: bool,
     pub hearing_impaired: bool,
-    /// Syntolkat ljud.
+    /// Audio-described sound.
     pub described: bool,
     pub selected: bool,
-    /// Vald som den andra av två undertexter.
+    /// Chosen as the second of two subtitles.
     pub second: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Pick {
-    /// Efter språken i `Wishes`, annars det som filen föreslår.
+    /// By the languages in `Wishes`, otherwise what the file suggests.
     #[default]
     Auto,
     Off,
     This(Id),
 }
 
-/// Språk i den ordning de önskas. Gäller även efter kanalbyte.
+/// Languages in the order they are wanted. Applies after a channel change too.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wishes {
     pub audio: Vec<String>,
-    /// Utan språk visas bara text som är märkt som nödvändig.
+    /// Without a language only text marked as necessary is shown.
     pub text: Vec<String>,
 }
 
-/// Två bokstäver och de tre som sändningar använder, i båda varianterna.
+/// Two letters and the three that broadcasts use, in both variants.
 const LANGUAGES: &[(&str, &str, &str)] = &[
     ("sq", "sqi", "alb"), ("ar", "ara", ""), ("hy", "hye", "arm"), ("eu", "eus", "baq"), ("bs", "bos", ""),
     ("bg", "bul", ""), ("ca", "cat", ""), ("zh", "zho", "chi"), ("hr", "hrv", "scr"), ("cs", "ces", "cze"),
@@ -85,7 +85,7 @@ const LANGUAGES: &[(&str, &str, &str)] = &[
     ("ur", "urd", ""), ("vi", "vie", ""), ("cy", "cym", "wel"),
 ];
 
-/// Samma språk, även om det ena är "sv-SE" och det andra "swe".
+/// The same language, even if one is "sv-SE" and the other "swe".
 pub fn same_language(a: &str, b: &str) -> bool {
     let common = |l: &str| {
         let l = l.split(['-', '_']).next().unwrap_or("").trim().to_ascii_lowercase();
@@ -96,7 +96,7 @@ pub fn same_language(a: &str, b: &str) -> bool {
     !a.is_empty() && a == common(b)
 }
 
-/// Som sändningar skriver språket.
+/// The way broadcasts write the language.
 pub(crate) fn three_letters(language: &str) -> Option<String> {
     let l = language.split(['-', '_']).next()?.trim().to_ascii_lowercase();
     let known = LANGUAGES.iter().find(|k| l == k.0).map(|k| k.1.to_owned());
@@ -130,7 +130,7 @@ fn choices(tracks: &[Track]) -> Vec<Choice> {
         if decoder::can_play(t.codec) {
             found.push(choice(Kind::Audio, 0));
         } else if text::can_decode(t.codec) {
-            // Text-tv:s startsida och tablå är inga undertexter.
+            // The start page and program guide of teletext are not subtitles.
             let shown = |n: &usize| !matches!(t.pages[*n].kind, PageKind::Teletext { subtitle: false, .. });
             let pages = (0..t.pages.len()).filter(shown);
             found.extend(pages.map(|n| choice(Kind::Text, n)));
@@ -149,58 +149,58 @@ fn best<'a>(all: &'a [Choice], kind: Kind, pick: Pick, languages: &[String]) -> 
     }
     languages.iter().find_map(|l| {
         let speaks = |c: &&Choice| c.language.as_deref().is_some_and(|c| same_language(c, l));
-        // Den första av de som passar bäst.
+        // The first of those that fit best.
         of().filter(speaks).min_by_key(|c| (kind == Kind::Text && c.forced, c.described, c.hearing_impaired, !c.default))
     })
 }
 
-/// Undertexter som användaren har lagt till får nummer härifrån, som ingen
-/// ström når upp till.
+/// Subtitles that the user has added get numbers from here, which no
+/// stream reaches up to.
 const OWN: u32 = 0xffff_0000;
-/// Den dolda textningen i bilden, och under det tar strömmarnas egna slut.
+/// The closed captions in the picture, and below that the streams' own numbers end.
 pub(super) const CAPTIONS: u32 = OWN - 1;
 
-/// Går det att hämta spåret för sig, från vilken ström?
+/// If the track can be fetched separately, from which stream?
 fn lane(id: Id) -> Option<usize> {
     lane_of(id.0).filter(|_| id.0 < CAPTIONS)
 }
 
-/// En undertext från en egen fil.
+/// A subtitle from a file of the user's own.
 struct Own {
     id: Id,
     language: Option<String>,
     name: Option<String>,
-    /// Tom tills den är läst.
+    /// Empty until it has been read.
     cues: Vec<Cue>,
 }
 
-/// En undertext som visas.
+/// A subtitle that is shown.
 #[derive(Default)]
 struct Shown {
     id: Option<Id>,
-    /// Saknas för egna filer, som läses i ett stycke.
+    /// Missing for the user's own files, which are read in one piece.
     decoder: Option<text::Decoder>,
     language: Option<Arc<str>>,
     timeline: Timeline,
-    /// Bara de bilder i spåret som är märkta som tvingade.
+    /// Only the pictures in the track that are marked as forced.
     only_forced: bool,
 }
 
 #[derive(Default)]
 pub struct Texts {
-    /// Den vanliga, och den som visas samtidigt upptill.
+    /// The usual one, and the one shown at the same time at the top.
     shown: [Shown; 2],
     own: Vec<Own>,
-    /// Så många har lagts till. Ett nummer används aldrig om.
+    /// This many have been added. A number is never reused.
     added: u32,
     look: Look,
-    /// Allt nyligen läst, även för spår som inte är valda.
+    /// Everything read recently, also for tracks that are not chosen.
     packets: VecDeque<(u32, i64, Packet)>,
     bytes: usize,
     cues: Option<Arc<Vec<Cue>>>,
-    /// Det som syns gäller från och till.
+    /// What is shown is valid from and to.
     valid: Option<(i64, i64)>,
-    /// Så långt har filmen spelats, när det senast frågades vad som syns.
+    /// The film had been played this far when it was last asked what is shown.
     played: Option<i64>,
 }
 
@@ -217,7 +217,7 @@ impl Texts {
         self.look
     }
 
-    /// Plats för en egen fil, som fylls när den är läst.
+    /// A place for a file of the user's own, filled when it has been read.
     pub fn add(&mut self, language: Option<String>, name: Option<String>) -> Id {
         let id = (OWN | self.added & 0xffff, 0);
         self.added += 1;
@@ -225,7 +225,7 @@ impl Texts {
         id
     }
 
-    /// Utan texter tas platsen bort.
+    /// Without texts the place is removed.
     pub fn loaded(&mut self, id: Id, cues: Vec<Cue>) {
         if cues.is_empty() {
             return self.own.retain(|o| o.id != id);
@@ -274,7 +274,7 @@ impl Texts {
         }
         self.bytes += packet.data.len();
         self.packets.push_back((track, time, packet));
-        // Åldern räknas från det som visas: i en film med låg bithastighet är minuter lästa i förväg.
+        // Age is counted from what is shown: in a film with a low bit rate, minutes are read ahead.
         let last = self.played.map(|played| played.min(time) - HISTORY);
         while self.packets.front().is_some_and(|p| last.is_some_and(|last| p.1.saturating_add(kept(&p.2)) < last)) || self.bytes > MOST_BYTES || self.packets.len() > MOST_PACKETS {
             let Some(old) = self.packets.pop_front() else { break };
@@ -282,7 +282,7 @@ impl Texts {
         }
     }
 
-    /// Allt som är läst och sparat, med sin tid. Textningen i bilden följer redan med den.
+    /// Everything read and kept, with its time. The captions in the picture already come along with it.
     pub fn read(&self) -> impl Iterator<Item = (i64, bool, &Packet)> {
         self.packets.iter().filter(|p| p.0 != CAPTIONS).map(|(_, time, packet)| (*time, false, packet))
     }
@@ -294,7 +294,7 @@ impl Texts {
         self.valid = None;
     }
 
-    /// Någon har spolat.
+    /// Someone has seeked.
     pub fn seek(&mut self) {
         self.packets.clear();
         (self.bytes, self.valid, self.played) = (0, None, None);
@@ -304,7 +304,7 @@ impl Texts {
         }
     }
 
-    /// Det som syns vid `time`, så som det ska ritas. Samma `Arc` så länge inget ändras.
+    /// What is shown at `time`, the way it is to be drawn. The same `Arc` as long as nothing changes.
     pub fn visible(&mut self, time: i64) -> Option<Arc<Vec<Cue>>> {
         self.played = Some(time);
         if self.valid.is_none_or(|(from, to)| time < from || time >= to) {
@@ -324,7 +324,7 @@ impl Texts {
 }
 
 impl State {
-    /// Allt i strömmen, sedan textningen i bilden, och sist de egna undertexterna.
+    /// Everything in the stream, then the captions in the picture, and last the user's own subtitles.
     fn available(&self, tracks: &[Track]) -> Vec<Choice> {
         let mut all = choices(tracks);
         let captions = self.captions.track(CAPTIONS);
@@ -352,7 +352,7 @@ impl State {
         all
     }
 
-    /// Väljer på nytt när spåren eller önskemålen har ändrats.
+    /// Chooses again when the tracks or the wishes have changed.
     pub fn select(&mut self, wishes: &Wishes) {
         let all = self.available(&self.tracks);
         let captions = self.captions.track(CAPTIONS);
@@ -361,10 +361,10 @@ impl State {
             let of = || all.iter().filter(|c| c.kind == Kind::Audio);
             of().min_by_key(|c| (c.described, !c.default)).map(|c| c.id.0)
         });
-        // Försvinner spåret en stund väntar vi på det.
+        // If the track disappears for a while we wait for it.
         self.coming = None;
         if audio.is_some() && audio != self.audio_track {
-            // Det som ligger för sig måste hämtas först, och det förra hörs så länge.
+            // What lies separately has to be fetched first, and the previous one is heard meanwhile.
             let next = self.audio.iter().find_map(|p| p.time);
             let here = self.spare.iter().any(|p| Some(p.0) == audio && p.1.time >= next);
             if audio.and_then(lane_of).is_some() && !here && self.sound_begun {
@@ -386,7 +386,7 @@ impl State {
             };
             let named = |c: &&Choice| c.forced && needed(c);
             if self.set.only_forced && !matches!(self.text_pick, Pick::This(id) if all.iter().any(|c| c.kind == Kind::Text && c.id == id)) {
-                // Hela spår med märket först, sedan bildtexter som märker varje bild.
+                // Whole tracks with the mark first, then picture subtitles that mark each picture.
                 let part = |keep: fn(&Choice) -> bool| all.iter().filter(|c| keep(c)).cloned().collect::<Vec<_>>();
                 let within = [part(|c| c.forced), part(|c| !c.forced && matches!(c.codec, Codec::Pgs | Codec::VobSub))];
                 let found = within.iter().find_map(|w| best(w, Kind::Text, Pick::Auto, &wishes.text).or_else(|| w.iter().find(needed)).map(|c| c.id));
@@ -399,7 +399,7 @@ impl State {
         let only_forced = self.set.only_forced && !by_hand && text.is_some_and(|c| !c.forced);
         let tracks = if tracks.is_empty() { &self.tracks } else { &tracks };
         self.texts.select(false, text, only_forced, tracks);
-        // Av de texter som hämtas för sig kommer bara en åt gången.
+        // Of the texts that are fetched separately only one comes at a time.
         let taken = text.and_then(|c| lane(c.id));
         let second = all.iter().find(|c| {
             c.kind == Kind::Text && Some(c.id) == self.second_pick && text.is_none_or(|t| t.id != c.id)
@@ -408,21 +408,21 @@ impl State {
         self.texts.select(true, second, false, tracks);
     }
 
-    /// Vilka egna strömmar ljudet och texten ska komma från.
+    /// Which separate streams the sound and the text are to come from.
     pub fn apart(&self) -> (Option<usize>, Option<usize>) {
         (self.coming.or(self.audio_track).and_then(lane_of), [false, true].into_iter().find_map(|n| self.texts.id(n).and_then(lane)))
     }
 
-    /// Är det sändningen som har bytt spår, och inte någon som valde? Tabellen läses långt
-    /// före det som hörs, och gäller först där den står. Inget förra spår är nästa låt, som
-    /// inte ska tonas in.
+    /// Is it the broadcast that has changed track, and not someone who chose? The table is read long
+    /// before what is heard, and applies only where it stands. No previous track means the next song, which
+    /// is not to be faded in.
     fn is_onward(&self, to: Option<u32>) -> bool {
         let Some(from) = self.audio_track else { return false };
         let there = self.tracks.iter().any(|t| t.id == from);
         to.and_then(lane_of).is_none() && !self.audio.is_empty() && (!there || self.arrived.iter().any(|id| Some(*id) == to))
     }
 
-    /// Det som är läst av det förra spåret hörs till slut, och sedan fortsätter det nya.
+    /// What has been read of the previous track is heard to the end, and then the new one continues.
     fn take_over(&mut self, to: Option<u32>) {
         self.audio_track = to;
         let last = self.audio.iter().rev().find_map(|p| p.time);
@@ -439,13 +439,13 @@ impl State {
         self.audio_begins = first;
     }
 
-    /// Byter ljud på samma ställe. Det som är läst i förväg finns kvar.
+    /// Switches sound at the same place. What has been read ahead remains.
     fn switch(&mut self, to: Option<u32>) {
         let from = std::mem::replace(&mut self.audio_track, to);
         let Some(from) = from else { return };
         let queued = std::mem::take(&mut self.audio);
         let now = self.clock.now(Instant::now()).map(|t| t as i64);
-        // Är det tyst en lång stund i det förra kan det nya höras tidigare.
+        // If the previous one is silent for a long while the new one can be heard earlier.
         let soon = now.map_or(i64::MAX, |now| now + SECOND);
         let cut = queued.iter().find_map(|p| p.time).map(|t| t.min(soon)).or(now).unwrap_or(i64::MIN);
         self.audio_bytes = 0;
@@ -459,7 +459,7 @@ impl State {
                 self.audio.push_back(packet);
             }
         }
-        // Finns inget läst gäller det nästa paket i stället.
+        // If nothing has been read, it applies to the next packet instead.
         self.audio_begins = first;
         self.spare.extend(queued.into_iter().map(|p| (from, p)));
         self.spare.make_contiguous().sort_by_key(|p| p.1.time);
@@ -467,7 +467,7 @@ impl State {
 
     pub fn push_audio(&mut self, track: u32, time: Option<i64>, fresh: bool, mut packet: Packet) {
         if lane_of(track).is_some() && let Some(have) = self.have {
-            // Långt före är en ny klocka, inte något vi redan har.
+            // Far before is a new clock, not something we already have.
             if time.is_some_and(|t| t <= have && have - t < 60 * SECOND) {
                 return;
             }
@@ -489,7 +489,7 @@ impl State {
         }
     }
 
-    /// Ser efter vilket lager ett ljud från MPEG är i. Behållaren säger det sällan säkert.
+    /// Checks which layer an MPEG sound is in. The container rarely states it reliably.
     pub fn note_layer(&mut self, packet: &Packet) {
         if !self.sounds.iter().any(|s| s.0 == packet.track && s.1.0 == Codec::MpegAudio) {
             return;
@@ -501,7 +501,7 @@ impl State {
         }
     }
 
-    /// Ser efter om ljudet har objekt. I en sändning kan det ändras mellan programmen.
+    /// Checks whether the sound has objects. In a broadcast it can change between programs.
     pub fn note_objects(&mut self, packet: &Packet) {
         let Some(codec) = self.sounds.iter().find(|s| s.0 == packet.track).map(|s| s.1.0) else { return };
         let Some(seen) = atmos::seen(codec, &packet.data) else { return };
@@ -511,7 +511,7 @@ impl State {
         }
     }
 
-    /// Kastar ljud vid sidan av som redan har passerat.
+    /// Discards sound on the side that has already passed.
     pub fn trim_spare(&mut self) {
         let now = self.clock.now(Instant::now()).map(|t| t as i64);
         let cut = self.audio.iter().find_map(|p| p.time).into_iter().chain(now).min();
@@ -524,7 +524,7 @@ impl State {
         }
     }
 
-    /// Beskrivningen av varje ljud, delad mellan alla dess paket.
+    /// The description of each sound, shared between all its packets.
     pub fn describe(&mut self) {
         for t in self.tracks.iter().filter(|t| decoder::can_play(t.codec)) {
             let new = || -> Format { (t.codec, t.private.as_slice().into(), None) };
@@ -550,7 +550,7 @@ mod tests {
         assert!(!of(100).full() && of(100_000).full());
     }
 
-    /// Låg bithastighet: två minuter är lästa när texten väljs, men bara några sekunder spelade.
+    /// Low bit rate: two minutes are read when the text is chosen, but only a few seconds played.
     #[test]
     fn texten_syns_genast_ocksa_nar_mycket_ar_last() {
         let mut texts = Texts::default();
@@ -566,7 +566,7 @@ mod tests {
         };
         texts.select(false, Some(&choice), false, &tracks);
         assert!(texts.visible(6 * SECOND + SECOND / 2).is_some_and(|cues| cues.len() == 1), "ingen text");
-        // Det som har passerat för länge sedan sparas inte.
+        // What passed long ago is not kept.
         texts.visible(100 * SECOND);
         read(&mut texts, 120, 121);
         assert_eq!(texts.packets.front().map(|p| p.1), Some(70 * SECOND));

@@ -1,5 +1,5 @@
-//! Ytan från VA-API rakt in i OpenGL: Mesas riktiga EGL och OpenGL tar in minnet, och
-//! låtsaskortet säger ifrån om en yta får en ny bild för tidigt. Se tests/gpu/prime.rs.
+//! The surface from VA-API straight into OpenGL: Mesa's real EGL and OpenGL import the memory, and
+//! the fake GPU objects if a surface gets a new picture too early. See tests/gpu/prime.rs.
 use crate::common::{alone, play, same};
 use crate::direkt::{self, Screen};
 use crate::gpu::prime::{self, Refuse, Way};
@@ -15,9 +15,9 @@ use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 
 const LONG: Duration = Duration::from_secs(600);
-const DIRECT: &str = "bilden visas direkt från kortet";
+const DIRECT: &str = "the picture is shown straight from the GPU";
 
-/// Bara ett prov i taget: vem som ritar gäller hela programmet, och filerna räknas.
+/// Only one test at a time: who draws applies to the whole program, and the files are counted.
 fn alone_here() -> MutexGuard<'static, ()> {
     crate::fran_kortet::ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -26,9 +26,9 @@ fn screen(refuse: Refuse) -> (Renderer, Screen) {
     let screen = Screen::find(|s| s.name().contains("llvmpipe").then_some(s)).unwrap();
     prime::refuse(refuse);
     let real = screen.get();
-    // SAFETY: sammanhanget är aktivt tills `screen` släpps, och ritaren släpps först.
+    // SAFETY: the context is active until `screen` is dropped, and the renderer is dropped first.
     let mut renderer = unsafe { Renderer::new(&prime::over(Box::new(real))) }.unwrap();
-    renderer.set_software(false); // Låtsaskortet är ett grafikkort.
+    renderer.set_software(false); // The fake GPU counts as a graphics card.
     (renderer, screen)
 }
 
@@ -48,15 +48,15 @@ fn card(setup: Setup) -> (Choice, Worlds) {
     (Choice::Engine(maker, LONG), worlds)
 }
 
-/// Kortet är rivet, inget läses och inget håller i en yta. Mesa stänger sina egna filer först när
-/// något mer ritas, så några kan vara kvar tills sammanhanget är borta.
+/// The GPU is torn down, nothing is being read and nothing holds a surface. Mesa closes its own files
+/// only when something more is drawn, so some may remain until the context is gone.
 fn clean(worlds: &Worlds, what: &str) {
     sound(worlds, what);
     assert_eq!((prime::still_read(), prime::held()), (0, 0), "{what}");
     assert!(prime::open_files() <= 16, "{what}: {} filer", prime::open_files());
 }
 
-/// Efter det är varje fil stängd.
+/// After that every file is closed.
 fn end((renderer, screen): (Renderer, Screen)) {
     drop(renderer);
     drop(screen);
@@ -64,15 +64,16 @@ fn end((renderer, screen): (Renderer, Screen)) {
     assert_eq!((prime::still_read(), prime::held(), prime::open_files()), (0, 0, 0));
 }
 
-/// Ritar filmen från kortet och jämför varje bild med programvaran. Ger om allt gick direkt, och texten.
-/// Med tio bitar kan avrundningen skilja ett steg, som i Vulkanvägen.
+/// Draws the film from the GPU and compares every picture with the software. Returns whether everything
+/// went directly, and the text. With ten bits the rounding may differ by one step, as in the Vulkan
+/// path.
 fn drawn(codec: Codec, packets: &[Packet], setup: Setup, (renderer, screen): &mut (Renderer, Screen), what: &str) -> (bool, String) {
     let (choice, worlds) = card(setup);
     let mut out = String::new();
     let good = direkt::compare(codec, packets, 0, &choice, screen, renderer, &mut out).unwrap();
     println!("{what}\n{out}");
     clean(&worlds, what);
-    let all = good || out.lines().any(|l| l.split_once(" blev exakt som").is_some_and(|(n, _)| n.split_once(" av ").is_some_and(|(a, b)| a == b && a != "0")));
+    let all = good || out.lines().any(|l| l.split_once(" were exactly as").is_some_and(|(n, _)| n.split_once(" of ").is_some_and(|(a, b)| a == b && a != "0")));
     assert!(all, "{what}: {out}");
     (good, out)
 }
@@ -81,30 +82,30 @@ fn drawn(codec: Codec, packets: &[Packet], setup: Setup, (renderer, screen): &mu
 fn varje_yta_ritas_som_fran_minnet() {
     let _one = alone_here();
     let mut here = screen(Refuse::Nothing);
-    // Den synliga delen är mindre än den kodade. Med åtta bitar blir varje punkt exakt densamma.
+    // The visible part is smaller than the coded one. With eight bits every pixel is exactly the same.
     let odd = film("162x90", 60, PLAIN);
     for (n, (apart, silent, tiled, gap, late)) in [(false, false, false, 0, 0), (true, false, false, 112, 2), (false, true, false, 256, 1), (true, true, false, 0, 3), (true, false, true, 0, 1)].into_iter().enumerate() {
         let sharpness = if n % 2 == 1 { 2.0 } else { 0.0 };
         here.0.set_view(dopeplayer::draw::view::View { sharpness, ..Default::default() }, 0);
         let setup = Setup { gap, late, prime: Some(Way { apart, silent, odd: false, tiled }), ..Setup::default() };
         let (good, out) = drawn(Codec::H264, &odd, setup, &mut here, &format!("{setup:?}"));
-        assert!(good && out.contains(DIRECT) && out.contains("60 av 60 blev exakt som"), "{out}");
+        assert!(good && out.contains(DIRECT) && out.contains("60 of 60 were exactly as"), "{out}");
     }
     assert_eq!(prime::imported(), 5 * 60 * 2);
     end(here);
 }
 
-/// Alla fyra format, med åtta och tio bitar.
+/// All four formats, with eight and ten bits.
 #[test]
 fn provstrommarna_ritas_direkt_fran_ytan() {
     let _one = alone_here();
     let mut here = screen(Refuse::Nothing);
-    let wanted = ["H.264 1280x720", "HEVC 1920x1080", "HEVC 1920x1080 tio bitar", "VP9 1920x1080", "VP9 3840x2160 tio bitar", "AV1 1920x1080", "AV1 3840x2160 tio bitar"];
+    let wanted = ["H.264 1280x720", "HEVC 1920x1080", "HEVC 1920x1080 ten bits", "VP9 1920x1080", "VP9 3840x2160 ten bits", "AV1 1920x1080", "AV1 3840x2160 ten bits"];
     for sample in SAMPLES.iter().filter(|s| wanted.contains(&s.name)) {
         for left in (0..3).rev() {
             let (good, out) = drawn(sample.codec(), &sample.packets(), direct(), &mut here, sample.name);
-            // Låtsaskortet räknar i programvara, och hinner inte alltid.
-            if left > 0 && out.contains("kortet svarar inte") {
+            // The fake GPU computes in software, and does not always keep up.
+            if left > 0 && out.contains("the GPU does not answer") {
                 println!("mäts om: {}", sample.name);
                 continue;
             }
@@ -115,7 +116,8 @@ fn provstrommarna_ritas_direkt_fran_ytan() {
     end(here);
 }
 
-/// NVIDIA:s drivrutin har bara 32 ytor. Tar de slut väntar avkodaren, eller så går bilden genom minnet.
+/// NVIDIA's driver has only 32 surfaces. If they run out the decoder waits, or the picture goes through
+/// memory.
 #[test]
 fn fa_ytor_racker() {
     let _one = alone_here();
@@ -124,7 +126,7 @@ fn fa_ytor_racker() {
     let av1 = SAMPLES.iter().find(|s| s.name == "AV1 1920x1080").unwrap();
     for (codec, packets, limit, all) in [(av1.codec(), av1.packets(), 32, true), (Codec::H264, many.clone(), 32, false), (Codec::H264, many, 20, false)] {
         let (good, out) = drawn(codec, &packets, Setup { limit: Some(limit), ..direct() }, &mut here, &format!("{codec:?} med {limit} ytor"));
-        assert!(!out.contains("i programvara") && (good || !all), "{out}");
+        assert!(!out.contains("in software") && (good || !all), "{out}");
     }
     end(here);
 }
@@ -135,11 +137,11 @@ fn storleken_byts_medan_ytorna_visas() {
     let mut here = screen(Refuse::Nothing);
     let (small, large) = (film("160x96", 30, PLAIN), film("322x178", 30, "bframes=3:b-pyramid=normal:keyint=12:ref=4"));
     let (good, out) = drawn(Codec::H264, &[&small[..], &large, &small, &large].concat(), direct(), &mut here, "storleksbyten");
-    assert!(good && out.contains("120 av 120 bilder ritades direkt"), "{out}");
+    assert!(good && out.contains("120 of 120 pictures were drawn straight"), "{out}");
     end(here);
 }
 
-/// Det som inte går att rita som det är går genom minnet, och journalen säger varför.
+/// What cannot be drawn as it is goes through memory, and the log says why.
 #[test]
 fn det_som_inte_gar_fran_ytan_gar_genom_minnet() {
     let _one = alone_here();
@@ -147,68 +149,70 @@ fn det_som_inte_gar_fran_ytan_gar_genom_minnet() {
     let odd = Way { odd: true, ..WAY };
     let fail = |how, at| Setup { fail: Some((how, at)), ..direct() };
     let cases = [
-        (Refuse::Glx, direct(), 0, "OpenGL går inte genom EGL"),
-        (Refuse::NoExtension, direct(), 0, "EGL saknar det som behövs för att ta emot ytor"),
-        (Refuse::NoCard, direct(), 0, "EGL säger inte vilket kort som ritar"),
-        (Refuse::OtherCard, direct(), 0, "OpenGL ritar på ett annat kort"),
-        (Refuse::Luma, direct(), 0, "OpenGL tog inte emot ytan"),
-        (Refuse::Chroma, direct(), 0, "OpenGL tog inte emot ytan"),
-        (Refuse::Texture, direct(), 0, "OpenGL tog inte emot ytan"),
+        (Refuse::Glx, direct(), 0, "OpenGL does not go through EGL"),
+        (Refuse::NoExtension, direct(), 0, "EGL lacks what is needed to receive surfaces"),
+        (Refuse::NoCard, direct(), 0, "EGL does not say which GPU is drawing"),
+        (Refuse::OtherCard, direct(), 0, "OpenGL draws on another GPU"),
+        (Refuse::Luma, direct(), 0, "OpenGL did not accept the surface"),
+        (Refuse::Chroma, direct(), 0, "OpenGL did not accept the surface"),
+        (Refuse::Texture, direct(), 0, "OpenGL did not accept the surface"),
         (Refuse::OldWay, direct(), 50, DIRECT),
-        (Refuse::Nothing, Setup { prime: Some(odd), ..direct() }, 0, "ytan ligger på ett sätt som vi inte kan rita"),
-        // Hur många som hann lämnas ut innan felet märktes beror på tiden, så kravet står för sig nedan.
-        (Refuse::Nothing, fail(Fail::Export, 0), 1, "drivrutinen lämnar inte ut ytan"),
-        (Refuse::Nothing, fail(Fail::Export, 7), 7, "drivrutinen lämnar inte ut ytan"),
-        (Refuse::Nothing, fail(Fail::Decode, 31), 1, "i programvara: "),
-        (Refuse::Nothing, fail(Fail::Hang, 20), 1, "i programvara: kortet svarar inte"),
-        (Refuse::Nothing, fail(Fail::Copy, 31), 1, "i programvara: "),
+        (Refuse::Nothing, Setup { prime: Some(odd), ..direct() }, 0, "the surface is laid out in a way that we can't draw"),
+        // How many were exported before the error was noticed depends on timing, so the requirement stands
+        // separately below.
+        (Refuse::Nothing, fail(Fail::Export, 0), 1, "the driver does not hand out the surface"),
+        (Refuse::Nothing, fail(Fail::Export, 7), 7, "the driver does not hand out the surface"),
+        (Refuse::Nothing, fail(Fail::Decode, 31), 1, "in software: "),
+        (Refuse::Nothing, fail(Fail::Hang, 20), 1, "in software: the GPU does not answer"),
+        (Refuse::Nothing, fail(Fail::Copy, 31), 1, "in software: "),
     ];
     for (refuse, setup, least, why) in cases {
         let what = format!("{refuse:?}, {setup:?}");
         let mut here = screen(refuse);
         let (_, out) = drawn(Codec::H264, &packets, setup, &mut here, &what);
-        let count: usize = out.lines().find_map(|l| l.split_once(" av 50 bilder ritades direkt")).unwrap().0.parse().unwrap();
+        let count: usize = out.lines().find_map(|l| l.split_once(" of 50 pictures were drawn straight")).unwrap().0.parse().unwrap();
         let right = match least {
             0 => count == 0,
             _ if setup.fail == Some((Fail::Export, 0)) => count <= 10,
             _ => count >= least,
         };
         assert!(out.contains(why) && right, "{what}: {out}");
-        assert!(!out.contains("OpenGL säger fel"), "{what}: {out}");
+        assert!(!out.contains("OpenGL reports error"), "{what}: {out}");
         end(here);
     }
 }
 
-/// Sammanflätat ska räknas om i minnet, och en bild som inte börjar i hörnet går dit också.
+/// Interlaced must be converted in memory, and a picture that does not start in the corner goes there
+/// too.
 #[test]
 fn ytor_som_inte_passar() {
     let _one = alone_here();
     let mut here = screen(Refuse::Nothing);
     for (what, packets, why) in [
-        ("sammanflätad", tools::packets(&tools::encode("testsrc2=size=160x96:rate=25", 30, &["-flags", "+ilme+ildct", "-x264-params", PLAIN])), "den är sammanflätad"),
-        ("beskuren", film("160x96", 30, "bframes=2:keyint=15:crop-rect=4,2,0,0"), "bilden börjar inte i ytans hörn"),
+        ("interlaced", tools::packets(&tools::encode("testsrc2=size=160x96:rate=25", 30, &["-flags", "+ilme+ildct", "-x264-params", PLAIN])), "it is interlaced"),
+        ("beskuren", film("160x96", 30, "bframes=2:keyint=15:crop-rect=4,2,0,0"), "the picture does not start in the corner of the surface"),
     ] {
         let (_, out) = drawn(Codec::H264, &packets, direct(), &mut here, what);
-        assert!(out.contains(&format!("bilden går genom datorns minne: {why}")) && out.contains("0 av 30 bilder ritades direkt"), "{out}");
+        assert!(out.contains(&format!("the picture goes through the computer's memory: {why}")) && out.contains("0 of 30 pictures were drawn straight"), "{out}");
     }
     end(here);
 }
 
-/// Den som läser en utlånad yta får samma punkter, som en skärmbild gör.
+/// Whoever reads a surface on loan gets the same pixels, as a screenshot does.
 #[test]
 fn ytan_gar_att_lasa() {
     let _one = alone_here();
     let (mut renderer, screen) = screen(Refuse::Nothing);
-    let deep = SAMPLES.iter().find(|s| s.name == "HEVC 1920x1080 tio bitar").unwrap();
+    let deep = SAMPLES.iter().find(|s| s.name == "HEVC 1920x1080 ten bits").unwrap();
     for (codec, packets, on) in [(Codec::H264, film("162x90", 50, PLAIN), true), (Codec::Hevc, deep.packets(), true), (Codec::H264, film("162x90", 50, PLAIN), false)] {
         let software = alone(codec, &[], &packets);
-        // Utan den som ritar går allt genom minnet.
+        // Without someone who draws, everything goes through memory.
         renderer.set_direct(on);
         let (choice, worlds) = card(direct());
         let (pictures, routes) = play(codec, &[], &packets, &choice, Duration::ZERO);
         clean(&worlds, "läst");
         same(&pictures, &software, "läst från ytan");
-        assert!(routes.len() == 2 && routes[1].to_string() == if on { DIRECT } else { "bilden går genom datorns minne: OpenGL har inte börjat rita" }, "{routes:?}");
+        assert!(routes.len() == 2 && routes[1].to_string() == if on { DIRECT } else { "the picture goes through the computer's memory: OpenGL has not started drawing" }, "{routes:?}");
     }
     end((renderer, screen));
 }
@@ -227,8 +231,8 @@ fn pull(decoder: &mut Decoder, packets: &[Packet], at: &mut usize) -> Option<Arc
     }
 }
 
-/// Håller någon alla bilder tar lånen slut. Då kommer resten genom minnet, och avkodaren blir
-/// aldrig utan ytor. När bilderna släpps går det direkt igen.
+/// If someone holds all the pictures the loans run out. Then the rest come through memory, and the
+/// decoder never runs out of surfaces. When the pictures are released it goes directly again.
 #[test]
 fn lanen_tar_slut_och_kommer_tillbaka() {
     let _one = alone_here();
@@ -258,14 +262,14 @@ fn lanen_tar_slut_och_kommer_tillbaka() {
     assert!(held.iter().any(|p| on_card(p)), "det går aldrig direkt igen");
     same(&seen, &software, "lånen tar slut");
     let said: Vec<_> = std::iter::from_fn(|| decoder.news()).map(|r| r.to_string()).collect();
-    assert!(said.iter().any(|s| s.contains("minnet på kortet räckte inte till en bild")), "{said:?}");
+    assert!(said.iter().any(|s| s.contains("the memory on the GPU was not enough for a picture")), "{said:?}");
     drop((held, decoder));
     renderer.draw(None, None, screen.framebuffer, 160, 96, true);
     clean(&worlds, "lånen");
     end((renderer, screen));
 }
 
-/// Bilder som hålls kvar när kortet byter ström, och efter att ritaren är borta.
+/// Pictures that are held when the GPU changes stream, and after the renderer is gone.
 #[test]
 fn ytor_lever_langre_an_avkodaren() {
     let _one = alone_here();
@@ -285,7 +289,7 @@ fn ytor_lever_langre_an_avkodaren() {
             held.push(picture);
         }
     }
-    // En bild som redan har visats kommer tillbaka.
+    // A picture that has already been shown comes back.
     for picture in [&held[0], &held[20], &held[0]] {
         renderer.draw(Some(picture), None, screen.framebuffer, 160, 96, true);
         assert!(renderer.direct());
@@ -301,7 +305,7 @@ fn ytor_lever_langre_an_avkodaren() {
     clean(&worlds, "bilder som hålls kvar");
 }
 
-/// Kanalbyten medan kortet arbetar: inget blir kvar.
+/// Channel changes while the GPU works: nothing is left behind.
 #[test]
 fn manga_kanalbyten() {
     let _one = alone_here();

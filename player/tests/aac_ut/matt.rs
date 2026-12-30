@@ -1,9 +1,9 @@
-//! Mäter hur väl ett kodat ljud liknar originalet, med en egen enkel modell av
-//! örat, som inte är den kodaren använder.
+//! Measures how well an encoded sound resembles the original, with a simple model of
+//! the ear of our own, which is not the one the encoder uses.
 use super::ljuden::RATE;
 use std::f32::consts::PI;
 
-/// Styrkan i varje frekvens i ett fönster, med en vanlig FFT.
+/// The level of each frequency in a window, with an ordinary FFT.
 fn spectrum(part: impl Iterator<Item = f32>, size: usize) -> Vec<f32> {
     let mut re: Vec<f32> = part.take(size).enumerate().map(|(n, x)| x * (0.5 - 0.5 * (2.0 * PI * n as f32 / size as f32).cos())).collect();
     re.resize(size, 0.0);
@@ -46,17 +46,17 @@ fn bands(power: &[f32]) -> [f32; BANDS] {
 }
 
 pub struct Report {
-    /// Brusets styrka mot originalet i varje band, i dB.
+    /// The level of the noise against the original in each band, in dB.
     pub noise: [f32; BANDS],
-    /// Hur långt över det som döljs bruset når, i dB: i genomsnitt över banden, och i
-    /// den värsta tjugondelen av alla fönster och band.
+    /// How far above what is masked the noise reaches, in dB: on average over the bands, and in
+    /// the worst twentieth of all windows and bands.
     pub heard: f32,
     pub worst: f32,
-    /// Samma sak med korta fönster, där brus före ett slag syns.
+    /// The same thing with short windows, where noise before a hit shows.
     pub early: f32,
 }
 
-/// Brus mot det som döljs, för varje fönster och band.
+/// Noise against what is masked, for each window and band.
 fn over(right: &[f32], ours: &[f32], size: usize) -> Vec<f32> {
     let mut all = Vec::new();
     let mut before = [0.0; BANDS];
@@ -64,11 +64,11 @@ fn over(right: &[f32], ours: &[f32], size: usize) -> Vec<f32> {
         let own = bands(&spectrum(right[from..].iter().copied(), size));
         let error = bands(&spectrum(right[from..].iter().zip(&ours[from..]).map(|(a, b)| a - b), size));
         for b in 0..BANDS {
-            // Grannarna döljer: 25 dB per band nedåt och 10 uppåt. Och det som nyss lät.
+            // The neighbors mask: 25 dB per band downwards and 10 upwards. And what just sounded.
             let near = (0..BANDS).map(|o| own[o] * 10f32.powf(if o > b { -2.5 } else { -1.0 } * o.abs_diff(b) as f32)).sum::<f32>();
             let hides = near.max(before[b] * 0.3);
             before[b] = hides;
-            // Runt 13 dB under det som döljer, och aldrig under det tystaste som hörs.
+            // About 13 dB below what masks it, and never below the quietest that can be heard.
             all.push(10.0 * (error[b] / (hides * 0.05 + 2e-9) + 1e-4).log10());
         }
     }
@@ -79,7 +79,7 @@ fn mean(all: &[f32]) -> f32 {
     all.iter().sum::<f32>() / all.len().max(1) as f32
 }
 
-/// `ours` i samma läge som `right`, båda med två kanaler varvade.
+/// `ours` in the same position as `right`, both with two interleaved channels.
 pub fn compare(right: &[f32], ours: &[f32]) -> Report {
     let side = |pcm: &[f32], n: usize| pcm.iter().skip(n).step_by(2).copied().collect::<Vec<f32>>();
     let pairs = [0, 1].map(|n| (side(right, n), side(ours, n)));

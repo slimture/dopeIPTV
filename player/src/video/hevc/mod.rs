@@ -1,6 +1,5 @@
-//! HEVC (H.265) fram till avkodningen: allt en grafikkrets behöver få
-//! veta om varje bild, och i vilken ordning bilderna sedan ska visas.
-//! Skrivet efter ITU-T H.265 (01/2026).
+//! HEVC (H.265) up to the decoding: everything a graphics chip needs to know about each
+//! picture, and in which order the pictures are then shown. Written from ITU-T H.265 (01/2026).
 pub mod bits;
 pub mod cabac;
 mod ctu;

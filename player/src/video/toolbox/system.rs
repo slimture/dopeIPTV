@@ -1,14 +1,14 @@
-//! Anropen till VideoToolbox, CoreMedia och CoreVideo.
+//! The calls to VideoToolbox, CoreMedia and CoreVideo.
 use super::{Buffer, Codec, DROPPED, Heard, Shape, System};
 use crate::apple::Object;
 use crate::video::Sampling;
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
 
-/// Ett objekt från systemet, eller noll.
+/// An object from the system, or null.
 type Raw = *const c_void;
 
-/// CMTime, som Apple packar till fyra byte.
+/// CMTime, which Apple packs to four bytes.
 #[repr(C, packed(4))]
 #[derive(Clone, Copy)]
 struct Time {
@@ -79,7 +79,7 @@ unsafe extern "C" {
     fn CFDictionaryCreate(allocator: Raw, keys: *const Raw, values: *const Raw, count: isize, on_keys: *const c_void, on_values: *const c_void) -> Raw;
 }
 
-/// Minne som inte gick att få, kCMBlockBufferStructureAllocationFailedErr.
+/// Memory that could not be had, kCMBlockBufferStructureAllocationFailedErr.
 const NO_MEMORY: i32 = -12700;
 /// kCFNumberSInt32Type.
 const INT: isize = 3;
@@ -91,7 +91,7 @@ const SKIPPED: u32 = 1 << 1;
 const NOW: u32 = 1;
 const READ_ONLY: u64 = 1;
 
-/// En CVPixelBuffer med två plan.
+/// A CVPixelBuffer with two planes.
 pub struct Image(Object);
 
 impl Image {
@@ -104,23 +104,23 @@ impl Image {
         self.0.0
     }
 
-    /// Ytan som kortet känner till, så länge bilden lever.
+    /// The surface the GPU knows, as long as the picture lives.
     #[cfg(target_os = "macos")]
     pub fn surface(&self) -> Option<Raw> {
-        // SAFETY: bufferten lever.
+        // SAFETY: the buffer is alive.
         Some(unsafe { CVPixelBufferGetIOSurface(self.raw()) }).filter(|surface| !surface.is_null())
     }
 }
 
 impl Buffer for Image {
     fn size(&self) -> (usize, usize) {
-        // SAFETY: bufferten lever.
+        // SAFETY: the buffer is alive.
         unsafe { (CVPixelBufferGetWidth(self.raw()), CVPixelBufferGetHeight(self.raw())) }
     }
 
     fn read(&self, plane: usize, f: &mut dyn FnMut(&[u8], usize)) -> bool {
-        // SAFETY: minnet gäller medan bufferten är låst, och är så stort som
-        // systemet säger. Ingen skriver i en färdig bild.
+        // SAFETY: the memory is valid while the buffer is locked, and is as large as
+        // the system says. No one writes to a finished picture.
         unsafe {
             if CVPixelBufferLockBaseAddress(self.raw(), READ_ONLY) != 0 {
                 return false;
@@ -138,19 +138,19 @@ impl Buffer for Image {
 
 pub struct Session {
     raw: Object,
-    /// Det som svaren går till. Släpps när sessionen är stängd.
+    /// Where the answers go. Dropped when the session is closed.
     heard: *mut Heard<Image>,
 }
 
-// SAFETY: sessionen får användas från vilken tråd som helst, och `heard` är
-// `Send` och `Sync`.
+// SAFETY: the session may be used from any thread, and `heard` is
+// `Send` and `Sync`.
 unsafe impl Send for Session {}
 
 impl Session {
-    /// Avkodas det av en krets, eller av systemets programvara?
+    /// Is it decoded by hardware, or by the system's software?
     pub fn card(&self) -> bool {
         let mut out = null();
-        // SAFETY: sessionen lever, och svaret är en CFBoolean som är vår.
+        // SAFETY: the session is alive, and the answer is a CFBoolean that is ours.
         unsafe {
             let code = VTSessionCopyProperty(self.raw.0, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, null(), &mut out);
             Object::new(out).is_some_and(|value| code == 0 && CFBooleanGetValue(value.0) != 0)
@@ -160,8 +160,8 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // SAFETY: efter väntan och Invalidate kommer inga fler svar, så `heard`
-        // används inte mer.
+        // SAFETY: after the wait and Invalidate no more answers come, so `heard`
+        // is not used anymore.
         unsafe {
             VTDecompressionSessionWaitForAsynchronousFrames(self.raw.0);
             VTDecompressionSessionInvalidate(self.raw.0);
@@ -171,8 +171,8 @@ impl Drop for Session {
 }
 
 unsafe extern "C" fn heard(context: *mut c_void, number: *mut c_void, code: i32, info: u32, image: Raw, _: Time, _: Time) {
-    // SAFETY: `context` lever så länge sessionen gör det, och bilden under
-    // anropet. Vi tar en egen andel i den.
+    // SAFETY: `context` lives as long as the session does, and the picture during
+    // the call. We take our own share in it.
     let (heard, image) = unsafe { (&*context.cast::<Heard<Image>>(), if image.is_null() { None } else { Object::new(CFRetain(image)) }) };
     let result = match image {
         _ if code != 0 => Err(code),
@@ -182,7 +182,7 @@ unsafe extern "C" fn heard(context: *mut c_void, number: *mut c_void, code: i32,
     heard(number as usize, result);
 }
 
-/// Svaret när koden är noll och det finns ett objekt.
+/// The answer when the code is zero and there is an object.
 fn made(code: i32, out: Raw) -> Result<Object, i32> {
     match Object::new(out) {
         Some(object) if code == 0 => Ok(object),
@@ -192,14 +192,14 @@ fn made(code: i32, out: Raw) -> Result<Object, i32> {
 
 fn dictionary(entries: &[(Raw, Raw)]) -> Result<Object, i32> {
     let (keys, values): (Vec<Raw>, Vec<Raw>) = entries.iter().copied().unzip();
-    // SAFETY: listorna är lika långa, och ordboken tar egna andelar i allt.
+    // SAFETY: the lists are equally long, and the dictionary takes its own shares in everything.
     let raw = unsafe {
         CFDictionaryCreate(null(), keys.as_ptr(), values.as_ptr(), keys.len() as isize, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks)
     };
     made(0, raw)
 }
 
-/// Två plan, med de två färgerna om vartannat i det andra.
+/// Two planes, with the two chroma components interleaved in the second.
 fn kind(shape: &Shape) -> u32 {
     let name = match (shape.sampling == Sampling::C422, shape.depth > 8, shape.full) {
         (false, false, false) => b"420v",
@@ -216,10 +216,10 @@ fn kind(shape: &Shape) -> u32 {
 
 const ASCII: u32 = 0x600;
 
-/// VP9 och AV1 beskrivs med rutan som de har i en MP4-fil.
+/// VP9 and AV1 are described with the box they have in an MP4 file.
 fn boxed(codec: &[u8; 4], name: &[u8; 4], shape: &Shape, record: &[u8]) -> Result<Object, i32> {
     let mut out = null();
-    // SAFETY: innehållet kopieras, och ordböckerna tar egna andelar i allt.
+    // SAFETY: the contents are copied, and the dictionaries take their own shares in everything.
     let code = unsafe {
         let data = made(0, CFDataCreate(null(), record.as_ptr(), record.len() as std::ffi::c_long))?;
         let name = made(0, CFStringCreateWithBytes(null(), name.as_ptr(), 4, ASCII, 0))?;
@@ -231,8 +231,8 @@ fn boxed(codec: &[u8; 4], name: &[u8; 4], shape: &Shape, record: &[u8]) -> Resul
     made(code, out)
 }
 
-/// VP9 och AV1 är tillägg som programmet måste be om. Funktionen finns från macOS 11 och
-/// iOS 26.2, så den får inte länkas. Görs en gång per format.
+/// VP9 and AV1 are supplements the program must ask for. The function exists from macOS 11 and
+/// iOS 26.2, so it must not be linked. Done once per format.
 fn supplement(codec: Codec) {
     use std::sync::Once;
     static DONE: [Once; 2] = [const { Once::new() }; 2];
@@ -243,7 +243,7 @@ fn supplement(codec: Codec) {
     };
     once.call_once(|| {
         let Some(library) = crate::library::open(&[c"/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox"]) else { return };
-        // SAFETY: funktionen har den typen i VTUtilities.h, och biblioteket stängs aldrig.
+        // SAFETY: the function has that type in VTUtilities.h, and the library is never closed.
         unsafe {
             if let Ok(ask) = crate::library::find(library, c"VTRegisterSupplementalVideoDecoderIfAvailable") {
                 std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32)>(ask)(u32::from_be_bytes(*name));
@@ -271,12 +271,12 @@ impl System for VideoToolbox {
         let starts: Vec<*const u8> = sets.iter().map(|s| s.as_ptr()).collect();
         let sizes: Vec<usize> = sets.iter().map(|s| s.len()).collect();
         let mut out = null();
-        // SAFETY: listorna gäller under anropet, och innehållet kopieras.
+        // SAFETY: the lists are valid during the call, and the contents are copied.
         let code = unsafe {
             match codec {
                 Codec::H264 => CMVideoFormatDescriptionCreateFromH264ParameterSets(null(), sets.len(), starts.as_ptr(), sizes.as_ptr(), 4, &mut out),
                 Codec::Hevc => CMVideoFormatDescriptionCreateFromHEVCParameterSets(null(), sets.len(), starts.as_ptr(), sizes.as_ptr(), 4, null(), &mut out),
-                Codec::Vp9 | Codec::Av1 => unreachable!("redan klart"),
+                Codec::Vp9 | Codec::Av1 => unreachable!("already done"),
             }
         };
         made(code, out)
@@ -284,8 +284,8 @@ impl System for VideoToolbox {
 
     fn open(&self, description: &Object, shape: &Shape, card: bool, to: Heard<Image>) -> Result<Session, i32> {
         let format = kind(shape);
-        // SAFETY: alla objekt lever under anropen. `to` lever tills sessionen
-        // är stängd, eller släpps här om den aldrig öppnades.
+        // SAFETY: all objects are alive during the calls. `to` lives until the session
+        // is closed, or is dropped here if it was never opened.
         unsafe {
             let format = made(0, CFNumberCreate(null(), INT, (&raw const format).cast()))?;
             let image = dictionary(&[
@@ -305,22 +305,22 @@ impl System for VideoToolbox {
                     return Err(code);
                 }
             };
-            // Båda fälten ska vara kvar som de är; vi flätar isär själva. Det är
-            // det vanliga ändå, så det gör inget om kretsen inte har valet.
+            // Both fields must be left as they are; we separate them ourselves. That is
+            // the default anyway, so it does not matter if the hardware lacks the option.
             VTSessionSetProperty(raw.0, kVTDecompressionPropertyKey_FieldMode, kVTDecompressionProperty_FieldMode_BothFields);
             Ok(Session { raw, heard: to })
         }
     }
 
     fn accepts(&self, session: &Session, description: &Object) -> bool {
-        // SAFETY: båda lever.
+        // SAFETY: both are alive.
         unsafe { VTDecompressionSessionCanAcceptFormatDescription(session.raw.0, description.0) != 0 }
     }
 
     fn decode(&self, session: &Session, description: &Object, sample: &[u8], number: usize) -> Result<(), i32> {
         let size = sample.len();
-        // SAFETY: innehållet kopieras till systemets eget minne, som är lika
-        // stort, och systemet tar egna andelar i det som det behöver efteråt.
+        // SAFETY: the contents are copied to the system's own memory, which is equally
+        // large, and the system takes its own shares in what it needs afterwards.
         unsafe {
             let mut out = null();
             let code = CMBlockBufferCreateWithMemoryBlock(null(), null_mut(), size, null(), null(), 0, size, NOW, &mut out);

@@ -1,4 +1,4 @@
-//! Stillbilden mot FFmpeg: PNG-filen, färgerna, formen och vridningen.
+//! The still picture against FFmpeg: the PNG file, the colors, the shape and the rotation.
 use dopeplayer::demux::{Demuxer, ts::TsDemuxer};
 use dopeplayer::draw::font::Fonts;
 use dopeplayer::draw::png;
@@ -38,7 +38,7 @@ fn ffmpeg_laser_varje_png() {
     assert_eq!(png::encode(0, 0, &[]), None);
 }
 
-/// Den första bilden.
+/// The first picture.
 fn picture(source: &str) -> Arc<Picture> {
     coded(source, &["-c:v", "mpeg2video", "-qscale:v", "2"])
 }
@@ -71,7 +71,7 @@ fn farger_och_form_som_ffmpeg() {
         ("720x576", "4/3", "bt601", (768, 576)),
         ("720x480", "4/3", "bt601", (720, 540)),
     ] {
-        // Mjuka färger: hur en hård kant förstoras är smak och inte rätt eller fel.
+        // Soft colors: how a hard edge is enlarged is taste and not right or wrong.
         let source = format!("gradients=s={size}:c0=red:c1=blue:c2=yellow:c3=gray:n=4:seed=3,format=yuv420p,setdar={aspect}");
         let p = picture(&source);
         let still = Still::new(&p, &View::default(), 0, None).unwrap();
@@ -116,7 +116,7 @@ fn utsnitt_vridning_farg_och_text() {
     assert!(!changed(0, 180) && changed(200, 240), "bara nere i bilden");
 }
 
-/// En kanal i 4:2:0 som säger sig vara RGB blev lila.
+/// A channel in 4:2:0 that claims to be RGB turned purple.
 #[test]
 fn felmarkt_rgb_visas_som_vanligt() {
     use dopeplayer::video::Matrix;
@@ -137,7 +137,7 @@ fn en_trasig_bild_ger_ingen() {
     assert_eq!(Still::new(&Arc::new(p), &View::default(), 0, None), None);
 }
 
-/// FFmpeg vrider rätt bild själv när den läser filen.
+/// FFmpeg rotates the picture upright itself when it reads the file.
 #[test]
 fn vridning_som_star_i_filen() {
     let plain = common::Temp::new("vriden.mp4");
@@ -164,7 +164,7 @@ fn vridning_som_star_i_filen() {
             let track = demuxer.tracks()[0].clone();
             assert_eq!(track.turn, turn, "{kind} {degrees}");
             if kind == "mkv" {
-                continue; // Här vrider FFmpeg inte själv.
+                continue; // Here FFmpeg does not rotate by itself.
             }
             let mut decoder = Decoder::new(track.codec, &track.private).unwrap();
             while let Some(packet) = demuxer.next_packet() {
@@ -182,7 +182,7 @@ fn vridning_som_star_i_filen() {
     }
 }
 
-/// HDR räknas om som i ritaren, vars facit är `Plan::show`.
+/// HDR is converted as in the renderer, whose reference is `Plan::show`.
 #[test]
 fn hdr_som_i_ritaren() {
     use dopeplayer::video::{Matrix, Primaries, Transfer, light::Recipe, tone::{Curve, Mapping}};

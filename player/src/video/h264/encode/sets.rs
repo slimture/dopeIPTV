@@ -1,4 +1,4 @@
-//! Det som står före bilderna: SPS, PPS och skivhuvudet (ITU-T H.264, 7.3).
+//! What comes before the pictures: SPS, PPS and the slice header (ITU-T H.264, 7.3).
 use super::bits::Bits;
 use super::mb::Slice;
 use super::{Profile, Settings};
@@ -7,9 +7,9 @@ use crate::video::{Matrix, Primaries, Transfer};
 pub const FRAME_NUM_BITS: u32 = 8;
 pub const ORDER_BITS: u32 = 8;
 
-/// Nivåerna i tabell A-1 från 3: nummer, makroblock per sekund, per bild och
-/// i bildminnet, högsta bittakt för High i 1000 bitar per sekund, och hur
-/// långt upp och ner rörelsen får gå.
+/// The levels in table A-1 from 3: number, macroblocks per second, per picture and
+/// in the decoded picture buffer, highest bit rate for High in 1000 bits per second, and how
+/// far up and down the motion may go.
 const LEVELS: [(u8, u32, u32, u32, u32, i32); 11] = [
     (30, 40_500, 1_620, 8_100, 12_500, 256),
     (31, 108_000, 3_600, 18_000, 17_500, 512),
@@ -24,7 +24,7 @@ const LEVELS: [(u8, u32, u32, u32, u32, i32); 11] = [
     (62, 16_711_680, 139_264, 696_320, 1_000_000, 8192),
 ];
 
-/// Lägsta nivån som räcker, och hur långt rörelsen får gå i bildpunkter.
+/// The lowest level that is enough, and how far the motion may go in pixels.
 pub fn level(s: &Settings) -> (u8, i32) {
     let size = (s.width.div_ceil(16) * s.height.div_ceil(16)) as u32;
     let speed = (u64::from(size) * u64::from(s.rate.0)).div_ceil(u64::from(s.rate.1.max(1)));
@@ -38,12 +38,12 @@ pub fn head(kind: u8, reference: bool) -> u8 {
     u8::from(reference) << 5 | u8::from(kind == 5 || kind == 7 || kind == 8) << 6 | kind
 }
 
-/// SPS utan NAL-huvud.
+/// SPS without NAL header.
 pub fn sps(s: &Settings) -> Vec<u8> {
     let mut b = Bits::default();
     let high = s.profile == Profile::High;
     b.put(if high { 100 } else { 77 }, 8);
-    // constraint_set1_flag: strömmen följer Main.
+    // constraint_set1_flag: the stream conforms to Main.
     b.put(if high { 0 } else { 0x40 }, 8);
     b.put(level(s).0.into(), 8);
     b.ue(0);
@@ -52,14 +52,14 @@ pub fn sps(s: &Settings) -> Vec<u8> {
         b.ue(0);
         b.ue(0);
         b.flag(false);
-        b.flag(false); // Platta skalningslistor.
+        b.flag(false); // Flat scaling lists.
     }
     b.ue(FRAME_NUM_BITS - 4);
     if s.b_pictures > 0 {
         b.ue(0);
         b.ue(ORDER_BITS - 4);
     } else {
-        // Bilderna visas i den ordning de kommer: ingen väntan i avkodaren.
+        // The pictures are shown in the order they come: no waiting in the decoder.
         b.ue(2);
     }
     b.ue(s.references());
@@ -67,7 +67,7 @@ pub fn sps(s: &Settings) -> Vec<u8> {
     let (w, h) = (s.width.div_ceil(16), s.height.div_ceil(16));
     b.ue(w as u32 - 1);
     b.ue(h as u32 - 1);
-    b.flag(true); // Bara helbilder.
+    b.flag(true); // Frames only.
     b.flag(true); // direct_8x8_inference_flag
     let (right, bottom) = ((16 * w - s.width) / 2, (16 * h - s.height) / 2);
     b.flag(right + bottom > 0);
@@ -79,7 +79,7 @@ pub fn sps(s: &Settings) -> Vec<u8> {
     b.finish()
 }
 
-/// Bildpunktens form, förkortad så att den ryms.
+/// The shape of the pixel, reduced so that it fits.
 fn sample_shape(s: &Settings) -> (u32, u32) {
     if s.aspect.0 == 0 || s.aspect.1 == 0 {
         return (1, 1);
@@ -96,7 +96,7 @@ fn sample_shape(s: &Settings) -> (u32, u32) {
     (a as u32, b as u32)
 }
 
-/// Bilaga E.
+/// Annex E.
 fn vui(b: &mut Bits, s: &Settings) {
     b.flag(true);
     match sample_shape(s) {
@@ -109,10 +109,10 @@ fn vui(b: &mut Bits, s: &Settings) {
     }
     b.flag(false);
     b.flag(true);
-    b.put(5, 3); // Okänt videosystem.
+    b.put(5, 3); // Unknown video system.
     b.flag(s.colour.full_range);
     b.flag(true);
-    // Äldre upplösningar har två varianter, efter antalet rader.
+    // Older resolutions have two variants, by the number of rows.
     let old = if s.height > 480 && s.height <= 576 { 5 } else { 6 };
     let colour = s.colour.resolved(s.height);
     let matrix = match colour.matrix {
@@ -151,7 +151,7 @@ fn vui(b: &mut Bits, s: &Settings) {
     b.flag(false);
     b.flag(false);
     b.flag(false);
-    // Hur många bilder avkodaren behöver vänta och minnas.
+    // How many pictures the decoder needs to wait for and remember.
     b.flag(true);
     b.flag(true);
     [0, 0, 11, 11, u32::from(s.b_pictures > 0), s.references()].into_iter().for_each(|v| b.ue(v));
@@ -173,21 +173,21 @@ pub fn pps(s: &Settings) -> Vec<u8> {
     b.flag(false);
     b.flag(false);
     if s.profile == Profile::High {
-        b.flag(true); // Transformen får vara 8x8.
+        b.flag(true); // The transform may be 8x8.
         b.flag(false);
         b.se(0);
     }
     b.finish()
 }
 
-/// En bild så som den står i strömmen.
+/// A picture as it stands in the stream.
 #[derive(Debug, Clone, Copy)]
 pub struct Header {
     pub slice: Slice,
     pub idr: Option<u32>,
     pub reference: bool,
     pub frame_num: u32,
-    /// Ordningen den visas i, sedan IDR-bilden.
+    /// The order it is shown in, since the IDR picture.
     pub order: u32,
     pub qp: u8,
 }
@@ -209,7 +209,7 @@ pub fn slice(h: &Header, s: &Settings) -> Vec<u8> {
         b.put(2 * h.order % (1 << ORDER_BITS), ORDER_BITS);
     }
     if h.slice == Slice::B {
-        b.flag(true); // Rörelsen i direkta block kommer från grannarna.
+        b.flag(true); // The motion in direct blocks comes from the neighbors.
     }
     if h.slice != Slice::I {
         b.flag(false);
@@ -227,7 +227,7 @@ pub fn slice(h: &Header, s: &Settings) -> Vec<u8> {
         b.ue(0); // cabac_init_idc
     }
     b.se(i32::from(h.qp) - 26);
-    b.ue(0); // Kantfiltret är på, med de vanliga trösklarna.
+    b.ue(0); // The deblocking filter is on, with the usual thresholds.
     b.se(0);
     b.se(0);
     b.align(true);

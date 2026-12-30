@@ -1,4 +1,4 @@
-//! Ett låtsat ljudkort, för datorer utan ljud och för tester.
+//! A pretend audio device, for computers without audio and for tests.
 use super::{Sink, mp2::Format};
 use std::time::{Duration, Instant};
 
@@ -6,9 +6,9 @@ const CAPACITY: f64 = 0.5;
 
 pub struct Silent {
     format: Format,
-    /// Ett riktigt ljudkorts klocka går aldrig exakt rätt.
+    /// The clock of a real audio device never runs exactly right.
     speed: f64,
-    /// När allt mottaget har hörts.
+    /// When everything received has been heard.
     until: Instant,
     paused: Option<Instant>,
 }

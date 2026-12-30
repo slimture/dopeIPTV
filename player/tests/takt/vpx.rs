@@ -1,4 +1,4 @@
-//! VP8 och VP9 i takt, ur WebM och MP4, och spolat.
+//! VP8 and VP9 in sync, from WebM and MP4, and seeked.
 use super::{common::fair, check, film, stream, watch};
 use dopeplayer::player::Source;
 use std::io::Cursor;

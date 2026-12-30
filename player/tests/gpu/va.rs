@@ -1,6 +1,6 @@
-//! VA-API på låtsas, ovanpå `ytor.rs`: det som drivrutinen skulle få läses tillbaka.
-//! H.264 och HEVC avkodas med uppsättningar som är byggda av det. Skivornas egna tal står
-//! också i strömmen, så där granskas att de säger detsamma. Så är det med VP9 och AV1 också.
+//! A fake VA-API on top of `ytor.rs`: what the driver would get is read back.
+//! H.264 and HEVC are decoded with parameter sets built from it. The slices' own numbers are also
+//! in the stream, so there we check that both say the same. The same goes for VP9 and AV1.
 use super::strom::{Parameters, Reference, Std};
 use super::ytor::{Language, Res, State, bits, judge, told};
 use dopeplayer::video::card::numbers::Plain;
@@ -10,7 +10,8 @@ use dopeplayer::video::vaapi::params::*;
 use dopeplayer::video::{av1, h264, hevc, vp9};
 use std::sync::Arc;
 
-/// Skivorna ligger tätt, utan startkoder. Ger dem med startkoder, och var de börjar.
+/// The slices are packed tightly, without start codes. Returns them with start codes, and where they
+/// begin.
 fn slices<T: Plain>(buffers: &Buffers, place: impl Fn(&T) -> (u32, u32, u32)) -> Res<(Vec<T>, Vec<u8>, Vec<u32>)> {
     let (mut list, mut data, mut offsets, mut end) = (Vec::new(), Vec::new(), Vec::new(), 0);
     for slice in buffers.control.chunks(size_of::<T>()) {
@@ -22,7 +23,7 @@ fn slices<T: Plain>(buffers: &Buffers, place: impl Fn(&T) -> (u32, u32, u32)) ->
         end = start + size;
         offsets.push(data.len() as u32);
         data.extend([0, 0, 1]);
-        data.extend(buffers.data.get(start as usize..end as usize).ok_or("en skiva utanför bilden")?);
+        data.extend(buffers.data.get(start as usize..end as usize).ok_or("a slice outside the picture")?);
         list.push(slice);
     }
     if end as usize != buffers.data.len() || list.is_empty() {
@@ -31,11 +32,11 @@ fn slices<T: Plain>(buffers: &Buffers, place: impl Fn(&T) -> (u32, u32, u32)) ->
     Ok((list, data, offsets))
 }
 
-/// Tillbaka till strömmens ordning.
+/// Back to the order of the stream.
 fn zigzag<const N: usize>(rows: &[u8; N]) -> [u8; N] {
     let side = N.isqrt();
     let mut places: Vec<_> = (0..N).map(|at| (at / side, at % side)).collect();
-    // Snedden växlar håll: uppåt när summan är jämn.
+    // The diagonal changes direction: upwards when the sum is even.
     places.sort_by_key(|&(y, x)| (y + x, if (y + x) % 2 == 0 { x } else { y }));
     std::array::from_fn(|n| rows[places[n].0 * side + places[n].1])
 }
@@ -121,7 +122,8 @@ impl Language for Va {
         }
         for (slice, right) in list.iter().zip(&truth.slices) {
             let h = &right.header;
-            // Varje plats i listorna: rätt bild, rätt fält och samma tal som i bildens egen lista.
+            // Every place in the lists: the right picture, the right field and the same numbers as in the
+            // picture's own list.
             let named = |list: usize| {
                 let (theirs, ours) = (&slice.RefPicList[list], &right.ref_lists[list]);
                 theirs.iter().enumerate().all(|(n, entry)| {
@@ -244,7 +246,7 @@ impl Language for Va {
             let inner = sizes[..usize::from(last)].iter().map(|&size| { at += 1 + u32::from(size); at });
             [0].into_iter().chain(inner).chain([end]).collect()
         };
-        // Om rutorna är jämna står inte i det som kortet får, men måtten gör det.
+        // What the GPU gets does not say whether the tiles are uniform, but the sizes do.
         let tiles = hevc::pps::Tiles::new(&sps, bounds(p.num_tile_columns_minus1, across, &p.column_width_minus1), bounds(p.num_tile_rows_minus1, down, &p.row_height_minus1), truth.pps.tiles.uniform_spacing, !f(14) || f(17));
         let pps = hevc::Pps {
             transform_skip_enabled: f(5),
@@ -331,7 +333,7 @@ impl Language for Va {
             };
             let flags = slice.LongSliceFlags;
             let rest = [h.sao_luma, h.sao_chroma, h.mvd_l1_zero, h.cabac_init, h.temporal_mvp_enabled, h.deblocking_filter_disabled, h.collocated_from_l0, h.loop_filter_across_slices_enabled];
-            // Skivans data börjar efter en etta och nollor till nästa hela byte.
+            // The slice data starts after a one and zeros up to the next whole byte.
             let nal = &truth.data[right.nal.clone()];
             let raw = (slice.slice_data_byte_offset + u32::from(slice.slice_data_num_emu_prevn_bytes)) as usize;
             judge("HEVC-skivan", &[
@@ -385,7 +387,7 @@ impl Language for Va {
             }
             let ours = if own.enabled { ours } else { Default::default() };
             let flags = u32::from(theirs.segment_flags);
-            // Stegen växer med talet i strömmen, och kanternas styrka kommer ur 8.8.1.
+            // The steps grow with the number in the stream, and the strength of the edges comes from 8.8.1.
             let level = ours.filter.map_or(i32::from(h.loop_filter.level), |v| (i32::from(v) + if own.absolute { 0 } else { i32::from(h.loop_filter.level) }).clamp(0, 63));
             let shift = h.loop_filter.level >> 5;
             let filter = (0..4).all(|r| (0..2).all(|m| {
@@ -393,7 +395,7 @@ impl Language for Va {
                 i32::from(theirs.filter_level[r][m]) == (level + (delta << shift)).clamp(0, 63)
             }));
             let steps = [theirs.luma_dc_quant_scale, theirs.luma_ac_quant_scale, theirs.chroma_dc_quant_scale, theirs.chroma_ac_quant_scale];
-            // Med åtta bitar börjar tabellen för de högre talen på fyra, och sedan är den rak ett tag.
+            // With eight bits the table for the higher numbers starts at four, and then it is linear for a while.
             let known = |index: i32| match index {
                 ..=0 => Some(4),
                 1..=95 => Some(index as i16 + 7),

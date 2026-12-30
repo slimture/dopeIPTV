@@ -1,13 +1,13 @@
-//! AC-3 och E-AC-3 (Dolby Digital och Dolby Digital Plus), det vanliga
-//! surroundljudet i tv. Skriven efter ATSC A/52, i form av ETSI TS 102 366.
+//! AC-3 and E-AC-3 (Dolby Digital and Dolby Digital Plus), the usual
+//! surround sound in TV. Written from ATSC A/52, in the form of ETSI TS 102 366.
 //!
-//! Kanalerna kommer i samma ordning som från FFmpeg: främre vänster och höger,
-//! mitten, bas, bakre par, bakre mitten, sidor. Alltså till exempel
-//! - 1+1 och 2/0: vänster, höger
-//! - 3/2 med bas (5.1): vänster, höger, mitten, bas, sida vänster, sida höger
-//! - 7.1: vänster, höger, mitten, bas, bak vänster, bak höger, sida vänster, sida höger
+//! The channels come in the same order as from FFmpeg: front left and right,
+//! center, bass, back pair, back center, sides. So for example
+//! - 1+1 and 2/0: left, right
+//! - 3/2 with bass (5.1): left, right, center, bass, side left, side right
+//! - 7.1: left, right, center, bass, back left, back right, side left, side right
 //!
-//! `Format::speakers` ger ordningen för alla.
+//! `Format::speakers` gives the order for all of them.
 mod alloc;
 pub(super) mod bits;
 mod encode;
@@ -26,10 +26,10 @@ use header::{Header, Kind, crc};
 use transform::Transform;
 
 const BLOCK: usize = 256;
-/// En fristående delström och högst åtta till den.
+/// One independent substream and at most eight belonging to it.
 const MAX_PARTS: usize = 9;
 
-/// I den ordning de lämnas ut.
+/// In the order they are output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Speaker {
     FrontLeft,
@@ -70,7 +70,7 @@ const SPEAKERS: [Speaker; 22] = {
 pub struct Format {
     pub rate: u32,
     pub channels: usize,
-    /// Två skilda program, ett i varje kanal (1+1).
+    /// Two separate programs, one in each channel (1+1).
     pub dual_mono: bool,
     mask: u32,
 }
@@ -81,7 +81,7 @@ impl Format {
         Self { rate, channels: mask.count_ones() as usize, dual_mono, mask }
     }
 
-    /// Högtalarna i den ordning som proven ligger.
+    /// The speakers in the order the samples are in.
     pub fn speakers(&self) -> impl Iterator<Item = Speaker> + use<> {
         let mask = self.mask;
         SPEAKERS.into_iter().filter(move |&s| mask >> s as u32 & 1 == 1)
@@ -90,36 +90,36 @@ impl Format {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// Strömmen är hel men använder något vi inte kan.
+    /// The stream is intact but uses something we cannot handle.
     Unsupported(&'static str),
     Damaged(&'static str),
-    /// Ett värde som ingen kodare får skriva, och var i ramen det låg.
+    /// A value that no encoder may write, and where in the frame it was.
     Code(usize),
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Self::Unsupported(what) => write!(f, "stöds inte: {what}"),
-            Self::Damaged(what) => write!(f, "trasig ram: {what}"),
-            Self::Code(at) => write!(f, "trasig ram: omöjligt värde vid bit {at}"),
+            Self::Unsupported(what) => write!(f, "not supported: {what}"),
+            Self::Damaged(what) => write!(f, "broken frame: {what}"),
+            Self::Code(at) => write!(f, "broken frame: impossible value at bit {at}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// Hur starkt sändaren vill ha de andra kanalerna i stereo (Lo/Ro).
+/// How strong the broadcaster wants the other channels in stereo (Lo/Ro).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mix {
     pub center: f32,
     pub surround: f32,
-    /// Noll om sändaren inte bett om bas i stereo.
+    /// Zero if the broadcaster has not asked for bass in stereo.
     pub lfe: f32,
 }
 
 impl Default for Mix {
-    /// Mellanläget, som standarden vill ha när nivån inte går att läsa.
+    /// The middle level, which the standard wants when the level cannot be read.
     fn default() -> Self {
         Self { center: header::MINUS_4_5, surround: 0.5, lfe: 0.0 }
     }
@@ -131,7 +131,7 @@ struct Noise {
 }
 
 impl Noise {
-    /// Jämnt fördelat mellan -1 och 1.
+    /// Evenly distributed between -1 and 1.
     fn next(&mut self) -> f32 {
         if !self.on {
             return 0.0;
@@ -144,7 +144,7 @@ impl Noise {
         self.next() * std::f32::consts::FRAC_1_SQRT_2
     }
 
-    /// Med effekten ett.
+    /// With a power of one.
     fn unit(&mut self) -> f32 {
         self.next() * 1.732_050_8
     }
@@ -154,36 +154,36 @@ pub struct Decoder {
     buffer: Vec<u8>,
     start: usize,
     transform: Transform,
-    /// Det som ska läggas ihop med nästa block, för varje högtalare.
+    /// What is to be added to the next block, for each speaker.
     delays: Vec<[f32; BLOCK]>,
     noise: Noise,
     format: Option<Format>,
-    /// Takten i den senaste ramen, när vi vet var nästa börjar.
+    /// The rate in the latest frame, when we know where the next one starts.
     locked: Option<u32>,
-    /// Programmets delar som väntar på eventuella fler kanaler.
+    /// The parts of the program, waiting for possible further channels.
     parts: Vec<(Header, Vec<u8>, bool)>,
-    /// Om det kan komma fler kanaler efter den fristående delen.
+    /// Whether more channels can come after the independent part.
     expects: bool,
-    /// Vilket program som ska höras när strömmen har flera.
+    /// Which program is to be heard when the stream has several.
     pub program: u8,
-    /// Ta med kanaler utöver 5.1. Utan dem får man sändarens egen 5.1-mix.
+    /// Include channels beyond 5.1. Without them you get the broadcaster's own 5.1 mix.
     pub extensions: bool,
-    /// Hur mycket av sändarens nivåutjämning som används, från 0 till 1.
+    /// How much of the broadcaster's leveling is used, from 0 to 1.
     pub compression: f32,
-    /// Brus där sändaren sparat in på bitar. Av bara för jämförelser.
+    /// Noise where the broadcaster has saved bits. Off only for comparisons.
     pub dither: bool,
-    /// Nivåerna för den senaste ramen, till `downmix`.
+    /// The levels for the latest frame, for `downmix`.
     pub mix: Mix,
-    /// Så många decibel under fullt ligger talet (dialnorm), i den senaste ramen.
+    /// Speech is this many decibels below full scale (dialnorm), in the latest frame.
     pub dialogue: Option<u8>,
     pub frames: u64,
-    /// Var i allt som matats in den senaste ramen började.
+    /// Where in everything fed in the latest frame started.
     pub position: u64,
-    /// Bytes som har lämnat bufferten.
+    /// Bytes that have left the buffer.
     drained: u64,
-    /// Ramar som blev tystnad för att de var trasiga.
+    /// Frames that became silence because they were broken.
     pub damaged: u64,
-    /// Bytes som inte var en hel ram.
+    /// Bytes that were not a whole frame.
     pub skipped: u64,
 }
 
@@ -219,7 +219,7 @@ impl Decoder {
         }
     }
 
-    /// Något gick förlorat: börja om vid nästa hela ram.
+    /// Something was lost: start over at the next whole frame.
     pub fn reset(&mut self) {
         let waiting: usize = self.parts.iter().map(|p| p.1.len()).sum();
         self.skipped += (waiting + self.buffer.len() - self.start) as u64;
@@ -233,7 +233,7 @@ impl Decoder {
         self.delays.fill([0.0; BLOCK]);
     }
 
-    /// Det som är inmatat men inte har lämnats ut än, från ramen vid `next_parts`.
+    /// What is fed in but has not been output yet, from the frame at `next_parts`.
     pub(crate) fn rest(&self) -> Vec<u8> {
         let waiting = self.parts.iter().flat_map(|p| &p.1);
         waiting.chain(&self.buffer[self.start..]).copied().collect()
@@ -248,13 +248,13 @@ impl Decoder {
         self.buffer.extend_from_slice(data);
     }
 
-    /// Nästa ram, med kanalerna varvade. `end` när inget mer kommer.
-    /// Trasiga ramar blir tystnad; ett fel betyder att ramen inte går att spela.
+    /// The next frame, with the channels interleaved. `end` when nothing more is coming.
+    /// Broken frames become silence; an error means that the frame cannot be played.
     pub fn next_frame(&mut self, end: bool) -> Option<Result<(Format, Vec<f32>), Error>> {
         self.next_parts(end).map(|parts| self.play(parts))
     }
 
-    /// Nästa ram utan att avkoda den: programmets delar, och om var och en är hel.
+    /// The next frame without decoding it: the parts of the program, and whether each one is intact.
     pub(crate) fn next_parts(&mut self, end: bool) -> Option<Vec<(Header, Vec<u8>, bool)>> {
         loop {
             if !self.parts.is_empty() && self.complete(end)? {
@@ -267,7 +267,7 @@ impl Decoder {
                 Kind::Dependent => !self.parts.is_empty() && self.extensions && self.parts.len() < MAX_PARTS,
                 _ => header.id == self.program,
             };
-            // Kanaler som dök upp mitt i strömmen kommer med från nästa ram.
+            // Channels that appeared in the middle of the stream are included from the next frame.
             self.expects |= header.kind == Kind::Dependent;
             if wanted {
                 if self.parts.is_empty() {
@@ -278,7 +278,7 @@ impl Decoder {
         }
     }
 
-    /// Har programmet alla sina delar? Inget svar om det inte går att veta än.
+    /// Does the program have all its parts? No answer if it is not possible to know yet.
     fn complete(&self, end: bool) -> Option<bool> {
         if !self.expects || !self.extensions {
             return Some(true);
@@ -290,7 +290,7 @@ impl Decoder {
         Some(Header::parse(rest).is_none_or(|h| h.kind != Kind::Dependent || end && h.size > rest.len()))
     }
 
-    /// Nästa hela ram ur bufferten, och om dess kontrollsumma stämmer.
+    /// The next whole frame from the buffer, and whether its checksum is right.
     fn next_part(&mut self, end: bool) -> Option<(Header, Vec<u8>, bool)> {
         let data = &self.buffer[self.start..];
         let mut at = 0;
@@ -311,7 +311,7 @@ impl Decoder {
                 found = Some((header, true));
                 break;
             }
-            // Trasig, men på rätt plats om nästa ram följer direkt.
+            // Broken, but in the right place if the next frame follows directly.
             if self.locked == Some(header.rate) {
                 let next = &data[at + header.size..];
                 if Header::parse(next).is_some_and(|h| h.rate == header.rate) || end && next.is_empty() {
@@ -342,12 +342,12 @@ impl Decoder {
         let decoded = if parts.iter().all(|p| p.2) {
             parts.iter().map(|(h, data, _)| frame::decode(h, data, &mut self.noise)).collect()
         } else {
-            Err(Error::Damaged("kontrollsumman stämmer inte"))
+            Err(Error::Damaged("the checksum does not match"))
         };
         let (first, blocks) = (parts[0].0, parts[0].0.blocks);
         let decoded: Result<Vec<Audio>, Error> = decoded.and_then(|list: Vec<Audio>| {
             let same = parts.iter().all(|(h, ..)| (h.blocks, h.rate) == (blocks, first.rate));
-            if same { Ok(list) } else { Err(Error::Damaged("delarna är olika långa")) }
+            if same { Ok(list) } else { Err(Error::Damaged("the parts differ in length")) }
         });
         match decoded {
             Ok(list) => Ok(self.synthesize(first.rate, blocks, &list)),
@@ -366,7 +366,7 @@ impl Decoder {
     }
 
     fn synthesize(&mut self, rate: u32, blocks: usize, list: &[Audio]) -> (Format, Vec<f32>) {
-        // Senare delar ersätter kanaler som redan finns (E.2.8.2).
+        // Later parts replace channels that already exist (E.2.8.2).
         let mut sources = [None; SPEAKERS.len()];
         for (part, audio) in list.iter().enumerate() {
             for (channel, &speaker) in audio.info.speakers.iter().enumerate() {
@@ -377,7 +377,7 @@ impl Decoder {
         let format = Format::new(rate, used, list.len() == 1 && list[0].info.mode == 0);
         self.mix = list[0].info.mix;
         self.dialogue = Some(list[0].info.dialogue);
-        // Den sista delen bär nivåutjämningen för allihop (E.2.8.5).
+        // The last part carries the leveling for all of them (E.2.8.5).
         let gains = &list[list.len() - 1].gains;
         let mut pcm = vec![0.0; blocks * BLOCK * format.channels];
         let mut index = 0;
@@ -399,7 +399,7 @@ impl Decoder {
         (format, pcm)
     }
 
-    /// Tonar ut det som var på gång, så att det inte knäpper.
+    /// Fades out what was in progress, so that there is no click.
     fn silence(&mut self, format: Format, blocks: usize) -> Vec<f32> {
         let mut pcm = vec![0.0; blocks * BLOCK * format.channels];
         for (index, speaker) in format.speakers().enumerate() {
@@ -412,8 +412,8 @@ impl Decoder {
     }
 }
 
-/// Till vanlig stereo (Lo/Ro, 6.8.2) med sändarens nivåer. Allt sänks lika mycket
-/// så att summan aldrig går över ett, basen undantagen.
+/// To ordinary stereo (Lo/Ro, 6.8.2) with the broadcaster's levels. Everything is lowered equally
+/// so that the sum never exceeds one, except for the bass.
 pub fn downmix(format: &Format, mix: &Mix, pcm: &[f32]) -> Vec<f32> {
     let places: Vec<_> = format.speakers().map(super::mix::Place::Dolby).collect();
     super::layout::apply(&super::layout::stereo(&places, Some(*mix), false), pcm)

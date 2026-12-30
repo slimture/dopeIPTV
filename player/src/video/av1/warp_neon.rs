@@ -1,20 +1,20 @@
-//! Förvrängningen (7.11.3.5) för aarch64 med NEON, en bit om 8x8 i taget. Den
-//! ger samma tal som `block_warp` i `warp`, som är förlagan. Varje läsning
-//! och skrivning går genom en skiva av rätt längd.
+//! The warp (7.11.3.5) for aarch64 with NEON, one 8x8 piece at a time. It
+//! gives the same numbers as `block_warp` in `warp`, which is the model for it. Every load
+//! and store goes through a slice of the right length.
 //!
-//! Varje utdata har sitt eget filter och räknas för sig: åtta tal gånger
-//! åtta tappar blir fyra delsummor om 32 bitar, och delsummorna för fyra
-//! utdata läggs ihop parvis till ett register. Vågrätt görs en kolumn i
-//! taget, uppifrån och ned: då ligger de åtta tal som det lodräta steget
-//! behöver för en utdata efter varandra i minnet.
+//! Each output has its own filter and is computed separately: eight numbers times
+//! eight taps become four partial sums of 32 bits, and the partial sums of four
+//! outputs are added pairwise into one register. Horizontally one column is done at a
+//! time, from the top down: the eight numbers that the vertical step
+//! needs for one output are then consecutive in memory.
 //!
-//! Funktionerna är märkta med NEON för att få använda det utan `unsafe`;
-//! `unsafe` gäller bara pekarna.
+//! The functions are marked with NEON to be allowed to use it without `unsafe`;
+//! `unsafe` applies only to the pointers.
 use super::super::plane::{Pixel, PlaneRef, same};
 use super::{Shear, WARP_WORDS, WarpTarget, edge_row};
 use std::arch::aarch64::*;
 
-/// Tal om 16 bitar som får läsas rakt av.
+/// 16-bit numbers that may be read as they are.
 trait Word: Copy {}
 impl Word for u16 {}
 impl Word for i16 {}
@@ -23,7 +23,7 @@ impl Word for i16 {}
 #[inline]
 fn load_b8(from: &[u8]) -> uint8x8_t {
     let from = &from[..8];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { vld1_u8(from.as_ptr()) }
 }
 
@@ -31,7 +31,7 @@ fn load_b8(from: &[u8]) -> uint8x8_t {
 #[inline]
 fn load_w8<T: Word>(from: &[T]) -> int16x8_t {
     let from = &from[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vld1q_s16(from.as_ptr().cast()) }
 }
 
@@ -39,7 +39,7 @@ fn load_w8<T: Word>(from: &[T]) -> int16x8_t {
 #[inline]
 fn store_w4(to: &mut [i16], value: int16x4_t) {
     let to = &mut to[..4];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { vst1_s16(to.as_mut_ptr(), value) }
 }
 
@@ -47,35 +47,35 @@ fn store_w4(to: &mut [i16], value: int16x4_t) {
 #[inline]
 fn store_w8(to: &mut [i16], value: int16x8_t) {
     let to = &mut to[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vst1q_s16(to.as_mut_ptr(), value) }
 }
 
-/// Filtret för läget `s` (sx eller sy i 7.11.3.5, med avrundningen redan
-/// lagd till).
+/// The filter for the position `s` (sx or sy in 7.11.3.5, with the rounding already
+/// added).
 #[target_feature(enable = "neon")]
 #[inline]
 fn filter(s: i32) -> int16x8_t {
-    // En byte är alltid en plats i tabellen, vad som än står i `s`.
+    // A byte is always a place in the table, whatever `s` is.
     let number = ((s >> super::WARPEDDIFF_PREC_BITS) + super::WARPEDPIXEL_PREC_SHIFTS) as u8;
     load_w8(&WARP_WORDS[usize::from(number)])
 }
 
-/// Åtta tal gånger åtta tappar, som fyra delsummor.
+/// Eight numbers times eight taps, as four partial sums.
 #[target_feature(enable = "neon")]
 #[inline]
 fn dot(samples: int16x8_t, taps: int16x8_t) -> int32x4_t {
     vmlal_high_s16(vmull_s16(vget_low_s16(samples), vget_low_s16(taps)), samples, taps)
 }
 
-/// Summorna för fyra utdata ur deras delsummor.
+/// The sums of four outputs from their partial sums.
 #[target_feature(enable = "neon")]
 #[inline]
 fn sums(parts: [int32x4_t; 4]) -> int32x4_t {
     vpaddq_s32(vpaddq_s32(parts[0], parts[1]), vpaddq_s32(parts[2], parts[3]))
 }
 
-/// Radens femton punkter som tal om 16 bitar.
+/// The fifteen pixels of the row as 16-bit numbers.
 #[target_feature(enable = "neon")]
 #[inline]
 fn widen<P: Pixel>(taps: &[P], out: &mut [i16; 15]) {
@@ -88,14 +88,14 @@ fn widen<P: Pixel>(taps: &[P], out: &mut [i16; 15]) {
     }
 }
 
-/// En bit om 8x8 till `pred`, som är `w` bred, med bitens övre vänstra hörn
-/// på plats `at`: Round2( summa, round1 ) - bias. `shear` ska vara så liten
-/// att filtrens index ryms i tabellen (se `warp_block`), och `last_x` och
-/// `last_y` ska ligga i planet.
+/// An 8x8 piece to `pred`, which is `w` wide, with the top left corner of the piece
+/// at `at`: Round2( sum, round1 ) - bias. `shear` must be so small
+/// that the filter indexes fit in the table (see `warp_block`), and `last_x` and
+/// `last_y` must lie in the plane.
 ///
-/// När beta är noll har en kolumn samma filter på alla rader vågrätt, och
-/// när delta är noll har den det lodrätt: då hämtas filtren en gång. Så är
-/// det för en avbildning som bara förstorar.
+/// When beta is zero a column has the same filter in all rows horizontally, and
+/// when delta is zero it does so vertically: the filters are then fetched once. That is
+/// the case for a mapping that only magnifies.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn warp_piece<P: Pixel>(
@@ -115,8 +115,8 @@ pub(super) fn warp_piece<P: Pixel>(
     let iy4 = target.iy4.clamp(-8, i64::from(last_y) + 8) as i32;
     let round = 1 << (super::WARPEDDIFF_PREC_BITS - 1);
 
-    // Fönstret om femton rader och femton punkter. En sextonde rad med
-    // nollor fyller ut, så att raderna går jämnt upp i fyra.
+    // The window of fifteen rows and fifteen pixels. A sixteenth row of
+    // zeros pads it, so that the rows divide evenly by four.
     let inside = ix4 - 7 >= 0 && ix4 + 7 <= last_x;
     let mut window = [[0i16; 15]; 16];
     for (out, i1) in window.iter_mut().zip(-7i32..8) {
@@ -128,13 +128,13 @@ pub(super) fn warp_piece<P: Pixel>(
         }
     }
 
-    // Vågrätt: femton tal per kolumn, som ryms i 16 bitar.
+    // Horizontally: fifteen numbers per column, which fit in 16 bits.
     let shift = vdupq_n_s32(-(round0 as i32));
     let mut columns = [[0i16; 16]; 8];
     for (column, i2) in columns.iter_mut().zip(-4i32..4) {
         let c = (i2 + 4) as usize;
         let base = target.sx4.wrapping_add(round).wrapping_add(shear.alpha.wrapping_mul(i2));
-        // Gäller alla rader när beta är noll.
+        // Applies to all rows when beta is zero.
         let mut taps = filter(base);
         for i in (0..16).step_by(4) {
             let mut parts = [vdupq_n_s32(0); 4];
@@ -144,12 +144,12 @@ pub(super) fn warp_piece<P: Pixel>(
                 }
                 *part = dot(load_w8(&window[i + k][c..c + 8]), taps);
             }
-            // Det avrundande skiftet är Round2.
+            // The rounding shift is Round2.
             store_w4(&mut column[i..i + 4], vmovn_s32(vrshlq_s32(sums(parts), shift)));
         }
     }
 
-    // Lodrätt, en rad i taget.
+    // Vertically, one row at a time.
     let add = vdupq_n_s32(((1 << round1) >> 1) - (bias << round1));
     let shift = vdupq_n_s32(-(round1 as i32));
     let mut taps = [vdupq_n_s16(0); 8];

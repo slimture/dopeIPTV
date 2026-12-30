@@ -1,12 +1,12 @@
-//! Konturer i PostScript-form (CFF och CFF2), som kinesiska och japanska
-//! typsnitt oftast har. Efter Adobes öppna beskrivningar 5176 och 5177.
+//! Outlines in PostScript form (CFF and CFF2), which Chinese and Japanese
+//! fonts usually have. Follows Adobe's public specifications 5176 and 5177.
 use super::font::{Pen, Source};
 use super::layout::{u16_at, u32_at};
 use std::rc::Rc;
 
 const MAX_STEPS: u32 = 100_000;
 const MAX_DEPTH: u32 = 10;
-/// Så mycket får ligga på stacken i CFF2. I CFF är det 48.
+/// The most that may be on the stack in CFF2. In CFF it is 48.
 const MAX_STACK: usize = 513;
 
 fn number(d: &[u8], at: usize, size: usize) -> Option<usize> {
@@ -14,7 +14,7 @@ fn number(d: &[u8], at: usize, size: usize) -> Option<usize> {
     Some(bytes.iter().fold(0, |sum, &b| sum << 8 | usize::from(b)))
 }
 
-/// En lista med delar av olika längd. Bara platserna, inte innehållet.
+/// A list of parts of different lengths. Only the positions, not the contents.
 #[derive(Clone, Copy)]
 struct Index {
     count: usize,
@@ -23,7 +23,7 @@ struct Index {
 }
 
 impl Index {
-    /// Ger också var listan slutar.
+    /// Also returns where the list ends.
     fn new(source: &Source, at: usize, new: bool) -> Option<(Self, usize)> {
         let head = source.read(at, if new { 4 } else { 2 })?;
         let count = number(&head, 0, head.len())?;
@@ -40,7 +40,7 @@ impl Index {
         Some((index, end))
     }
 
-    /// Början och slut i filen.
+    /// Start and end in the file.
     fn place(&self, source: &Source, n: usize) -> Option<(usize, usize)> {
         (n < self.count).then_some(())?;
         let pair = source.read(self.offsets + n * self.size, 2 * self.size)?;
@@ -54,7 +54,7 @@ impl Index {
     }
 }
 
-/// Bitar av konturer som många tecken delar. Ligger i minnet.
+/// Pieces of outlines that many glyphs share. Kept in memory.
 #[derive(Default)]
 struct Pieces {
     data: Vec<u8>,
@@ -69,7 +69,7 @@ impl Pieces {
         Some(Self { data, count: index.count, size: index.size })
     }
 
-    /// Numren är förskjutna, så att de vanligaste blir korta.
+    /// The numbers are offset, so that the most common ones are short.
     fn get(&self, n: f32) -> Option<&[u8]> {
         let shift = if self.count < 1240 { 107 } else if self.count < 33900 { 1131 } else { 32768 };
         let n = usize::try_from(n as i32 + shift).ok().filter(|&n| n < self.count)?;
@@ -79,11 +79,11 @@ impl Pieces {
     }
 }
 
-/// Vilken grupp av inställningar varje tecken hör till.
+/// Which group of settings each glyph belongs to.
 enum Select {
     One,
     Each(Vec<u8>),
-    /// Rader med första tecknet och gruppen, i två storlekar.
+    /// Rows with the first glyph and the group, in two sizes.
     Ranges(Vec<u8>, bool),
 }
 
@@ -117,7 +117,7 @@ impl Select {
 
 type Operator = (u16, Vec<i64>);
 
-/// Inställningar: tal följda av vad de betyder.
+/// Settings: numbers followed by what they mean.
 fn settings(d: &[u8]) -> Vec<Operator> {
     let (mut done, mut stack, mut at) = (Vec::new(), Vec::new(), 0);
     while let Some(&b) = d.get(at) {
@@ -132,7 +132,7 @@ fn settings(d: &[u8]) -> Vec<Operator> {
             }
             28 => (i64::from((next(0) << 8 | next(1)) as i16), 2),
             29 => (i64::from((next(0) << 24 | next(1) << 16 | next(2) << 8 | next(3)) as i32), 4),
-            // Decimaltal behövs inte till något här.
+            // Decimal numbers are not needed for anything here.
             30 => (0, d[at..].iter().position(|b| b & 15 == 15 || b >> 4 == 15).map_or(d.len(), |n| n + 1)),
             32..=246 => (i64::from(b) - 139, 0),
             247..=250 => ((i64::from(b) - 247) * 256 + next(0) + 108, 1),
@@ -155,10 +155,10 @@ pub struct Cff {
     new: bool,
     glyphs: Index,
     global: Pieces,
-    /// En lista per grupp. Många grupper delar på samma.
+    /// One list per group. Many groups share the same one.
     local: Vec<Rc<Pieces>>,
     select: Select,
-    /// Hur många varianter varje tal har i ett variabelt typsnitt.
+    /// How many variations each number has in a variable font.
     regions: Vec<usize>,
 }
 
@@ -190,7 +190,7 @@ impl Cff {
             None => vec![private(&top)],
         };
         let mut local: Vec<Rc<Pieces>> = Vec::new();
-        // Delarna ligger efter varandra, så tillsammans är de mindre än filen.
+        // The parts lie one after another, so together they are smaller than the file.
         let mut left = source.len();
         for (n, from) in groups.iter().enumerate() {
             let same = groups[..n].iter().position(|g| g == from).map(|k| local[k].clone());
@@ -207,7 +207,7 @@ impl Cff {
         Some(Self { new, glyphs, global: Pieces::new(source, global_at, new)?, local, select, regions })
     }
 
-    /// Ritar tecknets kontur med pennan. Inget om den är trasig.
+    /// Draws the outline of the glyph with the pen. Nothing if it is broken.
     pub fn draw(&self, source: &Source, glyph: u16, pen: &mut Pen) -> Option<()> {
         let code = self.glyphs.get(source, glyph.into())?;
         let local = self.local.get(self.select.group(glyph.into()));
@@ -218,7 +218,7 @@ impl Cff {
     }
 }
 
-/// Hur många varianter som finns i varje del av tabellen för variabla typsnitt.
+/// How many variations there are in each part of the table for variable fonts.
 fn regions(source: &Source, at: usize) -> Option<Vec<usize>> {
     let count = usize::from(u16_at(&source.read(at + 6, 2)?, 0)?);
     let offsets = source.read(at + 8, 4 * count)?;
@@ -231,14 +231,14 @@ struct Run<'a> {
     pen: &'a mut Pen,
     stack: Vec<f32>,
     stems: usize,
-    /// Tecknets bredd kan stå först, och är i så fall redan borttagen.
+    /// The width of the glyph can come first, and in that case has already been removed.
     width: bool,
     steps: u32,
     variant: usize,
 }
 
 impl Run<'_> {
-    /// Tar bort bredden om det finns ett tal för mycket.
+    /// Removes the width if there is one number too many.
     fn trim(&mut self, extra: bool) {
         if !self.width && extra && !self.stack.is_empty() {
             self.stack.remove(0);
@@ -246,7 +246,7 @@ impl Run<'_> {
         self.width = true;
     }
 
-    /// Ger om tecknet är slut.
+    /// Returns whether the glyph has ended.
     fn code(&mut self, d: &[u8], depth: u32) -> Option<bool> {
         let mut at = 0;
         while let Some(&b) = d.get(at) {
@@ -280,7 +280,7 @@ impl Run<'_> {
                     continue;
                 }
                 16 => {
-                    // Bara grundutseendet: skillnaderna för varianterna tas bort.
+                    // Only the default look: the differences for the variations are removed.
                     let count = self.stack.pop()? as usize;
                     let more = count.checked_mul(*self.cff.regions.get(self.variant)?)?;
                     self.stack.truncate(self.stack.len().checked_sub(more)?);
@@ -311,7 +311,7 @@ impl Run<'_> {
             at += used;
             self.stack.push(value);
         }
-        // I CFF2 finns inget särskilt slut.
+        // CFF2 has no explicit end.
         Some(false)
     }
 
@@ -364,13 +364,13 @@ impl Run<'_> {
                     flat = !flat;
                 }
             }
-            // Okända tecken betyder inget.
+            // Unknown operators mean nothing.
             _ => {}
         }
         Some(())
     }
 
-    /// Två bågar som nästan är ett rakt streck.
+    /// Two curves that are almost a straight line.
     fn flex(&mut self, op: u8) -> Option<()> {
         let s = &self.stack;
         let need = match op {

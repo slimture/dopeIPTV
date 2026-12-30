@@ -1,5 +1,5 @@
-//! Windows Media Audio Lossless mot FFmpeg, bit för bit. FFmpeg kan inte koda
-//! formatet, så strömmarna skrivs här med slumpade filter och slumpade rester.
+//! Windows Media Audio Lossless against FFmpeg, bit by bit. FFmpeg cannot encode
+//! the format, so the streams are written here with random filters and random residuals.
 use super::wmapro::facit;
 use super::{random, tid};
 use dopeplayer::audio::wmalossless::Decoder;
@@ -14,7 +14,7 @@ struct Kind {
     rate: u32,
     halvings: u32,
     depth: u32,
-    /// Fler flaggor: 0x80 och 0x100.
+    /// More flags: 0x80 and 0x100.
     flags: u16,
 }
 
@@ -44,7 +44,7 @@ impl Writer {
     }
 }
 
-/// Skriver ramar. `loud` är hur stora resterna är.
+/// Writes frames. `loud` is how large the residuals are.
 struct Source<'a> {
     kind: Kind,
     next: &'a mut dyn FnMut(usize) -> usize,
@@ -65,7 +65,7 @@ impl Source<'_> {
         let Kind { channels, halvings, .. } = self.kind;
         let frame = self.kind.frame();
         let shortest = frame >> halvings;
-        // Hur ramen är delad. Alla kanaler lika, som i alla riktiga filer.
+        // How the frame is split. All channels the same, as in all real files.
         let same = self.pick(2);
         out.put(same, 1);
         let mut lengths = Vec::new();
@@ -85,7 +85,7 @@ impl Source<'_> {
             let dimmed = self.pick(256);
             out.put(dimmed, 8);
         }
-        // Slutet kan klippas. Början också, men det gör FFmpeg inte.
+        // The end can be cut. The start too, but FFmpeg does not do that.
         if self.pick(6) == 0 {
             let cut = self.pick(frame / 2);
             out.put(0b101, 3);
@@ -141,7 +141,7 @@ impl Source<'_> {
                 left -= 1;
             }
             for _ in 0..left {
-                // Oftast små, och någon gång en mycket stor.
+                // Usually small, and now and then a very large one.
                 let most = if self.pick(2000) == 0 { self.loud * 200 } else { self.loud };
                 let number = self.pick(2 * most + 1).min(self.pick(2 * most + 1));
                 self.number(out, number, c);
@@ -179,7 +179,7 @@ impl Source<'_> {
             out.put(order - 1, 4);
             out.put(shift, 4);
             for _ in 0..order {
-                // Tillsammans mindre än ett, annars växer ljudet.
+                // Together less than one, otherwise the audio grows.
                 let value = self.pick((1 << shift) / order as usize);
                 out.put(value, shift);
             }
@@ -227,7 +227,7 @@ impl Source<'_> {
     }
 }
 
-/// Lägger ramarna efter varandra i lika långa paket.
+/// Puts the frames one after another in packets of equal length.
 fn packets(frames: Vec<Writer>) -> Vec<Vec<u8>> {
     let room = BLOCK * 8 - 6 - WIDTH as usize;
     let count = frames.len();
@@ -235,7 +235,7 @@ fn packets(frames: Vec<Writer>) -> Vec<Vec<u8>> {
     for (n, frame) in frames.into_iter().enumerate() {
         starts.push(bits.len());
         bits.extend(frame.0);
-        // En ram till i samma paket, om det finns plats för den.
+        // One more frame in the same packet, if there is room for it.
         let more = n + 1 < count && !(bits.len() + 1).is_multiple_of(room);
         bits.push(more);
     }
@@ -243,8 +243,8 @@ fn packets(frames: Vec<Writer>) -> Vec<Vec<u8>> {
     bits.resize(ends.next_multiple_of(room), false);
     let parts = bits.chunks(room).enumerate().map(|(n, part)| {
         let from = n * room;
-        // Så mycket av paketet hör till en ram som började förut.
-        // Utan en ny ram är det hela paketet, som i riktiga filer.
+        // This much of the packet belongs to a frame that started earlier.
+        // Without a new frame it is the whole packet, as in real files.
         let next = starts.iter().copied().find(|&s| s >= from).unwrap_or(from + BLOCK * 8);
         let mut out = Writer::default();
         out.put(n as u32 & 15, 4);
@@ -293,7 +293,7 @@ fn slumpade_strommar() {
     }
 }
 
-/// Efter ett hopp är det tyst till nästa omstart, och sedan rätt.
+/// After a seek it is silent until the next restart, and then right.
 #[test]
 fn efter_ett_hopp() {
     for (n, kind) in KINDS.into_iter().enumerate() {
@@ -306,13 +306,13 @@ fn efter_ett_hopp() {
         packets[..3].iter().for_each(|p| drop(decoder.decode(p)));
         decoder.reset();
         let ours: Vec<f32> = packets[middle..].iter().flat_map(|p| decoder.decode(p)).collect();
-        // Ramen som började i ett paket före kommer inte med.
+        // The frame that started in an earlier packet is not included.
         let tail = &whole[whole.len() - ours.len()..];
         let wrong = ours.chunks(kind.channels).zip(tail.chunks(kind.channels)).rposition(|(a, b)| a != b).map_or(0, |at| at + 1);
         let quiet = ours[..wrong * kind.channels].iter().filter(|v| **v != 0.0).count();
         println!("{n}: {} paket, rätt efter {wrong} av {} punkter", packets.len(), ours.len() / kind.channels);
         assert!(decoder.damaged == 0 && wrong < ours.len() / kind.channels / 2, "{} skadade", decoder.damaged);
-        // Rutor utan gissning hörs ändå.
+        // Tiles without prediction are heard anyway.
         assert!(quiet <= wrong * kind.channels / 3, "{quiet} av {wrong}");
     }
 }

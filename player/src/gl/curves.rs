@@ -1,19 +1,19 @@
-//! Omräkningar som inte är raka, som HDR och tittarens egna färger, på processorn.
-//! Samma uträkning som grafikkortet gör, med kurvorna i tabeller, men många punkter
-//! åt gången. Slingorna är korta och utan villkor, så att kompilatorn gör dem breda.
+//! Conversions that are not linear, like HDR and the viewer's own colors, on the CPU.
+//! The same calculation as the GPU does, with the curves in tables, but many pixels
+//! at a time. The loops are short and without conditions, so that the compiler vectorizes them.
 use super::flat::{RUN, WHITE};
 use crate::draw::view::Tone;
 use crate::video::light::{EDGE, REACH, Recipe, SCENE, SCENE_PEAK};
 
-/// Så många punkter i taget, en färg för sig.
+/// This many pixels at a time, one color by itself.
 type Few = [f32; RUN];
 
-/// Så många steg har tabellerna efter fjärde roten. Då ligger värdena tätt där det är mörkt.
+/// How many steps the tables have, by the fourth root. That way the values are dense where it is dark.
 const STEPS: usize = 4096;
-/// Alla värden som finns i sexton bitar från noll till `WHITE`.
+/// All values that exist in sixteen bits from zero to `WHITE`.
 const VALUES: usize = 1 << 14;
 
-/// En kurva, och hur långt det är till nästa steg.
+/// A curve, and how far it is to the next step.
 struct Table(Box<[[f32; 2]; STEPS]>);
 
 impl Table {
@@ -28,13 +28,13 @@ impl Table {
         Self(steps.try_into().unwrap_or_else(|_| unreachable!()))
     }
 
-    /// Rakt mellan stegen. Under noll och över ett gäller ändarna.
+    /// Linear between the steps. Below zero and above one the ends apply.
     #[inline(always)]
     fn of(&self, light: &mut Few) {
         let (mut at, mut low, mut more) = ([0i32; RUN], [0f32; RUN], [0f32; RUN]);
         for n in 0..RUN {
             light[n] = light[n].max(0.0).sqrt().sqrt().min(1.0) * (STEPS - 1) as f32;
-            // SAFETY: från noll till `STEPS`, och `max` tar bort det som inte är ett tal.
+            // SAFETY: from zero to `STEPS`, and `max` removes what is not a number.
             at[n] = unsafe { light[n].to_int_unchecked() };
         }
         for n in 0..RUN {
@@ -50,17 +50,17 @@ pub(super) struct Curves {
     recipe: Recipe,
     tone: Option<Tone>,
     plan: Option<Plan>,
-    /// Tittarens gamma.
+    /// The viewer's gamma.
     power: Table,
 }
 
 struct Plan {
-    /// Ljuset för varje värde.
+    /// The light for each value.
     decode: Box<[f32; VALUES]>,
-    /// Hur mycket ljuset ska minskas, och hur ljust det sedan är på skärmen.
+    /// How much the light should be reduced, and how bright it then is on the screen.
     less: Table,
     screen: Table,
-    /// HLG: vad allt ljus i punkten gör med varje färg.
+    /// HLG: what all the light in the pixel does to each color.
     scene: Option<Table>,
     gamut: [[f32; 3]; 3],
     soft: [f32; 3],
@@ -80,13 +80,13 @@ impl Curves {
         Self { recipe: recipe.clone(), tone, plan, power: Table::new(|v| v.powf(power)) }
     }
 
-    /// Räknar de samma sak?
+    /// Do they compute the same thing?
     pub fn fits(&self, recipe: &Recipe, tone: Option<Tone>) -> bool {
         self.recipe.same(recipe) && self.tone == tone
     }
 
-    /// Rött, grönt och blått, från noll till `WHITE` både före och efter. Slingorna är
-    /// utskrivna, för en slinga i en stängning blir inte bred.
+    /// Red, green and blue, from zero to `WHITE` both before and after. The loops are
+    /// written out, because a loop in a closure is not vectorized.
     #[inline(always)]
     pub fn bend(&self, colours: &mut [[i16; RUN]; 3]) {
         let mut shown = [[0f32; RUN]; 3];
@@ -110,7 +110,7 @@ impl Curves {
         }
         for i in 0..3 {
             for n in 0..RUN {
-                // SAFETY: från noll till `WHITE`, och `max` tar bort det som inte är ett tal.
+                // SAFETY: from zero to `WHITE`, and `max` removes what is not a number.
                 colours[i][n] = unsafe { (shown[i][n].max(0.0).min(1.0) * WHITE + 0.5).to_int_unchecked::<i32>() } as i16;
             }
         }
@@ -149,7 +149,7 @@ impl Plan {
         const REACHED: f32 = 1.0 / REACH as f32;
         let (mut top, mut whole, mut under) = ([0f32; RUN], [0f32; RUN], [0f32; RUN]);
         for n in 0..RUN {
-            // Svart får inte bli noll genom noll.
+            // Black must not become zero divided by zero.
             top[n] = light[0][n].max(light[1][n]).max(light[2][n]).max(1e-9);
             whole[n] = top[n] * REACHED;
             under[n] = 1.0 / top[n];
@@ -179,7 +179,7 @@ mod tests {
     use crate::draw::view::View;
     use crate::video::{Colour, Primaries, Transfer, VideoFormat};
 
-    /// Mot den noga uträkningen, för färger spridda över allt som finns.
+    /// Against the exact calculation, for colors spread over everything there is.
     #[test]
     fn raknar_som_planen() {
         let odd = View { brightness: 10.0, contrast: 20.0, saturation: 30.0, gamma: -40.0, ..View::default() };
@@ -190,7 +190,7 @@ mod tests {
                 let curves = Curves::new(&recipe, tone);
                 let mut worst = 0f32;
                 for run in 0..20_000 {
-                    // Tre tal som inte följer varandra, jämnt spridda. Först svart och vitt.
+                    // Three numbers that do not follow each other, evenly spread. Black and white first.
                     let place = |n: usize| (run * RUN + n) as f64;
                     let one = |by: f64, n: usize| if run == 0 { (n % 2) as f64 } else { (place(n) * by).fract() };
                     let signal = [0.819_172_5, 0.671_043_6, 0.549_700_5].map(|by| std::array::from_fn::<_, RUN, _>(|n| (one(by, n) * f64::from(WHITE)) as i16));

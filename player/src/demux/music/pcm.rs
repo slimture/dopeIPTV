@@ -1,13 +1,13 @@
-//! Okomprimerat ljud i WAV (också RF64 och BW64, EBU Tech 3306) och AIFF. Båda är
-//! en rad stycken med namn och längd, i WAV med det minsta först.
+//! Uncompressed audio in WAV (also RF64 and BW64, EBU Tech 3306) and AIFF. Both are a row of chunks
+//! with name and length, in WAV with the least significant first.
 use super::{Reel, samples, ticks};
 use crate::demux::{AudioInfo, Codec, Demuxer, Packet, Tags, Track};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Större stycken än så är inga uppgifter om låten.
+/// Chunks larger than this are not information about the song.
 const MOST_CHUNK: u64 = 32 << 20;
-/// Så många paket blir en sekund.
+/// One second becomes this many packets.
 const PER_SECOND: u32 = 25;
 
 pub fn looks_like(data: &[u8]) -> bool {
@@ -19,13 +19,13 @@ pub fn is_aiff(data: &[u8]) -> bool {
     data.starts_with(b"FORM") && matches!(data.get(8..12), Some(b"AIFF" | b"AIFC"))
 }
 
-/// Hur proven ligger i filen, när det inte är så avkodaren vill ha dem.
+/// How the samples are stored in the file, when it is not the way the decoder wants them.
 #[derive(Clone, Copy, PartialEq)]
 enum Coding {
     Plain,
-    /// Åtta bitar med tecken, som i AIFF.
+    /// Eight bits, signed, as in AIFF.
     Signed,
-    /// Telefonljud (G.711).
+    /// Telephone audio (G.711).
     ALaw,
     MuLaw,
 }
@@ -57,7 +57,7 @@ fn mu_law(byte: u8) -> i16 {
 #[derive(Clone, Copy)]
 struct Shape {
     rate: u32,
-    /// Ett prov från alla kanaler, i bytes.
+    /// One sample from all channels, in bytes.
     frame: u64,
     coding: Coding,
 }
@@ -65,7 +65,7 @@ struct Shape {
 enum State {
     Start,
     Chunks,
-    /// Läser det som ligger efter ljudet, och går sedan tillbaka hit.
+    /// Reads what is after the audio, and then goes back here.
     After(u64),
     Sound,
     Done,
@@ -75,10 +75,10 @@ pub struct PcmDemuxer {
     reel: Reel,
     state: State,
     aiff: bool,
-    /// Ljudets längd i RF64, där den vanliga inte räcker till.
+    /// The length of the audio in RF64, where the ordinary one is not enough.
     long: Option<u64>,
     shape: Option<Shape>,
-    /// Var ljudet börjar och slutar i filen.
+    /// Where the audio starts and ends in the file.
     sound: (u64, u64),
     tracks: Vec<Track>,
     tags: Tags,
@@ -125,7 +125,7 @@ impl PcmDemuxer {
         }
     }
 
-    /// Ett stycke. Falskt när det behövs mer, eller när det inte blir något mer.
+    /// One chunk. False when more is needed, or when there will be no more.
     fn chunk(&mut self) -> bool {
         let data = self.reel.data();
         let Some(&[a, b, c, d, w, x, y, z]) = data.first_chunk() else { return false };
@@ -177,17 +177,17 @@ impl PcmDemuxer {
         }
     }
 
-    /// Här börjar själva ljudet.
+    /// Here the audio itself starts.
     fn begin(&mut self, short: u32) -> bool {
         if matches!(self.state, State::After(_)) {
             self.reel.pass(8 + u64::from(short) + u64::from(short & 1));
             return true;
         }
         if self.shape.is_none() {
-            self.error = Some("filen säger inte vad det är för ljud".into());
+            self.error = Some("the file does not say what kind of sound it is".into());
             return false;
         }
-        // AIFF har en förskjutning till, som nästan alltid är noll.
+        // AIFF has one more offset, which is almost always zero.
         let (head, before) = if self.aiff {
             let Some(d) = self.reel.data().get(8..12) else { return false };
             (16, 8 + u64::from(u32::from_be_bytes([d[0], d[1], d[2], d[3]])))
@@ -195,7 +195,7 @@ impl PcmDemuxer {
             (8, 0)
         };
         let from = self.reel.at + head + before.saturating_sub(8);
-        // Den som skrev till ett rör visste inte hur långt det skulle bli.
+        // Whoever wrote to a pipe did not know how long it would be.
         let size = match (short, self.long) {
             (u32::MAX, Some(long)) => Some(long),
             (0 | u32::MAX, _) => None,
@@ -273,7 +273,7 @@ impl Demuxer for PcmDemuxer {
 
     fn discontinuity(&mut self) {
         self.reel.clear();
-        // Fortsätt på en hel ram.
+        // Continue at a whole frame.
         if let (State::Sound, Some(shape)) = (&self.state, self.shape) {
             let into = (self.reel.at - self.sound.0) % shape.frame;
             self.reel.pass((shape.frame - into) % shape.frame);
@@ -311,7 +311,7 @@ impl Demuxer for PcmDemuxer {
     }
 }
 
-/// Texter i WAV och AIFF säger inte vad de är skrivna i.
+/// Texts in WAV and AIFF do not say which encoding they are in.
 fn text(data: &[u8]) -> String {
     match std::str::from_utf8(data) {
         Ok(text) => text.into(),
@@ -321,35 +321,35 @@ fn text(data: &[u8]) -> String {
 
 fn shape(rate: u32, channels: u32, bits: u32, coding: Coding, codec: Codec) -> Result<(Shape, Codec, AudioInfo), String> {
     if rate == 0 || rate > 1 << 22 || !(1..=64).contains(&channels) || !matches!(bits, 8 | 16 | 24 | 32 | 64) {
-        return Err(format!("ljud med {bits} bitar, {channels} kanaler och {rate} Hz stöds inte"));
+        return Err(format!("sound with {bits} bits, {channels} channels and {rate} Hz is not supported"));
     }
     let frame = u64::from(channels * bits / 8);
     let telephone = matches!(coding, Coding::ALaw | Coding::MuLaw);
     Ok((Shape { rate, frame, coding }, codec, AudioInfo { rate, channels, bits: if telephone { 16 } else { bits } }))
 }
 
-/// `fmt ` i WAV.
+/// `fmt ` in WAV.
 fn wave(d: &[u8]) -> Result<(Shape, Codec, AudioInfo), String> {
     let short = |at: usize| d.get(at..at + 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])));
     let (channels, rate, block) = (short(2), short(4) | short(6) << 16, short(12));
-    // Den längre beskrivningen har samma nummer först i en längre kod.
+    // The longer description has the same number first in a longer code.
     let kind = if short(0) == 0xfffe { short(24) } else { short(0) };
-    // 20 bitar ligger överst i 24, så det är utrymmet som räknas.
+    // 20 bits sit at the top of 24, so it is the space that counts.
     let bits = block * 8 / channels.max(1);
     let plain = Codec::Pcm { big_endian: false, float: false };
     match kind {
         1 => shape(rate, channels, bits, Coding::Plain, plain),
         3 => shape(rate, channels, bits, Coding::Plain, Codec::Pcm { big_endian: false, float: true }),
         6 | 7 if bits == 8 => shape(rate, channels, bits, if kind == 6 { Coding::ALaw } else { Coding::MuLaw }, plain),
-        _ => Err(format!("ljud av sort 0x{kind:04x} i WAV stöds inte")),
+        _ => Err(format!("sound of kind 0x{kind:04x} in WAV is not supported")),
     }
 }
 
-/// `COMM` i AIFF.
+/// `COMM` in AIFF.
 fn common(d: &[u8]) -> Result<(Shape, Codec, AudioInfo), String> {
-    let Some(head) = d.first_chunk::<18>() else { return Err("filen säger inte vad det är för ljud".into()) };
+    let Some(head) = d.first_chunk::<18>() else { return Err("the file does not say what kind of sound it is".into()) };
     let short = |at: usize| u32::from(u16::from_be_bytes([head[at], head[at + 1]]));
-    // Takten är ett flyttal med 80 bitar: exponent och 64 siffror.
+    // The rate is an 80-bit floating-point number: exponent and 64 digits.
     let power = 16_383 + 63 - (short(8) & 0x7fff) as i32;
     let digits = u64::from_be_bytes([head[10], head[11], head[12], head[13], head[14], head[15], head[16], head[17]]);
     let rate = digits.checked_shr(u32::try_from(power).unwrap_or(u32::MAX)).unwrap_or(0) as u32;
@@ -369,6 +369,6 @@ fn common(d: &[u8]) -> Result<(Shape, Codec, AudioInfo), String> {
         b"raw " => shape(rate, channels, 8, Coding::Plain, Codec::Pcm { big_endian: true, float: false }),
         b"alaw" | b"ALAW" => shape(rate, channels, 8, Coding::ALaw, Codec::Pcm { big_endian: false, float: false }),
         b"ulaw" | b"ULAW" => shape(rate, channels, 8, Coding::MuLaw, Codec::Pcm { big_endian: false, float: false }),
-        _ => Err(format!("ljud av sort {} i AIFF stöds inte", String::from_utf8_lossy(kind))),
+        _ => Err(format!("sound of kind {} in AIFF is not supported", String::from_utf8_lossy(kind))),
     }
 }

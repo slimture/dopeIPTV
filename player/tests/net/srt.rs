@@ -1,5 +1,5 @@
-//! SRT mot ffmpeg som sändare, direkt och genom ett nät som tappar, dröjer, byter
-//! ordning och förstör.
+//! SRT against ffmpeg as the sender, directly and through a network that loses, delays, reorders and
+//! corrupts.
 use super::common::{Temp, ffmpeg, free_port, wait_for_udp};
 use super::hasty;
 use super::rtsp::decoded;
@@ -26,7 +26,7 @@ impl Drop for Sender {
     }
 }
 
-/// ffmpeg som väntar på att vi ringer, och sedan sänder i verklig takt. Den tar emot nu.
+/// ffmpeg that waits for us to call, and then sends in real time. It is accepting now.
 fn sender(file: &str, port: u16, how: &str) -> Sender {
     let to = format!("srt://127.0.0.1:{port}?mode=listener{how}");
     let args = ["-v", "error", "-re", "-i", file, "-c", "copy", "-f", "mpegts", &to];
@@ -37,18 +37,18 @@ fn sender(file: &str, port: u16, how: &str) -> Sender {
 
 #[derive(Clone, Default)]
 struct Way {
-    /// Så många av tusen paket försvinner, kommer två gånger, eller får en byte ändrad.
+    /// How many of a thousand packets get lost, come twice, or have a byte changed.
     lost: usize,
     twice: usize,
     broken: usize,
-    /// Millisekunder åt varje håll, och så mycket till ibland.
+    /// Milliseconds each way, and how much more sometimes.
     delay: u64,
     shake: u64,
-    /// Inget kommer fram mellan de här tiderna, i sekunder.
+    /// Nothing gets through between these times, in seconds.
     gone: Option<(f64, f64)>,
 }
 
-/// Nätet mellan oss och servern.
+/// The network between us and the server.
 struct Relay {
     port: u16,
     stop: Arc<AtomicBool>,
@@ -114,9 +114,9 @@ impl Drop for Relay {
     }
 }
 
-/// Allt tills sändaren har slutat, och vad som hände. Hennes hej då skickas en enda gång,
-/// och kan försvinna som allt annat. Då märks det på tystnaden, och spelaren ringer upp
-/// igen för alltid, så här räcker det att hon är borta och att spelaren har märkt det.
+/// Everything until the sender has finished, and what happened. Its goodbye is sent only once, and can
+/// get lost like everything else. Then it is noticed by the silence, and the player calls again
+/// forever, so here it is enough that the sender is gone and that the player has noticed.
 fn until_closed(feed: &mut Feed, sender: &mut Sender) -> (Vec<u8>, Vec<Chunk>) {
     const MOST: Duration = Duration::from_secs(90);
     let (cancel, trouble) = (feed.cancel(), feed.trouble());
@@ -157,7 +157,7 @@ fn srt_med_losenord_och_genom_ett_daligt_nat() {
         for (name, how, ours, way) in [
             ("direkt", "", "?streamid=%23!::r=kanal", Way::default()),
             ("aes-128", "&passphrase=ett-hemligt-ord", "?passphrase=ett-hemligt-ord", Way::default()),
-            // Nya nycklar kommer mitt i.
+            // New keys come midway.
             ("aes-256", "&passphrase=ett-hemligt-ord&pbkeylen=32&kmrefreshrate=600&kmpreannounce=200", "?passphrase=ett-hemligt-ord", Way::default()),
             ("aes-192 med tapp", "&passphrase=ett-hemligt-ord", "?passphrase=ett-hemligt-ord&pbkeylen=24&latency=500", Way { lost: 50, delay: 20, ..Way::default() }),
             ("tio av hundra borta", "", "?latency=1000", Way { lost: 100, twice: 20, delay: 30, shake: 25, ..Way::default() }),
@@ -168,7 +168,7 @@ fn srt_med_losenord_och_genom_ett_daligt_nat() {
                 let port = free_port();
                 let mut sender = sender(&film.0, port, how);
                 let relay = Relay::new(port, way);
-                // Hon tar bara emot en gång, så det första samtalet måste få bli klart.
+                // The sender only accepts once, so the first call must be allowed to finish.
                 let options = Options { connect_timeout: Duration::from_secs(10), response_timeout: Duration::from_secs(4), ..hasty() };
                 let mut feed = Feed::new(&format!("srt://127.0.0.1:{}{ours}", relay.port), options).unwrap();
                 let begun = Instant::now();
@@ -179,7 +179,7 @@ fn srt_med_losenord_och_genom_ett_daligt_nat() {
                 assert_eq!(events, [], "{name}");
                 let wrong: Vec<usize> = (0..right.0.len()).filter(|&n| got.0.get(n) != Some(&right.0[n])).collect();
                 println!("{name}: fel {wrong:?}");
-                // Sändaren lägger på utan att skicka om det som tappades sist, så sista sekunden är inte vår.
+                // The sender hangs up without resending what was lost last, so the last second is not ours.
                 assert!(wrong.iter().all(|n| n + 25 >= right.0.len()), "{name}: {wrong:?}");
                 assert!(data.len() % 188 == 0 && data.chunks(188).all(|p| p[0] == 0x47), "{name}");
             });
@@ -197,7 +197,7 @@ fn srt_med_losenord_och_genom_ett_daligt_nat() {
     });
 }
 
-/// Servern är borta en stund och kommer tillbaka, och allt går att avbryta genast.
+/// The server is gone for a while and comes back, and everything can be cancelled at once.
 #[test]
 fn srt_kopplas_upp_igen_och_avbryts() {
     let film = Temp::with("srt-igen.ts", &film(20));
@@ -216,7 +216,7 @@ fn srt_kopplas_upp_igen_och_avbryts() {
         }
     });
     std::thread::sleep(Duration::from_secs(3));
-    drop(first); // Dör utan att säga något.
+    drop(first); // Dies without saying anything.
     std::thread::sleep(Duration::from_secs(1));
     let _second = sender(&film.0, port, "");
     std::thread::sleep(Duration::from_secs(6));
@@ -226,17 +226,17 @@ fn srt_kopplas_upp_igen_och_avbryts() {
     println!("{events:?} {sizes:?}, avbrutet på {:?}", at - begun);
     assert!(cancelled && at - begun < Duration::from_millis(50) && events == [Chunk::Lost] && sizes.iter().all(|s| *s > 100_000));
 
-    // Ingen svarar alls.
+    // No one answers at all.
     let quiet = UdpSocket::bind("127.0.0.1:0").unwrap();
     let options = Options { waits: 0.0, connect_timeout: Duration::from_millis(300), ..hasty() };
     let begun = Instant::now();
     let error = super::everything(&mut Feed::new(&format!("srt://127.0.0.1:{}", quiet.local_addr().unwrap().port()), options.clone()).unwrap()).unwrap_err();
     assert!(error.cause() == Cause::Silent && begun.elapsed() < Duration::from_secs(4), "{error} {:?}", begun.elapsed());
     let proxy = dopeplayer::net::url::Url::parse("http://127.0.0.1:9").ok();
-    assert!(Feed::new("srt://127.0.0.1:9", Options { proxy, ..options }).err().unwrap().to_string().contains("genom en proxy"));
+    assert!(Feed::new("srt://127.0.0.1:9", Options { proxy, ..options }).err().unwrap().to_string().contains("through a proxy"));
 }
 
-/// Skadade paket får ge en trasig bild, men aldrig en krasch eller ett stopp för gott.
+/// Damaged packets may give a broken picture, but never a crash or a stall for good.
 #[test]
 fn srt_med_skrap() {
     let film = Temp::with("srt-skrap.ts", &film(4));
@@ -262,8 +262,8 @@ fn srt_med_skrap() {
     });
 }
 
-/// En egen server, som svarar på hälsningen och efter en stund sänder sådant som ingen kan
-/// använda: låst med en nyckel som aldrig har kommit, eller med helt andra nummer.
+/// A server of our own, which answers the handshake and after a while sends things no one can use:
+/// encrypted with a key that has never come, or with entirely different numbers.
 fn strange(socket: &UdpSocket, stop: &AtomicBool, greetings: &AtomicUsize, locked: bool) {
     const NUMBERS: u32 = 0x7fff_ffff;
     let word = |d: &[u8], at: usize| u32::from_be_bytes(d[4 * at..4 * at + 4].try_into().unwrap());
@@ -276,14 +276,14 @@ fn strange(socket: &UdpSocket, stop: &AtomicBool, greetings: &AtomicUsize, locke
             if size < 64 || word(d, 0) != 1 << 31 {
                 continue;
             }
-            // Hälsningen: numret på det första paketet, varvet, och vem som ringer.
+            // The handshake: the number of the first packet, the round, and who is calling.
             let (number, kind, id) = (word(d, 6), word(d, 9), word(d, 10));
             let first = kind == 1;
             greetings.fetch_add(first.into(), Ordering::SeqCst);
             let mut answer = words(&[1 << 31, 0, 0, id, 5, if first { 0x4a17 } else { 3 }, number, 1500, 8192, kind, 77, 1234, 0, 0, 0, 0]);
             let mut more = &d[64..];
             while !first && more.len() >= 4 {
-                // Frågan får ett svar, och nyckeln skickas tillbaka som den är.
+                // The question gets an answer, and the key is sent back as it is.
                 let (sort, size) = (word(more, 0) >> 16, 4 * (word(more, 0) & 0xffff) as usize);
                 let body = if sort == 1 { words(&[0x1_0500, 0x3f, 120 << 16 | 120]) } else { more[4..4 + size].to_vec() };
                 answer.extend(words(&[(sort + 1) << 16 | body.len() as u32 / 4]));
@@ -306,8 +306,8 @@ fn strange(socket: &UdpSocket, stop: &AtomicBool, greetings: &AtomicUsize, locke
     }
 }
 
-/// Kommer det data som inte går att använda blir det aldrig bättre av att vänta. Då
-/// kopplas det upp på nytt, i stället för att bilden står still för alltid.
+/// If data comes that cannot be used waiting never makes it better. Then it connects anew, instead of
+/// the picture standing still forever.
 #[test]
 fn srt_med_fel_nyckel_eller_nummer_kopplas_upp_igen() {
     std::thread::scope(|scope| {

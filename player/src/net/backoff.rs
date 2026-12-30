@@ -1,28 +1,28 @@
-//! Hur länge vi väntar före nästa försök.
+//! How long we wait before the next attempt.
 use super::error::{Cause, Error, Kind};
 use std::time::{Duration, Instant};
 
-/// Dör förbindelsen inom så här lång tid är det troligen servern som inte vill. Många tjänster
-/// lägger på efter tio eller tolv sekunder, gång på gång, fast allt kom som det skulle. Där
-/// kostar varje väntan en bit av sändningen.
+/// If the connection dies within this time, it is probably the server that is unwilling. Many services
+/// hang up after ten or twelve seconds, time after time, even though everything arrived as it should.
+/// There every wait costs a piece of the broadcast.
 const SOON: Duration = Duration::from_secs(5);
-/// Ett avbrott är oftast över på en kvart minut, så tätt till dess.
+/// An interruption is usually over in fifteen seconds, so close together until then.
 const USUAL: [u64; 10] = [0, 1, 2, 2, 2, 2, 2, 3, 6, 12];
-/// Utan nät kommer inget fram till servern, så då kostar det inget att fråga.
+/// Without a network nothing reaches the server, so then it costs nothing to ask.
 const NO_NETWORK: u64 = 2;
 const UNWANTED: [u64; 3] = [3, 6, 12];
-/// Kontot är upptaget: den andra förbindelsen släpps ofta efter en stund.
+/// The account is busy: the other connection is often released after a while.
 const FULL: [u64; 5] = [2, 4, 8, 15, 30];
-/// Nekat ändrar sig sällan av sig självt, och täta frågor kan ge spärr.
+/// A denial seldom changes by itself, and frequent requests can lead to a ban.
 const DENIED: [u64; 4] = [1, 10, 30, 60];
 const MOST_ASKED: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub struct Backoff {
     scale: f32,
-    /// Misslyckade försök i rad.
+    /// Failed attempts in a row.
     failed: usize,
-    /// Förbindelser i rad som dog strax efter att de öppnats.
+    /// Connections in a row that died shortly after they were opened.
     short: usize,
     opened: Option<Instant>,
 }
@@ -32,30 +32,30 @@ impl Backoff {
         Self { scale: scale.clamp(0.0, 100.0), failed: 0, short: 0, opened: None }
     }
 
-    /// Data har börjat komma på en ny förbindelse.
+    /// Data has started to arrive on a new connection.
     pub fn working(&mut self, now: Instant) {
         self.failed = 0;
         self.opened = Some(now);
     }
 
-    /// En förbindelse som fungerade är borta.
+    /// A connection that worked is gone.
     pub fn lost(&mut self, now: Instant) -> Duration {
         let soon = self.opened.take().is_some_and(|opened| now.saturating_duration_since(opened) < SOON);
         self.short = if soon { self.short + 1 } else { 0 };
         self.next()
     }
 
-    /// Så länge skulle vi få vänta om förbindelsen försvann nu.
+    /// How long we would have to wait if the connection disappeared now.
     pub fn coming(&self, now: Instant) -> Duration {
         Self { ..*self }.lost(now)
     }
 
-    /// Nekad, men det kan gå över strax.
+    /// Denied, but it may pass soon.
     pub fn again(&mut self) -> Duration {
         self.next()
     }
 
-    /// Det gick inte att öppna en ny.
+    /// It was not possible to open a new one.
     pub fn refused(&mut self, error: &Error) -> Duration {
         let asked = match error.kind {
             Kind::Status { retry_after: Some(time), .. } => time.min(MOST_ASKED),
@@ -72,13 +72,13 @@ impl Backoff {
         self.next().max(asked).max(Duration::from_secs(least).mul_f32(self.scale))
     }
 
-    /// Är det dags att ge upp en adress som aldrig har fungerat, efter `most`
-    /// försök? Ett konto eller en kanal som nekas godkänns inte av fler än två.
+    /// Is it time to give up on an address that has never worked, after `most`
+    /// attempts? An account or a channel that is denied does not get accepted by trying more than twice.
     pub fn is_enough(&self, error: &Error, most: usize) -> bool {
         self.failed >= if denied(error) { most.min(2) } else { most }
     }
 
-    /// Så många försök i rad har misslyckats.
+    /// How many attempts in a row have failed.
     pub fn failures(&self) -> usize {
         self.failed
     }
@@ -91,7 +91,7 @@ impl Backoff {
     }
 }
 
-/// Ett svar som inte ändras av att vi frågar igen. 407 är en kanal som inte sänder.
+/// A response that does not change because we ask again. 407 is a channel that is not broadcasting.
 pub(super) fn denied(error: &Error) -> bool {
     match error.cause() {
         Cause::Login | Cause::Blocked => true,
@@ -110,14 +110,14 @@ mod tests {
         let after = |s| start + Duration::from_secs(s);
         let closed = Error::from(Kind::Closed);
         let mut b = Backoff::new(1.0);
-        // En lång sändning som bryts, och en server som är borta ett tag.
+        // A long broadcast that is interrupted, and a server that is gone for a while.
         b.working(start);
         let mut waits = vec![b.lost(after(3600)).as_secs()];
         waits.extend((0..10).map(|_| b.refused(&closed).as_secs()));
         assert_eq!(waits, [0, 1, 2, 2, 2, 2, 2, 3, 6, 12, 12]);
-        // I en tunnel frågar vi hela tiden, och är i gång strax efter den.
+        // In a tunnel we keep asking, and are running shortly after it.
         assert_eq!(b.refused(&Error::from(Kind::Resolve)).as_secs(), 2);
-        // Förbindelser som dör direkt, gång på gång.
+        // Connections that die immediately, time after time.
         let waits: Vec<u64> = (0..6)
             .map(|i| {
                 b.working(after(4000 + i * 30));
@@ -125,16 +125,16 @@ mod tests {
             })
             .collect();
         assert_eq!(waits, [0, 3, 6, 12, 12, 12]);
-        // En server som lägger på var tolfte sekund är bara att ansluta till igen.
+        // A server that hangs up every twelve seconds is simply reconnected to.
         let waits = (0..6).map(|i| {
             b.working(after(4500 + i * 12));
             b.lost(after(4512 + i * 12)).as_secs()
         });
         assert!(waits.eq([0; 6]));
-        // En som höll gör att allt är glömt.
+        // One that lasted makes everything forgotten.
         b.working(after(5000));
         assert_eq!(b.lost(after(5030)).as_secs(), 0);
-        // Ett upptaget konto får längre tid, och ett nekat bara två försök.
+        // A busy account gets more time, and a denied one only two attempts.
         let status = |code| Error::from(Kind::Status { code, retry_after: None });
         let mut b = Backoff::new(1.0);
         let waits: Vec<u64> = (0..6).map(|_| b.refused(&status(429)).as_secs()).collect();
@@ -144,7 +144,7 @@ mod tests {
         assert!(!b.is_enough(&status(401), 5));
         b.refused(&status(401));
         assert!(b.is_enough(&status(401), 5) && b.is_enough(&status(407), 5) && !b.is_enough(&status(429), 5));
-        // Servern får be om längre tid, men inte hur lång som helst.
+        // The server may ask for more time, but not for any length of time.
         let asked = |s| Error::from(Kind::Status { code: 503, retry_after: Some(Duration::from_secs(s)) });
         assert_eq!(b.refused(&asked(9)).as_secs(), 9);
         assert_eq!(b.refused(&asked(9999)).as_secs(), 30);

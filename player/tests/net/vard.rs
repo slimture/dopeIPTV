@@ -1,5 +1,5 @@
-//! Kryptering som värdprogrammet sköter, genom huvudfilen. Programmet i C gör
-//! det med OpenSSL i minnet, på samma sätt som SSLEngine på Android.
+//! Encryption that the host program handles, through the header file. The program in C does it with
+//! OpenSSL in memory, in the same way as SSLEngine on Android.
 use super::common::{Temp, ffmpeg, library};
 use super::tls::{Certificates, SServer};
 use std::process::Command;
@@ -145,7 +145,7 @@ fn programmet_skoter_krypteringen() {
         });
         assert!(text.starts_with("20 bilder"), "{version}: {text}");
     }
-    // Programmets nej gäller, och syns.
+    // The program's no applies, and is visible.
     let other = Certificates::new("vard-annan");
     let server = SServer::new(&certificates, "dator", &[]);
     let text = run(server.port, &other.path("ca.pem"));

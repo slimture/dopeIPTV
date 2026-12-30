@@ -1,7 +1,7 @@
-//! Avkodning med Apples VideoToolbox. Den tolkar strömmen själv och håller i
-//! sina egna referenser, så den får bilderna så som de låg i strömmen. Allt
-//! utom själva anropen till systemet ligger bakom `System`, och går att prova
-//! på andra datorer.
+//! Decoding with Apple's VideoToolbox. It parses the stream itself and keeps
+//! its own references, so it gets the pictures as they were in the stream. Everything
+//! except the system calls themselves is behind `System`, and can be tested
+//! on other computers.
 mod card;
 mod line;
 mod surface;
@@ -21,85 +21,85 @@ pub use card::Card;
 pub use card::version;
 pub use surface::{Buffer, Surface};
 
-/// Bilden, och om den är hel. Kommer i den ordning bilderna lämnades in, från
-/// vilken tråd som helst.
+/// The picture, and whether it is whole. Comes in the order the pictures were submitted, from
+/// any thread.
 pub type Answer = Box<dyn FnOnce(Result<(Pixels, bool), Fault>) + Send>;
 
-/// Bildens form, som den ska begäras av kretsen.
+/// The picture's shape, as it is to be requested from the hardware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shape {
     pub coded: (usize, usize),
-    /// x, y, bredd och höjd.
+    /// x, y, width and height.
     pub visible: (usize, usize, usize, usize),
-    /// Bara 4:2:0 och 4:2:2.
+    /// Only 4:2:0 and 4:2:2.
     pub sampling: Sampling,
     pub depth: u8,
     pub full: bool,
 }
 
-/// Svaret på en bild, med numret den fick.
+/// The answer for a picture, with the number it was given.
 pub type Heard<B> = Arc<dyn Fn(usize, Result<B, i32>) + Send + Sync>;
 
-/// Det som behövs av systemet. Felen är systemets egna nummer.
+/// What is needed from the system. The errors are the system's own numbers.
 pub trait System: Send {
     type Buffer: Buffer;
-    /// Vad strömmen innehåller, ur dess parametrar.
+    /// What the stream contains, from its parameters.
     type Description: Send;
-    /// En igångsatt avkodare. När den är släppt har alla svar kommit.
+    /// A running decoder. Once it is dropped, all answers have arrived.
     type Session: Send;
-    /// I VP9 och AV1 är de innehållet i `vpcC` eller `av1C`, och storleken står i `shape`.
+    /// In VP9 and AV1 they are the contents of `vpcC` or `av1C`, and the size is in `shape`.
     fn describe(&self, codec: Codec, shape: &Shape, sets: &[&[u8]]) -> Result<Self::Description, i32>;
-    /// `card`: bara en krets duger, inte systemets programvara.
+    /// `card`: only hardware will do, not the system's software.
     fn open(&self, description: &Self::Description, shape: &Shape, card: bool, heard: Heard<Self::Buffer>) -> Result<Self::Session, i32>;
-    /// Kan den fortsätta med den nya beskrivningen?
+    /// Can it continue with the new description?
     fn accepts(&self, session: &Self::Session, description: &Self::Description) -> bool;
-    /// `sample` är bildens NAL-enheter, med fyra byte längd före varje, eller hela bilden i VP9
-    /// och AV1. Efter ett fel här kommer inget svar.
+    /// `sample` is the picture's NAL units, each preceded by a four-byte length, or the whole picture
+    /// in VP9 and AV1. After an error here no answer comes.
     fn decode(&self, session: &Self::Session, description: &Self::Description, sample: &[u8], number: usize) -> Result<(), i32>;
 }
 
-/// Trasig bild eller saknad referens: strömmens fel, inte kretsens.
+/// Broken picture or missing reference: the stream's fault, not the hardware's.
 const BAD_DATA: i32 = -12909;
 const NO_REFERENCE: i32 = -17694;
-/// Vårt eget nummer för en bild som kretsen hoppade över.
+/// Our own number for a picture the hardware skipped.
 pub const DROPPED: i32 = 1;
 
-/// Vad ett fel betyder. Inget för fel som bara gäller en bild.
+/// What an error means. None for errors that concern only one picture.
 fn judge(code: i32) -> Option<Fault> {
     match code {
         BAD_DATA | NO_REFERENCE | DROPPED => None,
-        // Ingen avkodare, fel format, får inte användas, går inte att byta till.
-        -12906 | -12910 | -12210 | -12916 => Some(Fault::Never(format!("VideoToolbox klarar inte strömmen ({code})"))),
-        // Till exempel -12903 när en app i iOS läggs undan.
-        _ => Some(Fault::Gone(format!("VideoToolbox slutade fungera ({code})"))),
+        // No decoder, wrong format, not allowed, cannot be switched to.
+        -12906 | -12910 | -12210 | -12916 => Some(Fault::Never(format!("VideoToolbox can't handle the stream ({code})"))),
+        // For example -12903 when an app on iOS is put in the background.
+        _ => Some(Fault::Gone(format!("VideoToolbox stopped working ({code})"))),
     }
 }
 
-/// Det en bild har med sig.
+/// What a picture brings with it.
 struct Job<'a> {
     shape: Shape,
-    /// Parametrarna som bilden själv använder, och alla som kan komma sedan.
+    /// The parameters the picture itself uses, and all that may come later.
     used: Vec<&'a Raw>,
     known: Vec<&'a Raw>,
     sample: Vec<u8>,
     id: u32,
-    /// Platsen i visningsordningen.
+    /// The place in the display order.
     poc: i32,
-    /// Bilderna som ska finnas kvar i minnet.
+    /// The pictures that must remain in memory.
     refs: Vec<Option<u32>>,
     start: Start,
-    /// Strömmen får ha halvbilder.
+    /// The stream may have fields.
     fields: bool,
-    /// Bilden ska inte visas nu, bara andra bygga på den eller strömmen be om den senare.
+    /// The picture is not to be shown now, only referenced by others or requested by the stream later.
     hidden: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Start {
     No,
-    /// Bilden behöver själv inget före sig, men andra kan göra det.
+    /// The picture itself needs nothing before it, but others may.
     Open,
-    /// Allt börjar om.
+    /// Everything starts over.
     Clean,
 }
 
@@ -116,17 +116,17 @@ pub struct Engine<S: System> {
     card: bool,
     current: Option<Current<S>>,
     line: Arc<Line>,
-    /// Bilder som avkodaren har fått och kan ha kvar.
+    /// Pictures the decoder has been given and may still have.
     given: HashSet<u32>,
-    /// Avkodaren har missat något sedan sin senaste start.
+    /// The decoder has missed something since its last start.
     hurt: bool,
-    /// Startbilden för den senaste avkodaren som började mitt i. Bilder som
-    /// visas före den saknar det de pekar på, men ingen senare pekar på dem.
+    /// The starting picture of the latest decoder that began midway. Pictures
+    /// shown before it lack what they refer to, but no later one refers to them.
     since: Option<i32>,
-    /// Samma startbilds nummer. H.264 har kvar äldre bilder i sitt minne, men
-    /// ingen bild efter starten behöver dem.
+    /// The number of the same starting picture. H.264 keeps older pictures in its memory, but
+    /// no picture after the start needs them.
     begun: u32,
-    /// Sekvenshuvudet i AV1, så som det låg i strömmen.
+    /// The sequence header in AV1, as it was in the stream.
     sequence: Option<Vec<u8>>,
 }
 
@@ -135,19 +135,19 @@ impl<S: System> Engine<S> {
         Self { system, codec, card, current: None, line: Arc::default(), given: HashSet::new(), hurt: false, since: None, begun: 0, sequence: None }
     }
 
-    /// Bilderna från och med nu får ritas utan att gå genom datorns minne.
+    /// The pictures from now on may be drawn without passing through the computer's memory.
     fn set_direct(&self, on: bool) {
         self.line.set_direct(on);
     }
 
-    /// En helbild, eller båda fälten i en bild. Efter ett fel kommer inget svar.
+    /// A frame, or both fields of a picture. After an error no answer comes.
     pub fn h264(&mut self, fields: &[&h264::Picture], answer: Answer) -> Result<(), Fault> {
         let first = fields[0];
         let sps = &first.sps;
         let full = sps.vui.as_ref().is_some_and(|v| v.video_signal_type_present && v.full_range);
         let shape = shape(sps.coded_size(), sps.visible(), sps.chroma_array_type(), (sps.bit_depth_luma, sps.bit_depth_chroma), full)?;
         if first.pps.slice_groups.is_some() {
-            return Err(Fault::Never("skivgrupper avkodas i programvaran".into()));
+            return Err(Fault::Never("slice groups are decoded in software".into()));
         }
         let start = match first {
             p if p.idr => Start::Clean,
@@ -161,7 +161,7 @@ impl<S: System> Engine<S> {
             h264::Structure::Frame => f.poc[0].min(f.poc[1]),
         };
         let poc = fields.iter().copied().map(own).min().unwrap_or(0);
-        // Det andra fältet kan peka på det första.
+        // The second field can refer to the first.
         let refs = fields.iter().flat_map(|f| &f.refs).filter(|r| !r.non_existing && r.id != first.id).map(|r| Some(r.id)).collect();
         let mut used = vec![&sps.raw];
         used.extend(fields.iter().map(|f| &f.pps.raw));
@@ -174,13 +174,13 @@ impl<S: System> Engine<S> {
         let sps = &picture.sps;
         let full = sps.vui.as_ref().is_some_and(|v| v.video_signal_type_present && v.full_range);
         let shape = shape((sps.width, sps.height), sps.visible(), sps.chroma_array_type(), (sps.bit_depth_luma, sps.bit_depth_chroma), full)?;
-        let Some(vps) = &picture.vps else { return Err(Fault::Gone("strömmen har ingen VPS än".into())) };
+        let Some(vps) = &picture.vps else { return Err(Fault::Gone("the stream has no VPS yet".into())) };
         let start = match picture {
             p if p.idr => Start::Clean,
             p if p.irap || p.recovery_point.is_some() => Start::Open,
             _ => Start::No,
         };
-        // En CRA-bild som börjar en ny sekvens, vilket inte syns på den.
+        // A CRA picture that begins a new sequence, which does not show on it.
         self.hurt |= picture.no_rasl_output && !picture.idr;
         let refs = picture.refs.iter().map(|r| r.id).collect();
         let used = vec![&vps.raw, &sps.raw, &picture.pps.raw];
@@ -195,14 +195,14 @@ impl<S: System> Engine<S> {
         }
         let lost = job.refs.iter().any(|id| id.is_none_or(|id| id >= self.begun && !self.given.contains(&id)));
         let leading = job.start == Start::No && self.since.is_some_and(|start| job.poc < start);
-        // En sådan bild får kretsen inte ens se: efter felet nekar den allt fram
-        // till nästa startpunkt (sett på en M1 Pro). I HEVC syns det om bilden
-        // klarar sig utan det som fattas.
+        // The hardware must not even see such a picture: after the error it refuses everything up
+        // to the next starting point (seen on an M1 Pro). In HEVC it shows whether the picture
+        // can do without what is missing.
         let skip = leading && (self.codec == Codec::H264 || job.refs.iter().any(|id| id.is_none_or(|id| !self.given.contains(&id))));
         self.hurt |= self.line.take_hurt() || (lost && !leading);
         self.hurt &= job.start != Start::Clean;
-        // Efter en skada börjar en ny avkodare, för den gamla vet inte att det
-        // som fattas inte behövs längre.
+        // After damage a new decoder is started, because the old one does not know that
+        // what is missing is no longer needed.
         let fresh = self.hurt && job.start == Start::Open;
         let begins = fresh || self.current.is_none();
         self.prepare(&job, fresh)?;
@@ -211,13 +211,13 @@ impl<S: System> Engine<S> {
             self.since = (begins && job.start == Start::Open).then_some(job.poc);
         }
         if begins {
-            // Den gamla avkodarens sista svar kom när den stängdes.
+            // The old decoder's last answers came when it was closed.
             self.line.take_hurt();
             self.begun = job.id;
         }
         self.given.retain(|&id| !fresh && job.refs.contains(&Some(id)));
         self.given.insert(job.id);
-        let Some(current) = &self.current else { return Err(Fault::Gone("ingen avkodare".into())) };
+        let Some(current) = &self.current else { return Err(Fault::Gone("no decoder".into())) };
         let number = self.line.push(answer, job.shape, job.start != Start::No, leading, job.hidden);
         if skip {
             self.line.heard::<S::Buffer>(number, Err(DROPPED));
@@ -227,11 +227,11 @@ impl<S: System> Engine<S> {
         Ok(())
     }
 
-    /// Ser till att avkodaren kan ta emot bilden.
+    /// Makes sure the decoder can receive the picture.
     fn prepare(&mut self, job: &Job, fresh: bool) -> Result<(), Fault> {
         let current = self.current.as_ref().filter(|c| c.shape == job.shape && !fresh);
         let has = |set: &&Raw| current.is_some_and(|c| c.listed.iter().any(|l| l.0 == set.0));
-        // Parametrar som bilden inte använder får vänta till en ren start.
+        // Parameters the picture does not use have to wait for a clean start.
         if job.used.iter().all(has) && (job.start != Start::Clean || job.known.iter().all(has)) {
             return Ok(());
         }
@@ -244,11 +244,11 @@ impl<S: System> Engine<S> {
                 return Ok(());
             }
             if job.start == Start::No {
-                // En ny avkodare skulle sakna alla referenser.
-                return Err(Fault::Gone("VideoToolbox kan inte byta parametrar mitt i".into()));
+                // A new decoder would lack all references.
+                return Err(Fault::Gone("VideoToolbox can't change parameters midway".into()));
             }
         }
-        // Den gamla ska ha svarat på allt innan den nya öppnas.
+        // The old one must have answered everything before the new one is opened.
         self.current = None;
         let line = self.line.clone();
         let heard: Heard<S::Buffer> = Arc::new(move |number, result| line.heard(number, result));
@@ -256,16 +256,16 @@ impl<S: System> Engine<S> {
             .system
             .open(&description, &job.shape, self.card, heard)
             .map_err(|code| match judge(code) {
-                // En M1 Pro svarar -12911, som annars betyder att den kraschat.
-                _ if job.fields => Fault::Never(format!("kretsen tar inte halvbilder ({code})")),
-                fault => fault.unwrap_or_else(|| Fault::Gone(format!("VideoToolbox startar inte ({code})"))),
+                // An M1 Pro answers -12911, which otherwise means that it has crashed.
+                _ if job.fields => Fault::Never(format!("the chip does not take fields ({code})")),
+                fault => fault.unwrap_or_else(|| Fault::Gone(format!("VideoToolbox does not start ({code})"))),
             })?;
         self.current = Some(Current { session, description, shape: job.shape, listed });
         Ok(())
     }
 
-    /// Med alla kända parametrar, eller bara de som bilden använder om någon av
-    /// de andra är trasig.
+    /// With all known parameters, or only those the picture uses if any of
+    /// the others is broken.
     fn describe(&self, job: &Job) -> Result<(S::Description, Vec<Raw>), Fault> {
         let mut code = 0;
         for sets in [&job.known, &job.used] {
@@ -280,7 +280,7 @@ impl<S: System> Engine<S> {
                 Err(error) => code = error,
             }
         }
-        Err(Fault::Never(format!("VideoToolbox förstår inte strömmens parametrar ({code})")))
+        Err(Fault::Never(format!("VideoToolbox does not understand the stream's parameters ({code})")))
     }
 }
 
@@ -288,16 +288,16 @@ fn shape(coded: (u32, u32), visible: (u32, u32, u32, u32), sampling: u8, depth: 
     let sampling = match sampling {
         1 => Sampling::C420,
         2 => Sampling::C422,
-        _ => return Err(Fault::Never("färgformatet avkodas i programvaran".into())),
+        _ => return Err(Fault::Never("the color format is decoded in software".into())),
     };
     if depth.0 != depth.1 || !matches!(depth.0, 8 | 10) {
-        return Err(Fault::Never("antalet bitar avkodas i programvaran".into()));
+        return Err(Fault::Never("the bit depth is decoded in software".into()));
     }
     let [x, y, width, height] = [visible.0, visible.1, visible.2, visible.3].map(|v| v as usize);
     Ok(Shape { coded: (coded.0 as usize, coded.1 as usize), visible: (x, y, width, height), sampling, depth: depth.0, full })
 }
 
-/// NAL-enheterna så som de ligger i en MP4-fil.
+/// The NAL units as they are laid out in an MP4 file.
 fn sample<'a>(nals: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
     let mut out = Vec::new();
     for nal in nals {

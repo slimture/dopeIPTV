@@ -1,17 +1,17 @@
-//! Det kodarens lanes.rs räknar med, för x86_64: åtta tal åt gången med SSE2.
+//! What the encoder's lanes.rs computes with, for x86_64: eight numbers at a time with SSE2.
 use std::arch::x86_64::*;
 use std::ops::{Add, BitAnd, Sub};
 
-// SAFETY, för hela filen: SSE2 hör till x86_64, och det kontrolleras
-// här. Därför får instruktionerna användas utan att fråga processorn.
-// Där något mer krävs står det vid stället.
+// SAFETY, for the whole file: SSE2 is part of x86_64, and that is checked
+// here. The instructions may therefore be used without asking the processor.
+// Where something more is required, it is stated at that place.
 const _: () = assert!(cfg!(target_feature = "sse2"));
 
-/// Åtta byte, i den låga halvan.
+/// Eight bytes, in the low half.
 #[derive(Clone, Copy)]
 pub struct Bytes(pub __m128i);
 
-/// Åtta tal om sexton bitar.
+/// Eight numbers of sixteen bits.
 #[derive(Clone, Copy)]
 pub struct Wide(pub __m128i);
 
@@ -19,11 +19,11 @@ impl Bytes {
     #[inline(always)]
     pub fn load(s: &[u8]) -> Bytes {
         let s: &[u8; 8] = s[..8].try_into().unwrap();
-        // SAFETY: åtta byte går att läsa.
+        // SAFETY: eight bytes are readable.
         Bytes(unsafe { _mm_loadl_epi64(s.as_ptr().cast()) })
     }
 
-    /// Fyra byte, och nollor efter dem.
+    /// Four bytes, and zeros after them.
     #[inline(always)]
     pub fn load4(s: &[u8]) -> Bytes {
         let v = i32::from_le_bytes(s[..4].try_into().unwrap());
@@ -33,7 +33,7 @@ impl Bytes {
     #[inline(always)]
     pub fn store(self, d: &mut [u8]) {
         let d: &mut [u8; 8] = (&mut d[..8]).try_into().unwrap();
-        // SAFETY: åtta byte går att skriva.
+        // SAFETY: eight bytes are writable.
         unsafe { _mm_storel_epi64(d.as_mut_ptr().cast(), self.0) }
     }
 
@@ -71,13 +71,13 @@ impl Wide {
         Wide(unsafe { _mm_slli_epi16::<N>(self.0) })
     }
 
-    /// Med tecken.
+    /// Signed.
     #[inline(always)]
     pub fn shr<const N: i32>(self) -> Wide {
         Wide(unsafe { _mm_srai_epi16::<N>(self.0) })
     }
 
-    /// De låga sexton bitarna av produkten.
+    /// The low sixteen bits of the product.
     #[inline(always)]
     pub fn mul(self, other: Wide) -> Wide {
         Wide(unsafe { _mm_mullo_epi16(self.0, other.0) })
@@ -88,7 +88,7 @@ impl Wide {
         Wide(unsafe { _mm_max_epi16(self.0, other.0) })
     }
 
-    /// Clip1 för åtta bitar.
+    /// Clip1 for eight bits.
     #[inline(always)]
     pub fn bytes(self) -> Bytes {
         Bytes(unsafe { _mm_packus_epi16(self.0, self.0) })
@@ -122,13 +122,13 @@ impl BitAnd for Wide {
     }
 }
 
-/// j ur sex rader b1 (8-245 och 8-247): 1, -5, 20, 20, -5, 1 i 32
-/// bitar, och sedan Clip1((v + 512) >> 10).
+/// j from six rows of b1 (8-245 and 8-247): 1, -5, 20, 20, -5, 1 in 32
+/// bits, and then Clip1((v + 512) >> 10).
 #[inline(always)]
 pub fn centre(rows: [Wide; 6]) -> Bytes {
     let (outer, near, mid) = ((rows[0] + rows[5]).0, (rows[1] + rows[4]).0, (rows[2] + rows[3]).0);
     unsafe {
-        // Par av sexton bitar gånger (1, -5) och (20, 0), lagda ihop.
+        // Pairs of sixteen bits times (1, -5) and (20, 0), added together.
         let pair = _mm_set1_epi32(0xfffb_0001u32 as i32);
         let twenty = _mm_set1_epi32(20);
         let zero = _mm_setzero_si128();

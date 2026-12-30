@@ -1,7 +1,7 @@
-//! Direct3D 11 och OpenGL i Windows på låtsas, så långt som till texturerna som de delar:
-//! WGL_NV_DX_interop2 och GL_EXT_memory_object_win32 med lås i texturen. Resten är Mesas
-//! riktiga OpenGL. En textur får sitt innehåll först när OpenGL har låst den, och blir
-//! skräp när den är släppt, så att det syns om någon läser för tidigt eller för sent.
+//! A mock Direct3D 11 and OpenGL in Windows, as far as the textures that they share:
+//! WGL_NV_DX_interop2 and GL_EXT_memory_object_win32 with locks in the texture. The rest is Mesa's
+//! real OpenGL. A texture does not get its content until OpenGL has locked it, and becomes
+//! junk when it is released, so that it shows if someone reads too early or too late.
 use super::strom::Decoded;
 use super::ytor::World;
 use dopeplayer::video::card::Fault;
@@ -22,14 +22,14 @@ enum Holder {
     OpenGl,
 }
 
-/// En av de två texturerna i en bild.
+/// One of the two textures in a picture.
 struct Texture {
     world: Arc<World>,
     card: usize,
     way: Way,
     width: usize,
     height: usize,
-    /// Byte för varje punkt, och formatet i OpenGL.
+    /// Bytes for each pixel, and the format in OpenGL.
     pixel: usize,
     format: u32,
     state: Mutex<State>,
@@ -39,9 +39,9 @@ struct Texture {
 struct State {
     data: Vec<u8>,
     holder: Option<Holder>,
-    /// Kortet har sagt att bilden är klar.
+    /// The GPU has said that the picture is finished.
     ready: bool,
-    /// Så många har den öppnad i OpenGL.
+    /// This many have it open in OpenGL.
     opened: usize,
 }
 
@@ -65,7 +65,7 @@ impl Texture {
     }
 }
 
-/// Alla texturer som lever, efter adress.
+/// All textures that are alive, by address.
 static ALL: Mutex<Option<HashMap<usize, Weak<Texture>>>> = Mutex::new(None);
 
 fn find(at: *mut c_void) -> Arc<Texture> {
@@ -104,7 +104,7 @@ impl FakeSheets {
         Self { textures, late: AtomicUsize::new(0) }
     }
 
-    /// Det synliga ur en avkodad bild.
+    /// The visible part of a decoded picture.
     pub fn fill(&self, picture: &Decoded, (x, y, width, height): Visible, late: usize) {
         self.late.store(late, Ordering::Relaxed);
         for (n, (texture, from)) in self.textures.iter().zip([&picture.luma, &picture.chroma]).enumerate() {
@@ -167,7 +167,7 @@ impl Sheets for FakeSheets {
     }
 }
 
-/// Vad som går fel i OpenGL, vid vilken gång i ordningen, eller alltid.
+/// What goes wrong in OpenGL, at which time in order, or always.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refuse {
     Open,
@@ -180,19 +180,19 @@ pub enum Refuse {
     Release(usize),
 }
 
-/// Vad drivrutinen har, och hur den är.
+/// What the driver has, and what it is like.
 #[derive(Debug, Clone, Default)]
 pub struct Driver {
     pub interop: bool,
     pub objects: bool,
-    /// Ritar på ett annat kort.
+    /// Draws on another GPU.
     pub elsewhere: bool,
     pub refuse: Vec<Refuse>,
 }
 
 type Get = Box<dyn Fn(&CStr) -> *const c_void>;
 
-/// En textur som är öppnad, och dess namn i OpenGL.
+/// A texture that is opened, and its name in OpenGL.
 struct Opened {
     texture: Arc<Texture>,
     name: u32,
@@ -208,7 +208,7 @@ struct Here {
     objects: HashMap<usize, Opened>,
     memory: HashMap<u32, Option<Opened>>,
     error: u32,
-    /// Gånger som varje sak har gjorts.
+    /// Times that each thing has been done.
     counts: [usize; 7],
     locks: usize,
 }
@@ -217,7 +217,7 @@ thread_local! {
     static HERE: RefCell<Here> = RefCell::default();
 }
 
-/// Så många bilder har OpenGL fått, och så mycket är öppet.
+/// This many pictures OpenGL has got, and this much is open.
 pub fn locks() -> usize {
     HERE.with_borrow(|h| h.locks)
 }
@@ -229,12 +229,12 @@ pub fn left() -> usize {
 macro_rules! real {
     ($name:literal, $($arg:expr => $kind:ty),*) => {{
         let at = HERE.with_borrow(|h| h.get.as_ref().unwrap()($name));
-        // SAFETY: Mesas egen funktion, med rätt typer.
+        // SAFETY: Mesa's own function, with the right types.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> usize>(at)($($arg),*) }
     }};
 }
 
-/// Räknar, och säger om det ska gå fel nu.
+/// Counts, and says whether it should go wrong now.
 fn fails(kind: usize, refuse: fn(usize) -> Refuse) -> bool {
     HERE.with_borrow_mut(|h| {
         let at = h.counts[kind];
@@ -243,7 +243,7 @@ fn fails(kind: usize, refuse: fn(usize) -> Refuse) -> bool {
     })
 }
 
-/// Byter innehållet i en textur, och låter det som var valt vara valt.
+/// Replaces the content of a texture, and leaves what was selected selected.
 fn upload(name: u32, texture: &Texture, data: &[u8]) {
     let (w, h) = (texture.width as i32, texture.height as i32);
     assert_eq!(data.len(), texture.width * texture.height * texture.pixel);
@@ -261,7 +261,7 @@ fn upload(name: u32, texture: &Texture, data: &[u8]) {
     real!(c"glBindTexture", 0x0de1 => u32, before as u32 => u32);
 }
 
-/// OpenGL har texturen, med det som kortet skrev.
+/// OpenGL has the texture, with what the GPU wrote.
 fn arrive(name: u32, texture: &Texture) {
     texture.hold(Holder::OpenGl);
     let (ready, data) = {
@@ -338,7 +338,7 @@ extern "C" fn unregister(device: *mut c_void, object: *mut c_void) -> i32 {
 }
 
 fn objects(count: i32, list: *const *mut c_void) -> Vec<(u32, Arc<Texture>)> {
-    // SAFETY: den som anropar har så många.
+    // SAFETY: the caller has that many.
     let list = unsafe { std::slice::from_raw_parts(list, count as usize) };
     HERE.with_borrow(|h| list.iter().map(|&o| h.objects.get(&(o as usize)).map(|o| (o.name, o.texture.clone())).expect("en öppnad textur")).collect())
 }
@@ -362,7 +362,7 @@ extern "C" fn create(count: i32, out: *mut u32) {
         for n in 0..count as usize {
             h.last += 1;
             h.memory.insert(h.last as u32, None);
-            // SAFETY: den som anropar har plats för så många.
+            // SAFETY: the caller has room for that many.
             unsafe { *out.add(n) = h.last as u32 };
         }
     });
@@ -370,14 +370,14 @@ extern "C" fn create(count: i32, out: *mut u32) {
 
 extern "C" fn delete(count: i32, names: *const u32) {
     for n in 0..count as usize {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         let name = unsafe { *names.add(n) };
         HERE.with_borrow_mut(|h| h.memory.remove(&name)).expect("ett minne").into_iter().for_each(close);
     }
 }
 
 extern "C" fn parameter(_: u32, what: u32, value: *const i32) {
-    // SAFETY: en pekare till ett tal.
+    // SAFETY: a pointer to a number.
     assert_eq!((what, unsafe { *value }), (0x9581, 1));
 }
 
@@ -433,7 +433,7 @@ fn extra() -> &'static [&'static CStr] {
 extern "C" fn get_integer(what: u32, out: *mut i32) {
     real!(c"glGetIntegerv", what => u32, out => *mut i32);
     if what == 0x821d {
-        // SAFETY: den som frågar äger platsen.
+        // SAFETY: the one that asks owns the place.
         unsafe { *out += extra().len() as i32 };
     }
 }
@@ -455,11 +455,11 @@ extern "C" fn get_error() -> u32 {
 extern "C" fn get_bytes(what: u32, out: *mut u8) {
     assert_eq!(what, 0x9599);
     let luid = if HERE.with_borrow(|h| h.driver.elsewhere) { *b"kortet 2" } else { LUID };
-    // SAFETY: den som frågar har plats för åtta byte.
+    // SAFETY: the one that asks has room for eight bytes.
     unsafe { out.copy_from_nonoverlapping(luid.as_ptr(), 8) };
 }
 
-/// OpenGL i Windows med tilläggen som `driver` säger, ovanpå `get`.
+/// OpenGL in Windows with the extensions that `driver` says, on top of `get`.
 pub fn over(get: Get, driver: Driver) -> impl Fn(&CStr) -> *const c_void {
     HERE.set(Here { get: Some(get), driver, last: 100, ..Here::default() });
     |name| match name.to_bytes() {

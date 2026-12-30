@@ -1,14 +1,14 @@
-//! De inversa transformerna (7.13) och sista steget i 7.12.3: resten räknas
-//! fram ur de avkvantiserade koefficienterna och läggs till bilden.
+//! The inverse transforms (7.13) and the last step in 7.12.3: the residual is computed
+//! from the dequantized coefficients and added to the picture.
 //!
-//! Standarden räknar en rad eller kolumn i taget i fältet T. Här står varje
-//! plats i T för `L` rader eller kolumner på en gång (`V`), så att en
-//! genomgång av kärnan räcker till flera och kompilatorn kan lägga dem i
-//! vektorregister. Fjärilarnas vinklar räknas ut när programmet byggs.
+//! The standard computes one row or column at a time in the array T. Here every
+//! position in T stands for `L` rows or columns at once (`V`), so that one
+//! pass through the kernel is enough for several and the compiler can put them in
+//! vector registers. The angles of the butterflies are computed when the program is built.
 //!
-//! Kärnorna är skrivna en gång, för allt som är ett `Num`. Den enkla vägen
-//! räknar med `V`, vanliga tal om 32 bitar. De snabba har egna register och
-//! egna pass i `itx_simd.rs`. Talen blir desamma, också för trasiga strömmar.
+//! The kernels are written once, for everything that is a `Num`. The plain version
+//! computes with `V`, ordinary 32-bit numbers. The fast ones have their own registers and
+//! their own passes in `itx_simd.rs`. The numbers are the same, also for broken streams.
 use std::ops::{Add, Mul, Neg, Sub};
 
 use super::consts::*;
@@ -19,28 +19,28 @@ use super::tables::{COS128_LOOKUP, TRANSFORM_ROW_SHIFT, TX_HEIGHT_LOG2, TX_WIDTH
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[path = "itx_simd.rs"]
 mod simd;
-/// `simd` för x86-64 utan AVX2, se build.rs.
+/// `simd` for x86-64 without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/itx_simd_sse.rs"));
 }
 
-/// En plats i standardens T, för flera rader eller kolumner samtidigt, med
-/// de steg som kärnorna är byggda av.
+/// A position in the standard's T, for several rows or columns at once, with
+/// the steps the kernels are built from.
 trait Num: Copy {
     const ZERO: Self;
 
-    /// B( a, b, angle, 0, r ) i 7.13.2.1 med cos128 och sin128 av vinkeln
-    /// uträknade: ( a * cos - b * sin, a * sin + b * cos ), avrundade.
+    /// B( a, b, angle, 0, r ) in 7.13.2.1 with cos128 and sin128 of the angle
+    /// computed: ( a * cos - b * sin, a * sin + b * cos ), rounded.
     fn rot(a: Self, b: Self, cos: i32, sin: i32) -> (Self, Self);
 
-    /// `rot` där b är noll.
+    /// `rot` where b is zero.
     #[inline(always)]
     fn rot0(a: Self, cos: i32, sin: i32) -> (Self, Self) {
         Self::rot(a, Self::ZERO, cos, sin)
     }
 
-    /// H( a, b, 0, r ) i 7.13.2.1: ( a + b, a - b ), klippta till `r`.
+    /// H( a, b, 0, r ) in 7.13.2.1: ( a + b, a - b ), clipped to `r`.
     fn had(a: Self, b: Self, r: Clip) -> (Self, Self);
 
     fn negate(self) -> Self;
@@ -48,28 +48,29 @@ trait Num: Copy {
     /// 7.13.2.6
     fn adst4(t: [Self; 4]) -> [Self; 4];
 
-    /// 7.13.2.15 för en plats, med 7.13.2.11 till 7.13.2.14.
+    /// 7.13.2.15 for one position, with 7.13.2.11 to 7.13.2.14.
     fn identity<const N: usize>(self) -> Self;
 }
 
-/// En plats i standardens T, för `L` rader eller kolumner samtidigt. Alla
-/// block är en multipel av fyra åt båda håll, så `L` är 4 eller 8.
+/// A position in the standard's T, for `L` rows or columns at once. All
+/// blocks are a multiple of four in both directions, so `L` is 4 or 8.
 ///
-/// Allt räknas modulo 2^32. Hos en giltig ström ryms varje tal som sparas
-/// (kraven i 7.13.2.1 och 7.13.2.6), och då blir svaret standardens även om
-/// en delsumma på vägen har slagit runt. En trasig ström får andra tal men
-/// ingen panik.
+/// Everything is computed modulo 2^32. In a valid stream every number that is stored fits
+/// (the requirements in 7.13.2.1 and 7.13.2.6), and then the answer is the standard's even if
+/// a partial sum has wrapped around on the way. A broken stream gets other numbers but
+/// no panic.
 ///
-/// Med `NARROW` klipps det som fjärilarna och ADST4 sparar till 16 bitar med
-/// tecken. Så räknas bilder med 8 bitar, och kolumnerna i dem med 10, där
-/// standarden kräver att de talen ryms: då får de snabba vägarna räkna med 16 bitar och ändå ge samma svar
-/// för allt, också för trasiga strömmar. Identiteten har inget sådant krav.
+/// With `NARROW`, what the butterflies and ADST4 store is clipped to 16 bits,
+/// signed. Pictures with 8 bits are computed this way, and the columns in those with 10, where
+/// the standard requires those numbers to fit: then the fast paths may compute with 16 bits and
+/// still give the same answer for everything, also for broken streams. The identity has no such
+/// requirement.
 #[derive(Clone, Copy)]
 struct V<const L: usize, const NARROW: bool = false>([i32; L]);
 
 impl<const L: usize, const NARROW: bool> V<L, NARROW> {
-    // Slingorna är skrivna för hand: med `array::map` blev kärnorna ibland
-    // inte vektoriserade.
+    // The loops are written by hand: with `array::map` the kernels were sometimes
+    // not vectorized.
     #[inline(always)]
     fn map(self, f: impl Fn(i32) -> i32) -> Self {
         let mut out = self.0;
@@ -88,7 +89,7 @@ impl<const L: usize, const NARROW: bool> V<L, NARROW> {
         V(out)
     }
 
-    /// De första `L` talen i `from`.
+    /// The first `L` numbers in `from`.
     #[inline(always)]
     fn load(from: &[i32]) -> Self {
         from.first_chunk().map_or(Self::ZERO, |a| V(*a))
@@ -106,13 +107,13 @@ impl<const L: usize, const NARROW: bool> V<L, NARROW> {
         self.map(|a| a >> n)
     }
 
-    /// Round2( x, n ) i 4.7, också för n = 0.
+    /// Round2( x, n ) in 4.7, also for n = 0.
     #[inline(always)]
     fn round2(self, n: u32) -> Self {
         self.map(|a| a.wrapping_add((1 << n) >> 1) >> n)
     }
 
-    /// Round2( x, n ) för n > 0 utan att x + 2^(n-1) behöver rymmas.
+    /// Round2( x, n ) for n > 0 without x + 2^(n-1) having to fit.
     #[inline(always)]
     fn round2_wide(self, n: u32) -> Self {
         self.map(|a| (a >> n) + ((a >> (n - 1)) & 1))
@@ -123,7 +124,7 @@ impl<const L: usize, const NARROW: bool> V<L, NARROW> {
         self.map(|a| a.max(c.lo).min(c.hi))
     }
 
-    /// Det ett uträknat tal blir när det sparas i T.
+    /// What a computed number becomes when it is stored in T.
     #[inline(always)]
     fn kept(self) -> Self {
         if NARROW { self.clip(Clip::signed(16)) } else { self }
@@ -145,8 +146,8 @@ impl<const L: usize, const NARROW: bool> Num for V<L, NARROW> {
 
     #[inline(always)]
     fn negate(self) -> Self {
-        // -( -32768 ) får bli 32768 också med `NARROW`: det är sista steget,
-        // och efter avrundningen och klippningen blir det som med 32767.
+        // -( -32768 ) may become 32768 also with `NARROW`: it is the last step,
+        // and after the rounding and the clipping the result is the same as with 32767.
         -self
     }
 
@@ -172,14 +173,14 @@ impl<const L: usize, const NARROW: bool> Num for V<L, NARROW> {
         s[1] = s[1] - s[6];
 
         let x = [s[0] + s[3], s[1] + s[3], s[2], s[0] + s[1] - s[3]];
-        // x får fylla alla 32 bitarna (r + 12 med 12 bitars bild), så
-        // avrundningen kan inte lägga till något först.
+        // x may fill all 32 bits (r + 12 with a 12-bit picture), so
+        // the rounding cannot add anything first.
         x.map(|x| x.round2_wide(12).kept())
     }
 
-    /// Round2( T[ i ] * 5793, 12 ) och Round2( T[ i ] * 11586, 12 ) har ingen
-    /// gräns i standarden och ryms inte i 32 bitar med 12 bitars bild. Därför
-    /// dras den hela delen ut först: 5793 = 4096 + 1697 och 11586 = 2 * 4096 + 3394.
+    /// Round2( T[ i ] * 5793, 12 ) and Round2( T[ i ] * 11586, 12 ) have no
+    /// limit in the standard and do not fit in 32 bits with a 12-bit picture. Therefore
+    /// the whole part is taken out first: 5793 = 4096 + 1697 and 11586 = 2 * 4096 + 3394.
     #[inline(always)]
     fn identity<const N: usize>(self) -> Self {
         match N {
@@ -228,7 +229,7 @@ impl<const L: usize, const NARROW: bool> Neg for V<L, NARROW> {
     }
 }
 
-/// Det största och minsta talet med tecken i ett antal bitar (4.1).
+/// The largest and smallest signed number in a number of bits (4.1).
 #[derive(Clone, Copy)]
 struct Clip {
     lo: i32,
@@ -236,13 +237,13 @@ struct Clip {
 }
 
 impl Clip {
-    /// `bits` ska vara 1 till 31.
+    /// `bits` must be 1 to 31.
     const fn signed(bits: u32) -> Clip {
         Clip { lo: -(1 << (bits - 1)), hi: (1 << (bits - 1)) - 1 }
     }
 }
 
-/// brev( numBits, x ) i 7.13.2.1
+/// brev( numBits, x ) in 7.13.2.1
 const fn brev(num_bits: i32, x: i32) -> i32 {
     let mut t = 0;
     let mut i = 0;
@@ -254,7 +255,7 @@ const fn brev(num_bits: i32, x: i32) -> i32 {
     t
 }
 
-/// cos128( angle ) i 7.13.2.1
+/// cos128( angle ) in 7.13.2.1
 const fn cos128(angle: i32) -> i32 {
     let angle2 = (angle & 255) as usize;
     if angle2 <= 64 {
@@ -268,16 +269,16 @@ const fn cos128(angle: i32) -> i32 {
     }
 }
 
-/// sin128( angle ) i 7.13.2.1
+/// sin128( angle ) in 7.13.2.1
 const fn sin128(angle: i32) -> i32 {
     cos128(angle - 64)
 }
 
-/// B( a, b, angle, 0, r ) i 7.13.2.1 med cos128( angle ) och sin128( angle )
-/// redan uträknade, och bytet av plats i B( a, b, angle, 1, r ) om `flip`.
+/// B( a, b, angle, 0, r ) in 7.13.2.1 with cos128( angle ) and sin128( angle )
+/// already computed, and the swap in B( a, b, angle, 1, r ) if `flip`.
 ///
-/// Läggs alltid in på plats, utom i byggen för felsökning: utan optimering
-/// ger de hundratals kopiorna annars en kärna en halv megabyte på stacken.
+/// Always inlined, except in debug builds: without optimization
+/// the hundreds of copies otherwise give a kernel half a megabyte on the stack.
 #[cfg_attr(debug_assertions, inline)]
 #[cfg_attr(not(debug_assertions), inline(always))]
 fn rot<T: Num, const N: usize>(t: &mut [T; N], a: usize, b: usize, cos: i32, sin: i32, flip: bool) {
@@ -285,9 +286,9 @@ fn rot<T: Num, const N: usize>(t: &mut [T; N], a: usize, b: usize, cos: i32, sin
     (t[a], t[b]) = if flip { (y, x) } else { (x, y) };
 }
 
-/// Den första fjärilen för platserna a och b, där b kommer ur den övre
-/// halvan av talen in. `from` säger varifrån de är hämtade, och från och med
-/// tal nummer `known` är allt noll.
+/// The first butterfly for positions a and b, where b comes from the upper
+/// half of the input numbers. `from` says where they are taken from, and from
+/// number `known` on, everything is zero.
 #[cfg_attr(debug_assertions, inline)]
 #[cfg_attr(not(debug_assertions), inline(always))]
 fn first<T: Num, const N: usize>(t: &mut [T; N], a: usize, b: usize, cos: i32, sin: i32, from: &[usize; N], known: usize) {
@@ -298,15 +299,15 @@ fn first<T: Num, const N: usize>(t: &mut [T; N], a: usize, b: usize, cos: i32, s
     }
 }
 
-/// H( a, b, 0, r ) i 7.13.2.1. Läggs in på plats som `rot`.
+/// H( a, b, 0, r ) in 7.13.2.1. Inlined like `rot`.
 #[cfg_attr(debug_assertions, inline)]
 #[cfg_attr(not(debug_assertions), inline(always))]
 fn had<T: Num, const N: usize>(t: &mut [T; N], a: usize, b: usize, r: Clip) {
     (t[a], t[b]) = T::had(t[a], t[b], r);
 }
 
-/// Standardens "for i = 0..k", utrullad så att `$i` är ett känt tal i varje
-/// varv och vinklarna kan räknas ut när programmet byggs.
+/// The standard's "for i = 0..k", unrolled so that `$i` is a known number in every
+/// iteration and the angles can be computed when the program is built.
 macro_rules! each {
     ($i:ident = 0..1 $body:block) => { each!(@ $i [0, 1] $body) };
     ($i:ident = 0..3 $body:block) => { each!(@ $i [0, 1, 2, 3] $body) };
@@ -321,28 +322,28 @@ macro_rules! each {
     (@ $i:ident [$($v:literal),*] $body:block) => {{ $({ const $i: i32 = $v; $body })* }};
 }
 
-/// B( a, b, angle, flip, r ) i 7.13.2.1. Kravet på r bitar är strömmens.
+/// B( a, b, angle, flip, r ) in 7.13.2.1. The requirement of r bits is on the stream.
 macro_rules! b {
     ($t:ident, $a:expr, $b:expr, $angle:expr, $flip:expr) => {
         rot($t, ($a) as usize, ($b) as usize, const { cos128($angle) }, const { sin128($angle) }, ($flip) != 0)
     };
 }
 
-/// `first` med vinkeln känd när programmet byggs.
+/// `first` with the angle known when the program is built.
 macro_rules! f {
     ($t:ident, $a:expr, $b:expr, $angle:expr, $from:ident, $known:ident) => {
         first($t, ($a) as usize, ($b) as usize, const { cos128($angle) }, const { sin128($angle) }, &$from, $known)
     };
 }
 
-/// H( a, b, flip, r ) i 7.13.2.1
+/// H( a, b, flip, r ) in 7.13.2.1
 macro_rules! h {
     ($t:ident, $a:expr, $b:expr, $flip:expr, $r:ident) => {
         if ($flip) != 0 { had($t, ($b) as usize, ($a) as usize, $r) } else { had($t, ($a) as usize, ($b) as usize, $r) }
     };
 }
 
-/// 7.13.2.2 som tabell: plats i får talet från plats brev( n, i ).
+/// 7.13.2.2 as a table: position i gets the number from position brev( n, i ).
 const fn dct_permutation<const N: usize>() -> [usize; N] {
     let mut from = [0; N];
     let mut i = 0;
@@ -353,9 +354,9 @@ const fn dct_permutation<const N: usize>() -> [usize; N] {
     from
 }
 
-/// 7.13.2.3: den inversa DCT:n av längd N, 4 till 64, på plats i `t`.
-/// Med `HALVED` h är talen in noll från och med plats N >> h. Svaret blir
-/// detsamma som med 0, men det som ändå blir noll räknas inte.
+/// 7.13.2.3: the inverse DCT of length N, 4 to 64, in place in `t`.
+/// With `HALVED` h the input numbers are zero from position N >> h on. The answer is
+/// the same as with 0, but what becomes zero anyway is not computed.
 #[inline(always)]
 fn inverse_dct<T: Num, const N: usize, const HALVED: usize>(t: &mut [T; N], r: Clip) {
     let n = N.trailing_zeros();
@@ -505,7 +506,7 @@ fn adst_input_permutation<T: Num, const N: usize>(t: &mut [T; N]) {
     }
 }
 
-/// 7.13.2.5, för N lika med 8 eller 16.
+/// 7.13.2.5, for N equal to 8 or 16.
 #[inline(always)]
 fn adst_output_permutation<T: Num, const N: usize>(t: &mut [T; N]) {
     let n = N.trailing_zeros();
@@ -582,7 +583,7 @@ fn inverse_wht<const L: usize, const NARROW: bool>(t: &mut [V<L, NARROW>; 4], sh
     *t = [a, b, c, d];
 }
 
-/// Vilken transform en riktning får i 7.13.3.
+/// Which transform a direction gets in 7.13.3.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Dct,
@@ -592,7 +593,7 @@ enum Kind {
 }
 
 impl Kind {
-    /// Om transformen finns för längden 2^n.
+    /// Whether the transform exists for the length 2^n.
     const fn has(self, n: u32) -> bool {
         match self {
             Kind::Dct => 2 <= n && n <= 6,
@@ -603,7 +604,7 @@ impl Kind {
     }
 }
 
-/// Det 7.13.3 och 7.12.3 bestämmer om blocket innan något räknas.
+/// What 7.13.3 and 7.12.3 decide about the block before anything is computed.
 #[derive(Clone, Copy)]
 struct Tx {
     log2w: u32,
@@ -612,16 +613,16 @@ struct Tx {
     col: Kind,
     flip_ud: bool,
     flip_lr: bool,
-    /// Abs( log2W - log2H ) är 1: raderna skalas med 2896 / 4096 först.
+    /// Abs( log2W - log2H ) is 1: the rows are first scaled by 2896 / 4096.
     rect: bool,
     row_shift: u32,
     col_shift: u32,
-    /// rowClampRange, och samma gränser som Dequant har fått i 7.12.3.
+    /// rowClampRange, and the same limits that Dequant has been given in 7.12.3.
     row_clamp: Clip,
     col_clamp: Clip,
 }
 
-/// `Tx::new` för alla storlekar och sorter, med 8, 10 och 12 bitar.
+/// `Tx::new` for all sizes and types, with 8, 10 and 12 bits.
 static ALL_TX: [[[Option<Tx>; TX_TYPES]; TX_SIZES_ALL]; 3] = {
     let mut all = [const { [const { [const { None }; TX_TYPES] }; TX_SIZES_ALL] }; 3];
     let mut at = 0;
@@ -634,7 +635,7 @@ static ALL_TX: [[[Option<Tx>; TX_TYPES]; TX_SIZES_ALL]; 3] = {
 };
 
 impl Tx {
-    /// Samma svar som `new`, färdigräknat.
+    /// The same answer as `new`, precomputed.
     #[inline(always)]
     fn of(tx_size: u8, tx_type: u8, lossless: bool, bit_depth: u8) -> Option<Tx> {
         if lossless || bit_depth & 1 != 0 {
@@ -644,7 +645,7 @@ impl Tx {
         *depth.get(usize::from(tx_size))?.get(usize::from(tx_type))?
     }
 
-    /// None om talen inte hör ihop: se `inverse_transform_add`.
+    /// None if the numbers do not belong together: see `inverse_transform_add`.
     const fn new(tx_size: u8, tx_type: u8, lossless: bool, bit_depth: u8) -> Option<Tx> {
         let size = tx_size as usize;
         if size >= TX_SIZES_ALL || tx_type as usize >= TX_TYPES || !matches!(bit_depth, 8 | 10 | 12) {
@@ -655,7 +656,7 @@ impl Tx {
         let (row, col) = if lossless {
             (Kind::Wht, Kind::Wht)
         } else {
-            // Namnet säger kolumnernas transform först, sedan radernas.
+            // The name gives the transform of the columns first, then that of the rows.
             let row = match tx_type {
                 DCT_DCT | ADST_DCT | FLIPADST_DCT | H_DCT => Kind::Dct,
                 DCT_ADST | ADST_ADST | DCT_FLIPADST | FLIPADST_FLIPADST | ADST_FLIPADST | FLIPADST_ADST
@@ -690,11 +691,11 @@ impl Tx {
     }
 }
 
-/// Radtransformerna i 7.13.3 för de `rows` första raderna, `L` i taget, med
-/// klippningen före kolumnerna. Det lästa nollas i `coefs`, och rader
-/// därefter läses inte: i den sista omgången räknas de som nollor.
-/// flipLR görs här: kolumnerna räknas var för sig, så deras ordning i `res`
-/// spelar ingen roll efteråt. `kernel` är radernas transform.
+/// The row transforms in 7.13.3 for the first `rows` rows, `L` at a time, with
+/// the clipping before the columns. What is read is zeroed in `coefs`, and rows
+/// after that are not read: in the last round they count as zeros.
+/// flipLR is done here: the columns are computed separately, so their order in `res`
+/// does not matter afterwards. `kernel` is the transform of the rows.
 #[inline(always)]
 fn row_pass<const N: usize, const L: usize, const NARROW: bool>(
     tx: &Tx,
@@ -714,8 +715,8 @@ fn row_pass<const N: usize, const L: usize, const NARROW: bool>(
             }
         }
         for v in &mut t[..tw] {
-            // Dequant är redan klippt så här i 7.12.3. Görs igen för att
-            // inget nedan ska kunna spilla, vad som än kommer in.
+            // Dequant is already clipped like this in 7.12.3. Done again so that
+            // nothing below can overflow, whatever comes in.
             *v = v.clip(tx.row_clamp);
             if tx.rect {
                 *v = (*v * 2896).round2(12);
@@ -739,9 +740,9 @@ fn row_pass<const N: usize, const L: usize, const NARROW: bool>(
     }
 }
 
-/// Kolumntransformerna i 7.13.3, på plats i `res` där bara de `rows` första
-/// raderna är annat än noll. flipUD görs här. `kernel` är kolumnernas
-/// transform, och blockets bredd är en multipel av `L`.
+/// The column transforms in 7.13.3, in place in `res` where only the first `rows`
+/// rows are nonzero. flipUD is done here. `kernel` is the transform of the
+/// columns, and the width of the block is a multiple of `L`.
 #[inline(always)]
 fn col_pass<const N: usize, const L: usize, const NARROW: bool>(
     tx: &Tx,
@@ -768,15 +769,15 @@ fn col_pass<const N: usize, const L: usize, const NARROW: bool>(
     }
 }
 
-/// Round2( x, n ) i 4.7
+/// Round2( x, n ) in 4.7
 #[inline(always)]
 fn round2(x: i32, n: u32) -> i32 {
     (x + ((1 << n) >> 1)) >> n
 }
 
-/// Tillskottet till varje punkt när DC är den enda koefficienten och båda
-/// riktningarna har DCT. I 7.13.2.3 ger då steg 12 Round2( T[ 0 ] * 2896, 12 )
-/// på plats 0 och 1, och H-stegen sprider det talet, klippt, till alla platser.
+/// What is added to every pixel when DC is the only coefficient and both
+/// directions have DCT. In 7.13.2.3 step 12 then gives Round2( T[ 0 ] * 2896, 12 )
+/// at positions 0 and 1, and the H steps spread that number, clipped, to all positions.
 fn dc_only(tx: &Tx, dc: i32) -> i32 {
     let mut v = dc.max(tx.row_clamp.lo).min(tx.row_clamp.hi);
     if tx.rect {
@@ -788,10 +789,10 @@ fn dc_only(tx: &Tx, dc: i32) -> i32 {
     round2(v, tx.col_shift)
 }
 
-/// Sista steget i 7.12.3 när alla punkter får samma tillskott. `max` ska
-/// rymmas i bildpunkten. I en byte eller två läggs tillskottet till med
-/// mättnad, som ger samma tal som klippningen: uppåt tar `max` vid och nedåt
-/// stannar talet på 0. Så får många punkter plats i varje register.
+/// The last step in 7.12.3 when all pixels get the same addition. `max` must
+/// fit in the pixel. In a byte or two the addition is done with
+/// saturation, which gives the same number as the clipping: upward `max` takes over and downward
+/// the number stops at 0. That way many pixels fit in every register.
 #[inline(always)]
 fn add_dc<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, w: usize, h: usize, dc: i32, max: i32) {
     for y in y..y + h {
@@ -815,7 +816,7 @@ fn add_dc<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, w: usize, h: usiz
     }
 }
 
-/// Sista steget i 7.12.3: resten läggs till bilden och klipps till bitdjupet.
+/// The last step in 7.12.3: the residual is added to the picture and clipped to the bit depth.
 #[inline(always)]
 fn add<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, w: usize, res: &[i32], max: i32) {
     for (i, res) in res.chunks_exact(w).enumerate() {
@@ -825,7 +826,7 @@ fn add<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, y: usize, w: usize, res: &[i32
     }
 }
 
-/// `$f::<$first, N, $more>( ... )` för den längd N som `$log2` säger.
+/// `$f::<$first, N, $more>( ... )` for the length N that `$log2` gives.
 macro_rules! by_length {
     ($log2:expr, $f:ident [$($first:ty)?] [$($more:tt),*] ($($args:tt)*)) => {
         match $log2 {
@@ -840,12 +841,12 @@ macro_rules! by_length {
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use by_length;
 
-/// Den enkla vägen, fyra rader eller kolumner i taget.
+/// The plain version, four rows or columns at a time.
 mod plain {
     use super::*;
 
-    // Kärnorna i egna funktioner: en kopia per längd, för både rader och
-    // kolumner.
+    // The kernels in functions of their own: one copy per length, for both rows and
+    // columns.
     #[inline(never)]
     fn dct<const N: usize, const L: usize, const NARROW: bool>(t: &mut [V<L, NARROW>; N], r: Clip) {
         inverse_dct::<_, N, 0>(t, r)
@@ -856,7 +857,7 @@ mod plain {
         inverse_adst16(t, r)
     }
 
-    /// Valet i 7.13.3. ADST finns bara för längderna 4, 8 och 16 (7.13.2.9).
+    /// The choice in 7.13.3. ADST exists only for the lengths 4, 8 and 16 (7.13.2.9).
     pub(super) fn transform<const N: usize, const L: usize, const NARROW: bool>(
         kind: Kind,
         t: &mut [V<L, NARROW>; N],
@@ -894,8 +895,8 @@ mod plain {
         }
     }
 
-    /// Transformerna och tillägget för ett block på högst AREA punkter. Egen
-    /// funktion för att små block inte ska betala för de storas buffert.
+    /// The transforms and the addition for a block of at most AREA pixels. A function of its
+    /// own so that small blocks do not pay for the buffer of the large ones.
     #[inline(never)]
     fn transform_add<P: Pixel, const AREA: usize, const ROWS: bool, const COLUMNS: bool>(
         dst: &mut PlaneMut<P>,
@@ -908,15 +909,15 @@ mod plain {
     ) {
         let mut buffer = [0i32; AREA];
         let w = 1 << tx.log2w;
-        // 7.13.3: Residual, rad för rad, redan vänd enligt flipUD och flipLR.
+        // 7.13.3: Residual, row by row, already flipped according to flipUD and flipLR.
         let Some(res) = buffer.get_mut(..w << tx.log2h) else { return };
         by_length!(tx.log2w, row_pass [] [4, ROWS] (tx, coefs, rows, res, |t| transform(tx.row, t, tx.row_clamp, 2)));
         by_length!(tx.log2h, col_pass [] [4, COLUMNS] (tx, rows, res, |t| transform(tx.col, t, tx.col_clamp, 0)));
         add(dst, x, y, w, res, max);
     }
 
-    /// Ett block där de `rows` första raderna, en multipel av fyra, har
-    /// koefficienter.
+    /// A block where the first `rows` rows, a multiple of four, have
+    /// coefficients.
     pub(super) fn block<P: Pixel>(
         dst: &mut PlaneMut<P>,
         x: usize,
@@ -951,20 +952,20 @@ mod plain {
     }
 }
 
-/// 7.13.3 och sista steget i 7.12.3: den inversa transformen av ett block
-/// avkvantiserade koefficienter, lagd till bilden med klippning.
+/// 7.13.3 and the last step in 7.12.3: the inverse transform of a block of
+/// dequantized coefficients, added to the picture with clipping.
 ///
-/// `coefs[i * tw + j]` är standardens Dequant[ i ][ j ], där `tw` och `th` är
-/// blockets bredd och höjd men högst 32. Tal utanför Dequants område klipps
-/// dit, som i 7.12.3. `eob` är antalet koefficienter i avsökningsordning:
-/// bara de platserna får vara annat än noll, och med `eob` 0 händer inget.
-/// `coefs` lämnas tillbaka nollad.
+/// `coefs[i * tw + j]` is the standard's Dequant[ i ][ j ], where `tw` and `th` are
+/// the width and height of the block but at most 32. Numbers outside Dequant's range are clipped
+/// to it, as in 7.12.3. `eob` is the number of coefficients in scan order:
+/// only those positions may be nonzero, and with `eob` 0 nothing happens.
+/// `coefs` is handed back zeroed.
 ///
-/// Förutsättningar: `tx_type` finns för `tx_size` (ADST upp till 16 och
-/// identitet upp till 32 åt det hållet), `lossless` kommer bara med TX_4X4,
-/// `bit_depth` är 8, 10 eller 12 och ryms i `P`, `coefs` har minst `tw * th`
-/// tal och blocket ryms i `dst`. Annars nollas `coefs` och bilden lämnas orörd.
-/// Bilden ska redan ligga inom bitdjupet.
+/// Preconditions: `tx_type` exists for `tx_size` (ADST up to 16 and
+/// identity up to 32 in that direction), `lossless` comes only with TX_4X4,
+/// `bit_depth` is 8, 10 or 12 and fits in `P`, `coefs` has at least `tw * th`
+/// numbers and the block fits in `dst`. Otherwise `coefs` is zeroed and the picture is left
+/// untouched. The picture must already be within the bit depth.
 #[allow(clippy::too_many_arguments)]
 pub fn inverse_transform_add<P: Pixel>(
     dst: &mut PlaneMut<P>,
@@ -977,14 +978,14 @@ pub fn inverse_transform_add<P: Pixel>(
     coefs: &mut [i32],
     eob: usize,
 ) {
-    // SAFETY: `cpu::level` ger bara vägar som processorn klarar.
+    // SAFETY: `cpu::level` gives only paths that the processor supports.
     unsafe { transform_add_at(cpu::level(), dst, x, y, tx_size, tx_type, lossless, bit_depth, coefs, eob) }
 }
 
-/// `inverse_transform_add` med vägen utpekad.
+/// `inverse_transform_add` with the path given.
 ///
 /// # Safety
-/// `level` ska vara en väg som processorn klarar.
+/// `level` must be a path that the processor supports.
 #[allow(clippy::too_many_arguments)]
 unsafe fn transform_add_at<P: Pixel>(
     level: Level,
@@ -1017,38 +1018,38 @@ unsafe fn transform_add_at<P: Pixel>(
         coefs[0] = 0;
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if level == simd::LEVEL {
-            // SAFETY: processorn klarar vägen, det har anroparen lovat.
+            // SAFETY: the processor supports the path, the caller has promised that.
             return unsafe { simd::dc(dst, x, y, w, h, dc, max) };
         }
         #[cfg(target_arch = "x86_64")]
         if level == sse::LEVEL {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             return unsafe { sse::dc(dst, x, y, w, h, dc, max) };
         }
         return add_dc(dst, x, y, w, h, dc, max);
     }
 
-    // I alla avsökningsordningar ligger plats c på rad c eller högre upp, så
-    // raderna från och med eob är noll. Bland de övriga söks den sista som har
-    // något: en rad av nollor ger en rad av nollor (också genom Round2 och
-    // klippningarna), så den behöver inte räknas.
+    // In all scan orders position c is on row c or higher up, so
+    // the rows from eob on are zero. Among the others, the last one that has
+    // anything is searched for: a row of zeros gives a row of zeros (also through Round2 and
+    // the clippings), so it does not have to be computed.
     let mut rows = th.min(eob);
     while rows > 0 && coefs[(rows - 1) * tw..rows * tw].iter().fold(0, |a, &c| a | c) == 0 {
         rows -= 1;
     }
     if rows == 0 {
-        // Bara nollor: bilden ändras inte, för den ligger redan inom bitdjupet.
+        // Only zeros: the picture does not change, since it is already within the bit depth.
         return;
     }
     let rows = rows.next_multiple_of(4);
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if level == simd::LEVEL && !lossless && simd::fits::<P>(bit_depth) {
-        // SAFETY: processorn klarar vägen, det har anroparen lovat.
+        // SAFETY: the processor supports the path, the caller has promised that.
         return unsafe { simd::block(dst, x, y, &tx, coefs, rows, max) };
     }
     #[cfg(target_arch = "x86_64")]
     if level == sse::LEVEL && !lossless && sse::fits::<P>(bit_depth) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         return unsafe { sse::block(dst, x, y, &tx, coefs, rows, max) };
     }
     let _ = level;
@@ -1060,9 +1061,9 @@ mod tests {
     use super::super::tables::*;
     use super::*;
 
-    /// Skuggar modulens funktion, så att proven nedan går genom den här:
-    /// blocket räknas på varje väg som processorn klarar, och alla ska ge
-    /// samma bild och lämna `coefs` nollad.
+    /// Shadows the module's function, so that the tests below go through this one:
+    /// the block is computed on every path the processor supports, and all must give
+    /// the same picture and leave `coefs` zeroed.
     #[allow(clippy::too_many_arguments)]
     fn inverse_transform_add<P: Pixel>(
         dst: &mut PlaneMut<P>,
@@ -1082,7 +1083,7 @@ mod tests {
         for level in levels() {
             let (mut data, mut other) = (before.clone(), input.clone());
             let mut plane = PlaneMut::from_slice(&mut data, width, width, height);
-            // SAFETY: `levels` ger bara vägar som processorn klarar.
+            // SAFETY: `levels` gives only paths that the processor supports.
             unsafe { transform_add_at(level, &mut plane, x, y, tx_size, tx_type, lossless, bit_depth, &mut other, eob) };
             let same = (0..height).all(|row| dst.row(0, row, width) == &data[row * width..][..width]);
             let what = format!("{tx_size} {tx_type} {lossless} {bit_depth} eob {eob}");
@@ -1090,7 +1091,7 @@ mod tests {
         }
     }
 
-    /// Slumptal som blir likadana varje gång (splitmix64).
+    /// Random numbers that are the same every time (splitmix64).
     struct Rng(u64);
 
     impl Rng {
@@ -1106,14 +1107,14 @@ mod tests {
             (self.next() % n as u64) as usize
         }
 
-        /// Jämnt mellan -amp och amp.
+        /// Uniformly between -amp and amp.
         fn signed(&mut self, amp: i64) -> i64 {
             (self.next() % (2 * amp as u64 + 1)) as i64 - amp
         }
     }
 
-    // Härifrån till `text_block`: standardens text, ordagrant och med 64
-    // bitar, att jämföra den snabba vägen med.
+    // From here to `text_block`: the standard's text, word for word and with 64
+    // bits, to compare the fast version with.
 
     fn round2_text(x: i64, n: u32) -> i64 {
         if n == 0 {
@@ -1132,7 +1133,7 @@ mod tests {
         }
     }
 
-    /// "Representable by a signed integer with x bits" i 4.1.
+    /// "Representable by a signed integer with x bits" in 4.1.
     fn fits(v: i64, x: u32) -> bool {
         v >= -(1i64 << (x - 1)) && v <= (1i64 << (x - 1)) - 1
     }
@@ -1160,16 +1161,16 @@ mod tests {
         cos128_text(angle - 64)
     }
 
-    /// Standardens T och funktionerna i 7.13.2.
+    /// The standard's T and the functions in 7.13.2.
     struct Text {
         t: [i64; 64],
-        /// Falskt när strömmen har brutit mot ett krav i 7.13.2.
+        /// False when the stream has broken a requirement in 7.13.2.
         valid: bool,
-        /// Falskt när ett tal inte rymdes där den snabba vägen räknar med 32
-        /// bitar. Då är svaren olika, och det får de vara.
+        /// False when a number did not fit where the fast version computes with 32
+        /// bits. Then the answers differ, and they are allowed to.
         exact: bool,
-        /// 8 bitars bild, och kolumnerna i 10 bitars: där klipper den
-        /// snabba vägen till 16 bitar.
+        /// An 8-bit picture, and the columns in a 10-bit one: there the
+        /// fast version clips to 16 bits.
         narrow: bool,
     }
 
@@ -1203,7 +1204,7 @@ mod tests {
             self.t[b] = clip3(-(1 << (r - 1)), (1 << (r - 1)) - 1, x - y);
         }
 
-        /// 7.13.2.2 och 7.13.2.3
+        /// 7.13.2.2 and 7.13.2.3
         fn dct(&mut self, n: i64, r: u32) {
             let copy = self.t;
             for i in 0..1 << n {
@@ -1444,7 +1445,7 @@ mod tests {
 
             self.valid &= stored.iter().all(|&v| fits(v, r + 12)) && fits(a7, r + 1) && fits(b7, r);
             self.exact &= x.iter().all(|&v| fits(v, 32));
-            // 2^15 kan bli svaret också i en giltig ström. Det klipps senare.
+            // 2^15 can be the answer also in a valid stream. It is clipped later.
             self.exact &= !self.narrow || t[..4].iter().all(|&v| fits(v, 16) || v == 1 << 15);
         }
 
@@ -1536,7 +1537,7 @@ mod tests {
             t[3] = d;
         }
 
-        /// 7.13.2.11 till 7.13.2.15
+        /// 7.13.2.11 to 7.13.2.15
         fn identity(&mut self, n: i64) {
             for i in 0..1usize << n {
                 self.t[i] = match n {
@@ -1549,7 +1550,7 @@ mod tests {
         }
     }
 
-    /// Ett block att pröva.
+    /// A block to test.
     #[derive(Clone, Copy, Debug)]
     struct Case {
         tx_size: u8,
@@ -1563,15 +1564,15 @@ mod tests {
             (usize::from(TX_WIDTH[usize::from(self.tx_size)]), usize::from(TX_HEIGHT[usize::from(self.tx_size)]))
         }
 
-        /// Antalet koefficienter: bredden och höjden, men högst 32.
+        /// The number of coefficients: the width and the height, but at most 32.
         fn coded(&self) -> (usize, usize) {
             let (w, h) = self.dims();
             (w.min(32), h.min(32))
         }
     }
 
-    /// 7.13.3: Residual ur Dequant, och om strömmen var giltig och om den
-    /// snabba vägen ska ge samma tal.
+    /// 7.13.3: Residual from Dequant, and whether the stream was valid and whether the
+    /// fast version should give the same numbers.
     fn text_residual(case: &Case, dequant: &[[i64; 64]; 64]) -> (Vec<Vec<i64>>, bool, bool) {
         let tx_sz = usize::from(case.tx_size);
         let plane_tx_type = case.tx_type;
@@ -1659,9 +1660,9 @@ mod tests {
         (residual, text.valid, text.exact)
     }
 
-    /// 7.12.3 från steg 1f: `frame` efter blocket med övre vänstra hörnet i
-    /// (x, y), och om den snabba vägen ska ge samma bild. `coefs` är talen
-    /// som steg 1f klipper till Dequant.
+    /// 7.12.3 from step 1f: `frame` after the block with its top left corner at
+    /// (x, y), and whether the fast version should give the same picture. `coefs` is the numbers
+    /// that step 1f clips into Dequant.
     fn text_block(case: &Case, coefs: &[i32], frame: &mut [Vec<i64>], x: usize, y: usize) -> bool {
         let bit_depth = u32::from(case.bit_depth);
         let (w, h) = case.dims();
@@ -1689,17 +1690,17 @@ mod tests {
         exact
     }
 
-    /// Kanten runt blocket i provplanet: den ska lämnas orörd.
+    /// The border around the block in the test plane: it must be left untouched.
     const EDGE: usize = 5;
 
-    /// Ett plan med slumpad bild, lagom för blocket: (punkter, radlängd, bredd, höjd).
+    /// A plane with a random picture, sized for the block: (pixels, row length, width, height).
     fn plane_for(case: &Case, seed: u64) -> (Vec<i32>, usize, usize, usize) {
         let (w, h) = case.dims();
         let mut rng = Rng(seed);
         let (width, height) = (w + 2 * EDGE, h + 2 * EDGE);
         let stride = width + rng.below(4);
         let max = (1usize << case.bit_depth) - 1;
-        // Ibland nära kanterna av bitdjupet, så att klippningen prövas.
+        // Sometimes near the edges of the bit depth, so that the clipping is tested.
         let style = rng.below(4);
         let data = (0..stride * height)
             .map(|_| match style {
@@ -1711,7 +1712,7 @@ mod tests {
         (data, stride, width, height)
     }
 
-    /// Planet efter `inverse_transform_add`.
+    /// The plane after `inverse_transform_add`.
     fn fast<P: Pixel>(case: &Case, coefs: &[i32], eob: usize, seed: u64) -> Vec<i64> {
         let (data, stride, width, height) = plane_for(case, seed);
         let mut data: Vec<P> = data.into_iter().map(P::from_i32).collect();
@@ -1732,7 +1733,7 @@ mod tests {
         data.iter().map(|p| i64::from(p.to_i32())).collect()
     }
 
-    /// Samma plan efter standardens text, och om den snabba vägen ska ge samma.
+    /// The same plane after the standard's text, and whether the fast version should give the same.
     fn text(case: &Case, coefs: &[i32], seed: u64) -> (Vec<i64>, bool) {
         let (data, stride, _, height) = plane_for(case, seed);
         let mut frame: Vec<Vec<i64>> =
@@ -1741,8 +1742,8 @@ mod tests {
         (frame.concat(), exact)
     }
 
-    /// `fast` med den sorts bildpunkter som bitdjupet har. Åtta bitar får
-    /// ligga i båda sorterna.
+    /// `fast` with the kind of pixels that the bit depth has. Eight bits may
+    /// be in both kinds.
     fn fast_any(case: &Case, coefs: &[i32], eob: usize, seed: u64) -> Vec<i64> {
         if case.bit_depth == 8 && seed % 4 != 0 {
             fast::<u8>(case, coefs, eob, seed)
@@ -1751,8 +1752,8 @@ mod tests {
         }
     }
 
-    /// Jämför den snabba vägen med texten. Ger sant om bilderna skulle vara
-    /// lika (och då var de det).
+    /// Compares the fast version with the text. Returns true if the pictures should be
+    /// equal (and then they were).
     fn check(case: &Case, coefs: &[i32], eob: usize, seed: u64) -> bool {
         let (want, exact) = text(case, coefs, seed);
         let got = fast_any(case, coefs, eob, seed);
@@ -1762,7 +1763,7 @@ mod tests {
         exact
     }
 
-    /// Om 7.13.2 har de transformer som typen behöver för storleken.
+    /// Whether 7.13.2 has the transforms that the type needs for the size.
     fn exists(tx_size: u8, tx_type: u8) -> bool {
         let w = TX_WIDTH[usize::from(tx_size)];
         let h = TX_HEIGHT[usize::from(tx_size)];
@@ -1775,7 +1776,7 @@ mod tests {
         ok(row, w) && ok(col, h)
     }
 
-    /// Alla block som finns: storlek, typ och bitdjup, och de förlustfria.
+    /// All blocks that exist: size, type and bit depth, and the lossless ones.
     fn cases() -> Vec<Case> {
         let mut all = Vec::new();
         for bit_depth in [8, 10, 12] {
@@ -1793,7 +1794,7 @@ mod tests {
         all
     }
 
-    /// En 1D-transform som tabellen i avsnitt 3 beskriver den.
+    /// A 1D transform as the table in section 3 describes it.
     #[derive(Clone, Copy, PartialEq, Debug)]
     enum F {
         Dct,
@@ -1802,7 +1803,7 @@ mod tests {
         Id,
     }
 
-    /// Tabellen över transformtyper i avsnitt 3: (rader, kolumner).
+    /// The table of transform types in section 3: (rows, columns).
     const NAMES: [(F, F); 16] = [
         (F::Dct, F::Dct),           // DCT_DCT
         (F::Dct, F::Adst),          // ADST_DCT
@@ -1822,8 +1823,8 @@ mod tests {
         (F::FlipAdst, F::Id),       // H_FLIPADST
     ];
 
-    /// Vad utgång i får av ingång k i transformen av längd n, som den är
-    /// tänkt innan den gjordes om till heltal.
+    /// What output i gets from input k in the transform of length n, as it was
+    /// intended before it was turned into integers.
     fn basis(f: F, n: usize, i: usize, k: usize) -> f64 {
         use std::f64::consts::{PI, SQRT_2};
         let (nf, fi, fk) = (n as f64, i as f64, k as f64);
@@ -1866,7 +1867,7 @@ mod tests {
         }
     }
 
-    /// Texten mot flyttal: DCT och ADST i alla längder gör det de heter.
+    /// The text against floating point: DCT and ADST in all lengths do what their names say.
     #[test]
     fn texten_mot_flyttal() {
         let mut rng = Rng(1);
@@ -1889,19 +1890,19 @@ mod tests {
                         worst = worst.max((text.t[i] as f64 - want).abs());
                     }
                 }
-                // Avrundningen ger några enheter; en fjäril på fel plats ger hundratals.
+                // The rounding gives a few units; a butterfly in the wrong place gives hundreds.
                 assert!(worst < 16.0, "{f:?} {len}: avvikelse {worst}");
             }
         }
     }
 
-    /// Vägarna som går att pröva på den här processorn.
+    /// The paths that can be tested on this processor.
     fn levels() -> Vec<Level> {
         cpu::all().collect()
     }
 
-    /// Kärnan för `L` rader på en gång mot texten för var och en av dem, på
-    /// den enkla vägen. Ger sant om alla skulle bli lika (och då blev de det).
+    /// The kernel for `L` rows at once against the text for each of them, on
+    /// the plain version. Returns true if all should be equal (and then they were).
     fn kernel_vs_text<const N: usize, const L: usize>(kind: Kind, r: u32, shift: u32, input: &[[i64; N]; L]) -> bool {
         let n = i64::from(N.trailing_zeros());
         let mut t = [V::<L>::ZERO; N];
@@ -1933,10 +1934,10 @@ mod tests {
         all
     }
 
-    /// Alla kärnor av längd N och med L i bredd, med slumpade tal och med
-    /// ytterligheterna, för de tre klippningar som finns. Talen in ryms
-    /// alltid i r bitar: det ser 7.12.3 och klippningen mellan rader och
-    /// kolumner till.
+    /// All kernels of length N and with L side by side, with random numbers and with
+    /// the extremes, for the three clippings that exist. The input numbers always
+    /// fit in r bits: 7.12.3 and the clipping between rows and
+    /// columns see to that.
     fn kernels<const N: usize, const L: usize>(rng: &mut Rng) -> (usize, usize) {
         let (mut exact, mut total) = (0, 0);
         for kind in [Kind::Dct, Kind::Adst, Kind::Identity, Kind::Wht] {
@@ -1951,7 +1952,7 @@ mod tests {
                         inputs.push([[0i64; N]; L].map(|row| row.map(|_| rng.signed(amp).max(lo))));
                     }
                 }
-                // Störst och minst överallt, varannan, och en ensam stor.
+                // Largest and smallest everywhere, alternating, and a single large one.
                 let mut lane = 0;
                 inputs.push([[0i64; N]; L].map(|_| {
                     lane += 1;
@@ -2006,17 +2007,17 @@ mod tests {
         assert!(exact * 10 > total * 9);
     }
 
-    /// Giltiga tal precis vid kanten av 32 bitar. Dit når bara raderna i 12
-    /// bitars bild, och slumpen hittar inte dit.
+    /// Valid numbers right at the edge of 32 bits. Only the rows in a 12-bit
+    /// picture reach that, and random numbers do not find it.
     #[test]
     fn giltigt_vid_kanten_av_32_bitar() {
         let cases: [(Kind, [i64; 4], [i64; 4]); 3] = [
-            // x[ 0 ] blir 2147482471: avrundningen får inte lägga till 2048 först.
+            // x[ 0 ] becomes 2147482471: the rounding must not add 2048 first.
             (Kind::Adst, [196118, 196117, 196117, 196117], [524288, 33612, 160112, 77567]),
-            // B ger precis det största talet som ryms i 20 bitar.
+            // B gives exactly the largest number that fits in 20 bits.
             (Kind::Dct, [370767, 0, -370766, 0], [1, 524287, 524287, 1]),
-            // x blir -2147485360 och ryms inte i 32 bitar, men Round2( x, 12 )
-            // är -524288 och giltigt: delsumman får slå runt.
+            // x becomes -2147485360 and does not fit in 32 bits, but Round2( x, 12 )
+            // is -524288 and valid: the partial sum may wrap around.
             (Kind::Dct, [-370768, 0, 370767, 0], [-1, -524288, -524288, -1]),
         ];
         for (kind, input, want) in cases {
@@ -2031,7 +2032,7 @@ mod tests {
             assert!(kernel_vs_text(kind, 20, 0, &[input; 4]));
             assert!(kernel_vs_text(kind, 20, 0, &[input; 8]));
 
-            // Samma tal som första rad i ett block.
+            // The same numbers as the first row in a block.
             let tx_type = if kind == Kind::Adst { DCT_ADST } else { DCT_DCT };
             let case = Case { tx_size: TX_4X4, tx_type, lossless: false, bit_depth: 12 };
             let mut coefs = vec![0i32; 16];
@@ -2042,27 +2043,27 @@ mod tests {
         }
     }
 
-    /// Koefficienter av olika slag för ett block.
+    /// Coefficients of different kinds for a block.
     fn pattern(case: &Case, style: usize, rng: &mut Rng) -> Vec<i32> {
         let (tw, th) = case.coded();
         let lim = 1i64 << (case.bit_depth + 7);
         let mut coefs = vec![0i32; tw * th];
         match style {
-            // Några få i det låga hörnet, som i en vanlig ström.
+            // A few in the low corner, as in an ordinary stream.
             0 => {
                 for _ in 0..1 + rng.below(6) {
                     coefs[rng.below(th.min(8)) * tw + rng.below(tw.min(8))] = rng.signed(lim / 64) as i32;
                 }
             }
-            // Alla, små.
+            // All, small.
             1 => coefs.iter_mut().for_each(|c| *c = rng.signed(64) as i32),
-            // Alla, måttliga.
+            // All, moderate.
             2 => coefs.iter_mut().for_each(|c| *c = rng.signed(lim / 256) as i32),
-            // En enda var som helst, så stor den får vara.
+            // A single one anywhere, as large as it may be.
             3 => coefs[rng.below(tw * th)] = [-lim, lim - 1][rng.below(2)] as i32,
-            // Alla, över hela Dequants område.
+            // All, over the whole range of Dequant.
             4 => coefs.iter_mut().for_each(|c| *c = rng.signed(lim - 1) as i32),
-            // Ytterligheter, också sådana som 7.12.3 skulle ha klippt.
+            // Extremes, also ones that 7.12.3 would have clipped.
             5 => coefs.fill(i32::MAX),
             6 => coefs.fill(i32::MIN),
             7 => coefs.iter_mut().for_each(|c| *c = [i32::MIN, i32::MAX][rng.below(2)]),
@@ -2090,7 +2091,7 @@ mod tests {
         assert!(exact * 10 > total * 8);
     }
 
-    /// Ett tal som minns hur stort något blev på vägen genom en kärna.
+    /// A number that remembers how large anything became on the way through a kernel.
     #[derive(Clone, Copy)]
     struct Probe(f64);
 
@@ -2136,8 +2137,8 @@ mod tests {
         }
     }
 
-    /// Det som `SMALL` i itx_simd.rs bygger på. Kärnorna är linjära, så det
-    /// räcker att se vad en etta på varje plats för sig blir som störst.
+    /// What `SMALL` in itx_simd.rs is based on. The kernels are linear, so it
+    /// is enough to see how large a one at each position separately becomes at most.
     #[test]
     fn inget_vaxer_mer_an_dubbelt() {
         fn largest<const N: usize>(kernel: impl Fn(&mut [Probe; N])) -> f64 {
@@ -2164,8 +2165,8 @@ mod tests {
         assert!(all.iter().all(|&v| v > 0.5 && v <= 2.0), "{all:?}");
     }
 
-    /// 10 bitar med koefficienter kring gränsen där de snabba vägarna byter
-    /// mellan 16 och 32 bitar: summan precis på den, strax över och under.
+    /// 10 bits with coefficients around the limit where the fast paths switch
+    /// between 16 and 32 bits: the sum exactly on it, just above and below.
     #[test]
     fn sma_koefficienter_i_10_bitar() {
         let mut rng = Rng(77);
@@ -2182,7 +2183,7 @@ mod tests {
                     let at = rng.below(tw * th);
                     let part = if i + 1 == count { left } else { left / 2 };
                     left -= part;
-                    // Samma tecken hela tiden, vartannat, eller slumpat.
+                    // The same sign all the time, alternating, or random.
                     let sign = if coefs[at] != 0 { coefs[at].signum() } else { [1, 1 - 2 * (i & 1), 1 - 2 * rng.below(2) as i32][signs] };
                     coefs[at] += sign * part;
                 }
@@ -2194,8 +2195,8 @@ mod tests {
         assert!(exact * 10 > total * 9);
     }
 
-    /// Koefficienter bara i ett hörn av blocket, stort som litet: de snabba
-    /// vägarna hoppar över det de vet är noll, och ska ändå ge samma bild.
+    /// Coefficients only in one corner of the block, large and small: the fast
+    /// paths skip what they know is zero, and must still give the same picture.
     #[test]
     fn hornet_med_koefficienter_far_vara_hur_stort_som_helst() {
         let mut rng = Rng(14);
@@ -2214,8 +2215,8 @@ mod tests {
         }
     }
 
-    /// Värden som inga giltiga strömmar har ska inte ge panik, och där inget
-    /// spiller ska bilden ändå bli textens.
+    /// Values that no valid streams have must not cause a panic, and where nothing
+    /// overflows the picture must still be that of the text.
     #[test]
     fn ytterligheter_ger_ingen_panik() {
         let mut rng = Rng(4);
@@ -2231,8 +2232,8 @@ mod tests {
         println!("{exact} av {total} block jämförda");
     }
 
-    /// Alla storlekar och typer mot flyttal: fångar rader och kolumner som
-    /// bytt plats, vändning åt fel håll och fel skift.
+    /// All sizes and types against floating point: catches rows and columns that have
+    /// been swapped, flips in the wrong direction and wrong shifts.
     #[test]
     fn blocken_mot_flyttal() {
         use std::f64::consts::FRAC_1_SQRT_2;
@@ -2246,8 +2247,8 @@ mod tests {
             let rect = TX_WIDTH_LOG2[size].abs_diff(TX_HEIGHT_LOG2[size]) == 1;
             let scale = if rect { FRAC_1_SQRT_2 } else { 1.0 } / f64::from(1 << (TRANSFORM_ROW_SHIFT[size] + 4));
             let peak = |f: F, n: usize| (0..n).map(|k| basis(f, n, k, k).abs()).fold(1.0, f64::max);
-            // Sex koefficienter som var för sig ger högst 300: då klipps
-            // ingenting, varken på vägen eller mot bitdjupet.
+            // Six coefficients that each give at most 300: then nothing is
+            // clipped, neither on the way nor to the bit depth.
             let amp = (300.0 / (scale * peak(row, w) * peak(col, h))) as i64;
             for _ in 0..4 {
                 let mut coefs = vec![0i32; tw * th];
@@ -2276,7 +2277,7 @@ mod tests {
         println!("största avvikelse {worst:.2}");
     }
 
-    /// Den korta vägen för bara DC ger samma bild som den långa, och som texten.
+    /// The short path for DC only gives the same picture as the long one, and as the text.
     #[test]
     fn bara_dc_ger_samma_bild() {
         let mut rng = Rng(6);
@@ -2305,8 +2306,8 @@ mod tests {
         }
     }
 
-    /// get_scan i 5.11.41 som platser i `coefs`, eller None där typen inte
-    /// har någon ordning för storleken.
+    /// get_scan in 5.11.41 as positions in `coefs`, or None where the type does not
+    /// have an order for the size.
     fn get_scan(tx_size: u8, tx_type: u8) -> Option<Vec<usize>> {
         fn v<T: Copy + Into<usize>>(scan: &[T]) -> Option<Vec<usize>> {
             Some(scan.iter().map(|&pos| pos.into()).collect())
@@ -2370,9 +2371,9 @@ mod tests {
         default(tx_size)
     }
 
-    /// Koden hoppar över raderna från och med eob och den första platsen är
-    /// DC: det håller för alla avsökningsordningar. Och med koefficienter på
-    /// just de eob första platserna blir bilden textens.
+    /// The code skips the rows from eob on, and the first position is
+    /// DC: this holds for all scan orders. And with coefficients at
+    /// exactly the first eob positions the picture is that of the text.
     #[test]
     fn eob_sager_vilka_rader_som_ar_noll() {
         let mut rng = Rng(7);
@@ -2393,7 +2394,7 @@ mod tests {
                     coefs[pos] = [-1, 1][rng.below(2)] * (1 + rng.below(200)) as i32;
                 }
                 assert!(check(&case, &coefs, eob, rng.next()));
-                // Bara den sista: raderna före är noll men ska ändå räknas med.
+                // Only the last one: the rows before it are zero but must still be included.
                 let mut coefs = vec![0i32; tw * th];
                 coefs[scan[eob - 1]] = 1000;
                 assert!(check(&case, &coefs, eob, rng.next()));
@@ -2403,7 +2404,7 @@ mod tests {
         println!("{count} block");
     }
 
-    /// Framåttransformen som hör till 7.13.2.10: samma steg baklänges.
+    /// The forward transform that belongs to 7.13.2.10: the same steps backwards.
     fn forward_wht([mut a, mut b, mut c, mut d]: [i64; 4]) -> [i64; 4] {
         d -= c;
         a += b;
@@ -2415,8 +2416,8 @@ mod tests {
         [a, c, d, b]
     }
 
-    /// Förlustfritt ska vara just det: skillnaden mellan en bild och en annan,
-    /// framåttransformerad, ger den första bilden tillbaka på punkten.
+    /// Lossless must be just that: the difference between one picture and another,
+    /// forward transformed, gives the first picture back exactly.
     #[test]
     fn wht_ger_tillbaka_bilden() {
         let mut rng = Rng(8);
@@ -2444,8 +2445,8 @@ mod tests {
         }
     }
 
-    /// Identiteten rör bara sin egen punkt: varje punkt för sig, rakt efter
-    /// 7.13.2.11 till 7.13.2.14 och 7.13.3.
+    /// The identity touches only its own pixel: every pixel separately, straight from
+    /// 7.13.2.11 to 7.13.2.14 and 7.13.3.
     #[test]
     fn identiteten_punkt_for_punkt() {
         let mut rng = Rng(9);
@@ -2481,7 +2482,7 @@ mod tests {
         }
     }
 
-    /// Fel tal från anroparen: ingen panik, bilden orörd och bufferten nollad.
+    /// Wrong numbers from the caller: no panic, the picture untouched and the buffer zeroed.
     #[test]
     fn fel_tal_ror_inte_bilden() {
         let run = |width: usize, height: usize, x, y, tx_size, tx_type, lossless, bit_depth, len: usize, wide: bool| {
@@ -2499,7 +2500,7 @@ mod tests {
             };
             assert!(unchanged && coefs.iter().all(|&c| c == 0), "{tx_size} {tx_type} {lossless} {bit_depth} {len}");
         };
-        // Storlekar, typer och bitdjup som inte finns.
+        // Sizes, types and bit depths that do not exist.
         for tx_size in [19, 20, 100, 255] {
             run(64, 64, 0, 0, tx_size, DCT_DCT, false, 8, 4096, true);
         }
@@ -2509,9 +2510,9 @@ mod tests {
         for bit_depth in [0, 1, 7, 9, 11, 13, 16, 255] {
             run(64, 64, 0, 0, TX_8X8, DCT_DCT, false, bit_depth, 64, true);
         }
-        // Tio bitar i ett plan med åtta.
+        // Ten bits in a plane with eight.
         run(64, 64, 0, 0, TX_8X8, DCT_DCT, false, 10, 64, false);
-        // Transformer som inte finns i den längden.
+        // Transforms that do not exist in that length.
         for tx_size in 0..TX_SIZES_ALL as u8 {
             for tx_type in 0..TX_TYPES as u8 {
                 if !exists(tx_size, tx_type) {
@@ -2522,11 +2523,11 @@ mod tests {
                 run(64, 64, 0, 0, tx_size, DCT_DCT, true, 10, 1024, true);
             }
         }
-        // För få koefficienter.
+        // Too few coefficients.
         run(64, 64, 0, 0, TX_8X8, DCT_DCT, false, 8, 63, false);
         run(64, 64, 0, 0, TX_64X64, DCT_DCT, false, 8, 1023, false);
         run(64, 64, 0, 0, TX_4X4, DCT_DCT, true, 8, 0, false);
-        // Block som inte ryms.
+        // Blocks that do not fit.
         for (x, y) in [(57, 0), (0, 57), (64, 64), (usize::MAX, 0), (0, usize::MAX), (usize::MAX - 3, usize::MAX - 3)] {
             run(64, 64, x, y, TX_8X8, DCT_DCT, false, 8, 64, false);
         }
@@ -2535,8 +2536,8 @@ mod tests {
         run(3, 3, 0, 0, TX_4X4, DCT_DCT, false, 8, 16, false);
     }
 
-    /// Blocket får ligga var som helst i planet, också precis i hörnen, och
-    /// inget annat än blocket ändras. Utan koefficienter (eob 0) händer inget.
+    /// The block may lie anywhere in the plane, also right in the corners, and
+    /// nothing but the block changes. Without coefficients (eob 0) nothing happens.
     #[test]
     fn blocket_hamnar_ratt_i_planet() {
         let mut rng = Rng(10);
@@ -2567,9 +2568,9 @@ mod tests {
         }
     }
 
-    /// Slumpade anrop, giltiga och ogiltiga om vartannat och utan hänsyn till
-    /// eob: ingen panik, inget utanför blocket ändras och bilden håller sig
-    /// inom bitdjupet.
+    /// Random calls, valid and invalid mixed and without regard to
+    /// eob: no panic, nothing outside the block changes and the picture stays
+    /// within the bit depth.
     #[test]
     fn slumpade_anrop_ger_ingen_panik() {
         #[allow(clippy::too_many_arguments)]
@@ -2596,7 +2597,7 @@ mod tests {
             let bit_depth = [8, 8, 10, 12, 9, 0, 16][rng.below(7)];
             let known = usize::from(tx_size) < TX_SIZES_ALL;
             let (w, h) = if known { Case { tx_size, tx_type, lossless, bit_depth }.dims() } else { (8, 8) };
-            // Varannan gång ryms blocket säkert, annars som det faller sig.
+            // Every other time the block is sure to fit, otherwise as it happens.
             let fits = rng.below(2) == 0;
             let (width, height) =
                 if fits { (w + rng.below(9), h + rng.below(9)) } else { (1 + rng.below(w + 8), 1 + rng.below(h + 8)) };
@@ -2633,7 +2634,7 @@ mod tests {
             }
             changed += usize::from(after != before);
         }
-        // Så många av anropen var giltiga och gjorde något.
+        // This many of the calls were valid and did something.
         println!("{changed} av 20000 anrop ändrade bilden");
         assert!(changed > 2000);
     }

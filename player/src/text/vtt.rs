@@ -1,4 +1,4 @@
-//! WebVTT (W3C). Stilmallar och regioner i filen läses förbi.
+//! WebVTT (W3C). Style sheets and regions in the file are skipped.
 use super::srt::time;
 use super::{Align, Content, Cue, Height, Lines, Place, Rgba, Style, Text, Writing};
 
@@ -12,7 +12,7 @@ pub fn file(text: &str) -> Vec<Cue> {
     cues
 }
 
-/// En text så som den står i filen, med tider i 90 kHz.
+/// A text as it is in the file, with times in 90 kHz.
 pub struct Raw<'a> {
     pub start: i64,
     pub end: i64,
@@ -22,12 +22,12 @@ pub struct Raw<'a> {
 
 pub fn raw(text: &str) -> Vec<Raw<'_>> {
     let mut cues = Vec::new();
-    // Tomma rader skiljer delarna åt.
+    // Empty lines separate the parts.
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         let Some((start, end, settings)) = timing(line) else {
-            // Namnet på en text är raden före tiderna. Kommentarer och
-            // stilmallar gäller till nästa tomma rad.
+            // The name of a text is the line before the times. Comments and
+            // style sheets apply until the next empty line.
             if starts_block(line) {
                 while lines.next_if(|l| !l.trim().is_empty()).is_some() {}
             }
@@ -56,7 +56,7 @@ fn timing(line: &str) -> Option<(i64, i64, &str)> {
     Some((time(start.trim())?, time(&rest[..end])?, &rest[end..]))
 }
 
-/// Texten i en ruta, med det som står efter tiderna.
+/// The text in a cue, with what is after the times.
 pub fn body(text: &str, settings: &str) -> Option<Text> {
     let mut lines = Lines::default();
     let mut open: Vec<(&str, Style)> = Vec::new();
@@ -66,7 +66,7 @@ pub fn body(text: &str, settings: &str) -> Option<Text> {
         let mut length = c.len_utf8();
         match c {
             '<' => {
-                // En tagg utan slut tar med sig resten.
+                // A tag without an end takes the rest with it.
                 let end = rest.find('>').unwrap_or(rest.len());
                 length = (end + 1).min(rest.len());
                 let inside = &rest[1..end];
@@ -105,7 +105,7 @@ pub fn body(text: &str, settings: &str) -> Option<Text> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Färgerna som finns från början: `yellow` för texten och `bg_blue` bakom.
+/// The colors that exist from the start: `yellow` for the text and `bg_blue` behind it.
 fn paint(class: &str, style: &mut Style) {
     let (name, back) = class.strip_prefix("bg_").map_or((class, false), |n| (n, true));
     let color: Rgba = match name {
@@ -146,7 +146,7 @@ fn entity(text: &str) -> Option<(char, usize)> {
     Some((c, end + 1))
 }
 
-/// Det som står efter tiderna, som `line:10% align:start`.
+/// What is after the times, like `line:10% align:start`.
 fn place(settings: &str) -> Place {
     let mut place = Place::default();
     let (mut position, mut anchor) = (None, None);
@@ -169,7 +169,7 @@ fn place(settings: &str) -> Place {
                     place.vertical = match (extra, height) {
                         ("center", _) => Align::Center,
                         ("end", _) => Align::End,
-                        // Rader räknade nerifrån: texten växer uppåt.
+                        // Lines counted from the bottom: the text grows upward.
                         ("", Height::Row(n)) if n < 0 => Align::End,
                         _ => Align::Start,
                     };

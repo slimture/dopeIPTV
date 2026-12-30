@@ -1,34 +1,33 @@
-//! Spelar ljud snabbare eller långsammare med samma tonhöjd. Mellan skarvarna
-//! är ljudet orört, och vid fart 1 är det bit för bit detsamma, utan fördröjning.
+//! Plays audio faster or slower at the same pitch. Between the splices the audio is untouched, and at
+//! speed 1 it is identical bit for bit, without delay.
 //!
-//! Vid en skarv hoppar vi över en bit, eller spelar den igen, och glider över
-//! mellan två ställen där vågen ser likadan ut. Är de för olika väntar skarven
-//! på ett bättre läge.
+//! At a splice we skip a piece, or play it again, and fade between two places where the wave looks
+//! the same. If they are too different the splice waits for a better position.
 use super::mp2::Format;
 
-/// Långsammare och snabbare än så låter det inget vidare.
+/// Slower or faster than this it does not sound good.
 pub const SLOWEST: f64 = 0.25;
 pub const FASTEST: f64 = 4.0;
 
-/// Så lång är övergången, i sekunder.
+/// The crossfade is this long, in seconds.
 const FADE: f64 = 0.010;
-/// Så långt åt båda håll letar vi efter en likadan våg.
+/// We look this far in both directions for a matching wave.
 const SEARCH: f64 = 0.010;
-/// Minst så lång är en överhoppad bit, och så lång per ändrad fart.
+/// A skipped piece is at least this long, and this long per change in speed.
 const LEAST: f64 = 0.015;
 const PER_SPEED: f64 = 0.030;
-/// Så långt bakåt finns ljudet kvar: den längsta biten med marginal.
+/// The audio is kept this far back: the longest piece with a margin.
 const HISTORY: f64 = 0.070;
-/// Så länge väntar vi mellan försöken, och så mycket fel tid får det bli.
+/// We wait this long between attempts, and the time may be off by this much.
 const AGAIN: f64 = 0.005;
 const PATIENCE: f64 = 0.012;
-/// Så lika ska vågorna vara när vi har tid att vänta.
+/// The waves must be this alike when we have time to wait.
 const ALIKE: f32 = 0.97;
-/// Så mycket är det värt att hoppa lagom långt.
+/// This is how much a jump of suitable length is worth.
 const NEARER: f32 = 0.02;
-/// En mindre ändring än så är spelaren som vårdar sin reserv.
+/// A change smaller than this is the player looking after its reserve.
 const SLIGHT: f64 = 0.1;
-/// Är farten 1 igen rättas det lilla felet i tiden så här fort.
+/// When the speed is 1 again, the small error in time is corrected this fast.
 const SETTLE: f64 = 0.005;
 
 pub struct Stretch {
@@ -36,10 +35,10 @@ pub struct Stretch {
     rate: f64,
     speed: f64,
     buffer: Vec<f32>,
-    /// Nästa ram ut, och hur många ramar före den vi egentligen borde vara.
+    /// The next frame out, and how many frames before it we really should be.
     at: usize,
     debt: f64,
-    /// Så långt innan nästa försök.
+    /// This far until the next attempt.
     wait: usize,
 }
 
@@ -48,37 +47,37 @@ impl Stretch {
         Self { channels: format.channels.max(1), rate: f64::from(format.rate.max(1)), speed: 1.0, buffer: Vec::new(), at: 0, debt: 0.0, wait: 0 }
     }
 
-    /// Gäller från nästa ram ut. Går att ändra hur ofta som helst.
+    /// Applies from the next frame out. Can be changed as often as you like.
     pub fn set_speed(&mut self, speed: f64) {
         self.speed = if speed.is_finite() { speed.clamp(SLOWEST, FASTEST) } else { 1.0 };
     }
 
-    /// Lägger till ljud, och skriver det som blev klart sist i `out`.
+    /// Adds audio, and appends what became ready to `out`.
     pub fn push(&mut self, pcm: &[f32], out: &mut Vec<f32>) {
         self.buffer.extend_from_slice(pcm);
         self.run(out, false);
         let old = self.at.saturating_sub(self.frames(HISTORY));
-        // Inte varje gång, för det kostar en flytt.
+        // Not every time, because it costs a move.
         if old > self.frames(HISTORY) {
             self.buffer.drain(..old * self.channels);
             self.at -= old;
         }
     }
 
-    /// Resten, när inget mer kommer eller formatet byts.
+    /// The rest, when nothing more is coming or the format changes.
     pub fn finish(&mut self, out: &mut Vec<f32>) {
         self.run(out, true);
         self.clear();
     }
 
-    /// Glömmer allt, som efter en spolning.
+    /// Forgets everything, as after a seek.
     pub fn clear(&mut self) {
         self.buffer.clear();
         (self.at, self.debt, self.wait) = (0, 0.0, 0);
     }
 
-    /// Hur många sekunder av det som har kommit in som inte har kommit ut, i
-    /// ljudets egen tid. Ändras mjukt, även över skarvarna.
+    /// How many seconds of what has come in have not come out, in the audio's own time. Changes smoothly,
+    /// also across the splices.
     pub fn held(&self) -> f64 {
         ((self.len() - self.at) as f64 - self.debt) / self.rate
     }
@@ -127,9 +126,10 @@ impl Stretch {
                 }
                 return;
             }
-            // Just i början finns inget att spela igen.
+            // Right at the start there is nothing to play again.
             let most = if change > 0.0 { most } else { most.min(self.at) };
-            // Bland lika bra: korta hopp när farten bara justeras, för då märks tiden mest.
+            // Among equally good ones: short jumps when the speed is only adjusted, because that is when the
+            // time is most noticeable.
             let aim = if change.abs() < SLIGHT { least } else { piece as usize };
             let found = (most > least).then(|| self.alike(least, most, fade, aim, change > 0.0));
             let wanted = ALIKE * (1.0 - (over.max(0.0) / (PATIENCE * self.speed.min(1.0) * self.rate)) as f32);
@@ -140,13 +140,13 @@ impl Stretch {
         }
     }
 
-    /// Ljudet i en kanal, glesare, från ram `from`.
+    /// The audio in one channel, sparser, from frame `from`.
     fn mono(&self, from: usize, count: usize, step: usize) -> Vec<f32> {
         let frames = &self.buffer[from * self.channels..(from + count) * self.channels];
         frames.chunks_exact(step * self.channels).map(|f| f.iter().sum()).collect()
     }
 
-    /// Hur långt bort vågen är mest lik den här, och hur lik: 1 är exakt.
+    /// How far away the wave is most like this one, and how alike: 1 is exact.
     fn alike(&self, least: usize, most: usize, fade: usize, aim: usize, ahead: bool) -> (usize, f32) {
         let best = |step: usize, least: usize, most: usize| {
             let here = self.mono(self.at, fade, step);
@@ -164,13 +164,13 @@ impl Stretch {
                     }
                 }
                 let (both, power) = (both.iter().sum::<f32>(), own + other.iter().sum::<f32>());
-                // Tystnad är alltid lika.
+                // Silence is always alike.
                 (n * step, if power < 1e-6 { 1.0 } else { 2.0 * both / power })
             });
             let (n, likeness) = all.max_by(|a, b| (a.1 - off(a.0 / step)).total_cmp(&(b.1 - off(b.0 / step)))).unwrap_or((0, 0.0));
             (if ahead { least + n } else { most - n }, likeness)
         };
-        // Först grovt i 16 kHz, sedan exakt däromkring.
+        // First coarsely at 16 kHz, then exactly around that.
         let step = ((self.rate / 16_000.0) as usize).max(1);
         let (near, likeness) = best(step, least, most);
         if step == 1 {
@@ -199,7 +199,7 @@ mod tests {
 
     const FORMAT: Format = Format { rate: 48_000, channels: 2 };
 
-    /// Något som liknar en röst: övertoner som glider och pauser mellan orden.
+    /// Something resembling a voice: gliding overtones and pauses between the words.
     fn voice(seconds: f64) -> Vec<f32> {
         let mut turn = 0.0f64;
         let frame = |n: usize| {
@@ -226,7 +226,7 @@ mod tests {
         out
     }
 
-    /// Det största språnget i vågens lutning: ett klick är ett stort sådant.
+    /// The largest jump in the slope of the wave: a click is a large one.
     fn sharpest(pcm: &[f32]) -> f32 {
         let left: Vec<f32> = pcm.iter().step_by(2).copied().collect();
         left.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f32::max)
@@ -249,7 +249,7 @@ mod tests {
                 let sharp = sharpest(&out) / sharpest(&input);
                 println!("{name} {speed}: {error:.3} s fel, språng {sharp:.2}");
                 assert!(error.abs() < 0.1, "{name} {speed}: {error}");
-                // Bland övertoner kan två vågor aldrig bli helt lika.
+                // Among overtones two waves can never be completely alike.
                 assert!(sharp < if name == "röst" { 1.35 } else { 1.1 }, "{name} {speed}: {sharp}");
             }
         }
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn korta_ljud_finns_kvar_pa_ratt_plats() {
-        // Pip på 40 ms, två i sekunden, som inte faller i takt med skarvarna.
+        // Beeps of 40 ms, two per second, that do not coincide with the splices.
         let pips = 40;
         let place = |n: usize| 0.3 + n as f64 * 0.5137;
         let mut input = vec![0.0f32; 2 * 48_000 * 22];
@@ -300,7 +300,7 @@ mod tests {
         let out = stretch(&input, |t| 1.0 + 0.04 * (t * 2.0).sin().round());
         assert!(sharpest(&out) < sharpest(&input) * 1.35);
         assert!((out.len() as f64 / input.len() as f64 - 1.0).abs() < 0.02);
-        // Tiden som återstår glider, den hoppar aldrig.
+        // The time remaining glides, it never jumps.
         let (mut stretch, mut out) = (Stretch::new(FORMAT), Vec::new());
         stretch.set_speed(0.97);
         let (mut pushed, mut last) = (0.0, 0.0);
@@ -327,7 +327,8 @@ mod tests {
         assert!(start.elapsed().as_secs_f64() < 3.0);
     }
 
-    /// Skärmens takt ändrar farten högst två promille. Då ska nästan allt vara orört.
+    /// The display's rate changes the speed by at most two per mille. Almost everything should then be
+    /// untouched.
     #[test]
     fn tva_promille_hors_inte() {
         let format = Format { rate: 48_000, channels: 1 };
@@ -338,7 +339,7 @@ mod tests {
             stretch.set_speed(speed);
             sound.chunks(1024).for_each(|part| stretch.push(part, &mut out));
             stretch.finish(&mut out);
-            // Följ var i originalet vi är, och räkna det som inte är bit för bit lika.
+            // Follow where in the original we are, and count what is not identical bit for bit.
             let (mut at, mut i, mut changed, mut seams) = (0usize, 0, 0, 0);
             while i < out.len() {
                 if sound.get(at) == Some(&out[i]) {

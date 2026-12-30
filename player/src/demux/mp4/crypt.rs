@@ -1,4 +1,4 @@
-//! Låsta prov (ISO 23001-7). Nyckeln kommer utifrån; här står bara hur den används.
+//! Encrypted samples (ISO 23001-7). The key comes from outside; this only says how it is used.
 use super::boxes::{Boxes, Fields, Kind, find};
 use crate::demux::keys::Keys;
 use crate::net::aes::{Cbc, Ctr};
@@ -7,61 +7,61 @@ use crate::protect::{Protection, System};
 use std::sync::Arc;
 
 const BLOCK: usize = 16;
-/// Så många `pssh` läses ur samma huvud.
+/// This many `pssh` are read from the same header.
 const MOST_BOXES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scheme {
-    /// Räknare, allt eller ett mönster av block.
+    /// Counter, everything or a pattern of blocks.
     Cenc,
     Cens,
-    /// Kedja, allt eller ett mönster av block.
+    /// Chain, everything or a pattern of blocks.
     Cbc1,
     Cbcs,
 }
 
-/// Hur ett prov är låst: `tenc`, eller en grupp med namnet `seig`.
+/// How a sample is encrypted: `tenc`, or a group with the name `seig`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Lock {
     id: [u8; 16],
     protected: bool,
-    /// Så många block låsta och så många öppna, om vartannat.
+    /// This many blocks encrypted and this many clear, alternating.
     crypt: usize,
     skip: usize,
-    /// Så många bytes har varje prov för sig.
+    /// Each sample has this many bytes of its own.
     own: usize,
     iv: [u8; 16],
 }
 
-/// Vad spåret säger om sina lås.
+/// What the track says about its encryption.
 pub struct Guard {
     scheme: Scheme,
     usual: Arc<Lock>,
     groups: Vec<Arc<Lock>>,
-    /// För proven i `moov`.
+    /// For the samples in `moov`.
     pub table: Secrets,
 }
 
-/// Det som behövs för att låsa upp ett prov.
+/// What is needed to decrypt a sample.
 #[derive(Clone)]
 pub struct Secret {
     scheme: Scheme,
     lock: Arc<Lock>,
     iv: [u8; 16],
-    /// Bytes som är öppna och låsta, om vartannat. Tom när allt är låst.
+    /// Bytes that are clear and encrypted, alternating. Empty when everything is encrypted.
     parts: Vec<(u16, u32)>,
 }
 
-/// Proven i en tabell eller en bit.
+/// The samples in a table or a fragment.
 #[derive(Clone, Default)]
 pub struct Secrets {
     each: Arc<Vec<Option<Secret>>>,
-    /// Gäller alla, när inget står om vart och ett.
+    /// Applies to all, when nothing is stated about each one.
     all: Option<Secret>,
 }
 
 impl Secrets {
-    /// `None` när det inte står hur provet är låst.
+    /// `None` when it is not stated how the sample is encrypted.
     pub fn get(&self, at: u32) -> Option<&Secret> {
         self.all.as_ref().or_else(|| self.each.get(at as usize)?.as_ref())
     }
@@ -82,7 +82,7 @@ fn lock(data: &[u8]) -> Option<Lock> {
     matches!(own, 0 | 8 | 16).then_some(Lock { id, protected, crypt: pattern >> 4, skip: pattern & 15, own, iv })
 }
 
-/// Grupperna i `sgpd` med namnet `seig`.
+/// The groups in `sgpd` with the name `seig`.
 fn groups(data: &[u8]) -> Vec<Arc<Lock>> {
     let mut out = Vec::new();
     for (_, d) in Boxes(data).filter(|b| &b.0 == b"sgpd") {
@@ -103,14 +103,15 @@ fn groups(data: &[u8]) -> Vec<Arc<Lock>> {
     out
 }
 
-/// Namnen på nycklarna till spåren i `moov`, efter `tenc`. Också för system vi inte kan.
+/// The names of the keys to the tracks in `moov`, according to `tenc`. Also for systems we do not
+/// support.
 fn ids(moov: &[u8]) -> Vec<[u8; 16]> {
     let mut out = Vec::new();
     for (_, trak) in Boxes(moov).filter(|b| &b.0 == b"trak") {
         let inside = |data, path: &[&Kind]| path.iter().try_fold(data, |d, kind| find(d, kind));
         let Some(stsd) = inside(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|s| s.get(8..)) else { continue };
         for (kind, entry) in Boxes(stsd) {
-            // Så mycket ligger före lådorna i en beskrivning av bild, ljud och text.
+            // This much comes before the boxes in a description of picture, audio and text.
             let skip: &[usize] = if &kind == b"encv" { &[78] } else { &[28, 44, 64, 8] };
             let sinf = skip.iter().find_map(|s| find(entry.get(*s..)?, b"sinf"));
             let tenc = sinf.and_then(|s| inside(s, &[b"schi", b"tenc"])).and_then(|t| lock(t.get(4..)?));
@@ -122,7 +123,7 @@ fn ids(moov: &[u8]) -> Vec<[u8; 16]> {
     out
 }
 
-/// Nycklarna som spåren i `moov` behöver, också dem som bara en del av proven pekar på.
+/// The keys that the tracks in `moov` need, also those that only some of the samples point to.
 pub fn needs(moov: &[u8]) -> Vec<[u8; 16]> {
     let mut out = ids(moov);
     for (_, trak) in Boxes(moov).filter(|b| &b.0 == b"trak") {
@@ -132,19 +133,19 @@ pub fn needs(moov: &[u8]) -> Vec<[u8; 16]> {
     out
 }
 
-/// Nycklarna som en bit behöver, när spåren är låsta så som `guards` säger.
+/// The keys that a fragment needs, when the tracks are encrypted the way `guards` says.
 pub fn needs_here<'a>(moof: &[u8], guards: impl Iterator<Item = &'a Guard>) -> Vec<[u8; 16]> {
     let groups = Boxes(moof).filter(|b| &b.0 == b"traf").flat_map(|(_, traf)| groups(traf));
     let usual = guards.filter(|g| g.usual.protected).map(Guard::key);
     groups.filter(|l| l.protected).map(|l| l.id).chain(usual).collect()
 }
 
-/// Skydden och nycklarna i början av en fil som ligger i bitar.
+/// The protections and the keys in the beginning of a fragmented file.
 pub fn of_head(head: &[u8]) -> (Vec<Protection>, Vec<[u8; 16]>) {
     find(head, b"moov").map(|moov| (protections(moov), needs(moov))).unwrap_or_default()
 }
 
-/// Hur filen är låst: `pssh` för varje system, och nycklarna som spåren säger att de behöver.
+/// How the file is encrypted: `pssh` for each system, and the keys that the tracks say they need.
 pub fn protections(data: &[u8]) -> Vec<Protection> {
     let whole = |body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], b"pssh", body].concat();
     let boxes = Boxes(data).filter(|b| &b.0 == b"pssh").take(MOST_BOXES);
@@ -157,7 +158,7 @@ pub fn protections(data: &[u8]) -> Vec<Protection> {
 }
 
 impl Guard {
-    /// `sinf` hör till beskrivningen. Saknas `tenc` är det ett annat system.
+    /// `sinf` belongs to the description. If `tenc` is missing it is another system.
     pub fn new(sinf: &[u8]) -> Option<Self> {
         let scheme = match find(sinf, b"schm")?.get(4..8)? {
             b"cenc" => Scheme::Cenc,
@@ -174,26 +175,26 @@ impl Guard {
         !self.usual.protected || keys.get(&self.usual.id).is_some() || keys.session(&self.usual.id).is_some()
     }
 
-    /// Sant när det är systemet som låser upp spåret. Då går också de öppna proven dit.
+    /// True when it is the system that decrypts the track. Then the clear samples also go there.
     pub fn is_sealed(&self, keys: &Keys) -> bool {
         self.usual.protected && keys.get(&self.usual.id).is_none() && keys.session(&self.usual.id).is_some()
     }
 
-    /// Namnet på nyckeln som gäller när biten inte säger något annat.
+    /// The name of the key that applies when the fragment says nothing else.
     pub fn key(&self) -> [u8; 16] {
         self.usual.id
     }
 
-    /// Det som står i `stbl`, för proven i `moov` och grupper som bitarna pekar på.
+    /// What is in `stbl`, for the samples in `moov` and groups that the fragments point to.
     pub fn tables(&mut self, stbl: &[u8], count: u32) {
         self.groups = groups(stbl);
         self.table = self.secrets(stbl, count, &|_, _| None);
     }
 
-    /// `at` ger en del av filen, för värden som ligger någon annanstans.
+    /// `at` gives a part of the file, for values stored somewhere else.
     pub fn secrets<'a>(&self, data: &'a [u8], count: u32, at: &dyn Fn(u64, usize) -> Option<&'a [u8]>) -> Secrets {
         let own = groups(data);
-        // Vilken grupp proven hör till, i tur och ordning.
+        // Which group the samples belong to, in turn.
         let mut runs: Vec<(u32, Option<&Arc<Lock>>)> = Vec::new();
         for (_, d) in Boxes(data).filter(|b| &b.0 == b"sbgp") {
             let Some((version, _, mut fields)) = Fields::full(d) else { continue };
@@ -220,7 +221,7 @@ impl Guard {
         let mut runs = runs.into_iter();
         let mut run = runs.next();
         let mut out = Vec::new();
-        // Prov som finns på riktigt tar plats i tabellerna.
+        // Samples that really exist take up space in the tables.
         let count = count.min(data.len().max(1 << 16) as u32);
         for _ in 0..count {
             while run.is_some_and(|r| r.0 == 0) {
@@ -244,10 +245,10 @@ impl Guard {
     }
 }
 
-/// Värdena för varje prov.
+/// The values for each sample.
 struct Entries<'a> {
     fields: Fields<'a>,
-    /// Bara när de inte ligger i `senc`, där det står om proven är delade.
+    /// Only when they are not in `senc`, which states whether the samples are divided.
     sizes: Option<(u8, Fields<'a>)>,
     split: bool,
 }
@@ -257,7 +258,7 @@ fn entries<'a>(data: &'a [u8], at: &dyn Fn(u64, usize) -> Option<&'a [u8]>) -> O
         fields.u32()?;
         return Some(Entries { fields, sizes: None, split: flags & 2 != 0 });
     }
-    // Båda kan ha ett namn först, för olika slags värden.
+    // Both can have a name first, for different kinds of values.
     let get = |kind: &Kind| {
         let (version, flags, mut fields) = Fields::full(find(data, kind)?)?;
         fields.take(if flags & 1 != 0 { 8 } else { 0 })?;
@@ -299,13 +300,13 @@ impl Entries<'_> {
 }
 
 impl Secret {
-    /// Namnet på nyckeln, om provet är låst.
+    /// The name of the key, if the sample is encrypted.
     pub fn key(&self) -> Option<[u8; 16]> {
         self.lock.protected.then_some(self.lock.id)
     }
 
-    /// Provet som det är, för systemet att låsa upp. Inget när det inte har nyckeln, eller när
-    /// delarna inte ryms. `usual` är spårets egen nyckel, för ett öppet prov.
+    /// The sample as it is, for the system to decrypt. None when it does not have the key, or when the
+    /// parts do not fit. `usual` is the track's own key, for a clear sample.
     pub fn seal(&self, keys: &Keys, size: usize, usual: [u8; 16]) -> Option<Seal> {
         let id = self.key().unwrap_or(usual);
         if keys.get(&id).is_some() || keys.session(&id).is_none() {
@@ -331,7 +332,7 @@ impl Secret {
         Some(Seal { vault: keys.vault().clone(), id, iv: self.iv, chained, pattern, parts })
     }
 
-    /// Falskt när nyckeln saknas eller delarna inte ryms.
+    /// False when the key is missing or the parts do not fit.
     pub fn open(&self, keys: &Keys, data: &mut [u8]) -> bool {
         if !self.lock.protected {
             return true;
@@ -362,7 +363,7 @@ impl Secret {
         true
     }
 
-    /// De låsta blocken. Det som inte räcker till ett helt block är öppet.
+    /// The encrypted blocks. What is not enough for a whole block is clear.
     fn pattern(&self, data: &mut [u8], mut open: impl FnMut(&mut [u8])) {
         let (crypt, skip) = match (self.lock.crypt, self.lock.skip) {
             (0, _) | (_, 0) => (data.len() / BLOCK + 1, 0),

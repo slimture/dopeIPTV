@@ -1,11 +1,11 @@
-//! Hur fort det går. Mäts inte till vardags: tiden beror på vad annat
-//! datorn gör.
+//! How fast it goes. Not measured day to day: the time depends on what else
+//! the computer is doing.
 //!
 //!     H264_FILE=film.ts H264_THREADS=1 cargo test --release --test h264 hastighet -- --ignored --nocapture
 //!
-//! Filen är en transportström eller en ren H.264-ström. Jämför med
-//! `ffmpeg -threads 1 -benchmark -i film.ts -f null -`. Med H264_PLAIN
-//! räknas allt utan SIMD.
+//! The file is a transport stream or a raw H.264 stream. Compare with
+//! `ffmpeg -threads 1 -benchmark -i film.ts -f null -`. With H264_PLAIN
+//! everything is computed without SIMD.
 use crate::tools;
 use dopeplayer::demux::Packet;
 use dopeplayer::video::h264::Decoder;
@@ -16,7 +16,7 @@ use std::time::Instant;
 fn hastighet() {
     let file = std::env::var("H264_FILE").expect("H264_FILE ska peka på en ström");
     let threads: usize = std::env::var("H264_THREADS").ok().and_then(|t| t.parse().ok()).unwrap_or(1);
-    // Med H264_SHOW räknas också omräkningen till en bild att visa.
+    // With H264_SHOW the conversion to a picture to show is counted too.
     let show = std::env::var("H264_SHOW").is_ok();
     dopeplayer::video::h264::plain(std::env::var("H264_PLAIN").is_ok());
     let data = std::fs::read(&file).unwrap();

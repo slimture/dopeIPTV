@@ -1,5 +1,5 @@
-//! VC-1 (SMPTE ST 421:2013), alltså Windows Media Video 9 och den bild som en
-//! del Blu-ray har. Skriven ur standarden, som SMPTE lägger ut fritt.
+//! VC-1 (SMPTE ST 421:2013), that is Windows Media Video 9 and the video some
+//! Blu-rays have. Written from the standard, which SMPTE publishes freely.
 mod block;
 mod fields;
 mod filter;
@@ -23,22 +23,22 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Delarna i Advanced, efter startkoden (bilaga E).
+/// The units in Advanced, after the start code (annex E).
 const SLICE: u8 = 0x0b;
 const FIELD: u8 = 0x0c;
 const FRAME: u8 = 0x0d;
 const ENTRY: u8 = 0x0e;
 const SEQUENCE: u8 = 0x0f;
 
-/// En bild som andra bygger på, så som avkodaren har den.
+/// A picture that others refer to, as the decoder has it.
 #[derive(Clone)]
 struct Reference {
     planes: Arc<[Plane; 3]>,
     moved: Arc<Vec<Moved>>,
-    /// Värdena är hopdragna till halva skalan.
+    /// The values are compressed to half the scale.
     reduced: bool,
     woven: bool,
-    /// Så många bilder före den låg den som den byggde på.
+    /// This many pictures before it was the one it referred to.
     distance: u32,
     picture: Picture,
 }
@@ -46,7 +46,7 @@ struct Reference {
 pub struct Decoder {
     described: Option<ColourInfo>,
     sequence: Option<Arc<Sequence>>,
-    /// Den äldre och den nyare.
+    /// The older and the newer.
     references: [Option<Reference>; 2],
     held: Option<Picture>,
     rounding: i32,
@@ -55,8 +55,8 @@ pub struct Decoder {
     out: VecDeque<Arc<Picture>>,
 }
 
-/// Delarna i ett paket, med det som skyddar startkoderna borttaget. Finns inga
-/// startkoder är allt en bild.
+/// The units in a packet, with what protects the start codes removed. If there are no
+/// start codes, everything is one picture.
 fn units(data: &[u8]) -> Vec<(u8, Cow<'_, [u8]>)> {
     let mut starts = Vec::new();
     let mut at = 0;
@@ -74,13 +74,13 @@ fn units(data: &[u8]) -> Vec<(u8, Cow<'_, [u8]>)> {
         return if data.is_empty() { Vec::new() } else { vec![(FRAME, Cow::Borrowed(data))] };
     }
     let ends = starts.iter().skip(1).map(|s| s - 3).chain([data.len()]);
-    // Windows Media säger inte bildens egen startkod, bara dem för delarna.
+    // Windows Media does not give the picture's own start code, only those of the slices.
     let untold = Some(&data[..starts[0] - 3]).filter(|head| head.iter().any(|&b| b != 0)).map(|head| (FRAME, plain(head)));
     let told = starts.iter().zip(ends).map(|(&from, to)| (data[from], plain(&data[from + 1..to.max(from + 1)])));
     untold.into_iter().chain(told).collect()
 }
 
-/// Bilaga E: en trea efter två nollor är inte med.
+/// Annex E: a three after two zeros is not included.
 fn plain(data: &[u8]) -> Cow<'_, [u8]> {
     let guard = |at: usize| data[at] == 3 && data[at - 2..at] == [0, 0] && data.get(at + 1).is_none_or(|&b| b < 4);
     if !(2..data.len()).any(guard) {
@@ -101,14 +101,14 @@ fn plain(data: &[u8]) -> Cow<'_, [u8]> {
 
 fn described(private: &[u8]) -> Option<Sequence> {
     let (width, height, rest) = sized(private)?;
-    // Med startkoder är det Advanced, vad det än börjar på.
+    // With start codes it is Advanced, whatever it begins with.
     if rest.windows(4).any(|w| w == [0, 0, 1, SEQUENCE]) {
         return None;
     }
     Sequence::windows(width, height, rest)
 }
 
-/// Bildens sort: noll är hel, ett bygger på en tidigare och två också på en senare.
+/// The picture's type: zero is self-contained, one refers to an earlier picture and two also to a later one.
 pub(crate) fn kind(private: &[u8], data: &[u8]) -> Option<u8> {
     let sort = |kind| Some(match kind {
         Kind::I => 0,
@@ -147,7 +147,7 @@ impl Decoder {
         this
     }
 
-    /// Sekvensen eller en ingångspunkt.
+    /// The sequence or an entry point.
     fn about(&mut self, code: u8, body: &[u8]) {
         let bits = &mut Bits::new(body);
         let mut new = if code == SEQUENCE {
@@ -166,7 +166,7 @@ impl Decoder {
                 return;
             }
             if code == SEQUENCE && old.like(&new) {
-                // Samma sekvens en gång till: ingångspunkten som följer säger resten.
+                // The same sequence once more: the entry point that follows says the rest.
                 new = (**old).clone();
             }
             if old.mbs() != new.mbs() && new.entered {
@@ -177,7 +177,7 @@ impl Decoder {
         self.sequence = Some(Arc::new(new));
     }
 
-    /// En hel bild, med de delar den är uppdelad i.
+    /// A whole picture, with the slices it is divided into.
     fn picture(&mut self, sequence: &Arc<Sequence>, parts: &[(u8, Cow<[u8]>)], pts: Option<u64>) {
         let body = &parts[0].1;
         if !sequence.advanced && body.len() < 2 {
@@ -201,7 +201,7 @@ impl Decoder {
             head.rounding = self.rounding;
         }
         let ((width, height), mbs) = Head::size(sequence, head.small);
-        // Två halvbilder har alltid lika många rader av makroblock var.
+        // Two fields always have equally many macroblock rows each.
         let high = if sequence.interlaced { 2 * sequence.field_mbs().1 } else { mbs.1 };
         let is_b = matches!(head.kind, Kind::B | Kind::BI);
         let parted = head.mode == Mode::Fields;
@@ -212,10 +212,10 @@ impl Decoder {
         };
         let fits = |r: &&Reference| r.planes[1].stride == mbs.0 * 8 && r.planes[1].data.len() == mbs.0 * high * 64;
         if self.references.iter().rev().take(needs).any(|r| r.as_ref().filter(fits).is_none()) {
-            // Den bygger på något från före början.
+            // It refers to something from before the beginning.
             return;
         }
-        // Bilden den bygger på kan behöva räknas om först.
+        // The picture it refers to may need to be converted first.
         if let Some(back) = self.references[2 - needs.max(1)].as_mut().filter(|_| needs > 0) {
             if back.reduced != head.reduced {
                 let table = std::array::from_fn(|v| if head.reduced { ((v as i32 - 128) >> 1) + 128 } else { doubled(v) } as u8);
@@ -229,7 +229,7 @@ impl Decoder {
             None => [(16, 16), (8, 128), (8, 128)].map(|(size, value)| Plane { data: vec![value; mbs.0 * high * size * size], stride: mbs.0 * size }),
         };
         let size = if sequence.advanced { (width, height) } else { (16 * mbs.0, 16 * mbs.1) };
-        // Det som visas, och det som andra bilder bygger på när det är ett annat.
+        // What is shown, and what other pictures refer to when that is something else.
         let mut kept = None;
         let (moved, missing) = if parted {
             let (moved, missing, new) = self.fields(sequence, &head, parts, &mut planes, size);
@@ -271,7 +271,7 @@ impl Decoder {
             self.out.push_back(Arc::new(picture));
             return;
         }
-        self.damaged = damaged; // Felet följer med till nästa I-bild.
+        self.damaged = damaged; // The error carries over until the next I picture.
         let woven = head.mode != Mode::Progressive;
         let planes = kept.map_or(planes, Arc::new);
         self.refer(Reference { planes, moved: Arc::new(moved), reduced: head.reduced, woven, distance: head.distance, picture });
@@ -280,8 +280,8 @@ impl Decoder {
         }
     }
 
-    /// De två halvbilderna i en bild. Ger rörelsen, om något saknas, och bilden
-    /// som andra ska bygga på när den är en annan än den som visas.
+    /// The two fields of a picture. Returns the motion, whether something is missing, and the picture
+    /// others are to refer to when it is not the one shown.
     fn fields(
         &mut self, sequence: &Arc<Sequence>, head: &Head, parts: &[(u8, Cow<[u8]>)], planes: &mut [Plane; 3], size: (usize, usize),
     ) -> (Vec<Moved>, bool, Option<[Plane; 3]>) {
@@ -297,8 +297,8 @@ impl Decoder {
             }
             let Some(field) = head.field(sequence, bits, second) else { return (moved, true, kept) };
             let odd = usize::from(field.odd);
-            // Raderna i den här halvbilden hämtas ur bilden före, och de andra ur
-            // den första halvbilden.
+            // The lines of this parity are fetched from the previous picture, and the others from
+            // the first field.
             let mut fades = field.fade;
             if second && let Some(told) = fades[1 - odd].take() {
                 let changed = kept.get_or_insert_with(|| planes.clone());
@@ -348,7 +348,7 @@ impl Decoder {
         (moved, false, kept)
     }
 
-    /// Nästa bild som andra bygger på. Nu kan den förra visas.
+    /// The next picture that others refer to. Now the previous one can be shown.
     fn refer(&mut self, new: Reference) {
         self.release();
         self.held = Some(new.picture.clone());
@@ -356,7 +356,7 @@ impl Decoder {
         self.references[1] = Some(new);
     }
 
-    /// Den förra bilden en gång till.
+    /// The previous picture once more.
     fn repeat(&mut self, pts: Option<u64>) {
         let Some(last) = self.references[1].clone() else { return };
         self.refer(Reference { moved: Arc::default(), picture: Picture { pts, ..last.picture }, ..last });
@@ -390,8 +390,8 @@ impl Decoder {
     }
 }
 
-/// Alla delar av en bild eller en halvbild. `from` är den första radens nummer,
-/// och `again` läser förbi ett upprepat huvud.
+/// All slices of a picture or a field. `from` is the number of the first row,
+/// and `again` reads past a repeated header.
 fn slices(mut work: Work, first: Bits, parts: &[(u8, Cow<[u8]>)], from: usize, again: impl Fn(&mut Bits) -> bool) -> (Vec<Moved>, bool) {
     let high = work.mbs.1;
     let mut slices = vec![(0, first)];
@@ -413,7 +413,7 @@ fn slices(mut work: Work, first: Bits, parts: &[(u8, Cow<[u8]>)], from: usize, a
     (work.finish(), missing)
 }
 
-/// Räknar om ljuset i de jämna och de udda raderna.
+/// Converts the luma in the even and the odd lines.
 fn fade(planes: &mut Arc<[Plane; 3]>, told: [Option<(u32, u32)>; 2]) {
     if told == [None, None] {
         return;
@@ -441,7 +441,7 @@ fn mapped(plane: &Plane, table: &[u8; 256]) -> Plane {
     Plane { data: plane.data.iter().map(|&v| table[usize::from(v)]).collect(), stride: plane.stride }
 }
 
-/// Bilden som den ska visas, när den är hopdragen.
+/// The picture as it is to be shown, when it is compressed.
 fn shown(sequence: &Sequence, head: &Head, planes: &Arc<[Plane; 3]>) -> Arc<[Plane; 3]> {
     if !head.reduced && sequence.range == [None, None] {
         return planes.clone();
@@ -457,7 +457,7 @@ fn shown(sequence: &Sequence, head: &Head, planes: &Arc<[Plane; 3]>) -> Arc<[Pla
     }))
 }
 
-/// 8.3.8: ljuset har ändrats mellan bilderna. En tabell för ljuset och en för färgen.
+/// 8.3.8: the light has changed between the pictures. One table for the luma and one for the chroma.
 fn faded((scale, shift): (u32, u32)) -> ([u8; 256], [u8; 256]) {
     let (scale, shift) = (scale as i32, shift as i32);
     let (by, more) = if scale == 0 {

@@ -1,5 +1,5 @@
-//! Biblioteket genom huvudfilen, från ett program i C som i dopeIPTV:s läge:
-//! kanalbyten, fel, paus och spolning, och aldrig två förbindelser.
+//! The library through the header file, from a program in C as in dopeIPTV's position:
+//! channel changes, errors, pause and seeking, and never two connections.
 #![cfg(feature = "prov")]
 use std::process::Command;
 
@@ -22,7 +22,7 @@ const PROGRAM: &str = r##"
 #include <pthread.h>
 
 static int32_t hdr(dope_player *p) { dope_media m; dope_get_media(p, &m); return m.hdr; }
-/* Bilden i tal: bitar, täthet, matris, grundfärger, överföring och räckvidd. */
+/* The picture in numbers: bits, sampling, matrix, primaries, transfer and range. */
 static int is_picture(dope_player *p, int depth, int sampling, int matrix, int primaries, int transfer, int range) {
     dope_info i;
     dope_get_info(p, &i, sizeof i);
@@ -37,7 +37,7 @@ static void *late(void *p) {
     assert(dope_overlay(p, 3, 10, 10, 2, 2, 8, white) == 0);
     return NULL;
 }
-/* En skylt från en annan tråd väcker den som väntar. */
+/* An overlay from another thread wakes the one that waits. */
 static void woken(dope_player *p) {
     pthread_t thread;
     struct timespec a, b;
@@ -53,7 +53,7 @@ static void woken(dope_player *p) {
     assert(dope_overlay(p, 3, 0, 0, 2, 2, 7, (const uint8_t *)"") == -1);
 }
 
-/* Spelar tills count bilder har visats, och ger den sista. */
+/* Plays until count pictures have been shown, and gives the last one. */
 static dope_frame play(dope_player *p, int count) {
     dope_frame f, last;
     int wait, shown = 0;
@@ -120,14 +120,14 @@ int main(int argc, char **argv) {
     assert(dope_set(p, "max-behind", "31") == -1 && dope_set(p, "max-behind", "10") == 0 && dope_set(p, "max-behind", "") == 0);
     assert(dope_record(p, NULL) == 0 && dope_record(p, "/finns/inte") == -1 && dope_recorded(p) == -1);
 
-    /* Kanaler fram och tillbaka. */
+    /* Channels back and forth. */
     for (int n = 0; n < 6; n++) {
         assert(dope_open(p, argv[1 + n % 2]) == 0);
         f = play(p, 5);
         int big = n % 2;
         assert(f.width == (big ? 1280 : 720) && f.height == (big ? 720 : 576));
         assert(f.matrix == (big ? 709 : 601) && f.aspect_w == 16 && f.aspect_h == 9 && f.damaged == 0);
-        /* Hela planet ska gå att läsa. */
+        /* The whole plane must be readable. */
         unsigned sum = 0;
         for (int i = 0; i < 3; i++)
             for (int y = 0; y < (i ? f.height / 2 : f.height); y++) sum += f.plane[i][y * f.stride[i] + (i ? f.width / 2 : f.width) - 1];
@@ -135,10 +135,10 @@ int main(int argc, char **argv) {
         assert(dope_set(p, "memory", text) == 0 && dope_set(p, "memory", "skräp") == -1);
         dope_info info;
         memset(&info, 1, sizeof info);
-        dope_get_info(p, &info, 24); /* Den som är byggd mot en äldre, kortare. */
+        dope_get_info(p, &info, 24); /* One that is built against an older, shorter one. */
         assert(info.net_speed > 100000 && info.container[0] == 1);
         memset(&info, 1, sizeof info);
-        dope_get_info(p, &info, offsetof(dope_info, depth)); /* Den som är från före bildens tal. */
+        dope_get_info(p, &info, offsetof(dope_info, depth)); /* One from before the picture's numbers. */
         assert(!strcmp(info.container, "MPEG-TS") && info.reserved == 0 && info.depth == 0x01010101 && info.range == 0x01010101);
         dope_get_info(p, &info, offsetof(dope_info, dolby_vision));
         assert(info.depth == 8 && info.dolby_vision == 0x01010101 && info.atmos == 0x01010101);
@@ -151,27 +151,27 @@ int main(int argc, char **argv) {
         assert(sum > 0 && state(p).first_frame_ms >= 0 && state(p).shown == 5);
     }
 
-    /* Fel ska synas, utan att visa adressen, och nästa kanal ska gå bra. */
+    /* Errors must be seen, without showing the address, and the next channel must work. */
     assert(dope_open(p, argv[3]) == 0);
     for (int n = 0; n < 500 && (dope_error(p, text, sizeof text) == 0 || !strstr(text, "404")); n++) usleep(10000);
     assert(strstr(text, "404") && !strstr(text, "hemlis"));
     assert(dope_error(p, small, sizeof small) > 8 && strlen(small) <= 7);
     unsigned long long event = 0; int gave_up = 0;
-    while ((event = dope_event(p, event, text, sizeof text))) { gave_up |= strstr(text, "ger upp") != NULL; assert(!strstr(text, "hemlis")); }
+    while ((event = dope_event(p, event, text, sizeof text))) { gave_up |= strstr(text, "gives up") != NULL; assert(!strstr(text, "hemlis")); }
     assert(gave_up && dope_reason(p) == DOPE_REASON_MISSING && dope_fault(p) == DOPE_FAULT_STREAM && dope_get_memory(p, text, sizeof text) == 0);
     assert(dope_open(p, "http://hemlis@/") == -1 && dope_error(p, text, sizeof text) > 0 && !strstr(text, "hemlis"));
     assert(dope_open(p, "/finns/inte") == -1 && state(p).open == 0);
     assert(dope_reason(p) == DOPE_REASON_FILE && dope_error(p, text, sizeof text) > 0 && !strstr(text, "finns/inte"));
     assert(dope_open(p, "/tmp") == -1 && dope_reason(p) == DOPE_REASON_FILE && is_picture(p, 0, 0, 0, 0, 0, 0));
-    if (geteuid() != 0) assert(dope_open(p, argv[16]) == -1 && dope_reason(p) == DOPE_REASON_FILE); /* Får inte läsas. */
+    if (geteuid() != 0) assert(dope_open(p, argv[16]) == -1 && dope_reason(p) == DOPE_REASON_FILE); /* May not be read. */
     assert(dope_open(p, "http://hemlis@/") == -1 && dope_reason(p) == DOPE_REASON_OTHER);
 
-    /* En fil: paus, spolning och slut. */
+    /* A file: pause, seeking and end. */
     assert(dope_open(p, argv[4]) == 0);
     play(p, 3);
     dope_swapped(p); dope_swapped(NULL);
     dope_volume(p, 0.5);
-    assert(dope_error(p, text, sizeof text) > 0 && strstr(text, "jud")); /* spelar ändå */
+    assert(dope_error(p, text, sizeof text) > 0 && (strstr(text, "ound") || strstr(text, "udio"))); /* plays anyway */
     assert(dope_set(p, "audio-channels", "stereo") == 0);
     dope_pause(p, 1);
     double at = state(p).position;
@@ -187,7 +187,7 @@ int main(int argc, char **argv) {
     for (int n = 0; n < 3000 && !state(p).ended; n++) { dope_next_frame(p, &f, &wait); usleep(wait * 1000); }
     assert(state(p).ended);
 
-    /* Kapitel, en bild i taget, stillbild, fart och upprepning. */
+    /* Chapters, one picture at a time, still picture, speed and repeat. */
     dope_chapter chapters[3];
     assert(dope_chapters(p, NULL, 0) == 2 && dope_chapters(p, chapters, 3) == 2 && chapters[0].start == 0 && chapters[0].end == 1.5);
     assert(chapters[1].start == 1.5 && fabs(chapters[1].end - 4) < 0.1 && !strcmp(chapters[1].title, "Mitten å"));
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
     assert(dope_choose(p, DOPE_TEXT, DOPE_OFF) == 0 && dope_tracks(p, tracks, 4) == 2 && !(tracks[0].selected && tracks[1].selected));
     assert(dope_choose(p, DOPE_TEXT, words.id) == 0 && dope_choose(p, DOPE_AUDIO, words.id) == -1 && dope_choose(p, 7, 0) == -1);
 
-    /* Egna undertexter, från en fil och från nätet, och två samtidigt. */
+    /* Subtitles of your own, from a file and from the network, and two at the same time. */
     int64_t own = dope_add_text(p, argv[8], "swe", "Min egen"), far = dope_add_text(p, argv[9], NULL, NULL);
     assert(own > 0 && far > own && dope_add_text(p, NULL, NULL, NULL) == -1 && dope_add_text(p, "http://hemlis@/", NULL, NULL) == -1);
     assert(dope_choose(p, DOPE_TEXT, own) == 0 && dope_choose(p, DOPE_SECOND_TEXT, own) == -1 && dope_choose(p, DOPE_SECOND_TEXT, far) == 0);
@@ -254,8 +254,8 @@ int main(int argc, char **argv) {
     int64_t gone = dope_add_text(p, "/finns/inte.srt", NULL, NULL);
     assert(gone > far);
     for (int n = 0; dope_tracks(p, NULL, 0) > 4; n++) { assert(n < 1000); usleep(5000); }
-    assert(dope_error(p, text, sizeof text) > 0 && strstr(text, "Undertexten") && dope_choose(p, DOPE_TEXT, gone) == -1);
-    /* Från samma dator som kanalen följer de egna raderna med. */
+    assert(dope_error(p, text, sizeof text) > 0 && strstr(text, "Subtitle") && dope_choose(p, DOPE_TEXT, gone) == -1);
+    /* From the same host as the channel the custom headers are sent along. */
     dope_player *other = dope_new("finnsinte");
     assert(dope_add_text(other, argv[8], NULL, NULL) == -1);
     assert(dope_set(other, "header:X-Prov", "ja") == 0 && dope_open(other, argv[10]) == 0);
@@ -268,7 +268,7 @@ int main(int argc, char **argv) {
     assert(dope_tracks(p, tracks, 4) == 0 && dope_choose(p, DOPE_TEXT, DOPE_AUTO) == -1);
     assert(state(p).open == 0 && dope_error(p, text, sizeof text) == 0 && text[0] == 0);
 
-    /* En sändning som går att spola: 60 bitar på en sekund. */
+    /* A broadcast that can be seeked in: 60 segments of one second. */
     double from = -1, to = -1;
     assert(dope_get_window(p, &from, &to) == 0 && from == -1);
     assert(dope_open(p, argv[5]) == 0);
@@ -280,14 +280,14 @@ int main(int argc, char **argv) {
     assert(to - from > 50 && to - from < 60 && state(p).position >= from && state(p).position <= to + 1);
     dope_stop(p);
 
-    /* PQ syns i uppgifterna, HLG likaså, och vanlig bild är noll. */
+    /* PQ is seen in the information, HLG too, and an ordinary picture is zero. */
     for (int n = 0; n < 3; n++) {
         assert(dope_open(p, argv[n < 2 ? 6 + n : 4]) == 0);
         play(p, 1);
         assert(hdr(p) == (n + 1) % 3);
         if (n < 2) assert(is_picture(p, 10, 420, 2020, 2020, n ? DOPE_TRANSFER_HLG : DOPE_TRANSFER_PQ, DOPE_RANGE_LIMITED));
     }
-    /* Tätare färg, och hela skalan. */
+    /* Denser chroma, and the full range. */
     assert(dope_open(p, argv[14]) == 0);
     play(p, 1);
     assert(is_picture(p, 8, 444, 709, 709, DOPE_TRANSFER_SDR, DOPE_RANGE_FULL));
@@ -297,7 +297,7 @@ int main(int argc, char **argv) {
     dope_stop(p);
     assert(is_picture(p, 0, 0, 0, 0, 0, 0));
 
-    /* Hur nära gränsen, och provet av grafikkortet. Vad det svarar beror på datorn. */
+    /* How close to the limit, and the test of the GPU. What it answers depends on the computer. */
     dope_load load;
     dope_try card;
     memset(&load, 1, sizeof load);
@@ -307,11 +307,11 @@ int main(int argc, char **argv) {
     assert(dope_try_card(p) == -1 && dope_try_card(NULL) == -1);
     assert(dope_open(p, argv[1]) == 0);
     play(p, 3);
-    assert(dope_try_card(p) == -1); /* Inget kort avkodar MPEG-2 hos oss. */
+    assert(dope_try_card(p) == -1); /* No GPU decodes MPEG-2 with us. */
     memset(&card, 1, sizeof card);
-    dope_get_try(p, &card, 8); /* Den som är byggd mot en kortare. */
+    dope_get_try(p, &card, 8); /* One that is built against a shorter one. */
     assert(card.state == DOPE_TRY_UNSUPPORTED && card.compared == 0 && card.why[0] == 1);
-    /* Avkodar kortet redan finns inget att prova, så här går filmen i programvara. */
+    /* If the GPU already decodes there is nothing to test, so here the film runs in software. */
     assert(dope_set(p, "hwdec", "no") == 0 && dope_open(p, argv[17]) == 0);
     play(p, 30);
     assert(dope_try_card(p) == 0 && dope_try_card(p) == 0);
@@ -329,21 +329,21 @@ int main(int argc, char **argv) {
     assert(card.state == DOPE_TRY_NONE);
     assert(hdr(p) == 0);
 
-    /* Spelar in ur samma förbindelse, och aldrig över en fil som finns. */
+    /* Records from the same connection, and never over a file that exists. */
     assert(dope_set(p, "timeshift", "100") == 0 && dope_open(p, argv[12]) == 0);
     play(p, 3);
     assert(dope_record(p, argv[4]) == -1 && dope_record(p, argv[13]) == 0 && dope_record(p, argv[13]) == -1);
     for (int n = 0; n < 500 && dope_recorded(p) < 300000; n++) { dope_next_frame(p, &f, &wait); usleep(10000); }
     assert(dope_recorded(p) >= 300000 && dope_record(p, NULL) == 0 && dope_recorded(p) == -1);
     dope_recording made;
-    for (int n = 0; dope_get_recording(p, &made, sizeof made), made.state < 3; n++) { assert(n < 2000); usleep(5000); } /* Disken kan ha mycket att göra. */
+    for (int n = 0; dope_get_recording(p, &made, sizeof made), made.state < 3; n++) { assert(n < 2000); usleep(5000); } /* The disk can be busy. */
     assert(made.state == 3);
     int told = 0;
-    for (event = 0; (event = dope_event(p, event, text, sizeof text));) told |= strstr(text, "inspelningen") != NULL;
+    for (event = 0; (event = dope_event(p, event, text, sizeof text));) told |= strstr(text, "the recording") != NULL;
     assert(told && dope_set(p, "timeshift", "") == 0);
     dope_stop(p);
 
-    /* Utan kanal, och i paus. */
+    /* Without a channel, and paused. */
     woken(p);
     assert(dope_open(p, argv[1]) == 0);
     for (int n = 0; n < 5; n++) assert(dope_wait_frame(p, 3000) == 1);
@@ -352,7 +352,7 @@ int main(int argc, char **argv) {
     dope_pause(p, 0);
     dope_stop(p);
 
-    /* Stängs mitt i en kanal. */
+    /* Closed in the middle of a channel. */
     assert(dope_wait_frame(p, 30) == 0);
     assert(dope_open(p, argv[1]) == 0);
     for (int n = 0; n < 5; n++) assert(dope_wait_frame(p, 3000) == 1);
@@ -387,13 +387,13 @@ fn ett_program_i_c() {
         "/hemlis/5" => {
             let begun = std::time::Instant::now();
             s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_ok()
-                && live(s, &channels[0], 0, channels[0].len(), || (begun.elapsed().as_secs_f64() / 12.0).min(1.0)) // Långsamt, så att den inte hinner ta slut.
+                && live(s, &channels[0], 0, channels[0].len(), || (begun.elapsed().as_secs_f64() / 12.0).min(1.0)) // Slowly, so that it does not have time to end.
         }
         "/hemlis/2" => respond(s, "200 OK", "", &channels[1]),
         "/hemlis/4" => respond(s, "200 OK", "", format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{}", "#EXTINF:1,\n1\n".repeat(60)).as_bytes()),
         _ => respond(s, "404 Not Found", "", b""),
     });
-    // En annan dator ska inte få de egna raderna, som kan vara nycklar.
+    // Another computer must not get our own headers, which can be keys.
     let channel = film("720x576", "mpegts");
     let second = Server::new(move |r, s| match r.path.as_str() {
         "/kanal" => respond(s, "200 OK", "", &channel),
@@ -403,7 +403,7 @@ fn ett_program_i_c() {
     let library = library();
     let source = Temp::with("prov.c", PROGRAM.as_bytes());
     let words = Temp::with("prov.srt", b"1\n00:00:00,000 --> 00:00:03,000\nHej\n");
-    // Till en fil, för i ett rör går längden inte att skriva i början efteråt.
+    // To a file, since in a pipe the length cannot be written at the start afterwards.
     let movie = Temp::new("prov.mkv");
     let chapter = |from, to, name| format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={from}\nEND={to}\ntitle={name}\n");
     let chapters = format!(";FFMETADATA1\n{}{}", chapter(0, 1500, "Början"), chapter(1500, 4000, "Mitten å"));
@@ -448,7 +448,7 @@ fn ett_program_i_c() {
     text.lines().filter(|l| l.starts_with("prov: ") || l.starts_with("last: ")).for_each(|l| println!("{l}"));
     let recorded = recording.read();
     assert!(recorded.len() >= 300_000);
-    // Filen är ompackad, men varje paket är orört och inget saknas emellan.
+    // The file is remuxed, but every packet is untouched and nothing is missing in between.
     let original = Temp::with("sant.ts", &sent);
     let packets = |path: &str, kind: &str| -> Vec<String> {
         let found = ffprobe(&["-select_streams", kind, "-show_packets", "-show_entries", "packet=data_hash"], path);

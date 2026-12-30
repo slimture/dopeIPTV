@@ -1,4 +1,4 @@
-//! Ljudformaten utom AAC, Dolby och MP2. FFmpeg används bara som facit.
+//! The audio formats except AAC, Dolby and MP2. FFmpeg is used only as the reference.
 #[path = "../common/mod.rs"]
 mod common;
 mod alac;

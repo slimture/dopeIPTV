@@ -1,9 +1,9 @@
-//! Gör avkodade bilder i ordning för en kodare: hela bilder i stället för
-//! halva, lagom stora, med åtta bitar i 4:2:0 och färger för en vanlig skärm,
-//! och med undertexten inbränd om någon vill ha den.
+//! Prepares decoded pictures for an encoder: frames instead of fields, of a suitable size, with
+//! eight bits in 4:2:0 and colors for an ordinary screen, and with the subtitles burned in if
+//! anyone wants them.
 //!
-//! Allt som kommer ut har samma format, det som `Preparer::format` säger,
-//! också om källan byter mitt i.
+//! Everything that comes out has the same format, the one that `Preparer::format` says, even if
+//! the source changes midway.
 use super::light::Recipe;
 use super::{Colour, Matrix, Picture, Plane, Primaries, Samples, Sampling, Transfer, VideoFormat, View};
 use crate::draw::canvas::Canvas;
@@ -11,15 +11,15 @@ use crate::player::fields::{Deinterlace, Fields, Shot};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Vad mottagaren klarar.
+/// What the receiver can handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wish {
-    /// Bilden får inte bli större än så. Den förstoras aldrig.
+    /// The picture must not become larger than this. It is never enlarged.
     pub width: usize,
     pub height: usize,
-    /// Så många bilder per sekund, som mest.
+    /// This many pictures per second, at most.
     pub rate: u32,
-    /// Gör två hela bilder av varje sammanflätad.
+    /// Makes two whole frames of every interlaced one.
     pub deinterlace: bool,
     pub threads: usize,
 }
@@ -35,25 +35,25 @@ pub struct Preparer {
     format: VideoFormat,
     wish: Wish,
     fields: Fields,
-    /// Så långt efter den förra som gick vidare ska nästa vara, i 90 kHz, och hur
-    /// mycket glesare det är just nu.
+    /// The next one must be this far after the previous one that went on, in 90 kHz, and how much
+    /// sparser it is right now.
     gap: i64,
     thin: i64,
     kept: Option<i64>,
     step: i64,
     ready: VecDeque<Shot>,
-    /// Hur bilder av det senaste formatet görs om.
+    /// How pictures of the latest format are converted.
     scheme: Option<(VideoFormat, Scheme)>,
     last: Option<i64>,
 }
 
 impl Preparer {
-    /// `first` är källans format.
+    /// `first` is the format of the source.
     pub fn new(first: &VideoFormat, wish: Wish) -> Self {
         let (width, height) = fit(first, &wish);
         let double = wish.deinterlace && !first.progressive;
         let (num, den) = (first.rate.0.max(1) * if double { 2 } else { 1 }, first.rate.1.max(1));
-        // 59,94 ryms i 60 men inte i 50.
+        // 59.94 fits in 60 but not in 50.
         let every = num.div_ceil(den * wish.rate.max(1)).max(1);
         let mut colour = first.colours();
         if Recipe::new(first, false).plan.is_some() || colour.matrix == Matrix::Rgb {
@@ -73,12 +73,12 @@ impl Preparer {
         Self { format, wish, fields: Fields::default(), gap: 90_000 / i64::from(wish.rate.max(1)), thin: 1, kept: None, step: 90_000 * i64::from(format.rate.1) / i64::from(format.rate.0.max(1)), ready: VecDeque::new(), scheme: None, last: None }
     }
 
-    /// Formatet på det som kommer ut.
+    /// The format of what comes out.
     pub fn format(&self) -> &VideoFormat {
         &self.format
     }
 
-    /// Bara var så många bild går vidare, tills något annat sägs.
+    /// Only every this many pictures goes on, until something else is said.
     pub fn thin(&mut self, every: u32) {
         self.thin = i64::from(every.max(1));
     }
@@ -93,7 +93,7 @@ impl Preparer {
         self.keep(out);
     }
 
-    /// Det som väntar på en bild som inte kommer.
+    /// What is waiting for a picture that is not coming.
     pub fn finish(&mut self) {
         let mut out = Vec::new();
         self.fields.finish(&mut out);
@@ -102,7 +102,7 @@ impl Preparer {
 
     fn keep(&mut self, shots: Vec<Shot>) {
         for shot in shots {
-            // Tiderna avgör, för strömmen kan byta takt. De är ofta avrundade.
+            // The times decide, because the stream can change frame rate. They are often rounded.
             let gap = if self.thin > 1 { self.gap.max(self.step * self.thin) } else { self.gap };
             if self.kept.is_none_or(|kept| shot.time < kept || shot.time - kept >= gap - gap / 10) {
                 self.kept = Some(shot.time);
@@ -111,21 +111,22 @@ impl Preparer {
         }
     }
 
-    /// När nästa bild ska visas, så att rätt text kan ritas för den.
+    /// When the next picture is to be shown, so that the right text can be drawn for it.
     pub fn time(&self) -> Option<i64> {
         self.ready.front().map(|shot| shot.time)
     }
 
-    /// Nästa färdiga bild, med texten ovanpå.
+    /// The next finished picture, with the text on top.
     pub fn next_picture(&mut self, text: Option<&Overlay>) -> Option<Picture> {
         let Shot { time, picture, .. } = self.ready.pop_front()?;
-        // Scenens ljus i Dolby Vision används inte här: det kan bytas i varje bild, och tabellen tar 33 ms.
+        // The scene's light in Dolby Vision is not used here: it can change in every picture, and the
+        // table takes 33 ms.
         let mut from = picture.format;
         from.colour.vision = None;
         if self.scheme.as_ref().is_none_or(|(format, _)| *format != from) {
             self.scheme = Some((from, Scheme::new(&from, &self.format)));
         }
-        let scheme = &self.scheme.as_ref().expect("just gjord").1;
+        let scheme = &self.scheme.as_ref().expect("just made").1;
         let pixels = if scheme.same && text.is_none() && (0..3).all(|n| matches!(picture.plane(n).samples, Samples::U8(_))) {
             picture.pixels.clone()
         } else {
@@ -139,7 +140,7 @@ impl Preparer {
     }
 }
 
-/// Den största storleken som ryms, med samma form och jämna sidor.
+/// The largest size that fits, with the same shape and even sides.
 fn fit(format: &VideoFormat, wish: &Wish) -> (usize, usize) {
     let (w, h) = (format.width.max(2) as f64, format.height.max(2) as f64);
     let by = (wish.width as f64 / w).min(wish.height as f64 / h).min(1.0);
@@ -147,7 +148,7 @@ fn fit(format: &VideoFormat, wish: &Wish) -> (usize, usize) {
     if by == 1.0 { (format.width.max(2) & !1, format.height.max(2) & !1) } else { (even(w), even(h)) }
 }
 
-/// Bildens form på skärmen.
+/// The shape of the picture on the screen.
 fn shape(format: &VideoFormat) -> f64 {
     match format.aspect {
         (0, _) | (_, 0) => format.width.max(1) as f64 / format.height.max(1) as f64,
@@ -155,31 +156,31 @@ fn shape(format: &VideoFormat) -> f64 {
     }
 }
 
-/// Punkterna räknas med så många bitar utöver åtta medan de görs om.
+/// The pixels are computed with this many bits beyond eight while they are converted.
 const EXTRA: u32 = 5;
-/// Vikterna i filtret är delar av så här mycket.
+/// The weights in the filter are parts of this much.
 const ONE: u32 = 14;
 
-/// Hur bilder av ett format blir till ett annat.
+/// How pictures of one format become another.
 struct Scheme {
-    /// Punkterna är redan rätt.
+    /// The pixels are already right.
     same: bool,
-    /// Var i den nya bilden den hamnar. Utanför blir det svart.
+    /// Where in the new picture it ends up. Outside it is black.
     area: [usize; 4],
-    /// Vågrätt och lodrätt för ljuset, och för färgen.
+    /// Horizontally and vertically for luma, and for chroma.
     scales: [[Scale; 2]; 2],
     table: Option<Table>,
 }
 
 impl Scheme {
     fn new(from: &VideoFormat, to: &VideoFormat) -> Self {
-        // En källa med annan form får svarta kanter.
+        // A source with another shape gets black borders.
         let ratio = shape(from) / shape(to);
         let part = |size: usize, by: f64| if by > 0.985 { size } else { ((size as f64 * by / 4.0).round() as usize * 4).clamp(2, size) };
         let (w, h) = (part(to.width, ratio), part(to.height, 1.0 / ratio));
         let area = [(to.width - w) / 4 * 2, (to.height - h) / 4 * 2, w, h];
         let (sx, sy) = from.sampling.shift();
-        // Hur långt till höger om, och under, ljusets punkt färgens ligger.
+        // How far to the right of, and below, the luma sample the chroma sample is.
         let offset = |format: &VideoFormat, shift: (usize, usize)| {
             let place = usize::from(format.colour.place);
             [if shift.0 == 0 { 0.0 } else { [0.0, 0.5][place % 2] }, if shift.1 == 0 { 0.0 } else { [0.5, 0.0, 1.0][(place / 2).min(2)] }]
@@ -204,7 +205,7 @@ impl Scheme {
         let mut luma = vec![16u8; width * to.height];
         let mut tints = [vec![128u8; half * to.height / 2], vec![128u8; half * to.height / 2]];
         let [left, top, w, h] = self.area;
-        // En färgrad och dess två ljusrader görs i taget.
+        // One chroma row and its two luma rows are made at a time.
         let each = (h / 2).div_ceil(threads.max(1)).max(1);
         let [cb, cr] = &mut tints;
         let parts = luma[top * width..][..h * width].chunks_mut(2 * each * width).zip(cb[top / 2 * half..][..h / 2 * half].chunks_mut(each * half)).zip(cr[top / 2 * half..][..h / 2 * half].chunks_mut(each * half));
@@ -218,7 +219,7 @@ impl Scheme {
         [Plane { data: luma, stride: width }, Plane { data: cb, stride: half }, Plane { data: cr, stride: half }]
     }
 
-    /// Raderna från färgrad `first`.
+    /// The rows from chroma row `first`.
     fn part(&self, picture: &Picture, first: usize, (luma, cb, cr): (&mut [u8], &mut [u8], &mut [u8]), width: usize, left: usize, w: usize) {
         let views = [0, 1, 2].map(|n| picture.plane(n));
         let extra = [0, 1, 1].map(|n| picture.format.bits(n).saturating_sub(8));
@@ -255,17 +256,17 @@ impl Scheme {
     }
 }
 
-/// Hur en rad eller kolumn blir längre eller kortare: för varje ny punkt var
-/// de gamla börjar, och deras vikter.
+/// How a row or column becomes longer or shorter: for each new pixel where the old ones start,
+/// and their weights.
 struct Scale {
     taps: usize,
     from: Vec<usize>,
     weights: Vec<i16>,
-    /// Punkterna är desamma.
+    /// The pixels are the same.
     same: bool,
 }
 
-/// Bikubisk kurva (Catmull-Rom): skarp, och nästan utan ringar.
+/// Bicubic curve (Catmull-Rom): sharp, and almost without ringing.
 fn curve(x: f64) -> f64 {
     let x = x.abs();
     if x < 1.0 {
@@ -278,10 +279,10 @@ fn curve(x: f64) -> f64 {
 }
 
 impl Scale {
-    /// `place` är var bland de `old` punkterna en ny ligger, och `by` hur
-    /// många av dem det går på varje.
+    /// `place` is where among the `old` pixels a new one is, and `by` how many of them there are to
+    /// each.
     fn new(old: usize, new: usize, by: f64, place: impl Fn(f64) -> f64) -> Self {
-        // Kurvan breds ut när bilden krymper, så att alla punkter räknas.
+        // The curve is widened when the picture shrinks, so that all pixels count.
         let wide = by.max(1.0);
         let taps = ((4.0 * wide).ceil() as usize).next_multiple_of(4).min(old.max(1));
         let (mut from, mut weights) = (Vec::with_capacity(new), Vec::with_capacity(new * taps));
@@ -293,13 +294,13 @@ impl Scale {
             let start = first.clamp(0, (old - taps) as i64);
             let mut own = vec![0.0; taps];
             for i in 0..taps as i64 {
-                // Utanför kanten upprepas den sista punkten.
+                // Outside the edge the last pixel is repeated.
                 let to = (first + i).clamp(0, old as i64 - 1) - start;
                 own[to.clamp(0, taps as i64 - 1) as usize] += curve(((first + i) as f64 - at) / wide);
             }
             let whole: f64 = own.iter().sum();
             let mut round: Vec<i16> = own.iter().map(|v| (v / whole * f64::from(1 << ONE)).round() as i16).collect();
-            // Summan ska vara precis ett: en jämn yta förblir som den är.
+            // The sum must be exactly one: a flat area stays as it is.
             let less = (1 << ONE) - round.iter().map(|&v| i32::from(v)).sum::<i32>();
             let most = (0..taps).max_by_key(|&i| round[i]).unwrap_or(0);
             round[most] += less as i16;
@@ -313,7 +314,7 @@ impl Scale {
         &self.weights[n * self.taps..][..self.taps]
     }
 
-    /// Räknar ut ny rad `y` ur raderna i planet, med `extra` bitar utöver åtta.
+    /// Computes new row `y` from the rows in the plane, with `extra` bits beyond eight.
     fn down<T: Copy + Into<i32>>(&self, samples: &[T], view: &View, extra: u32, y: usize, sum: &mut Vec<i32>, out: &mut Vec<i16>) {
         let row = |y: usize| &samples[y.min(view.height - 1) * view.stride..][..view.width];
         out.clear();
@@ -363,25 +364,25 @@ fn dot(line: &[i16], weights: &[i16]) -> i16 {
     ((sum + (1 << ONE >> 1)) >> ONE) as i16
 }
 
-/// Färgerna omräknade för en vanlig skärm: från ljus och två färger till
-/// rött, grönt och blått, och därifrån genom ett galler av färdiga svar.
-/// Mellan dem räknas det rakt, mellan de fyra hörn som ligger närmast.
+/// The colors converted for an ordinary screen: from luma and two chroma values to red, green
+/// and blue, and from there through a grid of ready answers. Between them it is computed
+/// linearly, between the four nearest corners.
 struct Table {
-    /// Rad för rad, och det som läggs till, i 4096-delar.
+    /// Row by row, and what is added, in 4096ths.
     matrix: [[i32; 4]; 3],
     grid: Vec<[i16; 4]>,
 }
 
-/// Så många steg har gallret åt varje håll, som logaritm.
+/// The grid has this many steps in each direction, as a logarithm.
 const STEPS: u32 = 5;
 const SIDE: usize = (1 << STEPS) + 1;
-/// Fullt rött, grönt eller blått.
+/// Full red, green or blue.
 const FULL: i32 = 256 << EXTRA;
 
 impl Table {
-    /// Inget när färgerna redan är rätt.
+    /// None when the colors are already right.
     fn new(from: &VideoFormat, to: &VideoFormat) -> Option<Self> {
-        // Punkterna räknas som åtta bitar med decimaler.
+        // The pixels are counted as eight bits with decimals.
         let recipe = Recipe::new(&VideoFormat { depth: (8, 8), ..*from }, false);
         let (old, new) = (from.colours(), to.colours());
         if recipe.plan.is_none() && !old.full_range && old.matrix == new.matrix {
@@ -406,7 +407,7 @@ impl Table {
 
     #[inline(always)]
     fn show(&self, colour: [i16; 3]) -> [i32; 4] {
-        // Var i gallret, och hur långt in i rutan i 256-delar.
+        // Where in the grid, and how far into the cell in 256ths.
         const DOWN: u32 = 8 + EXTRA - STEPS;
         const { assert!(DOWN == 8) };
         let [y, u, v] = colour.map(i32::from);
@@ -414,8 +415,8 @@ impl Table {
         let step = [SIDE * SIDE, SIDE, 1];
         let at = (0..3).map(|n| (rgb[n] >> DOWN) as usize * step[n]).sum::<usize>();
         let [a, b, c] = [0, 1, 2].map(|n| (rgb[n] & 255, step[n]));
-        // Från hörnet längst ner till det längst upp, åt det håll först som
-        // färgen har kommit längst.
+        // From the lowest corner to the highest, first in the direction where the color has come
+        // furthest.
         let (a, b) = if a.0 < b.0 { (b, a) } else { (a, b) };
         let (b, c) = if b.0 < c.0 { (c, b) } else { (b, c) };
         let (a, b) = if a.0 < b.0 { (b, a) } else { (a, b) };
@@ -424,10 +425,10 @@ impl Table {
         std::array::from_fn(|i| ((0..4).map(|n| i32::from(corners[n][i]) * shares[n]).sum::<i32>() + 128) >> 8)
     }
 
-    /// Två rader ljus och deras färg.
+    /// Two rows of luma and their chroma.
     fn rows(&self, [a, b, u, v]: &mut [Vec<i16>; 4]) {
         let count = u.len();
-        // Färgen mellan två punkter, för udda kolumner.
+        // The chroma between two samples, for odd columns.
         let mut next = [u[0], v[0]];
         for x in 0..count {
             let own = next;
@@ -438,7 +439,7 @@ impl Table {
                 for (at, tint) in [(2 * x, own), (2 * x + 1, between)] {
                     let [y, cb, cr, _] = self.show([row[at], tint[0], tint[1]]);
                     row[at] = y as i16;
-                    // Färgens punkt ligger i linje med den första.
+                    // The chroma sample is in line with the first one.
                     if at % 2 == 0 {
                         sum = [sum[0] + cb, sum[1] + cr];
                     }
@@ -449,18 +450,17 @@ impl Table {
     }
 }
 
-/// En ritad text, omräknad till kodarens färger så att den bara ska läggas på.
+/// A drawn text, converted to the encoder's colors so that it only has to be laid on top.
 pub struct Overlay {
-    /// Översta raden och så många rader, i färgens punkter.
+    /// The top row and this many rows, in chroma samples.
     rows: (usize, usize),
     width: usize,
-    /// Vad som läggs till, och hur mycket av bilden som är kvar.
+    /// What is added, and how much of the picture is left.
     planes: [Vec<[u8; 2]>; 3],
 }
 
 impl Overlay {
-    /// `canvas` ska vara lika stor som bilderna i `format`. Inget när inget är
-    /// ritat.
+    /// `canvas` must be as large as the pictures in `format`. None when nothing is drawn.
     pub fn new(canvas: &Canvas, format: &VideoFormat) -> Option<Self> {
         let [_, top, _, bottom] = canvas.painted?;
         if (canvas.width, canvas.height) != (format.width, format.height) {
@@ -469,8 +469,8 @@ impl Overlay {
         Some(Self::of(&canvas.pixels, (top, bottom), format))
     }
 
-    /// Av en yta som är lika hög som bilden men har kvadratiska punkter, när
-    /// bildens är avlånga.
+    /// From a surface that is as high as the picture but has square pixels, when those of the
+    /// picture are oblong.
     pub fn squeezed(canvas: &Canvas, format: &VideoFormat) -> Option<Self> {
         if canvas.width == format.width {
             return Self::new(canvas, format);
@@ -484,7 +484,7 @@ impl Overlay {
         for y in top..bottom {
             let from = &canvas.pixels[4 * y * canvas.width..][..4 * canvas.width];
             for (x, out) in pixels[4 * y * format.width..][..4 * format.width].chunks_exact_mut(4).enumerate() {
-                // Medlet av det som punkten täcker.
+                // The average of what the pixel covers.
                 let (start, end) = (x as f32 * by, (x + 1) as f32 * by);
                 let mut sum = [0.0f32; 4];
                 for at in start as usize..(end.ceil() as usize).min(canvas.width) {
@@ -501,7 +501,7 @@ impl Overlay {
         let (width, first, last) = (format.width, top / 2, bottom.div_ceil(2).min(format.height / 2));
         let (red, blue) = crate::draw::still::weights(format.colours().matrix, format.height);
         let mut planes = [Vec::with_capacity(4 * (last - first) * width / 2), Vec::new(), Vec::new()];
-        // Färgen är redan gånger täckningen, och svart och grått ska också vara det.
+        // The color is already multiplied by the coverage, and black and gray must be too.
         let light = |p: &[f32]| red * p[0] + (1.0 - red - blue) * p[1] + blue * p[2];
         let all = &pixels[4 * 2 * first * width..4 * 2 * last * width];
         for p in all.chunks_exact(4) {

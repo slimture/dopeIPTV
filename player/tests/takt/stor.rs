@@ -1,5 +1,5 @@
-//! Provbänk: samma störningar varje gång, och vad tittaren märker av dem.
-//! `cargo test --test takt stor:: -- --nocapture` skriver ut tabellen.
+//! Test bench: the same disturbances every time, and what the viewer notices of them. `cargo test
+//! --test takt stor:: -- --nocapture` prints the table.
 use super::nat::{alone, net, server::{Server, live, respond}};
 use super::{Seen, common::fair, errors, film, watch_until};
 use dopeplayer::audio::silent::Silent;
@@ -14,13 +14,13 @@ use std::time::{Duration, Instant};
 const LONG: f64 = 50.0;
 static CHANNEL: LazyLock<Arc<Vec<u8>>> = LazyLock::new(|| Arc::new(film(LONG as u32, &[])));
 
-/// Det som märks: stopp som syns (över 120 ms utan ny bild), och tiden i dem.
+/// What is noticed: stalls that show (over 120 ms without a new picture), and the time in them.
 #[derive(Debug, Default)]
 pub struct Felt {
     pub first: f64,
     pub stops: usize,
     pub still: f64,
-    /// Bild mot ljud som mest, i ms.
+    /// Picture against sound at most, in ms.
     pub apart: f64,
     pub log: Vec<String>,
 }
@@ -40,7 +40,7 @@ pub fn felt(source: dopeplayer::player::Source, seconds: f64) -> (Felt, Seen) {
     });
     let still: Vec<&[Instant]> = shows.windows(2).filter(|w| (w[1] - w[0]).as_secs_f64() > 0.12).collect();
     let gaps: Vec<f64> = still.iter().map(|w| (w[1] - w[0]).as_secs_f64()).collect();
-    // Står bilden still på en blinkning hör den inte ihop med något pip.
+    // If the picture stands still on a flash it does not belong with any beep.
     let mut seen = seen;
     if std::env::var_os("VISA").is_some() {
         let at = |i: &Instant| (*i - shows[0]).as_secs_f64();
@@ -49,7 +49,7 @@ pub fn felt(source: dopeplayer::player::Source, seconds: f64) -> (Felt, Seen) {
     seen.flashes.retain(|f| !still.iter().any(|w| (w[0] - Duration::from_millis(60)..w[1]).contains(f)));
     let felt = Felt {
         first: seen.stats.first_picture.map_or(f64::NAN, |t| t.as_secs_f64() * 1000.0),
-        // En ensam bild mitt i är samma stopp.
+        // A lone picture in the middle is the same stall.
         stops: still.len() - still.windows(2).filter(|w| w[1][0] - w[0][1] < Duration::from_millis(100)).count(),
         still: gaps.iter().fold(0.0, |a, g| a + g),
         apart: errors(&seen).iter().fold(0.0, |a, e| e.abs().max(a)),
@@ -58,7 +58,7 @@ pub fn felt(source: dopeplayer::player::Source, seconds: f64) -> (Felt, Seen) {
     (felt, seen)
 }
 
-/// `clock` gör om tiden sedan starten till hur mycket av kanalen som har sänts.
+/// `clock` converts the time since the start to how much of the channel has been sent.
 pub fn send(s: &mut TcpStream, data: &[u8], from: f64, clock: impl Fn(f64) -> f64) -> bool {
     if s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_err() {
         return false;
@@ -69,7 +69,7 @@ pub fn send(s: &mut TcpStream, data: &[u8], from: f64, clock: impl Fn(f64) -> f6
 }
 
 type Clock = fn(f64) -> f64;
-/// Inget kommer den sista delen av varje varv, och sedan allt på en gång.
+/// Nothing comes the last part of each round, and then everything at once.
 fn jerky(time: f64, every: f64, still: f64) -> f64 {
     let at = time % every;
     if at > every - still { time - at + every - still } else { time }
@@ -80,9 +80,9 @@ fn tell(name: &str, felt: &Felt, seen: &Seen) {
         felt.stops, felt.still, felt.first, felt.apart, seen.stats.dropped, felt.log.join("\n    "));
 }
 
-/// Som en riktig kanal, avläst ur loggen 25 december 2026: förrådet i sekunder.
-/// Loggen börjar vid 5 s. Punkterna före är antagna: 2 s tyst, utan att det tog slut. Efter
-/// tystnaden är cirka 1,2 s kvar, för spelaren varnar med rätta under 1 s.
+/// Like a real channel, read from the log of December 25, 2026: the buffer in seconds. The log starts
+/// at 5 s. The points before are assumed: 2 s silent, without it running out. After the silence about
+/// 1.2 s is left, because the player rightly warns below 1 s.
 fn real(time: f64) -> f64 {
     const RESERVE: [(f64, f64); 9] = [(0.0, 3.4), (2.0, 1.4), (2.2, 10.0), (5.0, 13.3), (10.0, 12.8), (15.0, 8.2), (20.0, 9.0), (25.0, 8.4), (40.0, 9.8)];
     let next = RESERVE.iter().position(|p| p.0 > time).unwrap_or(RESERVE.len() - 1);
@@ -102,9 +102,9 @@ fn riktig_kanal_ger_inget_larm_en_gang() {
     tell("riktig kanal", &felt, &seen);
     assert!(felt.stops == 0 && seen.stats.stalls == 0, "{felt:?}");
     let log = felt.log.concat();
-    assert!(!log.contains("ojämnt") && !log.contains("långsammare"), "{log}");
-    assert!(!log.contains("förrådet sjönk"), "8 s räcker gott: {log}");
-    // Servern gav försprånget, så det är inget att ta igen.
+    assert!(!log.contains("unevenly") && !log.contains("slower"), "{log}");
+    assert!(!log.contains("the buffer fell"), "8 s räcker gott: {log}");
+    // The server gave the head start, so there is nothing to catch up.
     let beeps = &seen.beeps;
     let (span, count) = ((beeps[beeps.len() - 1] - beeps[0]).as_secs_f64(), (beeps.len() - 1) as f64);
     assert!((span - count).abs() < 0.05, "{count} pip på {span:.2} s");
@@ -113,7 +113,7 @@ fn riktig_kanal_ger_inget_larm_en_gang() {
 
 #[test]
 fn hog_bithastighet_far_lika_langt_forrad() {
-    // Cirka 8 MB är bara några sekunder här.
+    // About 8 MB is only a few seconds here.
     let data = film(12, &["-vf", "noise=alls=100:allf=t", "-q:v", "1", "-g", "1", "-bf", "0"]);
     println!("{:.0} Mbit/s", data.len() as f64 * 8.0 / 12e6);
     assert!(data.len() > 14 << 20, "{}", data.len());
@@ -125,20 +125,20 @@ fn hog_bithastighet_far_lika_langt_forrad() {
     assert!(most > 9.0, "{most:.1} s i förråd");
 }
 
-/// Programmets minne just nu, i MB.
+/// The program's memory right now, in MB.
 fn memory() -> f64 {
     let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
     text.split(' ').nth(1).and_then(|p| p.parse::<f64>().ok()).unwrap_or(0.0) * 4096.0 / 1e6
 }
 
-/// Kör för sig för att lita på minnet: andra prov i samma program räknas med.
+/// Run by itself to trust the memory: other tests in the same program are counted too.
 #[test]
 fn stort_forrad_stor_inte_zappning_eller_paus() {
     fair(stort_forrad_stor_inte_zappning_eller_paus_en_gang);
 }
 
 fn stort_forrad_stor_inte_zappning_eller_paus_en_gang() {
-    // Som 4K i hög bithastighet: servern ger allt den har på en gång.
+    // Like 4K at a high bit rate: the server gives all it has at once.
     let data = Arc::new(film(40, &["-vf", "noise=alls=100:allf=t", "-s", "448x336", "-q:v", "1", "-g", "1", "-bf", "0"]));
     let rate = data.len() as f64 / 40.0;
     let sent = data.clone();
@@ -184,7 +184,7 @@ fn stort_forrad_stor_inte_zappning_eller_paus_en_gang() {
 
 #[test]
 fn storningar() {
-    // Sist: så många gånger får data ta slut, och så länge får det stå still.
+    // Last: how many times data may run out, and how long it may stand still.
     let kinds: [(&str, Clock, u64, f64); 7] = [
         ("jämn, utan försprång", |t| t, 0, 0.7),
         ("ryckig 0,9 s var 3:e", |t| jerky(t, 3.0, 0.9), 1, 2.2),
@@ -239,7 +239,7 @@ fn minnet_gor_att_kanalen_inte_stannar_nasta_gang() {
 
 #[test]
 fn avstandet_minns_en_lang_tystnad() {
-    // Tyst i 2,6 s efter 23 s, med 2 s försprång: första gången räcker det inte.
+    // Silent for 2.6 s after 23 s, with a 2 s head start: the first time it is not enough.
     let data = CHANNEL.clone();
     let server = Server::single(move |_, s| send(s, &data, 0.0, |t| if t > 23.0 && t < 25.6 { 25.0 } else { t + 2.0 }));
     let player = Player::new(Box::new(|| Box::new(Silent::new(1.0))));
@@ -293,7 +293,7 @@ fn udp_utan_avbrott_fran_borjan_en_gang() {
         let (socket, begun) = (UdpSocket::bind("127.0.0.1:0").unwrap(), Instant::now());
         for (n, part) in data.chunks(7 * 188).enumerate() {
             let at = 14.0 * (n * 7 * 188) as f64 / data.len() as f64;
-            // Som ett hemnät: var åttonde bråkdel dröjer 60 ms.
+            // Like a home network: every eighth fraction is delayed by 60 ms.
             let at = at + if n % 40 < 5 { 0.06 } else { 0.0 };
             std::thread::sleep(Duration::from_secs_f64(at).saturating_sub(begun.elapsed()));
             let _ = socket.send_to(part, ("127.0.0.1", port));
@@ -302,13 +302,13 @@ fn udp_utan_avbrott_fran_borjan_en_gang() {
     let (felt, seen) = felt(net(&format!("udp://@127.0.0.1:{port}")), 12.0);
     tell("udp", &felt, &seen);
     sender.join().unwrap();
-    // Det enda som får stå still är den första bilden, medan reserven kommer.
+    // The only thing that may stand still is the first picture, while the reserve arrives.
     assert!(seen.stats.stalls == 0 && felt.stops <= 1 && felt.still < 0.8, "{felt:?}");
     assert!(felt.apart < 30.0 && seen.stats.dropped + seen.stats.damaged == 0, "{felt:?}");
 }
 
-/// Ett försprång, tyst tills verkligheten har kommit ikapp, och sedan i takt.
-/// Avläst ur loggen 25 december 2026: 3,2 och 3,6 s tyst, och en gång över 5 s.
+/// A head start, silent until reality has caught up, and then in pace. Read from the log of December
+/// 25, 2026: 3.2 and 3.6 s silent, and once over 5 s.
 #[test]
 fn tyst_efter_forspranget_ar_inget_fel() {
     let data = CHANNEL.clone();
@@ -316,7 +316,7 @@ fn tyst_efter_forspranget_ar_inget_fel() {
         for (name, ahead, silent) in [("3,2 s", 10.3, 3.2), ("3,6 s", 9.7, 3.6), ("7 s", 11.5, 7.0)] {
             let data = data.clone();
             scope.spawn(move || {
-                // Det som fattas kommer på en gång efter tystnaden.
+                // What is missing comes at once after the silence.
                 let server = Server::single(move |_, s| send(s, &data, 0.0, |t| if t < silent { ahead } else { t + ahead - 2.0 }));
                 let (felt, seen) = felt(net(&server.url("/1.ts")), 16.0);
                 tell(name, &felt, &seen);
@@ -328,8 +328,8 @@ fn tyst_efter_forspranget_ar_inget_fel() {
     });
 }
 
-/// Det sagda förrådet är det som finns tills det verkligen tar slut, också det
-/// som redan är lämnat till ljudkortet.
+/// The reported buffer is what there is until it really runs out, including what has already been
+/// handed to the audio device.
 #[test]
 fn forradet_racker_sa_lange_som_det_sags() {
     let data = CHANNEL.clone();
@@ -378,15 +378,15 @@ fn tystnaden_minns_per_server() {
     }
     println!("{memory:?}");
     let quiet = |text: &str| text.split_once("quiet=").and_then(|q| q.1.parse::<f64>().ok());
-    // Den andra kanalen vet det redan, innan den själv har varit tyst.
+    // The second channel knows it already, before it has been silent itself.
     assert!(memory.iter().all(|m| quiet(m).is_some_and(|q| (2.0..2.7).contains(&q)) && !m.contains("hemlis")), "{memory:?}");
     let elsewhere = Feed::new("http://127.0.0.2:1/", options.clone()).unwrap();
     assert_eq!(elsewhere.quiet(), 0.0);
     alone(&server);
 }
 
-/// Öppen men död: då hinner den nya förbindelsen före stoppet. Och en som
-/// stängs på riktigt kopplas om genast, även om servern först nollställer.
+/// Open but dead: then the new connection makes it before the stall. And one that is really closed is
+/// reconnected at once, even if the server first resets.
 #[test]
 fn kopplar_om_i_god_tid_och_genast_nar_den_ar_bruten() {
     let data = CHANNEL.clone();
@@ -401,7 +401,7 @@ fn kopplar_om_i_god_tid_och_genast_nar_den_ar_bruten() {
                     times.lock().unwrap().push(now);
                     match r.connection {
                         0 => {
-                            // Till 14 s in i kanalen, sänt vid 6 s.
+                            // To 14 s into the channel, sent at 6 s.
                             let end = data.len() * 14 / LONG as usize / 188 * 188;
                             let sent = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_ok()
                                 && live(s, &data, 0, end, || (begun.elapsed().as_secs_f64() + 8.0) / LONG);
@@ -425,7 +425,7 @@ fn kopplar_om_i_god_tid_och_genast_nar_den_ar_bruten() {
                     assert!(asked[1] < 6.4, "genast: {asked:?}");
                 } else {
                     assert!((12.0..13.4).contains(&asked[1]), "i god tid, men inte före: {asked:?}");
-                    assert!(felt.log.concat().contains("så vi kopplar om med"), "{felt:?}");
+                    assert!(felt.log.concat().contains("so we reconnect with"), "{felt:?}");
                 }
                 alone(&server);
             });
@@ -433,7 +433,7 @@ fn kopplar_om_i_god_tid_och_genast_nar_den_ar_bruten() {
     });
 }
 
-/// Samma förbindelse hela tiden, men tiderna i strömmen byts mitt i.
+/// The same connection all the time, but the times in the stream change midway.
 #[test]
 fn tider_som_hoppar_marks_inte() {
     let part = |seconds, offset: &str, extra: &[&str]| film(seconds, &[&["-output_ts_offset", offset][..], extra].concat());
@@ -448,7 +448,7 @@ fn tider_som_hoppar_marks_inte() {
         for (name, parts) in kinds {
             scope.spawn(move || {
                 let data = parts.concat();
-                // Delarna är olika stora, så takten räknas per del.
+                // The parts are of different sizes, so the rate is worked out per part.
                 let mut ends = vec![(0.0, 0.0)];
                 for (part, seconds) in parts.iter().zip(if parts.len() == 2 { vec![6.0, 8.0] } else { vec![5.0, 4.0, 5.0] }) {
                     let last = ends[ends.len() - 1];
@@ -494,7 +494,7 @@ fn tiden_borjar_om_i_ror_och_filer() {
                 let seen = watch_until(source, 1.0, Duration::from_secs(12), |_, _| {});
                 println!("fil {file}: {:.0?} {:?}", errors(&seen), seen.stats);
                 assert!(seen.beeps.len() == 10 && seen.flashes.len() == 10, "fil {file}: {} pip, {} blink", seen.beeps.len(), seen.flashes.len());
-                // I en sådan fil gissas längden fel, och första pipet kommer 0,3 s sent.
+                // In such a file the length is guessed wrong, and the first beep comes 0.3 s late.
                 let late = errors(&seen).split_off(usize::from(file));
                 assert!(late.iter().all(|e| e.abs() < 40.0), "fil {file}: {:?}", errors(&seen));
             });
@@ -518,8 +518,8 @@ fn ligger_kvar_langre_efter_nar_ett_avbrott_har_stannat_bilden() {
     assert!((-0.7..-0.3).contains(&gained), "{gained:.2} s på 16 s");
 }
 
-/// Bryts vid 5 och är borta i tre sekunder. Sedan kommer allt som missades, så vi
-/// ligger efter sändningen. Ger hur mycket som togs igen, utan att det hörs.
+/// Breaks at 5 and is gone for three seconds. Then everything that was missed comes, so we are behind
+/// the live stream. Returns how much was caught up, without it being heard.
 fn after_a_break(most: Option<f64>) -> f64 {
     let data = CHANNEL.clone();
     let begun = Instant::now();
@@ -555,7 +555,7 @@ fn after_a_break(most: Option<f64>) -> f64 {
     gained
 }
 
-/// Som en kanal med låg takt där man kommer in mitt i.
+/// Like a channel with a low bit rate where you come in midway.
 #[test]
 fn starttid_i_lag_takt() {
     for (name, extra) in [

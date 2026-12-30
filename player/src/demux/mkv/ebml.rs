@@ -1,13 +1,13 @@
-//! EBML (RFC 8794): element med namn, längd och innehåll.
+//! EBML (RFC 8794): elements with name, length and content.
 
-/// Det som ligger här är inte EBML.
+/// What is here is not EBML.
 #[derive(Debug)]
 pub struct Bad;
 
-/// `None` betyder att det behövs fler bytes.
+/// `None` means that more bytes are needed.
 type Read<T> = Result<Option<T>, Bad>;
 
-/// Elementets namn, med längdbiten kvar, och hur många bytes det tog.
+/// The name of the element, with the length bit kept, and how many bytes it took.
 pub fn id(d: &[u8]) -> Read<(u32, usize)> {
     let Some(&first) = d.first() else { return Ok(None) };
     let length = first.leading_zeros() as usize + 1;
@@ -18,7 +18,7 @@ pub fn id(d: &[u8]) -> Read<(u32, usize)> {
     Ok(Some((bytes.iter().fold(0, |v, &b| v << 8 | u32::from(b)), length)))
 }
 
-/// Ett tal utan längdbiten. `None` som tal när alla bitar är ettor: okänd längd.
+/// A number without the length bit. `None` as the number when all bits are ones: unknown length.
 pub fn vint(d: &[u8]) -> Read<(Option<u64>, usize)> {
     let Some(&first) = d.first() else { return Ok(None) };
     let length = first.leading_zeros() as usize + 1;
@@ -31,7 +31,7 @@ pub fn vint(d: &[u8]) -> Read<(Option<u64>, usize)> {
     Ok(Some(((value != mask).then_some(value), length)))
 }
 
-/// Elementen i ett innehåll som redan är hämtat. Tar slut vid första felet.
+/// The elements in content that has already been fetched. Ends at the first error.
 pub struct Elements<'a>(pub &'a [u8]);
 
 impl<'a> Iterator for Elements<'a> {
@@ -47,7 +47,7 @@ impl<'a> Iterator for Elements<'a> {
     }
 }
 
-/// `None` för tomma tal: då gäller elementets förval.
+/// `None` for empty numbers: then the default of the element applies.
 pub fn uint(d: &[u8]) -> Option<u64> {
     (1..=8).contains(&d.len()).then(|| d.iter().fold(0, |v, &b| v << 8 | u64::from(b)))
 }
@@ -66,13 +66,13 @@ pub fn float(d: &[u8]) -> Option<f64> {
     }
 }
 
-/// Text kan vara utfylld med nollor.
+/// Text can be padded with zeros.
 pub fn text(d: &[u8]) -> Option<String> {
     let end = d.iter().position(|&b| b == 0).unwrap_or(d.len());
     (end > 0).then(|| String::from_utf8_lossy(&d[..end]).into_owned())
 }
 
-/// Stämmer kontrollsumman, om det finns en? Den ligger i så fall först.
+/// Is the checksum right, if there is one? It comes first in that case.
 pub fn intact(d: &[u8]) -> bool {
     let [0xbf, 0x84, a, b, c, e, rest @ ..] = d else { return true };
     let crc = rest.iter().fold(!0u32, |crc, &byte| {

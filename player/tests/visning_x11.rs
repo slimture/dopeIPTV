@@ -1,5 +1,5 @@
-//! Visningen på egen tråd i ett riktigt fönster i X11, på en egen skärm från Xvnc. Finns inte
-//! Xvnc på datorn provas inget här. Wayland och Qt provas med `tests/visning_qt.py`.
+//! The display on its own thread in a real window in X11, on a screen of our own from Xvnc. If Xvnc is
+//! not on the computer nothing is tested here. Wayland and Qt are tested with `tests/visning_qt.py`.
 #![cfg(all(feature = "prov", target_os = "linux"))]
 use dopeplayer::show::{Numbers, Show};
 use std::ffi::{CStr, CString, c_char, c_int, c_ulong, c_void};
@@ -20,7 +20,7 @@ unsafe extern "C" {
 struct State {
     times: [f64; 2],
     flags: [i32; 5],
-    /// Visade, tappade, skadade, stopp och omkopplingar.
+    /// Shown, dropped, damaged, stalls and reconnects.
     counts: [u64; 5],
 }
 
@@ -38,10 +38,10 @@ unsafe extern "C" {
     fn dope_show_free(show: *mut Show);
 }
 
-/// Anropar en funktion i Xlib. Svaret är alltid ett heltal eller en adress.
+/// Calls a function in Xlib. The answer is always an integer or an address.
 macro_rules! x {
     ($name:literal, $($arg:expr => $kind:ty),*) => {{
-        // SAFETY: typerna följer Xlibs beskrivning.
+        // SAFETY: the types follow Xlib's description.
         unsafe {
             let library = dlopen(c"libX11.so.6".as_ptr(), 2);
             let found = dlsym(library, $name.as_ptr());
@@ -60,14 +60,14 @@ impl Drop for Server {
     }
 }
 
-/// En egen skärm, om det finns något som kan ge en.
+/// A screen of our own, if there is something that can give one.
 fn server() -> Option<Server> {
-    // Proven går samtidigt i samma program, så var och en behöver sitt eget nummer.
+    // The tests run at the same time in the same program, so each needs its own number.
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let number = 200 + std::process::id() % 300 + 300 * NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!(":{number}");
     let port = (22000 + number).to_string();
-    // GLX i Xvnc klarar inte alla drivrutiner, och spelaren använder EGL.
+    // GLX in Xvnc does not work with all drivers, and the player uses EGL.
     let child = Command::new("Xvnc")
         .args([&name, "-SecurityTypes", "None", "-localhost", "-rfbport", &port, "-geometry", "640x480", "-depth", "24", "-extension", "GLX"])
         .stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
@@ -102,7 +102,7 @@ impl Screen {
         x!(c"XSync", self.0 => *mut c_void, 0 => c_int);
     }
 
-    /// Färgen i en punkt, som 0xrrggbb.
+    /// The color in a pixel, as 0xrrggbb.
     fn color(&self, window: u64, px: i32, py: i32) -> usize {
         let image = x!(c"XGetImage", self.0 => *mut c_void, window as c_ulong => c_ulong, px => c_int, py => c_int, 1 => u32, 1 => u32, u64::MAX as c_ulong => c_ulong, 2 => c_int) as *mut c_void;
         assert!(!image.is_null());
@@ -130,7 +130,7 @@ fn red([r, g, b]: [i32; 3]) -> bool {
 
 fn numbers(show: *mut Show) -> Numbers {
     let mut out = Numbers::default();
-    // SAFETY: `out` är så stor som det sägs.
+    // SAFETY: `out` is as large as stated.
     unsafe { dope_show_get(show, &mut out, size_of::<Numbers>()) };
     out
 }
@@ -146,7 +146,7 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
     let screen = Screen::open(&server.1);
     let [one, two] = [(0, 320, 180), (330, 160, 160)].map(|(place, w, h)| screen.window(place, w, h));
     let mut text = [0 as c_char; 200];
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let show = dope_show_x11(server.1.as_ptr(), one, text.as_mut_ptr(), text.len());
         assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
@@ -156,13 +156,13 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
         assert_eq!(dope_open(player, address.as_ptr()), 0);
         screen.wait("bilden", one, 160, 90, red);
 
-        // Ett annat fönster, med svart över och under bilden.
+        // Another window, with black above and below the picture.
         assert_eq!(dope_show_window(show, two, 5000), 1);
         dope_show_size(show, 0, 160, 160, 1);
         screen.wait("det andra fönstret", two, 80, 80, red);
         screen.wait("det svarta", two, 80, 5, |c| c == [0; 3]);
 
-        // Släppt: inget ritas, men filmen går vidare.
+        // Released: nothing is drawn, but the film goes on.
         assert_eq!(dope_show_window(show, 0, 5000), 1);
         let before = numbers(show).drawn;
         std::thread::sleep(Duration::from_millis(200));
@@ -176,7 +176,7 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
             std::thread::sleep(Duration::from_millis(10));
         }
 
-        // Ett fönster som försvinner utan att någon säger till får inte ta med sig programmet.
+        // A window that disappears without anyone saying so must not take the program with it.
         screen.destroy(two);
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(numbers(show).running, 1);
@@ -185,12 +185,12 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
         dope_show_size(show, 0, 200, 100, 1);
         screen.wait("ett nytt fönster", three, 100, 50, red);
 
-        // Släpps utan fönster, som när ett program stängs.
+        // Released without a window, as when a program is closed.
         assert_eq!(dope_show_window(show, 0, 5000), 1);
         dope_show_free(show);
         dope_free(player);
 
-        // Ett fönster som inte finns, och en skärm som inte finns, ger ett svar och ingen krasch.
+        // A window that does not exist, and a screen that does not exist, give an answer and no crash.
         for (display, window) in [(server.1.as_ptr(), 0x7fff_ffff), (c":9999".as_ptr(), 1)] {
             assert!(dope_show_x11(display, window, text.as_mut_ptr(), text.len()).is_null());
             println!("{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
@@ -198,8 +198,8 @@ fn spelar_i_ett_fonster_som_byts_och_forsvinner() {
     }
 }
 
-/// Bytet väntar inte på skärmen, så ett fönster under ett annat ritas som vanligt. Det som mättes på
-/// en Mac, att bilder räknas som tappade i ett gömt fönster, kan därför inte hända här.
+/// The swap does not wait for the screen, so a window under another is drawn as usual. What was
+/// measured on a Mac, that pictures count as dropped in a hidden window, can therefore not happen here.
 #[test]
 fn ett_gomt_fonster_tappar_inget() {
     let Some(server) = server() else {
@@ -211,7 +211,7 @@ fn ett_gomt_fonster_tappar_inget() {
     let screen = Screen::open(&server.1);
     let window = screen.window(0, 320, 180);
     let mut text = [0 as c_char; 200];
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let show = dope_show_x11(server.1.as_ptr(), window, text.as_mut_ptr(), text.len());
         assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());

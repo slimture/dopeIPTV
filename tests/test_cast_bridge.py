@@ -169,7 +169,7 @@ def test_a_sound_that_is_not_there_leaves_the_cast_its_first_one(player, monkeyp
 
 
 def test_why_a_stream_did_not_come_is_the_app_s_words(player, monkeypatch):
-    player.make = [fails("kontot används redan", reason=1)]
+    player.make = [fails("the account is already in use", reason=1)]
     b = CastBridge()
     monkeypatch.setattr(cb.time, "sleep", lambda s, real=time.sleep: real(min(s, 0.05)))
     try:
@@ -223,7 +223,7 @@ def test_a_picture_nobody_had_looked_into_is_found_out(player, monkeypatch, entr
 def test_a_failure_that_cannot_change_is_not_tried_twice_more(player):
     """The retry is for a provider still counting a connection; a picture
     the format has no room for says the same thing next time."""
-    player.make, player.coder = [fails("Mpeg2Video kan inte sparas i HLS")], False
+    player.make, player.coder = [fails("Mpeg2Video can't be saved in HLS")], False
     b = CastBridge()
     try:
         url = b.start("http://p/live/u/pw/5.ts", subs=SWE)
@@ -412,18 +412,18 @@ def test_a_stream_that_dies_at_once_never_reaches_the_receiver(player, monkeypat
     them and reported IDLE/FINISHED. Nothing is handed over until there is
     enough of it to be sure."""
     monkeypatch.setattr(cb.time, "sleep", lambda s: threading.Event().wait(min(s, 0.01)))
-    player.make = [fails("Inget att spara", after=20_000), mp4()]
+    player.make = [fails("There is nothing to save", after=20_000), mp4()]
     b = CastBridge()
     try:
         _headers, body = _get(b.start("http://p/film.mkv", ["h264"]))
         assert len(player.runs) == 2 and b"yyy" not in body, "not a byte of the failed run"
         # A stream that never starts is refused rather than half-served.
-        player.make = [fails("Inget att spara", after=1)]
+        player.make = [fails("There is nothing to save", after=1)]
         with pytest.raises(urllib.error.HTTPError) as e:
             _get(b.start("http://p/film.mkv", ["h264"]))
         assert e.value.code == 503 and len(player.runs) == 5
         # The same for a playlist, tried once more.
-        player.make = [fails("Inget att spara"), hls(texts=1)]
+        player.make = [fails("There is nothing to save"), hls(texts=1)]
         _get(b.start("http://p/film.mkv", subs=SWE))
         assert len(player.runs) == 7
     finally:
@@ -433,7 +433,7 @@ def test_a_stream_that_dies_at_once_never_reaches_the_receiver(player, monkeypat
 def test_a_request_never_spawns_into_a_stream_that_replaced_it(player, monkeypatch):
     """A request that is still retrying belongs to the run it began in: its
     retry would be a second converter on the account's one connection."""
-    player.make = [fails("Inget att spara", after=10)]
+    player.make = [fails("There is nothing to save", after=10)]
     b = CastBridge()
     b.start("http://p/film.mkv", ["h264"])
     swapped = []
@@ -913,8 +913,8 @@ def test_without_the_receivers_address_the_first_that_asks_is_the_one(player):
 
 def test_the_players_words_name_no_address():
     from dopeiptv.providers.cast_player import _no_address
-    assert _no_address("rtsp://u:pw@cam.example/x?t=1: servern svarade 404") == "the stream: servern svarade 404"
-    assert _no_address("Mpeg2Video kan inte sparas i HLS") == "Mpeg2Video kan inte sparas i HLS"
+    assert _no_address("rtsp://u:pw@cam.example/x?t=1: the server answered 404") == "the stream: the server answered 404"
+    assert _no_address("Mpeg2Video can't be saved in HLS") == "Mpeg2Video can't be saved in HLS"
 def test_a_running_casts_files_are_never_swept(tmp_path, monkeypatch):
     """Another copy of the app, or an AirPlay start in this one, swept the
     files a Chromecast was playing from."""

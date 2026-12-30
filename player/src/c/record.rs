@@ -1,5 +1,5 @@
-//! Inspelning genom gränssnittet: av det som spelas, eller med en egen förbindelse.
-use super::{Handle, Inner, between, local, string, with, write_text};
+//! Recording through the interface: of what is playing, or with a connection of its own.
+use super::{Handle, Inner, between, local, string, with, write_message};
 use crate::player::Source;
 use crate::video::card::Choice;
 use crate::record::{Fail, Format, Goal, Options, Phase, Recording, Sound, Status, Way, start_with};
@@ -7,21 +7,21 @@ use std::ffi::{CString, c_char, c_void};
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
-/// Så länge väntar vi på disken innan den som bad om det får svar.
+/// How long we wait for the disk before the one who asked gets an answer.
 const PATIENCE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Record {
-    /// Med en egen förbindelse, eller ur en spelare som är borta.
+    /// With a connection of its own, or from a player that is gone.
     own: Option<Recording>,
-    /// Varför den senaste inte kom i gång.
+    /// Why the latest one did not start.
     refused: Option<Fail>,
-    /// Så som nästa ska bli.
+    /// How the next one should be.
     options: Options,
 }
 
 impl Record {
-    /// Ett val som börjar på "record-".
+    /// An option that starts with "record-".
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), ()> {
         let (usual, options) = (Options::default(), &mut self.options);
         let whole = |most: usize| value.parse::<usize>().ok().filter(|n| *n <= most).ok_or(());
@@ -78,7 +78,7 @@ impl Record {
             "video-height" => pictures.height = Some(between(value, 64.0, 2304.0)? as usize),
             "video-rate" => pictures.rate = Some(between(value, 1.0, 240.0)?.ceil() as u32),
             "video-threads" => pictures.threads = Some(between(value, 1.0, 64.0)? as usize),
-            // Bilden ska till kodaren, så "direct" finns inte här.
+            // The picture goes to the encoder, so "direct" does not exist here.
             "video-hwdec" => pictures.card = Choice::parse(value).filter(|c| *c != Choice::Direct).ok_or(())?,
             "burn-text" => pictures.burn = Some(whole(1000)?),
             "live" => {
@@ -109,30 +109,30 @@ pub struct Job {
     user: *mut c_void,
 }
 
-/// Programmets egen pekare. Det lovar att funktionerna får anropas från våra trådar.
+/// The program's own pointer. It promises that the functions may be called from our threads.
 struct User(*mut c_void);
-// SAFETY: enligt huvudfilen.
+// SAFETY: according to the header.
 unsafe impl Send for User {}
 
-/// Det som programmet självt läser.
+/// What the program itself reads.
 struct Given(unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> i64, User);
 
 impl std::io::Read for Given {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        // SAFETY: enligt huvudfilen.
+        // SAFETY: according to the header.
         let count = unsafe { (self.0)(self.1.0, out.as_mut_ptr(), out.len()) };
         let count = usize::try_from(count).ok().filter(|&c| c <= out.len());
-        count.ok_or_else(|| std::io::Error::new(ErrorKind::Other, "programmet kunde inte läsa mer"))
+        count.ok_or_else(|| std::io::Error::new(ErrorKind::Other, "the program could not read any more"))
     }
 }
 
-/// Lämnar det som är klart till programmet.
+/// Hands over what is finished to the program.
 fn handed(write: unsafe extern "C" fn(*mut c_void, *const c_char, *const u8, usize) -> i32, user: User) -> Goal {
     Goal::Flow(Box::new(move |name, data| {
         let user = &user;
         let name = name.and_then(|n| CString::new(n).ok());
         let (at, size) = data.map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len()));
-        // SAFETY: enligt huvudfilen.
+        // SAFETY: according to the header.
         unsafe { write(user.0, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), at, size) == 0 }
     }))
 }
@@ -168,9 +168,9 @@ impl Inner {
         Options { languages: self.wishes.audio.clone(), ..self.record.options.clone() }
     }
 
-    /// Börjar en ny, om ingen pågår.
+    /// Starts a new one, if none is in progress.
     fn begin(&mut self, new: impl FnOnce(&mut Self) -> Result<Option<Recording>, Fail>) -> i32 {
-        let result = if self.recording().is_some_and(|r| !is_over(&r)) { Err("det spelas redan in".into()) } else { new(self) };
+        let result = if self.recording().is_some_and(|r| !is_over(&r)) { Err("a recording is already in progress".into()) } else { new(self) };
         match result {
             Ok(own) => {
                 (self.record.own, self.record.refused) = (own, None);
@@ -190,29 +190,29 @@ impl Inner {
         }
     }
 
-    /// Slutar, och väntar en stund på att filen blir klar.
+    /// Stops, and waits a while for the file to be finished.
     fn end_recording(&mut self) {
         self.record.own.iter().for_each(Recording::stop);
         self.player.iter().for_each(|p| p.stop_recording());
         self.settle(|s| s.recording().is_none_or(|r| is_over(&r)));
     }
 
-    /// Spelaren ska bort, och med den det som spelades in ur den.
+    /// The player is going away, and with it what was being recorded from it.
     pub(super) fn keep_recording(&mut self) {
         if self.record.own.is_none() && let Some(player) = &self.player {
             player.stop_recording();
             self.settle(|s| s.recording().is_none_or(|r| is_over(&r)));
-            // En långsam disk kan behöva mer tid. Då går det att följa ändå.
+            // A slow disk can need more time. It can still be followed then.
             self.record.own = player.take_recording();
         }
     }
 }
 
 /// # Safety
-/// Som `dope_new`. `path` är noll eller slutar med en nolla.
+/// As `dope_new`. `path` is null or ends with a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_record(handle: *mut Handle, path: *const c_char) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         if path.is_null() {
             return with(handle, -1, |p| {
@@ -226,32 +226,32 @@ pub unsafe extern "C" fn dope_record(handle: *mut Handle, path: *const c_char) -
 }
 
 /// # Safety
-/// Som `dope_record`.
+/// As `dope_record`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_record_from(handle: *mut Handle, path: *const c_char, from: f64) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe { if from.is_finite() { record(handle, path, Some(from)) } else { -1 } }
 }
 
 /// # Safety
-/// Som `dope_record`.
+/// As `dope_record`.
 unsafe fn record(handle: *mut Handle, path: *const c_char, from: Option<f64>) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let Some(path) = string(path) else { return -1 };
         let record = |p: &mut Inner| p.begin(|p| {
             let options = p.record_options();
-            p.player.as_ref().ok_or("det finns inget att spela in")?.record_as(Goal::File(path), options, from).map(|()| None)
+            p.player.as_ref().ok_or("there is nothing to record")?.record_as(Goal::File(path), options, from).map(|()| None)
         });
         with(handle, -1, record).unwrap_or(-1)
     }
 }
 
 /// # Safety
-/// Som `dope_new`. Texterna är noll eller slutar med en nolla.
+/// As `dope_new`. The texts are null or end with a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_record_open(handle: *mut Handle, address: *const c_char, path: *const c_char) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let (Some(address), Some(path)) = (string(address), string(path)) else { return -1 };
         let opened = local(&address);
@@ -265,10 +265,10 @@ pub unsafe extern "C" fn dope_record_open(handle: *mut Handle, address: *const c
 }
 
 /// # Safety
-/// Som `dope_new`. `job` är beskriven i huvudfilen och rymmer `size` bytes.
+/// As `dope_new`. `job` is described in the header and holds `size` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_record_job(handle: *mut Handle, job: *const Job, size: usize) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         if job.is_null() || size < size_of::<Job>() {
             return -1;
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn dope_record_job(handle: *mut Handle, job: *const Job, s
             let options = Options { start: job.start.max(0.0), ..p.record_options() };
             if count == 0 && job.read.is_none() {
                 let from = Some(job.start).filter(|&s| s > 0.0);
-                let player = p.player.as_ref().ok_or("det finns inget att spela in")?;
+                let player = p.player.as_ref().ok_or("there is nothing to record")?;
                 return player.record_as(goal, options, from).map(|()| None);
             }
             let inputs = match job.read {
@@ -305,19 +305,19 @@ pub unsafe extern "C" fn dope_record_job(handle: *mut Handle, job: *const Job, s
 }
 
 /// # Safety
-/// Som `dope_new`.
+/// As `dope_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_recorded(handle: *mut Handle) -> i64 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     let status = unsafe { with(handle, None, |p| p.recording()) }.flatten();
     status.filter(|s| !is_over(s)).map_or(-1, |s| s.bytes as i64)
 }
 
 /// # Safety
-/// Som `dope_new`. `out` är noll eller rymmer `size` bytes.
+/// As `dope_new`. `out` is null or holds `size` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_get_recording(handle: *mut Handle, out: *mut Progress, size: usize) {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let both = with(handle, (None, None), |p| (p.recording(), p.record.refused.as_ref().map(|e| e.cause as i32)));
         let (status, refused) = both.unwrap_or_default();
@@ -350,15 +350,15 @@ pub unsafe extern "C" fn dope_get_recording(handle: *mut Handle, out: *mut Progr
 }
 
 /// # Safety
-/// Som `dope_error`.
+/// As `dope_error`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_record_error(handle: *mut Handle, out: *mut c_char, size: usize) -> usize {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let error = |p: &mut Inner| {
             let status = p.recording().unwrap_or_default();
             p.record.refused.clone().or(status.told()).map(|e| e.text)
         };
-        write_text(&with(handle, None, error).flatten().unwrap_or_default(), out, size)
+        write_message(&with(handle, None, error).flatten().unwrap_or_default(), out, size)
     }
 }

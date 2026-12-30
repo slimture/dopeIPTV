@@ -1,31 +1,31 @@
-//! Tar bort det som filen säger bara är till för avkodaren, på provet när. Utan det
-//! blir det en kort tystnad mellan två låtar som hör ihop.
+//! Removes what the file says is only there for the decoder, exact to the sample. Without it
+//! there is a short silence between two songs that belong together.
 use crate::audio::mp2::Format;
 use std::collections::VecDeque;
 
-/// Mer än så är en skadad fil, i nanosekunder.
+/// More than this is a damaged file, in nanoseconds.
 const MOST: u64 = 10_000_000_000;
 
 fn frames(nanos: u64, format: Format) -> usize {
     ((u128::from(nanos) * u128::from(format.rate) + 500_000_000) / 1_000_000_000) as usize
 }
 
-/// Avkodat ljud, och tiden för dess första prov.
+/// Decoded sound, and the time of its first sample.
 pub type Part = (Format, i64, Vec<f32>);
 
 #[derive(Default)]
 pub struct Trim {
-    /// Från vilken byte, och hur mycket.
+    /// From which byte, and how much.
     starts: VecDeque<(u64, u64)>,
-    /// Prov per kanal kvar att kasta nu.
+    /// Samples per channel left to discard now.
     skip: usize,
-    /// Så mycket ska bort sist av allt. Till dess hålls lika mycket inne.
+    /// This much is to be removed at the very end. Until then the same amount is held back.
     end: u64,
     held: VecDeque<Part>,
 }
 
 impl Trim {
-    /// Ett paket är på väg till avkodaren, och börjar vid den byten.
+    /// A packet is on its way to the decoder, and starts at that byte.
     pub fn push(&mut self, position: u64, start: u64, end: u64) {
         if start > 0 {
             self.starts.push_back((position, start.min(MOST)));
@@ -33,12 +33,12 @@ impl Trim {
         self.end = self.end.saturating_add(end).min(MOST);
     }
 
-    /// Ska något bort sist? Kommer det mer efter det är det något nytt.
+    /// Is something to be removed at the end? If more comes after it, that is something new.
     pub fn ends(&self) -> bool {
         self.end > 0
     }
 
-    /// Kastar från början av det som avkodades från `position`.
+    /// Discards from the start of what was decoded from `position`.
     pub fn start(&mut self, position: u64, format: Format, pcm: &mut Vec<f32>) {
         while let Some((_, nanos)) = self.starts.pop_front_if(|s| s.0 <= position) {
             self.skip += frames(nanos, format);
@@ -48,8 +48,8 @@ impl Trim {
         pcm.drain(..skip * format.channels);
     }
 
-    /// Så mycket före sin tid börjar det som ligger vid `position`, i 90 kHz, när det
-    /// inte går att kasta en del av det.
+    /// How much before its time what lies at `position` starts, in 90 kHz, when
+    /// part of it cannot be discarded.
     pub fn early(&mut self, position: u64) -> i64 {
         let mut early = 0;
         while let Some((_, nanos)) = self.starts.pop_front_if(|s| s.0 <= position) {
@@ -58,14 +58,14 @@ impl Trim {
         early
     }
 
-    /// Avkodaren är en ny, som har fått `fed` bytes från och med `position`.
+    /// The decoder is a new one, which has been fed `fed` bytes starting at `position`.
     pub fn turn(&mut self, position: u64, fed: u64) {
         self.starts.iter_mut().for_each(|s| s.0 = s.0.saturating_sub(position).min(fed));
         self.skip = 0;
         self.held.clear();
     }
 
-    /// Det som säkert ska höras, när `part` också är avkodat.
+    /// What is certainly to be heard, when `part` is decoded too.
     pub fn hold(&mut self, part: Part) -> impl Iterator<Item = Part> {
         let size = |p: &Part| p.2.len() / p.0.channels;
         let end = frames(self.end, part.0);
@@ -79,7 +79,7 @@ impl Trim {
         self.held.drain(..count)
     }
 
-    /// Allt är avkodat: det sista, utan det som ska bort.
+    /// Everything is decoded: the last part, without what is to be removed.
     pub fn finish(&mut self) -> impl Iterator<Item = Part> {
         let mut end = self.held.back().map_or(0, |p| frames(self.end, p.0));
         for (format, _, pcm) in self.held.iter_mut().rev() {
@@ -99,7 +99,7 @@ mod tests {
     fn bara_ratt_prov_blir_kvar() {
         let format = Format { rate: 48_000, channels: 2 };
         let mut trim = Trim::default();
-        // 1000 prov bort i början och 700 i slutet, i bitar om 512.
+        // 1000 samples removed at the start and 700 at the end, in pieces of 512.
         trim.push(0, 20_833_333, 0);
         let mut heard = Vec::new();
         for n in 0..10usize {

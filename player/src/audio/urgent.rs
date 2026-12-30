@@ -1,15 +1,15 @@
-//! Låter tråden som matar ljudkortet gå före andra när processorn är full. Vill
-//! systemet inte det spelar det ingen roll: då går den som vanligt.
+//! Lets the thread that feeds the audio device go before others when the processor is full. If the
+//! system refuses, it does not matter: the thread then runs as usual.
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 unsafe extern "C" {
     fn setpriority(which: std::ffi::c_int, who: u32, value: std::ffi::c_int) -> std::ffi::c_int;
 }
 
-/// Gäller tråden som anropar, tills den slutar.
+/// Applies to the calling thread, until it ends.
 #[cfg(target_os = "android")]
 pub fn raise() {
-    // SAFETY: noll är tråden själv. -19 är Androids egen nivå för ljud.
+    // SAFETY: zero is the thread itself. -19 is Android's own level for audio.
     unsafe { setpriority(0, 0, -19) };
 }
 
@@ -18,7 +18,7 @@ pub fn raise() {
     unsafe extern "C" {
         fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
     }
-    // SAFETY: gäller bara tråden själv. 0x21 är QOS_CLASS_USER_INTERACTIVE.
+    // SAFETY: only affects the thread itself. 0x21 is QOS_CLASS_USER_INTERACTIVE.
     unsafe { pthread_set_qos_class_self_np(0x21, 0) };
 }
 
@@ -29,7 +29,7 @@ pub fn raise() {
         fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> *mut std::ffi::c_void;
     }
     let task: Vec<u16> = "Pro Audio".encode_utf16().chain([0]).collect();
-    // SAFETY: texten slutar med en nolla, och båda pekarna gäller under anropet.
+    // SAFETY: the text ends with a zero, and both pointers are valid during the call.
     unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut 0) };
 }
 
@@ -66,12 +66,12 @@ mod linux {
     const SYSTEM_BUS: c_int = 1;
 
     pub fn raise() {
-        // SAFETY: gäller bara trådens eget nummer.
+        // SAFETY: only concerns the thread's own number.
         let thread = unsafe { gettid() } as u32;
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         if unsafe { super::setpriority(0, thread, LEVEL) } != 0 {
-            // Vanliga användare får be RTKit, som skrivbord har för ljud. Det kan
-            // dröja, så ljudet väntar inte på svaret.
+            // Ordinary users may ask RTKit, which desktops have for audio. It can take a while, so the audio
+            // does not wait for the answer.
             std::thread::spawn(move || ask(thread));
         }
     }
@@ -81,8 +81,8 @@ mod linux {
             return;
         }
         let name = c"org.freedesktop.RealtimeKit1".as_ptr();
-        // SAFETY: allt som skapas släpps en gång. DBusMessageIter är 72 byte, och
-        // utan plats för fel berättar biblioteket bara att det inte gick.
+        // SAFETY: everything created is released once. DBusMessageIter is 72 bytes, and without a place for
+        // errors the library only tells that it failed.
         unsafe {
             let connection = dbus_bus_get_private(SYSTEM_BUS, null_mut());
             if connection.is_null() {

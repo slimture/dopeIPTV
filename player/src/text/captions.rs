@@ -1,18 +1,18 @@
-//! Dold textning ur bilden: väljer ut en av de många som ligger blandade, och tar
-//! den gamla sorten när den digitala saknas, eller tvärtom.
+//! Closed captions from the picture: picks one of the many that are interleaved, and takes
+//! the old kind when the digital one is missing, or the other way around.
 use super::cea608::{self, Channel, Field, Pair};
 use super::cea708::{Packets, Service, speaks};
 use super::{Content, Cue, Event, SECOND, Text};
 use crate::demux::{PageKind, TextPage};
 
-/// Så länge syns en text på rad 21 när inget mer kommer i kanalen.
+/// How long a text on line 21 is shown when nothing more comes in the channel.
 const LINE_LIMIT: i64 = 16 * SECOND;
-/// Den digitala har ingen gräns i standarden, men sändningen kan ha tappat slutet.
+/// The digital one has no limit in the standard, but the broadcast may have lost the end.
 const DIGITAL_LIMIT: i64 = 30 * SECOND;
-/// Så länge ska den valda ha varit tyst innan den andra sorten får ta över.
+/// How long the chosen one must have been silent before the other kind may take over.
 const SILENT: i64 = 60 * SECOND;
 
-/// Rad 21 går i två fält med två kanaler var, från 1 till 4.
+/// Line 21 is sent in two fields with two channels each, from 1 to 4.
 fn number(second: bool, channel: usize) -> u8 {
     1 + 2 * u8::from(second) + channel as u8
 }
@@ -29,11 +29,11 @@ struct Digital {
     service: Service,
 }
 
-/// Det en av sorterna har att visa.
+/// What one of the kinds has to show.
 #[derive(Default)]
 struct Voice {
     text: Option<Text>,
-    /// När det senast kom något alls, och när något senast syntes.
+    /// When anything at all last came, and when something was last shown.
     heard: Option<i64>,
     shown: Option<i64>,
 }
@@ -47,30 +47,30 @@ impl Voice {
     }
 }
 
-/// Avkodaren för ett spår med dold textning.
+/// The decoder for a track with closed captions.
 pub struct Captions {
     analog: Option<Analog>,
     digital: Option<Digital>,
     voices: [Voice; 2],
-    /// Den digitala är vald, och den gamla bara i reserv.
+    /// The digital one is chosen, and the old one is only a reserve.
     first: usize,
-    /// Det som är sagt till tidslinjen, och hur länge det gäller.
+    /// What the timeline has been told, and how long it applies.
     told: Option<(Text, i64)>,
     last: Option<i64>,
 }
 
 impl Captions {
-    /// `page` är en av `all`.
+    /// `page` is one of `all`.
     pub fn new(all: &[TextPage], page: &TextPage) -> Option<Self> {
         let PageKind::Caption { digital, number } = page.kind else { return None };
-        // Så här hör de ihop i sändningar: huvudspråket först, och sedan det andra.
+        // This is how they belong together in broadcasts: the main language first, and then the other.
         let other = match (digital, number) {
             (_, 1) => Some(1),
             (true, 2) => Some(3),
             (false, 3) => Some(2),
             _ => None,
         };
-        // Säger sändningen att de är på olika språk hör de inte ihop.
+        // If the broadcast says that they are in different languages they do not belong together.
         let language = |digital, number| {
             let found = all.iter().find(|p| p.kind == PageKind::Caption { digital, number });
             found.and_then(|p| p.language.as_deref())
@@ -97,14 +97,14 @@ impl Captions {
         (self.voices, self.told, self.last) = Default::default();
     }
 
-    /// `data` är tre bytes i taget, som `demux::captions` ger dem.
+    /// `data` is three bytes at a time, as `demux::captions` gives them.
     pub fn decode(&mut self, data: &[u8], time: i64, lost: bool) -> Vec<Event> {
         let mut out = Vec::new();
         if lost || self.last.is_some_and(|last| time < last) {
             self.analog.iter_mut().for_each(|a| a.field.lost());
             self.digital.iter_mut().for_each(|d| d.packets.lost());
         }
-        // En paus kan ha tagit slut sedan sist. Har klockan hoppat är den också slut.
+        // A pause may have ended since last time. If the clock has jumped it is over too.
         let back = self.last.is_some_and(|last| time < last - SECOND);
         while let Some(d) = &mut self.digital
             && let Some(until) = d.service.until().filter(|&u| u <= time || back)
@@ -116,7 +116,7 @@ impl Captions {
             }
         }
         if back {
-            // Tiderna från den förra klockan ligger framåt, och skulle hålla kvar texten.
+            // The times from the previous clock are ahead, and would keep the text on screen.
             for voice in &mut self.voices {
                 voice.heard = voice.heard.map(|h| h.min(time));
                 voice.shown = voice.shown.map(|s| s.min(time));
@@ -155,7 +155,7 @@ impl Captions {
         out
     }
 
-    /// Glömmer det som sändningen inte har sagt något om på länge.
+    /// Forgets what the broadcast has said nothing about for a long time.
     fn expire(&mut self, time: i64) {
         let old = |v: &Voice, limit: i64| v.heard.is_some_and(|h| time.saturating_sub(h) > limit);
         if let Some(a) = self.analog.as_mut().filter(|_| old(&self.voices[0], LINE_LIMIT)) {
@@ -182,7 +182,7 @@ impl Captions {
             }
             (Some(text), told) => {
                 let least = voice.heard.unwrap_or(time).saturating_add(limit);
-                // Samma text gäller längre när kanalen lever, men det sägs bara ibland.
+                // The same text applies longer when the channel is alive, but that is said only now and then.
                 if told.as_ref().is_some_and(|(old, until)| old == text && *until >= least) {
                     return;
                 }
@@ -194,14 +194,14 @@ impl Captions {
     }
 }
 
-/// Lyssnar efter vilka textningar som finns i en ström som inte berättar det.
+/// Listens for which captions exist in a stream that does not tell.
 #[derive(Default)]
 pub struct Finder {
     fields: [Field; 2],
-    /// CC1 till CC4: har någon börjat med textning?
+    /// CC1 to CC4: has any of them begun with captions?
     begun: [bool; 4],
     packets: Packets,
-    /// Vilka tjänster som har beskrivit ett fönster, en bit för varje.
+    /// Which services have described a window, one bit for each.
     opened: u64,
     found: Vec<PageKind>,
 }
@@ -212,7 +212,7 @@ impl Finder {
         self.packets.lost();
     }
 
-    /// Ger de som inte har synts förut.
+    /// Gives the ones that have not been seen before.
     pub fn look(&mut self, data: &[u8]) -> Vec<PageKind> {
         let mut new = Vec::new();
         let mut add = |kind: PageKind| {

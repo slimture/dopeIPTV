@@ -1,15 +1,14 @@
-//! Strömmar kodade av libvpx, i WebM och MP4, mot libvpx och mot FFmpegs
-//! egen avkodare.
+//! Streams encoded by libvpx, in WebM and MP4, against libvpx and against FFmpeg's own decoder.
 use crate::tools::{compare, decode_any, packets, run};
 use dopeplayer::video::vp9::Simd;
 
-/// Kodar en provbild med ffmpeg.
+/// Encodes a test picture with ffmpeg.
 pub fn encode(source: &str, frames: usize, container: &str, codec: &str, options: &[&str]) -> Vec<u8> {
     let frames = frames.to_string();
     let mut args = vec!["-v", "error", "-f", "lavfi", "-i", source, "-frames:v", &frames, "-c:v", codec, "-threads", "1", "-cpu-used", "5", "-deadline", "realtime"];
     args.extend(options);
     if container == "mp4" {
-        // Så att filen går att skriva till ett rör.
+        // So that the file can be written to a pipe.
         args.extend(["-movflags", "frag_keyframe+empty_moov"]);
     }
     args.extend(["-f", container, "-"]);

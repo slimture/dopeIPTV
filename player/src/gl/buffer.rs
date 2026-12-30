@@ -1,5 +1,5 @@
-//! Lämnar bildens punkter till kortet genom en buffert som drivrutinen äger. På en Mac tar en
-//! bild i 1080p rakt ur minnet 5–7 ms, det mesta på processorn, och genom bufferten 0,4
+//! Hands the pixels of the picture to the GPU through a buffer that the driver owns. On a Mac a
+//! 1080p picture straight from memory takes 5–7 ms, most of it on the CPU, and through the buffer 0.4
 //! (docs/ide.md).
 use super::UNPACK;
 use std::ffi::{CStr, c_void};
@@ -8,8 +8,8 @@ use std::sync::atomic::AtomicBool;
 
 type Get<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 
-/// Bilderna går genom bufferten. Påslaget där det är uppmätt att det går fortare, och annars
-/// för den som mäter och provar.
+/// The pictures go through the buffer. On where it has been measured to be faster, and otherwise
+/// for those who measure and test.
 pub static BUFFERED: AtomicBool = AtomicBool::new(cfg!(target_os = "macos"));
 
 super::share::functions! {
@@ -24,39 +24,39 @@ super::share::functions! {
 }
 
 const STREAM: u32 = 0x88e0;
-/// Skriva, och inget av det gamla behövs.
+/// Write, and nothing of the old is needed.
 const WRITE: u32 = 0x2 | 0x8;
 
-/// En buffert för varje plan.
+/// One buffer for each plane.
 pub struct Buffers {
     f: Calls,
     names: [u32; 3],
 }
 
 impl Buffers {
-    /// `None` när OpenGL saknar något av det som behövs.
+    /// `None` when OpenGL lacks something of what is needed.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, som för `Renderer`, och vid alla andra anrop.
+    /// The context is current, as for `Renderer`, and in all other calls.
     pub unsafe fn new(get: Get) -> Option<Self> {
         let mut new = Self { f: Calls::load(get)?, names: [0; 3] };
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe { (new.f.gen_buffers)(3, new.names.as_mut_ptr()) };
         Some(new)
     }
 
-    /// Lägger punkterna i planets buffert, som sedan är den som texturen läser ur, från noll.
-    /// Går det inte är ingen buffert vald, och punkterna får läsas ur minnet.
+    /// Puts the pixels in the plane's buffer, which is then the one the texture reads from, from zero.
+    /// If it fails, no buffer is bound, and the pixels have to be read from memory.
     ///
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn fill<T: Copy>(&self, plane: usize, samples: &[T]) -> bool {
         let f = &self.f;
         let size = size_of_val(samples) as isize;
-        // SAFETY: bufferten är nyss gjord så stor som punkterna, och ligger inte i dem.
+        // SAFETY: the buffer was just made as large as the pixels, and does not overlap them.
         unsafe {
             (f.bind_buffer)(UNPACK, self.names[plane]);
-            // Ny plats varje gång: kortet kan läsa den förra ännu.
+            // New storage every time: the GPU may still be reading the previous one.
             (f.buffer_data)(UNPACK, size, null(), STREAM);
             let to = (f.map)(UNPACK, 0, size, WRITE);
             if !to.is_null() {
@@ -71,9 +71,9 @@ impl Buffers {
     }
 
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn end(&self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe { (self.f.delete_buffers)(3, self.names.as_ptr()) };
     }
 }

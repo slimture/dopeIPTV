@@ -1,5 +1,5 @@
-//! Det som drivrutinen i Windows får om en bild (DXVA), och hur det fylls i ur
-//! våra huvuden. Namnen är Microsofts. Måtten är kontrollerade mot dxva.h.
+//! What the driver in Windows is given about a picture (DXVA), and how it is filled in from
+//! our headers. The names are Microsoft's. The sizes are checked against dxva.h.
 #![allow(non_snake_case, non_camel_case_types)]
 use crate::video::card::Fault;
 use crate::video::card::surfaces::{Buffers, Words};
@@ -15,12 +15,12 @@ macro_rules! plain {
         #[derive(Clone, Copy)]
         pub struct $name { $(pub $field: $type,)* }
         const _: () = assert!(size_of::<$name>() == $size);
-        // SAFETY: packad, och bara tal eller andra sådana här strukturer.
+        // SAFETY: packed, and only numbers or other structures like this.
         unsafe impl Plain for $name {}
     )*};
 }
 
-/// En ledig plats i en lista.
+/// A free place in a list.
 pub const NONE: u8 = 0xff;
 
 plain! {
@@ -68,7 +68,7 @@ plain! {
         bScalingLists4x4: [[u8; 16]; 6],
         bScalingLists8x8: [[u8; 64]; 2],
     }
-    /// Samma för H.264, HEVC och VP9.
+    /// The same for H.264, HEVC and VP9.
     DXVA_Slice_Short: 10 {
         BSNALunitDataLocation: u32,
         SliceBytesInBuffer: u32,
@@ -217,7 +217,7 @@ plain! {
         feature_mask: [u8; 8],
         feature_data: [[i16; 8]; 8],
     }
-    /// Bara nollor: bilder med filmkorn avkodas i programvaran.
+    /// Only zeros: pictures with film grain are decoded in software.
     AV1_film_grain: 158 {
         all: [u8; 158],
     }
@@ -271,7 +271,7 @@ const _: () = {
     assert!(offset_of!(DXVA_PicParams_AV1, cdef) == 588 && offset_of!(DXVA_PicParams_AV1, segmentation) == 606 && offset_of!(DXVA_PicParams_AV1, film_grain) == 746);
 };
 
-/// Yta i sju bitar, och en flagga överst.
+/// Surface in seven bits, and a flag at the top.
 fn entry(surface: u32, flag: bool) -> u8 {
     surface as u8 | u8::from(flag) << 7
 }
@@ -280,7 +280,7 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
     use h264::{Kind, Mark, Structure};
     let (sps, pps) = (&picture.sps, &picture.pps);
     let field = picture.structure != Structure::Frame;
-    let missing = || Fault::Gone("en referens finns inte på kortet".into());
+    let missing = || Fault::Gone("a reference is not on the GPU".into());
     let mut p = DXVA_PicParams_H264 {
         wFrameWidthInMbsMinus1: (sps.mb_width() - 1) as u16,
         wFrameHeightInMbsMinus1: (sps.mb_height() - 1) as u16,
@@ -295,15 +295,15 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
             (pps.constrained_intra_pred.into(), 1),
             (pps.weighted_pred.into(), 1),
             (pps.weighted_bipred_idc.into(), 2),
-            // Alltid, när skivgrupper inte används.
+            // Always, when slice groups are not used.
             (1, 1),
             (sps.frame_mbs_only.into(), 1),
             (pps.transform_8x8_mode.into(), 1),
-            // MinLumaBipredSize8x8Flag, som följer av nivån (A.3.3.2).
+            // MinLumaBipredSize8x8Flag, which follows from the level (A.3.3.2).
             ((sps.level_idc >= 31).into(), 1),
             ((picture.kind == Kind::I).into(), 1),
         ]) as u16,
-        // Så här säger den som avkodar från strömmens bitar att den följer standarden.
+        // This is how the one decoding from the bits of the stream says that it follows the standard.
         Reserved16Bits: 3,
         StatusReportFeedbackNumber: number,
         RefFrameList: [NONE; 16],
@@ -315,7 +315,7 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
         pic_init_qs_minus26: pps.pic_init_qs_minus26,
         chroma_qp_index_offset: pps.chroma_qp_index_offset,
         second_chroma_qp_index_offset: pps.second_chroma_qp_index_offset,
-        // Resten av fälten är med.
+        // The rest of the fields are included.
         ContinuationFlag: 1,
         pic_init_qp_minus26: pps.pic_init_qp_minus26,
         num_ref_idx_l0_active_minus1: pps.num_ref_idx_default_active[0] - 1,
@@ -333,7 +333,7 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
         ..Plain::zero()
     };
     if refs.len() > 16 {
-        return Err("för många referenser".into());
+        return Err("too many references".into());
     }
     for (n, r) in refs.iter().enumerate() {
         let used = r.fields.map(|f| f.mark != Mark::Unused);
@@ -353,8 +353,8 @@ pub fn h264(picture: &h264::Picture, refs: &[h264::RefFrame], number: u32, surfa
 
 pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<(DXVA_PicParams_HEVC, Option<DXVA_Qmatrix_HEVC>)> {
     let (sps, pps) = (&picture.sps, &picture.pps);
-    let missing = || Fault::Gone("en referens finns inte på kortet".into());
-    let header = &picture.slices.first().ok_or("en bild utan skivor")?.header;
+    let missing = || Fault::Gone("a reference is not on the GPU".into());
+    let header = &picture.slices.first().ok_or("a picture without slices")?.header;
     let own_set = header.short_term_rps.as_ref().filter(|_| !header.short_term_ref_pic_set_sps);
     let pcm = sps.pcm.as_ref();
     let (columns, rows) = (&pps.tiles.columns, &pps.tiles.rows);
@@ -381,7 +381,7 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
         num_ref_idx_l0_default_active_minus1: pps.num_ref_idx_default_active[0] - 1,
         num_ref_idx_l1_default_active_minus1: pps.num_ref_idx_default_active[1] - 1,
         init_qp_minus26: pps.init_qp - 26,
-        // Behövs för att läsa förbi uppsättningen i skivans huvud.
+        // Needed to read past the set in the slice header.
         ucNumDeltaPocsOfRefRpsIdx: own_set.map_or(0, |set| set.source_delta_pocs),
         wNumBitsForShortTermRPSInSlice: own_set.map_or(0, |_| header.short_term_ref_pic_set_bits as u16),
         dwCodingParamToolFlags: pack(&[
@@ -422,7 +422,7 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
             pps.slice_segment_header_extension_present,
             picture.irap,
             picture.idr,
-            // IntraPicFlag: det som säkert bara har egna block.
+            // IntraPicFlag: what is sure to have only intra blocks.
             picture.irap,
         ]),
         pps_cb_qp_offset: pps.cb_qp_offset,
@@ -441,11 +441,11 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
     };
     if pps.tiles_enabled {
         if columns.len() > 21 || rows.len() > 23 {
-            return Err("för många rutor (tiles)".into());
+            return Err("too many tiles".into());
         }
         p.num_tile_columns_minus1 = columns.len().saturating_sub(2) as u8;
         p.num_tile_rows_minus1 = rows.len().saturating_sub(2) as u8;
-        // Den sista är det som blir över, och jämna rutor räknar kortet själv ut.
+        // The last one is what is left over, and the GPU works out uniform tiles by itself.
         if !pps.tiles.uniform_spacing {
             let size = |bounds: &[u32], n: usize| if n + 2 < bounds.len() { (bounds[n + 1] - bounds[n] - 1) as u16 } else { 0 };
             p.column_width_minus1 = std::array::from_fn(|n| size(columns, n));
@@ -453,13 +453,13 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
         }
     }
     let mut count = 0;
-    // Platsen i listan för varje referens som finns på kortet.
+    // The place in the list for every reference that is on the GPU.
     let mut places = vec![None; picture.refs.len()];
     let mut orders = [0; 15];
     for (place, r) in places.iter_mut().zip(&picture.refs) {
         let Some(surface) = r.id.and_then(&surface) else { continue };
         if count == 15 {
-            return Err("för många referenser".into());
+            return Err("too many references".into());
         }
         p.RefPicList[count] = entry(surface, r.long_term);
         orders[count] = r.poc;
@@ -470,7 +470,7 @@ pub fn hevc(picture: &hevc::Picture, number: u32, surface: impl Fn(u32) -> Optio
     let set = |indices: &[u8]| {
         let mut out = [NONE; 8];
         if indices.len() > out.len() {
-            return Err(Fault::from("för många referenser"));
+            return Err(Fault::from("too many references"));
         }
         for (out, &index) in out.iter_mut().zip(indices) {
             *out = places[usize::from(index)].ok_or_else(missing)?;
@@ -498,7 +498,7 @@ pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
     let h = &picture.header;
     let (f, s) = (&h.loop_filter, &h.segmentation);
     let (width, height) = (h.format.width as u32, h.format.height as u32);
-    let missing = || Fault::Gone("en referens finns inte på kortet".into());
+    let missing = || Fault::Gone("a reference is not on the GPU".into());
     let map = picture.held.map(|id| id.and_then(&surface).map_or(NONE, |surface| entry(surface, false)));
     let mut refs = [NONE; 3];
     if !h.intra {
@@ -531,7 +531,7 @@ pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
         BitDepthMinus8Chroma: h.format.depth - 8,
         interp_filter: h.filter,
         ref_frame_map: map,
-        // Bilder i annan storlek än den här finns aldrig på kortet.
+        // Pictures of another size than this one are never on the GPU.
         ref_frame_coded_width: sizes(width),
         ref_frame_coded_height: sizes(height),
         frame_refs: refs,
@@ -564,13 +564,13 @@ pub fn vp9(picture: &vp9::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
 pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<DXVA_PicParams_AV1> {
     let (h, seq) = (&picture.header, &picture.header.seq);
     if h.film_grain_params.apply_grain {
-        // Kortet lägger kornet i en egen bild bredvid den som andra bygger på.
-        return Err("AV1 med filmkorn".into());
+        // The GPU puts the grain in a picture of its own next to the one that others build on.
+        return Err("AV1 with film grain".into());
     }
     if h.use_superres {
-        return Err("AV1 med ändrad bredd (superres)".into());
+        return Err("AV1 with changed width (superres)".into());
     }
-    let missing = || Fault::Gone("en referens finns inte på kortet".into());
+    let missing = || Fault::Gone("a reference is not on the GPU".into());
     let (width, height) = (h.upscaled_width as u32, h.frame_height as u32);
     let map: [u8; 8] = std::array::from_fn(|n| picture.held[n].as_ref().and_then(|held| surface(held.id)).map_or(NONE, |surface| surface as u8));
     let mut refs = [DXVA_PicEntry_AV1 { Index: NONE, ..Plain::zero() }; 7];
@@ -583,7 +583,7 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
                 height: held.header.frame_height as u32,
                 wmmat: h.gm_params[n + 1],
                 GlobalMotionFlags: pack(&[((!h.warp_valid(n + 1)).into(), 1), (h.gm_type[n + 1].into(), 2)]) as u8,
-                // Platsen i strömmens åtta, inte ytan.
+                // The place among the stream's eight, not the surface.
                 Index: slot as u8,
                 Reserved16Bits: 0,
             };
@@ -596,7 +596,7 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
         out
     };
     let level = |n: usize| h.loop_filter_level[n] as u8;
-    // Styrkan 4 skrivs som 3 i strömmen, och så ska den stå här.
+    // Strength 4 is written as 3 in the stream, and that is how it must be here.
     let strengths = |first: [i32; 8], second: [i32; 8]| std::array::from_fn(|n| pack(&[(first[n] as u32, 6), (second[n].min(3) as u32, 2)]) as u8);
     Ok(DXVA_PicParams_AV1 {
         width,
@@ -640,7 +640,7 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
             (h.tx_mode.into(), 2),
             (h.use_ref_frame_mvs.into(), 1),
             (seq.enable_ref_frame_mvs.into(), 1),
-            // Noll bara för en bild som visas igen, och en sådan avkodas aldrig.
+            // Zero only for a picture that is shown again, and such a picture is never decoded.
             (1, 1),
         ]),
         FormatAndPictureInfoFlags: pack(&[
@@ -666,7 +666,7 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
             mode_deltas: h.loop_filter_mode_deltas.map(|v| v as i8),
             delta_lf_res: h.delta_lf_res,
             frame_restoration_type: h.frame_restoration_type,
-            // 256 när ingen lagning görs.
+            // 256 when no restoration is done.
             log2_restoration_unit_size: h.loop_restoration_size.map(|size| size.max(1).ilog2() as u16),
             Reserved16Bits: 0,
         },
@@ -700,7 +700,7 @@ pub fn av1(picture: &av1::Coded, number: u32, surface: impl Fn(u32) -> Option<u3
     })
 }
 
-/// DXVA, så som `card/surfaces.rs` fyller i det.
+/// DXVA, the way `card/surfaces.rs` fills it in.
 pub struct Dxva;
 
 fn buffers(picture: &impl Plain, matrix: Option<&[u8]>, stream: Stream) -> Buffers {
@@ -731,16 +731,16 @@ impl Words for Dxva {
     }
 }
 
-/// Skivorna eller rutorna, och strömmens bitar som de pekar in i.
+/// The slices or tiles, and the bits of the stream that they point into.
 pub struct Stream {
     pub control: Vec<u8>,
     pub data: Vec<u8>,
 }
 
-/// Drivrutinen vill ha strömmen i hela block.
+/// The driver wants the stream in whole blocks.
 const BLOCK: usize = 128;
 
-/// NAL-enheterna, med en startkod före var och en.
+/// The NAL units, with a start code before each one.
 pub fn slices<'a>(nals: impl Iterator<Item = &'a [u8]>) -> Stream {
     let mut data = Vec::new();
     let mut list = Vec::new();
@@ -751,7 +751,7 @@ pub fn slices<'a>(nals: impl Iterator<Item = &'a [u8]>) -> Stream {
         list.push([start, data.len() - start]);
     }
     let length = data.len().next_multiple_of(BLOCK);
-    // Den sista skivan räknar med nollorna efter sig.
+    // The last slice includes the zeros after it.
     if let Some(last) = list.last_mut() {
         last[1] = length - last[0];
     }
@@ -760,18 +760,18 @@ pub fn slices<'a>(nals: impl Iterator<Item = &'a [u8]>) -> Stream {
     Stream { control: list.iter().flat_map(|s| slice(s).bytes().to_vec()).collect(), data }
 }
 
-/// En hel bild i VP9.
+/// A whole picture in VP9.
 pub fn whole(picture: &[u8]) -> Stream {
     let mut data = picture.to_vec();
     data.resize(data.len().next_multiple_of(BLOCK), 0);
     Stream { control: DXVA_Slice_Short { BSNALunitDataLocation: 0, SliceBytesInBuffer: picture.len() as u32, wBadSliceChopping: 0 }.bytes().to_vec(), data }
 }
 
-/// Rutorna i AV1, tätt efter varandra.
+/// The tiles in AV1, packed one after the other.
 pub fn tiles(picture: &av1::Coded) -> Res<Stream> {
     let (mut data, mut control) = (Vec::new(), Vec::new());
     for (n, &(start, size)) in picture.tiles.iter().enumerate() {
-        let tile = picture.data.get(start as usize..).and_then(|d| d.get(..size as usize)).ok_or("en ruta utanför bilden")?;
+        let tile = picture.data.get(start as usize..).and_then(|d| d.get(..size as usize)).ok_or("a tile outside the picture")?;
         let columns = picture.header.tile_cols;
         let tile_info = DXVA_Tile_AV1 {
             DataOffset: data.len() as u32,

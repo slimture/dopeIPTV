@@ -1,17 +1,17 @@
-//! Kantfiltret, standardens 7.14 (loop filter process). Det jämnar ut
-//! skarvarna mellan transformblock: först alla lodräta kanter (pass 0), sedan
-//! alla vågräta (pass 1).
+//! The deblocking filter, the standard's 7.14 (loop filter process). It smooths
+//! the seams between transform blocks: first all vertical edges (pass 0), then
+//! all horizontal ones (pass 1).
 //!
-//! Inom ett pass spelar ordningen ingen roll. Ett filter läser högst halva
-//! transformblocket på var sida om sin kant (7 av 16 punkter, 4 av 8, 2 av
-//! 4), så två kanter rör aldrig samma punkter. Därför går bilden att filtrera
-//! några rader i taget, också i flera trådar, så länge pass 0 är klart där
-//! pass 1 läser.
+//! Within a pass the order does not matter. A filter reads at most half
+//! the transform block on each side of its edge (7 of 16 pixels, 4 of 8, 2 of
+//! 4), so two edges never touch the same pixels. The picture can therefore be filtered
+//! a few rows at a time, also in several threads, as long as pass 0 is finished where
+//! pass 1 reads.
 //!
-//! Vilka kanter som filtreras, med vilket filter och vilken nivå, avgörs för
-//! en bit av en rad i taget och blir en kod per ruta om 4x4 punkter. Den
-//! enkla vägen filtrerar sedan en linje tvärs över kanten i taget
-//! (`filter_edge`), den snabba sexton linjer i taget (lf_simd.rs).
+//! Which edges are filtered, with which filter and which level, is decided for
+//! a piece of a row at a time and becomes one code per cell of 4x4 pixels. The
+//! plain version then filters one line across the edge at a time
+//! (`filter_edge`), the fast one sixteen lines at a time (lf_simd.rs).
 use super::consts::*;
 use super::cpu::{self, Level};
 use super::plane::{Pixel, PlaneMut};
@@ -21,46 +21,46 @@ use super::types::{GridRef, Mi};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[path = "lf_simd.rs"]
 mod simd;
-/// `simd` för x86-64 utan AVX2, se build.rs.
+/// `simd` for x86-64 without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/lf_simd_sse.rs"));
 }
 
-/// Det kantfiltret behöver veta om en ruta om 4x4 punkter i ett plan, färdigt
-/// räknat av tolkningen: två byte för de lodräta kanterna och två för de
-/// vågräta. Den första har i de fem nedersta bitarna avståndet mellan
-/// kanterna i rutor, minus ett, och i de två översta filtrets sort. Den andra
-/// är nivån, 0 till 63. Så läser filtret ett ord per ruta och inget annat.
+/// What the deblocking filter needs to know about a cell of 4x4 pixels in a plane, already
+/// computed by the parsing: two bytes for the vertical edges and two for the
+/// horizontal ones. The first has, in the five lowest bits, the distance between
+/// the edges in cells, minus one, and in the top two the kind of filter. The second
+/// is the level, 0 to 63. This way the filter reads one word per cell and nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct Cell(u32);
 
 impl Cell {
-    /// Bitar som ingen riktig ruta har: så ser prov av tolkningen att varje
-    /// ruta blir skriven.
+    /// Bits that no real cell has: this is how tests of the parsing see that every
+    /// cell gets written.
     pub const UNWRITTEN: Self = Self(u32::MAX);
 }
 
 #[cfg(test)]
 impl Cell {
-    /// En ruta ur vilka bitar som helst.
+    /// A cell from any bits.
     pub fn any(bits: u32) -> Self {
         Self(bits & 0x3fdf_3fdf)
     }
 }
 
-/// Det ur bildens huvud som avgör filtrets nivåer (7.14.5).
+/// What decides the filter levels (7.14.5) from the frame header.
 pub struct LevelParams {
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// NumPlanes: 1 eller 3.
+    /// NumPlanes: 1 or 3.
     pub num_planes: usize,
     pub loop_filter_level: [u8; FRAME_LF_COUNT],
     pub loop_filter_delta_enabled: bool,
     pub loop_filter_ref_deltas: [i8; TOTAL_REFS_PER_FRAME],
     pub loop_filter_mode_deltas: [i8; 2],
-    /// Är den falsk läses DeltaLFs aldrig: de är då noll (decode_tile).
+    /// If it is false, DeltaLFs is never read: they are then zero (decode_tile).
     pub delta_lf_present: bool,
     pub delta_lf_multi: bool,
     pub segmentation_enabled: bool,
@@ -68,29 +68,29 @@ pub struct LevelParams {
     pub feature_data: [[i16; SEG_LVL_MAX]; MAX_SEGMENTS],
 }
 
-/// Gör `Cell` av det som tolkningen vet om ett block. Lika för hela bilden.
+/// Makes `Cell` from what the parsing knows about a block. The same for the whole picture.
 pub struct Rules {
     filters: [bool; 3],
-    /// Första byten för en transformstorlek, i luma och i färgplanen, för
-    /// båda passen: måttet i rutor minus ett, och den bredaste sorten av
-    /// filter som storleken tillåter (7.14.3). Den minsta sorten av de två
-    /// vid en kant gäller.
+    /// The first byte for a transform size, in luma and in the chroma planes, for
+    /// both passes: the dimension in cells minus one, and the widest kind of
+    /// filter that the size allows (7.14.3). The smaller kind of the two
+    /// at an edge applies.
     tx: [[[u8; 2]; TX_SIZES_ALL]; 2],
-    /// Block_Width och Block_Height för get_plane_residual_size i rutor,
-    /// minus ett. BLOCK_INVALID finns inte i en riktig ström; då är varje
-    /// ruta en kant.
+    /// Block_Width and Block_Height for get_plane_residual_size in cells,
+    /// minus one. BLOCK_INVALID does not occur in a real stream; then every
+    /// cell is an edge.
     block: [[[u8; 2]; BLOCK_SIZES]; 2],
     /// loop_filter_level.
     base: [i32; FRAME_LF_COUNT],
-    /// Vilken av DeltaLFs som gäller för varje nivå, om de finns.
+    /// Which of DeltaLFs applies to each level, if they exist.
     delta: Option<[usize; FRAME_LF_COUNT]>,
-    /// FeatureData där seg_feature_active_idx gäller, annars noll.
+    /// FeatureData where seg_feature_active_idx holds, otherwise zero.
     segment: [[i32; FRAME_LF_COUNT]; MAX_SEGMENTS],
-    /// loop_filter_ref_deltas plus loop_filter_mode_deltas för varje
-    /// referens och sorts läge, före skiftet med nShift. INTRA_FRAME har
-    /// inget tillägg för läget. Nollor när loop_filter_delta_enabled är 0.
+    /// loop_filter_ref_deltas plus loop_filter_mode_deltas for every
+    /// reference and kind of mode, before the shift by nShift. INTRA_FRAME has
+    /// no addition for the mode. Zeros when loop_filter_delta_enabled is 0.
     ref_mode: [[i32; 2]; TOTAL_REFS_PER_FRAME],
-    /// Nivåerna utan DeltaLFs, för segment, referens och sorts läge.
+    /// The levels without DeltaLFs, for segment, reference and kind of mode.
     ready: [[[[u8; FRAME_LF_COUNT]; 2]; TOTAL_REFS_PER_FRAME]; MAX_SEGMENTS],
 }
 
@@ -145,18 +145,18 @@ impl Rules {
         rules
     }
 
-    /// Om planet filtreras alls. Annars behövs inga `Cell` där.
+    /// Whether the plane is filtered at all. Otherwise no `Cell` is needed there.
     #[inline(always)]
     pub fn filters(&self, plane: usize) -> bool {
         self.filters[plane]
     }
 
-    /// 7.14.5: nivåerna för ett block, i ordningen luma lodrätt och vågrätt,
-    /// U och V. `delta_lf` är DeltaLFs för blocket.
+    /// 7.14.5: the levels for a block, in the order luma vertical and horizontal,
+    /// U and V. `delta_lf` is DeltaLFs for the block.
     #[inline]
     pub fn levels(&self, mi: &Mi, delta_lf: [i8; FRAME_LF_COUNT]) -> [u8; FRAME_LF_COUNT] {
         let segment = usize::from(mi.segment_id()) % MAX_SEGMENTS;
-        // Referenser under INTRA_FRAME räknas dit, och för stora som den sista.
+        // References below INTRA_FRAME count as it, and too large ones as the last.
         let reference = (mi.ref_frame[0].max(INTRA_FRAME) as usize).min(TOTAL_REFS_PER_FRAME - 1);
         let mode = usize::from(mi.y_mode >= NEARESTMV && mi.y_mode != GLOBALMV && mi.y_mode != GLOBAL_GLOBALMV);
         match self.delta {
@@ -165,26 +165,26 @@ impl Rules {
         }
     }
 
-    /// Nivåerna ur sina delar. Utan grenar: det som inte gäller lägger till
-    /// noll, och ett tal som redan är klippt ändras inte av att klippas igen.
+    /// The levels from their parts. Without branches: what does not apply adds
+    /// zero, and a number that is already clipped is not changed by being clipped again.
     fn count(&self, segment: usize, reference: usize, mode: usize, delta: [i32; FRAME_LF_COUNT]) -> [u8; FRAME_LF_COUNT] {
         std::array::from_fn(|i| {
             let lvl = (delta[i] + self.base[i]).clamp(0, MAX_LOOP_FILTER);
             let lvl = (lvl + self.segment[segment][i]).clamp(0, MAX_LOOP_FILTER);
-            // (a << n) + (b << n) är (a + b) << n.
+            // (a << n) + (b << n) is (a + b) << n.
             (lvl + (self.ref_mode[reference][mode] << (lvl >> 5))).clamp(0, MAX_LOOP_FILTER) as u8
         })
     }
 
-    /// Rutorna i ett transformblock i `plane`. `whole` är blockets storlek
-    /// när det är ett inter-block utan koefficienter: då är bara blockets
-    /// egna kanter kanter. `levels` är från `levels`.
+    /// The cells in a transform block in `plane`. `whole` is the size of the block
+    /// when it is an inter block without coefficients: then only the block's
+    /// own edges are edges. `levels` is from `levels`.
     #[inline]
     pub fn cell(&self, plane: usize, tx_size: u8, whole: Option<u8>, levels: [u8; FRAME_LF_COUNT]) -> Cell {
         let colour = usize::from(plane != 0);
         let mut edge = self.tx[colour][usize::from(tx_size).min(TX_SIZES_ALL - 1)];
         if let Some(size) = whole {
-            // Måtten är tvåpotenser: en kant för båda är en kant för det största.
+            // The dimensions are powers of two: an edge for both is an edge for the largest.
             let block = self.block[colour][usize::from(size).min(BLOCK_SIZES - 1)];
             edge = [edge[0] | block[0], edge[1] | block[1]];
         }
@@ -193,24 +193,24 @@ impl Rules {
     }
 }
 
-/// 7.4 steg 1 och 7.14.1: om planet filtreras alls.
+/// 7.4 step 1 and 7.14.1: whether the plane is filtered at all.
 fn filters_plane(level: &[u8; FRAME_LF_COUNT], num_planes: usize, plane: usize) -> bool {
     plane < num_planes.min(3) && (level[0] != 0 || level[1] != 0) && (plane == 0 || level[1 + plane] != 0)
 }
 
-/// Det 7.14 behöver veta om bilden.
+/// What 7.14 needs to know about the picture.
 pub struct LfFrame<'a> {
-    /// Rutorna i varje plan, i rutor om 4x4 punkter i planet:
-    /// `at(row >> sub_y, col >> sub_x)`. Med ett plan läses bara det första.
+    /// The cells in every plane, in cells of 4x4 pixels in the plane:
+    /// `at(row >> sub_y, col >> sub_x)`. With one plane only the first is read.
     pub cells: [GridRef<'a, Cell>; 3],
     pub mi_rows: usize,
     pub mi_cols: usize,
-    /// FrameWidth och FrameHeight i lumapunkter, före uppskalning.
+    /// FrameWidth and FrameHeight in luma pixels, before upscaling.
     pub frame_width: usize,
     pub frame_height: usize,
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// NumPlanes: 1 eller 3.
+    /// NumPlanes: 1 or 3.
     pub num_planes: usize,
     pub bit_depth: u8,
     pub loop_filter_level: [u8; FRAME_LF_COUNT],
@@ -223,18 +223,18 @@ impl LfFrame<'_> {
     }
 }
 
-/// Filtrets bredd: filterLen i 7.14.6.2.
+/// The width of the filter: filterLen in 7.14.6.2.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Four,
-    /// Färgplanens filter där luma har åtta.
+    /// The filter of the chroma planes where luma has eight.
     Six,
     Eight,
     Sixteen,
 }
 
 impl Kind {
-    /// Så många punkter på var sida om kanten som filtret läser.
+    /// This many pixels on each side of the edge the filter reads.
     const fn with_reach(reach: usize) -> Self {
         match reach {
             2 => Kind::Four,
@@ -253,7 +253,7 @@ impl Kind {
         }
     }
 
-    /// Så många punkter på var sida som filtret som mest ändrar.
+    /// This many pixels on each side the filter changes at most.
     const fn writes(self) -> usize {
         match self {
             Kind::Four | Kind::Six => 2,
@@ -263,7 +263,7 @@ impl Kind {
     }
 }
 
-/// limit, blimit och thresh ur 7.14.4, redan skiftade till bitdjupet.
+/// limit, blimit and thresh from 7.14.4, already shifted to the bit depth.
 #[derive(Clone, Copy, Default)]
 struct Strength {
     limit: i32,
@@ -271,11 +271,11 @@ struct Strength {
     thresh: i32,
 }
 
-/// Det som bara beror på bitdjupet.
+/// What depends only on the bit depth.
 struct Depth {
-    /// 1 << (BitDepth - 8): gränsen för flatMask.
+    /// 1 << (BitDepth - 8): the limit for flatMask.
     flat: i32,
-    /// 0x80 << (BitDepth - 8) och gränserna i filter4_clamp.
+    /// 0x80 << (BitDepth - 8) and the limits in filter4_clamp.
     mid: i32,
     lo: i32,
     hi: i32,
@@ -289,7 +289,7 @@ impl Depth {
     }
 }
 
-/// 7.14.4 för varje nivå.
+/// 7.14.4 for every level.
 fn strengths(sharpness: u8, bit_depth: u8) -> [Strength; MAX_LOOP_FILTER as usize + 1] {
     let sharpness = i32::from(sharpness.min(7));
     let shift = if sharpness > 4 {
@@ -307,26 +307,26 @@ fn strengths(sharpness: u8, bit_depth: u8) -> [Strength; MAX_LOOP_FILTER as usiz
     })
 }
 
-/// Avgör kanterna i ett plan och ett pass: 7.14.2, 7.14.3 och valet av nivå.
+/// Decides the edges in a plane and a pass: 7.14.2, 7.14.3 and the choice of level.
 struct Edges<'a> {
     grid: GridRef<'a, Cell>,
-    /// Får koderna räknas med AVX2?
+    /// May the codes be computed with AVX2?
     #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     avx2: bool,
-    /// Planets mått i punkter.
+    /// The dimensions of the plane in pixels.
     width: usize,
     height: usize,
 }
 
 impl Edges<'_> {
-    /// Avgör kanterna före rutorna `u0..u0 + codes.len()` på rad v: den
-    /// vänstra kanten i pass 0 och den övre i pass 1 (där v inte är 0). Varje
-    /// ruta vars kant ska filtreras får sin kod i `codes`, skiftad `shift`
-    /// bitar: filtrets sort i de två översta bitarna och nivån (1 till 63) i
-    /// de sex nedersta.
+    /// Decides the edges before cells `u0..u0 + codes.len()` on row v: the
+    /// left edge in pass 0 and the top one in pass 1 (where v is not 0). Every
+    /// cell whose edge is to be filtered gets its code in `codes`, shifted `shift`
+    /// bits: the kind of filter in the top two bits and the level (1 to 63) in
+    /// the lowest six.
     #[inline]
     fn row<const PASS: usize>(&self, v: usize, u0: usize, shift: u32, codes: &mut [u32]) {
-        // Bildens vänsterkant filtreras inte.
+        // The left edge of the picture is not filtered.
         let first = usize::from(PASS == 0 && u0 == 0);
         let codes = &mut codes[first..];
         let (u0, count) = (u0 + first, codes.len());
@@ -335,7 +335,7 @@ impl Edges<'_> {
         let at = if PASS == 0 { u0 } else { v } as u32;
         #[cfg(target_arch = "x86_64")]
         if self.avx2 {
-            // SAFETY: `avx2` är bara sant när processorn har AVX2.
+            // SAFETY: `avx2` is true only when the processor has AVX2.
             unsafe { decide_avx2::<PASS>(cur, before, at, shift, codes) };
             self.trim::<PASS>(v, u0, shift, codes);
             return;
@@ -344,13 +344,13 @@ impl Edges<'_> {
         self.trim::<PASS>(v, u0, shift, codes);
     }
 
-    /// Tar bort koderna för filter som inte ryms i planet: de körs inte (se
-    /// `filter_edge`). Bara rutorna närmast planets kanter kan ha sådana, för
-    /// det bredaste filtret läser sju punkter på var sida.
+    /// Removes the codes for filters that do not fit in the plane: they are not run (see
+    /// `filter_edge`). Only the cells closest to the edges of the plane can have such codes, since
+    /// the widest filter reads seven pixels on each side.
     #[inline]
     fn trim<const PASS: usize>(&self, v: usize, u0: usize, shift: u32, codes: &mut [u32]) {
         const REACH: [usize; 4] = [Kind::Four.reach(), Kind::Six.reach(), Kind::Eight.reach(), Kind::Sixteen.reach()];
-        // Rutorna från `low` till `high` är det ingen fara med.
+        // The cells from `low` to `high` are not at risk.
         let (low, high): (usize, usize) = if PASS == 0 {
             if MI_SIZE * (v + 1) <= self.height { (2, self.width.saturating_sub(7) / MI_SIZE + 1) } else { (0, 0) }
         } else if MI_SIZE * v >= 7 && MI_SIZE * v + 7 <= self.height {
@@ -376,16 +376,16 @@ impl Edges<'_> {
     }
 }
 
-/// Koderna för rutorna `cur`, med rutorna `before` på andra sidan kanten. Den
-/// första rutan ligger på plats `at` i den led som passet går; i pass 1 är
-/// platsen lika för alla. Utan grenar, så att kompilatorn räknar flera rutor
-/// i taget.
+/// The codes for the cells `cur`, with the cells `before` on the other side of the edge. The
+/// first cell is at position `at` in the direction the pass goes; in pass 1 the
+/// position is the same for all. Without branches, so that the compiler computes several cells
+/// at a time.
 #[inline(always)]
 fn decide<const PASS: usize>(cur: &[Cell], before: &[Cell], at: u32, shift: u32, codes: &mut [u32]) {
     for (i, ((cur, before), code)) in cur.iter().zip(before).zip(codes).enumerate() {
         let (cur, before) = (cur.0 >> (16 * PASS), before.0 >> (16 * PASS));
         let at = if PASS == 0 { at + i as u32 } else { at };
-        // Är nivån noll gäller den på andra sidan kanten.
+        // If the level is zero, the one on the other side of the edge applies.
         let (own, other) = ((cur >> 8) & 63, (before >> 8) & 63);
         let level = if own == 0 { other } else { own };
         let kind = (cur & 0xc0).min(before & 0xc0);
@@ -394,40 +394,40 @@ fn decide<const PASS: usize>(cur: &[Cell], before: &[Cell], at: u32, shift: u32,
     }
 }
 
-/// `decide`, byggd för AVX2.
+/// `decide`, built for AVX2.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 fn decide_avx2<const PASS: usize>(cur: &[Cell], before: &[Cell], at: u32, shift: u32, codes: &mut [u32]) {
     decide::<PASS>(cur, before, at, shift, codes);
 }
 
-/// Hur många steg om `1 << sub` rutor som börjar före `end`, ligger på
-/// skärmen (x < FrameWidth eller y < FrameHeight) och finns i rutnätet.
+/// How many steps of `1 << sub` cells that start before `end`, are on
+/// the screen (x < FrameWidth or y < FrameHeight) and exist in the grid.
 fn steps(mi_count: usize, end: usize, frame: usize, sub: usize, grid_have: usize) -> usize {
     let on_screen = (frame.saturating_add(3) >> 2).min(mi_count).min(end);
     (on_screen.saturating_add(sub) >> sub).min(mi_count >> sub).min(grid_have)
 }
 
-/// Så många rutor längs en rad som avgörs innan de filtreras.
+/// This many cells along a row are decided before they are filtered.
 const CHUNK: usize = 64;
 
-/// 7.14.1 och 7.14.2: filtrerar kanterna i ett plan för MI-raderna
-/// `mi_row_start..mi_row_end`. Pass 0 tar de lodräta kanterna, pass 1 de
-/// vågräta. Hela bilden blir som i standarden om varje rad får pass 0 och
-/// sedan pass 1, och pass 0 är klart för alla rader som pass 1 läser.
+/// 7.14.1 and 7.14.2: filters the edges in a plane for MI rows
+/// `mi_row_start..mi_row_end`. Pass 0 takes the vertical edges, pass 1 the
+/// horizontal ones. The whole picture becomes as in the standard if every row gets pass 0 and
+/// then pass 1, and pass 0 is finished for all rows that pass 1 reads.
 ///
-/// Planet ska täcka alla rutor: `(MiCols * 4) >> sub_x` gånger
-/// `(MiRows * 4) >> sub_y` punkter. Är det mindre filtreras bara det som får
-/// plats.
+/// The plane should cover all cells: `(MiCols * 4) >> sub_x` by
+/// `(MiRows * 4) >> sub_y` pixels. If it is smaller, only what fits is
+/// filtered.
 ///
-/// Med jämna gränser läser och skriver pass 0 bara planets rader
-/// `(4 * start) >> sub_y` till `(4 * end) >> sub_y`. Pass 1 läser dessutom
-/// upp till 7 rader över den första (3 i färgplanen) och skriver i upp till
-/// 6 av dem (2 i färgplanen). Är `mi_row_end` en multipel av 4 rörs
-/// ingenting under den sista raden.
+/// With even limits pass 0 reads and writes only the plane's rows
+/// `(4 * start) >> sub_y` to `(4 * end) >> sub_y`. Pass 1 also reads
+/// up to 7 rows above the first (3 in the chroma planes) and writes to up to
+/// 6 of them (2 in the chroma planes). If `mi_row_end` is a multiple of 4, nothing
+/// below the last row is touched.
 ///
-/// I ett förminskat plan hör två MI-rader ihop, och paret filtreras av det
-/// anrop som har den övre, jämna raden.
+/// In a subsampled plane two MI rows belong together, and the pair is filtered by the
+/// call that has the upper, even row.
 pub fn loop_filter_rows<P: Pixel>(
     f: &LfFrame,
     plane: usize,
@@ -436,15 +436,15 @@ pub fn loop_filter_rows<P: Pixel>(
     mi_row_start: usize,
     mi_row_end: usize,
 ) {
-    // SAFETY: cpu::level ger bara vägar som processorn klarar.
+    // SAFETY: cpu::level gives only paths that the processor supports.
     unsafe { rows_at(cpu::level(), f, plane, planes, pass, mi_row_start, mi_row_end) }
 }
 
-/// `loop_filter_rows` med vägen utpekad. Egen funktion, så att den syns för
-/// sig när tiden mäts.
+/// `loop_filter_rows` with the path given. A function of its own, so that it shows up
+/// separately when the time is measured.
 ///
 /// # Safety
-/// `level` ska vara en väg som processorn klarar.
+/// `level` must be a path that the processor supports.
 #[inline(never)]
 unsafe fn rows_at<P: Pixel>(
     level: Level,
@@ -465,7 +465,7 @@ unsafe fn rows_at<P: Pixel>(
     let strength = &strengths(f.loop_filter_sharpness, f.bit_depth);
     let depth = Depth::new(f.bit_depth);
 
-    // Härifrån räknas i rutor om 4x4 punkter i planet: (v, u) är
+    // From here on everything is counted in cells of 4x4 pixels in the plane: (v, u) is
     // (row >> sub_y, col >> sub_x).
     let v_end = steps(f.mi_rows, mi_row_end, f.frame_height, sub_y, edges.grid.rows());
     let v_start = mi_row_start.min(f.mi_rows).saturating_add(sub_y) >> sub_y;
@@ -482,11 +482,11 @@ unsafe fn rows_at<P: Pixel>(
     };
 
     if pass == 0 {
-        // Fyra rader av rutor i taget, så att den snabba vägen får sexton
-        // linjer för varje kant. Raderna rör aldrig varandras punkter, och
-        // varje rad får sina kanter från vänster till höger.
+        // Four rows of cells at a time, so that the fast version gets sixteen
+        // lines for every edge. The rows never touch each other's pixels, and
+        // every row gets its edges from left to right.
         for v in (v_start..v_end).step_by(4) {
-            // Bara rader som finns i planet: utanför filtreras ändå inget.
+            // Only rows that exist in the plane: outside it nothing is filtered anyway.
             let rows = (v_end - v).min(4).min(buf.height().saturating_sub(MI_SIZE * v) / MI_SIZE);
             for u in (0..u_end).step_by(CHUNK) {
                 let count = (u_end - u).min(CHUNK);
@@ -498,7 +498,7 @@ unsafe fn rows_at<P: Pixel>(
                 let (x, y, codes) = (MI_SIZE * u, MI_SIZE * v, &codes[..count]);
                 if fast {
                     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-                    // SAFETY: `fast` är bara sant när `level` är vägen som `simd` är byggd för.
+                    // SAFETY: `fast` is true only when `level` is the path that `simd` is built for.
                     unsafe {
                         simd::vertical(buf, x, y, rows, codes, strength, &depth)
                     };
@@ -506,7 +506,7 @@ unsafe fn rows_at<P: Pixel>(
                 }
                 #[cfg(target_arch = "x86_64")]
                 if half {
-                    // SAFETY: `half` är bara sant när `level` är vägen som `sse` är byggd för.
+                    // SAFETY: `half` is true only when `level` is the path that `sse` is built for.
                     unsafe { sse::vertical(buf, x, y, rows, codes, strength, &depth) };
                     continue;
                 }
@@ -520,7 +520,7 @@ unsafe fn rows_at<P: Pixel>(
             }
         }
     } else {
-        // Bildens överkant filtreras inte.
+        // The top edge of the picture is not filtered.
         for v in v_start.max(1)..v_end {
             for u in (0..u_end).step_by(CHUNK) {
                 let count = (u_end - u).min(CHUNK);
@@ -530,7 +530,7 @@ unsafe fn rows_at<P: Pixel>(
                 let (x, y, codes) = (MI_SIZE * u, MI_SIZE * v, &codes[..count]);
                 if fast {
                     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-                    // SAFETY: `fast` är bara sant när `level` är vägen som `simd` är byggd för.
+                    // SAFETY: `fast` is true only when `level` is the path that `simd` is built for.
                     unsafe {
                         simd::horizontal(buf, x, y, codes, strength, &depth)
                     };
@@ -538,7 +538,7 @@ unsafe fn rows_at<P: Pixel>(
                 }
                 #[cfg(target_arch = "x86_64")]
                 if half {
-                    // SAFETY: som för `vertical`.
+                    // SAFETY: as for `vertical`.
                     unsafe { sse::horizontal(buf, x, y, codes, strength, &depth) };
                     continue;
                 }
@@ -550,7 +550,7 @@ unsafe fn rows_at<P: Pixel>(
     }
 }
 
-/// Filtrerar kanten vid (x, y) efter koden från `rows_at`, en linje i taget.
+/// Filters the edge at (x, y) by the code from `rows_at`, one line at a time.
 #[inline(always)]
 fn filter_coded<P: Pixel>(
     buf: &mut PlaneMut<P>,
@@ -561,7 +561,7 @@ fn filter_coded<P: Pixel>(
     strength: &[Strength; MAX_LOOP_FILTER as usize + 1],
     depth: &Depth,
 ) {
-    // Nivån noll är ingen kant, vad de övre bitarna än säger.
+    // Level zero is no edge, whatever the upper bits say.
     if code & 63 == 0 {
         return;
     }
@@ -574,14 +574,14 @@ fn filter_coded<P: Pixel>(
     }
 }
 
-/// En rad punkter tvärs över en kant: q0 ligger på plats `Q0`, q1 på nästa,
-/// och p0 på platsen före.
+/// A row of pixels across an edge: q0 is at position `Q0`, q1 at the next,
+/// and p0 at the position before.
 type Line = [i32; 14];
 const Q0: usize = 7;
 
-/// 7.14.6 för de fyra raderna eller kolumnerna längs en kant vid (x, y), med
-/// ett filter som läser `REACH` punkter på var sida. Skriver bara det som
-/// filtret för den kanten får ändra, och bara om något ändrades.
+/// 7.14.6 for the four rows or columns along an edge at (x, y), with
+/// a filter that reads `REACH` pixels on each side. Writes only what
+/// the filter for that edge may change, and only if something changed.
 #[inline(always)]
 fn filter_edge<P: Pixel, const REACH: usize>(
     buf: &mut PlaneMut<P>,
@@ -635,8 +635,8 @@ fn filter_edge<P: Pixel, const REACH: usize>(
     }
 }
 
-/// 7.14.6.1 och 7.14.6.2: väljer filter för en rad tvärs över kanten och
-/// kör det. Falskt om inget filter kördes.
+/// 7.14.6.1 and 7.14.6.2: chooses the filter for a row across the edge and
+/// runs it. False if no filter was run.
 #[inline(always)]
 fn filter_line(line: &mut Line, kind: Kind, strength: &Strength, depth: &Depth) -> bool {
     let (p1, p0, q0, q1) = (line[Q0 - 2], line[Q0 - 1], line[Q0], line[Q0 + 1]);
@@ -707,15 +707,15 @@ fn narrow_filter(line: &mut Line, hev: bool, depth: &Depth) {
     }
 }
 
-/// 7.14.6.4 med n = `N`, n2 = `N2` och log2Size = `LOG2`. Summan över
-/// fönstret flyttas en punkt i taget i stället för att räknas om.
+/// 7.14.6.4 with n = `N`, n2 = `N2` and log2Size = `LOG2`. The sum over
+/// the window is moved one pixel at a time instead of being recomputed.
 #[inline]
 fn wide_filter<const N: usize, const N2: usize, const LOG2: u32>(line: &mut Line) {
     let source = *line;
-    // Punkten i + j, hållen inom -(n + 1)..=n, där `at` är i + j + n + 1.
+    // Pixel i + j, kept within -(n + 1)..=n, where `at` is i + j + n + 1.
     let sample = |at: usize| source[Q0 - (N + 1) + at.min(2 * N + 1)];
     let mut sum: i32 = (0..=2 * N).map(|j| sample(j.saturating_sub(N - 1))).sum();
-    // `i` går från -n till n - 1; här är den förskjuten med n.
+    // `i` goes from -n to n - 1; here it is offset by n.
     for i in 0..2 * N {
         let centre = i + 1;
         let extra = if N2 == 0 { sample(centre) } else { sample(centre - 1) + sample(centre) + sample(centre + 1) };
@@ -732,12 +732,12 @@ mod tests {
     use super::*;
 
     thread_local! {
-        /// Vägen som provets tråd går, se `loop_filter_rows` nedan.
+        /// The path that the test's thread takes, see `loop_filter_rows` below.
         static LEVEL: std::cell::Cell<Level> = const { std::cell::Cell::new(Level::Plain) };
     }
 
-    /// Skuggar modulens funktion, så att proven nedan går den väg som
-    /// `on_each_level` har valt för tråden.
+    /// Shadows the module's function, so that the tests below take the path that
+    /// `on_each_level` has chosen for the thread.
     fn loop_filter_rows<P: Pixel>(
         f: &Described,
         plane: usize,
@@ -746,16 +746,16 @@ mod tests {
         mi_row_start: usize,
         mi_row_end: usize,
     ) {
-        // SAFETY: `LEVEL` får bara vägar ur `levels`, som processorn klarar.
+        // SAFETY: `LEVEL` only gets paths from `levels`, which the processor supports.
         unsafe { rows_at(LEVEL.get(), &f.frame(&f.cells()), plane, planes, pass, mi_row_start, mi_row_end) }
     }
 
-    /// Vägarna som går att pröva på den här processorn.
+    /// The paths that can be tested on this processor.
     fn levels() -> Vec<Level> {
         cpu::all().collect()
     }
 
-    /// Kör provet en gång för varje väg.
+    /// Runs the test once for every path.
     fn on_each_level(test: impl Fn()) {
         for level in levels() {
             LEVEL.set(level);
@@ -791,22 +791,22 @@ mod tests {
         }
     }
 
-    /// Bilden så som standarden beskriver den, det som `Cell` räknas ur.
+    /// The picture as the standard describes it, what `Cell` is computed from.
     struct Described<'a> {
-        /// MiSizes, Skips, RefFrames, YModes och SegmentIds per ruta.
+        /// MiSizes, Skips, RefFrames, YModes and SegmentIds per cell.
         mi: MiView<'a>,
         delta_lf: GridRef<'a, [i8; 4]>,
-        /// LoopfilterTxSizes för varje plan, i rutor om 4x4 punkter i planet:
-        /// `at(row >> sub_y, col >> sub_x)`. Med ett plan läses bara det första.
+        /// LoopfilterTxSizes for every plane, in cells of 4x4 pixels in the plane:
+        /// `at(row >> sub_y, col >> sub_x)`. With one plane only the first is read.
         tx_sizes: [GridRef<'a, u8>; 3],
         mi_rows: usize,
         mi_cols: usize,
-        /// FrameWidth och FrameHeight i lumapunkter, före uppskalning.
+        /// FrameWidth and FrameHeight in luma pixels, before upscaling.
         frame_width: usize,
         frame_height: usize,
         subsampling_x: u8,
         subsampling_y: u8,
-        /// NumPlanes: 1 eller 3.
+        /// NumPlanes: 1 or 3.
         num_planes: usize,
         bit_depth: u8,
         loop_filter_level: [u8; FRAME_LF_COUNT],
@@ -814,7 +814,7 @@ mod tests {
         loop_filter_delta_enabled: bool,
         loop_filter_ref_deltas: [i8; TOTAL_REFS_PER_FRAME],
         loop_filter_mode_deltas: [i8; 2],
-        /// Är den falsk läses DeltaLFs aldrig: de är då noll (decode_tile).
+        /// If it is false, DeltaLFs is never read: they are then zero (decode_tile).
         delta_lf_present: bool,
         delta_lf_multi: bool,
         segmentation_enabled: bool,
@@ -825,7 +825,7 @@ mod tests {
     type Cells = [(usize, usize, Vec<Cell>); 3];
 
     impl Described<'_> {
-        /// Det tolkningen skulle ha skrivit. Rutor som inte finns blir tomma.
+        /// What the parsing would have written. Cells that do not exist become empty.
         fn cells(&self) -> Cells {
             let rules = Rules::new(&LevelParams {
                 subsampling_x: self.subsampling_x,
@@ -876,11 +876,11 @@ mod tests {
         }
     }
 
-    /// En påhittad bild: rutorna, transformstorlekarna och det ur bildens
-    /// huvud som filtret läser.
+    /// A made-up picture: the cells, the transform sizes and what the filter reads
+    /// from the frame header.
     struct Stream {
         mi: Vec<Mi>,
-        /// DeltaLFs för varje ruta.
+        /// DeltaLFs for every cell.
         delta_lf: Vec<[i8; 4]>,
         tx: [Vec<u8>; 3],
         mi_rows: usize,
@@ -908,7 +908,7 @@ mod tests {
             if plane == 0 { (0, 0) } else { (self.sub_x, self.sub_y) }
         }
 
-        /// Planets storlek: alla rutor.
+        /// The size of the plane: all cells.
         fn size(&self, plane: usize) -> (usize, usize) {
             if plane >= self.planes {
                 return (0, 0);
@@ -953,9 +953,9 @@ mod tests {
         }
     }
 
-    /// Delar in bilden i block och transformblock så som syntaxen gör
-    /// (decode_partition, decode_block, read_block_tx_size, residual och
-    /// transform_block), med slumpen i stället för en ström.
+    /// Divides the picture into blocks and transform blocks the way the syntax does
+    /// (decode_partition, decode_block, read_block_tx_size, residual and
+    /// transform_block), with random numbers instead of a stream.
     struct Builder<'a> {
         rng: &'a mut Rng,
         s: Stream,
@@ -1232,7 +1232,7 @@ mod tests {
         }
     }
 
-    /// Storlek och format för en påhittad bild.
+    /// Size and format for a made-up picture.
     #[derive(Clone, Copy, Debug)]
     struct Shape {
         width: usize,
@@ -1267,7 +1267,7 @@ mod tests {
         let mut feature_data = [[0i16; 8]; 8];
         for segment in 0..8 {
             for feature in 0..8 {
-                // Också utan segmentering, för att se att de inte läses då.
+                // Also without segmentation, to see that they are not read then.
                 feature_enabled[segment][feature] = rng.chance(2);
                 feature_data[segment][feature] = if rng.chance(3) { rng.range(-63, 63) } else { rng.range(-10, 10) } as i16;
             }
@@ -1304,7 +1304,7 @@ mod tests {
             feature_enabled,
             feature_data,
         };
-        // Nivån 0 i luma för båda riktningarna stänger av allt; låt det vara ovanligt.
+        // Level 0 in luma for both directions turns everything off; let that be rare.
         if s.level[0] == 0 && s.level[1] == 0 && !rng.chance(8) {
             s.level[rng.below(2)] = rng.range(1, 63) as u8;
         }
@@ -1325,8 +1325,8 @@ mod tests {
         builder.s
     }
 
-    /// Tre plan med var sin buffert. `margin` punkter runt varje plan hör
-    /// inte till bilden och ska aldrig röras.
+    /// Three planes, each with its own buffer. `margin` pixels around every plane are
+    /// not part of the picture and must never be touched.
     #[derive(Clone, PartialEq, Debug)]
     struct Image<P> {
         data: [Vec<P>; 3],
@@ -1368,13 +1368,13 @@ mod tests {
         }
     }
 
-    /// En bild med lugna ytor, små steg mellan block och brus av olika
-    /// styrka, så att alla filtren kommer till användning.
+    /// A picture with calm areas, small steps between blocks and noise of varying
+    /// strength, so that all the filters are used.
     fn random_image<P: Pixel>(rng: &mut Rng, s: &Stream, margin: usize) -> Image<P> {
         random_image_of(rng, std::array::from_fn(|plane| s.size(plane)), s.planes, s.bit_depth, margin)
     }
 
-    /// `random_image` för plan av vilken storlek som helst.
+    /// `random_image` for planes of any size.
     fn random_image_of<P: Pixel>(
         rng: &mut Rng,
         size: [(usize, usize); 3],
@@ -1414,13 +1414,13 @@ mod tests {
         image
     }
 
-    /// Standardens text så rakt det går, en punkt i taget.
+    /// The standard's text as literally as possible, one pixel at a time.
     struct Reference<'a> {
         f: &'a Described<'a>,
         cur: [Vec<i32>; 3],
         size: [(usize, usize); 3],
-        /// Hur ofta varje filter kördes: inget, smalt med och utan hev, och
-        /// de breda med 6, 8 och 16 punkter.
+        /// How often each filter was run: none, narrow with and without hev, and
+        /// the wide ones with 6, 8 and 16 pixels.
         used: [usize; 6],
     }
 
@@ -1448,7 +1448,7 @@ mod tests {
             self.cur[plane][at] = value;
         }
 
-        /// 7.4 steg 1 och 7.14.1
+        /// 7.4 step 1 and 7.14.1
         fn loop_filter(&mut self) {
             let f = self.f;
             if f.loop_filter_level[0] == 0 && f.loop_filter_level[1] == 0 {
@@ -1752,7 +1752,7 @@ mod tests {
         }
     }
 
-    /// Hela bilden plan för plan och pass för pass, som i 7.14.1.
+    /// The whole picture plane by plane and pass by pass, as in 7.14.1.
     fn filter_whole<P: Pixel>(f: &Described, image: &mut Image<P>) {
         filter_cells(&f.frame(&f.cells()), image);
     }
@@ -1761,7 +1761,7 @@ mod tests {
         let mut planes = image.planes();
         for plane in 0..3 {
             for pass in 0..2 {
-                // SAFETY: som i `loop_filter_rows` ovan.
+                // SAFETY: as in `loop_filter_rows` above.
                 unsafe { rows_at(LEVEL.get(), f, plane, &mut planes, pass, 0, f.mi_rows) };
             }
         }
@@ -1799,7 +1799,7 @@ mod tests {
             let mut used = [0; 6];
             for round in 0..160 {
                 let mut shape = random_shape(&mut rng, if round % 8 == 0 { 300 } else { 150 }, 150);
-                // De två första varven: jämna mått, sedan vad som helst.
+                // The first two rounds: even dimensions, then anything.
                 if round < 2 {
                     (shape.width, shape.height) = (128, 64);
                 }
@@ -1809,12 +1809,12 @@ mod tests {
                     compare_with_text::<u16>(&mut rng, shape, &mut used);
                 }
             }
-            // Varje filter ska ha prövats ordentligt.
+            // Every filter must have been tested properly.
             assert!(used.iter().all(|&count| count > 2000), "{used:?}");
         });
     }
 
-    /// Superblockrad för superblockrad i olika ordning, och i två trådar.
+    /// Superblock row by superblock row in different orders, and in two threads.
     fn rows_in_many_orders<P: Pixel>(rng: &mut Rng, shape: Shape) {
         let s = random_stream(rng, shape);
         let f = s.frame();
@@ -1824,7 +1824,7 @@ mod tests {
         let step = rng.pick(&[16, 16, 32]);
         let starts: Vec<usize> = (0..s.mi_rows).step_by(step).collect();
 
-        // Allt pass 0 följt av allt pass 1, rad för rad.
+        // All of pass 0 followed by all of pass 1, row by row.
         let mut image = original.clone();
         let mut planes = image.planes();
         for pass in 0..2 {
@@ -1836,7 +1836,7 @@ mod tests {
         }
         assert_same(&reference, &image, "pass för pass");
 
-        // Som avkodaren: pass 0 för raden, sedan pass 1 för samma rad.
+        // Like the decoder: pass 0 for the row, then pass 1 for the same row.
         let mut image = original.clone();
         let mut planes = image.planes();
         for &start in &starts {
@@ -1848,7 +1848,7 @@ mod tests {
         }
         assert_same(&reference, &image, "rad för rad");
 
-        // Pass 1 en rad efter pass 0, och planen i omvänd ordning.
+        // Pass 1 one row behind pass 0, and the planes in reverse order.
         let mut image = original.clone();
         let mut planes = image.planes();
         for i in 0..=starts.len() {
@@ -1863,7 +1863,7 @@ mod tests {
         }
         assert_same(&reference, &image, "pass 1 en rad efter");
 
-        // Raderna i slumpad ordning inom varje pass.
+        // The rows in random order within each pass.
         let mut image = original.clone();
         let mut planes = image.planes();
         for pass in 0..2 {
@@ -1879,7 +1879,7 @@ mod tests {
         }
         assert_same(&reference, &image, "slumpad ordning");
 
-        // Två trådar som tar varannan rad.
+        // Two threads that take every other row.
         let mut image = original.clone();
         let planes = image.planes();
         let level = LEVEL.get();
@@ -1901,7 +1901,7 @@ mod tests {
         }
         assert_same(&reference, &image, "två trådar");
 
-        // Rader som inte följer superblocken går också, i ordning uppifrån.
+        // Rows that do not follow the superblocks also work, in order from the top.
         let mut image = original.clone();
         let mut planes = image.planes();
         for pass in 0..2 {
@@ -1916,8 +1916,8 @@ mod tests {
         }
         assert_same(&reference, &image, "ojämna rader");
 
-        // Vilken ordning som helst, så länge pass 1 för en rad väntar på
-        // pass 0 för den raden och raden över. Inget annat krävs.
+        // Any order at all, as long as pass 1 for a row waits for
+        // pass 0 for that row and the row above. Nothing else is required.
         let mut image = original.clone();
         let mut planes = image.planes();
         for plane in 0..3 {
@@ -1947,21 +1947,21 @@ mod tests {
         });
     }
 
-    /// Ett anrop läser och skriver bara de rader som står vid
-    /// `loop_filter_rows`: pass 0 sina egna, pass 1 dessutom högst 7 över
-    /// (läser) och 6 över (skriver) i luma, 3 och 2 i färgplanen.
+    /// A call reads and writes only the rows stated at
+    /// `loop_filter_rows`: pass 0 its own, pass 1 also at most 7 above
+    /// (reads) and 6 above (writes) in luma, 3 and 2 in the chroma planes.
     #[test]
     fn ett_anrop_haller_sig_till_sina_rader() {
         on_each_level(|| {
             let mut rng = Rng(8);
-            // Om raden längst upp lästes och skrevs någon gång, för luma och färg.
+            // Whether the topmost row was ever read and written, for luma and chroma.
             let mut read_top = [false; 2];
             let mut wrote_top = [false; 2];
             for _ in 0..60 {
                 let shape = Shape { bit_depth: 8, ..random_shape(&mut rng, 150, 330) };
                 let s = random_stream(&mut rng, shape);
                 let f = s.frame();
-                // Jämn början, och ett slut som är en multipel av 4.
+                // An even start, and an end that is a multiple of 4.
                 let start = 2 * rng.below(s.mi_rows / 2);
                 let end = (start / 4 + 1 + rng.below(8)) * 4;
                 let image: Image<u8> = random_image(&mut rng, &s, 0);
@@ -1985,7 +1985,7 @@ mod tests {
                         let reads = first.saturating_sub(above_read)..last;
                         let writes = first.saturating_sub(above_write)..last;
                         let filtered = run(&image, plane, pass);
-                        // Samma bild med annat i alla rader som inte ska läsas.
+                        // The same picture with something else in all rows that must not be read.
                         let mut other = image.clone();
                         for y in (0..h).filter(|y| !reads.contains(y)) {
                             noise(&mut rng, &mut other, y);
@@ -2003,7 +2003,7 @@ mod tests {
                                 }
                             }
                         }
-                        // Gränserna är inte för vida: den översta raden används.
+                        // The limits are not too wide: the topmost row is used.
                         if pass == 1 && first >= above_read {
                             let kind = usize::from(plane > 0);
                             let top = writes.start;
@@ -2055,13 +2055,13 @@ mod tests {
                 let mut s = random_stream(&mut rng, shape);
                 let original: Image<u8> = random_image(&mut rng, &s, 0);
 
-                // Noll för luma åt båda håll: filtret körs inte alls (7.4).
+                // Zero for luma in both directions: the filter is not run at all (7.4).
                 s.level = [0, 0, 63, 63];
                 let mut image = original.clone();
                 filter_whole(&s.frame(), &mut image);
                 assert!(image == original, "{shape:?}");
 
-                // Noll för ett färgplan: det planet rörs inte.
+                // Zero for a chroma plane: that plane is not touched.
                 s.level = [40, 40, 0, 40];
                 let mut image = original.clone();
                 filter_whole(&s.frame(), &mut image);
@@ -2071,7 +2071,7 @@ mod tests {
                 filter_whole(&s.frame(), &mut image);
                 assert!(image.data[2] == original.data[2], "{shape:?}");
 
-                // Nivån noll i varje ruta, fast inte i bildens huvud.
+                // Level zero in every cell, but not in the frame header.
                 s.level = [1, 1, 1, 1];
                 s.delta_enabled = false;
                 s.segmentation_enabled = false;
@@ -2106,8 +2106,8 @@ mod tests {
         });
     }
 
-    /// Planen ligger mitt i större buffertar, och vyerna är ibland större än
-    /// rutorna. Inget utanför rutorna får läsas eller skrivas.
+    /// The planes lie in the middle of larger buffers, and the views are sometimes larger than
+    /// the cells. Nothing outside the cells may be read or written.
     #[test]
     fn inget_utanfor_rutorna_lases_eller_skrivs() {
         on_each_level(|| {
@@ -2120,7 +2120,7 @@ mod tests {
                 let mut expected = plain.clone();
                 filter_whole(&f, &mut expected);
 
-                // Samma bild med en ram av skräp omkring.
+                // The same picture with a frame of garbage around it.
                 let margin = 9;
                 let mut framed = Image::new(plain.size, margin, 0u16);
                 for value in framed.data.iter_mut().flatten() {
@@ -2138,7 +2138,7 @@ mod tests {
                 if round % 2 == 0 {
                     filter_whole(&f, &mut framed);
                 } else {
-                    // Vyer som också rymmer ramen till höger och nedanför.
+                    // Views that also include the frame to the right and below.
                     let size = framed.size;
                     let mut index = 0;
                     let mut planes = framed.data.each_mut().map(|data| {
@@ -2172,9 +2172,9 @@ mod tests {
         });
     }
 
-    /// Ett varv skräp: rutor, storlekar och huvud med vilka värden som helst,
-    /// och tolv anrop på måfå. Utan `bit_depth` är också det vad som helst.
-    /// Bildpunkterna hålls under `1 << pixel_bits`. Ger bilden efteråt.
+    /// One round of garbage: cells, sizes and headers with any values at all,
+    /// and twelve calls at random. Without `bit_depth` that is anything too.
+    /// The pixels are kept below `1 << pixel_bits`. Returns the picture afterwards.
     fn garbage<P: Pixel>(seed: u64, round: usize, bit_depth: Option<u8>, pixel_bits: u32) -> Image<P> {
         let mut rng = Rng(seed);
         let mi_rows = rng.below(40);
@@ -2248,9 +2248,9 @@ mod tests {
         image
     }
 
-    /// Vilka värden som helst, också omöjliga: inget får krascha eller hamna
-    /// utanför planen, på någon väg. Där bildpunkterna ryms i bitdjupet ska
-    /// vägarna dessutom ge samma bild, hur rutorna än ser ut.
+    /// Any values at all, also impossible ones: nothing may crash or end up
+    /// outside the planes, on any path. Where the pixels fit in the bit depth
+    /// the paths must also give the same picture, whatever the cells look like.
     #[test]
     fn skrap_kraschar_inte() {
         let mut rng = Rng(7);
@@ -2261,8 +2261,8 @@ mod tests {
             for level in levels() {
                 LEVEL.set(level);
                 garbage::<u16>(seed, round, None, 16);
-                // För stora tal i den snabba vägen: bilden blir en annan än på
-                // den enkla, men inget går sönder.
+                // Too large numbers in the fast version: the picture differs from that of
+                // the plain one, but nothing breaks.
                 garbage::<u16>(seed, round, Some(depth), 16);
                 bytes.push(garbage::<u8>(seed, round, Some(8), 8));
                 words.push(garbage::<u16>(seed, round, Some(depth), u32::from(depth)));
@@ -2273,7 +2273,7 @@ mod tests {
     }
 
     fn strength(lvl: i32, bit_depth: u8) -> (Strength, Depth) {
-        // Skärpa 0: limit är nivån själv.
+        // Sharpness 0: limit is the level itself.
         let bits = u32::from(bit_depth) - 8;
         let strength = Strength { limit: lvl << bits, blimit: (2 * (lvl + 2) + lvl) << bits, thresh: (lvl >> 4) << bits };
         (strength, Depth::new(bit_depth))
@@ -2288,35 +2288,35 @@ mod tests {
         line
     }
 
-    /// Räknat för hand efter 7.14.6.3.
+    /// Computed by hand from 7.14.6.3.
     #[test]
     fn smalt_filter_for_hand() {
-        // Utan hev ändras två punkter på var sida.
+        // Without hev two pixels on each side are changed.
         let (s, d) = strength(20, 8);
         let mut l = line(&[100, 100], &[110, 110]);
         assert!(filter_line(&mut l, Kind::Four, &s, &d));
         assert_eq!(l, line(&[104, 102], &[106, 108]));
 
-        // Med hev (thresh är 2) ändras bara p0 och q0.
+        // With hev (thresh is 2) only p0 and q0 are changed.
         let (s, d) = strength(32, 8);
         let mut l = line(&[110, 100], &[120, 116]);
         assert!(filter_line(&mut l, Kind::Four, &s, &d));
         assert_eq!(l, line(&[112, 100], &[118, 116]));
 
-        // Tio bitar: filter är 120, filter1 och filter2 är 15, och halva är 8.
+        // Ten bits: filter is 120, filter1 and filter2 are 15, and half is 8.
         let (s, d) = strength(20, 10);
         let mut l = line(&[400, 400], &[440, 440]);
         assert!(filter_line(&mut l, Kind::Four, &s, &d));
         assert_eq!(l, line(&[415, 408], &[425, 432]));
 
-        // För stort steg för blimit (2 * 13 * 2 + 0 > 64): inget filter.
+        // Too large a step for blimit (2 * 13 * 2 + 0 > 64): no filter.
         let (s, d) = strength(20, 8);
         let mut l = line(&[100, 100], &[126, 126]);
         assert!(!filter_line(&mut l, Kind::Four, &s, &d));
         assert_eq!(l, line(&[100, 100], &[126, 126]));
     }
 
-    /// Räknat för hand efter 7.14.6.4: ett steg från 100 till 116.
+    /// Computed by hand from 7.14.6.4: a step from 100 to 116.
     #[test]
     fn breda_filter_for_hand() {
         let (s, d) = strength(20, 8);
@@ -2332,19 +2332,19 @@ mod tests {
         assert!(filter_line(&mut l, Kind::Sixteen, &s, &d));
         assert_eq!(l, line(&[107, 105, 104, 103, 102, 101, 100], &[109, 111, 112, 113, 114, 115, 116]));
 
-        // Inte platt längre ut än fyra punkter: filtret med åtta punkter.
+        // Not flat further out than four pixels: the filter with eight pixels.
         let mut l = line(&[100, 100, 100, 100, 100, 100, 98], &[116; 7]);
         assert!(filter_line(&mut l, Kind::Sixteen, &s, &d));
         assert_eq!(l, line(&[106, 104, 102, 100, 100, 100, 98], &[110, 112, 114, 116, 116, 116, 116]));
 
-        // Inte platt alls (p2 skiljer 2 från p0): det smala filtret.
+        // Not flat at all (p2 differs by 2 from p0): the narrow filter.
         let mut l = line(&[100, 100, 102, 102], &[110, 110, 110, 110]);
         assert!(filter_line(&mut l, Kind::Eight, &s, &d));
         assert_eq!(l, line(&[104, 102, 102, 102], &[106, 108, 110, 110]));
     }
 
-    /// Två block om 8x8 bredvid varandra, 100 och 116: den lodräta kanten
-    /// mellan dem får det breda filtret, och inget annat ändras.
+    /// Two 8x8 blocks side by side, 100 and 116: the vertical edge
+    /// between them gets the wide filter, and nothing else changes.
     #[test]
     fn en_kant_i_en_liten_bild() {
         on_each_level(|| {
@@ -2388,7 +2388,7 @@ mod tests {
         });
     }
 
-    /// Hur lång tid en bild om 1920x1080 tar på varje väg. Kör med
+    /// How long a 1920x1080 picture takes on every path. Run with
     /// `cargo test --release lf::tests::fart -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2417,14 +2417,14 @@ mod tests {
         }
     }
 
-    /// Kärnorna i lf_simd.rs, anropade direkt.
+    /// The kernels in lf_simd.rs, called directly.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     mod kernels {
         use super::*;
 
         type Strengths = [Strength; MAX_LOOP_FILTER as usize + 1];
 
-        /// En bild för kärnorna: ytterligheterna, rent brus eller en vanlig bild.
+        /// A picture for the kernels: the extremes, pure noise or an ordinary picture.
         fn image<P: Pixel>(rng: &mut Rng, width: usize, height: usize, bit_depth: u8) -> Image<P> {
             let max = (1 << bit_depth) - 1;
             let size = [(width, height), (0, 0), (0, 0)];
@@ -2438,8 +2438,8 @@ mod tests {
                     let value = match style {
                         0 => 0,
                         1 => max,
-                        // De största stegen: 0 och högsta värdet om vartannat,
-                        // punkt för punkt och ruta för ruta.
+                        // The largest steps: 0 and the highest value alternating,
+                        // pixel by pixel and cell by cell.
                         2 => ((x + y) % 2) as i32 * max,
                         3 => ((x / 4 + y / 4) % 2) as i32 * max,
                         _ => rng.range(0, max),
@@ -2450,9 +2450,9 @@ mod tests {
             image
         }
 
-        /// Koder för `count` rutor i rad: långa rader av samma kant, luckor,
-        /// skiftande nivåer och rent slumpade, också sådana som ingen riktig
-        /// bild ger. Ibland en sort utan nivå, som ska räknas som ingen kant.
+        /// Codes for `count` cells in a row: long runs of the same edge, gaps,
+        /// varying levels and purely random ones, also some that no real
+        /// picture gives. Sometimes a kind without a level, which must count as no edge.
         fn random_codes(rng: &mut Rng, count: usize) -> Vec<u8> {
             let (new_kind, new_level) = (rng.pick(&[1, 3, 10, 50]), rng.pick(&[1, 3, 10, 50]));
             let (mut kind, mut level) = (rng.below(5) as u8, rng.range(1, 63) as u8);
@@ -2473,7 +2473,7 @@ mod tests {
             (0..count).map(|_| one()).collect()
         }
 
-        /// Som `Edges::decide`: ryms filtret inte i planet blir det ingen kant.
+        /// Like `Edges::decide`: if the filter does not fit in the plane there is no edge.
         fn fitting(code: u8, pass: usize, x: usize, y: usize, (width, height): (usize, usize)) -> u8 {
             let reach = [2, 3, 4, 7][usize::from(code >> 6)];
             let fits = if pass == 0 {
@@ -2484,8 +2484,8 @@ mod tests {
             if fits { code } else { 0 }
         }
 
-        /// Den enkla vägen för en kant. Svaret är hur långt från kanten något
-        /// ändrades: 1 är punkterna närmast, 0 att inget ändrades.
+        /// The plain version for one edge. The answer is how far from the edge anything
+        /// changed: 1 is the closest pixels, 0 that nothing changed.
         fn plain_edge<P: Pixel>(
             buf: &mut PlaneMut<P>,
             pass: usize,
@@ -2515,14 +2515,14 @@ mod tests {
             (0..before.len()).filter(|&i| before[i] != after[i]).map(distance).max().unwrap_or(0)
         }
 
-        /// `simd::vertical` och `simd::horizontal` över ett helt plan, mot den
-        /// enkla vägen kant för kant på en kopia. `used[pass][sort][d]` räknar
-        /// kanterna där den enkla vägen ändrade något som längst `d` punkter
-        /// från kanten.
+        /// `simd::vertical` and `simd::horizontal` over a whole plane, against the
+        /// plain version edge by edge on a copy. `used[pass][kind][d]` counts
+        /// the edges where the plain version changed something at most `d` pixels
+        /// from the edge.
         fn against_plain<P: Pixel>(way: Level, rng: &mut Rng, bit_depth: u8, used: &mut [[[usize; 7]; 4]; 2]) {
             let size = (1 + rng.below(100), 1 + rng.below(70));
             let (width, height) = size;
-            // Skärpan och bitdjupet ger styrkorna; resten av bilden används inte.
+            // The sharpness and the bit depth give the strengths; the rest of the picture is not used.
             let s = random_stream(rng, Shape { width: 8, height: 8, sub_x: 0, sub_y: 0, planes: 1, bit_depth });
             let depth = Depth::new(bit_depth);
             let original: Image<P> = image(rng, width, height, bit_depth);
@@ -2534,7 +2534,7 @@ mod tests {
                 let (plain_buf, fast_buf) = (&mut plain_planes[0], &mut fast_planes[0]);
                 let mut v = 0;
                 while MI_SIZE * v < height {
-                    // Pass 0 tar upp till fyra rader av hela rutor på en gång.
+                    // Pass 0 takes up to four rows of whole cells at once.
                     let units = if pass == 0 { rng.below(5).min(height / MI_SIZE - v) } else { 1 };
                     let y = MI_SIZE * v;
                     let mut u = 0;
@@ -2542,13 +2542,13 @@ mod tests {
                         let count = (1 + rng.below(70)).min(across - u);
                         let x = MI_SIZE * u;
                         if pass == 0 {
-                            // Samma kanter i alla rader, det vanliga, eller var rad för sig.
+                            // The same edges in all rows, the usual case, or each row on its own.
                             let shared = random_codes(rng, count);
                             let mut codes = vec![[0u8; 4]; count];
                             for lane in 0..4 {
                                 let row = if rng.chance(3) { random_codes(rng, count) } else { shared.clone() };
                                 for (i, code) in row.into_iter().enumerate() {
-                                    // Rader som inte är med får vad som helst: de ska inte läsas.
+                                    // Rows that are not included get anything at all: they must not be read.
                                     let fits = fitting(code, 0, x + MI_SIZE * i, y + MI_SIZE * lane, size);
                                     codes[i][lane] = if lane < units { fits } else { code };
                                 }
@@ -2560,7 +2560,7 @@ mod tests {
                                     used[0][usize::from(code >> 6)][far] += usize::from(code & 63 != 0);
                                 }
                             }
-                            // SAFETY: provet går bara där processorn klarar vägen.
+                            // SAFETY: the test runs only where the processor supports the path.
                             match way {
                                 #[cfg(target_arch = "x86_64")]
                                 sse::LEVEL => unsafe { sse::vertical(fast_buf, x, y, units, &codes, &strength, &depth) },
@@ -2573,7 +2573,7 @@ mod tests {
                                 let far = plain_edge(plain_buf, 1, x + MI_SIZE * i, y, *code, &strength, &depth);
                                 used[1][usize::from(*code >> 6)][far] += usize::from(*code & 63 != 0);
                             }
-                            // SAFETY: provet går bara där processorn klarar vägen.
+                            // SAFETY: the test runs only where the processor supports the path.
                             match way {
                                 #[cfg(target_arch = "x86_64")]
                                 sse::LEVEL => unsafe { sse::horizontal(fast_buf, x, y, &codes, &strength, &depth) },
@@ -2588,9 +2588,9 @@ mod tests {
             }
         }
 
-        /// Slumpade koder, alla filter och nivåer, plan som inte går jämnt
-        /// upp i rutor, 8, 10 och 12 bitar, och bilder från platta till de
-        /// värsta stegen.
+        /// Random codes, all filters and levels, planes that do not divide
+        /// evenly into cells, 8, 10 and 12 bits, and pictures from flat to the
+        /// worst steps.
         #[test]
         fn karnorna_mot_den_enkla_vagen() {
             for way in cpu::all().filter(|&way| way != Level::Plain) {
@@ -2609,9 +2609,9 @@ mod tests {
                     _ => against_plain::<u16>(way, &mut rng, 12, &mut used),
                 }
             }
-            // Varje filter ska ha fått arbeta åt båda håll: det smala med och
-            // utan hev (en eller två punkter ändras på var sida) och de breda
-            // (tre och sex punkter), och kanter som lämnas ska också finnas.
+            // Every filter must have done work in both directions: the narrow one with and
+            // without hev (one or two pixels change on each side) and the wide ones
+            // (three and six pixels), and there must also be edges that are left alone.
             for (pass, kinds) in used.iter().enumerate() {
                 let narrow = kinds[0][1].min(kinds[0][2]).min(kinds[1][2]).min(kinds[2][2]).min(kinds[3][2]);
                 let wide = kinds[2][3].min(kinds[3][3]).min(kinds[3][6]);

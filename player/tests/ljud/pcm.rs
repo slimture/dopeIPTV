@@ -1,10 +1,10 @@
-//! Okomprimerat ljud ska vara exakt lika, bit för bit.
+//! Uncompressed sound must be exactly equal, bit for bit.
 use crate::common::ffmpeg;
 use crate::tools::*;
 use dopeplayer::audio::pcm::Decoder;
 use dopeplayer::demux::Codec;
 
-/// Allt ljud i filen, exakt.
+/// All sound in the file, exactly.
 fn exact(file: &[u8], chunk: usize) -> (u32, usize, Vec<f64>) {
     let (track, packets) = demux(file, chunk);
     let Codec::Pcm { big_endian, float } = track.codec else { panic!("{:?}", track.codec) };
@@ -34,7 +34,7 @@ fn matroska_ar_exakt_som_ffmpeg() {
     }
 }
 
-/// Beskrivningen ligger i fält i MP4 och MOV, och åtta bitar har ibland tecken där.
+/// The description is in fields in MP4 and MOV, and eight bits sometimes have a sign there.
 #[test]
 fn mov_och_mp4_ar_exakt_som_ffmpeg() {
     let all = ["s8", "u8", "s16le", "s16be", "s24le", "s24be", "s32le", "s32be", "f32le", "f32be", "f64le", "f64be"];
@@ -58,7 +58,7 @@ fn mov_och_mp4_ar_exakt_som_ffmpeg() {
 fn bluray_ar_exakt_som_ffmpeg() {
     for layout in ["mono", "stereo", "3.0", "3.0(back)", "4.0", "quad(side)", "5.0(side)", "5.1(side)", "7.0", "7.1"] {
         for (rate, format) in [(48_000, "s16"), (96_000, "s32"), (192_000, "s32")] {
-            // En fil från Blu-ray har fyra extra bytes före varje paket.
+            // A file from Blu-ray has four extra bytes before each packet.
             let args = format!("-c:a pcm_bluray -sample_fmt {format} -mpegts_m2ts_mode 1 -f mpegts");
             let file = encode(&source(rate, layout, 0.2), &args);
             let theirs = doubles(&ffmpeg(&["-i", "pipe:0", "-f", "f64le"], &file));

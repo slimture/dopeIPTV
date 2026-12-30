@@ -1,5 +1,5 @@
-//! Tolkningen för den som avkodar på ett grafikkort: huvudena, och vilka
-//! bilder som finns kvar. Programvaran i `decoder.rs` läser dem själv.
+//! The parsing for those who decode on a GPU: the headers, and which
+//! pictures are kept. The software in `decoder.rs` reads them itself.
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -8,37 +8,37 @@ use super::frame::Format;
 use super::header::{Header, Parsed, State};
 use crate::video::card::Event;
 
-/// En kodad bild.
+/// A coded picture.
 #[derive(Clone)]
 pub struct Coded {
     pub id: u32,
     pub header: Header,
-    /// Hela bilden, från det okomprimerade huvudet.
+    /// The whole picture, from the uncompressed header.
     pub data: Vec<u8>,
     pub pts: Option<u64>,
-    /// Bilderna på de åtta platserna innan den här.
+    /// The pictures in the eight slots before this one.
     pub held: [Option<u32>; 8],
-    /// Rörelsen i förra bilden får användas (UsePrevFrameMvs).
+    /// The motion in the previous picture may be used (UsePrevFrameMvs).
     pub use_motion: bool,
-    /// Data har saknats sedan senaste nyckelbilden.
+    /// Data has been missing since the latest key frame.
     pub broken: bool,
 }
 
 impl Coded {
-    /// Bilderna den hämtar ur: den förra, den gyllene och den alternativa.
+    /// The pictures it fetches from: last, golden and altref.
     pub fn refs(&self) -> Vec<Option<u32>> {
         if self.header.intra { Vec::new() } else { self.header.refs.iter().map(|&slot| self.held[usize::from(slot)]).collect() }
     }
 }
 
-/// En bild att visa.
+/// A picture to show.
 #[derive(Clone)]
 pub struct Shown {
     pub id: u32,
     pub coded: Arc<Coded>,
     pub pts: Option<u64>,
     pub broken: bool,
-    /// Den har visats förr, eller avkodats utan att visas, och det här bad om den.
+    /// It has been shown before, or decoded without being shown, and this asked for it.
     pub again: Option<Vec<u8>>,
 }
 
@@ -46,7 +46,7 @@ pub struct Shown {
 pub struct Frontend {
     state: State,
     slots: [Option<Arc<Coded>>; 8],
-    /// Förra bildens storlek, och om den visades.
+    /// The previous picture's size, and whether it was shown.
     last: Option<((usize, usize), bool)>,
     count: u32,
     broken: bool,
@@ -68,7 +68,7 @@ impl Frontend {
         }
     }
 
-    /// Något saknas före nästa paket.
+    /// Something is missing before the next packet.
     pub fn discontinuity(&mut self) {
         self.broken = true;
         self.events.push_back(Event::Lost);
@@ -102,7 +102,7 @@ impl Frontend {
                 *slot = Some(coded.clone());
             }
         }
-        // Var bild släpps en gång, när den sista platsen har fått en annan.
+        // Each picture is released once, when the last slot has got another.
         let mut before: Vec<u32> = held.into_iter().flatten().chain([coded.id]).collect();
         before.sort_unstable();
         before.dedup();

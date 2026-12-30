@@ -1,5 +1,5 @@
-//! Windows Media Audio Professional mot FFmpeg. FFmpeg kan inte koda formatet,
-//! så strömmarna skrivs här: ramar med slumpade bitar, som ändå når all syntax.
+//! Windows Media Audio Professional against FFmpeg. FFmpeg cannot encode the format,
+//! so the streams are written here: frames with random bits, which still reach all syntax.
 use super::bild::element;
 use super::common::Temp;
 use super::{random, tid};
@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 const BLOCK: usize = 4096;
-/// Bitarna som säger en rams längd.
+/// The bits that say the length of a frame.
 const WIDTH: usize = 16;
 
 struct Kind {
@@ -38,7 +38,7 @@ impl Kind {
         }
     }
 
-    /// En ram i ett stycke där ingen kanal har något att säga.
+    /// A frame in one piece where no channel has anything to say.
     fn silence(&self) -> Vec<bool> {
         let tiles = ["", "10", "10", "100", "10", "1000"][self.halvings];
         let mixed = match self.channels {
@@ -50,7 +50,7 @@ impl Kind {
     }
 }
 
-/// Ett paket med en enda ram, som säger sig vara `length` bitar.
+/// A packet with a single frame, which claims to be `length` bits.
 fn packet(number: usize, length: usize, body: &[bool]) -> Vec<u8> {
     let mut out = vec![0u8; BLOCK];
     let head = (number as u32 & 15) << 28 | 2 << 26;
@@ -63,7 +63,7 @@ fn packet(number: usize, length: usize, body: &[bool]) -> Vec<u8> {
     out
 }
 
-/// Vad FFmpeg gör av paketen, och vad det säger om dem.
+/// What FFmpeg makes of the packets, and what it says about them.
 pub fn facit(private: &[u8], rate: u32, packets: &[Vec<u8>]) -> (Vec<f32>, String) {
     let sound = [element(&[0xb5], &f64::from(rate).to_be_bytes()), element(&[0x9f], &[private[2]])].concat();
     let track = [
@@ -85,8 +85,8 @@ pub fn facit(private: &[u8], rate: u32, packets: &[Vec<u8>]) -> (Vec<f32>, Strin
     (pcm, String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
-/// Hur många bitar FFmpeg läser i varje ram, eller inget när den inte går.
-/// Ramarna säger fel längd, och då berättar FFmpeg hur många som blev över.
+/// How many bits FFmpeg reads in each frame, or nothing when it does not work.
+/// The frames say the wrong length, and then FFmpeg tells how many were left over.
 fn used(kind: &Kind, bodies: &[Vec<bool>]) -> Vec<Option<usize>> {
     let length = BLOCK * 8 - 6 - WIDTH;
     let packets: Vec<_> = bodies.iter().enumerate().map(|(n, b)| packet(n, length, b)).collect();
@@ -104,8 +104,8 @@ fn used(kind: &Kind, bodies: &[Vec<bool>]) -> Vec<Option<usize>> {
     out
 }
 
-/// Ramar med slumpade bitar, som FFmpeg kan läsa, var och en följd av tystnad.
-/// Och hur många som FFmpeg läser men inte vi.
+/// Frames with random bits, which FFmpeg can read, each followed by silence.
+/// And how many FFmpeg reads but we do not.
 fn stream(kind: &Kind, count: usize, seed: u64) -> (Vec<Vec<u8>>, usize) {
     let mut next = random(seed);
     let bodies: Vec<Vec<bool>> = (0..count).map(|_| (0..1500).map(|_| next(2) == 1).collect()).collect();
@@ -114,7 +114,7 @@ fn stream(kind: &Kind, count: usize, seed: u64) -> (Vec<Vec<u8>>, usize) {
     let mut refused = 0;
     for (body, used) in bodies.iter().zip(used(kind, &bodies)) {
         let Some(used) = used.filter(|&u| u < BLOCK * 8 - 100) else { continue };
-        // Den som skär bort punkter flyttar allt efter sig.
+        // One that cuts away samples moves everything after it.
         let whole = packet(0, used + WIDTH + 2, &body[..used.min(body.len())]);
         let mut decoder = Decoder::new(&kind.private()).unwrap();
         let cut = decoder.decode(&whole).len() != kind.frame() * kind.channels;
@@ -150,7 +150,7 @@ fn slumpade_ramar() {
         let (facit, log) = facit(&kind.private(), kind.rate, &packets);
         let mut decoder = Decoder::new(&kind.private()).unwrap();
         let ours: Vec<f32> = packets.iter().flat_map(|p| decoder.decode(p)).collect();
-        // FFmpeg ger inte den första ramen.
+        // FFmpeg does not output the first frame.
         let size = kind.frame() * kind.channels;
         let pairs = ours[size..].chunks_exact(2 * size).zip(facit.chunks_exact(2 * size));
         let (mut good, mut count, mut worst) = (0, 0, 0f32);
@@ -173,13 +173,13 @@ fn slumpade_ramar() {
         all += count;
     }
     println!("{right} av {all}");
-    // En av hundra får skilja: en ruta som säger att styrkan är som förut, när
-    // ingen har sagts i ramen. Där använder FFmpeg rester från en äldre ram.
+    // One in a hundred may differ: a tile that says that the level is as before, when
+    // none has been given in the frame. There FFmpeg uses leftovers from an older frame.
     assert!(all > 700 && (all - right) * 100 <= all);
 }
 
-/// Efter ett hopp får inget av det gamla ljudet höras, och ramen ska bli som den
-/// blir i en ny avkodare. Först ramen efter är hel, för de går över varandra.
+/// After a seek nothing of the old audio may be heard, and the frame must be as it
+/// is in a new decoder. Only the frame after is whole, since they overlap.
 #[test]
 fn efter_ett_hopp() {
     for (seed, kind) in KINDS.iter().enumerate() {
@@ -195,8 +195,8 @@ fn efter_ett_hopp() {
     }
 }
 
-/// Skadade paket och beskrivningar får ge oljud men aldrig krascha, hänga eller
-/// ge orimligt mycket ljud.
+/// Damaged packets and descriptions may give noise but never crash, hang or
+/// give an unreasonable amount of audio.
 #[test]
 fn skadade_ramar() {
     let (mut damaged, mut refused, mut longest) = (0, 0, Duration::ZERO);
@@ -239,7 +239,7 @@ fn skadade_ramar() {
     assert!(damaged > 1000 && (cfg!(debug_assertions) || longest < Duration::from_millis(100)));
 }
 
-/// Åtta kanaler i 96 kHz är det tyngsta som finns i verkliga filer.
+/// Eight channels at 96 kHz is the heaviest there is in real files.
 #[test]
 fn farten() {
     let kind = &KINDS[11];

@@ -1,13 +1,13 @@
-//! Ett paket med ljud rymmer ofta flera ramar. När något fogas ihop räknas de var
-//! för sig, så att inget ljud hamnar över ett annat och så lite som möjligt saknas.
+//! A packet of sound often holds several frames. When something is joined they are counted
+//! separately, so that no sound ends up on top of another and as little as possible is missing.
 use super::timeline::SECOND;
 use crate::demux::bare::frame;
 
-/// Så mycket får avrundningen vara.
+/// The rounding may be this much.
 const SLACK: i64 = SECOND / 1000;
 
-/// Var varje ram börjar, i bytes och i tid, och sist hela längden. Tomt när det
-/// inte är hela ramar av ett ljud som går att läsa så.
+/// Where each frame starts, in bytes and in time, and last the whole length. Empty when it
+/// is not whole frames of a sound that can be read that way.
 fn frames(data: &[u8]) -> Vec<(usize, i64)> {
     let (mut at, mut time, mut out) = (0, 0.0, vec![(0, 0)]);
     while at < data.len() {
@@ -18,13 +18,13 @@ fn frames(data: &[u8]) -> Vec<(usize, i64)> {
     out
 }
 
-/// Så länge låter paketet. Noll när det inte går att veta.
+/// The packet sounds for this long. Zero when it cannot be known.
 pub fn length(data: &[u8]) -> i64 {
     frames(data).last().map_or(0, |f| f.1)
 }
 
-/// Tar bort ramarna som börjar inom de första `ticks`. Svarar hur lång tid som
-/// försvann, eller inget när det inte blev något kvar.
+/// Removes the frames that start within the first `ticks`. Returns how much time
+/// disappeared, or nothing when nothing was left.
 pub fn cut(data: &mut Vec<u8>, ticks: i64) -> Option<i64> {
     if ticks <= SLACK {
         return Some(0);
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn delar_mellan_ramar() {
-        // Tre ramar AAC på 100 bytes i 48 kHz: 1920 var.
+        // Three AAC frames of 100 bytes in 48 kHz: 1920 each.
         let one = [&[0xff, 0xf1, 0x4c, 0x80, 12, 0x9f, 0xfc][..], &[1; 93]].concat();
         let all = [&one[..], &one, &one].concat();
         assert_eq!((length(&all), length(&all[1..]), length(&all[..250])), (5760, 0, 0));

@@ -1,13 +1,13 @@
-//! Avrundar värdena och skriver dem (6.3).
+//! Rounds the values and writes them (6.3).
 use super::{BLOCK, Values};
 use super::write::Writer;
 
-/// Bitar för varje värde från `BAP` 5 och uppåt, som är ensamma.
+/// Bits for each value from `BAP` 5 and up, which are on their own.
 const SIZES: [u32; 16] = [0, 0, 0, 3, 0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16];
-/// De som delas av flera värden: steg, värden och bitar.
+/// Those shared by several values: steps, values and bits.
 const SHARED: [(usize, u32, usize, u32); 3] = [(1, 3, 3, 5), (2, 5, 3, 7), (4, 11, 2, 7)];
 
-/// Så många värden av varje sort.
+/// This many values of each kind.
 pub type Count = [u32; 16];
 
 pub fn count(bap: &[u8; BLOCK], bins: std::ops::Range<usize>) -> Count {
@@ -16,19 +16,19 @@ pub fn count(bap: &[u8; BLOCK], bins: std::ops::Range<usize>) -> Count {
     out
 }
 
-/// Bitar för ett helt block, där alla kanaler delar grupper.
+/// Bits for a whole block, where all channels share groups.
 pub fn size(counts: &Count) -> usize {
     let alone: u32 = counts.iter().zip(SIZES).map(|(c, s)| c * s).sum();
     let shared: u32 = SHARED.iter().map(|&(kind, _, each, bits)| counts[kind].div_ceil(each as u32) * bits).sum();
     (alone + shared) as usize
 }
 
-/// Jämna steg från -1 till 1, med ett i mitten.
+/// Even steps from -1 to 1, with one in the middle.
 fn even(value: f32, steps: u32) -> u32 {
     ((value * steps as f32 + steps as f32) / 2.0).clamp(0.0, (steps - 1) as f32) as u32
 }
 
-/// Värdena i ett block, i den ordning de skrivs.
+/// The values in a block, in the order they are written.
 #[derive(Default)]
 pub struct Block {
     codes: Vec<(u8, u32)>,
@@ -56,7 +56,7 @@ impl Block {
     }
 
     pub fn write(&self, w: &mut Writer) {
-        // Det första värdet i en grupp skriver hela gruppen.
+        // The first value in a group writes the whole group.
         let lists = SHARED.map(|(kind, ..)| self.codes.iter().filter(|c| usize::from(c.0) == kind).map(|c| c.1).collect::<Vec<u32>>());
         let mut at = [0; 3];
         for &(bap, code) in &self.codes {

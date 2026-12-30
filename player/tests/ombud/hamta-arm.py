@@ -1,7 +1,7 @@
-"""Hämtar det lilla av Debian för aarch64 som behövs för att länka och köra
-testerna under qemu: glibc, libgcc, OpenSSL och ALSA. Packas upp i en egen mapp.
+"""Fetches the small part of Debian for aarch64 needed to link and run
+the tests under qemu: glibc, libgcc, OpenSSL and ALSA. Unpacked into a folder of its own.
 
-    python3 hamta-arm.py MAPP
+    python3 hamta-arm.py FOLDER
 """
 import hashlib
 import io
@@ -21,7 +21,7 @@ def fetch(path):
 
 
 def data(deb):
-    """Innehållet i ett paket, som är ett ar-arkiv."""
+    """The contents of a package, which is an ar archive."""
     at = 8
     while at < len(deb):
         name, size = deb[at:at + 16].decode().strip(" /"), int(deb[at + 48:at + 58])
@@ -45,7 +45,7 @@ def main():
         if hashlib.sha256(deb).hexdigest() != fields["SHA256"]:
             raise SystemExit(f"fel innehåll: {fields['Filename']}")
         with tarfile.open(fileobj=io.BytesIO(data(deb))) as archive:
-            # Hårdast filter: inget hamnar utanför mappen.
+            # Strictest filter: nothing ends up outside the folder.
             archive.extractall(folder, filter="tar")
         print(fields["Package"], fields["Version"])
     (folder / "klar").touch()

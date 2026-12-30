@@ -1,5 +1,5 @@
-//! Undertexter, jämförda med FFmpeg och libzvbi där de kan. De används bara som
-//! facit. Strömmarna är skrivna för hand efter standarderna.
+//! Subtitles, compared with FFmpeg and libzvbi where they can. They are only used as the reference. The
+//! streams are written by hand from the standards.
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/tid.rs"]

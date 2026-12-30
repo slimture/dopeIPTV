@@ -1,5 +1,5 @@
-//! AV1 ur transportströmmar: så som FFmpeg skriver det, och så som AOMedias
-//! "Carriage of AV1 in MPEG-2 TS" beskriver det. FFmpeg används bara som facit.
+//! AV1 from transport streams: as FFmpeg writes it, and as AOMedia's
+//! "Carriage of AV1 in MPEG-2 TS" describes it. FFmpeg is only used as the reference.
 use dopeplayer::demux::{Codec, Demuxer, Packet, Track, ts::TsDemuxer, ts_file::TsFile};
 use dopeplayer::video::Decoder;
 use std::collections::HashMap;
@@ -9,10 +9,10 @@ mod common;
 use common::{Temp, ffmpeg, ffprobe, hash};
 
 const VIDEO: u16 = 0x100;
-/// PES-nummer för privat data, som AOMedias text kräver, och för bild, som FFmpeg skriver.
+/// PES numbers for private data, as AOMedia's text requires, and for video, as FFmpeg writes.
 const PRIVATE: u8 = 0xbd;
 const PICTURE: u8 = 0xe0;
-/// Beskrivningarna i programmets tabell enligt 2.1 och 2.2.
+/// The descriptors in the program table according to 2.1 and 2.2.
 const REGISTRATION: [u8; 6] = [0x05, 4, b'A', b'V', b'0', b'1'];
 const DESCRIPTOR: [u8; 6] = [0x80, 4, 0x81, 0x0d, 0x0c, 0xd3];
 
@@ -28,7 +28,7 @@ fn read(data: &[u8], chunk: usize) -> (Vec<Track>, Vec<Packet>) {
     (demuxer.tracks().to_vec(), packets)
 }
 
-/// Trettio bilder från libaom i IVF, med en nyckelbild var tionde.
+/// Thirty pictures from libaom in IVF, with a key frame every tenth.
 fn film() -> &'static [u8] {
     static FILM: OnceLock<Vec<u8>> = OnceLock::new();
     FILM.get_or_init(|| {
@@ -38,7 +38,7 @@ fn film() -> &'static [u8] {
     })
 }
 
-/// Bilderna i en IVF-fil: tiden i filens egen takt, och datat.
+/// The pictures in an IVF file: the time in the file's own time base, and the data.
 fn ivf(data: &[u8]) -> Vec<(u64, &[u8])> {
     assert_eq!(&data[..4], b"DKIF");
     let mut at = usize::from(u16::from_le_bytes([data[6], data[7]]));
@@ -62,7 +62,7 @@ fn leb128(mut size: usize) -> Vec<u8> {
     out
 }
 
-/// En OBU: sorten, med eller utan storleksfält, och kanske en byte om lager.
+/// An OBU: the type, with or without a size field, and perhaps a byte about layers.
 fn obu(kind: u8, sized: bool, layer: Option<u8>, payload: &[u8]) -> Vec<u8> {
     let mut out = vec![kind << 3 | u8::from(layer.is_some()) << 2 | u8::from(sized) << 1];
     out.extend(layer);
@@ -73,7 +73,7 @@ fn obu(kind: u8, sized: bool, layer: Option<u8>, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Delar en följd av OBU:er med storleksfält. Inget om något inte går jämnt ut.
+/// Splits a sequence of OBUs with size fields. Nothing if something does not add up exactly.
 fn split(mut data: &[u8]) -> Option<Vec<&[u8]>> {
     let mut all = Vec::new();
     while !data.is_empty() {
@@ -97,7 +97,7 @@ fn split(mut data: &[u8]) -> Option<Vec<&[u8]>> {
     Some(all)
 }
 
-/// Innehållet i en OBU med storleksfält.
+/// The content of an OBU with a size field.
 fn payload(one: &[u8]) -> &[u8] {
     let mut at = 1 + usize::from(one[0] >> 2 & 1);
     while one[at] >= 0x80 {
@@ -106,19 +106,19 @@ fn payload(one: &[u8]) -> &[u8] {
     &one[at + 1..]
 }
 
-/// Har bilden ett sekvenshuvud? Där kan en avkodare börja.
+/// Does the picture have a sequence header? A decoder can start there.
 fn key(frame: &[u8]) -> bool {
     split(frame).unwrap().iter().any(|o| o[0] >> 3 == 1)
 }
 
-/// Samma bild med den sista OBU:n utan storleksfält, som MP4 och Matroska tillåter.
+/// The same picture with the last OBU without a size field, as MP4 and Matroska allow.
 fn unsized_last(frame: &[u8]) -> Vec<u8> {
     let obus = split(frame).unwrap();
     let (last, before) = obus.split_last().unwrap();
     [before.concat(), obu(last[0] >> 3, false, None, payload(last))].concat()
 }
 
-/// Filmen med den sista OBU:n i varje bild utan storleksfält.
+/// The film with the last OBU in each picture without a size field.
 fn short_film() -> Vec<u8> {
     let mut short = film()[..32].to_vec();
     for (time, frame) in ivf(film()) {
@@ -128,7 +128,8 @@ fn short_film() -> Vec<u8> {
     short
 }
 
-/// 3.2 i AOMedias text: startkoden, och en trea efter två nollor när nästa byte är högst tre.
+/// 3.2 in AOMedia's text: the start code, and a three after two zeros when the next byte is at most
+/// three.
 fn ts_obu(obu: &[u8]) -> Vec<u8> {
     let mut out = vec![0, 0, 1];
     let mut zeros = 0;
@@ -150,7 +151,7 @@ fn random(seed: &mut u64, limit: usize) -> usize {
     (*seed % limit as u64) as usize
 }
 
-/// Skriver en transportström för hand, utan kod från läsaren.
+/// Writes a transport stream by hand, without code from the reader.
 #[derive(Default)]
 struct Ts {
     data: Vec<u8>,
@@ -161,9 +162,9 @@ struct Pes<'a> {
     id: u8,
     pts: u64,
     dts: Option<u64>,
-    /// Utan längd är paketet slut först när nästa börjar.
+    /// Without a length the packet does not end until the next one starts.
     length: bool,
-    /// random_access_indicator, som 3.4 kräver vid nyckelbilder.
+    /// random_access_indicator, which 3.4 requires at key frames.
     key: bool,
     payload: &'a [u8],
 }
@@ -193,7 +194,7 @@ impl Ts {
         self.data.resize(self.data.len().next_multiple_of(188), 0xff);
     }
 
-    /// Ett program med de här strömmarna: PID, typ och beskrivningar.
+    /// A program with these streams: PID, type and descriptors.
     fn tables(&mut self, streams: &[(u16, u8, &[u8])]) {
         self.section(0, 0, &[0, 1, 0xf0, 0]);
         let mut body = vec![0xe0 | (VIDEO >> 8) as u8, VIDEO as u8, 0xf0, 0];
@@ -217,7 +218,7 @@ impl Ts {
         let mut left = &pes[..];
         let mut start = true;
         while !left.is_empty() {
-            // Det första paketet har alltid ett fält för flaggan, och fälten fyller ut.
+            // The first packet always has a field for the flag, and the fields fill up the rest.
             let room = if start { 182 } else { 184 };
             let take = left.len().min(room);
             let fill = room - take;
@@ -236,8 +237,8 @@ impl Ts {
     }
 }
 
-/// En ström enligt AOMedias text: varje bild i en egen PES, med startkod före
-/// varje OBU. En bild som inte visas har samma tid för visning som för avkodning (3.5).
+/// A stream according to AOMedia's text: each picture in a PES of its own, with a start code before
+/// each OBU. A picture that is not shown has the same time for display as for decoding (3.5).
 fn by_the_text(units: &[(Vec<Vec<u8>>, bool)], length: bool) -> Vec<u8> {
     let mut ts = Ts::default();
     for (n, (unit, shown)) in units.iter().enumerate() {
@@ -253,17 +254,17 @@ fn by_the_text(units: &[(Vec<Vec<u8>>, bool)], length: bool) -> Vec<u8> {
     ts.data
 }
 
-/// Bilderna var för sig, som AOMedias text vill ha dem: utan temporal delimiter och
-/// med vartannat storleksfält borttaget. Den sista i varje bild ur IVF är den som visas.
+/// The pictures separately, as AOMedia's text wants them: without temporal delimiter and
+/// with every other size field removed. The last one in each picture from IVF is the one shown.
 fn access_units(frames: &[(u64, &[u8])]) -> Vec<(Vec<Vec<u8>>, bool)> {
     let mut units = Vec::new();
     for (_, frame) in frames {
         let mut unit = Vec::new();
         for (n, one) in split(frame).unwrap()[1..].iter().enumerate() {
-            // libaom skriver storleksfälten så korta som det går, och inga lager.
+            // libaom writes the size fields as short as possible, and no layers.
             assert_eq!(obu(one[0] >> 3, true, None, payload(one)), *one);
             unit.push(obu(one[0] >> 3, n % 2 == 0, None, payload(one)));
-            // libaom skriver varje bild som en enda OBU, och visar en gammal med bara ett huvud.
+            // libaom writes each picture as a single OBU, and shows an old one with just a header.
             if matches!(one[0] >> 3, 3 | 6) {
                 units.push((std::mem::take(&mut unit), false));
             }
@@ -274,7 +275,7 @@ fn access_units(frames: &[(u64, &[u8])]) -> Vec<(Vec<Vec<u8>>, bool)> {
     units
 }
 
-/// (a) Samma OBU:er per bild som i IVF, med FFmpegs tider och nyckelbilder.
+/// (a) The same OBUs per picture as in IVF, with FFmpeg's times and key frames.
 #[test]
 fn ffmpeg_ger_samma_obu_som_ivf() {
     let frames = ivf(film());
@@ -288,7 +289,7 @@ fn ffmpeg_ger_samma_obu_som_ivf() {
     assert_eq!(tracks.len(), 1);
     assert_eq!((tracks[0].codec, &tracks[0].private[..]), (Codec::Av1, &[][..]));
     assert_eq!(packets.len(), frames.len());
-    // FFmpeg läser samma ström som okänd data, men med tiderna och innehållet i varje PES.
+    // FFmpeg reads the same stream as unknown data, but with the times and the content of each PES.
     let file = Temp::with("av1.ts", &ts);
     let theirs = ffprobe(&["-show_entries", "packet=pts,data_hash"], &file.0);
     assert_eq!(theirs.len(), frames.len());
@@ -303,14 +304,14 @@ fn ffmpeg_ger_samma_obu_som_ivf() {
     for chunk in [1, 7, 188, 4000, ts.len()] {
         assert!(read(&ts, chunk) == (tracks.clone(), packets.clone()), "{chunk}");
     }
-    // Blu-ray har fyra byte mellan paketen.
+    // Blu-ray has four bytes between the packets.
     let m2ts = ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-mpegts_m2ts_mode", "1", "-f", "mpegts"], film());
     let (tracks, packets) = read(&m2ts, 1000);
     assert_eq!(tracks[0].codec, Codec::Av1);
     assert!(packets.iter().map(|p| (&p.data[..], p.keyframe)).eq(frames.iter().zip(&keys).map(|(f, k)| (f.1, *k))));
 }
 
-/// Ur Matroska skriver FFmpeg samma sak utan temporal delimiter.
+/// From Matroska FFmpeg writes the same thing without temporal delimiter.
 #[test]
 fn ffmpeg_utan_temporal_delimiter() {
     let frames = ivf(film());
@@ -326,14 +327,14 @@ fn ffmpeg_utan_temporal_delimiter() {
     }
 }
 
-/// MP4 och Matroska låter den sista OBU:n i varje bild sakna storleksfält, och
-/// FFmpeg för den vidare som den är. Ut kommer den med storleksfält.
+/// MP4 and Matroska let the last OBU in each picture lack a size field, and
+/// FFmpeg passes it on as it is. It comes out with a size field.
 #[test]
 fn ffmpeg_med_sista_obu_utan_storleksfalt() {
     let frames = ivf(film());
     let short = short_film();
     let mkv = ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-f", "matroska"], &short);
-    // Med temporal delimiter rakt ur IVF, och utan ur Matroska.
+    // With temporal delimiter straight from IVF, and without from Matroska.
     let streams = [
         (2, ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-f", "mpegts"], &short)),
         (0, ffmpeg(&["-f", "matroska", "-i", "pipe:0", "-c", "copy", "-f", "mpegts"], &mkv)),
@@ -344,14 +345,14 @@ fn ffmpeg_med_sista_obu_utan_storleksfalt() {
         let (tracks, packets) = read(&ts, 1000);
         assert_eq!((tracks[0].codec, packets.len(), theirs.len()), (Codec::Av1, frames.len(), frames.len()));
         for (n, (packet, (_, frame))) in packets.iter().zip(&frames).enumerate() {
-            // Det FFmpeg bär saknar fältet, och ibland är den enda OBU:n i paketet utan.
+            // What FFmpeg carries lacks the field, and sometimes the only OBU in the packet is without it.
             assert_eq!(hash(&unsized_last(frame)[2 - delimiter..]), theirs[n]["data_hash"], "bild {n}");
             assert!(packet.data == frame[2 - delimiter..], "bild {n}");
             assert_eq!(packet.keyframe, key(frame), "bild {n}");
         }
     }
-    // Tre paket i rad med en ensam OBU utan storleksfält säger för lite och kommer ut
-    // som de är. Sedan börjar filmen, och dess första paket börjar med ett sekvenshuvud.
+    // Three packets in a row with a lone OBU without a size field say too little and come out
+    // as they are. Then the film starts, and its first packet starts with a sequence header.
     let after: Vec<Vec<u8>> = frames.iter().map(|f| unsized_last(f.1)[2..].to_vec()).collect();
     let carried = [vec![obu(6, false, None, &[1, 5]); 3], after].concat();
     let mut ts = Ts::default();
@@ -367,8 +368,8 @@ fn ffmpeg_med_sista_obu_utan_storleksfalt() {
     }
 }
 
-/// Spåret blir AV1 först när flera paket i rad har stämt, men inget paket går
-/// förlorat på vägen, och tabellen som kommer igen ändrar inget.
+/// The track becomes AV1 only when several packets in a row have matched, but no packet is
+/// lost on the way, and the table that comes again changes nothing.
 #[test]
 fn gissningen_haller_och_tappar_inget() {
     let frames = ivf(film());
@@ -382,7 +383,7 @@ fn gissningen_haller_och_tappar_inget() {
             codecs.push(codec);
         }
         while let Some(packet) = demuxer.next_packet() {
-            // Paketen kommer först när spåret är känt.
+            // The packets do not come until the track is known.
             assert_eq!(codec, Some(Codec::Av1));
             assert!(packet.data == frames[count].1);
             count += 1;
@@ -390,12 +391,12 @@ fn gissningen_haller_och_tappar_inget() {
     }
     assert_eq!(codecs, [None, Some(Codec::Unknown(6)), Some(Codec::Av1)]);
     assert_eq!(count, frames.len() - 1);
-    // En enda bild räcker när strömmen tar slut där.
+    // A single picture is enough when the stream ends there.
     let one = ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-frames:v", "1", "-f", "mpegts"], film());
     let (tracks, packets) = read(&one, 188);
     assert_eq!((tracks[0].codec, packets.len(), packets[0].keyframe), (Codec::Av1, 1, true));
     assert!(packets[0].data == frames[0].1);
-    // Efter ett avbrott är spåret fortfarande AV1, och paketet säger att något saknas.
+    // After an interruption the track is still AV1, and the packet says that something is missing.
     let (start, rest) = ts.split_at(ts.len() / 2 / 188 * 188);
     let mut demuxer = TsDemuxer::new();
     demuxer.push(start);
@@ -409,11 +410,11 @@ fn gissningen_haller_och_tappar_inget() {
     assert!(after.iter().rev().map(|p| &p.data).eq(frames.iter().rev().take(after.len()).map(|f| &f.1)));
 }
 
-/// (b) En ström byggd för hand efter AOMedias text.
+/// (b) A stream built by hand from AOMedia's text.
 #[test]
 fn byggd_efter_aomedias_text() {
     let mut seed = 0x0a51u64;
-    // Mest nollor och låga tal, så att skyddet verkligen behövs.
+    // Mostly zeros and low numbers, so that the emulation prevention is really needed.
     let mut tricky = |length: usize| -> Vec<u8> { (0..length).map(|_| [0, 0, 0, 1, 2, 3, 4, 0xff][random(&mut seed, 8)]).collect() };
     let fixed: Vec<Vec<u8>> = vec![
         vec![0, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 2, 0, 0, 4, 0, 0],
@@ -422,7 +423,7 @@ fn byggd_efter_aomedias_text() {
         vec![0; 9],
         vec![],
     ];
-    // (det som bärs, det som ska komma ut)
+    // (what is carried, what must come out)
     let mut units: Vec<(Vec<Vec<u8>>, Vec<Vec<u8>>)> = Vec::new();
     for n in 0..40 {
         let payload = fixed.get(n).cloned().unwrap_or_else(|| tricky([1, 5, 130, 3000, 20_000][n % 5]));
@@ -431,13 +432,13 @@ fn byggd_efter_aomedias_text() {
         let mut carried = vec![obu(6, sized, layer, &payload)];
         let mut wanted = vec![obu(6, true, layer, &payload)];
         if n % 10 == 0 {
-            // En nyckelbild: temporal delimiter, sekvenshuvud och metadata före bilden.
+            // A key frame: temporal delimiter, sequence header and metadata before the picture.
             let head = [obu(2, true, None, &[]), obu(1, n % 20 == 0, None, &tricky(12)), obu(5, true, None, &tricky(40))];
             carried.splice(0..0, head.iter().cloned());
             wanted.splice(0..0, [head[0].clone(), obu(1, true, None, &head[1][1 + usize::from(n % 20 == 0)..]), head[2].clone()]);
         }
         if n % 7 == 3 {
-            // En bild som huvud och rutor för sig, och utfyllnad sist.
+            // A picture as header and tiles separately, and padding last.
             carried = vec![obu(3, false, None, &tricky(9)), obu(4, true, None, &payload), obu(15, false, None, &[0, 0])];
             wanted = vec![obu(3, true, None, &carried[0][1..]), carried[1].clone(), obu(15, true, None, &[0, 0])];
         }
@@ -461,8 +462,8 @@ fn byggd_efter_aomedias_text() {
     }
 }
 
-/// Samma bilder som i IVF när de bärs enligt AOMedias text: en bild i varje PES,
-/// utan temporal delimiter och med vartannat storleksfält borttaget.
+/// The same pictures as in IVF when they are carried according to AOMedia's text: one picture in each
+/// PES, without temporal delimiter and with every other size field removed.
 #[test]
 fn aomedias_form_med_riktiga_bilder() {
     let frames = ivf(film());
@@ -477,8 +478,8 @@ fn aomedias_form_med_riktiga_bilder() {
     assert_eq!(packets.iter().filter(|p| p.keyframe).count(), frames.iter().filter(|f| key(f.1)).count());
 }
 
-/// Hela vägen till bilder, genom avkodaren: samma bilder som FFmpeg ger ur IVF,
-/// och tiden från det paket som bilden visas med.
+/// All the way to pictures, through the decoder: the same pictures as FFmpeg gives from IVF,
+/// and the time from the packet that the picture is shown with.
 #[test]
 fn hela_vagen_till_bilder() {
     let frames = ivf(film());
@@ -501,7 +502,7 @@ fn hela_vagen_till_bilder() {
         }
         (packets, pictures, times)
     };
-    // Som FFmpeg skriver det, och ur Matroska med den sista OBU:n utan storleksfält.
+    // As FFmpeg writes it, and from Matroska with the last OBU without a size field.
     let short = short_film();
     let mkv = ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-f", "matroska"], &short);
     let streams = [
@@ -513,16 +514,17 @@ fn hela_vagen_till_bilder() {
         assert!(pictures == truth);
         assert!(times.iter().eq(packets.iter().map(|p| &p.pts)));
     }
-    // Enligt AOMedias text, där bilder som inte visas ligger i egna PES med en tid utan mening.
+    // According to AOMedia's text, where pictures that are not shown are in PES of their own with a time
+    // without meaning.
     let units = access_units(&frames);
     let (packets, pictures, times) = decode(&by_the_text(&units, true));
     assert!(pictures == truth);
     assert!(times.iter().eq(packets.iter().zip(&units).filter(|(_, u)| u.1).map(|(p, _)| &p.pts)));
 }
 
-/// Avvikelser som en läsare ändå ska klara: skyddsbyte sist, nollor före
-/// startkoden, flera OBU:er efter samma startkod, och OBU:erna som de är fast
-/// tabellen säger AV1.
+/// Deviations that a reader must handle anyway: an emulation prevention byte last, zeros before
+/// the start code, several OBUs after the same start code, and the OBUs as they are although
+/// the table says AV1.
 #[test]
 fn aomedias_form_med_avvikelser() {
     let one = |payload: &[u8]| -> Packet {
@@ -535,51 +537,51 @@ fn aomedias_form_med_avvikelser() {
     };
     let frame = obu(6, true, None, &[9, 0, 0]);
     let header = obu(1, true, None, &[1, 2, 3]);
-    // En trea efter nollorna sist i paketet hör inte till bilden.
+    // A three after the zeros last in the packet does not belong to the picture.
     assert_eq!(one(&[&ts_obu(&frame)[..], &[3]].concat()).data, frame);
-    // Utan den hör nollorna ändå till bilden, också när nästa startkod följer direkt.
+    // Without it the zeros do belong to the picture, also when the next start code follows directly.
     assert_eq!(one(&[ts_obu(&frame), ts_obu(&header)].concat()).data, [&frame[..], &header].concat());
-    // Fyra byte startkod, som i H.264: nollan före är utfyllnad.
+    // Four bytes of start code, as in H.264: the zero before is padding.
     assert_eq!(one(&[&[0][..], &ts_obu(&header), &[0], &ts_obu(&frame)].concat()).data, [&header[..], &frame].concat());
-    // Utan storleksfält går nollan inte att skilja från bilden, och den skadar inte.
+    // Without a size field the zero cannot be told from the picture, and it does no harm.
     assert_eq!(one(&[&ts_obu(&obu(6, false, None, &[9, 1]))[..], &[0], &ts_obu(&header)].concat()).data, [&obu(6, true, None, &[9, 1, 0])[..], &header].concat());
-    // Flera OBU:er efter samma startkod.
+    // Several OBUs after the same start code.
     let packet = one(&ts_obu(&[&header[..], &frame, &obu(4, false, None, &[7; 200])].concat()));
     assert_eq!(packet.data, [&header[..], &frame, &obu(4, true, None, &[7; 200])].concat());
     assert!(packet.keyframe);
-    // Som FFmpeg och GStreamer skriver: OBU:erna som de är, och då är nollor och ettor inuti bara data.
+    // As FFmpeg and GStreamer write: the OBUs as they are, and then zeros and ones inside are just data.
     let raw = [&obu(2, true, None, &[])[..], &obu(1, true, None, &[0, 0, 1, 0, 0, 3, 0]), &obu(6, true, None, &[0, 0, 0, 1])].concat();
     assert_eq!((one(&raw).data, one(&raw).keyframe), (raw.clone(), true));
     assert!(!one(&frame).keyframe);
-    // Beskrivningen fyller bara i när den är som den ska.
+    // The descriptor only fills in when it is as it should be.
     let cases: [(&[u8], &[u8]); 4] = [(&[0x80, 4, 0x81, 1, 2, 0xff], &[0x81, 1, 2, 0x1f]), (&[0x80, 4, 0x01, 1, 2, 3], &[]), (&[0x80, 3, 0x81, 1, 2], &[]), (&[0x80, 4, 0x82, 1, 2, 3], &[])];
     for (about, private) in cases {
         let mut ts = Ts::default();
         ts.tables(&[(VIDEO, 6, &[&REGISTRATION[..], about].concat()[..]), (0x101, 6, about), (0x102, 0x1b, &REGISTRATION[..])]);
         let (tracks, _) = read(&ts.data, 188);
         assert_eq!((tracks[0].codec, &tracks[0].private[..]), (Codec::Av1, private));
-        // Utan namnet AV01 betyder 0x80 något annat, och namnet gäller bara privat data.
+        // Without the name AV01, 0x80 means something else, and the name only applies to private data.
         assert_eq!((tracks[1].codec, &tracks[1].private[..], tracks[2].codec), (Codec::Unknown(6), &[][..], Codec::H264));
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Then {
-    /// Inget paket ser ut som AV1: allt kommer ut precis som förut, i samma ordning.
+    /// No packet looks like AV1: everything comes out exactly as before, in the same order.
     Untouched,
-    /// Några paket väntar en stund, men spåret blir inte AV1.
+    /// Some packets wait a while, but the track does not become AV1.
     Waited,
     Av1,
 }
 
-/// Privat data som inte är AV1 från FFmpeg kommer ut precis som förut.
+/// Private data that is not AV1 from FFmpeg comes out exactly as before.
 #[test]
 fn annan_privat_data_ar_inte_av1() {
     let frames = ivf(film());
     let good: Vec<&[u8]> = frames.iter().map(|f| f.1).collect();
     let junk: &[u8] = &[0x0b, 0x77, 1, 2, 3];
     let nine = |payload: &'static [u8]| vec![payload; 9];
-    // (PES-nummer, beskrivningar, innehållet, vad som väntas)
+    // (PES number, descriptors, the content, what is expected)
     let cases: Vec<(&str, u8, &[u8], Vec<&[u8]>, Then)> = vec![
         ("som FFmpeg", PICTURE, &[][..], good.clone(), Then::Av1),
         ("skräp först", PICTURE, &[][..], [&[junk; 5][..], &good[5..]].concat(), Then::Av1),
@@ -594,7 +596,7 @@ fn annan_privat_data_ar_inte_av1() {
         ("ensamma utan storleksfält", PICTURE, &[][..], nine(&[0x30, 1, 5]), Then::Waited),
         ("storleksfält som saknas mitt i", PICTURE, &[][..], nine(&[0x12, 0, 0x08, 1, 0x32, 1, 5]), Then::Untouched),
         ("reserverad sort", PICTURE, &[][..], nine(&[0x12, 0, 0x32, 1, 5, 0x4a, 0]), Then::Untouched),
-        ("reserverad bit", PICTURE, &[][..], nine(&[0x12, 0, 0x33, 1, 5]), Then::Untouched),
+        ("reserved bit", PICTURE, &[][..], nine(&[0x12, 0, 0x33, 1, 5]), Then::Untouched),
         ("förbjuden bit", PICTURE, &[][..], nine(&[0x12, 0, 0xb2, 1, 5]), Then::Untouched),
     ];
     for (name, id, about, payloads, then) in cases {
@@ -611,13 +613,13 @@ fn annan_privat_data_ar_inte_av1() {
             let ours: Vec<&Packet> = packets.iter().filter(|p| p.track == u32::from(VIDEO)).collect();
             let wanted = if about.first() == Some(&0x56) { Codec::Teletext } else { Codec::Unknown(6) };
             assert_eq!(tracks[0].codec, if then == Then::Av1 { Codec::Av1 } else { wanted }, "{name}");
-            // Samma paket i samma ordning, vad spåret än blev.
+            // The same packets in the same order, whatever the track became.
             assert!(ours.iter().map(|p| &p.data[..]).eq(payloads.iter().copied()), "{name}");
             assert!(ours.iter().enumerate().all(|(n, p)| p.pts == Some(3600 * n as u64)), "{name}");
             assert_eq!(ours.iter().any(|p| p.keyframe), then == Then::Av1, "{name}");
             let sound: Vec<u8> = packets.iter().filter(|p| p.track == 0x101).map(|p| p.data[0]).collect();
             assert!(sound.iter().copied().eq(0..payloads.len() as u8), "{name}");
-            // Utan längd är en PES slut först när nästa börjar, så då kommer ljudet före.
+            // Without a length a PES does not end until the next one starts, so then the audio comes before.
             let order: Vec<u32> = packets.iter().map(|p| p.track).collect();
             let turns = order.chunks(2).all(|pair| pair == if length { [u32::from(VIDEO), 0x101] } else { [0x101, u32::from(VIDEO)] });
             assert_eq!(turns, then == Then::Untouched, "{name}: {order:?}");
@@ -625,7 +627,7 @@ fn annan_privat_data_ar_inte_av1() {
     }
 }
 
-/// Genom läsaren för filer: samma paket, en längd, och spolning som inte tappar spåret.
+/// Through the reader for files: the same packets, a length, and seeking that does not lose the track.
 #[test]
 fn i_en_fil_med_ljud() {
     let source = ["-f", "lavfi", "-i", "testsrc2=size=128x96:rate=25:duration=5", "-f", "lavfi", "-i", "sine=440:duration=5"];
@@ -647,7 +649,7 @@ fn i_en_fil_med_ljud() {
                 file.push(part);
             } else {
                 file.finish();
-                // Slutet kan vara ett svar på vägen till rätt plats.
+                // The end can be an answer on the way to the right place.
                 let Some(to) = file.jump() else {
                     out.extend(std::iter::from_fn(|| file.next_packet()));
                     return out;
@@ -674,15 +676,15 @@ fn i_en_fil_med_ljud() {
     }
 }
 
-/// (d) Skräp och avklippta strömmar: ingen panik, inget som växer, och det som
-/// kommer ut ur ett AV1-spår är alltid hela OBU:er med storleksfält.
+/// (d) Junk and cut off streams: no panic, nothing that grows, and what
+/// comes out of an AV1 track is always whole OBUs with size fields.
 #[test]
 fn skrap_ger_ingen_panik() {
     let whole = |data: &[u8], chunk: usize| {
         let mut demuxer = TsDemuxer::new();
         let mut packets = Vec::new();
         for part in data.chunks(chunk).chain([&[][..]]) {
-            // Det som kom ut innan innehållet hade visat att spåret är AV1 är som det var.
+            // What came out before the content had shown that the track is AV1 is as it was.
             let known: Vec<u32> = demuxer.tracks().iter().filter(|t| t.codec == Codec::Av1).map(|t| t.id).collect();
             if part.is_empty() { demuxer.finish() } else { demuxer.push(part) }
             while let Some(packet) = demuxer.next_packet() {
@@ -694,7 +696,7 @@ fn skrap_ger_ingen_panik() {
         assert!(size <= data.len() + 4 * packets.len());
         packets
     };
-    // Det som kan gå snett i en PES enligt AOMedias text.
+    // What can go wrong in a PES according to AOMedia's text.
     let frame = obu(6, true, None, &[1, 2, 3, 4, 5, 6, 7, 8]);
     let broken: Vec<Vec<u8>> = vec![
         vec![],
@@ -703,16 +705,16 @@ fn skrap_ger_ingen_panik() {
         vec![0, 0, 0, 0, 0, 0, 0, 1],
         vec![0, 0, 1, 0, 0, 3],
         vec![0, 0, 1, 0, 0, 3, 0, 0, 3],
-        // Storleksfält som pekar utanför, aldrig tar slut eller är orimligt.
+        // Size fields that point outside, never end or are unreasonable.
         vec![0, 0, 1, 0x32, 0x7f, 1, 2],
         vec![0, 0, 1, 0x32, 0xff, 0xff, 0xff],
         vec![0, 0, 1, 0x32, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
         vec![0, 0, 1, 0x32, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 1],
-        // Förbjuden bit, och en byte om lager som saknas.
+        // Forbidden bit, and a missing byte about layers.
         vec![0, 0, 1, 0xb2, 1, 5],
         vec![0, 0, 1, 0x36],
         vec![0, 0, 1, 0x34],
-        // En startkod mitt i en OBU: det som är trasigt faller bort, resten kommer med.
+        // A start code in the middle of an OBU: what is broken is dropped, the rest is included.
         [&ts_obu(&frame)[..5], &ts_obu(&frame)].concat(),
         [&ts_obu(&frame)[..], &[0, 0, 1, 0xff, 0, 0, 1], &frame].concat(),
         vec![0x47; 400],
@@ -724,25 +726,25 @@ fn skrap_ger_ingen_panik() {
             for n in 0..3 {
                 ts.pes(VIDEO, Pes { id: PRIVATE, pts: n, dts: Some(n), length, key: true, payload });
             }
-            // Den sista får aldrig något slut.
+            // The last one never gets an end.
             ts.data.truncate(ts.data.len() - 188);
             let packets = whole(&ts.data, 188);
             assert!(packets.len() <= 3);
         }
     }
-    // Det sista exemplet: bilden före och efter den trasiga biten kommer med.
+    // The last example: the pictures before and after the broken piece are included.
     let mut ts = Ts::default();
     ts.tables(&[(VIDEO, 6, &REGISTRATION[..])]);
     ts.pes(VIDEO, Pes { id: PRIVATE, pts: 0, dts: None, length: true, key: false, payload: &broken[broken.len() - 2] });
     assert_eq!(whole(&ts.data, 188)[0].data, [&frame[..], &frame].concat());
-    // En PES utan slut blir aldrig större än läsaren tillåter.
+    // A PES without an end never gets larger than the reader allows.
     let mut ts = Ts::default();
     ts.tables(&[(VIDEO, 6, &REGISTRATION[..])]);
     ts.pes(VIDEO, Pes { id: PRIVATE, pts: 0, dts: None, length: false, key: false, payload: &[&[0, 0, 1, 0x30][..], &vec![0; 9 << 20]].concat() });
     ts.pes(VIDEO, Pes { id: PRIVATE, pts: 1, dts: None, length: true, key: false, payload: &ts_obu(&frame) });
     let packets = whole(&ts.data, 1 << 16);
     assert!(packets.len() == 1 && packets[0].data == frame && packets[0].discontinuity);
-    // Slumpade fel i riktiga strömmar, i båda formerna.
+    // Random errors in real streams, in both forms.
     let frames = ivf(film());
     let units = access_units(&frames);
     let streams = [ffmpeg(&["-f", "ivf", "-i", "pipe:0", "-c", "copy", "-f", "mpegts"], film()), by_the_text(&units, false), by_the_text(&units, true)];

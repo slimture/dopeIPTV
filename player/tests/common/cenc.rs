@@ -1,4 +1,4 @@
-//! Låsta filer att prova mot. ffmpeg låser med räknare, och resten görs om här.
+//! Encrypted files to test against. ffmpeg encrypts with a counter, and the rest is converted here.
 #![allow(dead_code)]
 use super::common::{Temp, ffmpeg};
 use dopeplayer::net::aes::{Aes, Ctr};
@@ -18,7 +18,7 @@ pub fn number(d: &[u8], at: usize) -> usize {
     u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize
 }
 
-/// Var en låda börjar och slutar, inuti en annan.
+/// Where a box starts and ends, inside another one.
 pub fn find(d: &[u8], (mut at, end): (usize, usize), kind: &[u8]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     while at + 8 <= end {
@@ -31,8 +31,8 @@ pub fn find(d: &[u8], (mut at, end): (usize, usize), kind: &[u8]) -> Vec<(usize,
     found
 }
 
-/// ffmpeg skriver ljudets värden från alla tidigare bitar en gång till i varje
-/// bit, och kan då inte läsa sin egen fil. Kvar blir de som hör till biten.
+/// ffmpeg writes the audio's values from all earlier fragments once more in each
+/// fragment, and then cannot read its own file. Those that belong to the fragment are kept.
 pub fn repair(data: &[u8]) -> Vec<u8> {
     let mut d = data.to_vec();
     for moof in find(data, (0, data.len()), b"moof") {
@@ -55,7 +55,7 @@ pub fn repair(data: &[u8]) -> Vec<u8> {
     d
 }
 
-/// Kedjan, så lång som hela block räcker.
+/// The chain, as far as whole blocks go.
 pub fn chain(aes: &Aes, before: &mut [u8; 16], data: &mut [u8]) {
     for block in data.chunks_exact_mut(16) {
         let mixed: [u8; 16] = std::array::from_fn(|i| block[i] ^ before[i]);
@@ -64,8 +64,8 @@ pub fn chain(aes: &Aes, before: &mut [u8; 16], data: &mut [u8]) {
     }
 }
 
-/// Gör om en fil i bitar från ffmpeg till ett annat lås. Med `fixed` har alla
-/// prov samma början, som står i huvudet.
+/// Converts a fragmented file from ffmpeg to another encryption scheme. With `fixed` all
+/// samples have the same initialization vector, which is in the header.
 pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
     let key: [u8; 16] = std::array::from_fn(|i| u8::from_str_radix(&KEY[2 * i..2 * i + 2], 16).unwrap());
     let same = [7; 16];
@@ -112,7 +112,7 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
                         at += clear + locked;
                     }
                     if !whole && matches!(scheme, b"cbc1" | b"cens") {
-                        // Där ska delarna vara hela block.
+                        // There the parts must be whole blocks.
                         for (clear, locked) in &mut parts {
                             (*clear, *locked) = (*clear + *locked % 16, *locked / 16 * 16);
                         }
@@ -144,7 +144,7 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
                 }
             }
             if fixed {
-                // Början står inte här, och platsen den hade blir en tom låda.
+                // The initialization vector is not here, and the place it had becomes an empty box.
                 let left = end - (senc + 16 + kept.len());
                 d[senc + 16..senc + 16 + kept.len()].copy_from_slice(&kept);
                 d[senc..senc + 4].copy_from_slice(&((16 + kept.len()) as u32).to_be_bytes());
@@ -161,7 +161,7 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
             }
         }
     }
-    // Vilket lås och mönster det är, i huvudet.
+    // Which scheme and pattern it is, in the header.
     let places = |d: &[u8], kind: &[u8]| (0..d.len() - 4).filter(|&at| &d[at..at + 4] == kind).collect::<Vec<_>>();
     let moov = find(&d, all, b"moov")[0];
     for at in places(&d[..moov.1], b"schm") {
@@ -173,7 +173,7 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
             d[at + 11] = 0;
             let extra: Vec<u8> = std::iter::once(16).chain(same).collect();
             d.splice(at + 28..at + 28, extra);
-            // Alla lådor som den ligger i blir lika mycket större.
+            // All boxes that it is in get just as much larger.
             for outside in 0..at - 4 {
                 let size = number(&d, outside);
                 let name = &d[outside + 4..outside + 8];
@@ -189,7 +189,7 @@ pub fn convert(data: &[u8], scheme: &[u8; 4], fixed: bool) -> Vec<u8> {
     d
 }
 
-/// Huvudets längd, och var varje bit ligger med sin längd i bytes.
+/// The length of the header, and where each fragment is with its length in bytes.
 pub fn pieces(d: &[u8]) -> (usize, Vec<(usize, usize)>) {
     let (mut at, mut found) = (0, Vec::new());
     while at + 8 <= d.len() {
@@ -204,10 +204,10 @@ pub fn pieces(d: &[u8]) -> (usize, Vec<(usize, usize)>) {
     (found[0].0, found)
 }
 
-/// En annan nyckel än `KID`.
+/// Another key than `KID`.
 pub const OTHER: &str = "ffeeddccbbaa99887766554433221100";
 
-/// Skjuter in något i en `traf`. Lådorna runt om växer, och proven ligger längre bort.
+/// Inserts something into a `traf`. The boxes around it grow, and the samples are further away.
 fn insert(d: &mut Vec<u8>, moof: usize, traf: usize, at: usize, bytes: &[u8]) {
     let moof_end = moof + number(d, moof);
     for (one, end) in find(d, (moof + 8, moof_end), b"traf") {
@@ -223,7 +223,7 @@ fn insert(d: &mut Vec<u8>, moof: usize, traf: usize, at: usize, bytes: &[u8]) {
     d.splice(at..at, bytes.iter().copied());
 }
 
-/// Var en `traf` för spåret ligger i varje bit, med sin `moof`.
+/// Where a `traf` for the track is in each fragment, with its `moof`.
 fn trafs(d: &[u8], track: usize) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for moof in find(d, (0, d.len()), b"moof") {
@@ -236,8 +236,8 @@ fn trafs(d: &[u8], track: usize) -> Vec<(usize, usize)> {
     found
 }
 
-/// Bilden är låst i VP9 som ffmpeg gör det, med allt låst. Rätt är att början av varje
-/// bild är öppen, så att den går att läsa utan nyckel. Resten är hela block.
+/// The video is encrypted in VP9 as ffmpeg does it, with everything encrypted. The correct way is that
+/// the start of each picture is clear, so that it can be read without a key. The rest is whole blocks.
 pub fn open_starts(data: &[u8]) -> Vec<u8> {
     const LEAST: usize = 24;
     let key: [u8; 16] = std::array::from_fn(|i| u8::from_str_radix(&KEY[2 * i..2 * i + 2], 16).unwrap());
@@ -249,7 +249,7 @@ pub fn open_starts(data: &[u8]) -> Vec<u8> {
         let (senc, _) = find(&d, inside, b"senc")[0];
         let flags = number(&d, trun + 8) & 0xff_ffff;
         assert_eq!((flags & 0xe05, number(&d, senc + 8) & 2), (0x205, 0));
-        // Före varje längd kan det stå hur länge bilden syns.
+        // Before each length there can be how long the picture is shown.
         let (first, width) = if flags & 0x100 != 0 { (28, 8) } else { (24, 4) };
         let mut at = moof + number(&d, trun + 16);
         let mut entries = Vec::new();
@@ -275,7 +275,7 @@ pub fn open_starts(data: &[u8]) -> Vec<u8> {
     d
 }
 
-/// Låset för ett spår i huvudet säger en annan nyckel.
+/// The encryption of one track in the header says another key.
 pub fn rename(data: &[u8], nth: usize, kid: &str) -> Vec<u8> {
     let mut d = data.to_vec();
     let at = (0..d.len() - 4).filter(|&at| &d[at..at + 4] == b"tenc").nth(nth).unwrap();
@@ -283,8 +283,8 @@ pub fn rename(data: &[u8], nth: usize, kid: &str) -> Vec<u8> {
     d
 }
 
-/// Lägger lådor sist i filens huvud, som `pssh`. Bara för filer i bitar, där inget pekar på
-/// platser efter huvudet.
+/// Puts boxes last in the file's header, such as `pssh`. Only for fragmented files, where nothing
+/// points to positions after the header.
 pub fn within_head(data: &[u8], boxes: &[u8]) -> Vec<u8> {
     let mut d = data.to_vec();
     let (at, end) = find(&d, (0, d.len()), b"moov")[0];
@@ -296,7 +296,7 @@ pub fn within_head(data: &[u8], boxes: &[u8]) -> Vec<u8> {
 pub const WIDEVINE: &str = "edef8ba979d64acea3c827dcd51d21ed";
 pub const PLAYREADY: &str = "9a04f07998404286ab92e65be0885f95";
 
-/// En `pssh` för ett system, med tre påhittade bytes i sig.
+/// A `pssh` for a system, with three made-up bytes in it.
 pub fn pssh(system: &str) -> Vec<u8> {
     [&[0, 0, 0, 35][..], b"pssh\0\0\0\0", &bytes(system), &[0, 0, 0, 3], b"abc"].concat()
 }
@@ -305,7 +305,7 @@ pub fn bytes(kid: &str) -> [u8; 16] {
     std::array::from_fn(|i| u8::from_str_radix(&kid[2 * i..2 * i + 2], 16).unwrap())
 }
 
-/// Bitarna i `which` säger själva att de har en annan nyckel (`seig`).
+/// The fragments in `which` say themselves that they have another key (`seig`).
 pub fn turn(data: &[u8], track: usize, which: std::ops::Range<usize>, kid: &str) -> Vec<u8> {
     let mut d = data.to_vec();
     for n in which {

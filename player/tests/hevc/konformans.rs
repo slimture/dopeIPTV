@@ -1,17 +1,17 @@
-//! De officiella provströmmarna (JCTVC-HEVC_V1 med flera) ligger inte i
-//! repot. Peka ut mappen med HEVC_KONFORMANS för att köra dem.
+//! The official test streams (JCTVC-HEVC_V1 and others) are not in the
+//! repo. Point out the folder with HEVC_KONFORMANS to run them.
 use crate::tools::{Output, bytes, decode, packet, parse};
 use dopeplayer::video::hevc::Event;
 use dopeplayer::video::hevc::hash::Md5;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Alla strömmar i mappen: namn och innehåll.
+/// All streams in the folder: name and content.
 pub fn streams() -> Vec<(String, Vec<u8>)> {
     let Ok(root) = std::env::var("HEVC_KONFORMANS") else { return Vec::new() };
     let only = std::env::var("HEVC_STROM").ok();
     let mut found = Vec::new();
-    let mut folders: Vec<_> = std::fs::read_dir(&root).expect("mappen finns inte").flatten().map(|e| e.path()).collect();
+    let mut folders: Vec<_> = std::fs::read_dir(&root).expect("the folder does not exist").flatten().map(|e| e.path()).collect();
     folders.sort();
     for folder in folders.iter().filter(|f| f.is_dir()) {
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
@@ -45,15 +45,15 @@ fn hex(sum: [u8; 16]) -> String {
     sum.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Strömmar där FFmpegs program inte går att jämföra med: i den första
-/// byter bilden storlek, och då skalar det om bilderna. De andra har både
-/// vågor och rutor (WPP och tiles), och där stämmer FFmpegs bilder varken
-/// med strömmens egna summor eller med filmens.
+/// Streams where FFmpeg's program cannot be compared with: in the first one
+/// the picture changes size, and then it scales the pictures. The others have both
+/// WPP and tiles, and there FFmpeg's pictures match neither
+/// the stream's own checksums nor those of the film.
 const NOT_FFMPEG: [&str; 2] = ["VPSSPSPPS_A", "WPP_AND_TILE_"];
 
-/// Avkodar varje provström och jämför med tre facit: FFmpegs summa för
-/// varje bild (HEVC_FACIT pekar ut mappen med framemd5-filer), summan för
-/// hela filmen som följer med strömmen, och summorna i strömmen själv.
+/// Decodes every test stream and compares with three references: FFmpeg's checksum for
+/// each picture (HEVC_FACIT points out the folder with framemd5 files), the checksum for
+/// the whole film that comes with the stream, and the checksums in the stream itself.
 #[test]
 fn avkodar_provstrommarna() {
     let streams = streams();
@@ -107,7 +107,7 @@ fn avkodar_provstrommarna() {
                                     None => verdict.push("ffmpeg lika".to_string()),
                                 }
                             }
-                            // Mappen har ofta två summor: en för strömmen och en för filmen.
+                            // The folder often has two checksums: one for the stream and one for the film.
                             let mut own = Md5::new();
                             own.update(data);
                             let own = hex(own.finish());
@@ -129,7 +129,7 @@ fn avkodar_provstrommarna() {
                                 verdict.push("filmens summa skiljer".to_string());
                             }
                             if let Some(what) = unsupported {
-                                verdict.push(format!("stöds inte: {what}"));
+                                verdict.push(format!("not supported: {what}"));
                             }
                             format!(
                                 "{} {name}: {} bilder, {damaged} skadade, summor i strömmen {matches} rätt {mismatches} fel, {} ({} ms)",
@@ -152,14 +152,14 @@ fn avkodar_provstrommarna() {
     assert_eq!(wrong, 0, "provströmmar som inte stämmer");
 }
 
-/// Skriver summor för varje ström, för att se att en ändring ger samma bilder
-/// som före på varje väg. HEVC_KONFORMANS pekar ut strömmarna, HEVC_VAG väljer
-/// väg (0 är den enkla koden) och HEVC_AVKODARE hur många trådar. Först den
-/// hela strömmen, sedan HEVC_OMGANGAR omgångar med trasiga.
+/// Writes checksums for each stream, to see that a change gives the same pictures
+/// as before on every path. HEVC_KONFORMANS points out the streams, HEVC_VAG selects
+/// the path (0 is the plain code) and HEVC_AVKODARE how many threads. First the
+/// whole stream, then HEVC_OMGANGAR rounds with broken ones.
 #[test]
 #[ignore = "behöver strömmar: se HEVC_KONFORMANS"]
 fn summor() {
-    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<usize>().expect("ett tal"));
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<usize>().expect("a number"));
     let ways = dopeplayer::video::lanes::Path::all();
     ways[number("HEVC_VAG").unwrap_or(ways.len() - 1)].choose();
     let rounds = number("HEVC_OMGANGAR").unwrap_or(10) as u64;

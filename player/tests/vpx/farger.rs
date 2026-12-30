@@ -1,4 +1,4 @@
-//! Färger och HDR ska följa med från filen till bilden.
+//! Colors and HDR must come along from the file to the picture.
 use crate::tools::{demuxer, run};
 use dopeplayer::demux::{ColourInfo, Mastering};
 use dopeplayer::video::vp9::Decoder;
@@ -48,7 +48,7 @@ fn hdr_foljer_med_bilden() {
         let file = convert(&hevc, &["-c:v", "libvpx-vp9", "-cpu-used", "8", "-deadline", "realtime"], container);
         assert_eq!(colour(&file), right, "{container}");
     }
-    // Samma sak läses ur filen för andra format.
+    // The same thing is read from the file for other formats.
     let file = convert(&hevc, &["-c", "copy", "-tag:v", "hvc1"], "mp4");
     let found = demuxer(&file).tracks()[0].colour.unwrap();
     assert_eq!((found.primaries, found.transfer, found.matrix), (9, 16, 9));

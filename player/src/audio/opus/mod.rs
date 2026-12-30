@@ -1,5 +1,5 @@
-//! Opus, skriven från RFC 6716 med rättelserna i RFC 8251. Alltid 48 kHz ut.
-//! SILK tar tal och låga frekvenser, CELT resten, och varje paket väljer själv.
+//! Opus, written from RFC 6716 with the corrections in RFC 8251. Always 48 kHz out.
+//! SILK takes speech and low frequencies, CELT the rest, and each packet chooses for itself.
 mod allocation;
 mod celt;
 mod celt_tables;
@@ -19,20 +19,20 @@ use range::Range;
 use resample::Resampler;
 use silk::Silk;
 
-/// En av strömmarna, i mono eller stereo.
+/// One of the streams, in mono or stereo.
 struct Stream {
     channels: usize,
     silk: Silk,
     celt: Celt,
     resamplers: [Resampler; 3],
     last: Option<Header>,
-    /// Förra ramen slutade med en extra CELT-ram, så bytet är redan gjort.
+    /// The previous frame ended with an extra CELT frame, so the switch is already done.
     bridged: bool,
-    /// Avkodarens tillstånd efter ramen, som kodaren också har.
+    /// The state of the decoder after the frame, which the encoder has too.
     state: u32,
 }
 
-/// Lägger `from` till `to` med ett kort överlapp.
+/// Cross-fades `from` into `to` with a short overlap.
 fn fade(window: &[f32; 120], from: &[f32], to: &mut [f32], channels: usize) {
     for ((from, to), w) in from.chunks_exact(channels).zip(to.chunks_exact_mut(channels)).zip(window) {
         from.iter().zip(to).for_each(|(from, to)| *to = from + w * w * (*to - from));
@@ -63,7 +63,7 @@ impl Stream {
         &mut self.resamplers[rate / 4 - 2]
     }
 
-    /// Hörbart ljud i stället för en ram som saknas, längst 20 ms.
+    /// Audible sound in place of a frame that is missing, at most 20 ms.
     fn conceal(&mut self, size: usize) -> Vec<f32> {
         let mut out = vec![0.0; size * self.channels];
         let Some(last) = self.last else { return out };
@@ -95,7 +95,7 @@ impl Stream {
         let before = self.last.map(|l| l.mode);
         let from_celt = before == Some(Mode::Celt) && mode != Mode::Celt;
         let to_celt = matches!(before, Some(Mode::Silk | Mode::Hybrid)) && mode == Mode::Celt;
-        // Byten utan extra ram låter bättre om det gamla får tona ut.
+        // Switches without an extra frame sound better if the old audio gets to fade out.
         let mut bridge = (to_celt && !self.bridged).then(|| self.conceal(size.min(240)));
 
         let mut range = Range::new(data);
@@ -111,7 +111,7 @@ impl Stream {
             sound = self.silk.decode(&mut range, header.rate, size / parts * header.rate / 48, parts, header.stereo);
         }
 
-        // En extra CELT-ram på 5 ms kan ligga sist i paketet.
+        // An extra CELT frame of 5 ms can be last in the packet.
         let hybrid = mode == Mode::Hybrid;
         let (mut extra, mut extra_first) = (None, false);
         let room = range.used() + if hybrid { 37 } else { 17 } <= range.total();
@@ -140,7 +140,7 @@ impl Stream {
         let out = &mut out[start..];
         if mode == Mode::Silk {
             if before == Some(Mode::Hybrid) && !(early.is_some() && self.bridged) {
-                // Överlappet från förra ramen är kvar, och en tyst ram släpper det.
+                // The overlap from the previous frame remains, and a silent frame releases it.
                 self.celt.decode(&mut Range::new(&[0xff, 0xff]), coded, 0, 0..header.end, &mut out[..120 * channels]);
             }
         } else {
@@ -183,15 +183,15 @@ impl Stream {
 pub struct Decoder {
     layout: Layout,
     streams: Vec<Stream>,
-    /// I TS har varje paket ett eget huvud.
+    /// In TS each packet has a header of its own.
     wrapped: bool,
-    /// Längden på förra paketet, ifall nästa är skadat.
+    /// The length of the previous packet, in case the next is damaged.
     size: usize,
     pub damaged: u64,
 }
 
 impl Decoder {
-    /// `private` är OpusHead, eller kanalkoden i TS.
+    /// `private` is OpusHead, or the channel code in TS.
     pub fn new(private: &[u8]) -> Result<Self, String> {
         let layout = Layout::read(private)?;
         let streams = (0..layout.streams).map(|i| Stream::new(1 + (i < layout.coupled) as usize)).collect();
@@ -199,7 +199,7 @@ impl Decoder {
         Ok(Self { layout, streams, wrapped, size: 960, damaged: 0 })
     }
 
-    /// Så många värden i början av strömmen som inte ska höras.
+    /// This many values at the start of the stream are not to be heard.
     pub fn skip(&self) -> usize {
         self.layout.skip
     }
@@ -208,7 +208,7 @@ impl Decoder {
         self.streams.iter_mut().for_each(Stream::reset);
     }
 
-    /// Ihopslaget tillstånd efter paketet. Kodaren ska ha fått samma.
+    /// Combined state after the packet. The encoder should have got the same.
     pub fn state(&self) -> u32 {
         self.streams.iter().fold(0, |all, s| all ^ s.state)
     }
@@ -217,7 +217,7 @@ impl Decoder {
         if self.layout.known { layout::vorbis(self.layout.channels) } else { layout::wave(self.layout.channels) }
     }
 
-    /// Ett tomt paket betyder att något gick förlorat.
+    /// An empty packet means that something was lost.
     pub fn decode(&mut self, mut packet: &[u8]) -> (Format, Vec<f32>) {
         let format = Format { rate: 48_000, channels: self.layout.channels };
         if !self.wrapped {

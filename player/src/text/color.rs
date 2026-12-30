@@ -1,7 +1,7 @@
-//! Sändningarnas färger till RGB.
+//! The colors of broadcasts to RGB.
 use super::Rgba;
 
-/// BT.601 för vanlig tv, BT.709 för HD. Y går från 16 till 235.
+/// BT.601 for standard TV, BT.709 for HD. Y goes from 16 to 235.
 pub fn rgb(y: u8, cb: u8, cr: u8, alpha: u8, hd: bool) -> Rgba {
     let (kr, kb) = if hd { (0.2126, 0.0722) } else { (0.299, 0.114) };
     let y = (f64::from(y) - 16.0) / 219.0;

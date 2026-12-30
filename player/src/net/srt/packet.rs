@@ -1,9 +1,9 @@
-//! Paketen i SRT (draft-sharabayko-srt-01, kapitel 3).
+//! The packets in SRT (draft-sharabayko-srt-01, chapter 3).
 
-/// Numren på innehållet slår runt efter 31 bitar.
+/// The numbers of the content wrap around after 31 bits.
 pub const NUMBERS: u32 = 0x7fff_ffff;
 pub const HEAD: usize = 16;
-/// Så stort får ett paket vara, och så mycket av det är IP, UDP och vårt huvud.
+/// How large a packet may be, and how much of it is IP, UDP and our header.
 pub const LARGEST: u32 = 1500;
 
 pub fn word(d: &[u8], at: usize) -> Option<u32> {
@@ -14,7 +14,7 @@ pub fn words(all: &[u32]) -> Vec<u8> {
     all.iter().flat_map(|w| w.to_be_bytes()).collect()
 }
 
-/// Sorterna av styrpaket. `More` är tillägg som skickas när strömmen är i gång.
+/// The kinds of control packets. `More` is extensions that are sent when the stream is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
     Handshake = 0,
@@ -29,13 +29,13 @@ pub enum Sort {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Packet<'a> {
-    /// `lock`: 0 är öppet, 1 den jämna nyckeln och 2 den udda.
+    /// `lock`: 0 is open, 1 the even key and 2 the odd one.
     Data { number: u32, lock: u8, time: u32, data: &'a [u8] },
-    /// `extra` är tilläggets sort, och `info` hör till sorten.
+    /// `extra` is the kind of the extension, and `info` belongs to the kind.
     Control { sort: Sort, extra: u16, info: u32, time: u32, body: &'a [u8] },
 }
 
-/// Paketet, och numret på den det är till.
+/// The packet, and the number of the one it is for.
 pub fn parse(d: &[u8]) -> Option<(Packet<'_>, u32)> {
     let (first, info, time, to) = (word(d, 0)?, word(d, 1)?, word(d, 2)?, word(d, 3)?);
     let body = &d[HEAD..];
@@ -58,19 +58,19 @@ pub fn parse(d: &[u8]) -> Option<(Packet<'_>, u32)> {
 
 pub fn control(sort: Sort, extra: u16, info: u32, time: u32, to: u32, body: &[u8]) -> Vec<u8> {
     let mut out = words(&[1 << 31 | (sort as u32) << 16 | u32::from(extra), info, time, to]);
-    // Några läsare vill att det alltid finns en kropp.
+    // Some readers want there always to be a body.
     out.extend_from_slice(if body.is_empty() { &[0; 4] } else { body });
     out
 }
 
-/// Hälsningens slag: första och andra varvet. Från tusen är det ett nej.
+/// The type of the greeting: the first and second round. From one thousand it is a no.
 pub const INDUCTION: u32 = 1;
 pub const CONCLUSION: u32 = u32::MAX;
 pub const REFUSED: u32 = 1000;
-/// Så säger en server att den kan den nyare hälsningen.
+/// This is how a server says that it supports the newer greeting.
 pub const MAGIC: u16 = 0x4a17;
 
-/// Tilläggen i en hälsning.
+/// The extensions in a greeting.
 pub const ASK: u16 = 1;
 pub const ANSWER: u16 = 2;
 pub const KEY: u16 = 3;
@@ -80,7 +80,7 @@ pub const STREAM: u16 = 5;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hello {
     pub version: u32,
-    /// Nyckelns längd genom åtta, eller noll.
+    /// The length of the key divided by eight, or zero.
     pub lock: u16,
     pub flags: u16,
     pub number: u32,
@@ -125,7 +125,7 @@ impl Hello {
     }
 }
 
-/// Texter står med varje ord baklänges.
+/// Texts are written with each word backwards.
 pub fn text(text: &str) -> Vec<u8> {
     let mut all = text.as_bytes().to_vec();
     all.resize(all.len().next_multiple_of(4), 0);
@@ -133,7 +133,7 @@ pub fn text(text: &str) -> Vec<u8> {
     all
 }
 
-/// Listan över paket som fattas: ett nummer, eller från och till.
+/// The list of packets that are missing: one number, or from and to.
 pub fn missing(ranges: &[(u32, u32)]) -> Vec<u8> {
     let each = ranges.iter().flat_map(|&(from, to)| if from == to { vec![from] } else { vec![from | 1 << 31, to] });
     words(&each.collect::<Vec<_>>())

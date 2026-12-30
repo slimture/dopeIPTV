@@ -1,11 +1,11 @@
-//! Alla tabeller som symbolavkodaren anpassar medan en bild läses. Fälten
-//! heter som i standarden utan ändelsen Cdf: YModeCdf är `y_mode`,
-//! PaletteSize2YColorCdf är `palette_size_2_y_color`. Varje innersta tabell
-//! ligger som symbolavkodaren vill ha den, se `Cdf`.
+//! All tables that the symbol decoder adapts while a picture is read. The fields
+//! are named as in the standard without the ending Cdf: YModeCdf is `y_mode`,
+//! PaletteSize2YColorCdf is `palette_size_2_y_color`. Each innermost table
+//! is laid out as the symbol decoder wants it, see `Cdf`.
 use super::symbol::Cdf;
 use super::tables as t;
 
-/// Tabellerna ur standardens form, `S`.
+/// The tables from the standard's form, `S`.
 trait FromSpec<S> {
     fn of(spec: &S) -> Self;
 }
@@ -40,7 +40,7 @@ impl<T: Leaves, const N: usize> Leaves for [T; N] {
     }
 }
 
-/// Vilken uppsättning av koefficienttabellerna som gäller (init_coeff_cdfs).
+/// Which set of the coefficient tables applies (init_coeff_cdfs).
 fn coeff_set(base_q_idx: i32) -> usize {
     match base_q_idx {
         ..=20 => 0,
@@ -62,7 +62,7 @@ macro_rules! cdfs {
         }
 
         impl Cdfs {
-            /// init_non_coeff_cdfs och init_coeff_cdfs: standardens utgångsvärden.
+            /// init_non_coeff_cdfs and init_coeff_cdfs: the initial values of the standard.
             pub fn new(base_q_idx: i32) -> Box<Cdfs> {
                 let set = coeff_set(base_q_idx);
                 Box::new(Cdfs {
@@ -71,7 +71,7 @@ macro_rules! cdfs {
                 })
             }
 
-            /// Nollar räknaren i varje tabell, som load_cdfs gör.
+            /// Resets the counter in every table, as load_cdfs does.
             pub fn clear_counters(&mut self) {
                 $(self.$name.clear_counters();)*
                 $(self.$cname.clear_counters();)*
@@ -82,9 +82,9 @@ macro_rules! cdfs {
 
 cdfs! {
     övriga {
-        // Används bara i bilder utan förutsägelse från andra bilder, och de
-        // börjar alltid från utgångsvärdena. Därför kan den ligga här, fast
-        // standarden återställer den för varje ruta.
+        // Used only in pictures without prediction from other pictures, and they
+        // always begin from the initial values. So it can be here, although the
+        // standard resets it for every tile.
         intra_frame_y_mode: [[Cdf<13, 16>; 5]; 5] = t::DEFAULT_INTRA_FRAME_Y_MODE_CDF,
         y_mode: [Cdf<13, 16>; 4] = t::DEFAULT_Y_MODE_CDF,
         uv_mode_cfl_not_allowed: [Cdf<13, 16>; 13] = t::DEFAULT_UV_MODE_CFL_NOT_ALLOWED_CDF,
@@ -119,8 +119,8 @@ cdfs! {
         comp_ref: [[Cdf<2, 2>; 3]; 3] = t::DEFAULT_COMP_REF_CDF,
         comp_bwd_ref: [[Cdf<2, 2>; 2]; 3] = t::DEFAULT_COMP_BWD_REF_CDF,
         single_ref: [[Cdf<2, 2>; 6]; 3] = t::DEFAULT_SINGLE_REF_CDF,
-        // Rörelsevektorernas tabeller: först MvCtx, sedan (där standarden har
-        // det) komponenten.
+        // The motion vectors' tables: first MvCtx, then (where the standard has
+        // it) the component.
         mv_joint: [Cdf<4, 4>; 2] = [t::DEFAULT_MV_JOINT_CDF; 2],
         mv_class: [[Cdf<11, 16>; 2]; 2] = [t::DEFAULT_MV_CLASS_CDF; 2],
         mv_class0_bit: [[Cdf<2, 2>; 2]; 2] = [[t::DEFAULT_MV_CLASS0_BIT_CDF; 2]; 2],
@@ -190,7 +190,7 @@ cdfs! {
 }
 
 impl Cdfs {
-    /// Standardens utgångsvärden för den tabell som börjar om i varje ruta.
+    /// The standard's initial values for the table that starts over in every tile.
     pub fn reset_intra_frame_y_mode(&mut self) {
         self.intra_frame_y_mode = FromSpec::of(&t::DEFAULT_INTRA_FRAME_Y_MODE_CDF);
     }

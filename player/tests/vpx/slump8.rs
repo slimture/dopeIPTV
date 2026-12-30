@@ -1,14 +1,14 @@
-//! Samma sak som `slump`, för VP8. Huvudet är aritmetiskt kodat, så här
-//! finns också en liten kodare.
+//! The same thing as `slump`, for VP8. The header is arithmetically coded, so here there is also a
+//! small encoder.
 use crate::slump::{Random, against_libvpx};
 use dopeplayer::video::vp8::Decoder;
 
-/// Aritmetisk kodare: talet `low` i basen 256, med minnessiffror.
+/// Arithmetic encoder: the number `low` in base 256, with carry digits.
 struct Coder {
     out: Vec<u8>,
     low: u64,
     range: u64,
-    /// Bitar i `low` utöver de åtta som räknas med.
+    /// Bits in `low` beyond the eight that are counted.
     bits: u32,
 }
 
@@ -30,7 +30,7 @@ impl Coder {
             self.bits += 1;
             if self.bits == 8 {
                 self.bits = 0;
-                // Åtta bitar är klara, plus en minnessiffra.
+                // Eight bits are ready, plus a carry digit.
                 let ready = self.low >> 8;
                 if ready > 255 {
                     for byte in self.out.iter_mut().rev() {
@@ -62,7 +62,7 @@ impl Coder {
     }
 }
 
-/// Bilder med slumpat huvud, och slump som innehåll.
+/// Pictures with a random header, and random data as content.
 pub fn stream(seed: u64, frames: usize) -> Vec<Vec<u8>> {
     let r = &mut Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut size = (0, 0);
@@ -110,9 +110,8 @@ pub fn stream(seed: u64, frames: usize) -> Vec<Vec<u8>> {
         if !key {
             c.flag(!r.one_in(6));
         }
-        // Härifrån är allt slump: avkodaren läser det med sina egna
-        // sannolikheter, så byten av tabeller, lägen och vektorer kommer
-        // som de kommer.
+        // From here on everything is random: the decoder reads it with its own probabilities, so the changes
+        // of tables, modes and vectors come as they come.
         let blocks = size.0.div_ceil(16) * size.1.div_ceil(16);
         for _ in 0..2000 + blocks * 200 {
             c.flag(r.one_in(2));
@@ -136,10 +135,9 @@ pub fn stream(seed: u64, frames: usize) -> Vec<Vec<u8>> {
     out
 }
 
-// Överhoppade frön är av två slag, och inget av dem kommer från en riktig
-// kodare. 34, 164 och 1139 har koefficienter som inte ryms i sexton bitar.
-// De andra är version 3, där libvpx låter bli att skriva färgen när den
-// avrundade vektorn hamnar strax utanför kanten.
+// Skipped seeds are of two kinds, and neither comes from a real encoder. 34, 164 and 1139 have
+// coefficients that do not fit in sixteen bits. The others are version 3, where libvpx refrains from
+// writing the chroma when the rounded vector ends up just outside the edge.
 #[test]
 fn slumpade_vp8_blir_som_libvpx() {
     against_libvpx::<Decoder>(b"VP80", |seed| stream(seed, 12), 1..200, &[6, 34, 74, 96, 134, 164, 166], 0x3d1e9f6c95c5b004);

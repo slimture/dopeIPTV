@@ -1,5 +1,5 @@
-//! Väntan med händelser, som är det enda i Windows som kan vänta på både en
-//! förbindelse och något annat.
+//! Waiting with events, which is the only thing in Windows that can wait for both a connection and
+//! something else.
 use super::{For, Other};
 use std::ffi::{c_int, c_long, c_void};
 use std::io::Error;
@@ -21,7 +21,7 @@ unsafe extern "system" {
     fn WSAGetLastError() -> c_int;
 }
 
-/// En `fd_set` med plats för en.
+/// An `fd_set` with room for one.
 #[repr(C)]
 struct Set {
     count: u32,
@@ -39,7 +39,7 @@ const WRITE: c_long = 2;
 const CONNECT: c_long = 16;
 const CLOSE: c_long = 32;
 const FAILED: u32 = u32::MAX;
-/// Händelserna sägs bara till en gång, så vi ser efter själva ibland också.
+/// The events are signaled only once, so we also check ourselves now and then.
 const LONGEST: u128 = 100;
 
 pub type Source<'a> = BorrowedSocket<'a>;
@@ -51,7 +51,7 @@ pub fn source(of: &impl AsSocket) -> Source<'_> {
 pub struct Signal(OwnedHandle);
 
 fn event(manual: bool) -> std::io::Result<OwnedHandle> {
-    // SAFETY: en ny händelse, som ägs härifrån.
+    // SAFETY: a new event, which is owned from here.
     unsafe {
         let handle = CreateEventW(null(), manual.into(), 0, null());
         if handle.is_null() { Err(Error::last_os_error()) } else { Ok(OwnedHandle::from_raw_handle(handle)) }
@@ -59,39 +59,39 @@ fn event(manual: bool) -> std::io::Result<OwnedHandle> {
 }
 
 impl Signal {
-    /// Går aldrig tillbaka: den som väntar efteråt väcks också.
+    /// Never goes back: anyone who waits afterwards is woken too.
     pub fn new() -> std::io::Result<Self> {
         event(true).map(Self)
     }
 
     pub fn set(&self) {
-        // SAFETY: händelsen är öppen.
+        // SAFETY: the event is open.
         unsafe { SetEvent(self.0.as_raw_handle()) };
     }
 }
 
-/// Är förbindelsen redo just nu?
+/// Is the connection ready right now?
 fn ready(socket: usize, what: For) -> std::io::Result<bool> {
     let set = || Set { count: 1, socket };
     let (mut one, mut failed, now) = (set(), set(), Time { seconds: 0, micros: 0 });
-    // En uppkoppling som inte gick syns bara bland de misslyckade.
-    // SAFETY: pekarna gäller under anropet, och varje lista rymmer den enda.
+    // A connect that failed only shows up among the failed ones.
+    // SAFETY: the pointers are valid during the call, and each list has room for the only one.
     let count = unsafe {
         match what {
             For::Reading => select(0, &mut one, null_mut(), null_mut(), &now),
             For::Writing => select(0, null_mut(), &mut one, &mut failed, &now),
         }
     };
-    // SAFETY: läser bara trådens senaste fel.
+    // SAFETY: only reads the latest error of the thread.
     if count < 0 { Err(Error::from_raw_os_error(unsafe { WSAGetLastError() })) } else { Ok(count > 0) }
 }
 
-/// Släpper händelsen, så att inget når den när den är stängd.
+/// Releases the event, so that nothing reaches it when it is closed.
 struct Selected(usize);
 
 impl Drop for Selected {
     fn drop(&mut self) {
-        // SAFETY: förbindelsen är lånad så länge och alltså öppen.
+        // SAFETY: the connection is borrowed for that long and therefore open.
         unsafe { WSAEventSelect(self.0, null_mut(), 0) };
     }
 }
@@ -105,10 +105,10 @@ fn any_ready(sockets: &[Selected], what: For) -> std::io::Result<bool> {
     Ok(false)
 }
 
-/// Väntar på `other` eller `stop`. Sant om det var `other`. Kan också komma
-/// tillbaka utan att något har hänt.
+/// Waits for `other` or `stop`. True if it was `other`. Can also return without anything having
+/// happened.
 pub fn wait(stop: &Signal, other: Option<Other>, left: Option<Duration>) -> std::io::Result<bool> {
-    // Uppåt, annars snurrar vi den sista millisekunden.
+    // Upwards, otherwise we spin during the last millisecond.
     let mut ms = left.map_or(u128::MAX, |left| left.as_micros().div_ceil(1000));
     let mut handles = [stop.0.as_raw_handle(), null_mut()];
     let own;
@@ -126,14 +126,14 @@ pub fn wait(stop: &Signal, other: Option<Other>, left: Option<Duration>) -> std:
             let events = if what == For::Reading { READ | CLOSE } else { WRITE | CONNECT };
             for socket in sockets {
                 let socket = socket.as_raw_socket() as usize;
-                // SAFETY: båda är öppna, och `Selected` skiljer dem åt igen.
+                // SAFETY: both are open, and `Selected` separates them again.
                 if unsafe { WSAEventSelect(socket, handles[1], events) } != 0 {
-                    // SAFETY: som ovan.
+                    // SAFETY: as above.
                     return Err(Error::from_raw_os_error(unsafe { WSAGetLastError() }));
                 }
                 selected.push(Selected(socket));
             }
-            // Efteråt, så att inget kan hända däremellan utan att synas.
+            // Afterwards, so that nothing can happen in between without being seen.
             if any_ready(&selected, what)? {
                 return Ok(true);
             }
@@ -142,7 +142,7 @@ pub fn wait(stop: &Signal, other: Option<Other>, left: Option<Duration>) -> std:
             2
         }
     };
-    // SAFETY: händelserna är öppna under hela väntan.
+    // SAFETY: the events are open during the whole wait.
     let result = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, ms.min(1 << 30) as u32) };
     match (result, ready_for) {
         (FAILED, _) => Err(Error::last_os_error()),

@@ -1,19 +1,19 @@
-//! Figurer av musiken, när det inte finns någon bild: räknar ljudet som hörs om till
-//! staplar, kurvor eller en liten bild, som `gl` sedan ritar i en färg.
+//! Figures of the music, when there is no picture: turns the sound being heard into
+//! bars, curves or a small picture, which `gl` then draws in one color.
 use crate::text::Rgba;
 use std::f32::consts::PI;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Staplar, från bas till diskant.
+    /// Bars, from bass to treble.
     Bars,
-    /// Samma sak som en sammanhängande kurva.
+    /// The same thing as a continuous curve.
     Freqs,
-    /// Ljudvågen.
+    /// The sound wave.
     Wave,
-    /// Styrkan i varje ton över tiden, med det nyaste till höger.
+    /// The strength of each tone over time, with the newest on the right.
     Spectrum,
-    /// Vänster mot höger: mono blir ett streck rakt upp.
+    /// Left against right: mono is a line straight up.
     Scope,
 }
 
@@ -29,7 +29,7 @@ impl Kind {
         })
     }
 
-    /// Var figuren ligger på ytan: luft runt om, och ringen är rund.
+    /// Where the figure sits on the surface: space around it, and the ring is round.
     pub fn area(self, width: i32, height: i32) -> [i32; 4] {
         let (w, h) = match self {
             Self::Spectrum => (width, height),
@@ -40,27 +40,27 @@ impl Kind {
     }
 }
 
-/// Hur en punkt lyser, för både OpenGL och Metal. `shape` är från `Figure::shape`.
+/// How a pixel is lit, for both OpenGL and Metal. `shape` is from `Figure::shape`.
 pub const SHADER: &str = "
-// En punkt i staplar och kurvor, med nederkant och överkant i kolumnen.
+// A pixel in bars and curves, with the bottom and top edge in the column.
 vec3 figure_column(vec3 accent, vec2 at, vec3 shape, float low, float high) {
     float up = 1.0 - at.y;
-    // Kanterna uppe och nere är mjuka, en punkt breda.
+    // The edges at the top and bottom are soft, one pixel wide.
     float lit = clamp((high - up) / shape.z + 0.5, 0.0, 1.0) * clamp((up - low) / shape.z + 0.5, 0.0, 1.0);
     float across = fract(at.x * shape.y);
     if (shape.x < 0.5) lit *= step(0.12, across) * step(across, 0.88) * step(0.0005, high);
     return accent * lit * (0.55 + 0.45 * up);
 }
 
-// En punkt i en bild. Det starkaste går mot vitt.
+// A pixel in a picture. The strongest goes toward white.
 vec3 figure_dot(vec3 accent, float lit) {
     return mix(accent * lit, vec3(1.0), 0.6 * lit * lit * lit);
 }
 ";
 
-/// Så ofta i sekunden är en ny lagom.
+/// How many new ones per second is about right.
 pub const PER_SECOND: f64 = 30.0;
-/// Så många ljud behövs varje gång.
+/// How many samples are needed each time.
 pub const WINDOW: usize = 2048;
 
 const BARS: usize = 48;
@@ -68,23 +68,23 @@ const COLUMNS: usize = 512;
 const HISTORY: usize = 256;
 const TONES: usize = 192;
 const SCOPE: usize = 192;
-/// Från och till vilken ton, i Hz.
+/// The tone range, from and to, in Hz.
 const LOWEST: f32 = 40.0;
 const HIGHEST: f32 = 16_000.0;
-/// Så svagt är tomt, i dB. Musik är svagare ju högre ton, och det jämnas ut lite.
+/// This weak is empty, in dB. Music gets weaker the higher the tone, and that is evened out a little.
 const FLOOR: f32 = -66.0;
 const TILT: f32 = 3.0;
-/// Så fort sjunker en stapel, i delar av höjden per sekund.
+/// How fast a bar falls, in fractions of the height per second.
 const FALL: f32 = 1.4;
 
-/// Det som ska ritas.
+/// What is to be drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figure {
     pub kind: Kind,
     pub width: usize,
     pub height: usize,
-    /// Kolumner: två rader om två byte, nederkant och överkant från 0 till 65535.
-    /// Bilder: en byte per punkt, översta raden först.
+    /// Columns: two rows of two bytes, bottom and top edge from 0 to 65535.
+    /// Pictures: one byte per pixel, top row first.
     pub data: Vec<u8>,
     pub color: Rgba,
 }
@@ -94,7 +94,7 @@ impl Figure {
         matches!(self.kind, Kind::Bars | Kind::Freqs | Kind::Wave)
     }
 
-    /// Sort, antal kolumner och hur hög en punkt är på en yta med höjden `height`.
+    /// Kind, number of columns and how tall a pixel is on a surface of height `height`.
     pub fn shape(&self, height: i32) -> [f32; 3] {
         let sort = match self.kind {
             Kind::Bars => 0.0,
@@ -104,7 +104,7 @@ impl Figure {
         [sort, self.width as f32, 1.0 / height as f32]
     }
 
-    /// Nederkant och överkant i en kolumn, från 0 till 1.
+    /// Bottom and top edge of a column, from 0 to 1.
     pub fn column(&self, n: usize) -> (f32, f32) {
         let at = |row: usize| {
             let from = (row * self.width + n) * 2;
@@ -117,11 +117,11 @@ impl Figure {
 pub struct Figures {
     kind: Kind,
     color: Rgba,
-    /// Tiden för den senaste, i sekunder.
+    /// The time of the latest one, in seconds.
     time: Option<f64>,
     levels: Vec<f32>,
     dots: Vec<f32>,
-    /// Så mycket tid har gått utan en egen kolumn i historiken.
+    /// How much time has passed without a column of its own in the history.
     owed: f64,
 }
 
@@ -138,10 +138,10 @@ impl Figures {
         self.color = color;
     }
 
-    /// `heard` är de `WINDOW` senaste ljuden vid `time`, i sekunder.
+    /// `heard` is the `WINDOW` latest samples at `time`, in seconds.
     pub fn next(&mut self, heard: &[[f32; 2]], rate: u32, time: f64) -> Figure {
         let passed = self.time.replace(time).map_or(1.0 / PER_SECOND, |last| time - last);
-        // Ett hopp i strömmen är inte tid som har gått.
+        // A jump in the stream is not time that has passed.
         let passed = if (0.0..1.0).contains(&passed) { passed } else { 1.0 / PER_SECOND };
         let (width, height, data) = match self.kind {
             Kind::Bars | Kind::Freqs => {
@@ -174,7 +174,7 @@ impl Figures {
                 self.dots.iter_mut().for_each(|d| *d *= fade);
                 let new = ((passed * f64::from(rate)) as usize).min(heard.len());
                 for [left, right] in &heard[heard.len() - new..] {
-                    // Ett kvarts varv, så att mitten blir rakt upp.
+                    // An eighth of a turn, so that the center is straight up.
                     let place = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) / 2.0 * (SCOPE - 1) as f32) as usize;
                     let (x, y) = (place((right - left) * 0.707), place(-(left + right) * 0.707));
                     let dot = &mut self.dots[y * SCOPE + x];
@@ -196,8 +196,8 @@ fn columns(all: impl Iterator<Item = (f32, f32)> + Clone) -> Vec<u8> {
     all.clone().map(|c| c.0).chain(all.map(|c| c.1)).flat_map(two).collect()
 }
 
-/// Lägsta och högsta i varje kolumn. Börjar där vågen går uppåt genom noll, så att
-/// en jämn ton står still.
+/// Lowest and highest in each column. Starts where the wave rises through zero, so that
+/// a steady tone stands still.
 fn wave(heard: &[[f32; 2]]) -> Vec<(f32, f32)> {
     let both: Vec<f32> = heard.iter().map(|[l, r]| (l + r) / 2.0).collect();
     let shown = both.len() / 2;
@@ -205,7 +205,7 @@ fn wave(heard: &[[f32; 2]]) -> Vec<(f32, f32)> {
     let place = |v: f32| (v.clamp(-1.0, 1.0) + 1.0) / 2.0;
     (0..COLUMNS)
         .map(|n| {
-            // Den första i nästa kolumn också, så att strecket hänger ihop.
+            // The first one of the next column too, so that the line is connected.
             let (a, b) = (start + n * shown / COLUMNS, start + (n + 1) * shown / COLUMNS);
             let part = &both[a.min(both.len() - 1)..=b.min(both.len() - 1)];
             let (low, high) = part.iter().fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
@@ -214,7 +214,7 @@ fn wave(heard: &[[f32; 2]]) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Styrkan från 0 till 1 i så många band med lika många toner i varje.
+/// The strength from 0 to 1 in this many bands with equally many tones in each.
 fn tones(heard: &[[f32; 2]], rate: u32, count: usize) -> Vec<f32> {
     let size = WINDOW;
     let mut wave = vec![[0.0f32; 2]; size];
@@ -223,7 +223,7 @@ fn tones(heard: &[[f32; 2]], rate: u32, count: usize) -> Vec<f32> {
         to[0] = (l + r) / 2.0 * (0.5 - 0.5 * (2.0 * PI * n as f32 / size as f32).cos());
     }
     fourier(&mut wave);
-    // En ren ton på full styrka blir 1.
+    // A pure tone at full strength is 1.
     let power: Vec<f32> = wave[..size / 2].iter().map(|[a, b]| (a * a + b * b) * (4.0 / size as f32).powi(2)).collect();
     let wide = rate as f32 / size as f32;
     let top = HIGHEST.min(rate as f32 * 0.45);
@@ -235,7 +235,7 @@ fn tones(heard: &[[f32; 2]], rate: u32, count: usize) -> Vec<f32> {
             let strongest = if a < b {
                 power[a.min(power.len() - 1)..b.min(power.len())].iter().fold(0.0f32, |m, p| m.max(*p))
             } else {
-                // Smalare än en punkt i basen: mellan de två intill.
+                // Narrower than one point in the bass: between the two adjacent ones.
                 let part = from.fract();
                 power[(from as usize).min(power.len() - 1)] * (1.0 - part) + power[(from as usize + 1).min(power.len() - 1)] * part
             };
@@ -246,7 +246,7 @@ fn tones(heard: &[[f32; 2]], rate: u32, count: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Cooley och Tukeys snabba transform på plats, för en tvåpotens.
+/// The Cooley–Tukey fast transform in place, for a power of two.
 fn fourier(wave: &mut [[f32; 2]]) {
     let size = wave.len();
     let bits = size.trailing_zeros();
@@ -304,7 +304,7 @@ mod tests {
                 let figure = Figures::new(rate_kind, [255; 4]).next(&tone(hz, 1.0, 1.0, 0), RATE, 0.0);
                 let most = (0..figure.width).max_by(|&a, &b| figure.column(a).1.total_cmp(&figure.column(b).1)).unwrap();
                 let place = (hz / LOWEST).ln() / (HIGHEST / LOWEST).ln() * figure.width as f32;
-                // I basen är en punkt i transformen flera kolumner bred.
+                // In the bass one point of the transform is several columns wide.
                 let near = 1.0 + (1.0 + 24.0 / hz).ln() / (HIGHEST / LOWEST).ln() * figure.width as f32;
                 assert!((most as f32 + 0.5 - place).abs() <= near, "{hz} Hz hamnar i {most}, borde {place}");
             }
@@ -353,7 +353,7 @@ mod tests {
         let bright: Vec<usize> = (0..HISTORY).filter(|x| last.data[row * HISTORY + x] > 200).collect();
         assert_eq!(bright, [HISTORY - 31], "en sekund är trettio kolumner");
         assert!(row > 40 && row < 110, "1000 Hz ligger nära mitten: {row}");
-        // Ljus runt mitten: mono rakt upp, bara vänster snett.
+        // Light around the center: mono straight up, left only at a slant.
         let place = |left, right| {
             let f = Figures::new(Kind::Scope, [255; 4]).next(&tone(1000.0, left, right, 0), RATE, 0.0);
             let lit = (0..SCOPE * SCOPE).filter(|&n| f.data[n] > 0).map(|n| (n % SCOPE, n / SCOPE));

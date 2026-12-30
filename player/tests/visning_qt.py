@@ -1,8 +1,8 @@
-"""Visningen på egen tråd i riktiga Qt-fönster, i X11 och Wayland. Körs för hand:
+"""Showing on a thread of its own in real Qt windows, in X11 and Wayland. Run by hand:
 
     DOPEPLAYER_LIB=.../libdopeplayer.so QT_QPA_PLATFORM=xcb|wayland python3 tests/visning_qt.py FILM
 
-Filmen ska vara minst tio sekunder. Skriver hur jämnt den gick i varje läge.
+The film must be at least ten seconds. Prints how evenly it ran in each mode.
 """
 import os
 import sys
@@ -60,7 +60,7 @@ def pump(seconds):
 
 
 def busy(seconds):
-    """Python arbetar hela tiden och släpper bara låset när det måste."""
+    """Python works all the time and only releases the lock when it has to."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         app.processEvents()
@@ -77,7 +77,7 @@ def step(what, wait=pump):
     wait(1)
     n = show.numbers
     color = ""
-    if not wayland:  # Där får inget program läsa skärmen.
+    if not wayland:  # No program may read the screen there.
         picture = app.primaryScreen().grabWindow(int(shown_in.winId())).toImage()
         color = picture.pixelColor(picture.width() // 2, picture.height() // 2).name()
     print(f"{what}: {(n.shown - before) / (time.monotonic() - begun):.1f} bilder/s, längst {n.longest_ms:.0f} ms, "

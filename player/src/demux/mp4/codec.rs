@@ -1,19 +1,19 @@
-//! Vad ett spår innehåller: `stsd` med sina beskrivningar. Beskrivningen till
-//! avkodaren görs om till samma form som den har i Matroska.
+//! What a track contains: `stsd` with its descriptions. The description for the decoder is converted
+//! to the same form as it has in Matroska.
 use super::boxes::{Boxes, Fields, Kind, find};
 use super::crypt::Guard;
 use crate::demux::keys::Keys;
 use crate::demux::{AudioInfo, Codec, ColourInfo, Track, VideoInfo};
 
-/// Det som bara läsaren behöver veta.
+/// What only the reader needs to know.
 #[derive(Default)]
 pub struct Notes {
-    /// Låst utan att vi har nyckeln.
+    /// Encrypted without us having the key.
     pub encrypted: bool,
     pub guard: Option<Guard>,
-    /// Bytes per prov, för ljud utan packning.
+    /// Bytes per sample, for uncompressed audio.
     pub raw: Option<u32>,
-    /// Åtta bitar med tecken.
+    /// Eight bits, signed.
     pub signed: bool,
 }
 
@@ -25,7 +25,7 @@ pub enum Medium {
     Other,
 }
 
-/// Lådorna i en beskrivning. QuickTime lägger en del i `wave`.
+/// The boxes in a description. QuickTime puts some of them in `wave`.
 struct Inside<'a>(&'a [u8]);
 
 impl<'a> Inside<'a> {
@@ -34,12 +34,12 @@ impl<'a> Inside<'a> {
     }
 }
 
-/// Så många beskrivningar finns det. Fler än så här många är en trasig fil.
+/// There are this many descriptions. More than this many means a broken file.
 pub fn count(stsd: &[u8]) -> usize {
     Fields::full(stsd).map_or(0, |(_, _, f)| Boxes(f.0.get(4..).unwrap_or(&[])).take(256).count())
 }
 
-/// Läser en av beskrivningarna.
+/// Reads one of the descriptions.
 pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize), timescale: u32, (keys, going): (&Keys, bool)) -> Option<Notes> {
     let (version, _, mut fields) = Fields::full(stsd)?;
     fields.u32()?;
@@ -57,7 +57,7 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
         Medium::Audio => {
             let (info, length, bytes) = sound(body, version == 0, timescale)?;
             let inside = Inside(body.get(length..).unwrap_or(&[]));
-            // Höga takter får inte plats i fältet, och står då i en egen låda.
+            // High rates do not fit in the field, and are then in a box of their own.
             let exact = inside.get(b"srat").and_then(Fields::full).and_then(|(_, _, mut f)| f.u32()).filter(|&r| r > 0);
             track.audio = Some(AudioInfo { rate: exact.unwrap_or(info.rate), ..info });
             notes.raw = bytes;
@@ -69,12 +69,12 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
         let sinf = inside.get(b"sinf");
         let original = sinf.and_then(|s| find(s, b"frma")).and_then(|f| f.first_chunk());
         notes.guard = sinf.and_then(Guard::new).filter(|g| going || g.can_open(keys));
-        // Ljud utan packning delas upp på ett annat sätt.
+        // Uncompressed audio is split up in another way.
         notes.encrypted = notes.guard.is_none() || notes.raw.is_some();
         locked = notes.encrypted.then_some(kind);
         kind = original.copied().unwrap_or(kind);
     }
-    // Till exempel "avc1". Tecken utanför ASCII finns bara i gamla QuickTime.
+    // For example "avc1". Characters outside ASCII only occur in old QuickTime.
     let letters = |kind: [u8; 4]| kind.map(char::from).iter().collect::<String>();
     track.codec_id = locked.map_or(String::new(), |outer| letters(outer) + "/") + &letters(kind);
     if notes.encrypted {
@@ -86,7 +86,7 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
             b"avc1" | b"avc2" | b"avc3" | b"avc4" | b"dva1" | b"dvav" => (Codec::H264, copy(b"avcC")),
             b"hvc1" | b"hev1" | b"hvc2" | b"hev2" | b"dvh1" | b"dvhe" => (Codec::Hevc, copy(b"hvcC")),
             b"av01" | b"dav1" => (Codec::Av1, copy(b"av1C")),
-            // `vpcC` upprepar det som står i bilden, utom färgerna: se `Track::colour`.
+            // `vpcC` repeats what is in the picture, except the colors: see `Track::colour`.
             b"vp08" => (Codec::Vp8, Vec::new()),
             b"vp09" => (Codec::Vp9, Vec::new()),
             b"jpeg" | b"mjpa" | b"AVDJ" | b"dmb1" => (Codec::Mjpeg, Vec::new()),
@@ -94,7 +94,7 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
             b"m1v " | b"m1v1" | b"mpg1" | b"mp1v" | b"m2v1" | b"mpg2" | b"mp2v" | b"mpeg" | b"MPEG" => {
                 (Codec::Mpeg2Video, Vec::new())
             }
-            // Kameror med MPEG-2: HDV, XDCAM och IMX.
+            // Cameras with MPEG-2: HDV, XDCAM and IMX.
             [b'h', b'd', b'v', b'1'..=b'9' | b'a'..=b'c'] | [b'x', b'd', b'v' | b'5', _] | [b'm', b'x', b'3' | b'4' | b'5', b'n' | b'p'] => {
                 (Codec::Mpeg2Video, Vec::new())
             }
@@ -103,11 +103,11 @@ pub fn describe(track: &mut Track, medium: Medium, (stsd, which): (&[u8], usize)
         Medium::Audio => audio(track, &kind, &inside, body, &mut notes),
         Medium::Text => (track.codec, track.private) = match &kind {
             b"tx3g" => {
-                // Flaggan säger att alla rutor alltid ska synas.
+                // The flag says that all subtitles must always be shown.
                 track.forced = body.first().is_some_and(|b| b & 0x80 != 0);
                 (Codec::Tx3g, body.to_vec())
             }
-            // QuickTimes egna texter börjar likadant, men beskrivs på ett annat sätt.
+            // QuickTime's own texts start the same way, but are described in another way.
             b"text" => (Codec::Tx3g, Vec::new()),
             b"wvtt" => (Codec::WebVtt, copy(b"vttC")),
             b"stpp" => (Codec::Ttml, Vec::new()),
@@ -140,7 +140,7 @@ fn video(body: &[u8], inside: &Inside) -> Option<VideoInfo> {
     (width > 0 && height > 0).then_some(VideoInfo { width, height, display })
 }
 
-/// Samma form med mindre tal, men inte mindre än bilden om det går.
+/// The same shape with smaller numbers, but not smaller than the picture if possible.
 pub fn shorten(width: u64, height: u64) -> Option<(u32, u32)> {
     let (mut a, mut b) = (width, height);
     while b > 0 {
@@ -150,7 +150,7 @@ pub fn shorten(width: u64, height: u64) -> Option<(u32, u32)> {
     Some((u32::try_from(width / a).ok()?, u32::try_from(height / a).ok()?))
 }
 
-/// Formatet, hur lång beskrivningen är före lådorna, och bytes per prov.
+/// The format, how long the description is before the boxes, and bytes per sample.
 fn sound(body: &[u8], quicktime: bool, timescale: u32) -> Option<(AudioInfo, usize, Option<u32>)> {
     let mut fields = Fields(body);
     let version = fields.u16()?;
@@ -177,7 +177,7 @@ fn sound(body: &[u8], quicktime: bool, timescale: u32) -> Option<(AudioInfo, usi
         length += 36;
     }
     if rate == 0 {
-        // Takter över 65535 får inte plats, men spårets klocka är densamma.
+        // Rates above 65535 do not fit, but the clock of the track is the same.
         rate = timescale;
     }
     let frame = frame.filter(|&f| (1..=1 << 12).contains(&f));
@@ -189,7 +189,7 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
     let info = track.audio.get_or_insert(AudioInfo { rate: 0, channels: 0, bits: 0 });
     let frame = notes.raw.take();
     let said = info.bits;
-    // Fältet i `lpcm` säger det själv, och `raw ` är alltid utan.
+    // The field in `lpcm` says so itself, and `raw ` is always unsigned.
     let signed = match kind {
         b"raw " | b"NONE" => false,
         b"lpcm" => Fields(body.get(44..).unwrap_or(&[])).u32().unwrap_or(0) & 4 != 0,
@@ -198,11 +198,11 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
     let mut pcm = |bits: u32, big_endian: bool, float: bool| {
         info.bits = bits;
         notes.signed = bits == 8 && signed;
-        // En del gamla filer säger en byte per prov i `stsz`, vad det än är.
+        // Some old files state one byte per sample in `stsz`, whatever it is.
         notes.raw = Some(frame.unwrap_or(info.channels * bits.div_ceil(8))).filter(|&b| (1..=1 << 12).contains(&b));
         (Codec::Pcm { big_endian, float }, info.to_bytes())
     };
-    // `enda` säger att bytes ligger i omvänd ordning.
+    // `enda` says that the bytes are in reverse order.
     let little = inside.get(b"enda").and_then(|e| e.get(1)) == Some(&1);
     let (codec, private) = match kind {
         b"mp4a" => stream(inside.get(b"esds")).unwrap_or((Codec::Aac, Vec::new())),
@@ -223,9 +223,9 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
             let blocks = inside.get(b"dfLa").and_then(|d| d.get(4..)).unwrap_or(&[]);
             (Codec::Flac, [b"fLaC", blocks].concat())
         }
-        // Fyra byte version, och sedan samma som i Matroska.
+        // Four bytes of version, and then the same as in Matroska.
         b"alac" => (Codec::Alac, inside.get(b"alac").and_then(|a| a.get(4..)).unwrap_or(&[]).to_vec()),
-        // Åtta bitar är med tecken här, och utan i `raw `.
+        // Eight bits are signed here, and unsigned in `raw `.
         b"twos" => pcm(said.max(8), true, false),
         b"sowt" => pcm(said.max(8), false, false),
         b"raw " | b"NONE" => pcm(said.max(8), said > 8, false),
@@ -248,8 +248,8 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
     };
     (track.codec, track.private) = (codec, private);
     if codec == Codec::Aac && let Some((rate, channels)) = aac(&track.private) {
-        // Takten kan stå dubblad för HE-AAC. Annars gäller avkodarens uppgift,
-        // för filens får inte alltid plats, och kanalerna står ofta som två.
+        // The rate can be stated doubled for HE-AAC. Otherwise the decoder's figure applies, because that of
+        // the file does not always fit, and the channels are often stated as two.
         if info.rate != rate && Some(info.rate) != rate.checked_mul(2) {
             info.rate = rate;
         }
@@ -257,7 +257,7 @@ fn audio(track: &mut Track, kind: &Kind, inside: &Inside, body: &[u8], notes: &m
     }
 }
 
-/// Takt och kanaler i AudioSpecificConfig (ISO 14496-3, 1.6.2.1).
+/// Rate and channels in AudioSpecificConfig (ISO 14496-3, 1.6.2.1).
 fn aac(private: &[u8]) -> Option<(u32, Option<u32>)> {
     if private.len() < 2 {
         return None;
@@ -294,7 +294,7 @@ fn rate(bits: &mut impl FnMut(u32) -> u32) -> Option<u32> {
     }
 }
 
-/// `esds` (ISO 14496-1 och 14496-14): vad `mp4a`, `mp4v` och `mp4s` egentligen är.
+/// `esds` (ISO 14496-1 and 14496-14): what `mp4a`, `mp4v` and `mp4s` really are.
 fn stream(esds: Option<&[u8]>) -> Option<(Codec, Vec<u8>)> {
     let (_, _, mut fields) = Fields::full(esds?)?;
     let (mut tag, mut data) = descriptor(&mut fields)?;
@@ -322,7 +322,7 @@ fn stream(esds: Option<&[u8]>) -> Option<(Codec, Vec<u8>)> {
     let codec = match kind {
         0x20 => Codec::Mpeg4,
         0x60..=0x65 | 0x6a => Codec::Mpeg2Video,
-        // Lager 1 till 3 kan också beskrivas som en sorts AAC.
+        // Layers 1 to 3 can also be described as a kind of AAC.
         0x40 if mpeg_layers(&private) => Codec::MpegAudio,
         0x40 | 0x66..=0x68 => Codec::Aac,
         0x6c => Codec::Mjpeg,
@@ -342,7 +342,7 @@ fn mpeg_layers(private: &[u8]) -> bool {
     matches!(private, [a, b, ..] if a >> 3 == 31 && matches!((a & 7) << 3 | b >> 5, 0..=2))
 }
 
-/// Längden ligger i sju bitar i taget. Räcker den för långt gäller det som finns.
+/// The length is stored seven bits at a time. If it reaches too far, what is there counts.
 fn descriptor<'a>(fields: &mut Fields<'a>) -> Option<(u8, Fields<'a>)> {
     let tag = fields.u8()?;
     let mut length = 0;
@@ -357,8 +357,8 @@ fn descriptor<'a>(fields: &mut Fields<'a>) -> Option<(u8, Fields<'a>)> {
     Some((tag, Fields(data)))
 }
 
-/// Samma uppgifter som i Matroska, men där ligger de som i Ogg: med ett namn
-/// först och minsta byten först (RFC 7845, 5.1).
+/// The same data as in Matroska, but there it is stored as in Ogg: with a name first and the least
+/// significant byte first (RFC 7845, 5.1).
 fn opus(data: &[u8]) -> Option<Vec<u8>> {
     let mut f = Fields(data);
     f.u8()?;
@@ -375,7 +375,7 @@ fn opus(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Sexton färger i YCrCb blir samma text som i en `.idx`-fil.
+/// Sixteen colors in YCrCb become the same text as in an `.idx` file.
 fn vobsub(palette: &[u8]) -> Vec<u8> {
     let colors: Vec<String> = palette
         .chunks_exact(4)

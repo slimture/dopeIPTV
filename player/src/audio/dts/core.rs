@@ -1,11 +1,11 @@
-//! Kärnan i DTS (avsnitt 5), och de extra kanaler som är kodade likadant.
+//! The core in DTS (clause 5), and the extra channels that are coded the same way.
 use super::super::bits::{Bits, Codes};
 use super::tables::{self, Code};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 pub const BANDS: usize = 32;
-/// Så många tidigare prov ser förutsägelsen i varje band.
+/// The prediction in each band looks at this many earlier samples.
 const PAST: usize = 4;
 
 pub struct Books {
@@ -29,33 +29,33 @@ pub static BOOKS: LazyLock<Books> = LazyLock::new(|| {
     }
 });
 
-/// För kvantisering 1 till 10: den första av dess kodböcker, och hur många de är.
+/// For quantization 1 to 10: the first of its codebooks, and how many there are.
 const SAMPLE_BOOKS: [(usize, usize); 10] =
     [(0, 1), (1, 3), (4, 3), (7, 3), (10, 3), (13, 7), (20, 7), (27, 7), (34, 7), (41, 7)];
-/// För kvantisering 1 till 7: nivåer, och bitar för fyra prov i en enda kod.
+/// For quantization 1 to 7: levels, and bits for four samples in a single code.
 const BLOCKS: [(u32, u32); 7] = [(3, 7), (5, 10), (7, 12), (9, 13), (13, 15), (17, 17), (25, 19)];
 
 pub struct Header {
-    /// Block om 32 prov per kanal i ramen.
+    /// Blocks of 32 samples per channel in the frame.
     pub slots: usize,
-    /// Hela ramen med tillägg, i byte.
+    /// The whole frame with extensions, in bytes.
     pub size: usize,
     pub arrangement: u32,
     pub rate: u32,
     pub lossless: bool,
     dynamics: bool,
     pub crc: bool,
-    /// Vad tillägget är, om det finns något.
+    /// What the extension is, if there is one.
     pub extension: Option<u32>,
     pub checks: bool,
-    /// Baskanalens värden per underdel, gånger två.
+    /// The bass channel's values per subsubframe, times two.
     pub bass: usize,
     pub remembers: bool,
     pub exact: bool,
-    /// Vänster och höger, och bakre vänster och höger, sända som summa och skillnad.
+    /// Left and right, and back left and right, sent as sum and difference.
     pub front: bool,
     pub back: bool,
-    /// Så många decibel under fullt ligger talet (tabell 5-20).
+    /// Speech is this many decibels below full scale (table 5-20).
     pub dialogue: u8,
 }
 
@@ -90,7 +90,7 @@ impl Header {
         bits.skip(5);
         let (front, back) = (bits.flag(), bits.flag());
         let dialogue = match (version, bits.take(4) as u8) {
-            // Strömmen säger hur mycket det ska sänkas, och 31 är målet.
+            // The stream says how much it is to be lowered, and 31 is the target.
             (6, value) => 15 - value,
             (7, value) => 31 - value,
             _ => 31,
@@ -103,19 +103,19 @@ impl Header {
     }
 }
 
-/// Kanalen som ett band kopieras från. I kärnan och XCH är ett den första
-/// kanalen av alla, men i XXCH och X96 är två den första i gruppen. Det säger
-/// inte texten, men proven i FATE.
+/// The channel that a band is copied from. In the core and XCH, one is the first
+/// channel of all, but in XXCH and X96, two is the first in the group. The text does
+/// not say so, but the samples in FATE do.
 pub fn source(code: usize, offset: usize) -> Option<usize> {
     (code + offset.saturating_sub(1)).checked_sub(1).filter(|_| code > 0)
 }
 
-/// Hur en grupp kanaler är kodad.
+/// How a group of channels is coded.
 pub struct Set {
-    /// Band med ljud, och första bandet med färdiga vektorer.
+    /// Bands with audio, and the first band with predefined vectors.
     pub active: Vec<usize>,
     vectors: Vec<usize>,
-    /// Kanalen som höga band kopieras från, räknat från kärnans första.
+    /// The channel that high bands are copied from, counted from the core's first.
     source: Vec<Option<usize>>,
     transient: Vec<usize>,
     pub scales: Vec<usize>,
@@ -125,8 +125,8 @@ pub struct Set {
 }
 
 impl Set {
-    /// `before` är antalet kanaler i de tidigare grupperna, och `offset` säger
-    /// hur källorna räknas (se `source`).
+    /// `before` is the number of channels in the earlier groups, and `offset` says
+    /// how the sources are counted (see `source`).
     pub fn read(bits: &mut Bits, channels: usize, before: usize, offset: usize) -> Option<Self> {
         let list = |bits: &mut Bits, size: u32| -> Vec<usize> { (0..channels).map(|_| bits.take(size) as usize).collect() };
         let active: Vec<usize> = list(bits, 5).iter().map(|v| v + 2).collect();
@@ -160,7 +160,7 @@ impl Set {
     }
 }
 
-/// Banden i en kanal, med de fyra senaste tidpunkterna från förra ramen först.
+/// The bands in a channel, with the four latest time points from the previous frame first.
 pub struct Bands<const N: usize = BANDS> {
     data: Vec<f32>,
 }
@@ -170,7 +170,7 @@ impl<const N: usize> Bands<N> {
         Self { data: vec![0.0; PAST * N] }
     }
 
-    /// Gör plats för en ny ram.
+    /// Makes room for a new frame.
     pub fn next(&mut self, slots: usize, remembers: bool) {
         let kept = self.data.len() - PAST * N;
         self.data.copy_within(kept.., 0);
@@ -189,7 +189,7 @@ impl<const N: usize> Bands<N> {
         self.data[(PAST + slot) * N + band] = value;
     }
 
-    /// Lägger förutsägelsen till åtta tidpunkter.
+    /// Adds the prediction to eight time points.
     pub fn predict(&mut self, first: usize, band: usize, weights: [f32; PAST]) {
         for slot in first..first + 8 {
             let at = (PAST + slot) * N + band;
@@ -198,7 +198,7 @@ impl<const N: usize> Bands<N> {
         }
     }
 
-    /// Kopierar ett band från en annan kanal.
+    /// Copies a band from another channel.
     pub fn copy(&mut self, other: &Self, slots: Range<usize>, band: usize, scale: f32) {
         for slot in slots {
             self.set(slot, band, other.slot(slot)[band] * scale);
@@ -206,23 +206,24 @@ impl<const N: usize> Bands<N> {
     }
 }
 
-/// Baskanalens värden i en ram.
+/// The bass channel's values in a frame.
 #[derive(Default)]
 pub struct BassValues {
     pub list: Vec<f32>,
-    /// Räkna i heltal, som när det förlustfria kodades.
+    /// Compute in integers, as when the lossless part was encoded.
     pub whole: bool,
 }
 
-/// En underram: antalet underdelar om åtta tidpunkter, och när banden plötsligt blir starkare.
+/// A subframe: the number of subsubframes of eight time points, and when the bands suddenly become
+/// stronger.
 pub struct Part {
     pub parts: usize,
     pub transient: Vec<[usize; BANDS]>,
 }
 
-/// Avkodar en underram från tidpunkten `at`. `parts` är antalet underdelar om
-/// åtta tidpunkter. `bands` och `active` har även tidigare grupper, och den
-/// här slutar dem. Inget svar betyder att resten är trasig.
+/// Decodes a subframe from the time point `at`. `parts` is the number of subsubframes of
+/// eight time points. `bands` and `active` have earlier groups too, and this
+/// one ends them. No answer means that the rest is broken.
 fn subframe(
     bits: &mut Bits, header: &Header, set: &Set, active: &[usize], parts: usize, at: usize, bands: &mut [Bands],
     mut bass: Option<&mut BassValues>,
@@ -356,7 +357,7 @@ fn subframe(
     (!bits.overrun()).then_some(Part { parts, transient })
 }
 
-/// Styrkan i de band som är kopior av en annan kanal.
+/// The strength of the bands that are copies of another channel.
 pub fn joint<const N: usize>(bits: &mut Bits, source: &[Option<usize>], active: &[usize]) -> Option<Vec<[f32; N]>> {
     let books: Vec<u32> = source.iter().map(|s| if s.is_some() { bits.take(3) } else { 0 }).collect();
     let mut shared = vec![[0.0; N]; source.len()];
@@ -376,12 +377,12 @@ pub fn joint<const N: usize>(bits: &mut Bits, source: &[Option<usize>], active: 
     Some(shared)
 }
 
-/// Ett tal ur en av kodböckerna för prov.
+/// A number from one of the codebooks for samples.
 pub fn sample(bits: &mut Bits, kind: usize, book: usize) -> Option<i32> {
     Some((BOOKS.samples[SAMPLE_BOOKS[kind - 1].0 + book].take(bits)? as i8).into())
 }
 
-/// Åtta prov i ett band.
+/// Eight samples in a band.
 pub fn samples(bits: &mut Bits, kind: usize, select: [u8; 10], values: &mut [i32; 8]) -> Option<()> {
     let book = select.get(kind - 1).map_or(0, |&s| s.into());
     match SAMPLE_BOOKS.get(kind - 1) {
@@ -410,7 +411,7 @@ pub fn samples(bits: &mut Bits, kind: usize, select: [u8; 10], values: &mut [i32
     Some(())
 }
 
-/// Kärnan i en ram. Tilläggen följer samma indelning.
+/// The core of a frame. The extensions follow the same division.
 pub fn frame(
     bits: &mut Bits, header: &Header, set: &Set, subframes: usize, bands: &mut [Bands], bass: &mut BassValues,
 ) -> Option<Vec<Part>> {
@@ -428,7 +429,7 @@ pub fn frame(
     Some(parts)
 }
 
-/// Fler kanaler, med samma indelning som kärnan.
+/// More channels, with the same division as the core.
 pub fn extra(
     bits: &mut Bits, header: &Header, set: &Set, active: &[usize], parts: &[Part], bands: &mut [Bands],
 ) -> Option<Vec<Part>> {
@@ -442,7 +443,7 @@ pub fn extra(
     Some(list)
 }
 
-/// Ljudhuvudet i kärnan: antalet underramar och hur kanalerna är kodade.
+/// The audio header in the core: the number of subframes and how the channels are coded.
 pub fn set(bits: &mut Bits, header: &Header) -> Option<(usize, Set)> {
     let subframes = bits.take(4) as usize + 1;
     let channels = bits.take(3) as usize + 1;

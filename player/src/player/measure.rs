@@ -1,31 +1,31 @@
-//! Det som en ruta med uppgifter visar: mätt på det som hämtas och spelas.
+//! What a box with details shows: measured on what is fetched and played.
 use super::{Player, SECOND, State};
 use crate::protect::{Outcome, Systems};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Så mycket av strömmen räknas bithastigheten på, i dess egen tid.
+/// How much of the stream the bit rate is calculated over, in its own time.
 const SPAN: i64 = 4 * SECOND;
-/// Och så länge farten på nätet, i verklig tid.
+/// And how long the speed of the network, in real time.
 const RECENT: Duration = Duration::from_secs(2);
-/// Kortare än så är ingen fart att tala om.
+/// Shorter than this is no speed to speak of.
 const LEAST: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Info {
-    /// Så många sekunder efter sitt ljud visades den senaste bilden. Under noll
-    /// är före. En förskjutning som någon har bett om räknas inte.
+    /// How many seconds after its sound the latest picture was shown. Below zero is before. An offset
+    /// that someone has asked for does not count.
     pub sync: Option<f64>,
-    /// Bildens bitar per sekund, i det som nyss lästes.
+    /// The picture's bits per second, in what was just read.
     pub video_rate: Option<u64>,
-    /// Bytes per sekund från nätet just nu. Noll för filer.
+    /// Bytes per second from the network right now. Zero for files.
     pub received: u64,
-    /// Vad strömmen är inpackad i. En spellista går före det som finns i den.
+    /// What the stream is packed in. A playlist takes precedence over what is in it.
     pub container: Option<&'static str>,
-    /// Hur strömmen är låst, och hur det gick att få nyckeln från en licensserver.
+    /// How the stream is encrypted, and how it went to get the key from a license server.
     pub systems: Systems,
     pub license: Option<Outcome>,
-    /// Widevines nivå på enheten, "L1" eller "L3". Tom när det inte används.
+    /// Widevine's level on the device, "L1" or "L3". Empty when it is not used.
     pub level: String,
 }
 
@@ -33,9 +33,9 @@ pub struct Info {
 pub(super) struct Measured {
     video: VecDeque<(i64, usize)>,
     net: VecDeque<(Instant, usize)>,
-    /// Det förstas som kom, så att farten stämmer även i början.
+    /// When the first data came, so that the speed is right at the start too.
     begun: Option<Instant>,
-    /// Tiden som hördes, och när.
+    /// The time that was heard, and when.
     heard: Option<(f64, Instant)>,
     sync: Option<f64>,
     pub container: Option<&'static str>,
@@ -44,7 +44,7 @@ pub(super) struct Measured {
 impl Measured {
     pub fn video(&mut self, time: i64, bytes: usize) {
         self.video.push_back((time, bytes));
-        // Hoppar tiden är det en annan ström.
+        // If the time jumps it is a different stream.
         while self.video.front().is_some_and(|f| (time - f.0).abs() > SPAN) {
             self.video.pop_front();
         }
@@ -66,13 +66,13 @@ impl Measured {
         self.heard = Some((time, now));
     }
 
-    /// Någon har spolat, eller så är det paus.
+    /// Someone has seeked, or it is paused.
     pub fn restart(&mut self) {
         self.video.clear();
         self.silence();
     }
 
-    /// Det som hördes nyss säger inget om nästa bild.
+    /// What was heard just now says nothing about the next picture.
     pub fn silence(&mut self) {
         (self.heard, self.sync) = (None, None);
     }
@@ -84,7 +84,7 @@ impl Measured {
         if span < SECOND / 2 || count < 2 {
             return None;
         }
-        // Den sista bilden varar också en stund.
+        // The last picture also lasts a while.
         let bytes: u128 = self.video.iter().map(|v| v.1 as u128).sum();
         Some((bytes * 8 * SECOND as u128 * (count - 1) / (span as u128 * count)) as u64)
     }
@@ -98,7 +98,7 @@ impl Measured {
 }
 
 impl State {
-    /// En bild visas nu. Jämförs med ljudkortets eget besked, inte med klockan.
+    /// A picture is shown now. Compared with the audio device's own report, not with the clock.
     pub(super) fn compare(&mut self, now: Instant) {
         let sound = self.measured.heard.filter(|h| self.has_audio && !self.paused && now.saturating_duration_since(h.1) < Duration::from_secs(1));
         self.measured.sync = sound.zip(self.shown).map(|((heard, at), shown)| {
@@ -127,7 +127,7 @@ mod tests {
         let mut m = Measured::default();
         let start = Instant::now();
         assert_eq!((m.video_rate(), m.net_rate(start)), (None, 0));
-        // 25 bilder i sekunden på 10 000 bytes, i kodad ordning, är 2 Mbit/s.
+        // 25 pictures per second of 10,000 bytes, in coded order, is 2 Mbit/s.
         for n in 0..250i64 {
             m.video((n + [0, 2, -1, -1][n as usize % 4]) * 3600, 10_000);
         }

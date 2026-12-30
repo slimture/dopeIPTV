@@ -1,5 +1,5 @@
-//! Cosinustransform av typ IV för längder av 2, 3 och 5. Opus och Vorbis
-//! räknar tillbaka från frekvenser med den.
+//! Cosine transform of type IV for lengths made of 2, 3 and 5. Opus and Vorbis
+//! convert back from frequencies with it.
 use std::f64::consts::PI;
 
 type Pair = (f32, f32);
@@ -14,13 +14,13 @@ fn times(a: Pair, b: Pair) -> Pair {
 
 struct Step {
     radix: usize,
-    /// Alla vridningar inom steget, `radix` i taget.
+    /// All rotations within the step, `radix` at a time.
     turns: Vec<Pair>,
-    /// Vridningarna i en transform av längd `radix`.
+    /// The rotations in a transform of length `radix`.
     roots: Vec<Pair>,
 }
 
-/// X[k] = skala * summa x[n] cos(pi/N (n + 1/2)(k + 1/2))
+/// X[k] = scale * sum x[n] cos(pi/N (n + 1/2)(k + 1/2))
 pub struct Dct4 {
     size: usize,
     scale: f32,
@@ -35,7 +35,7 @@ impl Dct4 {
         let twist = (0..size / 2).map(|n| turn(-PI * (8 * n + 1) as f64 / (8 * size) as f64)).collect();
         let (mut left, mut steps) = (size / 2, Vec::new());
         while left > 1 {
-            let radix = [4, 2, 3, 5].into_iter().find(|r| left.is_multiple_of(*r)).expect("längd av 2, 3 och 5");
+            let radix = [4, 2, 3, 5].into_iter().find(|r| left.is_multiple_of(*r)).expect("a length made of 2, 3 and 5");
             let angle = |k: usize, j: usize, n: usize| turn(-2.0 * PI * (k * j % n) as f64 / n as f64);
             let turns = (0..left / radix).flat_map(|k| (0..radix).map(move |j| (k, j))).map(|(k, j)| angle(k, j, left));
             let roots = (0..radix).map(|j| angle(j, 1, radix)).collect();
@@ -52,7 +52,7 @@ impl Dct4 {
         for (n, (out, &turn)) in now.iter_mut().zip(&self.twist).enumerate() {
             *out = times((data[2 * n], data[size - 1 - 2 * n]), turn);
         }
-        // Stockhams FFT: varje steg skriver i ordning, så inget behöver kastas om.
+        // Stockham's FFT: every step writes in order, so nothing needs to be reordered.
         let mut stride = 1;
         for step in &self.steps {
             let (radix, part) = (step.radix, size / 2 / step.radix);

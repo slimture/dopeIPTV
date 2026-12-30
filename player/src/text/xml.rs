@@ -1,9 +1,9 @@
-//! Så mycket XML (1.0, femte utgåvan) som undertexter behöver, med blandat innehåll och
-//! mellanslag kvar. Trasig XML läses så långt det går. Egna entiteter byts aldrig ut: de
-//! blir kvar som text, så en liten fil kan inte växa till en stor.
+//! As much XML (1.0, fifth edition) as subtitles need, with mixed content and
+//! spaces kept. Broken XML is read as far as possible. Custom entities are never expanded: they
+//! stay as text, so a small file cannot grow into a large one.
 use std::borrow::Cow;
 
-/// Djupare än så läses innehållet förbi.
+/// Deeper than this the content is skipped.
 const DEEPEST: usize = 64;
 const MOST_NODES: usize = 400_000;
 const MOST_ATTRIBUTES: usize = 64;
@@ -13,7 +13,7 @@ pub enum Child<'a> {
     Text(Cow<'a, str>),
 }
 
-/// Namnen är utan förled: `tts:color` heter `color`.
+/// The names are without prefix: `tts:color` is called `color`.
 #[derive(Default)]
 pub struct Node<'a> {
     pub name: &'a str,
@@ -39,7 +39,7 @@ fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
-/// Det som börjar med `&`, och hur långt det är.
+/// What begins with `&`, and how long it is.
 fn entity(text: &str) -> Option<(char, usize)> {
     let end = text.bytes().take(12).position(|b| b == b';')?;
     let c = match &text[1..end] {
@@ -76,7 +76,7 @@ fn plain(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Var taggen slutar. En klammer inom citattecken räknas inte.
+/// Where the tag ends. A bracket inside quotation marks does not count.
 fn close(tag: &str) -> Option<usize> {
     let mut quote = None;
     tag.bytes().position(|b| {
@@ -90,7 +90,7 @@ fn close(tag: &str) -> Option<usize> {
     })
 }
 
-/// En DTD, med det som står inom hakar.
+/// A DTD, with what is inside square brackets.
 fn skip_doctype(text: &str) -> usize {
     let (mut quote, mut inside) = (None, 0usize);
     let end = text.bytes().position(|b| {
@@ -124,7 +124,7 @@ fn attributes(mut text: &str) -> Vec<(&str, Cow<'_, str>)> {
     out
 }
 
-/// Det som inte är innehåll före taggen `text` börjar med: hur långt det är.
+/// What is not content before the tag that `text` begins with: how long it is.
 fn aside(text: &str) -> Option<usize> {
     let past = |end: &str| text.find(end).map_or(text.len(), |e| e + end.len());
     if text.starts_with("<!--") {
@@ -138,7 +138,7 @@ fn aside(text: &str) -> Option<usize> {
     }
 }
 
-/// Vad den yttersta taggen heter, när texten är XML.
+/// What the outermost tag is called, when the text is XML.
 pub fn root(text: &str) -> Option<&str> {
     let mut rest = text.trim_start_matches('\u{feff}').trim_start();
     while let Some(size) = aside(rest) {
@@ -149,10 +149,10 @@ pub fn root(text: &str) -> Option<&str> {
     Some(local(&rest[..end])).filter(|n| !n.is_empty())
 }
 
-/// Den yttersta taggen med allt i.
+/// The outermost tag with everything in it.
 pub fn parse(text: &str) -> Option<Node<'_>> {
     let mut open: Vec<Node> = Vec::new();
-    // Så många taggar djupare än vi läser.
+    // How many tags deeper than we read.
     let mut below = 0usize;
     let mut count = 0;
     let mut rest = text.trim_start_matches('\u{feff}');
@@ -192,7 +192,7 @@ pub fn parse(text: &str) -> Option<Node<'_>> {
                 below -= 1;
                 continue;
             }
-            // En sluttagg som saknas stängs av den som ligger utanför.
+            // A missing end tag is closed by the one outside it.
             let Some(at) = open.iter().rposition(|n| n.name == local(name.trim())) else { continue };
             while open.len() > at.max(1) {
                 put(&mut open);

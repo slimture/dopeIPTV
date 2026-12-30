@@ -1,5 +1,5 @@
-//! H.264 och HEVC på samma sätt som i MP4 och Matroska: längden före varje del, och
-//! parametrarna i en beskrivning (avcC och hvcC, ISO 14496-15) i stället för i bilden.
+//! H.264 and HEVC in the same way as in MP4 and Matroska: the length before each part, and
+//! the parameters in a description (avcC and hvcC, ISO 14496-15) instead of in the picture.
 use super::media::Setup;
 use crate::demux::annexb::{parameter, units};
 use crate::demux::{Codec, ColourInfo, VideoInfo};
@@ -9,16 +9,16 @@ type Set = ((u8, u32), Vec<u8>);
 
 pub struct Sets {
     hevc: bool,
-    /// Det som beskrivningarna innehåller, i samma ordning som de.
+    /// What the descriptions contain, in the same order as they do.
     known: Vec<Vec<Set>>,
-    /// Så många beskrivningar av annat ligger före dem i spåret.
+    /// This many descriptions of other things lie before them in the track.
     before: usize,
     now: usize,
-    /// Har något bytts ligger allt kvar i bilderna också, för den som inte ser bytet.
+    /// If something has changed everything also stays in the pictures, for whoever does not see the change.
     changed: bool,
 }
 
-/// Fler beskrivningar än så är en trasig ström.
+/// More descriptions than this is a broken stream.
 const MOST: usize = 200;
 
 impl Sets {
@@ -26,8 +26,8 @@ impl Sets {
         Self { hevc: codec == Codec::Hevc, known: Vec::new(), before, now: 0, changed: before > 0 }
     }
 
-    /// Bilden så som den ska ligga, och numret på beskrivningen som gäller. En ny
-    /// beskrivning läggs sist i `setups`. Inget när ingen beskrivning har kommit.
+    /// The picture the way it is to be stored, and the number of the description that applies. A new
+    /// description is put last in `setups`. Nothing when no description has come.
     pub fn convert(&mut self, data: &[u8], key: bool, setups: &mut Vec<Setup>) -> Option<(Vec<u8>, usize)> {
         let units = units(data);
         let found = |unit: &&[u8]| parameter(self.hevc, unit).map(|name| (name, unit.to_vec()));
@@ -39,7 +39,7 @@ impl Sets {
         let mut out = Vec::with_capacity(data.len() + 16);
         for unit in units {
             let kind = if self.hevc { unit[0] >> 1 & 0x3f } else { unit[0] & 0x1f };
-            // Avgränsare och utfyllnad behövs bara i en sändning.
+            // Delimiters and filler are needed only in a broadcast.
             let useless = if self.hevc { matches!(kind, 35 | 38) } else { matches!(kind, 9 | 12) };
             let told = !self.changed && parameter(self.hevc, unit).is_some_and(|name| now.iter().any(|s| s.0 == name && s.1 == unit));
             if !useless && !told {
@@ -53,7 +53,7 @@ impl Sets {
     fn learn(&mut self, new: Vec<Set>, setups: &mut Vec<Setup>) {
         let sequence = if self.hevc { 33 } else { 7 };
         let old = self.known.get(self.now).map_or(&[][..], |k| k);
-        // Med en ny sekvens gäller inget av det gamla.
+        // With a new sequence none of the old applies.
         let restart = new.iter().any(|n| n.0.0 == sequence && !old.contains(n));
         let mut all: Vec<Set> = if restart { Vec::new() } else { old.to_vec() };
         for set in new {
@@ -100,7 +100,7 @@ fn describe(hevc: bool, sets: &[Set]) -> Option<Setup> {
         let sps = hevc::sps::Sps::parse(of(33).next()?).ok()?;
         let raw = plain(of(33).next()?);
         out = vec![1];
-        // Profil, nivå och villkor ligger likadant här som i strömmen.
+        // Profile, level and constraints lie the same way here as in the stream.
         out.extend_from_slice(raw.get(3..15)?);
         out.extend([0xf0, 0, 0xfc, 0xfc | sps.chroma_format_idc, 0xf8 | (sps.bit_depth_luma - 8), 0xf8 | (sps.bit_depth_chroma - 8), 0, 0]);
         out.push(sps.max_sub_layers << 3 | u8::from(sps.temporal_id_nesting) << 2 | 3);
@@ -139,7 +139,7 @@ fn describe(hevc: bool, sets: &[Set]) -> Option<Setup> {
     Some(Setup { codec, private: out, video: Some(video), colour, ..Setup::default() })
 }
 
-/// Början av delen utan de extra treorna.
+/// The start of the part without the extra threes.
 fn plain(unit: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mut zeros = 0;

@@ -1,15 +1,15 @@
-//! Lyssnarens val för ljudet: equalizer, nattläge, volym och samma styrka på alla
-//! låtar. Gäller bara den här spelaren, och även efter byte av låt eller kanal.
+//! The listener's choices for the sound: equalizer, night mode, volume and the same loudness for all
+//! songs. Applies only to this player, and also after changing song or channel.
 use super::{Player, Shared, State};
 use crate::audio::effects::{Bands, Wanted};
 use std::sync::MutexGuard;
 
-/// Hur mycket ett band går att höja eller sänka, i decibel.
+/// How much a band can be raised or lowered, in decibels.
 pub const MOST_BAND: f32 = 12.0;
-/// Så stark går volymen att ställa. Över ett förstärks ljudet, utan att klippas.
+/// How loud the volume can be set. Above one the sound is amplified, without clipping.
 pub const MOST_VOLUME: f32 = 2.0;
 
-/// ReplayGain: ska låtar bli lika starka, eller hela album?
+/// ReplayGain: should songs be equally loud, or whole albums?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Even {
     Track,
@@ -17,7 +17,7 @@ pub enum Even {
 }
 
 impl Shared {
-    /// Hålls bara medan några tal läses eller skrivs, så matningen väntar inte.
+    /// Held only while a few numbers are read or written, so the feeding does not wait.
     fn chosen(&self) -> MutexGuard<'_, Wanted> {
         self.effects.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -28,8 +28,8 @@ impl Shared {
 }
 
 impl State {
-    /// Så många gånger starkare ska det som ligger vid `time` bli. Aldrig så att
-    /// den starkaste toppen klipps. Säger filen ingen topp höjs inget.
+    /// How many times louder what is at `time` should be. Never so that the loudest peak is clipped. If
+    /// the file states no peak nothing is raised.
     pub(super) fn evenness(&self, time: i64) -> f32 {
         let Some((even, tags)) = self.set.even.zip(self.songs.at(time as f64)) else { return 1.0 };
         let gains = &tags.gains;
@@ -42,30 +42,30 @@ impl State {
 }
 
 impl Player {
-    /// Från 0 till `MOST_VOLUME`, där 1 är som inspelat. Örat märker små skillnader
-    /// bäst när det är tyst, så ljudet följer kvadraten.
+    /// From 0 to `MOST_VOLUME`, where 1 is as recorded. The ear notices small differences best when it is
+    /// quiet, so the sound follows the square.
     pub fn set_volume(&self, volume: f32) {
         let volume = if volume.is_nan() { 0.0 } else { volume.clamp(0.0, MOST_VOLUME) };
         self.shared.chosen().volume = volume * volume;
     }
 
-    /// Decibel för varje band i `audio::effects::BANDS`. Bara nollor rör inte ljudet.
+    /// Decibels for each band in `audio::effects::BANDS`. All zeros leaves the sound untouched.
     pub fn set_equalizer(&self, bands: Bands) {
         self.shared.chosen().bands = bands.map(|b| if b.is_nan() { 0.0 } else { b.clamp(-MOST_BAND, MOST_BAND) });
     }
 
-    /// Hur det som hörs just nu ser ut, för den som vill rita det. Se `Scope::look`. Volymen
-    /// syns inte. Billigt nog att fråga för varje bild som ritas.
+    /// What the sound heard right now looks like, for anyone who wants to draw it. See `Scope::look`. The
+    /// volume does not show. Cheap enough to ask for every picture that is drawn.
     pub fn scope(&self, bands: &mut [f32], wave: &mut [[f32; 2]]) -> u32 {
         self.shared.scope.look(bands, wave)
     }
 
-    /// Sänker det som är starkt, så att det går att lyssna lågt.
+    /// Lowers what is loud, so that it is possible to listen at a low level.
     pub fn set_night_mode(&self, on: bool) {
         self.shared.chosen().night = on;
     }
 
-    /// Lika starka låtar eller album, efter det som står i filerna.
+    /// Equally loud songs or albums, according to what the files say.
     pub fn set_replaygain(&self, even: Option<Even>) {
         self.shared.lock().set.even = even;
     }

@@ -1,6 +1,6 @@
-//! Resten efter förutsägelsen: residual (5.11.34), transform_block
-//! (5.11.35), transform_tree (5.11.36) och get_tx_size (5.11.37), och
-//! kvantiserarens värden för blocket (7.12.2).
+//! The residual after the prediction: residual (5.11.34), transform_block
+//! (5.11.35), transform_tree (5.11.36) and get_tx_size (5.11.37), and
+//! the quantizer values for the block (7.12.2).
 use super::super::consts::*;
 use super::super::header::FrameHeader;
 use super::super::obu::Error;
@@ -8,8 +8,8 @@ use super::super::rec::{RowRec, TxRec};
 use super::super::tables::*;
 use super::{Block, TileParser, block_height, block_width, bsz, txs};
 
-/// get_dc_quant och get_ac_quant (7.12.2) för ett segment vid ett visst
-/// CurrentQIndex, och vilken kvantiseringsmatris som gäller.
+/// get_dc_quant and get_ac_quant (7.12.2) for a segment at a certain
+/// CurrentQIndex, and which quantizer matrix applies.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Quant {
     valid: bool,
@@ -17,12 +17,12 @@ pub(super) struct Quant {
     q_index: i32,
     pub(super) dc: [u32; 3],
     pub(super) ac: [u32; 3],
-    /// SegQMLevel per plan. 15 betyder ingen matris.
+    /// SegQMLevel per plane. 15 means no matrix.
     pub(super) qm_level: [u8; 3],
 }
 
 impl Quant {
-    /// Räknar om värdena om segmentet eller CurrentQIndex har ändrats.
+    /// Recomputes the values if the segment or CurrentQIndex has changed.
     pub(super) fn update(&mut self, hdr: &FrameHeader, segment_id: u8, current_q_index: i32, bit_depth: u32) {
         if self.valid && self.segment_id == segment_id && self.q_index == current_q_index {
             return;
@@ -30,7 +30,7 @@ impl Quant {
         let segment = usize::from(segment_id).min(MAX_SEGMENTS - 1);
         let qindex = hdr.get_qindex(false, segment, current_q_index);
         let depth = ((bit_depth.clamp(8, 12) - 8) >> 1) as usize;
-        // dc_q och ac_q, 7.12.2.
+        // dc_q and ac_q, 7.12.2.
         let dc_q = |b: i32| u32::from(DC_QLOOKUP[depth][b.clamp(0, 255) as usize]);
         let ac_q = |b: i32| u32::from(AC_QLOOKUP[depth][b.clamp(0, 255) as usize]);
         self.dc = [dc_q(qindex + hdr.delta_q_y_dc), dc_q(qindex + hdr.delta_q_u_dc), dc_q(qindex + hdr.delta_q_v_dc)];
@@ -78,7 +78,7 @@ impl TileParser<'_> {
                     // get_plane_residual_size, 5.11.38
                     let plane_sz = SUBSAMPLED_SIZE[bsz(mi_size_chunk)][sx][sy];
                     if usize::from(plane_sz) >= BLOCK_SIZES {
-                        return Err(Error::Invalid("omöjlig blockstorlek i ett färgplan"));
+                        return Err(Error::Invalid("impossible block size in a chroma plane"));
                     }
                     let num4x4_w = usize::from(NUM_4X4_BLOCKS_WIDE[bsz(plane_sz)]);
                     let num4x4_h = usize::from(NUM_4X4_BLOCKS_HIGH[bsz(plane_sz)]);
@@ -103,8 +103,8 @@ impl TileParser<'_> {
         Ok(())
     }
 
-    /// Är blocket ett enda transformblock i varje plan? Så är det i de flesta
-    /// block mellan bilder utan koefficienter, och då behövs inga loopar.
+    /// Is the block a single transform block in each plane? That is so in most
+    /// inter blocks without coefficients, and no loops are then needed.
     #[inline]
     fn one_transform(&self, b: &Block) -> bool {
         let covers = |plane: usize, sx: usize, sy: usize| {
@@ -117,8 +117,8 @@ impl TileParser<'_> {
         !b.lossless && covers(0, 0, 0) && (!b.has_chroma || covers(1, self.sub_x, self.sub_y))
     }
 
-    /// 5.11.35, utan förutsägelsen och återskapandet. `start_x` och `start_y`
-    /// är i planets egna bildpunkter.
+    /// 5.11.35, without the prediction and the reconstruction. `start_x` and `start_y`
+    /// are in the plane's own pixels.
     fn transform_block(&mut self, b: &Block, plane: usize, start_x: usize, start_y: usize, tx_sz: u8, out: &mut RowRec) -> Result<(), Error> {
         let (sx, sy) = if plane == 0 { (0, 0) } else { (self.sub_x, self.sub_y) };
         let max_x = (self.mi_cols * MI_SIZE) >> sx;
@@ -129,7 +129,7 @@ impl TileParser<'_> {
         let (x4, y4) = (start_x >> 2, start_y >> 2);
         let (eob, tx_type) = if b.skip { (0, DCT_DCT) } else { self.coeffs(b, plane, x4, y4, tx_sz, &mut out.coefs)? };
         out.txs.push(TxRec::new(plane, x4, y4, tx_sz, tx_type, eob));
-        // LoopfilterTxSizes, och resten som kantfiltret vill veta.
+        // LoopfilterTxSizes, and the rest that the deblocking filter wants to know.
         if self.lf_rules.filters(plane) {
             let step_x = usize::from(TX_WIDTH[txs(tx_sz)]) >> 2;
             let step_y = usize::from(TX_HEIGHT[txs(tx_sz)]) >> 2;
@@ -152,7 +152,7 @@ impl TileParser<'_> {
         let luma_h = usize::from(TX_HEIGHT[luma_tx]);
         if w <= luma_w && h <= luma_h {
             let Some(tx_sz) = find_tx_size(w, h) else {
-                return Err(Error::Invalid("omöjlig transformstorlek"));
+                return Err(Error::Invalid("impossible transform size"));
             };
             self.transform_block(b, 0, start_x, start_y, tx_sz, out)
         } else if w > h {

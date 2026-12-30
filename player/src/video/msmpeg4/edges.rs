@@ -1,11 +1,11 @@
-//! Kanterna mellan blocken i WMV8 jämnas som i H.263 (ITU-T H.263, bilaga J)
-//! när spårets beskrivning säger det, och bilderna efter bygger på det jämnade.
+//! The edges between the blocks in WMV8 are smoothed as in H.263 (ITU-T H.263, annex J) when
+//! the track's description says so, and the pictures after build on the smoothed result.
 use crate::video::Plane;
 
-/// Hur mycket en kant får ändras för varje kvantisering (tabell J.2).
+/// How much an edge may change for each quantization (table J.2).
 const STRENGTH: [i32; 32] = [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12];
 
-/// De fyra punkterna tvärs över kanten.
+/// The four pixels across the edge.
 fn soften([a, b, c, d]: [u8; 4], strength: i32) -> [u8; 4] {
     let [a, b, c, d] = [a, b, c, d].map(i32::from);
     let step = (a - 4 * b + 4 * c - d) / 8;
@@ -15,9 +15,9 @@ fn soften([a, b, c, d]: [u8; 4], strength: i32) -> [u8; 4] {
     [a - far, b + near, c - near, d + far].map(|v| v.clamp(0, 255) as u8)
 }
 
-/// Först de vågräta kanterna i hela planet och sedan de lodräta. `still` säger
-/// vilka makroblock som är orörda sedan förra bilden, och mellan två sådana
-/// ändras inget.
+/// First the horizontal edges in the whole plane and then the vertical ones. `still` says which
+/// macroblocks are untouched since the previous picture, and between two such ones nothing
+/// changes.
 pub fn smooth(planes: &mut [Plane; 3], (wide, high): (usize, usize), quant: i32, still: &[bool]) {
     let strength = STRENGTH[quant as usize];
     for (n, Plane { data, stride }) in planes.iter_mut().enumerate() {

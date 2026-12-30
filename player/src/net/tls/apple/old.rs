@@ -1,5 +1,5 @@
-//! Reserven: Secure Transport, som är utfasat och stannar vid TLS 1.2. Används
-//! bara när Network.framework aldrig kommer i gång. Bara kompilerat, inte provat.
+//! The fallback: Secure Transport, which is deprecated and stops at TLS 1.2. Used only when
+//! Network.framework never gets going. Only compiled, not tested.
 use super::{Trust, failed};
 use crate::apple::Object;
 use crate::net::cancel::For;
@@ -32,7 +32,7 @@ unsafe extern "C" {
 const CLIENT: i32 = 1;
 const STREAM: i32 = 0;
 const TLS_1_2: i32 = 8;
-/// Stannar när certifikatet har kommit, så att vi kontrollerar det.
+/// Stops when the certificate has arrived, so that we check it.
 const BREAK_ON_SERVER: i32 = 0;
 
 const OK: i32 = 0;
@@ -42,13 +42,13 @@ const CLOSED_ABORT: i32 = -9806;
 const CLOSED_NO_NOTIFY: i32 = -9816;
 const SERVER_ARRIVED: i32 = -9841;
 
-/// Högst en post åt gången, så att det är känt vad som ligger i kö.
+/// At most one record at a time, so that it is known what is queued.
 const PART: usize = 16 << 10;
 
-/// Det som systemet får tillbaka i sina anrop.
+/// What the system gets back in its calls.
 struct Link {
     socket: Socket,
-    /// Vad som hindrade den senaste överföringen.
+    /// What blocked the latest transfer.
     blocked: For,
     error: Option<ErrorKind>,
 }
@@ -69,10 +69,10 @@ impl Link {
 }
 
 unsafe extern "C" fn receive(link: *const c_void, out: *mut c_void, size: *mut usize) -> i32 {
-    // SAFETY: `link` är från `connect` och används bara av den som just nu
-    // anropar systemet. `out` rymmer `size` bytes.
+    // SAFETY: `link` is from `connect` and is used only by whoever is calling the system right now.
+    // `out` has room for `size` bytes.
     let (link, size) = unsafe { (&mut *link.cast_mut().cast::<Link>(), &mut *size) };
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     let out = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), *size) };
     *size = 0;
     while *size < out.len() {
@@ -87,9 +87,9 @@ unsafe extern "C" fn receive(link: *const c_void, out: *mut c_void, size: *mut u
 }
 
 unsafe extern "C" fn send(link: *const c_void, data: *mut c_void, size: *mut usize) -> i32 {
-    // SAFETY: som i `receive`.
+    // SAFETY: as in `receive`.
     let (link, size) = unsafe { (&mut *link.cast_mut().cast::<Link>(), &mut *size) };
-    // SAFETY: som i `receive`.
+    // SAFETY: as in `receive`.
     let data = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), *size) };
     *size = 0;
     while *size < data.len() {
@@ -103,18 +103,18 @@ unsafe extern "C" fn send(link: *const c_void, data: *mut c_void, size: *mut usi
 }
 
 pub fn connect(trust: &Arc<Trust>, socket: Socket, host: &str, deadline: Instant) -> Result<Box<dyn Stream>, Error> {
-    // SAFETY: ger ett nytt objekt eller noll.
+    // SAFETY: gives a new object or null.
     let context = Object::new(unsafe { SSLCreateContext(null(), CLIENT, STREAM) }).ok_or_else(|| failed(OK))?;
     let link = Box::into_raw(Box::new(Link { socket, blocked: For::Reading, error: None }));
     let mut secure = Secure { context, link, broken: false };
-    // SAFETY: `link` lever längre än `context`, som bara `secure` använder.
+    // SAFETY: `link` lives longer than `context`, which only `secure` uses.
     unsafe {
         let raw = secure.context.0;
         let mut all = vec![
             SSLSetIOFuncs(raw, receive, send), SSLSetConnection(raw, link.cast()),
             SSLSetProtocolVersionMin(raw, TLS_1_2), SSLSetSessionOption(raw, BREAK_ON_SERVER, 1),
         ];
-        // En adress skickas inte som namn.
+        // An address is not sent as a name.
         if host.parse::<IpAddr>().is_err() {
             all.push(SSLSetPeerDomainName(raw, host.as_ptr().cast(), host.len()));
         }
@@ -123,7 +123,7 @@ pub fn connect(trust: &Arc<Trust>, socket: Socket, host: &str, deadline: Instant
         }
     }
     loop {
-        // SAFETY: `context` är öppen.
+        // SAFETY: `context` is open.
         match secure.run(deadline, |context| unsafe { SSLHandshake(context) })? {
             OK => return Ok(Box::new(secure)),
             SERVER_ARRIVED if trust.verify => secure.check(host, trust.clone(), deadline)?,
@@ -135,26 +135,26 @@ pub fn connect(trust: &Arc<Trust>, socket: Socket, host: &str, deadline: Instant
 
 struct Secure {
     context: Object,
-    /// Ägs härifrån, men systemet har också en pekare till den.
+    /// Owned from here, but the system also has a pointer to it.
     link: *mut Link,
-    /// Efter ett fel får inget mer skickas, inte ens ett hej då.
+    /// After an error nothing more may be sent, not even a goodbye.
     broken: bool,
 }
 
-// SAFETY: får flyttas mellan trådar, bara inte användas av två samtidigt.
+// SAFETY: may be moved between threads, just not used by two at once.
 unsafe impl Send for Secure {}
 
 impl Secure {
     fn link(&mut self) -> &mut Link {
-        // SAFETY: systemet använder den bara under sina anrop, och de görs inte nu.
+        // SAFETY: the system uses it only during its calls, and none are being made now.
         unsafe { &mut *self.link }
     }
 
     fn check(&mut self, host: &str, how: Arc<Trust>, deadline: Instant) -> Result<(), Error> {
         let mut trust = null();
-        // SAFETY: `context` är öppen.
+        // SAFETY: `context` is open.
         let status = unsafe { SSLCopyPeerTrust(self.context.0, &mut trust) };
-        self.broken = true; // Tills det är godkänt.
+        self.broken = true; // Until it is approved.
         let trust = Object::new(trust).ok_or_else(|| failed(status))?;
         let host = host.to_owned();
         let cancel = self.link().socket.cancel().clone();
@@ -163,7 +163,7 @@ impl Secure {
         Ok(())
     }
 
-    /// Kör ett steg tills det är klart, stängt eller certifikatet har kommit.
+    /// Runs a step until it is done, closed or the certificate has arrived.
     fn run(&mut self, deadline: Instant, mut step: impl FnMut(*const c_void) -> i32) -> Result<i32, Error> {
         loop {
             self.link().socket.check()?;
@@ -189,25 +189,25 @@ impl Stream for Secure {
         }
         let (to, room, mut done) = (out.as_mut_ptr(), out.len(), 0);
         self.run(deadline, |context| {
-            // SAFETY: `out` rymmer `room` bytes.
+            // SAFETY: `out` has room for `room` bytes.
             let status = unsafe { SSLRead(context, to.cast(), room, &mut done) };
             if done > 0 { OK } else { status }
         })?;
-        // Många servrar stänger utan att säga hej då. HTTP vet själv om allt kom.
+        // Many servers close without saying goodbye. HTTP itself knows whether everything arrived.
         Ok(done)
     }
 
     fn write_all(&mut self, data: &[u8], deadline: Instant) -> Result<(), Error> {
         for part in data.chunks(PART) {
-            // Fick allt inte plats ligger det i kö, och skickas av ett tomt anrop.
+            // If not everything fit it is queued, and is sent by an empty call.
             let mut next = (part.as_ptr(), part.len());
             let sent = self.run(deadline, |context| {
                 let mut done = 0;
                 let (from, size) = std::mem::replace(&mut next, (null_mut::<u8>().cast_const(), 0));
-                // SAFETY: `part` gäller under anropet, eller så är det tomt.
+                // SAFETY: `part` is valid during the call, or else it is empty.
                 unsafe { SSLWrite(context, from.cast(), size, &mut done) }
             });
-            // En halv post går inte att fortsätta på.
+            // Half a record cannot be continued from.
             self.broken |= sent != Ok(OK);
             if sent? != OK {
                 return Err(Kind::Closed.into());
@@ -223,10 +223,10 @@ impl Stream for Secure {
 
 impl Drop for Secure {
     fn drop(&mut self) {
-        // SAFETY: systemet använder inte `link` efter det sista anropet.
+        // SAFETY: the system does not use `link` after the last call.
         unsafe {
             if !self.broken {
-                SSLClose(self.context.0); // Väntar inte på svar.
+                SSLClose(self.context.0); // Does not wait for an answer.
             }
             drop(Box::from_raw(self.link));
         }

@@ -1,20 +1,20 @@
-//! Filer som inte är varvade: ljudet ligger långt från bilden det hör till.
+//! Files that are not interleaved: the audio is stored far from the picture it belongs to.
 //!
-//! Då läses några sekunder av en ström i taget, med ett hopp mellan varje, så
-//! att allt kommer i tid. Det kräver ett register och en källa som går att
-//! hoppa i. Saknas något av det spelas filen som den ligger.
+//! Then a few seconds of one stream at a time are read, with a jump between each, so that everything
+//! arrives in time. This requires an index and a seekable source. If any of that is missing the file
+//! is played the way it is stored.
 use super::index::Index;
 use super::seek::APART;
 use super::{AviDemuxer, Mode};
 
-/// Skiljer det så här mycket i tid är filen inte varvad.
+/// If the times differ by this much the file is not interleaved.
 const FAR: u64 = 4 * 90_000;
-/// Så långt förbi de andra läses en ström i taget.
+/// One stream at a time is read this far past the others.
 const WINDOW: u64 = 4 * 90_000;
-/// Hellre läsa förbi så här lite än att hoppa.
+/// Better to read this little extra than to jump.
 const SMALL: u64 = 256 << 10;
 
-/// Där uppspelningen var när registret behövdes.
+/// Where playback was when the index was needed.
 pub struct Back {
     position: u64,
     covered: u64,
@@ -31,7 +31,7 @@ impl AviDemuxer {
         (0..self.streams.len()).filter(|&n| self.is_played(n)).collect()
     }
 
-    /// Ligger någon ström långt efter en annan, fast den inte är slut?
+    /// Is any stream far behind another, although it has not ended?
     pub(super) fn drifts(&self) -> bool {
         let time = |n: usize| self.streams[n].time(self.streams[n].count);
         let goes_on = |n: usize| self.streams[n].length == 0 || self.streams[n].count < self.streams[n].length;
@@ -39,7 +39,7 @@ impl AviDemuxer {
         self.played().into_iter().any(|n| time(n) + FAR < time(main) && goes_on(n) || time(main) + FAR < time(n) && goes_on(main))
     }
 
-    /// Hämtar det som ligger efter, om registret vet var det finns.
+    /// Fetches what is behind, if the index knows where it is.
     pub(super) fn catch_up(&mut self) {
         if self.indexed {
             if self.is_apart() {
@@ -53,7 +53,7 @@ impl AviDemuxer {
         self.fetch_index(0);
     }
 
-    /// Någon spolar innan registret har kommit: som om det aldrig behövdes.
+    /// Someone seeks before the index has arrived: as if it was never needed.
     pub(super) fn forget(&mut self) {
         if let Some(back) = self.back.take() {
             (self.covered, self.places, self.indexed) = (back.covered, back.places, false);
@@ -61,10 +61,10 @@ impl AviDemuxer {
         }
     }
 
-    /// Registret är hämtat, eller fanns inte.
+    /// The index has been fetched, or did not exist.
     pub(super) fn back(&mut self, back: Back) {
         let main = self.main().unwrap_or(0);
-        // Säger registret något annat än det vi har läst går det inte att lita på.
+        // If the index says something other than what we have read it cannot be trusted.
         let fits = self.streams[main].index.key(u64::MAX).is_some() && self.streams[main].index.count_at(back.position) == back.streams[main].0;
         if !fits {
             self.places.clear();
@@ -82,19 +82,19 @@ impl AviDemuxer {
         }
     }
 
-    /// Strömmar som har mer kvar i registret, och hur långt de har kommit.
+    /// Streams that have more left in the index, and how far they have come.
     fn left(&self) -> Vec<(u64, usize)> {
         let left = self.played().into_iter().filter(|&n| self.streams[n].count < self.streams[n].index.end());
         left.map(|n| (self.streams[n].time(self.streams[n].count), n)).collect()
     }
 
-    /// Ligger de långt från varandra? En ström som är slut räknas inte.
+    /// Are they far from each other? A stream that has ended does not count.
     fn is_apart(&self) -> bool {
         let left = self.left();
         left.iter().max().zip(left.iter().min()).is_some_and(|(last, first)| last.0 - first.0 > FAR)
     }
 
-    /// Ligger ljudet vid `time` långt från bilden på platsen `at`?
+    /// Is the audio at `time` far from the picture at the position `at`?
     pub(super) fn is_apart_at(&self, main: usize, at: u64, time: u64) -> bool {
         self.can_jump && self.played().into_iter().filter(|&n| n != main).any(|n| {
             let s = &self.streams[n];
@@ -104,12 +104,12 @@ impl AviDemuxer {
         })
     }
 
-    /// Läser vidare i den ström som har kommit kortast.
+    /// Reads on in the stream that has come the shortest way.
     pub(super) fn run(&mut self, jump: bool) {
         let mut left = self.left();
         left.sort();
         let Some(&(_, n)) = left.first() else {
-            // Allt i registret är läst. Finns det mer efter det spelas det som vanligt.
+            // Everything in the index has been read. If there is more after it, that is played as usual.
             let last = self.covered.saturating_sub(1);
             for stream in &mut self.streams {
                 stream.gate = stream.index.end();
@@ -131,13 +131,13 @@ impl AviDemuxer {
         (self.skip, self.searching, self.mode) = (at - self.position, false, mode);
     }
 
-    /// Där slutar det som skulle läsas av strömmen.
+    /// Here ends what was to be read of the stream.
     pub(super) fn run_over(&mut self, n: usize, end: u64) {
         self.streams[n].count = self.streams[n].index.count_at(end);
         self.run(false);
     }
 
-    /// Filen är kortare än registret säger.
+    /// The file is shorter than the index says.
     pub(super) fn run_cut(&mut self, n: usize) {
         self.streams[n].count = self.streams[n].index.end();
         self.run(true);

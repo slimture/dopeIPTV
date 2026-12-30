@@ -1,5 +1,6 @@
-//! Widevine genom systemet med hela spelaren, mot ett låtsat Android (`common/drm.rs`) och en
-//! låtsad licensserver. Det låsta avkodas där av vår egen programvara, med nyckeln ur licensen.
+//! Widevine through the system with the whole player, against a pretend Android (`common/drm.rs`) and a
+//! pretend license server. The encrypted content is decoded there by our own software, with the key
+//! from the license.
 use super::cenc::{BITS, KEY, KID, OTHER, bytes, convert, lock, pieces, repair, turn, within_head};
 use super::common::{Temp, fair};
 use super::drm::{CERTIFICATE, NOT_ALLOWED, QUESTION, Setup, USABLE, World, license, maker};
@@ -17,17 +18,17 @@ use std::time::{Duration, Instant};
 
 const LONG: usize = 12;
 const WINDOW: usize = 0x7000;
-/// Härifrån har bilden en annan nyckel.
+/// From here on the picture has another key.
 const TURN: usize = 5;
 const NEVER: Duration = Duration::from_secs(38);
 
-/// En blinkning och ett pip i sekunden, i bitar om en sekund, utan lås och låst.
+/// One flash and one beep per second, in fragments of one second, clear and encrypted.
 static CLEAR: LazyLock<Vec<u8>> = LazyLock::new(|| {
     film(LONG as u32, &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-sc_threshold", "0", "-bf", "2", "-c:a", "aac", "-movflags", BITS.split_once(' ').unwrap().1, "-f", "mp4"])
 });
 static LOCKED: LazyLock<Vec<u8>> = LazyLock::new(|| repair(&lock(&Temp::with("takt-widevine.mp4", &CLEAR), "takt-widevine-last.mp4", BITS).read()));
 
-/// Det strömmen säger till systemet: vilka nycklar licensen ska ha.
+/// What the stream says to the system: which keys the license is to have.
 fn wide(ids: &[&str]) -> Vec<u8> {
     let data: Vec<u8> = ids.iter().flat_map(|id| [&[0x12, 16][..], &bytes(id)].concat()).collect();
     Protection::from_data(System::Widevine, SYSTEM, &data).pssh
@@ -37,7 +38,7 @@ fn with(data: &[u8], ids: &[&str]) -> Vec<u8> {
     within_head(data, &wide(ids))
 }
 
-/// Det som servern fick, och svaret som den ger.
+/// What the server got, and the answer it gives.
 struct Desk {
     questions: Mutex<Vec<(String, Vec<u8>)>>,
     keys: Vec<(Id, Id, u8)>,
@@ -64,7 +65,7 @@ impl Desk {
         body
     }
 
-    /// Ger de nycklar som frågan nämner och servern har.
+    /// Gives the keys that the question names and the server has.
     fn answer(&self, r: &Request, s: &mut TcpStream) -> bool {
         let body = self.asked(r, s);
         assert!(body.starts_with(QUESTION));
@@ -73,7 +74,7 @@ impl Desk {
     }
 }
 
-/// Filen på `/fil` och licensen på `/licens`.
+/// The file at `/fil` and the license at `/licens`.
 fn serve(data: Vec<u8>, desk: &Arc<Desk>) -> Server {
     let desk = desk.clone();
     Server::single(move |r, s| match &r.path[..] {
@@ -105,7 +106,7 @@ fn player(set: &Set, address: &str, beeps: &Times) -> Player {
     player
 }
 
-/// Spelar till slutet, och ser efter vad som hamnade i fönstret.
+/// Plays to the end, and checks what ended up in the window.
 fn watch(world: &Arc<World>, set: &Set, address: &str, stop: Duration, mut each: impl FnMut(&Player, Duration)) -> Seen {
     let beeps = Times::default();
     let player = player(set, address, &beeps);
@@ -136,8 +137,8 @@ fn drain(world: Arc<World>, name: &str, set: Set) {
     world.check(name);
 }
 
-/// Bild och ljud i takt, med alla lås som systemet kan. Licensen hämtas en gång på strömmens enda
-/// förbindelse, och frågan är systemets egen.
+/// Picture and sound in sync, with all encryption schemes the system can handle. The license is fetched
+/// once on the stream's only connection, and the question is the system's own.
 #[test]
 fn widevine_film() {
     fair(widevine_film_en_gang);
@@ -145,7 +146,7 @@ fn widevine_film() {
 
 fn widevine_film_en_gang() {
     let cbcs = |fixed| convert(&LOCKED, b"cbcs", fixed);
-    // Bilden låst och ljudet öppet, som många sändningar.
+    // The picture encrypted and the sound clear, like many broadcasts.
     let picture = {
         let clear = film(LONG as u32, &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-sc_threshold", "0", "-an", "-movflags", BITS.split_once(' ').unwrap().1, "-f", "mp4"]);
         repair(&lock(&Temp::with("takt-widevine-b.mp4", &clear), "takt-widevine-b-last.mp4", BITS).read())
@@ -204,7 +205,8 @@ fn widevine_film_en_gang() {
     });
 }
 
-/// Samma film i HLS och DASH. Adressen står bara i strömmen, och radens rubriker ska inte dit.
+/// The same film in HLS and DASH. The address is only in the stream, and the headers of the line must
+/// not go there.
 #[test]
 fn widevine_i_listor() {
     fair(widevine_i_listor_en_gang);
@@ -255,8 +257,8 @@ fn widevine_i_listor_en_gang() {
     });
 }
 
-/// Nyckeln byts mitt i: i samma licens, eller i en egen. Då behövs en ny session och en ny
-/// avkodare, och bytet får inte synas.
+/// The key is changed midway: in the same license, or in one of its own. Then a new session and a new
+/// decoder are needed, and the change must not be visible.
 #[test]
 fn widevine_byter_nyckel() {
     fair(widevine_byter_nyckel_en_gang);
@@ -284,8 +286,8 @@ fn widevine_byter_nyckel_en_gang() {
     });
 }
 
-/// Enheten behöver ett certifikat först. Det hämtas från systemets adress, utan något av det som
-/// hör till leverantören.
+/// The device needs a certificate first. It is fetched from the system's address, without anything that
+/// belongs to the provider.
 #[test]
 fn widevine_behover_certifikat() {
     let desk = Desk::both();
@@ -313,7 +315,8 @@ fn widevine_behover_certifikat() {
     drain(world.clone(), "certifikat", set);
 }
 
-/// Allt som kan gå fel ska sägas snabbt, med rätt ord, och utan svart bild eller ljud.
+/// Everything that can go wrong must be said quickly, with the right words, and without a black picture
+/// or sound.
 #[test]
 fn widevine_fel_sags() {
     fair(widevine_fel_sags_en_gang);
@@ -334,25 +337,25 @@ fn widevine_fel_sags_en_gang() {
     }
     let usual: Handler = Desk::answer;
     let base = |name, wanted| Case { name, setup: Setup::default(), handler: usual, line: "|", wanted, outcome: None, licensing: Licensing::Stream, window: true, within: 3 };
-    let unsupported = "bilden är låst med Widevine, som enheten inte har stöd för";
+    let unsupported = "the picture is locked with Widevine, which the device does not support";
     let cases = [
         Case { setup: Setup { missing: true, ..Setup::default() }, outcome: Some(Outcome::Unsupported), ..base("inget Widevine", unsupported) },
         Case { setup: Setup { broken: true, ..Setup::default() }, outcome: Some(Outcome::Unsupported), ..base("trasigt Widevine", unsupported) },
         Case { setup: Setup { busy: 100, ..Setup::default() }, outcome: Some(Outcome::Unsupported), within: 5, ..base("alla sessioner upptagna", unsupported) },
-        Case { setup: Setup { certificate: "http://127.0.0.1:1/x".into(), ..Setup::default() }, within: 14, ..base("certifikatet går inte att hämta", "bilden är krypterad och licensservern svarade inte") },
-        Case { line: "||b{SSM}|", outcome: Some(Outcome::Unreadable), ..base("raden", "bilden är krypterad och licensraden går inte att läsa") },
-        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "403 Forbidden", "", b"nej") }, outcome: Some(Outcome::Refused(403)), ..base("nekad", "bilden är krypterad och licensservern nekade (403)") },
-        Case { handler: |d, r, s| { d.asked(r, s); std::thread::sleep(Duration::from_secs(16)); false }, outcome: Some(Outcome::Silent(Cause::Silent)), within: 12, ..base("tyst", "bilden är krypterad och licensservern svarade inte") },
-        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "200 OK", "", b"<html>") }, outcome: Some(Outcome::Wrong), ..base("skräp", "bilden är krypterad och licensserverns svar går inte att förstå") },
-        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "200 OK", "", &vec![7; (1 << 20) + 1]) }, outcome: Some(Outcome::Wrong), ..base("för stort", "bilden är krypterad och licensserverns svar går inte att förstå") },
-        Case { handler: |d, r, s| { let b = d.asked(r, s); respond(s, "200 OK", "", &license(&b, &[(bytes(OTHER), bytes(KEY), USABLE)])) }, ..base("fel nyckel i licensen", "bilden går inte att visa: licensen saknar nyckeln") },
-        Case { handler: |d, r, s| { let b = d.asked(r, s); respond(s, "200 OK", "", &license(&b, &[(bytes(KID), bytes(KEY), NOT_ALLOWED)])) }, ..base("HDCP", "bilden går inte att visa: licensen tillåter inte skärmen (HDCP)") },
-        Case { setup: Setup { blind: true, ..Setup::default() }, ..base("ingen avkodare", "bilden går inte att visa: enheten kan inte avkoda video/avc") },
-        Case { setup: Setup { taken: 100, ..Setup::default() }, within: 5, ..base("avkodarna upptagna", "bilden går inte att visa: enhetens avkodare är upptagna") },
-        Case { setup: Setup { mute: true, ..Setup::default() }, within: 9, ..base("tyst avkodare", "bilden går inte att visa: systemets avkodare svarar inte") },
-        Case { window: false, within: 4, ..base("inget fönster", "bilden är kopieringsskyddad och kan bara visas rakt i ett fönster: appen måste lämna ytans ANativeWindow till dope_protected_window") },
-        Case { line: "", ..base("ingen adress", "bilden är låst med Widevine och adressen till licensen saknas") },
-        Case { licensing: Licensing::No, ..base("ingen får frågas", "bilden är låst med Widevine och ingen licens får hämtas") },
+        Case { setup: Setup { certificate: "http://127.0.0.1:1/x".into(), ..Setup::default() }, within: 14, ..base("certifikatet går inte att hämta", "the picture is encrypted and the license server did not answer") },
+        Case { line: "||b{SSM}|", outcome: Some(Outcome::Unreadable), ..base("raden", "the picture is encrypted and the license line can't be read") },
+        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "403 Forbidden", "", b"nej") }, outcome: Some(Outcome::Refused(403)), ..base("nekad", "the picture is encrypted and the license server refused (403)") },
+        Case { handler: |d, r, s| { d.asked(r, s); std::thread::sleep(Duration::from_secs(16)); false }, outcome: Some(Outcome::Silent(Cause::Silent)), within: 12, ..base("tyst", "the picture is encrypted and the license server did not answer") },
+        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "200 OK", "", b"<html>") }, outcome: Some(Outcome::Wrong), ..base("skräp", "the picture is encrypted and the license server's answer can't be understood") },
+        Case { handler: |d, r, s| { d.asked(r, s); respond(s, "200 OK", "", &vec![7; (1 << 20) + 1]) }, outcome: Some(Outcome::Wrong), ..base("för stort", "the picture is encrypted and the license server's answer can't be understood") },
+        Case { handler: |d, r, s| { let b = d.asked(r, s); respond(s, "200 OK", "", &license(&b, &[(bytes(OTHER), bytes(KEY), USABLE)])) }, ..base("fel nyckel i licensen", "the picture can't be shown: the license lacks the key") },
+        Case { handler: |d, r, s| { let b = d.asked(r, s); respond(s, "200 OK", "", &license(&b, &[(bytes(KID), bytes(KEY), NOT_ALLOWED)])) }, ..base("HDCP", "the picture can't be shown: the license does not allow the screen (HDCP)") },
+        Case { setup: Setup { blind: true, ..Setup::default() }, ..base("no decoder", "the picture can't be shown: the device can't decode video/avc") },
+        Case { setup: Setup { taken: 100, ..Setup::default() }, within: 5, ..base("avkodarna upptagna", "the picture can't be shown: the device's decoders are busy") },
+        Case { setup: Setup { mute: true, ..Setup::default() }, within: 9, ..base("tyst avkodare", "the picture can't be shown: the system's decoder does not answer") },
+        Case { window: false, within: 4, ..base("inget fönster", "the picture is copy-protected and can only be shown straight in a window: the app must give the surface's ANativeWindow to dope_protected_window") },
+        Case { line: "", ..base("ingen adress", "the picture is locked with Widevine and the address of the license is missing") },
+        Case { licensing: Licensing::No, ..base("ingen får frågas", "the picture is locked with Widevine and no license may be fetched") },
     ];
     let film = Arc::new(with(&LOCKED, &[KID]));
     for some in cases.chunks(6) {
@@ -391,8 +394,8 @@ fn widevine_fel_sags_en_gang() {
     }
 }
 
-/// Licensen förnyas, avkodaren eller hela sessionen tas ifrån oss, fönstret försvinner och kommer
-/// tillbaka, någon spolar eller pausar. Efteråt går det vidare i takt.
+/// The license is renewed, the decoder or the whole session is taken from us, the window disappears and
+/// comes back, someone seeks or pauses. Afterward it goes on in sync.
 #[test]
 fn widevine_avbrott() {
     fair(widevine_avbrott_en_gang);
@@ -428,7 +431,7 @@ fn widevine_avbrott_en_gang() {
                 println!("{name}: {:?} blink {} pip {} frågor {} fel {errors:.1?} avkodare {:?}", seen.stats, seen.flashes.len(), seen.beeps.len(), desk.count(), world.started.lock().unwrap());
                 assert_eq!((seen.error.as_deref(), desk.count()), (None, licenses), "{name}");
                 assert!(seen.flashes.len() >= least && seen.beeps.len() >= least.min(8), "{name}");
-                // De sista är långt efter avbrottet.
+                // The last ones are long after the interruption.
                 assert!(errors[errors.len() - 3..].iter().all(|e| e.abs() < 30.0), "{name}: {errors:?}");
                 if name == "fönstret byts" {
                     assert_eq!(world.shown.lock().unwrap().last().unwrap().window, WINDOW + 1);
@@ -441,7 +444,7 @@ fn widevine_avbrott_en_gang() {
     });
 }
 
-/// Trasiga prov och trasiga lådor får aldrig ge krasch eller hänga, bara bilder som fattas eller ett fel.
+/// Broken samples and broken boxes must never give a crash or hang, only missing pictures or an error.
 #[test]
 fn widevine_med_skadad_film() {
     let good = with(&LOCKED, &[KID]);
@@ -449,7 +452,7 @@ fn widevine_med_skadad_film() {
     std::thread::scope(|scope| {
         for seed in 0..6u32 {
             let mut data = good.clone();
-            // Låt filens lådor vara hela i hälften, så att skadan når avkodaren.
+            // Let the file's boxes be whole in half of them, so that the damage reaches the decoder.
             let mut random = 0x9E37_79B9u32.wrapping_mul(seed + 1);
             for _ in 0..40 {
                 random ^= random << 13;
@@ -464,7 +467,7 @@ fn widevine_med_skadad_film() {
                 let set = set(&world, &server.url("/licens"));
                 let seen = watch(&world, &set, &server.url("/fil"), Duration::from_secs(16), |_, _| {});
                 println!("{seed}: {:?} {:?} visade {}", seen.error, seen.stats, world.shown.lock().unwrap().len());
-                // Skadan syns i avkodaren, och det är meningen här.
+                // The damage shows in the decoder, and that is the intention here.
                 world.damaged.store(0, SeqCst);
                 drain(world.clone(), "skadad", set);
             });
@@ -472,7 +475,7 @@ fn widevine_med_skadad_film() {
     });
 }
 
-/// Det skyddade går inte att spela in eller spola i på disk, och öppna strömmar rör aldrig systemet.
+/// What is protected cannot be recorded or seeked in on disk, and clear streams never touch the system.
 #[test]
 fn widevine_sparas_inte_och_oppet_ar_som_vanligt() {
     let (world, desk) = (World::new(Setup::default()), Desk::both());
@@ -491,11 +494,11 @@ fn widevine_sparas_inte_och_oppet_ar_som_vanligt() {
         }
     });
     println!("{refused:?}");
-    assert!(seen.error.is_none() && seen.flashes.len() >= 3 && refused.unwrap().contains("kopieringsskyddad"));
+    assert!(seen.error.is_none() && seen.flashes.len() >= 3 && refused.unwrap().contains("copy-protected"));
     assert!(!std::path::Path::new(&out.0).exists());
     std::fs::remove_dir_all(&folder).unwrap();
     drain(world.clone(), "sparas", set);
-    // Utan lås.
+    // Without encryption.
     let (world, desk) = (World::new(Setup { missing: true, ..Setup::default() }), Desk::both());
     let server = serve(CLEAR.clone(), &desk);
     let set = self::set(&world, &server.url("/licens"));
@@ -508,8 +511,9 @@ fn widevine_sparas_inte_och_oppet_ar_som_vanligt() {
     drain(world.clone(), "öppet", set);
 }
 
-/// En sändning som byter nyckel, med tillbakaspolning till disk vald: den ligger bara i minnet, och
-/// går att spola i över bytet utan nya frågor. Licensen förnyas av tråden som har förbindelsen.
+/// A live stream that changes key, with seeking back on disk chosen: it is only in memory, and can be
+/// seeked in across the change without new questions. The license is renewed by the thread that has the
+/// connection.
 #[test]
 fn widevine_sandning_med_tillbakaspolning() {
     fair(widevine_sandning_med_tillbakaspolning_en_gang);
@@ -561,15 +565,15 @@ fn widevine_sandning_med_tillbakaspolning_en_gang() {
         }
         assert_eq!(std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().metadata().map_or(0, |m| m.len())).sum::<u64>(), 0, "något sparades");
     });
-    // Luckor i det som visades: var i filmen, och hur länge.
+    // Gaps in what was shown: where in the film, and for how long.
     let gaps: Vec<_> = world.shown.lock().unwrap().windows(2).filter(|w| w[1].at - w[0].at > Duration::from_millis(100)).map(|w| (w[0].time / 3600, w[1].time / 3600, w[1].at - w[0].at)).collect();
     println!("luckor {gaps:?}");
     let last = world.shown.lock().unwrap().last().unwrap().at;
     assert!(gaps.is_empty() && seen.beeps.last().unwrap().saturating_duration_since(last) < Duration::from_secs(1), "bilden stannade: {gaps:?}");
     println!("{:?} blink {} pip {} bakåt {back:?} frågor {asked} och {} {events:#?}", seen.stats, seen.flashes.len(), seen.beeps.len(), desk.count());
     assert!(seen.error.is_none() && back.unwrap() > 4.0 && seen.flashes.len() >= 15 && seen.beeps.len() >= 15, "{:?}", seen.error);
-    assert!(events.iter().any(|e| e.contains("sparas bara i minnet")));
-    // Två licenser och en eller två förnyelser, och inget mer efter hoppet.
+    assert!(events.iter().any(|e| e.contains("only kept in memory")));
+    // Two licenses and one or two renewals, and nothing more after the seek.
     assert!((3..=4).contains(&asked) && desk.count() == asked, "{asked} {}", desk.count());
     std::fs::remove_dir_all(&folder).unwrap();
     alone(&server);

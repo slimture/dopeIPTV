@@ -1,30 +1,30 @@
-//! Strömmar med ett eget protokoll: RTSP, SRT och RTMP. Alla kopplas upp på nytt
-//! när de bryts, och lämnar ifrån sig MPEG-TS eller något annat som läsarna kan.
+//! Streams with a protocol of their own: RTSP, SRT and RTMP. All of them reconnect when they break,
+//! and hand over MPEG-TS or something else that the readers know.
 use super::error::{Error, Kind};
 use super::http::Client;
 use super::{Chunk, backoff::Backoff};
 use std::time::Instant;
 
 const FIRST_TRIES: usize = 5;
-/// Så mycket ska ha kommit innan något ur en lista räknas som öppnat. Ett tomt
-/// huvud räcker inte.
+/// This much must have arrived before something from a list counts as opened. An empty header is not
+/// enough.
 const OPENED: usize = 188;
 
-/// En uppkoppling. Den stängs när den släpps.
+/// A connection. It is closed when it is dropped.
 pub trait Session: Send + Sized {
     type Address: Send;
     const SCHEME: &'static str;
 
-    /// Datorn, för felen.
+    /// The host, for the errors.
     fn host(address: &Self::Address) -> &str;
 
-    /// `from` är hur långt in i en film vi redan har kommit, i sekunder.
+    /// `from` is how far into a film we have already come, in seconds.
     fn open(client: &mut Client, address: &Self::Address, from: f64) -> Result<Self, Error>;
 
-    /// Noll när filmen är slut. En sändning som tar slut är ett fel, för den kan komma igen.
+    /// Zero when the film is over. A live stream that ends is an error, because it can come back.
     fn read(&mut self, client: &Client, out: &mut [u8]) -> Result<usize, Error>;
 
-    /// Det som finns i strömmen. Är det lika efter ett avbrott kan läsaren fortsätta.
+    /// What the stream contains. If it is the same after an interruption, the reader can continue.
     fn streams(&self) -> Vec<(u8, Vec<u8>)> {
         Vec::new()
     }
@@ -34,24 +34,24 @@ pub trait Session: Send + Sized {
     }
 }
 
-/// En kanal eller film som kopplas upp på nytt när den bryts.
+/// A channel or film that is reconnected when it breaks.
 pub struct Line<S: Session> {
     address: S::Address,
     session: Option<S>,
     backoff: Backoff,
     begun: bool,
     done: bool,
-    /// Strömmarna från förra gången.
+    /// The streams from last time.
     streams: Vec<(u8, Vec<u8>)>,
     new: bool,
-    /// Så långt i en film har vi kommit. Där fortsätter vi om den bryts.
+    /// This far into a film we have come. That is where we continue if it breaks.
     position: f64,
 }
 
-/// Vilken som helst av dem.
+/// Any one of them.
 pub trait Direct: Send {
-    /// Ett enda försök, tills det första har kommit. För den som har något annat att
-    /// prova om det inte går.
+    /// A single attempt, until the first data has arrived. For a caller that has something else to try if
+    /// it fails.
     fn begin(&mut self, client: &mut Client) -> Result<Vec<u8>, Error>;
     fn read(&mut self, client: &mut Client, out: &mut [u8]) -> Result<Chunk, Error>;
     fn close(&mut self);
@@ -99,7 +99,7 @@ impl<S: Session> Line<S> {
         }
     }
 
-    /// Försöker tills det går, eller ger upp om det aldrig har gått.
+    /// Tries until it works, or gives up if it has never worked.
     fn connect(&mut self, client: &mut Client) -> Result<(), Error> {
         loop {
             let error = match S::open(client, &self.address, self.position) {

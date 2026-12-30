@@ -1,5 +1,5 @@
-//! Bilden som en CVPixelBuffer, för bild-i-bild och annat i systemet som visar
-//! bilder själv. Görs utan grafikkortet, som en app i bakgrunden inte får använda.
+//! The picture as a CVPixelBuffer, for picture-in-picture and other parts of the system that show
+//! pictures themselves. Made without the GPU, which an app in the background may not use.
 use super::Object;
 use crate::video::toolbox::{Buffer, Surface, system::Image};
 use crate::video::{Colour, Matrix, Picture, Pixels, Primaries, Samples, Sampling, Transfer};
@@ -41,17 +41,17 @@ unsafe extern "C" {
     fn CFDictionaryCreate(allocator: Raw, keys: *const Raw, values: *const Raw, count: isize, on_keys: Raw, on_values: Raw) -> Raw;
 }
 
-/// Kretsens egen yta när det går, annars en kopia i åtta eller tio bitar.
+/// The chip's own surface when possible, otherwise a copy in eight or ten bits.
 pub fn buffer(picture: &Arc<Picture>) -> Option<Object> {
-    // Systemet känner inte till färgerna i Dolby Vision profil 5, så då blir den vanlig HDR först.
+    // The system does not know the colors of Dolby Vision profile 5, so it becomes ordinary HDR first.
     if !picture.is_odd()
         && let Pixels::Card { owner, .. } = &picture.pixels
         && let Some(surface) = owner.any().downcast_ref::<Surface<Image>>()
         && surface.buffer.size() == (picture.format.width, picture.format.height)
     {
-        // SAFETY: ytan lever så länge bilden gör det, och vi tar en egen andel.
+        // SAFETY: the surface lives as long as the picture does, and we take a share of our own.
         let buffer = Object::new(unsafe { CFRetain(surface.buffer.raw()) })?;
-        // Kretsen märker ytan med det som strömmen säger, även när det är fel.
+        // The chip marks the surface with what the stream says, even when it is wrong.
         mark(&buffer, picture.format.colours());
         return Some(buffer);
     }
@@ -72,7 +72,7 @@ fn copy(picture: &Picture) -> Option<Object> {
         (_, true, false) => b"x420",
         (_, true, true) => b"xf20",
     };
-    // SAFETY: allt lever under anropen, och varje rad skrivs inom planets minne.
+    // SAFETY: everything lives during the calls, and every row is written within the plane's memory.
     unsafe {
         let (keys, values) = (&raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
         let empty = Object::new(CFDictionaryCreate(null(), null(), null(), 0, keys, values))?;
@@ -98,9 +98,9 @@ fn copy(picture: &Picture) -> Option<Object> {
     }
 }
 
-/// Säger systemet hur färgerna ska visas.
+/// Tells the system how the colors are to be shown.
 fn mark(buffer: &Object, colour: Colour) {
-    // SAFETY: allt lever under anropen, och märkningen är trådsäker.
+    // SAFETY: everything lives during the calls, and the marking is thread-safe.
     unsafe {
         let matrix = match colour.matrix {
             Matrix::Bt601 => kCVImageBufferYCbCrMatrix_ITU_R_601_4,
@@ -118,13 +118,13 @@ fn mark(buffer: &Object, colour: Colour) {
             Transfer::Sdr => kCVImageBufferTransferFunction_ITU_R_709_2,
         };
         for (key, value) in [(kCVImageBufferYCbCrMatrixKey, matrix), (kCVImageBufferColorPrimariesKey, primaries), (kCVImageBufferTransferFunctionKey, transfer)] {
-            // 1: följer med när bufferten kopieras.
+            // 1: follows along when the buffer is copied.
             CVBufferSetAttachment(buffer.0, key, value, 1);
         }
     }
 }
 
-/// Bildens plan om vartannat. Tio bitar ligger högst upp i varje ord.
+/// The picture's planes interleaved. Ten bits are at the top of each word.
 fn fill(out: &mut [u8], stride: usize, picture: &Picture, planes: &[usize]) {
     for (part, &plane) in planes.iter().enumerate() {
         let view = picture.plane(plane);
@@ -141,7 +141,7 @@ fn fill(out: &mut [u8], stride: usize, picture: &Picture, planes: &[usize]) {
     }
 }
 
-/// Är bufferten märkt med den vanliga matrisen för små bilder, och inget annat?
+/// Is the buffer marked with the usual matrix for small pictures, and nothing else?
 #[cfg(test)]
 pub(crate) fn marked_601(buffer: &Object) -> bool {
     #[link(name = "CoreVideo", kind = "framework")]
@@ -152,7 +152,7 @@ pub(crate) fn marked_601(buffer: &Object) -> bool {
     unsafe extern "C" {
         fn CFEqual(a: Raw, b: Raw) -> u8;
     }
-    // SAFETY: bufferten lever, och svaret är vårt att släppa.
+    // SAFETY: the buffer is alive, and the answer is ours to release.
     unsafe {
         let found = Object::new(CVBufferCopyAttachment(buffer.0, kCVImageBufferYCbCrMatrixKey, std::ptr::null_mut()));
         found.is_some_and(|f| CFEqual(f.0, kCVImageBufferYCbCrMatrix_ITU_R_601_4) != 0)

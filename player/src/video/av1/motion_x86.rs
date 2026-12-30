@@ -1,27 +1,27 @@
-//! Hela förutsägelsen ur en referens i ett svep, för x86-64 med AVX2: båda
-//! filtren, avrundningen och skrivningen, utan mellanlager för rutan. Den ger
-//! samma tal som den enkla koden i `inter`, som är förlagan.
+//! The whole prediction from one reference in one sweep, for x86-64 with AVX2: both
+//! filters, the rounding and the write, without an intermediate buffer for the block. It
+//! gives the same numbers as the plain code in `inter`, which is the model for it.
 //!
-//! Rutan görs i remsor om 16, 8 eller 4 kolumner. Det vågräta steget lämnar
-//! raderna i och i + 1 flätade, så som pmaddwd vill ha dem, i `pairs`; det
-//! lodräta läser dem därifrån i samma instruktion som gångrar. Då behövs
-//! inga flyttar mellan register, och varje rad flätas bara en gång.
+//! The block is done in strips of 16, 8 or 4 columns. The horizontal step leaves
+//! rows i and i + 1 interleaved, the way pmaddwd wants them, in `pairs`; the
+//! vertical one loads them from there in the same instruction that multiplies. That way
+//! no moves between registers are needed, and each row is interleaved only once.
 //!
-//! Gränserna prövas en gång för hela rutan, i `block`. Efter det går allt
-//! med pekare: en prövning för varje läsning kostade mer än själva filtret.
+//! The bounds are checked once for the whole block, in `block`. After that everything
+//! uses pointers: a check for each load cost more than the filter itself.
 use super::super::super::plane::{Pixel, PlaneMut, PlaneRef};
 use super::super::{MAX_SIZE, Rounding};
 use std::arch::x86_64::*;
 use std::marker::PhantomData;
 
-/// Det som blir av förutsägelsen.
+/// What becomes of the prediction.
 const PIXELS: u8 = 0;
 const WORDS: u8 = 1;
 const MEAN: u8 = 2;
 
-/// Vart rutan ska. `KIND` är PIXELS (klipps och skrivs i bilden), WORDS
-/// (preds[] minus `bias` till arbetsminnet) eller MEAN (medelvärdet med den
-/// första förutsägelsen, som ligger i `first`, skrivs i bilden).
+/// Where the block goes. `KIND` is PIXELS (clipped and written to the picture), WORDS
+/// (preds[] minus `bias` to the working memory) or MEAN (the average with the
+/// first prediction, which is in `first`, written to the picture).
 pub(super) struct Out<'a, P: Pixel, const KIND: u8> {
     pixels: *mut P,
     stride: usize,
@@ -35,7 +35,7 @@ pub(super) struct Out<'a, P: Pixel, const KIND: u8> {
 }
 
 impl<'a, P: Pixel> Out<'a, P, PIXELS> {
-    /// Till rutan med hörnet (x, y) i `dst`.
+    /// To the block with the corner (x, y) in `dst`.
     pub(super) fn pixels(dst: &'a mut PlaneMut<'_, P>, x: usize, y: usize, w: usize, h: usize, max: i32) -> Self {
         let pixels = corner(dst, x, y, w, h);
         let null = std::ptr::null_mut();
@@ -59,15 +59,15 @@ impl<'a, P: Pixel> Out<'a, P, MEAN> {
     }
 }
 
-/// Pekare till rutans hörn, när hela rutan ligger i planet.
+/// Pointer to the corner of the block, when the whole block lies in the plane.
 fn corner<P: Pixel>(dst: &mut PlaneMut<'_, P>, x: usize, y: usize, w: usize, h: usize) -> *mut P {
     assert!(w > 0 && h > 0 && x + w <= dst.width() && y + h <= dst.height());
     dst.row_mut(x, y, w).as_mut_ptr()
 }
 
-/// Så många punkter räknat från den första som filtret behöver läser
-/// kärnorna i varje rad. De läser hela register, så det kan vara fler än vad
-/// filtret behöver; `n` är paren av tappar vågrätt.
+/// The kernels read this many pixels in each row, counted from the first one the filter
+/// needs. They read whole registers, so it can be more than the
+/// filter needs; `n` is the pairs of taps horizontally.
 pub(super) fn reads(bytes: usize, w: usize, n: usize) -> usize {
     match (bytes, n) {
         (_, 0) => w.max(4),
@@ -77,7 +77,7 @@ pub(super) fn reads(bytes: usize, w: usize, n: usize) -> usize {
     }
 }
 
-/// Det som skrivningen behöver, färdigt i register.
+/// What the write needs, ready in registers.
 #[derive(Clone, Copy)]
 struct Put<P> {
     pixels: *mut P,
@@ -87,7 +87,7 @@ struct Put<P> {
     w: usize,
     h: usize,
     max: __m256i,
-    /// MEAN: det som läggs till summan av de två förutsägelserna, och skiftet.
+    /// MEAN: what is added to the sum of the two predictions, and the shift.
     add: __m256i,
     count: __m128i,
 }
@@ -104,22 +104,22 @@ impl<P: Pixel> Put<P> {
             w: out.w,
             h: out.h,
             max: _mm256_set1_epi16(out.max as i16),
-            // 2 * bias och halva steget. Summan mättas: allt utanför 16 bitar
-            // ligger utanför bildpunkterna och klipps ändå.
+            // 2 * bias and half the step. The sum saturates: everything outside 16 bits
+            // is outside the pixels and is clipped anyway.
             add: _mm256_set1_epi16((2 * out.bias + (1 << post)) as i16),
             count: _mm_cvtsi32_si128(post as i32 + 1),
         }
     }
 
-    /// Sexton tal till rad `r` från kolumn `c`.
+    /// Sixteen numbers to row `r` from column `c`.
     ///
     /// # Safety
-    /// Raden och kolumnerna ska ligga i rutan som `Out` skapades för.
+    /// The row and the columns must lie in the block that `Out` was created for.
     #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn put16<const KIND: u8>(&self, r: usize, c: usize, value: __m256i) {
         debug_assert!(r < self.h && c + 16 <= self.w);
-        // SAFETY: anroparens löfte; `Out` har prövat att rutan ryms.
+        // SAFETY: the caller's promise; `Out` has checked that the block fits.
         unsafe {
             if KIND == WORDS {
                 return _mm256_storeu_si256(self.words.add(r * self.w + c).cast(), value);
@@ -138,15 +138,15 @@ impl<P: Pixel> Put<P> {
         }
     }
 
-    /// Som `put16` för `N` tal: åtta, fyra eller två.
+    /// Like `put16` for `N` numbers: eight, four or two.
     ///
     /// # Safety
-    /// Som `put16`.
+    /// Like `put16`.
     #[target_feature(enable = "avx2")]
     #[inline]
     unsafe fn put<const KIND: u8, const N: usize>(&self, r: usize, c: usize, value: __m128i) {
         debug_assert!(r < self.h && c + N <= self.w);
-        // SAFETY: anroparens löfte; `Out` har prövat att rutan ryms.
+        // SAFETY: the caller's promise; `Out` has checked that the block fits.
         unsafe {
             if KIND == WORDS {
                 return store::<N>(self.words.add(r * self.w + c).cast(), value);
@@ -177,14 +177,14 @@ impl<P: Pixel> Put<P> {
     }
 }
 
-/// De `N` första talen om 16 bitar.
+/// The first `N` 16-bit numbers.
 ///
 /// # Safety
-/// `N` tal ska gå att skriva från `to`.
+/// It must be possible to write `N` numbers from `to`.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn store<const N: usize>(to: *mut i16, value: __m128i) {
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe {
         match N {
             8 => _mm_storeu_si128(to.cast(), value),
@@ -194,8 +194,8 @@ unsafe fn store<const N: usize>(to: *mut i16, value: __m128i) {
     }
 }
 
-/// Paren av byte för pmaddubsw: utdata `j` i var halva tar byte `j + 2 * k`
-/// och nästa för par `k`, räknat från halvans första byte.
+/// Pairs of bytes for pmaddubsw: output `j` in each half takes byte `j + 2 * k`
+/// and the next one for pair `k`, counted from the first byte of the half.
 static BYTES: [[u8; 32]; 4] = {
     let mut masks = [[0u8; 32]; 4];
     let mut k = 0;
@@ -210,8 +210,8 @@ static BYTES: [[u8; 32]; 4] = {
     masks
 };
 
-/// Samma för två rader med åtta byte var i ett register om 16, fyra utdata
-/// för varje rad.
+/// The same for two rows of eight bytes each in a register of 16, four outputs
+/// for each row.
 static BYTES4: [[u8; 16]; 2] = {
     let mut masks = [[0u8; 16]; 2];
     let mut k = 0;
@@ -226,14 +226,14 @@ static BYTES4: [[u8; 16]; 2] = {
     masks
 };
 
-/// Paren för pmaddwd: fyra utdata ur åtta tal om 16 bitar.
+/// The pairs for pmaddwd: four outputs from eight 16-bit numbers.
 static WORDS4: [[u8; 16]; 2] = {
     let mut masks = [[0u8; 16]; 2];
     let mut k = 0;
     while k < 2 {
         let mut i = 0;
         while i < 16 {
-            // Utdata i / 4 tar talen i / 4 + 2 * k och nästa.
+            // Output i / 4 takes numbers i / 4 + 2 * k and the next one.
             masks[k][i] = (2 * (i / 4 + 2 * k + i % 4 / 2) + i % 2) as u8;
             i += 1;
         }
@@ -245,20 +245,20 @@ static WORDS4: [[u8; 16]; 2] = {
 #[target_feature(enable = "avx2")]
 #[inline]
 fn mask32(mask: &[u8; 32]) -> __m256i {
-    // SAFETY: fältet är 32 byte.
+    // SAFETY: the array is 32 bytes.
     unsafe { _mm256_loadu_si256(mask.as_ptr().cast()) }
 }
 
 #[target_feature(enable = "avx2")]
 #[inline]
 fn mask16(mask: &[u8; 16]) -> __m128i {
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { _mm_loadu_si128(mask.as_ptr().cast()) }
 }
 
-/// De `2 * N` mittersta tapparna två och två: halverade i 16 bitar för
-/// pmaddubsw (alla tappar är jämna, så inget går förlorat), hela i 32 bitar
-/// för pmaddwd.
+/// The middle `2 * N` taps two by two: halved in 16 bits for
+/// pmaddubsw (all taps are even, so nothing is lost), in full in 32 bits
+/// for pmaddwd.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn byte_taps<const N: usize>(taps: &[i16; 8]) -> [__m256i; N] {
@@ -277,41 +277,41 @@ fn word_taps<const N: usize>(taps: &[i16; 8]) -> [__m256i; N] {
     })
 }
 
-/// Två halvor om 128 bitar ur minnet, den första underst.
+/// Two 128-bit halves from memory, the first one lowest.
 ///
 /// # Safety
-/// 16 byte ska gå att läsa från `low` och från `high`.
+/// It must be possible to read 16 bytes from `low` and from `high`.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn load2(low: *const u8, high: *const u8) -> __m256i {
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe { _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(_mm_loadu_si128(low.cast())), _mm_loadu_si128(high.cast())) }
 }
 
-/// Källan: hörnet av det som läses och avståndet mellan raderna, i byte.
+/// The source: the corner of what is read and the distance between the rows, in bytes.
 #[derive(Clone, Copy)]
 struct From {
     at: *const u8,
     stride: usize,
-    /// Bara för debug_assert: det som `block` har prövat, i byte och rader.
+    /// Only for debug_assert: what `block` has checked, in bytes and rows.
     row: usize,
     rows: usize,
 }
 
 impl From {
-    /// Pekare till byte `c` på rad `r`, där `len` byte ska läsas.
+    /// Pointer to byte `c` in row `r`, where `len` bytes are to be read.
     ///
     /// # Safety
-    /// Det som läses ska ligga i den ruta som `block` har prövat.
+    /// What is read must lie in the block that `block` has checked.
     #[inline(always)]
     unsafe fn at(&self, r: usize, c: usize, len: usize) -> *const u8 {
         debug_assert!(r < self.rows && c + len <= self.row);
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { self.at.add(r * self.stride + c) }
     }
 }
 
-/// Avrundningen i det vågräta steget.
+/// The rounding in the horizontal step.
 #[derive(Clone, Copy)]
 struct Round {
     add: __m256i,
@@ -319,7 +319,7 @@ struct Round {
 }
 
 impl Round {
-    /// ( x + add ) >> shift, i fält om 16 eller 32 bitar.
+    /// ( x + add ) >> shift, in lanes of 16 or 32 bits.
     #[target_feature(enable = "avx2")]
     #[inline]
     fn new<const BITS: u32>(add: i32, shift: u32) -> Self {
@@ -328,7 +328,7 @@ impl Round {
     }
 }
 
-/// Vågrätt över byte: åtta utdata i var halva av `bytes`.
+/// Horizontally over bytes: eight outputs in each half of `bytes`.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn across_bytes<const N: usize>(bytes: __m256i, taps: &[__m256i; N], round: Round) -> __m256i {
@@ -339,7 +339,7 @@ fn across_bytes<const N: usize>(bytes: __m256i, taps: &[__m256i; N], round: Roun
     _mm256_sra_epi16(_mm256_add_epi16(sum, round.add), round.count)
 }
 
-/// Samma för två rader om fyra utdata, med åtta byte ur var rad.
+/// The same for two rows of four outputs, with eight bytes from each row.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn across_bytes4(bytes: __m128i, taps: &[__m256i; 2], round: Round) -> __m128i {
@@ -348,17 +348,17 @@ fn across_bytes4(bytes: __m128i, taps: &[__m256i; 2], round: Round) -> __m128i {
     _mm_sra_epi16(_mm_add_epi16(_mm_add_epi16(a, b), _mm256_castsi256_si128(round.add)), round.count)
 }
 
-/// Vågrätt över sexton punkter om 16 bitar: de jämna utdata och de udda, i
-/// fält om 32 bitar.
+/// Horizontally over sixteen 16-bit pixels: the even outputs and the odd ones, in
+/// 32-bit lanes.
 ///
 /// # Safety
-/// `from` ska gå att läsa i `16 + 2 * N - 1` punkter.
+/// `from` must be readable for `16 + 2 * N - 1` pixels.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn across16<const N: usize>(from: *const u8, taps: &[__m256i; N], round: Round) -> (__m256i, __m256i) {
     let (mut even, mut odd) = (round.add, round.add);
     for (k, tap) in taps.iter().enumerate() {
-        // SAFETY: den sista läsningen slutar 2 * N - 1 punkter efter de sexton.
+        // SAFETY: the last load ends 2 * N - 1 pixels after the sixteen.
         let (a, b) = unsafe { (_mm256_loadu_si256(from.add(4 * k).cast()), _mm256_loadu_si256(from.add(4 * k + 2).cast())) };
         even = _mm256_add_epi32(even, _mm256_madd_epi16(a, *tap));
         odd = _mm256_add_epi32(odd, _mm256_madd_epi16(b, *tap));
@@ -366,24 +366,24 @@ unsafe fn across16<const N: usize>(from: *const u8, taps: &[__m256i; N], round: 
     (_mm256_sra_epi32(even, round.count), _mm256_sra_epi32(odd, round.count))
 }
 
-/// Samma för åtta punkter: de jämna utdata i den undre halvan, de udda i den
-/// övre.
+/// The same for eight pixels: the even outputs in the lower half, the odd ones in the
+/// upper.
 ///
 /// # Safety
-/// `from` ska gå att läsa i `8 + 2 * N - 1` punkter.
+/// `from` must be readable for `8 + 2 * N - 1` pixels.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn across8<const N: usize>(from: *const u8, taps: &[__m256i; N], round: Round) -> __m256i {
     let mut sum = round.add;
     for (k, tap) in taps.iter().enumerate() {
-        // SAFETY: den sista läsningen slutar 2 * N - 1 punkter efter de åtta.
+        // SAFETY: the last load ends 2 * N - 1 pixels after the eight.
         let both = unsafe { load2(from.add(4 * k), from.add(4 * k + 2)) };
         sum = _mm256_add_epi32(sum, _mm256_madd_epi16(both, *tap));
     }
     _mm256_sra_epi32(sum, round.count)
 }
 
-/// Fyra utdata i fält om 32 bitar, ur åtta punkter om 16 bitar.
+/// Four outputs in 32-bit lanes, from eight 16-bit pixels.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn across4(points: __m128i, taps: &[__m256i; 2], round: Round) -> __m128i {
@@ -392,7 +392,7 @@ fn across4(points: __m128i, taps: &[__m256i; 2], round: Round) -> __m128i {
     _mm_sra_epi32(_mm_add_epi32(_mm_add_epi32(a, b), _mm256_castsi256_si128(round.add)), round.count)
 }
 
-/// Jämna och udda utdata i fält om 32 bitar, som tal om 16 bitar i ordning.
+/// Even and odd outputs in 32-bit lanes, as 16-bit numbers in order.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn weave16(even: __m256i, odd: __m256i) -> __m256i {
@@ -405,18 +405,18 @@ fn weave8(both: __m256i) -> __m128i {
     _mm_blend_epi16::<0xAA>(_mm256_castsi256_si128(both), _mm_slli_epi32::<16>(_mm256_extracti128_si256::<1>(both)))
 }
 
-/// Ordningen i `pairs` och därmed i det lodräta stegets fält om 32 bitar.
-/// ORDERED: kolumn 0 till 3 och 8 till 11 i det ena registret (0 till 3 och 4
-/// till 7 när det bara finns ett). ODDS: jämna kolumner för sig.
+/// The order in `pairs` and thereby in the 32-bit lanes of the vertical step.
+/// ORDERED: columns 0 to 3 and 8 to 11 in one register (0 to 3 and 4
+/// to 7 when there is only one). ODDS: even columns by themselves.
 const ORDERED: bool = false;
 const ODDS: bool = true;
 
-/// Det lodräta steget för sexton kolumner: `h` rader ur `pairs`, två
-/// register per rad.
+/// The vertical step for sixteen columns: `h` rows from `pairs`, two
+/// registers per row.
 ///
 /// # Safety
-/// `pairs` ska ha `2 * ( h + 2 * N - 2 )` register, och kolumnerna från `c`
-/// ska ligga i rutan.
+/// `pairs` must have `2 * ( h + 2 * N - 2 )` registers, and the columns from `c`
+/// must lie in the block.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn down16<P: Pixel, const KIND: u8, const N: usize, const ORDER: bool>(
@@ -429,22 +429,22 @@ unsafe fn down16<P: Pixel, const KIND: u8, const N: usize, const ORDER: bool>(
     for r in 0..put.h {
         let (mut a, mut b) = (round.add, round.add);
         for (k, tap) in taps.iter().enumerate() {
-            // SAFETY: r + 2 * k är högst h + 2 * N - 3.
+            // SAFETY: r + 2 * k is at most h + 2 * N - 3.
             let (low, high) = unsafe { (_mm256_loadu_si256(pairs.add(2 * r + 4 * k)), _mm256_loadu_si256(pairs.add(2 * r + 4 * k + 1))) };
             a = _mm256_add_epi32(a, _mm256_madd_epi16(low, *tap));
             b = _mm256_add_epi32(b, _mm256_madd_epi16(high, *tap));
         }
         let (a, b) = (_mm256_sra_epi32(a, round.count), _mm256_sra_epi32(b, round.count));
         let value = if ORDER == ODDS { weave16(a, b) } else { _mm256_packs_epi32(a, b) };
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { put.put16::<KIND>(r, c, value) };
     }
 }
 
-/// Samma för åtta kolumner, ett register per rad.
+/// The same for eight columns, one register per row.
 ///
 /// # Safety
-/// `pairs` ska ha `h + 2 * N - 2` register, och kolumnerna ska ligga i rutan.
+/// `pairs` must have `h + 2 * N - 2` registers, and the columns must lie in the block.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn down8<P: Pixel, const KIND: u8, const N: usize, const ORDER: bool>(
@@ -457,42 +457,42 @@ unsafe fn down8<P: Pixel, const KIND: u8, const N: usize, const ORDER: bool>(
     for r in 0..put.h {
         let mut sum = round.add;
         for (k, tap) in taps.iter().enumerate() {
-            // SAFETY: r + 2 * k är högst h + 2 * N - 3.
+            // SAFETY: r + 2 * k is at most h + 2 * N - 3.
             let both = unsafe { _mm256_loadu_si256(pairs.add(r + 2 * k)) };
             sum = _mm256_add_epi32(sum, _mm256_madd_epi16(both, *tap));
         }
         let sum = _mm256_sra_epi32(sum, round.count);
         let value = if ORDER == ODDS { weave8(sum) } else { _mm_packs_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256::<1>(sum)) };
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { put.put::<KIND, 8>(r, c, value) };
     }
 }
 
-/// Samma för `W` kolumner, fyra eller två, i halva register.
+/// The same for `W` columns, four or two, in half registers.
 ///
 /// # Safety
-/// `pairs` ska ha `h + 2 * N - 2` halva register, och rutan ska vara `W` bred.
+/// `pairs` must have `h + 2 * N - 2` half registers, and the block must be `W` wide.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn down4<P: Pixel, const KIND: u8, const N: usize, const W: usize>(pairs: *const __m128i, taps: &[__m256i; N], round: Round, put: &Put<P>) {
     for r in 0..put.h {
         let mut sum = _mm256_castsi256_si128(round.add);
         for (k, tap) in taps.iter().enumerate() {
-            // SAFETY: r + 2 * k är högst h + 2 * N - 3.
+            // SAFETY: r + 2 * k is at most h + 2 * N - 3.
             let both = unsafe { _mm_loadu_si128(pairs.add(r + 2 * k)) };
             sum = _mm_add_epi32(sum, _mm_madd_epi16(both, _mm256_castsi256_si128(*tap)));
         }
         let sum = _mm_sra_epi32(sum, round.count);
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { put.put::<KIND, W>(r, 0, _mm_packs_epi32(sum, sum)) };
     }
 }
 
-/// Båda filtren.
+/// Both filters.
 ///
 /// # Safety
-/// `from` ska rymma `h + 2 * V - 1` rader om `reads` punkter, och `pairs`
-/// ska vara prövat av `block`.
+/// `from` must hold `h + 2 * V - 1` rows of `reads` pixels, and `pairs`
+/// must have been checked by `block`.
 #[target_feature(enable = "avx2")]
 unsafe fn both_ways<P: Pixel, const KIND: u8, const H: usize, const V: usize>(
     from: From,
@@ -504,8 +504,8 @@ unsafe fn both_ways<P: Pixel, const KIND: u8, const H: usize, const V: usize>(
 ) {
     let (w, rows) = (put.w, put.h + 2 * V - 1);
     let taps_v = word_taps::<V>(filters.1);
-    // SAFETY (hela funktionen): läsningarna håller sig inom `reads` punkter
-    // på `rows` rader, och `pairs` skrivs med ett par mindre än raderna.
+    // SAFETY (the whole function): the reads stay within `reads` pixels
+    // in `rows` rows, and `pairs` is written with one pair fewer than the rows.
     unsafe {
         if P::BYTES == 1 {
             let taps = byte_taps::<H>(filters.0);
@@ -523,8 +523,8 @@ unsafe fn both_ways<P: Pixel, const KIND: u8, const H: usize, const V: usize>(
                 c += 16;
             }
             if w == 8 {
-                // Två rader på en gång, en i var halva. Fyra tal ur raden
-                // flyttas till var halva, så att paren hamnar i ordning.
+                // Two rows at a time, one in each half. Four numbers from the row
+                // are moved to each half, so that the pairs end up in order.
                 let line = |r: usize| across_bytes(load2(from.at(r, 0, 16), from.at(r + 1, 0, 16)), &taps, across);
                 let first = _mm256_castsi128_si256(_mm_loadu_si128(from.at(0, 0, 16).cast()));
                 let mut prev = _mm256_permute4x64_epi64::<0x10>(across_bytes(first, &taps, across));
@@ -591,26 +591,26 @@ unsafe fn both_ways<P: Pixel, const KIND: u8, const H: usize, const V: usize>(
 }
 
 /// # Safety
-/// Som `down4`.
+/// Like `down4`.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn down4_or_2<P: Pixel, const KIND: u8, const N: usize>(pairs: *const __m128i, taps: &[__m256i; N], round: Round, put: &Put<P>) {
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe {
         if put.w == 4 { down4::<P, KIND, N, 4>(pairs, taps, round, put) } else { down4::<P, KIND, N, 2>(pairs, taps, round, put) }
     }
 }
 
-/// Bara vågrätt. Avrundningen i `round` är de två stegens i ett.
+/// Horizontal only. The rounding in `round` is that of the two steps in one.
 ///
 /// # Safety
-/// `from` ska rymma `h` rader om `reads` punkter.
+/// `from` must hold `h` rows of `reads` pixels.
 #[target_feature(enable = "avx2")]
 unsafe fn only_across<P: Pixel, const KIND: u8, const H: usize>(from: From, filter: &[i16; 8], round: Round, bias: __m256i, put: &Put<P>) {
     let w = put.w;
     let half_bias = _mm256_castsi256_si128(bias);
-    // SAFETY (hela funktionen): läsningarna håller sig inom `reads` punkter
-    // på `h` rader och skrivningarna inom rutan.
+    // SAFETY (the whole function): the reads stay within `reads` pixels
+    // in `h` rows and the writes within the block.
     unsafe {
         if P::BYTES == 1 {
             let taps = byte_taps::<H>(filter);
@@ -659,28 +659,28 @@ unsafe fn only_across<P: Pixel, const KIND: u8, const H: usize>(from: From, filt
 }
 
 /// # Safety
-/// Raden ska ligga i rutan, som ska vara fyra eller två bred.
+/// The row must lie in the block, which must be four or two wide.
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn put_4_or_2<P: Pixel, const KIND: u8>(put: &Put<P>, r: usize, value: __m128i) {
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe { if put.w == 4 { put.put::<KIND, 4>(r, 0, value) } else { put.put::<KIND, 2>(r, 0, value) } }
 }
 
-/// Bara lodrätt, rakt ur planet.
+/// Vertical only, straight from the plane.
 ///
 /// # Safety
-/// Som `both_ways`.
+/// Like `both_ways`.
 #[target_feature(enable = "avx2")]
 unsafe fn only_down<P: Pixel, const KIND: u8, const V: usize>(from: From, filter: &[i16; 8], round: Round, bias: __m256i, pairs: *mut __m256i, put: &Put<P>) {
     let (w, rows) = (put.w, put.h + 2 * V - 1);
-    // SAFETY (hela funktionen): som i `both_ways`.
+    // SAFETY (the whole function): as in `both_ways`.
     unsafe {
         if P::BYTES == 1 {
             let taps = byte_taps::<V>(filter);
             let mut c = 0;
             while c + 16 <= w {
-                // Åtta byte i var halva, så att paren hamnar i ordning.
+                // Eight bytes in each half, so that the pairs end up in order.
                 let line = |r: usize| _mm256_permute4x64_epi64::<0x10>(_mm256_castsi128_si256(_mm_loadu_si128(from.at(r, c, 16).cast())));
                 let mut prev = line(0);
                 for r in 1..rows {
@@ -760,17 +760,17 @@ unsafe fn only_down<P: Pixel, const KIND: u8, const V: usize>(from: From, filter
     }
 }
 
-/// Rutan på hela punkter: punkten gånger 1 << post, minus bias.
+/// The block at whole pixels: the pixel times 1 << post, minus bias.
 ///
 /// # Safety
-/// `from` ska rymma `h` rader om `reads` punkter.
+/// `from` must hold `h` rows of `reads` pixels.
 #[target_feature(enable = "avx2")]
 unsafe fn whole<P: Pixel, const KIND: u8>(from: From, post: u32, bias: __m256i, put: &Put<P>) {
     let count = _mm_cvtsi32_si128(post as i32);
     let half = _mm256_castsi256_si128(bias);
     let w = put.w;
     for r in 0..put.h {
-        // SAFETY: läsningarna håller sig inom raden och skrivningarna inom rutan.
+        // SAFETY: the reads stay within the row and the writes within the block.
         unsafe {
             if w >= 16 {
                 for c in (0..w).step_by(16) {
@@ -795,19 +795,19 @@ unsafe fn whole<P: Pixel, const KIND: u8>(from: From, post: u32, bias: __m256i, 
     }
 }
 
-/// Mellanlagret `pairs` i tal om 16 bitar: två register för varje par av
-/// rader i en remsa.
+/// The intermediate buffer `pairs` in 16-bit numbers: two registers for each pair of
+/// rows in a strip.
 pub(super) const PAIRS: usize = 32 * (MAX_SIZE + 8);
 
-/// Rutan med hörnet (x, y) i `src`, `out.w` gånger `out.h` punkter, där
-/// måtten är jämna tvåpotenser från 2 till 128. `filters` är tapparna vågrätt
-/// och lodrätt och `pairs` hur många par av dem som inte är noll på den
-/// ledden: 2, 3 eller 4, eller 0 när läget är en hel punkt. En ruta som är
-/// högst fyra bred har alltid 2 vågrätt.
+/// The block with the corner (x, y) in `src`, `out.w` by `out.h` pixels, where
+/// the dimensions are powers of two from 2 to 128. `filters` are the taps horizontally
+/// and vertically and `pairs` how many pairs of them are not zero in that
+/// direction: 2, 3 or 4, or 0 when the position is a whole pixel. A block that is
+/// at most four wide always has 2 horizontally.
 ///
-/// Det som läses är rad y + 1 - pairs.1 till y + h + pairs.1 - 1 och
-/// `reads` punkter från x + 1 - pairs.0; det ska ligga i planet. Punkterna
-/// ska ligga inom bitdjupet.
+/// What is read is rows y + 1 - pairs.1 to y + h + pairs.1 - 1 and
+/// `reads` pixels from x + 1 - pairs.0; it must lie in the plane. The pixels
+/// must be within the bit depth.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn block<P: Pixel, const KIND: u8>(
@@ -826,7 +826,7 @@ pub(super) fn block<P: Pixel, const KIND: u8>(
     assert!(matches!(nx, 0 | 2..=4) && matches!(ny, 0 | 2..=4) && (w > 4 || nx <= 2) && work.len() >= PAIRS);
     assert!(P::BYTES == 2 || rnd.round0 == 3);
     let before = |at: usize, n: usize| (at + usize::from(n > 0)).checked_sub(n);
-    let (Some(left), Some(top)) = (before(x, nx), before(y, ny)) else { panic!("rutan börjar utanför planet") };
+    let (Some(left), Some(top)) = (before(x, nx), before(y, ny)) else { panic!("the tile starts outside the plane") };
     let cols = reads(P::BYTES, w, nx);
     let rows = if ny == 0 { h } else { h + 2 * ny - 1 };
     assert!(left + cols <= src.width() && top + rows <= src.height());
@@ -834,15 +834,15 @@ pub(super) fn block<P: Pixel, const KIND: u8>(
     let bias = out.bias;
     let put = Put::new(&out, rnd.post);
     let pairs = work.as_mut_ptr().cast::<__m256i>();
-    // Byte räknas med halva tappar, och då blir skiftet ett mindre.
+    // Bytes are computed with halved taps, and the shift is then one less.
     let one = |add: i32, shift: u32| {
         if P::BYTES == 1 { Round::new::<16>(add / 2, shift - 1) } else { Round::new::<32>(add - (bias << shift), shift) }
     };
     let bias16 = _mm256_set1_epi16(bias as i16);
-    // Det andra steget gångrar med 128 när läget är en hel punkt på den ledden.
+    // The second step multiplies by 128 when the position is a whole pixel in that direction.
     let left_over = rnd.round1 - 7;
-    // SAFETY (alla anrop): rutan som läses är prövad ovan, den som skrivs när
-    // `out` skapades, och `pairs` rymmer två register för varje par av rader.
+    // SAFETY (all calls): the block that is read is checked above, the one written when
+    // `out` was created, and `pairs` holds two registers for each pair of rows.
     unsafe {
         macro_rules! by_pairs {
             ($n:expr, $m:ident => $body:expr) => {
@@ -856,7 +856,7 @@ pub(super) fn block<P: Pixel, const KIND: u8>(
         match (nx, ny) {
             (0, 0) => whole::<P, KIND>(from, rnd.post, bias16, &put),
             (_, 0) => {
-                // Round2( Round2( s, round0 ), rest ) i ett enda skift.
+                // Round2( Round2( s, round0 ), the rest ) in a single shift.
                 let add = ((1 << rnd.round0) >> 1) + (((1 << left_over) >> 1) << rnd.round0);
                 let round = one(add, rnd.round0 + left_over);
                 by_pairs!(nx, H => only_across::<P, KIND, H>(from, filters.0, round, bias16, &put))

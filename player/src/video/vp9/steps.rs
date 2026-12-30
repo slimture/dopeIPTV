@@ -1,7 +1,7 @@
-//! Transformerna i en dimension, avsnitt 8.7.1 i VP9-standarden. Skrivna
-//! av ett program som följer standardens steg och tar bort allt som
-//! räknar med nollor. Sista talet i namnet är hur många av de första
-//! koefficienterna som får vara annat än noll.
+//! The one-dimensional transforms, section 8.7.1 in the VP9 standard. Written
+//! by a program that follows the standard's steps and removes everything that
+//! computes with zeros. The last number in the name is how many of the first
+//! coefficients may be nonzero.
 #![cfg_attr(rustfmt, rustfmt_skip)]
 use super::transform::Lanes;
 

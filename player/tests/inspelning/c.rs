@@ -1,4 +1,4 @@
-//! Inspelning från ett program i C och ett i Python.
+//! Recording from a program in C and one in Python.
 use super::avbrott::channel;
 use super::common::{Temp, library};
 use super::server::{Server, file, respond};
@@ -28,37 +28,41 @@ int main(int argc, char **argv) {
     char text[300];
     dope_player *p = dope_new("null");
     assert(seen(p).state == 0 && dope_recorded(p) == -1 && dope_record(p, NULL) == 0);
-    assert(dope_record(p, argv[2]) == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "det finns inget att spela in"));
+    assert(dope_record(p, argv[2]) == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "there is nothing to record"));
 
-    /* Ur det som spelas. Kontot tål bara en förbindelse. */
+    /* From what is playing. The account only allows one connection. */
     assert(dope_open(p, argv[1]) == 0);
     for (int n = 0; n < 10; n++) assert(dope_wait_frame(p, 5000) == 1);
-    assert(dope_record(p, "/finns/inte/a.ts") == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "mappen finns inte"));
+    assert(dope_record(p, "/finns/inte/a.ts") == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "the folder does not exist"));
+    /* The same error in Swedish, and back. */
+    assert(dope_set(p, "message-language", "sv") == 0 && dope_record_error(p, text, sizeof text) == strlen("mappen finns inte") && !strcmp(text, "mappen finns inte"));
+    assert(dope_set(p, "message-language", "de") == -1 && dope_set(p, "message-language", "") == 0);
+    assert(dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "the folder does not exist"));
     assert(dope_record(p, argv[2]) == 0 && dope_record_error(p, NULL, 0) == 0);
     assert(dope_record(p, argv[3]) == -1 && dope_record_open(p, argv[1], argv[3]) == -1);
     wait_for(p, 2, 2);
     assert(dope_recorded(p) > 10000);
     dope_recording small;
     memset(&small, 1, sizeof small);
-    dope_get_recording(p, &small, 4); /* Den som är byggd mot en äldre, kortare. */
+    dope_get_recording(p, &small, 4); /* One that is built against an older, shorter one. */
     assert(small.state == 2 && small.bytes == 0x0101010101010101);
     assert(dope_record(p, NULL) == 0);
-    wait_for(p, 3, 2); /* Disken kan ha mycket att göra. */
+    wait_for(p, 3, 2); /* The disk can be busy. */
     assert(dope_recorded(p) == -1 && seen(p).state == 3);
     assert(dope_record_from(p, argv[3], 0.0 / 0.0) == -1 && dope_record_from(p, argv[1], 1) == -1);
-    /* En till, som slutar med dope_stop och går att fråga om efteråt. */
+    /* Another one, which ends with dope_stop and can be asked about afterwards. */
     assert(dope_record(p, argv[2]) == -1 && dope_record(p, argv[3]) == 0);
     wait_for(p, 2, 1);
     dope_stop(p);
     wait_for(p, 3, 1);
     assert(seen(p).state == 3 && seen(p).bytes > 10000 && seen(p).seconds >= 1);
 
-    /* En hel fil med en egen förbindelse, utan att något spelas. */
+    /* A whole file with a connection of its own, without anything playing. */
     assert(dope_record_open(p, argv[4], argv[5]) == 0);
     for (int n = 0; seen(p).state < 3; n++) { assert(n < 3000); usleep(10000); }
     printf("%.2f s, %lld bytes\n", seen(p).seconds, (long long)seen(p).bytes);
     assert(seen(p).state == 3 && seen(p).seconds > 19.8 && seen(p).seconds < 20.2 && !seen(p).joined && !seen(p).skipped);
-    assert(dope_record_open(p, argv[4], argv[5]) == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "filen finns redan"));
+    assert(dope_record_open(p, argv[4], argv[5]) == -1 && dope_record_error(p, text, sizeof text) > 0 && !strcmp(text, "the file already exists"));
     dope_free(p);
     assert(dope_record(NULL, "x") == -1 && dope_recorded(NULL) == -1 && dope_record_error(NULL, NULL, 0) == 0 && seen(NULL).state == 0);
     puts("klart");
@@ -75,8 +79,8 @@ assert p.record(None) and p.recorded is None
 assert p.record(sys.argv[3], sys.argv[2])
 while p.recording.state < 3: time.sleep(0.01)
 assert p.recording.state == 3 and p.recording.seconds > 19.8 and p.record_error is None
-assert not p.record(sys.argv[3], sys.argv[2]) and p.record_error == "filen finns redan"
-# Bild och ljud från varsin adress, och raderna till den ena går inte till den andra.
+assert not p.record(sys.argv[3], sys.argv[2]) and p.record_error == "the file already exists"
+# Picture and sound from an address each, and the headers for one do not go to the other.
 p.set("header:X-Bild", "ja")
 p.open(sys.argv[4], audio=sys.argv[5], audio_headers={"X-Ljud": "ja"})
 shown = 0
@@ -88,10 +92,10 @@ p.set("audio-header:X-Ljud", "ja")
 assert p.record(sys.argv[6], sys.argv[4])
 while p.recording.state < 3: time.sleep(0.01)
 assert p.recording.state == 3 and p.recording.seconds > 3.8 and p.record_error is None
-# Det gällde bara den gången, och fel rader ger fel.
+# It only applied that time, and wrong headers give an error.
 assert p.record(sys.argv[7], sys.argv[4])
 while p.recording.state < 3: time.sleep(0.01)
-# Bilden görs om till H.264, och händelserna säger hur.
+# The picture is converted to H.264, and the events say how.
 for name, value in {"record-video": "h264", "record-video-height": 120, "record-video-rate": 13, "record-video-bitrate": 200000,
                     "record-video-threads": 2, "record-video-hwdec": "auto", "record-live": "no", "record-segment": 2, "record-segment-most": 2.5}.items():
     p.set(name, value)
@@ -108,7 +112,7 @@ master = files["master.m3u8"].decode()
 assert "RESOLUTION=160x120" in master and 'CODECS="avc1.' in master, master
 assert files["main.m3u8"].count(b'#EXTINF:2.0') >= 9, files["main.m3u8"].decode()
 text = [text for _, text in p.events()]
-assert any("till H.264 i 160x120, 12.5 bilder" in t for t in text), text
+assert any("to H.264 at 160x120, 12.5 pictures" in t for t in text), text
 p.close()
 print("klart")
 "#;
@@ -147,7 +151,7 @@ fn fran_c_och_python() {
     run(Command::new("python3").args(["-c", PYTHON, &format!("{root}/python"), &server.url("/hel.ts"), &four.0, &picture.url("/b"), &sound_apart.url("/l"), &both.0, &silent.0]).env("DOPEPLAYER_LIB", &library));
     let kinds = |path: &str| lines(path).iter().map(|l| l.codec.clone()).collect::<Vec<_>>();
     assert_eq!((kinds(&both.0), kinds(&silent.0)), (vec!["h264".to_owned(), "aac".to_owned()], vec!["h264".to_owned()]));
-    // Namnet säger vilket format det blir.
+    // The name says which format it is.
     super::format::clean("c", &two.0);
     assert!(two.read()[4..].starts_with(b"ftyp"));
     for file in [&one, &three, &four] {

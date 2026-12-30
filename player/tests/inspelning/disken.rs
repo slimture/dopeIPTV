@@ -1,4 +1,4 @@
-//! När disken är full, när filen finns och när programmet dör mitt i.
+//! When the disk is full, when the file exists and when the program dies midway.
 use super::avbrott::channel;
 use super::format::clean;
 use super::common::Temp;
@@ -16,17 +16,17 @@ fn full_disk_ar_ett_tydligt_fel() {
     let recording = record::start(whole(&data), "/dev/full", Keys::default(), &[]).unwrap();
     wait("full disk", &recording, |_| false);
     let status = recording.finish();
-    assert_eq!((status.phase, status.error.as_deref(), status.bytes), (Phase::Failed, Some("disken är full"), 0));
+    assert_eq!((status.phase, status.error.as_deref(), status.bytes), (Phase::Failed, Some("the disk is full"), 0));
 }
 
 #[test]
 fn skriver_inte_over_en_film() {
     let file = Temp::with("finns.ts", b"en film");
-    assert_eq!(record::start(whole(&[]), &file.0, Keys::default(), &[]).err().unwrap(), "filen finns redan");
+    assert_eq!(record::start(whole(&[]), &file.0, Keys::default(), &[]).err().unwrap(), "the file already exists");
     assert_eq!(file.read(), b"en film");
 }
 
-/// Körs bara som ett eget program, av provet nedan.
+/// Runs only as a program of its own, by the test below.
 #[test]
 #[ignore = "körs av programmet_dor_mitt_i"]
 fn barnet_som_dor() {
@@ -58,11 +58,11 @@ fn dor(end: &str) {
         .unwrap();
     let begun = Instant::now();
     std::thread::sleep(Duration::from_secs(5));
-    child.kill().unwrap(); // SIGKILL: inget hinner städas.
+    child.kill().unwrap(); // SIGKILL: nothing has time to be cleaned up.
     child.wait().unwrap();
     let sent = begun.elapsed().as_secs_f64() * SPEED;
     if end == "ts" { sound("död", &to.0) } else { clean("död", &to.0) }
-    // Det som hann fram är orört, så när som på det allra sista.
+    // What got through is untouched, except for the very last.
     let (mut right, mut ours) = (lines(&from.0), lines(&to.0));
     let start = right[0].pieces[0].pts.unwrap();
     for (right, ours) in right.iter_mut().zip(&mut ours) {
@@ -76,7 +76,7 @@ fn dor(end: &str) {
     if end == "ts" {
         same("död", &right, &ours);
     } else {
-        // Ljudet är delat i ramar, så där jämförs bara tiden.
+        // The sound is split into frames, so there only the time is compared.
         assert!(ours[0].pieces.iter().zip(&right[0].pieces).all(|(a, b)| a.key == b.key));
         let long = |line: &super::Line| line.pieces.last().unwrap().pts.unwrap() - line.pieces[0].pts.unwrap();
         assert!((long(&ours[0]) - long(&ours[1])).abs() < 90_000, "{} {}", long(&ours[0]), long(&ours[1]));

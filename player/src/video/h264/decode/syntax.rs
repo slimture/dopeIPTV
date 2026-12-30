@@ -1,5 +1,5 @@
-//! Syntaxelementen i ett makroblock (ITU-T H.264, 7.3.5), lästa med
-//! CABAC eller CAVLC. Den som tolkar makroblocket ser ingen skillnad.
+//! The syntax elements in a macroblock (ITU-T H.264, 7.3.5), read with
+//! CABAC or CAVLC. Whoever parses the macroblock sees no difference.
 use super::bits::Reader;
 #[cfg(target_arch = "x86_64")]
 use super::cabac::Bmi;
@@ -10,55 +10,55 @@ use super::tables::{CBP_CHROMA, CBP_LUMA};
 use super::transform::Spread;
 use crate::video::h264::bits::{Fault, Res};
 
-/// Grannarnas bidrag till coded_block_pattern (9.3.3.1.1.4).
+/// The neighbors' contribution to coded_block_pattern (9.3.3.1.1.4).
 #[derive(Clone, Copy, Default)]
 pub struct CbpCtx {
-    /// condTermFlagA för de två 8x8-blocken i vänstra kolumnen.
+    /// condTermFlagA for the two 8x8 blocks in the left column.
     pub a: [bool; 2],
-    /// condTermFlagB för de två i övre raden.
+    /// condTermFlagB for the two in the top row.
     pub b: [bool; 2],
-    /// Samma för kromats två bitar.
+    /// The same for the two chroma bits.
     pub chroma_a: [bool; 2],
     pub chroma_b: [bool; 2],
 }
 
-/// Slag av block i residual(), numrerade som ctxBlockCat (tabell 9-42).
+/// Kinds of blocks in residual(), numbered like ctxBlockCat (table 9-42).
 pub const LUMA_DC: usize = 0;
 pub const LUMA_AC: usize = 1;
 pub const LUMA_4X4: usize = 2;
 pub const CHROMA_DC: usize = 3;
 pub const CHROMA_AC: usize = 4;
 pub const LUMA_8X8: usize = 5;
-/// Läggs till för Cb och Cr i 4:4:4, som kodas som luman. 8x8-blocken har
-/// egna nummer.
+/// Added for Cb and Cr in 4:4:4, which are coded like luma. The 8x8 blocks have
+/// their own numbers.
 pub const PLANES: [usize; 3] = [0, 6, 10];
 pub const LARGE: [usize; 3] = [LUMA_8X8, 9, 13];
-/// `ctx` för ett block utan coded_block_flag: 8x8 med CABAC utanför 4:4:4.
+/// `ctx` for a block without coded_block_flag: 8x8 with CABAC outside 4:4:4.
 pub const UNFLAGGED: u32 = u32::MAX;
 
-/// Vad en källa som skriver behöver veta för att välja något giltigt.
-/// Den som läser bryr sig inte.
+/// What a source that writes needs to know to choose something valid.
+/// One that reads does not care.
 #[derive(Clone, Copy)]
 pub enum Hint {
-    /// Vilka grannar som förutsägelse inom bilden får använda: vänster,
-    /// för övre och undre halvan var för sig, ovanför och hörnet. Sist
-    /// om provet snett upp till vänster om rad 8 får användas fast
-    /// raderna under det inte får det, eller tvärtom.
+    /// Which neighbors prediction within the picture may use: left,
+    /// for the upper and lower half separately, above and the corner. Last,
+    /// whether the sample diagonally up to the left of row 8 may be used although
+    /// the rows below it may not, or the other way around.
     Around([bool; 2], bool, bool, bool),
-    /// Förutsagd rörelse för nästa mvd, och inom vilka gränser den
-    /// färdiga vektorn ska ligga.
+    /// Predicted motion for the next mvd, and the limits the
+    /// finished vector must lie within.
     Motion { predicted: i32, low: i32, high: i32 },
-    /// QPY före nästa mb_qp_delta, och det lägsta som går.
+    /// QPY before the next mb_qp_delta, and the lowest possible.
     Qp { now: i32, lowest: i32 },
-    /// Så stor får summan av nivåernas belopp bli i de block som följer,
-    /// fram till nästa sådan upplysning.
+    /// The sum of the absolute values of the levels may be this large in the blocks that follow,
+    /// until the next such hint.
     Step(i32),
-    /// Vilka värden nästa ref_idx kan ha: en bit för varje plats i
-    /// listan där det står en bild som finns.
+    /// Which values the next ref_idx can have: one bit for each position in
+    /// the list that holds a picture that exists.
     Refs(u32),
-    /// Om direkt förutsägelse går att använda i makroblocket eller paret.
+    /// Whether direct prediction can be used in the macroblock or pair.
     Direct(bool),
-    /// Makroblocket är det sista som får plats i skivan.
+    /// The macroblock is the last one that fits in the slice.
     Last,
 }
 
@@ -67,37 +67,37 @@ pub trait Source {
     const WRITES: bool = false;
 
     fn hint(&mut self, _hint: Hint) {}
-    /// mb_skip_flag, eller nästa steg i mb_skip_run.
+    /// mb_skip_flag, or the next step in mb_skip_run.
     fn skip(&mut self, b_slice: bool, inc: usize) -> Res<bool>;
     /// mb_field_decoding_flag.
     fn field(&mut self, inc: usize) -> Res<bool>;
-    /// Är skivan slut efter det här makroblocket?
+    /// Is the slice over after this macroblock?
     fn end(&mut self) -> Res<bool>;
-    /// mb_type som i tabell 7-11, 7-13 och 7-14. `slice` är 0 för P, 1
-    /// för B och 2 för I.
+    /// mb_type as in tables 7-11, 7-13 and 7-14. `slice` is 0 for P, 1
+    /// for B and 2 for I.
     fn mb_type(&mut self, slice: usize, inc: usize) -> Res<u32>;
     fn sub_type(&mut self, b_slice: bool) -> Res<u32>;
     fn transform8(&mut self, inc: usize) -> Res<bool>;
-    /// Läget för ett block i Intra_4x4 eller Intra_8x8, givet det
-    /// förutsagda. `allowed` har en bit per läge som grannarna tillåter.
+    /// The mode for a block in Intra_4x4 or Intra_8x8, given the
+    /// predicted one. `allowed` has one bit per mode that the neighbors permit.
     fn intra_mode(&mut self, predicted: u8, allowed: u16) -> Res<u8>;
     fn chroma_mode(&mut self, inc: usize, allowed: u8) -> Res<u8>;
-    /// ref_idx när listan har `count` platser.
+    /// ref_idx when the list has `count` positions.
     fn ref_idx(&mut self, inc: usize, count: u32) -> Res<u32>;
-    /// En komponent av mvd. `sum` är grannarnas absMvdComp tillsammans.
+    /// One component of mvd. `sum` is the neighbors' absMvdComp together.
     fn mvd(&mut self, vertical: bool, sum: u32) -> Res<i32>;
-    /// coded_block_pattern: luma i de fyra lägsta bitarna, kroma i de
-    /// två nästa. `chroma` är falskt när bilden saknar färg.
+    /// coded_block_pattern: luma in the four lowest bits, chroma in the
+    /// next two. `chroma` is false when the picture has no color.
     fn cbp(&mut self, intra: bool, chroma: bool, ctx: &CbpCtx) -> Res<u8>;
     fn qp_delta(&mut self, inc: usize) -> Res<i32>;
-    /// Proven i ett I_PCM-block, med `bits` bitar var.
+    /// The samples in an I_PCM block, with `bits` bits each.
     fn pcm(&mut self, bits: u32, out: &mut [i32]) -> Res<()>;
-    /// Ett block med koefficienter. `ctx` är ctxIdxInc för
-    /// coded_block_flag eller nC, och `max` är maxNumCoeff. Svaret är
-    /// noll om blocket är tomt; med CAVLC är det annars TotalCoeff.
+    /// A block of coefficients. `ctx` is ctxIdxInc for
+    /// coded_block_flag or nC, and `max` is maxNumCoeff. The answer is
+    /// zero if the block is empty; with CAVLC it is otherwise TotalCoeff.
     fn block(&mut self, cat: usize, ctx: u32, max: usize, field: bool, put: impl FnMut(usize, i32)) -> Res<u8>;
-    /// Som `block`, men nivåerna skalas och läggs på plats i `out`. Den
-    /// andra delen av svaret är noll om inget annat än DC finns.
+    /// Like `block`, but the levels are scaled and put in place in `out`. The
+    /// second part of the answer is zero if there is nothing other than DC.
     #[inline(always)]
     fn spread<C: Coef>(&mut self, cat: usize, ctx: u32, field: bool, place: Spread, out: &mut [C; 16]) -> Res<(u8, usize)> {
         let mut last = 0;
@@ -107,21 +107,21 @@ pub trait Source {
         })?;
         Ok((found, last))
     }
-    /// Har vi läst mer än som fanns?
+    /// Have we read more than there was?
     fn overrun(&self) -> bool;
-    /// Slutade skivan där den skulle, på den avslutande ettan?
+    /// Did the slice end where it should, on the terminating one?
     fn finished(&self) -> bool;
 }
 
 pub struct CabacSource<'a, S = Native> {
     pub cabac: Cabac<'a, S>,
     data: &'a [u8],
-    /// Platsen för den avslutande ettan.
+    /// The position of the terminating one.
     stop: usize,
 }
 
 impl<'a> CabacSource<'a> {
-    /// `start` är första byten efter cabac_alignment_one_bit.
+    /// `start` is the first byte after cabac_alignment_one_bit.
     pub fn new(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Self {
         Self { cabac: Cabac::new(data, start, table, slice_qp), data, stop: super::bits::stop_bit(data).unwrap_or(0) }
     }
@@ -129,7 +129,7 @@ impl<'a> CabacSource<'a> {
 
 #[cfg(target_arch = "x86_64")]
 impl<'a> CabacSource<'a, Bmi> {
-    /// Som `new`, om processorn har det som krävs.
+    /// Like `new`, if the processor has what is required.
     pub fn quick(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Option<Self> {
         let cabac = Cabac::quick(data, start, table, slice_qp)?;
         Some(Self { cabac, data, stop: super::bits::stop_bit(data).unwrap_or(0) })
@@ -199,7 +199,7 @@ impl<S: Shift> Source for CabacSource<'_, S> {
     fn cbp(&mut self, _intra: bool, chroma: bool, ctx: &CbpCtx) -> Res<u8> {
         let mut bits = 0u8;
         for block in 0..4 {
-            // Inom makroblocket räknas en granne vars bit är noll.
+            // Within the macroblock a neighbor whose bit is zero counts.
             let a = if block & 1 != 0 { bits >> (block - 1) & 1 == 0 } else { ctx.a[block >> 1] };
             let b = if block & 2 != 0 { bits >> (block - 2) & 1 == 0 } else { ctx.b[block & 1] };
             bits |= u8::from(self.cabac.decide(73 + usize::from(a) + 2 * usize::from(b))) << block;
@@ -225,7 +225,7 @@ impl<S: Shift> Source for CabacSource<'_, S> {
         for sample in out.iter_mut() {
             *sample = reader.bits(bits) as i32;
         }
-        // Avkodaren börjar om efter proven (9.3.1.2).
+        // The decoder starts over after the samples (9.3.1.2).
         self.cabac.restart(start + size);
         Ok(())
     }
@@ -254,10 +254,10 @@ impl<S: Shift> Source for CabacSource<'_, S> {
     }
 
     fn finished(&self) -> bool {
-        // Den sista biten avkodaren läser är den avslutande ettan
-        // (9.3.3.2.4). libx264 lägger en bit till sist i samma byte, så
-        // att ettan som avslutar datat kan stå upp till en byte senare:
-        // det får duga, annars vore var sådan skiva fel.
+        // The last bit the decoder reads is the terminating one
+        // (9.3.3.2.4). libx264 adds one more bit at the end of the same byte, so
+        // the one that ends the data can be up to a byte later:
+        // that has to do, otherwise every such slice would be wrong.
         let used = self.cabac.consumed();
         used <= self.stop + 1 && self.stop + 1 - used <= 8
     }
@@ -266,16 +266,16 @@ impl<S: Shift> Source for CabacSource<'_, S> {
 pub struct CavlcSource<'a> {
     bits: Reader<'a>,
     tables: &'static Tables,
-    /// Makroblock kvar att hoppa över i mb_skip_run.
+    /// Macroblocks left to skip in mb_skip_run.
     run: u32,
-    /// Det förra makroblocket hoppades över.
+    /// The previous macroblock was skipped.
     skipped: bool,
-    /// Ett makroblock följer direkt på en avslutad rad av överhoppade.
+    /// A macroblock follows directly on a finished run of skipped ones.
     follows: bool,
 }
 
 impl<'a> CavlcSource<'a> {
-    /// `at` är biten där slice_data() börjar.
+    /// `at` is the bit where slice_data() starts.
     pub fn new(data: &'a [u8], at: usize) -> Self {
         Self { bits: Reader::new(data, at), tables: &TABLES, run: 0, skipped: false, follows: false }
     }
@@ -310,7 +310,7 @@ impl Source for CavlcSource<'_> {
             return Err(Fault::End);
         }
         let more = self.bits.more_data();
-        // Efter mb_skip_run kommer ett makroblock utan ny mb_skip_run.
+        // After mb_skip_run comes a macroblock without a new mb_skip_run.
         self.follows = std::mem::take(&mut self.skipped) && more;
         Ok(!more)
     }

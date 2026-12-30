@@ -1,10 +1,10 @@
-//! Opus mot libopus genom FFmpeg. SILK går genom ett eget filter till 48 kHz,
-//! så där är det ljudet och inte varje prov som ska stämma.
+//! Opus against libopus through FFmpeg. SILK goes through a filter of our own to 48 kHz,
+//! so there it is the sound and not every sample that must match.
 use crate::common::ffmpeg;
 use crate::tools::*;
 use dopeplayer::audio::{layout, opus::Decoder};
 
-/// Allt ljud med alla kanaler, och hur många paket som var skadade.
+/// All sound with all channels, and how many packets were damaged.
 fn raw(file: &[u8]) -> (usize, Vec<f32>, u64) {
     let (track, packets) = demux(file, 4000);
     let mut decoder = Decoder::new(&track.private).unwrap();
@@ -18,7 +18,7 @@ fn raw(file: &[u8]) -> (usize, Vec<f32>, u64) {
     (channels, pcm, decoder.damaged)
 }
 
-/// FFmpeg klipper till 16 bitar och skriver kanalerna i ordningen från WAV.
+/// FFmpeg clips to 16 bits and writes the channels in the order from WAV.
 fn alike(file: &[u8]) -> (Vec<f32>, Vec<f32>) {
     let theirs = floats(&ffmpeg(&["-flags2", "skip_manual", "-c:a", "libopus", "-i", "pipe:0", "-f", "f32le"], file));
     let (channels, ours, damaged) = raw(file);
@@ -29,14 +29,14 @@ fn alike(file: &[u8]) -> (Vec<f32>, Vec<f32>) {
     (ours, theirs)
 }
 
-/// Hur starkt ljudet är jämfört med skillnaden, i decibel.
+/// How strong the sound is compared with the difference, in decibels.
 fn clarity(ours: &[f32], theirs: &[f32]) -> f64 {
     let sound: f64 = theirs.iter().map(|v| (*v as f64).powi(2)).sum();
     let error: f64 = ours.iter().zip(theirs).map(|(a, b)| (*a as f64 - *b as f64).powi(2)).sum();
     10.0 * (sound / (error + 1e-12)).log10()
 }
 
-/// En röst ungefär: övertoner som glider och kommer i stavelser.
+/// Roughly a voice: overtones that glide and come in syllables.
 fn voice(layout: &str, highest: usize) -> String {
     let one = |c: usize| {
         let tones: Vec<String> = (1..=highest / 130)
@@ -66,7 +66,7 @@ fn celt_som_libopus() {
             ("5.0", "-b:a 256k"), ("5.1", "-b:a 384k"), ("7.1", "-b:a 512k"), ("5.1", "-b:a 384k -mapping_family 255"),
         ] {
             scope.spawn(move || {
-                // Nära full styrka rundar libopus av topparna när det blir 16 bitar.
+                // Near full strength libopus rounds off the peaks when it becomes 16 bits.
                 let file = encode(&source(48_000, layout, 2.0), &format!("-af volume=0.6 -c:a libopus {args} -f matroska"));
                 assert!(toc(&file).iter().all(|c| *c >= 16), "{layout} {args}");
                 let (ours, theirs) = alike(&file);
@@ -114,7 +114,7 @@ fn ts_och_matroska_ger_samma_ljud() {
         let (_, first, _) = raw(&mkv);
         let (channels, second, damaged) = raw(&ts);
         assert_eq!(damaged, 0);
-        // I TS står det i paketen vad som ska bort. Matroska har det i filen.
+        // In TS the packets say what must be removed. Matroska has it in the file.
         let gone = first.len() - second.len();
         assert!(gone.is_multiple_of(channels) && gone / channels < 1920, "{layout}: {gone}");
         let start = 312 * channels;
@@ -127,7 +127,7 @@ fn ts_och_matroska_ger_samma_ljud() {
     }
 }
 
-/// Flera ramar i ett paket: alla fyra sätten, med och utan fyllning.
+/// Several frames in one packet: all four ways, with and without padding.
 #[test]
 fn ramar_i_paket() {
     let file = encode(&source(48_000, "stereo", 1.0), "-c:a libopus -b:a 96k -f matroska");
@@ -162,7 +162,7 @@ fn ramar_i_paket() {
         });
         assert!(play(&many.collect::<Vec<_>>()) == alone, "{padding}");
     }
-    // Lika långa ramar har ingen längd utskriven.
+    // Frames of equal length have no length written out.
     let file = encode(&source(48_000, "stereo", 1.0), "-c:a libopus -b:a 96k -vbr off -f matroska");
     let (_, packets) = demux(&file, 4000);
     let frames: Vec<&[u8]> = packets.iter().take(48).map(|p| &p.data[1..]).collect();
@@ -185,7 +185,7 @@ fn styrka_och_tysta_kanaler() {
     let mut louder = track.private.clone();
     louder[16..18].copy_from_slice(&(6 * 256i16).to_le_bytes());
     assert!(play(&louder).iter().zip(&plain).all(|(a, b)| (a - b * 1.995_262_3).abs() < 1e-5));
-    // Fyra kanaler: höger, tyst, vänster, vänster.
+    // Four channels: right, silent, left, left.
     let mut mapped = track.private[..18].to_vec();
     mapped[9] = 4;
     mapped.extend([255, 1, 1, 1, 255, 0, 0]);
@@ -199,7 +199,7 @@ fn styrka_och_tysta_kanaler() {
     }
 }
 
-/// Ett tappat paket ska inte höras som ett hål, och felet ska klinga av.
+/// A lost packet must not be heard as a gap, and the error must fade away.
 #[test]
 fn forlust_doljs() {
     for (layout, args, highest) in [
@@ -232,7 +232,7 @@ fn forlust_doljs() {
                 _ => {}
             }
         }
-        // Mycket lång förlust ska bli tyst.
+        // A very long loss must become silent.
         let quiet = play(&(60..packets.len()).collect::<Vec<_>>());
         assert!(energy(quiet.last().unwrap()) < 1e-6);
     }
@@ -245,7 +245,7 @@ fn start_mitt_i() {
     let whole = play_packets(&track, &packets).pcm;
     let late = play_packets(&track, &packets[40..]).pcm;
     let whole = &whole[whole.len() - late.len()..];
-    // Energin i en ram bygger på den förra, så det tar några ramar.
+    // The energy in a frame builds on the previous one, so it takes a few frames.
     let from = 20 * 960 * 2;
     assert!(worst(&late[from..], &whole[from..]) < 1e-3, "{}", worst(&late[from..], &whole[from..]));
 }

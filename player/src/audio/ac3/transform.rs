@@ -1,12 +1,12 @@
-//! Från frekvens till ljud (6.9), via en komplex FFT i en fjärdedels längd.
+//! From frequency to audio (6.9), via a complex FFT of a quarter of the length.
 use std::f32::consts::TAU;
 
 struct Fft {
     size: usize,
     order: Vec<usize>,
-    /// Vridningarna för varje steg, efter varandra.
+    /// The rotations for each step, one after another.
     twiddles: Vec<(f32, f32)>,
-    /// Vridningen före och efter.
+    /// The rotation before and after.
     turn: Vec<(f32, f32)>,
 }
 
@@ -30,7 +30,7 @@ impl Fft {
         }
     }
 
-    /// `step` 2 tar varannan koefficient, för de korta blocken.
+    /// `step` 2 takes every other coefficient, for the short blocks.
     fn run(&self, input: &[f32], step: usize, re: &mut [f32], im: &mut [f32]) {
         let n = self.size;
         let (re, im) = (&mut re[..n], &mut im[..n]);
@@ -72,13 +72,13 @@ fn angle(turns: f64) -> (f32, f32) {
 pub struct Transform {
     long: Fft,
     short: Fft,
-    /// Första halvan; den andra är dess spegelbild.
+    /// The first half; the second is its mirror image.
     pub window: [f32; 256],
 }
 
 impl Transform {
     pub fn new() -> Self {
-        // Standardens tabell 6.33 är ett Kaiser-Bessel-fönster med alfa 5.
+        // The standard's table 6.33 is a Kaiser-Bessel window with alpha 5.
         let bessel = |x: f64| {
             let mut term = 1.0;
             (1..50).fold(1.0, |sum, k| {
@@ -98,7 +98,7 @@ impl Transform {
         Self { long: Fft::new(128), short: Fft::new(64), window }
     }
 
-    /// 256 koefficienter blir 256 prov, som skrivs på var `stride`:e plats.
+    /// 256 coefficients become 256 samples, which are written to every `stride`th place.
     pub fn run(
         &self, input: &[f32], short: bool, gain: f32, delay: &mut [f32; 256], out: &mut [f32], stride: usize,
     ) {

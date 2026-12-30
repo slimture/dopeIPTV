@@ -1,4 +1,4 @@
-//! En rad makroblock: koefficienter, rörelse och färdiga bildpunkter.
+//! A row of macroblocks: coefficients, motion and finished pixels.
 use super::bits::{Bits, Window};
 use super::idct::{Block, Lay, LayFlat};
 use super::motion::{Area, Fetch, Source, Target};
@@ -6,14 +6,14 @@ use super::tables::{END, ESCAPE, Levels, MbType, NON_LINEAR, Tables};
 use super::{Kind, PictureHeader, Structure};
 use crate::video::lanes::{Lanes, Path, Simple, Way, Wide, Work};
 
-/// Bilden som en rad avkodas i, som pekare: raderna i en bild kan avkodas
-/// samtidigt, och den andra halvbilden bygger på den första.
+/// The picture that a row is decoded in, as pointers: the rows in a picture can be decoded at
+/// the same time, and the second field builds on the first.
 #[derive(Clone, Copy)]
 pub struct Surface {
     pub planes: [*mut u8; 3],
-    /// Ljusplanets bredd och höjd. Färgplanen har hälften av båda.
+    /// The width and height of the luma plane. The chroma planes have half of both.
     pub size: (usize, usize),
-    /// Vilka makroblock som har kommit, rad för rad i bilden eller halvbilden.
+    /// Which macroblocks have come, row by row in the picture or field.
     pub arrived: *mut bool,
 }
 
@@ -24,16 +24,16 @@ pub struct SliceContext<'a> {
     pub top_first: bool,
     pub second_field: bool,
     pub surface: Surface,
-    /// Framåt och bakåt, med samma storlek som `surface`.
+    /// Forward and backward, with the same size as `surface`.
     pub references: [Option<[*const u8; 3]>; 2],
     pub mb_width: usize,
-    /// Rader av makroblock i bilden eller halvbilden.
+    /// Rows of macroblocks in the picture or field.
     pub rows: usize,
     pub path: Path,
 }
 
-// SAFETY: pekarna i `surface` och `references` läses och skrivs bara i `decode`,
-// som säger vad flera trådar får göra samtidigt.
+// SAFETY: the pointers in `surface` and `references` are only read and written in `decode`,
+// which says what several threads may do at the same time.
 unsafe impl Sync for SliceContext<'_> {}
 
 pub type Vector = [i32; 2];
@@ -42,7 +42,7 @@ pub type Vector = [i32; 2];
 enum Motion {
     Frame,
     Field,
-    /// Övre och undre halvan för sig, bara i halvbilder.
+    /// The top and bottom halves separately, only in fields.
     Split,
     DualPrime,
 }
@@ -50,21 +50,21 @@ enum Motion {
 struct State {
     quant: i32,
     dc: [i32; 3],
-    /// Förra vektorerna: [första, andra][framåt, bakåt].
+    /// The previous vectors: [first, second][forward, backward].
     predicted: [[Vector; 2]; 2],
 }
 
-/// Ett makroblocks rörelse.
+/// The motion of a macroblock.
 struct Moves {
     motion: Motion,
     used: [bool; 2],
     vectors: [[Vector; 2]; 2],
-    /// Vilken halvbild som pekas ut: undre är sant.
+    /// Which field is pointed to: bottom is true.
     bottom: [[bool; 2]; 2],
     dual: Vector,
 }
 
-/// En del av en bild, som väljer processorns väg en gång för alla kärnor.
+/// A part of a picture, which chooses the processor's path once for all kernels.
 struct Decode<'a, 'b> {
     context: &'a SliceContext<'a>,
     bits: Bits<'b>,
@@ -85,15 +85,15 @@ impl Work for Decode<'_, '_> {
 impl Decode<'_, '_> {
     #[inline(always)]
     fn go<W: Way>(self) -> Option<usize> {
-        // SAFETY: vägen är den som `Path::run` har valt, och resten är lovat
-        // i `SliceContext::decode`.
+        // SAFETY: the path is the one `Path::run` has chosen, and the rest is guaranteed in
+        // `SliceContext::decode`.
         unsafe {
             if self.context.header.first { self.context.all::<W, true>(self.bits, self.row) } else { self.context.all::<W, false>(self.bits, self.row) }
         }
     }
 }
 
-/// Ett makroblocks rörelse, från `SliceContext::predict`.
+/// The motion of a macroblock, from `SliceContext::predict`.
 struct Predict<'a> {
     context: &'a SliceContext<'a>,
     to: Target,
@@ -105,12 +105,12 @@ struct Predict<'a> {
 impl Work for Predict<'_> {
     type Out = Option<()>;
     fn plain(self) -> Self::Out {
-        // SAFETY: lovat av den som gör arbetet.
+        // SAFETY: guaranteed by whoever makes the work.
         unsafe { self.context.predict::<Simple>(&self.to, self.x, self.row, self.moves) }
     }
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) -> Self::Out {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.context.predict::<Wide<V, H>>(&self.to, self.x, self.row, self.moves) }
     }
 }
@@ -126,22 +126,20 @@ impl SliceContext<'_> {
         [1 << (7 + self.header.dc_precision); 3]
     }
 
-    /// Antalet makroblock, eller None om något inte gick att läsa.
+    /// The number of macroblocks, or None if something could not be read.
     ///
     /// # Safety
-    /// `surface` ska vara `mb_width` makroblock bred, ha plats för `rows`
-    /// rader av bilden eller halvbilden, och för lika många makroblock i
-    /// `arrived` för varje halvbild. Ingen annan får röra raden `row` under
-    /// tiden, eller någon rad efter den i MPEG-1. Andra rader får skrivas av
-    /// andra trådar, för det som läses i den egna bilden är den andra
-    /// halvbilden, som är färdig. Referenserna ska ha samma
-    /// storlek och inte ändras.
+    /// `surface` must be `mb_width` macroblocks wide, have room for `rows` rows of the picture or
+    /// field, and for as many macroblocks in `arrived` for each field. Nobody else may touch the
+    /// row `row` meanwhile, or any row after it in MPEG-1. Other rows may be written by other
+    /// threads, because what is read in this picture is the other field, which is finished. The
+    /// references must have the same size and not change.
     pub unsafe fn decode(&self, bits: Bits, row: usize) -> Option<usize> {
         self.path.run(Decode { context: self, bits, row })
     }
 
     /// # Safety
-    /// Som `decode`, och processorn ska klara `W`. `FIRST` är MPEG-1.
+    /// As `decode`, and the processor must support `W`. `FIRST` is MPEG-1.
     #[inline(always)]
     unsafe fn all<W: Way, const FIRST: bool>(&self, mut bits: Bits, mut row: usize) -> Option<usize> {
         let field_picture = self.header.structure != Structure::Frame;
@@ -151,22 +149,22 @@ impl SliceContext<'_> {
             bits.skip(8);
         }
         let bits = &mut Window::new(&bits);
-        // I MPEG-1 kan en del fortsätta på nästa rad.
+        // In MPEG-1 a slice can continue on the next row.
         let rows = if FIRST { self.rows } else { row + 1 };
-        // Den undre halvbildens makroblock räknas efter den övres.
+        // The macroblocks of the bottom field are counted after those of the top one.
         let before = if self.header.structure == Structure::Bottom { self.rows * self.mb_width } else { 0 };
-        // SAFETY: `x` är under `mb_width` och `row` under `rows`.
+        // SAFETY: `x` is below `mb_width` and `row` below `rows`.
         let arrive = |x: usize, row: usize| unsafe { *self.surface.arrived.add(before + row * self.mb_width + x) = true };
         let mut values = Block::new();
         let mut x = 0;
         let mut started = false;
         let mut count = 0;
         let mut last = MbType::default();
-        // I hela slingan finns minst 56 bitar efter varje `fill`.
+        // In the whole loop there are at least 56 bits after each `fill`.
         loop {
             let mut increment = 0;
             loop {
-                // Utfyllnad, bara i MPEG-1.
+                // Stuffing, only in MPEG-1.
                 while FIRST && bits.bits() >> 53 == 15 {
                     bits.skip(11);
                     bits.fill();
@@ -183,7 +181,7 @@ impl SliceContext<'_> {
             if !std::mem::replace(&mut started, true) {
                 x = increment - 1;
             } else {
-                // Överhoppade makroblock är bara rörelse.
+                // Skipped macroblocks are only motion.
                 for _ in 1..increment {
                     if x == self.mb_width && row + 1 < rows {
                         (x, row) = (0, row + 1);
@@ -198,7 +196,7 @@ impl SliceContext<'_> {
                     } else {
                         [last.forward, last.backward]
                     };
-                    // SAFETY: `x` och `row` är kontrollerade.
+                    // SAFETY: `x` and `row` are checked.
                     unsafe { W::call(Predict { context: self, to: self.target(x, row), x, row, moves: &self.still(used, &state) })? };
                     arrive(x, row);
                     (x, count) = (x + 1, count + 1);
@@ -210,7 +208,7 @@ impl SliceContext<'_> {
             if x >= self.mb_width {
                 return None;
             }
-            // SAFETY: `x` och `row` är kontrollerade.
+            // SAFETY: `x` and `row` are checked.
             let target = unsafe { self.target(x, row) };
 
             let kind = self.tables.types[self.header.kind as usize].next(bits)?;
@@ -240,9 +238,9 @@ impl SliceContext<'_> {
                     state.predicted = [[[0; 2]; 2]; 2];
                 }
                 for block in 0..6 {
-                    // SAFETY: vägen är lovad.
+                    // SAFETY: the path is guaranteed.
                     let flat = unsafe { self.intra::<W, FIRST>(bits, &mut state, block, &mut values)? };
-                    // SAFETY: blocket ligger i makroblocket.
+                    // SAFETY: the block is in the macroblock.
                     unsafe { self.lay::<W>(&target, block, field_dct, false, &values, flat) };
                 }
             } else {
@@ -256,22 +254,22 @@ impl SliceContext<'_> {
                     }
                     moves
                 } else {
-                    // En P-bild utan vektor: samma plats i förra bilden.
+                    // A P picture without a vector: the same place in the previous picture.
                     state.predicted = [[[0; 2]; 2]; 2];
                     self.still([true, false], &state)
                 };
                 bits.fill();
                 let mut pattern = if kind.pattern { u32::from(self.tables.pattern.next(bits)?) } else { 0 };
                 state.dc = self.reset_dc();
-                // SAFETY: `x` och `row` är kontrollerade.
+                // SAFETY: `x` and `row` are checked.
                 unsafe { W::call(Predict { context: self, to: target, x, row, moves: &moves })? };
                 while pattern != 0 {
-                    // Det första blocket är den högsta av sex bitar.
+                    // The first block is the highest of six bits.
                     let block = pattern.leading_zeros() as usize - 26;
                     pattern &= !(32 >> block);
-                    // SAFETY: som ovan.
+                    // SAFETY: as above.
                     let flat = unsafe { self.inter::<W, FIRST>(bits, &state, &mut values)? };
-                    // SAFETY: som ovan.
+                    // SAFETY: as above.
                     unsafe { self.lay::<W>(&target, block, field_dct, true, &values, flat) };
                 }
             }
@@ -281,7 +279,7 @@ impl SliceContext<'_> {
             arrive(x, row);
             last = kind;
             (x, count) = (x + 1, count + 1);
-            // 23 nollor är början på nästa startkod, eller slutet.
+            // 23 zeros are the beginning of the next start code, or the end.
             bits.fill();
             if bits.bits() >> 41 == 0 {
                 return Some(count);
@@ -289,7 +287,7 @@ impl SliceContext<'_> {
         }
     }
 
-    /// Rörelsen när inget sägs: förra vektorn, och den egna halvbilden.
+    /// The motion when nothing is said: the previous vector, and the same field.
     #[inline(always)]
     fn still(&self, used: [bool; 2], state: &State) -> Moves {
         let field = self.header.structure != Structure::Frame;
@@ -313,10 +311,10 @@ impl SliceContext<'_> {
         let frame_picture = self.header.structure == Structure::Frame;
         let two = moves.motion == Motion::Split || moves.motion == Motion::Field && frame_picture;
         let selects = moves.motion == Motion::Field || moves.motion == Motion::Split;
-        // Halvbildsvektorer i en hel bild räknas i halva rader.
+        // Field vectors in a frame picture are counted in half rows.
         let halved = frame_picture && moves.motion != Motion::Frame;
         for r in 0..if two { 2 } else { 1 } {
-            // Två vektorer tar högst 1 + 2 * (11 + 1 + 8 + 2) bitar.
+            // Two vectors take at most 1 + 2 * (11 + 1 + 8 + 2) bits.
             bits.fill();
             if selects {
                 moves.bottom[r][direction] = bits.flag();
@@ -357,10 +355,10 @@ impl SliceContext<'_> {
         Some(())
     }
 
-    /// Hämtar makroblocket ur de andra bilderna, eller None om någon saknas.
+    /// Fetches the macroblock from the other pictures, or None if one is missing.
     ///
     /// # Safety
-    /// Som `decode`, med `to` från `target` för samma makroblock.
+    /// As `decode`, with `to` from `target` for the same macroblock.
     #[inline(always)]
     unsafe fn predict<W: Way>(&self, to: &Target, x: usize, row: usize, moves: &Moves) -> Option<()> {
         if moves.used == [false; 2] || (0..2).any(|way| moves.used[way] && self.references[way].is_none()) {
@@ -373,7 +371,7 @@ impl SliceContext<'_> {
                 continue;
             }
             let reference = Source { planes: self.references[direction]?, size: self.surface.size };
-            // Andra halvbilden i en P-bild bygger på den första.
+            // The second field in a P picture builds on the first.
             let source = |bottom: bool| {
                 let first = self.second_field
                     && self.header.kind != Kind::B
@@ -383,17 +381,17 @@ impl SliceContext<'_> {
             let vector = |r: usize| moves.vectors[r][direction];
             let selected = |r: usize| moves.bottom[r][direction];
             let field = |bottom: bool, top: usize, height: usize| Area { field: Some(bottom), at: (x * 16, top), height };
-            // Varannan rad, från rad `r`, och raderna från rad `y`.
-            // SAFETY: raderna finns i makroblocket.
+            // Every other row, from row `r`, and the rows from row `y`.
+            // SAFETY: the rows exist in the macroblock.
             let every_other = |r: usize| unsafe {
                 Target { planes: [to.planes[0].add(r * to.step), to.planes[1].add(r * to.step / 2), to.planes[2].add(r * to.step / 2)], step: to.step * 2 }
             };
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             let below = |y: usize| unsafe {
                 Target { planes: [to.planes[0].add(y * to.step), to.planes[1].add(y / 2 * to.step / 2), to.planes[2].add(y / 2 * to.step / 2)], ..*to }
             };
-            // SAFETY: planen är lovade, och det som läses ur den egna bilden
-            // är den andra halvbildens rader.
+            // SAFETY: the planes are guaranteed, and what is read from this picture is the rows of the
+            // other field.
             let get = |from: &Source, area: &Area, vector: Vector, average: bool, to: &Target| unsafe { W::call(Fetch { from, area, vector, average, to }) };
             match (moves.motion, own) {
                 (Motion::Frame, _) => {
@@ -432,11 +430,11 @@ impl SliceContext<'_> {
         Some(())
     }
 
-    /// Makroblockets plats i bilden, med steget mellan den egna bildens eller
-    /// halvbildens rader.
+    /// The macroblock's place in the picture, with the step between the rows of this picture or
+    /// field.
     ///
     /// # Safety
-    /// `x` ska vara under `mb_width` och `row` under `rows`.
+    /// `x` must be below `mb_width` and `row` below `rows`.
     #[inline(always)]
     unsafe fn target(&self, x: usize, row: usize) -> Target {
         let (stride, planes) = (self.surface.size.0, self.surface.planes);
@@ -445,7 +443,7 @@ impl SliceContext<'_> {
             Structure::Top => (0, stride * 2),
             Structure::Bottom => (stride, stride * 2),
         };
-        // SAFETY: makroblocket ligger i planen.
+        // SAFETY: the macroblock is in the planes.
         unsafe {
             let luma = planes[0].add(start + row * 16 * step + x * 16);
             let chroma = (start + row * 8 * step) / 2 + x * 8;
@@ -453,14 +451,13 @@ impl SliceContext<'_> {
         }
     }
 
-    /// Räknar fram ett block och lägger det i bilden, ovanpå rörelsen om
-    /// `add` säger det.
+    /// Computes a block and puts it in the picture, on top of the motion if `add` says so.
     ///
     /// # Safety
-    /// `to` ska vara ett makroblock i bilden, och processorn klara `W`.
+    /// `to` must be a macroblock in the picture, and the processor must support `W`.
     #[inline(always)]
     unsafe fn lay<W: Way>(&self, to: &Target, block: usize, field_dct: bool, add: bool, values: &Block, flat: Option<i32>) {
-        // SAFETY: blocken ligger i makroblocket.
+        // SAFETY: the blocks are in the macroblock.
         unsafe {
             let (at, step) = if block < 4 {
                 let (down, step) = if field_dct { (to.step, to.step * 2) } else { (8 * to.step, to.step) };
@@ -476,7 +473,7 @@ impl SliceContext<'_> {
     }
 
     /// # Safety
-    /// Processorn ska klara `W`.
+    /// The processor must support `W`.
     #[inline(always)]
     unsafe fn intra<W: Way, const FIRST: bool>(&self, bits: &mut Window, state: &mut State, block: usize, out: &mut Block) -> Option<Option<i32>> {
         bits.fill();
@@ -488,7 +485,7 @@ impl SliceContext<'_> {
         }
         let first = (state.dc[component] * (8 >> self.header.dc_precision)).clamp(-2048, 2047);
         let levels = &self.tables.intra[usize::from(self.header.intra_vlc)];
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             out.clear::<W>();
             out.push::<W>(0, first);
@@ -497,18 +494,18 @@ impl SliceContext<'_> {
     }
 
     /// # Safety
-    /// Processorn ska klara `W`.
+    /// The processor must support `W`.
     #[inline(always)]
     unsafe fn inter<W: Way, const FIRST: bool>(&self, bits: &mut Window, state: &State, out: &mut Block) -> Option<Option<i32>> {
         bits.fill();
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { out.clear::<W>() };
-        // Först i ett block finns inget slut, så ettan är ett kort värde.
+        // First in a block there is no end code, so the one is a short value.
         let first = (bits.bits() >> 63 != 0).then(|| {
             let level = if bits.take(2) & 1 != 0 { -3 } else { 3 };
             dequantize::<FIRST>(level, self.matrices[1][0], state.quant)
         });
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if let Some(first) = first {
                 out.push::<W>(0, first);
@@ -517,12 +514,11 @@ impl SliceContext<'_> {
         }
     }
 
-    /// Värdena efter det första, som redan ligger i `out` om det finns. Ger
-    /// likströmmen när allt annat är noll, eller bara har biten som gör
-    /// summan udda.
+    /// The values after the first, which is already in `out` if it exists. Gives the DC when
+    /// everything else is zero, or only has the bit that makes the sum odd.
     ///
     /// # Safety
-    /// Processorn ska klara `W`.
+    /// The processor must support `W`.
     #[inline(always)]
     unsafe fn rest<W: Way, const FIRST: bool, const INTRA: bool>(
         &self, bits: &mut Window, levels: &Levels, quant: i32, first: Option<i32>, out: &mut Block,
@@ -531,11 +527,11 @@ impl SliceContext<'_> {
         let matrix = &self.matrices[usize::from(!INTRA)];
         let mut at = usize::from(first.is_some());
         let mut sum = first.unwrap_or(0);
-        // Det sista värdet i blocket kan ändras när allt är läst.
+        // The last value in the block can change when everything has been read.
         let mut last = 0;
         'all: loop {
             bits.fill();
-            // Två värden är högst 56 bitar.
+            // Two values are at most 56 bits.
             for _ in 0..2 {
                 let (length, run, mut level) = levels.look(bits.bits());
                 bits.skip(length);
@@ -563,25 +559,25 @@ impl SliceContext<'_> {
                 if place == 63 {
                     last = value;
                 } else {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: guaranteed by the caller.
                     unsafe { out.push::<W>(place, value) };
                 }
             }
         }
-        // I slutet är `at` 64 mer än antalet platser som är förbi. Är det en
-        // är summan likströmmen.
+        // At the end `at` is 64 more than the number of positions passed. If that is one, the sum is
+        // the DC.
         if !FIRST && at == END + 1 {
             return Some(Some(sum));
         }
-        // I MPEG-2 ska summan vara udda.
+        // In MPEG-2 the sum must be odd.
         last ^= i32::from(!FIRST && sum & 1 == 0);
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { out.push::<W>(63, last) };
         Some(None)
     }
 }
 
-/// MPEG-1: åtta bitar, och åtta till när det inte räcker.
+/// MPEG-1: eight bits, and eight more when that is not enough.
 fn short_level(bits: &mut Window) -> i32 {
     match bits.take(8) as i32 {
         0 => bits.take(8) as i32,
@@ -590,15 +586,15 @@ fn short_level(bits: &mut Window) -> i32 {
     }
 }
 
-/// `twice` är två gånger styrkan, med ett halvt steg till utanför intra.
+/// `twice` is two times the level, with another half step outside intra.
 #[inline(always)]
 fn dequantize<const FIRST: bool>(twice: i32, weight: u8, quant: i32) -> i32 {
     let value = (twice * (i32::from(weight) * quant) / 32).clamp(-2048, 2047);
-    // Udda värden i MPEG-1, för att alla avkodare ska avrunda lika.
+    // Odd values in MPEG-1, so that all decoders round the same way.
     if FIRST && value & 1 == 0 { value - value.signum() } else { value }
 }
 
-/// Vektorn till den andra halvbilden, räknad ur den till den egna.
+/// The vector to the other field, computed from the one to the same field.
 fn dual(v: Vector, distance: i32, delta: Vector, bottom: bool) -> Vector {
     let scale = |c: i32| (c * distance + i32::from(c > 0)) >> 1;
     [scale(v[0]) + delta[0], scale(v[1]) + delta[1] + if bottom { 1 } else { -1 }]

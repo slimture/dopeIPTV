@@ -1,20 +1,20 @@
-//! Dold textning ur den packade bilden (ATSC A/53, del 4), innan någon avkodar den.
-//! Då spelar det ingen roll om det är processorn, grafikkortet eller telefonen som gör det.
+//! Closed captions from the compressed picture (ATSC A/53, part 4), before anyone decodes it. Then it
+//! does not matter whether the processor, the GPU or the phone does it.
 use super::Codec;
 
-/// Var textningen kan ligga i en bild.
+/// Where the captions can be in a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
-    /// Bytes per längd före varje del, eller noll när det är startkoder.
+    /// Bytes per length before each unit, or zero when there are start codes.
     H264(usize),
     Hevc(usize),
     Mpeg2,
 }
 
 impl Carrier {
-    /// `private` är spårets `private`. Ger inget för format utan textning.
+    /// `private` is the track's `private`. Gives None for formats without captions.
     pub fn new(codec: Codec, private: &[u8]) -> Option<Self> {
-        // Samma regel som i `annexb`: annat än startkoder är avcC eller hvcC.
+        // The same rule as in `annexb`: anything other than start codes is avcC or hvcC.
         let sized = !private.is_empty() && !private.starts_with(&[0, 0, 1]) && !private.starts_with(&[0, 0, 0, 1]);
         let length = |at: usize| if sized { private.get(at).map_or(0, |b| usize::from(b & 3) + 1) } else { 0 };
         match codec {
@@ -25,8 +25,8 @@ impl Carrier {
         }
     }
 
-    /// Textningen i en bild, tre bytes i taget: sorten (0 och 1 är rad 21, 3 och 2
-    /// början och fortsättningen på ett paket i CEA-708) och två bytes innehåll.
+    /// The captions in a picture, three bytes at a time: the kind (0 and 1 are line 21, 3 and 2 the start
+    /// and the continuation of a packet in CEA-708) and two bytes of content.
     pub fn read(self, data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
@@ -55,8 +55,8 @@ fn sized(mut data: &[u8], size: usize, mut each: impl FnMut(&[u8])) {
     }
 }
 
-/// Delarna efter varje startkod. Bara en byte av tre behöver läsas, för de flesta
-/// är större än ett och kan då inte höra till någon.
+/// The units after each start code. Only one byte in three needs to be read, because most are larger
+/// than one and then cannot belong to any.
 fn units(data: &[u8], mut each: impl FnMut(&[u8])) {
     let (mut at, mut from) = (2, None);
     while let Some(&byte) = data.get(at) {
@@ -79,7 +79,7 @@ fn units(data: &[u8], mut each: impl FnMut(&[u8])) {
     }
 }
 
-/// Meddelandena i en SEI-enhet, utan enhetens huvud. Det är likadant i H.264 och HEVC.
+/// The messages in an SEI unit, without the header of the unit. It is the same in H.264 and HEVC.
 fn sei(unit: &[u8], out: &mut Vec<u8>) {
     let (mut plain, mut zeros) = (Vec::with_capacity(unit.len()), 0);
     for &byte in unit {
@@ -102,12 +102,12 @@ fn sei(unit: &[u8], out: &mut Vec<u8>) {
             }
         }
     };
-    // Det sista som står kvar är avslutningen, en etta och nollor.
+    // The last thing left is the trailing bits, a one and zeros.
     while rest.len() > 2 {
         let Some((kind, size)) = number(&mut rest).zip(number(&mut rest)) else { return };
-        // En trasig längd: det som finns får räcka.
+        // A broken length: what is there has to do.
         let (body, after) = rest.split_at_checked(size).unwrap_or((rest, &[]));
-        // Landet är USA och avsändaren ATSC.
+        // The country is the USA and the sender ATSC.
         if let (4, [0xb5, 0, 0x31, body @ ..]) = (kind, body) {
             atsc(body, out);
         }
@@ -115,14 +115,14 @@ fn sei(unit: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// A/53, 6.2.3: "GA94", sorten 3 och sedan cc_data.
+/// A/53, 6.2.3: "GA94", kind 3 and then cc_data.
 fn atsc(body: &[u8], out: &mut Vec<u8>) {
     let [b'G', b'A', b'9', b'4', 3, flags, _, rest @ ..] = body else { return };
     if flags & 0x40 == 0 {
         return;
     }
     let all = rest.chunks_exact(3).take(usize::from(flags & 0x1f));
-    // Det som inte är märkt som giltigt är bara utfyllnad.
+    // What is not marked as valid is only padding.
     out.extend(all.filter(|c| c[0] & 4 != 0).flat_map(|c| [c[0] & 3, c[1], c[2]]));
 }
 
@@ -132,7 +132,7 @@ mod tests {
 
     fn cc() -> Vec<u8> {
         let mut data = b"\xb5\x00\x31GA94\x03\x44\xff".to_vec();
-        // Den tredje är utfyllnad, och nollorna behöver skydd i en bild.
+        // The third is padding, and the zeros need protection in a picture.
         data.extend([0xfc, 0x94, 0x20, 0xfd, 0x80, 0x80, 0xf8, 0, 0, 0xff, 0, 0, 0xff]);
         data
     }
@@ -172,7 +172,7 @@ mod tests {
         let picture = [&[0, 0, 1, 0, 1, 2, 0, 0, 1, 0xb2][..], &cc()[3..], &[0, 0, 1, 1, 5, 5]].concat();
         assert_eq!(read(Codec::Mpeg2Video, &[], &picture), RIGHT);
         assert!(Carrier::new(Codec::Av1, &[]).is_none());
-        // Annat i samma sorts meddelande är inte textning.
+        // Other things in the same kind of message are not captions.
         assert!(read(Codec::H264, &[], &marked(&[6, 4, 9, 0xb5, 0, 0x3c, 0, 1, 4, 0, 0, 0, 0x80])).is_empty());
         for end in 0..picture.len() {
             read(Codec::Mpeg2Video, &[], &picture[..end]);

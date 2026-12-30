@@ -1,5 +1,5 @@
-//! Filer och strömmar som är gjorda för att fylla minnet. Var och en är liten, eller
-//! kommer i småbitar, men ber om mycket.
+//! Files and streams made to fill the memory. Each one is small, or comes in small pieces, but asks for
+//! a lot.
 use super::{MB, alone, mb, most};
 use dopeplayer::audio::decoder;
 use dopeplayer::demux::{AudioInfo, Codec, Demuxer, auto::Auto};
@@ -7,14 +7,14 @@ use dopeplayer::net::dash::mpd;
 use dopeplayer::net::url::Url;
 use dopeplayer::text::{Content, Cue, Event, Line, Span, Text, Timeline};
 
-/// Ett element i Matroska.
+/// An element in Matroska.
 fn element(id: u32, body: &[u8]) -> Vec<u8> {
     let id = id.to_be_bytes();
     let from = id.iter().position(|b| *b != 0).unwrap();
     [&id[from..], &(1u64 << 56 | body.len() as u64).to_be_bytes(), body].concat()
 }
 
-/// `count` nollor packade med zlib: en nolla, och sedan samma 258 om och om igen.
+/// `count` zeros packed with zlib: one zero, and then the same 258 over and over.
 fn zeros(count: usize) -> Vec<u8> {
     let (mut out, mut held, mut bits) = (vec![0x78, 0x01], 0u32, 0);
     let mut put = |value: u32, size: u32, out: &mut Vec<u8>| {
@@ -28,7 +28,7 @@ fn zeros(count: usize) -> Vec<u8> {
         }
     };
     put(1, 1, &mut out);
-    put(0b10, 2, &mut out); // Fasta koder, med den lägsta biten först.
+    put(0b10, 2, &mut out); // Fixed codes, with the lowest bit first.
     assert_eq!(count % 258, 1);
     put(0x30, 8, &mut out);
     for _ in 0..count / 258 {
@@ -48,7 +48,7 @@ fn matroska(encodings: &[u8], block: &[u8], blocks: usize) -> Vec<u8> {
     ];
     let head = [
         element(0x1a45_dfa3, &element(0x4282, b"matroska")),
-        // Segment utan känd längd.
+        // Segment without a known length.
         vec![0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
         element(0x1654_ae6b, &element(0xae, &track.concat())),
     ];
@@ -56,7 +56,7 @@ fn matroska(encodings: &[u8], block: &[u8], blocks: usize) -> Vec<u8> {
     [head.concat(), element(0x1f43_b675, &[element(0xe7, &[0]), inside].concat())].concat()
 }
 
-/// Som läsaren gör, men paketen hämtas först när allt är läst.
+/// Like the reader does, but the packets are fetched only when everything has been read.
 fn read(file: &[u8]) -> (usize, usize) {
     let (total, most) = most(|| {
         let mut demuxer = Auto::new(None, Default::default());
@@ -79,7 +79,7 @@ fn packade_block_i_matroska_vaxer_inte_hur_mycket_som_helst() {
     let (total, taken) = read(&many);
     println!("{:.1} MB blev {:.0} MB och tog {:.0}", mb(many.len()), mb(total), mb(taken));
     assert!(total > 32 * MB && taken < 160 * MB, "{:.0} MB", mb(taken));
-    // Packat två gånger går inte att läsa alls.
+    // Packed twice cannot be read at all.
     let twice = matroska(&element(0x6d80, &[one(&element(0x5034, &element(0x4254, &[0]))), one(&[element(0x5031, &[1]), element(0x5034, &element(0x4254, &[0]))].concat())].concat()), &block, 5);
     assert_eq!(read(&twice).0, 0);
 }
@@ -123,7 +123,7 @@ fn hundra_spar_i_ts_delar_pa_utrymmet() {
     let (packets, taken) = most(|| {
         let mut demuxer = Auto::new(None, Default::default());
         demuxer.push(&head);
-        // Alla börjar på en bild som aldrig tar slut.
+        // All of them start a picture that never ends.
         for turn in 0..8000usize {
             let start = [0, 0, 1, 0xe0, 0, 0, 0x80, 0, 0];
             let row: Vec<u8> = (0..TRACKS).flat_map(|n| packet(0x200 + n, turn == 0, turn, if turn == 0 { &start } else { &[0x55; 184] })).collect();
@@ -146,7 +146,7 @@ fn manga_langa_texter_kastar_de_aldsta() {
             let text = Text { lines: vec![Line { spans: vec![span], cell: None }], ..Text::default() };
             line.push(Event::Cue(Cue { start: n * 90_000, end: Some((n + 1) * 90_000), content: Content::Text(text) }));
         }
-        // Den senaste finns kvar, och den första är borta.
+        // The latest is still there, and the first is gone.
         (line.visible(499 * 90_000).len(), line.visible(0).len())
     });
     println!("500 MB text: {:.0} MB", mb(taken));
@@ -182,21 +182,21 @@ fn en_liten_mpd_blir_inte_stor() {
     let forms = "<Representation id='v'/>".repeat(1900);
     let addresses = "<SegmentURL media='abcdefghijklmnopqrstuvwxyz'/>".repeat(100_000);
     let (_, taken) = most(|| {
-        // En lång mall i många kvaliteter.
+        // A long template in many qualities.
         let text = set(&format!("<SegmentTemplate media='{long}$Number$' duration='1'/>{forms}"));
         assert!(mpd::parse(text.as_bytes(), &url).is_err());
-        // Ett långt namn många gånger i samma mall, och en lång mall i många bitar.
+        // A long name many times in the same template, and a long template in many segments.
         for template in ["$RepresentationID$".repeat(5000), format!("{}$Number$", "b".repeat(5000))] {
             let text = set(&format!("<SegmentTemplate media='{template}' duration='1'/><Representation id='{}'/>", "i".repeat(MB)));
             let mpd = mpd::parse(text.as_bytes(), &url).unwrap();
             let form = &mpd.periods[0].sets[0].forms[0];
             assert!(form.pieces.list(form, 0.0, Some(90_000.0), None).is_err());
         }
-        // En lista som gäller alla kvaliteter finns bara en gång.
+        // A list that applies to all qualities exists only once.
         let text = set(&format!("<SegmentList duration='1'>{addresses}</SegmentList>{forms}"));
         let mpd = mpd::parse(text.as_bytes(), &url).unwrap();
         assert_eq!(mpd.periods[0].sets[0].forms.len(), 1900);
-        // Fler kvaliteter än så finns inte.
+        // There are no more qualities than that.
         assert!(mpd::parse(set(&"<Representation id='v'/>".repeat(100_000)).as_bytes(), &url).is_err());
     });
     println!("elaka MPD: {:.0} MB", mb(taken));

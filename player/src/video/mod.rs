@@ -1,4 +1,4 @@
-//! Avkodning av bild, och bilden som alla avkodare lämnar ifrån sig.
+//! Decoding of pictures, and the picture that all decoders deliver.
 pub mod av1;
 pub mod budget;
 pub mod card;
@@ -47,25 +47,23 @@ use std::sync::Arc;
 pub use picture::{Card, Colour, Kind, Matrix, Memory, Picture, Pixels, Plane, Primaries, Sampling, Samples, Transfer, VideoFormat, View, Vision};
 pub use raw::Raw;
 
-/// En avkodare för det bildformat spåret har: paket in, bilder ut i
-/// visningsordning.
+/// A decoder for the picture format the track has: packets in, pictures out in display order.
 ///
-/// Vilka bilder som visas, för H.264: strömtolkningen sätter ett
-/// förtroende på varje bild och avkodaren sänker det till `Broken` när
-/// bilden själv eller något den bygger på saknar delar. Här gäller:
+/// Which pictures are shown, for H.264: the stream parsing puts a confidence on every picture
+/// and the decoder lowers it to `Broken` when the picture itself or something it builds on
+/// lacks parts. These rules apply:
 ///
-/// - `Safe` och `Probable` visas.
-/// - `Uncertain` visas också. Det är en start mitt i strömmen på en
-///   I-bild utan löfte om att allt efter den går att avkoda; oftast är
-///   bilden hel, och annars får tittaren vänta på nästa IDR-bild utan
-///   att se något alls.
-/// - `Broken` visas, märkt som skadad, när kanalen redan rullar: det som
-///   saknas är lagat från en annan bild, och bilden ska inte stanna. I
-///   början och efter en lucka finns inget att laga från. Då väntar vi på
-///   en hel, som kommer vid nästa IDR-bild eller återhämtningspunkt, men
-///   högst två sekunder. Se `hold`.
+/// - `Safe` and `Probable` are shown.
+/// - `Uncertain` is shown too. It is a start in the middle of the stream on an I picture
+///   without a promise that everything after it can be decoded; usually the picture is whole,
+///   and otherwise the viewer has to wait for the next IDR picture without seeing anything at
+///   all.
+/// - `Broken` is shown, marked as damaged, when the channel is already running: what is missing
+///   is mended from another picture, and the picture should not stop. At the start and after a
+///   gap there is nothing to mend from. Then we wait for a whole one, which comes at the next
+///   IDR picture or recovery point, but at most two seconds. See `hold`.
 ///
-/// HEVC följer samma regler, se `hevc::Playback`.
+/// HEVC follows the same rules, see `hevc::Playback`.
 pub enum Decoder {
     Mpeg2(Box<mpeg2::Decoder>),
     Mpeg4(Box<mpeg4::Decoder>),
@@ -73,13 +71,13 @@ pub enum Decoder {
     Hevc(Box<hevc::Playback>),
     Vpx(Box<vpx::Playback>),
     Av1(Box<av1::Playback>),
-    /// De äldre formaten, som avkodas direkt på tråden som matar in.
+    /// The older formats, which are decoded directly on the thread that feeds them.
     Plain(Box<dyn Plain>),
 }
 
-/// Det en avkodare utan egna trådar behöver kunna.
+/// What a decoder without threads of its own needs to be able to do.
 pub trait Plain: Send {
-    /// Det filen säger om färgerna.
+    /// What the file says about the colors.
     fn describe(&mut self, _colour: Option<ColourInfo>) {}
     fn push(&mut self, packet: &Packet);
     fn finish(&mut self);
@@ -88,24 +86,23 @@ pub trait Plain: Send {
 
 pub struct H264 {
     decoder: card::Hybrid<card::H264>,
-    /// Matroska lagrar NAL-enheterna med längd i stället för startkod.
+    /// Matroska stores the NAL units with a length instead of a start code.
     lengths: Option<AnnexB>,
-    /// Varje paket har hittills börjat på en ny åtkomstenhet, så att
-    /// bilden är hel när paketet är slut.
+    /// Every packet so far has started at a new access unit, so that the picture is whole when the
+    /// packet ends.
     aligned: bool,
     holding: Holding,
-    /// Tiden för nästa bild när strömmen inte säger den.
+    /// The time of the next picture when the stream does not say it.
     next: Option<u64>,
 }
 
 impl Decoder {
-    /// `private` är spårets beskrivning, för Matroska. Inget för format
-    /// som saknar avkodare.
+    /// `private` is the track's description, for Matroska. None for formats that have no decoder.
     pub fn new(codec: Codec, private: &[u8]) -> Option<Self> {
         Self::with_threads(codec, private, usize::MAX)
     }
 
-    /// Som `new`, men med högst så många trådar.
+    /// Like `new`, but with at most this many threads.
     pub fn with_threads(codec: Codec, private: &[u8], most: usize) -> Option<Self> {
         let threads = Self::threads(codec).min(most).max(1);
         match codec {
@@ -126,7 +123,8 @@ impl Decoder {
         }
     }
 
-    /// Så många trådar avkodar formatet på den här datorn. En när det går på den som matar in.
+    /// This many threads decode the format on this computer. One when it runs on the one that feeds
+    /// it.
     pub fn threads(codec: Codec) -> usize {
         let most = match codec {
             Codec::Mpeg2Video => 8,
@@ -141,8 +139,8 @@ impl Decoder {
         matches!(codec, Codec::Mpeg2Video | Codec::Mpeg4 | Codec::Mjpeg | Codec::MsMpeg4(1..=3) | Codec::Wmv(1 | 2) | Codec::Wmv3 | Codec::Vc1 | Codec::H264 | Codec::Hevc | Codec::Vp8 | Codec::Vp9 | Codec::Av1)
     }
 
-    /// Det programvaran får ta i minne. Inget för de äldre formaten, som bara har ett tak
-    /// för bildens storlek: de håller aldrig fler än tre bilder själva.
+    /// What the software may take in memory. None for the older formats, which only have a limit on
+    /// the picture size: they never keep more than three pictures themselves.
     fn budget(&mut self) -> Option<&mut budget::Budget> {
         match self {
             Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => None,
@@ -153,15 +151,16 @@ impl Decoder {
         }
     }
 
-    /// Så många byte får bilderna ta i datorns minne. Annars gäller `budget::USUAL`.
+    /// The pictures may take this many bytes of the computer's memory. Otherwise `budget::USUAL`
+    /// applies.
     pub fn set_memory(&mut self, most: usize) {
         if let Some(budget) = self.budget() {
             budget.most = most;
         }
     }
 
-    /// Datorn hinner knappt: bilder som inga andra bygger på får bli grövre, så att de går
-    /// fortare. Gäller bara programvaran, i H.264 och HEVC.
+    /// The computer can barely keep up: pictures that no others build on may become coarser, so
+    /// that they go faster. Applies only to the software, in H.264 and HEVC.
     pub fn set_coarse(&mut self, coarse: bool) {
         match self {
             Self::H264(h) => h.decoder.soft.set_coarse(coarse),
@@ -170,7 +169,7 @@ impl Decoder {
         }
     }
 
-    /// Så många bilder, eller fält, har blivit grövre.
+    /// This many pictures, or fields, have become coarser.
     pub fn coarsened(&mut self) -> u64 {
         match self {
             Self::H264(h) => h.decoder.soft.coarsened,
@@ -179,31 +178,31 @@ impl Decoder {
         }
     }
 
-    /// Så många bilder har inte avkodats för att de inte fick plats.
+    /// This many pictures have not been decoded because they did not fit.
     pub fn refused(&mut self) -> u64 {
         self.budget().map_or(0, |b| b.refused)
     }
 
-    /// Låter grafikkortet avkoda, om det går. Ska komma före första paketet.
-    /// Ger vägen när det redan nu är klart att det blir programvaran.
+    /// Lets the GPU decode, if possible. Must come before the first packet. Gives the route when it
+    /// is already clear that it will be the software.
     pub fn use_card(&mut self, choice: &card::Choice) -> Option<card::Route> {
         let software = |why: &str| Some(card::Route { card: None, why: why.into() });
         match self {
-            _ if matches!(choice, card::Choice::No) => return software("grafikkortet är inte valt"),
+            _ if matches!(choice, card::Choice::No) => return software("the GPU is not chosen"),
             Self::H264(h) => h.decoder.use_card(choice),
             Self::Hevc(h) => h.use_card(choice),
             Self::Vpx(v) => {
                 if !v.use_card(choice) {
-                    return software("formatet avkodas aldrig på grafikkortet");
+                    return software("the format is never decoded on the GPU");
                 }
             }
-            Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => return software("formatet avkodas aldrig på grafikkortet"),
+            Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => return software("the format is never decoded on the GPU"),
             Self::Av1(a) => a.use_card(choice),
         }
         None
     }
 
-    /// Vem som avkodar, ett byte i taget sedan sist.
+    /// Who decodes, one change at a time since last.
     pub fn news(&mut self) -> Option<card::Route> {
         match self {
             Self::H264(h) => h.decoder.news(),
@@ -214,7 +213,7 @@ impl Decoder {
         }
     }
 
-    /// Varför kortet slutade, med `Choice::Only`. Då kommer inga fler bilder.
+    /// Why the GPU stopped, with `Choice::Only`. Then no more pictures come.
     pub(crate) fn lost(&self) -> Option<card::Fault> {
         match self {
             Self::H264(h) => h.decoder.lost.clone(),
@@ -225,7 +224,7 @@ impl Decoder {
         }
     }
 
-    /// Det filen säger om färgerna. Det som strömmen själv säger går före.
+    /// What the file says about the colors. What the stream itself says takes precedence.
     pub fn describe(&mut self, colour: Option<ColourInfo>) {
         match self {
             Self::Mpeg2(_) => {}
@@ -238,7 +237,7 @@ impl Decoder {
         }
     }
 
-    /// Anropas från en annan tråd när en bild har blivit färdig.
+    /// Called from another thread when a picture is finished.
     pub fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         match self {
             Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => {}
@@ -287,7 +286,7 @@ impl Decoder {
         }
     }
 
-    /// Är det mesta som kommer trasigt? Det gäller också när bilden rör sig.
+    /// Is most of what comes broken? That applies also when the picture is moving.
     pub fn useless(&self) -> bool {
         match self {
             Self::H264(h) => h.holding.useless(),
@@ -296,7 +295,7 @@ impl Decoder {
         }
     }
 
-    /// Finns en bild att hämta utan att vänta?
+    /// Is there a picture to fetch without waiting?
     pub fn ready(&self) -> bool {
         match self {
             Self::Mpeg2(_) | Self::Mpeg4(_) | Self::Plain(_) => false,
@@ -307,8 +306,8 @@ impl Decoder {
         }
     }
 
-    /// Nästa bild i visningsordning. Med `wait` väntar den på bilder
-    /// som är på gång, annars ger den bara dem som är färdiga.
+    /// The next picture in display order. With `wait` it waits for pictures that are on the way,
+    /// otherwise it only gives those that are finished.
     pub fn next_picture(&mut self, wait: bool) -> Option<Arc<Picture>> {
         match self {
             Self::Mpeg2(decoder) => decoder.next_picture(),
@@ -325,7 +324,7 @@ impl Decoder {
 impl H264 {
     fn push(&mut self, packet: &Packet) {
         if let Some(lengths) = &mut self.lengths {
-            // Ett paket i Matroska är en hel åtkomstenhet.
+            // A packet in Matroska is a whole access unit.
             let data = lengths.convert(&packet.data, packet.keyframe);
             let whole = Packet { data, pts: packet.pts, discontinuity: packet.discontinuity, keyframe: packet.keyframe, ..Packet::default() };
             self.decoder.feed(|front| {
@@ -334,11 +333,10 @@ impl H264 {
             });
             return;
         }
-        // I en transportström brukar varje PES-paket hålla en hel
-        // åtkomstenhet och börja med dess avgränsare. Så länge det
-        // stämmer är bilden hel när paketet är slut, och behöver inte
-        // vänta på nästa paket för att bli avkodad. Första gången det
-        // inte stämmer slutar vi lita på det.
+        // In a transport stream each PES packet usually holds a whole access unit and starts with its
+        // delimiter. As long as that holds, the picture is whole when the packet ends, and does not
+        // have to wait for the next packet to be decoded. The first time it does not hold, we stop
+        // trusting it.
         let zeros = packet.data.iter().take_while(|&&b| b == 0).count();
         let delimiter = zeros >= 2 && packet.data.get(zeros) == Some(&1) && packet.data.get(zeros + 1).is_some_and(|b| b & 31 == 9);
         self.aligned &= delimiter;
@@ -354,7 +352,7 @@ impl H264 {
     fn next_picture(&mut self, wait: bool) -> Option<Arc<Picture>> {
         loop {
             let output = self.decoder.next(wait)?;
-            // Tiden räknas vidare också över bilder som inte visas.
+            // The time is counted on over pictures that are not shown too.
             let (count, per) = output.rate;
             let length = 90_000 * u64::from(per) / u64::from(count.max(1));
             let time = output.time.or(self.next);

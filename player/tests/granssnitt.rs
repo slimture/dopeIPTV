@@ -1,4 +1,4 @@
-//! Gränssnittet utan fönster: det som syns ska gå att klicka på.
+//! The interface without a window: what is visible must be clickable.
 #![cfg(feature = "prov")]
 #[allow(dead_code)]
 #[path = "../src/prov/ui/mod.rs"]
@@ -30,7 +30,7 @@ fn channels(count: usize) -> Vec<Channel> {
 fn film() -> Status {
     Status {
         open: true, title: "En lång film.mkv".into(), position: Some(3725), duration: Some(7450), can_seek: true,
-        volume: 0.8, facts: vec!["Bild: MPEG-2".into(), "1920 × 1080, 25,00 bilder/s".into()], ..Status::default()
+        volume: 0.8, facts: vec!["Picture: MPEG-2".into(), "1920 × 1080, 25,00 bilder/s".into()], ..Status::default()
     }
 }
 
@@ -49,14 +49,14 @@ impl Screen {
         this
     }
 
-    /// Sparar också det som syns när DOPE_BILDER är en mapp.
+    /// Also saves what is visible when DOPE_BILDER is a folder.
     fn draw(&mut self, name: &str) {
         let size = |points: f32| (points * self.scale) as usize;
         self.ui.draw(&mut self.canvas, size(1280.0), size(720.0), self.scale);
         let Ok(folder) = std::env::var("DOPE_BILDER") else { return };
         let mut out = format!("P6 {} {} 255\n", self.canvas.width, self.canvas.height).into_bytes();
         for p in self.canvas.pixels.chunks_exact(4) {
-            // Som ovanpå en blå bild.
+            // As if on top of a blue picture.
             out.extend([20, 60, 110].iter().zip(p).map(|(b, c)| (b * (255 - i32::from(p[3])) / 255 + i32::from(*c)) as u8));
         }
         std::fs::write(format!("{folder}/{name}-{}.ppm", self.scale), out).unwrap();
@@ -104,7 +104,7 @@ fn listan_soks_rullas_och_klickas() {
     s.send(Input::Move(100.0, 200.0));
     s.send(Input::Wheel(-2.0));
     assert_eq!(s.click(100.0, 80.0), Some(Action::Play(3)));
-    // Under listan ligger knapparna.
+    // The buttons are below the list.
     assert_ne!(s.click(100.0, 700.0).map(|a| matches!(a, Action::Play(_))), Some(true));
 
     s.click(100.0, 30.0);
@@ -114,7 +114,7 @@ fn listan_soks_rullas_och_klickas() {
     assert_eq!(s.key('q' as u32), None, "bokstäver hör till sökningen");
     s.key(8);
     s.draw("sokning");
-    // Sport är var tredje, och 49 finns först i kanal 49.
+    // Every third is sport, and 49 first occurs in channel 49.
     assert_eq!(s.key(ENTER), Some(Action::Play(49)));
     s.ui.set_playing(Some(49));
     assert_eq!(s.ui.neighbour(1), Some(349));
@@ -141,7 +141,7 @@ fn spola_volym_och_knappar() {
     s.draw("film");
     assert_eq!(s.click(30.0, 688.0), Some(Action::Pause));
     assert_eq!(s.click(1245.0, 688.0), Some(Action::Fullscreen));
-    // Någonstans på raden med tiden går det att spola till hälften.
+    // Somewhere on the row with the time it is possible to seek to the middle.
     let part = |a| if let Some(Action::SeekTo(part)) = a { Some(part) } else { None };
     let hits: Vec<f64> = (0..1280).step_by(10).filter_map(|x| part(s.click(x as f32, 700.0))).collect();
     assert!(hits.len() > 50 && hits.is_sorted() && hits[0] < 0.03 && *hits.last().unwrap() > 0.97, "{hits:?}");
@@ -165,7 +165,7 @@ fn knapparna_forsvinner_nar_musen_ar_stilla() {
     s.now = later;
     s.send(Input::Move(610.0, 300.0));
     assert!(s.alpha(600.0, 700.0) > 200);
-    // I paus och vid fel får de vara kvar.
+    // When paused and on errors they may stay.
     s.ui.set_status(Status { paused: true, error: Some("Servern svarade 404".into()), ..film() });
     s.ui.tick(later + Duration::from_secs(60));
     assert!(!s.ui.is_hidden());

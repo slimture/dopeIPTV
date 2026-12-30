@@ -1,8 +1,8 @@
-//! Var kanalerna hör hemma, och hur de blir stereo.
+//! Where the channels belong, and how they become stereo.
 use super::aac::Speaker::{self, *};
 use super::mix::Place;
 
-/// Ordningen i WAV och FLAC (RFC 9639, 9.1.3), som Matroska också använder.
+/// The order in WAV and FLAC (RFC 9639, 9.1.3), which Matroska also uses.
 pub fn wave(channels: usize) -> &'static [Speaker] {
     match channels {
         1 => &[FrontCenter],
@@ -16,7 +16,7 @@ pub fn wave(channels: usize) -> &'static [Speaker] {
     }
 }
 
-/// Ordningen i Vorbis (avsnitt 4.3.9), som Opus också använder.
+/// The order in Vorbis (section 4.3.9), which Opus also uses.
 pub fn vorbis(channels: usize) -> &'static [Speaker] {
     match channels {
         1 => &[FrontCenter],
@@ -30,7 +30,7 @@ pub fn vorbis(channels: usize) -> &'static [Speaker] {
     }
 }
 
-/// Vilken kanal som ska ligga var för att få ordningen i WAV.
+/// Which channel goes where to get the order in WAV.
 pub fn order(speakers: &[Speaker]) -> Vec<usize> {
     const ALL: [Speaker; 11] = [
         FrontLeft, FrontRight, FrontCenter, Lfe, BackLeft, BackRight, FrontLeftOfCenter, FrontRightOfCenter,
@@ -39,15 +39,15 @@ pub fn order(speakers: &[Speaker]) -> Vec<usize> {
     ALL.iter().flat_map(|wanted| speakers.iter().position(|s| s == wanted)).collect()
 }
 
-/// Hur starkt sändaren vill ha de andra kanalerna i stereo.
+/// How strong the broadcaster wants the other channels in stereo.
 pub type Levels = super::ac3::Mix;
 
-/// När ljudet inte säger hur: mitten och bakre sänks 3 dB och basen utgår.
+/// When the audio does not say how: center and back are lowered 3 dB and the bass is left out.
 const USUAL: Levels = Levels { center: LOW, surround: LOW, lfe: 0.0 };
 const LOW: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
-/// Hur mycket av varje kanal som ska till vänster och höger. Om inte `whole`
-/// sänks allt lika mycket så att summan aldrig går över ett, basen undantagen.
+/// How much of each channel goes to left and right. Unless `whole`,
+/// everything is lowered equally so that the sum never exceeds one, except for the bass.
 pub fn stereo(places: &[Place], levels: Option<Levels>, whole: bool) -> Vec<[f32; 2]> {
     use super::ac3::Speaker as D;
     let alone = !places.iter().any(|p| matches!(p, Place::Known(FrontLeft) | Place::Dolby(D::FrontLeft)));

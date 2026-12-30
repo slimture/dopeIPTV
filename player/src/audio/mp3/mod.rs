@@ -1,5 +1,5 @@
-//! MPEG-ljud lager 3, MP3 (ISO 11172-3 och 13818-3, och det inofficiella 2.5).
-//! Ramarna hittas i `mp2`; här blir en ram 32 frekvensband per prov.
+//! MPEG audio layer 3, MP3 (ISO 11172-3 and 13818-3, and the unofficial 2.5).
+//! The frames are found in `mp2`; here a frame becomes 32 frequency bands per sample.
 mod codes;
 mod tables;
 
@@ -9,43 +9,43 @@ use std::f64::consts::PI;
 use tables::{Bands, bands};
 
 const LINES: usize = 576;
-/// Så långt bak i strömmen får en ram hämta bitar.
+/// A frame may fetch bits from this far back in the stream.
 const RESERVOIR: usize = 511;
 
-/// Tystnad som kodaren säger att den lagt till, i prov per kanal.
+/// Silence that the encoder says it has added, in samples per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Padding {
     pub start: usize,
     pub end: usize,
 }
 
-/// Ett delblock för en kanal, så som det står i ramens huvud.
+/// A granule for one channel, the way it is stated in the frame header.
 #[derive(Default, Clone, Copy)]
 struct Granule {
     bits: usize,
     pairs: usize,
     gain: i32,
     compress: usize,
-    /// 0 till 3, där 2 är tre korta block.
+    /// 0 to 3, where 2 is three short blocks.
     kind: u8,
     mixed: bool,
     tables: [u8; 3],
-    /// Var andra och tredje området börjar.
+    /// Where the second and third regions start.
     regions: [usize; 2],
     sub_gain: [i32; 3],
     preflag: bool,
-    /// Skalfaktorerna räknas i halva eller hela steg.
+    /// The scale factors are counted in half or whole steps.
     coarse: bool,
     second_quads: bool,
 }
 
 impl Granule {
-    /// Så många linjer hör till långa block, och så många långa och korta band är det.
+    /// This many lines belong to long blocks, and there are this many long and short bands.
     fn split(&self, bands: &Bands, low: bool) -> (usize, usize) {
         match (self.kind, self.mixed) {
             (2, false) => (0, 0),
             (2, true) => {
-                // Blandade block har alltid långa block i de två lägsta delbanden.
+                // Mixed blocks always have long blocks in the two lowest subbands.
                 let long = if low { 6 } else { 8 };
                 (usize::from(bands.long[long]), long)
             }
@@ -55,9 +55,9 @@ impl Granule {
 }
 
 struct Channel {
-    /// Andra halvan av förra delblocket.
+    /// The second half of the previous granule.
     overlap: [f32; LINES],
-    /// Skalfaktorerna i förra delblocket: de kan gälla igen.
+    /// The scale factors in the previous granule: they can apply again.
     scales: [u8; 40],
 }
 
@@ -66,13 +66,13 @@ pub struct Layer3 {
     channels: [Channel; 2],
     pairs: Vec<Option<Codes>>,
     quads: Codes,
-    /// Värde upphöjt till 4/3.
+    /// Value to the power of 4/3.
     powers: Vec<f32>,
-    /// Cosinus och fönster för långa block av varje sort, och för korta.
+    /// Cosines and windows for long blocks of each kind, and for short ones.
     long: [Vec<[f32; 18]>; 4],
     short: [[f32; 6]; 12],
     alias: [(f32, f32); 8],
-    /// Ur kodarens egen ram, om den fanns.
+    /// From the encoder's own frame, if there was one.
     pub padding: Option<Padding>,
 }
 
@@ -118,7 +118,7 @@ impl Layer3 {
         }
     }
 
-    /// Något gick förlorat före nästa ram.
+    /// Something was lost before the next frame.
     pub fn reset(&mut self) {
         self.reservoir.clear();
         for channel in &mut self.channels {
@@ -126,11 +126,11 @@ impl Layer3 {
         }
     }
 
-    /// Första ramen är ofta kodarens anteckningar och inget ljud.
+    /// The first frame is often the encoder's notes and no audio.
     pub(super) fn note(&mut self, h: &Header, frame: &[u8]) -> bool {
         let body = &frame[h.body().min(frame.len())..];
         let side = side_length(h);
-        // En annan kodare skriver sitt på samma plats för alla sorter.
+        // Another encoder writes its notes in the same place for all kinds.
         if frame.get(36..).is_some_and(|d| d.starts_with(b"VBRI")) {
             return true;
         }
@@ -140,7 +140,7 @@ impl Layer3 {
         }
         let flags = tag.get(7).copied().unwrap_or(0);
         let at = 8 + [4, 4, 100, 4].iter().zip(0..).filter(|(_, n)| flags >> n & 1 != 0).map(|(s, _)| s).sum::<usize>();
-        // Efter kodarens namn: fördröjning och utfyllnad, tolv bitar var.
+        // After the name of the encoder: delay and padding, twelve bits each.
         if let Some(d) = tag.get(at + 21..at + 24) {
             let both = usize::from(d[0]) << 16 | usize::from(d[1]) << 8 | usize::from(d[2]);
             self.padding = Some(Padding { start: both >> 12, end: both & 0xfff });
@@ -148,7 +148,7 @@ impl Layer3 {
         true
     }
 
-    /// 32 frekvensband för varje kanal och tidpunkt. Falskt om ramen inte gick att avkoda.
+    /// 32 frequency bands for each channel and time point. False if the frame could not be decoded.
     pub(super) fn decode(&mut self, h: &Header, frame: &[u8], mut out: impl FnMut(usize, usize, &[f32; 32])) -> bool {
         let channels = h.format.channels;
         let parts = if h.half_rate { 1 } else { 2 };
@@ -199,7 +199,7 @@ impl Layer3 {
         whole
     }
 
-    /// Ger för höger kanal vilket värde i varje band som betyder "ingen plats".
+    /// Gives for the right channel which value in each band means "no position".
     fn scale_factors(&mut self, h: &Header, g: &Granule, ch: usize, reuse: u8, bits: &mut Bits) -> [u8; 40] {
         let scales = &mut self.channels[ch].scales;
         let mut limits = [7u8; 40];
@@ -229,7 +229,7 @@ impl Layer3 {
             for (size, count) in sizes.into_iter().zip(tables::SCALE_COUNTS[counts][layout]) {
                 for _ in 0..count {
                     scales[at] = bits.take(size as u32) as u8;
-                    // Utan bitar är platsen alltid mitten.
+                    // Without bits the position is always the center.
                     limits[at] = if size == 0 { u8::MAX } else { (1 << size) - 1 };
                     at += 1;
                 }
@@ -254,13 +254,13 @@ impl Layer3 {
         limits
     }
 
-    /// Läser och skalar värdena. Ger hur många linjer som inte är noll.
+    /// Reads and scales the values. Gives how many lines are not zero.
     fn values(
         &self, h: &Header, g: &Granule, ch: usize, bits: &mut Bits, end: usize, lines: &mut [f32; LINES],
     ) -> Option<usize> {
         let bands = bands(h.format.rate);
         let (long_lines, long) = g.split(bands, h.half_rate);
-        // Skalan för varje linje, uträknad band för band.
+        // The scale for each line, computed band by band.
         let mut gains = [0.0f32; LINES];
         let scales = &self.channels[ch].scales;
         let step = if g.coarse { 4 } else { 2 };
@@ -325,7 +325,7 @@ impl Layer3 {
                 }
             }
             if bits.at > end {
-                // Utfyllnad, inte ett värde.
+                // Padding, not a value.
                 *bits = before;
                 break;
             }
@@ -338,7 +338,7 @@ impl Layer3 {
         Some(filled)
     }
 
-    /// Från mitt och sida, eller en kanal och en plats, till vänster och höger.
+    /// From mid and side, or one channel and a position, to left and right.
     fn stereo(
         &self, h: &Header, g: &Granule, limits: &[u8; 40], filled: usize, left: &mut [f32; LINES],
         right: &mut [f32; LINES],
@@ -358,7 +358,7 @@ impl Layer3 {
         let (long_lines, long) = g.split(bands, h.half_rate);
         let scales = &self.channels[1].scales;
         let skip = if long > 0 { 3 } else { 0 };
-        // Det sista bandet höger kanal använder i vart och ett av de korta blocken.
+        // The last band that the right channel uses in each of the short blocks.
         let last = [0, 1, 2].map(|window| {
             (skip..13).rev().find(|&band| {
                 let (from, to) = (usize::from(bands.short[band]), usize::from(bands.short[band + 1]));
@@ -371,7 +371,7 @@ impl Layer3 {
             let pair = scale.filter(|&n| scales[n] != limits[n]).map(|n| {
                 let position = scales[n];
                 let (l, r) = if h.half_rate {
-                    // Den ena sidan sänks, i steg om 1,5 eller 3 dB.
+                    // One of the sides is lowered, in steps of 1.5 or 3 dB.
                     let step = if g.compress & 1 != 0 { -0.5f64 } else { -0.25 };
                     let lower = (step * f64::from(position.div_ceil(2))).exp2();
                     if position % 2 == 1 { (lower, 1.0) } else { (1.0, lower) }
@@ -380,7 +380,7 @@ impl Layer3 {
                     let (sine, cosine) = angle.sin_cos();
                     (sine / (sine + cosine), cosine / (sine + cosine))
                 };
-                // Vänster är redan sänkt om resten är mitt och sida.
+                // Left is already lowered if the rest is mid and side.
                 let undo = if h.middle { std::f64::consts::SQRT_2 } else { 1.0 };
                 ((l * undo) as f32, (r * undo) as f32)
             });
@@ -394,14 +394,14 @@ impl Layer3 {
                 None => {}
             }
         };
-        // Platsen står bara för banden ovanför det sista höger kanal använder.
+        // The position is only stated for the bands above the last one that the right channel uses.
         let mut open = true;
         if long_lines < LINES {
             for band in skip..13 {
                 let (from, to) = (usize::from(bands.short[band]), usize::from(bands.short[band + 1]));
                 for (window, last) in last.iter().enumerate() {
                     let at = 3 * from + window * (to - from);
-                    // Det översta bandet har ingen egen plats, utan tar den under.
+                    // The topmost band has no position of its own, but takes the one below.
                     let scale = long + (band.min(11) - skip) * 3 + window;
                     place(at..at + to - from, last.is_none_or(|last| band > last).then_some(scale));
                 }
@@ -414,14 +414,14 @@ impl Layer3 {
         }
     }
 
-    /// Från 576 linjer till 18 prov i vart och ett av 32 delband.
+    /// From 576 lines to 18 samples in each of 32 subbands.
     fn hybrid(
         &mut self, h: &Header, g: &Granule, ch: usize, lines: &mut [f32; LINES], mut out: impl FnMut(usize, &[f32; 32]),
     ) {
         let bands = bands(h.format.rate);
         let (long_lines, long) = g.split(bands, h.half_rate);
         if long_lines < LINES {
-            // De korta blocken ligger efter varandra i varje band: varva dem.
+            // The short blocks come after one another in each band: interleave them.
             let unordered = *lines;
             for band in if long > 0 { 3 } else { 0 }..13 {
                 let (from, to) = (usize::from(bands.short[band]), usize::from(bands.short[band + 1]));
@@ -451,7 +451,7 @@ impl Layer3 {
             let mut time = [0.0f32; 36];
             let kind = if g.mixed && band < 2 { 0 } else { g.kind };
             if input.iter().all(|&v| v == 0.0) {
-                // Inget att räkna på.
+                // Nothing to compute.
             } else if kind == 2 {
                 for window in 0..3 {
                     for (i, row) in self.short.iter().enumerate() {
@@ -485,8 +485,8 @@ fn side_length(h: &Header) -> usize {
     }
 }
 
-/// Hur långt bak bitarna börjar, vilka skalfaktorer som gäller igen, och
-/// delblocken. Inga delblock om något är omöjligt.
+/// How far back the bits start, which scale factors apply again, and the
+/// granules. No granules if something is impossible.
 fn side_info(h: &Header, data: &[u8]) -> (usize, [u8; 2], Option<[[Granule; 2]; 2]>) {
     let channels = h.format.channels;
     let mut bits = Bits::new(data);

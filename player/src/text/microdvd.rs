@@ -1,11 +1,11 @@
-//! MicroDVD, i filer som slutar på `.sub`. Tiderna är nummer på bilder i filmen,
-//! så bildfrekvensen måste vara känd: `{0}{25}Text|och nästa rad`.
+//! MicroDVD, in files that end in `.sub`. The times are frame numbers in the film,
+//! so the frame rate must be known: `{0}{25}Text|and the next line`.
 use super::{Align, Content, Cue, DEFAULT_LENGTH, Lines, Place, Rgba, SECOND, Style, Text};
 
-/// Så många bilder i sekunden när varken filen eller filmen säger något.
+/// How many frames per second when neither the file nor the film says anything.
 pub const USUAL: f64 = 24_000.0 / 1001.0;
 
-/// Första och sista bilden, och resten av raden.
+/// The first and last frame, and the rest of the line.
 fn frames(line: &str) -> Option<(i64, Option<i64>, &str)> {
     let (start, rest) = line.trim_start().strip_prefix('{')?.split_once('}')?;
     let (end, rest) = rest.strip_prefix('{')?.split_once('}')?;
@@ -22,14 +22,14 @@ pub fn is(text: &str) -> bool {
     lines(text).take(5).any(|l| frames(l).is_some())
 }
 
-/// Bildfrekvensen, när den står i en egen rad först.
+/// The frame rate, when it is on a line of its own first.
 pub fn rate(text: &str) -> Option<f64> {
     let (start, end, rate) = lines(text).find_map(frames)?;
     let rate = rate.trim().replace(',', ".").parse().ok().filter(|r| (5.0..=300.0).contains(r));
     rate.filter(|_| start <= 1 && end.is_none_or(|e| e <= 1))
 }
 
-/// `given` är filmens bildfrekvens. Den som står i filen går före.
+/// `given` is the film's frame rate. The one in the file takes precedence.
 pub fn file(text: &str, given: Option<f64>) -> Vec<Cue> {
     let own = rate(text);
     let rate = own.or(given.filter(|r| *r > 0.0)).unwrap_or(USUAL);
@@ -45,7 +45,7 @@ pub fn file(text: &str, given: Option<f64>) -> Vec<Cue> {
         .filter_map(|(start, end, rest)| Some(Cue { start: time(start), end: end.map(time), content: Content::Text(body(rest, &usual)?) }))
         .collect();
     cues.sort_by_key(|c| c.start);
-    // Utan slut gäller den tills nästa, men inte hur länge som helst.
+    // Without an end it applies until the next one, but not indefinitely.
     for n in 0..cues.len() {
         if cues[n].end.is_none() {
             let start = cues[n].start;
@@ -70,8 +70,8 @@ fn color(value: &str) -> Option<Rgba> {
 }
 
 impl Look {
-    /// Läser koderna först på raden, som `{y:i}`. Ger resten, och om de gällde alla rader.
-    /// Storleken är i punkter på en okänd skärm och får vara, liksom teckenuppsättningen.
+    /// Reads the codes first on the line, like `{y:i}`. Gives the rest, and whether they applied to all lines.
+    /// The size is in pixels on an unknown screen and is left alone, as is the character set.
     fn codes<'a>(&mut self, mut line: &'a str) -> (&'a str, Vec<(char, &'a str)>) {
         let mut all = Vec::new();
         while let Some((code, rest)) = line.strip_prefix('{').and_then(|l| l.split_once('}'))
@@ -115,7 +115,7 @@ fn body(text: &str, usual: &Look) -> Option<Text> {
         if n > 0 {
             lines.new_line();
         }
-        // Stor bokstav gäller resten av rutan, och liten bara raden.
+        // An uppercase letter applies to the rest of the cue, and a lowercase one only to the line.
         let mut look = whole.clone();
         let (mut line, all) = look.codes(line);
         all.into_iter().for_each(|(name, value)| whole.set(name, value));

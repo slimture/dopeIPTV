@@ -1,4 +1,4 @@
-//! Vilken sorts fil det blir, och det som alla sorter har gemensamt.
+//! Which kind of file it becomes, and what all kinds have in common.
 use super::Unit;
 use super::disk::Patch;
 use super::options::{Options, Sound};
@@ -11,19 +11,19 @@ use crate::demux::{Codec, Track};
 pub enum Format {
     Ts,
     Mp4,
-    /// MP4 i bitar som aldrig skrivs om, för den som tar emot dem löpande.
+    /// MP4 in fragments that are never rewritten, for whoever receives them continuously.
     Pieces,
     Mkv,
-    /// Flera filer: listor, och bitar i fMP4 och WebVTT.
+    /// Several files: playlists, and segments in fMP4 and WebVTT.
     Hls,
-    /// Ett ljud i 16 kHz mono.
+    /// One sound in 16 kHz mono.
     Wav,
-    /// Ett spår med text.
+    /// One track of text.
     Vtt,
 }
 
 impl Format {
-    /// Namnet avgör. Allt okänt blir TS.
+    /// The name decides. Everything unknown becomes TS.
     pub fn of(path: &str) -> Self {
         let end = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
         match &end[..] {
@@ -40,12 +40,12 @@ impl Format {
         [Self::Ts, Self::Mp4, Self::Mkv, Self::Hls, Self::Wav, Self::Vtt].into_iter().find(|f| name.eq_ignore_ascii_case(f.name()))
     }
 
-    /// Så som den ska vara när ingen kan gå tillbaka och ändra i början.
+    /// The way it has to be when nobody can go back and change the beginning.
     pub fn flowing(self) -> Self {
         if self == Self::Mp4 { Self::Pieces } else { self }
     }
 
-    /// Vad ljudet ska göras om till, när det inte kan ligga som det är.
+    /// What the sound is to be converted to, when it cannot be stored as it is.
     pub fn target(self, track: &Track, options: &Options) -> Option<Target> {
         if !can_play(track.codec) || self == Self::Vtt {
             return None;
@@ -60,7 +60,7 @@ impl Format {
             Sound::Fit => !self.takes(track),
             Sound::Aac => !plain || !self.takes(track),
             Sound::Ac3 => track.codec != Codec::Ac3 || !self.takes(track),
-            // Den som kan E-AC-3 kan också AC-3.
+            // Whoever handles E-AC-3 also handles AC-3.
             Sound::Eac3 => !matches!(track.codec, Codec::Ac3 | Codec::Eac3) || !self.takes(track),
         };
         again.then_some(match sound {
@@ -69,7 +69,7 @@ impl Format {
         })
     }
 
-    /// Kan ett sådant spår ligga i filen?
+    /// Can such a track be stored in the file?
     pub fn takes(self, track: &Track) -> bool {
         use Codec::*;
         match self {
@@ -77,12 +77,12 @@ impl Format {
                 matches!(track.codec, Mpeg2Video | Mpeg4 | H264 | Hevc | MpegAudio | Aac | AacLatm | Ac3 | Eac3 | Dts | Opus | Teletext | DvbSubtitle)
             }
             Self::Mp4 | Self::Pieces => matches!(track.codec, Mpeg2Video | H264 | Hevc | MpegAudio | Aac | Ac3 | Eac3),
-            // Bilderna behövs för att veta när texten börjar räknas.
+            // The pictures are needed to know when the text starts counting.
             Self::Vtt => track.codec.is_video() || is_text(track),
             Self::Hls => matches!(track.codec, H264 | Hevc | Aac | Ac3 | Eac3) || is_text(track),
             Self::Wav => false,
             Self::Mkv => match track.codec {
-                // Beskrivningen måste finnas, och den görs inte här.
+                // The description must exist, and it is not made here.
                 Av1 | Vorbis | Flac | Alac => !track.private.is_empty(),
                 Vp8 | Vp9 | Mpeg4 => track.video.is_some(),
                 DvbSubtitle => !track.pages.is_empty() || !track.private.is_empty(),
@@ -104,7 +104,7 @@ impl Format {
         }
     }
 
-    /// Så lång är varje hel bit i filen. Noll när det som skrivs på en gång hör ihop.
+    /// Every whole piece in the file is this long. Zero when what is written at once belongs together.
     pub fn grain(self) -> u64 {
         match self {
             Self::Ts => 188,
@@ -124,36 +124,36 @@ impl Format {
     }
 }
 
-/// Text som går att skriva som WebVTT. Bilder av text går inte.
+/// Text that can be written as WebVTT. Pictures of text cannot.
 fn is_text(track: &Track) -> bool {
     text::can_decode(track.codec) && !matches!(track.codec, Codec::DvbSubtitle | Codec::Pgs | Codec::VobSub)
 }
 
-/// En av flera filer som hör ihop, med hela sitt innehåll. Inget när den ska bort.
+/// One of several files that belong together, with all its content. Nothing when it is to be removed.
 pub type Leaf = (String, Option<Vec<u8>>);
 
-/// Skriver enheterna i den ordning de ska avkodas. Tiderna räknas från den första
-/// bilden. Det som läggs i `out` slutar alltid på en hel bit av filen.
-#[allow(private_interfaces)] // Bara till för modulen runt omkring.
+/// Writes the units in the order they are to be decoded. The times are counted from the first
+/// picture. What is put in `out` always ends at a whole piece of the file.
+#[allow(private_interfaces)] // Only for the surrounding module.
 pub trait Container: Send {
-    /// Ett spår till. Svarar med dess nummer i filen.
+    /// One more track. Returns its number in the file.
     fn add(&mut self, track: &Track) -> usize;
-    /// Avkodaren behöver veta något nytt från och med nu.
+    /// The decoder needs to know something new from now on.
     fn describe(&mut self, _stream: usize, _track: &Track) {}
-    /// Det kommer inget mer i spåret.
+    /// Nothing more comes in the track.
     fn remove(&mut self, _stream: usize) {}
     fn write(&mut self, stream: usize, unit: Unit, out: &mut Vec<u8>);
-    /// Så lång blir filen ungefär, i sekunder. Sägs innan något skrivs.
+    /// The file becomes roughly this long, in seconds. Said before anything is written.
     fn expect(&mut self, _seconds: f64) {}
-    /// Spår som ändå inte gick, och varför.
+    /// Tracks that did not work after all, and why.
     fn omitted(&self) -> Vec<String> {
         Vec::new()
     }
-    /// Filerna som är klara, när det blir flera.
+    /// The files that are finished, when there are several.
     fn leaves(&mut self) -> Vec<Leaf> {
         Vec::new()
     }
-    /// Det kommer inget mer alls. Rättelserna görs i tur och ordning efteråt.
+    /// Nothing more comes at all. The corrections are made one after another afterwards.
     fn finish(&mut self, _out: &mut Vec<u8>) -> Vec<Patch> {
         Vec::new()
     }

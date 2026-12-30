@@ -1,12 +1,12 @@
-//! Tabellerna som säger var varje prov ligger och när det gäller
-//! (ISO 14496-12, kapitel 8.6 och 8.7). De läses där de ligger i stället för
-//! att vecklas ut: en trasig fil kan annars påstå att den har miljarder prov.
+//! The tables that say where each sample is and when it applies (ISO 14496-12, sections 8.6 and 8.7).
+//! They are read where they are instead of being expanded: a broken file could otherwise claim to
+//! have billions of samples.
 use super::boxes::{Boxes, Fields};
 
-/// Tider större än så är trasiga, och skulle inte gå att räkna med.
+/// Times larger than this are broken, and could not be used in calculations.
 const MAX_TIME: i64 = 1 << 60;
 
-/// En lista med lika breda tal.
+/// A list of numbers of equal width.
 #[derive(Default)]
 struct Numbers {
     data: Vec<u8>,
@@ -15,7 +15,7 @@ struct Numbers {
 }
 
 impl Numbers {
-    /// Listan får vara avklippt: då finns bara det som ryms.
+    /// The list may be cut off: then only what fits is there.
     fn new(data: &[u8], bits: usize, count: u32) -> Self {
         let count = count.min(u32::try_from(data.len() * 8 / bits).unwrap_or(u32::MAX));
         Self { data: data[..(count as usize * bits).div_ceil(8)].to_vec(), bits, count }
@@ -33,7 +33,7 @@ impl Numbers {
         Fields(&self.data[at * bytes..]).uint(bytes)
     }
 
-    /// Hur många av talen som är högst `value`, när listan är i ordning.
+    /// How many of the numbers are at most `value`, when the list is in order.
     fn up_to(&self, value: u64) -> u32 {
         let (mut low, mut high) = (0, self.count);
         while low < high {
@@ -49,7 +49,7 @@ enum Sizes {
     Each(Numbers),
 }
 
-/// Lika många prov i varje klump, från en viss klump.
+/// The same number of samples in each chunk, from a certain chunk.
 struct Chunks {
     first: u32,
     sample: u64,
@@ -57,7 +57,7 @@ struct Chunks {
     setup: u32,
 }
 
-/// Lika långa prov, från ett visst prov.
+/// Samples of equal length, from a certain sample.
 struct Times {
     first: u32,
     time: i64,
@@ -68,33 +68,33 @@ pub struct Table {
     pub count: u32,
     sizes: Sizes,
     times: Vec<Times>,
-    /// Från vilket prov, och hur mycket senare det visas än det avkodas.
+    /// From which sample, and how much later it is shown than it is decoded.
     shifts: Vec<(u32, i32)>,
     pub least_shift: i32,
-    /// Saknas när alla är nyckelbilder.
+    /// Missing when all are key frames.
     keys: Option<Numbers>,
     chunks: Vec<Chunks>,
     offsets: Numbers,
-    /// Så många prov får bli ett paket: ljud utan packning har ett prov per punkt.
+    /// This many samples may become one packet: uncompressed audio has one MP4 sample per audio sample.
     group: u32,
 }
 
-/// Ett prov, eller flera som hör ihop.
+/// One sample, or several that belong together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sample {
     pub offset: u64,
     pub size: u32,
-    /// När det ska avkodas och visas, i spårets egna steg.
+    /// When it is to be decoded and shown, in the track's own steps.
     pub decode: i64,
     pub show: i64,
     pub duration: i64,
     pub key: bool,
     pub count: u32,
-    /// Vilken av spårets beskrivningar som gäller, räknat från noll.
+    /// Which of the track's descriptions applies, counted from zero.
     pub setup: u32,
 }
 
-/// Var i filen ett prov ligger, och hur många som följer direkt efter.
+/// Where in the file a sample is, and how many follow directly after.
 #[derive(Clone, Copy)]
 pub struct Place {
     pub sample: u32,
@@ -103,8 +103,7 @@ pub struct Place {
 }
 
 impl Table {
-    /// `raw` är bytes per prov och hur många prov ett paket får ha, för ljud
-    /// utan packning.
+    /// `raw` is bytes per sample and how many samples a packet may have, for uncompressed audio.
     pub fn new(stbl: &[u8], raw: Option<(u32, u32)>) -> Self {
         let mut table = Self {
             count: 0,
@@ -120,12 +119,12 @@ impl Table {
         let mut runs = Vec::new();
         for (kind, data) in Boxes(stbl) {
             let Some((version, _, fields)) = Fields::full(data) else { continue };
-            // Det som är avklippt används så långt det räcker.
+            // What is cut off is used as far as it goes.
             let _ = match &kind {
                 b"stsz" | b"stz2" => table.sizes(&kind, fields),
                 b"stts" => table.times(fields),
                 b"ctts" => table.shifts(version, fields),
-                // I QuickTime står nyckelbilder med öppen början i en egen lista.
+                // In QuickTime, key frames with an open start are in a list of their own.
                 b"stss" | b"stps" => list(fields, 32).map(|l| table.add_keys(l)),
                 b"stco" => list(fields, 32).map(|l| table.offsets = l),
                 b"co64" => list(fields, 64).map(|l| table.offsets = l),
@@ -138,7 +137,7 @@ impl Table {
         }
         table.chunks(&runs);
         if matches!(table.sizes, Sizes::Same(0)) {
-            table.count = 0; // Miljarder prov utan innehåll, till exempel.
+            table.count = 0; // Billions of samples without content, for example.
         }
         table
     }
@@ -168,7 +167,7 @@ impl Table {
         self.times.clear();
         for _ in 0..count {
             let (samples, step) = (fields.u32()?, fields.u32()?);
-            // Så stora steg är egentligen under noll, vilket ingen kan spela.
+            // Steps this large are really below zero, which nobody can play.
             let step = if step > i32::MAX as u32 { 0 } else { step };
             if samples == 0 {
                 continue;
@@ -186,7 +185,7 @@ impl Table {
         self.shifts.clear();
         for _ in 0..count {
             let (samples, shift) = (fields.u32()?, fields.u32()? as i32);
-            // Version 0 ska inte ha tal under noll, men en del filer har det ändå.
+            // Version 0 should not have numbers below zero, but some files have them anyway.
             let shift = if version == 0 && shift == i32::MIN { 0 } else { shift };
             if samples == 0 {
                 continue;
@@ -233,7 +232,7 @@ impl Table {
         }
     }
 
-    /// Söker upp ett prov. Går bara att läsa vidare från när det finns.
+    /// Looks up a sample. It is only possible to read on from there when it exists.
     pub fn find(&self, sample: u32) -> Place {
         let nowhere = Place { sample: self.count, offset: 0, left: 0 };
         if sample >= self.count {
@@ -252,8 +251,8 @@ impl Table {
         Place { sample, offset: start.saturating_add(before), left: run.each - inside }
     }
 
-    /// Går förbi det i klumpen som inte finns att läsa: det som börjar före
-    /// `from`, eller resten om den ligger efter `to`.
+    /// Goes past what in the chunk cannot be read: what starts before `from`, or the rest if it is after
+    /// `to`.
     pub fn pass(&self, place: Place, from: u64, to: u64) -> Place {
         let count = match &self.sizes {
             _ if place.offset >= to => place.left,
@@ -266,7 +265,7 @@ impl Table {
         if count == 0 { place } else { self.find(place.sample.saturating_add(count)) }
     }
 
-    /// Början av paketet som provet hör till, när flera prov blir ett.
+    /// The start of the packet that the sample belongs to, when several samples become one.
     pub fn aligned(&self, sample: u32) -> u32 {
         if self.group == 1 {
             return sample;
@@ -277,13 +276,13 @@ impl Table {
         sample - (inside % u64::from(self.group)) as u32
     }
 
-    /// Provet på en plats, om det finns, och platsen efter det.
+    /// The sample at a position, if it exists, and the position after it.
     pub fn read(&self, place: &Place) -> Option<(Sample, Place)> {
         if place.sample >= self.count {
             return None;
         }
         let count = self.group.min(place.left).min(self.count - place.sample).max(1);
-        // Bara lika stora prov slås ihop.
+        // Only samples of equal size are combined.
         let size = self.size(place.sample).checked_mul(count).unwrap_or(u32::MAX);
         let next = place.sample + count;
         let after = if count < place.left {
@@ -311,7 +310,7 @@ impl Table {
         at.checked_sub(1).map_or(0, |at| self.chunks[at].setup)
     }
 
-    /// När provet ska avkodas. Efter tabellens slut fortsätter den sista takten.
+    /// When the sample is to be decoded. After the end of the table the last rate continues.
     pub fn time(&self, sample: u32) -> i64 {
         let at = self.times.partition_point(|t| t.first <= sample);
         let Some(run) = at.checked_sub(1).map(|at| &self.times[at]) else { return 0 };
@@ -333,7 +332,7 @@ impl Table {
         keys.up_to(number).checked_sub(1).and_then(|at| keys.get(at)) == Some(number)
     }
 
-    /// Det sista provet som avkodas vid eller före `time`.
+    /// The last sample decoded at or before `time`.
     pub fn at(&self, time: i64) -> u32 {
         let at = self.times.partition_point(|t| t.time <= time);
         let Some(run) = at.checked_sub(1).map(|at| &self.times[at]) else { return 0 };
@@ -343,21 +342,21 @@ impl Table {
         (sample as u32).min(self.count.saturating_sub(1))
     }
 
-    /// Nyckelbilden vid eller före ett prov.
+    /// The key frame at or before a sample.
     pub fn key_before(&self, sample: u32) -> Option<u32> {
         let Some(keys) = &self.keys else { return Some(sample) };
         let at = keys.up_to(u64::from(sample) + 1).checked_sub(1)?;
         (keys.get(at)? as u32).checked_sub(1).filter(|&k| k <= sample)
     }
 
-    /// Så mycket kortare än det förra är det sista provet.
+    /// The last sample is this much shorter than the previous one.
     pub fn padding(&self, sample: &Sample) -> i64 {
         let [.., before, last] = &self.times[..] else { return 0 };
         let short = last.first + 1 == self.count && sample.decode == last.time;
         if short { (i64::from(before.step) - sample.duration).max(0) } else { 0 }
     }
 
-    /// Den enda längden, om alla prov är lika långa.
+    /// The only length, if all samples are equally long.
     pub fn step(&self) -> Option<u32> {
         let [only] = &self.times[..] else { return None };
         Some(only.step).filter(|&s| s > 0)

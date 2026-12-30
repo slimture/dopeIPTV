@@ -1,5 +1,5 @@
-//! Samma gränssnitt för alla ljudformat. Ut kommer så många kanaler som kortet
-//! tar, och skadat ljud utan smällar.
+//! The same interface for all audio formats. Out come as many channels as the device
+//! takes, and damaged audio without bangs.
 use super::layout::Levels;
 use super::mix::{self, Joint, Place, Settings};
 use super::mp2::Format;
@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 pub struct Sound {
     pub format: Format,
-    /// Var i allt som matats in ramen började.
+    /// Where in everything fed in the frame started.
     pub position: u64,
     pub pcm: Vec<f32>,
 }
@@ -19,29 +19,29 @@ pub fn can_play(codec: Codec) -> bool {
     matches!(codec, MpegAudio | Aac | AacLatm | Ac3 | Eac3 | Dts | TrueHd | Flac | Alac | Opus | Vorbis | Wma(1..=4) | Pcm { .. })
 }
 
-/// En ram så som strömmen har den.
+/// A frame the way the stream has it.
 struct Raw {
     rate: u32,
     places: Vec<Place>,
     pcm: Vec<f32>,
     levels: Option<Levels>,
-    /// Vad sändaren säger om hur starkt det ska vara, i decibel.
+    /// What the broadcaster says about how loud it is to be, in decibels.
     gain: f32,
 }
 
 impl Raw {
     fn new(format: Format, speakers: &[aac::Speaker], pcm: Vec<f32>) -> Self {
         let mut places: Vec<Place> = speakers.iter().take(format.channels).map(|&s| Place::Known(s)).collect();
-        // Kanaler utan känd plats kommer sist.
+        // Channels without a known place come last.
         places.resize(format.channels, Place::Unknown);
         Self { rate: format.rate, places, pcm, levels: None, gain: 0.0 }
     }
 }
 
-/// Format där varje paket avkodas för sig.
+/// Formats where each packet is decoded separately.
 trait Packets: Send {
     fn decode(&mut self, packet: &[u8]) -> Option<Result<Raw, String>>;
-    /// Något gick förlorat.
+    /// Something was lost.
     fn reset(&mut self) {}
     fn set(&mut self, _settings: Settings) {}
     fn damaged(&self) -> u64 {
@@ -158,11 +158,11 @@ impl Packets for wmalossless::Decoder {
     }
 }
 
-/// Takter som finns. En påhittad i ett filhuvud skulle annars styra hur mycket minne
-/// allt efter avkodaren tar, och ingen utgång kan spela den.
+/// Rates that exist. A made-up one in a file header would otherwise control how much memory
+/// everything after the decoder takes, and no output can play it.
 const RATES: std::ops::RangeInclusive<u32> = 1_000..=768_000;
 
-/// Paket som väntar, och var i allt som matats in de började.
+/// Packets that are waiting, and where in everything fed in they started.
 struct Queue {
     decoder: Box<dyn Packets>,
     waiting: VecDeque<(u64, Vec<u8>)>,
@@ -174,41 +174,41 @@ enum Kind {
     Dolby(ac3::Decoder),
     Dts(dts::Decoder),
     TrueHd(Box<mlp::Decoder>),
-    /// Och om det redan är sagt att strömmen inte går att spela.
+    /// And whether it has already been said that the stream cannot be played.
     Aac(aac::Decoder, bool),
     Packets(Queue),
-    /// Någon annan har avkodat det.
+    /// Someone else has decoded it.
     Ready(VecDeque<(u64, Raw)>),
 }
 
-/// Starkare än så är inget riktigt ljud, om det kommer plötsligt.
+/// Stronger than this is not real audio, if it comes suddenly.
 const BURST: f32 = 1.6;
-/// Så mycket starkare än det som nyss spelades är plötsligt.
+/// This much stronger than what was just played is sudden.
 const SUDDEN: f32 = 2.0;
-/// Så många ramar i rad tystas som mest. Är det starkare än så är det äkta.
+/// At most this many frames in a row are silenced. If it is stronger for longer than that it is real.
 const BURSTS: usize = 10;
-/// Den styrka på tal som alla kanaler får, EBU R 128: -23 dB.
+/// The speech level that all channels get, EBU R 128: -23 dB.
 const TARGET: f32 = 23.0;
 
 pub struct Decoder {
     kind: Kind,
     settings: Settings,
     joint: Joint,
-    /// Trasiga ramar hittills, och om nästa inte hänger ihop med den förra.
+    /// Broken frames so far, and whether the next one does not continue from the previous.
     damaged: u64,
     broken: bool,
-    /// Förstärkningen i slutet av förra ramen.
+    /// The gain at the end of the previous frame.
     gain: Option<f32>,
-    /// Hur starkt det har varit på sista tiden.
+    /// How strong it has been recently.
     recent: f32,
-    /// Bara komprimerat ljud kan bli hur starkt som helst när det är skadat.
+    /// Only compressed audio can become arbitrarily strong when it is damaged.
     wild: bool,
-    /// Ramar i rad som tystats för att de var för starka.
+    /// Frames in a row that were silenced because they were too strong.
     bursts: usize,
 }
 
 impl Decoder {
-    /// `private` är spårets beskrivning, när filen har en.
+    /// `private` is the description of the track, when the file has one.
     pub fn new(codec: Codec, private: &[u8]) -> Result<Self, String> {
         let packets = |decoder: Box<dyn Packets>| Kind::Packets(Queue { decoder, waiting: VecDeque::new(), fed: 0 });
         let kind = match codec {
@@ -233,7 +233,7 @@ impl Decoder {
             Codec::Wma(3) => packets(Box::new(wmapro::Decoder::new(private)?)),
             Codec::Flac => packets(Box::new(flac::Decoder::new(private))),
             Codec::Alac => packets(Box::new(alac::Decoder::new(private)?)),
-            _ => return Err(format!("{codec:?} stöds inte")),
+            _ => return Err(format!("{codec:?} is not supported")),
         };
         let wild = !matches!(codec, Codec::Pcm { .. } | Codec::Flac | Codec::Alac | Codec::TrueHd);
         let mut decoder = Self {
@@ -243,7 +243,7 @@ impl Decoder {
         Ok(decoder)
     }
 
-    /// För ljud som systemet avkodar. Det lämnas med `ready`.
+    /// For audio that the system decodes. It is delivered with `ready`.
     pub fn finished() -> Self {
         let mut decoder = Self {
             kind: Kind::Ready(VecDeque::new()), settings: Settings::default(), joint: Joint::default(), damaged: 0, broken: false, gain: None, recent: 0.0, wild: false, bursts: 0,
@@ -252,19 +252,20 @@ impl Decoder {
         decoder
     }
 
-    /// Färdigt ljud, med kanalerna i samma ordning som i en WAV-fil. `position` är var paketet började.
+    /// Finished audio, with the channels in the same order as in a WAV file. `position` is where the
+    /// packet started.
     pub fn ready(&mut self, position: u64, format: Format, pcm: Vec<f32>) {
         if let Kind::Ready(queue) = &mut self.kind {
             queue.push_back((position, Raw::new(format, super::layout::wave(format.channels), pcm)));
         }
     }
 
-    /// Gäller från nästa ram.
+    /// Applies from the next frame.
     pub fn set(&mut self, settings: Settings) {
         self.settings = settings;
         match &mut self.kind {
             Kind::Dolby(d) => {
-                // Sändarens egen 5.1 är bättre än vår av dess 7.1.
+                // The broadcaster's own 5.1 is better than ours made from its 7.1.
                 d.extensions = settings.channels != 6;
                 d.compression = if settings.compression == Some(false) { 0.0 } else { 1.0 };
             }
@@ -275,7 +276,7 @@ impl Decoder {
         }
     }
 
-    /// Ett helt paket. En del format har inget annat som skiljer dem åt.
+    /// A whole packet. Some formats have nothing else that separates them.
     pub fn push(&mut self, data: &[u8]) {
         match &mut self.kind {
             Kind::Mpeg(d) => d.push(data),
@@ -307,7 +308,7 @@ impl Decoder {
         }
     }
 
-    /// Så många decibel under fullt ligger talet i den senaste ramen, när sändaren säger det.
+    /// Speech is this many decibels below full scale in the latest frame, when the broadcaster says so.
     pub fn dialogue(&self) -> Option<u8> {
         match &self.kind {
             Kind::Dolby(d) => d.dialogue,
@@ -316,12 +317,12 @@ impl Decoder {
         }
     }
 
-    /// Nästa ram, eller varför den inte gick att spela.
+    /// The next frame, or why it could not be played.
     pub fn next_frame(&mut self, end: bool) -> Option<Result<Sound, String>> {
         Some(match self.next_raw(end)? {
             Ok((_, raw)) if !RATES.contains(&raw.rate) => {
                 self.broken = true;
-                Err(format!("ljud i {} Hz stöds inte", raw.rate))
+                Err(format!("sound at {} Hz is not supported", raw.rate))
             }
             Ok((position, raw)) => {
                 let (format, pcm) = self.finish(raw);
@@ -368,14 +369,14 @@ impl Decoder {
                 *told = false;
                 let mut raw = Raw::new(format, &d.speakers(), pcm);
                 raw.levels = d.levels();
-                // Utan besked antas -23 dB (ETSI TS 101 154, 6.4.3).
+                // Unless stated, -23 dB is assumed (ETSI TS 101 154, 6.4.3).
                 raw.gain = d.program_level().map_or(0.0, |level| level - TARGET);
                 Some(Ok((d.position, raw)))
             }
             Kind::Packets(q) => loop {
                 let (position, packet) = q.waiting.pop_front()?;
                 let Some(decoded) = q.decoder.decode(&packet) else {
-                    // Det första paketet i Vorbis ger aldrig något.
+                    // The first packet in Vorbis never gives anything.
                     self.broken |= self.gain.is_some();
                     continue;
                 };
@@ -385,7 +386,7 @@ impl Decoder {
         }
     }
 
-    /// Så många ramar har varit trasiga.
+    /// This many frames have been broken.
     pub fn damaged(&self) -> u64 {
         match &self.kind {
             Kind::Mpeg(d) => d.damaged + d.skipped,
@@ -398,7 +399,7 @@ impl Decoder {
         }
     }
 
-    /// Lagar det som är skadat, och ger det kanalerna och styrkan som önskas.
+    /// Repairs what is damaged, and gives it the channels and the strength that are wanted.
     fn finish(&mut self, mut raw: Raw) -> (Format, Vec<f32>) {
         let damaged = self.damaged();
         let hurt = damaged != std::mem::replace(&mut self.damaged, damaged);
@@ -407,7 +408,7 @@ impl Decoder {
             raw.pcm.iter_mut().filter(|v| !v.is_finite()).for_each(|v| *v = 0.0);
             let peak = raw.pcm.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             if peak > BURST && peak > SUDDEN * self.recent && self.bursts < BURSTS {
-                // Skada som avkodaren inte kunde se.
+                // Damage that the decoder could not see.
                 raw.pcm.fill(0.0);
                 self.bursts += 1;
                 (broken, self.broken) = (true, true);
@@ -436,8 +437,8 @@ impl Decoder {
     }
 }
 
-/// Förstärkningen för tal vid så många decibel under fullt. 31 skrivs av
-/// kodare som ingen har ställt in, och betyder därför inget.
+/// The gain for speech at this many decibels below full scale. 31 is written by
+/// encoders that nobody has set up, and therefore means nothing.
 fn level(dialogue: Option<u8>) -> f32 {
     dialogue.filter(|d| (1..31).contains(d)).map_or(0.0, |d| f32::from(d) - TARGET)
 }

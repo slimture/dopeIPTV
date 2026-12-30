@@ -1,31 +1,31 @@
-//! Textningen på rad 21 (CEA-608), som amerikansk och kanadensisk tv ännu skickar
-//! med i den digitala bilden. Skriven efter 47 CFR 79.101 och dess tabeller.
+//! The captions on line 21 (CEA-608), which American and Canadian TV still sends
+//! along in the digital picture. Written from 47 CFR 79.101 and its tables.
 use super::{Line, Lines, Place, Rgba, Style, Text};
 
 const ROWS: usize = 15;
 const COLUMNS: usize = 32;
 
-/// Ett par bytes som hör till en av fältets två kanaler.
+/// A pair of bytes that belongs to one of the field's two channels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pair {
-    /// Kanalens nummer i den första är borttaget: 0x10 till 0x17.
+    /// The channel number in the first one is removed: 0x10 to 0x17.
     Control(u8, u8),
-    /// Tecken. Noll är inget.
+    /// Characters. Zero is nothing.
     Letters(u8, u8),
 }
 
-/// Ett av bildens två fält: vilken kanal som talar just nu.
+/// One of the picture's two fields: which channel is talking right now.
 #[derive(Debug, Default)]
 pub struct Field {
     channel: Option<usize>,
-    /// Det förra, om det var en styrkod. De sänds två gånger, och räknas en.
+    /// The previous one, if it was a control code. They are sent twice, and count as one.
     last: Option<(u8, u8)>,
-    /// Uppgifter om programmet (XDS), som bara finns i det andra fältet.
+    /// Data about the program (XDS), which exists only in the second field.
     aside: bool,
 }
 
 impl Field {
-    /// Ger vilken av fältets kanaler det gäller, 0 eller 1, och vad.
+    /// Gives which of the field's channels it applies to, 0 or 1, and what.
     pub fn take(&mut self, second: bool, a: u8, b: u8) -> Option<(usize, Pair)> {
         let odd = |v: u8| v.count_ones() % 2 == 1;
         let (whole, sound) = (odd(a), odd(b));
@@ -35,7 +35,7 @@ impl Field {
         }
         let last = self.last.take();
         if !whole {
-            // Upprepningen av en kod som redan har gjort sitt.
+            // The repeat of a code that has already done its job.
             if last.is_some_and(|l| l.1 == b) {
                 return None;
             }
@@ -55,7 +55,7 @@ impl Field {
                 self.last = Some((a, b));
                 Some((channel, Pair::Control(a & 0x17, b)))
             }
-            // 0x0f avslutar, resten börjar eller fortsätter.
+            // 0x0f ends, the rest begin or continue.
             1..=0x0f if second => {
                 self.aside = a != 0x0f;
                 None
@@ -72,13 +72,13 @@ impl Field {
         Some((channel, Pair::Letters(a, b)))
     }
 
-    /// Något gick förlorat.
+    /// Something was lost.
     pub fn lost(&mut self) {
         self.last = None;
     }
 }
 
-/// Är det här en kod som börjar textning, eller en som byter till text-läget?
+/// Is this a code that begins captions, or one that switches to text mode?
 pub fn begins(pair: Pair) -> Option<bool> {
     match pair {
         Pair::Control(0x14 | 0x15, 0x20 | 0x25..=0x27 | 0x29 | 0x2f) => Some(true),
@@ -89,12 +89,12 @@ pub fn begins(pair: Pair) -> Option<bool> {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Look {
-    /// Vit, grön, blå, cyan, röd, gul, magenta och svart.
+    /// White, green, blue, cyan, red, yellow, magenta and black.
     color: u8,
     italic: bool,
     underline: bool,
     flash: bool,
-    /// Färgen bakom, och om den är halvt genomskinlig.
+    /// The color behind, and whether it is semi-transparent.
     back: Option<(u8, bool)>,
 }
 
@@ -103,18 +103,18 @@ type Screen = [[Cell; COLUMNS]; ROWS];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// Skrivs i det dolda och visas på en gång.
+    /// Written in hidden memory and shown all at once.
     Pop,
-    /// Rullar upp, med så många rader.
+    /// Rolls up, with this many rows.
     Roll(usize),
-    /// Skrivs direkt på skärmen.
+    /// Written directly on the screen.
     Paint,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Cursor {
     row: usize,
-    /// `COLUMNS` när raden är full.
+    /// `COLUMNS` when the row is full.
     column: usize,
     look: Look,
 }
@@ -125,14 +125,14 @@ impl Default for Cursor {
     }
 }
 
-/// En av CC1 till CC4.
+/// One of CC1 to CC4.
 pub struct Channel {
     mode: Option<Mode>,
     shown: Box<Screen>,
     hidden: Box<Screen>,
-    /// Det som syns har rullat fram.
+    /// What is shown has rolled into view.
     rolled: bool,
-    /// Platsen i det dolda, och på skärmen.
+    /// The position in hidden memory, and on the screen.
     cursors: [Cursor; 2],
 }
 
@@ -171,7 +171,7 @@ impl Channel {
         }
     }
 
-    /// Sant när det som syns kan ha ändrats.
+    /// True when what is shown may have changed.
     pub fn take(&mut self, pair: Pair) -> bool {
         match pair {
             Pair::Control(a, b) => self.control(a, b),
@@ -207,7 +207,7 @@ impl Channel {
             (0x11, 0x39) => self.put(None, look),
             (0x11, 0x30..=0x3f) => self.put(Some(SPECIAL[usize::from(b - 0x30)]), look),
             (0x12 | 0x13, 0x20..=0x3f) => {
-                // Före står ett vanligt tecken, för mottagare som inte kan de här.
+                // Before it is an ordinary character, for receivers that do not know these.
                 self.back();
                 self.put(Some(EXTENDED[usize::from(a - 0x12)][usize::from(b - 0x20)]), look);
             }
@@ -233,13 +233,13 @@ impl Channel {
         mode != Mode::Pop
     }
 
-    /// Koder för stil tar en plats, som ett mellanslag.
+    /// Style codes take one position, like a space.
     fn space(&mut self, look: Look) {
         self.place().look = look;
         self.put(Some(' '), Look { underline: false, flash: false, ..look });
     }
 
-    /// De som kom till senare har ett vanligt mellanslag före sig, som de ersätter.
+    /// The ones added later have an ordinary space before them, which they replace.
     fn replace(&mut self, look: Look) {
         let before = self.place().column.checked_sub(1);
         if before.is_some_and(|at| matches!(self.row()[at], Some((' ', _)))) {
@@ -248,7 +248,7 @@ impl Channel {
         self.space(look);
     }
 
-    /// Rad, indrag och stil.
+    /// Row, indent and style.
     fn address(&mut self, mode: Mode, a: u8, b: u8) {
         const FIRST: [usize; 8] = [10, 0, 2, 11, 13, 4, 6, 8];
         let row = FIRST[usize::from(a & 7)] + usize::from(b >> 5 & 1 != 0 && a & 7 != 0);
@@ -264,7 +264,7 @@ impl Channel {
             row = row.max(count - 1);
             let old = self.place().row;
             if row != old {
-                // Hela rutan flyttar med.
+                // The whole box moves along.
                 let kept: Vec<_> = (0..count).map(|n| std::mem::replace(&mut self.shown[old - n], [None; COLUMNS])).collect();
                 kept.into_iter().enumerate().for_each(|(n, line)| self.shown[row - n] = line);
             }
@@ -291,7 +291,7 @@ impl Channel {
                 return true;
             }
             0x29 => self.mode = Some(Mode::Paint),
-            // Text-läget är något annat än textning, till exempel en tablå.
+            // Text mode is something other than captions, for example a program guide.
             0x2a | 0x2b => self.mode = None,
             0x2c => {
                 wipe(&mut self.shown);
@@ -331,7 +331,7 @@ impl Channel {
         false
     }
 
-    /// Det som syns nu.
+    /// What is shown now.
     pub fn text(&self) -> Option<Text> {
         let line = |(row, cells): (usize, &[Cell; COLUMNS])| {
             let seen = |c: &Cell| c.is_some_and(|(c, look)| c != ' ' || shade(look.back).is_some());
@@ -341,8 +341,8 @@ impl Channel {
                 let (c, look) = cell.unwrap_or((' ', Look::default()));
                 spans.push(c, &style(look));
             }
-            // Text-tv:s rutnät har 25 rader och 40 kolumner över nästan hela bilden, och
-            // de här 15 och 32 ligger i den del som alltid syntes på en gammal tv.
+            // The teletext grid has 25 rows and 40 columns over almost the whole picture, and
+            // these 15 and 32 lie in the part that was always visible on an old TV.
             let cell = ((2 + (row * 20 + 7) / 14) as u8, first as u8 + 4);
             Some(Line { spans: spans.finish().pop()?.spans, cell: Some(cell) })
         };
@@ -355,7 +355,7 @@ fn rgb(color: u8) -> [u8; 3] {
     [[255; 3], [0, 255, 0], [0, 0, 255], [0, 255, 255], [255, 0, 0], [255, 255, 0], [255, 0, 255], [0; 3]][usize::from(color & 7)]
 }
 
-/// Svart är det vanliga, och då är det tittaren som bestämmer hur det ser ut.
+/// Black is the usual color, and then the viewer decides how it looks.
 fn shade(back: Option<(u8, bool)>) -> Option<Rgba> {
     let (color, half) = back.filter(|b| b.0 != 7)?;
     let [r, g, b] = rgb(color);
@@ -374,7 +374,7 @@ fn style(look: Look) -> Style {
     }
 }
 
-/// Nästan som ASCII.
+/// Almost like ASCII.
 fn usual(byte: u8) -> char {
     match byte {
         0x2a => 'á',

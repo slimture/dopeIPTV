@@ -1,4 +1,4 @@
-//! SSE2, som alla x86-64 har, och AVX2.
+//! SSE2, which all x86-64 has, and AVX2.
 use std::arch::asm;
 use std::arch::x86_64::*;
 
@@ -9,16 +9,16 @@ use super::seam::{self, Seams};
 use super::simd::{Eight, Eights, Engine, Portable, Steps, fetch_eights, seam_bytes};
 use super::transform::{self, Lanes, Sink};
 
-/// Packar till hälften så många bitar, kapat. Skrivet som instruktioner: ur
-/// Rusts egna funktioner gör kompilatorn (1.98) upp till fem till, i de
-/// hetaste slingorna.
+/// Packs to half as many bits, saturated. Written as instructions: from
+/// Rust's own functions the compiler (1.98) makes up to five more, in the
+/// hottest loops.
 macro_rules! packs {
     ($($name:ident $wide:ident $op:literal $vex:literal;)*) => {$(
-        /// Med `VEX` ska AVX finnas.
+        /// With `VEX`, AVX must exist.
         #[inline(always)]
         pub(super) fn $name<const VEX: bool>(a: __m128i, b: __m128i) -> __m128i {
             let mut out = a;
-            // SAFETY: instruktionerna läser bara de två registren.
+            // SAFETY: the instructions read only the two registers.
             unsafe {
                 if VEX {
                     asm!(concat!($vex, " {0}, {0}, {1}"), inout(xmm_reg) out, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags));
@@ -32,7 +32,7 @@ macro_rules! packs {
         #[target_feature(enable = "avx2")]
         pub(super) fn $wide(a: __m256i, b: __m256i) -> __m256i {
             let out;
-            // SAFETY: som ovan, och AVX2 finns.
+            // SAFETY: as above, and AVX2 exists.
             unsafe { asm!(concat!($vex, " {}, {}, {}"), out(ymm_reg) out, in(ymm_reg) a, in(ymm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
             out
         }
@@ -40,50 +40,50 @@ macro_rules! packs {
 }
 
 packs! {
-    // Från sexton bitar med tecken till byte.
+    // From sixteen signed bits to bytes.
     to_bytes to_bytes_wide "packuswb" "vpackuswb";
-    // Från 32 bitar till sexton med tecken.
+    // From 32 bits to sixteen signed.
     to_words to_words_wide "packssdw" "vpackssdw";
 }
 
-/// Från 32 bitar till sexton utan tecken.
+/// From 32 bits to sixteen unsigned.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn to_plain_wide(a: __m256i, b: __m256i) -> __m256i {
     let out;
-    // SAFETY: instruktionen läser bara de två registren, och AVX2 finns.
+    // SAFETY: the instruction reads only the two registers, and AVX2 exists.
     unsafe { asm!("vpackusdw {}, {}, {}", out(ymm_reg) out, in(ymm_reg) a, in(ymm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
     out
 }
 
-/// Halvorna packade efter varandra, utan tecken.
+/// The halves packed one after the other, unsigned.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn to_plain(v: __m256i) -> __m128i {
     let (a, b) = (_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
     let out;
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe { asm!("vpackusdw {}, {}, {}", out(xmm_reg) out, in(xmm_reg) a, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
     out
 }
 
-/// Åtta tal. Med `VEX` finns AVX2.
+/// Eight numbers. With `VEX` AVX2 exists.
 #[derive(Clone, Copy)]
 pub struct Sse<const VEX: bool>(__m128i);
 
-/// Två faktorer i par, för `madd`.
+/// Two factors in pairs, for `madd`.
 #[inline(always)]
 fn pair(a: i32, b: i32) -> i32 {
     a & 0xffff | b << 16
 }
 
-// SSE2 finns alltid på x86-64. Därför är anropen nedan säkra; `unsafe`
-// gäller bara pekarna.
+// SSE2 always exists on x86-64. That is why the calls below are safe; `unsafe`
+// concerns only the pointers.
 #[allow(unused_unsafe)]
 impl<const VEX: bool> Eight for Sse<VEX> {
     #[inline(always)]
     unsafe fn load<P: Pixel>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if P::BYTES == 1 {
                 Self(_mm_unpacklo_epi8(_mm_loadl_epi64(from.cast()), _mm_setzero_si128()))
@@ -94,7 +94,7 @@ impl<const VEX: bool> Eight for Sse<VEX> {
     }
     #[inline(always)]
     unsafe fn store<P: Pixel>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if P::BYTES == 1 {
                 _mm_storel_epi64(to.cast(), to_bytes::<VEX>(self.0, self.0));
@@ -212,12 +212,12 @@ impl<const VEX: bool> Steps for Sse<VEX> {
     }
     #[inline(always)]
     unsafe fn pack(from: *const i32) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { Self(to_words::<VEX>(_mm_loadu_si128(from.cast()), _mm_loadu_si128(from.add(4).cast()))) }
     }
     #[inline(always)]
     unsafe fn add_four(self, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let old = _mm_cvtsi32_si128(to.cast::<i32>().read_unaligned());
             let sum = _mm_adds_epi16(self.0, _mm_unpacklo_epi8(old, _mm_setzero_si128()));
@@ -226,7 +226,7 @@ impl<const VEX: bool> Steps for Sse<VEX> {
     }
 }
 
-/// Sexton tal om sexton bitar.
+/// Sixteen numbers of sixteen bits.
 #[derive(Clone, Copy)]
 pub struct Sixteen(__m256i);
 
@@ -235,7 +235,7 @@ impl Lanes for Sixteen {
     type Block = [Self; 64];
     #[inline(always)]
     unsafe fn load(from: *const i32) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let packed = to_words_wide(_mm256_loadu_si256(from.cast()), _mm256_loadu_si256(from.add(8).cast()));
             Self(_mm256_permute4x64_epi64::<0xd8>(packed))
@@ -243,7 +243,7 @@ impl Lanes for Sixteen {
     }
     #[inline(always)]
     fn zero() -> Self {
-        // SAFETY: används bara där AVX2 finns, liksom resten.
+        // SAFETY: used only where AVX2 exists, like the rest.
         Self(unsafe { _mm256_setzero_si256() })
     }
     #[inline(always)]
@@ -287,18 +287,18 @@ impl Lanes for Sixteen {
     }
     #[inline(always)]
     fn transpose(block: &mut [Self]) {
-        // SAFETY: typen används bara när AVX2 finns.
+        // SAFETY: the type is used only when AVX2 exists.
         unsafe { turn_16(block.try_into().unwrap()) }
     }
 }
 
-/// Två gånger åtta tal för kantfiltren: de första åtta i den låga halvan.
-// Typen används bara där AVX2 finns. Därför är anropen säkra; resten av
-// `unsafe` gäller pekarna.
+/// Two times eight numbers for the deblocking filters: the first eight in the low half.
+// The type is used only where AVX2 exists. That is why the calls are safe; the rest of
+// `unsafe` concerns the pointers.
 impl Eight for Sixteen {
     #[inline(always)]
     unsafe fn load_two<P: Pixel>(from: [*const P; 2]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if P::BYTES == 1 {
                 let both = _mm_unpacklo_epi64(_mm_loadl_epi64(from[0].cast()), _mm_loadl_epi64(from[1].cast()));
@@ -310,7 +310,7 @@ impl Eight for Sixteen {
     }
     #[inline(always)]
     unsafe fn store_two<P: Pixel>(self, to: [*mut P; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let (low, high) = (_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
             if P::BYTES == 1 {
@@ -329,12 +329,12 @@ impl Eight for Sixteen {
     }
     #[inline(always)]
     unsafe fn load<P: Pixel>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar: sexton punkter här.
+        // SAFETY: promised by the caller: sixteen pixels here.
         unsafe { Self::load_two([from, from.add(8)]) }
     }
     #[inline(always)]
     unsafe fn store<P: Pixel>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar: sexton punkter här.
+        // SAFETY: promised by the caller: sixteen pixels here.
         unsafe { self.store_two([to, to.add(8)]) }
     }
     #[inline(always)]
@@ -393,15 +393,15 @@ impl Eight for Sixteen {
     fn any(self) -> bool {
         unsafe { _mm256_testz_si256(self.0, self.0) == 0 }
     }
-    /// Varje åtta för sig.
+    /// Each group of eight separately.
     #[inline(always)]
     fn turn(b: [Self; 8]) -> [Self; 8] {
-        // SAFETY: typen används bara när AVX2 finns.
+        // SAFETY: the type is used only when AVX2 exists.
         unsafe { turn_halves(b.map(|v| v.0)).map(Self) }
     }
     #[inline(always)]
     unsafe fn put_four<P: Pixel>(columns: [Self; 8], to: [*mut P; 2], stride: usize) {
-        // SAFETY: lovat av den som anropar, och typen används bara när AVX2 finns.
+        // SAFETY: promised by the caller, and the type is used only when AVX2 exists.
         unsafe {
             if P::BYTES == 1 {
                 for (y, v) in Self::turn(columns).into_iter().enumerate() {
@@ -427,8 +427,8 @@ impl Eight for Sixteen {
 impl Sink<u8> for Sixteen {
     #[inline(always)]
     unsafe fn add_to(self, to: *mut u8, _: usize, _: i32, _: i32) {
-        // Bara 16x16 och 32x32 kommer hit, och de skiftas sex steg.
-        // SAFETY: lovat av den som anropar.
+        // Only 16x16 and 32x32 come here, and they are shifted six steps.
+        // SAFETY: promised by the caller.
         unsafe {
             let v = _mm256_srai_epi16::<6>(_mm256_adds_epi16(self.0, _mm256_set1_epi16(32)));
             let sum = _mm256_adds_epi16(v, _mm256_cvtepu8_epi16(_mm_loadu_si128(to.cast())));
@@ -438,14 +438,14 @@ impl Sink<u8> for Sixteen {
     }
 }
 
-/// Åtta tal om 32 bitar, med produkter om 64, för fler än åtta bitar.
+/// Eight numbers of 32 bits, with products of 64, for more than eight bits.
 #[derive(Clone, Copy)]
 pub struct Long(__m256i);
 
 impl Long {
     #[inline(always)]
     fn sum<const N: usize>(terms: [(Self, i32); N]) -> Self {
-        // SAFETY: används bara där AVX2 finns, liksom resten.
+        // SAFETY: used only where AVX2 exists, like the rest.
         unsafe {
             let half = _mm256_set1_epi64x(8192);
             let (mut even, mut odd) = (half, half);
@@ -454,7 +454,7 @@ impl Long {
                 even = _mm256_add_epi64(even, _mm256_mul_epi32(v.0, by));
                 odd = _mm256_add_epi64(odd, _mm256_mul_epi32(_mm256_srli_epi64::<32>(v.0), by));
             }
-            // Bara de 32 lägsta bitarna av svaret behövs.
+            // Only the lowest 32 bits of the answer are needed.
             let (even, odd) = (_mm256_srli_epi64::<14>(even), _mm256_slli_epi64::<18>(odd));
             Self(_mm256_blend_epi32::<0xaa>(even, odd))
         }
@@ -466,7 +466,7 @@ impl Lanes for Long {
     type Block = [Self; 128];
     #[inline(always)]
     unsafe fn load(from: *const i32) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         Self(unsafe { _mm256_loadu_si256(from.cast()) })
     }
     #[inline(always)]
@@ -499,7 +499,7 @@ impl Lanes for Long {
     }
     #[inline(always)]
     fn transpose(block: &mut [Self]) {
-        // SAFETY: typen används bara när AVX2 finns.
+        // SAFETY: the type is used only when AVX2 exists.
         unsafe { turn_8(block.try_into().unwrap()) }
     }
 }
@@ -507,7 +507,7 @@ impl Lanes for Long {
 impl Sink<u16> for Long {
     #[inline(always)]
     unsafe fn add_to(self, to: *mut u16, count: usize, shift: i32, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let sum = _mm256_add_epi32(self.0, _mm256_set1_epi32(1 << (shift - 1)));
             let v = _mm256_sra_epi32(sum, _mm_cvtsi32_si128(shift));
@@ -520,14 +520,14 @@ impl Sink<u16> for Long {
     }
 }
 
-/// För processorer utan AVX2.
+/// For processors without AVX2.
 #[derive(Clone, Copy)]
 pub struct Sse2;
 
 impl Engine<u8> for Sse2 {
     type Eight = Sse<false>;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             match tx {
                 0 => transform::inverse::<u8, Eights<Sse<false>>, 4>(coefs, live, kind, to, stride, max),
@@ -538,11 +538,11 @@ impl Engine<u8> for Sse2 {
         }
     }
     unsafe fn fetch(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { fetch_eights::<Sse<false>>(f, from, from_stride, to, to_stride) }
     }
     unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { seam_bytes::<seam::x86::Sse>(at, stride, upright, s) }
     }
 }
@@ -550,11 +550,11 @@ impl Engine<u8> for Sse2 {
 impl Engine<u16> for Sse2 {
     type Eight = Sse<false>;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { <Portable as Engine<u16>>::inverse(coefs, tx, live, kind, to, stride, max) }
     }
     unsafe fn fetch(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { <Portable as Engine<u16>>::fetch(f, from, from_stride, to, to_stride) }
     }
 }
@@ -565,7 +565,7 @@ pub struct Avx2;
 #[inline(never)]
 #[target_feature(enable = "avx2")]
 unsafe fn intra<P: Pixel, const N: usize>(recon: &Recon<P>, spot: &Spot, to: *mut P) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { recon.intra::<N>(spot, to) }
 }
 
@@ -573,7 +573,7 @@ macro_rules! sizes {
     ($($name:ident $pixel:ty, $lanes:ty, $size:literal;)*) => {$(
         #[target_feature(enable = "avx2")]
         unsafe fn $name(coefs: &[i32; 1024], live: (usize, usize), kind: u8, to: *mut $pixel, stride: usize, max: i32) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe { transform::inverse::<$pixel, $lanes, $size>(coefs, live, kind, to, stride, max) }
         }
     )*};
@@ -590,7 +590,7 @@ sizes! {
     long_32 u16, Long, 32;
 }
 
-/// Vänder åtta gånger åtta tal i vardera halvan.
+/// Transposes eight times eight numbers in each half.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn turn_halves(r: [__m256i; 8]) -> [__m256i; 8] {
@@ -613,12 +613,12 @@ fn turn_halves(r: [__m256i; 8]) -> [__m256i; 8] {
     ]
 }
 
-/// Vänder en ruta: rader blir kolumner. En egen funktion, så att de inre
-/// stegen får AVX2 och kan infogas.
+/// Transposes a square: rows become columns. A function of its own, so that the inner
+/// steps get AVX2 and can be inlined.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn turn_16(b: &mut [Sixteen; 16]) {
-    // Fyra rutor om åtta gånger åtta: rad i och i + 8 i samma register.
+    // Four squares of eight times eight: rows i and i + 8 in the same register.
     let half = |low: bool| -> [__m256i; 8] {
         let r: [__m256i; 8] = std::array::from_fn(|i| {
             if low {
@@ -635,8 +635,8 @@ fn turn_16(b: &mut [Sixteen; 16]) {
     }
 }
 
-/// Vänder en ruta: rader blir kolumner. En egen funktion, så att de inre
-/// stegen får AVX2 och kan infogas.
+/// Transposes a square: rows become columns. A function of its own, so that the inner
+/// steps get AVX2 and can be inlined.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn turn_8(b: &mut [Long; 8]) {
@@ -663,22 +663,22 @@ impl Engine<u8> for Avx2 {
     const WIDE: bool = true;
     #[inline(always)]
     unsafe fn intra<const N: usize>(recon: &Recon<u8>, spot: &Spot, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { intra::<u8, N>(recon, spot, to) }
     }
     #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { [small_4, small_8, small_16, small_32][usize::from(tx & 3)](coefs, live, kind, to, stride, max) }
     }
     #[inline(always)]
     unsafe fn fetch(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { fetch_small(f, from, from_stride, to, to_stride) }
     }
     #[inline(always)]
     unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if upright {
                 if s.kinds as u16 == 0 {
@@ -703,22 +703,22 @@ impl Engine<u16> for Avx2 {
     const WIDE: bool = true;
     #[inline(always)]
     unsafe fn intra<const N: usize>(recon: &Recon<u16>, spot: &Spot, to: *mut u16) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { intra::<u16, N>(recon, spot, to) }
     }
     #[inline(always)]
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { [long_4, long_8, long_16, long_32][usize::from(tx & 3)](coefs, live, kind, to, stride, max) }
     }
     #[inline(always)]
     unsafe fn fetch(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { fetch_large(f, from, from_stride, to, to_stride) }
     }
 }
 
-/// Tapparna i ett filter, två i taget som byte: för PMADDUBSW.
+/// The taps in a filter, two at a time as bytes: for PMADDUBSW.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn byte_taps(filter: &[i8; 8]) -> [__m256i; 4] {
@@ -726,8 +726,8 @@ fn byte_taps(filter: &[i8; 8]) -> [__m256i; 4] {
     [two(0), two(1), two(2), two(3)]
 }
 
-/// Sexton summor av åtta produkter, rundade och skiftade sju steg. `pairs`
-/// är punkterna som hör till vart och ett av tapparnas par.
+/// Sixteen sums of eight products, rounded and shifted seven steps. `pairs`
+/// is the pixels belonging to each of the pairs of taps.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn byte_sum(pairs: [__m256i; 4], taps: &[__m256i; 4]) -> __m256i {
@@ -735,13 +735,13 @@ fn byte_sum(pairs: [__m256i; 4], taps: &[__m256i; 4]) -> __m256i {
     let b = _mm256_maddubs_epi16(pairs[1], taps[1]);
     let c = _mm256_maddubs_epi16(pairs[2], taps[2]);
     let d = _mm256_maddubs_epi16(pairs[3], taps[3]);
-    // De två i mitten är störst. Den största läggs till sist, så att summan
-    // bara stannar vid 32767 när svaret ändå blir över 255.
+    // The two in the middle are largest. The largest is added last, so that the sum
+    // stops at 32767 only when the answer is above 255 anyway.
     let sum = _mm256_adds_epi16(_mm256_add_epi16(a, d), _mm256_min_epi16(b, c));
     _mm256_mulhrs_epi16(_mm256_adds_epi16(sum, _mm256_max_epi16(b, c)), _mm256_set1_epi16(256))
 }
 
-/// Åtta punkter i rad med var sina åtta steg vågrätt, i vardera halvan.
+/// Eight pixels in a row with eight horizontal taps each, in each half.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn byte_row(from: __m256i, taps: &[__m256i; 4]) -> __m256i {
@@ -752,16 +752,16 @@ fn byte_row(from: __m256i, taps: &[__m256i; 4]) -> __m256i {
     byte_sum([two(0), two(2), two(4), two(6)], taps)
 }
 
-/// Skriver `WIDE` punkter: 4, 8, 16 eller 32, eller medelvärdet med dem
-/// som står där.
+/// Writes `WIDE` pixels: 4, 8, 16 or 32, or the average with those
+/// already there.
 ///
 /// # Safety
-/// `WIDE` punkter ska gå att läsa och skriva.
+/// `WIDE` pixels must be readable and writable.
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn put<const WIDE: usize, const AVERAGE: bool>(v: __m256i, to: *mut u8) {
     let low = _mm256_castsi256_si128(v);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         match WIDE {
             4 => {
@@ -785,14 +785,14 @@ unsafe fn put<const WIDE: usize, const AVERAGE: bool>(v: __m256i, to: *mut u8) {
     }
 }
 
-/// Åtta steg vågrätt för varje punkt. `from` är första steget för den första.
+/// Eight horizontal taps for each pixel. `from` is the first tap for the first one.
 ///
 /// # Safety
-/// Som `motion::fetch`. Högst nio punkter läses förbi det som filtret behöver.
+/// As `motion::fetch`. At most nine pixels are read past what the filter needs.
 #[target_feature(enable = "avx2")]
 unsafe fn along<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
     let taps = byte_taps(filter);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         let two = |a: *const u8, b: *const u8| _mm256_loadu2_m128i(b.cast(), a.cast());
         if WIDE <= 8 {
@@ -826,19 +826,19 @@ unsafe fn along<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: 
     }
 }
 
-/// Åtta steg lodrätt för varje punkt. Raderna läggs ihop två och två, och
-/// samma par räcker till flera rader.
+/// Eight vertical taps for each pixel. The rows are combined two by two, and
+/// the same pair is enough for several rows.
 ///
 /// # Safety
-/// Som `motion::fetch`, med `from` tre rader upp, och åtta eller sexton
-/// punkter på varje rad.
+/// As `motion::fetch`, with `from` three rows up, and eight or sixteen
+/// pixels on each row.
 #[target_feature(enable = "avx2")]
 unsafe fn down<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize, wide: usize, high: usize) {
     let taps = byte_taps(filter);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         if WIDE <= 8 {
-            // Rad y med y + 1 i den låga halvan, y + 1 med y + 2 i den höga.
+            // Row y with y + 1 in the low half, y + 1 with y + 2 in the high one.
             let row = |y: usize| _mm_loadl_epi64(from.add(y * from_stride).cast());
             let two = |y: usize| {
                 let middle = row(y + 1);
@@ -848,7 +848,7 @@ unsafe fn down<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *
             for y in (0..high).step_by(2) {
                 let line = to.add(y * to_stride);
                 if y + 1 == high {
-                    // Raden efter den sista ska inte läsas.
+                    // The row after the last one must not be read.
                     let last = _mm256_castsi128_si256(_mm_unpacklo_epi8(row(y + 6), row(y + 7)));
                     let v = byte_sum([pairs[0], pairs[1], pairs[2], last], &taps);
                     put::<WIDE, AVERAGE>(to_bytes_wide(v, v), line);
@@ -894,11 +894,11 @@ unsafe fn down<const WIDE: usize, const AVERAGE: bool>(filter: &[i8; 8], from: *
 }
 
 /// # Safety
-/// Som `motion::fetch`, bredden är 4, 8, 16, 32 eller 64, och nio punkter
-/// förbi det som filtret behöver på varje rad i `from` går att läsa.
+/// As `motion::fetch`, the width is 4, 8, 16, 32 or 64, and nine pixels
+/// past what the filter needs on each row in `from` are readable.
 #[target_feature(enable = "avx2")]
 unsafe fn fetch_small(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         match (f.wide, f.average) {
             (4, false) => fetch_wide::<4, 8, false>(f, from, from_stride, to, to_stride),
@@ -913,11 +913,11 @@ unsafe fn fetch_small(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8
     }
 }
 
-/// `fetch_small` för en bredd, där 32 också är 64. `FIRST` är bredden i det
-/// första steget när det finns två.
+/// `fetch_small` for one width, where 32 is also 64. `FIRST` is the width in the
+/// first pass when there are two.
 ///
 /// # Safety
-/// Som `fetch_small`.
+/// As `fetch_small`.
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn fetch_wide<const WIDE: usize, const FIRST: usize, const AVERAGE: bool>(
@@ -930,7 +930,7 @@ unsafe fn fetch_wide<const WIDE: usize, const FIRST: usize, const AVERAGE: bool>
     let filters = &BYTE_FILTERS[usize::from(f.filter).min(4)];
     let (wide, high) = (f.wide.min(TEMP), f.high.min(TEMP));
     let (row, column) = (&filters[f.fx & 15], &filters[f.fy & 15]);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         match (f.fx, f.fy) {
             (0, 0) => {
@@ -952,7 +952,7 @@ unsafe fn fetch_wide<const WIDE: usize, const FIRST: usize, const AVERAGE: bool>
             (_, 0) => along::<WIDE, AVERAGE>(row, from.sub(3), from_stride, to, to_stride, wide, high),
             (0, _) => down::<WIDE, AVERAGE>(column, from.sub(3 * from_stride), from_stride, to, to_stride, wide, high),
             _ => {
-                // Raderna ligger tätt när blocket är smalt.
+                // The rows are packed tightly when the block is narrow.
                 let step = wide.max(16);
                 let mut temp = [const { std::mem::MaybeUninit::<u8>::uninit() }; TEMP * (TEMP + 7)];
                 let temp: *mut u8 = temp.as_mut_ptr().cast();
@@ -964,23 +964,23 @@ unsafe fn fetch_wide<const WIDE: usize, const FIRST: usize, const AVERAGE: bool>
     }
 }
 
-/// Skriver sexton punkter, klippta till `max`, eller medelvärdet med dem som
-/// står där.
+/// Writes sixteen pixels, clamped to `max`, or the average with those
+/// already there.
 ///
 /// # Safety
-/// Sexton punkter ska gå att läsa och skriva.
+/// Sixteen pixels must be readable and writable.
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn put_words<const AVERAGE: bool>(v: __m256i, max: __m256i, to: *mut u16) {
     let v = _mm256_min_epu16(v, max);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         let v = if AVERAGE { _mm256_avg_epu16(v, _mm256_loadu_si256(to.cast())) } else { v };
         _mm256_storeu_si256(to.cast(), v);
     }
 }
 
-/// Fyra produktsummor ihop, rundade och skiftade sju steg.
+/// Four sums of products together, rounded and shifted seven steps.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn word_total(a: __m256i, b: __m256i, c: __m256i, d: __m256i) -> __m256i {
@@ -988,10 +988,10 @@ fn word_total(a: __m256i, b: __m256i, c: __m256i, d: __m256i) -> __m256i {
     _mm256_srai_epi32::<7>(_mm256_add_epi32(sum, _mm256_set1_epi32(64)))
 }
 
-/// Som `along`, för block som är 16 punkter breda eller mer.
+/// Like `along`, for blocks that are 16 pixels wide or more.
 ///
 /// # Safety
-/// Som `along`.
+/// As `along`.
 #[target_feature(enable = "avx2")]
 unsafe fn along_words<const AVERAGE: bool>(
     filter: &[i16; 8],
@@ -1006,11 +1006,11 @@ unsafe fn along_words<const AVERAGE: bool>(
     let mix = _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15));
     for y in 0..high {
         for x in (0..wide).step_by(16) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: promised by the caller.
             unsafe {
                 let from = from.add(y * from_stride + x);
-                // Varannan punkt, med början i `first`: paren ligger redan
-                // bredvid varandra.
+                // Every other pixel, beginning at `first`: the pairs are already
+                // side by side.
                 let half = |first: usize| {
                     let one = |i: usize| _mm256_madd_epi16(_mm256_loadu_si256(from.add(first + 2 * i).cast()), taps[i]);
                     word_total(one(0), one(1), one(2), one(3))
@@ -1022,11 +1022,11 @@ unsafe fn along_words<const AVERAGE: bool>(
     }
 }
 
-/// Som `down`, för block som är 16 punkter breda eller mer. Varje par av
-/// rader flätas ihop en gång och räcker till fyra rader.
+/// Like `down`, for blocks that are 16 pixels wide or more. Each pair of
+/// rows is interleaved once and is enough for four rows.
 ///
 /// # Safety
-/// Som `down`.
+/// As `down`.
 #[target_feature(enable = "avx2")]
 unsafe fn down_words<const AVERAGE: bool>(
     filter: &[i16; 8],
@@ -1039,7 +1039,7 @@ unsafe fn down_words<const AVERAGE: bool>(
 ) {
     let taps = word_taps(filter);
     for x in (0..wide).step_by(16) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let row = |y: usize| _mm256_loadu_si256(from.add(y * from_stride + x).cast());
             let mut pairs = [[_mm256_setzero_si256(); 2]; 8];
@@ -1065,17 +1065,17 @@ unsafe fn down_words<const AVERAGE: bool>(
     }
 }
 
-/// `fetch_large` när blocket är 16 punkter brett eller mer.
+/// `fetch_large` when the block is 16 pixels wide or more.
 ///
 /// # Safety
-/// Som `motion::fetch`, och en punkt förbi det som filtret behöver.
+/// As `motion::fetch`, and one pixel past what the filter needs.
 #[target_feature(enable = "avx2")]
 unsafe fn fetch_words<const AVERAGE: bool>(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
     let filters = filters(f.filter);
     let max = _mm256_set1_epi16(f.max as i16);
     let size = (f.wide.min(TEMP), f.high.min(TEMP));
     let (row, column) = (&filters[f.fx & 15], &filters[f.fy & 15]);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         match (f.fx, f.fy) {
             (0, 0) => {
@@ -1099,7 +1099,7 @@ unsafe fn fetch_words<const AVERAGE: bool>(f: Fetch, from: *const u16, from_stri
 
 #[target_feature(enable = "avx2")]
 unsafe fn fetch_large(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
-    // SAFETY: lovat av den som anropar, och AVX2 finns.
+    // SAFETY: promised by the caller, and AVX2 exists.
     unsafe {
         let max = f.max as i16;
         if f.wide >= 16 {
@@ -1132,7 +1132,7 @@ unsafe fn fetch_large(f: Fetch, from: *const u16, from_stride: usize, to: *mut u
     }
 }
 
-/// Tapparna i ett filter, två i taget: för PMADDWD.
+/// The taps in a filter, two at a time: for PMADDWD.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn word_taps(filter: &[i16; 8]) -> [__m256i; 4] {
@@ -1140,7 +1140,7 @@ fn word_taps(filter: &[i16; 8]) -> [__m256i; 4] {
     [two(0), two(1), two(2), two(3)]
 }
 
-/// Som `byte_sum` med större punkter: åtta svar, klippta till `max`.
+/// Like `byte_sum` with larger pixels: eight answers, clamped to `max`.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn word_sum(pairs: [__m256i; 4], taps: &[__m256i; 4], max: i16) -> __m128i {
@@ -1151,14 +1151,14 @@ fn word_sum(pairs: [__m256i; 4], taps: &[__m256i; 4], max: i16) -> __m128i {
     _mm_min_epu16(v, _mm_set1_epi16(max))
 }
 
-/// Som `put`, med 4 eller 8 punkter.
+/// Like `put`, with 4 or 8 pixels.
 ///
 /// # Safety
-/// `wide` punkter ska gå att läsa och skriva.
+/// `wide` pixels must be readable and writable.
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn put_large(v: __m128i, to: *mut u16, wide: usize, average: bool) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         if wide == 4 {
             let old = if average { _mm_loadl_epi64(to.cast()) } else { v };
@@ -1170,10 +1170,10 @@ unsafe fn put_large(v: __m128i, to: *mut u16, wide: usize, average: bool) {
     }
 }
 
-/// Som `along`, för 4 eller 8 punkter breda block.
+/// Like `along`, for blocks 4 or 8 pixels wide.
 ///
 /// # Safety
-/// Som `along`.
+/// As `along`.
 #[allow(clippy::too_many_arguments)]
 #[target_feature(enable = "avx2")]
 unsafe fn along_large(
@@ -1190,10 +1190,10 @@ unsafe fn along_large(
     let taps = word_taps(filter);
     let each = _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9));
     for y in 0..high {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let row = from.add(y * from_stride);
-            // De fyra första punkterna i den låga halvan, resten i den höga.
+            // The first four pixels in the low half, the rest in the high one.
             let two = |i: usize| {
                 let both = _mm256_loadu2_m128i(row.add(2 * i + 4).cast(), row.add(2 * i).cast());
                 _mm256_shuffle_epi8(both, each)
@@ -1203,10 +1203,10 @@ unsafe fn along_large(
     }
 }
 
-/// Som `down`, för 4 eller 8 punkter breda block.
+/// Like `down`, for blocks 4 or 8 pixels wide.
 ///
 /// # Safety
-/// Som `down`.
+/// As `down`.
 #[allow(clippy::too_many_arguments)]
 #[target_feature(enable = "avx2")]
 unsafe fn down_large(
@@ -1221,7 +1221,7 @@ unsafe fn down_large(
     high: usize,
 ) {
     let taps = word_taps(filter);
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         let row = |y: usize| _mm_loadu_si128(from.add(y * from_stride).cast());
         let two = |y: usize| {
@@ -1249,8 +1249,8 @@ mod tests {
         *seed
     }
 
-    /// Alla storlekar, filter och lägen mellan punkterna mot den enkla koden,
-    /// med slumpade punkter och med det största bredvid det minsta.
+    /// All sizes, filters and positions between the pixels against the plain version,
+    /// with random pixels and with the largest beside the smallest.
     #[test]
     fn hamtade_block_blir_som_i_den_enkla_koden() {
         fn run<P: Pixel>(max: i32)
@@ -1279,7 +1279,7 @@ mod tests {
                 let from: Vec<P> = (0..STRIDE * 80).map(&mut some).collect();
                 let mut plain: Vec<P> = (0..STRIDE * 72).map(&mut some).collect();
                 let mut fast = plain.clone();
-                // SAFETY: blocket och det runt om ryms, och AVX2 finns.
+                // SAFETY: the block and its surroundings fit, and AVX2 exists.
                 unsafe {
                     let from = from.as_ptr().add(4 * STRIDE + 8);
                     motion::fetch(f, from, STRIDE, plain.as_mut_ptr().add(16), STRIDE);

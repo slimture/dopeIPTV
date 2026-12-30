@@ -1,10 +1,10 @@
 #!/bin/sh
-# Gör provströmmarna för `dopeplayer --grafikkort`: FFmpegs egen testbild, kodad
-# med x264, x265, libvpx och aomenc. Varje bild börjar med en AUD, och VP9 och AV1
-# ligger i IVF. h264_udda.264 är våra egna
-# påhittade strömmar: cargo test --test h264 skriver_udda -- --ignored
+# Makes the test streams for `dopeplayer --grafikkort`: FFmpeg's own test picture, encoded
+# with x264, x265, libvpx and aomenc. Every picture starts with an AUD, and VP9 and AV1
+# are in IVF. h264_udda.264 holds our own
+# made-up streams: cargo test --test h264 skriver_udda -- --ignored
 cd "$(dirname "$0")" || exit 1
-make() { # NAMN STORLEK FILTER BILDER KODARE PARAMETRAR [MER...]
+make() { # NAME SIZE FILTER PICTURES ENCODER PARAMETERS [MORE...]
     name=$1 size=$2 filter=$3 count=$4 codec=$5 params=$6
     shift 6
     case $codec in
@@ -23,7 +23,7 @@ make hevc_1080p10.265 1920x1080 format=yuv420p10le 40 x265 bframes=3:ref=3:keyin
 make hevc_1080i.265 1920x1080 format=yuv420p,interlace 20 x265 interlace=tff:bframes=2:ref=3:keyint=20 -crf 38 -flags +ilme
 make hevc_4k10.265 3840x2160 format=yuv420p10le 24 x265 bframes=3:ref=3:keyint=24 -crf 42
 
-small() { # NAMN STORLEK FORMAT BILDER KODARE VAL...
+small() { # NAME SIZE FORMAT PICTURES ENCODER OPTIONS...
     name=$1 size=$2 format=$3 count=$4 codec=$5
     shift 5
     ffmpeg -v error -y -f lavfi -i "testsrc2=s=$size:r=50" -vf "format=$format" -frames:v "$count" -c:v "$codec" "$@" -f ivf "$name"

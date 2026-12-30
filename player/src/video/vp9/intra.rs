@@ -1,18 +1,18 @@
-//! Förutsägelse ur den egna bilden (8.5.1).
+//! Prediction from the picture itself (8.5.1).
 use super::frame::Pixel;
 
-/// Kanterna runt ett block: hörnet, dubbla raden ovanför och kolumnen
-/// till vänster.
+/// The edges around a block: the corner, twice the row above and the column
+/// to the left.
 pub struct Edges<P> {
     pub corner: P,
     pub above: [P; 64],
     pub left: [P; 32],
 }
 
-/// Fyller blocket.
+/// Fills the block.
 ///
 /// # Safety
-/// `to` ska rymma `N` rader om `N` punkter.
+/// `to` must hold `N` rows of `N` pixels.
 #[inline(always)]
 pub unsafe fn predict<P: Pixel, const N: usize>(
     mode: u8,
@@ -24,7 +24,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
 ) {
     let above: &[P; 64] = &edges.above;
     let left: &[P; N] = edges.left[..N].try_into().unwrap();
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     let row = |y: usize| -> &mut [P; N] { unsafe { &mut *to.add(y * stride).cast::<[P; N]>() } };
     let two = |a: P, b: P| P::from_i32((a.to_i32() + b.to_i32() + 1) >> 1);
     let three = |a: P, b: P, c: P| P::from_i32((a.to_i32() + 2 * b.to_i32() + c.to_i32() + 2) >> 2);
@@ -52,7 +52,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).fill(left[y]);
             }
         }
-        // D45: ur raden ovanför, snett åt höger.
+        // D45: from the row above, diagonally to the right.
         3 => {
             let mut line = [P::default(); 64];
             for i in 0..2 * N - 2 {
@@ -63,7 +63,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&line[y..y + N]);
             }
         }
-        // D63: samma, men två rader för varje steg åt sidan.
+        // D63: the same, but two rows for each step sideways.
         8 => {
             let mut lines = [[P::default(); 64]; 2];
             for i in 0..2 * N - 2 {
@@ -74,7 +74,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&lines[y & 1][y / 2..y / 2 + N]);
             }
         }
-        // D207: ur kolumnen till vänster, snett nedåt.
+        // D207: from the column to the left, diagonally down.
         7 => {
             let mut line = [left[N - 1]; 96];
             for i in 0..N - 1 {
@@ -85,7 +85,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&line[2 * y..2 * y + N]);
             }
         }
-        // D135: hela kanten i en följd, nerifrån och upp och sedan åt höger.
+        // D135: the whole edge in sequence, from the bottom up and then to the right.
         4 => {
             let edge = around(edges, left);
             let mut line = [P::default(); 64];
@@ -96,12 +96,12 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&line[N - 1 - y..2 * N - 1 - y]);
             }
         }
-        // D117: brantare. Varannan rad är en rad snett åt höger, och de
-        // första punkterna kommer från kolumnen till vänster.
+        // D117: steeper. Every other row is a row diagonally to the right, and the
+        // first pixels come from the column to the left.
         5 => {
             let edge = around(edges, left);
             let mut lines = [[P::default(); 64]; 2];
-            // `edge[N]` är hörnet.
+            // `edge[N]` is the corner.
             for x in 0..N {
                 lines[0][N + x] = two(edge[N + x], edge[N + x + 1]);
                 lines[1][N + x] = three(edge[N + x - 1], edge[N + x], edge[N + x + 1]);
@@ -113,11 +113,11 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&lines[y & 1][N - y / 2..2 * N - y / 2]);
             }
         }
-        // D153: flackare. Varje rad är två steg förskjuten.
+        // D153: flatter. Each row is shifted two steps.
         6 => {
             let edge = around(edges, left);
             let mut line = [P::default(); 96];
-            // Raden längst ner börjar längst fram i `line`.
+            // The bottom row begins at the front of `line`.
             for y in 0..N {
                 let at = 2 * (N - 1 - y);
                 line[at] = two(edge[N - 1 - y], edge[N - y]);
@@ -131,7 +131,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
                 row(y).copy_from_slice(&line[at..at + N]);
             }
         }
-        // TM: lutningen i kanterna fortsätter.
+        // TM: the gradient of the edges continues.
         _ => {
             let corner = edges.corner.to_i32();
             let max = (1 << depth) - 1;
@@ -145,7 +145,7 @@ pub unsafe fn predict<P: Pixel, const N: usize>(
     }
 }
 
-/// Kolumnen nerifrån och upp, hörnet och raden ovanför.
+/// The column from the bottom up, the corner and the row above.
 #[inline(always)]
 fn around<P: Pixel, const N: usize>(edges: &Edges<P>, left: &[P; N]) -> [P; 65] {
     let mut edge = [P::default(); 65];

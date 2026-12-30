@@ -1,11 +1,11 @@
-//! Tar emot bilder från Direct3D 11 i Windows utan att de går genom datorns minne, från
-//! src/video/d3d11/direct.rs. Två vägar: helst WGL_NV_DX_interop2, som drivrutinerna från
-//! AMD, Intel och NVIDIA har, och annars GL_EXT_memory_object_win32 med låset i texturen
+//! Receives pictures from Direct3D 11 in Windows without them going through the computer's memory, from
+//! src/video/d3d11/direct.rs. Two ways: preferably WGL_NV_DX_interop2, which the drivers from
+//! AMD, Intel and NVIDIA have, and otherwise GL_EXT_memory_object_win32 with the lock in the texture
 //! (GL_EXT_win32_keyed_mutex).
 //!
-//! OpenGL har texturerna bara medan den kopierar dem till sina egna. Så kan avkodaren få
-//! dem direkt, den som vill läsa punkterna behöver aldrig vänta på nästa bild, och
-//! resten ritas precis som när bilden kom genom minnet.
+//! OpenGL only has the textures while it copies them to its own. This way the decoder can get
+//! them right away, whoever wants to read the pixels never has to wait for the next picture, and
+//! the rest is drawn exactly as when the picture came through memory.
 use super::share::{functions, has};
 use crate::video::d3d11::direct::{Image, Luid, Sheets, Surface, Viewer, Way, refuse};
 use crate::video::{self, Picture, Pixels};
@@ -18,7 +18,7 @@ use std::sync::{Arc, Weak};
 type Get<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 type Handle = *mut c_void;
 
-/// Söker bara i Windows. Proven slår på det på andra system.
+/// Only searches in Windows. The tests turn it on on other systems.
 pub static HERE: AtomicBool = AtomicBool::new(cfg!(windows));
 
 functions! {
@@ -73,26 +73,26 @@ const COMPLETE: u32 = 0x8cd5;
 const LUID: u32 = 0x9599;
 const DEDICATED: u32 = 0x9581;
 const D3D11_IMAGE_KMT: u32 = 0x958c;
-/// Låset i texturen har bara ett nummer: antingen har Direct3D den eller OpenGL.
+/// The lock in the texture has only one number: either Direct3D has it or OpenGL.
 const KEY: u64 = 0;
-/// Så många millisekunder väntar vi på låset. Det är ledigt när bilden kommer hit.
+/// How many milliseconds we wait for the lock. It is free when the picture gets here.
 const PATIENCE: u32 = 100;
 
-/// En bild från kortet som är öppnad här.
+/// A picture from the GPU that is opened here.
 struct Opened {
     id: u64,
-    /// Så att den kan stängas när strömmen är slut.
+    /// So that it can be closed when the stream has ended.
     image: Weak<Image>,
-    /// Texturerna i Direct3D lever tills de är stängda här.
+    /// The textures in Direct3D live until they are closed here.
     _sheets: Arc<dyn Sheets>,
     textures: [u32; 2],
-    /// Drivrutinens namn på dem, för `Way::Interop`.
+    /// The driver's names for them, for `Way::Interop`.
     objects: [Handle; 2],
-    /// Minnet bakom dem, för `Way::Mutex`.
+    /// The memory behind them, for `Way::Mutex`.
     memory: [u32; 2],
 }
 
-/// Kortet, öppnat för `Way::Interop`.
+/// The GPU, opened for `Way::Interop`.
 struct Device {
     card: Handle,
     handle: Handle,
@@ -103,20 +103,20 @@ pub struct Share {
     f: Calls,
     interop: Option<Interop>,
     objects: Option<Objects>,
-    /// Vägen som används, tills ingen är kvar.
+    /// The way that is used, until none is left.
     way: Option<Way>,
     luid: Option<Luid>,
-    /// Så länge den finns lämnar avkodaren sina bilder på kortet.
+    /// As long as it exists, the decoder leaves its pictures on the GPU.
     viewer: Option<Viewer>,
     device: Option<Device>,
     opened: Vec<Opened>,
     framebuffers: [u32; 2],
-    /// Våra egna texturer, och vad de är gjorda för.
+    /// Our own textures, and what they are made for.
     textures: [u32; 2],
     made_for: Option<((u32, u32), bool)>,
 }
 
-// SAFETY: som för `Renderer`: allt sker där sammanhanget är aktivt.
+// SAFETY: as for `Renderer`: everything happens where the context is current.
 unsafe impl Send for Share {}
 
 fn surface(picture: &Picture) -> Option<&Surface> {
@@ -127,17 +127,17 @@ fn surface(picture: &Picture) -> Option<&Surface> {
     same.then_some(surface)
 }
 
-/// Är det en yta från Direct3D 11?
+/// Is it a surface from Direct3D 11?
 pub fn takes(owner: &dyn video::Card) -> bool {
     owner.any().is::<Surface>()
 }
 
-/// Finns tillägget bland dem som hör till fönstersystemet?
+/// Is the extension among those that belong to the window system?
 ///
 /// # Safety
-/// Sammanhanget är aktivt.
+/// The context is current.
 pub(super) unsafe fn window_has(get: Get, name: &[u8]) -> bool {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     let all = unsafe {
         match (Names::load(get), NamesOf::load(get)) {
             (Some(names), _) => (names.all)(),
@@ -145,27 +145,27 @@ pub(super) unsafe fn window_has(get: Get, name: &[u8]) -> bool {
             _ => null(),
         }
     };
-    // SAFETY: en text från drivrutinen, med avslutande nolla.
+    // SAFETY: a text from the driver, with a terminating zero.
     !all.is_null() && unsafe { CStr::from_ptr(all) }.to_bytes().split(|&b| b == b' ').any(|word| word == name)
 }
 
 impl Share {
-    /// `None` när OpenGL inte kan ta emot något.
+    /// `None` when OpenGL cannot receive anything.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, som för `Renderer`.
+    /// The context is current, as for `Renderer`.
     pub unsafe fn new(get: Get) -> Option<Self> {
         if !HERE.load(Ordering::Relaxed) {
             return None;
         }
-        // SAFETY: enligt ovan. Funktionerna kan gå att hitta fast tilläggen inte finns.
+        // SAFETY: as stated above. The functions can be found even though the extensions do not exist.
         unsafe {
             let interop = Interop::load(get).filter(|_| window_has(get, b"WGL_NV_DX_interop2"));
             let outside = has(get, c"GL_EXT_memory_object") && has(get, c"GL_EXT_memory_object_win32");
             let objects = Objects::load(get).filter(|_| outside && has(get, c"GL_EXT_win32_keyed_mutex"));
             let f = Calls::load(get).filter(|_| interop.is_some() || objects.is_some());
             let Some(f) = f else {
-                refuse("OpenGL saknar WGL_NV_DX_interop2");
+                refuse("OpenGL lacks WGL_NV_DX_interop2");
                 return None;
             };
             let luid = Card::load(get).filter(|_| outside).and_then(|card| {
@@ -183,51 +183,51 @@ impl Share {
         }
     }
 
-    /// Gamla fel är någon annans.
+    /// Old errors are someone else's.
     unsafe fn clear(f: &Calls) {
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         (0..16).take_while(|_| unsafe { (f.get_error)() } != 0).for_each(drop);
     }
 
-    /// Tar emot bilder från kortet, eller låter dem gå genom minnet.
+    /// Receives pictures from the GPU, or lets them go through memory.
     pub fn enable(&mut self, on: bool) {
         self.viewer = self.way.filter(|_| on).map(|way| Viewer::new(self.luid, way));
     }
 
-    /// Texturerna med bildens ljusstyrka och färger, om den går att rita från kortet.
-    /// Anropas en gång när bilden är ny.
+    /// The textures with the picture's luma and chroma, if it can be drawn from the GPU.
+    /// Called once when the picture is new.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn textures(&mut self, picture: &Picture) -> Option<[u32; 2]> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe { self.sweep() };
         self.viewer.as_ref()?;
         let image = &surface(picture)?.image;
-        // En bild som gjordes för den andra vägen, eller för ett annat kort, går genom minnet.
+        // A picture that was made for the other way, or for another GPU, goes through memory.
         if Some(image.way) != self.way {
             return None;
         }
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         if unsafe { self.copy(image) } {
             return Some(self.textures);
         }
-        // Den andra vägen, om den finns, och annars minnet för resten.
-        // SAFETY: enligt ovan.
+        // The other way, if it exists, and otherwise memory for the rest.
+        // SAFETY: as stated above.
         unsafe { self.close(true) };
         self.way = self.way.filter(|way| *way == Way::Interop && self.objects.is_some()).map(|_| Way::Mutex);
         if self.way.is_none() {
-            refuse("OpenGL tog inte emot kortets minne");
+            refuse("OpenGL did not accept the GPU's memory");
         }
         self.enable(true);
         None
     }
 
-    /// Kopierar bilden till våra egna texturer. Det som var valt väljs igen, för den som
-    /// ritar har redan ställt in sin yta.
+    /// Copies the picture to our own textures. What was bound is bound again, because whoever
+    /// draws has already set up its surface.
     unsafe fn copy(&mut self, image: &Arc<Image>) -> bool {
         let _held = image.hold();
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             Self::clear(&self.f);
             let at = match self.opened.iter().position(|o| o.id == image.id) {
@@ -258,7 +258,7 @@ impl Share {
     unsafe fn copy_sheet(&self, from: u32, n: usize, image: &Image, fresh: bool) -> bool {
         let f = &self.f;
         let (w, h) = ((image.size.0 >> n) as i32, (image.size.1 >> n) as i32);
-        // SAFETY: sammanhanget är aktivt, och texturerna är låsta för OpenGL.
+        // SAFETY: the context is current, and the textures are locked for OpenGL.
         unsafe {
             if fresh {
                 let channels = [0x1903, 0x8227][n];
@@ -281,9 +281,9 @@ impl Share {
         true
     }
 
-    /// Texturerna är OpenGL:s, och allt som Direct3D gjorde med dem är klart.
+    /// The textures belong to OpenGL, and everything that Direct3D did with them has finished.
     unsafe fn lock(&self, opened: &Opened, way: Way) -> bool {
-        // SAFETY: sammanhanget är aktivt, och bilden är öppnad på den vägen.
+        // SAFETY: the context is current, and the picture is opened that way.
         unsafe {
             match (way, &self.interop, &self.device, &self.objects) {
                 (Way::Interop, Some(interop), Some(device), _) => (interop.lock)(device.handle, 2, opened.objects.as_ptr()) != 0,
@@ -300,9 +300,9 @@ impl Share {
         }
     }
 
-    /// Direct3D får tillbaka dem när kortet är klart med det som OpenGL gjorde.
+    /// Direct3D gets them back when the GPU has finished with what OpenGL did.
     unsafe fn unlock(&self, opened: &Opened, way: Way) -> bool {
-        // SAFETY: som `lock`.
+        // SAFETY: as for `lock`.
         unsafe {
             match (way, &self.interop, &self.device, &self.objects) {
                 (Way::Interop, Some(interop), Some(device), _) => (interop.unlock)(device.handle, 2, opened.objects.as_ptr()) != 0,
@@ -315,10 +315,10 @@ impl Share {
     unsafe fn open(&mut self, image: &Arc<Image>) -> Option<Opened> {
         let sheets = &image.sheets;
         let mut new = Opened { id: image.id, image: Arc::downgrade(image), _sheets: sheets.clone(), textures: [0; 2], objects: [null_mut(); 2], memory: [0; 2] };
-        // SAFETY: sammanhanget är aktivt, och texturerna lever så länge `sheets` gör det.
+        // SAFETY: the context is current, and the textures live as long as `sheets` does.
         let made = unsafe {
             if image.way == Way::Interop && self.device.as_ref().is_none_or(|device| device.card != sheets.device()) {
-                // Ett kort i taget. Det förra är borta.
+                // One GPU at a time. The previous one is gone.
                 self.close(true);
                 let handle = (self.interop.as_ref()?.open)(sheets.device());
                 if handle.is_null() {
@@ -329,7 +329,7 @@ impl Share {
             (self.f.gen_textures)(2, new.textures.as_mut_ptr());
             match (image.way, &self.interop, &self.device, &self.objects) {
                 (Way::Interop, Some(interop), Some(device), _) => (0..2).all(|n| {
-                    // Bara för att läsas.
+                    // Only for reading.
                     new.objects[n] = (interop.register)(device.handle, sheets.texture(n), new.textures[n], TEXTURE, 0);
                     !new.objects[n].is_null()
                 }),
@@ -337,7 +337,7 @@ impl Share {
                     (objects.create)(2, new.memory.as_mut_ptr());
                     (0..2).all(|n| {
                         (objects.parameter)(new.memory[n], DEDICATED, &1);
-                        // Storleken ska vara noll för sådana handtag.
+                        // The size must be zero for such handles.
                         (objects.import)(new.memory[n], 0, D3D11_IMAGE_KMT, sheets.handle(n));
                         if (self.f.get_error)() != 0 {
                             return false;
@@ -351,14 +351,14 @@ impl Share {
             }
         };
         if !made {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { self.delete(&new) };
         }
         made.then_some(new)
     }
 
     unsafe fn delete(&self, opened: &Opened) {
-        // SAFETY: sammanhanget är aktivt, och inget av det är låst. Noll får släppas.
+        // SAFETY: the context is current, and none of it is locked. Zero may be deleted.
         unsafe {
             if let (Some(interop), Some(device)) = (&self.interop, &self.device) {
                 opened.objects.iter().filter(|object| !object.is_null()).for_each(|&object| {
@@ -372,11 +372,11 @@ impl Share {
         }
     }
 
-    /// Stänger bilder vars ström är slut, eller alla och kortet med dem.
+    /// Closes pictures whose stream has ended, or all of them and the GPU with them.
     unsafe fn close(&mut self, all: bool) {
         let (gone, keep): (Vec<Opened>, _) = std::mem::take(&mut self.opened).into_iter().partition(|o| all || o.image.strong_count() == 0);
         self.opened = keep;
-        // SAFETY: som `delete`. Kortet stängs när inget längre är öppnat genom det.
+        // SAFETY: as for `delete`. The GPU is closed when nothing is open through it any more.
         unsafe {
             gone.iter().for_each(|opened| self.delete(opened));
             if all && let Some((device, interop)) = self.device.take().zip(self.interop.as_ref()) {
@@ -385,24 +385,24 @@ impl Share {
         }
     }
 
-    /// Släpper det som ingen använder mer.
+    /// Releases what no one uses any more.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn sweep(&mut self) {
         if self.opened.iter().any(|o| o.image.strong_count() == 0) {
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             unsafe { self.close(false) };
         }
     }
 
-    /// När den som ritar släpps.
+    /// When whoever draws is dropped.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn end(&mut self) {
         self.viewer = None;
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.close(true);
             (self.f.delete_textures)(2, self.textures.as_ptr());
@@ -411,7 +411,7 @@ impl Share {
     }
 }
 
-/// R8 och RG8, eller R16 och RG16.
+/// R8 and RG8, or R16 and RG16.
 fn format(sheet: usize, deep: bool) -> u32 {
     [[0x8229, 0x822b], [0x822a, 0x822c]][usize::from(deep)][sheet]
 }

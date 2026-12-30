@@ -1,4 +1,4 @@
-/// Läser bitar, den högsta först. Efter slutet kommer nollor.
+/// Reads bits, the highest first. After the end come zeros.
 pub struct Bits<'a> {
     data: &'a [u8],
     at: usize,
@@ -24,7 +24,7 @@ impl<'a> Bits<'a> {
         self.at = self.at.next_multiple_of(8);
     }
 
-    /// Så många hela bytes har lästs, även den som är påbörjad.
+    /// How many whole bytes have been read, including one that is started.
     pub fn bytes(&self) -> usize {
         self.at.div_ceil(8)
     }

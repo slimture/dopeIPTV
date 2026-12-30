@@ -1,27 +1,27 @@
-//! DVB-undertexter (ETSI EN 300 743 V1.6.1): bilder i regioner på en sida.
+//! DVB subtitles (ETSI EN 300 743 V1.6.1): pictures in regions on a page.
 //!
-//! Objekt som är teckenkoder hoppas över, för teckentabellen finns inte i
-//! standarden. Det gör också djupet för 3D (0x15) och färgerna för HDR (0x16);
-//! samma färger finns då alltid även som vanliga.
+//! Objects that are character codes are skipped, because the character table is not in the
+//! standard. So are the depth for 3D (0x15) and the colors for HDR (0x16);
+//! the same colors then always exist as ordinary ones too.
 use super::color::rgb;
 use super::{Bitmap, Content, Cue, Event, Part, Rgba, SECOND};
 use crate::demux::inflate;
 use super::bits::Bits;
 use std::collections::BTreeMap;
 
-/// En sida utan gräns ska ändå försvinna om sändningen bryts.
+/// A page without a limit must still disappear if the broadcast is interrupted.
 const LONGEST: i64 = 60 * SECOND;
-/// Alla regioner tillsammans, i punkter.
+/// All regions together, in pixels.
 const MAX_PIXELS: usize = 16 << 20;
-/// Så många punkter får ett paket rita.
+/// How many pixels a packet may draw.
 const MAX_WORK: usize = 128 << 20;
-/// Bilder i en region.
+/// Pictures in a region.
 const MAX_OBJECTS: usize = 256;
 
 struct Region {
     width: usize,
     height: usize,
-    /// 2, 4 eller 8 bitar per punkt.
+    /// 2, 4 or 8 bits per pixel.
     depth: u32,
     clut: u8,
     pixels: Vec<u8>,
@@ -32,7 +32,7 @@ struct Placed {
     id: u16,
     x: usize,
     y: usize,
-    /// Har ritats sedan regionen skapades.
+    /// Has been drawn since the region was created.
     drawn: bool,
 }
 
@@ -43,18 +43,18 @@ struct Clut {
 }
 
 pub struct Dvb {
-    /// Sidan med texten och sidan med det som delas. Saknas de gäller den
-    /// första sida som kommer.
+    /// The page with the text and the page with what is shared. If they are missing, the
+    /// first page that comes applies.
     pages: Option<(u16, u16)>,
     first: Option<u16>,
-    /// Bredd, höjd och var fönstret börjar.
+    /// Width, height and where the window begins.
     display: (u32, u32),
     window: (i32, i32),
-    /// Tiden för paketet nu, och för det som sist sa hur stor ytan är.
+    /// The time of the current packet, and of the one that last said how big the area is.
     now: Option<i64>,
     sized: Option<i64>,
     timeout: i64,
-    /// Regionerna som syns, med plats.
+    /// The regions being shown, with positions.
     shown: Vec<(u8, i32, i32)>,
     regions: BTreeMap<u8, Region>,
     cluts: BTreeMap<u8, Box<Clut>>,
@@ -83,7 +83,7 @@ impl Dvb {
     }
 
     pub fn decode(&mut self, data: &[u8], time: Option<i64>) -> Vec<Event> {
-        // I TS ligger två bytes före delarna. I Matroska saknas de.
+        // In TS there are two bytes before the segments. In Matroska they are missing.
         let mut rest = match data {
             [0x20, 0x00, rest @ ..] => rest,
             _ => data,
@@ -118,7 +118,7 @@ impl Dvb {
         }
     }
 
-    /// Ger inget när delen är för kort, eller inte ändrar något som syns.
+    /// Gives nothing when the segment is too short, or does not change anything visible.
     fn segment(&mut self, kind: u8, d: &[u8]) -> Option<()> {
         match kind {
             0x10 => self.page_composition(d),
@@ -148,7 +148,7 @@ impl Dvb {
         if state >> 2 & 3 == 2 {
             self.regions.clear();
             self.cluts.clear();
-            // Storleken sänds med varje sida. Saknas den är det vanlig tv.
+            // The size is sent with every page. If it is missing it is standard TV.
             if self.sized != self.now {
                 (self.display, self.window) = ((720, 576), (0, 0));
             }
@@ -212,7 +212,7 @@ impl Dvb {
         }
         region.clut = head[7];
         for object in &mut objects {
-            // Bilden ligger kvar även om listan sänds en gång till.
+            // The picture stays even if the list is sent once more.
             object.drawn = !fill && region.objects.iter().any(|o| o.drawn && o.id == object.id);
         }
         region.objects = objects;
@@ -220,7 +220,7 @@ impl Dvb {
     }
 
     fn spend(&mut self, pixels: usize) -> Option<()> {
-        // När det är slut är det slut för hela paketet.
+        // When it runs out, it runs out for the whole packet.
         self.work = self.work.saturating_sub(pixels);
         (self.work > 0).then_some(())
     }
@@ -228,7 +228,7 @@ impl Dvb {
     fn clut_definition(&mut self, d: &[u8]) -> Option<()> {
         let [id, _, entries @ ..] = d else { return None };
         let mut entries = entries;
-        // HD-sändningar använder också BT.601 här, enligt standarden.
+        // HD broadcasts use BT.601 here too, according to the standard.
         let clut = self.cluts.entry(*id).or_insert_with(|| Box::new(Clut::default()));
         while let [entry, flags, rest @ ..] = entries {
             let (y, cr, cb, t, rest) = match (flags & 1 != 0, rest) {
@@ -303,9 +303,9 @@ impl Dvb {
                         if bits.overrun() {
                             break;
                         }
-                        used += 8; // Att läsa koden kostar mer än att fylla några punkter.
+                        used += 8; // Reading the code costs more than filling a few pixels.
                         let end = (x + count).min(region.width);
-                        // En smalare region kan inte visa bredare färger.
+                        // A narrower region cannot show wider colors.
                         if y < region.height && x < end && from <= region.depth {
                             let color = maps.apply(from, region.depth, code);
                             used += end - x;
@@ -341,7 +341,7 @@ impl Dvb {
         Some(())
     }
 
-    /// Packad som i PNG, med ett filter per rad.
+    /// Packed as in PNG, with one filter per row.
     fn progressive(&mut self, d: &[u8], keep_one: bool, region: &mut Region, at: &Placed) -> Option<()> {
         let (width, height, length) = (word(d, 0)?, word(d, 2)?, word(d, 4)?);
         let (width, height) = (usize::from(width), usize::from(height));
@@ -384,7 +384,7 @@ impl Dvb {
         let mut parts = Vec::new();
         for &(id, x, y) in &self.shown {
             let Some(region) = self.regions.get(&id) else { continue };
-            // Vi kom in mitt i, eller tappade en del: hellre inget än en tom ruta.
+            // We came in halfway, or lost a part: better nothing than an empty box.
             if region.objects.iter().any(|o| !o.drawn) || parts.len() == usize::from(u8::MAX) {
                 continue;
             }
@@ -426,7 +426,7 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     *[a, b, c].iter().min_by_key(|&&v| (p - i32::from(v)).abs()).unwrap()
 }
 
-/// Antal punkter och färg. Inget vid radens slut.
+/// Number of pixels and color. Nothing at the end of the row.
 fn run(bits: u32, b: &mut Bits) -> Option<(usize, u8)> {
     let code = b.take(bits) as u8;
     if code != 0 {
@@ -464,7 +464,7 @@ fn run(bits: u32, b: &mut Bits) -> Option<(usize, u8)> {
     }
 }
 
-/// Smala färger i en region med fler bitar (10.4 till 10.6).
+/// Narrow colors in a region with more bits (10.4 to 10.6).
 struct Maps {
     two_four: [u8; 4],
     two_eight: [u8; 4],
@@ -499,7 +499,7 @@ impl Default for Clut {
     }
 }
 
-// Färgerna som gäller tills sändningen byter ut dem (10.1 till 10.3).
+// The colors that apply until the broadcast replaces them (10.1 to 10.3).
 
 fn two() -> [Rgba; 4] {
     [[0; 4], [255; 4], [0, 0, 0, 255], [128, 128, 128, 255]]

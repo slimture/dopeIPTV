@@ -1,4 +1,4 @@
-//! Dold textning hela vägen genom spelaren: ur bilden, i den ordning den visas.
+//! Closed captions all the way through the player: from the picture, in the order it is shown.
 use super::cc::{Coder, EDM, command, descriptor, with_captions};
 use super::hls::{Files, pieces, shown};
 use super::nat::{net, server::{Server, respond}};
@@ -17,8 +17,8 @@ const FORMATS: [(&str, &[&str]); 3] = [
     ("hevc", &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "b-adapt=0:bframes=4:b-pyramid=1:keyint=25:scenecut=0:log-level=none"]),
 ];
 
-/// En text varje sekund från den första, 0,6 sekunder lång. Rad 21 säger `A1` på
-/// engelska i CC1 och `C1` på spanska i CC3, och den digitala `a1` i tjänst 1.
+/// One text every second from the first, 0.6 seconds long. Line 21 says `A1` in English in CC1 and `C1`
+/// in Spanish in CC3, and the digital one `a1` in service 1.
 fn words(seconds: usize, mark: &str, digital: bool) -> Coder {
     let mut coder = Coder::default();
     for n in 1..seconds {
@@ -35,7 +35,7 @@ fn words(seconds: usize, mark: &str, digital: bool) -> Coder {
     coder
 }
 
-/// Filmen i de tre formaten, utan textning.
+/// The film in the three formats, without captions.
 static PLAIN: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
     FORMATS.iter().map(|f| film(8, &[f.1, &["-muxdelay", "0", "-muxpreload", "0"]].concat())).collect()
 });
@@ -50,7 +50,7 @@ fn texts(player: &Player) -> Vec<Choice> {
 
 type Changes = Vec<(f64, String)>;
 
-/// Spelar och antecknar var vi var varje gång texten ändrades.
+/// Plays and notes where we were every time the text changed.
 fn follow(input: Source, mut each: impl FnMut(&Player, f64)) -> (Seen, Changes, f64) {
     let mut changes = Changes::new();
     let mut begun = Vec::new();
@@ -65,7 +65,7 @@ fn follow(input: Source, mut each: impl FnMut(&Player, f64)) -> (Seen, Changes, 
         }
         each(player, at);
     });
-    // Alla texter börjar på en hel sekund, och då blinkar bilden.
+    // All texts start at a whole second, and then the picture flashes.
     let near = |t: &Instant| seen.flashes.iter().map(|f| f.max(t).duration_since(*f.min(t)).as_secs_f64()).fold(9.0, f64::min);
     let apart = begun.iter().map(near).fold(0.0, f64::max);
     println!("som mest {:.1} ms från sin bild", apart * 1000.0);
@@ -93,7 +93,7 @@ fn textning_i_alla_format_i_den_ordning_bilden_visas() {
     std::thread::scope(|scope| {
         for (n, (format, _)) in FORMATS.iter().enumerate() {
             let data = captioned(n, &[], true);
-            // Provet är inget värt om bilderna inte ligger omkastade.
+            // The test is worth nothing if the pictures are not reordered.
             let mut demuxer = TsDemuxer::new();
             demuxer.push(&data);
             let times: Vec<u64> = std::iter::from_fn(|| demuxer.next_packet()).filter(|p| p.track == 0x100).filter_map(|p| p.pts).collect();
@@ -112,7 +112,7 @@ fn textning_i_alla_format_i_den_ordning_bilden_visas() {
                     let (seen, changes, apart) = follow(Source::File(Box::new(Cursor::new(data))), |player, at| {
                         let all = texts(player);
                         if found.is_none() && !all.is_empty() {
-                            // Inget är valt av sig själv.
+                            // Nothing is selected by itself.
                             assert!(all.iter().all(|c| !c.selected) && shown(player).is_empty());
                             found = Some(at);
                         }
@@ -158,7 +158,7 @@ fn spraket_i_tabellen_valjer_textning() {
                     }
                 });
                 assert!(seen.error.is_none() && apart < 0.03, "{wish}: {apart}");
-                // Tjänst 1 är lovad men sänds inte, så rad 21 på samma språk används.
+                // Service 1 is promised but not sent, so line 21 in the same language is used.
                 same(wish, &changes, &right.map_or(Vec::new(), |mark| every(mark, 1..8)));
             });
         }
@@ -169,7 +169,7 @@ fn spraket_i_tabellen_valjer_textning() {
 fn textningen_efter_spolning_och_kanalbyte() {
     let file = |data| Source::File(Box::new(Cursor::new(data)));
     let first = captioned(1, &[], false);
-    // En text som aldrig tas bort, i en kanal som byts till en utan textning.
+    // A text that is never removed, in a channel that is changed to one without captions.
     let mut stuck = Coder::default();
     stuck.pop(25, 1, &[(15, 0, "STUCK")]);
     let stuck = with_captions(&PLAIN[0], &[], &stuck);
@@ -199,7 +199,7 @@ fn textningen_efter_spolning_och_kanalbyte() {
                 step = 4;
             }
             4 if at < 0.9 => {
-                // Valet gällde den förra kanalen.
+                // The choice applied to the previous channel.
                 assert!(now.is_empty() && texts(player).iter().all(|c| !c.selected), "{now}");
                 step = 5;
             }
@@ -236,12 +236,12 @@ fn textningens_fordrojning_och_plats() {
             choose(player, "CC3");
         }
         if let Some(cues) = player.text() {
-            let Content::Text(text) = &cues[0].content else { panic!("en bild") };
+            let Content::Text(text) = &cues[0].content else { panic!("a picture") };
             assert!(text.lines[0].cell.is_some_and(|c| c.0 < 5), "den sänds högst upp");
         }
     });
     assert!(seen.error.is_none() && (apart - 0.3).abs() < 0.03, "{apart}");
-    // Texten byts tillsammans med en bild, och de kommer var fyrtionde millisekund.
+    // The text changes together with a picture, and they come every fortieth millisecond.
     let next = |time: f64| (time * 25.0 - 1e-6).ceil() / 25.0;
     same("0,3 s senare", &changes, &every("C", 1..8).into_iter().map(|c| (next(c.0 + 0.3), c.1)).collect::<Vec<_>>());
 }

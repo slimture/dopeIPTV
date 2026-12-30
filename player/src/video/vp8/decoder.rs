@@ -1,4 +1,4 @@
-//! Avkodaren: paket in, bilder ut i den ordning de kommer.
+//! The decoder: packets in, pictures out in the order they come.
 use std::sync::Arc;
 
 use super::header::{Copy2, Fault, State};
@@ -9,25 +9,25 @@ use crate::video::vp9::frame::{Format, Frame, Recycler};
 use crate::video::vp9::pool::{Pool, Waker};
 use crate::video::vp9::{ColourSpace, Simd};
 
-/// Avkodar VP8 i programvara. Ett paket är en bild. Används precis som
-/// avkodaren för VP9, och ger samma sorts bilder.
+/// Decodes VP8 in software. One packet is one picture. Used exactly like
+/// the VP9 decoder, and gives the same kind of pictures.
 pub struct Decoder {
     state: State,
-    /// Förra bilden, golden och altref.
+    /// The previous picture, golden and altref.
     slots: [Option<Frame>; 3],
     map: Slot,
-    /// Något saknas sedan den senaste nyckelbilden. Sannolikheterna följer
-    /// med från bild till bild, så då kan allt vara fel fram till nästa.
+    /// Something is missing since the latest key frame. The probabilities carry over
+    /// from picture to picture, so everything may be wrong until the next one.
     lost: bool,
     recycler: Arc<Recycler>,
     pub(in crate::video) budget: Budget,
     pool: Pool<Picture>,
     simd: Simd,
-    /// Det filen säger om färgerna. Följer med bilderna som kommer efter.
+    /// What the file says about the colors. Goes with the pictures that come after.
     pub described: Option<ColourInfo>,
-    /// Bilder som inte gick att avkoda.
+    /// Pictures that could not be decoded.
     pub dropped: u64,
-    /// Det senaste i strömmen som vi inte stöder.
+    /// The latest thing in the stream that we do not support.
     pub unsupported: Option<&'static str>,
 }
 
@@ -56,25 +56,25 @@ impl Decoder {
         }
     }
 
-    /// Med en tråd görs allt i `push`. Med fler görs det vid sidan om, och
-    /// flera bilder på en gång.
+    /// With one thread everything is done in `push`. With more it is done on the side, and
+    /// several pictures at once.
     pub fn set_threads(&mut self, threads: usize) {
         self.pool.set_threads(threads);
     }
 
-    /// För prov: räkna på ett visst sätt.
+    /// For tests: compute in a certain way.
     pub fn set_simd(&mut self, simd: Simd) {
         self.simd = simd;
     }
 
-    /// Anropas från en annan tråd när en bild har blivit färdig.
+    /// Called from another thread when a picture has been finished.
     pub fn set_waker(&mut self, waker: Waker) {
         self.pool.set_waker(waker);
     }
 
-    /// Ett paket. Är det redan fullt med arbete väntar den på plats.
+    /// A packet. If there is already a full load of work, it waits on the spot.
     pub fn push(&mut self, data: &[u8], pts: Option<u64>) {
-        // Ett tomt paket betyder att bilden är oförändrad.
+        // An empty packet means that the picture is unchanged.
         if data.is_empty() {
             return;
         }
@@ -110,13 +110,13 @@ impl Decoder {
             key: h.key,
             damaged: false,
             render: (h.width as u32, h.height as u32),
-            // Det enda som finns (9.2).
+            // The only one there is (9.2).
             colour: ColourSpace::Bt601,
             full_range: false,
             described: self.described,
         };
         let refs = self.slots.each_ref().map(|slot| slot.as_ref().map(|frame| frame.buf.clone()));
-        // 9.7. Altref byts först, som libvpx gör när båda byter med varandra.
+        // 9.7. Altref is swapped first, as libvpx does when both swap with each other.
         let [last, golden, alt] = &mut self.slots;
         match h.to_alt {
             Copy2::Last => alt.clone_from(last),
@@ -143,28 +143,28 @@ impl Decoder {
         self.pool.push(picture);
     }
 
-    /// Något saknas före nästa paket. Bilder räknas som skadade tills en
-    /// nyckelbild har kommit.
+    /// Something is missing before the next packet. Pictures are counted as damaged until a
+    /// key frame has come.
     pub fn discontinuity(&mut self) {
         self.lost = true;
     }
 
-    /// Strömmen är slut. `next` väntar sedan in det sista.
+    /// The stream is over. `next` then waits for what is left.
     pub fn finish(&mut self) {
         self.pool.finish();
     }
 
-    /// Finns en bild att hämta utan att vänta?
+    /// Is there a picture to fetch without waiting?
     pub fn ready(&self) -> bool {
         self.pool.ready()
     }
 
-    /// Nästa bild, om den är färdig.
+    /// The next picture, if it is finished.
     pub fn poll(&mut self) -> Option<Frame> {
         if self.ready() { self.next() } else { None }
     }
 
-    /// Nästa bild. Väntar om den är på gång.
+    /// The next picture. Waits if it is on its way.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Frame> {
         self.pool.next()

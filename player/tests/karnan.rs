@@ -1,4 +1,4 @@
-//! Biblioteket ska gå att bygga in i andra program utan fönster och SDL.
+//! It must be possible to build the library into other programs without windows and SDL.
 #[test]
 fn biblioteket_ror_inte_fonstret() {
     fn look(folder: &std::path::Path) {

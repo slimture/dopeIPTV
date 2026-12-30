@@ -1,5 +1,5 @@
-//! MPEG:s programström (ISO 13818-1, 2.5, och ISO 11172-1), som .mpg, .vob och
-//! VCD har. DVD lägger ljud och text i en privat ström med egna nummer.
+//! MPEG program stream (ISO 13818-1, 2.5, and ISO 11172-1), which .mpg, .vob and VCD use. DVD puts
+//! audio and text in a private stream with numbers of its own.
 use super::ts::{self, PesHead, pes_header};
 use super::ts_file::Unindexed;
 use super::{AudioInfo, Codec, Demuxer, Packet, Track};
@@ -7,40 +7,40 @@ use std::collections::{BTreeMap, VecDeque};
 
 const PACK: u8 = 0xba;
 const PRIVATE: u8 = 0xbd;
-/// Så mycket läses innan spåren räknas som kända. Bara början av filen säger
-/// vad som finns, och inte alltid det.
+/// This much is read before the tracks count as known. Only the beginning of the file says what there
+/// is, and not always even that.
 const PROBE_TIME: u64 = 60_000;
 const PROBE_BYTES: usize = 768 << 10;
-/// Mellan delarna får det ligga nollor, och lite annat. VCD har 28 bytes från skivan där.
+/// Between the packets there may be zeros, and a little else. VCD has 28 bytes from the disc there.
 const FILLING: usize = 64;
-/// En bild utan slut får inte äta minnet.
+/// A picture without an end must not eat the memory.
 const MOST: usize = 8 << 20;
-/// Och alla spår tillsammans.
+/// And all tracks together.
 const MOST_ALL: usize = 64 << 20;
 
 pub fn looks_like(data: &[u8]) -> bool {
     match data {
-        // VCD:s filer är spåret från skivan med ett huvud från Windows.
+        // VCD files are the track from the disc with a header from Windows.
         [b'R', b'I', b'F', b'F', _, _, _, _, b'C', b'D', b'X', b'A', ..] => true,
         [0, 0, 1, PACK, next, ..] => next >> 6 == 1 || next >> 4 == 2,
-        // Klippt mitt i.
+        // Cut in the middle.
         [0, 0, 1, 0xbb | PRIVATE | 0xbe | 0xc0..=0xef, ..] => true,
         _ => false,
     }
 }
 
-/// Det som samlas till hela bilder eller texter.
+/// What is collected into whole pictures or texts.
 #[derive(Default)]
 struct Joined {
     data: Vec<u8>,
-    /// Hit är det sökt efter startkoder.
+    /// Start codes have been searched for up to here.
     searched: usize,
-    /// Tider, och hur långt före de ska avkodas, från och med den här byten.
+    /// Times, and how long before them to decode, from this byte on.
     times: VecDeque<(usize, u64, Option<u64>)>,
-    /// Den första bilden i `data`, och om något av den har kommit.
+    /// The first picture in `data`, and whether any of it has arrived.
     picture: Option<usize>,
     body: bool,
-    /// Någon bild har fått en egen tid.
+    /// Some picture has got a time of its own.
     timed: bool,
     lost: bool,
 }
@@ -49,18 +49,18 @@ struct Joined {
 pub struct PsDemuxer {
     buffer: Vec<u8>,
     tracks: Vec<Track>,
-    /// Vad tabellen säger om strömmarna.
+    /// What the table says about the streams.
     told: BTreeMap<u8, Track>,
     joined: BTreeMap<u32, Joined>,
     out: VecDeque<Packet>,
-    /// Bildens storlek, som texterna ritas i.
+    /// The size of the picture, which the texts are drawn in.
     size: Option<(u32, u32)>,
-    /// Spåren är kända, och paketen får gå ut.
+    /// The tracks are known, and the packets may go out.
     ready: bool,
     read: usize,
-    /// Den första tiden, och den senaste.
+    /// The first time, and the latest.
     times: Option<(u64, u64)>,
-    /// Så mycket utom nollor har hoppats över sedan den senaste hela delen.
+    /// This much other than zeros has been skipped since the latest whole packet.
     strayed: usize,
     pub losses: u64,
 }
@@ -86,7 +86,8 @@ impl PsDemuxer {
         }
     }
 
-    /// Tar en del ur början av `d`. Noll när mer behövs, och inget när det inte är en del.
+    /// Takes one packet from the start of `d`. Zero when more is needed, and None when it is not a
+    /// packet.
     fn part(&mut self, d: &[u8], end: bool) -> Option<usize> {
         let &[0, 0, 1, id, ..] = d else { return None };
         match id {
@@ -106,8 +107,8 @@ impl PsDemuxer {
                 if size == 6 {
                     return None;
                 }
-                // Det som följer ska börja på nytt. Annars är längden fel, om en ny del
-                // syns inuti, och det som kom före den är kanske helt.
+                // What follows must start afresh. Otherwise the length is wrong, if a new packet shows inside it,
+                // and what came before that one is perhaps whole.
                 let Some(after) = d.get(size..size + 4) else {
                     if !end || d.len() < size {
                         return Some(0);
@@ -156,20 +157,20 @@ impl PsDemuxer {
             return self.give(number, data.to_vec(), pts, ahead);
         }
         if self.size.is_none() && let Some(at) = data.windows(4).position(|w| w == [0, 0, 1, 0xb3]) {
-            // Tolv bitar var, i sekvenshuvudet.
+            // Twelve bits each, in the sequence header.
             self.size = data[at + 4..].first_chunk().map(|&[a, b, c]| (u32::from(a) << 4 | u32::from(b) >> 4, u32::from(b & 15) << 8 | u32::from(c)));
         }
         self.picture(number, codec.unwrap(), data, pts.map(|p| (p, ahead)));
     }
 
-    /// DVD:ns privata ström: numret först, och sedan ett eget huvud för varje sort.
+    /// The private stream of the DVD: the number first, and then a header of its own for each kind.
     fn private(&mut self, d: &[u8], pts: Option<u64>) {
         let Some(&kind) = d.first() else { return };
         let number = u32::from(PRIVATE) << 8 | u32::from(kind);
-        // Var den första ramen som börjar här ligger, räknat från efter fältet.
+        // Where the first frame that starts here is, counted from after the field.
         let first = if let Some(&[a, b]) = d.get(2..4).and_then(|d| d.first_chunk()) { usize::from(a) << 8 | usize::from(b) } else { 0 };
         match kind {
-            // Inspelningar från tv har en enda ström, utan nummer.
+            // Recordings from TV have a single stream, without a number.
             0x0b if d.starts_with(&[0x0b, 0x77]) => {
                 let number = u32::from(PRIVATE);
                 self.need(number, Codec::Ac3);
@@ -181,7 +182,7 @@ impl PsDemuxer {
             }
             0x80..=0x8f if d.len() > 4 => {
                 self.need(number, if kind < 0x88 { Codec::Ac3 } else { Codec::Dts });
-                // Tiden gäller den ram som börjar här, och inte resten av den förra.
+                // The time is for the frame that starts here, not for the rest of the previous one.
                 let split = first.saturating_sub(1);
                 let (rest, own) = d[4..].split_at_checked(split).filter(|p| !p.1.is_empty()).unwrap_or((&[], &d[4..]));
                 if !rest.is_empty() {
@@ -201,14 +202,14 @@ impl PsDemuxer {
                 if track.audio != Some(info) {
                     (track.audio, track.private) = (Some(info), info.to_bytes());
                 }
-                // En grupp prov kan vara delad mellan två paket. Efter ett hopp
-                // börjar den första hela där fältet pekar.
+                // A group of samples can be split between two packets. After a seek the first whole one starts where
+                // the field points.
                 let channels = info.channels as usize;
                 let (group, count) = if bits == 16 { (2 * channels, 1) } else { (channels * bits as usize / 4, 2) };
                 let joined = self.joined.entry(number).or_default();
                 let first = first.saturating_sub(4);
                 let skip = if joined.lost { joined.data.clear(); first.min(d.len() - 7) } else { 0 };
-                // Så många prov före det som tiden gäller börjar det här.
+                // This starts this many samples before the one the time is for.
                 let before = (joined.data.len() + first - skip.min(first)) / group * count;
                 joined.data.extend_from_slice(&d[7 + skip..]);
                 let whole = joined.data.len() / group * group;
@@ -237,12 +238,12 @@ impl PsDemuxer {
         self.tracks.insert(at, track);
     }
 
-    /// Program stream map (2.5.4): vad strömmarna innehåller.
+    /// Program stream map (2.5.4): what the streams contain.
     fn map(&mut self, d: &[u8]) {
         let length = |d: &[u8], at: usize| Some(usize::from(u16::from_be_bytes(*d.get(at..)?.first_chunk()?)));
         let Some(mut rest) = length(d, 2).and_then(|info| d.get(6 + info..)) else { return };
         while let [kind, id, a, b, after @ ..] = rest {
-            // Kontrollsumman sist är fyra bytes, precis som en tom beskrivning.
+            // The checksum at the end is four bytes, just like an empty description.
             let Some((descriptors, next)) = after.split_at_checked(usize::from(*a) << 8 | usize::from(*b)) else { return };
             if *id >= 0xc0 {
                 self.told.insert(*id, ts::track((*id).into(), *kind, false, descriptors));
@@ -256,7 +257,7 @@ impl PsDemuxer {
         self.out.push_back(Packet { track, pts, ahead, discontinuity, data, ..Packet::default() });
     }
 
-    /// Bilderna är hackade i småbitar utan hänsyn till var de börjar. Här blir de hela.
+    /// The pictures are chopped into small pieces regardless of where they start. Here they become whole.
     fn picture(&mut self, track: u32, codec: Codec, data: &[u8], time: Option<(u64, Option<u64>)>) {
         let mut joined = self.joined.remove(&track).unwrap_or_default();
         if let Some((pts, ahead)) = time {
@@ -285,15 +286,15 @@ impl PsDemuxer {
         self.joined.insert(track, joined);
     }
 
-    /// Lämnar ut bilden som slutar här. Tiden är den senaste före dess början.
+    /// Hands out the picture that ends here. The time is the latest one before its start.
     fn cut(&mut self, track: u32, joined: &mut Joined, end: usize) {
         let data: Vec<u8> = joined.data.drain(..end).collect();
         let start = joined.picture.take().unwrap_or(0);
         joined.body = false;
         let mut time = None;
         while let Some(next) = joined.times.pop_front_if(|t| t.0 <= start) {
-            // En tid som kommer mellan huvudet och själva bilden är bildens enligt
-            // standarden, men nästa bilds från FFmpeg. Då gäller hellre takten.
+            // A time that comes between the header and the picture itself belongs to that picture according to
+            // the standard, but to the next picture from FFmpeg. Then the frame rate is preferred.
             if next.0 == 0 || !joined.timed {
                 time = Some(next);
             }
@@ -307,7 +308,7 @@ impl PsDemuxer {
         }
     }
 
-    /// En bildtext från DVD, som själv säger hur lång den är.
+    /// A picture subtitle from DVD, which itself says how long it is.
     fn text(&mut self, track: u32, data: &[u8], pts: Option<u64>) {
         let joined = self.joined.entry(track).or_default();
         if let Some(pts) = pts {
@@ -335,7 +336,7 @@ impl PsDemuxer {
                 Some(0) => break,
                 Some(size) => (at, self.strayed) = (at + size, 0),
                 None => {
-                    // Till nästa startkod. Lite utfyllnad är i sin ordning.
+                    // To the next start code. A little padding is in order.
                     let next = left[1..].windows(4).position(|w| w[..3] == [0, 0, 1] && w[3] >= 0xb9);
                     let count = next.map_or(left.len().saturating_sub(4), |n| n) + 1;
                     let was = self.strayed;
@@ -353,13 +354,14 @@ impl PsDemuxer {
     }
 }
 
-/// Vad en startkod betyder: kan den börja en ny bild, är den bildens egen, och är den dess innehåll?
+/// What a start code means: can it start a new picture, is it the picture's own, and is it its
+/// content?
 fn role(codec: Codec, code: u8, next: u8) -> (bool, bool, bool) {
     match codec {
         Codec::Mpeg2Video => (matches!(code, 0x00 | 0xb3 | 0xb8), code == 0, matches!(code, 0x01..=0xaf)),
         Codec::Mpeg4 => (matches!(code, 0x00..=0x2f | 0xb0 | 0xb3 | 0xb5 | 0xb6), code == 0xb6, code == 0xb6),
         Codec::H264 => {
-            // En ny bild börjar med ett eget huvud, eller med den första delen på noll.
+            // A new picture starts with a header of its own, or with the first slice at zero.
             let (kind, slice) = (code & 0x1f, matches!(code & 0x1f, 1 | 5));
             (matches!(kind, 6..=9) || slice && next & 0x80 != 0, slice, slice)
         }
@@ -371,7 +373,7 @@ fn role(codec: Codec, code: u8, next: u8) -> (bool, bool, bool) {
     }
 }
 
-/// Utan tabell får innehållet säga vad det är.
+/// Without a table the content has to say what it is.
 fn sniff(id: u8, data: &[u8]) -> Codec {
     if id < 0xe0 {
         return if matches!(data, [0xff, b, ..] if b & 0xf6 == 0xf0) { Codec::Aac } else { Codec::MpegAudio };
@@ -388,8 +390,8 @@ fn sniff(id: u8, data: &[u8]) -> Codec {
         .unwrap_or(Codec::Mpeg2Video)
 }
 
-/// Huvudet i MPEG-1 (ISO 11172-1, 2.4.3.3): tiden, hur långt före den det ska
-/// avkodas, och var innehållet börjar.
+/// The header in MPEG-1 (ISO 11172-1, 2.4.3.3): the time, how long before it to decode, and where the
+/// content starts.
 fn first_header(d: &[u8]) -> Option<PesHead> {
     let mut at = 6 + d.get(6..)?.iter().take(16).take_while(|&&b| b == 0xff).count();
     if d.get(at)? >> 6 == 1 {
@@ -407,9 +409,8 @@ fn first_header(d: &[u8]) -> Option<PesHead> {
     }
 }
 
-/// DVD:ns okomprimerade ljud. Med mer än 16 bitar ligger två prov från varje
-/// kanal ihop: först det viktigaste av alla, och sedan resten. Ut kommer 16
-/// eller 24 bitar i rad.
+/// Uncompressed DVD audio. With more than 16 bits, two samples from each channel are stored together:
+/// first the most significant part of all, and then the rest. Out come 16 or 24 bits in a row.
 fn samples(d: &[u8], bits: u32, channels: usize) -> Vec<u8> {
     if bits == 16 {
         return d.to_vec();

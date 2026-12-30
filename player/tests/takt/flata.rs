@@ -1,8 +1,8 @@
-//! Avflätningen genom hela spelaren: en sammanflätad ström som säger sig vara hel.
+//! Deinterlacing through the whole player: an interleaved stream that claims to be progressive.
 use super::*;
 use dopeplayer::player::Deinterlace;
 
-/// Hur kammig bilden är: hur mycket varannan rad skiljer sig från de intill.
+/// How combed the picture is: how much every other row differs from those next to it.
 fn combs(picture: &Arc<dopeplayer::video::Picture>) -> f64 {
     let plain = picture.plain();
     let (y, stride) = plain.bytes(0);
@@ -16,7 +16,7 @@ fn combs(picture: &Arc<dopeplayer::video::Picture>) -> f64 {
 
 #[test]
 fn alltid_nar_strommen_sager_fel() {
-    // Fälten är vävda, men kodaren får inte veta det.
+    // The fields are woven, but the encoder is not told.
     let args = ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=50:duration=3", "-vf", "tinterlace=interleave_top,setfield=prog,fps=25",
         "-pix_fmt", "yuv420p", "-c:v", "mpeg2video", "-q:v", "2", "-g", "12", "-f", "mpegts"];
     let film = ffmpeg(&args, &[]);

@@ -1,5 +1,5 @@
-//! Aritmetisk avkodning (ITU-T H.264, 9.3): motorn och de syntaxelement
-//! som inte behöver veta något om grannarna.
+//! Arithmetic decoding (ITU-T H.264, 9.3): the engine and the syntax elements
+//! that do not need to know anything about the neighbors.
 use std::cell::Cell;
 use std::hint::select_unpredictable;
 use std::marker::PhantomData;
@@ -10,22 +10,22 @@ use super::pixel::Coef;
 use super::tables::{CTX_INIT, LAST_8X8, NEXT_LPS, RANGE_LPS, SIG_8X8_FIELD, SIG_8X8_FRAME};
 use super::transform::Spread;
 
-/// Antal tillstånd. De första 460 räcker utan 4:4:4.
+/// Number of states. The first 460 are enough without 4:4:4.
 pub const CONTEXTS: usize = 1024;
 
-/// Tillstånd som `pStateIdx << 1 | valMPS`, och vart de går.
+/// States as `pStateIdx << 1 | valMPS`, and where they go.
 pub struct Moves {
     pub mps: [u8; 128],
     pub lps: [u8; 128],
-    /// Starttillstånd för varje tabell (I och cabac_init_idc 0 till 2)
-    /// och SliceQPY (9.3.1.1).
+    /// Initial states for every table (I and cabac_init_idc 0 to 2)
+    /// and SliceQPY (9.3.1.1).
     pub start: Vec<[u8; CONTEXTS]>,
 }
 
-/// Första tillståndet för varje slag av block (tabell 9-34 och 9-40):
-/// significant_coeff_flag och last_significant_coeff_flag för helbild
-/// och fält, och sist coeff_abs_level_minus1.
-/// Slagen 6 till 9 är Cb i 4:4:4 (DC, AC, 4x4 och 8x8) och 10 till 13 Cr.
+/// The first state for every kind of block (tables 9-34 and 9-40):
+/// significant_coeff_flag and last_significant_coeff_flag for frame
+/// and field, and last coeff_abs_level_minus1.
+/// Kinds 6 to 9 are Cb in 4:4:4 (DC, AC, 4x4 and 8x8) and 10 to 13 Cr.
 pub const SIG_FRAME: [usize; 14] =
     [105, 105 + 15, 105 + 29, 105 + 44, 105 + 47, 402, 484, 484 + 15, 484 + 29, 660, 528, 528 + 15, 528 + 29, 718];
 pub const SIG_FIELD: [usize; 14] =
@@ -35,11 +35,11 @@ pub const LAST_FRAME: [usize; 14] =
 pub const LAST_FIELD: [usize; 14] =
     [338, 338 + 15, 338 + 29, 338 + 44, 338 + 47, 451, 864, 864 + 15, 864 + 29, 699, 908, 908 + 15, 908 + 29, 757];
 pub const LEVEL: [usize; 14] = [227, 227 + 10, 227 + 20, 227 + 30, 227 + 39, 426, 952, 952 + 10, 952 + 20, 708, 982, 982 + 10, 982 + 20, 766];
-/// coded_block_flag. För 8x8-block står den bara i 4:4:4.
+/// coded_block_flag. For 8x8 blocks it is only present in 4:4:4.
 pub const CODED: [usize; 14] = [85, 89, 93, 97, 101, 1012, 460, 464, 468, 1016, 472, 476, 480, 1020];
 
-/// Tillstånden för Cb och Cr börjar på samma värden som lumans (tabell 9-24
-/// till 9-33): var de börjar, hur många de är och vilka de liknar.
+/// The states for Cb and Cr start at the same values as those of luma (tables 9-24
+/// to 9-33): where they start, how many they are and which ones they resemble.
 const ALIKE: [(usize, usize, usize); 25] = [
     (460, 12, 85),
     (472, 12, 85),
@@ -63,7 +63,7 @@ const ALIKE: [(usize, usize, usize); 25] = [
     (908, 44, 338),
     (952, 30, 227),
     (982, 30, 227),
-    // 8x8-blockens flagga, för luma, Cb och Cr, börjar som 4x4-blockens.
+    // The flag of the 8x8 blocks, for luma, Cb and Cr, starts like that of the 4x4 blocks.
     (1012, 4, 93),
     (1016, 4, 93),
     (1020, 4, 93),
@@ -74,10 +74,10 @@ pub static MOVES: LazyLock<Moves> = LazyLock::new(|| {
     for state in 0..64usize {
         for bit in 0..2usize {
             let packed = state << 1 | bit;
-            // transIdxMPS: nästa tillstånd, men 62 är det sista som nås.
+            // transIdxMPS: the next state, but 62 is the last one that is reached.
             let next = if state == 63 { 63 } else { (state + 1).min(62) };
             mps[packed] = (next << 1 | bit) as u8;
-            // I tillstånd 0 byter det vanliga utfallet sida.
+            // In state 0 the most probable outcome switches sides.
             let flipped = if state == 0 { 1 - bit } else { bit };
             lps[packed] = NEXT_LPS[state] << 1 | flipped as u8;
         }
@@ -93,7 +93,7 @@ pub static MOVES: LazyLock<Moves> = LazyLock::new(|| {
             for (to, count, from) in ALIKE {
                 states.copy_within(from..from + count, to);
             }
-            // end_of_slice_flag anpassar sig inte.
+            // end_of_slice_flag does not adapt.
             states[276] = 63 << 1;
             start.push(states);
         }
@@ -101,13 +101,13 @@ pub static MOVES: LazyLock<Moves> = LazyLock::new(|| {
     Moves { mps, lps, start }
 });
 
-/// Det motorn slår upp i varje steg, ett tal per tillstånd. Nederst nästa
-/// tillstånd efter det vanliga utfallet och sedan efter det ovanliga, med
-/// själva biten överst i var sin byte. Överst rangeTabLPS för de fyra delarna
-/// av codIRange, så att skiftet med 0, 8, 16 eller 24 lägger rätt värde där
-/// `Engine::range` har sitt.
+/// What the engine looks up in every step, one number per state. At the bottom the next
+/// state after the most probable outcome and then after the least probable one, with
+/// the bit itself at the top of each byte. At the top rangeTabLPS for the four parts
+/// of codIRange, so that the shift by 0, 8, 16 or 24 puts the right value where
+/// `Engine::range` has its own.
 ///
-/// Biten följer med in i tillståndet, därför står allt två gånger.
+/// The bit is carried along into the state, which is why everything is there twice.
 type Tables = [u64; 256];
 
 static TABLES: Tables = {
@@ -115,9 +115,9 @@ static TABLES: Tables = {
     let mut i = 0;
     while i < 256 {
         let (state, bit) = (i % 128 >> 1, (i & 1) as u8);
-        // I tillstånd 0 byter det vanliga utfallet sida.
+        // In state 0 the most probable outcome switches sides.
         let lps = NEXT_LPS[state] << 1 | if state == 0 { 1 - bit } else { bit } | (1 - bit) << 7;
-        // transIdxMPS: nästa tillstånd, men 62 är det sista som nås.
+        // transIdxMPS: the next state, but 62 is the last one that is reached.
         let mps = (if state >= 62 { state as u8 } else { state as u8 + 1 }) << 1 | bit | bit << 7;
         let mut quarter = 0;
         while quarter < 4 {
@@ -130,12 +130,12 @@ static TABLES: Tables = {
     out
 };
 
-/// Hur skiften görs. Utanför `lanes` är koden byggd för den enklaste
-/// processorn, och där är de dyra på x86.
+/// How the shifts are done. Outside `lanes` the code is built for the simplest
+/// processor, and there they are expensive on x86.
 pub trait Shift: Copy {
-    /// Nollor överst.
+    /// Zeros at the top.
     fn zeros(x: u64) -> u32;
-    /// `x << by`, med `by` under 64.
+    /// `x << by`, with `by` below 64.
     fn left(x: u64, by: u32) -> u64;
 }
 
@@ -154,8 +154,8 @@ impl Shift for Native {
     }
 }
 
-/// LZCNT och SHLX. Finns bara i en `Cabac` från `quick`, som har frågat
-/// processorn.
+/// LZCNT and SHLX. Exists only in a `Cabac` from `quick`, which has asked
+/// the processor.
 #[cfg(target_arch = "x86_64")]
 #[derive(Clone, Copy)]
 pub struct Bmi;
@@ -165,7 +165,7 @@ impl Shift for Bmi {
     #[inline(always)]
     fn zeros(x: u64) -> u32 {
         let out: u64;
-        // SAFETY: bara register, och `quick` har sett att LZCNT finns.
+        // SAFETY: only registers, and `quick` has seen that LZCNT exists.
         unsafe { std::arch::asm!("lzcnt {}, {}", lateout(reg) out, in(reg) x, options(pure, nomem, nostack)) };
         out as u32
     }
@@ -173,33 +173,33 @@ impl Shift for Bmi {
     #[inline(always)]
     fn left(x: u64, by: u32) -> u64 {
         let out: u64;
-        // SAFETY: bara register, och `quick` har sett att BMI2 finns.
+        // SAFETY: only registers, and `quick` has seen that BMI2 exists.
         unsafe { std::arch::asm!("shlx {}, {}, {:r}", lateout(reg) out, in(reg) x, in(reg) by, options(pure, nomem, nostack, preserves_flags)) };
         out
     }
 }
 
-/// Motorn utan tillstånden och datat, så att en slinga kan hålla den i
-/// registren.
+/// The engine without the states and the data, so that a loop can keep it in
+/// the registers.
 ///
-/// `range` är codIRange och `value` codIOffset, båda med sina nio bitar överst
-/// i 64. Under dem i `value` ligger bitar som är hämtade men oanvända. Då kan de
-/// jämföras som de är, och flyttas lika långt efter varje steg.
+/// `range` is codIRange and `value` codIOffset, both with their nine bits at the top
+/// of 64. Below them in `value` are bits that are fetched but unused. They can then be
+/// compared as they are, and moved equally far after every step.
 #[derive(Clone, Copy)]
 struct Engine<S> {
     value: u64,
     range: u64,
-    /// Oanvända bitar i `value`. Under dem kan några till redan stå, men
-    /// bara sådana som hämtas igen.
+    /// Unused bits in `value`. Below them a few more may already be there, but
+    /// only such that are fetched again.
     bits: u32,
     shift: PhantomData<S>,
 }
 
-/// Det som motorn hämtar ur. Behövs bara var fyrtionde bit eller så, och får
-/// ligga kvar i minnet.
+/// What the engine fetches from. Needed only every fortieth bit or so, and may
+/// stay in memory.
 struct Feed<'a> {
     data: &'a [u8],
-    /// Nästa byte att hämta.
+    /// The next byte to fetch.
     pos: usize,
 }
 
@@ -213,13 +213,13 @@ impl Feed<'_> {
     }
 }
 
-/// Så många bitar kan ett steg som mest använda.
+/// How many bits a step can use at most.
 const STEP: u32 = 8;
 
-/// Platsen för den lägsta biten i codIRange.
+/// The position of the lowest bit in codIRange.
 const UNIT: u32 = 64 - 9;
 
-/// De åtta byten från `pos`, när datat tar slut bland dem.
+/// The eight bytes from `pos`, when the data ends among them.
 #[cold]
 #[inline(never)]
 fn tail(data: &[u8], pos: usize) -> u64 {
@@ -231,33 +231,33 @@ fn tail(data: &[u8], pos: usize) -> u64 {
 }
 
 impl<S: Shift> Engine<S> {
-    /// 9.3.1.2: nio bitar till codIOffset.
+    /// 9.3.1.2: nine bits to codIOffset.
     fn new(feed: &mut Feed) -> Self {
         let value = feed.next();
         feed.pos += 7;
         if value >> UNIT >= 510 {
-            // Får inte finnas, och ryms inte under `range`: skivan är trasig.
-            // Då räknas den som slut, så att den döljs.
+            // Must not exist, and does not fit below `range`: the slice is broken.
+            // It then counts as ended, so that it is concealed.
             feed.pos = feed.data.len() + 64;
         }
         Self { value, range: 510 << UNIT, bits: 56 - 9, shift: PhantomData }
     }
 
-    /// Ser till att det finns minst `least` bitar, högst 40.
+    /// Makes sure that there are at least `least` bits, at most 40.
     #[inline(always)]
     fn refill(&mut self, feed: &mut Feed, least: u32) {
         if self.bits >= least {
             return;
         }
         self.value |= feed.next().wrapping_shr(9 + self.bits);
-        // Hela byte, så många som ryms.
+        // Whole bytes, as many as fit.
         let more = (UNIT - self.bits) & !7;
         feed.pos += (more / 8) as usize;
         self.bits += more;
     }
 
-    /// DecodeDecision (9.3.3.2.1), utan hopp på utfallet. `refill` ska ha lovat
-    /// `STEP` bitar.
+    /// DecodeDecision (9.3.3.2.1), without branching on the outcome. `refill` must have promised
+    /// `STEP` bits.
     #[inline(always)]
     fn step(&mut self, tables: &Tables, state: &Cell<u8>) -> bool {
         let entry = tables[usize::from(state.get())];
@@ -284,14 +284,14 @@ impl<S: Shift> Engine<S> {
     fn bypass(&mut self, feed: &mut Feed) -> bool {
         self.refill(feed, STEP);
         self.bits -= 1;
-        // Halva codIRange i stället för dubbla codIOffset, som inte ryms.
+        // Half of codIRange instead of double codIOffset, which does not fit.
         let (rest, less) = self.value.overflowing_sub(self.range >> 1);
         self.value = select_unpredictable(less, self.value, rest) << 1;
         !less
     }
 
-    /// Exp-Golomb av ordning `k` i förbikopplat läge (9.3.2.3). `None`
-    /// om koden är längre än något giltigt värde.
+    /// Exp-Golomb of order `k` in bypass mode (9.3.2.3). `None`
+    /// if the code is longer than any valid value.
     #[inline(never)]
     fn exp_golomb(mut self, feed: &mut Feed, mut k: u32) -> (Self, Option<u32>) {
         let mut value = 0u32;
@@ -373,15 +373,15 @@ impl<S: Shift, C: Coef> Work for Small<'_, '_, '_, S, C> {
     }
 }
 
-/// Hur ett blocks platser svarar mot tillstånd (9.3.3.1.3).
+/// How the positions of a block correspond to states (9.3.3.1.3).
 const EACH: u8 = 0;
-/// Kromats DC: Min(levelListIdx / NumC8x8, 2).
+/// Chroma DC: Min(levelListIdx / NumC8x8, 2).
 const COLOUR: u8 = 1;
-/// 8x8-block, med tabell 9-43.
+/// 8x8 blocks, with table 9-43.
 const LARGE: u8 = 2;
 
 impl<'a> Cabac<'a> {
-    /// Börjar vid byten `start`. `table` är 0 för I-skivor och annars
+    /// Starts at byte `start`. `table` is 0 for I slices and otherwise
     /// cabac_init_idc + 1.
     pub fn new(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Self {
         Self::from(data, start, table, slice_qp)
@@ -390,7 +390,7 @@ impl<'a> Cabac<'a> {
 
 #[cfg(target_arch = "x86_64")]
 impl<'a> Cabac<'a, Bmi> {
-    /// Som `new`, för processorer med AVX2-vägen, som lovar BMI2 och LZCNT.
+    /// Like `new`, for processors with the AVX2 path, which promises BMI2 and LZCNT.
     pub fn quick(data: &'a [u8], start: usize, table: usize, slice_qp: i32) -> Option<Self> {
         Path::chosen().avx2().then(|| Self::from(data, start, table, slice_qp))
     }
@@ -403,18 +403,18 @@ impl<'a, S: Shift> Cabac<'a, S> {
         Self { engine: Engine::new(&mut feed), feed, states }
     }
 
-    /// 9.3.1.2: nio bitar till codIOffset.
+    /// 9.3.1.2: nine bits to codIOffset.
     pub fn restart(&mut self, start: usize) {
         self.feed.pos = start;
         self.engine = Engine::new(&mut self.feed);
     }
 
-    /// Bitar som avkodaren i standarden hade läst hittills.
+    /// Bits that the decoder in the standard would have read so far.
     pub fn consumed(&self) -> usize {
         (self.feed.pos * 8).wrapping_sub(self.engine.bits as usize)
     }
 
-    /// Har vi läst förbi slutet på datat?
+    /// Have we read past the end of the data?
     pub fn overrun(&self) -> bool {
         self.consumed() > self.feed.data.len() * 8
     }
@@ -445,13 +445,13 @@ impl<'a, S: Shift> Cabac<'a, S> {
         false
     }
 
-    /// Efter ett I_PCM-block i `terminate`: var provvärdena börjar.
+    /// After an I_PCM block in `terminate`: where the sample values start.
     pub fn pcm_start(&self) -> usize {
         self.consumed().div_ceil(8)
     }
 
-    /// Unär kod med ett tillstånd för första biten, ett för andra och
-    /// ett för resten, högst `max` ettor.
+    /// Unary code with one state for the first bit, one for the second and
+    /// one for the rest, at most `max` ones.
     fn unary(&mut self, first: usize, second: usize, rest: usize, max: u32) -> u32 {
         if !self.decide(first) {
             return 0;
@@ -465,11 +465,11 @@ impl<'a, S: Shift> Cabac<'a, S> {
         value
     }
 
-    /// mb_type i en I-skiva, eller resten av mb_type för ett
-    /// intrablock i en P- eller B-skiva (tabell 9-36). `first` är
-    /// tillståndet för första biten och `ctx` dem för de övriga:
-    /// luma, kroma, kroma igen och de två bitarna för läget.
-    /// Svaret är mb_type 0 till 25 som i tabell 7-11.
+    /// mb_type in an I slice, or the rest of mb_type for an
+    /// intra block in a P or B slice (table 9-36). `first` is
+    /// the state for the first bit and `ctx` those for the others:
+    /// luma, chroma, chroma again and the two bits for the mode.
+    /// The answer is mb_type 0 to 25 as in table 7-11.
     pub fn mb_type_intra(&mut self, first: usize, ctx: [usize; 5]) -> u32 {
         if !self.decide(first) {
             return 0;
@@ -486,12 +486,12 @@ impl<'a, S: Shift> Cabac<'a, S> {
         1 + mode + 4 * chroma + 12 * luma
     }
 
-    /// mb_type i en I-skiva. `inc` är ctxIdxInc för första biten.
+    /// mb_type in an I slice. `inc` is ctxIdxInc for the first bit.
     pub fn mb_type_i(&mut self, inc: usize) -> u32 {
         self.mb_type_intra(3 + inc, [6, 7, 8, 9, 10])
     }
 
-    /// mb_type i en P-skiva: 0 till 3, och 5 till 30 för intra.
+    /// mb_type in a P slice: 0 to 3, and 5 to 30 for intra.
     pub fn mb_type_p(&mut self) -> u32 {
         if self.decide(14) {
             return 5 + self.mb_type_intra(17, [18, 19, 19, 20, 20]);
@@ -503,8 +503,8 @@ impl<'a, S: Shift> Cabac<'a, S> {
         }
     }
 
-    /// mb_type i en B-skiva: 0 till 22, och 23 till 48 för intra
-    /// (tabell 9-37).
+    /// mb_type in a B slice: 0 to 22, and 23 to 48 for intra
+    /// (table 9-37).
     pub fn mb_type_b(&mut self, inc: usize) -> u32 {
         if !self.decide(27 + inc) {
             return 0;
@@ -525,7 +525,7 @@ impl<'a, S: Shift> Cabac<'a, S> {
         }
     }
 
-    /// sub_mb_type i en P-skiva (tabell 9-38).
+    /// sub_mb_type in a P slice (table 9-38).
     pub fn sub_mb_type_p(&mut self) -> u32 {
         if self.decide(21) {
             0
@@ -536,7 +536,7 @@ impl<'a, S: Shift> Cabac<'a, S> {
         }
     }
 
-    /// sub_mb_type i en B-skiva.
+    /// sub_mb_type in a B slice.
     pub fn sub_mb_type_b(&mut self) -> u32 {
         if !self.decide(36) {
             return 0;
@@ -553,14 +553,14 @@ impl<'a, S: Shift> Cabac<'a, S> {
         7 + (u32::from(self.decide(39)) << 1 | u32::from(self.decide(39)))
     }
 
-    /// ref_idx_l0 eller ref_idx_l1. `None` om värdet är orimligt stort.
+    /// ref_idx_l0 or ref_idx_l1. `None` if the value is unreasonably large.
     pub fn ref_idx(&mut self, inc: usize) -> Option<u32> {
         let value = self.unary(54 + inc, 58, 59, 32);
         (value < 32).then_some(value)
     }
 
-    /// En komponent av mvd_l0 eller mvd_l1 (UEG3 med uCoff 9). `base`
-    /// är 40 för den vågräta och 47 för den lodräta, `inc` 0 till 2.
+    /// A component of mvd_l0 or mvd_l1 (UEG3 with uCoff 9). `base`
+    /// is 40 for the horizontal and 47 for the vertical one, `inc` 0 to 2.
     pub fn mvd(&mut self, base: usize, inc: usize) -> Option<i32> {
         if !self.decide(base + inc) {
             return Some(0);
@@ -580,10 +580,10 @@ impl<'a, S: Shift> Cabac<'a, S> {
         Some(if self.bypass() { -size } else { size })
     }
 
-    /// mb_qp_delta. `inc` är 1 om förra makroblocket ändrade QP.
+    /// mb_qp_delta. `inc` is 1 if the previous macroblock changed QP.
     pub fn mb_qp_delta(&mut self, inc: usize) -> Option<i32> {
         let code = self.unary(60 + inc, 62, 63, 256) as i32;
-        // Tabell 9-3: 1, -1, 2, -2 och så vidare.
+        // Table 9-3: 1, -1, 2, -2 and so on.
         (code < 256).then_some(if code & 1 != 0 { (code + 1) >> 1 } else { -(code >> 1) })
     }
 
@@ -592,8 +592,8 @@ impl<'a, S: Shift> Cabac<'a, S> {
         self.unary(64 + inc, 67, 67, 3)
     }
 
-    /// prev_intra4x4_pred_mode_flag och rem_intra4x4_pred_mode, och
-    /// samma för 8x8. `None` betyder: använd det förutsagda läget.
+    /// prev_intra4x4_pred_mode_flag and rem_intra4x4_pred_mode, and
+    /// the same for 8x8. `None` means: use the predicted mode.
     pub fn intra_pred_mode(&mut self) -> Option<u8> {
         if self.decide(68) {
             return None;
@@ -604,15 +604,15 @@ impl<'a, S: Shift> Cabac<'a, S> {
         Some(mode)
     }
 
-    /// Tecknet och storleken för nivåerna i ett block som har
-    /// koefficienter (7.3.5.3.3). `cat` är ctxBlockCat (0 till 5),
-    /// `count` maxNumCoeff och `field` om makroblocket är ett fält.
-    /// Varje nivå lämnas till `put` med sin plats i listan. Falskt om
-    /// en nivå är orimligt stor.
+    /// The sign and size of the levels in a block that has
+    /// coefficients (7.3.5.3.3). `cat` is ctxBlockCat (0 to 5),
+    /// `count` maxNumCoeff and `field` whether the macroblock is a field.
+    /// Every level is passed to `put` with its position in the list. False if
+    /// a level is unreasonably large.
     #[inline]
     pub fn residual(&mut self, cat: usize, count: usize, field: bool, put: impl FnMut(usize, i32)) -> bool {
-        // Slingan är densamma på alla vägar, men byggd för fler
-        // instruktioner där de finns.
+        // The loop is the same on all paths, but built for more
+        // instructions where they exist.
         let path = Path::chosen();
         match cat {
             3 => path.run(Residual::<S, COLOUR, _> { cabac: self, cat, count, field, put }),
@@ -621,10 +621,10 @@ impl<'a, S: Shift> Cabac<'a, S> {
         }
     }
 
-    /// `residual` för ett 4x4-block, med eller utan DC. Alla sådana block
-    /// går genom samma kod, så att den ligger kvar närmast processorn.
-    /// Svaret har en bit för var plats i listan som har en nivå, eller är
-    /// noll om en nivå är orimligt stor.
+    /// `residual` for a 4x4 block, with or without DC. All such blocks
+    /// go through the same code, so that it stays closest to the processor.
+    /// The answer has a bit for each position in the list that has a level, or is
+    /// zero if a level is unreasonably large.
     pub fn residual_small<C: Coef>(&mut self, cat: usize, field: bool, place: Spread, out: &mut [C; 16]) -> u32 {
         Path::chosen().run(Small { cabac: self, cat, field, place, out })
     }
@@ -639,7 +639,7 @@ impl<'a, S: Shift> Cabac<'a, S> {
         let states = Cell::from_mut(&mut self.states).as_array_of_cells();
         let near = |first: usize| states[first % CONTEXTS..].first_chunk::<16>().unwrap_or(states.first_chunk().unwrap());
         let (sig, last) = (near(sig), near(last));
-        // Vilka platser som har en koefficient, sista platsen först.
+        // Which positions have a coefficient, the last position first.
         let mut found = [0u8; 64];
         let mut total = 0;
         let end = count.clamp(1, if KIND == LARGE { 64 } else { 16 }) - 1;
@@ -664,14 +664,14 @@ impl<'a, S: Shift> Cabac<'a, S> {
             i += 1;
         }
         if i == end {
-            // Den sista platsen har en koefficient om ingen före den var
-            // den sista.
+            // The last position has a coefficient if none before it was
+            // the last.
             found[total % 64] = i as u8;
             total += 1;
         }
-        // Nivåerna kommer bakifrån (9.3.3.1.3). Tillståndet för den första
-        // biten är ett mer än antalet ettor hittills, högst fyra, tills en
-        // större nivå har kommit.
+        // The levels come in reverse order (9.3.3.1.3). The state for the first
+        // bit is one more than the number of ones so far, at most four, until a
+        // larger level has come.
         let level = near(LEVEL[cat]);
         let most = if KIND == COLOUR { 3 } else { 4 };
         let (mut first, mut larger) = (1usize, 0usize);
@@ -724,10 +724,10 @@ mod tests {
         for round in 0..40u64 {
             let mut seed = 0x9e37_79b9_7f4a_7c15 ^ round;
             let (table, qp) = ((round % 4) as usize, (round * 7 % 52) as i32);
-            // Kodaren i 9.3.4 är skriven efter en annan del av standarden.
+            // The encoder in 9.3.4 is written from another part of the standard.
             let mut encoder = Arith::new(table, qp);
             let mut out = Bits::default();
-            // Sneda val, så att tillstånden vandrar åt båda hållen.
+            // Skewed choices, so that the states wander in both directions.
             let mut script = Vec::new();
             for _ in 0..3000 {
                 let r = random(&mut seed);
@@ -756,34 +756,34 @@ mod tests {
                 assert_eq!(got, bit, "omgång {round}, steg {i}");
             }
             assert!(cabac.terminate());
-            // Den sista lästa biten är den avslutande ettan.
+            // The last bit read is the terminating one.
             assert_eq!(cabac.consumed(), out.len(), "omgång {round}");
-            // Och kodaren har räknat bitarna som avkodaren hämtade efter
-            // de nio första.
+            // And the encoder has counted the bits that the decoder fetched after
+            // the first nine.
             assert_eq!(encoder.shifts + 9, out.len(), "omgång {round}");
             assert_eq!(encoder.bins, script.len() + 1);
             assert!(!cabac.overrun());
-            // Överst i varje tillstånd står den senaste biten.
+            // At the top of every state is the latest bit.
             assert_eq!(cabac.states.map(|state| state & 0x7f), encoder.states);
         }
     }
 
     #[test]
     fn starttillstand_efter_formeln() {
-        // ctxIdx 70 i en I-skiva har m = 0 och n = 11: preCtxState 11,
-        // alltså pStateIdx 52 och valMPS 0.
+        // ctxIdx 70 in an I slice has m = 0 and n = 11: preCtxState 11,
+        // thus pStateIdx 52 and valMPS 0.
         let cabac = Cabac::new(&[0; 4], 0, 0, 30);
         assert_eq!(cabac.states[70], 52 << 1);
-        // ctxIdx 0: m = 20, n = -15. Med QP 26: (20 * 26 >> 4) - 15 = 17.
+        // ctxIdx 0: m = 20, n = -15. With QP 26: (20 * 26 >> 4) - 15 = 17.
         assert_eq!(Cabac::new(&[0; 4], 0, 0, 26).states[0], (63 - 17) << 1);
-        // ctxIdx 6: m = -28, n = 127. Med QP 0: 127 blir 126, alltså 62 och 1.
+        // ctxIdx 6: m = -28, n = 127. With QP 0: 127 becomes 126, thus 62 and 1.
         assert_eq!(Cabac::new(&[0; 4], 0, 0, 0).states[6], 62 << 1 | 1);
         assert_eq!(Cabac::new(&[0; 4], 0, 2, 51).states[276], 126);
     }
 
     #[test]
     fn otillaten_start_raknas_som_slut() {
-        // codIOffset 509 går, men inte 510 och 511 (9.3.1.2).
+        // codIOffset 509 works, but not 510 and 511 (9.3.1.2).
         for (first, bad) in [([0xfe, 0xff], false), ([0xff, 0x00], true), ([0xff, 0x80], true)] {
             let mut data = [0; 40];
             data[..2].copy_from_slice(&first);
@@ -799,7 +799,7 @@ mod tests {
             cabac.bypass();
         }
         assert!(cabac.overrun());
-        // Efter slutet kommer nollor, och allt går ändå att läsa.
+        // After the end come zeros, and everything can still be read.
         cabac.mvd(40, 0);
         cabac.mb_qp_delta(0);
         cabac.ref_idx(0);

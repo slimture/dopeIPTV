@@ -1,4 +1,4 @@
-//! Visningen i Windows, med ett eget sammanhang från WGL på programmets fönster.
+//! Display on Windows, with a context of our own from WGL on the program's window.
 use super::dxgi::Wide;
 use super::{Screen, Shared};
 use crate::gl::Renderer;
@@ -19,7 +19,7 @@ struct Format {
     flags: u32,
     kind: u8,
     color_bits: u8,
-    /// Färgernas egna bitar och platser, och det som inte används.
+    /// The colors' own bits and positions, and what is not used.
     parts: [u8; 13],
     depth_bits: u8,
     stencil_bits: u8,
@@ -70,16 +70,16 @@ unsafe extern "system" {
     fn timeEndPeriod(ms: u32) -> u32;
 }
 
-/// Ställer in fönstret för OpenGL, vilket bara går en gång. Görs i fönstrets egen tråd, för
-/// att drivrutiner kan skicka meddelanden till det.
+/// Sets up the window for OpenGL, which can be done only once. Done in the window's own thread, because
+/// drivers can send messages to it.
 ///
 /// # Safety
-/// `window` är noll eller ett levande fönster i den här tråden.
+/// `window` is null or a live window in this thread.
 pub unsafe fn prepare(window: Handle) -> bool {
     if window.is_null() {
         return false;
     }
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         let dc = GetDC(window);
         let done = !dc.is_null() && set(dc);
@@ -89,9 +89,9 @@ pub unsafe fn prepare(window: Handle) -> bool {
 }
 
 unsafe fn set(dc: Handle) -> bool {
-    // Går att rita i ett fönster, med OpenGL och två buffertar.
+    // Can be drawn in a window, with OpenGL and two buffers.
     let wanted = Format { size: 40, version: 1, flags: 0x4 | 0x20 | 0x1, color_bits: 24, ..Format::default() };
-    // SAFETY: `dc` är från `GetDC`.
+    // SAFETY: `dc` is from `GetDC`.
     unsafe {
         GetPixelFormat(dc) != 0 || {
             let format = ChoosePixelFormat(dc, &wanted);
@@ -105,44 +105,44 @@ pub struct Wgl {
     window: Handle,
     dc: Handle,
     current: bool,
-    /// Vårt eget dolda fönster, när inget annat finns kvar i slutet.
+    /// Our own hidden window, when nothing else is left at the end.
     last: Handle,
     size: [i32; 2],
-    /// Visar HDR ovanpå fönstret, när programmet säger att det går.
+    /// Shows HDR on top of the window, when the program says it can.
     wide: Wide,
 }
 
-// SAFETY: allt används i en tråd i taget, och sammanhanget är inte aktivt när det flyttas.
+// SAFETY: everything is used in one thread at a time, and the context is not current when it moves.
 unsafe impl Send for Wgl {}
 
 impl Wgl {
     /// # Safety
-    /// `window` är noll eller ett levande fönster i den här tråden.
+    /// `window` is null or a live window in this thread.
     pub unsafe fn new(window: Handle) -> Result<Self, String> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             if !prepare(window) {
-                return Err("fönstret går inte att använda med OpenGL".into());
+                return Err("the window can't be used with OpenGL".into());
             }
             let dc = GetDC(window);
             let context = wglCreateContext(dc);
             ReleaseDC(window, dc);
             if context.is_null() {
-                return Err("Windows gav inget sammanhang för OpenGL".into());
+                return Err("Windows gave no context for OpenGL".into());
             }
-            // Annars vaknar trådar bara var femtonde millisekund.
+            // Otherwise threads wake only every fifteenth millisecond.
             timeBeginPeriod(1);
             Ok(Self { context, window: null_mut(), dc: null_mut(), current: false, last: null_mut(), size: [0; 2], wide: Wide::default() })
         }
     }
 
     unsafe fn activate(&mut self, window: Handle) -> bool {
-        // SAFETY: fönstret lever tills programmet har fått svar på att det är släppt.
+        // SAFETY: the window lives until the program has been told that it is released.
         unsafe {
             self.dc = GetDC(window);
             self.current = !self.dc.is_null() && wglMakeCurrent(self.dc, self.context) != 0;
             if self.current {
-                // Bytet väntar inte på skärmen: ett dolt fönster hade kunnat få vänta för alltid.
+                // The swap does not wait for the display: a hidden window could have waited forever.
                 let interval = self.address(c"wglSwapIntervalEXT");
                 if !interval.is_null() {
                     std::mem::transmute::<*const c_void, unsafe extern "system" fn(i32) -> i32>(interval)(0);
@@ -155,7 +155,7 @@ impl Wgl {
     }
 
     unsafe fn release(&mut self, window: Handle) {
-        // SAFETY: `dc` togs i samma tråd.
+        // SAFETY: `dc` was taken in the same thread.
         unsafe {
             if self.current {
                 wglMakeCurrent(null_mut(), null_mut());
@@ -171,7 +171,7 @@ impl Wgl {
 impl Screen for Wgl {
     fn window(&mut self, window: usize) {
         self.wide.close(self.current);
-        // SAFETY: det förra lever ännu.
+        // SAFETY: the previous one is still alive.
         unsafe { self.release(self.window) };
         self.window = window as Handle;
         self.wide.window(window);
@@ -197,15 +197,15 @@ impl Screen for Wgl {
     }
 
     fn raise(&self) {
-        // Inte som ljudet: en tung bild på en svag dator får aldrig stå i vägen för det.
-        // SAFETY: gäller bara tråden själv. 2 är THREAD_PRIORITY_HIGHEST.
+        // Not like the audio: a heavy picture on a weak computer must never get in its way.
+        // SAFETY: affects only the thread itself. 2 is THREAD_PRIORITY_HIGHEST.
         unsafe { SetThreadPriority(GetCurrentThread(), 2) };
     }
 
     fn address(&self, name: &CStr) -> *const c_void {
-        // SAFETY: namnet slutar med en nolla, och sammanhanget är aktivt.
+        // SAFETY: the name ends with a zero, and the context is current.
         let found = unsafe { wglGetProcAddress(name.as_ptr()) };
-        // Vissa drivrutiner svarar med små tal i stället för noll. Det äldsta finns bara i biblioteket.
+        // Some drivers answer with small numbers instead of null. The oldest exists only in the library.
         match found as isize {
             -1..=3 => system32("opengl32.dll", name).map_or(null(), |found| found.cast_const()),
             _ => found,
@@ -213,7 +213,7 @@ impl Screen for Wgl {
     }
 
     fn begin(&mut self) -> bool {
-        // SAFETY: som i `activate`.
+        // SAFETY: as in `activate`.
         self.current || !self.window.is_null() && unsafe { self.activate(self.window) }
     }
 
@@ -222,7 +222,7 @@ impl Screen for Wgl {
             return true;
         }
         let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        // SAFETY: fönstret är vårt eget, visas aldrig och släpps i `leave`. -3 är HWND_MESSAGE.
+        // SAFETY: the window is our own, is never shown and is released in `leave`. -3 is HWND_MESSAGE.
         unsafe {
             self.last = CreateWindowExW(0, class.as_ptr(), null(), 0, 0, 0, 1, 1, -3isize as Handle, null_mut(), null_mut(), null());
             prepare(self.last) && self.activate(self.last)
@@ -231,7 +231,7 @@ impl Screen for Wgl {
 
     fn swap(&mut self) -> bool {
         let dc = self.dc;
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         self.wide.swap(|| unsafe { SwapBuffers(dc) != 0 })
     }
 
@@ -239,7 +239,7 @@ impl Screen for Wgl {
 
     fn leave(&mut self) {
         self.wide.close(self.current);
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe {
             if self.last.is_null() {
                 self.release(self.window);
@@ -254,7 +254,7 @@ impl Screen for Wgl {
 
 impl Drop for Wgl {
     fn drop(&mut self) {
-        // SAFETY: skapat i `new`, och inte aktivt efter `leave`.
+        // SAFETY: created in `new`, and not current after `leave`.
         unsafe {
             wglDeleteContext(self.context);
             timeEndPeriod(1);

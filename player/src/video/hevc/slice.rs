@@ -1,9 +1,10 @@
-//! Huvudet på ett skivsegment (ITU-T H.265, 7.3.6).
+//! The header of a slice segment (ITU-T H.265, 7.3.6).
 use super::bits::{Bits, Fault, Res};
 use super::pps::Pps;
 use super::sps::{ShortTermRps, Sps};
 
-/// Flest referenser en bild kan peka ut (tabell A.8 ger högst 16 bilder i minnet).
+/// The most references a picture can point to (table A.8 gives at most 16 pictures in the
+/// memory).
 pub const MAX_REFS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,25 +14,25 @@ pub enum SliceType {
     I,
 }
 
-/// En lång referens så som skivan anger den (7.4.7.1).
+/// A long-term reference as the slice states it (7.4.7.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LongTerm {
     /// PocLsbLt.
     pub poc_lsb: u32,
     /// UsedByCurrPicLt.
     pub used: bool,
-    /// DeltaPocMsbCycleLt, när delta_poc_msb_present_flag är satt.
+    /// DeltaPocMsbCycleLt, when delta_poc_msb_present_flag is set.
     pub msb_cycle: Option<u32>,
 }
 
-/// Vikterna för en plats i en lista (7.4.7.3), färdigräknade.
+/// The weights for a position in a list (7.4.7.3), fully computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Weight {
     pub luma_flag: bool,
     pub chroma_flag: bool,
-    /// LumaWeight och luma_offset.
+    /// LumaWeight and luma_offset.
     pub luma: (i16, i16),
-    /// ChromaWeight och ChromaOffset för Cb och Cr.
+    /// ChromaWeight and ChromaOffset for Cb and Cr.
     pub chroma: [(i16, i16); 2],
 }
 
@@ -52,29 +53,28 @@ pub struct SliceHeader {
     pub pps_id: u8,
     pub dependent_slice_segment: bool,
     pub slice_segment_address: u32,
-    // Allt härifrån till `entry_points` gäller hela skivan: ett beroende
-    // segment har det från skivans första segment.
+    // Everything from here to `entry_points` applies to the whole slice: a dependent segment has
+    // it from the first segment of the slice.
     pub slice_type: SliceType,
     pub pic_output: bool,
     pub colour_plane_id: u8,
     pub pic_order_cnt_lsb: u32,
     pub short_term_ref_pic_set_sps: bool,
     pub short_term_ref_pic_set_idx: u8,
-    /// Uppsättningen som står i huvudet, när den inte tas ur sekvensen.
+    /// The set that is in the header, when it is not taken from the sequence.
     pub short_term_rps: Option<ShortTermRps>,
-    /// Så många bitar tog st_ref_pic_set( ) i huvudet.
+    /// st_ref_pic_set( ) took this many bits in the header.
     pub short_term_ref_pic_set_bits: u32,
     pub num_long_term_sps: u8,
-    /// Först de som pekar in i sekvensens lista, sedan skivans egna.
+    /// First those that point into the sequence's list, then the slice's own.
     pub long_term: Vec<LongTerm>,
     pub temporal_mvp_enabled: bool,
     pub sao_luma: bool,
     pub sao_chroma: bool,
     pub num_ref_idx_active_override: bool,
-    /// num_ref_idx_l0_active_minus1 + 1 och samma för lista 1. Noll för
-    /// en lista som inte används.
+    /// num_ref_idx_l0_active_minus1 + 1 and the same for list 1. Zero for a list that is not used.
     pub num_ref_idx_active: [u8; 2],
-    /// list_entry_l0 och list_entry_l1, när listan ändras.
+    /// list_entry_l0 and list_entry_l1, when the list is modified.
     pub list_entries: [Option<Vec<u8>>; 2],
     pub mvd_l1_zero: bool,
     pub cabac_init: bool,
@@ -95,11 +95,11 @@ pub struct SliceHeader {
     pub loop_filter_across_slices_enabled: bool,
     /// NumPicTotalCurr.
     pub num_pic_total_curr: u8,
-    /// entry_point_offset_minus1 + 1 för varje ingång.
+    /// entry_point_offset_minus1 + 1 for each entry point.
     pub offset_len: u8,
     pub entry_points: Vec<u32>,
-    /// Huvudets längd i bitar, efter NAL-huvudet och utan skyddsbyte,
-    /// och antalet skyddsbyte i det. Skivans data börjar direkt efter.
+    /// The length of the header in bits, after the NAL header and without emulation prevention
+    /// bytes, and the number of such bytes in it. The slice data starts right after.
     pub header_bits: u32,
     pub header_escapes: u32,
 }
@@ -109,14 +109,14 @@ fn ceil_log2(n: u32) -> u32 {
     if n <= 1 { 0 } else { 32 - (n - 1).leading_zeros() }
 }
 
-/// Bilden går att börja avkoda på (IRAP, typ 16 till 23).
+/// Decoding can start at the picture (IRAP, types 16 to 23).
 pub fn irap(nal_unit_type: u8) -> bool {
     (16..=23).contains(&nal_unit_type)
 }
 
 impl SliceHeader {
-    /// slice_pic_parameter_set_id, som behövs för att hitta parametrarna
-    /// som resten av huvudet tolkas med.
+    /// slice_pic_parameter_set_id, needed to find the parameters that the rest of the header is
+    /// parsed with.
     pub fn pps_id(nal: &[u8]) -> Res<u8> {
         let kind = nal.first().ok_or(Fault::End)? >> 1 & 63;
         let mut b = Bits::new(nal.get(2..).ok_or(Fault::End)?);
@@ -127,8 +127,8 @@ impl SliceHeader {
         Ok(b.ue_max(63, "slice_pic_parameter_set_id")? as u8)
     }
 
-    /// Tolkar huvudet i en NAL-enhet med typ under 32. `slice` är huvudet
-    /// för skivan som ett beroende segment fortsätter på.
+    /// Parses the header in a NAL unit with a type below 32. `slice` is the header of the slice
+    /// that a dependent segment continues.
     pub fn parse(nal: &[u8], sps: &Sps, pps: &Pps, slice: Option<&SliceHeader>) -> Res<Self> {
         let (&head, &second) = (nal.first().ok_or(Fault::End)?, nal.get(1).ok_or(Fault::End)?);
         let nal_unit_type = head >> 1 & 63;
@@ -151,7 +151,7 @@ impl SliceHeader {
             }
         }
         let mut h = if dependent_slice_segment {
-            // Utan skivans första segment går resten inte att tolka.
+            // Without the first segment of the slice the rest cannot be parsed.
             let slice = slice.ok_or(Fault::Invalid("dependent_slice_segment_flag"))?;
             SliceHeader { entry_points: Vec::new(), offset_len: 0, ..slice.clone() }
         } else {
@@ -186,7 +186,7 @@ impl SliceHeader {
             let length = b.ue_max(256, "slice_segment_header_extension_length")?;
             b.skip(8 * length)?;
         }
-        // byte_alignment( ): en etta och sedan nollor.
+        // byte_alignment( ): a one and then zeros.
         if !b.flag()? {
             return Err(Fault::Invalid("byte_alignment"));
         }
@@ -200,7 +200,7 @@ impl SliceHeader {
         Ok(h)
     }
 
-    /// Det som står i ett segment som inte är beroende.
+    /// What is in a segment that is not dependent.
     fn independent(b: &mut Bits, nal_unit_type: u8, sps: &Sps, pps: &Pps) -> Res<Self> {
         b.skip(u32::from(pps.num_extra_slice_header_bits))?;
         let slice_type = match b.ue_max(2, "slice_type")? {
@@ -258,7 +258,7 @@ impl SliceHeader {
             header_bits: 0,
             header_escapes: 0,
         };
-        // IDR-bilder har ingen bildordning och inga referenser.
+        // IDR pictures have no picture order and no references.
         if !matches!(nal_unit_type, 19 | 20) {
             h.pic_order_cnt_lsb = b.bits(u32::from(sps.log2_max_poc_lsb))?;
             h.short_term_ref_pic_set_sps = b.flag()?;
@@ -289,7 +289,7 @@ impl SliceHeader {
                     } else {
                         (b.bits(u32::from(sps.log2_max_poc_lsb))?, b.flag()?)
                     };
-                    // (7-52): varje grupp räknar vidare från den förra.
+                    // (7-52): each group counts on from the previous one.
                     if i == 0 || i == from_sps {
                         cycle = 0;
                     }
@@ -316,7 +316,7 @@ impl SliceHeader {
                     h.num_ref_idx_active[1] = 1 + b.ue_max(14, "num_ref_idx_l1_active_minus1")? as u8;
                 }
             }
-            // (7-55): så många bilder får skivan peka på.
+            // (7-55): the slice may point to this many pictures.
             let rps = h.rps(sps);
             let total = rps.used.iter().filter(|&&used| used).count() + h.long_term.iter().filter(|lt| lt.used).count();
             if total == 0 || total > MAX_REFS {
@@ -382,7 +382,7 @@ impl SliceHeader {
         Ok(h)
     }
 
-    /// Den korta referensuppsättning som gäller för bilden.
+    /// The short-term reference picture set that applies to the picture.
     pub fn rps<'a>(&'a self, sps: &'a Sps) -> &'a ShortTermRps {
         const EMPTY: &ShortTermRps = &ShortTermRps { delta_poc: Vec::new(), used: Vec::new(), num_negative: 0, source_delta_pocs: 0 };
         match &self.short_term_rps {
@@ -400,25 +400,25 @@ impl SliceHeader {
         irap(self.nal_unit_type)
     }
 
-    /// RASL-bild: går bara att avkoda om bilderna före dess IRAP-bild finns.
+    /// RASL picture: can only be decoded if the pictures before its IRAP picture exist.
     pub fn rasl(&self) -> bool {
         matches!(self.nal_unit_type, 8 | 9)
     }
 
-    /// RADL-bild: visas före sin IRAP-bild men bygger inte på något äldre.
+    /// RADL picture: shown before its IRAP picture but does not build on anything older.
     pub fn radl(&self) -> bool {
         matches!(self.nal_unit_type, 6 | 7)
     }
 
-    /// Ingen annan bild i samma tidslager bygger på den här (7.4.2.2).
+    /// No other picture in the same temporal layer builds on this one (7.4.2.2).
     pub fn sub_layer_non_reference(&self) -> bool {
         self.nal_unit_type < 16 && self.nal_unit_type % 2 == 0
     }
 }
 
 impl PredWeightTable {
-    /// pred_weight_table( ) (7.3.6.3). Utan bilder från andra lager står
-    /// det flaggor för varje plats i listorna.
+    /// pred_weight_table( ) (7.3.6.3). Without pictures from other layers there are flags for each
+    /// position in the lists.
     fn parse(b: &mut Bits, sps: &Sps, active: [u8; 2]) -> Res<Self> {
         let luma_log2_denom = b.ue_max(7, "luma_log2_weight_denom")? as u8;
         let chroma = sps.chroma_array_type() != 0;
@@ -428,7 +428,7 @@ impl PredWeightTable {
             return Err(Fault::Invalid("delta_chroma_log2_weight_denom"));
         }
         let high = sps.range.high_precision_offsets_enabled;
-        // WpOffsetHalfRangeY och WpOffsetHalfRangeC.
+        // WpOffsetHalfRangeY and WpOffsetHalfRangeC.
         let half = [sps.bit_depth_luma, sps.bit_depth_chroma].map(|depth| 1i32 << if high { depth - 1 } else { 7 });
         let mut table = PredWeightTable { luma_log2_denom, chroma_log2_denom: chroma_log2_denom as u8, lists: [Vec::new(), Vec::new()] };
         let mut flags = 0;

@@ -1,5 +1,5 @@
-//! HEVC i takt: ur TS, MKV och MP4, spolat, och genom nätet som en
-//! sändning i bitar med ett avbrott och med kanalbyten.
+//! HEVC in sync: from TS, MKV and MP4, seeked, and over the network as a live stream in segments with a
+//! discontinuity and with channel changes.
 use super::nat::{alone, channel, net, pieces, server::{Server, respond}};
 use super::{common::fair, check, errors, film, stream, watch};
 use dopeplayer::audio::silent::Silent;
@@ -8,7 +8,7 @@ use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-// Kodaren får få trådar, för att inte störa de andra proven i takt.
+// The encoder gets few threads, so as not to disturb the other sync tests.
 const HEVC: [&str; 6] = ["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=25"];
 
 #[test]
@@ -20,8 +20,8 @@ fn hevc_i_takt_en_gang() {
     std::thread::scope(|scope| {
         for (name, extra) in [
             ("hevc i ts", &HEVC[..]),
-            // Kodaren tar varje bild som ett fält: spelaren flätar ihop dem
-            // två och två och gör sedan en hel bild av varje fält igen.
+            // The encoder takes each picture as a field: the player interleaves them two and two and then makes a
+            // whole frame of each field again.
             ("hevc med fält i ts", &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=25:interlace=tff"]),
             ("hevc utan b-bilder i ts", &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=25:bframes=0"]),
             ("hevc i mkv", &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=25", "-f", "matroska"]),
@@ -50,7 +50,7 @@ fn spolar_med_hevc_en_gang() {
             scope.spawn(move || {
                 let hevc = ["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:keyint=50"];
                 let film = film(12, &[&hevc[..], extra].concat());
-                // Framåt till 8,5 efter två sekunder, sedan bakåt till 9,5 vid 11,5.
+                // Forward to 8.5 after two seconds, then back to 9.5 at 11.5.
                 let (mut forward, mut back) = (false, false);
                 let seen = watch(Source::File(Box::new(Cursor::new(film))), 1.0, |player, time| {
                     if !forward && time.as_millis() > 2500 {
@@ -72,7 +72,7 @@ fn spolar_med_hevc_en_gang() {
 
 #[test]
 fn hls_direkt_med_hevc_och_ett_avbrott() {
-    // Fem sekunder av en sändning, sedan en annan med andra tider.
+    // Five seconds of one broadcast, then another with other times.
     let seconds = ["-force_key_frames", "expr:gte(t,n_forced)"];
     let mut all = pieces(&film(5, &[&HEVC[..], &seconds].concat()));
     let change = all.len();
@@ -94,15 +94,15 @@ fn hls_direkt_med_hevc_och_ett_avbrott() {
         respond(s, "200 OK", "", text.as_bytes())
     });
     let seen = watch(net(&server.url("/tv.m3u8")), 1.0, |_, _| {});
-    // Börjar tre bitar från slutet, alltså vid nummer 1.
+    // Starts three segments from the end, that is at number 1.
     check("hls med hevc och avbrott", &seen, 13, 30.0);
     assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0));
     assert_eq!(seen.stats.shown, 13 * 25);
     alone(&server);
 }
 
-/// Kanalerna börjar mitt i en bildgrupp: det som kommer före första
-/// nyckelbilden visas aldrig, och bilden kommer ändå snabbt.
+/// The channels start in the middle of a group of pictures: what comes before the first key frame is
+/// never shown, and the picture still comes quickly.
 #[test]
 fn kanalbyten_med_hevc() {
     let data = Arc::new(film(16, &HEVC));
@@ -132,7 +132,7 @@ fn kanalbyten_med_hevc() {
     alone(&server);
 }
 
-/// Ger lite i taget, som nätet gör.
+/// Gives a little at a time, as the network does.
 struct Trickle(Cursor<Vec<u8>>);
 
 impl Read for Trickle {
@@ -142,14 +142,14 @@ impl Read for Trickle {
     }
 }
 
-/// En sändning som byter bildformat mitt i, utan avbrott, till och från
-/// HEVC: var avkodare får bara sitt eget, och ingen bild visas trasig.
+/// A broadcast that changes video format midway, without an interruption, to and from HEVC: each
+/// decoder gets only its own, and no picture is shown broken.
 #[test]
 fn byter_till_och_fran_hevc() {
     let h264 = ["-c:v", "libx264", "-preset", "veryfast", "-g", "25"];
     std::thread::scope(|scope| {
-        // Så börjar den nya precis där den gamla slutar, för ffmpeg flyttar
-        // fram den gamla lika många bilder som kodaren vänder på.
+        // This way the new one starts exactly where the old one ends, because ffmpeg moves the old one ahead
+        // by as many pictures as the encoder reorders.
         for (name, first, second, offset) in [
             ("mpeg2 och sedan hevc", &[][..], &HEVC[..], "6.04"),
             ("hevc och sedan mpeg2", &HEVC[..], &[][..], "6.08"),
@@ -166,8 +166,8 @@ fn byter_till_och_fran_hevc() {
                 let stats = &seen.stats;
                 assert_eq!((seen.error.as_ref(), stats.damaged, stats.stalls), (None, 0, 0), "{name}");
                 if offset == "6" {
-                    // Den nyas första bilder har tider som redan är visade. Om
-                    // just blinkningen syns beror på när skärmen frågar.
+                    // The first pictures of the new one have times that are already shown. Whether the flash itself is
+                    // seen depends on when the screen asks.
                     assert!(matches!(seen.flashes.len(), 11 | 12) && stats.shown >= 295 && stats.dropped <= 2, "{name}: {stats:?}");
                 } else {
                     assert_eq!((seen.flashes.len(), stats.shown, stats.dropped), (12, 300, 0), "{name}");

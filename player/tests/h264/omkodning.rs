@@ -1,5 +1,6 @@
-//! En film som görs om på väg till en fil, avkodad på låtsaskortet. Kodaren gör alltid lika
-//! av lika bilder, så filen ska bli byte för byte som när programvaran avkodar.
+//! A film that is transcoded on its way to a file, decoded on the fake GPU. The encoder always gives
+//! equal output from equal pictures, so the file must be byte for byte the same as when the software
+//! decodes.
 use crate::gpu::{cards, drivrutin::{Fail, Setup}};
 use crate::tools::encode;
 use dopeplayer::demux::keys::Keys;
@@ -36,15 +37,15 @@ fn remade(name: &str, film: &[u8], card: Choice) -> (Vec<u8>, Vec<String>) {
 fn kortet_och_programvaran_ger_samma_fil() {
     let film = encode("testsrc2=size=320x180:rate=25", 90, &["-x264-params", "bframes=2:keyint=15:ref=3"]);
     let (right, said) = remade("ratt", &film, Choice::No);
-    assert!(right.len() > 10_000 && !said.iter().any(|n| n.contains("avkodas")), "{said:?}");
-    // Också när kortet försvinner mitt i, eller inte vill från början.
+    assert!(right.len() > 10_000 && !said.iter().any(|n| n.contains("is decoded")), "{said:?}");
+    // Also when the GPU disappears midway, or refuses from the start.
     for (name, fail) in [("hel", None), ("tappas", Some((Fail::Decode, 20))), ("nekar", Some((Fail::Create, 0)))] {
         let cards = cards(LONG, move |_| Setup { fail, ..Setup::default() });
         let (ours, said) = remade(name, &film, cards.choice.clone());
         println!("{name}: {said:?}");
         let on_card = cards.sound(name);
         assert_eq!(on_card >= 90, fail.is_none(), "{name}: {on_card}");
-        assert!(said.iter().any(|n| n.contains(if fail.is_none() { "på grafikkortet" } else { "i programvara" })), "{name}: {said:?}");
+        assert!(said.iter().any(|n| n.contains(if fail.is_none() { "on the GPU" } else { "in software" })), "{name}: {said:?}");
         assert!(ours == right, "{name}: {} mot {}", ours.len(), right.len());
     }
 }

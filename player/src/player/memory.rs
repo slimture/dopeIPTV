@@ -1,19 +1,18 @@
-//! Det en kanal har lärt oss, som en kort text som programmet kan spara till
-//! nästa gång. Aldrig någon adress.
+//! What a channel has taught us, as a short text that the program can save for the next time. Never
+//! an address.
 const MOST_RESERVE: f64 = 10.0;
 const MOST_QUIET: f64 = 60.0;
 const MOST_CALM: f64 = 1e6;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Memory {
-    /// Så många sekunder i reserv behövde den.
+    /// How many seconds of reserve it needed.
     pub reserve: f64,
-    /// Så många bitar per sekund klarade nätet, i HLS och DASH.
+    /// How many bits per second the network managed, in HLS and DASH.
     pub speed: Option<u64>,
-    /// Så många sekunder kan servern vara tyst utan att det är något fel.
+    /// How many seconds the server can be silent without anything being wrong.
     pub quiet: f64,
-    /// Så många sekunder efter sändningen behövde vi ligga, och hur länge det
-    /// sedan har varit lugnt.
+    /// How many seconds behind live we needed to be, and how long it has been calm since then.
     pub behind: f64,
     pub calm: f64,
 }
@@ -32,7 +31,7 @@ impl std::fmt::Display for Memory {
 impl std::str::FromStr for Memory {
     type Err = ();
 
-    /// Okända ord hoppas över, så att en senare version kan säga mer.
+    /// Unknown words are skipped, so that a later version can say more.
     fn from_str(text: &str) -> Result<Self, ()> {
         let mut words = text.split_whitespace();
         if words.next() != Some("v1") {

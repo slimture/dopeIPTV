@@ -1,19 +1,19 @@
-//! Tio band med en oktav mellan, som i appen. Varje band är ett filter som höjer
-//! eller sänker runt sin mitt (Robert Bristow-Johnsons recept för ljudfilter).
+//! Ten bands one octave apart, as in the app. Each band is a filter that raises
+//! or lowers around its center (Robert Bristow-Johnson's recipe for audio filters).
 use super::FADE;
 use crate::audio::mp2::Format;
 use std::f64::consts::{LN_2, TAU};
 
 pub const BANDS: [f64; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16_000.0];
 pub type Bands = [f32; BANDS.len()];
-/// Så brett är varje band, i oktaver.
+/// Each band is this wide, in octaves.
 const WIDTH: f64 = 1.0;
-/// Under en ändring räknas filtren om så här ofta, i prov.
+/// During a change the filters are recomputed this often, in samples.
 const STEP: usize = 4;
-/// Mindre skillnad än så mot det som kom in hörs aldrig, och då vilar filtret.
+/// A smaller difference than this from what came in is never heard, and then the filter rests.
 const REST: f64 = 1e-7;
 
-/// De två senaste proven in och ut. Så går det att ändra filtret mitt i.
+/// The two latest samples in and out. This makes it possible to change the filter midway.
 #[derive(Clone, Copy, Default)]
 struct Past {
     x: [f64; 2],
@@ -22,9 +22,9 @@ struct Past {
 
 struct Band {
     hz: f64,
-    /// Vad det är nu, på väg till det valda.
+    /// What it is now, on its way to the chosen value.
     gain: f64,
-    /// b0, b1, b2, a1 och a2, delade med a0.
+    /// b0, b1, b2, a1 and a2, divided by a0.
     parts: [f64; 5],
     past: Vec<Past>,
     active: bool,
@@ -34,7 +34,7 @@ impl Band {
     fn tune(&mut self, rate: f64) {
         let turn = TAU * self.hz / rate;
         let (sin, cos) = turn.sin_cos();
-        // sinh skriven med exp: den färdiga finns inte i äldre Linux.
+        // sinh written with exp: the ready-made one does not exist in older Linux.
         let wide = (LN_2 / 2.0 * WIDTH * turn / sin).exp();
         let alpha = sin * (wide - 1.0 / wide) / 2.0;
         let level = 10f64.powf(self.gain / 40.0);
@@ -42,7 +42,7 @@ impl Band {
         self.parts = [1.0 + alpha * level, -2.0 * cos, 1.0 - alpha * level, -2.0 * cos, 1.0 - alpha / level].map(|v| v / whole);
     }
 
-    /// Resultatet är hur långt från det som kom in det senaste blev.
+    /// The result is how far from what came in the latest output was.
     fn run(&mut self, pcm: &mut [f64], channels: usize) -> f64 {
         let [b0, b1, b2, a1, a2] = self.parts;
         let mut most = 0.0f64;
@@ -71,7 +71,7 @@ pub struct Equalizer {
 impl Equalizer {
     pub fn new(format: Format, wanted: &Bands) -> Self {
         let rate = f64::from(format.rate);
-        // Band som ljudet inte når upp till finns inte.
+        // Bands that the audio does not reach up to do not exist.
         let bands = BANDS.iter().zip(wanted).filter(|(hz, _)| **hz < rate * 0.499).map(|(&hz, &gain)| {
             let mut band = Band { hz, gain: gain.into(), parts: [0.0; 5], past: vec![Past::default(); format.channels], active: gain != 0.0 };
             band.tune(rate);
@@ -83,12 +83,12 @@ impl Equalizer {
     pub fn run(&mut self, wanted: &Bands, pcm: &mut [f32]) {
         let still = |b: &Band, to: &f32| !b.active && *to == 0.0;
         if self.bands.iter().zip(wanted).all(|(b, to)| still(b, to)) {
-            // Så att ett filter som slås på fortsätter från det som spelades.
+            // So that a filter that is turned on continues from what was played.
             return self.remember(pcm);
         }
         self.work.clear();
         self.work.extend(pcm.iter().map(|&v| f64::from(v)));
-        // Så många decibel per steg att det största språnget tar lika lång tid som ett litet.
+        // As many decibels per step as make the largest jump take the same time as a small one.
         let most = 24.0 * STEP as f64 / (FADE * self.rate);
         for (band, &to) in self.bands.iter_mut().zip(wanted) {
             let to = f64::from(to);
@@ -121,7 +121,7 @@ impl Equalizer {
 }
 
 impl Band {
-    /// Ljudet gick förbi orört.
+    /// The audio passed through untouched.
     fn keep(&mut self, pcm: &[f64], channels: usize) {
         let mut frames = pcm.rchunks_exact(channels);
         let (Some(a), Some(b)) = (frames.next(), frames.next()) else { return };

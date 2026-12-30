@@ -1,4 +1,4 @@
-//! MP4 i takt: hela, spolade, klippta och i bitar, från fil och genom nätet.
+//! MP4 in sync: whole, seeked, cut and in fragments, from a file and over the network.
 use super::nat::{alone, net, server::{Request, Server, file, respond}};
 use super::{common::fair, check, common::{Temp, ffmpeg}, film, stream, watch};
 use dopeplayer::player::{Player, Source};
@@ -21,7 +21,7 @@ fn mp4_i_takt() {
 fn mp4_i_takt_en_gang() {
     std::thread::scope(|scope| {
         let first = ["-movflags", "faststart"];
-        // Den sista kolumnen: rakt fram, som från ett rör.
+        // The last column: straight ahead, as from a pipe.
         for (name, extra, forward) in [
             ("aac, huvudet sist", &["-c:a", "aac"][..], false),
             ("ac3, huvudet sist", &["-c:a", "ac3"], false),
@@ -38,16 +38,16 @@ fn mp4_i_takt_en_gang() {
             });
         }
         scope.spawn(|| {
-            // Utan att kunna hoppa går det inte, och det ska sägas genast.
+            // Without being able to seek it does not work, and that must be said at once.
             let seen = watch(stream(Cursor::new(film(4, &["-f", "mp4"]))), 1.0, |_, _| {});
-            assert!(seen.error.unwrap().contains("ligger sist") && seen.length < Duration::from_secs(1));
+            assert!(seen.error.unwrap().contains("is at the end") && seen.length < Duration::from_secs(1));
         });
         scope.spawn(|| {
             let key = "00112233445566778899aabbccddeeff";
             let locked = ["-encryption_scheme", "cenc-aes-ctr", "-encryption_key", key, "-encryption_kid", key];
             let data = film(4, &[&["-vn", "-c:a", "aac", "-f", "mp4"][..], &locked].concat());
             let seen = watch(whole(&data), 1.0, |_, _| {});
-            assert!(seen.error.unwrap().contains("krypterat") && seen.length < Duration::from_secs(1));
+            assert!(seen.error.unwrap().contains("encrypted") && seen.length < Duration::from_secs(1));
         });
         scope.spawn(|| {
             let seen = watch(whole(&film(4, &["-vn", "-c:a", "aac", "-f", "mp4"])), 1.0, |_, _| {});
@@ -56,8 +56,8 @@ fn mp4_i_takt_en_gang() {
     });
 }
 
-/// Framåt till 8,5 efter två sekunder, sedan bakåt till 9,5 vid 11,5.
-/// `length`: står filens längd i den?
+/// Forward to 8.5 after two seconds, then back to 9.5 at 11.5. `length`: is the length of the file in
+/// it?
 pub fn seeks(length: bool) -> impl FnMut(&Player, Duration) {
     let (mut forward, mut back) = (false, false);
     move |player, time| {
@@ -105,7 +105,7 @@ fn spolar_i_mp4_en_gang() {
     });
 }
 
-/// Klippt mitt mellan två nyckelbilder: det som bara ska avkodas syns inte.
+/// Cut halfway between two key frames: what is only to be decoded is not shown.
 #[test]
 fn klippt_film_borjar_dar_den_ska() {
     fair(klippt_film_borjar_dar_den_ska_en_gang);
@@ -116,7 +116,7 @@ fn klippt_film_borjar_dar_den_ska_en_gang() {
     let cut = Temp::new("klippt-takt.mp4");
     ffmpeg(&["-ss", "2.6", "-i", &source.0, "-c", "copy", "-y", &cut.0, "-t", "0.1", "-f", "null"], &[]);
     let seen = watch(whole(&cut.read()), 1.0, |_, _| {});
-    // Blinkar vid 3, 4, 5, 6 och 7. Från 2,6 till 8 är det 135 bilder.
+    // Flashes at 3, 4, 5, 6 and 7. From 2.6 to 8 it is 135 pictures.
     check("klippt", &seen, 5, 20.0);
     assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged), (135, 0, 0));
     assert!((seen.length.as_secs_f64() - 5.4).abs() < 0.3, "{:?}", seen.length);
@@ -124,7 +124,7 @@ fn klippt_film_borjar_dar_den_ska_en_gang() {
 
 pub type Files = HashMap<String, Vec<u8>>;
 
-/// HLS från ffmpeg, i bitar på en sekund, med en lista över listorna i `/m`.
+/// HLS from ffmpeg, in segments of one second, with a list of the lists in `/m`.
 pub fn hls(name: &str, film: &[u8], extra: &[&str]) -> Files {
     let folder = Temp::unique(name);
     std::fs::create_dir_all(&folder.0).unwrap();
@@ -184,8 +184,8 @@ fn hls_med_fmp4_och_ljudet_for_sig() {
     });
 }
 
-/// En sändning där ljudet ligger för sig, som byter källa mitt i: andra
-/// tider, ett annat huvud och andra kanaler.
+/// A live stream where the sound is separate, which changes source midway: other times, another header
+/// and other channels.
 #[test]
 fn hls_direkt_med_ljudet_for_sig() {
     let part = |seconds, channels, offset| {
@@ -193,7 +193,7 @@ fn hls_direkt_med_ljudet_for_sig() {
         hls(&format!("hls-direkt-{offset}"), &film, &[&APART[..], &FMP4, &["-output_ts_offset", offset]].concat())
     };
     let (first, second) = (part(5, "2", "0"), part(9, "6", "700"));
-    // Vad biten heter i sin lista, och hur lång den är.
+    // What the segment is called in its list, and how long it is.
     let entries = |files: &Files, list: &str| -> Vec<(String, String)> {
         let text = String::from_utf8(files[list].clone()).unwrap();
         let lengths = text.lines().filter_map(|l| l.strip_prefix("#EXTINF:")).map(str::to_owned);
@@ -218,7 +218,7 @@ fn hls_direkt_med_ljudet_for_sig() {
                 lines.push(format!("{new}#EXT-X-MAP:URI=\"{folder}{}\"\n#EXTINF:{length}\n{folder}{name}\n", map(files, &r.path)));
             }
         }
-        // Ljudet kan ha blivit en bit till, på slutet.
+        // The sound can have got one more segment, at the end.
         let last = lines.len();
         let end = (4 + begun.elapsed().as_secs() as usize).min(last);
         let start = end - 4;

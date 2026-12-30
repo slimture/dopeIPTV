@@ -1,4 +1,4 @@
-//! Adresser (RFC 3986). De visas aldrig i sin helhet, se `Display`.
+//! Addresses (RFC 3986). They are never shown in full, see `Display`.
 use super::error::{Error, Kind};
 use std::fmt;
 
@@ -7,16 +7,16 @@ const MAX: usize = 16 << 10;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Url {
     pub https: bool,
-    /// Utan hakparenteser när det är IPv6.
+    /// Without brackets when it is IPv6.
     pub host: String,
     pub port: u16,
-    /// Sökväg och fråga, färdiga att skicka.
+    /// Path and query, ready to send.
     pub target: String,
-    /// Användarnamn och lösenord för Basic, redan kodade.
+    /// User name and password for Basic, already encoded.
     pub auth: Option<String>,
 }
 
-/// Bara protokoll och dator: resten kan vara hemligt.
+/// Only protocol and host: the rest may be secret.
 impl fmt::Display for Url {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}://{}", if self.https { "https" } else { "http" }, self.host_text())
@@ -33,7 +33,7 @@ fn bad(why: &'static str) -> Error {
     Kind::Address(why).into()
 }
 
-/// Protokollet, om texten börjar med ett.
+/// The protocol, if the text starts with one.
 fn scheme(text: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = text.split_once(':')?;
     let ok = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -41,7 +41,7 @@ fn scheme(text: &str) -> Option<(&str, &str)> {
     ok.then_some((scheme, rest))
 }
 
-/// Är det en adress, och inte en fil?
+/// Is it an address, and not a file?
 pub fn is_address(text: &str) -> bool {
     text.contains("://")
 }
@@ -50,15 +50,15 @@ impl Url {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let text = text.trim();
         if text.len() > MAX {
-            return Err(bad("för lång"));
+            return Err(bad("too long"));
         }
-        let (scheme, rest) = scheme(text).ok_or(bad("protokollet saknas"))?;
+        let (scheme, rest) = scheme(text).ok_or(bad("the protocol is missing"))?;
         let https = match scheme.to_ascii_lowercase().as_str() {
             "http" => false,
             "https" => true,
-            _ => return Err(bad("det protokollet går inte")),
+            _ => return Err(bad("that protocol does not work")),
         };
-        let rest = rest.strip_prefix("//").ok_or(bad("datorn saknas"))?;
+        let rest = rest.strip_prefix("//").ok_or(bad("the host is missing"))?;
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, tail) = rest.split_at(end);
         let (user, place) = match authority.rsplit_once('@') {
@@ -67,9 +67,9 @@ impl Url {
         };
         let (host, port) = match place.strip_prefix('[') {
             Some(v6) => {
-                let (host, port) = v6.split_once(']').ok_or(bad("fel i datorns namn"))?;
-                host.parse::<std::net::Ipv6Addr>().map_err(|_| bad("fel i datorns namn"))?;
-                (host, if port.is_empty() { None } else { Some(port.strip_prefix(':').ok_or(bad("fel port"))?) })
+                let (host, port) = v6.split_once(']').ok_or(bad("error in the host name"))?;
+                host.parse::<std::net::Ipv6Addr>().map_err(|_| bad("error in the host name"))?;
+                (host, if port.is_empty() { None } else { Some(port.strip_prefix(':').ok_or(bad("wrong port"))?) })
             }
             None => match place.split_once(':') {
                 Some((host, port)) => (host, Some(port)),
@@ -79,15 +79,15 @@ impl Url {
         let v6 = place.starts_with('[');
         let ok = !host.is_empty() && host.len() <= 253;
         if !ok || !v6 && !host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)) {
-            return Err(bad("fel i datorns namn"));
+            return Err(bad("error in the host name"));
         }
         let port = match port {
             None | Some("") => if https { 443 } else { 80 },
-            // Bara siffror: `parse` tar annars emot ett plustecken.
+            // Only digits: `parse` otherwise accepts a plus sign.
             Some(port) if port.bytes().all(|b| b.is_ascii_digit()) => {
-                port.parse().ok().filter(|p| *p > 0).ok_or(bad("fel port"))?
+                port.parse().ok().filter(|p| *p > 0).ok_or(bad("wrong port"))?
             }
-            Some(_) => return Err(bad("fel port")),
+            Some(_) => return Err(bad("wrong port")),
         };
         let auth = user.filter(|u| !u.is_empty()).map(|user| {
             let mut plain = percent_decode(user);
@@ -102,18 +102,18 @@ impl Url {
         Ok(Self { https, host: host.to_ascii_lowercase(), port, target: encode(&path, query), auth })
     }
 
-    /// En adress som står i ett svar från den här, hel eller relativ.
+    /// An address found in a response from this one, complete or relative.
     pub fn join(&self, reference: &str) -> Result<Self, Error> {
         let reference = reference.trim();
         if reference.len() > MAX {
-            return Err(bad("för lång"));
+            return Err(bad("too long"));
         }
         if let Some((name, rest)) = scheme(reference) {
-            // `http:fil` är en gammal form som ingen använder.
+            // `http:file` is an old form that nobody uses.
             return if rest.starts_with("//") || !name.to_ascii_lowercase().starts_with("http") {
                 Self::parse(reference)
             } else {
-                Err(bad("datorn saknas"))
+                Err(bad("the host is missing"))
             };
         }
         if reference.starts_with("//") {
@@ -131,7 +131,7 @@ impl Url {
             encode(&remove_dots(&format!("{folder}{path}")), query)
         };
         if target.len() > 3 * MAX {
-            return Err(bad("för lång"));
+            return Err(bad("too long"));
         }
         Ok(Self { target, ..self.clone() })
     }
@@ -140,13 +140,13 @@ impl Url {
         (self.https, &self.host, self.port) == (other.https, &other.host, other.port)
     }
 
-    /// Får inloggningen hit skickas till `other`? Bara samma dator och port, eller
-    /// samma dator när en vanlig adress har blivit krypterad.
+    /// May the login for this one be sent to `other`? Only the same host and port, or the same host when
+    /// an ordinary address has become encrypted.
     pub(super) fn trusts(&self, other: &Self) -> bool {
         self.same_place(other) || self.host == other.host && (self.https, self.port, other.https, other.port) == (false, 80, true, 443)
     }
 
-    /// Namnet och lösenordet.
+    /// The name and the password.
     pub(super) fn user(&self) -> Option<(String, String)> {
         let plain = String::from_utf8_lossy(&decode(self.auth.as_ref()?)?).into_owned();
         plain.split_once(':').map(|(name, password)| (name.to_owned(), password.to_owned()))
@@ -156,12 +156,12 @@ impl Url {
         if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() }
     }
 
-    /// Som i CONNECT, där porten alltid står med.
+    /// As in CONNECT, where the port is always included.
     pub(super) fn with_port(&self) -> String {
         format!("{}:{}", self.host_text(), self.port)
     }
 
-    /// Som i raden Host.
+    /// As in the Host line.
     pub(super) fn host_line(&self) -> String {
         let usual = if self.https { 443 } else { 80 };
         if self.port == usual { self.host_text() } else { format!("{}:{}", self.host_text(), self.port) }
@@ -175,7 +175,7 @@ fn split_query(text: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// Tar bort `.` och `..` (RFC 3986, 5.2.4).
+/// Removes `.` and `..` (RFC 3986, 5.2.4).
 fn remove_dots(path: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let mut parts = path.strip_prefix('/').unwrap_or(path).split('/').peekable();
@@ -196,8 +196,8 @@ fn remove_dots(path: &str) -> String {
     format!("/{}", out.join("/"))
 }
 
-/// Tecken som inte får finnas i en begäran skrivs om. Radbrytningar kan
-/// därför aldrig smyga in nya rader i den.
+/// Characters that are not allowed in a request are rewritten. Line breaks can therefore never
+/// smuggle new lines into it.
 fn encode(path: &str, query: Option<&str>) -> String {
     let mut out = String::with_capacity(path.len() + query.map_or(0, |q| q.len() + 1));
     let mut add = |text: &str| {
@@ -217,7 +217,7 @@ fn encode(path: &str, query: Option<&str>) -> String {
     out
 }
 
-/// Base64, även med tecknen som används i adresser. Utfyllnaden sist behövs inte.
+/// Base64, also with the characters used in addresses. The padding at the end is not needed.
 pub fn decode(text: &str) -> Option<Vec<u8>> {
     let (mut out, mut sum, mut bits) = (Vec::new(), 0u32, 0);
     for b in text.trim_end_matches('=').bytes() {
@@ -320,7 +320,7 @@ mod tests {
         let url = Url::parse(secret).unwrap();
         assert_eq!(url.to_string(), "https://exempel.test");
         assert_eq!(format!("{url:?}"), "https://exempel.test");
-        // Ett oläst snedstreck i lösenordet gör att fel del ser ut som datorn.
+        // An unread slash in the password makes the wrong part look like the host.
         for wrong in ["http://anvandare:hem/lis@exempel.test/", "http://hemlis hemlis/", "htp://a:hemlis@b/hemlis"] {
             let error = Url::parse(wrong).unwrap_err();
             let shown = format!("{error} {error:?}");

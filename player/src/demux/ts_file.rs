@@ -1,56 +1,58 @@
-//! MPEG-TS, programström, FLV och ASF i en fil, där det går att läsa var som helst. De har varken
-//! längd eller register att lita på, så båda letas fram genom tiderna i strömmen.
+//! MPEG-TS, program stream, FLV and ASF in a file that can be read anywhere. They have neither a
+//! length nor an index to trust, so both are found through the times in the stream.
 use super::leaps::{Flow, Kind, Parts, Placed};
 use super::ts::TsDemuxer;
 use super::{Codec, Demuxer, Packet, Track};
 use std::collections::VecDeque;
 
-/// Tiden räknas i 90 kHz och slår runt här.
+/// The time is counted in 90 kHz and wraps around here.
 pub(super) const WRAP: u64 = 1 << 33;
 pub(super) const SECOND: u64 = 90_000;
-/// Så långt före den första tiden får något ligga, och räknas då som noll.
+/// Something may be this far before the first time, and then counts as zero.
 pub(super) const SLACK: u64 = 30 * SECOND;
-/// Så mycket läses som mest innan den första tiden bestäms.
+/// At most this much is read before the first time is decided.
 const START: u64 = 1 << 20;
-/// Så mycket film ska vara läst innan slutet letas upp, för bilden går först.
+/// This much film must have been read before the end is looked up, because the picture goes first.
 const AHEAD: u64 = 3 * SECOND;
-/// Så mycket av slutet läses, och som mest om inget hittas där.
+/// This much of the end is read, and at most if nothing is found there.
 const TAIL: u64 = 256 << 10;
 const MOST_TAIL: u64 = 8 << 20;
-/// Så här långt före målet siktar vi, för att få med en nyckelbild.
+/// We aim this far before the target, to include a key frame.
 const BEFORE: u64 = 2 * SECOND;
-/// Landar vi högst så här långt före läser vi hellre fram än hoppar igen.
+/// If we land at most this far before, we would rather read forward than jump again.
 const NEAR: u64 = 10 * SECOND;
-/// Mindre än så är det ingen idé att dela.
+/// Below this size there is no point in splitting.
 const SMALL: u64 = 512 << 10;
-/// Så många hopp får en sökning ta. Sedan duger det närmaste.
+/// A search may take this many jumps. After that the closest will do.
 const MOST_JUMPS: u32 = 16;
-/// Så mycket läses på jakt efter en enda tid.
+/// This much is read in the hunt for a single time.
 const BLIND: u64 = 4 << 20;
 const MOST_HELD: usize = 64 << 20;
 const MOST_KNOWN: usize = 256;
 
-/// Bytes i sekunden: utanför det här stämmer inte tiderna, och då går det inte att spola.
+/// Bytes per second: outside this the times are not right, and then seeking is not possible.
 const RATES: std::ops::Range<f64> = 500.0..100e6;
 
-/// Skiljer sig takten till slutet så här mycket från den som är läst kan klockan ha hoppat.
+/// If the pace up to the end differs this much from the one that has been read, the clock may have
+/// jumped.
 const UNEVEN: f64 = 1.6;
-/// Och räcker klockan över ett halvt varv ska den gå så här mycket för långsamt.
+/// And if the clock covers more than half a turn it must run this much too slowly.
 const ABSURD: f64 = 4.0;
-/// Mindre fel än så är inget att leta efter.
+/// An error smaller than this is not worth searching for.
 const WORTH: i64 = 5 * SECOND as i64;
-/// Går klockan så här mycket bakåt mellan två platser har den börjat om. Spåren kan ligga
-/// upp till en sekund isär ändå.
+/// If the clock goes back this much between two positions it has started over. The tracks can be up
+/// to one second apart anyway.
 const LATE: i64 = 2 * SECOND as i64;
-/// Är hoppet inringat hit läses allt däremellan, i små bitar så att platsen blir exakt.
+/// When the jump is narrowed down to this, everything in between is read, in small pieces so that the
+/// position is exact.
 const SCAN: u64 = 1 << 20;
 const FINE: usize = 8 << 10;
-/// Så långt efter det inringade läses det, för att nästa klocka ska synas.
+/// Reading goes on this far after the narrowed-down range, so that the next clock shows.
 const AFTER: u64 = 512 << 10;
-/// Så många platser får letandet efter hopp prova.
+/// The search for jumps may try this many positions.
 const MOST_PROBES: u32 = 40;
 
-/// Ett paket nära slutet. Ordnas efter tiden, eller klockan tills den är räknad.
+/// A packet near the end. Ordered by the time, or the clock until that has been computed.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Seen {
     time: u64,
@@ -58,10 +60,10 @@ struct Seen {
     size: usize,
 }
 
-/// En plats i filen och tiden där.
+/// A position in the file and the time there.
 type Point = (u64, i64);
 
-/// En plats där tiden har lästs. Den räknas om när ett hopp hittas.
+/// A position where the time has been read. It is recomputed when a jump is found.
 #[derive(Clone, Copy)]
 struct Known {
     at: u64,
@@ -69,38 +71,38 @@ struct Known {
     time: u64,
 }
 
-/// Filens sista tid enligt klockan, och hur långt det sista paketet räcker.
+/// The last time of the file according to the clock, and how far the last packet extends.
 #[derive(Clone, Copy)]
 struct End {
-    /// Så lång var filen då. Den kan ha vuxit förbi ett hopp sedan dess.
+    /// This is how long the file was then. It can have grown past a jump since.
     at: u64,
     pts: u64,
     more: u64,
 }
 
 enum Mode {
-    /// Väntar på den första tiden.
+    /// Waiting for the first time.
     Start,
     Play,
-    /// Letar efter den sista tiden, från så långt före slutet.
+    /// Searching for the last time, from this far before the end.
     Tail { from: u64, last: Vec<(Seen, usize)> },
-    /// Var är vi, när vi har hoppat hit?
+    /// Where are we, now that we have jumped here?
     Look { goal: u64 },
-    /// Samlar från den senaste nyckelbilden tills målet är passerat.
+    /// Collects from the latest key frame until the target has been passed.
     Collect { goal: u64, back: u64, key: Option<u64> },
-    /// Letar efter ett hopp mellan två platser. Vad är klockan mitt emellan?
+    /// Searching for a jump between two positions. What is the clock halfway?
     Probe { low: Point, high: Point },
-    /// Läser allt mellan dem.
+    /// Reads everything between them.
     Scan { low: Point, high: Point, count: usize },
 }
 
-/// En ström som kan läsas från vilken plats som helst.
+/// A stream that can be read from any position.
 pub trait Unindexed: Demuxer {
-    /// Kan klockan börja om eller hoppa mitt i filen?
+    /// Can the clock start over or jump in the middle of the file?
     const LEAPS: bool = false;
-    /// En till som redan känner till spåren, för att läsa på en annan plats.
+    /// One more that already knows the tracks, for reading at another position.
     fn fork(&self) -> Self;
-    /// Nästa byte ligger här i filen.
+    /// The next byte is here in the file.
     fn at(&mut self, _offset: u64) {}
 }
 
@@ -114,57 +116,57 @@ impl Unindexed for TsDemuxer {
 
 pub struct TsFile<D = TsDemuxer> {
     inner: D,
-    /// Det som spelas, medan slutet undersöks.
+    /// What is being played, while the end is examined.
     paused: Option<(D, u64, Flow)>,
     length: u64,
     mode: Mode,
-    /// Var nästa byte ligger, och var vi hoppade in.
+    /// Where the next byte is, and where we jumped in.
     offset: u64,
     landed: u64,
     jump: Option<u64>,
     parts: Parts,
     flow: Flow,
     duration: Option<u64>,
-    /// Tills hoppen är hittade är längden räknad ur storleken.
+    /// Until the jumps have been found the length is computed from the size.
     guessed: bool,
     end: Option<End>,
-    /// Allt fram hit är läst i ett svep från början, och så långt räckte det.
+    /// Everything up to here has been read in one go from the start, and it reached this far.
     read: Point,
     straight: bool,
-    /// Där den första tiden syntes. Därifrån räknas takten.
+    /// Where the first time was seen. The pace is computed from there.
     first: Option<Point>,
-    /// Någon har fått det som är läst.
+    /// Someone has got what has been read.
     taken: bool,
-    /// Hoppen är letade efter, och dit ska vi när de är hittade.
+    /// The jumps have been searched for, and where to go when they have been found.
     searched: bool,
-    /// Den här spolningen har redan letat, för att en tid inte gick ihop.
+    /// This seek has already searched, because a time did not add up.
     doubted: bool,
     probes: u32,
     after: Option<u64>,
-    /// Platser som lästes under letandet.
+    /// Positions read during the search.
     strays: Vec<(u64, u64)>,
-    /// Den senaste tiden för bild och ljud som har lämnats ut.
+    /// The latest time for picture and audio that has been handed out.
     latest: u64,
-    /// Slutet är undersökt, även om inget hittades.
+    /// The end has been examined, even if nothing was found.
     ended: bool,
-    /// Platser i filen med känd tid, i ordning.
+    /// Positions in the file with a known time, in order.
     known: Vec<Known>,
     jumps: u32,
     held: VecDeque<Packet>,
-    /// Det som samlas, med sin plats i filmen.
+    /// What is being collected, with its place in the film.
     kept: VecDeque<Placed>,
     held_bytes: usize,
     out: VecDeque<Packet>,
 }
 
-/// Går det att börja avkoda här? Standarderna låter också en bild utan att vara
-/// en IDR börja, och då står parametrarna framför den.
+/// Can decoding start here? The standards also let a picture that is not an IDR be a start, and then
+/// the parameter sets are in front of it.
 pub(crate) fn is_key(codec: Codec, packet: &Packet) -> bool {
     let mut units = packet.data.windows(5).filter(|w| w[..3] == [0, 0, 1]);
     match codec {
-        // Läsaren har redan sett efter sekvenshuvudet.
+        // The reader has already checked for the sequence header.
         Codec::Av1 | Codec::MsMpeg4(_) | Codec::Wmv(_) | Codec::Wmv3 => packet.keyframe,
-        // I TS utan huvudet före varje bild, och då räknas det.
+        // In TS without the header before each picture, and then that counts.
         Codec::Vc1 => packet.keyframe || units.any(|w| w[3] == 0x0f),
         Codec::Mpeg2Video => units.any(|w| w[3] == 0xb3),
         Codec::H264 => units.any(|w| matches!(w[3] & 0x1f, 5 | 7)),
@@ -179,7 +181,7 @@ fn is_sound(codec: Codec) -> bool {
 }
 
 impl TsFile {
-    /// `length` är filens längd i bytes.
+    /// `length` is the length of the file in bytes.
     pub fn new(length: u64) -> Self {
         Self::with(TsDemuxer::new(), length)
     }
@@ -224,13 +226,13 @@ impl<D: Unindexed> TsFile<D> {
         self.inner.tracks().iter().find(|t| t.id == packet.track).map_or(Codec::Unknown(0), |t| t.codec)
     }
 
-    /// Spåren vars tider räknas: bilden, eller ljudet när det inte finns någon.
+    /// The tracks whose times count: the picture, or the audio when there is none.
     fn counts(&self, packet: &Packet) -> bool {
         let codec = self.codec(packet);
         codec.is_video() || is_sound(codec) && !self.inner.tracks().iter().any(|t| t.codec.is_video())
     }
 
-    /// Spåren som säger hur lång filen är: bild och ljud, för vilket som helst kan ta slut sist.
+    /// The tracks that say how long the file is: picture and audio, because either can end last.
     fn lasts(&self, packet: &Packet) -> bool {
         let codec = self.codec(packet);
         codec.is_video() || is_sound(codec)
@@ -245,7 +247,7 @@ impl<D: Unindexed> TsFile<D> {
         if first.is_some_and(|t| t.id == packet.track) { Kind::Lead } else { Kind::Other }
     }
 
-    /// Tiden från filens början, för något som lästes vid `offset`.
+    /// The time from the start of the file, for something read at `offset`.
     fn time(&self, offset: u64, pts: u64) -> u64 {
         self.parts.time(self.parts.find(offset, pts), pts).max(0) as u64
     }
@@ -259,7 +261,7 @@ impl<D: Unindexed> TsFile<D> {
         self.out.push_back(packet);
     }
 
-    /// Låter paketet gå genom klockorna. Hittas ett hopp räknas allt om.
+    /// Lets the packet go through the clocks. If a jump is found everything is recomputed.
     fn place(&mut self, packet: Packet, from: u64) {
         let (kind, size) = (self.kind(&packet), packet.data.len() as u64);
         let count = self.parts.last();
@@ -270,7 +272,7 @@ impl<D: Unindexed> TsFile<D> {
         }
     }
 
-    /// Ett hopp är hittat.
+    /// A jump has been found.
     fn leapt(&mut self) {
         for known in &mut self.known {
             let part = self.parts.find(known.at, known.pts);
@@ -288,11 +290,11 @@ impl<D: Unindexed> TsFile<D> {
         self.measure();
     }
 
-    /// Sant när tiden motsäger en som redan är känd.
+    /// True when the time contradicts one that is already known.
     fn note(&mut self, offset: u64, pts: u64) -> bool {
         let time = self.time(offset, pts);
         let at = self.known.partition_point(|k| k.at < offset);
-        // Tiderna ska växa med platsen, annars hjälper de inte.
+        // The times must grow with the position, otherwise they do not help.
         let fits = at.checked_sub(1).is_none_or(|b| self.known[b].time < time) && self.known.get(at).is_none_or(|k| k.at > offset && k.time > time);
         if fits && self.known.len() < MOST_KNOWN {
             self.known.insert(at, Known { at: offset, pts, time });
@@ -312,9 +314,9 @@ impl<D: Unindexed> TsFile<D> {
         self.held_bytes = 0;
     }
 
-    /// Tar hand om det som läsaren har fått ut, sedan `from`. `end` är filens slut.
+    /// Takes care of what the reader has got out, since `from`. `end` is the end of the file.
     fn sort(&mut self, from: u64, end: bool) {
-        // Efter ett hopp hör det som ligger kvar till en annan plats.
+        // After a jump, what is left belongs to another position.
         while self.jump.is_none() && let Some(packet) = self.inner.next_packet() {
             self.one(packet, from);
         }
@@ -328,12 +330,12 @@ impl<D: Unindexed> TsFile<D> {
             Mode::Start if end || self.offset >= START => self.settle(),
             Mode::Tail { .. } if end || self.offset >= self.length => self.tail_done(),
             Mode::Look { goal } if end || self.offset - self.landed > BLIND => {
-                // Inga tider här: ta det närmaste före som är känt.
+                // No times here: take the closest one before that is known.
                 let goal = *goal;
                 self.aim(goal, Some(self.landed));
             }
             Mode::Collect { .. } if end => self.collected(),
-            // Ingen tid här heller: då får allt däremellan läsas, om det inte är för mycket.
+            // No time here either: then everything in between has to be read, if it is not too much.
             Mode::Probe { low, high } if end || self.offset - self.landed > BLIND => {
                 let (low, high) = (*low, *high);
                 self.probed(low, high, None);
@@ -350,7 +352,7 @@ impl<D: Unindexed> TsFile<D> {
         }
     }
 
-    /// Mer kommer inte, så det som väntar på besked får det nu.
+    /// Nothing more is coming, so what is waiting for a decision gets it now.
     fn settle_flow(&mut self) {
         let count = self.parts.last();
         self.flow.settle(&mut self.parts);
@@ -360,7 +362,7 @@ impl<D: Unindexed> TsFile<D> {
         self.placed();
     }
 
-    /// Tar hand om det som har fått sin plats.
+    /// Takes care of what has got its place.
     fn placed(&mut self) {
         while self.jump.is_none() && let Some(placed) = self.flow.next() {
             match &mut self.mode {
@@ -394,7 +396,7 @@ impl<D: Unindexed> TsFile<D> {
                 let count = self.parts.last();
                 let time = packet.pts.filter(|_| counts).map(|pts| self.time(from, pts));
                 self.place(packet, from);
-                // Fanns det ett hopp på vägen kan målet ligga mycket längre fram.
+                // If there was a jump on the way the target can be much further on.
                 if let Mode::Collect { goal, .. } = self.mode && self.parts.last() != count
                     && self.jumps < MOST_JUMPS && self.flow.front().is_some_and(|front| goal as i64 - front > NEAR as i64)
                 {
@@ -443,11 +445,11 @@ impl<D: Unindexed> TsFile<D> {
         }
     }
 
-    /// Den första tiden i filen blir noll.
+    /// The first time in the file becomes zero.
     fn settle(&mut self) {
         let first = |sure: bool| self.held.iter().filter(|p| !sure || self.counts(p) || is_sound(self.codec(p))).find_map(|p| p.pts);
         if let Some(first) = first(true).or(first(false)) {
-            // Den minsta av spårens första, som kan ligga på var sin sida om noll.
+            // The smallest of the tracks' first ones, which can be on either side of zero.
             let mut seen: Vec<u32> = Vec::new();
             let mut least = 0;
             for packet in self.held.iter().filter(|p| p.pts.is_some()) {
@@ -472,7 +474,7 @@ impl<D: Unindexed> TsFile<D> {
         self.placed();
     }
 
-    /// Lägger undan det som spelas, för att läsa någon annanstans.
+    /// Puts aside what is being played, to read somewhere else.
     fn pause(&mut self) {
         if self.paused.is_none() {
             let fork = self.inner.fork();
@@ -487,7 +489,7 @@ impl<D: Unindexed> TsFile<D> {
         (self.inner, self.flow) = (inner, flow);
         (self.offset, self.jump) = (offset, None);
         self.placed();
-        // Det som redan var läst hämtas nu, för nästa bit kan börja med nya spår.
+        // What had already been read is fetched now, because the next piece can start with new tracks.
         while let Some(packet) = self.inner.next_packet() {
             self.one(packet, offset);
         }
@@ -526,41 +528,41 @@ impl<D: Unindexed> TsFile<D> {
         self.resume();
     }
 
-    /// Hit räcker filen, när det här är det sista i den.
+    /// The file extends to here, when this is the last in it.
     fn end_of(&self, last: Vec<(Seen, usize)>) -> Option<End> {
-        // Bara det som följer den sista klockan säger något om slutet.
+        // Only what follows the last clock says anything about the end.
         let part = last.iter().map(|l| l.1).max()?;
         let time = |seen: &Seen| self.parts.time(part, seen.time).max(0) as u64;
         let mut times: Vec<Seen> = last.into_iter().filter(|l| l.1 == part).map(|l| l.0).collect();
         times.sort_unstable_by_key(|s| Seen { time: time(s), ..*s });
-        // En enstaka tokig tid får inte bestämma.
+        // A single crazy time must not decide.
         let middle = times.get(times.len() / 2).map_or(0, time);
         times.retain(|t| time(t) <= middle + SLACK);
         let last = times.last()?;
-        // Det sista paketet räcker så långt som det var till det från det förra i spåret.
+        // The last packet extends as far as it was to it from the previous one in the track.
         let before = times.iter().rev().skip(1).find(|t| t.track == last.track);
         let step = before.map_or(0, |b| (time(last) - time(b)).min(SECOND));
-        // Men ljudets sista paket är ofta inte fullt.
+        // But the last packet of the audio is often not full.
         let sound = self.inner.tracks().iter().any(|t| t.id == last.track && is_sound(t.codec));
         let part = before.filter(|b| sound && b.size > last.size).map_or(step, |b| step * last.size as u64 / b.size as u64);
         Some(End { at: self.length, pts: last.time, more: part })
     }
 
-    /// Filens sista tid från början, enligt klockan som gällde där.
+    /// The last time of the file from the start, according to the clock that applied there.
     fn last(&self, end: End) -> i64 {
         let part = self.parts.find(end.at, end.pts);
         let part = if self.parts.lags(part, end.at, end.pts) { part - 1 } else { part };
         self.parts.time(part, end.pts) + end.more as i64
     }
 
-    /// Bytes per 90 000-dels sekund i det som är läst från början.
+    /// Bytes per 90,000th of a second in what has been read from the start.
     fn pace(&self) -> Option<f64> {
         let first = self.first.filter(|f| self.read.1 - f.1 >= SECOND as i64).unwrap_or((0, 0));
         let (size, time) = (self.read.0.saturating_sub(first.0), self.read.1 - first.1);
         (size > 0 && time >= SECOND as i64).then(|| size as f64 / time as f64)
     }
 
-    /// Platser med känd tid, i ordning, och slutet sist.
+    /// Positions with a known time, in order, and the end last.
     fn points(&self, pace: f64) -> Vec<Point> {
         let Some(end) = self.end else { return Vec::new() };
         let mut all = vec![self.read, (self.length, self.last(end))];
@@ -573,21 +575,22 @@ impl<D: Unindexed> TsFile<D> {
             all.push((part.early, part.start - ((part.at - part.early) as f64 / pace) as i64));
             all.push((part.at, part.start));
         }
-        // Allt före det som är läst är redan klart.
+        // Everything before what has been read is already settled.
         all.retain(|p| p.0 >= self.read.0);
         all.sort_by_key(|p| p.0);
         all.dedup_by_key(|p| p.0);
         all
     }
 
-    /// Så långt är det mellan två platser enligt klockan. Minus när den har börjat om.
+    /// This is how far it is between two positions according to the clock. Negative when it has started
+    /// over.
     fn apart(&self, low: Point, high: Point, pace: f64) -> i64 {
         let time = high.1 - low.1;
         let slow = ((high.0 - low.0) as f64) < time as f64 * pace / ABSURD;
         if time > WRAP as i64 / 2 && slow { time - WRAP as i64 } else { time }
     }
 
-    /// Räknar ut längden ur slutets tid, eller ur storleken där klockan inte går ihop.
+    /// Computes the length from the time of the end, or from the size where the clock does not add up.
     fn measure(&mut self) {
         let Some(end) = self.end else { return };
         self.guessed = false;
@@ -606,20 +609,20 @@ impl<D: Unindexed> TsFile<D> {
         self.set_duration(self.last(end).max(0) as u64);
     }
 
-    /// Den sträcka som stämmer sämst med takten, om det kan vara ett hopp i den.
+    /// The stretch that agrees worst with the pace, if there can be a jump in it.
     fn worst(&self) -> Option<(Point, Point)> {
         let pace = self.pace()?;
         let points = self.points(pace);
         let off = |w: &[Point]| {
             let (clock, real) = (self.apart(w[0], w[1], pace), (w[1].0 - w[0].0) as f64 / pace);
             let uneven = clock < -LATE || !(1.0 / UNEVEN..UNEVEN).contains(&(clock.max(1) as f64 / real)) && (clock - real as i64).abs() > WORTH;
-            // En klocka som går bakåt är säkrare än en ojämn takt.
+            // A clock that goes backward is more certain than an uneven pace.
             uneven.then(|| (clock < -LATE, (clock - real as i64).abs()))
         };
         points.windows(2).filter_map(|w| Some((off(w)?, (w[0], w[1])))).max_by_key(|w| w.0).map(|w| w.1)
     }
 
-    /// Letar efter hoppen i det som inte är läst. Falskt när allt redan stämmer.
+    /// Searches for the jumps in what has not been read. False when everything already agrees.
     fn search(&mut self) -> bool {
         if !D::LEAPS || self.searched || !self.ended || self.end.is_none() {
             return false;
@@ -637,7 +640,7 @@ impl<D: Unindexed> TsFile<D> {
         }
     }
 
-    /// Ringar in hoppet mellan två platser.
+    /// Narrows down the jump between two positions.
     fn drill(&mut self, low: Point, high: Point) {
         let size = high.0 - low.0;
         if size <= SCAN || self.probes >= MOST_PROBES {
@@ -659,7 +662,8 @@ impl<D: Unindexed> TsFile<D> {
         self.strays.push((self.landed, pts));
         let off = |a: Point, b: Point| self.apart(a, b, pace) - ((b.0 - a.0) as f64 / pace) as i64;
         let (first, second) = (off(low, middle), off(middle, high));
-        // Går den bakåt i den ena halvan är hoppet där. Annars i den som drar åt samma håll.
+        // If it goes backward in one half the jump is there. Otherwise in the one that pulls in the same
+        // direction.
         let back = |a, b| self.apart(a, b, pace) < -LATE;
         let earlier = match (back(low, middle), back(middle, high)) {
             (true, _) => true,
@@ -669,14 +673,14 @@ impl<D: Unindexed> TsFile<D> {
         if earlier { self.drill(low, middle) } else { self.drill(middle, high) }
     }
 
-    /// Allt mellan två platser är läst. Var det ett hopp där?
+    /// Everything between two positions has been read. Was there a jump?
     fn scanned(&mut self) {
         if matches!(self.mode, Mode::Scan { .. }) && self.offset >= self.length {
             self.settle_flow();
         }
         let Mode::Scan { low, high, count } = self.mode else { return };
         if self.parts.last() == count {
-            // En trasig tid lockade hit, eller så är takten bara ojämn.
+            // A broken time lured us here, or the pace is just uneven.
             let before = self.strays.len();
             self.strays.retain(|s| s.0 != low.0 && s.0 != high.0);
             if self.strays.len() == before || self.pace().is_none_or(|pace| self.apart(low, high, pace) >= -LATE) {
@@ -691,7 +695,7 @@ impl<D: Unindexed> TsFile<D> {
 
     fn search_done(&mut self) {
         self.searched = true;
-        // Där klockan ändå går bakåt räknas platsen ur storleken.
+        // Where the clock goes backward anyway, the position is computed from the size.
         for _ in 0..MOST_PROBES {
             let Some(pace) = self.pace() else { break };
             let points = self.points(pace);
@@ -723,7 +727,7 @@ impl<D: Unindexed> TsFile<D> {
         }
     }
 
-    /// Hoppar närmare `goal`. `empty` är en plats där det inte fanns några tider.
+    /// Jumps closer to `goal`. `empty` is a position where there were no times.
     fn aim(&mut self, goal: u64, empty: Option<u64>) {
         self.jumps += 1;
         let aim = goal.saturating_sub(BEFORE);
@@ -738,12 +742,12 @@ impl<D: Unindexed> TsFile<D> {
         let to = if size <= SMALL || self.jumps >= MOST_JUMPS {
             low.0
         } else if self.jumps.is_multiple_of(4) {
-            low.0 + size / 2 // Takten är ojämn. Hälften hjälper alltid.
+            low.0 + size / 2 // The pace is uneven. Half always helps.
         } else {
             let part = aim.saturating_sub(low.1) as f64 / (high.1 - low.1).max(1) as f64;
             low.0 + (size as f64 * part.clamp(0.0, 1.0)) as u64
         };
-        // Lite för långt ger ett hopp till, lite för kort bara några bytes.
+        // A little too far costs another jump, a little too short only a few bytes.
         let to = if to < low.0 + SMALL / 2 { low.0 } else { to.min(high.0.saturating_sub(SMALL / 2)) };
         self.mode = if to == low.0 { Mode::Collect { goal, back: BEFORE, key: None } } else { Mode::Look { goal } };
         self.go(to);
@@ -759,7 +763,7 @@ impl<D: Unindexed> TsFile<D> {
             }
             if is_key {
                 *key = Some(time);
-                // Ljudet kan ligga före bilden det hör till.
+                // The audio can be before the picture it belongs to.
                 let video: Vec<u32> = self.inner.tracks().iter().filter(|t| t.codec.is_video()).map(|t| t.id).collect();
                 self.kept.retain(|p| !video.contains(&p.packet.track) && p.time.is_some_and(|t| t >= time as i64));
                 self.held_bytes = self.kept.iter().map(|p| p.packet.data.len()).sum();
@@ -776,11 +780,11 @@ impl<D: Unindexed> TsFile<D> {
         self.kept.push_back(placed);
     }
 
-    /// Målet är passerat. Fanns det en nyckelbild före är vi framme.
+    /// The target has been passed. If there was a key frame before it we are there.
     fn collected(&mut self) {
         let Mode::Collect { goal, back, key } = self.mode else { return };
         if key.is_none() && self.landed > 0 && self.jumps < MOST_JUMPS + 8 {
-            // Längre tillbaka, dubbelt så långt för varje gång.
+            // Further back, twice as far each time.
             self.jumps += 1;
             let rate = self.duration.map_or(500_000.0, |d| self.length as f64 / d as f64);
             let step = ((back * 2) as f64 * rate) as u64;
@@ -815,7 +819,7 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
         self.inner.finish();
         self.sort(self.offset, true);
         if self.jump.is_none() && matches!(self.mode, Mode::Play) && !self.ended {
-            // Slutet kom av sig självt.
+            // The end came by itself.
             self.ended = true;
             self.set_duration(self.latest);
         }
@@ -832,11 +836,11 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
     }
 
     fn tracks(&self) -> &[Track] {
-        // Tills den första tiden är känd vet ingen om något.
+        // Until the first time is known nobody knows anything.
         if matches!(self.mode, Mode::Start) {
             return &[];
         }
-        // Slutet kan ha en annan tabell. Den gäller först där den står.
+        // The end can have another table. It only applies from where it is.
         self.paused.as_ref().map_or(&self.inner, |p| &p.0).tracks()
     }
 
@@ -870,7 +874,7 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
         self.out.clear();
         self.jumps = 0;
         (self.straight, self.after, self.doubted) = (false, Some(time), false);
-        // Innan något är hämtat, som när en film fortsätter där den slutade, ska det gå fort.
+        // Before anything has been fetched, as when a film resumes where it ended, it must be fast.
         if !(self.guessed || self.taken) || !self.search() {
             self.after = None;
             self.aim(time, None);
@@ -881,7 +885,7 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
         if matches!(self.mode, Mode::Probe { .. } | Mode::Scan { .. }) {
             return true;
         }
-        // Efter en spolning har det som spelas redan fått sina tider.
+        // After a seek, what is being played has already got its times.
         if !self.straight || self.searched || !self.ended || self.jump.is_some() || !matches!(self.mode, Mode::Play) || self.worst().is_none() {
             return false;
         }
@@ -946,7 +950,7 @@ impl<D: Unindexed> Demuxer for TsFile<D> {
             return true;
         }
         if tail.is_empty() {
-            // Slutet är inte läst, så det blir en gissning efter storleken.
+            // The end has not been read, so it is a guess from the size.
             let part = length as f64 / self.length as f64;
             self.length = length;
             if let Some(duration) = self.duration {

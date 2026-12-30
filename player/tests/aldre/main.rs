@@ -1,5 +1,5 @@
-//! Äldre filmformat: AVI, MPEG-programström och FLV, och MPEG-4 del 2.
-//! Jämförs med FFmpeg, som bara används som facit.
+//! Older film formats: AVI, MPEG program stream and FLV, and MPEG-4 part 2.
+//! Compared with FFmpeg, which is only used as the reference.
 use dopeplayer::demux::keys::Keys;
 use dopeplayer::demux::{Demuxer, Packet, auto::Auto};
 
@@ -27,7 +27,7 @@ use common::{Temp, ffmpeg};
 pub const SECOND: u64 = 90_000;
 const PART: usize = 64 << 10;
 
-/// Läser som spelaren gör, och räknar hoppen och allt som lästes.
+/// Reads as the player does, and counts the seeks and everything that was read.
 pub struct Drive<'a> {
     data: &'a [u8],
     pub demuxer: Auto,
@@ -41,7 +41,7 @@ impl<'a> Drive<'a> {
         Self { data, demuxer: Auto::new(Some(data.len() as u64), Keys::default()), at: 0, jumps: 0, bytes: 0 }
     }
 
-    /// Falskt när allt är läst.
+    /// False when everything is read.
     pub fn step(&mut self) -> bool {
         if let Some(to) = self.demuxer.jump() {
             (self.at, self.jumps) = (to as usize, self.jumps + 1);
@@ -70,7 +70,7 @@ impl<'a> Drive<'a> {
         }
     }
 
-    /// Hoppar, och läser tills något kommer.
+    /// Seeks, and reads until something comes.
     pub fn seek(&mut self, time: u64) -> Vec<Packet> {
         (self.jumps, self.bytes) = (0, 0);
         self.demuxer.seek(time, Some(self.data.len() as u64));
@@ -78,7 +78,7 @@ impl<'a> Drive<'a> {
     }
 }
 
-/// Allt i en ström, i bitar om `chunk` bytes.
+/// Everything in one stream, in pieces of `chunk` bytes.
 pub fn straight(data: &[u8], chunk: usize) -> (Auto, Vec<Packet>) {
     let mut demuxer = Auto::new(Some(data.len() as u64), Keys::default());
     let mut out = Vec::new();
@@ -91,7 +91,7 @@ pub fn straight(data: &[u8], chunk: usize) -> (Auto, Vec<Packet>) {
     (demuxer, out)
 }
 
-/// En film med bild och ljud i en riktig fil, så att register och längder kommer med.
+/// A film with video and audio in a real file, so that indexes and lengths are included.
 pub fn film(name: &str, seconds: u32, args: &str) -> Temp {
     let file = Temp::new(name);
     let video = format!("testsrc2=s=352x288:r=25:d={seconds},noise=alls=8:allf=t");
@@ -102,7 +102,7 @@ pub fn film(name: &str, seconds: u32, args: &str) -> Temp {
     file
 }
 
-/// Slumptal som blir desamma varje gång.
+/// Random numbers that are the same every time.
 pub fn random(mut seed: u64) -> impl FnMut(usize) -> usize {
     move |limit| {
         seed ^= seed << 13;

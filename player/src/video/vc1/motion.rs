@@ -1,20 +1,20 @@
-//! Punkter hämtade ur en annan bild, i fjärdedels steg (8.3.6.5).
+//! Pixels fetched from another picture, in quarter steps (8.3.6.5).
 pub type Vector = [i32; 2];
 
-/// Ett plan att hämta ur, eller varannan rad av det. Utanför upprepas kanten.
+/// A plane to fetch from, or every other line of it. Outside it the edge is repeated.
 #[derive(Clone, Copy)]
 pub struct Source<'a> {
     pub data: &'a [u8],
     pub stride: usize,
     pub width: i32,
     pub height: i32,
-    /// Raderna kommer ur två tider, så kanten upprepas ur rätt av dem.
+    /// The lines come from two points in time, so the edge is repeated from the right one of them.
     pub woven: bool,
-    /// Bara de jämna eller de udda raderna.
+    /// Only the even or the odd lines.
     pub field: Option<usize>,
 }
 
-/// Det största området med det extra för filtret.
+/// The largest area including the extra for the filter.
 const SIDE: usize = 24;
 
 impl<'a> Source<'a> {
@@ -47,7 +47,7 @@ impl<'a> Source<'a> {
         (&spare[..], SIDE)
     }
 
-    /// Mellan de fyra närmaste. `v` är i fjärdedels punkter.
+    /// Between the four nearest. `v` is in quarter pixels.
     pub fn bilinear<const W: usize>(&self, at: [i32; 2], v: Vector, h: usize, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = ((v[0] & 3) as u32, (v[1] & 3) as u32);
         let mut spare = [0; SIDE * SIDE];
@@ -68,7 +68,7 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// Ur fyra punkter åt varje håll, först på höjden och sedan på bredden.
+    /// From four pixels in each direction, first vertically and then horizontally.
     pub fn bicubic<const W: usize>(&self, at: [i32; 2], v: Vector, h: usize, rounding: i32, out: &mut [u8], step: usize) {
         let (fx, fy) = ((v[0] & 3) as usize, (v[1] & 3) as usize);
         let mut spare = [0; SIDE * SIDE];
@@ -109,7 +109,7 @@ impl<'a> Source<'a> {
                 let first = shift(fx) + shift(fy) - 7;
                 let add = (1 << (first - 1)) - 1 + rounding;
                 for y in 0..h {
-                    // De tre sista tas för sig, så att bredden är känd.
+                    // The last three are taken separately, so that the width is known.
                     let mut middle = [0i16; SIDE];
                     let r: [&[u8]; 4] = std::array::from_fn(|k| &area[(y + k) * stride..][..W + 3]);
                     for from in [0, 3] {
@@ -131,8 +131,8 @@ impl<'a> Source<'a> {
     }
 }
 
-/// Fyra rader vägda och summerade, punkt för punkt. Utskrivet, för en slinga
-/// över de fyra blir ett anrop per punkt.
+/// Four rows weighted and summed, pixel by pixel. Written out, because a loop
+/// over the four becomes a call per pixel.
 #[inline(always)]
 fn four<const W: usize, T: Copy + Into<i32>>(r: [&[T; W]; 4], by: [i32; 4]) -> [i32; W] {
     let mut out = [0; W];
@@ -145,16 +145,16 @@ fn four<const W: usize, T: Copy + Into<i32>>(r: [&[T; W]; 4], by: [i32; 4]) -> [
 
 const ROUND: [i32; 4] = [0, 0, 0, 1];
 
-/// Färgens rörelse ur ljusets, helst i halva steg (8.3.5.4.3).
+/// The chroma's motion from the luma's, preferably in half steps (8.3.5.4.3).
 pub fn chroma(v: Vector, fast: bool) -> Vector {
     v.map(|c| {
         let c = (c + ROUND[(c & 3) as usize]) >> 1;
-        // Närmare noll, till ett halvt steg.
+        // Closer to zero, to a half step.
         if fast && c & 1 != 0 { c - c.signum() } else { c }
     })
 }
 
-/// Mellan de två mittersta av tre och fyra.
+/// Between the two middle ones of three and four.
 pub fn median3(a: i32, b: i32, c: i32) -> i32 {
     a.min(b).max(a.max(b).min(c))
 }
@@ -163,8 +163,8 @@ pub fn median4(a: i32, b: i32, c: i32, d: i32) -> i32 {
     (a.min(b).max(c.min(d)) + a.max(b).min(c.max(d))) / 2
 }
 
-/// Rörelsen för flera block tillsammans, av dem som har någon. Inget när de är
-/// för få.
+/// The motion for several blocks together, from those that have one. None when they are
+/// too few.
 pub fn together(vectors: &[Vector]) -> Option<Vector> {
     Some(std::array::from_fn(|n| match *vectors {
         [a, b] => (a[n] + b[n]) / 2,
@@ -175,7 +175,7 @@ pub fn together(vectors: &[Vector]) -> Option<Vector> {
     .filter(|_| vectors.len() >= 2)
 }
 
-/// Håller värdet inom vad rörelsen får vara.
+/// Keeps the value within what the motion may be.
 pub fn wrap(v: i32, range: i32) -> i32 {
     ((v + range) & (2 * range - 1)) - range
 }

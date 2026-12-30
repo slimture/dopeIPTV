@@ -1,5 +1,5 @@
-//! OpenGL ritar i en textur som hör till Direct3D 11, genom WGL_NV_DX_interop2. Används när bilden
-//! ska visas av Windows i stället för av OpenGL, som för HDR (`src/show/dxgi.rs`).
+//! OpenGL draws into a texture that belongs to Direct3D 11, through WGL_NV_DX_interop2. Used when the
+//! picture is to be shown by Windows instead of by OpenGL, as for HDR (`src/show/dxgi.rs`).
 use super::dx::window_has;
 use super::share::{functions, has};
 use crate::video::d3d11::direct::Luid;
@@ -40,15 +40,15 @@ const TEXTURE: u32 = 0x0de1;
 const FRAMEBUFFER: u32 = 0x8d40;
 const COMPLETE: u32 = 0x8cd5;
 const LUID: u32 = 0x9599;
-/// Det som låg i texturen behövs inte när vi börjar på en ny bild.
+/// What was in the texture is not needed when we start on a new picture.
 const WRITE_DISCARD: u32 = 2;
 
-/// Går det alls i det här sammanhanget, och på vilket kort ritar det, om det vet?
+/// Does it work at all in this context, and on which GPU does it draw, if it knows?
 ///
 /// # Safety
-/// Sammanhanget är aktivt, som för `Renderer`.
+/// The context is current, as for `Renderer`.
 pub(crate) unsafe fn card(get: Get) -> Option<Option<Luid>> {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         let f = Calls::load(get)?;
         Interop::load(get).filter(|_| window_has(get, b"WGL_NV_DX_interop2"))?;
@@ -61,14 +61,14 @@ pub(crate) unsafe fn card(get: Get) -> Option<Option<Luid>> {
     }
 }
 
-/// Gamla fel är någon annans.
+/// Old errors are someone else's.
 unsafe fn clear(f: &Calls) {
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     (0..16).take_while(|_| unsafe { (f.get_error)() } != 0).for_each(drop);
 }
 
-/// Ett kort i Direct3D, öppnat i OpenGL, och texturen att rita i. Alla anrop görs där
-/// sammanhanget är aktivt, och `close` innan den släpps.
+/// A GPU in Direct3D, opened in OpenGL, and the texture to draw into. All calls are made where
+/// the context is current, and `close` before it is dropped.
 pub(crate) struct Onto {
     f: Calls,
     interop: Interop,
@@ -76,19 +76,19 @@ pub(crate) struct Onto {
     framebuffer: u32,
     texture: u32,
     object: Handle,
-    /// Texturen är OpenGL:s just nu, och har gått att rita i.
+    /// The texture belongs to OpenGL right now, and it was possible to draw into it.
     locked: bool,
     whole: bool,
 }
 
-// SAFETY: som för `Renderer`: allt sker där sammanhanget är aktivt.
+// SAFETY: as for `Renderer`: everything happens where the context is current.
 unsafe impl Send for Onto {}
 
 impl Onto {
     /// # Safety
-    /// Sammanhanget är aktivt, och `device` är en ID3D11Device som lever tills `close`.
+    /// The context is current, and `device` is an ID3D11Device that lives until `close`.
     pub(crate) unsafe fn new(get: Get, device: Handle) -> Option<Self> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             let (f, interop) = (Calls::load(get)?, Interop::load(get)?);
             let card = (interop.open)(device);
@@ -101,13 +101,13 @@ impl Onto {
         }
     }
 
-    /// Texturen att rita i från och med nu.
+    /// The texture to draw into from now on.
     ///
     /// # Safety
-    /// `texture` är en ID3D11Texture2D på samma kort som lever tills `detach` eller `close`.
+    /// `texture` is an ID3D11Texture2D on the same GPU that lives until `detach` or `close`.
     pub(crate) unsafe fn attach(&mut self, texture: Handle) -> bool {
         self.detach();
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             (self.f.gen_textures)(1, &mut self.texture);
             self.object = (self.interop.register)(self.card, texture, self.texture, TEXTURE, WRITE_DISCARD);
@@ -115,10 +115,10 @@ impl Onto {
         !self.object.is_null()
     }
 
-    /// Direct3D får släppa texturen efter det här.
+    /// Direct3D may release the texture after this.
     pub(crate) fn detach(&mut self) {
         self.unlock();
-        // SAFETY: sammanhanget är aktivt, och noll får släppas.
+        // SAFETY: the context is current, and zero may be deleted.
         unsafe {
             if !self.object.is_null() {
                 (self.interop.unregister)(self.card, self.object);
@@ -128,16 +128,16 @@ impl Onto {
         (self.object, self.texture, self.whole) = (null_mut(), 0, false);
     }
 
-    /// Ytan att rita i, tills `unlock`.
+    /// The surface to draw into, until `unlock`.
     pub(crate) fn lock(&mut self) -> Option<u32> {
         if self.object.is_null() {
             return None;
         }
-        // SAFETY: sammanhanget är aktivt, och texturen är registrerad.
+        // SAFETY: the context is current, and the texture is registered.
         unsafe {
             self.locked = self.locked || (self.interop.lock)(self.card, 1, &self.object) != 0;
             if self.locked && !self.whole {
-                // Får bara fästas medan den är låst.
+                // May only be attached while it is locked.
                 clear(&self.f);
                 (self.f.bind_framebuffer)(FRAMEBUFFER, self.framebuffer);
                 (self.f.framebuffer_texture)(FRAMEBUFFER, 0x8ce0, TEXTURE, self.texture, 0);
@@ -151,15 +151,15 @@ impl Onto {
         self.whole.then_some(self.framebuffer)
     }
 
-    /// Direct3D får texturen när kortet har ritat klart i den. Falskt när den inte var låst.
+    /// Direct3D gets the texture when the GPU has finished drawing into it. False when it was not locked.
     pub(crate) fn unlock(&mut self) -> bool {
-        // SAFETY: som `lock`.
+        // SAFETY: as for `lock`.
         std::mem::take(&mut self.locked) && unsafe { (self.interop.unlock)(self.card, 1, &self.object) != 0 }
     }
 
-    /// Fönstrets egen yta blir svart.
+    /// The window's own surface becomes black.
     pub(crate) fn blacken(&self) {
-        // SAFETY: sammanhanget är aktivt. Ritaren har lämnat sax och färgmask avslagna.
+        // SAFETY: the context is current. The renderer has left scissor and color mask turned off.
         unsafe {
             (self.f.bind_framebuffer)(FRAMEBUFFER, 0);
             (self.f.clear_color)(0.0, 0.0, 0.0, 1.0);
@@ -167,15 +167,15 @@ impl Onto {
         }
     }
 
-    /// Väntar tills kortet har gjort allt som OpenGL har bett om.
+    /// Waits until the GPU has done everything that OpenGL has asked for.
     pub(crate) fn finish(&self) {
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe { (self.f.finish)() };
     }
 
     pub(crate) fn close(mut self) {
         self.detach();
-        // SAFETY: inget är längre öppnat genom kortet.
+        // SAFETY: nothing is open through the GPU any more.
         unsafe {
             (self.f.delete_framebuffers)(1, &self.framebuffer);
             (self.interop.close)(self.card);

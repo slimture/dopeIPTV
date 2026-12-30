@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
-# cdylib är det som andra program laddar, med include/dopeplayer.h.
+# cdylib is what other programs load, with include/dopeplayer.h.
 crate-type = ["rlib", "cdylib"]
 
 [[bin]]
@@ -15,20 +15,20 @@ name = "dopeplayer"
 path = "src/prov/main.rs"
 required-features = ["prov"]
 
-# Öppnar fönster, och måste köras i programmets första tråd.
+# Opens windows, and must run in the program's first thread.
 [[test]]
 name = "fonster_mac"
 harness = false
 
 [features]
 default = ["prov"]
-# Provfönstret kräver SDL3 och finns bara för Linux. Biblioteket behöver det inte.
+# The test window requires SDL3 and exists only for Linux. The library does not need it.
 prov = []
-# Avkodaren för HEVC säger vilket steg den är i, för mätning (tests/hevc_steg.rs).
+# The HEVC decoder says which step it is in, for measurement (tests/hevc_steg.rs).
 steg = []
 
 [dependencies]
 
-# Avkodarna är för långsamma att prova utan optimering.
+# The decoders are too slow to test without optimization.
 [profile.test]
 opt-level = 2

@@ -1,5 +1,5 @@
-//! Det vi har tolkat, uppställt fält för fält som FFmpegs trace_headers
-//! skriver det, så att de två går att lägga bredvid varandra.
+//! What we have parsed, laid out field by field the way FFmpeg's trace_headers
+//! writes it, so that the two can be put side by side.
 use crate::tools::Unit;
 use dopeplayer::video::h264::sei::{PicTiming, RecoveryPoint};
 use dopeplayer::video::h264::slice::{Marking, Mmco, Modification, SliceHeader, SliceType};
@@ -16,8 +16,8 @@ impl Out {
     }
 }
 
-/// Fälten i en enhet ur trace_headers, utan NAL-huvud, utfyllnad,
-/// skalningslistor och ramen runt nästa SEI-meddelande i samma enhet.
+/// The fields in a unit from trace_headers, without the NAL header, padding,
+/// scaling lists and the frame around the next SEI message in the same unit.
 pub fn traced(unit: &Unit) -> List {
     let nal = ["forbidden_zero_bit", "nal_ref_idc", "nal_unit_type", "rbsp_stop_one_bit", "rbsp_alignment_zero_bit"];
     let sei = ["ff_byte", "last_payload_type_byte", "last_payload_size_byte"];
@@ -146,8 +146,8 @@ pub fn sps(s: &Sps) -> List {
     o.0
 }
 
-/// `extension` säger om delen efter redundant_pic_cnt_present_flag
-/// finns i strömmen; det syns inte på det vi har tolkat.
+/// `extension` says whether the part after redundant_pic_cnt_present_flag
+/// is in the stream; what we have parsed does not show it.
 pub fn pps(p: &Pps, extension: bool) -> List {
     let mut o = Out(List::new());
     o.put("pic_parameter_set_id", p.id);
@@ -350,7 +350,7 @@ pub fn pic_timing(t: &PicTiming, s: &Sps) -> List {
     let count = [1, 1, 1, 2, 2, 3, 3, 2, 3].get(usize::from(pic_struct)).copied().unwrap_or(0);
     let offset_length = s.vui.as_ref().and_then(|v| v.hrd()).map_or(24, |h| h.time_offset_length);
     for (i, clock) in t.clock.iter().enumerate().take(count) {
-        // Bara flaggan har nummer i FFmpegs utskrift.
+        // Only the flag has a number in FFmpeg's printout.
         o.put(&format!("clock_timestamp_flag[{i}]"), clock.is_some());
         let Some(c) = clock else { continue };
         o.put("ct_type", c.ct_type);
@@ -385,9 +385,9 @@ pub fn pic_timing(t: &PicTiming, s: &Sps) -> List {
     o.0
 }
 
-/// Skalningslistorna uträknade ur det FFmpeg har läst: flaggor och
-/// delta_scale, sedan reglerna i 7.3.2.1.1.1 och tabell 7-2. `seq` är
-/// sekvensens listor när regel B gäller.
+/// The scaling lists computed from what FFmpeg has read: flags and
+/// delta_scale, then the rules in 7.3.2.1.1.1 and table 7-2. `seq` is
+/// the lists of the sequence when rule B applies.
 pub fn scaling(unit: &Unit, flag: &str, count: usize, seq: Option<&ScalingLists>) -> ScalingLists {
     const INTRA_4: [u8; 16] = [6, 13, 13, 20, 20, 20, 28, 28, 28, 28, 32, 32, 32, 37, 37, 42];
     const INTER_4: [u8; 16] = [10, 14, 14, 20, 20, 20, 24, 24, 24, 24, 27, 27, 27, 30, 30, 34];
@@ -411,7 +411,7 @@ pub fn scaling(unit: &Unit, flag: &str, count: usize, seq: Option<&ScalingLists>
             _ if i % 2 == 0 => &INTRA_8,
             _ => &INTER_8,
         };
-        // En lista som står i strömmen, eller `None` om den ska ärvas.
+        // A list that is in the stream, or `None` if it is to be inherited.
         let mut list = None;
         if let Some(at) = start(i).filter(|&at| i < count && unit.fields[at].value == 1) {
             let mut deltas = unit.fields[at + 1..].iter().take_while(|f| f.name.starts_with("delta_scale[")).map(|f| f.value);

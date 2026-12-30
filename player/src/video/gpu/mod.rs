@@ -1,11 +1,11 @@
-//! Avkodning på grafikkortet, genom Vulkan Video. Se docs/grafikkort.md.
+//! Decoding on the GPU, through Vulkan Video. See docs/grafikkort.md.
 //!
-//! Strömtolkningen och ordningen bilderna visas i är desamma som för
-//! programvaran; bara innehållet i bilderna kommer från kortet. Allt som
-//! kortet inte klarar ger ett fel här, och då tar programvaran över.
+//! The stream parsing and the order in which the pictures are shown are the same as for
+//! software; only the contents of the pictures come from the GPU. Everything that
+//! the GPU cannot handle gives an error here, and then software takes over.
 //!
-//! Provat på ett riktigt kort (RTX 4070 SUPER), och mot vår låtsasdrivrutin i
-//! tests/gpu och Khronos valideringslager. AMD och Intel är oprovade.
+//! Tested on a real GPU (RTX 4070 SUPER), and against our fake driver in
+//! tests/gpu and Khronos' validation layer. AMD and Intel are untested.
 mod describe;
 mod device;
 pub(super) mod params;
@@ -32,15 +32,15 @@ use self::vk::*;
 use super::card::{Engine, Fault, Reply};
 use super::{av1, h264, hevc, vp9};
 
-/// Parametrarna på kortet för en SPS och en PPS. De hålls kvar, så att
-/// adresserna inte kan bli någon annans.
+/// The parameters on the GPU for an SPS and a PPS. They are kept, so that
+/// the addresses cannot become somebody else's.
 struct Parameters<S, P> {
     sps: Arc<S>,
     pps: Arc<P>,
     handle: VkVideoSessionParametersKHR,
 }
 
-/// De som redan finns, eller nya ur `make`.
+/// Those that already exist, or new ones from `make`.
 fn parameters<S, P>(
     list: &mut Vec<Parameters<S, P>>,
     session: &mut Session,
@@ -61,22 +61,22 @@ fn gone(why: &str) -> Fault {
     Fault::Gone(why.into())
 }
 
-/// Summan av flaggorna som gäller.
+/// The sum of the flags that apply.
 fn flags<const N: usize>(list: [(bool, u32); N]) -> u32 {
     list.iter().filter(|f| f.0).map(|f| f.1).sum()
 }
 
-pub(super) const INTERLACED: &str = "den är sammanflätad";
+pub(super) const INTERLACED: &str = "it is interlaced";
 
-/// Kortet, så som en avkodare använder det.
+/// The GPU, the way a decoder uses it.
 pub struct Card {
     device: Arc<Device>,
-    /// Bilderna ska stanna på kortet när det går.
+    /// The pictures are to stay on the GPU when possible.
     direct: bool,
     session: Option<Session>,
     h264: Vec<Parameters<h264::Sps, h264::Pps>>,
     hevc: Vec<Parameters<hevc::Sps, hevc::Pps>>,
-    /// I AV1 är de bara ett sekvenshuvud.
+    /// In AV1 they are just a sequence header.
     av1: Vec<Parameters<av1::header::SequenceHeader, av1::header::SequenceHeader>>,
 }
 
@@ -92,7 +92,7 @@ impl Engine for Card {
 
     fn path(&self) -> Option<String> {
         let session = self.session.as_ref().filter(|_| self.direct)?;
-        Some(session.copies.map_or("bilden visas direkt från kortet".into(), |why| format!("bilden går genom datorns minne: {why}")))
+        Some(session.copies.map_or("the picture is shown straight from the GPU".into(), |why| format!("the picture goes through the computer's memory: {why}")))
     }
 
     fn waiting(&self) -> usize {
@@ -109,7 +109,7 @@ impl Engine for Card {
 
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault> {
         fields.iter().try_for_each(|field| self.h264_picture(field))?;
-        // Fält flätas ihop i datorns minne, så de ska dit ändå.
+        // Fields are interleaved in system memory, so they have to go there anyway.
         let sps = &fields[0].sps;
         self.fetch(if sps.frame_mbs_only { Ok(sps.visible()) } else { Err(INTERLACED) }, reply)
     }
@@ -139,22 +139,22 @@ impl Card {
         Self { device, direct: false, session: None, h264: Vec::new(), hevc: Vec::new(), av1: Vec::new() }
     }
 
-    /// Hämtar bilden som avkodades sist.
+    /// Fetches the picture that was decoded last.
     fn fetch(&mut self, visible: Result<(u32, u32, u32, u32), &'static str>, reply: Reply) -> Res<()> {
-        let visible = if self.direct { visible } else { Err("det är valt så") };
-        self.session.as_mut().ok_or("ingen session")?.fetch(visible, reply)
+        let visible = if self.direct { visible } else { Err("it is set that way") };
+        self.session.as_mut().ok_or("no session")?.fetch(visible, reply)
     }
 
     fn prepare(&mut self, needs: Needs) -> Res<&mut Session> {
         if self.session.as_ref().is_none_or(|session| session.needs != needs) {
-            // Den gamla ger tillbaka sitt när kortet är klart med den.
+            // The old one gives back what it has when the GPU is done with it.
             self.session = None;
             self.h264.clear();
             self.hevc.clear();
             self.av1.clear();
             self.session = Some(Session::new(&self.device, needs)?);
         }
-        self.session.as_mut().ok_or("ingen session".into())
+        self.session.as_mut().ok_or("no session".into())
     }
 
     fn h264_picture(&mut self, picture: &h264::Picture) -> Res<()> {
@@ -164,7 +164,7 @@ impl Card {
         let refs = u32::from(sps.max_num_ref_frames.max(1));
         let needs = Needs { profile: params::h264_profile(sps)?, width, height, refs, level: params::h264_level(sps.level_idc)? };
         self.prepare(needs)?;
-        let session = self.session.as_mut().ok_or("ingen session")?;
+        let session = self.session.as_mut().ok_or("no session")?;
         session.keep(|id| id == picture.id || picture.refs.iter().any(|r| r.id == id));
         let refs = super::card::lists::listed(picture, |id| session.slot(id).is_some())?;
         use StdVideoDecodeH264ReferenceInfoFlags as R;
@@ -173,7 +173,7 @@ impl Card {
             let marked = r.fields.map(|f| f.mark != Mark::Unused);
             let fields = session.fields(r.id);
             if !fields && marked != [true; 2] {
-                return Err("ett ensamt fält ur en helbild som referens".into());
+                return Err("a single field of a frame as a reference".into());
             }
             let long = r.fields.iter().any(|f| f.mark == Mark::Long);
             let flags = flags([
@@ -237,23 +237,23 @@ impl Card {
     fn hevc_picture(&mut self, picture: &hevc::Picture) -> Res<()> {
         let (sps, pps) = (&picture.sps, &picture.pps);
         if pps.range != Default::default() {
-            return Err("HEVC med tillägg".into());
+            return Err("HEVC with extensions".into());
         }
         let refs = sps.ordering.last().map_or(16, |o| u32::from(o.0)).saturating_sub(1).max(1);
         let needs = Needs { profile: params::hevc_profile(sps)?, width: sps.width, height: sps.height, refs, level: params::hevc_level(sps.ptl.level_idc)? };
         self.prepare(needs)?;
-        let session = self.session.as_mut().ok_or("ingen session")?;
+        let session = self.session.as_mut().ok_or("no session")?;
         session.keep(|id| picture.refs.iter().any(|r| r.id == Some(id)));
         let mut listed = Vec::new();
         let mut sets = [[0xffu8; 8]; 3];
         for (set, indices) in sets.iter_mut().zip([&picture.st_curr_before, &picture.st_curr_after, &picture.lt_curr]) {
             if indices.len() > set.len() {
-                return Err("för många referenser".into());
+                return Err("too many references".into());
             }
             for (place, &index) in set.iter_mut().zip(indices) {
                 let r = &picture.refs[usize::from(index)];
                 let Some((id, slot)) = r.id.and_then(|id| Some((id, session.slot(id)?))) else {
-                    return Err(gone("en referens finns inte på kortet"));
+                    return Err(gone("a reference is not on the GPU"));
                 };
                 *place = slot as u8;
                 let long = flags([(r.long_term, StdVideoDecodeH265ReferenceInfoFlags::used_for_long_term_reference)]);
@@ -268,14 +268,14 @@ impl Card {
             flags: StdVideoDecodeH265PictureInfoFlags(flags([
                 (picture.irap, P::IrapPicFlag),
                 (picture.idr, P::IdrPicFlag),
-                // Strömmen säger först senare vilka som inte blev referenser.
+                // Only later does the stream say which ones did not become references.
                 (true, P::IsReference),
                 (header.short_term_ref_pic_set_sps, P::short_term_ref_pic_set_sps_flag),
             ])),
             sps_video_parameter_set_id: sps.vps_id,
             pps_seq_parameter_set_id: sps.id,
             pps_pic_parameter_set_id: pps.id,
-            // Behövs för att läsa förbi uppsättningen i skivans huvud.
+            // Needed to read past the set in the slice header.
             NumDeltaPocsOfRefRpsIdx: own_set.map_or(0, |set| set.source_delta_pocs),
             PicOrderCntVal: picture.poc,
             NumBitsForSTRefPicSetInSlice: own_set.map_or(0, |_| header.short_term_ref_pic_set_bits as u16),
@@ -305,16 +305,16 @@ impl Card {
     fn vp9_picture(&mut self, picture: &vp9::Coded) -> Res<()> {
         let h = &picture.header;
         let (width, height) = (h.format.width as u32, h.format.height as u32);
-        // Nivån står inte i strömmen, så bara måtten jämförs med kortets.
+        // The level is not in the stream, so only the dimensions are compared with the GPU's.
         self.prepare(Needs { profile: params::vp9_profile(h)?, width, height, refs: 8, level: 0 })?;
-        let session = self.session.as_mut().ok_or("ingen session")?;
+        let session = self.session.as_mut().ok_or("no session")?;
         session.keep(|id| picture.held.contains(&Some(id)));
         let mut names = [None; 3];
         let mut refs: Vec<Reference> = Vec::new();
         for (name, id) in names.iter_mut().zip(picture.refs()) {
-            let id = id.filter(|&id| session.slot(id).is_some()).ok_or_else(|| gone("en referens finns inte på kortet"))?;
+            let id = id.filter(|&id| session.slot(id).is_some()).ok_or_else(|| gone("a reference is not on the GPU"))?;
             *name = Some(id);
-            // Flera namn får stå för samma bild.
+            // Several names may stand for the same picture.
             if refs.iter().all(|r| r.id != id) {
                 refs.push(Reference { id, ..Default::default() });
             }
@@ -338,22 +338,22 @@ impl Card {
         let (h, seq) = (&picture.header, &picture.header.seq);
         let (width, height) = (h.upscaled_width as u32, h.frame_height as u32);
         if width % 2 != 0 || height % 2 != 0 {
-            return Err("AV1 med udda mått".into());
+            return Err("AV1 with odd dimensions".into());
         }
         if (seq.max_frame_width_minus_1 + 1, seq.max_frame_height_minus_1 + 1) != (width, height) {
-            return Err("AV1 med bilder i olika storlek".into());
+            return Err("AV1 with pictures of different sizes".into());
         }
-        // 31 betyder att strömmen inte lovar någon nivå.
+        // 31 means that the stream does not promise any level.
         let level = seq.seq_level_idx[seq.operating_point];
         self.prepare(Needs { profile: params::av1_profile(seq)?, width, height, refs: 8, level: if level > 23 { 0 } else { level.into() } })?;
-        let session = self.session.as_mut().ok_or("ingen session")?;
+        let session = self.session.as_mut().ok_or("no session")?;
         session.keep(|id| picture.held.iter().flatten().any(|held| held.id == id));
         let mut names = [None; 7];
         let mut refs: Vec<Reference> = Vec::new();
         for (name, held) in names.iter_mut().zip(picture.refs()) {
-            let held = held.filter(|held| session.slot(held.id).is_some()).ok_or_else(|| gone("en referens finns inte på kortet"))?;
+            let held = held.filter(|held| session.slot(held.id).is_some()).ok_or_else(|| gone("a reference is not on the GPU"))?;
             *name = Some(held.id);
-            // Flera namn får stå för samma bild.
+            // Several names may stand for the same picture.
             if refs.iter().all(|r| r.id != held.id) {
                 refs.push(Reference { id: held.id, av1: params::av1_reference(&held.header), ..Default::default() });
             }

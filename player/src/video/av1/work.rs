@@ -1,9 +1,9 @@
-//! Trådarna. Arbetet är uppdelat i uppgifter (en bild, eller kornet till en
-//! bild) och varje uppgift i korta steg. En tråd tar det äldsta steget som
-//! går att köra just nu och släpper låset medan den kör det. Ingen tråd
-//! väntar någonsin inne i ett steg, så trådarna kan inte låsa varandra.
+//! The threads. The work is divided into tasks (a picture, or the grain for a
+//! picture) and every task into short steps. A thread takes the oldest step that
+//! can run right now and releases the lock while it runs it. No thread
+//! ever waits inside a step, so the threads cannot deadlock each other.
 //!
-//! Med en enda tråd körs samma steg i samma ordning av den som matar in.
+//! With a single thread the same steps are run in the same order by the one that feeds data in.
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -16,24 +16,24 @@ use crate::video::effort;
 
 pub(super) type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// Ett steg i en uppgift.
+/// A step in a task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
-    /// Det som ska vara klart innan rutorna kan tolkas.
+    /// What must be done before the tiles can be parsed.
     Setup,
-    /// Tolka en rad av superblock i en ruta.
+    /// Parse a row of superblocks in a tile.
     Parse { tile: usize, row: usize },
-    /// Återskapa en rad av superblock i en ruta.
+    /// Reconstruct a row of superblocks in a tile.
     Recon { tile: usize, row: usize },
-    /// Filtren, så långt som återskapandet har hunnit.
+    /// The filters, as far as the reconstruction has come.
     Filter { recon_sb: usize },
-    /// Det som sparas till senare bilder när alla rutor är tolkade.
+    /// What is saved for later pictures when all tiles are parsed.
     Wrap,
-    /// Filmkornet till en bild som ska visas.
+    /// The film grain for a picture that is to be shown.
     Grain,
 }
 
-/// Arbetsminne som följer tråden.
+/// Working memory that follows the thread.
 pub(super) struct Scratch {
     pub recon: ReconScratch,
     pub lr: LrScratch,
@@ -47,36 +47,36 @@ impl Scratch {
 }
 
 pub(super) trait Task: Send + Sync {
-    /// Nästa steg som går att köra, om det finns något. Steget räknas som
-    /// påbörjat. Anropas med motorns lås taget.
+    /// The next step that can run, if there is one. The step counts as
+    /// started. Called with the engine's lock held.
     fn pick(&self) -> Option<Step>;
-    /// Som `pick`, men bara steg som andra uppgifter väntar på i en lång
-    /// kedja. Med flera trådar tas de först, så att kedjan aldrig står still.
+    /// Like `pick`, but only steps that other tasks are waiting for in a long
+    /// chain. With several threads they are taken first, so that the chain never stands still.
     fn pick_urgent(&self) -> Option<Step> {
         None
     }
-    /// Kör steget. Utan lås, och flera steg i samma uppgift kan köras samtidigt.
+    /// Runs the step. Without a lock, and several steps in the same task can run at the same time.
     fn run(&self, step: Step, scratch: &mut Scratch);
-    /// Steget är kört; `ok` är falskt om det slutade i panik. Ger sant när
-    /// hela uppgiften är klar. Anropas med motorns lås taget.
+    /// The step has run; `ok` is false if it ended in a panic. Gives true when
+    /// the whole task is done. Called with the engine's lock held.
     fn complete(&self, step: Step, ok: bool) -> bool;
-    /// Inget i uppgiften körs och inget går att köra: gör den klar som den är.
+    /// Nothing in the task is running and nothing can run: finish it as it is.
     fn abandon(&self);
 }
 
 struct State {
-    /// De äldsta först.
+    /// The oldest first.
     tasks: VecDeque<Arc<dyn Task>>,
-    /// Steg som körs just nu.
+    /// Steps running right now.
     running: usize,
     stop: bool,
 }
 
 struct Shared {
     state: Mutex<State>,
-    /// Något nytt går kanske att köra.
+    /// Something new may be able to run.
     work: Condvar,
-    /// En uppgift blev klar.
+    /// A task was finished.
     done: Condvar,
     waker: Mutex<Option<Waker>>,
 }
@@ -93,8 +93,8 @@ impl Shared {
         }
     }
 
-    /// Kör steg tills det inte finns något att göra. Med `wait` väntar den
-    /// då på mer och slutar först när motorn stängs.
+    /// Runs steps until there is nothing to do. With `wait` it then
+    /// waits for more and ends only when the engine is closed.
     fn run(&self, scratch: &mut Scratch, wait: bool) {
         let mut state = self.lock();
         loop {
@@ -105,8 +105,8 @@ impl Shared {
             let found = urgent.or_else(|| state.tasks.iter().find_map(|task| task.pick().map(|step| (task.clone(), step))));
             let Some((task, step)) = found else {
                 if state.running == 0 && !state.tasks.is_empty() {
-                    // Ingenting körs och ingenting går att köra: det ska inte
-                    // kunna hända, men hellre en trasig bild än att stå still.
+                    // Nothing is running and nothing can run: that should not
+                    // be possible, but better a broken picture than standing still.
                     if let Some(task) = state.tasks.pop_front() {
                         task.abandon();
                         drop(task);
@@ -129,7 +129,7 @@ impl Shared {
             let ok = catch_unwind(AssertUnwindSafe(|| task.run(step, scratch))).is_ok();
             effort::tick();
             if !ok {
-                // Arbetsminnet kan vara lämnat halvfärdigt.
+                // The working memory may have been left half-finished.
                 *scratch = Scratch::new();
             }
             state = self.lock();
@@ -138,8 +138,8 @@ impl Shared {
             if finished {
                 state.tasks.retain(|other| !Arc::ptr_eq(other, &task));
             }
-            // Uppgiftens minne ska vara tillbaka när den som väntar vaknar:
-            // den räknar det (se `Decoder::make_room`).
+            // The memory of the task must be back when the one waiting wakes up:
+            // it counts it (see `Decoder::make_room`).
             drop(task);
             self.work.notify_all();
             if finished {
@@ -152,17 +152,17 @@ impl Shared {
     }
 }
 
-/// Trådarna och kön av uppgifter.
+/// The threads and the queue of tasks.
 pub(super) struct Engine {
     shared: Arc<Shared>,
     workers: Vec<JoinHandle<()>>,
-    /// Arbetsminnet när den som matar in gör arbetet själv.
+    /// The working memory when the one that feeds data in does the work itself.
     scratch: Option<Box<Scratch>>,
 }
 
 impl Engine {
-    /// `threads` är antalet trådar som arbetar. Med en gör anroparen allt
-    /// själv, i `drain`.
+    /// `threads` is the number of threads that work. With one the caller does everything
+    /// itself, in `drain`.
     pub fn new(threads: usize) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::new(State { tasks: VecDeque::new(), running: 0, stop: false }),
@@ -201,19 +201,19 @@ impl Engine {
         self.shared.work.notify_all();
     }
 
-    /// Utan egna trådar: gör allt som är inmatat.
+    /// Without threads of its own: do everything that has been fed in.
     pub fn drain(&mut self) {
         if let Some(scratch) = &mut self.scratch {
             self.shared.run(scratch, false);
         }
     }
 
-    /// Så många uppgifter är på gång.
+    /// How many tasks are in progress.
     pub fn tasks(&self) -> usize {
         self.shared.lock().tasks.len()
     }
 
-    /// Väntar tills högst `limit` uppgifter är på gång.
+    /// Waits until at most `limit` tasks are in progress.
     pub fn throttle(&mut self, limit: usize) {
         self.drain();
         let mut state = self.shared.lock();
@@ -222,7 +222,7 @@ impl Engine {
         }
     }
 
-    /// Väntar tills `ready` är sant eller inget arbete är kvar.
+    /// Waits until `ready` is true or no work is left.
     pub fn wait(&mut self, mut ready: impl FnMut() -> bool) {
         self.drain();
         let mut state = self.shared.lock();
@@ -247,13 +247,13 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    /// En uppgift med ett antal steg efter varandra, som kan vänta på en annan.
+    /// A task with a number of steps one after the other, which can wait for another task.
     struct Chain {
         left: AtomicUsize,
         busy: AtomicBool,
         done: AtomicBool,
         after: Option<Arc<Chain>>,
-        /// Steget med så här många kvar slutar i panik.
+        /// The step with this many left ends in a panic.
         panic_at: usize,
         given_up: AtomicBool,
     }
@@ -323,7 +323,7 @@ mod tests {
     fn panik_och_det_som_aldrig_kan_köras_stoppar_inte_resten() {
         for threads in [1, 3] {
             let mut engine = Engine::new(threads);
-            // Väntar på något som aldrig matas in.
+            // Waits for something that is never fed in.
             let never = Chain::new(1, None, usize::MAX);
             let stuck = Chain::new(3, Some(never), usize::MAX);
             let broken = Chain::new(4, None, 2);

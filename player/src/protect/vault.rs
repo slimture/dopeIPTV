@@ -1,9 +1,9 @@
-//! Det alla som läser samma ström vet om dess skydd, och nycklarna som har hämtats till den.
-//! Listorna, filerna och spelaren har varsin tråd och delar samma.
+//! What everyone reading the same stream knows about its protection, and the keys fetched for it.
+//! The playlists, the files and the player each have their own thread and share the same one.
 //!
-//! Den som läser filen märker att en nyckel saknas, men det är den som har förbindelsen
-//! som frågar licensservern: många konton tillåter bara en. Därför lämnas en beställning
-//! här (`want`), och läsaren väntar med det låsta tills den är besvarad.
+//! Whoever reads the file notices that a key is missing, but it is the one with the connection
+//! that asks the license server: many accounts allow only one. Therefore an order is left
+//! here (`want`), and the reader holds the encrypted part until it is answered.
 use super::widevine::{self, Maker, Module, Session};
 use super::{Id, License, Protection, System, Systems, license::Unreadable};
 use crate::net::Cause;
@@ -12,72 +12,72 @@ use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så många olika skydd sparas. En sändning kan byta hur ofta som helst.
+/// This many different protections are kept. A broadcast can change any number of times.
 const MOST: usize = 64;
 const MOST_KEYS: usize = 1000;
-/// Så många sessioner har vi öppna hos systemet. Det har inte plats för hur många som helst.
+/// We have this many sessions open with the system. It does not have room for any number of them.
 const MOST_SESSIONS: usize = 8;
-/// Så länge väntar den som inte själv har en förbindelse på att någon annan ska fråga. Den
-/// som spelar in ur minnet kan vara ensam kvar.
+/// Whoever has no connection of its own waits this long for someone else to ask. The one
+/// recording from memory may be the only one left.
 const LONELY: Duration = Duration::from_secs(15);
-/// Så länge dröjer det innan vi frågar igen efter en nyckel som inte gick att få. Dubbelt så
-/// länge varje gång.
+/// It takes this long before we ask again for a key that could not be had. Twice as
+/// long each time.
 const AGAIN: Duration = Duration::from_secs(30);
 const LATEST: Duration = Duration::from_secs(300);
 
-/// Så många frågor i rad får gå fel. Sedan dröjer det lika länge innan nästa, också när den
-/// gäller en ny nyckel: en sändning som byter ofta ska inte fråga i ett.
+/// This many requests in a row may fail. After that it takes equally long before the next, also when it
+/// is for a new key: a broadcast that changes often must not ask all the time.
 const PATIENCE: u32 = 3;
 
-/// Vem som får frågas efter nycklar. Givna nycklar går alltid bra.
+/// Who may be asked for keys. Given keys always work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Licensing {
-    /// Den som är angiven, och annars den som strömmen själv säger.
+    /// The one that is given, and otherwise the one the stream itself states.
     #[default]
     Stream,
-    /// Bara den som är angiven.
+    /// Only the one that is given.
     Given,
-    /// Ingen.
+    /// Nobody.
     No,
 }
 
-/// Hur det gick att få en nyckel.
+/// How it went to get a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// Nyckeln kom.
+    /// The key came.
     Granted,
-    /// Licensraden ber om något vi inte gör, så servern har inte tillfrågats.
+    /// The license line asks for something we do not do, so the server has not been asked.
     Unreadable,
-    /// Servern sade nej, med den här koden.
+    /// The server said no, with this code.
     Refused(u16),
-    /// Servern gick inte att nå eller svarade inte.
+    /// The server could not be reached or did not answer.
     Silent(Cause),
-    /// Svaret var ingen licens.
+    /// The response was not a license.
     Wrong,
-    /// Svaret var en licens, men utan nyckeln.
+    /// The response was a license, but without the key.
     Missing,
-    /// Enheten har inget Widevine som går att använda.
+    /// The device has no usable Widevine.
     Unsupported,
-    /// Det finns en att fråga, men `Licensing` tillåter det inte.
+    /// There is one to ask, but `Licensing` does not allow it.
     Forbidden,
 }
 
-/// Vem som ställer frågan och tar emot svaret.
+/// Who makes the request and receives the response.
 #[derive(Clone)]
 pub enum Way {
-    /// Vi själva.
+    /// We ourselves.
     Clear,
-    /// Systemets Widevine. En session som redan finns ska bara få en ny licens.
+    /// The system's Widevine. A session that already exists is only to get a new license.
     System { pssh: Vec<u8>, session: Option<Arc<Session>> },
 }
 
-/// En fråga till licensservern.
+/// A request to the license server.
 pub struct Order {
     pub way: Way,
     pub ids: Vec<Id>,
     pub url: Url,
     pub headers: Vec<(String, String)>,
-    /// Första gången någon frågar efter de här, så det är värt att försöka flera gånger.
+    /// The first time anyone asks for these, so it is worth trying several times.
     pub patient: bool,
 }
 
@@ -87,10 +87,10 @@ struct Failed {
     wait: Duration,
 }
 
-/// Vart en fråga ska.
+/// Where a request is to go.
 type Route = (Way, Url, Vec<(String, String)>);
 
-/// Det som användaren har angett om Widevine, och vägen till systemet.
+/// What the user has given about Widevine, and the way to the system.
 #[derive(Clone, Default)]
 pub(crate) struct Device {
     pub line: Option<Result<License, Unreadable>>,
@@ -104,27 +104,27 @@ struct State {
     given: Vec<(Option<Id>, Id)>,
     line: Option<Result<License, Unreadable>>,
     keys: Vec<(Id, Id)>,
-    /// Någon med en förbindelse läser härifrån.
+    /// Someone with a connection reads from here.
     served: bool,
     wanted: Vec<Id>,
-    /// Så länge har någon väntat utan att beställningen har tagits.
+    /// Someone has waited this long without the order being taken.
     lonely: Duration,
-    /// Någon har tagit beställningen.
+    /// Someone has taken the order.
     taken: bool,
     failed: Vec<Failed>,
-    /// Så många frågor i rad har gått fel, och så länge frågar vi inte om något alls.
+    /// This many requests in a row have failed, and this long we do not ask for anything at all.
     row: u32,
     quiet: Option<Instant>,
     outcome: Option<Outcome>,
     device: Device,
-    /// Det senaste som strömmen sade att en licens för Widevine ska gälla.
+    /// The latest that the stream said a Widevine license is to cover.
     pssh: Vec<u8>,
     module: Option<Arc<Module>>,
-    /// Vilken session som har nyckeln.
+    /// Which session has the key.
     opened: Vec<(Id, Arc<Session>)>,
-    /// Strömmen har låsts upp av systemet. Då får inget av den sparas.
+    /// The stream has been decrypted by the system. Then none of it may be saved.
     sealed: bool,
-    /// Tidigast då försöker vi förnya en licens igen.
+    /// The earliest time at which we try to renew a license again.
     renew_after: Option<Instant>,
 }
 
@@ -137,7 +137,7 @@ struct Shared {
 #[derive(Clone, Default)]
 pub struct Vault(Arc<Shared>);
 
-/// Samma ström, inte samma innehåll.
+/// The same stream, not the same content.
 impl PartialEq for Vault {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -146,7 +146,7 @@ impl PartialEq for Vault {
 
 impl Eq for Vault {}
 
-/// Varken nycklar eller adresser.
+/// Neither keys nor addresses.
 impl fmt::Debug for Vault {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("Vault")
@@ -171,28 +171,28 @@ impl State {
         self.key(id).is_some() || self.session(id).is_some_and(|s| !s.is_lost())
     }
 
-    /// Adressen som strömmen själv säger.
+    /// The address that the stream itself states.
     fn stated(&self, system: System, ids: &[Id]) -> Option<Url> {
         let known = self.seen.iter().rev().filter(|p| p.system == system);
         let known = known.filter_map(|p| Some((p, Url::parse(p.address.as_deref()?).ok()?)));
-        // En sändning kan ha en adress för varje nyckel.
+        // A broadcast can have an address for each key.
         known.max_by_key(|(p, _)| p.ids.iter().any(|id| ids.contains(id))).map(|(_, url)| url)
     }
 
-    /// Det som licensen ska gälla: skyddet som nämner nyckeln, annars det som strömmen sade sist.
+    /// What the license is to cover: the protection that names the key, otherwise what the stream said last.
     fn pssh(&self, ids: &[Id]) -> Option<Vec<u8>> {
         let mut ours = self.seen.iter().rev().filter(|p| p.system == System::Widevine && !p.pssh.is_empty());
         let has = |p: &&Protection| p.ids.iter().chain(&widevine::ids(&p.pssh)).any(|id| ids.contains(id));
         ours.find(has).map(|p| p.pssh.clone()).or_else(|| Some(self.pssh.clone()).filter(|p| !p.is_empty()))
     }
 
-    /// Vart frågan ska: licensraden först, annars den adress som strömmen själv säger. Då följer
-    /// inga av radens rubriker med.
+    /// Where the request is to go: the license line first, otherwise the address the stream itself states.
+    /// Then none of the headers of the line come along.
     fn route(&self, ids: &[Id]) -> Result<Option<Route>, Unreadable> {
         self.route_as(self.licensing, ids)
     }
 
-    /// Finns det en att fråga, som inte får frågas?
+    /// Is there one to ask, that may not be asked?
     fn is_forbidden(&self, ids: &[Id]) -> bool {
         matches!((self.route(ids), self.route_as(Licensing::Stream, ids)), (Ok(None), Ok(Some(_))))
     }
@@ -233,7 +233,7 @@ impl State {
         if self.opened.len() > MOST_KEYS {
             self.opened.remove(0);
         }
-        // Den äldsta sessionen får gå. Används den ännu lever den tills det är klart.
+        // The oldest session has to go. If it is still in use it lives until that is done.
         let mut all: Vec<Arc<Session>> = Vec::new();
         for (_, session) in self.opened.iter().rev() {
             if !all.iter().any(|s| Arc::ptr_eq(s, session)) {
@@ -244,7 +244,7 @@ impl State {
         self.opened.retain(|o| all.iter().any(|s| Arc::ptr_eq(s, &o.1)));
     }
 
-    /// Den som systemet vill ha en ny licens till.
+    /// The one the system wants a new license for.
     fn due(&self) -> Option<Arc<Session>> {
         let ready = self.renew_after.is_none_or(|at| at <= Instant::now());
         self.opened.iter().find(|o| ready && o.1.is_due() && !o.1.is_lost()).map(|o| o.1.clone())
@@ -253,7 +253,7 @@ impl State {
     fn settle(&mut self, ids: &[Id], result: Result<Vec<(Id, Id)>, Outcome>) {
         let now = Instant::now();
         let mut outcome = result.as_ref().err().copied().unwrap_or(Outcome::Granted);
-        // Kom det nycklar över huvud taget är servern på vår sida. Systemets nycklar syns i sessionen.
+        // If any keys came at all, the server is on our side. The system's keys show in the session.
         let granted = result.as_ref().is_ok_and(|keys| !keys.is_empty() || ids.iter().any(|id| self.session(id).is_some()));
         self.row = if granted { 0 } else { self.row.saturating_add(1) };
         self.quiet = self.row.checked_sub(PATIENCE).map(|more| now + (AGAIN * (1 << more.min(8))).min(LATEST));
@@ -295,7 +295,7 @@ impl Vault {
         self.0.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Strömmen säger att den har de här. Samma sak flera gånger gör inget.
+    /// The stream says it has these. The same thing several times does no harm.
     pub fn note(&self, found: impl IntoIterator<Item = Protection>) {
         let mut found = found.into_iter().peekable();
         if found.peek().is_none() {
@@ -316,12 +316,12 @@ impl Vault {
         }
     }
 
-    /// Skydden, i den ordning de har kommit.
+    /// The protections, in the order they have come.
     pub fn protections(&self) -> Vec<Protection> {
         self.lock().seen.clone()
     }
 
-    /// Länken som Apples spelare behöver för att be om nyckeln, den senaste som strömmen har sagt.
+    /// The link that Apple's player needs to ask for the key, the latest the stream has stated.
     pub fn fairplay_link(&self) -> Option<String> {
         let state = self.lock();
         let mut links = state.seen.iter().rev().filter(|p| p.system == System::FairPlay).filter_map(|p| p.address.as_ref());
@@ -332,45 +332,45 @@ impl Vault {
         self.lock().seen.iter().map(|p| p.system).collect()
     }
 
-    /// Hur det gick när en nyckel behövdes senast. Inget när ingen har behövts, eller när det
-    /// inte finns någon att fråga.
+    /// How it went when a key was last needed. Nothing when none has been needed, or when
+    /// there is nobody to ask.
     pub fn outcome(&self) -> Option<Outcome> {
         self.lock().outcome
     }
 
-    /// Orsaken när något inte går att låsa upp. Är servern borta är det nätet det är fel på.
+    /// The cause when something cannot be decrypted. If the server is gone, the network is at fault.
     pub fn cause(&self) -> Cause {
         if let Some(Outcome::Silent(cause)) = self.outcome() { cause } else { Cause::Key }
     }
 
-    /// Det som användaren har angett: nycklar, eller vem som ska frågas.
+    /// What the user has given: keys, or who to ask.
     pub(crate) fn equip(&self, given: &[(Option<Id>, Id)], line: Option<Result<License, Unreadable>>) {
         let mut state = self.lock();
         (state.given, state.line) = (given.to_vec(), line);
     }
 
-    /// Som `equip`, för Widevine. `system` finns bara där enheten kan ha det.
+    /// Like `equip`, for Widevine. `system` exists only where the device can have it.
     pub(crate) fn equip_device(&self, device: Device) {
         self.lock().device = device;
     }
 
-    /// Sessionen som har nyckeln, när det är systemet som låser upp. Den kan vara förlorad, och då
-    /// är en ny på väg.
+    /// The session that has the key, when it is the system that decrypts. It may be lost, and then
+    /// a new one is on its way.
     pub(crate) fn session(&self, id: &Id) -> Option<Arc<Session>> {
         self.lock().session(id).cloned()
     }
 
-    /// Sant när systemet låser upp strömmen. Då får inget av den sparas.
+    /// True when the system decrypts the stream. Then none of it may be saved.
     pub fn is_sealed(&self) -> bool {
         self.lock().sealed
     }
 
-    /// Widevines nivå på enheten, "L1" eller "L3". Tom när det inte används.
+    /// The Widevine level of the device, "L1" or "L3". Empty when it is not used.
     pub fn level(&self) -> String {
         self.lock().module.as_ref().map(|m| m.level().into()).unwrap_or_default()
     }
 
-    /// Systemets modul, som görs första gången den behövs.
+    /// The system's module, created the first time it is needed.
     pub(crate) fn module(&self, stop: &dyn Fn() -> bool) -> Result<Arc<Module>, widevine::Trouble> {
         let maker = {
             let state = self.lock();
@@ -385,36 +385,36 @@ impl Vault {
         Ok(module)
     }
 
-    /// Sessionen gick förlorad. Det som den hade nycklarna till behöver en ny.
+    /// The session was lost. What it had the keys for needs a new one.
     pub(crate) fn lose(&self, session: &Arc<Session>) {
         session.lose();
         let ids: Vec<Id> = self.lock().opened.iter().filter(|o| Arc::ptr_eq(&o.1, session)).map(|o| o.0).collect();
         self.want(&ids);
     }
 
-    /// Är nyckeln beställd och på väg?
+    /// Is the key ordered and on its way?
     pub(crate) fn is_wanted(&self, id: &Id) -> bool {
         self.lock().wanted.contains(id)
     }
 
-    /// Finns något att fråga licensservern om? Också en licens som ska förnyas, och den väntar
-    /// ingen på.
+    /// Is there anything to ask the license server for? Also a license to be renewed, and nobody
+    /// waits for that.
     pub(crate) fn has_work(&self) -> bool {
         let state = self.lock();
         !state.wanted.is_empty() || !state.taken && state.due().is_some()
     }
 
-    /// Den som anropar har en förbindelse, och tar hand om beställningarna.
+    /// The caller has a connection, and takes care of the orders.
     pub(crate) fn serve(&self) {
         self.lock().served = true;
     }
 
-    /// En given nyckel går före en hämtad.
+    /// A given key goes before a fetched one.
     pub fn key(&self, id: &Id) -> Option<Id> {
         self.lock().key(id)
     }
 
-    /// De här nycklarna behövs. Sant när det är värt att vänta på dem.
+    /// These keys are needed. True when it is worth waiting for them.
     pub(crate) fn want(&self, ids: &[Id]) -> bool {
         if ids.is_empty() {
             return false;
@@ -436,7 +436,7 @@ impl Vault {
                 }
                 return false;
             }
-            // Samma licens som en vi redan har. Mer än den ger inte servern.
+            // The same license as one we already have. The server gives no more than that.
             Ok(Some((Way::System { session: Some(session), .. }, ..))) if !session.is_lost() => {
                 state.open(&ids, &session);
                 return false;
@@ -453,12 +453,12 @@ impl Vault {
         true
     }
 
-    /// Väntar någon på ett svar?
+    /// Is anyone waiting for an answer?
     pub(crate) fn is_waiting(&self) -> bool {
         !self.lock().wanted.is_empty()
     }
 
-    /// Väntar en liten stund på den som frågar.
+    /// Waits a short while for the one asking.
     pub(crate) fn rest(&self, time: Duration) {
         let state = self.lock();
         if state.wanted.is_empty() {
@@ -476,7 +476,7 @@ impl Vault {
         }
     }
 
-    /// Beställningen, om ingen annan har tagit den.
+    /// The order, if nobody else has taken it.
     pub(crate) fn take(&self) -> Option<Order> {
         let mut state = self.lock();
         if state.taken {
@@ -492,13 +492,13 @@ impl Vault {
             state.taken = true;
             return Some(Order { way: Way::System { pssh, session: Some(session) }, ids, url, headers, patient: false });
         }
-        // En licens åt gången: den första nyckeln, och de andra som hör till samma.
+        // One license at a time: the first key, and the others that belong to the same one.
         let mut ids = state.wanted.clone();
         let mut route = state.route(&ids[..1]);
         if let Ok(Some((Way::System { pssh, session }, ..))) = &mut route {
             ids.retain(|id| *id == state.wanted[0] || matches!(state.route(&[*id]), Ok(Some((Way::System { pssh: other, .. }, ..))) if other == *pssh));
             if let Some(session) = session.take().filter(|s| !s.is_lost()) {
-                // Den kom medan de här väntade.
+                // It came while these were waiting.
                 state.open(&ids, &session);
                 state.settle(&ids, Ok(Vec::new()));
                 drop(state);
@@ -517,7 +517,7 @@ impl Vault {
         Some(Order { way, ids, url, headers, patient })
     }
 
-    /// Den som tog beställningen blev avbruten.
+    /// Whoever took the order was interrupted.
     pub(crate) fn give_back(&self) {
         self.lock().taken = false;
         self.0.changed.notify_all();
@@ -528,7 +528,7 @@ impl Vault {
         self.0.changed.notify_all();
     }
 
-    /// Som `answer`, när systemet har nycklarna.
+    /// Like `answer`, when the system has the keys.
     pub(crate) fn answer_session(&self, order: &Order, result: Result<Arc<Session>, Outcome>) {
         let mut state = self.lock();
         let renewal = !state.wanted.iter().any(|id| order.ids.contains(id));
@@ -540,7 +540,7 @@ impl Vault {
                 }
                 state.settle(&order.ids, Ok(Vec::new()));
             }
-            // Den gamla licensen kan gälla ännu. Är den slut märks det när bilden ska låsas upp.
+            // The old license may still be valid. If it has run out, that shows when the picture is decrypted.
             Err(_) if renewal => {
                 state.renew_after = Some(Instant::now() + AGAIN);
                 (state.taken, state.lonely) = (false, Duration::ZERO);
@@ -551,35 +551,35 @@ impl Vault {
         self.0.changed.notify_all();
     }
 
-    /// Varför något inte går att låsa upp, till exempel "bilden" som är "krypterad". `given`:
-    /// användaren har angett nycklar.
+    /// Why something cannot be decrypted, for example "the picture" that is "encrypted". `given`:
+    /// the user has given keys.
     pub(crate) fn why(&self, what: &str, locked: &str, given: bool) -> String {
         let state = self.lock();
         let systems: Systems = state.seen.iter().map(|p| p.system).collect();
         let tail = match state.outcome {
-            Some(Outcome::Unreadable) => "licensraden går inte att läsa".into(),
-            Some(Outcome::Refused(code)) => format!("licensservern nekade ({code})"),
-            Some(Outcome::Silent(_)) => "licensservern svarade inte".into(),
-            Some(Outcome::Wrong) => "licensserverns svar går inte att förstå".into(),
-            Some(Outcome::Missing) => "licensen saknar nyckeln".into(),
-            Some(Outcome::Unsupported) => return format!("{what} är låst med Widevine, som enheten inte har stöd för"),
-            _ if given => "nyckeln passar inte".into(),
+            Some(Outcome::Unreadable) => "the license line can't be read".into(),
+            Some(Outcome::Refused(code)) => format!("the license server refused ({code})"),
+            Some(Outcome::Silent(_)) => "the license server did not answer".into(),
+            Some(Outcome::Wrong) => "the license server's answer can't be understood".into(),
+            Some(Outcome::Missing) => "the license lacks the key".into(),
+            Some(Outcome::Unsupported) => return format!("{what} is locked with Widevine, which the device does not support"),
+            _ if given => "the key does not fit".into(),
             _ if state.device.system.is_some() && systems.has(System::Widevine) && !systems.has(System::ClearKey) => {
                 let lacks = match &state.device.line {
-                    _ if state.pssh.is_empty() => "strömmen säger inte vilken licens den behöver",
-                    None => "adressen till licensen saknas",
-                    Some(_) if state.licensing == Licensing::No => "ingen licens får hämtas",
-                    Some(_) if !state.served => "licensen hämtas bara till strömmar från nätet",
-                    Some(_) => "nyckeln saknas",
+                    _ if state.pssh.is_empty() => "the stream does not say which license it needs",
+                    None => "the address of the license is missing",
+                    Some(_) if state.licensing == Licensing::No => "no license may be fetched",
+                    Some(_) if !state.served => "the license is only fetched for streams from the network",
+                    Some(_) => "the key is missing",
                 };
-                return format!("{what} är låst med Widevine och {lacks}");
+                return format!("{what} is locked with Widevine and {lacks}");
             }
             _ if !systems.has(System::ClearKey) && !systems.foreign().is_empty() => {
-                return format!("{what} är låst med {}, som inte stöds här", systems.foreign());
+                return format!("{what} is locked with {}, which is not supported here", systems.foreign());
             }
-            _ => "nyckeln saknas".into(),
+            _ => "the key is missing".into(),
         };
-        format!("{what} är {locked} och {tail}")
+        format!("{what} is {locked} and {tail}")
     }
 }
 
@@ -593,7 +593,7 @@ mod tests {
         let some = |n: u8| Protection { ids: vec![[n; 16]], ..Protection::new(System::Widevine) };
         vault.note([some(1), some(1), Protection::new(System::PlayReady)]);
         vault.clone().note([some(1)]);
-        assert_eq!((vault.protections().len(), vault.systems().to_string()), (2, "Widevine och PlayReady".into()));
+        assert_eq!((vault.protections().len(), vault.systems().to_string()), (2, "Widevine and PlayReady".into()));
         vault.note((0..200).map(some));
         assert_eq!((vault.protections().len(), vault.protections()[63].ids[0]), (MOST, [199; 16]));
     }
@@ -619,9 +619,9 @@ mod tests {
         assert_eq!((vault.key(&a), vault.outcome()), (Some(key), Some(Outcome::Granted)));
         assert_eq!(vault.take().unwrap().url.target, "/b");
         vault.answer(&[b], Err(Outcome::Refused(403)));
-        // Ett nej frågar vi inte om genast.
+        // After a no we do not ask again at once.
         assert!(!vault.want(&[a, b]) && !vault.is_waiting());
-        assert_eq!(vault.why("bilden", "krypterad", false), "bilden är krypterad och licensservern nekade (403)");
+        assert_eq!(vault.why("the picture", "encrypted", false), "the picture is encrypted and the license server refused (403)");
     }
 
     #[test]
@@ -635,13 +635,13 @@ mod tests {
         let order = vault.take().unwrap();
         assert_eq!((order.url.host.as_str(), order.headers.len()), ("rad", 1));
         vault.answer(&order.ids, Err(Outcome::Wrong));
-        // En rad vi inte kan följa ersätts inte av strömmens adress.
+        // A line we cannot follow is not replaced by the address of the stream.
         vault.equip(&[], line("https://rad/b||b{SSM}|"));
         assert!(!vault.want(&[[2; 16]]));
         assert_eq!((vault.outcome(), vault.cause()), (Some(Outcome::Unreadable), Cause::Key));
         vault.equip(&[(None, [7; 16])], line("https://rad/b"));
         assert!(!vault.want(&[[2; 16]]) && vault.key(&[2; 16]) == Some([7; 16]));
-        // Utan rad följer inga rubriker med till strömmens adress.
+        // Without a line no headers come along to the address of the stream.
         vault.equip(&[], None);
         assert!(vault.want(&[[3; 16]]));
         assert_eq!(vault.take().map(|o| (o.url.host, o.headers.len())), Some(("strom".into(), 0)));
@@ -656,7 +656,7 @@ mod tests {
             vault.note([clear("https://strom/a", [1; 16])]);
             let outcome = Some(Outcome::Forbidden).filter(|_| !from_stream);
             assert_eq!((vault.want(&[[1; 16]]), vault.is_waiting(), vault.outcome()), (from_stream, from_stream, outcome), "{licensing:?}");
-            // Finns det ingen att fråga är det inget förbud.
+            // If there is nobody to ask, it is not forbidden.
             let vault = Vault::new(licensing);
             assert!(!vault.want(&[[1; 16]]) && vault.outcome().is_none(), "{licensing:?}");
             let vault = Vault::new(licensing);
@@ -666,7 +666,7 @@ mod tests {
             vault.equip(&[(None, [7; 16])], None);
             assert_eq!(vault.key(&[1; 16]), Some([7; 16]), "{licensing:?}");
         }
-        // Frågas ingen spelar det ingen roll om raden går att läsa.
+        // If nobody is asked it does not matter whether the line can be read.
         let vault = Vault::new(Licensing::No);
         vault.equip(&[], License::parse(Some(System::ClearKey), "https://rad/b||b{SSM}|"));
         assert!(!vault.want(&[[1; 16]]) && vault.outcome().is_none());
@@ -693,10 +693,10 @@ mod tests {
         assert_eq!(ask(Given, line(), system(), vec![wide(1)]), Some((true, "rad".into(), 1)));
         assert_eq!(ask(Given, None, system(), vec![wide(1)]), None);
         assert_eq!(ask(No, line(), system(), vec![wide(1)]), None);
-        // ClearKey går före när ingen har angett en rad för Widevine, för då kan vi göra allt själva.
+        // ClearKey goes first when nobody has given a line for Widevine, because then we can do it all ourselves.
         assert_eq!(ask(Stream, None, system(), vec![wide(1), clear("https://egen/a", [1; 16])]), Some((false, "egen".into(), 0)));
         assert_eq!(ask(Stream, line(), system(), vec![wide(1), clear("https://egen/a", [1; 16])]), Some((true, "rad".into(), 1)));
-        // Två licenser frågas var för sig, och bara om det som strömmen har sagt.
+        // Two licenses are requested separately, and only for what the stream has stated.
         let vault = Vault::default();
         vault.lock().device = Device { line: line(), system: system() };
         vault.serve();
@@ -724,12 +724,12 @@ mod tests {
             }
             asked
         };
-        // En nyckel som kommer börjar om räkningen.
+        // A key that comes restarts the count.
         assert!(ask(1, Err(Outcome::Wrong)) && ask(2, Ok(Vec::new())) && ask(3, Ok(vec![([3; 16], [9; 16])])));
         let asked = (4..200).filter(|n| ask(*n, Err(Outcome::Refused(403)))).count();
         assert_eq!((asked, vault.outcome()), (PATIENCE as usize, Some(Outcome::Refused(403))));
         assert!(vault.key(&[3; 16]).is_some() && !vault.is_waiting());
-        // Hur många namn som än behövs på en gång blir frågan inte större än så.
+        // However many names are needed at once, the request does not get larger than this.
         let vault = Vault::default();
         vault.serve();
         vault.equip(&[], License::parse(Some(System::ClearKey), "https://rad/b"));
@@ -750,11 +750,11 @@ mod tests {
     #[test]
     fn beskedet_sager_vilket_skydd_det_ar() {
         let vault = Vault::default();
-        assert_eq!(vault.why("bilden", "krypterad", false), "bilden är krypterad och nyckeln saknas");
+        assert_eq!(vault.why("the picture", "encrypted", false), "the picture is encrypted and the key is missing");
         vault.note([Protection::new(System::Widevine), Protection::new(System::Common), Protection::new(System::PlayReady)]);
-        assert_eq!(vault.why("bilden", "krypterad", false), "bilden är låst med Widevine och PlayReady, som inte stöds här");
-        // Finns ClearKey är det bara nyckeln som fattas.
+        assert_eq!(vault.why("the picture", "encrypted", false), "the picture is locked with Widevine and PlayReady, which is not supported here");
+        // If there is ClearKey, only the key is missing.
         vault.note([Protection::new(System::ClearKey)]);
-        assert_eq!(vault.why("bilden", "krypterad", false), "bilden är krypterad och nyckeln saknas");
+        assert_eq!(vault.why("the picture", "encrypted", false), "the picture is encrypted and the key is missing");
     }
 }

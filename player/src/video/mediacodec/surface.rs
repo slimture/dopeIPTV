@@ -1,5 +1,5 @@
-//! En bild från MediaCodec: i kretsens buffert, som OpenGL kan öppna (src/gl/hardware.rs),
-//! och läsbar för den som vill ha punkterna.
+//! A picture from MediaCodec: in the chip's buffer, which OpenGL can open (src/gl/hardware.rs),
+//! and readable for those who want the pixels.
 use super::ndk::{Image, Plane};
 use crate::video::{Card, Memory, Pixels, Samples, View};
 use std::any::Any;
@@ -7,21 +7,21 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-/// Bildens form. Bara 4:2:0, och jämna mått på den kodade bilden.
+/// The shape of the picture. Only 4:2:0, and even dimensions of the coded picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shape {
     pub coded: (usize, usize),
-    /// x, y, bredd och höjd.
+    /// x, y, width and height.
     pub visible: (usize, usize, usize, usize),
     pub deep: bool,
 }
 
-/// De som ritar just nu och kan ta emot. Utan dem går bilderna genom minnet.
+/// Those that draw right now and can accept them. Without them the pictures go through memory.
 static VIEWERS: AtomicUsize = AtomicUsize::new(0);
-/// Varför den som ritar inte kunde ta emot, senast det hände.
+/// Why the one drawing could not accept them, the last time it happened.
 static REFUSED: Mutex<Option<&str>> = Mutex::new(None);
 
-/// Någon som kan rita kretsens bilder som de är, så länge den här finns.
+/// Someone who can draw the chip's pictures as they are, for as long as this exists.
 pub struct Viewer(());
 
 impl Viewer {
@@ -42,18 +42,19 @@ pub fn refuse(why: &'static str) {
     *REFUSED.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
 }
 
-/// Varför bilderna inte kan ritas som de är just nu.
+/// Why the pictures cannot be drawn as they are right now.
 pub fn hinder() -> Option<&'static str> {
-    let why = REFUSED.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or("OpenGL har inte börjat rita");
+    let why = REFUSED.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or("OpenGL has not started drawing");
     (VIEWERS.load(Relaxed) == 0).then_some(why)
 }
 
-/// Så mycket minne får bilderna som väntar på att ritas ta. Mindre än på en dator, för här är
-/// det samma minne som allt annat använder.
+/// The pictures waiting to be drawn may take this much memory. Less than on a computer, because
+/// here it is the same memory that everything else uses.
 const MEMORY: usize = 256 << 20;
-/// Av läsarens högst 64 platser behöver kretsen själv ett tjugotal.
+/// Of the reader's at most 64 slots the chip itself needs about twenty.
 const MOST: usize = 24;
-/// Så många behövs för de som ritas och de som väntar på sin tur i kretsens ordning.
+/// This many are needed for those being drawn and those waiting for their turn in the chip's
+/// order.
 const OWN: usize = 10;
 
 pub fn most(shape: &Shape) -> usize {
@@ -64,13 +65,13 @@ pub fn most(shape: &Shape) -> usize {
 pub struct Surface {
     image: Image,
     pub shape: Shape,
-    /// Buffertens mått, och var i den den synliga bilden börjar.
+    /// The dimensions of the buffer, and where in it the visible picture starts.
     pub size: (usize, usize),
     pub from: (usize, usize),
-    /// Bilder som väntar på att ritas.
+    /// Pictures waiting to be drawn.
     out: Option<Arc<AtomicUsize>>,
     memory: OnceLock<Pixels>,
-    /// Någon läste, men det gick inte.
+    /// Someone read, but it did not work.
     pub unread: AtomicBool,
 }
 
@@ -83,23 +84,23 @@ impl Drop for Surface {
 }
 
 impl Surface {
-    /// Varför bilden inte går att använda sägs i felet.
+    /// The error says why the picture cannot be used.
     pub fn new(image: Image, shape: Shape) -> Result<Self, String> {
-        let ((width, height), crop) = image.shape().map_err(|code| format!("kretsens bild har ingen form ({code})"))?;
+        let ((width, height), crop) = image.shape().map_err(|code| format!("the chip's picture has no shape ({code})"))?;
         let (x, y, w, h) = shape.visible;
         let at = |v: i32| v.max(0) as usize;
         let (left, top) = (at(crop.left), at(crop.top));
         let size = (at(crop.right).saturating_sub(left), at(crop.bottom).saturating_sub(top));
-        // Kretsen säger var det synliga ligger, eller lämnar hela den kodade bilden.
+        // The chip says where the visible part is, or delivers the whole coded picture.
         let from = if size == (w, h) { (left, top) } else { (left + x, top + y) };
         let whole = size == (w, h) || size.0 >= shape.coded.0 && size.1 >= shape.coded.1;
         if !whole || from.0 % 2 != 0 || from.1 % 2 != 0 || from.0 + w > width || from.1 + h > height {
-            return Err(format!("kretsen gav en bild i fel storlek, {width}x{height} med {crop:?}"));
+            return Err(format!("the chip gave a picture of the wrong size, {width}x{height} with {crop:?}"));
         }
         Ok(Self { image, shape, size: (width, height), from, out: None, memory: OnceLock::new(), unread: AtomicBool::new(false) })
     }
 
-    /// Räknas bland dem som väntar på att ritas, tills den släpps.
+    /// Counted among those waiting to be drawn, until it is dropped.
     pub fn counted(mut self, out: &Arc<AtomicUsize>) -> Self {
         out.fetch_add(1, Relaxed);
         self.out = Some(out.clone());
@@ -110,33 +111,33 @@ impl Surface {
         self.image.hardware()
     }
 
-    /// Den synliga delens bredd och höjd i ett plan.
+    /// The width and height of the visible part in a plane.
     fn room(&self, index: usize) -> (usize, usize) {
         let (_, _, w, h) = self.shape.visible;
         if index == 0 { (w, h) } else { (w.div_ceil(2), h.div_ceil(2)) }
     }
 
-    /// Planet, från den synliga bildens första punkt, när det rymmer den.
+    /// The plane, from the first pixel of the visible picture, when it holds it.
     fn plane_from(&self, index: usize) -> Result<Plane<'_>, String> {
-        let plane = self.image.plane(index).map_err(|code| format!("kretsens bild går inte att läsa ({code})"))?;
+        let plane = self.image.plane(index).map_err(|code| format!("the chip's picture can't be read ({code})"))?;
         let ((w, h), one, half) = (self.room(index), if self.shape.deep { 2 } else { 1 }, usize::from(index > 0));
         if plane.pixel < one {
-            return Err("kretsen ger bara åtta bitar".into());
+            return Err("the chip only gives eight bits".into());
         }
         let start = (self.from.1 >> half) * plane.row + (self.from.0 >> half) * plane.pixel;
         let used = start + (h - 1) * plane.row + (w - 1) * plane.pixel + one;
         if plane.pixel > 2 * one || plane.row < (w - 1) * plane.pixel + one || used > plane.data.len() {
-            return Err(format!("kretsens bild har plan som inte går ihop, {} byte per rad, {} per punkt, {} byte", plane.row, plane.pixel, plane.data.len()));
+            return Err(format!("the chip's picture has planes that do not add up, {} bytes per row, {} per pixel, {} bytes", plane.row, plane.pixel, plane.data.len()));
         }
         Ok(Plane { data: &plane.data[start..used], ..plane })
     }
 
-    /// Går den att läsa? Provas med den första bilden.
+    /// Can it be read? Tested with the first picture.
     pub fn readable(&self) -> Result<(), String> {
         (0..3).try_for_each(|index| self.plane_from(index).map(|_| ()))
     }
 
-    /// En rad av den synliga bilden, med värdena i de låga bitarna.
+    /// A row of the visible picture, with the values in the low bits.
     pub fn row(&self, index: usize, y: usize) -> Option<Vec<u16>> {
         let plane = self.plane_from(index).ok()?;
         let row = plane.data.get(y * plane.row..)?;
@@ -144,7 +145,7 @@ impl Surface {
         Some(if self.shape.deep { points.map(|at| u16::from_le_bytes([row[at], row[at + 1]]) >> 6).collect() } else { points.map(|at| row[at].into()).collect() })
     }
 
-    /// Kopian i datorns minne, med det synliga på sin plats i den kodade bilden.
+    /// The copy in the computer's memory, with the visible part in its place in the coded picture.
     pub fn copy(&self) -> Result<Pixels, String> {
         let (deep, (width, height)) = (self.shape.deep, self.shape.coded);
         let planes = [self.plane_from(0)?, self.plane_from(1)?, self.plane_from(2)?];
@@ -181,7 +182,7 @@ impl Surface {
     }
 }
 
-/// En bild utan något i, när det inte finns någon att lämna.
+/// A picture with nothing in it, when there is none to deliver.
 pub fn grey(shape: &Shape) -> Pixels {
     let (width, height) = shape.coded;
     let sizes = [(width, height), (width / 2, height / 2), (width / 2, height / 2)];

@@ -1,19 +1,19 @@
-//! AVX2-instruktionerna som kärnorna använder, gjorda av två register om 128
-//! bitar med SSSE3 och SSE4.1. Kärnorna (`*_x86.rs`) är skrivna en gång, med
-//! AVX2, och build.rs bygger dem en gång till mot det här för processorer
-//! som saknar det. Namnen och svaren är desamma som i `std::arch`; det som
-//! redan finns med 128 bitar tas därifrån.
+//! The AVX2 instructions that the kernels use, made from two 128-bit registers
+//! with SSSE3 and SSE4.1. The kernels (`*_x86.rs`) are written once, with
+//! AVX2, and build.rs builds them once more against this for processors
+//! that lack it. The names and the answers are the same as in `std::arch`; what
+//! already exists with 128 bits is taken from there.
 //!
-//! Att varje funktion ger samma svar som instruktionen prövas längst ned.
+//! That every function gives the same answer as the instruction is tested at the bottom.
 #![allow(non_camel_case_types)]
 pub use std::arch::x86_64::*;
 
-/// Den undre halvan först, som i minnet.
+/// The lower half first, as in memory.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct __m256i(__m128i, __m128i);
 
-/// Instruktioner som gör samma sak i båda halvorna.
+/// Instructions that do the same thing in both halves.
 macro_rules! both {
     ($($name:ident($($arg:ident),+) = $half:ident;)+) => {$(
         #[inline]
@@ -77,7 +77,7 @@ both! {
     _mm256_xor_si256(a, b) = _mm_xor_si128;
 }
 
-/// Samma med ett fast tal, som gäller i var halva för sig.
+/// The same with a constant, which applies in each half separately.
 macro_rules! both_by {
     ($($name:ident($($arg:ident),+) = $half:ident;)+) => {$(
         #[inline]
@@ -101,7 +101,7 @@ both_by! {
     _mm256_srli_si256(a) = _mm_srli_si128;
 }
 
-/// Skift där antalet ligger i ett register.
+/// Shifts where the count is in a register.
 macro_rules! both_count {
     ($($name:ident = $half:ident;)+) => {$(
         #[inline]
@@ -119,7 +119,7 @@ both_count! {
     _mm256_srl_epi16 = _mm_srl_epi16;
 }
 
-/// Samma tal på alla platser.
+/// The same number in all positions.
 macro_rules! splat {
     ($($name:ident($sort:ty) = $half:ident;)+) => {$(
         #[inline]
@@ -177,7 +177,7 @@ pub fn _mm256_set_m128i(high: __m128i, low: __m128i) -> __m256i {
     __m256i(low, high)
 }
 
-/// Den övre halvan är obestämd i `std::arch`; här är den noll.
+/// The upper half is undefined in `std::arch`; here it is zero.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub fn _mm256_castsi128_si256(a: __m128i) -> __m256i {
@@ -226,8 +226,8 @@ pub fn _mm256_testz_si256(a: __m256i, b: __m256i) -> i32 {
     _mm_testz_si128(_mm_or_si128(_mm_and_si128(a.0, b.0), _mm_and_si128(a.1, b.1)), _mm_set1_epi8(-1))
 }
 
-/// Var ruta om fyra bitar i `N` väljer en halva: 0 och 1 ur `a`, 2 och 3 ur
-/// `b`, och med bit 3 satt blir det nollor.
+/// Each four-bit field in `N` chooses a half: 0 and 1 from `a`, 2 and 3 from
+/// `b`, and with bit 3 set it becomes zeros.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub fn _mm256_permute2x128_si256<const N: i32>(a: __m256i, b: __m256i) -> __m256i {
@@ -241,7 +241,7 @@ pub fn _mm256_permute2x128_si256<const N: i32>(a: __m256i, b: __m256i) -> __m256
     __m256i(half(N), half(N >> 4))
 }
 
-/// Fyra tal om 64 bitar i den ordning som `N` säger, två bitar var.
+/// Four 64-bit numbers in the order given by `N`, two bits each.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub fn _mm256_permute4x64_epi64<const N: i32>(a: __m256i) -> __m256i {
@@ -258,12 +258,12 @@ pub fn _mm256_permute4x64_epi64<const N: i32>(a: __m256i) -> __m256i {
     __m256i(half(N), half(N >> 4))
 }
 
-/// Åtta tal om 32 bitar i den ordning som de tre lägsta bitarna i `order`
-/// säger.
+/// Eight 32-bit numbers in the order given by the three lowest bits in
+/// `order`.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub fn _mm256_permutevar8x32_epi32(a: __m256i, order: __m256i) -> __m256i {
-    // Talens byten ur en halva, och ettor överst där den andra halvan gäller.
+    // The bytes of the numbers from one half, and ones at the top where the other half applies.
     let half = |order: __m128i| {
         let four = _mm_mullo_epi32(_mm_and_si128(order, _mm_set1_epi32(3)), _mm_set1_epi32(0x0404_0404));
         let bytes = _mm_add_epi8(four, _mm_set1_epi32(0x0302_0100));
@@ -273,7 +273,7 @@ pub fn _mm256_permutevar8x32_epi32(a: __m256i, order: __m256i) -> __m256i {
     __m256i(half(order.0), half(order.1))
 }
 
-/// Tal om 32 bitar ur `b` där biten i `N` är satt, annars ur `a`.
+/// 32-bit numbers from `b` where the bit in `N` is set, otherwise from `a`.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub fn _mm256_blend_epi32<const N: i32>(a: __m256i, b: __m256i) -> __m256i {
@@ -285,31 +285,31 @@ pub fn _mm256_blend_epi32<const N: i32>(a: __m256i, b: __m256i) -> __m256i {
 }
 
 /// # Safety
-/// 32 byte ska gå att läsa från `from`.
+/// 32 bytes must be readable from `from`.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn _mm256_loadu_si256(from: *const __m256i) -> __m256i {
     let from = from.cast::<__m128i>();
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe { __m256i(_mm_loadu_si128(from), _mm_loadu_si128(from.add(1))) }
 }
 
 /// # Safety
-/// 16 byte ska gå att läsa från `high` och från `low`.
+/// 16 bytes must be readable from `high` and from `low`.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn _mm256_loadu2_m128i(high: *const __m128i, low: *const __m128i) -> __m256i {
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe { __m256i(_mm_loadu_si128(low), _mm_loadu_si128(high)) }
 }
 
 /// # Safety
-/// 32 byte ska gå att skriva från `to`.
+/// 32 bytes must be writable from `to`.
 #[inline]
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn _mm256_storeu_si256(to: *mut __m256i, a: __m256i) {
     let to = to.cast::<__m128i>();
-    // SAFETY: anroparens löfte.
+    // SAFETY: the caller's promise.
     unsafe {
         _mm_storeu_si128(to, a.0);
         _mm_storeu_si128(to.add(1), a.1);
@@ -330,7 +330,7 @@ mod tests {
         *state
     }
 
-    /// Slumpade byte, med extra många av de tal där något mättas.
+    /// Random bytes, with extra many of the numbers where something saturates.
     fn random(state: &mut u64) -> Bytes {
         std::array::from_fn(|_| {
             let r = next(state) >> 20;
@@ -346,33 +346,33 @@ mod tests {
 
     #[target_feature(enable = "avx2")]
     fn real_in(a: Bytes) -> real::__m256i {
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         unsafe { real::_mm256_loadu_si256(a.as_ptr().cast()) }
     }
 
     #[target_feature(enable = "avx2")]
     fn real_out(a: real::__m256i) -> Bytes {
         let mut out = [0; 32];
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         unsafe { real::_mm256_storeu_si256(out.as_mut_ptr().cast(), a) };
         out
     }
 
     #[target_feature(enable = "sse4.1")]
     fn ours_in(a: Bytes) -> super::__m256i {
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         unsafe { super::_mm256_loadu_si256(a.as_ptr().cast()) }
     }
 
     #[target_feature(enable = "sse4.1")]
     fn ours_out(a: super::__m256i) -> Bytes {
         let mut out = [0; 32];
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         unsafe { super::_mm256_storeu_si256(out.as_mut_ptr().cast(), a) };
         out
     }
 
-    /// Varje instruktion med samma slumpade byte på båda vägarna.
+    /// Every instruction with the same random bytes on both paths.
     #[test]
     fn varje_funktion_ar_som_instruktionen() {
         if !has!("avx2") {
@@ -425,7 +425,7 @@ mod tests {
             }
             by_count! { _mm256_sll_epi16 _mm256_sra_epi16 _mm256_sra_epi32 _mm256_srl_epi16 }
 
-            // Det som tar eller ger en halva eller ett tal.
+            // What takes or gives a half or a number.
             let half = real::_mm256_castsi256_si128(real_in(b));
             let value = next(state);
             macro_rules! equal {
@@ -456,11 +456,11 @@ mod tests {
             assert_eq!(wide(super::_mm256_extracti128_si256::<1>(ours_in(a))), wide(real::_mm256_extracti128_si256::<1>(real_in(a))));
             assert_eq!(ours_out(super::_mm256_inserti128_si256::<0>(ours_in(a), half)), real_out(real::_mm256_inserti128_si256::<0>(real_in(a), half)));
             assert_eq!(ours_out(super::_mm256_inserti128_si256::<1>(ours_in(a), half)), real_out(real::_mm256_inserti128_si256::<1>(real_in(a), half)));
-            // Få bitar satta, så att båda svaren kommer.
+            // Few bits set, so that both answers occur.
             let mut few = [0; 32];
             few[(value % 32) as usize] = 1 << (value >> 8 & 7);
             assert_eq!(super::_mm256_testz_si256(ours_in(a), ours_in(few)), real::_mm256_testz_si256(real_in(a), real_in(few)));
-            // SAFETY: fälten är 32 byte.
+            // SAFETY: the arrays are 32 bytes.
             unsafe {
                 let (low, high) = (a.as_ptr().cast(), b.as_ptr().cast());
                 assert_eq!(ours_out(super::_mm256_loadu2_m128i(high, low)), real_out(real::_mm256_loadu2_m128i(high, low)));
@@ -468,7 +468,7 @@ mod tests {
         }
         let mut state = 0x9e37_79b9_7f4a_7c15;
         for _ in 0..2000 {
-            // SAFETY: AVX2 finns, och då finns SSE4.1.
+            // SAFETY: AVX2 is available, and then SSE4.1 is too.
             unsafe { run(&mut state) };
         }
     }

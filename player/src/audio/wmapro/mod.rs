@@ -1,6 +1,6 @@
-//! Windows Media Audio Professional: upp till åtta kanaler, 96 kHz och 24 bitar.
-//! En ram delas i rutor av olika längd, var för sig i varje kanal. Kanaler med
-//! lika rutor kan blandas med en matris, och styrkan sägs band för band.
+//! Windows Media Audio Professional: up to eight channels, 96 kHz and 24 bits. A frame is split into
+//! tiles of different lengths, separately in each channel. Channels with the same tiles can be mixed
+//! with a matrix, and the strength is given band by band.
 mod tables;
 
 use super::aac::Speaker;
@@ -13,15 +13,15 @@ use std::f32::consts::PI;
 use std::sync::LazyLock;
 use tables::{END, ESCAPE};
 
-/// Gränserna mellan banden i hörseln, i hertz. De sista ligger ovanför Zwickers.
+/// The boundaries between the bands of hearing, in hertz. The last ones are above Zwicker's.
 const EDGES: [usize; 28] = [
     100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500,
     20675, 28575, 41375, 63875,
 ];
 const CHANNELS: usize = 8;
-/// Den kortaste rutan är 64 punkter.
+/// The shortest tile is 64 samples.
 const SHORTEST: u32 = 6;
-/// Mer ljud än så ur ett enda paket är ett skadat paket.
+/// More audio than this from a single packet means a damaged packet.
 const MOST: usize = 1 << 22;
 
 static CODES: LazyLock<All> = LazyLock::new(|| {
@@ -55,84 +55,83 @@ struct All {
     runs: [Codes; 2],
 }
 
-/// Det som beror på hur lång en ruta är.
+/// What depends on how long a tile is.
 struct Size {
     bits: u32,
-    /// Där varje band börjar, och slutet.
+    /// Where each band starts, and the end.
     edges: Vec<usize>,
     transform: Dct4,
-    /// Stigande halva av fönstret.
+    /// The rising half of the window.
     slope: Vec<f32>,
 }
 
 #[derive(Default)]
 struct Channel {
-    /// Rutornas längder i ramen, som steg i `sizes`, och vilken som är näst på tur.
+    /// The lengths of the tiles in the frame, as steps in `sizes`, and which one is next.
     tiles: Vec<usize>,
     tile: usize,
-    /// Hur långt i ramen den har kommit.
+    /// How far into the frame it has come.
     at: usize,
-    /// Styrkan som den senast sades i ramen, för rutor av den längden.
+    /// The strength as last given in the frame, for tiles of that length.
     told: Vec<i32>,
     told_size: usize,
-    /// Styrkan i den här rutan, och hur många decibel ett steg är.
+    /// The strength in this tile, and how many decibels a step is.
     scales: Vec<i32>,
     step: i32,
-    /// Ljudet som är färdigt till hälften. Det som kommer ut börjar först, och
-    /// ramen en halv ram in.
+    /// The audio that is half finished. What comes out starts first, and the frame half a frame in.
     wave: Vec<f32>,
-    /// Längden på rutan före, i steg i `sizes`.
+    /// The length of the tile before, in steps in `sizes`.
     before: usize,
 }
 
-/// Kanaler som blandas ihop i en ruta.
+/// Channels mixed together in a tile.
 struct Group {
     members: Vec<usize>,
-    /// En rad för varje kanal ut. Inget när de står var för sig.
+    /// One row for each output channel. None when they are separate.
     matrix: Option<Vec<f32>>,
-    /// Vilka band det gäller, en bit för varje.
+    /// Which bands it applies to, one bit for each.
     bands: u32,
 }
 
 pub struct Decoder {
     pub format: Format,
     speakers: Vec<Speaker>,
-    /// Paketens längd i bytes, och hur många bitar en rams längd sägs med.
+    /// The length of the packets in bytes, and how many bits the length of a frame is given with.
     block: usize,
     width: u32,
-    /// Ramen har sin längd först, och en styrka för den som vill dämpa.
+    /// The frame has its length first, and a strength for anyone who wants to attenuate.
     prefixed: bool,
     dimmed: bool,
-    /// Hela ramen först.
+    /// The whole frame first.
     sizes: Vec<Size>,
     channels: Vec<Channel>,
-    /// Skalan för heltalen, som följer av hur många bitar originalet hade.
+    /// The scale for the integers, which follows from how many bits the original had.
     scale: f32,
-    /// Början på en ram som fortsätter i nästa paket, och hur många bitar det är.
+    /// The beginning of a frame that continues in the next packet, and how many bits it is.
     held: Vec<u8>,
     held_bits: usize,
-    /// Paketets nummer.
+    /// The number of the packet.
     number: Option<u32>,
     spectra: [Vec<f32>; CHANNELS],
     pub damaged: u64,
 }
 
 impl Decoder {
-    /// `private` är en hel WAVEFORMATEX.
+    /// `private` is a whole WAVEFORMATEX.
     pub fn new(private: &[u8]) -> Result<Self, String> {
-        let wave = Wave::parse(private).ok_or("WMA Pro saknar sin beskrivning")?;
-        let extra = private.get(18..).filter(|e| e.len() >= 16).ok_or("WMA Pro saknar sin beskrivning")?;
+        let wave = Wave::parse(private).ok_or("WMA Pro lacks its description")?;
+        let extra = private.get(18..).filter(|e| e.len() >= 16).ok_or("WMA Pro lacks its description")?;
         let word = |at: usize| u16::from_le_bytes([extra[at], extra[at + 1]]);
         let (channels, rate) = (wave.info.channels as usize, wave.info.rate as usize);
         let (depth, flags) = (word(0), word(14));
         let mask = u32::from(word(2)) | u32::from(word(4)) << 16;
         if !(1..=CHANNELS).contains(&channels) || !(4000..=192_000).contains(&rate) || !(1..=32).contains(&depth) {
-            return Err(format!("WMA Pro med {channels} kanaler i {rate} Hz och {depth} bitar stöds inte"));
+            return Err(format!("WMA Pro with {channels} channels at {rate} Hz and {depth} bits is not supported"));
         }
         let frame_bits = frame_bits(rate, flags);
         let halvings = u32::from(flags >> 3 & 7);
         if frame_bits > 13 || halvings > 5 || frame_bits < halvings + SHORTEST {
-            return Err(format!("WMA Pro med flaggorna {flags:#x} i {rate} Hz stöds inte"));
+            return Err(format!("WMA Pro with the flags {flags:#x} at {rate} Hz is not supported"));
         }
         let sizes: Vec<Size> = (0..=halvings).map(|n| Size::new(frame_bits - n, rate)).collect();
         let frame = 1usize << frame_bits;
@@ -145,7 +144,7 @@ impl Decoder {
             dimmed: flags & 0x80 != 0,
             sizes,
             channels: (0..channels).map(|_| Channel { wave: vec![0.0; 2 * frame], ..Channel::default() }).collect(),
-            // 90 decibel för 16 bitar, och fullt ljud är ett.
+            // 90 decibels for 16 bits, and full scale is one.
             scale: 10f32.powf(4.5 * f32::from(depth) / 16.0) / (depth as f32 - 1.0).exp2(),
             held: Vec::new(), held_bits: 0, number: None, spectra: Default::default(), damaged: 0,
         })
@@ -155,7 +154,7 @@ impl Decoder {
         &self.speakers
     }
 
-    /// Nästa paket hör inte ihop med det förra.
+    /// The next packet does not belong with the previous one.
     pub fn reset(&mut self) {
         self.lose();
         for channel in &mut self.channels {
@@ -170,10 +169,10 @@ impl Decoder {
         self.number = None;
     }
 
-    /// Ramarna som blev klara, varvade. Ett paket kan bara vara en fortsättning.
+    /// The frames that were completed, interleaved. A packet may be only a continuation.
     pub fn decode(&mut self, packet: &[u8]) -> Vec<f32> {
         let mut out = Vec::new();
-        // En behållare kan lägga flera i samma, och alla är lika långa.
+        // A container can put several in one, and all are equally long.
         for packet in packet.chunks(self.block) {
             if self.packet(packet, &mut out).is_none() {
                 self.damaged += 1;
@@ -187,11 +186,11 @@ impl Decoder {
         let mut bits = Bits::new(packet);
         let end = packet.len() * 8;
         let number = bits.take(4);
-        // Alltid ett och noll. Vad de säger är inte känt.
+        // Always one and zero. What they say is not known.
         bits.skip(2);
         let spill = bits.take(self.width) as usize;
         if self.number.is_some_and(|last| (last + 1) & 15 != number) && self.held_bits > 0 {
-            // Något paket emellan saknas, och ramen med det.
+            // Some packet in between is missing, and the frame with it.
             self.damaged += 1;
             self.held_bits = 0;
             self.held.clear();
@@ -201,7 +200,7 @@ impl Decoder {
             if self.held_bits == 0 {
                 return None;
             }
-            // Bara en fortsättning. Filens sista paket säger så också när ramen tar slut i det.
+            // Only a continuation. The last packet of the file says so also when the frame ends in it.
             self.hold(&mut bits, end)?;
             if self.prefixed && Bits::new(&self.held).take(self.width) as usize <= self.held_bits {
                 let held = std::mem::take(&mut self.held);
@@ -225,7 +224,7 @@ impl Decoder {
                 return None;
             }
             if !self.prefixed {
-                // Utan längd går det inte att veta var ramen slutar utan att läsa den.
+                // Without a length the only way to know where the frame ends is to read it.
                 let (next, more) = self.frame(packet, bits.at, out)?;
                 bits.at = next;
                 if !more {
@@ -241,7 +240,7 @@ impl Decoder {
                 break;
             }
             if length <= self.width as usize {
-                // Paketet är fyllt med nollor.
+                // The packet is padded with zeros.
                 return (length == 0).then_some(());
             }
             self.frame(packet, from, out);
@@ -254,9 +253,9 @@ impl Decoder {
         Some(())
     }
 
-    /// Sparar bitarna fram till `end`.
+    /// Saves the bits up to `end`.
     fn hold(&mut self, bits: &mut Bits, end: usize) -> Option<()> {
-        // En ram kan inte vara längre än det längsta som går att säga.
+        // A frame cannot be longer than the longest that can be expressed.
         if self.held_bits + end - bits.at > 2 << self.width {
             return None;
         }
@@ -273,8 +272,8 @@ impl Decoder {
         Some(())
     }
 
-    /// Läser en ram och ger ljudet, också när något i den var skadat: då är det
-    /// tyst där det tog slut. Ger var den slutade och om det kommer en till.
+    /// Reads a frame and gives the audio, also when something in it was damaged: then it is silent where
+    /// it ended. Gives where it ended and whether another one follows.
     fn frame(&mut self, data: &[u8], from: usize, out: &mut Vec<f32>) -> Option<(usize, bool)> {
         let mut bits = Bits::new(data);
         bits.at = from;
@@ -292,11 +291,11 @@ impl Decoder {
         let whole = whole && !bits.overrun() && told.is_none_or(|end| bits.at <= end);
         if !whole {
             self.damaged += 1;
-            // Det som inte blev läst är tyst, och ljudet före tonas ut.
+            // What was not read is silent, and the audio before it fades out.
             for c in 0..self.channels.len() {
                 let mut left = frame - self.channels[c].at;
                 while left > 0 {
-                    // Alla rutor är tvåpotenser av den kortaste.
+                    // All tiles are powers of two of the shortest.
                     let size = (0..self.sizes.len()).find(|&n| 1 << self.sizes[n].bits <= left).unwrap_or(self.sizes.len() - 1);
                     left = left.saturating_sub(1 << self.sizes[size].bits);
                     self.overlap(c, size, false);
@@ -318,12 +317,12 @@ impl Decoder {
         (whole || told.is_some()).then_some((after + 1, more))
     }
 
-    /// Hur ramen är delad, och hur mycket som ska bort i början och slutet.
+    /// How the frame is split, and how much to remove at the start and the end.
     fn tiles(&mut self, bits: &mut Bits) -> Option<[usize; 2]> {
         let frame = 1usize << self.sizes[0].bits;
         let halvings = self.sizes.len() as u32 - 1;
         let shortest = frame >> halvings;
-        // `at` är hur långt varje kanal är delad.
+        // `at` is how far each channel has been split.
         let mut at = [0; CHANNELS];
         let at = &mut at[..self.channels.len()];
         let same = halvings == 0 || bits.flag();
@@ -340,7 +339,7 @@ impl Decoder {
             let size = if frame - from == shortest {
                 halvings
             } else if halvings.is_power_of_two() {
-                // Hela ramen, eller hur många gånger den är halverad.
+                // The whole frame, or how many times it is halved.
                 if bits.flag() { 1 + bits.take(halvings.ilog2()) } else { 0 }
             } else {
                 bits.take(halvings.ilog2() + 1)
@@ -357,11 +356,11 @@ impl Decoder {
             }
         }
         if at.len() > 1 && bits.flag() && bits.flag() {
-            // En matris för den som har färre högtalare än kanaler. Vi har en egen.
+            // A matrix for those with fewer speakers than channels. We have our own.
             bits.skip(4 * at.len() * at.len());
         }
         if self.dimmed {
-            // Hur mycket den som vill ha jämnare ljud ska dämpa.
+            // How much to attenuate for anyone who wants more even audio.
             bits.skip(8);
         }
         let mut trim = [0; 2];
@@ -375,11 +374,11 @@ impl Decoder {
         Some(trim)
     }
 
-    /// Alla rutor i ramen. Falskt när något inte gick att läsa.
+    /// All tiles in the frame. False when something could not be read.
     fn play(&mut self, bits: &mut Bits, end: Option<usize>) -> bool {
         let frame = 1usize << self.sizes[0].bits;
         loop {
-            // Den kanal som har kommit kortast, och de som har likadana rutor där.
+            // The channel that has come the shortest way, and those that have identical tiles there.
             let Some(at) = self.channels.iter().map(|c| c.at).min().filter(|&at| at < frame) else { return true };
             let next = |c: &Channel| c.tiles.get(c.tile).copied().filter(|_| c.at == at);
             let Some(size) = self.channels.iter().find_map(next) else { return false };
@@ -394,13 +393,13 @@ impl Decoder {
         }
     }
 
-    /// En ruta i kanalerna `members`. Falskt när den är tyst.
+    /// One tile in the channels `members`. False when it is silent.
     fn tile(&mut self, bits: &mut Bits, size: usize, members: &[usize], spectra: &mut [Vec<f32>; CHANNELS]) -> Option<bool> {
         let length_bits = self.sizes[size].bits;
         let length = 1usize << length_bits;
         let bands = self.sizes[size].edges.len() - 1;
         if bits.flag() {
-            // Något som kom senare, eller fyllning.
+            // Something that came later, or padding.
             let mut more = bits.take(2);
             if more == 0 {
                 let wide = bits.take(4);
@@ -417,7 +416,7 @@ impl Decoder {
             return Some(false);
         }
 
-        // Hur många tal som står fyra och fyra. Annars tills det blir glest.
+        // How many values are given four by four. Otherwise until they become sparse.
         let mut dense = vec![None; members.len()];
         if bits.flag() {
             for count in &mut dense {
@@ -465,14 +464,14 @@ impl Decoder {
             let strongest = channel.scales.iter().max()?;
             for (band, scale) in edges.windows(2).zip(&channel.scales) {
                 let decibel = level - (strongest - scale) * channel.step;
-                // En kodare har aldrig så starka steg. Då är det ett skadat paket.
+                // An encoder never has steps this strong. Then it is a damaged packet.
                 if decibel > 400 {
                     return None;
                 }
                 let gain = 10f32.powf(decibel as f32 * 0.05) * self.scale;
                 spectra[c][band[0]..band[1]].iter_mut().for_each(|v| *v *= gain);
             }
-            // Så stora tal finns inte i något ljud, och nästa steg ska klara dem.
+            // Values this large do not occur in any audio, and the next step must cope with them.
             if !spectra[c].iter().all(|v| v.abs() < 1e9) {
                 return None;
             }
@@ -480,7 +479,7 @@ impl Decoder {
         Some(true)
     }
 
-    /// Vilka kanaler som är blandade med vilka.
+    /// Which channels are mixed with which.
     fn groups(&self, bits: &mut Bits, members: &[usize], bands: usize) -> Option<Vec<Group>> {
         if bits.flag() {
             return None;
@@ -504,7 +503,7 @@ impl Decoder {
             let count = chosen.len();
             let matrix = match count {
                 2 if bits.flag() => {
-                    // Ett till finns, men vad det betyder är inte känt.
+                    // There is one more, but what it means is not known.
                     if bits.flag() {
                         return None;
                     }
@@ -535,7 +534,7 @@ impl Decoder {
         for (n, band) in edges.windows(2).enumerate() {
             if group.bands >> n & 1 == 0 {
                 if self.channels.len() == 2 {
-                    // Bandet är inte blandat, men lika starkt som om det vore det.
+                    // The band is not mixed, but as strong as if it were.
                     for &c in &group.members {
                         spectra[c][band[0]..band[1]].iter_mut().for_each(|v| *v *= 181.0 / 128.0);
                     }
@@ -554,8 +553,8 @@ impl Decoder {
         }
     }
 
-    /// Styrkan i varje band. I ramens första ruta sägs den alltid. Sedan kan den
-    /// vara som förut, eller ändras lite.
+    /// The strength in each band. In the first tile of the frame it is always given. After that it can be
+    /// as before, or change a little.
     fn scales(&mut self, bits: &mut Bits, c: usize, size: usize) -> Option<()> {
         let edges = &self.sizes[size].edges;
         let bands = edges.len() - 1;
@@ -563,7 +562,8 @@ impl Decoder {
         let changed = channel.tile == 0 || bits.flag();
         channel.scales.clear();
         if channel.told.is_empty() {
-            // Sägs inget alls är allt lika starkt. FFmpeg tar då något från en ram före.
+            // If nothing at all is given, everything is equally strong. FFmpeg then takes something from an
+            // earlier frame.
             channel.scales.resize(bands, 0);
             if !changed {
                 channel.step = 1;
@@ -576,8 +576,8 @@ impl Decoder {
                 *scale = last;
             }
         } else {
-            // Rutan kan ha en annan längd än den styrkan sades för. Då gäller bandet
-            // där mitten av det nya ligger.
+            // The tile can have another length than the one the strength was given for. Then the band where the
+            // middle of the new one lies applies.
             let old = &self.sizes[channel.told_size];
             for band in edges.windows(2) {
                 let middle = ((band[0] + band[1] - 1) / 2) << old.bits >> self.sizes[size].bits;
@@ -608,13 +608,13 @@ impl Decoder {
         Some(())
     }
 
-    /// Räknar om en ruta till ljud och lägger den över slutet av den förra.
+    /// Transforms a tile to audio and lays it over the end of the previous one.
     fn overlap(&mut self, c: usize, size: usize, heard: bool) {
         let half_frame = 1usize << self.sizes[0].bits >> 1;
         let channel = &mut self.channels[c];
         let length = 1usize << self.sizes[size].bits;
         let from = half_frame + channel.at;
-        // Den kortare av de två bestämmer hur lång övergången är.
+        // The shorter of the two decides how long the crossfade is.
         let shared = size.max(channel.before);
         let slope = &self.sizes[shared].slope;
         let over = slope.len();
@@ -631,7 +631,7 @@ impl Decoder {
                 let own = if n < half { spectrum[n + half] } else { -spectrum[length + half - 1 - n] };
                 *v += own * slope.get(n - edge).unwrap_or(&1.0);
             }
-            // Slutet tonas ut när nästa ruta är känd.
+            // The end is faded out when the next tile is known.
             for (n, v) in wave[length..].iter_mut().enumerate() {
                 *v = if n < half { -spectrum[half - 1 - n] } else { -spectrum[n - half] };
             }
@@ -642,8 +642,8 @@ impl Decoder {
     }
 }
 
-/// Talen i en ruta: fyra och fyra, två och två eller ett och ett, och när det
-/// blir glest hur många nollor det är emellan.
+/// The values in a tile: four by four, two by two or one by one, and when they become sparse how many
+/// zeros there are in between.
 fn numbers(bits: &mut Bits, dense: Option<usize>, out: &mut [f32]) -> Option<()> {
     let length = out.len();
     let sparse = usize::from(bits.flag());
@@ -708,7 +708,7 @@ fn numbers(bits: &mut Bits, dense: Option<usize>, out: &mut [f32]) -> Option<()>
     Some(())
 }
 
-/// Ett tal som inte ryms i tabellerna, med så många bitar som det behöver.
+/// A value that does not fit in the tables, with as many bits as it needs.
 fn large(bits: &mut Bits) -> u32 {
     let wide = match bits.peek32() >> 29 {
         0..4 => (1, 8),
@@ -720,7 +720,7 @@ fn large(bits: &mut Bits) -> u32 {
     bits.take(wide.1)
 }
 
-/// En matris ur vinklar: först tecknen, och sedan ett varv för varje par av kanaler.
+/// A matrix from angles: first the signs, and then one rotation for each pair of channels.
 fn turned(bits: &mut Bits, count: usize) -> Vec<f32> {
     let angles: Vec<f32> = (0..count * (count - 1) / 2).map(|_| PI * (bits.take(6) as f32 - 32.0) / 64.0).collect();
     let mut out = vec![0.0; count * count];
@@ -739,13 +739,13 @@ fn turned(bits: &mut Bits, count: usize) -> Vec<f32> {
     out
 }
 
-/// Den färdiga matrisen: en cosinustransform, avrundad till 256-delar.
+/// The ready-made matrix: a cosine transform, rounded to 256ths.
 fn cosine(count: usize) -> Vec<f32> {
     let size = count as f32;
     (0..count)
         .flat_map(|row| (0..count).map(move |column| (row, column)))
         .map(|(row, column)| {
-            // Tre kanaler är vänster, höger och mitten, och mitten hör hemma emellan.
+            // Three channels are left, right and center, and the center belongs in between.
             let place = if count == 3 { [0, 2, 1][row] } else { row } as f32;
             let level = if column == 0 { 1.0 / size } else { 2.0 / size }.sqrt();
             (level * ((2.0 * place + 1.0) * column as f32 * PI / (2.0 * size)).cos() * 256.0 + 0.5).floor() / 256.0
@@ -753,7 +753,7 @@ fn cosine(count: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Hur många punkter en ram har, som tvåpotens.
+/// How many samples a frame has, as a power of two.
 pub(super) fn frame_bits(rate: usize, flags: u16) -> u32 {
     let bits = match rate {
         ..=16_000 => 9,
@@ -770,7 +770,7 @@ pub(super) fn frame_bits(rate: usize, flags: u16) -> u32 {
     }
 }
 
-/// Högtalarna som bitarna i masken står för, i samma ordning som i WAV.
+/// The speakers that the bits in the mask stand for, in the same order as in WAV.
 pub(super) fn speakers(mask: u32, channels: usize) -> Vec<Speaker> {
     use Speaker::*;
     const ORDER: [Speaker; 11] = [
@@ -785,7 +785,7 @@ impl Size {
         let length = 1usize << bits;
         let mut edges = vec![0];
         for hertz in EDGES {
-            // Alltid jämna fyrtal.
+            // Always multiples of four.
             let edge = (2 * length * hertz + 2 * rate) / (4 * rate) * 4;
             if edge >= length {
                 break;

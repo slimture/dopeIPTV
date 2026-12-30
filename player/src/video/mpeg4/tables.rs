@@ -1,16 +1,16 @@
-//! Tabellerna i ISO 14496-2, bilaga B, och de fasta matriserna.
+//! The tables in ISO 14496-2, annex B, and the fixed matrices.
 use crate::video::mpeg2::bits::Bits;
 use crate::video::mpeg2::tables::{ALTERNATE, MOTION, Vlc, zigzag};
 use std::sync::LazyLock;
 
 pub static TABLES: LazyLock<Tables> = LazyLock::new(Tables::new);
 
-/// Makroblockets sort, i den ordning standarden räknar dem.
+/// The macroblock type, in the order the standard counts them.
 pub const INTER_QUANT: u8 = 1;
 pub const FOUR: u8 = 2;
 pub const INTRA: u8 = 3;
 pub const INTRA_QUANT: u8 = 4;
-/// Utfyllnad utan innehåll.
+/// Stuffing without content.
 pub const STUFFING: u8 = 5;
 
 const COLOUR_I: &[(&str, (u8, u8))] = &[
@@ -24,12 +24,12 @@ const COLOUR_P: &[(&str, (u8, u8))] = &[
     ("000000010", (4, 3)), ("000000001", (STUFFING, 0)),
 ];
 
-/// Vilka av de fyra ljusa blocken som har något, i intra.
+/// Which of the four luma blocks have something, in intra.
 const LIGHT: [&str; 16] = [
     "0011", "00101", "00100", "1001", "00011", "0111", "000010", "1011", "00010", "000011", "0101", "1010", "0100", "1000", "0110", "11",
 ];
 
-/// Efter de sjutton första som är som i MPEG-2.
+/// After the first seventeen, which are as in MPEG-2.
 const MORE_MOTION: [&str; 16] = [
     "0000001011", "0000001010", "0000001001", "0000001000", "0000000111", "0000000110", "0000000101", "0000000100", "00000000111",
     "00000000110", "00000000101", "00000000100", "00000000011", "00000000010", "000000000011", "000000000010",
@@ -47,8 +47,8 @@ const SPRITE: [&str; 15] = [
     "111111111110",
 ];
 
-// En rad per antal nollor före, och i den storlekarna från 1. LAST gäller det
-// sista värdet i blocket.
+// One row per number of zeros before, and in it the magnitudes from 1. LAST applies to the
+// last value in the block.
 const INTER_FIRST: &[&str] = &[
     "10 1111 010101 0010111 00011111 000100101 000100100 0000100001 0000100000 00000000111 00000000110 00000100000",
     "110 010100 00011110 0000001111 00000100001 000001010000", "1110 00011101 0000001110 000001010001",
@@ -97,7 +97,7 @@ pub const INTER_MATRIX: [u8; 64] = [
     22, 23, 25, 26, 27, 28, 21, 22, 23, 24, 26, 27, 28, 30, 22, 23, 24, 26, 27, 28, 30, 31, 23, 24, 25, 27, 28, 30, 31, 33,
 ];
 
-/// Nollor före, värdet med tecken, och om det är blockets sista.
+/// Zeros before, the value with sign, and whether it is the last in the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Coefficient {
     pub run: u8,
@@ -105,16 +105,16 @@ pub struct Coefficient {
     pub last: bool,
 }
 
-/// Koefficienterna i intra eller inter.
+/// The coefficients in intra or inter.
 pub struct Coefficients {
-    /// Kodordets längd med tecknet, noll när det inte finns.
+    /// The length of the code word with the sign, zero when it does not exist.
     table: Vec<(u8, Coefficient)>,
-    /// Största värdet för varje antal nollor, och tvärtom.
+    /// The largest value for each number of zeros, and vice versa.
     levels: [[u8; 64]; 2],
     runs: [[u8; 64]; 2],
 }
 
-/// Det längsta kodordet med tecken, och numret som betyder att något annat följer.
+/// The longest code word with sign, and the number that means that something else follows.
 const LONGEST: u32 = 13;
 const ESCAPED: u8 = 255;
 
@@ -151,7 +151,7 @@ impl Coefficients {
         (length > 0).then_some(value)
     }
 
-    /// 7.4.1.3: det som är för stort för tabellen läggs till på tre sätt.
+    /// 7.4.1.3: what is too large for the table is added in three ways.
     #[inline]
     pub fn read(&self, bits: &mut Bits) -> Option<Coefficient> {
         let value = self.plain(bits)?;
@@ -178,15 +178,15 @@ impl Coefficients {
 }
 
 pub struct Tables {
-    /// Sort och de två färgblocken, i bilder utan rörelse och med.
+    /// Type and the two chroma blocks, in pictures without motion and with.
     pub colour: [Vlc<(u8, u8)>; 2],
     pub light: Vlc<u8>,
     pub motion: Vlc<u8>,
     pub dc_size: [Vlc<u8>; 2],
     pub sprite: Vlc<u8>,
-    /// Intra och inter.
+    /// Intra and inter.
     pub coefficients: [Coefficients; 2],
-    /// Snett, längs raderna och längs kolumnerna.
+    /// Diagonally, along the rows and along the columns.
     pub scans: [[u8; 64]; 3],
 }
 

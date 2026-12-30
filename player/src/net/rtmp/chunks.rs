@@ -1,14 +1,14 @@
-//! Meddelandena i RTMP, som skickas uppdelade och om vartannat (Adobes RTMP 1.0, kapitel 5).
+//! The messages in RTMP, which are sent split up and interleaved (Adobe's RTMP 1.0, chapter 5).
 use super::super::error::{Error, Kind};
 use std::collections::BTreeMap;
 
-/// Så stor får en bild vara, och så många följder kan pågå samtidigt.
+/// This is how large a picture may be, and how many sequences may be in progress at the same time.
 const MOST: usize = 8 << 20;
 const FOLLOWED: usize = 64;
-/// Halva meddelanden i alla följder tillsammans.
+/// Half messages in all sequences together.
 const MOST_ALL: usize = 32 << 20;
 const USUAL: usize = 128;
-/// Så mycket ryms i de vanliga fälten för tid. Är de fulla står tiden efteråt.
+/// This much fits in the ordinary time fields. If they are full, the time comes afterwards.
 const FAR: u32 = 0xff_ffff;
 
 pub const SIZE: u8 = 1;
@@ -18,18 +18,18 @@ pub const EVENT: u8 = 4;
 pub const WINDOW: u8 = 5;
 pub const SOUND: u8 = 8;
 pub const PICTURE: u8 = 9;
-/// Med AMF 3 står en nolla först, och sedan är det detsamma.
+/// With AMF 3 a zero comes first, and after that it is the same.
 pub const DATA3: u8 = 15;
 pub const COMMAND3: u8 = 17;
 pub const DATA: u8 = 18;
 pub const COMMAND: u8 = 20;
-/// Flera ljud och bilder i ett.
+/// Several sounds and pictures in one.
 pub const MANY: u8 = 22;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub kind: u8,
-    /// I millisekunder.
+    /// In milliseconds.
     pub time: u32,
     pub stream: u32,
     pub data: Vec<u8>,
@@ -39,7 +39,7 @@ pub struct Message {
 struct Follow {
     kind: u8,
     time: u32,
-    /// Fältet för tid, som det stod. Nästa kan gälla lika mycket till.
+    /// The time field, as it was written. The next one can apply the same amount again.
     field: u32,
     far: bool,
     length: usize,
@@ -49,7 +49,7 @@ struct Follow {
 
 pub struct Reader {
     follows: BTreeMap<u32, Follow>,
-    /// Så långa är delarna.
+    /// This is how long the parts are.
     size: usize,
 }
 
@@ -62,10 +62,10 @@ impl Reader {
         Self { follows: BTreeMap::new(), size: USUAL }
     }
 
-    /// Nästa del i `d`: hur många bytes den tog, och meddelandet om det blev helt.
-    /// `None` när mer behövs.
+    /// The next part in `d`: how many bytes it took, and the message if it became complete. `None` when
+    /// more is needed.
     pub fn next(&mut self, d: &[u8]) -> Result<Option<(usize, Option<Message>)>, Error> {
-        let bad = || Error::from(Kind::Malformed("inte RTMP"));
+        let bad = || Error::from(Kind::Malformed("not RTMP"));
         let Some((&first, mut rest)) = d.split_first() else { return Ok(None) };
         let mut take = |count: usize| {
             let (this, after) = rest.split_at_checked(count)?;
@@ -89,13 +89,13 @@ impl Reader {
             if form < 3 { number(&head[..3]) } else { known.map_or(0, |f| f.field) },
         );
         if length > MOST {
-            return Err(Kind::TooLarge("en bild").into());
+            return Err(Kind::TooLarge("a picture").into());
         }
         let far = if form < 3 { field == FAR } else { known.is_some_and(|f| f.far) };
         let mut long = None;
         if far {
             let Some(next) = rest.get(..4) else { return Ok(None) };
-            // Några servrar säger inte om den i delarna efter den första.
+            // Some servers do not repeat it in the parts after the first.
             if form < 3 || known.is_some_and(|f| number(next) == f.field) {
                 (long, rest) = (Some(number(next)), &rest[4..]);
             }
@@ -106,7 +106,7 @@ impl Reader {
         let used = d.len() - rest.len() + count;
 
         if self.follows.values().map(|f| f.data.len()).sum::<usize>() + count > MOST_ALL {
-            return Err(Kind::TooLarge("det som är halvt framme").into());
+            return Err(Kind::TooLarge("what has half arrived").into());
         }
         let follow = self.follows.entry(id).or_default();
         if begins {
@@ -134,7 +134,7 @@ impl Reader {
     }
 }
 
-/// Ett meddelande från oss, i delar av den vanliga storleken.
+/// A message from us, in parts of the usual size.
 pub fn write(id: u8, message: &Message) -> Vec<u8> {
     let mut out = vec![id];
     out.extend(&message.time.min(FAR - 1).to_be_bytes()[1..]);
@@ -166,13 +166,13 @@ mod tests {
         let one = Message { kind: PICTURE, time: 70, stream: 1, data: (0..300).map(|n| n as u8).collect() };
         let two = Message { kind: SOUND, time: 71, stream: 1, data: vec![9; 130] };
         let (a, b) = (write(6, &one), write(4, &two));
-        // Första delen av den ena, hela den andra och sedan resten.
+        // The first part of one, all of the other and then the rest.
         let mixed = [&a[..12 + 128], &b, &a[12 + 128..]].concat();
         assert_eq!(all(&mut Reader::new(), &mixed), [two.clone(), one.clone()]);
         for end in 0..mixed.len() {
             all(&mut Reader::new(), &mixed[..end]);
         }
-        // Samma huvud en gång till: lika långt, lika sort, och lika mycket senare.
+        // The same header once more: the same length, the same kind, and the same amount later.
         let mut reader = Reader::new();
         let size = write(2, &Message { kind: SIZE, time: 0, stream: 0, data: vec![0, 0, 16, 0] });
         let again = [&size[..], &[4, 0, 0, 10, 0, 0, 1, SOUND, 1, 0, 0, 0, 5], &[0x84, 0, 0, 7, 6], &[0xc4, 8]].concat();
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn lang_tid_och_nonsens() {
-        // Över fyra timmar står tiden efteråt, och i nästa del en gång till, eller inte.
+        // Above four hours the time comes afterwards, and in the next part once more, or not.
         for repeated in [true, false] {
             let mut d = vec![4, 255, 255, 255, 0, 0, 200, SOUND, 1, 0, 0, 0, 1, 2, 3, 4];
             d.extend([7; 128]);

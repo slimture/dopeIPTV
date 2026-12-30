@@ -1,6 +1,6 @@
-//! SRT efter det öppna utkastet draft-sharabayko-srt-01, ingen kod kopierad. Vi
-//! ringer upp och tar emot. Paket som tappas begärs igen, och allt lämnas ut i
-//! sändarens takt en bestämd stund senare.
+//! SRT from the open draft draft-sharabayko-srt-01, no code copied. We call and receive. Packets that
+//! are lost are requested again, and everything is handed out at the sender's pace a fixed time
+//! later.
 use super::cancel::Cancel;
 use super::error::{Error, Kind};
 use super::http::Client;
@@ -19,22 +19,22 @@ mod key;
 mod order;
 mod packet;
 
-/// Vi säger att vi kan det som version 1.5 kan.
+/// We say that we support what version 1.5 supports.
 const VERSION: u32 = 0x0001_0500;
-/// Paketen har tider åt båda håll, kan vara låsta, får vara för sena, och vi ber
-/// om dem flera gånger och ser vilka som är sända på nytt.
+/// The packets have times in both directions, can be encrypted, may be too late, and we ask for them
+/// several times and see which ones are retransmitted.
 const ABLE: u32 = 0x3f;
 const LATENCY: Duration = Duration::from_millis(120);
 const MOST_LATENCY: Duration = Duration::from_secs(20);
-/// Så ofta sägs hälsningen om, och så ofta säger vi vad som har kommit.
+/// How often the greeting is repeated, and how often we say what has arrived.
 const AGAIN: Duration = Duration::from_millis(250);
 const REPORT: Duration = Duration::from_millis(10);
 const ALIVE: Duration = Duration::from_secs(1);
-/// En server som inte har något att sända säger ändå till varje sekund.
+/// A server that has nothing to send still says so every second.
 const LEAST_SILENCE: Duration = Duration::from_secs(2);
-/// Det som ska lämnas ut så här snart kan lika gärna gå nu.
+/// What is to be handed out this soon may just as well go now.
 const TOGETHER: Duration = Duration::from_millis(3);
-/// Så många luckor får plats i ett paket.
+/// How many gaps fit in one packet.
 const GAPS: usize = 180;
 const WAITING: usize = 256;
 
@@ -43,54 +43,54 @@ pub struct Address {
     port: u16,
     stream: String,
     password: String,
-    /// Noll: som servern vill.
+    /// Zero: as the server wants.
     length: usize,
     latency: Duration,
 }
 
 impl Address {
-    /// `srt://dator:port?streamid=...&passphrase=...&latency=...`
+    /// `srt://host:port?streamid=...&passphrase=...&latency=...`
     fn parse(text: &str) -> Result<Self, Error> {
         let bad = |why| Error::from(Kind::Address(why));
         let rest = text.trim().get(6..).unwrap_or("");
         let (place, tail) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
-        let (host, port) = place.rsplit_once(':').ok_or(bad("porten saknas"))?;
+        let (host, port) = place.rsplit_once(':').ok_or(bad("the port is missing"))?;
         let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
-        let port = port.parse().ok().filter(|p| *p > 0).ok_or(bad("fel port"))?;
+        let port = port.parse().ok().filter(|p| *p > 0).ok_or(bad("wrong port"))?;
         if host.is_empty() {
-            return Err(Kind::Unsupported("SRT där servern ringer upp oss").into());
+            return Err(Kind::Unsupported("SRT where the server calls us").into());
         }
         let mut address = Self { host: host.to_owned(), port, stream: String::new(), password: String::new(), length: 0, latency: LATENCY };
         for (name, value) in tail.split_once('?').map_or("", |t| t.1).split('&').filter_map(|p| p.split_once('=')) {
-            let value = String::from_utf8(percent_decode(value)).map_err(|_| bad("tecknen"))?;
-            let number = || value.parse::<u64>().map_err(|_| bad("ett tal"));
+            let value = String::from_utf8(percent_decode(value)).map_err(|_| bad("the characters"))?;
+            let number = || value.parse::<u64>().map_err(|_| bad("a number"));
             match name {
                 "streamid" | "srt_streamid" => address.stream = value,
                 "passphrase" => address.password = value,
                 "pbkeylen" => address.length = number()? as usize,
                 "latency" | "rcvlatency" => {
-                    // I SRT är det millisekunder, men i FFmpeg mikrosekunder. Över 20 s är ingen.
+                    // In SRT it is milliseconds, but in FFmpeg microseconds. Nobody uses more than 20 s.
                     let (time, most) = (number()?, MOST_LATENCY.as_millis() as u64);
                     address.latency = if time > most { Duration::from_micros(time) } else { Duration::from_millis(time) }.min(MOST_LATENCY);
                 }
-                "mode" if value != "caller" => return Err(Kind::Unsupported("SRT där servern ringer upp oss").into()),
+                "mode" if value != "caller" => return Err(Kind::Unsupported("SRT where the server calls us").into()),
                 _ => {}
             }
         }
         if address.stream.len() > 512 {
-            return Err(bad("för lång"));
+            return Err(bad("too long"));
         }
         if !matches!(address.length, 0 | 16 | 24 | 32) || !address.password.is_empty() && !(10..80).contains(&address.password.len()) {
-            return Err(bad("lösenordet ska ha mellan 10 och 79 tecken, och nyckeln 16, 24 eller 32"));
+            return Err(bad("the password must have 10 to 79 characters, and the key 16, 24 or 32"));
         }
         Ok(address)
     }
 }
 
-/// Varför servern sade nej.
+/// Why the server said no.
 fn refused(kind: u32) -> Error {
     match kind.wrapping_sub(packet::REFUSED) {
-        8 => Kind::Unsupported("serverns version av SRT").into(),
+        8 => Kind::Unsupported("the server's version of SRT").into(),
         11 | 10 => Kind::Status { code: 401, retry_after: None }.into(),
         code @ 1100..1600 => Kind::Status { code: code as u16 - 1000, retry_after: None }.into(),
         2 | 7 => Kind::Status { code: 403, retry_after: None }.into(),
@@ -100,27 +100,28 @@ fn refused(kind: u32) -> Error {
 
 struct Session {
     socket: UdpSocket,
-    /// Serverns nummer, som våra paket ska ha, och vårt.
+    /// The server's number, which our packets must have, and ours.
     to: u32,
     own: u32,
     begun: Instant,
     lock: Option<Lock>,
     order: Order,
-    /// Rapporterna: numret på den senaste, vad den sade, och de som inte är besvarade.
+    /// The reports: the number of the latest, what it said, and those that are not answered.
     reports: u32,
     told: u32,
     waiting: VecDeque<(u32, Instant)>,
     tick: Instant,
-    /// Tiden fram och tillbaka, och hur den varierar, i mikrosekunder.
+    /// The round-trip time, and how it varies, in microseconds.
     round: (u32, u32),
-    /// Räknat sedan förra rapporten, och takten: paket och bytes i sekunden.
+    /// Counted since the last report, and the rate: packets and bytes per second.
     counted: (u32, u32),
     rate: (f64, f64),
     sent: Instant,
-    /// Så länge har det varit tyst medan vi väntat, och utan innehåll.
+    /// How long it has been silent while we waited, and without content.
     quiet: [Duration; 2],
     begins: bool,
-    /// Det kom innehåll som inte går att använda: nyckeln fattas, eller så är numret ett helt annat.
+    /// Content arrived that cannot be used: the key is missing, or the number is a completely different
+    /// one.
     useless: bool,
     told_quiet: bool,
     closing: bool,
@@ -136,7 +137,7 @@ impl Drop for Session {
     }
 }
 
-/// Skickar hälsningen tills ett svar på den kommer.
+/// Sends the greeting until an answer to it arrives.
 fn greet(socket: &UdpSocket, cancel: &Cancel, begun: Instant, hello: &Hello, deadline: Instant) -> Result<(Hello, u32), Error> {
     let mut data = Vec::new();
     loop {
@@ -144,10 +145,10 @@ fn greet(socket: &UdpSocket, cancel: &Cancel, begun: Instant, hello: &Hello, dea
         if now >= deadline {
             return Err(Kind::Timeout.into());
         }
-        // Tar ingen emot än kan det komma ett fel här. Vi försöker tills tiden är ute.
+        // If nobody is receiving yet, an error can come here. We try until the time is up.
         let _ = socket.send(&control(Sort::Handshake, 0, 0, begun.elapsed().as_micros() as u32, 0, &hello.bytes()));
         let again = deadline.min(now + AGAIN);
-        // Kommer det skräp hela tiden är den alltid redo, så klockan får säga till.
+        // If garbage keeps arriving it is always ready, so the clock has to decide.
         while Instant::now() < again && cancel.wait_any(&[source(socket)], again)? {
             while Instant::now() < again && udp::receive(socket, &mut data)?.is_some() {
                 let Some((Packet::Control { sort: Sort::Handshake, time, body, .. }, _)) = packet::parse(&data).filter(|p| p.1 == hello.id) else { continue };
@@ -178,7 +179,7 @@ impl line::Session for Session {
         for (at, to) in all.iter().enumerate() {
             let share = deadline.saturating_duration_since(Instant::now()) / (all.len() - at) as u32;
             result = Self::connect(client, address, *to, Instant::now() + share);
-            // Bara den som inte svarar kan finnas någon annanstans.
+            // Only one that does not answer can be somewhere else.
             if !matches!(&result, Err(e) if e.kind == Kind::Timeout) {
                 break;
             }
@@ -223,7 +224,7 @@ impl Session {
         };
         let (first, _) = greet(&socket, client.cancel(), begun, &hello, deadline)?;
         if first.version < 5 || first.flags != packet::MAGIC {
-            return Err(Kind::Unsupported("serverns version av SRT").into());
+            return Err(Kind::Unsupported("the server's version of SRT").into());
         }
         let latency = address.latency.as_millis() as u32;
         hello = Hello { version: 5, flags: 1, kind: packet::CONCLUSION, cookie: first.cookie, ..hello };
@@ -243,7 +244,7 @@ impl Session {
         }
         let (answer, time) = greet(&socket, client.cancel(), begun, &hello, deadline)?;
         let now = Instant::now();
-        // Ett enda ord som svar på nyckeln säger att den inte gick att öppna.
+        // A single word as the answer to the key says that it could not be opened.
         let locked_out = lock.is_some() && answer.get(packet::KEY_ANSWER).is_none_or(|k| k.len() <= 4);
         let theirs = answer.get(packet::ANSWER).and_then(|a| word(a, 2)).unwrap_or(0) & 0xffff;
         let latency = address.latency.max(Duration::from_millis(theirs.into())).min(MOST_LATENCY);
@@ -252,29 +253,29 @@ impl Session {
             tick: now, round: (100_000, 50_000), counted: (0, 0), rate: (0.0, 0.0), sent: now, quiet: [Duration::ZERO; 2], begins: true, useless: false, told_quiet: false,
             closing: false, ready: Vec::new(), at: 0,
         };
-        // Servern tror att vi är med, så den får höra att vi går.
+        // The server thinks that we are in, so it is told that we are leaving.
         if locked_out { Err(refused(packet::REFUSED + 10)) } else { Ok(this) }
     }
 
     fn send(&mut self, sort: Sort, extra: u16, info: u32, body: &[u8]) {
         let packet = control(sort, extra, info, self.begun.elapsed().as_micros() as u32, self.to, body);
-        // Är det fullt eller borta räknas det som tappat på vägen.
+        // If it is full or gone, that counts as lost on the way.
         let _ = self.socket.send(&packet);
         self.sent = Instant::now();
     }
 
-    /// Så länge väntar vi innan samma sak begärs igen.
+    /// How long we wait before the same thing is requested again.
     fn patience(&self) -> Duration {
         Duration::from_micros(u64::from(self.round.0) + 4 * u64::from(self.round.1)).clamp(Duration::from_millis(20), Duration::from_secs(1))
     }
 
-    /// Väntar på nästa paket eller tills något ska göras.
+    /// Waits for the next packet or until something has to be done.
     fn pump(&mut self, client: &Client) -> Result<(), Error> {
         let now = Instant::now();
         let limit = if self.begins { client.options.response_timeout } else { client.options.silence }.max(LEAST_SILENCE);
         let deadline = [Some(self.tick + REPORT), self.order.next_due()].into_iter().flatten().min().unwrap_or(now);
         client.cancel().wait_any(&[source(&self.socket)], deadline.max(now))?;
-        // Bara tiden vi väntar räknas, inte när spelaren är mätt.
+        // Only the time we wait counts, not when the player is full.
         let waited = now.elapsed();
         self.quiet = self.quiet.map(|q| q + waited);
         let mut data = Vec::new();
@@ -291,9 +292,9 @@ impl Session {
         if self.quiet[0] >= limit || self.begins && self.quiet[1] >= limit {
             return Err(Kind::Timeout.into());
         }
-        // Servern finns men sänder inget: det kan börja igen när som helst.
+        // The server is there but sends nothing: it can start again at any time.
         let silent = self.quiet[1] >= limit;
-        // Men sänder den sådant som vi inte kan använda blir det aldrig bättre av att vänta.
+        // But if it sends things that we cannot use, waiting never makes it better.
         if std::mem::take(&mut self.useless) && silent {
             return Err(Kind::Timeout.into());
         }
@@ -311,7 +312,7 @@ impl Session {
                 let mut data = data.to_vec();
                 if lock > 0 && !self.lock.as_ref().is_some_and(|l| l.open(lock, number, &mut data)) {
                     self.useless = true;
-                    return; // Nyckeln till det här har inte kommit.
+                    return; // The key to this has not arrived.
                 }
                 self.useless |= !self.order.expects(number);
                 self.begins = false;
@@ -331,7 +332,7 @@ impl Session {
                     self.order.give_up(from & packet::NUMBERS, to & packet::NUMBERS);
                 }
             }
-            // En ny nyckel. Svaret är samma meddelande, när den gick att öppna.
+            // A new key. The answer is the same message, when it could be opened.
             Packet::Control { sort: Sort::More, extra: packet::KEY, body, .. } if self.lock.as_mut().is_some_and(|l| l.learn(body)) => {
                 self.send(Sort::More, packet::KEY_ANSWER, 0, body);
             }
@@ -340,7 +341,7 @@ impl Session {
         }
     }
 
-    /// Säger vad som har kommit, vad som fattas och att vi finns.
+    /// Says what has arrived, what is missing and that we are here.
     fn report(&mut self, now: Instant) {
         let since = now.saturating_duration_since(self.tick);
         if since < REPORT {
@@ -375,7 +376,7 @@ impl Session {
     }
 }
 
-/// Är det en sådan adress?
+/// Is it such an address?
 pub fn is_srt(address: &str) -> bool {
     address.trim_start().get(..6).is_some_and(|a| a.eq_ignore_ascii_case("srt://"))
 }

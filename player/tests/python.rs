@@ -1,5 +1,5 @@
-//! python/dopeplayer.py i en riktig QOpenGLWidget, som i dopeIPTV, på en
-//! låtsasskärm (Xvnc) utan nätport. Hoppas över om Xvnc eller PyQt6 saknas.
+//! python/dopeplayer.py in a real QOpenGLWidget, as in dopeIPTV, on a pretend screen (Xvnc) without a
+//! network port. Skipped if Xvnc or PyQt6 is missing.
 #![cfg(feature = "prov")]
 use std::fs::File;
 use std::process::{Child, Command, Stdio};
@@ -17,7 +17,7 @@ impl Drop for Screen {
     }
 }
 
-/// Mesa ritar i processorn, vilket grafikkort datorn än har.
+/// Mesa draws in the CPU, whatever GPU the computer has.
 fn software(program: &str) -> Command {
     let mut command = Command::new(program);
     command
@@ -49,11 +49,11 @@ fn spelar_i_qt() {
         "-metadata:s:s:0", "language=swe", "-disposition:s:0", "0", "-f", "matroska"];
     let red = Temp::with("qt.mkv", &ffmpeg(&add, &[]));
 
-    // Bara ljud, till figurerna av musiken.
+    // Only sound, for the visualizations of the music.
     let tone = ["-f", "lavfi", "-i", "sine=1000:duration=8", "-af", "volume=6", "-ac", "2", "-c:a", "mp2", "-f", "mpegts"];
     let music = Temp::with("musik.ts", &ffmpeg(&tone, &[]));
 
-    // Sökvägen till en unix-sockel får vara högst 107 tecken.
+    // The path to a unix socket may be at most 107 characters.
     let socket = format!("/tmp/dope-{}-vnc", std::process::id());
     let number = Temp::new("skarm");
     let server = software("sh")

@@ -1,5 +1,5 @@
-//! Gör om bilden till H.264 på väg till filen, och lägger resten av spåren rätt
-//! bredvid: bilden kommer senare ut ur kodaren än den gick in.
+//! Transcodes the picture to H.264 on its way to the file, and puts the other tracks right
+//! beside it: the picture comes out of the encoder later than it went in.
 mod pace;
 mod pipe;
 mod text;
@@ -22,35 +22,35 @@ use std::sync::atomic::AtomicBool;
 
 pub use text::texts;
 
-/// Vad som ska hända med bilden.
+/// What is to happen to the picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
-    /// Orörd.
+    /// Untouched.
     Same,
-    /// Görs om när formatet inte tar den, när den inte är vanlig H.264, när den är
-    /// större eller tätare än önskat, eller när en text ska brännas in.
+    /// Transcoded when the format does not take it, when it is not ordinary H.264, when it is
+    /// larger or has a higher frame rate than wanted, or when a text is to be burned in.
     Fit,
-    /// Alltid H.264.
+    /// Always H.264.
     H264,
 }
 
-/// Hur bilden ska bli.
+/// How the picture is to be.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pictures {
-    /// Annars orörd, eller `Fit` när något av det andra är valt.
+    /// Otherwise untouched, or `Fit` when any of the others is chosen.
     pub way: Option<Way>,
-    /// Bitar i sekunden. Annars efter storlek och takt.
+    /// Bits per second. Otherwise by size and frame rate.
     pub bitrate: Option<u32>,
-    /// Högst så hög, och så bred att den ryms i 16:9.
+    /// At most this high, and so wide that it fits in 16:9.
     pub height: Option<usize>,
-    /// Högst så många bilder i sekunden.
+    /// At most this many pictures per second.
     pub rate: Option<u32>,
-    /// Undertexten som ska brännas in, räknad från noll bland alla.
+    /// The subtitle to be burned in, counted from zero among all.
     pub burn: Option<usize>,
     pub threads: Option<usize>,
-    /// Får grafikkortet avkoda? Bilderna går alltid genom datorns minne.
+    /// May the GPU decode? The pictures always go through the computer's memory.
     pub card: Choice,
-    /// Är det viktigast att hinna med? Annars avgör det som läses.
+    /// Is keeping up the most important? Otherwise what is being read decides.
     pub live: Option<bool>,
 }
 
@@ -64,7 +64,7 @@ impl Pictures {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Want {
     Copy,
-    /// Det syns först i bilden om den behöver göras om.
+    /// Only the picture itself shows whether it needs to be transcoded.
     Look,
     Make,
 }
@@ -82,27 +82,27 @@ pub fn want(track: &Track, format: Format, options: &Options) -> Want {
     }
 }
 
-/// Undertexten som ska brännas in, som spår och sida.
+/// The subtitle to be burned in, as track and page.
 pub fn burnt(tracks: &[Track], format: Format, options: &Options) -> Option<(u32, usize)> {
     let made = tracks.iter().any(|t| want(t, format, options) != Want::Copy);
     options.pictures.burn.filter(|_| made).and_then(|n| texts(tracks).get(n).copied())
 }
 
-/// Så som avkodaren vill ha paketen: H.264 och HEVC med startkoder och parametrar.
+/// The way the decoder wants the packets: H.264 and HEVC with start codes and parameters.
 pub fn shape(track: &Track) -> Result<Shape, String> {
     match track.codec {
         Codec::H264 | Codec::Hevc | Codec::Mpeg2Video => Shape::new(track, Format::Mkv),
         codec if Decoder::can_play(codec) => Ok(Shape::untouched(track)),
-        codec => Err(format!("{codec:?} kan inte avkodas, så bilden går inte att göra om")),
+        codec => Err(format!("{codec:?} can't be decoded, so the picture can't be converted")),
     }
 }
 
-/// Så som spåret ligger i filen när bilden har gjorts om.
+/// The way the track is in the file when the picture has been transcoded.
 pub fn made(track: &Track) -> Track {
     Track { codec: Codec::H264, private: Vec::new(), video: None, colour: None, frame_duration: None, ..track.clone() }
 }
 
-/// Är bilden i H.264 för stor, för tät, eller av en sort som bara få klarar?
+/// Is the picture in H.264 too large, too high in frame rate, or of a kind that only few handle?
 pub fn is_over(data: &[u8], wanted: &Pictures) -> bool {
     let Some(sps) = units(data).into_iter().find(|u| u[0] & 31 == 7).and_then(|u| Sps::parse(u).ok()) else { return false };
     let (.., width, height) = sps.visible();
@@ -111,19 +111,19 @@ pub fn is_over(data: &[u8], wanted: &Pictures) -> bool {
     size || rate || !matches!(sps.profile_idc, 66 | 77 | 88 | 100) || (sps.bit_depth_luma, sps.bit_depth_chroma, sps.chroma_format_idc) != (8, 8, 1)
 }
 
-/// Lagom många bitar i sekunden: 6 Mbit/s i 1080p25 och 8,5 i 1080p50.
+/// A suitable number of bits per second: 6 Mbit/s in 1080p25 and 8.5 in 1080p50.
 fn bitrate(format: &VideoFormat) -> u32 {
     let size = (format.width * format.height) as f64 / (1920.0 * 1080.0);
     let rate = f64::from(format.rate.0) / f64::from(format.rate.1.max(1)) / 25.0;
     (6e6 * size.powf(0.75) * rate.sqrt()).clamp(300e3, 40e6) as u32
 }
 
-/// Det mesta av datorn, men inte allt: något ska vara kvar till det som spelas.
+/// Most of the computer, but not all: something is to be left for what is playing.
 fn usual_threads() -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get() * 3 / 4).clamp(1, 8)
 }
 
-/// Så som kodaren ska arbeta.
+/// How the encoder is to work.
 #[derive(Clone)]
 struct Wishes {
     bitrate: Option<u32>,
@@ -131,13 +131,13 @@ struct Wishes {
     rate: Option<u32>,
     threads: usize,
     card: Choice,
-    /// Hellre hoppa över bilder än komma efter.
+    /// Rather skip pictures than fall behind.
     live: bool,
-    /// Så långt är det mellan nyckelbilderna, i 90 kHz.
+    /// The key frames are this far apart, in 90 kHz.
     segment: u64,
 }
 
-/// Bandet till den som skriver: om allt är avbrutet, och att något är klart.
+/// The link to the writer: whether everything is aborted, and that something is finished.
 #[derive(Clone)]
 pub struct Link {
     pub stopped: Arc<AtomicBool>,
@@ -150,26 +150,26 @@ impl Default for Link {
     }
 }
 
-/// Så länge väntar de andra spåren på bilden: när inget är på väg, och annars.
+/// The other tracks wait this long for the picture: when nothing is on its way, and otherwise.
 const EMPTY: i64 = 3 * SECOND;
 const BUSY: i64 = 15 * SECOND;
-/// Och så mycket som mest, i bytes.
+/// And at most this much, in bytes.
 const MOST: usize = 48 << 20;
 
 #[derive(Default)]
 pub struct Remake {
     wanted: Pictures,
-    /// Bitarnas längd i HLS, i 90 kHz.
+    /// The length of the segments in HLS, in 90 kHz.
     piece: Option<f64>,
     pub link: Link,
-    /// Kommer källan i sin egen takt?
+    /// Does the source come at its own pace?
     pub live: bool,
     pipe: Option<Pipe>,
-    /// Spåret i filen som bilden går till.
+    /// The track in the file that the picture goes to.
     stream: usize,
     reader: text::Reader,
     made: VecDeque<Unit>,
-    /// Det andra, i den ordning det ska ligga.
+    /// The rest, in the order it is to be.
     waiting: VecDeque<(usize, Unit)>,
     bytes: usize,
     front: i64,
@@ -178,23 +178,23 @@ pub struct Remake {
 
 impl Remake {
     pub fn new(format: Format, options: &Options) -> Self {
-        // Lite före gränsen, för nyckelbilden är den första bilden efter den tiden.
+        // A little before the limit, because the key frame is the first picture after that time.
         let piece = options.most.map_or(options.segment, |most| options.segment.min(most - most.min(1.0) / 10.0));
         Self { wanted: options.pictures.clone(), piece: (format == Format::Hls).then_some(piece), front: i64::MIN, ..Self::default() }
     }
 
-    /// Kan bilden behöva göras om?
+    /// May the picture need to be transcoded?
     pub fn is_wanted(&self) -> bool {
         self.wanted.way() != Way::Same
     }
 
-    /// Görs bilden om nu?
+    /// Is the picture being transcoded now?
     pub fn is_on(&self) -> bool {
         self.pipe.is_some()
     }
 
     fn wishes(&self) -> Wishes {
-        // Nyckelbilderna ska ligga så att bitarna i HLS kan sluta precis där de ska.
+        // The key frames are to be placed so that the segments in HLS can end exactly where they should.
         let piece = self.piece.map_or(2.0, |s| s.clamp(0.5, 60.0));
         Wishes {
             bitrate: self.wanted.bitrate,
@@ -207,7 +207,7 @@ impl Remake {
         }
     }
 
-    /// En bild som ska göras om och sedan ligga i spåret `stream`.
+    /// A picture that is to be transcoded and then be in the track `stream`.
     pub fn picture(&mut self, stream: usize, unit: Unit) {
         self.stream = stream;
         self.front = self.front.max(unit.order);
@@ -219,11 +219,11 @@ impl Remake {
         }
     }
 
-    /// En text som ska synas i bilden.
+    /// A text that is to be shown in the picture.
     pub fn text(&mut self, unit: Unit, page: usize) {
         let events = self.reader.read(unit, page);
         if self.pipe.is_none() {
-            // Den kan börja före bilden.
+            // It may start before the picture.
             self.pipe = Some(Pipe::new(self.wishes(), self.link.clone()));
         }
         if let Some(pipe) = &self.pipe {
@@ -231,14 +231,14 @@ impl Remake {
         }
     }
 
-    /// Något annat, som får vänta på bilden.
+    /// Something else, which has to wait for the picture.
     pub fn other(&mut self, stream: usize, unit: Unit) {
         self.front = self.front.max(unit.order);
         self.bytes += unit.data.len();
         self.waiting.push_back((stream, unit));
     }
 
-    /// Lämnar ut det som ligger rätt i tid. Det sista i svaret är om det är bilden.
+    /// Hands out what is in its right place in time. The last in the answer is whether it is the picture.
     pub fn next(&mut self) -> Option<(usize, Unit, bool)> {
         let pipe = self.pipe.as_ref()?;
         if self.made.is_empty() {
@@ -272,7 +272,7 @@ impl Remake {
         Some((stream, unit, false))
     }
 
-    /// Det kommer inget mer. Därefter ger `rest` allt som är kvar.
+    /// Nothing more comes. After this `rest` gives everything that is left.
     pub fn end(&mut self) {
         self.pipe.iter().for_each(Pipe::end);
     }
@@ -280,7 +280,7 @@ impl Remake {
     pub fn rest(&mut self) -> Option<(usize, Unit, bool)> {
         while self.made.is_empty() && self.pipe.as_ref().is_some_and(|p| p.more(&mut self.made)) {}
         let stopped = self.link.stopped.load(std::sync::atomic::Ordering::Relaxed);
-        // Avbröts det slutar allt där bilden slutar.
+        // If it was aborted everything ends where the picture ends.
         if stopped && self.made.is_empty() && self.waiting.front().is_some_and(|w| self.last.is_none_or(|last| w.1.order > last)) {
             return None;
         }
@@ -292,7 +292,7 @@ impl Remake {
         self.pipe.as_ref().is_some_and(Pipe::failed)
     }
 
-    /// Så många bilder har hoppats över sedan sist, och det som är värt att berätta.
+    /// This many pictures have been skipped since last time, and what is worth telling.
     pub fn news(&self) -> (u64, Vec<String>) {
         self.pipe.as_ref().map(Pipe::news).unwrap_or_default()
     }

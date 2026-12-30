@@ -1,19 +1,19 @@
-//! En delström: hur dess kanaler är kodade, och vägen tillbaka till de exakta talen.
-//! Varje kanal gissas ur sina egna tidigare prov, och matriser skiljer kanalerna åt.
+//! A substream: how its channels are coded, and the way back to the exact numbers.
+//! Each channel is predicted from its own earlier samples, and matrices separate the channels.
 use super::super::bits::Bits;
 use super::split::Unit;
 
 pub const MOST_CHANNELS: usize = 8;
-/// Prov i en ram vid den högsta takten.
+/// Samples in a frame at the highest rate.
 const MOST_SAMPLES: usize = 160;
-/// Så många tidigare prov räcker det längsta filtret till.
+/// The longest filter reaches this many earlier samples.
 const TAPS: usize = 8;
 const RECURSIVE_TAPS: usize = 4;
 const MATRICES: usize = 8;
-/// Kanalerna, och sist två med brus till matriserna.
+/// The channels, and last two with noise for the matrices.
 pub type Planes = [[i32; MOST_SAMPLES]; MOST_CHANNELS + 2];
 
-/// Vilka delar av beskrivningen som strömmen kan ändra.
+/// Which parts of the description the stream can change.
 mod may {
     pub const CHOOSE: u8 = 1;
     pub const OFFSET: u8 = 2;
@@ -25,7 +25,7 @@ mod may {
     pub const LENGTH: u8 = 128;
 }
 
-/// Resten av bitarna mot ett polynom av åttonde graden.
+/// The remainder of the bits against a polynomial of the eighth degree.
 fn remainder(bits: &mut Bits, count: usize, start: u32, polynomial: u32) -> u32 {
     (0..count).fold(start, |left, _| {
         let next = left << 1 | bits.take(1);
@@ -33,7 +33,7 @@ fn remainder(bits: &mut Bits, count: usize, start: u32, polynomial: u32) -> u32 
     })
 }
 
-/// Ett filter över tidigare prov, med det senaste provet först i `past`.
+/// A filter over earlier samples, with the latest sample first in `past`.
 #[derive(Default, Clone, Copy)]
 struct Filter {
     order: usize,
@@ -59,7 +59,7 @@ impl Filter {
         self.weights = [0; TAPS];
         self.weights[..self.order].fill_with(|| bits.signed(width) << scale);
         if bits.flag() {
-            // Bara det återkopplade filtret kan få sina tidigare prov av strömmen.
+            // Only the recursive filter can get its earlier samples from the stream.
             let (width, scale) = (bits.take(4), bits.take(4));
             if !recursive {
                 return None;
@@ -74,9 +74,9 @@ impl Filter {
 struct Channel {
     filter: Filter,
     recursive: Filter,
-    /// Läggs till varje tal.
+    /// Added to every number.
     offset: i32,
-    /// Vilken kod de höga bitarna har, noll är ingen, och hur många bitar som är låga.
+    /// Which code the high bits have, zero is none, and how many bits are low.
     code: u32,
     low: u32,
 }
@@ -100,10 +100,10 @@ impl Channel {
         (self.low <= 24).then_some(())
     }
 
-    /// Läser talen. `step` låga bitar är noll i alla.
+    /// Reads the numbers. `step` low bits are zero in all of them.
     fn values(&self, step: u32) -> Option<impl Fn(&mut Bits) -> Option<i32> + use<>> {
         let (code, low) = (self.code, self.low.checked_sub(step)?);
-        // Koden räknas från sin mitt, och utan kod har de låga bitarna tecken.
+        // The code is counted from its middle, and without a code the low bits are signed.
         let middle = if code > 0 { (7 << low) + (1 << (low + 2) >> code) } else { 1 << low >> 1 };
         let offset = self.offset - middle;
         Some(move |bits: &mut Bits| {
@@ -128,8 +128,8 @@ impl Channel {
     }
 }
 
-/// De tre koderna är lika i kanterna: vilken sida om mitten, och sedan nollor som
-/// räknar utåt. De skiljer sig i hur många värden som mitten har: fyra, två eller ett.
+/// The three codes are the same at the edges: which side of the middle, and then zeros that
+/// count outwards. They differ in how many values the middle has: four, two or one.
 fn high(bits: &mut Bits, code: u32) -> Option<i32> {
     const BELOW: i32 = 7;
     let extra = 3 - code;
@@ -145,32 +145,32 @@ fn high(bits: &mut Bits, code: u32) -> Option<i32> {
     Some(if above { BELOW + (1 << extra) + zeros as i32 } else { BELOW - 1 - zeros as i32 })
 }
 
-/// Räknar om en kanal ur alla.
+/// Recomputes a channel from all of them.
 #[derive(Default, Clone, Copy)]
 struct Matrix {
     to: usize,
-    /// Med 14 bitar efter kommat, sist för de två med brus.
+    /// With 14 bits after the point, last for the two with noise.
     weights: [i32; MOST_CHANNELS + 2],
-    /// Den lägsta biten sänds för sig.
+    /// The lowest bit is sent separately.
     exact: bool,
-    /// Hur starkt brus som läggs till, i den andra sortens strömmar.
+    /// How strong a noise is added, in the second kind of streams.
     noise: u32,
 }
 
 #[derive(Default)]
 pub struct Stream {
-    /// Avkodningen har börjat, och inget har gått sönder sedan dess.
+    /// Decoding has started, and nothing has broken since then.
     ready: bool,
-    /// Kanalerna från `first` är kodade här, de andra i delströmmarna före.
+    /// The channels from `first` are coded here, the others in the substreams before.
     first: usize,
     count: usize,
-    /// Brus bara som tillägg i matriserna, inte som egna kanaler.
+    /// Noise only as an addition in the matrices, not as channels of its own.
     second: bool,
     noise_shift: u32,
     seed: u32,
-    /// Varje block säger hur långt det är.
+    /// Each block says how long it is.
     measured: bool,
-    /// Vilken kanal som ska ut på varje plats.
+    /// Which channel is output at each place.
     order: [usize; MOST_CHANNELS],
     flags: u8,
     length: usize,
@@ -179,9 +179,9 @@ pub struct Stream {
     shifts: [u32; MOST_CHANNELS],
     steps: [u32; MOST_CHANNELS],
     all: [Channel; MOST_CHANNELS],
-    /// Den lägsta biten till varje matris, för varje prov.
+    /// The lowest bit for each matrix, for each sample.
     lowest: Vec<[bool; MATRICES]>,
-    /// Summan över det som har lämnats ut, om det är sedan strömmen började om.
+    /// The sum over what has been output, if it is since the stream started over.
     sum: Option<u32>,
     pub unequal: bool,
 }
@@ -191,7 +191,7 @@ impl Stream {
         self.count
     }
 
-    /// Avkodar ramen, och ger hur många prov den hade.
+    /// Decodes the frame, and gives how many samples it had.
     pub fn decode(&mut self, data: &[u8], checked: bool, unit: &Unit, planes: &mut Planes) -> Option<usize> {
         let most = unit.header.samples;
         let started = std::mem::take(&mut self.ready);
@@ -222,7 +222,7 @@ impl Stream {
             }
         }
         bits.skip(bits.at.next_multiple_of(16) - bits.at);
-        // Slutet på allt, och hur många prov som bara är utfyllnad.
+        // The end of everything, and how many samples are only padding.
         if bits.left() >= 32 && bits.take(16) == 0xd234 {
             let short = bits.take(16);
             if unit.header.truehd && short & 0x2000 != 0 {
@@ -235,11 +235,11 @@ impl Stream {
         Some(at)
     }
 
-    /// Allt om igen från början, så att det går att komma in mitt i strömmen.
+    /// Everything from the start again, so that it is possible to join in the middle of the stream.
     fn restart(&mut self, bits: &mut Bits, truehd: bool) -> Option<()> {
         let mut whole = bits.clone();
         let from = bits.at;
-        // Ett märke, med vilken sorts brus sist.
+        // A mark, with the kind of noise last.
         let mark = bits.take(14);
         self.second = mark & 1 != 0;
         if mark & !1 != 0x31ea || self.second && !truehd {
@@ -298,7 +298,7 @@ impl Stream {
         }
         if changes(bits, may::SHIFT) {
             for shift in &mut self.shifts[..self.count] {
-                // Under noll är inte definierat.
+                // Below zero is not defined.
                 *shift = bits.signed(4).try_into().ok()?;
             }
         }
@@ -359,10 +359,10 @@ impl Stream {
         Some(())
     }
 
-    /// Kör matriserna över hela ramen.
+    /// Runs the matrices over the whole frame.
     pub fn mix(&mut self, planes: &mut Planes, count: usize) {
         if !self.second {
-            // Ett skiftregister med 23 bitar, sexton steg i taget.
+            // A shift register with 23 bits, sixteen steps at a time.
             for n in 0..count {
                 let high = self.seed >> 7 & 0xffff;
                 planes[MOST_CHANNELS][n] = i32::from((self.seed >> 15) as i8) << self.noise_shift;
@@ -371,8 +371,8 @@ impl Stream {
             }
         }
         for (m, matrix) in self.matrices[..self.used].iter().enumerate() {
-            // Bruset i `matrix.noise` kommer ur en tabell som vi inte har. Utan det
-            // skiljer det som mest på de lägsta bitarna, och `unequal` räknar det.
+            // The noise in `matrix.noise` comes from a table that we do not have. Without it
+            // the difference is at most in the lowest bits, and `unequal` counts it.
             let mut sums = [0i64; MOST_SAMPLES];
             for (plane, &weight) in planes.iter().zip(&matrix.weights).filter(|(_, w)| **w != 0) {
                 sums.iter_mut().zip(plane).for_each(|(s, &v)| *s += i64::from(v) * i64::from(weight));
@@ -389,7 +389,7 @@ impl Stream {
         planes[..self.count].iter().zip(self.shifts).all(|(p, shift)| p[..count].iter().all(|v| (-MOST >> shift..MOST >> shift).contains(v)))
     }
 
-    /// Kanalerna blandade om varandra, på sina platser.
+    /// The channels interleaved, in their places.
     pub fn output(&mut self, planes: &Planes, out: &mut [i32]) {
         let mut sum = 0;
         for (place, &channel) in self.order[..self.count].iter().enumerate() {
@@ -404,13 +404,13 @@ impl Stream {
         }
     }
 
-    /// Ljudet före det här hänger inte ihop med det som kommer.
+    /// The audio before this does not continue into what comes next.
     pub fn forget(&mut self) {
         (self.ready, self.sum) = (false, None);
     }
 }
 
-/// De två sista byten är summor över resten.
+/// The last two bytes are sums over the rest.
 fn check(data: &[u8]) -> Option<&[u8]> {
     let (body, &[parity, crc]) = data.split_last_chunk::<2>()?;
     let whole = body.iter().fold(parity, |p, b| p ^ b) == 0xa9;

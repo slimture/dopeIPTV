@@ -1,6 +1,6 @@
-//! Vilka ljudutgångar PulseAudio eller PipeWire har, genom libpulse. Vanligt ljud går
-//! genom ALSA när det går, men det som ska fram orört måste gå härigenom. Hit kommer också
-//! allt ljud på en dator där ALSA saknar tillägget för ljudservern.
+//! Which audio outputs PulseAudio or PipeWire has, through libpulse. Ordinary audio goes through ALSA
+//! when possible, but audio that is to arrive untouched must go through here. So does all audio on a
+//! computer where ALSA lacks the plugin for the sound server.
 use super::mp2::Format;
 use super::output::Device;
 use super::passthrough::{Kind, Line};
@@ -79,7 +79,7 @@ struct Buffer {
     fragment: u32,
 }
 
-/// pa_channel_map och pa_cvolume är lika stora.
+/// pa_channel_map and pa_cvolume have the same size.
 type Channels = [u32; 33];
 
 /// pa_sink_info.
@@ -111,7 +111,7 @@ struct Sink {
     all_formats: *const *const Encoding,
 }
 
-/// Början av pa_server_info.
+/// The beginning of pa_server_info.
 #[repr(C)]
 struct Server {
     user: *const c_char,
@@ -127,13 +127,13 @@ const _: () = assert!(std::mem::offset_of!(Sink, volume) == 172 && std::mem::off
 
 const NO_AUTOSPAWN: c_int = 1;
 const READY: c_int = 4;
-/// Längre än så får svaret inte dröja.
+/// The answer may not take longer than this.
 const PATIENCE: Duration = Duration::from_millis(700);
 
 #[derive(Default)]
 struct Answer {
     sinks: Vec<Device>,
-    /// Vad var och en av dem säger sig ta emot, som nummer.
+    /// What each of them says it accepts, as numbers.
     takes: Vec<Vec<c_int>>,
     default: Option<String>,
     pipewire: bool,
@@ -141,14 +141,14 @@ struct Answer {
 }
 
 /// # Safety
-/// `text` är noll eller slutar med en nolla.
+/// `text` is null or ends with a zero.
 unsafe fn read(text: *const c_char) -> Option<String> {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     (!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned())
 }
 
 unsafe extern "C" fn sink(_: *mut c_void, info: *const Sink, end: c_int, answer: *mut c_void) {
-    // SAFETY: `answer` är vår egen, och `info` gäller under anropet.
+    // SAFETY: `answer` is our own, and `info` is valid during the call.
     unsafe {
         let answer = &mut *answer.cast::<Answer>();
         if end != 0 {
@@ -169,7 +169,7 @@ unsafe extern "C" fn sink(_: *mut c_void, info: *const Sink, end: c_int, answer:
 }
 
 unsafe extern "C" fn server(_: *mut c_void, info: *const Server, answer: *mut c_void) {
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe {
         let answer = &mut *answer.cast::<Answer>();
         answer.default = info.as_ref().and_then(|i| read(i.default_sink));
@@ -185,13 +185,13 @@ struct Connection {
 }
 
 impl Connection {
-    /// Går vidare tills det är klart, eller inget svar i tid.
+    /// Keeps going until it is done, or None if there is no answer in time.
     fn until(&self, mut done: impl FnMut(&Self) -> bool) -> Option<()> {
         while !done(self) {
             let left = self.end.saturating_duration_since(Instant::now());
-            // SAFETY: slingan är öppen.
+            // SAFETY: the loop is open.
             let fine = unsafe {
-                // 5 och 6: det gick inte, eller är slut.
+                // 5 and 6: it failed, or has ended.
                 !left.is_zero()
                     && pa_context_get_state(self.context) <= READY
                     && pa_mainloop_prepare(self.main, left.as_micros() as c_int) >= 0
@@ -208,7 +208,7 @@ impl Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång. Efteråt kommer inga fler svar.
+        // SAFETY: released once. No more answers come afterwards.
         unsafe {
             if !self.context.is_null() {
                 pa_context_disconnect(self.context);
@@ -219,7 +219,7 @@ impl Drop for Connection {
     }
 }
 
-/// Alla utgångar med serverns namn som id, eller inget om det inte finns någon server.
+/// All outputs with the server's name as id, or None if there is no server.
 pub fn sinks() -> Option<Vec<Device>> {
     ask().map(|a| a.sinks)
 }
@@ -228,7 +228,7 @@ fn ask() -> Option<Answer> {
     load().ok()?;
     let mut answer = Answer::default();
     let to = (&raw mut answer).cast::<c_void>();
-    // SAFETY: allt som öppnas släpps av `Connection`, före `answer`.
+    // SAFETY: everything opened is released by `Connection`, before `answer`.
     unsafe {
         let main = pa_mainloop_new();
         if main.is_null() {
@@ -255,34 +255,35 @@ fn ask() -> Option<Answer> {
 }
 
 const EVERYTHING: u32 = u32::MAX;
-/// Uträknad tid mellan serverns besked, och byt inte till ett annat kort.
+/// Interpolated time between the server's reports, and do not move to another device.
 const FLAGS: c_int = 2 | 8 | 0x200;
-/// Så mycket ryms i servern, och så mycket ska finnas innan det börjar låta, i delar av en sekund.
+/// This much fits in the server, and this much must be there before sound starts, in fractions of a
+/// second.
 const HOLDS: u32 = 2;
 const START: u32 = 20;
-/// Tar servern inte emot något på så länge är det slut.
+/// If the server accepts nothing for this long, it is over.
 const STUCK: Duration = Duration::from_secs(2);
 const NAP: Duration = Duration::from_millis(4);
 
-/// PA_SAMPLE_FLOAT32LE och PA_CHANNEL_MAP_ALSA.
+/// PA_SAMPLE_FLOAT32LE and PA_CHANNEL_MAP_ALSA.
 const FLOAT: c_int = 5;
 const ALSA: c_int = 1;
 
-/// Ljud till servern.
+/// Audio to the server.
 pub struct Stream {
     main: *mut c_void,
     context: *mut c_void,
     stream: *mut c_void,
-    /// Så många byte är ett prov i alla kanaler.
+    /// This many bytes is one sample in all channels.
     frame: usize,
     paused: bool,
-    /// Var det senaste avbrottet var, och hur många de är.
+    /// Where the latest interruption was, and how many there are.
     gap: i64,
     gaps: u64,
 }
 
 impl Stream {
-    /// Till utgången med det namnet, annars den vanliga.
+    /// To the output with that name, otherwise the default one.
     pub fn open(name: Option<&str>, line: Line) -> Result<Self, String> {
         let kind = match line.kind {
             Kind::Ac3 => 2,
@@ -291,17 +292,17 @@ impl Stream {
             Kind::TrueHd => 7,
             Kind::DtsHd => 8,
         };
-        let known = ask().ok_or("ljudservern svarar inte")?;
-        let found = known.sinks.iter().position(|s| name.map_or(s.default, |name| s.id == name)).ok_or("ljudutgången finns inte")?;
+        let known = ask().ok_or("the sound server does not answer")?;
+        let found = known.sinks.iter().position(|s| name.map_or(s.default, |name| s.id == name)).ok_or("the audio output does not exist")?;
         if !known.takes[found].contains(&kind) {
-            return Err(format!("ljudutgången är inte inställd för att ta emot {}", line.kind));
+            return Err(format!("the audio output is not set up to receive {}", line.kind));
         }
-        // SAFETY: förbindelsen är öppen när strömmen görs, och formatet släpps en gång.
+        // SAFETY: the connection is open when the stream is made, and the format is released once.
         Self::connect(Some(&known.sinks[found].id), line.format.rate, line.frame(), |context| unsafe {
             let format = pa_format_info_new();
             (*format).kind = kind;
-            // I Dolby Digital Plus vill PulseAudio ha ljudets egen takt och räknar själv ut
-            // ledningens. PipeWire tar ledningens, annars räknas kön fel.
+            // For Dolby Digital Plus, PulseAudio wants the audio's own rate and works out that of the wire
+            // itself. PipeWire takes that of the wire, otherwise the queue is computed wrong.
             let rate = if line.kind == Kind::Eac3 && !known.pipewire { line.format.rate / 4 } else { line.format.rate };
             pa_format_info_set_rate(format, rate as c_int);
             pa_format_info_set_channels(format, line.format.channels as c_int);
@@ -311,13 +312,14 @@ impl Stream {
         })
     }
 
-    /// Vanligt ljud: flyttal, med kanalerna i den ordning som ALSA har. Utan namn väljer servern.
+    /// Ordinary audio: floats, with the channels in the order ALSA has. Without a name the server
+    /// chooses.
     pub fn plain(name: Option<&str>, format: Format) -> Result<Self, String> {
         load()?;
         let channels = u8::try_from(format.channels).map_err(|e| e.to_string())?;
         let sample = Sample { format: FLOAT, rate: format.rate, channels };
         let mut map: Channels = [0; 33];
-        // SAFETY: som ovan, och servern kopierar det som pekas ut.
+        // SAFETY: as above, and the server copies what is pointed to.
         Self::connect(name, format.rate, 4 * format.channels, |context| unsafe {
             pa_channel_map_init_auto(&mut map, channels.into(), ALSA);
             pa_stream_new(context, c"dopeplayer".as_ptr(), &sample, &map)
@@ -326,16 +328,16 @@ impl Stream {
 
     fn connect(name: Option<&str>, rate: u32, frame: usize, make: impl FnOnce(*mut c_void) -> *mut c_void) -> Result<Self, String> {
         let name = name.map(CString::new).transpose().map_err(|e| e.to_string())?;
-        // SAFETY: allt som öppnas släpps en gång, av `Drop` när det har kommit så långt.
+        // SAFETY: everything opened is released once, by `Drop` when it has come that far.
         unsafe {
             let main = pa_threaded_mainloop_new();
             if main.is_null() {
-                return Err("libpulse går inte att starta".into());
+                return Err("libpulse can't be started".into());
             }
             let context = pa_context_new(pa_threaded_mainloop_get_api(main), c"dopeplayer".as_ptr());
             let mut this = Self { main, context, stream: null_mut(), frame, paused: false, gap: -1, gaps: 0 };
             if context.is_null() || pa_context_connect(context, null(), NO_AUTOSPAWN, null()) < 0 || pa_threaded_mainloop_start(main) < 0 {
-                return Err("ljudservern svarar inte".into());
+                return Err("the sound server does not answer".into());
             }
             this.until(|s| pa_context_get_state(s.context))?;
             let lock = Lock::new(main);
@@ -356,13 +358,13 @@ impl Stream {
         }
     }
 
-    /// Varför det inte gick.
+    /// Why it failed.
     fn error(&self) -> String {
-        // SAFETY: förbindelsen är öppen, och texten är fast.
+        // SAFETY: the connection is open, and the text is static.
         unsafe { read(pa_strerror(pa_context_errno(self.context))) }.unwrap_or_default()
     }
 
-    /// Väntar tills läget är klart.
+    /// Waits until the state is ready.
     fn until(&self, state: impl Fn(&Self) -> c_int) -> Result<(), String> {
         let since = Instant::now();
         loop {
@@ -370,7 +372,7 @@ impl Stream {
             match state(self) {
                 READY => return Ok(()),
                 now if now > READY => return Err(self.error()),
-                _ if since.elapsed() > PATIENCE => return Err("ljudservern svarar inte".into()),
+                _ if since.elapsed() > PATIENCE => return Err("the sound server does not answer".into()),
                 _ => {}
             }
             drop(lock);
@@ -382,11 +384,11 @@ impl Stream {
         let mut since = Instant::now();
         while !data.is_empty() {
             let lock = Lock::new(self.main);
-            // SAFETY: strömmen är öppen, och servern kopierar det som skrivs.
+            // SAFETY: the stream is open, and the server copies what is written.
             unsafe {
                 let room = pa_stream_writable_size(self.stream);
                 if pa_stream_get_state(self.stream) != 2 || room == usize::MAX {
-                    return Err("ljudutgången försvann".into());
+                    return Err("the audio output disappeared".into());
                 }
                 let size = room.min(data.len()) / self.frame * self.frame;
                 if size > 0 {
@@ -399,7 +401,7 @@ impl Stream {
             }
             drop(lock);
             if since.elapsed() > STUCK && !self.paused {
-                return Err("ljudutgången står still".into());
+                return Err("the audio output is not moving".into());
             }
             std::thread::sleep(NAP);
         }
@@ -409,7 +411,7 @@ impl Stream {
     pub fn delay(&mut self) -> f64 {
         let _lock = Lock::new(self.main);
         let (mut us, mut negative) = (0, 0);
-        // SAFETY: strömmen är öppen och pekarna gäller under anropet.
+        // SAFETY: the stream is open and the pointers are valid during the call.
         unsafe {
             let gap = pa_stream_get_underflow_index(self.stream);
             self.gaps += u64::from(gap != std::mem::replace(&mut self.gap, gap));
@@ -417,7 +419,7 @@ impl Stream {
         }
     }
 
-    /// Väntar tills det som ligger i kö har hörts, men inte för evigt.
+    /// Waits until what is queued has been heard, but not forever.
     pub fn drain(&mut self) {
         let since = Instant::now();
         while !self.paused && since.elapsed() < STUCK && self.delay() > 0.005 {
@@ -431,12 +433,12 @@ impl Stream {
 
     pub fn pause(&mut self, paused: bool) {
         self.paused = paused;
-        // SAFETY: strömmen är öppen.
+        // SAFETY: the stream is open.
         self.order(|s| unsafe { pa_stream_cork(s, paused.into(), null(), null_mut()) });
     }
 
     pub fn flush(&mut self) {
-        // SAFETY: strömmen är öppen.
+        // SAFETY: the stream is open.
         self.order(|s| unsafe { pa_stream_flush(s, null(), null_mut()) });
     }
 
@@ -444,7 +446,7 @@ impl Stream {
         let _lock = Lock::new(self.main);
         let operation = call(self.stream);
         if !operation.is_null() {
-            // SAFETY: vår, och släpps en gång.
+            // SAFETY: ours, and released once.
             unsafe { pa_operation_unref(operation) };
         }
     }
@@ -452,7 +454,7 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång. När tråden har stannat är vi ensamma.
+        // SAFETY: released once. When the thread has stopped we are alone.
         unsafe {
             pa_threaded_mainloop_stop(self.main);
             if !self.stream.is_null() {
@@ -468,12 +470,12 @@ impl Drop for Stream {
     }
 }
 
-/// Håller tråden i libpulse stilla.
+/// Holds the thread in libpulse still.
 struct Lock(*mut c_void);
 
 impl Lock {
     fn new(main: *mut c_void) -> Self {
-        // SAFETY: slingan lever längre än låset.
+        // SAFETY: the loop outlives the lock.
         unsafe { pa_threaded_mainloop_lock(main) };
         Self(main)
     }
@@ -481,7 +483,7 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        // SAFETY: låst av `new`.
+        // SAFETY: locked by `new`.
         unsafe { pa_threaded_mainloop_unlock(self.0) };
     }
 }

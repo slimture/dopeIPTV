@@ -1,4 +1,4 @@
-//! HLS: filer som ffmpeg har gjort, och sändningar som servern hittar på.
+//! HLS: files that ffmpeg has made, and live streams that the server makes up.
 use super::common::{Temp, ffmpeg};
 use super::server::{Request, Server, file, respond};
 use super::{everything, hasty, packets};
@@ -14,7 +14,7 @@ type Files = Arc<HashMap<String, Vec<u8>>>;
 
 pub const KEY: &[u8; 16] = b"en nyckel, 16 b!";
 
-/// Åtta sekunder film, delad på sex sätt.
+/// Eight seconds of film, divided in six ways.
 static FILM: LazyLock<Files> = LazyLock::new(|| {
     let folder = Temp::new("hls");
     let film = ffmpeg(
@@ -42,7 +42,7 @@ static FILM: LazyLock<Files> = LazyLock::new(|| {
         let list = format!("{to}/lista.m3u8");
         args.extend(["-hls_time", "2", "-hls_list_size", "0", "-f", "hls", &list]);
         args.push("-y");
-        // `ffmpeg` lägger till pipe:1, som inte får finnas här.
+        // `ffmpeg` adds pipe:1, which must not be here.
         let mut child = Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error"])
             .args(&args)
@@ -72,9 +72,9 @@ fn hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Låser eller låser upp med programmet openssl.
+/// Encrypts or decrypts with the program openssl.
 pub fn openssl(way: &str, iv: &str, data: &[u8]) -> Vec<u8> {
-    // Testerna körs samtidigt, så varje får sin egen fil.
+    // The tests run at the same time, so each gets its own file.
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let file = Temp::with(&format!("last-{}", COUNT.fetch_add(1, Ordering::Relaxed)), data);
     let args = ["enc", way, "-aes-128-cbc", "-K", &hex(KEY), "-iv", iv, "-in", &file.0];
@@ -83,7 +83,7 @@ pub fn openssl(way: &str, iv: &str, data: &[u8]) -> Vec<u8> {
     output.stdout
 }
 
-/// Bitarna i ordning, som openssl låser upp dem.
+/// The segments in order, as openssl decrypts them.
 fn reference(name: &str) -> Vec<u8> {
     let list = String::from_utf8(FILM[&format!("/{name}/lista.m3u8")].clone()).unwrap();
     let mut out = FILM.get(&format!("/{name}/init.mp4")).cloned().unwrap_or_default();
@@ -109,7 +109,8 @@ fn filmer_fran_ffmpeg() {
         let (data, events) = everything(&mut feed).unwrap();
         let expected = match name {
             "ett" => FILM["/ett/lista.ts"].clone(),
-            // Allt i en fil, med huvudet först och en del per bit. Registret sist hör inte till någon.
+            // Everything in one file, with the header first and one part per segment. The index at the end belongs
+            // to none.
             "mp4-ett" => {
                 let file = &FILM["/mp4-ett/lista.m4s"];
                 let index = file.windows(4).rposition(|w| w == b"mfra").map_or(file.len(), |at| at - 4);
@@ -120,7 +121,7 @@ fn filmer_fran_ffmpeg() {
         assert!(data == expected, "{name}: {} mot {}", data.len(), expected.len());
         assert_eq!((events[0], events.len()), (Chunk::At(0), 5), "{name}: {events:?}");
         assert!((feed.duration().unwrap() - 8 * 90_000).abs() < 9000, "{name}: {:?}", feed.duration());
-        // Hopp till mitt i filmen: rätt bit, och allt därefter.
+        // Seek to the middle of the film: the right segment, and everything after it.
         feed.seek_time(5 * 90_000);
         let (rest, events) = everything(&mut feed).unwrap();
         let Chunk::At(at) = events[0] else { panic!() };
@@ -134,7 +135,7 @@ fn filmer_fran_ffmpeg() {
 
 #[test]
 fn utan_iv_galler_bitens_nummer() {
-    LazyLock::force(&FILM); // Tar tid att göra, och servern måste svara fort.
+    LazyLock::force(&FILM); // Takes time to make, and the server must answer fast.
     let server = Server::single(|r, s| {
         let list = String::from_utf8(FILM["/vanlig/lista.m3u8"].clone()).unwrap();
         let name = r.path.strip_prefix("/vanlig/").unwrap();
@@ -142,7 +143,7 @@ fn utan_iv_galler_bitens_nummer() {
             let key = "#EXT-X-KEY:METHOD=AES-128,URI=\"nyckel\"\n#EXTINF";
             return respond(s, "200 OK", "", list.replacen("#EXTINF", key, 1).as_bytes());
         }
-        // Den första biten har nummer 3.
+        // The first segment has number 3.
         match list.lines().filter(|l| !l.starts_with('#')).position(|l| l == name) {
             Some(at) => respond(s, "200 OK", "", &openssl("-e", &format!("{:032x}", at + 3), &FILM[&r.path])),
             None => give(&FILM, r, s),
@@ -154,7 +155,7 @@ fn utan_iv_galler_bitens_nummer() {
 
 #[test]
 fn en_bit_som_bryts_fortsatter_pa_samma_byte() {
-    LazyLock::force(&FILM); // Tar tid att göra, och servern måste svara fort.
+    LazyLock::force(&FILM); // Takes time to make, and the server must answer fast.
     for name in ["vanlig", "last"] {
         let broken = Mutex::new(HashMap::new());
         let server = Server::single(move |r, s| {
@@ -176,7 +177,7 @@ fn en_bit_som_bryts_fortsatter_pa_samma_byte() {
     }
 }
 
-/// Bit nummer `n` i en påhittad sändning.
+/// Segment number `n` in a made-up live stream.
 fn piece(n: u64) -> Vec<u8> {
     let mut data = packets(20);
     data.iter_mut().skip(12).step_by(188).for_each(|b| *b = n as u8);
@@ -189,7 +190,7 @@ fn numbers(data: &[u8]) -> Vec<u8> {
     numbers
 }
 
-/// En lista över bitarna `range`, en sekund långa.
+/// A list of the segments `range`, one second long.
 fn list(range: std::ops::Range<u64>, more: &str) -> String {
     let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{}\n", range.start);
     range.for_each(|n| text += &format!("#EXTINF:1.0,\n{n}.ts\n"));
@@ -212,7 +213,7 @@ fn direktsant_fran_slutet_av_listan() {
             let ended = if end >= 105 { "#EXT-X-ENDLIST\n" } else { "" };
             return respond(s, "200 OK", "", list(end - 6..end.min(105), ended).as_bytes());
         }
-        // En bit som aldrig finns.
+        // A segment that never exists.
         if number(&r.path) == 101 { respond(s, "404 Not Found", "", b"") } else { respond(s, "200 OK", "", &piece(number(&r.path))) }
     });
     let options = Options { waits: 0.1, ..hasty() };
@@ -225,20 +226,20 @@ fn direktsant_fran_slutet_av_listan() {
     assert_eq!(feed.duration(), None);
     let (rest, events) = everything(&mut feed).unwrap();
     data.extend(rest);
-    // Tre måltider från slutet: 97, 98 och 99 finns redan.
+    // Three target durations from the end: 97, 98 and 99 exist already.
     assert_eq!(numbers(&data), [97, 98, 99, 100, 102, 103, 104]);
     assert_eq!(events.iter().filter(|e| **e == Chunk::Skipped).count(), 1, "{events:?}");
     let requests = server.requests();
     let lists: Vec<Instant> = requests.iter().filter(|r| r.path.contains("lista")).map(|r| r.time).collect();
     let waits: Vec<u128> = lists.windows(2).map(|w| (w[1] - w[0]).as_millis()).collect();
     println!("mellan listorna: {waits:?} ms, {} förbindelser", server.connections());
-    // Aldrig tätare än en halv måltid, utom när en bit saknas.
+    // Never more often than half a target duration, except when a segment is missing.
     assert!(waits.iter().filter(|w| **w < 490).count() <= 3, "{waits:?}");
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Utan spelare, som i en inspelning. Bitar mitt i listan som är borta hoppas över, och allt som
-/// svarar 404 en stund men sedan finns kommer med, i ordning och en gång.
+/// Without a player, as in a recording. Segments in the middle of the list that are gone are skipped,
+/// and everything that answers 404 for a while but then exists is included, in order and once.
 #[test]
 fn bitar_som_ar_borta_och_bitar_som_kommer_tillbaka() {
     type Gone = fn(u64, f64) -> bool;
@@ -278,9 +279,9 @@ fn servern_borjar_om_och_lagger_sig_efter() {
         *asked += 1;
         let text = match *asked {
             1 => list(50..53, ""),
-            2 => list(49..52, ""), // En gammal kopia.
+            2 => list(49..52, ""), // An old copy.
             3 => list(51..54, ""),
-            4 => list(0..2, ""), // Omstartad.
+            4 => list(0..2, ""), // Restarted.
             5 => return respond(s, "500 Oj", "", b""),
             _ => list(1..3, "#EXT-X-DISCONTINUITY\n#EXTINF:1,\n3.ts\n#EXT-X-ENDLIST\n"),
         };
@@ -293,8 +294,9 @@ fn servern_borjar_om_och_lagger_sig_efter() {
     assert_eq!(breaks, [Chunk::Skipped, Chunk::New]);
 }
 
-/// Nekar servern en bit i en film med 502 får den några försök. Går det inte då heller
-/// fortsätter filmen med nästa, men är servern helt borta stannar den där den bröts.
+/// If the server refuses a segment in a film with 502 it gets a few attempts. If that does not work
+/// either the film continues with the next one, but if the server is gone entirely the film stops where
+/// it broke.
 #[test]
 fn en_nekad_bit_stoppar_inte_filmen() {
     let count = Arc::new(Mutex::new(HashMap::<String, usize>::new()));
@@ -305,7 +307,7 @@ fn en_nekad_bit_stoppar_inte_filmen() {
         let n = number(&r.path);
         let tries = { let mut c = count.lock().unwrap(); let t = c.entry(r.path.clone()).or_default(); *t += 1; *t };
         match (&r.path[..3], n) {
-            // Ett hål, och ett fel som går över.
+            // A gap, and an error that passes.
             ("/a/", 3) => respond(s, "502 Bad Gateway", "", b""),
             ("/a/", 5) if tries < 4 => respond(s, "503 Service Unavailable", "", b""),
             ("/b/", 3 | 4) => respond(s, "403 Forbidden", "", b""),
@@ -339,7 +341,7 @@ fn en_nekad_bit_stoppar_inte_filmen() {
 
 #[test]
 fn hoppar_fram_nar_bitarna_har_forsvunnit() {
-    // Någon pausar så länge att listan har gått vidare.
+    // Someone pauses so long that the list has moved on.
     let begun = Instant::now();
     let server = Server::single(move |r, s| {
         let end = 20 + begun.elapsed().as_millis() as u64 / 200;
@@ -379,7 +381,7 @@ fn valet_av_variant() {
         #EXT-X-STREAM-INF:BANDWIDTH=1000000\n/5/l\n";
     let server = Server::single(move |r, s| match r.path.as_str() {
         "/master" => respond(s, "200 OK", "", master.as_bytes()),
-        // Listan med ljudet finns inte, och nästa variant är utan bild.
+        // The list with the sound does not exist, and the next variant is without a picture.
         "/utan-ljud" => {
             let media = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"/4/l\"\n";
             let text = format!("{media}#EXT-X-STREAM-INF:BANDWIDTH=9,AUDIO=\"a\"\n/3/l\n#EXT-X-STREAM-INF:BANDWIDTH=5,CODECS=\"mp4a.40.2\"\n/2/l\n");
@@ -394,16 +396,16 @@ fn valet_av_variant() {
         let mut feed = Feed::new(&server.url(path), Options { max_bitrate, ..hasty() }).unwrap();
         numbers(&everything(&mut feed).unwrap().0)
     };
-    // Den bästa som går att visa, med sitt ljud först: HEVC räcker längre än
-    // H.264, och Dolby Vision profil 5 går, men skärminnehåll kan vi inte.
+    // The best that can be shown, with its sound first: HEVC goes further than H.264, and Dolby Vision
+    // profile 5 works, but screen content we cannot do.
     assert_eq!(choice("/master", None), [8]);
     assert_eq!(choice("/master", Some(19_000_000)), [7, 2]);
-    // Den bästa under gränsen finns inte, så nästa av dem vi troligen kan spela.
+    // The best below the limit does not exist, so the next of those we can probably play.
     assert_eq!(choice("/master", Some(7_000_000)), [3]);
     assert_eq!(choice("/master", Some(2_000_000)), [5]);
     assert_eq!(choice("/master", Some(1000)), [5], "hellre den lättaste än ingen");
     assert_eq!(choice("/utan-ljud", None), [2]);
-    // Utan bild: ljudets egen lista, eller det som går när den saknas.
+    // Without a picture: the sound's own list, or what works when it is missing.
     let blind = |path| numbers(&everything(&mut Feed::new(&server.url(path), Options { only_sound: true, ..hasty() }).unwrap()).unwrap().0);
     assert_eq!((blind("/master"), blind("/utan-ljud")), (vec![7], vec![2]));
     assert_eq!((server.most_open(), server.refused()), (1, 0));
@@ -458,10 +460,10 @@ fn tar_en_mindre_bild_nar_datorn_inte_hinner() {
                 pieces += 1;
                 match pieces {
                     2 => feed.lighten(2160),
-                    // Bilden på skärmen är kvar från den förra varianten.
+                    // The picture on the screen is still from the previous variant.
                     4 => feed.lighten(2160),
                     5 => feed.lighten(1080),
-                    // Mindre finns inte.
+                    // There is no smaller one.
                     7 => feed.lighten(720),
                     _ => {}
                 }
@@ -470,13 +472,13 @@ fn tar_en_mindre_bild_nar_datorn_inte_hinner() {
             _ => {}
         }
     }
-    // HEVC på 150 räknas som H.264 på 225, alltså före den på 200.
+    // HEVC at 150 counts as H.264 at 225, so before the one at 200.
     assert_eq!(numbers(&data), [11, 12, 13, 44, 45, 46, 57, 58]);
 }
 
 #[test]
 fn fel_nyckel_och_fel_innehall() {
-    LazyLock::force(&FILM); // Tar tid att göra, och servern måste svara fort.
+    LazyLock::force(&FILM); // Takes time to make, and the server must answer fast.
     let server = Server::new(|r, s| match r.path.as_str() {
         "/last/nyckel?hemlig=1" => respond(s, "200 OK", "", b"fel nyckel, 16 b"),
         "/kort/nyckel" => respond(s, "200 OK", "", b"kort"),
@@ -491,14 +493,14 @@ fn fel_nyckel_och_fel_innehall() {
         "/a.aac" => respond(s, "200 OK", "", b"<html>utloggad</html>"),
         _ => give(&FILM, r, s),
     });
-    for (path, why, cause) in [("/last/lista.m3u8", "nyckeln passar inte", Cause::Key), ("/kort/l", "nyckeln", Cause::Key), ("/ljud", "varken bild", Cause::Format), ("/annat/l", "kopieringsskyddet", Cause::Key), ("/nekad/l", "403", Cause::Key)] {
+    for (path, why, cause) in [("/last/lista.m3u8", "the key does not fit", Cause::Key), ("/kort/l", "the key", Cause::Key), ("/ljud", "neither picture", Cause::Format), ("/annat/l", "copy protection", Cause::Key), ("/nekad/l", "403", Cause::Key)] {
         let mut feed = Feed::new(&server.url(path), Options { waits: 0.01, ..hasty() }).unwrap();
         let error = everything(&mut feed).unwrap_err();
         assert!(error.to_string().contains(why) && error.cause() == cause, "{error} {:?}", error.cause());
     }
 }
 
-/// Allt som kom på var sin väg, och i vilken ordning det skedde.
+/// Everything that came on each lane, and in which order it happened.
 fn lanes(feed: &mut Feed) -> ([Vec<u8>; 2], Vec<String>) {
     let (mut data, mut order, mut at) = ([Vec::new(), Vec::new()], Vec::new(), 0);
     let mut part = vec![0; 64 << 10];
@@ -520,7 +522,8 @@ const TWO: &str = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"ljud\"\
 
 #[test]
 fn ljudet_for_sig_pa_samma_forbindelse() {
-    // Bild i bitar på två sekunder, ljud på tre, med ett avbrott vid sex och ett nytt huvud där.
+    // Picture in segments of two seconds, sound in three, with a discontinuity at six and a new header
+    // there.
     let server = Server::single(|r, s| {
         let list = |step: usize, name: &str| {
             let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXT-X-MAP:URI=\"{name}/90\"\n");
@@ -545,17 +548,18 @@ fn ljudet_for_sig_pa_samma_forbindelse() {
     let (data, order) = lanes(&mut feed);
     assert_eq!(numbers(&data[0]), [90, 0, 2, 4, 91, 6, 8, 10]);
     assert_eq!(numbers(&data[1]), [190, 100, 103, 191, 106, 109]);
-    // Den som ligger längst bak hämtas, och avbrottet sägs en gång när båda är där.
+    // The one furthest behind is fetched, and the discontinuity is reported once when both are there.
     let want = "At(0) 1:190 1:100 0:90 0:0 0:2 1:103 0:4 New 1:191 1:106 0:91 0:6 0:8 1:109 0:10";
     assert_eq!(order.join(" "), want);
     assert_eq!(feed.duration(), Some(12 * 90_000));
-    // Hoppet börjar där den tidigaste av bitarna gör det. Huvudet är redan lämnat.
+    // The seek starts where the earliest of the segments does. The header is already delivered.
     feed.seek_time(8 * 90_000 + 5);
     assert_eq!(lanes(&mut feed).1.join(" "), "At(540000) 1:106 0:8 1:109 0:10");
     feed.seek_time(5 * 90_000);
     let want = "At(270000) 1:190 1:103 0:90 0:4 New 1:191 1:106 0:91 0:6 0:8 1:109 0:10";
     assert_eq!(lanes(&mut feed).1.join(" "), want);
-    // Ljudets bitar är lite längre, så vid hoppet ligger bara bilden efter avbrottet. Den väntar in ljudet. Huvudet 91 är redan lämnat.
+    // The segments of the sound are slightly longer, so at the seek only the picture lies after the
+    // discontinuity. It waits for the sound. Header 91 is already delivered.
     let mut feed = Feed::new(&server.url("/m2"), hasty()).unwrap();
     lanes(&mut feed);
     feed.seek_time(7 * 90_000);
@@ -566,7 +570,7 @@ fn ljudet_for_sig_pa_samma_forbindelse() {
 
 #[test]
 fn direktsant_med_ljudet_for_sig() {
-    // Samma sändning med klockslag, med samma nummer, och med bara slutet gemensamt.
+    // The same live stream with clock times, with the same numbers, and with only the end in common.
     std::thread::scope(|scope| {
         for way in ["klockslag", "nummer", "slutet"] {
             scope.spawn(move || {
@@ -584,7 +588,7 @@ fn direktsant_med_ljudet_for_sig() {
                             let time = format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-24T15:00:{:02}Z\n#EXTINF", end - 6);
                             text = text.replacen("#EXTINF", &time, 1);
                         }
-                        // Ljudets nummer är andra, och i slutet-fallet också hur långt listan räcker bakåt.
+                        // The numbers of the sound are different, and in the `slutet` case also how far back the list reaches.
                         if sound && way != "nummer" {
                             text = text.replace(&format!("SEQUENCE:{}", end - 6), &format!("SEQUENCE:{}", end + 700));
                         }
@@ -598,7 +602,7 @@ fn direktsant_med_ljudet_for_sig() {
                 assert_eq!(numbers(&picture), [7, 8, 9, 10, 11, 12, 13], "{way} {order:?}");
                 let first = if way == "slutet" { 106 } else { 107 };
                 assert_eq!(numbers(&sound), (first..=113).collect::<Vec<u8>>(), "{way} {order:?}");
-                // De följs åt: aldrig mer än två bitar isär.
+                // They keep together: never more than two segments apart.
                 let mut last = [6i32, 6];
                 for item in order.iter().filter(|o| !o.starts_with("At")) {
                     let (lane, number) = item.split_once(':').unwrap();
@@ -614,7 +618,7 @@ fn direktsant_med_ljudet_for_sig() {
     });
 }
 
-/// Bitar som saknas, bryts och har nycklar, i ljudet för sig.
+/// Segments that are missing, break and have keys, in the separate sound.
 #[test]
 fn ljudet_for_sig_med_fel_pa_vagen() {
     let times = Mutex::new(HashMap::new());
@@ -627,7 +631,7 @@ fn ljudet_for_sig_med_fel_pa_vagen() {
             "/bild" => respond(s, "200 OK", "", list(0..6, "#EXT-X-ENDLIST\n").as_bytes()),
             "/ljud" => respond(s, "200 OK", "", list(0..6, "#EXT-X-ENDLIST\n").replace(".ts", ".l").replacen("#EXTINF", key, 1).as_bytes()),
             "/nyckel" => respond(s, "200 OK", "", KEY),
-            // Huvudet svarar fel en gång, och tvåan bryts mitt i.
+            // The header answers with an error once, and number two breaks midway.
             "/150.l" if nth == 0 => respond(s, "503 Vänta", "", b""),
             path if path.ends_with(".l") => {
                 let data = openssl("-e", &iv, &piece(number(path) + if path == "/150.l" { 0 } else { 100 }));

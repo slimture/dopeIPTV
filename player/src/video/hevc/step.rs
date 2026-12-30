@@ -1,7 +1,6 @@
-//! Vilket steg avkodaren är i just nu, för mätning. Finns bara med
-//! `--features steg`; annars blir det ingen kod alls. En annan tråd läser av
-//! `now` med jämna mellanrum och räknar, se `tests/hevc_steg.rs`. Det gäller
-//! en avkodare i taget, med en tråd.
+//! Which step the decoder is in right now, for measuring. Exists only with `--features steg`;
+//! otherwise there is no code at all. Another thread reads `now` at regular intervals and
+//! counts, see `tests/hevc_steg.rs`. It applies to one decoder at a time, with one thread.
 #[cfg(feature = "steg")]
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -11,57 +10,57 @@ macro_rules! steps {
         #[allow(dead_code)]
         #[repr(u8)]
         pub(super) enum Step { $($name,)* }
-        /// Stegens namn, i samma ordning som talen från `now`.
+        /// The names of the steps, in the same order as the numbers from `now`.
         #[cfg(feature = "steg")]
         pub const NAMES: &[&str] = &[$($text,)*];
     };
 }
 
 steps! {
-    Outside "utanför skivdata",
-    Reset "nollställning av bildens tabeller",
-    Unescape "bort med skyddsbyte",
-    Syntax "tolkning av träd och block",
-    Coefficients "koefficienter",
-    Vectors "rörelsevektorer",
-    Motion "rörelse: runt kärnorna",
-    Copy "rörelse: hela punkter, en lista",
-    LumaWhole "filter ljus: hel punkt",
-    LumaAcross "filter ljus: vågrätt",
-    LumaDown "filter ljus: lodrätt",
-    LumaBoth "filter ljus: båda",
-    ChromaWhole "filter färg: hel punkt",
-    ChromaAcross "filter färg: vågrätt",
-    ChromaDown "filter färg: lodrätt",
-    ChromaBoth "filter färg: båda",
-    MixLuma "sammanvägning ljus",
-    MixChroma "sammanvägning färg",
-    Flat "rest: bara likström, och utan transform",
-    Transform4 "omvandling 4x4",
-    Transform8 "omvandling 8x8",
-    Transform16 "omvandling 16x16",
-    Transform32 "omvandling 32x32",
-    Add "resten läggs på",
-    Intra "inom bilden",
-    Rows "bokföring efter varje träd",
-    Strengths "kantfilter: styrkor",
-    EdgeUpright "kantfilter ljus: lodräta kanter",
-    EdgeLevel "kantfilter ljus: vågräta kanter",
-    EdgeChroma "kantfilter färg",
-    SaoAround "SAO: runt kärnan",
-    SaoShift "SAO: kärnan",
+    Outside "outside slice data",
+    Reset "clearing the picture's tables",
+    Unescape "removing emulation bytes",
+    Syntax "parsing CTUs and blocks",
+    Coefficients "coefficients",
+    Vectors "motion vectors",
+    Motion "motion: around the kernels",
+    Copy "motion: whole pixels, one list",
+    LumaWhole "luma filter: whole pixel",
+    LumaAcross "luma filter: horizontal",
+    LumaDown "luma filter: vertical",
+    LumaBoth "luma filter: both",
+    ChromaWhole "chroma filter: whole pixel",
+    ChromaAcross "chroma filter: horizontal",
+    ChromaDown "chroma filter: vertical",
+    ChromaBoth "chroma filter: both",
+    MixLuma "weighting luma",
+    MixChroma "weighting chroma",
+    Flat "residual: only DC, and without a transform",
+    Transform4 "transform 4x4",
+    Transform8 "transform 8x8",
+    Transform16 "transform 16x16",
+    Transform32 "transform 32x32",
+    Add "the residual is added",
+    Intra "intra",
+    Rows "bookkeeping after each CTU",
+    Strengths "deblocking: strengths",
+    EdgeUpright "deblocking luma: vertical edges",
+    EdgeLevel "deblocking luma: horizontal edges",
+    EdgeChroma "deblocking chroma",
+    SaoAround "SAO: around the kernel",
+    SaoShift "SAO: the kernel",
 }
 
 #[cfg(feature = "steg")]
 static NOW: AtomicU8 = AtomicU8::new(0);
 
-/// Steget just nu, som plats i `NAMES`.
+/// The current step, as a position in `NAMES`.
 #[cfg(feature = "steg")]
 pub fn now() -> usize {
     usize::from(NOW.load(Ordering::Relaxed))
 }
 
-/// Steget gäller tills det här släpps. Sedan gäller det förra igen.
+/// The step applies until this is dropped. Then the previous one applies again.
 #[must_use]
 pub(super) struct Inside(#[cfg(feature = "steg")] u8);
 

@@ -1,8 +1,8 @@
-//! Avkodning på grafikkortet: det som är lika för alla kort, och bytet till
-//! programvaran när kortet inte räcker till.
+//! Decoding on the GPU: what is the same for all GPUs, and the switch to
+//! software when the GPU is not enough.
 //!
-//! Strömmen tolkas här, en gång, och en `Engine` avkodar bara bilderna.
-//! `Hybrid` väljer mellan kortet och programvaran.
+//! The stream is parsed here, once, and an `Engine` only decodes the pictures.
+//! `Hybrid` chooses between the GPU and software.
 mod backlog;
 mod hybrid;
 #[cfg(not(target_vendor = "apple"))]
@@ -32,7 +32,7 @@ pub use track::Reply;
 
 use super::{av1, h264, hevc, vp9};
 
-/// Vilka strömmar som kan avkodas på ett kort.
+/// Which streams can be decoded on a GPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Codec {
     H264,
@@ -41,20 +41,20 @@ pub enum Codec {
     Av1,
 }
 
-/// Varför kortet inte avkodar.
+/// Why the GPU does not decode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
-    /// Kortet klarar inte strömmen, eller finns inte.
+    /// The GPU cannot handle the stream, or does not exist.
     Never(String),
-    /// Kortet är förlorat, upptaget eller hänger. Det kan gå bättre senare.
+    /// The GPU is lost, busy or hangs. It may go better later.
     Gone(String),
-    /// Datorn har inget kort, eller inget som går att nå.
+    /// The computer has no GPU, or none that can be reached.
     Missing(String),
 }
 
-/// Fel som provet av kortet känner igen.
-pub(super) const SILENT: &str = "kortet svarar inte";
-const TIRED: &str = "för många trasiga bilder";
+/// Errors that the test of the GPU recognizes.
+pub(super) const SILENT: &str = "the GPU does not answer";
+const TIRED: &str = "too many broken pictures";
 
 impl From<String> for Fault {
     fn from(why: String) -> Self {
@@ -75,96 +75,96 @@ impl Fault {
     }
 }
 
-/// En avkodare på ett kort.
+/// A decoder on a GPU.
 ///
-/// Den får en bild i taget, i avkodningsordning, och bara bilder vars
-/// referenser den redan har fått. Svaren lämnas i samma ordning, från vilken
-/// tråd som helst. Ordningen som bilderna visas i sköts utanför.
+/// It gets one picture at a time, in decoding order, and only pictures whose
+/// references it has already been given. The replies come in the same order, from any
+/// thread. The order in which the pictures are shown is handled outside.
 ///
-/// Ett fel, direkt eller i svaret, betyder att kortet inte används mer:
-/// programvaran avkodar då om allt som inte har visats.
+/// An error, directly or in the reply, means that the GPU is not used any more:
+/// software then decodes everything that has not been shown again.
 pub trait Engine: Send {
-    /// Kortets namn, för journalen.
+    /// The name of the GPU, for the log.
     fn name(&self) -> String;
-    /// Drivrutinen och dess version, så långt systemet säger den.
+    /// The driver and its version, as far as the system tells.
     fn driver(&self) -> String {
         String::new()
     }
-    /// En helbild, eller båda fälten i en bild.
+    /// A frame, or both fields of a picture.
     fn h264(&mut self, fields: &[&h264::Picture], reply: Reply) -> Result<(), Fault>;
     fn hevc(&mut self, picture: &hevc::Picture, reply: Reply) -> Result<(), Fault>;
 
     fn vp9(&mut self, _picture: &vp9::Coded, _reply: Reply) -> Result<(), Fault> {
-        Err(Fault::Never("VP9 avkodas inte på kortet".into()))
+        Err(Fault::Never("VP9 is not decoded on the GPU".into()))
     }
 
     fn av1(&mut self, _picture: &av1::Coded, _reply: Reply) -> Result<(), Fault> {
-        Err(Fault::Never("AV1 avkodas inte på kortet".into()))
+        Err(Fault::Never("AV1 is not decoded on the GPU".into()))
     }
 
-    /// Bilderna ska ritas direkt ur kortets minne, om motorn kan det. Kan den
-    /// inte för en bild lämnar den punkterna i datorns minne i stället.
+    /// The pictures are to be drawn directly from the GPU's memory, if the engine can do that. If it
+    /// cannot for a picture, it leaves the pixels in system memory instead.
     fn show_direct(&mut self) {}
 
-    /// Hur den senaste bilden når skärmen, för journalen. `None` när det är som vanligt.
+    /// How the latest picture reaches the screen, for the log. `None` when it is as usual.
     fn path(&self) -> Option<String> {
         None
     }
 
-    /// Så många färdiga bilder får vänta på att hämtas.
+    /// How many finished pictures may wait to be fetched.
     fn waiting(&self) -> usize {
         WAITING
     }
 
-    /// Hela strömmen går in, och bilderna kommer ut när kretsen vill: först när den har
-    /// fått flera, eller efter `finish`.
+    /// The whole stream goes in, and the pictures come out when the chip wants to: only when it has
+    /// been given several, or after `finish`.
     fn streams(&self) -> bool {
         false
     }
 
-    /// Så många bilder får kortet ha på gång.
+    /// How many pictures the GPU may have in progress.
     fn busy(&self) -> usize {
         track::BUSY
     }
 
-    /// Strömmen är slut, eller gör ett uppehåll.
+    /// The stream has ended, or is pausing.
     fn finish(&mut self) {}
 
-    /// Någon vill ha nästa bild och den är inte klar, eller så är den det nu.
+    /// Somebody wants the next picture and it is not ready, or now it is.
     fn hurry(&mut self, _late: bool) {}
 
-    /// En bild som redan är avkodad ska visas igen. Bara för den som får hela strömmen;
-    /// `data` är det som bad om den.
+    /// A picture that is already decoded is to be shown again. Only for an engine that gets the whole
+    /// stream; `data` is what asked for it.
     fn again(&mut self, _data: &[u8], _reply: Reply) -> Result<(), Fault> {
-        Err(Fault::Never("bilden visas inte igen på kortet".into()))
+        Err(Fault::Never("the picture is not shown again on the GPU".into()))
     }
 }
 
-/// Så många färdiga bilder får annars vänta på att hämtas.
+/// How many finished pictures may otherwise wait to be fetched.
 pub(super) const WAITING: usize = 32;
 
-/// Öppnar ett kort för en ström. Anropas igen när ett kort som försvann ska
-/// provas på nytt.
+/// Opens a GPU for a stream. Called again when a GPU that disappeared is to be
+/// tried anew.
 pub type Maker = Arc<dyn Fn(Codec) -> Result<Box<dyn Engine>, Fault> + Send + Sync>;
 
-/// Första väntan innan ett förlorat kort provas igen. Den dubblas varje gång.
+/// The first wait before a lost GPU is tried again. It is doubled every time.
 const RETRY: Duration = Duration::from_secs(10);
 
-/// Ska kortet användas? Valet "hwdec" i C-gränssnittet.
+/// Is the GPU to be used? The "hwdec" option in the C interface.
 #[derive(Clone, Default)]
 pub enum Choice {
     #[default]
     No,
-    /// När det finns ett riktigt grafikkort som klarar strömmen.
+    /// When there is a real GPU that can handle the stream.
     Auto,
-    /// Som `Auto`, och bilden ritas direkt ur kortets minne när det går.
+    /// Like `Auto`, and the picture is drawn directly from the GPU's memory when possible.
     Direct,
-    /// Som `Auto`, och också när drivrutinen räknar på processorn.
+    /// Like `Auto`, and also when the driver computes on the CPU.
     Yes,
-    /// Ett visst kort, och så länge vi väntar innan ett förlorat provas igen.
-    /// För proven.
+    /// A certain GPU, and how long we wait before a lost one is tried again.
+    /// For the tests.
     Engine(Maker, Duration),
-    /// Ett visst kort, utan att programvaran tar över: då är det slut. För `trial`.
+    /// A certain GPU, without software taking over: then it is over. For `trial`.
     Only(Maker),
 }
 
@@ -188,7 +188,7 @@ impl Choice {
     }
 }
 
-/// Systemets väg till kortet, för det som ska visas.
+/// The system's path to the GPU, for what is to be shown.
 fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     if trial::is_stuck() {
         return Err(Fault::Gone(SILENT.into()));
@@ -196,12 +196,12 @@ fn open(codec: Codec, any: bool) -> Result<Box<dyn Engine>, Fault> {
     system(codec, any, false)
 }
 
-/// Samma väg som "auto", men kortet öppnas för sig och stängs efteråt. För `trial`.
+/// The same path as "auto", but the GPU is opened separately and closed afterwards. For `trial`.
 pub fn fresh() -> Maker {
     Arc::new(|codec| system(codec, false, true))
 }
 
-/// Kortets och drivrutinens namn, också när det inte avkodar formatet. För `trial`.
+/// The names of the GPU and the driver, also when it does not decode the format. For `trial`.
 pub fn identity() -> Option<(String, String)> {
     #[cfg(target_vendor = "apple")]
     return Some(("VideoToolbox".into(), super::toolbox::version()));
@@ -231,21 +231,21 @@ fn vulkan(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault
     Ok(Box::new(Card::new(if fresh { Device::fresh(codec)? } else { Device::get(codec, any)? })))
 }
 
-/// Direct3D 11, som alla drivrutiner i Windows har, och annars Vulkan.
+/// Direct3D 11, which all drivers in Windows have, and otherwise Vulkan.
 #[cfg(target_os = "windows")]
 fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     use super::d3d11::system::Direct3d;
     first(|| Ok(Box::new(surfaces::Card::new(if fresh { Direct3d::fresh(codec)? } else { Direct3d::new(codec)? }))), || vulkan(codec, any, fresh))
 }
 
-/// Vulkan, som också kan visa bilden direkt, och annars VA-API, som äldre kort från Intel
-/// och AMD har.
+/// Vulkan, which can also show the picture directly, and otherwise VA-API, which older GPUs from
+/// Intel and AMD have.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     first(|| vulkan(codec, any, fresh), || Ok(Box::new(surfaces::Card::new(super::vaapi::system::Device::new(codec)?))))
 }
 
-/// Kan någon rita direkt från kortet som `auto` väljer för `codec`? För den som provar.
+/// Can anyone draw directly from the GPU that `auto` chooses for `codec`? For the one testing.
 pub fn reachable(codec: Codec) -> Result<(), String> {
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     if super::gpu::Device::get(codec, false).is_err() {
@@ -254,7 +254,7 @@ pub fn reachable(codec: Codec) -> Result<(), String> {
     super::gpu::reachable(codec)
 }
 
-/// Bara VA-API, också på ett kort som Vulkan annars tar. För den som provar.
+/// Only VA-API, also on a GPU that Vulkan would otherwise take. For the one testing.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 pub fn vaapi(direct: bool) -> Result<Choice, String> {
     Ok(Choice::Engine(
@@ -271,10 +271,10 @@ pub fn vaapi(direct: bool) -> Result<Choice, String> {
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
 pub fn vaapi(_direct: bool) -> Result<Choice, String> {
-    Err("VA-API finns bara i Linux".into())
+    Err("VA-API is only in Linux".into())
 }
 
-/// Den första vägen som går, eller varför ingen av dem gjorde det.
+/// The first path that works, or why none of them did.
 #[cfg(any(target_os = "windows", target_os = "android", all(target_os = "linux", target_pointer_width = "64")))]
 fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnce() -> Result<Box<dyn Engine>, Fault>) -> Result<Box<dyn Engine>, Fault> {
     let one = match one() {
@@ -293,7 +293,7 @@ fn first(one: impl FnOnce() -> Result<Box<dyn Engine>, Fault>, other: impl FnOnc
     })
 }
 
-/// MediaCodec, som alla telefoner har, och annars Vulkan.
+/// MediaCodec, which all phones have, and otherwise Vulkan.
 #[cfg(target_os = "android")]
 fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault> {
     first(|| Ok(Box::new(super::mediacodec::open(codec, any)?)), || vulkan(codec, any, fresh))
@@ -306,7 +306,7 @@ fn system(codec: Codec, any: bool, fresh: bool) -> Result<Box<dyn Engine>, Fault
 
 #[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android", target_os = "windows")))]
 fn system(_codec: Codec, _any: bool, _fresh: bool) -> Result<Box<dyn Engine>, Fault> {
-    Err(Fault::Missing("avkodning på grafikkortet finns inte för det här systemet än".into()))
+    Err(Fault::Missing("decoding on the GPU does not exist for this system yet".into()))
 }
 
 impl std::fmt::Debug for Choice {
@@ -334,7 +334,7 @@ impl PartialEq for Choice {
 impl Eq for Choice {}
 
 impl Choice {
-    /// Ur "auto", "direct", "yes" eller "no".
+    /// From "auto", "direct", "yes" or "no".
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "no" | "" => Some(Self::No),
@@ -346,12 +346,12 @@ impl Choice {
     }
 }
 
-/// Vem som avkodar, och varför det blev så.
+/// Who decodes, and why it turned out that way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
-    /// Kortets namn, eller `None` för programvaran.
+    /// The name of the GPU, or `None` for software.
     pub card: Option<String>,
-    /// Varför det blev programvaran, eller hur bilden når skärmen från kortet.
+    /// Why it became software, or how the picture reaches the screen from the GPU.
     pub why: String,
 }
 
@@ -359,8 +359,8 @@ impl std::fmt::Display for Route {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match &self.card {
             Some(_) if !self.why.is_empty() => f.write_str(&self.why),
-            Some(name) => write!(f, "bilden avkodas på grafikkortet, {name}"),
-            None => write!(f, "bilden avkodas i programvara: {}", self.why),
+            Some(name) => write!(f, "the picture is decoded on the GPU, {name}"),
+            None => write!(f, "the picture is decoded in software: {}", self.why),
         }
     }
 }

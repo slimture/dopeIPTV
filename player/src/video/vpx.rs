@@ -1,4 +1,4 @@
-//! VP8 och VP9 i spelaren: paket in, bilder att visa ut.
+//! VP8 and VP9 in the player: packets in, pictures to show out.
 use crate::video::hold::{Hold, Holding};
 use super::card::{Choice, Fault, Hybrid, Route, Vp9, Whole};
 use super::budget::Budget;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 enum Core {
     Vp8(vp8::Decoder),
     Vp9(vp9::Decoder),
-    /// VP9 på grafikkortet, med programvaran som reserv.
+    /// VP9 on the GPU, with software as the fallback.
     Card(Box<Hybrid<Whole<Vp9>>>),
 }
 
@@ -26,8 +26,8 @@ macro_rules! both {
 pub struct Playback {
     core: Core,
     pace: Pace,
-    /// Som för H.264: tiden för den senaste bilden som visades, och för den
-    /// första som hölls tillbaka sedan dess.
+    /// As for H.264: the time of the latest picture that was shown, and of the
+    /// first one held back since then.
     holding: Holding,
 }
 
@@ -45,7 +45,7 @@ impl Playback {
         Self { core, pace: Pace::default(), holding: Holding::default() }
     }
 
-    /// Avkodar VP9 på kortet härifrån, om det går. VP8 går aldrig dit.
+    /// Decodes VP9 on the GPU from here on, if possible. VP8 never goes there.
     pub fn use_card(&mut self, choice: &Choice) -> bool {
         let vp9 = matches!(self.core, Core::Vp9(_));
         if vp9 {
@@ -136,8 +136,8 @@ impl Playback {
     }
 }
 
-/// Strömmen säger inte hur många bilder den har per sekund, så det räknas
-/// ur tiderna för de första bilderna.
+/// The stream does not say how many pictures it has per second, so that is computed
+/// from the times of the first pictures.
 #[derive(Default)]
 pub(super) struct Pace {
     first: Option<u64>,
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn takten_raknas_ur_tiderna() {
-        // Matroska avrundar tiderna till hela millisekunder.
+        // Matroska rounds the times to whole milliseconds.
         for (rate, right) in [(29.97, (30_000, 1001)), (50.0, (50, 1)), (12.0, (12_000, 1000))] {
             let mut pace = Pace::default();
             let last = (0..100).map(|n| pace.of(Some((f64::from(n) * 1000.0 / rate).round() as u64 * 90))).last().unwrap();

@@ -1,35 +1,35 @@
-//! Tolkningen av rutor (src/video/av1/tile/) mot riktiga strömmar.
+//! The parsing of tiles (src/video/av1/tile/) against real streams.
 //!
-//! Tolkningen rör inga bildpunkter, så det finns ingen bild att jämföra med.
-//! Provet är i stället att symbolavkodaren står precis vid rutans slut när
-//! det sista blocket är läst (exit_symbol, 8.2.4). Varje symbol flyttar
-//! avkodaren ett stycke som beror på alla symboler före den och på tabellen
-//! den lästes med, så en enda felläst symbol eller fel vald tabell gör att
-//! slutet inte stämmer. Bilder som bygger på andra bilder ärver dessutom
-//! tabeller, rörelsevektorer och segment, så ett fel där syns i nästa bild.
+//! The parsing does not touch any pixels, so there is no picture to compare with.
+//! The test is instead that the symbol decoder stands exactly at the end of the tile when
+//! the last block has been read (exit_symbol, 8.2.4). Every symbol moves
+//! the decoder a distance that depends on all symbols before it and on the table
+//! it was read with, so a single misread symbol or wrongly chosen table makes
+//! the end not match. Pictures that build on other pictures also inherit
+//! tables, motion vectors and segments, so an error there shows in the next picture.
 //!
-//! Testerna gör små strömmar med aomenc, SvtAv1EncApp, rav1e och FFmpeg (med
-//! libaom, SVT-AV1 och rav1e) och tolkar varje ruta i varje bild. `Driver`
-//! är det som behövs runt tolkningen utan bildpunkter: det 7.20 sparar per
-//! referensplats (tabellerna, 7.19 och segmenten), 7.9 och 7.21.
+//! The tests make small streams with aomenc, SvtAv1EncApp, rav1e and FFmpeg (with
+//! libaom, SVT-AV1 and rav1e) and parse every tile in every picture. `Driver`
+//! is what is needed around the parsing without pixels: what 7.20 saves per
+//! reference slot (the tables, 7.19 and the segments), 7.9 and 7.21.
 //!
-//! Sätts AV1_STROMMAR till en mapp sparas strömmarna där mellan körningarna.
-//! Annars görs de i minnet varje gång och inget sparas.
+//! If AV1_STROMMAR is set to a folder the streams are saved there between the runs.
+//! Otherwise they are made in memory every time and nothing is saved.
 //!
-//! De snabba testerna tar under en minut. De långa är märkta `#[ignore]`:
+//! The quick tests take less than a minute. The long ones are marked `#[ignore]`:
 //!
 //! ```text
 //! cargo test --release --test av1 rutor -- --ignored --nocapture
 //! ```
 //!
-//! De långa styrs med miljövariabler:
+//! The long ones are controlled with environment variables:
 //!
-//! * `AV1_MAPP`: en mapp med .ivf-filer som också ska tolkas, och
-//!   `AV1_TRASIGA`: början på namnen (med komma emellan) på de filer där som
-//!   är trasiga redan från kodaren.
-//! * `AV1_VARV`: hur många gånger varje ström görs sönder, eller mäts.
-//! * `AV1_FALL`, eller `AV1_KODARE`, `AV1_BILDER` och `AV1_FLAGGOR`: en enda
-//!   ström, för `ett_fall` och `fart`.
+//! * `AV1_MAPP`: a folder with .ivf files that are also to be parsed, and
+//!   `AV1_TRASIGA`: the start of the names (separated by commas) of the files there that
+//!   are broken already from the encoder.
+//! * `AV1_VARV`: how many times each stream is broken, or measured.
+//! * `AV1_FALL`, or `AV1_KODARE`, `AV1_BILDER` and `AV1_FLAGGOR`: a single
+//!   stream, for `ett_fall` and `fart`.
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -49,11 +49,11 @@ use dopeplayer::video::av1::tile::{TileParser, TileSetup, color_map_size, scatte
 use dopeplayer::video::av1::types::{MiGrid, GridMut, GridRef, Mi};
 
 // ---------------------------------------------------------------------------
-// Program och strömmar (samma hjälp som i huvuden.rs)
+// Programs and streams (the same helpers as in huvuden.rs)
 // ---------------------------------------------------------------------------
 
-/// Högst två program går åt gången, vart och ett med en tråd. Det tunga
-/// räknandet i testerna själva tar också en tur.
+/// At most two programs run at a time, each with one thread. The heavy
+/// computation in the tests themselves also takes a turn.
 struct Turn;
 
 static BUSY: Mutex<usize> = Mutex::new(0);
@@ -75,12 +75,12 @@ impl Drop for Turn {
     }
 }
 
-/// Trådens tid på processorn. Väggklockan säger inget om tolkningen när
-/// maskinen är upptagen av annat. Där trådens tid inte går att läsa (annat
-/// än Linux) får klockan duga ändå.
+/// The thread's time on the processor. The wall clock says nothing about the parsing when
+/// the machine is busy with something else. Where the thread's time cannot be read (other
+/// than Linux) the clock has to do anyway.
 fn cpu_time() -> Duration {
     static START: OnceLock<Instant> = OnceLock::new();
-    // Första talet i schedstat är trådens tid på processorn i nanosekunder.
+    // The first number in schedstat is the thread's time on the processor in nanoseconds.
     let on_cpu: Option<u64> = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|stat| stat.split_whitespace().next()?.parse().ok());
     match on_cpu {
         Some(nanos) => Duration::from_nanos(nanos),
@@ -88,20 +88,20 @@ fn cpu_time() -> Duration {
     }
 }
 
-/// Så länge får en ruta ta: en fast del och en del per bildpunkt. Arbetet
-/// växer högst med rutans yta hur datat än ser ut. Riktiga och trasiga
-/// rutor tar som mest några tiotal nanosekunder per bildpunkt, så gränsen
-/// fångar bara det som har fastnat.
+/// This is how long a tile may take: a fixed part and a part per pixel. The work
+/// grows at most with the area of the tile whatever the data looks like. Real and broken
+/// tiles take at most some tens of nanoseconds per pixel, so the limit
+/// only catches what has got stuck.
 const TILE_TIME: Duration = Duration::from_secs(2);
 const PIXEL_NANOS: u64 = 2000;
 
-/// Kör ett program med `input` på stdin. Ger stdout.
+/// Runs a program with `input` on stdin. Returns stdout.
 fn run(program: &str, args: &[String], input: &[u8]) -> Vec<u8> {
     let _turn = turn();
     struct Running(Child);
     impl Drop for Running {
         fn drop(&mut self) {
-            // Också när testet faller: inget program blir kvar.
+            // Also when the test fails: no program is left behind.
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
@@ -143,31 +143,31 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|arg| arg.to_string()).collect()
 }
 
-/// Vad bilderna föreställer.
+/// What the pictures show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Scene {
-    /// En yta som glider.
+    /// A surface that glides.
     Pan,
-    /// Brus som byts varje bild.
+    /// Noise that changes every picture.
     Noise,
-    /// Platta färger, skarpa kanter och tecken som återkommer.
+    /// Flat colors, sharp edges and characters that recur.
     Screen,
-    /// Som Pan, men med ett klipp i mitten.
+    /// Like Pan, but with a cut in the middle.
     Cut,
-    /// En yta som vrids och växer, över en som står still.
+    /// A surface that turns and grows, over one that stands still.
     Turn,
-    /// Som Screen men stilla, utom ett fönster där innehållet rullar hela bildpunkter.
+    /// Like Screen but still, except for a window where the content scrolls by whole pixels.
     Window,
 }
 
-/// Bilderna som kodas.
+/// The pictures that are encoded.
 #[derive(Clone, Copy, Debug, Hash)]
 struct Clip {
     width: usize,
     height: usize,
     frames: usize,
     bit_depth: u8,
-    /// 420, 422 eller 444.
+    /// 420, 422 or 444.
     layout: u16,
     scene: Scene,
 }
@@ -199,8 +199,8 @@ fn hash(x: u32, y: u32, seed: u32) -> u32 {
     h ^ (h >> 15)
 }
 
-/// En mjuk yta med detaljer i två storlekar. `u` och `v` är i 1/256 bildpunkt
-/// och svaret är 0 till 1023.
+/// A smooth surface with details in two sizes. `u` and `v` are in 1/256 pixel
+/// and the answer is 0 to 1023.
 fn texture(u: i64, v: i64, seed: u32) -> u32 {
     let layer = |shift: u32, seed: u32| -> i64 {
         let cell = 256i64 << shift;
@@ -214,7 +214,7 @@ fn texture(u: i64, v: i64, seed: u32) -> u32 {
     ((layer(4, seed) * 3 + layer(2, seed + 1)) / 4) as u32
 }
 
-/// Värdet i en punkt, 0 till 1023. `x` och `y` är i ljusplanets bildpunkter.
+/// The value of a sample, 0 to 1023. `x` and `y` are in pixels of the luma plane.
 fn sample(c: &Clip, plane: usize, x: i64, y: i64, t: i64) -> u32 {
     let seed = plane as u32 * 101;
     match c.scene {
@@ -238,7 +238,7 @@ fn sample(c: &Clip, plane: usize, x: i64, y: i64, t: i64) -> u32 {
             colours[(ink + 2 * ((line / 32) as u32 & 1)) as usize][plane]
         }
         Scene::Turn => {
-            // Mitten vrids och växer lite för varje bild; kanten står still.
+            // The center turns and grows a little for each picture; the edge stands still.
             let (cx, cy) = (c.width as i64 / 2, c.height as i64 / 2);
             let (dx, dy) = (x - cx, y - cy);
             let reach = (c.width.min(c.height) as i64 * 3) / 8;
@@ -255,7 +255,7 @@ fn sample(c: &Clip, plane: usize, x: i64, y: i64, t: i64) -> u32 {
     }
 }
 
-/// Bilderna som en y4m-fil.
+/// The pictures as a y4m file.
 fn y4m(c: &Clip) -> Vec<u8> {
     let tag = match (c.layout, c.bit_depth) {
         (420, 8) => "420jpeg".to_string(),
@@ -295,7 +295,7 @@ enum Prog {
     Ffmpeg,
 }
 
-/// En ström att göra: kodare, bilder och flaggor.
+/// A stream to make: encoder, pictures and flags.
 #[derive(Clone, Copy, Debug, Hash)]
 struct Case {
     name: &'static str,
@@ -304,13 +304,13 @@ struct Case {
     args: &'static [&'static str],
 }
 
-/// Kodar bilderna till en IVF-fil.
+/// Encodes the pictures to an IVF file.
 fn encode(case: &Case) -> Vec<u8> {
     let c = &case.clip;
     let frames = c.frames.to_string();
     let depth = c.bit_depth.to_string();
     let mut args: Vec<String> = Vec::new();
-    // Farten sätts här om fallet inte väljer en egen.
+    // The speed is set here unless the case chooses its own.
     let given = |flag: &str| case.args.iter().any(|arg| arg.split('=').next() == Some(flag));
     let program = match case.prog {
         Prog::Aomenc => {
@@ -360,7 +360,7 @@ fn encode(case: &Case) -> Vec<u8> {
     out
 }
 
-/// Paketen i en IVF-fil: ett per temporal unit. None om filen inte är hel.
+/// The packets in an IVF file: one per temporal unit. None if the file is not whole.
 fn ivf_split(data: &[u8]) -> Option<Vec<Vec<u8>>> {
     if data.len() < 32 || &data[..4] != b"DKIF" {
         return None;
@@ -379,26 +379,26 @@ fn ivf_packets(data: &[u8]) -> Vec<Vec<u8>> {
     ivf_split(data).expect("IVF-filen är inte hel")
 }
 
-/// Strömmen till ett fall, som paket. Den görs en gång, hur många tester som
-/// än vill ha den, och sparas i AV1_STROMMAR om den är satt.
+/// The stream for a case, as packets. It is made once, however many tests
+/// want it, and saved in AV1_STROMMAR if that is set.
 fn packets(case: &Case) -> Arc<Vec<Vec<u8>>> {
     type Made = HashMap<u64, Arc<OnceLock<Arc<Vec<Vec<u8>>>>>>;
     static MADE: Mutex<Option<Made>> = Mutex::new(None);
-    // Allt som styr innehållet räknas in, så två fall med samma namn blandas inte ihop.
+    // Everything that controls the content is included, so two cases with the same name are not mixed up.
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     case.hash(&mut hasher);
     let key = hasher.finish();
     let cell = MADE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(key).or_default().clone();
     cell.get_or_init(|| {
-        // En ändrad rad i listan ger en ny fil.
+        // A changed line in the list gives a new file.
         let file = std::env::var_os("AV1_STROMMAR").map(|dir| std::path::PathBuf::from(dir).join(format!("{}-{key:016x}.ivf", case.name)));
         if let Some(data) = file.as_ref().and_then(|file| std::fs::read(file).ok()) {
             return Arc::new(ivf_packets(&data));
         }
         let data = encode(case);
         if let Some(file) = &file {
-            // Mappen får saknas: den görs första gången.
+            // The folder may be missing: it is made the first time.
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("kan inte göra {}: {error}", dir.display()));
             }
@@ -425,23 +425,23 @@ impl Rng {
 }
 
 // ---------------------------------------------------------------------------
-// Det som behövs runt tolkningen, utan bildpunkter
+// What is needed around the parsing, without pixels
 // ---------------------------------------------------------------------------
 
-/// Det 7.20 sparar om en bild, av det som tolkningen av senare bilder läser.
+/// What 7.20 saves about a picture, of what the parsing of later pictures reads.
 struct Saved {
     /// save_cdfs.
     cdfs: Box<Cdfs>,
-    /// 7.19, `mi_cols >> 1` per rad. Tomt för bilder utan rörelsevektorer.
+    /// 7.19, `mi_cols >> 1` per row. Empty for pictures without motion vectors.
     saved_mvs: Vec<SavedMv>,
-    /// SavedSegmentIds, `mi_cols` per rad. None betyder bara nollor.
+    /// SavedSegmentIds, `mi_cols` per row. None means only zeros.
     segment_ids: Option<Arc<Vec<u8>>>,
 }
 
-/// Märket i näten för det som ingen ruta har skrivit.
+/// The mark in the grids for what no tile has written.
 const UNWRITTEN: u8 = 255;
 
-/// En bild under tolkning: det som gäller när den börjar, och näten.
+/// A picture being parsed: what applies when it starts, and the grids.
 struct Picture {
     hdr: Arc<FrameHeader>,
     start: Box<Cdfs>,
@@ -454,25 +454,25 @@ struct Picture {
     cdef_idx: Vec<i8>,
     lr_units: [Vec<LrUnit>; 3],
     lr_dims: [(usize, usize); 3],
-    /// Tabellerna efter rutan context_update_tile_id.
+    /// The tables after the tile context_update_tile_id.
     final_cdfs: Option<Box<Cdfs>>,
-    /// Alla rutor hittills gick att tolka.
+    /// All tiles so far could be parsed.
     whole: bool,
 }
 
-/// Vad som hände med rutorna i en ström.
+/// What happened to the tiles in a stream.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Tally {
     frames: usize,
     tiles: usize,
-    /// Rutor som slutade rent.
+    /// Tiles that ended cleanly.
     clean: usize,
-    /// Rutor där tolkningen gav upp.
+    /// Tiles where the parsing gave up.
     failed: usize,
     blocks: usize,
     txs: usize,
     coefs: usize,
-    /// Byte av rutornas data.
+    /// Bytes of tile data.
     bytes: usize,
 }
 
@@ -489,7 +489,7 @@ impl Tally {
     }
 }
 
-/// Vilka verktyg som syntes i en ström, för att se att listan prövar det den ska.
+/// Which tools showed up in a stream, to see that the list tests what it should.
 #[derive(Clone, Debug, Default)]
 struct Seen {
     names: std::collections::BTreeSet<&'static str>,
@@ -510,15 +510,15 @@ struct Driver {
     rec: RowRec,
     tally: Tally,
     seen: Seen,
-    /// Första rutan som gick snett: bild, ruta och varför.
+    /// The first tile that went wrong: picture, tile and why.
     first_bad: Option<String>,
-    /// Gå igenom det tolkningen lämnar efter sig och se att det hänger ihop.
+    /// Go through what the parsing leaves behind and check that it is consistent.
     check: bool,
-    /// Byt ut rutans data innan den tolkas: (bildens nummer, rutans nummer, data).
+    /// Replace the data of the tile before it is parsed: (number of the picture, number of the tile, data).
     spoil: Option<Box<dyn FnMut(usize, usize, &[u8]) -> Option<Vec<u8>>>>,
-    /// Tiden i tolkningen själv, utan det som testet gör runt den.
+    /// The time in the parsing itself, without what the test does around it.
     time: Duration,
-    /// Första rutan som tog längre tid än den får.
+    /// The first tile that took longer than it may.
     slow: Option<String>,
 }
 
@@ -539,8 +539,8 @@ impl Driver {
         }
     }
 
-    /// Ett paket: en temporal unit. Det som inte är rutornas sak (huvuden som
-    /// inte går att läsa, referenser som saknas) ges tillbaka som fel.
+    /// A packet: a temporal unit. What is not the business of the tiles (headers that
+    /// cannot be read, missing references) is returned as an error.
     fn feed(&mut self, packet: &[u8]) -> Result<(), String> {
         let mut units = obu::split(packet);
         for unit in units.by_ref() {
@@ -567,8 +567,8 @@ impl Driver {
         Ok(())
     }
 
-    /// 7.21 och 7.20 för show_existing_frame: en nyckelbild som visas så här
-    /// hamnar på alla platser.
+    /// 7.21 and 7.20 for show_existing_frame: a key frame that is shown like this
+    /// ends up in all slots.
     fn show_existing(&mut self, hdr: &FrameHeader) {
         if hdr.frame_type == KEY_FRAME {
             let shown = self.slots[hdr.frame_to_show_map_idx].clone();
@@ -587,7 +587,7 @@ impl Driver {
         }
     }
 
-    /// Bilden börjar: tabellerna, PrevSegmentIds och rörelsefältet (7.9).
+    /// The picture starts: the tables, PrevSegmentIds and the motion field (7.9).
     fn begin(&mut self, hdr: Arc<FrameHeader>) -> Result<(), String> {
         let seq = hdr.seq.clone();
         let (mi_rows, mi_cols) = (hdr.mi_rows, hdr.mi_cols);
@@ -598,7 +598,7 @@ impl Driver {
             Some((slot, self.slots[slot].clone().ok_or("bilden ärver från en plats som är tom")?))
         };
         let start = match &primary {
-            // init_non_coeff_cdfs och init_coeff_cdfs
+            // init_non_coeff_cdfs and init_coeff_cdfs
             None => Cdfs::new(hdr.base_q_idx),
             // load_cdfs
             Some((_, saved)) => {
@@ -607,7 +607,7 @@ impl Driver {
                 cdfs
             }
         };
-        // load_previous_segment_ids (7.20 i semantiken för bildhuvudet).
+        // load_previous_segment_ids (7.20 in the semantics for the frame header).
         let prev_segment_ids = primary.as_ref().and_then(|(slot, saved)| {
             let slot = &hdr.refs[*slot];
             let same = slot.ref_mi_rows == mi_rows && slot.ref_mi_cols == mi_cols;
@@ -680,7 +680,7 @@ impl Driver {
         Ok(())
     }
 
-    /// En ruta från början till slut.
+    /// A tile from start to end.
     fn tile(&mut self, index: usize, data: &[u8]) -> Result<(), String> {
         let cpu = cpu_time();
         let frame_no = self.tally.frames;
@@ -774,7 +774,7 @@ impl Driver {
         Ok(())
     }
 
-    /// Bildens sista ruta har kommit: 7.4 och 7.20 för det som inte är bildpunkter.
+    /// The last tile of the picture has come: 7.4 and 7.20 for what is not pixels.
     fn end(&mut self) {
         let Some(pic) = self.picture.take() else { return };
         let hdr = &pic.hdr;
@@ -782,7 +782,7 @@ impl Driver {
         self.tally.frames += 1;
         note_header(&mut self.seen, hdr);
         if self.check && pic.whole {
-            // Varje ruta om 4x4 i bilden ska ha fått sitt block och sin transformstorlek.
+            // Every 4x4 unit in the picture must have got its block and its transform size.
             let mi = pic.mi.view();
             for row in 0..mi_rows {
                 for col in 0..mi_cols {
@@ -793,7 +793,7 @@ impl Driver {
                 let (sx, sy) = if plane == 0 { (0, 0) } else { (usize::from(hdr.seq.subsampling_x), usize::from(hdr.seq.subsampling_y)) };
                 let (rows, cols) = (pic.grid_rows >> sy, pic.grid_cols >> sx);
                 let grid = GridRef::from_slice(&pic.lf_cells[plane], cols, rows, cols);
-                // Plan som kantfiltret inte rör får inget skrivet.
+                // Planes that the deblocking filter does not touch get nothing written.
                 let level = &hdr.loop_filter_level;
                 let filtered = (level[0] != 0 || level[1] != 0) && (plane == 0 || level[plane + 1] != 0);
                 for row in 0..if filtered { mi_rows >> sy } else { 0 } {
@@ -806,8 +806,8 @@ impl Driver {
                 }
             }
         }
-        // Utan disable_frame_end_update_cdf gäller tabellerna från rutan
-        // context_update_tile_id, annars de som bilden började med.
+        // Without disable_frame_end_update_cdf the tables from the tile
+        // context_update_tile_id apply, otherwise those that the picture started with.
         let mut cdfs = match pic.final_cdfs {
             Some(cdfs) if !hdr.disable_frame_end_update_cdf => cdfs,
             _ => pic.start,
@@ -824,7 +824,7 @@ impl Driver {
         let segment_ids = if !hdr.segmentation_enabled {
             None
         } else if !hdr.segmentation_update_map {
-            // 7.4, steg 7.
+            // 7.4, step 7.
             pic.prev_segment_ids
         } else {
             let mut ids = Vec::with_capacity(mi_rows * mi_cols);
@@ -842,8 +842,8 @@ impl Driver {
     }
 }
 
-/// Går igenom en rad av superblock så som återskapandet gör, och ser att
-/// leden räcker precis och att inget pekar utanför bilden.
+/// Goes through a row of superblocks as the reconstruction does, and checks that
+/// the steps are exactly enough and that nothing points outside the picture.
 fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
     let seq = &hdr.seq;
     let (sub_x, sub_y) = (seq.subsampling_x, seq.subsampling_y);
@@ -868,7 +868,7 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
             if own.iter().any(|&c| u32::from(c) >> seq.bit_depth != 0) {
                 return Err("en färg är större än bitdjupet".into());
             }
-            // palette_colors_y och palette_colors_u ligger i stigande ordning.
+            // palette_colors_y and palette_colors_u are in ascending order.
             if own[..usize::from(size)].windows(2).any(|pair| pair[0] > pair[1]) {
                 return Err("färgerna ligger inte i ordning".into());
             }
@@ -894,7 +894,7 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
         let planes = if b.has(B_HAS_CHROMA) { 3 } else { 1 };
         let Some(own) = rec.txs.get(txs..txs + usize::from(b.tx_count)) else { return Err("transformblocken tog slut".into()) };
         txs += own.len();
-        // Blockets yta i varje plan, i rutor om 4x4.
+        // The area of the block in each plane, in units of 4x4.
         let bw4 = usize::from(NUM_4X4_BLOCKS_WIDE[usize::from(b.mi_size)]);
         let bh4 = usize::from(NUM_4X4_BLOCKS_HIGH[usize::from(b.mi_size)]);
         for t in own {
@@ -908,8 +908,8 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
             if x4 >= hdr.mi_cols >> sx || y4 >= hdr.mi_rows >> sy {
                 return Err(format!("transformblock ({x4}, {y4}) i plan {plane} börjar utanför bilden"));
             }
-            // Det ska ligga i blocket. Färgplanens block kan börja en ruta
-            // före (udda läge) och är aldrig smalare än en ruta.
+            // It must be inside the block. The block of the chroma planes can start one unit
+            // earlier (odd position) and is never narrower than one unit.
             let (x0, y0) = (col >> sx, row >> sy);
             let (x1, y1) = (x0 + (bw4 >> sx).max(1), y0 + (bh4 >> sy).max(1));
             if x4 < x0 || y4 < y0 || x4 + w4 > x1 || y4 + h4 > y1 {
@@ -924,8 +924,8 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
                 return Err("koefficienter i ett block med skip".into());
             }
             if eob > 0 {
-                // Den sista koefficienten är aldrig noll före omkvantiseringen,
-                // och scatter ska lägga alla på var sin plats.
+                // The last coefficient is never zero before the requantization,
+                // and scatter must put each one in its own place.
                 let area = &mut residual[..tw * th];
                 area.fill(i32::MIN);
                 let Some((count, _)) = scatter(&rec.coefs[coefs..], area) else { return Err("koefficienterna tog slut".into()) };
@@ -951,7 +951,7 @@ fn check_row(rec: &RowRec, hdr: &FrameHeader) -> Result<(), String> {
     Ok(())
 }
 
-/// Verktyg som syns i bildhuvudet.
+/// Tools that show in the frame header.
 fn note_header(seen: &mut Seen, hdr: &FrameHeader) {
     let seq = &hdr.seq;
     seen.mark("sb128", seq.use_128x128_superblock);
@@ -994,7 +994,7 @@ fn note_header(seen: &mut Seen, hdr: &FrameHeader) {
     seen.mark("12 bitar", seq.bit_depth == 12);
 }
 
-/// Verktyg som syns i blocken.
+/// Tools that show in the blocks.
 fn note_tools(seen: &mut Seen, rec: &RowRec) {
     let mut txs = rec.txs.iter();
     for b in &rec.blocks {
@@ -1031,15 +1031,15 @@ fn note_tools(seen: &mut Seen, rec: &RowRec) {
     }
 }
 
-/// Tolkar en hel ström. Svarar med vad som hände och första rutan som gick snett.
+/// Parses a whole stream. Answers with what happened and the first tile that went wrong.
 fn parse_stream(packets: &[Vec<u8>]) -> (Tally, Seen, Option<String>) {
     let (tally, seen, first_bad, unreadable) = parse_foreign(packets);
     (tally, seen, first_bad.or(unreadable))
 }
 
-/// Som parse_stream, för strömmar som kanske inte går att läsa alls. Det
-/// sista svaret är varför strömmen tog slut i förtid, när felet inte låg i
-/// en ruta.
+/// Like parse_stream, for streams that perhaps cannot be read at all. The
+/// last answer is why the stream ended early, when the error was not in
+/// a tile.
 fn parse_foreign(packets: &[Vec<u8>]) -> (Tally, Seen, Option<String>, Option<String>) {
     let _turn = turn();
     let mut driver = Driver::new();
@@ -1055,7 +1055,7 @@ fn parse_foreign(packets: &[Vec<u8>]) -> (Tally, Seen, Option<String>, Option<St
 }
 
 // ---------------------------------------------------------------------------
-// Strömmarna
+// The streams
 // ---------------------------------------------------------------------------
 
 const fn aom(name: &'static str, clip: Clip, args: &'static [&'static str]) -> Case {
@@ -1077,11 +1077,11 @@ const fn ffmpeg(name: &'static str, clip: Clip, args: &'static [&'static str]) -
 const SMALL: Clip = clip(64, 64, 6);
 const MID: Clip = clip(176, 144, 8);
 const WIDE: Clip = clip(256, 128, 6);
-/// Mått som inte går jämnt upp i åtta.
+/// Dimensions that are not a multiple of eight.
 const ODD: Clip = clip(202, 118, 6);
 
-/// De som körs varje gång: några få per kodare, valda så att de flesta
-/// verktygen syns.
+/// Those that are run every time: a few per encoder, chosen so that most of the
+/// tools show up.
 const QUICK: &[Case] = &[
     aom("aom-nyckel", clip(96, 80, 1), &[]),
     aom("aom", MID, &["--cpu-used=3"]),
@@ -1093,9 +1093,9 @@ const QUICK: &[Case] = &[
     rav1e("rav1e", clip(128, 96, 6), &[]),
 ];
 
-/// Alla: hela listan av verktyg i uppgiften, för de långa testerna.
+/// All: the whole list of tools in the task, for the long tests.
 const ALL: &[Case] = &[
-    // aomenc: farter, bitdjup och färgupplösning
+    // aomenc: speeds, bit depths and chroma resolution
     aom("aom-cpu1", clip(128, 96, 6), &["--cpu-used=1"]),
     aom("aom-cpu2-turn", clip(176, 144, 10).scene(Scene::Turn), &["--cpu-used=2", "--enable-global-motion=1", "--enable-warped-motion=1"]),
     aom("aom-cpu3", MID, &["--cpu-used=3"]),
@@ -1120,7 +1120,7 @@ const ALL: &[Case] = &[
     aom("aom-liten", clip(16, 16, 5), &["--cpu-used=3"]),
     aom("aom-smal", clip(8, 200, 4), &["--cpu-used=3"]),
     aom("aom-lag", clip(200, 8, 4), &["--cpu-used=3"]),
-    // skärminnehåll: palett och intrabc
+    // screen content: palette and intrabc
     aom("aom-skarm", clip(192, 128, 5).scene(Scene::Screen), &["--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1", "--cpu-used=3"]),
     aom("aom-skarm-444", clip(128, 96, 4).scene(Scene::Screen).layout(444), &["--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1", "--cpu-used=4"]),
     aom("aom-skarm-10", clip(128, 96, 4).scene(Scene::Screen).depth(10), &["--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1", "--cpu-used=4"]),
@@ -1129,11 +1129,11 @@ const ALL: &[Case] = &[
     aom("aom-skarm-sb128", clip(320, 192, 3).scene(Scene::Screen), &["--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1", "--sb-size=128", "--tile-columns=1", "--cpu-used=4"]),
     aom("aom-skarm-udda", ODD.scene(Scene::Screen), &["--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1", "--cpu-used=4"]),
     aom("aom-palett-pan", MID, &["--enable-palette=1", "--tune-content=screen", "--cpu-used=4"]),
-    // förlustfritt
+    // lossless
     aom("aom-forlustfri", clip(96, 80, 4), &["--lossless=1"]),
     aom("aom-forlustfri-444-10", clip(64, 64, 3).layout(444).depth(10), &["--lossless=1"]),
     aom("aom-forlustfri-skarm", clip(96, 96, 3).scene(Scene::Screen), &["--lossless=1", "--tune-content=screen", "--enable-palette=1", "--enable-intrabc=1"]),
-    // superblock och rutor
+    // superblocks and tiles
     aom("aom-sb128", clip(320, 192, 5), &["--sb-size=128", "--enable-restoration=1", "--cpu-used=4"]),
     aom("aom-sb64", clip(320, 192, 5), &["--sb-size=64", "--cpu-used=4"]),
     aom("aom-sb128-udda", clip(298, 170, 4), &["--sb-size=128", "--cpu-used=4"]),
@@ -1141,7 +1141,7 @@ const ALL: &[Case] = &[
     aom("aom-rutor-grupper", WIDE, &["--tile-columns=2", "--tile-rows=1", "--num-tile-groups=3"]),
     aom("aom-rutor-sb128", clip(384, 256, 4), &["--sb-size=128", "--tile-columns=1", "--tile-rows=1", "--enable-restoration=1"]),
     aom("aom-rutor-manga", clip(512, 256, 3), &["--tile-columns=3", "--tile-rows=2", "--cpu-used=7"]),
-    // segment och kvantiserare
+    // segments and quantizers
     aom("aom-aq1", MID, &["--aq-mode=1", "--cpu-used=4"]),
     aom("aom-aq2", MID, &["--aq-mode=2", "--cpu-used=4"]),
     aom("aom-aq3", MID, &["--aq-mode=3", "--cpu-used=4"]),
@@ -1153,31 +1153,31 @@ const ALL: &[Case] = &[
     aom("aom-qm", MID, &["--enable-qm=1", "--qm-min=2", "--qm-max=10", "--enable-chroma-deltaq=1", "--cpu-used=4"]),
     aom("aom-qm-444", SMALL.layout(444), &["--enable-qm=1", "--qm-min=0", "--qm-max=15"]),
     aom("aom-qm-flat", MID, &["--enable-qm=1", "--qm-min=5", "--qm-max=9", "--cpu-used=5"]),
-    // superres och bildstorlekar som ändras
+    // superres and picture sizes that change
     aom("aom-superres", MID, &["--superres-mode=1", "--superres-denominator=11", "--superres-kf-denominator=13", "--enable-restoration=1"]),
     aom("aom-superres-16", clip(256, 128, 4), &["--superres-mode=1", "--superres-denominator=16", "--superres-kf-denominator=16", "--enable-restoration=1"]),
     aom("aom-superres-slump", MID, &["--superres-mode=2"]),
     aom("aom-resize", MID, &["--resize-mode=1", "--resize-denominator=12", "--resize-kf-denominator=10"]),
     aom("aom-resize-slump", MID, &["--resize-mode=2", "--lag-in-frames=0"]),
-    // transformer
+    // transforms
     aom("aom-tx64-av", clip(256, 128, 4), &["--enable-tx64=0", "--cpu-used=4"]),
     aom("aom-reduced-tx", MID, &["--reduced-tx-type-set=1", "--cpu-used=4"]),
     aom("aom-tx-fa", MID, &["--enable-flip-idtx=0", "--enable-rect-tx=0", "--cpu-used=4"]),
     aom("aom-tx-largest", MID, &["--enable-tx-size-search=0", "--cpu-used=4"]),
     aom("aom-intra-tx-default", MID, &["--use-intra-default-tx-only=1", "--use-inter-dct-only=1", "--cpu-used=4"]),
-    // filter
+    // filters
     aom("aom-utan-filter", MID, &["--enable-cdef=0", "--enable-restoration=0"]),
     aom("aom-lr", clip(256, 192, 4), &["--enable-restoration=1", "--cpu-used=3"]),
     aom("aom-lr-444", clip(192, 128, 4).layout(444), &["--enable-restoration=1", "--cpu-used=4"]),
     aom("aom-lr-422-10", clip(192, 128, 3).layout(422).depth(10), &["--enable-restoration=1", "--cpu-used=4"]),
-    // verktyg inom bilden
+    // tools within the picture
     aom("aom-allintra", clip(192, 128, 3), &["--allintra", "--cpu-used=3"]),
     aom("aom-allintra-9", MID, &["--allintra", "--cpu-used=9"]),
     aom("aom-intra-utan", MID, &["--enable-cfl-intra=0", "--enable-filter-intra=0", "--enable-smooth-intra=0", "--enable-paeth-intra=0", "--enable-angle-delta=0", "--cpu-used=4"]),
     aom("aom-utan-kanter", MID, &["--enable-intra-edge-filter=0", "--cpu-used=4"]),
     aom("aom-delningar", MID, &["--enable-ab-partitions=0", "--enable-1to4-partitions=0", "--cpu-used=4"]),
     aom("aom-min-8", MID, &["--min-partition-size=8", "--max-partition-size=32", "--cpu-used=4"]),
-    // verktyg mellan bilder
+    // tools between pictures
     aom("aom-obmc", clip(176, 144, 10), &["--enable-obmc=1", "--cpu-used=2"]),
     aom("aom-utan-obmc-warp", MID, &["--enable-obmc=0", "--enable-warped-motion=0", "--enable-global-motion=0", "--cpu-used=4"]),
     aom("aom-compound", clip(176, 144, 12), &["--cpu-used=2", "--lag-in-frames=19", "--enable-masked-comp=1", "--enable-interintra-comp=1", "--enable-dist-wtd-comp=1", "--enable-diff-wtd-comp=1", "--enable-interinter-wedge=1", "--enable-interintra-wedge=1", "--enable-smooth-interintra=1"]),
@@ -1202,7 +1202,7 @@ const ALL: &[Case] = &[
     aom("aom-frame-parallel-rutor", WIDE, &["--frame-parallel=1", "--tile-columns=1", "--tile-rows=1"]),
     aom("aom-integer-mv", clip(128, 96, 6).scene(Scene::Screen), &["--tune-content=screen", "--cpu-used=3"]),
     aom("aom-kvadrater", clip(128, 96, 4), &["--cpu-used=4", "--enable-rect-partitions=0"]),
-    // Här väljer aomenc COMPOUND_DISTANCE, och i nästa kilar i interintra.
+    // Here aomenc chooses COMPOUND_DISTANCE, and in the next one wedges in interintra.
     aom("aom-cpu0-lag", clip(176, 144, 12), &["--cpu-used=0", "--lag-in-frames=19"]),
     aom("aom-cpu1-turn-lag0", clip(176, 144, 10).scene(Scene::Turn), &["--cpu-used=1", "--lag-in-frames=0"]),
     // SVT-AV1
@@ -1215,7 +1215,7 @@ const ALL: &[Case] = &[
     svt("svt-udda", ODD, &["--preset", "8"]),
     svt("svt-rutor", clip(512, 256, 4), &["--tile-columns", "2", "--tile-rows", "1", "--preset", "9"]),
     svt("svt-skarm", clip(192, 128, 6).scene(Scene::Screen), &["--scm", "1", "--preset", "6"]),
-    // Stor nog för att SVT ska använda intrabc i blocken.
+    // Large enough for SVT to use intrabc in the blocks.
     svt("svt-skarm-stor", clip(352, 288, 8).scene(Scene::Screen), &["--scm", "1", "--preset", "6"]),
     svt("svt-low-delay", clip(128, 96, 10), &["--pred-struct", "1", "--preset", "8"]),
     svt("svt-crf10", clip(128, 96, 6).scene(Scene::Noise), &["--crf", "10", "--preset", "8"]),
@@ -1243,7 +1243,7 @@ const ALL: &[Case] = &[
     rav1e("rav1e-q255", clip(128, 96, 4), &["--quantizer", "255", "--speed", "6"]),
     rav1e("rav1e-still", clip(64, 64, 1), &["--still-picture"]),
     rav1e("rav1e-switch", clip(64, 64, 12), &["--low-latency", "--switch-frame-interval", "3"]),
-    // FFmpeg med de tre biblioteken
+    // FFmpeg with the three libraries
     ffmpeg("ffmpeg-aom", MID, &["-c:v", "libaom-av1", "-cpu-used", "6"]),
     ffmpeg("ffmpeg-aom-rutor", WIDE, &["-c:v", "libaom-av1", "-cpu-used", "6", "-tiles", "3x2"]),
     ffmpeg("ffmpeg-aom-crf", MID, &["-c:v", "libaom-av1", "-cpu-used", "5", "-crf", "20", "-b:v", "0"]),
@@ -1253,13 +1253,13 @@ const ALL: &[Case] = &[
     ffmpeg("ffmpeg-rav1e-s4", clip(128, 96, 5), &["-c:v", "librav1e", "-speed", "4"]),
 ];
 
-/// Tolkar varje ström i listan och skriver en rad per ström. Svarar med
-/// summan och allt som syntes.
+/// Parses every stream in the list and prints one line per stream. Answers with
+/// the sum and everything that showed up.
 fn run_cases(cases: &[Case], print: bool) -> (Tally, Seen, Vec<String>) {
     let mut total = Tally::default();
     let mut seen = Seen::default();
     let mut bad = Vec::new();
-    // Två kodare åt gången gör strömmarna i förväg.
+    // Two encoders at a time make the streams in advance.
     std::thread::scope(|scope| {
         for worker in 0..2 {
             scope.spawn(move || {
@@ -1285,23 +1285,23 @@ fn run_cases(cases: &[Case], print: bool) -> (Tally, Seen, Vec<String>) {
 }
 
 // ---------------------------------------------------------------------------
-// Testerna
+// The tests
 // ---------------------------------------------------------------------------
 
-/// Varje ruta i de snabba strömmarna slutar rent.
+/// Every tile in the quick streams ends cleanly.
 #[test]
 fn rutorna_slutar_rent() {
     let (total, seen, bad) = run_cases(QUICK, false);
     assert!(bad.is_empty(), "rutor som inte slutade rent:\n{}", bad.join("\n"));
     assert_eq!(total.clean, total.tiles);
     assert!(total.tiles >= 40 && total.coefs > 10_000, "strömmarna prövar för lite: {total:?}");
-    // Strömmarna ska pröva det de är till för.
+    // The streams must test what they are meant for.
     for tool in ["inter", "compound", "palett luma", "intrabc block", "flera rutor", "sb128", "lossless", "444", "10 bitar", "lr", "cdef", "tx 64"] {
         assert!(seen.names.contains(tool), "ingen ström har {tool}; det som syntes: {:?}", seen.names);
     }
 }
 
-/// Hela listan. Skriver en rad per ström och vilka verktyg som syntes.
+/// The whole list. Prints one line per stream and which tools showed up.
 #[test]
 #[ignore = "kör alla kodare över hela listan; tar flera minuter"]
 fn alla_strommar_slutar_rent() {
@@ -1316,10 +1316,10 @@ fn alla_strommar_slutar_rent() {
     assert!(bad.is_empty(), "rutor som inte slutade rent:\n{}", bad.join("\n"));
 }
 
-/// En ström att felsöka med. AV1_FALL=namn tar en ur listan. Med AV1_KODARE
-/// (aom, svt, rav1e eller ffmpeg), AV1_BILDER (bredd x höjd x antal, och
-/// efter kolon scen, bitdjup och färgupplösning: 128x96x4:screen:10:444) och
-/// AV1_FLAGGOR görs en egen.
+/// A stream to debug with. AV1_FALL=name takes one from the list. With AV1_KODARE
+/// (aom, svt, rav1e or ffmpeg), AV1_BILDER (width x height x count, and
+/// after a colon scene, bit depth and chroma resolution: 128x96x4:screen:10:444) and
+/// AV1_FLAGGOR one of your own is made.
 #[test]
 #[ignore = "felsökning: AV1_FALL=namn, eller AV1_KODARE, AV1_BILDER och AV1_FLAGGOR"]
 fn ett_fall() {
@@ -1330,7 +1330,7 @@ fn ett_fall() {
     assert!(first_bad.is_none());
 }
 
-/// Fallet som AV1_FALL eller AV1_KODARE, AV1_BILDER och AV1_FLAGGOR pekar ut.
+/// The case that AV1_FALL or AV1_KODARE, AV1_BILDER and AV1_FLAGGOR point out.
 fn chosen_case() -> Option<Case> {
     let case = if let Ok(name) = std::env::var("AV1_FALL") {
         *ALL.iter().chain(QUICK).find(|case| case.name == name).unwrap_or_else(|| panic!("inget fall heter {name}"))
@@ -1368,9 +1368,9 @@ fn chosen_case() -> Option<Case> {
     Some(case)
 }
 
-/// Hur fort rutorna tolkas på en kärna: megabyte av rutornas data i
-/// sekunden. Strömmen väljs som i ett_fall, och AV1_VARV är antalet
-/// körningar; den snabbaste räknas. Tiden är den i tolkningen själv.
+/// How fast the tiles are parsed on one core: megabytes of tile data per
+/// second. The stream is chosen as in ett_fall, and AV1_VARV is the number of
+/// runs; the fastest counts. The time is that in the parsing itself.
 ///
 /// ```text
 /// AV1_KODARE=svt AV1_BILDER=1920x1080x10 AV1_FLAGGOR="--preset 8 --crf 30" \
@@ -1410,9 +1410,9 @@ fn fart() {
     );
 }
 
-/// Tolkar strömmen `rounds` gånger med rutor som gjorts sönder på olika
-/// sätt, och resten av strömmen tolkas vidare med det som blev. Svarar med
-/// antalet rutor och hur många av dem som inte slutade rent.
+/// Parses the stream `rounds` times with tiles that have been broken in various
+/// ways, and the rest of the stream is parsed on with what came out. Answers with
+/// the number of tiles and how many of them did not end cleanly.
 fn spoil_stream(name: &str, packets: &[Vec<u8>], seed: u64, rounds: usize) -> (usize, usize) {
     let _turn = turn();
     let (mut tiles, mut rejected) = (0, 0);
@@ -1425,14 +1425,14 @@ fn spoil_stream(name: &str, packets: &[Vec<u8>], seed: u64, rounds: usize) -> (u
     (tiles, rejected)
 }
 
-/// Ett varv i spoil_stream: sättet att göra sönder är `round % 8`.
+/// One round in spoil_stream: the way to break is `round % 8`.
 fn spoil_round(name: &str, packets: &[Vec<u8>], seed: u64, round: usize) -> Driver {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (seed << 32) ^ round as u64);
     let mut driver = Driver::new();
-    // Det som lämnas efter en trasig ruta behöver inte hänga ihop.
+    // What is left after a broken tile does not need to be consistent.
     driver.check = false;
     let kind = round % 8;
-    // Förra rutans data, att byta in där den inte hör hemma.
+    // The data of the previous tile, to swap in where it does not belong.
     let mut other: Vec<u8> = Vec::new();
     driver.spoil = Some(Box::new(move |_, _, data: &[u8]| {
         let before = std::mem::replace(&mut other, data.to_vec());
@@ -1441,37 +1441,37 @@ fn spoil_round(name: &str, packets: &[Vec<u8>], seed: u64, round: usize) -> Driv
         }
         let mut data = data.to_vec();
         match kind {
-            // Några bitar vänds.
+            // Some bits are flipped.
             0 => {
                 for _ in 0..1 + rng.below(4) {
                     let at = rng.below(data.len());
                     data[at] ^= 1 << rng.below(8);
                 }
             }
-            // Rutan klipps av.
+            // The tile is cut off.
             1 => data.truncate(1 + rng.below(data.len())),
-            // Slutet byts mot slump.
+            // The end is replaced with random data.
             2 => {
                 let from = rng.below(data.len());
                 for byte in &mut data[from..] {
                     *byte = rng.next() as u8;
                 }
             }
-            // Bara slump, ibland mycket längre än rutan var.
+            // Only random data, sometimes much longer than the tile was.
             3 => data = (0..1 + rng.below(4 * data.len() + 64)).map(|_| rng.next() as u8).collect(),
-            // En annan rutas data: riktiga symboler på fel plats.
+            // The data of another tile: real symbols in the wrong place.
             4 if !before.is_empty() => data = before,
-            // Ett stycke i mitten byts mot nollor, ettor eller slump.
+            // A piece in the middle is replaced with zeros, ones or random data.
             5 => {
                 let from = rng.below(data.len());
                 let to = (from + 1 + rng.below(16)).min(data.len());
                 let fill = [0x00, 0xff, rng.next() as u8][rng.below(3)];
                 data[from..to].fill(fill);
             }
-            // Bara nollor ger alltid den första symbolen, bara ettor den
-            // sista: de största värdena överallt.
+            // Only zeros always give the first symbol, only ones the
+            // last: the largest values everywhere.
             6 => data.fill(if rng.below(2) == 0 { 0x00 } else { 0xff }),
-            // Början är hel och sedan upprepas en och samma byte.
+            // The start is whole and then one and the same byte is repeated.
             _ => {
                 let from = rng.below(data.len());
                 let fill = rng.next() as u8;
@@ -1482,15 +1482,15 @@ fn spoil_round(name: &str, packets: &[Vec<u8>], seed: u64, round: usize) -> Driv
         Some(data)
     }));
     for packet in packets {
-        // Huvudena är hela, så det är bara rutorna som kan gå snett.
+        // The headers are whole, so only the tiles can go wrong.
         driver.feed(packet).unwrap_or_else(|error| panic!("{name}: {error}"));
     }
     driver
 }
 
-/// Trasiga rutor får aldrig ge panik eller hänga sig, och en ruta som inte
-/// går att tolka ska ge upp fort. Riktiga rutor får bitfel, klipps av, byts
-/// mot slump eller mot en annan rutas data.
+/// Broken tiles must never panic or hang, and a tile that cannot
+/// be parsed must give up quickly. Real tiles get bit errors, are cut off, are replaced
+/// with random data or with the data of another tile.
 #[test]
 fn trasiga_rutor_ger_aldrig_panik() {
     let (mut tiles, mut rejected) = (0, 0);
@@ -1503,8 +1503,8 @@ fn trasiga_rutor_ger_aldrig_panik() {
     assert!(rejected * 4 >= tiles, "trasiga rutor ska märkas: {rejected} av {tiles}");
 }
 
-/// Samma sak över hela listan, och över mappen AV1_MAPP om den är satt.
-/// AV1_VARV är antalet varv per ström (500 om inget sägs).
+/// The same thing over the whole list, and over the folder AV1_MAPP if it is set.
+/// AV1_VARV is the number of rounds per stream (500 if nothing is said).
 #[test]
 #[ignore = "gör sönder rutorna i alla strömmar; tar flera minuter"]
 fn trasiga_rutor_i_alla_strommar() {
@@ -1517,7 +1517,7 @@ fn trasiga_rutor_i_alla_strommar() {
     }
     println!("listan: {tiles} rutor, {rejected} slutade inte rent");
     for (n, (name, packets)) in folder_streams().into_iter().enumerate() {
-        // Bara de som går att läsa hela: felen ska ligga i rutorna.
+        // Only those that can be read in full: the errors must be in the tiles.
         if parse_foreign(&packets).3.is_some() {
             continue;
         }
@@ -1528,7 +1528,7 @@ fn trasiga_rutor_i_alla_strommar() {
     println!("allt: {tiles} rutor, {rejected} slutade inte rent");
 }
 
-/// Strömmarna i mappen AV1_MAPP: namn och paket för varje hel .ivf.
+/// The streams in the folder AV1_MAPP: name and packets for each whole .ivf.
 fn folder_streams() -> Vec<(String, Vec<Vec<u8>>)> {
     let Some(dir) = std::env::var_os("AV1_MAPP") else { return Vec::new() };
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
@@ -1547,11 +1547,11 @@ fn folder_streams() -> Vec<(String, Vec<Vec<u8>>)> {
     streams
 }
 
-/// Varje .ivf i mappen AV1_MAPP, till exempel strömmar som andra prov har
-/// gjort. Strömmar som inte går att läsa (bilaga B inuti IVF, huvuden som
-/// avvisas) räknas upp för sig och är inget fel här. AV1_TRASIGA är början
-/// på namnen, med komma emellan, på strömmar som är trasiga redan från
-/// kodaren: de räknas inte.
+/// Every .ivf in the folder AV1_MAPP, for example streams that other tests have
+/// made. Streams that cannot be read (annex B inside IVF, headers that
+/// are rejected) are listed separately and are not an error here. AV1_TRASIGA is the start
+/// of the names, separated by commas, of streams that are broken already from
+/// the encoder: they do not count.
 #[test]
 #[ignore = "AV1_MAPP=mapp med .ivf-filer"]
 fn mappens_strommar_slutar_rent() {

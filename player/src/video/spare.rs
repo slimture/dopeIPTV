@@ -1,21 +1,22 @@
-//! Vilka paket som går att hoppa över när datorn inte hinner avkoda allt.
+//! Which packets can be skipped when the computer does not have time to decode everything.
 use crate::demux::Codec;
 
-/// Vad ett paket med en hel bild betyder för de andra.
+/// What a packet with a whole picture means for the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Use {
-    /// Inget annat byggs av den, så den kan hoppas över utan att det märks mer än så.
+    /// Nothing else is built from it, so it can be skipped without that showing in more than
+    /// itself.
     Alone,
-    /// Avkodningen kan börja om här.
+    /// The decoding can start over here.
     Start,
     Needed,
 }
 
-/// Läser bara paketens huvuden. Säger `Needed` om allt den inte är säker på.
+/// Reads only the packet headers. Says `Needed` about everything it is not sure of.
 #[derive(Default)]
 pub struct Spare {
-    /// Det högsta lagret i tiden som HEVC-strömmen har visat. Bilder i de lägre
-    /// kan behövas av dem där, också när de säger att deras eget lager klarar sig.
+    /// The highest temporal layer that the HEVC stream has shown. Pictures in the lower ones can be
+    /// needed by those there, even when they say that their own layer manages without them.
     top: u8,
 }
 
@@ -26,7 +27,7 @@ impl Spare {
             Codec::Hevc => true,
             _ => return Use::Needed,
         };
-        // Ligger längderna i filen är paketet alltid en hel bild.
+        // If the lengths are in the file, the packet is always a whole picture.
         let size = match (private, hevc) {
             ([1, _, _, _, size, ..], false) => Some(usize::from(size & 3) + 1),
             (private, true) if private.first() == Some(&1) && private.len() > 21 => Some(usize::from(private[21] & 3) + 1),
@@ -62,7 +63,7 @@ impl Spare {
 
 #[derive(Default)]
 struct Found {
-    /// Paketet börjar med en ny bild, så det är inte resten av den förra.
+    /// The packet starts with a new picture, so it is not the rest of the previous one.
     whole: bool,
     picture: bool,
     needed: bool,
@@ -80,7 +81,7 @@ impl Found {
                     *top = layer.max(*top);
                     self.picture = true;
                     self.start |= (16..24).contains(&kind);
-                    // Jämna tal under 16 behövs inte av andra i samma lager.
+                    // Even numbers below 16 are not needed by others in the same layer.
                     self.needed |= kind >= 16 || kind % 2 == 1 || layer < *top;
                 }
                 32..=34 => self.needed = true,
@@ -94,7 +95,7 @@ impl Found {
                     self.start |= kind == 5;
                     self.needed |= head >> 5 & 3 != 0;
                 }
-                // En ny beskrivning kommer med en bild som går att börja på.
+                // A new description comes with a picture that it is possible to start at.
                 7 => (self.needed, self.start) = (true, true),
                 8 => self.needed = true,
                 _ => {}
@@ -125,10 +126,10 @@ mod tests {
         let mut spare = Spare::default();
         let mut hevc = |kind: u8, layer: u8| spare.look(Codec::Hevc, &[], &joined(&[&[35 << 1, 1, 0], &[kind << 1, layer + 1, 0]]));
         assert_eq!((hevc(0, 0), hevc(1, 0), hevc(8, 0), hevc(19, 0)), (Use::Alone, Use::Needed, Use::Alone, Use::Start));
-        // Med fler lager är det bara det översta som ingen behöver.
+        // With more layers it is only the top one that nobody needs.
         assert_eq!((hevc(1, 2), hevc(0, 1), hevc(2, 2)), (Use::Needed, Use::Needed, Use::Alone));
 
-        // Med längder i stället för startkoder, som i Matroska.
+        // With lengths instead of start codes, as in Matroska.
         let avc = [1, 100, 0, 31, 0xff];
         assert_eq!(Spare::default().look(Codec::H264, &avc, &[0, 0, 0, 3, 0x01, 1, 2]), Use::Alone);
         assert_eq!(Spare::default().look(Codec::H264, &avc, &[0, 0, 0, 3, 0x41, 1, 2, 0, 0, 0, 2, 0x01, 1]), Use::Needed);

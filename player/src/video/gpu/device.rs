@@ -1,4 +1,4 @@
-//! Drivrutinen och kortet: laddas först när någon vill avkoda på kortet.
+//! The driver and the GPU: loaded only when somebody wants to decode on the GPU.
 use std::ffi::{CStr, c_char};
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use super::vk::*;
 use crate::video::card::{Codec, Fault};
 
-/// Fel som bara är text betyder att kortet inte duger för strömmen.
+/// Errors that are only text mean that the GPU will not do for the stream.
 pub type Res<T> = Result<T, Fault>;
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -41,11 +41,11 @@ macro_rules! functions {
 
         impl $name {
             /// # Safety
-            /// `find` ger funktionen med det namnet, eller inget.
+            /// `find` gives the function with that name, or nothing.
             unsafe fn load(find: impl Fn(*const c_char) -> Option<unsafe extern "system" fn()>) -> Res<Self> {
                 Ok(Self { $($field: {
-                    let found = find(concat!(stringify!($field), "\0").as_ptr().cast()).ok_or(concat!(stringify!($field), " saknas"))?;
-                    // SAFETY: funktionen med det namnet har den typen.
+                    let found = find(concat!(stringify!($field), "\0").as_ptr().cast()).ok_or(concat!(stringify!($field), " is missing"))?;
+                    // SAFETY: the function with that name has the type.
                     unsafe { std::mem::transmute::<unsafe extern "system" fn(), $kind>(found) }
                 },)* })
             }
@@ -120,49 +120,49 @@ functions! { DeviceFunctions;
     vkCmdEndVideoCodingKHR: PFN_vkCmdEndVideoCodingKHR,
 }
 
-/// Det som öppnar minne och semaforer för OpenGL.
+/// What opens memory and semaphores for OpenGL.
 pub(super) struct Share {
     pub memory: PFN_vkGetMemoryFdKHR,
     pub semaphore: Option<PFN_vkGetSemaphoreFdKHR>,
 }
 
-/// Fel från Vulkan med sitt namn. Bara det som beror på strömmen eller
-/// drivrutinen är för alltid.
+/// Errors from Vulkan with their name. Only what depends on the stream or
+/// the driver is permanent.
 pub(super) fn check(what: &str, result: VkResult) -> Res<()> {
     let name = match result {
         VK_SUCCESS => return Ok(()),
-        VK_ERROR_DEVICE_LOST => "kortet tappades",
-        VK_ERROR_OUT_OF_DEVICE_MEMORY => "minnet på kortet är slut",
-        VK_ERROR_OUT_OF_HOST_MEMORY => "minnet är slut",
-        VK_ERROR_INITIALIZATION_FAILED => "drivrutinen gick inte att starta",
-        VK_ERROR_INCOMPATIBLE_DRIVER => return Err(Fault::Missing(format!("{what}: ingen drivrutin passar"))),
+        VK_ERROR_DEVICE_LOST => "the GPU was lost",
+        VK_ERROR_OUT_OF_DEVICE_MEMORY => "the memory on the GPU is full",
+        VK_ERROR_OUT_OF_HOST_MEMORY => "the memory is full",
+        VK_ERROR_INITIALIZATION_FAILED => "the driver could not be started",
+        VK_ERROR_INCOMPATIBLE_DRIVER => return Err(Fault::Missing(format!("{what}: no driver fits"))),
         VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR | VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR | VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR => {
-            return Err("kortet klarar inte formatet".into());
+            return Err("the GPU can't handle the format".into());
         }
-        _ => return Err(Fault::Gone(format!("{what}: fel {result}"))),
+        _ => return Err(Fault::Gone(format!("{what}: error {result}"))),
     };
     Err(Fault::Gone(format!("{what}: {name}")))
 }
 
-/// Systemets Vulkan.
+/// The system's Vulkan.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    let library = crate::library::open(&[c"libvulkan.so.1", c"libvulkan.so"]).ok_or_else(|| Fault::Missing("Vulkan finns inte på datorn".into()))?;
-    // SAFETY: biblioteket är öppet, och funktionen har den typen.
+    let library = crate::library::open(&[c"libvulkan.so.1", c"libvulkan.so"]).ok_or_else(|| Fault::Missing("Vulkan is not on this computer".into()))?;
+    // SAFETY: the library is open, and the function has the type.
     unsafe { Ok(std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(crate::library::find(library, c"vkGetInstanceProcAddr")?)) }
 }
 
-/// Systemets Vulkan, bara ur Windows egen mapp, så att ingen kan lägga en annan bredvid appen.
+/// The system's Vulkan, only from Windows' own folder, so that nobody can put another one next to the app.
 #[cfg(target_os = "windows")]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    let found = crate::library::system32("vulkan-1.dll", c"vkGetInstanceProcAddr").ok_or_else(|| Fault::Missing("Vulkan finns inte på datorn".into()))?;
-    // SAFETY: funktionen har den typen.
+    let found = crate::library::system32("vulkan-1.dll", c"vkGetInstanceProcAddr").ok_or_else(|| Fault::Missing("Vulkan is not on this computer".into()))?;
+    // SAFETY: the function has that type.
     Ok(unsafe { std::mem::transmute::<*mut std::ffi::c_void, PFN_vkGetInstanceProcAddr>(found) })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]
 pub(super) fn loader() -> Res<PFN_vkGetInstanceProcAddr> {
-    Err("avkodning på grafikkortet finns inte för det här systemet än".into())
+    Err("decoding on the GPU does not exist for this system yet".into())
 }
 
 pub(super) struct Instance {
@@ -173,9 +173,9 @@ pub(super) struct Instance {
 
 impl Instance {
     pub(super) fn new(get: PFN_vkGetInstanceProcAddr) -> Res<Self> {
-        // SAFETY: anropen följer specifikationen, och pekarna lever tills de är klara.
+        // SAFETY: the calls follow the specification, and the pointers live until they are done.
         unsafe {
-            let create = get(0, c"vkCreateInstance".as_ptr()).ok_or("vkCreateInstance saknas")?;
+            let create = get(0, c"vkCreateInstance".as_ptr()).ok_or("vkCreateInstance is missing")?;
             let create = std::mem::transmute::<unsafe extern "system" fn(), PFN_vkCreateInstance>(create);
             let app = VkApplicationInfo { apiVersion: API_1_3, pEngineName: c"dopeplayer".as_ptr(), ..Default::default() };
             let info = VkInstanceCreateInfo { pApplicationInfo: &app, ..Default::default() };
@@ -189,14 +189,14 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        // SAFETY: inget som hör till instansen finns kvar.
+        // SAFETY: nothing that belongs to the instance is left.
         unsafe { (self.f.vkDestroyInstance)(self.handle, null()) }
     }
 }
 
 const API_1_3: u32 = 1 << 22 | 3 << 12;
 
-/// Det vi vet om ett kort innan det öppnas.
+/// What we know about a GPU before it is opened.
 pub struct Card {
     pub(super) handle: VkPhysicalDevice,
     pub name: String,
@@ -204,15 +204,15 @@ pub struct Card {
     pub api: (u32, u32, u32),
     kind: VkPhysicalDeviceType,
     pub(super) codecs: Vec<Codec>,
-    /// Kön som avkodar, vad den klarar, och om den säger hur det gick.
+    /// The queue that decodes, what it can handle, and whether it says how it went.
     pub(super) decode: Option<(u32, u32, bool)>,
-    /// Kön som kopierar.
+    /// The queue that copies.
     pub(super) copy: Option<u32>,
-    /// Kortet och drivrutinen, för att OpenGL ska känna igen dem.
+    /// The GPU and the driver, for OpenGL to recognize them.
     pub(super) key: super::share::Key,
-    /// Kortet kan lämna ut minne, och semaforer.
+    /// The GPU can hand out memory, and semaphores.
     pub(super) shares: (bool, bool),
-    /// Vad som saknas, om kortet inte går att använda.
+    /// What is missing, if the GPU cannot be used.
     pub missing: Option<String>,
 }
 
@@ -224,7 +224,7 @@ pub(super) fn text(chars: &[c_char]) -> String {
 impl Instance {
     pub(super) fn cards(&self) -> Res<Vec<Card>> {
         let mut count = 0;
-        // SAFETY: först antalet, sedan så många.
+        // SAFETY: first the count, then that many.
         let handles = unsafe {
             check("vkEnumeratePhysicalDevices", (self.f.vkEnumeratePhysicalDevices)(self.handle, &mut count, std::ptr::null_mut()))?;
             let mut handles = vec![0; count as usize];
@@ -242,7 +242,7 @@ impl Instance {
         let mut id = VkPhysicalDeviceIDProperties::default();
         let mut driver = VkPhysicalDeviceDriverProperties { pNext: (&raw mut id).cast(), ..Default::default() };
         let mut properties = VkPhysicalDeviceProperties2 { pNext: (&raw mut driver).cast(), ..Default::default() };
-        // SAFETY: kedjorna pekar på det som lever här.
+        // SAFETY: the chains point at what lives here.
         unsafe { (self.f.vkGetPhysicalDeviceProperties2)(handle, &mut properties) };
         let p = &properties.properties;
         let mut card = Card {
@@ -279,15 +279,15 @@ impl Instance {
             .max_by_key(|(i, (_, (operations, _)))| ((operations & both).count_ones(), std::cmp::Reverse(*i)))
             .map(|(i, (_, (operations, status)))| (i as u32, *operations, *status));
         let Some((family, operations, _)) = card.decode else {
-            card.missing = Some("en kö som avkodar".into());
+            card.missing = Some("a queue that decodes".into());
             return card;
         };
         card.codecs = CODECS.into_iter().filter(|c| operations & c.operation() != 0 && has(c.extension())).collect();
         if card.codecs.contains(&Codec::Vp9) && !self.vp9(handle) {
             card.codecs.retain(|&c| c != Codec::Vp9);
         }
-        // Helst en kö för beräkningar, som inte stör den som ritar. En
-        // kö för bara kopiering får kräva grövre rutor än vi har.
+        // Preferably a compute queue, which does not disturb the one drawing. A
+        // queue only for copying may require coarser blocks than we have.
         let find = |want: u32, not: u32| {
             families.iter().position(|(f, _)| f.queueCount > 0 && f.queueFlags & want != 0 && f.queueFlags & not == 0).map(|i| i as u32)
         };
@@ -296,30 +296,30 @@ impl Instance {
             let fine = f.minImageTransferGranularity.width == 1 && f.minImageTransferGranularity.height == 1;
             (f.queueFlags & VK_QUEUE_TRANSFER_BIT != 0 && fine).then_some(family)
         });
-        // Kön ska också kunna kopiera från och till vilken punkt som helst.
+        // The queue must also be able to copy from and to any pixel.
         let free = card.copy.is_some_and(|copy| families[copy as usize].0.queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT) != 0);
-        // SAFETY: vanligt anrop, med kedjor som lever.
+        // SAFETY: an ordinary call, with chains that are alive.
         let ask = |info: &_, out: &mut _| unsafe { (self.f.vkGetPhysicalDeviceImageFormatProperties2)(handle, info, out) };
         let memory = free && has(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) && super::share::exportable(ask);
         let info = VkPhysicalDeviceExternalSemaphoreInfo { handleType: VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT, ..Default::default() };
         let mut answer = VkExternalSemaphoreProperties::default();
-        // SAFETY: vanligt anrop.
+        // SAFETY: an ordinary call.
         unsafe { (self.f.vkGetPhysicalDeviceExternalSemaphoreProperties)(handle, &info, &mut answer) };
         let semaphore = answer.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT != 0;
         card.shares = (memory, memory && semaphore && has(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME));
         if card.copy.is_none() {
-            card.missing = Some("en kö som kopierar bilder".into());
+            card.missing = Some("a queue that copies pictures".into());
         } else if card.codecs.is_empty() {
-            card.missing = Some("tilläggen för formaten".into());
+            card.missing = Some("the extensions for the formats".into());
         } else if !self.features(handle) {
-            card.missing = Some("synchronization2, timelineSemaphore eller samplerYcbcrConversion".into());
+            card.missing = Some("synchronization2, timelineSemaphore or samplerYcbcrConversion".into());
         }
         card
     }
 
     pub(super) fn extensions(&self, handle: VkPhysicalDevice) -> Vec<VkExtensionProperties> {
         let mut count = 0;
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe {
             (self.f.vkEnumerateDeviceExtensionProperties)(handle, null(), &mut count, std::ptr::null_mut());
             let mut list = vec![VkExtensionProperties::default(); count as usize];
@@ -329,10 +329,10 @@ impl Instance {
         }
     }
 
-    /// Köerna, vad de avkodar och om de säger hur det gick.
+    /// The queues, what they decode and whether they say how it went.
     pub(super) fn families(&self, handle: VkPhysicalDevice) -> Vec<(VkQueueFamilyProperties, (u32, bool))> {
         let mut count = 0;
-        // SAFETY: `video` och `status` ligger stilla medan `families` pekar på dem.
+        // SAFETY: `video` and `status` stay in place while `families` points at them.
         unsafe {
             (self.f.vkGetPhysicalDeviceQueueFamilyProperties2)(handle, &mut count, std::ptr::null_mut());
             let mut status = vec![VkQueueFamilyQueryResultStatusPropertiesKHR::default(); count as usize];
@@ -352,16 +352,16 @@ impl Instance {
 
     pub(super) fn memory(&self, handle: VkPhysicalDevice) -> VkPhysicalDeviceMemoryProperties {
         let mut memory = VkPhysicalDeviceMemoryProperties::default();
-        // SAFETY: vanligt anrop.
+        // SAFETY: an ordinary call.
         unsafe { (self.f.vkGetPhysicalDeviceMemoryProperties)(handle, &mut memory) };
         memory
     }
 
-    /// VP9 ska slås på för sig.
+    /// VP9 has to be enabled separately.
     fn vp9(&self, handle: VkPhysicalDevice) -> bool {
         let mut vp9 = VkPhysicalDeviceVideoDecodeVP9FeaturesKHR::default();
         let mut all = VkPhysicalDeviceFeatures2 { pNext: (&raw mut vp9).cast(), ..Default::default() };
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { (self.f.vkGetPhysicalDeviceFeatures2)(handle, &mut all) };
         vp9.videoDecodeVP9 != 0
     }
@@ -371,7 +371,7 @@ impl Instance {
         let mut f12 = VkPhysicalDeviceVulkan12Features { pNext: (&raw mut f13).cast(), ..Default::default() };
         let mut f11 = VkPhysicalDeviceVulkan11Features { pNext: (&raw mut f12).cast(), ..Default::default() };
         let mut all = VkPhysicalDeviceFeatures2 { pNext: (&raw mut f11).cast(), ..Default::default() };
-        // SAFETY: kedjan pekar på det som lever här.
+        // SAFETY: the chain points at what lives here.
         unsafe { (self.f.vkGetPhysicalDeviceFeatures2)(handle, &mut all) };
         f13.synchronization2 != 0 && f12.timelineSemaphore != 0 && f11.samplerYcbcrConversion != 0
     }
@@ -380,53 +380,53 @@ impl Instance {
 const CODECS: [Codec; 4] = [Codec::H264, Codec::Hevc, Codec::Vp9, Codec::Av1];
 const NEEDED: [&CStr; 2] = [VK_KHR_VIDEO_QUEUE_EXTENSION_NAME, VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME];
 
-/// Ett öppnat kort. Delas av alla strömmar som avkodas på det.
+/// An opened GPU. Shared by all streams that are decoded on it.
 pub struct Device {
     pub handle: VkDevice,
     pub f: DeviceFunctions,
     pub card: Card,
     pub decode_family: u32,
     pub copy_family: u32,
-    /// Köerna, som bara en i taget får lämna in till.
+    /// The queues, which only one at a time may submit to.
     decode_queue: Mutex<VkQueue>,
     copy_queue: Option<Mutex<VkQueue>>,
-    /// Kortet säger efteråt om en bild gick att avkoda.
+    /// The GPU says afterwards whether a picture could be decoded.
     pub status: bool,
     pub(super) share: Option<Share>,
     memory: VkPhysicalDeviceMemoryProperties,
     lost: AtomicBool,
-    /// Det kan fortfarande arbeta, så inget får rivas.
+    /// It may still be working, so nothing may be torn down.
     hung: AtomicBool,
-    // Sist: enheten ska bort före instansen.
+    // Last: the device must go before the instance.
     instance: Instance,
 }
 
-// SAFETY: handtagen är tal, och det som kräver en i taget ligger bakom lås.
+// SAFETY: the handles are numbers, and what requires one at a time is behind locks.
 unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
 
 impl Drop for Device {
     fn drop(&mut self) {
-        // SAFETY: allt som hör till enheten håller en `Arc` till den, så inget finns kvar.
+        // SAFETY: everything that belongs to the device holds an `Arc` to it, so nothing is left.
         unsafe { (self.f.vkDestroyDevice)(self.handle, null()) }
     }
 }
 
-/// Det som bestämmer vad kortet ska klara.
+/// What decides what the GPU has to handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
     pub codec: Codec,
-    /// StdVideoH264ProfileIdc, StdVideoH265ProfileIdc, StdVideoVP9Profile eller StdVideoAV1Profile.
+    /// StdVideoH264ProfileIdc, StdVideoH265ProfileIdc, StdVideoVP9Profile or StdVideoAV1Profile.
     pub idc: u32,
     pub depth: u8,
-    /// Bilderna kan vara fält.
+    /// The pictures can be fields.
     pub interlaced: bool,
-    /// Kortet lägger på filmkorn (AV1).
+    /// The GPU applies film grain (AV1).
     pub grain: bool,
 }
 
 impl Profile {
-    /// Beskrivningen som Vulkan vill ha den.
+    /// The description the way Vulkan wants it.
     pub fn with<R>(&self, f: impl FnOnce(&VkVideoProfileInfoKHR) -> R) -> R {
         let h264 = VkVideoDecodeH264ProfileInfoKHR {
             stdProfileIdc: self.idc as _,
@@ -457,26 +457,26 @@ impl Profile {
     }
 }
 
-/// Vad kortet klarar för en profil.
+/// What the GPU can handle for a profile.
 #[derive(Clone, Copy)]
 pub struct Caps {
     pub min: (u32, u32),
     pub max: (u32, u32),
-    /// Bildernas mått ska vara jämnt delbara med det här.
+    /// The dimensions of the pictures must be evenly divisible by this.
     pub granularity: (u32, u32),
-    /// Var skivorna får börja och hur långa de får vara.
+    /// Where the slices may start and how long they may be.
     pub offset_alignment: u64,
     pub size_alignment: u64,
     pub max_slots: u32,
     pub max_active: u32,
-    /// StdVideoH264LevelIdc eller StdVideoH265LevelIdc.
+    /// StdVideoH264LevelIdc or StdVideoH265LevelIdc.
     pub max_level: u32,
-    /// Varje referens får ligga i en egen bild.
+    /// Every reference may be in an image of its own.
     pub separate: bool,
-    /// Bilden kan visas ur samma minne som den är referens i.
+    /// The picture can be shown from the same memory that it is a reference in.
     pub coincide: bool,
     pub header: VkExtensionProperties,
-    /// VkVideoCapabilityFlagsKHR och VkVideoDecodeCapabilityFlagsKHR.
+    /// VkVideoCapabilityFlagsKHR and VkVideoDecodeCapabilityFlagsKHR.
     pub flags: (u32, u32),
 }
 
@@ -498,15 +498,15 @@ impl Instance {
         };
         let mut decode = VkVideoDecodeCapabilitiesKHR { pNext: codec, ..Default::default() };
         let mut all = VkVideoCapabilitiesKHR { pNext: (&raw mut decode).cast(), ..Default::default() };
-        // SAFETY: kedjorna pekar på det som lever här.
+        // SAFETY: the chains point at what lives here.
         let result = profile.with(|p| unsafe { (self.video.vkGetPhysicalDeviceVideoCapabilitiesKHR)(card, p, &mut all) });
         check("vkGetPhysicalDeviceVideoCapabilitiesKHR", result)?;
         let has = |usage| self.has_format(card, profile, usage);
         let coincide = decode.flags & VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR != 0 && has(USAGE_BOTH);
         let distinct = decode.flags & VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_DISTINCT_BIT_KHR != 0 && has(USAGE_DPB) && has(USAGE_OUT);
-        // Korn läggs på i en egen bild, också på kort som annars visar ur bildminnet.
+        // Grain is applied in an image of its own, also on GPUs that otherwise show from the picture memory.
         if !coincide && !distinct || profile.grain && !has(USAGE_OUT) {
-            return Err("kortet kan inte lämna bilderna i ett format som vi läser".into());
+            return Err("the GPU can't give the pictures in a format that we read".into());
         }
         Ok(Caps {
             min: (all.minCodedExtent.width, all.minCodedExtent.height),
@@ -529,7 +529,7 @@ impl Instance {
         })
     }
 
-    /// Finns vårt format för den användningen?
+    /// Does our format exist for that usage?
     fn has_format(&self, card: VkPhysicalDevice, profile: &Profile, usage: u32) -> bool {
         self.formats(card, profile, usage).is_ok_and(|all| {
             all.iter().any(|f| f.format == profile.format() && f.imageType == VK_IMAGE_TYPE_2D && f.imageTiling == VK_IMAGE_TILING_OPTIMAL && f.imageUsageFlags & usage == usage)
@@ -543,7 +543,7 @@ impl Instance {
             let mut count = 0;
             let name = "vkGetPhysicalDeviceVideoFormatPropertiesKHR";
             let ask = self.video.vkGetPhysicalDeviceVideoFormatPropertiesKHR;
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe {
                 check(name, ask(card, &info, &mut count, std::ptr::null_mut()))?;
                 let mut formats = vec![VkVideoFormatPropertiesKHR::default(); count as usize];
@@ -558,7 +558,7 @@ impl Instance {
     }
 
     fn open(self, card: Card) -> Res<Device> {
-        let (Some((decode_family, _, status)), Some(copy_family)) = (card.decode, card.copy) else { return Err("kortet saknar en kö".into()) };
+        let (Some((decode_family, _, status)), Some(copy_family)) = (card.decode, card.copy) else { return Err("the GPU lacks a queue".into()) };
         let priority = 1.0f32;
         let queue = |family| VkDeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &priority, ..Default::default() };
         let queues = [queue(decode_family), queue(copy_family)];
@@ -579,7 +579,7 @@ impl Instance {
             ppEnabledExtensionNames: names.as_ptr(),
             ..Default::default()
         };
-        // SAFETY: allt som pekas på lever här.
+        // SAFETY: everything pointed at lives here.
         unsafe {
             let mut handle = 0;
             check("vkCreateDevice", (self.f.vkCreateDevice)(card.handle, &info, null(), &mut handle))?;
@@ -604,14 +604,14 @@ impl Instance {
     }
 }
 
-/// Öppnade kort, kvar till nästa kanal. Ett tappat kort tas bort.
+/// Opened GPUs, kept until the next channel. A lost GPU is removed.
 static OPEN: Mutex<Vec<Arc<Device>>> = Mutex::new(Vec::new());
-/// Så många gånger kort har tappats.
+/// How many times GPUs have been lost.
 static LOSSES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl Device {
-    /// Ett kort som avkodar `codec`. Med `any` duger också en drivrutin
-    /// som räknar på processorn.
+    /// A GPU that decodes `codec`. With `any` a driver that
+    /// computes on the CPU will do too.
     pub fn get(codec: Codec, any: bool) -> Res<Arc<Self>> {
         let mut open = lock(&OPEN);
         open.retain(|device| !device.lost());
@@ -619,45 +619,45 @@ impl Device {
             return Ok(device.clone());
         }
         if LOSSES.load(Ordering::Relaxed) >= 3 {
-            return Err("kortet har tappats tre gånger".into());
+            return Err("the GPU has been lost three times".into());
         }
         let device = Self::open(loader()?, codec, any)?;
         open.push(device.clone());
         Ok(device)
     }
 
-    /// Ett eget, som inte delas med någon och stängs när det släpps.
+    /// A separate one, which is not shared with anyone and is closed when it is dropped.
     pub fn fresh(codec: Codec) -> Res<Arc<Self>> {
         Self::open(loader()?, codec, false)
     }
 
-    /// Öppnar ett kort genom `get`, som är systemets eller provens.
+    /// Opens a GPU through `get`, which is the system's or the tests'.
     pub fn open(get: PFN_vkGetInstanceProcAddr, codec: Codec, any: bool) -> Res<Arc<Self>> {
         let instance = Instance::new(get)?;
         let cards = instance.cards()?;
         let real = |c: &Card| any || matches!(c.kind, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU | VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
         let fits = |c: &Card| c.missing.is_none() && c.codecs.contains(&codec) && real(c);
         let why = match cards.iter().find(|c| c.missing.is_some()) {
-            Some(card) => format!("{} saknar {}", card.name, card.missing.as_deref().unwrap_or_default()),
-            None if cards.is_empty() => "Vulkan hittar inget grafikkort".into(),
-            None => format!("inget grafikkort avkodar {codec:?}"),
+            Some(card) => format!("{} lacks {}", card.name, card.missing.as_deref().unwrap_or_default()),
+            None if cards.is_empty() => "Vulkan finds no GPU".into(),
+            None => format!("no GPU decodes {codec:?}"),
         };
-        // En drivrutin som räknar på processorn är inget kort.
+        // A driver that computes on the CPU is not a GPU.
         let none = if cards.iter().any(real) { Fault::Never(why) } else { Fault::Missing(why) };
         instance.open(cards.into_iter().find(fits).ok_or(none)?).map(Arc::new)
     }
 
-    /// Det första riktiga kortet, vad det än avkodar.
+    /// The first real GPU, whatever it decodes.
     pub fn first() -> Res<Card> {
         let real = |c: &Card| matches!(c.kind, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU | VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
-        Instance::new(loader()?)?.cards()?.into_iter().find(real).ok_or_else(|| Fault::Missing("Vulkan hittar inget grafikkort".into()))
+        Instance::new(loader()?)?.cards()?.into_iter().find(real).ok_or_else(|| Fault::Missing("Vulkan finds no GPU".into()))
     }
 
     pub fn lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
     }
 
-    /// Som `check`, men minns att kortet är borta.
+    /// Like `check`, but remembers that the GPU is gone.
     pub fn check(&self, what: &str, result: VkResult) -> Res<()> {
         if result == VK_ERROR_DEVICE_LOST {
             self.lose();
@@ -665,7 +665,7 @@ impl Device {
         check(what, result)
     }
 
-    /// Kortet svarar inte, men kan fortfarande arbeta.
+    /// The GPU does not respond, but may still be working.
     pub fn hang(&self) {
         self.hung.store(true, Ordering::Relaxed);
         self.lose();
@@ -687,11 +687,11 @@ impl Device {
 
     pub fn submit(&self, copy: bool, info: &VkSubmitInfo2) -> Res<()> {
         let queue = lock(self.copy_queue.as_ref().filter(|_| copy).unwrap_or(&self.decode_queue));
-        // SAFETY: den som anropar har fyllt i `info`, och kön är låst.
+        // SAFETY: the caller has filled in `info`, and the queue is locked.
         self.check("vkQueueSubmit2", unsafe { (self.f.vkQueueSubmit2)(*queue, 1, info, 0) })
     }
 
-    /// Minnestypen som passar bäst: `must` krävs och `wish` är bra att ha.
+    /// The memory type that fits best: `must` is required and `wish` is good to have.
     pub fn memory_type(&self, allowed: u32, must: u32, wish: u32) -> Res<(u32, u32)> {
         let types = &self.memory.memoryTypes[..self.memory.memoryTypeCount as usize];
         types
@@ -700,24 +700,24 @@ impl Device {
             .filter(|(i, t)| allowed & 1 << i != 0 && t.propertyFlags & must == must && t.propertyFlags & VK_MEMORY_PROPERTY_PROTECTED_BIT == 0)
             .max_by_key(|(i, t)| ((t.propertyFlags & wish).count_ones(), std::cmp::Reverse(*i)))
             .map(|(i, t)| (i as u32, t.propertyFlags))
-            .ok_or("kortet saknar rätt sorts minne".into())
+            .ok_or("the GPU lacks the right kind of memory".into())
     }
 }
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    /// Windows har alltid biblioteket, eller så säger felet att det saknas. Ett kort som inte
-    /// avkodar ska sägas i klartext.
+    /// Windows always has the library, or the error says that it is missing. A GPU that does not
+    /// decode must be reported in plain text.
     #[test]
     fn systemets_vulkan_gar_att_ladda() {
-        let get = super::loader().map_err(|e| e.why().to_string()).expect("Wine har vulkan-1.dll");
-        // SAFETY: vanligt anrop, som är tillåtet utan instans.
+        let get = super::loader().map_err(|e| e.why().to_string()).expect("Wine has vulkan-1.dll");
+        // SAFETY: an ordinary call, which is allowed without an instance.
         assert!(unsafe { get(0, c"vkCreateInstance".as_ptr()) }.is_some());
         match super::Device::get(super::Codec::H264, false) {
-            Ok(device) => println!("avkodar på {}", device.card.name),
+            Ok(device) => println!("decodes on {}", device.card.name),
             Err(why) => {
-                println!("inget kort: {}", why.why());
-                assert!(!why.why().is_empty() && !why.why().contains("inte för det här systemet"));
+                println!("no GPU: {}", why.why());
+                assert!(!why.why().is_empty() && !why.why().contains("not for this system"));
             }
         }
     }

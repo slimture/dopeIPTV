@@ -1,5 +1,5 @@
-//! Mäter avflätningen mot sanningen: 50 hela bilder i sekunden flätas ihop
-//! till 25, tas isär igen och jämförs med de 50 vi började med.
+//! Measures the deinterlacing against the truth: 50 whole pictures per second are woven together
+//! into 25, taken apart again and compared with the 50 we started with.
 use dopeplayer::video::deinterlace::{Around, Deinterlacer};
 use dopeplayer::video::{Kind, Picture, Pixels, Plane, VideoFormat};
 
@@ -20,7 +20,7 @@ fn film(source: &str) -> Vec<[Plane; 3]> {
     raw.chunks_exact(FRAME).map(planes).collect()
 }
 
-/// Övre raderna ur den ena bilden, undre ur den andra.
+/// The top rows from one picture, the bottom rows from the other.
 fn weave(top: &[Plane; 3], bottom: &[Plane; 3]) -> [Plane; 3] {
     std::array::from_fn(|i| {
         let mut plane = top[i].clone();
@@ -31,7 +31,7 @@ fn weave(top: &[Plane; 3], bottom: &[Plane; 3]) -> [Plane; 3] {
     })
 }
 
-/// En sammanflätad bild med `depth` bitar.
+/// An interlaced picture with `depth` bits.
 fn picture(pixels: impl Into<Pixels>, (width, height): (usize, usize), depth: u8, top_first: bool) -> Picture {
     let format = VideoFormat { width, height, depth: (depth, depth), progressive: false, ..VideoFormat::default() };
     Picture { format, kind: Kind::I, pixels: pixels.into(), pts: None, progressive: false, top_first, repeat_first: false, damaged: false, dolby: None }
@@ -65,7 +65,7 @@ fn theirs(woven: &[[Plane; 3]], filter: &str) -> Vec<[Plane; 3]> {
     out.chunks_exact(FRAME).map(planes).collect()
 }
 
-/// Likhet i ljusstyrka, i decibel. Första och sista bilderna räknas inte.
+/// Similarity in brightness, in decibels. The first and last pictures do not count.
 fn psnr(a: &[[Plane; 3]], b: &[[Plane; 3]]) -> f64 {
     assert_eq!(a.len(), b.len());
     let pairs = a.iter().zip(b).skip(4).take(a.len() - 8);
@@ -92,7 +92,7 @@ fn nara_det_som_flatades_ihop() {
         ("snurrar", format!("testsrc2=size={size}:rate=50,rotate=t/2")),
         ("provbild", format!("testsrc2=size={size}:rate=50")),
         ("rullande text", format!("mandelbrot=size=640x1200:rate=50:start_scale=0.3,loop=-1:1,setpts=N/50/TB,crop={W}:{H}:0:'n*2'")),
-        // De här var inte med när vikterna valdes.
+        // These were not included when the weights were chosen.
         ("fraktal i sidled", format!("sierpinski=size=1280x960:rate=50:seed=3,gblur=1.2,loop=-1:1,setpts=N/50/TB,crop={W}:{H}:'n*5':'200+n'")),
         ("snurrande detaljer", format!("mandelbrot=size=900x900:rate=50:start_scale=0.4:end_scale=0.4,loop=-1:1,setpts=N/50/TB,gblur=0.8,rotate=n/60,crop={W}:{H}")),
         ("liv", format!("life=size=160x120:rate=12.5:seed=5:ratio=0.3,scale={W}:{H}:flags=bicubic,fps=50")),
@@ -119,7 +119,7 @@ fn nara_det_som_flatades_ihop() {
             let result = run.join().unwrap();
             println!("{name}: vår {:.1} dB, yadif {:.1}, bwdif {:.1}, utan {:.1}", result[0], result[1], result[2], result[3]);
             total.iter_mut().zip(result).for_each(|(t, r)| *t += r / cases.len() as f64);
-            // Hela bilder är felfria om de lämnas i fred. Där är det bwdif som ska slås.
+            // Whole pictures are flawless if left alone. There bwdif is the one to beat.
             let whole = result[3] == 99.0;
             let least = if whole { result[2] } else { result[3] + 1.5 };
             assert!(result[0] >= least, "{name}");
@@ -135,7 +135,7 @@ fn stilla_bild_ar_oforandrad_och_faltordningen_foljs() {
     let still = vec![truth[0].clone(); 3];
     for top_first in [true, false] {
         assert!(ours(&still, top_first).iter().all(|p| *p == truth[0]));
-        // Med undre först ligger första ögonblicket på de undre raderna.
+        // With bottom first, the first moment is on the bottom rows.
         let woven: Vec<_> = truth
             .chunks_exact(2)
             .map(|p| if top_first { weave(&p[0], &p[1]) } else { weave(&p[1], &p[0]) })
@@ -149,7 +149,7 @@ fn stilla_bild_ar_oforandrad_och_faltordningen_foljs() {
     }
 }
 
-/// Fler bitar ska ge samma bild, bara noggrannare avrundad.
+/// More bits must give the same picture, only more accurately rounded.
 #[test]
 fn samma_med_fler_bitar() {
     let truth = film("mandelbrot=size=640x480:rate=50:start_scale=0.3:end_scale=0.1:end_pts=80,gblur=1");
@@ -171,7 +171,7 @@ fn samma_med_fler_bitar() {
                 far += usize::from(a.abs_diff(*b) > 1);
             }
             println!("{depth} bitar: störst skillnad {worst}, {far} av {} skiljer mer än ett steg", data.len());
-            // Där två kanter passar nästan lika bra kan avrundningen avgöra.
+            // Where two edges fit almost equally well the rounding can decide.
             assert!(far * 1000 < data.len());
         }
     }

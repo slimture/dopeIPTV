@@ -1,12 +1,12 @@
-//! Listor som bara pekar på strömmen: M3U utan huvud eller med bara adresser, PLS och ASX.
-//! Webbradio och en del kanaler svarar med en sådan i stället för med själva strömmen.
+//! Lists that only point to the stream: M3U without a header or with only addresses, PLS and ASX. Web
+//! radio and some channels answer with one of these instead of the stream itself.
 use super::error::{Error, Kind};
 
-/// Så många adresser ur en lista är det någon mening att prova.
+/// This many addresses from a list are worth trying.
 pub const MOST: usize = 10;
-/// Så djupt får listor peka på listor.
+/// This is how deep lists may point to lists.
 pub const DEPTH: usize = 5;
-/// De här kan spelaren, när appen tillåter det.
+/// The player supports these, when the app allows it.
 const KNOWN: [&str; 9] = ["http", "https", "rtsp", "rtsps", "rtmp", "rtmps", "srt", "udp", "rtp"];
 
 fn scheme(line: &str) -> Option<&str> {
@@ -15,10 +15,10 @@ fn scheme(line: &str) -> Option<&str> {
     ok.then_some(scheme)
 }
 
-/// Får adressen följas? `follow` är protokollen som appen tillåter.
+/// May the address be followed? `follow` is the protocols that the app allows.
 pub fn allowed(address: &str, follow: &[String]) -> Result<(), Error> {
-    let Some(scheme) = scheme(address) else { return Ok(()) }; // Räknas från listans adress.
-    let known = KNOWN.into_iter().find(|k| k.eq_ignore_ascii_case(scheme)).ok_or(Kind::Denied("ett okänt protokoll"))?;
+    let Some(scheme) = scheme(address) else { return Ok(()) }; // Counted from the address of the list.
+    let known = KNOWN.into_iter().find(|k| k.eq_ignore_ascii_case(scheme)).ok_or(Kind::Denied("an unknown protocol"))?;
     if follow.iter().any(|f| f.eq_ignore_ascii_case(known)) { Ok(()) } else { Err(Kind::Denied(known).into()) }
 }
 
@@ -26,15 +26,15 @@ fn starts(line: &str, word: &str) -> bool {
     line.get(..word.len()).is_some_and(|l| l.eq_ignore_ascii_case(word))
 }
 
-/// En lista med bitar, som HLS, men utan raden som ska stå först.
+/// A list of segments, like HLS, but without the line that must come first.
 pub fn is_bare_hls(data: &[u8]) -> bool {
     let text = String::from_utf8_lossy(data);
     let first = text.trim_start_matches('\u{feff}').trim_start();
     starts(first, "#EXT") && !starts(first, "#EXTM3U") && text.lines().any(|l| l.starts_with("#EXT-X-TARGETDURATION"))
 }
 
-/// Adresserna i en sådan lista, i den ordning de ska provas. Inget när det är något
-/// annat, som HLS. `listed`: servern säger att det är en spellista. `whole`: allt är läst.
+/// The addresses in such a list, in the order they should be tried. None when it is something else,
+/// such as HLS. `listed`: the server says that it is a playlist. `whole`: everything has been read.
 pub fn entries(data: &[u8], listed: bool, whole: bool) -> Option<Vec<String>> {
     if data.contains(&0) {
         return None;
@@ -42,7 +42,7 @@ pub fn entries(data: &[u8], listed: bool, whole: bool) -> Option<Vec<String>> {
     let text = String::from_utf8_lossy(data);
     let mut text = text.trim_start_matches('\u{feff}').trim_start();
     if !whole {
-        text = &text[..text.rfind('\n')?]; // Den sista raden kan vara halv.
+        text = &text[..text.rfind('\n')?]; // The last line may be half.
     }
     let first = text.lines().next()?.trim();
     let mut found = if starts(first, "[playlist]") {
@@ -58,7 +58,7 @@ pub fn entries(data: &[u8], listed: bool, whole: bool) -> Option<Vec<String>> {
     Some(found)
 }
 
-/// En rad för varje adress, och resten är kommentarer.
+/// One line for each address, and the rest is comments.
 fn lines(text: &str, listed: bool) -> Option<Vec<String>> {
     let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
     let addresses = || lines().filter(|l| !l.starts_with('#'));
@@ -69,7 +69,7 @@ fn lines(text: &str, listed: bool) -> Option<Vec<String>> {
     }
     let foreign = |l: &str| scheme(l).is_some_and(|s| !starts(s, "http"));
     if headed {
-        // Med en längd på varje del kan det vara HLS av en slarvig server.
+        // With a length on each part it can be HLS from a careless server.
         let length = |l: &str| l.strip_prefix("#EXTINF:")?.split([',', ' ']).next()?.trim().parse::<f64>().ok();
         let parts = lines().filter_map(length).any(|l| l > 0.0);
         if parts && !addresses().any(foreign) {
@@ -81,7 +81,7 @@ fn lines(text: &str, listed: bool) -> Option<Vec<String>> {
     Some(addresses().map(str::to_owned).collect())
 }
 
-/// `File2=…` i ordning efter numret.
+/// `File2=…` in order of the number.
 fn numbered(text: &str, word: &str) -> Vec<String> {
     let mut found: Vec<(u32, String)> = text.lines().filter_map(|line| {
         let (name, value) = line.split_once('=')?;
@@ -93,7 +93,7 @@ fn numbered(text: &str, word: &str) -> Vec<String> {
     found.into_iter().map(|f| f.1).collect()
 }
 
-/// `<ref href="…">` i ASX, som sällan är riktig XML.
+/// `<ref href="…">` in ASX, which is rarely real XML.
 fn references(text: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
     let mut found = Vec::new();

@@ -1,4 +1,4 @@
-//! Bild som görs om till H.264 på väg till filen, läst av ffmpeg och av vår egen läsare.
+//! Video that is transcoded to H.264 on its way to the file, read by ffmpeg and by our own reader.
 use super::avbrott::joined;
 use super::common::{Temp, ffmpeg, ffprobe};
 use super::hls::{Files, Folder, give, hls, text};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 const HDR: &str = "log-level=error:keyint=25:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400";
 
-/// En film där bilden blir vit och det tjuter samtidigt, varje hel sekund.
+/// A film where the picture turns white and it beeps at the same time, every whole second.
 fn blinking(seconds: usize, size: &str, rate: &str, filter: &str, extra: &[&str]) -> Vec<u8> {
     let picture = format!("testsrc2=size={size}:rate={rate}:duration={seconds}");
     let sound = format!("aevalsrc='0.5*sin(2*PI*1000*t)*lt(mod(t,1),0.2)':s=48000:d={seconds}");
@@ -33,7 +33,7 @@ const TV: &[&str] = &["-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "6M
 const OLD: &[&str] = &["-c:v", "mpeg2video", "-b:v", "6M", "-g", "12", "-bf", "2", "-c:a", "mp2", "-f", "mpegts"];
 const PLAIN: &[&str] = &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-bf", "2", "-c:a", "aac", "-f", "mpegts"];
 
-/// När bilden blir vit, i sekunder, och hur många bilder det är.
+/// When the picture turns white, in seconds, and how many pictures there are.
 fn flashes(path: &str) -> (Vec<f64>, usize) {
     let out = ffmpeg(&["-copyts", "-i", path, "-map", "0:v:0", "-vf", "format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-fps_mode", "passthrough", "-f", "null"], &[]);
     let out = String::from_utf8(out).unwrap();
@@ -52,9 +52,9 @@ fn flashes(path: &str) -> (Vec<f64>, usize) {
     (found, count)
 }
 
-/// När det börjar tjuta.
+/// When it starts beeping.
 fn beeps(path: &str) -> Vec<f64> {
-    // Det som överlappar klipps, och hål fylls.
+    // What overlaps is cut, and gaps are filled.
     let filter = "aresample=48000:async=48000:min_hard_comp=0.001:first_pts=0,aformat=channel_layouts=mono";
     let sound = ffmpeg(&["-copyts", "-i", path, "-map", "0:a:0", "-af", filter, "-f", "f32le"], &[]);
     let sound: Vec<f32> = sound.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
@@ -72,15 +72,15 @@ fn beeps(path: &str) -> Vec<f64> {
     found
 }
 
-/// Så mycket senare än ljudet kommer bilden, i ms, vid varje blink.
+/// This much later than the sound the picture comes, in ms, at each flash.
 fn lag(path: &str) -> Vec<f64> {
     let beeps = beeps(path);
     let near = |t: f64| beeps.iter().map(|b| (t - b) * 1000.0).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(f64::NAN);
     flashes(path).0.into_iter().map(near).collect()
 }
 
-/// Som `lag`, men inte där en ny del börjar, var fjärde sekund: ljudet av den förra
-/// räcker lite in i den, och klipper början av tjutet.
+/// Like `lag`, but not where a new part starts, every fourth second: the sound of the previous one
+/// reaches a little into it, and cuts the start of the beep.
 fn lag_inside(path: &str) -> Vec<f64> {
     let begins = lines(path).iter().find(|l| super::is_picture(l)).unwrap().pieces[0].pts.unwrap() as f64 / 90_000.0;
     flashes(path).0.into_iter().zip(lag(path)).filter(|(t, _)| (t - begins + 0.05).rem_euclid(4.0) > 0.1).map(|f| f.1).collect()
@@ -90,7 +90,7 @@ fn picture(lines: &[Line]) -> &Line {
     lines.iter().find(|l| l.codec == "h264").unwrap_or_else(|| panic!("ingen h264: {:?}", lines.iter().map(|l| &l.codec).collect::<Vec<_>>()))
 }
 
-/// ffmpeg kan avkoda bilden utan anmärkning. Att tiderna går framåt ser `steady`.
+/// ffmpeg can decode the video without complaint. That the times go forward is checked by `steady`.
 fn clean(name: &str, path: &str) {
     let out = std::process::Command::new("ffmpeg").args(["-v", "error", "-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-y", "/dev/null"]).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
@@ -98,9 +98,9 @@ fn clean(name: &str, path: &str) {
     assert!(out.status.success() && said.is_empty(), "{name}: {said:?}");
 }
 
-/// Tiderna går framåt, i jämn takt utom i `holes` hopp.
+/// The times go forward, at an even pace except in `holes` jumps.
 fn steady(name: &str, line: &Line, rate: f64, holes: usize) {
-    let dts: Vec<i64> = line.pieces.iter().filter_map(|p| p.dts).collect(); // Står inte i MKV.
+    let dts: Vec<i64> = line.pieces.iter().filter_map(|p| p.dts).collect(); // Not in MKV.
     assert!(dts.windows(2).all(|w| w[0] < w[1]), "{name}: dts går bakåt");
     assert!(line.pieces.iter().all(|p| p.dts.is_none() || p.pts >= p.dts), "{name}: visas innan den är avkodad");
     let mut pts: Vec<i64> = line.pieces.iter().map(|p| p.pts.unwrap()).collect();
@@ -164,7 +164,8 @@ fn allt_blir_h264_i_alla_format() {
     });
 }
 
-/// Bild och ljud görs om på en gång, och hör ihop från första bilden, också mitt i en film.
+/// Video and sound are transcoded at once, and belong together from the first picture, also in the
+/// middle of a film.
 #[test]
 fn bild_och_ljud_samtidigt() {
     let args = ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-x265-params", HDR, "-ac", "6", "-c:a", "dca", "-strict", "-2", "-b:a", "768k", "-f", "matroska"];
@@ -201,10 +202,10 @@ fn bild_och_ljud_samtidigt() {
 
 fn checked(name: &str, status: &Status, seconds: f64) {
     assert!((status.seconds - seconds).abs() < 0.15 && status.dropped == 0 && status.omitted.is_empty(), "{name}: {status:?}");
-    assert!(status.notes.iter().any(|n| n.2.contains("bilden görs om")), "{name}: {:?}", status.notes);
+    assert!(status.notes.iter().any(|n| n.2.contains("the picture is converted")), "{name}: {:?}", status.notes);
 }
 
-/// Alla bitar utom den sista är precis så långa som de ska, och huvudlistan säger rätt.
+/// All segments except the last are exactly as long as they should be, and the master playlist is right.
 fn cut(name: &str, files: &Files, segment: f64) {
     let (master, list) = (text(files, "master.m3u8"), text(files, "main.m3u8"));
     let long: Vec<f64> = list.lines().filter_map(|l| l.strip_prefix("#EXTINF:")).map(|l| l.trim_end_matches(',').parse().unwrap()).collect();
@@ -213,7 +214,7 @@ fn cut(name: &str, files: &Files, segment: f64) {
     assert!(master.contains("CODECS=\"avc1.") && !master.contains("hvc1") && master.contains("VIDEO-RANGE=SDR"), "{name}: {master}");
 }
 
-/// Vår egen läsare får ut samma bilder ur det som ffmpeg ser.
+/// Our own reader gets the same pictures out of it as ffmpeg sees.
 #[test]
 fn vi_laser_det_sjalva() {
     let data = blinking(5, "640x360", "25", "", PLAIN);
@@ -232,7 +233,7 @@ fn vi_laser_det_sjalva() {
     }
 }
 
-/// Mitt i en film, med ett hål, och med en annan storlek och ett annat format på slutet.
+/// In the middle of a film, with a gap, and with another size and another format at the end.
 #[test]
 fn start_mitt_i_hal_och_byten() {
     let part = |size: &str, from: &str, args: &[&str]| blinking(4, size, "25", "", &[&args[..args.len() - 2], &["-output_ts_offset", from, "-f", "mpegts"]].concat());
@@ -266,7 +267,7 @@ fn start_mitt_i_hal_och_byten() {
                         let _ = std::fs::copy(&to, format!("{folder}/{}", title.replace(' ', "-")));
                     }
                     println!("{title}: {:.2} s, {} bilder, bild mot ljud {lag:.1?} ms", status.seconds, picture(&lines).pieces.len());
-                    // En film börjar på nyckelbilden före.
+                    // A film starts at the key frame before.
                     assert!((status.seconds - seconds).abs() < 1.1, "{title}: {status:?}");
                     assert!(lag.len() >= 6 && lag.iter().all(|l| l.abs() < 20.0), "{title}: {lag:?}");
                 }
@@ -275,7 +276,7 @@ fn start_mitt_i_hal_och_byten() {
     });
 }
 
-/// `Fit` rör bara det som behöver det.
+/// `Fit` touches only what needs it.
 #[test]
 fn bara_nar_det_behovs() {
     let plain = blinking(3, "1280x720", "50", "", PLAIN);
@@ -304,13 +305,13 @@ fn bara_nar_det_behovs() {
     }
 }
 
-/// Ljuset i mitten av rutan nere i bilden, vid en tid.
+/// The light in the middle of the box at the bottom of the picture, at a given time.
 fn light(path: &str, at: &str) -> u8 {
     let out = ffmpeg(&["-i", path, "-ss", at, "-map", "0:v", "-frames:v", "1", "-vf", "crop=iw/8:ih/48:iw/2-iw/16:ih*0.915,scale=1:1:flags=area,format=gray", "-f", "rawvideo"], &[]);
     out[0]
 }
 
-/// En ruta på 360x100 mitt i nederkanten av 720x576, som en undertext i PGS.
+/// A box of 360x100 in the middle of the bottom edge of 720x576, like a subtitle in PGS.
 fn pgs(shown: bool, seconds: u32) -> Vec<u8> {
     let time = (seconds * 90_000).to_be_bytes();
     let part = |kind: u8, body: &[u8]| [b"PG", &time[..], &[0; 4], &[kind], &(body.len() as u16).to_be_bytes(), body].concat();
@@ -320,7 +321,7 @@ fn pgs(shown: bool, seconds: u32) -> Vec<u8> {
     if shown {
         all.extend(part(0x17, &[1, 0, 0, 180, 1, 184, 1, 104, 0, 100]));
         all.extend(part(0x14, &[0, 0, 1, 235, 128, 128, 255]));
-        // 360 punkter i färg 1, och radslut.
+        // 360 pixels in color 1, and end of line.
         let dots = [0, 0xc0 | (360u16 >> 8) as u8, 360u16 as u8, 1, 0, 0].repeat(100);
         let long = (dots.len() as u32 + 4).to_be_bytes();
         all.extend(part(0x15, &[&[0, 0, 0, 0xc0][..], &long[1..], &360u16.to_be_bytes(), &100u16.to_be_bytes(), &dots].concat()));
@@ -380,19 +381,19 @@ fn undertexten_brann_in() {
             }
             let seen = ["1.5", "2.3", "3.7", "4.4"].map(|t| light(&to.0, t));
             println!("{name} till {end}: {seen:?}, {:?}", status.omitted);
-            // FFmpeg skriver inget slut i VobSub här.
+            // FFmpeg writes no end in VobSub here.
             assert!(seen[0] < 30 && seen[1] > 150 && seen[2] > 150 && (seen[3] < 30 || name == "vobsub"), "{name}: {seen:?}");
-            // Den som är inbränd saknas inte, och finns inte en gång till.
+            // The burned-in one is not missing, and is not there a second time.
             assert!(!status.omitted.iter().any(|o| o.to_lowercase().contains(name)), "{name}: {status:?}");
         }
     }
     let wanted = Pictures { burn: Some(7), ..Pictures::default() };
     let to = Temp::new("brand-fel.mkv");
     let status = keep("finns inte", vec![whole(&srt)], &to.0, Keys::default(), Options { pictures: wanted, ..Options::default() });
-    assert_eq!(status.lacks, ["undertexten som skulle brännas in finns inte"]);
+    assert_eq!(status.lacks, ["the subtitle to burn in does not exist"]);
 }
 
-/// En film som läses fortare än den går att göra om, eller än någon tar emot.
+/// A film that is read faster than it can be transcoded, or than anyone receives.
 struct Counted(std::io::Cursor<Vec<u8>>, Arc<AtomicU64>);
 
 impl std::io::Read for Counted {
@@ -433,14 +434,15 @@ fn minnet_vaxer_inte_och_avbrott_gar_fort() {
             std::thread::sleep(Duration::from_millis(2));
         }
         println!("{name}: {taken} MB läst, slut efter {:?}, {:.2} s klart", begun.elapsed(), job.status().seconds);
-        // En kö på 32 MB och det som är på väg.
+        // A queue of 32 MB and what is on its way.
         let waiting = taken as f64 - job.status().seconds / 10.0 * (data.len() >> 20) as f64;
         assert!(waiting < 60.0 && taken < 250, "{name}: {taken}");
         assert!(begun.elapsed() < Duration::from_millis(300), "{name}: {:?}", begun.elapsed());
     }
 }
 
-/// En sändning som är för tung: bilder hoppas över och det sägs, och det blir inte allt senare.
+/// A broadcast that is too heavy: pictures are skipped and it is reported, and it does not get later
+/// and later.
 #[test]
 fn direktsant_pa_en_langsam_dator() {
     const SECONDS: usize = 24;
@@ -468,14 +470,14 @@ fn direktsant_pa_en_langsam_dator() {
     job.stop();
     wait("direkt", &job, |_| false);
     gone.store(true, Ordering::Relaxed);
-    assert!(status.dropped > 0 && status.notes.iter().any(|n| n.2.contains("hinner inte")), "{status:?}");
+    assert!(status.dropped > 0 && status.notes.iter().any(|n| n.2.contains("can't convert")), "{status:?}");
     assert!(late.iter().all(|l| *l < 6.0), "{late:?}");
     clean("direkt", &to.0);
     let lag = lag(&to.0);
     println!("bild mot ljud {lag:.0?} ms");
 }
 
-/// Skadad indata får ge fel, men aldrig krascha eller hänga.
+/// Damaged input may give errors, but never crash or hang.
 #[test]
 fn trasigt_in() {
     let hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=25", "-c:a", "ac3", "-f", "matroska"];
@@ -500,8 +502,8 @@ fn trasigt_in() {
                     wait(name, &job, |_| false);
                     let status = job.finish();
                     println!("{name} {round}: {:?} {:.2} s, {:?}", status.phase, status.seconds, status.error);
-                    assert!(status.error.iter().all(|e| !e.contains("internt")), "{name}: {status:?}");
-                    // Är filens huvud skadat kan bildens spår vara borta, och då är bara ljudet kvar.
+                    assert!(status.error.iter().all(|e| !e.contains("internal")), "{name}: {status:?}");
+                    // If the file's header is damaged the video track may be gone, and then only the sound is left.
                     if status.phase == Phase::Done && status.seconds > 0.0 && lines(&to.0).iter().any(super::is_picture) {
                         clean(name, &to.0);
                     }
@@ -511,8 +513,8 @@ fn trasigt_in() {
     });
 }
 
-/// Bilden har ett format som vi inte har, eller vars namn är skadat i filen. Ljudet sparas, och
-/// det står varför bilden inte är med. Förut stod det inget.
+/// The video has a format that we do not have, or whose name is damaged in the file. The sound is
+/// saved, and it says why the video is not included. Before, it said nothing.
 #[test]
 fn bild_i_okant_format_star_i_loggen() {
     let ffv1 = blinking(3, "320x240", "25", "", &["-c:v", "ffv1", "-c:a", "aac", "-f", "matroska"]);
@@ -537,16 +539,16 @@ fn bild_i_okant_format_star_i_loggen() {
             let job = start_as(vec![whole(data)], Goal::File(to.0.clone()), Keys::default(), options).unwrap();
             wait(name, &job, |_| false);
             let status = job.finish();
-            let notes: Vec<&str> = status.notes.iter().map(|n| &n.2[..]).filter(|n| n.starts_with("bilden är inte med")).collect();
+            let notes: Vec<&str> = status.notes.iter().map(|n| &n.2[..]).filter(|n| n.starts_with("the picture is not included")).collect();
             println!("{name}, {end}: {:?} {:.2} s {:?}", status.phase, status.seconds, status.notes);
             assert!(status.phase == Phase::Done && status.seconds > 2.8, "{name}: {status:?}");
-            let wanted: Vec<String> = format.iter().map(|f| format!("bilden är inte med: {f} stöds inte")).collect();
+            let wanted: Vec<String> = format.iter().map(|f| format!("the picture is not included: {f} is not supported")).collect();
             assert_eq!(notes, wanted, "{name}");
         }
     }
 }
 
-/// Hela kedjan, från fil till MP4, i bilder i sekunden. BILD_MAPP är var källorna får ligga.
+/// The whole chain, from file to MP4, in pictures per second. BILD_MAPP is where the sources may be put.
 #[test]
 #[ignore = "mätning"]
 fn hur_fort_det_gar() {
@@ -609,8 +611,8 @@ fn omkodningens_fart() {
     }
 }
 
-/// Nyckelbilderna ska komma varannan sekund, men i 23,976 hamnar gränsen mitt emellan två
-/// bilder efter 22 sekunder. Där får det inte läggas in en bild till.
+/// The key frames must come every two seconds, but at 23.976 the boundary falls right between two
+/// pictures after 22 seconds. No extra picture may be inserted there.
 #[test]
 fn en_jamn_film_far_inga_extra_bilder() {
     for (rate, frames) in [("24000/1001", 24000.0 / 1001.0), ("30000/1001", 30000.0 / 1001.0)] {

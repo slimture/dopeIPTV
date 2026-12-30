@@ -1,7 +1,7 @@
-//! Visningen på egen tråd med Metal (`dope_show_metal`), utan fönster. Lagret är vårt eget slag av
-//! CAMetalLayer, som låter provet läsa ytorna och låtsas att fönstret är dolt.
+//! The display on its own thread with Metal (`dope_show_metal`), without a window. The layer is our own
+//! kind of CAMetalLayer, which lets the test read the surfaces and pretend that the window is hidden.
 #![cfg(target_os = "macos")]
-// Bara C-gränssnittet används, och utan det här länkas biblioteket inte in.
+// Only the C interface is used, and without this the library is not linked in.
 use dopeplayer as _;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -107,13 +107,13 @@ macro_rules! send {
 }
 
 fn class(name: &CStr) -> Raw {
-    // SAFETY: namnet slutar med en nolla.
+    // SAFETY: the name ends with a zero.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
-/// Skickar iväg det som tråden har ändrat i lager. I ett program gör körslingan det.
+/// Sends off what the thread has changed in layers. In a program the run loop does it.
 fn flush() {
-    // SAFETY: får alltid anropas.
+    // SAFETY: may always be called.
     unsafe { send!(class(c"CATransaction"), c"flush") };
 }
 
@@ -121,58 +121,59 @@ struct Pool(Raw);
 
 impl Pool {
     fn new() -> Self {
-        // SAFETY: får alltid anropas.
+        // SAFETY: may always be called.
         Self(unsafe { objc_autoreleasePoolPush() })
     }
 }
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        // SAFETY: samma tråd, och den senast öppnade.
+        // SAFETY: the same thread, and the one opened last.
         unsafe { objc_autoreleasePoolPop(self.0) };
     }
 }
 
-/// Vad `nextDrawable` gör.
+/// What `nextDrawable` does.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Way {
-    /// En yta från ett nytt lager varje gång, så att det inte spelar någon roll om systemet tar
-    /// emot dem fast inget fönster finns.
+    /// A surface from a new layer every time, so that it does not matter whether the system accepts them
+    /// although there is no window.
     Fresh,
-    /// Systemets egen.
+    /// The system's own.
     Own,
-    /// Som ett dolt fönster när det är som värst: väntar alltid hela sekunden och ger inget.
+    /// Like a hidden window at its worst: always waits the whole second and gives nothing.
     Hidden,
-    /// Som `Hidden`, men svarar när det syns igen. Så borde systemet göra när en yta blir ledig.
+    /// Like `Hidden`, but answers when it is visible again. That is what the system should do when a
+    /// surface becomes free.
     Until,
 }
 
 struct Look {
     way: Way,
-    /// Så många gånger har spelaren frågat, och hur länge det tog som mest.
+    /// How many times the player has asked, and how long it took at most.
     asked: usize,
     longest: Duration,
-    /// De senaste ytorna och deras lager, med den nyaste sist.
+    /// The latest surfaces and their layers, with the newest last.
     kept: Vec<[usize; 2]>,
 }
 
 static LAYERS: Mutex<Option<HashMap<usize, Look>>> = Mutex::new(None);
 
-/// Lagren som finns i minnet, och om de har försvunnit därifrån.
+/// The layers that are in memory, and whether they have disappeared from there.
 static ALIVE: Mutex<Vec<(usize, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 
 fn alive() -> MutexGuard<'static, Vec<(usize, Arc<AtomicBool>)>> {
     ALIVE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Lagret försvinner ur minnet, för att ingen har kvar någon andel.
+/// The layer disappears from memory, because no one still holds a reference.
 unsafe extern "C" fn dealloc(this: Raw, name: Raw) -> Raw {
     let mut all = alive();
     if let Some(at) = all.iter().position(|a| a.0 == this as usize) {
         all.swap_remove(at).1.store(true, Relaxed);
     }
     drop(all);
-    // SAFETY: systemets egen, som ska köras sist.
+    // SAFETY: the system's own, which is to run last.
     unsafe { class_getMethodImplementation(class(c"CAMetalLayer"), name).map_or(null_mut(), |own| own(this, name)) }
 }
 
@@ -192,7 +193,7 @@ unsafe extern "C" fn next(this: Raw, name: Raw) -> Raw {
         std::thread::sleep(Duration::from_millis(1));
         way = ask();
     }
-    // SAFETY: typerna är metodernas.
+    // SAFETY: the types are those of the methods.
     unsafe {
         let (mut from, mut given) = (null_mut(), null_mut());
         match way {
@@ -216,7 +217,7 @@ unsafe extern "C" fn next(this: Raw, name: Raw) -> Raw {
             if !given.is_null() || !from.is_null() {
                 l.kept.push([given as usize, from as usize]);
             }
-            // Ett eget lager har bara tre ytor, och de ska gå tillbaka.
+            // A layer of its own has only three surfaces, and they must go back.
             let most = if way == Way::Own { 0 } else { 6 };
             let cut = l.kept.len().saturating_sub(most);
             l.kept.drain(..cut).collect::<Vec<_>>()
@@ -228,18 +229,18 @@ unsafe extern "C" fn next(this: Raw, name: Raw) -> Raw {
 
 fn release(old: Vec<[usize; 2]>) {
     for raw in old.into_iter().flatten().filter(|&raw| raw != 0) {
-        // SAFETY: vår andel, som släpps en gång.
+        // SAFETY: our reference, which is released once.
         unsafe { send!(raw as Raw, c"release") };
     }
 }
 
-/// Lagret, och om det har försvunnit ur minnet.
+/// The layer, and whether it has disappeared from memory.
 struct Layer(Raw, Arc<AtomicBool>);
 
 impl Layer {
     fn new(way: Way) -> Self {
         static MADE: Once = Once::new();
-        // SAFETY: klassen görs en gång, och metoden har den typ som sägs.
+        // SAFETY: the class is made once, and the method has the type stated.
         unsafe {
             MADE.call_once(|| {
                 let own = objc_allocateClassPair(class(c"CAMetalLayer"), c"DopeProvLager".as_ptr(), 0);
@@ -264,11 +265,12 @@ impl Layer {
     }
 
     fn owners(&self) -> usize {
-        // SAFETY: lagret lever.
+        // SAFETY: the layer is alive.
         unsafe { send!(usize; self.0, c"retainCount") }
     }
 
-    /// Släpper vår andel, och säger om lagret då försvinner. Det gör det bara om ingen annan har det.
+    /// Releases our reference, and says whether the layer then disappears. It does so only if no one else
+    /// has it.
     fn vanishes(self) -> bool {
         let gone = self.1.clone();
         let before = self.owners();
@@ -282,12 +284,13 @@ impl Layer {
         gone.load(Relaxed)
     }
 
-    /// Den senaste ytan, uppifrån och med fyra byte per punkt: blått, grönt, rött och täckning.
+    /// The latest surface, from the top and with four bytes per pixel: blue, green, red and coverage.
     fn read(&self) -> (usize, usize, Vec<u8>) {
         let _pool = Pool::new();
         let drawable = look(self.0 as usize, |l| l.kept.last().map(|k| k[0] as Raw)).flatten().filter(|d| !d.is_null()).expect("ingen yta");
-        std::thread::sleep(Duration::from_millis(20)); // Kortet kan rita i den än.
-        // SAFETY: typerna är metodernas. Ytan hålls kvar av `kept`, för inget ritas nu.
+        std::thread::sleep(Duration::from_millis(20)); // The GPU may still be drawing in it.
+        // SAFETY: the types are those of the methods. The surface is held by `kept`, because nothing is drawn
+        // now.
         unsafe {
             let texture = send!(drawable, c"texture");
             let [w, h] = [send!(usize; texture, c"width"), send!(usize; texture, c"height")];
@@ -311,7 +314,7 @@ impl Layer {
         }
     }
 
-    /// Färgen i mitten: rött, grönt och blått.
+    /// The color in the middle: red, green and blue.
     fn middle(&self) -> [u8; 3] {
         let (w, h, all) = self.read();
         let at = (h / 2 * w + w / 2) * 4;
@@ -330,7 +333,7 @@ impl Drop for Layer {
 
 fn start(layer: &Layer, w: i32, h: i32) -> Raw {
     let mut error = [0; 300];
-    // SAFETY: lagret lever, och texten ryms.
+    // SAFETY: the layer is alive, and the text fits.
     unsafe {
         let show = dope_show_metal(layer.0, error.as_mut_ptr(), error.len());
         assert!(!show.is_null(), "{}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
@@ -341,28 +344,28 @@ fn start(layer: &Layer, w: i32, h: i32) -> Raw {
 
 fn numbers(show: Raw) -> Numbers {
     let mut out = Numbers::default();
-    // SAFETY: `out` är så stor som det sägs.
+    // SAFETY: `out` is as large as stated.
     unsafe { dope_show_get(show, &mut out, size_of::<Numbers>()) };
     out
 }
 
-/// Väntar, och ber om nya bilder under tiden: utan fönster är det inte säkert att systemet
-/// säger att ytorna har synts.
+/// Waits, and asks for new pictures meanwhile: without a window it is not certain that the system says
+/// that the surfaces have been shown.
 fn wait(what: &str, show: Raw, done: impl Fn() -> bool) {
     let end = Instant::now() + Duration::from_secs(20);
     while !done() {
         assert!(Instant::now() < end, "{what}: {:?}", numbers(show));
-        // SAFETY: visningen lever.
+        // SAFETY: the display is alive.
         unsafe { dope_show_redraw(show) };
         std::thread::sleep(Duration::from_millis(15));
     }
 }
 
-/// Bilden som visas när inget ändras mer.
+/// The picture that is shown when nothing changes any more.
 fn still(show: Raw, layer: &Layer) -> (usize, usize, Vec<u8>) {
     let from = numbers(show).drawn;
     wait("en bild till", show, || numbers(show).drawn > from + 2);
-    // SAFETY: visningen lever.
+    // SAFETY: the display is alive.
     unsafe {
         assert_eq!(dope_show_pause(show, 5000), 1);
         let read = layer.read();
@@ -372,7 +375,7 @@ fn still(show: Raw, layer: &Layer) -> (usize, usize, Vec<u8>) {
 }
 
 fn colour(show: Raw, layer: &Layer) -> [u8; 3] {
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe {
         if layer.asked() == 0 || numbers(show).drawn == 0 {
             return [1; 3];
@@ -400,7 +403,7 @@ fn film(color: &str, seconds: u32) -> (Temp, CString) {
     (film, address)
 }
 
-/// En film där alla bilder är exakt lika, med allt möjligt i.
+/// A film where all pictures are exactly alike, with all sorts of things in it.
 fn even(name: &str, codec: &str, format: &str, more: &[&str]) -> (Temp, CString) {
     let still = format!("testsrc2=s=1280x718:r=1:d=1,format={format},loop=400:1,fps=50");
     let own = if codec == "libx264" { ["-qp", "12"] } else { ["-pix_fmt", format] };
@@ -412,24 +415,24 @@ fn even(name: &str, codec: &str, format: &str, more: &[&str]) -> (Temp, CString)
 
 fn shown(player: Raw) -> u64 {
     let mut state = State::default();
-    // SAFETY: som i huvudfilen.
+    // SAFETY: as in the header file.
     unsafe { dope_get_state(player, &mut state) };
     state.counts[0]
 }
 
-/// En skylt med egna färger i varje punkt, halvt genomskinlig.
+/// A sign with its own colors in each pixel, half transparent.
 fn sign(player: Raw, id: i32, [x, y]: [i32; 2], [w, h]: [i32; 2]) {
     let pixels: Vec<u8> = (0..w * h).flat_map(|n| [(n % w * 5 % 180) as u8, (n / w * 7 % 180) as u8, (id * 40) as u8, 180 + (n % 70) as u8]).collect();
-    // SAFETY: raderna ligger tätt.
+    // SAFETY: the rows lie close together.
     assert_eq!(unsafe { dope_overlay(player, id, x, y, w, h, w * 4, pixels.as_ptr()) }, 0);
 }
 
-/// Text hela filmen, och skyltar som också sticker ut.
+/// Text during the whole film, and signs that also stick out.
 fn decorate(player: Raw, words: &CStr) {
     sign(player, 1, [30, 20], [200, 60]);
     sign(player, 2, [-20, 300], [120, 90]);
     sign(player, 3, [560, 380], [400, 300]);
-    // SAFETY: som i huvudfilen.
+    // SAFETY: as in the header file.
     unsafe {
         let id = dope_add_text(player, words.as_ptr(), null(), null());
         assert!(id > 0 && dope_choose(player, 2, id) == 0);
@@ -452,7 +455,7 @@ fn far(a: &[u8], b: &[u8]) -> (u8, usize) {
 fn det_som_inte_gar_sager_varfor() {
     let _pool = Pool::new();
     let mut error = [0; 300];
-    // SAFETY: objekten lever, och texten ryms.
+    // SAFETY: the objects are alive, and the text fits.
     unsafe {
         let other = send!(send!(class(c"CALayer"), c"alloc"), c"init");
         for layer in [null_mut(), other] {
@@ -462,7 +465,7 @@ fn det_som_inte_gar_sager_varfor() {
             println!("{}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
         }
         assert!(dope_show_metal(other, null_mut(), 0).is_null());
-        // Fel sorts lager ändrar inget.
+        // The wrong kind of layer changes nothing.
         let layer = Layer::new(Way::Fresh);
         let show = start(&layer, 64, 36);
         assert_eq!(dope_show_window(show, other as u64, 1000), 0);
@@ -473,7 +476,7 @@ fn det_som_inte_gar_sager_varfor() {
     }
 }
 
-/// Varje väg för bilden, mot det som `dope_metal_draw` ritar av samma bild.
+/// Each path for the picture, against what `dope_metal_draw` draws of the same picture.
 #[test]
 fn bilden_ar_den_som_metalritaren_ger() {
     let _pool = Pool::new();
@@ -484,7 +487,7 @@ fn bilden_ar_den_som_metalritaren_ger() {
         ("hevc10", even("hevc10", "libx265", "yuv420p10le", &["-x265-params", "keyint=1:qp=12"])),
         ("pq", even("pq", "libx265", "yuv420p10le", &pq)),
     ];
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let mut error = [0; 300];
         let metal = dope_metal_new(null_mut(), error.as_mut_ptr(), error.len());
@@ -494,7 +497,8 @@ fn bilden_ar_den_som_metalritaren_ger() {
             for card in [c"no", c"auto", c"direct"] {
                 let (layer, other) = (Layer::new(Way::Fresh), Layer::new(Way::Fresh));
                 let show = start(&layer, 700, 500);
-                // Huvudtråden kör ingen kö här, så lagret ställs aldrig om. Då ska bilden bli som utan HDR.
+                // The main thread runs no queue here, so the layer is never reconfigured. Then the picture must be as
+                // without HDR.
                 dope_show_hdr(show, 1);
                 let player = dope_new(c"finnsinte".as_ptr());
                 assert_eq!(dope_set(player, c"hwdec".as_ptr(), card.as_ptr()), 0);
@@ -511,7 +515,7 @@ fn bilden_ar_den_som_metalritaren_ger() {
                 let bright = seen.iter().map(|&v| u64::from(v)).sum::<u64>() / seen.len() as u64;
                 println!("{name} {card:?}: störst skillnad {most}, {count} av {}, medel {bright}", seen.len());
                 assert!(most == 0 && bright > 60, "{name} {card:?}");
-                // Kretsens bild mot programvarans.
+                // The chip's picture against the software's.
                 if let Some(before) = &before {
                     let (most, count) = far(&seen, before);
                     println!("{name} {card:?} mot programvaran: {most}, {count}");
@@ -526,11 +530,11 @@ fn bilden_ar_den_som_metalritaren_ger() {
     }
 }
 
-/// Bild, text, skyltar och svart hamnar på samma punkter som med OpenGL, var för sig.
+/// Picture, text, signs and black end up on the same pixels as with OpenGL, each separately.
 ///
-/// Åtta bitar som förminskas skiljer sig, för OpenGL använder färdiga mellanstorlekar. Där jämförs Metal
-/// med samma film i tio bitar, som OpenGL ritar högst ett steg från det uträknade medelvärdet.
-/// Det är uppmätt i `atta_bitar_forminskas_mindre_noga_an_tio` i `tests/gl.rs`.
+/// Eight bits scaled down differ, because OpenGL uses ready-made intermediate sizes. There Metal is
+/// compared with the same film in ten bits, which OpenGL draws at most one step from the calculated
+/// average. That is measured in `atta_bitar_forminskas_mindre_noga_an_tio` in `tests/gl.rs`.
 #[test]
 fn allt_ligger_som_i_opengl() {
     let _pool = Pool::new();
@@ -541,7 +545,7 @@ fn allt_ligger_som_i_opengl() {
     let second = CString::new(ten.0.clone()).unwrap();
     const FULL: [i32; 2] = [1280, 718];
     const SMALL: [i32; 2] = [700, 500];
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let wanted = [5u32, 8, 24, 99, 0x4100, 0];
         let format = send!(send!(class(c"NSOpenGLPixelFormat"), c"alloc"), c"initWithAttributes:", wanted.as_ptr() => *const u32);
@@ -567,7 +571,7 @@ fn allt_ligger_som_i_opengl() {
         let new = start(&layer, SMALL[0], SMALL[1]);
 
         let opengl = |player: Raw, [w, h]: [i32; 2]| {
-            // Utan `turned` ligger första raden först i minnet.
+            // Without `turned` the first row is first in memory.
             dope_show_size(old, framebuffer, w, h, 0);
             dope_show_player(old, player);
             let from = numbers(old).drawn;
@@ -582,7 +586,7 @@ fn allt_ligger_som_i_opengl() {
             CGLUnlockContext(cgl);
             dope_show_resume(old);
             dope_show_player(old, null_mut());
-            // Rött och blått ligger tvärtom.
+            // Red and blue are the other way around.
             out.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
             out
         };
@@ -602,7 +606,7 @@ fn allt_ligger_som_i_opengl() {
             player
         };
         let lit = |all: &[u8]| all.as_chunks::<4>().0.iter().filter(|p| p[..3] != [0; 3]).count();
-        // Alla delar mäts innan något fäller provet.
+        // All parts are measured before anything fails the test.
         let mut wrong = Vec::new();
         let mut same = |what: &str, seen: &[u8], right: &[u8], least: usize| {
             let ((most, count), lit) = (far(seen, right), lit(seen));
@@ -633,7 +637,7 @@ fn allt_ligger_som_i_opengl() {
         println!("åtta bitar förminskad: Metal mot OpenGL {a}, {b} byte, och OpenGL mot sina egna tio bitar {c}, {d} byte");
         dope_free(player);
 
-        // Med tio bitar är filmen lika, och det som skiljer är då texten eller skyltarna.
+        // With ten bits the film is the same, and what differs is then the text or the signs.
         let player = open(&second);
         let id = dope_add_text(player, words.as_ptr(), null(), null());
         assert!(id > 0 && dope_choose(player, 2, id) == 0);
@@ -667,7 +671,7 @@ fn byter_pausar_och_andrar_storlek() {
     let _pool = Pool::new();
     let ((_one, first), (_two, second)) = (film("red", 20), film("blue", 20));
     let (layer, other) = (Layer::new(Way::Fresh), Layer::new(Way::Fresh));
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let begun = Instant::now();
         let show = start(&layer, 64, 36);
@@ -678,9 +682,9 @@ fn byter_pausar_och_andrar_storlek() {
         dope_show_player(show, one);
         wait("den röda filmen", show, || red(colour(show, &layer)));
 
-        // Under en paus ritas inget.
+        // During a pause nothing is drawn.
         assert_eq!((dope_show_pause(show, 5000), dope_show_pause(show, 5000)), (1, 1));
-        // En yta kan redan vara på väg i sin egen tråd när pausen börjar. Den ritas inte.
+        // A surface may already be on its way in its own thread when the pause starts. It is not drawn.
         std::thread::sleep(Duration::from_millis(100));
         let (asked, drawn) = (layer.asked(), numbers(show).drawn);
         dope_show_size(show, 0, 128, 72, 0);
@@ -702,7 +706,7 @@ fn byter_pausar_och_andrar_storlek() {
         dope_show_black(show, 0);
         wait("bilden igen", show, || blue(colour(show, &layer)));
 
-        // Ett annat lager, och storleken följer med dit.
+        // Another layer, and the size goes along to it.
         assert_eq!(dope_show_window(show, other.0 as u64, 5000), 1);
         let asked = layer.asked();
         wait("det nya lagret", show, || blue(colour(show, &other)));
@@ -717,7 +721,7 @@ fn byter_pausar_och_andrar_storlek() {
         assert_eq!(dope_show_window(show, layer.0 as u64, 5000), 1);
         wait("ett tredje", show, || blue(colour(show, &layer)));
 
-        // En stor yta och en liten, många gånger medan filmen går.
+        // A large surface and a small one, many times while the film runs.
         for n in 0..200 {
             dope_show_size(show, 0, 200 + n * 5 % 700, 100 + n * 3 % 400, 0);
             std::thread::sleep(Duration::from_millis(3));
@@ -731,7 +735,7 @@ fn byter_pausar_och_andrar_storlek() {
     }
 }
 
-/// Ger lagret inga ytor får inget anrop vänta på det, och visningen lever vidare.
+/// If the layer gives no surfaces no call may wait for it, and the display lives on.
 #[test]
 fn ett_dolt_lager_laser_inget() {
     let _pool = Pool::new();
@@ -743,7 +747,7 @@ fn ett_dolt_lager_laser_inget() {
         println!("MÄTT dolt, {what}: {:.0} ms", begun.elapsed().as_secs_f64() * 1e3);
         assert!(begun.elapsed() < Duration::from_millis(250), "{what}: {:?}", begun.elapsed());
     };
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let show = start(&layer, 64, 36);
         let [one, two] = [(); 2].map(|_| dope_new(c"finnsinte".as_ptr()));
@@ -754,14 +758,14 @@ fn ett_dolt_lager_laser_inget() {
         std::thread::sleep(Duration::from_secs(7));
         let now = numbers(show);
         println!("dolt i 7 s: {} frågor, {now:?}", layer.asked());
-        // Ett dolt fönster är inget fel, och spelaren går vidare.
+        // A hidden window is no error, and the player goes on.
         assert!(now.running == 1 && now.drawn == 0 && layer.asked() <= 8 && shown(one) > 100);
         quick("svart", &|| dope_show_black(show, 0));
         quick("storlek", &|| dope_show_size(show, 0, 80, 40, 0));
         quick("byte av spelare", &|| dope_show_player(show, two));
         quick("paus", &|| if dope_show_pause(show, 1000) == 1 { dope_show_resume(show) });
-        // Fönstret syns igen, med och utan att programmet ber om en bild. En fråga som hänger hela
-        // sin sekund får kosta den, men inget mer.
+        // The window is visible again, with and without the program asking for a picture. A request that hangs
+        // its whole second may cost that, but nothing more.
         for (way, most) in [(Way::Hidden, 1500), (Way::Until, 250)] {
             for asks in [true, false] {
                 layer.set(way);
@@ -779,7 +783,7 @@ fn ett_dolt_lager_laser_inget() {
                 }
                 let time = begun.elapsed();
                 println!("MÄTT syns igen, {way:?}, bad om det {asks}: {:.0} ms", time.as_secs_f64() * 1e3);
-                // Utan att någon ber om det får också pausen mellan frågorna plats.
+                // Without anyone asking for it the pause between the requests must fit too.
                 assert!(time < Duration::from_millis(most + if asks { 0 } else { 250 }), "{way:?} {asks}: {time:?}");
             }
         }
@@ -787,7 +791,7 @@ fn ett_dolt_lager_laser_inget() {
         layer.set(Way::Hidden);
         dope_show_redraw(show);
         std::thread::sleep(Duration::from_millis(100));
-        // Ett nytt lager får inte heller vänta på det dolda.
+        // A new layer must not wait for the hidden one either.
         let other = Layer::new(Way::Fresh);
         quick("byte av lager", &|| assert_eq!(dope_show_window(show, other.0 as u64, 2000), 1));
         let begun = Instant::now();
@@ -805,13 +809,13 @@ fn ett_dolt_lager_laser_inget() {
     }
 }
 
-/// Vad systemet gör med ett lager som inte sitter någonstans: mäts, och får inte låsa.
+/// What the system does with a layer that is not attached anywhere: measured, and must not lock up.
 #[test]
 fn ett_lager_utan_fonster() {
     let _pool = Pool::new();
     let (_film, address) = film("red", 30);
     let layer = Layer::new(Way::Own);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let show = start(&layer, 640, 360);
         let player = dope_new(c"finnsinte".as_ptr());
@@ -830,12 +834,12 @@ fn ett_lager_utan_fonster() {
     }
 }
 
-/// Nio visningar på en gång, som byter lager, storlek och paus medan de går.
+/// Nine displays at once, which change layer, size and pause while they run.
 #[test]
 fn nio_samtidigt() {
     let _pool = Pool::new();
     let films = [film("red", 30), film("blue", 30)];
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let begun = Instant::now();
         let all: Vec<_> = (0..9).map(|n| {
@@ -886,22 +890,22 @@ fn nio_samtidigt() {
     }
 }
 
-/// Programmets minne i MB, som Aktivitetskontroll räknar det.
+/// The program's memory in MB, as Activity Monitor counts it.
 fn footprint() -> f64 {
     let mut out = [0u64; 12];
-    // SAFETY: rusage_info_v0 är 96 byte, och plats nio är ri_phys_footprint.
+    // SAFETY: rusage_info_v0 is 96 bytes, and place nine is ri_phys_footprint.
     assert_eq!(unsafe { proc_pid_rusage(std::process::id() as i32, 0, out.as_mut_ptr()) }, 0);
     out[9] as f64 / 1e6
 }
 
-/// `vanishes` ska se en andel som någon har glömt, annars bevisar de andra proven inget.
+/// `vanishes` must see a reference that someone has forgotten, otherwise the other tests prove nothing.
 #[test]
 fn en_glomd_andel_marks() {
     let _pool = Pool::new();
     let layer = Layer::new(Way::Fresh);
     let raw = layer.0;
     let gone = layer.1.clone();
-    // SAFETY: vår egen extra andel, som släpps en gång.
+    // SAFETY: our own extra reference, which is released once.
     unsafe {
         send!(raw, c"retain");
         assert!(!layer.vanishes(), "den glömda andelen syntes inte");
@@ -919,7 +923,7 @@ fn manga_varv_lamnar_inget_kvar() {
     for round in 0..60 {
         let _pool = Pool::new();
         let other = Layer::new(Way::Fresh);
-        // SAFETY: enligt huvudfilen, och allt släpps varje varv.
+        // SAFETY: according to the header file, and everything is released every round.
         unsafe {
             let show = start(&layer, 1280, 720);
             let player = dope_new(c"finnsinte".as_ptr());

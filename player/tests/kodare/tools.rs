@@ -1,5 +1,5 @@
-//! Källor att koda, och de två facit som finns för en färdig ström: vår egen
-//! avkodare och FFmpeg.
+//! Sources to encode, and the two references there are for a finished stream: our own
+//! decoder and FFmpeg.
 use dopeplayer::demux::Packet;
 use dopeplayer::video::h264::encode::{Coded, Encoder, Settings};
 use dopeplayer::video::h264::Decoder;
@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 pub type Planes = [Vec<u8>; 3];
 
-/// Kör ett program med det här på stdin, och ger det som kom på stdout.
+/// Runs a program with this on stdin, and returns what came on stdout.
 pub fn run(program: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     let mut child = Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -23,7 +23,7 @@ pub fn run(program: &str, args: &[&str], input: &[u8]) -> Vec<u8> {
     output.stdout
 }
 
-/// Bilder i ett format, ur rena punkter i 4:2:0.
+/// Pictures in a format, from raw pixels in 4:2:0.
 pub fn pictures(format: VideoFormat, raw: &[u8]) -> Vec<Picture> {
     let (w, h) = (format.width, format.height);
     let size = w * h + 2 * (w.div_ceil(2) * h.div_ceil(2));
@@ -50,7 +50,7 @@ pub fn pictures(format: VideoFormat, raw: &[u8]) -> Vec<Picture> {
         .collect()
 }
 
-/// Bilder från en av FFmpegs egna källor.
+/// Pictures from one of FFmpeg's own sources.
 pub fn source(filter: &str, (width, height): (usize, usize), rate: u32, count: usize) -> Vec<Picture> {
     let graph = format!("{filter}=size={width}x{height}:rate={rate}");
     let count = count.to_string();
@@ -58,8 +58,8 @@ pub fn source(filter: &str, (width, height): (usize, usize), rate: u32, count: u
     pictures(VideoFormat { width, height, rate: (rate, 1), ..VideoFormat::default() }, &raw)
 }
 
-/// Kodar allt. Med paketen kommer bilderna så som kodaren säger att de blev, i
-/// den ordning de visas.
+/// Encodes everything. With the packets come the pictures as the encoder says they turned out, in
+/// the order they are shown.
 pub fn encode(settings: &Settings, pictures: &[Picture]) -> (Vec<Coded>, Vec<Planes>) {
     let mut encoder = Encoder::new(settings.clone());
     encoder.keep();
@@ -76,7 +76,7 @@ pub fn encode(settings: &Settings, pictures: &[Picture]) -> (Vec<Coded>, Vec<Pla
     }
     encoder.finish();
     take(&mut encoder);
-    // Tiden kan börja om, men aldrig inne i en följd av B-bilder.
+    // The time can start over, but never inside a run of B pictures.
     let mut order: Vec<(i64, Planes)> = Vec::new();
     for one in seen {
         let swap = order.last().is_some_and(|last| one.0 < last.0 && last.0 - one.0 < 20_000);
@@ -86,7 +86,7 @@ pub fn encode(settings: &Settings, pictures: &[Picture]) -> (Vec<Coded>, Vec<Pla
     (coded, order.into_iter().map(|o| o.1).collect())
 }
 
-/// Hela strömmen, med startkoder.
+/// The whole stream, with start codes.
 pub fn stream(coded: &[Coded]) -> Vec<u8> {
     coded.iter().flat_map(Coded::annexb).collect()
 }
@@ -95,7 +95,7 @@ fn join(planes: &[Planes]) -> Vec<u8> {
     planes.iter().flatten().flatten().copied().collect()
 }
 
-/// Båda avkodarna ska få fram exakt det kodaren säger, utan en enda anmärkning.
+/// Both decoders must get exactly what the encoder says, without a single complaint.
 pub fn check(coded: &[Coded], seen: &[Planes], what: &str) {
     let right = join(seen);
     assert!(coded.iter().all(|c| c.dts <= c.pts), "{what}: avkodas för sent");
@@ -129,7 +129,7 @@ fn same(got: &[u8], right: &[u8], seen: &[Planes], what: &str) {
     panic!("{what}: {} byte i stället för {}, skiljer sig i bild {} vid byte {} (luma {rows})", got.len(), right.len(), at / size, at % size);
 }
 
-/// Felet i ett plan, i dB.
+/// The error in a plane, in dB.
 pub fn psnr(pictures: &[Picture], seen: &[Planes], plane: usize) -> f64 {
     let (mut sum, mut count) = (0u64, 0u64);
     for (picture, seen) in pictures.iter().zip(seen) {
@@ -144,8 +144,8 @@ pub fn psnr(pictures: &[Picture], seen: &[Planes], plane: usize) -> f64 {
     10.0 * (255.0 * 255.0 * count as f64 / (sum as f64).max(1.0)).log10()
 }
 
-/// Det minsta som finns i mottagarens buffert, i bitar, när strömmen kommer
-/// med `most` bitar per sekund. Den börjar till nio tiondelar full.
+/// The least there is in the receiver's buffer, in bits, when the stream comes
+/// at `most` bits per second. It starts nine tenths full.
 pub fn least(coded: &[Coded], most: u32, buffer: u32) -> f64 {
     let (mut fill, mut least) = (0.9 * f64::from(buffer), f64::MAX);
     for one in coded {

@@ -1,4 +1,5 @@
-//! Inspelningen när ljudet eller bilden byter form mitt i: allt ska höras och synas, i takt.
+//! The recording when the sound or the picture changes form midway: everything must be heard and seen,
+//! in sync.
 use super::hls::{Files, pieces};
 use super::mp4::whole;
 use super::nat::{net, server::{Server, respond}};
@@ -15,8 +16,8 @@ const ENG: &[&str] = &["-metadata:s:a:0", "language=eng"];
 const H264: &[&str] = &["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"];
 const HEVC: &[&str] = &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=none:pools=2:frame-threads=1:open-gop=0", "-c:a", "aac"];
 
-/// Fyra sekunder i taget, som en enda sändning: klockan och räknarna går vidare, men
-/// tabellen säger något nytt.
+/// Four seconds at a time, as one single broadcast: the clock and the counters go on, but the table
+/// says something new.
 fn sent(parts: &[&[&[&str]]]) -> Vec<u8> {
     let mut out = Vec::new();
     for (n, args) in parts.iter().enumerate() {
@@ -27,7 +28,7 @@ fn sent(parts: &[&[&[&str]]]) -> Vec<u8> {
     out
 }
 
-/// Låter räknarna gå vidare, som om det var en enda sändning.
+/// Lets the counters go on, as if it were one single broadcast.
 pub fn count(data: &mut [u8]) {
     let mut counters = HashMap::new();
     for p in data.chunks_mut(188) {
@@ -55,7 +56,7 @@ fn saved(name: &str, data: &[u8], end: &str, options: Options) -> (Vec<u8>, Stat
     (file.read(), status)
 }
 
-/// Samma sak till den som tar emot löpande, som en Chromecast.
+/// The same thing to someone who receives continuously, like a Chromecast.
 fn flowing(name: &str, data: &[u8], options: Options) -> (Vec<u8>, Status) {
     let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let to = out.clone();
@@ -68,17 +69,18 @@ fn flowing(name: &str, data: &[u8], options: Options) -> (Vec<u8>, Status) {
     (data, status)
 }
 
-/// Ett pip och en blinkning i sekunden, från början till slut och i takt.
+/// One beep and one flash per second, from start to end and in sync.
 fn plays(name: &str, data: &[u8], seconds: usize) {
     let seen = watch(whole(data), 1.0, |_, _| {});
     println!("{name}: {} blinkningar, {} pip, {:.1} s", seen.flashes.len(), seen.beeps.len(), seen.length.as_secs_f64());
-    // Pipet på skarven mellan två delar är kodat i två filer, och börjar 30 ms för tidigt i dem.
+    // The beep at the splice between two parts is encoded in two files, and starts 30 ms too early in
+    // them.
     check(name, &seen, seconds, 35.0);
     assert_eq!((seen.beeps.len(), seen.stats.dropped, seen.stats.stalls), (seconds, 0, 0), "{name}");
     assert!((seen.length.as_secs_f64() - seconds as f64).abs() < 0.6, "{name}: {:?}", seen.length);
 }
 
-/// Pipen i det första ljudspåret, så som ffmpeg hör dem.
+/// The beeps in the first audio track, as ffmpeg hears them.
 fn beeps(name: &str, data: &[u8]) -> usize {
     let file = Temp::with(&format!("byten-{}", name.replace([' ', ':', '.'], "-")), data);
     let pcm = ffmpeg(&["-i", &file.0, "-map", "0:a:0", "-af", "aresample=async=1", "-ac", "1", "-ar", "48000", "-f", "f32le"], &[]);
@@ -95,9 +97,9 @@ fn beeps(name: &str, data: &[u8]) -> usize {
     count
 }
 
-/// Varje sort för sig: som den sändes, sparad i TS, i MP4 och löpande till en mottagare.
-/// `first` är hur många pip som ryms i spåret i MKV, när det som följer varken kan ligga där
-/// eller göras om till något som kan det. Då ska det synas.
+/// Each kind separately: as it was sent, saved in TS, in MP4 and continuously to a receiver. `first` is
+/// how many beeps fit in the track in MKV, when what follows can neither lie there nor be made into
+/// something that can. Then that must be visible.
 fn sound(name: &str, data: &[u8], seconds: usize, first: Option<usize>) {
     let run = |kind: &str| {
         let name = &format!("{name} {kind}");
@@ -117,7 +119,7 @@ fn sound(name: &str, data: &[u8], seconds: usize, first: Option<usize>) {
                 let (made, status) = saved(name, data, end, Options::default());
                 assert!(status.omitted.is_empty() && (status.seconds - seconds as f64).abs() < 0.2, "{status:?}");
                 if first.is_some() && end == "mp4" {
-                    // Två format i ett spår klarar vår spelare, men inte alla.
+                    // Our player handles two formats in one track, but not all players do.
                     assert_eq!(status.notes.len(), 2, "{status:?}");
                 } else if end != "ts" {
                     assert_eq!(beeps(name, &made), seconds, "{name}");
@@ -133,10 +135,10 @@ fn sound(name: &str, data: &[u8], seconds: usize, first: Option<usize>) {
     assert!(failed.is_empty(), "{name}: {failed:?}");
 }
 
-/// Inspelningar från före rättelsen, och sändningar som gör så: ljudet byter nummer.
+/// Recordings from before the fix, and broadcasts that do this: the sound changes number.
 #[test]
 fn ljudet_byter_nummer() {
-    // Stort nog för att slutet ska läsas i förväg.
+    // Large enough for the end to be read ahead.
     let more: &[&str] = &["-muxrate", "2M"];
     let two: &[&str] = &["-streamid", "0:256", "-streamid", "1:258"];
     let all = [
@@ -171,8 +173,8 @@ fn ljudet_byter_kanaler() {
     sound("kanaler", &sent(&[&[AAC], &[AAC, &["-ac", "6"]], &[AAC]]), 12, None);
 }
 
-/// 5.1 kan vi inte göra i AAC, så efter det går stereo inte att lägga i ett spår med en enda
-/// beskrivning. Då ska det synas.
+/// 5.1 we cannot make in AAC, so after it stereo cannot be put in a track with a single description.
+/// Then that must be visible.
 #[test]
 fn ljudet_byter_fran_5_1() {
     let data = sent(&[&[AAC, &["-ac", "6"]], &[AAC]]);
@@ -181,7 +183,7 @@ fn ljudet_byter_fran_5_1() {
     plays("från 5.1 mp4", &made, 8);
     let all = [saved("från 5.1 mkv", &data, "mkv", Options::default()).1, flowing("från 5.1 löpande", &data, Options::default()).1];
     for status in all {
-        assert!(status.omitted.len() == 1 && status.omitted[0].starts_with("ljudet i AAC bytte takt eller antal kanaler"), "{status:?}");
+        assert!(status.omitted.len() == 1 && status.omitted[0].starts_with("the AAC sound changed rate or number of channels"), "{status:?}");
     }
 }
 
@@ -198,17 +200,17 @@ fn bilden_byter_kodek() {
             });
         }
     });
-    // Där det inte går syns det.
+    // Where it does not work that is visible.
     let (_, status) = saved("bild mkv", &data, "mkv", Options::default());
-    assert_eq!(status.omitted, ["bilden bytte till Hevc, som ligger i ett eget spår i MKV"]);
+    assert_eq!(status.omitted, ["the picture changed to Hevc, which is in a track of its own in MKV"]);
     let (_, status) = flowing("bild löpande", &data, Options::default());
-    assert!(status.omitted.iter().any(|o| o.starts_with("Hevc kom efter")), "{status:?}");
+    assert!(status.omitted.iter().any(|o| o.starts_with("Hevc arrived after")), "{status:?}");
 }
 
-/// En lista som går från bitar i TS till bitar i fMP4.
+/// A list that goes from segments in TS to segments in fMP4.
 fn turning(mark: &str) -> Server {
-    // Bitarna i TS börjar vid 2,88 sekunder. Utan besked fortsätter de i fMP4 där de slutar,
-    // och med det börjar klockan om.
+    // The segments in TS start at 2.88 seconds. Without notice they continue in fMP4 where they end, and
+    // with it the clock starts over.
     let offset = if mark.is_empty() { "7.48" } else { "0" };
     let (one, two) = (film(6, H264_KEYS), film(6, &[H264_KEYS, &["-output_ts_offset", offset]].concat()));
     let mut files = Files::new();
@@ -223,7 +225,7 @@ fn turning(mark: &str) -> Server {
     text += mark;
     let own = std::fs::read_to_string(&list).unwrap();
     own.lines().filter(|l| ["#EXT-X-MAP", "#EXTINF"].iter().any(|s| l.starts_with(s)) || !l.starts_with('#')).for_each(|l| text += &format!("{l}\n"));
-    // Med besked kan det också gå tillbaka.
+    // With notice it can also go back.
     text += &if mark.is_empty() { String::new() } else { format!("{mark}{first}") };
     text += "#EXT-X-ENDLIST\n";
     for file in std::fs::read_dir(&folder.0).unwrap().flatten() {

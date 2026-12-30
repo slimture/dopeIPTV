@@ -1,11 +1,11 @@
-//! CDEF, standardens 7.15. Tar bort ringningar kring kanter: varje block om
-//! 8x8 lumapunkter får en riktning, och punkterna jämnas ut längs den och,
-//! svagare, tvärs emot.
+//! CDEF, 7.15 of the standard. Removes ringing around edges: each block of
+//! 8x8 luma pixels gets a direction, and the pixels are smoothed along it and,
+//! more weakly, across it.
 //!
-//! Standarden kopierar först hela bilden och skriver sedan över de block som
-//! filtreras. Här filtreras bilden på plats: bara det som ska filtreras och
-//! punkterna närmast runt om hämtas, till ett litet fönster som ryms i den
-//! närmaste cachen.
+//! The standard first copies the whole picture and then overwrites the blocks that
+//! are filtered. Here the picture is filtered in place: only what is to be filtered and
+//! the pixels closest around it are fetched, into a small window that fits in the
+//! nearest cache.
 use super::consts::*;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use super::cpu;
@@ -21,37 +21,37 @@ mod neon;
 #[cfg(target_arch = "x86_64")]
 #[path = "cdef_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/cdef_sse.rs"));
 }
 
-/// Det 7.15 behöver veta om bilden.
+/// What 7.15 needs to know about the picture.
 pub struct CdefFrame<'a> {
-    /// Skips per ruta.
+    /// Skips per cell.
     pub mi: MiView<'a>,
-    /// cdef_idx för varje block om 64x64 lumapunkter:
-    /// `at(MiRow >> 4, MiCol >> 4)`. Allt utom 0 till 7 betyder av (-1).
+    /// cdef_idx for each block of 64x64 luma pixels:
+    /// `at(MiRow >> 4, MiCol >> 4)`. Everything except 0 to 7 means off (-1).
     pub cdef_idx: GridRef<'a, i8>,
     pub mi_rows: usize,
     pub mi_cols: usize,
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// NumPlanes: 1 eller 3.
+    /// NumPlanes: 1 or 3.
     pub num_planes: usize,
     pub bit_depth: u8,
-    /// CdefDamping, alltså cdef_damping_minus_3 + 3.
+    /// CdefDamping, that is cdef_damping_minus_3 + 3.
     pub cdef_damping: u8,
     pub cdef_y_pri_strength: [u8; 8],
-    /// Som i cdef_params, där 3 har blivit 4.
+    /// As in cdef_params, where 3 has become 4.
     pub cdef_y_sec_strength: [u8; 8],
     pub cdef_uv_pri_strength: [u8; 8],
     pub cdef_uv_sec_strength: [u8; 8],
 }
 
-/// Ett plans förminskning, och det av planet som finns: rutorna i bilden
-/// (is_inside_filter_region), dock aldrig mer än vyerna rymmer.
+/// A plane's subsampling, and what exists of the plane: the cells in the picture
+/// (is_inside_filter_region), but never more than the views hold.
 #[derive(Clone, Copy, Default)]
 struct Area {
     sub_x: usize,
@@ -60,7 +60,7 @@ struct Area {
     height: usize,
 }
 
-/// Planens ytor i `CdefFrame`, och hur många plan som finns: 1 eller 3.
+/// The planes' areas in `CdefFrame`, and how many planes there are: 1 or 3.
 fn areas<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &[PlaneMut<P>; 3]) -> ([Area; 3], usize) {
     let planes = if f.num_planes > 1 { 3 } else { 1 };
     let mut areas = [Area::default(); 3];
@@ -78,26 +78,26 @@ fn areas<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &[PlaneMut<P>; 3]
     (areas, planes)
 }
 
-/// Så långt utanför sig själv läser ett block.
+/// How far outside itself a block reads.
 const REACH: usize = 2;
-/// Sidan på ett block om 64x64 punkter med det som läses runt om, och
-/// radlängden i `Window`.
+/// The side of a block of 64x64 pixels with what is read around it, and
+/// the row length in `Window`.
 const WINDOW: usize = 64 + 2 * REACH;
 const WINDOW_STRIDE: usize = 72;
 
-/// Ett block om 64x64 lumapunkter så som det var före CDEF, i ett plan, med
-/// två punkter runt om där de finns i bilden.
+/// A block of 64x64 luma pixels as it was before CDEF, in one plane, with
+/// two pixels around it where they exist in the picture.
 struct Window<P> {
     data: Box<[P; WINDOW * WINDOW_STRIDE]>,
-    /// De två sista kolumnerna i blocket till vänster så som de var, om det
-    /// blocket är filtrerat. Annars står de kvar i bilden.
+    /// The last two columns of the block to the left as they were, if that
+    /// block is filtered. Otherwise they are still in the picture.
     left: Option<[[P; REACH]; WINDOW]>,
 }
 
-/// Det som följer med från en rad av block om 64x64 till nästa, och
-/// arbetsminnet. Ett per bild.
+/// What carries over from one row of 64x64 blocks to the next, and the
+/// working memory. One per picture.
 pub struct CdefLines<P> {
-    /// För varje plan de två raderna ovanför raden `row`, före CDEF.
+    /// For each plane the two rows above row `row`, before CDEF.
     above: [Vec<P>; 3],
     below: [Vec<P>; 3],
     row: usize,
@@ -112,7 +112,7 @@ impl<P: Pixel> CdefLines<P> {
     }
 }
 
-/// Lägger de två raderna ovanför raden `y` i `to`.
+/// Puts the two rows above row `y` in `to`.
 fn keep_above<P: Pixel>(src: &PlaneRef<P>, area: &Area, y: usize, to: &mut Vec<P>) {
     to.clear();
     if y >= REACH && y <= area.height {
@@ -122,7 +122,7 @@ fn keep_above<P: Pixel>(src: &PlaneRef<P>, area: &Area, y: usize, to: &mut Vec<P
     }
 }
 
-/// Kopierar en rad om högst `WINDOW` punkter utan anrop.
+/// Copies a row of at most `WINDOW` pixels without a call.
 #[inline(always)]
 fn copy_row<P: Pixel>(to: &mut [P], from: &[P]) {
     let (len, from) = (to.len(), &from[..to.len()]);
@@ -135,14 +135,14 @@ fn copy_row<P: Pixel>(to: &mut [P], from: &[P]) {
     for (to, from) in to.as_chunks_mut::<16>().0.iter_mut().zip(from.as_chunks::<16>().0) {
         *to = *from;
     }
-    // Det som blev över tas med en bit som går in över den förra.
+    // What was left over is taken with a piece that overlaps the previous one.
     copy_whole::<P, 16>(&mut to[len - 16..], &from[len - 16..]);
 }
 
 impl<P: Pixel> Window<P> {
-    /// Hämtar raderna `rows` (i planet) runt blocket med hörnet i (x, y), och
-    /// sparar det som blocket till höger behöver. `above` är de två raderna
-    /// ovanför `y`. Ger platsen i planet för fönstrets hörn och dess mått.
+    /// Fetches the rows `rows` (in the plane) around the block with its corner at (x, y), and
+    /// saves what the block to the right needs. `above` is the two rows
+    /// above `y`. Gives the position in the plane of the window's corner and its dimensions.
     fn load(&mut self, src: &PlaneRef<P>, area: &Area, above: &[P], (x, y): (usize, usize), (first, end): (usize, usize)) -> (usize, usize, usize, usize) {
         let (from_x, from_y) = (x.saturating_sub(REACH), y.saturating_sub(REACH));
         let next = x + (64 >> area.sub_x);
@@ -173,24 +173,24 @@ impl<P: Pixel> Window<P> {
     }
 }
 
-/// 7.15: CDEF för raden `fb_row` av block om 64x64 lumapunkter. Läser `src`,
-/// bilden efter kantfiltret, och skriver i `dst` de block som CDEF ändrar.
-/// Allt annat i `dst` lämnas som det är.
+/// 7.15: CDEF for row `fb_row` of blocks of 64x64 luma pixels. Reads `src`,
+/// the picture after the deblocking filter, and writes to `dst` the blocks that CDEF changes.
+/// Everything else in `dst` is left as it is.
 ///
-/// `src` och `dst` får vara samma minne, och är det i avkodaren: det som
-/// läses hämtas till ett litet fönster före varje block om 64x64. Raderna ska
-/// då tas uppifrån och ned med samma `lines`, som minns hur de två raderna
-/// ovanför såg ut.
+/// `src` and `dst` may be the same memory, and are in the decoder: what is
+/// read is fetched into a small window before each 64x64 block. The rows must
+/// then be taken from top to bottom with the same `lines`, which remembers what the two rows
+/// above looked like.
 ///
-/// Planen ska täcka alla rutor: `(MiCols * 4) >> sub_x` gånger
-/// `(MiRows * 4) >> sub_y` punkter. Det som ligger utanför rutorna rörs inte.
+/// The planes must cover all cells: `(MiCols * 4) >> sub_x` times
+/// `(MiRows * 4) >> sub_y` pixels. What is outside the cells is not touched.
 ///
-/// Läser två rader över och två under raderna som skrivs, i varje plan, där
-/// de finns i bilden. De ska vara färdiga från kantfiltret.
+/// Reads two rows above and two below the rows being written, in each plane, where
+/// they exist in the picture. They must be finished by the deblocking filter.
 pub fn cdef_row<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [PlaneMut<P>; 3], lines: &mut CdefLines<P>, fb_row: usize) {
     let (areas, planes) = areas(f, src, dst);
     let bits = u32::from(f.bit_depth.clamp(8, 16)) - 8;
-    // Rutor som har någon lumapunkt.
+    // Cells that have any luma pixel.
     let mi_rows = areas[0].height.div_ceil(MI_SIZE);
     let mi_cols = areas[0].width.div_ceil(MI_SIZE);
     if fb_row >= mi_rows.div_ceil(16) {
@@ -207,12 +207,12 @@ pub fn cdef_row<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [Plan
     }
 
     for fb_col in 0..mi_cols.div_ceil(16) {
-        // cdef_idx för blocket, eller inget där CDEF är av.
+        // cdef_idx for the block, or nothing where CDEF is off.
         let known = fb_row < f.cdef_idx.rows() && fb_col < f.cdef_idx.cols();
         let idx = usize::try_from(if known { *f.cdef_idx.at(fb_row, fb_col) } else { -1 }).ok().filter(|&idx| idx < 8);
         let strengths = idx.map(|idx| Strengths::new(f, idx, bits)).filter(|s| s.luma != (0, 0) || s.chroma != (0, 0));
         let (first, end) = (fb_col * 16, (fb_col * 16 + 16).min(mi_cols));
-        // Blocken som hoppas över, en rad om 8 lumapunkter i taget.
+        // The blocks that are skipped, one row of 8 luma pixels at a time.
         let mut skips = [u32::MAX; 8];
         if strengths.is_some() {
             for (i, r) in (fb_row * 16..(fb_row * 16 + 16).min(mi_rows)).step_by(2).enumerate() {
@@ -225,12 +225,12 @@ pub fn cdef_row<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [Plan
             continue;
         };
         let bottom = 8 - skips.iter().rev().take_while(|&&skips| skips == u32::MAX).count();
-        // Vyer över det hämtade och över samma del av `dst`.
+        // Views of what was fetched and of the same part of `dst`.
         let mut from = [PlaneRef::from_slice(&[], 0, 0, 0); 3];
         let mut to = *dst;
         let mut parts = areas;
         for (plane, (area, window)) in areas.iter().zip(windows.iter_mut()).enumerate().take(planes) {
-            // Ett plan utan styrka är redan klart.
+            // A plane without strength is already done.
             let strength = if plane == 0 { strengths.luma } else { strengths.chroma };
             let (x, y) = ((fb_col * 64) >> area.sub_x, (fb_row * 64) >> area.sub_y);
             if strength == (0, 0) || x >= area.width || y >= area.height {
@@ -259,8 +259,8 @@ pub fn cdef_row<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [Plan
     *row = fb_row + 1;
 }
 
-/// Styrkorna för ett block om 64x64 lumapunkter, skiftade till bitdjupet:
-/// den primära och den sekundära.
+/// The strengths for a block of 64x64 luma pixels, shifted to the bit depth:
+/// the primary and the secondary.
 struct Strengths {
     luma: (i32, i32),
     chroma: (i32, i32),
@@ -278,10 +278,10 @@ impl Strengths {
     }
 }
 
-/// Vilka block om 8x8 lumapunkter vid raden r som bara ska kopieras: bit k
-/// för blocket vid rutan `first + 2 * k`, för rutorna fram till `end` (högst
-/// sexton). Ett block hoppas över när alla fyra rutorna har Skips, eller när
-/// det inte ryms helt, vilket bara händer om planen är för små.
+/// Which blocks of 8x8 luma pixels at row r are only to be copied: bit k
+/// for the block at cell `first + 2 * k`, for the cells up to `end` (at most
+/// sixteen). A block is skipped when all four cells have Skips, or when
+/// it does not fit entirely, which happens only if the planes are too small.
 #[inline]
 fn skipped(f: &CdefFrame, luma: &Area, r: usize, first: usize, end: usize) -> u32 {
     let mut skips = u32::MAX;
@@ -290,8 +290,8 @@ fn skipped(f: &CdefFrame, luma: &Area, r: usize, first: usize, end: usize) -> u3
         return skips;
     }
     let (upper, lower) = (f.mi.ids(r, first, end - first), f.mi.ids(r + 1, first, end - first));
-    // De flesta blocken är större än 8x8: då är alla fyra rutorna desamma,
-    // och ofta också de bredvid.
+    // Most blocks are larger than 8x8: then all four cells are the same,
+    // and often the ones next to them too.
     let (mut last, mut skip) = (upper[0], f.mi.block(upper[0]).skip());
     for (k, (a, b)) in upper.as_chunks::<2>().0.iter().zip(lower.as_chunks::<2>().0).enumerate() {
         let all = if (a[0] ^ a[1]) | (b[0] ^ b[1]) | (a[0] ^ b[0]) != 0 {
@@ -307,11 +307,11 @@ fn skipped(f: &CdefFrame, luma: &Area, r: usize, first: usize, end: usize) -> u3
     skips
 }
 
-/// 7.15.1 för blocket om 8x8 lumapunkter vid lumapunkten (x, y) i sitt block
-/// om 64x64, som har något att filtrera (se `skipped`). `margin` är hur många
-/// punkter vyerna har till vänster om och ovanför det större blocket. Ett plan
-/// helt utan styrka rörs inte. `luma` är hela lumaplanet, där blocket ligger
-/// vid `at` och inte är filtrerat än.
+/// 7.15.1 for the block of 8x8 luma pixels at luma pixel (x, y) in its 64x64
+/// block, which has something to filter (see `skipped`). `margin` is how many
+/// pixels the views have to the left of and above the larger block. A plane
+/// with no strength at all is not touched. `luma` is the whole luma plane, where the block is
+/// at `at` and is not filtered yet.
 #[allow(clippy::too_many_arguments)]
 fn cdef_block<P: Pixel>(
     places: &Places,
@@ -326,7 +326,7 @@ fn cdef_block<P: Pixel>(
 ) {
     let &Strengths { luma: (y_pri, y_sec), chroma: (uv_pri, uv_sec), damping } = strengths;
 
-    // Riktningen behövs bara där en primär styrka använder den.
+    // The direction is needed only where a primary strength uses it.
     let (y_dir, var) = if y_pri != 0 || (areas.len() > 1 && uv_pri != 0) {
         cdef_direction(luma, at.0, at.1, bits)
     } else {
@@ -334,13 +334,13 @@ fn cdef_block<P: Pixel>(
     };
     let var_str = if var >> 6 != 0 { floor_log2(var >> 6).min(12) } else { 0 };
     let pri = if var != 0 { (y_pri * (4 + var_str) + 8) >> 4 } else { 0 };
-    // Utan styrka ger filtret punkten själv, och den står redan där.
+    // Without strength the filter gives the pixel itself, and it is already there.
     if pri != 0 || y_sec != 0 {
         let taps = Taps::new(places, pri, y_sec, damping, if y_pri == 0 { 0 } else { y_dir }, bits);
         cdef_filter(&src[0], &mut dst[0], &areas[0], margin.0 + x, margin.1 + y, 8, 8, &taps);
     }
 
-    // Båda färgplanen filtreras lika.
+    // Both chroma planes are filtered alike.
     if let ([_, first, ..], true) = (areas, (uv_pri, uv_sec) != (0, 0)) {
         let dir = if uv_pri == 0 { 0 } else { usize::from(CDEF_UV_DIR[first.sub_x][first.sub_y][y_dir]) };
         let taps = Taps::new(places, uv_pri, uv_sec, damping - 1, dir, bits);
@@ -348,7 +348,7 @@ fn cdef_block<P: Pixel>(
         #[cfg(target_arch = "x86_64")]
         {
             let ([_, u, v], [_, to_u, to_v]) = (src, &mut *dst);
-            // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+            // SAFETY: the path comes from `cpu`, so the processor supports it.
             cpu::on_x86!(cpu::level(), k => if unsafe { k::both_colours([u, v], to_u, to_v, first, x, y, &taps) } {
                 return;
             });
@@ -366,44 +366,44 @@ fn copy_whole<P: Pixel, const N: usize>(to: &mut [P], from: &[P]) {
     }
 }
 
-/// FloorLog2 för tal från 1 och uppåt.
+/// FloorLog2 for numbers from 1 up.
 fn floor_log2(value: i32) -> i32 {
     31 - value.max(1).leading_zeros() as i32
 }
 
-/// 7.15.2: riktning (yDir) och varians (var) för blocket om 8x8 lumapunkter
-/// vid (x0, y0).
+/// 7.15.2: direction (yDir) and variance (var) for the block of 8x8 luma pixels
+/// at (x0, y0).
 fn cdef_direction<P: Pixel>(src: &PlaneRef<P>, x0: usize, y0: usize, bits: u32) -> (usize, i32) {
     let rows: [&[P; 8]; 8] = std::array::from_fn(|i| eight(&src.row(y0 + i)[x0..]));
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::direction(&rows, bits) });
     #[cfg(target_arch = "aarch64")]
     if cpu::level() == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on every aarch64.
         return unsafe { neon::direction(&rows, bits) };
     }
     direction(&rows, bits)
 }
 
-/// De åtta första punkterna i en rad.
+/// The first eight pixels in a row.
 #[inline(always)]
 fn eight<P>(row: &[P]) -> &[P; 8] {
-    row.first_chunk().expect("blocket ryms i planet")
+    row.first_chunk().expect("the block fits in the plane")
 }
 
-/// 7.15.2 för åtta rader om åtta punkter.
+/// 7.15.2 for eight rows of eight pixels.
 ///
-/// Summorna längs varje riktning byggs rad för rad, i 16 bitar: de är högst
-/// åtta punkter om högst 128. partial[ 3 ] och partial[ 4 ] ligger
-/// spegelvända, vilket inte ändrar kostnaden.
+/// The sums along each direction are built row by row, in 16 bits: they are at most
+/// eight pixels of at most 128. partial[ 3 ] and partial[ 4 ] are
+/// mirrored, which does not change the cost.
 fn direction<P: Pixel>(px: &[&[P; 8]; 8], bits: u32) -> (usize, i32) {
     let mut rows = [0i16; 8];
     let mut cols = [0i16; 16];
     let mut diagonal = [[0i16; 16]; 2];
     let mut steep = [[0i16; 16]; 4];
     for (i, sum) in rows.iter_mut().enumerate() {
-        // Inom bitdjupet är talet redan högst 255.
+        // Within the bit depth the number is already at most 255.
         let x: [i16; 8] = px[i].map(|from| ((from.to_i32() >> bits).min(255) - 128) as i16);
         let pairs: [i16; 4] = std::array::from_fn(|j| x[2 * j] + x[2 * j + 1]);
         *sum = pairs.iter().sum();
@@ -432,7 +432,7 @@ fn direction<P: Pixel>(px: &[&[P; 8]; 8], bits: u32) -> (usize, i32) {
     strongest(&cost)
 }
 
-/// Riktningen med störst kostnad, den första om flera är lika, och variansen.
+/// The direction with the largest cost, the first one if several are equal, and the variance.
 #[inline(always)]
 fn strongest(cost: &[i32; 8]) -> (usize, i32) {
     let mut best_cost = 0;
@@ -456,29 +456,29 @@ fn add_at<const N: usize>(partial: &mut [i16; 16], at: usize, values: &[i16; N])
     }
 }
 
-/// Radlängden i ett `Block`.
+/// The row length in a `Block`.
 const STRIDE: usize = 16;
 
-/// Ett block mitt i bilden och de två närmaste punkterna runt om, i 16
-/// bitar, lagt så att åtta punkter i följd alltid filtreras ihop.
+/// A block in the middle of the picture and the two closest pixels around it, in 16
+/// bits, laid out so that eight consecutive pixels are always filtered together.
 ///
-/// Breda block (åtta punkter per rad): rad `r` här är bildens rad
-/// `y0 - 2 + r` från `x0 - 2`. Smala block (fyra punkter per rad): rad `r` är
-/// bildens rader `y0 - 2 + r` och nästa, varvade punkt för punkt, så att
-/// åtta platser i följd är fyra punkter ur vardera raden.
+/// Wide blocks (eight pixels per row): row `r` here is row
+/// `y0 - 2 + r` of the picture from `x0 - 2`. Narrow blocks (four pixels per row): row `r` is
+/// rows `y0 - 2 + r` and the next of the picture, interleaved pixel by pixel, so that
+/// eight consecutive places are four pixels from each of the two rows.
 type Block = [i16; 12 * STRIDE];
 
-/// Står i ett `Block` för en punkt utanför bilden (CdefAvailable är 0). En
-/// riktig punkt är aldrig negativ.
+/// Stands in a `Block` for a pixel outside the picture (CdefAvailable is 0). A
+/// real pixel is never negative.
 const MISSING: i16 = i16::MIN;
 
-/// Var en av de tolv punkterna runt den som filtreras ligger (7.15.3),
-/// räknat i platser i ett `Block`: först för breda block, sedan för smala.
+/// Where one of the twelve pixels around the one being filtered is (7.15.3),
+/// counted in places in a `Block`: first for wide blocks, then for narrow ones.
 type Place = [isize; 2];
 
-/// Punkterna för varje riktning. Först de fyra primära, längs riktningen:
-/// de två närmaste (k = 0) och sedan de två längre bort (k = 1). Sedan de
-/// åtta sekundära, längs riktningarna två steg åt var sida, i samma ordning.
+/// The pixels for each direction. First the four primary ones, along the direction:
+/// the two closest (k = 0) and then the two further away (k = 1). Then the
+/// eight secondary ones, along the directions two steps to each side, in the same order.
 type Places = [[Place; 12]; 8];
 
 fn places() -> Places {
@@ -495,21 +495,21 @@ fn places() -> Places {
     })
 }
 
-/// Styrkan för de primära eller de sekundära punkterna.
+/// The strength for the primary or the secondary pixels.
 #[derive(Clone, Copy)]
 struct Strength {
-    /// priStr eller secStr. Med 0 ger constrain alltid 0.
+    /// priStr or secStr. With 0 constrain always gives 0.
     threshold: i16,
-    /// dampingAdj i constrain.
+    /// dampingAdj in constrain.
     shift: u32,
-    /// Cdef_Pri_Taps eller Cdef_Sec_Taps för k = 0 och k = 1.
+    /// Cdef_Pri_Taps or Cdef_Sec_Taps for k = 0 and k = 1.
     weights: [i16; 2],
 }
 
-/// De tolv punkterna för ett block.
+/// The twelve pixels for a block.
 struct Taps<'a> {
     places: &'a [Place; 12],
-    /// Riktningen som `places` hör till, 0 till 7.
+    /// The direction that `places` belongs to, 0 to 7.
     #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     dir: usize,
     primary: Strength,
@@ -533,7 +533,7 @@ impl<'a> Taps<'a> {
     }
 }
 
-/// 7.15.3 för `w` gånger `h` punkter vid (x0, y0) i ett plan.
+/// 7.15.3 for `w` times `h` pixels at (x0, y0) in a plane.
 #[allow(clippy::too_many_arguments)]
 fn cdef_filter<P: Pixel>(
     src: &PlaneRef<P>,
@@ -546,19 +546,19 @@ fn cdef_filter<P: Pixel>(
     taps: &Taps,
 ) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::cdef_filter(src, dst, area, x0, y0, w, h, taps) });
     #[cfg(target_arch = "aarch64")]
     if cpu::level() == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on every aarch64.
         return unsafe { neon::cdef_filter(src, dst, area, x0, y0, w, h, taps) };
     }
     cdef_filter_with(src, dst, area, x0, y0, w, h, taps, build_inside, filter_block, write_whole)
 }
 
-/// `cdef_filter` med stegen som finns i flera utföranden: `build` lägger upp
-/// ett block mitt i bilden, `kernel` filtrerar det och `write` skriver ett
-/// helt block.
+/// `cdef_filter` with the steps that exist in several versions: `build` lays out
+/// a block in the middle of the picture, `kernel` filters it and `write` writes a
+/// whole block.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn cdef_filter_with<P: Pixel>(
@@ -577,7 +577,7 @@ fn cdef_filter_with<P: Pixel>(
     if x0 >= area.width || y0 >= area.height || !matches!((w, h), (4 | 8, 4 | 8)) {
         return;
     }
-    // Mitt i bilden finns alla punkter runt blocket: de ligger högst två bort.
+    // In the middle of the picture all pixels around the block exist: they are at most two away.
     let inside = x0 >= 2 && y0 >= 2 && x0 + w + 2 <= area.width && y0 + h + 2 <= area.height;
     let wide = w == 8;
     let mut block: Block = [0; 12 * STRIDE];
@@ -596,20 +596,20 @@ fn cdef_filter_with<P: Pixel>(
     }
 }
 
-/// Lägger upp ett block mitt i bilden: det vid (x0, y0), `h` rader högt,
-/// med punkterna runt om. `block` är nollat, och skrivs på plats: det är för
-/// stort för att lämnas tillbaka för varje block.
+/// Lays out a block in the middle of the picture: the one at (x0, y0), `h` rows high,
+/// with the pixels around it. `block` is zeroed, and is written in place: it is too
+/// large to be returned for every block.
 fn build_inside<P: Pixel>(src: &PlaneRef<P>, x0: usize, y0: usize, wide: bool, h: usize, block: &mut Block) {
     build_block(wide, h, |r| widen(src, x0 - 2, y0 - 2 + r), |r| widen(src, x0 - 2, y0 - 2 + r), block);
 }
 
-/// Som `build_inside` för ett block som kan ha punkter utanför bilden.
+/// Like `build_inside` for a block that can have pixels outside the picture.
 fn build_at_edge<P: Pixel>(src: &PlaneRef<P>, area: &Area, x0: usize, y0: usize, wide: bool, h: usize, block: &mut Block) {
     build_block(wide, h, |r| widen_at_edge(src, area, x0, y0 + r), |r| widen_at_edge(src, area, x0, y0 + r), block);
 }
 
-/// Lägger upp ett block ur sina rader: `row12(r)` eller `row8(r)` är bildens
-/// rad `y0 - 2 + r` från `x0 - 2`.
+/// Lays out a block from its rows: `row12(r)` or `row8(r)` is row
+/// `y0 - 2 + r` of the picture from `x0 - 2`.
 #[inline(always)]
 fn build_block(wide: bool, h: usize, row12: impl Fn(usize) -> [i16; 12], row8: impl Fn(usize) -> [i16; 8], block: &mut Block) {
     if wide {
@@ -630,12 +630,12 @@ fn build_block(wide: bool, h: usize, row12: impl Fn(usize) -> [i16; 12], row8: i
     }
 }
 
-/// Skriver ett helt filtrerat block, `h` rader högt.
+/// Writes a whole filtered block, `h` rows high.
 fn write_whole<P: Pixel>(dst: &mut PlaneMut<P>, x0: usize, y0: usize, wide: bool, h: usize, out: &[[i16; 8]; 8]) {
     write_block(dst, x0, y0, wide, if wide { 8 } else { 4 }, h, out);
 }
 
-/// Skriver de `width` gånger `height` första punkterna av ett filtrerat block.
+/// Writes the first `width` times `height` pixels of a filtered block.
 #[inline(always)]
 fn write_block<P: Pixel>(dst: &mut PlaneMut<P>, x0: usize, y0: usize, wide: bool, width: usize, height: usize, out: &[[i16; 8]; 8]) {
     if wide {
@@ -650,8 +650,8 @@ fn write_block<P: Pixel>(dst: &mut PlaneMut<P>, x0: usize, y0: usize, wide: bool
     }
 }
 
-/// Punkterna i `to` ur början av `values`. En hel rad har en längd som är
-/// känd i förväg.
+/// The pixels in `to` from the start of `values`. A whole row has a length that is
+/// known in advance.
 #[inline(always)]
 fn narrow<P: Pixel, const N: usize>(to: &mut [P], values: [i16; N]) {
     match to.first_chunk_mut::<N>() {
@@ -664,7 +664,7 @@ fn narrow<P: Pixel, const N: usize>(to: &mut [P], values: [i16; N]) {
     }
 }
 
-/// Rad `y` från `x`, `LEN` punkter, i 16 bitar.
+/// Row `y` from `x`, `LEN` pixels, in 16 bits.
 #[inline(always)]
 fn widen<P: Pixel, const LEN: usize>(src: &PlaneRef<P>, x: usize, y: usize) -> [i16; LEN] {
     let mut out = [0i16; LEN];
@@ -674,13 +674,13 @@ fn widen<P: Pixel, const LEN: usize>(src: &PlaneRef<P>, x: usize, y: usize) -> [
     out
 }
 
-/// Som `widen` för raden `y - 2` från `x - 2`, där en del kan ligga utanför
-/// bilden och blir `MISSING`.
+/// Like `widen` for row `y - 2` from `x - 2`, where some can be outside
+/// the picture and become `MISSING`.
 #[inline(always)]
 fn widen_at_edge<P: Pixel, const LEN: usize>(src: &PlaneRef<P>, area: &Area, x: usize, y: usize) -> [i16; LEN] {
     let mut out = [MISSING; LEN];
     if let Some(y) = y.checked_sub(2).filter(|&y| y < area.height) {
-        // Platserna j där punkten x + j - 2 finns i bilden.
+        // The places j where pixel x + j - 2 exists in the picture.
         let first = 2usize.saturating_sub(x).min(LEN);
         let end = (area.width + 2).saturating_sub(x).min(LEN);
         if first < end {
@@ -692,12 +692,12 @@ fn widen_at_edge<P: Pixel, const LEN: usize>(src: &PlaneRef<P>, area: &Area, x: 
     out
 }
 
-/// Väljer kärna för ett block med `groups` grupper om åtta punkter: breda
-/// block (`wide`) eller smala. Mitt i bilden hoppas en klass utan styrka
-/// över: dess punkter ger inget till summan. Standarden räknar dem ändå till
-/// största och minsta värde, men det märks aldrig, för vikterna i den andra
-/// klassen är tillsammans 12 av 16, så svaret hamnar redan mellan punkten
-/// själv och den klassens punkter.
+/// Picks the kernel for a block with `groups` groups of eight pixels: wide
+/// blocks (`wide`) or narrow ones. In the middle of the picture a class without strength is
+/// skipped: its pixels add nothing to the sum. The standard still counts them toward the
+/// largest and smallest value, but that never shows, because the weights in the other
+/// class are together 12 of 16, so the result already ends up between the pixel
+/// itself and the pixels of that class.
 fn filter_block(inside: bool, block: &Block, wide: bool, groups: usize, taps: &Taps, out: &mut [[i16; 8]; 8]) {
     let (first, step, layout) = if wide { (WIDE_FIRST, STRIDE, 0) } else { (NARROW_FIRST, 2 * STRIDE, 1) };
     match (inside, taps.primary.threshold != 0, taps.secondary.threshold != 0) {
@@ -708,15 +708,15 @@ fn filter_block(inside: bool, block: &Block, wide: bool, groups: usize, taps: &T
     }
 }
 
-/// Platsen i ett `Block` för blockets första punkt: i breda block ligger
-/// två punkter före den i raden, i smala två ur vardera av två rader.
+/// The place in a `Block` of the block's first pixel: in wide blocks there are
+/// two pixels before it in the row, in narrow ones two from each of two rows.
 const WIDE_FIRST: usize = 2 * STRIDE + 2;
 const NARROW_FIRST: usize = 2 * STRIDE + 4;
 
-/// 7.15.3 för `groups` grupper om åtta punkter. Grupp `g` börjar på plats
-/// `first + g * step` i blocket, och `layout` är 0 för breda block och 1 för
-/// smala. Med `EDGE` kan blocket ha punkter som är `MISSING`. `PRI` och `SEC`
-/// säger om de primära och de sekundära punkterna ska räknas.
+/// 7.15.3 for `groups` groups of eight pixels. Group `g` begins at place
+/// `first + g * step` in the block, and `layout` is 0 for wide blocks and 1 for
+/// narrow ones. With `EDGE` the block can have pixels that are `MISSING`. `PRI` and `SEC`
+/// say whether the primary and the secondary pixels are to be counted.
 fn filter_groups<const EDGE: bool, const PRI: bool, const SEC: bool>(
     block: &Block,
     first: usize,
@@ -741,13 +741,13 @@ fn filter_groups<const EDGE: bool, const PRI: bool, const SEC: bool>(
     }
 }
 
-/// Åtta punkter i följd i ett block.
+/// Eight consecutive pixels in a block.
 #[inline(always)]
 fn lanes(block: &Block, at: usize) -> Option<&[i16; 8]> {
     block.get(at..)?.first_chunk()
 }
 
-/// Åtta punkter som filtreras ihop.
+/// Eight pixels that are filtered together.
 struct Lanes {
     x: [i16; 8],
     sum: [i16; 8],
@@ -761,8 +761,8 @@ impl Lanes {
         Self { x, sum: [0; 8], max: x, min: x }
     }
 
-    /// De primära eller de sekundära punkterna: de närmaste i första halvan
-    /// av `places` och de längre bort i andra.
+    /// The primary or the secondary pixels: the closest in the first half
+    /// of `places` and the ones further away in the second.
     #[inline(always)]
     fn class<const EDGE: bool>(
         &mut self,
@@ -783,20 +783,20 @@ impl Lanes {
         Some(())
     }
 
-    /// `p` är punkterna en viss bit ifrån var och en av de åtta:
-    /// `sum += weight * constrain(p - x)`, och största och minsta värde.
+    /// `p` is the pixels a certain distance from each of the eight:
+    /// `sum += weight * constrain(p - x)`, and largest and smallest value.
     ///
-    /// Räknar i 16 bitar: punkterna är högst 12 bitar, och summan av tolv
-    /// begränsade skillnader ryms med god marginal.
+    /// Computes in 16 bits: the pixels are at most 12 bits, and the sum of twelve
+    /// constrained differences fits with a good margin.
     ///
-    /// En punkt utanför bilden får värdet i mitten: då ger den inget till
-    /// summan och ändrar varken största eller minsta värde.
+    /// A pixel outside the picture gets the value in the middle: then it adds nothing to
+    /// the sum and changes neither the largest nor the smallest value.
     #[inline(always)]
     fn add<const EDGE: bool>(&mut self, p: &[i16; 8], strength: &Strength, weight: i16) {
         for j in 0..8 {
             let p = if EDGE && p[j] == MISSING { self.x[j] } else { p[j] };
             let diff = p.wrapping_sub(self.x[j]);
-            // 0 eller -1: Abs(diff) och tecknet utan grenar.
+            // 0 or -1: Abs(diff) and the sign without branches.
             let sign = diff >> 15;
             let size = (diff ^ sign).wrapping_sub(sign);
             let limited = strength.threshold.wrapping_sub(size >> strength.shift).max(0).min(size);
@@ -851,7 +851,7 @@ mod tests {
         }
     }
 
-    /// Storlek och format för en påhittad bild.
+    /// Size and format of a made-up picture.
     #[derive(Clone, Copy, Debug)]
     struct Shape {
         width: usize,
@@ -876,7 +876,7 @@ mod tests {
         }
     }
 
-    /// Det av en påhittad bild som CDEF läser.
+    /// What CDEF reads of a made-up picture.
     struct Stream {
         mi: Vec<Mi>,
         idx: Vec<i8>,
@@ -934,7 +934,7 @@ mod tests {
         let mi_cols = 2 * ((shape.width + 7) >> 3);
         let mi_rows = 2 * ((shape.height + 7) >> 3);
         let mut mi = vec![Mi::default(); mi_rows * mi_cols];
-        // Hoppade block: hela 8x8, inget, eller en blandning.
+        // Skipped blocks: whole 8x8, nothing, or a mix.
         for r in (0..mi_rows).step_by(2) {
             for c in (0..mi_cols).step_by(2) {
                 let kind = rng.below(4);
@@ -964,8 +964,8 @@ mod tests {
         }
     }
 
-    /// Tre plan med var sin buffert. `margin` punkter runt varje plan hör
-    /// inte till bilden.
+    /// Three planes with a buffer each. `margin` pixels around each plane do not
+    /// belong to the picture.
     #[derive(Clone, PartialEq, Debug)]
     struct Image<P> {
         data: [Vec<P>; 3],
@@ -1000,7 +1000,7 @@ mod tests {
             self.data[plane][at] = value;
         }
 
-        /// Vyer som är `extra` punkter större än planen åt höger och nedåt.
+        /// Views that are `extra` pixels larger than the planes to the right and down.
         fn views(&self, extra: usize) -> [PlaneRef<'_, P>; 3] {
             std::array::from_fn(|plane| {
                 let ((w, h), stride) = (self.size[plane], self.stride(plane));
@@ -1026,7 +1026,7 @@ mod tests {
         }
     }
 
-    /// Kopierar det av rutan som finns i planet.
+    /// Copies what exists of the block in the plane.
     fn copy<P: Pixel>(src: &PlaneRef<P>, dst: &mut PlaneMut<P>, area: &Area, x0: usize, y0: usize, w: usize, h: usize) {
         if x0 >= area.width {
             return;
@@ -1037,8 +1037,8 @@ mod tests {
             to.copy_from_slice(from);
         }
     }
-    /// Flera rader med det som inte ändras kopierat, så att hela raderna i
-    /// `dst` går att jämföra med texten.
+    /// Several rows with what does not change copied, so that whole rows in
+    /// `dst` can be compared with the text.
     fn cdef_rows<P: Pixel>(f: &CdefFrame, src: &[PlaneRef<P>; 3], dst: &mut [PlaneMut<P>; 3], start: usize, end: usize) {
         let (areas, planes) = areas(f, src, dst);
         let mut lines = CdefLines::new();
@@ -1050,7 +1050,7 @@ mod tests {
         }
     }
 
-    /// På plats i samma bild, som i avkodaren, blir det detsamma som i texten.
+    /// In place in the same picture, as in the decoder, gives the same as in the text.
     #[test]
     fn pa_plats_ger_samma_som_texten() {
         fn compare<P: Pixel>(rng: &mut Rng, shape: Shape) {
@@ -1074,8 +1074,8 @@ mod tests {
         }
     }
 
-    /// En bild med ränder åt alla håll, från svaga till svart mot vitt, brus
-    /// och enstaka avvikande punkter.
+    /// A picture with stripes in all directions, from weak to black against white, noise
+    /// and occasional deviating pixels.
     fn random_image<P: Pixel>(rng: &mut Rng, s: &Stream, margin: usize) -> Image<P> {
         let mut image = Image::new(s.sizes(), margin, P::default());
         let scale = 1 << (s.bit_depth - 8);
@@ -1088,7 +1088,7 @@ mod tests {
                 _ => rng.range(30, 225),
             };
             let regions_across = w.div_ceil(16);
-            // Per yta: grund, rändernas riktning, period och höjd, och brus.
+            // Per area: base, the stripes' direction, period and height, and noise.
             let regions: Vec<[i32; 6]> = (0..regions_across * h.div_ceil(16))
                 .map(|_| {
                     let (ux, uy) = rng.pick(&[(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)]);
@@ -1112,15 +1112,15 @@ mod tests {
         image
     }
 
-    /// Standardens text så rakt det går.
+    /// The text of the standard as straight as possible.
     struct Reference<'a> {
         f: &'a CdefFrame<'a>,
         curr_frame: [Vec<i32>; 3],
         cdef_frame: [Vec<i32>; 3],
         size: [(usize, usize); 3],
         cdef_available: bool,
-        /// Hur ofta varje riktning valdes, hur många punkter som låg
-        /// utanför, och hur ofta svaret fick hållas inom min och max.
+        /// How often each direction was chosen, how many pixels were
+        /// outside, and how often the result had to be kept within min and max.
         directions: [usize; 8],
         unavailable: usize,
         clipped: usize,
@@ -1133,7 +1133,7 @@ mod tests {
                 let (w, h) = image.size[plane];
                 (0..w * h).map(|i| image.at(plane, i % w, i / w).to_i32()).collect()
             });
-            // CdefFrame börjar som skräp: allt ska skrivas.
+            // CdefFrame begins as garbage: everything must be written.
             let cdef_frame = curr_frame.clone().map(|plane| plane.iter().map(|_| -1).collect());
             Self {
                 f,
@@ -1405,7 +1405,7 @@ mod tests {
         let src: Image<P> = random_image(rng, &s, 0);
         let mut reference = Reference::new(&f, &src);
         reference.cdef();
-        // Det som står i `dst` från början ska inte synas efteråt.
+        // What is in `dst` from the start must not be visible afterwards.
         let mut dst: Image<P> = Image::noise(rng, s.sizes(), 0, s.bit_depth);
         cdef_rows(&f, &src.views(0), &mut dst.views_mut(0), 0, s.fb_rows());
         assert_same(&reference, &dst, &format!("{shape:?}"));
@@ -1432,11 +1432,11 @@ mod tests {
                 compare_with_text::<u16>(&mut rng, shape, &mut seen);
             }
         }
-        // Alla riktningar, punkter utanför bilden, klippta svar och ändrade punkter ska ha förekommit.
+        // All directions, pixels outside the picture, clipped results and changed pixels must have occurred.
         assert!(seen.iter().all(|&count| count > 500), "{seen:?}");
     }
 
-    /// Raderna av block var för sig, i slumpad ordning och i två trådar.
+    /// The rows of blocks one by one, in random order and in two threads.
     fn rows_in_any_order<P: Pixel>(rng: &mut Rng, shape: Shape) {
         let s = random_stream(rng, shape);
         let f = s.frame();
@@ -1470,7 +1470,7 @@ mod tests {
         });
         assert_same(&reference, &dst, "två trådar");
 
-        // Fler rader än som finns gör inget.
+        // More rows than there are does nothing.
         let mut dst: Image<P> = Image::noise(rng, s.sizes(), 0, s.bit_depth);
         let mut views = dst.views_mut(0);
         cdef_rows(&f, &src.views(0), &mut views, 0, 1);
@@ -1492,12 +1492,12 @@ mod tests {
         }
     }
 
-    /// Ett anrop för en rad av block skriver bara sina egna rader, och läser
-    /// dessutom bara två rader över och två under dem, i varje plan.
+    /// A call for one row of blocks writes only its own rows, and also reads
+    /// only two rows above and two below them, in each plane.
     #[test]
     fn ett_anrop_haller_sig_till_sina_rader() {
         let mut rng = Rng(19);
-        // Om raden längst bort över och under lästes någon gång.
+        // Whether the row furthest away above and below was ever read.
         let mut read_far = [false; 2];
         for _ in 0..60 {
             let shape = Shape { bit_depth: 8, ..random_shape(&mut rng, 150, 330) };
@@ -1511,7 +1511,7 @@ mod tests {
                 cdef_rows(&f, &src.views(0), &mut dst.views_mut(0), fb_row, fb_row + 1);
                 dst
             };
-            // Raderna som skrivs och raderna som läses i ett plan.
+            // The rows written and the rows read in a plane.
             let rows = |plane: usize| {
                 let (h, sub_y) = (s.size(plane).1, if plane == 0 { 0 } else { s.sub_y });
                 let writes = ((fb_row * 64) >> sub_y)..(((fb_row + 1) * 64) >> sub_y).min(h);
@@ -1531,7 +1531,7 @@ mod tests {
                     }
                 }
             }
-            // Samma bild med annat i alla rader som inte ska läsas.
+            // The same picture with something else in all rows that must not be read.
             let mut other = src.clone();
             for plane in 0..s.planes {
                 let (_, reads) = rows(plane);
@@ -1540,7 +1540,7 @@ mod tests {
                 }
             }
             assert!(run(&other) == dst, "{shape:?}: läste utanför");
-            // Gränserna är inte för vida: raden längst bort används.
+            // The limits are not too wide: the row furthest away is used.
             for plane in 0..s.planes {
                 let (writes, reads) = rows(plane);
                 for (side, y) in [(0, reads.start), (1, reads.end - 1)] {
@@ -1584,11 +1584,11 @@ mod tests {
             let shape = Shape { bit_depth: 10, ..random_shape(&mut rng, 150, 150) };
             let mut s = random_stream(&mut rng, shape);
             match round % 3 {
-                // Alla styrkor noll.
+                // All strengths zero.
                 0 => (s.y_pri, s.y_sec, s.uv_pri, s.uv_sec) = ([0; 8], [0; 8], [0; 8], [0; 8]),
-                // CDEF av i varje block om 64x64.
+                // CDEF off in every 64x64 block.
                 1 => s.idx.fill(-1),
-                // Alla block hoppade.
+                // All blocks skipped.
                 _ => s.mi.iter_mut().for_each(|mi| mi.flags = MI_SKIP),
             }
             let src: Image<u16> = random_image(&mut rng, &s, 0);
@@ -1598,7 +1598,7 @@ mod tests {
         }
     }
 
-    /// Bara luma har styrka: färgplanen kopieras. Och tvärtom.
+    /// Only luma has strength: the chroma planes are copied. And the other way around.
     #[test]
     fn plan_utan_styrka_kopieras() {
         let mut rng = Rng(15);
@@ -1625,8 +1625,8 @@ mod tests {
         }
     }
 
-    /// Planen ligger mitt i större buffertar, och vyerna är ibland större
-    /// än rutorna. Inget utanför rutorna får läsas eller skrivas.
+    /// The planes are in the middle of larger buffers, and the views are sometimes larger
+    /// than the cells. Nothing outside the cells may be read or written.
     #[test]
     fn inget_utanfor_rutorna_lases_eller_skrivs() {
         let mut rng = Rng(16);
@@ -1668,8 +1668,8 @@ mod tests {
         }
     }
 
-    /// Vilka värden som helst, också omöjliga: inget får krascha eller
-    /// hamna utanför planen.
+    /// Any values at all, impossible ones too: nothing may crash or
+    /// end up outside the planes.
     #[test]
     fn skrap_kraschar_inte() {
         let mut rng = Rng(17);
@@ -1723,25 +1723,25 @@ mod tests {
         PlaneRef::from_slice(data, width, width, data.len() / width)
     }
 
-    /// Räknat för hand efter 7.15.2: fyra rader med 120 över fyra med 136.
+    /// Computed by hand from 7.15.2: four rows of 120 above four of 136.
     #[test]
     fn riktning_for_hand() {
         let mut data = [120u8; 64];
         data[32..].fill(136);
-        // Kostnaderna är 1355776, 2365440, 3440640, 2365440, 1355776, 716800, 0 och 716800.
+        // The costs are 1355776, 2365440, 3440640, 2365440, 1355776, 716800, 0 and 716800.
         assert_eq!(cdef_direction(&one_plane(&data, 8), 0, 0, 0), (2, 3360));
 
-        // Samma bild vriden ett kvarts varv ger riktningen tvärs emot.
+        // The same picture turned a quarter gives the direction across it.
         let turned: Vec<u8> = (0..64).map(|i| data[(i % 8) * 8 + i / 8]).collect();
         assert_eq!(cdef_direction(&one_plane(&turned, 8), 0, 0, 0), (6, 3360));
 
-        // En punkt som sticker ut i en platt bild: riktning 0 vinner med
-        // 3388800 mot 3388560, och variansen blir 240 >> 10.
+        // A pixel that stands out in a flat picture: direction 0 wins with
+        // 3388800 against 3388560, and the variance becomes 240 >> 10.
         let mut data = [120u8; 64];
         data[3 * 8 + 3] = 124;
         assert_eq!(cdef_direction(&one_plane(&data, 8), 0, 0, 0), (0, 0));
 
-        // Platt bild: alla kostnader lika, och den första vinner.
+        // Flat picture: all costs are equal, and the first one wins.
         assert_eq!(cdef_direction(&one_plane(&[77u8; 64], 8), 0, 0, 0), (0, 0));
     }
 
@@ -1753,19 +1753,19 @@ mod tests {
         out
     }
 
-    /// Räknat för hand efter 7.15.3: en punkt på 124 bland 120.
+    /// Computed by hand from 7.15.3: a pixel of 124 among 120.
     #[test]
     fn filter_for_hand() {
         let mut src = [120u8; 64];
         src[3 * 8 + 3] = 124;
 
-        // Summan är -24, så punkten sänks med 2. Grannarna får högst 4 och rörs inte.
+        // The sum is -24, so the pixel is lowered by 2. The neighbors get at most 4 and are not touched.
         let mut want = [120u8; 64];
         want[3 * 8 + 3] = 122;
         assert_eq!(filter_one(&src, 2, 1, 3, 2), want);
 
-        // Starkare, med udda priStr: summan är -72 och svaret 119 hålls vid
-        // minsta grannen 120. Grannarna längs raden får 12 och höjs med 1.
+        // Stronger, with odd priStr: the sum is -72 and the result 119 is held at
+        // the smallest neighbor, 120. The neighbors along the row get 12 and are raised by 1.
         let mut want = [120u8; 64];
         for x in [1, 2, 4, 5] {
             want[3 * 8 + x] = 121;
@@ -1773,8 +1773,8 @@ mod tests {
         assert_eq!(filter_one(&src, 15, 4, 3, 2), want);
     }
 
-    /// Samma punkt genom hela CDEF: variansen är 0, så bara de sekundära
-    /// punkterna verkar. Summan är -12 och punkten sänks med 1.
+    /// The same pixel through all of CDEF: the variance is 0, so only the secondary
+    /// pixels have an effect. The sum is -12 and the pixel is lowered by 1.
     #[test]
     fn ett_block_for_hand() {
         let mi = [Mi::default(); 4];
@@ -1803,9 +1803,9 @@ mod tests {
         assert!(dst == want);
     }
 
-    /// Åtta rader om åtta punkter för riktningssökningen: brus, ränder åt alla
-    /// håll, platta block och enstaka avvikande punkter. `wild` ger alla
-    /// värden som sorten rymmer.
+    /// Eight rows of eight pixels for the direction search: noise, stripes in all
+    /// directions, flat blocks and occasional deviating pixels. `wild` gives all
+    /// values the type holds.
     fn direction_block<P: Pixel>(rng: &mut Rng, bit_depth: u8, wild: bool) -> [[P; 8]; 8] {
         let max = if wild { (1i32 << (8 * P::BYTES)) - 1 } else { (1 << bit_depth) - 1 };
         let any = rng.range(0, max);
@@ -1830,7 +1830,7 @@ mod tests {
         })
     }
 
-    /// En riktningssökning mot den enkla, för punkter av sorten `P`.
+    /// A direction search against the plain one, for pixels of type `P`.
     fn check_direction<P: Pixel>(seed: u64, kernel: impl Fn(&[&[P; 8]; 8], u32) -> (usize, i32)) {
         let mut rng = Rng(seed);
         let mut seen = [0usize; 8];
@@ -1838,7 +1838,7 @@ mod tests {
         for round in 0..6000 {
             let wild = round % 5 == 4;
             let bit_depth = if P::BYTES == 1 { 8 } else { rng.pick(&[10, 12]) };
-            // Också skift som inte hör till bitdjupet: talen ska ändå bli desamma.
+            // Also shifts that do not belong to the bit depth: the numbers must still be the same.
             let bits = if wild { rng.below(9) as u32 } else { u32::from(bit_depth) - 8 };
             let block: [[P; 8]; 8] = direction_block(&mut rng, bit_depth, wild);
             let rows: [&[P; 8]; 8] = std::array::from_fn(|i| &block[i]);
@@ -1850,8 +1850,8 @@ mod tests {
         assert!(seen.iter().all(|&count| count > 100) && varied > 1000, "{seen:?} {varied}");
     }
 
-    /// Ett upplagt block med vad som helst i: punkter inom ett bitdjup, alla
-    /// tal som ryms i 16 bitar, ytterkanter, och här och där `MISSING`.
+    /// A laid-out block with anything in it: pixels within one bit depth, all
+    /// numbers that fit in 16 bits, extremes, and here and there `MISSING`.
     fn random_block(rng: &mut Rng) -> Block {
         let kind = rng.below(5);
         let missing = rng.pick(&[0, 0, 4, 20]);
@@ -1871,7 +1871,7 @@ mod tests {
         })
     }
 
-    /// Styrkor som en ström kan ge, eller vilka som helst som `Strength` rymmer.
+    /// Strengths that a stream can give, or any that `Strength` holds.
     fn random_taps<'a>(rng: &mut Rng, all_places: &'a Places) -> Taps<'a> {
         let bits = rng.pick(&[0u32, 2, 4]);
         let dir = rng.below(8);
@@ -1891,7 +1891,7 @@ mod tests {
         Taps { places: &all_places[dir], dir, primary: strength(rng), secondary: strength(rng) }
     }
 
-    /// En kärna mot den enkla, för alla slags block och styrkor.
+    /// A kernel against the plain one, for all kinds of blocks and strengths.
     fn check_filter(seed: u64, kernel: impl Fn(bool, &Block, bool, usize, &Taps, &mut [[i16; 8]; 8])) {
         let mut rng = Rng(seed);
         let all_places = places();
@@ -1901,7 +1901,7 @@ mod tests {
             let taps = random_taps(&mut rng, &all_places);
             let (inside, wide) = (rng.chance(2), rng.chance(2));
             let groups = if wide { rng.pick(&[4, 8]) } else { rng.pick(&[2, 4]) };
-            // Det som står i `out` sedan förut ska inte spela någon roll, och resten ska stå kvar.
+            // What is in `out` from before must not matter, and the rest must stay.
             let before: [[i16; 8]; 8] = std::array::from_fn(|_| std::array::from_fn(|_| rng.next() as i16));
             let (mut want, mut got) = (before, before);
             filter_block(inside, &block, wide, groups, &taps, &mut want);
@@ -1914,12 +1914,12 @@ mod tests {
         assert!(kinds.iter().all(|&count| count > 200), "{kinds:?}");
     }
 
-    /// Ett plan med brus, så stort att block ryms både mitt i och vid kanterna.
+    /// A plane with noise, large enough for blocks both in the middle and at the edges.
     fn noise_plane<P: Pixel>(rng: &mut Rng, width: usize, height: usize, bit_depth: u8) -> Vec<P> {
         (0..width * height).map(|_| P::from_i32(rng.below(1 << bit_depth) as i32)).collect()
     }
 
-    /// Uppläggningen av ett block mitt i bilden mot den enkla.
+    /// The layout of a block in the middle of the picture against the plain one.
     fn check_build<P: Pixel>(seed: u64, bit_depth: u8, kernel: impl Fn(&PlaneRef<P>, usize, usize, bool, usize, &mut Block)) {
         let mut rng = Rng(seed);
         for round in 0..3000 {
@@ -1928,7 +1928,7 @@ mod tests {
             let src = PlaneRef::from_slice(&data, width, width, height);
             let (wide, h) = (rng.chance(2), rng.pick(&[4, 8]));
             let w = if wide { 8 } else { 4 };
-            // Blocket ligger ofta precis vid högra kanten och ofta på sista raden.
+            // The block is often right at the right edge and often on the last row.
             let x0 = if rng.chance(2) { width - w - 2 } else { rng.range(2, (width - w - 2) as i32) as usize };
             let y0 = if rng.chance(3) { height - h - 2 } else { rng.range(2, (height - h - 2) as i32) as usize };
             let (mut want, mut got): (Block, Block) = ([0; 12 * STRIDE], [0; 12 * STRIDE]);
@@ -1938,8 +1938,8 @@ mod tests {
         }
     }
 
-    /// Utskriften av ett helt block mot den enkla: samma punkter, och inget
-    /// annat rört.
+    /// Writing a whole block against the plain one: the same pixels, and nothing
+    /// else touched.
     fn check_write<P: Pixel>(seed: u64, kernel: impl Fn(&mut PlaneMut<P>, usize, usize, bool, usize, &[[i16; 8]; 8])) {
         let mut rng = Rng(seed);
         for round in 0..3000 {
@@ -1948,7 +1948,7 @@ mod tests {
             let (wide, h) = (rng.chance(2), rng.pick(&[4, 8]));
             let w = if wide { 8 } else { 4 };
             let (x0, y0) = (rng.below(width - w + 1), rng.below(height - h + 1));
-            // Också tal som inget filter ger: de låga bitarna ska fram som i den enkla.
+            // Also numbers no filter gives: the low bits must come out as in the plain one.
             let wild = rng.chance(2);
             let out: [[i16; 8]; 8] = std::array::from_fn(|_| std::array::from_fn(|_| if wild { rng.next() as i16 } else { rng.range(0, 255) as i16 }));
             let (mut want, mut got) = (before.clone(), before);
@@ -1958,8 +1958,8 @@ mod tests {
         }
     }
 
-    /// Hela filtret för ett block mot den enkla koden, också vid bildens
-    /// kanter och för block som bara delvis ryms.
+    /// The whole filter for a block against the plain code, also at the picture's
+    /// edges and for blocks that fit only partly.
     #[allow(clippy::type_complexity)]
     fn check_whole<P: Pixel>(
         seed: u64,
@@ -1973,7 +1973,7 @@ mod tests {
             let (width, height) = (rng.range(4, 40) as usize, rng.range(4, 40) as usize);
             let data: Vec<P> = noise_plane(&mut rng, width, height, bit_depth);
             let src = PlaneRef::from_slice(&data, width, width, height);
-            // Rutorna är ibland mindre än planet.
+            // The cells are sometimes smaller than the plane.
             let area = Area { sub_x: 0, sub_y: 0, width: width - rng.below(3).min(width - 1), height: height - rng.below(3).min(height - 1) };
             let (w, h) = (rng.pick(&[4, 8]), rng.pick(&[4, 8]));
             let (x0, y0) = (rng.below(width / w + 1) * w, rng.below(height / h + 1) * h);
@@ -1989,14 +1989,14 @@ mod tests {
         }
     }
 
-    /// Den handskrivna koden för AVX2 mot den enkla, steg för steg.
+    /// The handwritten code for AVX2 against the plain one, step by step.
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn avx2_ger_samma_som_den_enkla() {
         if !std::arch::is_x86_feature_detected!("avx2") {
             return;
         }
-        // SAFETY: AVX2 finns, det är just prövat. Det gäller alla anrop nedan.
+        // SAFETY: AVX2 is available, that was just tested. This applies to all calls below.
         unsafe {
             check_direction::<u8>(31, |px, bits| x86::direction(px, bits));
             check_direction::<u16>(32, |px, bits| x86::direction(px, bits));
@@ -2006,7 +2006,7 @@ mod tests {
             check_write::<u8>(36, |dst, x0, y0, wide, h, out| x86::write_whole(dst, x0, y0, wide, h, out));
             check_write::<u16>(37, |dst, x0, y0, wide, h, out| x86::write_whole(dst, x0, y0, wide, h, out));
             check_whole::<u8>(38, 8, |src, dst, area, x0, y0, w, h, taps| x86::cdef_filter(src, dst, area, x0, y0, w, h, taps));
-            // Två färgplan ihop: samma plan två gånger ska ge samma svar i båda.
+            // Two chroma planes together: the same plane twice must give the same result in both.
             check_whole::<u8>(41, 8, |src, dst, area, x0, y0, w, h, taps| {
                 let mut twin: Vec<u8> = (0..dst.height()).flat_map(|y| dst.row(0, y, dst.width()).to_vec()).collect();
                 let mut other = PlaneMut::from_slice(&mut twin, dst.width(), dst.width(), dst.height());
@@ -2024,11 +2024,11 @@ mod tests {
         }
     }
 
-    /// Den handskrivna koden för NEON mot den enkla, steg för steg.
+    /// The handwritten code for NEON against the plain one, step by step.
     #[cfg(target_arch = "aarch64")]
     #[test]
     fn neon_ger_samma_som_den_enkla() {
-        // SAFETY: NEON finns på alla aarch64. Det gäller alla anrop nedan.
+        // SAFETY: NEON exists on every aarch64. This applies to all calls below.
         unsafe {
             check_direction::<u8>(31, |px, bits| neon::direction(px, bits));
             check_direction::<u16>(32, |px, bits| neon::direction(px, bits));
@@ -2043,7 +2043,7 @@ mod tests {
         }
     }
 
-    /// Hur lång tid en bild om 1920x1080 tar. Kör med
+    /// How long a 1920x1080 picture takes. Run with
     /// `cargo test --release cdef::tests::fart -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2052,7 +2052,7 @@ mod tests {
         for (sub_x, sub_y, planes) in SHAPES {
             let shape = Shape { width: 1920, height: 1080, sub_x, sub_y, planes, bit_depth: 8 };
             let mut s = random_stream(&mut rng, shape);
-            // Det tyngsta fallet: allt filtreras, med alla styrkor.
+            // The heaviest case: everything is filtered, with all strengths.
             s.mi.iter_mut().for_each(|mi| mi.flags = 0);
             s.idx.fill(0);
             (s.y_pri, s.y_sec, s.uv_pri, s.uv_sec) = ([9; 8], [2; 8], [5; 8], [1; 8]);
@@ -2069,8 +2069,8 @@ mod tests {
         }
     }
 
-    /// Tiden för vart och ett av stegen, i nanosekunder per block om 8x8,
-    /// för den enkla koden och för den som processorn väljer. Kör med
+    /// The time for each of the steps, in nanoseconds per 8x8 block,
+    /// for the plain code and for the one the processor selects. Run with
     /// `cargo test --release cdef::tests::fart_per_steg -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2114,7 +2114,7 @@ mod tests {
                 #[cfg(target_arch = "x86_64")]
                 if cpu::level() == Level::Avx2 {
                     time(&format!("lägga upp {name}"), &mut |x0, y0| {
-                        // SAFETY: AVX2 finns.
+                        // SAFETY: AVX2 is available.
                         unsafe { x86::build_inside(src, x0, y0, wide, 8, std::hint::black_box(&mut block)) };
                         block[40] as usize
                     });
@@ -2132,7 +2132,7 @@ mod tests {
                     #[cfg(target_arch = "x86_64")]
                     if cpu::level() == Level::Avx2 {
                         time(&format!("kärna {name} {pri}/{sec}"), &mut |_, _| {
-                            // SAFETY: AVX2 finns.
+                            // SAFETY: AVX2 is available.
                             unsafe { x86::filter_block(true, std::hint::black_box(&block), wide, groups, &taps, &mut out) };
                             out[3][3] as usize
                         });
@@ -2148,7 +2148,7 @@ mod tests {
                 #[cfg(target_arch = "x86_64")]
                 if cpu::level() == Level::Avx2 {
                     time(&format!("skriva {name}"), &mut |x0, y0| {
-                        // SAFETY: AVX2 finns.
+                        // SAFETY: AVX2 is available.
                         unsafe { x86::write_whole(&mut dst_views[0], x0, y0, wide, 8, std::hint::black_box(&out)) };
                         0
                     });

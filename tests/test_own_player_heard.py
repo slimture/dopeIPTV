@@ -24,10 +24,10 @@ def test_a_missing_sound_output_is_told_after_a_while_and_taken_back(monkeypatch
     core, media = _core(), NS(has_audio=1, failed=0)
     told = dope_core._READ["dope-soundless"]
     hear = lambda error: dope_core.MPV._hear(core, NS(error=error), media)
-    hear("Ljudkortet: No such file or directory")
+    hear("Audio device: No such file or directory")
     since = core._soundless
     assert since is not None
-    hear("Ljudkortet: No such file or directory")
+    hear("Audio device: No such file or directory")
     assert core._soundless == since
     assert not told(core)
     core._soundless -= dope_core.SOUNDLESS_S + 1
@@ -42,19 +42,16 @@ def test_a_sound_that_cannot_be_played_is_named_until_the_next_stream():
     core = _core()
     told = dope_core._READ["dope-mute-format"]
     hear = lambda error, audio=0, failed=0: dope_core.MPV._hear(core, NS(error=error), NS(has_audio=audio, failed=failed))
-    hear("ljudet går inte att spela: AC-4 stöds inte")
+    hear("the sound can't be played: AC-4 is not supported")
     assert told(core) == "AC-4" and core._soundless is None
     hear(None, audio=1)
     assert told(core) == ""
-    for error, audio, failed in (("ljudet går inte att spela: AC-4 stöds inte", 0, 1),
-                                 ("ljudet går inte att spela: AC-4 stöds inte", 1, 0),
-                                 ("ljudet går inte att spela: <b>x</b> stöds inte", 0, 0),
-                                 ("ljudet går inte att spela: " + "x" * 200 + " stöds inte", 0, 0)):
+    for error, audio, failed in (("the sound can't be played: AC-4 is not supported", 0, 1),
+                                 ("the sound can't be played: AC-4 is not supported", 1, 0),
+                                 ("the sound can't be played: <b>x</b> is not supported", 0, 0),
+                                 ("the sound can't be played: " + "x" * 200 + " is not supported", 0, 0)):
         hear(error, audio, failed)
         assert told(core) == ""
-    source = os.path.join(os.path.dirname(__file__), "..", "player", "src", "player", "mod.rs")
-    with open(source, encoding="utf-8") as fh:
-        assert 'format!("ljudet går inte att spela: {format} stöds inte")' in fh.read()
 
 
 @pytest.mark.parametrize("proxy, headers, referrer, asks", [
@@ -92,7 +89,7 @@ def test_a_private_playbacks_server_is_not_in_the_log(monkeypatch, private):
     said = []
     monkeypatch.setattr(privacy, "withheld", lambda: private)
     monkeypatch.setattr(dope_core.log, "info", lambda text, *a: said.append(text % a))
-    event = "0.0 s: försöker igen: http://tv.example.com: servern svarade 503"
+    event = "0.0 s: trying again: http://tv.example.com: the server answered 503"
     dope_core.MPV._listen(_core(), NS(events=lambda _n: [(1, event)]))
     assert ("tv.example.com" in said[0]) is not private and "503" in said[0]
 

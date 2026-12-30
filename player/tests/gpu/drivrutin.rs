@@ -1,7 +1,7 @@
-//! En låtsasdrivrutin för Vulkan Video. Den avkodar i vår programvara, och
-//! skriver upp allt som ett riktigt kort inte får utsättas för: fel ordning,
-//! fel layout, platser som inte finns, det som rivs medan det används, och
-//! det som blir kvar.
+//! A mock driver for Vulkan Video. It decodes in our software, and
+//! records everything that a real GPU must not be exposed to: wrong order,
+//! wrong layout, slots that do not exist, what is destroyed while in use, and
+//! what is left behind.
 #![allow(non_snake_case, clippy::missing_safety_doc, clippy::too_many_arguments)]
 use super::strom::{self, Av1Std, Decoded, Parameters, Reference, Soft, Std, Vp9Std};
 use dopeplayer::video::gpu::vk::*;
@@ -16,24 +16,24 @@ use std::time::{Duration, Instant};
 
 type Res<T> = Result<T, String>;
 
-/// Vad som går fel, och vid vilken gång i ordningen.
+/// What goes wrong, and at which time in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Fail {
-    /// Något går inte att skapa, för att minnet är slut.
+    /// Something cannot be created, because the memory is full.
     Create,
-    /// Kortet tappas när något lämnas in.
+    /// The GPU is lost when something is submitted.
     Submit,
-    /// Kortet tappas mitt i en bild.
+    /// The GPU is lost in the middle of a picture.
     Decode,
-    /// Kortet blir aldrig klart.
+    /// The GPU never finishes.
     Hang,
-    /// Kortet säger att bilden inte gick att avkoda.
+    /// The GPU says that the picture could not be decoded.
     Status,
-    /// Minnet går inte att lämna ut.
+    /// The memory cannot be exported.
     Export,
 }
 
-/// Hur kortet är beskaffat.
+/// What the GPU is like.
 #[derive(Debug, Clone, Copy)]
 pub struct Setup {
     pub codecs: u32,
@@ -48,7 +48,7 @@ pub struct Setup {
     pub slots: u32,
     pub interlaced: bool,
     pub deep: bool,
-    /// Kortet lämnar ut minne, och semaforer.
+    /// The GPU exports memory, and semaphores.
     pub share: (bool, bool),
     pub fail: Option<(Fail, usize)>,
 }
@@ -78,10 +78,10 @@ const H264: u32 = VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR;
 const HEVC: u32 = VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR;
 const VP9: u32 = VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR;
 const AV1: u32 = VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR;
-/// Köerna: den som ritar, den som avkodar, och den som räknar.
+/// The queues: the one that draws, the one that decodes, and the one that computes.
 const DECODE: u32 = 1;
 
-/// Ett låtsaskort med allt som finns på det.
+/// A mock GPU with everything that is on it.
 #[derive(Default)]
 pub struct World {
     pub setup: Setup,
@@ -89,7 +89,7 @@ pub struct World {
     moved: Condvar,
     pub wrong: Mutex<Vec<String>>,
     pub decoded: AtomicUsize,
-    /// Instanser som inte är rivna.
+    /// Instances that have not been destroyed.
     pub instances: AtomicUsize,
 }
 
@@ -97,14 +97,14 @@ pub struct World {
 struct State {
     last: u64,
     objects: HashMap<u64, Object>,
-    /// Minnet är slut när så mycket är taget. Räknas bara.
+    /// The memory is full when this much is taken. Only counted.
     times: HashMap<Fail, usize>,
     lost: bool,
     hung: bool,
 }
 
 struct Object {
-    /// Kommandon på väg som använder den.
+    /// Commands on their way that use it.
     busy: usize,
     what: What,
 }
@@ -115,30 +115,30 @@ enum What {
     Image { extent: VkExtent3D, usage: u32, shared: bool, memory: bool, layers: Vec<Layer> },
     View { image: u64, layer: usize },
     Semaphore(u64),
-    /// En semafor som bara slår om. Den är sann när den väntar på någon.
+    /// A semaphore that only toggles. It is true when it is waiting for someone.
     Switch(bool),
-    /// En vanlig bild som går att lämna ut.
+    /// An ordinary picture that can be exported.
     Sheet(Sheet),
     Queries(Vec<Query>),
     Pool { family: u32, buffers: Vec<usize> },
     Session(Session),
-    /// `source` är adressen till kedjan som de skapades ur.
+    /// `source` is the address of the chain that they were created from.
     Parameters { session: u64, inner: Arc<Parameters>, source: usize },
 }
 
 pub struct Sheet {
     extent: VkExtent3D,
-    /// Byte i en bildpunkt.
+    /// Bytes in a pixel.
     pixel: usize,
     memory: Option<Memory>,
     layout: VkImageLayout,
     written: Stamp,
-    /// OpenGL har den.
+    /// OpenGL has it.
     outside: bool,
     filled: bool,
 }
 
-/// Minnet, och det som processorn ser av det tills den ber om mer.
+/// The memory, and what the processor sees of it until it asks for more.
 #[derive(Clone, Copy)]
 struct Memory {
     data: *mut u8,
@@ -146,7 +146,7 @@ struct Memory {
     size: usize,
 }
 
-// SAFETY: provet ser till att en i taget rör minnet, som med ett riktigt kort.
+// SAFETY: the test makes sure that one at a time touches the memory, as with a real GPU.
 unsafe impl Send for Memory {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -161,10 +161,10 @@ enum Query {
 struct Layer {
     layout: VkImageLayout,
     content: Option<Content>,
-    /// Inlämningen som skrev, och den som läste i en annan kö.
+    /// The submission that wrote, and the one that read in another queue.
     written: Stamp,
     read: Stamp,
-    /// Skrivet av avkodaren, och inte synligt för den än.
+    /// Written by the decoder, and not visible to it yet.
     hidden: bool,
 }
 
@@ -177,14 +177,14 @@ struct Stamp {
 #[derive(Clone)]
 struct Content {
     id: u32,
-    /// `None` när bara det ena fältet är klart, och i så fall om det är det nedre.
+    /// `None` when only one field is finished, and in that case whether it is the bottom one.
     data: Option<Arc<Decoded>>,
     bottom: bool,
     poc: i32,
 }
 
 struct Session {
-    /// Kan lägga på filmkorn.
+    /// Can apply film grain.
     grain: bool,
     codec: u32,
     extent: VkExtent2D,
@@ -202,8 +202,8 @@ struct Resource {
     size: (u32, u32),
 }
 
-/// Ett handtag som laddaren ska kunna läsa: först ett tal som är gemensamt
-/// för allt i samma instans eller enhet.
+/// A handle that the loader must be able to read: first a number that is shared
+/// by everything in the same instance or device.
 #[repr(C)]
 struct Handle {
     key: usize,
@@ -219,7 +219,7 @@ enum Kind {
     Commands { pool: u64, family: u32, tape: Mutex<Tape> },
 }
 
-/// Det som är inspelat i en kommandobuffert.
+/// What is recorded in a command buffer.
 #[derive(Default)]
 struct Tape {
     phase: Phase,
@@ -265,9 +265,9 @@ enum Command {
     Decode(Box<Picture>),
     End,
     Copy { image: u64, layout: VkImageLayout, buffer: u64, regions: Vec<VkBufferImageCopy> },
-    /// Från avkodarens bild till en som går att lämna ut.
+    /// From the decoder's picture to one that can be exported.
     Move { image: u64, sheet: u64, region: VkImageCopy },
-    /// En sådan bild byter layout, och kanske ägare.
+    /// Such a picture changes layout, and perhaps owner.
     Hand { sheet: u64, from: VkImageLayout, to: VkImageLayout, out: Option<bool> },
 }
 
@@ -282,7 +282,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Handtagen som gäller just nu.
+/// The handles that are valid right now.
 static LIVE: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
 static KEYS: AtomicUsize = AtomicUsize::new(1);
 
@@ -297,33 +297,33 @@ fn at<'a>(handle: usize) -> &'a Handle {
         eprintln!("ett handtag som inte finns: {handle:#x}\n{}", std::backtrace::Backtrace::force_capture());
         std::process::abort();
     }
-    // SAFETY: det finns, och tas bara bort av `drop_handle`.
+    // SAFETY: it exists, and is only removed by `drop_handle`.
     unsafe { &*(handle as *const Handle) }
 }
 
 fn drop_handle(handle: usize) {
     at(handle);
     lock(&LIVE).get_or_insert_default().remove(&handle);
-    // SAFETY: skapat av `handle`, och togs bort ur listan just nu.
+    // SAFETY: created by `handle`, and was removed from the list just now.
     drop(unsafe { Box::from_raw(handle as *mut Handle) });
 }
 
 fn slice<'a, T>(data: *const T, count: u32) -> &'a [T] {
-    // SAFETY: den som anropar Vulkan lovar att där ligger så många.
+    // SAFETY: the caller of Vulkan promises that there are this many there.
     if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, count as usize) } }
 }
 
-/// Alla kedjor börjar så.
+/// All chains start like this.
 #[repr(C)]
 struct Link {
     kind: VkStructureType,
     next: *mut Link,
 }
 
-/// Den i kedjan som är av typen `T`.
+/// The one in the chain that is of type `T`.
 fn chain<'a, T: Default>(mut next: *const c_void) -> Option<&'a mut T> {
     let sample = T::default();
-    // SAFETY: allt i en kedja börjar som `Link`.
+    // SAFETY: everything in a chain starts as `Link`.
     unsafe {
         let kind = (*(&raw const sample).cast::<Link>()).kind;
         while !next.is_null() {
@@ -349,8 +349,8 @@ impl World {
         }
     }
 
-    /// Läser om det som parametrarna skapades ur, som NVIDIA gör. Ett kort som har hängt sig
-    /// kan göra det när som helst, också när spelaren har gått över till programvara.
+    /// Rereads what the parameters were created from, as NVIDIA does. A GPU that has hung
+    /// can do that at any time, also when the player has gone over to software.
     pub fn read_again(&self) -> usize {
         let state = lock(&self.state);
         let made = state.objects.values().filter_map(|o| if let What::Parameters { inner, source, .. } = &o.what { Some((inner, source)) } else { None });
@@ -363,14 +363,14 @@ impl World {
         made.len()
     }
 
-    /// Ska det här gå fel nu?
+    /// Should this go wrong now?
     fn fails(&self, state: &mut State, how: Fail) -> bool {
         let time = state.times.entry(how).or_default();
         *time += 1;
         self.setup.fail == Some((how, *time - 1))
     }
 
-    /// Hur många gånger det har hänt.
+    /// How many times it has happened.
     pub fn times(&self, how: Fail) -> usize {
         lock(&self.state).times.get(&how).copied().unwrap_or(0)
     }
@@ -383,7 +383,7 @@ impl World {
         state.last += 1;
         let last = state.last;
         state.objects.insert(last, Object { busy: 0, what: what.0 });
-        // SAFETY: `out` är den anropandes.
+        // SAFETY: `out` belongs to the caller.
         unsafe { *out = last };
         VK_SUCCESS
     }
@@ -407,7 +407,7 @@ impl World {
     }
 }
 
-/// Bara så att `What` inte behöver vara öppen.
+/// Only so that `What` does not need to be public.
 pub struct What2(What);
 
 impl State {
@@ -418,7 +418,7 @@ impl State {
         }
     }
 
-    /// Har semaforen kommit så långt?
+    /// Has the semaphore got that far?
     fn passed(&mut self, stamp: &Stamp) -> bool {
         match self.what(stamp.semaphore) {
             Ok(What::Semaphore(value)) => *value >= stamp.value,
@@ -460,7 +460,7 @@ impl State {
     }
 }
 
-/// Det som gäller medan en inlämning körs.
+/// What applies while a submission runs.
 struct Run<'a> {
     world: &'a World,
     waits: Vec<Stamp>,
@@ -476,15 +476,15 @@ struct Coding {
 }
 
 impl Run<'_> {
-    /// Har vi väntat på det som hände då? Samma kö går i ordning.
+    /// Have we waited for what happened then? The same queue goes in order.
     fn after(&self, then: Stamp) -> bool {
         then == Stamp::default() || then.semaphore == self.own.semaphore || self.waits.iter().any(|w| w.semaphore == then.semaphore && w.value >= then.value)
     }
 
     fn step(&mut self, command: &Command) -> Res<()> {
         let mut state = lock(&self.world.state);
-        // Tappas kortet räknas allt som klart, och då får spelaren riva det
-        // vi använder. Därför ses det efter med samma lås som letar upp det.
+        // If the GPU is lost everything counts as finished, and then the player may destroy what
+        // we are using. So this is checked with the same lock that looks it up.
         if state.lost {
             return Ok(());
         }
@@ -540,7 +540,7 @@ impl Run<'_> {
                     if owner != session {
                         return Err("parametrarna hör till en annan session".into());
                     }
-                    // Som NVIDIA: det som pekades ut läses igen för varje bild.
+                    // Like NVIDIA: what was pointed out is read again for each picture.
                     if !read_parameters(*source as *const c_void)?.same(inner) {
                         return Err("det som parametrarna skapades ur är borta".into());
                     }
@@ -573,7 +573,7 @@ impl Run<'_> {
             Command::Hand { sheet, from, to, out } => {
                 let own = self.own;
                 let written = state.sheet(*sheet)?.written;
-                // Den som läser till minnet har väntat i sin egen tråd.
+                // The one that reads to memory has waited in its own thread.
                 let waited = self.after(written) || state.passed(&written);
                 let place = state.sheet(*sheet)?;
                 if !waited {
@@ -617,7 +617,7 @@ impl Run<'_> {
                 }
                 for line in 0..h {
                     let from = &source[(y + line) * row + x * place.pixel..][..w * place.pixel];
-                    // SAFETY: minnet rymmer bilden, rad för rad.
+                    // SAFETY: the memory holds the picture, row by row.
                     unsafe { std::ptr::copy_nonoverlapping(from.as_ptr(), memory.data.add(line * w * place.pixel), from.len()) };
                 }
                 (place.filled, place.written) = (true, own);
@@ -638,7 +638,7 @@ impl Run<'_> {
                 }
                 *unread = true;
                 for line in 0..h {
-                    // SAFETY: granskat ovan.
+                    // SAFETY: checked above.
                     unsafe { std::ptr::copy_nonoverlapping(from.data.add(line * w * pixel), memory.data.add(region.bufferOffset as usize + line * row), w * pixel) };
                 }
             }
@@ -666,7 +666,7 @@ impl Run<'_> {
                         return Err("bufferten räcker inte".into());
                     }
                     *unread = true;
-                    // SAFETY: bufferten räcker och dess minne lever medan den används.
+                    // SAFETY: the buffer is large enough and its memory lives while it is used.
                     unsafe { std::ptr::copy_nonoverlapping(source.as_ptr(), memory.data.add(region.bufferOffset as usize), source.len()) };
                 }
             }
@@ -674,7 +674,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Avkodar en bild.
+    /// Decodes a picture.
     fn decode(&mut self, picture: &Picture) -> Res<()> {
         let coding = self.coding.as_ref().ok_or("ingen session är öppen")?;
         let setup = &self.world.setup;
@@ -724,11 +724,11 @@ impl Run<'_> {
         if picture.std.grain() && !session.grain {
             return Err("sessionen kan inte lägga på korn".into());
         }
-        // Med korn är bilden att visa alltid en egen.
+        // With grain the picture to show is always a separate one.
         if coincide != (setup.coincide && !picture.std.grain()) {
             return Err("bilden att visa och platsen i bildminnet".into());
         }
-        // En annan plats som är i bruk får inte skrivas över.
+        // Another slot that is in use must not be overwritten.
         let held: Vec<(usize, Resource)> = session.slots.iter().enumerate().filter_map(|(i, s)| Some((i, (*s)?))).collect();
         if held.iter().any(|(i, r)| *i != own as usize && (r.image, r.layer) == (picture.setup.0.image, picture.setup.0.layer)) {
             return Err("skriver över en bild på en annan plats".into());
@@ -759,7 +759,7 @@ impl Run<'_> {
                 layer.hidden = true;
             }
         }
-        // Halvan som redan finns, när det här är det andra fältet.
+        // The half that already exists, when this is the second field.
         let field = picture.std.field();
         let half = state.layer(picture.setup.0.image, picture.setup.0.layer)?.content.clone();
         let second = match (&half, field) {
@@ -788,8 +788,8 @@ impl Run<'_> {
         }
         let What::Buffer { memory, .. } = state.what(picture.buffer)? else { return Err("inte en buffert".into()) };
         let memory = memory.ok_or("bufferten saknar minne")?;
-        // Med låset: tappas kortet får bufferten rivas medan vi avkodar.
-        // SAFETY: `range` är granskad mot bufferten, som finns nu.
+        // With the lock: if the GPU is lost the buffer may be destroyed while we decode.
+        // SAFETY: `range` is checked against the buffer, which exists now.
         let data = unsafe { std::slice::from_raw_parts(memory.data.add(picture.range.0 as usize), picture.range.1 as usize) }.to_vec();
         drop(state);
         let done = soft.decode(&coding.parameters, &picture.std, &refs, &live, id, second, &data, &picture.offsets);
@@ -819,7 +819,7 @@ impl Run<'_> {
     }
 }
 
-/// En kö: det som lämnas in körs i ordning.
+/// A queue: what is submitted runs in order.
 fn serve(world: &World, tasks: Receiver<Submission>) {
     for task in tasks {
         let mut state = lock(&world.state);
@@ -828,7 +828,7 @@ fn serve(world: &World, tasks: Receiver<Submission>) {
         }
         while !state.lost && (state.hung || task.waits.iter().any(|w| !state.passed(w))) {
             if state.hung {
-                // Det som hänger blir aldrig klart, men provet ska ta slut.
+                // What hangs never finishes, but the test must end.
                 return;
             }
             state = world.moved.wait_timeout(state, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
@@ -851,7 +851,7 @@ fn serve(world: &World, tasks: Receiver<Submission>) {
                 }
                 if let Err(what) = run.step(command) {
                     world.complain(what);
-                    // Så att provet inte fortsätter på fel som följer.
+                    // So that the test does not go on with errors that follow.
                     lock(&world.state).lost = true;
                     break;
                 }
@@ -860,7 +860,7 @@ fn serve(world: &World, tasks: Receiver<Submission>) {
         tape.phase = Phase::Done;
         drop(tape);
         let mut state = lock(&world.state);
-        // Den andra kön kan ha tappat kortet mitt i.
+        // The other queue may have lost the GPU in the middle of it.
         let lost = state.lost;
         for id in &task.uses {
             if let Some(object) = state.objects.get_mut(id) {
@@ -888,10 +888,10 @@ fn serve(world: &World, tasks: Receiver<Submission>) {
     }
 }
 
-// ---- Instansen och kortet ----
+// ---- The instance and the GPU ----
 
 thread_local! {
-    /// Kortet som nästa instans på den här tråden får.
+    /// The GPU that the next instance on this thread gets.
     pub static NEXT: RefCell<Option<Arc<World>>> = const { RefCell::new(None) };
 }
 
@@ -911,7 +911,7 @@ unsafe extern "system" fn vkDestroyInstance(instance: VkInstance, _: *const VkAl
     drop_handle(instance);
 }
 
-/// Listor lämnas ut så: först antalet, sedan så många som får plats.
+/// Lists are handed out like this: first the count, then as many as there is room for.
 unsafe fn list<T: Copy>(all: &[T], count: *mut u32, out: *mut T) -> VkResult {
     unsafe {
         if out.is_null() {
@@ -1005,7 +1005,7 @@ fn families(setup: &Setup) -> Vec<(VkQueueFamilyProperties, u32)> {
     if setup.copy_queue {
         out.push((family(VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1), 0));
     } else {
-        // Utan en kö för beräkningar får den som avkodar kopiera själv.
+        // Without a queue for compute the one that decodes has to copy itself.
         out[0].0.queueFlags = VK_QUEUE_TRANSFER_BIT;
     }
     out
@@ -1038,7 +1038,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties2(card: VkPhys
     }
 }
 
-/// Minnet på kortet, det som båda ser, och det som processorn måste be om.
+/// The memory on the GPU, the one both see, and the one the processor must ask for again.
 const LOCAL: u32 = 0;
 const BOTH: u32 = 1;
 const CACHED: u32 = 2;
@@ -1127,7 +1127,7 @@ unsafe extern "system" fn vkEnumerateDeviceExtensionProperties(card: VkPhysicalD
 const EIGHT: VkFormat = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
 const TEN: VkFormat = VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
 
-/// Byte i en punkt, för bilderna som går att lämna ut.
+/// Bytes in a pixel, for the pictures that can be exported.
 fn pixel(format: VkFormat) -> Option<usize> {
     match format {
         VK_FORMAT_R8_UNORM => Some(1),
@@ -1137,7 +1137,7 @@ fn pixel(format: VkFormat) -> Option<usize> {
     }
 }
 
-/// Formatet för en profil, om kortet klarar den.
+/// The format for a profile, if the GPU can handle it.
 fn profile(setup: &Setup, p: &VkVideoProfileInfoKHR) -> Result<VkFormat, VkResult> {
     if p.videoCodecOperation & setup.codecs == 0 || p.videoCodecOperation.count_ones() != 1 {
         return Err(VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR);
@@ -1188,7 +1188,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceVideoCapabilitiesKHR(card: VkPhysic
     } else if codec == VP9 {
         let Some(vp9) = chain::<VkVideoDecodeVP9CapabilitiesKHR>(out.pNext) else { return VK_ERROR_INITIALIZATION_FAILED };
         vp9.maxLevel = STD_VIDEO_VP9_LEVEL_6_2;
-        // Fler behövs aldrig, och det är vad riktiga kort säger.
+        // More are never needed, and this is what real GPUs say.
         out.maxActiveReferencePictures = 3;
     } else if codec == AV1 {
         let Some(av1) = chain::<VkVideoDecodeAV1CapabilitiesKHR>(out.pNext) else { return VK_ERROR_INITIALIZATION_FAILED };
@@ -1201,7 +1201,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceVideoCapabilitiesKHR(card: VkPhysic
     VK_SUCCESS
 }
 
-/// Får bilder användas så?
+/// May pictures be used like this?
 fn usable(setup: &Setup, usage: u32) -> bool {
     let (dpb, dst, copy) = (VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR, VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR, VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     let video = usage & (dpb | dst);
@@ -1244,7 +1244,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceVideoFormatPropertiesKHR(
     VK_SUCCESS
 }
 
-// ---- Enheten ----
+// ---- The device ----
 
 unsafe extern "system" fn vkCreateDevice(card: VkPhysicalDevice, info: *const VkDeviceCreateInfo, _: *const VkAllocationCallbacks, out: *mut VkDevice) -> VkResult {
     let world = at(card).world.clone();
@@ -1306,7 +1306,7 @@ fn kind(what: &What) -> &'static str {
     match what {
         What::Memory { .. } => "minne",
         What::Buffer { .. } => "en buffert",
-        What::Image { .. } => "en bild",
+        What::Image { .. } => "a picture",
         What::View { .. } => "en vy",
         What::Semaphore(_) | What::Switch(_) => "en semafor",
         What::Sheet(_) => "en bild att lämna ut",
@@ -1338,7 +1338,7 @@ unsafe extern "system" fn vkAllocateMemory(device: VkDevice, info: *const VkMemo
     let size = info.allocationSize as usize;
     let visible = info.memoryTypeIndex != LOCAL;
     let coherent = info.memoryTypeIndex == BOTH || world.setup.coherent;
-    // Bilderna ligger inte i minnet, så det på kortet behöver inget.
+    // The pictures are not in the memory, so what is on the GPU needs nothing.
     let space = |real: bool| if real { Box::into_raw(vec![0xaau8; size].into_boxed_slice()).cast::<u8>() } else { null_mut() };
     let outside = chain::<VkExportMemoryAllocateInfo>(info.pNext).is_some();
     let data = space(visible || outside);
@@ -1353,7 +1353,7 @@ unsafe extern "system" fn vkAllocateMemory(device: VkDevice, info: *const VkMemo
 fn free(memory: Memory) {
     for data in [memory.data, if memory.view == memory.data { null_mut() } else { memory.view }] {
         if !data.is_null() {
-            // SAFETY: skapat i `vkAllocateMemory` med den storleken.
+            // SAFETY: created in `vkAllocateMemory` with that size.
             drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, memory.size)) });
         }
     }
@@ -1366,7 +1366,7 @@ unsafe extern "system" fn vkFreeMemory(device: VkDevice, memory: VkDeviceMemory,
         _ => None,
     };
     if let Some(What::Memory { data, .. }) = world.destroy(memory, "minne", |w| matches!(w, What::Memory { .. })) {
-        // OpenGL kan ha det kvar, så det får ligga.
+        // OpenGL can still have it, so it is left there.
         if super::ogl::handed(data.data) {
             return;
         }
@@ -1400,7 +1400,7 @@ unsafe extern "system" fn vkInvalidateMappedMemoryRanges(device: VkDevice, count
         match state.what(range.memory) {
             Ok(What::Memory { data, coherent, mapped: true, .. }) if range.offset == 0 && range.size == VK_WHOLE_SIZE => {
                 if !*coherent {
-                    // SAFETY: båda är lika stora, och kortet är klart med minnet.
+                    // SAFETY: both are the same size, and the GPU is done with the memory.
                     unsafe { std::ptr::copy_nonoverlapping(data.data, data.view, data.size) };
                 }
             }
@@ -1472,7 +1472,7 @@ unsafe extern "system" fn vkCreateImage(device: VkDevice, info: *const VkImageCr
 }
 
 unsafe extern "system" fn vkDestroyImage(device: VkDevice, image: VkImage, _: *const VkAllocationCallbacks) {
-    at(device).world.destroy(image, "en bild", |w| matches!(w, What::Image { .. } | What::Sheet(_)));
+    at(device).world.destroy(image, "a picture", |w| matches!(w, What::Image { .. } | What::Sheet(_)));
 }
 
 unsafe extern "system" fn vkGetImageMemoryRequirements(device: VkDevice, image: VkImage, out: *mut VkMemoryRequirements) {
@@ -1549,7 +1549,7 @@ unsafe extern "system" fn vkGetSemaphoreFdKHR(device: VkDevice, info: *const VkS
 }
 
 impl World {
-    /// OpenGL väntar på en semafor. Kopian ska redan vara klar.
+    /// OpenGL waits for a semaphore. The copy must already be done.
     pub fn waited(&self, semaphore: u64) {
         match lock(&self.state).what(semaphore) {
             Ok(What::Switch(on)) if *on => *on = false,
@@ -1605,7 +1605,7 @@ unsafe extern "system" fn vkGetQueryPoolResults(device: VkDevice, pool: VkQueryP
     }
 }
 
-// ---- Kommandon ----
+// ---- Commands ----
 
 unsafe extern "system" fn vkCreateCommandPool(device: VkDevice, info: *const VkCommandPoolCreateInfo, _: *const VkAllocationCallbacks, out: *mut VkCommandPool) -> VkResult {
     at(device).world.create(What2(What::Pool { family: unsafe { (*info).queueFamilyIndex }, buffers: Vec::new() }), out)
@@ -1656,7 +1656,7 @@ unsafe extern "system" fn vkEndCommandBuffer(commands: VkCommandBuffer) -> VkRes
     VK_SUCCESS
 }
 
-/// Spelar in ett kommando, eller skriver upp vad som är fel med det.
+/// Records a command, or notes what is wrong with it.
 fn record(commands: VkCommandBuffer, uses: &[u64], video: bool, make: impl FnOnce(&mut State) -> Res<Command>) {
     let world = &at(commands).world;
     let Kind::Commands { tape, family, .. } = &at(commands).kind else { unreachable!() };
@@ -1870,7 +1870,7 @@ unsafe extern "system" fn vkQueueSubmit2(queue: VkQueue, count: u32, infos: *con
         }
         tape.phase = Phase::Pending;
         let mut uses: HashSet<u64> = tape.uses.iter().copied().chain([*pool]).chain(waits.iter().chain(&signals).map(|s| s.semaphore)).collect();
-        // Det som en vy eller en session i sin tur bygger på.
+        // What a view or a session in turn builds on.
         for id in uses.clone() {
             if let Ok(What::View { image, .. }) = state.what(id) {
                 uses.insert(*image);
@@ -1888,7 +1888,7 @@ unsafe extern "system" fn vkQueueSubmit2(queue: VkQueue, count: u32, infos: *con
     VK_SUCCESS
 }
 
-// ---- Sessionen ----
+// ---- The session ----
 
 unsafe extern "system" fn vkCreateVideoSessionKHR(device: VkDevice, info: *const VkVideoSessionCreateInfoKHR, _: *const VkAllocationCallbacks, out: *mut VkVideoSessionKHR) -> VkResult {
     let (world, info) = (&at(device).world, unsafe { &*info });
@@ -1923,7 +1923,7 @@ unsafe extern "system" fn vkDestroyVideoSessionKHR(device: VkDevice, session: Vk
 
 unsafe extern "system" fn vkGetVideoSessionMemoryRequirementsKHR(_: VkDevice, _: VkVideoSessionKHR, count: *mut u32, out: *mut VkVideoSessionMemoryRequirementsKHR) -> VkResult {
     let need = |index| VkVideoSessionMemoryRequirementsKHR { memoryBindIndex: index, memoryRequirements: VkMemoryRequirements { size: 4096, alignment: 256, memoryTypeBits: 1 << LOCAL }, ..Default::default() };
-    // Numren behöver inte komma i ordning.
+    // The numbers do not need to come in order.
     unsafe { list(&[need(4), need(1)], count, out) }
 }
 
@@ -1987,7 +1987,7 @@ unsafe extern "system" fn vkDestroyVideoSessionParametersKHR(device: VkDevice, p
 macro_rules! find {
     ($wanted:expr; $($name:ident: $kind:ident,)*) => {
         match $wanted {
-            // SAFETY: den som får funktionen vet vad den har för typ.
+            // SAFETY: the receiver of the function knows what type it has.
             $(stringify!($name) => Some(unsafe { std::mem::transmute::<$kind, unsafe extern "system" fn()>($name) }),)*
             _ => None,
         }

@@ -1,4 +1,4 @@
-//! AV1 i spelaren: paket in, bilder att visa ut.
+//! AV1 in the player: packets in, pictures to show out.
 use crate::video::hold::{Hold, Holding};
 use super::{Decoder, Frame, Settings, Shown};
 use crate::demux::{ColourInfo, Mastering, Packet};
@@ -10,25 +10,25 @@ use std::sync::Arc;
 
 enum Core {
     Soft(Box<Decoder>),
-    /// På grafikkortet, med programvaran som reserv.
+    /// On the GPU, with software as the reserve.
     Card(Box<Hybrid<Whole<Av1>>>),
 }
 
 pub struct Playback {
     core: Core,
-    /// Spårets beskrivning.
+    /// The description of the track.
     private: Vec<u8>,
     pace: Pace,
-    /// Som för de andra formaten: tiden för den senaste bilden som visades,
-    /// och för den första som hölls tillbaka sedan dess.
+    /// As for the other formats: the time of the last picture shown,
+    /// and of the first one held back since then.
     holding: Holding,
-    /// Det filen säger om färgerna.
+    /// What the file says about the colors.
     described: Option<ColourInfo>,
 }
 
 impl Playback {
-    /// `private` är spårets beskrivning (av1C) ur Matroska eller MP4, tom
-    /// för en transportström.
+    /// `private` is the description of the track (av1C) from Matroska or MP4, empty
+    /// for a transport stream.
     pub fn new(private: &[u8], threads: usize) -> Self {
         let mut core = Decoder::new(Settings { threads, ..Settings::default() });
         if !private.is_empty() {
@@ -37,7 +37,7 @@ impl Playback {
         Self { core: Core::Soft(Box::new(core)), private: private.to_vec(), pace: Pace::default(), holding: Holding::default(), described: None }
     }
 
-    /// Avkodar på kortet härifrån, om det går.
+    /// Decodes on the GPU from here on, if possible.
     pub fn use_card(&mut self, choice: &Choice) {
         let mut card: Hybrid<Whole<Av1>> = Hybrid::new(Default::default());
         card.soft.budget().most = self.budget().most;
@@ -148,10 +148,10 @@ impl Memory for Frame {
     }
 }
 
-/// Färgerna med spelarens mått på ljus och färg.
+/// The colors in the player's units for light and color.
 fn colour_info(colour: &super::Colour) -> ColourInfo {
     let silent = (colour.primaries, colour.transfer, colour.matrix, colour.full_range) == (2, 2, 2, false);
-    // Från 1/65536 till 1/50000, och från 1/256 och 1/16384 till 1/10000.
+    // From 1/65536 to 1/50000, and from 1/256 and 1/16384 to 1/10000.
     let place = |[x, y]: [u16; 2]| {
         let one = |v: u16| ((u32::from(v) * 50_000 + 32_768) >> 16) as u16;
         (one(x), one(y))
@@ -172,7 +172,7 @@ fn colour_info(colour: &super::Colour) -> ColourInfo {
     }
 }
 
-/// Det som är lika vem som än avkodade bilden.
+/// What is the same whoever decoded the picture.
 struct Look<'a> {
     size: (usize, usize),
     render: (usize, usize),
@@ -186,7 +186,7 @@ struct Look<'a> {
 }
 
 impl Look<'_> {
-    /// Takten är (0, 1) när strömmen inte säger den.
+    /// The frame rate is (0, 1) when the stream does not state it.
     fn out(&self, pixels: Option<Pixels>, file: Option<ColourInfo>) -> Out {
         let ((width, height), render) = (self.size, self.render);
         let aspect = if render == self.size || render.0 == 0 || render.1 == 0 { (0, 0) } else { (render.0 as u32, render.1 as u32) };
@@ -218,7 +218,7 @@ fn sampling(monochrome: bool, subsampling: (u8, u8)) -> Sampling {
     }
 }
 
-/// En bild ur programvaran.
+/// A picture from the software.
 pub(crate) fn out(frame: Frame, file: Option<ColourInfo>) -> Out {
     let look = Look {
         size: (frame.width, frame.height),
@@ -234,7 +234,7 @@ pub(crate) fn out(frame: Frame, file: Option<ColourInfo>) -> Out {
     look.out(Some(Pixels::Memory { owner: Arc::new(frame), at: (0, 0) }), file)
 }
 
-/// En bild från kortet.
+/// A picture from the GPU.
 pub(crate) fn shown(shown: &Shown, pixels: Option<Pixels>, broken: bool, file: Option<ColourInfo>) -> Out {
     let (h, seq) = (&shown.header, &shown.header.seq);
     let look = Look {

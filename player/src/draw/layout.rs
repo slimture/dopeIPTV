@@ -1,6 +1,6 @@
-//! Reglerna i ett typsnitt för hur former byts ut och flyttas (GSUB och GPOS
-//! i OpenType). Allt läses med gränser, så att ett trasigt typsnitt på sin
-//! höjd ger fel form.
+//! The rules in a font for how glyphs are substituted and moved (GSUB and GPOS
+//! in OpenType). Everything is read with bounds, so a broken font gives the wrong
+//! glyph at worst.
 use super::unicode::{self, Bidi, Indic};
 
 pub fn u16_at(d: &[u8], at: usize) -> Option<u16> {
@@ -19,7 +19,7 @@ fn us(d: &[u8], at: usize) -> Option<usize> {
     u16_at(d, at).map(usize::from)
 }
 
-/// En plats som står som avstånd från `base`. Noll betyder att den saknas.
+/// A position given as an offset from `base`. Zero means that it is missing.
 fn link(d: &[u8], base: usize, at: usize) -> Option<usize> {
     us(d, at).filter(|&o| o != 0).map(|o| base + o)
 }
@@ -28,40 +28,40 @@ const BASE: u8 = 1;
 const LIGATURE: u8 = 2;
 const MARK: u8 = 3;
 
-/// Vilka tecken en regel gäller och hur mycket den får se.
+/// Which characters a rule applies to and how much it may see.
 pub const ALL: u32 = 1;
-/// Alla, och regeln får se utanför stavelsen.
+/// All, and the rule may see outside the syllable.
 pub const FREE: u32 = 0x100;
 const MAX_DEPTH: u32 = 6;
 
-/// En form på väg att bli rätt.
+/// A glyph on its way to being right.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Item {
     pub glyph: u16,
     pub c: char,
-    /// Första tecknet i texten som formen hör till.
+    /// The first character in the text that the glyph belongs to.
     pub cluster: u32,
-    /// Vilka regler som gäller den.
+    /// Which rules apply to it.
     pub mask: u32,
     pub syllable: u32,
-    /// Skriftens egen indelning och ordning.
+    /// The script's own classification and order.
     pub kind: Indic,
     pub order: u8,
-    /// Bas, hopslagen eller märke.
+    /// Base, ligature or mark.
     class: u8,
-    /// Sammanslagningens nummer, och vilken del av den som ett märke sitter på.
+    /// The number of the ligature, and which part of it a mark sits on.
     joined: u32,
     part: u8,
     parts: u8,
-    /// En av flera former från en enda.
+    /// One of several glyphs from a single one.
     split: bool,
     pub changed: bool,
     pub x: i32,
     pub y: i32,
     pub advance: i32,
-    /// Hur långt bort formen ligger som den här sitter på.
+    /// How far away the glyph is that this one sits on.
     onto: i32,
-    /// Sitter på den genom att raden fortsätter, inte som ett märke.
+    /// Sits on it because the line continues, not as a mark.
     cursive: bool,
 }
 
@@ -74,19 +74,19 @@ impl Item {
         self.class == MARK
     }
 
-    /// Slogs ihop av flera, och är inte ett delat tecken.
+    /// Was merged from several, and is not a split character.
     pub fn ligature(&self) -> bool {
         self.parts > 1
     }
 }
 
-/// Ett steg: reglerna tas i nummerordning inom steget.
+/// One step: the rules are taken in numerical order within the step.
 pub type Step = &'static [(&'static [u8; 4], u32)];
 
-/// En regel, och vilka tecken den gäller.
+/// A rule, and which characters it applies to.
 pub type Rule = (u16, u32);
 
-/// Grupperna som formerna hör till (GDEF).
+/// The classes that the glyphs belong to (GDEF).
 #[derive(Default)]
 pub struct Groups {
     data: Vec<u8>,
@@ -120,12 +120,12 @@ impl Groups {
     }
 }
 
-/// Trasiga typsnitt får inte flytta former hur långt som helst.
+/// Broken fonts may not move glyphs arbitrarily far.
 fn near(v: i32) -> i32 {
     v.clamp(-0xff_ffff, 0xff_ffff)
 }
 
-/// Platsen i en sorterad lista. Raderna är `size` byte.
+/// The position in a sorted list. The rows are `size` bytes.
 fn search(d: &[u8], at: usize, count: usize, size: usize, glyph: u16) -> Option<usize> {
     let (mut low, mut high) = (0, count);
     while low < high {
@@ -135,7 +135,7 @@ fn search(d: &[u8], at: usize, count: usize, size: usize, glyph: u16) -> Option<
     low.checked_sub(1)
 }
 
-/// Formens nummer i en täckningslista.
+/// The number of the glyph in a coverage list.
 fn covered(d: &[u8], at: usize, glyph: u16) -> Option<usize> {
     let count = us(d, at + 2)?;
     match u16_at(d, at)? {
@@ -149,7 +149,7 @@ fn covered(d: &[u8], at: usize, glyph: u16) -> Option<usize> {
     }
 }
 
-/// Formens grupp, noll om den inte står med.
+/// The class of the glyph, zero if it is not listed.
 fn class(d: &[u8], at: usize, glyph: u16) -> u16 {
     let find = || match u16_at(d, at)? {
         1 => {
@@ -165,7 +165,7 @@ fn class(d: &[u8], at: usize, glyph: u16) -> u16 {
     find().unwrap_or(0)
 }
 
-/// Var skriftens och språkets regler står, om typsnittet har dem.
+/// Where the rules of the script and language are, if the font has them.
 fn language(d: &[u8], scripts: &[&[u8; 4]], language: Option<[u8; 4]>) -> Option<usize> {
     let list = link(d, 0, 4)?;
     let count = us(d, list)?;
@@ -181,7 +181,7 @@ fn language(d: &[u8], scripts: &[&[u8; 4]], language: Option<[u8; 4]>) -> Option
     own.or_else(|| link(d, script, script))
 }
 
-/// Reglerna för varje steg.
+/// The rules for each step.
 pub fn rules(d: &[u8], scripts: &[&[u8; 4]], own: Option<[u8; 4]>, steps: &[Step]) -> Vec<Vec<Rule>> {
     let found = || {
         let (language, list) = (language(d, scripts, own)?, link(d, 0, 6)?);
@@ -214,18 +214,18 @@ pub struct Engine<'a> {
     d: &'a [u8],
     groups: &'a Groups,
     pub items: Vec<Item>,
-    /// Flyttar former i stället för att byta dem.
+    /// Moves glyphs instead of substituting them.
     moves: bool,
     pub rtl: bool,
-    /// Regler får inte se utanför stavelsen.
+    /// Rules may not see outside the syllable.
     pub syllables: bool,
     inside: bool,
-    /// Osynliga tecken som binder ihop syns för reglerna.
+    /// Invisible joining characters are visible to the rules.
     pub joiners: bool,
     mask: u32,
     flag: u16,
     set: u16,
-    /// Hur mycket arbete som är kvar, mot regler som aldrig tar slut.
+    /// How much work is left, against rules that never end.
     work: u32,
     most: usize,
     ligatures: u32,
@@ -265,7 +265,7 @@ impl<'a> Engine<'a> {
         engine
     }
 
-    /// Byter till en annan tabell.
+    /// Switches to another table.
     pub fn table(&mut self, d: &'a [u8], moves: bool) {
         (self.d, self.moves) = (d, moves);
     }
@@ -278,7 +278,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Om reglerna skulle byta just de här formerna, sedda för sig.
+    /// Whether the rules would substitute exactly these glyphs, seen on their own.
     pub fn would(&mut self, rules: &[Rule], glyphs: &[u16]) -> bool {
         rules.iter().any(|&(rule, _)| {
             let at = self.rule(rule);
@@ -308,10 +308,10 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Regler med en omgivning räknas inte, för den finns inte här.
+    /// Rules with surroundings do not count, since there are none here.
     fn would_context(&mut self, at: usize, kind: u16, glyphs: &[u16]) -> Option<()> {
         let d = self.d;
-        // Var formerna i regeln står och hur många de är, om den inte har någon omgivning.
+        // Where the glyphs in the rule are and how many they are, if it has no surroundings.
         let alone = |at: usize, first: usize| {
             if kind == 5 {
                 return Some((us(d, at)?, at + 4));
@@ -347,7 +347,7 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Ställer in regelns villkor. Ger var den står och dess sort.
+    /// Sets up the conditions of the rule. Returns where it is and its kind.
     fn rule(&mut self, rule: u16) -> Option<(usize, u16)> {
         let d = self.d;
         let list = link(d, 0, 8)?;
@@ -361,7 +361,7 @@ impl<'a> Engine<'a> {
     fn subtable(&self, rule: usize, n: usize, kind: u16) -> Option<(usize, u16)> {
         let d = self.d;
         let at = link(d, rule, rule + 6 + 2 * n)?;
-        // En utvidgning pekar bara vidare, för stora tabeller.
+        // An extension only points onward, for large tables.
         if kind == if self.moves { 9 } else { 7 } {
             return Some((at.checked_add(u32_at(d, at + 4)?)?, u16_at(d, at + 2)?));
         }
@@ -386,7 +386,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Tar av arbetet som är kvar. Inget när det är slut.
+    /// Uses up some of the work that is left. Nothing when it has run out.
     fn spend(&mut self) -> Option<()> {
         self.work = self.work.checked_sub(1)?;
         Some(())
@@ -396,7 +396,7 @@ impl<'a> Engine<'a> {
         self.items[n].mask & self.mask != 0 && !self.skipped(&self.items[n])
     }
 
-    /// Om regeln ska låtsas att formen inte finns.
+    /// Whether the rule should pretend that the glyph does not exist.
     fn skipped(&self, item: &Item) -> bool {
         let flag = self.flag;
         match item.class {
@@ -409,7 +409,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Ett osynligt tecken får hoppas över om det inte passar.
+    /// An invisible character may be skipped if it does not match.
     fn invisible(&self, item: &Item, around: bool) -> bool {
         !item.changed
             && unicode::hidden(item.c)
@@ -428,7 +428,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Nästa form åt ett håll som regeln ser, om den passar.
+    /// The next glyph in one direction that the rule sees, if it matches.
     fn next(&mut self, from: usize, back: bool, around: bool, syllable: u32, want: Want) -> Option<usize> {
         let mut n = from;
         loop {
@@ -448,7 +448,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// Provar regelns delar tills en passar. Ger var nästa form att prova står.
+    /// Tries the parts of the rule until one matches. Returns where the next glyph to try is.
     fn apply(&mut self, rule: usize, kind: u16, n: usize, depth: u32) -> Option<usize> {
         for part in 0..us(self.d, rule + 4)? {
             self.spend()?;
@@ -540,7 +540,7 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Slår ihop former till en. Märken emellan blir kvar och minns sin del.
+    /// Merges glyphs into one. Marks in between remain and remember their part.
     fn merge(&mut self, places: &[usize], glyph: u16) {
         let first = places[0];
         if places.len() == 1 {
@@ -566,7 +566,7 @@ impl<'a> Engine<'a> {
             if !inside && (!item.mark() || old == 0 || item.joined != old) || after_base {
                 break;
             }
-            // Märket satt på en del av den förra sammanslagningen, eller på hela.
+            // The mark sat on a part of the previous ligature, or on the whole of it.
             let part = if item.part == 0 { so_far - before } else { item.part.min(so_far - before) };
             (self.items[n].joined, self.items[n].part) = (joined, before + part);
         }
@@ -604,7 +604,7 @@ impl<'a> Engine<'a> {
         Some(n + 1)
     }
 
-    /// Om omgivningen åt ett håll passar.
+    /// Whether the surroundings in one direction match.
     fn around(&mut self, from: usize, back: bool, wants: impl Iterator<Item = Option<Want>>) -> Option<()> {
         let syllable = self.items[from].syllable;
         let mut n = from;
@@ -614,7 +614,7 @@ impl<'a> Engine<'a> {
         Some(())
     }
 
-    /// Andra regler som bara gäller i ett visst sammanhang.
+    /// Other rules that only apply in a certain context.
     fn context(&mut self, at: usize, n: usize, chain: bool, depth: u32) -> Option<usize> {
         let d = self.d;
         let format = u16_at(d, at)?;
@@ -670,7 +670,7 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Provar en följd av former med omgivning, och kör reglerna den pekar ut.
+    /// Tries a sequence of glyphs with surroundings, and runs the rules it points out.
     #[allow(clippy::too_many_arguments)]
     fn matched(
         &mut self,
@@ -710,7 +710,7 @@ impl<'a> Engine<'a> {
                 self.apply(at, kind, place, depth + 1);
             }
             (self.flag, self.set) = (flag, set);
-            // Resten har flyttats om formerna blev fler eller färre.
+            // The rest have moved if the glyphs became more or fewer.
             let new = self.items.len();
             if new > old {
                 places.splice(which + 1..which + 1, (1..=new - old).map(|n| place + n));
@@ -727,7 +727,7 @@ impl<'a> Engine<'a> {
         Some(end.max(n + usize::from(end == n && self.moves)))
     }
 
-    /// Lägger till en förflyttning. Ger hur många byte den tog.
+    /// Adds a movement. Returns how many bytes it took.
     fn value(&mut self, at: usize, format: u16, n: usize) -> Option<()> {
         let mut at = at;
         for bit in 0..4 {
@@ -761,7 +761,7 @@ impl<'a> Engine<'a> {
     fn pair(&mut self, at: usize, n: usize) -> Option<usize> {
         let d = self.d;
         let place = self.cover(at, n)?;
-        // Bara nästa form som regeln ser, vilken den än är.
+        // Just the next glyph that the rule sees, whichever it is.
         let second = {
             let mut k = n;
             loop {
@@ -801,7 +801,7 @@ impl<'a> Engine<'a> {
         Some((i32::from(i16_at(self.d, at + 2)?), i32::from(i16_at(self.d, at + 4)?)))
     }
 
-    /// Skrift där varje bokstav fortsätter där den förra slutade.
+    /// Script where each letter continues where the previous one ended.
     fn connect(&mut self, at: usize, n: usize) -> Option<usize> {
         let d = self.d;
         let place = self.cover(at, n)?;
@@ -818,14 +818,14 @@ impl<'a> Engine<'a> {
         };
         let exit = self.anchor(link(d, at, at + 8 + 4 * place)?)?;
         let (i, j) = (before, n);
-        // Pennan slutar där den ena går ut och börjar där den andra går in.
+        // The pen stops where one goes out and starts where the other goes in.
         let (whole, cut) = if self.rtl { ((j, entry.0), (i, exit.0)) } else { ((i, exit.0), (j, entry.0)) };
         self.items[whole.0].advance = near(whole.1 + self.items[whole.0].x);
         let item = &mut self.items[cut.0];
         let more = cut.1 + item.x;
         (item.advance, item.x) = (near(item.advance - more), near(item.x - more));
         let (child, parent, y) = if self.flag & 1 != 0 { (i, j, entry.1 - exit.1) } else { (j, i, exit.1 - entry.1) };
-        // En kedja som redan går åt andra hållet vänds, så att den inte går runt.
+        // A chain that already goes the other way is reversed, so that it does not loop.
         let mut from = child;
         let (mut onto, mut lift) = (parent as i32 - child as i32, y);
         for _ in 0..self.items.len() {
@@ -849,7 +849,7 @@ impl<'a> Engine<'a> {
         Some(n + 1)
     }
 
-    /// Sätter ett märke på en bokstav, en sammanslagning eller ett annat märke.
+    /// Puts a mark on a letter, a ligature or another mark.
     fn attach(&mut self, at: usize, n: usize, kind: u16) -> Option<usize> {
         let d = self.d;
         let mark = self.cover(at, n)?;
@@ -869,11 +869,11 @@ impl<'a> Engine<'a> {
                     && if this.joined == item.joined { this.joined == 0 || this.part == item.part } else { whole(&this) || whole(&item) };
                 break near.then(|| covered(d, bases, item.glyph))??;
             }
-            // Märken och osynliga tecken hoppas över, vad regeln än säger.
+            // Marks and invisible characters are skipped, whatever the rule says.
             if item.mark() || self.invisible(&item, false) {
                 continue;
             }
-            // Bara den första formen av ett delat tecken, om den går att använda.
+            // Only the first glyph of a split character, if it can be used.
             let first = !item.split || item.part == 0 || base == 0 || {
                 let before = self.items[base - 1];
                 before.mark() || !before.split || before.cluster != item.cluster || before.part + 1 != item.part
@@ -908,9 +908,9 @@ impl<'a> Engine<'a> {
         Some(n + 1)
     }
 
-    /// Räknar om märkenas platser till avstånd från pennan.
+    /// Converts the positions of the marks to distances from the pen.
     pub fn settle(&mut self) {
-        // Sådant som sitter på något som i sin tur sitter på något tas inifrån och ut.
+        // Things that sit on something that in turn sits on something are taken from the inside out.
         for n in 0..self.items.len() {
             let mut chain = vec![n];
             while let Some(&at) = chain.last()

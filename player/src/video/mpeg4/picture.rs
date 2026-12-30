@@ -1,4 +1,4 @@
-//! En bild: paketen, makroblocken och deras rörelse (ISO 14496-2, 6.2.6 och 7.6).
+//! A picture: the packets, the macroblocks and their motion (ISO 14496-2, 6.2.6 and 7.6).
 use super::block::{Blocks, Intra, Neighbour, dc};
 use super::header::{Kind, Layer, Vop};
 use super::motion::{Vector, View, chroma, chroma_of_four};
@@ -8,28 +8,28 @@ use crate::video::Plane;
 use crate::video::mpeg2::bits::Bits;
 use crate::video::mpeg2::idct;
 
-/// Skiljer delarna åt när bilden är delad efter innehåll: bitar och värde.
+/// Separates the parts when the picture is partitioned by content: bits and value.
 const DC_MARKER: (u32, u32) = (19, 0x6b001);
 const MOTION_MARKER: (u32, u32) = (17, 0x1f001);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sort {
-    /// Kom aldrig.
+    /// Never came.
     #[default]
     Missing,
-    /// Samma punkter som i förra bilden.
+    /// The same pixels as in the previous picture.
     Skipped,
     Intra,
     Inter,
-    /// Varannan rad för sig.
+    /// Every other row on its own.
     Field,
 }
 
-/// Ett makroblocks rörelse, så som grannar och senare bilder behöver den.
+/// The motion of a macroblock, as neighbors and later pictures need it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Moved {
     pub sort: Sort,
-    /// Paketet det låg i. Bara grannar i samma paket räknas.
+    /// The packet it was in. Only neighbors in the same packet count.
     packet: u32,
     vectors: [[i16; 2]; 4],
     fields: [[i16; 2]; 2],
@@ -40,8 +40,8 @@ impl Moved {
     pub const STILL: Self = Self { sort: Sort::Skipped, packet: 0, vectors: [[0; 2]; 4], fields: [[0; 2]; 2], bottom: [false; 2] };
 }
 
-/// Hur långt det är från den förra bilden, till nästa och till den här. Också
-/// räknat i halvbilder.
+/// How far it is from the previous picture, to the next one and to this one. Also counted in
+/// fields.
 #[derive(Debug, Clone, Copy)]
 pub struct Distance {
     pub whole: (i64, i64),
@@ -52,7 +52,7 @@ pub struct Distance {
 enum Shape {
     Whole(Vector),
     Four([Vector; 4]),
-    /// Övre och undre raderna, och vilken halvbild de hämtas ur.
+    /// The top and bottom rows, and which field they are fetched from.
     Field([Vector; 2], [bool; 2]),
 }
 
@@ -74,15 +74,15 @@ impl Prediction {
     }
 }
 
-/// Det som står om ett makroblock före koefficienterna.
+/// What is said about a macroblock before the coefficients.
 #[derive(Clone, Copy, Default)]
 struct Head {
     intra: bool,
-    /// Block med koefficienter, det första högst.
+    /// Blocks with coefficients, the first one highest.
     pattern: u8,
     predict: bool,
     field_dct: bool,
-    /// Likströmmen har sin egen tabell, och är kanske redan läst.
+    /// The DC has its own table, and may already have been read.
     own_dc: bool,
     dc: Option<[i32; 6]>,
     quant: i32,
@@ -91,11 +91,11 @@ struct Head {
 pub struct Work<'a> {
     pub layer: &'a Layer,
     pub vop: &'a Vop,
-    /// Börjar som förra bilden, så att det som saknas visar det som var där.
+    /// Starts as the previous picture, so that what is missing shows what was there.
     pub planes: &'a mut [Plane; 3],
-    /// Den bakåt i tiden, och den framåt.
+    /// The one backward in time, and the one forward.
     pub references: [Option<&'a [Plane; 3]>; 2],
-    /// Rörelsen i bilden framåt.
+    /// The motion in the forward picture.
     pub colocated: &'a [Moved],
     pub distance: Distance,
     pub warp: Option<Warp>,
@@ -103,9 +103,9 @@ pub struct Work<'a> {
     pub intra: Vec<Intra>,
     packet: u32,
     quant: i32,
-    /// Förra vektorerna i en B-bild: [framåt, bakåt][övre, undre].
+    /// The previous vectors in a B picture: [forward, backward][top, bottom].
     predicted: [[Vector; 2]; 2],
-    /// Något gick inte att läsa.
+    /// Something could not be read.
     broken: bool,
 }
 
@@ -125,7 +125,7 @@ fn component(bits: &mut Bits, predicted: i32, f_code: u32) -> Option<i32> {
     let negative = bits.flag();
     let more = ((size - 1) << (f_code - 1)) + bits.take(f_code - 1) as i32 + 1;
     let value = predicted + if negative { -more } else { more };
-    // Går den utanför området kommer den in från andra hållet.
+    // If it goes outside the range it comes in from the other side.
     let range = 16 << f_code;
     Some((value + range).rem_euclid(2 * range) - range)
 }
@@ -163,12 +163,12 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Är något av bilden borta?
+    /// Is some of the picture missing?
     pub fn incomplete(&self) -> bool {
         self.broken || self.moved.iter().any(|m| m.sort == Sort::Missing)
     }
 
-    /// Antalet nollor före ettan som börjar ett nytt paket.
+    /// The number of zeros before the one that starts a new packet.
     fn zeros(&self) -> u32 {
         let [f, b] = self.vop.f_code;
         match self.vop.kind {
@@ -178,14 +178,14 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Följer utfyllnad och början på ett nytt paket?
+    /// Is this followed by stuffing and the start of a new packet?
     fn ends(&self, bits: &Bits) -> bool {
         let zeros = self.zeros();
         let fill = 8 - (bits.position() % 8) as u32;
         self.layer.packets && bits.peek(fill + zeros + 1) == ((1 << (fill - 1)) - 1) << (zeros + 1) | 1
     }
 
-    /// Letar upp nästa paket, och ger platsen för dess första makroblock.
+    /// Finds the next packet, and gives the position of its first macroblock.
     fn next_packet(&mut self, bits: &mut Bits) -> Option<usize> {
         let count = self.moved.len();
         let number = (usize::BITS - (count - 1).leading_zeros()).max(1);
@@ -207,7 +207,7 @@ impl<'a> Work<'a> {
         None
     }
 
-    /// Ett paket där varje makroblock är för sig.
+    /// A packet where each macroblock is on its own.
     fn whole(&mut self, bits: &mut Bits, mut at: usize) -> Option<()> {
         while at < self.moved.len() {
             if self.vop.kind == Kind::B {
@@ -219,7 +219,7 @@ impl<'a> Work<'a> {
                 return None;
             }
             at += 1;
-            // Orörda makroblock i en B-bild tar ingen plats, och kan ligga sist i paketet.
+            // Untouched macroblocks in a B picture take no space, and can be last in the packet.
             let free = self.vop.kind == Kind::B && self.colocated.get(at).is_some_and(|m| m.sort == Sort::Skipped);
             if !free && self.ends(bits) {
                 break;
@@ -228,7 +228,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Sort och färgblock, utan utfyllnad. Inget när makroblocket är som förut.
+    /// Type and chroma blocks, without stuffing. None when the macroblock is as before.
     fn sort(&self, bits: &mut Bits) -> Option<Option<(u8, u8)>> {
         let still = self.vop.kind != Kind::I;
         loop {
@@ -274,17 +274,17 @@ impl<'a> Work<'a> {
         self.texture(bits, at, &head)
     }
 
-    /// Som i förra bilden, eller med hela bildens rörelse.
+    /// As in the previous picture, or with the motion of the whole picture.
     fn unchanged(&mut self, at: usize) -> Option<()> {
         if self.vop.kind == Kind::S {
             return self.follow(at);
         }
-        // Punkterna är redan där.
+        // The pixels are already there.
         self.begin(at, Sort::Skipped);
         Some(())
     }
 
-    /// Hela bildens rörelse.
+    /// The motion of the whole picture.
     fn follow(&mut self, at: usize) -> Option<()> {
         let (x, y) = self.place(at);
         let (warp, reference) = (self.warp.as_ref()?, self.references[0]?);
@@ -305,14 +305,14 @@ impl<'a> Work<'a> {
         (at % columns, at / columns)
     }
 
-    /// Makroblocket så långt bort, om det hör till samma paket.
+    /// The macroblock this far away, if it belongs to the same packet.
     fn near(&self, at: usize, dx: isize, dy: isize) -> Option<usize> {
         let (columns, (x, y)) = (self.layer.mbs().0, self.place(at));
         let (x, y) = (x.checked_add_signed(dx).filter(|&x| x < columns)?, y.checked_add_signed(dy)?);
         Some(y * columns + x).filter(|&n| self.moved[n].packet == self.packet)
     }
 
-    /// 7.6.5: den mittersta av tre grannars vektorer.
+    /// 7.6.5: the median of the vectors of three neighbors.
     fn predictor(&self, at: usize, block: usize) -> Vector {
         let other = |dx, dy, block: usize| self.near(at, dx, dy).map(|n| wide(self.moved[n].vectors[block]));
         let own = |block: usize| Some(wide(self.moved[at].vectors[block]));
@@ -337,7 +337,7 @@ impl<'a> Work<'a> {
             let bottom = [bits.flag(), bits.flag()];
             let [x, y] = self.predictor(at, 0);
             let v = [vector(bits, [x, y / 2], f_code)?, vector(bits, [x, y / 2], f_code)?];
-            // För grannarna gäller genomsnittet, i hela bildens rader.
+            // For the neighbors the average applies, in the rows of the whole frame.
             let sum = [v[0][0] + v[1][0], v[0][1] + v[1][1]];
             let moved = &mut self.moved[at];
             (moved.fields, moved.bottom) = (v.map(short), bottom);
@@ -357,7 +357,7 @@ impl<'a> Work<'a> {
         Some(Shape::Four(all))
     }
 
-    /// Ett makroblock i en B-bild (6.2.6 och 7.6.9).
+    /// A macroblock in a B picture (6.2.6 and 7.6.9).
     fn both_ways(&mut self, bits: &mut Bits, at: usize) -> Option<()> {
         self.begin(at, Sort::Inter);
         if at % self.layer.mbs().0 == 0 {
@@ -383,7 +383,7 @@ impl<'a> Work<'a> {
                 head.pattern = bits.take(6) as u8;
             }
         }
-        // 0 är direkt, 1 åt båda hållen, 2 bakåt i strömmen och 3 framåt.
+        // 0 is direct, 1 both ways, 2 backward in the stream and 3 forward.
         let used = [kind != 2, kind != 3];
         if kind > 0 && head.pattern != 0 && bits.flag() {
             self.quant = (self.quant + if bits.flag() { 2 } else { -2 }).clamp(1, 31);
@@ -427,7 +427,7 @@ impl<'a> Work<'a> {
         self.texture(bits, at, &head)
     }
 
-    /// 7.6.9.5: rörelsen i bilden framåt, delad efter tiden, och en liten rättelse.
+    /// 7.6.9.5: the motion in the forward picture, divided by time, and a small correction.
     fn direct(&self, at: usize, more: Vector) -> [Shape; 2] {
         let split = |v: [i16; 2], (whole, part): (i64, i64)| {
             let whole = whole.max(1);
@@ -444,7 +444,7 @@ impl<'a> Work<'a> {
         if moved.sort == Sort::Field {
             let mut out = [[[0; 2]; 2]; 2];
             for n in 0..2 {
-                // Avståndet beror på vilka halvbilder det är mellan.
+                // The distance depends on which fields it is between.
                 let extra = i64::from(moved.bottom[n]) - n as i64;
                 let extra = if self.vop.top_first { -extra } else { extra };
                 let (whole, part) = self.distance.fields;
@@ -454,7 +454,8 @@ impl<'a> Work<'a> {
             return [Shape::Field(out[0], moved.bottom), Shape::Field(out[1], [false, true])];
         }
         let all = moved.vectors.map(|v| split(v, self.distance.whole));
-        // Fyra lika är samma som en hel, utom när filtret speglas i blockets kant.
+        // Four equal ones are the same as a whole one, except when the filter is mirrored at the block
+        // edge.
         if !self.layer.quarter && all.iter().all(|v| *v == all[0]) {
             return [Shape::Whole(all[0][0]), Shape::Whole(all[0][1])];
         }
@@ -466,7 +467,7 @@ impl<'a> Work<'a> {
         let (x, y) = self.place(at);
         let (x, y) = (x as i32, y as i32);
         let (quarter, rounding) = (self.layer.quarter, self.vop.rounding);
-        // Färgen räknar alltid i halva punkter.
+        // Chroma always counts in half pixels.
         let halved = |v: Vector| if quarter { v.map(|c| c / 2) } else { v };
         let mut out = Prediction::EMPTY;
         let to_light = &mut out.light;
@@ -498,7 +499,7 @@ impl<'a> Work<'a> {
                     } else {
                         view.half::<16>(at, v, 8, rounding, &mut to_light[n * 16..], 32);
                     }
-                    // Raderna i en halvbild avrundas nedåt, inte mot noll.
+                    // The rows in a field are rounded down, not towards zero.
                     let v = chroma(if quarter { [v[0] / 2, v[1] >> 1] } else { v });
                     for (plane, to) in colours.iter().zip(&mut out.colour) {
                         View::new(plane, Some(bottom)).half::<8>([x * 8, y * 4], v, 4, rounding, &mut to[n * 8..], 16);
@@ -525,7 +526,7 @@ impl<'a> Work<'a> {
     }
 
     fn neighbour(&self, at: usize, block: usize, dx: isize, dy: isize) -> Neighbour<'_> {
-        // Ljusets block ligger två och två, färgens ett för sig.
+        // The luma blocks are two by two, the chroma ones on their own.
         let (mb, block) = if block < 4 {
             let (x, y) = ((block % 2) as isize + dx, (block / 2) as isize + dy);
             let mb = if x >= 0 && y >= 0 { at } else { self.near(at, x.div_euclid(2), y.div_euclid(2))? };
@@ -536,7 +537,7 @@ impl<'a> Work<'a> {
         (self.moved[mb].sort == Sort::Intra).then(|| (self.intra[mb].quant, &self.intra[mb].blocks[block]))
     }
 
-    /// Koefficienterna, och de färdiga punkterna.
+    /// The coefficients, and the finished pixels.
     fn texture(&mut self, bits: &mut Bits, at: usize, head: &Head) -> Option<()> {
         let blocks = Blocks { layer: self.layer, vop: self.vop };
         if head.intra {
@@ -581,8 +582,8 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Ett paket delat efter innehåll: först rörelsen och sorterna, sedan
-    /// mönstren, och sist koefficienterna (6.2.5.3 och 6.2.5.4).
+    /// A packet partitioned by content: first the motion and the types, then the patterns, and last
+    /// the coefficients (6.2.5.3 and 6.2.5.4).
     fn parts(&mut self, bits: &mut Bits, from: usize) -> Option<()> {
         let still = self.vop.kind != Kind::I;
         let (size, marker) = if still { MOTION_MARKER } else { DC_MARKER };
@@ -633,7 +634,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Kvantiseringen och likströmmen, som ligger ihop.
+    /// The quantization and the DC, which are together.
     fn first_part(&mut self, bits: &mut Bits, sort: u8, head: &mut Head) -> Option<()> {
         if matches!(sort, INTER_QUANT | INTRA_QUANT) {
             self.change_quant(bits);

@@ -1,22 +1,22 @@
-//! Vad processorn klarar. Det läses av en gång, och de tunga stegen väljer
-//! väg efter det. Vägarna ger exakt samma tal; den enkla är förlagan.
+//! What the processor supports. It is read once, and the heavy steps choose
+//! a path from it. The paths give exactly the same numbers; the plain one is the reference.
 use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
-    /// Det som alla processorer av sorten har, och inget skrivet för hand.
+    /// What all processors of the kind have, and nothing written by hand.
     Plain = 1,
-    /// NEON, som alla processorer med aarch64 har.
+    /// NEON, which all aarch64 processors have.
     Neon = 2,
-    /// SSSE3 och SSE4.1 på x86-64: processorer utan AVX2 från 2008 och framåt.
-    /// Samma kärnor som för AVX2, byggda för register om 128 bitar (build.rs).
+    /// SSSE3 and SSE4.1 on x86-64: processors without AVX2 from 2008 onward.
+    /// The same kernels as for AVX2, built for 128-bit registers (build.rs).
     Sse41 = 3,
-    /// AVX2 på x86-64, och med det BMI1, BMI2 och LZCNT: de kom samtidigt,
-    /// och den som saknar något av dem får gå vägen under.
+    /// AVX2 on x86-64, and with it BMI1, BMI2 and LZCNT: they came at the same time,
+    /// and one that lacks any of them takes the path below.
     Avx2 = 4,
 }
 
-/// 0 betyder att ingen har frågat än.
+/// 0 means that no one has asked yet.
 static LEVEL: AtomicU8 = AtomicU8::new(0);
 
 fn of(value: u8) -> Level {
@@ -28,7 +28,7 @@ fn of(value: u8) -> Level {
     }
 }
 
-/// Om den här processorn klarar vägen.
+/// Whether this processor supports the path.
 pub fn has(level: Level) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
@@ -43,13 +43,13 @@ pub fn has(level: Level) -> bool {
     level == Level::Plain || (level == Level::Neon && cfg!(target_arch = "aarch64"))
 }
 
-/// Alla vägar som processorn klarar, den enkla först och den bästa sist.
+/// All paths that the processor supports, the plain one first and the best last.
 pub fn all() -> impl Iterator<Item = Level> {
     [Level::Plain, Level::Neon, Level::Sse41, Level::Avx2].into_iter().filter(|&level| has(level))
 }
 
-/// Det bästa som den här processorn klarar. I proven kan AV1_VAG=sse41
-/// hålla det till SSE4.1, så att också den vägen prövas av allt.
+/// The best that this processor supports. In the tests AV1_VAG=sse41 can
+/// hold it to SSE4.1, so that everything tests that path too.
 pub fn best() -> Level {
     #[cfg(test)]
     if std::env::var_os("AV1_VAG").is_some_and(|way| way == "sse41") && has(Level::Sse41) {
@@ -58,7 +58,7 @@ pub fn best() -> Level {
     all().last().unwrap_or(Level::Plain)
 }
 
-/// Vägen som gäller nu.
+/// The path that applies now.
 #[inline]
 pub fn level() -> Level {
     match LEVEL.load(Ordering::Relaxed) {
@@ -71,8 +71,8 @@ pub fn level() -> Level {
     }
 }
 
-/// Väljer väg för hela programmet: `None` är den bästa, och det som
-/// processorn inte klarar blir den enkla. För prov och felsökning.
+/// Chooses the path for the whole program: `None` is the best, and what
+/// the processor does not support becomes the plain one. For tests and debugging.
 pub fn set(level: Option<Level>) {
     let level = match level {
         Some(level) if has(level) => level,
@@ -82,11 +82,11 @@ pub fn set(level: Option<Level>) {
     LEVEL.store(level as u8, Ordering::Relaxed);
 }
 
-/// Kör `body` med `k` som modulen med kärnor för vägen: `x86` för AVX2 och
-/// `sse` för SSE4.1, som har samma funktioner. På andra vägar händer inget.
+/// Runs `body` with `k` as the module with kernels for the path: `x86` for AVX2 and
+/// `sse` for SSE4.1, which has the same functions. On other paths nothing happens.
 ///
-/// `level` ska komma ur `level()`, `best()` eller `all()`. Då har processorn
-/// det som kärnorna kräver, och det är vad ett `unsafe` i `body` lutar sig mot.
+/// `level` must come from `level()`, `best()` or `all()`. Then the processor has
+/// what the kernels require, and that is what an `unsafe` in `body` relies on.
 #[cfg(target_arch = "x86_64")]
 macro_rules! on_x86 {
     ($level:expr, $k:ident => $body:expr) => {

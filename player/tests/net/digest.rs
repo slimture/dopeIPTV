@@ -1,4 +1,4 @@
-//! Digest-inloggning (RFC 7616) mot en server i Python, som räknar ut allt själv.
+//! Digest login (RFC 7616) against a server in Python, which works out everything itself.
 use super::common::Temp;
 use super::hls::openssl;
 use super::server::{Server, respond};
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Argument: sättet, hur många frågor ett nonce räcker till, och mappen med filerna.
+/// Arguments: the method, how many requests a nonce is good for, and the folder with the files.
 const SERVER: &str = r#"
 import hashlib, os, re, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
         return 'ok'
     def do_GET(self):
         verdict = 'fram' if self.path.startswith('/hit') else self.judge()
-        # Hela raden på en gång, för flera trådar skriver.
+        # The whole line at once, because several threads write.
         sys.stdout.write(f'{self.path} {verdict}\n')
         sys.stdout.flush()
         if verdict == 'fram':
@@ -95,8 +95,8 @@ impl Guard {
         Self { child, port, log }
     }
 
-    /// Servern skriver raden före svaret, men den kan vara på väg genom röret än. En egen
-    /// fråga hamnar efter alla andra: när den raden är framme är de också det.
+    /// The server writes the line before the response, but it may still be on its way through the pipe. A
+    /// request of our own ends up after all the others: when that line has arrived they have too.
     fn settle(&self) {
         static NUMBER: AtomicUsize = AtomicUsize::new(0);
         let mark = format!("/hit{}", NUMBER.fetch_add(1, Ordering::Relaxed));
@@ -124,7 +124,7 @@ impl Drop for Guard {
 
 #[test]
 fn lista_nyckel_bitar_och_omdirigering_med_digest() {
-    // Den sista biten ligger hos någon annan, som inte ska få veta något.
+    // The last segment is with someone else, who must not be told anything.
     let whole = packets(400);
     let parts: Vec<Vec<u8>> = whole.chunks(100 * 188).map(<[u8]>::to_vec).collect();
     let far = openssl("-e", &format!("{:032x}", 3), &parts[3]);
@@ -139,7 +139,7 @@ fn lista_nyckel_bitar_och_omdirigering_med_digest() {
 
     for (way, uses) in [("MD5", 100), ("SHA-256", 100), ("MD5-sess", 100), ("SHA-256-sess", 2), ("MD5", 1)] {
         let guard = Guard::new(way, uses, &folder.0);
-        // Frågorna räknas, så ingen får ställas om för att Python är långsamt.
+        // The requests are counted, so none may be repeated because Python is slow.
         let patient = Duration::from_secs(20);
         let options = Options { headers: vec![("Cookie".into(), "kaka=1".into())], connect_timeout: patient, response_timeout: patient, silence: patient, ..hasty() };
         let address = |login: &str| format!("http://{login}@127.0.0.1:{}/start", guard.port);
@@ -147,11 +147,11 @@ fn lista_nyckel_bitar_och_omdirigering_med_digest() {
         let (data, _) = everything(&mut feed).unwrap();
         println!("{way}, {uses} frågor per nonce: {} rätt, {} för gamla, {} bara Basic", guard.count("ok"), guard.count("gammal"), guard.count("Basic"));
         assert!(data == whole, "{way}");
-        // Lösenordet i klartext en gång, innan vi vet bättre.
+        // The password in clear text once, before we know better.
         assert_eq!((guard.count("Basic"), guard.count("fel") + guard.count("konstig") + guard.count("omspelad") + guard.count("inget")), (1, 0));
         assert_eq!(guard.count("gammal"), (guard.count("ok") - 1) / uses);
 
-        // Fel lösenord: två försök. Det andra provar först med det nonce som finns, som kan vara för gammalt.
+        // Wrong password: two attempts. The second first tries the nonce there is, which may be too old.
         let error = everything(&mut Feed::new(&address("jag:fel"), Options { waits: 0.0, ..options }).unwrap()).unwrap_err();
         assert_eq!((error.cause(), guard.count("fel")), (Cause::Login, 3), "{:?}", guard.log.lock().unwrap());
         assert!(!error.to_string().contains("jag"));

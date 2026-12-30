@@ -1,18 +1,18 @@
-//! Håller topparna under fullt när ljudet förstärks. Den ser lite i förväg, så
-//! att den hinner sänka mjukt före en topp i stället för att klippa den.
+//! Keeps the peaks below full scale when the audio is amplified. It looks slightly ahead, so
+//! that it has time to lower smoothly before a peak instead of clipping it.
 use super::step;
 use crate::audio::mp2::Format;
 use std::collections::VecDeque;
 
-/// Högst så här starkt, strax under fullt.
+/// At most this strong, just below full scale.
 const CEILING: f32 = 0.985;
-/// Så långt i förväg, och så lång tid tar det att komma tillbaka, i sekunder.
+/// This far ahead, and it takes this long to come back, in seconds.
 const AHEAD: f64 = 0.0025;
 const RELEASE: f64 = 0.15;
-/// Så många gånger snabbare går den på än allt annat ändras.
+/// It turns on this many times faster than everything else changes.
 const HURRY: u32 = 6;
 
-/// Medelvärdet över de senaste.
+/// The mean of the latest ones.
 struct Mean {
     past: Vec<f32>,
     sum: f64,
@@ -41,17 +41,17 @@ pub struct Limiter {
     rate: u32,
     channels: usize,
     ahead: usize,
-    /// Ljudet som väntar, i en ring, och var i den vi är.
+    /// The audio that is waiting, in a ring, and where in it we are.
     late: Vec<f32>,
     at: usize,
-    /// Den lägsta förstärkningen framåt: när, och vad.
+    /// The lowest gain ahead: when, and what.
     least: VecDeque<(u64, f32)>,
     now: u64,
-    /// Den som sakta går tillbaka, och den utjämnad två gånger så att den böjer sig mjukt.
+    /// The one that slowly goes back, and it smoothed twice so that it bends gently.
     held: f32,
     smooth: [Mean; 2],
     back: f32,
-    /// Hur mycket av det som är på, från 0 till 1.
+    /// How much of it is on, from 0 to 1.
     mix: f32,
 }
 
@@ -83,7 +83,7 @@ impl Limiter {
                 self.at = (self.at + 1) % self.ahead;
                 continue;
             }
-            // På innan det som ska begränsas har hunnit bli starkt.
+            // On before what is to be limited has had time to get strong.
             self.mix = step(self.mix, on, if on { self.rate / HURRY } else { self.rate });
             let share = self.mix * self.mix * (3.0 - 2.0 * self.mix);
             let peak = frame.iter().fold(0.0f32, |m, v| m.max(v.abs()));
@@ -98,17 +98,17 @@ impl Limiter {
             self.now += 1;
             let low = self.least.front().map_or(1.0, |l| l.1);
             self.held = low.min(self.held + (1.0 - self.held) * self.back);
-            // Når ned just när toppen kommer fram.
+            // Gets down just when the peak arrives.
             let gain = self.smooth.iter_mut().fold(self.held, |gain, mean| mean.push(gain));
             for (v, late) in frame.iter_mut().zip(late) {
                 let through = std::mem::replace(late, *v) * gain;
-                // Är den på väg in eller ut blandas det med ljudet utan fördröjning.
+                // If it is on its way in or out it is mixed with the audio without delay.
                 *v = if self.mix == 1.0 { through } else { through * share + *v * (1.0 - share) };
             }
             self.at = (self.at + 1) % self.ahead;
         }
         if self.mix == 0.0 {
-            // Nästa gång börjar den om från början.
+            // Next time it starts over from the beginning.
             self.least.clear();
             self.held = 1.0;
             self.smooth.iter_mut().for_each(Mean::clear);

@@ -1,11 +1,11 @@
-//! Formatens namn och beskrivningar i Windows. AVI har dem i huvudet, och
-//! Matroska i spår som kommer därifrån.
+//! The names and descriptions of the formats in Windows. AVI has them in the header, and Matroska in
+//! tracks that come from there.
 use super::{AudioInfo, Codec};
 use crate::video::mpeg2::bits::Bits;
 
-/// Så lång är beskrivningen av en bild utan det som avkodaren ska ha.
+/// The description of a picture is this long without what the decoder is to have.
 const PICTURE: usize = 40;
-/// Och av ett ljud, med längden på resten sist.
+/// And that of audio, with the length of the rest last.
 const SOUND: usize = 18;
 
 pub(crate) fn u16_at(d: &[u8], at: usize) -> Option<u32> {
@@ -16,21 +16,21 @@ pub(crate) fn u32_at(d: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?))
 }
 
-/// En BITMAPINFOHEADER.
+/// A BITMAPINFOHEADER.
 pub struct Bitmap {
     pub width: u32,
     pub height: u32,
     pub name: [u8; 4],
     pub codec: Codec,
-    /// För formaten där strömmen inte säger bildens storlek ligger den först, som
-    /// två tal om fyra bytes. Se `sized`.
+    /// For the formats where the stream does not state the size of the picture, it comes first, as two
+    /// numbers of four bytes. See `sized`.
     pub private: Vec<u8>,
 }
 
 impl Bitmap {
     pub fn parse(d: &[u8]) -> Option<Self> {
         let name = *d.get(16..)?.first_chunk()?;
-        // Höjden är under noll när raderna ligger uppifrån och ned.
+        // The height is below zero when the rows are stored top to bottom.
         let height = u32_at(d, 8)?.cast_signed().unsigned_abs();
         let (width, codec) = (u32_at(d, 4)?, fourcc(&name));
         let own = d.get(PICTURE..).unwrap_or(&[]);
@@ -61,18 +61,18 @@ fn fourcc(name: &[u8; 4]) -> Codec {
     }
 }
 
-/// Står bildens storlek först i spårets beskrivning?
+/// Is the size of the picture first in the track's description?
 fn is_sized(codec: Codec) -> bool {
     matches!(codec, Codec::MsMpeg4(_) | Codec::Wmv(_) | Codec::Wmv3 | Codec::Vc1)
 }
 
-/// Delar en beskrivning från `Bitmap` i bildens bredd, höjd och resten.
+/// Splits a description from `Bitmap` into the picture's width, height and the rest.
 pub(crate) fn sized(private: &[u8]) -> Option<(usize, usize, &[u8])> {
     Some((u32_at(private, 0)? as usize, u32_at(private, 4)? as usize, &private[8..]))
 }
 
-/// Bildens sort i Microsofts format, med samma nummer som i `order`: noll är hel,
-/// ett bygger på en tidigare och två också på en senare.
+/// The kind of picture in Microsoft's formats, with the same numbers as in `order`: zero is whole,
+/// one builds on an earlier one and two also on a later one.
 pub(crate) fn kind(codec: Codec, private: &[u8], data: &[u8]) -> Option<u8> {
     let mut bits = Bits::new(data);
     match codec {
@@ -85,12 +85,12 @@ pub(crate) fn kind(codec: Codec, private: &[u8], data: &[u8]) -> Option<u8> {
     Some(if bits.take(2) == 0 { 0 } else { 1 })
 }
 
-/// En WAVEFORMATEX.
+/// A WAVEFORMATEX.
 pub struct Wave {
     pub tag: u16,
     pub codec: Codec,
     pub info: AudioInfo,
-    /// Bytes per block. För ljud med ojämn takt så många som ryms i en ram.
+    /// Bytes per block. For audio with an uneven rate, as many as fit in a frame.
     pub block: u32,
     pub private: Vec<u8>,
 }
@@ -101,7 +101,7 @@ impl Wave {
         let mut tag = u16_at(d, 0)? as u16;
         let mut private = d.get(SOUND..).unwrap_or(&[]);
         if tag == 0xfffe {
-            // Den utökade formen: rätta numret står först i en GUID.
+            // The extended form: the right number comes first in a GUID.
             tag = u16_at(d, SOUND + 6)? as u16;
             private = d.get(SOUND + 22..).unwrap_or(&[]);
         }
@@ -123,10 +123,10 @@ impl Wave {
         };
         let private = match codec {
             Codec::Pcm { .. } => info.to_bytes(),
-            // Ligger ljudet i ADTS behövs ingen beskrivning, och då är den något annat.
+            // If the audio is in ADTS no description is needed, and then it is something else.
             Codec::Aac if tag != 0x1600 && private.len() >= 2 => private.to_vec(),
             Codec::Flac => private.to_vec(),
-            // Avkodaren behöver hela beskrivningen.
+            // The decoder needs the whole description.
             Codec::Wma(_) => d.to_vec(),
             _ => Vec::new(),
         };

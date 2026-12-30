@@ -1,4 +1,4 @@
-//! Vad som syns när, efter hopp och när klockan i en sändning hoppar.
+//! What is visible when, after seeks and when the clock in a live stream jumps.
 use crate::tools::{Random, text};
 use dopeplayer::text::{Content, Cue, Event, Line, SECOND, Span, Style, Text, Timeline};
 
@@ -23,10 +23,10 @@ fn texter_som_overlappar() {
         times.push(next);
     }
     assert_eq!(times, [0, 1, 2, 3, 5].map(|t| t * SECOND));
-    // Samma text en gång till, som efter ett hopp bakåt, syns bara en gång.
+    // The same text once more, as after a seek back, shows only once.
     line.push(Event::Cue(cue(2, Some(5), "b")));
     assert_eq!(seen(&mut line, 4.0), "b");
-    // Högre lager ligger över.
+    // Higher layers lie on top.
     let mut high = cue(4, Some(5), "under");
     if let Content::Text(t) = &mut high.content {
         t.layer = -1;
@@ -43,11 +43,11 @@ fn sidor_ersatter_varandra() {
     line.push(Event::Clear(6 * SECOND));
     let shown: Vec<String> = (0..8).map(|t| seen(&mut line, t as f64)).collect();
     assert_eq!(shown, ["", "ett", "ett", "ett", "två", "två", "", ""]);
-    // Ingen ny sida kommer: gränsen gäller.
+    // No new page comes: the limit applies.
     line.push(Event::Page(cue(10, Some(15), "tre")));
     assert_eq!(seen(&mut line, 14.0), "tre");
     assert_eq!(line.next_change(14 * SECOND), Some(15 * SECOND));
-    // Den sänds igen, och gäller längre.
+    // It is sent again, and applies longer.
     line.push(Event::Page(cue(14, Some(19), "tre")));
     assert_eq!((seen(&mut line, 18.0), seen(&mut line, 19.0)), ("tre".into(), "".into()));
 }
@@ -59,7 +59,7 @@ fn hopp_i_en_fil() {
     line.push(Event::Page(cue(10, None, "sida")));
     assert_eq!(seen(&mut line, 12.0), "sida+text");
     line.seek();
-    // Sidan kan ha tagits bort på vägen, men texten säger själv när den slutar.
+    // The page may have been removed on the way, but the text itself says when it ends.
     assert_eq!(seen(&mut line, 15.0), "text");
     assert_eq!(seen(&mut line, 100.0), "");
     line.seek();
@@ -69,8 +69,8 @@ fn hopp_i_en_fil() {
     assert_eq!(seen(&mut line, 11.0), "");
 }
 
-/// Texter kommer in före de visas, så den nya klockans texter kommer medan
-/// bilden ännu är på den gamla.
+/// Texts come in before they are shown, so the texts of the new clock come while the picture is still
+/// on the old one.
 #[test]
 fn klockan_hoppar_bakat() {
     for back in [90, 1000] {
@@ -86,14 +86,14 @@ fn klockan_hoppar_bakat() {
         assert_eq!(seen(&mut line, new as f64 + 0.5), "ny");
         line.push(Event::Clear((new + 6) * SECOND));
         assert_eq!(seen(&mut line, new as f64 + 3.5), "ny två");
-        // När den nya klockan når den gamla ska inget gammalt dyka upp.
+        // When the new clock reaches the old one nothing old must turn up.
         assert_eq!(seen(&mut line, 1000.5), "");
         assert_eq!(seen(&mut line, 1005.5), "");
     }
 }
 
-/// Ingen text har kommit på länge när klockan hoppar: den nya sidan är senare
-/// än den förra, men tidigare än bilden.
+/// No text has come for a long time when the clock jumps: the new page is later than the previous one,
+/// but earlier than the picture.
 #[test]
 fn klockan_hoppar_bakat_efter_tystnad() {
     let mut line = Timeline::new();
@@ -102,7 +102,7 @@ fn klockan_hoppar_bakat_efter_tystnad() {
     line.push(Event::Page(cue(700, None, "ny")));
     assert_eq!(seen(&mut line, 1001.0), "", "bilden är inte där än");
     assert_eq!(seen(&mut line, 701.0), "ny");
-    // Bilden hoppar före texten.
+    // The picture jumps before the text.
     let mut line = Timeline::new();
     line.push(Event::Page(cue(1000, None, "gammal")));
     assert_eq!(seen(&mut line, 1003.0), "gammal");
@@ -121,7 +121,7 @@ fn klockan_hoppar_framat_och_hackar() {
     assert_eq!(seen(&mut line, 12.0), "ett");
     assert_eq!(seen(&mut line, 4999.0), "");
     assert_eq!(seen(&mut line, 5001.0), "två");
-    // Bara textens tid hackar bakåt, inte bilden: texten får inte fastna.
+    // Only the time of the text jerks back, not the picture: the text must not get stuck.
     let mut line = Timeline::new();
     line.push(Event::Page(cue(10, None, "ett")));
     line.push(Event::Page(cue(8, None, "två")));
@@ -130,7 +130,7 @@ fn klockan_hoppar_framat_och_hackar() {
     assert_eq!(seen(&mut line, 11.0), "tre");
 }
 
-/// Mot en långsam men enkel uträkning, med slumpade texter i slumpad ordning.
+/// Against a slow but simple calculation, with random texts in random order.
 #[test]
 fn slumpade_texter_mot_enkel_utrakning() {
     let mut r = Random(5);
@@ -155,13 +155,13 @@ fn slumpade_texter_mot_enkel_utrakning() {
                 .flat_map(|c| [c.start, c.end.unwrap()])
                 .filter(|&t| t > time)
                 .min();
-            // Ett slut långt fram kan höra till en text som inte har börjat.
+            // An end far ahead can belong to a text that has not started.
             assert_eq!(line.next_change(time), next);
         }
     }
 }
 
-/// Ingen frågar efter texterna: minnet ska ändå ha en gräns.
+/// No one asks for the texts: the memory must still have a limit.
 #[test]
 fn vaxer_inte_utan_grans() {
     let mut line = Timeline::new();

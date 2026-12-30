@@ -1,5 +1,5 @@
-//! Ljud som går orört till en låtsad förstärkare. Den packar upp varven, avkodar dem
-//! och hör pipen, så att bild mot ljud mäts på samma sätt som för vanligt ljud.
+//! Sound that goes untouched to a pretend amplifier. It unpacks the bursts, decodes them and hears the
+//! beeps, so that picture against sound is measured in the same way as for ordinary sound.
 use super::{Listening, Live, Seen, Times, check, common::ffmpeg, errors, film, listening, stream, watch_on};
 use dopeplayer::audio::decoder::Decoder;
 use dopeplayer::audio::output::{Control, Output, Wishes};
@@ -11,18 +11,18 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Vad som finns på andra sidan, och vad som har hänt där.
+/// What is on the other side, and what has happened there.
 #[derive(Default)]
 struct World {
     takes: Kinds,
     gone: bool,
-    /// Varje gång kortet har öppnats.
+    /// Every time the audio device has been opened.
     opened: Vec<String>,
-    /// Varv som har kommit, och prov av vanligt ljud.
+    /// Bursts that have come, and samples of ordinary sound.
     bursts: usize,
     plain: usize,
     broken: usize,
-    /// Precis det som kom orört.
+    /// Exactly what came untouched.
     raw: Vec<u8>,
 }
 
@@ -34,7 +34,7 @@ struct Amplifier {
     inner: Listening,
     line: Option<(Line, Decoder)>,
     rest: Vec<u8>,
-    /// TrueHD som inte är en hel ram än.
+    /// TrueHD that is not a whole frame yet.
     piece: Vec<u8>,
 }
 
@@ -44,7 +44,7 @@ impl Amplifier {
     }
 }
 
-/// Innehållet i varvet som börjar här, och hur långt det är.
+/// The content of the burst that starts here, and how long it is.
 fn unpack(data: &[u8]) -> Option<(usize, Vec<u8>)> {
     let word = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
     if word(0) != 0xf872 || word(2) != 0x4e1f {
@@ -61,7 +61,8 @@ fn unpack(data: &[u8]) -> Option<(usize, Vec<u8>)> {
     Some((size, data[8..8 + length.next_multiple_of(2)].chunks(2).flat_map(|w| [w[1], w[0]]).collect()))
 }
 
-/// Ramarna av TrueHD i ett varv, utan märkena och nollorna mellan dem. Den sista kan fortsätta i nästa.
+/// The frames of TrueHD in a burst, without the marks and the zeros between them. The last can continue
+/// in the next.
 fn truehd(sound: &[u8], piece: &mut Vec<u8>) -> Vec<u8> {
     piece.extend(&sound[20..30_708]);
     piece.extend(&sound[30_720..61_408]);
@@ -103,7 +104,7 @@ impl Sink for Amplifier {
         self.world.lock().unwrap().raw.extend(data);
         while self.rest.len() >= 8 {
             let Some((size, sound)) = unpack(&self.rest) else {
-                // Tystnad mellan varven.
+                // Silence between the bursts.
                 let zeros = self.rest.chunks_exact(line.frame()).take_while(|f| f.iter().all(|b| *b == 0)).count();
                 self.world.lock().unwrap().broken += usize::from(zeros == 0);
                 let bytes = zeros.max(1) * line.frame();
@@ -118,7 +119,7 @@ impl Sink for Amplifier {
             self.world.lock().unwrap().bursts += 1;
             self.rest.drain(..size);
             decoder.push(&if line.kind == Kind::TrueHd { truehd(&sound, &mut self.piece) } else { sound });
-            // Utan `end` väntar avkodaren på nästa ram.
+            // Without `end` the decoder waits for the next frame.
             while let Some(sound) = decoder.next_frame(true) {
                 self.inner.write(&sound.unwrap().pcm)?;
             }
@@ -188,7 +189,7 @@ fn play(takes: &str, wishes: Wishes, input: Source, seconds: f64, mut each: impl
         }
     });
     let world = std::mem::take(&mut *world.lock().unwrap());
-    events.retain(|e| e.contains("orört"));
+    events.retain(|e| e.contains("untouched"));
     println!("{:?}, {} varv, {events:?}, {:.1?}", world.opened, world.bursts, errors(&seen));
     Result_ { seen, world, events }
 }
@@ -215,14 +216,14 @@ fn orort_i_takt() {
                     check(&format!("{codec} i {container}"), &r.seen, 6, 20.0);
                     assert_eq!((r.seen.beeps.len(), r.seen.stats.dropped), (6, 0));
                     assert_eq!((r.world.opened, r.world.plain, r.world.broken), (vec![opened.to_string()], 0, 0));
-                    assert!(r.events.len() == 1 && r.events[0].starts_with("skickar "), "{:?}", r.events);
+                    assert!(r.events.len() == 1 && r.events[0].starts_with("sends "), "{:?}", r.events);
                 });
             }
         }
     });
 }
 
-/// Klarar förstärkaren det inte avkodas det i stället, från första ramen.
+/// If the amplifier cannot handle it it is decoded instead, from the first frame.
 #[test]
 fn det_som_inte_gar_orort_avkodas() {
     std::thread::scope(|scope| {
@@ -264,7 +265,7 @@ fn paus_stopp_spolning_och_ny_kanal() {
                     step = 1;
                     assert!(player.seek(6.4));
                 } else if step == 1 && time.as_secs_f64() > 5.0 {
-                    // Vanligt ljud, och sedan ett annat format.
+                    // Ordinary sound, and then another format.
                     step = 2;
                     player.change(once(film(3, &[])));
                 } else if step == 2 && time.as_secs_f64() > 7.5 {
@@ -279,7 +280,7 @@ fn paus_stopp_spolning_och_ny_kanal() {
     });
 }
 
-/// Fart, tyst, ändrat val och en sladd som dras ur, medan det spelar.
+/// Speed, mute, a changed choice and a cable that is pulled out, while it plays.
 #[test]
 fn byten_medan_det_gar_orort() {
     std::thread::scope(|scope| {
@@ -288,7 +289,7 @@ fn byten_medan_det_gar_orort() {
                 player.set_speed(if (3.0..6.0).contains(&time.as_secs_f64()) { 1.5 } else { 1.0 });
             });
             assert_eq!(r.world.opened, ["Dolby Digital 48000x2", "hdmi vanligt", "Dolby Digital 48000x2"]);
-            assert!(r.events.iter().any(|e| e.contains("farten är ändrad")), "{:?}", r.events);
+            assert!(r.events.iter().any(|e| e.contains("the speed has been changed")), "{:?}", r.events);
             assert!((r.seen.length.as_secs_f64() - 10.5).abs() < 0.6 && r.seen.flashes.len() == 12, "{:?}", r.seen.length);
             assert!(errors(&r.seen).iter().filter(|e| e.abs() > 30.0).count() <= 1);
         });
@@ -308,7 +309,7 @@ fn byten_medan_det_gar_orort() {
         });
         scope.spawn(|| {
             let r = play("ac3", wishes("ac3"), once(sound("ac3", 12, "mpegts")), 40.0, |_, _, world, time| {
-                // Mellan två blinkningar, för ett par bilder får försvinna i bytet.
+                // Between two flashes, because a couple of pictures may disappear in the switch.
                 world.lock().unwrap().gone = (3.4..6.4).contains(&time.as_secs_f64());
             });
             check("sladden dras ur", &r.seen, 12, 40.0);
@@ -319,7 +320,7 @@ fn byten_medan_det_gar_orort() {
     });
 }
 
-/// Det lyssnaren har valt för vanligt ljud rör inte ett varv, vad det än är.
+/// What the listener has chosen for ordinary sound does not touch a burst, whatever it is.
 #[test]
 fn effekterna_ror_inte_orort_ljud() {
     std::thread::scope(|scope| {
@@ -333,7 +334,7 @@ fn effekterna_ror_inte_orort_ljud() {
                     let r = play(name, wishes(name), once(data.clone()), 40.0, |player, _, _, time| {
                         looked = looked.max(player.scope(&mut [0.0; 8], &mut []));
                         if chosen {
-                            // Också när det ändras medan det spelar.
+                            // Also when it changes while it plays.
                             let up = time.as_millis() / 300 % 2 == 0;
                             player.set_equalizer([if up { 12.0 } else { -12.0 }; 10]);
                             player.set_night_mode(up);
@@ -351,7 +352,7 @@ fn effekterna_ror_inte_orort_ljud() {
     });
 }
 
-/// Två låtar efter varandra: alla ramar i ordning, utan att kortet öppnas om.
+/// Two songs after each other: all frames in order, without the audio device being reopened.
 #[test]
 fn nasta_lat_orort() {
     let song = |hz: u32| ffmpeg(&["-f", "lavfi", "-i", &format!("sine={hz}:r=48000:d=3"), "-ac", "2", "-c:a", "ac3", "-f", "matroska"], &[]);
@@ -370,7 +371,7 @@ fn nasta_lat_orort() {
     assert!(r.world.raw == [a.raw, b.raw].concat());
 }
 
-/// Ett hål i ljudet medan bilden går vidare: ledningen får tystnad så länge.
+/// A gap in the sound while the picture goes on: the line gets silence for that long.
 #[test]
 fn hal_i_ljudet_orort() {
     std::thread::scope(|scope| {

@@ -1,10 +1,10 @@
-//! Fältkodat (PAFF) som direktsänd tv: börja mitt i strömmen och tappa
-//! fält. libx264 kodar aldrig fälten var för sig, så strömmarna är manus
-//! som visar sina egna listor (se `probe`). Hela strömmen jämförs med
-//! FFmpeg. För det som blir kvar efter ett hål är facit en uträkning:
-//! ett fält blir rätt om det har samma listor som i hela strömmen och
-//! bara hämtar ur fält som själva blir rätt. FFmpeg duger inte som facit
-//! där, för den tappar mer än den behöver (uppmätt i `tappade_falt`).
+//! Field coded (PAFF) like live TV: start in the middle of the stream and lose
+//! fields. libx264 never codes the fields separately, so the streams are scripts
+//! that show their own lists (see `probe`). The whole stream is compared with
+//! FFmpeg. For what remains after a gap the expected answer is a calculation:
+//! a field is right if it has the same lists as in the whole stream and
+//! only fetches from fields that are themselves right. FFmpeg will not do as reference
+//! there, since it loses more than it needs to (measured in `tappade_falt`).
 use crate::probe::{self, Pic, Rows, Script};
 use crate::tools::{self, Output};
 use crate::writer;
@@ -15,34 +15,34 @@ use dopeplayer::video::h264::slice::Modification;
 use dopeplayer::video::h264::{Event, Structure, Trust};
 use std::collections::{HashMap, HashSet};
 
-/// Fyra bildgrupper som i en sändning: två B-bilder mellan ankarbilderna,
-/// och varje bild som två fält med det övre först. Bokstaven säger vad
-/// bilden är och talet var den står i visningsordning: D är en IDR-bild,
-/// R en I-bild med återhämtningspunkt och I en I-bild som inget lovar.
-/// J och K är som I och R, men med båda fälten intrakodade. Ett litet b
-/// är en B-bild med fyra platser i sin första lista.
+/// Four groups of pictures as in a broadcast: two B pictures between the anchor pictures,
+/// and each picture as two fields with the top one first. The letter says what
+/// the picture is and the number where it is in display order: D is an IDR picture,
+/// R an I picture with a recovery point and I an I picture that promises nothing.
+/// J and K are like I and R, but with both fields intra coded. A lowercase b
+/// is a B picture with four places in its first list.
 const BROADCAST: &str = "D0 P3 B1 B2 P6 B4 B5 P9 B7 B8 R12 B10 B11 P15 B13 B14 P18 B16 B17 P21 B19 B20 \
                          I24 B22 B23 P27 B25 B26 P30 B28 B29 P33 B31 B32 D0 P3 B1 B2";
 
-/// Samma sak med den olovade I-bilden före återhämtningspunkten.
+/// The same thing with the unpromised I picture before the recovery point.
 const SWAPPED: &str = "D0 P3 B1 B2 P6 B4 B5 P9 B7 B8 I12 B10 B11 P15 B13 B14 P18 B16 B17 P21 B19 B20 \
                        R24 B22 B23 P27 B25 B26 P30 B28 B29 P33 B31 B32 D0 P3 B1 B2";
 
-/// Med båda fälten i I-bilderna intrakodade.
+/// With both fields in the I pictures intra coded.
 const BOTH: &str = "D0 P3 B1 B2 P6 B4 B5 J9 B7 B8 P12 B10 B11 P15 B13 B14 K18 B16 B17 P21 B19 B20 D0 P3 B1 B2";
 
-/// Mest referenser, så att frame_num går ett helt varv på sexton bilder.
+/// Mostly references, so that frame_num wraps all the way around in sixteen pictures.
 const LONG: &str = "D0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20 P21 P22 \
                     R25 B23 B24 P28 B26 B27 P31 B29 B30";
 
-/// En ström efter en plan, och när varje fält ska visas (i fält räknat).
-/// Med `crossing` hämtar P-bilden efter en olovad I-bild också ur
-/// bilderna före den.
+/// A stream from a plan, and when each field is to be shown (counted in fields).
+/// With `crossing` the P picture after an unpromised I picture also fetches from
+/// the pictures before it.
 fn script(plan: &str, crossing: bool) -> (Script, Vec<u64>) {
     let (mut pics, mut times) = (Vec::new(), Vec::new());
-    // Referenser sedan IDR-bilden och sedan I-bilden.
+    // References since the IDR picture and since the I picture.
     let (mut refs, mut since, mut plain) = (0u32, 0, false);
-    // Tiden för sekvensens första fält, och för det första efter den.
+    // The time of the first field of the sequence, and of the first one after it.
     let (mut base, mut end) = (0, 0);
     for word in plan.split_whitespace() {
         let (kind, place) = word.split_at(1);
@@ -61,7 +61,7 @@ fn script(plan: &str, crossing: bool) -> (Script, Vec<u64>) {
                     let point = RecoveryPoint { recovery_frame_cnt: 0, exact_match, broken_link, changing_slice_group_idc: 0 };
                     first.sei.push(writer::recovery_point(&point));
                 }
-                // Andra fältet hämtar ur det första, inte ur bilden före.
+                // The second field fetches from the first, not from the picture before.
                 let second = Pic::p(frame_num, bottom, 1).change(0, &[Modification::Subtract(0)]);
                 (first, if kind == "J" || kind == "K" { Pic::i(frame_num, bottom) } else { second })
             }
@@ -85,7 +85,7 @@ fn script(plan: &str, crossing: bool) -> (Script, Vec<u64>) {
     (Script::new(probe::sps(true, 3, 1), pics), times)
 }
 
-/// Sändningen som paket, ett per fält.
+/// The broadcast as packets, one per field.
 pub fn broadcast() -> Vec<Packet> {
     let (script, times) = script(BROADCAST, false);
     let nals = script.nals();
@@ -101,15 +101,15 @@ pub fn broadcast() -> Vec<Packet> {
     packets
 }
 
-/// Ett avkodat fält: värdet i dess första block och värdet som varje
-/// plats i listorna hämtar, om listorna vi lämnar ut följs. `None` där
-/// platsen är tom eller pekar på något som aldrig kom.
+/// A decoded field: the value in its first block and the value that each
+/// place in the lists fetches, if the lists we give out are followed. `None` where
+/// the place is empty or points to something that never came.
 #[derive(Debug, Clone, PartialEq)]
 struct Field {
     value: u8,
     row: Vec<Option<u8>>,
     trust: Trust,
-    /// Så många bilder låg i bildminnet som referenser.
+    /// This many pictures were in the picture buffer as references.
     refs: usize,
 }
 
@@ -121,14 +121,14 @@ fn contents(output: &Output) -> Vec<Field> {
             Event::Decode(picture) => {
                 assert!(picture.structure != Structure::Frame);
                 let part = usize::from(picture.structure == Structure::Bottom);
-                // Första skivan är ett I_PCM-block: 256 värden, 128 för
-                // färgen och en byte som avslutar.
+                // The first slice is an I_PCM block: 256 values, 128 for
+                // the chroma and one byte that ends it.
                 let first = &picture.data[picture.slices[0].nal.clone()];
                 let value = first[first.len() - 130];
                 let mut held = surfaces.get(&picture.id).copied().unwrap_or_default();
                 let mut row = Vec::new();
                 for slice in picture.slices.iter().filter(|s| !s.header.slice_type.intra()) {
-                    // Ett block per plats: först lista 0, sedan lista 1.
+                    // One block per place: first list 0, then list 1.
                     let block = slice.header.first_mb_in_slice as usize - 1;
                     assert_eq!(block, row.len(), "skivorna står i ordning");
                     let first = usize::from(slice.header.num_ref_idx_active[0]);
@@ -159,7 +159,7 @@ fn contents(output: &Output) -> Vec<Field> {
     fields
 }
 
-/// En säker bild visas aldrig före en äldre, och ingen äldre efter den.
+/// A certain picture is never shown before an older one, and no older one after it.
 fn ordered(output: &Output) {
     let shown = output.shown();
     for (n, later) in shown.iter().enumerate() {
@@ -169,18 +169,18 @@ fn ordered(output: &Output) {
     }
 }
 
-/// En ström och dess facit: varje fälts rad när allt kommer fram.
+/// A stream and its expected answer: each field's row when everything arrives.
 struct Truth {
     script: Script,
     parameters: Packet,
-    /// Ett paket per fält.
+    /// One packet per field.
     fields: Vec<Packet>,
     rows: HashMap<u8, Vec<Option<u8>>>,
 }
 
 impl Truth {
     fn new((script, times): (Script, Vec<u64>)) -> Truth {
-        // Hela strömmen: våra listor ger samma bilder som FFmpeg avkodar.
+        // The whole stream: our lists give the same pictures as FFmpeg decodes.
         let (_, output) = probe::run(&script);
         let whole = contents(&output);
         assert!(whole.iter().all(|f| f.trust == Trust::Safe && f.row.iter().all(Option::is_some)));
@@ -197,12 +197,12 @@ impl Truth {
         Truth { script, parameters: packet(&parameters, None), fields, rows }
     }
 
-    /// Strömmen från fält `start`.
+    /// The stream from field `start`.
     fn from(&self, start: usize) -> Vec<Packet> {
         [std::slice::from_ref(&self.parameters), &self.fields[start..]].concat()
     }
 
-    /// Strömmen utan fälten från `at` och `length` framåt, med hålet anmält.
+    /// The stream without the fields from `at` and `length` onwards, with the gap reported.
     fn without(&self, at: usize, length: usize) -> Vec<Packet> {
         let mut packets = self.from(0);
         packets.drain(1 + at..1 + at + length);
@@ -210,8 +210,8 @@ impl Truth {
         packets
     }
 
-    /// Vilka fält som blir rätt: de som har samma rad som i hela
-    /// strömmen, och bara hämtar ur fält som själva blir rätt.
+    /// Which fields are right: those that have the same row as in the whole
+    /// stream, and only fetch from fields that are themselves right.
     fn right(&self, fields: &[Field]) -> HashSet<u8> {
         let mut right = HashSet::new();
         for field in fields {
@@ -226,8 +226,8 @@ impl Truth {
         field.row == self.rows[&field.value]
     }
 
-    /// Fälten som FFmpeg visar med samma rad som i hela strömmen, när
-    /// den visar allt den avkodar.
+    /// The fields that FFmpeg shows with the same row as in the whole stream, when
+    /// it shows everything it decodes.
     fn seen(&self, packets: &[Packet]) -> HashSet<u8> {
         let stream: Vec<u8> = packets.iter().flat_map(|p| p.data.iter().copied()).collect();
         let (frames, _) = probe::seen_with(&self.script, &stream, true);
@@ -246,7 +246,7 @@ impl Truth {
 
 const LEVELS: [Trust; 4] = [Trust::Safe, Trust::Probable, Trust::Uncertain, Trust::Broken];
 
-/// Räknar fälten per nivå: hur många som blev rätt och fel.
+/// Counts the fields per level: how many were right and wrong.
 fn tally(fields: &[Field], right: &HashSet<u8>, total: &mut [[usize; 2]; 4]) {
     for field in fields {
         let level = LEVELS.iter().position(|&level| level == field.trust).unwrap();
@@ -254,15 +254,15 @@ fn tally(fields: &[Field], right: &HashSet<u8>, total: &mut [[usize; 2]; 4]) {
     }
 }
 
-/// Alla hål på upp till åtta fält i en ström: fälten per nivå, och med
-/// `compare` också hur många fält som har rätt rad hos oss och hos
-/// FFmpeg av dem som jämfördes.
+/// All gaps of up to eight fields in a stream: the fields per level, and with
+/// `compare` also how many fields have the right row with us and with
+/// FFmpeg out of those compared.
 fn holes(plan: &str, compare: bool) -> ([[usize; 2]; 4], [usize; 3]) {
     let truth = Truth::new(script(plan, false));
     let count = truth.fields.len();
     assert_eq!(count, 2 * plan.split_whitespace().count());
     let (mut total, mut rows) = ([[0; 2]; 4], [0; 3]);
-    // Hål i de första paketen bedöms försiktigare: se `live`.
+    // Gaps in the first packets are judged more cautiously: see `live`.
     let holes = (8..count).flat_map(|at| (1..=8).map(move |length| (at, length)));
     for (at, length) in holes.filter(|(at, length)| at + length < count) {
         let packets = truth.without(at, length);
@@ -274,16 +274,16 @@ fn holes(plan: &str, compare: bool) -> ([[usize; 2]; 4], [usize; 3]) {
         let right = truth.right(&fields);
         tally(&fields, &right, &mut total);
         for field in &fields {
-            // Det säkra ska bli rätt. Här stämmer resten också: allt som
-            // blir rätt går att visa, och inget annat. Det är uppmätt
-            // och inget löfte.
+            // What is certain must be right. Here the rest is correct too: everything that
+            // is right can be shown, and nothing else. That is measured
+            // and not a promise.
             let good = right.contains(&field.value);
             assert_eq!(good, field.trust != Trust::Broken, "hål {at}+{length}, fält {}: {:?}", field.value, field.trust);
         }
         if compare && length <= 3 {
             let seen = truth.seen(&packets);
             for field in &fields {
-                // FFmpeg får aldrig en rad rätt som vi får fel.
+                // FFmpeg never gets a row right that we get wrong.
                 assert!(truth.same(field) || !seen.contains(&field.value), "hål {at}+{length}, fält {}", field.value);
                 rows[0] += usize::from(truth.same(field));
                 rows[1] += usize::from(seen.contains(&field.value));
@@ -315,17 +315,17 @@ fn borjar_mitt_bland_falten() {
         x264::events(&output);
         ordered(&output);
         let fields = contents(&output);
-        // Allt hoppas över fram till återhämtningspunkten (fält 21),
-        // I-bilden (45) eller IDR-bilden (69).
+        // Everything is skipped up to the recovery point (field 21),
+        // the I picture (45) or the IDR picture (69).
         let first = if start <= 20 { 21 } else if start <= 44 { 45 } else { 69 };
         assert_eq!((fields[0].value, fields[0].trust), (first, Trust::Safe), "start {start}");
         assert_eq!(output.frontend.skipped, u64::from(first) - 1 - start as u64, "start {start}");
         let right = truth.right(&fields);
         tally(&fields, &right, &mut total);
         for field in &fields {
-            // Efter I-bilden som inget lovar är resten en gissning, och
-            // här är gissningen rätt. B-bilderna före startpunkten i
-            // visningsordning går inte att rädda.
+            // After the I picture that promises nothing the rest is a guess, and
+            // here the guess is right. The B pictures before the starting point in
+            // display order cannot be saved.
             let expected = match field.value {
                 value if !right.contains(&value) => Trust::Broken,
                 45 | 69.. => Trust::Safe,
@@ -352,41 +352,41 @@ fn start_mellan_i_bildens_falt() {
             assert_eq!(right.contains(&field.value), field.trust != Trust::Broken, "{what}, fält {}", field.value);
         }
     };
-    // Strömmen börjar på I-bildens andra fält (fält 16). Det går att
-    // avkoda för sig, men bilden finns bara till hälften och allt efter
-    // den bygger på den: gissningen tas tillbaka när paret uteblir.
+    // The stream starts at the I picture's second field (field 16). It can be
+    // decoded by itself, but only half of the picture exists and everything after
+    // it builds on it: the guess is taken back when the pair does not come.
     let output = tools::decode(&truth.from(15));
     x264::events(&output);
     let fields = contents(&output);
     assert_eq!((fields[0].value, fields[0].trust), (16, Trust::Safe));
     exact(&fields, "början på fält 16");
-    // Trasigt fram till återhämtningspunkten (fält 33), och B-bilderna
-    // före den i visningsordning.
+    // Broken up to the recovery point (field 33), and the B pictures
+    // before it in display order.
     assert_eq!(broken(&fields), (17..=32).chain(35..=38).collect::<Vec<u8>>());
     assert_eq!((output.frontend.skipped, output.frontend.losses), (0, 1));
-    // Från första fältet håller gissningen, och den är rätt här. Bara
-    // B-bilderna före I-bilden i visningsordning går inte att rädda.
+    // From the first field the guess holds, and it is right here. Only
+    // the B pictures before the I picture in display order cannot be saved.
     let fields = contents(&tools::decode(&truth.from(14)));
     assert_eq!((fields[0].value, fields[0].trust, fields[1].trust), (15, Trust::Safe, Trust::Safe));
     exact(&fields, "början på fält 15");
     assert_eq!(broken(&fields), (17..=20).collect::<Vec<u8>>());
     let guessed = |f: &&Field| (21..=32).contains(&f.value) || (35..=38).contains(&f.value);
     assert!(fields.iter().filter(guessed).all(|f| f.trust == Trust::Probable));
-    // Samma sak efter punkten: dess andra fält (34) lovar ingenting.
+    // The same thing after the point: its second field (34) promises nothing.
     let output = tools::decode(&truth.from(33));
     let fields = contents(&output);
     assert_eq!((fields[0].value, fields[0].trust), (34, Trust::Safe));
     exact(&fields, "början på fält 34");
     assert_eq!(broken(&fields), (35..=44).collect::<Vec<u8>>());
-    // Ett hål tar I-bildens första fält. Det andra är ensamt kvar, och
-    // det är ingenting att börja på.
+    // A gap takes the I picture's first field. The second is left alone, and
+    // it is nothing to start from.
     let output = tools::decode(&truth.without(14, 1));
     let fields = contents(&output);
     exact(&fields, "hål på fält 15");
     assert_eq!(broken(&fields), (17..=32).chain(35..=38).collect::<Vec<u8>>());
     assert_eq!(fields.iter().find(|f| f.value == 16).unwrap().trust, Trust::Safe);
     assert_eq!(output.frontend.losses, 1);
-    // Var strömmen än börjar: det som inte kallas trasigt blir rätt.
+    // Wherever the stream starts: what is not called broken is right.
     let mut total = [[0usize; 2]; 4];
     for start in 1..=44 {
         let output = tools::decode(&truth.from(start));
@@ -410,20 +410,20 @@ fn tappade_falt_med_tva_intrafalt() {
 
 #[test]
 fn olovad_i_bild_ar_en_gissning() {
-    // Här hämtar P-bilden efter I-bilden (fält 51 och 52) också ur
-    // bilderna före den, och det kan ingen se på I-bilden.
+    // Here the P picture after the I picture (fields 51 and 52) also fetches from
+    // the pictures before it, and no one can tell that from the I picture.
     let truth = Truth::new(script(BROADCAST, true));
     let fields = contents(&tools::decode(&truth.from(30)));
     let right = truth.right(&fields);
     assert_eq!((fields[0].value, fields[0].trust, fields[1].trust), (45, Trust::Safe, Trust::Probable));
-    // Platserna som pekade på bilderna före är tomma.
+    // The places that pointed to the pictures before are empty.
     let first = fields.iter().find(|f| f.value == 51).unwrap();
     assert_eq!(first.row, [Some(45), Some(46), None, None]);
-    // Allt från P-bilden till IDR-bilden blir fel, och kallas troligt.
+    // Everything from the P picture to the IDR picture is wrong, and is called probable.
     let guessed = |f: &&Field| f.trust == Trust::Probable && !right.contains(&f.value);
     assert_eq!(fields.iter().filter(guessed).map(|f| f.value).collect::<Vec<u8>>(), (51..=68).collect::<Vec<u8>>());
     assert!(fields.iter().all(|f| f.trust != Trust::Safe || right.contains(&f.value)));
-    // Med hål i strömmen: det säkra blir ändå alltid rätt.
+    // With gaps in the stream: what is certain is still always right.
     let mut total = [[0usize; 2]; 4];
     for at in 8..70 {
         let fields = contents(&tools::decode(&truth.without(at, 2)));
@@ -438,17 +438,17 @@ fn olovad_i_bild_ar_en_gissning() {
 
 #[test]
 fn gissad_start_glommer_inte_forlusten() {
-    // Nedre fältet i P-bilden före I-bilden (fält 16) försvinner.
-    // I-bilden lovar ingenting, och efter den kommer en
-    // återhämtningspunkt. B-bilderna före den i visningsordning (fält
-    // 29 till 32) har fältet som saknas bland sina fyra platser.
+    // The bottom field in the P picture before the I picture (field 16) disappears.
+    // The I picture promises nothing, and after it comes a
+    // recovery point. The B pictures before it in display order (fields
+    // 29 to 32) have the missing field among their four places.
     let truth = Truth::new(script("D0 P3 B1 B2 P6 B4 B5 P9 B7 B8 I12 B10 B11 R15 b13 b14 P18 B16 B17", false));
     assert_eq!(truth.rows[&29][..4], [Some(21), Some(22), Some(15), Some(16)]);
     let fields = contents(&tools::decode(&truth.without(15, 1)));
     let right = truth.right(&fields);
     let field = |value: u8| fields.iter().find(|f| f.value == value).unwrap();
     assert_eq!((field(21).trust, field(22).trust, field(27).trust), (Trust::Safe, Trust::Probable, Trust::Safe));
-    // Platserna har flyttat sig utan att någon är tom.
+    // The places have moved without any being empty.
     assert_eq!(field(29).row[..4], [Some(21), Some(22), Some(15), Some(28)]);
     for field in &fields {
         assert_eq!(right.contains(&field.value), field.trust != Trust::Broken, "fält {}: {:?}", field.value, field.trust);
@@ -458,8 +458,8 @@ fn gissad_start_glommer_inte_forlusten() {
 
 #[test]
 fn lang_forlust_som_inte_syns() {
-    // Sexton referensbilder försvinner: frame_num har gått ett helt
-    // varv, så ingenting saknas vad strömmen själv visar.
+    // Sixteen reference pictures disappear: frame_num has wrapped all the way
+    // around, so nothing is missing as far as the stream itself shows.
     let truth = Truth::new(script(LONG, false));
     let output = tools::decode(&truth.without(8, 32));
     x264::events(&output);
@@ -469,28 +469,28 @@ fn lang_forlust_som_inte_syns() {
     let right = truth.right(&fields);
     let values: Vec<u8> = fields.iter().map(|f| f.value).collect();
     assert_eq!(values, (1..=8).chain(41..=64).collect::<Vec<u8>>());
-    // Bilderna efter hålet hämtar ur bilderna före det. Det går inte
-    // att se, så de är osäkra och inte trasiga, men fel blir de.
+    // The pictures after the gap fetch from the pictures before it. That cannot
+    // be seen, so they are uncertain and not broken, but wrong they are.
     for field in &fields[8..14] {
         assert_eq!((field.trust, right.contains(&field.value)), (Trust::Uncertain, false), "fält {}", field.value);
     }
     assert_eq!(fields[8].row, [Some(7), Some(8), Some(5), Some(6)]);
-    // Återhämtningspunkten (fält 47) och allt den lovar är säkert och
-    // rätt. B-bilderna före den hämtar ur de osäkra.
+    // The recovery point (field 47) and everything it promises is certain and
+    // right. The B pictures before it fetch from the uncertain ones.
     for field in &fields[14..] {
         let leading = (49..=52).contains(&field.value);
         let expected = if leading { (Trust::Uncertain, false) } else { (Trust::Safe, true) };
         assert_eq!((field.trust, right.contains(&field.value)), expected, "fält {}", field.value);
     }
-    // Bildordningen började om lägre efter hålet, men tiden gäller: det
-    // som väntade från före hålet visas först.
+    // The picture order restarted lower after the gap, but the time applies: what
+    // was waiting from before the gap is shown first.
     let orders: Vec<i32> = output.shown().iter().map(|s| s.poc[0].unwrap()).collect();
     assert_eq!(orders[..6], [0, 2, 4, 6, -24, -22]);
     let times: Vec<u64> = output.shown().iter().map(|s| s.pts.unwrap() / 3600).collect();
     assert_eq!(times, (0..4).chain(20..32).collect::<Vec<u64>>());
-    // Utan tider i paketen finns bara bildordningen att gå efter. Då
-    // kommer den gamla bilden (fält 7) sent, men före startpunkten
-    // (fält 47) och det den lovar.
+    // Without times in the packets there is only the picture order to go by. Then
+    // the old picture (field 7) comes late, but before the starting point
+    // (field 47) and what it promises.
     let mut packets = truth.without(8, 32);
     packets.iter_mut().for_each(|packet| packet.pts = None);
     let output = tools::decode(&packets);
@@ -502,26 +502,26 @@ fn lang_forlust_som_inte_syns() {
 
 #[test]
 fn startpunkten_ser_inte_det_gamla() {
-    // Återhämtningspunktens andra fält (fält 16) hämtar här ur bilden
-    // före, tvärt emot vad punkten lovar: bara så syns skillnaden.
+    // The recovery point's second field (field 16) here fetches from the picture
+    // before, contrary to what the point promises: only then is the difference visible.
     let (mut script, times) = script("D0 P2 B1 P4 B3 P6 B5 R8 B7 P10 B9", false);
     script.pics[15] = Pic::p(4, 17, 2).bottom();
     let truth = Truth::new((script, times));
     assert_eq!(truth.rows[&16], [Some(12), Some(15)]);
-    // Ett B-fält försvinner. Efter en förlust byggs listorna för punkten
-    // och det den lovar som om avkodningen började där. Fältet kallas
-    // säkert fast en plats är tom: om något block använder platsen syns
-    // inte utan att avkoda blocken, så löftet får gälla.
+    // A B field disappears. After a loss the lists for the point
+    // and what it promises are built as if decoding started there. The field is called
+    // certain although a place is empty: whether any block uses the place cannot be seen
+    // without decoding the blocks, so the promise is trusted.
     let output = tools::decode(&truth.without(12, 1));
     x264::events(&output);
     let fields = contents(&output);
     let field = |value: u8| fields.iter().find(|f| f.value == value).unwrap();
     assert_eq!((&field(16).row[..], field(16).trust, field(16).refs), (&[Some(15), None][..], Trust::Safe, 3));
-    // B-bilden före punkten i visningsordning hämtar ur det gamla, som
-    // ligger kvar så länge.
+    // The B picture before the point in display order fetches from the old content, which
+    // remains that long.
     for value in [17, 18] {
         assert!(truth.same(field(value)) && field(value).trust == Trust::Uncertain && field(value).refs == 3, "fält {value}");
     }
-    // Sedan är det borta: P-bilden efter har bara punkten att hämta ur.
+    // Then it is gone: the P picture after has only the point to fetch from.
     assert!(truth.same(field(19)) && field(19).trust == Trust::Safe && field(19).refs == 1);
 }

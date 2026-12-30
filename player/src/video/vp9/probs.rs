@@ -1,17 +1,17 @@
-//! Sannolikheterna: hur de skickas (6.3), räknas (8.3) och anpassas (8.4).
+//! The probabilities: how they are sent (6.3), counted (8.3) and adapted (8.4).
 use super::bits::BoolDecoder;
 use super::header::{Header, SWITCHABLE};
 use super::tables as t;
 
-/// Transformens storlek: 4x4, 8x8, 16x16 eller 32x32.
+/// The transform's size: 4x4, 8x8, 16x16 or 32x32.
 pub const TX_4X4: u8 = 0;
 pub const TX_8X8: u8 = 1;
 pub const TX_16X16: u8 = 2;
 pub const TX_32X32: u8 = 3;
-/// Storleken står vid varje block.
+/// The size is given at each block.
 pub const TX_SELECT: u8 = 4;
 
-/// [storlek][plan > 0][inter][band][sammanhang][nod]
+/// [size][plane > 0][inter][band][context][node]
 pub type CoefProbs = [[[[[[u8; 3]; 6]; 6]; 2]; 2]; 4];
 
 #[derive(Clone)]
@@ -74,7 +74,7 @@ impl Default for Probs {
     }
 }
 
-/// Hur många referenser ett block får ha.
+/// How many references a block may have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReferenceMode {
     #[default]
@@ -83,14 +83,14 @@ pub enum ReferenceMode {
     Select,
 }
 
-/// Det komprimerade huvudet utöver sannolikheterna.
+/// The compressed header apart from the probabilities.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Modes {
     pub tx_mode: u8,
     pub reference: ReferenceMode,
 }
 
-/// 6.3.4 till 6.3.6
+/// 6.3.4 to 6.3.6
 #[cold]
 fn updated(r: &mut BoolDecoder, prob: u8) -> u8 {
     let delta = if !r.bit() {
@@ -103,7 +103,7 @@ fn updated(r: &mut BoolDecoder, prob: u8) -> u8 {
         let v = r.literal(7);
         if v < 65 { v + 64 } else { (v << 1) - 1 + r.literal(1) }
     };
-    // 255 är inte tillåtet; då används det sista i tabellen.
+    // 255 is not allowed; then the last one in the table is used.
     let v = i32::from(t::INV_MAP[(delta as usize).min(254)]);
     let recenter = |m: i32| {
         if v > 2 * m {
@@ -139,8 +139,8 @@ fn mv_update<'a>(r: &mut BoolDecoder, probs: impl IntoIterator<Item = &'a mut u8
     }
 }
 
-/// Läser det komprimerade huvudet (6.3) och ändrar sannolikheterna.
-/// `None` när det inte går att läsa.
+/// Reads the compressed header (6.3) and changes the probabilities.
+/// `None` when it cannot be read.
 pub fn read_compressed(data: &[u8], h: &Header, p: &mut Probs) -> Option<Modes> {
     let r = &mut BoolDecoder::new(data)?;
     let mut tx_mode = TX_4X4;
@@ -221,7 +221,7 @@ pub struct MvCounts {
     pub hp: [u32; 2],
 }
 
-/// Ett tal för varje band och sammanhang, på platsen band * 8 + sammanhang.
+/// One number for each band and context, at place band * 8 + context.
 #[derive(Clone)]
 pub struct ByPlace<T>(pub [T; 64]);
 
@@ -240,12 +240,12 @@ impl<T> ByPlace<T> {
     }
 }
 
-/// Hur ofta varje värde har förekommit i bilden (8.3).
+/// How often each value has occurred in the picture (8.3).
 #[derive(Clone, Default)]
 pub struct Counts {
-    /// Noll, ett eller mer, eller slut på blocket.
+    /// Zero, one or more, or the end of the block.
     pub token: [[[ByPlace<[u32; 4]>; 2]; 2]; 4],
-    /// Gångerna som blocket inte var slut.
+    /// The times the block was not over.
     pub more: [[[ByPlace<u32>; 2]; 2]; 4],
     pub skip: [[u32; 2]; 3],
     pub tx: [[[u32; 4]; 2]; 4],
@@ -271,7 +271,7 @@ macro_rules! add_flat {
 }
 
 impl Counts {
-    /// Lägger ihop räkningen från två delar av bilden.
+    /// Adds up the counts from two parts of the picture.
     pub fn add(&mut self, o: &Self) {
         for (a, b) in self.token.iter_mut().flatten().flatten().zip(o.token.iter().flatten().flatten()) {
             add_flat!(a, b, flatten);
@@ -319,8 +319,8 @@ fn adapt(prob: &mut u8, counts: &[u32; 2]) {
     *prob = merge(*prob, counts[0], counts[1], 20, 128);
 }
 
-/// Anpassar ett träd (8.4.2). Varje nod har två grenar: ett värde, eller
-/// nästa nod som ett negativt tal.
+/// Adapts a tree (8.4.2). Each node has two branches: a value, or
+/// the next node as a negative number.
 fn adapt_tree(probs: &mut [u8], counts: &[u32], tree: &[[i8; 2]]) {
     fn walk(node: usize, probs: &mut [u8], counts: &[u32], tree: &[[i8; 2]]) -> u32 {
         let [no, yes] = tree[node].map(|branch| {
@@ -341,8 +341,8 @@ const CLASS_TREE: [[i8; 2]; 10] =
     [[0, -1], [1, -2], [-3, -4], [2, 3], [-5, -6], [4, 5], [6, -7], [-8, -9], [7, 8], [9, 10]];
 const CHAIN: [[i8; 2]; 3] = [[0, -1], [1, -2], [2, 3]];
 
-/// Koefficienternas sannolikheter efter bilden (8.4.3). `before` är de
-/// som var sparade före den.
+/// The coefficients' probabilities after the picture (8.4.3). `before` is those
+/// that were saved before it.
 pub fn adapt_coefs(p: &mut Probs, before: &Probs, counts: &Counts, factor: u32) {
     p.coef = before.coef;
     for size in 0..4 {
@@ -361,7 +361,7 @@ pub fn adapt_coefs(p: &mut Probs, before: &Probs, counts: &Counts, factor: u32) 
     }
 }
 
-/// Allt annat (8.4.4).
+/// Everything else (8.4.4).
 pub fn adapt_rest(p: &mut Probs, before: &Probs, c: &Counts, h: &Header, modes: &Modes) {
     let coef = p.coef;
     *p = before.clone();

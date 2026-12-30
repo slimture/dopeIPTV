@@ -1,13 +1,13 @@
-//! Läser bitar ur en NAL-enhet (ITU-T H.265, 7.2 och 9.2).
+//! Reads bits from a NAL unit (ITU-T H.265, 7.2 and 9.2).
 
-/// Varför något inte gick att läsa.
+/// Why something could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
-    /// Data tog slut.
+    /// Data ran out.
     End,
-    /// Ett värde som standarden inte tillåter.
+    /// A value that the standard does not allow.
     Invalid(&'static str),
-    /// Tillåtet, men inget vi stöder.
+    /// Allowed, but nothing we support.
     Unsupported(&'static str),
 }
 
@@ -16,10 +16,10 @@ pub type Res<T> = Result<T, Fault>;
 pub struct Bits<'a> {
     data: &'a [u8],
     next: usize,
-    /// Byten som läses just nu, och hur många av dess bitar som är kvar.
+    /// The byte being read right now, and how many of its bits are left.
     byte: u8,
     left: u32,
-    /// Ta bort 0x03 efter två nollor (emulation prevention).
+    /// Remove 0x03 after two zeros (emulation prevention).
     escaped: bool,
     zeros: u32,
     removed: usize,
@@ -27,12 +27,12 @@ pub struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    /// Innehållet i en NAL-enhet, efter dess huvud.
+    /// The content of a NAL unit, after its header.
     pub fn new(data: &'a [u8]) -> Self {
         Self { data, next: 0, byte: 0, left: 0, escaped: true, zeros: 0, removed: 0, read: 0 }
     }
 
-    /// Data där 0x03 redan är borttagna.
+    /// Data where 0x03 is already removed.
     pub fn plain(data: &'a [u8]) -> Self {
         Self { escaped: false, ..Self::new(data) }
     }
@@ -61,7 +61,7 @@ impl<'a> Bits<'a> {
         Ok(self.byte >> self.left & 1 != 0)
     }
 
-    /// Högst 32 bitar, den första mest värd.
+    /// At most 32 bits, the first most significant.
     pub fn bits(&mut self, count: u32) -> Res<u32> {
         let mut value = 0u32;
         let mut todo = count;
@@ -79,7 +79,7 @@ impl<'a> Bits<'a> {
         Ok(value)
     }
 
-    /// Hoppar över bitar som inte betyder något för oss.
+    /// Skips bits that mean nothing to us.
     pub fn skip(&mut self, mut count: u32) -> Res<()> {
         while count > 0 {
             let step = count.min(32);
@@ -89,7 +89,7 @@ impl<'a> Bits<'a> {
         Ok(())
     }
 
-    /// Exp-Golomb utan tecken, ue(v).
+    /// Unsigned Exp-Golomb, ue(v).
     pub fn ue(&mut self) -> Res<u32> {
         let mut zeros = 0;
         while !self.flag()? {
@@ -101,13 +101,13 @@ impl<'a> Bits<'a> {
         Ok((1u32 << zeros) - 1 + self.bits(zeros)?)
     }
 
-    /// ue(v) som högst får vara `max`.
+    /// ue(v) that may be at most `max`.
     pub fn ue_max(&mut self, max: u32, name: &'static str) -> Res<u32> {
         let value = self.ue()?;
         if value > max { Err(Fault::Invalid(name)) } else { Ok(value) }
     }
 
-    /// Exp-Golomb med tecken, se(v).
+    /// Signed Exp-Golomb, se(v).
     pub fn se(&mut self) -> Res<i32> {
         let code = self.ue()?;
         let size = (code / 2 + code % 2) as i32;
@@ -123,20 +123,20 @@ impl<'a> Bits<'a> {
         self.left == 0
     }
 
-    /// Lästa bitar, utan de borttagna 0x03.
+    /// Bits read, without the removed 0x03.
     pub fn position(&self) -> usize {
         self.read
     }
 
-    /// Borttagna 0x03 hittills.
+    /// Removed 0x03 so far.
     pub fn removed(&self) -> usize {
         self.removed
     }
 
-    /// Finns det mer än avslutningen kvar (more_rbsp_data i 7.2)?
+    /// Is there more than the ending left (more_rbsp_data in 7.2)?
     pub fn more_rbsp_data(&self) -> bool {
-        // Avslutningen är den sista ettan i datat, men en skyddsbyte
-        // sist räknas inte.
+        // The ending is the last one in the data, but an emulation prevention byte
+        // at the end does not count.
         let mut end = self.data.len();
         let last = loop {
             let Some(last) = self.data[..end].iter().rposition(|&b| b != 0) else { return false };
@@ -151,15 +151,15 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Tar bort 0x03 efter två nollor (7.3.1.1). `removed` får platserna i
-/// `data` där de stod.
+/// Removes 0x03 after two zeros (7.3.1.1). `removed` gets the positions in
+/// `data` where they were.
 pub fn unescape(data: &[u8], out: &mut Vec<u8>, mut removed: Option<&mut Vec<u32>>) {
     out.clear();
     out.reserve(data.len());
     let mut from = 0;
     let mut at = 2;
     while at < data.len() {
-        // De flesta byte är större än tre: hoppa tre steg i taget.
+        // Most bytes are greater than three: jump three steps at a time.
         if data[at] > 3 {
             at += 3;
         } else if data[at] == 3 && data[at - 1] == 0 && data[at - 2] == 0 {
@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(bits.flag(), Err(Fault::End));
         let mut bits = Bits::new(&[0b1010_0110, 0b0100_0010, 0b1000_0000]);
         assert_eq!([0; 5].map(|_| bits.se().unwrap()), [0, 1, -1, 2, -2]);
-        // 32 nollor finns inte.
+        // 32 zeros do not exist.
         assert_eq!(Bits::plain(&[0, 0, 0, 0, 0x80, 0, 0, 0, 0]).ue(), Err(Fault::Invalid("ue(v)")));
     }
 
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn hela_enheten_utan_skyddsbyte() {
-        // Samma svar som bitläsaren ger, för alla korta följder av 0, 1 och 3.
+        // The same answer that the bit reader gives, for all short sequences of 0, 1 and 3.
         for length in 0..9usize {
             for code in 0..3usize.pow(length as u32) {
                 let data: Vec<u8> = (0..length).map(|i| [0, 1, 3][code / 3usize.pow(i as u32) % 3]).collect();

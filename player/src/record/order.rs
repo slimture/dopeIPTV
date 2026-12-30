@@ -1,21 +1,21 @@
-//! Bara TS säger när en bild ska avkodas. För allt annat räknas det ut: bilderna
-//! ligger i den ordning de avkodas, och tiderna är desamma som de visas, sorterade.
+//! Only TS says when a picture is to be decoded. For everything else it is computed: the pictures
+//! lie in the order they are decoded, and the times are the same as those they are shown at, sorted.
 use super::Unit;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-/// Så många bilder räcker för att se hur mycket de byter plats.
+/// This many pictures are enough to see how much they change places.
 const LOOK: usize = 20;
-/// Byter ingen plats i början kan de göra det senare. Att avkoda lite för tidigt
-/// skadar inte, men för sent gör det.
+/// If none change places at the start they may do it later. Decoding a little too early
+/// does no harm, but too late does.
 const SPARE: i64 = 3;
 
 #[derive(Default)]
 pub struct Order {
-    /// Det som väntar tills vi vet.
+    /// What waits until we know.
     held: Vec<Unit>,
     known: bool,
-    /// Tiderna som inte är använda. Alltid lika många som bilder kan ligga före sin plats.
+    /// The times that are not used. Always as many as pictures can lie before their place.
     times: BinaryHeap<Reverse<i64>>,
     last: Option<i64>,
 }
@@ -28,7 +28,7 @@ impl Order {
         }
     }
 
-    /// Lämnar ut allt, för att det inte kommer mer eller för att det räcker.
+    /// Hands out everything, because nothing more comes or because it is enough.
     pub fn flush(&mut self, out: &mut impl FnMut(Unit)) {
         if !self.known {
             self.look();
@@ -38,7 +38,7 @@ impl Order {
                 self.times.push(Reverse(pts));
                 let least = self.times.peek().map_or(pts, |t| t.0);
                 unit.order = match self.last {
-                    // De byter plats mer än i början: då blir det en till som väntar.
+                    // They change places more than at the start: then one more has to wait.
                     Some(last) if least <= last => last + 1,
                     _ => {
                         self.times.pop();
@@ -88,10 +88,10 @@ mod tests {
     #[test]
     fn avkodas_fore_den_visas() {
         assert_eq!(orders(&[0, 10, 20, 30]), [-30, -20, -10, 0]);
-        // I P B B, som i mpeg2, och en pyramid.
+        // I P B B, as in mpeg2, and a pyramid.
         assert_eq!(orders(&[0, 30, 10, 20, 60, 40, 50]), [-10, 0, 10, 20, 30, 40, 50]);
         assert_eq!(orders(&[0, 40, 20, 10, 30, 80, 60, 50, 70]), [-20, -10, 0, 10, 20, 30, 40, 50, 60]);
-        // Pyramiden kommer först efter en stund.
+        // The pyramid comes only after a while.
         let mut late: Vec<i64> = (0..30).map(|n| n * 100).collect();
         late.extend([3400, 3200, 3100, 3300, 3800, 3600, 3500, 3700]);
         assert_eq!(orders(&late).len(), 38);

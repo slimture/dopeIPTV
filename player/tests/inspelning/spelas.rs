@@ -1,4 +1,4 @@
-//! Inspelning av det som redan spelas, från samma förbindelse.
+//! Recording of what is already playing, from the same connection.
 use super::avbrott::channel;
 use super::common::Temp;
 use super::server::{Server, live, respond};
@@ -14,7 +14,7 @@ pub fn player() -> Player {
     Player::new(Box::new(|| Box::new(Silent::new(1.0))))
 }
 
-/// Spelar tills `enough`, som en app gör.
+/// Plays until `enough`, as an app does.
 pub fn play(player: &Player, name: &str, mut enough: impl FnMut(&Player) -> bool) {
     let begun = Instant::now();
     while !enough(player) {
@@ -27,7 +27,7 @@ pub fn play(player: &Player, name: &str, mut enough: impl FnMut(&Player) -> bool
     }
 }
 
-/// Vad spelaren själv säger att den varit med om.
+/// What the player itself says it has been through.
 pub fn log(player: &Player) -> Vec<String> {
     let mut last = 0;
     std::iter::from_fn(|| {
@@ -47,7 +47,7 @@ pub fn over(player: &Player) -> bool {
     player.recording().is_some_and(|r| matches!(r.phase, Phase::Done | Phase::Failed))
 }
 
-/// Ett sammanhängande stycke av originalet, orört. Svarar var det började, i sekunder.
+/// A continuous piece of the original, untouched. Returns where it started, in seconds.
 pub fn piece_of(name: &str, right: &[Line], ours: &[Line]) -> f64 {
     let begins = ours[0].pieces[0].pts.unwrap();
     let first = right[0].pieces.iter().find(|p| p.hash == ours[0].pieces[0].hash).and_then(|p| p.pts).unwrap();
@@ -74,13 +74,13 @@ fn en_kanal_spelas_in_utan_en_forbindelse_till() {
     });
     let (one, two) = (Temp::new("till-spelas-1.ts"), Temp::new("till-spelas-2.ts"));
     let player = player();
-    assert_eq!(player.record(&one.0), Err("det finns inget att spela in".into()));
+    assert_eq!(player.record(&one.0), Err("there is nothing to record".into()));
     assert_eq!(player.recording(), None);
     player.change(net(&server.url("/1.ts")));
     play(&player, "start", |p| p.stats().shown > 25);
     player.record(&one.0).unwrap();
-    assert_eq!(player.record(&two.0), Err("det spelas redan in".into()));
-    // En paus stoppar bilden men inte inspelningen.
+    assert_eq!(player.record(&two.0), Err("a recording is already in progress".into()));
+    // A pause stops the picture but not the recording.
     play(&player, "spelar", after(2.0));
     player.pause(true);
     let before = player.recording().unwrap();
@@ -92,7 +92,7 @@ fn en_kanal_spelas_in_utan_en_forbindelse_till() {
     player.stop_recording();
     play(&player, "klart", over);
     let first = player.recording().unwrap();
-    // En till, som slutar när kanalen byts.
+    // One more, which ends when the channel is changed.
     player.record(&two.0).unwrap();
     play(&player, "igen", after(3.0));
     let stats = player.stats();
@@ -111,7 +111,7 @@ fn en_kanal_spelas_in_utan_en_forbindelse_till() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Över fyrtio MB i sekunden, i tio sekunder.
+/// Over forty MB per second, for ten seconds.
 static HEAVY: LazyLock<Arc<Vec<u8>>> = LazyLock::new(|| {
     let data = film(10, &["-map", "0", "-map", "1", "-vf", "scale=1280:720,noise=alls=100:allf=t", "-c:v", "mpeg2video", "-q:v", "1", "-qmin", "1", "-g", "12", "-c:a", "mp2"]);
     println!("{} MB på tio sekunder", data.len() >> 20);
@@ -119,7 +119,7 @@ static HEAVY: LazyLock<Arc<Vec<u8>>> = LazyLock::new(|| {
     Arc::new(data)
 });
 
-/// Sänder den i takt, och håller sedan förbindelsen öppen.
+/// Sends it at its own pace, and then keeps the connection open.
 fn heavy() -> Server {
     let data = HEAVY.clone();
     Server::single(move |_, s| {
@@ -129,15 +129,15 @@ fn heavy() -> Server {
     })
 }
 
-/// En disk som står still i sex sekunder: bilden rullar, minnet har en gräns, och
-/// filen fogas ihop där det inte rymdes mer.
+/// A disk that stands still for six seconds: the picture keeps going, the memory has a limit, and
+/// the file is joined where no more fit.
 #[cfg(unix)]
 #[test]
 fn trog_disk_stor_inte_det_som_spelas() {
     trog_disk("trög", 0);
 }
 
-/// Då väntar det i minnet, tills det inte ryms mer där heller.
+/// Then it waits in memory, until no more fits there either.
 #[cfg(unix)]
 #[test]
 fn trog_disk_nar_sandningen_sparas() {
@@ -171,13 +171,13 @@ fn trog_disk(name: &str, kept: usize) {
     sound(name, &to.0);
 }
 
-/// En paus som är längre än spelarens förråd: filen får allt, spelaren hoppar.
+/// A pause that is longer than the player's buffer: the file gets everything, the player skips.
 #[test]
 fn lang_paus_i_en_tung_kanal() {
     lang_paus("tung", 0);
 }
 
-/// Pausen är längre än minnet också.
+/// The pause is longer than the memory too.
 #[test]
 fn lang_paus_nar_sandningen_sparas() {
     lang_paus("tung-minnet", 100 << 20);
@@ -207,8 +207,8 @@ fn lang_paus(name: &str, kept: usize) {
     assert_eq!(server.most_open(), 1);
 }
 
-/// Den som spolar i en film får det som läses före och efter, i ett stycke. Filmen är
-/// större än det som läses i förväg, och filen är klar när filmen är läst.
+/// Whoever seeks in a film gets what is read before and after, in one piece. The film is
+/// larger than what is read ahead, and the file is done when the film has been read.
 #[test]
 fn spolning_fogas_ihop() {
     let data = film(20, &["-map", "0", "-map", "1", "-vf", "noise=alls=100:allf=t", "-c:v", "mpeg2video", "-q:v", "1", "-qmin", "1", "-g", "12", "-c:a", "mp2"]);
@@ -226,7 +226,7 @@ fn spolning_fogas_ihop() {
     assert_eq!((status.phase, status.joined, &status.error), (Phase::Done, 1, &None));
     assert!(status.seconds > 6.0 && status.seconds < 14.0);
     sound("spolad", &to.0);
-    // Slutet är filmens slut.
+    // The end is the end of the film.
     let last = |path: &str| lines(path)[0].pieces.last().unwrap().hash.clone();
     assert_eq!(last(&to.0), last(&from.0));
 }

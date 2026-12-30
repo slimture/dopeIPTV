@@ -1,25 +1,25 @@
-//! Bilden som ska kodas: en egen kopia i hela makroblock, och det en snabb
-//! titt på den i halv storlek säger om hur svår den är.
+//! The picture to be encoded: a copy of our own in whole macroblocks, and what a quick
+//! look at it at half size says about how difficult it is.
 use super::lanes::{self, Look};
 use super::mb::Mv;
 use super::planes::{Plane, Shared};
 use crate::video::{Picture, Samples};
 
-/// Ett makroblock vid en första titt.
+/// A macroblock at a first look.
 #[derive(Clone, Copy, Default)]
 pub struct Glance {
-    /// Rörelsen från förra bilden, i halv storlek.
+    /// The motion from the previous picture, at half size.
     pub mv: Mv,
-    /// Så mycket finns kvar när det förutsägs från förra bilden och ur bilden
-    /// själv.
+    /// This much remains when it is predicted from the previous picture and from the picture
+    /// itself.
     pub inter: u32,
     pub intra: u32,
-    /// Hur mycket punkterna skiljer sig från varandra, i kvadrat.
+    /// How much the pixels differ from each other, squared.
     pub energy: u32,
 }
 
 pub struct Input {
-    /// I makroblock.
+    /// In macroblocks.
     pub width: usize,
     pub height: usize,
     pub planes: [Plane; 3],
@@ -27,7 +27,7 @@ pub struct Input {
     glances: Shared<Glance>,
 }
 
-/// Marginalen runt den lilla bilden, och så långt utanför får sökandet gå.
+/// The margin around the small picture, and how far outside the search may go.
 const LOW_MARGIN: usize = 24;
 const LOW_REACH: i32 = 12;
 
@@ -42,24 +42,24 @@ impl Input {
         }
     }
 
-    /// Ett plan. Det skrivs bara i `fill`, som är klar innan någon läser.
+    /// A plane. It is only written in `fill`, which is done before anyone reads.
     #[inline(always)]
     pub fn data(&self, plane: usize) -> &[u8] {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.planes[plane].whole() }
     }
 
-    /// Alla makroblock, när `look` är klar.
+    /// All macroblocks, when `look` is done.
     pub fn glances(&self) -> &[Glance] {
-        // SAFETY: de skrivs bara i `look`.
+        // SAFETY: they are only written in `look`.
         unsafe { self.glances.read(0..self.width * self.height) }
     }
 
-    /// Kopierar rad `row` ur bilden, som har åtta bitar i 4:2:0. Det som
-    /// fattas till hela makroblock upprepas från kanten.
+    /// Copies row `row` from the picture, which has eight bits in 4:2:0. What is
+    /// missing for whole macroblocks is repeated from the edge.
     ///
     /// # Safety
-    /// Ingen annan får röra raden.
+    /// Nobody else may touch the row.
     pub unsafe fn fill(&self, picture: &Picture, row: usize) {
         for (index, plane) in self.planes.iter().enumerate() {
             let size = if index == 0 { 16 } else { 8 };
@@ -90,10 +90,10 @@ impl Input {
         unsafe { self.low.extend(8 * row..8 * row + 8) };
     }
 
-    /// Tittar på rad `row`, när `fill` är klar för alla rader.
+    /// Looks at row `row`, when `fill` is done for all rows.
     ///
     /// # Safety
-    /// Ingen annan får röra raden.
+    /// Nobody else may touch the row.
     pub unsafe fn look(&self, before: Option<&Self>, row: usize) {
         let low = unsafe { self.low.whole() };
         let out = unsafe { self.glances.write(row * self.width..(row + 1) * self.width) };
@@ -103,7 +103,7 @@ impl Input {
             let at = self.low.at(8 * x as isize, 8 * row as isize);
             let src = &low[at..];
             let cost = |look: Look| lanes::satd(src, stride, (8, 8), look);
-            // Raden ovanför, kolumnen till vänster eller medel av dem.
+            // The row above, the column to the left or the mean of them.
             let (mut column, mut flat) = ([0u8; 64], 0);
             let above = &low[at - stride..][..8];
             for (y, line) in column.chunks_exact_mut(8).enumerate() {
@@ -126,15 +126,15 @@ impl Input {
         }
     }
 
-    /// Blocket i den lilla bilden, flyttat med `mv`.
+    /// The block in the small picture, moved by `mv`.
     fn shown(&self, (x, y): (usize, usize), mv: Mv) -> Look<'_> {
         let at = self.low.at((8 * x) as isize + isize::from(mv[0]), (8 * y) as isize + isize::from(mv[1]));
-        // SAFETY: planet skrivs bara i `fill`, som är klar.
+        // SAFETY: the plane is only written in `fill`, which is done.
         Look { a: &unsafe { self.low.whole() }[at..], b: None, stride: self.low.stride }
     }
 
-    /// Rörelsen från en annan bild i halv storlek, från det bästa av
-    /// förslagen och stillastående.
+    /// The motion from another picture at half size, from the best of
+    /// the suggestions and standing still.
     fn follow(&self, other: &Self, (x, y): (usize, usize), starts: &[Mv]) -> Mv {
         let limit = |place: usize, size: usize| (-(8 * place as i32) - LOW_REACH, (8 * (size - place - 1)) as i32 + LOW_REACH);
         let ((x0, x1), (y0, y1)) = (limit(x, self.width), limit(y, self.height));
@@ -162,8 +162,8 @@ impl Input {
         best.1
     }
 
-    /// Rad `row` av rörelsen från en bild längre bort. `mvs` är ett förslag
-    /// för varje block, och blir svaret.
+    /// Row `row` of the motion from a picture further away. `mvs` is a suggestion
+    /// for each block, and becomes the answer.
     pub fn track(&self, other: &Self, row: usize, mvs: &mut [Mv]) {
         let mut left = [0; 2];
         for (x, mv) in mvs.iter_mut().enumerate() {
@@ -172,7 +172,7 @@ impl Input {
         }
     }
 
-    /// Hur ojämnt makroblocket är.
+    /// How uneven the macroblock is.
     fn energy(&self, x: usize, y: usize) -> u32 {
         let part = |index: usize, x: usize, y: usize, h: usize| {
             let plane = &self.planes[index];

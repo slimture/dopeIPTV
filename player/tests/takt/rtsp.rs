@@ -1,5 +1,5 @@
-//! RTSP och UDP i takt: när servern säger hur bild och ljud hör ihop, när den
-//! bara säger vad klockan är, och när förbindelsen bryts.
+//! RTSP and UDP in sync: when the server says how picture and sound belong together, when it only says
+//! what the clock is, and when the connection breaks.
 use super::nat::net;
 use super::rtsp_server::{How, record, serve};
 use super::{common::fair, check, film, watch, watch_until};
@@ -14,7 +14,7 @@ fn rtsp_i_takt() {
 }
 
 fn rtsp_i_takt_en_gang() {
-    // Paketen räknas från det första, så båda måste börja på noll.
+    // The packets are counted from the first, so both must start at zero.
     let source = film(16, &["-f", "matroska"]);
     let show = record(&source, &[&["-map", "0:v", "-c", "copy", "-f", "rtp"], &["-map", "0:a", "-c", "copy", "-f", "rtp"]]);
     let length = Some(16.0);
@@ -22,7 +22,7 @@ fn rtsp_i_takt_en_gang() {
         for (name, how) in [
             ("början känd", How { length, reports: false, ..How::default() }),
             ("början känd, udp", How { length, udp: true, ..How::default() }),
-            // Ljudet kommer 0,4 s för sent, och bara klockan avslöjar det.
+            // The sound comes 0.4 s too late, and only the clock reveals it.
             ("klockan känd", How { length, info: false, skew: 0.4, ..How::default() }),
         ] {
             let show = show.clone();
@@ -31,7 +31,7 @@ fn rtsp_i_takt_en_gang() {
                 let address = format!("rtsp://127.0.0.1:{}/a", server.port);
                 let mut seen_by_us = watch_until(net(&address), 1.0, Duration::from_secs(10), |_, _| {});
                 if name == "klockan känd" {
-                    // Rättelsen kommer med den första rapporten.
+                    // The correction comes with the first report.
                     seen_by_us.flashes.drain(..2);
                 }
                 let count = seen_by_us.flashes.len();
@@ -46,7 +46,7 @@ fn rtsp_i_takt_en_gang() {
             let begun = Some(Instant::now() - Duration::from_secs(2));
             let (server, seen) = serve(copy, How { begun, breaks: vec![4.0], ..How::default() });
             let got = watch_until(net(&format!("rtsp://127.0.0.1:{}/a", server.port)), 1.0, Duration::from_secs(10), |_, _| {});
-            // Som de andra som bryts: i annan fart flyttar sig ett pip upp till 12 ms.
+            // Like the others that break: at another speed a beep moves by up to 12 ms.
             check("sändning som bryts", &got, got.flashes.len(), 30.0);
             assert!(got.flashes.len() >= 8, "{}", got.flashes.len());
             assert_eq!((server.most_open(), server.connections(), seen.count("PLAY"), got.stats.reconnects), (1, 2, 2, 1));
@@ -65,14 +65,15 @@ fn rtsp_i_takt_en_gang() {
             let feed = Feed::new(&format!("udp://@127.0.0.1:{port}"), Options::default()).unwrap();
             let got = watch_until(Source::Net(Box::new(feed)), 1.0, Duration::from_secs(9), |_, _| {});
             let mut got = got;
-            // Kanalen har ingen reserv i början: första bilden kan stå still tills ljudet hunnit fram.
+            // The channel has no reserve in the beginning: the first picture can stand still until the sound has
+            // arrived.
             got.flashes.remove(0);
             check("udp", &got, got.flashes.len(), 20.0);
             assert!(got.flashes.len() >= 6, "{}", got.flashes.len());
             sender.join().unwrap();
         });
     });
-    // En kort film tar slut av sig själv.
+    // A short film ends by itself.
     let source = film(3, &["-f", "matroska"]);
     let show = record(&source, &[&["-map", "0:v", "-c", "copy", "-f", "rtp"], &["-map", "0:a", "-c", "copy", "-f", "rtp"]]);
     let (server, _) = serve(show, How { length: Some(3.0), ..How::default() });

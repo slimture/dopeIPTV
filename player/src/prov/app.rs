@@ -1,4 +1,4 @@
-//! Provprogrammet: fönstret, gränssnittet och spelaren tillsammans.
+//! The test program: the window, the user interface and the player together.
 use dopeplayer::audio::Sink;
 use dopeplayer::demux::Codec;
 use dopeplayer::net::{Feed, Options, cancel::Cancel, http::Client, url::{Url, is_address}};
@@ -14,17 +14,17 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const MAX_LIST: usize = 128 << 20;
-/// Stora listor kan ta tid att skicka.
+/// Large lists can take time to send.
 const LIST_PATIENCE: Duration = Duration::from_secs(60);
 
-/// Adresser innehåller lösenord och får aldrig stå i ett fel.
+/// Addresses contain passwords and must never appear in an error.
 pub fn open(path: &str) -> Result<File, String> {
     if is_address(path) {
-        return Err("det här går bara med filer, inte med adresser".into());
+        return Err("this only works with files, not with addresses".into());
     }
-    // En felskriven adress ser ut som en fil.
+    // A mistyped address looks like a file.
     let safe = !path.contains("//") && !path.contains('@') && !path.starts_with("http");
-    let name = if safe { path } else { "filen" };
+    let name = if safe { path } else { "the file" };
     File::open(path).map_err(|e| format!("{name}: {e}"))
 }
 
@@ -50,7 +50,7 @@ fn source(path: &str, agent: Option<&str>) -> Result<Source, String> {
     }
 }
 
-/// En lista som hämtas från nätet.
+/// A list being fetched from the network.
 struct Loading {
     answer: mpsc::Receiver<Result<String, String>>,
     address: String,
@@ -70,14 +70,14 @@ fn load(address: &str) -> Result<Loading, String> {
     let mut client = Client::new(options, cancel.clone());
     let (send, answer) = mpsc::channel();
     std::thread::spawn(move || {
-        let result = client.small(&url, MAX_LIST, "kanallistan");
+        let result = client.small(&url, MAX_LIST, "the channel list");
         client.close();
         let _ = send.send(result.map(|r| String::from_utf8_lossy(&r.0).into_owned()).map_err(|e| e.to_string()));
     });
     Ok(Loading { answer, address: address.into(), cancel })
 }
 
-/// Ger ett nytt ljudkort. Anropas i ljudtråden.
+/// Returns a new audio device. Called in the sound thread.
 pub type Card = fn(&str) -> Box<dyn Sink>;
 
 struct App {
@@ -91,19 +91,19 @@ struct App {
     live: bool,
     volume: f32,
     muted: bool,
-    /// Den senaste bildens format.
+    /// The format of the latest picture.
     format: Option<VideoFormat>,
     loading: Option<Loading>,
-    /// Ett fel som inte kommer från spelaren.
+    /// An error that does not come from the player.
     error: Option<String>,
     told: Option<String>,
     hwdec: Choice,
-    /// Senaste händelsen i journalen som vi har läst.
+    /// The latest event in the journal that we have read.
     event: u64,
 }
 
-/// Öppnar fönstret, och det som står på kommandoraden. En ensam fil eller
-/// adress spelas till slutet, sedan avslutas programmet.
+/// Opens the window, and what is on the command line. A single file or
+/// address is played to the end, then the program exits.
 pub fn run(paths: &[&str], device: &str, card: Card, hwdec: Choice) -> Result<(), String> {
     let mut app = App {
         window: Window::open("dopeplayer", 1280, 720)?,
@@ -140,7 +140,7 @@ pub fn run(paths: &[&str], device: &str, card: Card, hwdec: Choice) -> Result<()
         return Err(error);
     }
     eprintln!(
-        "{} bilder visade, {} för sena, {} skadade, {} stopp, {} avbrott, första bilden efter {} ms",
+        "{} pictures shown, {} too late, {} damaged, {} stalls, {} interruptions, first picture after {} ms",
         s.shown, s.dropped, s.damaged, s.stalls, s.reconnects, s.first_picture.unwrap_or_default().as_millis()
     );
     Ok(())
@@ -168,7 +168,7 @@ impl App {
             };
             self.loaded();
             self.tell();
-            // Allt som har hänt tas på en gång, så att musen inte ligger efter.
+            // Everything that has happened is taken at once, so that the mouse does not lag behind.
             let mut input = self.window.wait(wait);
             for _ in 0..100 {
                 let Some(event) = input else { break };
@@ -193,14 +193,14 @@ impl App {
         Ok(())
     }
 
-    /// Skriver också felen, för den som startade från en terminal.
+    /// Also prints the errors, for whoever started from a terminal.
     fn tell(&mut self) {
         let error = self.trouble();
         if error != self.told {
-            eprintln!("{}", error.as_deref().unwrap_or("I gång igen"));
+            eprintln!("{}", error.as_deref().unwrap_or("Running again"));
             self.told = error;
         }
-        // Vem som avkodar bilden, och varför.
+        // Who decodes the picture, and why.
         while let Some((number, _, event)) = self.player.as_ref().and_then(|p| p.event(self.event)) {
             self.event = number;
             if let Event::Decoder(route) = event {
@@ -221,7 +221,7 @@ impl App {
             muted: self.muted,
             live: self.live,
             error: self.trouble(),
-            note: self.loading.is_some().then(|| "Hämtar kanallistan …".into()),
+            note: self.loading.is_some().then(|| "Fetching the channel list …".into()),
             ..Status::default()
         };
         let Some(player) = &self.player else { return status };
@@ -235,30 +235,30 @@ impl App {
         status.duration = player.duration().map(|d| d as u64);
         status.position = player.position().filter(|_| status.can_seek).map(|p| p.max(0.0) as u64);
         if let Some(video) = video.filter(|v| !can_show(v.codec)) {
-            status.note = Some(format!("{} går inte att visa än, bara ljudet hörs", name(video.codec)));
+            status.note = Some(format!("{} can't be shown yet, only the sound is heard", name(video.codec)));
         } else if stats.shown == 0 && tracks.is_empty() {
-            status.note = Some("Öppnar …".into());
+            status.note = Some("Opening …".into());
         }
         let sound: Vec<String> = tracks.iter().filter(|t| is_sound(t.codec)).map(|t| name(t.codec)).collect();
-        status.facts = vec![format!("Bild: {}", video.map_or("ingen".into(), |v| name(v.codec)))];
+        status.facts = vec![format!("Picture: {}", video.map_or("none".into(), |v| name(v.codec)))];
         if let Some(f) = self.format {
             let rate = f64::from(f.rate.0) / f64::from(f.rate.1.max(1));
-            let kind = if f.progressive { "hela bilder" } else { "sammanflätad" };
-            status.facts.push(format!("{} × {}, {rate:.2} bilder/s, {kind}", f.width, f.height));
+            let kind = if f.progressive { "progressive" } else { "interlaced" };
+            status.facts.push(format!("{} × {}, {rate:.2} pictures/s, {kind}", f.width, f.height));
         }
         status.facts.extend([
-            format!("Ljud: {}", if sound.is_empty() { "inget".into() } else { sound.join(", ") }),
+            format!("Sound: {}", if sound.is_empty() { "none".into() } else { sound.join(", ") }),
             match stats.first_picture {
-                Some(time) => format!("Första bilden efter {} ms", time.as_millis()),
-                None => "Ingen bild än".into(),
+                Some(time) => format!("First picture after {} ms", time.as_millis()),
+                None => "No picture yet".into(),
             },
-            format!("Sena bilder: {}, skadade: {}", stats.dropped, stats.damaged),
-            format!("Stopp: {}, avbrott: {}", stats.stalls, stats.reconnects),
+            format!("Late pictures: {}, damaged: {}", stats.dropped, stats.damaged),
+            format!("Stalls: {}, interruptions: {}", stats.stalls, stats.reconnects),
         ]);
         status
     }
 
-    /// Sant när programmet ska avslutas.
+    /// True when the program is to exit.
     fn handle(&mut self, input: Input) -> bool {
         if let Some(action) = self.ui.handle(&input, Instant::now()) {
             return self.act(action);
@@ -312,15 +312,15 @@ impl App {
         if text.starts_with("#EXTM3U") && !playlist::is_hls(text) {
             self.channels(playlist::parse(text, None));
         } else if text.is_empty() || text.lines().count() > 1 {
-            self.error = Some("Kopiera en adress först, och försök igen".into());
+            self.error = Some("Copy an address first, and try again".into());
         } else if is_address(text) || Path::new(text).exists() {
             self.files(vec![text.into()]);
         } else {
-            self.error = Some("Det kopierade är ingen adress. Den ska börja med http:// eller https://".into());
+            self.error = Some("What was copied is not an address. It should start with http:// or https://".into());
         }
     }
 
-    /// Öppnar en eller flera filer eller adresser. En lista fyller kanallistan.
+    /// Opens one or more files or addresses. A list fills the channel list.
     fn files(&mut self, mut paths: Vec<String>) {
         self.error = None;
         match &paths[..] {
@@ -344,7 +344,7 @@ impl App {
 
     fn list(&mut self, path: &str) {
         if is_address(path) {
-            // Kontot kan bara tillåta en förbindelse åt gången.
+            // The account may allow only one connection at a time.
             self.stop();
             match load(path) {
                 Ok(loading) => self.loading = Some(loading),
@@ -357,14 +357,14 @@ impl App {
         let text = String::from_utf8_lossy(&data);
         match read {
             Err(error) => self.error = Some(error),
-            Ok(_) if playlist::is_hls(&text) => self.error = Some("HLS går bara att spela från en adress".into()),
+            Ok(_) if playlist::is_hls(&text) => self.error = Some("HLS can only be played from an address".into()),
             Ok(_) => self.channels(playlist::parse(&text, Path::new(path).parent())),
         }
     }
 
     fn channels(&mut self, channels: Vec<Channel>) {
         if channels.is_empty() {
-            self.error = Some("Det finns inga kanaler i listan".into());
+            self.error = Some("There are no channels in the list".into());
         } else {
             self.error = None;
             self.ui.set_channels(channels);
@@ -424,7 +424,7 @@ fn is_sound(codec: Codec) -> bool {
     matches!(codec, MpegAudio | Aac | AacLatm | Ac3 | Eac3 | Dts | TrueHd | Opus | Vorbis | Flac | Alac | Pcm { .. })
 }
 
-/// Namnet som folk känner igen.
+/// The name people recognize.
 fn name(codec: Codec) -> String {
     match codec {
         Codec::Mpeg2Video => "MPEG-2".into(),

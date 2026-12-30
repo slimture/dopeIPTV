@@ -1,4 +1,4 @@
-//! Avbryter det som väntar på nätet, på en gång och från vilken tråd som helst.
+//! Cancels whatever is waiting for the network, at once and from any thread.
 use super::error::{Error, Kind};
 use super::wait::{self, Other, Signal, Source};
 use std::slice::from_ref;
@@ -16,7 +16,7 @@ struct Inner {
 #[derive(Clone)]
 pub struct Cancel(Arc<Inner>);
 
-/// Säger till även om tråden går sönder.
+/// Signals even if the thread panics.
 struct Finished(Arc<Signal>);
 
 impl Drop for Finished {
@@ -44,12 +44,12 @@ impl Cancel {
         if self.is_cancelled() { Err(Kind::Cancelled.into()) } else { Ok(()) }
     }
 
-    /// Väntar tills `source` är redo. Falskt när tiden gick ut.
+    /// Waits until `source` is ready. False when the time ran out.
     pub fn wait(&self, source: Source, what: For, deadline: Option<Instant>) -> Result<bool, Error> {
         self.poll(|| Some(Other::Sockets(from_ref(&source), what)), deadline)
     }
 
-    /// Väntar tills någon av dem har något att läsa. Falskt när tiden gick ut.
+    /// Waits until one of them has something to read. False when the time ran out.
     pub fn wait_any(&self, sources: &[Source], deadline: Instant) -> Result<bool, Error> {
         self.poll(|| Some(Other::Sockets(sources, For::Reading)), Some(deadline))
     }
@@ -58,8 +58,8 @@ impl Cancel {
         self.poll(|| None, Some(Instant::now() + time)).map(|_| ())
     }
 
-    /// Kör något som systemet inte låter någon avbryta i en egen tråd. Blir vi
-    /// avbrutna lever tråden kvar en stund, så den får inte hålla en förbindelse.
+    /// Runs something that the system does not let anyone cancel on a thread of its own. If we are
+    /// canceled, the thread lives on for a while, so it must not hold a connection.
     pub fn outside<T: Send + 'static>(&self, deadline: Instant, run: impl FnOnce() -> T + Send + 'static) -> Result<T, Error> {
         let signal = Arc::new(Signal::new().map_err(|e| Kind::Io(e.kind()))?);
         let finished = Finished(signal.clone());
@@ -90,7 +90,7 @@ impl Cancel {
     }
 }
 
-/// Ett rör eller en annan källa vars läsning går att avbryta.
+/// A pipe or another source whose reading can be canceled.
 #[cfg(unix)]
 pub struct Pipe<T> {
     input: T,

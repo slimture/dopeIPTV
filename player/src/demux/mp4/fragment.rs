@@ -1,13 +1,13 @@
-//! `moof`: en bit av filmen med sina egna tabeller (ISO 14496-12, kapitel 8.8),
-//! och registren över bitarna (`sidx` och `tfra`).
+//! `moof`: a fragment of the film with its own tables (ISO 14496-12, section 8.8), and the indexes of
+//! the fragments (`sidx` and `tfra`).
 use super::boxes::{Boxes, Fields, find};
 use super::crypt::{Guard, Secret, Secrets};
 use super::table::Sample;
 
-/// Så många prov får en bit ha. Fler är en trasig längd.
+/// A fragment may have this many samples. More means a broken length.
 const MAX_SAMPLES: u32 = 1 << 20;
 
-/// Det som gäller när provet självt inget säger.
+/// What applies when the sample itself says nothing.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Defaults {
     duration: u32,
@@ -16,7 +16,7 @@ pub struct Defaults {
 }
 
 impl Defaults {
-    /// Från `trex`, med spårets nummer.
+    /// From `trex`, with the number of the track.
     pub fn extends(mut fields: Fields) -> Option<(u32, Self)> {
         let id = fields.u32()?;
         fields.u32()?;
@@ -25,10 +25,10 @@ impl Defaults {
 }
 
 #[derive(Clone)]
-/// Prov som ligger i rad i filen.
+/// Samples stored in a row in the file.
 pub struct Run {
     data: Vec<u8>,
-    /// Bytes per prov i `data`.
+    /// Bytes per sample in `data`.
     width: usize,
     version: u8,
     flags: u32,
@@ -39,7 +39,7 @@ pub struct Run {
     pub offset: u64,
     time: i64,
     group: u32,
-    /// Hur proven är låsta, och vilket av dem som är körningens första.
+    /// How the samples are encrypted, and which of them is the first of the run.
     secrets: Secrets,
     first: u32,
 }
@@ -61,7 +61,7 @@ impl Run {
         let flags = get(0x400, first)?;
         let shift = get(0x800, 0)?;
         let shift = if self.version == 0 { i64::from(shift) } else { i64::from(shift as i32) };
-        // En punkt per prov, alla lika stora. Annars är de redan ihopslagna.
+        // One audio sample per sample, all the same size. Otherwise they are already combined.
         let same = self.width == 0 && duration == 1;
         let count = if same { self.group.min(self.count - self.at) } else { 1 };
         Some(Sample {
@@ -82,7 +82,7 @@ impl Run {
         self.time = self.time.saturating_add(sample.duration);
     }
 
-    /// Var och när biten slutar.
+    /// Where and when the run ends.
     fn end(&self) -> (u64, i64) {
         if self.width == 0 {
             let count = self.count - self.at;
@@ -101,24 +101,24 @@ impl Run {
     }
 }
 
-/// Ett spårs del av en bit.
+/// One track's part of a fragment.
 pub struct Part {
     pub track: u32,
     pub runs: Vec<Run>,
-    /// Tiden där nästa bit tar vid.
+    /// The time where the next fragment takes over.
     pub end: i64,
-    /// Biten säger själv när den börjar.
+    /// The fragment itself says when it starts.
     pub timed: bool,
 }
 
-/// `known` ger spårets förval, var tiden är och hur många prov som blir ett
-/// paket. `start` är var `moof` börjar, och `base` var filen den hör till gör det.
+/// `known` gives the defaults of the track, where the time is and how many samples become one packet.
+/// `start` is where `moof` starts, and `base` is where the file it belongs to does.
 pub fn read<'g>(
     moof: &[u8], start: u64, base: u64, known: impl Fn(u32) -> Option<(Defaults, i64, u32, Option<&'g Guard>)>,
 ) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     let mut room = MAX_SAMPLES;
-    // Där det förra spårets data slutade, för de äldsta reglerna.
+    // Where the data of the previous track ended, for the oldest rules.
     let mut last_end = start;
     for (_, traf) in Boxes(moof).filter(|b| &b.0 == b"traf").take(512) {
         let Some((_, flags, mut header)) = find(traf, b"tfhd").and_then(Fields::full) else { continue };
@@ -141,7 +141,7 @@ pub fn read<'g>(
         let Some(place) = place else { continue };
         let said = find(traf, b"tfdt").and_then(Fields::full).and_then(|(version, _, mut f)| f.time(version));
         let said = said.and_then(|t| i64::try_from(t).ok()).filter(|&t| t < 1 << 60);
-        // Samma spår kan komma flera gånger i samma bit.
+        // The same track can come several times in the same fragment.
         let before = parts.iter().rev().find(|p| p.track == id).map_or(clock, |p| p.end);
         let mut time = said.unwrap_or(before);
         let (mut offset, mut runs) = (place, Vec::new());
@@ -157,7 +157,8 @@ pub fn read<'g>(
         }
         if let Some(guard) = guard {
             let count = runs.iter().map(|r: &Run| r.count).sum();
-            // Räknat som provens platser: helst från bitens huvud, som är det enda vi har här.
+            // Counted like the positions of the samples: preferably from the header of the fragment, which is
+            // the only one we have here.
             let inside = |at: u64, size: usize| {
                 let at = usize::try_from(place.checked_add(at)?.checked_sub(start + 8)?).ok()?;
                 moof.get(at..at.checked_add(size)?)
@@ -187,24 +188,24 @@ fn run(trun: &[u8], place: u64, follows: u64, defaults: Defaults) -> Option<Run>
     if width > 0 {
         count = count.min(u32::try_from(fields.0.len() / width).unwrap_or(u32::MAX));
     } else if defaults.size == 0 {
-        return None; // Miljarder prov utan innehåll, till exempel.
+        return None; // Billions of samples without content, for example.
     }
     let data = fields.0[..count as usize * width].to_vec();
     Some(Run { data, width, version, flags, defaults, first_flags, at: 0, count, offset, time: 0, group: 1, secrets: Secrets::default(), first: 0 })
 }
 
-/// Registret över bitarna i ett `sidx`.
+/// The index of the fragments in a `sidx`.
 pub struct Segments {
     pub track: u32,
-    /// Klockan tiderna räknas i.
+    /// The clock the times are counted in.
     pub timescale: u32,
-    /// Tid och plats.
+    /// Time and position.
     pub entries: Vec<(u64, u64)>,
-    /// När den sista slutar.
+    /// When the last one ends.
     pub end: u64,
 }
 
-/// `end` är där lådan slutar.
+/// `end` is where the box ends.
 pub fn segments(sidx: &[u8], end: u64) -> Option<Segments> {
     let (version, _, mut fields) = Fields::full(sidx)?;
     let track = fields.u32()?;
@@ -223,7 +224,7 @@ pub fn segments(sidx: &[u8], end: u64) -> Option<Segments> {
     Some(Segments { track, timescale, entries, end: time })
 }
 
-/// Tid och plats för nyckelbilderna i ett spår, från `mfra`.
+/// Time and position for the key frames in a track, from `mfra`.
 pub fn random_access(mfra: &[u8], track: u32) -> Vec<(u64, u64)> {
     let mut entries = Vec::new();
     for (_, tfra) in Boxes(mfra).filter(|b| &b.0 == b"tfra") {

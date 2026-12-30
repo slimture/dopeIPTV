@@ -1,11 +1,11 @@
-//! Licensraden, så som spellistor skriver den för Kodi. Tre former ger samma sak:
+//! The license line, the way playlists write it for Kodi. Three forms give the same thing:
 //!
-//! - `license_key`: `adress|rubriker|kropp|svar`, med systemet i `license_type`
-//! - `drm_legacy`: `system|adress|rubriker`
+//! - `license_key`: `address|headers|body|response`, with the system in `license_type`
+//! - `drm_legacy`: `system|address|headers`
 //! - `drm`: `{"system":{"license":{"server_url":…,"req_headers":…}}}`
 //!
-//! Beskrivningen är Kodis egen, för `inputstream.adaptive`. Kräver raden något vi inte gör
-//! blir den oläsbar, och då frågas licensservern aldrig.
+//! The description is Kodi's own, for `inputstream.adaptive`. If the line requires something we do not
+//! do, it becomes unreadable, and then the license server is never asked.
 use super::System;
 use super::json::Json;
 use crate::net::url::{Url, percent_decode};
@@ -14,24 +14,24 @@ use std::fmt;
 const MOST: usize = 64 << 10;
 const MOST_HEADERS: usize = 100;
 
-/// Vem som ska frågas, och hur. Frågan är alltid systemets egen och svaret tas som det är:
-/// det är det enda raden får be om.
+/// Who to ask, and how. The request is always the system's own and the response is taken as it is:
+/// that is the only thing the line may ask for.
 #[derive(Clone, PartialEq, Eq)]
 pub struct License {
     pub system: System,
     pub url: Url,
-    /// Bara till `url`, aldrig till en adress ur strömmen.
+    /// Only to `url`, never to an address from the stream.
     pub headers: Vec<(String, String)>,
 }
 
-/// Varken adressen eller rubrikerna får synas.
+/// Neither the address nor the headers may be shown.
 impl fmt::Debug for License {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "License({:?})", self.system)
     }
 }
 
-/// Raden är en licensrad, men vi kan inte göra som den säger.
+/// The line is a license line, but we cannot do as it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unreadable;
 
@@ -40,14 +40,14 @@ fn is_web(text: &str) -> bool {
     start("http://") || start("https://")
 }
 
-/// `Namn=värde&Namn=värde`, kodat som i en adress.
+/// `Name=value&Name=value`, encoded as in a URL.
 fn headers(text: &str) -> Result<Vec<(String, String)>, Unreadable> {
     let plain = |text: &str| String::from_utf8(percent_decode(&text.replace('+', " "))).map_err(|_| Unreadable);
     let mut out = Vec::new();
     for part in text.split('&').map(str::trim).filter(|p| !p.is_empty()) {
         let (name, value) = part.split_once('=').ok_or(Unreadable)?;
         let (name, value) = (plain(name)?.trim().to_owned(), plain(value)?.trim().to_owned());
-        // En radbrytning skulle kunna smyga in en egen rad i frågan.
+        // A line break could smuggle a line of its own into the request.
         if name.is_empty() || out.len() >= MOST_HEADERS || [&name, &value].iter().any(|t| t.chars().any(|c| c.is_control() && c != '\t')) {
             return Err(Unreadable);
         }
@@ -57,8 +57,8 @@ fn headers(text: &str) -> Result<Vec<(String, String)>, Unreadable> {
 }
 
 impl License {
-    /// `system` är det som står i `license_type`, om något gör det. Inget betyder att texten inte
-    /// är en licensrad alls, utan till exempel en nyckel.
+    /// `system` is what `license_type` says, if anything does. Nothing means that the text is not
+    /// a license line at all, but for example a key.
     pub fn parse(system: Option<System>, text: &str) -> Option<Result<Self, Unreadable>> {
         let text = text.trim();
         if text.len() > MOST {
@@ -68,13 +68,13 @@ impl License {
             return Self::from_json(system, &Json::parse(text)?);
         }
         let (first, rest) = text.split_once('|').unwrap_or((text, ""));
-        // Namnet först, och sedan en adress: annars är det en nyckel.
+        // The name first, and then an address: otherwise it is a key.
         if let Some(named) = System::named(first) {
             let wrong = system.is_some_and(|s| s != named);
             let mut parts = rest.split('|').map(str::trim);
             let address = parts.next().filter(|a| a.contains("://"))?;
             let lines = parts.next().unwrap_or("");
-            // Kodi har också ett fjärde fält, för nycklar. Mer än så känner vi inte.
+            // Kodi also has a fourth field, for keys. More than that we do not know.
             let extra = parts.any(|p| !p.is_empty());
             return Some(if wrong || extra { Err(Unreadable) } else { Self::new(named, address, headers(lines)) });
         }
@@ -94,13 +94,13 @@ impl License {
         Ok(Self { system, url, headers: headers? })
     }
 
-    /// Systemet som önskas, eller det första som vi känner igen.
+    /// The system that is wanted, or the first one we recognize.
     fn from_json(wanted: Option<System>, json: &Json) -> Option<Result<Self, Unreadable>> {
         let mut known = json.pairs().iter().filter_map(|(name, value)| Some((System::named(name)?, value)));
         let (system, value) = known.find(|(s, _)| wanted.is_none_or(|w| w == *s))?;
         let license = value.get("license")?;
         let address = license.get("server_url").and_then(Json::text).filter(|a| !a.is_empty())?;
-        // Det här ändrar frågan eller svaret, och det gör vi inte.
+        // This changes the request or the response, and we do not do that.
         let empty = |v: &Json| matches!(v, Json::Text(t) if t.is_empty());
         let plain = ["req_data", "wrapper", "unwrapper", "unwrapper_params"].iter().all(|n| license.get(n).is_none_or(empty));
         let lines = match license.get("req_headers") {
@@ -152,7 +152,7 @@ mod tests {
             assert_eq!(License::parse(None, text), Some(Err(Unreadable)), "{text}");
         }
         assert_eq!(License::parse(Some(System::ClearKey), "com.widevine.alpha|https://a"), Some(Err(Unreadable)));
-        // Det här är inga licensrader.
+        // These are not license lines.
         for text in ["", "00:11", "abc", "org.w3.clearkey|00:11", "{", "{}", r#"{"keys":[]}"#, r#"{"00":"11"}"#, r#"{"com.widevine.alpha":{}}"#] {
             assert_eq!(License::parse(None, text), None, "{text}");
         }

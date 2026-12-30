@@ -1,10 +1,10 @@
-//! Vorbis mot FFmpegs egen avkodare. Båda räknar med flyttal. FFmpeg får använda
-//! sin vanliga C-kod: genvägarna för ARM räknar inte likadant (sett på en M1 Pro).
+//! Vorbis against FFmpeg's own decoder. Both compute with floating point. FFmpeg has to use
+//! its ordinary C code: the shortcuts for ARM do not compute the same way (seen on an M1 Pro).
 use crate::common::ffmpeg;
 use crate::tools::*;
 use dopeplayer::audio::{layout, vorbis::Decoder};
 
-/// Skriver bitar med den minsta först.
+/// Writes bits with the least significant first.
 #[derive(Default)]
 struct Bits {
     data: Vec<u8>,
@@ -22,7 +22,7 @@ impl Bits {
         }
     }
 
-    /// Tal utan minustecken eller med, så som kodböckerna har dem.
+    /// Numbers without a minus sign or with one, as the codebooks have them.
     fn float(&mut self, value: f64) {
         let mantissa = (value.abs() * 1024.0).round() as usize;
         self.put(mantissa, 21);
@@ -43,7 +43,7 @@ fn alike(file: &[u8]) -> (Vec<f32>, Vec<f32>) {
         }
     }
     assert_eq!(decoder.damaged, 0);
-    // FFmpeg spelar också det första blockets början, som inte hörs hos någon annan.
+    // FFmpeg also plays the start of the first block, which is not heard in anyone else's.
     let extra = theirs.len() - ours.len();
     (ours, theirs[extra..].to_vec())
 }
@@ -75,14 +75,14 @@ fn som_ffmpeg() {
 #[derive(Clone, Copy, PartialEq)]
 enum Values {
     None,
-    /// Mellan -1 och 1.
+    /// Between -1 and 1.
     Around,
-    /// Växande, som frekvenserna i ett filter.
+    /// Growing, like the frequencies in a filter.
     Rising,
 }
 
-/// Ett slumpat helt träd, så att alla bitar går att läsa som någon kod.
-/// Vektorerna räknas fram ur få tal, eller står uppräknade om `listed`.
+/// A random complete tree, so that all bits can be read as some code.
+/// The vectors are computed from few numbers, or are listed if `listed`.
 fn book(w: &mut Bits, random: &mut Random, entries: usize, dimensions: usize, values: Values, listed: bool) {
     w.put(0x564342, 24);
     w.put(dimensions, 16);
@@ -90,7 +90,7 @@ fn book(w: &mut Bits, random: &mut Random, entries: usize, dimensions: usize, va
     w.put(entries + unused, 24);
     let mut lengths = vec![0usize];
     while lengths.len() < entries {
-        // Ibland mycket snett, så att koderna blir långa.
+        // Sometimes very skewed, so that the codes get long.
         let deepest = lengths.iter().position(|l| l == lengths.iter().max().unwrap()).unwrap();
         let at = if random.next().is_multiple_of(2) { deepest } else { random.next() % lengths.len() };
         if lengths[at] < 25 {
@@ -149,12 +149,12 @@ fn book(w: &mut Bits, random: &mut Random, entries: usize, dimensions: usize, va
 struct Stream {
     headers: [Vec<u8>; 3],
     packets: Vec<Vec<u8>>,
-    /// Tal ut efter varje paket.
+    /// Samples out after each packet.
     ends: Vec<usize>,
 }
 
-/// Slumpade kodböcker, kurvor av båda slagen, alla tre sorters rester och
-/// flera delar per paket. Själva ljudet är slumpade bitar.
+/// Random codebooks, floor curves of both kinds, all three kinds of residues and
+/// several parts per packet. The sound itself is random bits.
 fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
     let channels = 1 + random.next() % 6;
     let short = 6 + random.next() % 4;
@@ -172,7 +172,7 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
 
     let mut w = Bits::default();
     b"\x05vorbis".iter().for_each(|&b| w.put(b as usize, 8));
-    // Bok 0 till 3 är tal, 4 till 7 former, 8 frekvenser och 9 klasser.
+    // Books 0 to 3 are numbers, 4 to 7 shapes, 8 frequencies and 9 classes.
     w.put(9, 8);
     for entries in [2, 13, 40, 60] {
         book(&mut w, random, entries, 1, Values::None, listed);
@@ -197,7 +197,7 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
             w.put(100 + random.next() % 200, 16);
             w.put(6, 6);
             w.put(20 + random.next() % 30, 8);
-            // Bara nummer 7 av de åtta möjliga saknar bok.
+            // Only number 7 of the eight possible lacks a book.
             w.put(6, 4);
             (0..7).for_each(|_| w.put(8, 8));
             continue;
@@ -218,9 +218,9 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
             }
             (0..1 << choice).for_each(|_| w.put(random.next() % 5, 8));
         }
-        // Steg 3 har 86 höjder i sju bitar, så slumpen skulle ge höjder som inte finns.
+        // Step 3 has 86 heights in seven bits, so chance would give heights that do not exist.
         w.put([0, 1, 3][random.next() % 3], 2);
-        // Punkter utanför korta block får FFmpeg att luta linjen fel.
+        // Points outside short blocks make FFmpeg slope the line wrong.
         w.put(sizes[0] - 1, 4);
         let mut taken = std::collections::BTreeSet::from([0]);
         for _ in 0..list.iter().map(|&c| points[c]).sum::<usize>() {
@@ -261,7 +261,7 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
         if parts > 1 {
             w.put(parts - 1, 4);
         }
-        // Varje kanal i högst ett par. Annars följer FFmpeg inte ordningen i 4.3.3.
+        // Each channel in at most one pair. Otherwise FFmpeg does not follow the order in 4.3.3.
         let pairs = random.next() % (channels / 2 + 1);
         w.put(usize::from(pairs > 0), 1);
         if pairs > 0 {
@@ -305,11 +305,11 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
                 p.put(long(n.saturating_sub(1)).into(), 1);
                 p.put(long(n + 1).into(), 1);
             }
-            // Går inget försök får paketet bli tyst, med bara nollor.
+            // If no attempt works the packet is left silent, with only zeros.
             tries += 1;
             let sound = if tries < 40 { u32::MAX } else { 0 };
             p.data.extend((0..3000).flat_map(|_| (random.next() as u32 & sound).to_le_bytes()));
-            // Slumpen kan peka på en bok som inte finns, eller ge ett orimligt starkt filter.
+            // Chance can point to a book that does not exist, or give an unreasonably strong filter.
             let before = decoder.damaged;
             decoder.reset();
             decoder.decode(&p.data);
@@ -326,7 +326,7 @@ fn odd_stream(random: &mut Random, filters: bool, listed: bool) -> Stream {
     Stream { headers, packets, ends }
 }
 
-/// Ogg med ett paket per sida, så att FFmpeg kan läsa strömmen.
+/// Ogg with one packet per page, so that FFmpeg can read the stream.
 fn ogg(stream: &Stream) -> Vec<u8> {
     let mut file = Vec::new();
     let all = stream.headers.iter().map(|h| (h, 0)).chain(stream.packets.iter().zip(stream.ends.iter().copied()));
@@ -365,7 +365,7 @@ fn all(stream: &Stream) -> Vec<f32> {
     sound
 }
 
-/// Det som kodarna aldrig skriver: båda sorters kurvor och alla sorters rester.
+/// What the encoders never write: both kinds of floor curves and all kinds of residues.
 #[test]
 fn slumpade_strommar_som_ffmpeg() {
     std::thread::scope(|scope| {
@@ -379,7 +379,7 @@ fn slumpade_strommar_som_ffmpeg() {
                     let ours = all(&stream);
                     let channels = stream.headers[0][11] as usize;
                     assert_eq!(ours.len(), stream.ends.last().unwrap() * channels);
-                    // FFmpeg klarar inte uppräknade vektorer, men de ska ge samma ljud.
+                    // FFmpeg cannot handle listed vectors, but they must give the same sound.
                     let listed = odd_stream(&mut Random(seed), filters, true);
                     assert_ne!(listed.headers, stream.headers);
                     assert!(all(&listed) == ours);
@@ -409,14 +409,14 @@ fn start_mitt_i_och_stycken() {
     for chunk in [1, 187, 65_536] {
         assert_eq!(play(&file, chunk).pcm, whole.pcm, "{chunk}");
     }
-    // Ett paket behöver bara det förra, så allt utom det första är exakt lika.
+    // A packet needs only the previous one, so everything except the first is exactly equal.
     for first in [1, 7, 20] {
         let part = play_packets(&track, &packets[first..]).pcm;
         assert_eq!(part, whole.pcm[whole.pcm.len() - part.len()..]);
         let before: usize = whole.frames[..first].iter().map(|f| f.1 * 2).sum();
         assert_eq!(part.len(), whole.pcm.len() - before);
     }
-    // Ett tomt paket betyder ingenting, och ett trasigt börjar om.
+    // An empty packet means nothing, and a broken one starts over.
     let mut broken = packets.clone();
     broken[9].data = vec![1];
     let broken = play_packets(&track, &broken);
@@ -432,7 +432,7 @@ fn trasig_data_kraschar_inte() {
         let (track, packets) = demux(&file, 4096);
         damage(&track, &packets, 60, 8192);
     }
-    // Trasiga kodböcker och kurvor, också de som kodaren aldrig skriver.
+    // Broken codebooks and floor curves, also those the encoder never writes.
     let mut random = Random(3);
     let mut opened = 0;
     let whole: Vec<_> = (0..5).map(|n| odd_stream(&mut random, n % 2 == 0, n % 3 == 0)).collect();

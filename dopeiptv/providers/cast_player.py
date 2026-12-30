@@ -250,7 +250,7 @@ class Conversion:
                 self.error = _no_address(player.record_error or "")
                 self._say(player)
                 if now.state not in (1, 2):
-                    code = 0 if own_convert.made_all(now.state, self.reason, self.error) else 1
+                    code = 0 if own_convert.made_all(now.state, self.reason) else 1
                     break
                 if self.stopping.wait(_TICK):
                     break
@@ -316,7 +316,7 @@ def cut_short(code: int, reason: int, missing: int) -> str:
         missing or reason not in (0, own_convert.FORMAT)) else ""
 
 
-_REFUSED = re.compile(r"^(\w+) kan inte sparas i ")
+_REFUSED = re.compile(r"^(\w+) can't be saved in ")
 
 
 def unfit_picture(error: str) -> str:

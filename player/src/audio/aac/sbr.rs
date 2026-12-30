@@ -1,5 +1,5 @@
-//! SBR: de höga frekvenserna skapas ur de låga, efter en beskrivning som är
-//! mycket mindre än ljudet självt. Det är det som gör AAC till HE-AAC.
+//! SBR: the high frequencies are created from the low ones, following a description that is
+//! much smaller than the audio itself. It is what makes AAC into HE-AAC.
 use super::channel::Broken;
 use super::huffman::{Bits, Book};
 use super::ps::{self, Ps};
@@ -8,17 +8,17 @@ use super::sbr_bands::{Bands, Header};
 use super::sbr_tables as tables;
 use std::sync::OnceLock;
 
-/// Tidssteg i en ram, och hur många av nästa rams som kan påbörjas.
+/// Time steps in a frame, and how many of the next frame's that can be started.
 const SLOTS: usize = 32;
 const LATE: usize = 8;
-/// Det som läses före tidssteg noll när de höga banden skapas.
+/// What is read before time step zero when the high bands are created.
 const BEFORE: usize = 2;
 
 pub type Slot = [Complex; 64];
 const EMPTY: Slot = [(0.0, 0.0); 64];
 
 struct Books {
-    /// Fin och grov skala, var och en: tid, band, och samma för balans.
+    /// Fine and coarse scale, each: time, band, and the same for balance.
     levels: [[Book; 4]; 2],
     noise: [Book; 2],
 }
@@ -37,14 +37,14 @@ fn books() -> &'static Books {
     })
 }
 
-/// Hur en ram är indelad i tid. Gränserna räknas i par av tidssteg.
+/// How a frame is divided in time. The borders are counted in pairs of time steps.
 #[derive(Clone, Default)]
 struct Grid {
     borders: Vec<usize>,
-    /// Fina eller grova band, för varje del.
+    /// Fine or coarse bands, for each part.
     fine: Vec<bool>,
     noise_borders: Vec<usize>,
-    /// Delen där något plötsligt händer.
+    /// The part where something suddenly happens.
     transient: Option<usize>,
     fixed_single: bool,
 }
@@ -77,7 +77,7 @@ impl Grid {
             }
             borders.extend(late.iter().rev());
             let count = borders.len() - 1;
-            // Pekaren rymmer ett steg mer än antalet delar.
+            // The pointer has room for one step more than the number of parts.
             pointer = bits.take(usize::BITS - count.leading_zeros()) as usize;
             let mut flags: Vec<bool> = (0..count).map(|_| bits.flag()).collect();
             if class == 1 {
@@ -110,12 +110,12 @@ impl Grid {
     }
 }
 
-/// Det som sänds om en kanal i en ram, som heltal.
+/// What is sent about a channel in a frame, as integers.
 #[derive(Clone, Default)]
 struct Sent {
     grid: Grid,
     coarse: bool,
-    /// Skillnad mot förra tiden i stället för mot bandet under.
+    /// Difference from the previous time instead of from the band below.
     by_time: Vec<bool>,
     noise_by_time: Vec<bool>,
     filter: Vec<usize>,
@@ -124,14 +124,14 @@ struct Sent {
     tones: Vec<bool>,
 }
 
-/// Det en kanal minns mellan ramarna.
+/// What a channel remembers between the frames.
 #[derive(Clone)]
 struct Channel {
     analysis: Analysis,
     synthesis: Synthesis,
     low: Vec<Slot>,
     high: Vec<Slot>,
-    /// Hur långt in i den här ramen den förra räckte, och dess första band.
+    /// How far into this frame the previous one reached, and its first band.
     reach: usize,
     first: usize,
     last_levels: Vec<i32>,
@@ -139,9 +139,9 @@ struct Channel {
     filter: Vec<usize>,
     bandwidth: Vec<f32>,
     gains: [[(f32, f32); 64]; 4],
-    /// Bandens ton i slutet av förra ramen.
+    /// The bands' tones at the end of the previous frame.
     tones: [bool; 64],
-    /// Den förra ramen slutade med något plötsligt.
+    /// The previous frame ended with something sudden.
     late_transient: bool,
     noise_at: usize,
     tone_at: usize,
@@ -175,25 +175,25 @@ pub struct Sbr {
     bands: Option<Bands>,
     fresh: bool,
     channels: Vec<Channel>,
-    /// Läst men ännu inte använt.
+    /// Read but not yet used.
     sent: Option<Vec<Sent>>,
     coupled: bool,
-    /// Bara för en ensam kanal, när strömmen har PS.
+    /// Only for a single channel, when the stream has PS.
     ps: Option<Box<Ps>>,
     right: Option<Synthesis>,
 }
 
-/// Delvis uträknat för ett tidsavsnitt.
+/// Partly computed for a time section.
 struct Part {
-    /// Styrka, brus och ton för varje band.
+    /// Strength, noise and tone for each band.
     values: [(f32, f32, f32); 64],
-    /// Varken utjämning eller brus här.
+    /// Neither smoothing nor noise here.
     sharp: bool,
 }
 
 impl Sbr {
-    /// `rate` är takten ut, och `size` antalet band: 64, eller 32 om takten
-    /// inte ska dubblas.
+    /// `rate` is the output rate, and `size` the number of bands: 64, or 32 if the rate
+    /// is not to be doubled.
     pub fn new(rate: u32, channels: usize, size: usize) -> Self {
         Self {
             rate,
@@ -208,7 +208,7 @@ impl Sbr {
         }
     }
 
-    /// Den del av ramen som hör till SBR.
+    /// The part of the frame that belongs to SBR.
     pub fn read(&mut self, data: &[u8], checksum: bool) -> Result<(), Broken> {
         self.sent = None;
         let mut bits = Bits::new(data);
@@ -225,7 +225,7 @@ impl Sbr {
                 self.fresh |= !same;
             }
         }
-        // Utan huvud går resten inte att läsa. Det kommer med jämna mellanrum.
+        // Without a header the rest cannot be read. It comes at regular intervals.
         let (Some(header), Some(bands)) = (self.header, &self.bands) else { return Ok(()) };
         if self.fresh {
             for channel in &mut self.channels {
@@ -281,7 +281,7 @@ impl Sbr {
             }
             let part = bits.copy(8 * size);
             let mut part = Bits::new(&part);
-            // Det enda som sänds här är PS, som har nummer två.
+            // The only thing sent here is PS, which has number two.
             if !pair && size > 0 && part.take(2) == 2 {
                 stereo = self.ps.get_or_insert_with(|| Box::new(Ps::new())).read(&mut part);
             }
@@ -289,18 +289,18 @@ impl Sbr {
         if bits.overrun() {
             return Err(Broken);
         }
-        // Är det bara stereon som är trasig går resten att använda.
+        // If only the stereo is broken the rest can be used.
         self.sent = Some(sent);
         stereo
     }
 
-    /// Har den ensamma kanalen en beskrivning av hur den blir stereo?
+    /// Does the single channel have a description of how it becomes stereo?
     pub fn has_stereo(&self) -> bool {
         self.ps.as_ref().is_some_and(|ps| ps.started())
     }
 
-    /// Från kanalernas ljud till det färdiga, med dubbla takten. En ensam kanal
-    /// kan bli två.
+    /// From the channels' audio to the finished one, at double the rate. A single channel
+    /// can become two.
     pub fn run(&mut self, input: &[Vec<f32>], out: &mut [Vec<f32>]) {
         let sent = self.sent.take();
         let widen = out.len() > self.channels.len();
@@ -320,14 +320,14 @@ impl Sbr {
                     channel.reach = 2 * sent[at].grid.borders[sent[at].grid.fine.len()] - SLOTS;
                 }
                 _ => {
-                    // Inget att gå på: bara de låga, så som de kom.
+                    // Nothing to go by: just the low ones, the way they came.
                     channel.high[split..].fill(EMPTY);
                     channel.first = 32;
                     channel.reach = 0;
                     channel.late_transient = false;
                 }
             }
-            // Det som ligger efter ramen har bara de låga banden än.
+            // What lies after the frame only has the low bands so far.
             let mut slots = [EMPTY; SLOTS + ps::AHEAD];
             for (i, slot) in slots.iter_mut().enumerate() {
                 if i < SLOTS {
@@ -368,7 +368,7 @@ fn read_levels(bits: &mut Bits, s: &mut Sent, bands: &Bands, last: &mut [i32], p
     };
     let step = if pan { 2 } else { 1 };
     let size = 7 - u32::from(s.coarse) - u32::from(pan);
-    // Förra tidens värden, ett för varje frekvensband så att indelningen inte spelar roll.
+    // The values of the previous time, one for each frequency band so that the division does not matter.
     for (&fine, &by_time) in s.grid.fine.iter().zip(&s.by_time) {
         let edges = &bands.edges[usize::from(fine)];
         let mut row: Vec<i32> = Vec::with_capacity(edges.len() - 1);
@@ -415,7 +415,7 @@ fn read_noise(bits: &mut Bits, s: &mut Sent, bands: &Bands, last: &mut [i32], pa
     Ok(())
 }
 
-/// Styrka och brus som riktiga tal.
+/// Strength and noise as real numbers.
 struct Levels {
     levels: Vec<Vec<f32>>,
     noise: Vec<Vec<f32>>,
@@ -430,7 +430,7 @@ fn scale(sent: &[Sent], coupled: bool) -> Vec<Levels> {
         return sent
             .iter()
             .map(|s| Levels {
-                // Högre än så här blir bara oändligt.
+                // Higher than this just becomes infinite.
                 levels: table(&s.levels, &|v| (6.0 + power(s, v)).min(60.0).exp2()),
                 noise: table(&s.noise, &|v| (6.0 - v as f32).exp2()),
             })
@@ -460,11 +460,11 @@ fn power(a: Complex) -> f32 {
     a.0 * a.0 + a.1 * a.1
 }
 
-/// Förutsäger ett band ur sina två förra värden, för att kunna dämpa toner.
-/// En ren ton gör nämnaren nästan noll, så det räknas med dubbel precision.
+/// Predicts a band from its two previous values, to be able to attenuate tones.
+/// A pure tone makes the denominator almost zero, so it is computed in double precision.
 fn prediction(low: &[Slot], k: usize) -> [Complex; 2] {
     let at = |n: usize| (f64::from(low[n][k].0), f64::from(low[n][k].1));
-    // Summorna över ramen av värdet vid tiden n-i gånger det vid n-j.
+    // The sums over the frame of the value at time n-i times the one at n-j.
     let sum = |i: usize, j: usize| {
         (0..SLOTS + 6).fold((0.0, 0.0), |s, n| {
             let (a, b) = (at(n + 2 - i), at(n + 2 - j));
@@ -490,7 +490,7 @@ fn prediction(low: &[Slot], k: usize) -> [Complex; 2] {
     if power(a0) >= 16.0 || power(a1) >= 16.0 { [(0.0, 0.0); 2] } else { [a0, a1] }
 }
 
-/// Kopierar upp låga band till höga.
+/// Copies low bands up to high ones.
 fn generate(channel: &mut Channel, sent: &Sent, bands: &Bands) {
     for (k, &now) in sent.filter.iter().enumerate() {
         let before = std::mem::replace(&mut channel.filter[k], now);
@@ -532,7 +532,7 @@ fn generate(channel: &mut Channel, sent: &Sent, bands: &Bands) {
     }
 }
 
-/// Ger de kopierade banden rätt styrka, och lägger till brus och toner.
+/// Gives the copied bands the right strength, and adds noise and tones.
 fn adjust(channel: &mut Channel, sent: &Sent, levels: &Levels, bands: &Bands, header: &Header, fresh: bool) {
     let (first, count) = (bands.first(), bands.count());
     let grid = &sent.grid;
@@ -541,7 +541,7 @@ fn adjust(channel: &mut Channel, sent: &Sent, levels: &Levels, bands: &Bands, he
     if fresh {
         channel.noise_at = 0;
     }
-    // Tonerna ligger mitt i sina band.
+    // The tones are in the middle of their bands.
     let mut tones = [false; 64];
     for (w, _) in bands.edges[1].windows(2).zip(&sent.tones).filter(|(_, tone)| **tone) {
         tones[(w[0] + w[1]) / 2 - first] = true;
@@ -567,7 +567,7 @@ fn adjust(channel: &mut Channel, sent: &Sent, levels: &Levels, bands: &Bands, he
                 *e += power(value) * spread;
             }
         }
-        // (mål, brus, ton i bandet) för varje frekvensband.
+        // (target, noise, tone in the band) for each frequency band.
         let mut goal = [(0.0f32, 0.0f32, false); 64];
         for (w, &level) in edges.windows(2).zip(&levels.levels[part]) {
             let range = w[0] - first..w[1] - first;
@@ -601,7 +601,7 @@ fn adjust(channel: &mut Channel, sent: &Sent, levels: &Levels, bands: &Bands, he
                 if tone {
                     gain *= noise;
                 } else if sharp {
-                    // Här läggs inget brus till, så kopian får ge allt.
+                    // No noise is added here, so the copy has to give everything.
                     gain *= 1.0 + noise;
                 }
                 let mut gain = gain.sqrt();
@@ -648,7 +648,7 @@ fn assemble(channel: &mut Channel, part: &Part, smooth: bool, slots: std::ops::R
             let value = &mut channel.high[i][first + m];
             *value = (value.0 * gain, value.1 * gain);
             if tone != 0.0 {
-                // Tonen snurrar ett kvarts varv per steg, åt varsitt håll i vartannat band.
+                // The tone rotates a quarter turn per step, in opposite directions in every other band.
                 let flip = if (first + m) % 2 == 1 { -tone } else { tone };
                 match channel.tone_at {
                     0 => value.0 += tone,

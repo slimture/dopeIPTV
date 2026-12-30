@@ -1,10 +1,10 @@
-//! Tolkningen av en ruta (tile): allt som läses med symbolavkodaren, från
-//! decode_tile (5.11.2) och nedåt. Inga bildpunkter rörs här. Det som
-//! återskapandet behöver läggs i `RowRec`, en rad av superblock i taget, och
-//! det som gäller varje ruta om 4x4 bildpunkter skrivs i bildens rutnät.
+//! The parsing of a tile: everything that is read with the symbol decoder, from
+//! decode_tile (5.11.2) and down. No pixels are touched here. What
+//! the reconstruction needs is put in `RowRec`, one row of superblocks at a time, and
+//! what applies to each 4x4 pixel cell is written to the grid of the picture.
 //!
-//! Strömmen kan vara vad som helst. Värden som standarden bara begränsar med
-//! krav på strömmen hålls inom sina gränser här, eller ger `Err`.
+//! The stream can be anything. Values that the standard limits only with
+//! requirements on the stream are kept within their bounds here, or give `Err`.
 mod coef;
 mod filt;
 #[cfg(target_arch = "x86_64")]
@@ -27,47 +27,48 @@ use super::symbol::{Cdf, SymbolDecoder};
 use super::tables::*;
 use super::types::*;
 
-/// Det en ruta behöver för att tolkas.
+/// What a tile needs to be parsed.
 pub struct TileSetup<'a> {
     pub hdr: &'a FrameHeader,
-    /// Rutans data: det init_symbol får.
+    /// The data of the tile: what init_symbol is given.
     pub data: &'a [u8],
     pub tile_row: usize,
     pub tile_col: usize,
-    /// Bildens tabeller när rutan börjar; rutan tar en egen kopia.
+    /// The tables of the picture when the tile starts; the tile takes its own copy.
     pub cdfs: &'a Cdfs,
-    /// at(MiRow, MiCol). Raderna och kolumnerna räcker till MiRows och MiCols avrundat uppåt till 32.
+    /// at(MiRow, MiCol). The rows and columns reach to MiRows and MiCols rounded up to 32.
     pub mi: MiMut<'a>,
-    /// Det kantfiltret läser, per plan: at(row >> subY, col >> subX) med row och col i 4x4-rutor av luma,
-    /// alltså planets egna 4x4-rutor. Räcker lika långt som `mi`.
+    /// What the deblocking filter reads, per plane: at(row >> subY, col >> subX) with row and col in
+    /// 4x4 luma cells, thus the plane's own 4x4 cells. Reaches as far as `mi`.
     pub lf_cells: [GridMut<'a, Cell>; 3],
-    /// cdef_idx: at(MiRow >> 4, MiCol >> 4), -1 betyder inget.
+    /// cdef_idx: at(MiRow >> 4, MiCol >> 4), -1 means none.
     pub cdef_idx: GridMut<'a, i8>,
-    /// LrType, LrWiener, LrSgrSet och LrSgrXqd per plan: at(unitRow, unitCol). Tomt nät för plan utan filter.
+    /// LrType, LrWiener, LrSgrSet and LrSgrXqd per plane: at(unitRow, unitCol). Empty grid for planes
+    /// without a filter.
     pub lr_units: [GridMut<'a, LrUnit>; 3],
-    /// PrevSegmentIds: at(MiRow, MiCol). None betyder bara nollor.
+    /// PrevSegmentIds: at(MiRow, MiCol). None means only zeros.
     pub prev_segment_ids: Option<GridRef<'a, u8>>,
-    /// MotionFieldMvs så som `mvpred::MvFrame::motion_field` vill ha det. None utan use_ref_frame_mvs.
+    /// MotionFieldMvs the way `mvpred::MvFrame::motion_field` wants it. None without use_ref_frame_mvs.
     pub motion_field: Option<GridRef<'a, MfMv>>,
 }
 
-/// Superblocket är högst 32 rutor om 4x4 på varje håll.
+/// The superblock is at most 32 4x4 cells in each direction.
 const SB4_MAX: usize = 32;
 
-/// Blockstorleken som plats i en tabell, vad som än står i rutnätet.
+/// The block size as an index into a table, whatever the grid says.
 #[inline(always)]
 fn bsz(size: u8) -> usize {
     usize::from(size).min(BLOCK_SIZES - 1)
 }
 
-/// Transformstorleken som plats i en tabell, vad som än står i rutnätet.
+/// The transform size as an index into a table, whatever the grid says.
 #[inline(always)]
 fn txs(size: u8) -> usize {
     usize::from(size).min(TX_SIZES_ALL - 1)
 }
 
-/// Block_Width och Block_Height (10.additional.tables: fyra gånger
-/// Num_4x4_Blocks_Wide och Num_4x4_Blocks_High).
+/// Block_Width and Block_Height (10.additional.tables: four times
+/// Num_4x4_Blocks_Wide and Num_4x4_Blocks_High).
 #[inline(always)]
 fn block_width(size: u8) -> usize {
     4 * usize::from(NUM_4X4_BLOCKS_WIDE[bsz(size)])
@@ -78,7 +79,7 @@ fn block_height(size: u8) -> usize {
     4 * usize::from(NUM_4X4_BLOCKS_HIGH[bsz(size)])
 }
 
-/// Variablerna för blocket som avkodas (decode_block och mode_info).
+/// The variables for the block being decoded (decode_block and mode_info).
 #[derive(Clone, Copy, Default)]
 struct Block {
     mi_row: usize,
@@ -102,7 +103,7 @@ struct Block {
     use_filter_intra: bool,
     filter_intra_mode: u8,
     palette_size: [u8; 2],
-    /// palette_colors_y, palette_colors_u och palette_colors_v.
+    /// palette_colors_y, palette_colors_u and palette_colors_v.
     palette_colors: [[u16; PALETTE_COLORS]; 3],
     ref_frame: [i8; 2],
     mv: [Mv; 2],
@@ -119,12 +120,12 @@ struct Block {
     compound_idx: bool,
     tx_size: u8,
     num_samples: u8,
-    /// Grannarnas referensbilder, för kontexterna i bilder med förutsägelse
-    /// från andra bilder (inter_frame_mode_info).
+    /// The reference pictures of the neighbors, for the contexts in pictures with inter
+    /// prediction (inter_frame_mode_info).
     left_ref: [i8; 2],
     above_ref: [i8; 2],
-    /// Rutan ovanför blockets hörn och den till vänster om det, eller rutor
-    /// utan innehåll där de inte finns: de har det som kontexterna då vill ha.
+    /// The cell above the corner of the block and the one to the left of it, or cells
+    /// without content where they do not exist: they have what the contexts then want.
     above: Mi,
     left: Mi,
     left_intra: bool,
@@ -133,7 +134,7 @@ struct Block {
     above_single: bool,
 }
 
-/// Det ur bildens huvud som kantfiltrets nivåer beror på.
+/// What the levels of the deblocking filter depend on in the frame header.
 fn level_params(hdr: &FrameHeader) -> LevelParams {
     let seq = &hdr.seq;
     let delta = |v: i32| v.clamp(-128, 127) as i8;
@@ -153,7 +154,7 @@ fn level_params(hdr: &FrameHeader) -> LevelParams {
     }
 }
 
-/// Tolkar en ruta, en rad av superblock i taget.
+/// Parses a tile, one row of superblocks at a time.
 pub struct TileParser<'a> {
     hdr: &'a FrameHeader,
     sym: SymbolDecoder<'a>,
@@ -162,17 +163,17 @@ pub struct TileParser<'a> {
     mi: MiMut<'a>,
     lf_cells: [GridMut<'a, Cell>; 3],
     lf_rules: Rules,
-    /// Kantfiltrets nivåer för blocket som tolkas.
+    /// The levels of the deblocking filter for the block being parsed.
     lf_levels: [u8; 4],
     cdef_idx: GridMut<'a, i8>,
     lr_units: [GridMut<'a, LrUnit>; 3],
     prev_segment_ids: Option<GridRef<'a, u8>>,
-    /// DeltaLFs för varje block, för proven.
+    /// DeltaLFs for each block, for the tests.
     #[cfg(test)]
     seen_delta_lf: Vec<[i8; 4]>,
-    /// Det mvpred behöver om bilden och rutan.
+    /// What mvpred needs to know about the picture and the tile.
     mvf: MvFrame<'a>,
-    /// Satt när rutan inte går att tolka vidare.
+    /// Set when the tile cannot be parsed further.
     broken: Option<&'static str>,
     mi_rows: usize,
     mi_cols: usize,
@@ -180,47 +181,47 @@ pub struct TileParser<'a> {
     mi_row_end: usize,
     mi_col_start: usize,
     mi_col_end: usize,
-    /// Superblockets sida i rutor om 4x4, och dess blockstorlek.
+    /// The side of the superblock in 4x4 cells, and its block size.
     sb4: usize,
     sb_size: u8,
-    /// MiRow för nästa rad av superblock.
+    /// MiRow for the next row of superblocks.
     next_row: usize,
     num_planes: usize,
     sub_x: usize,
     sub_y: usize,
     bit_depth: u32,
-    /// is_scaled (5.11.27) för LAST_FRAME..=ALTREF_FRAME.
+    /// is_scaled (5.11.27) for LAST_FRAME..=ALTREF_FRAME.
     scaled: [bool; 8],
 
-    // Det standarden håller för hela rutan.
+    // What the standard keeps for the whole tile.
     current_q_index: i32,
     delta_lf: [i8; FRAME_LF_COUNT],
     read_deltas: bool,
     ref_sgr_xqd: [[i8; 2]; 3],
     ref_lr_wiener: [[[i8; 3]; 2]; 3],
-    /// AboveLevelContext och AboveDcContext per plan, från rutans vänsterkant
-    /// i planets egna rutor om 4x4: nivån i de sex låga bitarna och tecknet
-    /// i de två höga.
+    /// AboveLevelContext and AboveDcContext per plane, from the left edge of the tile
+    /// in the plane's own 4x4 cells: the level in the six low bits and the sign
+    /// in the two high ones.
     above_coef: [Vec<u8>; 3],
-    /// AboveSegPredContext från rutans vänsterkant.
+    /// AboveSegPredContext from the left edge of the tile.
     above_seg_pred: Vec<u8>,
-    /// Left-kontexterna per rad i superblocket (raden modulo 32).
+    /// The Left contexts per row in the superblock (the row modulo 32).
     left_coef: [[u8; SB4_MAX]; 3],
     left_seg_pred: [u8; SB4_MAX],
-    /// PaletteColors för luma och U: det senaste blocket i varje kolumn och
-    /// på varje rad. Antalet färger står i rutnätet.
+    /// PaletteColors for luma and U: the latest block in each column and
+    /// on each row. The number of colors is in the grid.
     above_pal: [Vec<[u16; PALETTE_COLORS]>; 2],
     left_pal: [[[u16; PALETTE_COLORS]; SB4_MAX]; 2],
-    /// TxTypes för superblocket som avkodas.
+    /// TxTypes for the superblock being decoded.
     tx_types: [[u8; SB4_MAX]; SB4_MAX],
-    /// Vilka rutor i superblocket som är avkodade: en bit per kolumn.
+    /// Which cells in the superblock are decoded: one bit per column.
     written: [u32; SB4_MAX],
-    /// Quant under den första genomgången i coeffs, och vilka som inte är noll.
+    /// Quant during the first pass in coeffs, and which are not zero.
     work: Box<coef::Work>,
     stack: MvStack,
-    /// CandList från find_warp_samples för blocket som avkodas.
+    /// CandList from find_warp_samples for the block being decoded.
     warp: [[i32; 4]; LEAST_SQUARES_SAMPLES_MAX],
-    /// Kvantiseringen för blockets segment och CurrentQIndex.
+    /// The quantization for the segment of the block and CurrentQIndex.
     quant: resid::Quant,
 }
 
@@ -235,7 +236,7 @@ impl<'a> TileParser<'a> {
         let (mi_rows, mi_cols) = (hdr.mi_rows, hdr.mi_cols);
         let mut broken = None;
 
-        // Rutans gränser. De ska ligga i bilden och börja på ett superblock.
+        // The bounds of the tile. They must lie in the picture and start on a superblock.
         let mut bounds = (0, 0, 0, 0);
         if setup.tile_row < hdr.tile_rows.min(MAX_TILE_ROWS) && setup.tile_col < hdr.tile_cols.min(MAX_TILE_COLS) {
             let (r0, r1) = (hdr.mi_row_starts[setup.tile_row], hdr.mi_row_starts[setup.tile_row + 1].min(mi_rows));
@@ -243,14 +244,14 @@ impl<'a> TileParser<'a> {
             if r0 < r1 && c0 < c1 && r0 % sb4 == 0 && c0 % sb4 == 0 {
                 bounds = (r0, r1, c0, c1);
             } else {
-                broken = Some("rutans gränser är omöjliga");
+                broken = Some("the tile's limits are impossible");
             }
         } else {
-            broken = Some("rutan finns inte i bilden");
+            broken = Some("the tile is not in the picture");
         }
         let (mi_row_start, mi_row_end, mi_col_start, mi_col_end) = bounds;
 
-        // Näten ska räcka till hela superblock, så att inget block hamnar utanför.
+        // The grids must cover whole superblocks, so that no block ends up outside.
         let need = |n: usize| n.div_ceil(SB4_MAX) * SB4_MAX;
         let (grid_rows, grid_cols) = (need(mi_rows), need(mi_cols));
         let mut fits = setup.mi.rows() >= grid_rows && setup.mi.cols() >= grid_cols;
@@ -262,21 +263,21 @@ impl<'a> TileParser<'a> {
         if let Some(prev) = &setup.prev_segment_ids {
             fits &= prev.rows() >= mi_rows && prev.cols() >= mi_cols;
         }
-        // MiRows och MiCols är alltid jämna (5.9.9).
+        // MiRows and MiCols are always even (5.9.9).
         if !fits || mi_rows == 0 || mi_cols == 0 || mi_rows > 1 << 16 || mi_cols > 1 << 16 || (mi_rows | mi_cols) & 1 != 0 {
-            broken = Some("rutnäten räcker inte till bilden");
+            broken = Some("the grids are not enough for the picture");
         }
         if !matches!(seq.bit_depth, 8 | 10 | 12) {
-            broken = Some("omöjligt bitdjup");
+            broken = Some("impossible bit depth");
         }
 
-        // Kontexterna ovanför: rutans bredd i hela superblock, och lite till.
+        // The contexts above: the width of the tile in whole superblocks, and a little more.
         let width = if broken.is_some() { 0 } else { need(mi_col_end) - mi_col_start + SB4_MAX };
         let above = |plane: usize| if plane < num_planes { vec![0u8; width] } else { Vec::new() };
         let pal_width = if hdr.allow_screen_content_tools { width } else { 0 };
 
         let mut cdfs = Box::new(setup.cdfs.clone());
-        // 8.2.2 (init_symbol): den här tabellen börjar om i varje ruta.
+        // 8.2.2 (init_symbol): this table starts over in each tile.
         cdfs.reset_intra_frame_y_mode();
 
         let mut scaled = [false; 8];
@@ -373,19 +374,19 @@ impl<'a> TileParser<'a> {
         }
     }
 
-    /// Antal rader av superblock i rutan.
+    /// Number of rows of superblocks in the tile.
     pub fn sb_rows(&self) -> usize {
         (self.mi_row_end - self.mi_row_start).div_ceil(self.sb4)
     }
 
-    /// Tolkar nästa rad av superblock i rutan och lägger den i `out`, som töms först.
+    /// Parses the next row of superblocks in the tile and puts it in `out`, which is emptied first.
     pub fn parse_sb_row(&mut self, out: &mut RowRec) -> Result<(), Error> {
         out.clear();
         if let Some(what) = self.broken {
             return Err(Error::Invalid(what));
         }
         if self.next_row >= self.mi_row_end {
-            return Err(Error::Invalid("rutan har inga fler rader"));
+            return Err(Error::Invalid("the tile has no more rows"));
         }
         match self.sb_row(self.next_row, out) {
             Ok(()) => {
@@ -395,20 +396,21 @@ impl<'a> TileParser<'a> {
             Err(error) => {
                 self.broken = Some(match error {
                     Error::Invalid(what) => what,
-                    _ => "rutan är trasig",
+                    _ => "the tile is broken",
                 });
                 Err(error)
             }
         }
     }
 
-    /// Efter sista raden: rutans tabeller som de blev, och om slutet stämde (SymbolDecoder::ends_cleanly).
+    /// After the last row: the tables of the tile as they ended up, and whether the end was right
+    /// (SymbolDecoder::ends_cleanly).
     pub fn finish(self) -> (Box<Cdfs>, bool) {
         let clean = self.broken.is_none() && self.next_row >= self.mi_row_end && self.sym.ends_cleanly();
         (self.cdfs, clean)
     }
 
-    /// 5.11.2: en rad av superblock ur decode_tile.
+    /// 5.11.2: one row of superblocks from decode_tile.
     fn sb_row(&mut self, r: usize, out: &mut RowRec) -> Result<(), Error> {
         // clear_left_context
         self.left_coef = [[0; SB4_MAX]; 3];
@@ -417,13 +419,13 @@ impl<'a> TileParser<'a> {
         while c < self.mi_col_end {
             self.read_deltas = self.hdr.delta_q_present;
             self.clear_cdef(r, c);
-            // clear_block_decoded_flags: här behövs bara vilka rutor som är avkodade.
+            // clear_block_decoded_flags: only which cells are decoded is needed here.
             self.written = [0; SB4_MAX];
             self.read_lr(r, c);
             self.decode_partition(r, c, self.sb_size, out)?;
-            // En ruta som slutar rent har aldrig läst förbi sitt slut (8.2.4).
+            // A tile that ends cleanly has never read past its end (8.2.4).
             if self.sym.consumed() > self.data_bits {
-                return Err(Error::Invalid("rutans data tog slut"));
+                return Err(Error::Invalid("the tile's data ran out"));
             }
             c += self.sb4;
         }
@@ -447,7 +449,7 @@ impl<'a> TileParser<'a> {
         } else if !has_rows && !has_cols {
             PARTITION_SPLIT
         } else {
-            // 8.3.2: partition, split_or_horz och split_or_vert har samma kontext.
+            // 8.3.2: partition, split_or_horz and split_or_vert have the same context.
             let bsl = usize::from(MI_WIDTH_LOG2[bsz(b_size)]);
             let above = avail_u && usize::from(MI_WIDTH_LOG2[bsz(self.mi.at(r - 1, c).mi_size)]) < bsl;
             let left = avail_l && usize::from(MI_HEIGHT_LOG2[bsz(self.mi.at(r, c - 1).mi_size)]) < bsl;
@@ -463,7 +465,7 @@ impl<'a> TileParser<'a> {
                 };
                 partition as u8
             } else {
-                // Sannolikheten för de delningar som går att välja vid bildens kant.
+                // The probability of the partitions that can be chosen at the edge of the picture.
                 let at = |part: usize| match bsl {
                     1 => cdfs.partition_w8[ctx].at(part),
                     2 => cdfs.partition_w16[ctx].at(part),
@@ -480,8 +482,8 @@ impl<'a> TileParser<'a> {
                 if b_size != BLOCK_128X128 {
                     psum += if has_cols { p(PARTITION_VERT_4) } else { p(PARTITION_HORZ_4) };
                 }
-                // PARTITION_NONE är aldrig med och har alltid någon bredd, så
-                // psum är under 32768.
+                // PARTITION_NONE is never included and always has some width, so
+                // psum is below 32768.
                 let split = sym.symbol(&mut Cdf::<2, 2>::new(&[(32768 - psum).clamp(1, 32768) as u16, 32768, 0])) != 0;
                 match (split, has_cols) {
                     (true, _) => PARTITION_SPLIT,
@@ -492,12 +494,12 @@ impl<'a> TileParser<'a> {
         };
         let sub_size = PARTITION_SUBSIZE[usize::from(partition).min(9)][bsz(b_size)];
         let split_size = PARTITION_SUBSIZE[usize::from(PARTITION_SPLIT)][bsz(b_size)];
-        // Krav på strömmen (6.10.4): blocket ska finnas, också i färgplanen.
+        // Requirement on the stream (6.10.4): the block must exist, also in the chroma planes.
         if usize::from(sub_size) >= BLOCK_SIZES
             || (partition != PARTITION_NONE && usize::from(split_size) >= BLOCK_SIZES)
             || SUBSAMPLED_SIZE[usize::from(sub_size)][self.sub_x][self.sub_y] == BLOCK_INVALID
         {
-            return Err(Error::Invalid("omöjlig delning av ett block"));
+            return Err(Error::Invalid("impossible partition of a block"));
         }
         match partition {
             PARTITION_NONE => self.decode_block(r, c, sub_size, out)?,
@@ -627,9 +629,9 @@ impl<'a> TileParser<'a> {
         #[cfg(test)]
         self.seen_delta_lf.push(self.delta_lf);
         self.lf_levels = self.lf_rules.levels(&cell, self.delta_lf);
-        // read_block_tx_size, 5.11.16. Blockets rutor skrivs här i stället för
-        // efter residual: inget i blocket läser dem innan dess, utom
-        // InterTxSizes som kontexten för txfm_split vill ha under tiden.
+        // read_block_tx_size, 5.11.16. The cells of the block are written here instead of
+        // after residual: nothing in the block reads them before then, except
+        // InterTxSizes, which the context for txfm_split wants in the meantime.
         if self.hdr.tx_mode == TX_MODE_SELECT && b.mi_size > BLOCK_4X4 && b.is_inter && !b.skip && !b.lossless {
             let max_tx = MAX_TX_SIZE_RECT[bsz(b.mi_size)];
             let tx_w4 = usize::from(TX_WIDTH[txs(max_tx)]) / MI_SIZE;
@@ -649,7 +651,7 @@ impl<'a> TileParser<'a> {
             self.reset_block_context(&b);
         }
 
-        // PaletteColors, och vilka rutor som nu är skrivna.
+        // PaletteColors, and which cells are now written.
         for plane in 0..2 {
             if b.palette_size[plane] != 0 {
                 let colors = b.palette_colors[plane];
@@ -709,19 +711,19 @@ impl<'a> TileParser<'a> {
             let to = ((b.mi_col + b.bw4) >> sx) - (self.mi_col_start >> sx);
             let len = self.above_coef[plane].len();
             coef::put_all(&mut self.above_coef[plane][from.min(len)..to.min(len)], 0);
-            // Ett block ligger i ett enda superblock, så raderna går inte runt.
+            // A block lies in a single superblock, so the rows do not wrap around.
             let from = (b.mi_row >> sy) & (SB4_MAX - 1);
             let to = from + ((b.mi_row + b.bh4) >> sy) - (b.mi_row >> sy);
             coef::put_all(&mut self.left_coef[plane][from..to.min(SB4_MAX)], 0);
         }
     }
 
-    /// Rutan snett upp till höger om blocket är avkodad (för 7.10.2 och 7.10.4).
+    /// The cell diagonally up to the right of the block is decoded (for 7.10.2 and 7.10.4).
     fn top_right_written(&self, b: &Block) -> bool {
         let row = b.mi_row & (self.sb4 - 1);
         let col = (b.mi_col & (self.sb4 - 1)) + b.bw4;
         if row == 0 {
-            // Raden ovanför superblocket är klar så långt rutan räcker.
+            // The row above the superblock is finished as far as the tile reaches.
             true
         } else if col >= self.sb4 {
             false
@@ -741,7 +743,7 @@ impl<'a> TileParser<'a> {
     }
 }
 
-/// Avsökningen för ett transformblock: platserna i den ordning koefficienterna läses.
+/// The scan for a transform block: the positions in the order the coefficients are read.
 #[derive(Clone, Copy)]
 enum Scan {
     Short(&'static [u8]),
@@ -751,8 +753,8 @@ enum Scan {
 /// get_scan, 5.11.41.
 fn get_scan(tx_size: u8, tx_type: u8) -> Scan {
     use Scan::{Long, Short};
-    // Storlekar som bara har en avsökning. Dit hör 16x64, 64x16 och allt med
-    // en sida på 64, som läses som sin lägre del.
+    // Sizes that have only one scan. These include 16x64, 64x16 and everything with
+    // a side of 64, which is read as its lower part.
     match tx_size {
         TX_16X64 | TX_16X32 => return Long(&DEFAULT_SCAN_16X32),
         TX_64X16 | TX_32X16 => return Long(&DEFAULT_SCAN_32X16),
@@ -785,11 +787,11 @@ fn get_scan(tx_size: u8, tx_type: u8) -> Scan {
     }
 }
 
-/// Lägger ett transformblocks koefficienter på sina platser i `out`, som är
-/// Min(32, bredd) gånger Min(32, höjd) tal och redan nollat. `coefs` börjar
-/// med blockets första. Svarar med hur många det var och den sista platsen
-/// som fick någon. Inget hamnar utanför `out`: då, eller när den märkta
-/// saknas, blir det `None`.
+/// Puts the coefficients of a transform block in their places in `out`, which is
+/// Min(32, width) by Min(32, height) numbers and already zeroed. `coefs` starts
+/// with the first one of the block. Returns how many there were and the last position
+/// that got one. Nothing ends up outside `out`: in that case, or when the marked one
+/// is missing, the result is `None`.
 #[inline]
 pub fn scatter(coefs: &[Coef], out: &mut [i32]) -> Option<(usize, usize)> {
     let mut furthest = 0;
@@ -800,13 +802,13 @@ pub fn scatter(coefs: &[Coef], out: &mut [i32]) -> Option<(usize, usize)> {
         furthest = furthest.max(pos);
         coef.last()
     })?;
-    // Slutade det på en plats utanför `out`?
+    // Did it end at a position outside `out`?
     (coefs[end].pos() < out.len()).then_some((end + 1, furthest))
 }
 
-/// Färgkartans bredd och höjd så som den ligger i `RowRec::color_maps`, för
-/// luma (plane 0) och för krominans (plane 1): blockWidth och blockHeight i
-/// palette_tokens (5.11.49) efter justeringen för smala block.
+/// The width and height of the color map the way it is in `RowRec::color_maps`, for
+/// luma (plane 0) and for chroma (plane 1): blockWidth and blockHeight in
+/// palette_tokens (5.11.49) after the adjustment for narrow blocks.
 pub fn color_map_size(mi_size: u8, plane: usize, subsampling_x: u8, subsampling_y: u8) -> (usize, usize) {
     let (mut width, mut height) = (block_width(mi_size), block_height(mi_size));
     if plane > 0 {

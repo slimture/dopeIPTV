@@ -1,5 +1,4 @@
-//! Trasig data: inget får krascha, hänga sig eller äta minne, och nästa hela
-//! bild ska bli rätt.
+//! Broken data: nothing may crash, hang or eat memory, and the next whole picture must come out right.
 use crate::discs;
 use crate::dvb::picture;
 use crate::files;
@@ -16,7 +15,7 @@ fn damage(r: &mut Random, data: &mut Vec<u8>) {
             return;
         }
         let at = r.below(data.len());
-        // Ofta i början, där fälten med längder ligger.
+        // Often in the beginning, where the fields with lengths are.
         let at = if r.flag() { at } else { at.min(r.below(60)) };
         match r.below(7) {
             0 | 1 => data[at] ^= 1 << r.below(8),
@@ -38,7 +37,7 @@ fn damage(r: &mut Random, data: &mut Vec<u8>) {
 }
 
 fn track(codec: Codec, private: &[u8], pages: Vec<TextPage>) -> Track {
-    // Resten av fälten spelar ingen roll för text.
+    // The rest of the fields do not matter for text.
     let mut demuxer = TsDemuxer::new();
     demuxer.push(&Ts::new(&[(0x100, 6, vec![0x59, 0])]).data);
     let track = demuxer.tracks().first().cloned().expect("inget spår i tabellen");
@@ -170,7 +169,7 @@ fn trasiga_paket() {
             }));
             slowest = slowest.max(start.elapsed());
             if round % 10 == 0 {
-                // En hel bild efteråt blir precis som för en ny avkodare.
+                // A whole picture afterward comes out exactly as for a new decoder.
                 let clean = packet(make(&mut r));
                 let mut fresh = Decoder::new(&track, 0).unwrap();
                 let mut want = fresh.decode(&clean, Some(time + SECOND));
@@ -178,7 +177,7 @@ fn trasiga_paket() {
                 let mut got = decoder.decode(&clean, Some(time + SECOND));
                 got.extend(decoder.finish());
                 assert!(!want.is_empty(), "{name}");
-                // Det som väntade i en trasig sida får komma först.
+                // What was waiting in a broken page may come first.
                 assert!(got.ends_with(&want), "{name} {round}:\n{got:?}\n{want:?}");
             }
         }
@@ -229,7 +228,7 @@ fn trasiga_filer() {
     assert!(count > 10_000 && slowest < Duration::from_millis(200) && most < 10.0);
 }
 
-/// Det värsta vi kommit på: tecken som får läsaren att leta framåt om och om igen.
+/// The worst we have come up with: characters that make the reader search ahead over and over.
 #[test]
 fn elaka_filer_tar_inte_lang_tid() {
     let many = |piece: &str| piece.repeat(1_000_000 / piece.len());
@@ -260,7 +259,7 @@ fn elaka_filer_tar_inte_lang_tid() {
     }
 }
 
-/// Största regionerna som går att be om, ritade gång på gång.
+/// The largest regions that can be asked for, drawn time after time.
 #[test]
 fn elaka_dvb_paket() {
     let list: Vec<(u8, u16, u16)> = (0..=255).map(|n| (n, 0, 0)).collect();

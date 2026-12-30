@@ -1,8 +1,8 @@
-//! Kurvan som ljudets styrka följer (Vorbis I, avsnitt 6 och 7).
+//! The curve that the strength of the audio follows (Vorbis I, sections 6 and 7).
 use super::bits::{Bits, Book, width};
 
 pub enum Floor {
-    /// Ett filter med angivna frekvenser. Inga nya kodare gör sådana.
+    /// A filter with given frequencies. No recent encoders make these.
     Filter(Filter),
     Lines(Lines),
 }
@@ -12,13 +12,13 @@ pub struct Filter {
     amplitude_bits: u32,
     offset: f64,
     books: Vec<u8>,
-    /// För korta och långa block: cosinus av varje frekvens, och hur många i rad.
+    /// For short and long blocks: the cosine of each frequency, and how many in a row.
     maps: [Vec<(f64, usize)>; 2],
 }
 
 struct Class {
     size: usize,
-    /// Så många bitar av huvudkoden väljer bok för varje värde.
+    /// This many bits of the main code choose the book for each value.
     choice: u32,
     main: u8,
     books: Vec<Option<u8>>,
@@ -29,13 +29,13 @@ pub struct Lines {
     classes: Vec<Class>,
     step: usize,
     places: Vec<u32>,
-    /// Punkterna från vänster till höger.
+    /// The points from left to right.
     order: Vec<usize>,
-    /// Grannarna bland punkterna före.
+    /// The neighbors among the points before.
     around: Vec<(usize, usize)>,
 }
 
-/// Det som läses ur paketet, innan kurvan ritas.
+/// What is read from the packet, before the curve is drawn.
 pub enum Curve {
     Filter { amplitude: u32, places: Vec<f32> },
     Lines(Vec<i32>),
@@ -122,14 +122,14 @@ impl Floor {
         }
     }
 
-    /// Om paketet säger något omöjligt, så att resten inte går att läsa.
+    /// Whether the packet says something impossible, so that the rest cannot be read.
     fn impossible(&self, mut bits: Bits) -> bool {
         let Self::Filter(f) = self else { return false };
         let some = bits.take(f.amplitude_bits).is_some_and(|a| a > 0);
         some && bits.take(width(f.books.len() as u32)).is_some_and(|b| b as usize >= f.books.len())
     }
 
-    /// Inget `Curve` betyder att kanalen är tyst i den här ramen.
+    /// No `Curve` means that the channel is silent in this frame.
     pub fn curve(&self, bits: &mut Bits, books: &[Book]) -> Option<Option<Curve>> {
         (!self.impossible(bits.clone())).then(|| self.values(bits, books))
     }
@@ -176,7 +176,7 @@ impl Floor {
         }
     }
 
-    /// Gånger alla frekvenser med kurvan.
+    /// Multiplies all frequencies by the curve.
     pub fn apply(&self, curve: &Curve, long: bool, spectrum: &mut [f32]) {
         match (self, curve) {
             (Self::Filter(f), Curve::Filter { amplitude, places }) => {
@@ -252,14 +252,14 @@ impl Lines {
     }
 }
 
-/// Styrkan för varje steg. Tabellen i avsnitt 10.1 är 140 dB i 256 jämna steg.
+/// The strength for each step. The table in section 10.1 is 140 dB in 256 even steps.
 fn gain(step: i32) -> f32 {
     static TABLE: std::sync::LazyLock<[f32; 256]> =
         std::sync::LazyLock::new(|| std::array::from_fn(|i| 10f64.powf((i as f64 - 255.0) * 140.0 / 5120.0) as f32));
     TABLE[step.clamp(0, 255) as usize]
 }
 
-/// En rak linje med hela steg, som i avsnitt 9.2.7.
+/// A straight line in whole steps, as in section 9.2.7.
 fn line(x0: usize, y0: i32, x1: usize, y1: i32, spectrum: &mut [f32]) {
     if x0 >= x1 {
         return;

@@ -1,4 +1,4 @@
-//! HTTPS mot openssl s_server, med certifikat som görs för stunden.
+//! HTTPS against openssl s_server, with certificates made for the occasion.
 use super::common::Temp;
 use super::server::Server;
 use super::{everything, hasty, packets, tid};
@@ -12,15 +12,15 @@ use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Så säger systemets kryptering att namnet eller tiden är fel.
+/// This is how the system's encryption says that the name or the time is wrong.
 const WRONG_NAME: &str = if cfg!(windows) {
-    "gäller inte för den här datorn"
+    "not valid for this host"
 } else if cfg!(target_vendor = "apple") {
     "does not match"
 } else {
     "mismatch"
 };
-const EXPIRED: &str = if cfg!(windows) { "gått ut" } else { "expired" };
+const EXPIRED: &str = "expired";
 
 fn openssl(args: &[&str]) {
     let output = Command::new("openssl").args(args).output().expect("testerna behöver openssl");
@@ -48,14 +48,14 @@ impl Certificates {
         format!("{}/{name}", self.folder.0)
     }
 
-    /// Ett certifikat för `names`, till exempel "DNS:localhost".
+    /// A certificate for `names`, for example "DNS:localhost".
     pub fn issue(&self, name: &str, names: &str, extra: &[&str]) {
         let (key, file) = (self.path(&format!("{name}.key")), self.path(&format!("{name}.pem")));
         let (ca, ca_key, names) = (self.path("ca.pem"), self.path("ca.key"), format!("subjectAltName={names}"));
         let mut args = vec![
             "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-noenc", "-keyout", &key, "-out",
             &file, "-subj", "/CN=localhost", "-CA", &ca, "-CAkey", &ca_key, "-addext", &names, "-addext",
-            "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth", // Krävs av Apple.
+            "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth", // Required by Apple.
         ];
         args.extend(if extra.is_empty() { &["-days", "2"] } else { extra });
         openssl(&args);
@@ -68,18 +68,18 @@ impl Drop for Certificates {
     }
 }
 
-/// Skickar det som skrivs till den, som ett enda svar per förbindelse.
+/// Sends what is written to it, as a single response per connection.
 pub struct SServer {
     child: Child,
     input: ChildStdin,
-    /// Det klienten skickar.
+    /// What the client sends.
     heard: ChildStdout,
     pub port: u16,
 }
 
 impl SServer {
     pub fn new(certificates: &Certificates, name: &str, extra: &[&str]) -> Self {
-        // Ledig nyss, så troligen ledig nu också.
+        // Free just now, so probably still free.
         let port = crate::common::free_port();
         let mut child = Command::new("openssl")
             .args(["s_server", "-quiet", "-accept", &format!("127.0.0.1:{port}")])
@@ -100,7 +100,7 @@ impl SServer {
         Self { child, input, heard, port }
     }
 
-    /// Svarar när frågan har kommit fram. Före det kastas det som skrivs.
+    /// Answers when the request has arrived. Before that what is written is thrown away.
     pub fn answer(&mut self, response: &[u8]) {
         let mut heard = Vec::new();
         while !heard.ends_with(b"\r\n\r\n") {
@@ -120,7 +120,7 @@ impl Drop for SServer {
     }
 }
 
-/// Tar emot krypterat och för det vidare till en vanlig server, så många gånger som helst.
+/// Accepts encrypted and passes it on to an ordinary server, any number of times.
 const FRONT: &str = r#"
 import socket, ssl, sys, threading
 ways = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -207,7 +207,7 @@ fn ratt_certifikat_godkanns_och_fel_nekas() {
     assert!(refused("nummer", "-tls1_3", "localhost", Some(&ca)).to_string().contains(WRONG_NAME));
     assert!(refused("annan", "-tls1_2", "localhost", Some(&ca)).to_string().contains(WRONG_NAME));
     assert!(refused("gammal", "-tls1_3", "localhost", Some(&ca)).to_string().contains(EXPIRED));
-    // Systemet känner inte till vår utfärdare.
+    // The system does not know our issuer.
     refused("dator", "-tls1_3", "localhost", None);
 }
 
@@ -218,7 +218,7 @@ fn krypterat_genom_en_proxy() {
     let body = packets(3000);
     let response = [b"HTTP/1.1 200 OK\r\nContent-Length: 564000\r\n\r\n", &body[..]].concat();
     let ca = certificates.path("ca.pem");
-    // Rätt utfärdare, fel utfärdare, och utan kontroll.
+    // The right issuer, the wrong issuer, and without checking.
     for (tls, good) in [(tls::trusting(&ca), true), (Ok(tls::system()), false), (tls::unchecked(), true)] {
         let mut server = SServer::new(&certificates, "dator", &[]);
         let to = server.port;
@@ -251,7 +251,7 @@ fn krypterat_genom_en_proxy() {
 fn flera_fragor_pa_samma_krypterade_forbindelse() {
     let certificates = Certificates::new("tls-flera");
     certificates.issue("dator", "DNS:localhost", &[]);
-    // TLS 1.3 skickar biljetter efter uppkopplingen. De får inte se ut som ett svar.
+    // TLS 1.3 sends tickets after the connection is made. They must not look like a response.
     for version in ["-tls1_3", "-tls1_2"] {
         let mut server = SServer::new(&certificates, "dator", &[version, "-naccept", "2"]);
         let mut options = hasty();
@@ -269,7 +269,7 @@ fn flera_fragor_pa_samma_krypterade_forbindelse() {
             let body = packets(n * 40);
             server.answer(&[format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(), &body].concat());
         }
-        // Servern slutar efter två förbindelser: provet att den är uppe, och vår enda.
+        // The server ends after two connections: the check that it is up, and our only one.
         let answers = reader.join().unwrap();
         assert!((0..5).all(|n| answers[n] == packets(n * 40)), "{version}");
     }

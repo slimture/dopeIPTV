@@ -1,4 +1,4 @@
-//! TS i en fil: spolad från början av filen, lokalt och genom nätet.
+//! TS in a file: seeked from the start of the file, locally and over the network.
 use super::mp4::{seeks, whole};
 use super::nat::{alone, net, server::{Server, file, respond}};
 use super::{Seen, common::{Temp, fair}, check, film, watch, watch_until};
@@ -12,7 +12,7 @@ fn spolar_i_ts() {
 }
 
 fn spolar_i_ts_en_gang() {
-    // Utfyllt till 2 Mbit/s, så att filen är större än det som läses i början.
+    // Padded to 2 Mbit/s, so that the file is larger than what is read in the beginning.
     let films = [
         ("vanlig", film(12, &["-g", "50", "-muxrate", "2M"])),
         ("räknaren slår runt", film(12, &["-g", "50", "-muxrate", "2M", "-output_ts_offset", "95437"])),
@@ -40,7 +40,8 @@ fn spolar_i_ts_en_gang() {
     });
 }
 
-/// En inspelning på `seconds` som pågår: `ready` sekunder finns redan, och resten skrivs i verklig takt.
+/// A recording of `seconds` in progress: `ready` seconds exist already, and the rest is written in real
+/// time.
 pub fn recorded(data: &[u8], seconds: f64, ready: f64, stop: Duration, each: impl FnMut(&Player, Duration)) -> Seen {
     let file = Temp::unique(".ts");
     let place = |time: f64| ((time / seconds * data.len() as f64) as usize).min(data.len());
@@ -60,7 +61,7 @@ pub fn recorded(data: &[u8], seconds: f64, ready: f64, stop: Duration, each: imp
     })
 }
 
-/// Hela filen ryms i det som läses i förväg, så slutet är nått redan när det börjar.
+/// The whole file fits in what is read ahead, so the end is reached already when it starts.
 #[test]
 fn en_inspelning_som_pagar_tar_inte_slut() {
     fair(|| {
@@ -76,12 +77,12 @@ fn en_inspelning_som_pagar_tar_inte_slut() {
                 println!("längden {lengths:.1?}");
                 check("inspelning som pågår", &seen, 20, 30.0);
                 assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (500, 0, 0, 0));
-                // Längden följer med, högst några sekunder efter.
+                // The length keeps up, at most a few seconds behind.
                 assert!(lengths.iter().all(|(time, length)| (length - (8.0 + time).min(20.0)).abs() < 4.0), "{lengths:.1?}");
                 assert!(seen.length.as_secs_f64() < 20.6, "{:?}", seen.length);
             });
             scope.spawn(|| {
-                // Dit fanns det inget när filen öppnades.
+                // There was nothing there when the file was opened.
                 let mut done = false;
                 let seen = recorded(&data, 20.0, 6.0, Duration::from_secs(30), |player, time| {
                     if !done && time.as_secs_f64() > 8.0 {
@@ -89,12 +90,12 @@ fn en_inspelning_som_pagar_tar_inte_slut() {
                         assert!(done && player.position() == Some(11.5), "{:?} av {:?}", player.position(), player.duration());
                     }
                 });
-                // 0 till 7 eller 8, och 12 till 19.
+                // 0 to 7 or 8, and 12 to 19.
                 println!("spolat förbi: {} blink, {:?}", seen.flashes.len(), seen.stats);
                 assert!((16..=17).contains(&seen.flashes.len()) && seen.stats.dropped == 0 && seen.stats.damaged == 0, "{:?}", seen.stats);
             });
             scope.spawn(|| {
-                // Nästan i kapp: det får stå still ibland, men inte ta slut.
+                // Almost caught up: it may stand still sometimes, but not end.
                 let mut done = false;
                 let seen = recorded(&data, 20.0, 9.0, Duration::from_secs(30), |player, time| {
                     if !done && time.as_secs_f64() > 1.0 {
@@ -109,7 +110,7 @@ fn en_inspelning_som_pagar_tar_inte_slut() {
     });
 }
 
-/// Ett arkiv som slutar "nu" är större för varje fråga. Det är ändå samma film.
+/// An archive that ends "now" is larger for each request. It is still the same film.
 #[test]
 fn ett_arkiv_som_vaxer_gar_att_spola() {
     fair(|| {
@@ -126,7 +127,7 @@ fn ett_arkiv_som_vaxer_gar_att_spola() {
                 assert!(player.seek(10.5));
                 step = 1;
             } else if step == 1 && at > 12.6 {
-                // Längre än filen var från början, för den växte vid förra hoppet.
+                // Longer than the file was at first, because it grew at the previous seek.
                 assert!(player.duration().is_some_and(|d| d > 16.0), "{:?}", player.duration());
                 assert!(player.seek(16.5));
                 step = 2;
@@ -139,7 +140,7 @@ fn ett_arkiv_som_vaxer_gar_att_spola() {
     });
 }
 
-/// Så mycket av filen finns efter så här många sekunder, och med vilket märke.
+/// How much of the file exists after this many seconds, and with which tag.
 pub fn growing(data: Vec<u8>, seconds: f64, renames: bool, ready: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Server {
     let begun = std::time::Instant::now();
     Server::single(move |r, s| {
@@ -150,7 +151,7 @@ pub fn growing(data: Vec<u8>, seconds: f64, renames: bool, ready: impl Fn(f64) -
     })
 }
 
-/// Allt som finns är läst långt innan det har visats, och under tiden kommer det mer.
+/// Everything there is is read long before it has been shown, and meanwhile more comes.
 #[test]
 fn slutet_av_ett_arkiv_som_vaxer() {
     fair(|| {
@@ -175,7 +176,8 @@ fn slutet_av_ett_arkiv_som_vaxer() {
                                 player.pause(false);
                             }
                         });
-                        // Den som är i kapp står stilla vid slutet tills servern har sagt nej tre gånger. Annars aldrig.
+                        // Whoever has caught up stands still at the end until the server has said no three times. Otherwise
+                        // never.
                         let near = name == "nästan i kapp";
                         let gaps: Vec<f64> = seen.shown.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).filter(|g| *g < f64::from(pause.max(5)) - 0.5).collect();
                         let end = gaps.len() - 3;
@@ -185,7 +187,7 @@ fn slutet_av_ett_arkiv_som_vaxer() {
                         println!("{name}, nytt märke {renames}: {} bilder, {still:.2} s still, {over:.2} vid slutet, frågor efter {times:.1?} s, {:?}", seen.shown.len(), seen.stats);
                         assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (u64::from(25 * seconds), 0, 0, u64::from(near)), "{name}");
                         assert!(seen.error.is_none() && still < 0.1 && over < if near { 4.5 } else { 0.1 }, "{name}: {:?}", seen.error);
-                        // Högst en fråga varannan sekund, om det inte är märket som ska redas ut.
+                        // At most one request every other second, unless it is the tag that is to be sorted out.
                         assert!(times.iter().skip_while(|t| **t < 0.5).skip(1).all(|t| *t < 0.1 && renames || *t > 1.9), "{name}: {times:?}");
                         assert!(times.len() < 5 + seconds as usize / 2, "{name}: {times:?}");
                         alone(&server);
@@ -196,7 +198,7 @@ fn slutet_av_ett_arkiv_som_vaxer() {
     });
 }
 
-/// En färdig film får en enda fråga vid slutet, och tar slut när den sista bilden har synts.
+/// A finished film gets a single request at the end, and ends when the last picture has been shown.
 #[test]
 fn en_fardig_ts_over_natet_slutar_genast() {
     fair(|| {
@@ -226,11 +228,12 @@ fn en_fardig_ts_over_natet_slutar_genast() {
     });
 }
 
-/// Tre minuters paus: servern lägger på under tiden, och när det spelar igen är filen dubbelt så stor.
+/// Three minutes of pause: the server hangs up meanwhile, and when it plays again the file is twice as
+/// large.
 #[test]
 #[ignore = "tar tre och en halv minut"]
 fn lang_paus_pa_ett_arkiv_som_vaxer() {
-    // Mer än vad som får läsas i förväg, så att läsningen verkligen stannar.
+    // More than may be read ahead, so that the reading really stops.
     let noise = "drawbox=color=white:t=fill:enable=lt(mod(t\\,1)\\,0.04),scale=1280:720,noise=alls=60:allf=t";
     let data = film(16, &["-vf", noise, "-q:v", "1", "-g", "1", "-bf", "0"]);
     println!("{} MB", data.len() / 1_000_000);
@@ -265,7 +268,8 @@ fn lang_paus_pa_ett_arkiv_som_vaxer() {
     assert!(player.error().is_none() && server.requests().len() > 1);
 }
 
-/// En färdig fil slutar när den sista bilden har synts, vad den än heter och hur kort den än är.
+/// A finished file ends when the last picture has been shown, whatever it is called and however short
+/// it is.
 #[test]
 fn en_fardig_ts_slutar_genast() {
     fair(|| {
@@ -283,15 +287,15 @@ fn en_fardig_ts_slutar_genast() {
     });
 }
 
-/// Två delar i en fil, där bara klockan visar att det är två.
+/// Two parts in one file, where only the clock shows that there are two.
 fn joined(first: Vec<u8>, second: Vec<u8>) -> Vec<u8> {
     let mut out = [first, second].concat();
     super::byten::count(&mut out);
     out
 }
 
-/// Klockan börjar om eller hoppar mitt i filen. Det ska inte märkas, och det ska gå att spola
-/// förbi och tillbaka.
+/// The clock starts over or jumps in the middle of the file. It must not be noticed, and seeking past
+/// it and back must work.
 #[test]
 fn klockan_hoppar_mitt_i() {
     fair(|| {
@@ -309,7 +313,7 @@ fn klockan_hoppar_mitt_i() {
                         let copy = data.clone();
                         let server = Server::single(move |r, s| file(r, s, &copy));
                         let input = || if through_net { net(&server.url("/film.ts")) } else { whole(data) };
-                        // Rakt igenom: platsen går i takt med verkligheten.
+                        // Straight through: the place keeps pace with reality.
                         let mut places: Vec<(f64, f64)> = Vec::new();
                         let seen = watch(input(), 1.0, |player, time| places.extend(player.position().map(|p| (time.as_secs_f64(), p))));
                         check(&format!("{name}, genom nätet: {through_net}"), &seen, 16, 35.0);
@@ -318,9 +322,10 @@ fn klockan_hoppar_mitt_i() {
                         let step = places.windows(2).map(|w| (w[1].1 - w[0].1) - (w[1].0 - w[0].0)).fold(0.0, |a: f64, b| a.max(b.abs()));
                         let asked = server.requests().len();
                         println!("{name}, genom nätet: {through_net}: som mest {still:.3} s mellan två bilder, platsen hoppar {step:.3} s, {asked} frågor");
-                        // Två av frågorna är om filen har vuxit, för servern säger inte när den ändrades.
+                        // Two of the requests are whether the file has grown, because the server does not say when it was
+                        // changed.
                         assert!(still < 0.12 && step < 0.1 && asked <= 5, "{name}");
-                        // Förbi hoppet, tillbaka före det, och strax före så att det spelas igenom.
+                        // Past the jump, back before it, and just before so that it is played through.
                         let mut step = 0;
                         let seen = watch(input(), 1.0, |player, _| {
                             let at = player.position().unwrap_or(0.0);
@@ -331,7 +336,7 @@ fn klockan_hoppar_mitt_i() {
                                 step += 1;
                             }
                         });
-                        // 0, 1 | 12, 13 | 3, 4 | 7 till 15
+                        // 0, 1 | 12, 13 | 3, 4 | 7 to 15
                         check(&format!("{name}, spolat, genom nätet: {through_net}"), &seen, 15, 35.0);
                         assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
                         if through_net {
@@ -344,7 +349,7 @@ fn klockan_hoppar_mitt_i() {
     });
 }
 
-/// En inspelning som pågår, där klockan börjar om medan den spelas.
+/// A recording in progress, where the clock starts over while it is played.
 #[test]
 fn en_inspelning_som_pagar_dar_klockan_borjar_om() {
     fair(|| {
@@ -362,8 +367,8 @@ fn en_inspelning_som_pagar_dar_klockan_borjar_om() {
     });
 }
 
-/// En film som är längre än det som läses i förväg. Hoppet hittas ändå, när ingen väntar.
-/// Går klockan rätt blir det inga frågor till.
+/// A film that is longer than what is read ahead. The jump is found anyway, when no one is waiting. If
+/// the clock is right there are no more requests.
 #[test]
 fn hoppet_hittas_innan_det_har_lasts() {
     fair(|| {
@@ -385,7 +390,7 @@ fn hoppet_hittas_innan_det_har_lasts() {
                             step = 1;
                         }
                     });
-                    // 0 till 3 eller 4, och 201 till 204 eller 205.
+                    // 0 to 3 or 4, and 201 to 204 or 205.
                     assert!((8..=10).contains(&seen.flashes.len()) && seen.stats.dropped == 0 && seen.stats.damaged == 0 && seen.stats.stalls == 0, "{name}: {} {:?}", seen.flashes.len(), seen.stats);
                     assert!(super::errors(&seen).iter().skip(1).all(|e| e.abs() < 35.0), "{name}: {:?}", super::errors(&seen));
                     alone(&server);

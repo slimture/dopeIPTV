@@ -1,17 +1,17 @@
-//! Kapitel i en film.
+//! Chapters in a film.
 
-/// Fler än så är det en trasig fil.
+/// More than this means a broken file.
 pub const MOST: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chapter {
-    /// I 90 kHz.
+    /// In 90 kHz.
     pub start: u64,
     pub end: Option<u64>,
     pub title: Option<String>,
 }
 
-/// I ordning, och där slutet saknas tar nästa kapitel eller filmens slut vid.
+/// In order, and where the end is missing the next chapter or the end of the film takes over.
 pub fn complete(mut chapters: Vec<Chapter>, duration: Option<u64>) -> Vec<Chapter> {
     chapters.sort_by_key(|c| c.start);
     let starts: Vec<u64> = chapters.iter().skip(1).map(|c| c.start).collect();

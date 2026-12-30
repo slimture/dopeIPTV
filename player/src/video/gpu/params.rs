@@ -1,4 +1,4 @@
-//! Strömmens parametrar så som Vulkan vill ha dem (StdVideo i Vulkan Video).
+//! The parameters of the stream the way Vulkan wants them (StdVideo in Vulkan Video).
 use std::any::Any;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -9,99 +9,99 @@ use super::vk::*;
 use crate::video::card::Codec;
 use crate::video::{av1, h264, hevc, vp9};
 
-/// Det som ett VkVideoSessionParametersKHR skapades ur, på fasta platser.
+/// What a VkVideoSessionParametersKHR was created from, in fixed places.
 ///
-/// Enligt Vulkan är minnet vårt igen när anropet är klart. NVIDIA (620.85.02)
-/// läser ändå `pColorConfig` i AV1 när senare bilder avkodas, och utan den får
-/// de fel färg. Därför ligger allt i kedjan kvar lika länge som parametrarna.
+/// According to Vulkan the memory is ours again when the call is done. NVIDIA (620.85.02)
+/// still reads `pColorConfig` in AV1 when later pictures are decoded, and without it they get
+/// the wrong color. Everything in the chain therefore stays as long as the parameters.
 #[derive(Default)]
 pub struct Kept(RefCell<Vec<Box<dyn Any>>>);
 
-// SAFETY: pekarna i det som ligger här pekar bara på annat som ligger här, och
-// inget av det ändras.
+// SAFETY: the pointers in what is here only point at other things that are here, and
+// none of it changes.
 unsafe impl Send for Kept {}
 
 impl Kept {
-    /// Lägger `value` på en plats som gäller så länge `self` finns, också när
-    /// `self` flyttas.
+    /// Puts `value` in a place that is valid as long as `self` exists, also when
+    /// `self` is moved.
     fn put<T: 'static>(&self, value: T) -> *const T {
         let place: Box<T> = Box::new(value);
-        // Genom en rå pekare, så att lådan får flyttas in i listan.
+        // Through a raw pointer, so that the box may be moved into the list.
         let place = Box::into_raw(place);
-        // SAFETY: pekaren kom nyss ur en låda.
+        // SAFETY: the pointer just came out of a box.
         self.0.borrow_mut().push(unsafe { Box::from_raw(place) });
         place
     }
 
-    /// Som `put`, för en lista. Noll när den är tom.
+    /// Like `put`, for a list. Null when it is empty.
     fn list<T: 'static>(&self, values: Vec<T>) -> *const T {
         if values.is_empty() {
             return null();
         }
-        // Lådan är listans huvud. Det den pekar på flyttas inte med den.
+        // The box is the head of the list. What it points at does not move with it.
         let start = values.as_ptr();
         self.put(values);
         start
     }
 }
 
-/// Kedjan för VkVideoSessionParametersCreateInfoKHR.
+/// The chain for VkVideoSessionParametersCreateInfoKHR.
 pub struct Chain {
     pub start: *const c_void,
     pub kept: Kept,
 }
 
-/// Bit `mask` när `on`.
+/// Bit `mask` when `on`.
 fn bit(on: bool, mask: u32) -> u32 {
     if on { mask } else { 0 }
 }
 
-/// Vilken profil sekvensen kräver, eller varför den inte går.
+/// Which profile the sequence requires, or why it does not work.
 pub fn h264_profile(sps: &h264::Sps) -> Res<Profile> {
     if (sps.chroma_format_idc, sps.bit_depth_luma, sps.bit_depth_chroma) != (1, 8, 8) {
-        return Err("H.264 med annat än 8 bitar och 4:2:0".into());
+        return Err("H.264 with anything but 8 bits and 4:2:0".into());
     }
     let idc = match sps.profile_idc {
         66 => STD_VIDEO_H264_PROFILE_IDC_BASELINE,
         77 => STD_VIDEO_H264_PROFILE_IDC_MAIN,
         100 => STD_VIDEO_H264_PROFILE_IDC_HIGH,
-        other => return Err(format!("H.264-profil {other}").into()),
+        other => return Err(format!("H.264 profile {other}").into()),
     };
     Ok(Profile { codec: Codec::H264, idc: idc as u32, depth: 8, interlaced: !sps.frame_mbs_only, grain: false })
 }
 
 pub fn hevc_profile(sps: &hevc::Sps) -> Res<Profile> {
     if sps.chroma_array_type() != 1 || sps.bit_depth_luma != sps.bit_depth_chroma || !matches!(sps.bit_depth_luma, 8 | 10) {
-        return Err("HEVC med annat än 4:2:0 i 8 eller 10 bitar".into());
+        return Err("HEVC with anything but 4:2:0 in 8 or 10 bits".into());
     }
     if sps.extension_flags != 0 || sps.range != Default::default() {
-        return Err("HEVC med tillägg".into());
+        return Err("HEVC with extensions".into());
     }
     let idc = match sps.ptl.profile_idc {
         1 | 3 if sps.bit_depth_luma == 8 => STD_VIDEO_H265_PROFILE_IDC_MAIN,
         2 => STD_VIDEO_H265_PROFILE_IDC_MAIN_10,
-        other => return Err(format!("HEVC-profil {other}").into()),
+        other => return Err(format!("HEVC profile {other}").into()),
     };
     Ok(Profile { codec: Codec::Hevc, idc: idc as u32, depth: sps.bit_depth_luma, interlaced: false, grain: false })
 }
 
-/// StdVideoH264LevelIdc och StdVideoH265LevelIdc är nummer i ordning.
+/// StdVideoH264LevelIdc and StdVideoH265LevelIdc are numbers in order.
 pub fn h264_level(level_idc: u8) -> Res<u32> {
     const LEVELS: [u8; 19] = [10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62];
-    LEVELS.iter().position(|&l| l == level_idc.max(10)).map(|i| i as u32).ok_or_else(|| format!("H.264-nivå {level_idc}").into())
+    LEVELS.iter().position(|&l| l == level_idc.max(10)).map(|i| i as u32).ok_or_else(|| format!("H.264 level {level_idc}").into())
 }
 
 pub fn hevc_level(level_idc: u8) -> Res<u32> {
     const LEVELS: [u8; 13] = [30, 60, 63, 90, 93, 120, 123, 150, 153, 156, 180, 183, 186];
-    LEVELS.iter().position(|&l| l == level_idc).map(|i| i as u32).ok_or_else(|| format!("HEVC-nivå {level_idc}").into())
+    LEVELS.iter().position(|&l| l == level_idc).map(|i| i as u32).ok_or_else(|| format!("HEVC level {level_idc}").into())
 }
 
-/// Listorna är redan färdiga: alla räknas som sända.
+/// The lists are already complete: all of them count as sent.
 fn h264_scaling(lists: &h264::sps::ScalingLists) -> StdVideoH264ScalingLists {
     StdVideoH264ScalingLists { scaling_list_present_mask: 0xff, use_default_scaling_matrix_mask: 0, ScalingList4x4: lists.l4x4, ScalingList8x8: lists.l8x8 }
 }
 
-/// Parametrarna, som en kedja.
+/// The parameters, as a chain.
 pub fn h264_parameters(sps: &h264::Sps, pps: &h264::Pps) -> Res<Chain> {
     use StdVideoH264PpsFlags as P;
     use StdVideoH264SpsFlags as S;
@@ -145,7 +145,7 @@ pub fn h264_parameters(sps: &h264::Sps, pps: &h264::Pps) -> Res<Chain> {
         pScalingLists: if sps.scaling_matrix_present { kept.put(h264_scaling(&sps.scaling)) } else { null() },
         ..Default::default()
     };
-    // Bildens listor är de som gäller, också när de kommer från sekvensen.
+    // The lists of the picture are the ones that apply, also when they come from the sequence.
     let own = pps.scaling_matrix_present || pps.scaling != sps.scaling;
     let flags = bit(pps.transform_8x8_mode, P::transform_8x8_mode_flag)
         | bit(pps.redundant_pic_cnt_present, P::redundant_pic_cnt_present_flag)
@@ -207,7 +207,7 @@ fn hevc_buffers(ordering: &[(u8, u8, u32)]) -> StdVideoH265DecPicBufMgr {
 }
 
 fn hevc_set(set: &hevc::sps::ShortTermRps) -> StdVideoH265ShortTermRefPicSet {
-    // Uppsättningen är färdigräknad, så inget behöver förutsägas.
+    // The set is already computed, so nothing has to be predicted.
     let mut out = StdVideoH265ShortTermRefPicSet { num_negative_pics: set.num_negative as u8, num_positive_pics: set.num_positive() as u8, ..Default::default() };
     for (side, start) in [(0, 0), (1, set.num_negative)] {
         let end = if side == 0 { set.num_negative } else { set.delta_poc.len() };
@@ -226,14 +226,14 @@ fn hevc_set(set: &hevc::sps::ShortTermRps) -> StdVideoH265ShortTermRefPicSet {
     out
 }
 
-/// Som `h264_parameters`.
+/// Like `h264_parameters`.
 pub fn hevc_parameters(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::Pps) -> Res<Chain> {
     use StdVideoH265PpsFlags as P;
     use StdVideoH265SpsFlags as S;
     let kept = Kept::default();
     let sps_tier = hevc_tier(&sps.ptl)?;
     let sps_buffers = hevc_buffers(&sps.ordering);
-    // Saknas VPS i strömmen räcker det som sekvensen säger.
+    // If the VPS is missing in the stream, what the sequence says is enough.
     let vps_tier = vps.map_or(Ok(sps_tier), |vps| hevc_tier(&vps.ptl)).unwrap_or(sps_tier);
     let vps_buffers = vps.map_or(sps_buffers, |vps| hevc_buffers(&vps.ordering));
     let (layers, nesting, info) =
@@ -349,7 +349,7 @@ pub fn hevc_parameters(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::Pps
     };
     for (out, bounds) in [(&mut std_pps.column_width_minus1[..], &pps.tiles.columns), (&mut std_pps.row_height_minus1[..], &pps.tiles.rows)] {
         if bounds.len() - 1 > out.len() + 1 {
-            return Err("för många rutor (tiles)".into());
+            return Err("too many tiles".into());
         }
         for (out, pair) in out.iter_mut().zip(bounds.windows(2)) {
             *out = (pair[1] - pair[0] - 1) as u16;
@@ -371,15 +371,15 @@ pub fn hevc_parameters(vps: Option<&hevc::Vps>, sps: &hevc::Sps, pps: &hevc::Pps
 pub fn vp9_profile(header: &vp9::Header) -> Res<Profile> {
     let f = &header.format;
     if (f.sx, f.sy) != (1, 1) || !matches!((header.profile, f.depth), (0, 8) | (2, 10)) {
-        return Err("VP9 med annat än 4:2:0 i 8 eller 10 bitar".into());
+        return Err("VP9 with anything but 4:2:0 in 8 or 10 bits".into());
     }
     if f.width % 2 != 0 || f.height % 2 != 0 {
-        return Err("VP9 med udda mått".into());
+        return Err("VP9 with odd dimensions".into());
     }
     Ok(Profile { codec: Codec::Vp9, idc: header.profile.into(), depth: f.depth, interlaced: false, grain: false })
 }
 
-/// Bildens huvud, och det som den pekar på.
+/// The header of the picture, and what it points at.
 pub struct Vp9Info {
     info: StdVideoDecodeVP9PictureInfo,
     colour: StdVideoVP9ColorConfig,
@@ -452,7 +452,7 @@ impl Vp9Info {
         Self { info, colour, filter, segments }
     }
 
-    /// Så som kortet får det. Gäller så länge `self` ligger stilla.
+    /// The way the GPU gets it. Valid as long as `self` stays in place.
     pub fn link(&self) -> StdVideoDecodeVP9PictureInfo {
         StdVideoDecodeVP9PictureInfo { pColorConfig: &self.colour, pLoopFilter: &self.filter, pSegmentation: &self.segments, ..self.info }
     }
@@ -460,15 +460,15 @@ impl Vp9Info {
 
 pub fn av1_profile(seq: &av1::header::SequenceHeader) -> Res<Profile> {
     if seq.seq_profile != 0 || seq.mono_chrome || (seq.subsampling_x, seq.subsampling_y) != (1, 1) || !matches!(seq.bit_depth, 8 | 10) {
-        return Err("AV1 med annat än 4:2:0 i 8 eller 10 bitar".into());
+        return Err("AV1 with anything but 4:2:0 in 8 or 10 bits".into());
     }
     if seq.operating_point_idc_selected >> 8 > 1 {
-        return Err("AV1 med rumsliga lager".into());
+        return Err("AV1 with spatial layers".into());
     }
     Ok(Profile { codec: Codec::Av1, idc: STD_VIDEO_AV1_PROFILE_MAIN as u32, depth: seq.bit_depth, interlaced: false, grain: seq.film_grain_params_present })
 }
 
-/// Som `h264_parameters`.
+/// Like `h264_parameters`.
 pub fn av1_parameters(seq: &av1::header::SequenceHeader) -> Chain {
     use {StdVideoAV1ColorConfigFlags as C, StdVideoAV1SequenceHeaderFlags as S};
     let kept = Kept::default();
@@ -535,7 +535,7 @@ pub fn av1_parameters(seq: &av1::header::SequenceHeader) -> Chain {
     Chain { start: kept.put(create).cast(), kept }
 }
 
-/// Det som senare bilder behöver veta om en bild.
+/// What later pictures need to know about a picture.
 pub fn av1_reference(h: &av1::header::FrameHeader) -> StdVideoDecodeAV1ReferenceInfo {
     use StdVideoDecodeAV1ReferenceInfoFlags as R;
     StdVideoDecodeAV1ReferenceInfo {
@@ -547,11 +547,11 @@ pub fn av1_reference(h: &av1::header::FrameHeader) -> StdVideoDecodeAV1Reference
     }
 }
 
-/// Bildens huvud, och det som den pekar på.
+/// The header of the picture, and what it points at.
 pub struct Av1Info {
     info: StdVideoDecodeAV1PictureInfo,
     tiles: StdVideoAV1TileInfo,
-    /// Var kolumnerna och raderna börjar, i block, och hur många superblock de är.
+    /// Where the columns and rows start, in blocks, and how many superblocks they are.
     columns: [Vec<u16>; 2],
     rows: [Vec<u16>; 2],
     quant: StdVideoAV1Quantization,
@@ -645,7 +645,7 @@ impl Av1Info {
             FeatureEnabled: h.feature_enabled.map(|s| s.iter().enumerate().map(|(j, &on)| u8::from(on) << j).sum()),
             FeatureData: h.feature_data.map(|s| s.map(|v| v as i16)),
         };
-        // Alla värden är med, så ändras något räknas alla som nya.
+        // All values are included, so if anything changes all count as new.
         let update = h.loop_filter_delta_update;
         let filter = StdVideoAV1LoopFilter {
             flags: StdVideoAV1LoopFilterFlags(bit(h.loop_filter_delta_enabled, L::loop_filter_delta_enabled) | bit(update, L::loop_filter_delta_update)),
@@ -656,7 +656,7 @@ impl Av1Info {
             update_mode_delta: if update { 3 } else { 0 },
             loop_filter_mode_deltas: h.loop_filter_mode_deltas.map(|v| v as i8),
         };
-        // Styrkan 4 skrivs som 3 i strömmen, och så vill Vulkan ha den.
+        // Strength 4 is written as 3 in the stream, and that is how Vulkan wants it.
         let second = |list: [i32; 8]| list.map(|v| if v == 4 { 3 } else { v as u8 });
         let cdef = StdVideoAV1CDEF {
             cdef_damping_minus_3: h.cdef_damping_minus_3,
@@ -668,15 +668,15 @@ impl Av1Info {
         };
         let restoration = StdVideoAV1LoopRestoration {
             FrameRestorationType: h.frame_restoration_type.map(|v| v as _),
-            // Storleken 32, 64, 128 eller 256 som 0 till 3.
+            // Size 32, 64, 128 or 256 as 0 to 3.
             LoopRestorationSize: h.loop_restoration_size.map(|size| (size.max(32).ilog2() - 5) as u16),
         };
         let motion = StdVideoAV1GlobalMotion { GmType: h.gm_type, gm_params: h.gm_params };
         Self { info, tiles, columns: split(&h.mi_col_starts[..=h.tile_cols]), rows: split(&h.mi_row_starts[..=h.tile_rows]), quant, segments, filter, cdef, restoration, motion, grain: grain(&h.film_grain_params) }
     }
 
-    /// Så som kortet får det: rutorna, och bilden utan dem. Gäller så länge
-    /// `self` ligger stilla.
+    /// The way the GPU gets it: the tiles, and the picture without them. Valid as long as
+    /// `self` stays in place.
     pub fn tiles(&self) -> StdVideoAV1TileInfo {
         StdVideoAV1TileInfo {
             pMiColStarts: self.columns[0].as_ptr(),
@@ -725,7 +725,7 @@ fn grain(g: &av1::types::FilmGrainParams) -> StdVideoAV1FilmGrain {
         num_cr_points: g.num_cr_points,
         point_cr_value: g.point_cr_value,
         point_cr_scaling: g.point_cr_scaling,
-        // Talen är med 128 på, i en typ med tecken: samma bitar.
+        // The numbers have 128 added, in a signed type: the same bits.
         ar_coeffs_y_plus_128: g.ar_coeffs_y_plus_128.map(|v| v as i8),
         ar_coeffs_cb_plus_128: g.ar_coeffs_cb_plus_128.map(|v| v as i8),
         ar_coeffs_cr_plus_128: g.ar_coeffs_cr_plus_128.map(|v| v as i8),

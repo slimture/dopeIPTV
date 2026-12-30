@@ -1,15 +1,15 @@
-//! Sequence parameter set (ITU-T H.264, 7.3.2.1.1 och bilaga E).
+//! Sequence parameter set (ITU-T H.264, 7.3.2.1.1 and Annex E).
 use super::bits::{Bits, Fault, Res};
 use crate::video::Raw;
 
-/// Största bildsidan i makroblock (nivå 6.2).
+/// Largest picture side in macroblocks (level 6.2).
 const MAX_MBS_SIDE: u32 = 1055;
 const MAX_MBS: u32 = 139_264;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sps {
     pub profile_idc: u8,
-    /// constraint_set0_flag till constraint_set5_flag i bit 7 till 2.
+    /// constraint_set0_flag to constraint_set5_flag in bits 7 to 2.
     pub constraint_flags: u8,
     pub level_idc: u8,
     pub id: u8,
@@ -35,20 +35,20 @@ pub struct Sps {
     pub mb_adaptive_frame_field: bool,
     pub direct_8x8_inference: bool,
     pub frame_cropping: bool,
-    /// Vänster, höger, upp, ner, i strömmens enheter.
+    /// Left, right, top, bottom, in the units of the stream.
     pub crop: [u32; 4],
     pub vui: Option<Vui>,
-    /// NAL-enheten som den lästes ur, för kretsar som vill ha den så.
+    /// The NAL unit it was read from, for hardware that wants it that way.
     pub raw: Raw,
 }
 
-/// Skalningslistorna i strömmens ordning (zigzag), efter reglerna för
-/// listor som inte skickas (tabell 7-2).
+/// The scaling lists in the order of the stream (zigzag), after the rules for
+/// lists that are not sent (table 7-2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScalingLists {
-    /// Intra Y, Cb, Cr och inter Y, Cb, Cr.
+    /// Intra Y, Cb, Cr and inter Y, Cb, Cr.
     pub l4x4: [[u8; 16]; 6],
-    /// Intra Y, inter Y, och för 4:4:4 även Cb och Cr på samma vis.
+    /// Intra Y, inter Y, and for 4:4:4 also Cb and Cr in the same way.
     pub l8x8: [[u8; 64]; 6],
 }
 
@@ -56,7 +56,7 @@ pub struct ScalingLists {
 pub struct Vui {
     pub aspect_ratio_info_present: bool,
     pub aspect_ratio_idc: u8,
-    /// Bildpunktens form, bredd:höjd. (0, 0) om den inte är angiven.
+    /// The shape of the pixel, width:height. (0, 0) if it is not given.
     pub sar: (u16, u16),
     pub overscan_appropriate: Option<bool>,
     pub video_signal_type_present: bool,
@@ -66,7 +66,7 @@ pub struct Vui {
     pub colour_primaries: u8,
     pub transfer_characteristics: u8,
     pub matrix_coefficients: u8,
-    /// chroma_sample_loc_type för övre och nedre fältet.
+    /// chroma_sample_loc_type for the top and bottom field.
     pub chroma_loc: Option<(u8, u8)>,
     pub timing: Option<Timing>,
     pub nal_hrd: Option<Hrd>,
@@ -87,7 +87,7 @@ pub struct Timing {
 pub struct Hrd {
     pub bit_rate_scale: u8,
     pub cpb_size_scale: u8,
-    /// bit_rate_value_minus1, cpb_size_value_minus1 och cbr_flag per buffert.
+    /// bit_rate_value_minus1, cpb_size_value_minus1 and cbr_flag per buffer.
     pub cpb: Vec<(u32, u32, bool)>,
     pub initial_cpb_removal_delay_length: u8,
     pub cpb_removal_delay_length: u8,
@@ -124,18 +124,18 @@ const DEFAULT_8X8: [[u8; 64]; 2] = [
     ],
 ];
 
-/// Bildpunktens form för aspect_ratio_idc 1 till 16 (tabell E-1).
+/// The shape of the pixel for aspect_ratio_idc 1 to 16 (table E-1).
 const SAR: [(u16, u16); 17] = [
     (0, 0), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11), (80, 33), (18, 11),
     (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1),
 ];
 
 impl ScalingLists {
-    /// Flat_4x4_16 och Flat_8x8_16.
+    /// Flat_4x4_16 and Flat_8x8_16.
     pub const FLAT: Self = Self { l4x4: [[16; 16]; 6], l8x8: [[16; 64]; 6] };
 
-    /// Läser listorna. `count` är hur många som kan stå i strömmen och
-    /// `seq` är sekvensens listor när regel B gäller, annars regel A.
+    /// Reads the lists. `count` is how many there can be in the stream and
+    /// `seq` is the sequence's lists when rule B applies, otherwise rule A.
     pub(super) fn parse(bits: &mut Bits, count: usize, seq: Option<&Self>) -> Res<Self> {
         let mut lists = Self::FLAT;
         for i in 0..12 {
@@ -163,7 +163,7 @@ impl ScalingLists {
     }
 }
 
-/// scaling_list() i 7.3.2.1.1.1. Sant betyder: använd standardlistan.
+/// scaling_list() in 7.3.2.1.1.1. True means: use the default list.
 fn scaling_list(bits: &mut Bits, list: &mut [u8]) -> Res<bool> {
     let (mut last, mut next) = (8i32, 8i32);
     for j in 0..list.len() {
@@ -183,7 +183,7 @@ fn scaling_list(bits: &mut Bits, list: &mut [u8]) -> Res<bool> {
 }
 
 impl Sps {
-    /// Tolkar en hel NAL-enhet av typ 7, med sitt huvud.
+    /// Parses a whole NAL unit of type 7, with its header.
     pub fn parse(nal: &[u8]) -> Res<Self> {
         let mut bits = Bits::new(nal.get(1..).ok_or(Fault::End)?);
         let b = &mut bits;
@@ -258,7 +258,7 @@ impl Sps {
             sps.mb_adaptive_frame_field = b.flag()?;
         }
         if sps.mb_height() > MAX_MBS_SIDE || sps.mb_width() * sps.mb_height() > MAX_MBS {
-            return Err(Fault::Unsupported("bildstorlek"));
+            return Err(Fault::Unsupported("picture size"));
         }
         sps.direct_8x8_inference = b.flag()?;
         sps.frame_cropping = b.flag()?;
@@ -282,14 +282,14 @@ impl Sps {
         self.constraint_flags >> (7 - n) & 1 != 0
     }
 
-    /// Det vi inte kan avkoda, fast det gick att tolka.
+    /// What we cannot decode, although it could be parsed.
     pub fn unsupported(&self) -> Option<&'static str> {
         if self.separate_colour_plane {
-            Some("4:4:4 och färgerna var för sig (separate_colour_plane)")
+            Some("4:4:4 and the colors separately (separate_colour_plane)")
         } else if self.bit_depth_luma != self.bit_depth_chroma {
-            Some("olika bitdjup för ljushet och färg")
+            Some("different bit depths for luma and chroma")
         } else if self.bit_depth_luma > 10 {
-            Some("fler än 10 bitar")
+            Some("more than 10 bits")
         } else {
             None
         }
@@ -310,7 +310,7 @@ impl Sps {
         self.pic_height_in_map_units * if self.frame_mbs_only { 1 } else { 2 }
     }
 
-    /// Hela den kodade bilden i bildpunkter.
+    /// The whole coded picture in pixels.
     pub fn coded_size(&self) -> (u32, u32) {
         (self.mb_width() * 16, self.mb_height() * 16)
     }
@@ -324,7 +324,7 @@ impl Sps {
         (x, y * if self.frame_mbs_only { 1 } else { 2 })
     }
 
-    /// Den del som ska visas: x, y, bredd och höjd i bildpunkter.
+    /// The part to be shown: x, y, width and height in pixels.
     pub fn visible(&self) -> (u32, u32, u32, u32) {
         let (unit_x, unit_y) = self.crop_unit();
         let (width, height) = self.coded_size();
@@ -337,8 +337,8 @@ impl Sps {
         1 << self.log2_max_frame_num
     }
 
-    /// MaxDpbFrames: så många helbilder rymmer bildminnet på den här
-    /// nivån (tabell A-1).
+    /// MaxDpbFrames: this many frames fit in the decoded picture buffer at this
+    /// level (table A-1).
     pub fn max_dpb_frames(&self) -> u32 {
         let level_1b = self.level_idc == 11 && self.constraint_set(3) && matches!(self.profile_idc, 66 | 77 | 88);
         let mbs = match self.level_idc {
@@ -354,26 +354,26 @@ impl Sps {
             42 => 34_816,
             50 => 110_400,
             51 | 52 => 184_320,
-            // Okänd nivå: räkna med den största.
+            // Unknown level: assume the largest.
             _ => 696_320,
         };
         (mbs / (self.mb_width() * self.mb_height())).clamp(1, 16)
     }
 
-    /// Bildminnets storlek i helbilder: max_dec_frame_buffering om den
-    /// står i strömmen, annars nivåns gräns. Aldrig mindre än antalet
-    /// referensbilder.
+    /// The size of the decoded picture buffer in frames: max_dec_frame_buffering if it
+    /// is in the stream, otherwise the limit of the level. Never less than the number of
+    /// reference frames.
     pub fn dpb_frames(&self) -> u32 {
         let restriction = self.vui.as_ref().and_then(|v| v.restriction);
         let size = restriction.map_or(self.max_dpb_frames(), |r| r.max_dec_frame_buffering);
         size.clamp(u32::from(self.max_num_ref_frames).max(1), 16)
     }
 
-    /// Hur många helbilder som kan komma före en bild i strömmen men
-    /// visas efter den (max_num_reorder_frames, E.2.1).
+    /// How many frames can come before a picture in the stream but
+    /// be shown after it (max_num_reorder_frames, E.2.1).
     pub fn reorder_frames(&self) -> u32 {
         if self.pic_order_cnt_type == 2 {
-            // Visningsordningen är avkodningsordningen.
+            // The display order is the decoding order.
             return 0;
         }
         if let Some(restriction) = self.vui.as_ref().and_then(|v| v.restriction) {
@@ -383,8 +383,8 @@ impl Sps {
         if intra_only { 0 } else { self.dpb_frames() }
     }
 
-    /// Helbilder per sekund som täljare och nämnare, om tiden står i
-    /// strömmen: time_scale / (2 * num_units_in_tick).
+    /// Frames per second as numerator and denominator, if the time is in
+    /// the stream: time_scale / (2 * num_units_in_tick).
     pub fn frame_rate(&self) -> Option<(u32, u32)> {
         let timing = self.vui.as_ref()?.timing?;
         let known = timing.num_units_in_tick > 0 && timing.time_scale > 0;

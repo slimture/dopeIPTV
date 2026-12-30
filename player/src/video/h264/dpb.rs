@@ -1,5 +1,5 @@
-//! Bildminnet: bildordning (ITU-T H.264, 8.2.1), referenslistor (8.2.4),
-//! märkning av referenser (8.2.5) och ordningen bilderna visas i (C.4).
+//! The decoded picture buffer: picture order count (ITU-T H.264, 8.2.1), reference lists (8.2.4),
+//! marking of references (8.2.5) and the order the pictures are shown in (C.4).
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -19,21 +19,21 @@ struct Field {
 
 const NO_FIELD: Field = Field { decoded: false, poc: 0, mark: Mark::Unused, trust: Trust::Broken, cover: 0 };
 
-/// En helbild eller ett fältpar i minnet.
+/// A frame or a field pair in memory.
 struct Frame {
     id: u32,
     frame_num: u32,
     /// FrameNumWrap.
     wrap: i32,
     long_idx: u32,
-    /// Övre och nedre fältet.
+    /// The top and bottom field.
     fields: [Field; 2],
     non_existing: bool,
-    /// Låg i minnet före märket som `fence` satte.
+    /// Was in memory before the marker set by `fence`.
     old: bool,
-    /// Hur många förluster som hade varit när bilden avkodades.
+    /// How many losses there had been when the picture was decoded.
     epoch: u32,
-    /// Ska visas men har inte visats än.
+    /// Is to be shown but has not been shown yet.
     waiting: bool,
     shown: Option<Shown>,
 }
@@ -55,29 +55,29 @@ impl Frame {
         self.fields.iter_mut().for_each(|f| f.mark = Mark::Unused);
     }
 
-    /// PicOrderCnt för de fält som finns.
+    /// PicOrderCnt for the fields that exist.
     fn poc(&self) -> i32 {
         self.fields.iter().filter(|f| f.decoded).map(|f| f.poc).min().unwrap_or(0)
     }
 }
 
-/// Bilden som avkodas just nu.
+/// The picture being decoded right now.
 struct Current {
-    /// Plats i `frames`.
+    /// Position in `frames`.
     index: usize,
-    /// `None` för en helbild, annars 0 för övre och 1 för nedre fältet.
+    /// `None` for a frame, otherwise 0 for the top and 1 for the bottom field.
     parity: Option<usize>,
     second: bool,
     reference: bool,
-    /// Bilden har memory_management_control_operation 5.
+    /// The picture has memory_management_control_operation 5.
     reset: bool,
     frame_num: u32,
     poc: [i32; 2],
     poc_msb: i32,
     frame_num_offset: i32,
-    /// Var varje bild i `frames` står i `Begun::refs`.
+    /// Where each picture in `frames` is in `Begun::refs`.
     ref_index: Vec<Option<u8>>,
-    /// Listorna byggs som om minnet hade varit tomt vid märket (`fence`).
+    /// The lists are built as if memory had been empty at the marker (`fence`).
     fresh: bool,
 }
 
@@ -97,7 +97,7 @@ impl Current {
     }
 }
 
-/// Första fältet i en bild som väntar på sitt andra.
+/// The first field of a picture waiting for its second.
 #[derive(Clone, Copy)]
 struct Open {
     id: u32,
@@ -105,7 +105,7 @@ struct Open {
     reference: bool,
 }
 
-/// En plats i en lista medan den byggs.
+/// A position in a list while it is being built.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Entry {
     frame: usize,
@@ -119,7 +119,7 @@ pub(super) struct Begun {
     pub second_field: bool,
     pub poc: [i32; 2],
     pub refs: Vec<RefFrame>,
-    /// Bilder som saknades före den här.
+    /// Pictures that were missing before this one.
     pub gap: u32,
 }
 
@@ -129,27 +129,27 @@ pub(super) struct Dpb {
     current: Option<Current>,
     open: Option<Open>,
     next_id: u32,
-    /// Bildminnets storlek och hur långt bilder kan byta plats, i helbilder.
+    /// The size of the decoded picture buffer and how far pictures can be reordered, in frames.
     size: usize,
     reorder: usize,
     /// MaxLongTermFrameIdx.
     max_long_idx: Option<u32>,
-    /// PrevRefFrameNum. `None` när vi inte vet vad som kom före.
+    /// PrevRefFrameNum. `None` when we do not know what came before.
     prev_ref_frame_num: Option<u32>,
     prev_poc_msb: i32,
     prev_poc_lsb: i32,
     prev_frame_num: u32,
     prev_frame_num_offset: i32,
-    /// Referenser som fick kastas för att strömmen höll fler än den får.
+    /// References that had to be thrown away because the stream held more than it may.
     pub overflows: u64,
-    /// Det gamla bakom märket är inte längre det kodaren hade kvar.
+    /// The old part behind the marker is no longer what the encoder still had.
     uneven: bool,
-    /// Förluster hittills.
+    /// Losses so far.
     epoch: u32,
 }
 
-/// Listorna i en skiva så som ett grafikkort bygger dem: bara av det som
-/// står i `refs`. `id` och `poc` är bildens egna, som i `Picture`.
+/// The lists in a slice the way a GPU builds them: only from what
+/// is in `refs`. `id` and `poc` are the picture's own, as in `Picture`.
 #[doc(hidden)]
 pub fn lists_from(h: &SliceHeader, sps: &Sps, id: u32, poc: [i32; 2], refs: &[RefFrame]) -> [Vec<Option<RefPic>>; 2] {
     let blank = |id, frame_num| Frame {
@@ -192,8 +192,8 @@ pub fn lists_from(h: &SliceHeader, sps: &Sps, id: u32, poc: [i32; 2], refs: &[Re
 
 const PARTS: [Structure; 2] = [Structure::Top, Structure::Bottom];
 
-/// expectedPicOrderCnt för bildordning av typ 1 (8-7 till 8-9), där
-/// `abs` är absFrameNum.
+/// expectedPicOrderCnt for picture order count type 1 (8-7 to 8-9), where
+/// `abs` is absFrameNum.
 fn expected_order(sps: &Sps, abs: i64) -> i64 {
     let cycle = &sps.offset_for_ref_frame;
     if cycle.is_empty() || abs <= 0 {
@@ -205,22 +205,22 @@ fn expected_order(sps: &Sps, abs: i64) -> i64 {
     count.wrapping_mul(sum(cycle)).wrapping_add(sum(&cycle[..=within]))
 }
 
-/// `count` bilder i följd från frame_num `first`, när bilden före dem
-/// hade `prev`: den sistas frame_num, och hur många gånger numren gick
-/// runt på vägen (8-6 och 8-11 för varje bild).
+/// `count` pictures in a row from frame_num `first`, when the picture before them
+/// had `prev`: the frame_num of the last one, and how many times the numbers wrapped
+/// on the way (8-6 and 8-11 for each picture).
 fn pass(prev: u32, first: u32, count: u32, max: u32) -> (u32, u32) {
     let last = first + count - 1;
     (last % max, u32::from(prev > first) + u32::from(last >= max))
 }
 
 impl Dpb {
-    /// En ny bild börjar: ordnar bildminnet inför den och räknar ut
-    /// dess bildordning.
+    /// A new picture begins: prepares the decoded picture buffer for it and computes
+    /// its picture order count.
     pub fn begin(&mut self, h: &SliceHeader, sps: &Sps, events: &mut VecDeque<Event>) -> Begun {
         let parity = h.field_pic.then_some(usize::from(h.bottom_field));
         let reference = h.nal_ref_idc != 0;
         let reset = matches!(&h.marking, Marking::Adaptive(ops) if ops.contains(&Mmco::Reset));
-        // Andra fältet i samma bild (complementary field pair)?
+        // Second field of the same picture (complementary field pair)?
         let second = self.open.and_then(|open| {
             let pair = parity == Some(1 - open.parity) && !h.idr && open.reference == reference && !reset;
             self.frames.iter().position(|f| pair && f.id == open.id && f.frame_num == h.frame_num)
@@ -234,7 +234,7 @@ impl Dpb {
         let max = sps.max_frame_num();
         let mut gap = 0;
         if h.idr {
-            // Allt före en IDR-bild ska ut (C.4.4), om den inte säger annat.
+            // Everything before an IDR picture must go out (C.4.4), unless it says otherwise.
             self.frames.iter_mut().for_each(Frame::unmark);
             if matches!(h.marking, Marking::Idr { no_output_of_prior_pics: true, .. }) {
                 self.frames.iter_mut().for_each(|f| f.waiting = false);
@@ -313,15 +313,15 @@ impl Dpb {
         begun
     }
 
-    /// Med `fresh` byggs bildens listor utan det gamla bakom märket.
+    /// With `fresh` the picture's lists are built without the old part behind the marker.
     pub fn view(&mut self, fresh: bool) {
         if let Some(cur) = &mut self.current {
             cur.fresh = fresh;
         }
     }
 
-    /// Bildordning (8.2.1): TopFieldOrderCnt och BottomFieldOrderCnt,
-    /// PicOrderCntMsb och FrameNumOffset.
+    /// Picture order count (8.2.1): TopFieldOrderCnt and BottomFieldOrderCnt,
+    /// PicOrderCntMsb and FrameNumOffset.
     fn order(&self, h: &SliceHeader, sps: &Sps) -> ([i32; 2], i32, i32) {
         let reference = h.nal_ref_idc != 0;
         if sps.pic_order_cnt_type == 0 {
@@ -366,15 +366,15 @@ impl Dpb {
         ([top as i32, bottom as i32], 0, offset)
     }
 
-    /// Lucka i frame_num (8.2.5.2): bilderna som saknas läggs in som
-    /// "non-existing" så att numreringen stämmer med kodarens.
+    /// Gap in frame_num (8.2.5.2): the pictures that are missing are inserted as
+    /// "non-existing" so that the numbering matches the encoder's.
     fn fill_gap(&mut self, prev: u32, frame_num: u32, sps: &Sps, events: &mut VecDeque<Event>) -> u32 {
         let max = sps.max_frame_num();
         let limit = usize::from(sps.max_num_ref_frames).max(1);
         let count = (frame_num + max - prev - 1) % max;
         let mut unused = (prev + 1) % max;
-        // Bara de sista ryms i bildminnet; de före dem hade ändå hunnit
-        // falla ur, och räknas förbi i ett steg.
+        // Only the last ones fit in the decoded picture buffer; those before them would have
+        // fallen out anyway, and are passed over in one step.
         let passed = count.saturating_sub(limit as u32);
         if passed > 0 {
             let (last, turns) = pass(self.prev_frame_num, unused, passed, max);
@@ -389,7 +389,7 @@ impl Dpb {
             self.prev_frame_num = unused;
             self.set_wrap(unused, max);
             self.slide(limit);
-            // Fullt av långa referenser: då får bilden inte plats.
+            // Full of long-term references: then there is no room for the picture.
             if self.frames.iter().filter(|f| f.referenced()).count() < limit {
                 let poc = if sps.pic_order_cnt_type == 0 { [0; 2] } else { self.gap_order(unused, sps) };
                 let id = self.next_id;
@@ -414,7 +414,7 @@ impl Dpb {
         count
     }
 
-    /// Bildordning för en bild som saknas, när den går att räkna ut.
+    /// Picture order count for a missing picture, when it can be computed.
     fn gap_order(&self, frame_num: u32, sps: &Sps) -> [i32; 2] {
         let number = i64::from(self.prev_frame_num_offset) + i64::from(frame_num);
         if sps.pic_order_cnt_type == 2 {
@@ -424,14 +424,14 @@ impl Dpb {
         [expected as i32, expected.wrapping_add(i64::from(sps.offset_for_top_to_bottom_field)) as i32]
     }
 
-    /// FrameNumWrap för alla bilder, sett från en bild med `frame_num` (8-27).
+    /// FrameNumWrap for all pictures, seen from a picture with `frame_num` (8-27).
     fn set_wrap(&mut self, frame_num: u32, max: u32) {
         for frame in &mut self.frames {
             frame.wrap = if frame.frame_num > frame_num { frame.frame_num as i32 - max as i32 } else { frame.frame_num as i32 };
         }
     }
 
-    /// RefPicList0 och RefPicList1 för en skiva i bilden (8.2.4).
+    /// RefPicList0 and RefPicList1 for a slice in the picture (8.2.4).
     pub fn lists(&self, h: &SliceHeader, sps: &Sps) -> [Vec<Option<RefPic>>; 2] {
         let mut lists = [Vec::new(), Vec::new()];
         let Some(cur) = self.current.as_ref().filter(|_| !h.slice_type.intra()) else { return lists };
@@ -451,11 +451,11 @@ impl Dpb {
         lists
     }
 
-    /// Listorna innan strömmen ändrar i dem (8.2.4.2).
+    /// The lists before the stream modifies them (8.2.4.2).
     fn initial(&self, cur: &Current, two: bool, hide_missing: bool) -> [Vec<Entry>; 2] {
         let frames = &self.frames;
         let field = cur.parity.is_some();
-        // När ett fält avkodas räcker det att ett fält i bilden är märkt.
+        // When a field is being decoded it is enough that one field of the picture is marked.
         let marked = |mark: Mark| {
             move |&i: &usize| !(cur.fresh && frames[i].old) && if field { frames[i].any(mark) } else { frames[i].both(mark) }
         };
@@ -467,7 +467,7 @@ impl Dpb {
             let Some(parity) = cur.parity else {
                 return order.iter().map(|&frame| Entry { frame, part: Structure::Frame, long }).collect();
             };
-            // 8.2.4.2.5: vartannat fält av varje sort, det egna slaget först.
+            // 8.2.4.2.5: alternating fields of each kind, the same parity first.
             let pick = |p: usize| {
                 let fields = order.iter().filter(move |&&i| frames[i].fields[p].mark == mark);
                 fields.map(move |&frame| Entry { frame, part: PARTS[p], long })
@@ -512,7 +512,7 @@ impl Dpb {
         lists
     }
 
-    /// Strömmens ändringar i en lista (8.2.4.3).
+    /// The stream's modifications of a list (8.2.4.3).
     fn modify(&self, cur: &Current, list: &mut Vec<Option<Entry>>, ops: &[Modification], max_pic_num: i32) {
         let active = list.len();
         let mut pred = cur.pic_num();
@@ -546,26 +546,26 @@ impl Dpb {
         }
     }
 
-    /// Bilden som `test` pekar ut: i första hand en ny, och med `fresh`
-    /// ingen av de gamla bakom märket.
+    /// The picture that `test` points out: preferably a new one, and with `fresh`
+    /// none of the old ones behind the marker.
     fn find(&self, fresh: bool, test: impl Fn(&Frame) -> bool) -> Option<usize> {
         let of = |old: bool| self.frames.iter().position(|f| f.old == old && test(f));
         of(false).or_else(|| of(true).filter(|_| !fresh))
     }
 
-    /// Den korta referens som har bildnumret PicNum.
+    /// The short-term reference that has picture number PicNum.
     fn short(&self, cur: &Current, pic_num: i32, fresh: bool) -> Option<Entry> {
         let Some(parity) = cur.parity else {
             let frame = self.find(fresh, |f| f.both(Mark::Short) && f.wrap == pic_num)?;
             return Some(Entry { frame, part: Structure::Frame, long: false });
         };
-        // Udda nummer är fält av samma slag som det som avkodas.
+        // Odd numbers are fields of the same parity as the one being decoded.
         let p = if pic_num.rem_euclid(2) == 1 { parity } else { 1 - parity };
         let frame = self.find(fresh, |f| f.fields[p].mark == Mark::Short && f.wrap == pic_num.div_euclid(2))?;
         Some(Entry { frame, part: PARTS[p], long: false })
     }
 
-    /// Den långa referens som har numret LongTermPicNum.
+    /// The long-term reference that has number LongTermPicNum.
     fn long(&self, cur: &Current, number: u32, fresh: bool) -> Option<Entry> {
         let Some(parity) = cur.parity else {
             let frame = self.find(fresh, |f| f.both(Mark::Long) && f.long_idx == number)?;
@@ -576,8 +576,8 @@ impl Dpb {
         Some(Entry { frame, part: PARTS[p], long: true })
     }
 
-    /// Bilden är färdig: märk om referenserna, lägg den i minnet och
-    /// släpp ut det som står på tur att visas.
+    /// The picture is finished: re-mark the references, put it in memory and
+    /// release what is next in turn to be shown.
     pub fn end(&mut self, h: &SliceHeader, sps: &Sps, trust: Trust, cover: u32, mut shown: Shown, events: &mut VecDeque<Event>) {
         let Some(cur) = self.current.take() else { return };
         let me = cur.index;
@@ -588,8 +588,8 @@ impl Dpb {
             self.mark(&cur, h, usize::from(sps.max_num_ref_frames).max(1));
         }
         if cur.reset {
-            // Allt före bilden visas först, och sedan räknas både dess
-            // bildordning och dess frame_num om från noll (8.2.1, 7.4.3).
+            // Everything before the picture is shown first, and then both its
+            // picture order count and its frame_num are recounted from zero (8.2.1, 7.4.3).
             self.bump_all(Some(me), events);
             let frame = &mut self.frames[me];
             let first = cur.order();
@@ -623,7 +623,7 @@ impl Dpb {
             }
         }
         match cur.parity {
-            // Första fältet: vänta med att visa tills det andra har kommit.
+            // The first field: wait with showing until the second has come.
             Some(parity) if !cur.second => {
                 self.open = Some(Open { id: frame.id, parity, reference: cur.reference });
                 self.sweep(events);
@@ -632,7 +632,7 @@ impl Dpb {
         }
     }
 
-    /// Märkning av referenser när bilden är avkodad (8.2.5).
+    /// Marking of references when the picture is decoded (8.2.5).
     fn mark(&mut self, cur: &Current, h: &SliceHeader, limit: usize) {
         let me = cur.index;
         let mut mine = Mark::Short;
@@ -646,7 +646,7 @@ impl Dpb {
                 }
             }
             Marking::SlidingWindow => {
-                // Andra fältet i ett par följer bara med det första.
+                // The second field of a pair simply follows the first.
                 let paired = cur.second && cur.parity.is_some_and(|p| self.frames[me].fields[1 - p].mark == Mark::Short);
                 if !paired {
                     self.slide(limit);
@@ -666,12 +666,12 @@ impl Dpb {
         self.enforce(limit, me);
     }
 
-    /// Glidande fönster (8.2.5.3): den äldsta korta referensen faller bort.
-    /// Bakom ett märke faller det gamla först, och det nya hålls som om
-    /// minnet hade varit tomt vid märket.
+    /// Sliding window (8.2.5.3): the oldest short-term reference drops out.
+    /// Behind a marker the old part drops first, and the new part is kept as if
+    /// memory had been empty at the marker.
     fn slide(&mut self, limit: usize) {
         loop {
-            // En bild med ett kort och ett långt fält räknas två gånger.
+            // A picture with one short-term and one long-term field is counted twice.
             let count = |old: bool| {
                 let of = |mark: Mark| self.frames.iter().filter(|f| f.old == old && f.any(mark)).count();
                 of(Mark::Short) + of(Mark::Long)
@@ -682,8 +682,8 @@ impl Dpb {
                 short.min_by_key(|(_, f)| f.wrap).map(|(i, _)| i)
             };
             let victim = if old > 0 && old + new >= limit {
-                // Kodaren tar den äldsta korta av alla. Är det ingen av de
-                // gamla går vi en annan väg än den.
+                // The encoder takes the oldest short-term one of all. If that is none of the
+                // old ones, we take a different path from the encoder.
                 let same = oldest(true).filter(|&o| oldest(false).is_none_or(|n| self.frames[o].wrap <= self.frames[n].wrap));
                 if same.is_none() {
                     self.uneven = true;
@@ -699,8 +699,8 @@ impl Dpb {
         }
     }
 
-    /// En memory_management_control_operation (8.2.5.4). Sant om den
-    /// gjorde bilden själv till en lång referens.
+    /// A memory_management_control_operation (8.2.5.4). True if it
+    /// made the picture itself a long-term reference.
     fn control(&mut self, cur: &Current, op: Mmco) -> bool {
         let me = cur.index;
         let pic_num = |difference: u32| cur.pic_num() - (difference as i32 + 1);
@@ -753,7 +753,7 @@ impl Dpb {
         }
     }
 
-    /// Gör LongTermFrameIdx `idx` ledigt för bilden på plats `keep`.
+    /// Frees LongTermFrameIdx `idx` for the picture at position `keep`.
     fn take_long_idx(&mut self, idx: u32, keep: usize) {
         for (i, frame) in self.frames.iter_mut().enumerate() {
             if frame.any(Mark::Long) && (frame.long_idx == idx) != (i == keep) {
@@ -762,8 +762,8 @@ impl Dpb {
         }
     }
 
-    /// Håller antalet referenser inom strömmens egen gräns, även när
-    /// strömmen själv inte gör det.
+    /// Keeps the number of references within the stream's own limit, even when
+    /// the stream itself does not.
     fn enforce(&mut self, limit: usize, me: usize) {
         while self.frames.iter().filter(|f| f.referenced()).count() > limit {
             let others = || self.frames.iter().enumerate().filter(|&(i, _)| i != me);
@@ -777,15 +777,15 @@ impl Dpb {
         }
     }
 
-    /// Ett första fält som aldrig fick sitt andra visas ensamt.
+    /// A first field that never got its second is shown alone.
     fn close(&mut self, events: &mut VecDeque<Event>) {
         if self.open.take().is_some() {
             self.output(events);
         }
     }
 
-    /// Visar bilder så länge fler väntar än vad som kan behöva byta
-    /// plats, eller bildminnet är fullt (C.4.5.3).
+    /// Shows pictures as long as more are waiting than may need to be
+    /// reordered, or the decoded picture buffer is full (C.4.5.3).
     fn output(&mut self, events: &mut VecDeque<Event>) {
         loop {
             let waiting = self.frames.iter().filter(|f| f.waiting).count();
@@ -798,20 +798,20 @@ impl Dpb {
         self.sweep(events);
     }
 
-    /// Visar den väntande bild som står först i tur. Falskt om ingen väntar.
+    /// Shows the waiting picture that is first in turn. False if none is waiting.
     fn bump(&mut self, except: Option<usize>, events: &mut VecDeque<Event>) -> bool {
         let first = |old: bool| {
             let waiting = self.frames.iter().enumerate().filter(|(i, f)| f.waiting && Some(*i) != except && (f.old || !old));
             waiting.min_by_key(|(_, f)| f.poc()).map(|(i, _)| i)
         };
         let Some(mut next) = first(false) else { return false };
-        // Det gamla bakom märket visas före det som startpunkten lovar.
+        // The old part behind the marker is shown before what the starting point promises.
         if !self.frames[next].old && self.frames[next].fields.iter().any(|f| f.cover != 0) {
             next = first(true).unwrap_or(next);
         }
-        // Efter en förlust kan bildordningen ha börjat om på ett annat
-        // ställe. Då gäller tiden: det som avkodades före förlusten och
-        // är äldre visas först.
+        // After a loss the picture order count may have started over somewhere
+        // else. Then the time applies: what was decoded before the loss and
+        // is older is shown first.
         let time = |frame: &Frame| frame.shown.as_ref().and_then(|shown| shown.pts);
         let than = &self.frames[next];
         let earlier = |f: &Frame| f.epoch < than.epoch && time(f).zip(time(than)).is_some_and(|(a, b)| a < b);
@@ -827,7 +827,7 @@ impl Dpb {
         while self.bump(except, events) {}
     }
 
-    /// Släpper bilder som varken ska visas eller är referenser.
+    /// Releases pictures that are neither to be shown nor references.
     fn sweep(&mut self, events: &mut VecDeque<Event>) {
         let open = self.open.map(|open| open.id);
         self.frames.retain(|frame| {
@@ -839,8 +839,8 @@ impl Dpb {
         });
     }
 
-    /// Visar allt som väntar, släpper alla ytor och börjar om från
-    /// tomt minne.
+    /// Shows everything that is waiting, releases all surfaces and starts over from
+    /// empty memory.
     pub fn reset(&mut self, events: &mut VecDeque<Event>) {
         self.abort();
         self.open = None;
@@ -850,8 +850,8 @@ impl Dpb {
         *self = Dpb { next_id: self.next_id, overflows: self.overflows, ..Dpb::default() };
     }
 
-    /// Sätter ett märke: allt som ligger i minnet nu, utom bilden som
-    /// avkodas, är gammalt.
+    /// Sets a marker: everything in memory now, except the picture
+    /// being decoded, is old.
     pub fn fence(&mut self) {
         let me = self.current.as_ref().map(|cur| cur.index);
         for (i, frame) in self.frames.iter_mut().enumerate() {
@@ -860,13 +860,13 @@ impl Dpb {
         self.uneven = false;
     }
 
-    /// Tar bort märket: inget i minnet är äldre än något annat.
+    /// Removes the marker: nothing in memory is older than anything else.
     pub fn unfence(&mut self) {
         self.frames.iter_mut().for_each(|f| f.old = false);
     }
 
-    /// Något har gått förlorat före bilden som avkodas nu, eller före
-    /// nästa om ingen är påbörjad.
+    /// Something has been lost before the picture being decoded now, or before
+    /// the next one if none is started.
     pub fn tear(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         if let Some(cur) = &self.current {
@@ -875,14 +875,14 @@ impl Dpb {
         self.unfence();
     }
 
-    /// Falskt när det gamla bakom märket inte längre är det kodaren hade
-    /// kvar: då stämmer inte listorna för bilder som hämtar ur det.
+    /// False when the old part behind the marker is no longer what the encoder still
+    /// had: the lists are then wrong for pictures that fetch from it.
     pub fn even(&self) -> bool {
         !self.uneven
     }
 
-    /// Visar det gamla som väntar och glömmer det. Sedan är minnet som
-    /// om avkodningen hade börjat vid märket.
+    /// Shows the old pictures that are waiting and forgets them. Memory is then as
+    /// if decoding had started at the marker.
     pub fn drop_old(&mut self, events: &mut VecDeque<Event>) {
         self.abort();
         while let Some(frame) = self.frames.iter_mut().filter(|f| f.old && f.waiting).min_by_key(|f| f.poc()) {
@@ -896,7 +896,7 @@ impl Dpb {
         self.sweep(events);
     }
 
-    /// Ångrar `begin` för en bild som inte ska avkodas.
+    /// Undoes `begin` for a picture that is not to be decoded.
     pub fn abort(&mut self) {
         if let Some(cur) = self.current.take().filter(|cur| !cur.second) {
             self.frames.remove(cur.index);
@@ -910,7 +910,7 @@ mod tests {
 
     #[test]
     fn manga_bilder_i_ett_steg() {
-        // Samma svar som att ta bilderna en och en.
+        // Same answer as taking the pictures one by one.
         let max = 16;
         for prev in 0..40 {
             for first in 0..max {

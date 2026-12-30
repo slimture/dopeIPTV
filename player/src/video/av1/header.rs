@@ -1,8 +1,8 @@
-//! AV1: sekvenshuvud, bildhuvud, metadata och referensplatsernas
-//! huvudtillstånd (avsnitt 5.5, 5.8, 5.9, 7.8, 7.20 och 7.21 i standarden).
+//! AV1: sequence header, frame header, metadata and the header state of the
+//! reference slots (sections 5.5, 5.8, 5.9, 7.8, 7.20 and 7.21 of the standard).
 //!
-//! Fälten heter som i standarden, med små bokstäver. Det standarden lämnar
-//! orört när något inte läses är nollställt här, om inget annat står vid fältet.
+//! The fields are named as in the standard, in lowercase. What the standard leaves
+//! untouched when something is not read is zeroed here, unless the field says otherwise.
 
 use std::sync::Arc;
 
@@ -11,19 +11,19 @@ use super::obu::{BitReader, Error};
 use super::tables::{REF_FRAME_LIST, REMAP_LR_TYPE, SEGMENTATION_FEATURE_BITS, SEGMENTATION_FEATURE_MAX, SEGMENTATION_FEATURE_SIGNED};
 use super::types::FilmGrainParams;
 
-/// Största bild som tas emot (UpscaledWidth x FrameHeight).
+/// The largest picture accepted (UpscaledWidth x FrameHeight).
 pub const MAX_WIDTH: usize = 16384;
 pub const MAX_HEIGHT: usize = 8704;
 
-/// SCALABILITY_SS ur tabellen i 6.7.5.
+/// SCALABILITY_SS from the table in 6.7.5.
 const SCALABILITY_SS: u32 = 14;
 
-/// Högst så här många operating points (operating_points_cnt_minus_1 är fem bitar).
+/// At most this many operating points (operating_points_cnt_minus_1 is five bits).
 pub const MAX_OPERATING_POINTS: usize = 32;
 
 const LAST: usize = LAST_FRAME as usize;
 
-/// 5.5: sequence_header_obu() med color_config(), timing_info() och
+/// 5.5: sequence_header_obu() with color_config(), timing_info() and
 /// decoder_model_info().
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SequenceHeader {
@@ -31,9 +31,9 @@ pub struct SequenceHeader {
     pub still_picture: bool,
     pub reduced_still_picture_header: bool,
     pub timing_info_present_flag: bool,
-    /// Kan vara 0 i en trasig ström: kravet på större än 0 prövas inte.
+    /// Can be 0 in a broken stream: the requirement of greater than 0 is not checked.
     pub num_units_in_display_tick: u32,
-    /// Kan vara 0 i en trasig ström.
+    /// Can be 0 in a broken stream.
     pub time_scale: u32,
     pub equal_picture_interval: bool,
     pub num_ticks_per_picture_minus_1: u32,
@@ -52,11 +52,11 @@ pub struct SequenceHeader {
     pub encoder_buffer_delay: [u32; MAX_OPERATING_POINTS],
     pub low_delay_mode_flag: [bool; MAX_OPERATING_POINTS],
     pub initial_display_delay_present_for_this_op: [bool; MAX_OPERATING_POINTS],
-    /// BUFFER_POOL_MAX_SIZE - 1 där värdet inte sänds.
+    /// BUFFER_POOL_MAX_SIZE - 1 where the value is not sent.
     pub initial_display_delay_minus_1: [u8; MAX_OPERATING_POINTS],
-    /// operatingPoint: den valda driftpunkten.
+    /// operatingPoint: the chosen operating point.
     pub operating_point: usize,
-    /// OperatingPointIdc: operating_point_idc för den valda punkten.
+    /// OperatingPointIdc: operating_point_idc for the chosen point.
     pub operating_point_idc_selected: u16,
     pub frame_width_bits_minus_1: u8,
     pub frame_height_bits_minus_1: u8,
@@ -76,10 +76,10 @@ pub struct SequenceHeader {
     pub enable_jnt_comp: bool,
     pub enable_ref_frame_mvs: bool,
     pub seq_choose_screen_content_tools: bool,
-    /// 0, 1 eller SELECT_SCREEN_CONTENT_TOOLS.
+    /// 0, 1 or SELECT_SCREEN_CONTENT_TOOLS.
     pub seq_force_screen_content_tools: u8,
     pub seq_choose_integer_mv: bool,
-    /// 0, 1 eller SELECT_INTEGER_MV.
+    /// 0, 1 or SELECT_INTEGER_MV.
     pub seq_force_integer_mv: u8,
     pub order_hint_bits_minus_1: u8,
     /// OrderHintBits
@@ -89,16 +89,16 @@ pub struct SequenceHeader {
     pub enable_restoration: bool,
     pub high_bitdepth: bool,
     pub twelve_bit: bool,
-    /// BitDepth: 8, 10 eller 12.
+    /// BitDepth: 8, 10 or 12.
     pub bit_depth: u8,
     pub mono_chrome: bool,
-    /// NumPlanes: 1 eller 3.
+    /// NumPlanes: 1 or 3.
     pub num_planes: usize,
     pub color_description_present_flag: bool,
     pub color_primaries: u8,
     pub transfer_characteristics: u8,
     pub matrix_coefficients: u8,
-    /// Sant för hela omfånget (full swing).
+    /// True for the full range (full swing).
     pub color_range: bool,
     pub subsampling_x: u8,
     pub subsampling_y: u8,
@@ -108,7 +108,7 @@ pub struct SequenceHeader {
 }
 
 impl SequenceHeader {
-    /// Bilder per sekund som bråk, när strömmen säger det.
+    /// Pictures per second as a fraction, when the stream says so.
     pub fn rate(&self) -> Option<(u32, u32)> {
         let per_picture = u64::from(self.num_units_in_display_tick) * (u64::from(self.num_ticks_per_picture_minus_1) + 1);
         (self.timing_info_present_flag && self.equal_picture_interval && self.time_scale > 0 && per_picture > 0)
@@ -198,8 +198,8 @@ impl SequenceHeader {
         (diff & (m - 1)) - (diff & m)
     }
 
-    /// 7.5: sant när huvudena är lika i allt utom operating_parameters_info,
-    /// alltså hör till samma coded video sequence.
+    /// 7.5: true when the headers are equal in everything except operating_parameters_info,
+    /// that is, belong to the same coded video sequence.
     pub fn same_sequence(&self, other: &SequenceHeader) -> bool {
         let strip = |seq: &SequenceHeader| {
             let mut seq = seq.clone();
@@ -212,18 +212,18 @@ impl SequenceHeader {
     }
 }
 
-/// 5.5.1: sequence_header_obu(). Avslutande bitar läser anroparen.
+/// 5.5.1: sequence_header_obu(). The caller reads the trailing bits.
 pub(super) fn sequence_header_obu(r: &mut BitReader<'_>) -> Result<SequenceHeader, Error> {
     let mut s = SequenceHeader::blank();
     s.seq_profile = r.f(3)? as u8;
-    // Krav i 6.4.1. Utan det är bitdjupet odefinierat.
+    // Requirement in 6.4.1. Without it the bit depth is undefined.
     if s.seq_profile > 2 {
         return Err(Error::Invalid("seq_profile"));
     }
     s.still_picture = r.flag()?;
     s.reduced_still_picture_header = r.flag()?;
     if s.reduced_still_picture_header {
-        // Krav i 6.4.1.
+        // Requirement in 6.4.1.
         if !s.still_picture {
             return Err(Error::Invalid("reduced_still_picture_header"));
         }
@@ -273,7 +273,7 @@ pub(super) fn sequence_header_obu(r: &mut BitReader<'_>) -> Result<SequenceHeade
             }
         }
     }
-    // choose_operating_point(): alltid den första.
+    // choose_operating_point(): always the first one.
     s.operating_point = 0;
     s.operating_point_idc_selected = s.operating_point_idc[s.operating_point];
     s.frame_width_bits_minus_1 = r.f(4)? as u8;
@@ -286,7 +286,7 @@ pub(super) fn sequence_header_obu(r: &mut BitReader<'_>) -> Result<SequenceHeade
     if s.frame_id_numbers_present_flag {
         s.delta_frame_id_length_minus_2 = r.f(4)? as u8;
         s.additional_frame_id_length_minus_1 = r.f(3)? as u8;
-        // Krav i 6.8.2: idLen <= 16.
+        // Requirement in 6.8.2: idLen <= 16.
         if s.additional_frame_id_length_minus_1 + s.delta_frame_id_length_minus_2 + 3 > 16 {
             return Err(Error::Invalid("idLen"));
         }
@@ -389,19 +389,19 @@ fn color_config(r: &mut BitReader<'_>, s: &mut SequenceHeader) -> Result<(), Err
         }
         s.separate_uv_delta_q = r.flag()?;
     }
-    // 6.4.2 tillåter MC_IDENTITY bara när färgplanen är lika stora som ljusplanet.
-    // Bilden går att avkoda ändå, så märkningen räknas som osagd i stället.
+    // 6.4.2 allows MC_IDENTITY only when the chroma planes are as large as the luma plane.
+    // The picture can be decoded anyway, so the marking counts as not stated instead.
     if s.matrix_coefficients == MC_IDENTITY && (s.subsampling_x != 0 || s.subsampling_y != 0) {
         s.matrix_coefficients = MC_UNSPECIFIED;
     }
     Ok(())
 }
 
-/// Huvudtillståndet i en referensplats: det 7.20 sparar som inte är
-/// bildpunkter, CDF:er, rörelsevektorer eller segmentkartor.
+/// The header state in a reference slot: what 7.20 saves that is not
+/// pixels, CDFs, motion vectors or segment maps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefSlot {
-    /// RefValid. När den är falsk gäller inget av det andra.
+    /// RefValid. When it is false nothing of the rest applies.
     pub ref_valid: bool,
     pub ref_frame_id: u32,
     pub ref_upscaled_width: usize,
@@ -416,25 +416,25 @@ pub struct RefSlot {
     pub ref_subsampling_y: u8,
     pub ref_bit_depth: u8,
     pub ref_order_hint: i32,
-    /// SavedOrderHints[ plats ][ ref ], med ref från LAST_FRAME till ALTREF_FRAME.
+    /// SavedOrderHints[ slot ][ ref ], with ref from LAST_FRAME to ALTREF_FRAME.
     pub saved_order_hints: [i32; NUM_REF_FRAMES],
     /// SavedGmParams
     pub saved_gm_params: [[i32; 6]; NUM_REF_FRAMES],
-    /// Det save_loop_filter_params sparar.
+    /// What save_loop_filter_params saves.
     pub loop_filter_ref_deltas: [i32; TOTAL_REFS_PER_FRAME],
     pub loop_filter_mode_deltas: [i32; 2],
-    /// Det save_segmentation_params sparar.
+    /// What save_segmentation_params saves.
     pub feature_enabled: [[bool; SEG_LVL_MAX]; MAX_SEGMENTS],
     pub feature_data: [[i32; SEG_LVL_MAX]; MAX_SEGMENTS],
-    /// Det save_grain_params sparar.
+    /// What save_grain_params saves.
     pub film_grain_params: FilmGrainParams,
-    /// Bildens showable_frame, och falsk när en key frame har visats med
-    /// show_existing_frame (den får visas så högst en gång).
+    /// The picture's showable_frame, and false when a key frame has been shown with
+    /// show_existing_frame (it may be shown that way at most once).
     pub showable_frame: bool,
-    /// Bildens mono_chrome. Inte i standarden: behövs för att känna igen en
-    /// referens utan färgplan.
+    /// The picture's mono_chrome. Not in the standard: needed to recognize a
+    /// reference without chroma planes.
     pub mono_chrome: bool,
-    /// Bildens seq_profile. Inte i standarden.
+    /// The picture's seq_profile. Not in the standard.
     pub seq_profile: u8,
 }
 
@@ -469,16 +469,16 @@ impl RefSlot {
     }
 }
 
-/// Det som lever kvar mellan bildhuvuden.
+/// What persists between frame headers.
 #[derive(Clone, Debug)]
 pub(super) struct State {
     pub refs: [Arc<RefSlot>; NUM_REF_FRAMES],
-    /// OrderHints: standarden skriver bara över dem i inter-bilder, så de
-    /// gamla värdena följer med in i andra bilders SavedOrderHints.
+    /// OrderHints: the standard overwrites them only in inter pictures, so the
+    /// old values follow into the SavedOrderHints of other pictures.
     order_hints: [i32; NUM_REF_FRAMES],
-    /// current_frame_id från förra huvudet (PrevFrameID).
+    /// current_frame_id from the previous header (PrevFrameID).
     current_frame_id: u32,
-    /// Läses inte i bilder utan loop filter och behåller då sitt värde.
+    /// Not read in pictures without loop filter, and then keeps its value.
     loop_filter_delta_enabled: bool,
 }
 
@@ -489,7 +489,7 @@ impl State {
     }
 }
 
-/// Platserna i `mask` har inte längre det strömmen räknar med.
+/// The slots in `mask` no longer have what the stream counts on.
 pub(super) fn invalidate(st: &mut State, mask: u8) {
     for i in 0..NUM_REF_FRAMES {
         if (mask >> i) & 1 != 0 && st.refs[i].ref_valid {
@@ -498,36 +498,36 @@ pub(super) fn invalidate(st: &mut State, mask: u8) {
     }
 }
 
-/// 5.9: uncompressed_header() med allt den läser och räknar fram.
+/// 5.9: uncompressed_header() with everything it reads and computes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
-    /// Sekvenshuvudet som gällde när bildhuvudet lästes.
+    /// The sequence header that applied when the frame header was read.
     pub seq: Arc<SequenceHeader>,
-    /// Referensplatserna när huvudet var läst: efter det huvudet självt gör
-    /// med RefValid och RefOrderHint, före bildens egen uppdatering (7.20).
+    /// The reference slots when the header had been read: after what the header itself does
+    /// with RefValid and RefOrderHint, before the picture's own update (7.20).
     pub refs: [Arc<RefSlot>; NUM_REF_FRAMES],
-    /// Ur OBU-huvudets förlängning, 0 utan den.
+    /// From the extension of the OBU header, 0 without it.
     pub temporal_id: u8,
     pub spatial_id: u8,
 
-    /// När den är satt gäller bara frame_to_show_map_idx, display_frame_id,
-    /// frame_presentation_time, refresh_frame_flags och film_grain_params
-    /// som lästa. frame_type, storlekar, order_hint, order_hints, gm_params,
-    /// loop filter-deltan och segmentvärden är då kopior ur platsen som visas
-    /// (det 7.21 laddar), och bitdjup med mera står i
+    /// When it is set only frame_to_show_map_idx, display_frame_id,
+    /// frame_presentation_time, refresh_frame_flags and film_grain_params
+    /// count as read. frame_type, sizes, order_hint, order_hints, gm_params,
+    /// loop filter deltas and segment values are then copies from the slot being shown
+    /// (what 7.21 loads), and bit depth and more are in
     /// `refs[frame_to_show_map_idx]`.
     pub show_existing_frame: bool,
     pub frame_to_show_map_idx: usize,
-    /// temporal_point_info(), 0 när den inte sänds.
+    /// temporal_point_info(), 0 when it is not sent.
     pub frame_presentation_time: u32,
     pub display_frame_id: u32,
     pub frame_type: u8,
     /// FrameIsIntra
     pub frame_is_intra: bool,
-    /// Sann också för show_existing_frame: bilden ska visas.
+    /// True also for show_existing_frame: the picture is to be shown.
     pub show_frame: bool,
     pub showable_frame: bool,
-    /// Sann med reduced_still_picture_header, där standarden inte sätter den.
+    /// True with reduced_still_picture_header, where the standard does not set it.
     pub error_resilient_mode: bool,
     pub disable_cdf_update: bool,
     pub allow_screen_content_tools: bool,
@@ -536,7 +536,7 @@ pub struct FrameHeader {
     pub frame_size_override_flag: bool,
     /// OrderHint
     pub order_hint: i32,
-    /// PRIMARY_REF_NONE eller ett index i ref_frame_idx.
+    /// PRIMARY_REF_NONE or an index into ref_frame_idx.
     pub primary_ref_frame: usize,
     pub buffer_removal_time_present_flag: bool,
     pub buffer_removal_time: [u32; MAX_OPERATING_POINTS],
@@ -544,27 +544,27 @@ pub struct FrameHeader {
     pub use_ref_frame_mvs: bool,
     pub allow_intrabc: bool,
     pub refresh_frame_flags: u8,
-    /// Som lästa. Nollor när de inte sänds.
+    /// As read. Zeros when they are not sent.
     pub ref_order_hint: [i32; NUM_REF_FRAMES],
     pub frame_refs_short_signaling: bool,
     pub last_frame_idx: usize,
     pub gold_frame_idx: usize,
-    /// ref_frame_idx[ i ] hör till referensen LAST_FRAME + i. Varje plats som
-    /// pekas ut är giltig och har bildens format.
+    /// ref_frame_idx[ i ] belongs to the reference LAST_FRAME + i. Every slot
+    /// pointed to is valid and has the picture's format.
     pub ref_frame_idx: [usize; REFS_PER_FRAME],
     pub delta_frame_id_minus_1: [u32; REFS_PER_FRAME],
     /// expectedFrameId
     pub expected_frame_id: [u32; REFS_PER_FRAME],
-    /// found_ref[ i ] ur frame_size_with_refs(): storleken togs från referens i.
+    /// found_ref[ i ] from frame_size_with_refs(): the size was taken from reference i.
     pub found_ref: [bool; REFS_PER_FRAME],
 
     pub frame_width_minus_1: u32,
     pub frame_height_minus_1: u32,
-    /// FrameWidth: bredden som kodas, efter superres.
+    /// FrameWidth: the width that is coded, after superres.
     pub frame_width: usize,
     /// FrameHeight
     pub frame_height: usize,
-    /// UpscaledWidth: bredden som visas och sparas.
+    /// UpscaledWidth: the width that is shown and saved.
     pub upscaled_width: usize,
     pub use_superres: bool,
     pub coded_denom: u8,
@@ -584,8 +584,8 @@ pub struct FrameHeader {
     pub is_filter_switchable: bool,
     pub interpolation_filter: u8,
     pub is_motion_mode_switchable: bool,
-    /// OrderHints[ ref ]. I bilder utan inter är det värdena från en tidigare
-    /// bild, som i standarden.
+    /// OrderHints[ ref ]. In pictures without inter it is the values from an earlier
+    /// picture, as in the standard.
     pub order_hints: [i32; NUM_REF_FRAMES],
     /// RefFrameSignBias[ ref ]
     pub ref_frame_sign_bias: [bool; NUM_REF_FRAMES],
@@ -596,9 +596,9 @@ pub struct FrameHeader {
     pub tile_cols_log2: usize,
     /// TileRowsLog2
     pub tile_rows_log2: usize,
-    /// TileCols, högst MAX_TILE_COLS.
+    /// TileCols, at most MAX_TILE_COLS.
     pub tile_cols: usize,
-    /// TileRows, högst MAX_TILE_ROWS.
+    /// TileRows, at most MAX_TILE_ROWS.
     pub tile_rows: usize,
     /// MiColStarts[ 0..=tile_cols ]
     pub mi_col_starts: [usize; MAX_TILE_COLS + 1],
@@ -606,7 +606,7 @@ pub struct FrameHeader {
     pub mi_row_starts: [usize; MAX_TILE_ROWS + 1],
     pub context_update_tile_id: usize,
     pub tile_size_bytes_minus_1: u8,
-    /// TileSizeBytes. 0 när bilden bara har en ruta.
+    /// TileSizeBytes. 0 when the picture has only one tile.
     pub tile_size_bytes: usize,
 
     pub base_q_idx: i32,
@@ -630,9 +630,9 @@ pub struct FrameHeader {
     pub segmentation_update_map: bool,
     pub segmentation_temporal_update: bool,
     pub segmentation_update_data: bool,
-    /// FeatureEnabled[ segment ][ sort ]
+    /// FeatureEnabled[ segment ][ feature ]
     pub feature_enabled: [[bool; SEG_LVL_MAX]; MAX_SEGMENTS],
-    /// FeatureData[ segment ][ sort ], klippt.
+    /// FeatureData[ segment ][ feature ], clipped.
     pub feature_data: [[i32; SEG_LVL_MAX]; MAX_SEGMENTS],
     /// SegIdPreSkip
     pub seg_id_pre_skip: bool,
@@ -651,13 +651,13 @@ pub struct FrameHeader {
     pub all_lossless: bool,
     /// LosslessArray[ segment ]
     pub lossless_array: [bool; MAX_SEGMENTS],
-    /// SegQMLevel[ plan ][ segment ]. 15 (ingen matris) utan using_qmatrix.
+    /// SegQMLevel[ plane ][ segment ]. 15 (no matrix) without using_qmatrix.
     pub seg_qm_level: [[u8; MAX_SEGMENTS]; 3],
 
-    /// [ 2 ] och [ 3 ] är 0 när de inte sänds.
+    /// [ 2 ] and [ 3 ] are 0 when they are not sent.
     pub loop_filter_level: [i32; 4],
     pub loop_filter_sharpness: i32,
-    /// Behåller förra bildens värde när loop filter är avstängt.
+    /// Keeps the previous picture's value when the loop filter is off.
     pub loop_filter_delta_enabled: bool,
     pub loop_filter_delta_update: bool,
     pub loop_filter_ref_deltas: [i32; TOTAL_REFS_PER_FRAME],
@@ -668,24 +668,24 @@ pub struct FrameHeader {
     pub cdef_damping: i32,
     pub cdef_bits: u8,
     pub cdef_y_pri_strength: [i32; 8],
-    /// Efter att 3 har blivit 4.
+    /// After 3 has become 4.
     pub cdef_y_sec_strength: [i32; 8],
     pub cdef_uv_pri_strength: [i32; 8],
     pub cdef_uv_sec_strength: [i32; 8],
 
-    /// Som lästa, per plan.
+    /// As read, per plane.
     pub lr_type: [u8; 3],
-    /// FrameRestorationType[ plan ]
+    /// FrameRestorationType[ plane ]
     pub frame_restoration_type: [u8; 3],
     /// UsesLr
     pub uses_lr: bool,
     /// usesChromaLr
     pub uses_chroma_lr: bool,
-    /// Slutvärdet: 0, 1 eller 2.
+    /// The final value: 0, 1 or 2.
     pub lr_unit_shift: u8,
     pub lr_unit_extra_shift: bool,
     pub lr_uv_shift: u8,
-    /// LoopRestorationSize[ plan ]. RESTORATION_TILESIZE_MAX utan loop restoration.
+    /// LoopRestorationSize[ plane ]. RESTORATION_TILESIZE_MAX without loop restoration.
     pub loop_restoration_size: [usize; 3],
 
     pub tx_mode_select: bool,
@@ -695,7 +695,7 @@ pub struct FrameHeader {
     /// skipModeAllowed
     pub skip_mode_allowed: bool,
     pub skip_mode_present: bool,
-    /// SkipModeFrame. NONE när skip mode inte är tillåtet.
+    /// SkipModeFrame. NONE when skip mode is not allowed.
     pub skip_mode_frame: [i8; 2],
     pub allow_warped_motion: bool,
     pub reduced_tx_set: bool,
@@ -707,25 +707,25 @@ pub struct FrameHeader {
     /// PrevGmParams[ ref ][ i ]
     pub prev_gm_params: [[i32; 6]; NUM_REF_FRAMES],
 
-    /// Det som gäller för bilden efter load_grain_params: apply_grain säger om
-    /// korn ska läggas på, grain_seed är bildens eget. Nollställt när korn
-    /// inte används.
+    /// What applies to the picture after load_grain_params: apply_grain says whether
+    /// grain is to be applied, grain_seed is the picture's own. Zeroed when grain
+    /// is not used.
     pub film_grain_params: FilmGrainParams,
-    /// Satt när update_grain lästes som 0 och värdena kom från en plats.
+    /// Set when update_grain was read as 0 and the values came from a slot.
     pub film_grain_params_ref_idx: Option<u8>,
 }
 
-/// Enhetsmatrisen som global motion börjar från.
+/// The identity matrix that global motion starts from.
 const DEFAULT_GM_PARAMS: [[i32; 6]; NUM_REF_FRAMES] = {
     let one = 1 << WARPEDMODEL_PREC_BITS;
     [[0, 0, one, 0, 0, one]; NUM_REF_FRAMES]
 };
 
-/// loop_filter_ref_deltas och loop_filter_mode_deltas ur setup_past_independence.
+/// loop_filter_ref_deltas and loop_filter_mode_deltas from setup_past_independence.
 const DEFAULT_REF_DELTAS: [i32; TOTAL_REFS_PER_FRAME] = [1, 0, 0, 0, -1, 0, -1, -1];
 
 impl FrameHeader {
-    /// Går rörelsen för hela bilden att göra med två skjuvningar (warpValid)?
+    /// Can the motion of the whole picture be done with two shears (warpValid)?
     pub fn warp_valid(&self, reference: usize) -> bool {
         super::warp::setup_shear(&self.gm_params[reference]).valid
     }
@@ -872,8 +872,8 @@ impl FrameHeader {
         self.segmentation_enabled && self.feature_enabled[idx % MAX_SEGMENTS][feature % SEG_LVL_MAX]
     }
 
-    /// 7.12.2: get_qindex( ignoreDeltaQ, segmentId ). `current_q_index` är
-    /// CurrentQIndex och används bara när ignore_delta_q är falsk.
+    /// 7.12.2: get_qindex( ignoreDeltaQ, segmentId ). `current_q_index` is
+    /// CurrentQIndex and is used only when ignore_delta_q is false.
     pub fn get_qindex(&self, ignore_delta_q: bool, segment_id: usize, current_q_index: i32) -> i32 {
         if self.seg_feature_active_idx(segment_id, SEG_LVL_ALT_Q) {
             let data = self.feature_data[segment_id % MAX_SEGMENTS][SEG_LVL_ALT_Q];
@@ -890,8 +890,8 @@ impl FrameHeader {
     }
 }
 
-/// 5.9.2: uncompressed_header(). Ändrar bara `st`, som anroparen kastar om
-/// det blir fel. `refresh` sätts så snart refresh_frame_flags är känt.
+/// 5.9.2: uncompressed_header(). Changes only `st`, which the caller discards on
+/// error. `refresh` is set as soon as refresh_frame_flags is known.
 pub(super) fn uncompressed_header(
     r: &mut BitReader<'_>,
     seq: &Arc<SequenceHeader>,
@@ -911,7 +911,7 @@ pub(super) fn uncompressed_header(
         h.frame_is_intra = true;
         h.show_frame = true;
         h.showable_frame = false;
-        // Standarden sätter den inte här. En visad key frame har den annars satt.
+        // The standard does not set it here. A shown key frame otherwise has it set.
         h.error_resilient_mode = true;
     } else {
         h.show_existing_frame = r.flag()?;
@@ -963,7 +963,7 @@ pub(super) fn uncompressed_header(
         h.force_integer_mv = true;
     }
     if s.frame_id_numbers_present_flag {
-        // PrevFrameID = current_frame_id: kravet på avståndet till den prövas inte.
+        // PrevFrameID = current_frame_id: the requirement on the distance to it is not checked.
         h.current_frame_id = r.f(id_len)?;
         mark_ref_frames(s, st, h.current_frame_id, id_len);
     }
@@ -1007,7 +1007,7 @@ pub(super) fn uncompressed_header(
             if h.ref_order_hint[i] != st.refs[i].ref_order_hint {
                 let slot = Arc::make_mut(&mut st.refs[i]);
                 slot.ref_valid = false;
-                // Bilaga C: då väljer set_frame_refs samma platser som kodaren.
+                // Annex C: then set_frame_refs picks the same slots as the encoder.
                 slot.ref_order_hint = h.ref_order_hint[i];
             }
         }
@@ -1075,7 +1075,7 @@ pub(super) fn uncompressed_header(
         h.disable_frame_end_update_cdf = r.flag()?;
     }
     if h.primary_ref_frame == PRIMARY_REF_NONE {
-        // setup_past_independence(): värdena i blank() är redan dessa.
+        // setup_past_independence(): the values in blank() are already these.
         st.loop_filter_delta_enabled = true;
     } else {
         // load_previous()
@@ -1121,7 +1121,7 @@ pub(super) fn uncompressed_header(
             }
         }
     }
-    // Krav i 6.8.2.
+    // Requirement in 6.8.2.
     if h.coded_lossless && h.delta_q_present {
         return Err(Error::Invalid("delta_q_present"));
     }
@@ -1151,8 +1151,8 @@ pub(super) fn uncompressed_header(
     Ok(h)
 }
 
-/// show_existing_frame-grenen i 5.9.2, och det decode_frame_wrapup (7.4) gör
-/// med huvudtillståndet direkt efteråt.
+/// The show_existing_frame branch in 5.9.2, and what decode_frame_wrapup (7.4) does
+/// with the header state right after it.
 fn show_existing_frame(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State, h: &mut FrameHeader, id_len: u32) -> Result<(), Error> {
     let idx = r.f(3)? as usize;
     h.frame_to_show_map_idx = idx;
@@ -1163,12 +1163,12 @@ fn show_existing_frame(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State
         h.display_frame_id = r.f(id_len)?;
     }
     let slot = st.refs[idx].clone();
-    // Krav i 6.8.2. Utan frame id ställs kravet på RefValid inte uttryckligen,
-    // men en plats utan bild går inte att visa.
+    // Requirement in 6.8.2. Without a frame id RefValid is not explicitly required,
+    // but a slot without a picture cannot be shown.
     if !slot.ref_valid || (s.frame_id_numbers_present_flag && h.display_frame_id != slot.ref_frame_id) {
         return Err(Error::MissingReference(idx));
     }
-    // Krav i 6.8.2, och att en key frame visas så här högst en gång.
+    // Requirement in 6.8.2, and that a key frame is shown this way at most once.
     if !slot.showable_frame {
         return Err(Error::Invalid("showable_frame"));
     }
@@ -1180,7 +1180,7 @@ fn show_existing_frame(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State
         // load_grain_params( frame_to_show_map_idx )
         h.film_grain_params = slot.film_grain_params.clone();
     }
-    // Det 7.21 laddar, så att huvudet beskriver bilden som visas.
+    // What 7.21 loads, so that the header describes the picture being shown.
     h.current_frame_id = slot.ref_frame_id;
     h.upscaled_width = slot.ref_upscaled_width;
     h.frame_width = slot.ref_frame_width;
@@ -1197,8 +1197,8 @@ fn show_existing_frame(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State
     h.feature_enabled = slot.feature_enabled;
     h.feature_data = slot.feature_data;
     if h.frame_type == KEY_FRAME {
-        // 7.21 och sedan 7.20 med refresh_frame_flags = allFrames: varje plats
-        // blir en kopia av den som visas.
+        // 7.21 and then 7.20 with refresh_frame_flags = allFrames: every slot
+        // becomes a copy of the one being shown.
         st.current_frame_id = slot.ref_frame_id;
         st.order_hints = slot.saved_order_hints;
         let mut shown = (*slot).clone();
@@ -1208,7 +1208,7 @@ fn show_existing_frame(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State
             if s.film_grain_params_present {
                 st.refs[i] = shown.clone();
             } else {
-                // save_grain_params körs inte: platsens egna kornvärden står kvar.
+                // save_grain_params is not run: the slot keeps its own grain values.
                 let mut own = (*shown).clone();
                 own.film_grain_params = st.refs[i].film_grain_params.clone();
                 st.refs[i] = Arc::new(own);
@@ -1241,8 +1241,8 @@ fn mark_ref_frames(s: &SequenceHeader, st: &mut State, current_frame_id: u32, id
     }
 }
 
-/// Kraven i 6.8.2 på ref_frame_idx: platserna är giltiga, har rätt id och
-/// samma format som bilden.
+/// The requirements in 6.8.2 on ref_frame_idx: the slots are valid, have the right id and
+/// the same format as the picture.
 fn check_refs(s: &SequenceHeader, st: &State, h: &FrameHeader) -> Result<(), Error> {
     for i in 0..REFS_PER_FRAME {
         let idx = h.ref_frame_idx[i];
@@ -1262,7 +1262,7 @@ fn check_refs(s: &SequenceHeader, st: &State, h: &FrameHeader) -> Result<(), Err
     Ok(())
 }
 
-/// Kraven i 6.8.6 (och 7.11.3.3) på referensernas storlek.
+/// The requirements in 6.8.6 (and 7.11.3.3) on the size of the references.
 fn check_ref_sizes(st: &State, h: &FrameHeader) -> Result<(), Error> {
     for &idx in &h.ref_frame_idx {
         let slot = &st.refs[idx];
@@ -1290,10 +1290,10 @@ fn set_frame_refs(s: &SequenceHeader, st: &State, h: &mut FrameHeader) {
     for i in 0..NUM_REF_FRAMES {
         shifted_order_hints[i] = cur_frame_hint + s.get_relative_dist(st.refs[i].ref_order_hint, h.order_hint);
     }
-    // Kraven på att lastOrderHint och goldOrderHint är mindre än curFrameHint
-    // prövas inte: allt går att räkna ut ändå.
+    // The requirements that lastOrderHint and goldOrderHint are less than curFrameHint
+    // are not checked: everything can be computed anyway.
 
-    // find_latest_backward(), find_earliest_backward() och find_latest_forward()
+    // find_latest_backward(), find_earliest_backward() and find_latest_forward()
     let find = |used_frame: &[bool; NUM_REF_FRAMES], backward: bool, latest: bool| -> i32 {
         let mut found = -1;
         let mut best = 0;
@@ -1342,7 +1342,7 @@ fn frame_size(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) ->
     if h.frame_size_override_flag {
         h.frame_width_minus_1 = r.f(u32::from(s.frame_width_bits_minus_1) + 1)?;
         h.frame_height_minus_1 = r.f(u32::from(s.frame_height_bits_minus_1) + 1)?;
-        // Krav i 6.8.4.
+        // Requirement in 6.8.4.
         if h.frame_width_minus_1 > s.max_frame_width_minus_1 {
             return Err(Error::Invalid("frame_width_minus_1"));
         }
@@ -1395,7 +1395,7 @@ fn frame_size_with_refs(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h
     render_size(r, h)
 }
 
-/// 5.9.8: superres_params(), och gränserna för bildens storlek.
+/// 5.9.8: superres_params(), and the limits on the picture size.
 fn superres_params(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) -> Result<(), Error> {
     if s.enable_superres {
         h.use_superres = r.flag()?;
@@ -1408,15 +1408,15 @@ fn superres_params(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeade
     }
     h.upscaled_width = h.frame_width;
     if h.upscaled_width > MAX_WIDTH || h.frame_height > MAX_HEIGHT {
-        return Err(Error::Unsupported("bildstorlek"));
+        return Err(Error::Unsupported("picture size"));
     }
     let denom = h.superres_denom as usize;
     h.frame_width = (h.upscaled_width * SUPERRES_NUM as usize + denom / 2) / denom;
     if h.use_superres {
-        // Bilaga A kräver att FrameWidth är minst 16. Formeln i 5.9.8 kan ge
-        // mindre för smala bilder, och då gör både libaom och dav1d så här:
-        // bredden blir minst 16, eller hela bredden om den är mindre än så,
-        // och en bild som inte blev smalare räknas som en utan superres.
+        // Annex A requires FrameWidth to be at least 16. The formula in 5.9.8 can give
+        // less for narrow pictures, and then both libaom and dav1d do this:
+        // the width becomes at least 16, or the whole width if it is less than that,
+        // and a picture that did not become narrower counts as one without superres.
         h.frame_width = h.frame_width.max(h.upscaled_width.min(16));
         if h.frame_width == h.upscaled_width {
             h.use_superres = false;
@@ -1424,7 +1424,7 @@ fn superres_params(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeade
         }
     }
     if h.use_superres {
-        // Krav i 7.16: varje plan ska bli bredare av uppskalningen.
+        // Requirement in 7.16: every plane must become wider from the upscaling.
         let planes = if s.mono_chrome { 1 } else { 2 };
         for plane in 0..planes {
             let sub_x = if plane > 0 { usize::from(s.subsampling_x) } else { 0 };
@@ -1478,7 +1478,7 @@ fn tile_info(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) -> 
         let mut i = 0;
         let mut start_sb = 0;
         while start_sb < sb_cols {
-            // Krav i 6.8.14: högst MAX_TILE_COLS.
+            // Requirement in 6.8.14: at most MAX_TILE_COLS.
             if i >= MAX_TILE_COLS || tile_width_sb == 0 {
                 return Err(Error::Invalid("TileCols"));
             }
@@ -1511,7 +1511,7 @@ fn tile_info(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) -> 
         }
         h.mi_row_starts[i] = h.mi_rows;
         h.tile_rows = i;
-        // Krav i 6.8.14.
+        // Requirement in 6.8.14.
         if tile_width_sb > max_tile_width_sb {
             return Err(Error::Invalid("tileWidthSb"));
         }
@@ -1564,7 +1564,7 @@ fn tile_info(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) -> 
     }
     if h.tile_cols_log2 > 0 || h.tile_rows_log2 > 0 {
         h.context_update_tile_id = r.f((h.tile_rows_log2 + h.tile_cols_log2) as u32)? as usize;
-        // Krav i 6.8.14.
+        // Requirement in 6.8.14.
         if h.context_update_tile_id >= h.tile_cols * h.tile_rows {
             return Err(Error::Invalid("context_update_tile_id"));
         }
@@ -1706,7 +1706,7 @@ fn loop_filter_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &mut State,
 /// 5.9.19: cdef_params()
 fn cdef_params(r: &mut BitReader<'_>, s: &SequenceHeader, h: &mut FrameHeader) -> Result<(), Error> {
     if h.coded_lossless || h.allow_intrabc || !s.enable_cdef {
-        // cdef_bits, styrkorna och CdefDamping = 3 står redan så.
+        // cdef_bits, the strengths and CdefDamping = 3 are already so.
         return Ok(());
     }
     h.cdef_damping_minus_3 = r.f(2)? as u8;
@@ -1814,7 +1814,7 @@ fn skip_mode_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &m
 
 /// 5.9.24: global_motion_params()
 fn global_motion_params(r: &mut BitReader<'_>, h: &mut FrameHeader) -> Result<(), Error> {
-    // GmType = IDENTITY och enhetsmatrisen står redan i huvudet.
+    // GmType = IDENTITY and the identity matrix are already in the header.
     if h.frame_is_intra {
         return Ok(());
     }
@@ -1889,7 +1889,7 @@ fn decode_unsigned_subexp_with_ref(r: &mut BitReader<'_>, mx: i32, reference: i3
     }
 }
 
-/// 5.9.28: decode_subexp( numSyms ). Förutsätter numSyms >= 1.
+/// 5.9.28: decode_subexp( numSyms ). Assumes numSyms >= 1.
 fn decode_subexp(r: &mut BitReader<'_>, num_syms: i32) -> Result<i32, Error> {
     let mut i = 0;
     let mut mk = 0;
@@ -1925,7 +1925,7 @@ fn inverse_recenter(r: i32, v: i32) -> i32 {
 
 /// 5.9.30: film_grain_params()
 fn film_grain_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &mut FrameHeader) -> Result<(), Error> {
-    // reset_grain_params(): huvudet börjar med allt nollställt.
+    // reset_grain_params(): the header begins with everything zeroed.
     if !s.film_grain_params_present || (!h.show_frame && !h.showable_frame) {
         return Ok(());
     }
@@ -1942,12 +1942,12 @@ fn film_grain_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &
     }
     if !g.update_grain {
         let film_grain_params_ref_idx = r.f(3)? as usize;
-        // Krav i 6.8.20: platsen är en av bildens referenser (som alla är giltiga).
+        // Requirement in 6.8.20: the slot is one of the picture's references (which are all valid).
         if !h.ref_frame_idx.contains(&film_grain_params_ref_idx) {
             return Err(Error::Invalid("film_grain_params_ref_idx"));
         }
-        // load_grain_params(): allt utom grain_seed kommer från platsen, också
-        // apply_grain och update_grain som de sparades.
+        // load_grain_params(): everything except grain_seed comes from the slot, also
+        // apply_grain and update_grain as they were saved.
         let temp_grain_seed = g.grain_seed;
         h.film_grain_params = st.refs[film_grain_params_ref_idx].film_grain_params.clone();
         h.film_grain_params.grain_seed = temp_grain_seed;
@@ -1955,7 +1955,7 @@ fn film_grain_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &
         return Ok(());
     }
     g.num_y_points = r.f(4)? as u8;
-    // Krav i 6.8.20 här och nedan: antalet punkter, och att de står i stigande ordning.
+    // Requirements in 6.8.20 here and below: the number of points, and that they are in increasing order.
     if g.num_y_points > 14 {
         return Err(Error::Invalid("num_y_points"));
     }
@@ -1988,7 +1988,7 @@ fn film_grain_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &
         if g.num_cr_points > 10 {
             return Err(Error::Invalid("num_cr_points"));
         }
-        // Med 4:2:0 får båda färgplanen korn, eller inget av dem.
+        // With 4:2:0 both chroma planes get grain, or neither of them.
         if s.subsampling_x == 1 && s.subsampling_y == 1 && (g.num_cb_points == 0) != (g.num_cr_points == 0) {
             return Err(Error::Invalid("num_cr_points"));
         }
@@ -2040,10 +2040,10 @@ fn film_grain_params(r: &mut BitReader<'_>, s: &SequenceHeader, st: &State, h: &
     Ok(())
 }
 
-/// 7.20: reference frame update process, den del som är huvudtillstånd.
+/// 7.20: reference frame update process, the part that is header state.
 pub(super) fn reference_frame_update(st: &mut State, h: &FrameHeader) {
     if h.show_existing_frame || h.refresh_frame_flags == 0 {
-        // show_existing_frame sköts när huvudet läses.
+        // show_existing_frame is handled when the header is read.
         return;
     }
     let s = &h.seq;
@@ -2080,7 +2080,7 @@ pub(super) fn reference_frame_update(st: &mut State, h: &FrameHeader) {
         if s.film_grain_params_present {
             st.refs[i] = slot.clone();
         } else {
-            // save_grain_params körs inte: platsens egna kornvärden står kvar.
+            // save_grain_params is not run: the slot keeps its own grain values.
             let mut own = (*slot).clone();
             own.film_grain_params = st.refs[i].film_grain_params.clone();
             st.refs[i] = Arc::new(own);
@@ -2088,12 +2088,12 @@ pub(super) fn reference_frame_update(st: &mut State, h: &FrameHeader) {
     }
 }
 
-/// 5.8: metadata som avkodaren har nytta av.
+/// 5.8: metadata that is useful to the decoder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Metadata {
     /// 5.8.3: metadata_hdr_cll()
     HdrCll { max_cll: u16, max_fall: u16 },
-    /// 5.8.4: metadata_hdr_mdcv(). Index 0, 1, 2 är rött, grönt och blått.
+    /// 5.8.4: metadata_hdr_mdcv(). Indexes 0, 1, 2 are red, green and blue.
     HdrMdcv {
         primary_chromaticity_x: [u16; 3],
         primary_chromaticity_y: [u16; 3],
@@ -2102,15 +2102,15 @@ pub enum Metadata {
         luminance_max: u32,
         luminance_min: u32,
     },
-    /// 5.8.2: metadata_itut_t35(), rå: itu_t_t35_country_code, förlängningsbyten
-    /// om landskoden är 0xFF, och sedan itu_t_t35_payload_bytes utan OBU:ns
-    /// avslutande bitar.
+    /// 5.8.2: metadata_itut_t35(), raw: itu_t_t35_country_code, the extension byte
+    /// if the country code is 0xFF, and then itu_t_t35_payload_bytes without the OBU's
+    /// trailing bits.
     ItutT35(Arc<[u8]>),
-    /// 5.8.5: läst och slängd.
+    /// 5.8.5: read and discarded.
     Scalability,
-    /// 5.8.7: läst och slängd.
+    /// 5.8.7: read and discarded.
     Timecode,
-    /// En metadata_type som standarden inte beskriver.
+    /// A metadata_type that the standard does not describe.
     Unknown(u32),
 }
 
@@ -2125,8 +2125,8 @@ pub(super) fn metadata_obu(payload: &[u8]) -> Result<Metadata, Error> {
             if itu_t_t35_country_code == 0xFF {
                 r.f(8)?; // itu_t_t35_country_code_extension_byte
             }
-            // 5.8.2: sista byten med innehåll är den sista som inte är noll, och
-            // den bär den avslutande ettan.
+            // 5.8.2: the last byte with content is the last one that is not zero, and
+            // it carries the trailing one bit.
             let mut end = payload.len();
             while end > r.position() / 8 && payload[end - 1] == 0 {
                 end -= 1;

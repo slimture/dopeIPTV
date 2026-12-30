@@ -1,9 +1,9 @@
-//! Hur fort och hur bra det blir. Mäts inte till vardags.
+//! How fast and how good it is. Not measured day to day.
 //!
 //!     KODARE_FILE=klipp.y4m KODARE_THREADS=4 cargo test --release --test kodare matning -- --ignored --nocapture
 //!
-//! KODARE_BITS är måltakten i kbit/s, annars gäller KODARE_QUALITY.
-//! KODARE_OUT är en fil att skriva strömmen till.
+//! KODARE_BITS is the target bitrate in kbit/s, otherwise KODARE_QUALITY applies.
+//! KODARE_OUT is a file to write the stream to.
 use crate::tools;
 use dopeplayer::video::h264::Kind;
 use dopeplayer::video::h264::encode::{Coded, Encoder, Rate, Settings};
@@ -16,15 +16,15 @@ fn number(name: &str) -> Option<f64> {
     std::env::var(name).ok().and_then(|v| v.parse().ok())
 }
 
-/// Tiden som programmets trådar har räknat, i sekunder. Den störs mindre än
-/// klockan av vad annat datorn gör.
+/// The time that the program's threads have computed, in seconds. It is disturbed less than
+/// the clock by what else the computer is doing.
 fn worked() -> f64 {
     let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let fields: Vec<f64> = stat.rsplit(')').next().unwrap_or("").split_whitespace().map(|v| v.parse().unwrap_or(0.0)).collect();
     fields.get(11..13).map_or(0.0, |v| (v[0] + v[1]) / 100.0)
 }
 
-/// Läser en y4m-fil i 4:2:0 med åtta bitar.
+/// Reads a y4m file in 4:2:0 with eight bits.
 fn read(path: &str) -> (VideoFormat, Vec<u8>) {
     let data = std::fs::read(path).unwrap();
     let end = data.iter().position(|&b| b == b'\n').unwrap();
@@ -106,7 +106,7 @@ fn matning() {
     );
 }
 
-/// Hur lång tid det tar att göra bilder i ordning, på KODARE_THREADS trådar.
+/// How long it takes to prepare pictures, on KODARE_THREADS threads.
 #[test]
 #[ignore = "mätning"]
 fn forberedelse() {

@@ -1,55 +1,55 @@
-//! Vad som ska spelas in, hur, och vart.
+//! What is to be recorded, how, and where to.
 use super::container::Format;
 use super::remake::Pictures;
 
-/// Tar emot det som är klart. För flera filer sägs namnet, och inget innehåll när
-/// filen ska bort. Falskt när den inte vill ha mer.
+/// Receives what is finished. With several files the name is given, and no content when
+/// the file is to be removed. False when it wants no more.
 pub type Taker = Box<dyn FnMut(Option<&str>, Option<&[u8]>) -> bool + Send>;
 
 pub enum Goal {
     File(String),
-    /// Löpande till den som tar emot, utan att något skrivs på disken.
+    /// Continuously to the receiver, without anything being written to disk.
     Flow(Taker),
 }
 
-/// Hur ljudet ska vara i filen.
+/// How the sound is to be in the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
-    /// Orört. Det som inte ryms i formatet är inte med.
+    /// Untouched. What does not fit in the format is not included.
     Same,
-    /// Det som inte ryms i formatet görs om till AAC.
+    /// What does not fit in the format is converted to AAC.
     Fit,
-    /// Allt som inte redan är AAC i mono eller stereo görs om till det.
+    /// Everything that is not already AAC in mono or stereo is converted to it.
     Aac,
-    /// Allt som inte redan är AC-3 görs om till det, i stereo eller 5.1.
+    /// Everything that is not already AC-3 is converted to it, in stereo or 5.1.
     Ac3,
-    /// Allt som inte redan är AC-3 eller E-AC-3 görs om till E-AC-3.
+    /// Everything that is not already AC-3 or E-AC-3 is converted to E-AC-3.
     Eac3,
 }
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Annars avgör filens namn, och löpande blir det TS.
+    /// Otherwise the name of the file decides, and continuously it becomes TS.
     pub format: Option<Format>,
-    /// Annars orört, utom i HLS där det som inte ryms görs om.
+    /// Otherwise untouched, except in HLS where what does not fit is converted.
     pub sound: Option<Sound>,
-    /// Bitar i sekunden för ljud som görs om. Annars det som passar formatet och kanalerna.
+    /// Bits per second for sound that is converted. Otherwise what suits the format and the channels.
     pub bitrate: Option<u32>,
-    /// Så långa bitar i HLS, i sekunder. De börjar på en nyckelbild och kan bli längre.
+    /// Segments in HLS are this long, in seconds. They start at a key frame and can become longer.
     pub segment: f64,
-    /// Längre än så får ingen bit i HLS bli. Då börjar inte alla på en nyckelbild.
+    /// No segment in HLS may become longer than this. Then not all start at a key frame.
     pub most: Option<f64>,
-    /// Så många bitar står kvar i listan. Med noll står alla kvar.
+    /// This many segments remain in the playlist. With zero all remain.
     pub window: usize,
-    /// Så många sekunder in i filmen börjar det, om det går att spola.
+    /// It starts this many seconds into the film, if seeking works.
     pub start: f64,
-    /// Vilket spår med text som ska ut i VTT, räknat från noll.
+    /// Which track of text is to go out in VTT, counted from zero.
     pub text: usize,
-    /// Språken på ljudet, det viktigaste först, när bara ett ska med.
+    /// The languages of the sound, the most important first, when only one is to be included.
     pub languages: Vec<String>,
-    /// Om bilden ska göras om, och till vad.
+    /// Whether the picture is to be transcoded, and to what.
     pub pictures: Pictures,
-    /// Ljudspåren som ska med, räknade från noll bland alla som går att avkoda. Tomt är alla.
+    /// The sound tracks to be included, counted from zero among all that can be decoded. Empty is all.
     pub sounds: Vec<usize>,
 }
 
@@ -60,7 +60,7 @@ impl Default for Options {
 }
 
 impl Goal {
-    /// Filens namn, utan mapp. Tomt när det går till en mottagare.
+    /// The name of the file, without folder. Empty when it goes to a receiver.
     pub(super) fn name(&self) -> String {
         let Self::File(path) = self else { return String::new() };
         std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

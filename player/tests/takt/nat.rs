@@ -1,5 +1,5 @@
-//! Samma blinkningar och pip, men genom nätet, från servrar som beter sig
-//! illa. Servern nekar en andra förbindelse, och räknar dem.
+//! The same flashes and beeps, but over the network, from servers that behave badly. The server refuses
+//! a second connection, and counts them.
 #[path = "../common/server.rs"]
 pub mod server;
 
@@ -25,14 +25,14 @@ fn seconds(s: f64) -> Duration {
     Duration::from_secs_f64(s)
 }
 
-/// En kanal som har sänt sedan `begun`. Den som kopplar upp sig får de senaste
-/// `back` sekunderna direkt, och förbindelsen håller till `until`.
+/// A channel that has been sending since `begun`. Whoever connects gets the latest `back` seconds at
+/// once, and the connection holds until `until`.
 pub fn channel(s: &mut TcpStream, data: &[u8], begun: Instant, back: f64, until: f64) -> bool {
     if s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_err() {
         return false;
     }
     let position = |time: f64| (time / SECONDS * data.len() as f64).clamp(0.0, data.len() as f64) as usize;
-    // Var som helst i strömmen, men i takt med paketen.
+    // Anywhere in the stream, but aligned to the packets.
     let from = position(begun.elapsed().as_secs_f64() - back) / 188 * 188;
     live(s, data, from, position(until), || (begun.elapsed().as_secs_f64() / SECONDS).min(1.0))
 }
@@ -53,8 +53,8 @@ fn loggen_sager_att_servern_nekar_men_inte_adressen() {
         }
     });
     println!("{log:?}");
-    let refused: Vec<&String> = log.iter().filter(|l| l.contains("servern svarade 403")).collect();
-    assert!(refused.len() == 1 && refused[0].starts_with("försöker igen: http://127.0.0.1"), "{log:?}");
+    let refused: Vec<&String> = log.iter().filter(|l| l.contains("the server answered 403")).collect();
+    assert!(refused.len() == 1 && refused[0].starts_with("trying again: http://127.0.0.1"), "{log:?}");
     assert!(!log.concat().contains("kalle") && !log.concat().contains("hemlis"));
     alone(&server);
 }
@@ -65,9 +65,9 @@ pub fn alone(server: &Server) {
 
 #[test]
 fn bryts_men_det_nya_overlappar() {
-    // Stängs vid 4, nollställs vid 7 och går sönder mitt i ett paket vid 8. De
-    // två sista är korta, så den tredje får vänta 3 s: även det ska överlappas.
-    let data = CHANNEL.clone(); // Först, för den kan ta tid att göra.
+    // Closes at 4, resets at 7 and breaks in the middle of a packet at 8. The last two are short, so the
+    // third has to wait 3 s: that too must be overlapped.
+    let data = CHANNEL.clone(); // First, because it can take time to make.
     let begun = Instant::now() - seconds(1.5);
     let server = Server::single(move |r, s| {
         let until = [4.0, 7.0, 99.0][r.connection.min(2)];
@@ -76,27 +76,27 @@ fn bryts_men_det_nya_overlappar() {
             std::thread::sleep(Duration::from_millis(50));
             reset(s);
         } else if r.connection > 1 {
-            // Allt är skickat i förväg. Sändningen tar inte slut för det.
+            // Everything is sent in advance. The live stream does not end because of that.
             std::thread::sleep(seconds(7.0));
         }
         false
     });
     let seen = watch_until(net(&server.url("/1.ts")), 1.0, seconds(SECONDS - 1.0), |_, _| {});
-    // Allt spelas, en gång: 0 till 13. Reserven är 1,5 s och väntan 3 s, så
-    // bilden står still omkring 1,5 s.
+    // Everything is played, once: 0 to 13. The reserve is 1.5 s and the wait 3 s, so the picture stands
+    // still for about 1.5 s.
     check("bryts två gånger, med överlapp", &seen, 14, 30.0);
     assert_eq!((seen.stats.reconnects, seen.stats.dropped, seen.stats.damaged), (2, 0, 0));
     assert!(seen.stats.repeated > 100, "{:?}", seen.stats);
-    // Ingen enda bild saknas eller kommer två gånger, trots två avbrott.
+    // Not a single picture is missing or comes twice, despite two interruptions.
     assert!(seen.pts.len() > 300 && seen.pts.windows(2).all(|w| w[1] - w[0] == 3600), "{:?}", seen.pts);
     alone(&server);
 }
 
 #[test]
 fn bryts_och_fortsatter_dar_den_slutade() {
-    // Servern stänger mitt mellan två nyckelbilder, och den nya förbindelsen hoppar in där
-    // sändningen är just då. Nästan inget saknas, så bilden ska rulla vidare utan att vänta
-    // på nästa nyckelbild, som kommer först efter tio sekunder.
+    // The server closes halfway between two key frames, and the new connection joins in where the live
+    // stream is at that moment. Almost nothing is missing, so the picture must roll on without waiting for
+    // the next key frame, which comes only after ten seconds.
     std::thread::scope(|scope| {
         for (name, options) in [
             ("h264", &["-c:v", "libx264", "-g", "250", "-sc_threshold", "0"][..]),
@@ -108,7 +108,7 @@ fn bryts_och_fortsatter_dar_den_slutade() {
                 let begun = Instant::now();
                 let server = Server::single(move |r, s| channel(s, &data, begun, 1.0 - r.connection as f64, [5.3, 99.0][r.connection.min(1)]) && false);
                 let seen = watch_until(net(&server.url("/1.ts")), 1.0, seconds(8.5), |_, _| {});
-                // I början får den första bilden stå still medan reserven byggs.
+                // In the beginning the first picture may stand still while the reserve is built.
                 let moving = seen.shown.iter().position(|t| *t - seen.shown[0] > seconds(1.0)).unwrap();
                 let still = seen.shown[moving..].windows(2).map(|w| w[1] - w[0]).max().unwrap();
                 let gap = seen.pts.windows(2).map(|w| w[1].saturating_sub(w[0]) / 90).max().unwrap();
@@ -123,8 +123,7 @@ fn bryts_och_fortsatter_dar_den_slutade() {
 
 #[test]
 fn blir_tyst_och_kommer_tillbaka_langre_fram() {
-    // Tystnar vid 4, utan att stänga. Det tar 5 s att märka, och det som
-    // sändes under tiden är borta.
+    // Goes silent at 4, without closing. That takes 5 s to notice, and what was sent meanwhile is gone.
     let data = CHANNEL.clone();
     let begun = Instant::now() - seconds(1.0);
     let server = Server::single(move |r, s| {
@@ -147,7 +146,7 @@ fn blir_tyst_och_kommer_tillbaka_langre_fram() {
 
 #[test]
 fn kommer_tillbaka_med_andra_tider() {
-    // Ny källa med klockan på en helt annan tid, och svar 503 en stund.
+    // A new source with the clock at an entirely different time, and response 503 for a while.
     let (first, second) = (CHANNEL.clone(), film(SECONDS as u32, &["-output_ts_offset", "7000"]));
     let begun = Instant::now() - seconds(1.0);
     let server = Server::single(move |r, s| match r.connection {
@@ -162,8 +161,8 @@ fn kommer_tillbaka_med_andra_tider() {
     alone(&server);
 }
 
-/// Åtta sekunder, sedan 404 på allt, så när som på ett enda svar när bilden redan står
-/// still. Efter det saknas data igen, och det ska synas så länge det är så.
+/// Eight seconds, then 404 for everything, except for a single response when the picture already stands
+/// still. After it data is missing again, and that must be visible as long as it is so.
 #[test]
 fn det_syns_att_kanalen_star_still() {
     std::thread::scope(|scope| {
@@ -173,7 +172,7 @@ fn det_syns_att_kanalen_star_still() {
             ("bara bild, bara 404", vec!["-an"], None),
             ("bara ljud, bara 404", vec!["-vn"], None),
             ("en stund till", vec![], Some(film(2, &late))),
-            // Då går bilden själv tills den också är slut.
+            // Then the picture runs by itself until it too has ended.
             ("en stund till utan ljud", vec![], Some(film(3, &[&late[..], &["-an"]].concat()))),
         ];
         for (way, extra, more) in ways {
@@ -205,8 +204,8 @@ fn det_syns_att_kanalen_star_still() {
     });
 }
 
-/// Samma film en gång till när bilden redan står still: då är den slut. De sista bilderna
-/// visas, och slutet sägs.
+/// The same film once more when the picture already stands still: then it is over. The last pictures
+/// are shown, and the end is reported.
 #[test]
 fn slutet_kommer_ocksa_efter_ett_stopp() {
     let (data, begun) = (film(4, &[]), Instant::now());
@@ -248,7 +247,7 @@ fn bara_bild_star_still_och_gar_vidare() {
 
 #[test]
 fn lar_sig_hur_ojamn_kanalen_ar() {
-    // Var tredje sekund kommer inget på 0,9 s, och sedan allt på en gång.
+    // Every third second nothing comes for 0.9 s, and then everything at once.
     let data = CHANNEL.clone();
     let begun = Instant::now() - seconds(0.5);
     let server = Server::single(move |_, s| {
@@ -269,14 +268,14 @@ fn lar_sig_hur_ojamn_kanalen_ar() {
         }
     });
     println!("ojämn kanal: {:?}\n{}", seen.stats, log.join("\n"));
-    // Ett stopp räcker för att lära sig. Med fast reserv blev det två.
+    // One stall is enough to learn. With a fixed reserve there were two.
     assert_eq!(seen.stats.stalls, 1);
-    assert!(log.iter().any(|l| l.contains("ojämnt")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("unevenly")), "{log:?}");
     assert_eq!((seen.stats.dropped, seen.stats.damaged), (0, 0));
     alone(&server);
 }
 
-/// Delar en film i bitar med ffmpeg, på en sekund.
+/// Splits a film into segments with ffmpeg, of one second.
 pub fn pieces(film: &[u8]) -> Vec<Vec<u8>> {
     let folder = super::common::Temp::new(&format!("bitar-{:?}", std::thread::current().id()).replace(['(', ')'], ""));
     std::fs::create_dir_all(&folder.0).unwrap();
@@ -291,7 +290,7 @@ pub fn pieces(film: &[u8]) -> Vec<Vec<u8>> {
 
 #[test]
 fn hls_direkt_med_ett_avbrott_mitt_i() {
-    // Fem sekunder av en sändning, sedan en annan med andra tider.
+    // Five seconds of one broadcast, then another with other times.
     let options = ["-force_key_frames", "expr:gte(t,n_forced)"];
     let mut all = pieces(&film(5, &options));
     let change = all.len();
@@ -313,7 +312,7 @@ fn hls_direkt_med_ett_avbrott_mitt_i() {
         respond(s, "200 OK", "", text.as_bytes())
     });
     let seen = watch(net(&server.url("/tv.m3u8")), 1.0, |_, _| {});
-    // Börjar tre bitar från slutet, alltså vid nummer 1.
+    // Starts three segments from the end, that is at number 1.
     check("hls med avbrott", &seen, 13, 30.0);
     assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0));
     assert_eq!(seen.stats.shown, 13 * 25);
@@ -368,7 +367,7 @@ fn hls_film_gar_att_spola() {
     alone(&server);
 }
 
-/// Ett konto med flera kanaler, där allt är samma film.
+/// An account with several channels, where everything is the same film.
 fn two_channels() -> Server {
     let data = CHANNEL.clone();
     let begun = Instant::now() - seconds(2.0);
@@ -402,7 +401,7 @@ fn kanalbyten_en_gang() {
         assert!(changed.elapsed() < Duration::from_millis(5), "bytet får inte hålla upp fönstret");
         assert_eq!(player.stats().first_picture, None);
     }
-    // Tio byten på en gång: bara den sista får bli kvar.
+    // Ten switches at once: only the last may remain.
     for number in 0..10 {
         player.change(net(&server.url(&format!("/snabb{number}"))));
     }
@@ -438,7 +437,7 @@ fn stangs_genast_fran_en_tyst_server_en_gang() {
     assert_eq!(server.open_now(), 0);
     #[cfg(unix)]
     {
-        // Ett rör som aldrig säger något går också att lämna.
+        // A pipe that never says anything can be left too.
         let (reader, _writer) = std::io::pipe().unwrap();
         let player = Player::open(Source::pipe(reader).unwrap(), Box::new(|| Box::new(Silent::new(1.0))));
         std::thread::sleep(Duration::from_millis(100));
@@ -448,8 +447,8 @@ fn stangs_genast_fran_en_tyst_server_en_gang() {
     }
 }
 
-/// Servern lovar delar men skickar alltid hela filen. Filmen spelas från början till slut, och
-/// ett hopp får nej i stället för att avsluta den.
+/// The server promises ranges but always sends the whole file. The film plays from start to end, and a
+/// seek gets a no instead of ending it.
 #[test]
 fn lovar_delar_men_skickar_hela_filen() {
     std::thread::scope(|scope| {
@@ -461,7 +460,7 @@ fn lovar_delar_men_skickar_hela_filen() {
             ("mp4, registret sist", mp4.to_vec()),
         ] {
             scope.spawn(move || {
-                // Större än det som läses igenom i stället för att fråga på nytt.
+                // Larger than what is read through instead of asking anew.
                 let data = film(8, &[&extra[..], &["-b:v", "4M", "-minrate", "4M", "-maxrate", "4M", "-bufsize", "2M"]].concat());
                 let size = data.len();
                 let server = Server::single(move |_, s| respond(s, "200 OK", "Accept-Ranges: bytes\r\n", &data));
@@ -483,8 +482,8 @@ fn lovar_delar_men_skickar_hela_filen() {
     });
 }
 
-/// Servern ger delar av filen de första två sekunderna, och sedan bara hela filen. Ett hopp
-/// framåt och ett bakåt ska hamna rätt ändå, och filmen spelas till slutet.
+/// The server gives ranges of the file for the first two seconds, and then only the whole file. A seek
+/// forward and one back must end up right anyway, and the film plays to the end.
 #[test]
 fn hela_filen_vid_ett_hopp() {
     fair(|| {
@@ -497,7 +496,7 @@ fn hela_filen_vid_ett_hopp() {
         ];
         std::thread::scope(|scope| {
             for (name, data) in &films {
-                // Bytes i sekunden: så fort det går, och fyra megabyte.
+                // Bytes per second: as fast as possible, and four megabytes.
                 for rate in [f64::MAX, 4e6] {
                     scope.spawn(move || {
                         let (copy, begun) = (data.clone(), Instant::now());
@@ -514,8 +513,8 @@ fn hela_filen_vid_ett_hopp() {
                                 if !fine {
                                     return false;
                                 }
-                                // Bara efter hoppet: första bilden visas innan ljudet har kommit, så en långsam
-                                // start skiljer dem åt utan att något är fel.
+                                // Only after the seek: the first picture is shown before the sound has come, so a slow start sets them
+                                // apart without anything being wrong.
                                 if whole {
                                     std::thread::sleep(seconds((n * 20_000) as f64 / rate).saturating_sub(begins.elapsed()));
                                 }
@@ -538,7 +537,7 @@ fn hela_filen_vid_ett_hopp() {
                             }
                         });
                         println!("{name}: hoppen tog {waits:.2?}, {} frågor, {} blink, {:?}, {:?}", server.requests().len(), seen.flashes.len(), seen.error, seen.stats);
-                        // 0, 1, 2 | 9, 10, 11 | 6 till 11
+                        // 0, 1, 2 | 9, 10, 11 | 6 to 11
                         assert_eq!((stage, seen.error.clone()), (2, None), "{name}");
                         check(&name, &seen, 12, 30.0);
                         assert_eq!(seen.stats.damaged, 0, "{name}");
@@ -550,7 +549,7 @@ fn hela_filen_vid_ett_hopp() {
     });
 }
 
-/// Loggen säger vart, hur lång tid det tog och vad det berodde på, men aldrig adressen.
+/// The log says where to, how long it took and what it was due to, but never the address.
 #[test]
 fn loggen_sager_hur_lang_tid_ett_hopp_tog() {
     fair(|| {
@@ -565,7 +564,7 @@ fn loggen_sager_hur_lang_tid_ett_hopp_tog() {
         });
         let (mut log, mut last, mut step) = (Vec::new(), 0, 0);
         watch_until(net(&server.url("/film/kalle/hemlis/1.ts")), 1.0, seconds(6.0), |player, time| {
-            // Ett hopp som bara läser, och två tätt där servern dröjer.
+            // A seek that only reads, and two close together where the server delays.
             if step == 0 && time > seconds(1.0) {
                 assert!(player.seek(12.0));
                 step = 1;
@@ -578,23 +577,23 @@ fn loggen_sager_hur_lang_tid_ett_hopp_tog() {
                 last = number;
                 let event = event.to_string();
                 assert!(!event.contains("kalle") && !event.contains("hemlis"));
-                if event.starts_with("hopp till") {
+                if event.starts_with("seek to") {
                     println!("{event}");
                     log.push(event);
                 }
             }
         });
-        assert!(log.len() == 2 && log[0].starts_with("hopp till 0:00:12: ") && log[1].starts_with("hopp till 0:00:21: "), "{log:?}");
-        assert!(!log[0].contains("Ett hopp före") && log[1].ends_with(". Ett hopp före det hann inte visa något"), "{log:?}");
-        // Till första bilden, väntan på servern och läsning.
+        assert!(log.len() == 2 && log[0].starts_with("seek to 0:00:12: ") && log[1].starts_with("seek to 0:00:21: "), "{log:?}");
+        assert!(!log[0].contains("One seek before") && log[1].ends_with(". One seek before it did not have time to show anything"), "{log:?}");
+        // To the first picture, waiting for the server and reading.
         let times: Vec<Vec<f64>> = log.iter().map(|l| l.split_whitespace().filter_map(|w| w.parse().ok()).collect()).collect();
         assert!(times[0][0] < 0.35 && times[0][1] < 0.2, "{log:?}");
         assert!(times[1][1] >= 0.4 && times[1][2] < 0.35 && (times[1][0] - times[1][1] - times[1][2]).abs() < 0.02, "{log:?}");
     });
 }
 
-/// En kanal som servern bryter efter en sekund. Byter appen kanal strax efteråt var det appen som
-/// stängde, och det är inget att säga. Annars är det ett avbrott.
+/// A channel that the server breaks after one second. If the app changes channel soon after it was the
+/// app that closed, and that is nothing to report. Otherwise it is an interruption.
 #[test]
 fn loggen_sager_avbrott_men_inte_nar_vi_byter_kanal() {
     let data = CHANNEL.clone();
@@ -603,7 +602,7 @@ fn loggen_sager_avbrott_men_inte_nar_vi_byter_kanal() {
         let broken = Arc::new(AtomicBool::new(false));
         let (data, told) = (data.clone(), broken.clone());
         let server = Server::new(move |r, s| {
-            // Den som byter kanal har stängt den förra, så där svarar ingen mer.
+            // Whoever changes channel has closed the previous one, so no one answers there any more.
             let gone = changes && r.path == "/1.ts";
             if r.connection == 0 || !gone {
                 channel(s, &data, begun, 2.0, if r.connection == 0 { 1.0 } else { 99.0 });
@@ -629,14 +628,14 @@ fn loggen_sager_avbrott_men_inte_nar_vi_byter_kanal() {
             }
         });
         println!("byter {changes}: {log:#?}");
-        let again = log.iter().filter(|l| l.starts_with("försöker igen")).count();
+        let again = log.iter().filter(|l| l.starts_with("trying again")).count();
         assert_eq!(again, usize::from(!changes), "{log:?}");
     }
 }
 
-/// Ett stycke av sändningen försvinner på vägen till servern. Är förrådet mindre än så stannar
-/// bilden, och då ska den inte stanna en gång till för samma stycke. Kanalen ligger sedan lika
-/// långt efter sändningen som förut.
+/// A piece of the broadcast is lost on the way to the server. If the buffer is smaller than that the
+/// picture stops, and then it must not stop once more for the same piece. The channel is then as far
+/// behind the broadcast as before.
 #[test]
 fn ett_stycke_som_forsvinner_kostar_bara_en_gang() {
     let data = film(SECONDS as u32, &["-g", "12", "-muxrate", "3M"]);
@@ -653,7 +652,7 @@ fn ett_stycke_som_forsvinner_kostar_bara_en_gang() {
                         live(s, &data, position(5.0 + lost), data.len(), || begun.elapsed().as_secs_f64() / SECONDS) && false
                     });
                     let seen = watch_until(net(&server.url("/1.ts")), 1.0, seconds(11.0), |_, _| {});
-                    // Så långt efter sin egen tid visas varje bild.
+                    // How long after its own time each picture is shown.
                     let behind: Vec<f64> = seen.shown.iter().zip(&seen.pts).map(|(at, pts)| (*at - begun).as_secs_f64() - *pts as f64 / 90_000.0).collect();
                     let gap = seen.pts.windows(2).position(|w| w[1] - w[0] > 45_000).expect("stycket");
                     let (before, after) = (behind[gap / 2], behind[gap + 30]);

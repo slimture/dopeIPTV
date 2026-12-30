@@ -1,6 +1,6 @@
-//! Startar programmet något annat finns en kopia av allt det har öppet i det nya, tills
-//! det är i gång. Spelarens förbindelser ska vara stängda ändå, för kontot tål bara en.
-//! Ett eget provprogram: här görs ögonblicket långt, och det skulle störa andra prov.
+//! When the program starts something else, there is a copy of everything it has open in the new one,
+//! until that is running. The player's connections must be closed anyway, since the account only allows
+//! one. A test program of its own: here the moment is made long, and that would disturb other tests.
 #![cfg(target_os = "linux")]
 #[path = "common/server.rs"]
 mod server;
@@ -17,14 +17,14 @@ use std::time::{Duration, Instant};
 
 const HELD: Duration = Duration::from_millis(600);
 
-/// Kör `then` medan ett nytt program är på väg och har kopior av allt.
+/// Runs `then` while a new program is on its way and has copies of everything.
 fn while_starting<T>(then: impl FnOnce() -> T) -> T {
     let (reader, writer) = std::io::pipe().unwrap();
     std::thread::scope(|scope| {
         scope.spawn(move || {
             let mut command = Command::new("true");
             let tell = writer.try_clone().unwrap();
-            // SAFETY: barnet skriver bara en byte och sover, och det får det göra här.
+            // SAFETY: the child only writes one byte and sleeps, and it is allowed to do that here.
             unsafe {
                 command.pre_exec(move || {
                     (&tell).write_all(&[1])?;
@@ -52,13 +52,13 @@ fn channel() -> Server {
 
 #[test]
 fn inget_ar_oppet_fast_ett_program_startar() {
-    // Efter varandra: kopiorna i det ena provet skulle störa det andra.
+    // One after another: the copies in one test would disturb the other.
     forbindelsen_ar_stangd();
     samma_kanal_i_udp_igen();
 }
 
 fn forbindelsen_ar_stangd() {
-    // Så här blir det för den som bara släpper sin: kopian håller den öppen.
+    // This is how it is for one that only drops its own: the copy keeps it open.
     let server = channel();
     let plain = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
     while server.connections() < 1 {
@@ -66,7 +66,7 @@ fn forbindelsen_ar_stangd() {
     }
     assert_eq!(while_starting(|| (drop(plain), server.open_now()).1), 1, "kopian ska finnas, annars provar det här inget");
 
-    // Den som läser släpper sin, och den som byter kanal öppnar en ny.
+    // The one that reads drops its own, and the one that changes channel opens a new one.
     let server = channel();
     let mut feed = Feed::new(&server.url("/1.ts"), Options::default()).unwrap();
     assert!(matches!(feed.read(&mut [0; 9000]), Ok(Chunk::Data(_))));
@@ -93,7 +93,7 @@ fn forbindelsen_ar_stangd() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Porten till en kanal i UDP är också kvar i kopian. Den som byter tillbaka får vänta lite.
+/// The port of a UDP channel is also left in the copy. The one that changes back has to wait a little.
 fn samma_kanal_i_udp_igen() {
     let port = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let open = || {
@@ -121,7 +121,7 @@ fn samma_kanal_i_udp_igen() {
         drop(first);
         assert!(UdpSocket::bind(("127.0.0.1", port)).is_err(), "kopian ska hålla porten");
     });
-    // Barnet är klart här, så en ny kopia får hålla porten medan vi öppnar igen.
+    // The child is finished here, so a new copy gets to hold the port while we open again.
     let held = UdpSocket::bind(("127.0.0.1", port)).unwrap();
     std::thread::scope(|scope| {
         scope.spawn(move || (std::thread::sleep(Duration::from_millis(200)), drop(held)));

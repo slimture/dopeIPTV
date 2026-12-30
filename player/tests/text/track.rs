@@ -1,4 +1,4 @@
-//! Hela vägen från TS och Matroska: spåren, språken och texten.
+//! All the way from TS and Matroska: the tracks, the languages and the text.
 use crate::common::{Temp, ffprobe};
 use crate::tools::text;
 use crate::writer::{self, Flags, Region, Ts};
@@ -13,7 +13,7 @@ fn dvb_info() -> Vec<u8> {
     [&[0x59, 16][..], b"swe", &[0x10, 0, 1, 0, 2], b"dan", &[0x24, 0, 3, 0, 3]].concat()
 }
 
-/// En sändning med text-tv och bilder: två texter var, och till sist ingen.
+/// A broadcast with teletext and pictures: two texts each, and finally none.
 fn broadcast(start: u64) -> Vec<u8> {
     let mut ts = Ts::new(&[(0x200, 6, teletext_info()), (0x201, 6, dvb_info())]);
     let flags = Flags { erase: true, subtitle: true, hide_header: true, option: 2, serial: true, ..Flags::default() };
@@ -63,14 +63,14 @@ fn sidorna_i_sandningens_tabell() {
         page("swe", false, PageKind::Dvb { composition: 1, ancillary: 2 }),
         page("dan", true, PageKind::Dvb { composition: 3, ancillary: 3 }),
     ]);
-    // FFmpeg läser samma beskrivningar.
+    // FFmpeg reads the same descriptions.
     let file = Temp::with("sidor.ts", &data);
     let theirs = ffprobe(&["-show_streams"], &file.0);
     assert_eq!((theirs[0]["codec_name"].as_str(), theirs[1]["codec_name"].as_str()), ("dvb_teletext", "dvb_subtitle"));
     assert_eq!((theirs[0]["tag:language"].as_str(), theirs[1]["tag:language"].as_str()), ("swe,FIN,nor", "swe,dan"));
 }
 
-/// Trasiga beskrivningar: det som går att läsa ska komma med.
+/// Broken descriptions: what can be read must be included.
 #[test]
 fn trasiga_beskrivningar() {
     let mut info = teletext_info();
@@ -83,7 +83,7 @@ fn trasiga_beskrivningar() {
     assert_eq!(tracks[3].codec, Codec::Unknown(6));
 }
 
-/// Hela vägen till tidslinjen, i olika stora bitar och när klockan slår runt.
+/// All the way to the timeline, in pieces of different sizes and when the clock wraps around.
 #[test]
 fn fran_ts_till_tidslinje() {
     let start = (1u64 << 33) - 90_000 - 10;
@@ -117,7 +117,7 @@ fn fran_ts_till_tidslinje() {
         assert_eq!(at(1.5).as_deref(), Some(words[1]));
         assert_eq!(at(2.5), None);
     }
-    // Den finska sidan finns i tabellen men sänds inte.
+    // The Finnish page is in the table but is not sent.
     let mut decoder = Decoder::new(&tracks[0], 1).unwrap();
     let events: Vec<Event> = whole.iter().flat_map(|p| decoder.decode(p, Some(0))).collect();
     assert_eq!(events, []);

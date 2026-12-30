@@ -1,16 +1,17 @@
-//! Sändningar i TS som är låsta för den som inte har kort i mottagaren. Vi har ingen nyckel
-//! till dem, så det ska sägas i stället för att vänta för alltid.
+//! Broadcasts in TS that are locked for those without a card in the receiver. We have no key to them,
+//! so that should be said instead of waiting forever.
 use std::time::{Duration, Instant};
 
-/// Så länge får det dröja innan något kommer öppet. Den första biten kan vara låst.
+/// It may take this long before something comes in the clear. The first part can be encrypted.
 const PATIENCE: Duration = Duration::from_secs(5);
-pub const WHY: &str = "sändningen är krypterad och nyckeln saknas";
+pub const WHY: &str = "the broadcast is encrypted and the key is missing";
 
 #[derive(Debug, Default)]
 pub struct Wait(Option<Instant>);
 
 impl Wait {
-    /// Är det dags att ge upp? `scrambled` är läsarens svar nu, och med `last` kommer inget mer.
+    /// Is it time to give up? `scrambled` is the reader's answer now, and with `last` nothing more is
+    /// coming.
     pub fn is_over(&mut self, scrambled: bool, last: bool, now: Instant) -> bool {
         if !scrambled {
             self.0 = None;

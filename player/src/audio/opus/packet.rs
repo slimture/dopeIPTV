@@ -1,5 +1,5 @@
-//! Paketets yttre delar: ramar i ett paket (RFC 6716, avsnitt 3), kanalernas
-//! beskrivning (RFC 7845) och huvudet runt varje paket i TS.
+//! The outer parts of the packet: frames in a packet (RFC 6716, section 3), the description of
+//! the channels (RFC 7845) and the header around each packet in TS.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -11,11 +11,11 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
     pub mode: Mode,
-    /// Första CELT-bandet som inte finns.
+    /// The first CELT band that does not exist.
     pub end: usize,
-    /// SILK:s tal per millisekund.
+    /// SILK's numbers per millisecond.
     pub rate: usize,
-    /// Ramens längd i tal vid 48 kHz.
+    /// The length of the frame in numbers at 48 kHz.
     pub size: usize,
     pub stereo: bool,
 }
@@ -32,7 +32,7 @@ impl Header {
     }
 }
 
-/// Så många prov i 48 kHz finns i ett paket.
+/// This many samples at 48 kHz are in a packet.
 pub fn samples(packet: &[u8]) -> usize {
     let Some(&first) = packet.first() else { return 0 };
     let count = match first & 3 {
@@ -54,8 +54,8 @@ pub fn take<'a>(data: &mut &'a [u8], count: usize) -> Option<&'a [u8]> {
     Some(first)
 }
 
-/// Ramarna i nästa paket. När flera strömmar ligger i rad har alla utom den
-/// sista sin längd utskriven, och då är `last` falskt.
+/// The frames in the next packet. When several streams are in a row, all except the
+/// last have their length written out, and then `last` is false.
 pub fn frames<'a>(data: &mut &'a [u8], last: bool) -> Option<(Header, Vec<&'a [u8]>)> {
     let first = take(data, 1)?[0];
     let header = Header::new(first);
@@ -114,20 +114,20 @@ pub fn frames<'a>(data: &mut &'a [u8], last: bool) -> Option<(Header, Vec<&'a [u
     Some((header, frames))
 }
 
-/// Hur strömmarna blir kanaler.
+/// How the streams become channels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub channels: usize,
     pub streams: usize,
-    /// De första så många strömmarna är stereo.
+    /// This many of the first streams are stereo.
     pub coupled: usize,
-    /// Kanalens plats bland strömmarnas kanaler, eller 255 för tyst.
+    /// The channel's place among the streams' channels, or 255 for silent.
     pub map: Vec<u8>,
-    /// Gånger alla värden.
+    /// Times all values.
     pub gain: f32,
-    /// Värden att hoppa över i början av hela strömmen. Behållaren har dem också.
+    /// Values to skip at the start of the whole stream. The container has them too.
     pub skip: usize,
-    /// Om kanalerna ligger som i Vorbis. Annars vet ingen vad de är.
+    /// Whether the channels are ordered as in Vorbis. Otherwise nobody knows what they are.
     pub known: bool,
 }
 
@@ -162,11 +162,11 @@ impl Layout {
                 let map = map[..channels].to_vec();
                 Ok(Self { channels, streams: *streams as usize, coupled: *coupled as usize, map, gain: 1.0, skip: 0, known })
             }
-            _ => Err(format!("Opus med kanalfamilj {family} stöds inte")),
+            _ => Err(format!("Opus with channel family {family} is not supported")),
         }
     }
 
-    /// Koden i TS: 1 till 8 är vanliga kanaler, och från 0x82 är alla mono.
+    /// The code in TS: 1 to 8 are ordinary channels, and from 0x82 all are mono.
     fn broadcast(code: u8, rest: &[u8]) -> Result<Self, String> {
         let layout = |channels: usize, streams: usize, map: &[u8], known: bool| Self {
             channels,
@@ -191,7 +191,7 @@ impl Layout {
                 let count = code & 15;
                 layout(count as usize, count as usize, &(0..count).collect::<Vec<_>>(), true)
             }
-            _ => return Err(format!("Opus i TS med kanalkod {code:#x} ({} byte) stöds inte", rest.len())),
+            _ => return Err(format!("Opus in TS with channel code {code:#x} ({} bytes) is not supported", rest.len())),
         })
     }
 
@@ -199,13 +199,13 @@ impl Layout {
         let all = self.streams + self.coupled;
         let sound = self.channels > 0 && self.streams > 0 && self.coupled <= self.streams && all <= 255;
         if !sound || self.map.iter().any(|&m| m != 255 && m as usize >= all) {
-            return Err("Kanalerna i Opus är fel beskrivna".into());
+            return Err("The channels in Opus are described wrongly".into());
         }
         Ok(self)
     }
 }
 
-/// Ett paket i TS, och hur många värden som ska bort i början och slutet.
+/// A packet in TS, and how many values are to be removed at the start and the end.
 pub struct Unit<'a> {
     pub data: &'a [u8],
     pub start: usize,

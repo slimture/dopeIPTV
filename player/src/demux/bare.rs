@@ -1,6 +1,6 @@
-//! Ljud utan förpackning: ramar av AAC (ADTS), MPEG-ljud eller Dolby efter
-//! varandra, som i webbradio och i HLS med bara ljud. Där säger ett ID3-märke
-//! först i varje bit när den ska spelas (RFC 8216, 3.4).
+//! Audio without a container: frames of AAC (ADTS), MPEG audio or Dolby one after another, as in web
+//! radio and in audio-only HLS. There an ID3 tag at the start of each segment says when it is to be
+//! played (RFC 8216, 3.4).
 use super::keys::{Keys, Secret};
 use super::music::{Reel, guide::Guide, samples, ticks};
 use super::{sample_aes, AudioInfo, Codec, Demuxer, Packet, Tags, Track};
@@ -8,7 +8,7 @@ use crate::audio::ac3::header::Header as Dolby;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Större än så är inget märke. Skivomslag kan vara stora.
+/// Larger than this is not a tag. Cover art can be large.
 pub(crate) const MOST_TAG: usize = 32 << 20;
 const OWNER: &[u8] = b"com.apple.streaming.transportStreamTimestamp\0";
 const RATES: [u32; 13] = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8000, 7350];
@@ -19,12 +19,13 @@ pub(crate) struct Frame {
     pub samples: u32,
     pub rate: u32,
     channels: u32,
-    /// Bytes per ram i snitt, när huvudet säger det exakt.
+    /// Bytes per frame on average, when the header states it exactly.
     pace: f64,
 }
 
-/// Lagret i ljud från MPEG, 1 till 3, ur ramens eget huvud. Börjar paketet inte med en ram
-/// ska nästa ram stämma också, för annars kan det vara ljudets innehåll som liknar en.
+/// The layer in MPEG audio, 1 to 3, from the frame's own header. If the packet does not start with a
+/// frame the next frame must also match, because otherwise it can be the content of the audio that
+/// resembles one.
 pub(crate) fn layer(data: &[u8]) -> Option<u8> {
     let size = |at: usize| frame(data.get(at..)?).filter(|f| f.codec == Codec::MpegAudio).map(|f| f.size);
     let found = |at: &usize| size(*at).is_some_and(|size_here| *at == 0 || size(at + size_here).is_some());
@@ -32,11 +33,11 @@ pub(crate) fn layer(data: &[u8]) -> Option<u8> {
     Some(4 - (data[at + 1] >> 1 & 3))
 }
 
-/// Ramens huvud. Åtta bytes räcker.
+/// The header of the frame. Eight bytes are enough.
 pub(crate) fn frame(d: &[u8]) -> Option<Frame> {
     if let Some(h) = Dolby::parse(d) {
         let codec = if h.version > 10 { Codec::Eac3 } else { Codec::Ac3 };
-        // En delström med fler kanaler hör till den förra.
+        // A substream with more channels belongs to the previous one.
         let samples = if h.kind == crate::audio::ac3::header::Kind::Dependent { 0 } else { h.blocks as u32 * 256 };
         return (h.rate > 0).then_some(Frame { codec, size: h.size, samples, rate: h.rate, channels: 0, pace: 0.0 });
     }
@@ -51,7 +52,7 @@ pub(crate) fn frame(d: &[u8]) -> Option<Frame> {
     if b & 0xe0 != 0xe0 {
         return None;
     }
-    // ISO 11172-3, 2.4.2.3 och 13818-3: version, lager, bittakt och ljudtakt.
+    // ISO 11172-3, 2.4.2.3 and 13818-3: version, layer, bit rate and sample rate.
     const KBPS: [[u32; 14]; 5] = [
         [32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
         [32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
@@ -82,26 +83,26 @@ pub(crate) fn frame(d: &[u8]) -> Option<Frame> {
     Some(Frame { codec: Codec::MpegAudio, size: size as usize, samples, rate, channels: if d >> 6 == 3 { 1 } else { 2 }, pace })
 }
 
-/// Hela märkets längd, om det börjar ett här.
+/// The length of the whole tag, if one starts here.
 pub(crate) fn tag(d: &[u8]) -> Option<usize> {
     let &[b'I', b'D', b'3', _, _, flags, a, b, c, d, ..] = d else { return None };
     let size = [a, b, c, d].iter().try_fold(0usize, |v, &b| (b < 128).then_some(v << 7 | usize::from(b)))?;
     Some(10 + size + if flags & 0x10 != 0 { 10 } else { 0 })
 }
 
-/// Tiden som Apple lägger i märket, i 90 kHz.
+/// The time that Apple puts in the tag, in 90 kHz.
 fn time(tag: &[u8]) -> Option<u64> {
     let at = tag.windows(OWNER.len()).position(|w| w == OWNER)? + OWNER.len();
     let bytes = tag.get(at..at + 8)?;
     Some(u64::from_be_bytes(bytes.try_into().ok()?) & ((1 << 33) - 1))
 }
 
-/// Kan det här vara början på ljud? Åtta bytes räcker.
+/// Can this be the start of audio? Eight bytes are enough.
 pub fn looks_like(data: &[u8]) -> bool {
     data.starts_with(b"ID3") || frame(data).is_some()
 }
 
-/// Följs ramen av en till, någonstans i början?
+/// Is the frame followed by another, somewhere near the beginning?
 pub fn is_sure(data: &[u8]) -> bool {
     let data = &data[tag(data).unwrap_or(0).min(data.len())..];
     data.is_empty() || (0..data.len().min(4096)).any(|at| {
@@ -110,7 +111,7 @@ pub fn is_sure(data: &[u8]) -> bool {
     })
 }
 
-/// Så mycket av slutet kan vara uppgifter om låten.
+/// This much of the end can be information about the song.
 const TAIL: u64 = 64 << 10;
 
 #[derive(Default)]
@@ -118,27 +119,27 @@ pub struct BareDemuxer {
     reel: Reel,
     tracks: Vec<Track>,
     out: VecDeque<Packet>,
-    /// Tiden för nästa ram, och det som blev över i avrundningen.
+    /// The time of the next frame, and what was left over in the rounding.
     pts: u64,
     rest: u64,
     lost: bool,
     secret: Option<Secret>,
-    /// I en fil: var tiderna ligger, och numret på nästa ram.
+    /// In a file: where the times are, and the number of the next frame.
     guide: Option<Guide>,
     number: u64,
-    /// Vi hoppade till en plats där bara platsen säger vilken ram det är, och
-    /// ingen har räknat dem dit.
+    /// We jumped to a position where only the position says which frame it is, and nobody has counted
+    /// them up to there.
     guess: bool,
     astray: bool,
-    /// Tystnaden i början är sagd.
+    /// The silence at the start has been stated.
     begun: bool,
-    /// Slutet läses, och sedan går det vidare härifrån.
+    /// The end is being read, and then it continues from here.
     tail: Option<u64>,
     tags: Option<Arc<Tags>>,
 }
 
 impl BareDemuxer {
-    /// `length` är filens längd i bytes, när det går att läsa var som helst i den.
+    /// `length` is the length of the file in bytes, when it can be read anywhere.
     pub fn new(length: Option<u64>) -> Self {
         Self { reel: Reel::new(length), ..Self::default() }
     }
@@ -147,7 +148,7 @@ impl BareDemuxer {
         let mut at = 0;
         while self.tail.is_none() {
             let data = &self.reel.data()[at..];
-            // Vid slutet saknas nästa ram att jämföra med.
+            // At the end there is no next frame to compare with.
             if data.len() < 10 && !(end && data.len() >= 7) {
                 break;
             }
@@ -173,7 +174,7 @@ impl BareDemuxer {
             if data.len() < f.size + if end { 0 } else { 3 } {
                 break;
             }
-            // Ett synkord kan finnas inuti data: nästa ram ska också stämma.
+            // A sync word can occur inside the data: the next frame must also match.
             let after = &data[f.size..];
             let follows = after.len() < 3 || after.starts_with(b"ID3") || after[..2] == data[..2] || after[0] == 0xff && data[0] == 0xff && after[1] & 0xf6 == data[1] & 0xf6;
             if !follows && self.lost {
@@ -224,7 +225,7 @@ impl BareDemuxer {
             } else if !self.astray {
                 guide.count(offset, f.size as u64);
             }
-            // Proven som kodaren lade till hörs inte.
+            // The samples that the encoder added are not heard.
             let (from, to) = guide.heard();
             let per = u64::from(f.samples);
             let (start, stop) = (self.number * per, (self.number + 1) * per);
@@ -245,7 +246,7 @@ impl BareDemuxer {
         self.out.push_back(packet);
     }
 
-    /// Uppgifterna sist i filen, bakifrån: ID3v1 och före det APE.
+    /// The information at the end of the file, from the back: ID3v1 and before it APE.
     fn end_tags(&mut self) {
         let mut data = self.reel.data();
         let mut tags = Tags::default();
@@ -325,7 +326,7 @@ impl Demuxer for BareDemuxer {
         (self.number, self.begun) = (number.unwrap_or(0), false);
         self.out.clear();
         self.reel.go(at);
-        // Där vi inte vet var ramarna börjar ska den första följas av en till.
+        // Where we do not know where the frames start, the first must be followed by another.
         self.lost = number.is_none();
     }
 
@@ -343,7 +344,7 @@ mod tests {
         let of = |second: u8| [vec![0xff, second, 0x90, 0], vec![0; frame(&[0xff, second, 0x90, 0, 0, 0, 0, 0]).unwrap().size - 4]].concat();
         let (one, two, three) = (of(0xff), of(0xfd), of(0xfb));
         assert_eq!([&one, &two, &three].map(|d| layer(d)), [Some(1), Some(2), Some(3)]);
-        // Mitt i ett paket, efter något som liknar en ram men inte är det.
+        // In the middle of a packet, after something that resembles a frame but is not one.
         assert_eq!(layer(&[&[7, 0xff, 0xfd, 0x90, 0][..], &three, &three].concat()), Some(3));
         assert_eq!((layer(&[&[7][..], &three].concat()), layer(&[]), layer(&[0xff; 100])), (None, None, None));
     }
@@ -351,10 +352,10 @@ mod tests {
     #[test]
     fn ramarnas_langd() {
         let get = |d: &[u8]| frame(d).map(|f| (f.codec, f.size, f.samples, f.rate, f.channels));
-        // 128 kbit/s i 44,1 kHz: det klassiska 417 eller 418.
+        // 128 kbit/s at 44.1 kHz: the classic 417 or 418.
         assert_eq!(get(&[0xff, 0xfb, 0x90, 0, 0, 0, 0, 0]), Some((Codec::MpegAudio, 417, 1152, 44_100, 2)));
         assert_eq!(get(&[0xff, 0xfb, 0x92, 0xc0, 0, 0, 0, 0]), Some((Codec::MpegAudio, 418, 1152, 44_100, 1)));
-        // Lager 2 i 48 kHz och 192 kbit/s, och lager 3 i 24 kHz.
+        // Layer 2 at 48 kHz and 192 kbit/s, and layer 3 at 24 kHz.
         assert_eq!(get(&[0xff, 0xfd, 0xa4, 0, 0, 0, 0, 0]), Some((Codec::MpegAudio, 576, 1152, 48_000, 2)));
         assert_eq!(get(&[0xff, 0xf3, 0x84, 0, 0, 0, 0, 0]), Some((Codec::MpegAudio, 192, 576, 24_000, 2)));
         for bad in [&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff][..], &[0xff, 0xfb], &[0; 8], &[0xff, 0xfb, 0, 0, 0, 0, 0, 0]] {

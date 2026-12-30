@@ -1,5 +1,5 @@
-//! Provar grafikkortet medan en film spelas i programvara: varje svar som provet kan ge,
-//! det som avbryter det, och att det aldrig stör det som spelas.
+//! Tests the GPU while a film plays in software: every answer the test can give,
+//! what aborts it, and that it never disturbs what is playing.
 #[path = "common/kort.rs"]
 mod common;
 #[path = "gpu/mod.rs"]
@@ -22,8 +22,9 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// Bara ett prov i taget går i en process, och proven mäter verklig tid. Tappas en bild för att
-/// datorn lät våra trådar vänta görs det om: då är det rätt att provet avbryts.
+/// Only one GPU test at a time runs in a process, and the tests measure real time. If a picture is
+/// dropped because the computer kept our threads waiting it is redone: then it is right that the GPU
+/// test is aborted.
 fn alone(test: impl Fn()) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -44,7 +45,8 @@ fn film(seconds: u32, size: &str, format: &str, extra: &[&str]) -> Vec<u8> {
     verktyg::ffmpeg(&args, &[])
 }
 
-/// Där processortiden ska synas. Wine räknar den i steg om 10 ms, och når inte ett enda med en liten film.
+/// Where the CPU time must be visible. Wine counts it in steps of 10 ms, and does not reach a single
+/// one with a small film.
 const HEAVY: &str = if cfg!(windows) { "1280x720" } else { "320x240" };
 
 static H264: LazyLock<Vec<u8>> = LazyLock::new(|| film(45, "320x240", "yuv420p", &X264));
@@ -57,7 +59,7 @@ fn player(film: &[u8]) -> Player {
     Player::open(source(film), Box::new(|| Box::new(Silent::new(1.0))))
 }
 
-/// Spelar vidare tills `done` säger ja, och ger så lång tid det tog.
+/// Keeps playing until `done` says yes, and returns how long it took.
 fn play(player: &Player, most: f64, mut done: impl FnMut(&Player) -> bool) -> Duration {
     let begun = Instant::now();
     while !done(player) {
@@ -84,7 +86,7 @@ fn answer(player: &Player) -> Option<Outcome> {
     if let Trial::Done { outcome, .. } = player.trial() { Some(outcome) } else { None }
 }
 
-/// Provar kortet, och ger svaret. Uppspelningen får inte ha tappat något.
+/// Tests the GPU, and returns the answer. The playback must not have dropped anything.
 fn tried(player: &Player, maker: Maker, what: &str) -> Outcome {
     assert!(player.try_card_on(maker), "{what}: {:?}", player.trial());
     let time = play(player, 25.0, |p| answer(p).is_some());
@@ -154,7 +156,7 @@ fn varje_format_klarar_det_en_gang() {
     }
 }
 
-/// H.264 i tio bitar har inget kort, och avkodaren säger det själv.
+/// No GPU has H.264 in ten bits, and the decoder says so itself.
 #[test]
 fn tio_bitar_i_h264() {
     alone(tio_bitar_i_h264_en_gang);
@@ -183,7 +185,7 @@ fn varje_svar_en_gang() {
         ("rätt", None, Verdict::Good),
         ("en punkt fel", Some((20, Break::Flip)), Verdict::Wrong),
         ("långsamt", Some((0, Break::Slow)), Verdict::Slow),
-        // Över gränsen på 24 ms tillsammans, men de görs samtidigt när det spelas.
+        // Above the limit of 24 ms together, but they are done at the same time during playback.
         ("långt till minnet", Some((0, Break::Fetch)), Verdict::Good),
         ("klarar inte strömmen", Some((0, Break::Never)), Verdict::Unsupported),
         ("tappas", Some((5, Break::Answer)), Verdict::NotNow),
@@ -201,14 +203,14 @@ fn varje_svar_en_gang() {
         untouched(&player, what);
         common::sound(&log);
     }
-    let missing: Maker = Arc::new(|_| Err(Fault::Missing("inget kort".into())));
-    assert_eq!(tried(&player, missing, "inget kort").verdict, Verdict::NoCard);
-    untouched(&player, "inget kort");
-    let told = events(&player).iter().filter(|e| e.contains("provet av grafikkortet")).count();
+    let missing: Maker = Arc::new(|_| Err(Fault::Missing("no GPU".into())));
+    assert_eq!(tried(&player, missing, "no GPU").verdict, Verdict::NoCard);
+    untouched(&player, "no GPU");
+    let told = events(&player).iter().filter(|e| e.contains("the test of the GPU")).count();
     assert_eq!(told, 8, "{:?}", events(&player));
 }
 
-/// Kortet svarar aldrig på en bild. Vår egen kod märker det efter ett par sekunder.
+/// The GPU never answers for a picture. Our own code notices after a couple of seconds.
 #[test]
 fn en_bild_som_aldrig_blir_klar() {
     alone(en_bild_som_aldrig_blir_klar_en_gang);
@@ -224,7 +226,7 @@ fn en_bild_som_aldrig_blir_klar_en_gang() {
     }
 }
 
-/// Släpper drivrutinen, också när provet faller.
+/// Releases the driver, also when the test fails.
 struct Free(Arc<AtomicBool>);
 
 impl Drop for Free {
@@ -233,7 +235,7 @@ impl Drop for Free {
     }
 }
 
-/// En drivrutin som inte kommer tillbaka från ett anrop förrän den släpps.
+/// A driver that does not return from a call until it is released.
 fn stuck() -> (Maker, Free) {
     let free = Arc::new(AtomicBool::new(false));
     let wait = free.clone();
@@ -257,14 +259,14 @@ fn en_drivrutin_som_sitter_fast_en_gang() {
     let (maker, free) = stuck();
     assert_eq!(tried(&player, maker, "sitter fast").verdict, Verdict::Silent);
     untouched(&player, "sitter fast");
-    // Inget nytt prov fastnar på samma ställe, och svaret kommer direkt.
+    // No new test gets stuck in the same place, and the answer comes directly.
     assert!(!player.try_card_on(fake(&Arc::default(), None)));
     assert_eq!(answer(&player).unwrap().verdict, Verdict::Silent);
-    // Den som har valt kortet får programvaran i stället för att fastna.
+    // Whoever has chosen the GPU gets the software instead of getting stuck.
     player.use_card(Choice::parse("auto").unwrap());
     player.change(source(&H264));
     begin(&player);
-    assert!(events(&player).iter().any(|e| e.contains("svarar inte")), "{:?}", events(&player));
+    assert!(events(&player).iter().any(|e| e.contains("does not answer")), "{:?}", events(&player));
     player.use_card(Choice::No);
     let begun = Instant::now();
     drop(player);
@@ -276,7 +278,7 @@ fn en_drivrutin_som_sitter_fast_en_gang() {
     assert_eq!(tried(&again, fake(&Arc::default(), None), "efteråt").verdict, Verdict::Good);
 }
 
-/// Bryter på olika ställen i provet: medan det samlar, och medan kortet avkodar.
+/// Aborts at different points in the test: while it collects, and while the GPU decodes.
 #[test]
 fn byte_och_stangning_mitt_i() {
     alone(byte_och_stangning_mitt_i_en_gang);
@@ -302,7 +304,7 @@ fn byte_och_stangning_mitt_i_en_gang() {
                 assert_eq!(player.trial(), Trial::None);
                 begin(&player);
                 assert_eq!((player.trial(), player.stats().dropped), (Trial::None, 0));
-                // Det förra provet är borta, så ett nytt går att göra.
+                // The previous test is gone, so a new one can be made.
                 assert_eq!(tried(&player, fake(&log, None), "efter bytet").verdict, Verdict::Good);
                 untouched(&player, "efter bytet");
             }
@@ -327,19 +329,19 @@ fn det_som_inte_gar_att_prova_en_gang() {
     assert_eq!(quiet.trial(), Trial::None);
     assert!(!quiet.try_card_on(fake(&log, None)));
     assert_eq!(answer(&quiet).unwrap().verdict, Verdict::NotNow);
-    // Inget kort avkodar formatet.
+    // No GPU decodes the format.
     let old = film(8, "320x240", "yuv420p", &["-c:v", "mpeg2video", "-g", "12"]);
     let player = player(&old);
     begin(&player);
     assert!(!player.try_card_on(fake(&log, None)));
     assert_eq!(answer(&player).unwrap().verdict, Verdict::Unsupported);
-    // Kortet avkodar redan.
+    // The GPU is already decoding.
     player.use_card(choice(&log, Duration::from_secs(600), |_| None));
     player.change(source(&H264));
     begin(&player);
     assert!(player.load().on_card && !player.try_card_on(fake(&log, None)));
     assert_eq!(answer(&player).unwrap().verdict, Verdict::NotNow);
-    // Filmen är slut innan det finns något att prova.
+    // The film ends before there is anything to test.
     player.use_card(Choice::No);
     player.change(source(&film(4, "320x240", "yuv420p", &X264)));
     play(&player, 20.0, |p| p.stats().shown > 85);
@@ -349,7 +351,7 @@ fn det_som_inte_gar_att_prova_en_gang() {
     assert_eq!(log.opened.load(Ordering::Relaxed), 1, "kortet öppnades bara av spelaren");
 }
 
-/// Den som visar bilderna hinner inte: då avbryts provet genast.
+/// Whoever shows the pictures does not keep up: then the test is aborted at once.
 #[test]
 fn en_bild_for_sent_avbryter() {
     alone(en_bild_for_sent_avbryter_en_gang);
@@ -367,9 +369,9 @@ fn en_bild_for_sent_avbryter_en_gang() {
     play(&player, 1.0, |p| answer(p).is_some());
     let outcome = answer(&player).unwrap();
     assert_eq!(outcome.verdict, Verdict::NotNow, "{outcome:?}");
-    assert!(outcome.why.contains("för sent"), "{outcome:?}");
-    // Bilder har tappats nyss, så nu avbryter bara det som är värre än förut.
-    // Tråden från det avbrutna provet är borta strax efter svaret, och först då går det att börja om.
+    assert!(outcome.why.contains("too late"), "{outcome:?}");
+    // Pictures have just been dropped, so now only what is worse than before aborts. The thread from the
+    // aborted test is gone shortly after the answer, and only then is it possible to start over.
     let begun = Instant::now();
     while !player.try_card_on(fake(&log, None)) {
         assert!(begun.elapsed() < Duration::from_millis(200), "{:?}", player.trial());
@@ -380,7 +382,7 @@ fn en_bild_for_sent_avbryter_en_gang() {
     assert_eq!(player.stats().dropped, before);
 }
 
-/// Så mycket minne processen har, i kB.
+/// How much memory the process has, in kB.
 fn memory() -> Option<i64> {
     let text = std::fs::read_to_string("/proc/self/status").ok()?;
     text.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().trim_end_matches(" kB").parse().ok()
@@ -388,9 +390,9 @@ fn memory() -> Option<i64> {
 
 #[test]
 fn manga_prov_i_rad_vaxer_inte() {
-    // Varje ny tråd kan få ett eget förråd av glibc, och de växer olika mycket från gång till gång.
-    // Det ser ut som en läcka men är det inte. Med ett enda förråd står minnet helt stilla, så
-    // provet kör om sig självt med det. glibc läser inställningen bara när programmet startar.
+    // Each new thread can get an arena of its own from glibc, and they grow differently from time to time.
+    // It looks like a leak but is not. With a single arena the memory stands completely still, so
+    // the test reruns itself with that. glibc reads the setting only when the program starts.
     const ONE: &str = "MALLOC_ARENA_MAX";
     if cfg!(target_os = "linux") && std::env::var_os(ONE).is_none() {
         return alone(|| {
@@ -415,13 +417,13 @@ fn manga_prov_i_rad_vaxer_inte_en_gang() {
     untouched(&player, "många prov");
     common::sound(&log);
     println!("minne efter varje prov, kB: {sizes:?}");
-    // Trådarnas förråd växer i enstaka steg på några MB. Något som blir kvar växer varje gång:
-    // paketen från ett prov är flera hundra kB, och en enda bild 345.
+    // The threads' arenas grow in single steps of a few MB. Something that is left behind grows every time:
+    // the packets from one test are several hundred kB, and a single picture 345.
     let grew = sizes.windows(2).skip(3).filter(|w| w[1] - w[0] > 200).count();
     assert!(grew <= 4, "{sizes:?}");
 }
 
-/// Talen som säger hur nära gränsen programvaran är.
+/// The numbers that say how close to the limit the software is.
 #[test]
 fn belastningen_ar_rimlig() {
     alone(belastningen_ar_rimlig_en_gang);
@@ -431,7 +433,7 @@ fn belastningen_ar_rimlig_en_gang() {
     let player = player(&film(45, HEAVY, "yuv420p", &X264));
     assert_eq!(player.load().share, None);
     begin(&player);
-    // Wine räknar varje tråds tid i steg om 10 ms, så där kan det dröja innan det syns något.
+    // Wine counts each thread's time in steps of 10 ms, so there it can take a while before anything shows.
     play(&player, 20.0, |p| p.load().share.is_some_and(|share| share > 0.0 || cfg!(not(windows))));
     let Load { share, picture, interval, cores, skipped, lately, on_card, .. } = player.load();
     assert!(share.is_some_and(|s| s > 0.0 && s < 0.3) && picture > 0.0 && (interval - 40.0).abs() < 1.0 && cores > 0, "{:?}", player.load());
@@ -441,9 +443,9 @@ fn belastningen_ar_rimlig_en_gang() {
     assert!((fast.interval - 20.0).abs() < 1.0 && fast.share > share, "{fast:?}");
 }
 
-/// Var gränsen går: höjer farten ett steg i taget tills bilder hoppas över. Körs för sig med
-/// olika många kärnor, som `taskset -c 8,9 ... mat_gransen --ignored`. DOPE_MATFILM är en egen film,
-/// och DOPE_MATFART farterna, som "0.5 0.75 1".
+/// Where the limit is: raises the speed one step at a time until pictures are skipped. Run separately
+/// with different numbers of cores, like `taskset -c 8,9 ... mat_gransen --ignored`. DOPE_MATFILM is a
+/// film of your own, and DOPE_MATFART the speeds, like "0.5 0.75 1".
 #[test]
 #[ignore]
 fn mat_gransen() {
@@ -471,7 +473,7 @@ fn mat_gransen() {
     }
 }
 
-/// Vad provet kostar i tid och minne, med en stor film. DOPE_MATFILM som ovan.
+/// What the test costs in time and memory, with a large film. DOPE_MATFILM as above.
 #[test]
 #[ignore]
 fn mat_kostnaden() {
@@ -483,7 +485,7 @@ fn mat_kostnaden() {
         let rest: Vec<f64> = text.rsplit(')').next().unwrap().split_whitespace().skip(11).take(2).map(|n| n.parse().unwrap()).collect();
         (rest[0] + rest[1]) * 10.0
     };
-    // Öppnas och slår fel direkt: det som är kvar är att samla och räkna.
+    // Opens and fails directly: what is left is collecting and counting.
     let collects: Maker = Arc::new(|_| Err(Fault::Never("bara samlar".into())));
     for (what, maker) in [("inget prov", None), ("bara samlar", Some(collects)), ("låtsaskort", Some(fake(&Arc::default(), None))), ("inget prov", None)] {
         let (cpu, begun, start) = (ticks(), Instant::now(), memory().unwrap_or(0));
@@ -499,8 +501,8 @@ fn mat_kostnaden() {
     }
 }
 
-/// Datorns eget kort. Svaret beror på datorn, så det skrivs ut. Ett kort som säger att det klarar
-/// strömmen ska ha gjort varje bild rätt, och det som spelas får aldrig störas.
+/// The computer's own GPU. The answer depends on the computer, so it is printed. A GPU that says it can
+/// handle the stream must have done every picture right, and what is playing may never be disturbed.
 #[test]
 #[ignore = "kräver ett riktigt grafikkort"]
 fn datorns_eget_kort() {
@@ -533,8 +535,8 @@ fn datorns_eget_kort_en_gang() {
     }
 }
 
-/// Vart tiden för en bild på datorns eget kort tar vägen, i HEVC 4K tio bitar eller DOPE_MATFILM,
-/// med vanliga trådar och med trådar som låter allt annat gå före. Inget spelas under tiden.
+/// Where the time for a picture on the computer's own GPU goes, in HEVC 4K ten bits or DOPE_MATFILM,
+/// with ordinary threads and with threads that let everything else go first. Nothing plays meanwhile.
 #[test]
 #[ignore = "kräver ett riktigt grafikkort"]
 fn mat_delarna() {
@@ -545,8 +547,9 @@ fn mat_delarna() {
     let track = demuxer.tracks().iter().find(|t| Decoder::can_play(t.codec)).expect("ingen bild").clone();
     let packets: Vec<_> = std::iter::from_fn(|| demuxer.next_packet()).filter(|p| p.track == track.id).take(200).collect();
     let fetch = |picture: &Picture| (0..3).for_each(|plane| _ = picture.plane(plane));
-    // Hur bilderna tas om hand: inte alls, hämtas i samma tråd som väntar på kortet, hämtas och
-    // räknas i en tråd som går sist, eller hämtas i en egen tråd som när det spelas.
+    // How the pictures are taken care of: not at all, fetched in the same thread that waits for the GPU,
+    // fetched and converted in a thread that goes last, or fetched in a thread of its own as during
+    // playback.
     let run = |how: usize| {
         let mut decoder = Decoder::with_threads(track.codec, &track.private, 1).unwrap();
         decoder.use_card(&Choice::Only(card::fresh()));

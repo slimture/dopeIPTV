@@ -1,4 +1,4 @@
-//! En stillbild av det som visas, i rätt form och rätt färger.
+//! A still image of what is shown, in the right shape and the right colors.
 use super::view::{Shape, Subject, View, Zoom};
 use super::{png, subtitles::Subtitles};
 use crate::text::Cue;
@@ -6,7 +6,7 @@ use crate::video::{Matrix, Picture};
 use crate::video::light::{Plan, Recipe};
 use std::sync::Arc;
 
-/// Åtta bitar rött, grönt och blått per punkt, rad för rad.
+/// Eight bits of red, green and blue per pixel, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Still {
     pub width: usize,
@@ -14,10 +14,10 @@ pub struct Still {
     pub rgb: Vec<u8>,
 }
 
-/// Större än så här blir ingen stillbild, vad filen än säger om sin form.
+/// No still image gets larger than this, whatever the file says about its shape.
 const LARGEST: usize = 16384;
 
-/// Hur mycket rött och blått väger i ljusheten.
+/// How much red and blue weigh in the brightness.
 pub fn weights(matrix: Matrix, height: usize) -> (f32, f32) {
     match matrix {
         Matrix::Bt601 => (0.299, 0.114),
@@ -28,19 +28,19 @@ pub fn weights(matrix: Matrix, height: usize) -> (f32, f32) {
     }
 }
 
-/// Två grannar och vikten för den andra, för en färgpunkt i halv upplösning.
+/// Two neighbors and the weight of the second one, for a chroma sample in half resolution.
 fn between(place: f32, most: usize) -> (usize, usize, f32) {
     let place = place.clamp(0.0, most as f32 - 1.0);
     (place as usize, (place as usize + 1).min(most - 1), place.fract())
 }
 
-/// En rad av bilden, från `x` och så många punkter som `out` rymmer.
+/// A row of the picture, from `x` and as many pixels as `out` holds.
 fn row(p: &Picture, x: usize, y: usize, out: &mut [[f32; 3]]) {
     let f = p.format;
     let (red, blue) = weights(f.colours().matrix, f.height);
     let green = 1.0 - red - blue;
     let (black, light, tint) = if f.colour.full_range { (0.0, 255.0, 255.0) } else { (16.0, 219.0, 224.0) };
-    // Färgens rader ligger mitt emellan ljusets, men i sidled i linje.
+    // The chroma rows lie midway between the luma rows, but are aligned horizontally.
     let (y0, y1, down) = between((y as f32 - 0.5) / 2.0, f.height.div_ceil(2));
     let lines = [p.bytes(1), p.bytes(2)].map(|(data, stride)| [y0, y1].map(|y| &data[y * stride..]));
     let (own, stride) = p.bytes(0);
@@ -57,8 +57,8 @@ fn row(p: &Picture, x: usize, y: usize, out: &mut [[f32; 3]]) {
     }
 }
 
-/// Färger i HDR och i större färgrymder räknade om för en vanlig skärm, som en
-/// tabell över hela färgrymden: `Plan::show` är för långsam för varje punkt.
+/// Colors in HDR and in larger color spaces converted for an ordinary screen, as a
+/// table over the whole color space: `Plan::show` is too slow for every pixel.
 struct Shown(Vec<[f32; 3]>);
 
 impl Shown {
@@ -70,7 +70,7 @@ impl Shown {
         Self((0..SIDE * SIDE * SIDE).map(|n| plan.show([n / (SIDE * SIDE), n / SIDE % SIDE, n % SIDE].map(part)).map(|v| v as f32)).collect())
     }
 
-    /// Rakt mellan de åtta närmaste.
+    /// Linear between the eight nearest.
     fn show(&self, colour: [f32; 3]) -> [f32; 3] {
         let place = colour.map(|v| v.clamp(0.0, 1.0) * Self::STEPS as f32);
         let low = place.map(|v| (v as usize).min(Self::STEPS - 1));
@@ -89,13 +89,13 @@ impl Shown {
     }
 }
 
-/// Vikter för fyra grannar, samma mjuka kurva som i OpenGL.
+/// Weights for four neighbors, the same smooth curve as in OpenGL.
 fn curve(x: f32) -> [f32; 4] {
     let (x2, x3) = (x * x, x * x * x);
     [2.0 * x2 - x3 - x, 3.0 * x3 - 5.0 * x2 + 2.0, 4.0 * x2 - 3.0 * x3 + x, x3 - x2].map(|w| w * 0.5)
 }
 
-/// För varje ny punkt: fyra grannar och deras vikter.
+/// For each new pixel: four neighbors and their weights.
 fn stretch(old: usize, new: usize) -> Vec<([usize; 4], [f32; 4])> {
     (0..new)
         .map(|n| {
@@ -107,16 +107,16 @@ fn stretch(old: usize, new: usize) -> Vec<([usize; 4], [f32; 4])> {
         .collect()
 }
 
-/// Finns hela den synliga bilden?
+/// Is the whole visible picture there?
 fn whole(p: &Picture) -> bool {
     let holds = |n| (p.plane(n).width, p.plane(n).height) == p.format.plane(n);
     p.format.width > 0 && p.format.height > 0 && (0..3).all(holds)
 }
 
 impl Still {
-    /// `turn` är filens egen vridning i kvarts varv. Från `view` används
-    /// färger, form, utsnitt och vridning, men inte zoom eller utsträckning,
-    /// som hör till fönstret. Undertexterna ritas på om de är med.
+    /// `turn` is the file's own rotation in quarter turns. From `view`, the colors,
+    /// shape, crop and rotation are used, but not zoom or stretching,
+    /// which belong to the window. The subtitles are drawn on it if they are given.
     pub fn new(p: &Arc<Picture>, view: &View, turn: u8, text: Option<(&mut Subtitles, &[&Cue])>) -> Option<Self> {
         if !whole(p) {
             return None;
@@ -126,7 +126,7 @@ impl Still {
         let view = View { shape, zoom: Zoom::Times(1.0), ..*view };
         let subject = Subject { size: (p.format.width, p.format.height), aspect: p.format.aspect, turn };
         let [x, y, w, h] = view.cut(subject.size);
-        // Kvadratiska punkter: den ena sidan växer, så att inget går förlorat.
+        // Square pixels: one side grows, so that nothing is lost.
         let (a, b) = view.shape(subject);
         let ratio = (a / b) / (w as f64 / h as f64);
         let grown = |size: usize, by: f64| ((size as f64 * by).round() as usize).clamp(1, LARGEST.max(size));
@@ -175,13 +175,13 @@ impl Still {
         Some(this)
     }
 
-    /// Mindre, om den är bredare än så. Varje ny punkt är medelvärdet av dem den täcker.
+    /// Smaller, if it is wider than this. Each new pixel is the mean of those it covers.
     pub fn at_most(self, width: usize) -> Self {
         if width == 0 || width >= self.width {
             return self;
         }
         let height = ((self.height * width) as f64 / self.width as f64).round().max(1.0) as usize;
-        // Först i sidled, rad för rad, och sedan på höjden.
+        // First horizontally, row by row, and then vertically.
         let shares = |old: usize, new: usize| -> Vec<Vec<(usize, f32)>> {
             let step = old as f32 / new as f32;
             (0..new).map(|n| {

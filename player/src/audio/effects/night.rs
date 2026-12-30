@@ -1,22 +1,22 @@
-//! Nattläget: starka ställen sänks så att det går att ha på lågt utan att missa
-//! talet. Tre steg efter varandra, som i appen: ett som sakta följer hur starkt
-//! programmet är, ett för scener och ett för smällar. Det blir aldrig starkare.
+//! Night mode: loud passages are lowered so that you can listen at a low volume without missing
+//! speech. Three stages after one another, as in the app: one that slowly follows how loud
+//! the program is, one for scenes and one for bangs. It never gets louder.
 use super::step;
 use crate::audio::mp2::Format;
 
-/// Gräns (1 är fullt), hur mycket det trycks ihop över den, och tiderna i
-/// sekunder för att följa uppåt och nedåt.
+/// Limit (1 is full scale), how much it is compressed above it, and the times in
+/// seconds for following upwards and downwards.
 const STAGES: [(f64, f64, f64, f64); 3] = [(0.133, 4.0, 2.0, 9.0), (0.25, 8.0, 0.05, 1.0), (0.35, 20.0, 0.005, 0.4)];
-/// Mätaren når ungefär 98 procent på den tid som är sagd.
+/// The meter reaches about 98 percent in the time that is stated.
 const REACH: f64 = 4.0;
 
 struct Stage {
-    /// Gränsen i kvadrat, och hur mycket av överskottet som ska bort.
+    /// The limit squared, and how much of the excess is to be removed.
     edge: f64,
     slope: f64,
     rise: f64,
     fall: f64,
-    /// Ljudets styrka i kvadrat, utjämnad.
+    /// The strength of the audio squared, smoothed.
     level: f64,
 }
 
@@ -24,7 +24,7 @@ pub struct Night {
     rate: u32,
     channels: usize,
     stages: [Stage; 3],
-    /// Hur mycket av det som är på, från 0 till 1.
+    /// How much of it is on, from 0 to 1.
     mix: f32,
 }
 

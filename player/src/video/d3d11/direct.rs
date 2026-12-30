@@ -1,9 +1,9 @@
-//! Bilder från Direct3D 11 som OpenGL ritar direkt ur kortets minne.
+//! Pictures from Direct3D 11 that OpenGL draws directly from the GPU's memory.
 //!
-//! Avkodarens ytor är NV12 eller P010 och går inte att lämna ut. Kortet delar därför upp
-//! den synliga delen i två vanliga texturer, en för ljusstyrkan och en för färgerna
-//! (`system.rs`), och OpenGL kopierar dem till sina egna (src/gl/dx.rs). Texturerna används
-//! om och om igen. Här finns inga anrop till Windows, så allt går att prova på alla system.
+//! The decoder's surfaces are NV12 or P010 and cannot be handed out. The GPU therefore splits
+//! the visible part into two ordinary textures, one for luma and one for chroma
+//! (`system.rs`), and OpenGL copies them to its own (src/gl/dx.rs). The textures are used
+//! over and over again. There are no calls to Windows here, so everything can be tested on all systems.
 use std::any::Any;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -15,22 +15,22 @@ use crate::video::card::surfaces::{Needs, Res, Shown, Visible, lock};
 use crate::video::gpu::{OWN, most};
 use crate::video::{Card, Memory, Pixels, View};
 
-/// Kortets nummer i Windows, som både Direct3D och OpenGL känner det.
+/// The number of the GPU in Windows, as both Direct3D and OpenGL know it.
 pub type Luid = [u8; 8];
 
-/// Hur OpenGL når texturerna. De görs olika.
+/// How OpenGL reaches the textures. They are made differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Way {
-    /// WGL_NV_DX_interop2: drivrutinen får texturen själv och sköter turordningen.
+    /// WGL_NV_DX_interop2: the driver gets the texture itself and handles the turn-taking.
     Interop,
-    /// GL_EXT_memory_object_win32: ett handtag till minnet, och ett lås i själva texturen.
+    /// GL_EXT_memory_object_win32: a handle to the memory, and a lock in the texture itself.
     Mutex,
 }
 
-/// De som ritar just nu: på vilket kort, om de vet det, och hur de når texturerna.
+/// Those drawing right now: on which GPU, if they know it, and how they reach the textures.
 static VIEWERS: Mutex<Vec<(Option<Luid>, Way)>> = Mutex::new(Vec::new());
 
-/// Någon som kan rita direkt, så länge den här finns.
+/// Someone who can draw directly, as long as this exists.
 pub struct Viewer((Option<Luid>, Way));
 
 impl Viewer {
@@ -49,55 +49,55 @@ impl Drop for Viewer {
     }
 }
 
-/// Varför den som ritar inte kunde ta emot, senast det hände.
+/// Why the one drawing could not accept, the last time it happened.
 static REFUSED: Mutex<Option<&str>> = Mutex::new(None);
 
 pub fn refuse(why: &'static str) {
     *lock(&REFUSED) = Some(why);
 }
 
-/// Hur bilderna från kortet ska lämnas ut just nu, eller varför de inte kan ritas därifrån.
+/// How the pictures from the GPU are to be handed out right now, or why they cannot be drawn from there.
 fn way(luid: Luid) -> Result<Way, &'static str> {
     let viewers = lock(&VIEWERS);
-    // Den som inte vet sitt kort får prova: går det inte säger den ifrån vid första bilden.
+    // The one that does not know its GPU gets to try: if it does not work it says so at the first picture.
     match viewers.iter().find(|(own, _)| own.is_none_or(|own| own == luid)) {
         Some(&(_, way)) => Ok(way),
-        None if viewers.is_empty() => Err(lock(&REFUSED).unwrap_or("OpenGL har inte börjat rita")),
-        None => Err("OpenGL ritar på ett annat kort"),
+        None if viewers.is_empty() => Err(lock(&REFUSED).unwrap_or("OpenGL has not started drawing")),
+        None => Err("OpenGL draws on another GPU"),
     }
 }
 
-/// De två texturerna i en bild, så som systemet har dem.
+/// The two textures of a picture, the way the system has them.
 pub trait Sheets: Any + Send + Sync {
-    /// Kortet, som ID3D11Device.
+    /// The GPU, as ID3D11Device.
     fn device(&self) -> *mut c_void;
-    /// Håller kortet öppet.
+    /// Keeps the GPU open.
     fn keep(&self) -> Arc<dyn Any + Send + Sync>;
-    /// Ljusstyrkan eller färgerna, som ID3D11Texture2D.
+    /// Luma or chroma, as ID3D11Texture2D.
     fn texture(&self, sheet: usize) -> *mut c_void;
-    /// Handtaget till minnet, för `Way::Mutex`. Det ska inte stängas.
+    /// The handle to the memory, for `Way::Mutex`. It must not be closed.
     fn handle(&self, sheet: usize) -> *mut c_void;
-    /// Är kortet klart med det som skrevs sist?
+    /// Is the GPU done with what was written last?
     fn ready(&self) -> Res<bool>;
-    /// Hämtar båda till datorns minne: byte, och avståndet mellan raderna.
+    /// Fetches both to system memory: bytes, and the distance between the rows.
     fn read(&self, sheet: usize, take: &mut dyn FnMut(&[u8], usize)) -> Res<()>;
 }
 
-/// En bild som går att lämna ut. Bara den som har den i en `Surface` rör innehållet.
+/// A picture that can be handed out. Only the one that has it in a `Surface` touches the contents.
 pub struct Image {
-    /// Skiljer den från alla andra, också de som är borta.
+    /// Tells it apart from all others, also those that are gone.
     pub id: u64,
     pub way: Way,
-    /// Den synliga bildens mått.
+    /// The dimensions of the visible picture.
     pub size: (u32, u32),
     pub deep: bool,
     pub sheets: Arc<dyn Sheets>,
-    /// OpenGL och den som läser punkterna får inte ha texturerna samtidigt.
+    /// OpenGL and the one reading the pixels must not have the textures at the same time.
     busy: Mutex<()>,
 }
 
 impl Image {
-    /// Texturerna är ens egna så länge svaret finns kvar.
+    /// The textures are the caller's own as long as the returned value exists.
     pub fn hold(&self) -> MutexGuard<'_, ()> {
         lock(&self.busy)
     }
@@ -108,29 +108,29 @@ struct Shelf {
     made_for: Option<((u32, u32), Way)>,
     free: VecDeque<Arc<Image>>,
     made: usize,
-    /// Kortet hade inte plats för fler.
+    /// The GPU did not have room for more.
     full: bool,
 }
 
-/// Bilderna i en ström, och de som ingen har just nu.
+/// The pictures in a stream, and those that nobody has right now.
 #[derive(Default)]
 pub struct Pool(Arc<Mutex<Shelf>>);
 
 impl Pool {
-    /// En ledig bild för den synliga delen, eller varför den får gå genom minnet. `make`
-    /// gör texturerna till en ny.
+    /// A free picture for the visible part, or why it has to go through memory. `make`
+    /// makes the textures for a new one.
     pub fn take(&self, luid: Luid, needs: &Needs, visible: Visible, make: impl FnOnce(Way) -> Res<Arc<dyn Sheets>>) -> Result<Arc<Surface>, &'static str> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        const FULL: &str = "minnet på kortet räckte inte till en bild";
+        const FULL: &str = "the memory on the GPU was not enough for a picture";
         let way = way(luid)?;
         let (x, y, width, height) = visible;
         if [x, y, width, height].iter().any(|v| v % 2 != 0) || width == 0 || height == 0 || x + width > needs.width || y + height > needs.height {
-            return Err("den har udda mått");
+            return Err("it has odd dimensions");
         }
         let (size, deep) = ((width, height), needs.depth > 8);
         let mut shelf = lock(&self.0);
         if shelf.made_for != Some((size, way)) {
-            // De andra försvinner när de kommer tillbaka.
+            // The others disappear when they come back.
             *shelf = Shelf { made_for: Some((size, way)), ..Shelf::default() };
         }
         let image = match shelf.free.pop_front() {
@@ -149,14 +149,14 @@ impl Pool {
     }
 }
 
-/// En bild som ligger på kortet. Den går att rita därifrån, och hämtas till datorns minne
-/// om någon vill läsa den.
+/// A picture that is on the GPU. It can be drawn from there, and is fetched to system memory
+/// if somebody wants to read it.
 pub struct Surface {
     shelf: Arc<Mutex<Shelf>>,
     pub image: Arc<Image>,
-    /// Var i den kodade bilden den börjar.
+    /// Where in the coded picture it starts.
     pub at: (u32, u32),
-    /// Den kodade bildens mått.
+    /// The dimensions of the coded picture.
     coded: (usize, usize),
     memory: OnceLock<Pixels>,
 }
@@ -171,12 +171,12 @@ impl Drop for Surface {
 }
 
 impl Surface {
-    /// Hela den kodade bilden, med den synliga delen på sin plats. Resten är svart.
+    /// The whole coded picture, with the visible part in its place. The rest is black.
     fn load(&self) -> Res<Pixels> {
         let (width, height) = self.coded;
         let size = if self.image.deep { 2 } else { 1 };
         let row = width * size;
-        // Svart är 16 och 128, och tio bitar ligger överst i sexton.
+        // Black is 16 and 128, and ten bits are at the top of sixteen.
         let fill = |value: u8, rows: usize| if size == 1 { vec![value; row * rows] } else { [0, value].repeat(width * rows) };
         let mut data = [fill(16, height), fill(128, height / 2)];
         let _held = self.image.hold();
@@ -195,7 +195,7 @@ impl Surface {
 
 impl Memory for Surface {
     fn plane(&self, index: usize) -> View<'_> {
-        // Är kortet borta är bilden det också.
+        // If the GPU is gone, so is the picture.
         let pixels = self.memory.get_or_init(|| self.load().unwrap_or_else(|_| black(self.coded.0, self.coded.1, self.image.deep)));
         match pixels {
             Pixels::Memory { owner, .. } => owner.plane(index),

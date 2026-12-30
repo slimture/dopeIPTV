@@ -1,8 +1,8 @@
-//! Sample adaptive offset (ITU-T H.265, 8.7.3), en trädrad i taget.
+//! Sample adaptive offset (ITU-T H.265, 8.7.3), one CTU row at a time.
 //!
-//! SAO läser avblockade punkter runt varje punkt men skriver i samma bild.
-//! Därför sparas raden ovanför trädraden och kolumnen till vänster om
-//! trädet innan de skrivs över.
+//! SAO reads deblocked pixels around each pixel but writes in the same picture. That is why the
+//! row above the CTU row and the column to the left of the CTU are saved before they are
+//! overwritten.
 use super::ctu::{CU_NO_FILTER, Dec};
 use super::frame::Pixel;
 use super::step::{self, Step};
@@ -10,12 +10,12 @@ use super::step::{self, Step};
 use super::sao_neon;
 use crate::video::lanes::{Lanes, Work};
 
-/// Största träd med en punkt runt om.
+/// The largest CTU with one pixel around it.
 pub(super) const SIDE: usize = 66;
 
-/// Tillägg för ett träd, från `source` (med `SIDE` mellan raderna) till bilden.
+/// Offsets for a CTU, from `source` (with `SIDE` between the rows) to the picture.
 struct Shift<'a, P> {
-    /// Börjar på trädets första rad.
+    /// Starts at the first row of the CTU.
     to: &'a mut [P],
     stride: usize,
     x: usize,
@@ -29,9 +29,9 @@ struct Shift<'a, P> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
-    /// Fyra band från det här (8-414 och 8-415).
+    /// Four bands from this one (8-414 and 8-415).
     Band(usize),
-    /// Kanter (8-411 till 8-413), med steget till de två grannarna.
+    /// Edges (8-411 to 8-413), with the step to the two neighbors.
     Edge([isize; 2]),
 }
 
@@ -76,11 +76,10 @@ impl<P: Pixel> Work for Shift<'_, P> {
             assert!(steps.iter().all(|step| step.unsigned_abs() <= SIDE + 1));
         }
         for j in 0..h {
-            // SAFETY: processorn är lovad av den som anropar. Raden i bilden
-            // har `w` punkter från `x`. Rad j + 1 i `source` har minst en
-            // rad till efter sig, och grannarna ligger högst en rad och en
-            // plats bort, så allt som läses ligger inom de 66 raderna: sist
-            // läses plats 65 * 66 + 1 + 64, som är sista platsen.
+            // SAFETY: the caller guarantees the processor. The row in the picture has `w` pixels from `x`.
+            // Row j + 1 in `source` has at least one more row after it, and the neighbors are at most one
+            // row and one position away, so everything read is within the 66 rows: the last position read
+            // is 65 * 66 + 1 + 64, which is the last one.
             unsafe {
                 let from = source.as_ptr().add((j + 1) * SIDE + 1);
                 let to = self.to.as_mut_ptr().add(j * stride + x);
@@ -94,8 +93,8 @@ impl<P: Pixel> Work for Shift<'_, P> {
                     i += 8;
                 }
                 if i < w {
-                    // Bredden är jämnt delbar med åtta i ljuset och fyra i
-                    // färgen, och ett register till ryms före 64.
+                    // The width is divisible by eight in luma and four in chroma, and one more register fits
+                    // before 64.
                     let mut dots = [P::default(); 8];
                     self.one::<H>(from.add(i), depth).write_dots(dots.as_mut_ptr());
                     to.add(i).copy_from_nonoverlapping(dots.as_ptr(), w - i);
@@ -106,7 +105,7 @@ impl<P: Pixel> Work for Shift<'_, P> {
 }
 
 impl<P: Pixel> Shift<'_, P> {
-    /// Tilläggen efter edgeIdx 0 till 4, före omkastningen i (8-412).
+    /// The offsets by edgeIdx 0 to 4, before the reordering in (8-412).
     #[inline(always)]
     fn by_edge(&self) -> [i16; 8] {
         let [a, b, c, d] = self.offsets;
@@ -114,10 +113,10 @@ impl<P: Pixel> Shift<'_, P> {
     }
 
     /// # Safety
-    /// `L::N` punkter ska gå att läsa, och lika många hos grannarna.
+    /// `L::N` pixels must be readable, and as many at the neighbors.
     #[inline(always)]
     unsafe fn one<L: Lanes>(&self, from: *const P, depth: u32) -> L {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         let value = unsafe { L::read_dots(from) };
         let offset = match self.kind {
             Kind::Band(first) => {
@@ -126,22 +125,22 @@ impl<P: Pixel> Shift<'_, P> {
                 band.least(L::all(4)).pick(&[a, b, c, d, 0, 0, 0, 0])
             }
             Kind::Edge(steps) => {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 let (a, b) = unsafe { (L::read_dots(from.offset(steps[0])), L::read_dots(from.offset(steps[1]))) };
-                // En jämförelse som stämmer är -1.
+                // A comparison that holds is -1.
                 let under = a.above(value).plus(b.above(value));
                 let over = value.above(a).plus(value.above(b));
                 under.minus(over).plus(L::all(2)).pick(&self.by_edge())
             }
         };
         let sum = value.plus_full(offset);
-        // En byte kapas när den skrivs.
+        // A byte is clipped when it is written.
         if P::BYTES == 1 { sum } else { sum.within(L::all(0), L::all((1 << depth) - 1)) }
     }
 }
 
 impl<P: Pixel> Dec<'_, P> {
-    /// Får SAO i trädet `rs` läsa punkter i trädet `other`?
+    /// May SAO in the CTU `rs` read pixels in the CTU `other`?
     fn sao_reaches(&self, rs: usize, other: usize) -> bool {
         let tiles = &self.pps.tiles;
         let (own, their) = (self.info.ctb_slice[rs], self.info.ctb_slice[other]);
@@ -149,7 +148,7 @@ impl<P: Pixel> Dec<'_, P> {
             return false;
         }
         if own != their {
-            // Flaggan i den senare av de två skivorna avgör.
+            // The flag in the later of the two slices decides.
             let later = if tiles.rs_to_ts[other] < tiles.rs_to_ts[rs] { rs } else { other };
             if !self.pic.slices[usize::from(self.info.ctb_segment[later])].header.loop_filter_across_slices_enabled {
                 return false;
@@ -158,7 +157,7 @@ impl<P: Pixel> Dec<'_, P> {
         tiles.loop_filter_across || tiles.tile_id[tiles.rs_to_ts[rs] as usize] == tiles.tile_id[tiles.rs_to_ts[other] as usize]
     }
 
-    /// SAO för alla träd i en rad. Raden och den under ska vara avblockade.
+    /// SAO for all CTUs in a row. The row and the one below must be deblocked.
     pub(super) fn sao_row(&mut self, row: usize) {
         let _step = step::enter(Step::SaoAround);
         let (wctb, hctb) = (self.info.wctb, self.info.hctb);
@@ -170,7 +169,7 @@ impl<P: Pixel> Dec<'_, P> {
             let (pw, ph, stride) = (self.planes[c].width, self.planes[c].height, self.planes[c].stride);
             let y0 = row * ctb_h;
             let h = ctb_h.min(ph - y0);
-            // Radens nedersta rad sparas åt raden under innan något ändras.
+            // The bottom row is saved for the CTU row below before anything is changed.
             let mut lines = std::mem::take(&mut self.info.sao_lines[c]);
             lines.resize(2 * pw, 0);
             let (first, second) = lines.split_at_mut(pw);
@@ -190,7 +189,7 @@ impl<P: Pixel> Dec<'_, P> {
                 }
                 let x0 = cx * ctb_w;
                 let w = ctb_w.min(pw - x0);
-                // Trädet med en punkt runt om, så som det såg ut före SAO.
+                // The CTU with one pixel around it, as it looked before SAO.
                 let (before, after) = (x0.saturating_sub(1), (x0 + w).min(pw - 1));
                 if row > 0 {
                     for (to, &from) in source[1..=w].iter_mut().zip(&above[x0..x0 + w]) {
@@ -218,7 +217,7 @@ impl<P: Pixel> Dec<'_, P> {
                     to[1..=w].copy_from_slice(&line[x0..x0 + w]);
                     (to[0], to[w + 1]) = (line[before], line[after]);
                 }
-                // Träden runt om som får läsas, med det egna i mitten.
+                // The surrounding CTUs that may be read, with this one in the middle.
                 let mut reach = [[true; 3]; 3];
                 let mut all = true;
                 for (dy, line) in reach.iter_mut().enumerate() {
@@ -229,7 +228,7 @@ impl<P: Pixel> Dec<'_, P> {
                         all &= *reach;
                     }
                 }
-                // Var de två grannarna ligger (tabell 8-13).
+                // Where the two neighbors are (table 8-13).
                 let (a, b): ((isize, isize), (isize, isize)) = match sao.class[c] {
                     0 => ((-1, 0), (1, 0)),
                     1 => ((0, -1), (0, 1)),
@@ -249,8 +248,8 @@ impl<P: Pixel> Dec<'_, P> {
                     path.run(Shift { to: out, stride, x: x0, w, h, source: &source, kind, offsets: sao.offset[c], depth });
                 }
                 if !band {
-                    // Punkter vars grannar ligger i ett träd som inte får
-                    // läsas, eller utanför bilden, lämnas som de var.
+                    // Pixels whose neighbors are in a CTU that may not be read, or outside the picture, are left
+                    // as they were.
                     if !all {
                         let blocked = |i: usize, j: usize| {
                             [a, b].iter().any(|&(dx, dy)| {
@@ -276,7 +275,7 @@ impl<P: Pixel> Dec<'_, P> {
                     }
                 }
                 if exempt {
-                    // pcm och cu_transquant_bypass rörs inte.
+                    // pcm and cu_transquant_bypass are not touched.
                     let cb = 1usize << self.log2_min_cb;
                     let (cb_w, cb_h) = (cb >> sx, cb >> sy);
                     for j in (0..h).step_by(cb_h) {
@@ -314,7 +313,7 @@ mod prov {
         const STRIDE: usize = 96;
         for _ in 0..1500 {
             let (w, h, x) = (4 * (1 + below(16)), 4 * (1 + below(16)), 4 * below(8));
-            // Små skillnader ger alla sorters kanter, stora prövar taket.
+            // Small differences give all kinds of edges, large ones test the ceiling.
             let (base, spread) = (below(1 << depth), [2, 4, 1 << depth][below(3)]);
             let source: [P; SIDE * SIDE] = std::array::from_fn(|_| P::from_i32((base + below(spread)).min((1 << depth) - 1) as i32));
             let offsets = std::array::from_fn(|_| ((below(63) as i32 - 31) << (depth - 8)) as i16);

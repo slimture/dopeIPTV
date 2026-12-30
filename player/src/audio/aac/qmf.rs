@@ -1,4 +1,4 @@
-//! Delar ljudet i frekvensband över tid, och tillbaka. SBR och PS arbetar där.
+//! Splits the audio into frequency bands over time, and back. SBR and PS work there.
 use super::dct::{Dct4, Work};
 use super::sbr_tables::WINDOW;
 use std::f64::consts::PI;
@@ -18,9 +18,9 @@ struct Shared {
     window: [f32; 640],
     small: Dct4,
     large: Dct4,
-    /// Rättar fasen efter uppdelningen.
+    /// Corrects the phase after the splitting.
     twist: [Complex; 32],
-    /// Ett halvt värde senare, så att det lilla ljudet är vartannat av det stora.
+    /// Half a value later, so that the small audio is every other value of the large one.
     late: [Complex; 32],
 }
 
@@ -33,7 +33,7 @@ fn shared() -> &'static Shared {
         }),
         small: Dct4::new(32, 1.0),
         large: Dct4::new(64, 1.0),
-        // SBR räknar i 16-bitars nivåer.
+        // SBR counts in 16-bit levels.
         twist: std::array::from_fn(|k| {
             let (re, im) = turn(-PI * 3.0 * (k as f64 + 0.5) / 128.0);
             (re * 65536.0, im * 65536.0)
@@ -42,10 +42,10 @@ fn shared() -> &'static Shared {
     })
 }
 
-/// 32 värden blir 32 band.
+/// 32 values become 32 bands.
 #[derive(Clone)]
 pub struct Analysis {
-    /// Det nyaste först.
+    /// The newest first.
     history: [f32; 320],
     work: Work,
 }
@@ -67,7 +67,7 @@ impl Analysis {
                 *sum += value * s.window[2 * (row * 64 + n)];
             }
         }
-        // Cosinus- och sinusdelen är var sin transform över hälften.
+        // The cosine and sine parts are each a transform over half.
         let mut even: [f32; 32] = std::array::from_fn(|n| sums[n] - sums[63 - n]);
         let mut odd: [f32; 32] = std::array::from_fn(|n| sums[31 - n] + sums[32 + n]);
         s.small.run(&mut even, &mut self.work);
@@ -79,11 +79,11 @@ impl Analysis {
     }
 }
 
-/// 64 band blir 64 värden, eller de 32 lägsta blir 32.
+/// 64 bands become 64 values, or the 32 lowest become 32.
 #[derive(Clone)]
 pub struct Synthesis {
     size: usize,
-    /// Tio block om dubbla storleken, i en ring.
+    /// Ten blocks of double size, in a ring.
     history: Vec<f32>,
     head: usize,
     work: Work,
@@ -132,7 +132,7 @@ impl Synthesis {
 mod tests {
     use super::*;
 
-    /// Delar upp och sätter ihop: samma ljud, senare och med dubbla takten.
+    /// Splits and puts together: the same audio, later and at double the rate.
     #[test]
     fn ljudet_kommer_tillbaka() {
         for size in [32, 64] {

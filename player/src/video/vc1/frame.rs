@@ -1,4 +1,4 @@
-//! Makroblocken i en vanlig bild (avsnitt 8.1 till 8.4), och blocken i alla.
+//! The macroblocks in an ordinary picture (sections 8.1 to 8.4), and the blocks in all of them.
 use super::block::{Block, Residue, flat, split, whole};
 use super::filter::{self, Wide, smooth};
 use super::header::{Head, Kind, Mode, Overlaps, Quants, Sequence, Vectors};
@@ -8,7 +8,7 @@ use super::vlc::{Coefficients, Sizes, TABLES, Tables, rate};
 use crate::video::Plane;
 use crate::video::mpeg2::bits::Bits;
 
-/// Det som finns kvar av ett intrablock för dem under och till höger.
+/// What is kept of an intra block for those below and to the right.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Edge {
     dc: i32,
@@ -16,20 +16,20 @@ pub(super) struct Edge {
     left: [i16; 8],
 }
 
-/// Vart ett makroblock rörde sig, för B-bilder som ligger före. Två delar med
-/// radsprång: halvbilderna, eller övre och undre halvan.
+/// Where a macroblock moved, for B pictures that come before. Two parts when
+/// interlaced: the fields, or the upper and lower half.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Moved {
     pub vectors: [Vector; 2],
-    /// Halvbilden hämtade ur raderna av den andra sorten.
+    /// The field fetched from the lines of the other parity.
     pub crossed: [bool; 2],
 }
 
-/// En bild att hämta punkter ur.
+/// A picture to fetch pixels from.
 #[derive(Clone, Copy)]
 pub struct Reference<'a> {
     pub planes: &'a [Plane; 3],
-    /// Så stor är den, i ljusets punkter, innan kanten upprepas.
+    /// This is its size, in luma pixels, before the edge is repeated.
     pub size: (usize, usize),
     pub woven: bool,
 }
@@ -45,14 +45,14 @@ impl<'a> Reference<'a> {
     }
 }
 
-/// Hur ett block är delat, och vilka fjärdedelar som har något.
+/// How a block is split, and which quarters have something.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Shape {
     pub kind: u8,
     pub coded: u8,
 }
 
-/// Fjärdedelarna som en del täcker, efter hur blocket är delat.
+/// The quarters a part covers, by how the block is split.
 fn quarters(kind: u32, parts: u8) -> u8 {
     match kind {
         0 => 15 * (parts & 1),
@@ -62,7 +62,7 @@ fn quarters(kind: u32, parts: u8) -> u8 {
     }
 }
 
-/// Vart en B-bild kan hämta.
+/// Where a B picture can fetch from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Way {
     Forward,
@@ -78,39 +78,39 @@ pub struct Work<'a> {
     pub(super) colocated: &'a [Moved],
     pub(super) mbs: (usize, usize),
     pub(super) tables: &'static Tables,
-    /// Per åttondels block i ljuset, två gånger så många åt varje håll.
+    /// Per 8x8 block in the luma, twice as many in each direction.
     pub(super) vectors: [Vec<Vector>; 2],
     pub(super) intra: Vec<bool>,
     pub(super) coded: Vec<bool>,
     pub(super) edges: [Vec<Edge>; 3],
     pub(super) shapes: [Vec<Shape>; 3],
-    /// Per makroblock.
+    /// Per macroblock.
     pub(super) colour_intra: Vec<bool>,
     pub(super) colour_vectors: Vec<Vector>,
     pub(super) quants: Vec<u8>,
     pub(super) single: Vec<bool>,
     pub(super) smooths: Vec<bool>,
     pub(super) wide: Option<[Wide; 3]>,
-    /// Raden där delen av bilden börjar, och alla sådana.
+    /// The row where the slice of the picture begins, and all such rows.
     pub(super) first: usize,
     pub(super) starts: Vec<bool>,
     pub(super) done: Vec<bool>,
     pub(super) sizes: Sizes,
     pub(super) scale: i32,
-    // Bara med radsprång.
-    /// Den första halvbilden av samma bild.
+    // Only when interlaced.
+    /// The first field of the same picture.
     pub(super) own: Option<Reference<'a>>,
-    /// Så många bilder till den före och den efter.
+    /// The number of pictures to the one before and the one after.
     pub(super) apart: [usize; 2],
-    /// Rörelsen går till raderna av den andra sorten.
+    /// The motion goes to the lines of the other parity.
     pub(super) crossed: [Vec<bool>; 2],
     pub(super) colour_crossed: Vec<bool>,
-    /// Makroblocken har halvbildernas rader i var sina block, och var sin rörelse.
+    /// The macroblocks have the lines of the fields in separate blocks, each with its own motion.
     pub(super) fields: Vec<bool>,
     pub(super) parted: Vec<bool>,
 }
 
-/// Var mellan sina två bilder en B-bild ligger, i 256-delar.
+/// Where between its two pictures a B picture is, in 256ths.
 pub(super) fn part(fraction: (u32, u32)) -> i32 {
     const PARTS: [i32; 8] = [256, 128, 85, 64, 51, 43, 37, 32];
     fraction.0 as i32 * PARTS[fraction.1.clamp(1, 8) as usize - 1]
@@ -139,7 +139,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Makroblocken från en rad. Falskt när det tog slut för tidigt.
+    /// The macroblocks from a row on. False when it ended too early.
     pub fn slice(&mut self, bits: &mut Bits, from: usize, to: usize) -> bool {
         self.first = from;
         self.starts[from] = true;
@@ -159,7 +159,7 @@ impl<'a> Work<'a> {
                 self.done[y * self.mbs.0 + x] = true;
             }
             if self.seq.sync && !self.seq.advanced && y + 1 < self.mbs.1 && self.head.kind != Kind::B && self.head.kind != Kind::BI && !bits.flag() {
-                // 8.8: ett märke, och ett innehåll som inte behövs.
+                // 8.8: a marker, and content that is not needed.
                 bits.skip((bits.position().wrapping_neg() % 8) as u32);
                 let long = bits.take(24) != 0xaa;
                 bits.skip(if long { 88 } else { 40 });
@@ -168,13 +168,13 @@ impl<'a> Work<'a> {
         true
     }
 
-    /// Alla makroblock kom fram.
+    /// All macroblocks arrived.
     pub fn complete(&self) -> bool {
         self.done.iter().all(|&d| d)
     }
 
 
-    /// När alla makroblock är klara: jämnar ut mellan dem. Ger tillbaka rörelsen.
+    /// When all macroblocks are done: smooths between them. Returns the motion.
     pub fn finish(mut self) -> Vec<Moved> {
         self.overlap();
         if self.seq.loop_filter && self.head.mode == Mode::Frame {
@@ -205,7 +205,7 @@ impl<'a> Work<'a> {
             }
             let mut vector = if self.single[mb] { found[0] } else { together(&found[..count]).unwrap_or_default() };
             if !self.seq.advanced {
-                // Figur 68.
+                // Figure 68.
                 for (n, (at, most)) in [(x, w), (y, h)].into_iter().enumerate() {
                     let place = 8 * at as i32 + (vector[n] >> 2);
                     vector[n] -= 4 * (place - place.clamp(-8, 8 * most as i32));
@@ -215,19 +215,19 @@ impl<'a> Work<'a> {
         }).collect()
     }
 
-    /// Var makroblockets fyra ljusa block ligger.
+    /// Where the macroblock's four luma blocks are.
     pub(super) fn places(&self, x: usize, y: usize) -> [usize; 4] {
         let wide = 2 * self.mbs.0;
         let at = 2 * y * wide + 2 * x;
         [at, at + 1, at + wide, at + wide + 1]
     }
 
-    /// 8.1: en bild som inte bygger på någon.
+    /// 8.1: a picture that does not refer to any other.
     fn still(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<()> {
         let (head, mb, wide) = (self.head, y * self.mbs.0 + x, 2 * self.mbs.0);
         self.fields[mb] = head.fields.at(bits, mb);
         let told = self.tables.pattern_i.read(bits)?;
-        // 8.1.2.1: mönstret gissas ur grannarna.
+        // 8.1.2.1: the pattern is predicted from the neighbors.
         let mut pattern = told & 3;
         for (n, &at) in self.places(x, y).iter().enumerate() {
             let (left, up) = (x > 0 || n % 2 == 1, y > self.first || n > 1);
@@ -255,7 +255,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Vilken av de fyra grupperna av tabeller som gäller.
+    /// Which of the four groups of tables applies.
     fn set(&self, n: usize) -> usize {
         match self.head.sets[n] {
             0 if self.head.index <= 8 => 3,
@@ -263,7 +263,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Makroblockets kvantisering (7.1.3.4).
+    /// The macroblock's quantization (7.1.3.4).
     pub(super) fn quant(&self, bits: &mut Bits, x: usize, y: usize) -> Option<i32> {
         let head = self.head;
         let quant = match head.quants {
@@ -281,18 +281,18 @@ impl<'a> Work<'a> {
         (1..32).contains(&quant).then_some(quant as i32)
     }
 
-    /// Så mycket ett steg är värt.
+    /// How much one step is worth.
     fn step(&self, quant: i32) -> i32 {
         2 * quant + i32::from(self.head.half_step && quant == self.head.quant as i32)
     }
 
-    /// Var ett block ligger bland de andra i samma plan, och hur många det är i en rad.
+    /// Where a block is among the others in the same plane, and how many there are in a row.
     pub(super) fn block(&self, (x, y): (usize, usize), n: usize) -> (usize, usize, usize) {
         if n < 4 { (0, self.places(x, y)[n], 2 * self.mbs.0) } else { (n - 3, y * self.mbs.0 + x, self.mbs.0) }
     }
 
-    /// Kanterna på blocken ovanför och till vänster, om de är intra: ovanför,
-    /// snett ovanför och till vänster.
+    /// The edges of the blocks above and to the left, if they are intra: above,
+    /// diagonally above and to the left.
     pub(super) fn around(&self, (x, y): (usize, usize), n: usize) -> [Option<(Edge, i32)>; 3] {
         let (plane, at, wide) = self.block((x, y), n);
         let up = y > self.first || matches!(n, 2 | 3);
@@ -306,7 +306,7 @@ impl<'a> Work<'a> {
         [look(up, wide), look(up && left, wide + 1), look(left, 1)]
     }
 
-    /// 8.1.3: ett block som inte bygger på någon annan bild.
+    /// 8.1.3: a block that does not refer to any other picture.
     fn intra(&mut self, bits: &mut Bits, mb: (usize, usize), n: usize, set: &Coefficients, coded: bool, predict: bool) -> Option<()> {
         let (seq, head) = (self.seq, self.head);
         let still = matches!(head.kind, Kind::I | Kind::BI);
@@ -335,7 +335,7 @@ impl<'a> Work<'a> {
             Some(other) => rescale(edge.dc, dc_step(*other), steps.0),
         });
         let [above, corner, left] = [&around[0], &around[1], &around[2]].map(scaled);
-        // Sant när det gissas ur blocket ovanför.
+        // True when it is predicted from the block above.
         let up = if !seq.advanced && still {
             let [a, b, c] = [above, corner, left].map(|v| v.unwrap_or(usual));
             (b - a).abs() > (b - c).abs()
@@ -396,7 +396,7 @@ impl<'a> Work<'a> {
             }
             return Some(());
         }
-        // Där det gissas från mitten är den redan med.
+        // Where it is predicted from the middle it is already included.
         let base = if usual != 0 { 0 } else { 128 };
         let (to, stride) = self.spot(plane, at);
         for (y, line) in residue.iter().enumerate() {
@@ -406,7 +406,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Var ett block börjar i planet, och avståndet mellan dess rader.
+    /// Where a block begins in the plane, and the distance between its rows.
     fn spot(&self, plane: usize, at: usize) -> (usize, usize) {
         let (stride, wide) = (self.planes[plane].stride, if plane == 0 { 2 * self.mbs.0 } else { self.mbs.0 });
         let (x, y) = (at % wide, at / wide);
@@ -416,8 +416,8 @@ impl<'a> Work<'a> {
         (y * 8 * stride + x * 8, stride)
     }
 
-    /// Skillnaden mot en annan bild (8.3.6.2). `split` är hur blocket är delat
-    /// och vilka delar som har något.
+    /// The difference from another picture (8.3.6.2). `split` is how the block is split
+    /// and which parts have something.
     fn inter(&mut self, bits: &mut Bits, mb: (usize, usize), n: usize, quant: i32, (kind, parts): (u32, u8)) -> Option<()> {
         let (plane, at, _) = self.block(mb, n);
         self.shapes[plane][at] = Shape { kind: kind as u8, coded: quarters(kind, parts) };
@@ -452,7 +452,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Alla block med skillnader i ett makroblock med rörelse.
+    /// All blocks with residuals in a macroblock with motion.
     pub(super) fn differences(&mut self, bits: &mut Bits, mb: (usize, usize), quant: i32, coded: usize, intra: usize, predict: bool, told: Option<usize>) -> Option<()> {
         let (tables, rate) = (self.tables, rate(self.head.quant));
         let mut first = true;
@@ -466,7 +466,8 @@ impl<'a> Work<'a> {
                     (Some(kind), _) => (kind, tables.parts(bits, kind, rate)?),
                     (None, Some(code)) => {
                         let split = if first || code >= 8 { super::vlc::SPLITS[code % 8] } else { super::vlc::SPLITS[tables.block_split[rate].read(bits)?] };
-                        // De första kodarna, före standarden, säger alltid delarna för sig efter det första.
+                        // The first encoders, before the standard, always give the parts separately after
+                        // the first.
                         let known = split.0 == 0 || split.0 != 3 && (first || code < 8 && !self.seq.early);
                         if known { split } else { (split.0, tables.parts(bits, split.0, rate)?) }
                     }
@@ -479,7 +480,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// En skillnad i rörelse: värdet, om blocket är intra, och om det följer mer.
+    /// A motion difference: the value, whether the block is intra, and whether more follows.
     fn difference(&self, bits: &mut Bits) -> Option<(Vector, bool, bool)> {
         const SIZE: [u32; 6] = [0, 2, 3, 4, 5, 8];
         const FROM: [i32; 6] = [0, 1, 3, 7, 15, 31];
@@ -502,8 +503,8 @@ impl<'a> Work<'a> {
         Some((vector.map(|v| v << half), false, more))
     }
 
-    /// Gissad rörelse ur grannarna (8.3.5.3). `n` är blocket, eller inget för
-    /// hela makroblocket.
+    /// Predicted motion from the neighbors (8.3.5.3). `n` is the block, or none for
+    /// the whole macroblock.
     pub(super) fn guess(&self, bits: &mut Bits, (x, y): (usize, usize), n: Option<usize>, way: usize) -> Vector {
         let vectors = &self.vectors[way];
         let (w, h) = self.mbs;
@@ -512,12 +513,12 @@ impl<'a> Work<'a> {
         let (last, inner) = (x + 1 == w, n.unwrap_or(0));
         let above = y > self.first || inner > 1;
         let left = x > 0 || inner % 2 == 1;
-        // Avståndet i sidled till den tredje grannen, i raden ovanför.
+        // The horizontal distance to the third neighbor, in the row above.
         let third = match n {
             None if last => if x > 0 { Some(-1) } else { None },
             None => Some(2),
-            // Kodarna före standarden läste förbi kanten, till slutet av
-            // raden ovanför.
+            // The encoders before the standard read past the edge, to the end of
+            // the row above.
             Some(0) => Some(if x == 0 && !self.seq.early { 1 } else { -1 }),
             Some(1) => Some(if last { -1 } else { 1 }),
             Some(2) => Some(1),
@@ -533,7 +534,7 @@ impl<'a> Work<'a> {
             (None, Some(c)) => c,
             _ => [0, 0],
         };
-        // 8.3.5.3.4: inte helt utanför bilden.
+        // 8.3.5.3.4: not entirely outside the picture.
         let small = self.head.kind == Kind::B && !self.seq.advanced;
         for (k, (mb, count)) in [(x, w), (y, h)].into_iter().enumerate() {
             let (place, least, most) = if small {
@@ -546,7 +547,7 @@ impl<'a> Work<'a> {
             };
             guess[k] = (place as i32 + guess[k]).clamp(least, most as i32) - place as i32;
         }
-        // 8.3.5.3.5: när en granne skiljer mycket sägs vilken som gäller.
+        // 8.3.5.3.5: when a neighbor differs a lot, the stream says which one applies.
         if self.head.kind == Kind::P && let (Some(a), Some(c)) = (a, c) {
             let apart = |v: Vector| (guess[0] - v[0]).abs() + (guess[1] - v[1]).abs();
             if apart(a) > 32 || apart(c) > 32 {
@@ -561,7 +562,7 @@ impl<'a> Work<'a> {
         [wrap(guess[0] + difference[0], 1 << (x - 1)), wrap(guess[1] + difference[1], 1 << (y - 1))]
     }
 
-    /// 8.3.5: ett makroblock i en P-bild.
+    /// 8.3.5: a macroblock in a P picture.
     fn moving(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<()> {
         let (head, mb) = (self.head, y * self.mbs.0 + x);
         let four = head.four.at(bits, mb);
@@ -630,7 +631,7 @@ impl<'a> Work<'a> {
         self.differences(bits, (x, y), quant, coded, intra, predict, split)
     }
 
-    /// Skillnaderna i ett makroblock helt utan intra, efter mönstret.
+    /// The residuals in a macroblock entirely without intra, following the pattern.
     pub(super) fn changed(&mut self, bits: &mut Bits, (x, y): (usize, usize), coded: usize) -> Option<()> {
         let quant = self.quant(bits, x, y)?;
         self.quants[y * self.mbs.0 + x] = quant as u8;
@@ -638,7 +639,7 @@ impl<'a> Work<'a> {
         self.differences(bits, (x, y), quant, coded, 0, false, split)
     }
 
-    /// 8.4.5: ett makroblock i en B-bild.
+    /// 8.4.5: a macroblock in a B picture.
     fn between(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<()> {
         let (head, mb) = (self.head, y * self.mbs.0 + x);
         let direct = head.direct.at(bits, mb);
@@ -699,7 +700,7 @@ impl<'a> Work<'a> {
         self.changed(bits, (x, y), coded)
     }
 
-    /// Tabell 57: den bild som ligger närmast har det korta kodordet.
+    /// Table 57: the picture that is closest has the short codeword.
     pub(super) fn way(&self, bits: &mut Bits) -> Way {
         let late = 2 * self.head.fraction.0 >= self.head.fraction.1;
         match bits.flag() {
@@ -715,7 +716,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Rörelsen framåt och bakåt ur den som bilden efter hade (figur 69).
+    /// The motion forward and backward from the one the following picture had (figure 69).
     pub(super) fn scaled(&self, x: usize, y: usize) -> [Vector; 2] {
         let moved = self.colocated.get(y * self.mbs.0 + x).copied().unwrap_or_default().vectors[0];
         [self.scale, self.scale - 256].map(|scale| {
@@ -728,7 +729,7 @@ impl<'a> Work<'a> {
         })
     }
 
-    /// 8.3.6.5: rörelsen får bara nå en bit utanför bilden, i Simple och Main.
+    /// 8.3.6.5: the motion may only reach a little outside the picture, in Simple and Main.
     fn held(&self, v: Vector, at: [usize; 2], size: i32, shift: u32) -> Vector {
         if self.seq.advanced {
             return v;
@@ -740,7 +741,7 @@ impl<'a> Work<'a> {
         })
     }
 
-    /// Hämtar ett helt makroblock. `mean` lägger ihop med det som redan ligger där.
+    /// Fetches a whole macroblock. `mean` averages with what is already there.
     fn predict(&mut self, x: usize, y: usize, way: usize, vector: Vector, mean: bool) {
         let between = self.head.kind == Kind::B;
         let light = self.held(vector, [16 * x, 16 * y], 16, 4);
@@ -771,7 +772,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Hämtar fyra block, och färgen ur dem tillsammans.
+    /// Fetches four blocks, and the chroma from them together.
     fn predict_four(&mut self, x: usize, y: usize) {
         let Some(from) = self.references[0] else { return };
         let (rounding, mut found, mut count) = (self.head.rounding, [[0; 2]; 4], 0);
@@ -796,7 +797,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// 8.5: jämnar ut mellan intrablock innan de blir punkter.
+    /// 8.5: smooths between intra blocks before they become pixels.
     fn overlap(&mut self) {
         let Some(mut wide) = self.wide.take() else { return };
         let across = self.mbs.0;
@@ -810,7 +811,7 @@ impl<'a> Work<'a> {
             for at in (0..intra.len()).filter(|at| at % columns > 0 && on(at - 1, *at)) {
                 wide.left(places[at]);
             }
-            // Med rader ur två tider bara åt sidan (10.9.2).
+            // With lines from two points in time, only horizontally (10.9.2).
             let down = self.head.mode != Mode::Frame;
             for at in (columns..intra.len()).filter(|&at| down && on(at - columns, at)) {
                 if !(self.starts[at / columns / per] && (at / columns).is_multiple_of(per)) {
@@ -835,14 +836,14 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// 8.6.2: i P-bilder filtreras bara där något skiljer.
+    /// 8.6.2: in P pictures only places where something differs are filtered.
     fn smooth_moving(&mut self) {
         let quant = self.head.quant as i32;
         let across = self.mbs.0;
-        // 8.6.4.1: egenheterna i Main.
+        // 8.6.4.1: the quirks in Main.
         let main = !self.seq.advanced;
         let always = main && self.intra[0];
-        // I B-bilder filtreras alla kanter mellan block (10.10.3).
+        // In B pictures all edges between blocks are filtered (10.10.3).
         let every = self.head.kind == Kind::B;
         for n in 0..3 {
             let per = if n == 0 { 2 } else { 1 };
@@ -857,7 +858,7 @@ impl<'a> Work<'a> {
             let stride = plane.stride;
             let place = |at: usize| at / columns * 8 * stride + at % columns * 8;
             let mb = |at: usize| at / columns / per * across + at % columns / per;
-            // Vilka av två halvor som filtreras mellan `other` och `at`.
+            // Which of two halves are filtered between `other` and `at`.
             let edge = |at: usize, other: usize, coded: Shape, own: [u8; 2], near: [u8; 2]| -> [bool; 2] {
                 let all = every || intra[at] || intra[other] || vectors[at] != vectors[other] || crossed[at] != crossed[other] || always && self.single[mb(at)]
                     || main && (shapes[at].kind == 3 || coded.kind == 3);
@@ -874,7 +875,7 @@ impl<'a> Work<'a> {
                 (0..2).filter(|k| shape.coded & (5 << k) != 0).for_each(|k| smooth(&mut plane.data, place(at) + 4 * stride + 4 * k, stride, 1, quant));
             }
             for at in (0..shapes.len()).filter(|at| at % columns > 0) {
-                // Det nedre högra blocket ser på det övre högra i stället för det till vänster.
+                // The lower right block looks at the upper right one instead of the one to the left.
                 let odd = main && n == 0 && at % 2 == 1 && at / columns % 2 == 1;
                 let near = if odd { at - columns } else { at - 1 };
                 let on = edge(at, at - 1, shapes[near], [1, 4], [2, 8]);
@@ -887,10 +888,10 @@ impl<'a> Work<'a> {
     }
 }
 
-/// Hur många bitar en hel rörelse har, åt sidan och på höjden (tabell 75).
+/// How many bits a full motion has, horizontally and vertically (table 75).
 pub(super) const RANGE_BITS: [(u32, u32); 4] = [(9, 8), (10, 9), (12, 10), (13, 11)];
 
-/// Så mycket ett steg i likströmmen är värt (8.1.3.3).
+/// How much one step of the DC is worth (8.1.3.3).
 fn dc_step(quant: i32) -> i32 {
     match quant {
         1 | 2 => 2 * quant,
@@ -899,9 +900,9 @@ fn dc_step(quant: i32) -> i32 {
     }
 }
 
-/// 8.1.3.9: ett värde från ett block med annan kvantisering.
+/// 8.1.3.9: a value from a block with a different quantization.
 fn rescale(value: i32, from: i32, to: i32) -> i32 {
-    // Tabell 74 är 2^18 delat med talet, avrundat.
+    // Table 74 is 2^18 divided by the number, rounded.
     let part = ((1 << 18) + to / 2) / to;
     (value * from * part + 0x20000) >> 18
 }

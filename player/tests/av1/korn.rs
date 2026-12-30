@@ -1,13 +1,13 @@
-//! Filmkornet (7.18.3) mot facit.
+//! Film grain (7.18.3) against the reference.
 //!
-//! dav1d och libaom avkodar samma ström med och utan korn: vårt korn på
-//! bilden utan ska ge bilden med, bit för bit. Parametrarna står i varje
-//! bildhuvud, och FFmpeg läser ut dem. För att nå allt som kodarna aldrig
-//! väljer byts de dessutom mot slumpade innan strömmen avkodas. Allt jämförs
-//! också med standardens pseudokod, avskriven som den står.
+//! dav1d and libaom decode the same stream with and without grain: our grain on
+//! the picture without must give the picture with, bit by bit. The parameters are in each
+//! frame header, and FFmpeg reads them out. To reach everything that the encoders never
+//! choose they are also swapped for random ones before the stream is decoded. Everything is also
+//! compared with the pseudocode of the standard, copied as it stands.
 //!
-//! Strömmarna görs här, med aomenc och FFmpeg, och är små. Programmen som
-//! behövs är aomenc, aomdec, dav1d och ffmpeg (med libaom och SVT-AV1).
+//! The streams are made here, with aomenc and FFmpeg, and are small. The programs
+//! needed are aomenc, aomdec, dav1d and ffmpeg (with libaom and SVT-AV1).
 use dopeplayer::video::av1::consts::{MC_IDENTITY, MC_UNSPECIFIED};
 use dopeplayer::video::av1::grain::{GrainScratch, apply_film_grain};
 use dopeplayer::video::av1::plane::{Pixel, PlaneMut, PlaneRef};
@@ -19,7 +19,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 
-/// Bildens form. Svartvita bilder har bara det första planet.
+/// The shape of the picture. Monochrome pictures only have the first plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
     pub width: usize,
@@ -57,15 +57,15 @@ impl Format {
     }
 }
 
-/// En bild: planen var för sig, rad efter rad utan mellanrum.
+/// A picture: the planes separately, row after row without gaps.
 pub type Picture = [Vec<u16>; 3];
 
-/// Det som läggs runt den synliga bilden i `ours`: till höger och nedanför.
+/// What is put around the visible picture in `ours`: to the right and below.
 const MARGIN: (usize, usize) = (5, 3);
 
-/// Vårt korn på en bild. Planen ligger i större fält med skräp omkring: det
-/// som ligger utanför den synliga bilden får varken synas i resultatet eller
-/// skrivas över.
+/// Our grain on a picture. The planes are in larger fields with junk around them: what
+/// is outside the visible picture must neither show in the result nor
+/// be overwritten.
 pub fn ours(format: Format, params: &FilmGrainParams, picture: &Picture, matrix: u8, scratch: &mut GrainScratch) -> Picture {
     if format.bit_depth == 8 {
         padded::<u8>(format, params, picture, matrix, scratch)
@@ -130,8 +130,8 @@ fn padded<P: Pixel>(format: Format, params: &FilmGrainParams, picture: &Picture,
     result
 }
 
-/// Standardens 7.18.3 avskriven som den står, med hela fält och utan
-/// genvägar. `out` är OutY, OutU och OutV.
+/// 7.18.3 of the standard copied as it stands, with whole fields and without
+/// shortcuts. `out` is OutY, OutU and OutV.
 #[allow(clippy::too_many_arguments, clippy::needless_range_loop, clippy::collapsible_else_if)]
 fn model(p: &FilmGrainParams, out: &mut [Vec<Vec<i32>>; 3], w: usize, h: usize, sub_x: usize, sub_y: usize, bit_depth: u32, mono_chrome: bool, matrix_coefficients: u8) {
     fn round2(x: i32, n: u32) -> i32 {
@@ -472,7 +472,7 @@ fn model(p: &FilmGrainParams, out: &mut [Vec<Vec<i32>>; 3], w: usize, h: usize, 
     }
 }
 
-/// `model` på en bild.
+/// `model` on a picture.
 pub fn by_the_book(format: Format, params: &FilmGrainParams, picture: &Picture, matrix: u8) -> Picture {
     let mut out: [Vec<Vec<i32>>; 3] = Default::default();
     for plane in 0..format.planes() {
@@ -493,7 +493,7 @@ pub fn by_the_book(format: Format, params: &FilmGrainParams, picture: &Picture, 
     out.map(|plane| plane.concat().into_iter().map(|v| v as u16).collect())
 }
 
-/// Slumptal som blir desamma varje gång.
+/// Random numbers that are the same every time.
 pub struct Random(pub u64);
 
 impl Random {
@@ -504,7 +504,7 @@ impl Random {
         self.0
     }
 
-    /// Ett tal från 0 och upp till men inte med `limit`.
+    /// A number from 0 up to but not including `limit`.
     fn below(&mut self, limit: usize) -> usize {
         (self.next() >> 20) as usize % limit
     }
@@ -518,14 +518,14 @@ impl Random {
     }
 }
 
-/// Frön som gör att ett av registren i 7.18.3.2 börjar på noll, och då står
-/// det still: lumas, de två färgplanens, och det som väljer rutor i den
-/// första och i den andra raden om 32. Sist ett med alla bitar satta.
+/// Seeds that make one of the registers in 7.18.3.2 start at zero, and then it
+/// stands still: that of luma, those of the two chroma planes, and the one that chooses tiles in the
+/// first and in the second row of 32. Last one with all bits set.
 const ZERO_SEEDS: [u16; 6] = [0, 0xb524, 0x49d8, 0xb269, 0xd716, 0xffff];
 
-/// Parametrar som kan stå i en ström för en bild med den här formen, valda
-/// så att ytterlägena kommer med ofta. Fält som inte skulle stå i strömmen
-/// får skräp: de ska inte spela någon roll.
+/// Parameters that can be in a stream for a picture of this shape, chosen
+/// so that the extremes are often included. Fields that would not be in the stream
+/// get junk: they must not matter.
 pub fn random_params(random: &mut Random, format: Format) -> FilmGrainParams {
     fn points(random: &mut Random, values: &mut [u8], scalings: &mut [u8], count: usize) {
         let mut chosen = [false; 256];
@@ -577,7 +577,7 @@ pub fn random_params(random: &mut Random, format: Format) -> FilmGrainParams {
     if !(format.mono || p.chroma_scaling_from_luma || both && p.num_y_points == 0) {
         p.num_cb_points = if random.below(4) == 0 { 0 } else { 1 + random.below(10) as u8 };
         p.num_cr_points = if random.below(4) == 0 { 0 } else { 1 + random.below(10) as u8 };
-        // Med 4:2:0 ska båda färgplanen ha punkter, eller inget av dem.
+        // With 4:2:0 both chroma planes must have points, or neither of them.
         if both && (p.num_cb_points == 0) != (p.num_cr_points == 0) {
             p.num_cb_points = p.num_cb_points.max(1);
             p.num_cr_points = p.num_cr_points.max(1);
@@ -592,8 +592,8 @@ pub fn random_params(random: &mut Random, format: Format) -> FilmGrainParams {
     coefficients(random, &mut p.ar_coeffs_cr_plus_128);
     p.ar_coeff_shift_minus_6 = random.below(4) as u8;
     p.grain_scale_shift = random.below(4) as u8;
-    // Med vikterna 128, 192 och 256 skalas färgens korn efter luma rakt av.
-    // Det är vad kodarna brukar välja, så var och en av dem är vanlig här.
+    // With the weights 128, 192 and 256 the chroma grain is scaled directly by luma.
+    // That is what the encoders usually choose, so each of them is common here.
     let plain = random.below(3) == 0;
     for (mult, luma_mult, offset) in [(&mut p.cb_mult, &mut p.cb_luma_mult, &mut p.cb_offset), (&mut p.cr_mult, &mut p.cr_luma_mult, &mut p.cr_offset)] {
         *mult = if plain || random.below(3) == 0 { 128 } else { random.byte() };
@@ -605,7 +605,7 @@ pub fn random_params(random: &mut Random, format: Format) -> FilmGrainParams {
     p
 }
 
-/// En bild med slumpade värden, där ytterlägena är vanliga.
+/// A picture with random values, where the extremes are common.
 pub fn random_picture(random: &mut Random, format: Format) -> Picture {
     let mut picture: Picture = Default::default();
     for plane in 0..format.planes() {
@@ -623,7 +623,7 @@ pub fn random_picture(random: &mut Random, format: Format) -> Picture {
     picture
 }
 
-/// Första stället där två bilder skiljer sig, i ord.
+/// The first place where two pictures differ, in words.
 pub fn difference(format: Format, ours: &Picture, theirs: &Picture) -> Option<String> {
     for plane in 0..format.planes() {
         let (width, _) = format.size(plane);
@@ -643,12 +643,12 @@ pub fn difference(format: Format, ours: &Picture, theirs: &Picture) -> Option<St
     None
 }
 
-/// Högst två tester arbetar åt gången, hur många trådar testerna än körs
-/// med: mer än två kärnor ska det här inte ta.
+/// At most two tests work at a time, however many threads the tests are run
+/// with: this must not take more than two cores.
 static FREE: Mutex<usize> = Mutex::new(2);
 static FREED: Condvar = Condvar::new();
 
-/// Rätten att arbeta. Den lämnas tillbaka när värdet försvinner.
+/// The right to work. It is handed back when the value disappears.
 pub struct Slot;
 
 impl Slot {
@@ -669,8 +669,8 @@ impl Drop for Slot {
     }
 }
 
-/// En egen mapp för filerna till de yttre programmen, och rätten att köra
-/// dem. Mappen tas bort efteråt.
+/// A folder of its own for the files to the external programs, and the right to run
+/// them. The folder is removed afterwards.
 pub struct Tools {
     dir: PathBuf,
     _slot: Slot,
@@ -697,9 +697,9 @@ impl Tools {
         errors
     }
 
-    /// En ström där varje bild är en nyckelbild, kodad med libaom ur de råa
-    /// bilderna `input` (se `varied`). `options` är aomenc:s egna, utan de
-    /// inledande strecken.
+    /// A stream where every picture is a key frame, encoded with libaom from the raw
+    /// pictures `input` (see `varied`). `options` is aomenc's own, without the
+    /// leading dashes.
     pub fn encode(&self, format: Format, input: &[u8], options: &[&str]) -> Vec<u8> {
         let (raw, output) = (self.file("in.yuv"), self.file("in.ivf"));
         std::fs::write(&raw, input).unwrap();
@@ -716,8 +716,8 @@ impl Tools {
         };
         let depth = format.bit_depth.to_string();
         if format.bit_depth == 12 && layout != "420" {
-            // aomenc tar inte emot tolv bitar med de här formerna från en rå
-            // fil, men FFmpeg kan be libaom om samma sak.
+            // aomenc does not accept twelve bits with these shapes from a raw
+            // file, but FFmpeg can ask libaom for the same thing.
             let pixels = format!("yuv{layout}p12le");
             let size = format!("{width}x{height}");
             let options = options.join(":");
@@ -739,9 +739,9 @@ impl Tools {
         std::fs::read(&output).unwrap()
     }
 
-    /// Som `encode`, kodad med SVT-AV1 genom FFmpeg. Den kodaren mäter själv
-    /// upp bruset i bilderna, och `strength` säger hur mycket av det som ska
-    /// bli korn. Bara 4:2:0 med åtta eller tio bitar.
+    /// Like `encode`, encoded with SVT-AV1 through FFmpeg. That encoder measures the
+    /// noise in the pictures itself, and `strength` says how much of it is to
+    /// become grain. Only 4:2:0 with eight or ten bits.
     pub fn encode_svt(&self, format: Format, input: &[u8], strength: u8) -> Vec<u8> {
         assert!(format.sub_x == 1 && format.sub_y == 1 && !format.mono && format.bit_depth <= 10);
         let (raw, output) = (self.file("in.yuv"), self.file("in.ivf"));
@@ -755,7 +755,7 @@ impl Tools {
         std::fs::read(&output).unwrap()
     }
 
-    /// Bilderna ur en ström, med eller utan korn, avkodade med dav1d.
+    /// The pictures from a stream, with or without grain, decoded with dav1d.
     pub fn dav1d(&self, format: Format, ivf: &[u8], grain: bool) -> Vec<Picture> {
         let (input, output) = (self.file("dav1d.ivf"), self.file("dav1d.yuv"));
         std::fs::write(&input, ivf).unwrap();
@@ -763,7 +763,7 @@ impl Tools {
         pictures(format, &std::fs::read(&output).unwrap())
     }
 
-    /// Som `dav1d`, avkodat med libaom.
+    /// Like `dav1d`, decoded with libaom.
     pub fn aomdec(&self, format: Format, ivf: &[u8], grain: bool) -> Vec<Picture> {
         let (input, output) = (self.file("aomdec.ivf"), self.file("aomdec.yuv"));
         std::fs::write(&input, ivf).unwrap();
@@ -775,22 +775,22 @@ impl Tools {
         pictures(format, &std::fs::read(&output).unwrap())
     }
 
-    /// Bildhuvudena i en ström, så som FFmpeg läser dem.
+    /// The frame headers in a stream, as FFmpeg reads them.
     pub fn headers(&self, ivf: &[u8]) -> Vec<Header> {
         let input = self.file("trace.ivf");
         std::fs::write(&input, ivf).unwrap();
         let trace = self.run("ffmpeg", &["-hide_banner", "-i", &input, "-c:v", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"]);
         let mut headers = Vec::new();
         let mut sequence = HashMap::new();
-        // 0 är annat, 1 sekvenshuvudet och 2 ett bildhuvud.
+        // 0 is something else, 1 the sequence header and 2 a frame header.
         let mut inside = 0;
         for line in trace.lines().filter(|line| line.starts_with("[trace_headers")) {
             let Some((_, text)) = line.split_once("] ") else { continue };
             let words: Vec<&str> = text.split_whitespace().collect();
             if words.len() >= 4 && words[words.len() - 2] == "=" {
-                // Ett element utan bitar står utan något före likhetstecknet.
+                // An element without bits has nothing before the equals sign.
                 let bits = if words.len() > 4 { words[2].len() } else { 0 };
-                // Värdet kan vara negativt, som delta_q.
+                // The value can be negative, like delta_q.
                 let value: i64 = words[words.len() - 1].parse().unwrap();
                 let field = Field { position: words[0].parse().unwrap(), bits, value: value as u32 };
                 match inside {
@@ -818,8 +818,8 @@ impl Drop for Tools {
     }
 }
 
-/// Ett syntaxelement så som trace_headers skriver det: var det börjar,
-/// räknat i bitar från början av sin OBU, hur långt det är och vad det är.
+/// A syntax element as trace_headers writes it: where it starts,
+/// counted in bits from the start of its OBU, how long it is and what it is.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
     position: usize,
@@ -827,7 +827,7 @@ pub struct Field {
     value: u32,
 }
 
-/// Ett bildhuvud, och sekvenshuvudet som gällde för det.
+/// A frame header, and the sequence header that applied to it.
 pub struct Header {
     sequence: HashMap<String, Field>,
     fields: HashMap<String, Field>,
@@ -842,7 +842,7 @@ impl Header {
         self.sequence.get(name).map_or(0, |f| f.value)
     }
 
-    /// Bildens form enligt sekvenshuvudet (color_config, 5.5.2).
+    /// The shape of the picture according to the sequence header (color_config, 5.5.2).
     pub fn format(&self, width: usize, height: usize) -> Format {
         let profile = self.sequence("seq_profile");
         let bit_depth = match (self.sequence("high_bitdepth"), profile == 2 && self.sequence("twelve_bit") == 1) {
@@ -865,8 +865,8 @@ impl Header {
         if self.sequence("color_description_present_flag") == 1 { self.sequence("matrix_coefficients") as u8 } else { MC_UNSPECIFIED }
     }
 
-    /// film_grain_params (5.9.30) för en bild som har alla parametrar i sitt
-    /// eget huvud.
+    /// film_grain_params (5.9.30) for a picture that has all parameters in its
+    /// own header.
     pub fn grain(&self) -> FilmGrainParams {
         let mut p = FilmGrainParams { apply_grain: self.get("apply_grain") == 1, ..Default::default() };
         if !p.apply_grain {
@@ -908,7 +908,7 @@ impl Header {
         p
     }
 
-    /// Var film_grain_params börjar och slutar i sin OBU, i bitar.
+    /// Where film_grain_params starts and ends in its OBU, in bits.
     fn grain_span(&self) -> (usize, usize) {
         let start = self.fields["apply_grain"];
         let end = self.fields.get("clip_to_restricted_range").unwrap_or(&start);
@@ -916,7 +916,7 @@ impl Header {
     }
 }
 
-/// En bildpunkt så som kodarna vill ha den i en rå fil.
+/// A pixel as the encoders want it in a raw file.
 fn put(data: &mut Vec<u8>, value: usize, format: Format) {
     data.push(value as u8);
     if format.bit_depth > 8 {
@@ -924,9 +924,9 @@ fn put(data: &mut Vec<u8>, value: usize, format: Format) {
     }
 }
 
-/// Rörliga provbilder för kodaren, plan för plan: ramper över hela skalan,
-/// rutor i ytterlägena och brus, så att kornets skalning och klippning får
-/// arbeta. Svartvitt kodas ur 4:2:0.
+/// Moving test pictures for the encoder, plane by plane: ramps over the whole scale,
+/// squares at the extremes and noise, so that the scaling and clipping of the grain get to
+/// work. Monochrome is encoded from 4:2:0.
 pub fn varied(format: Format, frames: usize) -> Vec<u8> {
     let mut random = Random(0x5eed + format.width as u64 * 131 + format.height as u64);
     let max = usize::from(format.max());
@@ -950,8 +950,8 @@ pub fn varied(format: Format, frames: usize) -> Vec<u8> {
     data
 }
 
-/// Provbilder som liknar film: mjuka övergångar med svagt brus överallt. I
-/// sådana kan kodarna mäta upp kornet själva.
+/// Test pictures that resemble film: smooth transitions with weak noise everywhere. In
+/// such pictures the encoders can measure the grain themselves.
 pub fn film(format: Format, frames: usize) -> Vec<u8> {
     let mut random = Random(0xf11a + format.width as u64 * 131 + format.height as u64);
     let max = usize::from(format.max());
@@ -971,7 +971,7 @@ pub fn film(format: Format, frames: usize) -> Vec<u8> {
     data
 }
 
-/// Antalet bilder i en rå fil.
+/// The number of pictures in a raw file.
 fn frames(format: Format, input: &[u8]) -> usize {
     let colour = Format { mono: false, ..format };
     let bytes = if format.bit_depth > 8 { 2 } else { 1 };
@@ -979,8 +979,8 @@ fn frames(format: Format, input: &[u8]) -> usize {
     input.len() / frame
 }
 
-/// Bilderna i det som avkodarna skriver: planen i följd, en byte per punkt
-/// med åtta bitar och annars två med den lägsta först.
+/// The pictures in what the decoders write: the planes in sequence, one byte per sample
+/// with eight bits and otherwise two with the lowest first.
 fn pictures(format: Format, data: &[u8]) -> Vec<Picture> {
     let bytes = if format.bit_depth > 8 { 2 } else { 1 };
     let frame: usize = (0..format.planes()).map(|plane| format.size(plane).0 * format.size(plane).1 * bytes).sum();
@@ -999,7 +999,7 @@ fn pictures(format: Format, data: &[u8]) -> Vec<Picture> {
         .collect()
 }
 
-/// Bitar som skrivs med den högsta först.
+/// Bits that are written with the highest first.
 #[derive(Default)]
 struct Bits {
     bytes: Vec<u8>,
@@ -1018,7 +1018,7 @@ impl Bits {
     }
 }
 
-/// film_grain_params (5.9.30) för en nyckelbild som visas.
+/// film_grain_params (5.9.30) for a key frame that is shown.
 fn write_grain(bits: &mut Bits, p: &FilmGrainParams, format: Format) {
     bits.put(u32::from(p.apply_grain), 1);
     if !p.apply_grain {
@@ -1072,7 +1072,7 @@ fn write_grain(bits: &mut Bits, p: &FilmGrainParams, format: Format) {
     bits.put(u32::from(p.clip_to_restricted_range), 1);
 }
 
-/// Ett tal i leb128 (4.10.5) och hur många byte det tog.
+/// A number in leb128 (4.10.5) and how many bytes it took.
 fn leb128(data: &[u8]) -> (usize, usize) {
     let mut value = 0;
     for (i, &byte) in data.iter().enumerate() {
@@ -1084,10 +1084,10 @@ fn leb128(data: &[u8]) -> (usize, usize) {
     panic!("leb128 tog slut");
 }
 
-/// Samma ström med andra kornparametrar: `params[i]` skrivs i det i:te
-/// bildhuvudet, i stället för det som stod där. film_grain_params står sist
-/// i huvudet, så resten av bilden flyttas bara. Varje bild ska vara en
-/// nyckelbild i en egen OBU av sorten OBU_FRAME, som libaom gör dem.
+/// The same stream with other grain parameters: `params[i]` is written in the i:th
+/// frame header, instead of what was there. film_grain_params is last
+/// in the header, so the rest of the picture is only moved. Every picture must be a
+/// key frame in an OBU of its own of the type OBU_FRAME, as libaom makes them.
 pub fn replace_grain(ivf: &[u8], headers: &[Header], params: &[FilmGrainParams], format: Format) -> Vec<u8> {
     let mut out = ivf[..32].to_vec();
     let mut at = 32;
@@ -1135,8 +1135,8 @@ pub fn replace_grain(ivf: &[u8], headers: &[Header], params: &[FilmGrainParams],
     out
 }
 
-/// En kodad ström med det som behövs för att pröva kornet i den: huvudena,
-/// och bilderna utan korn, som båda avkodarna ska vara ense om.
+/// An encoded stream with what is needed to test the grain in it: the headers,
+/// and the pictures without grain, which both decoders must agree on.
 pub struct Stream {
     tools: Tools,
     format: Format,
@@ -1146,7 +1146,7 @@ pub struct Stream {
 }
 
 impl Stream {
-    /// `ivf` ska ha bara nyckelbilder, i formen `format`.
+    /// `ivf` must have only key frames, in the shape `format`.
     pub fn new(tools: Tools, format: Format, ivf: Vec<u8>) -> Self {
         let headers = tools.headers(&ivf);
         assert!(!headers.is_empty(), "strömmen har inga bilder");
@@ -1157,8 +1157,8 @@ impl Stream {
         Self { tools, format, ivf, headers, clean }
     }
 
-    /// `frames` bilder ur `varied`, kodade med libaom. `options` är aomenc:s
-    /// egna, utan de inledande strecken.
+    /// `frames` pictures from `varied`, encoded with libaom. `options` is aomenc's
+    /// own, without the leading dashes.
     pub fn libaom(format: Format, frames: usize, options: &[&str]) -> Self {
         let tools = Tools::new();
         let ivf = tools.encode(format, &varied(format, frames), options);
@@ -1169,10 +1169,10 @@ impl Stream {
         self.headers[0].matrix()
     }
 
-    /// Vårt korn på bilderna utan korn mot båda avkodarnas bilder med korn,
-    /// när strömmen `ivf` har parametrarna `params`. Säger vad som skilde i
-    /// den första bilden som inte blev lika, och annars hur många bilder
-    /// kornet ändrade något i.
+    /// Our grain on the pictures without grain against the pictures with grain of both decoders,
+    /// when the stream `ivf` has the parameters `params`. Says what differed in
+    /// the first picture that was not equal, and otherwise how many pictures
+    /// the grain changed something in.
     fn compare(&self, ivf: &[u8], params: &[FilmGrainParams]) -> Result<usize, String> {
         let (format, matrix) = (self.format, self.matrix());
         let dav1d = self.tools.dav1d(format, ivf, true);
@@ -1200,8 +1200,8 @@ impl Stream {
         Ok(changed)
     }
 
-    /// Prövar kornet i strömmen som den är, och ger parametrarna så som
-    /// kodaren skrev dem. Varje bild ska ha korn som syns.
+    /// Tests the grain in the stream as it is, and returns the parameters as
+    /// the encoder wrote them. Every picture must have grain that shows.
     pub fn check(&self) -> Vec<FilmGrainParams> {
         let params: Vec<FilmGrainParams> = self.headers.iter().map(Header::grain).collect();
         match self.compare(&self.ivf, &params) {
@@ -1211,10 +1211,10 @@ impl Stream {
         params
     }
 
-    /// Byter kornparametrarna i varje bild mot slumpade och prövar kornet,
-    /// `rounds` gånger. `adjust` får ändra i det slumpade först. Strömmen ska
-    /// vara kodad med korn, så att parametrarna har en plats. Ger
-    /// parametrarna som prövades, och hur många bilder kornet syntes i.
+    /// Swaps the grain parameters in each picture for random ones and tests the grain,
+    /// `rounds` times. `adjust` may change the random ones first. The stream must
+    /// be encoded with grain, so that the parameters have a place. Returns
+    /// the parameters that were tested, and how many pictures the grain showed in.
     pub fn check_random(&self, rounds: usize, seed: u64, mut adjust: impl FnMut(&mut FilmGrainParams)) -> (Vec<FilmGrainParams>, usize) {
         let mut random = Random(seed);
         let mut tried = Vec::new();
@@ -1234,7 +1234,7 @@ impl Stream {
     }
 }
 
-/// En ström från libaom där kornparametrarna sedan byts mot slumpade: se
+/// A stream from libaom where the grain parameters are then swapped for random ones: see
 /// `Stream::check_random`.
 pub fn random_streams(format: Format, frames: usize, rounds: usize, seed: u64) -> (Vec<FilmGrainParams>, usize) {
     Stream::libaom(format, frames, &["film-grain-test=1"]).check_random(rounds, seed, |_| {})
@@ -1245,7 +1245,7 @@ fn kornet_foljer_standardens_pseudokod() {
     let _slot = Slot::take();
     let mut random = Random(1);
     let mut scratch = GrainScratch::new();
-    // De bredaste har fler rutor i bredd än vad som görs i taget.
+    // The widest ones have more tiles across than are made at a time.
     let sizes = [(1, 1), (2, 2), (1, 40), (40, 1), (31, 33), (32, 32), (33, 31), (34, 35), (64, 64), (65, 66), (67, 97), (98, 66), (130, 36), (513, 3), (545, 34), (1057, 33)];
     for round in 0..320 {
         let (width, height) = sizes[round % sizes.len()];
@@ -1259,7 +1259,7 @@ fn kornet_foljer_standardens_pseudokod() {
         if let Some(wrong) = difference(format, &grainy, &book) {
             panic!("omgång {round}: {wrong}\n{format:?} matris {matrix}\n{params:?}");
         }
-        // Åtta bitar får också ligga i plan med två byte per punkt.
+        // Eight bits may also be in planes with two bytes per sample.
         if format.bit_depth == 8 {
             let wide = padded::<u16>(format, &params, &picture, matrix, &mut scratch);
             assert!(wide == grainy, "omgång {round}: åtta bitar i breda plan gav en annan bild\n{format:?}\n{params:?}");
@@ -1276,8 +1276,8 @@ fn utan_korn_kopieras_bilden() {
         for bit_depth in [8, 10] {
             let format = Format::new(37, 35, layout, bit_depth);
             let picture = random_picture(&mut random, format);
-            // Först apply_grain noll, sedan korn utan en enda punkt att skala
-            // efter. Då klipps inte heller något.
+            // First apply_grain zero, then grain without a single point to scale
+            // by. Then nothing is clipped either.
             let off = FilmGrainParams { apply_grain: false, ..random_params(&mut random, format) };
             let empty = FilmGrainParams {
                 num_y_points: 0,
@@ -1295,7 +1295,7 @@ fn utan_korn_kopieras_bilden() {
     }
 }
 
-/// Kornet lagt på av två trådar som tar varannan rad om 32, nedifrån och upp.
+/// The grain applied by two threads that take every other row of 32, from the bottom up.
 fn row_by_row<P: Pixel>(format: Format, params: &FilmGrainParams, picture: &Picture, matrix: u8) -> Picture {
     let source: [Vec<P>; 3] = picture.each_ref().map(|plane| plane.iter().map(|&v| P::from_i32(i32::from(v))).collect());
     let mut target: [Vec<P>; 3] = source.each_ref().map(|plane| vec![P::default(); plane.len()]);
@@ -1318,7 +1318,7 @@ fn row_by_row<P: Pixel>(format: Format, params: &FilmGrainParams, picture: &Pict
                 for luma_num in (0..frame.rows()).rev().filter(|n| n % 2 == part) {
                     frame.apply_row(src, &mut dst, luma_num);
                 }
-                // Rader som inte finns ska inte göra något.
+                // Rows that do not exist must not do anything.
                 frame.apply_row(src, &mut dst, frame.rows());
                 frame.apply_row(src, &mut dst, usize::MAX);
             });
@@ -1329,7 +1329,7 @@ fn row_by_row<P: Pixel>(format: Format, params: &FilmGrainParams, picture: &Pict
 
 #[test]
 fn raderna_gar_att_gora_var_for_sig() {
-    // Två trådar arbetar här, så testet tar båda platserna.
+    // Two threads work here, so the test takes both slots.
     let _slots = [Slot::take(), Slot::take()];
     let mut random = Random(3);
     for format in [Format::new(150, 100, 420, 8), Format::new(97, 131, 444, 10), Format::new(600, 70, 422, 12), Format::new(70, 170, 400, 8)] {
@@ -1385,7 +1385,7 @@ fn arbetsminnet_ger_samma_bild_som_ett_nytt() {
         base.ar_coeffs_cr_plus_128[i] = (133 - i % 12) as u8;
     }
 
-    // Var och en ändrar en enda sak, och varje sak ska synas i bilden.
+    // Each one changes a single thing, and every thing must show in the picture.
     let changes: [fn(&mut FilmGrainParams); 27] = [
         |p| p.grain_seed += 1,
         |p| p.num_y_points = 1,
@@ -1427,8 +1427,8 @@ fn arbetsminnet_ger_samma_bild_som_ett_nytt() {
         assert!(kept != plain, "ändring {i} syns inte i bilden, så den prövar ingenting");
         assert!(ours(format, &base, &picture, MC_UNSPECIFIED, &mut scratch) == plain, "tillbaka efter ändring {i}");
     }
-    // Samma parametrar för en annan sorts bild. Efter den svartvita, som inte
-    // har något korn i färg, kommer en i färg som i övrigt är likadan.
+    // The same parameters for another kind of picture. After the monochrome one, which has
+    // no chroma grain, comes one in color that is otherwise the same.
     for other in [Format::new(70, 40, 420, 12), Format::new(70, 40, 444, 10), Format::new(70, 40, 422, 10), Format::new(70, 40, 400, 10), format, Format::new(70, 40, 420, 8)] {
         let picture = random_picture(&mut random, other);
         let kept = ours(other, &base, &picture, MC_UNSPECIFIED, &mut scratch);
@@ -1438,7 +1438,7 @@ fn arbetsminnet_ger_samma_bild_som_ett_nytt() {
     }
 }
 
-/// Vad som helst i varje fält, också sådant som inte kan stå i en ström.
+/// Anything at all in each field, also what cannot be in a stream.
 fn garbage_params(random: &mut Random) -> FilmGrainParams {
     let mut p = FilmGrainParams {
         apply_grain: random.below(8) != 0,
@@ -1471,10 +1471,10 @@ fn garbage_params(random: &mut Random) -> FilmGrainParams {
     p
 }
 
-/// Kornet med vad som helst i parametrarna, i måtten och i planen, som
-/// dessutom kan vara för små, både de som läses och de som skrivs. Ingenting
-/// får välta, inget får skrivas utanför den synliga bilden och räcker inte
-/// planen till ska ingenting skrivas alls.
+/// The grain with anything at all in the parameters, in the dimensions and in the planes, which
+/// can also be too small, both those read and those written. Nothing
+/// may crash, nothing may be written outside the visible picture, and if the planes are not
+/// large enough nothing must be written at all.
 fn garbage<P: Pixel>(random: &mut Random, scratch: &mut GrainScratch) {
     let untouched = P::from_i32(77);
     let params = garbage_params(random);
@@ -1482,13 +1482,13 @@ fn garbage<P: Pixel>(random: &mut Random, scratch: &mut GrainScratch) {
     let (sub_x, sub_y) = (random.below(3) as u8, random.below(3) as u8);
     let mono = random.below(4) == 0;
     let bit_depth = [8, 10, 12, random.byte()][random.below(4)];
-    // Vad varje plan måste rymma.
+    // What each plane must hold.
     let needed = |plane: usize| match plane {
         0 => (width, height),
         _ if mono => (0, 0),
         _ => (width.div_ceil(1 << sub_x.min(1)), height.div_ceil(1 << sub_y.min(1))),
     };
-    // Planen som läses och de som skrivs får var sina mått.
+    // The planes that are read and those that are written get their own dimensions.
     let mut sizes = [[(0, 0); 3]; 2];
     let mut fits = true;
     for sizes in &mut sizes {
@@ -1514,7 +1514,7 @@ fn garbage<P: Pixel>(random: &mut Random, scratch: &mut GrainScratch) {
         PlaneMut::from_slice(t2, to[2].0, to[2].0, to[2].1),
     ];
     apply_film_grain(&params, &src, &mut dst, width, height, sub_x, sub_y, bit_depth, mono, random.byte() % 3, scratch);
-    // Mått som inget plan kan ha.
+    // Dimensions that no plane can have.
     apply_film_grain(&params, &src, &mut dst, usize::MAX - random.below(3), usize::MAX - random.below(70), sub_x, sub_y, bit_depth, mono, 2, scratch);
 
     for plane in 0..3 {
@@ -1551,7 +1551,7 @@ fn plan_med_fel_bitdjup_lamnas_ororda() {
     let [t0, t1, t2] = &mut target;
     let mut dst = [PlaneMut::from_slice(t0, 64, 64, 64), PlaneMut::from_slice(t1, 32, 32, 32), PlaneMut::from_slice(t2, 32, 32, 32)];
     let mut scratch = GrainScratch::new();
-    // Tabellerna är gjorda för tio bitar, och planen har åtta.
+    // The tables are made for ten bits, and the planes have eight.
     let frame = scratch.prepare(&params, 64, 64, 1, 1, 10, false, MC_UNSPECIFIED);
     assert!(!frame.fits(&src, &dst));
     frame.apply_row(&src, &mut dst, 0);
@@ -1571,8 +1571,8 @@ fn libaoms_egna_provuppsattningar() {
 
 #[test]
 fn former_och_bitdjup_mot_avkodarna() {
-    // Kodarens sexton uppsättningar fördelade över alla former och bitdjup,
-    // i udda storlekar.
+    // The encoder's sixteen sets spread over all shapes and bit depths,
+    // in odd sizes.
     let sizes = [(33, 35), (98, 66), (65, 31), (17, 19)];
     let mut count = 0;
     for layout in [420, 444, 422, 400] {
@@ -1606,8 +1606,8 @@ fn slumpade_parametrar_mot_avkodarna() {
         tried.extend(params.into_iter().map(|p| (format, p)));
         visible += changed;
     }
-    // Korn i färgen men inte i luma går inte i 4:2:0 och är ovanligt annars,
-    // så det får en egen ström, med varje ar_coeff_lag.
+    // Grain in chroma but not in luma is not possible in 4:2:0 and is unusual otherwise,
+    // so it gets a stream of its own, with every ar_coeff_lag.
     let format = Format::new(34, 66, 422, 8);
     let mut lag = 0;
     let (params, changed) = Stream::libaom(format, 4, &["film-grain-test=1"]).check_random(1, 99, |p| {
@@ -1619,7 +1619,7 @@ fn slumpade_parametrar_mot_avkodarna() {
     visible += changed;
     assert!(tried.len() == 100 && visible >= 80, "kornet syntes bara i {visible} bilder av {}", tried.len());
 
-    // Det som kodarna sällan väljer ska ha kommit med.
+    // What the encoders rarely choose must have been included.
     type Case<'a> = (String, Box<dyn Fn(Format, &FilmGrainParams) -> bool + 'a>);
     let mut cases: Vec<Case> = Vec::new();
     for value in 0..4 {
@@ -1641,7 +1641,7 @@ fn slumpade_parametrar_mot_avkodarna() {
         cases.push((format!("chroma_scaling_from_luma med färgen förminskad {sub_x}, {sub_y}"), Box::new(move |f, p| here(f) && p.chroma_scaling_from_luma && p.num_y_points > 0)));
         cases.push((format!("egna punkter med färgen förminskad {sub_x}, {sub_y}"), Box::new(move |f, p| here(f) && p.num_cb_points > 0 && p.num_cr_points > 0)));
     }
-    // Färgens vikter: alla tre som vanligt, och var och en ensam annorlunda.
+    // The chroma weights: all three as usual, and each one alone different.
     for odd in [[false; 3], [true, false, false], [false, true, false], [false, false, true], [true; 3]] {
         cases.push((
             format!("färgens vikter annorlunda än vanligt: {odd:?}"),
@@ -1662,7 +1662,7 @@ fn fron_som_staller_registren_pa_noll() {
         let mut next = 0;
         let (tried, visible) = Stream::libaom(format, 6, &["film-grain-test=1"]).check_random(2, 30 + i as u64, |p| {
             p.grain_seed = ZERO_SEEDS[next % ZERO_SEEDS.len()];
-            // Korn i alla plan.
+            // Grain in all planes.
             p.num_y_points = p.num_y_points.max(1);
             if p.num_cb_points == 0 || p.num_cr_points == 0 {
                 (p.chroma_scaling_from_luma, p.num_cb_points, p.num_cr_points) = (true, 0, 0);
@@ -1704,12 +1704,12 @@ fn brus_uppmatt_av_svt_av1() {
     assert!(params.iter().any(|p| p.num_y_points > 0), "kodaren hittade inget brus i luma: {params:?}");
 }
 
-// De tre sista är bredare än de vanliga testerna hinner med, och tar ett par
-// minuter tillsammans. Kör dem efter ändringar i kornet, med
+// The last three are broader than the ordinary tests have time for, and take a couple of
+// minutes together. Run them after changes to the grain, with
 // `cargo test --release --test av1 korn::svep -- --ignored`.
 
-/// Alla former och bitdjup i tjugo storlekar, med 80 slumpade uppsättningar
-/// parametrar till var och en.
+/// All shapes and bit depths in twenty sizes, with 80 random sets of
+/// parameters for each.
 #[test]
 #[ignore]
 fn svep_slumpade_parametrar() {
@@ -1730,7 +1730,7 @@ fn svep_slumpade_parametrar() {
     assert_eq!(tried, 19200);
 }
 
-/// Kodarens sexton uppsättningar i alla former och bitdjup.
+/// The encoder's sixteen sets in all shapes and bit depths.
 #[test]
 #[ignore]
 fn svep_kodarens_uppsattningar() {
@@ -1745,8 +1745,8 @@ fn svep_kodarens_uppsattningar() {
     }
 }
 
-/// Bilder med fler än 256 rader om 32 och fler än 256 rutor i bredd, och
-/// identitetsmatrisen med alla bitdjup.
+/// Pictures with more than 256 rows of 32 and more than 256 tiles across, and
+/// the identity matrix with all bit depths.
 #[test]
 #[ignore]
 fn svep_stora_bilder() {

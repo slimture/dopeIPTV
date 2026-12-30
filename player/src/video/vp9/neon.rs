@@ -1,4 +1,4 @@
-//! NEON, som alla aarch64 har.
+//! NEON, which all aarch64 has.
 use std::arch::aarch64::*;
 
 use super::frame::Pixel;
@@ -10,13 +10,13 @@ use super::transform;
 #[derive(Clone, Copy)]
 pub struct Neon(int16x8_t);
 
-// NEON finns alltid på aarch64. Därför är anropen nedan säkra; `unsafe`
-// gäller bara pekarna.
+// NEON always exists on aarch64. That is why the calls below are safe; `unsafe`
+// concerns only the pointers.
 #[allow(unused_unsafe)]
 impl Eight for Neon {
     #[inline(always)]
     unsafe fn load<P: Pixel>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if P::BYTES == 1 {
                 Self(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(from.cast()))))
@@ -27,7 +27,7 @@ impl Eight for Neon {
     }
     #[inline(always)]
     unsafe fn store<P: Pixel>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if P::BYTES == 1 {
                 vst1_u8(to.cast(), vqmovun_s16(self.0));
@@ -95,7 +95,7 @@ impl Eight for Neon {
     #[inline(always)]
     fn turn(b: [Self; 8]) -> [Self; 8] {
         unsafe {
-            // Tre varv där rad i och i + 4 flätas ihop.
+            // Three rounds where rows i and i + 4 are interleaved.
             let round = |b: [Self; 8]| -> [Self; 8] {
                 std::array::from_fn(|i| {
                     let (x, y) = (b[i / 2].0, b[i / 2 + 4].0);
@@ -132,12 +132,12 @@ impl Steps for Neon {
     }
     #[inline(always)]
     unsafe fn pack(from: *const i32) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { Self(vqmovn_high_s32(vqmovn_s32(vld1q_s32(from)), vld1q_s32(from.add(4)))) }
     }
     #[inline(always)]
     unsafe fn add_four(self, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let old = vcreate_u8(to.cast::<u32>().read_unaligned().into());
             let sum = vqaddq_s16(self.0, vreinterpretq_s16_u16(vmovl_u8(old)));
@@ -149,7 +149,7 @@ impl Steps for Neon {
 impl Engine<u8> for Neon {
     type Eight = Self;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u8, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             match tx {
                 0 => transform::inverse::<u8, Eights<Self>, 4>(coefs, live, kind, to, stride, max),
@@ -160,11 +160,11 @@ impl Engine<u8> for Neon {
         }
     }
     unsafe fn fetch(f: Fetch, from: *const u8, from_stride: usize, to: *mut u8, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { fetch_eights::<Self>(f, from, from_stride, to, to_stride) }
     }
     unsafe fn seam(at: *mut u8, stride: usize, upright: bool, s: Seams, _: u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { seam_bytes::<seam::neon::Neon>(at, stride, upright, s) }
     }
 }
@@ -172,16 +172,16 @@ impl Engine<u8> for Neon {
 impl Engine<u16> for Neon {
     type Eight = Self;
     unsafe fn inverse(coefs: &[i32; 1024], tx: u8, live: (usize, usize), kind: u8, to: *mut u16, stride: usize, max: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { <Portable as Engine<u16>>::inverse(coefs, tx, live, kind, to, stride, max) }
     }
     unsafe fn fetch(f: Fetch, from: *const u16, from_stride: usize, to: *mut u16, to_stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             two_steps!(u16, f, from, from_stride, to, to_stride, 8, |filter, average, from, step, to| {
                 let (mut low, mut high) = (vdupq_n_s32(0), vdupq_n_s32(0));
                 for (i, &tap) in filter.iter().enumerate() {
-                    // Högst tolv bitar, så de ryms med tecken.
+                    // At most twelve bits, so they fit when signed.
                     let v = vreinterpretq_s16_u16(vld1q_u16(from.add(i * step)));
                     low = vmlal_n_s16(low, vget_low_s16(v), tap);
                     high = vmlal_high_n_s16(high, v, tap);

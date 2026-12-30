@@ -1,4 +1,4 @@
-//! Undertexten som ska brännas in: från paket till det som ska ligga på bilden.
+//! The subtitle to be burned in: from packets to what is to be on the picture.
 use crate::demux::{Codec, Packet, PageKind, Track};
 use crate::draw::fonts::Fonts;
 use crate::draw::subtitles::Subtitles;
@@ -8,7 +8,7 @@ use crate::video::VideoFormat;
 use crate::video::prepare::Overlay;
 use std::sync::Arc;
 
-/// Alla undertexter i strömmen, som spår och sida, i den ordning de räknas överallt.
+/// All subtitles in the stream, as track and page, in the order they are counted everywhere.
 pub fn texts(tracks: &[Track]) -> Vec<(u32, usize)> {
     let mut all = Vec::new();
     for track in tracks.iter().filter(|t| text::can_decode(t.codec)) {
@@ -21,7 +21,7 @@ pub fn texts(tracks: &[Track]) -> Vec<(u32, usize)> {
     all
 }
 
-/// Avkodar det valda spåret.
+/// Decodes the chosen track.
 #[derive(Default)]
 pub struct Reader {
     of: Option<(Arc<Track>, usize, Decoder)>,
@@ -41,12 +41,12 @@ impl Reader {
     }
 }
 
-/// Ritar det som syns, och bara när det ändras.
+/// Draws what is shown, and only when it changes.
 #[derive(Default)]
 pub struct Painter {
     line: Timeline,
     brush: Option<Subtitles>,
-    /// Det som är ritat, så som det ligger på bilden, och hur stor den är.
+    /// What is drawn, the way it lies on the picture, and how large that is.
     drawn: Vec<Cue>,
     size: Option<(usize, usize)>,
     overlay: Option<Overlay>,
@@ -66,7 +66,7 @@ impl Painter {
         (self.size, self.overlay) = (size, None);
         if !now.is_empty() {
             let only_pictures = now.iter().all(|c| matches!(c.content, Content::Bitmap(_)));
-            // Utan typsnitt går bilderna ändå att lägga på.
+            // Without a font the pictures can still be put on.
             if self.brush.is_none() {
                 self.brush = Fonts::system().ok().map(Subtitles::new);
             }
@@ -82,10 +82,10 @@ impl Painter {
     }
 }
 
-/// Så bred är bilden med kvadratiska punkter.
+/// The picture is this wide with square pixels.
 fn across(format: &VideoFormat) -> usize {
     let (w, h) = format.aspect;
     let wide = (format.height as u64 * u64::from(w)).checked_div(h.into()).unwrap_or(0) as usize;
-    // En form som inte är rimlig är ett fel i strömmen.
+    // A shape that is not reasonable is an error in the stream.
     if wide.abs_diff(format.width) * 100 < format.width || !(format.width / 2..=format.width * 2).contains(&wide) { format.width } else { wide }
 }

@@ -1,4 +1,4 @@
-//! HEVC på ett låtsaskort: samma bilder som i programvara, vad som än händer.
+//! HEVC on a fake GPU: the same pictures as in software, whatever happens.
 use crate::common::{all, alone, choice, play, sound, whole_same, Log};
 use crate::tools::{self, Random};
 use crate::trasigt;
@@ -48,7 +48,7 @@ fn trasiga_strommar_pa_kortet() {
     assert!(differ < 5);
 }
 
-/// Samma strömmar genom Vulkan, på låtsasdrivrutinen.
+/// The same streams through Vulkan, on the fake driver.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn vulkan() {
@@ -77,7 +77,7 @@ fn vulkan_trasiga_strommar() {
     assert!(used > 500 && differ < 5);
 }
 
-/// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+/// The same streams through Direct3D 11, on a fake Windows.
 #[cfg(not(target_vendor = "apple"))]
 #[cfg(not(target_vendor = "apple"))]
 #[test]
@@ -109,7 +109,7 @@ fn ytor_trasiga_strommar() {
     assert!(compared > 70 && used > 500);
 }
 
-/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+/// The same streams through MediaCodec, on a fake phone.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon() {
@@ -120,7 +120,7 @@ fn telefon() {
     ndk::all(Codec::Hevc, &ten, "tio bitar");
     ndk::back(Codec::Hevc, &closed, "slutna grupper");
     ndk::pause(Codec::Hevc, &[&closed[..20], &closed, &closed[..7]], "uppehåll");
-    ndk::refused(Codec::Hevc, &ten, Setup { shallow: true, ..Setup::default() }, "kretsen ger bara åtta bitar");
+    ndk::refused(Codec::Hevc, &ten, Setup { shallow: true, ..Setup::default() }, "the chip only gives eight bits");
     let odd = tools::packets(&tools::encode("testsrc2=size=318x178:rate=25", 40, &["-pix_fmt", "yuv420p10le"], "ctu=16:bframes=2:keyint=15"));
     for (packets, name) in [(made(&[], "ctu=16:scaling-list=default:wpp=1:tskip=1:amp=1:rect=1:bframes=2"), "tabeller och vågor"), ([&closed[..], &odd, &ten, &closed].concat(), "storlek och bitar byts")] {
         let software = alone(Codec::Hevc, &[], &packets);

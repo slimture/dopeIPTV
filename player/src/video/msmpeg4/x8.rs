@@ -1,8 +1,8 @@
-//! Den andra sortens bilder utan rörelse i WMV8: varje block gissas ur sina
-//! grannar åt tolv håll, och kanterna mellan blocken jämnas. Efter Microsofts
-//! patent (US 7 263 232). Kodordens längder är från MultimediaWiki ("XINTRA8").
-//! Det som patentet lämnar öppet, eller som är annorlunda i riktiga filer, är
-//! uppmätt mot FFmpeg och står i `docs/ide.md`.
+//! The other kind of pictures without motion in WMV8: each block is predicted from its
+//! neighbors in twelve directions, and the edges between the blocks are smoothed. From
+//! Microsoft's patent (US 7 263 232). The lengths of the code words are from MultimediaWiki
+//! ("XINTRA8"). What the patent leaves open, or what is different in real files, is measured
+//! against FFmpeg and is in `docs/ide.md`.
 use super::eight::whole;
 use crate::video::Plane;
 use crate::video::mpeg2::bits::Bits;
@@ -10,32 +10,32 @@ use crate::video::vc1::tables::{SCAN_8X8, SCAN_INTRA};
 use crate::video::vc1::vlc::Vlc;
 use std::sync::LazyLock;
 
-/// Så många kodord finns det för likströmmen med och utan fler tal efter.
+/// There are this many code words for the DC with and without more values after it.
 const MEANS: usize = 17;
-/// Kvantiseringar över den här har egna tabeller.
+/// Quantizations above this have tables of their own.
 const FINE: i32 = 12;
-/// Grannarnas punkter: hörnet, åtta till vänster, och åtta till bredvid dem.
+/// The neighbors' pixels: the corner, eight to the left, and eight more beside them.
 type Left = [i32; 17];
-/// Sexton punkter ovanför, och raden ovanför dem.
+/// Sixteen pixels above, and the row above them.
 type Above = [i32; 32];
 
-/// Hållen som en granne kan tipsa om.
+/// The directions that a neighbor can hint at.
 const FROM_ABOVE: usize = 4;
 const FROM_LEFT: usize = 8;
 
-/// Hållet som kodordet står för, när grannarna inte tipsar, tipsar om raden
-/// ovanför eller om kolumnen till vänster.
+/// The direction the code word stands for, when the neighbors give no hint, hint at the row
+/// above or at the column to the left.
 const WAYS: [[u8; 12]; 3] = [
     [0, 8, 4, 10, 11, 2, 6, 9, 1, 3, 5, 7],
     [4, 0, 8, 11, 10, 3, 5, 2, 6, 9, 1, 7],
     [8, 0, 4, 10, 11, 1, 7, 2, 6, 9, 3, 5],
 ];
 
-/// Den lodräta och den vågräta ordningen för de håll som har dem.
+/// The vertical and the horizontal order for the directions that have them.
 const SCANS: [&[u8; 64]; 3] = [&SCAN_8X8[0], &SCAN_INTRA[1], &SCAN_INTRA[2]];
 const SCAN_OF: [u8; 12] = [0, 2, 0, 1, 1, 1, 0, 2, 2, 0, 1, 2];
 
-/// Gissningen följer kanterna, så likströmmen lutar bort från dem.
+/// The prediction follows the edges, so the DC slopes away from them.
 #[derive(Clone, Copy)]
 enum Slope {
     None,
@@ -50,7 +50,7 @@ const SLOPES: [Slope; 12] = {
 };
 const ONE_WAY: [(usize, i32); 4] = [(1, 6269), (3, 708), (5, 172), (7, 73)];
 
-/// Hur mycket raden ovanför väger i varje punkt när hela kanten jämnas ut (tabell 2).
+/// How much the row above weighs in each pixel when the whole edge is smoothed out (table 2).
 #[rustfmt::skip]
 const ABOVE: [i32; 64] = [
     640, 669, 708, 748, 792, 760, 808, 772,
@@ -62,7 +62,7 @@ const ABOVE: [i32; 64] = [
     122, 159, 211, 276, 341, 389, 483, 520,
     110, 144, 193, 254, 317, 366, 458, 499,
 ];
-/// Och kolumnen till vänster (tabell 3).
+/// And the column to the left (table 3).
 #[rustfmt::skip]
 const LEFT: [i32; 64] = [
     640, 480, 354, 257, 198, 143, 101, 72,
@@ -74,7 +74,7 @@ const LEFT: [i32; 64] = [
     972, 914, 842, 758, 682, 584, 483, 390,
     1172, 1107, 1028, 932, 846, 731, 611, 499,
 ];
-/// Hur mycket av medelvärdets steg varje frekvens tar tillbaka när båda kanterna används.
+/// How much of the average's step each frequency takes back when both edges are used.
 #[rustfmt::skip]
 const SLOPE: [i32; 64] = [
     0, 3811, 487, 506, 135, 173, 61, 42,
@@ -86,7 +86,7 @@ const SLOPE: [i32; 64] = [
     61, 0, 0, 0, 0, 0, 0, 0,
     42, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// Hur mycket grövre koefficienterna är på varje plats, i 256-delar.
+/// How much coarser the coefficients are at each position, in 256ths.
 #[rustfmt::skip]
 const LEVELS: [i32; 64] = [
     256, 256, 256, 256, 256, 256, 259, 262,
@@ -98,12 +98,14 @@ const LEVELS: [i32; 64] = [
     428, 433, 438, 443, 448, 454, 459, 465,
     470, 476, 482, 488, 493, 499, 505, 511,
 ];
-/// Kodordens längder för riktningen, en siffra var. Först för fin kvantisering, sedan för grov.
+/// The lengths of the code words for the direction, one digit each. First for fine
+/// quantization, then for coarse.
 const ORIENT: [&[&str]; 2] = [
     &["133446566666", "555224534455", "223336656666", "344225545555"],
     &["223336566666", "123557677777"],
 ];
-/// Kodordens längder för likströmmen, en siffra var. Först för fin kvantisering, sedan för grov.
+/// The lengths of the code words for the DC, one digit each. First for fine quantization, then
+/// for coarse.
 const MEAN: [&[&str]; 2] = [
     &[
         "5455556688ddddddd22345689ddddddddd",
@@ -126,7 +128,8 @@ const MEAN: [&[&str]; 2] = [
         "7777777777777777712777777777777777",
     ],
 ];
-/// Kodordens längder för koefficienterna i ljuset, en siffra var. Först för fin kvantisering, sedan för grov.
+/// The lengths of the code words for the luma coefficients, one digit each. First for fine
+/// quantization, then for coarse.
 const REST: [&[&str]; 2] = [
     &[
         "3445676889a999fb4567575345555667888889a67888babf7eee6aeee7e89babe8aeeeeee69be",
@@ -149,7 +152,8 @@ const REST: [&[&str]; 2] = [
         "34566888bfffffff467958823555668898789bf5789899ff8aff8ffff9f89ffff9fffffae79ee",
     ],
 ];
-/// Kodordens längder för koefficienterna i färgen och de sneda blocken, en siffra var. Först för fin kvantisering, sedan för grov.
+/// The lengths of the code words for the coefficients in chroma and the diagonal blocks, one
+/// digit each. First for fine quantization, then for coarse.
 const STEEP: [&[&str]; 2] = [
     &[
         "234567779888aaaa479a677445556666777777789aeeeeae9eee8eeeeae7889eeeeeeeeeddddd",
@@ -176,7 +180,7 @@ const STEEP: [&[&str]; 2] = [
 static CODES: LazyLock<[[Vec<Vlc>; 2]; 4]> =
     LazyLock::new(|| [&ORIENT, &MEAN, &REST, &STEEP].map(|sorts| sorts.each_ref().map(|tables| tables.iter().map(|t| packed(t)).collect())));
 
-/// Varje kodord är det första lediga av sin längd.
+/// Each code word is the first free one of its length.
 fn packed(lengths: &str) -> Vlc {
     const LONGEST: u32 = 16;
     let mut free = vec![(0u32, 1u32 << LONGEST)];
@@ -196,15 +200,15 @@ fn packed(lengths: &str) -> Vlc {
     Vlc::new(&codes)
 }
 
-/// Vad ett kodord används till. Varje sort väljer tabell första gången.
+/// What a code word is used for. Each kind chooses its table the first time.
 #[derive(Clone, Copy)]
 enum Use {
     Way,
-    /// Likströmmen när en granne är tom, när ingen är det, och i färgen.
+    /// The DC when a neighbor is empty, when none is, and in chroma.
     Alone,
     Crowded,
     Colour,
-    /// Koefficienterna: de första, resten, de i sneda block och de i färgen.
+    /// The coefficients: the first, the rest, those in diagonal blocks and those in chroma.
     First,
     Rest,
     Steep,
@@ -213,19 +217,19 @@ enum Use {
 
 struct Work<'a> {
     planes: &'a mut [Plane; 3],
-    /// Bredden i block.
+    /// The width in blocks.
     wide: usize,
     quant: i32,
-    /// Kanterna mellan blocken jämnas.
+    /// The edges between the blocks are smoothed.
     smooth: bool,
-    /// Koefficienterna blir grövre ju längre bak de står.
+    /// The coefficients get coarser the further back they are.
     uneven: bool,
     tables: [Option<&'static Vlc>; 8],
-    /// Hållet som blocket tipsar sina grannar om, och hur många tal det hade.
+    /// The direction the block hints to its neighbors, and how many values it had.
     seen: Vec<(u8, u8)>,
 }
 
-/// Läser allt efter bildens huvud. Ger falskt när något saknas.
+/// Reads everything after the picture header. Gives false when something is missing.
 pub fn decode(bits: &mut Bits, quant: i32, smooth: bool, (wide, high): (usize, usize), planes: &mut [Plane; 3]) -> bool {
     let uneven = bits.flag();
     let mut work = Work { planes, wide: 2 * wide, quant, smooth, uneven, tables: [None; 8], seen: vec![(0, 0); 4 * wide * high] };
@@ -237,7 +241,7 @@ pub fn decode(bits: &mut Bits, quant: i32, smooth: bool, (wide, high): (usize, u
     })
 }
 
-/// Ett block innan det är läst: grannarnas punkter och hur mycket de skiljer.
+/// A block before it is read: the neighbors' pixels and how much they differ.
 struct Near {
     left: Left,
     above: Above,
@@ -267,7 +271,7 @@ impl Work<'_> {
         if y > 0 {
             (0..32).for_each(|n| above[n] = pixel((8 * y - 1 - n / 16) * stride + (8 * x + n % 16).min(stride - 1)));
         }
-        // Den kant som inte finns är medelvärdet av den andra.
+        // The edge that does not exist is the average of the other one.
         match (x, y) {
             (0, 0) => {}
             (0, _) => left = [(above[..8].iter().sum::<i32>() + 4) >> 3; 17],
@@ -282,7 +286,7 @@ impl Work<'_> {
         Near { left, above, range }
     }
 
-    /// Hållet som grannarna tipsar om.
+    /// The direction the neighbors hint at.
     fn hint(&self, x: usize, y: usize) -> usize {
         let at = y * self.wide + x;
         match (x, y) {
@@ -302,7 +306,7 @@ impl Work<'_> {
         }
     }
 
-    /// Hur många tal blocket väntas ha.
+    /// How many values the block is expected to have.
     fn expected(&self, x: usize, y: usize) -> u8 {
         let at = y * self.wide + x;
         let count = |back: usize| self.seen[at - back].1;
@@ -310,7 +314,7 @@ impl Work<'_> {
             (0, 0) => 16,
             (_, 0) => count(1),
             (0, _) => count(self.wide),
-            // Patentet räknar alltid med hörnet, men i filerna är det bara så här.
+            // The patent always counts the corner, but in the files it is only like this.
             _ if x & y != 0 => count(1).min(count(self.wide)).min(count(self.wide + 1)),
             _ => count(1).min(count(self.wide)),
         }
@@ -353,12 +357,12 @@ impl Work<'_> {
         self.block(bits, plane, (x, y), &near, way, mean, self.uneven, |_| Use::ColourRest).map(|_| ())
     }
 
-    /// Vad ett steg i likströmmen är värt.
+    /// What one step in the DC is worth.
     fn step(&self, plane: usize) -> i32 {
         if plane == 0 { self.quant } else { (9 * self.quant + 3) >> 3 }
     }
 
-    /// Det som är lika för ljus och färg. Ger antalet tal.
+    /// What is the same for luma and chroma. Gives the number of values.
     #[allow(clippy::too_many_arguments)]
     fn block(
         &mut self, bits: &mut Bits, plane: usize, (x, y): (usize, usize), near: &Near, way: usize, mean: usize, uneven: bool, which: impl Fn(u8) -> Use,
@@ -389,7 +393,7 @@ impl Work<'_> {
                 (_, 0) => near.left[0],
                 _ => (near.above[..10].iter().chain(&near.left[..9]).sum::<i32>() + 9) / 19,
             };
-            // I en jämn yta räknas steget från noll, så att den inte vandrar.
+            // In a flat area the step is counted from zero, so that it does not drift.
             flat = count == 0 && level.abs() <= 1;
             if flat {
                 level += (value * 8 * ((65536 + step / 2) / step) + 32768) >> 16;
@@ -432,7 +436,7 @@ impl Work<'_> {
     }
 }
 
-/// Likströmmen: det minsta värdet och hur många bitar till det har.
+/// The DC: the smallest value and how many more bits it has.
 const SMALL: [(u8, u8); MEANS] = [
     (0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (7, 1), (9, 2), (13, 2), (17, 3), (25, 3), (33, 4), (49, 4), (65, 5), (97, 5), (129, 6), (193, 6),
 ];
@@ -449,9 +453,9 @@ struct Coefficient {
 }
 
 impl Coefficient {
-    /// Kodordet och det som följer på det.
+    /// The code word and what follows it.
     fn read(code: usize, bits: &mut Bits) -> Self {
-        /// Nollor, värde och bitar: till nollorna i de första och till värdet i resten.
+        /// Zeros, value and bits: to the zeros in the first ones and to the value in the rest.
         const RUNS: [(u8, u8, u8); 6] = [(16, 1, 3), (24, 1, 3), (4, 2, 2), (8, 2, 3), (32, 1, 5), (16, 2, 4)];
         const LEVELS: [(u8, u8, u8); 7] = [(0, 5, 2), (0, 9, 2), (0, 13, 2), (0, 17, 3), (0, 25, 3), (1, 4, 2), (1, 8, 3)];
         const LAST_RUNS: [(u8, u8, u8); 9] = [(16, 1, 2), (20, 1, 2), (24, 1, 2), (28, 1, 2), (32, 1, 4), (48, 1, 4), (4, 2, 2), (8, 2, 3), (16, 2, 4)];
@@ -491,7 +495,7 @@ impl Coefficient {
     }
 }
 
-/// Tar tillbaka det som gissningen redan har av ett steg i likströmmen.
+/// Takes back what the prediction already has of a step in the DC.
 fn lean(values: &mut [i32; 64], mean: i32, slope: Slope) {
     let part = |share: i32| (share * mean + (1 << 15)) >> 16;
     match slope {
@@ -502,7 +506,7 @@ fn lean(values: &mut [i32; 64], mean: i32, slope: Slope) {
     }
 }
 
-/// Båda kanterna, där de närmaste punkterna väger mest.
+/// Both edges, where the nearest pixels weigh the most.
 fn smooth(near: &Near) -> [i32; 64] {
     let sum = |edge: &[i32], n: usize, most: usize| {
         let mut sums = [0; 2];
@@ -517,7 +521,7 @@ fn smooth(near: &Near) -> [i32; 64] {
     std::array::from_fn(|n| (above[n % 8] * ABOVE[n] + left[n / 8] * LEFT[n] + (1 << 15)) >> 16)
 }
 
-/// Rakt åt ett håll. Nummer tio och elva går från den ena kanten till den andra.
+/// Straight in one direction. Numbers ten and eleven go from one edge to the other.
 fn toward(way: usize, Near { left, above, .. }: &Near) -> [i32; 64] {
     std::array::from_fn(|n| {
         let (y, x) = (n / 8, n % 8);
@@ -541,8 +545,8 @@ fn toward(way: usize, Near { left, above, .. }: &Near) -> [i32; 64] {
     })
 }
 
-/// Jämnar en kant om åtta punkter. `start` är den första efter kanten, `across`
-/// steget över den och `along` steget längs med den.
+/// Smooths an edge of eight pixels. `start` is the first one after the edge, `across` the step
+/// over it and `along` the step along it.
 fn soften(data: &mut [u8], start: usize, across: usize, along: usize, quant: i32) {
     for n in 0..8 {
         let first = start + n * along - 5 * across;

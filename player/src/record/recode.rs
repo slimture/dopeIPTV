@@ -1,7 +1,7 @@
-//! Gör om ljudet i ett spår: till AAC i stereo, till AC-3 eller E-AC-3 i stereo eller
-//! 5.1, eller till rena prov i 16 kHz.
-//! Det som kommer in ligger redan på inspelningens tidslinje. Ut kommer ett enda
-//! sammanhängande ljud, med tystnad där något fattas.
+//! Converts the sound in a track: to AAC in stereo, to AC-3 or E-AC-3 in stereo or
+//! 5.1, or to plain samples in 16 kHz.
+//! What comes in is already on the timeline of the recording. Out comes one single
+//! continuous sound, with silence where something is missing.
 use super::Unit;
 use super::timeline::SECOND;
 use crate::audio::aac::Encoder;
@@ -12,26 +12,26 @@ use crate::audio::resample::Resampler;
 use crate::demux::{Codec, Track};
 use std::collections::VecDeque;
 
-/// Takten som tal läses i.
+/// The sample rate that speech is read at.
 pub const SPEECH: u32 = 16_000;
-/// Mindre fel än så i tiderna är avrundning.
+/// Errors in the times smaller than this are rounding.
 const SLACK: f64 = SECOND as f64 / 500.0;
-/// Så mycket tystnad görs på en gång, i prov.
+/// This much silence is made at once, in samples.
 const QUIET: usize = 4096;
-/// Så många prov lämnas ut på en gång i 16 kHz.
+/// This many samples are handed out at once in 16 kHz.
 const SPOKEN: usize = 1600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// Med så många bitar i sekunden, i ADTS.
+    /// With this many bits per second, in ADTS.
     Aac(u32),
-    /// AC-3, eller E-AC-3. Utan hastighet blir det den vanliga för så många kanaler.
+    /// AC-3, or E-AC-3. Without a bit rate it becomes the usual one for that many channels.
     Dolby { enhanced: bool, bitrate: Option<u32> },
     Speech,
 }
 
 impl Target {
-    /// Så som spåret ligger i filen när ljudet har gjorts om.
+    /// The way the track is in the file when the sound has been converted.
     pub fn track(self, track: &Track) -> Track {
         let codec = match self {
             Self::Dolby { enhanced: true, .. } => Codec::Eac3,
@@ -52,28 +52,28 @@ pub struct Recoder {
     target: Target,
     known: (Codec, Vec<u8>),
     decoder: Option<Decoder>,
-    /// Var i det som matats in varje tid gäller.
+    /// Where in what has been fed in each time applies.
     marks: VecDeque<(u64, i64)>,
     fed: u64,
-    /// Takten in, och omräkningen till takten ut.
+    /// The sample rate in, and the conversion to the sample rate out.
     from: u32,
     resampler: Option<Resampler>,
     joint: Joint,
-    /// Så många kanaler ut. I 5.1 avgör det första som kommer.
+    /// This many channels out. In 5.1 the first that comes decides.
     channels: usize,
     out: Made,
     rate: u32,
-    /// När det första provet hörs, och när nästa prov in borde höras.
+    /// When the first sample is heard, and when the next sample in should be heard.
     base: Option<f64>,
     next: f64,
-    /// Så många prov är lämnade ut, räknat med kodarens egen fördröjning.
+    /// This many samples are handed out, including the encoder's own delay.
     count: i64,
-    /// Takten och kanalerna som filen redan har, och när det här tar över i den.
+    /// The sample rate and the channels that the file already has, and when this takes over in it.
     wish: Option<(u32, usize)>,
     from_here: Option<i64>,
 }
 
-/// Takten ut: den som ljudet har om alla spelare klarar den, annars närmast.
+/// The sample rate out: the one the sound has if all players handle it, otherwise the nearest.
 fn rate_for(rate: u32) -> u32 {
     match rate {
         32_000 | 44_100 | 48_000 => rate,
@@ -93,7 +93,7 @@ impl Recoder {
         new
     }
 
-    /// Tar över mitt i ett spår, från en tid. Det som blir ska likna det som redan ligger där.
+    /// Takes over in the middle of a track, from a time. The result is to resemble what is already there.
     pub fn joining(track: &Track, target: Target, wish: Option<(u32, usize)>, from: Option<i64>) -> Self {
         let mut new = Self::new(track, target);
         (new.wish, new.from_here) = (wish.filter(|_| matches!(target, Target::Aac(_))), from);
@@ -113,7 +113,7 @@ impl Recoder {
         Some(decoder)
     }
 
-    /// Fortsätter med ett annat spår, eller med samma som har ändrats.
+    /// Continues with another track, or with the same one that has changed.
     pub fn follow(&mut self, track: &Track, out: &mut Vec<Unit>) {
         if (self.known.0, &self.known.1) != (track.codec, &track.private) {
             self.decode(true, out);
@@ -123,7 +123,7 @@ impl Recoder {
         }
     }
 
-    /// Något fattas före nästa paket.
+    /// Something is missing before the next packet.
     pub fn broken(&mut self, out: &mut Vec<Unit>) {
         self.decode(true, out);
         self.decoder.iter_mut().for_each(Decoder::reset);
@@ -140,7 +140,7 @@ impl Recoder {
         self.decode(false, out);
     }
 
-    /// Det sista, när inget mer kommer.
+    /// The last part, when nothing more comes.
     pub fn finish(&mut self, out: &mut Vec<Unit>) {
         self.decode(true, out);
         if self.base.is_some() {
@@ -151,7 +151,7 @@ impl Recoder {
 
     fn decode(&mut self, end: bool, out: &mut Vec<Unit>) {
         while let Some(result) = self.decoder.as_mut().and_then(|d| d.next_frame(end)) {
-            // Det som inte gick att avkoda blir tyst när nästa kommer.
+            // What could not be decoded becomes silence when the next comes.
             let Ok(sound) = result else { continue };
             let mut time = None;
             while let Some((_, pts)) = self.marks.pop_front_if(|m| m.0 <= sound.position) {
@@ -168,7 +168,7 @@ impl Recoder {
             let mut pcm = fit(sound.format.channels, channels, false, &sound.pcm);
             self.start(rate, time, out);
             if let (Made::Dolby(encoder), Some(decoder)) = (&mut self.out, &self.decoder) {
-                // Mottagaren får samma besked om nivån som källan gav.
+                // The receiver is told the same about the level as the source said.
                 encoder.dialogue = decoder.dialogue().filter(|d| (1..=31).contains(d)).unwrap_or(31);
             }
             let away = time.map_or(0.0, |t| t - self.next);
@@ -187,7 +187,7 @@ impl Recoder {
         }
     }
 
-    /// Gör allt klart för den här takten in.
+    /// Gets everything ready for this sample rate in.
     fn start(&mut self, rate: u32, time: Option<f64>, out: &mut Vec<Unit>) {
         if self.base.is_none() {
             self.base = Some(time.unwrap_or(0.0));
@@ -246,7 +246,7 @@ impl Recoder {
         let mut add = |data: Vec<u8>, samples: usize| {
             let pts = (base + *count as f64 * SECOND as f64 / rate).round() as i64;
             *count += samples as i64;
-            // Den första ramen är bara till för den andra, och hörs inte.
+            // The first frame is only there for the second, and is not heard.
             let first = from.map_or(0, |from| from - (samples as f64 * SECOND as f64 / rate / 2.0) as i64);
             if pts >= first {
                 out.push(Unit { pts: Some(pts), order: pts, data, ..Unit::default() });

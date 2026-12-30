@@ -1,5 +1,5 @@
-//! Direktsänd HLS där bitar saknas hos servern, kommer för sent eller är borta för att nätet
-//! är det. Bilden får stå still så lite som det går, och inget som finns får hoppas över.
+//! Live HLS where segments are missing on the server, come too late or are gone because the network is.
+//! The picture may stand still as little as possible, and nothing that exists may be skipped.
 use super::hls::{Files, all, pieces};
 use super::nat::{alone, server::{Server, reset, respond}};
 use super::{Seen, common::fair, film, watch_until};
@@ -9,28 +9,28 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 const SECONDS: usize = 64;
-/// Bild och ljud i samma bitar, en sekund långa.
+/// Picture and sound in the same segments, one second long.
 static WHOLE: LazyLock<Arc<Files>> = LazyLock::new(|| {
     let mut files = Files::new();
     assert_eq!(pieces(&film(SECONDS as u32, &["-force_key_frames", "expr:gte(t,n_forced)"]), "allt", &mut files), SECONDS);
     Arc::new(files)
 });
-/// Bilden och ljudet i varsin lista.
+/// The picture and the sound in separate lists.
 static APART: LazyLock<Arc<Files>> = LazyLock::new(|| Arc::new(all(SECONDS)));
 
-/// Det servern gör med en fråga.
+/// What the server does with a request.
 #[derive(Clone, Copy, PartialEq)]
 enum Does {
     Give,
     Says(&'static str),
-    /// Förbindelsen dör utan svar.
+    /// The connection dies without a response.
     Dies,
 }
 use Does::{Dies, Give, Says};
 const MISSING: Does = Says("404 Not Found");
 
-/// En fråga: vilken sorts bit, eller inget när det är listan, numret, hur länge sedan den
-/// syntes i listan, och hur länge sedan provet började.
+/// A request: which kind of segment, or nothing when it is the list, the number, how long since it
+/// showed in the list, and how long since the test began.
 struct Asked<'a> {
     kind: Option<&'a str>,
     number: usize,
@@ -38,8 +38,8 @@ struct Asked<'a> {
     time: f64,
 }
 
-/// En sändning där varje bit är `each` sekunder och listan har de senaste `window` bitarna.
-/// Den första bilden kommer ur bit `window - 3`.
+/// A live stream where each segment is `each` seconds and the list has the latest `window` segments.
+/// The first picture comes from segment `window - 3`.
 fn channel(files: Arc<Files>, each: usize, window: usize, does: impl Fn(&Asked) -> Does + Send + Sync + 'static) -> Server {
     let begun = Instant::now();
     Server::single(move |r, s| {
@@ -74,12 +74,13 @@ fn channel(files: Arc<Files>, each: usize, window: usize, does: impl Fn(&Asked) 
     })
 }
 
-/// Vad tittaren märker.
+/// What the viewer notices.
 #[derive(Debug)]
 struct Felt {
-    /// Så länge stod bilden still som mest, i sekunder.
+    /// How long the picture stood still at most, in seconds.
     still: f64,
-    /// Så stora hål finns det i bildernas tider, i sekunder. Ett längre hål fogar spelaren ihop.
+    /// How large the gaps in the times of the pictures are, in seconds. A longer gap is joined by the
+    /// player.
     lost: f64,
     stalls: u64,
 }
@@ -93,7 +94,7 @@ fn feel(name: &str, server: &Server, path: &str, timeshift: usize, stop: f64) ->
             log.push(format!("{:.1} s: {event}", at.as_secs_f64()));
         }
     });
-    // Också om den aldrig kom i gång igen.
+    // Also if it never got going again.
     let end = seen.length.as_secs_f64() - seen.shown.last().map_or(0.0, |l| (*l - seen.shown[0]).as_secs_f64()) - 0.1;
     let still = seen.shown.windows(2).map(|w| (w[1] - w[0]).as_secs_f64()).fold(end, f64::max);
     let mut asked = std::collections::BTreeMap::<String, usize>::new();
@@ -107,7 +108,7 @@ fn feel(name: &str, server: &Server, path: &str, timeshift: usize, stop: f64) ->
 
 type Case = (&'static str, usize, usize, f64, fn(&Asked) -> Does);
 
-/// Alla fallen på en gång. `right` ser på varje.
+/// All the cases at once. `right` looks at each.
 fn all_of(cases: &[Case], right: impl Fn(&str, &Felt, &Seen) + Sync) {
     LazyLock::force(&WHOLE);
     std::thread::scope(|scope| {
@@ -130,7 +131,7 @@ fn is(asked: &Asked, gone: &[usize]) -> bool {
     asked.kind.is_some() && gone.contains(&asked.number)
 }
 
-/// Bitar som aldrig kommer. Det som finns efter dem ska synas direkt när de skulle ha visats.
+/// Segments that never come. What exists after them must show directly when they would have been shown.
 #[test]
 fn bitar_som_ar_borta_i_en_sandning() {
     fair(|| {
@@ -143,8 +144,9 @@ fn bitar_som_ar_borta_i_en_sandning() {
             ("två av 6 s", 6, 4, 34.0, |a| if is(a, &[4, 5]) { MISSING } else { Give }),
             ("varannan av 1 s", 1, 6, 16.0, |a| if is(a, &[8, 10, 12]) { MISSING } else { Give }),
         ];
-        // Tre bitar finns i förväg. Efter dem kan bilden inte gå förrän nästa bit som finns har sänts,
-        // och efter ett stopp samlas det i en sekund. Ett hål på högst en sekund får stå kvar.
+        // Three segments exist ahead. After them the picture cannot run until the next segment that exists has
+        // been sent, and after a stall data is gathered for one second. A gap of at most one second may
+        // remain.
         let most = [("en av 1 s", 1.25), ("två av 1 s", 1.4), ("två av 4 s", 0.6), ("två av 6 s", 0.6), ("tre av 2 s", 2.6), ("varannan av 1 s", 1.4)];
         all_of(&cases, |name, felt, seen| {
             let most = most.iter().find(|m| name.starts_with(m.0)).unwrap().1;
@@ -153,8 +155,8 @@ fn bitar_som_ar_borta_i_en_sandning() {
     });
 }
 
-/// Bitar som kommer lite efter att de har synts i listan, och en server som är borta ett tag.
-/// Inget av det får hoppas över.
+/// Segments that come a little after they have shown in the list, and a server that is gone for a
+/// while. None of it may be skipped.
 #[test]
 fn bitar_som_drojer_i_en_sandning() {
     fair(|| {
@@ -168,15 +170,15 @@ fn bitar_som_drojer_i_en_sandning() {
             ("404 på allt i 4 s", 2, 6, 20.0, |a| if (4.0..8.0).contains(&a.time) { MISSING } else { Give }),
         ];
         all_of(&cases, |name, felt, seen| {
-            // En bit frågas det efter varje halv sekund när bilden väntar. När listan också är borta
-            // tar det upp till två sekunder innan det märks att den är tillbaka.
+            // A segment is asked for every half second when the picture is waiting. When the list is gone too it
+            // takes up to two seconds before it is noticed that it is back.
             let most = if name.contains("för sent") { 0.12 } else if name.contains("bitar") { 0.8 } else { 1.7 };
             assert!(felt.still < most && felt.lost < 0.25 && seen.error.is_none(), "{name}: {felt:?}");
         });
     });
 }
 
-/// Bilden och ljudet i varsin lista: samma del saknas i båda, eller bara i den ena.
+/// The picture and the sound in separate lists: the same part is missing in both, or only in one.
 #[test]
 fn bitar_som_ar_borta_i_en_av_tva_listor() {
     fair(|| {
@@ -187,7 +189,7 @@ fn bitar_som_ar_borta_i_en_av_tva_listor() {
                 scope.spawn(move || {
                     let server = channel(APART.clone(), 1, 6, move |a| if is(a, &[8, 9]) && which(a) { MISSING } else { Give });
                     let (felt, seen) = feel(name, &server, "/m", 0, 14.0);
-                    // Saknas bara bilden står den stilla medan ljudet går, i två sekunder.
+                    // If only the picture is missing it stands still while the sound runs, for two seconds.
                     let most = if name == "bara bilden" { 2.4 } else { 1.4 };
                     assert!(felt.still < most && felt.stalls <= 1 && seen.error.is_none(), "{name}: {felt:?}");
                     alone(&server);

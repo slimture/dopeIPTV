@@ -1,5 +1,5 @@
-//! Lägger paketen från läsaren på en enda tidslinje: börjar på en
-//! nyckelbild, väver ihop spåren efter tid och fogar ihop det som var avbrutet.
+//! Puts the packets from the reader on one single timeline: starts at a
+//! key frame, interleaves the tracks by time and joins what was interrupted.
 use super::Unit;
 use super::container::{Container, Format};
 use super::disk::Patch;
@@ -25,27 +25,27 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Så länge väntar ett spår på ett annat innan det skrivs ändå, i samma ström
-/// och när ljudet hämtas för sig i långa bitar.
+/// A track waits this long for another before it is written anyway, in the same stream
+/// and when the sound is fetched separately in long segments.
 const TOGETHER: i64 = 3 * SECOND;
 const APART: i64 = 15 * SECOND;
-/// Och så mycket får vänta som mest, i bytes.
+/// And at most this much may wait, in bytes.
 const MOST: usize = 48 << 20;
-/// Så många texter väntar på att tidslinjen börjar.
+/// This many texts wait for the timeline to start.
 const MOST_UNPLACED: usize = 1000;
-/// Så länge väntar ljudet på en bild som aldrig kommer, och på en nyckelbild.
+/// The sound waits this long for a picture that never comes, and for a key frame.
 const NO_PICTURE: i64 = 5 * SECOND;
 const NO_KEY: i64 = 20 * SECOND;
 
-/// Så börjar beskedet om ljud som spåret inte kan beskriva.
-const ODD: &str = "ljudet i AAC bytte takt eller antal kanaler";
+/// The message about sound that the track cannot describe starts like this.
+const ODD: &str = "the AAC sound changed rate or number of channels";
 
 struct Slot {
-    /// Numret hos läsaren. Inget när spåret är borta.
+    /// The number at the reader. Nothing when the track is gone.
     track: Option<u32>,
     shape: Shape,
     private: Vec<u8>,
-    /// Numret i filen, och om det står i tabellen eller är på väg ur den.
+    /// The number in the file, and whether it is in the table or on its way out of it.
     stream: usize,
     listed: bool,
     leaving: bool,
@@ -53,42 +53,42 @@ struct Slot {
     text: bool,
     memory: Memory,
     broken: bool,
-    /// Strömmen säger själv när bilderna ska avkodas.
+    /// The stream itself states when the pictures are to be decoded.
     timed: bool,
     order: Order,
-    /// Då visas den sista bilden, och nästa kan räkna från när de avkodas i stället.
+    /// The last picture is shown then, and the next may count from when they are decoded instead.
     shown: i64,
     recount: bool,
-    /// Bilderna går inte att avkoda förrän nästa nyckelbild.
+    /// The pictures cannot be decoded until the next key frame.
     needs_key: bool,
-    /// Bilder före den här tiden bygger på det som saknas.
+    /// Pictures before this time build on what is missing.
     from: Option<i64>,
     begun: bool,
     last: i64,
     queue: VecDeque<Unit>,
-    /// De andra väntar på det här spåret.
+    /// The others wait for this track.
     awaited: bool,
-    /// Ljudet görs om på vägen till filen: alltid, eller bara medan källan har något som
-    /// inte kan fortsätta i spåret så som det är.
+    /// The sound is converted on its way to the file: always, or only while the source has something that
+    /// cannot continue in the track as it is.
     recoder: Option<Recoder>,
     always: bool,
-    /// Formatet i filen nu och först, och hur AAC beskrevs där först.
+    /// The format in the file now and at first, and how AAC was described there at first.
     kept: Codec,
     first: Codec,
     setting: Option<Setting>,
-    /// Filen kan inte beskriva det som skrivs just nu så som det är.
+    /// The file cannot describe what is being written right now as it is.
     odd: bool,
-    /// Bilden görs om, eller kan behöva det.
+    /// The picture is transcoded, or may need it.
     want: Want,
-    /// Texten bränns in i bilden, och ligger inte i filen.
+    /// The text is burned into the picture, and is not in the file.
     burnt: bool,
-    /// Spåret så som det kommer från läsaren nu, och så som filen senast fick veta det.
-    /// Däremellan ligger det som väntar på att skrivas.
+    /// The track the way it comes from the reader now, and the way the file was last told of it.
+    /// In between is what is waiting to be written.
     source: Arc<Track>,
     told: Arc<Track>,
 }
 
-/// Hur ett ljud kan fortsätta i ett spår som redan finns i filen.
+/// How a sound can continue in a track that already exists in the file.
 enum Onward {
     AsIs,
     Again(Target),
@@ -103,46 +103,46 @@ pub struct Mux {
     pub file: Box<dyn Container>,
     timeline: Timeline,
     remember: bool,
-    /// Tiden för den första bilden. Inget skrivs innan den har kommit.
+    /// The time of the first picture. Nothing is written before it has come.
     start: Option<i64>,
     first: Option<i64>,
-    /// Ljud och text som kom före den.
+    /// Sound and text that came before it.
     early: VecDeque<(usize, Unit)>,
-    /// Text som kom innan något visade var i tiden vi är.
+    /// Text that came before anything showed where in time we are.
     unplaced: Vec<Packet>,
     seen_picture: bool,
     front: i64,
     end: i64,
     waiting: usize,
-    /// Färdigt att skriva.
+    /// Ready to be written.
     pub out: Vec<u8>,
-    /// Spår som inte kan ligga i filen, och varför.
+    /// Tracks that cannot be in the file, and why.
     pub omitted: Vec<String>,
-    /// Det som blev annorlunda på vägen, för den som vill veta.
+    /// What turned out differently on the way, for whoever wants to know.
     pub notes: Vec<String>,
-    /// Varför bilden inte är med, när vi inte ens kan läsa vad den är.
+    /// Why the picture is not included, when we cannot even read what it is.
     unread: Option<String>,
-    /// Ljud som någon bad om men som inte finns.
+    /// Sounds that someone asked for but that do not exist.
     pub lacks: Vec<String>,
-    /// Numren på ljuden i källan, och de som har kommit.
+    /// The numbers of the sounds in the source, and those that have come.
     sounds: Vec<u32>,
     heard: Vec<usize>,
-    /// Bilder som inte gick att avkoda och därför inte är med.
+    /// Pictures that could not be decoded and are therefore not included.
     pub skipped: u64,
     pub remake: Remake,
-    /// Undertexten som ska brännas in, som spår och sida.
+    /// The subtitle to be burned in, as track and page.
     burn: Option<(u32, usize)>,
     arrived: Option<Instant>,
-    /// Nästa pakets tid i källan, och vilken tid i paketen som var vilken där.
+    /// The time of the next packet in the source, and which time in the packets was which there.
     landed: Option<i64>,
     away: Option<(i64, i64)>,
-    /// Paketets tid i källan, och den där inspelningen började.
+    /// The time of the packet in the source, and the one where the recording started.
     shown: Option<i64>,
     started: Option<i64>,
 }
 
 impl Mux {
-    /// `remember`: känn igen det som kommer igen efter ett avbrott.
+    /// `remember`: recognize what comes again after an interruption.
     pub fn new(format: Format, options: Options, name: String, remember: bool) -> Self {
         Self {
             tracks: Vec::new(), slots: Vec::new(), format, file: format.container(&options, &name), remake: Remake::new(format, &options), burn: None, arrived: None, options, timeline: Timeline::default(), remember,
@@ -155,12 +155,12 @@ impl Mux {
         self.start.is_some()
     }
 
-    /// Så många sekunder är skrivna.
+    /// This many seconds are written.
     pub fn seconds(&self) -> f64 {
         self.start.map_or(0.0, |start| (self.end - start).max(0) as f64 / SECOND as f64)
     }
 
-    /// Så många sekunder in i källan började det.
+    /// It started this many seconds into the source.
     pub fn started(&self) -> Option<f64> {
         self.started.map(|t| t.max(0) as f64 / SECOND as f64)
     }
@@ -169,7 +169,7 @@ impl Mux {
         (self.landed, self.away) = (time, if time.is_none() { Some((0, 0)) } else { None });
     }
 
-    /// Varför en bild vi inte känner igen inte följer med, när innehållet har fått visa vad det är.
+    /// Why a picture we do not recognize is left out, once the content has had time to show what it is.
     pub fn unread(&self, end: bool) -> Option<&str> {
         self.unread.as_deref().filter(|_| end || self.seconds() > 1.0)
     }
@@ -178,16 +178,16 @@ impl Mux {
         self.timeline.joined
     }
 
-    /// Allt som finns i strömmen nu. Går bilden inte att spara är det ett fel.
+    /// Everything in the stream now. If the picture cannot be saved it is an error.
     pub fn tracks(&mut self, mut tracks: Vec<Track>) -> Result<(), Fail> {
         self.sounds = sounds(&tracks);
         self.unread = if matches!(self.format, Format::Wav | Format::Vtt) {
             None
         } else if let Some(format) = lost_picture(&tracks, Codec::is_video) {
-            Some(format!("bilden är inte med: {format} stöds inte"))
+            Some(format!("the picture is not included: {format} is not supported"))
         } else {
             let nameless = tracks.iter().any(|t| t.codec_id == NAMELESS) && !tracks.iter().any(|t| t.codec.is_video());
-            nameless.then(|| "ett spår är inte med: filen är skadad, och det går inte att se vad det är".into())
+            nameless.then(|| "one track is not included: the file is damaged, and it can't be seen what it is".into())
         };
         chosen(&mut tracks, &self.options);
         let mut pictures = tracks.iter().filter(|t| t.codec.is_video() && shape(t, self.format, &self.options).is_ok());
@@ -196,7 +196,7 @@ impl Mux {
         if self.format != Format::Wav && picture.is_none() && let Some(track) = tracks.iter().find(|t| t.codec.is_video()) {
             return shape(track, self.format, &self.options).map(|_| ()).map_err(|why| Fail::new(Cause::Container, why));
         }
-        // Numret kan betyda något annat när spåren blir fler, så den som är vald får vara det.
+        // The number may mean something else when there are more tracks, so the one that is chosen stays.
         if self.burn.is_none_or(|b| tracks.iter().all(|t| t.id != b.0)) {
             self.burn = remake::burnt(&tracks, self.format, &self.options);
         }
@@ -215,8 +215,8 @@ impl Mux {
             }
             known
         });
-        // Det som är borta tar någon likadan över, annars slutar det.
-        // Hellre tillbaka till ett spår med samma format än att göra om ljudet i det här.
+        // What is gone is taken over by something alike, otherwise it ends.
+        // Rather back to a track with the same format than convert the sound in this one.
         let back: Vec<u32> = self.tracks.iter().filter(|t| self.vacant(t, true).is_some()).map(|t| t.id).collect();
         for slot in &mut self.slots {
             let burn = self.burn.map(|b| b.0);
@@ -226,15 +226,15 @@ impl Mux {
                 None => slot.track = None,
             }
         }
-        // Den som passar precis går före den som bara duger.
+        // The one that fits exactly goes before the one that will merely do.
         for track in &self.tracks {
             if self.slots.iter().all(|s| s.track != Some(track.id)) && let Some(at) = self.vacant(track, true) {
                 self.slots[at].take_over(track, self.format, &self.options);
             }
         }
         for track in self.tracks.clone() {
-            // Det som ligger för sig hämtas kanske aldrig, så det får vänta tills det kommer.
-            // Men ett ljud som någon har valt är på väg.
+            // What lies separately may never be fetched, so it has to wait until it comes.
+            // But a sound that someone has chosen is on its way.
             let coming = self.sounds.contains(&track.id) && first_apart(&self.sounds, &self.options) == Some(track.id);
             if lane_of(track.id).is_none() || coming {
                 self.slot(track.id);
@@ -244,7 +244,7 @@ impl Mux {
         Ok(())
     }
 
-    /// Bara ett ljud får plats: det första på det språk som önskas helst.
+    /// There is room for only one sound: the first in the most wanted language.
     fn one_sound(&mut self) {
         let sounds = || self.tracks.iter().filter(|t| decoder::can_play(t.codec));
         let speaks = |t: &&Track, wanted: &str| t.language.as_deref().is_some_and(|l| same_language(l, wanted));
@@ -257,7 +257,7 @@ impl Mux {
         worth(tracks, self.format, &self.options)
     }
 
-    /// Spår utan läsare tas bort ur tabellen när det sista är skrivet.
+    /// Tracks without a reader are removed from the table when the last of them is written.
     fn retire(&mut self) {
         for slot in self.slots.iter_mut().filter(|s| s.track.is_none() && s.listed) {
             (slot.awaited, slot.listed, slot.leaving) = (false, false, true);
@@ -274,18 +274,18 @@ impl Mux {
         }
     }
 
-    /// Ett spår i filen som ingen fyller på längre, och som det här kan fortsätta i. Med
-    /// `exact` ska det vara likadant, och annars räcker det att det går.
+    /// A track in the file that nobody fills any longer, and that this one can continue in. With
+    /// `exact` it has to be alike, and otherwise it is enough that it works.
     fn vacant(&self, track: &Track, exact: bool) -> Option<usize> {
         let (format, options) = (self.format, &self.options);
         if self.burn.is_some_and(|b| b.0 == track.id) {
             return None;
         }
         let sound = decoder::can_play(track.codec);
-        // Finns det andra ljud kvar är det här inte fortsättningen på ett som tog slut för länge sedan.
+        // If other sounds remain, this is not the continuation of one that ended long ago.
         let alone = !self.slots.iter().any(|s| s.track.is_some() && !s.video && !s.text);
         let free = self.slots.iter().enumerate().filter(|(_, s)| {
-            // I HLS är ett spår som har tagit slut borta för alltid.
+            // In HLS a track that has ended is gone forever.
             s.track.is_none() && !s.burnt && (s.listed || (sound || s.video) && format != Format::Hls) && s.fits(track, format, options)
         });
         let alike = |s: &Slot| (&s.source.language, s.source.described) == (&track.language, track.described);
@@ -294,7 +294,7 @@ impl Mux {
             .map(|(at, _)| at)
     }
 
-    /// Platsen för ett spår, som görs när den behövs.
+    /// The slot for a track, made when it is needed.
     fn slot(&mut self, id: u32) -> Option<usize> {
         if let Some(at) = self.slots.iter().position(|s| s.track == Some(id)) {
             return Some(at);
@@ -313,11 +313,11 @@ impl Mux {
         let want = remake::want(track, self.format, &self.options);
         let source = Arc::new(track.clone());
         let kept = target.map_or(track.codec, |t| t.track(track).codec);
-        // Något som inte kunde fortsätta i det som tog slut.
+        // Something that could not continue in what ended.
         let ended = |s: &Slot| s.track.is_none() && s.video == video && !s.text;
         if self.format == Format::Mkv && !text && self.has_begun() && self.slots.iter().any(ended) {
-            let what = if video { "bilden" } else { "ljudet" };
-            self.omitted.push(format!("{what} bytte till {:?}, som ligger i ett eget spår i MKV", track.codec));
+            let what = if video { "the picture" } else { "the sound" };
+            self.omitted.push(format!("{what} changed to {:?}, which is in a track of its own in MKV", track.codec));
         }
         let stream = match () {
             () if burnt => 0,
@@ -333,19 +333,19 @@ impl Mux {
         Some(self.slots.len() - 1)
     }
 
-    /// Strömmen är hämtad på nytt, och kan börja lite före där den slutade.
+    /// The stream has been fetched anew, and may start a little before where it ended.
     pub fn lost(&mut self) {
         self.hole();
         self.slots.iter_mut().for_each(|s| s.memory.lost());
     }
 
-    /// Något fattas här.
+    /// Something is missing here.
     pub fn hole(&mut self) {
         self.timeline.broken(HOLE);
         self.slots.iter_mut().for_each(|s| s.broken = true);
     }
 
-    /// Något annat börjar, med egna tider.
+    /// Something else starts, with times of its own.
     pub fn new_part(&mut self) {
         self.hole();
         self.timeline.broken(ROUNDING);
@@ -354,7 +354,7 @@ impl Mux {
 
     pub fn packet(&mut self, mut packet: Packet, arrived: Instant) {
         self.arrived = Some(arrived);
-        // Också ett spår som inte ska med visar var i källan vi är.
+        // A track that is not to be included also shows where in the source we are.
         if self.start.is_none() && let Some(raw) = packet.pts && let Some(time) = self.landed.take() {
             self.away = Some((raw.wrapping_sub(packet.trim_start / 100_000 * 9) as i64, time));
         }
@@ -384,11 +384,11 @@ impl Mux {
         let fresh = broken || packet.discontinuity;
         let key = slot.shape.convert(&mut packet);
         slot.timed |= packet.ahead.is_some();
-        // Det som ska kastas i början ligger före paketets tid.
+        // What is to be discarded at the start lies before the time of the packet.
         let trim = if slot.video { 0 } else { packet.trim_start / 100_000 * 9 };
         packet.pts = packet.pts.map(|pts| pts.wrapping_sub(trim));
         if self.start.is_none() && let Some(raw) = packet.pts.map(|pts| pts as i64) {
-            // Räknaren i TS slår runt.
+            // The counter in TS wraps around.
             let since = |from: i64| if raw - from < -WRAP / 2 { raw - from + WRAP } else { raw - from };
             self.shown = self.away.map(|(from, time)| time + since(from));
         }
@@ -420,7 +420,7 @@ impl Mux {
         }
     }
 
-    /// Släpper fram det som går att spela.
+    /// Lets through what can be played.
     fn gate(&mut self, at: usize, mut unit: Unit) {
         let Some(start) = self.start else { return self.begin(at, unit) };
         let slot = &mut self.slots[at];
@@ -435,21 +435,21 @@ impl Mux {
             let Some(gone) = cut(&mut unit.data, start - pts) else { return };
             (unit.pts, unit.order) = (Some(pts + gone), unit.order + gone);
         }
-        // En text som syns redan när det börjar visas därifrån, så länge den hade kvar.
+        // A text that is already shown when it starts is shown from there, for as long as it had left.
         if let (Some(pts), Some(long)) = (unit.pts.filter(|&pts| pts < start && slot.text && !slot.burnt), unit.duration)
             && pts + long > start
         {
             (unit.pts, unit.order, unit.duration) = (Some(start), start, Some(pts + long - start));
         }
         match (unit.pts, slot.from) {
-            // En text som syns redan när det börjar ska med i bilden.
+            // A text that is already shown when it starts is to be in the picture.
             (Some(pts), _) if pts < start - SECOND / 1000 && !slot.burnt => return,
             (Some(pts), Some(from)) if pts < from => {
                 self.skipped += 1;
                 return;
             }
             (Some(pts), Some(from)) if pts > from => slot.from = None,
-            (None, _) if !slot.begun => return, // Fortsättningen på något som inte är med.
+            (None, _) if !slot.begun => return, // The continuation of something that is not included.
             _ => {}
         }
         slot.begun = true;
@@ -471,7 +471,7 @@ impl Mux {
         let Some(pts) = unit.pts else { return };
         let slot = &self.slots[at];
         let first = *self.first.get_or_insert(pts);
-        // Ligger ljudet för sig kan bilden vara på väg.
+        // If the sound lies separately the picture may be on its way.
         let picture = slot.track.and_then(lane_of).is_some() || self.tracks.iter().any(|t| t.codec.is_video());
         let patience = if self.seen_picture { NO_KEY } else { NO_PICTURE };
         let ready = if slot.video { unit.key } else { !picture && !slot.text } || pts - first > patience;
@@ -491,7 +491,7 @@ impl Mux {
         early.into_iter().for_each(|(at, unit)| self.gate(at, unit));
     }
 
-    /// Lägger det som är klart i `out`. Med `all` kommer inget mer.
+    /// Puts what is finished in `out`. With `all` nothing more comes.
     pub fn drain(&mut self, all: bool) {
         if self.start.is_none() {
             return;
@@ -511,7 +511,7 @@ impl Mux {
                 if self.front - order < patience && self.waiting < MOST {
                     break;
                 }
-                // De får komma med igen när de har något.
+                // They may join again when they have something.
                 self.slots.iter_mut().filter(|s| empty(s)).for_each(|s| s.awaited = false);
             }
             if let Some(unit) = self.slots[at].queue.pop_front() {
@@ -524,12 +524,12 @@ impl Mux {
         self.leave();
     }
 
-    /// Lägger det i filen, eller låter det vänta på bilden som görs om.
+    /// Puts it in the file, or lets it wait for the picture being transcoded.
     fn put(&mut self, stream: usize, unit: Unit) {
         if self.remake.is_on() { self.remake.other(stream, unit) } else { self.file.write(stream, unit, &mut self.out) }
     }
 
-    /// Det som har blivit klart sedan den gjordes om.
+    /// What has become finished since it was transcoded.
     fn pour(&mut self, all: bool) {
         while let Some((stream, unit, picture)) = if all { self.remake.rest() } else { self.remake.next() } {
             if picture {
@@ -559,7 +559,7 @@ impl Mux {
         }
         let mut odd = slot.odd;
         if !slot.text && !slot.video && !slot.always && let Some(now) = setting(&unit.data) {
-            // Bara löpande MP4 och MKV har en enda beskrivning av hela spåret.
+            // Only continuous MP4 and MKV have one single description of the whole track.
             odd = *slot.setting.get_or_insert(now) != now && matches!(self.format, Format::Pieces | Format::Mkv);
         }
         let mut made = Vec::new();
@@ -573,8 +573,8 @@ impl Mux {
         made.into_iter().for_each(|unit| self.put(stream, unit));
     }
 
-    /// Är något annorlunda från och med den här enheten? Då får filen veta det nu, och
-    /// det som inte kan ligga i spåret så som det är görs om.
+    /// Is anything different from this unit on? Then the file is told now, and
+    /// what cannot be in the track as it is gets converted.
     fn turn(&mut self, at: usize, unit: &Unit, odd: bool, made: &mut Vec<Unit>) {
         let slot = &mut self.slots[at];
         let Some(track) = unit.track.clone() else { return };
@@ -582,7 +582,7 @@ impl Mux {
         if slot.text || slot.video {
             if new && slot.want != Want::Make {
                 if self.format == Format::Mp4 && track.codec != slot.told.codec {
-                    self.notes.push(format!("bilden bytte från {:?} till {:?}, och det är inte alla spelare som klarar det i MP4", slot.told.codec, track.codec));
+                    self.notes.push(format!("the picture changed from {:?} to {:?}, and not all players can handle that in MP4", slot.told.codec, track.codec));
                 }
                 self.file.describe(slot.stream, &track);
             }
@@ -594,7 +594,7 @@ impl Mux {
         }
         let way = slot.onward(&track, self.format, &self.options, odd);
         (slot.told, slot.odd) = (track.clone(), odd);
-        // Ramarna har fått sina huvuden när de var tänkta att ligga som de är.
+        // The frames were given their headers when they were meant to be stored as they are.
         let headed = self.format.target(&track, &self.options).is_none() && !is_bare(&track);
         let read = if headed { Track { private: Vec::new(), ..(*track).clone() } } else { (*track).clone() };
         let same = slot.recoder.is_some();
@@ -607,22 +607,22 @@ impl Mux {
                 let wish = slot.setting.and_then(wish);
                 slot.recoder = Some(Recoder::joining(&read, target, wish, unit.pts));
                 slot.kept = target.track(&track).codec;
-                let what = if odd { "takt eller antal kanaler".into() } else { format!("till {:?}", track.codec) };
-                self.notes.push(format!("ljudet bytte {what}, och görs om till {:?} så att det hörs i samma spår", slot.kept));
+                let what = if odd { "rate or number of channels".into() } else { format!("to {:?}", track.codec) };
+                self.notes.push(format!("the sound changed {what}, and is converted to {:?} so that it is heard in the same track", slot.kept));
                 self.file.describe(slot.stream, &target.track(&track));
             }
             Onward::AsIs | Onward::Never => {
                 if odd && !self.omitted.iter().any(|o| o.starts_with(ODD)) {
-                    self.omitted.push(format!("{ODD}, och det kan inte beskrivas i {}", self.format.name()));
+                    self.omitted.push(format!("{ODD}, and that can't be described in {}", self.format.name()));
                 }
                 if let Some(mut recoder) = slot.recoder.take() {
                     recoder.finish(made);
-                    // Det som ligger kvar i kodaren räcker lite in på det som kommer.
+                    // What remains in the encoder reaches a little into what comes.
                     let from = unit.pts.unwrap_or(unit.order);
                     made.retain(|u| u.order + length(&u.data) / 2 <= from);
                 }
                 if self.format == Format::Mp4 && track.codec != slot.kept {
-                    self.notes.push(format!("ljudet bytte från {:?} till {:?}, och det är inte alla spelare som klarar det i MP4", slot.kept, track.codec));
+                    self.notes.push(format!("the sound changed from {:?} to {:?}, and not all players can handle that in MP4", slot.kept, track.codec));
                 }
                 slot.kept = track.codec;
                 self.file.describe(slot.stream, &track);
@@ -634,14 +634,14 @@ impl Mux {
         self.file.expect(seconds);
     }
 
-    /// Slutet på filen. Rättelserna görs i tur och ordning efteråt.
+    /// The end of the file. The corrections are made one after another afterwards.
     pub fn finish(&mut self) -> Vec<Patch> {
         self.drain(true);
         for n in self.options.sounds.iter().filter(|n| !self.heard.contains(n)) {
             self.lacks.push(match self.sounds.get(*n).map(|id| lane_of(*id)) {
-                None => format!("ljudspår {n} finns inte"),
-                Some(Some(_)) => format!("ljudspår {n} kom inte: bara ett av dem som ligger för sig i en lista hämtas"),
-                Some(None) => format!("ljudspår {n} har inget ljud"),
+                None => format!("audio track {n} does not exist"),
+                Some(Some(_)) => format!("audio track {n} did not come: only one of those that are separate in a playlist is fetched"),
+                Some(None) => format!("audio track {n} has no sound"),
             });
         }
         if !self.has_begun() {
@@ -660,7 +660,7 @@ impl Mux {
         self.pour(true);
         let patches = self.file.finish(&mut self.out);
         if self.burn.is_none() && self.options.pictures.burn.is_some() && self.remake.is_wanted() {
-            self.lacks.push("undertexten som skulle brännas in finns inte".into());
+            self.lacks.push("the subtitle to burn in does not exist".into());
         }
         self.omitted.extend(self.file.omitted());
         patches
@@ -668,16 +668,16 @@ impl Mux {
 }
 
 impl Slot {
-    /// Samma spår eller ett som fortsätter det, men avkodaren kan behöva veta något nytt.
+    /// The same track or one that continues it, but the decoder may need to know something new.
     fn follow(&mut self, track: &Track, format: Format, options: &Options) {
         let changed = (self.shape.codec, &self.private) != (track.codec, &track.private);
         let Ok(shape) = shape(track, format, options) else { return };
-        // Språket i sändningens tabell.
+        // The language in the broadcast's table.
         let renamed = !self.video && !self.burnt && shape.stream != self.shape.stream;
         if !changed && !renamed {
             return;
         }
-        // En annan sorts bild går inte att avkoda mitt i.
+        // Another kind of picture cannot be decoded from the middle.
         self.needs_key |= self.video && self.shape.codec != track.codec;
         if changed {
             (self.shape, self.private) = (shape, track.private.clone());
@@ -688,24 +688,24 @@ impl Slot {
         self.reorder();
     }
 
-    /// Det som kommer nu kan säga något annat om när bilderna ska avkodas.
+    /// What comes now may say something else about when the pictures are to be decoded.
     fn reorder(&mut self) {
         let queue = &mut self.queue;
         std::mem::take(&mut self.order).flush(&mut |unit| queue.push_back(unit));
         (self.timed, self.recount) = (false, true);
     }
 
-    /// Ett annat spår hos läsaren fortsätter här.
+    /// Another track at the reader continues here.
     fn take_over(&mut self, track: &Track, format: Format, options: &Options) {
         self.track = Some(track.id);
         self.follow(track, format, options);
         if !self.listed {
-            // Filen måste få veta att det finns igen.
+            // The file has to be told that it exists again.
             (self.listed, self.leaving, self.source) = (true, false, Arc::new(track.clone()));
         }
     }
 
-    /// Kan spåret fortsätta i samma ström i filen?
+    /// Can the track continue in the same stream in the file?
     fn fits(&self, track: &Track, format: Format, options: &Options) -> bool {
         if self.burnt {
             return self.shape.codec == track.codec && self.private == track.private;
@@ -714,7 +714,7 @@ impl Slot {
             return track.codec.is_video() && shape(track, format, options).is_ok();
         }
         if self.video {
-            // Bara TS och MP4 kan ha flera format i ett spår.
+            // Only TS and MP4 can have several formats in one track.
             let plain = matches!(format, Format::Ts | Format::Mp4) && remake::want(track, format, options) == Want::Copy && self.want == Want::Copy;
             return self.shape.codec == track.codec || plain && track.codec.is_video() && shape(track, format, options).is_ok();
         }
@@ -724,11 +724,11 @@ impl Slot {
         decoder::can_play(track.codec) && shape(track, format, options).is_ok() && !matches!(self.onward(track, format, options, false), Onward::Never)
     }
 
-    /// Hur ljudet kan fortsätta. `odd`: filen kan inte beskriva det så som det är.
+    /// How the sound can continue. `odd`: the file cannot describe it as it is.
     fn onward(&self, track: &Track, format: Format, options: &Options, odd: bool) -> Onward {
         let wanted = format.target(track, options);
         if self.always {
-            // Det som görs om blir detsamma, vad det än var.
+            // What is converted comes out the same, whatever it was.
             return match (&self.recoder, wanted) {
                 (_, None) if format == Format::Hls => Onward::Never,
                 (Some(recoder), _) => Onward::Again(recoder.target()),
@@ -746,7 +746,7 @@ impl Slot {
                 if self.told.private == track.private { Onward::AsIs } else { Onward::Never }
             }
             None if track.codec == self.kept && !odd => Onward::AsIs,
-            // Den beskrivningen finns redan i spåret.
+            // That description is already in the track.
             None if track.codec == self.first && format == Format::Mp4 => Onward::AsIs,
             Some(target) if format == Format::Ts || target.track(track).codec == self.kept => Onward::Again(target),
             None if format == Format::Ts => Onward::AsIs,
@@ -765,44 +765,44 @@ fn shape(track: &Track, format: Format, options: &Options) -> Result<Shape, Stri
         return remake::shape(track);
     }
     match format.target(track, options) {
-        // Det som ska göras om tar avkodaren emot som det är.
+        // What is to be converted is accepted by the decoder as it is.
         Some(target) => Ok(Shape::recoded(track, target)),
         None => Shape::new(track, format),
     }
 }
 
-/// Profil, takt och kanaler i AAC, så som det står före varje ram.
+/// Profile, sample rate and channels in AAC, the way they are stated before each frame.
 type Setting = (u8, u32, u8);
 
-/// Det som gäller i den första hela ramen.
+/// What applies in the first whole frame.
 fn setting(data: &[u8]) -> Option<Setting> {
     let one = frame(data).filter(|f| f.codec == Codec::Aac && f.size <= data.len() && data.get(f.size).is_none_or(|next| *next == 0xff))?;
     Some((data[2] >> 6, one.rate, (data[2] & 1) << 2 | data[3] >> 6))
 }
 
-/// Takten och kanalerna, om kodaren kan göra likadant.
+/// The sample rate and the channels, if the encoder can do the same.
 fn wish((profile, rate, channels): Setting) -> Option<(u32, usize)> {
     (profile == 1 && matches!(channels, 1 | 2)).then_some((rate, channels.into()))
 }
 
-/// Ljuden i källan, i den ordning de räknas.
+/// The sounds in the source, in the order they are counted.
 pub fn sounds(tracks: &[Track]) -> Vec<u32> {
     tracks.iter().filter(|t| decoder::can_play(t.codec)).map(|t| t.id).collect()
 }
 
-/// Bara de ljud som någon har valt.
+/// Only the sounds that someone has chosen.
 fn chosen(tracks: &mut Vec<Track>, options: &Options) {
     let all = sounds(tracks);
     let wanted = |id: u32| options.sounds.is_empty() || options.sounds.iter().any(|n| all.get(*n) == Some(&id));
     tracks.retain(|t| !all.contains(&t.id) || wanted(t.id));
 }
 
-/// Det första av de valda som ligger för sig i en lista. Bara ett sådant hämtas.
+/// The first of the chosen ones that lies separately in a playlist. Only one such is fetched.
 pub fn first_apart(sounds: &[u32], options: &Options) -> Option<u32> {
     options.sounds.iter().filter_map(|n| sounds.get(*n).copied()).find(|id| lane_of(*id).is_some())
 }
 
-/// Finns det något här som går att spara?
+/// Is there anything here that can be saved?
 pub fn worth(tracks: &[Track], format: Format, options: &Options) -> bool {
     let wanted = |t: &Track| match format {
         Format::Vtt => !t.codec.is_video(),

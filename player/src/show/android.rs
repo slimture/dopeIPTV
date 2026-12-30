@@ -1,12 +1,13 @@
-//! HDR i ett fönster på Android (ANativeWindow), som är en SurfaceView eller TextureView i appen.
+//! HDR in a window on Android (ANativeWindow), which is a SurfaceView or TextureView in the app.
 //!
-//! Skrivet efter Khronos beskrivningar av EGL_EXT_gl_colorspace_bt2020_linear (där PQ ingår),
-//! EGL_EXT_surface_SMPTE2086_metadata och EGL_EXT_surface_CTA861_3_metadata, och Androids beskrivning
-//! av ANativeWindow_setBuffersDataSpace. Allt hämtas under körning, så att äldre telefoner fungerar som
-//! förut: finns något av det nödvändiga inte räknas HDR om till vanlig bild.
+//! Written after Khronos' descriptions of EGL_EXT_gl_colorspace_bt2020_linear (which includes PQ),
+//! EGL_EXT_surface_SMPTE2086_metadata and EGL_EXT_surface_CTA861_3_metadata, and Android's description
+//! of ANativeWindow_setBuffersDataSpace. Everything is loaded at run time, so that older phones work as
+//! before: if any of what is necessary is missing, HDR is converted to ordinary picture.
 //!
-//! Fönstret minns sin färgrymd när ytan försvinner. Därför läses den som gällde från början, och sätts
-//! tillbaka när bilden är vanlig igen. Funktionerna för det kom i Android 9 (API 28).
+//! The window remembers its color space when the surface disappears. Therefore the one that applied from
+//! the start is read, and restored when the picture is ordinary again. The functions for that came in
+//! Android 9 (API 28).
 use super::wide::{Answer, Dresser, Light};
 use std::ffi::{CStr, c_char, c_void};
 #[cfg(target_os = "android")]
@@ -16,27 +17,27 @@ const NONE: i32 = 0x3038;
 const EXTENSIONS: i32 = 0x3055;
 const COLORSPACE: i32 = 0x309d;
 const PQ: i32 = 0x3340;
-/// ADATASPACE_BT2020_PQ: BT.2020, PQ och fullt omfång.
+/// ADATASPACE_BT2020_PQ: BT.2020, PQ and full range.
 const SPACE_PQ: i32 = 6 << 16 | 7 << 22 | 1 << 27;
-/// EGL räknar uppgifterna om ljus och färg i så små steg.
+/// EGL counts the values for light and color in steps this small.
 const SCALE: u32 = 50_000;
-/// Rött, grönt och blått som x och y, vitt, och sedan mest och minst ljus, i EGL:s ordning.
+/// Red, green and blue as x and y, white, and then most and least light, in EGL's order.
 const SCREEN: [i32; 10] = [0x3341, 0x3342, 0x3343, 0x3344, 0x3345, 0x3346, 0x3347, 0x3348, 0x3349, 0x334a];
 const LIGHT: [i32; 2] = [0x3360, 0x3361];
 
-/// Systemets funktioner.
+/// The system's functions.
 #[derive(Clone, Copy)]
 pub(crate) struct Calls {
     pub query: unsafe extern "C" fn(*mut c_void, i32) -> *const c_char,
     pub attribute: unsafe extern "C" fn(*mut c_void, *mut c_void, i32, i32) -> u32,
-    /// `ANativeWindow_getBuffersDataSpace` och `ANativeWindow_setBuffersDataSpace`.
+    /// `ANativeWindow_getBuffersDataSpace` and `ANativeWindow_setBuffersDataSpace`.
     pub space: Option<(unsafe extern "C" fn(*mut c_void) -> i32, unsafe extern "C" fn(*mut c_void, i32) -> i32)>,
 }
 
-/// Vad telefonen klarar.
+/// What the phone can do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Can {
-    /// Ytan får veta färgrymden när den görs. Annars säger vi det till fönstret.
+    /// The surface is told the color space when it is created. Otherwise we tell the window.
     colorspace: bool,
     screen: bool,
     light: bool,
@@ -47,21 +48,22 @@ pub(crate) struct Phone {
     calls: Calls,
     can: Option<Can>,
     window: usize,
-    /// Fönstrets färgrymd från början, sedan vi har ändrat den.
+    /// The window's color space from the start, once we have changed it.
     before: Option<i32>,
-    /// Ytan som är i HDR, och det som är sagt till den.
+    /// The surface that is in HDR, and what it has been told.
     told: Option<Light>,
 }
 
-// SAFETY: allt används i en tråd i taget.
+// SAFETY: everything is used in one thread at a time.
 unsafe impl Send for Phone {}
 
 impl Phone {
     #[cfg(target_os = "android")]
     pub fn new() -> Result<Self, String> {
         type Get = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
-        let egl = crate::library::open(&[c"libEGL.so"]).ok_or("EGL finns inte på telefonen")?;
-        // SAFETY: funktionerna ser ut så enligt systemets huvudfiler, och biblioteken stängs aldrig.
+        let egl = crate::library::open(&[c"libEGL.so"]).ok_or("EGL is not on this phone")?;
+        // SAFETY: the functions look like this according to the system's header files, and the libraries are
+        // never closed.
         unsafe {
             let get = std::mem::transmute::<*mut c_void, Get>(crate::library::find(egl, c"eglGetDisplay")?);
             let calls = Calls {
@@ -79,7 +81,7 @@ impl Phone {
         }
     }
 
-    /// Skärmen ska vara i gång när någon frågar om HDR.
+    /// The display must be initialized when someone asks about HDR.
     pub fn with(display: *mut c_void, calls: Calls) -> Self {
         Self { display, calls, can: None, window: 0, before: None, told: None }
     }
@@ -91,7 +93,7 @@ impl Phone {
 
     fn can(&mut self) -> Can {
         *self.can.get_or_insert_with(|| {
-            // SAFETY: skärmen är i gång, och texten lever lika länge som den.
+            // SAFETY: the display is initialized, and the text lives as long as it does.
             let all = unsafe {
                 let text = (self.calls.query)(self.display, EXTENSIONS);
                 if text.is_null() { Default::default() } else { CStr::from_ptr(text).to_string_lossy() }
@@ -105,10 +107,10 @@ impl Phone {
         })
     }
 
-    /// Sätter tillbaka fönstrets egen färgrymd, om vi har ändrat den.
+    /// Restores the window's own color space, if we have changed it.
     fn restore(&mut self) {
         if let (Some(before), Some((_, set))) = (self.before.take(), self.calls.space) {
-            // SAFETY: fönstret lever tills programmet har fått svar på att det är släppt.
+            // SAFETY: the window lives until the program has been told that it is released.
             unsafe { set(self.window as *mut c_void, before) };
         }
     }
@@ -121,13 +123,13 @@ impl Dresser for Phone {
     }
 
     fn ask(&mut self, _: &Light) -> Answer {
-        // Går färgrymden inte att sätta tillbaka skulle nästa film få fel färger.
+        // If the color space cannot be restored the next film would get the wrong colors.
         if self.calls.space.is_some() { Answer::Yes } else { Answer::No }
     }
 
     fn attributes(&mut self) -> &[i32] {
         if let (None, Some((get, _))) = (self.before, self.calls.space) {
-            // SAFETY: som i `restore`. Ett fel är ett negativt tal.
+            // SAFETY: as in `restore`. An error is a negative number.
             self.before = Some(unsafe { get(self.window as *mut c_void) }.max(0));
         }
         if self.can().colorspace { &[COLORSPACE, PQ, NONE] } else { &[NONE] }
@@ -140,7 +142,7 @@ impl Dresser for Phone {
             return true;
         }
         let Some((_, set)) = self.calls.space else { return false };
-        // SAFETY: som i `restore`.
+        // SAFETY: as in `restore`.
         self.can().colorspace || unsafe { set(self.window as *mut c_void, SPACE_PQ) } == 0
     }
 
@@ -148,7 +150,7 @@ impl Dresser for Phone {
         let Some(light) = light.filter(|light| self.told != Some(**light)) else { return };
         self.told = Some(*light);
         let can = self.can();
-        // SAFETY: ytan lever. Telefonen har sagt att den tar emot uppgifterna, och ett nej ändrar inget.
+        // SAFETY: the surface is alive. The phone has said that it accepts the values, and a no changes nothing.
         let tell = |(name, value): (i32, u32)| {
             unsafe { (self.calls.attribute)(self.display, surface, name, value as i32) };
         };
@@ -157,7 +159,8 @@ impl Dresser for Phone {
         {
             let [r, g, b] = screen.primaries;
             let places = [r.0, r.1, g.0, g.1, b.0, b.1, screen.white.0, screen.white.1].map(u32::from);
-            // Färgerna är redan i steg om 1/50000, och ljuset i 1/10000. Allt ryms, för `Light` har en gräns.
+            // The colors are already in steps of 1/50000, and the light in 1/10000. Everything fits, because
+            // `Light` has a limit.
             let all = places.into_iter().chain([screen.brightest / 10_000 * SCALE, screen.darkest * 5]);
             SCREEN.into_iter().zip(all).for_each(tell);
         }
@@ -169,7 +172,7 @@ impl Dresser for Phone {
 
 #[cfg(test)]
 mod tests {
-    //! Ett låtsat Android. Fönstret minns sin färgrymd, som på en riktig telefon.
+    //! A pretend Android. The window remembers its color space, as on a real phone.
     use super::*;
     use crate::demux::Mastering;
     use std::cell::{Cell, RefCell};
@@ -215,7 +218,7 @@ mod tests {
         phone
     }
 
-    /// Som EGL gör en yta, som ändrar fönstrets färgrymd bara när den får en.
+    /// The way EGL creates a surface, which changes the window's color space only when it is given one.
     fn surface(phone: &mut Phone, wide: bool) -> bool {
         if wide && phone.attributes() == [COLORSPACE, PQ, NONE] {
             SPACE.set(SPACE_PQ);
@@ -287,7 +290,7 @@ mod tests {
         surface(&mut phone, true);
         phone.show(null_mut(), Some(&film));
         assert_eq!(told().len(), 12, "en ny yta");
-        // En telefon utan tilläggen får inga okända namn.
+        // A phone without the extensions gets no unknown names.
         let mut phone = super::tests::phone(c"", true);
         surface(&mut phone, true);
         phone.show(null_mut(), Some(&film));

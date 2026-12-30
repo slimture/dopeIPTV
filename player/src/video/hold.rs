@@ -1,45 +1,45 @@
-//! Vad som händer med bilder som saknar delar. Det som fattas är redan ifyllt
-//! från en annan bild, så när kanalen rullar är en lagad bild bättre än en som
-//! står still. Men utan något helt att laga från blir det bara skräp.
+//! What happens to pictures that lack parts. What is missing is already filled in from another
+//! picture, so when the channel is running a mended picture is better than one that stands
+//! still. But without anything whole to mend from, it is just garbage.
 
-/// Så länge, i 90 kHz, får bilden stå still i väntan på en hel bild
-/// innan en skadad visas ändå.
+/// The picture may stand still for this long, in 90 kHz, waiting for a whole picture before a
+/// damaged one is shown anyway.
 const PATIENCE: u64 = 2 * 90_000;
-/// Saknas mer än så här mellan två bilder är det förra inget att laga från.
+/// If more than this is missing between two pictures, the previous one is nothing to mend from.
 const NEAR: u64 = 90_000 / 2;
-/// Så länge ska det mesta ha varit trasigt innan strömmen får skulden.
+/// Most of it must have been broken for this long before the stream gets the blame.
 const USELESS: u64 = 90_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hold {
     Show,
-    /// Den förra får stå kvar.
+    /// The previous one stays.
     Wait,
-    /// Inget helt har kommit på länge. Visa den, om inte någon annan kan försöka.
+    /// Nothing whole has come for a long time. Show it, unless someone else can try.
     Late,
 }
 
 #[derive(Default)]
 pub(super) struct Holding {
-    /// Tiden för den senaste hela bilden, och för den första skadade sedan dess.
+    /// The time of the latest whole picture, and of the first damaged one since then.
     whole: Option<u64>,
     since: Option<u64>,
     last: Option<u64>,
-    /// Något helt har visats och inget större stycke har saknats efter det.
+    /// Something whole has been shown and no larger piece has been missing after it.
     mends: bool,
-    /// Bilderna sedan den senaste hela, och hur många som är sönder i sig själva.
+    /// The pictures since the latest whole one, and how many are broken in themselves.
     count: u32,
     torn: u32,
 }
 
 impl Holding {
-    /// Den som avkodar nu har inget att laga från förrän en hel bild har kommit.
+    /// Whoever decodes now has nothing to mend from until a whole picture has come.
     pub fn cut(&mut self) {
         self.mends = false;
     }
 
-    /// Det mesta som kommer är skräp, också när bilden rör sig. En enstaka lucka
-    /// räcker inte: då ärver bilderna efter den bara sitt fel.
+    /// Most of what comes is garbage, even when the picture is moving. A single gap is not enough:
+    /// then the pictures after it only inherit its error.
     pub fn useless(&self) -> bool {
         let long = self.last.zip(self.since).is_some_and(|(last, since)| last.saturating_sub(since) >= USELESS);
         long && 2 * self.torn >= self.count
@@ -85,7 +85,7 @@ mod tests {
         assert!((0..50).all(|n| holding.next(Some(n * PICTURE), true, false) == Hold::Wait));
         assert_eq!(holding.next(Some(50 * PICTURE), true, false), Hold::Late);
         assert_eq!(holding.next(Some(51 * PICTURE), false, false), Hold::Show);
-        // En sekund saknas. Det blir inte bättre förrän en hel har kommit.
+        // One second is missing. It does not get better until a whole one has come.
         assert!((76..100).all(|n| holding.next(Some(n * PICTURE), true, false) == Hold::Wait));
         assert_eq!(holding.next(Some(100 * PICTURE), false, false), Hold::Show);
         assert_eq!(holding.next(Some(101 * PICTURE), true, false), Hold::Show);

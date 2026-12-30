@@ -1,4 +1,4 @@
-//! Inspelningen jämförd paket för paket med det som sändes. ffprobe är facit.
+//! The recording compared packet by packet with what was broadcast. ffprobe is the reference.
 #[allow(dead_code)]
 #[path = "../common/cc.rs"]
 mod cc;
@@ -37,13 +37,13 @@ use dopeplayer::record::{self, Phase, Recording, Status};
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
-/// Bild och två ljud, med B-bilder och en nyckelbild i sekunden.
+/// Video and two sounds, with B pictures and one key frame per second.
 const FILM: &[&str] = &["-map", "0", "-map", "1", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-bf", "2",
     "-c:a:0", "aac", "-c:a:1", "ac3", "-metadata:s:a:0", "language=swe", "-metadata:s:a:1", "language=eng"];
 
 fn film(seconds: usize, extra: &[&str]) -> Vec<u8> {
     let picture = format!("testsrc2=size=320x240:rate=25:duration={seconds}");
-    let sound = format!("anoisesrc=duration={seconds}:r=48000:seed=1:a=0.3"); // Brus: inget är likt något annat.
+    let sound = format!("anoisesrc=duration={seconds}:r=48000:seed=1:a=0.3"); // Noise: nothing is like anything else.
     let mut args = vec!["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", &sound];
     args.extend(extra);
     if extra.contains(&"mp4") {
@@ -73,27 +73,27 @@ struct Line {
     pieces: Vec<Piece>,
 }
 
-/// Så som ffmpeg läser filen, i spårens ordning.
+/// The file as ffmpeg reads it, in the order of the tracks.
 fn lines(path: &str) -> Vec<Line> {
     let streams = ffprobe(&["-show_entries", "stream=index,codec_name,codec_type:stream_tags=language"], path);
     let mut lines: Vec<Line> = Vec::new();
     for s in streams.iter().filter(|s| s.contains_key("codec_type")) {
         let index: usize = s["index"].parse().unwrap();
-        // Spåren kommer en gång till under sina program.
+        // The tracks come once more under their programs.
         if index == lines.len() {
             lines.push(Line { codec: s.get("codec_name").cloned().unwrap_or_default(), language: s.get("tag:language").cloned(), pieces: Vec::new() });
         }
     }
     for p in ffprobe(&["-show_packets", "-show_entries", "packet=stream_index,pts_time,dts_time,flags,data_hash"], path) {
         let Some(line) = p.get("stream_index").and_then(|i| lines.get_mut(i.parse::<usize>().unwrap())) else { continue };
-        // Alltid i 90 kHz, vad filen än räknar i.
+        // Always in 90 kHz, whatever the file counts in.
         let number = |name: &str| p.get(name).and_then(|t| t.parse::<f64>().ok()).map(|t| (t * 90_000.0).round() as i64);
         line.pieces.push(Piece { pts: number("pts_time"), dts: number("dts_time"), key: p["flags"].starts_with('K'), hash: p["data_hash"].clone() });
     }
     lines
 }
 
-/// Bildernas summor efter avkodning, som ffmpeg ser dem.
+/// The checksums of the pictures after decoding, as ffmpeg sees them.
 fn pictures(path: &str) -> Vec<String> {
     let text = ffmpeg(&["-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-f", "framecrc"], &[]);
     String::from_utf8(text).unwrap().lines().filter(|l| !l.starts_with('#')).map(|l| l.rsplit(',').next().unwrap().trim().to_owned()).collect()
@@ -103,7 +103,7 @@ fn is_picture(line: &Line) -> bool {
     ["h264", "hevc", "mpeg2video"].contains(&&line.codec[..])
 }
 
-/// Det av originalet som ska vara med. Ljudet börjar med ramen vid bilden.
+/// The part of the original that must be included. The sound starts with the frame at the picture.
 fn wanted(right: &Line, start: i64) -> Vec<&Piece> {
     right.pieces.iter().filter(|p| p.pts.is_some_and(|t| t >= start - 90)).collect()
 }
@@ -112,14 +112,14 @@ fn about(lines: &[Line]) -> Vec<(&str, Option<&str>)> {
     lines.iter().map(|l| (&l.codec[..], l.language.as_deref().filter(|l| *l != "und"))).collect()
 }
 
-/// Allt från första nyckelbilden och framåt ska vara med, orört och med samma
-/// avstånd i tid.
+/// Everything from the first key frame onwards must be included, untouched and with the same
+/// distance in time.
 fn same(name: &str, right: &[Line], ours: &[Line]) {
     assert_eq!(about(ours), about(right), "{name}");
     let start = right[0].pieces.iter().find(|p| p.key).and_then(|p| p.pts).unwrap();
     let mut moved = None;
     for (right, ours) in right.iter().zip(ours) {
-        // Ett paket Opus delas inte, så där får början av ljudet saknas.
+        // An Opus packet is not split, so there the start of the sound may be missing.
         let late = if right.codec == "opus" { ours.pieces[0].pts.unwrap() - moved.unwrap_or(0) - start } else { 0 };
         assert!(late < 9000, "{name}: {late}");
         let start = start + late;
@@ -134,9 +134,9 @@ fn same(name: &str, right: &[Line], ours: &[Line]) {
     }
 }
 
-/// Som facit från ffmpeg. Tiderna får skilja en millisekund, för MP4 och MKV räknar
-/// grövre än TS. Parametrarna läggs på olika plats i en bild, så bilderna jämförs
-/// avkodade. Spåren får ligga i en annan ordning när de hämtas var för sig.
+/// Like the reference from ffmpeg. The times may differ by one millisecond, since MP4 and MKV count
+/// more coarsely than TS. The parameters are put in different places in a picture, so the pictures are
+/// compared decoded. The tracks may be in another order when they are fetched separately.
 fn alike(name: &str, facit: &str, path: &str) {
     let (right, mut ours) = (lines(facit), lines(path));
     ours.sort_by_key(|l| !is_picture(l));
@@ -157,7 +157,7 @@ fn alike(name: &str, facit: &str, path: &str) {
     }
 }
 
-/// Allt i filen går framåt, i hela TS-paket och utan hål i räknarna.
+/// Everything in the file goes forward, in whole TS packets and without gaps in the counters.
 fn sound(name: &str, path: &str) {
     let data = std::fs::read(path).unwrap();
     assert!(!data.is_empty() && data.len() % 188 == 0 && data.chunks(188).all(|p| p[0] == 0x47), "{name}");
@@ -197,14 +197,14 @@ fn wait(name: &str, recording: &Recording, enough: impl Fn(&Status) -> bool) {
     }
 }
 
-/// Spelar in allt till en MPEG-TS, tills det tar slut.
+/// Records everything to an MPEG-TS, until it ends.
 fn all(name: &str, input: Source, keys: Keys, path: &str) -> Status {
     let status = save(name, input, keys, path);
     sound(name, path);
     status
 }
 
-/// Samma sak i vilket format som helst.
+/// The same thing in any format.
 fn save(name: &str, input: Source, keys: Keys, path: &str) -> Status {
     let recording = record::start(input, path, keys, &[]).unwrap();
     wait(name, &recording, |_| false);

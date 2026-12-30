@@ -1,9 +1,9 @@
-//! Hur fort bilden avkodas i programvara, bredvid FFmpeg på samma filmer. Mäts inte till
-//! vardags, för tiden beror på vad annat datorn gör:
+//! How fast the video is decoded in software, next to FFmpeg on the same films. Not measured
+//! routinely, since the time depends on what else the computer is doing:
 //!
 //!     cargo test --release --test fart -- --ignored --nocapture
 //!
-//! På Macen i byggkön: skriv `fart --ignored` i mac/del.
+//! On the Mac in the build queue: write `fart --ignored` in mac/del.
 use dopeplayer::demux::{Demuxer, auto::Auto, keys::Keys};
 use dopeplayer::video::Decoder;
 use std::process::Command;
@@ -12,8 +12,8 @@ use std::time::Instant;
 mod common;
 use common::{Temp, ffmpeg};
 
-/// Varje mätning görs så här många gånger, växelvis, och den snabbaste gäller: allt annat
-/// som datorn gör kan bara göra den långsammare.
+/// Each measurement is made this many times, alternating, and the fastest counts: everything else
+/// that the computer does can only make it slower.
 const ROUNDS: usize = 4;
 
 fn ours(data: &[u8], threads: usize) -> (usize, f64) {
@@ -38,7 +38,8 @@ fn ours(data: &[u8], threads: usize) -> (usize, f64) {
     (count, start.elapsed().as_secs_f64())
 }
 
-/// Tiden är FFmpegs egen, och tiden för att öppna filen är med. Den mäts med en enda bild.
+/// The time is FFmpeg's own, and the time to open the file is included. That is measured with a single
+/// picture.
 fn theirs(path: &str, threads: usize) -> f64 {
     let run = |frames: &[&str]| {
         let threads = threads.to_string();
@@ -88,7 +89,7 @@ fn fart() {
     }
 }
 
-/// Letandet efter dold textning görs i varje bild, även där den inte finns.
+/// The search for closed captions is done in every picture, also where there are none.
 #[test]
 #[ignore = "mätning"]
 fn letandet_efter_textning() {
@@ -125,8 +126,8 @@ fn letandet_efter_textning() {
     }
 }
 
-/// Var tiden går när en tung film i 4K görs om till H.264 i 1080p: varje steg för sig, och
-/// avkodningen både i programvara och på grafikkortet. Steg två och tre får färdiga bilder.
+/// Where the time goes when a heavy film in 4K is converted to H.264 in 1080p: each step by itself, and
+/// the decoding both in software and on the GPU. Steps two and three get finished pictures.
 #[test]
 #[ignore = "mätning"]
 fn omkodningens_delar() {
@@ -188,7 +189,7 @@ fn omkodningens_delar() {
     }
 }
 
-/// Hela vägen från en tung film i 4K till MP4 i 1080p, med och utan grafikkortet.
+/// All the way from a heavy film in 4K to MP4 in 1080p, with and without the GPU.
 #[test]
 #[ignore = "mätning"]
 fn omkodning_av_4k() {

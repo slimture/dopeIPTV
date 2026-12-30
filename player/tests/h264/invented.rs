@@ -1,40 +1,40 @@
-//! Påhittade strömmar. Huvudena slumpas här, makroblocken hittar
-//! avkodaren på medan den skriver om skivorna (`Decoder::rewriting`)
-//! med CAVLC eller CABAC, och FFmpeg får säga vad bilderna ska bli. Så
-//! prövas det som libx264 inte skriver: fältbilder, I_PCM, alla lägen
-//! och delar om vartannat, rörelse långt utanför bilden och nivåer så
-//! stora som de får vara.
+//! Invented streams. The headers are random here, the macroblocks are made up by
+//! the decoder while it rewrites the slices (`Decoder::rewriting`)
+//! with CAVLC or CABAC, and FFmpeg gets to say what the pictures should be. This
+//! tests what libx264 does not write: field pictures, I_PCM, all modes
+//! and partitions mixed, motion far outside the picture and levels as
+//! large as they may be.
 //!
-//! Bildminnet frågar vi vår egen strömtolkning om inför varje bild, så
-//! att listor, ändringar och märkningar pekar på bilder som finns.
+//! Our own stream parsing is asked about the picture buffer before each picture, so
+//! that lists, modifications and markings point to pictures that exist.
 //!
-//! Där FFmpeg gör annat än standarden skrivs inget sådant, för då finns
-//! inget facit att jämföra med. Det som undviks, och var det står mer:
-//! - ett fältpar som blir långtidsreferens med operation 6 (`frame`;
-//!   hand.rs räknar ut vad som ska gälla),
-//! - en P-skiva efter en B-skiva i samma bild, där FFmpegs kantfilter
-//!   bara ser lista 0 (`picture`),
-//! - direkt förutsägelse i tiden från en bild vars skivor har olika
-//!   listor, för FFmpeg minns bara en skivas (`col_safe`),
-//! - två långa referenser som FFmpegs kantfilter inte skiljer åt
+//! Where FFmpeg does something other than the standard nothing like that is written, since then
+//! there is no reference to compare with. What is avoided, and where to read more:
+//! - a field pair that becomes a long-term reference with operation 6 (`frame`;
+//!   hand.rs computes what should apply),
+//! - a P slice after a B slice in the same picture, where FFmpeg's deblocking filter
+//!   only sees list 0 (`picture`),
+//! - temporal direct prediction from a picture whose slices have different
+//!   lists, since FFmpeg remembers only one slice's (`col_safe`),
+//! - two long-term references that FFmpeg's deblocking filter does not tell apart
 //!   (`picture`),
-//! - ett fält bredvid ett par helbilder där bara det ena är intra, med
-//!   constrained_intra_pred: kroma rakt ner, all kroma i 4:2:2 och
-//!   Intra_8x8 (scribe.rs; intra.rs har prov för de två första),
-//! - I_PCM vid fler än 8 bitar i en bild som filtreras (scribe.rs;
-//!   pixels.rs har ett prov uträknat för hand),
-//! - vikter så stora att FFmpegs maskinkod slår i taket: där får dess
-//!   C-kod vara facit (`round`).
+//! - a field next to a pair of frame macroblocks where only one is intra, with
+//!   constrained_intra_pred: vertical chroma, all chroma in 4:2:2 and
+//!   Intra_8x8 (scribe.rs; intra.rs has tests for the first two),
+//! - I_PCM at more than 8 bits in a picture that is filtered (scribe.rs;
+//!   pixels.rs has a test computed by hand),
+//! - weights so large that FFmpeg's machine code saturates: there its
+//!   C code has to be the reference (`round`).
 //!
-//! Med H264_JM=<sökväg till ldecod> är standardens egen avkodare, JM,
-//! facit i stället. Då undviks ingenting av detta, och det räknas hur
-//! ofta FFmpeg ger andra bilder:
+//! With H264_JM=<path to ldecod> the standard's own decoder, JM,
+//! is the reference instead. Then none of this is avoided, and it is counted how
+//! often FFmpeg gives other pictures:
 //!
 //!     H264_JM=/var/tmp/jm/bin/ldecod_static H264_ROUNDS=30000 cargo test --test h264 pahittade -- --nocapture
 //!
-//! JM finns på https://vcgit.hhi.fraunhofer.de/jvet/JM och ligger inte
-//! i repot. Utan H264_JM körs 120 omgångar mot FFmpeg; H264_ROUNDS=<n>
-//! ger fler, H264_ROUND=<n> en enda och H264_DUMP=<mapp> sparar den.
+//! JM is at https://vcgit.hhi.fraunhofer.de/jvet/JM and is not
+//! in the repo. Without H264_JM 120 rounds are run against FFmpeg; H264_ROUNDS=<n>
+//! gives more, H264_ROUND=<n> a single one and H264_DUMP=<folder> saves it.
 use crate::pixels;
 use crate::probe;
 use crate::tools::Random;
@@ -46,10 +46,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SEED: u64 = 0x5eed_0264;
-/// Omgångarna härifrån är i 4:4:4.
+/// The rounds from here on are in 4:4:4.
 const WHOLE: u64 = 1_000_000;
 
-/// Skalningslistor: oftast måttliga värden, ibland vad som helst.
+/// Scaling lists: mostly moderate values, sometimes anything.
 fn lists(r: &mut Random, count: usize) -> Vec<List> {
     let list = |i: usize, r: &mut Random| match r.below(4) {
         0 => List::Absent,
@@ -62,7 +62,7 @@ fn lists(r: &mut Random, count: usize) -> Vec<List> {
     (0..count).map(|i| list(i, r)).collect()
 }
 
-/// En sekvens: storlek, format och om fält får förekomma.
+/// A sequence: size, format and whether fields may occur.
 fn sequence(r: &mut Random, whole: bool) -> (Sps, Vec<List>) {
     let fields = r.below(3) > 0;
     let (profile_idc, chroma, depth) = match r.below(12) {
@@ -78,8 +78,8 @@ fn sequence(r: &mut Random, whole: bool) -> (Sps, Vec<List>) {
     let mut sps = probe::sps(fields, 1 + r.below(4) as u8, 2);
     sps.profile_idc = profile_idc;
     sps.constraint_flags = 0;
-    // Nivå 2.2 har fält, och varken gräns för antalet vektorer eller krav
-    // på direct_8x8_inference (tabell A-1 och A-4).
+    // Level 2.2 has fields, and neither a limit on the number of vectors nor a requirement
+    // for direct_8x8_inference (tables A-1 and A-4).
     sps.level_idc = 22;
     sps.chroma_format_idc = chroma;
     (sps.bit_depth_luma, sps.bit_depth_chroma) = (depth, depth);
@@ -94,9 +94,9 @@ fn sequence(r: &mut Random, whole: bool) -> (Sps, Vec<List>) {
     (sps, lists)
 }
 
-/// Bildparametrar, och om delen som kom med High ska skrivas. Valen som
-/// hör till CABAC kommer ur ett eget flöde av slump, `side`, så att
-/// strömmarna med CAVLC är desamma som innan CABAC fanns här.
+/// Picture parameters, and whether the part that came with High is to be written. The choices that
+/// belong to CABAC come from a random flow of their own, `side`, so that
+/// the streams with CAVLC are the same as before CABAC existed here.
 fn parameters(r: &mut Random, side: &mut Random, sps: &Sps, id: u8) -> (Pps, Vec<List>, bool) {
     let extension = sps.profile_idc >= 100;
     let mut pps = probe::pps();
@@ -123,21 +123,21 @@ enum Kind {
     B,
 }
 
-/// En helbild i strömmen, i avkodningsordning.
+/// A frame in the stream, in decoding order.
 #[derive(Debug, Clone, Copy)]
 struct Plan {
-    /// Plats i visningsordning, räknat från den senaste IDR-bilden.
+    /// Place in display order, counted from the latest IDR picture.
     display: i32,
     kind: Kind,
     idr: bool,
     reference: bool,
-    /// Två fält, och i så fall om det nedre kommer först.
+    /// Two fields, and if so whether the bottom one comes first.
     pair: Option<bool>,
     frame_num: u32,
 }
 
-/// Strömmens helbilder: en IDR-bild först, sedan P- eller I-bilder med
-/// B-bilder före sig i visningsordning.
+/// The frames of the stream: an IDR picture first, then P or I pictures with
+/// B pictures before them in display order.
 fn plans(r: &mut Random, sps: &Sps, frames: usize) -> Vec<Plan> {
     let with_b = r.below(3) > 0;
     let mut out: Vec<Plan> = Vec::new();
@@ -153,7 +153,7 @@ fn plans(r: &mut Random, sps: &Sps, frames: usize) -> Vec<Plan> {
     add(r, 0, Kind::I, true, true, &mut frame_num);
     loop {
         if r.below(14) == 0 {
-            // En ny IDR-bild: allt börjar om.
+            // A new IDR picture: everything starts over.
             (display, frame_num) = (0, 0);
             if add(r, 0, Kind::I, true, true, &mut frame_num) >= frames {
                 break;
@@ -176,7 +176,7 @@ fn plans(r: &mut Random, sps: &Sps, frames: usize) -> Vec<Plan> {
     out
 }
 
-/// En bild: en helbild eller ett fält.
+/// A picture: a frame or a field.
 #[derive(Debug, Clone)]
 struct Shot {
     structure: Structure,
@@ -184,16 +184,16 @@ struct Shot {
     idr: bool,
     reference: bool,
     frame_num: u32,
-    /// Bildordning för övre och nedre fältet.
+    /// Picture order for the top and bottom field.
     poc: [i32; 2],
-    /// Bilden ska bli en lång referens med det här indexet.
+    /// The picture is to become a long-term reference with this index.
     long: Option<u32>,
-    /// Andra fältet i sin helbild.
+    /// The second field in its frame.
     second: bool,
 }
 
-/// En bild som går att peka på: PicNum eller LongTermPicNum så som den
-/// här bilden räknar dem (8.2.4.1), och vilken yta och del det är.
+/// A picture that can be pointed to: PicNum or LongTermPicNum as this
+/// picture counts them (8.2.4.1), and which surface and part it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Target {
     long: bool,
@@ -208,17 +208,17 @@ struct Maker<'a> {
     sps: Sps,
     pps: Vec<Pps>,
     nals: Vec<Vec<u8>>,
-    /// max_long_term_frame_idx_plus1 som det står just nu.
+    /// max_long_term_frame_idx_plus1 as it stands right now.
     long_indexes: u32,
     idr_pic_id: u32,
     delimiters: bool,
-    /// FFmpeg är facit: det den avkodar på annat sätt än standarden
-    /// skrivs inte.
+    /// FFmpeg is the reference: what it decodes differently from the standard
+    /// is not written.
     wary: bool,
-    /// Bilder där alla skivor har samma listor, efter bildens id. Bara
-    /// sådana får stå först i lista 1 när direkt förutsägelse går i tiden:
-    /// FFmpeg minns en enda skivas listor för hela bilden, så med olika
-    /// listor i bilden på samma plats letar den upp fel bild (8.4.1.2.3).
+    /// Pictures where all slices have the same lists, by the picture's id. Only
+    /// such pictures may be first in list 1 when direct prediction is temporal:
+    /// FFmpeg remembers a single slice's lists for the whole picture, so with different
+    /// lists in the co-located picture it looks up the wrong picture (8.4.1.2.3).
     col_safe: HashMap<u32, bool>,
 }
 
@@ -229,7 +229,7 @@ impl Maker<'_> {
         w.nal(h.nal_ref_idc, if h.idr { 5 } else { 1 })
     }
 
-    /// Bilden så som strömtolkningen ser den, med de här skivorna sist.
+    /// The picture as the stream parsing sees it, with these slices last.
     fn ask(&self, slices: &[Vec<u8>]) -> Picture {
         let output = probe::decode(&writer::stream(self.nals.iter().chain(slices)));
         (*output.pictures().last().expect("ingen bild kom ut ur strömtolkningen")).clone()
@@ -240,7 +240,7 @@ impl Maker<'_> {
         frame_num as i32 - if frame_num > shot.frame_num { self.sps.max_frame_num() as i32 } else { 0 }
     }
 
-    /// Det bilden kan peka på i sina listor.
+    /// What the picture can point to in its lists.
     fn targets(&self, shot: &Shot, seen: &Picture) -> Vec<Target> {
         let mut out = Vec::new();
         for frame in seen.refs.iter().filter(|frame| !frame.non_existing) {
@@ -255,7 +255,7 @@ impl Maker<'_> {
                 continue;
             }
             for (parity, part) in [Structure::Top, Structure::Bottom].into_iter().enumerate() {
-                // Samma slags fält som det här har udda nummer (8-30 till 8-33).
+                // Fields of the same parity as this one have odd numbers (8-30 to 8-33).
                 let same = i32::from(part == shot.structure);
                 match marks[parity] {
                     Mark::Short => out.push(Target { long: false, number: 2 * short + same, id: frame.id, part }),
@@ -267,13 +267,13 @@ impl Maker<'_> {
         out
     }
 
-    /// CurrPicNum och MaxPicNum (7.4.3).
+    /// CurrPicNum and MaxPicNum (7.4.3).
     fn numbers(&self, shot: &Shot) -> (i32, i32) {
         let max = self.sps.max_frame_num() as i32;
         if shot.structure == Structure::Frame { (shot.frame_num as i32, max) } else { (2 * shot.frame_num as i32 + 1, 2 * max) }
     }
 
-    /// Operationer som släpper en hel bild ur minnet.
+    /// Operations that release a whole picture from the buffer.
     fn forget(&self, shot: &Shot, frame: &RefFrame, ops: &mut Vec<Mmco>) {
         let (current, _) = self.numbers(shot);
         let marks = [frame.fields[0].mark, frame.fields[1].mark];
@@ -296,8 +296,8 @@ impl Maker<'_> {
         }
     }
 
-    /// Operationer som gör en kort bild lång (operation 3). Från ett fält
-    /// ska bildens båda fält med, med samma index (7.4.3.3).
+    /// Operations that make a short-term picture long-term (operation 3). From a field
+    /// both fields of the picture must be included, with the same index (7.4.3.3).
     fn keep(&self, shot: &Shot, frame: &RefFrame, index: u32, ops: &mut Vec<Mmco>) {
         let (current, _) = self.numbers(shot);
         let short = self.wrap(shot, frame.frame_num);
@@ -311,7 +311,7 @@ impl Maker<'_> {
         }
     }
 
-    /// Ser till att långa index upp till det här får finnas (operation 4).
+    /// Makes sure that long-term indices up to this one may exist (operation 4).
     fn raise(&mut self, index: u32, ops: &mut Vec<Mmco>) {
         if self.long_indexes <= index {
             let most = u32::from(self.sps.max_num_ref_frames);
@@ -320,9 +320,9 @@ impl Maker<'_> {
         }
     }
 
-    /// Vad som händer med referenserna efter bilden (7.3.3.3). Den
-    /// glidande ramen räcker oftast; ibland blir bilden eller en äldre
-    /// bild en lång referens, eller så släpps en annan i förtid.
+    /// What happens to the references after the picture (7.3.3.3). The
+    /// sliding window is mostly enough; sometimes the picture or an older
+    /// picture becomes a long-term reference, or another one is released early.
     fn marking(&mut self, shot: &Shot, seen: &Picture) -> Marking {
         if !shot.reference {
             return Marking::None;
@@ -333,13 +333,13 @@ impl Maker<'_> {
         let most = usize::from(self.sps.max_num_ref_frames);
         let mut gone = (!shot.second && !others.is_empty() && self.r.below(8) == 0).then(|| self.r.below(others.len()));
         let kept = (self.r.below(10) == 0).then(|| self.r.below(most) as u32);
-        // Det andra fältet får inte ge bort indexet som det första har:
-        // då blir bara ena fältet kvar som lång referens, och en sådan
-        // bild kan ingen helbild peka ut sedan.
+        // The second field may not give away the index that the first one has:
+        // then only one field remains as a long-term reference, and no frame can
+        // point out such a picture afterwards.
         let kept = kept.filter(|&index| !(shot.second && shot.long == Some(index)));
-        // Fullt minne: något måste ut innan den här bilden får plats.
+        // Full buffer: something must go before this picture fits.
         if !shot.second && others.len() >= most && gone.is_none() {
-            // Den glidande ramen släpper bara korta referenser (8.2.5.3).
+            // The sliding window releases only short-term references (8.2.5.3).
             if shot.long.is_none() && kept.is_none() && others.iter().any(|frame| short(frame)) {
                 return Marking::SlidingWindow;
             }
@@ -364,8 +364,8 @@ impl Maker<'_> {
         if ops.is_empty() { Marking::SlidingWindow } else { Marking::Adaptive(ops) }
     }
 
-    /// Ändringar som ställer några av bilderna först i en lista
-    /// (7.3.3.1 och 8.2.4.3).
+    /// Modifications that put some of the pictures first in a list
+    /// (7.3.3.1 and 8.2.4.3).
     fn modifications(&mut self, shot: &Shot, targets: &[Target], count: usize) -> (Vec<Modification>, Vec<Target>) {
         let (current, max) = self.numbers(shot);
         let mut predicted = current;
@@ -390,9 +390,9 @@ impl Maker<'_> {
         (ops, chosen)
     }
 
-    /// En vikt nära det som inget ändrar, eller vilken som helst.
+    /// A weight close to the one that changes nothing, or any at all.
     fn weight(&mut self, denom: u8, both: bool) -> (i8, i8) {
-        // Två vikter som används ihop får inte bli för stora (8-298).
+        // Two weights that are used together may not get too large (8-298).
         let (low, high) = if both { (-64, if denom == 7 { 63 } else { 64 }) } else { (-128, 127) };
         let weight = if self.r.below(4) == 0 { self.r.range(low, high) } else { ((1 << denom) + self.r.range(-6, 6)).clamp(low, high) };
         let offset = if self.r.below(4) == 0 { self.r.range(-128, 127) } else { self.r.range(-12, 12) };
@@ -405,8 +405,8 @@ impl Maker<'_> {
         let list = |maker: &mut Self, count: u8| -> Vec<Weight> {
             (0..count)
                 .map(|_| {
-                    // Utan egen vikt gäller 1 << denom, som är för stor
-                    // för två ihop när denom är 7.
+                    // Without a weight of its own 1 << denom applies, which is too large
+                    // for two together when denom is 7.
                     let luma = (maker.r.flag() || (both && luma_denom == 7)).then(|| maker.weight(luma_denom, both));
                     let colour = chroma && (maker.r.flag() || (both && chroma_denom == 7));
                     Weight { luma, chroma: colour.then(|| [maker.weight(chroma_denom, both), maker.weight(chroma_denom, both)]) }
@@ -417,8 +417,8 @@ impl Maker<'_> {
         WeightTable { luma_log2_weight_denom: luma_denom, chroma_log2_weight_denom: chroma_denom, l0, l1 }
     }
 
-    /// Skriver en bild: frågar vad som finns att peka på, och slumpar
-    /// sedan skivorna och deras huvuden.
+    /// Writes a picture: asks what there is to point to, and then
+    /// randomizes the slices and their headers.
     fn picture(&mut self, shot: &Shot) {
         let pps = self.pps[self.r.below(self.pps.len())].clone();
         let sps = self.sps.clone();
@@ -483,8 +483,8 @@ impl Maker<'_> {
             },
             ..base.clone()
         };
-        // Bildminnet inför bilden: en P-skiva och en B-skiva med så långa
-        // listor som går visar allt som finns.
+        // The picture buffer before the picture: a P slice and a B slice with lists as
+        // long as possible show everything there is.
         let mut targets = Vec::new();
         let marking;
         if shot.idr {
@@ -504,7 +504,7 @@ impl Maker<'_> {
             marking = self.marking(shot, &seen);
         }
         let base = SliceHeader { marking, ..base };
-        // Skivorna: var de börjar och av vilket slag de är.
+        // The slices: where they start and of which type they are.
         let rows = if field || sps.mb_adaptive_frame_field { sps.pic_height_in_map_units } else { sps.mb_height() };
         let units = (sps.mb_width() * rows) as usize;
         let mut starts = vec![0];
@@ -525,9 +525,9 @@ impl Maker<'_> {
                 Kind::P => [SliceType::P, SliceType::P, SliceType::P, SliceType::P, SliceType::P, SliceType::P, SliceType::I][self.r.below(7)],
                 Kind::B => [SliceType::B, SliceType::B, SliceType::B, SliceType::B, SliceType::B, SliceType::B, SliceType::P, SliceType::I][self.r.below(8)],
             };
-            // En P-skiva efter en B-skiva i samma bild skrivs inte: där
-            // jämför FFmpeg bara lista 0 när kantfiltret väljer styrka,
-            // fast grannen kan ha samma bild i lista 1 (8.7.2.1).
+            // A P slice after a B slice in the same picture is not written: there
+            // FFmpeg compares only list 0 when the deblocking filter chooses strength,
+            // although the neighbor may have the same picture in list 1 (8.7.2.1).
             if kind == SliceType::P && after_b && self.wary {
                 kind = SliceType::B;
             }
@@ -572,7 +572,7 @@ impl Maker<'_> {
             slices.push(header);
             expected.push(moved);
         }
-        // slice_type över 4 lovar att alla skivor i bilden är av samma slag.
+        // slice_type above 4 promises that all slices in the picture are of the same type.
         if slices.iter().all(|h| h.slice_type == slices[0].slice_type) && self.r.flag() {
             slices.iter_mut().for_each(|h| h.slice_type_raw += 5);
         }
@@ -582,7 +582,7 @@ impl Maker<'_> {
             let entry = |entry: &Option<RefPic>| entry.map(|entry| (seen.refs[usize::from(entry.index)].id, entry.part, entry.long_term));
             seen.slices[slice].ref_lists[list].iter().map(entry).collect()
         };
-        // Ändringarna ska ha ställt de bilder vi valde först i listorna.
+        // The modifications must have put the pictures we chose first in the lists.
         for (slice, moved) in expected.iter().enumerate() {
             for (list, moved) in moved.iter().enumerate() {
                 let real = entries(slice, list);
@@ -591,8 +591,8 @@ impl Maker<'_> {
                 }
             }
         }
-        // Har alla skivor samma listor? Och står en bild som inte har det
-        // först i lista 1 får direkt förutsägelse gå i rummet i stället.
+        // Do all slices have the same lists? And if a picture that does not is
+        // first in list 1, direct prediction has to be spatial instead.
         let mut first: [Option<Vec<Option<(u32, Structure, bool)>>>; 2] = [None, None];
         let mut uniform = true;
         for (slice, h) in slices.iter_mut().enumerate() {
@@ -616,11 +616,11 @@ impl Maker<'_> {
         }
         let safe = uniform && (!shot.second || self.col_safe.get(&seen.id).copied().unwrap_or(true));
         self.col_safe.insert(seen.id, safe);
-        // Kantfiltret hos FFmpeg känner bara igen en lång referens vars
-        // LongTermFrameIdx är mindre än antalet långa referenser. Alla
-        // andra räknar det som en och samma bild, och två block som
-        // hämtar ur var sin får då ingen kant emellan sig (8.7.2.1).
-        // Pekar bilden på två sådana filtreras den inte alls.
+        // FFmpeg's deblocking filter only recognizes a long-term reference whose
+        // LongTermFrameIdx is less than the number of long-term references. It counts all
+        // others as one and the same picture, and two blocks that
+        // fetch from different ones then get no edge between them (8.7.2.1).
+        // If the picture points to two such references it is not filtered at all.
         let longs = seen.refs.iter().filter(|frame| frame.fields.iter().any(|field| field.mark == Mark::Long)).count() as u32;
         let mut hidden: Vec<u32> = Vec::new();
         for entry in seen.slices.iter().flat_map(|slice| slice.ref_lists.iter().flatten().flatten()) {
@@ -635,7 +635,7 @@ impl Maker<'_> {
                 *written = self.slice(h, &pps);
             }
         }
-        // Med H264_VERBOSE skrivs manuset ut, för felsökning.
+        // With H264_VERBOSE the script is printed, for debugging.
         if std::env::var("H264_VERBOSE").is_ok() {
             println!("{shot:?}\n  kan peka på {targets:?}\n  {:?}", slices[0].marking);
             for h in &slices {
@@ -662,12 +662,12 @@ impl Maker<'_> {
         }
     }
 
-    /// En helbild i strömmen: en bild, eller två fält.
+    /// A frame in the stream: one picture, or two fields.
     fn frame(&mut self, plan: &Plan) {
         let most = u32::from(self.sps.max_num_ref_frames);
-        // Bara helbilder blir långa på en gång. När båda fälten i ett par
-        // säger det med operation 6 går FFmpeg fel (se hand.rs), och då
-        // finns inget facit.
+        // Only frames become long-term at once. When both fields in a pair
+        // say so with operation 6 FFmpeg goes wrong (see hand.rs), and then
+        // there is no reference.
         let long = match (plan.reference && (plan.pair.is_none() || !self.wary), plan.idr) {
             (false, _) => None,
             (true, true) => (self.r.below(5) == 0).then_some(0),
@@ -690,14 +690,14 @@ impl Maker<'_> {
         let order = if bottom_first { [Structure::Bottom, Structure::Top] } else { [Structure::Top, Structure::Bottom] };
         let poc = [2 * plan.display + i32::from(bottom_first), 2 * plan.display + i32::from(!bottom_first)];
         self.picture(&Shot { structure: order[0], poc, ..shot.clone() });
-        // Det andra fältet i en IDR-bild är ingen IDR-bild, och efter ett
-        // I-fält kommer oftast ett P-fält.
+        // The second field in an IDR picture is not an IDR picture, and after an
+        // I field there is mostly a P field.
         let kind = if plan.kind == Kind::I && self.r.below(3) > 0 { Kind::P } else { plan.kind };
         self.picture(&Shot { structure: order[1], kind, idr: false, poc, second: true, ..shot });
     }
 }
 
-/// En hel ström med riktiga huvuden och tomma skivor.
+/// A whole stream with real headers and empty slices.
 fn script(r: &mut Random, side: &mut Random, wary: bool, whole: bool) -> Vec<Vec<u8>> {
     let (sps, sps_lists) = sequence(r, whole);
     let mut nals = vec![writer::sps(&sps, &sps_lists)];
@@ -747,7 +747,7 @@ fn script(r: &mut Random, side: &mut Random, wary: bool, whole: bool) -> Vec<Vec
     maker.nals
 }
 
-/// Allt en avkodare visar av strömmen, och det den har räknat.
+/// Everything a decoder shows of the stream, and what it has counted.
 fn decode(mut decoder: Decoder, nals: &[Vec<u8>]) -> (Vec<Planes>, Stats, Vec<(Vec<u8>, Vec<u8>)>) {
     let mut pictures = Vec::new();
     let mut take = |output: dopeplayer::video::h264::Output, stats: Stats| {
@@ -770,7 +770,7 @@ fn decode(mut decoder: Decoder, nals: &[Vec<u8>]) -> (Vec<Planes>, Stats, Vec<(V
     (pictures, stats, decoder.rewritten())
 }
 
-/// En påhittad ström, och bilderna i den.
+/// An invented stream, and the pictures in it.
 fn script_round(n: u64, wary: bool) -> (Vec<Vec<u8>>, Vec<Planes>) {
     let mut r = Random::round(SEED, n);
     let headers = script(&mut r, &mut Random::round(SEED ^ 0xcabac, n), wary, n >= WHOLE);
@@ -781,14 +781,14 @@ fn script_round(n: u64, wary: bool) -> (Vec<Vec<u8>>, Vec<Planes>) {
     (nals, invented)
 }
 
-/// Samma ström som i omgång `n`, för andra prov.
+/// The same stream as in round `n`, for other tests.
 pub fn made(n: u64) -> Vec<Vec<u8>> {
     script_round(n, true).0
 }
 
-/// En omgång: en ström hittas på, avkodas av oss på två sätt och av
-/// FFmpeg, och allt ska bli samma bilder. Med H264_JM är standardens
-/// egen avkodare facit i stället, och då skrivs allt.
+/// One round: a stream is invented, decoded by us in two ways and by
+/// FFmpeg, and everything must give the same pictures. With H264_JM the standard's
+/// own decoder is the reference instead, and then everything is written.
 fn round(n: u64) -> (Stats, bool) {
     let jm = std::env::var("H264_JM").ok();
     let (nals, invented) = script_round(n, jm.is_none());
@@ -804,15 +804,15 @@ fn round(n: u64) -> (Stats, bool) {
         std::fs::write(format!("{dir}/invented-{n}.yuv"), bytes).unwrap();
     }
     assert!(pictures == invented, "strömmen avkodas inte till det som skrevs");
-    // FFmpegs handskrivna maskinkod räknar viktad prediktion i 16 bitar
-    // och slår i taket vid stora vikter och tillägg (8-301 tål dem).
-    // Dess C-kod gör som standarden, så den får vara facit här. Och med
-    // flera trådar minns FFmpeg bara den första skivans listor till
-    // direkt förutsägelse i tiden; på en tråd är det den sista.
+    // FFmpeg's handwritten machine code computes weighted prediction in 16 bits
+    // and saturates at large weights and offsets (8-301 can take them).
+    // Its C code does as the standard, so it has to be the reference here. And with
+    // several threads FFmpeg remembers only the first slice's lists for
+    // temporal direct prediction; on one thread it is the last one's.
     match jm {
         Some(decoder) => {
             pixels::compare_jm(&decoder, &stream, &pictures);
-            // Hur ofta FFmpeg gör något annat räknas, men det är inget fel.
+            // How often FFmpeg does something else is counted, but it is not an error.
             (stats, !pixels::same_as(&stream, "h264", &pictures, true))
         }
         None => {
@@ -822,8 +822,8 @@ fn round(n: u64) -> (Stats, bool) {
     }
 }
 
-/// Kör omgångarna på några trådar och lägger ihop vad de innehöll. Går
-/// en omgång fel sägs vilken, så att den kan köras om ensam.
+/// Runs the rounds on a few threads and adds up what they contained. If
+/// a round fails it says which, so that it can be rerun alone.
 fn rounds(from: u64, count: u64) -> (Coverage, u64, u64) {
     if let Some(only) = std::env::var("H264_ROUND").ok().and_then(|v| v.parse().ok()) {
         let (stats, departs) = round(only);
@@ -874,23 +874,23 @@ fn pahittade_strommar_blir_samma_bilder_som_hos_ffmpeg() {
         &coverage,
         &[
             "I 4x4", "I 8x8", "I 16x16", "I_PCM", "P_Skip", "P 16x16", "P 16x8", "P 8x16", "P 8x8", "B_Skip", "B_Direct_16x16",
-            "B 16x16", "B 16x8", "B 8x16", "B 8x8", "del 8x4", "del 4x8", "del 4x4", "del direkt", "direkt i rummet",
-            "direkt i tiden", "två listor", "8x8-transform", "fältmakroblock", "helbildsmakroblock i MBAFF",
-            "grannpar av olika slag", "uttalade vikter", "underförstådda vikter", "CABAC-bilder", "CAVLC-bilder", "fältbilder",
-            "MBAFF-bilder", "helbilder",
-            "intra i P och B", "bilder med flera skivor", "långtidsreferens", "ref_idx över 0", "eget första fält som referens",
-            "mer än 8 bitar", "4:2:2", "utan färg", "egna skalningslistor", "constrained_intra_pred", "rörelse utanför bilden",
+            "B 16x16", "B 16x8", "B 8x16", "B 8x8", "del 8x4", "del 4x8", "del 4x4", "partly direct", "spatial direct",
+            "temporal direct", "two lists", "8x8-transform", "field macroblocks", "frame macroblocks in MBAFF",
+            "neighbor pairs of different kinds", "explicit weights", "implicit weights", "CABAC pictures", "CAVLC pictures", "field pictures",
+            "MBAFF pictures", "frame pictures",
+            "intra in P and B", "pictures with several slices", "long-term reference", "ref_idx above 0", "own first field as a reference",
+            "more than 8 bits", "4:2:2", "without color", "own scaling lists", "constrained_intra_pred", "motion outside the picture",
         ],
     );
 }
 
-/// Samma i 4:4:4: fältbilder, I_PCM, alla lägen och tolv skalningslistor.
+/// The same in 4:4:4: field pictures, I_PCM, all modes and twelve scaling lists.
 #[test]
 fn pahittade_strommar_i_444() {
     let count = std::env::var("H264_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
     let (coverage, pictures, _) = rounds(WHOLE, count);
     println!("{count} strömmar, {pictures} bilder.");
     if std::env::var("H264_ROUND").is_err() {
-        pixels::covered(&coverage, &["4:4:4", "I 8x8", "I_PCM", "B 8x8", "direkt i tiden", "fältbilder", "MBAFF-bilder", "grannpar av olika slag", "CABAC-bilder", "CAVLC-bilder", "mer än 8 bitar", "egna skalningslistor", "uttalade vikter"]);
+        pixels::covered(&coverage, &["4:4:4", "I 8x8", "I_PCM", "B 8x8", "temporal direct", "field pictures", "MBAFF pictures", "neighbor pairs of different kinds", "CABAC pictures", "CAVLC pictures", "more than 8 bits", "own scaling lists", "explicit weights"]);
     }
 }

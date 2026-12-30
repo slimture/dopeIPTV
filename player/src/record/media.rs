@@ -1,5 +1,5 @@
-//! Delar upp det som kommer i en bild eller en ram i taget, så som MP4 och Matroska
-//! vill ha det, och tar reda på vad som ska stå om det i filens huvud.
+//! Splits what comes into one picture or one frame at a time, the way MP4 and Matroska
+//! want it, and finds out what the header of the file is to say about it.
 use super::Unit;
 use super::sets::Sets;
 use super::shape::adts;
@@ -11,10 +11,10 @@ use crate::audio::opus::packet::{Layout, unit};
 use crate::demux::bare::frame;
 use crate::demux::{AudioInfo, Codec, ColourInfo, Track, VideoInfo};
 
-/// Det som avkodaren och den som visar behöver veta i förväg.
+/// What the decoder and whoever shows it need to know in advance.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Setup {
-    /// Inget: spårets egen.
+    /// Nothing: that of the track.
     pub codec: Option<Codec>,
     pub private: Vec<u8>,
     pub video: Option<VideoInfo>,
@@ -23,13 +23,13 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// Formatet så som webbläsare vill ha det (RFC 6381).
+    /// The format the way browsers want it (RFC 6381).
     pub fn format(&self, codec: Codec) -> Option<String> {
         let p = &self.private;
         Some(match codec {
             Codec::H264 => format!("avc1.{:02x}{:02x}{:02x}", p.get(1)?, p.get(2)?, p.get(3)?),
             Codec::Hevc => {
-                // ISO 14496-15, bilaga E: profil, villkor bakifrån, nivå, och resten utan nollor sist.
+                // ISO 14496-15, annex E: profile, constraints in reverse, level, and the rest without trailing zeros.
                 let head = p.get(1..13)?;
                 let space = ["", "A", "B", "C"][usize::from(head[0] >> 6)];
                 let fits = u32::from_be_bytes([head[1], head[2], head[3], head[4]]).reverse_bits();
@@ -47,17 +47,17 @@ impl Setup {
     }
 }
 
-/// En bild, en ram ljud eller en text.
+/// A picture, a frame of sound or a text.
 #[derive(Debug, Clone, Default)]
 pub struct Piece {
-    /// Inget: direkt efter den förra.
+    /// Nothing: right after the previous one.
     pub pts: Option<i64>,
     pub order: i64,
-    /// Så många värden ljud, i `Setup::audio` takt. Noll när vi inte vet.
+    /// This many samples of sound, at the rate of `Setup::audio`. Zero when we do not know.
     pub samples: u32,
     pub key: bool,
     pub data: Vec<u8>,
-    /// Vilken av `Media::setups` som gäller.
+    /// Which of `Media::setups` applies.
     pub setup: usize,
     pub duration: Option<i64>,
     pub settings: Vec<u8>,
@@ -65,9 +65,9 @@ pub struct Piece {
 
 enum Way {
     Sets(Sets),
-    /// Ramar som ligger i rad, där en ram kan fortsätta i nästa paket.
+    /// Frames that lie in a row, where a frame can continue in the next packet.
     Frames { rest: Vec<u8>, open: Option<Piece> },
-    /// Opus så som det ligger i TS.
+    /// Opus the way it lies in TS.
     Opus,
     Mpeg2,
     Same,
@@ -76,22 +76,22 @@ enum Way {
 pub struct Media {
     pub track: Track,
     way: Way,
-    /// En bild som kan ha en fortsättning.
+    /// A picture that may have a continuation.
     held: Option<Unit>,
     pub setups: Vec<Setup>,
-    /// När nästa ram ljud borde komma.
+    /// When the next frame of sound should come.
     next: Option<f64>,
-    /// Det som gäller från och med nästa enhet, när det är något helt annat.
+    /// What applies from the next unit on, when it is something else entirely.
     coming: Option<Track>,
 }
 
-/// Ligger ljudet utan huvud före varje ram?
+/// Does the sound lie without a header before each frame?
 pub fn is_bare(track: &Track) -> bool {
     track.codec == Codec::Aac && !track.private.is_empty() && adts(&track.private).is_none()
 }
 
 impl Way {
-    /// `before` är så många beskrivningar som redan finns.
+    /// `before` is how many descriptions already exist.
     fn of(track: &Track, before: usize) -> Self {
         match track.codec {
             Codec::H264 | Codec::Hevc => Self::Sets(Sets::new(track.codec, before)),
@@ -104,7 +104,7 @@ impl Way {
     }
 }
 
-/// Ramens beskrivning, och hur mycket av den som bara är förpackning.
+/// The description of the frame, and how much of it is only packaging.
 fn about(codec: Codec, data: &[u8], samples: u32, rate: u32, private: &[u8]) -> Option<(Setup, usize)> {
     let mut audio = AudioInfo { rate, channels: 2, bits: 16 };
     let (private, strip) = match codec {
@@ -112,7 +112,7 @@ fn about(codec: Codec, data: &[u8], samples: u32, rate: u32, private: &[u8]) -> 
             let head = data.first_chunk::<4>()?;
             let (profile, index, channels) = (head[2] >> 6, head[2] >> 2 & 15, (head[2] & 1) << 2 | head[3] >> 6);
             audio.channels = if channels == 7 { 8 } else { channels.into() };
-            // Utan siffra står kanalerna inuti ramen. Flera ramar i en går inte att dela.
+            // Without a number the channels are stated inside the frame. Several frames in one cannot be split.
             if channels == 0 || data.get(6)? & 3 != 0 {
                 return None;
             }
@@ -131,22 +131,22 @@ fn about(codec: Codec, data: &[u8], samples: u32, rate: u32, private: &[u8]) -> 
         Codec::Eac3 => {
             let (made, channels) = dec3(data, samples, rate)?;
             audio.channels = channels;
-            // Filen kan veta mer, till exempel att ljudet har höjd.
+            // The file may know more, for example that the sound has height.
             (if private.is_empty() { made } else { private.to_vec() }, 0)
         }
         _ => {
             audio.channels = if *data.get(3)? >> 6 == 3 { 1 } else { 2 };
-            // Vilket lager det är, från 1 till 3. Det är allt som går att säga i förväg.
+            // Which layer it is, from 1 to 3. That is all that can be said in advance.
             (vec![4 - (data[1] >> 1 & 3)], 0)
         }
     };
     Some((Setup { codec: Some(codec), private, audio: Some(audio), ..Setup::default() }, strip))
 }
 
-/// EC3SpecificBox (ETSI TS 102 366, F.6), och antalet kanaler.
+/// EC3SpecificBox (ETSI TS 102 366, F.6), and the number of channels.
 fn dec3(mut data: &[u8], samples: u32, rate: u32) -> Option<(Vec<u8>, u32)> {
     let kbps = data.len() as u64 * 8 * u64::from(rate) / u64::from(samples.max(1)) / 1000;
-    // Fristående strömmar: huvudet, och vilka fler kanaler de har med sig.
+    // Independent streams: the header, and which more channels they have with them.
     let mut streams: Vec<(u32, u32, u32)> = Vec::new();
     let mut channels = 0;
     while let Some(h) = Header::parse(data) {
@@ -162,7 +162,7 @@ fn dec3(mut data: &[u8], samples: u32, rate: u32) -> Option<(Vec<u8>, u32)> {
             }
             if bits.flag() {
                 let map = bits.take(16);
-                // Från Lc/Rc till Cvh, och sist den andra basen.
+                // From Lc/Rc to Cvh, and last the second bass channel.
                 let has = |n: u32| map >> (15 - n) & 1;
                 *places |= (0..8).fold(0, |all, n| all | has(5 + n) << n) | has(14) << 8;
                 channels += [2, 2, 1, 1, 2, 2, 2, 1, 1].iter().enumerate().map(|(n, c)| c * (*places >> n & 1)).sum::<u32>();
@@ -188,7 +188,7 @@ fn dec3(mut data: &[u8], samples: u32, rate: u32) -> Option<(Vec<u8>, u32)> {
     Some((out, channels))
 }
 
-/// Bredd, höjd och form i sekvenshuvudet (ISO 13818-2, 6.2.2.1).
+/// Width, height and shape in the sequence header (ISO 13818-2, 6.2.2.1).
 fn mpeg2(data: &[u8]) -> Option<Setup> {
     let at = data.windows(4).position(|w| w == [0, 0, 1, 0xb3])?;
     let head = data.get(at + 4..at + 8)?;
@@ -199,13 +199,13 @@ fn mpeg2(data: &[u8]) -> Option<Setup> {
         4 => (221, 100),
         _ => (width, height),
     };
-    // Hela huvudet, med det som hör till, fram till första bilden.
+    // The whole header, with what belongs to it, up to the first picture.
     let end = data[at..].windows(4).position(|w| w[..3] == [0, 0, 1] && matches!(w[3], 0 | 0xb8)).map_or(data.len(), |e| at + e);
     let video = Some(VideoInfo { width, height, display }).filter(|v| v.width > 0 && v.height > 0)?;
     Some(Setup { codec: Some(Codec::Mpeg2Video), private: data[at..end].to_vec(), video: Some(video), ..Setup::default() })
 }
 
-/// Beskrivningen som Matroska vill ha (RFC 7845, 5.1), av koden i TS.
+/// The description Matroska wants (RFC 7845, 5.1), from the code in TS.
 fn opus_head(code: &[u8]) -> Option<(Vec<u8>, u32)> {
     let layout = Layout::read(code).ok()?;
     let family = u8::from(layout.channels > 2);
@@ -219,12 +219,12 @@ fn opus_head(code: &[u8]) -> Option<(Vec<u8>, u32)> {
     Some((out, layout.channels as u32))
 }
 
-/// Så som källan själv säger det.
+/// The way the source itself states it.
 fn told(track: &Track) -> Setup {
     Setup { codec: Some(track.codec), private: track.private.clone(), video: track.video, colour: track.colour, audio: track.audio }
 }
 
-/// Så många värden i 48 kHz är paketet (RFC 6716, 3.1).
+/// The packet is this many samples in 48 kHz (RFC 6716, 3.1).
 fn opus_length(data: &[u8]) -> u32 {
     let Some(&first) = data.first() else { return 0 };
     let size = match first >> 3 {
@@ -256,8 +256,8 @@ impl Media {
         Self { track: track.clone(), way, held: None, setups, next: None, coming: None }
     }
 
-    /// Det avkodaren behöver veta är något annat från och med nu. Spåret heter som det
-    /// gjorde när det började.
+    /// What the decoder needs to know is something else from now on. The track keeps the name
+    /// it had when it started.
     pub fn describe(&mut self, track: &Track) {
         let old = &self.track;
         let (language, name) = (old.language.clone().or(track.language.clone()), old.name.clone().or(track.name.clone()));
@@ -285,7 +285,7 @@ impl Media {
         if !self.track.codec.is_video() {
             return self.split(unit, out);
         }
-        // En bild kan komma i flera delar, och bara den första har en tid.
+        // A picture can come in several parts, and only the first has a time.
         match &mut self.held {
             Some(held) if unit.pts.is_none() => held.data.extend(unit.data),
             held => {
@@ -296,7 +296,7 @@ impl Media {
         }
     }
 
-    /// Det kommer inget mer.
+    /// Nothing more comes.
     pub fn finish(&mut self, out: &mut Vec<Piece>) {
         if let Some(held) = self.held.take() {
             self.split(held, out);
@@ -317,7 +317,7 @@ impl Media {
                 let known = self.setups.len();
                 let Some((data, setup)) = sets.convert(&data, key, &mut self.setups) else { return };
                 for new in &mut self.setups[known..] {
-                    // Det som filen själv sa går före.
+                    // What the file itself said goes first.
                     new.colour = self.track.colour.map(|c| c.or(new.colour)).or(new.colour);
                     if let (Some(video), Some(told)) = (&mut new.video, self.track.video) && (video.width, video.height) == (told.width, told.height) {
                         video.display = told.display;
@@ -327,7 +327,7 @@ impl Media {
             }
             Way::Mpeg2 => {
                 if key && let Some(new) = mpeg2(&data) {
-                    // Filen har bara en beskrivning. Kommer en annan står den i bilden.
+                    // The file has only one description. If another comes it is in the picture.
                     if self.setups.last().is_none_or(|s| (s.codec, s.video) != (new.codec, new.video)) {
                         self.setups.push(new);
                     }
@@ -352,7 +352,7 @@ impl Media {
                     Codec::Opus => opus_length(&data),
                     _ => 0,
                 };
-                // Undertexter i MP4 har längden först och stilarna sist.
+                // Subtitles in MP4 have the length first and the styles last.
                 if self.track.codec == Codec::Tx3g {
                     let size = data.first_chunk().map_or(0, |s| usize::from(u16::from_be_bytes(*s)));
                     data = data.get(2..2 + size).unwrap_or(&[]).to_vec();
@@ -365,18 +365,18 @@ impl Media {
                 }
             }
             Way::Frames { rest, open } => {
-                // Tiden gäller den första ramen som börjar i det här paketet.
+                // The time applies to the first frame that starts in this packet.
                 let (from, mut time) = (rest.len(), pts);
                 rest.append(&mut data);
-                // Slutade förra ramen precis här?
+                // Did the previous frame end exactly here?
                 let (mut at, mut sure) = (0, from == 0);
                 while rest.len() - at >= 8 {
                     let Some(f) = frame(&rest[at..]).filter(|f| f.codec == self.track.codec) else {
                         (at, sure) = (at + 1, false);
                         continue;
                     };
-                    let Some(data) = rest.get(at..at + f.size) else { break }; // Resten kommer.
-                    // Något som liknar en ram inuti en annan, eller en halv ram före ett hål.
+                    let Some(data) = rest.get(at..at + f.size) else { break }; // The rest is coming.
+                    // Something that resembles a frame inside another, or half a frame before a gap.
                     let next = rest.get(at + f.size..at + f.size + 2);
                     if !sure && next.is_some_and(|n| n != &rest[at..at + 2] && !(n[0] == 0xff && data[0] == 0xff && n[1] & 0xe0 == 0xe0)) {
                         at += 1;
@@ -385,7 +385,7 @@ impl Media {
                     let own = if at >= from { time.take() } else { None };
                     at += f.size;
                     sure = at >= from;
-                    // Fler kanaler, ett annat program eller korta ramar hör till den förra.
+                    // More channels, another program or short frames belong to the previous one.
                     let more = Header::parse(data).is_some_and(|h| h.kind == Kind::Dependent || h.id > 0);
                     let short = self.track.codec == Codec::Eac3 && open.as_ref().is_some_and(|o| o.samples < 1536);
                     if more || short {
@@ -410,7 +410,7 @@ impl Media {
         all.append(&mut out);
     }
 
-    /// Tar reda på vad ramarna är, och tar bort det som bara är förpackning.
+    /// Finds out what the frames are, and removes what is only packaging.
     fn name(&mut self, out: &mut Vec<Piece>) {
         let codec = self.track.codec;
         let private = &self.track.private;
@@ -418,10 +418,10 @@ impl Media {
         out.retain_mut(|piece| {
             let Some(f) = frame(&piece.data) else { return false };
             let Some((setup, strip)) = about(codec, &piece.data, piece.samples, f.rate, private) else { return false };
-            // Bara takten i kbit/s skiljer mellan ramar som annars är lika.
+            // Only the rate in kbit/s differs between frames that are otherwise alike.
             let expected = self.next.unwrap_or(piece.order as f64);
             let pts = piece.pts.unwrap_or(expected.round() as i64);
-            // Små fel i tiderna är avrundning, och ska inte växa.
+            // Small errors in the times are rounding, and must not grow.
             let from = if (pts as f64 - expected).abs() < SECOND as f64 / 1000.0 { expected } else { pts as f64 };
             self.next = Some(from + f64::from(piece.samples) * SECOND as f64 / f64::from(f.rate));
             (piece.pts, piece.order) = (Some(pts), pts);
@@ -454,21 +454,21 @@ mod tests {
         out
     }
 
-    /// Sändningar delar ljudet var som helst. Tiden gäller ramen som börjar i paketet.
+    /// Broadcasts split the sound anywhere. The time applies to the frame that starts in the packet.
     #[test]
     fn ramar_som_delas_mellan_paket() {
-        // MPEG-ljud på 576 bytes och 24 ms, 2160 steg.
+        // MPEG sound of 576 bytes and 24 ms, 2160 ticks.
         let all: Vec<u8> = (0..10u8).flat_map(|n| [&[0xff, 0xfd, 0xa4, 0][..], &[n; 572]].concat()).collect();
         let mut media = Media::new(&Track::new(1, Codec::MpegAudio));
         let mut got = Vec::new();
         for (n, part) in all.chunks(1000).enumerate() {
-            // Den första ramen som börjar i varje bit.
+            // The first frame that starts in each piece.
             let first = (n as i64 * 1000 + 575) / 576;
             got.extend(take(&mut media, part, first * 2160));
         }
         assert_eq!(got.iter().map(|p| (p.data[4], p.pts.unwrap())).collect::<Vec<_>>(), (0..10).map(|n| (n as u8, n * 2160)).collect::<Vec<_>>());
         assert_eq!((media.setups.len(), &media.setups[0].private), (1, &vec![2]));
-        // Ett hål mitt i en ram: den halva försvinner, och resten stämmer.
+        // A gap in the middle of a frame: the half one disappears, and the rest is right.
         take(&mut media, &all[..700], 90_000);
         let after = take(&mut media, &all[576 * 4 + 100..576 * 8], 180_000);
         assert_eq!(after.iter().map(|p| p.data[4]).collect::<Vec<_>>(), [5, 6, 7]);
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn beskriver_dolby_med_fler_kanaler() {
-        // Åtta kanaler: 5.1, och en delström med två till bak.
+        // Eight channels: 5.1, and a substream with two more at the back.
         let frame = |kind: u8, tail: &[u8]| {
             let size = 64usize;
             let mut f = vec![0x0b, 0x77, kind << 6 | (size / 2 - 1 >> 8) as u8, (size / 2 - 1) as u8, 0x3f, 0x80];
@@ -485,11 +485,11 @@ mod tests {
             f.resize(size, 0);
             f
         };
-        // Efter id och ljudnivå: ingen komprimering, en karta med Lrs/Rrs.
+        // After id and sound level: no compression, a map with Lrs/Rrs.
         let more = frame(1, &[0b0001_0000, 0b0010_0000]);
         let whole = [frame(0, &[0]), more].concat();
         let (private, channels) = dec3(&whole, 1536, 48_000).unwrap();
-        // 32 kbit/s och en fristående ström, som har en till med plats 1.
+        // 32 kbit/s and one independent stream, which has one more with position 1.
         assert_eq!((&private[..], channels), (&[1, 0, 0x20, 0x0f, 2, 2][..], 8));
     }
 

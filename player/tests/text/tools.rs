@@ -1,4 +1,4 @@
-//! Slump med frö, och hjälp att läsa det som avkodarna ger.
+//! Randomness with a seed, and help to read what the decoders give.
 use crate::common::{Temp, ffmpeg};
 use dopeplayer::demux::{Demuxer, auto::Auto};
 use dopeplayer::text::{Bitmap, Content, Cue, Decoder, Event, Text};
@@ -38,7 +38,7 @@ pub fn bitmap(cue: &Cue) -> &Bitmap {
     }
 }
 
-/// Hela ytan i RGBA, med bilderna på plats.
+/// The whole surface in RGBA, with the pictures in place.
 pub fn canvas(event: &Event) -> Vec<u8> {
     let Event::Page(cue) = event else { return Vec::new() };
     let map = bitmap(cue);
@@ -58,7 +58,7 @@ pub fn canvas(event: &Event) -> Vec<u8> {
     out
 }
 
-/// Varje ny bild som FFmpeg ritar av undertexten, i RGBA på en yta av samma storlek.
+/// Each new picture that FFmpeg draws of the subtitle, in RGBA on a surface of the same size.
 pub fn pictures(name: &str, data: &[u8], size: (u32, u32), before: &[&str]) -> Vec<Vec<u8>> {
     let file = Temp::with(name, data);
     let area = format!("{}x{}", size.0, size.1);
@@ -73,8 +73,8 @@ pub fn pictures(name: &str, data: &[u8], size: (u32, u32), before: &[&str]) -> V
     frames
 }
 
-/// Största skillnaden, och hur många punkter som skiljer. Färgen på en helt
-/// genomskinlig punkt spelar ingen roll.
+/// The largest difference, and how many pixels differ. The color of an entirely transparent pixel does
+/// not matter.
 pub fn difference(a: &[u8], b: &[u8]) -> (u8, usize) {
     assert_eq!(a.len(), b.len());
     let (mut worst, mut count) = (0, 0);
@@ -89,7 +89,7 @@ pub fn difference(a: &[u8], b: &[u8]) -> (u8, usize) {
     (worst, count)
 }
 
-/// Första textspåret i en fil, hela vägen genom avkodaren.
+/// The first text track in a file, all the way through the decoder.
 pub fn decode(data: &[u8]) -> Vec<Event> {
     let mut demuxer = Auto::new(None, Default::default());
     demuxer.push(data);
@@ -109,7 +109,7 @@ pub fn decode(data: &[u8]) -> Vec<Event> {
     out
 }
 
-/// Räknar minnet per tråd, så att testerna inte stör varandra.
+/// Counts memory per thread, so that the tests do not disturb each other.
 struct Counting;
 
 thread_local! {
@@ -138,7 +138,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Hur många MB mer minne som användes som mest.
+/// How many MB more memory was used at the peak.
 pub fn peak(work: impl FnOnce()) -> f64 {
     let before = USED.get();
     PEAK.set(before);

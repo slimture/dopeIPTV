@@ -1,14 +1,14 @@
-//! Filmkornets tunga slingor för aarch64 med NEON (7.18.3.5). De ger samma
-//! tal som slingorna i `grain`, som är förlagan. Varje läsning och skrivning
-//! går genom en skiva av rätt längd. En kärna gör så många hela vektorer som
-//! ryms och säger hur många punkter det blev; resten gör förlagan.
+//! The heavy loops of film grain for aarch64 with NEON (7.18.3.5). They give the same
+//! numbers as the loops in `grain`, which is the reference. Every load and store
+//! goes through a slice of the right length. A kernel does as many whole vectors as
+//! fit and says how many pixels that was; the reference does the rest.
 use std::arch::aarch64::*;
 
 #[target_feature(enable = "neon")]
 #[inline]
 fn load_u8(from: &[u8]) -> uint8x16_t {
     let from: &[u8; 16] = from[..16].try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vld1q_u8(from.as_ptr()) }
 }
 
@@ -16,7 +16,7 @@ fn load_u8(from: &[u8]) -> uint8x16_t {
 #[inline]
 fn load_u16(from: &[u16]) -> uint16x8_t {
     let from: &[u16; 8] = from[..8].try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vld1q_u16(from.as_ptr()) }
 }
 
@@ -24,7 +24,7 @@ fn load_u16(from: &[u16]) -> uint16x8_t {
 #[inline]
 fn load_s16(from: &[i16]) -> int16x8_t {
     let from: &[i16; 8] = from[..8].try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vld1q_s16(from.as_ptr()) }
 }
 
@@ -32,7 +32,7 @@ fn load_s16(from: &[i16]) -> int16x8_t {
 #[inline]
 fn store_u8(to: &mut [u8], value: uint8x16_t) {
     let to: &mut [u8; 16] = (&mut to[..16]).try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vst1q_u8(to.as_mut_ptr(), value) }
 }
 
@@ -40,7 +40,7 @@ fn store_u8(to: &mut [u8], value: uint8x16_t) {
 #[inline]
 fn store_u16(to: &mut [u16], value: uint16x8_t) {
     let to: &mut [u16; 8] = (&mut to[..8]).try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vst1q_u16(to.as_mut_ptr(), value) }
 }
 
@@ -48,16 +48,16 @@ fn store_u16(to: &mut [u16], value: uint16x8_t) {
 #[inline]
 fn store_s16(to: &mut [i16], value: int16x8_t) {
     let to: &mut [i16; 8] = (&mut to[..8]).try_into().unwrap();
-    // SAFETY: fältet är 16 byte.
+    // SAFETY: the array is 16 bytes.
     unsafe { vst1q_s16(to.as_mut_ptr(), value) }
 }
 
-/// `noise_row` i förlagan: mallen kopieras ruta för ruta, och rutans första
-/// punkter vägs ihop med det som rutan till vänster skrev förbi sin kant.
+/// `noise_row` in the reference: the template is copied block by block, and the block's first
+/// pixels are blended with what the block to the left wrote past its edge.
 #[target_feature(enable = "neon")]
 pub fn noise_row<const STEP: usize>(noise: &mut [i16], grain: &[i16], starts: &[usize], down: usize, overlap: bool, leftmost: bool, limits: (i32, i32)) {
-    // Vikterna för de två första punkterna. I ett förminskat plan är det
-    // bara den första som blandas.
+    // The weights for the first two pixels. In a subsampled plane only
+    // the first one is blended.
     let (old_weights, new_weights): (u64, u64) = if STEP == 32 { (27 | 17 << 16, 17 | 27 << 16) } else { (23, 22) };
     let (old_weights, new_weights) = (vcreate_s16(old_weights), vcreate_s16(new_weights));
     let (min, max) = (vdup_n_s16(limits.0 as i16), vdup_n_s16(limits.1 as i16));
@@ -73,7 +73,7 @@ pub fn noise_row<const STEP: usize>(noise: &mut [i16], grain: &[i16], starts: &[
             let old = vcreate_s16(u64::from(old[0] as u16) | u64::from(old[1] as u16) << 16);
             let new = vcreate_s16(u64::from(template[0] as u16) | u64::from(template[1] as u16) << 16);
             let sum = vmlal_s16(vmull_s16(old, old_weights), new, new_weights);
-            // Det som mättas här ligger utanför gränserna och klipps ändå.
+            // What saturates here is outside the limits and gets clipped anyway.
             let mixed = vmin_s16(vmax_s16(vqrshrn_n_s32::<5>(sum), min), max);
             out[0] = vget_lane_s16::<0>(mixed);
             if STEP == 32 {
@@ -83,17 +83,17 @@ pub fn noise_row<const STEP: usize>(noise: &mut [i16], grain: &[i16], starts: &[
     }
 }
 
-/// Bruset läggs på en rad med åtta bitar: skalan slås upp efter `index` i
-/// ScalingLut, och sedan som `add_noise` i förlagan. `up` är hur långt
-/// ScalingLut ska flyttas upp för att Round2 ska bli det sqrdmulh räknar,
-/// 4 till 7.
+/// The noise is applied to a row with eight bits: the scale is looked up by `index` in
+/// ScalingLut, and then as `add_noise` in the reference. `up` is how far
+/// ScalingLut is to be moved up for Round2 to become what sqrdmulh computes,
+/// 4 to 7.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub fn add_noise_bytes(dst: &mut [u8], src: &[u8], index: &[u8], noise: &[i16], lut: &[u8; 256], up: u32, min: u8, max: u8) -> usize {
-    // Tabellen i fyra delar om 64 värden, det mesta ett uppslag rymmer.
+    // The table in four parts of 64 values, the most a lookup holds.
     let parts: [uint8x16x4_t; 4] = [0, 64, 128, 192].map(|at| {
         let part: &[u8; 64] = lut[at..at + 64].try_into().unwrap();
-        // SAFETY: fältet är 64 byte.
+        // SAFETY: the array is 64 bytes.
         unsafe { vld1q_u8_x4(part.as_ptr()) }
     });
     let part_size = vdupq_n_u8(64);
@@ -102,8 +102,8 @@ pub fn add_noise_bytes(dst: &mut [u8], src: &[u8], index: &[u8], noise: &[i16], 
     let mut done = 0;
     let rows = dst.chunks_exact_mut(16).zip(src.chunks_exact(16)).zip(index.chunks_exact(16)).zip(noise.chunks_exact(16));
     for (((dst, src), index), noise) in rows {
-        // Ett värde utanför delen lämnar det som redan står: noll efter
-        // det första uppslaget, och sedan svaret från delen som stämde.
+        // A value outside the part leaves what is already there: zero after
+        // the first lookup, and then the answer from the part that matched.
         let mut at = load_u8(index);
         let mut scale = vqtbl4q_u8(parts[0], at);
         for part in &parts[1..] {
@@ -124,8 +124,8 @@ pub fn add_noise_bytes(dst: &mut [u8], src: &[u8], index: &[u8], noise: &[i16], 
     done
 }
 
-/// `add_noise` i förlagan för bildpunkter om 16 bitar. `scale` får inte
-/// vara negativ: annars mättar sqrdmulh där förlagan slår runt.
+/// `add_noise` in the reference for 16-bit pixels. `scale` must not
+/// be negative: otherwise sqrdmulh saturates where the reference wraps.
 #[target_feature(enable = "neon")]
 pub fn add_noise_words(dst: &mut [u16], src: &[u16], scale: &[i16], noise: &[i16], min: i16, max: i16) -> usize {
     let (min, max) = (vdupq_n_s16(min), vdupq_n_s16(max));
@@ -139,7 +139,7 @@ pub fn add_noise_words(dst: &mut [u16], src: &[u16], scale: &[i16], noise: &[i16
     done
 }
 
-/// Överlappet mellan två rader: `blend` i förlagan för varje punkt.
+/// The overlap between two rows: `blend` in the reference for every pixel.
 #[target_feature(enable = "neon")]
 pub fn blend_rows(noise: &mut [i16], old: &[i16], weights: (i32, i32), limits: (i32, i32)) -> usize {
     let (old_weight, new_weight) = (weights.0 as i16, weights.1 as i16);
@@ -149,7 +149,7 @@ pub fn blend_rows(noise: &mut [i16], old: &[i16], weights: (i32, i32), limits: (
         let (o, n) = (load_s16(old), load_s16(new));
         let low = vmlal_n_s16(vmull_n_s16(vget_low_s16(o), old_weight), vget_low_s16(n), new_weight);
         let high = vmlal_high_n_s16(vmull_high_n_s16(o, old_weight), n, new_weight);
-        // Det som mättas här ligger utanför gränserna och klipps ändå.
+        // What saturates here is outside the limits and gets clipped anyway.
         let mixed = vqrshrn_high_n_s32::<5>(vqrshrn_n_s32::<5>(low), high);
         store_s16(new, vminq_s16(vmaxq_s16(mixed, min), max));
         done += 8;
@@ -157,13 +157,13 @@ pub fn blend_rows(noise: &mut [i16], old: &[i16], weights: (i32, i32), limits: (
     done
 }
 
-/// averageLuma för bildpunkter om åtta bitar: medelvärdet av två och två.
+/// averageLuma for eight-bit pixels: the mean of each pair.
 #[target_feature(enable = "neon")]
 pub fn average_bytes(average: &mut [u8], luma: &[u8]) -> usize {
     let mut done = 0;
     for (average, luma) in average.chunks_exact_mut(16).zip(luma.chunks_exact(32)) {
         let luma: &[u8; 32] = luma.try_into().unwrap();
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         let pairs = unsafe { vld2q_u8(luma.as_ptr()) };
         store_u8(average, vrhaddq_u8(pairs.0, pairs.1));
         done += 16;
@@ -171,13 +171,13 @@ pub fn average_bytes(average: &mut [u8], luma: &[u8]) -> usize {
     done
 }
 
-/// averageLuma för bildpunkter om 16 bitar.
+/// averageLuma for 16-bit pixels.
 #[target_feature(enable = "neon")]
 pub fn average_words(average: &mut [u16], luma: &[u16]) -> usize {
     let mut done = 0;
     for (average, luma) in average.chunks_exact_mut(8).zip(luma.chunks_exact(16)) {
         let luma: &[u16; 16] = luma.try_into().unwrap();
-        // SAFETY: fältet är 32 byte.
+        // SAFETY: the array is 32 bytes.
         let pairs = unsafe { vld2q_u16(luma.as_ptr()) };
         store_u16(average, vrhaddq_u16(pairs.0, pairs.1));
         done += 8;

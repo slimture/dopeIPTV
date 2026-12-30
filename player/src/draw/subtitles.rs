@@ -1,4 +1,4 @@
-//! Ritar undertexter i skärmens upplösning, för att läggas ovanpå bilden.
+//! Draws subtitles in the resolution of the screen, to be laid over the picture.
 use super::canvas::{Canvas, Rect};
 use super::bidi;
 use super::font::{Face, Fonts};
@@ -6,33 +6,33 @@ use super::fonts::{Cluster, Part, Piece};
 use super::script::Flow;
 use crate::text::{Align, Bitmap, Content, Cue, Height, Line, Rgba, Style, Text, Writing};
 
-/// Bokstävernas storlek och radens höjd, när texten inte säger något. Delar av
-/// bildens höjd, och av bokstävernas storlek.
+/// The size of the letters and the height of the line, when the text says nothing. Fractions of
+/// the height of the picture, and of the size of the letters.
 const SIZE: f32 = 0.048;
 const ROW: f32 = 1.25;
-/// ASS räknar storleken från högsta till lägsta punkt.
+/// ASS counts the size from the highest to the lowest point.
 const FROM_ASS: f32 = 0.86;
-/// Var i raden bokstäverna står.
+/// Where in the line the letters stand.
 const BASE: f32 = 0.775;
 const OUTLINE: f32 = 0.065;
-/// Närmast kanten, i delar av bilden.
+/// Closest to the edge, in fractions of the picture.
 const SIDE: f32 = 0.03;
 const BOTTOM: f32 = 0.045;
-/// Högre än så får en text inte bli. Då krymps den.
+/// A text may not be taller than this. Then it is shrunk.
 const TALLEST: f32 = 0.94;
-/// Så många rader text-tv är en hel sida, och inte en undertext.
+/// This many lines of teletext are a full page, and not a subtitle.
 const WHOLE_PAGE: usize = 8;
 const MAX_LETTERS: usize = 5000;
 
 pub struct Subtitles {
     pub canvas: Canvas,
-    /// Gör texten större eller mindre än vanligt. Gäller inte bilder.
+    /// Makes the text larger or smaller than usual. Does not apply to pictures.
     pub scale: f32,
-    /// Formerna i det som ritas just nu.
+    /// The glyphs in what is being drawn right now.
     pieces: Vec<Piece>,
 }
 
-/// Ett eller flera tecken som ritas ihop, som en bokstav med sina märken.
+/// One or more characters that are drawn together, like a letter with its marks.
 #[derive(Clone, Copy)]
 struct Letter<'a> {
     first: char,
@@ -40,12 +40,12 @@ struct Letter<'a> {
     size: f32,
     advance: f32,
     style: &'a Style,
-    /// Början och slut i listan med former.
+    /// Start and end in the list of glyphs.
     pieces: (usize, usize),
     level: u8,
 }
 
-/// En rad som får plats på bredden.
+/// A line that fits the width.
 struct Row<'a> {
     letters: Vec<Letter<'a>>,
     width: f32,
@@ -56,7 +56,7 @@ impl<'a> Row<'a> {
     fn new(letters: &[Letter<'a>], size: f32) -> Self {
         let end = letters.iter().rposition(|l| l.first != ' ').map_or(0, |n| n + 1);
         let start = letters.iter().position(|l| l.first != ' ').unwrap_or(0).min(end);
-        // Här, när det är klart vad som står på raden, får allt sin plats från vänster.
+        // Here, once it is clear what is on the line, everything gets its position from the left.
         let levels: Vec<u8> = letters[start..end].iter().map(|l| l.level).collect();
         let letters: Vec<Letter> = bidi::order(&levels).into_iter().map(|n| letters[start + n]).collect();
         let width = letters.iter().map(|l| l.advance).sum();
@@ -86,15 +86,15 @@ impl Subtitles {
         Self { canvas: Canvas::new(fonts), scale: 1.0, pieces: Vec::new() }
     }
 
-    /// Ritar det som syns, på en genomskinlig yta lika stor som bilden är på
-    /// skärmen. `Canvas::painted` säger sedan var något finns.
+    /// Draws what is visible, on a transparent surface as large as the picture is on
+    /// the screen. `Canvas::painted` then says where there is something.
     pub fn draw(&mut self, cues: &[&Cue], width: usize, height: usize) {
         self.canvas.clear(width, height);
         self.pieces.clear();
         if width == 0 || height == 0 {
             return;
         }
-        // Texter på samma plats ska inte ligga på varandra, om inte lagren skiljer.
+        // Texts in the same place should not cover each other, unless the layers differ.
         let mut taken: Vec<(i32, Rect)> = Vec::new();
         for cue in cues {
             match &cue.content {
@@ -122,7 +122,7 @@ impl Subtitles {
         self.canvas.width as f32
     }
 
-    /// Bokstäverna i läsordning. Med `order` står de redan så som de ska synas.
+    /// The letters in reading order. With `order` they are already as they should appear.
     fn letters<'a>(&mut self, line: &'a Line, scale: f32, order: Option<Flow>) -> Vec<Letter<'a>> {
         let high = self.high();
         let (mut text, mut parts, mut styles) = (Vec::new(), Vec::new(), Vec::new());
@@ -158,7 +158,7 @@ impl Subtitles {
         let mut rows = self.rows(text, 1.0, most);
         let tall = |rows: &[Row]| rows.iter().map(Row::height).sum::<f32>();
         if tall(&rows) > high * TALLEST {
-            // Mindre bokstäver ger också färre rader, därför roten ur.
+            // Smaller letters also give fewer lines, hence the square root.
             let shrink = (high * TALLEST / tall(&rows)).sqrt();
             rows = self.rows(text, shrink, most);
             if tall(&rows) > high * TALLEST {
@@ -191,7 +191,7 @@ impl Subtitles {
         self.block(&rows, x, y, w, part(place.justify));
     }
 
-    /// Raderna under varandra, i en ruta med bredden `w`.
+    /// The lines below each other, in a box of width `w`.
     fn block(&mut self, rows: &[Row], x: f32, y: f32, w: f32, justify: f32) {
         let mut y = y;
         let places: Vec<(f32, f32)> = rows
@@ -202,7 +202,7 @@ impl Subtitles {
                 place
             })
             .collect();
-        // Allt bakom först, så att en rad inte täcker bokstäverna i en annan.
+        // Everything behind first, so that one line does not cover the letters of another.
         for step in 0..3 {
             for (row, &(x, y)) in rows.iter().zip(&places) {
                 self.row(row, x, y, step);
@@ -210,7 +210,7 @@ impl Subtitles {
         }
     }
 
-    /// Bakgrund, kontur eller bokstäver.
+    /// Background, outline or letters.
     fn row(&mut self, row: &Row, x: f32, y: f32, step: u32) {
         let base = (y + row.height() * BASE).round();
         let count = row.letters.len();
@@ -256,7 +256,7 @@ impl Subtitles {
         }
     }
 
-    /// Stående rader med upprätta tecken, som i japanska.
+    /// Vertical lines with upright characters, as in Japanese.
     fn standing(&mut self, text: &Text) {
         let (wide, high, place) = (self.wide(), self.high(), &text.place);
         let mut columns: Vec<Vec<Letter>> = Vec::new();
@@ -271,7 +271,7 @@ impl Subtitles {
         let w = column * columns.len() as f32;
         let h = step * columns.iter().map(Vec::len).max().unwrap_or(0) as f32;
         let left = place.writing == Writing::VerticalLeft;
-        // Platsen räknas längs raden, och raderna från den sida där de börjar.
+        // The position is counted along the line, and the lines from the side where they start.
         let x = match place.y {
             Some(Height::Part(x)) if x.is_finite() => x * wide - part(place.vertical) * w,
             Some(Height::Row(n)) => {
@@ -297,7 +297,7 @@ impl Subtitles {
         }
     }
 
-    /// Text-tv: 25 rader och 40 kolumner i mitten av bilden.
+    /// Teletext: 25 rows and 40 columns in the middle of the picture.
     fn teletext(&mut self, lines: &[Line]) {
         let (wide, high) = (self.wide(), self.high());
         let area = (high * 4.0 / 3.0).min(wide) * 0.94;
@@ -305,8 +305,8 @@ impl Subtitles {
         if lines.len() > WHOLE_PAGE {
             return self.page(lines, area);
         }
-        // Undertexter får vanliga bokstäver i vanlig storlek, men raderna ligger
-        // kvar uppe eller nere, och mot samma sida.
+        // Subtitles get ordinary letters in ordinary size, but the lines stay
+        // at the top or bottom, and toward the same side.
         let mut rest = lines;
         while !rest.is_empty() {
             let row = |l: &Line| l.cell.map_or(0, |c| c.0);
@@ -325,7 +325,7 @@ impl Subtitles {
             };
             let (start, end) = spans.iter().fold((40.0f32, 0.0f32), |(a, b), s| (a.min(s.0), b.max(s.1)));
             let middle = (start + end) / 2.0;
-            // En ensam rad ligger mitt i om den är nästan i mitten.
+            // A single line is centered if it is almost in the center.
             let justify = match () {
                 () if group.len() == 1 && (middle - 20.0).abs() <= 2.0 => 0.5,
                 () if group.len() == 1 && middle > 20.0 => 1.0,
@@ -334,13 +334,13 @@ impl Subtitles {
                 () => 0.0,
             };
             let size = SIZE * self.scale * high;
-            // Text-tv sänds ruta för ruta från vänster, även på hebreiska.
+            // Teletext is sent cell by cell from the left, even in Hebrew.
             let rows: Vec<Row> = group.iter().map(|l| Row::new(&self.letters(l, 1.0, Some(Flow::Right)), size)).collect();
             let w = rows.iter().map(|r| r.width).fold(0.0, f32::max);
             let h: f32 = rows.iter().map(Row::height).sum();
             let place = if justify == 0.5 && (middle - 20.0).abs() <= 2.0 { 20.0 } else { start + (end - start) * justify };
             let x = (area.x + place / 40.0 * area.w - justify * w).clamp(0.0, (wide - w).max(0.0)).round();
-            // En hög rad fyller två, och den nedersta raden är nummer 23 eller 24.
+            // A double-height row fills two, and the bottom row is number 23 or 24.
             let (first, last) = (row(&group[0]), &group[near - 1]);
             let tall = last.spans.iter().any(|s| s.style.double_height);
             let bottom = f32::from(row(last)) + if tall { 2.0 } else { 1.0 };
@@ -353,7 +353,7 @@ impl Subtitles {
         }
     }
 
-    /// En hel sida, med varje tecken i sin ruta.
+    /// A full page, with each character in its cell.
     fn page(&mut self, lines: &[Line], area: Rect) {
         let (cw, ch) = (area.w / 40.0, area.h / 25.0);
         for line in lines {
@@ -366,7 +366,7 @@ impl Subtitles {
                 let (top, bottom) = ((area.y + f32::from(row) * ch).round(), (area.y + (f32::from(row) + down) * ch).round());
                 let size = ch * 0.8 * if down > 1.0 { 1.4 } else { 1.0 };
                 for c in span.text.chars().filter(|c| !c.is_control()) {
-                    // Ett löst märke läggs på tecknet före.
+                    // A loose mark is put on the character before.
                     let mark = matches!(c, '\u{300}'..='\u{36f}');
                     if mark {
                         column -= across;
@@ -393,7 +393,7 @@ impl Subtitles {
         }
     }
 
-    /// Sex små rutor, två på bredden och tre på höjden.
+    /// Six small squares, two across and three down.
     fn blocks(&mut self, bits: u8, cell: Rect, color: Rgba) {
         for n in (0..6).filter(|n| bits >> n & 1 != 0) {
             let (x, y) = ((n & 1) as f32, (n >> 1) as f32);
@@ -407,8 +407,8 @@ impl Subtitles {
     fn bitmap(&mut self, bitmap: &Bitmap) {
         let (cw, ch) = (bitmap.canvas.0.max(1) as f32, bitmap.canvas.1.max(1) as f32);
         let (wide, high) = (self.wide(), self.high());
-        // En DVD och vanlig tv har avlånga punkter och fyller alltid bilden. I HD
-        // är de kvadratiska: har filmen skurits ligger ytan utanför bilden.
+        // A DVD and ordinary TV have non-square pixels and always fill the picture. In HD
+        // they are square: if the film has been cropped, the surface extends outside the picture.
         let across = wide / cw;
         let down = if cw < 1280.0 { high / ch } else { across };
         let above = (high - ch * down) / 2.0;
@@ -426,11 +426,11 @@ impl Subtitles {
     }
 }
 
-/// Vilka av de sex rutorna som är fyllda, för Unicodes blocktecken.
+/// Which of the six squares are filled, for Unicode's block characters.
 fn blocks(c: char) -> Option<u8> {
     Some(match c {
         '\u{1fb00}'..='\u{1fb3b}' => {
-            // De som redan fanns i Unicode är överhoppade: 21, 42 och 63.
+            // Those that already existed in Unicode are skipped: 21, 42 and 63.
             let n = (c as u32 - 0x1fb00) as u8 + 1;
             n + u8::from(n >= 21) + u8::from(n >= 41)
         }
@@ -441,7 +441,7 @@ fn blocks(c: char) -> Option<u8> {
     })
 }
 
-/// Delar upp en rad som är för lång i så få och så jämna rader som möjligt.
+/// Splits a line that is too long into as few and as even lines as possible.
 fn wrap<'a>(letters: &[Letter<'a>], most: f32, size: f32) -> Vec<Row<'a>> {
     let width: f32 = letters.iter().map(|l| l.advance).sum();
     if width <= most {
@@ -459,9 +459,9 @@ fn wrap<'a>(letters: &[Letter<'a>], most: f32, size: f32) -> Vec<Row<'a>> {
     starts.zip(ends).map(|(a, b)| Row::new(&letters[a..b], size)).collect()
 }
 
-/// Var nya rader börjar, om ingen får bli bredare än `most`.
+/// Where new lines start, if none may be wider than `most`.
 fn cut(letters: &[Letter], most: f32) -> Vec<usize> {
-    // Kinesiska och japanska skrivs utan mellanrum och får delas var som helst.
+    // Chinese and Japanese are written without spaces and may be split anywhere.
     let dense = |c: char| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}');
     let closing = |c: char| "、。，．！？）」』】〕ー".contains(c);
     let (mut cuts, mut start, mut used, mut chance, mut weak) = (Vec::new(), 0, 0.0, None, None);
@@ -476,7 +476,7 @@ fn cut(letters: &[Letter], most: f32) -> Vec<usize> {
             }
         }
         if used + l.advance > most && l.first != ' ' && n > start {
-            // Ett ord som är bredare än bilden delas mitt i.
+            // A word that is wider than the picture is split in the middle.
             let fits = |at: &usize| *at > start;
             let at = chance.take().filter(fits).or(weak.take().filter(fits)).unwrap_or(n);
             cuts.push(at);
@@ -488,22 +488,22 @@ fn cut(letters: &[Letter], most: f32) -> Vec<usize> {
     cuts
 }
 
-/// Var det går att dela i skrifter utan mellanrum mellan orden. Ordens gränser
-/// kräver en ordlista, så det här är bara gränser mellan stavelser.
+/// Where it is possible to split in scripts without spaces between the words. Word boundaries
+/// require a dictionary, so these are only boundaries between syllables.
 fn syllable(before: char, c: char) -> bool {
     match (before, c) {
-        // Thai och laotiska: före en vokal som står först, eller efter en som står sist.
+        // Thai and Lao: before a vowel that comes first, or after one that comes last.
         ('\u{e01}'..='\u{eff}', '\u{e40}'..='\u{e44}' | '\u{ec0}'..='\u{ec4}') => true,
         ('\u{e30}' | '\u{e33}' | '\u{e46}' | '\u{eb0}' | '\u{eb3}' | '\u{ec6}', '\u{e01}'..='\u{e2e}' | '\u{e81}'..='\u{eae}') => true,
-        // Tibetanskans punkt, och före en konsonant i burmesiska och khmer.
+        // The Tibetan dot, and before a consonant in Burmese and Khmer.
         ('\u{f0b}', _) => true,
         ('\u{1000}'..='\u{109f}', '\u{1000}'..='\u{102a}') | ('\u{1780}'..='\u{17d3}', '\u{1780}'..='\u{17b3}') => true,
         _ => false,
     }
 }
 
-/// Hur mycket varje gammal punkt syns i en ny, i en riktning. Räcker över flera
-/// punkter vid förminskning, så att smala streck inte försvinner.
+/// How much each old pixel shows in a new one, in one direction. Spans several
+/// pixels when shrinking, so that thin strokes do not disappear.
 fn weights(old: usize, new: usize) -> Vec<(usize, Vec<f32>)> {
     let step = old as f32 / new as f32;
     let reach = step.max(1.0);
@@ -520,7 +520,7 @@ fn weights(old: usize, new: usize) -> Vec<(usize, Vec<f32>)> {
         .collect()
 }
 
-/// Förmultiplicerade färger i en ny storlek.
+/// Premultiplied colors in a new size.
 fn resize(pixels: &[u8], palette: &[Rgba], width: usize, w: usize, h: usize) -> Vec<u8> {
     let colors: Vec<[f32; 4]> = (0..256)
         .map(|n| {

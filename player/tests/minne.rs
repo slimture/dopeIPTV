@@ -1,5 +1,5 @@
-//! Minnet: avkodarna håller sin gräns, tittaren får veta när bilden inte ryms, och
-//! inget ligger kvar efter en kanal. Allt som begärs räknas här, byte för byte.
+//! Memory: the decoders keep their limit, the viewer is told when the picture does not fit, and nothing
+//! is left behind after a channel. Everything requested is counted here, byte by byte.
 use dopeplayer::audio::silent::Silent;
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto};
 use dopeplayer::net::Cause;
@@ -27,30 +27,30 @@ fn add(size: usize) {
     MOST.fetch_max(NOW.fetch_add(size, Relaxed) + size, Relaxed);
 }
 
-// SAFETY: allt går vidare till systemets, och bara räknas.
+// SAFETY: everything is passed on to the system's allocator, and is only counted.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         add(layout.size());
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         add(layout.size());
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, data: *mut u8, layout: Layout) {
         NOW.fetch_sub(layout.size(), Relaxed);
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { System.dealloc(data, layout) }
     }
 
     unsafe fn realloc(&self, data: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         add(size);
         NOW.fetch_sub(layout.size(), Relaxed);
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { System.realloc(data, layout, size) }
     }
 }
@@ -58,13 +58,13 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
-/// Ett prov åt gången, för räknaren är gemensam.
+/// One test at a time, because the counter is shared.
 fn alone() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Så många byte togs som mest medan `run` kördes, utöver det som fanns.
+/// The most bytes taken at once while `run` ran, beyond what was there already.
 fn most<T>(run: impl FnOnce() -> T) -> (T, usize) {
     let before = NOW.load(Relaxed);
     MOST.store(before, Relaxed);
@@ -117,7 +117,7 @@ struct Played {
     most: usize,
 }
 
-/// Avkodar allt. Den som tittar håller `held` bilder, som spelarens kö.
+/// Decodes everything. The viewer holds `held` pictures, like the player's queue.
 fn decode(stream: &Stream, limit: usize, threads: usize, held: usize, check: bool) -> Played {
     let ((sums, refused), most) = most(|| {
         let mut decoder = Decoder::with_threads(stream.codec, &stream.private, threads).unwrap();
@@ -145,7 +145,7 @@ fn decode(stream: &Stream, limit: usize, threads: usize, held: usize, check: boo
     Played { sums, refused, most }
 }
 
-/// Alla format som har en gräns, med mycket att hålla reda på. `deep`: bara de i 10 bitar.
+/// All formats that have a limit, with much to keep track of. `deep`: only those in 10 bits.
 fn formats(size: &'static str, frames: u32, deep: bool) -> impl Iterator<Item = (&'static str, Stream)> {
     const X264: &[&str] = &["-c:v", "libx264", "-preset", "veryfast", "-refs", "5", "-bf", "3", "-pix_fmt"];
     const X265: &[&str] = &["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none:pools=4:frame-threads=1:keyint=30:bframes=3:ref=5", "-pix_fmt"];
@@ -161,15 +161,15 @@ fn formats(size: &'static str, frames: u32, deep: bool) -> impl Iterator<Item = 
     })
 }
 
-/// En gräns som kräver att bilderna väntar in varandra ändrar inget i dem, och med
-/// gränsen hålls minnet. En för låg gräns ger inga bilder men heller inget annat.
+/// A limit that makes the pictures wait for each other changes nothing in them, and with the limit the
+/// memory is kept. Too low a limit gives no pictures but nothing else either.
 #[test]
 fn granserna_haller_i_alla_format() {
     let _alone = alone();
     for (name, stream) in formats("1280x720", 40, false) {
         let free = decode(&stream, usize::MAX, 16, 2, true);
         assert_eq!((free.sums.len(), free.refused), (40, 0), "{name}");
-        // En bild i 8 bitar är 1,4 MB, och med djupare bitar det dubbla.
+        // A picture in 8 bits is 1.4 MB, and with deeper bits twice that.
         let limit = if name.ends_with("10") { 42 * MB } else { 28 * MB };
         for threads in [1, 2, 16] {
             let tight = decode(&stream, limit, threads, 2, true);
@@ -183,8 +183,8 @@ fn granserna_haller_i_alla_format() {
     }
 }
 
-/// Allt matas in innan någon bild hämtas. Färdiga bilder tar minnet, så resten får vänta
-/// tills de är hämtade i stället för att nekas.
+/// Everything is fed in before any picture is fetched. Finished pictures take the memory, so the rest
+/// has to wait until they are fetched instead of being refused.
 #[test]
 fn det_som_inte_ryms_vantar_pa_att_bilderna_hamtas() {
     let _alone = alone();
@@ -216,8 +216,8 @@ fn det_som_inte_ryms_vantar_pa_att_bilderna_hamtas() {
     }
 }
 
-/// En bild som visas en gång till kostar några få byte i strömmen, men med filmkorn en hel
-/// bild i minnet. De görs några i taget, hur många som än begärs innan någon hämtar.
+/// A picture that is shown once more costs a few bytes in the stream, but with film grain a whole
+/// picture in memory. They are made a few at a time, however many are requested before anyone fetches.
 #[test]
 fn samma_bild_med_korn_om_och_om_igen_haller_gransen() {
     let _alone = alone();
@@ -241,7 +241,7 @@ fn samma_bild_med_korn_om_och_om_igen_haller_gransen() {
     assert!(shown > 0 && most < limit + 12 * MB, "{shown} bilder, {:.1} MB", mb(most));
 }
 
-/// Den som matar utan att släppa bilderna får nej i stället för att minnet växer.
+/// Whoever feeds without releasing the pictures gets a no instead of the memory growing.
 #[test]
 fn den_som_haller_alla_bilder_far_nej() {
     let _alone = alone();
@@ -256,8 +256,8 @@ fn den_som_haller_alla_bilder_far_nej() {
     }
 }
 
-/// Med de vanliga gränserna: 8K i 10 bitar går på en dator, och 4K i 10 bitar på en
-/// telefon, med spelarens kö och så många trådar som mest.
+/// With the ordinary limits: 8K in 10 bits works on a computer, and 4K in 10 bits on a phone, with the
+/// player's queue and the maximum number of threads.
 #[test]
 fn det_vanliga_far_plats() {
     let _alone = alone();
@@ -275,8 +275,8 @@ fn det_vanliga_far_plats() {
     assert_eq!(budget::USUAL, 3 << 30);
 }
 
-/// Så mycket det värsta som får avkodas tar, utan gräns och med. Körs för hand: det tar
-/// många GB, också hos kodarna.
+/// How much the worst that may be decoded takes, without a limit and with one. Run by hand: it takes
+/// many GB, also in the encoders.
 #[test]
 #[ignore]
 fn det_varsta() {
@@ -306,7 +306,7 @@ struct Watched {
     position: f64,
 }
 
-/// Spelar i verklig tid tills det är slut.
+/// Plays in real time until it ends.
 fn watch(file: Vec<u8>, limit: usize) -> Watched {
     let player = Player::new(Box::new(|| Box::new(Silent::new(1.0))));
     player.limit_memory(Some(limit));
@@ -343,7 +343,7 @@ fn tittaren_far_veta_och_ljudet_gar_vidare() {
             let file = ffmpeg(&args, &[]);
             let seen = watch(file.clone(), MB);
             println!("{name}, ljud {sound}: {:?}, {} bilder, till {:.1} s", seen.error, seen.shown, seen.position);
-            assert_eq!(seen.error, Some(format!("bilden går inte att visa: {name} i den här storleken kräver mer minne än spelaren får ta")));
+            assert_eq!(seen.error, Some(format!("the picture can't be shown: {name} in this size needs more memory than the player may take")));
             assert_eq!((seen.cause, seen.shown, seen.failed), (Some(Cause::Format), 0, !sound), "{name}");
             assert!(!sound || seen.position > 3.5, "{name}: ljudet slutade vid {:.1} s", seen.position);
             if sound {

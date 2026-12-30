@@ -1,6 +1,6 @@
-//! Kort på låtsas, för de system där kortet avkodar till numrerade ytor: Direct3D 11
-//! (`dxva.rs`) och VA-API (`va.rs`). Bilderna byggs av det som systemet skulle få och
-//! avkodas av vår programvara. Varje prov körs för båda.
+//! Fake GPUs, for the systems where the GPU decodes to numbered surfaces: Direct3D 11
+//! (`dxva.rs`) and VA-API (`va.rs`). The pictures are built from what the system would get and
+//! decoded by our software. Every test runs for both.
 use super::dxgl::{self, FakeSheets};
 use super::strom::{Decoded, Soft};
 use crate::common::{Seen, play, same};
@@ -21,7 +21,7 @@ use std::time::Duration;
 
 pub type Res<T> = Result<T, String>;
 
-/// Vad som går fel, och vid vilken gång i ordningen.
+/// What goes wrong, and at which time in the order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fail {
     Open,
@@ -29,31 +29,31 @@ pub enum Fail {
     Copy,
     Read,
     Hang,
-    /// Ytan går inte att lämna ut.
+    /// The surface cannot be exported.
     Export,
-    /// Kortet har inte plats för en bild till OpenGL.
+    /// The GPU has no room for a picture for OpenGL.
     Room,
-    /// Kortet delar inte upp bilden.
+    /// The GPU does not split the picture.
     Split,
-    /// Kortet försvinner medan bilden delas upp.
+    /// The GPU disappears while the picture is being split.
     Ready,
-    /// Bilden går inte att hämta till datorns minne.
+    /// The picture cannot be fetched to main memory.
     Load,
-    /// Kortet blir aldrig klart med uppdelningen.
+    /// The GPU never finishes the split.
     Never,
 }
 
-/// Hur ett låtsaskort är.
+/// What a fake GPU is like.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Setup {
-    /// Extra byte efter var rad.
+    /// Extra bytes after each row.
     pub gap: usize,
-    /// Så många gånger är bilden inte klar när någon frågar.
+    /// This many times the picture is not ready when someone asks.
     pub late: usize,
     pub fail: Option<(Fail, usize)>,
-    /// Så många ytor klarar drivrutinen, eller hur många som helst.
+    /// The driver can handle this many surfaces, or any number.
     pub limit: Option<u32>,
-    /// Ytorna lämnas ut som de är (bara VA-API).
+    /// The surfaces are exported as they are (VA-API only).
     #[cfg(target_os = "linux")]
     pub prime: Option<super::prime::Way>,
 }
@@ -62,7 +62,7 @@ pub fn setups() -> Vec<Setup> {
     vec![Setup::default(), Setup { gap: 112, late: 2, ..Setup::default() }]
 }
 
-/// Bilden som just nu lämnas till kortet, så som strömmen beskriver den.
+/// The picture being handed to the GPU right now, as the stream describes it.
 enum Truth {
     H264(Box<h264::Picture>),
     Hevc(Box<hevc::Picture>),
@@ -73,16 +73,16 @@ enum Truth {
 #[derive(Default)]
 pub struct World {
     setup: Setup,
-    /// Bilderna i den ordning de kommer: två när de är fält.
+    /// The pictures in the order they arrive: two when they are fields.
     truth: Mutex<Vec<Truth>>,
     pub wrong: Mutex<Vec<String>>,
     pub decoded: AtomicUsize,
     alive: AtomicUsize,
     copies: AtomicUsize,
     reads: AtomicUsize,
-    /// Försök att lämna ut en yta.
+    /// Attempts to export a surface.
     pub exports: AtomicUsize,
-    /// Bilder som OpenGL kan få: de som lever, och hur många gånger det är försökt.
+    /// Pictures that OpenGL can get: those alive, and how many times it has been tried.
     pub sheets: AtomicUsize,
     rooms: AtomicUsize,
     pub splits: AtomicUsize,
@@ -95,7 +95,7 @@ impl World {
         if self.setup.fail == Some((how, at)) { Err(Fault::Gone(format!("låtsasfel: {how:?}"))) } else { Ok(()) }
     }
 
-    /// Någon frågar om bilden till OpenGL är klar.
+    /// Someone asks whether the picture for OpenGL is ready.
     pub fn ready(&self) -> Result<(), Fault> {
         self.fails(Fail::Ready, self.asked.fetch_add(1, Ordering::Relaxed))
     }
@@ -114,7 +114,7 @@ impl World {
     }
 }
 
-/// Lägger undan det som strömmen säger innan kortet får bilden.
+/// Puts aside what the stream says before the GPU gets the picture.
 struct Watch<L: Language>(Card<Fake<L>>, Arc<World>);
 
 impl<L: Language> Watch<L> {
@@ -165,11 +165,11 @@ impl<L: Language> Engine for Watch<L> {
     }
 }
 
-/// Ett systems sätt att beskriva en bild, läst från andra hållet.
+/// A system's way of describing a picture, read from the other side.
 pub trait Language: Words + Send + Sync + Sized + 'static {
-    /// Namnet på den första ytan. De andra följer efter.
+    /// The name of the first surface. The others follow after it.
     const FIRST: u32;
-    /// Ytorna går att lämna ut till den som ritar.
+    /// The surfaces can be exported to whoever draws.
     const LENDS: bool = false;
     fn h264(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &h264::Picture) -> Res<()>;
     fn hevc(state: &mut State, needs: &Needs, surface: usize, buffers: &Buffers, truth: &hevc::Picture) -> Res<()>;
@@ -220,9 +220,9 @@ impl<L: Language> System for Fake<L> {
     }
 }
 
-/// Det som ligger på en yta.
+/// What is on a surface.
 pub struct Surface {
-    /// Ett nytt nummer för varje bild, och strömmens eget.
+    /// A new number for each picture, and the stream's own.
     pub id: u32,
     pub name: u32,
     picture: Option<Arc<Decoded>>,
@@ -232,7 +232,7 @@ pub struct State {
     first: u32,
     pub soft: Soft,
     pub surfaces: Vec<Option<Surface>>,
-    /// Ytan som har fått ett fält och väntar på det andra.
+    /// The surface that has got one field and is waiting for the other.
     pub half: Option<usize>,
     number: u32,
 }
@@ -242,7 +242,7 @@ pub struct FakeSession<L> {
     world: Arc<World>,
     needs: Needs,
     state: Mutex<State>,
-    /// Bilden, hur många gånger till den inte är klar, och ytan med bildens nummer.
+    /// The picture, how many more times it is not ready, and the surface with the picture's number.
     stages: [Mutex<Option<(Arc<Decoded>, usize, (usize, u32))>>; STAGES],
     #[cfg(target_os = "linux")]
     yard: Option<Arc<super::prime::Yard>>,
@@ -305,7 +305,7 @@ impl<L: Language> Session for FakeSession<L> {
             return Ok(false);
         }
         let mut place = self.stages[stage].lock().unwrap();
-        let (picture, late, (surface, id)) = place.as_mut().ok_or_else(|| self.world.complain("ingen bild att läsa".into()))?;
+        let (picture, late, (surface, id)) = place.as_mut().ok_or_else(|| self.world.complain("no picture to read".into()))?;
         if *late > 0 {
             *late -= 1;
             return Ok(false);
@@ -325,7 +325,7 @@ impl<L: Language> Session for FakeSession<L> {
 
     #[cfg(target_os = "linux")]
     fn hinder(&self, visible: Visible) -> Option<&'static str> {
-        self.yard.as_ref().map_or(Some("det är valt så"), |yard| yard.hinder(visible))
+        self.yard.as_ref().map_or(Some("it is set that way"), |yard| yard.hinder(visible))
     }
 
     #[cfg(target_os = "linux")]
@@ -334,7 +334,7 @@ impl<L: Language> Session for FakeSession<L> {
             return Ok(Lend::Later);
         }
         let mut place = self.stages[stage].lock().unwrap();
-        let (picture, late, (surface, _)) = place.as_mut().ok_or_else(|| self.world.complain("ingen bild att lämna ut".into()))?;
+        let (picture, late, (surface, _)) = place.as_mut().ok_or_else(|| self.world.complain("no picture to hand out".into()))?;
         if *late > 0 {
             *late -= 1;
             return Ok(Lend::Later);
@@ -364,19 +364,19 @@ impl<L: Language> FakeSession<L> {
         let pitch = self.needs.room().0 as usize * size + self.world.setup.gap;
         let spread = |rows: &[u8]| rows.chunks(row).flat_map(|r| r.iter().copied().chain(std::iter::repeat_n(0xa5, pitch - row))).collect::<Vec<u8>>();
         let (luma, chroma) = (spread(&picture.luma), spread(&picture.chroma));
-        // Efter sista raden finns inget att läsa.
+        // There is nothing to read after the last row.
         take(Mapped { luma: &luma[..luma.len() - (pitch - row)], chroma: &chroma[..chroma.len() - (pitch - row)], pitch });
 
         Ok(())
     }
 }
 
-/// Så många bitar från en plats, som ett tal.
+/// This many bits from a position, as a number.
 pub fn bits(value: u32, at: u32, count: u32) -> u32 {
     value >> at & ((1 << count) - 1)
 }
 
-/// Bitarna i ordning, och inget efter dem.
+/// The bits in order, and nothing after them.
 pub fn told(value: u32, list: &[bool]) -> bool {
     list.iter().enumerate().all(|(at, &on)| (value >> at & 1 != 0) == on) && value >> list.len() == 0
 }
@@ -398,7 +398,7 @@ impl State {
         }
     }
 
-    /// Den nya bilden på ytan, som tar bort det som låg där.
+    /// The new picture on the surface, which removes what was there.
     pub fn place(&mut self, surface: usize, name: u32) -> u32 {
         self.surfaces[surface] = Some(Surface { id: self.number, name, picture: None });
         self.number
@@ -412,12 +412,12 @@ impl State {
         self.surfaces[surface].as_mut().unwrap().picture = Some(Arc::new(picture));
     }
 
-    /// Bilden på en yta som kortet får namnet på.
+    /// The picture on a surface whose name the GPU is given.
     pub fn there(&self, name: u32) -> Res<&Surface> {
         name.checked_sub(self.first).and_then(|slot| self.surfaces.get(slot as usize)).and_then(Option::as_ref).ok_or(format!("yta {name:#x} är tom"))
     }
 
-    /// En bild från före kortets start finns inte där.
+    /// A picture from before the GPU started is not there.
     pub fn has(&self, name: u32) -> bool {
         self.surfaces.iter().flatten().any(|s| s.name == name)
     }
@@ -427,7 +427,7 @@ const LONG: Duration = Duration::from_secs(600);
 
 pub type Worlds = Arc<Mutex<Vec<Arc<World>>>>;
 
-/// Det som öppnar ett kort, ett nytt för varje gång, och alla som har öppnats.
+/// What opens a GPU, a new one each time, and all that have been opened.
 fn maker<L: Language>(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Maker, Worlds) {
     let worlds = Worlds::default();
     let made = worlds.clone();
@@ -446,12 +446,12 @@ fn maker<L: Language>(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) ->
     (Arc::new(make), worlds)
 }
 
-/// Ett kort med VA-API.
+/// A GPU with VA-API.
 pub fn vaapi(setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Maker, Worlds) {
     maker::<Va>(setup)
 }
 
-/// Direct3D 11 där bilderna stannar på kortet när någon kan rita dem därifrån.
+/// Direct3D 11 where the pictures stay on the GPU when someone can draw them from there.
 pub fn shown(setup: Setup) -> (Choice, Worlds) {
     let (make, worlds) = maker::<Dxva>(move |_| setup);
     let direct = move |codec| {
@@ -462,7 +462,7 @@ pub fn shown(setup: Setup) -> (Choice, Worlds) {
     (Choice::Engine(Arc::new(direct), LONG), worlds)
 }
 
-/// Inget gjordes fel, och inget är kvar på kortet.
+/// Nothing was done wrong, and nothing is left on the GPU.
 pub fn sound(worlds: &Worlds, what: &str) {
     for world in worlds.lock().unwrap().iter() {
         assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{what}: {:?}", world.setup);
@@ -470,13 +470,13 @@ pub fn sound(worlds: &Worlds, what: &str) {
     }
 }
 
-/// Ett kort av varje sort, för den som spelar själv.
+/// One GPU of each kind, for those who play by themselves.
 pub fn makers(setup: Setup) -> [(&'static str, Maker, Worlds); 2] {
     let ((dxva, d), (va, v)) = (maker::<Dxva>(move |_| setup), maker::<Va>(move |_| setup));
     [(Dxva::NAME, dxva, d), (Va::NAME, va, v)]
 }
 
-/// Spelar strömmen på kort som är som `setup` säger. Inget får ha gjorts fel eller vara kvar.
+/// Plays the stream on GPUs that are as `setup` says. Nothing may have been done wrong or be left behind.
 pub fn run<L: Language>(codec: Codec, private: &[u8], packets: &[Packet], retry: Duration, what: &str, setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> (Vec<Seen>, Vec<Route>, Vec<Arc<World>>) {
     let (make, worlds) = maker::<L>(setup);
     let (pictures, routes) = play(codec, private, packets, &Choice::Engine(make, retry), Duration::ZERO);
@@ -488,7 +488,7 @@ pub fn run<L: Language>(codec: Codec, private: &[u8], packets: &[Packet], retry:
     (pictures, routes, worlds)
 }
 
-/// Som `either` för Vulkan: strömmen får ta slut på kortet när som helst.
+/// Like `either` for Vulkan: the stream may end on the GPU at any time.
 pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, compare: impl Fn(&[Seen], &str)) -> usize {
     one_either::<Dxva>(codec, packets, setup, what, &compare).min(one_either::<Va>(codec, packets, setup, what, &compare))
 }
@@ -500,7 +500,7 @@ fn one_either<L: Language>(codec: Codec, packets: &[Packet], setup: Setup, what:
     worlds.iter().map(|w| w.copies.load(Ordering::Relaxed)).sum()
 }
 
-/// Hela strömmen avkodas på kortet, med samma bilder som i programvaran.
+/// The whole stream is decoded on the GPU, with the same pictures as in software.
 pub fn whole(codec: Codec, packets: &[Packet], what: &str) -> usize {
     one_whole::<Dxva>(codec, packets, what).min(one_whole::<Va>(codec, packets, what))
 }
@@ -519,7 +519,7 @@ fn one_whole<L: Language>(codec: Codec, packets: &[Packet], what: &str) -> usize
     count
 }
 
-/// Hela strömmen, och kort som går sönder på alla sätt och ställen.
+/// The whole stream, and GPUs that break in every way and place.
 pub fn all(codec: Codec, packets: &[Packet], what: &str) {
     one_all::<Dxva>(codec, packets, what);
     one_all::<Va>(codec, packets, what);
@@ -532,7 +532,7 @@ fn one_all<L: Language>(codec: Codec, packets: &[Packet], what: &str) {
     for how in [Fail::Open, Fail::Decode, Fail::Copy, Fail::Read, Fail::Hang] {
         let places = match how {
             Fail::Open => vec![0],
-            // Att vänta på ett kort som hänger tar två sekunder.
+            // Waiting for a GPU that hangs takes two seconds.
             Fail::Hang => vec![count / 2],
             _ => vec![0, 1, 2, count / 3, count / 2, count - 1],
         };
@@ -545,7 +545,7 @@ fn one_all<L: Language>(codec: Codec, packets: &[Packet], what: &str) {
     println!("{what}: {} bilder, {count} på kortet", software.len());
 }
 
-/// Kortet försvinner en gång, och tas i bruk igen vid nästa startpunkt.
+/// The GPU disappears once, and is taken into use again at the next starting point.
 pub fn back(codec: Codec, packets: &[Packet], what: &str) {
     one_back::<Dxva>(codec, packets, what);
     one_back::<Va>(codec, packets, what);
@@ -557,10 +557,10 @@ fn one_back<L: Language>(codec: Codec, packets: &[Packet], what: &str) {
     assert_eq!(routes.iter().map(|r| r.card.is_some()).collect::<Vec<_>>(), [true, false, true], "{what}: {routes:?}");
 }
 
-/// Trasiga strömmar ger samma bilder som genom Vulkan, på ett kort som inte
-/// heller säger hur det gick. Byts kortet ut mitt i beror det på tiden hur
-/// många bilder det hann med, så då jämförs de inte. Ger antalet jämförda
-/// strömmar och bilder på kortet.
+/// Broken streams give the same pictures as through Vulkan, on a GPU that does not
+/// say how it went either. If the GPU is replaced midway, the number of pictures it
+/// had time for depends on timing, so then they are not compared. Returns the number of compared
+/// streams and pictures on the GPU.
 pub fn as_vulkan(codec: Codec, packets: &[Packet], what: &str) -> (usize, usize) {
     let mut vulkan = Vec::new();
     super::either(codec, packets, super::Setup { status: false, ..Default::default() }, what, |card, _| vulkan = card.to_vec());
@@ -577,7 +577,7 @@ fn one_as<L: Language>(codec: Codec, packets: &[Packet], what: &str, vulkan: &[S
     (whole.into(), worlds.iter().map(|w| w.copies.load(Ordering::Relaxed)).sum())
 }
 
-/// Det som kortet inte får avkoda tar programvaran.
+/// What the GPU may not decode is taken by the software.
 pub fn software(codec: Codec, packets: &[Packet], what: &str) {
     let right = crate::common::alone(codec, &[], packets);
     for (pictures, routes, _) in [run::<Dxva>(codec, &[], packets, LONG, what, |_| Setup::default()), run::<Va>(codec, &[], packets, LONG, what, |_| Setup::default())] {

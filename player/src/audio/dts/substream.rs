@@ -1,10 +1,10 @@
-//! Tilläggsströmmen efter kärnan (avsnitt 7), och var varje del i den finns.
+//! The extension stream after the core (clause 7), and where each part in it is.
 use super::super::bits::Bits;
 use super::crc;
 
 pub const SYNC: u32 = 0x6458_2025;
 
-/// Var tilläggsströmmen i `data` slutar, sagt av dess första tio byte.
+/// Where the extension stream in `data` ends, stated by its first ten bytes.
 pub fn size(data: &[u8]) -> Option<usize> {
     let mut bits = Bits::new(data.get(..10)?);
     bits.skip(42);
@@ -13,7 +13,7 @@ pub fn size(data: &[u8]) -> Option<usize> {
     Some(bits.take(if long { 20 } else { 16 }) as usize + 1)
 }
 
-/// Delarna av ljudet i strömmen, som platser i den.
+/// The parts of the audio in the stream, as places in it.
 #[derive(Default)]
 pub struct Parts<'a> {
     pub core: Option<&'a [u8]>,
@@ -23,13 +23,13 @@ pub struct Parts<'a> {
     /// DTS Express.
     pub small: bool,
     pub lossless: Option<&'a [u8]>,
-    /// Ramar att vänta, och var första märket finns i `lossless`.
+    /// Frames to wait, and where the first mark is in `lossless`.
     pub sync: Option<(u32, usize)>,
-    /// Kanalerna är högtalare, och inte till exempel ljud för hörlurar.
+    /// The channels are speakers, and not for example audio for headphones.
     pub speakers: Option<bool>,
 }
 
-/// Bara det första ljudet i strömmen. Fler är till för att blandas i.
+/// Only the first audio in the stream. Further ones are there to be mixed in.
 pub fn parts(data: &[u8]) -> Option<Parts<'_>> {
     let mut bits = Bits::new(data);
     bits.skip(40);
@@ -70,7 +70,7 @@ pub fn parts(data: &[u8]) -> Option<Parts<'_>> {
     describe(&mut bits, body, field, fixed.then_some(duration), mixed, &mixes).filter(|_| bits.at <= 8 * head)
 }
 
-/// Hur många kanaler en mask med högtalare står för. En del bitar är par (tabell 7-10).
+/// How many channels a speaker mask stands for. Some bits are pairs (table 7-10).
 fn pairs(mask: u32) -> u32 {
     mask.count_ones() + (mask & 0xae66).count_ones()
 }

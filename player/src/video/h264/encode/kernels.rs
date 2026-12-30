@@ -1,7 +1,7 @@
-// Räkningen som görs för varje bildpunkt. Filen tas in två gångar av
-// lanes.rs: med processorns instruktioner och i vanlig Rust.
+// The computation done for every pixel. The file is included twice by
+// lanes.rs: with the processor's instructions and in plain Rust.
 
-/// En förutsägelse: ett block i en annan bild, eller medel av två.
+/// A prediction: a block in another picture, or the mean of two.
 #[derive(Clone, Copy)]
 pub struct Look<'a> {
     pub a: &'a [u8],
@@ -9,8 +9,8 @@ pub struct Look<'a> {
     pub stride: usize,
 }
 
-/// Raderna i en förutsägelse. Om `TWO` är de medel av `a` och `b`. Det är
-/// känt när koden byggs, så att valet inte görs för varje rad.
+/// The rows of a prediction. If `TWO`, they are the mean of `a` and `b`. This is
+/// known when the code is built, so that the choice is not made for every row.
 #[derive(Clone, Copy)]
 struct Rows<'a, const TWO: bool> {
     a: &'a [u8],
@@ -19,7 +19,7 @@ struct Rows<'a, const TWO: bool> {
 }
 
 impl<'a, const TWO: bool> Rows<'a, TWO> {
-    /// Allt som `h` rader med bredden `w` läser.
+    /// Everything that `h` rows of width `w` read.
     #[inline(always)]
     fn new(look: Look<'a>, (w, h): (usize, usize)) -> Self {
         let size = (h - 1) * look.stride + w;
@@ -39,7 +39,7 @@ impl<'a, const TWO: bool> Rows<'a, TWO> {
     }
 }
 
-/// Summan av skillnaderna mot källan, för block som är 8 eller 16 breda.
+/// The sum of the differences from the source, for blocks that are 8 or 16 wide.
 pub fn sad(src: &[u8], stride: usize, size: (usize, usize), look: Look) -> u32 {
     if look.b.is_some() { sad_of(src, stride, size, Rows::<true>::new(look, size)) } else { sad_of(src, stride, size, Rows::<false>::new(look, size)) }
 }
@@ -61,7 +61,7 @@ fn sad_of<const TWO: bool>(src: &[u8], stride: usize, (w, h): (usize, usize), lo
     sum.all()
 }
 
-/// Skriver ut förutsägelsen.
+/// Writes out the prediction.
 pub fn blend(dst: &mut [u8], stride: usize, (w, h): (usize, usize), look: Look) {
     let two = look.b.is_some();
     let look = Rows::<true>::new(look, (w, h));
@@ -76,22 +76,22 @@ pub fn blend(dst: &mut [u8], stride: usize, (w, h): (usize, usize), look: Look) 
     }
 }
 
-/// Ett steg i Hadamards transform.
+/// One step of the Hadamard transform.
 #[inline(always)]
 fn hadamard([a, b, c, d]: [Wide; 4]) -> [Wide; 4] {
     let (s, t, u, v) = (a + b, a - b, c + d, c - d);
     [s + u, t + v, s - u, t - v]
 }
 
-/// Två block om 4x4: hur mycket som är kvar efter Hadamards transform. Det
-/// liknar vad resten kostar bättre än skillnaderna själva.
+/// Two 4x4 blocks: how much remains after the Hadamard transform. This
+/// resembles what the residual costs better than the differences themselves.
 #[inline(always)]
 fn effort(rows: [Wide; 4]) -> i32 {
     let [a, b, c, d] = hadamard(turn4(hadamard(rows)));
     ((a.abs() + b.abs()) + (c.abs() + d.abs())).dot(Wide::splat(1))
 }
 
-/// SATD för block som är 8 eller 16 breda: summan ovan, halverad.
+/// SATD for blocks that are 8 or 16 wide: the sum above, halved.
 pub fn satd(src: &[u8], stride: usize, size: (usize, usize), look: Look) -> u32 {
     if look.b.is_some() { satd_of(src, stride, size, Rows::<true>::new(look, size)) } else { satd_of(src, stride, size, Rows::<false>::new(look, size)) }
 }
@@ -116,14 +116,14 @@ fn satd_of<const TWO: bool>(src: &[u8], stride: usize, (w, h): (usize, usize), l
     sum as u32 >> 1
 }
 
-/// SATD för ett enda block om 4x4.
+/// SATD for a single 4x4 block.
 #[inline(always)]
 pub fn satd4(src: &[u8], stride: usize, pred: &[u8], pstride: usize) -> u32 {
     let row = |i: usize| Bytes::load4(&src[i * stride..]).wide() - Bytes::load4(&pred[i * pstride..]).wide();
     effort([row(0), row(1), row(2), row(3)]) as u32 >> 1
 }
 
-/// Summan av värdena och av deras kvadrater, för 8 gånger `h` prov.
+/// The sum of the values and of their squares, for 8 by `h` samples.
 pub fn moments(src: &[u8], stride: usize, h: usize) -> (u32, u32) {
     let (mut sum, mut squares) = (Wide::zero(), 0);
     for y in 0..h {
@@ -134,22 +134,22 @@ pub fn moments(src: &[u8], stride: usize, h: usize) -> (u32, u32) {
     (sum.dot(Wide::splat(1)) as u32, squares)
 }
 
-/// Fyra eller åtta prov ur en rad.
+/// Four or eight samples from a row.
 #[inline(always)]
 fn take<const W: usize>(s: &[u8]) -> Wide {
     if W == 4 { Bytes::load4(s) } else { Bytes::load(s) }.wide()
 }
 
-/// Transformen i 8.5.12 åt andra hållet, en gång.
+/// The transform in 8.5.12 in the other direction, once.
 #[inline(always)]
 fn ahead4([a, b, c, d]: [Wide; 4]) -> [Wide; 4] {
     let (s, t, u, v) = (a + d, b + c, b - c, a - d);
     [s + t, v + v + u, s - t, v - u - u]
 }
 
-/// Ett block om 4x4, eller två bredvid varandra med `W` 8, blir
-/// koefficienter. De ligger kolumn för kolumn: `out[8 * u + v]` är plats
-/// `v` neråt och `u` åt sidan i första blocket, och fyra steg fram i det andra.
+/// A 4x4 block, or two next to each other with `W` 8, becomes
+/// coefficients. They are stored column by column: `out[8 * u + v]` is position
+/// `v` down and `u` across in the first block, and four steps ahead in the second.
 #[inline(always)]
 pub fn forward4<const W: usize>(src: &[u8], stride: usize, pred: &[u8], pstride: usize, out: &mut [i16]) {
     let row = |i: usize| take::<W>(&src[i * stride..]) - take::<W>(&pred[i * pstride..]);
@@ -158,7 +158,7 @@ pub fn forward4<const W: usize>(src: &[u8], stride: usize, pred: &[u8], pstride:
     }
 }
 
-/// Det `forward4` gör, tillbaka: skalade koefficienter ovanpå förutsägelsen.
+/// What `forward4` does, back again: scaled coefficients on top of the prediction.
 #[inline(always)]
 pub fn back4<const W: usize>(coef: &[i16], pred: &[u8], pstride: usize, dst: &mut [u8], stride: usize) {
     let pass = |[a, b, c, d]: [Wide; 4]| {
@@ -173,13 +173,13 @@ pub fn back4<const W: usize>(coef: &[i16], pred: &[u8], pstride: usize, dst: &mu
     }
 }
 
-/// Transformen för 8x8 (8.5.13) åt andra hållet, en gång.
+/// The 8x8 transform (8.5.13) in the other direction, once.
 #[inline(always)]
 fn ahead8(x: [Wide; 8]) -> [Wide; 8] {
     let s = [x[0] + x[7], x[1] + x[6], x[2] + x[5], x[3] + x[4]];
     let d = [x[0] - x[7], x[1] - x[6], x[2] - x[5], x[3] - x[4]];
     let (a, b, c, e) = (s[0] + s[3], s[1] + s[2], s[0] - s[3], s[1] - s[2]);
-    // En och en halv gång, som vikterna 12, 10, 6 och 3 är byggda av.
+    // One and a half times, which the weights 12, 10, 6 and 3 are built from.
     let more = |v: Wide| v + v.shr::<1>();
     let f = d[1] + d[2] + more(d[0]);
     let g = d[0] - d[3] - more(d[2]);
@@ -188,7 +188,7 @@ fn ahead8(x: [Wide; 8]) -> [Wide; 8] {
     [a + b, f + i.shr::<2>(), c + e.shr::<1>(), g + h.shr::<2>(), a - b, h - g.shr::<2>(), c.shr::<1>() - e, f.shr::<2>() - i]
 }
 
-/// Ett block om 8x8, kolumn för kolumn.
+/// An 8x8 block, column by column.
 pub fn forward8(src: &[u8], stride: usize, pred: &[u8], pstride: usize, out: &mut [i16]) {
     let row = |i: usize| take::<8>(&src[i * stride..]) - take::<8>(&pred[i * pstride..]);
     let rows = [row(0), row(1), row(2), row(3), row(4), row(5), row(6), row(7)];
@@ -197,7 +197,7 @@ pub fn forward8(src: &[u8], stride: usize, pred: &[u8], pstride: usize, out: &mu
     }
 }
 
-/// Och tillbaka (8-358 till 8-381).
+/// And back (8-358 to 8-381).
 pub fn back8(coef: &[i16], pred: &[u8], pstride: usize, dst: &mut [u8], stride: usize) {
     let pass = |d: [Wide; 8]| {
         let (e0, e2, e4, e6) = (d[0] + d[4], d[0] - d[4], d[2].shr::<1>() - d[6], d[2] + d[6].shr::<1>());
@@ -216,9 +216,9 @@ pub fn back8(coef: &[i16], pred: &[u8], pstride: usize, dst: &mut [u8], stride: 
     }
 }
 
-/// Delar koefficienterna med steget och avrundar. `weights` är rader om åtta
-/// som upprepas. Svaret är om något blev kvar i de fyra första och fyra
-/// sista talen i raderna, alltså i block ett och två.
+/// Divides the coefficients by the step and rounds. `weights` are rows of eight
+/// that are repeated. The answer is whether something remained in the first four and last
+/// four numbers of the rows, that is, in blocks one and two.
 #[inline(always)]
 pub fn quantize(coef: &[i16], levels: &mut [i16], weights: &[Weight], down: u32) -> [bool; 2] {
     let mut all = Wide::zero();
@@ -232,7 +232,7 @@ pub fn quantize(coef: &[i16], levels: &mut [i16], weights: &[Weight], down: u32)
     all.filled()
 }
 
-/// Nivåerna gånger steget.
+/// The levels times the step.
 #[inline(always)]
 pub fn scale(levels: &[i16], coef: &mut [i16], weights: &[Weight]) {
     for (i, (from, to)) in levels.chunks_exact(8).zip(coef.chunks_exact_mut(8)).enumerate() {
@@ -240,8 +240,8 @@ pub fn scale(levels: &[i16], coef: &mut [i16], weights: &[Weight]) {
     }
 }
 
-/// En rad av proven mitt emellan bildpunkterna (8.4.2.2.1): b vågrätt, h
-/// lodrätt och j i mitten. `src[at]` är radens första punkt.
+/// A row of the samples halfway between the pixels (8.4.2.2.1): b horizontal, h
+/// vertical and j in the middle. `src[at]` is the first pixel of the row.
 #[allow(clippy::too_many_arguments)]
 pub fn between(src: &[u8], at: usize, stride: usize, b: &mut [u8], h: &mut [u8], j: &mut [u8], line: &mut [i16]) {
     let six = |a: Wide, b: Wide, c: Wide, d: Wide, e: Wide, f: Wide| {

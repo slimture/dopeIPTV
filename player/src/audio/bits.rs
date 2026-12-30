@@ -1,9 +1,9 @@
-//! Läser bitar med den viktigaste först, och koder av olika längd.
+//! Reads bits with the most significant first, and codes of different lengths.
 
 #[derive(Clone)]
 pub struct Bits<'a> {
     data: &'a [u8],
-    /// I bitar från början. Efter slutet kommer nollor.
+    /// In bits from the start. After the end come zeros.
     pub at: usize,
 }
 
@@ -12,7 +12,7 @@ impl<'a> Bits<'a> {
         Self { data, at: 0 }
     }
 
-    /// De närmaste 32 bitarna, utan att gå vidare.
+    /// The next 32 bits, without moving on.
     pub fn peek32(&self) -> u32 {
         let byte = self.at / 8;
         let full = match self.data.get(byte..).and_then(|d| d.first_chunk::<8>()) {
@@ -27,7 +27,7 @@ impl<'a> Bits<'a> {
         (full << (self.at % 8) >> 32) as u32
     }
 
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     pub fn take(&mut self, count: u32) -> u32 {
         if count == 0 {
             return 0;
@@ -41,7 +41,7 @@ impl<'a> Bits<'a> {
         self.take(1) != 0
     }
 
-    /// Med tecken, i tvåkomplement.
+    /// Signed, in two's complement.
     pub fn signed(&mut self, count: u32) -> i32 {
         if count == 0 {
             return 0;
@@ -70,19 +70,19 @@ impl<'a> Bits<'a> {
 
 const FIRST: u32 = 9;
 
-/// Koder av olika längd, uppslagna i en eller två tabeller.
+/// Codes of different lengths, looked up in one or two tables.
 pub struct Codes {
-    /// Värde och längd. Är längden noll finns koden inte, och är den över
-    /// `FIRST` pekar värdet på en tabell till för så många bitar.
+    /// Value and length. If the length is zero the code does not exist, and if it is above
+    /// `FIRST` the value points to another table for that many bits.
     table: Vec<(u16, u8)>,
 }
 
 impl Codes {
-    /// Värde, kod och längd för var och en.
+    /// Value, code and length for each one.
     pub fn new(codes: &[(u16, u32, u8)]) -> Self {
         let mut table = vec![(0, 0); 1 << FIRST];
         let short = |code: u32, length: u32| code >> (length - FIRST);
-        // Först hur stora de andra tabellerna måste vara.
+        // First how large the other tables have to be.
         for &(_, code, length) in codes.iter().filter(|c| u32::from(c.2) > FIRST) {
             let slot: &mut (u16, u8) = &mut table[short(code, length.into()) as usize];
             slot.1 = slot.1.max(length);
@@ -91,7 +91,7 @@ impl Codes {
             let length = u32::from(table[slot].1);
             if length > FIRST {
                 table[slot].0 = (table.len() >> FIRST) as u16;
-                // Alltid ett helt antal gånger 512, så att pekaren får plats.
+                // Always a whole multiple of 512, so that the pointer fits.
                 table.resize((table.len() + (1 << (length - FIRST))).next_multiple_of(1 << FIRST), (0, 0));
             }
         }
@@ -111,7 +111,7 @@ impl Codes {
         Self { table }
     }
 
-    /// Koderna i stigande ordning, med värde och längd.
+    /// The codes in ascending order, with value and length.
     pub fn ordered(codes: &[(u8, u8)]) -> Self {
         let mut next = 0u64;
         let codes: Vec<_> = codes
@@ -126,7 +126,7 @@ impl Codes {
         Self::new(&codes)
     }
 
-    /// Inget om ingen kod börjar så.
+    /// Nothing if no code starts like this.
     pub fn take(&self, bits: &mut Bits) -> Option<u16> {
         let next = bits.peek32();
         let mut entry = self.table[(next >> (32 - FIRST)) as usize];
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn koder_av_alla_langder() {
-        // 1, 01, 001 och så vidare till 20 bitar, och en sista med bara nollor.
+        // 1, 01, 001 and so on up to 20 bits, and a last one with only zeros.
         let codes: Vec<(u16, u32, u8)> =
             (1..=20).map(|n| (n, 1, n as u8)).chain([(21, 0, 20)]).collect();
         let table = Codes::new(&codes);

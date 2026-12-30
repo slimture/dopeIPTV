@@ -1,7 +1,7 @@
-//! Teckenkodningen i textfiler.
+//! The character encoding in text files.
 use crate::player::tracks::same_language;
 
-/// 0x80 till 0xff i varje kodning, 128 tecken var. Från Unicodes tabeller.
+/// 0x80 to 0xff in each encoding, 128 characters each. From Unicode's tables.
 #[rustfmt::skip]
 const TABLES: &[(&str, &str)] = &[
     ("windows-1250", "€\u{fffd}‚\u{fffd}„…†‡\u{fffd}‰Š‹ŚŤŽŹ\u{fffd}‘’“”•–—\u{fffd}™š›śťžź\u{a0}ˇ˘Ł¤Ą¦§¨©Ş«¬\u{ad}®Ż°±˛ł´µ¶·¸ąş»Ľ˝ľżŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢßŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙"),
@@ -18,7 +18,7 @@ const TABLES: &[(&str, &str)] = &[
     ("koi8-r", "─│┌┐└┘├┤┬┴┼▀▄█▌▐░▒▓⌠■∙√≈≤≥\u{a0}⌡°²·÷═║╒ё╓╔╕╖╗╘╙╚╛╜╝╞╟╠╡Ё╢╣╤╥╦╧╨╩╪╫╬©юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧЪ"),
 ];
 
-/// Språk som brukar skrivas i en annan kodning än den västeuropeiska.
+/// Languages usually written in an encoding other than the Western European one.
 const HABITS: &[(&str, &[&str])] = &[
     ("windows-1250", &["pl", "cs", "sk", "hu", "sl", "hr", "bs", "ro", "sq"]),
     ("windows-1251", &["ru", "uk", "bg", "mk", "sr", "be", "kk"]),
@@ -31,7 +31,7 @@ const HABITS: &[(&str, &[&str])] = &[
     ("windows-874", &["th"]),
 ];
 
-/// De vanligaste bokstäverna i språk som nästan bara använder övre halvan.
+/// The most common letters in languages that use almost only the upper half.
 const COMMON: &[(&str, &str)] = &[
     ("windows-1251", "оеаинтсрвлк"),
     ("koi8-r", "оеаинтсрвлк"),
@@ -41,14 +41,14 @@ const COMMON: &[(&str, &str)] = &[
     ("windows-874", "านรอกเงมยลว"),
 ];
 
-/// Märkning i början avgör. Annars UTF-8 om det går, och till sist Windows-1252.
-/// Radbyten blir alltid `\n`.
+/// A mark at the beginning decides. Otherwise UTF-8 if that works, and finally Windows-1252.
+/// Line breaks always become `\n`.
 pub fn to_text(data: &[u8]) -> String {
     clean(marked(data).unwrap_or_else(|| table(data, "windows-1252").unwrap_or_default()))
 }
 
-/// Som `to_text`, men för en fil där någon har sagt vilken kodning eller vilket
-/// språk den har. Utan svar gissas det på bokstäverna. Säger filen själv vad den är gäller det.
+/// Like `to_text`, but for a file where someone has said which encoding or which language it has.
+/// Without an answer the letters are used to guess. If the file itself says what it is, that applies.
 pub fn to_text_as(data: &[u8], charset: Option<&str>, language: Option<&str>) -> String {
     if let Some(text) = marked(data) {
         return clean(text);
@@ -59,12 +59,12 @@ pub fn to_text_as(data: &[u8], charset: Option<&str>, language: Option<&str>) ->
     clean(known.or_else(|| table(data, guess())).unwrap_or_default())
 }
 
-/// Känner vi kodningen? Namnen är som på nätet, till exempel `windows-1251`.
+/// Do we know the encoding? The names are as on the web, for example `windows-1251`.
 pub fn is_known(charset: &str) -> bool {
     table(&[], &charset.trim().to_ascii_lowercase()).is_some()
 }
 
-/// Unicode i någon form.
+/// Unicode in some form.
 fn marked(data: &[u8]) -> Option<String> {
     match data {
         [0xef, 0xbb, 0xbf, rest @ ..] => return Some(String::from_utf8_lossy(rest).into_owned()),
@@ -72,7 +72,7 @@ fn marked(data: &[u8]) -> Option<String> {
         [0xfe, 0xff, rest @ ..] => return Some(wide(rest, u16::from_be_bytes)),
         _ => {}
     }
-    // UTF-16 utan märkning: siffror och radbyten har en nolla i ena halvan.
+    // UTF-16 without a mark: digits and line breaks have a zero in one half.
     let head = &data[..data.len().min(4096) & !1];
     let zeros = |from: usize| head.iter().skip(from).step_by(2).filter(|&&b| b == 0).count();
     let (even, odd, half) = (zeros(0), zeros(1), head.len() / 2);
@@ -84,7 +84,7 @@ fn marked(data: &[u8]) -> Option<String> {
     }
     match std::str::from_utf8(data) {
         Ok(text) => Some(text.into()),
-        // Avhuggen mitt i sista tecknet är den ändå UTF-8.
+        // Cut off in the middle of the last character it is still UTF-8.
         Err(e) if e.error_len().is_none() && data[..e.valid_up_to()].iter().any(|&b| b >= 0x80) => {
             Some(String::from_utf8_lossy(data).into_owned())
         }
@@ -112,8 +112,8 @@ fn table(data: &[u8], name: &str) -> Option<String> {
     Some(data.iter().map(read).collect())
 }
 
-/// Är nästan alla bokstäver i övre halvan är det ett annat alfabet, och det
-/// som ger flest vanliga bokstäver är troligast.
+/// If almost all letters are in the upper half it is another alphabet, and the one
+/// that gives the most common letters is the most likely.
 fn guess(data: &[u8]) -> Option<&'static str> {
     let data = &data[..data.len().min(64 << 10)];
     let high = data.iter().filter(|&&b| b >= 0xa0).count();
@@ -127,30 +127,31 @@ fn guess(data: &[u8]) -> Option<&'static str> {
     COMMON.iter().map(|c| (score(c), c.0)).max_by_key(|s| s.0).filter(|s| s.0 * 5 > high * 2).map(|s| s.1)
 }
 
-/// Är det snarare windows-1250 än windows-1252? Bara det som inget västeuropeiskt språk
-/// skriver räknas, och vid minsta tvekan är svaret nej.
+/// Is it windows-1250 rather than windows-1252? Only what no Western European language
+/// writes counts, and at the slightest doubt the answer is no.
 fn central(data: &[u8]) -> bool {
     let data = &data[..data.len().min(64 << 10)];
     let count = |bytes: &[u8]| data.iter().filter(|b| bytes.contains(b)).count();
     let letter = |b: u8| b.is_ascii_alphabetic() || b >= 0xc0 && b != 0xd7 && b != 0xf7;
-    // Tecken som ³, ¹, ¿ och £ mitt i ett ord: ł, ą, ż och Ł i polska, ş i rumänska, ľ i slovakiska.
+    // Characters like ³, ¹, ¿ and £ in the middle of a word: ł, ą, ż and Ł in Polish, ş in Romanian, ľ in
+    // Slovak.
     let signs = [0x8d, 0x8f, 0x9d, 0x9f, 0xa3, 0xa5, 0xaf, 0xb3, 0xb9, 0xba, 0xbe, 0xbf];
-    // Ť, Ź och ť finns inte alls i 1252, så där räcker en bokstav efter.
+    // Ť, Ź and ť do not exist at all in 1252, so there one letter after is enough.
     let unused = [0x8d, 0x8f, 0x9d];
     let inside = data.windows(3).filter(|w| signs.contains(&w[1]) && (letter(w[0]) || unused.contains(&w[1])) && letter(w[2])).count();
     if inside >= 2 && inside * 20 >= count(&(0xc0..=0xff).collect::<Vec<u8>>()) {
         return true;
     }
-    // š och ž ihop med è, som är č: tjeckiska och språken söderut. Franska har è, men också à.
+    // š and ž together with è, which is č: Czech and the languages to the south. French has è, but also à.
     let (hooks, grave) = (count(&[0x9a, 0x9e]), count(&[0xe8, 0xc8]));
     if hooks >= 2 && grave >= 2 && hooks * 2 >= grave && count(&[0xe0]) * 4 < grave {
         return true;
     }
-    // ø ihop med ì är ř och ě i tjeckiska. Där ø hör hemma finns å eller æ.
+    // ø together with ì is ř and ě in Czech. Where ø belongs there is å or æ.
     if count(&[0xf8]) >= 2 && count(&[0xec]) >= 2 && count(&[0xe5, 0xe6]) == 0 {
         return true;
     }
-    // õ och û är ő och ű i ungerska. Portugisiska har också ã, och estniska ä.
+    // õ and û are ő and ű in Hungarian. Portuguese also has ã, and Estonian ä.
     count(&[0xf5]) >= 2 && count(&[0xfb]) >= 1 && count(&[0xe3, 0xe4, 0xe7]) == 0
 }
 
@@ -172,7 +173,7 @@ mod tests {
         assert_eq!(to_text(&[vec![0xff, 0xfe], wide(u16::to_le_bytes)].concat()), want);
         assert_eq!(to_text(&[vec![0xfe, 0xff], wide(u16::to_be_bytes)].concat()), want);
         assert_eq!(to_text(b"\xc5\xe4\xf6 \x96 \x94hej\x94 \x80\r\nx\ry"), "Åäö – ”hej” €\nx\ny");
-        // Ett halvt tecken sist får inte fälla något.
+        // Half a character at the end must not make anything fail.
         assert_eq!(to_text(&[0xff, 0xfe, 0x41, 0, 0x42]), "A");
         assert_eq!(to_text(&[0xff, 0xfe, 0x00, 0xd8]), "\u{fffd}");
     }
@@ -192,7 +193,8 @@ mod tests {
         text.chars().map(byte).collect()
     }
 
-    /// Utan språk: varje rad ska bli rätt, och inget västeuropeiskt får bli något annat.
+    /// Without a language: every line must come out right, and nothing Western European may become
+    /// something else.
     #[test]
     fn ost_och_vast() {
         for words in [

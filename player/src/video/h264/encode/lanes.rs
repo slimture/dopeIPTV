@@ -1,5 +1,5 @@
-//! Räkningen i kernels.rs, åtta tal åt gången: med SSE2 på x86_64, NEON på
-//! aarch64 och vanlig Rust på allt annat.
+//! The computation in kernels.rs, eight numbers at a time: with SSE2 on x86_64, NEON on
+//! aarch64 and plain Rust on everything else.
 #[cfg(target_arch = "aarch64")]
 #[path = "lanes_arm.rs"]
 mod native;
@@ -10,8 +10,8 @@ mod plain;
 #[path = "lanes_x86.rs"]
 mod native;
 
-/// Vad åtta koefficienter i en rad delas med: `share` är 65536 delat med
-/// steget, `bias` avrundningen före det och `scale` steget på vägen tillbaka.
+/// What eight coefficients in a row are divided by: `share` is 65536 divided by
+/// the step, `bias` the rounding before that and `scale` the step on the way back.
 #[derive(Clone, Copy, Default)]
 pub struct Weight {
     pub share: [i16; 8],

@@ -1,26 +1,26 @@
-//! Symbolavkodaren ur standardens avsnitt 8.2. Standarden beskriver den bit
-//! för bit; här ligger SymbolValue överst i ett fönster om 64 bitar med
-//! kommande bitar under, så att det räcker att fylla på då och då. Bitarna
-//! ligger inverterade i fönstret, precis som i standarden, och efter rutans
-//! slut läses nollor.
+//! The symbol decoder from section 8.2 of the standard. The standard describes it bit
+//! by bit; here SymbolValue is at the top of a 64-bit window with
+//! the coming bits below, so that it is enough to refill now and then. The bits
+//! are inverted in the window, just as in the standard, and after the end of the
+//! tile zeros are read.
 
-/// Väljer utan gren: vilken symbol det blir går inte att gissa, och en
-/// felgissad gren kostar mer än att räkna båda.
+/// Chooses without a branch: which symbol it will be cannot be guessed, and a
+/// mispredicted branch costs more than computing both.
 #[inline(always)]
 fn select<T: Copy>(condition: bool, yes: T, no: T) -> T {
     std::hint::select_unpredictable(condition, yes, no)
 }
 
-/// Fyller på fönstret. Tar och ger värden i stället för att ändra i
-/// avkodaren, så att den som har avkodaren i register under en slinga inte
-/// behöver lägga den i minnet för anropets skull.
+/// Refills the window. Takes and returns values instead of changing
+/// the decoder, so that code that keeps the decoder in registers during a loop does not
+/// have to put it in memory for the sake of the call.
 #[cold]
 #[inline(never)]
 fn refill(data: &[u8], mut pos: usize, mut window: u64, ahead: i32) -> (usize, u64, i32) {
-    // Nästa oinlästa bit hör hemma på plats 47 - ahead.
+    // The next bit not read in belongs at position 47 - ahead.
     if let Some(bytes) = data.get(pos..).and_then(|rest| rest.first_chunk::<8>()) {
-        // Hela byte räknas som inlästa. Bitarna ur nästa byte som också får plats
-        // hamnar rätt redan nu, och att lägga dit dem igen ändrar inget.
+        // Whole bytes count as read in. The bits from the next byte that also fit
+        // end up in the right place already, and putting them there again changes nothing.
         let window = window | !u64::from_be_bytes(*bytes) >> (16 + ahead);
         let more = (48 - ahead) >> 3;
         return (pos + more as usize, window, ahead + 8 * more);
@@ -35,22 +35,22 @@ fn refill(data: &[u8], mut pos: usize, mut window: u64, ahead: i32) -> (usize, u
     (pos, window, 40 - shift)
 }
 
-/// En anpassad tabell för `N` symboler på `L` platser: två, fyra, åtta eller
-/// sexton, så att den ryms i ett eller två register.
+/// An adapted table for `N` symbols in `L` places: two, four, eight or
+/// sixteen, so that it fits in one or two registers.
 ///
-/// Standarden sparar 32768 gånger sannolikheten för symbolen eller en tidigare,
-/// sist 32768 och en räknare. Avkodningen räknar bara med det som är kvar
-/// ovanför, så här ligger 32768 minus talet. Den sista symbolens tal vore
-/// alltid noll och behövs inte. Räknaren ligger på den sista platsen, och
-/// mellan dem är det noll. Talen går bara att ändra genom att läsa symboler,
-/// så de är alltid under 32768, och räknaren är aldrig över 32.
+/// The standard stores 32768 times the probability of the symbol or an earlier one,
+/// last 32768 and a counter. The decoding only uses what is left
+/// above, so here 32768 minus the number is stored. The number of the last symbol would
+/// always be zero and is not needed. The counter is in the last place, and
+/// between them it is zero. The numbers can only be changed by reading symbols,
+/// so they are always below 32768, and the counter is never above 32.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cdf<const N: usize, const L: usize>([u16; L]);
 
 impl<const N: usize, const L: usize> Cdf<N, L> {
-    /// Ur standardens form: ett tal per symbol och sist räknaren. Talen ska
-    /// ligga mellan 1 och 32768.
+    /// From the form of the standard: one number per symbol and last the counter. The numbers
+    /// must be between 1 and 32768.
     pub const fn new(table: &[u16]) -> Self {
         const { assert!(N >= 2 && L.is_power_of_two() && N <= L && (N > L / 2 || L == 2)) };
         assert!(table.len() == N + 1 && table[N - 1] == 32768 && table[N] <= 32);
@@ -65,42 +65,42 @@ impl<const N: usize, const L: usize> Cdf<N, L> {
         Self(places)
     }
 
-    /// Standardens tal för symbol `i`, utan räknaren.
+    /// The standard's number for symbol `i`, without the counter.
     #[inline(always)]
     pub fn at(&self, i: usize) -> u16 {
         if i + 1 < N { 32768 - self.0[i] } else { 32768 }
     }
 
-    /// I standardens form, för proven.
+    /// In the form of the standard, for the tests.
     pub fn table(&self) -> Vec<u16> {
         (0..N).map(|i| self.at(i)).chain([self.0[L - 1]]).collect()
     }
 
-    /// Nollar räknaren.
+    /// Zeroes the counter.
     #[inline(always)]
     pub fn clear_counter(&mut self) {
         self.0[L - 1] = 0;
     }
 }
 
-/// Avkodare för en ruta (tile). Går att ta en kopia av: slingorna som läser
-/// mest arbetar i en egen och lämnar tillbaka den när de är klara.
+/// Decoder for a tile. Can be copied: the loops that read the
+/// most work in a copy of their own and hand it back when they are done.
 #[derive(Clone)]
 pub struct SymbolDecoder<'a> {
     pub(super) data: &'a [u8],
-    /// Nästa byte att läsa in. Räknar också de nollor som läses efter slutet.
+    /// The next byte to read in. Also counts the zeros read after the end.
     pub(super) pos: usize,
-    /// SymbolValue i bitarna 48 till 63, kommande bitar under.
+    /// SymbolValue in bits 48 to 63, the coming bits below.
     pub(super) window: u64,
     /// SymbolRange.
     pub(super) span: u32,
-    /// Antal inlästa bitar under SymbolValue.
+    /// Number of bits read in below SymbolValue.
     pub(super) ahead: i32,
     update: bool,
 }
 
 impl<'a> SymbolDecoder<'a> {
-    /// init_symbol. `data` är hela rutan.
+    /// init_symbol. `data` is the whole tile.
     pub fn new(data: &'a [u8], disable_cdf_update: bool) -> Self {
         let (pos, window, ahead) = refill(data, 0, 0, -15);
         Self { data, pos, window, span: 0x8000, ahead, update: !disable_cdf_update }
@@ -108,7 +108,7 @@ impl<'a> SymbolDecoder<'a> {
 
     #[inline(always)]
     fn renorm(&mut self, span: u32, window: u64) {
-        // span är minst 1 och ryms i 16 bitar.
+        // span is at least 1 and fits in 16 bits.
         let bits = (span as u16).leading_zeros();
         self.span = span << bits;
         self.window = window << bits;
@@ -118,15 +118,15 @@ impl<'a> SymbolDecoder<'a> {
         }
     }
 
-    /// read_symbol. Tabellens form är känd när programmet byggs, så varje
-    /// längd får sin egen väg.
+    /// read_symbol. The form of the table is known when the program is built, so each
+    /// length gets its own path.
     #[inline(always)]
     pub fn symbol<const N: usize, const L: usize>(&mut self, cdf: &mut Cdf<N, L>) -> usize {
         if self.update { self.read::<N, L, true>(cdf) } else { self.read::<N, L, false>(cdf) }
     }
 
-    /// `symbol` för slingor som redan vet om tabellerna anpassas. `UPDATE` ska
-    /// vara det som avkodaren skapades med (`updates`).
+    /// `symbol` for loops that already know whether the tables adapt. `UPDATE` must
+    /// be what the decoder was created with (`updates`).
     #[inline(always)]
     pub fn read<const N: usize, const L: usize, const UPDATE: bool>(&mut self, cdf: &mut Cdf<N, L>) -> usize {
         if L == 2 {
@@ -142,19 +142,19 @@ impl<'a> SymbolDecoder<'a> {
         self.plain::<N, L, UPDATE>(cdf)
     }
 
-    /// Symbolen är vald: `prev` är gränsen ovanför den och `cur` dess egen.
+    /// The symbol is chosen: `prev` is the limit above it and `cur` its own.
     #[inline(always)]
     fn take(&mut self, prev: u32, cur: u32) {
         self.renorm(prev - cur, self.window - (u64::from(cur) << 48));
     }
 
-    /// Två symboler: ett tal och räknaren.
+    /// Two symbols: one number and the counter.
     #[inline(always)]
     fn two<const UPDATE: bool>(&mut self, cdf: &mut [u16]) -> usize {
         let [f, count]: &mut [u16; 2] = cdf.try_into().unwrap();
         let (old, times) = (u32::from(*f), u32::from(*count));
         let limit = (((self.span >> 8) * (old >> 6)) >> 1) + 4;
-        // SymbolValue är under gränsen när hela fönstret är det.
+        // SymbolValue is below the limit when the whole window is.
         let (rest, one) = self.window.overflowing_sub(u64::from(limit) << 48);
         self.renorm(select(one, limit, self.span - limit), select(one, self.window, rest));
         if UPDATE {
@@ -165,20 +165,20 @@ impl<'a> SymbolDecoder<'a> {
         usize::from(one)
     }
 
-    /// Hur fort en tabell anpassas: långsammare ju fler gånger den använts.
-    /// Räknaren stannar på 32, så (count > 15) + (count > 31) är count >> 4.
+    /// How fast a table adapts: more slowly the more times it has been used.
+    /// The counter stops at 32, so (count > 15) + (count > 31) is count >> 4.
     #[inline(always)]
     fn rate<const N: usize>(count: u16) -> u32 {
         u32::from(count >> 4) + if N > 3 { 5 } else { 4 }
     }
 
-    /// Fler än två symboler, ett tal i taget: förlagan till `lanes`.
+    /// More than two symbols, one number at a time: the model for `lanes`.
     #[cfg(any(test, not(any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn plain<const N: usize, const L: usize, const UPDATE: bool>(&mut self, cdf: &mut Cdf<N, L>) -> usize {
         let value = (self.window >> 48) as u32;
         let (mut prev, mut cur) = (self.span, 0);
         let mut symbol = 0;
-        // Den sista symbolen har gränsen noll och behöver inte räknas.
+        // The last symbol has the limit zero and does not need to be computed.
         while symbol + 1 < N {
             let limit = (((self.span >> 8) * (u32::from(cdf.0[symbol]) >> 6)) >> 1) + 4 * (N - 1 - symbol) as u32;
             if value >= limit {
@@ -199,16 +199,16 @@ impl<'a> SymbolDecoder<'a> {
         symbol
     }
 
-    /// Tre eller fyra symboler. Nästa symbol väntar på bredden och fönstret
-    /// efter den här, och bara det, så gränserna räknas och väljs med vanliga
-    /// register: vägen genom ett brett register och minnet är nästan dubbelt
-    /// så lång. Tabellen anpassas brett, för den väntar ingen på.
+    /// Three or four symbols. The next symbol waits for the range and the window
+    /// after this one, and only that, so the limits are computed and chosen with ordinary
+    /// registers: the path through a wide register and memory is almost twice
+    /// as long. The table is adapted with wide registers, since nothing waits for that.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)]
     fn four<const N: usize, const UPDATE: bool>(&mut self, cdf: &mut [u16; 4]) -> usize {
         let value = (self.window >> 48) as u32;
         let range = self.span >> 8;
-        // Efter tabellens sista tal är gränsen noll, som alltid är nådd.
+        // After the last number of the table the limit is zero, which is always reached.
         let limit = |i: usize| if i + 1 < N { ((range * (u32::from(cdf[i]) >> 6)) >> 1) + 4 * (N - 1 - i) as u32 } else { 0 };
         let limits = [limit(0), limit(1), limit(2)];
         let before = [value < limits[0], value < limits[1], value < limits[2]];
@@ -226,71 +226,71 @@ impl<'a> SymbolDecoder<'a> {
         symbol
     }
 
-    /// Anpassar tabellen i `four` efter symbolen.
+    /// Adapts the table in `four` after the symbol.
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     fn adapt_four<const N: usize>(cdf: &mut [u16; 4], symbol: usize) {
         use std::arch::x86_64::*;
         let rate = Self::rate::<N>(cdf[3]);
-        // SAFETY: SSE2 finns alltid på x86-64, och tabellen har fyra tal.
+        // SAFETY: SSE2 always exists on x86-64, and the table has four numbers.
         unsafe {
             let f = _mm_loadl_epi64(cdf.as_ptr().cast());
-            // Båda svaren räknas medan symbolen väljs: läser nästa symbol
-            // samma tabell väntar den på det här också.
+            // Both answers are computed while the symbol is chosen: if the next symbol reads
+            // the same table it waits for this too.
             let rate = _mm_cvtsi32_si128(rate as i32);
             let up = _mm_add_epi16(f, _mm_srl_epi16(_mm_sub_epi16(_mm_set1_epi16(i16::MIN), f), rate));
             let down = _mm_sub_epi16(f, _mm_srl_epi16(f, rate));
-            // Satt från och med symbolen.
+            // Set from the symbol onward.
             let reached = _mm_cvtsi64_si128((u64::MAX << (16 * symbol as u32)) as i64);
             let new = _mm_or_si128(_mm_and_si128(reached, down), _mm_andnot_si128(reached, up));
-            // Räknaren ett steg upp, tills den är 32. Takten är så hög att
-            // den själv skiftas bort ovan.
+            // The counter one step up, until it is 32. The rate is so high that
+            // the counter itself is shifted away above.
             let one = _mm_setr_epi16(0, 0, 0, 1, 0, 0, 0, 0);
             let one = _mm_and_si128(_mm_cmpgt_epi16(_mm_set1_epi16(32), f), one);
             _mm_storel_epi64(cdf.as_mut_ptr().cast(), _mm_add_epi16(new, one));
         }
     }
 
-    /// Som ovan med NEON.
+    /// As above with NEON.
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
     fn adapt_four<const N: usize>(cdf: &mut [u16; 4], symbol: usize) {
         use std::arch::aarch64::*;
         const ONE: [u16; 4] = [0, 0, 0, 1];
         let rate = Self::rate::<N>(cdf[3]);
-        // SAFETY: NEON finns alltid på aarch64, och fälten har fyra tal.
+        // SAFETY: NEON always exists on aarch64, and the arrays have four numbers.
         unsafe {
             let f = vld1_u16(cdf.as_ptr());
             let rate = vdup_n_s16(-(rate as i16));
             let up = vadd_u16(f, vshl_u16(vsub_u16(vdup_n_u16(0x8000), f), rate));
             let down = vsub_u16(f, vshl_u16(f, rate));
-            // Satt från och med symbolen.
+            // Set from the symbol onward.
             let reached = vcreate_u16(u64::MAX << (16 * symbol as u32));
-            // Räknaren ett steg upp, tills den är 32.
+            // The counter one step up, until it is 32.
             let one = vand_u16(vclt_u16(f, vdup_n_u16(32)), vld1_u16(ONE.as_ptr()));
             vst1_u16(cdf.as_mut_ptr(), vadd_u16(vbsl_u16(reached, down, up), one));
         }
     }
 
-    /// Fler än fyra symboler: alla gränser räknas på en gång, åtta tal per
-    /// register (SSE2, som alla processorer med x86-64 har).
+    /// More than four symbols: all limits are computed at once, eight numbers per
+    /// register (SSE2, which all x86-64 processors have).
     ///
-    /// Platserna efter tabellens sista tal är noll, och räknaren sist är
-    /// högst 32. Båda ger gränsen noll, som alltid är nådd, och ändras inte
-    /// av anpassningen: takten är då så hög att räknaren skiftas bort. Därför
-    /// behövs inga undantag för dem.
+    /// The places after the last number of the table are zero, and the counter at the end is
+    /// at most 32. Both give the limit zero, which is always reached, and are not changed
+    /// by the adaptation: the rate is then so high that the counter is shifted away. So
+    /// no exceptions are needed for them.
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     fn lanes<const N: usize, const L: usize, const UPDATE: bool>(&mut self, cdf: &mut Cdf<N, L>) -> usize {
         use std::arch::x86_64::*;
         assert!(L == 4 || L == 8 || L == 16);
-        // Gränsen före den första symbolen är hela bredden.
+        // The limit before the first symbol is the whole range.
         let mut limits = [0u16; 17];
         limits[0] = self.span as u16;
         let rate = Self::rate::<N>(cdf.0[L - 1]);
-        // SAFETY: SSE2 finns alltid på x86-64. Läsningarna och skrivningarna
-        // går mot fyra tal när L är fyra och annars åtta från en plats som är
-        // noll eller åtta, och så många har tabellerna och `limits`.
+        // SAFETY: SSE2 always exists on x86-64. The loads and stores
+        // access four numbers when L is four and otherwise eight from a place that is
+        // zero or eight, and the tables and `limits` have that many.
         let symbol = unsafe {
             let range = _mm_shufflelo_epi16::<0>(_mm_cvtsi32_si128((self.span & 0xff00) as i32));
             let value = _mm_shufflelo_epi16::<0>(_mm_cvtsi32_si128((self.window >> 48) as i32));
@@ -299,26 +299,26 @@ impl<'a> SymbolDecoder<'a> {
             let half = |at: usize| {
                 let from = cdf.0.as_ptr().add(at);
                 let f = if L == 4 { _mm_loadl_epi64(from.cast()) } else { _mm_loadu_si128(from.cast()) };
-                // f är under 32768. Med de sex lägsta bitarna borta och dubblat är
-                // den övre halvan av produkten med (span >> 8) << 8 just
+                // f is below 32768. With the six lowest bits removed and doubled,
+                // the upper half of the product with (span >> 8) << 8 is exactly
                 // ((span >> 8) * (f >> 6)) >> 1.
                 let even = _mm_and_si128(f, _mm_set1_epi16(-64));
                 let limit = _mm_mulhi_epu16(_mm_add_epi16(even, even), range);
                 let limit = _mm_add_epi16(limit, _mm_loadu_si128(Least::<N>::TABLE.as_ptr().add(at).cast()));
                 let to = limits.as_mut_ptr().add(1 + at);
                 if L == 4 { _mm_storel_epi64(to.cast(), limit) } else { _mm_storeu_si128(to.cast(), limit) }
-                // Satt från och med symbolen: value >= limit, utan tecken.
+                // Set from the symbol onward: value >= limit, unsigned.
                 (f, _mm_cmpeq_epi16(_mm_subs_epu16(limit, value), _mm_setzero_si128()))
             };
             let adapt = |last: bool, (f, reached): (__m128i, __m128i)| {
-                // Före symbolen växer talet med ( 32768 - f ) >> rate, annars
-                // krymper det med f >> rate.
+                // Before the symbol the number grows by ( 32768 - f ) >> rate, otherwise
+                // it shrinks by f >> rate.
                 let left = _mm_sub_epi16(_mm_set1_epi16(i16::MIN), f);
                 let from = _mm_or_si128(_mm_and_si128(reached, f), _mm_andnot_si128(reached, left));
                 let step = _mm_srl_epi16(from, _mm_cvtsi32_si128(rate as i32));
                 let new = _mm_add_epi16(f, _mm_sub_epi16(_mm_xor_si128(step, reached), reached));
                 if last {
-                    // Räknaren ett steg upp, tills den är 32.
+                    // The counter one step up, until it is 32.
                     let one = if L == 4 { _mm_setr_epi16(0, 0, 0, 1, 0, 0, 0, 0) } else { _mm_setr_epi16(0, 0, 0, 0, 0, 0, 0, 1) };
                     _mm_add_epi16(new, _mm_and_si128(_mm_cmpgt_epi16(_mm_set1_epi16(32), f), one))
                 } else {
@@ -347,13 +347,13 @@ impl<'a> SymbolDecoder<'a> {
                 found.trailing_zeros() as usize / 2
             }
         };
-        // Räknarens plats är alltid nådd, så symbolen är redan under L.
+        // The place of the counter is always reached, so the symbol is already below L.
         let symbol = symbol & (L - 1);
         self.take(limits[symbol].into(), limits[symbol + 1].into());
         symbol
     }
 
-    /// Som ovan med NEON, som alla processorer med aarch64 har.
+    /// As above with NEON, which all aarch64 processors have.
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
     fn lanes<const N: usize, const L: usize, const UPDATE: bool>(&mut self, cdf: &mut Cdf<N, L>) -> usize {
@@ -363,13 +363,13 @@ impl<'a> SymbolDecoder<'a> {
         limits[0] = self.span as u16;
         let rate = Self::rate::<N>(cdf.0[L - 1]);
         let mut symbol = 0;
-        // SAFETY: NEON finns alltid på aarch64. Läsningarna och skrivningarna
-        // går mot fyra tal när L är fyra och annars åtta från en plats som är
-        // noll eller åtta, och så många har tabellerna och `limits`.
+        // SAFETY: NEON always exists on aarch64. The loads and stores
+        // access four numbers when L is four and otherwise eight from a place that is
+        // zero or eight, and the tables and `limits` have that many.
         unsafe {
-            // span är minst 32768, så (span >> 8) << 8 är ett negativt tal med
-            // tecken: 65536 för litet. Den dubblade övre halvan av produkten med
-            // f blir då 2 * f för liten, och det läggs till igen.
+            // span is at least 32768, so (span >> 8) << 8 is a negative number when
+            // signed: 65536 too small. The doubled upper half of the product with
+            // f is then 2 * f too small, and that is added back.
             let range = vdupq_n_s16((self.span & 0xff00) as u16 as i16);
             let value = vdupq_n_u16((self.window >> 48) as u16);
             let mut at = 0;
@@ -381,7 +381,7 @@ impl<'a> SymbolDecoder<'a> {
                 let limit = vaddq_u16(vaddq_u16(limit, vaddq_u16(even, even)), vld1q_u16(Least::<N>::TABLE.as_ptr().add(at)));
                 let to = limits.as_mut_ptr().add(1 + at);
                 if L == 4 { vst1_u16(to, vget_low_u16(limit)) } else { vst1q_u16(to, limit) }
-                // Satt före symbolen.
+                // Set before the symbol.
                 let before = vcgtq_u16(limit, value);
                 symbol += usize::from(vaddvq_u16(vshrq_n_u16::<15>(before)));
                 if UPDATE {
@@ -401,23 +401,23 @@ impl<'a> SymbolDecoder<'a> {
         symbol
     }
 
-    /// Anpassas tabellerna?
+    /// Do the tables adapt?
     #[inline(always)]
     pub fn updates(&self) -> bool {
         self.update
     }
 
-    /// read_bool: en bit med lika sannolikhet för noll och ett.
+    /// read_bool: a bit with equal probability for zero and one.
     #[inline(always)]
     pub fn bool(&mut self) -> bool {
         let limit = ((self.span >> 8) << 7) + 4;
-        // SymbolValue är under gränsen när hela fönstret är det.
+        // SymbolValue is below the limit when the whole window is.
         let (rest, one) = self.window.overflowing_sub(u64::from(limit) << 48);
         self.renorm(select(one, limit, self.span - limit), select(one, self.window, rest));
         one
     }
 
-    /// read_literal, L(n) i standarden: `n` bitar med den högsta först.
+    /// read_literal, L(n) in the standard: `n` bits with the highest first.
     #[inline]
     pub fn literal(&mut self, n: u32) -> u32 {
         let mut x = 0;
@@ -427,8 +427,8 @@ impl<'a> SymbolDecoder<'a> {
         x
     }
 
-    /// NS(n) i standarden: ett tal under `n`, där de lägsta talen får en bit
-    /// mindre. `n` ska vara minst 1.
+    /// NS(n) in the standard: a number below `n`, where the lowest numbers get one bit
+    /// less. `n` must be at least 1.
     pub fn ns(&mut self, n: u32) -> u32 {
         let w = 32 - n.leading_zeros();
         let m = (1u32 << w) - n;
@@ -439,15 +439,15 @@ impl<'a> SymbolDecoder<'a> {
         (v << 1) - m + self.literal(1)
     }
 
-    /// Antal bitar som är förbrukade, räknat från rutans början. Kan gå förbi
-    /// slutet när strömmen är trasig.
+    /// Number of bits consumed, counted from the start of the tile. Can go past
+    /// the end when the stream is broken.
     pub fn consumed(&self) -> usize {
         (self.pos as i64 * 8 - 15 - i64::from(self.ahead)).max(0) as usize
     }
 
-    /// Kravet i exit_symbol (8.2.4): där avkodaren står ska det finnas en
-    /// etta, och efter den bara nollor till rutans slut. Stämmer det inte har
-    /// tolkningen gått snett någonstans i rutan.
+    /// The requirement in exit_symbol (8.2.4): where the decoder stands there must be a
+    /// one, and after it only zeros to the end of the tile. If that does not hold,
+    /// the parsing has gone wrong somewhere in the tile.
     pub fn ends_cleanly(&self) -> bool {
         let at = self.consumed();
         if at >= self.data.len() * 8 {
@@ -458,8 +458,8 @@ impl<'a> SymbolDecoder<'a> {
     }
 }
 
-/// 4 * (N - 1 - i) för symbol i av N, och noll efter dem: den minsta bredd
-/// varje följande symbol ska ha kvar (EC_MIN_PROB).
+/// 4 * (N - 1 - i) for symbol i of N, and zero after them: the smallest range
+/// that each following symbol must have left (EC_MIN_PROB).
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 struct Least<const N: usize>;
 
@@ -480,7 +480,7 @@ impl<const N: usize> Least<N> {
 mod tests {
     use super::*;
 
-    /// Standardens beskrivning rakt av, en bit i taget, att jämföra med.
+    /// The description in the standard as it stands, one bit at a time, to compare with.
     struct Plain<'a> {
         data: &'a [u8],
         bit: usize,
@@ -573,7 +573,7 @@ mod tests {
         }
     }
 
-    /// En slumpad fördelning med N symboler, där ingen har bredden noll.
+    /// A random distribution with N symbols, where none has zero width.
     fn random_cdf(rng: &mut Rng, n: usize) -> Vec<u16> {
         let mut cuts: Vec<u32> = (0..n - 1).map(|_| 1 + rng.next() % 32767).collect();
         cuts.sort_unstable();
@@ -583,7 +583,7 @@ mod tests {
         cdf
     }
 
-    /// En tabell av vilken form som helst, för proven.
+    /// A table of any form, for the tests.
     trait Any {
         fn read(&mut self, d: &mut SymbolDecoder<'_>, plain: bool) -> usize;
         fn table(&self) -> Vec<u16>;
@@ -612,7 +612,7 @@ mod tests {
         pick!(2 2, 3 4, 4 4, 5 8, 6 8, 7 8, 8 8, 9 16, 10 16, 11 16, 12 16, 13 16, 14 16, 15 16, 16 16)
     }
 
-    /// Tabeller som är så sneda de kan bli, i stigande ordning.
+    /// Tables that are as skewed as they can be, in ascending order.
     fn steep_cdf(rng: &mut Rng, n: usize, sort: usize) -> Vec<u16> {
         let mut cdf: Vec<u16> = match sort % 4 {
             0 => random_cdf(rng, n)[..n - 1].to_vec(),
@@ -645,7 +645,7 @@ mod tests {
             let mut fast = SymbolDecoder::new(&data, !update);
             let mut one_by_one = SymbolDecoder::new(&data, !update);
             let mut plain = Plain::new(&data);
-            // Läser också långt förbi slutet, som en trasig ström kan göra.
+            // Also reads far past the end, as a broken stream can do.
             for step in 0..len * 6 + 40 {
                 assert_eq!(fast.ends_cleanly(), plain.ends_cleanly(), "slutet, varv {round} steg {step}");
                 let which = (rng.next() % 17) as usize;
@@ -676,7 +676,7 @@ mod tests {
             y = 2 * y + u32::from(b.bool());
         }
         assert_eq!(x, y);
-        // NS(5): 0, 1, 2 får två bitar, 3 och 4 får tre.
+        // NS(5): 0, 1, 2 get two bits, 3 and 4 get three.
         let v = a.ns(5);
         let first = b.literal(2);
         let expected = if first < 3 { first } else { (first << 1) - 3 + b.literal(1) };

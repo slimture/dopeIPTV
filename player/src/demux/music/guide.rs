@@ -1,24 +1,25 @@
-//! Hittar i en fil med bara ljudramar, som MP3: hur lång den är, och var en tid
-//! ligger. Ramarna säger inte sin tid, så den räknas från början där det går.
+//! Finds, in a file with only audio frames such as MP3, how long it is and where a time is. The
+//! frames do not state their time, so it is counted from the start where possible.
 
-/// Så ofta sparas en rams plats.
+/// The position of a frame is saved this often.
 const STEP: u64 = 64;
-/// Så många ramar avkodas före målet: i MP3 ligger en del av en ram i de förra.
+/// This many frames are decoded before the target: in MP3 a part of a frame is stored in the previous
+/// ones.
 const ROLL: u64 = 10;
-/// MP3-avkodarens egen fördröjning, i prov.
+/// The MP3 decoder's own delay, in samples.
 const DECODER: u64 = 529;
 
-/// Kodarens anteckningar i den första ramen.
+/// The encoder's notes in the first frame.
 #[derive(Default)]
 struct Notes {
     frames: Option<u64>,
-    /// Var varje hundradel av tiden ligger, i 256-delar av filen.
+    /// Where each hundredth of the time is, in 256ths of the file.
     table: Option<[u8; 100]>,
-    /// Prov i början och slutet som kodaren lade till.
+    /// Samples at the start and the end that the encoder added.
     padding: Option<(u64, u64)>,
 }
 
-/// En ram som inte är ljud utan kodarens anteckningar.
+/// A frame that is not audio but the encoder's notes.
 fn notes(d: &[u8]) -> Option<Notes> {
     let number = |at: usize| Some(u32::from_be_bytes(*d.get(at..)?.first_chunk()?).into());
     if d.get(36..).is_some_and(|d| d.starts_with(b"VBRI")) {
@@ -56,17 +57,17 @@ fn notes(d: &[u8]) -> Option<Notes> {
 }
 
 pub struct Guide {
-    /// Prov i varje ram, och bytes i snitt när ramen säger det exakt.
+    /// Samples in each frame, and bytes on average when the frame states it exactly.
     per: u64,
     pace: f64,
-    /// Där ljudet börjar och slutar i filen.
+    /// Where the audio starts and ends in the file.
     first: u64,
     pub end: u64,
-    /// Var 64:e rams plats, så långt filen är läst i ett svep.
+    /// The position of every 64th frame, as far as the file has been read in one go.
     marks: Vec<u64>,
     frames: u64,
     read: u64,
-    /// Är alla ramar lika stora?
+    /// Are all frames the same size?
     even: bool,
     size: u64,
     notes: Notes,
@@ -78,7 +79,7 @@ impl Guide {
         Self { per: per.into(), pace, first, end, marks: Vec::new(), frames: 0, read: first, even: true, size: 0, notes: Notes::default(), noted: false }
     }
 
-    /// Är det här kodarens anteckningar? Då är det inget ljud.
+    /// Are these the encoder's notes? Then it is not audio.
     pub fn note(&mut self, at: u64, frame: &[u8]) -> bool {
         if self.frames > 0 || self.noted {
             return false;
@@ -91,7 +92,7 @@ impl Guide {
         true
     }
 
-    /// En ram till, där den förra slutade.
+    /// One more frame, where the previous one ended.
     pub fn count(&mut self, at: u64, size: u64) {
         if at < self.read {
             return;
@@ -106,7 +107,7 @@ impl Guide {
         (self.frames, self.read) = (self.frames + 1, at + size);
     }
 
-    /// Bytes per ram i snitt.
+    /// Bytes per frame on average.
     fn average(&self) -> f64 {
         let whole = self.end.saturating_sub(self.first) as f64;
         match self.notes.frames {
@@ -121,7 +122,7 @@ impl Guide {
         self.notes.frames.unwrap_or_else(|| (self.end.saturating_sub(self.first) as f64 / self.average()).round() as u64)
     }
 
-    /// Från och till vilket prov ur avkodaren det är musik.
+    /// From and up to which sample out of the decoder it is music.
     pub fn heard(&self) -> (u64, u64) {
         match self.notes.padding {
             Some((start, end)) if self.notes.frames.is_some() => {
@@ -137,8 +138,8 @@ impl Guide {
         (self.frames > 0).then(|| if to == u64::MAX { self.total() * self.per } else { to - from })
     }
 
-    /// Var läsningen ska börja för att nå ett prov, och vilken ram som ligger
-    /// där. Inget nummer när det inte är säkert vilken det är.
+    /// Where reading must start to reach a sample, and which frame is there. No number when it is not
+    /// certain which one it is.
     pub fn place(&self, sample: u64) -> (u64, Option<u64>) {
         let frame = (sample / self.per).saturating_sub(ROLL);
         if let Some(&at) = self.marks.get((frame / STEP) as usize) {
@@ -153,7 +154,7 @@ impl Guide {
             }
             None => frame as f64 * self.average(),
         };
-        // Hellre en halv ram för tidigt än mitt i den vi ville ha.
+        // Better half a frame too early than in the middle of the one we wanted.
         let into = (into - self.average() / 2.0).max(0.0) as u64;
         ((self.first + into).min(self.end), None)
     }
@@ -162,7 +163,7 @@ impl Guide {
         self.notes.table.as_ref().filter(|_| !self.even || self.pace <= 0.0)
     }
 
-    /// Vilken ram är det som ligger vid `at`? Exakt när alla är lika stora.
+    /// Which frame is the one at `at`? Exact when all are the same size.
     pub fn frame_at(&self, at: u64) -> u64 {
         let into = at.saturating_sub(self.first) as f64;
         let Some(table) = self.table() else { return (into / self.average()).round() as u64 };

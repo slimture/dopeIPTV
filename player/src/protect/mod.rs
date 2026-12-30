@@ -1,10 +1,10 @@
-//! Vilket skydd en ström har: systemet, namnen på nycklarna, det systemet behöver för att
-//! be om dem (`pssh`) och var licensen finns. Här läses bara det som står i listorna och
-//! filerna. Att låsa upp är någon annans sak: `demux::mp4` för ClearKey, `widevine` för Widevine
-//! på Android, och för FairPlay systemets egen del i telefonen.
+//! Which protection a stream has: the system, the names of the keys, what the system needs in order
+//! to ask for them (`pssh`) and where the license is. Here only what the playlists and the files say
+//! is read. Decrypting is someone else's job: `demux::mp4` for ClearKey, `widevine` for Widevine
+//! on Android, and for FairPlay the system's own part in the phone.
 //!
-//! Efter ISO 23001-7 (`pssh`, `tenc`, `cenc:default_KID`), DASH-IF:s riktlinjer för
-//! innehållsskydd (`Laurl`), RFC 8216 (`KEYFORMAT`) och W3C:s format för `cenc`.
+//! After ISO 23001-7 (`pssh`, `tenc`, `cenc:default_KID`), the DASH-IF guidelines for
+//! content protection (`Laurl`), RFC 8216 (`KEYFORMAT`) and the W3C format for `cenc`.
 pub mod json;
 pub mod license;
 pub(crate) mod vault;
@@ -15,14 +15,14 @@ use std::fmt;
 pub use license::License;
 pub use vault::{Licensing, Outcome, Vault};
 
-/// Namnet på en nyckel.
+/// The name of a key.
 pub type Id = [u8; 16];
 
-/// En `pssh` är några hundra bytes. Större än så är den trasig.
+/// A `pssh` is a few hundred bytes. Larger than this it is broken.
 const MOST_PSSH: usize = 64 << 10;
 const MOST_IDS: usize = 1000;
 
-/// Talen är desamma i C och ändras aldrig: de är bitar, för en ström kan ha flera.
+/// The numbers are the same in C and never change: they are bits, because a stream can have several.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum System {
@@ -30,9 +30,9 @@ pub enum System {
     Widevine = 2,
     PlayReady = 4,
     FairPlay = 8,
-    /// Något vi inte känner igen.
+    /// Something we do not recognize.
     Unknown = 16,
-    /// Bara namnen på nycklarna, för vilket system som helst.
+    /// Only the names of the keys, for any system.
     Common = 32,
 }
 
@@ -50,7 +50,7 @@ impl System {
         }
     }
 
-    /// `urn:uuid:…` i DASH och HLS, och namnen som används i HLS, Android och Kodi.
+    /// `urn:uuid:…` in DASH and HLS, and the names used in HLS, Android and Kodi.
     pub fn named(name: &str) -> Option<Self> {
         let name = name.trim().to_ascii_lowercase();
         if let Some(id) = name.strip_prefix("urn:uuid:") {
@@ -71,13 +71,13 @@ impl System {
             Self::Widevine => "Widevine",
             Self::PlayReady => "PlayReady",
             Self::FairPlay => "FairPlay",
-            Self::Unknown => "ett okänt skydd",
+            Self::Unknown => "an unknown protection",
             Self::Common => "Common Encryption",
         }
     }
 }
 
-/// Flera system på en gång.
+/// Several systems at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Systems(u32);
 
@@ -90,12 +90,12 @@ impl Systems {
         self.0 & system as u32 != 0
     }
 
-    /// Som i C.
+    /// As in C.
     pub fn bits(self) -> u32 {
         self.0
     }
 
-    /// Bara sådana som vi vet namnet på och inte kan öppna själva.
+    /// Only those whose name we know and that we cannot open ourselves.
     pub fn foreign(self) -> Self {
         Self(self.0 & (System::Widevine as u32 | System::PlayReady as u32 | System::FairPlay as u32))
     }
@@ -113,33 +113,33 @@ impl FromIterator<System> for Systems {
     }
 }
 
-/// "Widevine", "Widevine och PlayReady".
+/// "Widevine", "Widevine and PlayReady".
 impl fmt::Display for Systems {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let names: Vec<_> = System::ALL.into_iter().filter(|s| self.has(*s)).map(System::name).collect();
         match &names[..] {
-            [] => f.write_str("ett okänt skydd"),
+            [] => f.write_str("an unknown protection"),
             [one] => f.write_str(one),
-            [first @ .., last] => write!(f, "{} och {last}", first.join(", ")),
+            [first @ .., last] => write!(f, "{} and {last}", first.join(", ")),
         }
     }
 }
 
-/// Ett skydd, så som strömmen beskriver det.
+/// A protection, the way the stream describes it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Protection {
     pub system: System,
     pub ids: Vec<Id>,
-    /// Hela lådan, med sitt huvud: så vill Android ha den. Tom när den saknas.
+    /// The whole box, with its header: that is how Android wants it. Empty when it is missing.
     pub pssh: Vec<u8>,
-    /// Licensserverns adress. För FairPlay länken som börjar med `skd://`.
+    /// The address of the license server. For FairPlay the link that starts with `skd://`.
     pub address: Option<String>,
 }
 
-/// Adressen kan vara hemlig, så den syns inte.
+/// The address can be secret, so it is not shown.
 impl fmt::Debug for Protection {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}({} nycklar, pssh {}, adress {})", self.system, self.ids.len(), self.pssh.len(), self.address.is_some())
+        write!(f, "{:?}({} keys, pssh {}, address {})", self.system, self.ids.len(), self.pssh.len(), self.address.is_some())
     }
 }
 
@@ -148,7 +148,7 @@ impl Protection {
         Self { system, ids: Vec::new(), pssh: Vec::new(), address: None }
     }
 
-    /// Ur en hel `pssh`-låda.
+    /// From a whole `pssh` box.
     pub fn from_pssh(data: &[u8]) -> Option<Self> {
         let size = u32::from_be_bytes(*data.first_chunk()?) as usize;
         if data.len() > MOST_PSSH || size > data.len() || data.get(4..8)? != b"pssh" {
@@ -166,7 +166,7 @@ impl Protection {
         Some(this)
     }
 
-    /// Det som en systems egen uppgift är när den ligger utan låda, som i `mspr:pro`.
+    /// What a system's own data is when it lies without a box, as in `mspr:pro`.
     pub fn from_data(system: System, id: Id, data: &[u8]) -> Self {
         let mut this = Self::new(system);
         if data.len() + 32 <= MOST_PSSH {
@@ -178,7 +178,7 @@ impl Protection {
     }
 }
 
-/// Sexton bytes som hexsiffror, med eller utan streck.
+/// Sixteen bytes as hex digits, with or without dashes.
 pub fn id_of(text: &str) -> Option<Id> {
     let text = text.trim();
     let digits: Vec<u8> = text.bytes().filter(|&b| b != b'-').take(33).collect();
@@ -205,7 +205,7 @@ mod tests {
         }
         assert_eq!(System::named("identity"), None);
         let all: Systems = [System::FairPlay, System::Widevine, System::ClearKey].into_iter().collect();
-        assert_eq!((all.to_string(), all.foreign().to_string(), all.bits()), ("ClearKey, Widevine och FairPlay".into(), "Widevine och FairPlay".into(), 11));
+        assert_eq!((all.to_string(), all.foreign().to_string(), all.bits()), ("ClearKey, Widevine and FairPlay".into(), "Widevine and FairPlay".into(), 11));
         assert!(Systems::from_iter([System::Unknown, System::Common, System::ClearKey]).foreign().is_empty());
     }
 
@@ -216,13 +216,13 @@ mod tests {
         assert_eq!(Protection::from_pssh(&old.pssh), Some(old.clone()));
         let common = 0x1077efec_c0b2_4d02_ace3_3c1e52e2fb4b_u128.to_be_bytes();
         let new = [&68u32.to_be_bytes()[..], b"pssh\x01\0\0\0", &common, &2u32.to_be_bytes(), &[1; 16], &[2; 16], &0u32.to_be_bytes()].concat();
-        // Det som ligger efter lådan hör inte till.
+        // What lies after the box does not belong to it.
         let new = Protection::from_pssh(&[&new[..], b"mer"].concat()).unwrap();
         assert_eq!((new.system, new.ids, new.pssh.len()), (System::Common, vec![[1; 16], [2; 16]], 68));
         for end in 0..old.pssh.len() {
             assert_eq!(Protection::from_pssh(&old.pssh[..end]), None);
         }
-        // Fler nycklar än det finns plats för.
+        // More keys than there is room for.
         let wild = [&32u32.to_be_bytes()[..], b"pssh\x01\0\0\0", &common, &u32::MAX.to_be_bytes()].concat();
         assert_eq!(Protection::from_pssh(&wild), None);
         let secret = Protection { address: Some("https://server/hemlig".into()), ..old };

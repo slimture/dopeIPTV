@@ -1,5 +1,5 @@
-//! Ritningen med OpenGL, i Mesas programvara utan skärm: samma färger som en
-//! uträkning på processorn, i alla sorters sammanhang som Qt kan ge oss.
+//! The drawing with OpenGL, in Mesa's software without a screen: the same colors as a
+//! computation on the processor, in all kinds of contexts that Qt can give us.
 #![cfg(feature = "prov")]
 use dopeplayer::draw::view::{View, Zoom};
 use dopeplayer::draw::{font::Fonts, subtitles::Subtitles};
@@ -35,24 +35,24 @@ const GL: u32 = 0x30a2;
 const ES: u32 = 0x30a0;
 
 fn address(name: &CStr) -> *const c_void {
-    // SAFETY: ett namn med avslutande nolla.
+    // SAFETY: a name with a terminating zero.
     unsafe { eglGetProcAddress(name.as_ptr()) }
 }
 
-/// Anropar en funktion i OpenGL med heltal och pekare.
+/// Calls a function in OpenGL with integers and pointers.
 macro_rules! gl {
     ($name:literal, $($arg:expr => $kind:ty),*) => {
-        // SAFETY: typerna följer OpenGL:s beskrivning, och sammanhanget är aktivt.
+        // SAFETY: the types follow the OpenGL description, and the context is current.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> u32>(address($name))($($arg),*) }
     };
 }
 
-/// Som på ett grafikkort, fast det här är processorn. Den snabba vägen provas för sig.
+/// As on a GPU, although this is the processor. The fast path is tested separately.
 ///
 /// # Safety
-/// Ett sammanhang är aktivt.
+/// A context is current.
 unsafe fn careful() -> Renderer {
-    // SAFETY: enligt ovan.
+    // SAFETY: as above.
     let mut renderer = unsafe { Renderer::new(&address) }.unwrap();
     assert!(renderer.software(), "det här är Mesas programvara");
     renderer.set_software(false);
@@ -64,7 +64,7 @@ struct Context(*mut c_void, *mut c_void);
 impl Context {
     fn new(api: u32, version: (i32, i32), core: bool) -> Self {
         let attributes = [0x3098, version.0, 0x30fb, version.1, if core { 0x30fd } else { 0x3038 }, 1, 0x3038];
-        // SAFETY: Mesas läge utan skärm, och listan slutar med EGL_NONE.
+        // SAFETY: Mesa's mode without a screen, and the list ends with EGL_NONE.
         unsafe {
             let display = eglGetPlatformDisplay(0x31dd, null(), null());
             assert!(eglInitialize(display, null_mut(), null_mut()) != 0 && eglBindAPI(api) != 0);
@@ -77,7 +77,7 @@ impl Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång.
+        // SAFETY: released once.
         unsafe {
             eglMakeCurrent(self.0, null(), null(), null_mut());
             eglDestroyContext(self.0, self.1);
@@ -85,7 +85,7 @@ impl Drop for Context {
     }
 }
 
-/// En yta att rita på, med rader nerifrån och upp som i OpenGL.
+/// A surface to draw on, with rows from the bottom up as in OpenGL.
 struct Target {
     framebuffer: u32,
     size: (i32, i32),
@@ -108,7 +108,7 @@ impl Target {
         Self { framebuffer, size: (w, h) }
     }
 
-    /// Raderna uppifrån, när bilden ritades vänd.
+    /// The rows from the top, when the picture was drawn flipped.
     fn read(&self) -> Vec<[u8; 3]> {
         let (w, h) = self.size;
         let mut data = vec![0u8; (w * h * 4) as usize];
@@ -120,7 +120,7 @@ impl Target {
 }
 
 impl Target {
-    /// Raderna uppifrån, med tio bitar per färg.
+    /// The rows from the top, with ten bits per color.
     fn read_deep(&self) -> Vec<[u16; 3]> {
         let (w, h) = self.size;
         let mut data = vec![0u32; (w * h) as usize];
@@ -137,12 +137,12 @@ fn samma_farger_som_standarden_i_alla_sammanhang() {
         [(GL, (3, 0), false), (GL, (3, 3), true), (GL, (4, 1), true), (ES, (3, 0), false)]
     {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         for (w, h) in [(720, 576), (1280, 720), (720, 576)] {
             let picture = picture(w, h, (0, 0));
             let target = Target::new(w as i32, h as i32);
-            // Det som värden kan ha lämnat efter sig.
+            // What the host may have left behind.
             for state in [0x0be2, 0x0c11, 0x0b71] {
                 gl!(c"glEnable", state => u32);
             }
@@ -159,7 +159,7 @@ fn samma_farger_som_standarden_i_alla_sammanhang() {
                 pixel.iter().zip(right).for_each(|(&a, b)| worst = worst.max((f64::from(a) - b).abs()));
             }
             println!("{version:?} {w}x{h}: störst skillnad {worst:.2} av 255");
-            // Bara den sista avrundningen till en byte, och lite för flyttalen.
+            // Only the last rounding to a byte, and a little for the floats.
             assert!(worst < 0.52, "{worst}");
         }
     }
@@ -168,10 +168,10 @@ fn samma_farger_som_standarden_i_alla_sammanhang() {
 #[test]
 fn form_storlek_och_tom_yta() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let black = |p: &[u8; 3]| p.iter().all(|&v| v == 0);
-    // En helt vit bild i 4:3, för att se kanterna.
+    // An all white picture in 4:3, to see the edges.
     let white = made(format(720, 576, (4, 3)), |plane, _, _| [235, 128, 128][plane]);
     for (w, h, across, down) in [(640, 360, 480, 360), (300, 900, 300, 225), (1920, 1080, 1440, 1080), (40, 30, 40, 30)] {
         let target = Target::new(w, h);
@@ -185,7 +185,7 @@ fn form_storlek_och_tom_yta() {
         renderer.draw(None, None, target.framebuffer, w, h, true);
         assert!(target.read().iter().all(|p| black(p)));
     }
-    // Åt rätt håll: överst i bilden är mörkt, underst ljust.
+    // The right way up: the top of the picture is dark, the bottom bright.
     let slope = made(format(720, 576, (4, 3)), |plane, _, y| if plane == 0 { 16 + y * 219 / 576 } else { 128 });
     let target = Target::new(1440, 1080);
     renderer.draw(Some(&slope), None, target.framebuffer, 1440, 1080, true);
@@ -193,16 +193,16 @@ fn form_storlek_och_tom_yta() {
     let column: Vec<u8> = shown.iter().skip(700).step_by(1440).map(|p| p[1]).collect();
     let back = column.windows(2).map(|p| i32::from(p[0]) - i32::from(p[1])).max().unwrap();
     println!("största hack bakåt: {back}");
-    // Kurvan slår över lite vid varje trappsteg, och här är stegen en nivå höga.
+    // The curve overshoots a little at each step, and here the steps are one level high.
     assert!(column[0] < 5 && column[1079] > 250 && back <= 1, "förstoringen ska vara jämn");
     renderer.draw(Some(&slope), None, target.framebuffer, 1440, 1080, false);
     assert!(target.read()[700][1] > 250);
 }
 
-/// Samma bild med tio bitar.
+/// The same picture with ten bits.
 fn deeper(picture: &Arc<Picture>) -> Arc<Picture> {
     let views = [0, 1, 2].map(|n| picture.plane(n));
-    // Med fullt omfång är vitt 1023. Färgens nolla ligger alltid i mitten.
+    // With full range white is 1023. The zero of the chroma is always in the middle.
     let full = picture.format.colours().full_range;
     made(VideoFormat { depth: (10, 10), ..picture.format }, |n, x, y| match views[n].samples {
         Samples::U8(samples) => {
@@ -213,7 +213,7 @@ fn deeper(picture: &Arc<Picture>) -> Arc<Picture> {
     })
 }
 
-/// Utan grafikkort: samma färger som annars, och bara förstoringen är enklare.
+/// Without a GPU: the same colors as otherwise, and only the upscaling is simpler.
 #[test]
 fn processorns_snabba_vag_ger_samma_bild() {
     let tone = View { brightness: 0.1, contrast: 1.2, ..View::default() };
@@ -225,16 +225,16 @@ fn processorns_snabba_vag_ger_samma_bild() {
     let pictures: Vec<_> = cases().into_iter().map(|(name, format)| (name, colourful(format))).chain([("Dolby Vision", own)]).collect();
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let (mut slow, mut quick) = unsafe { (careful(), Renderer::new(&address).unwrap()) };
         assert!(quick.software() && !slow.software());
-        // Fler val än vad som sparas, så de äldsta släpps och görs om.
+        // More choices than are saved, so the oldest are released and redone.
         for (name, picture) in pictures.iter().chain(pictures.iter().rev()) {
             for (what, view) in [("som den är", View::default()), ("ändrade färger", tone), ("skärpa", sharp)] {
                 for (w, h) in [(320, 180), (200, 112), (640, 360)] {
                     let target = Target::new(w, h);
-                    // Grafikkortet förminskar åtta bitar med färdiga mellanstorlekar. Med tio
-                    // räknar det medelvärdet, som processorn alltid gör.
+                    // The GPU downscales eight bits with ready-made intermediate sizes. With ten
+                    // it computes the average, as the processor always does.
                     let finished = picture.dolby.is_none() && view.sharpness == 0.0;
                     let wider = (finished && w < 320 && picture.format.depth == (8, 8)).then(|| deeper(picture));
                     let drawn = |renderer: &mut Renderer, picture: &Arc<Picture>| {
@@ -246,15 +246,16 @@ fn processorns_snabba_vag_ger_samma_bild() {
                     let far: Vec<i32> = right.iter().flatten().zip(shown.iter().flatten()).map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs()).collect();
                     let (worst, mean) = (*far.iter().max().unwrap(), f64::from(far.iter().sum::<i32>()) / far.len() as f64);
                     println!("{version:?} {name}, {what}, {w}x{h}: störst skillnad {worst}, i medel {mean:.3}");
-                    // Skärpan ritas alltid på det noga sättet.
+                    // The sharpness is always drawn in the careful way.
                     if w < 640 || view.sharpness > 0.0 {
-                        // Mesa blandar åttabitars färg till hela steg, och ett halvt steg blått blir ett helt på skärmen.
+                        // Mesa blends eight-bit color to whole steps, and half a step of blue becomes a whole one on the
+                        // screen.
                         let most = if w == 320 && view.sharpness == 0.0 { 2 } else { 1 };
                         if picture.format.colours().transfer == Transfer::Sdr || picture.dolby.is_some() || view.sharpness > 0.0 {
                             assert!(worst <= most, "{name}, {what}, {w}x{h}: {worst}");
                         } else {
-                            // I en stark ren färg är den mörkaste kanalen så känslig att en halv
-                            // avrundning av fjorton bitar ger upp till sju steg, i 82 färger av en miljon.
+                            // In a strong pure color the darkest channel is so sensitive that half a
+                            // rounding of fourteen bits gives up to seven steps, in 82 colors of a million.
                             let off = far.iter().filter(|&&v| v > most).count();
                             assert!(worst <= 8 && off * 5_000 <= far.len() && mean < 0.1, "{name}, {what}, {w}x{h}: {worst}, {off} av {}, {mean}", far.len());
                         }
@@ -265,8 +266,8 @@ fn processorns_snabba_vag_ger_samma_bild() {
     }
 }
 
-/// Genom bufferten ska kortet få exakt samma punkter som rakt ur minnet, även när formatet byts
-/// mellan bilderna och när texturen redan finns.
+/// Through the buffer the GPU must get exactly the same pixels as straight from memory, also when the
+/// format changes between the pictures and when the texture already exists.
 #[test]
 fn bufferten_ger_samma_bild_som_minnet() {
     use dopeplayer::gl::BUFFERED;
@@ -276,11 +277,11 @@ fn bufferten_ger_samma_bild_som_minnet() {
     let usual = BUFFERED.load(Relaxed);
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let (mut memory, mut buffer) = unsafe { (careful(), careful()) };
         let target = Target::new(320, 180);
         for (name, picture) in pictures.iter().flat_map(|p| [p, p]).chain(pictures.iter().rev()) {
-            // En ny bild varje gång, annars ligger den redan på kortet.
+            // A new picture every time, otherwise it is already on the GPU.
             let drawn = |renderer: &mut Renderer, on| {
                 BUFFERED.store(on, Relaxed);
                 renderer.draw(Some(&Arc::new((**picture).clone())), None, target.framebuffer, 320, 180, true);
@@ -293,13 +294,13 @@ fn bufferten_ger_samma_bild_som_minnet() {
     BUFFERED.store(usual, Relaxed);
 }
 
-/// Mesa får vara ett svagt grafikkort. Bara när bilder missas ritas det enklare, och
-/// då som på processorn.
+/// Mesa plays a weak GPU. Only when pictures are missed is it drawn more simply, and
+/// then as on the processor.
 #[test]
 fn ett_svagt_grafikkort_far_det_enklare() {
     for (api, version, core) in [(GL, (3, 3), true), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let (mut weak, mut quick) = unsafe { (careful(), Renderer::new(&address).unwrap()) };
         let picture = colourful(format(1280, 720, (0, 0)));
         let target = Target::new(3840, 2160);
@@ -320,18 +321,18 @@ fn ett_svagt_grafikkort_far_det_enklare() {
         let far = |other: Vec<[u8; 3]>| simple.iter().flatten().zip(other.iter().flatten()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(far(drawn(&mut quick, 1, 0)) <= 2 && simple != careful);
         assert!(!quick.eased(), "processorn har redan den snabba vägen");
-        // En annan storlek får ett nytt försök med det noga.
+        // Another size gets a new attempt with the careful one.
         let small = Target::new(1920, 1080);
         weak.draw(Some(&picture), None, small.framebuffer, 1920, 1080, true);
         assert!(!weak.eased());
     }
 }
 
-/// Den snabba förstoringen är jämn, även med fler bitar än åtta.
+/// The fast upscaling is smooth, also with more bits than eight.
 #[test]
 fn processorns_forstoring_ar_jamn() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut quick = unsafe { Renderer::new(&address) }.unwrap();
     for depth in [8u8, 10] {
         let most = 1 << (depth - 8);
@@ -348,11 +349,11 @@ fn processorns_forstoring_ar_jamn() {
     }
 }
 
-/// Tittarens val: punkt för punkt där bilden inte ändrar storlek.
+/// The viewer's choices: pixel by pixel where the picture does not change size.
 #[test]
 fn vridning_utsnitt_zoom_och_farger() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let (w, h) = (720usize, 576usize);
     let deep = VideoFormat { depth: (10, 10), ..format(w, h, (0, 0)) };
@@ -387,7 +388,7 @@ fn vridning_utsnitt_zoom_och_farger() {
             assert!(worst < most, "{view:?} {file}: {worst:.2} av 255");
         }
     }
-    // Dubbel storlek är mitten av bilden på en dubbelt så stor yta.
+    // Double size is the middle of the picture on a surface twice as large.
     let picture = picture(w, h, (0, 0));
     let (large, small) = (Target::new(1440, 1152), Target::new(720, 576));
     renderer.set_view(own, 0);
@@ -413,9 +414,9 @@ fn undertexten_ligger_ratt_over_bilden() {
         [(GL, (3, 0), false), (GL, (3, 3), true), (GL, (4, 1), true), (ES, (3, 0), false)]
     {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
-        // Bilden är 1200 bred i mitten av ytan.
+        // The picture is 1200 wide in the middle of the surface.
         let picture = picture(720, 576, (4, 3));
         let (w, h) = (1400usize, 900usize);
         let target = Target::new(w as i32, h as i32);
@@ -444,7 +445,7 @@ fn undertexten_ligger_ratt_over_bilden() {
                 }
             }
             assert!(covered > 3000 && worst <= 1, "{version:?} {text}: {covered} punkter, skillnad {worst}");
-            // Och borta igen när den är slut.
+            // And gone again when it has ended.
             renderer.draw(Some(&picture), None, target.framebuffer, w as i32, h as i32, turned);
             assert!(target.read() == plain);
         }
@@ -456,10 +457,10 @@ fn fler_bitar_och_hdr_som_standarderna() {
     let cases = cases();
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         let target = Target::new(320, 180);
-        // Åt båda hållen, så att inget blir kvar från formatet före.
+        // In both directions, so that nothing is left from the format before.
         for (name, format) in cases.iter().chain(cases.iter().rev()) {
             let picture = colourful(*format);
             renderer.draw(Some(&picture), None, target.framebuffer, 320, 180, true);
@@ -470,7 +471,7 @@ fn fler_bitar_och_hdr_som_standarderna() {
             let dithered = plan.is_some() || format.depth.1 > 8;
             assert!(worst < if dithered { 1.1 } else { 0.52 } && mean.abs() < 0.05, "{name}");
         }
-        // Tittarens tonkarta, och tillbaka till den vanliga.
+        // The viewer's tone map, and back to the usual one.
         for (curve, target_light) in [(Curve::Clip, 203.0), (Curve::Mobius, 100.0), (Curve::Reinhard, 400.0), (Curve::Hable, 203.0), (Curve::Bt2390, 600.0), (Curve::Bt2390, 203.0)] {
             for format in [cases[11].1, cases[12].1] {
                 let (picture, mapping) = (colourful(format), Mapping { curve, target: target_light });
@@ -489,10 +490,10 @@ fn fler_bitar_och_hdr_som_standarderna() {
 #[test]
 fn utjamningen_visar_det_som_ligger_mellan_stegen() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let (w, h) = (1024, 64);
-    // En mycket svag övergång: 64 av tio bitars 1024 steg.
+    // A very weak gradient: 64 of the 1024 steps of ten bits.
     let slope = made(VideoFormat { depth: (10, 10), ..format(w, h, (0, 0)) }, |plane, x, _| if plane == 0 { 400 + x / 16 } else { 512 });
     let target = Target::new(w as i32, h as i32);
     renderer.draw(Some(&slope), None, target.framebuffer, w as i32, h as i32, true);
@@ -506,11 +507,11 @@ fn utjamningen_visar_det_som_ligger_mellan_stegen() {
 #[test]
 fn forminskad_ar_medelvardet() {
     let _context = Context::new(ES, (3, 0), false);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let picture = colourful(VideoFormat { depth: (10, 10), sampling: Sampling::C444, ..format(960, 540, (0, 0)) });
     let whole = numbers(&picture, 0).0;
-    // Färgen är lagom stor för att inget ska klippas.
+    // The color is just large enough that nothing is clipped.
     let grey = made(VideoFormat { sampling: Sampling::Mono, ..picture.format }, |_, x, y| whole[y * 960 + x] as usize);
     let right = signals(&grey);
     for (w, h) in [(480, 270), (384, 216), (160, 90)] {
@@ -529,12 +530,12 @@ fn forminskad_ar_medelvardet() {
     }
 }
 
-/// Samma film och storlek som `visning_metall` jämför med Metal. OpenGL förminskar åtta bitar med
-/// färdiga mellanstorlekar, och tio bitar med medelvärdet, som Metal alltid räknar.
+/// The same film and size as `visning_metall` compares with Metal. OpenGL downscales eight bits with
+/// ready-made intermediate sizes, and ten bits with the average, which Metal always computes.
 #[test]
 fn atta_bitar_forminskas_mindre_noga_an_tio() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let (w, h, high) = (700, 500, 393);
     let film = ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=1280x718:r=1:d=1,format=yuv420p", "-c:v", "libx264", "-qp", "12", "-preset", "ultrafast", "-f", "h264"], &[]);
@@ -543,15 +544,16 @@ fn atta_bitar_forminskas_mindre_noga_an_tio() {
     let colour = Colour { matrix: Matrix::Bt709, ..Colour::default() };
     let shape = VideoFormat { colour, ..format(1280, 718, (0, 0)) };
     let picture = made(shape, |n, x, y| raw[start[n] + y * if n == 0 { 1280 } else { 640 } + x].into());
-    // Vad ett steg i varje plan ger på skärmen, enligt standarden.
+    // What one step in each plane gives on the screen, according to the standard.
     let four = made(VideoFormat { sampling: Sampling::C444, width: 4, height: 2, ..shape }, |n, x, _| if x == n + 1 { 129 } else { 128 });
     let four = signals(&four);
     let planes = [0, 1, 2].map(|n| numbers(&picture, n).0);
-    // Medelvärdet av det som ryms, räknat i planets egna punkter. Färgen ligger en halv punkt åt vänster.
+    // The average of what fits, computed in the plane's own samples. The chroma is half a sample to the
+    // left.
     let mean = |n: usize, x: i32, y: i32| {
         let (part, aside) = if n == 0 { (1.0, 0.0) } else { (2.0, 0.25) };
         let (wide, tall) = (1280.0 / part, 718.0 / part);
-        // Minst en hel punkt, som ritaren gör.
+        // At least one whole sample, as the renderer does.
         let range = |n: i32, step: f64, aside: f64| {
             let (middle, half) = ((f64::from(n) + 0.5) * step + aside, step.max(1.0) / 2.0);
             (middle - half, middle + half)
@@ -594,7 +596,7 @@ fn atta_bitar_forminskas_mindre_noga_an_tio() {
 #[test]
 fn skarm_som_tar_emot_hdr() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let target = Target::with(320, 180, 0x8059);
     for (name, format) in [("PQ", hdr(320, 180, Transfer::Pq)), ("HLG", hdr(320, 180, Transfer::Hlg)), ("vanlig", format(320, 180, (0, 0)))] {
@@ -605,10 +607,10 @@ fn skarm_som_tar_emot_hdr() {
         let right: Vec<_> = signals(&picture).into_iter().map(|s| plan.as_ref().map_or(s, |p| p.show(s))).collect();
         let (worst, mean) = apart(&target.read_deep(), &right, 1023.0);
         println!("{name} till HDR: störst skillnad {worst:.2} av 1023, i medel {mean:.3}");
-        // Mesas potenser är inte exakta, och PQ är känsligt för det.
+        // Mesa's powers are not exact, and PQ is sensitive to that.
         assert!(worst < 2.0 && mean.abs() < 0.2, "{name}");
     }
-    // Vanligt vitt hamnar på 203 cd/m², och tillbaka till vanlig skärm är allt som förut.
+    // Ordinary white ends up at 203 cd/m², and back on an ordinary screen everything is as before.
     let white = made(format(320, 180, (0, 0)), |plane, _, _| [235, 128, 128][plane]);
     renderer.draw(Some(&white), None, target.framebuffer, 320, 180, true);
     assert!(target.read_deep().iter().flatten().all(|&v| (f64::from(v) - light::to_pq(203.0) * 1023.0).abs() < 1.1));
@@ -617,7 +619,7 @@ fn skarm_som_tar_emot_hdr() {
     assert!(target.read_deep().iter().flatten().all(|&v| v >= 1022));
 }
 
-/// Dolby Vision räknas om till HDR, och sedan till skärmen, som allt annat.
+/// Dolby Vision is converted to HDR, and then to the screen, like everything else.
 #[test]
 fn dolby_vision_pa_bada_sorters_skarm() {
     let mut seed = 21u64;
@@ -630,7 +632,7 @@ fn dolby_vision_pa_bada_sorters_skarm() {
     let usual = colourful(hdr(320, 180, Transfer::Pq));
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         let (flat, deep) = (Target::new(320, 180), Target::with(320, 180, 0x8059));
         for (n, own) in all.iter().enumerate() {
@@ -642,7 +644,7 @@ fn dolby_vision_pa_bada_sorters_skarm() {
                 _ => 362 + y * 300 / 90,
             });
             let picture = Arc::new(Picture { dolby: Some(own.clone()), ..(*picture).clone() });
-            // Kurvorna räknar med bildens egna tal, också när den är vanlig HDR10.
+            // The curves work with the picture's own numbers, also when it is ordinary HDR10.
             let mut raw = Picture::clone(&picture);
             raw.format.colour.matrix = Matrix::Ipt;
             for wide in [false, true] {
@@ -656,9 +658,10 @@ fn dolby_vision_pa_bada_sorters_skarm() {
                 far.sort_by(f64::total_cmp);
                 let part = |share: f64| far[(far.len() as f64 * share) as usize];
                 println!("{version:?} kurvor {n}, HDR ut {wide}: 98 % under {:.2}, 99,9 % under {:.2}, störst {:.2} av {most}", part(0.98), part(0.999), far[far.len() - 1]);
-                // Kurvorna i provet har hopp mellan delarna, och där räcker flyttalen inte. De vanliga har inga.
+                // The curves in the test have jumps between the parts, and there the floats are not enough. The usual
+                // ones have none.
                 assert!(part(if matches!(n, 0 | 6) { 0.999 } else { 0.98 }) < if wide { 2.0 } else { 1.1 });
-                // En vanlig bild emellan ska inte märka något.
+                // An ordinary picture in between must not notice anything.
                 renderer.draw(Some(&usual), None, target.framebuffer, 320, 180, true);
             }
         }
@@ -670,7 +673,7 @@ fn dolby_vision_pa_bada_sorters_skarm() {
     }
 }
 
-/// Kurvorna, HLG:s OOTF och färgrymderna mot zimg, som ffmpeg har i zscale.
+/// The curves, the HLG OOTF and the color spaces against zimg, which ffmpeg has in zscale.
 #[test]
 fn ljuset_ar_som_zimg() {
     let steps: Vec<f64> = (0..12).map(|n| f64::from(n) / 11.0).collect();
@@ -699,12 +702,12 @@ fn ljuset_ar_som_zimg() {
     }
 }
 
-/// Skärpan punkt för punkt, mot `sharpened`.
+/// The sharpness pixel by pixel, against `sharpened`.
 #[test]
 fn skarpan_som_beskriven() {
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         for depth in [8u8, 10] {
             let picture = waves(depth);
@@ -722,11 +725,11 @@ fn skarpan_som_beskriven() {
     }
 }
 
-/// Förminskad: jämna ytor är orörda, kanterna tydligare, och inget ändras i färgen.
+/// Downscaled: even areas are untouched, the edges clearer, and nothing changes in the color.
 #[test]
 fn skarpan_i_en_forminskad_bild() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     for (depth, matrix) in [(8u8, Matrix::Bt709), (10, Matrix::Bt709), (10, Matrix::Rgb)] {
         let picture = edge(depth, matrix);
@@ -740,14 +743,14 @@ fn skarpan_i_en_forminskad_bild() {
     }
 }
 
-/// Med PROVA_FART: hur lång tid en 4K-bild tar, från minnet till färdig yta.
+/// With PROVA_FART: how long a 4K picture takes, from memory to finished surface.
 #[test]
 fn farten_i_4k() {
     if std::env::var_os("PROVA_FART").is_none() {
         return;
     }
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     renderer.set_software(std::env::var_os("PROVA_SNABB").is_some());
     let eight = VideoFormat { depth: (8, 8), colour: Colour::default(), ..hdr(3840, 2160, Transfer::Sdr) };
@@ -781,15 +784,15 @@ fn farten_i_4k() {
 fn programmets_bilder_ligger_overst_punkt_for_punkt() {
     for (api, version, core) in [(GL, (3, 0), false), (GL, (3, 3), true), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         let (w, h) = (641usize, 363usize);
         let target = Target::new(w as i32, h as i32);
         let picture = picture(720, 576, (4, 3));
-        // Nummer 2 ligger under nummer 9, och två sticker ut utanför ytan.
+        // Number 2 is below number 9, and two stick out of the surface.
         let signs = [(2, [30, 20], (200, 99)), (9, [100, 50], (301, 77)), (10, [-20, -9], (50, 40)), (11, [600, 340], (90, 60))];
         for (picture, turned) in [(Some(&picture), true), (Some(&picture), false), (None, true), (None, false)] {
-            // Tittarens val gäller bilden men inte skyltarna.
+            // The viewer's choices apply to the picture but not to the signs.
             let view = View { zoom: Zoom::Times(0.8), saturation: -50.0, ..View::default() };
             renderer.set_view(view, 1);
             renderer.set_overlays(Arc::default());
@@ -816,9 +819,9 @@ fn programmets_bilder_ligger_overst_punkt_for_punkt() {
             }
             let shown = target.read();
             let worst = shown.iter().zip(&right).flat_map(|(a, b)| [0, 1, 2].map(|c| (f64::from(a[c]) - b[c]).abs())).fold(0.0, f64::max);
-            assert!(worst <= 1.6, "{version:?} {turned}: skillnad {worst}"); // Avrundas efter varje lager.
+            assert!(worst <= 1.6, "{version:?} {turned}: skillnad {worst}"); // Rounded after each layer.
             assert_eq!(renderer.overlay_uploads() - before, 4);
-            // Samma innehåll på en ny plats skickas inte igen, och nytt innehåll bara för sig.
+            // The same content in a new place is not sent again, and new content only by itself.
             sign([5, 5], (200, 99), 2).0.put(2, &mut all);
             sign([100, 50], (301, 77), 77).0.put(9, &mut all);
             renderer.set_overlays(Arc::new(all));
@@ -834,7 +837,7 @@ fn programmets_bilder_ligger_overst_punkt_for_punkt() {
 #[test]
 fn vit_skylt_ar_lagom_ljus_i_hdr() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let target = Target::with(64, 64, 0x8059);
     let mut all = Overlays::new();
@@ -853,11 +856,11 @@ fn orimliga_skyltar_nekas() {
     for (size, stride) in [([0, 4], 16), ([4, -1], 16), ([4, 4], 15), ([4, 5], 16), ([4, 4], -16), ([i32::MAX, 1], i32::MAX), ([1, 16385], 4)] {
         assert!(Overlay::new([0, 0], size, stride, &data).is_none(), "{size:?} {stride}");
     }
-    // Den sista raden behöver inget efter sig.
+    // The last row needs nothing after it.
     assert!(Overlay::new([i32::MAX, i32::MIN], [2, 3], 28, &data).is_some());
 }
 
-/// Genom C, medan en annan tråd ändrar skylten hela tiden.
+/// Through C, while another thread changes the sign all the time.
 #[test]
 fn en_annan_trad_andrar_medan_det_ritas() {
     unsafe extern "C" {
@@ -869,16 +872,16 @@ fn en_annan_trad_andrar_medan_det_ritas() {
         fn dope_gl_free(gl: *mut c_void);
     }
     extern "C" fn get(_: *mut c_void, name: *const c_char) -> *const c_void {
-        // SAFETY: ett namn med avslutande nolla.
+        // SAFETY: a name with a terminating zero.
         unsafe { eglGetProcAddress(name) }
     }
     use std::sync::atomic::{AtomicBool, Ordering};
     struct Shared(*mut c_void);
-    // SAFETY: huvudfilen lovar att andra trådar får anropa.
+    // SAFETY: the header file promises that other threads may call.
     unsafe impl Sync for Shared {}
     let _context = Context::new(GL, (3, 3), true);
     let target = Target::new(200, 100);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let shared = Shared(dope_new(c"finnsinte".as_ptr()));
         let gl = dope_gl_new(get, null_mut(), null_mut(), 0);
@@ -891,7 +894,7 @@ fn en_annan_trad_andrar_medan_det_ritas() {
                     if done.load(Ordering::Relaxed) {
                         break;
                     }
-                    // En enda färg åt gången, i två storlekar, och ibland ingen alls.
+                    // A single color at a time, in two sizes, and sometimes none at all.
                     let (value, w) = ((n % 200 + 50) as u8, if n % 3 == 0 { 200 } else { 160 });
                     let pixels: Vec<u8> = [value, value, value, 255].repeat(w * 100);
                     let pointer = if n % 7 == 0 { null() } else { pixels.as_ptr() };
@@ -914,13 +917,14 @@ fn en_annan_trad_andrar_medan_det_ritas() {
     }
 }
 
-/// Musiken som figur: på rätt plats, i rätt färg och med rätt höjd, i alla sammanhang.
+/// The music as a figure: in the right place, in the right color and with the right height, in all
+/// contexts.
 #[test]
 fn figurer_av_musiken() {
     use dopeplayer::draw::figure::{Figure, Kind};
     for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
         let _context = Context::new(api, version, core);
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let mut renderer = unsafe { careful() };
         let target = Target::new(400, 200);
         figures(|figure| {
@@ -928,7 +932,7 @@ fn figurer_av_musiken() {
             renderer.draw(None, None, target.framebuffer, 400, 200, true);
             target.read().into_iter().map(|p| p.map(u16::from)).collect()
         });
-        // En bild går alltid före.
+        // A picture always takes precedence.
         let picture = colourful(format(64, 32, (0, 0)));
         renderer.set_figure(Some(Arc::new(Figure { kind: Kind::Spectrum, width: 1, height: 1, data: vec![255], color: [255; 4] })));
         renderer.draw(Some(&picture), None, target.framebuffer, 400, 200, true);
@@ -941,14 +945,15 @@ fn figurer_av_musiken() {
     }
 }
 
-/// Med PROVA_FART: processorn för varje figur, i 30 bilder i sekunden. Med BILDER också hur de ser ut.
+/// With PROVA_FART: the processor for each figure, at 30 pictures per second. With BILDER also what
+/// they look like.
 #[test]
 fn farten_i_figurerna() {
     use dopeplayer::draw::figure::{Figures, Kind, PER_SECOND, WINDOW};
     if std::env::var_os("PROVA_FART").is_none() {
         return;
     }
-    // Musik: några toner med övertoner som byts, en puls och lite brus.
+    // Music: a few changing tones with overtones, a pulse and a little noise.
     let mut noise = 1u32;
     let sound: Vec<[f32; 2]> = (0..48_000 * 6).map(|n| {
         let t = n as f32 / 48_000.0;
@@ -961,7 +966,7 @@ fn farten_i_figurerna() {
         [both + 0.15 * beat * hiss, both * 0.8 - 0.1 * beat * hiss]
     }).collect();
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { careful() };
     let target = Target::new(1920, 1080);
     let cpu = || {
@@ -995,26 +1000,26 @@ fn farten_i_figurerna() {
     }
 }
 
-/// Processortiden i sekunder för hela programmet, med Mesas trådar.
+/// The processor time in seconds for the whole program, with Mesa's threads.
 fn used() -> f64 {
     unsafe extern "C" {
         fn clock_gettime(clock: i32, time: *mut [i64; 2]) -> i32;
     }
     let mut time = [0; 2];
-    // SAFETY: två tal, som i `struct timespec` på 64 bitar. Klocka två är processens.
+    // SAFETY: two numbers, as in `struct timespec` on 64 bits. Clock two is that of the process.
     unsafe { clock_gettime(2, &mut time) };
     time[0] as f64 + time[1] as f64 / 1e9
 }
 
-/// Så många kärnor går åt till att rita 50 bilder i sekunden utan grafikkort, där en ny
-/// bild kommer varje gång. Utan avkodning och utan skärm.
+/// This many cores are needed to draw 50 pictures per second without a GPU, where a new
+/// picture comes every time. Without decoding and without a screen.
 ///
 ///     cargo test --test gl kraften -- --ignored --nocapture
 #[test]
 #[ignore = "mätning"]
 fn kraften_utan_grafikkort() {
     let _context = Context::new(GL, (3, 3), true);
-    // SAFETY: sammanhanget är aktivt.
+    // SAFETY: the context is current.
     let mut renderer = unsafe { Renderer::new(&address) }.unwrap();
     let eight = format(1920, 1080, (0, 0));
     let kinds = [("8 bitar", eight), ("10 bitar", VideoFormat { depth: (10, 10), ..eight }), ("HDR10", hdr(1920, 1080, Transfer::Pq))];

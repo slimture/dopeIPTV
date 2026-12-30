@@ -1,17 +1,17 @@
-//! Ett block: koefficienter ur strömmen, och det som förutsägs ur grannarna
-//! (ISO 14496-2, 7.4).
+//! A block: coefficients from the stream, and what is predicted from the neighbors (ISO
+//! 14496-2, 7.4).
 use super::header::{Layer, Vop};
 use super::tables::TABLES;
 use crate::video::mpeg2::bits::Bits;
 
-/// Det som grannarna behöver veta om ett makroblock i intra.
+/// What the neighbors need to know about an intra macroblock.
 #[derive(Clone, Copy, Default)]
 pub struct Intra {
     pub quant: i32,
     pub blocks: [Edges; 6],
 }
 
-/// Likströmmen så som den blev, och första raden och kolumnen före kvantiseringen.
+/// The DC as it became, and the first row and column before the quantization.
 #[derive(Clone, Copy, Default)]
 pub struct Edges {
     dc: i16,
@@ -19,7 +19,7 @@ pub struct Edges {
     column: [i16; 7],
 }
 
-/// En granne: dess kvantisering och block.
+/// A neighbor: its quantization and blocks.
 pub type Neighbour<'a> = Option<(i32, &'a Edges)>;
 
 fn dc_scale(quant: i32, light: bool) -> i32 {
@@ -33,12 +33,12 @@ fn dc_scale(quant: i32, light: bool) -> i32 {
     }
 }
 
-/// Till närmaste heltal, och från noll när det är mitt emellan.
+/// To the nearest integer, and away from zero when halfway between.
 fn round_div(a: i32, b: i32) -> i32 {
     (a.abs() + b / 2) / b * a.signum()
 }
 
-/// Skillnaden i likström, med sin egen tabell.
+/// The difference in DC, with its own table.
 pub fn dc(bits: &mut Bits, light: bool) -> Option<i32> {
     let size = u32::from(TABLES.dc_size[usize::from(!light)].read(bits)?);
     if size == 0 {
@@ -87,7 +87,7 @@ impl Blocks<'_> {
             let twice = 2 * *v + if intra { 0 } else { v.signum() };
             *v = (twice * i32::from(weight) * quant / 16).clamp(-2048, 2047);
         }
-        // Udda summa, så att alla avkodare avrundar lika.
+        // Odd sum, so that all decoders round the same way.
         if out.iter().sum::<i32>() & 1 == 0 {
             out[63] ^= 1;
         }
@@ -100,14 +100,14 @@ impl Blocks<'_> {
         Some(out)
     }
 
-    /// `dc` är skillnaden i likström, när den inte ligger bland de andra.
-    /// Grannarna är den till vänster, den snett ovanför och den ovanför.
+    /// `dc` is the difference in DC, when it is not among the others. The neighbors are the one to
+    /// the left, the one diagonally above and the one above.
     #[allow(clippy::too_many_arguments)]
     pub fn intra(
         &self, bits: &mut Bits, quant: i32, light: bool, dc: Option<i32>, coded: bool, predict: bool, near: [Neighbour; 3],
     ) -> Option<([i32; 64], Edges)> {
         let mut out = [0; 64];
-        // 7.4.3.1: den granne som ändrar sig minst åt sitt håll.
+        // 7.4.3.1: the neighbor that changes the least in its direction.
         let [left, corner, above] = near.map(|n| n.map_or(1024, |n| i32::from(n.1.dc)));
         let from_above = (left - corner).abs() < (corner - above).abs();
         let scan = match (self.vop.alternate_scan, predict, from_above) {

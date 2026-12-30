@@ -1,4 +1,4 @@
-//! Det som bara musik har, genom gränssnittet.
+//! What only music has, through the interface.
 use super::{Handle, Inner, Player, Url, alter, between, is_address, local, source, string, with, write_text};
 use crate::audio::{effects::Bands, scope::FLOOR};
 use crate::player::{Even, MOST_BAND, Opener};
@@ -6,13 +6,13 @@ use crate::demux::Tags;
 use std::ffi::c_char;
 use std::sync::Arc;
 
-/// Det lyssnaren har valt, tills det finns en spelare och för nästa.
+/// What the listener has chosen, until there is a player and for the next one.
 #[derive(Default)]
 pub struct Settings {
     bands: Bands,
     night: bool,
     even: Option<Even>,
-    /// Bara ljudet, från nästa öppning.
+    /// Only the audio, from the next opening.
     blind: bool,
 }
 
@@ -48,7 +48,7 @@ impl Settings {
     }
 }
 
-/// Av när inget är sagt.
+/// Off when nothing is said.
 fn yes(value: &str) -> Result<bool, ()> {
     match value {
         "yes" => Ok(true),
@@ -64,10 +64,10 @@ impl Inner {
 }
 
 /// # Safety
-/// Som `dope_new`. `name` slutar med en nolla och `out` rymmer `size` bytes, eller är noll.
+/// As `dope_new`. `name` ends with a zero and `out` holds `size` bytes, or is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_tag(handle: *mut Handle, name: *const c_char, out: *mut c_char, size: usize) -> usize {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let name = string(name).unwrap_or_default();
         let value = with(handle, None, |p| {
@@ -82,10 +82,10 @@ pub unsafe extern "C" fn dope_tag(handle: *mut Handle, name: *const c_char, out:
 }
 
 /// # Safety
-/// Som `dope_new`. `size` går att skriva till.
+/// As `dope_new`. `size` can be written to.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_cover(handle: *mut Handle, size: *mut usize) -> *mut u8 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         if size.is_null() {
             return std::ptr::null_mut();
@@ -97,10 +97,10 @@ pub unsafe extern "C" fn dope_cover(handle: *mut Handle, size: *mut usize) -> *m
 }
 
 /// # Safety
-/// Som `dope_new`. `address` är noll eller slutar med en nolla.
+/// As `dope_new`. `address` is null or ends with a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_next(handle: *mut Handle, address: *const c_char) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let next = match string(address) {
             Some(address) if is_address(&address) && Url::parse(&address).is_err() => return -1,
@@ -120,19 +120,19 @@ pub unsafe extern "C" fn dope_next(handle: *mut Handle, address: *const c_char) 
 }
 
 /// # Safety
-/// Som `dope_new`.
+/// As `dope_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_passed(handle: *mut Handle) -> i64 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe { with(handle, 0, |p| p.player.as_ref().map_or(0, |p| p.passed() as i64)) }.unwrap_or(0)
 }
 
 /// # Safety
-/// Som `dope_new`. `bands` rymmer `band_count` tal och `wave` två gånger `wave_count`, eller är noll.
+/// As `dope_new`. `bands` holds `band_count` numbers and `wave` twice `wave_count`, or are null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_scope(handle: *mut Handle, bands: *mut f32, band_count: i32, wave: *mut f32, wave_count: i32) -> i32 {
     const MOST: i32 = 1 << 16;
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let count = |to: *mut f32, count: i32| if to.is_null() { 0 } else { count.clamp(0, MOST) as usize };
         let (mut levels, mut samples) = (vec![FLOOR; count(bands, band_count)], vec![[0.0; 2]; count(wave, wave_count)]);

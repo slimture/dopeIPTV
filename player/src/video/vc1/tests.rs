@@ -1,6 +1,6 @@
 use super::*;
 
-/// Jämna tal som ser slumpade ut.
+/// Uniform numbers that look random.
 fn noise(seed: u64) -> impl FnMut() -> u8 {
     let mut state = seed | 1;
     move || {
@@ -20,7 +20,7 @@ fn skrap_i_vanliga_strommar_kraschar_inte() {
     let mut pictures = 0;
     for seed in 0..3000u64 {
         let mut next = noise(seed * 7919 + 1);
-        // Simple eller Main, med slumpade val.
+        // Simple or Main, with random choices.
         let profile = if seed % 3 == 0 { 0x00 } else { 0x40 };
         let mut decoder = Decoder::new(&private(&[profile | next() & 15, next(), next(), next()]));
         for n in 0..8 {
@@ -43,7 +43,7 @@ fn skyddet_mot_startkoder_tas_bort() {
     assert_eq!(units.iter().map(|u| (u.0, u.1.len())).collect::<Vec<_>>(), [(SEQUENCE, 1), (FRAME, 2)]);
 }
 
-/// Bitar i ordning, för huvuden.
+/// Bits in order, for headers.
 fn written(parts: &[(u32, u32)]) -> Vec<u8> {
     let text: String = parts.iter().map(|&(value, size)| format!("{value:0size$b}", size = size as usize)).collect();
     text.as_bytes().chunks(8).map(|c| c.iter().enumerate().fold(0, |v, (n, &b)| v | (b - b'0') << (7 - n))).collect()
@@ -55,7 +55,7 @@ fn skrap_i_advanced_kraschar_inte() {
     for seed in 0..4000u64 {
         let mut next = noise(seed * 104_729 + 1);
         let on = u32::from(next());
-        // Profil, nivå, färg, ett skräpfält, storlek, radsprång och resten av.
+        // Profile, level, color, a junk field, size, interlacing and the rest.
         let sequence = written(&[(3, 2), (2, 3), (1, 2), (0, 9), (31, 12), (31, 12), (on & 1, 1), (1, 1), (0, 1), (0, 1), (1, 1), (0, 3)]);
         let entry = written(&[(0, 3), (on >> 1 & 1, 1), (on >> 2 & 1, 1), (0, 1), (on >> 3 & 1, 1), (0, 1), (on >> 4 & 1, 1), (on >> 5 & 1, 1), (on >> 6 & 1, 1), (0, 2), (0, 8)]);
         let mut decoder = Decoder::new(&[]);
@@ -64,7 +64,7 @@ fn skrap_i_advanced_kraschar_inte() {
             if n == 0 {
                 data = [&[0, 0, 1, SEQUENCE], &sequence[..], &[0, 0, 1, ENTRY], &entry[..]].concat();
             }
-            // Vanlig, hel med radsprång, eller två halvbilder; den första av I.
+            // Ordinary, interlaced frame, or two fields; the first of them I.
             let mode = [0x00, 0x80, 0xc0][(seed as usize + n) % 3];
             let first = if n == 0 { [0x60, 0xb0, 0xc0][(seed as usize) % 3] } else { mode | next() & if mode == 0 { 0x7f } else { 0x3f } };
             data.extend([0, 0, 1, FRAME, first]);

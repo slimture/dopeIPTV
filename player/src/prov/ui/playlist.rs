@@ -1,16 +1,16 @@
-//! Kanallistor i M3U.
+//! Channel lists in M3U.
 use std::path::Path;
 
-/// Fler än så är ingen lista.
+/// More than this is not a list.
 const MOST: usize = 500_000;
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Channel {
     pub name: String,
     pub group: String,
-    /// Innehåller ofta lösenord: visas och skrivs aldrig ut.
+    /// Often contains passwords: never shown or printed.
     pub address: String,
-    /// Det som tjänsten vill att spelaren kallar sig.
+    /// What the service wants the player to call itself.
     pub agent: Option<String>,
 }
 
@@ -20,18 +20,18 @@ impl std::fmt::Debug for Channel {
     }
 }
 
-/// En adress som ger en lista och inte en sändning?
+/// An address that gives a list and not a broadcast?
 pub fn is_list(address: &str) -> bool {
     let (path, query) = address.split_once('?').unwrap_or((address, ""));
     path.to_ascii_lowercase().ends_with(".m3u") || query.contains("type=m3u")
 }
 
-/// Är det här delarna i en HLS-sändning och inte kanaler?
+/// Are these the parts of an HLS broadcast and not channels?
 pub fn is_hls(text: &str) -> bool {
     text.lines().take(50).any(|l| l.starts_with("#EXT-X-"))
 }
 
-/// `home` är mappen som listans egna filer räknas från.
+/// `home` is the folder that the list's own files are relative to.
 pub fn parse(text: &str, home: Option<&Path>) -> Vec<Channel> {
     let mut channels = Vec::new();
     let mut next = Channel::default();
@@ -67,7 +67,7 @@ pub fn parse(text: &str, home: Option<&Path>) -> Vec<Channel> {
     channels
 }
 
-/// Namnet står efter första kommat som inte är inom citattecken.
+/// The name comes after the first comma that is not within quotation marks.
 fn split_name(info: &str) -> (&str, &str) {
     let mut quoted = false;
     for (at, c) in info.char_indices() {
@@ -77,7 +77,7 @@ fn split_name(info: &str) -> (&str, &str) {
             _ => {}
         }
     }
-    // Ett citattecken för mycket: ta det sista kommat i stället.
+    // One quotation mark too many: take the last comma instead.
     info.rsplit_once(',').unwrap_or((info, ""))
 }
 
@@ -86,13 +86,13 @@ fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
     fields[start..].split('"').next()
 }
 
-/// Ett namn att visa: filens, eller bara datorns om det är en adress.
+/// A name to show: that of the file, or only that of the host if it is an address.
 pub fn title(address: &str) -> String {
     if address.contains("://") {
-        return dopeplayer::net::url::Url::parse(address).map_or_else(|_| "Okänd adress".into(), |url| url.host);
+        return dopeplayer::net::url::Url::parse(address).map_or_else(|_| "Unknown address".into(), |url| url.host);
     }
     let name = Path::new(address).file_name().map(|n| n.to_string_lossy().into_owned());
-    name.unwrap_or_else(|| "Okänd fil".into())
+    name.unwrap_or_else(|| "Unknown file".into())
 }
 
 #[cfg(test)]

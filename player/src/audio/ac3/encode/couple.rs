@@ -1,19 +1,19 @@
-//! Koppling (6.4): diskanten i flera kanaler blir en enda, och varje kanal får bara
-//! veta hur stark den ska vara i varje band. Och summa och skillnad i stereo (6.5).
+//! Coupling (6.4): the treble in several channels becomes a single one, and each channel is only
+//! told how strong it is to be in each band. And sum and difference in stereo (6.5).
 use super::super::frame::DEFAULT_COUPLING;
 use super::super::spectrum;
 use super::{BLOCK, BLOCKS, Values};
 
-/// Så lika får två mått vara i styrka utan att det nya skickas.
+/// Two gains may be this alike in strength without the new one being sent.
 const ALIKE: f32 = 1.2;
-/// Så många block delar mått.
+/// This many blocks share gains.
 const SHARE: usize = 2;
-/// Så motsatta ska kanalerna vara för att byta tecken.
+/// The channels must be this opposite to change sign.
 const AGAINST: f32 = -0.3;
-/// Banden för summa och skillnad (tabell 6.25).
+/// The bands for sum and difference (table 6.25).
 const PAIRS: [(usize, usize); 4] = [(13, 25), (25, 37), (37, 61), (61, 253)];
 
-/// Hur stark kanalen är i varje band, som potens och rest.
+/// How strong the channel is in each band, as exponent and remainder.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gains {
     pub master: u8,
@@ -23,7 +23,7 @@ pub struct Gains {
 impl Gains {
     pub fn new(wanted: &[f32]) -> Self {
         let places: Vec<i32> = wanted.iter().map(|&w| {
-            // Minsta potensen där resten är mellan ett halvt och ett, avrundad som den skrivs.
+            // The smallest exponent where the remainder is between a half and one, rounded as it is written.
             let w = w.clamp(1e-9, 0.968);
             let place = -(w.log2().floor() as i32) - 1;
             if w * 2f32.powi(place) >= 31.5 / 32.0 { place - 1 } else { place }
@@ -47,11 +47,11 @@ impl Gains {
 
 pub struct Coupling {
     pub members: [bool; 5],
-    /// Delbanden om tolv värden, från det första till och med det före det andra.
+    /// The subbands of twelve values, from the first up to and including the one before the second.
     pub subs: (usize, usize),
-    /// Mått som skickas i varje block.
+    /// Gains that are sent in each block.
     pub gains: [[Option<Gains>; 5]; BLOCKS],
-    /// Band där höger är motsatt vänster. Bara i stereo.
+    /// Bands where right is opposite to left. Only in stereo.
     pub phases: Vec<bool>,
 }
 
@@ -59,7 +59,7 @@ pub fn edge(sub: usize) -> usize {
     37 + 12 * sub
 }
 
-/// Så hör delbanden ihop, som standarden själv föreslår.
+/// The subbands belong together like this, as the standard itself suggests.
 pub fn joined(sub: usize) -> bool {
     DEFAULT_COUPLING >> sub & 1 == 1
 }
@@ -68,7 +68,8 @@ fn energy(values: &[f32]) -> f32 {
     values.iter().map(|v| v * v).sum()
 }
 
-/// Gör kopplingskanalen. `signs` är vilka kanaler som vändes i förra ramen, för varje delband.
+/// Makes the coupling channel. `signs` is which channels were inverted in the previous frame, for
+/// each subband.
 pub fn couple(waves: &[Vec<Values>], members: [bool; 5], subs: (usize, usize), signs: &mut [[bool; 18]; 5]) -> (Coupling, Vec<Values>) {
     let bands = spectrum::bands(subs.0, subs.1, DEFAULT_COUPLING, edge);
     let list: Vec<usize> = (0..5).filter(|&c| members[c]).collect();
@@ -126,7 +127,7 @@ pub fn couple(waves: &[Vec<Values>], members: [bool; 5], subs: (usize, usize), s
     (Coupling { members, subs, gains, phases }, shared)
 }
 
-/// Så många band har summa och skillnad när kopplingen börjar i det här delbandet.
+/// This many bands have sum and difference when the coupling starts in this subband.
 pub fn pairs(begin: Option<usize>) -> usize {
     match begin {
         Some(0) => 2,
@@ -135,7 +136,7 @@ pub fn pairs(begin: Option<usize>) -> usize {
     }
 }
 
-/// Byter vänster och höger mot halva summan och halva skillnaden där det tar mindre plats.
+/// Replaces left and right with half the sum and half the difference where that takes less space.
 pub fn rematrix(waves: &mut [Vec<Values>], end: usize, count: usize) -> [bool; 4] {
     let mut flags = [false; 4];
     for (flag, &(from, to)) in flags.iter_mut().zip(&PAIRS[..count]) {

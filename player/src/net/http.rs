@@ -1,5 +1,5 @@
-//! HTTP/1.1 (RFC 9110 och 9112): hämta, och inget annat. Klienten har högst
-//! en förbindelse, för många tv-konton tillåter bara en.
+//! HTTP/1.1 (RFC 9110 and 9112): fetching, and nothing else. The client has at most
+//! one connection, because many TV accounts only allow one.
 use super::cancel::Cancel;
 use super::error::{Cause, Error, Kind};
 use super::login::Login;
@@ -18,17 +18,17 @@ use std::time::{Duration, Instant};
 const MAX_HEAD: usize = 64 << 10;
 const MAX_FIELDS: usize = 200;
 const MAX_REDIRECTS: usize = 10;
-/// Så många servrars sätt att logga in kommer vi ihåg.
+/// How many servers' way of logging in we remember.
 const MAX_LOGINS: usize = 8;
 const MAX_CHUNK_LINE: usize = 4 << 10;
-/// Så länge får sidan som förklarar ett nej ta.
+/// How long the page that explains a denial may take.
 const PAGE_TIME: Duration = Duration::from_millis(300);
 const BUFFER: usize = 32 << 10;
 
-/// Hur bild och ljud kommer i RTSP.
+/// How video and audio arrive in RTSP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Transport {
-    /// På samma förbindelse, och med UDP när servern inte kan det.
+    /// On the same connection, and with UDP when the server does not support that.
     #[default]
     Auto,
     Tcp,
@@ -38,46 +38,46 @@ pub enum Transport {
 #[derive(Clone)]
 pub struct Options {
     pub user_agent: String,
-    /// Egna rader. Inloggning och kakor följer inte med till en annan dator.
+    /// Custom header lines. Login and cookies do not follow along to another host.
     pub headers: Vec<(String, String)>,
     pub connect_timeout: Duration,
-    /// Så länge får servern fundera på sitt svar.
+    /// How long the server may think about its response.
     pub response_timeout: Duration,
-    /// Så länge får det vara tyst mitt i, innan strömmen räknas som bruten.
+    /// How long it may be silent in the middle, before the stream counts as broken.
     pub silence: Duration,
-    /// Väntetiderna mellan försök gånger det här. Bara testerna har skäl att ändra den.
+    /// The waiting times between attempts times this. Only the tests have a reason to change it.
     pub waits: f32,
-    /// HLS: ta inte en variant med högre takt än så, i bitar per sekund.
+    /// HLS: do not take a variant with a higher rate than this, in bits per second.
     pub max_bitrate: Option<u64>,
-    /// HLS och DASH: ta inte en högre bild än så, om det finns någon annan.
+    /// HLS and DASH: do not take a higher picture than this, if there is any other.
     pub max_height: Option<u32>,
-    /// Protokollen som får följas när svaret är en lista som pekar vidare.
+    /// The protocols that may be followed when the response is a list that points onward.
     pub follow: Vec<String>,
-    /// Av: det första felet sägs direkt, i stället för att vi försöker igen.
+    /// Off: the first error is reported immediately, instead of us trying again.
     pub reconnect: bool,
-    /// HLS och DASH: så många bitar per sekund klarade nätet förra gången, så
-    /// att den första varianten blir rätt.
+    /// HLS and DASH: how many bits per second the network managed last time, so
+    /// that the first variant is the right one.
     pub expected: Option<u64>,
-    /// Språken på ljudet, i den ordning de önskas, när det ligger för sig.
+    /// The languages of the audio, in the order they are wanted, when it is separate.
     pub languages: Vec<String>,
-    /// Bilden behövs inte: hämta bara ljudet, när det ligger för sig.
+    /// The video is not needed: fetch only the audio, when it is separate.
     pub only_sound: bool,
-    /// Så många bytes av en sändning sparas, för paus och spolning. Noll är av.
+    /// How many bytes of a live stream are saved, for pause and seeking. Zero is off.
     pub timeshift: usize,
-    /// I filer i den mappen i stället för i minnet, och så många sekunder som mest.
+    /// In files in that folder instead of in memory, and at most this many seconds.
     pub timeshift_folder: Option<std::path::PathBuf>,
     pub timeshift_time: Option<f64>,
     pub rtsp: Transport,
-    /// Adressen är en server i appen, som själv hämtar från tjänsten.
+    /// The address is a server in the app, which itself fetches from the service.
     pub relay: bool,
-    /// Ett dåligt nät på låtsas. Gäller inte `relay`, för då är det appen som hämtar.
+    /// A simulated bad network. Does not apply to `relay`, because then it is the app that fetches.
     pub simulate: Simulation,
-    /// Hur länge servrarna brukar vara tysta. Delas av alla som har samma.
+    /// How long the servers are usually silent. Shared by all who have the same one.
     pub servers: Servers,
     pub tls: Arc<dyn Tls>,
-    /// Går allt genom en proxy? Svarar den inte blir det ett fel, aldrig en väg förbi.
+    /// Does everything go through a proxy? If it does not answer it is an error, never a way around it.
     pub proxy: Option<Url>,
-    /// Vem som får frågas efter nycklarna till en låst ström.
+    /// Who may be asked for the keys to an encrypted stream.
     pub license: Licensing,
 }
 
@@ -111,22 +111,22 @@ impl Default for Options {
     }
 }
 
-/// En bit av en fil: från, och till men inte med.
+/// A part of a file: from, and up to but not including.
 pub type Range = (u64, Option<u64>);
 
-/// Det i svaret som vi bryr oss om.
+/// What we care about in the response.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Head {
     pub status: u16,
-    /// Kroppens längd, om servern sade den.
+    /// The length of the body, if the server said it.
     pub length: Option<u64>,
-    /// Från Content-Range: var biten börjar, och hela filens längd.
+    /// From Content-Range: where the part begins, and the length of the whole file.
     pub range: Option<(u64, Option<u64>)>,
-    /// Servern säger att den kan ge delar av filen.
+    /// The server says that it can give parts of the file.
     pub ranges: bool,
     pub content_type: String,
     pub etag: Option<String>,
-    /// Webbradio: så många bytes ljud är det mellan titlarna, och stationens namn.
+    /// Web radio: how many bytes of audio there are between the titles, and the name of the station.
     icy: Option<usize>,
     station: Option<String>,
     date: Option<f64>,
@@ -136,12 +136,12 @@ pub struct Head {
     chunked: bool,
     encoded: bool,
     close: bool,
-    /// Hur servern vill att vi loggar in.
+    /// How the server wants us to log in.
     logins: Vec<String>,
 }
 
 impl Head {
-    /// Så länge sedan ändrades filen, efter serverns egen klocka.
+    /// How long ago the file was changed, by the server's own clock.
     pub fn age(&self) -> Option<Duration> {
         Duration::try_from_secs_f64((self.date? - self.modified?).max(0.0)).ok()
     }
@@ -151,11 +151,11 @@ impl Head {
 enum Body {
     Done,
     Left(u64),
-    /// Bitar: nästa rad säger hur lång nästa är.
+    /// Chunks: the next line says how long the next one is.
     NextChunk,
-    /// Så mycket är kvar av den här.
+    /// How much is left of this one.
     Chunk(u64),
-    /// Radslutet efter en bit.
+    /// The line ending after a chunk.
     ChunkEnd,
     UntilClose,
 }
@@ -169,54 +169,54 @@ struct Connection {
     keep: bool,
 }
 
-/// Varför det står still just nu, om det gör det.
+/// Why it is standing still right now, if it is.
 pub type Trouble = Arc<Mutex<Option<Error>>>;
 
-/// Något nätet gjorde på egen hand, värt att berätta.
+/// Something the network did on its own, worth telling.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Note {
-    /// Det gick inte, men vi försöker igen.
+    /// It failed, but we are trying again.
     Again(Error),
-    /// En bit av en film finns inte på servern, och hoppas över. Sägs en gång per hål.
+    /// A segment of a film is not on the server, and is skipped. Reported once per gap.
     Missing(Error),
-    /// Tyst i så många sekunder, så vi kopplar om, med så mycket kvar att spela.
+    /// Silent for this many seconds, so we reconnect, with this much left to play.
     Quiet { silent: f64, left: Option<f64> },
-    /// Annan kvalitet: bitar per sekund, höjd om den är känd, och om det är bättre.
+    /// Another quality: bits per second, height if it is known, and whether it is better.
     Quality { rate: u64, height: u32, better: bool },
-    /// Ljudet från en egen adress gick inte att hämta.
+    /// The audio from an address of its own could not be fetched.
     Apart(Error),
-    /// Det går inte att spara på disken, så det sparas mindre.
+    /// It is not possible to save to the disk, so less is saved.
     Disk(String),
-    /// Vad webbradion heter.
+    /// What the web radio is called.
     Station(String),
 }
 
-/// Det som har hänt sedan någon läste sist.
+/// What has happened since someone last read.
 pub type Notes = Arc<Mutex<VecDeque<(Instant, Note)>>>;
-/// Så många mikrosekunder har vi väntat på att servern ska svara, sammanlagt.
+/// How many microseconds we have waited for the server to answer, in total.
 pub type Waited = Arc<AtomicU64>;
 const NOTES: usize = 50;
 
-/// Så länge får servern på sig att märka att vi har gått mitt i ett svar.
+/// How long the server gets to notice that we have left in the middle of a response.
 const GOODBYE: Duration = Duration::from_millis(15);
-/// Nekas vi så här snart efteråt frågar vi en gång till, efter en paus.
+/// If we are denied this soon afterwards we ask once more, after a pause.
 const SOON: Duration = Duration::from_millis(500);
 const PAUSE: Duration = Duration::from_millis(120);
 
-/// Det som skickas i stället för en vanlig fråga.
+/// What is sent instead of an ordinary request.
 struct Post {
-    /// Inget efter en omdirigering som säger att svaret hämtas på vanligt sätt.
+    /// Nothing after a redirect that says that the response is fetched in the ordinary way.
     body: Option<Vec<u8>>,
-    /// Går före de egna raderna, men bara till datorn som de är till.
+    /// Takes precedence over the custom header lines, but only to the host they are for.
     headers: Vec<(String, String)>,
     to: Url,
-    /// En omdirigering har lett till en annan server. Då följer inget hemligt med längre, inte
-    /// heller om den leder tillbaka.
+    /// A redirect has led to another server. Then nothing secret follows along any longer, not
+    /// even if it leads back.
     astray: bool,
 }
 
 impl Post {
-    /// Ännu hos servern som frågan var till: samma schema, dator och port.
+    /// Still at the server that the request was for: the same scheme, host and port.
     fn is_at_home(&self, url: &Url) -> bool {
         !self.astray && self.to.same_place(url)
     }
@@ -229,21 +229,21 @@ pub struct Client {
     notes: Notes,
     waited: Waited,
     connection: Option<Connection>,
-    /// När vi senast gick mitt i ett svar.
+    /// When we last left in the middle of a response.
     left: Option<Instant>,
-    /// Den första adressen. Inloggning och egna hemliga rader är till den.
+    /// The first address. Login and custom secret header lines are for it.
     home: Option<Url>,
-    /// Servrar som vill ha något annat än Basic.
+    /// Servers that want something other than Basic.
     logins: Vec<(Url, Login)>,
-    /// Fråga efter titlar, och plockar ut dem.
+    /// Ask for titles, and extract them.
     titles: bool,
     icy: Option<Icy>,
     post: Option<Post>,
-    /// Hit men inte längre får det som hämtas ta, hur många steg det än är.
+    /// Up to here but no longer is how long what is fetched may take, however many steps there are.
     pub(super) limit: Option<Instant>,
-    /// Serverns klocka i det senaste svaret, i sekunder från 1970.
+    /// The server's clock in the latest response, in seconds since 1970.
     pub date: Option<(f64, Instant)>,
-    /// Hur strömmen är låst. Delas av alla som läser den.
+    /// How the stream is encrypted. Shared by all who read it.
     pub vault: Vault,
 }
 
@@ -253,8 +253,8 @@ impl Client {
         Self { options, cancel, trouble: Trouble::default(), notes: Notes::default(), waited: Waited::default(), connection: None, left: None, home: None, logins: Vec::new(), titles: false, icy: None, post: None, limit: None, date: None, vault }
     }
 
-    /// Lämnar över förbindelsen till en ny, som berättar på samma ställe och
-    /// inte sparar något i minnet.
+    /// Hands over the connection to a new one, which reports in the same place and
+    /// saves nothing in memory.
     pub fn split(&mut self) -> Self {
         Self {
             options: Options { timeshift: 0, ..self.options.clone() }, cancel: self.cancel.clone(), trouble: self.trouble.clone(), notes: self.notes.clone(), waited: self.waited.clone(),
@@ -262,7 +262,7 @@ impl Client {
         }
     }
 
-    /// Berättar vad som händer på samma ställe som en annan.
+    /// Reports what happens in the same place as another one.
     pub fn join_notes(&mut self, other: &Self) {
         self.notes = other.notes.clone();
         self.waited = other.waited.clone();
@@ -276,35 +276,36 @@ impl Client {
         &self.trouble
     }
 
-    /// Berättar varför det står still, eller att det inte gör det längre.
+    /// Tells why it is standing still, or that it no longer is.
     pub fn tell(&self, error: Option<Error>) {
         if error.is_some() && self.cancel.is_cancelled() {
-            return; // Vi har själva slutat, så det är inget att berätta.
+            return; // We have stopped ourselves, so there is nothing to tell.
         }
         let mut trouble = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
-        // Samma fel flera gånger i rad sägs en gång.
+        // The same error several times in a row is reported once.
         if let Some(error) = error.as_ref().filter(|e| trouble.as_ref() != Some(e)) {
             self.note(Note::Again(error.clone()));
         }
         *trouble = error;
     }
 
-    /// Gick vi själva nyss mitt i ett svar, så att servern kan räkna den förbindelsen än?
+    /// Did we ourselves just leave in the middle of a response, so that the server may still count that
+    /// connection?
     pub fn just_left(&self) -> bool {
         self.left.is_some_and(|left| left.elapsed() < SOON)
     }
 
-    /// Ska felet sägas genast, i stället för att vi försöker igen?
+    /// Should the error be reported immediately, instead of us trying again?
     pub fn gives_up(&self, error: &Error) -> bool {
         !self.options.reconnect || error.is_cancelled()
     }
 
-    /// Så länge har vi väntat på servern: uppkopplingar, svar och pauser före nya försök.
+    /// How long we have waited for the server: connecting, responses and pauses before new attempts.
     pub fn waited(&self) -> Duration {
         Duration::from_micros(self.waited.load(Ordering::Relaxed))
     }
 
-    /// Vilar innan nästa försök.
+    /// Rests before the next attempt.
     pub fn rest_for(&self, time: Duration) -> Result<(), Error> {
         self.wait_for(|| self.cancel.sleep(time))
     }
@@ -328,14 +329,14 @@ impl Client {
         notes.push_back((Instant::now(), note));
     }
 
-    /// Stänger genast, så att kontot är ledigt för nästa.
+    /// Closes immediately, so that the account is free for the next one.
     pub fn close(&mut self) {
         if self.connection.take().is_some_and(|c| c.body != Body::Done) {
             self.left = Some(Instant::now());
         }
     }
 
-    /// Som `get`, men det kan vara webbradio. Titlarna kommer ur `title`.
+    /// Like `get`, but it may be web radio. The titles come from `title`.
     pub fn get_titled(&mut self, url: &Url, range: Option<Range>) -> Result<(Head, Url), Error> {
         self.titles = true;
         let result = self.get(url, range);
@@ -349,7 +350,7 @@ impl Client {
         result
     }
 
-    /// Det som radion spelar från och med nästa `read`, när den har sagt något nytt.
+    /// What the radio plays from the next `read` on, when it has said something new.
     pub fn title(&mut self) -> Option<String> {
         self.icy.as_mut()?.title()
     }
@@ -358,8 +359,8 @@ impl Client {
         self.icy.is_some()
     }
 
-    /// Hämtar huvudet. Kroppen läses med `read`. Omdirigeringar följs, och
-    /// adressen som till slut svarade kommer med.
+    /// Fetches the header. The body is read with `read`. Redirects are followed, and
+    /// the address that finally answered is included.
     pub fn get(&mut self, url: &Url, range: Option<Range>) -> Result<(Head, Url), Error> {
         let begun = Instant::now();
         let result = self.follow(url, range);
@@ -386,7 +387,7 @@ impl Client {
                     if let Some(post) = self.post.as_mut().filter(|_| head.status == 303) {
                         post.body = None;
                     }
-                    let to = head.location.as_deref().ok_or(Kind::Malformed("omdirigering utan mål"));
+                    let to = head.location.as_deref().ok_or(Kind::Malformed("a redirect without a target"));
                     url = to.map_err(Error::from).and_then(|to| url.join(to)).map_err(|e| e.at(&url))?;
                     if let Some(post) = &mut self.post {
                         post.astray = !post.is_at_home(&url);
@@ -395,7 +396,7 @@ impl Client {
                 200..=299 => return Ok((head, url)),
                 code => {
                     let page = Cause::from_page(&self.page());
-                    // Går vi genom en proxy är det den som vill ha inloggning.
+                    // If we go through a proxy, it is the proxy that wants a login.
                     let cause = if code == 407 && self.options.proxy.is_some() { Some(Cause::Login) } else { page };
                     self.settle();
                     return Err(Error::from(Kind::Status { code, retry_after: head.retry_after }).because(cause).at(&url));
@@ -406,7 +407,7 @@ impl Client {
         Err(Error::from(Kind::Redirects).at(first))
     }
 
-    /// Början av sidan som kom, för vad den säger om varför. Den får bara ta en liten stund.
+    /// The beginning of the page that came, for what it says about why. It may only take a little while.
     pub(super) fn page(&mut self) -> Vec<u8> {
         let deadline = Instant::now() + PAGE_TIME;
         let (mut page, mut part) = (Vec::new(), [0; 1024]);
@@ -424,8 +425,8 @@ impl Client {
         page
     }
 
-    /// Behåller förbindelsen om resten av svaret redan har kommit, annars
-    /// är det snabbare att stänga än att läsa ut det.
+    /// Keeps the connection if the rest of the response has already arrived, otherwise
+    /// it is faster to close than to read it to the end.
     fn settle(&mut self) {
         let Some(c) = &mut self.connection else { return };
         let here = (c.buffer.len() - c.at) as u64;
@@ -439,7 +440,7 @@ impl Client {
         }
     }
 
-    /// Inloggningen till en adress: dess egen, eller den som ledde dit om det är samma dator.
+    /// The login for an address: its own, or that of the one that led there if it is the same host.
     fn auth<'a>(&'a self, url: &'a Url, first: &'a Url) -> Option<&'a Url> {
         let trusted = |from: &&Url| from.auth.is_some() && match &self.post {
             Some(post) => std::ptr::eq(*from, url) || post.is_at_home(url) && from.same_place(url),
@@ -448,13 +449,13 @@ impl Client {
         [Some(url), Some(first), self.home.as_ref()].into_iter().flatten().find(trusted)
     }
 
-    /// Frågar, och en gång till när servern vill ha Digest eller tycker att den förra är för gammal.
+    /// Asks, and once more when the server wants Digest or thinks that the previous one is too old.
     fn ask(&mut self, url: &Url, range: Option<Range>, first: &Url) -> Result<Head, Error> {
         let (mut tries, mut patient) = (0, true);
         loop {
             let left = self.left;
             let head = self.ask_once(url, range, first)?;
-            // Den förra kan räknas en stund till hos en långsam tjänst. Fråga då en gång till, i tysthet.
+            // The previous one may still be counted for a while by a slow service. Then ask once more, silently.
             let soon = left.is_some_and(|l| l.elapsed() < SOON) && self.left == left;
             if soon && matches!(head.status, 403 | 429 | 458 | 509) && std::mem::take(&mut patient) {
                 self.settle();
@@ -468,7 +469,7 @@ impl Client {
                 return Ok(head);
             }
             let Some(login @ Login::Digest(digest)) = &Login::asked(head.logins.iter().map(String::as_str)) else { return Ok(head) };
-            // Nekas en alldeles ny är det lösenordet som är fel.
+            // If a brand new one is denied, it is the password that is wrong.
             if tries > 1 && !digest.stale {
                 return Ok(head);
             }
@@ -486,14 +487,14 @@ impl Client {
             let usable = c.keep && c.body == Body::Done && c.at == c.buffer.len() && c.url.same_place(url);
             if usable && c.stream.is_idle() {
                 match c.exchange(&request, deadline) {
-                    // Servern hann stänga: samma fråga på en ny förbindelse.
+                    // The server had time to close: the same request on a new connection.
                     Err((error, false)) if !error.is_cancelled() && error.kind != Kind::Timeout => {}
                     result => return result.map_err(|e| e.0),
                 }
             }
             self.close();
         }
-        // Servern ska hinna se att vi har gått, för ett konto kan vara bara en förbindelse.
+        // The server must have time to see that we have left, because an account may be just one connection.
         if let Some(rest) = self.left.and_then(|l| GOODBYE.checked_sub(l.elapsed())) {
             self.cancel.sleep(rest)?;
         }
@@ -513,7 +514,7 @@ impl Client {
         self.connection.insert(new).exchange(&request, deadline).map_err(|e| e.0)
     }
 
-    /// Så lång tid härifrån, men aldrig förbi `limit`.
+    /// This long from here, but never past `limit`.
     fn within(&self, time: Duration) -> Instant {
         let end = Instant::now() + time;
         self.limit.map_or(end, |limit| limit.min(end))
@@ -529,12 +530,12 @@ impl Client {
         let mut add = |name: &str, value: &str| {
             let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
             if name.is_empty() || !name.bytes().all(token) || value.bytes().any(|b| b < 32 && b != 9 || b == 127) {
-                return Err(Error::from(Kind::Malformed("en egen rad i begäran")));
+                return Err(Error::from(Kind::Malformed("a custom line in the request")));
             }
             text.push_str(&format!("{name}: {value}\r\n"));
             Ok(())
         };
-        // De rader vi själva räknar ut går inte att ange.
+        // The lines we compute ourselves cannot be given.
         let fixed = |name: &str| ["Host", "Content-Length", "Transfer-Encoding", "Connection", "Accept-Encoding"].iter().any(|f| f.eq_ignore_ascii_case(name));
         let extra: Vec<_> = self.post.iter().filter(|p| p.is_at_home(url)).flat_map(|p| &p.headers).filter(|h| !fixed(&h.0)).collect();
         let sent = |name: &str| extra.iter().any(|h| h.0.eq_ignore_ascii_case(name));
@@ -542,8 +543,8 @@ impl Client {
             (Some(home), Some(post)) => post.is_at_home(url) && home.same_place(url),
             (home, post) => home.as_ref().map_or(post.is_none(), |h| h.trusts(url)),
         };
-        // Strömmens egna rader kan ha kontots nyckel, vad de än heter. En licensserver någon annanstans
-        // får bara veta vilken spelare det är.
+        // The stream's own lines may have the account's key, whatever they are called. A license server
+        // somewhere else only gets to know which player it is.
         let carried = |name: &str| {
             let is = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(name));
             home || if self.post.is_some() { is(&["User-Agent"]) } else { !is(&["Authorization", "Cookie"]) }
@@ -589,8 +590,8 @@ impl Client {
         Ok(request)
     }
 
-    /// Nästa bit av kroppen. Noll betyder att allt har kommit.
-    /// `None` när tiden är ute och `more` säger att vi väntar vidare.
+    /// The next piece of the body. Zero means that everything has arrived.
+    /// `None` when the time is up and `more` says that we keep waiting.
     pub fn read_until(&mut self, out: &mut [u8], deadline: Instant, more: bool) -> Result<Option<usize>, Error> {
         match self.next(out, deadline) {
             Err(error) if more && error.kind == Kind::Timeout => Ok(None),
@@ -603,7 +604,7 @@ impl Client {
         self.settled(result)
     }
 
-    /// Efter ett fel går förbindelsen inte att använda.
+    /// After an error the connection cannot be used.
     fn settled(&mut self, result: Result<usize, Error>) -> Result<usize, Error> {
         if result.is_err() {
             self.close();
@@ -624,25 +625,25 @@ impl Client {
         }
     }
 
-    /// En liten fil i ett stycke, inom en gemensam tidsgräns.
+    /// A small file in one piece, within a common time limit.
     pub fn small(&mut self, url: &Url, most: usize, what: &'static str) -> Result<(Vec<u8>, Url), Error> {
         let (head, url) = self.get(url, None)?;
         let data = self.rest(&head, Vec::new(), most, what).map_err(|e| e.at(&url))?;
         Ok((data, url))
     }
 
-    /// Skickar något, och får ett litet svar i ett stycke. `headers` är bara till datorn i `url`.
-    /// Felet säger inte vart det gick.
+    /// Sends something, and gets a small response in one piece. `headers` are only for the host in `url`.
+    /// The error does not say where it went.
     pub fn post(&mut self, url: &Url, body: &[u8], headers: &[(String, String)], most: usize, what: &'static str) -> Result<Vec<u8>, Error> {
         let date = self.date;
         self.post = Some(Post { body: Some(body.to_vec()), headers: headers.to_vec(), to: url.clone(), astray: false });
         let result = self.small(url, most, what);
         self.post = None;
-        self.date = date; // Klockan är sändningens, inte licensserverns.
+        self.date = date; // The clock is that of the broadcast, not of the license server.
         result.map(|r| r.0).map_err(Error::nowhere)
     }
 
-    /// Resten av kroppen, efter det som redan är läst.
+    /// The rest of the body, after what has already been read.
     pub fn rest(
         &mut self, head: &Head, mut data: Vec<u8>, most: usize, what: &'static str,
     ) -> Result<Vec<u8>, Error> {
@@ -670,7 +671,7 @@ fn login(proxy: &Url) -> String {
     proxy.auth.as_ref().map(|a| format!("Proxy-Authorization: Basic {a}\r\n")).unwrap_or_default()
 }
 
-/// Ber proxyn om en öppen väg till `url`. Servern ser inget av det.
+/// Asks the proxy for an open path to `url`. The server sees none of it.
 pub(super) fn tunnel(socket: &mut Socket, proxy: &Url, url: &Url, deadline: Instant) -> Result<(), Error> {
     let to = url.with_port();
     let ask = format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{}\r\n", login(proxy));
@@ -682,7 +683,7 @@ pub(super) fn tunnel(socket: &mut Socket, proxy: &Url, url: &Url, deadline: Inst
             break end;
         }
         if answer.len() > MAX_HEAD {
-            return Err(Kind::TooLarge("proxyns svar").into());
+            return Err(Kind::TooLarge("the proxy's answer").into());
         }
         match socket.read(&mut part, deadline)? {
             0 => return Err(Kind::Closed.into()),
@@ -691,9 +692,9 @@ pub(super) fn tunnel(socket: &mut Socket, proxy: &Url, url: &Url, deadline: Inst
     };
     let head = parse_head(&answer[..end])?;
     match head.status {
-        // Servern säger inget först i TLS, så mer än svaret är fel.
+        // The server does not speak first in TLS, so more than the response is an error.
         200..=299 if end == answer.len() => Ok(()),
-        200..=299 => Err(Kind::Malformed("proxyns svar").into()),
+        200..=299 => Err(Kind::Malformed("the proxy's answer").into()),
         code => {
             let cause = (code == 407).then_some(Cause::Login);
             Err(Error::from(Kind::Status { code, retry_after: head.retry_after }).because(cause))
@@ -702,7 +703,7 @@ pub(super) fn tunnel(socket: &mut Socket, proxy: &Url, url: &Url, deadline: Inst
 }
 
 impl Connection {
-    /// Felet säger också om något svar hade börjat komma.
+    /// The error also says whether any response had begun to arrive.
     fn exchange(&mut self, request: &[u8], deadline: Instant) -> Result<Head, (Error, bool)> {
         self.stream.write_all(request, deadline).map_err(|e| (e, false))?;
         self.buffer.clear();
@@ -714,7 +715,7 @@ impl Connection {
                     break self.at + end;
                 }
                 if self.buffer.len() - self.at > MAX_HEAD {
-                    return Err((Kind::TooLarge("svarets huvud").into(), true));
+                    return Err((Kind::TooLarge("the header of the answer").into(), true));
                 }
                 let begun = !self.buffer.is_empty();
                 match self.fill(deadline) {
@@ -725,11 +726,11 @@ impl Connection {
             };
             let head = parse_head(&self.buffer[self.at..end]).map_err(|e| (e, true))?;
             self.at = end;
-            // 100 till 199 är besked på vägen, det riktiga svaret kommer sedan.
+            // 100 to 199 are messages along the way, the real response comes later.
             if (100..200).contains(&head.status) {
                 informal += 1;
                 if head.status == 101 || informal > 8 {
-                    return Err((Kind::Malformed("oväntat besked").into(), true));
+                    return Err((Kind::Malformed("unexpected message").into(), true));
                 }
                 continue;
             }
@@ -747,13 +748,13 @@ impl Connection {
                 self.keep = false;
             }
             if head.encoded && (200..300).contains(&head.status) {
-                return Err((Kind::Unsupported("packade svar").into(), true));
+                return Err((Kind::Unsupported("packed answers").into(), true));
             }
             return Ok(head);
         }
     }
 
-    /// Hämtar mer till bufferten.
+    /// Fetches more into the buffer.
     fn fill(&mut self, deadline: Instant) -> Result<usize, Error> {
         if self.at == self.buffer.len() {
             self.buffer.clear();
@@ -766,7 +767,7 @@ impl Connection {
         result
     }
 
-    /// Bytes av kroppen, högst `most`, direkt ur bufferten eller från nätet.
+    /// Bytes of the body, at most `most`, straight from the buffer or from the network.
     fn take(&mut self, out: &mut [u8], most: u64, deadline: Instant) -> Result<usize, Error> {
         let room = out.len().min(usize::try_from(most).unwrap_or(usize::MAX));
         if self.at == self.buffer.len() {
@@ -808,25 +809,25 @@ impl Connection {
                 }
                 Body::ChunkEnd => {
                     if !self.line(deadline)?.is_empty() {
-                        return Err(Kind::Malformed("bitarnas längd").into());
+                        return Err(Kind::Malformed("the length of the chunks").into());
                     }
                     self.body = Body::NextChunk;
                 }
                 Body::NextChunk => {
                     let line = self.line(deadline)?;
-                    let size = chunk_size(&line).ok_or(Kind::Malformed("bitarnas längd"))?;
+                    let size = chunk_size(&line).ok_or(Kind::Malformed("the length of the chunks"))?;
                     if size > 0 {
                         self.body = Body::Chunk(size);
                         continue;
                     }
-                    // Efter den sista biten kan det komma fler rader.
+                    // After the last chunk there may be more lines.
                     for _ in 0..MAX_FIELDS {
                         if self.line(deadline)?.is_empty() {
                             self.body = Body::Done;
                             return Ok(0);
                         }
                     }
-                    return Err(Kind::TooLarge("raderna efter kroppen").into());
+                    return Err(Kind::TooLarge("the lines after the body").into());
                 }
                 Body::Chunk(left) => {
                     let count = self.take(out, left, deadline)?;
@@ -857,13 +858,13 @@ impl Connection {
             }
             line.push(byte);
             if line.len() > MAX_CHUNK_LINE {
-                return Err(Kind::TooLarge("en rad i svaret").into());
+                return Err(Kind::TooLarge("a line in the answer").into());
             }
         }
     }
 }
 
-/// Var huvudet slutar. Några servrar skriver bara radbrytning, utan CR.
+/// Where the header ends. Some servers only write a line feed, without CR.
 fn head_end(data: &[u8]) -> Option<usize> {
     let mut at = 0;
     while let Some(next) = data[at..].iter().position(|b| *b == b'\n') {
@@ -878,7 +879,7 @@ fn head_end(data: &[u8]) -> Option<usize> {
 }
 
 fn digits(text: &str) -> Option<u64> {
-    // `parse` tar annars emot ett plustecken.
+    // Otherwise `parse` accepts a plus sign.
     if text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok() } else { None }
 }
 
@@ -904,26 +905,26 @@ fn parse_head(data: &[u8]) -> Result<Head, Error> {
     let status = lines.next().unwrap_or_default();
     let mut words = status.splitn(3, ' ');
     let version = words.next().unwrap_or_default();
-    // De äldsta radioservrarna har ett eget namn.
+    // The oldest radio servers have a name of their own.
     if !version.starts_with("HTTP/1.") && version != "ICY" {
-        return Err(bad("inte HTTP"));
+        return Err(bad("not HTTP"));
     }
     let code = words.next().filter(|c| c.len() == 3).and_then(digits).filter(|c| (100..600).contains(c));
-    let mut head = Head { status: code.ok_or(bad("statusraden"))? as u16, ..Head::default() };
+    let mut head = Head { status: code.ok_or(bad("the status line"))? as u16, ..Head::default() };
     head.close = matches!(version, "HTTP/1.0" | "ICY");
     for (count, line) in lines.take_while(|l| !l.is_empty()).enumerate() {
         if count >= MAX_FIELDS {
-            return Err(Kind::TooLarge("svarets huvud").into());
+            return Err(Kind::TooLarge("the header of the answer").into());
         }
-        // Rader som inte går att förstå hoppas över.
+        // Lines that cannot be understood are skipped.
         let Some((name, value)) = line.split_once(':') else { continue };
         let value = value.trim();
         match name.to_ascii_lowercase().as_str() {
             "content-length" => {
                 for part in value.split(',') {
-                    let length = digits(part.trim()).filter(|_| !part.trim().is_empty()).ok_or(bad("längden"))?;
+                    let length = digits(part.trim()).filter(|_| !part.trim().is_empty()).ok_or(bad("the length"))?;
                     if head.length.is_some_and(|l| l != length) {
-                        return Err(bad("två olika längder"));
+                        return Err(bad("two different lengths"));
                     }
                     head.length = Some(length);
                 }
@@ -933,7 +934,7 @@ fn parse_head(data: &[u8]) -> Result<Head, Error> {
                 match last.as_str() {
                     "chunked" => head.chunked = true,
                     "identity" | "" => {}
-                    _ => return Err(Kind::Unsupported("packade svar").into()),
+                    _ => return Err(Kind::Unsupported("packed answers").into()),
                 }
             }
             "content-encoding" => head.encoded = !value.is_empty() && !value.eq_ignore_ascii_case("identity"),
@@ -963,7 +964,7 @@ fn parse_head(data: &[u8]) -> Result<Head, Error> {
         }
     }
     if head.chunked && head.length.take().is_some() {
-        // Bitarna gäller (RFC 9112, 6.3), men lita inte på förbindelsen sedan.
+        // The chunks apply (RFC 9112, 6.3), but do not trust the connection afterwards.
         head.close = true;
     }
     Ok(head)
@@ -980,14 +981,14 @@ fn content_range(value: &str) -> Option<(u64, Option<u64>)> {
 mod tests {
     use super::*;
 
-    /// Portarna 80 och 443 går inte att prova mot en egen server.
+    /// Ports 80 and 443 cannot be tested against a server of our own.
     #[test]
     fn det_som_skickas_haller_sig_till_en_och_samma_server() {
         let url = |text: &str| Url::parse(text).unwrap();
         let options = Options { headers: vec![("Authorization".into(), "strom".into()), ("X-Sida".into(), "ja".into()), ("User-Agent".into(), "Tv/1".into())], ..Options::default() };
         for (stream, first, to, row, streams) in [
             ("http://a/", "http://a/l", "http://a/l", true, true),
-            ("http://a/", "https://a/l", "https://a/l", true, false), // Ett annat schema är en annan server.
+            ("http://a/", "https://a/l", "https://a/l", true, false), // Another scheme is another server.
             ("http://a/", "http://a/l", "https://a/l", false, false),
             ("https://a/", "https://a/l", "http://a/l", false, false),
             ("http://a/", "http://a:81/l", "http://a:81/l", true, false),

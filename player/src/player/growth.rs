@@ -1,38 +1,39 @@
-//! En fil som fortfarande skrivs, till exempel en inspelning som pågår. Läsaren når
-//! slutet långt före tittaren, så det är inte säkert att det är slut då.
+//! A file that is still being written, for example a recording in progress. The reader reaches the
+//! end long before the viewer, so it is not certain that it is over then.
 use super::{Source, State};
 use crate::demux::{Demuxer, auto::Auto};
 use std::io::{Read, Seek, SeekFrom};
 use std::time::{Duration, Instant};
 
-/// Så ofta ses det efter hur stor filen är.
+/// How often the size of the file is checked.
 const LOOK: Duration = Duration::from_secs(2);
-/// När så här mycket är kvar att spela måste det vara klart om filen är slut. Det ska
-/// räcka för att avkoda det sista.
+/// When this much is left to play it must be settled whether the file is over. It must be enough to
+/// decode the last of it.
 const LEFT: f64 = 2.0;
-/// Har filen vuxit får den stå still så här länge innan den är slut.
+/// If the file has grown it may stand still this long before it is over.
 const PATIENCE: Duration = Duration::from_secs(4);
-/// Så länge väntar ett kort klipp på att börja spelas.
+/// How long a short clip waits to start playing.
 const BEGIN: Duration = Duration::from_secs(1);
-/// Så ofta provas det om det har kommit mer.
+/// How often it is checked whether more has arrived.
 const NAP: Duration = Duration::from_millis(100);
 const PAUSED: Duration = Duration::from_secs(1);
-/// Så mycket av slutet läses för att få veta hur lång den är nu, och mer om det inte räcker.
+/// How much of the end is read to learn how long it is now, and more if that is not enough.
 const TAILS: [u64; 3] = [256 << 10, 1 << 20, 4 << 20];
 
-/// Över nätet ställs den första frågan när så här mycket är kvar att spela: så sent som
-/// möjligt, för då hinner mest komma till, men utan att bilden behöver vänta på svaret.
+/// Over the network the first question is asked when this much is left to play: as late as possible,
+/// because then the most has time to be added, but without the picture having to wait for the answer.
 const FIRST: f64 = 5.0;
-/// Har den vuxit frågas det från så här långt före slutet, och aldrig tätare än `LOOK`.
+/// If it has grown the question is asked from this long before the end, and never more often than
+/// `LOOK`.
 const AGAIN: f64 = 10.0;
-/// Så många nej i rad får en fil som har vuxit.
+/// How many refusals in a row a file that has grown gets.
 const REFUSALS: usize = 3;
 
-/// Vad som ska göras när en fil över nätet är läst till slutet.
+/// What to do when a file over the network has been read to the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Turn {
     Wait,
-    /// `last`: säger servern nej är det slut nu.
+    /// `last`: if the server says no it is over now.
     Ask { last: bool },
     Over,
 }
@@ -40,13 +41,13 @@ pub(super) enum Turn {
 pub(super) struct Growth {
     size: u64,
     looked: Instant,
-    /// Den var färdig sedan länge när den öppnades.
+    /// It had been finished for a long time when it was opened.
     settled: bool,
-    /// När filen senast var större än förut.
+    /// When the file was last larger than before.
     grew: Option<Instant>,
-    /// Allt som finns är läst, sedan dess.
+    /// Everything there is has been read, since then.
     rests: Option<Instant>,
-    /// När servern senast fick frågan, och hur många nej i rad det har blivit.
+    /// When the server was last asked, and how many refusals in a row there have been.
     asked: Option<Instant>,
     refused: usize,
 }
@@ -56,12 +57,12 @@ impl Growth {
         Self { size: size.unwrap_or(0), looked: Instant::now(), settled, grew: None, rests: None, asked: None, refused: 0 }
     }
 
-    /// Är det dags att se efter hur stor filen är?
+    /// Is it time to check how large the file is?
     pub fn is_due(&self) -> bool {
         self.looked.elapsed() >= LOOK
     }
 
-    /// Har filen vuxit får läsaren veta det, och hur lång den är nu.
+    /// If the file has grown the reader is told, and how long it is now.
     pub fn look(&mut self, input: &mut Source, demuxer: &mut Auto, length: &mut Option<u64>) {
         self.looked = Instant::now();
         let Source::File(file) = input else { return };
@@ -78,16 +79,16 @@ impl Growth {
                 read.is_ok() && demuxer.grown(size, &tail) || from == 0
             });
         }
-        let _ = file.seek(SeekFrom::Start(at)); // Går det inte sägs det vid nästa läsning.
+        let _ = file.seek(SeekFrom::Start(at)); // If it does not work that is reported at the next read.
     }
 
-    /// Är det slut på riktigt, om det inte finns mer att läsa nu?
+    /// Is it really over, if there is nothing more to read now?
     pub fn is_over(&self, state: &State, now: Instant) -> bool {
-        // Musiken väntar på att skarva nästa låt.
+        // The music is waiting to splice the next song.
         if state.has_next() && !state.has_video {
             return true;
         }
-        // Den som spelar in väntar på slutet, så en färdig film ska inte vänta på den som tittar.
+        // Whoever records waits for the end, so a finished film should not wait for the viewer.
         let rested = self.rests.is_some_and(|since| now.saturating_duration_since(since) > PATIENCE);
         if state.tap.is_some() && self.grew.is_none() && (self.settled || rested) {
             return true;
@@ -98,7 +99,8 @@ impl Growth {
         }
     }
 
-    /// Så stor är filen enligt servern. Först när den har svarat vet vi om någon nyss skrev i den.
+    /// This is how large the file is according to the server. Only when it has answered do we know
+    /// whether someone just wrote to it.
     pub fn sized(&mut self, size: Option<u64>, fresh: bool) {
         if let Some(size) = size.filter(|size| *size > self.size) {
             if self.size > 0 {
@@ -110,19 +112,19 @@ impl Growth {
         }
     }
 
-    /// Ska servern få frågan om det finns mer?
+    /// Should the server be asked whether there is more?
     pub fn turn(&self, state: &State, now: Instant) -> Turn {
         let left = state.here(now).map(|here| here / state.rate());
         let ends = left.is_none_or(|left| left <= LEFT);
         let since = self.asked.map(|asked| now.saturating_duration_since(asked));
-        // Efter en paus säger det gamla svaret inget.
+        // After a pause the old answer says nothing.
         let refused = self.refused > 0 && since.is_none_or(|since| since <= 2 * LOOK);
         let enough = if self.grew.is_some() { self.refused >= REFUSALS } else { refused };
         if enough && ends || state.has_next() && !state.has_video {
             return Turn::Over;
         }
         let rested = since.is_none_or(|since| since >= LOOK);
-        // Den som spelar in väntar på slutet, så då frågas det genast, två gånger.
+        // Whoever records waits for the end, so then the question is asked at once, twice.
         if state.tap.is_some() && self.grew.is_none() {
             return match self.refused {
                 _ if self.settled => Turn::Over,
@@ -133,7 +135,7 @@ impl Growth {
         }
         let near = match left {
             _ if state.paused && state.origin.is_some() => false,
-            // Ingen har skrivit i den på länge, så ett nej räcker.
+            // Nobody has written to it for a long time, so one refusal is enough.
             _ if self.settled && self.grew.is_none() && refused => false,
             Some(left) => left <= if self.grew.is_some() { AGAIN } else { FIRST },
             None => self.rests.is_some_and(|since| now.saturating_duration_since(since) > BEGIN),
@@ -141,30 +143,30 @@ impl Growth {
         if near && rested { Turn::Ask { last: ends && self.grew.is_none() } } else { Turn::Wait }
     }
 
-    /// Servern har svarat.
+    /// The server has answered.
     pub fn answered(&mut self, more: bool) {
         self.asked = Some(Instant::now());
         self.refused = if more { 0 } else { self.refused + 1 };
     }
 
-    /// Det fanns inget mer att läsa.
+    /// There was nothing more to read.
     pub fn rest(&mut self) {
         self.rests.get_or_insert_with(Instant::now);
     }
 
-    /// Det kom data. Var det slut nyss har filen vuxit.
+    /// Data arrived. If it was over just now, the file has grown.
     pub fn came(&mut self) {
         if self.rests.take().is_some() {
             self.grew = Some(Instant::now());
         }
     }
 
-    /// Någon har spolat.
+    /// Someone has seeked.
     pub fn restart(&mut self) {
         (self.rests, self.refused) = (None, 0);
     }
 
-    /// Så länge dröjer det tills det är värt att prova igen.
+    /// How long it is until it is worth trying again.
     pub fn nap(&self, state: &State) -> Option<Duration> {
         self.rests.map(|_| if state.paused && state.origin.is_some() { PAUSED } else { NAP })
     }
@@ -191,7 +193,7 @@ mod tests {
         let mut later = left(1);
         later.set_time(0, start + 2 * PATIENCE);
         assert!(growth.is_over(&later, start + 2 * PATIENCE));
-        // Inget har visats än: ett kort klipp får en stund på sig.
+        // Nothing has been shown yet: a short clip gets a little time.
         let blank = State::default();
         growth.rest();
         assert!(!growth.is_over(&blank, start) && growth.is_over(&blank, start + 2 * BEGIN));

@@ -1,17 +1,17 @@
-//! Avkodaren för intervallkod (RFC 6716, avsnitt 4.1). Koden läses framifrån
-//! och råa bitar bakifrån, och de får mötas.
+//! The range decoder (RFC 6716, section 4.1). The code is read from the front
+//! and raw bits from the back, and they may meet.
 
 pub struct Range<'a> {
     data: &'a [u8],
-    /// Nästa byte framifrån, och antalet råa bitar som tagits bakifrån.
+    /// The next byte from the front, and the number of raw bits taken from the back.
     at: usize,
     raw: usize,
     range: u32,
     value: u32,
-    /// Biten som blev över från förra byten.
+    /// The bit that was left over from the previous byte.
     rest: u32,
     bits: i32,
-    /// Ett tal låg utanför det tillåtna, så ramen är skadad.
+    /// A number was outside the allowed range, so the frame is damaged.
     pub broken: bool,
 }
 
@@ -36,7 +36,7 @@ impl<'a> Range<'a> {
         }
     }
 
-    /// Var i 0..total nästa symbol ligger. Sedan måste `update` köras.
+    /// Where in 0..total the next symbol is. After that `update` must be run.
     pub fn find(&self, total: u32) -> u32 {
         total - (self.value / (self.range / total) + 1).min(total)
     }
@@ -49,7 +49,7 @@ impl<'a> Range<'a> {
         self.fill();
     }
 
-    /// En symbol med angiven fördelning, som har summan `total`.
+    /// A symbol with a given distribution, which has the sum `total`.
     pub fn symbol_of(&mut self, weights: &[u8], total: u32) -> usize {
         let at = self.find(total);
         let mut low = 0;
@@ -69,7 +69,7 @@ impl<'a> Range<'a> {
         self.symbol_of(weights, 256)
     }
 
-    /// En etta som har sannolikheten 1 på 2^`power`.
+    /// A one that has the probability 1 in 2^`power`.
     pub fn flag(&mut self, power: u32) -> bool {
         let unit = self.range >> power;
         let one = self.value < unit;
@@ -95,7 +95,7 @@ impl<'a> Range<'a> {
         value
     }
 
-    /// Ett tal under `total`, där alla är lika troliga.
+    /// A number below `total`, where all are equally likely.
     pub fn uniform(&mut self, total: u32) -> u32 {
         let width = 32 - (total - 1).leading_zeros();
         if width <= 8 {
@@ -114,12 +114,12 @@ impl<'a> Range<'a> {
         value
     }
 
-    /// Hur många bitar som gått åt, avrundat uppåt.
+    /// How many bits have been used, rounded up.
     pub fn used(&self) -> i32 {
         self.bits - (32 - self.range.leading_zeros() as i32)
     }
 
-    /// Samma sak i åttondels bitar.
+    /// The same thing in eighths of a bit.
     pub fn used_eighths(&self) -> i32 {
         let mut log = 32 - self.range.leading_zeros();
         let mut part = self.range >> (log - 16);
@@ -131,17 +131,17 @@ impl<'a> Range<'a> {
         self.bits * 8 - log as i32
     }
 
-    /// Räkna resten av ramen som förbrukad.
+    /// Count the rest of the frame as used.
     pub fn skip_all(&mut self) {
         self.bits += self.total() - self.used();
     }
 
-    /// Ramens längd i bitar.
+    /// The length of the frame in bits.
     pub fn total(&self) -> i32 {
         self.data.len() as i32 * 8
     }
 
-    /// Lämna de sista `count` byten åt något annat.
+    /// Leave the last `count` bytes to something else.
     pub fn shorten(&mut self, count: usize) {
         self.data = &self.data[..self.data.len() - count];
     }

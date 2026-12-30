@@ -1,7 +1,7 @@
-//! Tar emot bilder ur grafikkortets minne, från avkodaren i src/video/gpu.
-//! Kräver att OpenGL ritar på samma kort som avkodar, och tilläggen
-//! EXT_memory_object_fd och helst EXT_semaphore_fd. Går det inte läser den som
-//! ritar punkterna ur datorns minne i stället.
+//! Receives pictures from the GPU's memory, from the decoder in src/video/gpu.
+//! Requires that OpenGL draws on the same GPU that decodes, and the extensions
+//! EXT_memory_object_fd and preferably EXT_semaphore_fd. If that fails, whoever
+//! draws reads the pixels from the computer's memory instead.
 use crate::video::gpu::{Image, Key, Surface, Viewer, refuse};
 use crate::video::{Picture, Pixels};
 use std::ffi::{CStr, c_char, c_void};
@@ -20,7 +20,7 @@ macro_rules! functions {
                     if pointer.is_null() {
                         return None;
                     }
-                    // SAFETY: OpenGL lovar att funktionen med det namnet ser ut så.
+                    // SAFETY: OpenGL promises that the function with that name has this signature.
                     unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*) $(-> $out)?>(pointer) }
                 },)* })
             }
@@ -65,24 +65,24 @@ const OPAQUE_FD: u32 = 0x9586;
 const DEDICATED: u32 = 0x9581;
 const LAYOUT_GENERAL: u32 = 0x958d;
 
-/// En bild från kortet som är öppnad här.
+/// A picture from the GPU that is opened here.
 struct Opened {
     id: u64,
-    /// Så att den kan stängas när sessionen på kortet är borta.
+    /// So that it can be closed when the session on the GPU is gone.
     image: Weak<Image>,
     memory: [u32; 2],
     textures: [u32; 2],
     semaphore: u32,
 }
 
-/// Finns tillägget?
+/// Does the extension exist?
 ///
 /// # Safety
-/// Sammanhanget är aktivt.
+/// The context is current.
 pub unsafe fn has(get: Get, name: &CStr) -> bool {
     let Some(basic) = Basic::load(get) else { return false };
     let mut count = 0;
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         (basic.get_integer)(0x821d, &mut count);
         (0..count as u32).any(|n| {
@@ -95,17 +95,17 @@ pub unsafe fn has(get: Get, name: &CStr) -> bool {
 pub struct Share {
     f: Functions,
     semaphores: Option<Semaphores>,
-    /// Så länge den finns lämnar avkodaren sina bilder på kortet.
+    /// As long as it exists, the decoder leaves its pictures on the GPU.
     viewer: Option<Viewer>,
     key: Key,
     opened: Vec<Opened>,
-    /// Bilder som inte ritas mer, tills kortet är klart med det som ritades.
+    /// Pictures that are no longer drawn, until the GPU has finished with what was drawn.
     leaving: Vec<(Arc<Picture>, *mut c_void)>,
 }
 
-/// Bara den tråd som ritar rör dem.
-// SAFETY: pekarna är namn som OpenGL delade ut, och `Renderer` lovar att allt
-// sker där sammanhanget är aktivt.
+/// Only the thread that draws touches them.
+// SAFETY: the pointers are names that OpenGL handed out, and `Renderer` promises that everything
+// happens where the context is current.
 unsafe impl Send for Share {}
 
 fn surface(picture: &Picture) -> Option<&Surface> {
@@ -117,42 +117,42 @@ fn surface(picture: &Picture) -> Option<&Surface> {
 }
 
 pub fn whole(depth: u8) -> f32 {
-    // Tio bitar ligger överst i sexton.
+    // Ten bits are at the top of sixteen.
     if depth > 8 { 65535.0 / f32::from(1u16 << (16 - depth)) } else { 255.0 }
 }
 
 impl Share {
-    /// Texturerna är kortets egna, utan mellanstorlekar.
+    /// The textures are the GPU's own, without mipmaps.
     pub fn plain(&self) -> bool {
         false
     }
 
-    /// Så stort värde har en punkt som är full i texturen.
+    /// The value of a pixel that is full in the texture.
     pub fn whole(&self, depth: u8) -> f32 {
         whole(depth)
     }
 
-    /// `None` när OpenGL inte kan ta emot något.
+    /// `None` when OpenGL cannot receive anything.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, som för `Renderer`.
+    /// The context is current, as for `Renderer`.
     pub unsafe fn new(get: Get) -> Option<Self> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
-            // Funktionerna kan gå att hitta fast tillägget inte finns.
+            // The functions may be found even though the extension does not exist.
             let basic = Basic::load(get)?;
             let has = |name: &CStr| has(get, name);
             let there = has(c"GL_EXT_memory_object") && has(c"GL_EXT_memory_object_fd");
             let Some(f) = Functions::load(get).filter(|_| there) else {
-                refuse("OpenGL saknar EXT_memory_object_fd");
+                refuse("OpenGL lacks EXT_memory_object_fd");
                 return None;
             };
             let semaphores = if has(c"GL_EXT_semaphore") && has(c"GL_EXT_semaphore_fd") { Semaphores::load(get) } else { None };
-            // Flera kort på en gång går inte att dela med.
+            // Several GPUs at once cannot be shared with.
             let mut cards = 0;
             (basic.get_integer)(0x9596, &mut cards);
             if cards != 1 {
-                refuse("OpenGL ritar på flera kort");
+                refuse("OpenGL draws on several GPUs");
                 return None;
             }
             let mut key = [0; 32];
@@ -162,30 +162,30 @@ impl Share {
         }
     }
 
-    /// Tar emot bilder från kortet, eller låter dem gå genom minnet.
+    /// Receives pictures from the GPU, or lets them go through memory.
     pub fn enable(&mut self, on: bool) {
         self.viewer = on.then(|| Viewer::new(self.key));
     }
 
-    /// Texturerna med bildens ljusstyrka och färger, om den går att rita från
-    /// kortet. Anropas en gång när bilden är ny.
+    /// The textures with the picture's luma and chroma, if it can be drawn from
+    /// the GPU. Called once when the picture is new.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn textures(&mut self, picture: &Picture) -> Option<[u32; 2]> {
         self.viewer.as_ref()?;
         let surface = surface(picture)?;
         let image = &surface.image;
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             let at = match self.opened.iter().position(|o| o.id == image.id) {
                 Some(at) => at,
                 None => {
                     self.close(false);
                     let Some(opened) = self.open(image, picture.format.depth.0 > 8) else {
-                        // Nästa bild kommer genom minnet, och så resten.
+                        // The next picture comes through memory, and so do the rest.
                         self.viewer = None;
-                        refuse("OpenGL tog inte emot kortets minne");
+                        refuse("OpenGL did not accept the GPU's memory");
                         return None;
                     };
                     self.opened.push(opened);
@@ -207,9 +207,9 @@ impl Share {
     unsafe fn open(&self, image: &Arc<Image>, deep: bool) -> Option<Opened> {
         let f = &self.f;
         let mut new = Opened { id: image.id, image: Arc::downgrade(image), memory: [0; 2], textures: [0; 2], semaphore: 0 };
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         let made = unsafe {
-            // Gamla fel är någon annans.
+            // Old errors are someone else's.
             for _ in 0..16 {
                 if (f.get_error)() == 0 {
                     break;
@@ -222,7 +222,7 @@ impl Share {
                 let Ok(file) = image.memory(n) else { return false };
                 let sheet = &image.sheets[n];
                 (f.memory_parameter)(new.memory[n], DEDICATED, &1);
-                // OpenGL stänger filen, om det gick.
+                // OpenGL closes the file, if it worked.
                 (f.import_memory)(new.memory[n], sheet.size, OPAQUE_FD, file);
                 if (f.get_error)() != 0 {
                     close(file);
@@ -255,14 +255,14 @@ impl Share {
                 }
         };
         if !made {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { self.delete(&new) };
         }
         made.then_some(new)
     }
 
     unsafe fn delete(&self, opened: &Opened) {
-        // SAFETY: sammanhanget är aktivt. OpenGL väntar själv in det som ritas.
+        // SAFETY: the context is current. OpenGL itself waits for what is being drawn.
         unsafe {
             (self.f.delete_textures)(2, opened.textures.as_ptr());
             (self.f.delete_memory)(2, opened.memory.as_ptr());
@@ -272,34 +272,34 @@ impl Share {
         }
     }
 
-    /// Stänger bilder vars session är borta, eller alla.
+    /// Closes pictures whose session is gone, or all of them.
     unsafe fn close(&mut self, all: bool) {
         let (gone, keep) = std::mem::take(&mut self.opened).into_iter().partition(|o| all || o.image.strong_count() == 0);
         self.opened = keep;
         let gone: Vec<Opened> = gone;
-        // SAFETY: som `delete`.
+        // SAFETY: as for `delete`.
         gone.iter().for_each(|opened| unsafe { self.delete(opened) });
     }
 
-    /// Bilden ritas inte mer. Avkodaren får den när kortet är klart med den.
+    /// The picture is no longer drawn. The decoder gets it when the GPU has finished with it.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn leave(&mut self, picture: Arc<Picture>) {
         if surface(&picture).is_some_and(|s| self.opened.iter().any(|o| o.id == s.image.id)) {
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             let fence = unsafe { (self.f.fence)(0x9117, 0) };
             self.leaving.push((picture, fence));
         }
     }
 
-    /// Släpper det som kortet är klart med.
+    /// Releases what the GPU has finished with.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn sweep(&mut self) {
-        // Klar redan, klar nu, eller ett fel som aldrig blir bättre.
-        // SAFETY: enligt ovan.
+        // Finished already, finished now, or an error that never gets better.
+        // SAFETY: as stated above.
         let ready = |fence| unsafe { matches!((self.f.wait)(fence, 0, 0), 0x911a | 0x911c | 0x911d) };
         while let Some(&(_, fence)) = self.leaving.first() {
             if !fence.is_null() && !ready(fence) {
@@ -307,27 +307,27 @@ impl Share {
             }
             let (picture, fence) = self.leaving.remove(0);
             if !fence.is_null() {
-                // SAFETY: som ovan.
+                // SAFETY: as above.
                 unsafe { (self.f.delete_fence)(fence) };
             }
             drop(picture);
         }
         if self.opened.iter().any(|o| o.image.strong_count() == 0) {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { self.close(false) };
         }
     }
 
-    /// Lämnar alla bilder när inget mer ritas, så att kortet får tillbaka sitt
-    /// minne fast ingen anropar igen.
+    /// Hands over all pictures when nothing more is drawn, so that the GPU gets its
+    /// memory back even though no one calls again.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn settle(&mut self) {
         if self.leaving.is_empty() {
             return;
         }
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             (self.f.finish)();
             for (picture, fence) in std::mem::take(&mut self.leaving) {
@@ -340,12 +340,12 @@ impl Share {
         }
     }
 
-    /// När den som ritar släpps.
+    /// When whoever draws is dropped.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn end(&mut self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.settle();
             self.close(true);
@@ -353,10 +353,10 @@ impl Share {
     }
 }
 
-/// Stänger en fil som ingen tog emot.
+/// Closes a file that no one accepted.
 fn close(file: i32) {
     #[cfg(unix)]
-    // SAFETY: filen är vår, och ingen annan har fått den.
+    // SAFETY: the file is ours, and no one else has been given it.
     drop(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(file) });
     #[cfg(not(unix))]
     let _ = file;

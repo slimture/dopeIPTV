@@ -1,4 +1,4 @@
-//! Jämför vårt AAC-ljud med FFmpegs, som bara används som facit.
+//! Compares our AAC audio with FFmpeg's, which is only used as the reference.
 use dopeplayer::audio::aac::{Decoder, Format, Framing, Speaker, Unsupported, tables};
 use dopeplayer::demux::{Codec, Demuxer, ts::TsDemuxer};
 use std::thread;
@@ -12,10 +12,10 @@ use common::ffmpeg;
 mod made;
 use made::*;
 
-/// Ett halvt steg i 16-bitars ljud.
+/// Half a step in 16-bit audio.
 const TINY: f32 = 1.0 / 65536.0;
 
-/// Svep, toner, brus och smällar, olika i varje kanal.
+/// Sweeps, tones, noise and bangs, different in each channel.
 fn sound(rate: u32, channels: usize, seconds: u32) -> String {
     let parts: Vec<String> = (0..channels)
         .map(|c| {
@@ -39,7 +39,7 @@ fn encode(rate: u32, layout: &str, channels: usize, kbps: u32, options: &[&str],
     ffmpeg(&args, &[])
 }
 
-/// Slumpade ramar som utnyttjar allt i LC.
+/// Random frames that use everything in LC.
 fn made_up(rate: usize, channels: usize, count: usize, allow: Allow, seed: u32) -> Vec<Writer> {
     let mut random = Random(seed);
     let (mut left, mut right) = (Source::default(), Source::default());
@@ -111,7 +111,7 @@ fn samma_ljud_som_ffmpeg() {
 
 #[test]
 fn slumpade_ramar_blir_som_i_ffmpeg() {
-    // Alla fönster, böcker, kodord och verktyg, i alla takter.
+    // All windows, codebooks, codewords and tools, at all sample rates.
     thread::scope(|s| {
         for rate in 0..tables::RATES.len() {
             for channels in [1, 2] {
@@ -139,7 +139,7 @@ fn brus_har_samma_styrka_som_i_ffmpeg() {
         let ours = play(&stream, Framing::Adts, 1316);
         let theirs = reference(&stream, "aac");
         assert_eq!(ours.pcm.len(), theirs.len());
-        // Bruset är olika, annars provar det här ingenting.
+        // The noise differs, otherwise this tests nothing.
         assert!(worst(&ours.pcm, &theirs) > 1e-3);
         for channel in 0..channels {
             let ratio = energy(&ours.pcm, channel, channels) / energy(&theirs, channel, channels);
@@ -151,7 +151,7 @@ fn brus_har_samma_styrka_som_i_ffmpeg() {
 
 #[test]
 fn bara_brus_har_ratt_styrka() {
-    // Ingenting annat än brus i ett enda band.
+    // Nothing but noise in a single band.
     let stream: Vec<u8> = (0..400)
         .flat_map(|_| {
             let mut frame = Writer::default();
@@ -178,7 +178,7 @@ fn bara_brus_har_ratt_styrka() {
     assert!((ratio - 1.0).abs() < 0.02, "{ratio}");
 }
 
-/// Genom TS-läsaren, som i spelaren.
+/// Through the TS reader, as in the player.
 fn play_ts(ts: &[u8], chunk: usize) -> Played {
     let mut demuxer = TsDemuxer::new();
     let (mut decoder, mut format, mut pcm) = (None, None, Vec::new());
@@ -228,7 +228,7 @@ fn samma_ljud_i_alla_inslagningar() {
     assert_eq!((ts.pcm == whole, ts.decoder.skipped, ts.decoder.damaged), (true, 0, 0));
     let latm = play_ts(&stereo(&LATM), 1316);
     assert_eq!((latm.pcm == whole, latm.decoder.skipped, latm.decoder.damaged), (true, 0, 0));
-    // Som i MKV: 48 kHz, två kanaler, LC.
+    // As in MKV: 48 kHz, two channels, LC.
     let mut raw = Decoder::raw(&[0x11, 0x90]).unwrap();
     let mut pcm = Vec::new();
     for frame in frames(&adts) {
@@ -267,7 +267,7 @@ fn hogtalarna_star_i_samma_ordning_som_i_ffmpeg() {
             });
         }
     });
-    // Uppställning 7 i ADTS läses som vanlig 7.1, som FFmpeg gör.
+    // Layout 7 in ADTS is read as ordinary 7.1, as FFmpeg does.
     let options = ["-aac_pns", "0", "-aac_allow_71wide", "1"];
     let stream = encode(48_000, "7.1(wide)", 8, 448, &options, &["-f", "adts"]);
     let ours = play(&stream, Framing::Adts, 1000);
@@ -281,7 +281,7 @@ fn flera_block_och_kontrollsumma_andrar_inget() {
     let whole = play(&wrap(3, 2, &frames), Framing::Adts, 1000).pcm;
     for (crc, blocks) in [(true, 1), (false, 2), (true, 3), (true, 4)] {
         let short: Vec<&[Writer]> = frames.chunks(blocks).collect();
-        // ADTS rymmer 8191 bytes, så de längsta får gå ensamma.
+        // ADTS holds 8191 bytes, so the longest ones have to go alone.
         let mut stream = Vec::new();
         for part in short {
             if part.iter().map(Writer::len).sum::<usize>() / 8 < 8000 {
@@ -296,8 +296,8 @@ fn flera_block_och_kontrollsumma_andrar_inget() {
     }
 }
 
-/// FFmpeg lägger inte till kopplade element, så här finns inget facit utifrån.
-/// Men summan är linjär: den ska bli ljudet utan koppling plus det kopplade.
+/// FFmpeg does not add coupled elements, so here there is no reference from outside.
+/// But the sum is linear: it must be the audio without coupling plus the coupled audio.
 #[test]
 fn kopplade_element_laggs_till() {
     for plain in [false, true] {
@@ -320,8 +320,8 @@ fn kopplade_element_laggs_till() {
             }
             adts(3, 0, false, &[frame])
         };
-        // Styrkan i höger kanal skiljer mellan ramarna och ljudet överlappar:
-        // en ny ström för varje prov, och bara dess första ram jämförs.
+        // The level in the right channel differs between the frames and the audio overlaps:
+        // a new stream for each test, and only its first frame is compared.
         for _ in 0..200 {
             let pair = left.pair(&mut right, &mut random, 3, allow);
             let coupled = third.coupling(&mut random, 3, allow, 2);
@@ -341,7 +341,7 @@ fn kopplade_element_laggs_till() {
 
 #[test]
 fn det_vi_inte_kan_blir_ett_fel_och_inget_ljud() {
-    // Main, SSR, LTP, xHE-AAC och 960 värden per ram.
+    // Main, SSR, LTP, xHE-AAC and 960 values per frame.
     let kinds = [
         (&[0x09, 0x90][..], Unsupported::ObjectType(1)),
         (&[0x19, 0x90], Unsupported::ObjectType(3)),
@@ -357,7 +357,7 @@ fn det_vi_inte_kan_blir_ett_fel_och_inget_ljud() {
     let mut stream = stereo(&["-f", "adts"]);
     let mut at = 0;
     while at < stream.len() {
-        stream[at + 2] &= 0x3f; // Säger att den är av typen Main.
+        stream[at + 2] &= 0x3f; // Says that it is of type Main.
         at += usize::from(stream[at + 3] & 3) << 11 | usize::from(stream[at + 4]) << 3 | usize::from(stream[at + 5] >> 5);
     }
     let played = play(&stream, Framing::Adts, 1000);
@@ -378,7 +378,7 @@ fn storleken_pa_bitarna_spelar_ingen_roll() {
 #[test]
 fn hittar_takten_i_skrap() {
     for (stream, framing) in [(stereo(&["-f", "adts"]), Framing::Adts), (stereo(&["-f", "latm"]), Framing::Latm)] {
-        // Skräpet innehåller början på båda sorternas huvuden.
+        // The junk contains the start of both kinds of headers.
         let mut dirty = [0xff, 0xf1, 0x4c, 0x80, 0x20, 0x1f, 0xfc, 0x56, 0xe0, 0x11, 1, 2, 3].repeat(9);
         dirty.extend(&stream);
         let played = play(&dirty, framing, 1000);
@@ -420,10 +420,10 @@ fn trasig_data_kraschar_inte() {
                     broken.truncate(random.below(broken.len()));
                     let played = play(&broken, *framing, 1 + random.below(5000));
                     assert!(played.pcm.iter().all(|v| v.is_finite()));
-                    // En ram är minst åtta bytes, så mer än så kan det inte bli.
+                    // A frame is at least eight bytes, so it cannot be more than that.
                     assert!(played.pcm.len() <= broken.len() / 8 * 1024 * 8);
                 }
-                // Hela ramar med slumpat innehåll, som i en skadad fil.
+                // Whole frames with random content, as in a damaged file.
                 for config in [&[0x11, 0x90][..], &[0x11, 0xb0]] {
                     let mut decoder = Decoder::raw(config).unwrap();
                     for _ in 0..3000 {
@@ -448,6 +448,6 @@ fn hur_snabbt_det_gar() {
     let samples: usize = (0..20).map(|_| play(&stream, Framing::Adts, 1316).pcm.len() / 2).sum();
     let hour = start.elapsed().as_secs_f64() * 3600.0 * 48_000.0 / samples as f64;
     println!("En timme stereo tar {hour:.1} s");
-    // Bara för att märka om något blir mycket långsammare, även utan optimering.
+    // Only to notice if something becomes much slower, even without optimization.
     assert!(hour < 600.0 * tid::times());
 }

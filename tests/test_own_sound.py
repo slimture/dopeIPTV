@@ -55,8 +55,8 @@ def test_louder_than_full_is_kept_and_only_what_is_offered():
 
 
 @pytest.mark.parametrize("said, untouched", [
-    ("skickar Dolby Digital orört till ljudutgången", True),
-    ("skickar inte Dolby Digital orört: ljudutgången är varken HDMI eller S/PDIF", False), ("", False)])
+    ("sends Dolby Digital untouched to the audio output", True),
+    ("does not send Dolby Digital untouched: the audio output is neither HDMI nor S/PDIF", False), ("", False)])
 def test_sound_sent_untouched_is_known(said, untouched):
     p = Player()
     p.video.mpv["dope-untouched"] = said

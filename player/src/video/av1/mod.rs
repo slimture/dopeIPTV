@@ -1,6 +1,6 @@
-//! AV1 i programvara, skriven efter standarden (AOMedia, AV1 Bitstream &
-//! Decoding Process Specification). Utom i `playback` är det enda från
-//! resten av spelaren formen på ett plan (`View`).
+//! AV1 in software, written from the standard (AOMedia, AV1 Bitstream &
+//! Decoding Process Specification). Except in `playback`, the only thing from
+//! the rest of the player is the shape of a plane (`View`).
 pub mod cdef;
 pub mod cdf;
 pub mod consts;

@@ -1,17 +1,17 @@
-//! FLAC (RFC 9639). Ett paket är en ram, som i Matroska.
+//! FLAC (RFC 9639). A packet is a frame, as in Matroska.
 use super::aac::Speaker::{self, *};
 use super::bits::Bits;
 use super::{layout, md5::Md5, mp2::Format};
 
-/// Det som gäller hela strömmen, när ramen inte säger något annat.
+/// What applies to the whole stream, when the frame does not say otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StreamInfo {
     pub rate: u32,
     pub channels: usize,
     pub bits: u32,
-    /// Antal prov per kanal, noll när det är okänt.
+    /// Number of samples per channel, zero when it is unknown.
     pub length: u64,
-    /// Så många prov per kanal har varje ram, eller som mest när det skiljer.
+    /// Each frame has this many samples per channel, or at most this many when it varies.
     pub block: usize,
     pub md5: [u8; 16],
 }
@@ -20,34 +20,34 @@ pub struct Frame {
     pub format: Format,
     pub bits: u32,
     pub speakers: Vec<Speaker>,
-    /// Kanalerna varvade, i `bits` bitar.
+    /// The channels interleaved, in `bits` bits.
     pub samples: Vec<i32>,
-    /// Trasig: rätt antal prov, men tysta.
+    /// Broken: the right number of samples, but silent.
     pub damaged: bool,
 }
 
 pub(crate) struct Header {
     pub format: Format,
     pub block: usize,
-    /// Det första provets nummer.
+    /// The number of the first sample.
     pub start: u64,
-    /// 8, 9 och 10 är två kanaler där den ena är skillnaden.
+    /// 8, 9 and 10 are two channels where one is the difference.
     assignment: u32,
     pub bits: u32,
-    /// Var delramarna börjar.
+    /// Where the subframes start.
     body: usize,
 }
 
 pub struct Decoder {
     info: Option<StreamInfo>,
     speakers: Option<Vec<Speaker>>,
-    /// Räknar summan över allt ljud, om någon vill veta om det är helt.
+    /// Computes the sum over all audio, if someone wants to know whether it is intact.
     sum: Option<Md5>,
     pub damaged: u64,
 }
 
 impl Decoder {
-    /// `private` är filens huvud, med eller utan "fLaC" först.
+    /// `private` is the header of the file, with or without "fLaC" first.
     pub fn new(private: &[u8]) -> Self {
         let mut decoder = Self { info: None, speakers: None, sum: None, damaged: 0 };
         let mut rest = private.strip_prefix(b"fLaC").unwrap_or(private);
@@ -68,18 +68,18 @@ impl Decoder {
         self.info
     }
 
-    /// Börja räkna summan över allt ljud. Måste ske före första ramen.
+    /// Start computing the sum over all audio. Must be done before the first frame.
     pub fn verify(&mut self) {
         self.sum = Some(Md5::new());
     }
 
-    /// Är allt ljud exakt det som kodades? Inget svar om filen inte säger summan.
+    /// Is all audio exactly what was encoded? No answer if the file does not state the sum.
     pub fn intact(&mut self) -> Option<bool> {
         let wanted = self.info.map(|i| i.md5).filter(|&m| m != [0; 16])?;
         Some(self.sum.take()?.finish() == wanted)
     }
 
-    /// Inget om paketet inte börjar som en ram.
+    /// Nothing if the packet does not start like a frame.
     pub fn decode(&mut self, packet: &[u8]) -> Option<Frame> {
         let header = header(self.info, packet)?;
         let samples = decode(&header, packet);
@@ -103,7 +103,7 @@ impl Decoder {
     }
 }
 
-/// Kapitel 9.1. Sexton bytes räcker alltid.
+/// Section 9.1. Sixteen bytes are always enough.
 pub(crate) fn header(info: Option<StreamInfo>, d: &[u8]) -> Option<Header> {
     let mut bits = Bits::new(d);
     if bits.take(15) != 0x7ffc {
@@ -114,7 +114,7 @@ pub(crate) fn header(info: Option<StreamInfo>, d: &[u8]) -> Option<Header> {
     let assignment = bits.take(4);
     let depth = bits.take(3);
     let reserved = bits.flag();
-    // Ramens nummer, skrivet som ett tecken i UTF-8 fast längre.
+    // The number of the frame, written like a character in UTF-8 but longer.
     let first = bits.take(8) as u8;
     let extra = match first.leading_ones() {
         0 => 0,
@@ -150,7 +150,7 @@ pub(crate) fn header(info: Option<StreamInfo>, d: &[u8]) -> Option<Header> {
         3 => return None,
         _ => [8, 12, 0, 16, 20, 24, 32][depth as usize - 1],
     };
-    // Med fast storlek står ramens nummer, annars det första provets.
+    // With a fixed size it is the frame's number, otherwise the first sample's.
     let start = if variable { number } else { number * info.map_or(block, |i| i.block.max(16)) as u64 };
     let channels = if assignment < 8 { assignment as usize + 1 } else { 2 };
     let fits = !reserved && assignment <= 10 && rate > 0 && (4..=32).contains(&depth) && !bits.overrun();
@@ -165,7 +165,7 @@ fn decode(h: &Header, packet: &[u8]) -> Option<Vec<i32>> {
     bits.at = 8 * h.body;
     let mut channels = Vec::with_capacity(h.format.channels);
     for ch in 0..h.format.channels {
-        // Skillnaden mellan två kanaler behöver en bit till.
+        // The difference between two channels needs one more bit.
         let side = matches!((h.assignment, ch), (8 | 10, 1) | (9, 0));
         channels.push(subframe(&mut bits, h.block, h.bits + u32::from(side))?);
     }
@@ -180,7 +180,7 @@ fn decode(h: &Header, packet: &[u8]) -> Option<Vec<i32>> {
                 8 => (*a, *a - *b),
                 9 => (*a + *b, *b),
                 10 => {
-                    // Mitten har tappat sin sista bit, som är samma som i skillnaden.
+                    // The middle has lost its last bit, which is the same as in the difference.
                     let middle = *a << 1 | *b & 1;
                     ((middle + *b) >> 1, (middle - *b) >> 1)
                 }
@@ -195,7 +195,7 @@ fn decode(h: &Header, packet: &[u8]) -> Option<Vec<i32>> {
     Some(samples)
 }
 
-/// Högst 33 bitar, med tecken.
+/// At most 33 bits, signed.
 fn wide(bits: &mut Bits, count: u32) -> i64 {
     if count <= 32 {
         return bits.signed(count).into();
@@ -203,7 +203,7 @@ fn wide(bits: &mut Bits, count: u32) -> i64 {
     i64::from(bits.signed(count - 32)) << 32 | i64::from(bits.take(32))
 }
 
-/// Antal nollor före nästa etta. Inget om det tar slut.
+/// Number of zeros before the next one bit. Nothing if they run out.
 fn zeros(bits: &mut Bits) -> Option<u32> {
     let mut count = 0;
     loop {
@@ -220,13 +220,13 @@ fn zeros(bits: &mut Bits) -> Option<u32> {
     }
 }
 
-/// Kapitel 9.2.
+/// Section 9.2.
 fn subframe(bits: &mut Bits, block: usize, depth: u32) -> Option<Vec<i64>> {
     if bits.flag() {
         return None;
     }
     let kind = bits.take(6) as usize;
-    // Bitar i slutet som alltid är noll.
+    // Bits at the end that are always zero.
     let wasted = if bits.flag() { zeros(bits)? + 1 } else { 0 };
     let depth = depth.checked_sub(wasted).filter(|&d| d > 0)?;
     let mut samples = Vec::new();
@@ -270,7 +270,7 @@ fn subframe(bits: &mut Bits, block: usize, depth: u32) -> Option<Vec<i64>> {
     Some(samples)
 }
 
-/// Det som skiljer från gissningen, i delar med var sin kod (9.2.7).
+/// What differs from the prediction, in parts with a code each (9.2.7).
 fn residual(bits: &mut Bits, block: usize, order: usize, out: &mut Vec<i64>) -> Option<()> {
     let size = match bits.take(2) {
         0 => 4,
@@ -296,7 +296,7 @@ fn residual(bits: &mut Bits, block: usize, order: usize, out: &mut Vec<i64>) -> 
         for _ in 0..count {
             let next = bits.peek32();
             let high = next.leading_zeros();
-            // Nästan alltid ryms allt i det redan lästa.
+            // Almost always everything fits in what has already been read.
             let value = if high + 1 + parameter <= 32 {
                 bits.skip((high + 1 + parameter) as usize);
                 u64::from(high) << parameter | u64::from(next) << (high + 1) >> (32 - parameter) & ((1 << parameter) - 1)
@@ -313,7 +313,7 @@ fn residual(bits: &mut Bits, block: usize, order: usize, out: &mut Vec<i64>) -> 
 }
 
 fn restore(samples: &mut [i64], weights: &[i64], shift: u32) {
-    /// Ett känt antal vikter går mycket fortare.
+    /// A known number of weights is much faster.
     fn run<const N: usize>(samples: &mut [i64], weights: &[i64], shift: u32) {
         let mut reversed = [0i64; N];
         for (slot, weight) in reversed.iter_mut().zip(weights.iter().rev()) {
@@ -337,7 +337,7 @@ fn crc8(data: &[u8]) -> u8 {
     })
 }
 
-/// Noll när summan sist i ramen är med och stämmer.
+/// Zero when the sum at the end of the frame is included and is right.
 pub(crate) fn crc16(data: &[u8]) -> u16 {
     const TABLE: [u16; 256] = {
         let mut table = [0; 256];
@@ -357,7 +357,7 @@ pub(crate) fn crc16(data: &[u8]) -> u16 {
     data.iter().fold(0, |crc, &byte| crc << 8 ^ TABLE[usize::from((crc >> 8) as u8 ^ byte)])
 }
 
-/// Kapitel 8.2.
+/// Section 8.2.
 pub(crate) fn stream_info(d: &[u8]) -> Option<StreamInfo> {
     let d: &[u8; 34] = d.first_chunk()?;
     let mut bits = Bits::new(d);
@@ -369,7 +369,7 @@ pub(crate) fn stream_info(d: &[u8]) -> Option<StreamInfo> {
     Some(StreamInfo { rate, channels, bits: depth, length, block, md5: *d[18..].first_chunk()? })
 }
 
-/// En textrad kan säga att kanalerna sitter någon annanstans (8.6.2).
+/// A text line can say that the channels are somewhere else (8.6.2).
 fn channel_mask(d: &[u8]) -> Option<Vec<Speaker>> {
     const NAME: &str = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=";
     const ORDER: [Speaker; 11] = [

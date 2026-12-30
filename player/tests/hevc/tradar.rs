@@ -1,18 +1,18 @@
-//! Flera trådar ska ge samma bilder som en, i samma ordning, vad som än
-//! händer med strömmen.
+//! Several threads must give the same pictures as one, in the same order, whatever
+//! happens to the stream.
 use crate::tools::{self, Random, bytes, decode_with, packets};
 use dopeplayer::demux::Packet;
 use dopeplayer::video::hevc::{Decoder, Frame, Trust};
 
-/// Allt som sägs om en bild, och dess innehåll.
+/// Everything that is said about a picture, and its content.
 type Told = (Vec<u8>, Option<u64>, i32, bool, Trust, bool);
 
 fn told(frames: &[Frame]) -> Vec<Told> {
     frames.iter().map(|frame| (bytes(frame), frame.pts, frame.poc, frame.damaged, frame.trust, frame.key)).collect()
 }
 
-/// Tre strömmar: bilder som bygger på varandra kors och tvärs, skivor i
-/// ett format med mer färg, och rader som går att avkoda var för sig.
+/// Three streams: pictures that build on each other in all directions, slices in
+/// a format with more chroma, and rows that can be decoded separately.
 fn streams() -> Vec<Vec<Packet>> {
     let settings: [(&str, &[&str], &str); 3] = [
         ("testsrc2=size=320x240:rate=25", &[], "bframes=4:b-pyramid=1:ref=4:keyint=14:open-gop=1:weightb=1:hash=1"),
@@ -22,7 +22,7 @@ fn streams() -> Vec<Vec<Packet>> {
     settings.iter().map(|(source, options, params)| packets(&tools::encode(source, 30, options, params))).collect()
 }
 
-/// Samma ström med hål och vända bitar.
+/// The same stream with gaps and flipped bits.
 fn spoiled(packets: &[Packet], random: &mut Random) -> Vec<Packet> {
     let mut packets = packets.to_vec();
     for _ in 0..1 + random.below(3) {
@@ -56,7 +56,7 @@ fn samma_bilder_med_flera_tradar() {
             assert!(told(&frames) == told(&alone), "ström {number}, {threads} trådar");
             assert_eq!((other.hash_matches, other.hash_mismatches), (decoder.hash_matches, decoder.hash_mismatches));
         }
-        // Trasigt ska bli trasigt på samma sätt.
+        // What is broken must be broken in the same way.
         let mut damaged = 0;
         for round in 0..12 {
             let spoiled = spoiled(stream, &mut Random::round(0x7472_6164, round));
@@ -74,8 +74,8 @@ fn samma_bilder_med_flera_tradar() {
 
 #[test]
 fn bilderna_drojer_hogst_ett_varv() {
-    // Med flera trådar kommer bilderna senare, men aldrig mer än en bild
-    // färre än det finns trådar, och efter `finish` kommer allt.
+    // With several threads the pictures come later, but never more than one picture
+    // fewer than there are threads, and after `finish` everything comes.
     let stream = &streams()[0];
     let mut counts = Vec::new();
     for threads in [1, 4] {
@@ -115,8 +115,8 @@ fn byter_antal_tradar_och_slutar_mitt_i() {
     frames.extend(std::iter::from_fn(|| decoder.next_frame()));
     assert!(told(&frames) == told(&alone));
 
-    // En avkodare som kastas mitt i arbetet ska inte bli hängande, och
-    // bilderna som redan är utlämnade ska gå att läsa efteråt.
+    // A decoder that is dropped in the middle of its work must not hang, and
+    // the pictures already given out must be readable afterwards.
     let mut decoder = Decoder::new();
     decoder.set_threads(4);
     let mut kept = Vec::new();

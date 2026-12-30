@@ -1,5 +1,5 @@
-//! Står i stället för ffmpeg, openssl och de andra facitprogrammen när testerna
-//! körs under wine. Skickar allt vidare till `ombud.py`, som kör det riktiga.
+//! Stands in for ffmpeg, openssl and the other reference programs when the tests run under wine. Passes
+//! everything on to `ombud.py`, which runs the real one.
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
@@ -19,7 +19,7 @@ fn main() {
     std::thread::spawn(move || {
         let mut data = vec![0; 1 << 16];
         while let Ok(count) = std::io::stdin().read(&mut data) {
-            // En tom del betyder att inget mer kommer.
+            // An empty part means that nothing more comes.
             if put(&mut to, 1, &data[..count]).is_err() || count == 0 {
                 return;
             }
@@ -31,7 +31,7 @@ fn main() {
         server.read_exact(&mut head).unwrap();
         let mut data = vec![0; u32::from_le_bytes(head[1..].try_into().unwrap()) as usize];
         server.read_exact(&mut data).unwrap();
-        // Slutar den som läser ska programmet märka det på samma sätt.
+        // If the one reading stops the program is to notice it in the same way.
         let done = match head[0] {
             1 => std::io::stdout().write_all(&data).and_then(|()| std::io::stdout().flush()),
             2 => std::io::stderr().write_all(&data),

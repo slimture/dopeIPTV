@@ -1,4 +1,4 @@
-//! Ljudtråden. Den ställer klockan, så bilden följer ljudet.
+//! The sound thread. It sets the clock, so the picture follows the sound.
 use super::feed::{Feed, Gap, Stop};
 use super::locked::Ear;
 use super::pulse::{Event, SETTLE};
@@ -18,88 +18,88 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Mindre glapp än så märks inte och får vara.
+/// Gaps smaller than this are not noticed and are left alone.
 const SLACK: i64 = SECOND / 50;
-/// Större än så är ett hopp i strömmen, inte ett glapp.
+/// Larger than this is a jump in the stream, not a gap.
 const LEAP: i64 = SECOND;
-/// Så mycket tystnad i taget, så att ett byte av ljud märks.
+/// This much silence at a time, so that a change of sound is noticed.
 const PIECE: i64 = SECOND / 4;
-/// Så mycket i taget i väntan på att få veta om bilden fattas på samma ställe.
+/// This much at a time while waiting to learn whether the picture is missing at the same place.
 const STEP: i64 = SECOND / 20;
-/// Så länge är det tyst i väntan på att få veta om bilden fortsätter.
+/// It is silent this long while waiting to learn whether the picture continues.
 const UNSURE: i64 = 3 * SECOND / 2;
-/// Så länge väntar ljudet på första bilden.
+/// The sound waits this long for the first picture.
 const PICTURE_PATIENCE: Duration = Duration::from_millis(1500);
-/// Och så länge på en bild som hämtas efter ljudet.
+/// And this long for a picture that is fetched after the sound.
 const COMING_PATIENCE: Duration = Duration::from_secs(10);
-/// Så länge till får det ta att fylla på efter ett stopp, från att data kommer.
+/// Refilling after a stall may take this much longer, counted from when data arrives.
 const REFILL_PATIENCE: Duration = Duration::from_secs(1);
-/// Så länge kan ljudet komma efter bilden i samma klump.
+/// The sound can come this long after the picture in the same burst.
 const ALONE_PATIENCE: Duration = Duration::from_millis(300);
-/// Skiljer ljudet och bilden mer än så efter ett brott får ljudet vänta in
-/// bilden, om det inte är så mycket att tiderna hör till olika saker.
+/// If sound and picture differ by more than this after a break, the sound has to wait for
+/// the picture, unless it is so much that the times belong to different things.
 const APART: i64 = SECOND / 10;
 const MOST_APART: i64 = 6 * SECOND;
 
-/// Så mycket som mest hämtas in under ett stopp när ljudet går orört.
+/// At most this much is caught up during a stall when the sound is passed through untouched.
 const UNTOUCHED_REFILL: f64 = 2.0;
 
 struct Out<'a> {
     shared: &'a Shared,
     feed: &'a Feed,
-    /// Uppehåll som inte är sagda än, och när det senast sades något.
+    /// Gaps not yet reported, and when something was last reported.
     gaps: Vec<Gap>,
     told: Option<Instant>,
     format: Option<Format>,
-    /// Tiden för nästa prov.
+    /// The time of the next sample.
     next: Option<i64>,
     paused: bool,
     epoch: u64,
-    /// Inget är spelat än: ljud före starten kastas, hur mycket det än är.
+    /// Nothing is played yet: sound before the start is discarded, however much it is.
     catching_up: bool,
     stretch: Stretch,
     speed: f64,
     joint: Joint,
     heard: Heard,
-    /// Så mycket senare än bilden ska ljudet börja.
+    /// The sound is to start this much later than the picture.
     late: i64,
-    /// Så länge stod allt nyss still utan data, och hit i strömmen gäller det.
+    /// Everything just stood still this long without data, and it applies up to here in the stream.
     waited: Option<(i64, i64)>,
-    /// Nästa ram är den första i en låt, och börjar precis där den förra slutade.
+    /// The next frame is the first in a song, and starts exactly where the previous one ended.
     joining: bool,
-    /// Så många gånger starkare blev det senaste, för att låtar ska låta lika starkt.
+    /// The latest was made this many times louder, so that songs sound equally loud.
     even: Option<f32>,
-    /// Det som kortet är öppet för, när ljudet går orört.
+    /// What the audio device is open for, when the sound is passed through untouched.
     line: Option<Line>,
-    /// Det som senast sades om det, och för vilken kanal.
+    /// What was last said about it, and for which channel.
     way: Option<(u64, Kind, Option<String>)>,
     ear: Ear,
-    /// Ljudet är i ett format som inte går.
+    /// The sound is in a format that does not work.
     refused: bool,
 }
 
-/// Vägen från strömmen till kortet.
+/// The way from the stream to the audio device.
 enum Way {
     Decode(Box<Decoder>),
     Pass(Packer),
 }
 
-/// Strömmen som spelas, från det att den börjar tills den är tömd.
+/// The stream being played, from when it starts until it is drained.
 struct Stream {
     codec: Codec,
     private: Arc<[u8]>,
     way: Way,
-    /// Systemets avkodare, när bara den kan låsa upp ljudet. Då är `way` det som den lämnar.
+    /// The system's decoder, when only that can decrypt the sound. Then `way` is what it delivers.
     voice: Option<Voice>,
-    /// Det senaste som gick orört.
+    /// The latest that was passed through untouched.
     kind: Kind,
-    /// Det som strömmen inte går att skicka som.
+    /// What the stream cannot be sent as.
     unsuited: Kinds,
     fed: u64,
-    /// Så många ramar blev hela och trasiga av det senaste paketet.
+    /// This many frames came out whole and broken from the latest packet.
     good: usize,
     bad: usize,
-    /// Tider som väntar på en ram, och från vilken byte de gäller.
+    /// Times waiting for a frame, and from which byte they apply.
     times: VecDeque<(u64, i64)>,
     expected: Option<i64>,
     trim: Trim,
@@ -142,7 +142,7 @@ impl Stream {
         }
     }
 
-    /// Tiden för ramen som började vid en byte, och är så lång.
+    /// The time of the frame that started at a byte, and is this long.
     fn time(&mut self, position: u64, length: i64) -> Option<i64> {
         while self.times.front().is_some_and(|t| t.0 <= position) {
             self.expected = self.times.pop_front().map(|t| t.1);
@@ -152,13 +152,13 @@ impl Stream {
         Some(time)
     }
 
-    /// Byter väg vid en byte. `rest` är det som är inmatat därifrån.
+    /// Changes way at a byte. `rest` is what has been fed in from there on.
     fn turn(&mut self, allowed: Kinds, position: u64, rest: &[u8]) {
         let packer = if allowed.suits(self.codec) { Packer::new(self.codec, allowed) } else { None };
         self.way = match (packer, Decoder::new(self.codec, &self.private)) {
             (Some(packer), _) => Way::Pass(packer),
             (None, Ok(decoder)) => Way::Decode(Box::new(decoder)),
-            (None, Err(_)) => return, // Det gick när strömmen började.
+            (None, Err(_)) => return, // It worked when the stream started.
         };
         self.fed = rest.len() as u64;
         self.times.iter_mut().for_each(|t| t.0 = t.0.saturating_sub(position).min(self.fed));
@@ -170,17 +170,17 @@ impl Stream {
     }
 }
 
-/// Vilken tid i strömmen som hörs, när ljudkortet har en del kvar att spela.
+/// Which time in the stream is heard, when the audio device has some left to play.
 #[derive(Default)]
 struct Heard {
-    /// Sekunder lämnade till ljudkortet, dit de räcker i strömmen, och farten fram
-    /// till dess.
+    /// Seconds handed to the audio device, how far they reach in the stream, and the speed up
+    /// to then.
     marks: VecDeque<(f64, f64, f64)>,
     written: f64,
 }
 
 impl Heard {
-    /// Ljud från en tid till en annan är lämnat, och tar så många sekunder.
+    /// Sound from one time to another has been handed over, and takes this many seconds.
     fn wrote(&mut self, from: f64, to: f64, seconds: f64, speed: f64) {
         if self.marks.back().is_none_or(|last| (last.1 - from).abs() > 1.0) {
             self.marks.push_back((self.written, from, speed));
@@ -189,7 +189,7 @@ impl Heard {
         self.marks.push_back((self.written, to, speed));
     }
 
-    /// Och så fort den går just där: en ny fart hörs inte genast.
+    /// And how fast it goes right there: a new speed is not heard at once.
     fn at(&mut self, delay: f64) -> Option<(f64, f64)> {
         let now = self.written - delay;
         while self.marks.get(1).is_some_and(|next| next.0 <= now) {
@@ -204,10 +204,10 @@ impl Heard {
     }
 }
 
-/// Spelaren stängs, eller någon spolade.
+/// The player is closing, or someone seeked.
 struct Interrupted;
 
-/// Så ofta sägs det högst att ljudkortet blev utan.
+/// That the audio device ran dry is reported at most this often.
 const REPEAT: Duration = Duration::from_secs(5);
 
 pub fn play(shared: &Shared, open: OpenSink) {
@@ -244,7 +244,7 @@ fn decode(shared: &Shared, feed: &Feed) {
         }
         if state.sound_epoch == out.epoch {
             state.audio_done = false;
-            continue; // Nästa låt, som skarvas på det som är spelat.
+            continue; // The next song, which is spliced onto what has been played.
         }
         out.epoch = state.sound_epoch;
         drop(state);
@@ -264,9 +264,9 @@ fn length(samples: usize, format: Format) -> i64 {
     (samples / format.channels) as i64 * SECOND / i64::from(format.rate)
 }
 
-/// Efter ett brott börjar ljudet ofta långt före den första hela bilden. Då
-/// kastas det däremellan, för annars står bilden stilla en stund till.
-/// Falskt när bilden inte är framme än.
+/// After a break the sound often starts long before the first whole picture. Then what is
+/// in between is discarded, because otherwise the picture stands still for another while.
+/// False when the picture has not arrived yet.
 fn meet(state: &mut super::State) -> bool {
     let apart = state.apart_by();
     let super::State { audio, audio_bytes, begins, video, .. } = state;
@@ -292,16 +292,16 @@ fn meet(state: &mut super::State) -> bool {
     true
 }
 
-/// Nästa bit, None när allt är läst, och fel när spelaren stängs.
+/// The next piece, None when everything is read, and an error when the player is closing.
 fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
     let shared = out.shared;
     let mut state = shared.lock();
-    // Det tog slut, och när det sedan kom något igen.
+    // It ran out, and when something then came again.
     let mut empty = false;
     let mut coming: Option<Instant> = None;
-    // Bilden hopar sig utan ljud sedan dess.
+    // The picture has been piling up without sound since then.
     let mut alone: Option<Instant> = None;
-    // Bilden går själv, och ljudet får hoppa in där den är.
+    // The picture runs by itself, and the sound has to join in where it is.
     let mut left_behind = false;
     loop {
         if state.quit || state.sound_epoch != out.epoch {
@@ -313,7 +313,7 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
         }
         let mut reserve = state.pulse.refill(Instant::now());
         if state.untouched {
-            // Farten går inte att ändra, så det som annars läggs på sakta tas i stoppet.
+            // The speed cannot be changed, so what is otherwise added slowly is taken during the stall.
             reserve = reserve.max(state.distance.value().min(UNTOUCHED_REFILL));
         }
         let met = !empty || !state.has_video || state.video_done || meet(&mut state);
@@ -327,7 +327,8 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
         }
         let waited = |since: Instant| since.elapsed() > REFILL_PATIENCE + Duration::from_secs_f64(reserve * if reserve > 4.0 { 1.5 } else { 1.0 });
         let settled = coming.is_some_and(|since| since.elapsed() >= SETTLE);
-        // Går bilden själv och ljudet hör till senare finns reserven redan: det är tyst fram till dess.
+        // If the picture runs by itself and the sound belongs to later, the reserve is already there: it is
+        // silent until then.
         let later = left_behind && state.audio.front().and_then(|p| p.time).zip(state.clock.now(Instant::now())).is_some_and(|(time, now)| time as f64 - now > LEAP as f64);
         let ready = if empty { settled && met && span >= refill || later || coming.is_some_and(waited) } else { span >= 0 };
         if ready || state.read {
@@ -350,8 +351,8 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
             shared.changed.notify_all();
             return Ok(packet);
         }
-        // Inget kvar att spela och inget att hämta: stå still tills det
-        // kommer mer, om inte bilden hopar sig, då den får gå själv.
+        // Nothing left to play and nothing to fetch: stand still until more
+        // comes, unless the picture is piling up, in which case it runs by itself.
         if out.next.is_some() && !empty && !state.paused {
             drop(state);
             let left = out.feed.delay();
@@ -370,7 +371,7 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
             }
             continue;
         }
-        // Har ljudet kommit väntar det bara på sin reserv, och bilden med det.
+        // If the sound has come it is only waiting for its reserve, and the picture with it.
         if !empty || state.paused || !state.audio.is_empty() || !state.sound_missing() {
             alone = None;
         } else if alone.get_or_insert_with(Instant::now).elapsed() > ALONE_PATIENCE {
@@ -385,7 +386,7 @@ fn next_packet(out: &mut Out) -> Result<Option<Timed<Packet>>, Interrupted> {
 }
 
 impl Out<'_> {
-    /// Spelar allt som finns.
+    /// Plays everything there is.
     fn play(&mut self) -> Result<(), Interrupted> {
         let mut stream: Option<Stream> = None;
         let mut playing: Option<super::Format> = None;
@@ -406,7 +407,7 @@ impl Out<'_> {
                 continue;
             }
             drop(state);
-            // Formatet kan bytas mitt i en sändning.
+            // The format can change in the middle of a broadcast.
             if packet.begins || packet.format != playing || stream.as_ref().is_some_and(|s| s.trim.ends() && packet.item.trim_end == 0 || s.voice.is_some() != packet.item.seal.is_some()) {
                 self.finish(&mut stream)?;
                 self.joining |= packet.begins;
@@ -417,9 +418,9 @@ impl Out<'_> {
                 }) {
                     Some(Ok(stream)) => {
                         self.refused = false;
-                        // Ett fel i spåret före gäller inte det nya.
+                        // An error in the previous track does not apply to the new one.
                         let mut state = self.shared.lock();
-                        if state.error.as_deref().is_some_and(|told| told.starts_with("Ljudet: ")) {
+                        if state.error.as_deref().is_some_and(|told| told.starts_with("Sound: ")) {
                             (state.error, state.cause) = (None, None);
                         }
                         drop(state);
@@ -428,7 +429,7 @@ impl Out<'_> {
                     Some(Err(error)) => {
                         self.refused = true;
                         let mut state = self.shared.lock();
-                        (state.error, state.cause) = (Some(format!("Ljudet: {error}")), Some(Cause::Format));
+                        (state.error, state.cause) = (Some(format!("Sound: {error}")), Some(Cause::Format));
                         None
                     }
                     None => None,
@@ -441,9 +442,9 @@ impl Out<'_> {
                 stream = None;
                 self.refused = true;
                 let mut state = self.shared.lock();
-                // Samma licens gäller ofta bilden, och då är det den som ska nämnas.
+                // The same license often applies to the picture, and then that is the one to mention.
                 if state.error.is_none() {
-                    (state.error, state.cause) = (Some(format!("Ljudet: {}", halt.text)), Some(halt.cause));
+                    (state.error, state.cause) = (Some(format!("Sound: {}", halt.text)), Some(halt.cause));
                 }
             }
             if let Some(stream) = &mut stream {
@@ -458,11 +459,11 @@ impl Out<'_> {
         }
         self.finish(&mut stream)?;
         self.drain()?;
-        // Varken bild eller ljud: då är det här inget vanligt slut.
+        // Neither picture nor sound: then this is no ordinary end.
         let mut state = self.shared.lock();
         state.gave_up |= self.refused && !state.has_video;
         drop(state);
-        // Det sista ska höras innan allt är slut.
+        // The last part is to be heard before everything is over.
         while self.feed.delay() > 0.0 && !self.shared.lock().more_sound() {
             self.hold()?;
             std::thread::sleep(Duration::from_millis(5));
@@ -470,8 +471,8 @@ impl Out<'_> {
         Ok(())
     }
 
-    /// Väntar tills systemets avkodare kan ta nästa paket, och spelar det som blir klart under
-    /// tiden. Säger varför när det aldrig går.
+    /// Waits until the system's decoder can take the next packet, and plays what gets ready
+    /// meanwhile. Says why when it never works.
     fn admit(&mut self, stream: &mut Stream, seal: &Seal) -> Result<Option<Halt>, Interrupted> {
         loop {
             self.steer(stream);
@@ -481,13 +482,13 @@ impl Out<'_> {
                 Some(Err(halt)) => return Ok(Some(halt)),
                 Some(Ok(false)) => {}
             }
-            self.shared.changed.notify_all(); // En ny licens kan behöva hämtas.
+            self.shared.changed.notify_all(); // A new license may need to be fetched.
             self.hold()?;
             std::thread::sleep(Duration::from_millis(5));
         }
     }
 
-    /// Tystnad så länge som paketet skulle ha hörts, så att bilden går vidare.
+    /// Silence for as long as the packet would have been heard, so that the picture moves on.
     fn hush(&mut self, packet: &Timed<Packet>) -> Result<(), Interrupted> {
         self.ear.hush(self.shared);
         let Some(time) = packet.time else { return Ok(()) };
@@ -496,7 +497,7 @@ impl Out<'_> {
         self.frame(format, time, vec![0.0; length as usize * format.channels])
     }
 
-    /// Det sista ur strömmen.
+    /// The last out of the stream.
     fn finish(&mut self, stream: &mut Option<Stream>) -> Result<(), Interrupted> {
         let Some(mut stream) = stream.take() else { return Ok(()) };
         self.steer(&mut stream);
@@ -512,11 +513,11 @@ impl Out<'_> {
         Ok(())
     }
 
-    /// Väljer om ljudet ska avkodas eller gå orört, som det är inställt just nu.
+    /// Chooses whether the sound is decoded or passed through untouched, as it is set right now.
     fn steer(&mut self, stream: &mut Stream) {
         let settings = self.feed.settings();
         let normal = self.shared.lock().speed.0 == 1.0;
-        // Orört ljud har bara en fart.
+        // Untouched sound has only one speed.
         let allowed = if normal && stream.voice.is_none() { settings.passthrough.without(stream.unsuited) } else { Kinds::default() };
         let passes = allowed.suits(stream.codec);
         self.shared.lock().untouched = passes;
@@ -526,7 +527,7 @@ impl Out<'_> {
                 if !passes {
                     return;
                 }
-                // Det avkodaren har halvt färdigt blir en kort tystnad.
+                // What the decoder has half finished becomes a short silence.
                 stream.fed
             }
             Way::Pass(packer) => {
@@ -535,7 +536,7 @@ impl Out<'_> {
                     return;
                 }
                 if !normal {
-                    self.tell(stream.kind, Some("farten är ändrad".into()));
+                    self.tell(stream.kind, Some("the speed has been changed".into()));
                 }
                 stream.fed.saturating_sub(packer.rest().len() as u64)
             }
@@ -547,7 +548,7 @@ impl Out<'_> {
         }
     }
 
-    /// Spelar nästa ram. Falskt när det behövs mer data.
+    /// Plays the next frame. False when more data is needed.
     fn next_sound(&mut self, stream: &mut Stream, end: bool) -> Result<bool, Interrupted> {
         let packer = match &mut stream.way {
             Way::Pass(packer) => packer,
@@ -569,7 +570,7 @@ impl Out<'_> {
                         }
                     }
                     Err(error) => {
-                        self.shared.lock().error = Some(format!("Ljudet: {error}"));
+                        self.shared.lock().error = Some(format!("Sound: {error}"));
                         stream.expected = None;
                     }
                 }
@@ -597,18 +598,18 @@ impl Out<'_> {
             }
             Err(Unsuited) => {
                 stream.unsuited = packer.allowed;
-                self.tell(stream.kind, Some("strömmen har något som inte ryms på ledningen".into()));
+                self.tell(stream.kind, Some("the stream has something that does not fit on the wire".into()));
                 (packer.from(), packer.rest())
             }
         };
-        // Samma ljud en gång till, på det sätt som är kvar.
+        // The same sound once more, in the way that is left.
         let left = self.feed.settings().passthrough.without(stream.unsuited);
         stream.turn(left, position, &rest);
         self.steer(stream);
         Ok(true)
     }
 
-    /// Ser till att kortet är öppet för ljudet orört, eller säger varför det inte går.
+    /// Makes sure the audio device is open for untouched sound, or says why it does not work.
     fn open(&mut self, line: Line) -> Result<Result<(), String>, Interrupted> {
         if self.line == Some(line) && self.feed.takes(line) {
             return Ok(Ok(()));
@@ -627,7 +628,7 @@ impl Out<'_> {
         Ok(answer)
     }
 
-    /// Skriver i loggen hur ljudet går fram, en gång för varje kanal.
+    /// Writes to the log how the sound gets through, once for each channel.
     fn tell(&mut self, kind: Kind, why: Option<String>) {
         let mut state = self.shared.lock();
         let news = (state.input, kind, why);
@@ -637,7 +638,7 @@ impl Out<'_> {
         }
     }
 
-    /// Som `frame`, för ett varv som går orört. Det går inte att dela, tona eller sträcka ut.
+    /// Like `frame`, for a burst that is passed through untouched. It cannot be split, faded or stretched.
     fn burst(&mut self, time: i64, burst: &Burst) -> Result<(), Interrupted> {
         self.join(time);
         let line = burst.line;
@@ -652,9 +653,9 @@ impl Out<'_> {
         self.write_raw(line, time, &burst.data)
     }
 
-    /// Hit är ljudet framme när det som börjar vid `time` ska spelas. Är det långt dit är det
-    /// tyst så länge bilden går vidare, och resten är ett hopp för båda. Inget när
-    /// ljudet inte behövs längre.
+    /// The sound has reached this far when what starts at `time` is to be played. If it is far there, it is
+    /// silent as long as the picture moves on, and the rest is a jump for both. Nothing when
+    /// the sound is no longer needed.
     fn reach(&mut self, line: Option<Line>, time: i64) -> Result<Option<i64>, Interrupted> {
         let mut next = match self.next {
             Some(next) => self.repay(line, next, time)?,
@@ -666,7 +667,7 @@ impl Out<'_> {
             if state.quit || state.sound_epoch != self.epoch {
                 return Err(Interrupted);
             }
-            // Någon har bytt till ett ljud som finns redan här.
+            // Someone has switched to a sound that is already here.
             if state.audio.front().and_then(|p| p.time).is_some_and(|t| t < time - LEAP) {
                 return Ok(None);
             }
@@ -687,8 +688,9 @@ impl Out<'_> {
         Ok(Some(next))
     }
 
-    /// Fattas ett stycke av sändningen för att det försvann på vägen har vi redan stått still så
-    /// länge. Då hoppas det över, annars står bilden still en gång till och kanalen hamnar efter.
+    /// If a piece of the broadcast is missing because it was lost on the way, we have already stood still
+    /// that long. Then it is skipped, otherwise the picture stands still once more and the channel falls
+    /// behind.
     fn repay(&mut self, line: Option<Line>, mut next: i64, time: i64) -> Result<i64, Interrupted> {
         let Some((waited, until)) = self.waited else { return Ok(next) };
         if time - next <= SLACK {
@@ -699,8 +701,8 @@ impl Out<'_> {
         while next < until && time - next > SLACK {
             let hole = self.shared.lock().picture_hole(next, time);
             let from = hole.map_or(next + STEP, |hole| hole.0).clamp(next, time);
-            // Bilden som finns före stycket ska synas. Kommer den efter ljudet vet vi inte än var
-            // stycket är.
+            // The picture that exists before the piece is to be shown. If it comes after the sound we do not yet
+            // know where the piece was.
             if from > next {
                 self.silence(line, next, from - next)?;
                 next = from;
@@ -712,7 +714,7 @@ impl Out<'_> {
         Ok(next)
     }
 
-    /// Så lång tystnad, till kortet som det är öppet.
+    /// This long a silence, to the audio device as it is opened.
     fn silence(&mut self, line: Option<Line>, from: i64, length: i64) -> Result<(), Interrupted> {
         if let Some(line) = line {
             let frames = (length * i64::from(line.format.rate) / SECOND).max(1) as usize;
@@ -739,14 +741,14 @@ impl Out<'_> {
         Ok(())
     }
 
-    /// Skarvar en ny låt på den förra, om det är en som börjar nu.
+    /// Splices a new song onto the previous one, if it is one that starts now.
     fn join(&mut self, time: i64) {
         if std::mem::take(&mut self.joining) && self.next.is_some() {
             self.next = Some(time);
         }
     }
 
-    /// Spelar en ram på rätt plats i tiden.
+    /// Plays a frame at the right place in time.
     fn frame(&mut self, format: Format, time: i64, mut pcm: Vec<f32>) -> Result<(), Interrupted> {
         if self.format != Some(format) {
             self.drain()?;
@@ -759,7 +761,7 @@ impl Out<'_> {
         let gap = time - next;
         let samples = |time: i64| (time * i64::from(format.rate) / SECOND) as usize * format.channels;
         let mut skip = 0;
-        // Tystnad och det som hoppas över skarvas mjukt.
+        // Silence and what is skipped are spliced smoothly.
         let mut cut = before != Some(next);
         if gap > SLACK && (gap <= LEAP || self.catching_up && gap <= LEAP + self.late) {
             self.silence(None, next, gap)?;
@@ -776,7 +778,7 @@ impl Out<'_> {
         self.write(format, time + length(skip, format), &pcm[skip..])
     }
 
-    /// Var ljudet börjar: vid första bilden, om den kommer i tid.
+    /// Where the sound starts: at the first picture, if it comes in time.
     fn start(&mut self, time: i64) -> Result<i64, Interrupted> {
         let since = Instant::now();
         let mut holding = None;
@@ -785,17 +787,17 @@ impl Out<'_> {
             if state.quit || state.sound_epoch != self.epoch {
                 return Err(Interrupted);
             }
-            // Så länge det finns bild att avkoda kan den första vara på väg.
+            // As long as there is picture to decode, the first may be on its way.
             let waiting = state.has_video
                 && !state.video_done
                 && (since.elapsed() < PICTURE_PATIENCE || state.from.is_some() && !state.video.is_empty());
             let coming = state.awaits_picture && !state.read && since.elapsed() < COMING_PATIENCE;
             if state.origin.is_some() || !waiting && !coming {
                 let from = state.origin.or(state.from).unwrap_or(time);
-                // Bilden kan ha gått en bit själv, om ljudet börjar sent.
+                // The picture may have run a bit by itself, if the sound starts late.
                 let now = state.clock.now(Instant::now()).map(|now| now as i64).filter(|now| state.has_video && *now < time);
                 let from = now.map_or(from, |now| now.max(from));
-                // Först en liten reserv. En snabb server har redan gett den.
+                // First a small reserve. A fast server has already given it.
                 let begun = *holding.get_or_insert_with(Instant::now);
                 let reserve = state.first_reserve();
                 let here = state.fronts[1].is_none_or(|front| (front - from) as f64 >= ticks(reserve));
@@ -810,7 +812,7 @@ impl Out<'_> {
     }
 
     fn write(&mut self, format: Format, time: i64, samples: &[f32]) -> Result<(), Interrupted> {
-        // I små bitar, så att paus och klocka hänger med.
+        // In small pieces, so that pause and clock keep up.
         let mut at = time;
         for part in samples.chunks(1024 * format.channels) {
             self.hold()?;
@@ -837,7 +839,7 @@ impl Out<'_> {
         Ok(())
     }
 
-    /// Det som tidssträckningen har kvar.
+    /// What the time stretching has left.
     fn drain(&mut self) -> Result<(), Interrupted> {
         let (Some(format), Some(next)) = (self.format, self.next) else { return Ok(()) };
         let (mut played, from) = (Vec::new(), next as f64 - ticks(self.stretch.held()));
@@ -849,7 +851,7 @@ impl Out<'_> {
         Ok(())
     }
 
-    /// Till ljudkortet. Ljudet är från en tid till en annan.
+    /// To the audio device. The sound is from one time to another.
     fn emit(&mut self, format: Format, samples: &[f32], from: f64, to: f64) {
         self.line = None;
         self.feed.write(format, samples);
@@ -857,7 +859,7 @@ impl Out<'_> {
         self.sent(from, to, (samples.len() / format.channels) as f64 / f64::from(format.rate));
     }
 
-    /// Så många sekunder är lämnade, från en tid till en annan. Ställer klockan.
+    /// This many seconds have been handed over, from one time to another. Sets the clock.
     fn sent(&mut self, from: f64, to: f64, seconds: f64) {
         self.heard.wrote(from, to, seconds, self.speed);
         let heard = if self.feed.started() { self.heard.at(self.feed.delay()) } else { None };
@@ -865,7 +867,7 @@ impl Out<'_> {
         self.gaps.extend(gaps);
         let mut state = self.shared.lock();
         if let Some(error) = error {
-            state.error = Some(format!("Ljudet går inte att spela: {error}"));
+            state.error = Some(format!("The sound can't be played: {error}"));
         }
         if let Some(last) = self.gaps.last().filter(|_| self.told.is_none_or(|told| told.elapsed() > REPEAT)) {
             let stored = match (state.audio.front().and_then(|p| p.time), state.audio.back().and_then(|p| p.time)) {
@@ -883,7 +885,7 @@ impl Out<'_> {
             let before = state.time(now).filter(|_| !state.clock.is_stopped());
             state.clock.correct(heard, now);
             if state.leapt(before, now) {
-                self.shared.changed.notify_all(); // Avkodaren får plats igen.
+                self.shared.changed.notify_all(); // The decoder has room again.
             }
             state.measured.heard(heard, now);
             state.clock.set_rate(rate, now);
@@ -892,7 +894,7 @@ impl Out<'_> {
         }
     }
 
-    /// Står still så länge det är paus, eller redan finns nog med färdigt ljud.
+    /// Stands still as long as it is paused, or there is already enough finished sound.
     fn hold(&mut self) -> Result<(), Interrupted> {
         loop {
             let state = self.shared.lock();
@@ -929,16 +931,16 @@ mod tests {
             super::super::State { audio: audio.collect(), audio_bytes: 1000, begins, ..Default::default() }
         };
         let left = |state: &super::super::State| (state.audio.len(), state.audio_bytes, state.audio.front().unwrap().time);
-        // Inget brott: allt spelas, var bilden än är.
+        // No break: everything is played, wherever the picture is.
         let mut s = state(false, Some(2 * SECOND));
         assert!(meet(&mut s) && left(&s) == (100, 1000, Some(0)));
-        // Den första hela bilden kommer två sekunder in, och då börjar ljudet där.
+        // The first whole picture comes two seconds in, and then the sound starts there.
         let mut s = state(true, None);
         assert!(!meet(&mut s), "bilden är inte framme");
         s.begins = Some(2 * SECOND);
         assert!(meet(&mut s) && left(&s) == (50, 500, Some(2 * SECOND)));
         assert!(s.audio[0].fresh && s.audio[0].item.discontinuity);
-        // Tider som inte hör ihop, och en bild som är framme från början.
+        // Times that do not belong together, and a picture that is there from the start.
         for begins in [SECOND / 25, 60 * SECOND] {
             let mut s = state(true, Some(begins));
             assert!(meet(&mut s) && left(&s) == (100, 1000, Some(0)));

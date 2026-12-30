@@ -1,5 +1,5 @@
-//! Vägarna in: samma film som byteström, i en transportström och i
-//! Matroska ska ge samma bilder.
+//! The ways in: the same film as a byte stream, in a transport stream and in
+//! Matroska must give the same pictures.
 use crate::tools::{self, bytes, decode, differ, kind, packet, packets, raw, run, units};
 use dopeplayer::demux::mkv::MkvDemuxer;
 use dopeplayer::demux::{Codec, Demuxer, Packet};
@@ -7,15 +7,15 @@ use dopeplayer::video::hevc::{Decoder, Frame};
 
 const SOURCE: &str = "testsrc2=size=320x240:rate=25";
 
-/// Samma kodade bilder i ett annat format, utan att koda om.
+/// The same coded pictures in another format, without transcoding.
 pub fn remux(input: &[u8], from: &str, to: &str) -> Vec<u8> {
     run("ffmpeg", &["-hide_banner", "-loglevel", "error", "-f", from, "-i", "pipe:0", "-c", "copy", "-f", to, "pipe:1"], input).0
 }
 
-/// Bildspåret ur en Matroska-fil: spårets inställningar och paketen.
+/// The video track from a Matroska file: the track's settings and the packets.
 pub fn matroska(file: &[u8]) -> (Vec<u8>, Vec<Packet>) {
     let mut demuxer = MkvDemuxer::new();
-    // I bitar, som från nätet.
+    // In pieces, as from the network.
     for piece in file.chunks(1000) {
         demuxer.push(piece);
     }
@@ -29,7 +29,7 @@ pub fn matroska(file: &[u8]) -> (Vec<u8>, Vec<Packet>) {
     (track.private.clone(), found)
 }
 
-/// Avkodar åtkomstenheter där varje NAL-enhet har sin längd före sig.
+/// Decodes access units where each NAL unit has its length before it.
 fn samples(private: &[u8], samples: &[(Vec<u8>, Option<u64>)]) -> (Vec<Frame>, Decoder) {
     let mut decoder = Decoder::new();
     decoder.set_threads(tools::threads());
@@ -71,7 +71,7 @@ fn matroska_ts_och_bytestrom() {
         }
         assert!(from_mkv.iter().all(|frame| !frame.damaged), "{params}");
         assert_eq!((decoder.hash_mismatches, decoder.refused), (0, 0), "{params}");
-        // Tiderna kommer i visningsordning, en bild i taget.
+        // The times come in display order, one picture at a time.
         let shown = times(&from_mkv);
         assert!(shown.windows(2).all(|pair| pair[1] == pair[0] + 3600), "{params}: {shown:?}");
 
@@ -87,8 +87,8 @@ fn matroska_ts_och_bytestrom() {
     }
 }
 
-/// HEVCDecoderConfigurationRecord (ISO/IEC 14496-15, 8.3.3.1) med en
-/// lista för varje sorts parametrar.
+/// HEVCDecoderConfigurationRecord (ISO/IEC 14496-15, 8.3.3.1) with one
+/// list for each kind of parameters.
 pub fn record(parameters: &[&[u8]], length: usize) -> Vec<u8> {
     let mut out = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0];
     out.push(0x0c | (length as u8 - 1));
@@ -108,7 +108,7 @@ pub fn record(parameters: &[&[u8]], length: usize) -> Vec<u8> {
 
 #[test]
 fn langder_om_en_tva_och_fyra_byte() {
-    // Så små bilder att varje NAL-enhet ryms i en längd om en byte.
+    // Pictures so small that each NAL unit fits in a length of one byte.
     let ts = tools::encode("testsrc2=size=32x32:rate=25", 12, &[], "bframes=2:keyint=6:qp=45:info=0");
     let found = packets(&ts);
     let (whole, _) = decode(&found);
@@ -118,7 +118,7 @@ fn langder_om_en_tva_och_fyra_byte() {
     let parameters: Vec<&[u8]> = all.iter().copied().filter(|unit| (32..=34).contains(&kind(unit))).collect();
     assert!(parameters.len() >= 3);
     for length in [1, 2, 4] {
-        // Parametrarna står bara i spårets inställningar.
+        // The parameters are only in the track's settings.
         let sample = |packet: &Packet| {
             let mut out = Vec::new();
             for unit in units(&packet.data).into_iter().filter(|unit| !(32..=34).contains(&kind(unit))) {
@@ -137,8 +137,8 @@ fn langder_om_en_tva_och_fyra_byte() {
 
 #[test]
 fn en_enhet_i_taget() {
-    // Som när något annat än vi delar upp strömmen: NAL-enheterna kommer
-    // en och en, och ingen säger var bilderna slutar.
+    // As when something other than us splits the stream: the NAL units come
+    // one by one, and no one says where the pictures end.
     let ts = tools::encode(SOURCE, 16, &[], "bframes=3:keyint=8:slices=2");
     let found = packets(&ts);
     let (whole, _) = decode(&found);
@@ -165,8 +165,8 @@ fn en_enhet_i_taget() {
 
 #[test]
 fn paket_som_ar_hela_bilder() {
-    // I en transportström brukar varje paket hålla en hel bild. Den som
-    // vet det säger till, och då väntar bilden inte på nästa paket.
+    // In a transport stream each packet usually holds a whole picture. Whoever
+    // knows it says so, and then the picture does not wait for the next packet.
     for (params, reordered) in [("bframes=0:keyint=8:slices=2", false), ("bframes=3:keyint=8", true)] {
         let found = packets(&tools::encode(SOURCE, 16, &[], params));
         let (whole, _) = decode(&found);
@@ -177,7 +177,7 @@ fn paket_som_ar_hela_bilder() {
             decoder.push(packet);
             decoder.end_of_access_unit();
             frames.extend(std::iter::from_fn(|| decoder.next_frame()));
-            // Utan bilder som byter plats kommer bilden med en gång.
+            // Without reordered pictures the picture comes at once.
             assert!(reordered || frames.len() == number + 1, "{params}: {} bilder efter paket {number}", frames.len());
         }
         decoder.finish();

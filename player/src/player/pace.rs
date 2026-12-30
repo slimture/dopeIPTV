@@ -1,61 +1,63 @@
-//! Lägger bildbytena efter skärmens egna, så att varje bild syns så länge som den
-//! ska. Utan det avgör slumpen, när en bild blir klar precis vid ett byte.
+//! Aligns the picture changes to the screen's own, so that each picture is visible for as long as it
+//! should be. Without it chance decides, when a picture is ready exactly at a change.
 //!
-//! Skärmens byten numreras. Varje bild får ett nummer, och släpps fram i god tid
-//! före just det. Går bildfrekvensen nästan jämnt upp i skärmens, som 25 i 60
-//! (tolv byten på fem bilder), följs det mönstret tills felet mot ljudet blir för stort.
+//! The changes of the screen are numbered. Each picture gets a number, and is let through well before
+//! that very one. If the frame rate divides almost evenly into the screen's, like 25 in 60 (twelve
+//! changes for five pictures), that pattern is followed until the error against the sound becomes too
+//! large.
 use super::{FOREIGN, SECOND, State};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Så stor del av ett byte före sitt eget släpps bilden, så att den hinner ritas.
+/// The picture is released this large a part of a change before its own, so that it has time to be
+/// drawn.
 const ROOM: f64 = 0.75;
-/// Så länge efter ritningen måste bytet komma för att det ska ha väntat på skärmen.
-/// Annars säger tiden bara när vi själva ritade.
+/// The change must come this long after the drawing for it to have waited for the screen. Otherwise
+/// the time only says when we ourselves drew.
 const WAITED: f64 = 0.15;
-/// Så många byten behövs innan vi litar på dem, och så nära ska de i snitt ligga.
+/// How many changes are needed before we trust them, and how close they must be on average.
 const KNOWN: u32 = 8;
 const CLOSE: f64 = 0.12;
-/// Längre bort än så är bytet inte det vi trodde.
+/// Further away than this the change is not the one we thought.
 const ASTRAY: f64 = 0.25;
-/// Och så gammalt får det senaste vara.
+/// And how old the latest one may be.
 const FRESH: f64 = 10.0;
-/// Så mycket får skärmens takt skilja från den som är sagd.
+/// How much the rate of the screen may differ from the stated one.
 const STATED: f64 = 0.01;
-/// Så långt från sin rätta tid får en bild hamna innan mönstret flyttas, i byten,
-/// utöver det halva som avrundningen kan ge.
+/// How far from its right time a picture may end up before the pattern is moved, in changes, beyond
+/// the half that the rounding can give.
 const DRIFT: f64 = 0.35;
 const FLIP: f64 = 0.65;
-/// Så nära ska bildfrekvensen gå jämnt upp i skärmens, med så många bilder i mönstret.
-/// Det räcker för de amerikanska som är en tusendel för långsamma.
+/// How close to evenly the frame rate must divide into the screen's, with this many pictures in the
+/// pattern. It is enough for the American ones that are one thousandth too slow.
 const EVEN: f64 = 0.0013;
 const PATTERN: i64 = 5;
-/// Så mycket får farten ändras för att det ska gå precis jämnt upp. En timme blir
-/// högst sju sekunder kortare, och tonhöjden ändras inte alls.
+/// How much the speed may be changed to make it divide exactly evenly. An hour becomes at most seven
+/// seconds shorter, and the pitch does not change at all.
 pub const MOST_FIT: f64 = 0.002;
 const STEER: f64 = 0.0005;
-/// Bilder med så lika avstånd, i 90 kHz, hör ihop. MKV avrundar till hela tusendelar.
+/// Pictures with distances this alike, in 90 kHz, belong together. MKV rounds to whole thousandths.
 const ALIKE: f64 = 270.0;
 const ENOUGH: i64 = 6;
-/// Från och till vilken frekvens en skärm kan gå, i Hz.
+/// From and to what frequency a screen can run, in Hz.
 pub const SLOWEST: f64 = 10.0;
 pub const FASTEST: f64 = 1000.0;
 
-/// När skärmen byter bild.
+/// When the screen changes picture.
 #[derive(Debug, Clone, Copy, Default)]
 struct Display {
     stated: Option<f64>,
-    /// Sekunder mellan två byten.
+    /// Seconds between two changes.
     period: f64,
-    /// Ett byte och dess nummer.
+    /// A change and its number.
     at: Option<(Instant, i64)>,
     seen: u32,
-    /// Så långt från väntad tid bytena kommer, i delar av perioden.
+    /// How far from the expected time the changes come, in fractions of the period.
     off: f64,
     astray: u32,
 }
 
-/// Sekunder från b till a, även bakåt.
+/// Seconds from b to a, also backwards.
 fn between(a: Instant, b: Instant) -> f64 {
     a.saturating_duration_since(b).as_secs_f64() - b.saturating_duration_since(a).as_secs_f64()
 }
@@ -75,7 +77,7 @@ impl Display {
         if error.abs() > ASTRAY {
             self.astray += 1;
             if self.astray > 4 {
-                // Numren fortsätter, för bilder kan redan ha fått sina.
+                // The numbers continue, because pictures may already have got theirs.
                 (self.at, self.seen, self.period, self.astray) = (Some((now, number + place.ceil() as i64)), 0, 1.0 / stated, 0);
             }
             return;
@@ -84,7 +86,7 @@ impl Display {
         self.seen += 1;
         self.off += (error.abs() - self.off) / f64::from(self.seen.min(16));
         let near = error * self.period;
-        // Snabbt i början, och sedan utjämnat.
+        // Fast at the start, and then smoothed.
         let part = (1.0 / f64::from(self.seen + 1)).max(0.1);
         let moved = whole * self.period + near * part;
         self.at = Some((if moved >= 0.0 { at + Duration::from_secs_f64(moved) } else { at }, number + whole as i64));
@@ -92,7 +94,7 @@ impl Display {
         self.period = (self.period + near * part * part / 2.0 / whole.max(1.0)).clamp(usual * (1.0 - STATED), usual * (1.0 + STATED));
     }
 
-    /// Var mellan två byten vi är, om vi vet det.
+    /// Where between two changes we are, if we know it.
     fn place(&self, now: Instant) -> Option<f64> {
         let (at, number) = self.at?;
         let since = between(now, at);
@@ -100,35 +102,35 @@ impl Display {
     }
 }
 
-/// Vilket byte varje bild ska synas vid.
+/// Which change each picture should be visible at.
 #[derive(Debug, Clone, Default)]
 struct Cadence {
-    /// Första och senaste bilden i en jämn följd, och antalet steg däremellan.
+    /// The first and latest picture in an even sequence, and the number of steps between them.
     run: Option<(i64, i64, i64)>,
-    /// Så många byten på så många bilder.
+    /// This many changes for this many pictures.
     even: Option<(i64, i64)>,
-    /// Den senaste bildens plats: i delar av mönstret, eller som den är.
+    /// The position of the latest picture: in parts of the pattern, or as it is.
     step: i64,
     place: f64,
-    /// Så långt efter den platsen vill klockan ha bilden.
+    /// How far after that position the clock wants the picture.
     off: f64,
-    /// Bilderna som har fått ett nummer men inte har visats.
+    /// The pictures that have been given a number but have not been shown.
     slots: VecDeque<(i64, i64)>,
     shown: Option<i64>,
 }
 
-/// Går `per` byten på en bild nästan jämnt upp?
+/// Do `per` changes per picture divide almost evenly?
 fn even(per: f64) -> Option<(i64, i64)> {
     (1..=PATTERN).map(|q| ((per * q as f64).round() as i64, q)).find(|&(m, q)| m > 0 && (per * q as f64 / m as f64 - 1.0).abs() <= EVEN)
 }
 
 impl Cadence {
-    /// Medelavståndet mellan bilderna, när det är jämnt.
+    /// The average distance between the pictures, when it is even.
     fn length(&self) -> Option<f64> {
         self.run.filter(|r| r.2 >= ENOUGH).map(|(first, last, count)| (last - first) as f64 / count as f64)
     }
 
-    /// Bilden efter den förra har kommit. Ger avståndet dit.
+    /// The picture after the previous one has come. Gives the distance to it.
     fn follow(&mut self, time: i64) -> Option<i64> {
         let Some((first, last, count)) = self.run else {
             self.run = Some((time, time, 0));
@@ -146,13 +148,13 @@ impl Cadence {
         (apart > 0).then_some(apart)
     }
 
-    /// Bilden vid `time` borde synas vid `wanted`. En tick är `scale` byten.
+    /// The picture at `time` should be visible at `wanted`. A tick is `scale` changes.
     fn slot(&mut self, time: i64, wanted: f64, scale: f64) -> i64 {
         if let Some(known) = self.slots.iter().find(|s| s.0 == time) {
             if (wanted - known.1 as f64).abs() <= 1.5 {
                 return known.1;
             }
-            self.slots.clear(); // Klockan har hoppat.
+            self.slots.clear(); // The clock has jumped.
         }
         let apart = self.follow(time).map(|a| a as f64 * scale);
         let now_even = self.length().and_then(|length| even(length * scale));
@@ -172,7 +174,7 @@ impl Cadence {
             self.place = if off.abs() > FLIP { wanted } else { self.place + off / 20.0 };
             self.place.round() as i64
         };
-        // Aldrig två i samma, om skärmen hinner med alla.
+        // Never two in the same one, if the screen can keep up with all of them.
         if let Some(last) = self.slots.back().map(|s| s.1).or(self.shown) {
             let crowded = apart.is_some_and(|a| a < 0.99);
             slot = slot.max(if crowded { last } else { last + 1 });
@@ -190,12 +192,13 @@ pub(super) struct Pace {
     display: Display,
     cadence: Cadence,
     adapt: bool,
-    /// Så mycket ändras farten, utöver 1.
+    /// How much the speed is changed, beyond 1.
     fit: f64,
 }
 
 impl Pace {
-    /// Skärmens frekvens, och om farten får ändras lite för att det ska gå jämnt upp.
+    /// The frequency of the screen, and whether the speed may be changed a little to make it divide
+    /// evenly.
     pub fn set(&mut self, stated: Option<f64>, adapt: bool) {
         if stated != self.display.stated {
             self.display = Display { stated, period: stated.map_or(0.0, |hz| 1.0 / hz), ..Display::default() };
@@ -204,17 +207,17 @@ impl Pace {
         (self.adapt, self.fit) = (adapt, 0.0);
     }
 
-    /// Skärmen har bytt till det som var färdigritat vid `drawn`.
+    /// The screen has changed to what was finished drawing at `drawn`.
     pub fn swapped(&mut self, drawn: Option<Instant>, now: Instant) {
         self.display.swapped(drawn, now);
     }
 
-    /// Kommer bilderna tätare än skärmen byter, med så många sekunder emellan?
+    /// Do the pictures come more densely than the screen changes, with this many seconds between them?
     pub fn crowded(&self, apart: f64) -> bool {
         self.display.stated.is_some_and(|hz| apart * hz < 0.99)
     }
 
-    /// Det nästa kanal har nytta av.
+    /// What the next channel benefits from.
     pub fn carried(&self) -> Self {
         Self { display: self.display, adapt: self.adapt, ..Self::default() }
     }
@@ -229,8 +232,8 @@ impl Pace {
 }
 
 impl State {
-    /// Hur länge den första bilden i kön ska vänta på sitt byte. Inget när skärmens
-    /// byten är okända: då gäller bildens egen tid.
+    /// How long the first picture in the queue should wait for its change. None when the changes of the
+    /// screen are unknown: then the picture's own time applies.
     pub(super) fn paced(&mut self, now: Instant) -> Option<Duration> {
         let (place, clock) = (self.pace.display.place(now), self.time(now));
         let (Some(place), Some(clock), false) = (place, clock, self.clock.is_stopped()) else {
@@ -250,7 +253,7 @@ impl State {
             if !missed && next.is_none_or(|next| next.1 > slot) {
                 break slot;
             }
-            // Skärmen hinner inte visa den. Det är bara fel om den gör det annars.
+            // The screen does not have time to show it. It is only wrong if it otherwise does.
             let crowded = next.is_some_and(|next| ((next.0 - time) as f64) * scale < 0.99);
             self.stats.dropped += u64::from(missed && !crowded);
             self.pictures.pop_front();
@@ -267,14 +270,14 @@ impl State {
         Some(Duration::ZERO)
     }
 
-    /// Räknar ut den lilla ändringen av farten.
+    /// Calculates the small change of the speed.
     fn fit(&mut self) {
-        let usual = self.speed.0 == 1.0 && self.ease.0 == 1.0 && !self.untouched; // Orört ljud har bara en fart.
+        let usual = self.speed.0 == 1.0 && self.ease.0 == 1.0 && !self.untouched; // Untouched sound has only one speed.
         let pace = &mut self.pace;
         let per = pace.cadence.length().map(|length| length / (SECOND as f64 * pace.display.period));
         let fit = per.zip(pace.cadence.even).filter(|_| pace.adapt && usual).map(|(per, (m, q))| per * q as f64 / m as f64 - 1.0);
         pace.fit = match fit.filter(|fit| fit.abs() <= MOST_FIT) {
-            // Och lite till, så att felet mot ljudet försvinner.
+            // And a little more, so that the error against the sound disappears.
             Some(fit) => {
                 let off = pace.cadence.off.clamp(-1.0, 1.0);
                 ((fit + off * STEER).clamp(-MOST_FIT, MOST_FIT) * 1e5).round() / 1e5
@@ -291,7 +294,7 @@ pub mod tests {
     use crate::video::{Kind, Picture, Plane, VideoFormat};
     use std::sync::Arc;
 
-    /// Slump som är lika varje gång, från 0 till 1.
+    /// Randomness that is the same every time, from 0 to 1.
     struct Dice(u64);
 
     impl Dice {
@@ -308,23 +311,23 @@ pub mod tests {
         hz: f64,
         paced: bool,
         adapt: bool,
-        /// Tiderna är hela tusendelar, som i MKV.
+        /// The times are whole thousandths, as in MKV.
         rounded: bool,
-        /// Fönstret väntar inte på skärmen, så bytena säger inget.
+        /// The window does not wait for the screen, so the changes say nothing.
         blind: bool,
-        /// När skärmen byter bild, i delar av ett byte.
+        /// When the screen changes picture, in fractions of a change.
         phase: f64,
-        /// Ljudet går orört till en förstärkare.
+        /// The sound goes untouched to an amplifier.
         untouched: bool,
     }
 
     #[derive(Debug, Clone, Copy)]
     struct Result {
-        /// Gånger i minuten som mönstret av byten bröts.
+        /// Times per minute that the pattern of changes was broken.
         breaks: f64,
-        /// Hur ojämnt bilderna kom mot sina egna tider, i ms: i snitt och som mest.
+        /// How unevenly the pictures came against their own times, in ms: on average and at most.
         uneven: f64,
-        /// Bilden efter ljudet, i ms, i snitt och som mest åt något håll.
+        /// The picture after the sound, in ms, on average and at most in either direction.
         late: f64,
         most: f64,
         dropped: u64,
@@ -332,8 +335,8 @@ pub mod tests {
         fit: f64,
     }
 
-    /// Spelar i två minuter med den riktiga `choose`, en skärm som väntar på sina
-    /// byten, ett ljudkort som svarar lite fel och en tråd som vaknar lite sent.
+    /// Plays for two minutes with the real `choose`, a screen that waits for its changes, an audio device
+    /// that answers a little wrong and a thread that wakes a little late.
     fn play(setup: &Setup) -> Result {
         const LENGTH: f64 = 120.0;
         let start = Instant::now();
@@ -346,17 +349,17 @@ pub mod tests {
             let time = n as f64 / setup.fps;
             (if setup.rounded { (time * 1000.0).round() / 1000.0 } else { time } * SECOND as f64).round() as i64
         };
-        // Skärmens klocka är inte datorns, och börjar var som helst.
+        // The screen's clock is not the computer's, and starts anywhere.
         let period = 1.0 / setup.hz * 1.000_06;
         let phase = setup.phase * period;
         let (mut now, mut sound, mut next) = (0.1, 0.0, 0);
-        let mut heard = 0.0; // Var ljudet är, i strömmens sekunder.
+        let mut heard = 0.0; // Where the sound is, in the seconds of the stream.
         let mut seen: Vec<(i64, i64)> = Vec::new();
         let mut late = Vec::new();
         s.clock.set(0.0, after(now));
-        let (mut last, mut begun) = (now, 0); // Tappade medan skärmen var okänd.
+        let (mut last, mut begun) = (now, 0); // Dropped while the screen was unknown.
         while now < LENGTH {
-            // Ljudkortet säger var det är fyrtio gånger i sekunden.
+            // The audio device says where it is forty times per second.
             while sound < now {
                 let rate = s.rate();
                 heard += (sound - last).max(0.0) * rate;
@@ -376,7 +379,7 @@ pub mod tests {
             match choose(&mut s, after(now)) {
                 Poll::Wait(wait) => now += wait.as_secs_f64() + 0.0001 + dice.roll().powi(4) * 0.003,
                 Poll::Show(_) => {
-                    // Den som togs är den före den som nu är först.
+                    // The one that was taken is the one before the one that is now first.
                     let taken = s.pictures.front().map_or(time, |f| times[times.iter().position(|t| *t == f.0).unwrap() - 1]);
                     now += 0.001 + dice.roll() * 0.003;
                     let drawn = now;
@@ -395,11 +398,11 @@ pub mod tests {
                 Poll::Ended => unreachable!(),
             }
         }
-        // De första sekunderna lär vi oss skärmen.
+        // During the first seconds we learn the screen.
         seen.retain(|s| phase + s.0 as f64 * period > 20.0);
         let per = setup.hz / setup.fps;
         let (m, q) = (1..=25i64).map(|q| ((per * q as f64).round() as i64, q)).find(|&(m, q)| (per * q as f64 / m as f64 - 1.0).abs() < 0.0013).unwrap();
-        let q = if per < 1.0 { m } else { q }; // Då syns bara så många av dem.
+        let q = if per < 1.0 { m } else { q }; // Then only this many of them are visible.
         let m = if per < 1.0 { q } else { m };
         let breaks = seen.windows(q as usize + 1).filter(|w| w[q as usize].0 - w[0].0 != m).count();
         let mean = late.iter().sum::<f64>() / late.len() as f64;
@@ -418,7 +421,7 @@ pub mod tests {
         Picture { format, kind: Kind::I, pixels: planes.into(), pts: None, progressive: true, top_first: true, repeat_first: false, damaged: false, dolby: None }
     }
 
-    /// Medel över när skärmen byter. Det mesta är det värsta.
+    /// Average over when the screen changes. The maximum is the worst.
     fn average(fps: f64, hz: f64, paced: bool, adapt: bool, rounded: bool, blind: bool) -> Result {
         const PHASES: usize = 10;
         let all: Vec<_> = (0..PHASES).map(|n| play(&Setup { fps, hz, paced, adapt, rounded, blind, phase: n as f64 / PHASES as f64, untouched: false })).collect();
@@ -445,7 +448,7 @@ pub mod tests {
             for (name, r) in [("före", &before), ("efter", &after), ("och ljud", &both)] {
                 println!("{fps:7.3} {hz:7.3} {name:>8} {:9.1} {:11.2} {:11.1} ({:5.1}) {:12} {:7}  {:.5}", r.breaks, r.uneven, r.late, r.most, r.dropped, r.shown, r.fit);
             }
-            // Aldrig längre från ljudet än ett halvt byte och lite till.
+            // Never further from the sound than half a change and a little more.
             let byte = 1000.0 / hz;
             for r in [&after, &both] {
                 assert!(r.most < byte * 0.95 + 4.0, "{fps} på {hz}: {r:?}");
@@ -453,9 +456,10 @@ pub mod tests {
                 assert!((r.fit - 1.0).abs() <= MOST_FIT);
             }
             if (fps, hz) == (25.0, 144.0) {
-                continue; // Går inte jämnt upp i något kort mönster.
+                continue; // Does not divide evenly in any short pattern.
             }
-            // Felet mot skärmen måste rättas ibland: så ofta som det växer ett steg i mönstret.
+            // The error against the screen must be corrected sometimes: as often as it grows by one step in the
+            // pattern.
             let (m, q) = (1..=5).map(|q| ((hz / fps * f64::from(q)).round(), f64::from(q))).find(|(m, q)| (hz / fps * q / m - 1.0).abs() < 0.002).unwrap_or((25.0, 12.0));
             let drift = (hz / fps * q / m - 1.0).abs() + 0.000_06;
             let needed = drift * hz.min(fps) * 60.0 * q.max(m / q);
@@ -483,7 +487,7 @@ pub mod tests {
         }
     }
 
-    /// Ett fönster som inte väntar på skärmen säger inget om den. Då är allt som förut.
+    /// A window that does not wait for the screen says nothing about it. Then everything is as before.
     #[test]
     fn utan_kanda_byten_som_forut() {
         for (fps, hz) in [(25.0, 60.0), (50.0, 50.0)] {
@@ -496,7 +500,7 @@ pub mod tests {
     fn skarmens_takt_hittas() {
         let start = Instant::now();
         let mut dice = Dice(7);
-        // Sagt 60, men det är 59,94.
+        // Stated as 60, but it is 59.94.
         let mut display = Display { stated: Some(60.0), period: 1.0 / 60.0, ..Display::default() };
         let real = 1.001 / 60.0;
         assert_eq!(display.place(start), None);
@@ -507,7 +511,7 @@ pub mod tests {
         assert!((display.period / real - 1.0).abs() < 2e-4, "{} Hz", 1.0 / display.period);
         let place = display.place(start + Duration::from_secs_f64(1200.0 * real)).unwrap();
         assert!((place - place.round()).abs() < 0.08, "{place}");
-        // En helt annan takt än den sagda ger inget.
+        // A completely different rate than the stated one gives nothing.
         let mut wrong = Display { stated: Some(60.0), period: 1.0 / 60.0, ..Display::default() };
         for n in 0..1200 {
             let swap = start + Duration::from_secs_f64(f64::from(n) / 75.0);

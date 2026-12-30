@@ -1,5 +1,5 @@
-//! Provar grafikkortet: samma film på kortet och i programvara, bild för bild.
-//! Rapporten går att skicka vidare. Den säger inget om filen eller vem som provade.
+//! Tests the GPU: the same film on the GPU and in software, picture by picture.
+//! The report can be passed on. It says nothing about the file or who ran the test.
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto};
 use dopeplayer::video::card::{self, Choice, Route};
 use dopeplayer::video::{Decoder, gpu};
@@ -9,12 +9,12 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Så mycket av filen provas som mest.
+/// At most this much of the file is tested.
 const MOST: usize = 256 << 20;
 
 type Res<T> = Result<T, String>;
 
-/// En provström, och hur många gånger den spelas när farten mäts.
+/// A test stream, and how many times it is played when the speed is measured.
 pub struct Sample {
     pub name: &'static str,
     codec: Codec,
@@ -28,35 +28,35 @@ macro_rules! samples {
     };
 }
 
-/// Gjorda av strommar/gor.sh.
+/// Made by strommar/gor.sh.
 pub const SAMPLES: &[Sample] = samples! {
     "H.264 1280x720" H264 "h264_720p.264" 6,
     "H.264 1920x1080" H264 "h264_1080p.264" 5,
-    "H.264 1920x1080 sammanflätad" H264 "h264_1080i.264" 5,
-    "H.264, fälten var för sig och annat udda" H264 "h264_udda.264" 0,
+    "H.264 1920x1080 interlaced" H264 "h264_1080i.264" 5,
+    "H.264, separate fields and other oddities" H264 "h264_udda.264" 0,
     "H.264 3840x2160" H264 "h264_4k.264" 4,
     "HEVC 1920x1080" Hevc "hevc_1080p.265" 5,
-    "HEVC 1920x1080 tio bitar" Hevc "hevc_1080p10.265" 5,
-    "HEVC 1920x1080 i fält" Hevc "hevc_1080i.265" 5,
-    "HEVC 3840x2160 tio bitar" Hevc "hevc_4k10.265" 4,
+    "HEVC 1920x1080 ten bits" Hevc "hevc_1080p10.265" 5,
+    "HEVC 1920x1080 in fields" Hevc "hevc_1080i.265" 5,
+    "HEVC 3840x2160 ten bits" Hevc "hevc_4k10.265" 4,
     "VP9 1920x1080" Vp9 "vp9_1080p.ivf" 4,
-    "VP9 3840x2160 tio bitar" Vp9 "vp9_4k10.ivf" 3,
+    "VP9 3840x2160 ten bits" Vp9 "vp9_4k10.ivf" 3,
     "AV1 1920x1080" Av1 "av1_1080p.ivf" 4,
-    "AV1 1920x1080 tio bitar med filmkorn" Av1 "av1_1080p10_korn.ivf" 4,
-    "AV1 3840x2160 tio bitar" Av1 "av1_4k10.ivf" 3,
+    "AV1 1920x1080 ten bits with film grain" Av1 "av1_1080p10_korn.ivf" 4,
+    "AV1 3840x2160 ten bits" Av1 "av1_4k10.ivf" 3,
 };
 
-/// De som också ritas direkt ur kortets minne, efter alla andra delar.
-const SHOWN: &[&str] = if cfg!(target_os = "linux") { &["H.264 1280x720", "HEVC 1920x1080", "HEVC 3840x2160 tio bitar", "VP9 1920x1080", "AV1 1920x1080"] } else { &[] };
+/// Those that are also drawn directly from the GPU's memory, after all other parts.
+const SHOWN: &[&str] = if cfg!(target_os = "linux") { &["H.264 1280x720", "HEVC 1920x1080", "HEVC 3840x2160 ten bits", "VP9 1920x1080", "AV1 1920x1080"] } else { &[] };
 
 impl Sample {
-    /// En bild i taget, som när den kommer från nätet.
+    /// One picture at a time, as when it comes from the network.
     pub fn packets(&self) -> Vec<Packet> {
         let marker: &[u8] = if self.codec == Codec::H264 { &[0, 0, 0, 1, 9] } else { &[0, 0, 0, 1, 0x46] };
         let parts: Vec<&[u8]> = if self.data.starts_with(b"DKIF") {
             ivf(self.data)
         } else {
-            // Varje bild börjar med en AUD.
+            // Every picture starts with an AUD.
             let mut starts: Vec<usize> = (0..self.data.len()).filter(|&at| self.data[at..].starts_with(marker)).collect();
             starts.push(self.data.len());
             starts.windows(2).map(|w| &self.data[w[0]..w[1]]).collect()
@@ -74,7 +74,7 @@ impl Sample {
     }
 }
 
-/// IVF: 32 byte först, och tolv före varje bild där de fyra första är längden.
+/// IVF: 32 bytes first, and twelve before each picture where the first four are the length.
 fn ivf(data: &[u8]) -> Vec<&[u8]> {
     let mut rest = &data[32..];
     let mut parts = Vec::new();
@@ -86,22 +86,22 @@ fn ivf(data: &[u8]) -> Vec<&[u8]> {
     parts
 }
 
-/// En egen inspelning mot kortet.
+/// A recording of the user's own against the GPU.
 pub fn file(file: File) -> Res<()> {
     print!("{}", gpu::describe());
     let (codec, private, packets) = read(file)?;
     let good = compare(codec, &private, &packets, 1, &Choice::Auto, &mut std::io::stdout())?;
-    if good { Ok(()) } else { Err("Kortet klarade inte allt. Skicka gärna hela rapporten.".into()) }
+    if good { Ok(()) } else { Err("The GPU did not manage everything. Please send the whole report.".into()) }
 }
 
-/// Rapporten hamnar i projektmappen, där git inte ser den.
+/// The report ends up in the project folder, where git does not see it.
 const REPORT: &str = "grafikkort.txt";
-/// Så länge får en del hålla på, och allt tillsammans.
+/// One part may go on this long, and everything together.
 const PART: Duration = Duration::from_secs(12);
 const ALL: Duration = Duration::from_secs(55);
 
-/// Provar allt. Varje del är ett eget program, så att en drivrutin som kraschar
-/// eller hänger står i rapporten och inte stoppar resten.
+/// Tests everything. Each part is a program of its own, so that a driver that crashes
+/// or hangs shows up in the report and does not stop the rest.
 pub fn all() -> Res<()> {
     let folder = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from).unwrap_or_default();
     let path = folder.join(REPORT);
@@ -111,39 +111,39 @@ pub fn all() -> Res<()> {
     let start = Instant::now();
     let version = Command::new("git").args(["rev-parse", "--short", "HEAD"]).current_dir(if folder.as_os_str().is_empty() { ".".as_ref() } else { folder.as_path() }).output();
     let version = version.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    writeln!(report, "Prov av grafikkortet, projektmappen på {version}").map_err(wrong)?;
+    writeln!(report, "Test of the GPU, project folder at {version}").map_err(wrong)?;
     let mut bad = Vec::new();
     for part in 0..=SAMPLES.len() + SHOWN.len() {
         let name = match part.checked_sub(1) {
-            None => "Kortet".into(),
-            Some(n) => SAMPLES.get(n).map_or_else(|| format!("Direkt från kortet: {}", SHOWN[n - SAMPLES.len()]), |s| s.name.into()),
+            None => "The GPU".into(),
+            Some(n) => SAMPLES.get(n).map_or_else(|| format!("Straight from the GPU: {}", SHOWN[n - SAMPLES.len()]), |s| s.name.into()),
         };
         eprintln!("{name} …");
         writeln!(report, "\n== {name}").map_err(wrong)?;
         let left = ALL.saturating_sub(start.elapsed()).min(PART);
-        let result = if left.is_zero() { Err("hann inte".into()) } else { one(&program, part, &report, left) };
+        let result = if left.is_zero() { Err("ran out of time".into()) } else { one(&program, part, &report, left) };
         if let Err(why) = result {
-            writeln!(report, "FEL: {why}").map_err(wrong)?;
+            writeln!(report, "WRONG: {why}").map_err(wrong)?;
             bad.push(name);
         }
     }
     let end = match &bad[..] {
-        [] => format!("ALLT RÄTT: {} strömmar på kortet, varje bild exakt som i programvaran, och {} ritade direkt", SAMPLES.len(), SHOWN.len()),
-        bad => format!("INTE RÄTT: {}", bad.join(", ")),
+        [] => format!("ALL CORRECT: {} streams on the GPU, every picture exactly as in the software, and {} drawn straight", SAMPLES.len(), SHOWN.len()),
+        bad => format!("NOT CORRECT: {}", bad.join(", ")),
     };
-    writeln!(report, "\n{end}\nDet tog {:.0} s.", start.elapsed().as_secs_f64()).map_err(wrong)?;
+    writeln!(report, "\n{end}\nIt took {:.0} s.", start.elapsed().as_secs_f64()).map_err(wrong)?;
     drop(report);
-    // Drivrutiner kan skriva sökvägar med användarens namn i.
+    // Drivers can print paths with the user's name in them.
     let mut text = String::from_utf8_lossy(&std::fs::read(&path).map_err(wrong)?).into_owned();
     if let Some(home) = std::env::var("HOME").ok().filter(|home| home.len() > 1) {
         text = text.replace(&home, "~");
     }
     std::fs::write(&path, &text).map_err(wrong)?;
-    println!("{text}\nRapporten ligger i {REPORT} i projektmappen.");
+    println!("{text}\nThe report is in {REPORT} in the project folder.");
     Ok(())
 }
 
-/// Kör en del och låter den skriva själv, så att det syns hur långt den kom.
+/// Runs one part and lets it write by itself, so that it shows how far it got.
 fn one(program: &std::path::Path, part: usize, report: &File, time: Duration) -> Res<()> {
     let output = || report.try_clone().map_err(|e| e.to_string());
     let mut child = Command::new(program).args(["--grafikkort-del", &part.to_string()]).stdin(Stdio::null()).stdout(output()?).stderr(output()?).spawn().map_err(|e| e.to_string())?;
@@ -151,12 +151,12 @@ fn one(program: &std::path::Path, part: usize, report: &File, time: Duration) ->
     loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) if status.success() => return Ok(()),
-            Some(status) if status.code() == Some(1) => return Err("kortet klarade inte allt".into()),
-            Some(status) => return Err(format!("programmet kraschade ({status})")),
+            Some(status) if status.code() == Some(1) => return Err("the GPU did not manage everything".into()),
+            Some(status) => return Err(format!("the program crashed ({status})")),
             None if start.elapsed() > time => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("blev inte klar på {} s", time.as_secs()));
+                return Err(format!("did not finish in {} s", time.as_secs()));
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -164,36 +164,36 @@ fn one(program: &std::path::Path, part: usize, report: &File, time: Duration) ->
 }
 
 pub fn part(number: &str) -> Res<()> {
-    let number: usize = number.parse().map_err(|_| "vilken del?")?;
+    let number: usize = number.parse().map_err(|_| "which part?")?;
     if number == 0 {
         print!("{}", gpu::describe());
         return Ok(());
     }
     if let Some(name) = (number - 1).checked_sub(SAMPLES.len()).and_then(|n| SHOWN.get(n)) {
-        let sample = SAMPLES.iter().find(|s| s.name == *name).ok_or("vilken del?")?;
+        let sample = SAMPLES.iter().find(|s| s.name == *name).ok_or("which part?")?;
         let mut text = String::new();
         let good = crate::direkt::run(sample.codec, &sample.packets(), sample.again, &mut text);
         print!("{text}");
-        return if good? { Ok(()) } else { Err("se ovan".into()) };
+        return if good? { Ok(()) } else { Err("see above".into()) };
     }
-    let sample = SAMPLES.get(number - 1).ok_or("vilken del?")?;
-    if sample.compare(&Choice::Auto, true, &mut std::io::stdout())? { Ok(()) } else { Err("se ovan".into()) }
+    let sample = SAMPLES.get(number - 1).ok_or("which part?")?;
+    if sample.compare(&Choice::Auto, true, &mut std::io::stdout())? { Ok(()) } else { Err("see above".into()) }
 }
 
-/// En av strömmarna, eller en fil, genom VA-API, också där Vulkan annars går före: genom minnet, med
-/// farten den första gången, och direkt från kortet.
+/// One of the streams, or a file, through VA-API, also where Vulkan otherwise goes first: through memory,
+/// with the speed the first time, and directly from the GPU.
 pub fn vaapi(number: &str, times: &str) -> Res<()> {
     let (name, codec, private, packets, again) = match number.parse::<usize>() {
         Ok(n) => {
-            let sample = n.checked_sub(1).and_then(|n| SAMPLES.get(n)).ok_or("vilken del?")?;
+            let sample = n.checked_sub(1).and_then(|n| SAMPLES.get(n)).ok_or("which part?")?;
             (sample.name, sample.codec, Vec::new(), sample.packets(), sample.again)
         }
         Err(_) => {
             let (codec, private, packets) = read(File::open(number).map_err(|e| e.to_string())?)?;
-            ("Egen fil", codec, private, packets, 1)
+            ("Your own file", codec, private, packets, 1)
         }
     };
-    let times: usize = times.parse().map_err(|_| "hur många gånger?")?;
+    let times: usize = times.parse().map_err(|_| "how many times?")?;
     println!("== {name}");
     let (copied, direct) = (card::vaapi(false)?, card::vaapi(true)?);
     let (mut minnet, mut direkt) = (0, 0);
@@ -207,11 +207,11 @@ pub fn vaapi(number: &str, times: &str) -> Res<()> {
             Err(why) => println!("{why}"),
         }
     }
-    println!("RÄTT: {minnet} av {times} genom minnet, {direkt} av {times} direkt");
-    if (minnet, direkt) == (times, times) { Ok(()) } else { Err("se ovan".into()) }
+    println!("CORRECT: {minnet} of {times} through memory, {direkt} of {times} straight");
+    if (minnet, direkt) == (times, times) { Ok(()) } else { Err("see above".into()) }
 }
 
-/// Bildens paket ur filen.
+/// The packets of the picture from the file.
 fn read(mut input: File) -> Res<(Codec, Vec<u8>, Vec<Packet>)> {
     let mut demuxer = Auto::new(None, Default::default());
     let mut video = None;
@@ -238,7 +238,7 @@ fn read(mut input: File) -> Res<(Codec, Vec<u8>, Vec<Packet>)> {
             break;
         }
     }
-    let (_, codec, private) = video.ok_or("Ingen bild vi kan avkoda hittades.")?;
+    let (_, codec, private) = video.ok_or("No picture we can decode was found.")?;
     Ok((codec, private, packets))
 }
 
@@ -255,7 +255,7 @@ impl Write for Sum {
     }
 }
 
-/// Processortiden hittills. `None` där det inte går att fråga så.
+/// The CPU time so far. `None` where it cannot be asked for that way.
 pub fn processor() -> Option<Duration> {
     let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
     let mut fields = stat.rsplit(')').next()?.split_whitespace().skip(11);
@@ -266,9 +266,9 @@ pub fn processor() -> Option<Duration> {
 #[derive(Default)]
 struct Played {
     count: usize,
-    /// En summa för varje bild, om de ska jämföras.
+    /// A sum for each picture, if they are to be compared.
     sums: Vec<(Option<u64>, u64)>,
-    /// Vem som avkodade, från vilken bild.
+    /// Who decoded, from which picture.
     routes: Vec<(usize, Route)>,
     time: Duration,
     first: Option<Duration>,
@@ -276,7 +276,7 @@ struct Played {
 }
 
 fn play(codec: Codec, private: &[u8], packets: &[Packet], choice: &Choice, sums: bool) -> Res<Played> {
-    let mut decoder = Decoder::new(codec, private).ok_or("Avkodaren går inte att starta.")?;
+    let mut decoder = Decoder::new(codec, private).ok_or("The decoder can't be started.")?;
     let mut played = Played::default();
     let (start, used) = (Instant::now(), processor());
     played.routes.extend(decoder.use_card(choice).map(|route| (0, route)));
@@ -307,42 +307,42 @@ fn play(codec: Codec, private: &[u8], packets: &[Packet], choice: &Choice, sums:
     Ok(played)
 }
 
-/// `again` är hur många gånger strömmen spelas när farten mäts.
-/// Sant när kortet avkodade allt, och varje bild blev som i programvaran.
+/// `again` is how many times the stream is played when the speed is measured.
+/// True when the GPU decoded everything, and every picture came out as in software.
 pub fn compare(codec: Codec, private: &[u8], packets: &[Packet], again: usize, choice: &Choice, out: &mut impl Write) -> Res<bool> {
     let card = play(codec, private, packets, choice, true)?;
-    let mut text = format!("{codec:?}, {} bilder\n", card.count);
+    let mut text = format!("{codec:?}, {} pictures\n", card.count);
     for (at, route) in &card.routes {
-        text += &format!("  från bild {at}: {route}\n");
+        text += &format!("  from picture {at}: {route}\n");
     }
     let whole = card.routes.len() == 1 && card.routes[0].1.card.is_some();
     if card.routes.iter().all(|(_, route)| route.card.is_none()) {
-        text += "Kortet användes aldrig, så det finns inget att jämföra.\n";
+        text += "The GPU was never used, so there is nothing to compare.\n";
         out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
         return Ok(false);
     }
-    // Skrivs genast, om något går sönder sedan.
+    // Written at once, in case something breaks later.
     out.write_all(text.as_bytes()).and_then(|()| out.flush()).map_err(|e| e.to_string())?;
     let software = play(codec, private, packets, &Choice::No, true)?;
     let mut text = String::new();
     let same = card.sums.iter().zip(&software.sums).filter(|(a, b)| a == b).count();
-    text += &format!("{same} av {} bilder är exakt lika", software.count.max(card.count));
+    text += &format!("{same} of {} pictures are exactly equal", software.count.max(card.count));
     if let Some(at) = (0..software.count.max(card.count)).find(|&at| card.sums.get(at) != software.sums.get(at)) {
-        text += &format!(", den första som skiljer är bild {at}");
+        text += &format!(", the first that differs is picture {at}");
     }
     text += "\n";
     let other: Vec<_> = (0..software.count.max(card.count)).filter(|&at| card.sums.get(at) != software.sums.get(at)).collect();
     if !other.is_empty() && other.len() <= 30 {
-        text += &format!("  bilder som skiljer: {other:?}\n");
+        text += &format!("  pictures that differ: {other:?}\n");
     }
-    // Farten för sig, utan summorna. Rör sig om allt på en gång, inte i takt.
+    // The speed by itself, without the sums. It concerns everything at once, not in pace.
     let longer = vec![packets; again].concat();
-    for (name, choice) in [("på kortet", choice), ("i programvara", &Choice::No)].into_iter().filter(|_| again > 0) {
+    for (name, choice) in [("on the GPU", choice), ("i programvara", &Choice::No)].into_iter().filter(|_| again > 0) {
         let p = play(codec, private, &longer, choice, false)?;
         let each = |time: Duration| time.as_secs_f64() * 1e3 / p.count.max(1) as f64;
-        text += &format!("  {name}: {:.0} bilder/s, den första efter {} ms", p.count as f64 / p.time.as_secs_f64().max(1e-6), p.first.unwrap_or_default().as_millis());
+        text += &format!("  {name}: {:.0} pictures/s, the first after {} ms", p.count as f64 / p.time.as_secs_f64().max(1e-6), p.first.unwrap_or_default().as_millis());
         if let Some(processor) = p.processor {
-            text += &format!(", {:.2} ms processortid per bild", each(processor));
+            text += &format!(", {:.2} ms of processor time per picture", each(processor));
         }
         text += "\n";
     }

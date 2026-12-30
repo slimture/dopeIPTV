@@ -1,5 +1,5 @@
-//! Jämför vår HE-AAC med FFmpegs, som bara används som facit. Filerna i data är
-//! gjorda av påhittat ljud med Fraunhofers kodare genom GStreamer (fdkaacenc).
+//! Compares our HE-AAC with FFmpeg's, which is used only as the reference. The files in data are
+//! made from invented sound with Fraunhofer's encoder through GStreamer (fdkaacenc).
 use dopeplayer::audio::aac::{Decoder, Framing, Speaker, tables};
 use std::f64::consts::PI;
 use std::thread;
@@ -16,20 +16,20 @@ mod ps;
 mod sbr;
 use made::*;
 
-/// Ljud i alla låga band, så att det höga har något att skapas ur.
+/// Sound in all low bands, so that the high ones have something to be created from.
 const CORE: Allow = Allow { noise: false, tns: false, bands: 99, plain: true };
 
-/// FFmpeg gör alltid två lika kanaler av ensam HE-AAC i ADTS.
+/// FFmpeg always makes two equal channels of mono HE-AAC in ADTS.
 fn doubled(pcm: &[f32]) -> Vec<f32> {
     pcm.iter().flat_map(|&v| [v, v]).collect()
 }
 
-/// Slumpade ramar med SBR. `rate` är kärnans takt.
+/// Random frames with SBR. `rate` is the sample rate of the core.
 fn made_up(rate: usize, channels: usize, count: usize, seed: u32) -> Vec<Writer> {
     made_up_stereo(rate, channels, count, seed, None)
 }
 
-/// Samma sak, och PS om `phases` är med.
+/// The same thing, and PS if `phases` is given.
 fn made_up_stereo(rate: usize, channels: usize, count: usize, seed: u32, phases: Option<bool>) -> Vec<Writer> {
     let mut random = Random(seed);
     let (mut left, mut right) = (Source::default(), Source::default());
@@ -55,7 +55,7 @@ fn wrap(rate: usize, channels: usize, frames: &[Writer]) -> Vec<u8> {
     frames.iter().flat_map(|f| adts(rate, channels, false, std::slice::from_ref(f))).collect()
 }
 
-/// AudioSpecificConfig som säger att det är SBR, med takten ut.
+/// AudioSpecificConfig that says it is SBR, with the output sample rate.
 fn config(rate: usize, channels: usize, out: usize) -> Writer {
     let mut config = Writer::default();
     for (value, size) in [(5, 5), (rate, 4), (channels, 4), (out, 4), (2, 5), (0, 3)] {
@@ -66,9 +66,9 @@ fn config(rate: usize, channels: usize, out: usize) -> Writer {
 
 #[test]
 fn riktiga_strommar_blir_som_i_ffmpeg() {
-    // En ren ton gör filtret i SBR så känsligt att avrundning hörs i siffrorna: i
-    // samma ramar skiljer sig FFmpeg och FAAD2 lika mycket från varandra. Därför
-    // får två av filerna en större gräns, för en viss andel av ljudet.
+    // A pure tone makes the filter in SBR so sensitive that rounding shows in the numbers: in
+    // the same frames FFmpeg and FAAD2 differ just as much from each other. Therefore
+    // two of the files get a larger limit, for a certain share of the sound.
     let files: [(&str, &[u8], u32, usize, f32, f32); 6] = [
         ("stereo", include_bytes!("data/he_stereo.aac"), 48_000, 2, 3e-4, 0.02),
         ("mono", include_bytes!("data/he_mono.aac"), 44_100, 1, 6e-4, 0.1),
@@ -94,7 +94,7 @@ fn riktiga_strommar_blir_som_i_ffmpeg() {
     }
 }
 
-/// Allt som SBR kan göra: indelningar, toner, brus, koppling, filter och utjämning.
+/// Everything SBR can do: divisions, tones, noise, coupling, filters and smoothing.
 #[test]
 fn slumpad_sbr_blir_som_i_ffmpeg() {
     thread::scope(|s| {
@@ -121,7 +121,7 @@ fn slumpad_sbr_blir_som_i_ffmpeg() {
     });
 }
 
-/// Alla indelningar, skalor och sätt att blanda, och byten mellan dem.
+/// All divisions, scales and ways of mixing, and changes between them.
 #[test]
 fn slumpad_ps_blir_som_i_ffmpeg() {
     thread::scope(|s| {
@@ -140,7 +140,7 @@ fn slumpad_ps_blir_som_i_ffmpeg() {
     });
 }
 
-/// Tar bort allt under ungefär 1,3 kHz i 48 kHz.
+/// Removes everything below about 1.3 kHz at 48 kHz.
 fn without_bass(pcm: &[f32], channel: usize) -> Vec<f32> {
     const HALF: i32 = 512;
     let filter: Vec<f32> = (-HALF..=HALF)
@@ -155,9 +155,9 @@ fn without_bass(pcm: &[f32], channel: usize) -> Vec<f32> {
     side.windows(filter.len()).map(|w| w.iter().zip(&filter).map(|(a, b)| a * b).sum()).collect()
 }
 
-/// I de två lägsta banden från QMF räknar FFmpeg på ett eget sätt: där går fasen
-/// från det spegelvända värdet till det som inte är spegelvänt. Vi speglar
-/// båda, och jämför därför bara det som ligger ovanför.
+/// In the two lowest bands from the QMF FFmpeg computes in its own way: there the phase goes
+/// from the mirrored value to the one that is not mirrored. We mirror
+/// both, and therefore compare only what is above.
 #[test]
 fn faserna_blir_som_i_ffmpeg_ovanfor_basen() {
     thread::scope(|s| {
@@ -181,7 +181,7 @@ fn faserna_blir_som_i_ffmpeg_ovanfor_basen() {
     });
 }
 
-/// Takten ut kan vara sagd i förväg: den dubbla, eller samma som kärnans.
+/// The output sample rate can be given in advance: double, or the same as the core's.
 #[test]
 fn takten_kan_vara_sagd_i_forvag() {
     for (rate, out) in [(6, 3), (3, 3), (6, 6)] {
@@ -201,7 +201,7 @@ fn takten_kan_vara_sagd_i_forvag() {
             let error = worst_relative(&ours.pcm, &theirs, channels);
             println!("{} till {} Hz, {channels}: {error:.1e}", tables::RATES[rate], tables::RATES[out]);
             assert!(error < 5e-5, "{rate} {out} {channels}: {error}");
-            // Som i MKV.
+            // As in MKV.
             let mut raw = Decoder::raw(&config.bytes()).unwrap();
             let mut pcm = Vec::new();
             for frame in &frames {
@@ -215,7 +215,7 @@ fn takten_kan_vara_sagd_i_forvag() {
     }
 }
 
-/// Som i MKV och MP4, där beskrivningen kan lova PS på två sätt.
+/// As in MKV and MP4, where the description can promise PS in two ways.
 #[test]
 fn stereo_kan_vara_lovad_i_beskrivningen() {
     let stream = include_bytes!("data/ps_48k.aac");
@@ -283,8 +283,8 @@ fn fortsatter_efter_ett_hal() {
         decoder.reset();
     }
     assert!(pcm.len() < whole.len());
-    // Bruset börjar om på ett annat ställe, så proverna blir inte desamma, men
-    // styrkan den sista sekunden ska vara det.
+    // The noise restarts at another place, so the samples are not the same, but
+    // the strength of the last second must be.
     let tail = 2 * 48_000;
     for channel in 0..2 {
         let last = |pcm: &[f32]| energy(&pcm[pcm.len() - tail..], channel, 2);
@@ -300,7 +300,7 @@ fn hur_snabbt_det_gar() {
         ("HE-AAC", &include_bytes!("data/he_stereo.aac")[..]),
         ("HE-AACv2", &include_bytes!("data/ps_48k.aac")[..]),
     ] {
-        // Den snabbaste omgången, för andra prov kör samtidigt.
+        // The fastest round, since other tests run at the same time.
         let hour = (0..20).map(|_| {
             let start = std::time::Instant::now();
             let played = play(data, Framing::Adts, 1316);
@@ -308,7 +308,7 @@ fn hur_snabbt_det_gar() {
             start.elapsed().as_secs_f64() * 3600.0 * 48_000.0 / samples as f64
         }).fold(f64::MAX, f64::min);
         println!("En timme stereo i {name} tar {hour:.1} s");
-        // Bara för att märka om något blir mycket långsammare, även utan optimering.
+        // Only to notice if something gets much slower, even without optimization.
         assert!(hour < 1200.0 * tid::times());
     }
 }

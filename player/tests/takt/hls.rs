@@ -1,5 +1,5 @@
-//! HLS med ljud och undertexter för sig: val, byte, spolning i en sändning och
-//! ljud utan förpackning. Alltid på en förbindelse.
+//! HLS with separate sound and subtitles: choice, switching, seeking in a live stream and sound without
+//! a container. Always on one connection.
 use super::nat::{alone, net, server::{Request, Server, respond}};
 use super::{Seen, check, common::{Temp, fair, ffmpeg}, film, watch, watch_until};
 use dopeplayer::demux::{Demuxer, ts::TsDemuxer};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 pub type Files = HashMap<String, Vec<u8>>;
 
-/// Delar en film i bitar på en sekund: `namn0.ts` och så vidare.
+/// Splits a film into segments of one second: `namn0.ts` and so on.
 pub fn pieces(film: &[u8], name: &str, files: &mut Files) -> usize {
     let folder = Temp::unique(&format!("-hls-{name}"));
     std::fs::create_dir_all(&folder.0).unwrap();
@@ -27,8 +27,8 @@ pub fn pieces(film: &[u8], name: &str, files: &mut Files) -> usize {
     count
 }
 
-/// AAC i ADTS med pip `shift` sekunder efter varje hel sekund, i bitar med
-/// tiden först, där filmen börjar vid `zero`.
+/// AAC in ADTS with beeps `shift` seconds after each whole second, in segments with the time first,
+/// where the film starts at `zero`.
 fn bare(seconds: usize, shift: &str, zero: u64, name: &str, files: &mut Files) {
     let sound = format!("aevalsrc=if(lt(mod(t+{shift}\\,1)\\,0.04)\\,0.8*sin(2*PI*700*t+1)\\,0):s=48000:d={seconds}");
     let data = ffmpeg(&["-f", "lavfi", "-i", &sound, "-c:a", "aac", "-f", "adts"], &[]);
@@ -38,7 +38,7 @@ fn bare(seconds: usize, shift: &str, zero: u64, name: &str, files: &mut Files) {
         let size = usize::from(data[at + 3] & 3) << 11 | usize::from(data[at + 4]) << 3 | usize::from(data[at + 5] >> 5);
         let piece = &mut out[((frame * 1024 / 48_000) as usize).min(seconds - 1)];
         if piece.is_empty() {
-            // Första ramen är kodarens förspel. RFC 8216, 3.4.
+            // The first frame is the encoder's priming. RFC 8216, 3.4.
             let time = (zero + frame * 1920).wrapping_sub(1920) & ((1 << 33) - 1);
             let owner = b"com.apple.streaming.transportStreamTimestamp\0";
             let length = owner.len() + 8;
@@ -51,7 +51,7 @@ fn bare(seconds: usize, shift: &str, zero: u64, name: &str, files: &mut Files) {
     out.into_iter().enumerate().for_each(|(n, data)| drop(files.insert(format!("/{name}{n}.ts"), data)));
 }
 
-/// En text per sekund, 0,6 sekunder lång. Klockan i filen börjar på en timme.
+/// One text per second, 0.6 seconds long. The clock in the file starts at one hour.
 fn words(seconds: usize, mark: &str, zero: u64, files: &mut Files) {
     let cue = |n: usize, hour: usize| format!("{hour:02}:{:02}:{:02}.000 --> {hour:02}:{:02}:{:02}.600\n{mark}{n}\n\n", n / 60, n % 60, n / 60, n % 60);
     for n in 0..seconds {
@@ -69,12 +69,12 @@ const MASTER: &str = "#EXTM3U\n\
     #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"t\",NAME=\"Trasig\",LANGUAGE=\"fi\",URI=\"trasig.m3u8\"\n\
     #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO=\"a\",SUBTITLES=\"t\"\nbild.m3u8\n";
 
-/// Allt till en film: bilden för sig, två ljud och två undertexter.
+/// Everything for a film: the picture separately, two sounds and two subtitles.
 pub fn all(seconds: usize) -> Files {
     all_from(seconds, "900")
 }
 
-/// Med klockan i strömmen på en egen tid.
+/// With the clock in the stream at a time of its own.
 fn all_from(seconds: usize, clock: &str) -> Files {
     let mut files = Files::new();
     let picture = film(seconds as u32, &["-an", "-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", clock]);
@@ -89,7 +89,7 @@ fn all_from(seconds: usize, clock: &str) -> Files {
     files
 }
 
-/// `end` är hur många sekunder som har sänts. En film är hel från början.
+/// `end` is how many seconds have been sent. A film is complete from the start.
 pub fn serve(files: Files, seconds: usize, window: usize, begun: Option<Instant>) -> Server {
     Server::single(answer(files, seconds, window, begun))
 }
@@ -150,7 +150,7 @@ fn hls_byter_ljud_och_text_som_ligger_for_sig() {
             let names: Vec<_> = sounds.iter().chain(&texts).map(|c| (c.name.clone().unwrap(), c.selected)).collect();
             let names: Vec<_> = names.iter().map(|n| (n.0.as_str(), n.1)).collect();
             assert_eq!(names, [("English", true), ("Svenska", false), ("Svenska", false), ("English", false), ("Trasig", false)]);
-            // En text som inte finns stör inget.
+            // A text that does not exist disturbs nothing.
             assert!(player.choose_text(Pick::This(texts[2].id)));
             step = 1;
         } else if step == 1 && at > 4.2 {
@@ -172,7 +172,7 @@ fn hls_byter_ljud_och_text_som_ligger_for_sig() {
             if n == 8 { vec![(8.0, "s8".into()), (8.2, "e8".into()), (8.6, String::new())] } else { whole }
         })
         .collect();
-    // Precis vid bytet får det vara tomt en liten stund.
+    // Right at the switch it may be empty for a short while.
     let short: Vec<bool> = changes.windows(2).map(|w| w[0].1.is_empty() && w[1].0 - w[0].0 < 0.03).chain([false]).collect();
     let mut short = short.into_iter();
     changes.retain(|_| !short.next().unwrap());
@@ -184,8 +184,9 @@ fn hls_byter_ljud_och_text_som_ligger_for_sig() {
     alone(&server);
 }
 
-/// Tittaren ligger långt efter sändningen, och spelaren har redan hämtat förbi ett avbrott
-/// när ljudet byts. Det nya ljudet ska börja där tittaren är, och bilden inte märka något.
+/// The viewer is far behind the live stream, and the player has already fetched past a discontinuity
+/// when the sound is switched. The new sound must start where the viewer is, and the picture notice
+/// nothing.
 #[test]
 fn hls_byter_ljud_fore_ett_avbrott_som_redan_ar_hamtat() {
     const BREAK: usize = 14;
@@ -198,7 +199,8 @@ fn hls_byter_ljud_fore_ett_avbrott_som_redan_ar_hamtat() {
         }
     }
     std::thread::scope(|scope| {
-        // Den sista har allt sparat när ljudet byts, för då är sändningen slut.
+        // The last one has everything saved when the sound is switched, because then the live stream has
+        // ended.
         for (way, timeshift, over) in [("direkt", 0, 3), ("sparat", 64 << 20, 15), ("sparat och slut", 64 << 20, 3)] {
             let files = files.clone();
             scope.spawn(move || {
@@ -249,7 +251,7 @@ fn hls_byter_ljud_fore_ett_avbrott_som_redan_ar_hamtat() {
     });
 }
 
-/// En film där delar saknas går vidare ändå, med bild och ljud i samma takt.
+/// A film where parts are missing goes on anyway, with picture and sound in the same pace.
 #[test]
 fn hls_film_med_bitar_som_saknas() {
     fair(hls_film_med_bitar_som_saknas_en_gang);
@@ -258,7 +260,7 @@ fn hls_film_med_bitar_som_saknas() {
 fn hls_film_med_bitar_som_saknas_en_gang() {
     let files = all(10);
     std::thread::scope(|scope| {
-        // Saknas bara ljudet är det tyst så länge, och varje bild visas.
+        // If only the sound is missing it is silent for that long, and each picture is shown.
         for (name, gone, flashes, beeping) in [
             ("bilden", vec!["/bild4.ts"], 9, 10), ("ljudet", vec!["/en4.ts"], 10, 9), ("båda", vec!["/bild4.ts", "/en4.ts", "/bild5.ts", "/en5.ts"], 8, 8),
             ("den första", vec!["/bild0.ts", "/en0.ts"], 9, 9), ("sist", vec!["/bild9.ts", "/en9.ts"], 9, 9),
@@ -280,10 +282,10 @@ fn hls_film_med_bitar_som_saknas_en_gang() {
                 }
                 println!("{name}: {} blink, {} pip, {:.1} s, {:?}", seen.flashes.len(), seen.beeps.len(), begun.elapsed().as_secs_f64(), seen.stats);
                 assert_eq!((seen.flashes.len(), seen.beeps.len(), &seen.error), (flashes, beeping, &None), "{name}");
-                // Varje pip ska ha sin vita bild.
+                // Each beep must have its white picture.
                 let near = |b: &Instant| seen.shown.iter().zip(&frames).any(|(s, f)| white(f) && s.max(b).duration_since(*s.min(b)).as_millis() < 40);
                 assert!(seen.beeps.iter().filter(|b| !near(b)).count() <= beeping.saturating_sub(flashes), "{name}");
-                let words: Vec<_> = told.iter().filter(|t| t.1.contains("saknas")).collect();
+                let words: Vec<_> = told.iter().filter(|t| t.1.contains("missing")).collect();
                 assert!(!words.is_empty() && words.iter().all(|w| w.1.contains("404") && !w.1.contains(".ts")), "{told:?}");
                 alone(&server);
             });
@@ -293,7 +295,7 @@ fn hls_film_med_bitar_som_saknas_en_gang() {
 
 #[test]
 fn hls_direkt_med_onskat_sprak_och_spolning_bakat() {
-    // Sänt i 40 sekunder, och listan räcker hela vägen.
+    // Sent for 40 seconds, and the list reaches all the way.
     let server = serve(all(60), 60, 60, Some(Instant::now() - Duration::from_secs(40)));
     let mut step = 0;
     let mut texts = Vec::new();
@@ -324,7 +326,7 @@ fn hls_direkt_med_onskat_sprak_och_spolning_bakat() {
     assert_eq!((seen.error.clone(), seen.stats.dropped, seen.stats.damaged), (None, 0, 0));
     let count = |step| texts.iter().filter(|t| t.0 == step).count();
     assert!(count(0) >= 3 && count(1) >= 4 && count(2) >= 5);
-    // Bara svenskt ljud: varje pip ligger en halv sekund från sin blinkning.
+    // Only Swedish sound: each beep is half a second from its flash.
     for beep in &seen.beeps[1..seen.beeps.len() - 1] {
         let near = seen.flashes.iter().map(|&f| (f.max(*beep) - f.min(*beep)).as_secs_f64()).min_by(f64::total_cmp).unwrap();
         assert!((near - 0.5).abs() < 0.06 || near > 0.6, "{near}");
@@ -348,12 +350,12 @@ fn webbradio_utan_forpackning() {
 
 #[test]
 fn hls_med_ljudet_i_dolby_utan_ts() {
-    // Samma väg som AAC, men med ett annat format i bitarna.
+    // The same path as AAC, but with another format in the segments.
     let mut files = all(4);
     let sound = "aevalsrc=if(lt(mod(t\\,1)\\,0.04)\\,0.8*sin(2*PI*700*t+1)\\,0):s=48000:d=4";
     let data = ffmpeg(&["-f", "lavfi", "-i", sound, "-c:a", "ac3", "-b:a", "192k", "-f", "ac3"], &[]);
     let tag = files["/en0.ts"][..10 + 10 + 45 + 8].to_vec();
-    // Ramar på 768 bytes och 32 ms, i bitar som bara den första har ett märke.
+    // Frames of 768 bytes and 32 ms, in segments where only the first has a tag.
     let piece = 768 * 31;
     for n in 0..4 {
         let part = &data[(n * piece).min(data.len())..if n == 3 { data.len() } else { (n + 1) * piece }];
@@ -365,9 +367,9 @@ fn hls_med_ljudet_i_dolby_utan_ts() {
     alone(&server);
 }
 
-/// Den första varianten är för långsam på nätet. Bytet går mellan olika
-/// avkodare, åt båda hållen, och ska inte märkas på takten. Bitarna står på egna
-/// ben (`open-gop=0`): annars ligger två av bildens grannar i biten som aldrig hämtas.
+/// The first variant is too slow on the network. The switch goes between different decoders, in both
+/// directions, and must not be noticed in the pace. The segments stand on their own (`open-gop=0`):
+/// otherwise two of the picture's neighbors lie in the segment that is never fetched.
 #[test]
 fn byter_mellan_hevc_och_h264_mitt_i() {
     let keys = ["-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", "900"];
@@ -393,7 +395,7 @@ fn byter_mellan_hevc_och_h264_mitt_i() {
                         "/a" | "/b" => respond(s, "200 OK", "", format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{}#EXT-X-ENDLIST\n", list(&r.path[1..])).as_bytes()),
                         path => {
                             let data = &files[path];
-                            // Två bitar i rad som är långsammare än uppspelningen, efter några snabba.
+                            // Two segments in a row that are slower than playback, after a few fast ones.
                             if !matches!(path, "/a3.ts" | "/a4.ts") {
                                 return respond(s, "200 OK", "", data);
                             }
@@ -417,7 +419,8 @@ fn byter_mellan_hevc_och_h264_mitt_i() {
     });
 }
 
-/// 4K med 1000 bilder per sekund hinner ingen dator (400 går på 24 trådar). Då ska den lilla bilden tas.
+/// 4K at 1000 pictures per second is too much for any computer (400 works on 24 threads). Then the
+/// small picture is to be taken.
 #[test]
 fn tar_en_mindre_bild_nar_avkodaren_inte_hinner() {
     let short = |size: &str, rate: u32| {
@@ -425,7 +428,7 @@ fn tar_en_mindre_bild_nar_avkodaren_inte_hinner() {
         let args = ["-f", "lavfi", "-i", &picture, "-f", "lavfi", "-i", "sine=r=48000:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "4", "-c:a", "mp2", "-f", "mpegts"];
         ffmpeg(&args, &[])
     };
-    // Samma sekund om och om igen, med nya tider.
+    // The same second over and over, with new times.
     let whole = |data: &[u8], name: &str, files: &mut Files| {
         for n in 0..16 {
             let offset = format!("{}", 100 + n);
@@ -442,7 +445,7 @@ fn tar_en_mindre_bild_nar_avkodaren_inte_hinner() {
             "/m" => respond(s, "200 OK", "", b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=90000000,RESOLUTION=3840x2160\na\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nb\n"),
             "/a" | "/b" => respond(s, "200 OK", "", format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{}#EXT-X-ENDLIST\n", list(&r.path[1..])).as_bytes()),
             path => {
-                // Bitarna finns en sekund i förväg, som i en sändning.
+                // The segments exist one second ahead, as in a live stream.
                 let n: u64 = path[2..].trim_end_matches(".ts").parse().unwrap();
                 let begun: &Instant = begun.get_or_init(Instant::now);
                 std::thread::sleep(Duration::from_secs(n.saturating_sub(1)).saturating_sub(begun.elapsed()));
@@ -478,7 +481,7 @@ fn tar_en_mindre_bild_nar_avkodaren_inte_hinner() {
     assert!(late < 0.1, "i kapp igen: {late}");
 }
 
-/// Kodaren börjar om med andra tider, och listan säger inget om det.
+/// The encoder starts over with other times, and the list says nothing about it.
 #[test]
 fn hls_direkt_dar_tiderna_borjar_om_utan_forvarning() {
     fair(|| {
@@ -516,7 +519,8 @@ fn hls_direkt_dar_tiderna_borjar_om_utan_forvarning() {
     });
 }
 
-/// Ett ljud som väljs i en sändning börjar lite före där vi är. Det är inte en ny klocka.
+/// A sound that is chosen in a live stream starts a little before where we are. That is not a new
+/// clock.
 #[test]
 fn hls_direkt_byter_ljud_fram_och_tillbaka() {
     fair(|| {
@@ -529,7 +533,7 @@ fn hls_direkt_byter_ljud_fram_och_tillbaka() {
                 step += 1;
             }
         });
-        // Engelskan piper med bilden, svenskan en halv sekund efter.
+        // The English beeps with the picture, the Swedish half a second after.
         let off: Vec<f64> = seen.beeps.iter().map(|b| {
             let after = (*b).max(seen.shown[0]) - seen.shown[0];
             (after.as_secs_f64() - (seen.flashes[0] - seen.shown[0]).as_secs_f64()).rem_euclid(1.0)

@@ -1,4 +1,4 @@
-//! Det som vi skriver som HLS, läst av ffmpeg och av vår egen läsare.
+//! What we write as HLS, read by ffmpeg and by our own reader.
 use super::common::{Temp, ffmpeg, ffprobe};
 use super::server::{Server, file, respond};
 use super::{Keys, alike, film, lines, net, pictures, whole};
@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 pub type Files = HashMap<String, Vec<u8>>;
 
-/// Allt i minnet, så som det ser ut när det är klart. Listorna kontrolleras varje gång.
+/// Everything in memory, as it looks when it is done. The playlists are checked every time.
 pub fn hls(name: &str, inputs: Vec<Source>, options: Options) -> (Files, Status) {
     let files = Arc::new(Mutex::new(Files::new()));
     let (all, title) = (files.clone(), name.to_owned());
@@ -33,7 +33,7 @@ pub fn hls(name: &str, inputs: Vec<Source>, options: Options) -> (Files, Status)
     (files, status)
 }
 
-/// Allt som listan pekar på ska finnas, och löftena hållas.
+/// Everything the playlist points to must exist, and the promises must be kept.
 fn whole_list(title: &str, name: &str, text: &str, all: &Files, targets: &mut HashMap<String, u64>) {
     let mut target = 0;
     for line in text.lines() {
@@ -52,7 +52,7 @@ fn whole_list(title: &str, name: &str, text: &str, all: &Files, targets: &mut Ha
     }
 }
 
-/// I en egen mapp, för ffmpeg.
+/// In a folder of its own, for ffmpeg.
 pub struct Folder(pub String);
 
 impl Folder {
@@ -100,14 +100,14 @@ fn hls_ar_orord() {
                 assert!(list.ends_with("#EXT-X-ENDLIST\n") && list.contains("PLAYLIST-TYPE:VOD") && master.contains("FRAME-RATE=25.000"));
                 let folder = Folder::new(name, &files);
                 assert_eq!(pictures(&facit.0), pictures(&format!("{}/master.m3u8", folder.0)), "{name}");
-                // Ljudet orört, enligt ffmpeg.
+                // The sound untouched, according to ffmpeg.
                 let (right, ours) = (lines(&facit.0), lines(&format!("{}/main.m3u8", folder.0)));
                 let hash = |lines: &[super::Line]| -> Vec<String> { lines[1].pieces.iter().map(|p| p.hash.clone()).collect() };
                 let (right, ours) = (hash(&right), hash(&ours));
                 if name.contains("ac3") || name == "mkv" {
                     assert!(right.ends_with(&ours) && right.len() - ours.len() <= 1, "{name}: {} {}", right.len(), ours.len());
                 }
-                // Och genom vår egen läsare, med tiderna.
+                // And through our own reader, with the times.
                 let server = give(files);
                 let to = Temp::new(&format!("ur-hls-{}.ts", name.replace(' ', "-")));
                 let status = super::all(name, net(&server.url("/master.m3u8")), Keys::default(), &to.0);
@@ -125,15 +125,16 @@ pub fn give(files: Files) -> Server {
     })
 }
 
-/// Börjar omvandlingen mitt i filmen ska texten som redan syns där vara med från noll.
+/// If the conversion starts in the middle of the film the text already visible there must be included
+/// from zero.
 #[test]
 fn texten_som_redan_syns_ar_med() {
-    // Nyckelbilder varje sekund: från 5,5 börjar det på 5,0. Den första texten är slut då.
+    // Key frames every second: from 5.5 it starts at 5.0. The first text has ended by then.
     let srt = "1\n00:00:01,000 --> 00:00:04,900\nBorta\n\n2\n00:00:04,500 --> 00:00:06,500\nSyns\n\n3\n00:00:07,000 --> 00:00:08,000\nSedan\n\n";
     let srt = Temp::with("hls-mitt-i.srt", srt.as_bytes());
     for (kind, codec) in [("matroska", "srt"), ("matroska", "ass"), ("mp4", "mov_text")] {
         let film = film(9, &[&["-i", &srt.0], PICTURE, &["-map", "1", "-map", "2", "-c:a", "aac", "-c:s", codec, "-f", kind]].concat());
-        // Till en fil och inte ett rör, så att registret kommer med.
+        // To a file and not a pipe, so that the index is included.
         let (plain, whole_film) = (Temp::with(&format!("mitt-i-rör-{kind}-{codec}"), &film), Temp::new(&format!("mitt-i-fil-{kind}-{codec}")));
         ffmpeg(&["-i", &plain.0, "-map", "0", "-c", "copy", "-f", kind, "-y", &whole_film.0, "-map", "0:v", "-t", "0.1", "-f", "null"], &[]);
         let film = whole_film.read();
@@ -143,7 +144,7 @@ fn texten_som_redan_syns_ar_med() {
         println!("{kind} {codec}:\n{first}");
         assert!(first.contains("00:00:00.000 --> 00:00:01.500\nSyns\n") && !first.contains("Borta"), "{kind} {codec}: {first}");
         assert!(text(&files, "text1-00001.vtt").contains("00:00:02.000 --> 00:00:03.000\nSedan\n"), "{kind} {codec}");
-        // Detsamma i en film, där texten har en längd som ska kortas.
+        // The same in a film, where the text has a length that must be shortened.
         let to = Temp::new(&format!("mitt-i-{kind}-{codec}.mkv"));
         super::utgang::keep("mitt i", vec![whole(&film)], &to.0, Keys::default(), Options { format: Some(Format::Mkv), ..options() });
         let got = String::from_utf8(ffmpeg(&["-i", &to.0, "-map", "0:s", "-f", "srt"], &[])).unwrap();
@@ -167,7 +168,7 @@ fn hls_med_flera_ljud_och_text() {
     for wanted in ["CODECS=\"avc1.", ",mp4a.40.2\"", "AUDIO=\"audio\"", "SUBTITLES=\"text\"", "LANGUAGE=\"swe\"", "LANGUAGE=\"eng\"", "RESOLUTION=320x240", "VIDEO-RANGE=SDR"] {
         assert!(master.contains(wanted), "{wanted}");
     }
-    // Texten står i varje bit där den syns, med samma tider.
+    // The text is in each segment where it is visible, with the same times.
     let both = "00:00:01.000 --> 00:00:03.500\nHej <i>du</i> &amp; jag\n";
     assert!(["text1-00000.vtt", "text1-00001.vtt"].iter().all(|n| text(&files, n).contains(both)));
     assert!(text(&files, "text1-00002.vtt").contains("00:00:05.000 --> 00:00:06.000\nTvå\nrader\n") && !text(&files, "text1-00003.vtt").contains("-->"));
@@ -175,7 +176,7 @@ fn hls_med_flera_ljud_och_text() {
     let streams = lines(&format!("{}/master.m3u8", folder.0));
     let names: Vec<&str> = streams.iter().map(|l| &l.codec[..]).collect();
     assert_eq!(names.iter().filter(|n| **n == "aac").count(), 2, "{names:?}");
-    // MP2 blev AAC, och hörs på samma tid: samma brus i båda ljuden.
+    // MP2 became AAC, and is heard at the same time: the same noise in both sounds.
     let pcm = |list: &str| -> Vec<f32> {
         let raw = ffmpeg(&["-i", &format!("{}/{list}", folder.0), "-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "f32le"], &[]);
         raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
@@ -197,7 +198,7 @@ fn hls_med_flera_ljud_och_text() {
     assert!(best.0 > 0.8 && best.1.abs() <= 48, "{best:?}");
 }
 
-/// En sändning som byter bildstorlek och ljud mitt i, med en lista som glider.
+/// A broadcast that changes picture size and sound midway, with a sliding playlist.
 #[test]
 fn hls_sandning_som_byter_form() {
     let part = |size: &str, codec: &str| {
@@ -214,7 +215,7 @@ fn hls_sandning_som_byter_form() {
     assert_eq!(list.matches("#EXTINF").count(), 3);
     assert!(list.contains("#EXT-X-DISCONTINUITY-SEQUENCE:") && list.contains("#EXT-X-MEDIA-SEQUENCE:") && !list.contains("PLAYLIST-TYPE"));
     assert!(files.keys().filter(|n| n.ends_with(".m4s")).count() <= 8, "{:?}", files.keys());
-    // Med allt kvar går hela att spela, och varje bild är med.
+    // With everything kept all of it can be played, and every picture is included.
     let (files, _) = hls("byter allt", vec![whole(&one), whole(&two), whole(&one)], Options { window: 0, ..options() });
     let folder = Folder::new("byter", &files);
     assert_eq!(text(&files, "main.m3u8").matches("#EXT-X-DISCONTINUITY\n").count(), 2);
@@ -227,7 +228,7 @@ fn hls_sandning_som_byter_form() {
     assert_eq!(pictures(&to.0).len(), 3 * 225);
 }
 
-/// Till filer i en mapp, med ett namn som inte får stå rakt av i en lista.
+/// To files in a folder, with a name that may not be written as it is in a playlist.
 #[test]
 fn hls_i_filer() {
     let film = film(5, &[PICTURE, &["-map", "1", "-c:a", "mp2"]].concat());
@@ -240,17 +241,17 @@ fn hls_i_filer() {
     let names: Vec<String> = std::fs::read_dir(&folder.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     println!("{names:?}\n{}", std::fs::read_to_string(&path).unwrap());
     assert!(names.contains(&"Å 1%-main-00000.m4s".to_owned()) && names.iter().all(|n| !n.ends_with(".tmp")));
-    // Så som en webbläsare hämtar dem.
+    // The way a browser fetches them.
     let read = |n: &String| (n.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect(), std::fs::read(format!("{}/{n}", folder.0)).unwrap());
     let server = give(names.iter().map(read).collect());
     let address = server.url("/%C3%85%201%25.m3u8");
     let streams = ffprobe(&["-show_entries", "stream=codec_name,profile,sample_rate,channels"], &address);
     assert!(streams.iter().any(|s| s.get("codec_name").is_some_and(|c| c == "aac") && s["channels"] == "2"), "{streams:?}");
     assert_eq!(pictures(&address).len(), 125);
-    assert_eq!(start_as(vec![whole(&film)], Goal::File(path), Keys::default(), Options::default()).err().as_deref(), Some("filen finns redan"));
+    assert_eq!(start_as(vec![whole(&film)], Goal::File(path), Keys::default(), Options::default()).err().as_deref(), Some("the file already exists"));
 }
 
-/// DTS i 5.1 till E-AC-3: huvudlistan säger vad det är, och det är sex kanaler.
+/// DTS in 5.1 to E-AC-3: the master playlist says what it is, and there are six channels.
 #[test]
 fn hls_med_dolby() {
     let film = film(6, &[PICTURE, &["-map", "1", "-ac", "6", "-c:a", "dca", "-strict", "-2", "-f", "matroska"]].concat());
@@ -265,7 +266,7 @@ fn hls_med_dolby() {
     }
 }
 
-/// Matroska räknar i hela millisekunder, så i 23,976 är bilderna 41 och 42 långa.
+/// Matroska counts in whole milliseconds, so at 23.976 the pictures are 41 and 42 long.
 #[test]
 fn takten_i_listan_ar_filmens() {
     for (rate, right) in [("24000/1001", "23.976"), ("30000/1001", "29.970"), ("50", "50.000"), ("60000/1001", "59.940")] {
@@ -277,7 +278,7 @@ fn takten_i_listan_ar_filmens() {
     }
 }
 
-/// Med en hård gräns är ingen bit längre, var nyckelbilderna än ligger, och inget går förlorat.
+/// With a hard limit no segment is longer, wherever the key frames are, and nothing is lost.
 #[test]
 fn ingen_bit_ar_langre_an_gransen() {
     let long = ["-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-g", "250", "-keyint_min", "250", "-sc_threshold", "0", "-bf", "3", "-c:a", "aac"];
@@ -306,10 +307,10 @@ fn ingen_bit_ar_langre_an_gransen() {
                 let long: Vec<f64> = list.lines().filter_map(|l| l.strip_prefix("#EXTINF:")?.trim_end_matches(',').parse().ok()).collect();
                 println!("{name}: {long:?}");
                 assert!(list.contains(&format!("TARGETDURATION:{target}\n")) && !text(&files, "master.m3u8").contains("INDEPENDENT"), "{name}: {list}");
-                // En millisekund är avrundningen i Matroska. Den sista kan få med lite mer ljud.
+                // One millisecond is the rounding in Matroska. The last one may get a little more sound.
                 assert!(long[..long.len() - 1].iter().all(|&s| s <= most + 0.0011) && long[long.len() - 1] <= most + 0.1, "{name}: {long:?}");
                 assert!((long.iter().sum::<f64>() - 12.0).abs() < 0.15 && (status.seconds - 12.0).abs() < 0.15, "{name}: {status:?}");
-                // Bara så många som behövs: inte små bitar som blev över.
+                // Only as many as needed: no small leftover segments.
                 assert!(long.len() <= (12.0 / (most.min(segment) - 0.25)).ceil() as usize + 1, "{name}: {long:?}");
                 let folder = Folder::new(&format!("gräns-{}", name.replace([',', ' '], "-")), &files);
                 let key = |n: usize| {
@@ -336,7 +337,7 @@ fn ingen_bit_ar_langre_an_gransen() {
     });
 }
 
-/// Ljudet går vidare i sju sekunder när bilden är slut.
+/// The sound continues for seven seconds when the video has ended.
 #[test]
 fn gransen_galler_ocksa_nar_bara_ljudet_ar_kvar() {
     let data = ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=5", "-f", "lavfi", "-i", "anoisesrc=duration=12:r=48000:seed=1:a=0.3",
@@ -350,7 +351,7 @@ fn gransen_galler_ocksa_nar_bara_ljudet_ar_kvar() {
     let film = Temp::with("långt-ljud.mkv", &data);
     let right = lines(&film.0);
     let hash = |all: &[super::Line], n: usize| -> Vec<String> { all[n].pieces.iter().map(|p| p.hash.clone()).collect() };
-    // Det första paketet i AAC är bara uppstarten, och ligger före noll.
+    // The first packet in AAC is only the priming, and is before zero.
     let (right, ours) = (hash(&right, 1), hash(&list, 1));
     assert!(right.ends_with(&ours) && right.len() - ours.len() <= 1, "{} {}", right.len(), ours.len());
     assert_eq!(pictures(&film.0), pictures(&format!("{}/main.m3u8", folder.0)));

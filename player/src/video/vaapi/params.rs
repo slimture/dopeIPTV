@@ -1,5 +1,5 @@
-//! Det som en VA-API-drivrutin får om en bild, och hur det fylls i ur våra huvuden.
-//! Namnen är libvas (MIT). Måtten är kontrollerade mot dess huvudfiler med en C-kompilator.
+//! What a VA-API driver is given about a picture, and how it is filled in from our headers.
+//! The names are those of libvas (MIT). The sizes are checked against its header files with a C compiler.
 #![allow(non_snake_case)]
 use crate::video::card::Fault;
 use crate::video::card::numbers::{Plain, flags, pack};
@@ -13,17 +13,17 @@ macro_rules! plain {
         #[repr(C)]
         #[derive(Clone, Copy)]
         pub struct $name { $(pub $field: $type,)* }
-        // Fälten fyller hela strukturen: all luft är utskriven som `pad`.
+        // The fields fill the whole struct: all padding is written out as `pad`.
         const _: () = assert!(size_of::<$name>() == $size && 0 $(+ size_of::<$type>())* == $size);
-        // SAFETY: ingen luft, och bara tal eller andra sådana här strukturer.
+        // SAFETY: no padding, and only numbers or other structs of this kind.
         unsafe impl Plain for $name {}
     )*};
 }
 
-/// Ingen yta.
+/// No surface.
 pub const NONE: u32 = u32::MAX;
 
-/// Flaggor i `VAPictureH264`.
+/// Flags in `VAPictureH264`.
 pub mod h264_flags {
     pub const INVALID: u32 = 1;
     pub const TOP_FIELD: u32 = 2;
@@ -32,7 +32,7 @@ pub mod h264_flags {
     pub const LONG_TERM: u32 = 16;
 }
 
-/// Flaggor i `VAPictureHEVC`.
+/// Flags in `VAPictureHEVC`.
 pub mod hevc_flags {
     pub const INVALID: u32 = 1;
     pub const LONG_TERM: u32 = 8;
@@ -72,7 +72,7 @@ plain! {
         pad1: u16,
         va_reserved: [u32; 8],
     }
-    /// Raderna i ordning, inte i sicksack.
+    /// The rows in order, not in zigzag.
     VAIQMatrixBufferH264: 240 {
         ScalingList4x4: [[u8; 16]; 6],
         ScalingList8x8: [[u8; 64]; 2],
@@ -100,7 +100,7 @@ plain! {
         pad1: u16,
         va_reserved: [u32; 4],
     }
-    /// Vikterna för en av listorna.
+    /// The weights for one of the lists.
     Weights: 388 {
         luma_weight_flag: u8,
         pad0: u8,
@@ -184,7 +184,7 @@ plain! {
         pad2: u16,
         va_reserved: [u32; 2],
     }
-    /// Vikterna för en av listorna, så som de står i strömmen.
+    /// The weights for one of the lists, as they are written in the stream.
     Deltas: 90 {
         delta_luma_weight: [i8; 15],
         luma_offset: [i8; 15],
@@ -258,7 +258,7 @@ plain! {
         current_display_picture: u32,
         anchor_frames_num: u8,
         pad0: [u8; 7],
-        // En pekare, som bara används för bilder i jättemånga rutor.
+        // A pointer, used only for pictures in very many tiles.
         anchor_frames_list: u64,
         frame_width_minus1: u16,
         frame_height_minus1: u16,
@@ -270,7 +270,7 @@ plain! {
         order_hint: u8,
         pad1: [u8; 3],
         seg_info: VASegmentationStructAV1,
-        // Bara nollor: bilder med filmkorn avkodas i programvaran.
+        // Only zeros: pictures with film grain are decoded in software.
         film_grain_info: [u32; 44],
         tile_cols: u8,
         tile_rows: u8,
@@ -307,7 +307,7 @@ plain! {
         va_reserved: [u32; 8],
         pad5: u32,
     }
-    /// En ruta (tile).
+    /// A tile.
     VASliceParameterBufferAV1: 40 {
         slice_data_size: u32,
         slice_data_offset: u32,
@@ -347,10 +347,10 @@ const _: () = {
 };
 
 fn missing() -> Fault {
-    Fault::Gone("en referens finns inte på kortet".into())
+    Fault::Gone("a reference is not on the GPU".into())
 }
 
-/// Skivorna eller rutorna tätt efter varandra, utan startkoder.
+/// The slices or tiles packed one after another, without start codes.
 #[derive(Default)]
 struct Stream {
     control: Vec<u8>,
@@ -358,7 +358,7 @@ struct Stream {
 }
 
 impl Stream {
-    /// `make` får var datan börjar och hur lång den är.
+    /// `make` is given where the data begins and how long it is.
     fn add<T: Plain>(&mut self, data: &[u8], make: impl FnOnce(u32, u32) -> Res<T>) -> Res<()> {
         self.control.extend(make(self.data.len() as u32, data.len() as u32)?.bytes());
         self.data.extend(data);
@@ -370,12 +370,12 @@ impl Stream {
     }
 }
 
-/// VA-API, så som `card/surfaces.rs` fyller i det.
+/// VA-API, the way `card/surfaces.rs` fills it in.
 pub struct Va;
 
 impl Words for Va {
     const NAME: &str = "VA-API";
-    /// Bilderna hämtas ur ytorna, så var och en som är på väg håller en.
+    /// The pictures are fetched from the surfaces, so each one on its way holds one.
     const SPARE: u32 = STAGES as u32;
     const HOLDS: bool = true;
 
@@ -390,7 +390,7 @@ impl Words for Va {
         };
         let field = picture.structure != Structure::Frame;
         if refs.len() > 16 {
-            return Err("för många referenser".into());
+            return Err("too many references".into());
         }
         let mut frames = [EMPTY; 16];
         for (out, r) in frames.iter_mut().zip(refs) {
@@ -431,7 +431,7 @@ impl Words for Va {
                 (sps.frame_mbs_only.into(), 1),
                 (sps.mb_adaptive_frame_field.into(), 1),
                 (sps.direct_8x8_inference.into(), 1),
-                // MinLumaBiPredSize8x8, som följer av nivån (A.3.3.2).
+                // MinLumaBiPredSize8x8, which follows from the level (A.3.3.2).
                 ((sps.level_idc >= 31).into(), 1),
                 (u32::from(sps.log2_max_frame_num.saturating_sub(4)), 4),
                 (sps.pic_order_cnt_type.into(), 2),
@@ -485,7 +485,8 @@ impl Words for Va {
                 out.luma_weight_flag = table.iter().any(|w| w.luma.is_some()).into();
                 out.chroma_weight_flag = table.iter().any(|w| w.chroma.is_some()).into();
                 for (n, w) in table.iter().take(32).enumerate() {
-                    // Utan egna vikter gäller ett, i strömmens skala. 128 ryms inte i åtta bitar.
+                    // Without its own weights, one applies, in the stream's scale. 128 does not fit in
+                    // eight bits.
                     let (weight, offset) = w.luma.map_or((1 << all.luma_log2_weight_denom, 0), |(w, o)| (w.into(), o.into()));
                     (out.luma_weight[n], out.luma_offset[n]) = (weight, offset);
                     let chroma = w.chroma.map_or([(1 << all.chroma_log2_weight_denom, 0); 2], |c| c.map(|(w, o)| (w.into(), o.into())));
@@ -493,7 +494,7 @@ impl Words for Va {
                 }
                 out
             };
-            let place = |value: u32| u16::try_from(value).map_err(|_| Fault::from("skivans huvud är för långt"));
+            let place = |value: u32| u16::try_from(value).map_err(|_| Fault::from("the slice's header is too long"));
             stream.add(&picture.data[slice.nal.clone()], |start, size| {
                 Ok(VASliceParameterBufferH264 {
                     slice_data_size: size,
@@ -522,17 +523,17 @@ impl Words for Va {
     fn hevc(picture: &hevc::Picture, _number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
         const EMPTY: VAPictureHEVC = VAPictureHEVC { picture_id: NONE, pic_order_cnt: 0, flags: hevc_flags::INVALID, va_reserved: [0; 4] };
         let (sps, pps) = (&picture.sps, &picture.pps);
-        let first = &picture.slices.first().ok_or("en bild utan skivor")?.header;
+        let first = &picture.slices.first().ok_or("a picture without slices")?.header;
         let pcm = sps.pcm.as_ref();
         let (columns, rows) = (&pps.tiles.columns, &pps.tiles.rows);
-        // Platsen i listan för varje referens som finns på kortet.
+        // The place in the list for each reference that is on the GPU.
         let mut places = vec![None; picture.refs.len()];
         let mut frames = [EMPTY; 15];
         let mut count = 0;
         for (n, r) in picture.refs.iter().enumerate() {
             let Some(id) = r.id.and_then(&surface) else { continue };
             let within = |set: &[u8], flag: u32| if set.iter().any(|&at| usize::from(at) == n) { flag } else { 0 };
-            *frames.get_mut(count).ok_or("för många referenser")? = VAPictureHEVC {
+            *frames.get_mut(count).ok_or("too many references")? = VAPictureHEVC {
                 picture_id: id,
                 pic_order_cnt: r.poc,
                 flags: within(&picture.st_curr_before, hevc_flags::CURR_BEFORE)
@@ -549,9 +550,9 @@ impl Words for Va {
             return Err(missing());
         }
         if columns.len() > 21 || rows.len() > 23 {
-            return Err("för många rutor (tiles)".into());
+            return Err("too many tiles".into());
         }
-        // Den sista är det som blir över.
+        // The last one is what is left over.
         let size = |bounds: &[u32], n: usize| if pps.tiles_enabled && n + 2 < bounds.len() { (bounds[n + 1] - bounds[n] - 1) as u16 } else { 0 };
         let mut info = VAPictureParameterBufferHEVC {
             CurrPic: VAPictureHEVC { picture_id: surface(picture.id).ok_or_else(missing)?, pic_order_cnt: picture.poc, flags: 0, va_reserved: [0; 4] },
@@ -577,7 +578,7 @@ impl Words for Va {
                 (pps.loop_filter_across_slices_enabled.into(), 1),
                 ((pps.tiles_enabled && pps.tiles.loop_filter_across).into(), 1),
                 (pcm.is_some_and(|p| p.loop_filter_disabled).into(), 1),
-                // NoPicReorderingFlag och NoBiPredFlag är bara tips.
+                // NoPicReorderingFlag and NoBiPredFlag are only hints.
             ]),
             sps_max_dec_pic_buffering_minus1: sps.ordering.last().map_or(15, |o| o.0.saturating_sub(1)),
             bit_depth_luma_minus8: sps.bit_depth_luma - 8,
@@ -613,7 +614,7 @@ impl Words for Va {
                 pps.slice_segment_header_extension_present,
                 picture.irap,
                 picture.idr,
-                // IntraPicFlag: det som säkert bara har egna block.
+                // IntraPicFlag: what certainly has only intra blocks.
                 picture.irap,
             ]),
             log2_max_pic_order_cnt_lsb_minus4: sps.log2_max_poc_lsb - 4,
@@ -649,7 +650,7 @@ impl Words for Va {
             let mut lists = [[0xff; 15]; 2];
             for (out, list) in lists.iter_mut().zip(&slice.ref_lists) {
                 if list.len() > out.len() {
-                    return Err("för långa referenslistor".into());
+                    return Err("too long reference lists".into());
                 }
                 for (out, &at) in out.iter_mut().zip(list) {
                     *out = places[usize::from(at)].ok_or_else(missing)?;
@@ -677,7 +678,7 @@ impl Words for Va {
                 Ok(VASliceParameterBufferHEVC {
                     slice_data_size: size,
                     slice_data_offset: start,
-                    // NAL-huvudet är två byte.
+                    // The NAL header is two bytes.
                     slice_data_byte_offset: 2 + h.header_bits / 8,
                     slice_segment_address: h.slice_segment_address,
                     RefPicList: lists,
@@ -707,7 +708,7 @@ impl Words for Va {
                     weights: [deltas(0), deltas(1)],
                     five_minus_max_num_merge_cand: if kind == 2 { 0 } else { 5 - h.max_num_merge_cand },
                     slice_data_num_emu_prevn_bytes: h.header_escapes as u16,
-                    // Ingångarna (entry points) hör till en egen buffert, som vi inte skickar.
+                    // The entry points belong in a separate buffer, which we do not send.
                     ..Plain::zero()
                 })
             })?;
@@ -756,7 +757,7 @@ impl Words for Va {
             sharpness_level: h.loop_filter.sharpness,
             log2_tile_rows: h.tiles.1,
             log2_tile_columns: h.tiles.0,
-            frame_header_length_in_bytes: u8::try_from(h.compressed).map_err(|_| Fault::from("bildens huvud är för långt"))?,
+            frame_header_length_in_bytes: u8::try_from(h.compressed).map_err(|_| Fault::from("the picture's header is too long"))?,
             first_partition_size: (h.payload - h.compressed) as u16,
             mb_segment_tree_probs: if s.enabled { s.tree } else { [255; 7] },
             segment_pred_probs: if s.enabled { s.predicted } else { [255; 3] },
@@ -764,7 +765,7 @@ impl Words for Va {
             bit_depth: h.format.depth,
             ..Plain::zero()
         };
-        // Kortet får kanternas styrka och stegen färdigräknade för varje del.
+        // The GPU gets the strengths and steps of the edges precomputed for each segment.
         let derived = Derived::new(h);
         let mut parts = [VASegmentParameterVP9::zero(); 8];
         for (n, out) in parts.iter_mut().enumerate().take(if s.enabled { 8 } else { 1 }) {
@@ -792,11 +793,11 @@ impl Words for Va {
     fn av1(picture: &av1::Coded, _number: u32, surface: impl Fn(u32) -> Option<u32>) -> Res<Buffers> {
         let (h, seq) = (&picture.header, &picture.header.seq);
         if h.film_grain_params.apply_grain {
-            // Kortet lägger kornet i en egen bild bredvid den som andra bygger på.
-            return Err("AV1 med filmkorn".into());
+            // The GPU puts the grain in a separate picture beside the one others refer to.
+            return Err("AV1 with film grain".into());
         }
         if h.use_superres {
-            return Err("AV1 med ändrad bredd (superres)".into());
+            return Err("AV1 with changed width (superres)".into());
         }
         let map: [u32; 8] = std::array::from_fn(|n| picture.held[n].as_ref().and_then(|held| surface(held.id)).unwrap_or(NONE));
         if !h.frame_is_intra && h.ref_frame_idx.iter().any(|&slot| map[slot] == NONE) {
@@ -809,7 +810,7 @@ impl Words for Va {
             out
         };
         let level = |n: usize| h.loop_filter_level[n] as u8;
-        // Styrkan 4 skrivs som 3 i strömmen, och så ska den stå här.
+        // The strength 4 is written as 3 in the stream, and that is how it must be here.
         let strengths = |first: [i32; 8], second: [i32; 8]| std::array::from_fn(|n| pack(&[(second[n].min(3) as u32, 2), (first[n] as u32, 4)]) as u8);
         let current = surface(picture.id).ok_or_else(missing)?;
         let info = VADecPictureParameterBufferAV1 {
@@ -921,7 +922,7 @@ impl Words for Va {
         };
         let mut stream = Stream::default();
         for (n, &(at, count)) in picture.tiles.iter().enumerate() {
-            let tile = picture.data.get(at as usize..).and_then(|d| d.get(..count as usize)).ok_or("en ruta utanför bilden")?;
+            let tile = picture.data.get(at as usize..).and_then(|d| d.get(..count as usize)).ok_or("a tile outside the picture")?;
             stream.add(tile, |start, size| {
                 Ok(VASliceParameterBufferAV1 {
                     slice_data_size: size,

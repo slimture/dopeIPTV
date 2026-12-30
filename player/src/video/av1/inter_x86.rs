@@ -1,14 +1,14 @@
-//! Kärnorna i förutsägelsen mellan bilder för x86-64 med AVX2. De ger samma
-//! tal som den enkla koden i `inter`, som är förlagan. Varje läsning och
-//! skrivning går genom en skiva av rätt längd, så inget hamnar utanför.
+//! The inter prediction kernels for x86-64 with AVX2. They give the same
+//! numbers as the plain code in `inter`, which is the model. Every read and
+//! write goes through a slice of the right length, so nothing lands outside.
 //!
-//! Här vägs färdiga förutsägelser ihop, med och utan mask, och skrivs i bilden; filtren ligger i
-//! `motion_x86.rs`. Varje kärna ger hur många kolumner den gjorde; resten,
-//! när bredden inte går jämnt upp, gör den enkla koden.
+//! Here finished predictions are weighted together, with and without a mask, and written to the
+//! picture; the filters are in `motion_x86.rs`. Every kernel returns how many columns it did; the
+//! rest, when the width does not divide evenly, is done by the plain code.
 use super::super::plane::{Pixel, PlaneMut, PlaneRef, same, same_mut};
 use std::arch::x86_64::*;
 
-/// Tal om 16 bitar som får läsas och skrivas rakt av.
+/// 16-bit numbers that may be read and written directly.
 trait Word: Copy {}
 impl Word for u16 {}
 impl Word for i16 {}
@@ -31,7 +31,7 @@ fn load_b8(from: &[u8]) -> __m128i {
 #[inline]
 fn load_b16(from: &[u8]) -> __m128i {
     let from = &from[..16];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { _mm_loadu_si128(from.as_ptr().cast()) }
 }
 
@@ -39,7 +39,7 @@ fn load_b16(from: &[u8]) -> __m128i {
 #[inline]
 fn load_b32(from: &[u8]) -> __m256i {
     let from = &from[..32];
-    // SAFETY: skivan är 32 byte.
+    // SAFETY: the slice is 32 bytes.
     unsafe { _mm256_loadu_si256(from.as_ptr().cast()) }
 }
 
@@ -47,7 +47,7 @@ fn load_b32(from: &[u8]) -> __m256i {
 #[inline]
 fn load_w4<T: Word>(from: &[T]) -> __m128i {
     let from = &from[..4];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { _mm_loadl_epi64(from.as_ptr().cast()) }
 }
 
@@ -55,7 +55,7 @@ fn load_w4<T: Word>(from: &[T]) -> __m128i {
 #[inline]
 fn load_w8<T: Word>(from: &[T]) -> __m128i {
     let from = &from[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { _mm_loadu_si128(from.as_ptr().cast()) }
 }
 
@@ -63,7 +63,7 @@ fn load_w8<T: Word>(from: &[T]) -> __m128i {
 #[inline]
 fn load_w16<T: Word>(from: &[T]) -> __m256i {
     let from = &from[..16];
-    // SAFETY: skivan är 32 byte.
+    // SAFETY: the slice is 32 bytes.
     unsafe { _mm256_loadu_si256(from.as_ptr().cast()) }
 }
 
@@ -83,7 +83,7 @@ fn store_b8(to: &mut [u8], value: __m128i) {
 #[inline]
 fn store_b16(to: &mut [u8], value: __m128i) {
     let to = &mut to[..16];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { _mm_storeu_si128(to.as_mut_ptr().cast(), value) }
 }
 
@@ -91,7 +91,7 @@ fn store_b16(to: &mut [u8], value: __m128i) {
 #[inline]
 fn store_b32(to: &mut [u8], value: __m256i) {
     let to = &mut to[..32];
-    // SAFETY: skivan är 32 byte.
+    // SAFETY: the slice is 32 bytes.
     unsafe { _mm256_storeu_si256(to.as_mut_ptr().cast(), value) }
 }
 
@@ -99,7 +99,7 @@ fn store_b32(to: &mut [u8], value: __m256i) {
 #[inline]
 fn store_w4<T: Word>(to: &mut [T], value: __m128i) {
     let to = &mut to[..4];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { _mm_storel_epi64(to.as_mut_ptr().cast(), value) }
 }
 
@@ -107,7 +107,7 @@ fn store_w4<T: Word>(to: &mut [T], value: __m128i) {
 #[inline]
 fn store_w8<T: Word>(to: &mut [T], value: __m128i) {
     let to = &mut to[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { _mm_storeu_si128(to.as_mut_ptr().cast(), value) }
 }
 
@@ -115,18 +115,18 @@ fn store_w8<T: Word>(to: &mut [T], value: __m128i) {
 #[inline]
 fn store_w16<T: Word>(to: &mut [T], value: __m256i) {
     let to = &mut to[..16];
-    // SAFETY: skivan är 32 byte.
+    // SAFETY: the slice is 32 bytes.
     unsafe { _mm256_storeu_si256(to.as_mut_ptr().cast(), value) }
 }
 
-/// Sexton tal om 16 bitar till byte, mättade till 0..255, i ordning.
+/// Sixteen 16-bit numbers to bytes, saturated to 0..255, in order.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn pack_bytes(value: __m256i) -> __m128i {
     _mm_packus_epi16(_mm256_castsi256_si128(value), _mm256_extracti128_si256::<1>(value))
 }
 
-/// `put_clip` i `inter`.
+/// `put_clip` in `inter`.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn put_clip<P: Pixel>(pred: &[i16], w: usize, h: usize, shift: u32, dst: &mut PlaneMut<'_, P>, x: usize, y: usize, max: i32) -> usize {
@@ -192,9 +192,9 @@ pub(super) fn put_clip<P: Pixel>(pred: &[i16], w: usize, h: usize, shift: u32, d
     done
 }
 
-/// `put_weighted` i `inter`. Medelvärdet av åtta bitar räknas i 16 bitar:
-/// där ryms summan av två förutsägelser (provet
-/// `forutsagelsen_ryms_i_16_bitar`). Allt annat gångras med pmaddwd.
+/// `put_weighted` in `inter`. The average for eight bits is computed in 16 bits:
+/// the sum of two predictions fits there (the test
+/// `forutsagelsen_ryms_i_16_bitar`). Everything else is multiplied with pmaddwd.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn put_weighted<P: Pixel>(
@@ -222,7 +222,7 @@ pub(super) fn put_weighted<P: Pixel>(
     let add = _mm256_set1_epi32(add);
     let pair = _mm256_set1_epi32((weights.1 << 16) | (weights.0 & 0xffff));
     let (add16_half, add_half, pair_half) = (_mm256_castsi256_si128(add16), _mm256_castsi256_si128(add), _mm256_castsi256_si128(pair));
-    // Sexton tal ur var förutsägelse till sexton tal om 16 bitar, mättade.
+    // Sixteen numbers from each prediction to sixteen 16-bit numbers, saturated.
     let mean = |a: __m256i, b: __m256i| _mm256_sra_epi16(_mm256_add_epi16(_mm256_add_epi16(a, b), add16), count);
     let mean_half = |a: __m128i, b: __m128i| _mm_sra_epi16(_mm_add_epi16(_mm_add_epi16(a, b), add16_half), count);
     let weigh = |pairs: __m256i| _mm256_sra_epi32(_mm256_add_epi32(_mm256_madd_epi16(pairs, pair), add), count);
@@ -306,7 +306,7 @@ pub(super) fn put_weighted<P: Pixel>(
     done
 }
 
-/// `put_average_pixels` i `inter`: pavgb och pavgw är precis
+/// `put_average_pixels` in `inter`: pavgb and pavgw are exactly
 /// ( a + b + 1 ) >> 1.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
@@ -382,7 +382,7 @@ pub(super) fn put_average_pixels<P: Pixel>(
     done
 }
 
-/// De `N` första talen (16, 8 eller 4) i nedre delen av ett register.
+/// The first `N` numbers (16, 8 or 4) in the lower part of a register.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn words<const N: usize, T: Word>(from: &[T]) -> __m256i {
@@ -393,7 +393,7 @@ fn words<const N: usize, T: Word>(from: &[T]) -> __m256i {
     }
 }
 
-/// Som `words` för byte, som blir tal om 16 bitar.
+/// Like `words` for bytes, which become 16-bit numbers.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn wide<const N: usize>(from: &[u8]) -> __m256i {
@@ -404,7 +404,7 @@ fn wide<const N: usize>(from: &[u8]) -> __m256i {
     })
 }
 
-/// De `N` första punkterna i `row` som tal om 16 bitar.
+/// The first `N` pixels in `row` as 16-bit numbers.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn points<const N: usize, P: Pixel>(row: &[P]) -> __m256i {
@@ -415,7 +415,7 @@ fn points<const N: usize, P: Pixel>(row: &[P]) -> __m256i {
     }
 }
 
-/// Skriver de `N` första talen, som ligger inom bitdjupet, som punkter.
+/// Writes the first `N` numbers, which are within the bit depth, as pixels.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn put<const N: usize, P: Pixel>(row: &mut [P], value: __m256i) {
@@ -435,8 +435,8 @@ fn put<const N: usize, P: Pixel>(row: &mut [P], value: __m256i) {
     }
 }
 
-/// Kör `$step::<N>(c)` över `$w` kolumner, sexton, åtta och fyra i taget.
-/// Ger hur många kolumner det blev.
+/// Runs `$step::<N>(c)` over `$w` columns, sixteen, eight and four at a time.
+/// Gives how many columns that was.
 macro_rules! across {
     ($w:expr, $step:ident) => {{
         let mut c = 0;
@@ -456,7 +456,7 @@ macro_rules! across {
     }};
 }
 
-/// `blend_two` i `inter`.
+/// `blend_two` in `inter`.
 #[target_feature(enable = "avx2")]
 pub(super) fn blend_two<P: Pixel>(line0: &[i16], line1: &[i16], mask: &[u8], shift: u32, bias: i32, max: i32, row: &mut [P]) -> usize {
     if P::BYTES > 2 || !(0..=if P::BYTES == 1 { 255 } else { 32767 }).contains(&max) || !(1..=16).contains(&shift) {
@@ -479,14 +479,14 @@ pub(super) fn blend_two<P: Pixel>(line0: &[i16], line1: &[i16], mask: &[u8], shi
     across!(row.len(), step)
 }
 
-/// `blend_over` i `inter`.
+/// `blend_over` in `inter`.
 #[target_feature(enable = "avx2")]
 pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i32, max: i32, row: &mut [P]) -> usize {
     let half = bias + ((1 << post.min(15)) >> 1);
     if P::BYTES > 2 || !(0..=if P::BYTES == 1 { 255 } else { 32767 }).contains(&max) || post > 14 || !(0..1 << 15).contains(&half) {
         return 0;
     }
-    // Talet plus bias och halva, i 32 bitar: där ryms summan alltid.
+    // The number plus bias and half, in 32 bits: the sum always fits there.
     let (ones, unit) = (_mm256_set1_epi16(1), _mm256_set1_epi32(half << 16 | 1));
     let count = _mm_cvtsi32_si128(post as i32);
     let (all, top) = (_mm256_set1_epi16(64), _mm256_set1_epi16(max as i16));
@@ -501,7 +501,7 @@ pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i
             let new = _mm256_min_epi16(_mm256_max_epi16(new, _mm256_setzero_si256()), top);
             let (old, rest) = (points::<$n, P>(&row[$c..]), _mm256_sub_epi16(all, m));
             let value = if P::BYTES == 1 {
-                // I åtta bitar ryms summan i 16.
+                // With eight bits the sum fits in 16.
                 let sum = _mm256_add_epi16(_mm256_mullo_epi16(old, m), _mm256_mullo_epi16(new, rest));
                 _mm256_srai_epi16::<6>(_mm256_add_epi16(sum, _mm256_set1_epi16(32)))
             } else {
@@ -516,8 +516,8 @@ pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i
     across!(row.len(), step)
 }
 
-/// `difference_mask` i `inter`: 7.11.3.12 för så många punkter som går jämnt
-/// upp.
+/// `difference_mask` in `inter`: 7.11.3.12 for as many pixels as divide
+/// evenly.
 #[target_feature(enable = "avx2")]
 pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], round: u32, mask_type: bool) -> usize {
     if !(1..=15).contains(&round) {
@@ -528,7 +528,7 @@ pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], rou
     macro_rules! step {
         ($n:literal, $c:ident) => {
             let (a, b) = (words::<$n, i16>(&pred0[$c..]), words::<$n, i16>(&pred1[$c..]));
-            // Skillnaden kan vara större än 32767, men ryms utan tecken.
+            // The difference can be larger than 32767, but fits unsigned.
             let diff = _mm256_sub_epi16(_mm256_max_epi16(a, b), _mm256_min_epi16(a, b));
             let diff = _mm256_avg_epu16(_mm256_srl_epi16(diff, count), zero);
             let value = _mm256_min_epi16(_mm256_add_epi16(base, _mm256_srli_epi16::<4>(diff)), all);
@@ -538,7 +538,7 @@ pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], rou
     across!(mask.len(), step)
 }
 
-/// Medelvärdet av fyra maskvärden, två ur vardera raden: `halve_mask` i
+/// The average of four mask values, two from each row: `halve_mask` in
 /// `inter`.
 #[target_feature(enable = "avx2")]
 pub(super) fn halve_mask(upper: &[u8], lower: &[u8], out: &mut [u8]) -> usize {

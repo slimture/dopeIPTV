@@ -1,11 +1,11 @@
-//! Ett block: från koefficienter till skillnader (bilaga A).
+//! A block: from coefficients to residuals (annex A).
 
-/// Koefficienterna, kolumn för kolumn: `[kolumn][rad]`.
+/// The coefficients, column by column: `[column][row]`.
 pub type Block = [[i32; 8]; 8];
-/// Skillnaderna, rad för rad.
+/// The residuals, row by row.
 pub type Residue = [[i32; 8]; 8];
 
-/// Åtta tal i taget, i `N` spår bredvid varandra.
+/// Eight numbers at a time, in `N` lanes side by side.
 #[inline(always)]
 fn eight(v: &mut [[i32; 8]; 8], from: usize, lanes: usize, add: i32, shift: u32, last: i32) {
     for n in from..from + lanes {
@@ -44,11 +44,11 @@ fn turn(v: &Block) -> Residue {
     std::array::from_fn(|y| std::array::from_fn(|x| v[x][y]))
 }
 
-/// Alla koefficienter är noll utom den första.
+/// All coefficients are zero except the first.
 pub fn flat(dc: i32) -> i32 {
-    // Samma räkning som i `whole`, där den sista halvan avrundas lite uppåt.
-    // Tillägget ändrar aldrig något när bara den första finns: 12 går inte
-    // jämnt upp så att 127 rester nås.
+    // The same computation as in `whole`, where the last half is rounded slightly upward.
+    // The addition never changes anything when only the first exists: 12 does not
+    // divide evenly so that a remainder of 127 is reached.
     (12 * ((12 * dc + 4) >> 3) + 64) >> 7
 }
 
@@ -59,7 +59,7 @@ pub fn whole(mut v: Block) -> Residue {
     out
 }
 
-/// Ett delat block. Koefficienterna för varje del ligger där delen ligger.
+/// A split block. The coefficients for each part are where the part is.
 pub fn split(mut v: Block, kind: u32) -> Residue {
     if kind == 1 {
         eight(&mut v, 0, 8, 4, 3, 0);

@@ -1,9 +1,9 @@
-//! Widevine på Android: systemet har nycklarna, och låser upp och avkodar det låsta åt oss.
-//! Vi sköter resten: hämtar licensen (`net::license`), läser filen, håller tiden och väljer
-//! vilken bild som ska visas när.
+//! Widevine on Android: the system has the keys, and decrypts and decodes the protected parts for us.
+//! We do the rest: fetch the license (`net::license`), read the file, keep the time and choose
+//! which picture to show when.
 //!
-//! Allt går genom NDK:n, så appen behöver ingen egen Java för det. Skrivet efter AOSP:s
-//! huvudfiler och källa, se `ndk`.
+//! Everything goes through the NDK, so the app needs no Java of its own for it. Written after the
+//! header files and source of AOSP, see `ndk`.
 pub mod drm;
 pub mod form;
 pub mod line;
@@ -16,28 +16,28 @@ pub use ndk::Ndk;
 pub use stage::Stage;
 use std::sync::Arc;
 
-/// Hur systemets bibliotek nås. Saknas det finns inget Widevine.
+/// How the system's library is reached. If it is missing there is no Widevine.
 pub type Maker = Arc<dyn Fn() -> Result<Arc<Ndk>, String> + Send + Sync>;
 
-/// Hur ett paket är låst, när det är systemet som ska låsa upp det.
+/// How a packet is encrypted, when it is the system that is to decrypt it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seal {
-    /// Där sessionen med nyckeln finns, eller kommer.
+    /// Where the session with the key is, or will be.
     pub vault: Vault,
     pub id: Id,
     pub iv: Id,
-    /// AES i en kedja, annars med räknare.
+    /// AES in a chain, otherwise with a counter.
     pub chained: bool,
-    /// Så många block låsta och öppna, om vartannat. Noll är allt.
+    /// This many blocks encrypted and clear, alternately. Zero is everything.
     pub pattern: (u32, u32),
-    /// Öppna och låsta byte om vartannat. Tillsammans hela paketet.
+    /// Clear and encrypted bytes alternately. Together the whole packet.
     pub parts: Vec<(u32, u32)>,
 }
 
-/// Namnen på nycklarna i Widevines egen del av `pssh`, som är protobuf: fält 2, ett per nyckel.
+/// The names of the keys in Widevine's own part of `pssh`, which is protobuf: field 2, one per key.
 pub(crate) fn ids(pssh: &[u8]) -> Vec<Id> {
     const MOST: usize = 1000;
-    // Storlek, namn, version och system. Version 1 har sina namn före, och dem har vi redan.
+    // Size, name, version and system. Version 1 has its names before, and those we already have.
     let version = pssh.get(8).copied();
     let Some(mut data) = pssh.get(32..).filter(|_| version == Some(0)) else { return Vec::new() };
     let mut out = Vec::new();

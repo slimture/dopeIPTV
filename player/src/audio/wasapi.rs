@@ -1,6 +1,6 @@
-//! Ljud ut i Windows genom WASAPI, delat med andra program. Windows räknar om
-//! till kortets egen takt. Ljud som ska fram orört får kortet för sig självt; den
-//! vägen är skriven efter Microsofts beskrivning men inte provad på ett riktigt kort.
+//! Audio out in Windows through WASAPI, shared with other programs. Windows converts to the device's
+//! own rate. Audio that is to arrive untouched gets the device to itself; that path is written from
+//! Microsoft's description but not tested on a real device.
 use super::output::Device;
 use super::passthrough::{Kind, Line};
 use super::{Sink, mp2::Format};
@@ -36,7 +36,7 @@ unsafe extern "system" {
     fn QueryPerformanceFrequency(out: *mut i64) -> c_int;
 }
 
-/// PROPVARIANT, som här bara får vara en text.
+/// PROPVARIANT, which here may only be a text.
 #[repr(C)]
 struct Variant {
     kind: u16,
@@ -51,7 +51,7 @@ struct Key(Guid, u32);
 const NAME: Key = Key(Guid(0xa45c_254e, 0xdf1c, 0x4efd, [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0]), 14);
 const WIDE_TEXT: u16 = 31;
 
-/// KSDATAFORMAT_SUBTYPE_IEC61937 för varje format.
+/// KSDATAFORMAT_SUBTYPE_IEC61937 for each format.
 fn packed_kind(kind: Kind) -> Guid {
     let (number, group) = match kind {
         Kind::Ac3 => (0x92, 0),
@@ -63,7 +63,7 @@ fn packed_kind(kind: Kind) -> Guid {
     Guid(number, group, 0x10, FLOAT.3)
 }
 
-/// WAVEFORMATEXTENSIBLE, och sist det som WAVEFORMATEXTENSIBLE_IEC61937 har mer.
+/// WAVEFORMATEXTENSIBLE, and last what WAVEFORMATEXTENSIBLE_IEC61937 has in addition.
 #[repr(C, packed)]
 struct Wave {
     tag: u16,
@@ -82,17 +82,17 @@ struct Wave {
 }
 
 const ALL_CONTEXTS: u32 = 23;
-/// Windows räknar om, med bra kvalitet, och säger till när det finns plats.
+/// Windows converts, with good quality, and tells us when there is room.
 const FLAGS: u32 = 0x8000_0000 | 0x0800_0000 | 0x0004_0000;
-/// AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED: kortet vill ha en annan längd, och säger vilken.
+/// AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED: the device wants another length, and says which.
 const UNEVEN: i32 = 0x8889_0019_u32 as i32;
 /// AUDCLNT_E_UNSUPPORTED_FORMAT.
 const UNKNOWN: i32 = 0x8889_0008_u32 as i32;
-/// Så mycket ryms i kortet. Den som matar det väljer hur mycket som används.
+/// This much fits in the device. Whoever feeds it chooses how much is used.
 const LATENCY: Duration = Duration::from_millis(500);
-/// Tar kortet inte emot något på så länge är det trasigt.
+/// If the device accepts nothing for this long it is broken.
 const STUCK: Duration = Duration::from_secs(2);
-/// Så länge kan det sista höras efter att kön är tom.
+/// The last part can be heard for this long after the queue is empty.
 const TAIL: Duration = Duration::from_millis(200);
 const LOOK: Duration = Duration::from_secs(1);
 
@@ -102,12 +102,12 @@ fn check(code: i32) -> Result<()> {
     if code >= 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(code).to_string()) }
 }
 
-/// Håller COM i gång i tråden.
+/// Keeps COM running in the thread.
 struct Com(bool);
 
 impl Com {
     fn new() -> Self {
-        // SAFETY: får göras flera gånger. Är det redan i gång på annat sätt går det också bra.
+        // SAFETY: may be done several times. If it is already running in another way that is fine too.
         Self(unsafe { CoInitializeEx(null(), 0) } >= 0)
     }
 }
@@ -115,32 +115,32 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: hör ihop med det lyckade anropet i `new`.
+            // SAFETY: belongs with the successful call in `new`.
             unsafe { CoUninitialize() };
         }
     }
 }
 
-/// Ett objekt i COM.
+/// An object in COM.
 struct Object(NonNull<c_void>);
 
 impl Object {
     fn new(make: impl FnOnce(*mut *mut c_void) -> i32) -> Result<Self> {
         let mut out = null_mut();
         check(make(&mut out))?;
-        NonNull::new(out).map(Self).ok_or_else(|| "tomt svar".into())
+        NonNull::new(out).map(Self).ok_or_else(|| "empty answer".into())
     }
 
     fn raw(&self) -> *mut c_void {
         self.0.as_ptr()
     }
 
-    /// Funktion nummer `index` i objektets tabell.
+    /// Function number `index` in the object's table.
     ///
     /// # Safety
-    /// `F` ska vara funktionens rätta typ.
+    /// `F` must be the function's correct type.
     unsafe fn method<F: Copy>(&self, index: usize) -> F {
-        // SAFETY: ett objekt börjar med en pekare till sin tabell.
+        // SAFETY: an object starts with a pointer to its table.
         unsafe {
             let table = *self.raw().cast::<*const *const c_void>();
             std::mem::transmute_copy(&*table.add(index))
@@ -150,33 +150,34 @@ impl Object {
 
 impl Drop for Object {
     fn drop(&mut self) {
-        // SAFETY: nummer 2 är Release i alla objekt. Görs en gång.
+        // SAFETY: number 2 is Release in all objects. Done once.
         unsafe { self.method::<unsafe extern "system" fn(*mut c_void) -> u32>(2)(self.raw()) };
     }
 }
 
-/// Anropar en funktion i ett objekt och ger dess kod.
+/// Calls a function in an object and gives its code.
 macro_rules! call {
     ($object:expr, $index:literal $(, $arg:expr => $kind:ty)*) => {{
         let object = &$object;
-        // SAFETY: nummer och typer är ur Windows huvudfiler, och pekarna gäller under anropet.
+        // SAFETY: numbers and types are from the Windows headers, and the pointers are valid during the
+        // call.
         unsafe { object.method::<unsafe extern "system" fn(*mut c_void $(, $kind)*) -> i32>($index)(object.raw() $(, $arg)*) }
     }};
 }
 
 /// # Safety
-/// `text` slutar med en nolla.
+/// `text` ends with a zero.
 unsafe fn read(text: *const u16) -> String {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         let length = (0..).take_while(|&n| *text.add(n) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
     }
 }
 
-/// Alla utgångar i Windows, `None` utan ljudtjänst.
+/// All outputs in Windows, `None` without an audio service.
 fn enumerator() -> Result<Object> {
-    // SAFETY: pekarna gäller under anropet.
+    // SAFETY: the pointers are valid during the call.
     Object::new(|out| unsafe { CoCreateInstance(&ENUMERATOR_CLASS, null(), ALL_CONTEXTS, &ENUMERATOR, out) })
 }
 
@@ -193,7 +194,7 @@ fn find(list: &Object, device: &str) -> Result<Object> {
 fn id(device: &Object) -> Result<String> {
     let mut text: *mut u16 = null_mut();
     check(call!(device, 5, &mut text => *mut *mut u16))?;
-    // SAFETY: texten är vår, slutar med en nolla och släpps en gång.
+    // SAFETY: the text is ours, ends with a zero and is released once.
     unsafe {
         let id = read(text);
         CoTaskMemFree(text.cast());
@@ -207,11 +208,11 @@ fn client(device: &Object) -> Result<Object> {
     })
 }
 
-/// Så många kanaler som Windows blandar till, alltså det användaren har ställt in.
+/// As many channels as Windows mixes to, that is, what the user has configured.
 fn channels(device: &Object) -> Result<usize> {
     let mut wave: *mut Wave = null_mut();
     check(call!(client(device)?, 8, &mut wave => *mut *mut Wave))?;
-    // SAFETY: beskrivningen är vår och släpps en gång.
+    // SAFETY: the description is ours and is released once.
     unsafe {
         let channels = (*wave).channels;
         CoTaskMemFree(wave.cast());
@@ -223,11 +224,11 @@ fn name(device: &Object) -> Result<String> {
     let store = Object::new(|out| call!(device, 4, 0 => u32, out => *mut *mut c_void))?;
     let mut value = Variant { kind: 0, reserved: [0; 3], text: null_mut(), more: 0 };
     check(call!(store, 5, &NAME => *const Key, &mut value => *mut Variant))?;
-    // SAFETY: är det en text slutar den med en nolla. Släpps en gång.
+    // SAFETY: if it is a text it ends with a zero. Released once.
     unsafe {
         let name = (value.kind == WIDE_TEXT && !value.text.is_null()).then(|| read(value.text));
         PropVariantClear(&mut value);
-        name.ok_or_else(|| "namn saknas".into())
+        name.ok_or_else(|| "a name is missing".into())
     }
 }
 
@@ -236,7 +237,7 @@ pub fn devices() -> Vec<Device> {
     let all = || -> Result<Vec<Device>> {
         let list = enumerator()?;
         let usual = find(&list, "default").and_then(|d| id(&d)).ok();
-        // Bara utgångar som är inkopplade.
+        // Only outputs that are plugged in.
         let found = Object::new(|out| call!(list, 3, 0 => c_int, 1 => u32, out => *mut *mut c_void))?;
         let mut count = 0;
         check(call!(found, 3, &mut count => *mut u32))?;
@@ -257,30 +258,30 @@ pub fn devices() -> Vec<Device> {
 }
 
 struct Output {
-    /// Kortets id, för att märka när Windows vanliga kort är ett annat.
+    /// The id of the device, to notice when the Windows default device is another one.
     id: String,
-    // Släpps i den här ordningen, och COM sist.
+    // Released in this order, and COM last.
     clock: Object,
     render: Object,
     client: Object,
     room: OwnedHandle,
     _com: Com,
     rate: f64,
-    /// Byte för ett prov i alla kanaler.
+    /// Bytes for one sample in all channels.
     align: usize,
-    /// Så mycket ryms i kön.
+    /// This much fits in the queue.
     size: u32,
     started: bool,
-    /// Allt som är skrivet, i ljudprov.
+    /// Everything written, in audio samples.
     written: u64,
     ticks: f64,
-    /// Sekunder som klockan har gått utan att något spelades.
+    /// Seconds that the clock has run without anything playing.
     ahead: f64,
     empty_since: Option<Instant>,
 }
 
 impl Output {
-    /// Med `packed` får kortet det orört, och ingen annan får använda det så länge.
+    /// With `packed` the device gets it untouched, and nobody else may use the device meanwhile.
     fn open(device: &str, format: Format, packed: Option<Kind>) -> Result<Self> {
         let com = Com::new();
         let device = find(&enumerator()?, device)?;
@@ -314,10 +315,10 @@ impl Output {
             code = begin(&client, length);
         }
         if code == UNKNOWN && packed.is_some() {
-            return Err("ljudutgången tar inte det formatet".into());
+            return Err("the audio output does not take that format".into());
         }
         check(code)?;
-        // SAFETY: en ny händelse, som ägs härifrån.
+        // SAFETY: a new event, owned from here on.
         let room = unsafe {
             let handle = CreateEventW(null(), 0, 0, null());
             if handle.is_null() {
@@ -345,7 +346,7 @@ impl Output {
         Ok(padding.min(self.size))
     }
 
-    /// Tar emot så mycket som det finns plats för, minst något. Ger hur mycket i ljudprov.
+    /// Accepts as much as there is room for, at least something. Returns how much in audio samples.
     fn write(&mut self, data: &[u8]) -> Result<usize> {
         let since = Instant::now();
         let room = loop {
@@ -354,16 +355,16 @@ impl Output {
                 break room;
             }
             self.start()?;
-            // SAFETY: händelsen är öppen. Den kommer bara när kortet delas med andra.
+            // SAFETY: the event is open. It only comes when the device is shared with others.
             unsafe { WaitForSingleObject(self.room.as_raw_handle(), 50) };
             if since.elapsed() > STUCK {
-                return Err("ljudkortet står still".into());
+                return Err("the audio device is not moving".into());
             }
         };
         let frames = (room as usize).min(data.len() / self.align);
         let mut to: *mut u8 = null_mut();
         check(call!(self.render, 3, frames as u32 => u32, &mut to => *mut *mut u8))?;
-        // SAFETY: Windows lovar plats för `frames` prov i alla kanaler.
+        // SAFETY: Windows promises room for `frames` samples in all channels.
         unsafe { to.copy_from_nonoverlapping(data.as_ptr(), frames * self.align) };
         check(call!(self.render, 4, frames as u32 => u32, 0 => u32))?;
         self.written += frames as u64;
@@ -378,7 +379,7 @@ impl Output {
         Ok(())
     }
 
-    /// Sekunder i kön och på väg till högtalarna.
+    /// Seconds in the queue and on the way to the speakers.
     fn delay(&mut self) -> f64 {
         let (mut position, mut at) = (0u64, 0u64);
         let Ok(padding) = self.padding() else { return 0.0 };
@@ -388,12 +389,12 @@ impl Output {
         let queued = f64::from(padding) / self.rate;
         let mut left = self.written as f64 / self.rate - position as f64 / self.ticks + self.ahead;
         if left < queued {
-            // Klockan gick vidare medan kön var tom.
+            // The clock went on while the queue was empty.
             self.ahead += queued - left;
             left = queued;
         }
         if padding == 0 {
-            // Klockan når inte alltid ända fram till det sista.
+            // The clock does not always reach all the way to the end.
             if self.empty_since.get_or_insert_with(Instant::now).elapsed() > TAIL {
                 return 0.0;
             }
@@ -405,10 +406,10 @@ impl Output {
     }
 }
 
-/// Sekunder sedan `at`, som är i 100 ns.
+/// Seconds since `at`, which is in 100 ns.
 fn since(at: u64) -> f64 {
     let (mut now, mut per_second) = (0, 0);
-    // SAFETY: skriver till giltiga pekare och kan inte misslyckas.
+    // SAFETY: writes to valid pointers and cannot fail.
     unsafe {
         QueryPerformanceCounter(&mut now);
         QueryPerformanceFrequency(&mut per_second);
@@ -416,24 +417,23 @@ fn since(at: u64) -> f64 {
     (now as f64 / per_second.max(1) as f64 - at as f64 / 1e7).clamp(0.0, 0.05)
 }
 
-/// Ljudkortet som spelaren använder det: öppnas när formatet är känt.
-/// Används bara i en tråd.
+/// The audio device as the player uses it: opened when the format is known. Only used in one thread.
 pub struct Card {
     device: String,
     output: Option<Output>,
     format: Option<Format>,
     paused: bool,
-    /// När vi senast såg efter om det vanliga kortet är ett annat.
+    /// When we last checked whether the default device is another one.
     looked: Instant,
 }
 
 impl Card {
-    /// `device` är ett id från Windows, eller `default`.
+    /// `device` is an id from Windows, or `default`.
     pub fn new(device: &str) -> Self {
         Self { device: device.into(), output: None, format: None, paused: false, looked: Instant::now() }
     }
 
-    /// Har användaren bytt Windows vanliga kort?
+    /// Has the user changed the Windows default device?
     fn moved(&mut self) -> bool {
         if !matches!(&*self.device, "" | "default") || self.looked.elapsed() < LOOK {
             return false;
@@ -470,7 +470,7 @@ impl Sink for Card {
 
     fn write_raw(&mut self, mut data: &[u8]) -> Result<()> {
         if self.moved() {
-            return Err("Windows har bytt ljudkort".into());
+            return Err("Windows has switched audio device".into());
         }
         self.try_write(&mut data)
     }
@@ -488,7 +488,7 @@ impl Sink for Card {
     }
 
     fn write(&mut self, samples: &[f32]) -> Result<()> {
-        // SAFETY: tal utan mellanrum, och alla bitar är giltiga byte.
+        // SAFETY: numbers without padding, and all bits are valid bytes.
         let mut data = unsafe { std::slice::from_raw_parts(samples.as_ptr().cast::<u8>(), size_of_val(samples)) };
         if let Some(format) = self.format
             && self.moved()
@@ -498,7 +498,7 @@ impl Sink for Card {
         if self.try_write(&mut data).is_ok() {
             return Ok(());
         }
-        // Till exempel hörlurar som drogs ur. Då har Windows ett annat kort.
+        // For example headphones that were unplugged. Windows then has another device.
         self.output = None;
         if let Some(format) = self.format {
             self.output = Some(Output::open(&self.device, format, None)?);
@@ -514,7 +514,7 @@ impl Sink for Card {
         let Some(output) = &mut self.output else { return };
         call!(output.client, 11);
         call!(output.client, 12);
-        // Klockan börjar också om, och kortet startar vid nästa bit.
+        // The clock also starts over, and the device starts at the next piece.
         (output.started, output.written, output.ahead) = (false, 0, 0.0);
     }
 

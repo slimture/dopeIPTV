@@ -1,4 +1,5 @@
-//! Filer som fortfarande skrivs, i andra format än TS, och färdiga filer i samma format.
+//! Files that are still being written, in formats other than TS, and finished files in the same
+//! formats.
 use super::common::fair;
 use super::mp4::whole;
 use super::nat::{alone, net, server::{Server, file, respond}};
@@ -6,9 +7,10 @@ use super::ts::{growing, recorded};
 use super::{Seen, film, watch};
 use std::time::Duration;
 
-/// Till ett rör, så längden på segmentet står inte i filen. Så ser en MKV ut medan den skrivs.
+/// To a pipe, so the length of the segment is not in the file. That is how an MKV looks while it is
+/// being written.
 const MKV: &[&str] = &["-g", "25", "-f", "matroska"];
-/// I bitar, med ett huvud som inte säger hur lång den är.
+/// In fragments, with a header that does not say how long it is.
 const MP4: &[&str] = &["-g", "25", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof"];
 
 fn still(seen: &Seen) -> f64 {
@@ -42,7 +44,7 @@ fn en_inspelning_som_pagar_i_mkv_och_mp4() {
     });
 }
 
-/// Samma format, men färdiga: de slutar när den sista bilden har synts.
+/// The same formats, but finished: they end when the last picture has been shown.
 #[test]
 fn en_fardig_mkv_och_mp4_slutar_genast() {
     let kinds = [
@@ -76,7 +78,7 @@ fn en_fardig_mkv_och_mp4_slutar_genast() {
     });
 }
 
-/// Servern har redan sagt nej när det pausas nära slutet. Under pausen växer filen.
+/// The server has already said no when it is paused near the end. During the pause the file grows.
 #[test]
 fn paus_nara_slutet_av_en_fil_som_vaxer() {
     fair(|| {
@@ -84,7 +86,7 @@ fn paus_nara_slutet_av_en_fil_som_vaxer() {
             for (name, extra) in [("ts", &["-g", "25", "-muxrate", "2M"][..]), ("mkv", MKV), ("mp4", MP4)] {
                 scope.spawn(move || {
                     let server = growing(film(14, extra), 14.0, false, |t| if t < 7.0 { 7.0 } else { 14.0 });
-                    // Tre sekunder är kvar när pausen börjar.
+                    // Three seconds are left when the pause starts.
                     let seen = watch(net(&server.url("/film")), 1.0, |player, time| player.pause((4.0..10.0).contains(&time.as_secs_f64())));
                     println!("{name}: {} bilder på {:.2} s, {:?}", seen.shown.len(), seen.length.as_secs_f64(), seen.stats);
                     assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged), (350, 0, 0), "{name}");
@@ -96,7 +98,8 @@ fn paus_nara_slutet_av_en_fil_som_vaxer() {
     });
 }
 
-/// Säger servern att filen är gammal räcker en fråga. Annars kan det bli en till strax före slutet.
+/// If the server says that the file is old one request is enough. Otherwise there can be one more just
+/// before the end.
 #[test]
 fn en_gammal_film_far_en_enda_fraga_vid_slutet() {
     fair(|| {

@@ -1,5 +1,5 @@
-//! Avkodaren så som spelaren använder den: paket in, och ut den bild som
-//! alla avkodare lämnar ifrån sig.
+//! The decoder as the player uses it: packets in, and out the picture that all decoders
+//! deliver.
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -9,32 +9,30 @@ use crate::video::card::{self, Hybrid};
 use crate::video::Picture;
 use crate::video::hold::{Hold, Holding};
 
-/// Vilka bilder som visas följer samma regler som för H.264, se
-/// `crate::video::Decoder`. Skadad är här en bild som strömtolkningen
-/// kallar `Broken`, eller där avkodaren själv fann fel.
+/// Which pictures are shown follows the same rules as for H.264, see `crate::video::Decoder`.
+/// Damaged here means a picture that the stream parsing calls `Broken`, or where the decoder
+/// itself found errors.
 pub struct Playback {
     decoder: Hybrid<card::Hevc>,
-    /// Matroska och MP4 lagrar NAL-enheterna med längd i stället för
-    /// startkod.
+    /// Matroska and MP4 store the NAL units with a length instead of a start code.
     lengths: bool,
-    /// Varje paket har hittills börjat på en ny åtkomstenhet, så att
-    /// bilden är hel när paketet är slut.
+    /// Every packet so far has started at a new access unit, so that the picture is whole when the
+    /// packet ends.
     aligned: bool,
     holding: Holding,
-    /// Tiden för nästa bild när strömmen inte säger den.
+    /// The time of the next picture when the stream does not say it.
     next: Option<u64>,
-    /// Det första fältet av två, och om det är det övre, när strömmen
-    /// lagrar fälten var för sig.
+    /// The first field of two, and whether it is the top one, when the stream stores the fields
+    /// separately.
     field: Option<(bool, Picture)>,
-    /// Bilder som är färdiga att lämna ut.
+    /// Pictures that are ready to hand out.
     out: VecDeque<Picture>,
-    /// Strömmen är slut: inget mer kommer.
+    /// The stream is over: nothing more is coming.
     ended: bool,
 }
 
-/// Bildens format när ett fält har blivit en hel bild: dubbla höjden och
-/// hälften så många i sekunden. Bildpunkternas form i strömmen gäller
-/// den hela bilden, inte fältet.
+/// The picture's format when a field has become a whole frame: twice the height and half as
+/// many per second. The pixel shape in the stream applies to the whole frame, not the field.
 fn tall(picture: &mut Picture) {
     let format = &mut picture.format;
     format.height *= 2;
@@ -43,7 +41,7 @@ fn tall(picture: &mut Picture) {
     format.rate.1 = format.rate.1.saturating_mul(2);
 }
 
-/// Två fält flätas ihop till en bild med radsprång. `first` visas först.
+/// Two fields are woven together into an interlaced frame. `first` is shown first.
 fn weave(mut first: Picture, top_first: bool, second: &Picture) -> Picture {
     first.pixels = if top_first { first.weave(second) } else { second.weave(&first) };
     tall(&mut first);
@@ -53,8 +51,8 @@ fn weave(mut first: Picture, top_first: bool, second: &Picture) -> Picture {
     first
 }
 
-/// Ett fält utan par visas med varje rad två gånger. Formatet är
-/// detsamma som för de hela bilderna, så att det inte byts mitt i.
+/// A field without a partner is shown with every row twice. The format is the same as for the
+/// whole frames, so that it does not change midway.
 fn double(mut lone: Picture) -> Picture {
     lone.pixels = lone.weave(&lone);
     tall(&mut lone);
@@ -62,21 +60,21 @@ fn double(mut lone: Picture) -> Picture {
 }
 
 impl Playback {
-    /// Så många trådar avkodar som mest. Med fler kommer bilderna senare
-    /// utan att det går mycket fortare.
+    /// At most this many threads decode. With more, the pictures come later without it going much
+    /// faster.
     pub const THREADS: usize = 8;
 
-    /// `private` är spårets beskrivning (hvcC) i Matroska och MP4, och
-    /// tom för en byteström.
+    /// `private` is the track's description (hvcC) in Matroska and MP4, and empty for a byte
+    /// stream.
     pub fn new(private: &[u8], threads: usize) -> Self {
         let mut decoder = Decoder::new();
         decoder.set_threads(threads);
-        // Kontrollsummorna kostar tid, och sänds sällan.
+        // The checksums cost time, and are rarely sent.
         decoder.verify_hash = false;
-        // Hellre en skadad bild än ingen bild alls efter den.
+        // Better a damaged picture than no picture at all after it.
         decoder.survive = true;
-        // En beskrivning som inte är en byteström betyder längder, också
-        // när den inte går att läsa: parametrarna kan stå i strömmen med.
+        // A description that is not a byte stream means lengths, even when it cannot be read: the
+        // parameters can be in the stream too.
         let stream = private.starts_with(&[0, 0, 1]) || private.starts_with(&[0, 0, 0, 1]);
         let lengths = !private.is_empty() && !stream;
         if !private.is_empty() {
@@ -98,12 +96,12 @@ impl Playback {
         self.decoder.lost.clone()
     }
 
-    /// Det filen säger om färgerna.
+    /// What the file says about the colors.
     pub fn describe(&mut self, colour: Option<ColourInfo>) {
         self.decoder.described = colour;
     }
 
-    /// Anropas från en annan tråd när en bild har blivit färdig.
+    /// Called from another thread when a picture is finished.
     pub fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         self.decoder.set_waker(waker);
     }
@@ -111,7 +109,7 @@ impl Playback {
     pub fn push(&mut self, packet: &Packet) {
         self.ended = false;
         if self.lengths {
-            // Ett paket i Matroska och MP4 är en hel åtkomstenhet.
+            // A packet in Matroska and MP4 is a whole access unit.
             self.decoder.feed(|front| {
                 if packet.discontinuity {
                     front.discontinuity();
@@ -120,10 +118,9 @@ impl Playback {
             });
             return;
         }
-        // I en transportström brukar varje PES-paket hålla en hel
-        // åtkomstenhet och börja med dess avgränsare. Så länge det
-        // stämmer är bilden hel när paketet är slut, och behöver inte
-        // vänta på nästa paket för att bli avkodad.
+        // In a transport stream each PES packet usually holds a whole access unit and starts with its
+        // delimiter. As long as that holds, the picture is whole when the packet ends, and does not
+        // have to wait for the next packet to be decoded.
         let zeros = packet.data.iter().take_while(|&&b| b == 0).count();
         let delimiter = zeros >= 2 && packet.data.get(zeros) == Some(&1) && packet.data.get(zeros + 1).is_some_and(|b| b >> 1 & 63 == 35);
         self.aligned &= delimiter;
@@ -145,29 +142,29 @@ impl Playback {
         self.holding.useless()
     }
 
-    /// Finns en bild att hämta utan att vänta?
+    /// Is there a picture to fetch without waiting?
     pub fn ready(&self) -> bool {
         !self.out.is_empty() || self.decoder.ready()
     }
 
-    /// Programvaran under, för den som vill veta mer än bilderna säger.
+    /// The software underneath, for those who want to know more than the pictures say.
     pub fn decoder(&mut self) -> &mut Decoder {
         &mut self.decoder.soft
     }
 
-    /// Nästa bild i visningsordning. Med `wait` väntar den på bilder
-    /// som är på gång, annars ger den bara dem som är färdiga.
+    /// The next picture in display order. With `wait` it waits for pictures that are on the way,
+    /// otherwise it only gives those that are finished.
     pub fn next_picture(&mut self, wait: bool) -> Option<Arc<Picture>> {
         loop {
             if let Some(picture) = self.out.pop_front() {
                 return Some(Arc::new(picture));
             }
             let Some(frame) = self.decoder.next(wait) else {
-                // Efter slutet får fältet aldrig sitt par.
+                // After the end the field never gets its partner.
                 let lone = if self.ended { self.field.take() } else { None };
                 return lone.map(|(_, lone)| Arc::new(double(lone)));
             };
-            // Tiden räknas vidare också över bilder som inte visas.
+            // The time is counted on over pictures that are not shown too.
             let (count, per) = frame.rate;
             let length = 90_000 * u64::from(per) / u64::from(count.max(1));
             let time = frame.time.or(self.next);

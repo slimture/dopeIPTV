@@ -1,5 +1,5 @@
-//! Den grövre bilden på en dator som knappt hinner: kantfiltret (och SAO i HEVC) hoppas över
-//! i bilder som inga andra bygger på. Allt annat ska vara punkt för punkt detsamma.
+//! The coarse picture on a computer that barely keeps up: the deblocking filter (and SAO in HEVC) is
+//! skipped in pictures that no others build on. Everything else must be identical pixel for pixel.
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, keys::Keys};
 use dopeplayer::video::spare::{Spare, Use};
 use dopeplayer::video::{Decoder, Picture, Samples};
@@ -14,7 +14,7 @@ struct Film {
     codec: Codec,
     private: Vec<u8>,
     packets: Vec<Packet>,
-    /// Tiderna för bilder som inga andra bygger på, så som paketen säger.
+    /// The times of pictures that no others build on, as the packets say.
     alone: HashMap<u64, bool>,
 }
 
@@ -30,7 +30,7 @@ impl Film {
         Self { codec: track.codec, private: track.private.to_vec(), packets, alone }
     }
 
-    /// Bilderna, och hur många som blev grövre. `coarse` får veta vilket paket som är på tur.
+    /// The pictures, and how many became coarse. `coarse` is told which packet is next.
     fn pictures(&self, threads: usize, coarse: impl Fn(usize) -> bool) -> (Vec<Arc<Picture>>, u64) {
         let mut all = Vec::new();
         let mut decoder = Decoder::with_threads(self.codec, &self.private, threads).unwrap();
@@ -49,7 +49,7 @@ impl Film {
     }
 }
 
-/// Summan av felen i kvadrat i ett plan, antalet punkter och det största felet.
+/// The sum of squared errors in a plane, the number of pixels and the largest error.
 fn error(a: &Picture, b: &Picture, plane: usize) -> (f64, usize, i32) {
     let (w, h) = a.format.plane(plane);
     let (a, b) = (a.plane(plane), b.plane(plane));
@@ -74,7 +74,7 @@ fn same(a: &Picture, b: &Picture) -> bool {
 
 const X264: [&str; 4] = ["-c:v", "libx264", "-preset", "medium"];
 
-/// En film som rör sig, med lite brus och låg bitrate så att filtren har att göra.
+/// A film that moves, with a little noise and a low bitrate so that the filters have work to do.
 fn film(size: &str, pixels: &str, codec: &[&str]) -> Film {
     let source = format!("mandelbrot=size={size}:rate=25:maxiter=80:end_scale=0.05,noise=alls=4:allf=t,format={pixels}");
     Film::new(&ffmpeg(&[&["-f", "lavfi", "-i", &source, "-frames:v", "60"], codec, &["-b:v", "500k", "-f", "mpegts"]].concat(), &[]))
@@ -88,9 +88,9 @@ fn films() -> Vec<(&'static str, Film)> {
         ("H.264 4:2:2 tio bitar", film("640x360", "yuv422p10le", &X264)),
         ("H.264 MBAFF", film("640x352", "yuv420p", &[&X264[..], &["-flags", "+ildct+ilme"]].concat())),
         ("HEVC", film("640x360", "yuv420p", &x265("log-level=none"))),
-        // Kontrollsumman gäller den filtrerade bilden, och ska inte göra den grövre till en skadad.
+        // The checksum applies to the filtered picture, and must not turn the coarse one into a damaged one.
         ("HEVC tio bitar, med summor", film("640x360", "yuv420p10le", &x265("log-level=none:hash=1:slices=2"))),
-        // Med lager i tiden är det bara det översta som ingen behöver.
+        // With temporal layers only the topmost is needed by no one.
         ("HEVC med lager", film("640x360", "yuv420p", &x265("log-level=none:temporal-layers=1"))),
     ]
 }
@@ -125,7 +125,7 @@ fn det_gar_att_byta_mitt_i() {
         let (mixed, count) = film.pictures(4, part);
         assert!(count > 3, "{name}: {count}");
         for (a, b) in exact.iter().zip(&mixed) {
-            // Ett paket kan tolkas först när nästa kommer.
+            // A packet can be parsed only when the next one arrives.
             let near = film.packets.iter().position(|p| p.pts == b.pts).is_some_and(|n| part(n) || part(n + 1));
             assert!(same(a, b) || near && film.alone[&b.pts.unwrap()], "{name}: en bild utanför ändrades");
         }
@@ -149,7 +149,7 @@ fn skadade_strommar_ger_lika_manga_bilder() {
     }
 }
 
-/// Vad filtret kostar, på en tråd, och hur stort felet blir:
+/// What the filter costs, on one thread, and how large the error gets:
 ///
 ///     GROV_FILM=film.ts cargo test --release --test grov -- --ignored --nocapture
 #[test]
@@ -160,7 +160,7 @@ fn vad_filtret_kostar() {
     film.packets.truncate(500);
     let alone = film.packets.iter().filter(|p| p.pts.is_some_and(|t| film.alone[&t])).count();
     println!("{path}: {} paket, {alone} som inga andra bygger på", film.packets.len());
-    // Varje pakets kortaste tid av många varv: då syns inte vad annat datorn gör.
+    // The shortest time of each packet over many rounds: then what else the computer does is not visible.
     let mut best = [vec![f64::MAX; film.packets.len()], vec![f64::MAX; film.packets.len()]];
     let mut count = [0; 2];
     for _ in 0..12 {

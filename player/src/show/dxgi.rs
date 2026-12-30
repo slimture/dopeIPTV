@@ -1,13 +1,13 @@
-//! HDR i Windows. Bilden ritas av OpenGL i en textur från Direct3D 11 och visas genom en svängkedja
-//! i PQ och BT.2020 med tio bitar, för OpenGL självt har inget sätt att säga att en bild är i HDR.
+//! HDR in Windows. The picture is drawn by OpenGL in a texture from Direct3D 11 and shown through a swap
+//! chain in PQ and BT.2020 with ten bits, because OpenGL itself has no way to say that a picture is in HDR.
 //!
-//! Svängkedjan läggs på fönstret med DirectComposition och inte direkt på dess handtag: ett fönster
-//! som en gång har fått en sådan kedja går inte att rita i med OpenGL igen. Här ligger den ovanpå
-//! fönstrets egen yta, bakom programmets knappar i det, och går att ta bort när filmen är slut.
+//! The swap chain is put on the window with DirectComposition and not directly on its handle: a window
+//! that has once been given such a chain cannot be drawn in with OpenGL again. Here it lies on top of the
+//! window's own surface, behind the program's buttons in it, and can be removed when the film is over.
 //!
-//! Allt som tar tid görs i en egen tråd: att fråga vad skärmen kan, och att öppna kortet och bygga
-//! kedjan. Reglerna för när det byts står i `chain.rs`. Skrivet efter Microsofts beskrivningar av
-//! DXGI, DirectComposition och Direct3D 11, och Khronos av WGL_NV_DX_interop2.
+//! Everything that takes time is done in a thread of its own: asking what the screen can do, and opening
+//! the GPU and building the chain. The rules for when to switch are in `chain.rs`. Written after
+//! Microsoft's descriptions of DXGI, DirectComposition and Direct3D 11, and Khronos' of WGL_NV_DX_interop2.
 use super::Shared;
 use super::chain::{Light, Rules, Step, Told};
 use crate::gl::Renderer;
@@ -33,12 +33,12 @@ const COMPOSITION: Guid = Guid(0xc37ea93a, 0xe7aa, 0x450d, [0xb1, 0x6f, 0x97, 0x
 
 /// DXGI_FORMAT_R10G10B10A2_UNORM.
 const TEN: u32 = 24;
-/// DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020: PQ i BT.2020 med hela skalan. Så heter också en
-/// skärm som är i HDR-läge.
+/// DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020: PQ in BT.2020 with the full range. That is also the name of
+/// a screen that is in HDR mode.
 const PQ: u32 = 12;
-/// Så ofta ser vi efter om fönstret har bytt skärm eller skärmen har bytt läge.
+/// We check this often whether the window has changed screen or the screen has changed mode.
 const LOOK: Duration = Duration::from_millis(500);
-/// Efter så många bilder ligger kedjan säkert ovanpå, och fönstret under kan bli svart.
+/// After this many pictures the chain is certainly on top, and the window underneath can turn black.
 const SETTLED: u32 = 10;
 
 #[link(name = "user32", kind = "raw-dylib")]
@@ -56,7 +56,7 @@ struct OutputDesc {
     monitor: Handle,
     bits: u32,
     space: u32,
-    /// Skärmens färger, vitt, och dess mörkaste och ljusaste punkt.
+    /// The colors of the screen, white, and its darkest and brightest pixel.
     light: [f32; 11],
 }
 
@@ -79,7 +79,7 @@ const _: () = assert!(size_of::<ChainDesc>() == 48);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<OutputDesc>() == 152);
 
-/// Kör funktionen på en plats i ett gränssnitts tabell. Svaret är ett Hresult.
+/// Runs the function at a slot in the table of an interface. The answer is an Hresult.
 macro_rules! call {
     ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
         let com: &Com = $com;
@@ -87,7 +87,7 @@ macro_rules! call {
     }};
 }
 
-/// Kör en funktion som skapar något och lägger det i sitt sista argument.
+/// Runs a function that creates something and puts it in its last argument.
 macro_rules! make {
     ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
         let mut out = null_mut();
@@ -99,18 +99,18 @@ macro_rules! make {
 fn factory() -> Option<Com> {
     let found = system32("dxgi.dll", c"CreateDXGIFactory1")?;
     let mut out = null_mut();
-    // SAFETY: funktionen har den typen.
+    // SAFETY: the function has that type.
     let code = unsafe { std::mem::transmute::<Handle, unsafe extern "system" fn(*const Guid, *mut Handle) -> Hresult>(found)(&FACTORY2, &mut out) };
     made(code, out).ok()
 }
 
-/// Kortets skärmar, eller datorns kort. EnumAdapters och EnumOutputs ligger på samma plats.
+/// The GPU's screens, or the computer's GPUs. EnumAdapters and EnumOutputs are at the same slot.
 fn each(of: &Com) -> impl Iterator<Item = Com> {
-    // SAFETY: `of` är en IDXGIFactory eller en IDXGIAdapter.
+    // SAFETY: `of` is an IDXGIFactory or an IDXGIAdapter.
     (0..64).map_while(|n| unsafe { make!(of, 7, n => u32) }.ok())
 }
 
-/// Är skärmen i HDR-läge?
+/// Is the screen in HDR mode?
 fn wide(factory: &Com, monitor: Handle) -> bool {
     each(factory).flat_map(|adapter| each(&adapter).collect::<Vec<_>>()).filter_map(|output| output.query(&OUTPUT6)).any(|output| {
         let mut desc = OutputDesc { name: [0; 32], area: [0; 4], attached: 0, rotation: 0, monitor: null_mut(), bits: 0, space: 0, light: [0.0; 11] };
@@ -120,7 +120,7 @@ fn wide(factory: &Com, monitor: Handle) -> bool {
     })
 }
 
-/// Det som tar tid att göra, och som inte hör till något fönster än.
+/// What takes time to make, and does not belong to any window yet.
 struct Built {
     device: Com,
     context: Com,
@@ -129,15 +129,16 @@ struct Built {
     size: [u32; 2],
 }
 
-/// Det vi behöver finns inte i det här Windows.
+/// What we need does not exist in this Windows.
 const MISSING: Hresult = 0x8000_4002_u32 as i32;
 
-/// Tre bilder som byts utan att vänta, sträckta om storleken inte stämmer, och utan genomskinlighet.
+/// Three pictures that are swapped without waiting, stretched if the size does not match, and without
+/// transparency.
 fn chain_of(size: [u32; 2]) -> ChainDesc {
     ChainDesc { size, format: TEN, stereo: 0, samples: [1, 0], usage: 0x20, count: 3, scaling: 0, effect: 4, alpha: 3, flags: 0 }
 }
 
-/// Kortet, dess kontext, samma sak för DXGI, och fabriken det kom från.
+/// The GPU, its context, the same thing for DXGI, and the factory it came from.
 fn card(luid: Option<Luid>) -> Result<[Com; 4], Hresult> {
     let factory = factory().ok_or(MISSING)?;
     let same = |adapter: &Com| {
@@ -146,23 +147,25 @@ fn card(luid: Option<Luid>) -> Result<[Com; 4], Hresult> {
         let code = unsafe { call!(adapter, 8, &mut desc => *mut AdapterDesc) };
         code >= 0 && luid.is_some_and(|luid| desc.luid.iter().flat_map(|part| part.to_ne_bytes()).eq(luid))
     };
-    // Vet OpenGL inte sitt kort provar vi datorns första.
+    // If OpenGL does not know its GPU we try the computer's first.
     let adapter = each(&factory).find(same);
     let create = system32("d3d11.dll", c"D3D11CreateDevice").ok_or(MISSING)?;
     const HARDWARE: u32 = 1;
     const BGRA: u32 = 0x20;
     let kind = if adapter.is_some() { 0 } else { HARDWARE };
     let (mut device, mut context) = (null_mut(), null_mut());
-    // SAFETY: funktionen har den typen, utpekarna lever, och resten får vara tomt. 7 är D3D11_SDK_VERSION.
+    // SAFETY: the function has that type, the pointees are alive, and the rest may be empty. 7 is
+    // D3D11_SDK_VERSION.
     unsafe {
         let create = std::mem::transmute::<Handle, CreateDevice>(create);
         let code = create(adapter.as_ref().map_or(null_mut(), |a| a.0), kind, null_mut(), BGRA, null(), 0, 7, &mut device, null_mut(), &mut context);
         let (device, context) = (made(code, device), made(code, context));
         let (device, context) = (device?, context?);
-        // Tillägget i OpenGL vill ha kortet öppnat för flera trådar. SetMultithreadProtected, som svarar hur det var.
+        // The OpenGL extension wants the GPU opened for several threads.
+        // SetMultithreadProtected, which returns how it was.
         call!(&device.query(&MULTITHREAD).ok_or(MISSING)?, 5, 1 => i32);
         let dxgi = device.query(&DXGI_DEVICE).ok_or(MISSING)?;
-        // Kedjan ska komma från samma fabrik som kortet.
+        // The chain must come from the same factory as the GPU.
         let adapter = make!(&dxgi, 7)?;
         let factory = make!(&adapter, 6, &FACTORY2 => *const Guid)?;
         Ok([device, context, dxgi, factory])
@@ -174,7 +177,7 @@ impl Built {
         let compose = system32("dcomp.dll", c"DCompositionCreateDevice").ok_or(MISSING)?;
         let [device, context, dxgi, factory] = card(luid)?;
         let mut out = null_mut();
-        // SAFETY: CreateSwapChainForComposition, CheckColorSpaceSupport, och `compose` har den typen.
+        // SAFETY: CreateSwapChainForComposition, CheckColorSpaceSupport, and `compose` has that type.
         unsafe {
             let chain = make!(&factory, 24, device.0 => Handle, &chain_of(size) => *const ChainDesc, null_mut() => Handle)?;
             let chain = chain.query(&CHAIN4).ok_or(MISSING)?;
@@ -197,18 +200,18 @@ impl Built {
         if code < 0 { Err(code) } else { Ok(()) }
     }
 
-    /// Texturen att rita i. Kedjans egna byter plats efter varje bild, och då är det osäkert om OpenGL
-    /// har rätt en av dem. Priset är en kopia på kortet.
+    /// The texture to draw in. The chain's own change places after each picture, and then it is uncertain
+    /// whether OpenGL has the right one of them. The price is a copy on the GPU.
     fn texture(&self) -> Result<Com, Hresult> {
         const SHOWN_AND_DRAWN: u32 = 0x28;
         let [width, height] = self.size;
         let desc = TextureDesc { width, height, mips: 1, array: 1, format: TEN, samples: [1, 0], usage: 0, bind: SHOWN_AND_DRAWN, cpu: 0, misc: 0 };
-        // SAFETY: CreateTexture2D, utan innehåll från början.
+        // SAFETY: CreateTexture2D, without content from the start.
         unsafe { make!(&self.device, 5, &desc => *const TextureDesc, null() => *const c_void) }
     }
 
     fn resize(&mut self, size: [u32; 2]) -> Result<(), Hresult> {
-        // SAFETY: ResizeBuffers. Ingen håller i någon av bilderna.
+        // SAFETY: ResizeBuffers. Nobody holds any of the pictures.
         let code = unsafe { call!(&self.chain, 13, 0 => u32, size[0] => u32, size[1] => u32, 0 => u32, 0 => u32) };
         if code < 0 {
             return Err(code);
@@ -218,31 +221,31 @@ impl Built {
     }
 }
 
-/// Kedjan i fönstret.
+/// The chain in the window.
 struct Stage {
     onto: Onto,
     texture: Com,
     built: Built,
-    /// Platsen i fönstret, när första bilden är lämnad.
+    /// The place in the window, when the first picture is handed over.
     place: Option<[Com; 2]>,
     window: Handle,
     told: Told,
     light: Option<Light>,
-    /// Bilder sedan storleken ändrades.
+    /// Pictures since the size changed.
     frames: u32,
 }
 
-// SAFETY: allt används i en tråd i taget.
+// SAFETY: everything is used in one thread at a time.
 unsafe impl Send for Stage {}
 
 impl Stage {
-    /// Ger tillbaka det byggda när det inte gick.
+    /// Gives back what was built when it failed.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt.
+    /// The context is current.
     unsafe fn new(built: Built, get: Get, window: Handle) -> Result<Self, Built> {
         let Ok(texture) = built.texture() else { return Err(built) };
-        // SAFETY: kortet och texturen lever tills `close`.
+        // SAFETY: the GPU and the texture live until `close`.
         unsafe {
             let Some(mut onto) = Onto::new(get, built.device.0) else { return Err(built) };
             if !onto.attach(texture.0) {
@@ -253,13 +256,13 @@ impl Stage {
         }
     }
 
-    /// Ytan att rita nästa bild i.
+    /// The surface to draw the next picture in.
     fn begin(&mut self, size: [u32; 2]) -> Option<u32> {
         if self.built.size != size {
             self.onto.detach();
             self.built.resize(size).ok()?;
             self.texture = self.built.texture().ok()?;
-            // SAFETY: texturen lever tills nästa `detach`.
+            // SAFETY: the texture lives until the next `detach`.
             if !unsafe { self.onto.attach(self.texture.0) } {
                 return None;
             }
@@ -268,24 +271,24 @@ impl Stage {
         self.onto.lock()
     }
 
-    /// Visar det som ritades.
+    /// Shows what was drawn.
     fn show(&mut self, now: Instant) -> Result<(), Hresult> {
         const FAILED: Hresult = 0x8000_4005_u32 as i32;
         if !self.onto.unlock() {
             return Err(FAILED);
         }
-        // SAFETY: GetBuffer, CopyResource (som inte svarar), SetHDRMetaData och Present. Kontexten
-        // används bara i den här tråden sedan kedjan byggdes.
+        // SAFETY: GetBuffer, CopyResource (which returns nothing), SetHDRMetaData and Present. The context
+        // is used only in this thread once the chain has been built.
         unsafe {
             let Built { context, chain, .. } = &self.built;
             let back = make!(chain, 9, 0 => u32, &TEXTURE2D => *const Guid)?;
             context.method::<unsafe extern "system" fn(Handle, Handle, Handle)>(47)(context.0, back.0, self.texture.0);
             drop(back);
             if let Some(light) = self.light.filter(|light| self.told.news(*light, now)) {
-                // Bara ett råd till skärmen, så ett nej gör inget.
+                // Only advice to the screen, so a no does no harm.
                 call!(chain, 40, 1 => u32, size_of::<Light>() as u32 => u32, &raw const light => *const Light);
             }
-            // Väntar inte på skärmen, som i fönstret.
+            // Does not wait for the screen, as in the window.
             let code = call!(chain, 8, 0 => u32, 0 => u32);
             if code < 0 {
                 return Err(code);
@@ -295,10 +298,11 @@ impl Stage {
         if self.place.is_none() { self.put() } else { Ok(()) }
     }
 
-    /// Lägger kedjan ovanpå fönstrets yta. Tills bilden i den är klar syns det som ligger under.
+    /// Puts the chain on top of the window's surface. Until the picture in it is ready, what lies underneath
+    /// is seen.
     fn put(&mut self) -> Result<(), Hresult> {
         let all = &self.built.composition;
-        // SAFETY: CreateTargetForHwnd bakom fönstrets barn, CreateVisual, SetContent, SetRoot och Commit.
+        // SAFETY: CreateTargetForHwnd behind the window's children, CreateVisual, SetContent, SetRoot and Commit.
         unsafe {
             let target = make!(all, 6, self.window => Handle, 0 => i32)?;
             let visual = make!(all, 7)?;
@@ -311,10 +315,10 @@ impl Stage {
         Ok(())
     }
 
-    /// Tar bort kedjan ur fönstret, som inte rörs mer. Resten får någon annan släppa.
+    /// Removes the chain from the window, which is not touched any more. Someone else has to release the rest.
     fn close(mut self, current: bool) -> (Built, Com) {
         if let Some([target, visual]) = self.place.take() {
-            // SAFETY: SetRoot utan något, och Commit.
+            // SAFETY: SetRoot with nothing, and Commit.
             unsafe {
                 call!(&target, 3, null_mut() => Handle);
                 drop((visual, target));
@@ -323,16 +327,16 @@ impl Stage {
         }
         if current {
             self.onto.close();
-        } // Annars går det inte att släppa det som OpenGL har.
+        } // Otherwise what OpenGL has cannot be released.
         (self.built, self.texture)
     }
 }
 
 #[derive(Default)]
 struct Slot {
-    /// Fönstret vars skärm vi ser efter, eller noll för inget.
+    /// The window whose screen we watch, or zero for none.
     window: usize,
-    /// Dess skärm är i HDR-läge.
+    /// Its screen is in HDR mode.
     screen: bool,
     ask: Option<(Option<Luid>, [u32; 2])>,
     built: Option<Result<Built, Hresult>>,
@@ -360,7 +364,7 @@ impl Desk {
         self.bell.notify_one();
     }
 
-    /// `told` anropas när det finns något nytt att rita efter.
+    /// `told` is called when there is something new to draw by.
     fn work(&self, told: impl Fn()) {
         let mut watched: Option<(Handle, Com, bool)> = None;
         loop {
@@ -383,9 +387,9 @@ impl Desk {
                 watched = None;
                 continue;
             }
-            // SAFETY: ett fönster som är borta ger bara den vanliga skärmen. 2 är den närmaste.
+            // SAFETY: a window that is gone only gives the usual screen. 2 is the nearest.
             let monitor = unsafe { MonitorFromWindow(window as Handle, 2) };
-            // SAFETY: IDXGIFactory1::IsCurrent, som säger nej när något om skärmarna har ändrats.
+            // SAFETY: IDXGIFactory1::IsCurrent, which says no when something about the screens has changed.
             let same = watched.as_ref().is_some_and(|(at, factory, _)| *at == monitor && unsafe { call!(factory, 13) } != 0);
             if !same {
                 watched = factory().map(|factory| {
@@ -425,21 +429,21 @@ impl Drop for Worker {
     }
 }
 
-/// HDR för ett fönster åt `wgl.rs`. Allt anropas i visningstråden.
+/// HDR for a window on behalf of `wgl.rs`. Everything is called in the display thread.
 #[derive(Default)]
 pub(super) struct Wide {
-    /// Programmet säger att skärmen får visa HDR.
+    /// The program says that the screen may show HDR.
     on: bool,
     window: usize,
     shared: Option<Arc<Shared>>,
     worker: Option<Worker>,
     rules: Rules,
     stage: Option<Stage>,
-    /// Den som ska bort när nästa bild ligger i fönstret.
+    /// The one to be removed when the next picture is in the window.
     old: Option<Stage>,
-    /// Bilden ritas i `stage`.
+    /// The picture is drawn in `stage`.
     drawing: bool,
-    /// OpenGL:s kort, när det är frågat. Inget om det inte går att rita åt Direct3D.
+    /// OpenGL's GPU, once it has been asked for. Nothing if it is not possible to draw for Direct3D.
     card: Option<Option<Option<Luid>>>,
 }
 
@@ -461,7 +465,7 @@ impl Wide {
         self.watch();
     }
 
-    /// Ser efter vad fönstrets skärm kan, när någon vill veta det.
+    /// Checks what the window's screen can do, when someone wants to know.
     fn watch(&mut self) {
         let window = if self.on { self.window } else { 0 };
         if window != 0 && self.worker.is_none() {
@@ -478,7 +482,7 @@ impl Wide {
         }
     }
 
-    /// Fönstret rörs inte mer efter det här. `current`: sammanhanget är aktivt.
+    /// The window is not touched after this. `current`: the context is current.
     pub(super) fn close(&mut self, current: bool) {
         (self.rules, self.drawing) = (Rules::default(), false);
         for stage in [self.stage.take(), self.old.take()].into_iter().flatten() {
@@ -487,17 +491,17 @@ impl Wide {
         }
     }
 
-    /// Var bilden ska ritas. Som `Screen::aim`, med sammanhanget aktivt.
+    /// Where the picture is to be drawn. Like `Screen::aim`, with the context current.
     pub(super) fn aim(&mut self, get: Get, renderer: &mut Renderer, picture: Option<&Picture>, at: (u32, bool), size: [i32; 2]) -> (u32, bool) {
         let colour = picture.map(|p| p.format.colours());
         let framebuffer = self.choose(get, renderer.software(), colour, at.0, size);
         renderer.set_hdr(framebuffer.is_some());
         let Some(framebuffer) = framebuffer else { return at };
-        // Direct3D har första raden överst, och OpenGL underst.
+        // Direct3D has the first row at the top, and OpenGL at the bottom.
         (framebuffer, !at.1)
     }
 
-    /// Ytan i kedjan, eller inget när bilden ska till fönstret.
+    /// The surface in the chain, or nothing when the picture is to go to the window.
     fn choose(&mut self, get: Get, software: bool, colour: Option<Colour>, framebuffer: u32, size: [i32; 2]) -> Option<u32> {
         let chosen = self.wide(get, software, colour, framebuffer, size);
         self.drawing = chosen.is_some();
@@ -516,7 +520,7 @@ impl Wide {
         if let Some(built) = built {
             let wanted = self.rules.built();
             match built {
-                // SAFETY: sammanhanget är aktivt.
+                // SAFETY: the context is current.
                 Ok(built) if wanted => match unsafe { Stage::new(built, get, self.window as Handle) } {
                     Ok(stage) => self.stage = Some(stage),
                     Err(built) => {
@@ -532,7 +536,7 @@ impl Wide {
         let kind = colour.map(|c| c.transfer != Transfer::Sdr);
         let mut can = self.on && screen && framebuffer == 0 && !software;
         if can && kind == Some(true) && self.card.is_none() {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             self.card = Some(unsafe { onto::card(get) });
         }
         can &= !matches!(self.card, Some(None));
@@ -560,13 +564,13 @@ impl Wide {
         }
     }
 
-    /// Visar det som ritades. `plain` byter fönstrets egen buffert.
+    /// Shows what was drawn. `plain` swaps the window's own buffer.
     pub(super) fn swap(&mut self, plain: impl Fn() -> bool) -> bool {
         let now = Instant::now();
         if !std::mem::take(&mut self.drawing) {
             let fine = plain();
             if let Some(old) = self.old.take_if(|_| fine) {
-                // Bilden ska ligga i fönstret innan det som täcker den försvinner.
+                // The picture is to be in the window before what covers it disappears.
                 old.onto.finish();
                 let (built, texture) = old.close(true);
                 self.discard(built, Some(texture));
@@ -575,14 +579,14 @@ impl Wide {
         }
         let Some(stage) = &mut self.stage else { return false };
         if stage.show(now).is_err() {
-            // Samma bild ritas i fönstret i stället, och tills dess syns den förra.
+            // The same picture is drawn in the window instead, and until then the previous one is seen.
             self.rules.failed(now);
             self.old = self.stage.take();
             return false;
         }
         self.rules.worked();
         if stage.frames == SETTLED {
-            // Annars skymtar en gammal bild när fönstret växer eller kedjan tas bort.
+            // Otherwise an old picture is glimpsed when the window grows or the chain is removed.
             stage.onto.blacken();
             plain();
         }
@@ -594,16 +598,16 @@ impl Wide {
 mod tests {
     use super::*;
 
-    /// Under Wine finns det mesta inte. Då ska svaret vara ett nej, och inget får hänga eller krascha.
+    /// Under Wine most of it does not exist. Then the answer is to be a no, and nothing may hang or crash.
     #[test]
     fn skarmen_och_kedjan_svarar() {
         let Some(factory) = factory() else {
-            // Wine utan skärm har ingen DXGI alls. Då ska kedjan nekas, inte krascha.
+            // Wine without a screen has no DXGI at all. Then the chain is to be refused, not crash.
             println!("ingen DXGI");
             assert!(Built::new(None, [320, 180]).is_err());
             return;
         };
-        // SAFETY: utan fönster blir det den vanliga skärmen. 1 är MONITOR_DEFAULTTOPRIMARY.
+        // SAFETY: without a window it is the usual screen. 1 is MONITOR_DEFAULTTOPRIMARY.
         let monitor = unsafe { MonitorFromWindow(null_mut(), 1) };
         println!("kort: {}, HDR: {}", each(&factory).count(), wide(&factory, monitor));
         assert!(!wide(&factory, null_mut()), "en skärm som inte finns");
@@ -636,17 +640,17 @@ mod tests {
         assert_eq!(desk.open().window, 0);
         wide.close(false);
         drop(wide);
-        assert_eq!(Arc::strong_count(&desk), 1, "tråden är slut");
+        assert_eq!(Arc::strong_count(&desk), 1, "the thread has ended");
     }
 
-    /// OpenGL och drivrutinens tillägg som bara räknar, för Wine har inte tillägget.
+    /// OpenGL and the driver's extension that only count, because Wine does not have the extension.
     mod fake {
         use super::Handle;
         use std::cell::Cell;
         use std::ffi::{CStr, c_char, c_void};
 
         thread_local! {
-            /// Öppnade kort, registrerade texturer och låsta, just nu.
+            /// Opened GPUs, registered textures and locked ones, right now.
             pub static OPEN: Cell<[i32; 3]> = const { Cell::new([0; 3]) };
         }
 
@@ -661,7 +665,7 @@ mod tests {
             0
         }
         extern "system" fn make(count: i32, out: *mut u32) {
-            // SAFETY: OpenGL får så många platser.
+            // SAFETY: OpenGL is given that many slots.
             (0..count as usize).for_each(|n| unsafe { out.add(n).write(7) });
         }
         extern "system" fn two(_: u32, _: u32) {}
@@ -729,8 +733,8 @@ mod tests {
         }
     }
 
-    /// Hela vägen med ett låtsat OpenGL och Windows egna Direct3D: filmen går alltid vidare i fönstret
-    /// när kedjan inte går att bygga eller visa, och allt som öppnas stängs.
+    /// The whole way with a pretend OpenGL and Windows' own Direct3D: the film always goes on in the window
+    /// when the chain cannot be built or shown, and everything that is opened is closed.
     #[test]
     fn filmen_visas_vad_som_an_hander() {
         let film = Some(Colour { transfer: Transfer::Pq, ..Colour::default() });
@@ -739,7 +743,7 @@ mod tests {
         wide.hdr(true);
         wide.window(1);
         let desk = wide.worker.as_ref().unwrap().desk.clone();
-        // Som om skärmen var i HDR-läge, och utan att tråden ser efter hur det är.
+        // As if the screen were in HDR mode, and without the thread checking how it is.
         desk.change(|s| s.window = 0);
         std::thread::sleep(Duration::from_millis(100));
         desk.change(|s| s.screen = true);
@@ -773,8 +777,8 @@ mod tests {
         wide.close(true);
     }
 
-    /// Wine har ingen svängkedja för DirectComposition. Med en på ett vanligt fönster går ändå resten
-    /// att köra: kopian, visningen, uppgifterna om filmen, ny storlek och ordningen när allt släpps.
+    /// Wine has no swap chain for DirectComposition. With one on an ordinary window the rest can still
+    /// be run: the copy, the display, the film's values, a new size and the order when everything is released.
     #[test]
     fn bilderna_gar_genom_kedjan() {
         #[link(name = "user32", kind = "raw-dylib")]
@@ -787,7 +791,7 @@ mod tests {
             return;
         }
         let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        // SAFETY: Windows egen fönsterklass, och allt lever till slutet.
+        // SAFETY: Windows' own window class, and everything lives to the end.
         unsafe {
             let window = CreateWindowExW(0, class.as_ptr(), null(), 0x9000_0000, 0, 0, 320, 180, null_mut(), null_mut(), null_mut(), null());
             let [device, context, dxgi, factory] = card(None).unwrap();
@@ -798,13 +802,13 @@ mod tests {
             println!("PQ: {:#010x}, {can}", call!(&chain, 37, PQ => u32, &mut can => *mut u32));
             let built = Built { device, context, chain, composition: dxgi.query(&DXGI_DEVICE).unwrap(), size: [320, 180] };
             println!("färgrymden: {:?}", built.colour());
-            let Ok(mut stage) = Stage::new(built, &fake::get, window) else { panic!("ingen textur") };
-            // Som om den redan låg i fönstret, för det kan Wine inte.
+            let Ok(mut stage) = Stage::new(built, &fake::get, window) else { panic!("no texture") };
+            // As if it were already in the window, because Wine cannot do that.
             stage.place = Some([dxgi.query(&DXGI_DEVICE).unwrap(), dxgi.query(&DXGI_DEVICE).unwrap()]);
             stage.light = Light::of(&Colour { transfer: Transfer::Pq, ..Colour::default() });
             for size in [[320, 180], [200, 120], [1, 1], [320, 180]] {
                 if size != stage.built.size {
-                    // Som i `begin`, men Wine säger nej till färgrymden sist i `resize`.
+                    // As in `begin`, but Wine says no to the color space last in `resize`.
                     stage.onto.detach();
                     println!("ny storlek: {:?}", stage.built.resize(size));
                     assert_eq!(stage.built.size, size, "ResizeBuffers");

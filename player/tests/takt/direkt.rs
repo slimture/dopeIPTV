@@ -1,4 +1,4 @@
-//! SRT och RTMP från ffmpeg genom hela spelaren: bild och ljud i takt.
+//! SRT and RTMP from ffmpeg through the whole player: picture and sound in sync.
 use super::common::{Temp, wait_for_listener};
 use super::nat::net;
 use super::{common::fair, check, film, watch_until};
@@ -37,7 +37,7 @@ fn srt_och_rtmp_i_takt_en_gang() {
                 }
                 let address = if name == "srt" { to } else { to + how };
                 let mut seen = watch_until(net(&address), 1.0, Duration::from_secs(9), |_, _| {});
-                // Som i udp: den första bilden kan stå still tills reserven finns.
+                // As in udp: the first picture can stand still until the reserve is there.
                 seen.flashes.remove(0);
                 check(name, &seen, seen.flashes.len(), 20.0);
                 assert!(seen.flashes.len() >= 6 && seen.stats.damaged == 0, "{name}: {}", seen.flashes.len());

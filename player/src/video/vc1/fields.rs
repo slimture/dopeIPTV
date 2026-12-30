@@ -1,13 +1,13 @@
-//! Makroblocken i en halvbild (avsnitt 10.3 och 10.4). Den ena halvbilden har de
-//! jämna raderna och den andra de udda, och varje halvbild hämtar ur två andra.
+//! The macroblocks in a field (sections 10.3 and 10.4). One field has the
+//! even lines and the other the odd ones, and each field fetches from two others.
 use super::frame::{Moved, RANGE_BITS, Reference, Work};
 use super::header::{Kind, Vectors};
 use super::motion::{Vector, chroma, median3, together, wrap};
 use crate::video::mpeg2::bits::Bits;
 
-/// Hur en rörelse till den ena sortens rader räknas om till den andra: tabell
-/// 113 till 115. Den raka skalan, de två i den som har en knyck, gränsen för
-/// knycken och det som läggs till, åt sidan och på höjden.
+/// How a motion to one parity of lines is converted to the other: tables
+/// 113 to 115. The straight scale, the two in the one that has a bend, the limit of
+/// the bend and what is added, horizontally and vertically.
 struct Scale {
     plain: i32,
     near: i32,
@@ -20,7 +20,7 @@ const fn scale(plain: i32, near: i32, far: i32, zone: [i32; 2], more: [i32; 2]) 
     Scale { plain, near, far, zone, more }
 }
 
-/// Den första halvbilden i en bild, efter hur många bilder bort den hämtar.
+/// The first field of a picture, by how many pictures away it fetches.
 const FIRST: [Scale; 4] = [
     scale(128, 512, 219, [32, 8], [37, 10]),
     scale(192, 341, 236, [48, 12], [20, 5]),
@@ -33,7 +33,7 @@ const SECOND: [Scale; 4] = [
     scale(43, 1536, 200, [11, 3], [56, 14]),
     scale(32, 2048, 198, [8, 2], [58, 15]),
 ];
-/// Den första halvbilden bakåt i tiden. Här har den andra sorten knycken.
+/// The first field backward in time. Here the other parity has the bend.
 const BACKWARD: [Scale; 4] = [
     scale(171, 384, 230, [43, 11], [26, 7]),
     scale(205, 320, 239, [51, 13], [17, 4]),
@@ -41,18 +41,18 @@ const BACKWARD: [Scale; 4] = [
     scale(228, 288, 246, [57, 14], [10, 3]),
 ];
 
-/// En granne: rörelsen, och om den går till raderna av den andra sorten.
+/// A neighbor: the motion, and whether it goes to the lines of the other parity.
 type Near = Option<(Vector, bool)>;
 
-/// Gissad rörelse till raderna av samma sort och av den andra, var för sig också
-/// ur blocket ovanför och till vänster, och vilken av dem de flesta har.
+/// Predicted motion to the lines of the same parity and of the other, separately also
+/// from the block above and to the left, and which of them most have.
 struct Guess {
     middle: [Vector; 2],
     sides: Option<[[Vector; 2]; 2]>,
     crossed: bool,
 }
 
-/// En skillnad i rörelse med `size` bitar, och en till när den kan vara större.
+/// A motion difference of `size` bits, and one more when it can be larger.
 fn step(bits: &mut Bits, size: usize, longer: bool) -> i32 {
     if size == 0 {
         return 0;
@@ -63,8 +63,8 @@ fn step(bits: &mut Bits, size: usize, longer: bool) -> i32 {
 }
 
 impl<'a> Work<'a> {
-    /// 10.3.5.4.2: en skillnad i rörelse, och om den gäller de rader som inte är
-    /// de vanligaste.
+    /// 10.3.5.4.2: a motion difference, and whether it concerns the lines that are not
+    /// the most common.
     pub(super) fn difference_woven(&self, bits: &mut Bits) -> Option<(Vector, bool)> {
         let head = self.head;
         let tables = &self.tables.woven;
@@ -80,7 +80,7 @@ impl<'a> Work<'a> {
         Some(([x, step(bits, y, head.longer[1])], other))
     }
 
-    /// Räknar om en rörelse så att den går till raderna av den andra sorten.
+    /// Converts a motion so that it goes to the lines of the other parity.
     fn cross(&self, v: Vector, way: usize, crossed: bool) -> Vector {
         let (second, apart) = (self.head.second, self.apart[way].min(3));
         let (scale, bent) = match (way, second) {
@@ -92,7 +92,7 @@ impl<'a> Work<'a> {
             return v.map(|v| (v * scale.plain) >> 8);
         }
         let (x, y) = RANGE_BITS[self.head.range];
-        // De udda raderna ligger ett halvt steg längre ner.
+        // The odd lines are half a step further down.
         let low = i32::from(crossed && self.head.odd);
         let limits = [(-(1 << (x - 1)), (1 << (x - 1)) - 1), (low - (1 << (y - 2)), low + (1 << (y - 2)) - 1)];
         std::array::from_fn(|k| {
@@ -108,7 +108,7 @@ impl<'a> Work<'a> {
         })
     }
 
-    /// 10.3.5.4.3.4. `n` är blocket, eller inget för hela makroblocket.
+    /// 10.3.5.4.3.4. `n` is the block, or none for the whole macroblock.
     fn guess_field(&self, (x, y): (usize, usize), n: Option<usize>, way: usize) -> Guess {
         let (w, wide) = (self.mbs.0, 2 * self.mbs.0);
         let (at, inner) = (self.places(x, y)[n.unwrap_or(0)], n.unwrap_or(0));
@@ -128,7 +128,7 @@ impl<'a> Work<'a> {
         let near = [a, b, c];
         let count = near.iter().flatten().count();
         let crossed = near.iter().flatten().filter(|n| n.1).count();
-        // Till samma sort och till den andra.
+        // To the same parity and to the other.
         let both = near.map(|n| n.map_or([[0; 2]; 2], |(v, crossed)| {
             if !self.head.two {
                 [v; 2]
@@ -146,7 +146,7 @@ impl<'a> Work<'a> {
         Guess { middle, sides: a.and(c).map(|_| [both[0], both[2]]), crossed: if self.head.two { 2 * crossed >= count } else { !self.head.far } }
     }
 
-    /// Rörelsen för ett block eller hela makroblocket, och vart den går.
+    /// The motion for a block or the whole macroblock, and where it goes.
     fn field_vector(&self, bits: &mut Bits, mb: (usize, usize), n: Option<usize>, way: usize, told: bool) -> Option<(Vector, bool)> {
         let head = self.head;
         let (difference, other) = if told { self.difference_woven(bits)? } else { ([0; 2], false) };
@@ -167,7 +167,7 @@ impl<'a> Work<'a> {
         Some((v, crossed))
     }
 
-    /// Ett makroblock.
+    /// A macroblock.
     pub(super) fn field(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<()> {
         let (head, mb, tables) = (self.head, y * self.mbs.0 + x, &self.tables.woven);
         let mode = tables.modes[usize::from(head.fours)][head.mode_table].read(bits)?;
@@ -184,12 +184,12 @@ impl<'a> Work<'a> {
         }
         let (four, coded, moved) = (mode >= 6, matches!(mode, 4 | 5 | 7), matches!(mode, 3 | 5));
         self.single[mb] = !four;
-        // Framåt, bakåt eller båda.
+        // Forward, backward or both.
         let mut ways = [true, false];
         let (mut direct, mut second) = (false, false);
         if head.kind == Kind::B && !head.forward.at(bits, mb) {
             ways = [false, true];
-            // Tabell 110.
+            // Table 110.
             if !four && bits.flag() {
                 ways = [true, true];
                 direct = !bits.flag();
@@ -219,7 +219,7 @@ impl<'a> Work<'a> {
             }
         }
         if head.kind == Kind::B && ways != [true; 2] {
-            // Den andra riktningen får det som den skulle ha gissats till.
+            // The other direction gets what it would have been predicted to be.
             let way = usize::from(ways[0]);
             let guess = self.guess_field((x, y), None, way);
             self.set_field(&places, way, (guess.middle[usize::from(guess.crossed)], guess.crossed));
@@ -242,24 +242,24 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Bilden att hämta ur.
+    /// The picture to fetch from.
     fn from(&self, way: usize, crossed: bool) -> Option<Reference<'a>> {
         if way == 0 && crossed && self.head.second { self.own } else { self.references[way] }
     }
 
-    /// Hämtar ett stycke ur ett plan. `v` är i fjärdedelar.
+    /// Fetches a piece from a plane. `v` is in quarters.
     fn piece<const W: usize>(&mut self, n: usize, at: [usize; 2], v: Vector, way: usize, crossed: bool, mean: bool) {
         let Some(from) = self.from(way, crossed) else { return };
         let mut source = from.plane(n);
         source.field = Some(usize::from(self.head.odd != crossed));
-        // De andra raderna ligger ett halvt steg ner eller upp.
+        // The other lines are half a step down or up.
         let v = [v[0], v[1] + if !crossed { 0 } else if self.head.odd { 2 } else { -2 }];
         let stride = self.planes[n].stride;
         let to = at[1] * stride + at[0];
         let mut spare = [0; 256];
         let place = at.map(|p| p as i32);
         let (simple, rounding) = (n > 0 || self.head.vectors == Vectors::HalfBilinear, self.head.rounding);
-        // Lånet av källan gäller inte planen det skrivs i.
+        // The borrow of the source does not cover the planes being written to.
         let (out, step): (&mut [u8], usize) = if mean { (&mut spare, W) } else { (&mut self.planes[n].data[to..], stride) };
         if simple { source.bilinear::<W>(place, v, W, rounding, out, step) } else { source.bicubic::<W>(place, v, W, rounding, out, step) }
         if mean {
@@ -267,7 +267,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Hämtar ett helt makroblock.
+    /// Fetches a whole macroblock.
     fn fetch(&mut self, x: usize, y: usize, way: usize, mean: bool) {
         let at = self.places(x, y)[0];
         let (v, crossed) = (self.vectors[way][at].map(|v| v << u32::from(self.head.vectors.half())), self.crossed[way][at]);
@@ -291,7 +291,7 @@ impl<'a> Work<'a> {
         self.colour(x, y, v, way, crossed, false);
     }
 
-    /// Rörelsen som B-bilder före ska bygga på (figur 125).
+    /// The motion that preceding B pictures are to build on (figure 125).
     pub(super) fn field_moved(&self) -> Vec<Moved> {
         let half = u32::from(self.head.vectors.half());
         (0..self.mbs.0 * self.mbs.1).map(|mb| {
@@ -304,8 +304,8 @@ impl<'a> Work<'a> {
     }
 }
 
-/// Fyra rörelser som en: av dem som går till de vanligaste raderna, och till
-/// samma sort när det är lika många.
+/// Four motions as one: of those going to the most common lines, and to
+/// the same parity when there are equally many.
 fn most(all: &[(Vector, bool); 4]) -> (Vector, bool) {
     let crossed = all.iter().filter(|v| v.1).count() > 2;
     let mut found = [[0; 2]; 4];
@@ -317,7 +317,7 @@ fn most(all: &[(Vector, bool); 4]) -> (Vector, bool) {
     (together(&found[..count]).unwrap_or_default(), crossed)
 }
 
-/// Medelvärdet av det som ligger där och det nya.
+/// The average of what is there and the new.
 pub(super) fn average(out: &mut [u8], stride: usize, more: &[u8], w: usize, h: usize) {
     for (line, more) in out.chunks_mut(stride).zip(more.chunks_exact(w)).take(h) {
         line.iter_mut().zip(more).for_each(|(a, &b)| *a = (u16::from(*a) + u16::from(b)).div_ceil(2) as u8);

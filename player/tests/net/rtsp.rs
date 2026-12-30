@@ -1,4 +1,4 @@
-//! RTSP och UDP. ffmpeg packar strömmarna, och är facit för det vi packar upp.
+//! RTSP and UDP. ffmpeg packs the streams, and is the reference for what we unpack.
 use super::common::{Temp, ffmpeg};
 use super::rtsp_server::{How, record, serve, word};
 use super::{everything, hasty};
@@ -15,7 +15,7 @@ fn film(extra: &[&str]) -> Vec<u8> {
     ffmpeg(&[&inputs[..], extra, &["-f", "matroska"]].concat(), &[])
 }
 
-/// Vad ffmpeg avkodar ur en fil: en summa per bild, och ljudet.
+/// What ffmpeg decodes from a file: a checksum per picture, and the sound.
 pub fn decoded(data: &[u8]) -> (Vec<String>, Vec<u8>) {
     let file = Temp::unique("");
     std::fs::write(&file.0, data).unwrap();
@@ -61,7 +61,7 @@ fn rtsp_med_alla_format() {
         }
         let (ours, theirs) = (decoded(&data), decoded(&source));
         assert!(ours.0.len() == 100 && ours.0 == theirs.0, "{name}: {} bilder", ours.0.len());
-        // Fyllningen först och sist märks inte ut i TS.
+        // The padding first and last is not marked in TS.
         let middle = &theirs.1[theirs.1.len() / 4 / 2 * 2..theirs.1.len() / 2 / 2 * 2];
         assert!(ours.1.windows(middle.len()).step_by(2).any(|w| w == middle), "{name}: ljudet");
         println!("{name}: {count} paket på {:?}, {} rapporter", begun.elapsed(), seen.reports.load(Ordering::SeqCst));
@@ -71,7 +71,7 @@ fn rtsp_med_alla_format() {
     std::thread::scope(|scope| all.into_iter().for_each(|a| drop(scope.spawn(|| one(a)))));
 }
 
-/// Kommer något fram till en grupp utan spelaren? Ett VPN eller en brandvägg kan stoppa det.
+/// Does anything reach a group without the player? A VPN or a firewall can stop it.
 fn groups_work(group: &str) -> bool {
     let group: std::net::Ipv4Addr = group.parse().unwrap();
     let get = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -82,7 +82,7 @@ fn groups_work(group: &str) -> bool {
         && (0..30).any(|_| send.send_to(b"hej", (group, port)).is_ok() && get.recv(&mut [0; 8]).is_ok())
 }
 
-/// Allt i en ström av MPEG-TS, som från en digitalbox.
+/// Everything in one stream of MPEG-TS, as from a set-top box.
 #[test]
 fn rtsp_och_udp_med_ts() {
     let film = ffmpeg(&["-i", "pipe:0", "-c", "copy", "-f", "mpegts"], &film(&["-c:v", "mpeg2video", "-c:a", "mp2"]));
@@ -92,7 +92,7 @@ fn rtsp_och_udp_med_ts() {
     let mut feed = Feed::new(&format!("RTSP://127.0.0.1:{}", server.port), hasty()).unwrap();
     assert!(everything(&mut feed).unwrap() == (right.clone(), vec![]));
 
-    // Samma sak rakt till oss, och till en grupp på den här datorn.
+    // The same thing straight to us, and to a group on this computer.
     for (name, group, rtp) in [("rtp", None, true), ("udp", None, false), ("grupp", Some("239.255.77.3"), true)] {
         if group.is_some_and(|group| !groups_work(group)) {
             println!("{name}: datorn släpper inte fram grupper just nu, så det provas inte");
@@ -101,8 +101,8 @@ fn rtsp_och_udp_med_ts() {
         let free = crate::common::free_port();
         let to = group.unwrap_or("127.0.0.1");
         let scheme = if rtp { "rtp" } else { "udp" };
-        // En grupps första paket kan vara en halv sekund på väg, så där gäller
-        // spelarens vanliga tålamod med dem.
+        // The first packet of a group can be half a second on its way, so there the player's ordinary patience
+        // with them applies.
         let usual = Options::default().response_timeout;
         let response_timeout = if group.is_some() { usual } else { hasty().response_timeout };
         let options = Options { response_timeout, ..hasty() };
@@ -117,8 +117,8 @@ fn rtsp_och_udp_med_ts() {
             std::thread::sleep(Duration::from_millis(100));
             for (n, (_, packet)) in copy.lines[0].packets.iter().enumerate() {
                 if n == half {
-                    // Tyst tills det har märkts, och sedan tillbaka. Märks det
-                    // inte avbryts läsaren, annars väntar den för alltid.
+                    // Silent until it has been noticed, and then back. If it is not noticed the reader is cancelled,
+                    // otherwise it waits forever.
                     let quiet = Instant::now();
                     let told = loop {
                         std::thread::sleep(Duration::from_millis(10));
@@ -128,15 +128,15 @@ fn rtsp_och_udp_med_ts() {
                         }
                     };
                     println!("{to}: tystnaden märktes efter {:?}, {} bytes av {} skickade", quiet.elapsed(), arrived.load(Ordering::SeqCst), 1316 * half);
-                    if !told.as_ref().is_some_and(|t| t.contains("inget svar i tid")) {
+                    if !told.as_ref().is_some_and(|t| t.contains("no answer in time")) {
                         cancel.cancel();
                         panic!("{to}: {told:?}");
                     }
                 }
-                // Något annat som råkar komma till samma port.
+                // Something else that happens to come to the same port.
                 let _ = socket.send_to(b"skr\xe4p", (to, free));
                 if socket.send_to(if rtp { packet } else { &packet[12..] }, (to, free)).is_err() {
-                    return false; // Datorn har inget nät för grupper.
+                    return false; // The computer has no network for groups.
                 }
                 std::thread::sleep(Duration::from_micros(200));
             }
@@ -166,8 +166,8 @@ fn rtsp_och_udp_med_ts() {
     }
 }
 
-/// Paket som försvinner tar bara bilden de hör till, och bryts förbindelsen
-/// fortsätter filmen där den var.
+/// Packets that get lost only take the picture they belong to, and if the connection breaks the film
+/// continues where it was.
 #[test]
 fn rtsp_med_hal_och_avbrott() {
     let source = film(&["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2"]);
@@ -191,8 +191,8 @@ fn rtsp_med_hal_och_avbrott() {
     assert_eq!((server.most_open(), server.connections()), (1, 2));
 }
 
-/// Servern har redan sänt allt och sagt hej då när den som tittar hinner läsa. Allt som
-/// ligger och väntar ska ändå fram.
+/// The server has already sent everything and said goodbye when the viewer gets around to reading.
+/// Everything that is waiting must still arrive.
 #[test]
 fn rtsp_slutet_kommer_fram_pa_en_langsam_dator() {
     let source = film(&["-c:v", "mpeg2video", "-q:v", "3", "-c:a", "mp2"]);
@@ -215,7 +215,7 @@ fn demuxer_picture() -> u32 {
     dopeplayer::demux::ts_write::TsWriter::id(0)
 }
 
-/// En server som svarar vad den vill på varje fråga, och räknar dem.
+/// A server that answers whatever it wants to each request, and counts them.
 fn answers(replies: Vec<&'static [u8]>) -> (u16, std::thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -237,9 +237,9 @@ fn rtsp_fel_och_proxy() {
     let quick = || Options { waits: 0.0, ..hasty() };
     let ask = |port: u16, options: Options| everything(&mut Feed::new(&format!("rtsp://namnet:hemligt@127.0.0.1:{port}/vägen"), options).unwrap()).unwrap_err().to_string();
     for (reply, why) in [
-        (&b"RTSP/1.0 404 Not Found\r\n\r\n"[..], "servern svarade 404"),
-        (b"RTSP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nv=0\r\nx", "stöds inte än: strömmens format"),
-        (b"RTSP/1.0 200 OK\r\nContent-Length: 40\r\n\r\nv=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 VP8", "stöds inte än: strömmens format"),
+        (&b"RTSP/1.0 404 Not Found\r\n\r\n"[..], "the server answered 404"),
+        (b"RTSP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nv=0\r\nx", "not supported yet: the stream's format"),
+        (b"RTSP/1.0 200 OK\r\nContent-Length: 40\r\n\r\nv=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 VP8", "not supported yet: the stream's format"),
     ] {
         let (port, thread) = answers(vec![reply]);
         let error = ask(port, quick());
@@ -247,7 +247,8 @@ fn rtsp_fel_och_proxy() {
         let heads = thread.join().unwrap();
         assert!(heads.starts_with("DESCRIBE rtsp://127.0.0.1:") && !heads.contains("hemligt") && !heads.contains("namnet"), "{heads}");
     }
-    // Genom en proxy, som ser datorn men inte mer. Servern vill bara ha UDP: då blir det nej.
+    // Through a proxy, which sees the computer but no more. The server only wants UDP: then the answer is
+    // no.
     let (port, thread) = answers(vec![
         b"HTTP/1.1 200 OK\r\n\r\n",
         b"RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 27\r\n\r\nv=0\r\nm=video 0 RTP/AVP 33\r\n",
@@ -255,15 +256,15 @@ fn rtsp_fel_och_proxy() {
     ]);
     let proxy = || Url::parse(&format!("http://127.0.0.1:{port}")).ok();
     let error = everything(&mut Feed::new("rtsp://finns.inte/x", Options { proxy: proxy(), ..quick() }).unwrap()).unwrap_err().to_string();
-    assert!(error.contains("inte går genom en proxy"), "{error}");
+    assert!(error.contains("does not go through a proxy"), "{error}");
     assert!(thread.join().unwrap().starts_with("CONNECT finns.inte:554 HTTP/1.1\r\n"));
     for address in ["udp://@239.1.1.1:5000", "rtp://@:5000"] {
         let error = Feed::new(address, Options { proxy: proxy(), ..quick() }).err().unwrap();
-        assert!(error.to_string().contains("går inte genom en proxy"));
+        assert!(error.to_string().contains("does not go through a proxy"));
     }
 }
 
-/// Krypterat, med ett certifikat vi litar på, och vägen som användaren har valt.
+/// Encrypted, with a certificate we trust, and the transport that the user has chosen.
 #[test]
 fn rtsps_och_vald_vag() {
     let source = film(&["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"]);
@@ -279,29 +280,30 @@ fn rtsps_och_vald_vag() {
     let (data, events) = everything(&mut feed).unwrap();
     assert_eq!(events, [Chunk::Lost]);
     assert!(decoded(&data).0.len() >= 95 && seen.count("DESCRIBE rtsps://localhost") >= 2 && server.most_open() == 1);
-    // Fel namn i certifikatet, och en server som bara kan UDP.
+    // The wrong name in the certificate, and a server that can only do UDP.
     let error = everything(&mut Feed::new(&format!("rtsps://127.0.0.1:{}/film", front.port), trusting(Transport::Auto)).unwrap()).unwrap_err();
     assert!(matches!(error.kind, Kind::Tls(_)), "{error}");
     let (server, _) = serve(How { udp: true, ..How::default() });
     let front = Front::new(&certificates, "dator", server.port);
     for way in [Transport::Auto, Transport::Udp] {
         let error = everything(&mut Feed::new(&format!("rtsps://localhost:{}/film", front.port), trusting(way)).unwrap()).unwrap_err().to_string();
-        assert!(error.contains("inte är krypterat"), "{error}");
+        assert!(error.contains("is not encrypted"), "{error}");
     }
 
-    // Servern kan bara UDP. Den som valt TCP får veta det, och den som valt UDP frågar inte om annat.
+    // The server can only do UDP. Whoever has chosen TCP is told so, and whoever has chosen UDP does not
+    // ask for anything else.
     for (way, tries) in [(Transport::Auto, 3), (Transport::Udp, 2), (Transport::Tcp, 1)] {
         let (server, seen) = serve(How { udp: true, ..How::default() });
         let result = everything(&mut Feed::new(&format!("rtsp://127.0.0.1:{}/film", server.port), trusting(way)).unwrap());
         assert_eq!(seen.count("SETUP"), tries, "{way:?}");
         match way {
-            Transport::Tcp => assert!(result.unwrap_err().to_string().contains("TCP är valt")),
+            Transport::Tcp => assert!(result.unwrap_err().to_string().contains("TCP is chosen")),
             _ => assert_eq!(decoded(&result.unwrap().0).0.len(), 100, "{way:?}"),
         }
     }
 }
 
-/// Avbryts genast i alla lägen, och servern får veta det.
+/// Cancelled at once in all states, and the server is told.
 #[test]
 fn rtsp_avbryts_genast() {
     let source = film(&["-c:v", "mpeg2video", "-c:a", "mp2"]);
@@ -322,7 +324,7 @@ fn rtsp_avbryts_genast() {
         std::thread::sleep(Duration::from_millis(150));
         assert_eq!((seen.count("TEARDOWN"), server.open_now()), (1, 0));
     }
-    // Och när servern aldrig svarar.
+    // And when the server never answers.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut feed = Feed::new(&format!("rtsp://127.0.0.1:{}/x", listener.local_addr().unwrap().port()), Options::default()).unwrap();
     let cancel = feed.cancel();
@@ -333,8 +335,7 @@ fn rtsp_avbryts_genast() {
     assert!(thread.join().unwrap() && begun.elapsed() < Duration::from_millis(50));
 }
 
-/// Trasiga paket och svar får ge vad som helst utom en krasch, en evig slinga
-/// eller mycket minne.
+/// Broken packets and responses may give anything except a crash, an endless loop or much memory.
 #[test]
 fn rtsp_med_skrap() {
     let source = film(&["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-t", "1"]);

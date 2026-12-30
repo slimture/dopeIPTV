@@ -1,6 +1,6 @@
-//! Motion JPEG: varje bild är en vanlig JPEG (ITU-T T.81), som i gamla
-//! kameror och capturekort. Åtta bitar i följd (baseline och extended), i alla
-//! förminskningar av färgen, och två halvbilder i samma paket.
+//! Motion JPEG: every picture is an ordinary JPEG (ITU-T T.81), as in old cameras and capture
+//! cards. Eight-bit sequential (baseline and extended), in all chroma subsamplings, and two
+//! fields in the same packet.
 mod idct;
 mod tables;
 
@@ -16,7 +16,7 @@ use tables::Huffman;
 
 struct Part {
     id: u8,
-    /// Hur många block åt varje håll som ligger i en grupp.
+    /// How many blocks in each direction are in a group.
     across: usize,
     down: usize,
     quant: usize,
@@ -27,22 +27,22 @@ struct Frame {
     width: usize,
     height: usize,
     parts: Vec<Part>,
-    /// Den största förminskningen, åt varje håll.
+    /// The largest subsampling, in each direction.
     most: (usize, usize),
-    /// Alla delar av bilden kom fram hela.
+    /// All parts of the picture arrived whole.
     whole: bool,
-    /// Rött, grönt och blått i stället för ljus och färg.
+    /// Red, green and blue instead of luma and chroma.
     rgb: bool,
 }
 
 pub struct Decoder {
     described: Option<ColourInfo>,
     quants: [[i32; 64]; 4],
-    /// Likström och resten, fyra av varje.
+    /// DC and the rest, four of each.
     huffman: [[Huffman; 4]; 2],
     zigzag: [u8; 64],
     restart: usize,
-    /// Vilken halvbild som kommer först, när bilden är delad: ett är den övre.
+    /// Which field comes first, when the picture is split: one is the top one.
     split: u8,
     adobe: Option<u8>,
     last: Option<Arc<[Plane; 3]>>,
@@ -65,7 +65,7 @@ impl Decoder {
         }
     }
 
-    /// En bild, och var den slutar.
+    /// A picture, and where it ends.
     fn image(&mut self, data: &[u8]) -> (Option<Frame>, usize) {
         let mut frame: Option<Frame> = None;
         let mut at = 0;
@@ -85,12 +85,12 @@ impl Decoder {
             }
             match marker {
                 0xc0 | 0xc1 if frame.is_none() => frame = self.start(body),
-                // Stegvisa och förlustfria bilder har inte setts i film.
+                // Progressive and lossless pictures have not been seen in film.
                 0xc2 | 0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => return (None, data.len()),
                 0xc4 => self.codes(body),
                 0xdb => self.quantisers(body),
                 0xdd => self.restart = body.first_chunk().map_or(0, |b| u16::from_be_bytes(*b).into()),
-                // FFmpeg lägger den första halvan underst, vilken ordning märket än säger.
+                // FFmpeg puts the first field at the bottom, whichever order the marker says.
                 0xe0 if body.starts_with(b"AVI1") => self.split = if body.get(4).is_some_and(|&b| b != 0) { 2 } else { 0 },
                 0xe1 if body.get(4..8) == Some(b"mjpg") => self.split = 1,
                 0xee if body.starts_with(b"Adobe") => self.adobe = body.get(11).copied(),
@@ -143,7 +143,7 @@ impl Decoder {
         if told.len() < count || !told.iter().all(fits) {
             return None;
         }
-        // En ensam del ligger alltid ett block i taget.
+        // A lone component is always one block at a time.
         let shape = |t: &[u8]| if count == 1 { (1, 1) } else { split(t[1]) };
         let most = told.iter().fold((1, 1), |m, t| (m.0.max(shape(t).0), m.1.max(shape(t).1)));
         let groups = (width.div_ceil(8 * most.0), height.div_ceil(8 * most.1));
@@ -154,7 +154,7 @@ impl Decoder {
             let (across, down) = shape(t);
             let stride = groups.0 * across * 8;
             let length = stride * groups.1 * down * 8;
-            // Börjar som den förra bilden, så att det som saknas visar det som var där.
+            // Starts as the previous picture, so that what is missing shows what was there.
             let old = self.last.as_ref().map(|l| &l[n]).filter(|p| p.stride == stride && p.data.len() == length && self.split == 0);
             let plane = old.cloned().unwrap_or_else(|| Plane { data: vec![128; length], stride });
             Part { id: t[0], across, down, quant: usize::from(t[2] & 3), plane }
@@ -164,7 +164,7 @@ impl Decoder {
         Some(Frame { width, height, parts, most, whole: true, rgb })
     }
 
-    /// Inget när något av bilden inte gick att läsa.
+    /// None when nothing of the picture could be read.
     fn scan(&self, head: &[u8], data: &[u8], frame: &mut Frame) -> Option<()> {
         let count = usize::from(*head.first()?);
         let mut chosen = Vec::new();
@@ -181,7 +181,7 @@ impl Decoder {
             _ => None,
         };
         let groups = match alone {
-            // Bara de block som syns.
+            // Only the blocks that are visible.
             Some(n) => {
                 let p = &frame.parts[n];
                 let blocks = |size: usize, own: usize, most: usize| (size * own).div_ceil(most).div_ceil(8);
@@ -213,8 +213,8 @@ impl Decoder {
                     }
                 }
             }
-            // Märket säger vilken del som kommer nu, i varv om åtta. Saknas en
-            // del hoppas den över.
+            // The marker says which part comes now, in rounds of eight. If a part is missing it is
+            // skipped.
             let done = from / step;
             from += step;
             match next {
@@ -284,7 +284,7 @@ impl Decoder {
         };
         let tall = if second.is_some() { 2 * height } else { height };
         let mut format = VideoFormat { width, height: tall, sampling, rate: self.pace.of(pts), progressive: second.is_none(), ..VideoFormat::default() };
-        // JPEG använder hela skalan, om inte filen säger annat.
+        // JPEG uses the full range, unless the file says otherwise.
         let told = self.described.map(|d| Colour::new(d, 0)).unwrap_or(Colour { full_range: true, ..Colour::default() });
         let matrix = if told.matrix == Matrix::Unspecified { Matrix::Bt601 } else { told.matrix };
         format.colour = Colour { matrix: if rgb { Matrix::Rgb } else { matrix }, place: 1, ..told };
@@ -292,7 +292,7 @@ impl Decoder {
         if let Some(other) = second {
             whole &= other.whole;
             let other = fit(other.parts, most, sampling);
-            // Två är: den undre först.
+            // Two is: the bottom one first.
             let (a, b) = if self.split == 2 { (&other, &planes) } else { (&planes, &other) };
             planes = std::array::from_fn(|n| {
                 let stride = a[n].stride.max(1);
@@ -321,7 +321,7 @@ impl Plain for Decoder {
     fn push(&mut self, packet: &Packet) {
         let (first, end) = self.image(&packet.data);
         let Some(first) = first else { return };
-        // Är bilden delad ligger den andra halvan direkt efter.
+        // If the picture is split the other field comes right after.
         let second = if self.split != 0 { self.image(&packet.data[end..]).0 } else { None };
         let same = |s: &Frame| {
             let shape = |f: &Frame| f.parts.iter().map(|p| (p.plane.stride, p.plane.data.len())).collect::<Vec<_>>();
@@ -338,7 +338,7 @@ impl Plain for Decoder {
     }
 }
 
-/// Talet efter en längd (F.2.2.1).
+/// The value after a length (F.2.2.1).
 #[inline]
 fn value(bits: &mut Bits, size: u32) -> i32 {
     if size == 0 {
@@ -348,13 +348,13 @@ fn value(bits: &mut Bits, size: u32) -> i32 {
     if value >> (size - 1) != 0 { value } else { value + 1 - (1 << size) }
 }
 
-/// Var bildens data slutar: vid nästa märke som inte bara delar upp den.
+/// Where the picture's data ends: at the next marker that does not just divide it.
 fn scan_end(data: &[u8]) -> usize {
     data.windows(2).position(|w| w[0] == 0xff && !matches!(w[1], 0 | 0xff | 0xd0..=0xd7)).unwrap_or(data.len())
 }
 
-/// Bytes fram till nästa delning, utan de nollor som skyddar 0xff. Ger det som
-/// är kvar, och numret i märket som tog slut på det.
+/// The bytes up to the next restart, without the zeros that protect 0xff. Gives what is left,
+/// and the number in the marker that ended it.
 fn unstuff<'a>(data: &'a [u8], out: &mut Vec<u8>) -> (&'a [u8], Option<u8>) {
     out.clear();
     let mut from = 0;
@@ -374,7 +374,7 @@ fn unstuff<'a>(data: &'a [u8], out: &mut Vec<u8>) -> (&'a [u8], Option<u8>) {
     (&[], None)
 }
 
-/// Delarna i en form som går att visa. Ovanliga förminskningar blir till full färg.
+/// The components in a form that can be shown. Unusual subsamplings become full chroma.
 fn fit(parts: Vec<Part>, most: (usize, usize), sampling: Sampling) -> [Plane; 3] {
     let shift = sampling.shift();
     let mut out = parts.into_iter().enumerate().map(|(n, p)| {

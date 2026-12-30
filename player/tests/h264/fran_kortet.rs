@@ -1,4 +1,4 @@
-//! Bilden direkt ur kortets minne till OpenGL: låtsaskortet och Mesa tillsammans.
+//! The picture directly from the GPU's memory to OpenGL: the fake GPU and Mesa together.
 use crate::common::{alone, play, same};
 use crate::direkt::{self, Screen};
 use crate::gpu::{drivrutin::{Fail, Setup}, ogl, setups, shown};
@@ -11,13 +11,13 @@ use std::time::Duration;
 
 const LONG: Duration = Duration::from_secs(600);
 
-/// OpenGL med låtsaskortets tillägg. Resten är Mesas programvara.
+/// OpenGL with the fake GPU's extensions. The rest is Mesa's software.
 fn screen() -> (Renderer, Screen) {
     let screen = Screen::find(Some).unwrap();
     let real = screen.get();
-    // SAFETY: sammanhanget är aktivt tills `screen` släpps, och ritaren släpps först.
+    // SAFETY: the context is active until `screen` is dropped, and the renderer is dropped first.
     let mut renderer = unsafe { Renderer::new(&ogl::over(Box::new(real))) }.unwrap();
-    renderer.set_software(false); // Låtsaskortet är ett grafikkort.
+    renderer.set_software(false); // The fake GPU counts as a graphics card.
     (renderer, screen)
 }
 
@@ -25,20 +25,20 @@ fn film(size: &str, count: u32) -> Vec<Packet> {
     tools::packets(&tools::encode(&format!("testsrc2=size={size}:rate=25"), count, &["-x264-params", "bframes=2:keyint=15:ref=3"]))
 }
 
-/// Bara ett prov i taget: vem som ritar gäller hela programmet.
+/// Only one test at a time: who draws applies to the whole program.
 pub static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn varje_bild_ritas_som_fran_minnet() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut renderer, mut screen) = screen();
-    // Den synliga delen är mindre än den kodade.
+    // The visible part is smaller than the coded one.
     let odd = film("162x90", 60);
     for (n, setup) in setups().into_iter().enumerate() {
-        // Varannan gång med skärpa: den ska bli densamma åt båda hållen.
+        // Every other time with sharpening: it must be the same both ways.
         let sharpness = if n % 2 == 1 { 2.0 } else { 0.0 };
         renderer.set_view(dopeplayer::draw::view::View { sharpness, ..Default::default() }, 0);
-        // Kön som bara avkodar och kopierar får inte lämna ut något.
+        // The queue that only decodes and copies may not export anything.
         let able = setup.copy_queue;
         let cards = shown(LONG, true, move |_| setup);
         let mut out = String::new();
@@ -46,8 +46,8 @@ fn varje_bild_ritas_som_fran_minnet() {
         println!("{setup:?}\n{out}");
         cards.sound("direkt");
         assert_eq!(good, able, "{out}");
-        assert!(out.contains(if able { "bilden visas direkt från kortet" } else { "bilden går genom datorns minne: kortet kan inte lämna ut sitt minne" }), "{out}");
-        assert!(out.contains("60 av 60 blev exakt som"), "{out}");
+        assert!(out.contains(if able { "the picture is shown straight from the GPU" } else { "the picture goes through the computer's memory: the GPU can't hand out its memory" }), "{out}");
+        assert!(out.contains("60 of 60 were exactly as"), "{out}");
     }
     assert!(ogl::waits() > 200);
 }
@@ -56,16 +56,16 @@ fn varje_bild_ritas_som_fran_minnet() {
 fn provstrommarna_ritas_direkt() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut renderer, mut screen) = screen();
-    for sample in SAMPLES.iter().filter(|s| ["H.264 1280x720", "HEVC 1920x1080 tio bitar", "VP9 1920x1080", "AV1 1920x1080 tio bitar med filmkorn"].contains(&s.name)) {
+    for sample in SAMPLES.iter().filter(|s| ["H.264 1280x720", "HEVC 1920x1080 ten bits", "VP9 1920x1080", "AV1 1920x1080 ten bits with film grain"].contains(&s.name)) {
         for left in (0..3).rev() {
             let cards = shown(LONG, true, |_| Setup::default());
             let mut out = String::new();
             let good = direkt::compare(sample.codec(), &sample.packets(), 0, &cards.choice, &mut screen, &mut renderer, &mut out).unwrap();
             println!("{}\n{out}", sample.name);
-            // Låtsaskortet räknar i programvara. Hinner det inte svara lämnas det med flit, och är
-            // alltså inte rivet, men bilderna ska vara rätt ändå.
-            if left > 0 && out.contains("kortet svarar inte") {
-                assert!(out.lines().any(|l| l.split_once(" blev exakt som").is_some_and(|(n, _)| n.split_once(" av ").is_some_and(|(a, b)| a == b))), "{out}");
+            // The fake GPU computes in software. If it does not answer in time it is left on purpose, and is
+            // therefore not torn down, but the pictures must be right anyway.
+            if left > 0 && out.contains("the GPU does not answer") {
+                assert!(out.lines().any(|l| l.split_once(" were exactly as").is_some_and(|(n, _)| n.split_once(" of ").is_some_and(|(a, b)| a == b))), "{out}");
                 println!("mäts om: {}, låtsaskortet hann inte", sample.name);
                 continue;
             }
@@ -76,7 +76,7 @@ fn provstrommarna_ritas_direkt() {
     }
 }
 
-/// Den som läser en bild som ligger på kortet får samma punkter.
+/// Whoever reads a picture that is on the GPU gets the same pixels.
 #[test]
 fn bilden_gar_att_lasa_fran_kortet() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -88,18 +88,18 @@ fn bilden_gar_att_lasa_fran_kortet() {
     cards.sound("läst");
     same(&pictures, &software, "läst från kortet");
     println!("{routes:?}");
-    assert!(routes.len() == 2 && routes[1].to_string() == "bilden visas direkt från kortet");
-    // Utan den som ritar går allt genom minnet.
+    assert!(routes.len() == 2 && routes[1].to_string() == "the picture is shown straight from the GPU");
+    // Without someone who draws, everything goes through memory.
     drop(renderer);
     let cards = shown(LONG, true, |_| Setup::default());
     let (pictures, routes) = play(Codec::H264, &[], &packets, &cards.choice, Duration::ZERO);
     cards.sound("ingen ritar");
     same(&pictures, &software, "ingen ritar");
-    assert!(routes[1].to_string().starts_with("bilden går genom datorns minne: "), "{routes:?}");
+    assert!(routes[1].to_string().starts_with("the picture goes through the computer's memory: "), "{routes:?}");
     drop(screen);
 }
 
-/// OpenGL tar inte emot, kortet får slut på minne, och kortet försvinner.
+/// OpenGL does not accept it, the GPU runs out of memory, and the GPU disappears.
 #[test]
 fn det_som_gar_fel_gar_genom_minnet() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -118,13 +118,14 @@ fn det_som_gar_fel_gar_genom_minnet() {
         ogl::REFUSE.set(false);
         println!("{what}\n{out}");
         cards.sound(what);
-        assert!(!good && out.contains("50 av 50 blev exakt som"), "{what}: {out}");
-        assert!(out.contains(if fail.is_some_and(|f| f.0 == Fail::Submit) { "i programvara: " } else { "OpenGL tog inte emot kortets minne" }), "{what}: {out}");
+        assert!(!good && out.contains("50 of 50 were exactly as"), "{what}: {out}");
+        assert!(out.contains(if fail.is_some_and(|f| f.0 == Fail::Submit) { "in software: " } else { "OpenGL did not accept the GPU's memory" }), "{what}: {out}");
         drop(renderer);
     }
 }
 
-/// Vartenda steg när kortets minne tar slut: några bilder kommer genom minnet, och alla blir rätt.
+/// Every single step where the GPU's memory runs out: some pictures come through memory, and all are
+/// right.
 #[test]
 fn minnet_pa_kortet_tar_slut() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -135,7 +136,7 @@ fn minnet_pa_kortet_tar_slut() {
         let mut out = String::new();
         direkt::compare(Codec::H264, &packets, 0, &cards.choice, &mut screen, &mut renderer, &mut out).unwrap();
         cards.sound("minnet tar slut");
-        assert!(out.contains("30 av 30 blev exakt som"), "{at}: {out}");
+        assert!(out.contains("30 of 30 were exactly as"), "{at}: {out}");
         if cards.worlds.lock().unwrap()[0].times(Fail::Create) <= at {
             assert!(at > 60, "bara {at}");
             break;
@@ -143,7 +144,7 @@ fn minnet_pa_kortet_tar_slut() {
     }
 }
 
-/// Bilder som hålls kvar när kortet byter ström, och efter att ritaren är borta.
+/// Pictures that are held when the GPU changes stream, and after the renderer is gone.
 #[test]
 fn bilder_lever_langre_an_kortet() {
     use dopeplayer::video::Decoder;
@@ -165,7 +166,7 @@ fn bilder_lever_langre_an_kortet() {
             held.push(picture);
         }
     }
-    // En bild som redan har visats kommer tillbaka.
+    // A picture that has already been shown comes back.
     for picture in [&held[0], &held[20], &held[0]] {
         renderer.draw(Some(picture), None, screen.framebuffer, 160, 96, true);
         assert!(renderer.direct());
@@ -178,7 +179,7 @@ fn bilder_lever_langre_an_kortet() {
     cards.sound("bilder som hålls kvar");
 }
 
-/// Riktiga drivrutiner på båda sidor: Mesas Vulkan lämnar minnet till Mesas OpenGL.
+/// Real drivers on both sides: Mesa's Vulkan hands the memory to Mesa's OpenGL.
 #[test]
 #[ignore = "behöver LAVAPIPE=libvulkan_lvp.so, se tests/gpu/lavapipe.rs"]
 fn mesa_lamnar_minnet_till_mesa() {
@@ -188,7 +189,7 @@ fn mesa_lamnar_minnet_till_mesa() {
     let (w, h) = (320usize, 176usize);
     let packets = tools::packets(&tools::encode("testsrc2=size=320x176:rate=25", 150, &["-x264-params", "bframes=0:keyint=15:ref=2"]));
     let mut screen = Screen::find(|s| s.name().contains("llvmpipe").then_some(s)).unwrap();
-    // SAFETY: sammanhanget är aktivt tills `screen` släpps, och ritaren släpps först.
+    // SAFETY: the context is active until `screen` is dropped, and the renderer is dropped first.
     let mut renderer = unsafe {
         let mut device = [0; 16];
         let get = std::mem::transmute::<*const std::ffi::c_void, unsafe extern "system" fn(u32, u32, *mut u8)>(screen.get()(c"glGetUnsignedBytei_vEXT"));

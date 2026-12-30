@@ -1,6 +1,6 @@
-//! Tolkningen av en kolumn av tiles (6.4 och 9.3): block, rörelse och
-//! koefficienter. Inga bildpunkter räknas här. Det som behövs till dem
-//! lämnas ut i en `Chunk` per rad av rutor om 64x64.
+//! The parsing of a tile column (6.4 and 9.3): blocks, motion and
+//! coefficients. No pixels are computed here. What is needed for them
+//! is handed out in a `Chunk` per row of 64x64 squares.
 use std::sync::LazyLock;
 
 use super::bits::BoolDecoder;
@@ -9,8 +9,8 @@ use super::mvref::{self, Mv, Search};
 use super::probs::{Counts, Modes, Probs, ReferenceMode, TX_32X32, TX_4X4, TX_8X8, TX_SELECT};
 use super::tables as t;
 
-/// Blockens storlekar i standardens ordning, från 4x4 till 64x64: bredd
-/// och höjd i rutor om 4x4 och 8x8.
+/// The block sizes in the standard's order, from 4x4 to 64x64: width
+/// and height in 4x4 and 8x8 units.
 pub const WIDE_4: [u8; 13] = [1, 1, 2, 2, 2, 4, 4, 4, 8, 8, 8, 16, 16];
 pub const HIGH_4: [u8; 13] = [1, 2, 1, 2, 4, 2, 4, 8, 4, 8, 16, 8, 16];
 pub const WIDE_8: [u8; 13] = [1, 1, 1, 1, 1, 2, 2, 2, 4, 4, 4, 8, 8];
@@ -26,27 +26,27 @@ pub const NEAR: u8 = 11;
 pub const ZERO: u8 = 12;
 pub const NEW: u8 = 13;
 
-/// Vilken transform ett sätt att förutsäga ger (mode2txfm_map). Bit 0 är
-/// ADST lodrätt och bit 1 är ADST vågrätt.
+/// Which transform a prediction mode gives (mode2txfm_map). Bit 0 is
+/// vertical ADST and bit 1 is horizontal ADST.
 pub const TX_TYPE: [u8; 14] = [0, 1, 2, 0, 3, 1, 2, 2, 1, 3, 0, 0, 0, 0];
 
-/// Ett avkodat block.
+/// A decoded block.
 #[derive(Clone, Copy, Default)]
 pub struct Block {
-    /// I rutor om 8x8.
+    /// In 8x8 units.
     pub row: u16,
     pub col: u16,
     pub size: u8,
     pub tx: u8,
     pub uv_tx: u8,
-    /// Inga koefficienter.
+    /// No coefficients.
     pub skip: bool,
-    /// Kantfiltrets styrka.
+    /// The deblocking filter's strength.
     pub level: u8,
     pub filter: u8,
-    /// 0 är ingen: då bygger blocket på sin egen bild.
+    /// 0 is none: then the block is predicted from its own picture.
     pub refs: [u8; 2],
-    /// För varje del om 4x4.
+    /// For each 4x4 part.
     pub modes: [u8; 4],
     pub uv_mode: u8,
     pub mv: [[Mv; 2]; 4],
@@ -58,18 +58,18 @@ impl Block {
     }
 }
 
-/// Allt om en rad av rutor om 64x64 i en kolumn av tiles.
+/// Everything about a row of 64x64 squares in a tile column.
 #[derive(Default)]
 pub struct Chunk {
     pub blocks: Vec<Block>,
-    /// För varje transformblock i ordning: först antalet koefficienter,
-    /// sedan plats i de tio lägsta bitarna, kolumn för kolumn, och värdet
-    /// över dem.
+    /// For each transform block in order: first the number of coefficients,
+    /// then the place in the ten lowest bits, column by column, and the value
+    /// above them.
     pub coefs: Vec<u32>,
 }
 
-/// Rörelsen i en ruta om 8x8. Jämna fyra byte, så att den kopieras i få
-/// steg.
+/// The motion in an 8x8 unit. Aligned to four bytes, so that it is copied in few
+/// steps.
 #[derive(Clone, Copy, Default)]
 #[repr(align(4))]
 pub struct Mi {
@@ -78,7 +78,7 @@ pub struct Mi {
     pub mode: u8,
 }
 
-/// Det som sannolikheterna beror på i blocken ovanför och till vänster.
+/// What the probabilities depend on in the blocks above and to the left.
 #[derive(Clone, Copy, Default)]
 struct Edge {
     skip: bool,
@@ -90,11 +90,11 @@ struct Edge {
     partition: u8,
 }
 
-/// Uträknat ur huvudet, lika för hela bilden.
+/// Computed from the header, the same for the whole picture.
 pub struct Derived {
-    /// [segment][färg][ac]
+    /// [segment][chroma][ac]
     pub quant: [[[i32; 2]; 2]; 8],
-    /// [segment][referens][rörelse]
+    /// [segment][reference][motion]
     pub level: [[[u8; 2]; 4]; 8],
 }
 
@@ -131,23 +131,23 @@ impl Derived {
     }
 }
 
-/// Ordningen koefficienterna kommer i: plats (kolumn för kolumn), de två grannarna som ger
-/// sammanhanget, och band gånger åtta.
+/// The order the coefficients come in: place (column by column), the two neighbors that give
+/// the context, and band times eight.
 type Scan = Vec<[u16; 4]>;
 
 struct Lookup {
-    /// [storlek][transform]
+    /// [size][transform]
     scans: [[Scan; 4]; 4],
-    /// Sannolikheterna för nod 2 och uppåt, efter den tredje.
+    /// The probabilities for node 2 and up, by the third one.
     pareto: [[u8; 8]; 256],
-    /// Processorn har BMI2 och LZCNT.
+    /// The processor has BMI2 and LZCNT.
     #[cfg(target_arch = "x86_64")]
     bits: bool,
 }
 
-/// Koefficienternas sannolikheter, som `CoefProbs` men med bandet och
-/// sammanhanget i ett tal: band * 8 + sammanhang. Då räcker en mask för att
-/// hålla sig inom tabellen, och platsen är en skiftning bort.
+/// The coefficients' probabilities, like `CoefProbs` but with the band and
+/// the context in one number: band * 8 + context. Then one mask is enough to
+/// stay within the table, and the place is one shift away.
 type FlatProbs = [[[[[u8; 4]; 64]; 2]; 2]; 4];
 
 fn flat(probs: &Probs) -> Box<FlatProbs> {
@@ -179,7 +179,7 @@ static LOOKUP: LazyLock<Lookup> = LazyLock::new(|| {
         let n = 4u16 << size;
         let kind = if size == 3 { 0 } else { kind };
         let one = |(at, &pos): (usize, &u16)| {
-            // Grannarna, avsnitt 9.3.2 under more_coefs.
+            // The neighbors, section 9.3.2 under more_coefs.
             let (above, left) = (pos.wrapping_sub(n), pos.wrapping_sub(1));
             let near = match (pos / n > 0, pos % n > 0) {
                 (false, false) => [0, 0],
@@ -189,10 +189,10 @@ static LOOKUP: LazyLock<Lookup> = LazyLock::new(|| {
                 (true, true) if kind == 1 => [left, left],
                 (true, true) => [above, left],
             };
-            // coefband_4x4 och coefband_8x8plus
+            // coefband_4x4 and coefband_8x8plus
             let limits: [usize; 5] = if size == 0 { [1, 3, 6, 10, 13] } else { [1, 3, 6, 10, 21] };
             let band = limits.iter().filter(|&&limit| at >= limit).count();
-            // Kolumn för kolumn, som transformen vill ha dem.
+            // Column by column, the way the transform wants them.
             let turned = |pos: u16| pos % n * n + pos / n;
             [turned(pos), turned(near[0]), turned(near[1]), 8 * band as u16]
         };
@@ -214,56 +214,56 @@ static LOOKUP: LazyLock<Lookup> = LazyLock::new(|| {
     }
 });
 
-/// Extra bitar för de stora värdena (cat_probs).
+/// Extra bits for the large values (cat_probs).
 const CAT: [(&[u8], u32); 5] =
     [(&[159], 5), (&[165, 145], 7), (&[173, 148, 140], 11), (&[176, 155, 140, 135], 19), (&[180, 157, 141, 134, 130], 35)];
 const CAT6: [u8; 18] = [255, 255, 255, 255, 254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129];
 
-/// Det en kolumn behöver veta om sin bild.
+/// What a column needs to know about its picture.
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
     pub header: &'a Header,
     pub derived: &'a Derived,
     pub modes: Modes,
     pub probs: &'a Probs,
-    /// Förra bildens rörelse, när den får användas.
+    /// The previous picture's motion, when it may be used.
     pub motion: Option<&'a [Mi]>,
-    /// Vilket segment varje ruta om 8x8 hörde till senast.
+    /// Which segment each 8x8 unit belonged to most recently.
     pub segments: &'a [u8],
 }
 
-/// En kolumn av tiles.
+/// A tile column.
 pub struct Tile<'a> {
     c: Context<'a>,
     coef_probs: Box<FlatProbs>,
     r: BoolDecoder<'a>,
-    /// Kolumnerna i rutor om 8x8, och bildens storlek.
+    /// The columns in 8x8 units, and the picture's size.
     start: usize,
     end: usize,
     mi_cols: usize,
     mi_rows: usize,
     above: Vec<Edge>,
     left: [Edge; 8],
-    /// Rörelsen i delarna närmast under och till höger.
+    /// The motion in the parts nearest below and to the right.
     above_sub: Vec<[[Mv; 2]; 2]>,
     left_sub: [[[Mv; 2]; 2]; 8],
     above_nonzero: [Vec<u8>; 3],
     left_nonzero: [[u8; 16]; 3],
     cache: Box<[u8; 1024]>,
-    /// Räknas bara när det behövs.
+    /// Counted only when needed.
     count: bool,
     pub counts: Box<Counts>,
-    /// Rutorna i kolumnen, rad för rad.
+    /// The units in the column, row by row.
     pub grid: Vec<Mi>,
-    /// Nya segment, när bilden ändrar dem.
+    /// New segments, when the picture changes them.
     pub map: Vec<u8>,
     pub damaged: bool,
-    /// Referenserna som används, en bit var.
+    /// The references that are used, one bit each.
     pub used: u8,
     out: Chunk,
 }
 
-/// Kolumnens eller radens början (6.4.1).
+/// The start of the column or the row (6.4.1).
 pub fn tile_offset(index: usize, mi: usize, log2: u8) -> usize {
     (((index * mi.div_ceil(8)) >> log2) << 3).min(mi)
 }
@@ -279,7 +279,7 @@ impl<'a> Tile<'a> {
         Self {
             c,
             coef_probs: flat(c.probs),
-            r: BoolDecoder::plain(&[0]).expect("en byte"),
+            r: BoolDecoder::plain(&[0]).expect("one byte"),
             start,
             end,
             mi_cols,
@@ -301,20 +301,20 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// Nästa tile i kolumnen börjar. Trasiga data läses som nollor.
+    /// The next tile in the column begins. Broken data is read as zeros.
     pub fn begin(&mut self, data: &'a [u8]) {
         self.r = BoolDecoder::new(data).unwrap_or_else(|| {
             self.damaged = true;
-            BoolDecoder::plain(&[0]).expect("en byte")
+            BoolDecoder::plain(&[0]).expect("one byte")
         });
     }
 
-    /// Kontrollerar att det som lästes också fanns.
+    /// Checks that what was read also existed.
     fn check(&mut self) {
         self.damaged |= self.r.overrun();
     }
 
-    /// En rad av rutor om 64x64, med början i `row`.
+    /// A row of 64x64 squares, beginning at `row`.
     pub fn row(&mut self, row: usize, recycled: Chunk) -> Chunk {
         self.out = recycled;
         self.out.blocks.clear();
@@ -334,13 +334,13 @@ impl<'a> Tile<'a> {
         std::mem::take(&mut self.out)
     }
 
-    /// 6.4.3. `size` är 8x8, 16x16, 32x32 eller 64x64. `FAST` är för processorer med BMI2 och LZCNT:
-    /// varje svar skiftar ett antal steg som först måste räknas fram.
+    /// 6.4.3. `size` is 8x8, 16x16, 32x32 or 64x64. `FAST` is for processors with BMI2 and LZCNT:
+    /// every answer shifts a number of steps that must first be computed.
     #[inline(always)]
     fn partition<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
         #[cfg(target_arch = "x86_64")]
         if FAST {
-            // SAFETY: `row` väljer bara `FAST` när processorn har det.
+            // SAFETY: `row` chooses `FAST` only when the processor has it.
             unsafe { self.partition_fast(row, col, size) };
             return;
         }
@@ -385,7 +385,7 @@ impl<'a> Tile<'a> {
         if self.count {
             self.counts.partition[context][split] += 1;
         }
-        // Hel, två över varandra, två bredvid varandra, fyra.
+        // Whole, two above each other, two beside each other, four.
         let part = [size, size - 1, size - 2, size - 3][split];
         if size == BLOCK_8X8 {
             self.block::<FAST>(row, col, part);
@@ -412,7 +412,7 @@ impl<'a> Tile<'a> {
                 }
             }
         }
-        // 15 >> log2 av bredden i rutor om 4x4.
+        // 15 >> log2 of the width in 4x4 units.
         let mask = |n: u8| 15u8 >> n.trailing_zeros();
         let (above, left) = (mask(WIDE_4[usize::from(part)]), mask(HIGH_4[usize::from(part)]));
         for i in 0..wide {
@@ -423,13 +423,13 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// 6.4.4. `FAST` är för processorer med BMI2 och LZCNT:
-    /// varje svar skiftar ett antal steg som först måste räknas fram.
+    /// 6.4.4. `FAST` is for processors with BMI2 and LZCNT:
+    /// every answer shifts a number of steps that must first be computed.
     #[inline(always)]
     fn block<const FAST: bool>(&mut self, row: usize, col: usize, size: u8) {
         #[cfg(target_arch = "x86_64")]
         if FAST {
-            // SAFETY: `row` väljer bara `FAST` när processorn har det.
+            // SAFETY: `row` chooses `FAST` only when the processor has it.
             unsafe { self.block_fast(row, col, size) };
             return;
         }
@@ -453,12 +453,12 @@ impl<'a> Tile<'a> {
         let s = usize::from(size);
         let h = self.c.header;
         let (wide, high) = (usize::from(WIDE_8[s]), usize::from(HIGH_8[s]));
-        // Delen som ligger i bilden, och i kolumnen.
+        // The part that is in the picture, and in the column.
         let (w, hh) = (wide.min(self.end - col), high.min(self.mi_rows - row));
         let at = col - self.start;
         let up = (row > 0).then(|| self.above[at]);
         let left = (col > self.start).then(|| self.left[row & 7]);
-        // En egen kopia, så att den får ligga i register.
+        // A copy of its own, so that it may stay in registers.
         let mut own = self.r.clone();
         let r = &mut own;
         let mut b = Block { row: row as u16, col: col as u16, size, ..Block::default() };
@@ -615,7 +615,7 @@ impl<'a> Tile<'a> {
         6 + u8::from(r.read(p[8]))
     }
 
-    /// Delarna i ett block under 8x8: vilka som läses, och hur stora de är.
+    /// The parts in a block below 8x8: which ones are read, and how large they are.
     fn parts(size: u8) -> (&'static [usize], usize, usize) {
         match size {
             0 => (&[0, 1, 2, 3], 1, 1),
@@ -633,7 +633,7 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// 6.4.6, i bilder utan rörelse.
+    /// 6.4.6, in pictures without motion.
     #[inline(always)]
     fn key_modes(&mut self, r: &mut BoolDecoder, b: &mut Block, up: Option<Edge>, left: Option<Edge>) {
         let above = up.map_or([DC_PRED; 2], |e| e.modes);
@@ -648,7 +648,7 @@ impl<'a> Tile<'a> {
         b.uv_mode = Self::intra_mode(r, &t::KF_UV_MODE_PROBS[usize::from(b.modes[3])]);
     }
 
-    /// 6.4.15, i bilder med rörelse.
+    /// 6.4.15, in pictures with motion.
     #[inline(always)]
     fn intra_modes(&mut self, r: &mut BoolDecoder, b: &mut Block) {
         let (parts, wide, high) = Self::parts(b.size);
@@ -717,7 +717,7 @@ impl<'a> Tile<'a> {
         }
         let mut mode = ZERO;
         if features.skip {
-            // Mindre block får inte ha den egenskapen.
+            // Smaller blocks may not have that property.
             self.damaged |= b.size < BLOCK_8X8;
         } else if b.size >= BLOCK_8X8 {
             mode = Self::inter_mode(r, &self.c, &mut self.counts, self.count, context);
@@ -785,7 +785,7 @@ impl<'a> Tile<'a> {
         NEAREST + mode as u8
     }
 
-    /// 6.4.19. Säger också om vektorn är inom det tillåtna.
+    /// 6.4.19. Also tells whether the vector is within what is allowed.
     #[inline(always)]
     fn read_mv(r: &mut BoolDecoder, c: &Context, counts: &mut Counts, count: bool, best: Mv) -> (Mv, bool) {
         let precise = c.header.high_precision && mvref::small(best);
@@ -845,7 +845,7 @@ impl<'a> Tile<'a> {
             if count {
                 n.sign[usize::from(sign)] += 1;
                 n.classes[class] += 1;
-                // Den sista biten räknas också när den inte lästes.
+                // The last bit is also counted when it was not read.
                 if class == 0 {
                     n.class0[whole] += 1;
                     n.class0_fr[whole][part] += 1;
@@ -919,7 +919,7 @@ impl<'a> Tile<'a> {
         }
     }
 
-    /// 6.4.21, bara koefficienterna. Säger om det fanns några.
+    /// 6.4.21, only the coefficients. Tells whether there were any.
     #[inline(always)]
     fn residual(&mut self, b: &Block, segment: usize) -> bool {
         let format = self.c.header.format;
@@ -932,7 +932,7 @@ impl<'a> Tile<'a> {
             let step = 1usize << tx;
             let (w, h) = (usize::from(WIDE_8[size] * 2) >> sx, usize::from(HIGH_8[size] * 2) >> sy);
             let (x0, y0) = ((at * 2) >> sx, ((row & 7) * 2) >> sy);
-            // Det som finns kvar av bilden, i rutor om 4x4.
+            // What remains of the picture, in 4x4 units.
             let right = ((self.mi_cols * 2) >> sx) - ((usize::from(b.col) * 2) >> sx);
             let below = ((self.mi_rows * 2) >> sy) - ((row * 2) >> sy);
             for y in (0..h).step_by(step) {
@@ -952,7 +952,7 @@ impl<'a> Tile<'a> {
                         mark(&mut self.left_nonzero[plane], y0 + y, tx, nonzero);
                         continue;
                     }
-                    // Utanför bilden finns ingenting.
+                    // Outside the picture there is nothing.
                     let (r, d) = (step.min(right.saturating_sub(x)), step.min(below.saturating_sub(y)));
                     let above = &mut self.above_nonzero[plane][x0 + x..x0 + x + step];
                     above[..r].fill(nonzero.into());
@@ -977,7 +977,7 @@ impl<'a> Tile<'a> {
         let colour = usize::from(plane > 0);
         let context = usize::from(marked(&self.above_nonzero[plane], x, tx)) + usize::from(marked(&self.left_nonzero[plane], y, tx));
         let probs = &self.coef_probs[size][colour][inter];
-        // De flesta blocken är tomma, och kostar bara den här frågan.
+        // Most blocks are empty, and cost only this question.
         if !self.r.read(probs[context][0]) {
             self.counts.token[size][colour][inter].0[context][3] += u32::from(self.count);
             self.out.coefs.push(0);
@@ -1002,7 +1002,7 @@ impl<'a> Tile<'a> {
         );
         #[cfg(target_arch = "x86_64")]
         if lookup.bits {
-            // SAFETY: processorn har det bygget kräver.
+            // SAFETY: the processor has what the build requires.
             unsafe { t.read_fast(&mut self.r, counts, &mut self.cache, &mut self.out.coefs) };
             return true;
         }
@@ -1011,7 +1011,7 @@ impl<'a> Tile<'a> {
     }
 }
 
-/// Är någon av de `1 << tx` flaggorna satt?
+/// Is any of the `1 << tx` flags set?
 #[inline(always)]
 fn marked(line: &[u8], at: usize, tx: u8) -> bool {
     let line = line.get(at..).unwrap_or(&[]);
@@ -1023,7 +1023,7 @@ fn marked(line: &[u8], at: usize, tx: u8) -> bool {
     }
 }
 
-/// Nollar `count` flaggor: 1, 2, 4, 8 eller 16.
+/// Clears `count` flags: 1, 2, 4, 8 or 16.
 #[inline(always)]
 fn clear(line: &mut [u8], at: usize, count: usize) {
     let line = &mut line[at..];
@@ -1037,7 +1037,7 @@ fn clear(line: &mut [u8], at: usize, count: usize) {
     }
 }
 
-/// Sätter de `1 << tx` flaggorna.
+/// Sets the `1 << tx` flags.
 #[inline(always)]
 fn mark(line: &mut [u8], at: usize, tx: u8, value: bool) {
     let value = u8::from(value);
@@ -1050,33 +1050,33 @@ fn mark(line: &mut [u8], at: usize, tx: u8, value: bool) {
     }
 }
 
-/// Det som är känt om ett transformblock innan koefficienterna läses.
+/// What is known about a transform block before the coefficients are read.
 struct Tokens<'a> {
     scan: &'a [[u16; 4]],
     probs: &'a [[u8; 4]; 64],
     pareto: &'a [[u8; 8]; 256],
-    /// Sammanhanget för den första.
+    /// The context for the first one.
     context: usize,
-    /// För den första, och för de andra.
+    /// For the first one, and for the others.
     quant: [i32; 2],
-    /// 1 när värdena ska halveras.
+    /// 1 when the values are to be halved.
     half: u32,
     depth: u8,
-    /// 1 när det som läses ska räknas.
+    /// 1 when what is read is to be counted.
     count: u32,
 }
 
 impl Tokens<'_> {
-    /// Ett transformblock som har något i sig: den första frågan är läst.
+    /// A transform block that has something in it: the first question has been read.
     ///
-    /// Egen funktion, så att det som ändras för varje symbol får register.
+    /// A function of its own, so that what changes for each symbol gets registers.
     #[inline(never)]
     fn read_plain(&self, r: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) {
         self.read(r, counts, cache, out)
     }
 
-    /// Byggd för processorer med BMI2 och LZCNT: varje symbol skiftar ett
-    /// antal steg som först måste räknas fram.
+    /// Built for processors with BMI2 and LZCNT: every symbol shifts a
+    /// number of steps that must first be computed.
     #[cfg(target_arch = "x86_64")]
     #[inline(never)]
     #[target_feature(enable = "bmi1,bmi2,lzcnt")]
@@ -1086,25 +1086,25 @@ impl Tokens<'_> {
 
     #[inline(always)]
     fn read(&self, decoder: &mut BoolDecoder, counts: (&mut [[u32; 4]; 64], &mut [u32; 64]), cache: &mut [u8; 1024], out: &mut Vec<u32>) {
-        // En egen kopia, så att den får ligga i register.
+        // A copy of its own, so that it may stay in registers.
         let mut own = decoder.clone();
         let r = &mut own;
         let (scan, probs, count) = (self.scan, self.probs, self.count);
         let (token_counts, more_counts) = counts;
         let head = out.len();
         out.reserve(scan.len() + 1);
-        // Först antalet, sedan koefficienterna.
+        // First the count, then the coefficients.
         let (space, _) = out.spare_capacity_mut().split_at_mut(scan.len() + 1);
         let mut found = 0;
 
-        // Grannarna är högst 5 var, så sammanhanget är också högst 5.
+        // The neighbors are at most 5 each, so the context is also at most 5.
         let near = |cache: &[u8; 1024], entry: &[u16; 4]| {
             let sum = usize::from(cache[usize::from(entry[1]) & 1023]) + usize::from(cache[usize::from(entry[2]) & 1023]);
             ((sum + 1) >> 1) + usize::from(entry[3])
         };
         let mut quant = self.quant[0];
         let mut at = 0;
-        // Bandet gånger åtta plus sammanhanget. Det första bandet är 0.
+        // The band times eight plus the context. The first band is 0.
         let mut place = self.context;
         let mut first = true;
         'block: while let Some(mut entry) = scan.get(at) {
@@ -1145,12 +1145,12 @@ impl Tokens<'_> {
             }
         }
         space[0].write(found as u32);
-        // SAFETY: plats 0 till `found` är skrivna, i minne som `out` har.
+        // SAFETY: places 0 to `found` are written, in memory that `out` has.
         unsafe { out.set_len(head + 1 + found) };
         *decoder = own;
     }
 
-    /// Värden från två och uppåt (token_tree och 6.4.26), med energy_class.
+    /// Values from two and up (token_tree and 6.4.26), with energy_class.
     #[inline(always)]
     fn large(r: &mut BoolDecoder, p: &[u8; 8], depth: u8) -> (u32, u8) {
         if !r.read(p[0]) {
@@ -1174,7 +1174,7 @@ impl Tokens<'_> {
     }
 }
 
-/// Referenserna i ett block bredvid.
+/// The references in a neighboring block.
 #[derive(Clone, Copy)]
 struct Near {
     refs: [u8; 2],
@@ -1192,7 +1192,7 @@ impl Near {
     }
 }
 
-/// comp_mode i avsnitt 9.3.2.
+/// comp_mode in section 9.3.2.
 fn mode_context(up: Option<Near>, left: Option<Near>, fixed: u8) -> usize {
     match (up, left) {
         (Some(a), Some(l)) => match (a.single(), l.single()) {
@@ -1206,7 +1206,7 @@ fn mode_context(up: Option<Near>, left: Option<Near>, fixed: u8) -> usize {
     }
 }
 
-/// comp_ref i avsnitt 9.3.2. `var` är platsen för den valbara referensen.
+/// comp_ref in section 9.3.2. `var` is the place of the variable reference.
 fn compound_context(up: Option<Near>, left: Option<Near>, c: Compound, var: usize) -> usize {
     let [first, second] = c.variable;
     let pick = |e: Near| if e.single() { e.refs[0] } else { e.refs[var] };
@@ -1257,7 +1257,7 @@ fn compound_context(up: Option<Near>, left: Option<Near>, c: Compound, var: usiz
 const LAST: u8 = 1;
 const GOLDEN: u8 = 2;
 
-/// single_ref_p1 i avsnitt 9.3.2.
+/// single_ref_p1 in section 9.3.2.
 fn single_context_1(up: Option<Near>, left: Option<Near>) -> usize {
     let one = |e: Near| if e.single() { 4 * usize::from(e.refs[0] == LAST) } else { 1 + usize::from(e.has(LAST)) };
     match (up, left) {
@@ -1279,7 +1279,7 @@ fn single_context_1(up: Option<Near>, left: Option<Near>) -> usize {
     }
 }
 
-/// single_ref_p2 i avsnitt 9.3.2.
+/// single_ref_p2 in section 9.3.2.
 fn single_context_2(up: Option<Near>, left: Option<Near>) -> usize {
     let golden = |e: Near| usize::from(e.has(GOLDEN));
     let one = |e: Near| {

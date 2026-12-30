@@ -1,25 +1,25 @@
-//! Hjälpare som avkodar bildens rader tillsammans med tråden som matar in.
-//! Den väntar tills alla är klara, så bilden blir varken senare eller
-//! annorlunda, och en hjälpare som vaknar för sent gör ingenting.
+//! Helpers that decode the picture's rows together with the thread that feeds in. That thread
+//! waits until all are done, so the picture is neither later nor different, and a helper that
+//! wakes up too late does nothing.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
 use crate::video::effort;
 
-/// Det som ska göras, av alla på en gång. Pekaren gäller så länge `run` väntar.
+/// What is to be done, by all at once. The pointer is valid as long as `run` waits.
 #[derive(Clone, Copy)]
 struct Job(*const (dyn Fn() + Sync));
 
-// SAFETY: det som pekas ut är `Sync`, och `run` väntar tills ingen använder det.
+// SAFETY: what is pointed to is `Sync`, and `run` waits until nobody uses it.
 unsafe impl Send for Job {}
 
 #[derive(Default)]
 struct State {
     job: Option<Job>,
-    /// Så många hjälpare till får ta jobbet.
+    /// This many more helpers may take the job.
     wanted: usize,
-    /// Så många håller på.
+    /// This many are working.
     running: usize,
     panicked: bool,
     closing: bool,
@@ -47,7 +47,7 @@ impl Shared {
             state.wanted -= 1;
             state.running += 1;
             drop(state);
-            // SAFETY: `run` lämnar inte ifrån sig jobbet så länge `running` räknar oss.
+            // SAFETY: `run` does not let go of the job as long as `running` counts us.
             let went = catch_unwind(AssertUnwindSafe(|| unsafe { (*job.0)() }));
             effort::tick();
             state = self.lock();
@@ -60,14 +60,14 @@ impl Shared {
     }
 }
 
-/// Hjälparna. De startas först när de behövs.
+/// The helpers. They are not started until they are needed.
 #[derive(Default)]
 pub struct Crew {
     shared: Arc<Shared>,
     helpers: Vec<JoinHandle<()>>,
 }
 
-/// Väntar in hjälparna, också om det egna arbetet går sönder.
+/// Waits for the helpers, even if our own work breaks.
 struct Finish<'a>(&'a Shared);
 
 impl Drop for Finish<'_> {
@@ -81,8 +81,8 @@ impl Drop for Finish<'_> {
 }
 
 impl Crew {
-    /// Gör `job` här och hos högst `helpers` hjälpare samtidigt. `job` delar
-    /// själv upp arbetet, och är klar när inget finns kvar.
+    /// Does `job` here and in at most `helpers` helpers at the same time. `job` divides the work
+    /// itself, and is done when nothing is left.
     pub fn run(&mut self, helpers: usize, job: &(dyn Fn() + Sync)) {
         while self.helpers.len() < helpers {
             let (shared, effort) = (self.shared.clone(), effort::here());
@@ -95,8 +95,8 @@ impl Crew {
                 Err(_) => break,
             }
         }
-        // SAFETY: bara livslängden ändras. `Finish` väntar tills ingen har
-        // jobbet kvar innan `run` är slut.
+        // SAFETY: only the lifetime changes. `Finish` waits until nobody still has the job before
+        // `run` ends.
         let kept = unsafe { std::mem::transmute::<*const (dyn Fn() + Sync), *const (dyn Fn() + Sync + 'static)>(job) };
         let mut state = self.shared.lock();
         (state.job, state.wanted, state.panicked) = (Some(Job(kept)), helpers, false);
@@ -107,7 +107,7 @@ impl Crew {
         let finish = Finish(&self.shared);
         job();
         drop(finish);
-        assert!(!self.shared.lock().panicked, "en hjälpare gick sönder");
+        assert!(!self.shared.lock().panicked, "a helper broke");
     }
 }
 

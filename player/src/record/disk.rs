@@ -1,6 +1,6 @@
-//! Filen som spelas in. Skrivs löpande, så att det som är inspelat finns kvar även
-//! om programmet dör, och slutar alltid på en hel bit. En fil som är klar ligger på
-//! disken på riktigt, så att den tål ett strömavbrott.
+//! The file being recorded. Written continuously, so that what is recorded remains even
+//! if the program dies, and always ends at a whole piece. A file that is finished is on the
+//! disk for real, so that it survives a power failure.
 use super::fail::Fail;
 use crate::net::Cause;
 use std::collections::VecDeque;
@@ -9,16 +9,16 @@ use std::io::{ErrorKind, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// Så mycket samlas som mest, och så länge, innan det skrivs.
+/// At most this much is gathered, and for this long, before it is written.
 const GATHER: usize = 256 << 10;
 const PATIENCE: Duration = Duration::from_millis(500);
 
 pub trait Output: Write + Send {
-    /// Kortar det som är skrivet till så många bytes.
+    /// Shortens what is written to this many bytes.
     fn cut(&mut self, length: u64);
-    /// Skriver över något som redan finns.
+    /// Overwrites something that already exists.
     fn patch(&mut self, at: u64, data: &[u8]) -> std::io::Result<()>;
-    /// Väntar tills allt ligger på disken på riktigt.
+    /// Waits until everything is on the disk for real.
     fn settle(&mut self) -> std::io::Result<()>;
 }
 
@@ -37,45 +37,45 @@ impl Output for File {
     }
 }
 
-/// Något som skrivs över när allt annat är klart: var, och med vad.
+/// Something that is overwritten when everything else is finished: where, and with what.
 pub type Patch = (u64, Vec<u8>);
 
 pub struct Disk {
     output: Box<dyn Output>,
     waiting: Vec<u8>,
     since: Instant,
-    /// Så mycket finns i filen.
+    /// The file contains this much.
     pub written: u64,
-    /// Så lång är varje hel bit. Noll när det som skrivs på en gång hör ihop.
+    /// Every whole piece is this long. Zero when what is written at once belongs together.
     grain: u64,
-    /// Var de hela bitarna som väntar slutar, och den senaste som är skriven.
+    /// Where the whole pieces that are waiting end, and the latest that is written.
     ends: VecDeque<u64>,
     whole: u64,
-    /// Finns namnet på disken än?
+    /// Is the name on the disk yet?
     folder: Option<File>,
 }
 
 pub(crate) fn explain(error: &std::io::Error) -> String {
     match error.kind() {
-        ErrorKind::StorageFull => "disken är full".into(),
-        ErrorKind::QuotaExceeded => "utrymmet du får använda på disken är slut".into(),
-        ErrorKind::FileTooLarge => "filen är för stor för disken".into(),
-        ErrorKind::PermissionDenied => "det går inte att skriva i mappen".into(),
-        ErrorKind::ReadOnlyFilesystem => "disken går bara att läsa".into(),
-        ErrorKind::NotFound => "mappen finns inte".into(),
-        _ => format!("filen går inte att skriva: {error}"),
+        ErrorKind::StorageFull => "the disk is full".into(),
+        ErrorKind::QuotaExceeded => "the space you may use on the disk is full".into(),
+        ErrorKind::FileTooLarge => "the file is too large for the disk".into(),
+        ErrorKind::PermissionDenied => "the folder can't be written to".into(),
+        ErrorKind::ReadOnlyFilesystem => "the disk can only be read".into(),
+        ErrorKind::NotFound => "the folder does not exist".into(),
+        _ => format!("the file can't be written: {error}"),
     }
 }
 
 impl Disk {
-    /// En tom fil får finnas redan, men aldrig en som har något i sig.
+    /// An empty file may already exist, but never one that has something in it.
     pub fn create(path: &str, grain: u64) -> Result<Self, Fail> {
         if std::fs::metadata(path).is_ok_and(|m| m.is_dir() || m.len() > 0) {
-            return Err(Fail::new(Cause::Disk, "filen finns redan"));
+            return Err(Fail::new(Cause::Disk, "the file already exists"));
         }
         let file = OpenOptions::new().write(true).create(true).truncate(false).open(path).map_err(|e| Fail::disk(&e))?;
         let folder = Path::new(path).parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
-        // Windows öppnar inte mappar, och behöver det inte.
+        // Windows does not open folders, and does not need it.
         let folder = folder.filter(|_| cfg!(unix)).and_then(|f| File::open(f).ok());
         Ok(Self { folder, ..Self::new(Box::new(file), grain) })
     }
@@ -84,7 +84,7 @@ impl Disk {
         Self { output, waiting: Vec::new(), since: Instant::now(), written: 0, grain, ends: VecDeque::new(), whole: 0, folder: None }
     }
 
-    /// Tar hand om allt i `data`, som slutar på en hel bit, och tömmer den.
+    /// Takes care of everything in `data`, which ends at a whole piece, and empties it.
     pub fn write(&mut self, data: &mut Vec<u8>) -> Result<(), Fail> {
         if data.is_empty() && self.waiting.is_empty() {
             return Ok(());
@@ -129,8 +129,8 @@ impl Disk {
         }
     }
 
-    /// Skriver det sista, och sedan rättelserna i tur och ordning. Varje steg ligger
-    /// på disken innan nästa börjar, så att filen går att läsa var det än tar slut.
+    /// Writes the last part, and then the corrections one after another. Each step is on
+    /// the disk before the next starts, so that the file can be read wherever it ends.
     pub fn finish(&mut self, patches: Vec<Patch>) -> Result<(), Fail> {
         self.flush()?;
         self.settle()?;
@@ -139,14 +139,14 @@ impl Disk {
             self.settle()?;
         }
         if let Some(folder) = self.folder.take() {
-            let _ = folder.sync_all(); // Alla disksystem kan inte det.
+            let _ = folder.sync_all(); // Not all file systems can do that.
         }
         Ok(())
     }
 
     fn settle(&mut self) -> Result<(), Fail> {
         match self.output.settle() {
-            // Det är ingen vanlig fil, eller en disk som inte kan lova något.
+            // It is not an ordinary file, or a disk that cannot promise anything.
             Err(e) if !matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported) => Err(Fail::disk(&e)),
             _ => Ok(()),
         }
@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
-    /// Disken, hur stor den är, och hur mycket som låg säkert varje gång någon frågade.
+    /// The disk, how large it is, and how much was stored safely each time someone asked.
     struct Small(Arc<Mutex<Vec<u8>>>, usize, Arc<Mutex<Vec<Vec<u8>>>>);
 
     impl Write for Small {
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!((disk.written, all.lock().unwrap().len()), (18_800, 18_800));
         let error = disk.write(&mut vec![2; 188 * 2000]).unwrap_err();
         let whole = 100_000 - 100_000 % 188;
-        assert_eq!((&error.text[..], disk.written, all.lock().unwrap().len()), ("disken är full", whole, whole as usize));
+        assert_eq!((&error.text[..], disk.written, all.lock().unwrap().len()), ("the disk is full", whole, whole as usize));
     }
 
     #[test]
@@ -215,7 +215,7 @@ mod tests {
         disk.flush().unwrap();
         disk.write(&mut vec![1; 400]).unwrap();
         disk.write(&mut vec![1; 400]).unwrap();
-        assert_eq!(disk.flush().unwrap_err(), Fail::new(Cause::DiskFull, "disken är full"));
+        assert_eq!(disk.flush().unwrap_err(), Fail::new(Cause::DiskFull, "the disk is full"));
         assert_eq!((disk.written, all.lock().unwrap().len()), (9900, 9900));
     }
 
@@ -225,7 +225,7 @@ mod tests {
         let mut disk = Disk::new(Box::new(Small(all, 100, safe.clone())), 0);
         disk.write(&mut b"abcdef".to_vec()).unwrap();
         disk.finish(vec![(1, b"XY".to_vec()), (0, b"Z".to_vec())]).unwrap();
-        // Varje steg för sig: rättelsen som gäller sist får inte hamna först.
+        // Each step by itself: the correction that applies last must not end up first.
         assert_eq!(*safe.lock().unwrap(), [b"abcdef", b"aXYdef", b"ZXYdef"]);
     }
 
@@ -238,8 +238,8 @@ mod tests {
         std::fs::write(&path, b"").unwrap();
         assert!(Disk::create(name, 188).is_ok());
         std::fs::write(&path, b"film").unwrap();
-        assert_eq!(Disk::create(name, 188).err().map(|e| e.text).as_deref(), Some("filen finns redan"));
-        assert_eq!(Disk::create(folder.join("saknas/a.ts").to_str().unwrap(), 188).err().map(|e| e.text).as_deref(), Some("mappen finns inte"));
+        assert_eq!(Disk::create(name, 188).err().map(|e| e.text).as_deref(), Some("the file already exists"));
+        assert_eq!(Disk::create(folder.join("saknas/a.ts").to_str().unwrap(), 188).err().map(|e| e.text).as_deref(), Some("the folder does not exist"));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

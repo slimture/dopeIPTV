@@ -1,28 +1,28 @@
-//! En avkodad yta: ljusstyrkan i ett plan och de två färgerna om vartannat i
-//! ett annat, så som Apples kretsar lägger dem.
+//! A decoded surface: the luma in one plane and the two chroma components interleaved in
+//! another, the way Apple's hardware lays them out.
 use super::Shape;
 use crate::video::{Card, Memory, Samples, View};
 use std::any::Any;
 use std::sync::OnceLock;
 
-/// Minnet bakom ytan.
+/// The memory behind the surface.
 pub trait Buffer: Send + Sync + 'static {
-    /// Ljusstyrkans bredd och höjd.
+    /// Width and height of the luma.
     fn size(&self) -> (usize, usize);
-    /// Kör `f` med planets byte och avståndet mellan raderna, eller ger falskt.
+    /// Runs `f` with the plane's bytes and the distance between the rows, or returns false.
     fn read(&self, plane: usize, f: &mut dyn FnMut(&[u8], usize)) -> bool;
 }
 
 pub struct Surface<B> {
-    /// Den som ritar med Metal använder den som den är.
+    /// Drawing with Metal uses it as it is.
     pub buffer: B,
     pub shape: Shape,
-    /// Var i den kodade bilden bufferten börjar. Kretsen kan ha klippt bort
-    /// det som inte ska synas.
+    /// Where in the coded picture the buffer begins. The hardware may have cropped away
+    /// what is not to be shown.
     pub from: (usize, usize),
-    /// OpenGL får ta den som den är, utan att den går genom datorns minne.
+    /// OpenGL may take it as it is, without it passing through the computer's memory.
     pub direct: bool,
-    /// Hämtade till vanligt minne, första gången någon läser dem.
+    /// Fetched to ordinary memory, the first time someone reads them.
     light: OnceLock<Vec<Plain>>,
     tint: OnceLock<Vec<Plain>>,
 }
@@ -33,7 +33,7 @@ enum Plain {
 }
 
 impl<B: Buffer> Surface<B> {
-    /// Inget när storleken varken är hela den kodade bilden eller den synliga.
+    /// None when the size is neither the whole coded picture nor the visible one.
     pub fn new(buffer: B, shape: Shape) -> Option<Self> {
         let (x, y, width, height) = shape.visible;
         let from = match buffer.size() {
@@ -44,8 +44,8 @@ impl<B: Buffer> Surface<B> {
         Some(Self { buffer, shape, from, direct: false, light: OnceLock::new(), tint: OnceLock::new() })
     }
 
-    /// Alla värden i ett av buffertens plan, `parts` om vartannat, på sina
-    /// platser i den kodade bilden. Det som bufferten saknar blir grått.
+    /// All values in one of the buffer's planes, `parts` interleaved, at their
+    /// places in the coded picture. What the buffer lacks becomes gray.
     fn fetch(&self, plane: usize, parts: usize) -> Vec<Plain> {
         let (sx, sy) = if plane == 0 { (0, 0) } else { self.shape.sampling.shift() };
         let (width, height) = (self.shape.coded.0 >> sx, self.shape.coded.1 >> sy);
@@ -62,7 +62,7 @@ impl<B: Buffer> Surface<B> {
                 let to = (top + y) * width + left;
                 for part in 0..parts {
                     if deep {
-                        // Bitarna ligger högst upp i varje ord.
+                        // The bits are at the top of each word.
                         let points = row.chunks_exact(2 * parts).take(columns);
                         more[part][to..].iter_mut().zip(points).for_each(|(o, p)| *o = u16::from_le_bytes([p[2 * part], p[2 * part + 1]]) >> (16 - depth));
                     } else {
@@ -128,7 +128,7 @@ mod tests {
     fn tio_bitar_ligger_hogst_upp_och_fargerna_om_vartannat() {
         let shape = Shape { coded: (4, 2), visible: (0, 0, 4, 2), sampling: Sampling::C420, depth: 10, full: false };
         let words = |v: &[u16]| v.iter().flat_map(|v| (v << 6).to_le_bytes()).collect::<Vec<u8>>();
-        // Raderna är längre än bilden.
+        // The rows are longer than the picture.
         let planes = [(words(&[1, 2, 3, 1023, 9, 9, 5, 6, 7, 8]), 12), (words(&[500, 600, 501, 601]), 12)];
         let surface = Surface::new(Block { size: (4, 2), planes }, shape).unwrap();
         assert_eq!(numbers(surface.plane(0)), [1, 2, 3, 1023, 5, 6, 7, 8]);

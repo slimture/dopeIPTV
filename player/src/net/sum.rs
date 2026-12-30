@@ -1,7 +1,7 @@
-//! SHA-1 och SHA-256 (FIPS 180-4), HMAC (RFC 2104) och PBKDF2 (RFC 8018). För
-//! lösenord i HTTP och SRT, aldrig för att skydda något på egen hand.
+//! SHA-1 and SHA-256 (FIPS 180-4), HMAC (RFC 2104) and PBKDF2 (RFC 8018). For passwords in HTTP and
+//! SRT, never to protect anything on their own.
 
-/// Fyller ut `data` till hela block, med längden sist.
+/// Pads `data` to whole blocks, with the length last.
 fn blocks(data: &[u8]) -> Vec<u8> {
     let mut all = data.to_vec();
     all.push(0x80);
@@ -37,7 +37,7 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     std::array::from_fn(|i| state[i / 4].to_be_bytes()[i % 4])
 }
 
-/// De första 32 bitarna av bråkdelen i roten ur de första primtalen, kvadrat eller kubik.
+/// The first 32 bits of the fraction in the root of the first primes, square or cube.
 const fn roots<const N: usize>(cube: bool) -> [u32; N] {
     let (mut out, mut found, mut n) = ([0; N], 0, 2u128);
     while found < N {
@@ -47,7 +47,7 @@ const fn roots<const N: usize>(cube: bool) -> [u32; N] {
             d += 1;
         }
         if prime {
-            // Heltalsroten ur n gånger 2^64 (2^96) är roten ur n med 32 bitar bråkdel.
+            // The integer root of n times 2^64 (2^96) is the root of n with 32 bits of fraction.
             let wanted = n << if cube { 96 } else { 64 };
             let (mut low, mut high) = (0u128, 1u128 << 40);
             while high - low > 1 {
@@ -104,7 +104,7 @@ fn hmac(key: &[u8], data: &[u8]) -> [u8; 20] {
     sha1(&[&block.map(|b| b ^ 0x5c)[..], &inner].concat())
 }
 
-/// En nyckel ur ett lösenord, med HMAC-SHA-1.
+/// A key from a password, with HMAC-SHA-1.
 pub fn pbkdf2(password: &[u8], salt: &[u8], rounds: usize, length: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for part in 1u32.. {
@@ -142,7 +142,7 @@ mod tests {
         for length in 0..200 {
             assert_eq!(blocks(&vec![1; length]).len(), (length + 9).next_multiple_of(64), "{length}");
         }
-        // RFC 2202, 1, 2 och 6, och RFC 6070.
+        // RFC 2202, 1, 2 and 6, and RFC 6070.
         assert_eq!(hex(&hmac(&[0x0b; 20], b"Hi There")), "b617318655057264e28bc0b6fb378c8ef146be00");
         assert_eq!(hex(&hmac(b"Jefe", b"what do ya want for nothing?")), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
         assert_eq!(hex(&hmac(&[0xaa; 80], b"Test Using Larger Than Block-Size Key - Hash Key First")), "aa4ae5e15272d00e95705637ce8a3b55ed402112");

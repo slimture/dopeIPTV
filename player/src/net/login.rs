@@ -1,10 +1,10 @@
-//! Inloggning i HTTP och RTSP: Basic (RFC 7617) och Digest (RFC 7616 och 2617),
-//! där lösenordet aldrig skickas, bara en summa som gäller en gång.
+//! Login in HTTP and RTSP: Basic (RFC 7617) and Digest (RFC 7616 and 2617), where the password is
+//! never sent, only a hash that is valid once.
 use super::sum::{hex, sha256};
 use super::url::base64;
 use crate::audio::md5::Md5;
 
-/// Hur servern vill att vi loggar in.
+/// How the server wants us to log in.
 #[derive(Clone)]
 pub enum Login {
     Basic,
@@ -13,21 +13,21 @@ pub enum Login {
 
 #[derive(Clone)]
 pub struct Digest {
-    /// SHA-256 i stället för MD5, och namnet på sättet om servern skrev ett.
+    /// SHA-256 instead of MD5, and the name of the method if the server wrote one.
     sha: bool,
     name: Option<String>,
-    /// Lösenordets summa blandas med vår del, en gång för alla.
+    /// The hash of the password is mixed with our part, once and for all.
     session: bool,
     realm: String,
     nonce: String,
     opaque: Option<String>,
     qop: bool,
-    /// Användarnamnet ska också vara en summa.
+    /// The user name must also be a hash.
     hashed: bool,
-    /// Vår del. Den behöver bara vara ny, inte hemlig.
+    /// Our part. It only has to be new, not secret.
     own: String,
     count: u32,
-    /// Det förra svaret var rätt men för gammalt.
+    /// The previous answer was right but too old.
     pub stale: bool,
 }
 
@@ -37,10 +37,10 @@ fn md5(text: &str) -> String {
     hex(&sum.finish())
 }
 
-/// Ett sätt att logga in, och det som hör till: `Digest realm="a, b", nonce="c"`.
+/// A way to log in, and what belongs to it: `Digest realm="a, b", nonce="c"`.
 type Offer = (String, Vec<(String, String)>);
 
-/// Allt som erbjuds. Flera kan stå på samma rad, med komma mellan.
+/// Everything that is offered. Several can be on the same line, with commas between them.
 fn offers(line: &str) -> Vec<Offer> {
     let mut all: Vec<Offer> = Vec::new();
     let mut left = line;
@@ -135,14 +135,14 @@ impl Digest {
 }
 
 impl Login {
-    /// Det säkraste av det servern erbjuder som vi kan.
+    /// The most secure of what the server offers that we support.
     pub fn asked<'a>(lines: impl Iterator<Item = &'a str>) -> Option<Self> {
         let offers: Vec<Offer> = lines.flat_map(offers).collect();
         let digest = offers.iter().filter_map(Digest::new).max_by_key(|d| d.sha);
         digest.map(Self::Digest).or_else(|| offers.iter().any(|o| o.0.eq_ignore_ascii_case("Basic")).then_some(Self::Basic))
     }
 
-    /// Det som ska stå efter `Authorization:`.
+    /// What goes after `Authorization:`.
     pub fn line(&mut self, name: &str, password: &str, method: &str, uri: &str) -> String {
         match self {
             Self::Basic => format!("Basic {}", base64(format!("{name}:{password}").as_bytes())),
@@ -161,14 +161,14 @@ mod tests {
         Login::asked(lines.iter().copied())
     }
 
-    /// Med den vår del som exemplet har.
+    /// With the value of our part that the example has.
     fn example(line: &str, own: &str, name: &str, password: &str) -> String {
         let Some(Login::Digest(mut digest)) = asked(&[line]) else { panic!("{line}") };
         digest.own = own.into();
         digest.line(name, password, "GET", "/dir/index.html")
     }
 
-    /// Exemplen i RFC 7616, 3.9.1, och RFC 2617, 3.5, med och utan `qop`.
+    /// The examples in RFC 7616, 3.9.1, and RFC 2617, 3.5, with and without `qop`.
     #[test]
     fn exemplen_i_standarden() {
         let both = "realm=\"http-auth@example.org\", qop=\"auth, auth-int\", nonce=\"7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v\", opaque=\"FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS\"";
@@ -183,7 +183,7 @@ mod tests {
         let line = example(&format!("{OLD}, qop=\"auth,auth-int\""), "0a4f113b", "Mufasa", "Circle Of Life");
         assert!(line.contains("response=\"6629fae49393a05397450978507c4ef1\""), "{line}");
         assert!(example(OLD, "", "Mufasa", "Circle Of Life").contains("response=\"670fd8c2df070c60b045671b8b24ff02\""));
-        // Namnet som en summa: samma svar, men namnet syns inte.
+        // The name as a hash: the same answer, but the name is not visible.
         let line = example(&format!("{OLD}, userhash=true"), "", "Mufasa", "Circle Of Life");
         assert!(line.contains("userhash=true") && line.contains("670fd8c2") && !line.contains("Mufasa"));
     }
@@ -194,14 +194,14 @@ mod tests {
             Some(Login::Digest(d)) => Some(d.sha),
             _ => None,
         };
-        // Var för sig eller på samma rad.
+        // Separately or on the same line.
         assert_eq!(sha(asked(&["Basic realm=\"x\"", OLD])), Some(false));
         assert_eq!(sha(asked(&["Digest realm=\"a, b=c\",nonce=\"y\" , algorithm=SHA-256, Basic realm=\"x\", Digest realm=x, nonce=z"])), Some(true));
         assert_eq!(sha(asked(&["NTLM, Digest realm=\"x\", nonce=\"y\", algorithm=MD5-sess"])), Some(false));
         assert!(matches!(asked(&["Digest realm=\"x\", nonce=\"y\", algorithm=SHA-512-256, Basic realm=x"]), Some(Login::Basic)));
         assert!(asked(&["Bearer abc==", "Digest realm=\"x\"", "", "=", "\"", "Digest realm=\"x, nonce=y", ",,=\"\\"]).is_none());
         assert_eq!(Login::Basic.line("Aladdin", "open sesame", "GET", "/"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
-        // Räknaren går, vår del är densamma, och inget kan bli en ny rad eller ett nytt värde.
+        // The counter advances, our part stays the same, and nothing can become a new line or a new value.
         let mut login = asked(&["Digest realm=\"a\\\"b\", nonce=\"n\", qop=auth, stale=TRUE"]).unwrap();
         assert!(matches!(&login, Login::Digest(d) if d.stale && d.realm == "a\"b"));
         assert!(login.line("j\"\r\nX: y", "", "GET", "/").contains("nc=00000001") && login.line("jag", "", "GET", "/").contains("nc=00000002"));

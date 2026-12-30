@@ -1,5 +1,5 @@
-//! Ytan en bild avkodas till. Andra trådar får läsa den del som är
-//! färdig medan resten ännu skrivs.
+//! The surface a picture is decoded to. Other threads may read the part that is
+//! finished while the rest is still being written.
 use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,18 +9,18 @@ use super::pixel::Pixel;
 use crate::video::budget::{self, Charge, Ledger};
 use crate::video::{Memory, View};
 
-/// En del av ytans minne med en färdig början som alla får läsa och en
-/// rest som bara den som skriver rör. Gränsen flyttas bara framåt.
+/// A part of the surface memory with a finished beginning that everyone may read and a
+/// remainder that only the writer touches. The boundary only moves forward.
 struct Shared<T> {
-    /// En pekare, så att ingen referens till allt på en gång behöver finnas.
+    /// A pointer, so that no reference to everything at once needs to exist.
     pointer: *mut T,
     length: usize,
     frozen: AtomicUsize,
 }
 
-// SAFETY: det enda som delas mellan trådar är den färdiga början, som
-// aldrig skrivs igen. Resten nås bara genom den enda `Writer` som finns,
-// och den lånar ut det med `&mut self`.
+// SAFETY: the only thing shared between threads is the finished beginning, which
+// is never written again. The rest is reached only through the one `Writer` that exists,
+// and it lends it out with `&mut self`.
 unsafe impl<T: Send> Send for Shared<T> {}
 unsafe impl<T: Send + Sync> Sync for Shared<T> {}
 
@@ -29,64 +29,64 @@ impl<T> Shared<T> {
         (self.pointer, self.length)
     }
 
-    /// Den färdiga delen.
+    /// The finished part.
     fn frozen(&self) -> &[T] {
         let count = self.frozen.load(Ordering::Acquire);
-        // SAFETY: gränsen är aldrig större än längden (se `publish`), och
-        // det som ligger före den skrivs aldrig mer.
+        // SAFETY: the boundary is never greater than the length (see `publish`), and
+        // what lies before it is never written again.
         unsafe { std::slice::from_raw_parts(self.pointer, count.min(self.length)) }
     }
 }
 
-/// Planen och makroblocken i en enda följd. I stycken på 16 byte, så att
-/// systemet lämnar nollade sidor utan att de skrivs, och en följd så lång
-/// att det kan ge stora sidor.
+/// The planes and the macroblocks in a single run. In pieces of 16 bytes, so that
+/// the system hands out zeroed pages without them being written, and a run long enough
+/// that it can give large pages.
 type Block = Vec<u128>;
 
-/// Lägger ut `length` värden i blocket, från `at` och framåt.
+/// Lays out `length` values in the block, from `at` onwards.
 fn part<T>(block: &mut Block, at: &mut usize, length: usize) -> Shared<T> {
     const { assert!(align_of::<T>() <= align_of::<u128>()) };
     let size = (length * size_of::<T>()).div_ceil(size_of::<u128>());
     assert!(*at + size <= block.len());
-    // SAFETY: delen ryms i blocket, enligt provet ovan, och delarna går inte in i varandra.
+    // SAFETY: the part fits in the block, by the check above, and the parts do not overlap.
     let pointer = unsafe { block.as_mut_ptr().add(*at) }.cast();
     *at += size;
     Shared { pointer, length, frozen: AtomicUsize::new(0) }
 }
 
-/// Vad som är sparat om varje makroblock i en färdig bild: det som
-/// kantfiltret och senare bilders direkta förutsägelse behöver.
+/// What is stored about each macroblock in a finished picture: what the
+/// deblocking filter and the direct prediction of later pictures need.
 #[derive(Clone, Copy)]
 pub struct MbInfo {
-    /// Rörelsevektor för varje 4x4-block, rad för rad, per lista.
+    /// Motion vector for each 4x4 block, row by row, per list.
     pub mv: [[[i16; 2]; 16]; 2],
-    /// Referensindex för varje 8x8-block, -1 där listan inte används.
+    /// Reference index for each 8x8 block, -1 where the list is not used.
     pub ref_idx: [[i8; 4]; 2],
-    /// Vilken bild indexet pekar på, se `ref_key`.
+    /// Which picture the index points to, see `ref_key`.
     pub ref_key: [[u32; 4]; 2],
-    /// 4x4-block som har koefficienter, en bit per block rad för rad.
+    /// 4x4 blocks that have coefficients, one bit per block row by row.
     pub nz: u16,
     pub flags: u8,
-    /// QPY, eller 0 för I_PCM.
+    /// QPY, or 0 for I_PCM.
     pub qp: i8,
-    /// Skivans nummer i bilden, från 1. Noll: aldrig avkodat.
+    /// The number of the slice in the picture, from 1. Zero: never decoded.
     pub slice: u16,
 }
 
 pub const INTRA: u8 = 1;
-/// Makroblocket är ett fält i en bild med både fält och helbilder.
+/// The macroblock is a field in a picture with both fields and frames.
 pub const FIELD: u8 = 2;
 pub const T8X8: u8 = 4;
-/// Inget fanns att avkoda: innehållet är lånat från en annan bild.
+/// There was nothing to decode: the content is borrowed from another picture.
 pub const CONCEALED: u8 = 8;
 
-/// En enda rörelse gäller för hela makroblocket.
+/// A single motion applies to the whole macroblock.
 pub const WHOLE: u8 = 16;
 
 pub const NO_REF: u32 = u32::MAX;
 
-/// En bild eller ett fält som referens: ytans nummer och delen, 0 för
-/// hela bilden, 1 för övre fältet och 2 för nedre.
+/// A picture or field as a reference: the number of the surface and the part, 0 for
+/// the whole picture, 1 for the top field and 2 for the bottom.
 pub fn ref_key(id: u32, part: u8) -> u32 {
     (id & 0x3fff_ffff) << 2 | u32::from(part)
 }
@@ -97,25 +97,25 @@ impl Default for MbInfo {
     }
 }
 
-/// Hur bilden i en yta är kodad, vilket avgör hur `MbInfo` ligger.
+/// How the picture in a surface is coded, which decides how `MbInfo` is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// En helbild: makroblocken rad för rad.
+    /// A frame: the macroblocks row by row.
     Frame,
-    /// Par av makroblock som är helbild eller fält vart för sig. Platsen
-    /// är ändå rad för rad, med parets övre på jämn rad.
+    /// Pairs of macroblocks that are frame or field individually. The position
+    /// is still row by row, with the upper one of the pair on an even row.
     Mbaff,
-    /// Två fält med raderna om vartannat: det övre fältets makroblock på
-    /// jämna rader och det nedres på udda.
+    /// Two fields with interleaved rows: the macroblocks of the top field on
+    /// even rows and those of the bottom on odd ones.
     Fields,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
-    /// Bredd och höjd i makroblock, för hela bilden.
+    /// Width and height in macroblocks, for the whole picture.
     pub mbw: usize,
     pub mbh: usize,
-    /// chroma_format_idc: 0, 1, 2 eller 3.
+    /// chroma_format_idc: 0, 1, 2 or 3.
     pub chroma: u8,
     pub depth: u8,
 }
@@ -125,7 +125,7 @@ impl Geometry {
         if plane == 0 { self.mbw * 16 } else { self.mbw * self.chroma_width() }
     }
 
-    /// Rader i ett plan.
+    /// Rows in a plane.
     pub fn rows(&self, plane: usize) -> usize {
         match (plane, self.chroma) {
             (0, _) | (_, 2 | 3) => self.mbh * 16,
@@ -134,24 +134,24 @@ impl Geometry {
         }
     }
 
-    /// Så många byte tar en yta.
+    /// This many bytes are used by a surface.
     pub fn memory<P>(&self) -> usize {
         let samples: usize = (0..3).map(|i| self.stride(i) * self.rows(i)).sum();
         samples * size_of::<P>() + self.mbw * self.mbh * size_of::<MbInfo>()
     }
 
-    /// Kromarader per makroblock.
+    /// Chroma rows per macroblock.
     pub fn chroma_height(&self) -> usize {
         if self.chroma >= 2 { 16 } else { 8 }
     }
 
-    /// Kromakolumner per makroblock.
+    /// Chroma columns per macroblock.
     pub fn chroma_width(&self) -> usize {
         if self.chroma == 3 { 16 } else { 8 }
     }
 
-    /// Kromat är glesare än luman och har egna sätt att kodas på. I 4:4:4
-    /// kodas Cb och Cr precis som luman.
+    /// Chroma is sparser than luma and has its own ways of being coded. In 4:4:4
+    /// Cb and Cr are coded exactly like luma.
     pub fn sparse(&self) -> bool {
         matches!(self.chroma, 1 | 2)
     }
@@ -159,18 +159,18 @@ impl Geometry {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Progress {
-    /// Lumarader som är färdiga, uppifrån.
+    /// Luma rows that are finished, from the top.
     pub rows: usize,
-    /// Makroblock vars `MbInfo` är färdig, från början av listan.
+    /// Macroblocks whose `MbInfo` is finished, from the start of the list.
     pub mbs: usize,
     pub done: bool,
     pub layout: Layout,
-    /// Något i bilden saknades eller gick inte att avkoda.
+    /// Something in the picture was missing or could not be decoded.
     pub damaged: bool,
-    /// Den senaste skadan som bilden bär på, egen eller ärvd: numret
-    /// på den bild där skadan uppstod.
+    /// The latest damage the picture carries, its own or inherited: the number
+    /// of the picture where the damage arose.
     pub taint: Option<u64>,
-    /// Vilka fält som är avkodade och inte bara ifyllda.
+    /// Which fields are decoded and not just filled in.
     pub fields: [bool; 2],
 }
 
@@ -178,7 +178,7 @@ pub struct Surface<P: Pixel> {
     pub geometry: Geometry,
     planes: [Shared<P>; 3],
     info: Shared<MbInfo>,
-    /// Minnet som delarna ovan pekar in i. Rörs inte förrän ytan släpps.
+    /// The memory that the parts above point into. Not touched until the surface is released.
     block: ManuallyDrop<Block>,
     progress: Mutex<Progress>,
     changed: Condvar,
@@ -186,7 +186,7 @@ pub struct Surface<P: Pixel> {
     _charge: Charge,
 }
 
-/// Minnen att använda igen, så att varje bild slipper begära nytt.
+/// Memory blocks to use again, so that each picture need not request new ones.
 pub struct Pool<P> {
     free: Mutex<Vec<(Geometry, Block)>>,
     lent: Ledger,
@@ -198,17 +198,17 @@ impl<P: Pixel> Pool<P> {
         Arc::new(Self { free: Mutex::new(Vec::new()), lent, _samples: PhantomData })
     }
 
-    /// Högst `most` byte ligger kvar lediga. Ger hur många som är kvar.
+    /// At most `most` bytes are kept free. Returns how many are left.
     pub fn shrink(&self, most: usize) -> usize {
         budget::shrink(&mut self.free.lock().unwrap_or_else(|e| e.into_inner()), most, |(g, _)| g.memory::<P>())
     }
 }
 
-/// Fler än så här sparas inte.
+/// No more than this are kept.
 const POOLED: usize = 24;
 
 impl<P: Pixel> Surface<P> {
-    /// En ny yta och den enda som får skriva i den.
+    /// A new surface and the only one that may write to it.
     pub fn new(geometry: Geometry, pool: &Arc<Pool<P>>) -> Writer<P> {
         let recycled = {
             let mut free = pool.free.lock().unwrap_or_else(|e| e.into_inner());
@@ -230,7 +230,7 @@ impl<P: Pixel> Surface<P> {
         let info = part::<MbInfo>(&mut block, &mut at, mbs);
         if fresh {
             for i in 0..mbs {
-                // SAFETY: platsen finns i blocket, och ingen annan har det än.
+                // SAFETY: the position exists in the block, and nobody else has it yet.
                 unsafe { info.pointer.add(i).write(MbInfo::default()) };
             }
         }
@@ -257,7 +257,7 @@ impl<P: Pixel> Surface<P> {
         *self.lock()
     }
 
-    /// Väntar tills lumaraden `row` är färdig. Svaret är läget då.
+    /// Waits until luma row `row` is finished. The answer is the state at that time.
     pub fn wait_row(&self, row: usize) -> Progress {
         let mut progress = self.lock();
         while progress.rows <= row && !progress.done {
@@ -266,7 +266,7 @@ impl<P: Pixel> Surface<P> {
         *progress
     }
 
-    /// Väntar tills makroblock nummer `index` i listan är färdigt.
+    /// Waits until macroblock number `index` in the list is finished.
     pub fn wait_mb(&self, index: usize) -> Progress {
         let mut progress = self.lock();
         while progress.mbs <= index && !progress.done {
@@ -283,17 +283,17 @@ impl<P: Pixel> Surface<P> {
         *progress
     }
 
-    /// Den färdiga delen av ett plan.
+    /// The finished part of a plane.
     pub fn plane(&self, index: usize) -> &[P] {
         self.planes[index].frozen()
     }
 
-    /// Var ett plan börjar. Bara det som är färdigt får läsas, se `wait_row`.
+    /// Where a plane starts. Only what is finished may be read, see `wait_row`.
     pub fn start(&self, index: usize) -> *const P {
         self.planes[index].pointer.cast_const()
     }
 
-    /// De makroblock som är färdiga.
+    /// The macroblocks that are finished.
     pub fn info(&self) -> &[MbInfo] {
         self.info.frozen()
     }
@@ -308,7 +308,8 @@ impl<P: Pixel> Memory for Surface<P> {
 
 impl<P: Pixel> Drop for Surface<P> {
     fn drop(&mut self) {
-        // SAFETY: ytan släpps, så ingen annan når delarna, och blocket tas bara här.
+        // SAFETY: the surface is being released, so nobody else reaches the parts, and the block
+        // is only taken here.
         let block = unsafe { ManuallyDrop::take(&mut self.block) };
         let mut free = self.pool.free.lock().unwrap_or_else(|e| e.into_inner());
         if free.len() < POOLED {
@@ -317,13 +318,13 @@ impl<P: Pixel> Drop for Surface<P> {
     }
 }
 
-/// Det som går att skriva i just nu, och var i minnet det börjar.
+/// What can be written to right now, and where in memory it starts.
 pub struct Live<'a, T> {
     pub start: usize,
     pub data: &'a mut [T],
 }
 
-/// Rätten att skriva i en yta. Det finns bara en per yta.
+/// The right to write to a surface. There is only one per surface.
 pub struct Writer<P: Pixel> {
     surface: Arc<Surface<P>>,
     frozen: [usize; 3],
@@ -336,47 +337,47 @@ impl<P: Pixel> Writer<P> {
         &self.surface
     }
 
-    /// Allt som inte är fryst: de tre planen och makroblocken.
+    /// Everything that is not frozen: the three planes and the macroblocks.
     pub fn live(&mut self) -> ([Live<'_, P>; 3], Live<'_, MbInfo>) {
         let part = |shared: &Shared<P>, start: usize| {
             let (pointer, length) = shared.pointer();
-            // SAFETY: bara den här skrivaren når det som ligger efter
-            // gränsen, och `&mut self` gör lånet ensamt. Läsarna håller
-            // sig före gränsen, som inte flyttas medan lånet lever.
+            // SAFETY: only this writer reaches what lies after
+            // the boundary, and `&mut self` makes the borrow exclusive. The readers stay
+            // before the boundary, which does not move while the borrow lives.
             let data = unsafe { std::slice::from_raw_parts_mut(pointer.add(start), length - start) };
             Live { start, data }
         };
         let s = &self.surface;
         let planes = [part(&s.planes[0], self.frozen[0]), part(&s.planes[1], self.frozen[1]), part(&s.planes[2], self.frozen[2])];
         let (pointer, length) = s.info.pointer();
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         let info = unsafe { std::slice::from_raw_parts_mut(pointer.add(self.info_frozen), length - self.info_frozen) };
         (planes, Live { start: self.info_frozen, data: info })
     }
 
-    /// Hela ytan att läsa, också det som inte är fryst.
+    /// The whole surface to read, also what is not frozen.
     #[cfg(test)]
     pub fn all(&self) -> ([&[P]; 3], &[MbInfo]) {
         let part = |shared: &Shared<P>| {
             let (pointer, length) = shared.pointer();
-            // SAFETY: så länge det här lånet lever kan `live` inte
-            // anropas, och ingen annan skriver.
+            // SAFETY: as long as this borrow lives `live` cannot be
+            // called, and nobody else writes.
             unsafe { std::slice::from_raw_parts(pointer.cast_const(), length) }
         };
         let s = &self.surface;
         let (pointer, length) = s.info.pointer();
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         let info = unsafe { std::slice::from_raw_parts(pointer.cast_const(), length) };
         ([part(&s.planes[0]), part(&s.planes[1]), part(&s.planes[2])], info)
     }
 
-    /// Hur bilden är kodad. Sätts innan något lämnas ut.
+    /// How the picture is coded. Set before anything is handed out.
     pub fn set_layout(&mut self, layout: Layout) {
         self.surface.lock().layout = layout;
     }
 
-    /// Lämnar ut de första `rows` lumaraderna och de första `mbs`
-    /// makroblocken: de skrivs inte mer.
+    /// Hands out the first `rows` luma rows and the first `mbs`
+    /// macroblocks: they are not written any more.
     pub fn publish(&mut self, rows: usize, mbs: usize) {
         let g = self.surface.geometry;
         let rows = rows.min(g.rows(0));
@@ -388,8 +389,8 @@ impl<P: Pixel> Writer<P> {
         let mbs = mbs.min(g.mbw * g.mbh);
         for (plane, rows) in [rows, chroma_rows, chroma_rows].into_iter().enumerate() {
             self.frozen[plane] = self.frozen[plane].max(rows * g.stride(plane));
-            // Aldrig bakåt, och aldrig förbi slutet: det som fryses har
-            // den här tråden skrivit färdigt.
+            // Never backwards, and never past the end: what is being frozen
+            // this thread has finished writing.
             self.surface.planes[plane].frozen.store(self.frozen[plane], Ordering::Release);
         }
         self.info_frozen = self.info_frozen.max(mbs);
@@ -401,7 +402,7 @@ impl<P: Pixel> Writer<P> {
         self.surface.changed.notify_all();
     }
 
-    /// Märker bilden som skadad, eller som bärare av en äldre skada.
+    /// Marks the picture as damaged, or as carrying an older damage.
     pub fn taint(&mut self, damaged: bool, origin: Option<u64>) {
         let mut progress = self.surface.lock();
         progress.damaged |= damaged;
@@ -412,7 +413,7 @@ impl<P: Pixel> Writer<P> {
         self.surface.lock().fields[usize::from(bottom)] = true;
     }
 
-    /// Bilden är klar: allt lämnas ut.
+    /// The picture is done: everything is handed out.
     pub fn finish(mut self) {
         self.close();
     }
@@ -428,8 +429,8 @@ impl<P: Pixel> Writer<P> {
 
 impl<P: Pixel> Drop for Writer<P> {
     fn drop(&mut self) {
-        // Den som väntar på bilden ska inte bli stående om avkodningen
-        // avbröts, men bilden är då inte att lita på.
+        // Whoever waits for the picture must not be left hanging if decoding
+        // was interrupted, but the picture is then not to be trusted.
         if !self.closed {
             let mut progress = self.surface.lock();
             progress.damaged = true;
@@ -463,10 +464,10 @@ mod tests {
         assert_eq!(surface.plane(1).len(), 16 * 8);
         assert!(surface.plane(0).iter().all(|&p| p == 7));
         assert_eq!(surface.info().len(), 2);
-        // Resten börjar där det frysta slutar.
+        // The remainder starts where the frozen part ends.
         let reader = std::thread::spawn(move || {
             let progress = surface.wait_row(31);
-            // Raden är klar. Att hela bilden är det sägs strax efter, och det väntar `wait_done` på.
+            // The row is done. That the whole picture is done is said shortly after, and `wait_done` waits for that.
             (progress.rows > 31, surface.plane(0)[32 * 16 + 5], surface.info()[3].qp)
         });
         {
@@ -489,7 +490,7 @@ mod tests {
         drop(writer);
         let progress = reader.join().unwrap();
         assert!(progress.done && progress.damaged && progress.taint.is_some());
-        // Minnet kommer tillbaka när den sista släpper ytan.
+        // The memory comes back when the last owner releases the surface.
         assert_eq!(pool.free.lock().unwrap().len(), 1);
         let again = Surface::new(SMALL, &pool);
         assert_eq!(pool.free.lock().unwrap().len(), 0);

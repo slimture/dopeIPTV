@@ -1,4 +1,4 @@
-//! Resan på låtsas (`src/net/simulate.rs`) mot en server som sänder så fort den kan.
+//! The simulated journey (`src/net/simulate.rs`) against a server that sends as fast as it can.
 use super::server::Server;
 use super::{hasty, packets};
 use dopeplayer::net::{Cause, Chunk, Feed, Options};
@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 #[test]
 fn en_resa_bromsar_och_bryter() {
     let server = Server::single(|r, s| {
-        // Något nytt varje gång, för samma sak igen är en fil som börjar om.
+        // Something new every time, because the same thing again is a file that starts over.
         let data = packets(1000 + r.connection)[188 * r.connection..].to_vec();
         let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n");
         while s.write_all(&data).is_ok() {}
         false
     });
     let options = Options { response_timeout: Duration::from_secs(3), waits: 0.1, ..hasty() };
-    // 1 s i 8 Mbit/s, tunnel, 1 s i 4, tyst för gott i 2 s, och sedan bra.
+    // 1 s at 8 Mbit/s, tunnel, 1 s at 4, silent for good for 2 s, and then good.
     options.simulate.set(Some("0/1,8000,40,ko;0.8,0,40,bu;1,4000,40,ko;2,0,40,dv;90,16000,40,ko".parse().unwrap()));
     let mut feed = Feed::new(&server.url("/1.ts"), options.clone()).unwrap();
     let start = Instant::now();
@@ -45,7 +45,7 @@ fn en_resa_bromsar_och_bryter() {
     assert!(sizes[2] < 700_000 && sizes[3] < 70_000, "{sizes:?}");
     assert!(no_name.load(Ordering::Relaxed), "namnet gick att slå upp i tunneln");
     assert!(lost.len() == 2 && (1.8..2.6).contains(&lost[0]) && lost[1] > 4.8, "{lost:?}");
-    // Av medan den spelar: då är den lika snabb som datorn.
+    // Off while it plays: then it is as fast as the computer.
     options.simulate.set(None);
     let (since, mut fast) = (Instant::now(), 0);
     while since.elapsed() < Duration::from_millis(300) {

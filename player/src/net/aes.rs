@@ -1,5 +1,5 @@
-//! AES (FIPS 197 och SP 800-38A) i kedja och som räknare. HLS, DASH och SRT låser
-//! sina bitar så. Tabellerna räknas ut när koden byggs.
+//! AES (FIPS 197 and SP 800-38A) chained and as a counter. HLS, DASH and SRT encrypt
+//! their segments this way. The tables are computed when the code is built.
 
 const fn times(a: u8, b: u8) -> u8 {
     let (mut a, mut b, mut sum) = (a, b, 0);
@@ -17,7 +17,7 @@ const fn substitution() -> [u8; 256] {
     let mut out = [0; 256];
     let mut i = 0;
     while i < 256 {
-        // Inversen i kroppen är talet upphöjt till 254.
+        // The inverse in the field is the number raised to 254.
         let (mut inverse, mut n) = (1, 0);
         while n < 254 {
             inverse = times(inverse, i as u8);
@@ -40,7 +40,7 @@ const fn inverted(forward: &[u8; 256]) -> [u8; 256] {
     out
 }
 
-/// InvMixColumns för en byte överst i kolumnen.
+/// InvMixColumns for a byte at the top of the column.
 const fn mixing() -> [u32; 256] {
     let mut out = [0; 256];
     let mut i = 0;
@@ -63,10 +63,10 @@ fn mix(column: u32) -> u32 {
     a ^ b.rotate_right(8) ^ c.rotate_right(16) ^ d.rotate_right(24)
 }
 
-/// Nyckeln utvecklad till en per varv (FIPS 197, 5.2).
+/// The key expanded to one per round (FIPS 197, 5.2).
 fn expand(key: &[u8]) -> Keys {
     let size = key.len() / 4;
-    assert!(matches!(key.len(), 16 | 24 | 32), "så långa nycklar finns inte");
+    assert!(matches!(key.len(), 16 | 24 | 32), "there are no keys of that length");
     let mut words = [0u32; 4 * MOST];
     for (word, bytes) in words.iter_mut().zip(key.chunks_exact(4)) {
         *word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -86,10 +86,10 @@ fn expand(key: &[u8]) -> Keys {
     Keys { each: std::array::from_fn(|round| std::array::from_fn(|i| words[4 * round + i])), last: size + 6 }
 }
 
-/// Så många varv kan det bli, och ett till.
+/// The most rounds there can be, plus one.
 const MOST: usize = 15;
 
-/// En nyckel för varje varv. `last` är det sista som används.
+/// One key for each round. `last` is the last one used.
 struct Keys {
     each: [[u32; 4]; MOST],
     last: usize,
@@ -103,13 +103,13 @@ fn bytes(words: [u32; 4]) -> [u8; 16] {
     std::array::from_fn(|i| words[i / 4].to_be_bytes()[i % 4])
 }
 
-/// Låser ett block (FIPS 197, 5.1).
+/// Encrypts a block (FIPS 197, 5.1).
 pub struct Aes {
     keys: Keys,
 }
 
 impl Aes {
-    /// Nyckeln är 16, 24 eller 32 bytes.
+    /// The key is 16, 24 or 32 bytes.
     pub fn new(key: &[u8]) -> Self {
         Self { keys: expand(key) }
     }
@@ -119,10 +119,10 @@ impl Aes {
         let mut state: [u32; 4] = std::array::from_fn(|i| start[i] ^ self.keys.each[0][i]);
         for (round, key) in self.keys.each[..=self.keys.last].iter().enumerate().skip(1) {
             state = std::array::from_fn(|i| {
-                // Raderna är förskjutna åt vänster.
+                // The rows are shifted to the left.
                 let byte = |row: usize| SBOX[(state[(i + row) % 4] >> (24 - 8 * row) & 0xff) as usize];
                 let column = u32::from_be_bytes([byte(0), byte(1), byte(2), byte(3)]);
-                // MixColumns: 2, 3, 1 och 1, räknat på fyra bytes samtidigt.
+                // MixColumns: 2, 3, 1 and 1, computed on four bytes at once.
                 let double = (column & 0x7f7f_7f7f) << 1 ^ (column >> 7 & 0x0101_0101) * 0x1b;
                 let mixed = double ^ (double ^ column).rotate_left(8) ^ column.rotate_left(16) ^ column.rotate_left(24);
                 (if round < self.keys.last { mixed } else { column }) ^ key[i]
@@ -132,7 +132,7 @@ impl Aes {
     }
 }
 
-/// Räknarläget i ISO 23001-7: bara de sista åtta bytes räknas upp. Låser och låser upp.
+/// The counter mode in ISO 23001-7: only the last eight bytes are counted up. Encrypts and decrypts.
 pub struct Ctr {
     aes: Aes,
     counter: [u8; 16],
@@ -159,9 +159,9 @@ impl Ctr {
     }
 }
 
-/// Låser upp en ström, 16 bytes i taget.
+/// Decrypts a stream, 16 bytes at a time.
 pub struct Cbc {
-    /// Nycklarna i den ordning de används, för den omvända gången (FIPS 197, 5.3.5).
+    /// The keys in the order they are used, for the reverse direction (FIPS 197, 5.3.5).
     keys: Keys,
     before: [u8; 16],
 }
@@ -177,7 +177,7 @@ impl Cbc {
         Self { keys: Keys { each, last }, before: iv }
     }
 
-    /// Börjar om med samma nyckel.
+    /// Starts over with the same key.
     pub fn restart(&mut self, iv: [u8; 16]) {
         self.before = iv;
     }
@@ -187,7 +187,7 @@ impl Cbc {
         let mut state: [u32; 4] = std::array::from_fn(|i| start[i] ^ self.keys.each[0][i]);
         for (round, key) in self.keys.each[..=self.keys.last].iter().enumerate().skip(1) {
             state = std::array::from_fn(|i| {
-                // Raderna är förskjutna åt höger, därför olika kolumner.
+                // The rows are shifted to the right, hence different columns.
                 let byte = |row: usize| INVERSE[(state[(i + 4 - row) % 4] >> (24 - 8 * row) & 0xff) as usize];
                 let column = u32::from_be_bytes([byte(0), byte(1), byte(2), byte(3)]);
                 (if round < self.keys.last { mix(column) } else { column }) ^ key[i]
@@ -196,7 +196,7 @@ impl Cbc {
         bytes(state)
     }
 
-    /// `data` ska vara hela block.
+    /// `data` must be whole blocks.
     pub fn decrypt(&mut self, data: &mut [u8]) {
         for part in data.chunks_exact_mut(16) {
             let locked: [u8; 16] = part.try_into().unwrap();
@@ -209,14 +209,14 @@ impl Cbc {
     }
 }
 
-/// Det som ska stå först när en låst nyckel går att öppna (RFC 3394, 2.2.3.1).
+/// What must come first when a wrapped key can be opened (RFC 3394, 2.2.3.1).
 const WRAPPED: u64 = 0xa6a6_a6a6_a6a6_a6a6;
 
 fn half(data: &[u8]) -> u64 {
     data.iter().take(8).fold(0, |sum, b| sum << 8 | u64::from(*b))
 }
 
-/// Låser en nyckel med en annan (RFC 3394). `data` är hela åtta bytes, minst 16.
+/// Wraps a key with another (RFC 3394). `data` is a multiple of eight bytes, at least 16.
 pub fn wrap(key: &[u8], data: &[u8]) -> Vec<u8> {
     let (aes, count) = (Aes::new(key), data.len() / 8);
     let (mut check, mut parts) = (WRAPPED, data.chunks_exact(8).map(half).collect::<Vec<_>>());
@@ -228,7 +228,7 @@ pub fn wrap(key: &[u8], data: &[u8]) -> Vec<u8> {
     [&[check][..], &parts].concat().iter().flat_map(|p| p.to_be_bytes()).collect()
 }
 
-/// Öppnar den igen. `None` när nyckeln är fel eller något är skadat.
+/// Opens it again. `None` when the key is wrong or something is damaged.
 pub fn unwrap(key: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     let (check, parts) = data.split_at_checked(8).filter(|d| d.1.len() >= 16 && d.1.len() % 8 == 0)?;
     let (cbc, count) = (Cbc::new(key, [0; 16]), parts.len() / 8);
@@ -241,7 +241,7 @@ pub fn unwrap(key: &[u8], data: &[u8]) -> Option<Vec<u8>> {
     (check == WRAPPED).then(|| parts.iter().flat_map(|p| p.to_be_bytes()).collect())
 }
 
-/// Hur mycket utfyllnad (PKCS #7) som ligger sist, om den stämmer.
+/// How much padding (PKCS #7) there is at the end, if it is valid.
 pub fn padding(last: &[u8]) -> Option<usize> {
     let count = usize::from(*last.last()?);
     let ok = (1..=16).contains(&count) && last.len() >= count && last[last.len() - count..].iter().all(|b| usize::from(*b) == count);
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn nists_exempel() {
         let zero = "00000000000000000000000000000000";
-        // FIPS 197, bilaga B och C.1.
+        // FIPS 197, appendix B and C.1.
         assert_eq!(
             decrypt("2b7e151628aed2a6abf7158809cf4f3c", zero, "3925841d02dc09fbdc118597196a0b32"),
             hex("3243f6a8885a308d313198a2e0370734")
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(data, hex("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff"));
     }
 
-    /// FIPS 197, C.2 och C.3, och RFC 3394, 4.1, 4.2, 4.3 och 4.6.
+    /// FIPS 197, C.2 and C.3, and RFC 3394, 4.1, 4.2, 4.3 and 4.6.
     #[test]
     fn langre_nycklar_och_lasta_nycklar() {
         let all = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");

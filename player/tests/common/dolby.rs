@@ -1,7 +1,7 @@
-//! Egna uppgifter för Dolby Vision, så att provet vet vad de säger.
+//! Our own metadata for Dolby Vision, so that the test knows what it says.
 #![allow(dead_code)]
 
-/// Bitar i en rad, den viktigaste först.
+/// Bits in a row, the most significant first.
 #[derive(Default)]
 struct Line(Vec<bool>);
 
@@ -16,7 +16,7 @@ impl Line {
         self.put(value + 1, length);
     }
 
-    /// Ett tal i 23 bitar efter kommat.
+    /// A number with 23 bits after the point.
     fn fixed(&mut self, value: i64) {
         let whole = value >> 23;
         self.ue(if whole > 0 { whole as u64 * 2 - 1 } else { whole.unsigned_abs() * 2 });
@@ -28,36 +28,38 @@ impl Line {
     }
 }
 
-/// En dels tal, gånger 2 upphöjt till 23.
+/// The numbers of a part, times 2 to the power of 23.
 pub enum Part {
     Curve(Vec<i64>),
     Mixed(i64, Vec<i64>),
 }
 
 pub struct Told {
-    /// För varje färg: gränserna, och en del mellan varje.
+    /// For each color: the bounds, and one part between each.
     pub curves: [(Vec<u64>, Vec<Part>); 3],
     pub matrix: [i16; 9],
     pub offset: [u32; 3],
     pub eye: [i16; 9],
-    /// Nästan alltid sant. Falskt är de andra profilerna.
+    /// Almost always true. False is the other profiles.
     pub five: bool,
-    /// Lagret ovanpå i profil 7: mitten, och största värdet, lutningen och tröskeln gånger 2 upphöjt till 23.
+    /// The layer on top in profile 7: the center, and the largest value, the slope and the threshold times
+    /// 2 to the power of 23.
     pub second: Option<(u64, [i64; 3])>,
-    /// Scenens mörkaste, ljusaste och medel, i PQ med tolv bitar.
+    /// The darkest, brightest and average of the scene, in PQ with twelve bits.
     pub light: Option<[u64; 3]>,
-    /// Kurvorna är de i en tidigare bild, med det här numret.
+    /// The curves are those in an earlier picture, with this number.
     pub reuse: Option<u64>,
 }
 
-/// Så ser ett tomt lager ut (MEL), och ett med bild i (FEL, talen ur en äkta film).
+/// This is what an empty layer looks like (MEL), and one with a picture in it (FEL, the numbers from a
+/// real film).
 pub const MINIMAL: (u64, [i64; 3]) = (0, [ONE, 0, 0]);
 pub const FULL: (u64, [i64; 3]) = (512, [1 << 20, 2048, 0]);
 
 pub const ONE: i64 = 1 << 23;
 
 impl Told {
-    /// Som i riktiga filer, med färgerna rakt igenom.
+    /// As in real files, with the colors straight through.
     pub fn usual() -> Self {
         Self {
             curves: [(); 3].map(|()| (vec![0, 1023], vec![Part::Curve(vec![0, ONE])])),
@@ -71,7 +73,8 @@ impl Told {
         }
     }
 
-    /// Profil 8 på en HDR10-bild. Med `bent` lite ljusare i mitten och mättare, annars precis som bilden är.
+    /// Profile 8 on an HDR10 picture. With `bent` a little brighter in the middle and more saturated,
+    /// otherwise exactly as the picture is.
     pub fn eight(bent: bool) -> Self {
         let curves = if bent {
             let part = |n: f64| (n * ONE as f64) as i64;
@@ -84,7 +87,7 @@ impl Told {
         } else {
             Self::usual().curves
         };
-        // De här talen står i alla riktiga filer (här ur FFmpegs provfiler).
+        // These numbers are in all real files (here from FFmpeg's test files).
         Self {
             curves,
             matrix: [9574, 0, 13802, 9574, -1540, -5348, 9574, 17610, 0],
@@ -95,7 +98,7 @@ impl Told {
         }
     }
 
-    /// Slumpade kurvor nära det vanliga, i flera delar och alla sorter.
+    /// Random curves close to the usual one, in several parts and of all kinds.
     pub fn random(next: &mut dyn FnMut(usize) -> usize) -> Self {
         let mut told = Self::usual();
         for (n, (limits, parts)) in told.curves.iter_mut().enumerate() {
@@ -118,7 +121,7 @@ impl Told {
         told
     }
 
-    /// NAL-enheten, utan startkod.
+    /// The NAL unit, without a start code.
     pub fn nal(&self) -> Vec<u8> {
         let mut b = Line::default();
         for (value, count) in [(2, 6), (18, 11), (u64::from(!self.five), 4), (0, 4), (1, 1), (0, 1), (0, 2)] {
@@ -177,7 +180,7 @@ impl Told {
         self.end(b)
     }
 
-    /// Färguppgifterna, summan och förpackningen.
+    /// The color metadata, the checksum and the packaging.
     fn end(&self, mut b: Line) -> Vec<u8> {
         [0, 0, 1].iter().for_each(|&v| b.ue(v));
         self.matrix.iter().for_each(|&v| b.put(u64::from(v as u16), 16));
@@ -186,7 +189,7 @@ impl Told {
         for (value, count) in [(65535, 16), (0, 16), (0, 16), (0, 32), (12, 5), (2, 2), (0, 2), (1, 2), (62, 12), (3079, 12), (42, 10)] {
             b.put(value, count);
         }
-        // Nivå 1, efter en annan som ska hoppas över.
+        // Level 1, after another one that must be skipped.
         if let Some(light) = self.light {
             b.ue(2);
             while b.0.len() % 8 != 0 {

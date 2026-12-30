@@ -1,5 +1,5 @@
-//! Från koefficienter till rest, och resten lagd på bilden (ITU-T H.265,
-//! 8.6.2 till 8.6.7).
+//! From coefficients to residual, and the residual added to the picture (ITU-T H.265, 8.6.2 to
+//! 8.6.7).
 use super::ctu::{Dec, Info};
 use super::frame::Pixel;
 use super::pps::Pps;
@@ -10,11 +10,11 @@ use super::tables::{DCT, DIAG4, DIAG8, DST};
 use crate::video::lanes::{Lanes, Work};
 use std::mem::MaybeUninit;
 
-/// Var varje storleks matriser börjar i `Info::scaling`.
+/// Where the matrices of each size start in `Info::scaling`.
 const SCALING_BASE: [usize; 4] = [0, 6 * 16, 6 * (16 + 64), 6 * (16 + 64 + 256)];
 
 impl Info {
-    /// ScalingFactor (7.4.5) för bildens listor, eller standardlistorna.
+    /// ScalingFactor (7.4.5) for the picture's lists, or the default lists.
     pub(super) fn build_scaling(&mut self, sps: &Sps, pps: &Pps) {
         if !sps.scaling_list_enabled {
             return;
@@ -55,8 +55,8 @@ fn clip16(value: i32) -> i32 {
     value.clamp(-32768, 32767)
 }
 
-/// 8.6.4.2 två gånger: först kolumnerna, sedan raderna. `basis( k )` ger
-/// basfunktion k. Kolumner efter `max_x` och rader efter `max_y` är noll.
+/// 8.6.4.2 twice: first the columns, then the rows. `basis( k )` gives basis function k.
+/// Columns after `max_x` and rows after `max_y` are zero.
 #[inline(always)]
 fn inverse<const N: usize>(
     coeffs: &[i16],
@@ -104,13 +104,12 @@ fn dct<const N: usize>(coeffs: &[i16], out: &mut [i16], max_x: usize, max_y: usi
     inverse::<N>(coeffs, out, |k| std::array::from_fn(|x| i32::from(DCT[k * step][x])), max_x, max_y, shift);
 }
 
-/// Basfunktion k för storleken `size`, i ( 0 till 3 ) för 4 till 32 och 4
-/// för sinus.
+/// Basis function k for the size `size`, i ( 0 to 3 ) for 4 to 32 and 4 for sine.
 const fn wave(kind: usize, k: usize, x: usize) -> i16 {
     if kind == 4 { DST[k][x] as i16 } else { DCT[k << (3 - kind)][x] as i16 }
 }
 
-/// Basfunktionerna rad för rad.
+/// The basis functions row by row.
 static WAVES: [[[i16; 32]; 32]; 5] = {
     let mut t = [[[0; 32]; 32]; 5];
     let mut kind = 0;
@@ -126,8 +125,8 @@ static WAVES: [[[i16; 32]; 32]; 5] = {
     t
 };
 
-/// Samma tal för varje plats, i par om två: funktion 4p och 4p + 2 på plats
-/// p, och 4p + 1 och 4p + 3 på plats 8 + p.
+/// The same values for each position, in pairs: functions 4p and 4p + 2 at position p, and 4p +
+/// 1 and 4p + 3 at position 8 + p.
 static PLACES: [[[[i16; 2]; 16]; 32]; 5] = {
     let mut t = [[[[0; 2]; 16]; 32]; 5];
     let mut kind = 0;
@@ -144,11 +143,11 @@ static PLACES: [[[[i16; 2]; 16]; 32]; 5] = {
     t
 };
 
-/// Från koefficienter till rest (8.6.4.2).
+/// From coefficients to residual (8.6.4.2).
 struct Inverse<'a> {
     coeffs: &'a [i16; 1024],
     out: &'a mut [i16; 1024],
-    /// 2 till 5.
+    /// 2 to 5.
     log2: usize,
     sine: bool,
     max_x: usize,
@@ -181,11 +180,10 @@ impl Work for Inverse<'_> {
         let mut middle = MaybeUninit::<[i16; 32 * 32]>::uninit();
         let middle = middle.as_mut_ptr().cast::<i16>();
         let (coeffs, out) = (coeffs.as_ptr(), out.as_mut_ptr());
-        // SAFETY: processorn är lovad av den som anropar. Fälten rymmer 32
-        // rader om 32, och åtta tal från början av sista raden i ett block
-        // om fyra ligger inom dem. `down` fyller kolumnerna 0 till `max_x`,
-        // uppräknat till en hel åtta, i alla rader i `middle`, och `along`
-        // läser inga andra: högst uppräknat till en hel fyra.
+        // SAFETY: the caller guarantees the processor. The arrays hold 32 rows of 32, and eight values
+        // from the start of the last row in a block of four are within them. `down` fills columns 0 to
+        // `max_x`, rounded up to a multiple of eight, in all rows in `middle`, and `along` reads no
+        // others: at most rounded up to a multiple of four.
         unsafe {
             match log2 {
                 2 => {
@@ -213,35 +211,35 @@ impl Work for Inverse<'_> {
     }
 }
 
-/// Kolumnerna, till `middle` med 32 tal mellan raderna. Med `crossed` byter
-/// de två i mitten av varje fyra plats, som `along_mirrored` vill ha dem.
+/// The columns, to `middle` with 32 values between the rows. With `crossed` the two in the
+/// middle of every four change places, which is how `along_mirrored` wants them.
 ///
 /// # Safety
-/// Som i `Inverse::run`.
+/// As in `Inverse::run`.
 #[inline(always)]
 unsafe fn down<V: Lanes, H: Lanes>(coeffs: *const i16, middle: *mut i16, size: usize, kind: usize, max_x: usize, max_y: usize, crossed: bool) {
     /// # Safety
-    /// `L::N` kolumner ska gå att läsa och skriva.
+    /// `L::N` columns must be readable and writable.
     #[inline(always)]
     unsafe fn columns<L: Lanes>(coeffs: *const i16, middle: *mut i16, size: usize, kind: usize, max_y: usize, crossed: bool) {
         let count = max_y / 4 + 1;
         let nothing = L::couple(L::all(0), L::all(0));
         let (mut even, mut odd) = ([nothing; 8], [nothing; 8]);
         for p in 0..count {
-            // SAFETY: rad 4p + 3 finns, för storleken är jämnt delbar med fyra.
+            // SAFETY: row 4p + 3 exists, because the size is divisible by four.
             unsafe {
                 let row = |k: usize| coeffs.add((4 * p + k) * size);
                 even[p] = L::couple(L::read(row(0)), L::read(row(2)));
                 odd[p] = L::couple(L::read(row(1)), L::read(row(3)));
             }
         }
-        // Cosinus är lika uppifrån och nerifrån, så när som på tecknet på
-        // de udda funktionerna.
+        // Cosine is the same from the top and from the bottom, apart from the sign of the odd
+        // functions.
         let half = if kind == 4 { size } else { size / 2 };
         for (y, places) in PLACES[kind].iter().enumerate().take(half) {
             let (mut a, mut b) = (L::long(64), L::long(0));
             for p in 0..count {
-                // SAFETY: paret är två tal.
+                // SAFETY: the pair is two values.
                 unsafe {
                     a = L::gather(a, even[p], L::factors_at(places[p].as_ptr()));
                     b = L::gather(b, odd[p], L::factors_at(places[8 + p].as_ptr()));
@@ -251,7 +249,7 @@ unsafe fn down<V: Lanes, H: Lanes>(coeffs: *const i16, middle: *mut i16, size: u
             if crossed {
                 (upper, lower) = (upper.cross4(), lower.cross4());
             }
-            // SAFETY: raderna y och size - 1 - y finns.
+            // SAFETY: rows y and size - 1 - y exist.
             unsafe {
                 if kind != 4 {
                     lower.write(middle.add((size - 1 - y) * 32));
@@ -262,8 +260,8 @@ unsafe fn down<V: Lanes, H: Lanes>(coeffs: *const i16, middle: *mut i16, size: u
     }
     let mut x = 0;
     while x <= max_x {
-        // SAFETY: storleken är minst sexton när `V` är det, och kolumnerna
-        // räknas i hela register från noll.
+        // SAFETY: the size is at least sixteen when `V` is, and the columns are counted in whole
+        // registers from zero.
         unsafe {
             if V::N > 8 && max_x - x >= 8 {
                 columns::<V>(coeffs.add(x), middle.add(x), size, kind, max_y, crossed);
@@ -276,22 +274,22 @@ unsafe fn down<V: Lanes, H: Lanes>(coeffs: *const i16, middle: *mut i16, size: u
     }
 }
 
-/// Raderna, när en hel rad ryms i ett register.
+/// The rows, when a whole row fits in one register.
 ///
 /// # Safety
-/// Som i `Inverse::run`.
+/// As in `Inverse::run`.
 #[inline(always)]
 unsafe fn along<L: Lanes>(middle: *const i16, out: *mut i16, size: usize, kind: usize, max_x: usize, shift: u32) {
     let count = max_x / 2 + 1;
     let mut waves = [L::couple(L::all(0), L::all(0)); 8];
     for (j, wave) in waves.iter_mut().enumerate().take(count) {
-        // SAFETY: raderna i tabellen är 32 långa.
+        // SAFETY: the rows in the table are 32 long.
         unsafe { *wave = L::couple(L::read(WAVES[kind][2 * j].as_ptr()), L::read(WAVES[kind][2 * j + 1].as_ptr())) };
     }
     for y in 0..size {
         let mut sum = L::long(1 << (shift - 1));
-        // SAFETY: som i `Inverse::run`. Rad för rad, så det som skrivs
-        // efter raden skrivs över av nästa.
+        // SAFETY: as in `Inverse::run`. Row by row, so what is written after the row is overwritten by
+        // the next one.
         unsafe {
             for (j, &wave) in waves.iter().enumerate().take(count) {
                 sum = L::gather(sum, wave, L::factors_at(middle.add(y * 32 + 2 * j)));
@@ -301,11 +299,11 @@ unsafe fn along<L: Lanes>(middle: *const i16, out: *mut i16, size: usize, kind: 
     }
 }
 
-/// Raderna, när en halv rad är ett eller två register. Andra halvan är
-/// den första speglad, med ombytt tecken på de udda funktionerna.
+/// The rows, when half a row is one or two registers. The second half is the first one
+/// mirrored, with the sign flipped on the odd functions.
 ///
 /// # Safety
-/// Som i `Inverse::run`.
+/// As in `Inverse::run`.
 #[inline(always)]
 unsafe fn along_mirrored<L: Lanes>(middle: *const i16, out: *mut i16, size: usize, kind: usize, max_x: usize, shift: u32) {
     let count = max_x / 4 + 1;
@@ -313,7 +311,7 @@ unsafe fn along_mirrored<L: Lanes>(middle: *const i16, out: *mut i16, size: usiz
     for x in (0..size / 2).step_by(L::N) {
         let (mut even, mut odd) = ([nothing; 8], [nothing; 8]);
         for j in 0..count {
-            // SAFETY: raderna i tabellen är 32 långa, och `x` är i första halvan.
+            // SAFETY: the rows in the table are 32 long, and `x` is in the first half.
             unsafe {
                 let wave = |k: usize| WAVES[kind][4 * j + k].as_ptr().add(x);
                 even[j] = L::couple(L::read(wave(0)), L::read(wave(2)));
@@ -321,7 +319,7 @@ unsafe fn along_mirrored<L: Lanes>(middle: *const i16, out: *mut i16, size: usiz
             }
         }
         for y in 0..size {
-            // SAFETY: som i `Inverse::run`.
+            // SAFETY: as in `Inverse::run`.
             unsafe {
                 let row = middle.add(y * 32);
                 let (mut a, mut b) = (L::long(1 << (shift - 1)), L::long(0));
@@ -337,9 +335,9 @@ unsafe fn along_mirrored<L: Lanes>(middle: *const i16, out: *mut i16, size: usiz
     }
 }
 
-/// 8.6.7: resten läggs på det som redan står i bilden.
+/// 8.6.7: the residual is added to what is already in the picture.
 struct Add<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
@@ -365,19 +363,19 @@ impl<P: Pixel> Work for Add<'_, P> {
         let Self { rows, stride, x, size, residual, depth } = self;
         assert!([4, 8, 16, 32].contains(&size) && x + size <= stride && (size - 1) * stride + x + size <= rows.len());
         /// # Safety
-        /// `L::N` tal ska gå att läsa, och att skriva i `to`.
+        /// `L::N` values must be readable, and writable in `to`.
         #[inline(always)]
         unsafe fn one<P: Pixel, L: Lanes>(to: *mut P, residual: *const i16, depth: u32) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 let sum = L::read_dots(to).plus_full(L::read(residual));
-                // En byte kapas när den skrivs.
+                // A byte is clipped when it is written.
                 if P::BYTES == 1 { sum } else { sum.within(L::all(0), L::all((1 << depth) - 1)) }.write_dots(to);
             }
         }
         for y in 0..size {
-            // SAFETY: processorn är lovad av den som anropar. Raden har
-            // `size` punkter från `x`, och resten är 1024 tal.
+            // SAFETY: the caller guarantees the processor. The row has `size` pixels from `x`, and the
+            // residual is 1024 values.
             unsafe {
                 let (to, residual) = (rows.as_mut_ptr().add(y * stride + x), residual.as_ptr().add(y * size));
                 if size == 4 {
@@ -402,8 +400,8 @@ impl<P: Pixel> Dec<'_, P> {
         SCALING_BASE[log2 - 2] + (matrix << (2 * log2))
     }
 
-    /// Gör resten för ett block av `self.coeffs` och lägger den på bilden.
-    /// `cross` är ResScaleVal när färgens rest också byggs på lumaresten.
+    /// Makes the residual for a block from `self.coeffs` and adds it to the picture. `cross` is
+    /// ResScaleVal when the chroma residual also builds on the luma residual.
     pub(super) fn reconstruct(&mut self, c: usize, x: usize, y: usize, log2: usize, block: &Block, cross: Option<i32>) {
         let step = step::enter(Step::Flat);
         let cu = self.cu;
@@ -414,9 +412,9 @@ impl<P: Pixel> Dec<'_, P> {
         let (coeffs, residual) = (&*self.coeffs, &mut *self.residual);
         let rotate = self.sps.range.transform_skip_rotation_enabled && size == 4 && cu.intra;
         if cu.bypass || block.transform_skip {
-            // (8-297), (8-298) och (8-299), och summorna i 8.6.5. En summa
-            // kan bli större än 16 bitar; då räcker det att den är stor,
-            // för bildens punkt hamnar ändå i ena änden av sitt område.
+            // (8-297), (8-298) and (8-299), and the sums in 8.6.5. A sum can become larger than 16 bits;
+            // then it is enough that it is large, because the pixel in the picture ends up at one end of
+            // its range anyway.
             let skip_shift = 5 + log2 as u32;
             let value = |i: usize| -> i32 {
                 let coeff = i32::from(coeffs[if rotate { count - 1 - i } else { i }]);
@@ -448,7 +446,7 @@ impl<P: Pixel> Dec<'_, P> {
                 }
             }
         } else if block.max_x == 0 && block.max_y == 0 && !(cu.intra && size == 4 && c == 0) {
-            // Bara medelvärdet: alla punkter blir lika.
+            // Only the average: all pixels become equal.
             let middle = clip16((64 * i32::from(coeffs[0]) + 64) >> 7);
             residual[..count].fill(clip16((64 * middle + (1 << (shift - 1))) >> shift) as i16);
         } else {
@@ -463,7 +461,7 @@ impl<P: Pixel> Dec<'_, P> {
         self.add_residual(c, x, y, size);
     }
 
-    /// Färgblock utan egna koefficienter som ändå får rest från luma.
+    /// Chroma blocks without coefficients of their own that still get a residual from luma.
     pub(super) fn cross_only(&mut self, c: usize, x: usize, y: usize, log2: usize, scale: i32) {
         let size = 1usize << log2;
         self.residual[..size * size].fill(0);
@@ -501,8 +499,8 @@ mod prov {
         *state
     }
 
-    /// Alla storlekar och bitdjup, med få och många koefficienter, små
-    /// och så stora som de kan bli.
+    /// All sizes and bit depths, with few and many coefficients, small ones and as large as they
+    /// can get.
     #[test]
     fn alla_vägar_ger_samma_rest() {
         let mut r = 0x9e37_79b9_7f4a_7c15u64;
@@ -546,7 +544,7 @@ mod prov {
                 .into_iter()
                 .map(|path| {
                     let mut rows = picture.clone();
-                    // Precis så lång som blocket kräver.
+                    // Exactly as long as the block requires.
                     path.run(Add { rows: &mut rows[..(size - 1) * stride + x + size], stride, x, size, residual: &residual, depth });
                     rows
                 })

@@ -1,5 +1,5 @@
-//! Datorns ljudkort på riktigt, med tystnad. Hoppas över om det inte finns
-//! något, men inte när DOPE_LJUDKORT säger vilket det är.
+//! The computer's audio device for real, with silence. Skipped if there is
+//! none, but not when DOPE_LJUDKORT says which one it is.
 use dopeplayer::audio::output::{self, Control, Output, Wishes};
 use dopeplayer::audio::{Card, Sink, mp2::Format};
 use dopeplayer::player::{Player, Poll, Source};
@@ -24,8 +24,8 @@ fn ljudkortet_haller_takten() {
         assert!(wanted.is_none(), "{error}");
         return;
     }
-    // Två sekunder tar två sekunder, minus det som ligger i kö på slutet.
-    // Det som är skrivet minus det som är kvar ska gå i verklig tid.
+    // Two seconds take two seconds, minus what is queued at the end.
+    // What is written minus what is left must go in real time.
     let start = Instant::now();
     let mut worst: f64 = 0.0;
     let mut first = None;
@@ -36,7 +36,7 @@ fn ljudkortet_haller_takten() {
         }
         let heard = f64::from(n) * 0.02 - card.delay();
         let off = start.elapsed().as_secs_f64() - heard;
-        // Efter en halv sekund har kortet kommit i gång.
+        // After half a second the device has got going.
         if n > 25 {
             worst = worst.max((off - *first.get_or_insert(off)).abs());
         }
@@ -46,7 +46,7 @@ fn ljudkortet_haller_takten() {
     assert!((1.3..2.3).contains(&taken) && (0.01..0.6).contains(&delay));
     assert!(worst < 0.03, "klockan går ojämnt: {worst}");
 
-    // Paus: inget försvinner.
+    // Pause: nothing disappears.
     card.write(&seconds(0.1)).unwrap();
     card.pause(true);
     std::thread::sleep(Duration::from_millis(50));
@@ -55,7 +55,7 @@ fn ljudkortet_haller_takten() {
     let after = card.delay();
     println!("paus: {before:.3} s kvar, 0,3 s senare {after:.3} s");
     assert!((before - after).abs() < 0.02);
-    // Spolning under paus: allt försvinner, och det går att fortsätta.
+    // Seeking while paused: everything disappears, and it is possible to continue.
     card.flush();
     assert!(card.delay() < 0.01, "{}", card.delay());
     card.pause(false);
@@ -66,7 +66,7 @@ fn ljudkortet_haller_takten() {
         std::thread::sleep(Duration::from_millis(5));
     }
     println!("tyst {:.0} ms efter det sista", start.elapsed().as_secs_f64() * 1000.0);
-    // Tomt en stund, och sedan ett nytt format.
+    // Empty for a while, and then a new format.
     std::thread::sleep(Duration::from_millis(300));
     card.write(&seconds(0.2)).unwrap();
     assert!(card.delay() > 0.01, "klockan går fel efter ett stopp: {}", card.delay());
@@ -74,7 +74,7 @@ fn ljudkortet_haller_takten() {
     card.write(&seconds(0.2)).unwrap();
 }
 
-/// Styrkan hos en ton i en kanal.
+/// The strength of a tone in a channel.
 fn tone(pcm: &[f32], channels: usize, channel: usize, frequency: f64) -> f64 {
     let (mut a, mut b) = (0.0, 0.0);
     for (n, frame) in pcm.chunks_exact(channels).enumerate() {
@@ -85,8 +85,8 @@ fn tone(pcm: &[f32], channels: usize, channel: usize, frequency: f64) -> f64 {
     2.0 * a.hypot(b) / (pcm.len() / channels) as f64
 }
 
-/// En ton i varje kanal genom systemets ljud, inspelad i andra änden. Kräver
-/// korten i `tests/ombud/ljud.sh`.
+/// A tone in each channel through the system's sound, recorded at the other end. Requires
+/// the devices in `tests/ombud/ljud.sh`.
 #[test]
 fn varje_kanal_nar_sin_hogtalare() {
     if std::env::var("DOPE_SURROUND").is_err() {
@@ -104,7 +104,7 @@ fn varje_kanal_nar_sin_hogtalare() {
         let control = Control::new(Wishes::default());
         let mut output = Output::new(control.clone());
         assert_eq!(output.settings().channels, 2, "det vanliga är stereo");
-        // Byts medan det spelar.
+        // Changed while it is playing.
         let format = Format { rate: 48_000, channels };
         output.configure(Format { channels: 2, ..format }).unwrap();
         (0..20).for_each(|_| output.write(&vec![0.0; 960]).unwrap());
@@ -131,7 +131,7 @@ fn varje_kanal_nar_sin_hogtalare() {
         std::fs::remove_file(&file).unwrap();
         assert_eq!(control.trouble(), None);
         let pcm: Vec<f32> = data.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
-        // En halv sekund, en bit före slutet: där kan det redan vara tyst.
+        // Half a second, a bit before the end: there it may already be silent.
         let end = pcm.len() / channels - 9600;
         let pcm = &pcm[(end - 24_000) * channels..end * channels];
         for channel in 0..channels {
@@ -144,8 +144,8 @@ fn varje_kanal_nar_sin_hogtalare() {
     }
 }
 
-/// En film med en jämn ton, medan dubbelt så många trådar som kärnor räknar för
-/// fullt. Det som hörs spelas in: tystnad mitt i är ett hack.
+/// A film with a steady tone, while twice as many threads as cores compute at
+/// full speed. What is heard is recorded: silence in the middle is a dropout.
 #[test]
 fn ljudet_haller_nar_alla_karnor_ar_fulla() {
     if std::env::var("DOPE_SURROUND").is_err() {
@@ -166,8 +166,8 @@ fn ljudet_haller_nar_alla_karnor_ar_fulla() {
         let out = std::fs::File::create(&file.0).unwrap();
         (std::process::Command::new("parec").arg(format!("--device={device}.monitor")).args(raw).stdout(out).spawn().unwrap(), file)
     };
-    // Samma ton från ett annat program med två sekunder i kön, till ett annat
-    // kort: det som hackar även där är systemets ljud, inte spelaren.
+    // The same tone from another program with two seconds in the queue, to another
+    // device: what drops out there too is the system's sound, not the player.
     let tone: Vec<u8> = (0..12 * 48_000)
         .flat_map(|n| [0.1 * (std::f64::consts::TAU * 440.0 * f64::from(n) / 48_000.0).sin() as f32; 2])
         .flat_map(f32::to_le_bytes)
@@ -215,11 +215,12 @@ fn ljudet_haller_nar_alla_karnor_ar_fulla() {
         after = number;
         events.push(event.to_string());
     }
-    let dry = events.iter().any(|e| e.contains("utan ljud"));
+    let dry = events.iter().any(|e| e.contains("ran out of sound"));
     assert!(!dry && ours <= theirs + 20, "{events:?}");
 }
 
-/// Säger kortet nej till det som ska fram orört går vanligt ljud lika bra direkt efteråt.
+/// If the device says no to what is to be passed through untouched, ordinary sound works just as well
+/// right after.
 #[cfg(windows)]
 #[test]
 fn ett_nej_till_orort_ljud_stor_inget() {

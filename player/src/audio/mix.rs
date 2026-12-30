@@ -1,22 +1,22 @@
-//! Från strömmens kanaler till kortets: fler eller färre kanaler, mjuka skarvar
-//! och en begränsare så att summan aldrig klipps.
+//! From the stream's channels to the device's: more or fewer channels, smooth splices
+//! and a limiter so that the sum is never clipped.
 use super::ac3;
 use super::layout::{self, Levels};
 use super::passthrough::Kinds;
 use super::aac::Speaker::{self, *};
 use std::f32::consts::FRAC_1_SQRT_2 as LOW;
 
-/// Hur avkodaren ska lämna ljudet.
+/// How the decoder is to deliver the audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
-    /// Så många kanaler kortet tar: 2, 6 eller 8.
+    /// The device takes this many channels: 2, 6 or 8.
     pub channels: usize,
-    /// Gör kanaler lika starka, med det sändaren säger om sitt ljud.
+    /// Make channels equally loud, using what the broadcaster says about its audio.
     pub loudness: bool,
-    /// Sändarens egen utjämning av starkt och svagt. Utan val används den i
-    /// AC-3 och DTS som alltid, och i AAC när kanaler görs lika starka.
+    /// The broadcaster's own leveling of loud and quiet. Without a choice it is used in
+    /// AC-3 and DTS as always, and in AAC when channels are made equally loud.
     pub compression: Option<bool>,
-    /// Det som ska skickas orört i stället för att avkodas.
+    /// What is to be sent untouched instead of being decoded.
     pub passthrough: Kinds,
 }
 
@@ -26,8 +26,8 @@ impl Default for Settings {
     }
 }
 
-/// Hur mycket av en kanal som ska till var och en av de åtta i WAV-ordning:
-/// vänster, höger, mitten, bas, bak vänster och höger, sida vänster och höger.
+/// How much of a channel goes to each of the eight in WAV order:
+/// left, right, center, bass, back left and right, side left and right.
 type Share = [f32; 8];
 
 fn share(parts: &[(usize, f32)]) -> Share {
@@ -36,12 +36,12 @@ fn share(parts: &[(usize, f32)]) -> Share {
     out
 }
 
-/// En kanal som strömmen har.
+/// A channel that the stream has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Known(Speaker),
     Dolby(ac3::Speaker),
-    /// Hörs inte, för vi vet inte vad den är.
+    /// Not heard, since we do not know what it is.
     Unknown,
 }
 
@@ -57,7 +57,7 @@ impl Place {
             BackRight => share(&[(5, 1.0)]),
             SideLeft => share(&[(6, 1.0)]),
             SideRight => share(&[(7, 1.0)]),
-            // Mellan två högtalare: lika mycket i båda, med samma styrka ihop.
+            // Between two speakers: equally much in both, with the same strength together.
             FrontLeftOfCenter => share(&[(0, LOW), (2, LOW)]),
             FrontRightOfCenter => share(&[(1, LOW), (2, LOW)]),
             BackCenter => share(&[(4, LOW), (5, LOW)]),
@@ -77,7 +77,7 @@ impl Place {
                 D::BackCenter => known(BackCenter),
                 D::SideLeft | D::SurroundDirectLeft => known(SideLeft),
                 D::SideRight | D::SurroundDirectRight => known(SideRight),
-                // Högtalare som kortet inte har: i den närmaste, något svagare.
+                // Speakers that the device does not have: in the nearest one, slightly weaker.
                 D::TopFrontLeft => share(&[(0, LOW)]),
                 D::TopFrontRight => share(&[(1, LOW)]),
                 D::TopFrontCenter => share(&[(2, LOW)]),
@@ -91,14 +91,14 @@ impl Place {
     }
 }
 
-/// Vanlig mono eller stereo, som inte ska blandas om.
+/// Ordinary mono or stereo, which is not to be remixed.
 fn is_plain(places: &[Place]) -> bool {
     use ac3::Speaker as D;
     let front = |p: &Place| matches!(p, Place::Known(FrontLeft | FrontRight) | Place::Dolby(D::FrontLeft | D::FrontRight));
     places.len() == 1 || places.len() == 2 && places.iter().all(front)
 }
 
-/// Så många kanaler ut för de här, när kortet tar högst `most`.
+/// This many channels out for these, when the device takes at most `most`.
 fn wanted(places: &[Place], most: usize) -> usize {
     match places.len() {
         count @ 1..=2 if is_plain(places) => count,
@@ -108,13 +108,13 @@ fn wanted(places: &[Place], most: usize) -> usize {
     }
 }
 
-/// Till 5.1 eller 7.1. Finns bara ett bakre par är det sidorna, hur det än kallas.
+/// To 5.1 or 7.1. If there is only one back pair it is the sides, whatever it is called.
 fn spread(places: &[Place], channels: usize) -> Vec<Share> {
     let mut shares: Vec<Share> = places.iter().map(|p| p.share()).collect();
     let used = |shares: &[Share], from: usize| shares.iter().any(|s| s[from] != 0.0 || s[from + 1] != 0.0);
     let (back, side) = (used(&shares, 4), used(&shares, 6));
     if channels == 6 || !side {
-        // Två par som blir ett håller samma styrka ihop.
+        // Two pairs that become one keep the same strength together.
         let part = if back && side { LOW } else { 1.0 };
         for share in &mut shares {
             for to in [6, 7] {
@@ -123,14 +123,14 @@ fn spread(places: &[Place], channels: usize) -> Vec<Share> {
         }
     }
     if channels == 6 {
-        // I 5.1 ligger sidorna direkt efter basen.
+        // In 5.1 the sides come directly after the bass.
         shares.iter_mut().for_each(|s| s.copy_within(6..8, 4));
     }
     shares
 }
 
-/// Blandar om till det kortet tar. `whole` låter bli att sänka allt i stereo,
-/// så att det blir lika starkt som annat ljud; begränsaren tar topparna.
+/// Remixes to what the device takes. `whole` refrains from lowering everything in stereo,
+/// so that it is as loud as other audio; the limiter takes the peaks.
 pub fn render(places: &[Place], levels: Option<Levels>, most: usize, whole: bool, pcm: Vec<f32>) -> (usize, Vec<f32>) {
     let channels = wanted(places, most);
     if is_plain(places) {
@@ -160,13 +160,13 @@ fn blend(shares: &[Share], channels: usize, pcm: &[f32]) -> Vec<f32> {
     out
 }
 
-/// Till ett kort med ett annat antal kanaler. Båda i WAV-ordning.
+/// To a device with another number of channels. Both in WAV order.
 pub fn fit(channels: usize, card: usize, whole: bool, pcm: &[f32]) -> Vec<f32> {
     if channels == card {
         return pcm.to_vec();
     }
     if channels == 1 {
-        // Lika starkt som när kortet självt gör stereo av en kanal.
+        // As loud as when the device itself makes stereo from one channel.
         return blend(&[share(&[(0, 1.0), (1, 1.0)])], card, pcm);
     }
     let places: Vec<Place> = layout::wave(channels).iter().map(|&s| Place::Known(s)).collect();
@@ -177,27 +177,27 @@ pub fn fit(channels: usize, card: usize, whole: bool, pcm: &[f32]) -> Vec<f32> {
     blend(&spread(&places, card), card, pcm)
 }
 
-/// Så lång är en mjuk övergång.
+/// A smooth transition is this long.
 const FADE: f64 = 0.004;
 
-/// Tar bort hopp mellan två bitar ljud: skillnaden läggs på och klingar av.
+/// Removes jumps between two pieces of audio: the difference is added and fades away.
 #[derive(Default)]
 pub struct Joint {
-    /// Det sista som gick ut, för varje kanal.
+    /// The last that was output, for each channel.
     last: Vec<f32>,
     offset: Vec<f32>,
-    /// Hur långt övergången har kommit, i ljudprov.
+    /// How far the transition has come, in samples.
     at: usize,
 }
 
 impl Joint {
-    /// Det som var före hörs inte längre: nästa bit börjar från tystnad.
+    /// What was before is no longer heard: the next piece starts from silence.
     pub fn clear(&mut self) {
         self.last.fill(0.0);
         self.offset.clear();
     }
 
-    /// `broken` när början inte hänger ihop med det förra.
+    /// `broken` when the start does not continue from the previous.
     pub fn run(&mut self, channels: usize, rate: u32, broken: bool, pcm: &mut [f32]) {
         if self.last.len() != channels {
             *self = Self { last: vec![0.0; channels], ..Self::default() };
@@ -222,7 +222,7 @@ impl Joint {
         self.last.copy_from_slice(&pcm[pcm.len() / channels * channels - channels..][..channels]);
     }
 
-    /// Det sista klingar av till tystnad.
+    /// The last part fades to silence.
     pub fn tail(&mut self, rate: u32) -> Vec<f32> {
         let channels = self.last.len();
         if self.last.iter().all(|v| *v == 0.0) {
@@ -238,17 +238,17 @@ impl Joint {
     }
 }
 
-/// Sänker allt en kort stund där summan annars gått över ett. Rör inget annat
-/// och fördröjer inget.
+/// Lowers everything for a short while where the sum would otherwise have exceeded one. Touches
+/// nothing else and delays nothing.
 pub struct Limiter {
     gain: f32,
 }
 
-/// Förstärkningen räknas för så många prov i taget.
+/// The gain is computed for this many samples at a time.
 const STEP: usize = 32;
-/// Så mycket får den falla per steg.
+/// It may fall this much per step.
 const FALL: f32 = 0.15;
-/// Och så stor del av vägen går den tillbaka.
+/// And it goes back this large a part of the way.
 const RISE: f32 = 0.01;
 
 impl Default for Limiter {
@@ -265,7 +265,7 @@ impl Limiter {
         }
         let size = STEP * channels;
         let needs: Vec<f32> = pcm.chunks(size).map(|p| 1.0 / peak(p).max(1.0)).collect();
-        // Vid varje gräns det som båda sidor behöver, och på väg ned i god tid.
+        // At each border what both sides need, and on its way down in good time.
         let mut nodes = vec![1.0; needs.len() + 1];
         for (n, need) in needs.iter().enumerate() {
             nodes[n] = need.min(nodes[n]);
@@ -281,7 +281,7 @@ impl Limiter {
         }
         for ((part, pair), need) in pcm.chunks_mut(size).zip(nodes.windows(2)).zip(&needs) {
             let count = part.len() / channels;
-            // Första steget kan ha en topp innan förstärkningen hunnit ned.
+            // The first step can have a peak before the gain has had time to come down.
             let first = part.chunks(channels).position(|f| peak(f) * pair[0] > 1.0);
             let hurry = first.filter(|_| pair[0] > *need).map(|at| at.max(1) as f32);
             for (n, frame) in part.chunks_mut(channels).enumerate() {
@@ -290,7 +290,7 @@ impl Limiter {
                     Some(at) => slope.min(pair[0] + (need - pair[0]) * (n as f32 / at).min(1.0)),
                     None => slope,
                 };
-                // Avrundningen, och en topp i allra första provet.
+                // The rounding, and a peak in the very first sample.
                 frame.iter_mut().for_each(|v| *v = (*v * gain).clamp(-1.0, 1.0));
             }
         }
@@ -319,7 +319,7 @@ mod tests {
         let unit = |to: &[usize], count: usize| -> Vec<Vec<f32>> {
             to.iter().map(|&t| (0..count).map(|m| f32::from(u8::from(m == t))).collect()).collect()
         };
-        // 5.1 med "bak" och med "sida" är samma sak, på båda sorters kort.
+        // 5.1 with "back" and with "side" is the same thing, on both kinds of devices.
         for name in [layout::wave(6), &[FrontLeft, FrontRight, FrontCenter, Lfe, SideLeft, SideRight]] {
             assert_eq!(one(&known(name), 6), unit(&[0, 1, 2, 3, 4, 5], 6));
             assert_eq!(one(&known(name), 8), unit(&[0, 1, 2, 3, 4, 5], 6));
@@ -327,10 +327,10 @@ mod tests {
         assert_eq!(one(&known(layout::wave(8)), 8), unit(&[0, 1, 2, 3, 4, 5, 6, 7], 8));
         assert_eq!(one(&known(layout::vorbis(6)), 6), unit(&[0, 2, 1, 4, 5, 3], 6));
         assert_eq!(one(&known(layout::wave(4)), 6), unit(&[0, 1, 4, 5], 6));
-        // 7.1 i ett kort med 5.1: båda paren i sidorna, med samma styrka ihop.
+        // 7.1 in a 5.1 device: both pairs in the sides, with the same strength together.
         let less = one(&known(layout::wave(8)), 6);
         assert_eq!((less[4][4], less[6][4], less[5][5], less[4][5]), (LOW, LOW, LOW, 0.0));
-        // Stereo och mono rörs inte. Mitten och bas är inte stereo.
+        // Stereo and mono are not touched. Center and bass is not stereo.
         assert_eq!(render(&known(&[FrontLeft, FrontRight]), None, 8, false, vec![0.5, 1.0]), (2, vec![0.5, 1.0]));
         assert_eq!(render(&known(&[FrontCenter]), None, 8, false, vec![0.5]), (1, vec![0.5]));
         assert_eq!(render(&known(&[FrontCenter, Lfe]), None, 2, false, vec![1.0, 1.0]), (2, vec![LOW, LOW]));
@@ -346,7 +346,7 @@ mod tests {
         let mut limiter = Limiter::default();
         quiet.chunks_mut(1024).for_each(|c| limiter.run(2, c));
         assert_eq!(quiet, before);
-        // Tre gånger för starkt i mitten, i bitar av olika längd.
+        // Three times too strong in the middle, in pieces of different lengths.
         let level = |n: usize| if (4000..5000).contains(&n) { 3.0 } else { 0.9 };
         let input: Vec<f32> = (0..96_000).map(|n| wave(n / 2, level(n / 2))).collect();
         for size in [256, 1024, 2048, 5000] {
@@ -354,7 +354,7 @@ mod tests {
             let mut limiter = Limiter::default();
             out.chunks_mut(size).for_each(|c| limiter.run(2, c));
             let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            // Klippta toppar är platta: många prov i rad på exakt ett.
+            // Clipped peaks are flat: many samples in a row at exactly one.
             let mut run = 0;
             let mut flat = 0;
             for v in out.iter().step_by(2) {

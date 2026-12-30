@@ -1,6 +1,6 @@
-//! Tilläggen i OpenGL som öppnar minne från ett kort, för låtsaskortet. Resten är
-//! Mesas riktiga OpenGL: en bild blir en vanlig textur som fylls när OpenGL
-//! har väntat på kopian, och det som läses för tidigt eller för sent märks.
+//! The extensions in OpenGL that open memory from a GPU, for the mock GPU. The rest is
+//! Mesa's real OpenGL: a picture becomes an ordinary texture that is filled when OpenGL
+//! has waited for the copy, and what is read too early or too late is noticed.
 use super::drivrutin::World;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -10,19 +10,19 @@ use std::sync::{Arc, Mutex};
 pub const DEVICE: [u8; 16] = *b"kortet i proven.";
 pub const DRIVER: [u8; 16] = *b"drivrutin i prov";
 
-/// Det som en fil från låtsaskortet öppnar.
+/// What a file from the mock GPU opens.
 pub enum File {
     Memory(usize, usize),
     Semaphore(Arc<World>, u64),
 }
 
 static FILES: Mutex<Option<HashMap<i32, File>>> = Mutex::new(None);
-/// Minnen som OpenGL läser ur just nu, och alla som har lämnats ut.
+/// Memories that OpenGL is reading from right now, and all that have been handed out.
 static READING: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
 static HANDED: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
 
 pub fn file(what: File) -> i32 {
-    // Windows kort lämnar inte ut något än.
+    // The Windows GPU does not export anything yet.
     #[cfg(not(unix))]
     let new = 0;
     #[cfg(unix)]
@@ -50,9 +50,9 @@ struct Here {
     last: u32,
     memory: HashMap<u32, (usize, usize)>,
     semaphores: HashMap<u32, (Arc<World>, u64)>,
-    /// Textur, minne, storlek och format.
+    /// Texture, memory, size and format.
     textures: HashMap<u32, (usize, i32, i32, u32)>,
-    /// Vad varje stängsel väntar på, och hur många gånger det har frågats.
+    /// What each fence is waiting for, and how many times it has been asked.
     fences: HashMap<usize, (Vec<usize>, usize)>,
     current: Vec<usize>,
     waits: usize,
@@ -60,13 +60,13 @@ struct Here {
 
 thread_local! {
     static HERE: RefCell<Here> = RefCell::default();
-    /// Något av det här går fel.
+    /// Some of this goes wrong.
     pub static REFUSE: Cell<bool> = const { Cell::new(false) };
-    /// Fel som nästa glGetError ger.
+    /// The error that the next glGetError gives.
     static ERROR: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Hur många bilder OpenGL har väntat på.
+/// How many pictures OpenGL has waited for.
 pub fn waits() -> usize {
     HERE.with_borrow(|h| h.waits)
 }
@@ -74,19 +74,19 @@ pub fn waits() -> usize {
 macro_rules! real {
     ($name:literal, $($arg:expr => $kind:ty),*) => {{
         let at = HERE.with_borrow(|h| h.get.as_ref().unwrap()($name));
-        // SAFETY: Mesas egen funktion, med rätt typer.
+        // SAFETY: Mesa's own function, with the right types.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> usize>(at)($($arg),*) }
     }};
 }
 
 extern "C" fn get_integer(what: u32, out: *mut i32) {
     if what == 0x9596 {
-        // SAFETY: den som frågar äger platsen.
+        // SAFETY: the one that asks owns the place.
         return unsafe { *out = 1 };
     }
     real!(c"glGetIntegerv", what => u32, out => *mut i32);
     if what == 0x821d {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { *out += EXTRA.len() as i32 };
     }
 }
@@ -109,13 +109,13 @@ extern "C" fn get_error() -> u32 {
 
 extern "C" fn get_bytes(what: u32, out: *mut u8) {
     assert_eq!(what, 0x9598);
-    // SAFETY: OpenGL skriver 16 byte.
+    // SAFETY: OpenGL writes 16 bytes.
     unsafe { out.copy_from_nonoverlapping(DRIVER.as_ptr(), 16) };
 }
 
 extern "C" fn get_bytes_of(what: u32, n: u32, out: *mut u8) {
     assert_eq!((what, n), (0x9597, 0));
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe { out.copy_from_nonoverlapping(DEVICE.as_ptr(), 16) };
 }
 
@@ -123,7 +123,7 @@ extern "C" fn create(count: i32, out: *mut u32) {
     HERE.with_borrow_mut(|h| {
         for n in 0..count as usize {
             h.last += 1;
-            // SAFETY: den som anropar har plats för så många.
+            // SAFETY: the caller has room for that many.
             unsafe { *out.add(n) = h.last };
         }
     });
@@ -132,7 +132,7 @@ extern "C" fn create(count: i32, out: *mut u32) {
 extern "C" fn delete_memory(count: i32, names: *const u32) {
     HERE.with_borrow_mut(|h| {
         for n in 0..count as usize {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             h.memory.remove(unsafe { &*names.add(n) });
         }
     });
@@ -141,21 +141,21 @@ extern "C" fn delete_memory(count: i32, names: *const u32) {
 extern "C" fn delete_semaphores(count: i32, names: *const u32) {
     HERE.with_borrow_mut(|h| {
         for n in 0..count as usize {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             h.semaphores.remove(unsafe { &*names.add(n) });
         }
     });
 }
 
 extern "C" fn memory_parameter(_: u32, what: u32, value: *const i32) {
-    // SAFETY: en pekare till ett tal.
+    // SAFETY: a pointer to a number.
     assert_eq!((what, unsafe { *value }), (0x9581, 1));
 }
 
-/// Filen är nu OpenGL:s, som stänger den.
+/// The file now belongs to OpenGL, which closes it.
 fn take(file: i32) -> File {
     let what = FILES.lock().unwrap().get_or_insert_default().remove(&file).expect("en fil från kortet");
-    // SAFETY: gjord i `file`, och ingen annan har den.
+    // SAFETY: made in `file`, and nobody else has it.
     #[cfg(unix)]
     drop(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(file) });
     what
@@ -185,12 +185,12 @@ extern "C" fn storage(target: u32, levels: i32, format: u32, w: i32, h: i32, mem
     HERE.with_borrow_mut(|here| here.textures.insert(texture as u32, (data, w, h, format)));
 }
 
-/// Fyller texturerna med det som kopian skrev.
+/// Fills the textures with what the copy wrote.
 extern "C" fn wait_semaphore(name: u32, _: u32, _: *const u32, count: u32, textures: *const u32, layouts: *const u32) {
     let (world, id) = HERE.with_borrow(|h| h.semaphores[&name].clone());
     world.waited(id);
     for n in 0..count as usize {
-        // SAFETY: den som anropar har så många.
+        // SAFETY: the caller has that many.
         let (texture, layout) = unsafe { (*textures.add(n), *layouts.add(n)) };
         assert_eq!(layout, 0x958d);
         let (data, w, h, format) = HERE.with_borrow(|h| h.textures[&texture]);
@@ -218,7 +218,7 @@ extern "C" fn fence(_: u32, _: u32) -> *mut c_void {
     })
 }
 
-/// Så många gånger får någon fråga innan kortet är klart.
+/// This many times someone gets to ask before the GPU is done.
 const READY: usize = 3;
 
 extern "C" fn finish() {
@@ -226,7 +226,7 @@ extern "C" fn finish() {
     HERE.with_borrow_mut(|h| h.fences.values_mut().for_each(|f| f.1 = READY));
 }
 
-/// Kortet blir klart först när någon har frågat några gånger.
+/// The GPU does not finish until someone has asked a few times.
 extern "C" fn client_wait(fence: *mut c_void, _: u32, _: u64) -> u32 {
     HERE.with_borrow_mut(|h| {
         let (_, asked) = h.fences.get_mut(&(fence as usize)).expect("ett stängsel");
@@ -238,7 +238,7 @@ extern "C" fn client_wait(fence: *mut c_void, _: u32, _: u64) -> u32 {
 extern "C" fn delete_fence(fence: *mut c_void) {
     let (data, asked) = HERE.with_borrow_mut(|h| h.fences.remove(&(fence as usize)).expect("ett stängsel"));
     if asked < READY {
-        return; // Kortet läser fortfarande, och det märks om någon skriver.
+        return; // The GPU is still reading, and it is noticed if someone writes.
     }
     let mut reading = READING.lock().unwrap();
     data.iter().for_each(|data| {
@@ -246,7 +246,7 @@ extern "C" fn delete_fence(fence: *mut c_void) {
     });
 }
 
-/// OpenGL med tilläggen, ovanpå `get`.
+/// OpenGL with the extensions, on top of `get`.
 pub fn over(get: Get) -> impl Fn(&CStr) -> *const c_void {
     HERE.set(Here { get: Some(get), ..Here::default() });
     |name| match name.to_bytes() {

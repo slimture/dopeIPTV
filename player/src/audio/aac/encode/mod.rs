@@ -1,10 +1,10 @@
-//! Kodar till AAC-LC (ISO 14496-3), i mono och stereo.
+//! Encodes to AAC-LC (ISO 14496-3), in mono and stereo.
 //!
-//! Varje ram om 1024 prov blir ett spektrum. `hearing` säger hur mycket brus varje
-//! band tål, och `levels` avrundar så att det som hörs och bitarna tillsammans
-//! kostar minst. Priset på en bit är nästan detsamma hela tiden, så att svåra
-//! ställen får mer. Det som lätta ställen inte använde sparas till dem, inom det
-//! som en avkodare måste ha plats för.
+//! Each frame of 1024 samples becomes a spectrum. `hearing` says how much noise each
+//! band tolerates, and `levels` rounds so that what is heard and the bits together
+//! cost the least. The price of a bit is almost the same all the time, so that difficult
+//! passages get more. What easy passages did not use is saved for them, within what
+//! a decoder must have room for.
 mod attack;
 mod hearing;
 mod levels;
@@ -21,59 +21,60 @@ use tns::Filter;
 use writer::Writer;
 
 const FRAME: usize = super::FRAME_SAMPLES;
-/// Fönstret som är bäst på att hålla isär toner (Kaiser-Bessel).
+/// The window that is best at keeping tones apart (Kaiser-Bessel).
 const SHAPE: usize = 1;
-/// Så många bitar per kanal måste en avkodare ha plats för.
+/// A decoder must have room for this many bits per channel.
 const ROOM: usize = 6144;
-/// Så mycket starkare får bruset vara än i förra ramen, och i förra korta fönstret.
+/// The noise may be this much stronger than in the previous frame, and in the previous short window.
 const GROWTH: f32 = 2.0;
 const GROWTH_SHORT: f32 = 4.0;
-/// Så snabbt följer priset takten, och hur mycket det beror på vad som är sparat.
+/// The price follows the bit rate this fast, and depends this much on what is saved.
 const FOLLOW: f32 = 0.03;
 const PULL: f32 = 1.2;
 const WASTE: f32 = 0.2;
-/// Lägre pris än så ger inget som hörs, och högre inget som går att lyssna på.
+/// A lower price than this gives nothing that is heard, and a higher one nothing worth listening to.
 const PRICES: std::ops::RangeInclusive<f32> = -6.0..=7.0;
 
 pub struct Encoder {
     index: usize,
     rate: u32,
-    /// Bitar per ram i genomsnitt, och så många som är sparade.
+    /// Bits per frame on average, and how many are saved.
     mean: f32,
     saved: f32,
-    /// Logaritmen av priset på en bit.
+    /// The logarithm of the price of a bit.
     price: f32,
-    /// Band som skrivs, i långa och korta fönster.
+    /// Bands that are written, in long and short windows.
     bands: [usize; 2],
     ears: [Ear; 2],
     analysis: Analysis,
-    /// En kanal i taget: ramen före, den här och nästa.
+    /// One channel at a time: the frame before, this one and the next.
     pcm: Vec<Vec<f32>>,
     watches: Vec<Watch>,
-    /// Slag i de tre ramarnas båda halvor.
+    /// Attacks in both halves of the three frames.
     attacks: [[bool; 2]; 3],
     sequence: Sequence,
-    /// Vad varje kanal tålde i förra ramen, om den hade ett långt fönster.
+    /// What each channel tolerated in the previous frame, if it had a long window.
     before: Vec<Option<Limits>>,
     fed: u64,
     made: u64,
 }
 
-/// Så ojämnt i tiden ska ljudet vara för att bruset ska formas, och så mycket får
-/// det kosta, i halva bitar per värde.
+/// The audio must be this uneven in time for the noise to be shaped, and it may
+/// cost this much, in half bits per value.
 const UNEVEN: f32 = 1.5;
 const DEAR: f32 = 1.0;
 
-/// En kanals spektrum: cosinusdelen som skrivs, sinusdelen, och vad varje fönster tål.
+/// One channel's spectrum: the cosine part that is written, the sine part, and what each window
+/// tolerates.
 struct Wave {
     cos: Vec<f32>,
     sin: Vec<f32>,
     limits: Vec<Limits>,
-    /// Hur ojämnt ljudet är i tiden. Ett är helt jämnt.
+    /// How uneven the audio is in time. One is completely even.
     uneven: f32,
 }
 
-/// Högsta tonen som är värd sina bitar, vid så många bitar i sekunden per kanal.
+/// The highest tone that is worth its bits, at this many bits per second per channel.
 fn bandwidth(bitrate: u32) -> f32 {
     const STEPS: [(f32, f32); 6] = [(16e3, 6e3), (32e3, 11e3), (48e3, 15e3), (64e3, 17e3), (80e3, 19e3), (96e3, 20e3)];
     let rate = bitrate as f32;
@@ -87,10 +88,10 @@ fn bandwidth(bitrate: u32) -> f32 {
 }
 
 impl Encoder {
-    /// Så många prov tystnad kommer ut före ljudet.
+    /// This many samples of silence come out before the audio.
     pub const DELAY: usize = FRAME;
 
-    /// `bitrate` i bitar per sekund. Tar de takter som AAC har, och en eller två kanaler.
+    /// `bitrate` in bits per second. Takes the rates that AAC has, and one or two channels.
     pub fn new(rate: u32, channels: usize, bitrate: u32) -> Option<Self> {
         let index = tables::RATES[..12].iter().position(|&r| r == rate).filter(|_| (1..=2).contains(&channels))?;
         let mean = (bitrate as f32 * FRAME as f32 / rate as f32).clamp(200.0, (ROOM * channels) as f32 * 0.9);
@@ -107,18 +108,18 @@ impl Encoder {
         })
     }
 
-    /// AudioSpecificConfig, som MP4 och MKV vill ha.
+    /// AudioSpecificConfig, which MP4 and MKV want.
     pub fn config(&self) -> [u8; 2] {
         [2 << 3 | (self.index >> 1) as u8, (self.index as u8) << 7 | (self.pcm.len() as u8) << 3]
     }
 
-    /// Huvudet före en ram i ADTS.
+    /// The header before a frame in ADTS.
     pub fn header(&self, frame: &[u8]) -> [u8; 7] {
         let (size, channels) = (frame.len() + 7, self.pcm.len() as u8);
         [0xff, 0xf1, 1 << 6 | (self.index as u8) << 2, channels << 6 | (size >> 11) as u8 & 3, (size >> 3) as u8, (size << 5) as u8 | 0x1f, 0xfc]
     }
 
-    /// Ljudet, med kanalerna varvade.
+    /// The audio, with the channels interleaved.
     pub fn push(&mut self, pcm: &[f32]) {
         let channels = self.pcm.len();
         for (n, channel) in self.pcm.iter_mut().enumerate() {
@@ -127,8 +128,8 @@ impl Encoder {
         self.fed += (pcm.len() / channels) as u64;
     }
 
-    /// Nästa ram utan huvud. Den första är till för den andra, se `DELAY`. `end` när
-    /// inget mer kommer.
+    /// The next frame without a header. The first one is there for the second, see `DELAY`. `end` when
+    /// nothing more is coming.
     pub fn next_frame(&mut self, end: bool) -> Option<Vec<u8>> {
         if self.pcm[0].len() < 3 * FRAME {
             if !end || self.fed == 0 || self.made > self.fed.div_ceil(FRAME as u64) {
@@ -156,7 +157,7 @@ impl Encoder {
     }
 
     fn frame(&mut self) -> Vec<u8> {
-        // Ett slag sent i en ram ligger i nästa rams korta fönster.
+        // An attack late in a frame is in the next frame's short windows.
         let [before, now, next] = self.attacks;
         self.sequence = attack::next(self.sequence, before[1] || now[0], now[1] || next[0]);
         let (sequence, short) = (self.sequence, self.sequence == Sequence::Short);
@@ -176,7 +177,7 @@ impl Encoder {
             let filter = Filter::find(&wave.cos, offsets, self.rate, most)?;
             let mut left = wave.cos.clone();
             filter.run(&mut left);
-            // Bruset växer när filtret tas bort. Det ska spektrum ha krympt lika mycket av.
+            // The noise grows when the filter is removed. The spectrum must have shrunk just as much from it.
             let (mut dear, mut count) = (0.0, 0.0);
             for b in 0..most {
                 let range = usize::from(offsets[b])..usize::from(offsets[b + 1]);
@@ -196,7 +197,7 @@ impl Encoder {
         self.write(&mut info, &waves, shared.as_ref(), &filters)
     }
 
-    /// Spektrum, och vad som hörs i det.
+    /// The spectrum, and what is heard in it.
     fn wave(&mut self, channel: usize) -> Wave {
         let [mut cos, mut sin] = [vec![0.0; FRAME], vec![0.0; FRAME]];
         let pcm = &self.pcm[channel][..2 * FRAME];
@@ -205,7 +206,7 @@ impl Encoder {
         sin.iter_mut().skip(1).step_by(2).for_each(|s| *s = -*s);
         let mut wave = Wave { cos, sin, limits: Vec::new(), uneven: attack::uneven(pcm) };
         self.listen(&mut wave);
-        // Det som var tyst nyss får inte höras före det starka.
+        // What was silent just now must not be heard before the strong part.
         let ear = self.ear();
         let hold = |limits: &mut Limits, before: &Limits, growth: f32| {
             for b in 0..MAX_BANDS {
@@ -238,7 +239,7 @@ impl Encoder {
         wave.limits = power.chunks_exact(size).map(|p| self.ear().listen(p)).collect();
     }
 
-    /// Vad mitten och skillnaden mellan kanalerna tål.
+    /// What the middle and the difference between the channels tolerate.
     fn shared(&self, waves: &[Wave]) -> Option<[Vec<Limits>; 2]> {
         let [left, right] = waves else { return None };
         let mut both = [1.0, -1.0].map(|sign| {
@@ -254,17 +255,17 @@ impl Encoder {
         Some(both)
     }
 
-    /// Lägger ihop det till kanaler att skriva, och skriver dem.
+    /// Puts it together into channels to write, and writes them.
     fn write(&mut self, info: &mut Info, waves: &[Wave], shared: Option<&[Vec<Limits>; 2]>, filters: &[Option<Filter>]) -> Vec<u8> {
         let bits = |limits: &[Limits], b: usize| limits.iter().map(|l| (l.energy[b] / l.noise[b]).max(1.0).log2()).sum::<f32>();
-        // Mitt och sida i de band där det tar färre bitar.
+        // Mid and side in the bands where that takes fewer bits.
         let marks: Vec<bool> = info.cells().map(|(g, b)| {
             let (Some([middle, side]), [left, right]) = (shared, waves) else { return false };
             let (first, count) = info.groups[g];
             let range = first..first + count;
             bits(&middle[range.clone()], b) + bits(&side[range.clone()], b) < bits(&left.limits[range.clone()], b) + bits(&right.limits[range], b)
         }).collect();
-        // Filtret tar bort en del av styrkan, och lika stor del av det tillåtna bruset.
+        // The filter removes part of the strength, and an equally large part of the allowed noise.
         let scale = |c: usize, b: usize| {
             let Some(filter) = &filters[c] else { return 1.0 };
             let (range, wave) = (usize::from(info.offsets[b])..usize::from(info.offsets[b + 1]), &waves[c]);
@@ -318,7 +319,7 @@ impl Encoder {
                 window(info, &mut out);
             }
             channel.write(choice, info.bands, &mut out, |out| {
-                out.put(0, 1); // Inga toppar för sig.
+                out.put(0, 1); // No separate peaks.
                 out.put(filter.is_some().into(), 1);
                 filter.iter().for_each(|f| f.write(out));
                 out.put(0, 1);
@@ -328,7 +329,7 @@ impl Encoder {
         out.finish()
     }
 
-    /// Väljer priset på en bit, så att ramen får plats och takten hålls.
+    /// Chooses the price of a bit, so that the frame fits and the bit rate is kept.
     fn spend(&mut self, channels: &mut [Channel], around: usize) -> Vec<levels::Choice> {
         let most = (self.mean + self.saved).min((ROOM * channels.len()) as f32);
         let room = (ROOM * channels.len()) as f32 - self.mean;
@@ -353,7 +354,7 @@ impl Encoder {
             }
             self.price += (high - price) / 4.0;
         }
-        // Det som inte får plats att spara går förlorat, så då är priset för högt.
+        // What there is no room to save is lost, so then the price is too high.
         let lost = (self.saved + self.mean - bits - room).max(0.0);
         self.price = (self.price + FOLLOW * (bits / self.mean - 1.0) - WASTE * lost / self.mean).clamp(*PRICES.start(), *PRICES.end());
         self.saved = (self.saved + self.mean - bits).clamp(0.0, room);
@@ -368,6 +369,6 @@ fn window(info: &Info, out: &mut Writer) {
         return out.put((info.bands as u32) << 1, 7);
     }
     out.put(info.bands as u32, 4);
-    // En etta för varje fönster som hör till samma grupp som det förra.
+    // A one for each window that belongs to the same group as the previous one.
     out.put((1..8).fold(0, |all, w| all << 1 | u32::from(info.groups.iter().all(|g| g.0 != w))), 7);
 }

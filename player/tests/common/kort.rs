@@ -1,6 +1,6 @@
-//! Ett låtsaskort som avkodar i programvara, en bild i taget, och som kan gå
-//! sönder på alla sätt. Det får bara det som ett riktigt kort får, och säger
-//! ifrån när det inte räcker.
+//! A mock GPU that decodes in software, one picture at a time, and that can
+//! break in every way. It only gets what a real GPU gets, and
+//! objects when that is not enough.
 #![allow(dead_code)]
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::video::card::{self, Choice, Engine, Fault, Reply, Route};
@@ -12,30 +12,30 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-/// Hur kortet går sönder.
+/// How the GPU breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Break {
-    /// Bilden tas inte emot.
+    /// The picture is not accepted.
     Refuse,
-    /// Kortet klarar inte strömmen.
+    /// The GPU cannot handle the stream.
     Never,
-    /// Felet kommer som svar.
+    /// The error comes as an answer.
     Answer,
-    /// Svaret försvinner.
+    /// The answer disappears.
     Drop,
-    /// Kortet svarar aldrig, varken på den här bilden eller på fler.
+    /// The GPU never answers, neither for this picture nor for more.
     Hang,
-    /// Vår egen kod för kortet går sönder.
+    /// Our own code for the GPU breaks.
     Panic,
-    /// En enda punkt i bilden blir fel, och kortet säger inget om det.
+    /// A single pixel in the picture is wrong, and the GPU says nothing about it.
     Flip,
-    /// Bilden och de efter den blir rätt, men tar 50 ms var.
+    /// The picture and those after it are right, but take 50 ms each.
     Slow,
-    /// Bilden och de efter den tar 15 ms på kortet, och 15 till att hämta därifrån.
+    /// The picture and those after it take 15 ms on the GPU, and 15 to fetch from there.
     Fetch,
 }
 
-/// Tar tid på sig första gången någon läser den.
+/// Takes its time the first time someone reads it.
 struct Far {
     pixels: Pixels,
     here: OnceLock<()>,
@@ -51,13 +51,13 @@ impl Memory for Far {
 
 pub const BREAKS: [Break; 6] = [Break::Refuse, Break::Never, Break::Answer, Break::Drop, Break::Hang, Break::Panic];
 
-/// Det som alla motorer från samma låtsaskort delar.
+/// What all engines from the same mock GPU share.
 #[derive(Default)]
 pub struct Log {
-    /// Bilder som kortet har avkodat, och så många gånger det har öppnats.
+    /// Pictures that the GPU has decoded, and how many times it has been opened.
     pub decoded: AtomicUsize,
     pub opened: AtomicU32,
-    /// Motorer som finns nu.
+    /// Engines that exist now.
     pub alive: AtomicUsize,
     pub wrong: Mutex<Vec<String>>,
 }
@@ -71,13 +71,13 @@ impl Log {
 struct Fake {
     h264: h264::Decoder,
     hevc: hevc::Decoder,
-    /// Bilderna som ligger på kortet.
+    /// The pictures that are on the GPU.
     held: Vec<u32>,
     count: usize,
     fails: Option<(usize, Break)>,
     answers: Option<Sender<(Reply, Answer)>>,
     kept: Vec<Reply>,
-    /// Nästa bild ska få en punkt fel.
+    /// The next picture must have one wrong pixel.
     flip: bool,
     far: bool,
     log: Arc<Log>,
@@ -89,7 +89,7 @@ enum Answer {
     Drop,
 }
 
-/// Samma bild, men den minsta biten i en punkt mitt i den är en annan.
+/// The same picture, but the smallest bit in a pixel in the middle of it is different.
 fn flipped(pixels: &Pixels) -> Pixels {
     let Pixels::Memory { owner, at } = pixels else { panic!("bilden är inte i minnet") };
     let views = [0, 1, 2].map(|n| owner.plane(n));
@@ -115,7 +115,7 @@ impl Drop for Fake {
 }
 
 impl Fake {
-    /// `None` när bilden ska avkodas, annars hur det gick i stället.
+    /// `None` when the picture is to be decoded, otherwise how it went instead.
     fn broken(&mut self, reply: Reply) -> Result<Reply, Result<(), Fault>> {
         self.count += 1;
         let Some((at, how)) = self.fails.filter(|(at, _)| self.count > *at) else { return Ok(reply) };
@@ -165,7 +165,7 @@ impl Fake {
         self.answers.as_ref().unwrap().send((reply, answer)).unwrap();
     }
 
-    /// Släpper det som inte längre är referens, och ser att resten finns.
+    /// Releases what is no longer a reference, and checks that the rest exists.
     fn keep(&mut self, id: u32, listed: &[u32], used: &[u32]) -> Vec<u32> {
         let (kept, gone) = self.held.iter().partition(|&&held| listed.contains(&held) && held != id);
         self.held = kept;
@@ -256,8 +256,8 @@ impl Engine for Fake {
     }
 }
 
-/// Ett kort som går sönder efter så många bilder. `fails` får veta vilken
-/// gång i ordningen det öppnas. Ett förlorat kort provas igen efter `retry`.
+/// A GPU that breaks after this many pictures. `fails` is told which
+/// time in order it is opened. A lost GPU is tried again after `retry`.
 pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(usize, Break)> + Send + Sync + 'static) -> Choice {
     let log = log.clone();
     let make = move |_: card::Codec| {
@@ -270,7 +270,7 @@ pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(us
             _ => {}
         }
         let (answers, queue) = channel::<(Reply, Answer)>();
-        // Svaren kommer från en annan tråd, ibland sent.
+        // The answers come from another thread, sometimes late.
         std::thread::spawn(move || {
             for (n, (reply, answer)) in queue.into_iter().enumerate() {
                 if n % 5 == 0 {
@@ -303,7 +303,7 @@ pub fn choice(log: &Arc<Log>, retry: Duration, fails: impl Fn(u32) -> Option<(us
     Choice::Engine(Arc::new(make), retry)
 }
 
-/// En visad bild: tiden, om den är skadad, formen och punkterna.
+/// A shown picture: the time, whether it is damaged, the shape and the pixels.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Seen {
     pub time: Option<u64>,
@@ -328,8 +328,8 @@ pub fn seen(picture: &Picture) -> Seen {
     Seen { time: picture.pts, damaged: picture.damaged, size: (picture.format.width, picture.format.height), sum: sum.finish() }
 }
 
-/// Spelar strömmen som spelarens tråd gör. Med `pause` går det så lång tid
-/// mellan paketen.
+/// Plays the stream as the player's thread does. With `pause` that much time passes
+/// between the packets.
 pub fn play(codec: Codec, private: &[u8], packets: &[Packet], choice: &Choice, pause: Duration) -> (Vec<Seen>, Vec<Route>) {
     let mut decoder = Decoder::new(codec, private).unwrap();
     let early = decoder.use_card(choice);
@@ -358,14 +358,14 @@ pub fn play(codec: Codec, private: &[u8], packets: &[Packet], choice: &Choice, p
     (pictures, routes)
 }
 
-/// Det programvaran ensam visar.
+/// What the software alone shows.
 pub fn alone(codec: Codec, private: &[u8], packets: &[Packet]) -> Vec<Seen> {
     let (pictures, routes) = play(codec, private, packets, &Choice::No, Duration::ZERO);
     assert!(routes.is_empty());
     pictures
 }
 
-/// Kortet får inte ha sett något det inte klarar, och alla motorer är borta.
+/// The GPU must not have seen anything it cannot handle, and all engines are gone.
 pub fn sound(log: &Log) {
     assert_eq!(*log.wrong.lock().unwrap(), Vec::<String>::new());
     assert_eq!(log.alive.load(Ordering::Relaxed), 0, "en motor finns kvar");
@@ -377,9 +377,9 @@ pub fn same(card: &[Seen], software: &[Seen], what: &str) {
     }
 }
 
-/// Provar en ström på allt: hela vägen på kortet, varje sorts fel på olika
-/// ställen, ett kort som inte går att öppna, och ett som kommer tillbaka.
-/// `open` är om bilder kan bygga på det som är före en startpunkt.
+/// Tests a stream on everything: all the way on the GPU, every kind of error in various
+/// places, a GPU that cannot be opened, and one that comes back.
+/// `open` is whether pictures can build on what is before a starting point.
 pub fn all(codec: Codec, private: &[u8], packets: &[Packet], name: &str, open: bool) {
     let software = alone(codec, private, packets);
     assert!(software.len() > 5, "{name}: bara {} bilder", software.len());
@@ -393,7 +393,7 @@ pub fn all(codec: Codec, private: &[u8], packets: &[Packet], name: &str, open: b
     assert!(count >= software.len() / 2, "{name}: kortet avkodade bara {count}");
 
     for how in BREAKS {
-        // Att vänta på ett kort som hänger tar två sekunder.
+        // Waiting for a GPU that hangs takes two seconds.
         let places = if how == Break::Hang { vec![count / 2] } else { vec![0, 1, 2, count / 3, count / 2, count - 2, count - 1] };
         for at in places {
             let what = format!("{name}, {how:?} vid bild {at} av {count}");
@@ -410,12 +410,12 @@ pub fn all(codec: Codec, private: &[u8], packets: &[Packet], name: &str, open: b
         same(&pictures, &software, name);
         assert!(routes.len() == 1 && routes[0].card.is_none(), "{name}: {routes:?}");
     }
-    // Kortet går sönder var sjunde bild och kommer tillbaka direkt, vid nästa
-    // bild som det går att börja på.
+    // The GPU breaks every seventh picture and comes back at once, at the next
+    // picture that it is possible to start on.
     let log = Arc::new(Log::default());
     let (pictures, routes) = play(codec, private, packets, &choice(&log, Duration::from_micros(1), |_| Some((7, Break::Answer))), Duration::ZERO);
-    // Bilderna som visas före den, men bygger på bilder från före bytet, är
-    // skarven. Allt annat är samma.
+    // The pictures shown before it, but that build on pictures from before the switch, are
+    // the splice. Everything else is the same.
     let mut rest = software.iter();
     for picture in &pictures {
         assert!(rest.any(|other| other == picture), "{name}, fram och tillbaka: en bild som inte finns i programvaran");
@@ -426,9 +426,9 @@ pub fn all(codec: Codec, private: &[u8], packets: &[Packet], name: &str, open: b
     println!("{name}: {} bilder, {count} på kortet, {back} byten tillbaka, {lost} bilder borta i dem", software.len());
 }
 
-/// De hela bilderna ska vara desamma. Efter två sekunder utan en hel bild visar
-/// programvaran en skadad, och där byter kortet till den: då är det en färre,
-/// och svaret sant.
+/// The whole pictures must be the same. After two seconds without a whole picture
+/// the software shows a damaged one, and there the GPU switches to it: then there is one fewer,
+/// and the answer is true.
 pub fn whole_same(card: &[Seen], software: &[Seen], what: &str) -> bool {
     let whole = |all: &[Seen]| all.iter().copied().filter(|p| !p.damaged).collect::<Vec<_>>();
     let (card, software) = (whole(card), whole(software));

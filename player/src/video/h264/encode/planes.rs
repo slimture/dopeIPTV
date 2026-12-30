@@ -1,21 +1,21 @@
-//! Bilderna som kodaren arbetar med: källan, och den bild som avkodaren
-//! kommer att se. Flera trådar skriver i samma bild, var sin rad.
+//! The pictures the encoder works with: the source, and the picture that the decoder
+//! will see. Several threads write to the same picture, one row each.
 use super::lanes::{self, Look};
 use std::cell::UnsafeCell;
 use std::ops::Range;
 
-/// Så långt utanför bilden får rörelsen peka. Kanten är upprepad dit.
+/// The motion may point this far outside the picture. The edge is repeated there.
 pub const MARGIN: usize = 48;
-/// Så nära marginalens slut finns inget att läsa: filtret mellan proven
-/// behöver tre prov åt varje håll, och räknar åtta åt gången.
+/// This close to the end of the margin there is nothing to read: the filter between the samples
+/// needs three samples in each direction, and computes eight at a time.
 const SPARE: usize = 8;
 
-/// Minne som flera trådar delar. Vem som får röra vad bestäms av ordningen
-/// som raderna kodas i, se `rows.rs`.
+/// Memory shared by several threads. Who may touch what is decided by the order
+/// in which the rows are encoded, see `rows.rs`.
 pub struct Shared<T>(Box<[UnsafeCell<T>]>);
 
-// SAFETY: den som läser eller skriver lovar att ingen annan skriver där, se
-// `read` och `write`.
+// SAFETY: whoever reads or writes guarantees that nobody else writes there, see
+// `read` and `write`.
 unsafe impl<T: Send + Sync> Sync for Shared<T> {}
 
 impl<T: Clone> Shared<T> {
@@ -24,22 +24,22 @@ impl<T: Clone> Shared<T> {
     }
 
     /// # Safety
-    /// Ingen får skriva i området så länge svaret används.
+    /// Nobody may write in the area while the answer is in use.
     #[inline(always)]
     pub unsafe fn read(&self, range: Range<usize>) -> &[T] {
         let part = &self.0[range];
-        // SAFETY: en `UnsafeCell` ligger i minnet som det den håller, och
-        // området är inom gränserna.
+        // SAFETY: an `UnsafeCell` is laid out in memory like what it holds, and
+        // the area is within the bounds.
         unsafe { std::slice::from_raw_parts(part.as_ptr().cast(), part.len()) }
     }
 
     /// # Safety
-    /// Ingen annan får läsa eller skriva i området så länge svaret används.
+    /// Nobody else may read or write in the area while the answer is in use.
     #[inline(always)]
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn write(&self, range: Range<usize>) -> &mut [T] {
         let part = &self.0[range];
-        // SAFETY: som ovan, och den som anropar är ensam om området.
+        // SAFETY: as above, and the caller is alone in the area.
         unsafe { std::slice::from_raw_parts_mut(UnsafeCell::raw_get(part.as_ptr()), part.len()) }
     }
 }
@@ -50,7 +50,7 @@ impl<T> FromIterator<T> for Shared<T> {
     }
 }
 
-/// Ett plan med marginal runt om.
+/// A plane with a margin all around.
 pub struct Plane {
     pub data: Shared<u8>,
     pub stride: usize,
@@ -70,11 +70,11 @@ impl Plane {
         ((y + self.margin as isize) * self.stride as isize + x + self.margin as isize) as usize
     }
 
-    /// Upprepar kanterna åt sidorna för raderna, och uppåt och neråt om de är
-    /// bildens första eller sista.
+    /// Repeats the edges to the sides for the rows, and up and down if they are
+    /// the first or last of the picture.
     ///
     /// # Safety
-    /// Ingen annan får röra raderna, eller marginalen utanför dem.
+    /// Nobody else may touch the rows, or the margin outside them.
     pub unsafe fn extend(&self, rows: Range<usize>) {
         let (m, whole) = (self.margin, self.width + 2 * self.margin);
         for y in rows.clone() {
@@ -100,18 +100,18 @@ impl Plane {
         }
     }
 
-    /// Hela planet.
+    /// The whole plane.
     ///
     /// # Safety
-    /// Ingen får skriva i planet så länge svaret används.
+    /// Nobody may write in the plane while the answer is in use.
     pub unsafe fn whole(&self) -> &[u8] {
         unsafe { self.data.read(0..self.data.0.len()) }
     }
 }
 
-/// En bild som andra förutsägs från.
+/// A picture that others are predicted from.
 pub struct Reference {
-    /// Ljusstyrkan, och proven mitt emellan: vågrätt, lodrätt och båda.
+    /// The luma, and the samples in between: horizontal, vertical and both.
     pub luma: [Plane; 4],
     pub chroma: [Plane; 2],
 }
@@ -121,11 +121,11 @@ impl Reference {
         Self { luma: std::array::from_fn(|_| Plane::new(width, height, MARGIN)), chroma: std::array::from_fn(|_| Plane::new(width / 2, height / 2, MARGIN / 2)) }
     }
 
-    /// Räknar ut raderna mitt emellan. `line` är arbetsminne.
+    /// Computes the rows in between. `line` is working memory.
     ///
     /// # Safety
-    /// Raderna i ljusstyrkan, och tre till åt varje håll, ska vara färdiga,
-    /// och ingen annan får räkna ut samma rader.
+    /// The luma rows, and three more in each direction, must be finished,
+    /// and nobody else may compute the same rows.
     pub unsafe fn between(&self, rows: Range<isize>, line: &mut Vec<i16>) {
         let [own, b, h, j] = &self.luma;
         let reach = (MARGIN - SPARE) as isize;
@@ -142,8 +142,8 @@ impl Reference {
     }
 }
 
-/// För varje bråkdel, `fy * 4 + fx`: planen som är närmast, och om provet
-/// ligger ett steg till höger eller neråt i dem (tabell 8-12).
+/// For each fraction, `fy * 4 + fx`: the planes that are nearest, and whether the sample
+/// lies one step to the right or down in them (table 8-12).
 const NEAREST: [[(u8, u8, u8); 2]; 16] = {
     const G: (u8, u8, u8) = (0, 0, 0);
     const B: (u8, u8, u8) = (1, 0, 0);
@@ -159,7 +159,7 @@ const NEAREST: [[(u8, u8, u8); 2]; 16] = {
     ]
 };
 
-/// Planen i en färdig referens.
+/// The planes of a finished reference.
 #[derive(Clone, Copy)]
 pub struct Source<'a> {
     pub luma: [&'a [u8]; 4],
@@ -169,13 +169,13 @@ pub struct Source<'a> {
 
 impl<'a> Source<'a> {
     /// # Safety
-    /// Ingen får skriva i bilden så länge svaret används.
+    /// Nobody may write in the picture while the answer is in use.
     pub unsafe fn new(reference: &'a Reference) -> Self {
         let whole = |p: &'a Plane| unsafe { p.whole() };
         Self { luma: [0, 1, 2, 3].map(|i| whole(&reference.luma[i])), chroma: [0, 1].map(|i| whole(&reference.chroma[i])), reference }
     }
 
-    /// Lumablocket vid `at` flyttat med `mv`, i fjärdedels bildpunkter.
+    /// The luma block at `at` moved by `mv`, in quarter pixels.
     #[inline(always)]
     pub fn luma(&self, (x, y): (usize, usize), mv: [i16; 2]) -> Look<'a> {
         let plane = &self.reference.luma[0];
@@ -185,8 +185,8 @@ impl<'a> Source<'a> {
         Look { a: part(a), b: (a != b).then(|| part(b)), stride: plane.stride }
     }
 
-    /// Så långt får ett block om `size` prov flyttas från `at`, i hela
-    /// bildpunkter: minst och mest, för en led.
+    /// A block of `size` samples may be moved this far from `at`, in whole
+    /// pixels: least and most, for one direction.
     pub fn reach(at: usize, size: usize, length: usize) -> (i32, i32) {
         let far = (MARGIN - SPARE - 2) as i32;
         (-(at as i32) - far, (length - at) as i32 + far - size as i32)
@@ -211,7 +211,7 @@ mod tests {
                 *plane.data.0[at + y * stride + x].get_mut() = (seed >> 24) as u8;
             }
         }
-        // SAFETY: inga andra trådar finns.
+        // SAFETY: there are no other threads.
         let source = unsafe {
             reference.luma[0].extend(0..h);
             reference.between(-40..h as isize + 40, &mut Vec::new());

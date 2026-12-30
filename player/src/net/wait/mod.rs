@@ -1,4 +1,4 @@
-//! Hur systemet väntar på en förbindelse och en signal samtidigt.
+//! How the system waits for a connection and a signal at the same time.
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -16,7 +16,7 @@ pub enum For {
 }
 
 pub enum Other<'a> {
-    /// Någon av dem.
+    /// Any of them.
     Sockets(&'a [Source<'a>], For),
     Signal(&'a Signal),
 }

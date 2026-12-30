@@ -1,5 +1,5 @@
-//! Skadade filer: ingen krasch, inget som aldrig tar slut, och inget minne
-//! utan gräns. Slumpen är densamma varje gång.
+//! Damaged files: no crash, nothing that never ends, and no unbounded memory. The randomness is the
+//! same every time.
 use super::built::{bx, ftyp, full, moov, picture, sound, track};
 use super::{film, play};
 use dopeplayer::demux::{Demuxer, mp4::Mp4Demuxer};
@@ -34,7 +34,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Hur mycket mer minne som användes som mest.
+/// How much more memory was used at the peak.
 fn peak(work: impl FnOnce()) -> isize {
     let before = USED.get();
     PEAK.set(before);
@@ -90,7 +90,7 @@ fn torture(data: &[u8], seed: &mut u64) {
     assert!(used < 8 * data.len() as isize + (4 << 20), "{used} bytes för en fil på {}", data.len());
 }
 
-/// Var huvudena ligger: där gör skador mest.
+/// Where the headers are: damage does the most there.
 fn heads(data: &[u8]) -> Vec<(usize, usize)> {
     let (mut at, mut found) = (0, Vec::new());
     while let Some(head) = data.get(at..at + 8) {
@@ -127,7 +127,7 @@ fn trasig_data_kraschar_inte() {
                     let mut broken = sources[round % sources.len()].clone();
                     let heads = heads(&broken);
                     for _ in 0..1 + random(&mut seed) % 40 {
-                        // Oftast i ett huvud, annars var som helst.
+                        // Usually in a header, otherwise anywhere.
                         let (from, size) = heads[random(&mut seed) % heads.len()];
                         let whole = random(&mut seed).is_multiple_of(4);
                         let (from, size) = if whole { (0, broken.len()) } else { (from, size) };
@@ -159,7 +159,7 @@ fn trasig_data_kraschar_inte() {
     });
 }
 
-/// Tabeller som påstår att det finns miljarder prov ska inte ta plats eller tid.
+/// Tables that claim there are billions of samples must not take space or time.
 #[test]
 fn elaka_tabeller() {
     let most = u32::MAX;
@@ -185,7 +185,7 @@ fn elaka_tabeller() {
             let (mut packets, mut size) = (0, 0);
             let used = peak(|| {
                 let mut demuxer = Mp4Demuxer::new();
-                // Ett steg i taget, så att inget samlas.
+                // One step at a time, so that nothing piles up.
                 let played = play(&mut demuxer, &file, 4096);
                 (packets, size) = (played.packets.len(), played.packets.iter().map(|p| p.data.len()).sum());
                 demuxer.seek(100, Some(file.len() as u64));
@@ -196,7 +196,7 @@ fn elaka_tabeller() {
             assert!(used < 4 << 20, "{name} {used}");
         }
     }
-    // Bitar med många prov utan innehåll, om och om igen.
+    // Fragments with many samples without content, over and over.
     let trex = full(b"trex", 0, 0, &[1, 1, 1, 1, 0]);
     let empty = table(&[0], &[0], &[0, 0], &[0]);
     let start = [ftyp(), moov(&[track(1, b"vide", 1000, &picture(b"vp08", &[]), &empty, &[]), bx(b"mvex", &[&trex])])].concat();

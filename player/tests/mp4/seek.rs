@@ -1,14 +1,14 @@
-//! Hopp: rätt nyckelbild, och sedan samma paket som när filen läses rakt fram.
+//! Seeking: the right key frame, and then the same packets as when the file is read straight ahead.
 use super::common::{ffprobe, hash};
 use super::{film, play, read};
 use dopeplayer::demux::{Demuxer, auto::Auto, mp4::Mp4Demuxer};
 
-/// Efter varje hopp: rätt bild först, allt som följer, och ljudet i gång i tid.
+/// After every seek: the right picture first, everything that follows, and the sound running in time.
 pub fn check(name: &str, path: &str, data: &[u8], length: Option<u64>) {
     let (whole, all) = read(data, 65_536);
     let main = whole.tracks().iter().find(|t| t.video.is_some()).unwrap_or(&whole.tracks()[0]);
     let index = whole.tracks().iter().position(|t| t.id == main.id).unwrap().to_string();
-    // Vad som är en nyckelbild kommer från ffprobe.
+    // What is a key frame comes from ffprobe.
     let keys: Vec<(u64, String)> = ffprobe(&["-show_packets", "-select_streams", &index], path)
         .iter()
         .filter(|p| p["flags"].starts_with('K') && !p["flags"].contains('D'))
@@ -18,7 +18,7 @@ pub fn check(name: &str, path: &str, data: &[u8], length: Option<u64>) {
     let step = keys.len().div_ceil(12);
     let mut times: Vec<u64> = keys.iter().step_by(step).flat_map(|k| [k.0.saturating_sub(2), k.0 + 1]).collect();
     times.extend((0..20).map(|n| n * 90_000 * 7 / 20));
-    // I en ordning som gör att det hoppas både framåt och bakåt.
+    // In an order that makes it seek both forward and backward.
     times.sort_by_key(|t| t * 7919 % 1009);
     let mut demuxer = Mp4Demuxer::new();
     let (mut most, mut most_read) = (0, 0);
@@ -60,7 +60,7 @@ fn hoppar_till_ratt_nyckelbild() {
         ("hopp-ljud.m4a", "-map 1 -c:a aac".into()),
         ("hopp-sent.mp4", format!("{x264} -af asetpts=PTS+0.7/TB")),
         ("hopp-bitar.mp4", format!("{x264} {fragments}")),
-        // Flera nyckelbilder i varje bit, och ingen i de flesta.
+        // Several key frames in each fragment, and none in most.
         ("hopp-langa.mp4", format!("{x264} -g 8 -movflags empty_moov -frag_duration 1500000")),
         ("hopp-korta.mp4", format!("{x264} -g 30 -movflags empty_moov -frag_duration 100000")),
         ("hopp-sidx.mp4", format!("{x264} {fragments}+dash+global_sidx")),
@@ -76,7 +76,7 @@ fn hoppar_till_ratt_nyckelbild() {
                     let file = film(name, args);
                     let data = file.read();
                     check(name, &file.0, &data, Some(data.len() as u64));
-                    // Utan registret sist måste filen letas igenom.
+                    // Without the index at the end the file has to be searched through.
                     let Some(index) = data.windows(4).rposition(|w| w == b"mfra") else { continue };
                     check(&format!("{name} utan register"), &file.0, &data[..index - 4], Some(index as u64 - 4));
                     check(&format!("{name} utan längd"), &file.0, &data, None);
@@ -86,7 +86,7 @@ fn hoppar_till_ratt_nyckelbild() {
     });
 }
 
-/// Längden letas upp i slutet av en fil i bitar, och det som spelas märker inget.
+/// The length is looked up at the end of a file in fragments, and what is playing notices nothing.
 #[test]
 fn langden_pa_en_fil_i_bitar() {
     let x264 = "-map 0 -map 1 -c:v libx264 -preset veryfast -bf 2 -g 20 -keyint_min 5 -c:a aac";
@@ -127,7 +127,7 @@ fn langden_pa_en_fil_i_bitar() {
             if ours.is_none_or(|o| (o - right).abs() > 0.03) || played.jumps > 4 {
                 wrong.push(format!("{name}{kind}"));
             }
-            // Rakt fram, som en sändning: inget hopp och ingen längd, men samma paket.
+            // Straight ahead, like a live stream: no seek and no length, but the same packets.
             let mut live = Auto::new(None, Default::default());
             let straight = play(&mut live, &data, 65_536);
             assert_eq!((straight.jumps, live.duration()), (0, None), "{name}{kind}");

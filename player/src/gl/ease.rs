@@ -1,31 +1,33 @@
-//! Avgör när grafikkortet är för svagt för den noga ritningen. Två saker ska stämma
-//! samtidigt: bilder byts mot nästa innan de har ritats, och kortets egen klocka
-//! säger att ritningen tar en stor del av tiden för en bild. Det första kan bero på
-//! en upptagen processor, och det andra på ett kort som vilar i låg fart.
+//! Decides when the GPU is too weak for the careful drawing. Two things must be true at the same time:
+//! pictures are replaced by the next one before they have been drawn, and the GPU's own clock says that
+//! the drawing takes a large part of the time for a picture. The first can be due to a busy CPU, and
+//! the second to a GPU that rests at a low clock speed.
 use std::ffi::{CStr, c_void};
 use std::time::{Duration, Instant};
 
-/// Så många bilder ska ha missats inom så lång tid.
+/// This many pictures must have been missed within this time.
 const MISSED: u64 = 4;
 const WITHIN: Duration = Duration::from_secs(2);
-/// Så stor del av tiden för en bild ska ritningen ta. Resten behöver skärmen och programmet.
+/// How large a part of the time for a picture the drawing must take. The screen and the program need
+/// the rest.
 const SHARE: f64 = 0.4;
-/// Så många mätningar behövs, och den mittersta gäller.
+/// How many measurements are needed, and the median one counts.
 const TIMES: usize = 5;
-/// Så länge till nästa försök med den noga ritningen. Dubbelt varje gång det inte går.
+/// How long until the next attempt with the careful drawing. Doubled every time it does not work.
 const RETRY: Duration = Duration::from_secs(300);
 const MOST_RETRY: Duration = Duration::from_secs(3600);
 
-/// Det som avgör hur mycket som ska ritas: bildens och ytans storlek, och vad som ska räknas om.
+/// What decides how much there is to draw: the size of the picture and the surface, and what is to be
+/// converted.
 pub type Work = ([usize; 2], [i32; 2], u32);
 
 #[derive(Debug)]
 pub struct Ease {
     work: Work,
-    /// Sekunder på kortet för de senaste bilderna.
+    /// Seconds on the GPU for the latest pictures.
     times: Vec<f64>,
     missed: Option<(Instant, u64)>,
-    /// Ritar enklare till dess.
+    /// Draws more simply until then.
     until: Option<Instant>,
     retry: Duration,
 }
@@ -42,7 +44,7 @@ impl Ease {
         (self.missed, self.until) = (None, None);
     }
 
-    /// Ska den här bilden ritas enklare?
+    /// Should this picture be drawn more simply?
     pub fn simple(&mut self, work: Work, now: Instant) -> bool {
         if work != self.work {
             *self = Self { work, ..Self::default() };
@@ -56,7 +58,7 @@ impl Ease {
         self.until.is_some()
     }
 
-    /// Kortet behövde så många sekunder för en bild.
+    /// The GPU needed this many seconds for a picture.
     pub fn took(&mut self, seconds: f64) {
         if self.times.len() == TIMES {
             self.times.remove(0);
@@ -64,7 +66,7 @@ impl Ease {
         self.times.push(seconds);
     }
 
-    /// Så många bilder hann inte ritas, med så många sekunder mellan bilderna.
+    /// This many pictures were not drawn in time, with this many seconds between the pictures.
     pub fn missed(&mut self, count: u64, apart: f64, now: Instant) {
         let (since, before) = self.missed.filter(|m| now.saturating_duration_since(m.0) < WITHIN).unwrap_or((now, 0));
         self.missed = Some((since, before + count));
@@ -91,7 +93,7 @@ macro_rules! functions {
                     if pointer.is_null() {
                         return None;
                     }
-                    // SAFETY: OpenGL lovar att funktionen med det namnet ser ut så.
+                    // SAFETY: OpenGL promises that the function with that name has this signature.
                     unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*)>(pointer) }
                 },)* })
             }
@@ -111,10 +113,10 @@ functions! {
 const ELAPSED: u32 = 0x88bf;
 const RESULT: u32 = 0x8866;
 const READY: u32 = 0x8867;
-/// Så många mätningar kan vara på väg. Är alla det hoppas en bild över.
+/// How many measurements can be on their way. If all are, a picture is skipped.
 const WAITING: usize = 4;
 
-/// Kortets egen klocka. Den läses först när svaret finns, så ingen får vänta.
+/// The GPU's own clock. It is not read until the answer is there, so no one has to wait.
 pub struct Watch {
     f: Functions,
     queries: [u32; WAITING],
@@ -124,50 +126,50 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// `there` när OpenGL lovar att klockan finns.
+    /// `there` when OpenGL promises that the clock exists.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, här och vid alla andra anrop.
+    /// The context is current, here and in all other calls.
     pub unsafe fn new(get: &dyn Fn(&CStr) -> *const c_void, es: bool, there: bool) -> Option<Self> {
         let f = Functions::load(get, es).filter(|_| there)?;
         let mut queries = [0; WAITING];
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe { (f.create)(WAITING as i32, queries.as_mut_ptr()) };
         Some(Self { f, queries, asked: [false; WAITING], next: 0, running: false })
     }
 
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn begin(&mut self) {
         if !self.asked[self.next] {
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             unsafe { (self.f.begin)(ELAPSED, self.queries[self.next]) };
             self.running = true;
         }
     }
 
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn end(&mut self) {
         if std::mem::take(&mut self.running) {
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             unsafe { (self.f.end)(ELAPSED) };
             self.asked[self.next] = true;
             self.next = (self.next + 1) % WAITING;
         }
     }
 
-    /// Sekunderna för de bilder som har blivit klara, den äldsta först.
+    /// The seconds for the pictures that have finished, the oldest first.
     ///
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn done(&mut self, mut each: impl FnMut(f64)) {
         for n in (0..WAITING).map(|n| (self.next + n) % WAITING) {
             if !self.asked[n] {
                 continue;
             }
             let (mut ready, mut time) = (0, 0);
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             unsafe {
                 (self.f.get)(self.queries[n], READY, &mut ready);
                 if ready == 0 {
@@ -181,9 +183,9 @@ impl Watch {
     }
 
     /// # Safety
-    /// Som för `new`.
+    /// As for `new`.
     pub unsafe fn close(&self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe { (self.f.delete)(WAITING as i32, self.queries.as_ptr()) };
     }
 }
@@ -194,7 +196,7 @@ mod tests {
 
     const WORK: Work = ([1920, 1080], [3840, 2160], 0);
 
-    /// Så många bilder i 50 per sekund, där var fjärde missas om `late`.
+    /// This many pictures at 50 per second, where every fourth is missed if `late`.
     fn play(e: &mut Ease, start: Instant, from: u64, count: u64, time: f64, late: bool) -> bool {
         (from..from + count).fold(false, |_, n| {
             let now = start + Duration::from_millis(20 * n);
@@ -214,7 +216,7 @@ mod tests {
         assert!(try_it(0.015, true), "kortet hinner inte");
         assert!(!try_it(0.015, false), "allt ritas, även om kortet tar god tid på sig");
         assert!(!try_it(0.002, true), "kortet är snabbt, så felet är någon annans");
-        // Någon enstaka missad då och då räcker inte.
+        // A single missed one now and then is not enough.
         let mut e = Ease::default();
         for n in 0..50 {
             let now = start + Duration::from_secs(n);
@@ -229,13 +231,13 @@ mod tests {
     fn det_noga_provas_igen_men_allt_mer_sallan() {
         let (mut e, start) = (Ease::default(), Instant::now());
         assert!(play(&mut e, start, 0, 100, 0.015, true));
-        // Enklare går fort, och ingen missas. Det ska inte räcka för att byta tillbaka.
+        // The simpler way is fast, and none are missed. That should not be enough to switch back.
         assert!(play(&mut e, start, 100, 14_000, 0.003, false));
         assert!(!play(&mut e, start, 15_100, 1, 0.015, false), "fem minuter senare");
         assert!(play(&mut e, start, 15_101, 100, 0.015, true));
         assert!(play(&mut e, start, 31_000, 1, 0.003, false), "nu dröjer det tio");
         assert!(!play(&mut e, start, 46_000, 1, 0.003, false));
-        // En annan storlek är ett nytt försök.
+        // Another size is a new attempt.
         assert!(play(&mut e, start, 46_001, 100, 0.015, true));
         assert!(!e.simple(([1280, 720], WORK.1, 0), start + Duration::from_secs(1000)));
     }

@@ -1,11 +1,11 @@
-//! Kantfiltret (ITU-T H.264, 8.7) för hela bilder utan fält: hur starkt varje
-//! kant ska jämnas ut. Själva räkningen är avkodarens.
+//! The deblocking filter (ITU-T H.264, 8.7) for whole pictures without fields: how strongly each
+//! edge is to be smoothed. The computation itself is the decoder's.
 use super::mb::{Kind, Mb};
 use super::planes::Reference;
 use crate::video::h264::decode::deblock::{Limits, edge};
 use crate::video::h264::decode::tables::chroma_qp;
 
-/// bS mellan två block om 4x4 utan intra (8.7.2.1).
+/// bS between two 4x4 blocks without intra (8.7.2.1).
 #[inline(always)]
 fn strength(p: &Mb, pb: usize, q: &Mb, qb: usize) -> u8 {
     if (p.coded >> pb | q.coded >> qb) & 1 != 0 {
@@ -25,21 +25,21 @@ fn limits(p: u8, q: u8) -> [Limits; 2] {
     [Limits::new((p + q + 1) >> 1, 0, 0, 8), Limits::new((chroma_qp(p) + chroma_qp(q) + 1) >> 1, 0, 0, 8)]
 }
 
-/// Filtrerar en rad av makroblock. `mbs` och `qps` är raden, och `above` den
-/// före.
+/// Filters a row of macroblocks. `mbs` and `qps` are the row, and `above` the one
+/// before.
 ///
 /// # Safety
-/// Raden och de fyra bildraderna ovanför ska vara färdigkodade, och ingen
-/// annan får röra dem. Raden ovanför ska vara filtrerad.
+/// The row and the four pixel rows above it must be fully encoded, and nobody
+/// else may touch them. The row above must be filtered.
 pub unsafe fn row(picture: &Reference, y: usize, mbs: &[Mb], qps: &[u8], above: Option<(&[Mb], &[u8])>) {
     let up = |rows: usize| if y == 0 { 0 } else { rows };
     let [luma, cb, cr] = [&picture.luma[0], &picture.chroma[0], &picture.chroma[1]];
     let mut own = [(luma, 16, up(4)), (cb, 8, up(2)), (cr, 8, up(2))].map(|(plane, high, over)| {
         let from = plane.at(0, (y * high) as isize - over as isize);
-        // SAFETY: den som anropar lovar att raderna är våra.
+        // SAFETY: the caller guarantees that the rows are ours.
         (unsafe { plane.data.write(from..from + (high + over) * plane.stride - 2 * plane.margin) }, over * plane.stride, plane.stride)
     });
-    // En kant i alla planen: `n` är hur långt in, i fjärdedelar av blocket.
+    // An edge in all planes: `n` is how far in, in quarters of the block.
     let mut both = |x: usize, n: usize, across: bool, bs: &[u8; 4], t: &[Limits; 2]| {
         for (plane, (data, start, stride)) in own.iter_mut().enumerate() {
             let chroma = plane > 0;

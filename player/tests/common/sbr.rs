@@ -1,10 +1,10 @@
-//! Skriver slumpad men giltig SBR, med samma indelning som avkodaren räknar ut.
+//! Writes random but valid SBR, with the same division as the decoder computes.
 use crate::made::{Random, Writer, codes};
 use dopeplayer::audio::aac::huffman::{Bits, Canonical};
 use dopeplayer::audio::aac::sbr_bands::{Bands, Header};
 use dopeplayer::audio::aac::sbr_tables as tables;
 
-/// Vad som får slumpas fram.
+/// What may be chosen at random.
 #[derive(Clone, Copy)]
 pub struct Allow {
     pub grids: bool,
@@ -12,7 +12,7 @@ pub struct Allow {
     pub coupled: bool,
     pub filters: bool,
     pub smooth: bool,
-    /// Lägsta och högsta brus; 30 är nästan inget.
+    /// Lowest and highest noise; 30 is almost nothing.
     pub noise: (i32, i32),
 }
 
@@ -27,7 +27,7 @@ struct Last {
 
 struct Grid {
     bits: Writer,
-    /// Antal finindelade och grova delar, i ordning.
+    /// Number of finely divided and coarse parts, in order.
     fine: Vec<bool>,
     single: bool,
 }
@@ -38,7 +38,7 @@ pub struct Source {
     coarse: bool,
     bands: Bands,
     last: [Last; 2],
-    /// Var den förra ramen slutade, i par av tidssteg.
+    /// Where the previous frame ended, in pairs of time steps.
     end: [usize; 2],
     fresh: bool,
 }
@@ -49,7 +49,7 @@ fn put(out: &mut Writer, book: &Canonical, value: i32) {
 }
 
 impl Source {
-    /// `rate` är takten ut.
+    /// `rate` is the output sample rate.
     pub fn new(random: &mut Random, rate: u32, allow: Allow) -> Self {
         loop {
             let mut header = Writer::default();
@@ -81,7 +81,7 @@ impl Source {
 
     fn grid(&mut self, random: &mut Random, channel: usize) -> Grid {
         let mut bits = Writer::default();
-        // En ram måste börja där den förra slutade.
+        // A frame must start where the previous one ended.
         let start = self.end[channel] - 16;
         let class = if !self.allow.grids { 0 } else { random.below(2) + if start > 0 { 2 } else { 2 * random.below(2) } };
         bits.put(class, 2);
@@ -142,7 +142,7 @@ impl Source {
             (true, true) => (&tables::PAN_TIME_30, &tables::PAN_BAND_30, 12),
         };
         let size = 7 - u32::from(coarse) - u32::from(pan);
-        // Mellan ungefär -40 och 0 dB, och balansen över hela sitt område.
+        // Between about -40 and 0 dB, and the balance over its whole range.
         let (low, high) = match (coarse, pan) {
             (false, false) => (0, 44),
             (true, false) => (0, 22),
@@ -193,10 +193,10 @@ impl Source {
         }
     }
 
-    /// En ram för en eller två kanaler. `extra` läggs i utbyggnaden.
+    /// A frame for one or two channels. `extra` is put in the extension.
     pub fn frame(&mut self, random: &mut Random, channels: usize, extra: Option<&Writer>) -> Writer {
         loop {
-            // Det som inte ryms i en utfyllnad får göras om.
+            // What does not fit in a fill element has to be redone.
             let before = (self.last.clone(), self.end, self.fresh);
             let frame = self.try_frame(random, channels, extra);
             if frame.len() + 4 <= 269 * 8 {
@@ -214,7 +214,7 @@ impl Source {
             out.add(&self.header);
         }
         out.put(0, 1);
-        // Kopplade kanaler delar indelning, så de måste börja på samma ställe.
+        // Coupled channels share the division, so they must start at the same place.
         let coupled = channels == 2 && self.allow.coupled && self.end[0] == self.end[1] && random.one_in(2);
         if channels == 2 {
             out.put(usize::from(coupled), 1);
@@ -231,7 +231,7 @@ impl Source {
         let mut flags = Vec::new();
         for grid in &grids {
             let noise = if grid.fine.len() > 1 { 2 } else { 1 };
-            // Den första ramen har inget före sig.
+            // The first frame has nothing before it.
             let row: Vec<bool> = (0..grid.fine.len() + noise).map(|_| !self.fresh && random.one_in(2)).collect();
             row.iter().for_each(|&f| out.put(usize::from(f), 1));
             flags.push(row);
@@ -277,7 +277,7 @@ impl Source {
     }
 }
 
-/// Lägger SBR som utfyllnad efter ett element.
+/// Puts SBR as a fill element after an element.
 pub fn fill(payload: &Writer) -> Writer {
     let mut body = Writer::default();
     body.put(13, 4);

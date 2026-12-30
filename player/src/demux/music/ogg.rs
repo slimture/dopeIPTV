@@ -1,5 +1,5 @@
-//! Ogg (RFC 3533) med Opus (RFC 7845), Vorbis eller FLAC. Webbradio skickar
-//! låtar efter varandra som egna strömmar; här blir de en lång med samma klocka.
+//! Ogg (RFC 3533) with Opus (RFC 7845), Vorbis or FLAC. Web radio sends songs one after another as
+//! separate streams; here they become one long stream with the same clock.
 use super::flac::describe;
 use super::{Reel, Search, samples, ticks};
 use crate::audio::{flac, opus::packet as opus, vorbis};
@@ -8,11 +8,11 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Så stora får huvuden med omslag vara.
+/// Headers with covers may be this large.
 const MOST_PACKET: usize = 32 << 20;
-/// Så mycket av slutet läses för att se hur lång filen är.
+/// This much of the end is read to see how long the file is.
 const TAIL: u64 = 128 << 10;
-/// Med en film emellan ligger ljudets sidor glesare.
+/// With a film in between, the pages of the audio are further apart.
 const TAIL_WITH_PICTURE: u64 = 1 << 20;
 
 pub fn looks_like(data: &[u8]) -> bool {
@@ -20,15 +20,15 @@ pub fn looks_like(data: &[u8]) -> bool {
 }
 
 struct Page {
-    /// Fortsätter från förra sidan, är den första, är den sista.
+    /// Continues from the previous page, is the first, is the last.
     continued: bool,
     first: bool,
     last: bool,
-    /// Tiden där det sista hela paketet på sidan slutar, om något slutar här.
+    /// The time where the last whole packet on the page ends, if something ends here.
     time: Option<i64>,
     serial: u32,
     number: u32,
-    /// Var paketen ligger, och om det sista är helt.
+    /// Where the packets are, and whether the last one is whole.
     parts: Vec<Range<usize>>,
     whole: bool,
     size: usize,
@@ -37,7 +37,7 @@ struct Page {
 enum Found {
     Page(Page),
     More,
-    /// Så många bytes är något annat.
+    /// This many bytes are something else.
     Junk(usize),
 }
 
@@ -76,7 +76,7 @@ fn page(d: &[u8]) -> Found {
         continued: d[5] & 1 != 0,
         first: d[5] & 2 != 0,
         last: d[5] & 4 != 0,
-        // Större än så är ingen tid, och hade inte gått att räkna med.
+        // Larger than this is not a time, and could not have been used in calculations.
         time: Some(time).filter(|t| (0..1 << 56).contains(t) && ends),
         serial: long(14),
         number: long(18),
@@ -86,7 +86,7 @@ fn page(d: &[u8]) -> Found {
     })
 }
 
-/// Sidans summa, räknad som om fältet där den står vore noll.
+/// The checksum of the page, computed as if the field where it is stored were zero.
 fn sum(before: &[u8], after: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut table = [0; 256];
@@ -107,8 +107,8 @@ fn sum(before: &[u8], after: &[u8]) -> u32 {
     run(run(run(0, before), &[0; 4]), after)
 }
 
-/// Theoras första huvud: storleken, och formen på en punkt. Bilden går inte att avkoda, men
-/// den som tittar ska få veta att den finns.
+/// Theora's first header: the size, and the shape of a pixel. The picture cannot be decoded, but
+/// whoever is watching should know that it exists.
 fn theora(d: &[u8]) -> Option<Track> {
     let d = d.strip_prefix(b"\x80theora")?;
     let number = |at: usize| Some(d.get(at..at + 3)?.iter().fold(0, |n, &b| n << 8 | u32::from(b)));
@@ -120,32 +120,32 @@ fn theora(d: &[u8]) -> Option<Track> {
 
 enum Kind {
     Opus,
-    /// Och storleken på förra blocket, noll när det inte finns något.
+    /// And the size of the previous block, zero when there is none.
     Vorbis(Box<vorbis::Decoder>, usize),
     Flac(flac::StreamInfo),
 }
 
-/// En ström, från sina huvuden till sitt slut.
+/// A stream, from its headers to its end.
 struct Link {
     serial: u32,
     number: Option<u32>,
     headers: Vec<Vec<u8>>,
-    /// Så många huvuden ska det vara.
+    /// There should be this many headers.
     wanted: usize,
     kind: Option<Kind>,
     rate: u32,
-    /// Prov i början som inte ska höras.
+    /// Samples at the start that are not to be heard.
     skip: i64,
-    /// Så mycket ska avkodas före det ställe man hoppar till.
+    /// This much must be decoded before the place being seeked to.
     roll: i64,
-    /// Byte där ljudet börjar, och tiden där.
+    /// The byte where the audio starts, and the time there.
     data: u64,
     origin: Option<i64>,
-    /// Tiden för nästa paket.
+    /// The time of the next packet.
     at: Option<i64>,
-    /// Något är lämnat ut sedan början eller spolningen.
+    /// Something has been handed out since the start or the seek.
     begun: bool,
-    /// Tiden i slutet av filen.
+    /// The time at the end of the file.
     end: Option<i64>,
 }
 
@@ -154,7 +154,7 @@ impl Link {
         let wanted = match first {
             [b'O', b'p', b'u', b's', b'H', b'e', b'a', b'd', ..] => 2,
             [1, b'v', b'o', b'r', b'b', b'i', b's', ..] => 3,
-            // Antalet huvuden efter det första. Noll är okänt, men texten finns alltid.
+            // The number of headers after the first. Zero is unknown, but the text is always there.
             &[0x7f, b'F', b'L', b'A', b'C', _, _, a, b, ..] => usize::from(u16::from_be_bytes([a, b])).max(1) + 1,
             _ => return None,
         };
@@ -163,7 +163,7 @@ impl Link {
         })
     }
 
-    /// Alla huvuden har kommit.
+    /// All headers have arrived.
     fn open(&mut self) -> Result<(Track, Tags), String> {
         let headers = std::mem::take(&mut self.headers);
         let mut tags = Tags::default();
@@ -191,7 +191,7 @@ impl Link {
             }
             _ => {
                 let mut private = headers[0].get(9..).unwrap_or(&[]).to_vec();
-                let info = private.get(8..).and_then(flac::stream_info).filter(|i| i.rate > 0).ok_or("FLAC i Ogg saknar sitt första huvud")?;
+                let info = private.get(8..).and_then(flac::stream_info).filter(|i| i.rate > 0).ok_or("FLAC in Ogg lacks its first header")?;
                 for block in &headers[1..] {
                     match block.first().map(|b| b & 0x7f) {
                         Some(4) => {
@@ -210,7 +210,7 @@ impl Link {
         Ok((Track { audio: Some(audio), default: true, private, ..Track::new(1, codec) }, tags))
     }
 
-    /// Så många prov ger nästa paket.
+    /// The next packet gives this many samples.
     fn count(&mut self, packet: &[u8]) -> i64 {
         (match &mut self.kind {
             Some(Kind::Opus) => opus::samples(packet),
@@ -226,14 +226,14 @@ impl Link {
         }) as i64
     }
 
-    /// Nästa paket hör inte ihop med det förra.
+    /// The next packet does not belong with the previous one.
     fn part(&mut self) {
         if let Some(Kind::Vorbis(_, before)) = &mut self.kind {
             *before = 0;
         }
     }
 
-    /// Här börjar det som hörs.
+    /// Here starts what is heard.
     fn zero(&self) -> i64 {
         self.origin.unwrap_or(0) + self.skip
     }
@@ -245,23 +245,23 @@ impl Link {
 
 enum Out {
     Packet(Packet),
-    /// Från nästa paket är det en ny ström.
+    /// From the next packet it is a new stream.
     Begin(Vec<Track>, Option<Arc<Tags>>),
 }
 
 pub struct OggDemuxer {
     reel: Reel,
     link: Option<Link>,
-    /// Bilden som ljudet hör ihop med.
+    /// The picture that the audio belongs with.
     picture: Option<Track>,
-    /// Paketet som fortsätter på nästa sida.
+    /// The packet that continues on the next page.
     partial: Option<Vec<u8>>,
-    /// Där den här strömmen börjar i den långa, i 90 kHz.
+    /// Where this stream starts in the long one, in 90 kHz.
     base: u64,
     lost: bool,
-    /// Läser slutet, för längden.
+    /// Reading the end, for the length.
     tail: bool,
-    /// Flera strömmar efter varandra i samma fil: då går det inte att spola.
+    /// Several streams one after another in the same file: then seeking is not possible.
     chained: bool,
     search: Option<Search>,
     from: i64,
@@ -296,7 +296,7 @@ impl OggDemuxer {
             match page(self.reel.data()) {
                 Found::More => break,
                 Found::Junk(size) => {
-                    // Det kan vara början på en sida som inte har kommit än.
+                    // It can be the start of a page that has not arrived yet.
                     self.reel.pass(size.max(1) as u64);
                     self.lose();
                 }
@@ -316,7 +316,7 @@ impl OggDemuxer {
         }
     }
 
-    /// Byter spår när allt före bytet är hämtat.
+    /// Changes tracks when everything before the change has been fetched.
     fn settle(&mut self) {
         while let Some(Out::Begin(..)) = self.out.front() {
             if let Some(Out::Begin(tracks, tags)) = self.out.pop_front() {
@@ -339,7 +339,7 @@ impl OggDemuxer {
             return;
         }
         if !page.first && self.link.is_none() && let Some(track) = self.picture.take() {
-            // Alla strömmar säger till före innehållet, så det finns inget ljud.
+            // All streams announce themselves before the content, so there is no audio.
             self.out.push_back(Out::Begin(vec![track], None));
             return self.settle();
         }
@@ -358,7 +358,7 @@ impl OggDemuxer {
             self.partial = None;
             link.part();
         }
-        // Hela paket på sidan. Det första kan ha börjat tidigare.
+        // Whole packets on the page. The first can have started earlier.
         let mut packets: Vec<Vec<u8>> = Vec::new();
         for (n, part) in page.parts.iter().enumerate() {
             let part = &data[part.clone()];
@@ -368,7 +368,7 @@ impl OggDemuxer {
                     packet.extend_from_slice(part);
                     packet
                 }
-                // Början är borta.
+                // The beginning is gone.
                 _ if n == 0 && page.continued => continue,
                 _ => part.to_vec(),
             };
@@ -410,7 +410,7 @@ impl OggDemuxer {
         self.sound(page, packets);
     }
 
-    /// Den första strömmens spår ska synas genast, och slutet läsas.
+    /// The tracks of the first stream should show at once, and the end be read.
     fn settle_first(&mut self) {
         self.settle();
         let (Some(link), Some(length)) = (&self.link, self.reel.length) else { return };
@@ -425,7 +425,7 @@ impl OggDemuxer {
         let Some(link) = &mut self.link else { return };
         let counts: Vec<i64> = packets.iter().map(|p| link.count(p)).collect();
         let whole: i64 = counts.iter().sum();
-        // Den sista sidan säger var ljudet slutar, de andra var de själva gör det.
+        // The last page says where the audio ends, the others where they themselves do.
         let mut at = match (link.at, page.time) {
             (Some(at), Some(time)) if at + whole == time || page.last && at + whole > time => at,
             (None, Some(time)) if page.last && time < whole => 0,
@@ -444,7 +444,7 @@ impl OggDemuxer {
             if stop < self.from || data.is_empty() {
                 continue;
             }
-            // Det som ska kastas tas från det första paketet och framåt.
+            // What is to be discarded is taken from the first packet and onward.
             let trim = if link.begun { 0 } else { (link.zero() - start).max(0) };
             let inside = link.begun && start < link.zero();
             let pts = link.ticks(start + trim);
@@ -464,7 +464,7 @@ impl OggDemuxer {
         link.at = Some(at);
     }
 
-    /// Fortsätter från en annan plats i samma ström.
+    /// Continues from another position in the same stream.
     fn go(&mut self, offset: u64) {
         self.reel.go(offset);
         self.lose();

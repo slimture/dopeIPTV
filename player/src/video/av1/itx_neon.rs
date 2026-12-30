@@ -1,31 +1,31 @@
-//! Registren till itx_simd.rs med NEON: åtta tal om 16 bitar för 8 bitar i
-//! bilden, och fyra om 32 för fler. Allt som läser eller skriver minne går genom skivor, så att fel
-//! längd ger panik.
+//! The registers for itx_simd.rs with NEON: eight 16-bit numbers for 8 bits in
+//! the picture, and four 32-bit ones for more. Everything that reads or writes memory goes through
+//! slices, so that a wrong length causes a panic.
 //!
-//! Round2( v * c, 12 ) är SQRDMULH med 8c: ( 2 * v * 8c + 2^15 ) >> 16. Alla
-//! konstanter är under 4096, så 8c ryms i 16 bitar med tecken.
+//! Round2( v * c, 12 ) is SQRDMULH with 8c: ( 2 * v * 8c + 2^15 ) >> 16. All
+//! constants are below 4096, so 8c fits in 16 signed bits.
 use super::super::super::plane::{Pixel, same_mut};
 use super::super::{Clip, Num, SINPI_1_9, SINPI_2_9, SINPI_3_9, SINPI_4_9};
 use super::{Narrow, Put, Reg, identity_narrow, identity_shifted};
 use std::arch::aarch64::*;
 
-/// Åtta tal om 16 bitar.
+/// Eight 16-bit numbers.
 #[derive(Clone, Copy)]
 pub struct Eight(int16x8_t);
 
-/// Bredare register finns inte.
+/// There are no wider registers.
 pub type Sixteen = Eight;
 
-/// Fyra tal om 32 bitar. Med trettiotvå register ryms ett helt pass av längd
-/// sexton, som det inte gör med två register per tal.
+/// Four 32-bit numbers. With thirty-two registers a whole pass of length
+/// sixteen fits, which it does not with two registers per number.
 #[derive(Clone, Copy)]
 pub struct Long(int32x4_t);
 
-/// Rader blir kolumner i åtta gånger åtta tal.
+/// Rows become columns in eight by eight numbers.
 #[inline]
 #[target_feature(enable = "neon")]
 fn turn(t: [int16x8_t; 8]) -> [int16x8_t; 8] {
-    // Först tal om 16 bitar, sedan par om 32 och till sist halvor om 64.
+    // First 16-bit numbers, then 32-bit pairs and finally 64-bit halves.
     let two = |a: int16x8_t, b: int16x8_t| {
         (vreinterpretq_s32_s16(vtrn1q_s16(a, b)), vreinterpretq_s32_s16(vtrn2q_s16(a, b)))
     };
@@ -41,13 +41,13 @@ fn turn(t: [int16x8_t; 8]) -> [int16x8_t; 8] {
     [low(b0, b4), low(b1, b5), low(b2, b6), low(b3, b7), high(b0, b4), high(b1, b5), high(b2, b6), high(b3, b7)]
 }
 
-/// Fyra tal på platsen `at`, klippta till 16 bitar. De nollas. Noll utanför
-/// skivan.
+/// Four numbers at position `at`, clipped to 16 bits. They are zeroed. Zero outside
+/// the slice.
 #[inline]
 #[target_feature(enable = "neon")]
 fn take4(from: &mut [i32], at: usize) -> int16x4_t {
     match from.get_mut(at..at + 4) {
-        // SAFETY: skivan har fyra tal.
+        // SAFETY: the slice has four numbers.
         Some(part) => unsafe {
             let v = vld1q_s32(part.as_ptr());
             vst1q_s32(part.as_mut_ptr(), vdupq_n_s32(0));
@@ -58,11 +58,11 @@ fn take4(from: &mut [i32], at: usize) -> int16x4_t {
 }
 
 impl Eight {
-    /// Round2( a * k.0 + b * k.1 + c * k.2 + d * k.3, 12 ) med mättnad.
+    /// Round2( a * k.0 + b * k.1 + c * k.2 + d * k.3, 12 ) with saturation.
     #[inline(always)]
     fn four(t: [Self; 4], k: [i32; 4]) -> Self {
         let k = k.map(|k| k as i16);
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe {
             let low = |i: usize| vget_low_s16(t[i].0);
             let mut a = vmull_n_s16(low(0), k[0]);
@@ -79,30 +79,30 @@ impl Eight {
 impl Narrow for Eight {
     #[inline(always)]
     fn scaled(self, k: i32) -> Self {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe { Eight(vqrdmulhq_n_s16(self.0, k as i16)) }
     }
 
     #[inline(always)]
     fn middle(self, other: Self) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Eight(vrhaddq_s16(self.0, other.0)) }
     }
 
     #[inline(always)]
     fn halved(self) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Eight(vshrq_n_s16::<1>(self.0)) }
     }
 }
 
 impl Num for Eight {
-    // SAFETY: alla bitmönster är giltiga.
+    // SAFETY: all bit patterns are valid.
     const ZERO: Self = Eight(unsafe { std::mem::transmute::<[i16; 8], int16x8_t>([0; 8]) });
 
     #[inline(always)]
     fn rot(a: Self, b: Self, cos: i32, sin: i32) -> (Self, Self) {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe {
             let part = |k: i32, l: i32| {
                 let (k, l) = (k as i16, l as i16);
@@ -121,7 +121,7 @@ impl Num for Eight {
 
     #[inline(always)]
     fn had(a: Self, b: Self, _: Clip) -> (Self, Self) {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe { (Eight(vqaddq_s16(a.0, b.0)), Eight(vqsubq_s16(a.0, b.0))) }
     }
 
@@ -130,7 +130,7 @@ impl Num for Eight {
         Self::had(Self::ZERO, self, Clip::signed(16)).1
     }
 
-    // Stegen i 7.13.2.6 utvecklade till en summa för varje svar.
+    // The steps in 7.13.2.6 expanded into one sum for each answer.
     #[inline(always)]
     fn adst4(t: [Self; 4]) -> [Self; 4] {
         [
@@ -150,7 +150,7 @@ impl Num for Eight {
 impl Put<i16> for Eight {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: som ovan, och varje skrivning går till en skiva med åtta tal.
+        // SAFETY: as above, and every write goes to a slice of eight numbers.
         unsafe {
             for (i, row) in turn(t.map(|v| v.0)).into_iter().enumerate() {
                 vst1q_s16(res[i * stride..][..8].as_mut_ptr(), row);
@@ -166,7 +166,7 @@ impl Reg for Eight {
 
     #[inline(always)]
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool) {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe {
             let mut any = vdupq_n_s16(0);
             let mut rows = [any; 8];
@@ -182,7 +182,7 @@ impl Reg for Eight {
 
     #[inline(always)]
     fn load(from: &[i16]) -> Self {
-        // SAFETY: som ovan, och skivan har åtta tal.
+        // SAFETY: as above, and the slice has eight numbers.
         unsafe { Eight(vld1q_s16(from[..8].as_ptr())) }
     }
 
@@ -209,16 +209,16 @@ impl Reg for Eight {
     #[inline(always)]
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         if let Some(row) = same_mut::<P, u16>(row) {
-            // SAFETY: NEON finns på alla processorer med aarch64.
+            // SAFETY: all aarch64 processors have NEON.
             let sum = |p| unsafe {
                 let sum = vqaddq_s16(vreinterpretq_s16_u16(p), self.0);
                 vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sum, vdupq_n_s16(0)), vdupq_n_s16(max as i16)))
             };
             if let Some(row) = row.first_chunk_mut::<8>() {
-                // SAFETY: fältet har åtta tal.
+                // SAFETY: the array has eight numbers.
                 unsafe { vst1q_u16(row.as_mut_ptr(), sum(vld1q_u16(row.as_ptr()))) };
             } else if let Some(row) = row.first_chunk_mut::<4>() {
-                // SAFETY: fältet har fyra tal, och bara de rörs.
+                // SAFETY: the array has four numbers, and only they are touched.
                 unsafe {
                     let p = vcombine_u16(vld1_u16(row.as_ptr()), vdup_n_u16(0));
                     vst1_u16(row.as_mut_ptr(), vget_low_u16(sum(p)));
@@ -227,7 +227,7 @@ impl Reg for Eight {
             return;
         }
         let Some(row) = same_mut::<P, u8>(row) else { return };
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         let sum = |p: [u8; 8]| unsafe {
             let p = vreinterpretq_s16_u16(vmovl_u8(vcreate_u8(u64::from_le_bytes(p))));
             vget_lane_u64::<0>(vreinterpret_u64_u8(vqmovun_s16(vqaddq_s16(p, self.0)))).to_le_bytes()
@@ -241,7 +241,7 @@ impl Reg for Eight {
     }
 }
 
-/// Fyra rader om fyra tal om 32 bitar, vända.
+/// Four rows of four 32-bit numbers, transposed.
 #[inline]
 #[target_feature(enable = "neon")]
 fn turn_long(t: [int32x4_t; 4]) -> [int32x4_t; 4] {
@@ -254,12 +254,12 @@ fn turn_long(t: [int32x4_t; 4]) -> [int32x4_t; 4] {
     [low(a0, a2), low(a1, a3), high(a0, a2), high(a1, a3)]
 }
 
-/// Fyra tal om 32 bitar på platsen `at`, som nollas. Noll utanför skivan.
+/// Four 32-bit numbers at position `at`, which are zeroed. Zero outside the slice.
 #[inline]
 #[target_feature(enable = "neon")]
 fn take_long(from: &mut [i32], at: usize) -> int32x4_t {
     match from.get_mut(at..at + 4) {
-        // SAFETY: skivan har fyra tal.
+        // SAFETY: the slice has four numbers.
         Some(part) => unsafe {
             let v = vld1q_s32(part.as_ptr());
             vst1q_s32(part.as_mut_ptr(), vdupq_n_s32(0));
@@ -270,37 +270,37 @@ fn take_long(from: &mut [i32], at: usize) -> int32x4_t {
 }
 
 impl Long {
-    /// Round2( a * k + b * l, 12 ), modulo 2^32 som i `V`: hälften läggs till
-    /// före skiftet, för SRSHR räknar summan med en bit till.
+    /// Round2( a * k + b * l, 12 ), modulo 2^32 as in `V`: the half is added
+    /// before the shift, because SRSHR computes the sum with one more bit.
     #[inline(always)]
     fn two(a: Self, k: i32, b: Self, l: i32) -> Self {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe { Long(vshrq_n_s32::<12>(vmlaq_n_s32(vmlaq_n_s32(vdupq_n_s32(1 << 11), a.0, k), b.0, l))) }
     }
 
     /// Round2( v * k, 12 ), modulo 2^32.
     #[inline(always)]
     fn one(self, k: i32) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Long(vshrq_n_s32::<12>(vmlaq_n_s32(vdupq_n_s32(1 << 11), self.0, k))) }
     }
 
     #[inline(always)]
     fn plus(self, other: Self) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Long(vaddq_s32(self.0, other.0)) }
     }
 
     #[inline(always)]
     fn minus(self, other: Self) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Long(vsubq_s32(self.0, other.0)) }
     }
 }
 
-/// Som `V`: modulo 2^32, och klippt bara där standarden klipper.
+/// Like `V`: modulo 2^32, and clipped only where the standard clips.
 impl Num for Long {
-    // SAFETY: alla bitmönster är giltiga.
+    // SAFETY: all bit patterns are valid.
     const ZERO: Self = Long(unsafe { std::mem::transmute::<[i32; 4], int32x4_t>([0; 4]) });
 
     #[inline(always)]
@@ -325,9 +325,9 @@ impl Num for Long {
 
     #[inline(always)]
     fn adst4(t: [Self; 4]) -> [Self; 4] {
-        // Summorna får fylla alla 32 bitarna. Där är det SRSHR som är rätt:
-        // hälften får inte spilla över.
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // The sums may fill all 32 bits. There SRSHR is the right one:
+        // the half must not overflow.
+        // SAFETY: all aarch64 processors have NEON.
         let sum = |k: [i32; 4]| unsafe {
             let mut x = vmulq_n_s32(t[0].0, k[0]);
             for i in 1..4 {
@@ -339,7 +339,7 @@ impl Num for Long {
         [
             sum([SINPI_1_9, SINPI_3_9, SINPI_4_9, SINPI_2_9]),
             sum([SINPI_2_9, SINPI_3_9, -SINPI_1_9, -SINPI_4_9]),
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { Long(vrshrq_n_s32::<12>(vmulq_n_s32(middle.0, SINPI_3_9))) },
             sum([SINPI_4_9, -SINPI_3_9, SINPI_2_9, -SINPI_1_9]),
         ]
@@ -361,7 +361,7 @@ impl Put<i32> for Long {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i32], stride: usize) {
         let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
-        // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
+        // SAFETY: as above, and every row is written to a slice of eight numbers.
         unsafe {
             let (left, right) = (turn_long([a, b, c, d]), turn_long([e, f, g, h]));
             for (i, (left, right)) in left.into_iter().zip(right).enumerate() {
@@ -377,7 +377,7 @@ impl Put<i16> for Long {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
         let [a, b, c, d, e, f, g, h] = t.map(|v| v.0);
-        // SAFETY: som ovan, och varje rad skrivs i en skiva med åtta tal.
+        // SAFETY: as above, and every row is written to a slice of eight numbers.
         unsafe {
             let (left, right) = (turn_long([a, b, c, d]), turn_long([e, f, g, h]));
             for (i, (left, right)) in left.into_iter().zip(right).enumerate() {
@@ -395,7 +395,7 @@ impl Reg for Long {
 
     #[inline(always)]
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool) {
-        // SAFETY: NEON finns på alla processorer med aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe {
             let mut any = vdupq_n_s32(0);
             let (mut left, mut right) = ([any; 4], [any; 4]);
@@ -413,13 +413,13 @@ impl Reg for Long {
 
     #[inline(always)]
     fn load(from: &[i32]) -> Self {
-        // SAFETY: som ovan, och skivan har fyra tal.
+        // SAFETY: as above, and the slice has four numbers.
         unsafe { Long(vld1q_s32(from[..4].as_ptr())) }
     }
 
     #[inline(always)]
     fn clipped(self, r: Clip) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { Long(vminq_s32(vmaxq_s32(self.0, vdupq_n_s32(r.lo)), vdupq_n_s32(r.hi))) }
     }
 
@@ -430,7 +430,7 @@ impl Reg for Long {
 
     #[inline(always)]
     fn rounded(self, n: u32) -> Self {
-        // SAFETY: som ovan. Ett negativt antal skiftar åt höger.
+        // SAFETY: as above. A negative count shifts right.
         unsafe { Long(vshlq_s32(vaddq_s32(self.0, vdupq_n_s32((1 << n) >> 1)), vdupq_n_s32(-(n as i32)))) }
     }
 
@@ -443,7 +443,7 @@ impl Reg for Long {
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         let Some(row) = same_mut::<P, u16>(row) else { return };
         let row = &mut row[..4];
-        // SAFETY: som ovan, och skivan har fyra tal.
+        // SAFETY: as above, and the slice has four numbers.
         unsafe {
             let sum = vaddq_s32(self.0, vreinterpretq_s32_u32(vmovl_u16(vld1_u16(row.as_ptr()))));
             let kept = vminq_s32(vmaxq_s32(sum, vdupq_n_s32(0)), vdupq_n_s32(max));

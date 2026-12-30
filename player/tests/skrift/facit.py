@@ -1,6 +1,6 @@
-"""Facit för tests/skrift: HarfBuzz, FriBidi och FreeType genom ctypes.
+"""Reference for tests/skrift: HarfBuzz, FriBidi and FreeType through ctypes.
 
-Används bara i tester. Läser rader från standard in och svarar med en rad var.
+Used only in tests. Reads lines from standard in and answers with one line each.
 """
 import ctypes as C
 import gettext
@@ -13,7 +13,7 @@ def library(name):
     try:
         return C.CDLL(name)
     except OSError:
-        sys.exit(77)  # Saknas: testet hoppas över.
+        sys.exit(77)  # Missing: the test is skipped.
 
 
 def shape():
@@ -41,8 +41,8 @@ def shape():
         codes = [int(c, 16) for c in text.split()]
         hb.hb_buffer_add_utf32(buffer, (C.c_uint32 * len(codes))(*codes), len(codes), 0, len(codes))
         hb.hb_buffer_set_direction(buffer, 5 if rtl == "1" else 4)
-        hb.hb_buffer_set_flags(buffer, 8 | 16)  # Inga osynliga tecken, inga prickade ringar.
-        # Språket får inte komma från datorns inställning.
+        hb.hb_buffer_set_flags(buffer, 8 | 16)  # No invisible characters, no dotted circles.
+        # The language must not come from the computer's setting.
         hb.hb_buffer_set_language(buffer, C.c_void_p(hb.hb_language_from_string((language or "und").encode(), -1)))
         hb.hb_buffer_guess_segment_properties(buffer)
         hb.hb_shape(C.c_void_p(fonts[path, index]), buffer, None, 0)
@@ -81,7 +81,7 @@ def glyph():
             faces[path, index] = face
         face = faces[path, index]
         ft.FT_Set_Pixel_Sizes(face, int(size), int(size))
-        ft.FT_Load_Glyph(face, int(number), C.c_int32(2 | 4))  # Utan hintning.
+        ft.FT_Load_Glyph(face, int(number), C.c_int32(2 | 4))  # Without hinting.
         slot = C.cast(face.value + 152, C.POINTER(C.c_void_p))[0]
         rows, width = C.cast(slot + 152, C.POINTER(C.c_uint32))[0:2]
         pitch = C.cast(slot + 160, C.POINTER(C.c_int32))[0]
@@ -92,7 +92,7 @@ def glyph():
 
 
 def words():
-    """Riktiga texter: översättningarna av programmen på datorn."""
+    """Real texts: the translations of the programs on the computer."""
     for line in sys.stdin:
         language, most = line.split()
         found = set()

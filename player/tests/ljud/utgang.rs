@@ -1,4 +1,4 @@
-//! Val och byte av ljudutgång, med låtsade ljudkort som går i verklig takt.
+//! Choice and change of audio output, with fake audio devices that run in real time.
 use dopeplayer::audio::mp2::Format;
 use dopeplayer::audio::output::{Channels, Control, Output, Wishes};
 use dopeplayer::audio::{Sink, silent::Silent};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct World {
-    /// Hur många kanaler korten säger sig ha, och hur många de tar.
+    /// How many channels the devices say they have, and how many they take.
     cards: HashMap<&'static str, (usize, usize)>,
     opened: Vec<(String, Format)>,
     heard: Vec<(String, Instant, Vec<f32>)>,
@@ -73,12 +73,12 @@ fn format(channels: usize) -> Format {
     Format { rate: 48_000, channels }
 }
 
-/// Tio millisekunder, med ett eget värde i varje kanal.
+/// Ten milliseconds, with a value of its own in each channel.
 fn part(channels: usize) -> Vec<f32> {
     (0..480 * channels).map(|n| 0.1 * (n % channels + 1) as f32).collect()
 }
 
-/// Den sista ramen som nådde ett kort, och vilket.
+/// The last frame that reached a device, and which one.
 fn last(world: &Shared) -> (String, Vec<f32>, usize) {
     let world = world.lock().unwrap();
     let (name, _, pcm) = world.heard.last().unwrap();
@@ -101,7 +101,7 @@ fn kortet_far_de_kanaler_det_har() {
         let (_, _, mut output) = start(&[("default", says, takes)], wish(channels));
         assert_eq!(output.settings().channels, wanted, "{says} {channels:?}");
     }
-    // Reklam i stereo mitt i en sändning i 5.1: samma kort, och ljudet fram.
+    // Commercials in stereo in the middle of a 5.1 broadcast: the same device, and the sound in front.
     let (world, _, mut output) = start(&[("default", 6, 6)], wish(Channels::Auto));
     play(&mut output, 6, 3);
     assert_eq!(last(&world), ("default".into(), vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 1));
@@ -109,19 +109,19 @@ fn kortet_far_de_kanaler_det_har() {
     assert_eq!(last(&world), ("default".into(), vec![0.1, 0.2, 0.0, 0.0, 0.0, 0.0], 1));
     play(&mut output, 1, 3);
     assert_eq!(last(&world), ("default".into(), vec![0.1, 0.1, 0.0, 0.0, 0.0, 0.0], 1));
-    // Från stereo till 5.1 måste det öppnas igen.
+    // From stereo to 5.1 it must be opened again.
     let (world, control, mut output) = start(&[("default", 6, 6)], wish(Channels::Auto));
     play(&mut output, 2, 3);
     play(&mut output, 6, 3);
     assert_eq!(last(&world).2, 2);
-    // Stereo önskas medan 5.1 spelas: nedblandat genast.
+    // Stereo is wanted while 5.1 plays: downmixed at once.
     control.change(|w| w.channels = Channels::Stereo);
     play(&mut output, 6, 3);
     let (_, heard, opened) = last(&world);
     println!("5.1 till stereo: {heard:?}");
     let sum = 1.0 + 2.0 * 0.5f32.sqrt();
     assert!((heard[0] - (0.1 + 0.707 * 0.8) / sum).abs() < 0.002 && heard.len() == 2 && opened == 3, "{heard:?}");
-    // Ett kort som lovar för mycket får stereo.
+    // A device that promises too much gets stereo.
     let (world, _, mut output) = start(&[("default", 8, 2)], wish(Channels::Auto));
     play(&mut output, 8, 3);
     assert_eq!(last(&world).1.len(), 2);
@@ -139,13 +139,13 @@ fn byte_av_utgang_medan_det_spelar() {
     assert_eq!(output.settings().channels, 6);
     play(&mut output, 2, 5);
     assert_eq!((last(&world).0.as_str(), control.trouble()), ("hdmi", None));
-    // Samma önskan en gång till gör ingenting.
+    // The same wish once more does nothing.
     control.change(|w| w.device = "hdmi".into());
     play(&mut output, 2, 5);
     assert_eq!(last(&world).2, 2);
-    // Allt som spelades finns någonstans, och varje kort börjar mjukt.
+    // Everything that was played is somewhere, and each device starts softly.
     let world = world.lock().unwrap();
-    // Utom de 4 ms som det gamla kortet tonar ut med.
+    // Except the 4 ms that the old device fades out with.
     let all: usize = world.heard.iter().map(|h| h.2.len()).sum();
     assert_eq!(all, 26 * 960 + 2 * 193);
     let first = world.heard.iter().find(|h| h.0 == "hdmi").unwrap();
@@ -163,14 +163,14 @@ fn ett_kort_som_forsvinner_och_kommer_tillbaka() {
     play(&mut output, 2, 5);
     assert_eq!(last(&world).0, "default");
     println!("{}", control.trouble().unwrap());
-    // Inget kort alls: tyst, men tiden går i rätt takt.
+    // No device at all: silent, but time goes at the right pace.
     gone("default");
     let since = Instant::now();
     play(&mut output, 2, 60);
     let taken = since.elapsed().as_secs_f64() + output.delay();
     println!("tyst i {taken:.3} s: {}", control.trouble().unwrap());
     assert!((taken - 0.6).abs() < 0.1, "{taken}");
-    // Tillbaka av sig självt.
+    // Back by itself.
     world.lock().unwrap().cards.insert("usb", (2, 2));
     let since = Instant::now();
     while last(&world).0 != "usb" || control.trouble().is_some() {
@@ -179,8 +179,8 @@ fn ett_kort_som_forsvinner_och_kommer_tillbaka() {
     }
     println!("tillbaka efter {:.1} s", since.elapsed().as_secs_f64());
     drop(output);
-    // Ett kort som aldrig har funnits.
-    let (world, control, mut output) = start(&[("default", 2, 2)], Wishes { device: "fel namn".into(), ..Wishes::default() });
+    // A device that has never existed.
+    let (world, control, mut output) = start(&[("default", 2, 2)], Wishes { device: "wrong name".into(), ..Wishes::default() });
     play(&mut output, 2, 2);
     assert!(last(&world).0 == "default" && control.trouble().is_some());
     drop(output);

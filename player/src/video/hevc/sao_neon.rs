@@ -1,23 +1,22 @@
-//! SAO i åtta bitar med NEON: sexton punkter i taget, som byte hela vägen.
-//! Tillägget slås upp i en tabell och läggs på med en instruktion som själv
-//! stannar vid 0 och 255.
+//! SAO in eight bits with NEON: sixteen pixels at a time, as bytes all the way. The offset is
+//! looked up in a table and added with an instruction that itself stops at 0 and 255.
 use super::sao::{Kind, SIDE};
 use std::arch::aarch64::*;
 
-/// Tillägg för ett träd om `w` gånger `h` punkter, från `source` (med `SIDE`
-/// mellan raderna och en punkt runt om) till `to`. `offsets` är tillägget för
-/// varje edgeIdx från 0, eller för de fyra banden.
+/// Offsets for a CTU of `w` by `h` pixels, from `source` (with `SIDE` between the rows and one
+/// pixel around it) to `to`. `offsets` is the offset for each edgeIdx from 0, or for the four
+/// bands.
 pub(super) fn shift(to: &mut [u8], stride: usize, [w, h]: [usize; 2], source: &[u8], kind: Kind, offsets: [i8; 8]) {
     assert!((1..=64).contains(&w) && (1..=64).contains(&h) && w <= stride && (h - 1) * stride + w <= to.len());
     assert!(source.len() == SIDE * SIDE);
-    // SAFETY: alla processorer med aarch64 har NEON. Rutan i bilden är prövad
-    // ovan. En rad i `source` läses från plats 1 och högst 64 punkter framåt,
-    // uppräknat till sexton, och det finns en rad före och en efter.
+    // SAFETY: all aarch64 processors have NEON. The area in the picture is checked above. A row in
+    // `source` is read from position 1 and at most 64 pixels onwards, rounded up to sixteen, and
+    // there is one row before and one after.
     unsafe {
         let from = source.as_ptr().add(SIDE + 1);
         match kind {
             Kind::Band(first) => {
-                // Bandet är de fem översta bitarna i punkten.
+                // The band is the top five bits of the pixel.
                 let mut table = [0i8; 32];
                 for (k, &offset) in offsets[..4].iter().enumerate() {
                     table[(first + k) & 31] = offset;
@@ -33,7 +32,7 @@ pub(super) fn shift(to: &mut [u8], stride: usize, [w, h]: [usize; 2], source: &[
                 let table = vcombine_s8(vld1_s8(offsets.as_ptr()), vdup_n_s8(0));
                 rows(to, stride, w, h, from, |from| {
                     let (value, a, b) = (vld1q_u8(from), vld1q_u8(from.offset(steps[0])), vld1q_u8(from.offset(steps[1])));
-                    // En jämförelse som stämmer är -1.
+                    // A comparison that holds is -1.
                     let under = vaddq_u8(vcgtq_u8(a, value), vcgtq_u8(b, value));
                     let over = vaddq_u8(vcgtq_u8(value, a), vcgtq_u8(value, b));
                     let index = vaddq_u8(vsubq_u8(under, over), vdupq_n_u8(2));
@@ -45,13 +44,13 @@ pub(super) fn shift(to: &mut [u8], stride: usize, [w, h]: [usize; 2], source: &[
 }
 
 /// # Safety
-/// Rutan ska finnas i `to`, och `each` får läsa sexton punkter från var
-/// sextonde plats i raderna från `from`, eller de sexton sista.
+/// The area must exist in `to`, and `each` may read sixteen pixels from every sixteenth
+/// position in the rows from `from`, or the last sixteen.
 #[inline(always)]
 unsafe fn rows(to: &mut [u8], stride: usize, w: usize, h: usize, from: *const u8, each: impl Fn(*const u8) -> uint8x16_t) {
     let to = to.as_mut_ptr();
     for j in 0..h {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (from, to) = (from.add(j * SIDE), to.add(j * stride));
             if w < 16 {
@@ -66,7 +65,7 @@ unsafe fn rows(to: &mut [u8], stride: usize, w: usize, h: usize, from: *const u8
                 i += 16;
             }
             if i < w {
-                // De sista sexton. Några görs två gånger, men `source` ändras inte.
+                // The last sixteen. Some are done twice, but `source` does not change.
                 vst1q_u8(to.add(w - 16), each(from.add(w - 16)));
             }
         }

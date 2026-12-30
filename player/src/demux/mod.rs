@@ -1,4 +1,4 @@
-//! Delar upp en ström i bild, ljud och text.
+//! Splits a stream into picture, audio and text.
 pub mod annexb;
 pub mod asf;
 pub mod auto;
@@ -40,24 +40,24 @@ pub enum Codec {
     H264,
     Hevc,
     Mpeg4,
-    /// Varje bild är en JPEG.
+    /// Each picture is a JPEG.
     Mjpeg,
-    /// Microsofts egna varianter av MPEG-4, version 1 till 3. Den tredje är DivX 3.
+    /// Microsoft's own variants of MPEG-4, version 1 to 3. The third is DivX 3.
     MsMpeg4(u8),
-    /// Windows Media Video 7 och 8, som version 1 och 2.
+    /// Windows Media Video 7 and 8, as version 1 and 2.
     Wmv(u8),
-    /// Windows Media Video 9: VC-1 Simple och Main, utan startkoder.
+    /// Windows Media Video 9: VC-1 Simple and Main, without start codes.
     Wmv3,
     /// VC-1 Advanced.
     Vc1,
     Vp8,
     Vp9,
     Av1,
-    /// MPEG-ljud, lager 1 till 3.
+    /// MPEG audio, layer 1 to 3.
     MpegAudio,
-    /// AAC i ADTS.
+    /// AAC in ADTS.
     Aac,
-    /// AAC i LATM.
+    /// AAC in LATM.
     AacLatm,
     Ac3,
     Eac3,
@@ -67,32 +67,32 @@ pub enum Codec {
     Vorbis,
     Flac,
     Alac,
-    /// Windows Media Audio, version 1 och 2, och tre för Professional, fyra för
-    /// Lossless och fem för Voice.
+    /// Windows Media Audio, version 1 and 2, and three for Professional, four for Lossless and five for
+    /// Voice.
     Wma(u8),
     Pcm { big_endian: bool, float: bool },
-    /// Ren text, som i SRT-filer. Tiderna ligger i paketen.
+    /// Plain text, as in SRT files. The times are in the packets.
     Text,
     Ass,
     WebVtt,
-    /// Undertexter i MP4: text med stilen i siffror efteråt.
+    /// Subtitles in MP4: text with the style in numbers after it.
     Tx3g,
-    /// Undertexter som XML.
+    /// Subtitles as XML.
     Ttml,
-    /// Bildtexter från Blu-ray.
+    /// Picture subtitles from Blu-ray.
     Pgs,
-    /// Bildtexter från DVD.
+    /// Picture subtitles from DVD.
     VobSub,
-    /// Bildtexter i DivX-filer.
+    /// Picture subtitles in DivX files.
     Xsub,
     DvbSubtitle,
-    /// Text-tv. Sidorna med undertexter står i `Track::pages`.
+    /// Teletext. The pages with subtitles are in `Track::pages`.
     Teletext,
-    /// Dold textning i bilden, i amerikansk och kanadensisk tv: den gamla på rad 21
-    /// och den digitala. Vilken av dem står i `Track::pages`.
+    /// Closed captions in the picture, in American and Canadian TV: the old ones on line 21 and the
+    /// digital ones. `Track::pages` says which.
     Cea608,
     Cea708,
-    /// En typ vi inte känner igen, med strömmens eget nummer.
+    /// A type we do not recognize, with the stream's own number.
     Unknown(u8),
 }
 
@@ -106,69 +106,70 @@ impl Codec {
 pub struct Track {
     pub id: u32,
     pub codec: Codec,
-    /// Formatets namn i filen, för formaten vi inte känner igen. I TS strömtypen
-    /// och registreringen, till exempel "0x06 HEVC".
+    /// The name of the format in the file, for the formats we do not recognize. In TS the stream type and
+    /// the registration, for example "0x06 HEVC".
     pub codec_id: String,
-    /// Det avkodaren behöver veta före första paketet, så som det låg i filen.
+    /// What the decoder needs to know before the first packet, the way it was stored in the file.
     pub private: Vec<u8>,
-    /// Till exempel "swe" eller "sv-SE". Saknas när språket är okänt.
+    /// For example "swe" or "sv-SE". Missing when the language is unknown.
     pub language: Option<String>,
     pub name: Option<String>,
     pub default: bool,
     pub forced: bool,
-    /// Ljud med en röst som berättar vad som syns.
+    /// Audio with a voice describing what is seen.
     pub described: bool,
-    /// Ljud med objekt (Atmos), när filen eller listan säger det. Ljudet självt kan också göra det.
+    /// Audio with objects (Atmos), when the file or the playlist says so. The audio itself can also say
+    /// it.
     pub atmos: bool,
     pub video: Option<VideoInfo>,
-    /// Färger och HDR, när filen berättar om dem.
+    /// Colors and HDR, when the file tells about them.
     pub colour: Option<ColourInfo>,
     pub audio: Option<AudioInfo>,
-    /// Hur lång en ram är, i nanosekunder.
+    /// How long a frame is, in nanoseconds.
     pub frame_duration: Option<u64>,
-    /// Så mycket ljud måste avkodas före det ställe man hoppar till, i nanosekunder.
+    /// This much audio must be decoded before the place being seeked to, in nanoseconds.
     pub seek_pre_roll: u64,
-    /// Undertexterna i ett spår från TS: samma spår kan bära flera. För en bild är det
-    /// den dolda textningen i den.
+    /// The subtitles in a track from TS: the same track can carry several. For a picture it is the closed
+    /// captions in it.
     pub pages: Vec<TextPage>,
-    /// Så många kvarts varv medurs ska bilden vridas när den visas.
+    /// The picture is to be rotated this many quarter turns clockwise when it is shown.
     pub turn: u8,
 }
 
-/// En undertext eller text-tv-sida som sändningen berättar om.
+/// A subtitle or teletext page that the broadcast tells about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextPage {
     pub language: Option<String>,
-    /// Gjord för hörselskadade.
+    /// Made for the hearing impaired.
     pub hearing_impaired: bool,
     pub kind: PageKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageKind {
-    /// Magasin 1 till 8 och sida 0x00 till 0xff: sida 199 är 1 och 0x99.
-    /// `subtitle` är falskt för startsidan, tv-tablån och liknande.
+    /// Magazine 1 to 8 and page 0x00 to 0xff: page 199 is 1 and 0x99. `subtitle` is false for the start
+    /// page, the TV guide and the like.
     Teletext { magazine: u8, page: u8, subtitle: bool },
     Dvb { composition: u16, ancillary: u16 },
-    /// Dold textning i bilden: CC1 till CC4 på rad 21, eller en digital tjänst från 1 till 63.
+    /// Closed captions in the picture: CC1 to CC4 on line 21, or a digital service from 1 to 63.
     Caption { digital: bool, number: u8 },
 }
 
-/// Namnet på ett spår med ljudet AC-4, som känns igen men inte spelas.
+/// The name of a track with the sound AC-4, which is recognized but not played.
 pub const AC4: &str = "AC-4";
 
-/// Namnet på ett spår som bara är lagret ovanpå bilden i Dolby Vision profil 7.
-pub const ENHANCEMENT: &str = "Dolby Vision, extra lager";
+/// The name of a track that is only the layer on top of the picture in Dolby Vision profile 7.
+pub const ENHANCEMENT: &str = "Dolby Vision, extra layer";
 
-/// Är spåret bara ett lager ovanpå en bild som ligger för sig? `config` är beskrivningen
-/// (DOVIDecoderConfigurationRecord), som ser likadan ut i MP4, Matroska och TS.
+/// Is the track only a layer on top of a picture stored separately? `config` is the description
+/// (DOVIDecoderConfigurationRecord), which looks the same in MP4, Matroska and TS.
 pub fn only_enhances(config: &[u8]) -> bool {
-    // Efter versionen: profil (7 bitar), nivå (6), RPU, lager ovanpå och bas.
+    // After the version: profile (7 bits), level (6), RPU, layer on top and base.
     matches!(config, [_, _, _, flags, ..] if flags & 3 == 2)
 }
 
 impl Track {
-    /// Ingen ska välja det som en bild.
+    /// Nobody should select it as a picture.
     pub fn enhance(&mut self) {
         (self.codec, self.codec_id, self.video) = (Codec::Unknown(0), ENHANCEMENT.into(), None);
     }
@@ -200,7 +201,7 @@ impl Track {
 pub struct VideoInfo {
     pub width: u32,
     pub height: u32,
-    /// Formen bilden ska visas i, som bredd och höjd.
+    /// The shape the picture is to be shown in, as width and height.
     pub display: (u32, u32),
 }
 
@@ -208,12 +209,12 @@ pub struct VideoInfo {
 pub struct AudioInfo {
     pub rate: u32,
     pub channels: u32,
-    /// Bitar per punkt, noll när filen inte säger det.
+    /// Bits per sample, zero when the file does not say.
     pub bits: u32,
 }
 
-/// För okomprimerat ljud är det här allt avkodaren behöver veta, och läggs då i
-/// `Track::private` när filen inte har något där.
+/// For uncompressed audio this is all the decoder needs to know, and it is then put in
+/// `Track::private` when the file has nothing there.
 impl AudioInfo {
     pub fn to_bytes(self) -> Vec<u8> {
         [self.rate, self.channels, self.bits].into_iter().flat_map(u32::to_be_bytes).collect()
@@ -226,139 +227,139 @@ impl AudioInfo {
     }
 }
 
-/// Vilken nyckel som gäller, när filen är låst.
+/// Which key applies, when the file is encrypted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Lock {
-    /// Samma som förut, eller ingen.
+    /// The same as before, or none.
     #[default]
     Same,
-    /// En annan än till biten före.
+    /// Another than for the piece before.
     New,
-    /// En som vi inte har. Då är `data` tom, men tiden finns.
+    /// One that we do not have. Then `data` is empty, but the time is there.
     Shut,
 }
 
-/// En bit av ett spår, så som den låg i strömmen.
+/// A piece of a track, the way it was stored in the stream.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Packet {
     pub track: u32,
-    /// När den ska visas, i 90 kHz. Räknaren i TS slår runt efter 26,5 timmar.
+    /// When it is to be shown, in 90 kHz. The counter in TS wraps around after 26.5 hours.
     pub pts: Option<u64>,
-    /// Så långt före `pts` ska den avkodas, i 90 kHz. Det säger bara TS.
+    /// It is to be decoded this long before `pts`, in 90 kHz. Only TS says this.
     pub ahead: Option<u64>,
-    /// `pts` är tiden i filmen, vad de andra spåren än har för klocka.
+    /// `pts` is the time in the film, whatever clock the other tracks have.
     pub placed: bool,
-    /// Hur länge, i 90 kHz, när strömmen säger det.
+    /// How long, in 90 kHz, when the stream says so.
     pub duration: Option<u64>,
-    /// Filen säger att det går att börja avkoda här. TS säger det bara för AV1.
+    /// The file says that decoding can start here. TS only says it for AV1.
     pub keyframe: bool,
-    /// Så mycket i början ska avkodas men inte spelas, i nanosekunder.
-    /// `pts` gäller det första som spelas. Är det längre än paketet ska
-    /// resten tas från de följande.
+    /// This much at the start is to be decoded but not played, in nanoseconds. `pts` is for the first
+    /// that is played. If it is longer than the packet, the rest is taken from the following ones.
     pub trim_start: u64,
-    /// Samma sak i slutet.
+    /// The same thing at the end.
     pub trim_end: u64,
-    /// Något gick förlorat före den här biten.
+    /// Something was lost before this piece.
     pub discontinuity: bool,
-    /// Något inuti den här biten gick förlorat. Det som är kvar är klippt så
-    /// att varje enhet är hel, eller slutar där luckan började.
+    /// Something inside this piece was lost. What is left is cut so that each unit is whole, or ends
+    /// where the gap started.
     pub torn: bool,
     pub lock: Lock,
     pub data: Vec<u8>,
-    /// Placeringen av en text i WebVTT. Tom för allt annat.
+    /// The positioning of a text in WebVTT. Empty for everything else.
     pub settings: Vec<u8>,
-    /// Innehållet är låst ännu, och bara systemet kan öppna det.
+    /// The content is still encrypted, and only the system can open it.
     pub seal: Option<Arc<Seal>>,
 }
 
-/// Det som alla läsare har gemensamt. Data matas in i den takt den kommer,
-/// så att nät och fil fungerar likadant.
+/// What all readers have in common. Data is fed in as it comes, so that network and file work the
+/// same way.
 pub trait Demuxer {
     fn push(&mut self, data: &[u8]);
-    /// Strömmen är slut: lämna ut det som ligger kvar.
+    /// The stream has ended: hand out what is left.
     fn finish(&mut self);
     fn next_packet(&mut self) -> Option<Packet>;
     fn tracks(&self) -> &[Track];
 
-    /// Det som kommer nu hänger inte ihop med det förra: kasta det halva.
+    /// What comes now is not continuous with the previous data: discard what is half finished.
     fn discontinuity(&mut self) {}
-    /// Här skarvas två filer som hör ihop, som i HLS.
+    /// Two files that belong together are spliced here, as in HLS.
     fn boundary(&mut self) {}
 
-    /// Nycklar till det som är låst: de som är givna, och den som spellistan
-    /// har till biten som kommer nu.
+    /// Keys to what is encrypted: those that are given, and the one the playlist has for the segment
+    /// coming now.
     fn keys(&mut self, _given: &Keys, _listed: Option<Secret>) {}
 
-    /// Hela längden i 90 kHz, om den är känd.
+    /// The full length in 90 kHz, if it is known.
     fn duration(&self) -> Option<u64> {
         None
     }
-    /// Allt som kom är läst, och `last` är den sista tiden i det. Säger filen själv att den
-    /// innehåller mer ger det här tiden där något började saknas, och hela längden om den är känd,
-    /// i 90 kHz.
+    /// Everything that came has been read, and `last` is the last time in it. If the file itself says
+    /// that it contains more, this gives the time where something started to be missing, and the full
+    /// length if it is known, in 90 kHz.
     fn breaks_off(&self, _last: u64) -> Option<(u64, Option<u64>)> {
         None
     }
-    /// Kapitlen, så långt de är lästa.
+    /// The chapters, as far as they have been read.
     fn chapters(&self) -> &[Chapter] {
         &[]
     }
-    /// Vad låten heter, när filen säger det. En ny `Arc` när något har ändrats.
+    /// What the song is called, when the file says so. A new `Arc` when something has changed.
     fn tags(&self) -> Option<&Arc<Tags>> {
         None
     }
-    /// Varför filen, eller en del av den, inte går att spela.
+    /// Why the file, or a part of it, cannot be played.
     fn error(&self) -> Option<&str> {
         None
     }
-    /// Filen har bytt till en nyckel som saknas. Det går över om den byter tillbaka.
+    /// The file has changed to a key that is missing. It passes if the file changes back.
     fn shut_out(&self) -> Option<&str> {
         None
     }
-    /// Beror `error` eller `shut_out` på att en nyckel saknas?
+    /// Is `error` or `shut_out` due to a missing key?
     fn lacks_key(&self) -> bool {
         false
     }
-    /// Har all bild och allt ljud hittills varit låst för den som inte har kort i mottagaren?
-    /// Det kan gå över.
+    /// Has all picture and all audio so far been locked for those without a card in the receiver? It can
+    /// pass.
     fn is_scrambled(&self) -> bool {
         false
     }
-    /// Vilken nyckel bilden, eller annars ljudet, är upplåst med: namnet, eller nyckeln själv
-    /// när den inte har något. Bara för att jämföra.
+    /// Which key the picture, or otherwise the audio, is decrypted with: the name, or the key itself when
+    /// it has none. Only for comparing.
     fn key(&self, _video: bool) -> Option<[u8; 16]> {
         None
     }
     fn can_seek(&self) -> bool {
         false
     }
-    /// Går vidare från sista nyckelbilden före `time`, i 90 kHz. `length` är
-    /// filens längd i bytes.
+    /// Continues from the last key frame before `time`, in 90 kHz. `length` is the length of the file in
+    /// bytes.
     fn seek(&mut self, _time: u64, _length: Option<u64>) {}
-    /// Som `seek`, för den som ska spara allt från nyckelbilden: ljudet börjar där
-    /// bilden börjar, och inte först vid `time`.
+    /// Like `seek`, for those who want to save everything from the key frame: the audio starts where the
+    /// picture starts, and not only at `time`.
     fn seek_whole(&mut self, time: u64, length: Option<u64>) {
         self.seek(time, length);
     }
-    /// Är det ett format där filen kan spelas medan den skrivs, och kan den bli längre än nu?
+    /// Is it a format where the file can be played while it is being written, and can it become longer
+    /// than now?
     fn may_grow(&self) -> bool {
         false
     }
-    /// Det finns inget mer att läsa just nu. Sant när det går att fortsätta här om filen
-    /// växer, och falskt när slutet behövs för något annat.
+    /// There is nothing more to read right now. True when it is possible to continue here if the file
+    /// grows, and false when the end is needed for something else.
     fn rests(&mut self) -> bool {
         false
     }
-    /// Ingen väntar på data just nu. Sant medan något behöver läsas på en annan plats
-    /// för att längden ska bli rätt.
+    /// Nobody is waiting for data right now. True while something needs to be read at another position
+    /// for the length to be right.
     fn look_around(&mut self) -> bool {
         false
     }
-    /// Filen är större nu, och slutar så här. Sant när det räckte för att veta hur lång den är.
+    /// The file is larger now, and ends like this. True when that was enough to know how long it is.
     fn grown(&mut self, _length: u64, _tail: &[u8]) -> bool {
         false
     }
-    /// Var nästa `push` ska börja, om det inte är där den förra slutade.
+    /// Where the next `push` must start, if that is not where the previous one ended.
     fn jump(&mut self) -> Option<u64> {
         None
     }

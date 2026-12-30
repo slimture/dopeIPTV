@@ -1,28 +1,28 @@
-//! Så mycket minne får en avkodare ta till bilder. En ström kan begära långt mer än
-//! den visar: sexton referenser i 8K med full färg är flera gigabyte ur några kilobyte.
+//! How much memory a decoder may take for pictures. A stream can ask for far more than
+//! it shows: sixteen references in 8K with full color are several gigabytes out of a few kilobytes.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Telefoner och tv-boxar har 2 till 4 GB till allt, och systemet stoppar den app som tar
-/// för mycket. 4K i 10 bitar tog 320 till 550 MB i provet (se docs/ide.md). Ett program
-/// i 32 bitar når inte mer än så någon annanstans heller.
+/// Phones and TV boxes have 2 to 4 GB for everything, and the system stops an app that takes
+/// too much. 4K in 10 bits took 320 to 550 MB in the test (see docs/ide.md). A 32-bit
+/// program cannot reach more than that anywhere else either.
 const SMALL: bool = cfg!(any(target_os = "android", target_os = "ios", target_os = "tvos", target_pointer_width = "32"));
 
-/// Så många byte får bilderna ta när ingen har sagt något annat.
+/// How many bytes the pictures may take when nobody has said otherwise.
 pub const USUAL: usize = if SMALL { 768 << 20 } else { 3 << 30 };
 
-/// Felet för en bild som inte ryms.
-pub const TOO_MUCH: &str = "bilden kräver mer minne än avkodaren får ta";
+/// The error for a picture that does not fit.
+pub const TOO_MUCH: &str = "the picture needs more memory than the decoder may take";
 
-/// Den största bilden som tas emot, i lumapunkter: 8192x4352, nivå 6 i HEVC.
+/// The largest picture that is accepted, in luma pixels: 8192x4352, level 6 in HEVC.
 pub const MAX_AREA: usize = 35_651_584;
 
-/// Tar någon avkodare emot så stora bilder?
+/// Does any decoder accept pictures this large?
 pub fn is_size(width: usize, height: usize) -> bool {
     width > 0 && height > 0 && width.saturating_mul(height) <= MAX_AREA
 }
 
-/// Så många byte är utlånade just nu, för en avkodare.
+/// How many bytes are lent out right now, for one decoder.
 #[derive(Clone, Default)]
 pub struct Ledger(Arc<AtomicUsize>);
 
@@ -31,14 +31,14 @@ impl Ledger {
         self.0.load(Ordering::Acquire)
     }
 
-    /// Bokför `bytes` tills det som kommer tillbaka släpps.
+    /// Records `bytes` until the returned value is dropped.
     pub fn charge(&self, bytes: usize) -> Charge {
         self.0.fetch_add(bytes, Ordering::AcqRel);
         Charge { ledger: self.clone(), bytes }
     }
 }
 
-/// En post i bokföringen.
+/// An entry in the ledger.
 pub struct Charge {
     ledger: Ledger,
     bytes: usize,
@@ -50,15 +50,15 @@ impl Drop for Charge {
     }
 }
 
-/// Det en avkodare får ta, och hur det har gått. Från två tredjedelar av det avkodas
-/// färre bilder samtidigt, och en bild som ändå inte ryms avkodas inte.
+/// What a decoder may take, and how it has gone. From two thirds of it fewer pictures are
+/// decoded at the same time, and a picture that still does not fit is not decoded.
 #[derive(Clone)]
 pub struct Budget {
     pub most: usize,
-    /// Bilderna som någon håller: referenserna, de som avkodas och de som väntar på
-    /// att visas eller visas.
+    /// The pictures that somebody holds: the references, those being decoded and those waiting to
+    /// be shown or being shown.
     pub lent: Ledger,
-    /// Bilder som inte fick plats.
+    /// Pictures that did not fit.
     pub refused: u64,
 }
 
@@ -73,23 +73,23 @@ impl Budget {
         Self { most, lent: Ledger::default(), refused: 0 }
     }
 
-    /// Ser till att `need` byte till ryms, om det så är genom att vänta in bilder som är på
-    /// gång. `fewer` väntar tills en av dem är färdig, och är falskt när det redan är högst
-    /// så många som den fick veta. `shrink` släpper det lediga ner till så många byte.
+    /// Makes sure that `need` more bytes fit, if necessary by waiting for pictures in
+    /// progress. `fewer` waits until one of them is finished, and is false when there are already at
+    /// most as many as it was told. `shrink` releases what is free down to that many bytes.
     pub fn make_room(&self, need: usize, mut fewer: impl FnMut(usize) -> bool, shrink: impl FnOnce(usize)) -> Result<(), &'static str> {
         let roomy = self.most / 3 * 2;
         let over = |limit: usize| self.lent.bytes().saturating_add(need) > limit;
-        // En bild får vara på gång bredvid den nya så länge det går, så att trådarna har
-        // att göra också när en bild inte räcker till alla.
+        // One picture may be in progress next to the new one as long as possible, so that the threads
+        // have work also when one picture is not enough for all of them.
         while over(roomy) && fewer(1) {}
         while over(self.most) && fewer(0) {}
-        // Det lediga räknas in i samma utrymme.
+        // What is free counts toward the same space.
         shrink(roomy.saturating_sub(self.lent.bytes()));
         if over(self.most) { Err(TOO_MUCH) } else { Ok(()) }
     }
 }
 
-/// Släpper det äldsta lediga tills högst `most` byte är kvar. Ger hur många som är kvar.
+/// Releases the oldest free ones until at most `most` bytes are left. Gives how many are left.
 pub fn shrink<T>(free: &mut Vec<T>, most: usize, size: impl Fn(&T) -> usize) -> usize {
     let mut bytes: usize = free.iter().map(&size).sum();
     let mut gone = 0;
@@ -115,10 +115,10 @@ mod tests {
             asked.push(least);
             running.len() > least && { running.pop(); true }
         };
-        // 800 och 200 till är över 600: två får bli klara, så 400 och 200 ryms.
+        // 800 and 200 more is over 600: two have to finish, so that 400 and 200 fit.
         assert_eq!(budget.make_room(200, &mut fewer, |most| free = most), Ok(()));
         assert_eq!((budget.lent.bytes(), free), (400, 200));
-        // En får vara på gång så länge taket håller, och ingen när det inte gör det.
+        // One may be in progress as long as the ceiling holds, and none when it does not.
         assert_eq!(budget.make_room(600, &mut fewer, drop), Ok(()));
         assert_eq!(budget.lent.bytes(), 200);
         assert_eq!(budget.make_room(900, &mut fewer, drop), Ok(()));

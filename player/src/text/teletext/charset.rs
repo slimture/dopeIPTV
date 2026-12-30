@@ -1,5 +1,5 @@
-//! Teckentabellerna (EN 300 706, kapitel 15). Avlästa ur bilderna i
-//! standarden. Arabiska saknas, liksom G3 med linjer och runda former.
+//! The character tables (EN 300 706, chapter 15). Read from the pictures in the
+//! standard. Arabic is missing, as is G3 with lines and round shapes.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alphabet {
@@ -11,7 +11,7 @@ pub enum Alphabet {
     Hebrew,
 }
 
-/// Tecknen en sida använder: ett alfabet, dess tillägg och landets 13 egna.
+/// The characters a page uses: an alphabet, its supplement and the country's 13 own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Charset {
     pub g0: Alphabet,
@@ -19,7 +19,7 @@ pub struct Charset {
     national: Option<&'static str>,
 }
 
-/// Platserna som varje land har egna tecken på.
+/// The positions where each country has its own characters.
 const NATIONAL: [u8; 13] = [0x23, 0x24, 0x40, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x7b, 0x7c, 0x7d, 0x7e];
 
 const CZECH: &str = "#ůčťžýířéáěúš";
@@ -36,14 +36,14 @@ const SERBIAN: &str = "#ËČĆŽĐŠëčćžđš";
 const SWEDISH: &str = "#¤ÉÄÖÅÜ_éäöåü";
 const TURKISH: &str = "₺ğİŞÖÇÜĞışöçü";
 
-/// Kolumn 4 till 7, från 0x40 till 0x7f.
+/// Columns 4 to 7, from 0x40 to 0x7f.
 const SERBIAN_G0: &str = "ЧАБЦДЕФГХИЈКЛМНОПЌРСТУВЃЉЊЗЋЖЂШЏчабцдефгхијклмнопќрстувѓљњзћжђш■";
 const RUSSIAN_G0: &str = "ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЪЗШЭЩЧЫюабцдефгхийклмнопярстужвьъзшэщч■";
 const UKRAINIAN_G0: &str = "ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬІЗШЄЩЧЇюабцдефгхийклмнопярстужвьізшєщч■";
 const GREEK_G0: &str = "ΐΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡ΄ΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψωϊϋόύώ■";
 const HEBREW_G0: &str = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ←½→↑#אבגדהוזחטיךכלםמןנסעףפץצקרשת₪‖¾÷■";
 
-/// Från 0x20 till 0x7f. Kolumn 4 är accenterna för sig själva.
+/// From 0x20 to 0x7f. Column 4 is the accents by themselves.
 const LATIN_G2: &str = " ¡¢£$¥#§¤‘“«←↑→↓°±²³×µ¶·÷’”»¼½¾¿ `´ˆ˜¯˘˙¨.˚¸_˝˛ˇ―¹®©™♪€‰α   ⅛⅜⅝⅞\
     ΩÆĐªĦ ĲĿŁØŒºÞŦŊŉĸæđðħıĳŀłøœßþŧŋ■";
 const CYRILLIC_G2: &str = " ¡¢£$¥ § ‘“«←↑→↓°±²³×µ¶·÷’”»¼½¾¿ `´ˆ˜¯˘˙¨.˚¸_˝˛ˇ―¹®©™♪€‰αŁłß⅛⅜⅝⅞\
@@ -51,10 +51,10 @@ const CYRILLIC_G2: &str = " ¡¢£$¥ § ‘“«←↑→↓°±²³×µ¶·÷�
 const GREEK_G2: &str = " ab£ehi§:‘“k←↑→↓°±²³xmnp÷’”t¼½¾x `´ˆ˜¯˘˙¨.˚¸_˝˛ˇ?¹®©™♪€‰αΊΎΏ⅛⅜⅝⅞\
     CDFGJLQRSUVWYZΆΉcdfgjlqrsuvwyzΈ■";
 
-/// Accenterna i kolumn 4, som tecken att lägga ovanpå.
+/// The accents in column 4, as characters to put on top.
 const MARKS: &str = "\0\u{300}\u{301}\u{302}\u{303}\u{304}\u{306}\u{307}\u{308}\u{323}\u{30a}\u{327}\u{332}\u{30b}\u{328}\u{30c}";
 
-/// Bokstav och samma bokstav med accent, två och två. Hämtat ur Unicode.
+/// Letter and the same letter with an accent, in pairs. Taken from Unicode.
 const COMPOSED: [&str; 16] = [
     "",
     "AÀEÈIÌNǸOÒUÙWẀYỲaàeèiìnǹoòuùwẁyỳ",
@@ -75,7 +75,7 @@ const COMPOSED: [&str; 16] = [
 ];
 
 impl Charset {
-    /// Tabell 32 och 33. Bit 4 till 7 är gruppen, och bit 1 till 3 är sidans C12 till C14.
+    /// Tables 32 and 33. Bits 4 to 7 are the group, and bits 1 to 3 are the page's C12 to C14.
     pub fn new(group: u8, option: u8) -> Option<Self> {
         let latin = |national| Some(Self { g0: Alphabet::Latin, g2: Alphabet::Latin, national: Some(national) });
         let other = |g0, g2| Some(Self { g0, g2, national: None });
@@ -102,7 +102,7 @@ impl Charset {
         }
     }
 
-    /// Gruppen som brukar gälla i ett land, när sändningen inget säger.
+    /// The group that usually applies in a country, when the broadcast says nothing.
     pub fn group(language: Option<&str>) -> u8 {
         match language.unwrap_or("") {
             "pol" => 1,
@@ -115,7 +115,7 @@ impl Charset {
         }
     }
 
-    /// Ett tecken på sidan. `national` är falskt när det kommer från paket 26.
+    /// A character on the page. `national` is false when it comes from packet 26.
     pub fn g0(&self, code: u8, national: bool) -> char {
         let at = usize::from(code - 0x20);
         if let (true, Some(own)) = (national, self.national)
@@ -157,8 +157,8 @@ fn pick(table: &str, at: usize) -> char {
     table.chars().nth(at).unwrap_or(' ')
 }
 
-/// En bokstav med accent `mark`, 1 till 15. Finns den inte färdig kommer
-/// accenten som ett eget tecken efter.
+/// A letter with accent `mark`, 1 to 15. If it does not exist precomposed the
+/// accent comes as a character of its own after it.
 pub fn compose(base: char, mark: u8) -> (char, Option<char>) {
     let mut table = COMPOSED[usize::from(mark)].chars();
     while let (Some(plain), Some(done)) = (table.next(), table.next()) {
@@ -170,7 +170,7 @@ pub fn compose(base: char, mark: u8) -> (char, Option<char>) {
     (base, (!alone).then(|| pick(MARKS, mark.into())))
 }
 
-/// Sex rutor, två och två uppifrån, i det Unicode har för gamla skärmar.
+/// Six cells, in pairs from the top, in what Unicode has for old displays.
 pub fn mosaic(code: u8) -> char {
     let pattern = u32::from(code & 0x1f | code >> 1 & 0x20);
     match pattern {

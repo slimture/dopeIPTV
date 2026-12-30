@@ -1,11 +1,11 @@
-//! Jämför vårt ljud med FFmpegs, som bara används som facit.
+//! Compares our sound with FFmpeg's, which is only used as the reference.
 use dopeplayer::audio::mp2::{Decoder, Format};
 use dopeplayer::demux::{Codec, Demuxer, ts::TsDemuxer};
 
 mod common;
 use common::ffmpeg;
 
-/// Svep och brus, så att alla frekvensband får något att göra.
+/// Sweeps and noise, so that all frequency bands get something to do.
 fn stream(rate: u32, channels: u32, kbps: u32) -> Vec<u8> {
     let sound = format!(
         "aevalsrc=0.3*sin(2*PI*(100*t+{}*t*t))+0.2*(random(0)-0.5)|0.3*sin(2*PI*440*t)+0.1*(random(1)-0.5):s={rate}:d=3",
@@ -82,7 +82,7 @@ fn samma_ljud_som_ffmpeg() {
         let loudest = theirs.iter().fold(0f32, |m, v| m.max(v.abs()));
         println!("{rate} Hz, {channels} kanaler, {kbps} kbit/s: störst skillnad {worst:e}, toppnivå {loudest}");
         assert!(loudest > 0.1);
-        // Ett halvt steg i 16-bitars ljud.
+        // Half a step in 16-bit sound.
         assert!(worst < 1.0 / 65536.0, "{rate} {channels} {kbps}: {worst}");
     }
 }
@@ -115,7 +115,7 @@ fn fortsatter_efter_ett_hal() {
     let played = play(&cut, 1316);
     assert!(played.losses > 0);
     assert!(played.pcm.len() > whole.pcm.len() * 8 / 10);
-    // Långt efter hålet är ljudet åter exakt detsamma.
+    // Long after the gap the sound is exactly the same again.
     let tail = 20_000;
     assert_eq!(played.pcm[played.pcm.len() - tail..], whole.pcm[whole.pcm.len() - tail..]);
 }

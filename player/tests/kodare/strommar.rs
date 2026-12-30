@@ -1,4 +1,4 @@
-//! Strömmar av alla slag, avkodade av vår avkodare och av FFmpeg.
+//! Streams of all kinds, decoded by our decoder and by FFmpeg.
 use crate::tools::{check, encode, run, source, stream};
 use dopeplayer::video::h264::Kind;
 use dopeplayer::video::h264::encode::{Encoder, Profile, Rate, Settings};
@@ -19,7 +19,7 @@ fn varje_kvalitet_och_profil() {
     }
 }
 
-/// Sidor som inte är hela makroblock beskärs, och små bilder går också.
+/// Sides that are not whole macroblocks are cropped, and small pictures work too.
 #[test]
 fn alla_storlekar() {
     for size in [(16, 16), (18, 34), (2, 2), (130, 66), (334, 190), (48, 512)] {
@@ -32,7 +32,7 @@ fn alla_storlekar() {
     }
 }
 
-/// Hur många trådarna än är blir det samma byte.
+/// However many the threads are, the bytes are the same.
 #[test]
 fn tradarna_syns_inte() {
     let pictures = source("mandelbrot", (640, 368), 25, 10);
@@ -43,7 +43,7 @@ fn tradarna_syns_inte() {
     assert!(streams.iter().all(|s| *s == streams[0]));
 }
 
-/// Fort åt alla håll, längre än sökandet når, och långt utanför kanterna.
+/// Fast in all directions, further than the search reaches, and far outside the edges.
 #[test]
 fn stora_rorelser() {
     let still = source("mandelbrot", (320, 240), 25, 1).remove(0);
@@ -64,8 +64,8 @@ fn stora_rorelser() {
     }
 }
 
-/// Det som står före bilderna säger det som är sant, med FFmpegs ord. I en ren
-/// H.264-ström räknar det halvbilder per sekund, också från x264.
+/// What is before the pictures says what is true, in FFmpeg's words. In a raw
+/// H.264 stream it counts fields per second, also from x264.
 #[test]
 fn format_och_farger() {
     let mut pictures = source("testsrc", (720, 576), 25, 3);
@@ -90,8 +90,8 @@ fn format_och_farger() {
     }
 }
 
-/// Tiden börjar om, eller hoppar långt: strömmen tål det, och en ny del
-/// börjar.
+/// The time starts over, or jumps far: the stream can take it, and a new part
+/// starts.
 #[test]
 fn hopp_i_tiden() {
     let mut pictures = source("testsrc", (64, 64), 25, 9);
@@ -104,7 +104,7 @@ fn hopp_i_tiden() {
         let keys: Vec<i64> = coded.iter().filter(|c| c.keyframe).map(|c| c.pts).collect();
         assert_eq!(keys, [500_000, 1_000, 9_000_000]);
         assert!(coded.iter().all(|c| c.dts <= c.pts));
-        // Allt före hoppet kommer före det.
+        // Everything before the jump comes before it.
         assert!(coded.chunks(3).zip(times.chunks(3)).all(|(c, t)| c.iter().all(|c| t.contains(&c.pts))));
     }
 }

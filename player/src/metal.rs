@@ -1,6 +1,6 @@
-//! Ritar bilden med Metal, i ett CAMetalLayer eller en textur. Samma väg som
-//! src/gl.rs: `Recipe` är färgerna, `Placing` platserna och `Plan::show` facit.
-//! En yta från VideoToolbox ritas som den är, utan att kopieras.
+//! Draws the picture with Metal, in a CAMetalLayer or a texture. The same way as
+//! src/gl.rs: `Recipe` is the colors, `Placing` the positions and `Plan::show` the reference.
+//! A surface from VideoToolbox is drawn as it is, without being copied.
 use crate::apple::objc::{Own, Pool, Raw, class, selector, send};
 use crate::apple::{Object, text as string};
 use crate::draw::view::{SHARPEST, Subject, View};
@@ -53,7 +53,7 @@ const RGBA8: usize = 70;
 const BGRA8: usize = 80;
 const BGR10A2: usize = 94;
 
-/// Så många bilder får grafikkortet ha på gång.
+/// How many pictures the GPU may have in progress.
 const FLIGHT: usize = 3;
 
 #[repr(C)]
@@ -78,35 +78,36 @@ struct Size(f64, f64);
 #[derive(Clone, Copy)]
 struct Clear(f64, f64, f64, f64);
 
-/// Det ritprogrammet får veta. Bara fyrtal, så att det ligger likadant i båda språken.
+/// What the shader gets to know. Only groups of four, so that the layout is the same in both languages.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Values {
     across: [f32; 4],
     down: [f32; 4],
-    /// Bildens storlek i ljusets och färgens punkter.
+    /// The size of the picture in luma and chroma samples.
     size: [f32; 4],
-    /// Färgens förskjutning, och var den synliga bilden börjar i ytan.
+    /// The offset of the chroma, and where the visible picture starts in the surface.
     shift: [f32; 4],
     step: [f32; 4],
-    /// Den sista synliga punkten i ljuset och i färgen.
+    /// The last visible sample in luma and in chroma.
     last: [f32; 4],
-    /// Vad texturens värden gånger det här ger: bildens egna tal. Sedan om det är Dolby Vision.
+    /// What the texture's values times this give: the picture's own numbers. Then whether it is Dolby
+    /// Vision.
     pack: [f32; 4],
     scale: [f32; 4],
     black: [f32; 4],
     matrix: [[f32; 4]; 3],
     gamut: [[f32; 4]; 3],
-    /// Och utjämningen sist.
+    /// And the dithering last.
     soft: [f32; 4],
     tone: [[f32; 4]; 3],
-    /// Tillägg, potens.
+    /// Offset, power.
     after: [f32; 4],
-    /// Större, båda färgerna i samma textur, räkna om ljuset, ljus framför kameran.
+    /// Larger, both chroma components in the same texture, convert the light, light in front of the camera.
     how: [f32; 4],
-    /// HDR ut, tittarens färger, skärpa, och om den gäller alla tre planen.
+    /// HDR out, the viewer's colors, sharpness, and whether it applies to all three planes.
     what: [f32; 4],
-    /// Från ögats tre färger, i Dolby Vision.
+    /// From the three colors of the eye, in Dolby Vision.
     linear: [[f32; 4]; 3],
 }
 
@@ -141,7 +142,7 @@ float3 through(constant float4 *grid, float3 value) {
 
 typedef texture2d<float, access::read> Plane;
 
-// Ett plan, eller två som ligger i varsin textur.
+// One plane, or two that are in a texture each.
 struct Reader {
     Plane first, second;
     bool single;
@@ -158,7 +159,7 @@ float4 weights(float x) {
     return 0.5 * float4(2.0 * x2 - x3 - x, 3.0 * x3 - 5.0 * x2 + 2.0, 4.0 * x2 - 3.0 * x3 + x, x3 - x2);
 }
 
-// Medelvärdet av allt som ryms i en punkt på skärmen.
+// The mean of everything that fits in a pixel on the screen.
 float2 area(Reader plane, float2 place, float2 width) {
     float2 from = place - 0.5 * width;
     float2 to = place + 0.5 * width;
@@ -211,7 +212,7 @@ float less(constant float2 *curves, float light) {
     return look(curves, sqrt(sqrt(light / REACH))).g;
 }
 
-// Det som skärpan lägger till ljusstyrkan. `own` är den utan.
+// What the sharpening adds to the luma. `own` is the luma without it.
 float edge(Reader light, float2 place, float2 step, bool larger, float own, float sharp) {
     if (!larger) {
         float4 near = float4(area(light, place - float2(step.x, 0.0), step).r, area(light, place + float2(step.x, 0.0), step).r,
@@ -232,7 +233,7 @@ float edge(Reader light, float2 place, float2 step, bool larger, float own, floa
     return sharper(own, soft, sharp);
 }
 
-// Samma uträkning som Plan::show i src/video/light.rs, där den förklaras.
+// The same calculation as Plan::show in src/video/light.rs, where it is explained.
 float3 shown(constant Values &v, constant float2 *curves, float3 signal) {
     float3 light = float3(look(curves, signal.r).r, look(curves, signal.g).r, look(curves, signal.b).r);
     if (v.how.w > 0.5) light *= SCENE_PEAK * pow(max(dot(light, float3(0.2627, 0.6780, 0.0593)), 1e-9), SCENE);
@@ -246,7 +247,7 @@ float3 shown(constant Values &v, constant float2 *curves, float3 signal) {
     return v.what.x > 0.5 ? to_pq(light) : pow(min(light, 1.0), float3(1.0 / 2.4));
 }
 
-// En färgs väg till HDR i Dolby Vision, som Dolby::show i src/video/dolby.rs.
+// The way of one color to HDR in Dolby Vision, as Dolby::show in src/video/dolby.rs.
 float bent(constant float2 *own, int row, float3 signal, float3 inside) {
     float place = clamp(signal[row], 0.0, 1.0) * 1024.0;
     int n = min(int(place), 1023);
@@ -272,7 +273,7 @@ float bent(constant float2 *own, int row, float3 signal, float3 inside) {
     return clamp(sum, 0.0, 1.0);
 }
 
-// Profil 5 blir som en vanlig HDR10-bild i rött, grönt och blått.
+// Profile 5 becomes like an ordinary HDR10 picture in red, green and blue.
 float3 plain(constant Values &v, constant float2 *own, float3 signal) {
     constant float2 *ends = own + 3 * 1024 + 1021;
     float3 inside = clamp(signal, float3(ends[0].r, ends[1].r, ends[2].r), float3(ends[0].g, ends[1].g, ends[2].g));
@@ -280,7 +281,7 @@ float3 plain(constant Values &v, constant float2 *own, float3 signal) {
     return to_pq(through(v.linear, from_pq(eye)));
 }
 
-// Ett jämnt mönster på 8 gånger 8 punkter, i delar av ett steg.
+// An even pattern of 8 by 8 pixels, in fractions of a step.
 float pattern(float2 place) {
     int2 p = int2(place);
     int a = p.x ^ p.y;
@@ -302,12 +303,12 @@ fragment float4 picture(Corner in [[stage_in]], constant Values &v [[buffer(0)]]
     float3 yuv = float3(own * v.pack.x, uv) + more * v.pack.x * float3(1.0, v.what.w, v.what.w);
     float3 full = v.pack.z > 0.5 ? plain(v, own_curves, yuv * v.scale.xyz) : through(v.matrix, yuv * v.scale.xyz - v.black.xyz);
     if (v.how.z > 0.5) full = shown(v, curves, full);
-    // Tittarens egna val, `Tone` i src/draw/view.rs.
+    // The viewer's own choices, `Tone` in src/draw/view.rs.
     if (v.what.y > 0.5) full = pow(clamp(through(v.tone, clamp(full, 0.0, 1.0)) + v.after.x, 0.0, 1.0), float3(v.after.y));
     return float4(clamp(full + pattern(in.place.xy) * v.soft.w, 0.0, 1.0), 1.0);
 }
 
-// Undertexter och programmets egna bilder är redan ritade i rätt storlek.
+// Subtitles and the program's own pictures are already drawn in the right size.
 fragment float4 writing(Corner in [[stage_in]], constant Values &v [[buffer(0)]], Plane text [[texture(0)]]) {
     float4 color = text.read(min(uint2(in.at * v.size.xy), uint2(v.size.xy) - 1));
     if (v.what.x > 0.5 && color.a > 0.0) color.rgb = to_pq(through(v.gamut, pow(color.rgb / color.a, float3(2.4)))) * color.a;
@@ -318,7 +319,7 @@ float rim(Plane data, int column, int row) {
     return dot(data.read(uint2(clamp(column, 0, int(data.get_width()) - 1), row)).rg, float2(255.0, 65280.0)) / 65535.0;
 }
 
-// Som src/gl/figure.rs. `scale` är färgen och `size` är från Figure::shape.
+// As src/gl/figure.rs. `scale` is the color and `size` is from Figure::shape.
 fragment float4 music(Corner in [[stage_in]], constant Values &v [[buffer(0)]], Plane data [[texture(0)]],
                       texture2d<float> dots [[texture(1)]]) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge);
@@ -344,34 +345,34 @@ fragment float4 music(Corner in [[stage_in]], constant Values &v [[buffer(0)]], 
 }
 ";
 
-/// Vad ett anrop i Metal gav för fel.
+/// Which error a call in Metal gave.
 unsafe fn why(error: Raw) -> String {
-    // SAFETY: ett NSError eller noll, och texten lever tills poolen töms.
+    // SAFETY: an NSError or null, and the text lives until the pool is drained.
     unsafe {
         if error.is_null() {
-            return "okänt fel".into();
+            return "unknown error".into();
         }
         let text: *const c_char = send!(send!(error, c"localizedDescription"; Raw), c"UTF8String"; *const c_char);
-        if text.is_null() { "okänt fel".into() } else { CStr::from_ptr(text).to_string_lossy().into_owned() }
+        if text.is_null() { "unknown error".into() } else { CStr::from_ptr(text).to_string_lossy().into_owned() }
     }
 }
 
-/// Texturerna till en bild, och det som måste leva medan den ritas.
+/// The textures for a picture, and what must live while it is drawn.
 #[derive(Default)]
 struct Slot {
     textures: [Option<Own>; 3],
-    /// Vad de är gjorda för, när de är våra egna och går att använda igen.
+    /// What they are made for, when they are our own and can be reused.
     made_for: [(usize, usize, usize); 3],
-    /// CoreVideos egna objekt runt texturerna.
+    /// CoreVideo's own objects around the textures.
     around: Vec<Object>,
     picture: Option<Arc<Picture>>,
-    /// Det senaste som ritades härifrån.
+    /// The latest that was drawn from here.
     work: Option<Own>,
-    /// Båda färgerna i samma textur, var bilden börjar, och `Values::pack`.
+    /// Both chroma components in the same texture, where the picture starts, and `Values::pack`.
     layout: (bool, [usize; 2], [f32; 2]),
 }
 
-/// Vart det ritas.
+/// Where it is drawn to.
 struct Target {
     texture: Own,
     format: usize,
@@ -386,51 +387,51 @@ pub struct Renderer {
     queue: Own,
     library: Own,
     cache: Object,
-    /// Ritprogrammen för varje sorts yta som vi har ritat på: bilden, texten och musiken.
+    /// The shaders for each kind of surface that we have drawn on: the picture, the text and the music.
     pipelines: Vec<(usize, [Own; 3])>,
     slots: [Slot; FLIGHT],
-    /// Den som har den senaste bilden.
+    /// The one that has the latest picture.
     slot: usize,
     recipe: Option<Recipe>,
     curves: Own,
-    /// Omräkningen för Dolby Vision, och vilken det är.
+    /// The conversion for Dolby Vision, and which one it is.
     dolby: Option<(Arc<Dolby>, Own)>,
-    /// Skärmen tar emot HDR. Det används bara för bilder som har det.
+    /// The screen accepts HDR. That is only used for pictures that have it.
     hdr: bool,
     view: (View, u8),
     painter: Option<Result<Subtitles, String>>,
     written: Option<Text>,
     signs: overlays::Signs,
-    /// Musiken som figur.
+    /// The music as a figure.
     figure: Option<Arc<Figure>>,
-    /// Hur lagret är inställt nu, och på vilket.
+    /// How the layer is set up now, and which layer.
     layer: Option<(Raw, Option<u32>)>,
 }
 
-// SAFETY: `layer` är bara ett namn att jämföra med, och resten är `Send`.
+// SAFETY: `layer` is just a name to compare with, and the rest is `Send`.
 unsafe impl Send for Renderer {}
 
 impl Renderer {
     /// # Safety
-    /// `device` är en MTLDevice, eller noll för systemets egen.
+    /// `device` is an MTLDevice, or null for the system's own.
     pub unsafe fn new(device: Raw) -> Result<Self, String> {
         let _pool = Pool::new();
-        // SAFETY: alla metoder och typer är de som Metal beskriver.
+        // SAFETY: all methods and types are those that Metal describes.
         unsafe {
             let device = if device.is_null() { Own::new(MTLCreateSystemDefaultDevice()) } else { Own::shared(device) };
-            let device = device.ok_or("det finns inget grafikkort med Metal")?;
-            let queue = Own::new(send!(device.raw(), c"newCommandQueue"; Raw)).ok_or("Metal ger ingen kö")?;
+            let device = device.ok_or("there is no GPU with Metal")?;
+            let queue = Own::new(send!(device.raw(), c"newCommandQueue"; Raw)).ok_or("Metal gives no queue")?;
             let source = format!(
                 "#include <metal_stdlib>\nusing namespace metal;\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n#define REACH {:?}f\n#define SCENE {:?}f\n#define SCENE_PEAK {:?}f\n#define EDGE {:?}f\n#define SHARP_ROOM {:?}f\n{TO_PQ}{SHARPEN}{SHADER}{PROGRAM}",
                 light::REACH, light::SCENE, light::SCENE_PEAK, light::EDGE, SHARP_ROOM,
             );
-            let source = string(&source).ok_or("slut på minne")?;
+            let source = string(&source).ok_or("out of memory")?;
             let mut error = null();
             let library = send!(device.raw(), c"newLibraryWithSource:options:error:", source.0 => Raw, null() => Raw, &mut error => *mut Raw; Raw);
-            let library = Own::new(library).ok_or_else(|| format!("Metal godkänner inte ritprogrammet: {}", why(error)))?;
+            let library = Own::new(library).ok_or_else(|| format!("Metal rejects the drawing program: {}", why(error)))?;
             let mut cache = null();
             CVMetalTextureCacheCreate(null(), null(), device.raw(), null(), &mut cache);
-            let cache = Object::new(cache).ok_or("CoreVideo ger inga texturer")?;
+            let cache = Object::new(cache).ok_or("CoreVideo gives no textures")?;
             let curves = buffer(&device, &[[0f32; 2]; 1024])?;
             Ok(Self {
                 device, queue, library, cache, pipelines: Vec::new(), slots: Default::default(), slot: 0, recipe: None, curves, dolby: None, hdr: false,
@@ -439,39 +440,39 @@ impl Renderer {
         }
     }
 
-    /// Säger att skärmen kan visa HDR. Vanliga bilder ritas som förut ändå.
+    /// Says that the screen can show HDR. Ordinary pictures are still drawn as before.
     pub fn set_hdr(&mut self, on: bool) {
         self.hdr = on;
     }
 
-    /// Tittarens färger, form, zoom, utsnitt och vridning, från nästa bild.
-    /// `own` är filens vridning i kvarts varv medurs.
+    /// The viewer's colors, shape, zoom, crop and rotation, from the next picture.
+    /// `own` is the file's rotation in quarter turns clockwise.
     pub fn set_view(&mut self, view: View, own: u8) {
         self.view = (view, own);
     }
 
-    /// Musiken som figur, från nästa gång det ritas, men bara när där inte finns någon bild.
+    /// The music as a figure, from the next time something is drawn, but only where there is no picture.
     pub fn set_figure(&mut self, figure: Option<Arc<Figure>>) {
         self.figure = figure;
     }
 
-    /// Varför undertexter inte går att visa.
+    /// Why subtitles cannot be shown.
     pub fn text_error(&self) -> Option<&str> {
         self.painter.as_ref()?.as_ref().err().map(String::as_str)
     }
 
-    /// Ritar i ett CAMetalLayer och visar det. Falskt när lagret inte har någon
-    /// ledig yta, till exempel när appen ligger i bakgrunden.
+    /// Draws in a CAMetalLayer and shows it. False when the layer has no
+    /// free surface, for example when the app is in the background.
     ///
     /// # Safety
-    /// `layer` är ett levande CAMetalLayer, och bara den här tråden ritar i det.
+    /// `layer` is a live CAMetalLayer, and only this thread draws in it.
     pub unsafe fn present(&mut self, layer: Raw, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>, width: usize, height: usize) -> Result<bool, String> {
         if width == 0 || height == 0 {
             return Ok(false);
         }
         let _pool = Pool::new();
         let look = picture.filter(|_| self.hdr).and_then(|p| brightest(p));
-        // SAFETY: som i `new`.
+        // SAFETY: as in `new`.
         unsafe {
             self.prepare(layer, look);
             send!(layer, c"setDrawableSize:", Size(width as f64, height as f64) => Size);
@@ -479,7 +480,7 @@ impl Renderer {
             if drawable.is_null() {
                 return Ok(false);
             }
-            let texture = Own::shared(send!(drawable, c"texture"; Raw)).ok_or("lagret har ingen textur")?;
+            let texture = Own::shared(send!(drawable, c"texture"; Raw)).ok_or("the layer has no texture")?;
             let work = self.encode(&target(texture), look.is_some(), picture, text)?;
             send!(work.raw(), c"presentDrawable:", drawable => Raw);
             send!(work.raw(), c"commit");
@@ -487,28 +488,28 @@ impl Renderer {
         Ok(true)
     }
 
-    /// Ritar i en textur, till exempel till bild-i-bild eller en stillbild, och
-    /// väntar tills det är klart. `wide`: som PQ i BT.2020.
+    /// Draws in a texture, for example for picture-in-picture or a still image, and
+    /// waits until it has finished. `wide`: as PQ in BT.2020.
     ///
     /// # Safety
-    /// `texture` är en levande MTLTexture som går att rita i, från samma grafikkort.
+    /// `texture` is a live MTLTexture that can be drawn into, from the same GPU.
     pub unsafe fn draw(&mut self, texture: Raw, wide: bool, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>) -> Result<(), String> {
         let _pool = Pool::new();
-        // SAFETY: som i `new`.
+        // SAFETY: as in `new`.
         unsafe {
-            let texture = Own::shared(texture).ok_or("ingen textur")?;
+            let texture = Own::shared(texture).ok_or("no texture")?;
             let work = self.encode(&target(texture), wide, picture, text)?;
             send!(work.raw(), c"commit");
             send!(work.raw(), c"waitUntilCompleted");
             let error = send!(work.raw(), c"error"; Raw);
-            if error.is_null() { Ok(()) } else { Err(format!("Metal kunde inte rita: {}", why(error))) }
+            if error.is_null() { Ok(()) } else { Err(format!("Metal could not draw: {}", why(error))) }
         }
     }
 
-    /// Ställer in lagret för HDR eller vanlig bild, om det inte redan är det.
+    /// Sets up the layer for HDR or an ordinary picture, if it is not already.
     unsafe fn prepare(&mut self, layer: Raw, look: Option<u32>) {
         if self.layer != Some((layer, look)) {
-            // SAFETY: enligt den som anropar.
+            // SAFETY: according to the caller.
             unsafe { dress(self.device.raw(), layer, look) };
             self.layer = Some((layer, look));
         }
@@ -518,22 +519,22 @@ impl Renderer {
         if let Some(at) = self.pipelines.iter().position(|p| p.0 == format) {
             return Ok(at);
         }
-        // SAFETY: som i `new`.
+        // SAFETY: as in `new`.
         unsafe {
             let function = |name: &str| {
-                let name = string(name).ok_or("slut på minne")?;
-                Own::new(send!(self.library.raw(), c"newFunctionWithName:", name.0 => Raw; Raw)).ok_or("ritprogrammet saknar en del")
+                let name = string(name).ok_or("out of memory")?;
+                Own::new(send!(self.library.raw(), c"newFunctionWithName:", name.0 => Raw; Raw)).ok_or("the drawing program lacks a part")
             };
             let vertex = function("corners")?;
             let make = |name: &str, over: bool| {
                 let part = function(name)?;
-                let plan = Own::new(send!(class(c"MTLRenderPipelineDescriptor"), c"new"; Raw)).ok_or("slut på minne")?;
+                let plan = Own::new(send!(class(c"MTLRenderPipelineDescriptor"), c"new"; Raw)).ok_or("out of memory")?;
                 send!(plan.raw(), c"setVertexFunction:", vertex.raw() => Raw);
                 send!(plan.raw(), c"setFragmentFunction:", part.raw() => Raw);
                 let color: Raw = send!(send!(plan.raw(), c"colorAttachments"; Raw), c"objectAtIndexedSubscript:", 0 => usize; Raw);
                 send!(color, c"setPixelFormat:", format => usize);
                 if over {
-                    // Färgerna är redan multiplicerade med täckningen: ett, och ett minus täckningen.
+                    // The colors are already multiplied by the coverage: one, and one minus the coverage.
                     send!(color, c"setBlendingEnabled:", 1 => i8);
                     send!(color, c"setSourceRGBBlendFactor:", 1 => usize);
                     send!(color, c"setSourceAlphaBlendFactor:", 1 => usize);
@@ -542,7 +543,7 @@ impl Renderer {
                 }
                 let mut error = null();
                 let made = send!(self.device.raw(), c"newRenderPipelineStateWithDescriptor:error:", plan.raw() => Raw, &mut error => *mut Raw; Raw);
-                Own::new(made).ok_or_else(|| format!("Metal kan inte sätta ihop ritprogrammet: {}", why(error)))
+                Own::new(made).ok_or_else(|| format!("Metal can't link the drawing program: {}", why(error)))
             };
             let all = [make("picture", false)?, make("writing", true)?, make("music", false)?];
             self.pipelines.push((format, all));
@@ -550,17 +551,17 @@ impl Renderer {
         Ok(self.pipelines.len() - 1)
     }
 
-    /// Bilden till texturer, om den inte redan är det.
+    /// The picture to textures, if it is not already there.
     unsafe fn load(&mut self, picture: &Arc<Picture>) -> Result<(), String> {
         if self.slots[self.slot].picture.as_ref().is_some_and(|p| Arc::ptr_eq(p, picture)) {
             return Ok(());
         }
         self.slot = (self.slot + 1) % FLIGHT;
         let slot = &mut self.slots[self.slot];
-        // SAFETY: som i `new`.
+        // SAFETY: as in `new`.
         unsafe {
             if let Some(work) = slot.work.take() {
-                // Grafikkortet kan läsa texturerna än.
+                // The GPU may still be reading the textures.
                 send!(work.raw(), c"waitUntilCompleted");
             }
             slot.picture = None;
@@ -576,13 +577,13 @@ impl Renderer {
         Ok(())
     }
 
-    /// Räknar ut hur bildens färger ska visas, när uppgifterna är nya.
+    /// Computes how the colors of the picture are to be shown, when the information is new.
     fn adapt(&mut self, format: &VideoFormat, wide: bool) -> Result<(), String> {
         let mapping = self.view.0.mapping;
         if !self.recipe.as_ref().is_some_and(|r| r.fits(format, wide, mapping)) {
             let recipe = Recipe::with(format, wide, mapping);
             if let Some(plan) = &recipe.plan {
-                // En ny varje gång, för grafikkortet kan läsa den gamla än.
+                // A new one every time, because the GPU may still be reading the old one.
                 self.curves = buffer(&self.device, &plan.curves())?;
             }
             self.recipe = Some(recipe);
@@ -590,8 +591,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// Ritar texten i minnet och gör en textur av den, när den är ny. Ger rutan
-    /// den täcker, räknat från bildens övre vänstra hörn.
+    /// Draws the text in memory and makes a texture of it, when it is new. Returns the box
+    /// it covers, counted from the top left corner of the picture.
     unsafe fn write(&mut self, cues: &Arc<Vec<Cue>>, width: i32, height: i32) -> Result<(), String> {
         if self.written.as_ref().is_some_and(|(old, size, ..)| Arc::ptr_eq(old, cues) && *size == [width, height]) {
             return Ok(());
@@ -606,7 +607,7 @@ impl Renderer {
             let (w, h) = (area[2] as usize, area[3] as usize);
             let first = (area[1] as usize * canvas.width + area[0] as usize) * 4;
             let data = canvas.pixels[first..].as_ptr();
-            // SAFETY: rutan ligger inom ytan, och raderna är så långa som det sägs.
+            // SAFETY: the box lies within the surface, and the rows are as long as stated.
             unsafe {
                 let made = new_texture(&self.device, RGBA8, w, h)?;
                 fill(&made, w, h, data.cast(), canvas.width * 4);
@@ -617,16 +618,16 @@ impl Renderer {
         Ok(())
     }
 
-    /// Allt ritande, men inte igångsatt än.
+    /// All the drawing, but not started yet.
     unsafe fn encode(&mut self, target: &Target, wide: bool, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>) -> Result<Own, String> {
         let pipeline = self.pipeline(target.format)?;
-        // SAFETY: som i `new`. Allt som ritprogrammet läser lever tills `work` är
-        // klar: köns arbete håller i texturer och buffertar, och platsen i resten.
+        // SAFETY: as in `new`. Everything the shader reads lives until `work` has
+        // finished: the queue's work holds on to textures and buffers, and the slot to the rest.
         unsafe {
             if let Some(picture) = picture {
                 self.load(picture)?;
                 self.adapt(&picture.format, wide)?;
-                // Oftast är den samma för många bilder i rad. Den gamla kan grafikkortet läsa än.
+                // Usually it is the same for many pictures in a row. The GPU may still be reading the old one.
                 if let Some(own) = &picture.dolby
                     && !self.dolby.as_ref().is_some_and(|old| Arc::ptr_eq(&old.0, own))
                 {
@@ -645,17 +646,17 @@ impl Renderer {
                 Some(figure) => Some(play(&self.device, figure, target, wide)?),
                 None => None,
             };
-            let work = Own::shared(send!(self.queue.raw(), c"commandBuffer"; Raw)).ok_or("Metal tar inte emot mer")?;
+            let work = Own::shared(send!(self.queue.raw(), c"commandBuffer"; Raw)).ok_or("Metal does not take any more")?;
             let pass: Raw = send!(class(c"MTLRenderPassDescriptor"), c"renderPassDescriptor"; Raw);
             let color: Raw = send!(send!(pass, c"colorAttachments"; Raw), c"objectAtIndexedSubscript:", 0 => usize; Raw);
             send!(color, c"setTexture:", target.texture.raw() => Raw);
-            // Töm först, spara sedan.
+            // Clear first, then store.
             send!(color, c"setLoadAction:", 2 => usize);
             send!(color, c"setStoreAction:", 1 => usize);
             send!(color, c"setClearColor:", Clear(0.0, 0.0, 0.0, 1.0) => Clear);
             let draw: Raw = send!(work.raw(), c"renderCommandEncoderWithDescriptor:", pass => Raw; Raw);
             if draw.is_null() {
-                return Err("Metal kan inte rita på ytan".into());
+                return Err("Metal can't draw on the surface".into());
             }
             let rectangle = |[x, y, w, h]: [i32; 4], program: &Own, values: &Values| {
                 let place = Viewport([x.into(), y.into(), w.into(), h.into(), 0.0, 1.0]);
@@ -669,19 +670,19 @@ impl Renderer {
                         send!(draw, c"setFragmentBytes:length:atIndex:", data => *const c_void, size => usize, 0 => usize);
                     }
                 }
-                // Fyra hörn i en remsa.
+                // Four corners in a strip.
                 send!(draw, c"drawPrimitives:vertexStart:vertexCount:", 4 => usize, 0 => usize, 4 => usize);
             };
             let (_, [program, over, music]) = &self.pipelines[pipeline];
             if picture.is_some() && area[2] > 0 && area[3] > 0 {
                 let slot = &self.slots[self.slot];
                 for n in 0..3 {
-                    // Ligger färgerna ihop läses den tredje aldrig, men någon ska finnas.
+                    // If the chroma components are together the third is never read, but there must be one.
                     let texture = slot.textures[n].as_ref().or(slot.textures[1].as_ref()).map_or(null(), Own::raw);
                     send!(draw, c"setFragmentTexture:atIndex:", texture => Raw, n => usize);
                 }
                 send!(draw, c"setFragmentBuffer:offset:atIndex:", self.curves.raw() => Raw, 0 => usize, 1 => usize);
-                // Utan Dolby Vision läses den aldrig, men någon ska finnas.
+                // Without Dolby Vision it is never read, but there must be one.
                 let own = self.dolby.as_ref().map_or(&self.curves, |d| &d.1);
                 send!(draw, c"setFragmentBuffer:offset:atIndex:", own.raw() => Raw, 0 => usize, 2 => usize);
                 rectangle(area, program, &values);
@@ -714,25 +715,25 @@ impl Renderer {
     }
 }
 
-/// Bildens ljusaste punkt i cd/m² när den är i HDR, annars inget. Fler värden än så här gör att
-/// lagret ställs om i onödan.
+/// The picture's brightest point in cd/m² when it is in HDR, otherwise nothing. More distinct values
+/// than this would make the layer be set up again unnecessarily.
 pub(crate) fn brightest(picture: &Picture) -> Option<u32> {
     let colour = picture.format.colours();
     (colour.transfer != Transfer::Sdr).then(|| (light::peak(&colour) / 50.0).ceil() as u32 * 50)
 }
 
-/// Lagrets inställningar för HDR med så ljus ljusaste punkt, eller för vanlig bild.
+/// The layer's settings for HDR with a brightest point this bright, or for an ordinary picture.
 ///
 /// # Safety
-/// `device` är en levande MTLDevice, och `layer` ett levande CAMetalLayer.
+/// `device` is a live MTLDevice, and `layer` a live CAMetalLayer.
 unsafe fn dress(device: Raw, layer: Raw, look: Option<u32>) {
     let wide = look.is_some();
-    // SAFETY: som i `Renderer::new`. Det som inte finns i alla system frågas efter först.
+    // SAFETY: as in `Renderer::new`. What does not exist in all systems is asked for first.
     unsafe {
         let can = |name: &CStr| send!(layer, c"respondsToSelector:", selector(name) => Raw; i8) != 0;
         send!(layer, c"setDevice:", device => Raw);
         send!(layer, c"setPixelFormat:", if wide { BGR10A2 } else { BGRA8 } => usize);
-        // Vanlig bild märks som sRGB, så att den inte blir för mättad på en skärm med fler färger.
+        // An ordinary picture is marked as sRGB, so that it is not too saturated on a screen with more colors.
         if let Some(space) = Object::new(CGColorSpaceCreateWithName(if wide { kCGColorSpaceITUR_2100_PQ } else { kCGColorSpaceSRGB })) {
             send!(layer, c"setColorspace:", space.0 => Raw);
         }
@@ -741,8 +742,8 @@ unsafe fn dress(device: Raw, layer: Raw, look: Option<u32>) {
         }
         let metadata = class(c"CAEDRMetadata");
         if can(c"setEDRMetadata:") && !metadata.is_null() {
-            // Ett är 10 000 cd/m² i ett format mellan noll och ett, enligt Apple. Systemet sköter det
-            // som skärmen inte orkar.
+            // One is 10,000 cd/m² in a format between zero and one, according to Apple. The system takes care of
+            // what the screen cannot manage.
             let kind = if let Some(most) = look {
                 send!(metadata, c"HDR10MetadataWithMinLuminance:maxLuminance:opticalOutputScale:", 0.005 => f32, most as f32 => f32, 10_000.0 => f32; Raw)
             } else {
@@ -757,16 +758,16 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         let _pool = Pool::new();
         for work in self.slots.iter().filter_map(|s| s.work.as_ref()) {
-            // SAFETY: som i `new`.
+            // SAFETY: as in `new`.
             unsafe { send!(work.raw(), c"waitUntilCompleted") };
         }
-        // SAFETY: cachen lever.
+        // SAFETY: the cache is alive.
         unsafe { CVMetalTextureCacheFlush(self.cache.0, 0) };
     }
 }
 
 impl Slot {
-    /// Kretsens egen yta, utan kopia.
+    /// The hardware decoder's own surface, without a copy.
     unsafe fn wrap(&mut self, cache: &Object, surface: &Surface<Image>, at: (usize, usize)) -> Result<(), String> {
         let deep = surface.shape.depth > 8;
         let (width, height) = crate::video::toolbox::Buffer::size(&surface.buffer);
@@ -777,28 +778,28 @@ impl Slot {
             let format = [[R8, RG8], [R16, RG16]][usize::from(deep)][n];
             let (w, h) = if n == 0 { (width, height) } else { (width.div_ceil(1 << sx), height.div_ceil(1 << sy)) };
             let mut out = null();
-            // SAFETY: bufferten och cachen lever, och CoreVideo håller i det som behövs.
+            // SAFETY: the buffer and the cache are alive, and CoreVideo holds on to what is needed.
             unsafe {
                 let code = CVMetalTextureCacheCreateTextureFromImage(null(), cache.0, surface.buffer.raw(), null(), format, w, h, n, &mut out);
-                let around = Object::new(out).filter(|_| code == 0).ok_or_else(|| format!("CoreVideo ger ingen textur ({code})"))?;
+                let around = Object::new(out).filter(|_| code == 0).ok_or_else(|| format!("CoreVideo gives no texture ({code})"))?;
                 self.textures[n] = Own::shared(CVMetalTextureGetTexture(around.0));
                 self.around.push(around);
             }
         }
         let from = [at.0.saturating_sub(surface.from.0), at.1.saturating_sub(surface.from.1)];
-        // Bitarna ligger högst upp i varje ord.
+        // The bits are at the top of each word.
         let pack = if deep { 65535.0 / f32::from(1u16 << (16 - surface.shape.depth)) } else { 255.0 };
         self.layout = (true, from, [pack; 2]);
         Ok(())
     }
 
-    /// Den synliga bilden ur datorns minne.
+    /// The visible picture from the computer's memory.
     unsafe fn upload(&mut self, device: &Own, picture: &Picture) -> Result<(), String> {
         self.around.clear();
         let mut pack = [255.0; 2];
         for n in 0..3 {
             let view = picture.plane(n);
-            // Svartvitt har inga färgplan: en punkt räcker, och den räknas som noll.
+            // Black and white has no chroma planes: one pixel is enough, and it counts as zero.
             let empty = view.width == 0 || view.height == 0;
             let (w, h) = if empty { (1, 1) } else { (view.width, view.height) };
             let (format, data, bytes): (_, *const c_void, _) = match view.samples {
@@ -811,11 +812,11 @@ impl Slot {
             }
             if self.made_for[n] != (format, w, h) || self.textures[n].is_none() {
                 self.made_for[n] = (format, w, h);
-                // SAFETY: som i `Renderer::new`.
+                // SAFETY: as in `Renderer::new`.
                 self.textures[n] = Some(unsafe { new_texture(device, format, w, h)? });
             }
             if let Some(texture) = &self.textures[n] {
-                // SAFETY: planet rymmer sina rader, och ingen ritar med texturen nu.
+                // SAFETY: the plane holds its rows, and no one is drawing with the texture now.
                 unsafe { fill(texture, w, h, data, if empty { 1 } else { view.stride * bytes }) };
             }
         }
@@ -823,7 +824,7 @@ impl Slot {
         Ok(())
     }
 
-    /// Det ritprogrammet ska få veta, och var på ytan bilden hamnar.
+    /// What the shader is to know, and where on the surface the picture ends up.
     fn values(&self, picture: &Picture, recipe: &Recipe, (view, own): &(View, u8), target: &Target, wide: bool) -> (Values, [i32; 4]) {
         let format = &picture.format;
         let subject = Subject { size: (format.width, format.height), aspect: format.aspect, turn: *own };
@@ -848,11 +849,11 @@ impl Slot {
             scale: three(recipe.scale, 0.0),
             black: three(recipe.black, 0.0),
             matrix: rows(recipe.matrix),
-            // Ändrade färger hamnar mellan stegen, även med åtta bitar.
+            // Changed colors end up between the steps, even with eight bits.
             soft: [0.0, 0.0, 0.0, if tone.is_some() { recipe.step } else { recipe.dither }],
             after: [0.0, 1.0, (from[0] >> sx) as f32, (from[1] >> sy) as f32],
             how: [flag(!placing.smaller), flag(paired), flag(recipe.plan.is_some()), 0.0],
-            // I rött, grönt och blått ligger bara grönt i första planet, men alla ska ändras lika.
+            // In red, green and blue only green is in the first plane, but all should be changed equally.
             what: [flag(wide), flag(tone.is_some()), view.sharpness.clamp(0.0, SHARPEST), flag(format.colours().matrix == Matrix::Rgb)],
             ..Values::default()
         };
@@ -876,15 +877,16 @@ impl Slot {
     }
 }
 
-/// Figuren som en textur, var den ligger och det ritprogrammet ska få veta.
+/// The figure as a texture, where it lies and what the shader is to know.
 fn play(device: &Own, figure: &Figure, target: &Target, wide: bool) -> Result<([i32; 4], Own, Values), String> {
     let area = figure.kind.area(target.width as i32, target.height as i32);
     let (format, bytes) = if figure.is_columns() { (RG8, 2) } else { (R8, 1) };
     let (w, h) = (figure.width, figure.height);
     if figure.data.len() < w * h * bytes {
-        return Err("figuren är för kort".into());
+        return Err("the figure is too short".into());
     }
-    // SAFETY: raderna ligger tätt, och alla finns. Texturen är ny varje gång, så ingen läser den.
+    // SAFETY: the rows are tightly packed, and all of them exist. The texture is new every time, so no one
+    // is reading it.
     let texture = unsafe {
         let made = new_texture(device, format, w, h)?;
         fill(&made, w, h, figure.data.as_ptr().cast(), w * bytes);
@@ -909,9 +911,9 @@ fn rows(grid: Grid) -> [[f32; 4]; 3] {
 }
 
 /// # Safety
-/// `texture` är en MTLTexture.
+/// `texture` is an MTLTexture.
 unsafe fn target(texture: Own) -> Target {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         let number = |raw| -> [usize; 3] { [send!(raw, c"pixelFormat"; usize), send!(raw, c"width"; usize), send!(raw, c"height"; usize)] };
         let [format, width, height] = number(texture.raw());
@@ -920,29 +922,29 @@ unsafe fn target(texture: Own) -> Target {
 }
 
 fn buffer(device: &Own, data: &[[f32; 2]]) -> Result<Own, String> {
-    // SAFETY: innehållet kopieras.
+    // SAFETY: the contents are copied.
     let made = unsafe {
         Own::new(send!(device.raw(), c"newBufferWithBytes:length:options:", data.as_ptr().cast() => *const c_void, size_of_val(data) => usize, 0 => usize; Raw))
     };
-    made.ok_or_else(|| "slut på minne på grafikkortet".into())
+    made.ok_or_else(|| "out of memory on the GPU".into())
 }
 
-/// En textur som ritprogrammet kan läsa.
+/// A texture that the shader can read.
 unsafe fn new_texture(device: &Own, format: usize, width: usize, height: usize) -> Result<Own, String> {
-    // SAFETY: som i `Renderer::new`.
+    // SAFETY: as in `Renderer::new`.
     unsafe {
         let plan: Raw = send!(
             class(c"MTLTextureDescriptor"), c"texture2DDescriptorWithPixelFormat:width:height:mipmapped:",
             format => usize, width => usize, height => usize, 0 => i8; Raw
         );
-        Own::new(send!(device.raw(), c"newTextureWithDescriptor:", plan => Raw; Raw)).ok_or_else(|| "slut på minne på grafikkortet".into())
+        Own::new(send!(device.raw(), c"newTextureWithDescriptor:", plan => Raw; Raw)).ok_or_else(|| "out of memory on the GPU".into())
     }
 }
 
 /// # Safety
-/// `data` rymmer `height` rader med `stride` byte mellan, och ingen ritar med texturen.
+/// `data` holds `height` rows with `stride` bytes between them, and no one is drawing with the texture.
 unsafe fn fill(texture: &Own, width: usize, height: usize, data: *const c_void, stride: usize) {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe {
         send!(
             texture.raw(), c"replaceRegion:mipmapLevel:withBytes:bytesPerRow:",
@@ -951,7 +953,7 @@ unsafe fn fill(texture: &Own, width: usize, height: usize, data: *const c_void, 
     }
 }
 
-/// En yta att rita på och läsa av, för stillbilder och prov.
+/// A surface to draw on and read back, for still images and tests.
 pub struct Canvas {
     texture: Own,
     width: usize,
@@ -959,21 +961,21 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    /// Åtta bitar per färg, eller tio med `deep`.
+    /// Eight bits per color, or ten with `deep`.
     pub fn new(renderer: &Renderer, width: usize, height: usize, deep: bool) -> Result<Self, String> {
         let _pool = Pool::new();
-        // SAFETY: som i `Renderer::new`.
+        // SAFETY: as in `Renderer::new`.
         unsafe {
             let format = if deep { BGR10A2 } else { BGRA8 };
             let plan: Raw = send!(
                 class(c"MTLTextureDescriptor"), c"texture2DDescriptorWithPixelFormat:width:height:mipmapped:",
                 format => usize, width => usize, height => usize, 0 => i8; Raw
             );
-            // Delat minne, och går att rita i.
+            // Shared memory, and can be drawn into.
             send!(plan, c"setStorageMode:", 0 => usize);
             send!(plan, c"setUsage:", 5 => usize);
             let texture = Own::new(send!(renderer.device.raw(), c"newTextureWithDescriptor:", plan => Raw; Raw));
-            Ok(Self { texture: texture.ok_or("slut på minne på grafikkortet")?, width, height })
+            Ok(Self { texture: texture.ok_or("out of memory on the GPU")?, width, height })
         }
     }
 
@@ -981,10 +983,10 @@ impl Canvas {
         self.texture.raw()
     }
 
-    /// Punkterna rad för rad, uppifrån, som de ligger i ytan: fyra byte var.
+    /// The pixels row by row, from the top, as they are in the surface: four bytes each.
     pub fn read(&self) -> Vec<u32> {
         let mut out = vec![0u32; self.width * self.height];
-        // SAFETY: `out` rymmer alla rader.
+        // SAFETY: `out` holds all rows.
         unsafe {
             send!(
                 self.texture.raw(), c"getBytes:bytesPerRow:fromRegion:mipmapLevel:",

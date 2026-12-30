@@ -1,22 +1,22 @@
-//! Frågor och svar i RTSP (RFC 2326).
+//! Requests and responses in RTSP (RFC 2326).
 use super::super::error::{Error, Kind};
 use super::super::url::{Url, percent_decode};
 
 const MAX_HEAD: usize = 64 << 10;
 const MAX_BODY: usize = 1 << 20;
 
-/// Adressen till en ström. Skrivs aldrig ut med lösenord.
+/// The address of a stream. Never printed with the password.
 #[derive(Clone)]
 pub struct Address {
-    /// Datorn, porten och vägen.
+    /// The host, the port and the path.
     pub url: Url,
     pub user: Option<(String, String)>,
 }
 
 impl Address {
-    /// `text` börjar med `rtsp://`, eller `rtsps://` när allt ska vara krypterat.
+    /// `text` starts with `rtsp://`, or `rtsps://` when everything is to be encrypted.
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let (secure, rest) = split(text).ok_or(Kind::Address("det protokollet går inte"))?;
+        let (secure, rest) = split(text).ok_or(Kind::Address("that protocol does not work"))?;
         let mut url = Url::parse(&format!("http{}://{rest}", if secure { "s" } else { "" }))?;
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (user, place) = rest[..end].rsplit_once('@').map_or((None, &rest[..end]), |(u, p)| (Some(u), p));
@@ -36,7 +36,7 @@ impl Address {
         Ok(Self { url, user })
     }
 
-    /// Så som den står i en fråga: utan inloggning.
+    /// As it is written in a request: without the login.
     pub fn text(&self) -> String {
         let host = if self.url.host.contains(':') { format!("[{}]", self.url.host) } else { self.url.host.clone() };
         let port = if self.url.port == usual(self.url.https) { String::new() } else { format!(":{}", self.url.port) };
@@ -48,14 +48,14 @@ fn usual(secure: bool) -> u16 {
     if secure { 322 } else { 554 }
 }
 
-/// Är det krypterat, och det som kommer efter protokollet.
+/// Whether it is encrypted, and what comes after the protocol.
 pub fn split(text: &str) -> Option<(bool, &str)> {
     let (scheme, rest) = text.trim().split_once("://")?;
     let secure = scheme.eq_ignore_ascii_case("rtsps");
     (secure || scheme.eq_ignore_ascii_case("rtsp")).then_some((secure, rest))
 }
 
-/// Adressen till en ström i beskrivningen.
+/// The address of a stream in the description.
 pub fn join(base: &str, control: &str) -> String {
     let whole = match control {
         "" | "*" => base.to_owned(),
@@ -63,13 +63,13 @@ pub fn join(base: &str, control: &str) -> String {
         _ if base.ends_with('/') => format!("{base}{}", control.trim_start_matches('/')),
         _ => format!("{base}/{}", control.trim_start_matches('/')),
     };
-    // Inget från servern får bli en ny rad i frågan.
+    // Nothing from the server may become a new line in the request.
     whole.bytes().map(|b| if b.is_ascii_graphic() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 #[derive(Debug, Default)]
 pub struct Message {
-    /// Noll när det är servern som frågar.
+    /// Zero when it is the server that asks.
     pub status: u16,
     fields: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -85,17 +85,17 @@ impl Message {
     }
 }
 
-/// Det som kommer på förbindelsen.
+/// What arrives on the connection.
 pub enum Item {
-    /// Kanalens nummer, och ett paket.
+    /// The number of the channel, and a packet.
     Data(u8, Vec<u8>),
     Message(Message),
 }
 
-/// Nästa hela sak i `data`, och hur många bytes den tog. `None` när mer behövs.
+/// The next complete item in `data`, and how many bytes it took. `None` when more is needed.
 pub fn next(data: &[u8]) -> Result<Option<(Item, usize)>, Error> {
     let mut from = 0;
-    // Skräp mellan sakerna förekommer.
+    // Garbage between the items does occur.
     while let Some(&byte) = data.get(from)
         && byte != b'$'
         && !byte.is_ascii_uppercase()
@@ -112,7 +112,7 @@ pub fn next(data: &[u8]) -> Result<Option<(Item, usize)>, Error> {
     }
     let end = d.windows(4).position(|w| w == b"\r\n\r\n").map(|at| at + 4);
     let Some(end) = end.or_else(|| d.windows(2).position(|w| w == b"\n\n").map(|at| at + 2)) else {
-        return if d.len() > MAX_HEAD { Err(Kind::Malformed("inte RTSP").into()) } else { Ok(None) };
+        return if d.len() > MAX_HEAD { Err(Kind::Malformed("not RTSP").into()) } else { Ok(None) };
     };
     let text = String::from_utf8_lossy(&d[..end]);
     let mut lines = text.lines();
@@ -121,12 +121,12 @@ pub fn next(data: &[u8]) -> Result<Option<(Item, usize)>, Error> {
         Some(rest) => rest.split_whitespace().nth(1).and_then(|c| c.parse().ok()).filter(|c| (100..1000).contains(c)),
         None => first.contains(" RTSP/").then_some(0),
     };
-    let status = status.ok_or(Kind::Malformed("inte RTSP"))?;
+    let status = status.ok_or(Kind::Malformed("not RTSP"))?;
     let fields = lines.filter_map(|l| l.split_once(':')).map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned())).take(200);
     let mut message = Message { status, fields: fields.collect(), body: Vec::new() };
-    let size = message.get("Content-Length").map_or(Some(0), |l| l.parse::<usize>().ok()).ok_or(Kind::Malformed("längden"))?;
+    let size = message.get("Content-Length").map_or(Some(0), |l| l.parse::<usize>().ok()).ok_or(Kind::Malformed("the length"))?;
     if size > MAX_BODY {
-        return Err(Kind::TooLarge("beskrivningen av strömmarna").into());
+        return Err(Kind::TooLarge("the description of the streams").into());
     }
     let Some(body) = d.get(end..end + size) else { return Ok(None) };
     message.body = body.to_vec();

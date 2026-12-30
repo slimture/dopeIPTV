@@ -1,4 +1,4 @@
-//! AV1 mot dav1d och libaom, som bara används som facit.
+//! AV1 against dav1d and libaom, which are only used as the reference.
 #[path = "../common/kort.rs"]
 #[allow(dead_code)]
 mod common;

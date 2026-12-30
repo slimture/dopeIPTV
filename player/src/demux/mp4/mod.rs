@@ -1,11 +1,11 @@
-//! MP4 och QuickTime (ISO 14496-12 och Apples QuickTime File Format).
+//! MP4 and QuickTime (ISO 14496-12 and Apple's QuickTime File Format).
 //!
-//! En vanlig fil har ett huvud, `moov`, med var varje prov ligger. Det kan
-//! ligga sist, och proven kan ligga i vilken ordning som helst. En fil i bitar
-//! har ett litet huvud före varje bit, `moof`, och läses rakt fram.
+//! An ordinary file has a header, `moov`, with where each sample is. It can be last, and the samples
+//! can be in any order. A fragmented file has a small header before each fragment, `moof`, and is
+//! read straight ahead.
 //!
-//! Tiderna räknas om till 90 kHz en gång per prov: högst 5,6 mikrosekunder
-//! fel, som aldrig växer.
+//! The times are converted to 90 kHz once per sample: at most 5.6 microseconds of error, which never
+//! grows.
 use super::keys::{self, Keys};
 use super::{Chapter, Codec, Demuxer, Lock, Packet, Tags, Track};
 use boxes::{Bad, Boxes, Head, find};
@@ -32,21 +32,21 @@ mod table;
 pub(crate) use codec::shorten;
 
 const TICKS: i64 = 90_000;
-/// Går så många prov i rad inte att låsa upp har nyckeln bytts mot en vi inte har.
+/// If this many samples in a row cannot be decrypted, the key has changed to one we do not have.
 const CLOSED: u32 = 50;
-/// Större än så är det inte ett prov, utan en trasig längd.
+/// Larger than this is not a sample, but a broken length.
 const MAX_SAMPLE: u32 = 64 << 20;
 const MAX_MOVIE: usize = 128 << 20;
 const MAX_FRAGMENT: u64 = 16 << 20;
-/// Närmare än så läser vi hellre rakt fram än hoppar.
+/// Closer than this we would rather read straight ahead than jump.
 const NEAR: u64 = 1 << 20;
-/// Ligger bild och ljud längre isär än så i filen hämtas de var för sig.
+/// If picture and audio are further apart than this in the file they are fetched separately.
 const SPREAD: i64 = 2 * TICKS;
-/// Så mycket ska ett hopp mellan bild och ljud ge, för att fler ska få göras.
+/// A jump between picture and audio must gain this much for more of them to be made.
 const HOP: u64 = 256 << 10;
 const FREE_HOPS: u64 = 64;
 
-/// Börjar det här som en MP4? Sexton bytes räcker.
+/// Does this start like an MP4? Sixteen bytes are enough.
 pub fn looks_like(data: &[u8]) -> bool {
     let Ok(Some(head)) = boxes::head(data) else { return false };
     let known = [
@@ -55,16 +55,16 @@ pub fn looks_like(data: &[u8]) -> bool {
     head.is_plausible() && known.contains(&&head.kind)
 }
 
-/// Ett prov med sin tid, redo att hämtas.
+/// A sample with its time, ready to be fetched.
 struct Ready {
     sample: Sample,
-    /// När det avkodas, för att hålla spåren jämna.
+    /// When it is decoded, to keep the tracks even.
     order: i64,
     pts: i64,
     duration: u64,
     trim_start: u64,
     trim_end: u64,
-    /// Hänger inte ihop med det förra.
+    /// Not continuous with the previous one.
     fresh: bool,
     secret: Option<Secret>,
 }
@@ -73,89 +73,90 @@ struct Stream {
     id: u32,
     medium: Medium,
     readable: bool,
-    /// Vi vet vad det är.
+    /// We know what it is.
     known: bool,
     webvtt: bool,
-    /// Tiderna i provet räknas från spårets början, så avkodaren måste veta var det ligger.
+    /// The times in the sample are counted from the start of the track, so the decoder must know where it
+    /// is.
     ttml: bool,
-    /// Åtta bitar med tecken. Avkodaren vill ha dem utan.
+    /// Eight bits, signed. The decoder wants them unsigned.
     signed: bool,
-    /// Spåret enligt varje beskrivning, och vilken som gäller. Tomt när det bara går att
-    /// följa den första.
+    /// The track according to each description, and which one applies. Empty when only the first can be
+    /// followed.
     setups: Vec<Option<Track>>,
     setup: u32,
-    /// Alla ramar är lika långa: är den sista kortare är resten utfyllnad.
+    /// All frames are equally long: if the last one is shorter the rest is padding.
     whole: bool,
     timescale: u32,
     movie_scale: u32,
     table: Table,
     guard: Option<Guard>,
-    /// Så många prov i rad har nyckeln saknats till.
+    /// The key has been missing for this many samples in a row.
     closed: u32,
-    /// Nyckeln till det senaste provet som gick att låsa upp.
+    /// The key to the latest sample that could be decrypted.
     opened: Option<[u8; 16]>,
-    /// Var filen med tabellen börjar.
+    /// Where the file with the table starts.
     base: u64,
     edits: Vec<Edit>,
-    /// Var i klipplistan och i tabellen vi är.
+    /// Where in the edit list and in the table we are.
     edit: usize,
     place: Place,
     runs: VecDeque<Run>,
     defaults: Defaults,
     group: u32,
-    /// När nästa bit börjar, om den inte säger det själv.
+    /// When the next fragment starts, if it does not say so itself.
     clock: i64,
     next: Option<Ready>,
     fresh: bool,
     lost: bool,
-    /// Efter ett hopp: vänta på en nyckelbild från den här tiden.
+    /// After a seek: wait for a key frame from this time.
     gate: Option<i64>,
-    /// Provens innehåll är namn på kapitel. Sant när de ska hämtas först.
+    /// The content of the samples is names of chapters. True when they are to be fetched first.
     titles: Option<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Mode {
-    /// Låda för låda.
+    /// Box by box.
     #[default]
     Walk,
-    /// Proven i `moov` hämtas där de ligger.
+    /// The samples in `moov` are fetched where they are.
     Free,
     Done,
 }
 
-/// Läser en ström eller en fil. Hopp fungerar som i `MkvDemuxer`, men de kan
-/// också behövas utan att någon har spolat: fråga `jump` före varje läsning.
+/// Reads a stream or a file. Seeking works as in `MkvDemuxer`, but jumps can also be needed without
+/// anyone having seeked: ask `jump` before each read.
 #[derive(Default)]
 pub struct Mp4Demuxer {
     buffer: Vec<u8>,
-    /// Det här är redan läst i `buffer`.
+    /// This much of `buffer` has already been read.
     start: usize,
-    /// Var i filen `buffer[start]` ligger.
+    /// Where in the file `buffer[start]` is.
     position: u64,
-    /// Var filen det här hör till börjar. HLS skarvar många små.
+    /// Where the file this belongs to starts. HLS splices many small ones.
     origin: u64,
     skip: u64,
-    /// Går bara att läsa framåt.
+    /// Can only be read forward.
     forward: bool,
     searching: bool,
     mode: Mode,
-    /// Inuti `mdat`, som slutar här.
+    /// Inside `mdat`, which ends here.
     data_end: Option<u64>,
-    /// Hit ska vi när proven i `moov` är slut.
+    /// Where to go when the samples in `moov` have ended.
     resume: Option<u64>,
-    /// Filen slutar här, märkte vi.
+    /// The file ends here, we noticed.
     limit: Option<u64>,
-    /// Tiden för det första i bild eller ljud som låg bortom slutet.
+    /// The time of the first picture or audio that was beyond the end.
     cut_at: Option<i64>,
-    /// Så lång är en fil i bitar enligt huvudet eller registret först i den. `duration` kan vara
-    /// uppskattad, när filen växer eller slutet är läst.
+    /// This is how long a fragmented file is according to the header or the index at its start.
+    /// `duration` can be estimated, when the file grows or the end has been read.
     stated: Option<u64>,
-    /// Så långt fram har något prov legat.
+    /// Some sample has been this far ahead.
     furthest: u64,
     hops: u64,
     delivered: u64,
-    /// Summan av `moov`: i en sändning kommer det ofta igen.
+    /// The checksum of `moov`: in a live stream it often comes again.
     movie: Option<u64>,
     movie_end: u64,
     fragmented: bool,
@@ -169,13 +170,13 @@ pub struct Mp4Demuxer {
     chapters: Vec<Chapter>,
     tags: Option<Arc<Tags>>,
     error: Option<String>,
-    /// Något spår är krypterat med en nyckel vi inte har.
+    /// Some track is encrypted with a key we do not have.
     shut: bool,
-    /// Nästa huvud väntar på en nyckel från licensservern.
+    /// The next header is waiting for a key from the license server.
     held: bool,
-    /// Mer kommer inte, så ett byte av beskrivning kan inte vänta.
+    /// Nothing more is coming, so a change of description cannot wait.
     last: bool,
-    /// Ställen där något var trasigt.
+    /// Places where something was broken.
     pub losses: u64,
 }
 
@@ -218,7 +219,7 @@ impl Stream {
         }
     }
 
-    /// En tid i spåret, räknad från ett klipps början, i 90 kHz.
+    /// A time in the track, counted from the start of an edit, in 90 kHz.
     fn ticks(&self, time: i64, edit: &Edit) -> i64 {
         let (own, movie) = (i128::from(self.timescale), i128::from(self.movie_scale));
         let sum = i128::from(time - edit.media) * movie + i128::from(edit.out) * own;
@@ -226,12 +227,12 @@ impl Stream {
         (sum * i128::from(TICKS) + half).div_euclid(whole).clamp(-(1 << 62), 1 << 62) as i64
     }
 
-    /// Var provet ligger i spåret självt, i 90 kHz.
+    /// Where the sample is in the track itself, in 90 kHz.
     fn place_of(&self, sample: &Sample) -> i64 {
         (i128::from(sample.show) * i128::from(TICKS)).div_euclid(i128::from(self.timescale.max(1))).clamp(0, 1 << 62) as i64
     }
 
-    /// Tvärtom: var i spåret en tid ligger.
+    /// The reverse: where in the track a time is.
     fn media(&self, ticks: i64, edit: &Edit) -> i64 {
         let out = i128::from(edit.out) * i128::from(self.timescale) / i128::from(self.movie_scale);
         let time = i128::from(ticks) * i128::from(self.timescale) / i128::from(TICKS) - out + i128::from(edit.media);
@@ -242,7 +243,7 @@ impl Stream {
         (i128::from(steps.max(0)) * 1_000_000_000 / i128::from(self.timescale)) as u64
     }
 
-    /// Provets plats i filmen, och vad av det som bara ska avkodas.
+    /// The sample's place in the film, and how much of it is only to be decoded.
     fn ready(&self, sample: Sample, edit: &Edit) -> Option<Ready> {
         let padding = if self.whole { self.table.padding(&sample) } else { 0 };
         let (first, last) = (sample.show - edit.media, sample.show - edit.media + sample.duration);
@@ -260,11 +261,11 @@ impl Stream {
             }
         }
         end = end.max(0) + padding;
-        // En text som aldrig syns behövs inte.
+        // A text that is never shown is not needed.
         if self.medium == Medium::Text && (start > 0 || end > 0) {
             return None;
         }
-        // Det som syns eller hörs, när bara en del gör det.
+        // What is seen or heard, when only a part is.
         let shown = match self.medium {
             Medium::Audio => sample.duration + padding,
             _ => last.min(edit.length.unwrap_or(i64::MAX)).max(first) - if start > 0 { first } else { first.max(0) },
@@ -282,7 +283,7 @@ impl Stream {
         })
     }
 
-    /// Tar fram nästa prov, först ur `moov` och sedan ur bitarna.
+    /// Finds the next sample, first from `moov` and then from the fragments.
     fn prepare(&mut self) {
         while self.next.is_none() {
             let (sample, edit, secret) = if let Some(&edit) = self.edits.get(self.edit) {
@@ -307,7 +308,7 @@ impl Stream {
                 };
                 let secret = run.secret().cloned();
                 run.pass(&sample);
-                // Märkningen slarvas det med för ljud och text.
+                // The marking is often careless for audio and text.
                 sample.key |= self.medium != Medium::Video;
                 (sample, self.edits[0], secret)
             };
@@ -326,8 +327,8 @@ impl Stream {
         }
     }
 
-    /// Nästa prov går inte att läsa, och kanske inte många efter det heller:
-    /// det som finns ligger mellan `from` och `to`.
+    /// The next sample cannot be read, and perhaps not many after it either: what exists is between
+    /// `from` and `to`.
     fn drop_next(&mut self, from: u64, to: u64) {
         (self.next, self.lost) = (None, true);
         if self.edit < self.edits.len() {
@@ -335,7 +336,7 @@ impl Stream {
         }
     }
 
-    /// Kastar det som ligger bortom filens slut.
+    /// Discards what is beyond the end of the file.
     fn cut(&mut self, limit: u64) -> bool {
         let mut any = false;
         loop {
@@ -350,7 +351,7 @@ impl Stream {
         }
     }
 
-    /// Får provet lämnas ut, eller väntar spåret på en nyckelbild?
+    /// May the sample be handed out, or is the track waiting for a key frame?
     fn open(&mut self, time: i64, key: bool) -> bool {
         const GIVE_UP: i64 = 10 * TICKS;
         if let Some(gate) = self.gate {
@@ -381,7 +382,7 @@ impl Stream {
                     lock = Lock::New;
                 }
             } else {
-                // Tiden går vidare, så att de andra spåren kan spelas som vanligt.
+                // The time goes on, so that the other tracks can be played as usual.
                 (self.lost, lock) = (true, Lock::Shut);
                 self.closed = self.closed.saturating_add(1);
                 if !matches!(self.medium, Medium::Video | Medium::Audio) {
@@ -412,7 +413,7 @@ impl Stream {
         if !self.webvtt {
             return out.push_back(Packet { data, ..packet });
         }
-        // ISO 14496-30: varje text i en egen låda, eller en tom när inget syns.
+        // ISO 14496-30: each text in a box of its own, or an empty one when nothing is shown.
         for (_, cue) in Boxes(&data).filter(|b| &b.0 == b"vttc") {
             let get = |kind| find(cue, kind).unwrap_or(&[]).to_vec();
             out.push_back(Packet { data: get(b"payl"), settings: get(b"sttg"), ..packet.clone() });
@@ -425,12 +426,12 @@ impl Mp4Demuxer {
         Self::default()
     }
 
-    /// För det som inte går att hoppa i: rör, sändningar och HLS.
+    /// For what is not seekable: pipes, live streams and HLS.
     pub fn forward_only() -> Self {
         Self { forward: true, ..Self::default() }
     }
 
-    /// Ligger filmen i bitar, med ett huvud före varje?
+    /// Is the film in fragments, with a header before each?
     pub fn fragments(&self) -> bool {
         self.fragmented
     }
@@ -444,7 +445,7 @@ impl Mp4Demuxer {
         self.position += count as u64;
     }
 
-    /// Fortsätter någon annanstans i filen.
+    /// Continues somewhere else in the file.
     fn go(&mut self, offset: u64) {
         self.buffer.clear();
         self.start = 0;
@@ -453,7 +454,7 @@ impl Mp4Demuxer {
         self.seeking.jump = Some(offset);
     }
 
-    /// Till ett ställe längre fram. Falskt när det behövs mer data.
+    /// To a place further on. False when more data is needed.
     fn pass_to(&mut self, offset: u64) -> bool {
         let gap = offset.saturating_sub(self.position);
         if !self.forward && gap > NEAR.max(self.data().len() as u64) {
@@ -472,7 +473,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Falskt när det behövs mer data.
+    /// False when more data is needed.
     fn step(&mut self) -> bool {
         if self.skip > 0 {
             let count = self.skip.min(self.data().len() as u64);
@@ -498,7 +499,7 @@ impl Mp4Demuxer {
         let head = match boxes::head(self.data()) {
             Ok(None) => return false,
             Ok(Some(head)) if head.is_plausible() => head,
-            // Dit vi hoppade på måfå får det ligga vad som helst.
+            // Where we jumped blindly there can be anything.
             Ok(_) | Err(Bad) if self.wrong_landing(b"") => return true,
             Ok(_) | Err(Bad) => return self.lose(),
         };
@@ -526,7 +527,7 @@ impl Mp4Demuxer {
             self.held = true;
             return false;
         }
-        // Lånas ut medan innehållet läses, utan att kopieras.
+        // Lent out while the content is read, without being copied.
         let buffer = std::mem::take(&mut self.buffer);
         let data = &buffer[self.start + header..self.start + size];
         let at = self.position;
@@ -538,14 +539,14 @@ impl Mp4Demuxer {
             b"mfra" => self.random_access(data),
             _ => self.tail(data),
         }
-        // Ett hopp har redan tömt bufferten.
+        // A jump has already emptied the buffer.
         if self.seeking.jump.is_none() {
             self.buffer = buffer;
         }
         true
     }
 
-    /// Finns nycklarna till det som följer hos en licensserver?
+    /// Does a license server have the keys to what follows?
     fn must_wait(&self, kind: &boxes::Kind, header: usize, size: usize) -> bool {
         let data = &self.data()[header..size];
         let ids = if kind == b"moov" {
@@ -563,7 +564,7 @@ impl Mp4Demuxer {
         self.keys.vault().want(&ids)
     }
 
-    /// Går vidare när svaret har kommit, vad det än blev.
+    /// Goes on when the answer has come, whatever it was.
     fn resume_held(&mut self) {
         if self.held && !self.keys.vault().is_waiting() {
             self.held = false;
@@ -577,14 +578,14 @@ impl Mp4Demuxer {
         self.consume(1);
         (self.searching, self.data_end) = (true, None);
         if self.looks_at_end() {
-            return true; // Det som spelas är helt.
+            return true; // What is being played is whole.
         }
         self.losses += 1;
         self.streams.iter_mut().for_each(|s| s.lost = true);
         true
     }
 
-    /// Letar efter nästa huvud, efter ett fel eller ett hopp.
+    /// Searches for the next header, after an error or a jump.
     fn search(&mut self) -> bool {
         const LOOK: usize = 16;
         let only_fragments = self.seeking.active();
@@ -614,11 +615,11 @@ impl Mp4Demuxer {
         if self.movie == sum {
             return;
         }
-        // Mitt i en sändning kan nyckeln saknas en stund, och sedan passa igen.
+        // In the middle of a live stream the key can be missing for a while, and then fit again.
         let going = self.movie.is_some() && !self.shut;
         let Some(movie) = header::movie(data, &self.keys, going) else {
             self.losses += 1;
-            self.error.get_or_insert("MP4: filens huvud är trasigt".into());
+            self.error.get_or_insert("MP4: the file's header is broken".into());
             return;
         };
         self.keys.vault().note(crypt::protections(data));
@@ -627,9 +628,9 @@ impl Mp4Demuxer {
         let why = |what, locked| Some(self.keys.vault().why(what, locked, !self.keys.is_empty()));
         self.error = match movie.encrypted[..] {
             [] => None,
-            [Medium::Video, ..] => why("bilden", "krypterad"),
-            [Medium::Audio, ..] => why("ljudet", "krypterat"),
-            _ => why("ett spår", "krypterat"),
+            [Medium::Video, ..] => why("the picture", "encrypted"),
+            [Medium::Audio, ..] => why("the sound", "encrypted"),
+            _ => why("a track", "encrypted"),
         };
         self.shut = self.error.is_some();
         let opened: Vec<_> = self.streams.iter().map(|s| (s.id, s.opened)).collect();
@@ -645,7 +646,7 @@ impl Mp4Demuxer {
         (self.movie_end, self.resume) = (self.position, None);
         self.streams.iter_mut().for_each(Stream::prepare);
         for at in 0..self.streams.len() {
-            // Filen kan börja med en annan än den första beskrivningen.
+            // The file can start with a description other than the first.
             if let Some(setup) = self.streams[at].next.as_ref().map(|n| n.sample.setup) && setup != self.streams[at].setup {
                 self.turn(at, setup);
             }
@@ -658,7 +659,7 @@ impl Mp4Demuxer {
             return;
         };
         if self.forward && !self.fragmented && first < self.position {
-            self.error.get_or_insert("MP4: filens huvud ligger sist, så den går bara att spela där det går att hoppa".into());
+            self.error.get_or_insert("MP4: the file's header is at the end, so it only plays where seeking is possible".into());
         }
         if !self.fragmented || first < self.position && !self.forward {
             self.mode = Mode::Free;
@@ -670,7 +671,7 @@ impl Mp4Demuxer {
         self.movie_found();
     }
 
-    /// Lämnar ut provet från ett spår, när hela är här.
+    /// Hands out the sample from a track, when all of it is here.
     fn fetch(&mut self, at: usize) -> bool {
         let Some(next) = &self.streams[at].next else { return true };
         let (offset, size) = (next.sample.offset, next.sample.size as usize);
@@ -682,7 +683,7 @@ impl Mp4Demuxer {
         }
         let setup = next.sample.setup;
         if setup != self.streams[at].setup && !self.turn(at, setup) {
-            // Det som redan är läst hämtas medan den gamla beskrivningen gäller.
+            // What has already been read is fetched while the old description applies.
             if !self.forward {
                 self.go(offset);
             }
@@ -703,7 +704,7 @@ impl Mp4Demuxer {
         true
     }
 
-    /// Provet har en annan beskrivning än det förra i spåret. Falskt när det måste vänta.
+    /// The sample has another description than the previous one in the track. False when it has to wait.
     fn turn(&mut self, at: usize, setup: u32) -> bool {
         let stream = &mut self.streams[at];
         let new = stream.setups.get(setup as usize).cloned().flatten();
@@ -718,7 +719,7 @@ impl Mp4Demuxer {
         true
     }
 
-    /// Proven i `mdat`, i den ordning de ligger.
+    /// The samples in `mdat`, in the order they are stored.
     fn inside(&mut self, end: u64) -> bool {
         let mut first: Option<(u64, usize)> = None;
         for (at, stream) in self.streams.iter_mut().enumerate() {
@@ -732,7 +733,7 @@ impl Mp4Demuxer {
                     }
                     break;
                 }
-                // Ligger bakom oss, eller sticker ut ur lådan.
+                // Is behind us, or sticks out of the box.
                 stream.drop_next(self.position, u64::MAX);
                 self.losses += 1;
             }
@@ -746,8 +747,8 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Proven i `moov`, var de än ligger. Helst i filens ordning, men så att
-    /// bild och ljud följs åt.
+    /// The samples in `moov`, wherever they are. Preferably in the order of the file, but so that picture
+    /// and audio keep together.
     fn free(&mut self) -> bool {
         let (mut ahead, mut behind, mut late) = (None::<(u64, usize)>, None::<(u64, usize)>, None::<(i64, u64, usize)>);
         for (at, stream) in self.streams.iter_mut().enumerate() {
@@ -787,7 +788,7 @@ impl Mp4Demuxer {
                 self.reach(offset, at)
             }
             Some((_, at)) => {
-                // Går inte att nå: hoppa över allt som ligger bakom oss.
+                // Cannot be reached: skip everything that is behind us.
                 self.streams[at].drop_next(self.position, u64::MAX);
                 self.losses += 1;
                 true
@@ -813,15 +814,15 @@ impl Mp4Demuxer {
             }
             self.go(resume);
         } else if !self.forward && self.furthest > self.position + NEAR {
-            self.go(self.furthest); // Resten är redan läst.
+            self.go(self.furthest); // The rest has already been read.
         }
         true
     }
 
-    /// En bit av filmen: spara var proven ligger.
+    /// A fragment of the film: save where the samples are.
     fn fragment(&mut self, data: &[u8], at: u64) {
         if self.streams.iter().any(|s| s.guard.is_some() || !s.readable) {
-            self.keys.vault().note(crypt::protections(data)); // En ny nyckel kan stå just före biten som behöver den.
+            self.keys.vault().note(crypt::protections(data)); // A new key can be stated just before the fragment that needs it.
         }
         let parts = fragment::read(data, at, self.origin, |id| {
             let stream = self.streams.iter().find(|s| s.id == id)?;
@@ -831,8 +832,8 @@ impl Mp4Demuxer {
             return;
         }
         self.count_ends(&parts);
-        // I HLS räknas platser från en fil vi inte ser början av. Då börjar
-        // proven direkt efter huvudet.
+        // In HLS positions are counted from a file whose beginning we do not see. Then the samples start
+        // directly after the header.
         let first = parts.iter().flat_map(|p| &p.runs).map(|r| r.offset).min();
         let moved = match first {
             Some(first) if self.forward && first < self.position => self.position + 8 - first,
@@ -848,7 +849,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Slut på data.
+    /// End of data.
     fn ended(&mut self) {
         match self.mode {
             Mode::Free => {
@@ -859,7 +860,7 @@ impl Mp4Demuxer {
                 self.process();
             }
             Mode::Walk if self.tracks.is_empty() => {
-                self.error.get_or_insert("MP4: filens huvud saknas, filen är troligen inte hel".into());
+                self.error.get_or_insert("MP4: the file's header is missing, the file is probably incomplete".into());
             }
             Mode::Walk => {
                 let missing = |s: &Stream| s.next.is_some() || s.runs.iter().any(|r| r.next().is_some());
@@ -871,7 +872,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Det som var på väg kommer aldrig.
+    /// What was on its way never comes.
     fn forget_data(&mut self) {
         self.buffer.clear();
         self.start = 0;
@@ -891,7 +892,7 @@ impl Mp4Demuxer {
 impl Demuxer for Mp4Demuxer {
     fn push(&mut self, data: &[u8]) {
         if self.seeking.jump.is_some() {
-            return; // Det här är från fel ställe.
+            return; // This is from the wrong place.
         }
         self.buffer.extend_from_slice(data);
         self.process();
@@ -946,7 +947,7 @@ impl Demuxer for Mp4Demuxer {
         self.duration
     }
 
-    /// I bitar står det inte var allt ska ligga, men ofta hur lång hela är.
+    /// In fragments it is not stated where everything should be, but often how long the whole is.
     fn breaks_off(&self, last: u64) -> Option<(u64, Option<u64>)> {
         if self.fragmented {
             return self.stated.map(|whole| (last, Some(whole)));
@@ -964,8 +965,8 @@ impl Demuxer for Mp4Demuxer {
 
     fn shut_out(&self) -> Option<&str> {
         self.streams.iter().find(|s| s.closed >= CLOSED).map(|s| match s.medium {
-            Medium::Video => "bilden är krypterad och den nya nyckeln saknas",
-            _ => "ljudet är krypterat och den nya nyckeln saknas",
+            Medium::Video => "the picture is encrypted and the new key is missing",
+            _ => "the sound is encrypted and the new key is missing",
         })
     }
 

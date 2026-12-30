@@ -1,39 +1,39 @@
-//! Rörelsen, från bilden före eller efter rakt till bilden som avkodas.
+//! The motion, from the picture before or after straight to the picture being decoded.
 use super::slice::Vector;
 use crate::video::lanes::{Bytes, Lanes, Simple, Way, Wide, Work};
 
-/// En bild att hämta ur. Färgplanen har halva bredden och höjden.
+/// A picture to fetch from. The chroma planes have half the width and height.
 #[derive(Clone, Copy)]
 pub struct Source {
     pub planes: [*const u8; 3],
-    /// Ljusplanets bredd, som också är steget mellan raderna, och höjd.
+    /// The width of the luma plane, which is also the step between the rows, and its height.
     pub size: (usize, usize),
 }
 
-/// Var ett block ligger. Lodrätt i den valda bildens rader.
+/// Where a block is. Vertically in the rows of the chosen picture.
 #[derive(Clone, Copy)]
 pub struct Area {
-    /// None för hela bilden, annars undre halvbilden om sant.
+    /// None for the whole frame, otherwise the bottom field if true.
     pub field: Option<bool>,
-    /// Övre vänstra hörnet i ljusplanet.
+    /// The top left corner in the luma plane.
     pub at: (usize, usize),
-    /// Rader i ljusplanet, 16 eller 8.
+    /// Rows in the luma plane, 16 or 8.
     pub height: usize,
 }
 
-/// Var ett block läggs, i varje plan, och stegen mellan raderna i ljusplanet.
+/// Where a block is put, in each plane, and the steps between the rows in the luma plane.
 #[derive(Clone, Copy)]
 pub struct Target {
     pub planes: [*mut u8; 3],
     pub step: usize,
 }
 
-/// Ett block att hämta. Den som gör arbetet lovar det som står i `all`.
+/// A block to fetch. Whoever makes the work promises what is stated in `all`.
 pub struct Fetch<'a> {
     pub from: &'a Source,
     pub area: &'a Area,
     pub vector: Vector,
-    /// Medelvärdet med det som redan ligger där.
+    /// The average with what is already there.
     pub average: bool,
     pub to: &'a Target,
 }
@@ -41,20 +41,20 @@ pub struct Fetch<'a> {
 impl Work for Fetch<'_> {
     type Out = ();
     fn plain(self) {
-        // SAFETY: lovat av den som gör arbetet.
+        // SAFETY: guaranteed by whoever makes the work.
         unsafe { all::<Simple>(self) }
     }
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { all::<Wide<V, H>>(self) }
     }
 }
 
 /// # Safety
-/// Planen i `from` ska gå att läsa och ha de storlekar som `size` säger, och
-/// `to` ska gå att skriva: 16 punkter i `height` rader, och 8 i hälften så
-/// många i färgen. Det som skrivs får inte vara det som läses.
+/// The planes in `from` must be readable and have the sizes that `size` says, and `to` must be
+/// writable: 16 pixels in `height` rows, and 8 in half as many in chroma. What is written must
+/// not be what is read.
 #[inline(always)]
 unsafe fn all<W: Way>(Fetch { from, area: b, vector: v, average, to }: Fetch) {
     let (stride, rows) = from.size;
@@ -64,17 +64,16 @@ unsafe fn all<W: Way>(Fetch { from, area: b, vector: v, average, to }: Fetch) {
     };
     let (left, top) = (b.at.0 as i32 + (v[0] >> 1), b.at.1 as i32 + (v[1] >> 1));
     let half = [v[0] & 1 != 0, v[1] & 1 != 0];
-    // Färgen har halva upplösningen, och vektorn avrundas mot noll.
+    // Chroma has half the resolution, and the vector is rounded towards zero.
     let slow = [v[0] / 2, v[1] / 2];
     let (left_c, top_c) = ((b.at.0 / 2) as i32 + (slow[0] >> 1), (b.at.1 / 2) as i32 + (slow[1] >> 1));
     let half_c = [slow[0] & 1 != 0, slow[1] & 1 != 0];
     let fits = |at: i32, size: usize, half: bool, most: usize| at >= 0 && at as usize + size + usize::from(half) <= most;
-    // Ryms ljuset gör färgen det också: den rör sig hälften så långt eller
-    // mindre, i ett plan som är hälften så stort.
+    // If luma fits so does chroma: it moves half as far or less, in a plane that is half as large.
     if fits(left, 16, half[0], stride) && fits(top, b.height, half[1], rows) {
         debug_assert!(fits(left_c, 8, half_c[0], stride / 2) && fits(top_c, b.height / 2, half_c[1], rows / 2));
-        // SAFETY: hela blocken ligger i planen, enligt ovan, och resten är
-        // lovat av den som anropar.
+        // SAFETY: the whole blocks are in the planes, as shown above, and the rest is guaranteed by
+        // the caller.
         unsafe {
             let luma = from.planes[0].add(start + top as usize * step + left as usize);
             W::go(Luma(Block { from: luma, step, to: to.planes[0], to_step: to.step, height: b.height, half, average }));
@@ -90,7 +89,7 @@ unsafe fn all<W: Way>(Fetch { from, area: b, vector: v, average, to }: Fetch) {
         }
         return;
     }
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         for plane in 0..3 {
             let small = usize::from(plane > 0);
@@ -104,10 +103,10 @@ unsafe fn all<W: Way>(Fetch { from, area: b, vector: v, average, to }: Fetch) {
     }
 }
 
-/// Utanför bilden upprepas kanten. `size` är bredden, raderna och steget.
+/// Outside the picture the edge is repeated. `size` is the width, the rows and the step.
 ///
 /// # Safety
-/// Som i `all`, för ett av planen.
+/// As in `all`, for one of the planes.
 #[cold]
 #[inline(never)]
 unsafe fn outside<W: Way>(plane: *const u8, size: (usize, usize, usize), at: (i32, i32), block: Block, narrow: bool) {
@@ -115,17 +114,17 @@ unsafe fn outside<W: Way>(plane: *const u8, size: (usize, usize, usize), at: (i3
     for (y, line) in area.chunks_exact_mut(17).enumerate().take(block.height + 1) {
         let row = (at.1 + y as i32).clamp(0, size.1 as i32 - 1) as usize * size.2;
         for (x, dot) in line.iter_mut().enumerate() {
-            // SAFETY: raden och punkten är kapade till planet.
+            // SAFETY: the row and the pixel are clipped to the plane.
             *dot = unsafe { *plane.add(row + (at.0 + x as i32).clamp(0, size.0 as i32 - 1) as usize) };
         }
     }
     let block = Block { from: area.as_ptr(), ..block };
-    // SAFETY: 17 punkter finns i 17 rader, och resten är lovat.
+    // SAFETY: 17 pixels exist in 17 rows, and the rest is guaranteed.
     unsafe { if narrow { W::call(Narrow(block)) } else { W::call(Luma(block)) } }
 }
 
-/// Bildpunkter mitt emellan andra, åt sidan och neråt var för sig. En rad och
-/// en kolumn extra läses där `half` säger det.
+/// Pixels halfway between others, sideways and downwards separately. One extra row and one
+/// extra column are read where `half` says so.
 #[derive(Clone, Copy)]
 struct Block {
     from: *const u8,
@@ -134,16 +133,16 @@ struct Block {
     to_step: usize,
     height: usize,
     half: [bool; 2],
-    /// Medelvärdet med det som redan ligger där.
+    /// The average with what is already there.
     average: bool,
 }
 
-/// Sexton punkter.
+/// Sixteen pixels.
 struct Luma(Block);
-/// Åtta punkter.
+/// Eight pixels.
 struct Narrow(Block);
 
-/// Åtta punkter ur båda färgplanen.
+/// Eight pixels from both chroma planes.
 struct Chroma {
     from: [*const u8; 2],
     to: [*mut u8; 2],
@@ -155,16 +154,16 @@ struct Chroma {
 
 impl Block {
     /// # Safety
-    /// Alla rader ska gå att läsa och skriva, `width` punkter.
+    /// All rows must be readable and writable, `width` pixels.
     unsafe fn plain(self, width: usize) {
         let (right, down) = (usize::from(self.half[0]), if self.half[1] { self.step } else { 0 });
         for y in 0..self.height {
             for x in 0..width {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe {
                     let from = self.from.add(y * self.step + x);
                     let [a, b, c, d] = [0, right, down, right + down].map(|at| u16::from(*from.add(at)));
-                    // Med bara ett halvt steg finns varje punkt två gånger.
+                    // With only one half step each pixel is there twice.
                     let new = (a + b + c + d + 2) >> 2;
                     let to = self.to.add(y * self.to_step + x);
                     *to = if self.average { (u16::from(*to) + new + 1) >> 1 } else { new } as u8;
@@ -174,10 +173,10 @@ impl Block {
     }
 
     /// # Safety
-    /// Alla rader ska gå att läsa och skriva: 8 punkter om `HALF`, annars 16.
+    /// All rows must be readable and writable: 8 pixels if `HALF`, otherwise 16.
     #[inline(always)]
     unsafe fn wide<B: Bytes, const HALF: bool>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             match (self.half, self.average) {
                 ([false, false], false) => self.lines::<B, HALF, false, false, false>(),
@@ -193,12 +192,12 @@ impl Block {
     }
 
     /// # Safety
-    /// Som `wide`.
+    /// As `wide`.
     #[inline(always)]
     unsafe fn lines<B: Bytes, const HALF: bool, const RIGHT: bool, const DOWN: bool, const AVERAGE: bool>(self) {
-        // SAFETY i hela metoden: lovat av den som anropar.
+        // SAFETY in the whole method: guaranteed by the caller.
         let read = |at: *const u8| unsafe { B::read::<HALF>(at) };
-        // Medelvärdet åt sidan, och var det avrundades uppåt.
+        // The average sideways, and where it was rounded up.
         let across = |at: *const u8| {
             let (a, b) = (read(at), read(at.wrapping_add(1)));
             (a.mean(b), a.differ(b))
@@ -222,20 +221,20 @@ impl Block {
                     new
                 }
                 (true, true) => {
-                    // Medelvärden av två avrundar uppåt, och ger ett för mycket
-                    // när det första steget avrundade och det andra också.
+                    // Averages of two round up, and give one too much when the first step rounded and the second
+                    // did too.
                     let next = across(below);
                     let new = above.0.mean(next.0).minus(above.1.or(next.1).and(above.0.differ(next.0)).and(one));
                     above = next;
                     new
                 }
             };
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { (if AVERAGE { B::read::<HALF>(to).mean(new) } else { new }).write::<HALF>(to) };
             from = below;
             to = to.wrapping_add(self.to_step);
         };
-        // Fyra rader i taget: slut på en kort slinga är svårt att gissa.
+        // Four rows at a time: the end of a short loop is hard to predict.
         for _ in 0..self.height / 4 {
             line();
             line();
@@ -245,7 +244,7 @@ impl Block {
     }
 }
 
-// SAFETY för alla: den som gör ett arbete lovar att raderna finns, se `all`.
+// SAFETY for all: whoever makes a work promises that the rows exist, see `all`.
 impl Work for Luma {
     type Out = ();
     fn plain(self) {
@@ -295,7 +294,7 @@ mod prov {
     use super::*;
     use crate::video::lanes::Path;
 
-    /// Alla vektorer i en liten bild, också långt utanför, mot formeln.
+    /// All vectors in a small picture, also far outside, against the formula.
     #[test]
     fn alla_vektorer_ger_formelns_punkter() {
         let mut state = 0x1234_5678_9abc_def1u64;
@@ -303,11 +302,11 @@ mod prov {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            // Mest låga tal och ytterlägen, där avrundningen syns.
+            // Mostly low values and extremes, where the rounding shows.
             [state as u8, state as u8 & 3, 255 - (state as u8 & 3), 0][state as usize >> 20 & 3]
         };
         let (width, rows) = (48, 32);
-        // Precis så mycket minne som behövs.
+        // Exactly as much memory as is needed.
         let planes: [Box<[u8]>; 3] = [width * rows, width * rows / 4, width * rows / 4].map(|n| (0..n).map(|_| dot()).collect());
         let source = Source { planes: [0, 1, 2].map(|i| planes[i].as_ptr()), size: (width, rows) };
         let before: Vec<Vec<u8>> = [16 * 16, 64, 64].map(|n| (0..n).map(|_| dot()).collect()).into();

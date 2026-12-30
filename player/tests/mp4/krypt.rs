@@ -1,4 +1,4 @@
-//! ClearKey. ffmpegs egen upplåsning är facit för att filerna är rätt gjorda.
+//! ClearKey. ffmpeg's own decryption is the reference for the files being made right.
 use super::cenc::{BITS, KEY, KID, OTHER, PLAYREADY, WIDEVINE, bytes, convert, lock, pssh, rename, repair, within_head};
 use super::{film, play};
 use crate::common::{Temp, ffmpeg};
@@ -37,7 +37,7 @@ fn alla_fyra_lasen() {
         let name = format!("{} {fixed}", std::str::from_utf8(scheme).unwrap());
         let data = convert(&one, scheme, fixed);
         let file = Temp::with(&format!("krypt-{name}.mp4"), &data);
-        // I ljud med `cens` låser ffmpeg även slutet, som ska vara öppet (ISO 23001-7, 9.7).
+        // In sound with `cens` ffmpeg also encrypts the end, which should be clear (ISO 23001-7, 9.7).
         let map = if scheme == b"cens" { "0:v" } else { "0" };
         assert!(sums(&file.0, map, true) == sums(&plain.0, map, false), "{name}: ffmpeg");
         same(&name, &open(&data, &keys).1, &want);
@@ -60,13 +60,14 @@ fn vanliga_filer_och_fel_nyckel() {
         }
         let (demuxer, packets) = open(&data, &format!("{KEY}:{KID}"));
         let error = demuxer.error().unwrap();
-        assert!(packets.is_empty() && error.ends_with("nyckeln passar inte"), "{error}");
+        assert!(packets.is_empty() && error.ends_with("the key does not fit"), "{error}");
         assert!(demuxer.tracks().iter().all(|t| matches!(t.codec, Codec::Unknown(_))));
         assert!(!format!("{error}{:?}", Keys::parse(KEY)).contains(&KEY[..4]), "nyckeln syns");
     }
 }
 
-/// Skyddet syns utan att något går att låsa upp: systemen, och nycklarna spåren behöver.
+/// The protection is visible without anything being possible to decrypt: the systems, and the keys the
+/// tracks need.
 #[test]
 fn skydden_i_huvudet() {
     let plain = film("krypt-pssh.mp4", &format!("-t 1 -map 0 -map 1 -c:v libx264 -preset veryfast -c:a aac {BITS}"));
@@ -82,7 +83,7 @@ fn skydden_i_huvudet() {
     assert_eq!(of(System::Common).ids, [bytes(KID), bytes(OTHER)]);
 }
 
-/// Trasiga lås får ge vad som helst utom en krasch eller mycket minne.
+/// Broken encryption may give anything except a crash or much memory.
 #[test]
 fn trasiga_las() {
     let plain = film("krypt-trasig.mp4", &format!("-t 1 -map 0 -map 1 -c:v libx264 -preset veryfast -c:a aac {BITS}"));

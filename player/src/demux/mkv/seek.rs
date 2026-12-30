@@ -1,45 +1,45 @@
-//! Hopp i en fil. Vi räknar ut var det ska läsas, anroparen läser.
+//! Seeking in a file. We work out where to read, the caller reads.
 //!
-//! Finns ett register (Cues) används det, även om det ligger sist i filen.
-//! Annars halveras filen tills rätt kluster är hittat, och därifrån letas
-//! den sista nyckelbilden före tiden upp.
+//! If there is an index (Cues) it is used, even if it is at the end of the file. Otherwise the file
+//! is halved until the right cluster is found, and from there the last key frame before the time is
+//! searched for.
 use super::{CLUSTER, CUES, MkvDemuxer, SEEK_HEAD, clamp, ebml, header, to_ticks};
 
-/// Närmare än så här läser vi hellre rakt fram än hoppar.
+/// Closer than this we would rather read straight ahead than jump.
 const SPAN: u64 = 1 << 20;
 const FIRST_STEP_BACK: u64 = 4 << 20;
-/// Så många kluster kommer vi ihåg var de ligger.
+/// We remember the positions of this many clusters.
 const MAX_SEEN: usize = 1 << 16;
-/// Så långt före klustrets tid kan ett block ligga, i filens steg.
+/// A block can be this far before the time of the cluster, in the steps of the file.
 const MAX_BEFORE: i64 = 32768;
 pub(super) const TEXT: u64 = 17;
-/// Så långt före landningen får en text som syns där börja, i tid och i bytes.
+/// A text showing at the landing may start this far before it, in time and in bytes.
 const TEXT_BEFORE: i64 = 10 * 90_000;
 const MOST_TEXT: u64 = 16 << 20;
 
 #[derive(Default)]
 pub struct Seeking {
-    /// Hit ska anroparen gå.
+    /// The caller should go here.
     pub jump: Option<u64>,
     step: Step,
-    /// I 90 kHz, i samma räkning som blocken i huvudspåret.
+    /// In 90 kHz, counted the same way as the blocks in the main track.
     target: i64,
-    /// Filens längd, när anroparen vet den.
+    /// The length of the file, when the caller knows it.
     length: Option<u64>,
-    /// Tid och plats för klustren med nyckelbilder, från registret.
+    /// Time and position for the clusters with key frames, from the index.
     cues: Vec<(i64, u64)>,
-    /// Början, slut och klustrets plats för texterna, från registret.
+    /// Start, end and the position of the cluster for the texts, from the index.
     texts: Vec<(i64, i64, u64)>,
-    /// Före den här platsen lämnas bara texter som syns vid tiden ut.
+    /// Before this position only texts showing at the time are handed out.
     early: Option<(u64, i64)>,
     cues_at: Option<u64>,
-    /// Registret är redan hämtat, eller pekade fel.
+    /// The index has already been fetched, or pointed wrong.
     cues_done: bool,
-    /// Register över register. Fler än ett par finns inte i riktiga filer.
+    /// Indexes of indexes. There are no more than a couple in real files.
     heads: Vec<u64>,
     heads_read: usize,
     first_cluster: Option<u64>,
-    /// Plats och tid för klustren vi har läst.
+    /// Position and time for the clusters we have read.
     seen: Vec<(u64, i64)>,
     wrong: u32,
 }
@@ -48,19 +48,19 @@ pub struct Seeking {
 enum Step {
     #[default]
     Idle,
-    /// Början av filen är inte läst än.
+    /// The beginning of the file has not been read yet.
     Header,
     Index,
     Probe { low: u64, high: u64, at: u64 },
-    /// Letar nyckelbilden, från ett kluster och framåt.
+    /// Searching for the key frame, from a cluster and onward.
     Scan { from: u64, until: u64, best: Option<(u64, i64)>, back: u64 },
-    /// Ingen nyckelbild efter `before`: gå längre tillbaka.
+    /// No key frame after `before`: go further back.
     Back { before: u64, back: u64 },
     Land { gate: Option<i64> },
 }
 
 impl Seeking {
-    /// Pågår ett hopp? Då lämnas inga paket ut.
+    /// Is a seek in progress? Then no packets are handed out.
     pub fn active(&self) -> bool {
         !matches!(self.step, Step::Idle | Step::Header)
     }
@@ -69,12 +69,12 @@ impl Seeking {
         matches!(self.step, Step::Idle)
     }
 
-    /// Är blocket i klustret på `offset` något att lämna ut? `end` är när en text slutar.
+    /// Is the block in the cluster at `offset` something to hand out? `end` is when a text ends.
     pub fn wanted(&self, offset: u64, end: Option<i64>) -> bool {
         self.early.is_none_or(|(until, shown)| offset >= until || end.is_some_and(|end| end > shown))
     }
 
-    /// Kluster att börja i för att texterna som syns vid `time` ska komma med.
+    /// Cluster to start in for the texts showing at `time` to be included.
     fn text_before(&self, offset: u64, time: i64) -> Option<u64> {
         let from = self.texts.partition_point(|t| t.0 < time.saturating_sub(TEXT_BEFORE));
         let near = self.texts[from..].iter().take_while(|t| t.0 < time);
@@ -83,9 +83,8 @@ impl Seeking {
 }
 
 impl MkvDemuxer {
-    /// Fortsätter från den sista nyckelbilden vid eller före `time`, i 90 kHz.
-    /// `length` är filens längd i bytes, om den är känd. Paketen före den
-    /// önskade tiden ska avkodas men inte visas.
+    /// Continues from the last key frame at or before `time`, in 90 kHz. `length` is the length of the
+    /// file in bytes, if it is known. The packets before the wanted time are to be decoded but not shown.
     pub fn seek(&mut self, time: u64, length: Option<u64>) {
         self.out.clear();
         self.streams.iter_mut().filter_map(|s| s.order.as_mut()).for_each(|o| o.reset());
@@ -99,12 +98,12 @@ impl MkvDemuxer {
         self.plan();
     }
 
-    /// Platsen nästa `push` ska börja på, om det inte är direkt efter förra.
+    /// The position the next `push` must start at, if it is not directly after the previous one.
     pub fn jump(&mut self) -> Option<u64> {
         self.seeking.jump.take()
     }
 
-    /// Spåret som hoppen rättar sig efter: helst bilden.
+    /// The track that seeking goes by: preferably the picture.
     fn main(&self) -> Option<usize> {
         let pick = |kind: u64, default: bool| {
             self.streams.iter().position(|s| s.readable && s.kind == kind && (s.default || !default))
@@ -112,7 +111,7 @@ impl MkvDemuxer {
         pick(1, true).or_else(|| pick(1, false)).or_else(|| pick(2, true)).or_else(|| pick(2, false))
     }
 
-    /// Tiden så som den står i filen, med plats för ljudet som ska avkodas före.
+    /// The time as it is in the file, with room for the audio that must be decoded before.
     fn raw_target(&self) -> i64 {
         let roll = self.tracks.iter().map(|t| t.seek_pre_roll).max().unwrap_or(0);
         let delay = self.main().map_or(0, |m| self.streams[m].delay);
@@ -220,7 +219,7 @@ impl MkvDemuxer {
         let ticks = to_ticks(clamp(i128::from(time) * i128::from(self.scale)));
         let seen = &mut self.seeking.seen;
         let at = seen.partition_point(|c| c.0 < offset);
-        // Tider som går baklänges skulle göra listan oanvändbar.
+        // Times that go backward would make the list useless.
         let fits = (at == 0 || seen[at - 1].1 <= ticks) && seen.get(at).is_none_or(|c| c.0 != offset && c.1 >= ticks);
         if fits {
             seen.insert(at, (offset, ticks));
@@ -251,7 +250,7 @@ impl MkvDemuxer {
         }
     }
 
-    /// Ett block under letandet. `time` är tiden i filen, i 90 kHz.
+    /// A block during the search. `time` is the time in the file, in 90 kHz.
     pub(super) fn block_seen(&mut self, stream: usize, time: i64, keyframe: bool) {
         let target = self.raw_target();
         let main = self.main();
@@ -260,7 +259,7 @@ impl MkvDemuxer {
             return;
         }
         if time > target {
-            // Nyckelbilder längre fram visas ännu senare.
+            // Key frames further on are shown even later.
             let (from, best, back) = (*from, *best, *back);
             self.scanned(from, best, back);
         } else if keyframe && let Some(cluster) = &self.cluster {
@@ -268,11 +267,11 @@ impl MkvDemuxer {
         }
     }
 
-    /// Låg det något annat än väntat dit vi hoppade?
+    /// Was there something other than expected where we jumped?
     pub(super) fn wrong_landing(&mut self, id: Option<u32>) -> bool {
         match self.seeking.step {
             Step::Index if !matches!(id, Some(CUES | SEEK_HEAD)) => {}
-            // Texternas platser stämde inte. Bildens kan göra det ändå.
+            // The positions of the texts were not right. Those of the picture may still be.
             Step::Land { .. } if id != Some(CLUSTER) && self.seeking.early.is_some() => self.seeking.texts.clear(),
             Step::Land { .. } if id != Some(CLUSTER) => {
                 self.seeking.cues.clear();
@@ -283,7 +282,7 @@ impl MkvDemuxer {
         self.losses += 1;
         self.seeking.wrong += 1;
         if self.seeking.wrong > 3 {
-            // Filen ändras under oss: spela från nästa kluster som finns.
+            // The file is changing under us: play from the next cluster there is.
             self.seeking.step = Step::Idle;
             self.start_search();
             self.lose_all();
@@ -293,7 +292,7 @@ impl MkvDemuxer {
         true
     }
 
-    /// Slut på data. Under ett hopp är det också ett svar.
+    /// End of data. During a seek that is also an answer.
     pub(super) fn end_reached(&mut self) {
         match self.seeking.step {
             Step::Idle | Step::Header => {}

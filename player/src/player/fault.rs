@@ -1,28 +1,28 @@
-//! Vems felet är när bilden står still: tittarens uppkoppling, servern eller
-//! själva strömmen. Går det inte att veta säger vi det, i stället för att gissa.
+//! Whose fault it is when the picture stands still: the viewer's connection, the server or the stream
+//! itself. If it is not possible to know we say so, instead of guessing.
 use super::{EARLY, Player, SECOND, State};
 use crate::net::error::{Cause, Error, Kind};
 use std::time::Instant;
 
-/// Talen är desamma i C och ändras aldrig.
+/// The numbers are the same in C and never change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Fault {
-    /// Inget nät, eller så går namnet på servern inte att slå upp.
+    /// No network, or the name of the server cannot be looked up.
     Connection = 1,
-    /// Servern svarar med ett fel, stänger, eller tar inte emot.
+    /// The server answers with an error, closes, or does not accept.
     Server = 2,
-    /// Data kommer i tid men går inte att spela, eller så sänds kanalen inte.
+    /// Data arrives in time but cannot be played, or the channel is not being broadcast.
     Stream = 3,
-    /// För långsamt eller tyst. Det kan vara vem som helst av de två första.
+    /// Too slow or silent. It can be either of the first two.
     Slow = 4,
-    /// Kontot: upptaget, fel eller nekat.
+    /// The account: busy, wrong or denied.
     Account = 5,
 }
 
-/// Så länge ska bilder ha saknats, fast det som skulle ha blivit dem har kommit.
+/// How long pictures must have been missing, although what should have become them has arrived.
 const FROZEN: f64 = 1.0;
-/// Så många sekunder av strömmen ska ha kommit utan att något gick att spela.
+/// How many seconds of the stream must have arrived without anything being playable.
 const USELESS: f64 = 1.0;
 
 impl From<Cause> for Fault {
@@ -30,9 +30,9 @@ impl From<Cause> for Fault {
         match cause {
             Cause::Unreachable => Self::Connection,
             Cause::Full | Cause::Login | Cause::Blocked => Self::Account,
-            Cause::Missing | Cause::Format | Cause::Key | Cause::Denied | Cause::File => Self::Stream,
+            Cause::Missing | Cause::Format | Cause::Key | Cause::Denied | Cause::File | Cause::Cut => Self::Stream,
             Cause::Down | Cause::Insecure => Self::Server,
-            // De tre är bara för det som sparas.
+            // These three are only for what is saved.
             Cause::Silent | Cause::Container | Cause::DiskFull | Cause::Disk | Cause::Other => Self::Slow,
         }
     }
@@ -40,7 +40,7 @@ impl From<Cause> for Fault {
 
 impl From<&Error> for Fault {
     fn from(error: &Error) -> Self {
-        // En kanal som nyss spelades finns, så det är servern som stängde.
+        // A channel that was just playing exists, so it is the server that closed.
         if error.kind == Kind::Closed { Self::Server } else { error.cause().into() }
     }
 }
@@ -54,7 +54,7 @@ impl State {
             return self.cause.map(Fault::from);
         }
         let clock = self.time(now);
-        // Bilden står still medan tiden går och det som behövs har avkodats.
+        // The picture stands still while time passes and what is needed has been decoded.
         let frozen = |time: f64| self.shown.is_some_and(|shown| time - shown as f64 > FROZEN * SECOND as f64);
         let none = clock.is_some_and(|time| self.pictures.front().is_none_or(|p| p.0 as f64 > time + EARLY));
         if none && !self.clock.is_stopped() && clock.is_some_and(frozen) && self.taken.is_some_and(|t| frozen(t as f64)) {
@@ -77,8 +77,8 @@ impl State {
 }
 
 impl Player {
-    /// Vems felet är att bilden står still just nu. Inget så länge den rör sig,
-    /// också när förbindelsen är borta men förrådet räcker.
+    /// Whose fault it is that the picture stands still right now. None as long as it moves, also when the
+    /// connection is gone but the buffer lasts.
     pub fn fault(&self) -> Option<Fault> {
         self.shared.lock().fault(Instant::now())
     }

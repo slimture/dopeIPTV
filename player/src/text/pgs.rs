@@ -1,19 +1,19 @@
-//! PGS, bildtexterna på Blu-ray. Standarden är inte öppen. Upplägget är de
-//! allmänt kända fälten i formatet, så som de ligger i Matroska (`S_HDMV/PGS`):
-//! delar med typ och längd, och en bild packad i längder av samma färg.
+//! PGS, the picture subtitles on Blu-ray. The standard is not open. The layout is the
+//! publicly known fields of the format, as they are stored in Matroska (`S_HDMV/PGS`):
+//! segments with type and length, and a picture packed in runs of the same color.
 use super::color::rgb;
 use super::{Bitmap, Content, Cue, Event, Part, Rgba};
 use std::collections::BTreeMap;
 
 const MAX_PIXELS: usize = 16 << 20;
-/// Alla packade bilder tillsammans.
+/// All packed pictures together.
 const MAX_DATA: usize = 16 << 20;
 
 struct Object {
     width: usize,
     height: usize,
     data: Vec<u8>,
-    /// Så mycket ska det bli.
+    /// How much it will be.
     length: usize,
 }
 
@@ -22,7 +22,7 @@ struct Placed {
     x: i32,
     y: i32,
     forced: bool,
-    /// Bara den här delen: x, y, bredd och höjd.
+    /// Only this part: x, y, width and height.
     crop: Option<[usize; 4]>,
 }
 
@@ -33,11 +33,11 @@ pub struct Pgs {
     placed: Vec<Placed>,
     palettes: BTreeMap<u8, Vec<Rgba>>,
     objects: BTreeMap<u16, Object>,
-    /// Objektet som fylls på just nu.
+    /// The object being filled right now.
     open: Option<u16>,
-    /// En sida har börjat och ska visas när den är hel.
+    /// A page has begun and is to be shown when it is complete.
     pending: Option<(i64, Option<i64>)>,
-    /// Bara det som är märkt som tvingat ska visas.
+    /// Only what is marked as forced is shown.
     pub only_forced: bool,
 }
 
@@ -64,7 +64,7 @@ impl Pgs {
                 _ => {}
             }
         }
-        // Slutmärket kan saknas, men då ska det vara en hel bild.
+        // The end mark can be missing, but then it must be a whole picture.
         if self.pending.is_some() && data.is_empty() && self.whole() {
             events.extend(self.show());
         }
@@ -94,7 +94,7 @@ impl Pgs {
             self.objects.insert(id, object);
             self.open = Some(id);
         }
-        // En fortsättning utan början går inte att använda.
+        // A continuation without the beginning cannot be used.
         if self.open != Some(id) {
             return None;
         }
@@ -114,7 +114,7 @@ impl Pgs {
         let head = d.get(..11)?;
         let word = |at: usize| u16::from_be_bytes([d[at], d[at + 1]]);
         self.size = (word(0).into(), word(2).into());
-        // Här börjar allt om från början.
+        // Here everything starts over from the beginning.
         if head[7] & 0x80 != 0 {
             self.objects.clear();
             self.palettes.clear();
@@ -154,7 +154,7 @@ impl Pgs {
         let mut parts = Vec::new();
         let mut room = MAX_PIXELS;
         for placed in self.placed.iter().filter(|p| p.forced || !self.only_forced) {
-            // Hellre inget än en halv eller felfärgad bild.
+            // Better nothing than half a picture or one with the wrong colors.
             let (Some(object), Some(palette)) = (self.objects.get(&placed.object), palette) else { continue };
             let size = object.width * object.height;
             if size == 0 || size > room || object.data.len() < object.length {
@@ -189,7 +189,7 @@ impl Pgs {
     }
 }
 
-/// En byte är en punkt. Efter en nolla kommer en längd, och ibland en färg.
+/// One byte is one pixel. After a zero comes a length, and sometimes a color.
 fn unpack(object: &Object) -> Vec<u8> {
     let mut pixels = vec![0; object.width * object.height];
     let mut data = object.data.iter().copied();

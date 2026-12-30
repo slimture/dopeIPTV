@@ -1,4 +1,4 @@
-//! Bitfördelningen (6.2): avkodaren räknar fram samma svar som kodaren.
+//! The bit allocation (6.2): the decoder computes the same answer as the encoder.
 use super::tables::{BAND_START, BAP, HEARING, HEBAP, LOG_ADD};
 
 #[derive(Clone, Copy, Default)]
@@ -23,7 +23,7 @@ impl Params {
     }
 }
 
-/// Kodarens ändring av tröskeln: band, längd och hur mycket.
+/// The encoder's change of the threshold: band, length and how much.
 #[derive(Clone, Copy, Default)]
 pub struct Delta {
     pub segments: [(usize, usize, i32); 8],
@@ -34,16 +34,16 @@ pub struct Request<'a> {
     pub exponents: &'a [u8; 256],
     pub start: usize,
     pub end: usize,
-    /// Takten: 0 är 48 kHz, 1 är 44,1 och 2 är 32.
+    /// The rate: 0 is 48 kHz, 1 is 44.1 and 2 is 32.
     pub rate: usize,
     pub params: Params,
     pub fast_gain: i32,
-    /// Bara för kopplingskanalen, som börjar mitt i spektrumet.
+    /// Only for the coupling channel, which starts in the middle of the spectrum.
     pub leak: Option<(i32, i32)>,
     pub delta: &'a Delta,
 }
 
-/// Hur starkt varje värde är, och hur mycket brus varje band tål.
+/// How strong each value is, and how much noise each band tolerates.
 pub struct Levels {
     start: usize,
     end: usize,
@@ -53,7 +53,7 @@ pub struct Levels {
 }
 
 impl Levels {
-    /// Vart och ett av banden med sina värden, och nivån som bruset får ha i det.
+    /// Each of the bands with its values, and the level that the noise may have in it.
     pub fn bands(&self, snr_offset: i32) -> impl Iterator<Item = (std::ops::Range<usize>, i32)> {
         (band_of(self.start)..band_of(self.end - 1) + 1).map(move |band| {
             let level = ((self.mask[band] - snr_offset - self.floor).max(0) & 0x1fe0) + self.floor;
@@ -71,7 +71,7 @@ impl Levels {
     }
 }
 
-/// Platsen i tabellen över hur noga ett värde ska sparas.
+/// The position in the table of how precisely a value is to be stored.
 pub fn place(psd: i32, level: i32) -> usize {
     ((psd - level) >> 5).clamp(0, 63) as usize
 }
@@ -113,7 +113,7 @@ pub fn levels(r: &Request) -> Levels {
     let (mut fast, mut slow) = r.leak.unwrap_or((0, 0));
     let mut begin = first;
     if first == 0 {
-        // Sista bandet i baskanalen har inget efter sig att jämföra med.
+        // The last band in the bass channel has nothing after it to compare with.
         let has_next = |band: usize| last != 7 || band != 6;
         let mut low = 0;
         for band in 0..2 {

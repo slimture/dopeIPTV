@@ -1,5 +1,5 @@
-//! Från paket till bilder: håller reda på parametrar, bygger en bild i
-//! taget och säger hur mycket den går att lita på.
+//! From packets to pictures: keeps track of parameters, builds one picture at
+//! a time and says how far it can be trusted.
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -15,45 +15,45 @@ use crate::demux::Packet;
 use crate::video::Raw;
 use crate::video::dolby::Follower;
 
-/// Större parametrar än så här sparas inte.
+/// Parameters larger than this are not kept.
 const MAX_PARAMETERS: usize = 16 << 10;
-/// Så mycket får en bild ta i byte och i skivsegment.
+/// A picture may take this much in bytes and in slice segments.
 const MAX_PICTURE: usize = 2 * MAX_NAL;
 const MAX_SLICES: usize = 2048;
 
 struct PpsSlot {
     raw: Vec<u8>,
     sps_id: u8,
-    /// Tolkningen, och sekvensen den gjordes mot. `None` om den inte gick.
+    /// The parsed form, and the sequence it was parsed against. `None` if it failed.
     parsed: Option<(Arc<Sps>, Option<Arc<Pps>>)>,
 }
 
-/// Bilden som håller på att samlas ihop.
+/// The picture being collected.
 struct Building {
     picture: Picture,
-    /// Paketet där första segmentet låg.
+    /// The packet where the first segment was.
     packet: u64,
-    /// Något av bilden har gått förlorat.
+    /// Some of the picture has been lost.
     damaged: bool,
-    /// Adressen för det senaste segmentet, i den ordning träden avkodas.
+    /// The address of the latest segment, in the order the CTUs are decoded.
     address: u32,
-    /// Skivan som beroende segment fortsätter på: plats i `picture.slices`.
+    /// The slice that dependent segments continue: position in `picture.slices`.
     independent: Option<usize>,
-    /// Bilden börjar en ny sekvens.
+    /// The picture begins a new sequence.
     sequence_start: bool,
 }
 
-/// En startpunkt: bilder från den och framåt i visningsordning får
-/// nivån `level`, oavsett vad äldre bilder är värda.
+/// A starting point: pictures from it onwards in display order get
+/// the level `level`, regardless of what older pictures are worth.
 #[derive(Clone, Copy)]
 struct Start {
-    /// Märket som bilderna efter startpunkten bär (`RefPic::cover`).
+    /// The mark that the pictures after the starting point carry (`RefPic::cover`).
     cover: u32,
-    /// Bildordning för startpunkten.
+    /// Picture order count of the starting point.
     threshold: i32,
     level: Trust,
-    /// Strömmen har lovat att bilderna blir rätt (recovery point), vad
-    /// de än pekar på från före startpunkten.
+    /// The stream has promised that the pictures become right (recovery point), whatever
+    /// they point to from before the starting point.
     promised: bool,
 }
 
@@ -62,62 +62,62 @@ pub struct Frontend {
     vps: Vec<Option<Arc<Vps>>>,
     sps: Vec<Option<Arc<Sps>>>,
     pps: Vec<Option<PpsSlot>>,
-    /// Sekvensen som bilderna hör till just nu.
+    /// The sequence that the pictures belong to right now.
     active: Option<Arc<Sps>>,
-    /// Alla PPS till sekvensen med det numret, så länge inget har ändrats.
+    /// All PPSs for the sequence with that number, as long as nothing has changed.
     known: Option<(u8, Arc<[Raw]>)>,
     new_sequence: bool,
-    /// SEI som hör till nästa bild.
+    /// SEI that belongs to the next picture.
     sei: Sei,
-    /// Det som beskriver HDR gäller tills nästa sekvens börjar.
+    /// What describes HDR applies until the next sequence begins.
     mastering_display: Option<MasteringDisplay>,
     content_light: Option<ContentLight>,
     preferred_transfer: Option<u8>,
     dolby: Follower,
-    /// Var den påbörjade åtkomstenheten började: tid och paket.
+    /// Where the started access unit began: time and packet.
     unit: Option<(Option<u64>, u64)>,
-    /// Ett skivsegment har kommit sedan dess, helt eller tappat.
+    /// A slice segment has come since then, whole or dropped.
     coded: bool,
-    /// Paketet som `push_nal` håller på med: tid och löpnummer.
+    /// The packet that `push_nal` is working on: time and sequence number.
     sample: (Option<u64>, u64),
-    /// Paketet vars tid redan har gått till en bild.
+    /// The packet whose time has already gone to a picture.
     timed: Option<u64>,
     building: Option<Building>,
-    /// Ett skivsegment har tappats sedan åtkomstenheten började.
+    /// A slice segment has been dropped since the access unit began.
     spoiled: bool,
-    /// Paketet som tolkas nu har en lucka.
+    /// The packet being parsed now has a gap.
     tearing: bool,
-    /// Någon bild har legat i mer än ett paket.
+    /// Some picture has been spread over more than one packet.
     spread: bool,
     dpb: Dpb,
     events: VecDeque<Event>,
-    /// `finish` är anropad, men slutet är inte utlämnat än.
+    /// `finish` has been called, but the end is not handed out yet.
     finishing: bool,
-    /// Ingen startpunkt har setts än: bilderna hoppas över.
+    /// No starting point has been seen yet: the pictures are skipped.
     waiting: bool,
     waited: u32,
-    /// Nivån för bilder som inte hör till någon startpunkt.
+    /// The level for pictures that do not belong to any starting point.
     level: Trust,
     start: Option<Start>,
     covers: u32,
-    /// RASL-bilderna hör till en IRAP-bild som började en sekvens, och
-    /// går inte att avkoda (8.1.3).
+    /// The RASL pictures belong to an IRAP picture that began a sequence, and
+    /// cannot be decoded (8.1.3).
     skip_rasl: bool,
-    /// Sekvensen är slut (end of sequence): nästa bild börjar en ny.
+    /// The sequence is over (end of sequence): the next picture begins a new one.
     ended: bool,
-    /// Byte per längd i `push_sample`.
+    /// Bytes per length in `push_sample`.
     length_size: usize,
-    /// Så många bilder väntar vi på en startpunkt innan vi avkodar ändå.
+    /// We wait this many pictures for a starting point before decoding anyway.
     pub patience: u32,
-    /// Bilder som hoppats över: i väntan på en startpunkt, och RASL-bilder
-    /// efter en start.
+    /// Pictures skipped: while waiting for a starting point, and RASL pictures
+    /// after a start.
     pub skipped: u64,
-    /// Hål i strömmen som paketen har anmält, och byten av sekvens mitt
-    /// i en följd av bilder.
+    /// Gaps in the stream that the packets have reported, and changes of sequence in the
+    /// middle of a run of pictures.
     pub losses: u64,
-    /// NAL-enheter som inte gick att använda.
+    /// NAL units that could not be used.
     pub dropped: u64,
-    /// Parametrar för något vi inte stöder (3D, skärminnehåll).
+    /// Parameters for something we do not support (3D, screen content).
     pub unsupported: u64,
 }
 
@@ -169,23 +169,23 @@ impl Frontend {
         }
     }
 
-    /// Ett paket ur en byteström (bilaga B), till exempel från en
-    /// transportström. Hämta sedan allt med `next`: paketet tolkas efter
-    /// hand som bilderna hämtas, så att inget hinner samlas på hög.
+    /// A packet from a byte stream (Annex B), for example from a
+    /// transport stream. Then fetch everything with `next`: the packet is parsed
+    /// as the pictures are fetched, so that nothing piles up.
     pub fn push(&mut self, packet: &Packet) {
         self.settle();
         if packet.discontinuity {
             let whole = self.splitter.cut();
             self.settle();
-            // Bilden är hel bara om paketen brukar hålla en hel bild var.
+            // The picture is whole only if the packets usually hold one whole picture each.
             if let Some(building) = &mut self.building {
                 building.damaged |= !whole || self.spread;
             }
             self.hole();
         }
         if packet.torn && !self.spread {
-            // Bilden före är hel. Den här får det som finns av den, och
-            // bilderna efter den har något att bygga på.
+            // The picture before is whole. This one gets what there is of it, and
+            // the pictures after it have something to build on.
             let whole = self.splitter.cut();
             self.settle();
             if let Some(building) = &mut self.building {
@@ -206,20 +206,20 @@ impl Frontend {
         self.splitter.push(&packet.data, packet.pts);
     }
 
-    /// En NAL-enhet utan startkod, för format som lagrar dem en och en.
-    /// `pts` är tiden för paketet som enheten låg i.
+    /// A NAL unit without start code, for formats that store them one by one.
+    /// `pts` is the time of the packet that the unit was in.
     pub fn push_nal(&mut self, nal: &[u8], pts: Option<u64>) {
         self.settle();
         if pts != self.sample.0 {
             self.sample = (pts, self.sample.1 + 1);
         }
-        // Löpnummer bakifrån, skilda från byteströmmens.
+        // Sequence numbers from the end, separate from those of the byte stream.
         self.nal(nal, pts, u64::MAX - self.sample.1);
     }
 
-    /// Spårets inställningar ur Matroska eller MP4 (hvcC, ISO/IEC
-    /// 14496-15): parametrarna, och hur många byte varje längd tar i
-    /// `push_sample`. Falskt om de inte gick att läsa.
+    /// The track's settings from Matroska or MP4 (hvcC, ISO/IEC
+    /// 14496-15): the parameters, and how many bytes each length takes in
+    /// `push_sample`. False if they could not be read.
     pub fn configure(&mut self, private: &[u8]) -> bool {
         if private.starts_with(&[0, 0, 1]) || private.starts_with(&[0, 0, 0, 1]) {
             self.settle();
@@ -247,14 +247,14 @@ impl Frontend {
         true
     }
 
-    /// Parametrarna i spårets inställningar hör inte till någon bild, men
-    /// det som stod om HDR gäller den första.
+    /// The parameters in the track's settings do not belong to any picture, but
+    /// what was said about HDR applies to the first one.
     fn loose_parameters(&mut self) {
         (self.unit, self.coded, self.spoiled) = (None, false, false);
     }
 
-    /// En hel åtkomstenhet där varje NAL-enhet har sin längd före sig,
-    /// som i Matroska och MP4.
+    /// A whole access unit where each NAL unit is preceded by its length,
+    /// as in Matroska and MP4.
     pub fn push_sample(&mut self, data: &[u8], pts: Option<u64>) {
         let mut rest = data;
         while !rest.is_empty() {
@@ -262,7 +262,7 @@ impl Frontend {
                 tail.split_at_checked(length.iter().fold(0usize, |value, &byte| value << 8 | usize::from(byte)))
             });
             let Some((nal, tail)) = unit else {
-                // Längden räcker längre än paketet: resten är förlorat.
+                // The length reaches further than the packet: the rest is lost.
                 self.settle();
                 self.dropped += 1;
                 self.spoil();
@@ -274,8 +274,8 @@ impl Frontend {
         self.end_of_access_unit();
     }
 
-    /// Åtkomstenheten är slut: bilden behöver inte vänta på nästa enhet.
-    /// I en byteström är det sista som kom in då en hel enhet.
+    /// The access unit is over: the picture does not need to wait for the next unit.
+    /// In a byte stream the last thing that came in is then a whole unit.
     pub fn end_of_access_unit(&mut self) {
         self.splitter.finish();
         self.settle();
@@ -284,8 +284,8 @@ impl Frontend {
         self.sample = (None, self.sample.1 + 1);
     }
 
-    /// Något saknas före nästa NAL-enhet. `push` gör det här själv för
-    /// paket med `discontinuity`.
+    /// Something is missing before the next NAL unit. `push` does this itself for
+    /// packets with `discontinuity`.
     pub fn discontinuity(&mut self) {
         self.settle();
         if let Some(building) = &mut self.building {
@@ -300,7 +300,7 @@ impl Frontend {
         self.lose();
     }
 
-    /// Tiden och SEI som har samlats hörde till en bild som inte kom.
+    /// The time and SEI that have been collected belonged to a picture that did not come.
     fn forget_unit(&mut self) {
         self.sei = Sei::default();
         if let Some((_, packet)) = self.unit.take() {
@@ -309,27 +309,27 @@ impl Frontend {
         (self.coded, self.spoiled) = (false, false);
     }
 
-    /// Strömmen är slut: allt som väntar ska ut, och alla ytor släpps.
-    /// Hämta det sista med `next`.
+    /// The stream is over: everything waiting must go out, and all surfaces are released.
+    /// Fetch the last of it with `next`.
     pub fn finish(&mut self) {
         self.splitter.finish();
         self.finishing = true;
     }
 
-    /// Inget mer kommer: visa det som väntar och börja om från början.
+    /// Nothing more is coming: show what is waiting and start over from the beginning.
     fn end_of_stream(&mut self) {
         self.finish_picture();
         self.restart();
         self.forget_unit();
     }
 
-    /// Tömmer bildminnet och väntar på en ny startpunkt.
+    /// Empties the decoded picture buffer and waits for a new starting point.
     fn restart(&mut self) {
         self.dpb.reset(&mut self.events);
         (self.waiting, self.waited, self.ended) = (true, 0, false);
     }
 
-    /// Nästa händelse. `None` när allt som är inmatat är utlämnat.
+    /// The next event. `None` when everything fed in has been handed out.
     pub fn next(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.events.pop_front() {
@@ -344,12 +344,12 @@ impl Frontend {
         }
     }
 
-    /// Gånger bildminnet var fullt av referenser, fler än strömmen får ha.
+    /// Times the decoded picture buffer was full of references, more than the stream may have.
     pub fn overflows(&self) -> u64 {
         self.dpb.overflows
     }
 
-    /// Gör färdigt det som redan är inmatat, om `next` inte har hunnit.
+    /// Finishes what has already been fed in, if `next` has not got to it.
     fn settle(&mut self) {
         while self.step() {}
         if std::mem::take(&mut self.finishing) {
@@ -357,8 +357,8 @@ impl Frontend {
         }
     }
 
-    /// Tar hand om nästa NAL-enhet i byteströmmen. Falskt om ingen hel
-    /// enhet finns där.
+    /// Handles the next NAL unit in the byte stream. False if there is no whole
+    /// unit there.
     fn step(&mut self) -> bool {
         let mut splitter = std::mem::take(&mut self.splitter);
         let unit = splitter.next();
@@ -373,12 +373,12 @@ impl Frontend {
 
     fn nal(&mut self, nal: &[u8], pts: Option<u64>, packet: u64) {
         let &[head, second, ..] = nal else { return };
-        // forbidden_zero_bit, eller ett tidslager som inte finns.
+        // forbidden_zero_bit, or a temporal layer that does not exist.
         if head & 0x80 != 0 || second & 7 == 0 || nal.len() > MAX_NAL {
             self.dropped += 1;
             return self.spoil();
         }
-        // Andra lager än det första (fler vyer, skalbarhet) avkodas inte.
+        // Layers other than the first (more views, scalability) are not decoded.
         if head & 1 != 0 || second >> 3 != 0 {
             return;
         }
@@ -387,9 +387,9 @@ impl Frontend {
                 self.slice(nal, pts, packet);
                 self.coded = true;
             }
-            // En avgränsare börjar alltid en ny åtkomstenhet. De andra gör
-            // det när de följer på bildens sista skivsegment (7.4.2.4.4),
-            // men de får också stå mitt i en bild: nästa segment avgör.
+            // A delimiter always begins a new access unit. The others do
+            // so when they follow the last slice segment of the picture (7.4.2.4.4),
+            // but they may also be in the middle of a picture: the next segment decides.
             kind @ (32..=35 | 39 | 41..=44 | 48..=55) => {
                 if kind == 35 {
                     self.finish_picture();
@@ -406,13 +406,13 @@ impl Frontend {
                     _ => {}
                 }
             }
-            // Slut på sekvensen eller strömmen: nästa bild börjar en ny.
+            // End of the sequence or the stream: the next picture begins a new one.
             36 | 37 => {
                 self.finish_picture();
                 self.forget_unit();
                 self.ended = true;
             }
-            // SEI efter bilden: summan som den avkodade bilden ska ha.
+            // SEI after the picture: the checksum that the decoded picture must have.
             40 => {
                 let mut sei = Sei::default();
                 Sei::parse(nal, &mut sei);
@@ -420,7 +420,7 @@ impl Frontend {
                     building.picture.hash = Some(hash);
                 }
             }
-            // Dolby Visions uppgifter om bilden, som ligger efter den.
+            // Dolby Vision's information about the picture, which comes after it.
             62 => {
                 if let Some(Building { picture, .. }) = &mut self.building {
                     let (sps, colour) = (&picture.sps, &mut picture.colour);
@@ -429,7 +429,7 @@ impl Frontend {
                     colour.dolby = self.dolby.next(nal, ten);
                 }
             }
-            // Reserverade typer ska hoppas över (7.4.2.2).
+            // Reserved types must be skipped (7.4.2.2).
             _ => {}
         }
     }
@@ -450,7 +450,7 @@ impl Frontend {
         match Sps::parse(nal) {
             Ok(sps) if nal.len() <= MAX_PARAMETERS => {
                 let slot = &mut self.sps[usize::from(sps.id)];
-                // Samma innehåll igen ändrar ingenting.
+                // The same content again changes nothing.
                 if slot.as_deref() != Some(&sps) {
                     *slot = Some(Arc::new(sps));
                 }
@@ -473,8 +473,8 @@ impl Frontend {
         }
     }
 
-    /// Parametrarna ett skivsegment pekar på. En PPS går inte att tolka
-    /// förrän dess sekvens är känd.
+    /// The parameters a slice segment points to. A PPS cannot be parsed
+    /// until its sequence is known.
     fn parameters(&mut self, nal: &[u8]) -> Option<(Arc<Sps>, Arc<Pps>)> {
         let slot = self.pps[usize::from(SliceHeader::pps_id(nal).ok()?)].as_mut()?;
         let sps = self.sps[usize::from(slot.sps_id)].clone()?;
@@ -489,8 +489,8 @@ impl Frontend {
         Some((sps, pps))
     }
 
-    /// Ett skivsegment gick förlorat: bilden det hörde till är inte hel,
-    /// och segment som fortsätter på det går inte att tolka.
+    /// A slice segment was lost: the picture it belonged to is not whole,
+    /// and segments that continue it cannot be parsed.
     fn spoil(&mut self) {
         (self.coded, self.spoiled) = (true, true);
         if let Some(building) = &mut self.building {
@@ -498,7 +498,7 @@ impl Frontend {
         }
     }
 
-    /// Alla PPS som pekar på sekvensen, så som de låg i strömmen.
+    /// All PPSs that point to the sequence, as they were in the stream.
     fn known(&mut self, sps: u8) -> Arc<[Raw]> {
         if let Some((id, known)) = &self.known
             && *id == sps
@@ -515,15 +515,15 @@ impl Frontend {
             self.dropped += 1;
             return self.spoil();
         };
-        // Ett beroende segment hör till skivan före det i samma bild.
+        // A dependent segment belongs to the slice before it in the same picture.
         let building = self.building.as_ref().filter(|b| Arc::ptr_eq(&b.picture.pps, &pps));
         let previous = building.and_then(|b| Some(&b.picture.slices[b.independent?].header));
         let Ok(header) = SliceHeader::parse(nal, &sps, &pps, previous) else {
             self.dropped += 1;
             return self.spoil();
         };
-        // En ny bild börjar med sitt första segment. Har det gått
-        // förlorat syns det på att adresserna börjar om.
+        // A new picture begins with its first segment. If that has been
+        // lost, it shows in the addresses starting over.
         let address = pps.tiles.rs_to_ts[header.slice_segment_address as usize];
         let same = !header.first_slice_segment_in_pic
             && building.is_some_and(|b| {
@@ -533,15 +533,15 @@ impl Frontend {
                     && address > b.address
             });
         if same {
-            // Det som kom före segmentet stod mitt i bilden.
+            // What came before the segment was in the middle of the picture.
             self.sei = Sei::default();
             if let Some((_, packet)) = self.unit.take() {
                 self.timed = Some(packet);
             }
         } else {
             self.finish_picture();
-            // Börjar bilden från början hörde segmenten som tappades till
-            // en annan bild, och tiden och SEI med dem.
+            // If the picture begins from the start, the segments that were dropped belonged to
+            // another picture, and the time and SEI with them.
             if self.spoiled && header.first_slice_segment_in_pic {
                 self.forget_unit();
             }
@@ -575,8 +575,8 @@ impl Frontend {
         let irap = header.irap();
         let ended = std::mem::take(&mut self.ended);
         let changed = !self.active.as_ref().is_some_and(|active| Arc::ptr_eq(active, &sps) || **active == *sps);
-        // En ny sekvens ska börja med en IRAP-bild. Annars har något gått
-        // förlorat, och det gamla går inte att bygga vidare på.
+        // A new sequence must begin with an IRAP picture. Otherwise something has been
+        // lost, and the old content cannot be built upon.
         if !irap && (changed || ended) && !self.waiting {
             self.losses += 1;
             self.restart();
@@ -589,11 +589,11 @@ impl Frontend {
                 self.skipped += 1;
                 return;
             }
-            // Ingen startpunkt kom. Avkoda ändå, men lova ingenting.
+            // No starting point came. Decode anyway, but promise nothing.
             self.run();
         }
-        // NoRaslOutputFlag (8.1.3): IDR och BLA börjar alltid en sekvens,
-        // och CRA gör det först i strömmen och efter ett slut.
+        // NoRaslOutputFlag (8.1.3): IDR and BLA always begin a sequence,
+        // and CRA does so first in the stream and after an end.
         let cra = header.nal_unit_type == 21;
         let sequence_start = irap && (!cra || self.waiting || ended || changed);
         if irap {
@@ -602,8 +602,8 @@ impl Frontend {
             self.skipped += 1;
             return;
         }
-        // NoOutputOfPriorPicsFlag (C.5.2.2). För en CRA-bild som börjar om
-        // utan att sekvensen tog slut finns inget sagt: visa det som väntar.
+        // NoOutputOfPriorPicsFlag (C.5.2.2). For a CRA picture that starts over
+        // without the sequence having ended nothing is said: show what is waiting.
         let discard = if cra { ended } else { header.no_output_of_prior_pics };
         let begun = self.dpb.begin(header, &sps, sequence_start, discard, &mut self.events);
         if sequence_start {
@@ -656,13 +656,13 @@ impl Frontend {
         self.building = Some(Building { picture, packet, damaged, address: 0, independent: None, sequence_start });
     }
 
-    /// Börja avkoda. Bilder som inte hör till någon startpunkt är trasiga.
+    /// Start decoding. Pictures that do not belong to any starting point are broken.
     fn run(&mut self) {
         (self.waiting, self.waited) = (false, 0);
         (self.level, self.start) = (Trust::Broken, None);
     }
 
-    /// Något har gått förlorat: ingen startpunkt gäller längre.
+    /// Something has been lost: no starting point applies any longer.
     fn lose(&mut self) {
         self.losses += 1;
         if !self.waiting {
@@ -672,8 +672,8 @@ impl Frontend {
         }
     }
 
-    /// Bilden är slut: bestäm hur mycket den går att lita på, lämna ut
-    /// den och låt bildminnet göra sitt.
+    /// The picture is over: decide how far it can be trusted, hand it
+    /// out and let the decoded picture buffer do its part.
     fn finish_picture(&mut self) {
         let Some(Building { mut picture, damaged, sequence_start, .. }) = self.building.take() else { return };
         let kinds = picture.slices.iter().map(|s| match s.header.slice_type {
@@ -684,7 +684,7 @@ impl Frontend {
         picture.kind = kinds.max().unwrap_or(Kind::I);
         let intra = picture.kind == Kind::I;
         let whole = !damaged && !picture.slices.is_empty();
-        // Är det här en startpunkt, och vad lovar den i så fall?
+        // Is this a starting point, and if so, what does it promise?
         let recovery = picture.recovery_point;
         let level = if picture.irap || recovery.is_some() {
             Some(Trust::Safe)
@@ -695,7 +695,7 @@ impl Frontend {
         };
         if self.waiting {
             if level.is_none() && self.waited < self.patience {
-                // Det var ingen startpunkt: bilden hade annat än I-skivor.
+                // It was not a starting point: the picture had more than I slices.
                 self.dpb.abort();
                 self.waited += 1;
                 self.skipped += 1;
@@ -706,8 +706,8 @@ impl Frontend {
         let now = self.start.map_or(self.level, |start| start.level);
         let cut = recovery.is_some_and(|r| r.broken_link);
         if let Some(level) = level.filter(|&level| sequence_start || cut || level > now) {
-            // Äldre bilder behåller nivån de hade, om de inte hör till
-            // en annan ström.
+            // Older pictures keep the level they had, unless they belong to
+            // another stream.
             self.level = if cut || sequence_start { Trust::Broken } else { now };
             self.covers = self.covers.wrapping_add(1).max(1);
             let threshold = match recovery {
@@ -744,9 +744,9 @@ impl Frontend {
     }
 }
 
-/// Det sämsta bland bilderna som bilden får peka på. Med `cover` räknas
-/// bara bilder som hör till den startpunkten; annars är en bild som
-/// saknas detsamma som en trasig.
+/// The worst among the pictures that the picture may point to. With `cover` only
+/// pictures that belong to that starting point are counted; otherwise a missing
+/// picture is the same as a broken one.
 fn taint(picture: &Picture, cover: Option<u32>) -> Trust {
     let lists = [&picture.st_curr_before, &picture.st_curr_after, &picture.lt_curr];
     let mut trust = Trust::Safe;

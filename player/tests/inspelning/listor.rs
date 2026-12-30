@@ -1,4 +1,4 @@
-//! HLS, DASH, RTSP och låsta filmer.
+//! HLS, DASH, RTSP and encrypted films.
 use super::cenc::{BITS, KEY, KID, lock, repair};
 use super::common::{Temp, ffmpeg};
 use super::rtsp_server::{How, record as pack, serve};
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 pub type Files = HashMap<String, Vec<u8>>;
 
-/// Allt i en mapp som ffmpeg har fyllt.
+/// Everything in a folder that ffmpeg has filled.
 pub fn folder(name: &str, film: &[u8], args: &[&str]) -> Files {
     let folder = Temp::new(name);
     std::fs::create_dir_all(&folder.0).unwrap();
@@ -57,7 +57,7 @@ fn hls_och_dash() {
                 assert_eq!((server.most_open(), server.refused(), server.open_now()), (1, 0, 0), "{name}");
             });
         }
-        // Bild och ljud från varsin adress, som yt-dlp ger dem.
+        // Video and sound from separate addresses, as yt-dlp gives them.
         for (name, form) in [("par i mp4", "mp4"), ("par i mkv", "matroska")] {
             let (film, right) = (&film, &right);
             scope.spawn(move || {
@@ -82,13 +82,13 @@ fn hls_och_dash() {
             let to = Temp::new("till-clearkey.ts");
             all("clearkey", whole(&locked), Keys::parse(&format!("{KID}:{KEY}")).unwrap(), &to.0);
             alike("clearkey", &right.0, &to.0);
-            // Utan nyckel är det ett fel, och inte en fil med brus.
+            // Without a key it is an error, and not a file with noise.
             let to = Temp::new("till-last.ts");
             let recording = record::start(whole(&locked), &to.0, Keys::default(), &[]).unwrap();
             wait("låst", &recording, |_| false);
             let status = recording.finish();
             println!("utan nyckel: {status:?}");
-            assert!(status.error.is_some_and(|e| e.contains("krypt")) && status.bytes == 0);
+            assert!(status.error.is_some_and(|e| e.contains("encrypted")) && status.bytes == 0);
         });
     });
 }
@@ -104,7 +104,7 @@ fn rtsp() {
     let status = recording.finish();
     assert_eq!((status.joined, status.skipped, &status.error), (0, 0, &None), "{status:?}");
     sound("rtsp", &to.0);
-    // Bilderna är desamma efter avkodning. Facit är ffmpeg på originalet.
+    // The pictures are the same after decoding. The reference is ffmpeg on the original.
     let pictures = |input: &[u8]| ffmpeg(&["-i", "pipe:0", "-map", "0:v", "-f", "rawvideo", "-pix_fmt", "yuv420p"], input);
     let (ours, right) = (pictures(&to.read()), pictures(&film));
     assert!(ours.len() >= 160 * 320 * 240 * 3 / 2 && right.starts_with(&ours), "{} av {}", ours.len(), right.len());

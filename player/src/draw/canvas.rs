@@ -1,10 +1,10 @@
-//! Ytan som gränssnittet ritas på, och som läggs ovanpå bilden.
+//! The surface that the interface is drawn on, and that is laid over the picture.
 use super::bidi;
 use super::font::{Face, Fonts, Glyph};
 use super::fonts::{Part, Piece};
 use super::shape::Shape;
 
-/// Röd, grön, blå och täckning.
+/// Red, green, blue and coverage.
 pub type Color = [u8; 4];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -24,7 +24,7 @@ impl Rect {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 
-    /// Krymper lika mycket åt alla håll.
+    /// Shrinks by the same amount on all sides.
     pub fn inside(&self, by: f32) -> Self {
         Self::new(self.x + by, self.y + by, self.w - 2.0 * by, self.h - 2.0 * by)
     }
@@ -33,12 +33,12 @@ impl Rect {
 pub struct Canvas {
     pub width: usize,
     pub height: usize,
-    /// Fyra bytes per punkt, förmultiplicerade med täckningen.
+    /// Four bytes per pixel, premultiplied by the coverage.
     pub pixels: Vec<u8>,
-    /// Inget ritas utanför.
+    /// Nothing is drawn outside this.
     pub clip: Rect,
     pub fonts: Fonts,
-    /// Vänster, överst, höger och nederst av det som är ritat.
+    /// Left, top, right and bottom of what has been drawn.
     pub painted: Option<[usize; 4]>,
 }
 
@@ -47,11 +47,11 @@ impl Canvas {
         Self { width: 0, height: 0, pixels: Vec::new(), clip: Rect::default(), fonts, painted: None }
     }
 
-    /// Gör allt genomskinligt, i en ny storlek om det behövs.
+    /// Makes everything transparent, in a new size if needed.
     pub fn clear(&mut self, width: usize, height: usize) {
         let old = self.painted.take();
         if (self.width, self.height) == (width, height) {
-            // Bara raderna som är ritade, för en hel yta i 4K tar tid.
+            // Only the rows that have been drawn, since a whole 4K surface takes time.
             if let Some([_, top, _, bottom]) = old {
                 self.pixels[top * width * 4..bottom * width * 4].fill(0);
             }
@@ -75,7 +75,7 @@ impl Canvas {
         }
     }
 
-    /// Ett tecken med vänsterkanten vid `x`, på raden vid `base`.
+    /// A glyph with its left edge at `x`, on the baseline at `base`.
     pub fn glyph(&mut self, glyph: &Glyph, x: i32, base: i32, color: Color) {
         if glyph.width > 0 {
             let height = glyph.cover.len() / glyph.width;
@@ -83,8 +83,8 @@ impl Canvas {
         }
     }
 
-    /// Lägger på en bild med fyra bytes per punkt, förmultiplicerade. Det som
-    /// hamnar utanför ytan tas bort.
+    /// Adds a picture with four bytes per pixel, premultiplied. Whatever falls
+    /// outside the surface is dropped.
     pub fn picture(&mut self, left: i32, top: i32, width: usize, pixels: &[u8]) {
         let (left, top) = (i64::from(left), i64::from(top));
         let height = pixels.len().checked_div(width * 4).unwrap_or(0) as i64;
@@ -106,7 +106,7 @@ impl Canvas {
         }
     }
 
-    /// Lägger på en färg, med täckningen från `cover` per punkt.
+    /// Adds a color, with the coverage per pixel from `cover`.
     fn paint(&mut self, left: i32, top: i32, width: usize, height: usize, color: Color, cover: impl Fn(usize, usize) -> u8) {
         let bound = |v: f32, most: usize| (v.round().max(0.0) as i64).min(most as i64);
         let c = self.clip;
@@ -123,7 +123,7 @@ impl Canvas {
                 }
                 let at = (y as usize * self.width + x as usize) * 4;
                 let pixel = &mut self.pixels[at..at + 4];
-                // Täckningen är nu av 255 gånger 255.
+                // The coverage is now out of 255 times 255.
                 const WHOLE: u32 = 255 * 255;
                 for (p, c) in pixel.iter_mut().zip([color[0], color[1], color[2], 255]) {
                     *p = ((u32::from(c) * alpha + u32::from(*p) * (WHOLE - alpha) + WHOLE / 2) / WHOLE) as u8;
@@ -141,7 +141,7 @@ impl Canvas {
         let radius = radius.min(r.w / 2.0).min(r.h / 2.0);
         let (cx, cy) = (r.x + r.w / 2.0 - left, r.y + r.h / 2.0 - top);
         self.paint(left as i32, top as i32, width as usize, height as usize, color, |x, y| {
-            // Avståndet till kanten, över noll utanför.
+            // The distance to the edge, above zero outside.
             let dx = (x as f32 + 0.5 - cx).abs() - (r.w / 2.0 - radius);
             let dy = (y as f32 + 0.5 - cy).abs() - (r.h / 2.0 - radius);
             let away = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
@@ -156,7 +156,7 @@ impl Canvas {
         }
     }
 
-    /// En rad med överkanten vid `y`. Ger tillbaka var den slutar.
+    /// A line with its top edge at `y`. Returns where it ends.
     pub fn text(&mut self, text: &str, x: f32, y: f32, size: f32, color: Color) -> f32 {
         let base = (y + self.fonts.ascent(size)).round();
         let text: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
@@ -171,7 +171,7 @@ impl Canvas {
         x
     }
 
-    /// Formerna i en grupp från `Fonts::line`, med början vid `x`.
+    /// The shapes of a cluster from `Fonts::line`, starting at `x`.
     #[allow(clippy::too_many_arguments)]
     pub fn pieces(&mut self, pieces: &[Piece], x: f32, base: f32, size: f32, face: Face, grow: f32, color: Color) {
         for piece in pieces {
@@ -186,14 +186,14 @@ impl Canvas {
         self.text(&text, x, middle(r, size), size, color);
     }
 
-    /// Till vänster i rutan, avkortad om den inte får plats.
+    /// On the left of the box, shortened if it does not fit.
     pub fn label(&mut self, text: &str, r: Rect, size: f32, color: Color) {
         let text = self.fonts.fit(text, size, r.w);
         self.text(&text, r.x, middle(r, size), size, color);
     }
 }
 
-/// Överkanten för en rad mitt i rutan.
+/// The top edge of a line in the middle of the box.
 fn middle(r: Rect, size: f32) -> f32 {
     r.y + (r.h - size * 1.36) / 2.0
 }

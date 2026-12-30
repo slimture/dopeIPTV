@@ -1,4 +1,4 @@
-//! DASH: valet av kvalitet, ljud och text, och det som är fel i en MPD.
+//! DASH: the choice of quality, sound and text, and what is wrong in an MPD.
 use super::server::{Server, respond};
 use super::{everything, hasty};
 use dopeplayer::demux::Codec;
@@ -11,7 +11,7 @@ fn mpd(more: &str, body: &str) -> String {
 
 #[test]
 fn tar_en_lattare_kvalitet_nar_natet_ar_langsamt() {
-    // Den lätta har andra nummer på sina bitar, och dubbelt så långa.
+    // The light one has other numbers on its segments, and they are twice as long.
     let text = mpd("mediaPresentationDuration='PT1.6S'", "<AdaptationSet contentType='video' mimeType='video/mp2t'>\
         <Representation id='tung' bandwidth='400000'><SegmentTemplate media='$RepresentationID$/$Number$' timescale='10' duration='1' startNumber='100'/></Representation>\
         <Representation id='latt' bandwidth='100000'><SegmentTemplate media='$RepresentationID$/$Number$' timescale='10' duration='2'/></Representation></AdaptationSet>");
@@ -25,7 +25,7 @@ fn tar_en_lattare_kvalitet_nar_natet_ar_langsamt() {
     let mut feed = Feed::new(&server.url("/m"), hasty()).unwrap();
     let (_, events) = everything(&mut feed).unwrap();
     let asked: Vec<String> = server.requests().iter().map(|r| r.path.clone()).collect();
-    // Efter 0,2 sekunder fortsätter den lätta på samma ställe.
+    // After 0.2 seconds the light one continues at the same place.
     assert_eq!(asked, ["/m", "/tung/100", "/tung/101", "/latt/2", "/latt/3", "/latt/4", "/latt/5", "/latt/6", "/latt/7", "/latt/8"]);
     assert_eq!(events.iter().filter(|e| **e == Chunk::New).count(), 1);
     assert_eq!((feed.duration(), feed.can_seek_time()), (Some(144_000), true));
@@ -48,7 +48,7 @@ fn ljud_och_text_att_valja_pa() {
         &sound("syn", "lang='sv' codecs='mp4a.40.2'><Accessibility schemeIdUri='urn:tva:metadata:cs:AudioPurposeCS:2007' value='1'/>"),
         "<AdaptationSet mimeType='text/vtt' lang='sv'><Representation id='t'><BaseURL>text.vtt?a=1&amp;b=2</BaseURL></Representation></AdaptationSet>",
         "<AdaptationSet mimeType='application/ttml+xml' lang='fi'><Representation id='x'><BaseURL>x</BaseURL></Representation></AdaptationSet>",
-        // Bara bilder, och dem kan vi inte visa.
+        // Only pictures, and those we cannot show.
         "<AdaptationSet mimeType='application/mp4' codecs='stpp.ttml.im1i' lang='da'><Representation id='y'><BaseURL>y</BaseURL></Representation></AdaptationSet>",
     ];
     let text = mpd("mediaPresentationDuration='PT3S'", &body.concat());
@@ -75,7 +75,7 @@ fn ljud_och_text_att_valja_pa() {
     asked.sort();
     assert_eq!(asked, ["/bild/1", "/bild/2", "/bild/3", "/m", "/sv/h/1", "/sv/h/2", "/sv/h/3", "/text.vtt?a=1&b=2"]);
     assert_eq!((server.most_open(), server.refused()), (1, 0));
-    // Utan bild hämtas bara ljudet, och det som huvudströmmen.
+    // Without a picture only the sound is fetched, and that as the main stream.
     let asked = |language: &str| {
         let before = server.requests().len();
         let mut feed = Feed::new(&server.url("/m"), Options { languages: vec![language.into()], only_sound: true, ..hasty() }).unwrap();
@@ -99,7 +99,7 @@ fn fel_i_beskrivningen_sags_utan_adressen() {
         };
         respond(s, "200 OK", "", text.as_bytes())
     });
-    for (path, why) in [("tom", "inget att spela"), ("avhuggen", "MPD"), ("sida", "varken bild"), ("utan", "längden saknas"), ("register", "registret")] {
+    for (path, why) in [("tom", "nothing to play"), ("avhuggen", "MPD"), ("sida", "neither picture"), ("utan", "the length is missing"), ("register", "index")] {
         let mut feed = Feed::new(&server.url(&format!("/hemlig/{path}")), Options { waits: 0.0, ..hasty() }).unwrap();
         let error = everything(&mut feed).unwrap_err().to_string();
         assert!(error.contains(why) && !error.contains("hemlig"), "{path}: {error}");

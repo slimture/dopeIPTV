@@ -1,6 +1,6 @@
-//! Slumpade parametrar, SEI och skivhuvuden. Det vi läser ska vara det
-//! som skrevs, och det som FFmpeg läser. Här prövas det som libx264
-//! aldrig skriver: skivgrupper, alla delar av VUI, klockslag och annat.
+//! Random parameters, SEI and slice headers. What we read must be what
+//! was written, and what FFmpeg reads. This tests what libx264
+//! never writes: slice groups, all parts of VUI, clock timestamps and more.
 use crate::probe;
 use crate::tools::{self, Random};
 use crate::writer::{self, List, Writer};
@@ -12,13 +12,13 @@ use dopeplayer::video::h264::sps::{Hrd, Restriction, ScalingLists, Sps, Timing, 
 use dopeplayer::video::h264::Pps;
 use std::collections::HashSet;
 
-/// Ett tal med tecken: oftast litet, ibland vad som helst som ryms.
+/// A signed number: mostly small, sometimes anything that fits.
 fn signed(r: &mut Random) -> i32 {
     let most = if r.flag() { 70 } else { i64::from(i32::MAX) };
     r.range(-most, most) as i32
 }
 
-/// Ett tal som går att skriva som ue(v): oftast litet.
+/// A number that can be written as ue(v): mostly small.
 fn unsigned(r: &mut Random) -> u32 {
     if r.flag() { r.below(1000) as u32 } else { r.range(0, i64::from(u32::MAX) - 1) as u32 }
 }
@@ -64,7 +64,7 @@ fn vui(r: &mut Random) -> Vui {
     Vui {
         aspect_ratio_info_present,
         aspect_ratio_idc,
-        // Tabellens värden fylls i av det vi läser.
+        // The values of the table are filled in from what we read.
         sar: if aspect_ratio_idc == 255 { (r.below(65536) as u16, r.below(65536) as u16) } else { (0, 0) },
         overscan_appropriate: r.flag().then(|| r.flag()),
         video_signal_type_present,
@@ -109,7 +109,7 @@ pub fn sps(r: &mut Random) -> (Sps, Vec<List>) {
         bit_depth_chroma: if high { 8 + r.below(7) as u8 } else { 8 },
         qpprime_y_zero_transform_bypass: high && r.flag(),
         scaling_matrix_present,
-        // Fylls i av det vi läser; listorna jämförs med FFmpeg.
+        // Filled in from what we read; the lists are compared with FFmpeg.
         scaling: ScalingLists::FLAT,
         log2_max_frame_num: 4 + r.below(13) as u8,
         pic_order_cnt_type,
@@ -124,7 +124,7 @@ pub fn sps(r: &mut Random) -> (Sps, Vec<List>) {
         pic_height_in_map_units: 1 + r.below(8) as u32,
         frame_mbs_only,
         mb_adaptive_frame_field: !frame_mbs_only && r.flag(),
-        // Ska vara satt när fält kan förekomma (7.4.2.1.1).
+        // Must be set when fields can occur (7.4.2.1.1).
         direct_8x8_inference: !frame_mbs_only || r.flag(),
         frame_cropping,
         crop: if frame_cropping { [r.below(4), r.below(4), r.below(2), r.below(2)].map(|edge| edge as u32) } else { [0; 4] },
@@ -162,8 +162,8 @@ fn slice_groups(r: &mut Random, sps: &Sps) -> SliceGroups {
     sg
 }
 
-/// En PPS till sekvensen, hur dess listor ska stå, och om delen som kom
-/// med High-profilerna ska skrivas.
+/// A PPS for the sequence, how its lists are to be written, and whether the part that came
+/// with the High profiles is to be written.
 pub fn pps(r: &mut Random, sps: &Sps) -> (Pps, Vec<List>, bool) {
     let extension = r.flag();
     let transform_8x8_mode = extension && r.flag();
@@ -205,7 +205,7 @@ fn weights(r: &mut Random, count: u8, chroma: bool) -> Vec<Weight> {
     (0..count).map(|_| weight(r)).collect()
 }
 
-/// Ett bildnummer att peka på: oftast nära, ibland vilket som helst.
+/// A picture number to point to: mostly close, sometimes any at all.
 fn near(r: &mut Random, limit: u32) -> u32 {
     let reach = if r.below(4) > 0 { limit.min(6) } else { limit };
     r.below(reach as usize) as u32
@@ -215,7 +215,7 @@ fn marking(r: &mut Random, sps: &Sps, max_pic_num: u32) -> Marking {
     if r.flag() {
         return Marking::SlidingWindow;
     }
-    // Utan referenser finns inga långa index att ge (FFmpeg kräver det).
+    // Without references there are no long-term indices to give (FFmpeg requires it).
     let refs = usize::from(sps.max_num_ref_frames);
     let kinds: &[u8] = if refs == 0 { &[1, 4, 5] } else { &[1, 1, 1, 2, 2, 3, 3, 3, 4, 6, 6, 5] };
     let op = |r: &mut Random| match kinds[r.below(kinds.len())] {
@@ -229,21 +229,21 @@ fn marking(r: &mut Random, sps: &Sps, max_pic_num: u32) -> Marking {
     Marking::Adaptive((0..r.below(5)).map(|_| op(r)).collect())
 }
 
-/// Det i ett huvud som strömmen kan vilja bestämma. Resten slumpas.
+/// What the stream may want to decide in a header. The rest is random.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Fixed {
     pub idr: bool,
     pub reference: Option<bool>,
     pub frame_num: Option<u32>,
-    /// En helbild (`Some(None)`) eller ett fält, det nedre om sant.
+    /// A frame (`Some(None)`) or a field, the bottom one if true.
     pub field: Option<Option<bool>>,
     pub pic_order_cnt_lsb: Option<u32>,
 }
 
-/// Ett skivhuvud som syntaxen tillåter, vad det än skulle betyda.
+/// A slice header that the syntax allows, whatever it would mean.
 pub fn header(r: &mut Random, sps: &Sps, pps: &Pps, fixed: Fixed) -> SliceHeader {
     let idr = fixed.idr;
-    // SP och SI är ovanliga, och en IDR-bild har bara I och SI.
+    // SP and SI are uncommon, and an IDR picture has only I and SI.
     let slice_type_raw = match (idr, r.below(10)) {
         (true, 0) => 4,
         (true, n) => [2, 7][n % 2],
@@ -259,7 +259,7 @@ pub fn header(r: &mut Random, sps: &Sps, pps: &Pps, fixed: Fixed) -> SliceHeader
     let max_pic_num = sps.max_frame_num() << u32::from(field_pic);
     let bottom_delta = pps.bottom_field_pic_order_in_frame_present && !field_pic;
     let poc = sps.pic_order_cnt_type;
-    // Längre listor än bildslaget tillåter måste skivan själv korta.
+    // Lists longer than the picture type allows must be shortened by the slice itself.
     let longest = if field_pic { 32 } else { 16 };
     let defaults = pps.num_ref_idx_default_active;
     let fits = defaults[0] <= longest && (!two || defaults[1] <= longest);
@@ -343,8 +343,8 @@ pub fn header(r: &mut Random, sps: &Sps, pps: &Pps, fixed: Fixed) -> SliceHeader
     }
 }
 
-/// Huvuden för bildens alla skivor. Det som skiljer bilder åt
-/// (7.4.1.2.4) är lika i dem, resten slumpas om för varje skiva.
+/// Headers for all the slices of the picture. What tells pictures apart
+/// (7.4.1.2.4) is the same in them, the rest is randomized again for each slice.
 pub fn headers(r: &mut Random, sps: &Sps, pps: &Pps, fixed: Fixed) -> Vec<SliceHeader> {
     let first = header(r, sps, pps, fixed);
     let mbs = sps.pic_width_in_mbs * sps.pic_height_in_map_units * if sps.frame_mbs_only || first.field_pic { 1 } else { 2 };
@@ -370,14 +370,14 @@ pub fn headers(r: &mut Random, sps: &Sps, pps: &Pps, fixed: Fixed) -> Vec<SliceH
     all
 }
 
-/// Huvudet och sedan några byte som får föreställa skivans innehåll.
+/// The header and then a few bytes that stand in for the content of the slice.
 pub fn slice(r: &mut Random, h: &SliceHeader, sps: &Sps, pps: &Pps) -> Vec<u8> {
     let mut w = Writer::default();
     writer::slice_header(&mut w, h, sps, pps);
     while pps.entropy_coding_mode && !w.aligned() {
         w.flag(true);
     }
-    // FFmpeg vill att något följer på huvudet.
+    // FFmpeg wants something to follow the header.
     for _ in 0..1 + r.below(5) {
         w.bits(1 + r.below(255) as u64, 8);
     }
@@ -405,7 +405,7 @@ fn clock(r: &mut Random, offset_length: u32) -> ClockTimestamp {
     }
 }
 
-/// pic_timing, om sekvensen har något som ska stå i den.
+/// pic_timing, if the sequence has anything to put in it.
 fn timing(r: &mut Random, sps: &Sps) -> Option<PicTiming> {
     let vui = sps.vui.as_ref()?;
     let hrd = vui.hrd();
@@ -418,7 +418,7 @@ fn timing(r: &mut Random, sps: &Sps) -> Option<PicTiming> {
     if vui.pic_struct_present {
         let pic_struct = r.below(9);
         timing.pic_struct = Some(pic_struct as u8);
-        // NumClockTS (tabell D-1).
+        // NumClockTS (table D-1).
         let count = [1, 1, 1, 2, 2, 3, 3, 2, 3][pic_struct];
         for stamp in timing.clock.iter_mut().take(count) {
             *stamp = r.flag().then(|| clock(r, hrd.map_or(24, |h| u32::from(h.time_offset_length))));
@@ -427,7 +427,7 @@ fn timing(r: &mut Random, sps: &Sps) -> Option<PicTiming> {
     Some(timing)
 }
 
-/// En bild som den skrevs.
+/// A picture as it was written.
 pub struct Written {
     pub sps: Sps,
     pub pps: Pps,
@@ -436,8 +436,8 @@ pub struct Written {
     pub slices: Vec<SliceHeader>,
 }
 
-/// En ström med `groups` sekvenser: SPS, PPS, en IDR-bild och några
-/// bilder till, alla med slumpade huvuden.
+/// A stream with `groups` sequences: SPS, PPS, an IDR picture and a few
+/// more pictures, all with random headers.
 pub fn stream(r: &mut Random, groups: usize) -> (Vec<Vec<u8>>, Vec<Written>) {
     let (mut nals, mut written) = (Vec::new(), Vec::new());
     for _ in 0..groups {
@@ -452,8 +452,8 @@ pub fn stream(r: &mut Random, groups: usize) -> (Vec<Vec<u8>>, Vec<Written>) {
                 broken_link: r.flag(),
                 changing_slice_group_idc: r.below(3) as u8,
             });
-            // FFmpeg tolkar pic_timing mot sekvensen som senast användes
-            // av en skiva: vänta till efter IDR-bilden.
+            // FFmpeg parses pic_timing against the sequence last used
+            // by a slice: wait until after the IDR picture.
             let pic_timing = if picture > 0 && r.flag() { timing(r, &sps) } else { None };
             let timings = pic_timing.iter().map(|t| writer::pic_timing(t, &sps));
             let messages: Vec<_> = recovery_point.iter().map(writer::recovery_point).chain(timings).collect();
@@ -470,9 +470,9 @@ pub fn stream(r: &mut Random, groups: usize) -> (Vec<Vec<u8>>, Vec<Written>) {
     (nals, written)
 }
 
-/// En ström där bilderna följer på varandra som i en riktig: frame_num
-/// räknar upp, fält kommer i par och bildordningen går framåt. Allt
-/// annat är slumpat.
+/// A stream where the pictures follow each other as in a real one: frame_num
+/// counts up, fields come in pairs and the picture order goes forward. Everything
+/// else is random.
 pub fn sequence(r: &mut Random, pictures: usize) -> Vec<Vec<u8>> {
     let (sps, sps_lists) = sps(r);
     let (pps, pps_lists, extension) = pps(r, &sps);
@@ -485,7 +485,7 @@ pub fn sequence(r: &mut Random, pictures: usize) -> Vec<Vec<u8>> {
             (frame_num, shown) = (0, 0);
         }
         let reference = idr || r.below(3) > 0;
-        // En helbild, ett fältpar eller ett ensamt fält.
+        // A frame, a field pair or a lone field.
         let bottom = r.flag();
         let fields = match r.below(if sps.frame_mbs_only { 1 } else { 8 }) {
             0..=2 => vec![None],
@@ -513,14 +513,14 @@ pub fn sequence(r: &mut Random, pictures: usize) -> Vec<Vec<u8>> {
             for mut header in headers(r, &sps, &pps, fixed) {
                 reset |= matches!(&header.marking, Marking::Adaptive(ops) if ops.contains(&Mmco::Reset));
                 nals.push(slice(r, &header, &sps, &pps));
-                // Ibland en extra kopia av skivan (redundant picture).
+                // Sometimes an extra copy of the slice (redundant picture).
                 if pps.redundant_pic_cnt_present && r.below(8) == 0 {
                     header.redundant_pic_cnt = 1 + r.below(3) as u8;
                     nals.push(slice(r, &header, &sps, &pps));
                 }
             }
         }
-        // Efter en nollställning (MMCO 5) räknas allt om från noll.
+        // After a reset (MMCO 5) everything is counted from zero again.
         if reset {
             (frame_num, shown) = (0, 0);
         }
@@ -539,11 +539,11 @@ fn slumpade_huvuden() {
         let (nals, written) = stream(&mut r, 120);
         let bytes = writer::stream(&nals);
         let output = probe::decode(&bytes);
-        // Det vi läser är det som skrevs.
+        // What we read is what was written.
         let pictures = output.pictures();
         assert_eq!(pictures.len(), written.len());
         for (n, (read, written)) in pictures.iter().zip(&written).enumerate() {
-            // Skalningslistor och tabellvärden räknas ut vid läsningen.
+            // Scaling lists and table values are computed when reading.
             let mut sps = written.sps.clone();
             sps.scaling = read.sps.scaling.clone();
             if let (Some(vui), Some(read)) = (&mut sps.vui, &read.sps.vui) {
@@ -560,11 +560,11 @@ fn slumpade_huvuden() {
                 assert_eq!(read.header, expected, "bild {n}");
             }
         }
-        // Och det FFmpeg läser.
+        // And what FFmpeg reads.
         x264::headers(&output, &tools::trace(&bytes, "h264"), &mut checked);
         all.extend(written);
     }
-    // Det som libx264 aldrig skriver ska ha varit med.
+    // What libx264 never writes must have been included.
     let count = |test: &dyn Fn(&Written) -> bool| all.iter().filter(|w| test(w)).count();
     let maps: HashSet<u8> = all.iter().filter_map(|w| w.pps.slice_groups.as_ref()).map(|g| g.map_type).collect();
     let kinds: HashSet<u8> = all.iter().flat_map(|w| &w.slices).map(|s| s.slice_type_raw).collect();

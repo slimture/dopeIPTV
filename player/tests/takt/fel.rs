@@ -1,4 +1,4 @@
-//! Vems felet är när bilden stannar, för varje sätt som det kan gå fel på.
+//! Whose fault it is when the picture stops, for each way it can go wrong.
 use super::nat::{alone, net, server::{Request, Server, live, respond}};
 use super::{film, watch_until};
 use dopeplayer::net::{Cause, Feed, Options};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 const LONG: f64 = 20.0;
 static CHANNEL: LazyLock<Arc<Vec<u8>>> = LazyLock::new(|| Arc::new(film(LONG as u32, &["-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-b:v", "1M", "-c:a", "aac"])));
-/// Här går något sönder, och så mycket finns det i förväg.
+/// Here something breaks, and this much exists ahead.
 const BREAKS: f64 = 4.0;
 const LEAD: f64 = 1.0;
 
@@ -18,19 +18,19 @@ fn hello(s: &mut TcpStream) -> bool {
     s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n").is_ok()
 }
 
-/// Sänder med försprång. `clock` gör om tiden till hur mycket som finns.
+/// Sends with a head start. `clock` converts the time to how much exists.
 fn send(s: &mut TcpStream, data: &[u8], until: f64, clock: impl Fn(f64) -> f64) -> bool {
     let begun = Instant::now();
     let end = (until / LONG * data.len() as f64) as usize / 188 * 188;
     hello(s) && live(s, data, 0, end, || (clock(begun.elapsed().as_secs_f64()) / LONG).min(1.0))
 }
 
-/// Alla olika svar i ordning, med när de först kom.
+/// All different answers in order, with when they first came.
 fn faults(seconds: f64, serve: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> Vec<(f64, Fault)> {
     until_still(seconds, serve).0
 }
 
-/// Som `faults`, och när den sista bilden visades.
+/// Like `faults`, and when the last picture was shown.
 fn until_still(seconds: f64, serve: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> (Vec<(f64, Fault)>, f64) {
     let server = Server::single(serve);
     let mut found: Vec<(f64, Fault)> = Vec::new();
@@ -47,9 +47,9 @@ fn until_still(seconds: f64, serve: impl Fn(&Request, &mut TcpStream) -> bool + 
     (found, seen.shown.last().map_or(0.0, |last| last.duration_since(start).as_secs_f64()))
 }
 
-/// Det sista som sägs är `wanted`, och det sägs inte medan bilden rör sig. Filmen är slut
-/// några millisekunder före `BREAKS`, så det är den sista bilden som avgör och inte klockan.
-/// Den och felet kan komma i samma varv här i provet, och felet läses först.
+/// The last thing said is `wanted`, and it is not said while the picture is moving. The film ends a few
+/// milliseconds before `BREAKS`, so it is the last picture that decides and not the clock. It and the
+/// error can come in the same round here in the test, and the error is read first.
 fn only((found, still): &(Vec<(f64, Fault)>, f64), wanted: Fault) {
     let (at, fault) = found.last().copied().expect("ska säga något");
     assert_eq!(fault, wanted, "{found:?}");
@@ -65,7 +65,7 @@ fn servern_stanger_och_ar_trasig() {
 #[test]
 fn namnet_gar_inte_att_sla_upp() {
     let data = CHANNEL.clone();
-    // Första gången går det, sedan pekar servern på ett namn som inte finns.
+    // The first time it works, then the server points to a name that does not exist.
     only(&until_still(9.0, move |r, s| if r.connection == 0 { send(s, &data, BREAKS, |t| t + LEAD) && false } else { respond(s, "302 Found", "Location: http://finns-inte.invalid/1.ts\r\n", b"") }), Fault::Connection);
 }
 
@@ -87,7 +87,7 @@ fn for_langsamt_eller_tyst_pekar_inte_ut_nagon() {
 
 #[test]
 fn data_kommer_men_ar_skrap() {
-    // Allt efter en punkt är slump: rätt fart, men inget att spela.
+    // Everything after a point is random: the right speed, but nothing to play.
     let mut data = CHANNEL.to_vec();
     let from = (BREAKS / LONG * data.len() as f64) as usize;
     let mut seed = 1u32;
@@ -100,7 +100,7 @@ fn data_kommer_men_ar_skrap() {
 
 #[test]
 fn bilden_ar_trasig_men_ljudet_gar() {
-    // Bilderna behåller sina tider, men innehållet är nollor i två sekunder.
+    // The pictures keep their times, but the content is zeros for two seconds.
     let mut data = CHANNEL.to_vec();
     let place = |t: f64| (t / LONG * data.len() as f64) as usize / 188;
     let (from, to) = (place(BREAKS), place(BREAKS + 2.5));
@@ -116,7 +116,7 @@ fn bilden_ar_trasig_men_ljudet_gar() {
 
 #[test]
 fn appens_server_vet_vad_som_ar_fel_bakom_den() {
-    // Tyst i sju sekunder. Den vanliga gränsen är fem, men att koppla om hjälper inte.
+    // Silent for seven seconds. The usual limit is five, but reconnecting does not help.
     let data = CHANNEL.clone();
     let server = Server::single(move |_, s| send(s, &data, LONG, |t| if t > BREAKS && t < BREAKS + 7.0 { BREAKS + LEAD } else { t + LEAD }));
     let source = Source::Net(Box::new(Feed::new(&server.url("/1.ts"), Options { relay: true, ..Options::default() }).unwrap()));
@@ -138,7 +138,7 @@ fn appens_server_vet_vad_som_ar_fel_bakom_den() {
 #[test]
 fn inget_sags_nar_forradet_racker() {
     let data = CHANNEL.clone();
-    // Bryts och nekas i en sekund, med tre sekunder i förråd.
+    // Breaks and is refused for one second, with three seconds in the buffer.
     let begun = Instant::now();
     let found = faults(9.0, move |r, s| {
         let now = begun.elapsed().as_secs_f64();

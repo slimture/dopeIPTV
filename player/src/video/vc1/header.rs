@@ -1,17 +1,17 @@
-//! Det som står före makroblocken: sekvensen, ingångspunkten och bilden.
+//! What comes before the macroblocks: the sequence, the entry point and the picture.
 use super::vlc::short;
 use crate::demux::ColourInfo;
 use crate::video::budget;
 use crate::video::mpeg2::bits::Bits;
 
-/// Det som gäller för hela filmen, eller fram till nästa ingångspunkt.
+/// What applies to the whole film, or until the next entry point.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sequence {
     pub advanced: bool,
     pub simple: bool,
     pub width: usize,
     pub height: usize,
-    /// Det största som får komma, som gäller när ingångspunkten inget säger.
+    /// The largest size that may come, which applies when the entry point says nothing.
     most: (usize, usize),
     pub loop_filter: bool,
     pub multires: bool,
@@ -26,7 +26,7 @@ pub struct Sequence {
     pub b_frames: bool,
     pub quantizer: u32,
     interpolated: bool,
-    /// Från en kodare som är äldre än standarden.
+    /// From an encoder that is older than the standard.
     pub early: bool,
     pub interlaced: bool,
     segmented: bool,
@@ -35,14 +35,14 @@ pub struct Sequence {
     postproc: bool,
     pan_scan: bool,
     pub distance: bool,
-    /// Så många tal om bufferten som följer i ingångspunkten.
+    /// The number of buffer values that follow in the entry point.
     buckets: Option<u32>,
-    /// Hur mycket ljuset och färgen ska dras ut när bilden är klar.
+    /// How much the luma and the chroma are to be expanded when the picture is done.
     pub range: [Option<u32>; 2],
     pub aspect: Option<(u32, u32)>,
     pub rate: Option<(u32, u32)>,
     pub colour: Option<ColourInfo>,
-    /// En ingångspunkt har kommit.
+    /// An entry point has arrived.
     pub entered: bool,
 }
 
@@ -51,7 +51,7 @@ const ASPECTS: [(u32, u32); 13] = [
 ];
 
 impl Sequence {
-    /// Simple och Main: beskrivningen ligger i behållaren (bilaga J).
+    /// Simple and Main: the description is in the container (annex J).
     pub fn windows(width: usize, height: usize, data: &[u8]) -> Option<Self> {
         if data.len() < 4 || width > 8192 || height > 8192 || !budget::is_size(width, height) {
             return None;
@@ -82,7 +82,7 @@ impl Sequence {
         Some(this)
     }
 
-    /// Advanced: tabell 3.
+    /// Advanced: table 3.
     pub fn parse(bits: &mut Bits) -> Option<Self> {
         if bits.take(2) != 3 {
             return None;
@@ -112,7 +112,7 @@ impl Sequence {
                     _ => None,
                 };
             } else if shown.0 > 1 && shown.1 > 1 {
-                // Bilden ska fylla den sagda ytan.
+                // The picture is to fill the stated area.
                 this.aspect = Some((shown.0 * this.height as u32, shown.1 * this.width as u32));
             }
             if bits.flag() {
@@ -138,7 +138,7 @@ impl Sequence {
         (!bits.overrun()).then_some(this)
     }
 
-    /// Ingångspunkten: tabell 14. Falskt när den är trasig.
+    /// The entry point: table 14. False when it is broken.
     pub fn enter(&mut self, bits: &mut Bits) -> bool {
         let mut this = self.clone();
         bits.skip(2);
@@ -167,7 +167,7 @@ impl Sequence {
         fine
     }
 
-    /// Samma sekvenshuvud, oavsett vad ingångspunkten sedan har sagt.
+    /// The same sequence header, regardless of what the entry point has said since.
     pub fn like(&self, new: &Self) -> bool {
         let told = |s: &Self| {
             let on = (s.interlaced, s.segmented, s.pulldown, s.counter, s.postproc, s.interpolated);
@@ -180,7 +180,7 @@ impl Sequence {
         (self.width.div_ceil(16), self.height.div_ceil(16))
     }
 
-    /// Makroblocken i en halvbild.
+    /// The macroblocks in a field.
     pub fn field_mbs(&self) -> (usize, usize) {
         (self.width.div_ceil(16), self.height.div_ceil(32))
     }
@@ -192,9 +192,9 @@ pub enum Kind {
     I,
     P,
     B,
-    /// Som en I-bild, men ingen annan bygger på den.
+    /// Like an I picture, but no other refers to it.
     BI,
-    /// Den förra en gång till.
+    /// The previous one once more.
     Skipped,
 }
 
@@ -202,12 +202,12 @@ pub enum Kind {
 pub enum Mode {
     #[default]
     Progressive,
-    /// Hela bilden på en gång, med rader ur två tider.
+    /// The whole picture at once, with lines from two points in time.
     Frame,
     Fields,
 }
 
-/// Ett tal per makroblock, sagt för hela bilden eller i varje makroblock.
+/// One number per macroblock, given for the whole picture or in each macroblock.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum BitPlane {
     #[default]
@@ -310,14 +310,14 @@ fn column(bits: &mut Bits, plane: &mut [bool], width: usize, x: usize, from: usi
     }
 }
 
-/// Sex tal på en gång (tabell 81).
+/// Six numbers at once (table 81).
 fn six(bits: &mut Bits) -> Option<u32> {
     if bits.peek(4) != 1 {
         return few(bits);
     }
     bits.skip(4);
     if bits.flag() {
-        // Mer än hälften är satta: samma kodord som för dem som inte är det.
+        // More than half are set: the same codeword as for those that are not.
         return few(bits).map(|k| k ^ 63);
     }
     let low = bits.take(5);
@@ -328,7 +328,7 @@ fn six(bits: &mut Bits) -> Option<u32> {
     }
 }
 
-/// Högst två av de sex är satta.
+/// At most two of the six are set.
 fn few(bits: &mut Bits) -> Option<u32> {
     if bits.flag() {
         return Some(0);
@@ -345,12 +345,12 @@ fn few(bits: &mut Bits) -> Option<u32> {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Vectors {
-    /// En per makroblock, i halva steg mellan punkterna, med det enkla filtret.
+    /// One per macroblock, in half steps between the pixels, with the simple filter.
     HalfBilinear,
     Half,
     #[default]
     One,
-    /// En eller fyra.
+    /// One or four.
     Mixed,
 }
 
@@ -360,20 +360,20 @@ impl Vectors {
     }
 }
 
-/// Vilka makroblock som har en annan kvantisering än bilden.
+/// Which macroblocks have a different quantization from the picture.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Quants {
     #[default]
     Same,
-    /// De vid kanterna: vänster, överst, höger och underst.
+    /// Those at the edges: left, top, right and bottom.
     Edges([bool; 4]),
-    /// En av två, sagt i varje makroblock.
+    /// One of two, given in each macroblock.
     Either,
-    /// Sagt i varje makroblock.
+    /// Given in each macroblock.
     Any,
 }
 
-/// Bildhuvudet, med allt som är lika för hela bilden.
+/// The picture header, with everything that is the same for the whole picture.
 #[derive(Debug, Clone, Default)]
 pub struct Head {
     pub mode: Mode,
@@ -384,51 +384,51 @@ pub struct Head {
     pub half_step: bool,
     pub uniform: bool,
     pub range: usize,
-    /// Halva bredden och halva höjden.
+    /// Half the width and half the height.
     pub small: (bool, bool),
     pub rounding: i32,
     pub top_first: bool,
     pub repeat_first: bool,
     pub fraction: (u32, u32),
-    /// De två halvbildernas sorter.
+    /// The types of the two fields.
     pub pair: [Kind; 2],
     pub vectors: Vectors,
-    /// Skala och flytt för ljuset i bilden den bygger på: jämna och udda rader.
+    /// Scale and shift for the luma in the picture it refers to: even and odd lines.
     pub fade: [Option<(u32, u32)>; 2],
     pub four: BitPlane,
     pub skip: BitPlane,
     pub direct: BitPlane,
     pub predict: BitPlane,
-    /// Vilka makroblock som jämnas ut mot varandra när kvantiseringen är låg.
+    /// Which macroblocks are smoothed against each other when the quantization is low.
     pub overlaps: Overlaps,
     pub vector_table: usize,
     pub pattern_table: usize,
     pub quants: Quants,
     pub other_quant: u32,
-    /// Hur blocken delas, om det är lika i hela bilden.
+    /// How the blocks are split, if it is the same in the whole picture.
     pub transform: Option<u32>,
-    /// Vilka tabeller koefficienterna har, i färgen och ljuset.
+    /// Which tables the coefficients have, in the chroma and the luma.
     pub sets: [usize; 2],
     pub dc: usize,
-    // Bara med radsprång.
-    /// Den andra av två halvbilder, och om den har de udda raderna.
+    // Only when interlaced.
+    /// The second of two fields, and whether it has the odd lines.
     pub second: bool,
     pub odd: bool,
-    /// Halvbilden hämtar ur två andra. Annars säger `far` att det är den
-    /// längst bort av dem.
+    /// The field fetches from two others. Otherwise `far` says that it is the
+    /// farther one of them.
     pub two: bool,
     pub far: bool,
-    /// Så många bilder bort ligger den den bygger på.
+    /// The number of pictures to the one it refers to.
     pub distance: u32,
-    /// Skillnaderna i rörelse är större, åt sidan och på höjden.
+    /// The motion differences are larger, horizontally and vertically.
     pub longer: [bool; 2],
     pub mode_table: usize,
     pub two_table: usize,
     pub four_table: usize,
-    /// Det kan finnas fyra rörelser i ett makroblock.
+    /// There can be four motions in a macroblock.
     pub fours: bool,
     pub forward: BitPlane,
-    /// Vilka makroblock som har halvbildernas rader i var sina block.
+    /// Which macroblocks have the lines of the fields in separate blocks.
     pub fields: BitPlane,
 }
 
@@ -440,16 +440,16 @@ pub enum Overlaps {
     Some(BitPlane),
 }
 
-/// Tabell 35.
+/// Table 35.
 const KINDS: [(&str, Kind); 5] = [("0", Kind::P), ("10", Kind::B), ("110", Kind::I), ("1110", Kind::BI), ("1111", Kind::Skipped)];
 
-/// Tabell 36.
+/// Table 36.
 const IMPLICIT: [u8; 32] =
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 29, 31];
 
 impl Head {
-    /// Bara vilken sort bilden är, ur de första bitarna. För två halvbilder
-    /// sorten som gäller för båda.
+    /// Only what type the picture is, from the first bits. For two fields,
+    /// the type that applies to both.
     pub fn kind(seq: &Sequence, bits: &mut Bits) -> Option<Kind> {
         if !seq.advanced {
             bits.skip(2 + u32::from(seq.interpolated) + u32::from(seq.range_reduction));
@@ -471,7 +471,7 @@ impl Head {
         short(bits, &KINDS)
     }
 
-    /// Simple och Main: tabell 16, 17, 19 och 21.
+    /// Simple and Main: tables 16, 17, 19 and 21.
     pub fn windows(seq: &Sequence, bits: &mut Bits) -> Option<Self> {
         let mut this = Self { top_first: true, ..Self::default() };
         if seq.interpolated {
@@ -508,14 +508,14 @@ impl Head {
         (!bits.overrun()).then_some(this)
     }
 
-    /// Bildens storlek när den är förminskad, och hur många makroblock det blir.
+    /// The picture's size when it is reduced, and how many macroblocks that makes.
     pub fn size(seq: &Sequence, small: (bool, bool)) -> ((usize, usize), (usize, usize)) {
         let one = |size: usize, small: bool| if small { (size.div_ceil(2), (size.div_ceil(16) * 8).div_ceil(16)) } else { (size, size.div_ceil(16)) };
         let (w, h) = (one(seq.width, small.0), one(seq.height, small.1));
         ((w.0, h.0), (w.1, h.1))
     }
 
-    /// Advanced: tabell 18, 20, 22 och 23.
+    /// Advanced: tables 18, 20, 22 and 23.
     pub fn advanced(seq: &Sequence, bits: &mut Bits) -> Option<Self> {
         let mut this = Self { top_first: true, ..Self::default() };
         if seq.interlaced && bits.flag() {
@@ -539,7 +539,7 @@ impl Head {
             bits.skip(1);
         }
         if this.mode == Mode::Fields {
-            // Tabell 105 och 85.
+            // Tables 105 and 85.
             if pair < 4 {
                 if seq.distance {
                     this.distance = match bits.take(2) {
@@ -583,7 +583,7 @@ impl Head {
         (!bits.overrun()).then_some(this)
     }
 
-    /// Den ena halvbildens eget huvud, efter det gemensamma: tabell 87 till 89.
+    /// One field's own header, after the common one: tables 87 to 89.
     pub fn field(&self, seq: &Sequence, bits: &mut Bits, second: bool) -> Option<Self> {
         let mut this = Self { kind: self.pair[usize::from(second)], second, odd: second == self.top_first, ..self.clone() };
         let mbs = seq.field_mbs();
@@ -617,13 +617,13 @@ impl Head {
         (!bits.overrun()).then_some(this)
     }
 
-    /// Hur långt rörelsen och skillnaderna i den når.
+    /// How far the motion and the differences in it reach.
     fn reach(&mut self, seq: &Sequence, bits: &mut Bits) {
         if seq.extended {
             self.range = range(bits);
         }
         if self.mode != Mode::Progressive && seq.extended_difference {
-            // Tabell 97.
+            // Table 97.
             self.longer = match (0..3).find(|_| !bits.flag()) {
                 Some(0) => [false; 2],
                 Some(1) => [true, false],
@@ -633,7 +633,7 @@ impl Head {
         }
     }
 
-    /// En hel bild med rader ur två tider: tabell 82 till 84.
+    /// A frame with lines from two points in time: tables 82 to 84.
     fn woven(&mut self, seq: &Sequence, bits: &mut Bits) -> Option<()> {
         let mbs = seq.mbs();
         if matches!(self.kind, Kind::I | Kind::BI) {
@@ -661,7 +661,7 @@ impl Head {
         self.last(seq, bits)
     }
 
-    /// Slutet av huvudet i bilder med rörelse.
+    /// The end of the header in pictures with motion.
     fn last(&mut self, seq: &Sequence, bits: &mut Bits) -> Option<()> {
         self.differences(seq, bits)?;
         self.transforms(seq, bits);
@@ -670,7 +670,7 @@ impl Head {
         Some(())
     }
 
-    /// Hur bilden ska visas.
+    /// How the picture is to be shown.
     fn shown(&mut self, seq: &Sequence, bits: &mut Bits) {
         let mut windows = 1;
         if !seq.interlaced || seq.segmented {
@@ -706,7 +706,7 @@ impl Head {
         Some(())
     }
 
-    /// Det som är lika i alla profiler, i bilder utan rader ur två tider.
+    /// What is the same in all profiles, in pictures without lines from two points in time.
     fn rest(&mut self, seq: &Sequence, bits: &mut Bits, mbs: (usize, usize)) -> Option<()> {
         if matches!(self.kind, Kind::I | Kind::BI) {
             if seq.advanced {
@@ -761,7 +761,7 @@ impl Head {
         };
     }
 
-    /// Tabell 46 till 50.
+    /// Tables 46 to 50.
     fn vectors(&mut self, bits: &mut Bits) -> Option<()> {
         let order = if self.quant > 12 {
             [Vectors::HalfBilinear, Vectors::One, Vectors::Half, Vectors::Mixed]
@@ -772,7 +772,7 @@ impl Head {
         let mut mode = ones(bits);
         if mode == 3 && self.kind == Kind::P && bits.flag() {
             mode = ones(bits);
-            // Tabell 109.
+            // Table 109.
             let which = match self.mode {
                 Mode::Fields if !bits.flag() => if bits.flag() { [false, true] } else { [true, false] },
                 _ => [true; 2],
@@ -786,7 +786,7 @@ impl Head {
         Some(())
     }
 
-    /// Tabell 24.
+    /// Table 24.
     fn differences(&mut self, seq: &Sequence, bits: &mut Bits) -> Option<()> {
         self.quants = match seq.dquant {
             0 => return Some(()),
@@ -816,24 +816,24 @@ impl Head {
         (1..32).contains(&self.other_quant).then_some(())
     }
 
-    /// Kvantiseringen kan vara olika i olika makroblock.
+    /// The quantization can differ between macroblocks.
     pub fn varies(&self) -> bool {
         self.quants != Quants::Same
     }
 }
 
-/// Tabell 39.
+/// Table 39.
 fn set(bits: &mut Bits) -> usize {
     if bits.flag() { 1 + usize::from(bits.flag()) } else { 0 }
 }
 
-/// Hur långt rörelsen når (tabell 37).
+/// How far the motion reaches (table 37).
 fn range(bits: &mut Bits) -> usize {
     (0..3).find(|_| !bits.flag()).unwrap_or(3)
 }
 
-/// Hur långt mellan bilderna den bygger på en B-bild ligger (tabell 40). Noll
-/// är en bild som inte bygger på någon.
+/// How far between the pictures it refers to a B picture is (table 40). Zero
+/// is a picture that does not refer to any.
 fn fraction(bits: &mut Bits) -> Option<(u32, u32)> {
     const SHORT: [(u32, u32); 7] = [(1, 2), (1, 3), (2, 3), (1, 4), (3, 4), (1, 5), (2, 5)];
     const LONG: [(u32, u32); 14] =

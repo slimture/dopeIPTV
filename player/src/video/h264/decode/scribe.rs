@@ -1,11 +1,11 @@
-//! För proven: en källa som hittar på makroblocken själv och skriver ner
-//! dem, med CAVLC eller CABAC, medan avkodaren går igenom skivan som
-//! vanligt. Så får proven strömmar som ingen kodare gör, till exempel med
-//! fältbilder, och en annan avkodare får säga vad de ska bli.
+//! For the tests: a source that makes up the macroblocks itself and writes
+//! them down, with CAVLC or CABAC, while the decoder goes through the slice as
+//! usual. This gives the tests streams that no encoder makes, for example with
+//! field pictures, and another decoder gets to say what they should become.
 //!
-//! Allt som väljs här är tillåtet enligt standarden: lägen som grannarna
-//! medger, rörelse inom gränserna i bilaga A, och nivåer som håller sig
-//! inom det 8.5 tillåter på vägen genom skalning och transform.
+//! Everything chosen here is allowed by the standard: modes that the neighbors
+//! permit, motion within the limits in Annex A, and levels that stay
+//! within what 8.5 allows on the way through scaling and transform.
 use super::cabac::{CODED, CONTEXTS, LAST_FIELD, LAST_FRAME, LEVEL, MOVES, SIG_FIELD, SIG_FRAME};
 use super::mb::room8;
 use super::picture::{Frame, SliceCtx};
@@ -17,7 +17,7 @@ use super::tables::{
 };
 use crate::video::h264::bits::Res;
 
-/// Slump som går att upprepa (splitmix64).
+/// Randomness that can be repeated (splitmix64).
 pub struct Dice(u64);
 
 impl Dice {
@@ -33,7 +33,7 @@ impl Dice {
         z ^ (z >> 31)
     }
 
-    /// Ett tal från 0 och upp till, men inte med, `limit`.
+    /// A number from 0 up to, but not including, `limit`.
     fn below(&mut self, limit: u32) -> u32 {
         (((self.next() >> 32) * u64::from(limit)) >> 32) as u32
     }
@@ -46,7 +46,7 @@ impl Dice {
         self.next() >> 63 != 0
     }
 
-    /// Ett tal från `low` till och med `high`.
+    /// A number from `low` through `high`.
     fn range(&mut self, low: i32, high: i32) -> i32 {
         low + self.below((high - low + 1).max(1) as u32) as i32
     }
@@ -55,7 +55,7 @@ impl Dice {
         of[self.below(of.len() as u32) as usize]
     }
 
-    /// En av bitarna som är satta i `mask`.
+    /// One of the bits set in `mask`.
     fn one_of(&mut self, mask: u32) -> u32 {
         let mut skip = self.below(mask.count_ones().max(1));
         for bit in 0..32 {
@@ -70,11 +70,11 @@ impl Dice {
     }
 }
 
-/// Bitar på rad, den mest värda först.
+/// Bits in a row, most significant first.
 #[derive(Default)]
 pub(super) struct Bits {
     pub bytes: Vec<u8>,
-    /// Lediga bitar i sista byten.
+    /// Free bits in the last byte.
     free: u32,
 }
 
@@ -108,7 +108,7 @@ impl Bits {
         self.ue(if value > 0 { 2 * value - 1 } else { -2 * value } as u32);
     }
 
-    /// Ett kodord ur tabellerna.
+    /// A codeword from the tables.
     fn code(&mut self, code: &str) {
         for bit in code.bytes() {
             self.flag(bit == b'1');
@@ -119,12 +119,12 @@ impl Bits {
         self.free = 0;
     }
 
-    /// Antalet bitar hittills.
+    /// The number of bits so far.
     pub fn len(&self) -> usize {
         8 * self.bytes.len() - self.free as usize
     }
 
-    /// Tar bort allt efter de första `len` bitarna.
+    /// Removes everything after the first `len` bits.
     fn rewind(&mut self, len: usize) {
         self.bytes.truncate(len.div_ceil(8));
         self.free = (8 * self.bytes.len() - len) as u32;
@@ -134,38 +134,38 @@ impl Bits {
     }
 }
 
-/// Den aritmetiska kodaren (9.3.4): det avkodaren i cabac.rs gör, åt
-/// andra hållet.
+/// The arithmetic encoder (9.3.4): what the decoder in cabac.rs does, in the
+/// other direction.
 #[derive(Clone)]
 pub(super) struct Arith {
-    /// codILow och codIRange.
+    /// codILow and codIRange.
     low: u32,
     range: u32,
-    /// Bitar som väntar på att få veta om en minnessiffra kommer.
+    /// Bits waiting to find out whether a carry is coming.
     outstanding: u32,
     first: bool,
     pub states: [u8; CONTEXTS],
-    /// Bitar som avkodaren hämtar för det som är kodat (9.3.3.2.2 och
-    /// 9.3.3.2.3): så räknas ett makroblocks storlek (bilaga A.3.1 j).
+    /// Bits the decoder fetches for what is coded (9.3.3.2.2 and
+    /// 9.3.3.2.3): this is how the size of a macroblock is counted (Annex A.3.1 j).
     pub shifts: usize,
-    /// Antalet val, som 7.4.2.10 sätter en gräns för.
+    /// The number of bins, which 7.4.2.10 sets a limit for.
     pub bins: usize,
 }
 
 impl Arith {
-    /// `table` är 0 för I-skivor och annars cabac_init_idc + 1.
+    /// `table` is 0 for I slices and otherwise cabac_init_idc + 1.
     pub fn new(table: usize, slice_qp: i32) -> Self {
         let states = MOVES.start[table * 52 + slice_qp.clamp(0, 51) as usize];
         Self { low: 0, range: 510, outstanding: 0, first: true, states, shifts: 0, bins: 0 }
     }
 
-    /// Börjar om efter proven i ett I_PCM-block (9.3.1.2).
+    /// Starts over after the samples in an I_PCM block (9.3.1.2).
     fn restart(&mut self) {
         (self.low, self.range, self.outstanding, self.first) = (0, 510, 0, true);
     }
 
-    /// PutBit: den första biten skrivs aldrig, och väntande bitar blir
-    /// motsatsen till den som kom.
+    /// PutBit: the first bit is never written, and waiting bits become
+    /// the opposite of the one that came.
     fn put(&mut self, out: &mut Bits, bit: bool) {
         if self.first {
             self.first = false;
@@ -230,8 +230,8 @@ impl Arith {
         self.bins += 1;
     }
 
-    /// EncodeTerminate (9.3.4.5). En etta tömmer kodaren, och det sista
-    /// som skrivs är då en etta: rbsp_stop_one_bit när skivan är slut.
+    /// EncodeTerminate (9.3.4.5). A one empties the encoder, and the last thing
+    /// written is then a one: rbsp_stop_one_bit when the slice is over.
     pub fn terminate(&mut self, out: &mut Bits, bit: bool) {
         self.range -= 2;
         self.bins += 1;
@@ -240,7 +240,7 @@ impl Arith {
             return;
         }
         self.low += self.range;
-        // EncodeFlush. Avkodaren hämtar inget mer efter en etta.
+        // EncodeFlush. The decoder fetches nothing more after a one.
         let shifts = self.shifts;
         self.range = 2;
         self.renorm(out);
@@ -251,30 +251,30 @@ impl Arith {
     }
 }
 
-/// Hur en skiva är lagd: chanser i procent.
+/// How a slice is set up: chances in percent.
 struct Mood {
     skip: u32,
     intra: u32,
     pcm: u32,
     direct: u32,
-    /// Fyra delar om 8x8 i stället för större.
+    /// Four 8x8 parts instead of larger ones.
     split: u32,
     field: u32,
     transform8: u32,
-    /// Rörelsen blir som förutsagt.
+    /// The motion becomes as predicted.
     still: u32,
-    /// Rörelsen går till gränsen för vad som är tillåtet.
+    /// The motion goes to the limit of what is allowed.
     far: u32,
-    /// Ett block blir tomt.
+    /// A block becomes empty.
     empty: u32,
-    /// En nivå blir så stor som ryms.
+    /// A level becomes as large as fits.
     big: u32,
     qp: u32,
-    /// coded_block_pattern utan luma, eller utan kroma.
+    /// coded_block_pattern without luma, or without chroma.
     bare: u32,
 }
 
-/// coeff_token för `total` koefficienter varav `ones` avslutande ettor.
+/// coeff_token for `total` coefficients of which `ones` are trailing ones.
 fn token(table: usize, total: usize, ones: usize) -> &'static str {
     let codes: &[(&str, u8, u8)] = match table {
         0 => &TOKEN_0,
@@ -287,63 +287,63 @@ fn token(table: usize, total: usize, ones: usize) -> &'static str {
     codes.iter().find(|c| usize::from(c.1) == ones && usize::from(c.2) == total).map_or("", |c| c.0)
 }
 
-/// Skriver med CAVLC, eller med CABAC när `C` är sant.
+/// Writes with CAVLC, or with CABAC when `C` is true.
 pub struct Scribe<const C: bool> {
     dice: Dice,
     out: Bits,
-    /// Kodaren som bitarna går genom med CABAC.
+    /// The encoder that the bits go through with CABAC.
     arith: Arith,
     mood: Mood,
     mbaff: bool,
     chroma: bool,
-    /// Kroma är sexton rader högt i makroblocket (4:2:2).
+    /// Chroma is sixteen rows high in the macroblock (4:2:2).
     tall: bool,
-    /// Cb och Cr kodas som luman (4:4:4).
+    /// Cb and Cr are coded like luma (4:4:4).
     whole: bool,
-    /// Skriv inget som FFmpeg avkodar på annat sätt än standarden.
+    /// Write nothing that FFmpeg decodes differently from the standard.
     wary: bool,
-    /// I_PCM får förekomma.
+    /// I_PCM may occur.
     pcm: bool,
-    /// level_prefix över 15 finns bara i High och uppåt (9.2.2.1).
+    /// level_prefix above 15 exists only in High and up (9.2.2.1).
     long_levels: bool,
-    /// Så långt, i kvarts prov, är det till andra sidan bilden.
+    /// This far, in quarter samples, it is to the other side of the picture.
     reach: [i32; 2],
-    /// Det finns en bild på första platsen i de listor skivan har.
+    /// There is a picture at the first position in the lists the slice has.
     inter: bool,
-    /// mb_skip_run så långt.
+    /// mb_skip_run so far.
     run: u32,
     last: bool,
-    /// Frågor om skivans slut hittills: i en bild med par kommer två per
-    /// par med CAVLC, och bara den andra kan vara slutet.
+    /// Queries about the end of the slice so far: in a picture with pairs two come per
+    /// pair with CAVLC, and only the second can be the end.
     ends: u32,
-    /// Makroblock i skivan hittills, för gränsen i 7.4.2.10.
+    /// Macroblocks in the slice so far, for the limit in 7.4.2.10.
     mbs: usize,
     around: ([bool; 2], bool, bool, bool),
-    /// Makroblocket som skrivs förutsägs inom bilden.
+    /// The macroblock being written is predicted within the picture.
     intra: bool,
-    /// Det har transform 8x8, och de här bitarna för luma i
+    /// It has transform 8x8, and these bits for luma in
     /// coded_block_pattern.
     large: bool,
     luma: u32,
-    /// Högsta QPY där en nivå ryms i ett 8x8-block, inom bilden och
-    /// mellan bilder.
+    /// Highest QPY where a level fits in an 8x8 block, within the picture and
+    /// between pictures.
     top8: [i32; 2],
     motion: (i32, i32, i32),
     qp: (i32, i32),
     room: i32,
     refs: u32,
     direct: bool,
-    /// Ett makroblock är påbörjat. Det började vid `start`, i bitar, och
-    /// får bli så här stort: 128 bitar mer än samma makroblock som I_PCM
-    /// (bilaga A.3.1 j).
+    /// A macroblock is started. It began at `start`, in bits, and
+    /// may become this large: 128 bits more than the same macroblock as I_PCM
+    /// (Annex A.3.1 j).
     open: bool,
     start: usize,
     most: usize,
 }
 
 impl<const C: bool> Scribe<C> {
-    /// `header` är skivans NAL-enhet utan skyddsbyte, där de första
-    /// `header_bits` bitarna är huvudet som ska stå kvar.
+    /// `header` is the slice's NAL unit without emulation prevention bytes, where the first
+    /// `header_bits` bits are the header that must remain.
     pub fn new<P: Pixel>(seed: u64, wary: bool, frame: &Frame<P>, s: &SliceCtx, header: &[u8], header_bits: usize) -> Self {
         let mut dice = Dice::new(seed);
         let mood = Mood {
@@ -382,9 +382,9 @@ impl<const C: bool> Scribe<C> {
             whole: g.chroma == 3,
             tall: g.chroma == 2,
             wary,
-            // Vid fler än 8 bitar räknar FFmpeg I_PCM som det lägsta
-            // steget i kantfiltret och inte som 0 (8.7.2.2), så där går
-            // det bara att jämföra bilder som inte filtreras alls.
+            // With more than 8 bits FFmpeg counts I_PCM as the lowest
+            // step in the deblocking filter and not as 0 (8.7.2.2), so there
+            // only pictures that are not filtered at all can be compared.
             pcm: !wary || g.depth == 8 || frame.picture.slices.iter().all(|slice| slice.header.disable_deblocking_filter_idc == 1),
             long_levels: frame.picture.sps.profile_idc >= 100,
             reach: [64 * g.mbw as i32 + 80, 64 * g.mbh as i32 + 80],
@@ -409,32 +409,32 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// Bara halva kolumnen till vänster får användas: ett fält bredvid
-    /// ett par helbilder där det ena är inter, med constrained_intra_pred.
+    /// Only half the column to the left may be used: a field next to
+    /// a pair of frame macroblocks where one is inter, with constrained_intra_pred.
     fn half(&self) -> bool {
         self.around.0[0] != self.around.0[1]
     }
 
-    /// Bitar hittills, så som ett makroblocks storlek räknas.
+    /// Bits so far, the way the size of a macroblock is counted.
     fn spent(&self) -> usize {
         if C { self.arith.shifts } else { self.out.len() }
     }
 
-    /// Bitar kvar av makroblocket när `spare` läggs undan till resten.
+    /// Bits left of the macroblock when `spare` is set aside for the rest.
     fn left(&self, spare: usize) -> usize {
         (self.start + self.most).saturating_sub(self.spent() + spare)
     }
 
-    /// Makroblocket är färdigt, om något var påbörjat.
+    /// The macroblock is finished, if one was started.
     fn close(&mut self) {
         if std::mem::take(&mut self.open) {
-            assert!(self.spent() - self.start <= self.most, "ett makroblock blev större än det får vara");
+            assert!(self.spent() - self.start <= self.most, "a macroblock became larger than allowed");
         }
     }
 
-    /// Skivan som NAL-enhet: det som skrevs, avslutningen och skyddsbyte.
+    /// The slice as a NAL unit: what was written, the ending and emulation prevention bytes.
     pub fn finish(mut self) -> Vec<u8> {
-        // Med CABAC är kodarens sista bit den avslutande ettan.
+        // With CABAC the encoder's last bit is the terminating one.
         if !C {
             self.out.flag(true);
         }
@@ -449,17 +449,17 @@ impl<const C: bool> Scribe<C> {
             nal.push(byte);
         }
         if C {
-            // Många val på få byte ska vägas upp med cabac_zero_word
-            // (7.4.2.10 och 9.3.4.6). Gränsen gäller bilden; hålls den i
-            // varje skiva för dess makroblock hålls den också där.
+            // Many bins in few bytes must be balanced with cabac_zero_word
+            // (7.4.2.10 and 9.3.4.6). The limit applies to the picture; if it is kept in
+            // each slice for its macroblocks, it is kept there too.
             let raw = self.most - 128;
             let needed = (3 * (32 * self.arith.bins).saturating_sub(raw * self.mbs)).div_ceil(1024);
             let mut words = needed.saturating_sub(nal.len()).div_ceil(3);
-            // Och ibland står det några fast de inte behövs.
+            // And sometimes there are a few even though they are not needed.
             if self.dice.chance(5) {
                 words += 1 + self.dice.below(3) as usize;
             }
-            // Efter två nollor kommer skyddsbyten, också sist (7.4.1).
+            // After two zeros comes the emulation prevention byte, also at the end (7.4.1).
             for _ in 0..words {
                 nal.extend([0, 0, 3]);
             }
@@ -467,7 +467,7 @@ impl<const C: bool> Scribe<C> {
         nal
     }
 
-    /// mb_type bland I-typerna (tabell 7-11).
+    /// mb_type among the I types (table 7-11).
     fn intra_type(&mut self) -> u32 {
         if self.dice.chance(self.mood.pcm) && self.pcm {
             return 25;
@@ -475,7 +475,7 @@ impl<const C: bool> Scribe<C> {
         if self.dice.flag() {
             return 0;
         }
-        // Intra_16x16: lodrätt, vågrätt, DC och plan.
+        // Intra_16x16: vertical, horizontal, DC and plane.
         let (left, top, corner, _) = self.around;
         let left = left[0] && left[1];
         let modes = u32::from(top) | u32::from(left) << 1 | 4 | u32::from(left && top && corner) << 3;
@@ -483,7 +483,7 @@ impl<const C: bool> Scribe<C> {
         1 + self.dice.one_of(modes) + 4 * colour + 12 * self.dice.below(2)
     }
 
-    /// Storleken på en nivå: oftast liten.
+    /// The size of a level: usually small.
     fn size(&mut self) -> i32 {
         let roll = self.dice.below(100);
         if roll < self.mood.big {
@@ -498,9 +498,9 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// level_prefix och level_suffix för en nivåkod (9.2.2.1, baklänges).
+    /// level_prefix and level_suffix for a level code (9.2.2.1, backwards).
     fn level(&mut self, code: u32, suffix_length: u32) {
-        // Hit räcker level_prefix under 15.
+        // A level_prefix below 15 reaches this far.
         let plain = if suffix_length == 0 { 14 } else { 15 << suffix_length };
         if code < plain {
             self.out.put(1, (code >> suffix_length) + 1);
@@ -509,8 +509,8 @@ impl<const C: bool> Scribe<C> {
             self.out.put(1, 15);
             self.out.put(u64::from(code - 14), 4);
         } else {
-            // level_prefix 15 bär tolv bitar, och varje steg över det en
-            // bit till.
+            // level_prefix 15 carries twelve bits, and each step above it one
+            // bit more.
             let rest = code - if suffix_length == 0 { 30 } else { plain };
             let extra = (rest + 4096).ilog2() - 12;
             self.out.put(1, 16 + extra);
@@ -518,18 +518,18 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// Ett val med tillståndet `ctx`.
+    /// A bin with the state `ctx`.
     fn bin(&mut self, ctx: usize, bit: bool) {
         self.arith.decide(&mut self.out, ctx, bit);
     }
 
-    /// Ett val utan tillstånd.
+    /// A bin without state.
     fn raw(&mut self, bit: bool) {
         self.arith.bypass(&mut self.out, bit);
     }
 
-    /// Unär kod som i `Cabac::unary`: `value` ettor och sedan en nolla,
-    /// utom när `max` är nått.
+    /// Unary code as in `Cabac::unary`: `value` ones and then a zero,
+    /// except when `max` is reached.
     fn unary(&mut self, first: usize, second: usize, rest: usize, value: u32, max: u32) {
         let mut ctx = first;
         for i in 0..value {
@@ -541,7 +541,7 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// Exp-Golomb av ordning `k` utan tillstånd (9.3.2.3).
+    /// Exp-Golomb of order `k` without state (9.3.2.3).
     fn golomb(&mut self, mut k: u32, mut value: u32) {
         while value >= 1 << k {
             self.raw(true);
@@ -554,7 +554,7 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// mb_type inom bilden (tabell 9-36), med tillstånden som i
+    /// mb_type within the picture (table 9-36), with the states as in
     /// `Cabac::mb_type_intra`.
     fn intra_bins(&mut self, value: u32, first: usize, ctx: [usize; 5]) {
         self.bin(first, value != 0);
@@ -575,7 +575,7 @@ impl<const C: bool> Scribe<C> {
         self.bin(ctx[4], mode & 1 != 0);
     }
 
-    /// mb_type (tabell 9-36 och 9-37).
+    /// mb_type (tables 9-36 and 9-37).
     fn type_bins(&mut self, slice: usize, inc: usize, value: u32) {
         match (slice, value) {
             (2, _) => self.intra_bins(value, 3 + inc, [6, 7, 8, 9, 10]),
@@ -584,7 +584,7 @@ impl<const C: bool> Scribe<C> {
                 self.intra_bins(value - 5, 17, [18, 19, 19, 20, 20]);
             }
             (0, _) => {
-                // 16x16, 16x8, 8x16 och 8x8: 000, 011, 010 och 001.
+                // 16x16, 16x8, 8x16 and 8x8: 000, 011, 010 and 001.
                 let halves = value == 1 || value == 2;
                 self.bin(14, false);
                 self.bin(15, halves);
@@ -599,7 +599,7 @@ impl<const C: bool> Scribe<C> {
             _ => {
                 self.bin(27 + inc, true);
                 self.bin(30, true);
-                // Fyra bitar, och för några typer en femte.
+                // Four bits, and for some types a fifth.
                 let (bits, more) = match value {
                     3..=10 => (value - 3, None),
                     11 => (14, None),
@@ -621,10 +621,10 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// sub_mb_type (tabell 9-37 och 9-38).
+    /// sub_mb_type (tables 9-37 and 9-38).
     fn sub_bins(&mut self, b_slice: bool, value: u32) {
         if !b_slice {
-            // 8x8, 8x4, 4x8 och 4x4: 1, 00, 011 och 010.
+            // 8x8, 8x4, 4x8 and 4x4: 1, 00, 011 and 010.
             self.bin(21, value == 0);
             if value != 0 {
                 self.bin(22, value != 1);
@@ -658,7 +658,7 @@ impl<const C: bool> Scribe<C> {
         self.bin(39, rest & 1 != 0);
     }
 
-    /// En komponent av mvd (UEG3 med uCoff 9), som `Cabac::mvd` läser.
+    /// One component of mvd (UEG3 with uCoff 9), as `Cabac::mvd` reads it.
     fn mvd_bins(&mut self, vertical: bool, sum: u32, delta: i32) {
         let base = if vertical { 47 } else { 40 };
         let size = delta.unsigned_abs();
@@ -677,14 +677,14 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// Ett block som har koefficienter (7.3.5.3.3): var de står, och
-    /// sedan nivåerna. Båda listorna har den sista platsen först.
+    /// A block that has coefficients (7.3.5.3.3): where they are, and
+    /// then the levels. Both lists have the last position first.
     fn coefficients(&mut self, cat: usize, max: usize, field: bool, places: &[usize], levels: &[i32]) {
         let (sig, last) = if field { (SIG_FIELD[cat], LAST_FIELD[cat]) } else { (SIG_FRAME[cat], LAST_FRAME[cat]) };
         let mut next = places.len();
         for i in 0..max - 1 {
             let (sig_inc, last_inc) = match cat {
-                // Kromats DC: Min(levelListIdx / NumC8x8, 2).
+                // Chroma DC: Min(levelListIdx / NumC8x8, 2).
                 3 => {
                     let inc = (i / (max / 4)).min(2);
                     (inc, inc)
@@ -709,7 +709,7 @@ impl<const C: bool> Scribe<C> {
             let size = value.unsigned_abs();
             self.bin(level + if larger != 0 { 0 } else { (1 + ones).min(4) }, size > 1);
             if size > 1 {
-                // Upp till fjorton ettor med tillstånd, sedan Exp-Golomb.
+                // Up to fourteen ones with state, then Exp-Golomb.
                 let ctx = level + 5 + larger.min(most);
                 for _ in 0..(size - 2).min(13) {
                     self.bin(ctx, true);
@@ -727,8 +727,8 @@ impl<const C: bool> Scribe<C> {
         }
     }
 
-    /// Ett block med CAVLC (9.2). Blir det dyrare än `budget` bitar
-    /// skrivs ett tomt block i stället, och svaret är falskt.
+    /// A block with CAVLC (9.2). If it costs more than `budget` bits
+    /// an empty block is written instead, and the answer is false.
     fn tokens(&mut self, table: usize, max: usize, levels: &[i32], zeros: usize, runs: &[usize], budget: usize) -> bool {
         let total = levels.len();
         let ones = levels.iter().take(3).take_while(|level| level.abs() == 1).count();
@@ -743,7 +743,7 @@ impl<const C: bool> Scribe<C> {
         let mut suffix_length = u32::from(total > 10 && ones < 3);
         for (i, &level) in levels.iter().enumerate().skip(ones) {
             let mut code = if level > 0 { 2 * level - 2 } else { -2 * level - 1 } as u32;
-            // Efter färre än tre ettor kan nästa nivå inte vara en etta.
+            // After fewer than three ones the next level cannot be a one.
             if i == ones && ones < 3 {
                 code -= 2;
             }
@@ -755,7 +755,7 @@ impl<const C: bool> Scribe<C> {
                 suffix_length += 1;
             }
         }
-        // Nollorna före och mellan nivåerna (9.2.3).
+        // The zeros before and between the levels (9.2.3).
         let mut zeros = zeros;
         if total < max {
             let codes = match table {
@@ -822,7 +822,7 @@ impl<const C: bool> Source for Scribe<C> {
         self.close();
         self.ends += 1;
         if C {
-            // end_of_slice_flag, efter varje makroblock eller par.
+            // end_of_slice_flag, after each macroblock or pair.
             self.mbs += if self.mbaff { 2 } else { 1 };
             let last = std::mem::take(&mut self.last);
             self.arith.terminate(&mut self.out, last);
@@ -841,14 +841,14 @@ impl<const C: bool> Source for Scribe<C> {
 
     fn mb_type(&mut self, slice: usize, inc: usize) -> Res<u32> {
         self.close();
-        // Med halva vänsterkanten räknar FFmpeg kroma i 4:2:2 på sitt
-        // eget sätt, så där skrivs inget inom bilden om det går.
+        // With half the left edge FFmpeg computes chroma in 4:2:2 in its
+        // own way, so nothing within the picture is written there if possible.
         let intra = self.dice.chance(self.mood.intra) && !(self.wary && self.half() && self.tall);
         let value = if slice == 2 || !self.inter || intra {
             [5, 23, 0][slice] + self.intra_type()
         } else if slice == 0 {
-            // P_8x8, och P_8x8ref0 som bara finns med CAVLC, eller en av
-            // de tre större.
+            // P_8x8, and P_8x8ref0 which only exists with CAVLC, or one of
+            // the three larger ones.
             if !self.dice.chance(self.mood.split) {
                 self.dice.below(3)
             } else if C {
@@ -885,12 +885,12 @@ impl<const C: bool> Source for Scribe<C> {
     }
 
     fn transform8(&mut self, inc: usize) -> Res<bool> {
-        // Provet snett upp till vänster om rad 8 hör till det övre i
-        // paret till vänster när ett fält står bredvid helbilder, och
-        // till det undre fältet när en helbild står bredvid fält
-        // (tabell 6-4). FFmpeg räknar det till samma makroblock som
-        // raderna under. Intra_8x8 jämnar ut kanten med det provet, så
-        // där de två säger olika skrivs ingen Intra_8x8.
+        // The sample diagonally up to the left of row 8 belongs to the upper one in
+        // the pair to the left when a field is next to frame macroblocks, and
+        // to the lower field when a frame macroblock is next to fields
+        // (table 6-4). FFmpeg counts it to the same macroblock as the
+        // rows below. Intra_8x8 smooths the edge with that sample, so
+        // where the two disagree no Intra_8x8 is written.
         let flag = self.dice.chance(self.mood.transform8) && !(self.wary && self.intra && self.around.3);
         self.large = flag;
         if C { self.bin(399 + inc, flag) } else { self.out.flag(flag) }
@@ -901,7 +901,7 @@ impl<const C: bool> Source for Scribe<C> {
         let mode = if allowed >> predicted & 1 != 0 && self.dice.chance(35) { predicted } else { self.dice.one_of(u32::from(allowed)) as u8 };
         let rem = mode - u8::from(mode > predicted);
         if C {
-            // De tre bitarna kommer med den minst värda först.
+            // The three bits come least significant first.
             self.bin(68, mode == predicted);
             for bit in 0..if mode == predicted { 0 } else { 3 } {
                 self.bin(69, rem >> bit & 1 != 0);
@@ -916,9 +916,9 @@ impl<const C: bool> Source for Scribe<C> {
     }
 
     fn chroma_mode(&mut self, inc: usize, allowed: u8) -> Res<u8> {
-        // Med halva vänsterkanten räknar FFmpeg alltid medelvärde, också
-        // när strömmen säger rakt ner (8.3.4.3). Det går inte att
-        // jämföra, så bara medelvärdet skrivs.
+        // With half the left edge FFmpeg always computes the mean, even
+        // when the stream says straight down (8.3.4.3). That cannot be
+        // compared, so only the mean is written.
         let allowed = if self.wary && self.half() { 1 } else { allowed };
         let mode = self.dice.one_of(u32::from(allowed));
         if C { self.unary(64 + inc, 67, 67, mode, 3) } else { self.out.ue(mode) }
@@ -930,7 +930,7 @@ impl<const C: bool> Source for Scribe<C> {
         if C {
             self.unary(54 + inc, 58, 59, value, 32);
         } else if count == 2 {
-            // te(v): en omvänd bit när bara 0 och 1 finns.
+            // te(v): an inverted bit when only 0 and 1 exist.
             self.out.flag(value == 0);
         } else {
             self.out.ue(value);
@@ -958,8 +958,8 @@ impl<const C: bool> Source for Scribe<C> {
             predicted + self.dice.range(-span, span)
         };
         let mut delta = target.clamp(low, high) - predicted;
-        // En lång vektor får inte äta upp det makroblocket får kosta:
-        // resten av huvudet och tomma block ska också få plats.
+        // A long vector must not use up what the macroblock may cost:
+        // the rest of the header and empty blocks must also fit.
         if C {
             let before = (self.out.len(), self.arith.clone());
             self.mvd_bins(vertical, sum, delta);
@@ -991,7 +991,7 @@ impl<const C: bool> Source for Scribe<C> {
         self.luma = luma;
         if C {
             for block in 0..4 {
-                // Inom makroblocket räknas en granne vars bit är noll.
+                // Within the macroblock a neighbor whose bit is zero counts.
                 let a = if block & 1 != 0 { luma >> (block - 1) & 1 == 0 } else { ctx.a[block >> 1] };
                 let b = if block & 2 != 0 { luma >> (block - 2) & 1 == 0 } else { ctx.b[block & 1] };
                 self.bin(73 + usize::from(a) + 2 * usize::from(b), luma >> block & 1 != 0);
@@ -1018,20 +1018,20 @@ impl<const C: bool> Source for Scribe<C> {
         } else if self.dice.flag() {
             self.dice.range(-3, 3)
         } else {
-            // Det nya värdet slår runt (7-37), så varje mål går att nå.
+            // The new value wraps around (7-37), so every target can be reached.
             (self.dice.range(lowest, 51) - now + half).rem_euclid(all) - half
         };
         if !C {
             self.out.se(delta);
             return Ok(delta);
         }
-        // Ett 8x8-block har ingen coded_block_flag här: finns det med
-        // har det minst en nivå, och den ska rymmas vid det QP som blir.
+        // An 8x8 block has no coded_block_flag here: if it is included
+        // it has at least one level, which must fit at the QP that results.
         let highest = self.top8[usize::from(!self.intra)];
         if self.large && self.luma != 0 && (now + delta - lowest).rem_euclid(all) + lowest > highest {
             delta = (self.dice.range(lowest, highest) - now + half).rem_euclid(all) - half;
         }
-        // Tabell 9-3: 1, -1, 2, -2 och så vidare.
+        // Table 9-3: 1, -1, 2, -2 and so on.
         let code = if delta > 0 { 2 * delta - 1 } else { -2 * delta } as u32;
         self.unary(60 + inc, 62, 63, code, 256);
         Ok(delta)
@@ -1051,16 +1051,16 @@ impl<const C: bool> Source for Scribe<C> {
             self.out.put(u64::from(value), bits);
             *sample = value as i32;
         }
-        // Kodaren börjar om efter proven (9.3.1.2).
+        // The encoder starts over after the samples (9.3.1.2).
         self.arith.restart();
         Ok(())
     }
 
     fn block(&mut self, cat: usize, ctx: u32, max: usize, field: bool, mut put: impl FnMut(usize, i32)) -> Res<u8> {
-        // Med CABAC har ett 8x8-block ingen coded_block_flag utanför
-        // 4:4:4, så det kan inte vara tomt.
+        // With CABAC an 8x8 block has no coded_block_flag outside
+        // 4:4:4, so it cannot be empty.
         let flagged = !C || ctx != UNFLAGGED;
-        // Nivåerna, den sista i blocket först (9.2.2).
+        // The levels, the last in the block first (9.2.2).
         let mut levels = [0i32; 64];
         let mut total = 0;
         if !flagged || !self.dice.chance(self.mood.empty) {
@@ -1073,8 +1073,8 @@ impl<const C: bool> Source for Scribe<C> {
                 total += 1;
             }
         }
-        assert!(flagged || total > 0, "ett block som inte får vara tomt har inget utrymme");
-        // Nollorna före och mellan nivåerna (9.2.3), och platserna de ger.
+        assert!(flagged || total > 0, "a block that must not be empty has no room");
+        // The zeros before and between the levels (9.2.3), and the positions they give.
         let mut zeros = 0;
         let mut runs = [0usize; 64];
         let mut places = [0usize; 64];
@@ -1097,8 +1097,8 @@ impl<const C: bool> Source for Scribe<C> {
                 at -= runs[i] + 1;
             }
         }
-        // Så här mycket får blocket kosta: de block som kommer efter ska
-        // få plats som tomma, med högst sex bitar var.
+        // This is how much the block may cost: the blocks that come after must
+        // fit as empty ones, with at most six bits each.
         let budget = self.left(if self.whole { 600 } else { 300 });
         if C {
             let before = (self.out.len(), self.arith.clone(), self.spent());
@@ -1111,8 +1111,8 @@ impl<const C: bool> Source for Scribe<C> {
             }
             self.coefficients(cat, max, field, &places[..total], &levels[..total]);
             if self.spent() - before.2 > budget {
-                // För dyrt: blocket blir tomt i stället, eller får en
-                // enda nivå på första platsen.
+                // Too expensive: the block becomes empty instead, or gets a
+                // single level at the first position.
                 self.out.rewind(before.0);
                 self.arith = before.1;
                 if flagged {
@@ -1138,7 +1138,7 @@ impl<const C: bool> Source for Scribe<C> {
         for (&place, &level) in places.iter().zip(&levels[..total]) {
             put(place, level);
         }
-        // Avkodaren vill ha TotalCoeff med CAVLC och annars en flagga.
+        // The decoder wants TotalCoeff with CAVLC and otherwise a flag.
         Ok(if C { 1 } else { total as u8 })
     }
 
@@ -1212,7 +1212,7 @@ mod tests {
 
     #[test]
     fn ett_block_som_kostar_for_mycket_blir_tomt() {
-        // Ett makroblock får kosta 3200 bitar vid åtta bitar och 4:2:0.
+        // A macroblock may cost 3200 bits at eight bits and 4:2:0.
         for seed in 0..200u64 {
             let mut scribe = scribe::<false>(seed, true);
             scribe.mood.empty = 0;
@@ -1278,13 +1278,13 @@ mod tests {
             }
             assert!(!bits.more_data() && !bits.overrun(), "frö {seed}: fel antal bitar");
         }
-        // Både fulla block och nivåer som kräver långa prefix har prövats.
+        // Both full blocks and levels that require long prefixes have been tested.
         assert!(filled.iter().all(|&count| count > 0), "{filled:?}");
         assert!(biggest > 20000, "{biggest}");
     }
 
-    /// Går igenom en påhittad följd av syntaxelement, med frågor som inte
-    /// beror på källan, och ger tillbaka alla svaren.
+    /// Goes through a made-up sequence of syntax elements, with queries that do not
+    /// depend on the source, and returns all the answers.
     fn walk<S: Source>(src: &mut S, seed: u64, kinds: &mut [u32; 13]) -> Vec<i64> {
         let mut r = Dice::new(seed);
         let mut seen = Vec::new();
@@ -1383,18 +1383,18 @@ mod tests {
             assert!(reader.finished() && !reader.overrun(), "frö {seed}: fel antal bitar");
             pcm += written.len() / 384;
         }
-        // Allt har förekommit, också I_PCM och nollor efter skivans slut.
+        // Everything has occurred, also I_PCM and zeros after the end of the slice.
         assert!(kinds.iter().all(|&count| count > 1000), "{kinds:?}");
         assert!(pcm > 100 && padded > 50, "{pcm} {padded}");
     }
 
     #[test]
     fn makroblock_med_cabac_haller_sig_inom_gransen() {
-        // 3200 bitar vid åtta bitar och 4:2:0, och en snävare gräns som
-        // inte finns i standarden för att det ska bli trångt oftare.
-        // Blocken om 8x8 har ingen coded_block_flag och blir därför aldrig
-        // tomma: när de inte får plats blir det en enda etta på första
-        // platsen.
+        // 3200 bits at eight bits and 4:2:0, and a tighter limit that
+        // is not in the standard, to make space run short more often.
+        // The 8x8 blocks have no coded_block_flag and therefore never become
+        // empty: when they do not fit they become a single one at the first
+        // position.
         let (mut nearly, mut cut) = (0, 0);
         for seed in 0..300u64 {
             let mut scribe = scribe::<true>(seed, true);
@@ -1425,9 +1425,9 @@ mod tests {
 
     #[test]
     fn manga_val_pa_fa_byte_vags_upp_med_nollor() {
-        // Femtio tusen överhoppade makroblock ryms på några hundra byte.
-        // Sägs det att skivan bara har ett makroblock är det för många val
-        // (7.4.2.10), och då ska skivan fyllas ut.
+        // Fifty thousand skipped macroblocks fit in a few hundred bytes.
+        // If the slice is said to have only one macroblock, that is too many bins
+        // (7.4.2.10), and the slice must then be padded.
         let mut scribe = scribe::<true>(1, true);
         scribe.mood.skip = 100;
         scribe.most = 128 + 3072;

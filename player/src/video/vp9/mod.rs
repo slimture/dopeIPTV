@@ -1,6 +1,6 @@
-//! VP9 i programvara, efter "VP9 Bitstream & Decoding Process
-//! Specification" version 0.6. Siffror som 8.5.1 i kommentarerna är
-//! avsnitt i den.
+//! VP9 in software, following the "VP9 Bitstream & Decoding Process
+//! Specification" version 0.6. Numbers like 8.5.1 in the comments are
+//! sections in it.
 pub(super) mod bits;
 mod decoder;
 mod filter;

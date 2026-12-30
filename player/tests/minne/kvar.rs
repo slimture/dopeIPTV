@@ -1,4 +1,4 @@
-//! Kanal efter kanal: det som en kanal tog ska vara borta när den stoppas.
+//! Channel after channel: what a channel took is gone when it is stopped.
 use super::{MB, NOW, alone, mb};
 use dopeplayer::audio::silent::Silent;
 use dopeplayer::player::{Player, Poll, Source};
@@ -6,13 +6,13 @@ use std::io::Cursor;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
-/// Så mycket minne har processen enligt systemet.
+/// How much memory the process has according to the system.
 fn resident() -> usize {
     let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
     text.split(' ').nth(1).and_then(|n| n.parse::<usize>().ok()).map_or(0, |n| n * 4096)
 }
 
-/// Spelar en stund. Ger tiden till första bilden.
+/// Plays for a while. Returns the time to the first picture.
 fn play(player: &Player, file: &[u8], time: Duration) -> Duration {
     let start = Instant::now();
     player.change(Source::File(Box::new(Cursor::new(file.to_vec()))));
@@ -45,7 +45,7 @@ fn inget_ligger_kvar_efter_stopp() {
             playing = playing.max(NOW.load(Relaxed).saturating_sub(before));
             drop(player);
             at_once.push(NOW.load(Relaxed) as isize - before as isize);
-            // Det tunga släpps i andra trådar, så att den som stoppar inte väntar.
+            // The heavy parts are released in other threads, so that whoever stops does not wait.
             let start = Instant::now();
             while NOW.load(Relaxed) as isize - before as isize > MB as isize / 16 && start.elapsed() < Duration::from_secs(3) {
                 std::thread::sleep(Duration::from_millis(1));

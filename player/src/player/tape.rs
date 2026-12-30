@@ -1,20 +1,20 @@
-//! Det senaste ljudet som har lämnats till ljudkortet, med sin tid i strömmen, så att
-//! det går att rita det som hörs just nu. Tomt och utan kostnad tills någon ber om det.
+//! The latest sound handed to the audio device, with its time in the stream, so that
+//! what is heard right now can be drawn. Empty and without cost until someone asks for it.
 use super::SECOND;
 use std::collections::VecDeque;
 
-/// Så mycket sparas. Ljudkortet ligger högst en halv sekund efter.
+/// This much is kept. The audio device is at most half a second behind.
 const KEPT: f64 = 2.0 * SECOND as f64;
 
 #[derive(Debug, Default)]
 pub struct Tape {
     on: bool,
     rate: u32,
-    /// Vänster och höger.
+    /// Left and right.
     frames: VecDeque<[f32; 2]>,
-    /// Hur många som har kastats före den första.
+    /// How many have been discarded before the first.
     gone: u64,
-    /// Från och till vilken tid, var det börjar och hur många.
+    /// From and to which time, where it starts and how many.
     parts: VecDeque<(f64, f64, u64, usize)>,
 }
 
@@ -41,7 +41,7 @@ impl Tape {
         self.frames.extend(samples.chunks_exact(channels).map(|f| match *f {
             [one] => [one; 2],
             [left, right] => [left, right],
-            // Mitten är oftast det som hörs mest.
+            // The center is usually what is heard the most.
             [left, right, middle, ..] => [left + 0.7 * middle, right + 0.7 * middle],
             [] => [0.0; 2],
         }));
@@ -52,13 +52,13 @@ impl Tape {
         }
     }
 
-    /// De `count` sista som hörs vid `time`, och frekvensen. Det som saknas är tystnad.
+    /// The last `count` heard at `time`, and the sample rate. What is missing is silence.
     pub fn heard(&self, time: f64, count: usize) -> Option<(u32, Vec<[f32; 2]>)> {
         if self.rate == 0 {
             return None;
         }
         let part = self.parts.iter().rev().find(|p| p.0 <= time);
-        // Efter det sista är det tyst, men lite för tidigt frågat gör inget.
+        // After the last it is silent, but asking a little too early does no harm.
         let end = part.map_or(0, |&(from, to, at, long)| {
             let into = ((time - from) / (to - from).max(1.0) * long as f64) as u64;
             at + if into <= long as u64 { into } else { into.min(long as u64 + count as u64) }
@@ -81,13 +81,13 @@ mod tests {
         tape.listen(true);
         for n in 0..50 {
             let samples: Vec<f32> = (0..100).flat_map(|i| [(n * 100 + i) as f32, -1.0]).collect();
-            // Dubbel fart: tio sekunder i strömmen är fem ljud.
+            // Double speed: ten seconds in the stream are five of sound.
             tape.put(1000, 2, &samples, f64::from(n) * 18_000.0, f64::from(n + 1) * 18_000.0);
         }
         let (rate, heard) = tape.heard(49.5 * 18_000.0, 3).unwrap();
         assert_eq!((rate, heard), (1000, vec![[4947.0, -1.0], [4948.0, -1.0], [4949.0, -1.0]]));
         assert!(tape.frames.len() <= 1200, "{}", tape.frames.len());
-        // Långt efter det sista är det tyst, och före det första också.
+        // Long after the last it is silent, and before the first too.
         assert_eq!(tape.heard(100.0 * 18_000.0, 3).unwrap().1, [[0.0; 2]; 3]);
         assert_eq!(tape.heard(0.0, 3).unwrap().1, [[0.0; 2]; 3]);
         tape.put(1000, 6, &[1.0, 2.0, 10.0, 0.0, 0.0, 0.0], 900_000.0, 900_090.0);

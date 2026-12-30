@@ -1,49 +1,49 @@
-//! TTML (W3C, TTML1 och TTML2) med det som IMSC 1.1 har av text. Bilder i filen
-//! (IMSC Image) och rörliga stilar (`set`, `animate`) läses förbi.
+//! TTML (W3C, TTML1 and TTML2) with what IMSC 1.1 has of text. Pictures in the file
+//! (IMSC Image) and animated styles (`set`, `animate`) are skipped.
 //!
-//! En fil säger inte var för sig vad som syns, utan bygger upp en skärm: flera stycken kan
-//! ligga i samma ruta och ha olika tider. Därför delas tiden upp där något ändras, och varje
-//! ruta blir en text för varje sådan del.
+//! A file does not say piece by piece what is shown, but builds up a screen: several paragraphs can
+//! be in the same region and have different times. So time is divided where something changes, and each
+//! region becomes one text for each such part.
 use super::xml::{self, Child, Node};
 use super::{Align, Content, Cue, Height, Line, Lines, Place, Rgba, SECOND, Style, Text, Writing};
 use std::collections::HashMap;
 
-/// Så många bytes text gås igenom sammanlagt när tiden delas upp. En riktig fil behöver några
-/// hundra tusen.
+/// How many bytes of text are gone through in total when time is divided. A real file needs a few
+/// hundred thousand.
 const MOST_WORK: usize = 40_000_000;
 const MOST_CUES: usize = 200_000;
 const MOST_BYTES: usize = 32 << 20;
-/// En stil kan peka på en annan, så här många led.
+/// A style can point to another, this many steps.
 const MOST_LINKS: usize = 16;
 const MOST_NAME: usize = 100;
 const FOREVER: i64 = i64::MAX;
-/// Den vanliga storleken: en ruta av femton på höjden.
+/// The usual size: one cell of fifteen in height.
 const ROWS: f32 = 15.0;
-/// Spelarens vanliga storlek, i samma mått som `Style::size`.
+/// The player's usual size, in the same measure as `Style::size`.
 const FROM_PART: f32 = 0.86;
 const USUAL: f32 = 0.048 / FROM_PART;
-/// En ruta som slutar längre ned än så ligger mot bildens nederkant.
+/// A region that ends further down than this is at the bottom edge of the picture.
 const LOW: f32 = 0.75;
 
 pub fn looks_like(text: &str) -> bool {
     xml::root(text) == Some("tt")
 }
 
-/// Har den yttersta taggen inte kommit än?
+/// Has the outermost tag not come yet?
 pub fn is_unsure(text: &str) -> bool {
     text.starts_with('<') && xml::root(text).is_none_or(|n| n.starts_with(['!', '?']))
 }
 
-/// Hur filen räknar tid och mått.
+/// How the file counts time and measurements.
 struct Rules {
-    /// Bilder per sekund.
+    /// Frames per second.
     frames: f64,
     subframes: f64,
     ticks: f64,
-    /// Bilderna räknas i 30 men går i 29,97, och några nummer hoppas över.
+    /// The frames are counted in 30 but run at 29.97, and some numbers are skipped.
     dropped: bool,
     cells: (f32, f32),
-    /// Bildens storlek i punkter, när den står.
+    /// The picture size in pixels, when it is stated.
     size: Option<(f32, f32)>,
 }
 
@@ -58,13 +58,13 @@ enum Side {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Size {
-    /// Gånger den som gäller utanför.
+    /// Times the one that applies outside.
     Times(f32),
-    /// Del av bildens höjd.
+    /// Fraction of the picture height.
     Part(f32),
 }
 
-/// Det som en stil säger. Det som saknas kommer någon annanstans ifrån.
+/// What a style says. What is missing comes from somewhere else.
 #[derive(Clone, Default)]
 struct Looks {
     color: Option<Rgba>,
@@ -80,7 +80,7 @@ struct Looks {
     leftwards: Option<bool>,
     hidden: Option<bool>,
     opacity: Option<f32>,
-    // Bara för rutor.
+    // Only for regions.
     origin: Option<(f32, f32)>,
     extent: Option<(f32, f32)>,
     position: Option<(f32, f32)>,
@@ -90,7 +90,7 @@ struct Looks {
 }
 
 impl Looks {
-    /// Det som `other` säger går före.
+    /// What `other` says takes precedence.
     fn with(&mut self, other: &Self) {
         macro_rules! take {
             ($($name:ident),*) => { $(if other.$name.is_some() { self.$name = other.$name.clone(); })* };
@@ -99,14 +99,14 @@ impl Looks {
     }
 }
 
-/// Det som har kommit fram till ett ord: ärvt, uträknat och lagt på vartannat.
+/// What has reached a word: inherited, computed and layered.
 #[derive(Clone)]
 struct Now {
     looks: Looks,
-    /// Bakgrunden närmast som syns.
+    /// The nearest background that is visible.
     back: Option<Rgba>,
     size: Option<Size>,
-    /// Storleken när inget är sagt.
+    /// The size when nothing is stated.
     usual: f32,
     opacity: f32,
     keep: bool,
@@ -118,14 +118,14 @@ struct Now {
 struct Run {
     start: i64,
     end: i64,
-    /// Inget är en ny rad.
+    /// Nothing is a new line.
     text: Option<String>,
     style: Style,
     keep: bool,
     region: usize,
 }
 
-/// Ett stycke, i den ordning de står.
+/// A paragraph, in the order they appear.
 struct Block {
     runs: Vec<Run>,
     align: Option<Side>,
@@ -138,13 +138,13 @@ struct Block {
 #[derive(Clone, Default)]
 struct Region {
     looks: Looks,
-    /// Det finns ingen ruta, så platsen är spelarens.
+    /// There is no region, so the position is the player's.
     free: bool,
 }
 
 struct Reader<'a> {
     rules: Rules,
-    /// Allt som varje stil säger, med det som den pekar på.
+    /// Everything each style says, with what it points to.
     styles: HashMap<&'a str, Looks>,
     regions: Vec<Region>,
     names: HashMap<&'a str, usize>,
@@ -184,7 +184,7 @@ impl Rules {
         }
     }
 
-    /// `00:00:01.5`, `00:00:01:12` med bilder, eller `1.5s`, `12f`, `90000t`.
+    /// `00:00:01.5`, `00:00:01:12` with frames, or `1.5s`, `12f`, `90000t`.
     fn time(&self, text: &str) -> Option<i64> {
         let seconds = if text.contains(':') {
             let parts: Vec<&str> = text.split(':').collect();
@@ -218,11 +218,11 @@ impl Rules {
                 _ => return None,
             }
         };
-        // I en sändning kan de räknas från 1970.
+        // In a live stream they can be counted from 1970.
         Some((seconds.clamp(0.0, 1e10) * SECOND as f64).round() as i64)
     }
 
-    /// Ett mått som del av bilden, på bredden eller höjden.
+    /// A measurement as a fraction of the picture, in width or height.
     fn length(&self, text: &str, down: bool) -> Option<f32> {
         let end = text.find(|c: char| c.is_ascii_alphabetic() || c == '%')?;
         let count = number(&text[..end])? as f32;
@@ -242,14 +242,14 @@ impl Rules {
         Some((near(self.length(parts.next()?, false)?), near(self.length(parts.next()?, true)?)))
     }
 
-    /// En ruta på höjden, som är den vanliga storleken. Säger filen inget om rutorna är det
-    /// spelarens egen storlek som gäller, för en femtondel är större än andra texter här.
+    /// One cell in height, which is the usual size. If the file says nothing about the cells the
+    /// player's own size applies, because a fifteenth is larger than other texts here.
     fn usual(&self) -> f32 {
         if self.cells.1 == ROWS { USUAL } else { 1.0 / self.cells.1 / FROM_PART }
     }
 
     fn size(&self, text: &str) -> Option<Size> {
-        // Två mått är bredden och höjden på en bokstav.
+        // Two measurements are the width and height of a letter.
         let last = text.split_whitespace().last()?;
         if let Some(times) = last.strip_suffix('%') {
             return Some(Size::Times((number(times)? as f32 / 100.0).clamp(0.1, 10.0)));
@@ -309,7 +309,7 @@ impl Rules {
         }
     }
 
-    /// Hur stor del av det som blir över som ligger till vänster och ovanför.
+    /// How much of what is left over goes to the left and above.
     fn position(&self, text: &str) -> (f32, f32) {
         let (mut x, mut y) = (None, None);
         for part in text.split_whitespace() {
@@ -327,7 +327,7 @@ impl Rules {
     }
 }
 
-/// `#rrggbb`, `#rrggbbaa`, `rgb(…)`, `rgba(…)` och namnen.
+/// `#rrggbb`, `#rrggbbaa`, `rgb(…)`, `rgba(…)` and the names.
 fn color(text: &str) -> Option<Rgba> {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix('#') {
@@ -368,7 +368,7 @@ fn color(text: &str) -> Option<Rgba> {
 }
 
 impl<'a> Reader<'a> {
-    /// Stilarna som taggen pekar på, i tur och ordning, och sedan det som står i den själv.
+    /// The styles that the tag points to, in order, and then what is in the tag itself.
     fn looks(&self, node: &Node) -> Looks {
         let mut out = Looks::default();
         for style in node.get("style").into_iter().flat_map(str::split_whitespace).take(MOST_LINKS).filter_map(|n| self.styles.get(n)) {
@@ -378,10 +378,10 @@ impl<'a> Reader<'a> {
         out
     }
 
-    /// Räknar ut en stil, och före den alla som den pekar på.
+    /// Computes a style, and before it all that it points to.
     fn learn(&mut self, name: &'a str, all: &HashMap<&'a str, &'a Node<'a>>, depth: usize) {
         let Some(&node) = all.get(name).filter(|_| !self.styles.contains_key(name)) else { return };
-        // Pekar de på varandra är den här redan känd, men tom.
+        // If they point to each other this one is already known, but empty.
         self.styles.insert(name, Looks::default());
         if depth < MOST_LINKS {
             node.get("style").into_iter().flat_map(str::split_whitespace).take(MOST_LINKS).for_each(|n| self.learn(n, all, depth + 1));
@@ -395,7 +395,7 @@ impl<'a> Reader<'a> {
         let inside = |name| head.into_iter().flat_map(Node::nodes).filter(move |n| n.name == name).flat_map(Node::nodes);
         let named = || inside("styling").filter(|n| n.name == "style").filter_map(|n| Some((n.get("id")?, n)));
         let all: HashMap<_, _> = named().collect();
-        // I filens ordning, så att två som pekar på varandra blir likadana varje gång.
+        // In file order, so that two that point to each other come out the same every time.
         named().for_each(|(name, _)| self.learn(name, &all, 0));
         let mut usual = Looks::default();
         inside("styling").filter(|n| n.name == "initial").for_each(|n| usual.with(&self.rules.looks(n)));
@@ -410,7 +410,7 @@ impl<'a> Reader<'a> {
 
     fn region(&self, node: &Node, usual: &Looks) -> Looks {
         let mut looks = usual.clone();
-        // En inbäddad stil går före den som pekas ut, men inte före det som står i rutan.
+        // An embedded style takes precedence over a referenced one, but not over what is in the region.
         let own = self.rules.looks(node);
         looks.with(&self.looks(node));
         node.nodes().filter(|n| n.name == "style").for_each(|n| looks.with(&self.looks(n)));
@@ -418,7 +418,7 @@ impl<'a> Reader<'a> {
         looks
     }
 
-    /// Det som gäller i en tagg, när `outside` gäller utanför. Inget när den aldrig syns.
+    /// What applies in a tag, when `outside` applies outside it. Nothing when it is never shown.
     fn enter(&mut self, node: &Node, outside: &Now, from: i64) -> Option<Now> {
         let own = self.looks(node);
         if own.gone == Some(true) {
@@ -435,7 +435,7 @@ impl<'a> Reader<'a> {
         if let Some(&region) = node.get("region").and_then(|r| self.names.get(r)).filter(|_| outside.region == 0) {
             now = self.inside(region, now);
         } else if let Some(inline) = node.child("region").filter(|_| outside.region == 0 && self.regions.len() < 100_000) {
-            // TTML2: rutan kan stå direkt i stycket.
+            // TTML2: the region can be directly in the paragraph.
             let looks = self.region(inline, &self.regions[0].looks.clone());
             self.regions.push(Region { looks, free: false });
             now = self.inside(self.regions.len() - 1, now);
@@ -460,7 +460,7 @@ impl<'a> Reader<'a> {
         Some(now)
     }
 
-    /// Det som står i rutan gäller under det som redan är sagt.
+    /// What is in the region applies beneath what has already been said.
     fn inside(&self, region: usize, now: Now) -> Now {
         let mut looks = self.regions[region].looks.clone();
         let (back, size, opacity) = (looks.background.filter(|b| b[3] > 0), looks.size, looks.opacity.unwrap_or(1.0));
@@ -468,7 +468,7 @@ impl<'a> Reader<'a> {
         Now { looks, back: now.back.or(back), size: grow(size, now.size), opacity: now.opacity * opacity, region, ..now }
     }
 
-    /// `body` och `div`, med stycken i. Ger när det är slut.
+    /// `body` and `div`, with paragraphs in them. Gives when it ends.
     fn flow(&mut self, node: &Node, now: &Now) -> i64 {
         let mut from = now.start;
         let turns = node.get("timeContainer") == Some("seq");
@@ -490,7 +490,7 @@ impl<'a> Reader<'a> {
         let now = &if now.region == 0 { self.inside(0, now.clone()) } else { now.clone() };
         self.words(node, now, &mut runs);
         if runs.iter().any(|r| r.text.as_ref().is_some_and(|t| !t.trim().is_empty())) {
-            // Rutan kan stå på orden i stället för på stycket. Då gäller den första.
+            // The region can be on the words instead of on the paragraph. Then the first one applies.
             let inner = runs.iter().map(|r| r.region).find(|r| *r > 0).filter(|_| now.region == 0);
             let region = inner.unwrap_or(now.region);
             let align = now.looks.align.or(inner.and_then(|r| self.regions[r].looks.align));
@@ -508,14 +508,14 @@ impl<'a> Reader<'a> {
             }
             self.bytes += size_of::<Run>();
             match child {
-                // I en följd har ordens egna mellanrum ingen tid.
+                // In a sequence the spaces between the words have no time of their own.
                 Child::Text(text) if !turns => {
                     self.bytes += text.len();
                     let text = if now.looks.hidden == Some(true) { text.chars().map(|c| if c.is_whitespace() { c } else { ' ' }).collect() } else { text.to_string() };
                     out.push(Run { start: now.start, end: now.end, text: Some(text), style: now.style(), keep: now.keep, region: now.region });
                 }
                 Child::Node(n) if n.name == "br" => out.push(Run { start: now.start, end: now.end, text: None, style: Style::default(), keep: false, region: 0 }),
-                // Läsanvisningar över orden får inte plats i raden.
+                // Reading aids above the words do not fit in the line.
                 Child::Node(n) if n.name == "span" && !matches!(n.get("ruby"), Some("text" | "textContainer" | "delimiter")) => {
                     let Some(inner) = self.enter(n, now, from) else { continue };
                     self.words(n, &inner, out);
@@ -538,7 +538,7 @@ impl<'a> Reader<'a> {
             let mut times: Vec<i64> = blocks.iter().flat_map(|b| [b.start, b.end].into_iter().chain(b.runs.iter().flat_map(|r| [r.start, r.end]))).collect();
             times.sort_unstable();
             times.dedup();
-            // Styckena är i den ordning de ska stå, så tiderna söks var för sig.
+            // The paragraphs are in the order they are to appear, so the times are searched separately.
             let mut coming: Vec<usize> = (0..blocks.len()).collect();
             coming.sort_by_key(|&n| std::cmp::Reverse(blocks[n].start));
             let mut here: Vec<usize> = Vec::new();
@@ -574,7 +574,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Storleken när `new` står innanför `old`.
+/// The size when `new` is inside `old`.
 fn grow(old: Option<Size>, new: Option<Size>) -> Option<Size> {
     match (old, new) {
         (Some(Size::Times(a)), Some(Size::Times(b))) => Some(Size::Times(a * b)),
@@ -593,7 +593,7 @@ impl Now {
             None => self.usual,
         };
         Style {
-            // Vitt är det som spelaren väljer själv.
+            // White is what the player picks by itself.
             color: looks.color.map(fade).filter(|c| *c != [255; 4]).or(Some([255; 4]).map(fade).filter(|_| self.opacity < 1.0)),
             background: self.back.map(fade),
             outline: looks.outline.flatten().map(fade),
@@ -609,10 +609,10 @@ impl Now {
 }
 
 impl Block {
-    /// Raderna som syns vid `time`.
+    /// The lines shown at `time`.
     fn lines(&self, time: i64) -> Vec<Line> {
         let mut lines = Lines::default();
-        // Ett mellanrum väntar tills det kommer något efter det, så att raden slutar rätt.
+        // A space waits until something comes after it, so that the line ends right.
         let (mut space, mut begun) = (None, false);
         for run in self.runs.iter().filter(|r| r.start <= time && time < r.end) {
             let Some(text) = &run.text else {
@@ -660,7 +660,7 @@ impl Region {
             Side::Right => Align::End,
         });
         if self.free {
-            // Utan ruta är det spelaren som vet var texter ska ligga.
+            // Without a region the player is the one that knows where texts go.
             let side = side.unwrap_or(Align::Center);
             return Place { horizontal: side, justify: side, ..Place::default() };
         }
@@ -673,7 +673,7 @@ impl Region {
         match looks.writing.unwrap_or_default() {
             Writing::Horizontal => {
                 let bottom = y + h;
-                // Mot nederkanten får tittarens egen höjd gälla, och två rutor där krockar inte.
+                // At the bottom edge the viewer's own height applies, and two regions there do not collide.
                 let low = down == Align::End && bottom >= LOW;
                 Place {
                     horizontal: side,
@@ -687,7 +687,7 @@ impl Region {
                 }
             }
             writing => {
-                // Raderna börjar till höger när nästa ligger till vänster.
+                // The lines begin at the right when the next one is to the left.
                 let down = match (writing, down) {
                     (Writing::VerticalLeft, Align::Start) => Align::End,
                     (Writing::VerticalLeft, Align::End) => Align::Start,
@@ -699,7 +699,7 @@ impl Region {
     }
 }
 
-/// Allt i en fil, i ordning efter tiden. En text utan slut syns tills något annat säger stopp.
+/// Everything in a file, ordered by time. A text without an end is shown until something else stops it.
 pub fn file(text: &str) -> Vec<Cue> {
     let Some(tt) = xml::parse(text).filter(|n| n.name == "tt") else { return Vec::new() };
     let mut reader = Reader { rules: Rules::of(&tt), styles: HashMap::new(), regions: Vec::new(), names: HashMap::new(), blocks: Vec::new(), bytes: 0 };
@@ -715,9 +715,9 @@ pub fn file(text: &str) -> Vec<Cue> {
     reader.cues()
 }
 
-/// Ett prov i MP4 (ISO 14496-30): en hel fil, som gäller så länge provet varar. Tiderna i den
-/// räknas från spårets början, och `at` är provets egen plats där. `start` och `end` är samma
-/// stund i spelarens tid.
+/// A sample in MP4 (ISO 14496-30): a whole file, which applies for as long as the sample lasts. The
+/// times in it are counted from the start of the track, and `at` is the sample's own position there.
+/// `start` and `end` are the same moment in the player's time.
 pub fn sample(text: &str, at: i64, start: i64, end: Option<i64>) -> Vec<Cue> {
     let cues = file(text);
     let length = end.map_or(FOREVER, |e| e.saturating_sub(start));
@@ -725,7 +725,7 @@ pub fn sample(text: &str, at: i64, start: i64, end: Option<i64>) -> Vec<Cue> {
         let (from, to) = (at.saturating_sub(by), at.saturating_sub(by).saturating_add(length));
         cues.iter().any(|c| c.start < to && c.end.is_none_or(|e| e > from))
     };
-    // Några skriver i stället tiderna från provets egen början.
+    // Some write the times from the sample's own start instead.
     let zero = if !cues.is_empty() && !meets(0) && meets(at) { start } else { start.saturating_sub(at) };
     let clip = |mut cue: Cue| {
         cue.start = cue.start.saturating_add(zero).max(start);
@@ -750,7 +750,7 @@ mod tests {
         text
     }
 
-    /// Början och slut i millisekunder, och raderna.
+    /// Start and end in milliseconds, and the lines.
     fn rows(cues: &[Cue]) -> Vec<(i64, i64, String)> {
         let ms = |t: i64| (t + 45).div_euclid(90);
         cues.iter().map(|c| (ms(c.start), c.end.map_or(-1, ms), text(c).lines.iter().map(|l| l.plain()).collect::<Vec<_>>().join("|"))).collect()
@@ -767,18 +767,18 @@ mod tests {
         for (more, begin, ms) in [
             ("", "00:01:02.500", 62_500), ("", "100:00:00", 360_000_000), ("", "1.5h", 5_400_000), ("", "2m", 120_000), ("", "1.25s", 1250), ("", "40ms", 40),
             (rates, "00:00:01:05", 1200), (rates, "50f", 2000), (rates, "15000000t", 1500),
-            // Utan något sagt är det 30 bilder, och ett steg är en sekund.
+            // With nothing stated it is 30 frames, and a tick is one second.
             ("", "00:00:01:15", 1500), ("", "45f", 1500), ("", "3t", 3000),
             ("ttp:frameRate=\"30\"", "45t", 1500),
             ("ttp:frameRate=\"30\" ttp:subFrameRate=\"2\"", "00:00:01:15.1", 1517),
-            // 24 bilder som går i 23,976: en timme blir 3,6 s längre.
+            // 24 frames that run at 23.976: an hour becomes 3.6 s longer.
             ("ttp:frameRate=\"24\" ttp:frameRateMultiplier=\"1000 1001\"", "86400f", 3_603_600),
-            // Bilderna räknas i 30 men två nummer hoppas över varje minut, utom var tionde.
+            // The frames are counted in 30 but two numbers are skipped every minute, except every tenth.
             ("ttp:frameRate=\"30\" ttp:frameRateMultiplier=\"1000 1001\" ttp:dropMode=\"dropNTSC\"", "01:00:00:00", 3_599_996),
         ] {
             assert_eq!(one(more, begin), ms, "{more} {begin}");
         }
-        // Det som inte är en tid räknas som ingen.
+        // What is not a time counts as none.
         for wrong in ["x", "-3s", "1:2", "00:00:nan", "1e9s", "::", "5", "1.5parsec"] {
             assert_eq!(one("", wrong), 0, "{wrong}");
         }
@@ -789,10 +789,10 @@ mod tests {
     fn tider_innanfor_varandra() {
         let body = "<div begin=\"10s\" end=\"20s\"><p begin=\"1s\" end=\"3s\">a</p><p begin=\"5s\" dur=\"60s\">b<span begin=\"1s\" end=\"2s\">!</span></p><p begin=\"11s\">aldrig</p></div>";
         assert_eq!(rows(&all("", "", body)), [row(11_000, 13_000, "a"), row(15_000, 16_000, "b"), row(16_000, 17_000, "b!"), row(17_000, 20_000, "b")]);
-        // Efter varandra, och en utan slut.
+        // One after another, and one without an end.
         let body = "<div timeContainer=\"seq\"><p dur=\"1s\">a</p><p begin=\"1s\" dur=\"2s\">b</p><p>c</p><p>d</p></div>";
         assert_eq!(rows(&all("", "", body)), [row(0, 1000, "a"), row(2000, 4000, "b"), row(4000, -1, "c")]);
-        // Två samtidigt i samma ruta står under varandra, i filens ordning.
+        // Two at the same time in the same region are below each other, in file order.
         let body = "<div><p begin=\"2s\" end=\"4s\">a</p><p begin=\"1s\" end=\"3s\">b</p></div>";
         assert_eq!(rows(&all("", "", body)), [row(1000, 2000, "b"), row(2000, 3000, "a|b"), row(3000, 4000, "a")]);
     }
@@ -818,7 +818,7 @@ mod tests {
         assert_eq!(styles[1], ("y", Style { color: Some([0, 255, 0, 255]), italic: false, background: Some([0, 0, 0, 255]), ..usual.clone() }));
         assert_eq!(styles[2], ("z", Style { underline: true, outline: Some([0, 0, 255, 255]), ..usual }));
         assert_eq!(styles[3].1.color, Some([255, 255, 0, 255]), "det som gäller när inget är sagt");
-        // Storlekar räknas på varandra: halva av det dubbla är det vanliga.
+        // Sizes are computed on each other: half of double is the usual one.
         let size = |p: &str, span: &str| text(&all("", "", &format!("<div><p begin=\"0s\" end=\"1s\" tts:fontSize=\"{p}\"><span tts:fontSize=\"{span}\">x</span></p></div>"))[0]).lines[0].spans[0].style.size;
         assert_eq!((size("200%", "50%"), size("1c", "100%")), (None, None));
         assert!((size("200%", "100%").unwrap() / USUAL - 2.0).abs() < 0.01);
@@ -849,17 +849,17 @@ mod tests {
         let doc = |body: &str| format!("<tt {NAMES}><body><div>{body}</div></body></tt>");
         let long = doc("<p begin=\"9s\" end=\"13s\">x</p><p begin=\"30s\" end=\"31s\">annan</p>");
         let s = SECOND;
-        // Tiderna räknas från spårets början, och spelarens klocka visar tre sekunder mer.
+        // The times are counted from the start of the track, and the player's clock shows three seconds more.
         assert_eq!(rows(&sample(&long, 10 * s, 13 * s, Some(15 * s))), [row(13_000, 15_000, "x")]);
         assert_eq!(rows(&sample(&long, 8 * s, 8 * s, None)), [row(9000, 13_000, "x"), row(30_000, 31_000, "annan")]);
         assert!(sample(&long, 14 * s, 14 * s, Some(16 * s)).is_empty());
-        // Räknade från provets egen början.
+        // Counted from the sample's own start.
         let own = doc("<p begin=\"0.5s\" end=\"1s\">x</p>");
         assert_eq!(rows(&sample(&own, 100 * s, 103 * s, Some(105 * s))), [row(103_500, 104_000, "x")]);
-        // Sedan 1970, som i en sändning.
+        // Since 1970, as in a live stream.
         let since = doc("<p begin=\"497222:13:20.000\" end=\"497222:13:21.000\">x</p>");
         assert_eq!(rows(&sample(&since, 1_790_000_000 * s, 7 * s, Some(9 * s))), [row(7000, 8000, "x")]);
-        // Utan tider gäller det så länge provet varar.
+        // Without times it applies for as long as the sample lasts.
         assert_eq!(rows(&sample(&doc("<p>x</p>"), 100 * s, 5 * s, Some(7 * s))), [row(5000, 7000, "x")]);
     }
 
@@ -881,10 +881,10 @@ mod tests {
             let _ = file(&String::from_utf8_lossy(&data));
         }
         let begun = std::time::Instant::now();
-        // Entiteter som blir många: de byts aldrig ut.
+        // Entities that turn into many: they are never expanded.
         let laughs = "<!DOCTYPE tt [<!ENTITY a \"hahahaha\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;\">]>";
         assert_eq!(rows(&file(&format!("{laughs}<tt><body><div><p begin=\"0s\" end=\"1s\">&b;x</p></div></body></tt>"))).len(), 1);
-        // Djupt, många som pekar på varandra, många samtidigt och många tider i en rad.
+        // Deep, many that point to each other, many at the same time and many times in a row.
         let _ = file(&format!("<tt><body>{}", "<div>".repeat(2_000_000)));
         let styles: String = (0..3000).map(|n| format!("<style xml:id=\"{n}\" style=\"{} {} {}\"/>", n + 1, n + 2, n + 3)).collect();
         let _ = all("", &format!("<styling>{styles}</styling>"), "<div><p style=\"0\" begin=\"0s\" end=\"1s\">x</p></div>");

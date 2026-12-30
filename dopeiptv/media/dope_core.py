@@ -129,11 +129,11 @@ _CONTAINERS = {"MPEG-TS": "mpegts", "Matroska": "matroska,webm", "MP4": "mov,mp4
 _CARDS = (("VideoToolbox", "videotoolbox"), ("(D3D11VA)", "d3d11va"), ("(VA-API)", "vaapi"))
 #: How the player's error begins when no sound output opens (player/src/audio/output.rs),
 #: and how long that lasts before it is told: a device being changed is back sooner.
-_NO_OUTPUT = "Ljudkortet: "
+_NO_OUTPUT = "Audio device: "
 SOUNDLESS_S = 3.0
 #: The player's words where no sound of a stream can be played (player/src/player/mod.rs).
 #: The format's name comes from the stream: a name's own signs alone.
-_NO_FORMAT = re.compile(r"ljudet går inte att spela: ([A-Za-z0-9][A-Za-z0-9/_+ ().-]{0,59}) stöds inte")
+_NO_FORMAT = re.compile(r"the sound can't be played: ([A-Za-z0-9][A-Za-z0-9/_+ ().-]{0,59}) is not supported")
 #: Sound that has played this long without its picture is what plays.
 SOUND_ALONE_S = 3.0
 #: With keys, this much sound (s) and not one picture says they do not fit.
@@ -1403,14 +1403,14 @@ class MPV:
             self._heard = number
             log.info("stream: %s", _for_log(event))
             self._diary.say(event)
-            if event.partition(": ")[2].startswith("bilden avkodas "):
+            if event.partition(": ")[2].startswith("the picture is decoded "):
                 self._card = next((way for said, way in _CARDS if said in event), "vulkan")
-                self._decodes = f"{self._card}-copy" if "på grafikkortet" in event else "no"
-            elif event.partition(": ")[2].startswith("skickar "):
+                self._decodes = f"{self._card}-copy" if "the picture is decoded on the GPU" in event else "no"
+            elif event.partition(": ")[2].startswith(("sends ", "does not send ")):
                 self._untouched = event.partition(": ")[2]
-            elif event.partition(": ")[2].startswith("bilden visas direkt") and self._decodes != "no":
+            elif event.partition(": ")[2].startswith("the picture is shown straight") and self._decodes != "no":
                 self._decodes = self._card
-            elif event.partition(": ")[2].startswith("bilden går genom") and self._decodes != "no":
+            elif event.partition(": ")[2].startswith("the picture goes through") and self._decodes != "no":
                 self._decodes = f"{self._card}-copy"
 
     def _hear(self, player: dopeplayer.Player, media: dopeplayer.Media) -> None:

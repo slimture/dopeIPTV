@@ -1,7 +1,7 @@
-//! Läsare för strömmens bitar: vanliga bitar i huvudet (9.1) och den
-//! aritmetiska kodningen i resten (9.2).
+//! Readers for the stream's bits: ordinary bits in the header (9.1) and the
+//! arithmetic coding in the rest (9.2).
 
-/// Bitar i följd, högsta först. Efter slutet läses nollor.
+/// Consecutive bits, highest first. After the end zeros are read.
 pub struct Bits<'a> {
     data: &'a [u8],
     at: usize,
@@ -23,13 +23,13 @@ impl<'a> Bits<'a> {
         (0..count).fold(0, |value, _| value << 1 | u32::from(self.bit()))
     }
 
-    /// Storleken först och tecknet sist, s(n).
+    /// The magnitude first and the sign last, s(n).
     pub fn signed(&mut self, count: u32) -> i32 {
         let value = self.read(count) as i32;
         if self.bit() { -value } else { value }
     }
 
-    /// Antal hela byte som är lästa.
+    /// The number of whole bytes that have been read.
     pub fn bytes(&self) -> usize {
         self.at.div_ceil(8)
     }
@@ -39,15 +39,15 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Fyller på `value` och svarar med det nya `at`, `value` och `count`. Tar
-/// och ger tal i stället för avkodaren, så att den kan ligga i register i
-/// slingorna som läser mest.
+/// Refills `value` and returns the new `at`, `value` and `count`. Takes
+/// and returns numbers instead of the decoder, so that it can stay in registers in
+/// the loops that read the most.
 #[cold]
 #[inline(never)]
 fn fill(data: &[u8], mut at: usize, mut value: u64, mut count: i32) -> (usize, u64, i32) {
     if let Some(next) = data.get(at..).and_then(|rest| rest.first_chunk()) {
         let next = u64::from_be_bytes(*next);
-        // Så många hela byte får plats efter dem som redan finns.
+        // This many whole bytes fit after those already there.
         let have = (count + 8) as u32;
         let bytes = (64 - have) / 8;
         value |= next >> (64 - 8 * bytes) << (64 - have - 8 * bytes);
@@ -62,14 +62,14 @@ fn fill(data: &[u8], mut at: usize, mut value: u64, mut count: i32) -> (usize, u
     (at, value, count)
 }
 
-/// Samma tal, men kompilatorn vet inte det. Annars räknar den om uttrycket i `split`
-/// till den längre formen.
+/// The same number, but the compiler does not know that. Otherwise it rewrites the expression in `split`
+/// into the longer form.
 #[inline(always)]
 fn hidden(value: u32) -> u32 {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
         let mut value = value;
-        // SAFETY: här finns inga instruktioner.
+        // SAFETY: there are no instructions here.
         unsafe { std::arch::asm!("/* {0:x} */", inout(reg) value, options(pure, nomem, nostack, preserves_flags)) };
         value
     }
@@ -77,16 +77,16 @@ fn hidden(value: u32) -> u32 {
     value
 }
 
-/// Den aritmetiska avkodaren. Efter slutet läses nollor, och `overrun`
-/// säger att det har hänt.
+/// The arithmetic decoder. After the end zeros are read, and `overrun`
+/// tells that it has happened.
 #[derive(Clone)]
 pub struct BoolDecoder<'a> {
     data: &'a [u8],
-    /// Nästa byte att hämta, också bortom slutet.
+    /// The next byte to fetch, also beyond the end.
     at: usize,
-    /// De första bitarna som inte är förbrukade ligger högst upp.
+    /// The first bits that are not consumed are at the top.
     value: u64,
-    /// Så många bitar i `value` finns utöver de åtta som jämförs.
+    /// This many bits in `value` exist beyond the eight being compared.
     count: i32,
     range: u32,
 }
@@ -100,13 +100,13 @@ pub struct Parked {
 }
 
 impl<'a> BoolDecoder<'a> {
-    /// Märkesbiten först ska vara noll, annars är det `None`.
+    /// The marker bit at the start must be zero, otherwise it is `None`.
     pub fn new(data: &'a [u8]) -> Option<Self> {
         let mut this = Self::plain(data)?;
         (!this.bit()).then_some(this)
     }
 
-    /// Utan märkesbit, som i VP8.
+    /// Without a marker bit, as in VP8.
     pub fn plain(data: &'a [u8]) -> Option<Self> {
         if data.is_empty() {
             return None;
@@ -114,18 +114,18 @@ impl<'a> BoolDecoder<'a> {
         Some(Self { data, at: 0, value: 0, count: -8, range: 255 })
     }
 
-    /// Allt utom data, för att fortsätta senare med `resume`.
+    /// Everything except the data, to continue later with `resume`.
     pub fn park(&self) -> Parked {
         Parked { at: self.at, value: self.value, count: self.count, range: self.range }
     }
 
-    /// `data` ska vara samma som när den parkerades.
+    /// `data` must be the same as when it was parked.
     pub fn resume(data: &'a [u8], p: Parked) -> Self {
         Self { data, at: p.at, value: p.value, count: p.count, range: p.range }
     }
 
-    /// Ett ja eller nej, där `prob` av 256 är sannolikheten för nej. För
-    /// svar som väljer väg: grenen finns ändå, så båda räknas var för sig.
+    /// A yes or no, where `prob` out of 256 is the probability of no. For
+    /// answers that choose a path: the branch exists anyway, so both are computed separately.
     #[inline(always)]
     pub fn read(&mut self, prob: u8) -> bool {
         let (split, big) = self.split(prob);
@@ -138,8 +138,8 @@ impl<'a> BoolDecoder<'a> {
         }
     }
 
-    /// Som `read`, för svar som är en del av ett tal och inte går att gissa:
-    /// utan gren.
+    /// Like `read`, for answers that are part of a number and cannot be predicted:
+    /// without a branch.
     #[inline(always)]
     pub fn read_even(&mut self, prob: u8) -> bool {
         let (split, big) = self.split(prob);
@@ -150,13 +150,13 @@ impl<'a> BoolDecoder<'a> {
         bit
     }
 
-    /// Gränsen mellan nej och ja, i `range` och i `value`.
+    /// The boundary between no and yes, in `range` and in `value`.
     #[inline(always)]
     fn split(&mut self, prob: u8) -> (u32, u64) {
         if self.count < 0 {
             (self.at, self.value, self.count) = fill(self.data, self.at, self.value, self.count);
         }
-        // 1 + (((range - 1) * prob) >> 8), med ett steg mindre efter varandra.
+        // 1 + (((range - 1) * prob) >> 8), with one step fewer in sequence.
         let prob = u32::from(prob);
         let split = (self.range * prob + hidden(256 - prob)) >> 8;
         (split, u64::from(split) << 56)
@@ -164,7 +164,7 @@ impl<'a> BoolDecoder<'a> {
 
     #[inline(always)]
     fn keep(&mut self, range: u32, value: u64) {
-        // `range` är 1 till 255.
+        // `range` is 1 to 255.
         let shift = range.leading_zeros() - 24;
         self.range = range << shift;
         self.value = value << shift;
@@ -180,7 +180,7 @@ impl<'a> BoolDecoder<'a> {
         (0..count).fold(0, |value, _| value << 1 | u32::from(self.bit()))
     }
 
-    /// Har mer lästs än det som fanns?
+    /// Has more been read than there was?
     pub fn overrun(&self) -> bool {
         (self.at * 8) as i64 - i64::from(self.count) - 8 > (self.data.len() * 8) as i64
     }
@@ -190,7 +190,7 @@ impl<'a> BoolDecoder<'a> {
 mod tests {
     use super::*;
 
-    /// Motsatsen till avkodaren, ur beskrivningen i RFC 6386 avsnitt 7.
+    /// The opposite of the decoder, from the description in RFC 6386 section 7.
     pub fn encode(bits: &[(bool, u8)]) -> Vec<u8> {
         let (mut low, mut range, mut out) = (0u64, 255u64, Vec::<u8>::new());
         let mut shifted = -24i32;

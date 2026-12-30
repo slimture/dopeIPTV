@@ -1,5 +1,5 @@
-//! Uppskalning på bredden (standardens 7.16, superres). Bilden avkodas smalare
-//! än den visas och dras ut med ett filter om åtta tappar innan loop
+//! Horizontal upscaling (7.16 of the standard, superres). The picture is decoded narrower
+//! than it is shown and is stretched with an eight-tap filter before loop
 //! restoration.
 use super::consts::*;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -15,64 +15,64 @@ mod neon;
 #[cfg(target_arch = "x86_64")]
 #[path = "superres_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/superres_sse.rs"));
 }
 
-/// Bredare plan än så här finns inte i AV1 (högst 65536). Gränsen håller
-/// räkningen nedan inom 64 bitar vad som än står i `UpscaleParams`.
+/// There are no wider planes than this in AV1 (at most 65536). The limit keeps
+/// the arithmetic below within 64 bits whatever `UpscaleParams` says.
 const MAX_PLANE_WIDTH: usize = 1 << 20;
 
-/// Det 7.16 läser för ett plan.
+/// What 7.16 reads for one plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpscaleParams {
-    /// subX i texten: 0 för luma, subsampling_x för de andra planen.
+    /// subX in the text: 0 for luma, subsampling_x for the other planes.
     pub sub_x: u8,
-    /// FrameWidth: den nedskalade bildens bredd i lumapunkter.
+    /// FrameWidth: the width of the downscaled picture in luma pixels.
     pub frame_width: usize,
-    /// UpscaledWidth, i lumapunkter.
+    /// UpscaledWidth, in luma pixels.
     pub upscaled_width: usize,
-    /// SuperresDenom. 8 (SUPERRES_NUM) är detsamma som use_superres = 0.
+    /// SuperresDenom. 8 (SUPERRES_NUM) is the same as use_superres = 0.
     pub superres_denom: u8,
-    /// MiCols för den nedskalade bilden.
+    /// MiCols for the downscaled picture.
     pub mi_cols: usize,
     /// BitDepth.
     pub bit_depth: u8,
 }
 
-/// Var i den nedskalade raden den uppskalade radens punkter hämtas.
+/// Where in the downscaled row the pixels of the upscaled row are taken from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Steps {
     /// upscaledPlaneW.
     upscaled_plane_w: usize,
-    /// maxX: den sista punkten som får läsas.
+    /// maxX: the last pixel that may be read.
     max_x: usize,
     initial_subpel_x: i64,
     step_x: i64,
 }
 
 impl UpscaleParams {
-    /// Round2(FrameWidth, subX): planets bredd före uppskalningen.
+    /// Round2(FrameWidth, subX): the width of the plane before the upscaling.
     pub fn downscaled_plane_width(&self) -> usize {
         let sub_x = usize::from(self.sub_x != 0);
         self.frame_width.saturating_add(sub_x) >> sub_x
     }
 
-    /// Round2(UpscaledWidth, subX): planets bredd efter uppskalningen.
+    /// Round2(UpscaledWidth, subX): the width of the plane after the upscaling.
     pub fn upscaled_plane_width(&self) -> usize {
         let sub_x = usize::from(self.sub_x != 0);
         self.upscaled_width.saturating_add(sub_x) >> sub_x
     }
 
-    /// Så många punkter av varje rad i källan som läses: (MiCols >> subX) *
-    /// MI_SIZE, alltså också de avkodade punkterna till höger om bilden.
+    /// The number of pixels read from each row of the source: (MiCols >> subX) *
+    /// MI_SIZE, thus including the decoded pixels to the right of the picture.
     pub fn source_width(&self) -> usize {
         (self.mi_cols >> usize::from(self.sub_x != 0)).saturating_mul(MI_SIZE)
     }
 
-    /// 7.16: stepX och initialSubpelX. Inget om måtten inte går att räkna med.
+    /// 7.16: stepX and initialSubpelX. Nothing if the dimensions cannot be computed with.
     fn steps(&self) -> Option<Steps> {
         let (down, up, source) = (self.downscaled_plane_width(), self.upscaled_plane_width(), self.source_width());
         if down == 0 || up == 0 || source == 0 || down > MAX_PLANE_WIDTH || up > MAX_PLANE_WIDTH {
@@ -81,7 +81,7 @@ impl UpscaleParams {
         let (down, up_i) = (down as i64, up as i64);
         let step_x = ((down << SUPERRES_SCALE_BITS) + up_i / 2) / up_i;
         let err = up_i * step_x - (down << SUPERRES_SCALE_BITS);
-        // Division mot noll, som i texten: täljaren är för det mesta negativ.
+        // Division toward zero, as in the text: the numerator is mostly negative.
         let initial = (-((up_i - down) << (SUPERRES_SCALE_BITS - 1)) + up_i / 2) / up_i
             + (1 << (SUPERRES_EXTRA_BITS - 1))
             - err / 2;
@@ -94,18 +94,18 @@ impl UpscaleParams {
     }
 }
 
-/// 7.16 för raderna y0..y1 i ett plan: läser den nedskalade bilden och
-/// skriver den uppskalade, `p.upscaled_plane_width()` punkter per rad.
+/// 7.16 for the rows y0..y1 of a plane: reads the downscaled picture and
+/// writes the upscaled one, `p.upscaled_plane_width()` pixels per row.
 ///
-/// Förutsättningar: `src` är minst `p.source_width()` punkter brett, med det
-/// avkodningen skrev till höger om bilden kvar, och `dst` är minst
-/// `p.upscaled_plane_width()` brett. Är något av dem för smalt eller för lågt
-/// räknas bara det som ryms, och då är resultatet inte standardens. `src` och
-/// `dst` får inte vara samma minne.
+/// Preconditions: `src` is at least `p.source_width()` pixels wide, with what
+/// the decoding wrote to the right of the picture still there, and `dst` is at least
+/// `p.upscaled_plane_width()` wide. If either is too narrow or too low
+/// only what fits is computed, and the result is then not that of the standard. `src` and
+/// `dst` must not be the same memory.
 pub fn upscale_rows<P: Pixel>(src: PlaneRef<P>, dst: &mut PlaneMut<P>, p: &UpscaleParams, y0: usize, y1: usize) {
     let y1 = y1.min(src.height()).min(dst.height());
     if i32::from(p.superres_denom) == SUPERRES_NUM {
-        // use_superres är 0: bilden lämnas som den är.
+        // use_superres is 0: the picture is left as it is.
         let width = p.upscaled_plane_width().min(src.width()).min(dst.width());
         for y in y0..y1 {
             dst.row_mut(0, y, width).copy_from_slice(&src.row(y)[..width]);
@@ -124,22 +124,22 @@ pub fn upscale_rows<P: Pixel>(src: PlaneRef<P>, dst: &mut PlaneMut<P>, p: &Upsca
     }
 }
 
-/// 7.16 för en rad. `src` är raden till och med maxX, `dst` den uppskalade.
+/// 7.16 for one row. `src` is the row up to and including maxX, `dst` the upscaled one.
 fn upscale_row<P: Pixel>(src: &[P], dst: &mut [P], initial_subpel_x: i64, step_x: i64, pixel_max: i32) {
     let src_x = -(1 << SUPERRES_SCALE_BITS) + initial_subpel_x;
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::upscale_row(src, dst, src_x, step_x, pixel_max) });
     #[cfg(target_arch = "aarch64")]
     if cpu::level() == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on all aarch64.
         return unsafe { neon::upscale_row(src, dst, src_x, step_x, pixel_max) };
     }
     upscale_row_plain(src, dst, src_x, step_x, pixel_max)
 }
 
-/// 7.16 för punkterna i `dst`, där den första har läget `src_x` (srcX) i `src`
-/// och varje följande ligger `step_x` längre fram.
+/// 7.16 for the pixels in `dst`, where the first has the position `src_x` (srcX) in `src`
+/// and each following one is `step_x` further on.
 fn upscale_row_plain<P: Pixel>(src: &[P], dst: &mut [P], mut src_x: i64, step_x: i64, pixel_max: i32) {
     const TAPS: usize = SUPERRES_FILTER_TAPS;
     let Some(max_x) = src.len().checked_sub(1) else { return };
@@ -149,7 +149,7 @@ fn upscale_row_plain<P: Pixel>(src: &[P], dst: &mut [P], mut src_x: i64, step_x:
         let window = usize::try_from(first).ok().and_then(|at| src.get(at..)).and_then(|rest| rest.get(..TAPS));
         let sum: i32 = match window {
             Some(window) => window.iter().zip(filter).map(|(px, &tap)| px.to_i32() * i32::from(tap)).sum(),
-            // Vid kanterna dras läspositionen in till 0..maxX.
+            // At the edges the read position is pulled in to 0..maxX.
             None => filter
                 .iter()
                 .enumerate()
@@ -181,14 +181,14 @@ mod tests {
     }
 
     fn params(sub_x: u8, upscaled_width: usize, superres_denom: u8, bit_depth: u8) -> UpscaleParams {
-        // 5.9.8 och 5.9.9: FrameWidth och MiCols ur UpscaledWidth och nämnaren.
+        // 5.9.8 and 5.9.9: FrameWidth and MiCols from UpscaledWidth and the denominator.
         let denom = usize::from(superres_denom);
         let frame_width = (upscaled_width * 8 + denom / 2) / denom;
         let mi_cols = 2 * ((frame_width + 7) >> 3);
         UpscaleParams { sub_x, frame_width, upscaled_width, superres_denom, mi_cols, bit_depth }
     }
 
-    /// Texten i 7.16 bokstavligt för en rad, med stora tal.
+    /// The text in 7.16 literally for one row, with large numbers.
     fn by_the_text(frame: &[i64], p: &UpscaleParams) -> Vec<i64> {
         let sub_x = i64::from(p.sub_x);
         let round2 = |x: i64, n: i64| if n == 0 { x } else { (x + (1 << (n - 1))) >> n };
@@ -271,10 +271,10 @@ mod tests {
             let upscaled_width = 1 + rng.below(if round % 5 == 0 { 20 } else { 400 });
             let p = params(sub_x, upscaled_width, denom, bit_depth);
             if p.upscaled_plane_width() <= p.downscaled_plane_width() {
-                continue; // inte tillåtet enligt 7.16
+                continue; // not allowed by 7.16
             }
             let (width, height) = (p.source_width(), 1 + rng.below(4));
-            // Vyn är precis så bred som texten läser: ett steg till ger panik.
+            // The view is exactly as wide as the text reads: one more step panics.
             let src: Vec<u16> = (0..width * height).map(|_| rng.below(1 << bit_depth) as u16).collect();
             let out = upscale(&src, width, width, height, &p);
             let out_w = p.upscaled_plane_width();
@@ -292,10 +292,10 @@ mod tests {
         }
     }
 
-    /// Facit från dav1d. En nyckelbild om 32x16 (4:2:0, 8 bitar) kodades med
-    /// aomenc och superres och avkodades utan filter två gånger: som den är,
-    /// och med huvudena omskrivna så att samma rutor avkodas MiCols * 4 breda
-    /// utan uppskalning. Här är samma rad ur de två avkodningarna.
+    /// Reference from dav1d. A 32x16 key frame (4:2:0, 8 bits) was encoded with
+    /// aomenc and superres and decoded without filters twice: as it is,
+    /// and with the headers rewritten so that the same blocks are decoded MiCols * 4 wide
+    /// without upscaling. Here is the same row from the two decodings.
     #[test]
     fn samma_som_dav1d() {
         let check = |p: &UpscaleParams, src: &[u8], want: &[u8]| {
@@ -304,7 +304,7 @@ mod tests {
             let wide: Vec<u16> = src.iter().map(|&v| u16::from(v)).collect();
             assert!(upscale(&wide, src.len(), src.len(), 1, p).iter().zip(want).all(|(&a, &b)| a == u16::from(b)));
         };
-        // Nämnare 11: bilden är 23 bred, och den sista avkodade kolumnen ligger utanför den.
+        // Denominator 11: the picture is 23 wide, and the last decoded column lies outside it.
         let p = UpscaleParams { sub_x: 0, frame_width: 23, upscaled_width: 32, superres_denom: 11, mi_cols: 6, bit_depth: 8 };
         check(
             &p,
@@ -327,7 +327,7 @@ mod tests {
             &[228, 139, 87, 80, 76, 64, 67, 133, 144, 149, 143, 152],
             &[233, 177, 110, 84, 79, 79, 73, 61, 62, 109, 144, 144, 149, 145, 145, 153],
         );
-        // Nämnare 16: halva bredden.
+        // Denominator 16: half the width.
         let p = UpscaleParams { sub_x: 0, frame_width: 16, upscaled_width: 32, superres_denom: 16, mi_cols: 4, bit_depth: 8 };
         check(
             &p,
@@ -360,8 +360,8 @@ mod tests {
         assert_eq!(parts, whole);
     }
 
-    /// En jämn lutning ska ligga kvar där den låg: varje ny punkts mitt
-    /// hamnar på sin plats i den gamla raden.
+    /// An even slope must stay where it was: the center of each new pixel
+    /// ends up at its place in the old row.
     #[test]
     fn lutning_hamnar_pa_ratt_plats() {
         for denom in 9..=16 {
@@ -377,16 +377,16 @@ mod tests {
         }
     }
 
-    /// En kärna mot den enkla koden, för punkter av sorten `P`: alla längder,
-    /// lägen och steg, också sådana som ingen ström ger, och de största och
-    /// minsta värdena.
+    /// A kernel against the plain code, for pixels of kind `P`: all lengths,
+    /// positions and steps, including those no stream gives, and the largest and
+    /// smallest values.
     fn check_upscale<P: Pixel>(seed: u64, kernel: impl Fn(&[P], &mut [P], i64, i64, i32)) {
         let mut rng = Rng(seed);
         let top = (1usize << (8 * P::BYTES)) - 1;
         for round in 0..6000 {
             let bit_depth = [8, 10, 12][rng.below(3)];
             let pixel_max = (1 << bit_depth) - 1;
-            // Punkter inom bitdjupet, eller vilka som helst som sorten rymmer.
+            // Pixels within the bit depth, or any that the kind can hold.
             let max = if rng.below(3) == 0 { top } else { top.min(pixel_max as usize) };
             let kind = rng.below(5);
             let src: Vec<P> = (0..rng.below(100))
@@ -403,7 +403,7 @@ mod tests {
                 0 => 0,
                 1 => rng.below(1 << 18) as i64,
                 2 => -(rng.below(1 << 16) as i64),
-                // Ungefär stegen som nämnarna 9 till 16 ger.
+                // Roughly the steps that the denominators 9 to 16 give.
                 _ => (8 << SUPERRES_SCALE_BITS) / (9 + rng.below(8) as i64) + rng.below(5) as i64 - 2,
             };
             let src_x = if rng.below(4) == 0 {
@@ -426,7 +426,7 @@ mod tests {
         if !std::arch::is_x86_feature_detected!("avx2") {
             return;
         }
-        // SAFETY: AVX2 finns, det är just prövat.
+        // SAFETY: AVX2 exists, it has just been checked.
         unsafe {
             check_upscale::<u8>(21, |src, dst, src_x, step_x, pixel_max| x86::upscale_row(src, dst, src_x, step_x, pixel_max));
             check_upscale::<u16>(22, |src, dst, src_x, step_x, pixel_max| x86::upscale_row(src, dst, src_x, step_x, pixel_max));
@@ -436,15 +436,15 @@ mod tests {
     #[cfg(target_arch = "aarch64")]
     #[test]
     fn neon_ger_samma_som_den_enkla() {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on all aarch64.
         unsafe {
             check_upscale::<u8>(21, |src, dst, src_x, step_x, pixel_max| neon::upscale_row(src, dst, src_x, step_x, pixel_max));
             check_upscale::<u16>(22, |src, dst, src_x, step_x, pixel_max| neon::upscale_row(src, dst, src_x, step_x, pixel_max));
         }
     }
 
-    /// Hur lång tid ett plan om 1920x1080 tar att dra ut, i nanosekunder per
-    /// punkt. Kör med
+    /// How long it takes to stretch a 1920x1080 plane, in nanoseconds per
+    /// pixel. Run with
     /// `cargo test --release --lib -- --exact superres::tests::fart --ignored --nocapture`.
     #[test]
     #[ignore]

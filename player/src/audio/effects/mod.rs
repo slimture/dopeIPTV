@@ -1,6 +1,6 @@
-//! Det lyssnaren gör med ljudet: equalizer, nattläge och volym. Läggs på sist,
-//! strax före ljudkortet, så att en ändring hörs genast. Allt ändras mjukt, och är
-//! inget valt går ljudet igenom orört, prov för prov.
+//! What the listener does with the audio: equalizer, night mode and volume. Applied last,
+//! just before the audio device, so that a change is heard at once. Everything changes smoothly, and
+//! if nothing is chosen the audio passes through untouched, sample by sample.
 mod equalizer;
 mod limiter;
 mod night;
@@ -11,16 +11,16 @@ use equalizer::Equalizer;
 use limiter::Limiter;
 use night::Night;
 
-/// Så länge tar det att slå på eller av något, i sekunder.
+/// It takes this long to turn something on or off, in seconds.
 const FADE: f64 = 0.03;
 
-/// Vad lyssnaren har valt.
+/// What the listener has chosen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Wanted {
-    /// Decibel för varje band.
+    /// Decibels for each band.
     pub bands: Bands,
     pub night: bool,
-    /// Gånger varje prov. Över ett tar begränsaren toppar som annars klipps.
+    /// Times every sample. Above one the limiter takes peaks that would otherwise be clipped.
     pub volume: f32,
 }
 
@@ -47,17 +47,17 @@ impl Effects {
         Self { chain: None, volume }
     }
 
-    /// Nästa ljud hör inte ihop med det förra.
+    /// The next audio does not continue from the previous.
     pub fn clear(&mut self) {
         self.chain = None;
     }
 
-    /// `seen` får ljudet innan volymen läggs på.
+    /// `seen` gets the audio before the volume is applied.
     pub fn run(&mut self, format: Format, wanted: &Wanted, pcm: &mut [f32], seen: impl FnOnce(&[f32])) {
         let limit = wanted.volume > 1.0 || wanted.bands.iter().any(|b| *b > 0.0);
         let chain = match &mut self.chain {
             Some(chain) if chain.format == format => chain,
-            // Det första ljudet börjar med det som är valt, utan övergång.
+            // The first audio starts with what is chosen, without a transition.
             chain => chain.insert(Chain {
                 format,
                 equalizer: Equalizer::new(format, &wanted.bands),
@@ -76,7 +76,7 @@ impl Effects {
     }
 }
 
-/// Mjukt från en styrka till en annan, så att det inte knäpper.
+/// Smoothly from one strength to another, so that there is no click.
 pub fn ramp(pcm: &mut [f32], channels: usize, from: f32, to: f32) {
     let count = (pcm.len() / channels) as f32;
     for (n, frame) in pcm.chunks_mut(channels).enumerate() {
@@ -85,7 +85,7 @@ pub fn ramp(pcm: &mut [f32], channels: usize, from: f32, to: f32) {
     }
 }
 
-/// Ett steg närmare målet, som nås på `FADE`.
+/// One step closer to the target, which is reached in `FADE`.
 fn step(now: f32, target: bool, rate: u32) -> f32 {
     let by = (1.0 / (FADE * f64::from(rate))) as f32;
     if target { (now + by).min(1.0) } else { (now - by).max(0.0) }
@@ -101,7 +101,7 @@ mod tests {
         (0..count).flat_map(|n| [(level * (n as f64 * hz * std::f64::consts::TAU / 48_000.0).sin()) as f32; 2]).collect()
     }
 
-    /// Störst skillnad mot grannen, som visar knäppar.
+    /// The largest difference from the neighbor, which reveals clicks.
     fn jump(pcm: &[f32]) -> f32 {
         pcm.windows(5).map(|w| (w[4] - 2.0 * w[2] + w[0]).abs()).fold(0.0, f32::max)
     }
@@ -113,7 +113,7 @@ mod tests {
         let mut pcm = right.clone();
         pcm.chunks_mut(2 * 777).for_each(|part| effects.run(FORMAT, &Wanted::default(), part, |_| ()));
         assert_eq!(pcm, right);
-        // Också efter att något har varit på och slagits av.
+        // Also after something has been on and been turned off.
         let on = Wanted { bands: [6.0; 10], night: true, volume: 1.5 };
         effects.run(FORMAT, &on, &mut tone(24_000, 440.0, 0.5), |_| ());
         effects.run(FORMAT, &Wanted::default(), &mut tone(96_000, 440.0, 0.5), |_| ());
@@ -132,13 +132,13 @@ mod tests {
             let mut effects = Effects::new(1.0);
             let mut pcm = tone(192_000, 100.0, 0.3);
             for (k, part) in pcm.chunks_mut(2 * 1024).enumerate() {
-                // På och av flera gånger i sekunden, som när någon drar i reglagen.
+                // On and off several times a second, as when someone drags the controls.
                 effects.run(FORMAT, if k / 10 % 2 == 1 { way } else { &quiet }, part, |_| ());
             }
-            // Tonen själv böjer sig så här mycket när den är som starkast.
+            // The tone itself bends this much when it is at its strongest.
             let own = jump(&tone(48_000, 100.0, 1.2));
             println!("{n}: {} mot {own}", jump(&pcm));
-            // Ett språng som är 60 dB under fullt hörs inte bredvid tonen.
+            // A jump that is 60 dB below full scale is not heard next to the tone.
             assert!(jump(&pcm) < 0.001, "{n}: {} mot {own}", jump(&pcm));
         }
     }

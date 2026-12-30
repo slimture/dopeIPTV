@@ -1,26 +1,26 @@
-//! Texter i AVI. Hela textfilen ligger i en enda bit, först bland bilderna.
-//! Den delas upp i paket som lämnas ut i takt med bilden.
+//! Texts in AVI. The whole text file is in a single chunk, first among the pictures. It is split into
+//! packets that are handed out in step with the picture.
 use super::{AviDemuxer, u16_at, u32_at};
 use crate::demux::{Packet, Track};
 
-/// Så långt i förväg lämnas en text ut.
+/// A text is handed out this far in advance.
 const EARLY: u64 = 90_000;
 
 #[derive(Default)]
 pub struct Texts {
-    /// Biten är läst.
+    /// The chunk has been read.
     pub read: bool,
-    /// Den har letats efter.
+    /// It has been searched for.
     sought: bool,
     packets: Vec<Packet>,
     next: usize,
 }
 
-/// Namnet och textfilen i en bit av slaget GAB2.
+/// The name and the text file in a chunk of kind GAB2.
 fn unpack(d: &[u8]) -> Option<(String, &[u8])> {
     let mut rest = d.strip_prefix(b"GAB2\0")?;
     let mut name = String::new();
-    // Delar med nummer och längd: 2 är namnet, 4 är filen.
+    // Parts with number and length: 2 is the name, 4 is the file.
     loop {
         let (kind, size) = (u16_at(rest, 0)?, u32_at(rest, 2)? as usize);
         let content = &rest[6..rest.len().min(size.saturating_add(6))];
@@ -56,7 +56,7 @@ impl Texts {
             .collect();
     }
 
-    /// Efter ett hopp till `time` ska också det som redan visas komma.
+    /// After a seek to `time`, what is already showing must also come.
     pub fn seek(&mut self, time: u64) {
         let over = |p: &Packet| p.pts.unwrap_or(0) + p.duration.unwrap_or(0) <= time;
         self.next = self.packets.iter().position(|p| !over(p)).unwrap_or(self.packets.len());
@@ -70,7 +70,7 @@ impl Texts {
 }
 
 impl AviDemuxer {
-    /// Lämnar ut texterna fram till strax efter `time`.
+    /// Hands out the texts up to just after `time`.
     pub(super) fn say(&mut self, time: u64) {
         for stream in &mut self.streams {
             if let Some(texts) = &mut stream.texts {
@@ -79,7 +79,7 @@ impl AviDemuxer {
         }
     }
 
-    /// Textfiler som har passerats olästa: ström och plats.
+    /// Text files that have been passed unread: stream and position.
     pub(super) fn unread(&mut self) -> Option<(usize, u64)> {
         for (n, stream) in self.streams.iter_mut().enumerate() {
             if let Some(texts) = stream.texts.as_mut().filter(|t| !t.read && !t.sought)
@@ -93,7 +93,7 @@ impl AviDemuxer {
     }
 }
 
-/// En bildtext börjar med sina tider: `[HH:MM:SS.mmm-HH:MM:SS.mmm]`.
+/// A picture subtitle starts with its times: `[HH:MM:SS.mmm-HH:MM:SS.mmm]`.
 pub fn timed(packet: &mut Packet) {
     let times = packet.data.get(..27).and_then(|d| std::str::from_utf8(d).ok()).and_then(|t| {
         let (start, end) = t.strip_prefix('[')?.strip_suffix(']')?.split_once('-')?;

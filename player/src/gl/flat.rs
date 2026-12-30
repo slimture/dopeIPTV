@@ -1,35 +1,35 @@
-//! Bilden färdig för skärmen, räknad av processorn själv. Utan grafikkort är det den som
-//! ritar ändå, och då är det här mycket billigare än att låta OpenGL göra det punkt för punkt.
+//! The picture finished for the screen, computed by the CPU itself. Without a GPU it is the CPU that
+//! draws anyway, and then this is much cheaper than letting OpenGL do it pixel by pixel.
 //!
-//! Värdena räknas med fjorton bitar i sexton, så att en rad ryms i få register. Koden är
-//! skriven så att kompilatorn gör den bred, och svaren är desamma på alla processorer.
+//! The values are computed with fourteen bits in sixteen, so that a row fits in few registers. The code
+//! is written so that the compiler vectorizes it, and the results are the same on all CPUs.
 use super::curves::Curves;
 use crate::draw::view::{Place, Tone};
 use crate::video::lanes::{Lanes, Path, Work};
 use crate::video::light::{Placing, Recipe};
 use crate::video::{Picture, Samples};
 
-/// Vitt: 255 gånger 64, så att utjämningens 64 steg ryms mellan två färger.
+/// White: 255 times 64, so that the 64 steps of the dithering fit between two colors.
 pub(super) const WHITE: f32 = 16320.0;
-/// Vikternas summa.
+/// The sum of the weights.
 const WHOLE: i32 = 1 << 14;
 
-/// Vilka punkter i planet som en punkt på skärmen täcker, åt ett håll, och hur mycket av var.
+/// Which pixels in the plane a pixel on the screen covers, in one direction, and how much of each.
 #[derive(Default)]
 struct Axis {
     taps: usize,
     first: Vec<usize>,
     weights: Vec<i16>,
-    /// Varje punkt på skärmen är precis en i planet.
+    /// Every pixel on the screen is exactly one in the plane.
     same: bool,
-    /// Fler punkter på skärmen än i planet.
+    /// More pixels on the screen than in the plane.
     larger: bool,
 }
 
 impl Axis {
-    /// `count` punkter på skärmen. Den första hamnar på `from` i planet, som har `size`,
-    /// och `apart` är det mellan dem. Medelvärdet över minst en hel punkt är också rak
-    /// blandning, så samma uträkning gäller åt båda hållen.
+    /// `count` pixels on the screen. The first ends up at `from` in the plane, which has `size`,
+    /// and `apart` is the distance between them. The mean over at least one whole pixel is also linear
+    /// blending, so the same calculation applies in both directions.
     fn new(count: usize, size: usize, from: f64, apart: f64) -> Self {
         if size == 0 {
             return Self::default();
@@ -40,7 +40,7 @@ impl Axis {
         for n in 0..count {
             let middle = from + n as f64 * apart;
             let (low, high) = (middle - width / 2.0, middle + width / 2.0);
-            // Utanför kanten gäller den yttersta punkten.
+            // Outside the edge the outermost pixel applies.
             let start = (low.floor().max(0.0) as usize).min(size - taps);
             let mut whole = vec![0.0; taps];
             let mut at = low.floor();
@@ -51,7 +51,7 @@ impl Axis {
                 at += 1.0;
             }
             let mut exact: Vec<i32> = whole.iter().map(|w| (w * f64::from(WHOLE)).round() as i32).collect();
-            // Avrundningen läggs på den tyngsta, så att summan alltid är hel.
+            // The rounding is put on the heaviest one, so that the sum is always whole.
             let rest = WHOLE - exact.iter().sum::<i32>();
             if let Some(most) = exact.iter_mut().max() {
                 *most += rest;
@@ -68,20 +68,20 @@ impl Axis {
         (self.first[n], &self.weights[n * self.taps..][..self.taps])
     }
 
-    /// Den enda punkt som räknas, om det bara är en.
+    /// The only pixel that counts, if there is just one.
     fn only(&self, n: usize) -> Option<usize> {
         let (first, weights) = self.of(n);
         weights.iter().position(|&w| i32::from(w) == WHOLE).map(|at| first + at)
     }
 }
 
-/// `a` gånger `b` i delar av 32768, avrundat. Som `Lanes::scale`.
+/// `a` times `b` in parts of 32768, rounded. Like `Lanes::scale`.
 #[inline(always)]
 fn part(a: i16, b: i16) -> i16 {
     ((i32::from(a) * i32::from(b) + (1 << 14)) >> 15) as i16
 }
 
-/// En punkt i ett plan, eller i en rad som redan är omgjord.
+/// A pixel in a plane, or in a row that has already been converted.
 trait Sample: Copy {
     fn number(self) -> i16;
 }
@@ -98,8 +98,8 @@ macro_rules! samples {
 }
 samples!(u8 u16 i16);
 
-/// Räknesätten som behövs: på ett helt register, eller på ett tal i taget där det inte går.
-/// Som i `Lanes` får de bara användas där processorn är känd.
+/// The operations needed: on a whole register, or on one number at a time where that is not possible.
+/// As in `Lanes`, they may only be used where the CPU is known.
 trait Row: Copy {
     const N: usize;
     unsafe fn read(from: *const i16) -> Self;
@@ -112,9 +112,9 @@ trait Row: Copy {
     fn times(self, o: Self) -> Self;
     fn scale(self, o: Self) -> Self;
     fn or(self, o: Self) -> Self;
-    /// Från noll till `most`.
+    /// From zero to `most`.
     fn within(self, most: i16) -> Self;
-    /// Utan de sex lägsta bitarna, och inom en byte.
+    /// Without the six lowest bits, and within a byte.
     fn shown(self) -> Self;
 }
 
@@ -122,17 +122,17 @@ impl Row for i16 {
     const N: usize = 1;
     #[inline(always)]
     unsafe fn read(from: *const i16) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { *from }
     }
     #[inline(always)]
     unsafe fn dots<S: Sample>(from: *const S) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { (*from).number() }
     }
     #[inline(always)]
     unsafe fn write(self, to: *mut i16) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { *to = self }
     }
     #[inline(always)]
@@ -180,17 +180,17 @@ impl<V: Lanes> Row for Fast<V> {
     const N: usize = V::N;
     #[inline(always)]
     unsafe fn read(from: *const i16) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         Self(unsafe { V::read(from) })
     }
     #[inline(always)]
     unsafe fn dots<S: Sample>(from: *const S) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         Self(unsafe { V::read_dots(from) })
     }
     #[inline(always)]
     unsafe fn write(self, to: *mut i16) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.0.write(to) }
     }
     #[inline(always)]
@@ -231,12 +231,12 @@ impl<V: Lanes> Row for Fast<V> {
     }
 }
 
-/// `weight` delar av raden, `up` gånger så stor. Läggs till i `out`, eller skrivs dit med `begin`.
+/// `weight` parts of the row, `up` times as large. Added to `out`, or written there with `begin`.
 #[inline(always)]
 unsafe fn add<V: Row, S: Sample>(out: &mut [i16], row: &[S], weight: i16, up: i16, begin: bool) {
     let count = out.len().min(row.len());
     let whole = count / V::N * V::N;
-    // SAFETY: hela register ryms i båda, och processorn klarar `V`.
+    // SAFETY: whole registers fit in both, and the CPU supports `V`.
     unsafe {
         let (by, more) = (V::all(weight), V::all(up.wrapping_mul(2)));
         for n in (0..whole).step_by(V::N) {
@@ -251,7 +251,7 @@ unsafe fn add<V: Row, S: Sample>(out: &mut [i16], row: &[S], weight: i16, up: i1
     }
 }
 
-/// Raden i skärmens bredd.
+/// The row in the width of the screen.
 #[inline(always)]
 unsafe fn across<V: Row>(out: &mut [i16], row: &[i16], axis: &Axis) {
     if axis.taps != 2 {
@@ -261,7 +261,7 @@ unsafe fn across<V: Row>(out: &mut [i16], row: &[i16], axis: &Axis) {
         }
         return;
     }
-    // Två grannar: den ena, och så mycket av skillnaden till den andra.
+    // Two neighbors: the one, and this much of the difference to the other.
     let last = row.len() - 2;
     let pair = |n: usize| -> [i16; 2] {
         let at = axis.first[n].min(last);
@@ -273,12 +273,12 @@ unsafe fn across<V: Row>(out: &mut [i16], row: &[i16], axis: &Axis) {
         let (mut left, mut right, mut by) = ([0i16; RUN], [0i16; RUN], [0i16; RUN]);
         for n in 0..RUN {
             let at = first[n].min(last);
-            // SAFETY: `at` är högst den näst sista.
+            // SAFETY: `at` is at most the second to last.
             (left[n], right[n]) = unsafe { (*row.get_unchecked(at), *row.get_unchecked(at + 1)) };
             by[n] = weights[2 * n + 1];
         }
         for n in (0..RUN).step_by(V::N) {
-            // SAFETY: `N` är en, åtta eller sexton, och processorn klarar `V`.
+            // SAFETY: `N` is one, eight or sixteen, and the CPU supports `V`.
             unsafe {
                 let [left, right, by] = [&left, &right, &by].map(|a| V::read(a.as_ptr().add(n)));
                 left.plus(right.minus(left).times(V::all(2)).scale(by)).write(out.as_mut_ptr().add(n));
@@ -291,7 +291,7 @@ unsafe fn across<V: Row>(out: &mut [i16], row: &[i16], axis: &Axis) {
     }
 }
 
-/// Från ljusstyrka och två färger till rött, grönt och blått, i heltal.
+/// From luma and two chroma components to red, green and blue, in integers.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Colours {
     black: i16,
@@ -302,11 +302,11 @@ struct Colours {
 }
 
 impl Colours {
-    /// `None` när färgerna inte är av den vanliga sorten.
+    /// `None` when the colors are not of the ordinary kind.
     fn new(recipe: &Recipe, bits: [u32; 3]) -> Option<Self> {
         let m = recipe.matrix.map(|row| row.map(|v| v as f32));
         let usual = m[0][..2] == [1.0, 0.0] && m[1][0] == 1.0 && m[2][0] == 1.0 && m[2][2] == 0.0;
-        // Så mycket ger ett steg av fjorton bitar.
+        // What one step of fourteen bits gives.
         let unit = |n: usize| recipe.scale[n] / (1u32 << (14 - bits[n])) as f32 * WHITE;
         let zero = |n: usize| if recipe.scale[n] > 0.0 { recipe.black[n] / recipe.scale[n] * (1u32 << (14 - bits[n])) as f32 } else { 8192.0 };
         let fixed = |v: f32| (v.abs() < 32767.0).then_some(v.round() as i16);
@@ -322,15 +322,15 @@ impl Colours {
     }
 }
 
-/// Så många punkter räknas åt gången: hela register, och mönstret upprepas.
+/// How many pixels are computed at a time: whole registers, and the pattern repeats.
 pub(super) const RUN: usize = 16;
 
-/// `RUN` punkter, som blått och grönt och sedan rött och täckning, eller med rött först.
+/// `RUN` pixels, as blue and green and then red and coverage, or with red first.
 #[inline(always)]
 unsafe fn few<V: Row>(out: &mut [[u8; 4]; RUN], [y, u, v]: [&[i16; RUN]; 3], c: Colours, steps: &[i16; RUN], blue_first: bool) {
     let (mut low, mut high) = ([0i16; RUN], [0i16; RUN]);
     for n in (0..RUN).step_by(V::N) {
-        // SAFETY: `N` är åtta eller sexton, och processorn klarar `V`.
+        // SAFETY: `N` is eight or sixteen, and the CPU supports `V`.
         unsafe {
             let read = |row: &[i16; RUN]| V::read(row.as_ptr().add(n));
             let light = read(y).minus(V::all(c.black)).times(V::all(2)).scale(V::all(c.light)).plus_full(read(steps));
@@ -349,12 +349,12 @@ unsafe fn few<V: Row>(out: &mut [[u8; 4]; RUN], [y, u, v]: [&[i16; RUN]; 3], c: 
     }
 }
 
-/// En färdig rad.
+/// A finished row.
 #[inline(always)]
 unsafe fn mix<V: Row>(out: &mut [[u8; 4]], rows: [&[i16]; 3], c: Colours, curves: Option<&Curves>, steps: &[i16; RUN], blue_first: bool) {
     let (runs, rest) = out.as_chunks_mut::<RUN>();
     let [(y, y_rest), (u, u_rest), (v, v_rest)] = rows.map(|row| row.as_chunks::<RUN>());
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         for (((out, y), u), v) in runs.iter_mut().zip(y).zip(u).zip(v) {
             match curves {
@@ -375,12 +375,12 @@ unsafe fn mix<V: Row>(out: &mut [[u8; 4]], rows: [&[i16]; 3], c: Colours, curves
     }
 }
 
-/// Som `few`, men med en omräkning som inte är rak på vägen.
+/// Like `few`, but with a conversion that is not linear on the way.
 #[inline(always)]
 unsafe fn bent<V: Row>(out: &mut [[u8; 4]; RUN], [y, u, v]: [&[i16; RUN]; 3], c: Colours, curves: &Curves, steps: &[i16; RUN], blue_first: bool) {
     let mut colours = [[0i16; RUN]; 3];
     for n in (0..RUN).step_by(V::N) {
-        // SAFETY: som i `few`.
+        // SAFETY: as in `few`.
         unsafe {
             let read = |row: &[i16; RUN]| V::read(row.as_ptr().add(n));
             let light = read(y).minus(V::all(c.black)).times(V::all(2)).scale(V::all(c.light));
@@ -402,7 +402,7 @@ unsafe fn bent<V: Row>(out: &mut [[u8; 4]; RUN], [y, u, v]: [&[i16; RUN]; 3], c:
     }
 }
 
-/// Mönstret i src/gl.rs, `pattern`, i 64-delar av ett steg.
+/// The pattern in src/gl.rs, `pattern`, in 64ths of a step.
 fn steps(y: usize, on: bool) -> [i16; RUN] {
     std::array::from_fn(|x| {
         let a = x ^ y;
@@ -411,7 +411,7 @@ fn steps(y: usize, on: bool) -> [i16; RUN] {
     })
 }
 
-/// Hur ett plan får skärmens storlek: bredden, höjden och hur brett planet är.
+/// How a plane gets the size of the screen: the width, the height and how wide the plane is.
 #[derive(Default)]
 struct Scaled {
     across: Axis,
@@ -419,14 +419,14 @@ struct Scaled {
     size: usize,
 }
 
-/// Raderna i ett plan på väg till skärmens storlek. Varje tråd har sina.
+/// The rows in a plane on their way to the size of the screen. Each thread has its own.
 #[derive(Default)]
 struct Lines {
-    /// Raden innan den får skärmens bredd.
+    /// The row before it gets the width of the screen.
     tall: Vec<i16>,
-    /// Den färdiga raden.
+    /// The finished row.
     row: Vec<i16>,
-    /// Rader ur planet som redan har skärmens bredd, och vilka de är.
+    /// Rows from the plane that already have the width of the screen, and which ones they are.
     kept: Vec<(usize, Vec<i16>)>,
 }
 
@@ -438,43 +438,44 @@ impl Scaled {
 }
 
 impl Lines {
-    /// Gör plats för en ny bild, `width` bred på skärmen. Det som sparades från den förra gäller inte.
+    /// Makes room for a new picture, `width` wide on the screen. What was saved from the previous one is
+    /// not valid.
     fn ready(&mut self, plane: &Scaled, width: usize) {
         if self.row.len() != width || self.tall.len() != plane.size {
-            // Mitten är svartvitt, för ett plan som saknas.
+            // The middle is black and white, for a plane that is missing.
             *self = Self { tall: vec![0; plane.size], row: vec![8192; width], kept: Vec::new() };
         }
         self.kept.iter_mut().for_each(|k| k.0 = usize::MAX);
     }
 
-    /// Rad `n` på skärmen, i `row`.
+    /// Row `n` on the screen, in `row`.
     ///
     /// # Safety
-    /// Processorn ska klara `V`.
+    /// The CPU must support `V`.
     #[inline(always)]
     unsafe fn line<V: Row, S: Sample>(&mut self, plane: &Scaled, data: &[S], stride: usize, up: i16, n: usize) {
         let (Self { tall, row, kept }, Scaled { across: wide, down, .. }) = (self, plane);
         let size = tall.len();
         if size == 0 {
-            return; // Svartvitt.
+            return; // Black and white.
         }
         let source = |y: usize| &data[y * stride..][..size];
         let (first, weights) = down.of(n);
         let used = || weights.iter().enumerate().filter(|w| *w.1 != 0).map(|(at, &weight)| (first + at, weight));
         if wide.same || !down.larger {
-            // Raderna blandas först, och bredden ändras på det som blev kvar.
+            // The rows are blended first, and the width is changed on what is left.
             let to = if wide.same { &mut *row } else { &mut *tall };
             for (n, (y, weight)) in used().enumerate() {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { add::<V, S>(to, source(y), weight, up, n == 0) };
             }
             if !wide.same {
-                // SAFETY: som ovan.
+                // SAFETY: as above.
                 unsafe { across::<V>(row, tall, wide) };
             }
             return;
         }
-        // Samma rad används flera gånger, så den får sin bredd en gång.
+        // The same row is used several times, so it gets its width once.
         for (y, _) in used() {
             if kept.iter().any(|k| k.0 == y) {
                 continue;
@@ -483,7 +484,7 @@ impl Lines {
                 kept.push((usize::MAX, vec![0; row.len()]));
                 kept.len() - 1
             });
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe {
                 add::<V, S>(tall, source(y), WHOLE as i16, up, true);
                 across::<V>(&mut kept[at].1, tall, wide);
@@ -491,34 +492,35 @@ impl Lines {
             kept[at].0 = y;
         }
         for (n, (y, weight)) in used().enumerate() {
-            let from = &kept.iter().find(|k| k.0 == y).expect("nyss gjord").1;
-            // SAFETY: som ovan.
+            let from = &kept.iter().find(|k| k.0 == y).expect("just made").1;
+            // SAFETY: as above.
             unsafe { add::<V, i16>(row, from, weight, 1, n == 0) };
         }
     }
 }
 
-/// Det som bestämmer hur bilden räknas. Är det samma som förra gången är allt redan uträknat.
+/// What determines how the picture is computed. If it is the same as last time, everything is already
+/// computed.
 type Shape = ([(usize, usize); 3], [i32; 4], [f32; 6], [[f32; 2]; 2]);
 
-/// Räknar bilder och äger minnet för dem.
+/// Computes pictures and owns the memory for them.
 #[derive(Default)]
 pub struct Flat {
     shape: Option<Shape>,
     planes: [Scaled; 3],
     lines: Vec<[Lines; 3]>,
     pixels: Vec<[u8; 4]>,
-    /// Den senaste omräkningen som behövde en.
+    /// The latest conversion that needed one.
     curves: Option<Curves>,
-    /// En annan väg än den bästa, och så många trådar. För proven.
+    /// Another path than the best one, and this many threads. For the tests.
     path: Option<Path>,
     threads: Option<usize>,
 }
 
 impl Flat {
-    /// Bilden i ytans storlek, med första raden sist när `upwards`. `None` när
-    /// OpenGL behövs: vriden bild och Dolby Vision profil 5. De andra profilerna visas utan sina kurvor här,
-    /// för processorn hinner inte med dem.
+    /// The picture in the size of the surface, with the first row last when `upwards`. `None` when
+    /// OpenGL is needed: a rotated picture and Dolby Vision profile 5. The other profiles are shown without
+    /// their curves here, because the CPU does not have time for them.
     pub fn paint(&mut self, picture: &Picture, recipe: &Recipe, tone: Option<Tone>, place: &Place, placing: &Placing, upwards: bool, blue_first: bool) -> Option<&[[u8; 4]]> {
         let format = &picture.format;
         let bits = [0, 1, 2].map(|n| format.bits(n).max(8));
@@ -543,7 +545,7 @@ impl Flat {
                 let from = [0, 1].map(|i| apart[i] / 2.0 + f64::from(map[2 + 3 * i] * size[i] + shift[i]));
                 Scaled::new((w, h), shape.0[n], from, apart)
             });
-            // Gammalt innehåll syns aldrig, för varje rad skrivs om.
+            // Old contents are never visible, because every row is rewritten.
             self.pixels.resize(w * h, [0; 4]);
             self.shape = Some(shape);
         }
@@ -591,7 +593,7 @@ impl Flat {
                 }
                 match std::thread::Builder::new().name("dope-rita".into()).spawn_scoped(scope, || one(part)) {
                     Ok(thread) => others.push(thread),
-                    // Datorn har slut på trådar. OpenGL får rita.
+                    // The computer is out of threads. OpenGL has to draw.
                     Err(_) => started = false,
                 }
             }
@@ -602,15 +604,15 @@ impl Flat {
     }
 }
 
-/// Så många trådar som mest. Fler hjälper lite, och bilden avkodas samtidigt.
+/// The maximum number of threads. More helps little, and the picture is being decoded at the same time.
 const MOST: usize = 4;
-/// Vad en punkt kostar, i tiondelar av en miljarddels sekund, mätt på en Ryzen.
+/// What a pixel costs, in tenths of a nanosecond, measured on a Ryzen.
 const PLAIN: usize = 24;
 const BENT: usize = 140;
-/// Så mycket arbete ska en tråd ha för att vara värd att starta: tre tusendelar av en sekund.
+/// How much work a thread must have to be worth starting: three thousandths of a second.
 const ENOUGH: usize = 30_000_000;
 
-/// Det som är lika för alla rader.
+/// What is the same for all rows.
 struct Same<'a> {
     planes: &'a [Scaled; 3],
     strides: [usize; 3],
@@ -624,7 +626,7 @@ struct Same<'a> {
     blue_first: bool,
 }
 
-/// En tråds del: hela rader i `pixels`, där den första är rad `first`.
+/// A thread's part: whole rows in `pixels`, where the first is row `first`.
 struct Part<'a, S> {
     same: &'a Same<'a>,
     lines: &'a mut [Lines; 3],
@@ -637,13 +639,13 @@ impl<S: Sample> Work for Part<'_, S> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: vanliga heltal går på alla processorer.
+        // SAFETY: plain integers work on all CPUs.
         unsafe { self.all::<i16>() }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { self.all::<Fast<V>>() }
     }
 }
@@ -656,11 +658,11 @@ impl<S: Sample> Part<'_, S> {
             let at = first + at;
             let n = if same.upwards { same.rows - 1 - at } else { at };
             for plane in 0..3 {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { lines[plane].line::<V, S>(&same.planes[plane], data[plane], same.strides[plane], same.up[plane], n) };
             }
             let [y, u, v] = &*lines;
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { mix::<V>(out, [&y.row, &u.row, &v.row], same.colours, same.curves, &steps(at, same.dither), same.blue_first) };
         }
     }
@@ -678,7 +680,7 @@ mod tests {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             seed >> 12
         };
-        // Rader som är längre än bilden, och alla värden som ryms.
+        // Rows that are longer than the picture, and all values that fit.
         let size = |n: usize| format.plane(n);
         let pixels: Pixels = if format.depth.0 > 8 {
             [0, 1, 2].map(|n| Plane { data: (0..(size(n).0 + 5) * size(n).1).map(|_| (next() & ((1 << format.depth.0) - 1)) as u16).collect(), stride: size(n).0 + 5 }).into()
@@ -688,11 +690,11 @@ mod tests {
         Picture { format, kind: Kind::I, pixels, pts: None, progressive: true, top_first: true, repeat_first: false, damaged: false, dolby: None }
     }
 
-    /// Alla processorer ger samma bild, punkt för punkt, i alla storlekar.
+    /// All CPUs give the same picture, pixel for pixel, in all sizes.
     #[test]
     fn alla_vagar_ger_samma_bild() {
         for (depth, sampling, full_range) in [(8, Sampling::C420, false), (10, Sampling::C420, false), (12, Sampling::C422, true), (8, Sampling::C444, true), (8, Sampling::Mono, false), (10, Sampling::C420, true)] {
-            // Tio bitar med fullt omfång får vara HDR.
+            // Ten bits with full range stand for HDR.
             let transfer = if depth == 10 && full_range { Transfer::Pq } else { Transfer::Sdr };
             let format = VideoFormat { width: 171, height: 97, depth: (depth, depth), sampling, colour: Colour { full_range, transfer, ..Colour::default() }, ..VideoFormat::default() };
             let (picture, recipe) = (picture(format), Recipe::new(&format, false));
@@ -701,7 +703,7 @@ mod tests {
                 let placing = Placing::new(&format, &place);
                 let shared = |path: Path, threads: usize, upwards: bool, blue_first: bool| {
                     let mut flat = Flat { path: Some(path), threads: Some(threads), ..Flat::default() };
-                    // Två gånger, så att det som sparas från förra bilden inte stör.
+                    // Twice, so that what is saved from the previous picture does not interfere.
                     flat.paint(&picture, &recipe, None, &place, &placing, upwards, blue_first).unwrap();
                     flat.paint(&picture, &recipe, None, &place, &placing, upwards, blue_first).unwrap().to_vec()
                 };
@@ -721,7 +723,7 @@ mod tests {
         }
     }
 
-    /// Vikterna är alltid hela, och en punkt som visas som den är blandas inte med någon.
+    /// The weights always add up, and a pixel that is shown as it is is not blended with any other.
     #[test]
     fn vikterna() {
         for (count, size) in [(1920, 1920), (480, 1920), (1920, 480), (7, 1000), (1000, 7), (3, 1), (1, 3)] {

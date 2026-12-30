@@ -1,16 +1,16 @@
-//! H.264 och HEVC ligger i Matroska med längden före varje del. TV-sändningar
-//! och våra avkodare använder startkoder (Annex B). Här görs det ena till det
-//! andra, med parametrarna framför varje nyckelbild.
+//! In Matroska, H.264 and HEVC are stored with the length before each unit. TV broadcasts and our
+//! decoders use start codes (Annex B). Here the one is turned into the other, with the parameter sets
+//! in front of each key frame.
 use super::Codec;
 
 const START: [u8; 4] = [0, 0, 0, 1];
 
-/// Gör en ny efter ett hopp i filen, så att gamla parametrar inte följer med.
+/// Make a new one after a seek in the file, so that old parameter sets do not come along.
 pub struct AnnexB {
     hevc: bool,
-    /// Bytes per längd. Noll när bilden redan har startkoder.
+    /// Bytes per length. Zero when the picture already has start codes.
     length: usize,
-    /// Parametrarna som gäller, i den ordning de ska skickas.
+    /// The parameter sets in effect, in the order they are to be sent.
     sets: Vec<Set>,
 }
 
@@ -21,8 +21,8 @@ struct Set {
 }
 
 impl AnnexB {
-    /// `private` är spårets `private`: avcC eller hvcC. Ger inget när den är
-    /// trasig, eller för andra format.
+    /// `private` is the track's `private`: avcC or hvcC. Gives None when it is broken, or for other
+    /// formats.
     pub fn new(codec: Codec, private: &[u8]) -> Option<Self> {
         let hevc = match codec {
             Codec::H264 => false,
@@ -58,12 +58,12 @@ impl AnnexB {
         Some(this)
     }
 
-    /// Hela paketet med startkoder. Trasiga längder: det som gick att läsa.
+    /// The whole packet with start codes. Broken lengths: what could be read.
     pub fn convert(&mut self, packet: &[u8], keyframe: bool) -> Vec<u8> {
         let units = if self.length == 0 { units(packet) } else { self.split(packet) };
         let mut out = Vec::with_capacity(packet.len() + 256);
         let mut rest = &units[..];
-        // En avgränsare ska ligga först av allt.
+        // A delimiter must come first of all.
         if let [first, after @ ..] = rest
             && self.kind(first) == if self.hevc { 35 } else { 9 }
         {
@@ -78,7 +78,7 @@ impl AnnexB {
         for unit in rest {
             add(&mut out, unit);
         }
-        // Parametrar kan bytas mitt i filen och gäller då även senare nyckelbilder.
+        // Parameter sets can change in the middle of the file and then also apply to later key frames.
         for unit in &units {
             if !matches!(self.kind(unit), 39 | 40) {
                 self.keep(unit);
@@ -108,12 +108,12 @@ impl AnnexB {
         if self.hevc { (16..=21).contains(&self.kind(unit)) } else { self.kind(unit) == 5 }
     }
 
-    /// Sparar en parameter, i stället för den med samma nummer.
+    /// Saves a parameter set, in place of the one with the same number.
     fn keep(&mut self, unit: &[u8]) {
         if unit.is_empty() {
             return;
         }
-        // Upplysningar om till exempel HDR kan ligga i hvcC.
+        // Information about for example HDR can be in hvcC.
         let known = if self.hevc && self.kind(unit) == 39 { Some((39, 0)) } else { parameter(self.hevc, unit) };
         let Some((kind, id)) = known else { return };
         let at = self.sets.partition_point(|s| (s.kind, s.id) < (kind, id));
@@ -126,7 +126,7 @@ impl AnnexB {
     }
 }
 
-/// Vilken sorts parameter det är och dess nummer, om det är en.
+/// Which kind of parameter set it is and its number, if it is one.
 pub(crate) fn parameter(hevc: bool, unit: &[u8]) -> Option<(u8, u32)> {
     let first = *unit.first()?;
     let kind = if hevc { first >> 1 & 0x3f } else { first & 0x1f };
@@ -138,7 +138,7 @@ pub(crate) fn parameter(hevc: bool, unit: &[u8]) -> Option<(u8, u32)> {
         (true, 34) => ue(unit, 16),
         _ => None,
     };
-    // Högsta tillåtna nummer är 255, för PPS i H.264.
+    // The highest number allowed is 255, for PPS in H.264.
     Some((kind, id.filter(|&id| id < 256)?))
 }
 
@@ -147,7 +147,7 @@ fn add(out: &mut Vec<u8>, unit: &[u8]) {
     out.extend(unit);
 }
 
-/// Två bytes längd och sedan innehållet.
+/// Two bytes of length and then the content.
 fn sized<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
     let (length, rest) = data.split_at_checked(2)?;
     let (unit, rest) = rest.split_at_checked(usize::from(length[0]) << 8 | usize::from(length[1]))?;
@@ -155,7 +155,7 @@ fn sized<'a>(data: &mut &'a [u8]) -> Option<&'a [u8]> {
     Some(unit)
 }
 
-/// Delarna mellan startkoderna.
+/// The units between the start codes.
 pub(crate) fn units(data: &[u8]) -> Vec<&[u8]> {
     let mut units = Vec::new();
     let mut from = None;
@@ -170,7 +170,7 @@ pub(crate) fn units(data: &[u8]) -> Vec<&[u8]> {
         }
     }
     units.extend(from.map(|f| &data[f..]));
-    // Nollor sist hör till nästa startkod.
+    // Trailing zeros belong to the next start code.
     for unit in &mut units {
         let end = unit.iter().rposition(|&b| b != 0).map_or(0, |e| e + 1);
         *unit = &unit[..end];
@@ -179,7 +179,7 @@ pub(crate) fn units(data: &[u8]) -> Vec<&[u8]> {
     units
 }
 
-/// Början av delen, utan de treor som bara skyddar mot falska startkoder.
+/// The beginning of the unit, without the threes that only protect against false start codes.
 fn plain(unit: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut zeros = 0;
@@ -194,7 +194,7 @@ fn plain(unit: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Ett Exp-Golomb-tal som börjar vid biten `at`.
+/// An Exp-Golomb number that starts at bit `at`.
 fn ue(unit: &[u8], at: usize) -> Option<u32> {
     let data = plain(unit);
     let bit = |n: usize| data.get(n / 8).map(|b| u32::from(b >> (7 - n % 8) & 1));
@@ -212,7 +212,7 @@ fn ue(unit: &[u8], at: usize) -> Option<u32> {
     Some(value - 1)
 }
 
-/// Numret ligger efter profil och nivå, som är olika långa.
+/// The number comes after profile and level, which vary in length.
 fn hevc_sps(unit: &[u8]) -> Option<u32> {
     let data = plain(unit);
     let layers = usize::from(data.get(2)? >> 1 & 7);

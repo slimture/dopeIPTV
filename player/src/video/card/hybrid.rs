@@ -1,4 +1,4 @@
-//! Kortet så länge det går, och annars programvaran.
+//! The GPU as long as it works, and otherwise software.
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
@@ -9,16 +9,16 @@ use super::{Choice, Fault, Maker, Route, TIRED};
 use crate::demux::ColourInfo;
 use crate::video::Picture;
 
-/// En bild på tur att visas, från vem som än avkodade den.
+/// A picture whose turn it is to be shown, whoever decoded it.
 pub struct Out {
     pub time: Option<u64>,
     pub rate: (u32, u32),
-    /// `None` när kortet aldrig fick bilden, för att den inte är hel.
+    /// `None` when the GPU never got the picture, because it is not intact.
     pub picture: Option<Picture>,
     pub broken: bool,
-    /// Felet är bildens eget, och inte bara ärvt.
+    /// The error is the picture's own, and not just inherited.
     pub torn: bool,
-    /// Bilden är ett ensamt fält, och i så fall om det är det övre.
+    /// The picture is a single field, and if so whether it is the top one.
     pub field: Option<bool>,
 }
 
@@ -27,16 +27,16 @@ pub struct Hybrid<C: Stream> {
     track: Option<Track<C>>,
     maker: Option<(Maker, Duration)>,
     waker: Option<Waker>,
-    /// När kortet ska provas igen, och hur många gånger det har försvunnit.
+    /// When the GPU is to be tried again, and how many times it has disappeared.
     retry: Option<Instant>,
     losses: u32,
-    /// Strömmen är slut.
+    /// The stream has ended.
     ended: bool,
     news: VecDeque<Route>,
-    /// Programvaran ska aldrig ta över, och varför kortet i så fall slutade.
+    /// Software must never take over, and why the GPU stopped if it did.
     only: bool,
     pub lost: Option<Fault>,
-    /// Någon annan avkodar än nyss, och har inte de äldre bilderna.
+    /// Something else decodes than a moment ago, and does not have the older pictures.
     moved: bool,
     pub described: Option<ColourInfo>,
 }
@@ -46,7 +46,7 @@ impl<C: Stream> Hybrid<C> {
         Self { soft, track: None, maker: None, waker: None, retry: None, losses: 0, ended: false, news: VecDeque::new(), only: false, lost: None, moved: false, described: None }
     }
 
-    /// Avkodar på kortet härifrån, om det går. Ska komma före första paketet.
+    /// Decodes on the GPU from here on, if possible. Must come before the first packet.
     pub fn use_card(&mut self, choice: &Choice) {
         self.maker = choice.maker();
         self.only = matches!(choice, Choice::Only(_));
@@ -60,7 +60,7 @@ impl<C: Stream> Hybrid<C> {
         let Some((maker, _)) = &self.maker else { return C::resume(&mut self.soft, front, events) };
         self.moved = true;
         let made = catch_unwind(AssertUnwindSafe(|| maker(C::CODEC)));
-        match made.unwrap_or_else(|_| Err(Fault::Gone("fel i vår kod för kortet".into()))) {
+        match made.unwrap_or_else(|_| Err(Fault::Gone("an error in our code for the GPU".into()))) {
             Ok(engine) => {
                 self.news.push_back(Route { card: Some(engine.name()), why: String::new() });
                 let mut track = Track::new(front, events, engine, self.waker.clone());
@@ -75,7 +75,7 @@ impl<C: Stream> Hybrid<C> {
         }
     }
 
-    /// Programvaran tar över.
+    /// Software takes over.
     fn leave(&mut self, fault: Fault) {
         self.moved = true;
         if self.only {
@@ -101,8 +101,8 @@ impl<C: Stream> Hybrid<C> {
         }
     }
 
-    /// Kortet har inte gett en hel bild på länge: låt programvaran försöka.
-    /// Falskt när det redan är den som avkodar.
+    /// The GPU has not given an intact picture for a long time: let software try.
+    /// False when software is already the one decoding.
     pub fn give_up(&mut self) -> bool {
         let used = self.track.is_some();
         if used {
@@ -111,12 +111,12 @@ impl<C: Stream> Hybrid<C> {
         used
     }
 
-    /// Har avkodningen flyttat sedan sist?
+    /// Has the decoding moved since the last call?
     pub fn moved(&mut self) -> bool {
         std::mem::take(&mut self.moved)
     }
 
-    /// Vem som avkodar, ett byte i taget sedan sist.
+    /// Who decodes, one change at a time since the last call.
     pub fn news(&mut self) -> Option<Route> {
         let path = |track: &mut Track<C>| Some(Route { card: Some(String::new()), why: track.paths.pop_front()? });
         self.news.pop_front().or_else(|| path(self.track.as_mut()?))
@@ -130,7 +130,7 @@ impl<C: Stream> Hybrid<C> {
         self.waker = Some(waker);
     }
 
-    /// Matar förledet, vem som än avkodar.
+    /// Feeds the front end, whoever decodes.
     pub fn feed(&mut self, f: impl FnOnce(&mut C::Front)) {
         self.ended = false;
         if self.lost.is_some() {
@@ -167,7 +167,7 @@ impl<C: Stream> Hybrid<C> {
         self.track.as_ref().map_or_else(|| C::ready(&self.soft), |track| track.ready())
     }
 
-    /// Nästa bild i visningsordning, hel eller inte.
+    /// The next picture in display order, intact or not.
     pub fn next(&mut self, wait: bool) -> Option<Out> {
         loop {
             if self.lost.is_some() {

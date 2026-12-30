@@ -1,9 +1,9 @@
-//! Tabeller ur ETSI TS 102 114 V1.6.1, bilaga D. Skrivna av ett skript ur texten.
+//! Tables from ETSI TS 102 114 V1.6.1, annex D. Written by a script from the text.
 
-/// Värde och längd, i ordning efter kod. Koderna följer av längderna.
+/// Value and length, in order of code. The codes follow from the lengths.
 pub type Code = &'static [(i8, u8)];
 
-/// D.5.2: var i underramen styrkan ändras.
+/// D.5.2: where in the subframe the strength changes.
 pub const TRANSIENT: [Code; 4] = [
     &[
         (0, 1), (1, 2), (2, 3), (3, 3),
@@ -19,7 +19,7 @@ pub const TRANSIENT: [Code; 4] = [
     ],
 ];
 
-/// D.5.12: styrka, som skillnad mot förra bandet.
+/// D.5.12: strength, as the difference from the previous band.
 pub const SCALES: [Code; 5] = [
     &[
         (2, 3), (5, 5), (-9, 8), (9, 8), (-24, 13), (24, 13), (-23, 13), (23, 13), (-22, 13), (22, 13), (-21, 13),
@@ -98,7 +98,7 @@ pub const SCALES: [Code; 5] = [
     ],
 ];
 
-/// D.5.6: vilken kvantisering varje band har.
+/// D.5.6: which quantization each band has.
 pub const ALLOCATION: [Code; 5] = [
     &[
         (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (12, 9), (11, 9), (10, 9), (9, 9), (8, 8), (7, 8),
@@ -117,7 +117,7 @@ pub const ALLOCATION: [Code; 5] = [
     ],
 ];
 
-/// D.5.1 till D.5.12: prov med 3, 5, 7, 9, 13, 17, 25, 33, 65 och 129 nivåer.
+/// D.5.1 to D.5.12: samples with 3, 5, 7, 9, 13, 17, 25, 33, 65 and 129 levels.
 pub const SAMPLES: [Code; 48] = [
     &[
         (0, 1), (1, 2), (-1, 2),
@@ -411,7 +411,8 @@ pub const SAMPLES: [Code; 48] = [
     ],
 ];
 
-/// D.8: första halvan av filtret som ger exakt återgivning. Andra halvan är spegelvänd med omvänt tecken.
+/// D.8: the first half of the filter that gives exact reconstruction. The second half is mirrored with
+/// the opposite sign.
 pub const EXACT: [f32; 256] = [
     1.1400332e-10, 7.1387424e-11, -8.35868e-9, -2.5292966e-8, -9.1301985e-8, -2.77156e-7, -5.746148e-7,
     -3.7129863e-7, -4.4687357e-7, -5.6973226e-7, -6.3003904e-7, -6.677819e-7, -6.7706566e-7, -6.601852e-7,
@@ -450,7 +451,7 @@ pub const EXACT: [f32; 256] = [
     -1.8893152e-2, -1.8921517e-2,
 ];
 
-/// D.8: första halvan av filtret som nästan ger exakt återgivning.
+/// D.8: the first half of the filter that gives nearly exact reconstruction.
 pub const NEAR: [f32; 256] = [
     -1.3901918e-7, -1.6937386e-7, -2.0306776e-7, -2.4042384e-7, -2.8181435e-7, -3.2766891e-7, -3.7847522e-7,
     -4.3478553e-7, -4.9722763e-7, -5.665121e-7, -6.4343254e-7, -7.2887394e-7, -8.2381644e-7, -9.293417e-7,
@@ -490,7 +491,7 @@ pub const NEAR: [f32; 256] = [
     -1.7672604e-2, -1.7758658e-2, -1.782339e-2, -1.7866638e-2, -1.7888289e-2,
 ];
 
-/// D.8: första halvan av filtret för baskanalen, 64 gånger. Andra halvan är spegelvänd.
+/// D.8: the first half of the filter for the bass channel, 64 times. The second half is mirrored.
 pub const BASS: [f32; 256] = [
     2.6584344e-4, 8.179365e-5, 9.439324e-5, 1.0821703e-4, 1.2333714e-4, 1.3974858e-4, 1.575958e-4, 1.7699224e-4,
     1.9817386e-4, 2.2118473e-4, 2.4602312e-4, 2.726116e-4, 3.0138632e-4, 3.3283955e-4, 3.6589912e-4, 4.0182815e-4,
@@ -526,7 +527,7 @@ pub const BASS: [f32; 256] = [
     3.4139222e-1, 3.4179798e-1, 3.4214613e-1, 3.424365e-1, 3.4266895e-1, 3.428434e-1, 3.4295973e-1, 3.4301794e-1,
 ];
 
-/// D.9: första halvan av filtret för 64 band. Andra halvan är spegelvänd med omvänt tecken.
+/// D.9: the first half of the filter for 64 bands. The second half is mirrored with the opposite sign.
 pub const WIDE: [f32; 512] = [
     -7.127939e-8, -7.0950904e-8, -7.952504e-8, -8.9326875e-8, -9.748319e-8, -1.058666e-7, -1.15273636e-7,
     -1.252311e-7, -1.3555636e-7, -1.4640932e-7, -1.5787425e-7, -1.6994593e-7, -1.8264184e-7, -1.9600594e-7,
@@ -601,7 +602,7 @@ pub const WIDE: [f32; 512] = [
     -8.942452e-3, -8.94516e-3,
 ];
 
-/// D.1.2: styrkor i 7 bitar. Varannan är tabellen i 6 bitar.
+/// D.1.2: strengths in 7 bits. Every other one is the table in 6 bits.
 pub const LEVELS: [u32; 125] = [
     1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6, 7, 7, 8, 10, 11, 12, 14, 16, 18, 20, 23, 26, 30, 34, 38, 44, 50, 56, 64,
     72, 82, 93, 106, 120, 136, 155, 176, 200, 226, 257, 292, 331, 376, 427, 484, 550, 624, 708, 804, 912, 1035, 1175,
@@ -612,7 +613,7 @@ pub const LEVELS: [u32; 125] = [
     3019952, 3427678, 3890451, 4415704, 5011872, 5688529, 6456542, 7328245, 8317638,
 ];
 
-/// D.3: styrkor för band som är kopior av en annan kanal.
+/// D.3: strengths for bands that are copies of another channel.
 pub const JOINT: [f32; 129] = [
     2.5088e-2, 2.6624e-2, 2.816e-2, 2.9824e-2, 3.1616e-2, 3.3472e-2, 3.5456e-2, 3.7568e-2, 3.9808e-2, 4.2176e-2,
     4.4672e-2, 4.7296e-2, 5.0112e-2, 5.312e-2, 5.6256e-2, 5.9584e-2, 6.3104e-2, 6.6816e-2, 7.0784e-2, 7.5008e-2,
@@ -629,22 +630,22 @@ pub const JOINT: [f32; 129] = [
     3.34965e1, 3.54813e1, 3.75837e1, 3.98107e1,
 ];
 
-/// D.2.1: stegen gånger 2^22.
+/// D.2.1: the steps times 2^22.
 pub const STEPS: [u32; 27] = [
     0, 6710886, 4194304, 3355443, 2474639, 2097152, 1761608, 1426063, 796918, 461373, 251658, 146801, 79692, 46137,
     27263, 16777, 10486, 5872, 3355, 1887, 1258, 713, 336, 168, 84, 42, 21,
 ];
 
-/// D.2.2: stegen gånger 2^22 när takten är förlustfri.
+/// D.2.2: the steps times 2^22 when the bit rate is lossless.
 pub const FINE_STEPS: [u32; 27] = [
     0, 4194304, 2097152, 1384120, 1048576, 696254, 524288, 348127, 262144, 131072, 65431, 33026, 16450, 8208, 4100,
     2049, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1,
 ];
 
-/// D.10.1 och D.10.2 finns inte med i ETSI:s text. Se `vectors.bin`.
+/// D.10.1 and D.10.2 are not included in ETSI's text. See `vectors.bin`.
 static VECTORS: &[u8; 4096 * 8 + 1024 * 32] = include_bytes!("vectors.bin");
 
-/// Fyra vikter för de fyra senaste proven i ett band.
+/// Four weights for the four latest samples in a band.
 pub fn predictor(index: usize) -> [f32; 4] {
     std::array::from_fn(|i| {
         let at = index * 8 + 2 * i;
@@ -652,7 +653,7 @@ pub fn predictor(index: usize) -> [f32; 4] {
     })
 }
 
-/// 32 prov i ett band, i sextondelar.
+/// 32 samples in a band, in sixteenths.
 pub fn shape(index: usize) -> [i8; 32] {
     std::array::from_fn(|i| VECTORS[4096 * 8 + index * 32 + i] as i8)
 }

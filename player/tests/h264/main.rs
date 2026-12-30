@@ -16,7 +16,7 @@ mod hand;
 mod holes;
 mod invented;
 pub mod limits;
-// Vulkan. På Apple är det VideoToolbox, med egna prov i biblioteket.
+// Vulkan. On Apple it is VideoToolbox, with its own tests in the library.
 #[cfg(not(target_vendor = "apple"))]
 #[path = "../gpu/mod.rs"]
 mod gpu;

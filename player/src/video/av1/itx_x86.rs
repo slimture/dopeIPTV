@@ -1,37 +1,37 @@
-//! Registren till itx_simd.rs med AVX2. Allt som läser eller skriver minne
-//! går genom skivor, så att fel längd ger panik.
+//! The registers for itx_simd.rs with AVX2. Everything that reads or writes memory
+//! goes through slices, so that a wrong length causes a panic.
 //!
-//! Räkningen med 16 bitar: Round2( v * c, 12 ) är ( v * 8c + 2^14 ) >> 15,
-//! alltså PMULHRSW med 8c, så länge 8c ryms i 16 bitar med tecken. Alla
-//! konstanter är under 4096, så det gör det. Och Round2( v, n ) är PMULHRSW
-//! med 2^(15 - n) för n > 0.
+//! The arithmetic with 16 bits: Round2( v * c, 12 ) is ( v * 8c + 2^14 ) >> 15,
+//! that is, PMULHRSW with 8c, as long as 8c fits in 16 signed bits. All
+//! constants are below 4096, so it does. And Round2( v, n ) is PMULHRSW
+//! with 2^(15 - n) for n > 0.
 use super::super::super::plane::{Pixel, same_mut};
 use super::super::{Clip, Num, SINPI_1_9, SINPI_2_9, SINPI_3_9, SINPI_4_9};
 use super::{Narrow, Put, Reg, identity_narrow, identity_shifted};
 use std::arch::x86_64::*;
 
-/// Åtta tal om 16 bitar.
+/// Eight 16-bit numbers.
 #[derive(Clone, Copy)]
 pub struct Eight(__m128i);
 
-/// Sexton tal om 16 bitar. Raderna 0 till 7 ligger i den låga halvan och 8
-/// till 15 i den höga.
+/// Sixteen 16-bit numbers. Rows 0 to 7 are in the low half and 8
+/// to 15 in the high one.
 #[derive(Clone, Copy)]
 pub struct Sixteen(__m256i);
 
-/// Åtta tal om 32 bitar.
+/// Eight 32-bit numbers.
 #[derive(Clone, Copy)]
 pub struct Long(__m256i);
 
-/// Två konstanter som PMADDWD vill ha dem: a för det första talet i varje
-/// par och b för det andra.
+/// Two constants the way PMADDWD wants them: a for the first number in every
+/// pair and b for the second.
 #[inline(always)]
 const fn pair(a: i32, b: i32) -> i32 {
     (a & 0xffff) | (b << 16)
 }
 
-/// Kolumner av åtta tal vända till rader, i varje halva för sig om registren
-/// har två.
+/// Columns of eight numbers transposed to rows, in each half separately if the registers
+/// have two.
 macro_rules! turn {
     ($t:expr, $lo16:ident, $hi16:ident, $lo32:ident, $hi32:ident, $lo64:ident, $hi64:ident) => {{
         let t = $t;
@@ -56,12 +56,12 @@ macro_rules! turn {
     }};
 }
 
-/// Fyra tal på platsen `at`, som nollas. Noll utanför skivan.
+/// Four numbers at position `at`, which are zeroed. Zero outside the slice.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn take4(from: &mut [i32], at: usize) -> __m128i {
     match from.get_mut(at..at + 4) {
-        // SAFETY: skivan har fyra tal, alltså sexton byte.
+        // SAFETY: the slice has four numbers, that is, sixteen bytes.
         Some(part) => unsafe {
             let v = _mm_loadu_si128(part.as_ptr().cast());
             _mm_storeu_si128(part.as_mut_ptr().cast(), _mm_setzero_si128());
@@ -71,12 +71,12 @@ fn take4(from: &mut [i32], at: usize) -> __m128i {
     }
 }
 
-/// Åtta tal på platsen `at`, som nollas. Noll utanför skivan.
+/// Eight numbers at position `at`, which are zeroed. Zero outside the slice.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn take8(from: &mut [i32], at: usize) -> __m256i {
     match from.get_mut(at..at + 8) {
-        // SAFETY: skivan har åtta tal, alltså 32 byte.
+        // SAFETY: the slice has eight numbers, that is, 32 bytes.
         Some(part) => unsafe {
             let v = _mm256_loadu_si256(part.as_ptr().cast());
             _mm256_storeu_si256(part.as_mut_ptr().cast(), _mm256_setzero_si256());
@@ -86,7 +86,7 @@ fn take8(from: &mut [i32], at: usize) -> __m256i {
     }
 }
 
-/// Lägger åtta tal till bildpunkterna med mättnad: fyra eller åtta byte.
+/// Adds eight numbers to the pixels with saturation: four or eight bytes.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn add_eight(v: __m128i, row: &mut [u8]) {
@@ -103,30 +103,30 @@ fn add_eight(v: __m128i, row: &mut [u8]) {
     }
 }
 
-/// Lägger åtta tal till fyra eller åtta bildpunkter om 16 bitar och klipper.
+/// Adds eight numbers to four or eight 16-bit pixels and clips.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn add_eight_wide(v: __m128i, row: &mut [u16], max: i32) {
     let sum = |p| _mm_min_epi16(_mm_max_epi16(_mm_adds_epi16(p, v), _mm_setzero_si128()), _mm_set1_epi16(max as i16));
     if let Some(row) = row.first_chunk_mut::<8>() {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight numbers.
         unsafe { _mm_storeu_si128(row.as_mut_ptr().cast(), sum(_mm_loadu_si128(row.as_ptr().cast()))) };
     } else if let Some(row) = row.first_chunk_mut::<4>() {
-        // SAFETY: fältet har fyra tal, och bara de rörs.
+        // SAFETY: the array has four numbers, and only they are touched.
         unsafe { _mm_storel_epi64(row.as_mut_ptr().cast(), sum(_mm_loadl_epi64(row.as_ptr().cast()))) };
     }
 }
 
-/// `Num` för 16 bitar. Allt klipps till 16 bitar när det sparas, och det är
-/// också gränsen `r` för både rader och kolumner med 8 bitars bild.
+/// `Num` for 16 bits. Everything is clipped to 16 bits when it is stored, and that is
+/// also the limit `r` for both rows and columns with an 8-bit picture.
 macro_rules! num16 {
     ($name:ident, $zero:expr, $set16:ident, $set32:ident, $lo:ident, $hi:ident, $madd:ident, $add32:ident, $sra32:ident, $sra16:ident,
      $packs:ident, $mulhrs:ident, $adds:ident, $subs:ident, $avg:ident, $xor:ident) => {
         impl $name {
-            /// Round2( a * k.0 + b * k.1 + c * k.2 + d * k.3, 12 ) med mättnad.
+            /// Round2( a * k.0 + b * k.1 + c * k.2 + d * k.3, 12 ) with saturation.
             #[inline(always)]
             fn four(t: [Self; 4], k: [i32; 4]) -> Self {
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe {
                     let (first, second) = ($set32(pair(k[0], k[1])), $set32(pair(k[2], k[3])));
                     let half = $set32(1 << 11);
@@ -143,15 +143,15 @@ macro_rules! num16 {
             #[inline(always)]
             fn scaled(self, k: i32) -> Self {
                 debug_assert!(i16::try_from(k).is_ok());
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe { $name($mulhrs(self.0, $set16(k as i16))) }
             }
 
             #[inline(always)]
             fn middle(self, other: Self) -> Self {
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe {
-                    // PAVGW räknar utan tecken: båda flyttas 2^15 upp.
+                    // PAVGW computes unsigned: both are moved up by 2^15.
                     let up = $set16(i16::MIN);
                     $name($xor($avg($xor(self.0, up), $xor(other.0, up)), up))
                 }
@@ -159,7 +159,7 @@ macro_rules! num16 {
 
             #[inline(always)]
             fn halved(self) -> Self {
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe { $name($sra16::<1>(self.0)) }
             }
         }
@@ -169,7 +169,7 @@ macro_rules! num16 {
 
             #[inline(always)]
             fn rot(a: Self, b: Self, cos: i32, sin: i32) -> (Self, Self) {
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe {
                     let (lo, hi) = ($lo(a.0, b.0), $hi(a.0, b.0));
                     let half = $set32(1 << 11);
@@ -188,7 +188,7 @@ macro_rules! num16 {
 
             #[inline(always)]
             fn had(a: Self, b: Self, _: Clip) -> (Self, Self) {
-                // SAFETY: AVX2 finns, se `Reg`.
+                // SAFETY: AVX2 is available, see `Reg`.
                 unsafe { ($name($adds(a.0, b.0)), $name($subs(a.0, b.0))) }
             }
 
@@ -197,7 +197,7 @@ macro_rules! num16 {
                 Self::had(Self::ZERO, self, Clip::signed(16)).1
             }
 
-            // Stegen i 7.13.2.6 utvecklade till en summa för varje svar.
+            // The steps in 7.13.2.6 expanded into one sum for each answer.
             #[inline(always)]
             fn adst4(t: [Self; 4]) -> [Self; 4] {
                 [
@@ -218,7 +218,7 @@ macro_rules! num16 {
 
 num16!(
     Eight,
-    // SAFETY: alla bitmönster är giltiga.
+    // SAFETY: all bit patterns are valid.
     unsafe { std::mem::transmute::<[i16; 8], __m128i>([0; 8]) },
     _mm_set1_epi16,
     _mm_set1_epi32,
@@ -237,7 +237,7 @@ num16!(
 );
 num16!(
     Sixteen,
-    // SAFETY: alla bitmönster är giltiga.
+    // SAFETY: all bit patterns are valid.
     unsafe { std::mem::transmute::<[i16; 16], __m256i>([0; 16]) },
     _mm256_set1_epi16,
     _mm256_set1_epi32,
@@ -258,8 +258,8 @@ num16!(
 impl Put<i16> for Eight {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`. Every write goes to a slice of
+        // eight numbers.
         unsafe {
             let rows = turn!(
                 t.map(|v| v.0),
@@ -284,12 +284,12 @@ impl Reg for Eight {
 
     #[inline(always)]
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool) {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe {
             let mut any = _mm_setzero_si128();
             let mut rows = [_mm_setzero_si128(); 8];
             for (i, row) in rows.iter_mut().enumerate() {
-                // Packningen klipper till 16 bitar, som 7.12.3 gör.
+                // The packing clips to 16 bits, as 7.12.3 does.
                 *row = if tw == 4 {
                     _mm_packs_epi32(take4(coefs, i * tw + at), _mm_setzero_si128())
                 } else {
@@ -313,7 +313,7 @@ impl Reg for Eight {
 
     #[inline(always)]
     fn load(from: &[i16]) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`, och skivan har åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`, and the slice has eight numbers.
         unsafe { Eight(_mm_loadu_si128(from[..8].as_ptr().cast())) }
     }
 
@@ -340,10 +340,10 @@ impl Reg for Eight {
     #[inline(always)]
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         if let Some(row) = same_mut::<P, u8>(row) {
-            // SAFETY: AVX2 finns, se `Reg`.
+            // SAFETY: AVX2 is available, see `Reg`.
             unsafe { add_eight(self.0, row) }
         } else if let Some(row) = same_mut::<P, u16>(row) {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { add_eight_wide(self.0, row, max) }
         }
     }
@@ -352,8 +352,8 @@ impl Reg for Eight {
 impl Put<i16> for Sixteen {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`. Every write goes to a slice of
+        // eight numbers.
         unsafe {
             let rows = turn!(
                 t.map(|v| v.0),
@@ -379,7 +379,7 @@ impl Reg for Sixteen {
 
     #[inline(always)]
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool) {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe {
             let mut any = _mm256_setzero_si256();
             let mut rows = [_mm256_setzero_si256(); 8];
@@ -389,7 +389,7 @@ impl Reg for Sixteen {
                     _mm256_packs_epi32(both, _mm256_setzero_si256())
                 } else {
                     let (upper, lower) = (take8(coefs, i * tw + at), take8(coefs, (i + 8) * tw + at));
-                    // Packningen tar halva register: 0 2 1 3 lägger dem rätt.
+                    // The packing takes half registers: 0 2 1 3 puts them right.
                     _mm256_permute4x64_epi64::<0b11_01_10_00>(_mm256_packs_epi32(upper, lower))
                 };
                 any = _mm256_or_si256(any, *row);
@@ -409,7 +409,7 @@ impl Reg for Sixteen {
 
     #[inline(always)]
     fn load(from: &[i16]) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`, och skivan har sexton tal.
+        // SAFETY: AVX2 is available, see `Reg`, and the slice has sixteen numbers.
         unsafe { Sixteen(_mm256_loadu_si256(from[..16].as_ptr().cast())) }
     }
 
@@ -437,7 +437,7 @@ impl Reg for Sixteen {
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         if let Some(row) = same_mut::<P, u8>(row) {
             let row = &mut row[..16];
-            // SAFETY: AVX2 finns, se `Reg`, och skivan har sexton byte.
+            // SAFETY: AVX2 is available, see `Reg`, and the slice has sixteen bytes.
             unsafe {
                 let p = _mm256_cvtepu8_epi16(_mm_loadu_si128(row.as_ptr().cast()));
                 let sum = _mm256_adds_epi16(p, self.0);
@@ -446,7 +446,7 @@ impl Reg for Sixteen {
             }
         } else if let Some(row) = same_mut::<P, u16>(row) {
             let row = &mut row[..16];
-            // SAFETY: som ovan, och skivan har sexton tal.
+            // SAFETY: as above, and the slice has sixteen numbers.
             unsafe {
                 let sum = _mm256_adds_epi16(_mm256_loadu_si256(row.as_ptr().cast()), self.0);
                 let out = _mm256_min_epi16(_mm256_max_epi16(sum, _mm256_setzero_si256()), _mm256_set1_epi16(max as i16));
@@ -456,7 +456,7 @@ impl Reg for Sixteen {
     }
 }
 
-/// Åtta rader om åtta tal om 32 bitar, vända.
+/// Eight rows of eight 32-bit numbers, transposed.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn turn_long(t: [__m256i; 8]) -> [__m256i; 8] {
@@ -483,26 +483,26 @@ fn turn_long(t: [__m256i; 8]) -> [__m256i; 8] {
 impl Long {
     #[inline(always)]
     fn plus(self, other: Self) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe { Long(_mm256_add_epi32(self.0, other.0)) }
     }
 
     #[inline(always)]
     fn minus(self, other: Self) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe { Long(_mm256_sub_epi32(self.0, other.0)) }
     }
 
     #[inline(always)]
     fn times(self, k: i32) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe { Long(_mm256_mullo_epi32(self.0, _mm256_set1_epi32(k))) }
     }
 }
 
-/// Som `V`: modulo 2^32, och klippt bara där standarden klipper.
+/// Like `V`: modulo 2^32, and clipped only where the standard clips.
 impl Num for Long {
-    // SAFETY: alla bitmönster är giltiga.
+    // SAFETY: all bit patterns are valid.
     const ZERO: Self = Long(unsafe { std::mem::transmute::<[i32; 8], __m256i>([0; 8]) });
 
     #[inline(always)]
@@ -529,15 +529,15 @@ impl Num for Long {
     fn adst4(t: [Self; 4]) -> [Self; 4] {
         let sum = |k: [i32; 4]| {
             let x = t[0].times(k[0]).plus(t[1].times(k[1])).plus(t[2].times(k[2]).plus(t[3].times(k[3])));
-            // Summan får fylla alla 32 bitarna: hälften läggs till efteråt.
-            // SAFETY: AVX2 finns, se `Reg`.
+            // The sum may fill all 32 bits: the half is added afterwards.
+            // SAFETY: AVX2 is available, see `Reg`.
             unsafe {
                 let half = _mm256_and_si256(_mm256_srli_epi32::<11>(x.0), _mm256_set1_epi32(1));
                 Long(_mm256_add_epi32(_mm256_srai_epi32::<12>(x.0), half))
             }
         };
         let middle = t[0].minus(t[2]).plus(t[3]);
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         let third = unsafe {
             let x = middle.times(SINPI_3_9);
             let half = _mm256_and_si256(_mm256_srli_epi32::<11>(x.0), _mm256_set1_epi32(1));
@@ -565,8 +565,8 @@ impl Num for Long {
 impl Put<i32> for Long {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i32], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`. Every write goes to a slice of
+        // eight numbers.
         unsafe {
             for (i, row) in turn_long(t.map(|v| v.0)).into_iter().enumerate() {
                 _mm256_storeu_si256(res[i * stride..][..8].as_mut_ptr().cast(), row);
@@ -578,8 +578,8 @@ impl Put<i32> for Long {
 impl Put<i16> for Long {
     #[inline(always)]
     fn put_rows(t: &[Self; 8], res: &mut [i16], stride: usize) {
-        // SAFETY: AVX2 finns, se `Reg`. Varje skrivning går till en skiva med
-        // åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`. Every write goes to a slice of
+        // eight numbers.
         unsafe {
             for (i, v) in turn_long(t.map(|v| v.0)).into_iter().enumerate() {
                 let row = _mm_packs_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
@@ -596,7 +596,7 @@ impl Reg for Long {
 
     #[inline(always)]
     fn take_rows(coefs: &mut [i32], tw: usize, at: usize) -> ([Self; 8], bool) {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe {
             let mut any = _mm256_setzero_si256();
             let mut rows = [_mm256_setzero_si256(); 8];
@@ -614,13 +614,13 @@ impl Reg for Long {
 
     #[inline(always)]
     fn load(from: &[i32]) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`, och skivan har åtta tal.
+        // SAFETY: AVX2 is available, see `Reg`, and the slice has eight numbers.
         unsafe { Long(_mm256_loadu_si256(from[..8].as_ptr().cast())) }
     }
 
     #[inline(always)]
     fn clipped(self, r: Clip) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe { Long(_mm256_min_epi32(_mm256_max_epi32(self.0, _mm256_set1_epi32(r.lo)), _mm256_set1_epi32(r.hi))) }
     }
 
@@ -631,7 +631,7 @@ impl Reg for Long {
 
     #[inline(always)]
     fn rounded(self, n: u32) -> Self {
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe {
             let sum = _mm256_add_epi32(self.0, _mm256_set1_epi32((1 << n) >> 1));
             Long(_mm256_sra_epi32(sum, _mm_cvtsi32_si128(n as i32)))
@@ -646,11 +646,11 @@ impl Reg for Long {
     #[inline(always)]
     fn add_to<P: Pixel>(self, row: &mut [P], max: i32) {
         let Some(row) = same_mut::<P, u16>(row) else { return };
-        // SAFETY: AVX2 finns, se `Reg`.
+        // SAFETY: AVX2 is available, see `Reg`.
         unsafe {
-            // Kolumnernas svar är klippta till högst 18 bitar och skiftade
-            // fyra steg, så packningen till 16 bitar ändrar inget som inte
-            // ändå hade klippts, och summan får mättas.
+            // The answers of the columns are clipped to at most 18 bits and shifted
+            // four steps, so the packing to 16 bits changes nothing that would not
+            // have been clipped anyway, and the sum may saturate.
             let v = _mm_packs_epi32(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
             add_eight_wide(v, row, max);
         }

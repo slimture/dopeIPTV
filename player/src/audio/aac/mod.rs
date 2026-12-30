@@ -1,13 +1,13 @@
-//! AAC (ISO 14496-3 och 13818-7), det vanliga ljudet i digital-tv.
-//! Skriven efter standarden; tabellerna är standardens egna.
+//! AAC (ISO 14496-3 and 13818-7), the usual audio in digital TV.
+//! Written from the standard; the tables are the standard's own.
 //!
-//! Kanalerna lämnas ut varvade i ordningen: vänster fram, höger fram, mitten,
-//! LFE, vänster bak, höger bak, vänster om mitten, höger om mitten, mitten bak,
-//! vänster sida, höger sida. De som saknas hoppas över. Det är WAV-filens och
-//! FFmpegs ordning. `Decoder::speakers` säger vilka som är med.
+//! The channels are output interleaved in the order: front left, front right, center,
+//! LFE, back left, back right, left of center, right of center, back center,
+//! side left, side right. Those that are missing are skipped. It is the order of the WAV file and
+//! FFmpeg. `Decoder::speakers` says which ones are included.
 //!
-//! HE-AAC märks i strömmen och ger dubbla takten. Med PS blir en ensam kanal
-//! stereo. `Format` följer med varje ram och kan alltså ändras.
+//! HE-AAC shows in the stream and doubles the rate. With PS a single channel becomes
+//! stereo. `Format` comes with every frame and can therefore change.
 mod channel;
 mod config;
 mod dct;
@@ -42,75 +42,75 @@ use std::collections::VecDeque;
 
 pub const FRAME_SAMPLES: usize = 1024;
 
-/// Sådant vi känner igen men inte avkodar. Då blir det inget ljud alls.
+/// Things we recognize but do not decode. Then there is no audio at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsupported {
-    /// Beskrivningen som följer med filen är trasig.
+    /// The description that comes with the file is broken.
     Config,
-    /// Något annat än LC, HE-AAC och HE-AACv2, med standardens nummer.
+    /// Something other than LC, HE-AAC and HE-AACv2, with the standard's number.
     ObjectType(u8),
-    /// 960 värden per ram, som i digitalradio.
+    /// 960 values per frame, as in digital radio.
     FrameLength,
-    /// En uppställning av högtalare som vi inte vet ordningen på.
+    /// A speaker layout whose order we do not know.
     Channels,
-    /// Flera program eller lager i samma LATM-ström.
+    /// Several programs or layers in the same LATM stream.
     Multiplex,
 }
 
 impl std::fmt::Display for Unsupported {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Self::Config => write!(f, "beskrivningen av AAC-ljudet går inte att läsa"),
-            Self::ObjectType(kind) => write!(f, "AAC av typ {kind} stöds inte"),
-            Self::FrameLength => write!(f, "AAC med 960 värden per ram stöds inte"),
-            Self::Channels => write!(f, "AAC med okänd uppställning av högtalare stöds inte"),
-            Self::Multiplex => write!(f, "LATM med flera program eller lager stöds inte"),
+            Self::Config => write!(f, "the description of the AAC sound can't be read"),
+            Self::ObjectType(kind) => write!(f, "AAC of type {kind} is not supported"),
+            Self::FrameLength => write!(f, "AAC with 960 values per frame is not supported"),
+            Self::Channels => write!(f, "AAC with an unknown speaker layout is not supported"),
+            Self::Multiplex => write!(f, "LATM with several programs or layers is not supported"),
         }
     }
 }
 
 impl std::error::Error for Unsupported {}
 
-/// Hur ramarna är inslagna.
+/// How the frames are wrapped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Framing {
-    /// Strömtyp 0x0f i TS, och .aac-filer.
+    /// Stream type 0x0f in TS, and .aac files.
     Adts,
-    /// Strömtyp 0x11 i TS: LATM i LOAS.
+    /// Stream type 0x11 in TS: LATM in LOAS.
     Latm,
 }
 
 enum Input {
     Adts,
     Latm { synced: bool, mux: Option<Mux> },
-    /// Hela ramar, som i MKV och MP4.
+    /// Whole frames, as in MKV and MP4.
     Raw(VecDeque<Vec<u8>>),
 }
 
 pub struct Decoder {
     input: Input,
     buffer: Vec<u8>,
-    /// Det senaste huvudet i ADTS.
+    /// The latest header in ADTS.
     header: Option<Header>,
     core: Option<Core>,
     ready: VecDeque<(Format, Vec<f32>)>,
     unsupported: Option<Unsupported>,
     pub frames: u64,
-    /// Var i allt som matats in den senaste ramen började.
+    /// Where in everything fed in the latest frame started.
     pub position: u64,
-    /// Bytes som har lämnat bufferten.
+    /// Bytes that have left the buffer.
     taken: u64,
-    /// Bytes som inte var en hel ram.
+    /// Bytes that were not a whole frame.
     pub skipped: u64,
-    /// Ramar som var trasiga och blev tystnad, eller miste sina höga frekvenser.
+    /// Frames that were broken and became silence, or lost their high frequencies.
     pub damaged: u64,
-    /// Använd sändarens utjämning av starkt och svagt.
+    /// Use the broadcaster's leveling of loud and quiet.
     pub compression: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Header {
-    /// Typ, takt och kanaler. Ändras de är det en ny ström.
+    /// Type, rate and channels. If they change it is a new stream.
     kind: (u8, u8, u8),
     crc: bool,
     size: usize,
@@ -144,7 +144,7 @@ impl Header {
     }
 }
 
-/// Det i LATM som gäller tills något nytt sägs.
+/// The part of LATM that applies until something new is said.
 #[derive(Clone)]
 struct Mux {
     config: Config,
@@ -159,8 +159,8 @@ impl Decoder {
         })
     }
 
-    /// För MKV och MP4. `config` är AudioSpecificConfig, och varje `push` ska
-    /// vara en hel ram.
+    /// For MKV and MP4. `config` is AudioSpecificConfig, and every `push` must
+    /// be a whole frame.
     pub fn raw(config: &[u8]) -> Result<Self, Unsupported> {
         let config = Config::read(&mut Bits::new(config), true).map_err(|e| match e {
             ConfigError::Unsupported(what) => what,
@@ -188,7 +188,7 @@ impl Decoder {
         }
     }
 
-    /// Något gick förlorat: börja om vid nästa hela ram.
+    /// Something was lost: start over at the next whole frame.
     pub fn reset(&mut self) {
         self.skipped += self.buffer.len() as u64;
         self.taken += self.buffer.len() as u64;
@@ -212,32 +212,32 @@ impl Decoder {
         }
     }
 
-    /// Varför det inte blir något ljud, om strömmen är av ett slag vi inte kan.
+    /// Why there is no audio, if the stream is of a kind we cannot handle.
     pub fn unsupported(&self) -> Option<Unsupported> {
         self.unsupported
     }
 
-    /// Högtalarna i den ordning de varvas, för den senaste ramen.
+    /// The speakers in the order they are interleaved, for the latest frame.
     pub fn speakers(&self) -> Vec<Speaker> {
         self.core.as_ref().map(Core::speakers).unwrap_or_default()
     }
 
-    /// Sändarens nivåer för stereo, om de är sagda.
+    /// The broadcaster's levels for stereo, if they are stated.
     pub fn levels(&self) -> Option<Levels> {
         self.core.as_ref()?.notes.levels
     }
 
-    /// Så många decibel under fullt ligger talet, om det är sagt.
+    /// Speech is this many decibels below full scale, if it is stated.
     pub fn program_level(&self) -> Option<f32> {
         self.core.as_ref()?.notes.program
     }
 
-    /// Den del av utjämningen som återstår att göra på hela ljudet, i decibel.
+    /// The part of the leveling that remains to be done on the whole audio, in decibels.
     pub fn dynamics(&self) -> f32 {
         self.core.as_ref().map_or(0.0, Core::dynamics)
     }
 
-    /// Nästa ram, med kanalerna varvade. `end` när inget mer kommer.
+    /// The next frame, with the channels interleaved. `end` when nothing more is coming.
     pub fn next_frame(&mut self, end: bool) -> Option<(Format, Vec<f32>)> {
         loop {
             if let Some(frame) = self.ready.pop_front() {
@@ -272,7 +272,7 @@ impl Decoder {
     }
 
     fn configure(&mut self, config: &Config) {
-        // Uppställningen kan ha kommit i ljudet, då är den inte ny.
+        // The layout can have come in the audio, then it is not new.
         let same = |core: &Core| {
             let old = core.config();
             (old.rate, old.sbr, old.ps) == (config.rate, config.sbr, config.ps)
@@ -284,8 +284,8 @@ impl Decoder {
         }
     }
 
-    /// Tar ut nästa hela ram. `size` ger ramens längd om ett huvud börjar här,
-    /// och `follows` om det som kommer efter ramen också stämmer.
+    /// Takes out the next whole frame. `size` gives the length of the frame if a header starts here,
+    /// and `follows` whether what comes after the frame is also right.
     fn next_whole<T>(
         &mut self,
         end: bool,
@@ -309,7 +309,7 @@ impl Decoder {
                 }
                 break;
             }
-            // Utan takt räcker inte ett huvud: nästa ram ska följa direkt.
+            // Without sync one header is not enough: the next frame must follow directly.
             if !known(&header) {
                 match self.buffer.get(next..next + least) {
                     Some(_) if parse(&self.buffer[next..]).is_some_and(|(h, _)| follows(&header, &h)) => {}
@@ -350,7 +350,7 @@ impl Decoder {
 
     fn decode_adts(&mut self, header: Header, frame: &[u8]) -> Result<(), Unsupported> {
         self.configure(&header.config()?);
-        // Kontrollsummorna hoppas över: de täcker bara delar av ramen.
+        // The checksums are skipped: they only cover parts of the frame.
         let mut start = Header::SIZE;
         if header.crc {
             start += 2 * header.blocks;
@@ -360,7 +360,7 @@ impl Decoder {
             let damaged = self.damaged;
             self.decode(&mut bits)?;
             if self.damaged > damaged {
-                // Var nästa del börjar vet vi inte, men tiden ska stämma.
+                // We do not know where the next part starts, but the timing must be right.
                 start = frame.len();
             } else {
                 start += bits.position() / 8 + if header.crc && header.blocks > 1 { 2 } else { 0 };
@@ -383,7 +383,7 @@ impl Decoder {
         );
         let Input::Latm { synced, .. } = &mut self.input else { return None };
         if let Some((_, frame)) = found {
-            // Efter ett fel i takten ska nästa ram kontrolleras igen.
+            // After a sync error the next frame must be checked again.
             *synced = self.buffer.len() < 2 || self.buffer[0] == 0x56 && self.buffer[1] & 0xe0 == 0xe0;
             return Some(frame);
         }
@@ -409,7 +409,7 @@ impl Decoder {
                 }
             }
         }
-        // Mitt i en ström: vänta på att den berättar vad den är.
+        // In the middle of a stream: wait for it to say what it is.
         let Some(mux) = mux.clone() else { return Ok(()) };
         self.configure(&mux.config);
         for _ in 0..mux.frames {
@@ -421,7 +421,7 @@ impl Decoder {
                     break;
                 }
             }
-            // Ramen börjar inte på en hel byte.
+            // The frame does not start on a whole byte.
             let part = bits.copy(8 * size);
             self.decode(&mut Bits::new(&part))?;
         }
@@ -460,7 +460,7 @@ impl Mux {
         }
         bits.skip(8);
         if bits.flag() {
-            // Annan data i slutet av ramen, som vi inte rör.
+            // Other data at the end of the frame, which we do not touch.
             if new {
                 value(bits);
             } else {

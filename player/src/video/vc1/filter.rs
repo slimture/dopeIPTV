@@ -1,14 +1,14 @@
-//! Det som jämnar ut mellan blocken: överlappet i intra (8.5) och filtret
-//! efter att bilden är klar (8.6).
+//! What smooths between the blocks: the overlap in intra (8.5) and the filter
+//! after the picture is finished (8.6).
 use crate::video::Plane;
 
-/// Skillnaderna i intra, innan de har blivit punkter.
+/// The residuals in intra, before they have become pixels.
 pub struct Wide {
     pub data: Vec<i16>,
     pub stride: usize,
 }
 
-/// Fyra punkter över en kant. `line` är raden eller kolumnen i blocket.
+/// Four pixels across an edge. `line` is the row or column in the block.
 #[inline]
 fn overlap(data: &mut [i16], at: usize, apart: usize, line: usize) {
     let (r0, r1) = if line.is_multiple_of(2) { (4, 3) } else { (3, 4) };
@@ -21,19 +21,19 @@ fn overlap(data: &mut [i16], at: usize, apart: usize, line: usize) {
 }
 
 impl Wide {
-    /// Kanten till vänster om ett block.
+    /// The edge to the left of a block.
     pub fn left(&mut self, at: usize) {
         (0..8).for_each(|y| overlap(&mut self.data, at + y * self.stride, 1, y));
     }
 
-    /// Kanten över ett block. `line` är avståndet till raden ovanför.
+    /// The edge above a block. `line` is the distance to the row above.
     pub fn top(&mut self, at: usize, line: usize) {
         (0..8).for_each(|x| overlap(&mut self.data, at + x, line, x));
     }
 }
 
-/// Fyra punkter i rad längs en kant. `apart` är avståndet över kanten och
-/// `along` längs den.
+/// Four pixels in a row along an edge. `apart` is the distance across the edge and
+/// `along` along it.
 #[inline]
 pub fn smooth(data: &mut [u8], at: usize, apart: usize, along: usize, quant: i32) {
     if pair(data, at + 2 * along, apart, quant) {
@@ -43,7 +43,7 @@ pub fn smooth(data: &mut [u8], at: usize, apart: usize, along: usize, quant: i32
     }
 }
 
-/// Sant när de andra i samma del också ska filtreras.
+/// True when the others in the same segment are to be filtered too.
 #[inline]
 fn pair(data: &mut [u8], at: usize, apart: usize, quant: i32) -> bool {
     let from = at - 4 * apart;
@@ -65,8 +65,8 @@ fn pair(data: &mut [u8], at: usize, apart: usize, quant: i32) -> bool {
     true
 }
 
-/// Alla kanter mellan block i ett plan, som i bilder där blocken inte är
-/// delade. `skip` är rader av block som inte filtreras uppåt.
+/// All edges between blocks in a plane, as in pictures where the blocks are not
+/// split. `skip` is rows of blocks that are not filtered upward.
 pub fn grid(plane: &mut Plane, quant: i32, skip: impl Fn(usize) -> bool) {
     let (stride, rows) = (plane.stride, plane.data.len() / plane.stride);
     for y in (8..rows).step_by(8).filter(|y| !skip(y / 8)) {

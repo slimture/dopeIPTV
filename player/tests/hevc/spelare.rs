@@ -1,5 +1,5 @@
-//! Avkodaren så som spelaren använder den: `video::Decoder` med HEVC,
-//! från paket till bilden som visas.
+//! The decoder as the player uses it: `video::Decoder` with HEVC,
+//! from packet to the picture that is shown.
 use crate::slump::{Wish, generate};
 use crate::tools::{self, Random, kind, packets, raw, run};
 use crate::trasigt;
@@ -11,14 +11,14 @@ use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-/// Avkodaren får inte ha gått sönder på vägen.
+/// The decoder must not have broken along the way.
 fn sound(decoder: &mut Decoder) {
     let Decoder::Hevc(playback) = decoder else { panic!("fel avkodare") };
     assert_eq!(playback.decoder().crashes, 0, "avkodaren gick sönder");
 }
 
-/// Som spelarens tråd gör: efter varje paket hämtas det som är färdigt,
-/// och på slutet väntas resten in.
+/// As the player's thread does: after each packet what is finished is fetched,
+/// and at the end the rest is waited for.
 fn play(private: &[u8], packets: &[Packet]) -> Vec<Arc<Picture>> {
     let mut decoder = Decoder::new(Codec::Hevc, private).expect("ingen avkodare för HEVC");
     let mut pictures = Vec::new();
@@ -32,7 +32,7 @@ fn play(private: &[u8], packets: &[Packet]) -> Vec<Arc<Picture>> {
     pictures
 }
 
-/// Den synliga bilden, plan för plan.
+/// The visible picture, plane by plane.
 fn shown(picture: &Picture) -> Vec<u8> {
     let mut out = Vec::new();
     picture.write(&mut out).unwrap();
@@ -43,8 +43,8 @@ fn times(pictures: &[Arc<Picture>]) -> Vec<u64> {
     pictures.iter().map(|picture| picture.pts.expect("bilden har ingen tid")).collect()
 }
 
-/// Hela vägen som i programmet: en fil i något av formaten, i bitar som
-/// från nätet, till bilder.
+/// All the way as in the program: a file in one of the formats, in pieces as
+/// from the network, to pictures.
 fn watch(file: &[u8]) -> Vec<Arc<Picture>> {
     let mut demuxer = Auto::new(None, Default::default());
     let mut decoder: Option<(u32, Decoder)> = None;
@@ -82,15 +82,15 @@ fn watch(file: &[u8]) -> Vec<Arc<Picture>> {
 #[test]
 fn spelaren_far_ffmpegs_bilder() {
     assert!(Decoder::can_play(Codec::Hevc));
-    // En del av den kodade bilden ska inte synas, och bildpunkterna är
-    // inte kvadratiska.
+    // A part of the coded picture must not be visible, and the pixels are
+    // not square.
     let file = tools::encode_as("testsrc2=size=318x238:rate=25", 24, &["-aspect", "16:9"], "bframes=3:keyint=10", "matroska");
     let (facit, complaints) = raw(&file, "matroska", false);
     assert!(complaints.is_empty(), "FFmpeg klagar: {complaints}");
     let (private, found) = matroska(&file);
     let ts = remux(&file, "matroska", "mpegts");
-    // MP4 i stycken går att skriva till ett rör. Med hvc1 står
-    // parametrarna bara i spårets beskrivning, med hev1 också i strömmen.
+    // Fragmented MP4 can be written to a pipe. With hvc1 the parameters
+    // are only in the track's description, with hev1 also in the stream.
     let mp4 = |tag: &str| {
         let args = ["-hide_banner", "-loglevel", "error", "-f", "matroska", "-i", "pipe:0", "-c", "copy", "-tag:v", tag];
         run("ffmpeg", &[&args[..], &["-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"]].concat(), &file).0
@@ -119,8 +119,8 @@ fn spelaren_far_ffmpegs_bilder() {
 
 #[test]
 fn trasig_beskrivning_men_parametrar_i_strommen() {
-    // Som i MP4 med hev1: parametrarna står också i strömmen, och då gör
-    // det inget att spårets beskrivning är avhuggen.
+    // As in MP4 with hev1: the parameters are also in the stream, and then it
+    // does not matter that the track's description is truncated.
     let ts = tools::encode("testsrc2=size=320x240:rate=25", 12, &[], "bframes=2:keyint=6");
     let (facit, _) = raw(&ts, "mpegts", false);
     let found = packets(&ts);
@@ -142,13 +142,13 @@ fn trasig_beskrivning_men_parametrar_i_strommen() {
     }
 }
 
-/// En bild i avkodarens eget format (plan för plan, två byte per punkt
-/// med låg byte först när något plan har fler än åtta bitar), omräknad så
-/// som spelaren visar den: avrundad till åtta bitar, och färgen som
-/// medelvärdet av de punkter som blir en. `depths` är bitarna i ljushet
-/// och färg, och `sub` hur färgen är glesad åt varje håll, eller inget
-/// för bilder utan färg. Räknat punkt för punkt med division, inte så
-/// som avkodaren gör.
+/// A picture in the decoder's own format (plane by plane, two bytes per sample
+/// with the low byte first when any plane has more than eight bits), converted the
+/// way the player shows it: rounded to eight bits, and the chroma as
+/// the mean of the samples that become one. `depths` is the bits in luma
+/// and chroma, and `sub` how the chroma is subsampled in each direction, or nothing
+/// for pictures without color. Computed sample by sample with division, not the way
+/// the decoder does it.
 fn narrowed(theirs: &[u8], (width, height): (usize, usize), depths: (u32, u32), sub: Option<(usize, usize)>) -> Vec<u8> {
     let bytes = if depths.0.max(depths.1) > 8 { 2 } else { 1 };
     let sample = |plane: &[u8], at: usize| match bytes {
@@ -164,7 +164,7 @@ fn narrowed(theirs: &[u8], (width, height): (usize, usize), depths: (u32, u32), 
         out.resize(out.len() + 2 * cw * ch, 128);
         return out;
     };
-    // Färgplanen som de är, och hur många av deras punkter som blir en.
+    // The chroma planes as they are, and how many of their samples become one.
     let (pw, ph) = (width.div_ceil(sx), height.div_ceil(sy));
     let (fx, fy) = (2 / sx, 2 / sy);
     let unit = 1u32 << (depths.1 - 8);
@@ -188,7 +188,7 @@ fn narrowed(theirs: &[u8], (width, height): (usize, usize), depths: (u32, u32), 
 
 #[test]
 fn fler_bitar_och_tatare_farg_raknas_om() {
-    // Pixelformat, bitar, färgens glesning och det som sägs om färgerna.
+    // Pixel format, bits, the subsampling of the chroma and what is said about the colors.
     type Case = (&'static str, u32, Option<(usize, usize)>, &'static [&'static str]);
     let cases: [Case; 8] = [
         ("yuv420p10le", 10, Some((2, 2)), &["-colorspace", "bt2020nc", "-color_range", "pc"]),
@@ -211,7 +211,7 @@ fn fler_bitar_och_tatare_farg_raknas_om() {
         let pictures = play(&private, &found);
         assert_eq!(pictures.len(), 6, "{pixels}");
         let theirs: Vec<&[u8]> = facit.chunks_exact(facit.len() / 6).collect();
-        // Vad FFmpeg läser ut om färgerna.
+        // What FFmpeg reads about the colors.
         let info = tools::stream_info(&file, "matroska");
         let told = |key: &str| info.iter().find(|(name, _)| name == key).map_or("", |(_, value)| value.as_str());
         let matrix = match told("color_space") {
@@ -237,11 +237,11 @@ fn fler_bitar_och_tatare_farg_raknas_om() {
 
 #[test]
 fn omrakningen_vid_kanterna() {
-    // libx265 gör bara bilder med jämn bredd och höjd. Våra egna strömmar
-    // har alla storlekar, och där är det färre punkter som blir en vid
-    // kanten. Bilden före omräkningen är den som proven i `slump` jämför
-    // med facit.
-    let count = std::env::var("HEVC_OMGANGAR").ok().map_or(240, |count| count.parse().expect("ett tal"));
+    // libx265 makes only pictures with even width and height. Our own streams
+    // have all sizes, and there fewer samples become one at
+    // the edge. The picture before the conversion is the one that the tests in `slump` compare
+    // with the reference.
+    let count = std::env::var("HEVC_OMGANGAR").ok().map_or(240, |count| count.parse().expect("a number"));
     let (mut frames, mut odd, mut deep) = (0, [0; 4], 0);
     for seed in 9000..9000 + count {
         let wish = Wish { inter: seed % 2 == 0, parts: false, range: true, pictures: 2, safe: false, large: false };
@@ -271,7 +271,7 @@ fn omrakningen_vid_kanterna() {
     }
 }
 
-/// Två av FFmpegs fält (4:2:0, åtta bitar) som en bild med radsprång.
+/// Two of FFmpeg's fields (4:2:0, eight bits) as one interlaced picture.
 fn woven(top: &[u8], bottom: &[u8], width: usize, height: usize) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -285,7 +285,7 @@ fn woven(top: &[u8], bottom: &[u8], width: usize, height: usize) -> Vec<u8> {
     out
 }
 
-/// En ström där varje bild är ett fält med halva höjden.
+/// A stream where each picture is a field with half the height.
 fn fields(order: &str, size: &str, count: u32) -> Vec<u8> {
     tools::encode(&format!("testsrc2=size={size}:rate=50"), count, &[], &format!("interlace={order}:bframes=2:keyint=8"))
 }
@@ -293,19 +293,19 @@ fn fields(order: &str, size: &str, count: u32) -> Vec<u8> {
 #[test]
 fn falt_blir_hela_bilder() {
     for (order, top_first) in [("tff", true), ("bff", false)] {
-        // Tretton fält: det sista får inget par.
+        // Thirteen fields: the last one gets no pair.
         let ts = fields(order, "320x120", 13);
         let (facit, complaints) = raw(&ts, "mpegts", false);
         assert!(complaints.is_empty(), "{order}: FFmpeg klagar: {complaints}");
         let theirs: Vec<&[u8]> = facit.chunks_exact(320 * 120 * 3 / 2).collect();
         assert_eq!(theirs.len(), 13, "{order}");
-        // FFmpeg säger vilka fält som är de övre.
+        // FFmpeg says which fields are the top ones.
         let tops: Vec<bool> = tools::frames_info(&ts, "mpegts").iter().map(|frame| frame["top_field_first"] == "1").collect();
         assert!(tops.iter().enumerate().all(|(n, &top)| top == (top_first == (n % 2 == 0))), "{order}: {tops:?}");
         let found = packets(&ts);
         let pictures = play(&[], &found);
         assert_eq!(pictures.len(), 7, "{order}");
-        // Fältens tider i den ordning de visas.
+        // The times of the fields in the order they are shown.
         let mut shown_at: Vec<u64> = found.iter().map(|packet| packet.pts.expect("paketet har ingen tid")).collect();
         shown_at.sort_unstable();
         for (number, picture) in pictures.iter().enumerate() {
@@ -313,14 +313,14 @@ fn falt_blir_hela_bilder() {
             let expected = match second {
                 Some(second) if top_first => woven(first, second, 320, 120),
                 Some(second) => woven(second, first, 320, 120),
-                // Ett ensamt fält visas med varje rad två gånger.
+                // A lone field is shown with every row twice.
                 None => woven(first, first, 320, 120),
             };
             let what = format!("{order}: bild {number}");
             assert!(shown(picture) == expected, "{what}");
             let format = picture.format;
             assert_eq!((format.width, format.height, format.aspect, format.progressive), (320, 240, (4, 3), false), "{what}");
-            // Två fält är en bild: hälften så många i sekunden.
+            // Two fields are one picture: half as many per second.
             assert_eq!(format.rate, (50, 2), "{what}");
             assert_eq!(picture.progressive, second.is_none(), "{what}");
             assert!(second.is_none() || picture.top_first == top_first, "{what}");
@@ -332,7 +332,7 @@ fn falt_blir_hela_bilder() {
 
 #[test]
 fn skadade_bilder_visas_lagade() {
-    // Fem bilder i sekunden: två sekunder är tio bilder.
+    // Five pictures per second: two seconds are ten pictures.
     let ts = tools::encode("testsrc2=size=160x120:rate=5", 30, &[], "bframes=0:ref=1:keyint=25:min-keyint=25:scenecut=0");
     let (facit, complaints) = raw(&ts, "mpegts", false);
     assert!(complaints.is_empty(), "FFmpeg klagar: {complaints}");
@@ -341,12 +341,12 @@ fn skadade_bilder_visas_lagade() {
     assert_eq!((theirs.len(), found.len()), (30, 30));
     let all: Vec<u64> = found.iter().map(|packet| packet.pts.expect("paketet har ingen tid")).collect();
     assert!(all.windows(2).all(|pair| pair[1] == pair[0] + 18_000), "{all:?}");
-    // Bild 5 kommer aldrig fram.
+    // Picture 5 never arrives.
     found.remove(5);
     found[5].discontinuity = true;
     let pictures = play(&[], &found);
-    // Allt fram till nästa nyckelbild bygger på den som saknas. Bilden går
-    // vidare ändå, märkt som skadad, och är hel igen med nyckelbilden.
+    // Everything up to the next key frame builds on the missing one. The picture goes
+    // on anyway, marked as damaged, and is whole again with the key frame.
     let expected: Vec<usize> = (0..5).chain(6..30).collect();
     let got: Vec<Option<usize>> = times(&pictures).iter().map(|time| all.iter().position(|other| other == time)).collect();
     assert_eq!(got, expected.iter().map(|&number| Some(number)).collect::<Vec<_>>());
@@ -361,8 +361,8 @@ fn skadade_bilder_visas_lagade() {
 
 #[test]
 fn bilderna_kommer_utan_att_nagon_fragar() {
-    // Utan bilder som byter plats ska varje bild komma så snart dess
-    // paket är inne, och avkodaren säger själv till när den är färdig.
+    // Without reordered pictures each picture must come as soon as its
+    // packet is in, and the decoder itself tells when it is finished.
     let ts = tools::encode("testsrc2=size=320x240:rate=25", 30, &[], "bframes=0:keyint=10");
     let (facit, _) = raw(&ts, "mpegts", false);
     let found = packets(&ts);
@@ -376,10 +376,10 @@ fn bilderna_kommer_utan_att_nagon_fragar() {
     }));
     let mut pictures = Vec::new();
     let mut queue = found.iter();
-    // Så många gånger har avkodaren sagt till, vad vi har sett.
+    // This many times the decoder has told us, as far as we have seen.
     let mut heard = 0;
-    // Som spelarens tråd: hämta det som är färdigt, annars mata in,
-    // annars sov tills avkodaren säger till. Strömmen avslutas aldrig.
+    // Like the player's thread: fetch what is finished, otherwise feed,
+    // otherwise sleep until the decoder tells. The stream never ends.
     while pictures.len() < found.len() {
         if decoder.ready() {
             let before = pictures.len();
@@ -405,8 +405,8 @@ fn bilderna_kommer_utan_att_nagon_fragar() {
 
 const SEED: u64 = 0x5eed_91a7_0bad_2026;
 
-/// Små strömmar att förstöra, som NAL-enheter utan startkod: de från
-/// `trasigt`, och en med fält.
+/// Small streams to damage, as NAL units without start codes: those from
+/// `trasigt`, and one with fields.
 fn sources() -> &'static [Vec<Vec<u8>>] {
     static STREAMS: OnceLock<Vec<Vec<Vec<u8>>>> = OnceLock::new();
     STREAMS.get_or_init(|| {
@@ -417,7 +417,7 @@ fn sources() -> &'static [Vec<Vec<u8>>] {
     })
 }
 
-/// Vad omgångarna gav, så att testet inte går igenom på tomgång.
+/// What the rounds gave, so that the test does not pass while idling.
 #[derive(Debug, Default)]
 struct Totals {
     pictures: usize,
@@ -426,8 +426,8 @@ struct Totals {
     narrowed: usize,
 }
 
-/// Börjar en ny åtkomstenhet med den här NAL-enheten, om det redan
-/// finns bilddata i den förra?
+/// Does a new access unit start with this NAL unit, if there is already
+/// picture data in the previous one?
 fn begins(unit: &[u8]) -> bool {
     match unit.first().map(|_| kind(unit)) {
         Some(0..=31) => unit.get(2).is_some_and(|byte| byte & 0x80 != 0),
@@ -436,8 +436,8 @@ fn begins(unit: &[u8]) -> bool {
     }
 }
 
-/// En omgång: en ström, förstörd, genom spelarens avkodare på ett av
-/// tre sätt.
+/// One round: a stream, damaged, through the player's decoder in one of
+/// three ways.
 fn round(n: u64, totals: &mut Totals) {
     let mut r = Random::round(SEED, n);
     let which = r.below(sources().len());
@@ -447,7 +447,7 @@ fn round(n: u64, totals: &mut Totals) {
             trasigt::damage(&mut r, &mut nals, sources());
         }
     }
-    // Åtkomstenheterna, så gott det går att se utifrån.
+    // The access units, as well as can be told from the outside.
     let mut groups: Vec<Vec<&[u8]>> = Vec::new();
     let mut pictured = true;
     for unit in &nals {
@@ -458,8 +458,8 @@ fn round(n: u64, totals: &mut Totals) {
         pictured |= unit.first().is_some_and(|_| kind(unit) < 32);
         groups.last_mut().unwrap().push(unit);
     }
-    // I var tredje omgång går tiden så fort att tålamodet med skadade
-    // bilder tar slut.
+    // In every third round time goes so fast that the patience with damaged
+    // pictures runs out.
     let pace = [4000, 4000, 60_000][r.below(3)];
     let mut clock = 0;
     let mut packet = |r: &mut Random, data: Vec<u8>| {
@@ -469,8 +469,8 @@ fn round(n: u64, totals: &mut Totals) {
     let delimiter: &[u8] = &[0x46, 0x01, 0x50];
     let way = r.below(3);
     let (private, list): (Vec<u8>, Vec<Packet>) = match way {
-        // Matroska och MP4: parametrarna i spårets beskrivning, som
-        // ibland är trasig den också, och längder i stället för startkoder.
+        // Matroska and MP4: the parameters in the track's description, which
+        // is sometimes broken too, and lengths instead of start codes.
         0 => {
             let parameters: Vec<&[u8]> = nals.iter().map(Vec::as_slice).filter(|unit| !unit.is_empty() && (32..=34).contains(&kind(unit))).collect();
             let mut private = record(&parameters, 4);
@@ -481,12 +481,12 @@ fn round(n: u64, totals: &mut Totals) {
             let sample = |group: &Vec<&[u8]>| group.iter().flat_map(|unit| [&(unit.len() as u32).to_be_bytes()[..], unit].concat()).collect();
             (private, groups.iter().map(|group| packet(&mut r, sample(group))).collect())
         }
-        // En transportström där varje paket börjar med en avgränsare.
+        // A transport stream where each packet starts with a delimiter.
         1 => {
             let whole = |group: &Vec<&[u8]>| tools::stream([delimiter].into_iter().chain(group.iter().copied()));
             (Vec::new(), groups.iter().map(|group| packet(&mut r, whole(group))).collect())
         }
-        // En byteström styckad var som helst.
+        // A byte stream cut anywhere.
         _ => {
             let stream = tools::stream(nals.iter().map(Vec::as_slice));
             let mut list = Vec::new();
@@ -509,8 +509,8 @@ fn round(n: u64, totals: &mut Totals) {
     pictures.extend(std::iter::from_fn(|| decoder.next_picture(true)));
     sound(&mut decoder);
     assert!(pictures.len() <= nals.len(), "{} bilder ur {} enheter", pictures.len(), nals.len());
-    // Det den som ritar räknar med: planen är minst så stora som bilden,
-    // och takten går att dela med.
+    // What whoever draws counts on: the planes are at least as large as the picture,
+    // and the frame rate can be divided by.
     for picture in &pictures {
         let format = picture.format;
         assert!(format.width > 0 && format.height > 0 && format.rate.0 > 0 && format.rate.1 > 0, "{format:?}");
@@ -533,13 +533,13 @@ fn round(n: u64, totals: &mut Totals) {
 
 #[test]
 fn trasiga_strommar_genom_spelaren() {
-    // Med HEVC_OMGANG körs bara den omgången, och med HEVC_OMGANGAR så
-    // många som den säger.
-    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().expect("ett tal"));
+    // With HEVC_OMGANG only that round is run, and with HEVC_OMGANGAR as
+    // many as it says.
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().expect("a number"));
     let rounds = number("HEVC_OMGANGAR").unwrap_or(150);
     let only = number("HEVC_OMGANG");
     sources();
-    // Omgångarna går i en egen tråd, så att en som hänger sig märks.
+    // The rounds run in their own thread, so that one that hangs is noticed.
     let (report, progress) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         let mut totals = Totals::default();

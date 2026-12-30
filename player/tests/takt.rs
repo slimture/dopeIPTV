@@ -1,5 +1,5 @@
-//! Bild och ljud i takt, mätt på det som märks: filmen blinkar och piper
-//! samtidigt en gång i sekunden. Ljudkortet är låtsat men går i verklig tid.
+//! Picture and sound in sync, measured on what is noticed: the film flashes and beeps at the same time
+//! once per second. The audio device is a pretend one but runs in real time.
 use dopeplayer::audio::{Sink, mp2::Format, silent::Silent};
 use dopeplayer::demux::keys::Keys;
 use dopeplayer::player::{Player, Poll, Source, Stats};
@@ -89,7 +89,7 @@ use common::{fair, ffmpeg};
 
 type Times = Arc<Mutex<Vec<Instant>>>;
 
-/// Antecknar när varje pip hörs.
+/// Notes when each beep is heard.
 struct Listening {
     inner: Silent,
     speed: f64,
@@ -127,7 +127,7 @@ impl Sink for Listening {
     fn flush(&mut self) {
         self.inner.flush();
         self.quiet = 1 << 20;
-        // Det som låg i kön hörs aldrig.
+        // What was in the queue is never heard.
         let now = Instant::now();
         self.beeps.lock().unwrap().retain(|&beep| beep <= now);
     }
@@ -147,7 +147,7 @@ fn film(seconds: u32, extra: &[&str]) -> Vec<u8> {
     ];
     args.extend(extra);
     if ["mp4", "mov"].iter().any(|f| extra.contains(f)) || extra.contains(&"avi") {
-        // Huvudet eller registret skrivs sist, så det måste vara en fil.
+        // The header or the index is written last, so it must be a file.
         let file = common::Temp::unique(".mp4");
         args.extend(["-y", &file.0, "-map", "0", "-t", "0.1", "-f", "null"]);
         ffmpeg(&args, &[]);
@@ -167,9 +167,9 @@ struct Seen {
     stats: Stats,
     error: Option<String>,
     length: Duration,
-    /// Tiderna för bilderna som visades.
+    /// The times of the pictures that were shown.
     pts: Vec<u64>,
-    /// När varje bild visades.
+    /// When each picture was shown.
     shown: Vec<Instant>,
 }
 
@@ -181,7 +181,7 @@ fn watch(input: Source, speed: f64, each: impl FnMut(&Player, Duration)) -> Seen
     watch_until(input, speed, Duration::MAX, each)
 }
 
-/// En sändning tar aldrig slut, så någon måste stänga av.
+/// A live stream never ends, so someone must turn it off.
 fn watch_until(input: Source, speed: f64, stop: Duration, each: impl FnMut(&Player, Duration)) -> Seen {
     watch_locked(input, Keys::default(), speed, stop, each)
 }
@@ -233,7 +233,7 @@ fn watch_from(
                 shown.push(Instant::now());
                 pts.extend(picture.pts);
             }
-            // Ofta, så att `each` ser en ändring när den sker och inte vid nästa bild.
+            // Often, so that `each` sees a change when it happens and not at the next picture.
             Poll::Wait(time) => std::thread::sleep(time.min(Duration::from_millis(5))),
             Poll::Ended => break,
         }
@@ -242,7 +242,7 @@ fn watch_from(
     Seen { flashes, beeps, stats: player.stats(), error: player.error(), length: start.elapsed(), pts, shown }
 }
 
-/// Hur långt efter sitt pip varje blinkning kom, i millisekunder.
+/// How long after its beep each flash came, in milliseconds.
 fn errors(seen: &Seen) -> Vec<f64> {
     let apart = |a: Instant, b: Instant| {
         if a > b { (a - b).as_secs_f64() * 1000.0 } else { -(b - a).as_secs_f64() * 1000.0 }
@@ -253,10 +253,10 @@ fn errors(seen: &Seen) -> Vec<f64> {
         .collect()
 }
 
-/// Den första bilden visas innan ljudet har kommit i gång, och är datorn upptagen
-/// märks det först ett steg om 10 ms senare. Resten ska ligga rätt.
+/// The first picture is shown before the sound has started, and if the computer is busy that is noticed
+/// only a step of 10 ms later. The rest must be right.
 fn on_time(at: usize, error: f64, limit: f64) -> bool {
-    // Wine väcker trådar lite senare.
+    // Wine wakes threads a little later.
     let more = if at == 0 { 10.0 } else { 0.0 } + if cfg!(windows) { 10.0 } else { 0.0 };
     error.abs() < limit + more
 }
@@ -276,8 +276,8 @@ fn i_takt_med_ljudkort_som_gar_fel() {
 }
 
 fn i_takt_med_ljudkort_som_gar_fel_en_gang() {
-    // Två procent är hundra gånger mer än ett riktigt ljudkort, så tolv
-    // sekunder här prövar lika mycket som tjugo minuter i verkligheten.
+    // Two percent is a hundred times more than a real audio device, so twelve seconds here test as much as
+    // twenty minutes in reality.
     std::thread::scope(|scope| {
         for speed in [1.0, 1.02, 0.98] {
             scope.spawn(move || {
@@ -292,7 +292,7 @@ fn i_takt_med_ljudkort_som_gar_fel_en_gang() {
     });
 }
 
-/// Ger data i verklig takt, med ett uppehåll.
+/// Gives data in real time, with a pause.
 struct Live {
     data: Vec<u8>,
     at: usize,
@@ -338,7 +338,7 @@ fn paus() {
     let seen = watch(stream(Cursor::new(FILM.clone())), 1.0, |player, time| {
         player.pause((3000..4500).contains(&time.as_millis()));
     });
-    // Blinkningar nära pausen jämförs också: ljudet i kö spelas efter den.
+    // Flashes near the pause are compared too: the sound in the queue is played after it.
     assert_eq!(seen.stats.dropped, 0, "{:?}", seen.stats);
     assert_eq!(seen.flashes.len(), 12);
     assert!((seen.length.as_secs_f64() - 13.5).abs() < 0.5, "{:?}", seen.length);
@@ -349,7 +349,7 @@ fn paus() {
 
 #[test]
 fn raknaren_slar_runt_mitt_i() {
-    // 2^33 / 90000 sekunder är 95443,7: börja fem sekunder före.
+    // 2^33 / 90000 seconds is 95443.7: start five seconds before.
     let film = film(10, &["-output_ts_offset", "95437"]);
     let seen = watch(stream(Cursor::new(film)), 1.0, |_, _| {});
     check("räknaren slår runt", &seen, 10, 20.0);
@@ -358,7 +358,7 @@ fn raknaren_slar_runt_mitt_i() {
 
 #[test]
 fn strommen_hoppar_till_en_annan_tid() {
-    // Som när en kanal byter källa: samma film igen, med helt andra tider.
+    // Like when a channel changes source: the same film again, with entirely different times.
     let mut film = film(5, &[]);
     film.extend(self::film(5, &["-output_ts_offset", "5000"]));
     let seen = watch(stream(Cursor::new(film)), 1.0, |_, _| {});
@@ -384,19 +384,19 @@ fn bara_bild_och_bara_ljud() {
     });
 }
 
-/// AC-4 går inte att spela. Bilden går vidare med besked, och ett annat ljud väljs om det finns.
+/// AC-4 can't be played. The picture goes on with a message, and another sound is chosen if there is one.
 #[test]
 fn ac4_sags_och_bilden_gar_vidare() {
     let made = |sounds: &[&str]| {
         let mut film = film(4, &[&["-map", "0:v"], sounds, &["-c:a", "aac", "-movflags", "+faststart", "-f", "mp4"]].concat());
-        // Första ljudets ruta i stsd. Huvudet ligger först.
+        // The first sound's box in stsd. The header comes first.
         let at = film.windows(4).position(|w| w == b"mp4a").unwrap();
         film[at..at + 4].copy_from_slice(b"ac-4");
         film
     };
     let alone = watch(stream(Cursor::new(made(&["-map", "1:a"]))), 1.0, |_, _| {});
     assert_eq!((alone.flashes.len(), alone.stats.shown, alone.beeps.len()), (4, 100, 0));
-    assert_eq!(alone.error.as_deref(), Some("ljudet går inte att spela: AC-4 stöds inte"));
+    assert_eq!(alone.error.as_deref(), Some("the sound can't be played: AC-4 is not supported"));
     let both = watch(stream(Cursor::new(made(&["-map", "1:a", "-map", "1:a"]))), 1.0, |_, _| {});
     assert_eq!((both.flashes.len(), both.stats.shown, both.beeps.len()), (4, 100, 4));
     assert_eq!(both.error, None);
@@ -433,13 +433,13 @@ fn spolar_i_mkv_en_gang() {
     let mkv = film(12, &["-g", "50", "-f", "matroska"]);
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            // Hela filmen, från en fil och från ett rör.
+            // The whole film, from a file and from a pipe.
             let seen = watch(stream(Cursor::new(mkv.clone())), 1.0, |player, _| assert!(!player.seek(1.0)));
             check("mkv", &seen, 12, 20.0);
             assert_eq!((seen.stats.shown, seen.stats.dropped), (300, 0));
         });
         scope.spawn(|| {
-            // Framåt till 8,5 efter två sekunder, sedan bakåt till 9,5 vid 11,5.
+            // Forward to 8.5 after two seconds, then back to 9.5 at 11.5.
             let (mut forward, mut back) = (false, false);
             let seen = watch(Source::File(Box::new(Cursor::new(mkv.clone()))), 1.0, |player, time| {
                 if !forward && time.as_millis() > 2500 {
@@ -457,7 +457,7 @@ fn spolar_i_mkv_en_gang() {
             assert!((seen.length.as_secs_f64() - 8.0).abs() < 0.6, "{:?}", seen.length);
         });
         scope.spawn(|| {
-            // Under paus syns den nya bilden, men inget rör sig.
+            // While paused the new picture shows, but nothing moves.
             let mut step = 0;
             let seen = watch(Source::File(Box::new(Cursor::new(mkv.clone()))), 1.0, |player, time| {
                 let ms = time.as_millis();

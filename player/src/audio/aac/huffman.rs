@@ -1,4 +1,4 @@
-//! Läser bitar och kodord.
+//! Reads bits and code words.
 use std::sync::OnceLock;
 
 #[derive(Clone)]
@@ -12,7 +12,7 @@ impl<'a> Bits<'a> {
         Self { data, at: 0 }
     }
 
-    /// De närmaste 32 bitarna utan att gå vidare. Nollor efter slutet.
+    /// The next 32 bits without moving on. Zeros after the end.
     fn window(&self) -> u32 {
         let byte = self.at / 8;
         let word = match self.data.get(byte..byte + 8) {
@@ -22,7 +22,7 @@ impl<'a> Bits<'a> {
         (word << (self.at % 8) >> 32) as u32
     }
 
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     pub fn take(&mut self, count: u32) -> u32 {
         if count == 0 {
             return 0;
@@ -40,7 +40,7 @@ impl<'a> Bits<'a> {
         self.at = self.at.saturating_add(count);
     }
 
-    /// Till nästa hela byte, räknat från `start`.
+    /// To the next whole byte, counted from `start`.
     pub fn align(&mut self, start: usize) {
         self.at += (start.wrapping_sub(self.at)) % 8;
     }
@@ -53,12 +53,12 @@ impl<'a> Bits<'a> {
         (self.data.len() * 8).saturating_sub(self.at)
     }
 
-    /// Läsningen gick förbi slutet, så något var trasigt.
+    /// The reading went past the end, so something was broken.
     pub fn overrun(&self) -> bool {
         self.at > self.data.len() * 8
     }
 
-    /// Kopierar bitar till en egen buffert, för delar som läses senare.
+    /// Copies bits to a buffer of their own, for parts that are read later.
     pub fn copy(&mut self, count: usize) -> Vec<u8> {
         let count = count.min(self.left());
         let mut copy: Vec<u8> = (0..count / 8).map(|_| self.take(8) as u8).collect();
@@ -70,14 +70,14 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Kodord i stigande ordning: (längd, antal) och värdet för vart och ett.
+/// Code words in ascending order: (length, count) and the value of each one.
 pub struct Canonical {
     pub counts: &'static [(u8, u16)],
     pub order: &'static [u16],
 }
 
 impl Canonical {
-    /// (längd, kodord, värde) för alla kodord.
+    /// (length, code word, value) for all code words.
     pub fn codes(&self) -> Vec<(u32, u32, u16)> {
         let mut all = Vec::with_capacity(self.order.len());
         let (mut code, mut last) = (0, 0);
@@ -96,9 +96,9 @@ impl Canonical {
 const FAST: u32 = 10;
 
 pub struct Book {
-    /// Längd och värde för de korta kodorden; längd 0 betyder att det är långt.
+    /// Length and value for the short code words; length 0 means that it is long.
     fast: Vec<(u8, u16)>,
-    /// Alla kodord, skjutna till vänster i 32 bitar och sorterade.
+    /// All code words, shifted to the left in 32 bits and sorted.
     all: Vec<(u32, u8, u16)>,
 }
 
@@ -119,7 +119,7 @@ impl Book {
         let window = bits.window();
         let (mut length, mut value) = self.fast[(window >> (32 - FAST)) as usize];
         if length == 0 {
-            // Koderna är fullständiga, så något kodord passar alltid.
+            // The codes are complete, so some code word always fits.
             let at = self.all.partition_point(|c| c.0 <= window) - 1;
             (length, value) = (self.all[at].1, self.all[at].2);
         }
@@ -145,7 +145,7 @@ pub fn books() -> &'static Books {
 mod tests {
     use super::super::{ps_tables as ps, sbr_tables as sbr, tables};
 
-    /// Varje bitföljd ska vara exakt ett kodord, och varje värde finnas en gång.
+    /// Every bit sequence must be exactly one code word, and every value must exist once.
     fn check(codes: Vec<(u32, u32, u16)>, size: u16) {
         assert_eq!(codes.iter().map(|c| 1u64 << (32 - c.0)).sum::<u64>(), 1 << 32);
         let mut starts: Vec<_> = codes.iter().map(|&(l, c, _)| (u64::from(c) << (32 - l), 1u64 << (32 - l))).collect();

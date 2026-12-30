@@ -1,7 +1,6 @@
-//! Säkra förbindelser. Krypteringen är alltid systemets, aldrig vår egen:
-//! OpenSSL på Linux, Schannel i Windows och Network.framework hos Apple. På
-//! Android, eller när värdprogrammet vill, sköter det krypteringen (`host`).
-//! Alla ligger bakom `Tls`.
+//! Secure connections. The encryption is always the system's, never our own: OpenSSL on Linux,
+//! Schannel in Windows and Network.framework at Apple. On Android, or when the host program wants to,
+//! the host program handles the encryption (`host`). All of them are behind `Tls`.
 use super::error::Error;
 use super::socket::{Socket, Stream};
 use std::sync::{Arc, LazyLock};
@@ -32,7 +31,7 @@ pub mod host;
 #[cfg(target_os = "android")]
 use missing::Native;
 
-/// Android har ingen kryptering som går att nå härifrån.
+/// Android has no encryption that can be reached from here.
 #[cfg(target_os = "android")]
 mod missing {
     use super::{Error, Instant, Socket, Stream, Tls};
@@ -42,7 +41,7 @@ mod missing {
 
     impl Native {
         pub fn new(_: Option<&str>) -> Result<Self, Error> {
-            Err(Kind::Tls("appen sköter inte krypteringen, se dope_set_tls".into()).into())
+            Err(Kind::Tls("the app does not handle the encryption, see dope_set_tls".into()).into())
         }
 
         pub fn unchecked() -> Result<Self, Error> {
@@ -58,12 +57,11 @@ mod missing {
 }
 
 pub trait Tls: Send + Sync {
-    /// Ska neka den vars certifikat inte är utfärdat av någon vi litar på,
-    /// eller inte gäller för `host`.
+    /// Must refuse one whose certificate is not issued by someone we trust, or is not valid for `host`.
     fn connect(&self, socket: Socket, host: &str, deadline: Instant) -> Result<Box<dyn Stream>, Error>;
 }
 
-/// Systemets, inläst första gången den behövs.
+/// The system's, loaded the first time it is needed.
 struct Shared;
 
 impl Tls for Shared {
@@ -73,20 +71,20 @@ impl Tls for Shared {
     }
 }
 
-/// Litar på samma utfärdare som resten av systemet.
+/// Trusts the same issuers as the rest of the system.
 pub fn system() -> Arc<dyn Tls> {
     Arc::new(Shared)
 }
 
-/// Litar bara på utfärdarna i en fil, i formatet PEM.
+/// Trusts only the issuers in a file, in PEM format.
 pub fn trusting(file: &str) -> Result<Arc<dyn Tls>, Error> {
     Ok(Arc::new(Native::new(Some(file))?))
 }
 
-/// Godtar vilket certifikat som helst. Bara när användaren har valt det.
+/// Accepts any certificate. Only when the user has chosen it.
 pub fn unchecked() -> Result<Arc<dyn Tls>, Error> {
     Ok(Arc::new(Native::unchecked()?))
 }
 
-/// Så länge får hela uppkopplingen ta, om inget annat sägs.
+/// How long the whole connect may take, if nothing else is said.
 pub const CONNECT: Duration = Duration::from_secs(8);

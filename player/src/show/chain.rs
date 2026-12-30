@@ -1,28 +1,28 @@
-//! När Windows ska visa bilden som HDR, och vad skärmen får veta om filmen. Utan något från
-//! Windows, så att reglerna går att prova överallt. Resten ligger i `dxgi.rs`.
+//! When Windows is to show the picture as HDR, and what the screen is told about the film. Without
+//! anything from Windows, so that the rules can be tested everywhere. The rest is in `dxgi.rs`.
 //!
-//! Vanlig bild ritas som alltid i fönstret. HDR ritas i en egen svängkedja som ligger ovanpå, och
-//! den byggs vid sidan om medan filmen går vidare omräknad. Så kan den komma och gå utan att
-//! bilden stannar, och går något fel ligger fönstret kvar under.
+//! Ordinary picture is drawn as always in the window. HDR is drawn in a swap chain of its own that lies
+//! on top, and that is built on the side while the film goes on converted. That way it can come and go
+//! without the picture stopping, and if something goes wrong the window is still there underneath.
 use crate::video::light::peak;
 use crate::video::{Colour, Transfer};
 use std::time::{Duration, Instant};
 
-/// Gick det inte försöker vi igen efter så lång tid.
+/// If it did not work we try again after this long.
 const AGAIN: Duration = Duration::from_secs(5);
-/// Så många gånger i rad får det gå fel i samma fönster.
+/// It may fail this many times in a row in the same window.
 const TRIES: u32 = 3;
-/// Så ofta får det sägas nytt om filmens ljus, för skärmen kan ställa om sig av det.
+/// Something new may be said about the light of the film this often, because the screen may readjust from it.
 const STEADY: Duration = Duration::from_secs(10);
 
-/// Vad nästa bild ska ritas i.
+/// What the next picture is to be drawn in.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Step {
-    /// Fönstret, som förut.
+    /// The window, as before.
     Plain,
-    /// Fönstret, och svängkedjan ska byggas vid sidan om.
+    /// The window, and the swap chain is to be built on the side.
     Build,
-    /// Svängkedjan.
+    /// The swap chain.
     Wide,
 }
 
@@ -43,9 +43,9 @@ pub(super) struct Rules {
 }
 
 impl Rules {
-    /// `can`: programmet har sagt ja och skärmen är i HDR-läge. `picture`: är bilden i HDR, eller
-    /// inget när det inte finns någon. Då är det som det var, så att inget byts två gånger mellan
-    /// två filmer.
+    /// `can`: the program has said yes and the screen is in HDR mode. `picture`: whether the picture is in
+    /// HDR, or nothing when there is none. Then it stays as it was, so that nothing is switched twice between
+    /// two films.
     pub(super) fn next(&mut self, can: bool, picture: Option<bool>, now: Instant) -> Step {
         if !can || picture == Some(false) {
             (self.phase, self.wide) = (Phase::Rest, false);
@@ -65,12 +65,12 @@ impl Rules {
         }
     }
 
-    /// Svängkedjan finns och ska vara kvar, också när inget ritas i den just nu.
+    /// The swap chain exists and is to remain, also when nothing is drawn in it right now.
     pub(super) fn keeps(&self) -> bool {
         self.phase == Phase::Ready
     }
 
-    /// Svängkedjan är byggd. Falskt när ingen vill ha den längre.
+    /// The swap chain is built. False when nobody wants it any longer.
     pub(super) fn built(&mut self) -> bool {
         let wanted = self.phase == Phase::Building;
         if wanted {
@@ -79,37 +79,37 @@ impl Rules {
         wanted
     }
 
-    /// Den gick inte att bygga, eller att visa.
+    /// It could not be built, or shown.
     pub(super) fn failed(&mut self, now: Instant) {
         (self.phase, self.wide, self.fails, self.rest) = (Phase::Rest, false, self.fails + 1, Some(now + AGAIN));
     }
 
-    /// En bild kom fram i den.
+    /// A picture got through in it.
     pub(super) fn worked(&mut self) {
         self.fails = 0;
     }
 }
 
-/// DXGI_HDR_METADATA_HDR10: skärmen filmen gjordes på och hur ljus den blir. Färgerna i steg om
-/// 0,00002, den mörkaste punkten i steg om 0,0001 cd/m² och resten i hela.
+/// DXGI_HDR_METADATA_HDR10: the screen the film was made on and how bright it gets. The colors in steps of
+/// 0.00002, the darkest pixel in steps of 0.0001 cd/m² and the rest in whole ones.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Light {
     primaries: [[u16; 2]; 4],
     brightest: u32,
     darkest: u32,
-    /// Ljusaste punkten och ljusaste bilden i genomsnitt. Noll är okänt.
+    /// The brightest pixel and the brightest picture on average. Zero is unknown.
     point: u16,
     whole: u16,
 }
 
 const _: () = assert!(size_of::<Light>() == 28);
 
-/// BT.2020 med vitt i D65.
+/// BT.2020 with white in D65.
 const BT2020: [[u16; 2]; 4] = [[35400, 14600], [8500, 39850], [6550, 2300], [15635, 16450]];
 
 impl Light {
-    /// Det som skickas ut är alltid PQ i BT.2020, så HLG beskrivs som skärmen det räknas om för.
+    /// What is sent out is always PQ in BT.2020, so HLG is described as the screen it is converted for.
     pub(super) fn of(colour: &Colour) -> Option<Self> {
         if colour.transfer == Transfer::Sdr {
             return None;
@@ -119,7 +119,7 @@ impl Light {
         let plain = Self { primaries: BT2020, brightest, darkest: 50, point: 0, whole: 0 };
         let (point, whole) = colour.light.filter(|_| pq).unwrap_or_default();
         let told = colour.mastering.filter(|_| pq).filter(|m| {
-            // Orimliga värden förekommer, som i `peak`.
+            // Unreasonable values occur, as in `peak`.
             let nits = m.brightest / 10_000;
             (100..=10_000).contains(&nits) && m.darkest < m.brightest && m.primaries.iter().chain([&m.white]).all(|p| (1..=50_000).contains(&p.0) && (1..=50_000).contains(&p.1))
         });
@@ -130,12 +130,12 @@ impl Light {
     }
 }
 
-/// Det som skärmen fick veta senast.
+/// What the screen was last told.
 #[derive(Default)]
 pub(super) struct Told(Option<(Light, Instant)>);
 
 impl Told {
-    /// Ska det här sägas nu?
+    /// Is this to be said now?
     pub(super) fn news(&mut self, light: Light, now: Instant) -> bool {
         let new = self.0.is_none_or(|(old, at)| old != light && now.saturating_duration_since(at) >= STEADY);
         if new {
@@ -153,7 +153,7 @@ mod tests {
     const HDR: Option<bool> = Some(true);
     const SDR: Option<bool> = Some(false);
 
-    /// Regler med en byggd svängkedja som visar bilden.
+    /// Rules with a built swap chain that shows the picture.
     fn wide(now: Instant) -> Rules {
         let mut rules = Rules::default();
         assert_eq!(rules.next(true, HDR, now), Step::Build);
@@ -188,7 +188,7 @@ mod tests {
         assert!(!rules.keeps());
         assert_eq!(rules.next(true, None, now), Step::Plain);
         assert_eq!(rules.next(true, HDR, now), Step::Build, "genast");
-        // Försvann filmen medan den byggdes får den ligga redo till nästa.
+        // If the film disappeared while it was being built, it may lie ready for the next one.
         assert_eq!(rules.next(true, None, now), Step::Plain);
         assert!(rules.built());
         assert_eq!(rules.next(true, None, now), Step::Plain, "det var aldrig HDR");
@@ -202,7 +202,7 @@ mod tests {
         let mut rules = wide(now);
         assert_eq!(rules.next(false, HDR, now), Step::Plain);
         assert_eq!(rules.next(true, HDR, now), Step::Build);
-        // Den som inte längre behövs används inte.
+        // One that is no longer needed is not used.
         assert_eq!(rules.next(false, HDR, now), Step::Plain);
         assert!(!rules.built());
         assert_eq!(rules.next(true, HDR, now), Step::Build);
@@ -218,7 +218,7 @@ mod tests {
             now += AGAIN;
         }
         assert_eq!(rules.next(true, HDR, now + AGAIN * 100), Step::Plain);
-        // En bild som kom fram börjar om räkningen.
+        // A picture that got through restarts the count.
         let mut rules = wide(now);
         rules.failed(now);
         rules.failed(now);
@@ -237,7 +237,7 @@ mod tests {
         let film = Colour { mastering: Some(mastering), light: Some((2800, 400)), ..plain };
         let told = Light { primaries: [[34000, 16000], [13250, 34500], [7500, 3000], [15635, 16450]], brightest: 4000, darkest: 50, point: 2800, whole: 400 };
         assert_eq!(Light::of(&film), Some(told));
-        // Orimliga tal, och HLG som alltid räknas om för samma skärm.
+        // Unreasonable numbers, and HLG which is always converted for the same screen.
         let odd = [Mastering { brightest: 0, ..mastering }, Mastering { brightest: u32::MAX, ..mastering }, Mastering { darkest: u32::MAX, ..mastering }, Mastering { white: (0, 0), ..mastering }];
         for mastering in odd {
             let light = Light::of(&Colour { mastering: Some(mastering), ..plain }).unwrap();

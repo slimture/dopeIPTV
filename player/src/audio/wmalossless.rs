@@ -1,6 +1,6 @@
-//! Windows Media Audio Lossless: varje bit tillbaka, i 16 eller 24 bitar.
-//! Det som inte gick att gissa är sparat med Rice-koder. Gissningen görs av filter
-//! som lär sig medan de går, först inom kanalen och sedan mellan kanalerna.
+//! Windows Media Audio Lossless: every bit back, in 16 or 24 bits. What could not be predicted is
+//! stored with Rice codes. The prediction is made by filters that learn as they go, first within the
+//! channel and then between the channels.
 use super::aac::Speaker;
 use super::bits::Bits;
 use super::mp2::Format;
@@ -8,23 +8,23 @@ use super::wmapro::{frame_bits, speakers};
 use crate::demux::windows::Wave;
 
 const CHANNELS: usize = 8;
-/// Mer ljud än så ur ett enda paket är ett skadat paket.
+/// More audio than this from a single packet means a damaged packet.
 const MOST: usize = 1 << 22;
-/// En ram går aldrig över fler paket än så.
+/// A frame never spans more packets than this.
 const SPANNED: u32 = 64;
-/// Så många punkter går innan ett filter flyttar tillbaka sitt minne.
+/// This many samples pass before a filter moves its memory back.
 const ROOM: usize = 1024;
-/// Hur mycket ett filter ändras för den senaste punkten. Dubbelt efter en omstart.
+/// How much a filter changes for the latest sample. Double after a restart.
 const SPEED: i16 = 8;
 
-/// Gissar nästa punkt ur de förra i samma kanal.
+/// Predicts the next sample from the previous ones in the same channel.
 struct Filter {
     order: usize,
     shift: u32,
     weights: Vec<i16>,
-    /// Den senaste punkten först, från `at`.
+    /// The latest sample first, from `at`.
     past: Vec<i32>,
-    /// Åt vilket håll varje punkt låg, gånger hur mycket den får ändra sin vikt.
+    /// Which direction each sample was in, times how much it may change its weight.
     turns: Vec<i16>,
     at: usize,
 }
@@ -34,15 +34,15 @@ impl Filter {
         Self { order, shift, weights: vec![0; order], past: vec![0; order + ROOM], turns: vec![0; order + ROOM], at: ROOM }
     }
 
-    /// Efter rutan med omstarten ändrar även de gamla punkterna hälften så mycket.
-    /// I 16 bitar gäller det bara resten när rutan inte går jämnt upp med filtret.
-    /// Så gör FFmpeg, och det har mätts fram.
+    /// After the tile with the restart the old samples also change half as much. In 16 bits this only
+    /// applies to the remainder when the tile is not a multiple of the filter. That is what FFmpeg does,
+    /// and it was found by measuring.
     fn calm(&mut self, length: usize, depth: u32) {
         let count = if depth == 16 { (length - 1) % self.order + 1 } else { self.order };
         self.turns[self.at..self.at + count].iter_mut().for_each(|t| *t >>= 1);
     }
 
-    /// Gör rester till ljud.
+    /// Turns residuals into audio.
     fn run(&mut self, values: &mut [i32], speed: i16, limit: i32) {
         let order = self.order;
         for value in values {
@@ -58,7 +58,7 @@ impl Filter {
             self.at -= 1;
             self.past[self.at] = (*value).clamp(-limit, limit - 1);
             self.turns[self.at] = value.signum() as i16 * speed;
-            // Äldre punkter ändrar mindre.
+            // Older samples change less.
             self.turns[self.at + order / 16] >>= 2;
             self.turns[self.at + order / 8] >>= 1;
         }
@@ -70,7 +70,7 @@ fn guess(weights: &[i16], past: &[i32], more: i32, shift: u32) -> i32 {
     sum.wrapping_add(1 << shift >> 1) >> shift
 }
 
-/// Ändrar vikterna åt det håll som hade gett mindre rest.
+/// Changes the weights in the direction that would have given a smaller residual.
 fn turn(weights: &mut [i16], turns: &[i16], rest: i32) {
     match rest.signum() {
         1 => weights.iter_mut().zip(turns).for_each(|(w, t)| *w = w.wrapping_add(*t)),
@@ -79,13 +79,13 @@ fn turn(weights: &mut [i16], turns: &[i16], rest: i32) {
     }
 }
 
-/// Gissar en kanal ur alla kanalers förra punkter, och ur dem i samma punkt
-/// som redan är klara.
+/// Predicts a channel from the previous samples of all channels, and from those at the same sample
+/// that are already done.
 struct Across {
     shift: u32,
-    /// Så många tal ur det förra: ordningen gånger kanalerna.
+    /// This many values from the past: the order times the channels.
     span: usize,
-    /// `span` för varje kanal, och sedan en rad för varje kanal till samma punkt.
+    /// `span` for each channel, and then one row for each channel for the same sample.
     weights: Vec<i16>,
     now: Vec<i16>,
     past: Vec<i32>,
@@ -94,7 +94,7 @@ struct Across {
 }
 
 impl Across {
-    /// `values` har `frame` tal för varje kanal. Bara de i `coded` räknas om.
+    /// `values` has `frame` values for each channel. Only those in `coded` are recomputed.
     fn run(&mut self, values: &mut [i32], frame: usize, part: std::ops::Range<usize>, coded: u32, limit: i32) {
         let channels = values.len() / frame;
         let span = self.span;
@@ -127,37 +127,37 @@ impl Across {
     }
 }
 
-/// Allt som sägs i en ruta där det går att börja.
+/// Everything stated in a tile where it is possible to start.
 struct Start {
-    /// Det sista steget: varje punkt får med sig en del av de förra.
+    /// The last step: each sample gets a part of the previous ones added.
     echo: Vec<i32>,
     echo_shift: u32,
-    /// Två kanaler som mitt och skillnad.
+    /// Two channels as mid and difference.
     mixed: bool,
     across: Option<Across>,
     filters: Vec<Vec<Filter>>,
-    /// Hur snabbt medelvärdet för Rice-koderna ändras.
+    /// How fast the average for the Rice codes changes.
     pace: u32,
     step: i32,
 }
 
-/// En ruta som är läst men inte räknad. Talen ligger i `Decoder::values`.
+/// A tile that is read but not computed. The values are in `Decoder::values`.
 struct Tile {
     length: usize,
     start: Option<Box<Start>>,
-    /// Talen är ljudet som det är.
+    /// The values are the audio as it is.
     raw: bool,
     coded: u32,
-    /// Så många nollor sist i varje tal.
+    /// This many zeros at the end of each value.
     padding: u32,
 }
 
-/// Varför en ram inte gick att läsa.
+/// Why a frame could not be read.
 enum Lost {
-    /// Mer finns kanske i nästa paket.
+    /// There may be more in the next packet.
     Short,
     Damaged,
-    /// Efter ett hopp går inget att läsa förrän vid nästa omstart.
+    /// After a seek nothing can be read until the next restart.
     Waiting,
 }
 
@@ -177,14 +177,14 @@ pub struct Decoder {
     depth: u32,
     block: usize,
     width: u32,
-    /// Punkter i en ram, och hur många halveringar den kortaste rutan är.
+    /// Samples in a frame, and how many halvings the shortest tile is.
     frame: usize,
     halvings: u32,
     prefixed: bool,
     dimmed: bool,
-    /// En flagga till i varje ruta.
+    /// One more flag in each tile.
     newer: bool,
-    /// Senaste omstarten. Innan den finns går det inte att räkna.
+    /// The latest restart. Before there is one nothing can be computed.
     start: Option<Box<Start>>,
     averages: [u64; CHANNELS],
     echoes: Vec<[i32; 16]>,
@@ -192,27 +192,27 @@ pub struct Decoder {
     held: Vec<u8>,
     held_bits: usize,
     number: Option<u32>,
-    /// Så många paket i rad som bara var en fortsättning.
+    /// This many packets in a row that were only a continuation.
     spanned: u32,
     pub damaged: u64,
 }
 
 impl Decoder {
-    /// `private` är en hel WAVEFORMATEX.
+    /// `private` is a whole WAVEFORMATEX.
     pub fn new(private: &[u8]) -> Result<Self, String> {
-        let wave = Wave::parse(private).ok_or("WMA Lossless saknar sin beskrivning")?;
-        let extra = private.get(18..).filter(|e| e.len() >= 16).ok_or("WMA Lossless saknar sin beskrivning")?;
+        let wave = Wave::parse(private).ok_or("WMA Lossless lacks its description")?;
+        let extra = private.get(18..).filter(|e| e.len() >= 16).ok_or("WMA Lossless lacks its description")?;
         let word = |at: usize| u16::from_le_bytes([extra[at], extra[at + 1]]);
         let (channels, rate) = (wave.info.channels as usize, wave.info.rate as usize);
         let (depth, flags) = (u32::from(word(0)), word(14));
         let mask = u32::from(word(2)) | u32::from(word(4)) << 16;
         if !(1..=CHANNELS).contains(&channels) || !(4000..=192_000).contains(&rate) || !matches!(depth, 16 | 24) {
-            return Err(format!("WMA Lossless med {channels} kanaler i {rate} Hz och {depth} bitar stöds inte"));
+            return Err(format!("WMA Lossless with {channels} channels at {rate} Hz and {depth} bits is not supported"));
         }
         let bits = frame_bits(rate, flags);
         let halvings = u32::from(flags >> 3 & 7);
         if bits < halvings + 5 {
-            return Err(format!("WMA Lossless med flaggorna {flags:#x} i {rate} Hz stöds inte"));
+            return Err(format!("WMA Lossless with the flags {flags:#x} at {rate} Hz is not supported"));
         }
         let block = (wave.block as usize).max(2);
         let frame = 1 << bits;
@@ -234,7 +234,7 @@ impl Decoder {
         &self.speakers
     }
 
-    /// Nästa paket hör inte ihop med det förra. Ljudet är tyst till nästa omstart.
+    /// The next packet does not belong with the previous one. The audio is silent until the next restart.
     pub fn reset(&mut self) {
         self.lose();
         self.start = None;
@@ -246,7 +246,7 @@ impl Decoder {
         self.number = None;
     }
 
-    /// Ramarna som blev klara, varvade. Ett paket kan bara vara en fortsättning.
+    /// The frames that were completed, interleaved. A packet may be only a continuation.
     pub fn decode(&mut self, packet: &[u8]) -> Vec<f32> {
         let mut out = Vec::new();
         for packet in packet.chunks(self.block) {
@@ -265,18 +265,18 @@ impl Decoder {
         bits.skip(2);
         let spill = bits.take(self.width) as usize;
         if self.number.is_some_and(|last| (last + 1) & 15 != number) {
-            // Något paket emellan saknas. Då stämmer inget förrän vid nästa omstart.
+            // Some packet in between is missing. Then nothing is right until the next restart.
             self.damaged += 1;
             self.reset();
         }
         self.number = Some(number);
         if spill > bits.left() {
             if self.held_bits == 0 {
-                // Efter ett hopp hör den till något som inte är läst.
+                // After a seek it belongs to something that has not been read.
                 return self.start.is_none().then_some(());
             }
             self.hold(&mut bits, end)?;
-            // Filens sista paket säger så också när ramen tar slut i det.
+            // The last packet of the file also says when the frame ends in it.
             self.spanned += 1;
             let held = std::mem::take(&mut self.held);
             match self.frame(&held, 0, out) {
@@ -295,7 +295,7 @@ impl Decoder {
             self.hold(&mut bits, first)?;
             let held = std::mem::take(&mut self.held);
             self.held_bits = 0;
-            // Här ska den vara hel.
+            // Here it should be whole.
             if let Err(lost) = self.frame(&held, 0, out) {
                 self.broken(lost, out);
             }
@@ -313,7 +313,7 @@ impl Decoder {
                 }
                 Err(Lost::Short) => return self.hold(&mut bits, end),
                 Err(lost) => {
-                    // Var nästa börjar går inte att veta.
+                    // Where the next one starts cannot be known.
                     self.broken(lost, out);
                     return Some(());
                 }
@@ -322,9 +322,9 @@ impl Decoder {
         None
     }
 
-    /// Sparar bitarna fram till `end`.
+    /// Saves the bits up to `end`.
     fn hold(&mut self, bits: &mut Bits, end: usize) -> Option<()> {
-        // Ingen ram behöver mer än två gånger talen som de är.
+        // No frame needs more than twice the values as they are.
         if self.held_bits + end - bits.at > 2 * self.values.len() * self.depth as usize + (1 << 17) {
             return None;
         }
@@ -341,15 +341,15 @@ impl Decoder {
         Some(())
     }
 
-    /// En skadad ram är tyst, och allt efter den fram till nästa omstart.
+    /// A damaged frame is silent, and so is everything after it until the next restart.
     fn broken(&mut self, lost: Lost, out: &mut Vec<f32>) {
         self.damaged += u64::from(!matches!(lost, Lost::Waiting));
         self.start = None;
         out.resize(out.len() + self.values.len(), 0.0);
     }
 
-    /// Läser hela ramen innan något räknas, för fortsättningen kan ligga i nästa
-    /// paket. Ger var den slutade och om det kommer en till.
+    /// Reads the whole frame before anything is computed, because the continuation may be in the next
+    /// packet. Gives where it ended and whether another one follows.
     fn frame(&mut self, data: &[u8], from: usize, out: &mut Vec<f32>) -> Result<(usize, bool), Lost> {
         let mut bits = Bits::new(data);
         bits.at = from;
@@ -373,7 +373,7 @@ impl Decoder {
     fn read(&self, bits: &mut Bits, values: &mut [i32]) -> Option<Frame> {
         let lengths = self.tiles(bits)?;
         if self.dimmed {
-            // Hur mycket den som vill ha jämnare ljud ska dämpa.
+            // How much to attenuate for anyone who wants more even audio.
             bits.skip(8);
         }
         let mut trim = [0; 2];
@@ -399,8 +399,8 @@ impl Decoder {
         Some(frame)
     }
 
-    /// Hur ramen är delad. Alla kanaler måste vara delade lika: annat går att
-    /// säga, men finns inte i någon provad fil.
+    /// How the frame is split. All channels must be split alike: something else can be expressed, but
+    /// does not occur in any tested file.
     fn tiles(&self, bits: &mut Bits) -> Option<Vec<usize>> {
         let same = bits.flag();
         let shortest = self.frame >> self.halvings;
@@ -437,14 +437,14 @@ impl Decoder {
             return Some(tile);
         }
         if !frame.ready {
-            // Hur långa koderna är beror på det som kom förut.
+            // How long the codes are depends on what came before.
             return None;
         }
         for c in 0..channels {
             tile.coded |= u32::from(bits.flag()) << c;
         }
         if self.newer && bits.flag() {
-            // Ett filter till, som FFmpeg inte heller räknar. Då blir ljudet fel.
+            // One more filter, which FFmpeg does not compute either. The audio would then be wrong.
             return None;
         }
         tile.padding = if bits.flag() { bits.take(5) } else { 0 };
@@ -458,7 +458,7 @@ impl Decoder {
                 continue;
             }
             if bits.flag() {
-                // Där ljudet slår till. FFmpeg använder det inte.
+                // Where the sound strikes. FFmpeg does not use it.
                 bits.skip(length.ilog2() as usize);
             }
             let mut values = values.iter_mut();
@@ -471,11 +471,11 @@ impl Decoder {
         Some(tile)
     }
 
-    /// Det som sägs vid en omstart.
+    /// What is stated at a restart.
     fn start(&self, bits: &mut Bits) -> Option<Start> {
         let channels = self.format.channels;
         if bits.flag() {
-            // Aritmetisk kodning. Ingen fil med det är känd, och FFmpeg kan den inte.
+            // Arithmetic coding. No file with it is known, and FFmpeg does not support it.
             return None;
         }
         let [echo, mixed, across] = std::array::from_fn(|_| bits.flag());
@@ -522,7 +522,7 @@ impl Decoder {
         Some(Start { echo: echoes, echo_shift, mixed, across, filters, pace, step: bits.take(8) as i32 + 1 })
     }
 
-    /// Räknar en läst ram till ljud.
+    /// Computes audio from a frame that has been read.
     fn play(&mut self, frame: Frame, values: &mut [i32], out: &mut Vec<f32>) {
         let channels = self.format.channels;
         let limit = 1i32 << (self.depth - 1);
@@ -566,7 +566,7 @@ impl Decoder {
                     values.iter_mut().for_each(|v| *v = scale(*v));
                 }
             } else {
-                // Efter ett hopp går det inte att räkna förrän vid nästa omstart.
+                // After a seek nothing can be computed until the next restart.
                 (0..channels).for_each(|c| values[row(c)].fill(0));
             }
             if speed != SPEED
@@ -590,7 +590,7 @@ fn bit_length(value: u32) -> u32 {
     32 - value.leading_zeros()
 }
 
-/// Varje punkt får med sig en del av de förra i samma kanal.
+/// Each sample gets a part of the previous ones in the same channel added.
 fn echo(weights: &[i32], shift: u32, past: &mut [i32; 16], values: &mut [i32]) {
     for value in values {
         let sum = weights.iter().zip(&*past).fold(0i32, |sum, (w, p)| sum.wrapping_add(w.wrapping_mul(*p)));
@@ -600,14 +600,14 @@ fn echo(weights: &[i32], shift: u32, past: &mut [i32; 16], values: &mut [i32]) {
     }
 }
 
-/// Rice-koder vars längd följer medelvärdet av det som har kommit.
+/// Rice codes whose length follows the average of what has come.
 fn rests<'a>(bits: &mut Bits, average: &mut u64, pace: u32, values: impl Iterator<Item = &'a mut i32>) -> Option<()> {
     for value in values {
         let mean = (*average + (1 << pace)) >> (pace + 1);
         let wide = mean.max(1).next_power_of_two().ilog2();
         let mut high = bits.peek32().leading_ones();
         if high == 32 {
-            // Så många ettor att resten sägs som ett tal.
+            // So many ones that the rest is given as a number.
             bits.skip(32);
             loop {
                 let more = bits.peek32().leading_ones();

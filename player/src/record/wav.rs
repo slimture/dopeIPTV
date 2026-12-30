@@ -1,4 +1,4 @@
-//! Ett ljud som WAV i 16 bitar, 16 kHz och mono: det som vill höra tal vill ha det så.
+//! A sound as WAV in 16 bits, 16 kHz and mono: whatever wants to hear speech wants it that way.
 use super::Unit;
 use super::container::Container;
 use super::disk::Patch;
@@ -12,7 +12,7 @@ pub struct WavFile {
     size: u64,
 }
 
-/// Så länge storleken inte är känd står den högsta som går, som brukligt.
+/// As long as the size is not known, the highest possible is stated, as is customary.
 fn head(size: Option<u64>) -> Vec<u8> {
     let size = size.map_or(u32::MAX, |s| s.min(u64::from(u32::MAX) - 36) as u32);
     let mut out = b"RIFF".to_vec();

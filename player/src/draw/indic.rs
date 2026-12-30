@@ -1,6 +1,6 @@
-//! Skrifter där stavelsen är enheten: indiska, khmer, burmesiska med flera.
-//! En vokal kan stå före konsonanten den hör till, och konsonanter går ihop.
-//! Följer Microsofts öppna beskrivningar av hur typsnitten för dem är byggda.
+//! Scripts where the syllable is the unit: Indic, Khmer, Burmese and others.
+//! A vowel can stand before the consonant it belongs to, and consonants merge.
+//! Follows Microsoft's public specifications of how the fonts for them are built.
 use super::font::Font;
 use super::layout::{ALL, Engine, FREE, Item, Rule, Step};
 use super::script::{Kind, Plan};
@@ -48,7 +48,7 @@ pub const STACKED: &[Step] = &[
     LAST,
 ];
 
-// Ordningen i en stavelse, från vänster till höger.
+// The order within a syllable, from left to right.
 const FIRST_RA: u8 = 1;
 const PRE_VOWEL: u8 = 2;
 const PRE: u8 = 3;
@@ -73,12 +73,12 @@ fn joiner(i: &Item) -> bool {
     matches!(i.kind, Indic::Joiner | Indic::Divider)
 }
 
-/// En halant som inte har gått ihop med en konsonant.
+/// A halant that has not merged with a consonant.
 fn halant(i: &Item) -> bool {
     i.kind == Indic::Halant && !i.ligature()
 }
 
-/// Delar upp i stavelser och numrerar dem.
+/// Splits into syllables and numbers them.
 fn syllables(items: &mut [Item]) -> Vec<Range<usize>> {
     let mut done = Vec::new();
     let mut start = 0;
@@ -104,7 +104,7 @@ fn syllables(items: &mut [Item]) -> Vec<Range<usize>> {
     done
 }
 
-/// Stavelserna igen, sedan former har slagits ihop.
+/// The syllables again, after glyphs have been merged.
 fn again(items: &[Item]) -> Vec<Range<usize>> {
     let mut start = 0;
     let parts = items.chunk_by(|a, b| a.syllable == b.syllable);
@@ -116,7 +116,7 @@ fn again(items: &[Item]) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Det som har bytt plats hör ihop.
+/// What has changed places belongs together.
 fn together(items: &mut [Item]) {
     let first = items.iter().map(|i| i.cluster).min().unwrap_or(0);
     items.iter_mut().for_each(|i| i.cluster = first);
@@ -162,8 +162,8 @@ pub fn indic(engine: &mut Engine, font: &Font, plan: &Plan, script: [u8; 4]) {
     engine.run(step(count - 1));
 }
 
-/// Hittar huvudkonsonanten, ställer allt i ordning runt den och säger vilka
-/// regler som gäller var.
+/// Finds the base consonant, puts everything in order around it and says which
+/// rules apply where.
 fn first_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], virama: u16, rules: [&Vec<Rule>; 5]) {
     let (start, end) = (part.start, part.end);
     let [reph, pref, below, post, vatu] = rules;
@@ -171,7 +171,7 @@ fn first_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], virama:
         return;
     }
     engine.joiners = true;
-    // Var typsnittet ritar konsonanten när den inte är huvudkonsonant.
+    // Where the font draws the consonant when it is not the base consonant.
     for n in start..end {
         let item = engine.items[n];
         let order = match item.kind {
@@ -234,7 +234,7 @@ fn first_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], virama:
     if has_reph {
         items[start].order = FIRST_RA;
     }
-    // Punkter, halanter och osynliga tecken följer det de står efter.
+    // Dots, halants and invisible characters follow what they stand after.
     let mut old = 0;
     for n in start..end {
         if matches!(items[n].kind, Indic::Joiner | Indic::Divider | Indic::Nukta | Indic::Halant) {
@@ -247,7 +247,7 @@ fn first_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], virama:
             old = items[n].order;
         }
     }
-    // En konsonant efter huvudet äger halanten före sig.
+    // A consonant after the base owns the halant before it.
     let mut last = base;
     for n in base + 1..end {
         if consonant(&items[n]) {
@@ -283,14 +283,14 @@ fn first_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], virama:
     let items = &mut engine.items;
     for n in start + 1..end {
         if items[n].kind == Indic::Divider {
-            // Håller isär: konsonanten före behåller sin hela form.
+            // Keeps apart: the consonant before keeps its full form.
             let from = items[start..n].iter().rposition(consonant).map_or(start, |k| start + k);
             items[from..n].iter_mut().for_each(|i| i.mask &= !HALF);
         }
     }
 }
 
-/// Flyttar en form och håller reda på var huvudet hamnar.
+/// Moves a glyph and keeps track of where the base ends up.
 fn shift(items: &mut [Item], from: usize, to: usize, base: &mut usize) {
     if from < to {
         items[from..=to].rotate_left(1);
@@ -306,7 +306,7 @@ fn shift(items: &mut [Item], from: usize, to: usize, base: &mut usize) {
     together(&mut items[from.min(to)..=from.max(to)]);
 }
 
-/// Sedan formerna är hopslagna får vokalen före och tecknet för r sina platser.
+/// Once the glyphs are merged, the pre-base vowel and the sign for r get their places.
 fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref: bool) {
     let (start, end) = (part.start, part.end);
     let items = &mut engine.items;
@@ -319,7 +319,7 @@ fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref
     if base < end {
         if has_pref && let Some(n) = (base + 1..end).find(|&n| items[n].mask & PREF != 0) {
             if !items[n].ligature() {
-                // Inget byte gjordes: den är huvudkonsonant i stället.
+                // No substitution was made: it is the base consonant instead.
                 base = n;
                 while base < end && halant(&items[base]) {
                     base += 1;
@@ -342,7 +342,7 @@ fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref
     }
     let stop = |i: &Item| matra(i) || i.kind == Indic::Halant;
 
-    // Vokalen ska stå direkt efter den sista synliga halanten före huvudet.
+    // The vowel should stand right after the last visible halant before the base.
     if start + 1 < end && start < base {
         let mut to = if base == end { base.saturating_sub(2).max(start) } else { base - 1 };
         if !flat {
@@ -374,7 +374,7 @@ fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref
         }
     }
 
-    // Tecknet för ett inledande r hamnar olika i olika skrifter.
+    // The sign for an initial r ends up differently in different scripts.
     if start + 1 < end && items[start].order == FIRST_RA && items[start].ligature() {
         let visible = (start + 1..base).find(|&n| halant(&items[n]));
         let after_halant = visible.map(|n| if n + 1 < base && joiner(&items[n + 1]) { n + 1 } else { n });
@@ -404,7 +404,7 @@ fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref
         shift(items, start, to, &mut base);
     }
 
-    // R som ritas till vänster om huvudet, i malayalam och telugu.
+    // An r drawn to the left of the base, in Malayalam and Telugu.
     if try_pref
         && base + 1 < end
         && let Some(n) = (base + 1..end).find(|&n| items[n].mask & PREF != 0)
@@ -428,8 +428,8 @@ fn last_order(engine: &mut Engine, part: Range<usize>, script: [u8; 4], has_pref
     }
 }
 
-/// Khmer, burmesiska och andra: vokaler och r som skrivs efter konsonanten
-/// men står före den flyttas dit, och resten sköter typsnittet.
+/// Khmer, Burmese and others: vowels and r that are written after the consonant
+/// but stand before it are moved there, and the font takes care of the rest.
 pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
     let joins = |c: char| match kind {
         Kind::Khmer => c == '\u{17d2}',
@@ -438,7 +438,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
     };
     let left = |c: char| matches!(c, '\u{17c1}'..='\u{17c3}' | '\u{1031}' | '\u{1084}' | '\u{dd9}'..='\u{ddb}' | '\u{1b3e}' | '\u{1b3f}' | '\u{1ba6}' | '\u{a9ba}' | '\u{a9bb}');
     if kind == Kind::Khmer && let Some(glyph) = font.glyph('\u{17c1}') {
-        // Vokaler på två sidor: den vänstra delen är ett eget tecken.
+        // Vowels on two sides: the left part is a character of its own.
         let mut n = 0;
         while n < engine.items.len() {
             let item = engine.items[n];
@@ -461,7 +461,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
         let c = items[n].c;
         let bound = match (n.checked_sub(1).map(|k| items[k].c), n.checked_sub(2).map(|k| items[k].c)) {
             (Some('\u{200d}'), Some(b)) => joins(b),
-            // I singalesiska går bara ihop det som har ett osynligt tecken emellan.
+            // In Sinhala only what has an invisible character in between merges.
             (Some(b), _) => joins(b) && b != '\u{dca}',
             _ => false,
         };
@@ -476,7 +476,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
         let (start, mut end) = (part.start, part.end);
         let one = &mut items[start..end];
         if kind == Kind::Myanmar {
-            // Ett litet tecken ovanpå skrivs före bokstaven det sitter på.
+            // A small sign on top is written before the letter it sits on.
             let kinzi = end - start > 3 && matches!(one[0].c, '\u{1004}' | '\u{101b}' | '\u{105a}') && one[1].c == '\u{103a}' && one[2].c == '\u{1039}';
             let base = if kinzi { 3 } else { 0 };
             let mut below = false;
@@ -486,7 +486,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
                     '\u{103c}' => PRE,
                     _ if n < base => AFTER_MAIN,
                     _ if n == base => MAIN,
-                    // Ringen ovanpå ska komma före vokalen under.
+                    // The ring on top should come before the vowel below.
                     '\u{1032}' | '\u{1036}' if below => BEFORE_BELOW,
                     _ if below => AFTER_BELOW,
                     '\u{102f}' | '\u{1030}' => BELOW_MAIN,
@@ -500,7 +500,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
             }
             if kind == Kind::Khmer {
                 one[1..].iter_mut().for_each(|i| i.mask |= BELOW | ABOVE | POST);
-                // R under en konsonant ritas till vänster om den.
+                // An r below a consonant is drawn to the left of it.
                 if let Some(n) = one.windows(2).position(|w| w[0].c == '\u{17d2}' && w[1].c == '\u{179a}') {
                     one[n..n + 2].iter_mut().for_each(|i| (i.order, i.mask) = (PRE, ALL | FREE | PREF));
                 }
@@ -509,7 +509,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
             }
         }
         if !one.is_sorted_by_key(|i| i.order) {
-            // Allt som skrivs senare än det flyttade följer med i samma del.
+            // Everything written later than what was moved goes along in the same part.
             end = start + one.iter().rposition(|i| i.order < MAIN).map_or(0, |n| n + 1);
             together(&mut items[start..end]);
             items[start..part.end].sort_by_key(|i| i.order);
@@ -523,7 +523,7 @@ pub fn stacked(engine: &mut Engine, font: &Font, plan: &Plan, kind: Kind) {
         }
         engine.run(rules);
         if kind == Kind::Stacked && n == 1 {
-            // Tecknet för ett inledande r ritas efter bokstaven det sitter på.
+            // The sign for an initial r is drawn after the letter it sits on.
             for part in again(&engine.items) {
                 let one = &mut engine.items[part];
                 if let Some(at) = one.iter().position(|i| i.mask & REPH != 0 && i.ligature()).filter(|&at| at + 1 < one.len()) {

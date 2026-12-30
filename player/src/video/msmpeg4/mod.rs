@@ -1,7 +1,6 @@
-//! Microsofts MPEG-4 före standarden: version 3 (DivX 3, "DIV3" och "MP43"),
-//! version 2 ("MP42") och 1 ("MPG4"), och Windows Media Video 7 och 8 ("WMV1" och "WMV2").
-//! Bygger på samma tabeller för koefficienter och likström som VC-1, och på
-//! MPEG-4 för resten.
+//! Microsoft's MPEG-4 before the standard: version 3 (DivX 3, "DIV3" and "MP43"), version 2
+//! ("MP42") and 1 ("MPG4"), and Windows Media Video 7 and 8 ("WMV1" and "WMV2"). Builds on the
+//! same tables for coefficients and DC as VC-1, and on MPEG-4 for the rest.
 mod edges;
 mod eight;
 mod picture;
@@ -30,15 +29,15 @@ struct Tables {
     vectors: [Vlc; 2],
     scan: [u8; 64],
     ways: Vlc,
-    /// I version 2: likströmmens storlek och makroblockens sorter.
+    /// In version 2: the size of the DC and the macroblock types.
     sizes: [Vlc; 2],
     still: Vlc,
     sorts: Vlc,
-    /// Detsamma i version 1.
+    /// The same in version 1.
     first: [Vlc; 2],
 }
 
-/// Kodorden när bara längderna är kända och de står i ordning.
+/// The code words when only the lengths are known and they are in order.
 fn ordered(lengths: impl Iterator<Item = u8>) -> Vlc {
     let mut at = 0u32;
     let codes: Vec<_> = lengths
@@ -58,7 +57,7 @@ impl Tables {
             vectors: tables::VECTORS.each_ref().map(|t| ordered(t.iter().map(|v| v.0))),
             scan: zigzag(),
             ways: Vlc::text("0 10 110 111"),
-            // Som i MPEG-4, med varje bit omvänd.
+            // As in MPEG-4, with every bit inverted.
             sizes: [&mpeg4::DC_LUMA, &mpeg4::DC_CHROMA].map(|codes| {
                 let turned = |code: &str| code.bytes().map(|b| if b == b'0' { '1' } else { '0' }).chain([' ']).collect::<String>();
                 Vlc::text(&codes.iter().map(|code| turned(code)).collect::<String>())
@@ -81,38 +80,38 @@ pub enum Version {
     Eight,
 }
 
-/// Om makroblocket rör sig, och vilka block som har något.
+/// Whether the macroblock moves, and which blocks have something.
 fn pattern(sort: u8) -> (bool, usize) {
     (sort & 64 != 0, usize::from(sort & 63))
 }
 
-/// Noll, ett eller två.
+/// Zero, one or two.
 fn three(bits: &mut Bits) -> usize {
     if bits.flag() { 1 + usize::from(bits.flag()) } else { 0 }
 }
 
 pub struct Header {
-    /// Den synliga bilden.
+    /// The visible picture.
     size: [usize; 2],
     still: bool,
     quant: i32,
-    /// Antalet rader av makroblock i varje del.
+    /// The number of macroblock rows in each slice.
     slice: usize,
-    /// Makroblock utan ändring säger det först.
+    /// Macroblocks without change say so first.
     skips: bool,
     sets: [usize; 2],
-    /// Uppsättningen sägs för varje makroblock i stället.
+    /// The set is said for each macroblock instead.
     each: bool,
     dc: usize,
     vectors: usize,
     rounding: i32,
-    /// Makroblock intra säger åt vilket håll de gissas.
+    /// Intra macroblocks say in which direction they are predicted.
     own_way: bool,
-    /// Utan rörelse, och kodad på det andra sättet i WMV8.
+    /// Without motion, and coded in the other way in WMV8.
     other: bool,
-    /// Det som bara WMV8 har i bilder med rörelse.
+    /// What only WMV8 has in pictures with motion.
     moving: Option<Moving>,
-    /// Vektorn kan peka ut den granne den gissas efter.
+    /// The vector can point out the neighbor it is predicted from.
     choice: bool,
 }
 
@@ -123,17 +122,17 @@ impl Header {
 }
 
 impl Version {
-    /// Windows Media, där mer skiljer från MPEG-4.
+    /// Windows Media, where more differs from MPEG-4.
     fn windows(self) -> bool {
         matches!(self, Self::Seven | Self::Eight)
     }
 
-    /// Version 1 och 2 har det mesta från H.263 och MPEG-4.
+    /// Versions 1 and 2 have most things from H.263 and MPEG-4.
     fn early(self) -> bool {
         matches!(self, Self::One | Self::Two)
     }
 
-    /// Vad ett steg i likströmmen är värt.
+    /// What one step in the DC is worth.
     fn scale(self, quant: i32, light: bool) -> i32 {
         match (self, light, quant) {
             (Self::One | Self::Two, ..) | (_, _, ..=4) => 8,
@@ -148,7 +147,7 @@ impl Version {
         if self.windows() { across < down } else { across <= down }
     }
 
-    /// Hur mycket längre det andra sättet når än den längsta raden av nollor.
+    /// How much further the second way reaches than the longest run of zeros.
     fn more(self, still: bool) -> u8 {
         u8::from(self.windows() || !still && self == Self::Three)
     }
@@ -173,8 +172,8 @@ impl Version {
         Some(if bits.flag() { -(level as i32) } else { level as i32 })
     }
 
-    /// Om makroblocket rör sig, och vilka block som har något. I version 2 bara
-    /// färgens, för ljusets kommer senare.
+    /// Whether the macroblock moves, and which blocks have something. In version 2 only the chroma
+    /// ones, because the luma ones come later.
     fn sort(self, bits: &mut Bits) -> Option<(bool, usize)> {
         if self.early() {
             let sort = if self == Self::One { &TABLES.first[1] } else { &TABLES.sorts }.read(bits)?;
@@ -183,7 +182,7 @@ impl Version {
         Some(pattern(tables::MACROBLOCKS[TABLES.macroblocks.read(bits)?].1))
     }
 
-    /// Vilka av ljusets block som har något, i version 1 och 2.
+    /// Which of the luma blocks have something, in versions 1 and 2.
     fn light(self, bits: &mut Bits, inter: bool, colour: usize) -> Option<usize> {
         let light = usize::from(mpeg4::TABLES.light.read(bits)?);
         let turned = inter && (self == Self::One || colour != 3);
@@ -209,7 +208,7 @@ pub struct Decoder {
     width: usize,
     height: usize,
     described: Option<ColourInfo>,
-    /// Det som bara står i bilderna utan rörelse.
+    /// What is only in the pictures without motion.
     slice: usize,
     rate: u32,
     flips: bool,
@@ -238,7 +237,7 @@ impl Decoder {
         })
     }
 
-    /// Takten, hur många bitar i sekunden, och om avrundningen växlar.
+    /// The frame rate, how many bits per second, and whether the rounding alternates.
     fn about(&mut self, bits: &mut Bits) {
         bits.skip(5);
         self.rate = bits.take(11);
@@ -250,7 +249,7 @@ impl Decoder {
             return self.eight(bits);
         }
         if self.version == Version::One {
-            // En startkod, och bildens nummer.
+            // A start code, and the picture number.
             if bits.take(32) != 0x100 {
                 return None;
             }
@@ -267,7 +266,7 @@ impl Decoder {
         let seven = self.version == Version::Seven;
         if still {
             let told = bits.take(5) as usize;
-            // Version 1 säger hur hög en del är, och de andra hur många de är.
+            // Version 1 says how high a slice is, and the others how many there are.
             self.slice = match self.version {
                 Version::One => Some(told),
                 _ => told.checked_sub(0x16).and_then(|n| (self.height.div_ceil(16)).checked_div(n)).map(|n| n.max(1)),
@@ -290,7 +289,7 @@ impl Decoder {
         Some(head)
     }
 
-    /// Bildens huvud i WMV8.
+    /// The picture header in WMV8.
     fn eight(&mut self, bits: &mut Bits) -> Option<Header> {
         let still = !bits.flag();
         if still {
@@ -321,7 +320,7 @@ impl Decoder {
         Some(head)
     }
 
-    /// Kodtabellerna som bilden använder.
+    /// The code tables that the picture uses.
     fn sets(&self, bits: &mut Bits, head: &mut Header) {
         let still = head.still;
         if !head.each {
@@ -342,7 +341,7 @@ impl Decoder {
             return;
         };
         if !head.still && self.last.is_none() {
-            // Den bygger på något från före början.
+            // It builds on something from before the start.
             return;
         }
         let mbs = (self.width.div_ceil(16), self.height.div_ceil(16));
@@ -362,7 +361,7 @@ impl Decoder {
         }
         if head.still {
             self.damaged = false;
-            // Resten står sist i version 1 till 3, och saknas ibland.
+            // The rest is last in versions 1 to 3, and is sometimes missing.
             let left = (data.len() * 8).saturating_sub(bits.position());
             let size = if self.version == Version::Three { 17 } else { 16 };
             if whole && !self.version.windows() {
@@ -408,7 +407,7 @@ impl Plain for Decoder {
             self.damaged = true;
         }
         match (&packet.data[..], &self.last) {
-            // Ett tomt paket: samma bild en gång till.
+            // An empty packet: the same picture once more.
             ([], Some(last)) => self.show(last.clone(), Kind::P, packet.pts),
             ([], None) => {}
             (data, _) => self.picture(data, packet.pts),

@@ -1,5 +1,5 @@
-//! Trasiga strömmar. Vad som än kommer in får avkodaren inte krascha,
-//! hänga sig eller växa utan gräns, och nästa nyckelbild gör allt helt.
+//! Broken streams. Whatever comes in the decoder must not crash, hang or grow without limit, and the
+//! next key frame makes everything whole.
 use crate::kodade::encode;
 use crate::slump::{BASE, Kind, Random, stream};
 use crate::slump8;
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 static PANICS: AtomicUsize = AtomicUsize::new(0);
 
-/// Avkodaren fångar sina egna fel. Här räknas de, för de ska inte finnas.
+/// The decoder catches its own errors. Here they are counted, because they must not exist.
 pub fn count_panics() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -32,11 +32,11 @@ pub fn no_panics() {
 
 const MOVING: &str = "testsrc2=size=176x144:rate=25";
 
-/// Avkodaren och strömmarna att förstöra för den.
+/// The decoder and the streams to corrupt for it.
 trait Codec: Decoder {
-    /// Kodade strömmar. Den första har flera nyckelbilder.
+    /// Encoded streams. The first has several key frames.
     fn sources() -> &'static [Vec<Vec<u8>>];
-    /// Någon av dem, eller slump.
+    /// One of them, or random data.
     fn source(r: &mut Random) -> Vec<Vec<u8>>;
 }
 
@@ -83,7 +83,7 @@ impl Codec for vp8::Decoder {
     }
 }
 
-/// Förstör strömmen på ett ställe.
+/// Corrupts the stream in one place.
 fn damage(r: &mut Random, packets: &mut Vec<Vec<u8>>) {
     let at = r.below(packets.len() as u64) as usize;
     let length = packets[at].len();
@@ -112,7 +112,7 @@ fn damage(r: &mut Random, packets: &mut Vec<Vec<u8>>) {
     }
 }
 
-/// Matar in, med uppehåll på slumpade ställen om `gaps` finns.
+/// Feeds in, with pauses in random places if `gaps` is there.
 fn feed(decoder: &mut impl Decoder, packets: &[Vec<u8>], gaps: Option<u64>) -> Vec<Frame> {
     let mut gaps = gaps.map(|seed| Random(seed | 1));
     let mut frames = Vec::new();
@@ -164,7 +164,7 @@ fn trash<D: Codec>(seeds: std::ops::Range<u64>) {
         let mut together = D::default();
         together.set_threads(2 + seed as usize % 4);
         same(&frames, &feed(&mut together, &packets, Some(seed)), &format!("frö {seed}, en tråd mot flera"));
-        // En hel ström efteråt blir hel, oavsett vad som hände före.
+        // A whole stream afterward comes out whole, regardless of what happened before.
         let after = feed(&mut together, whole, None);
         assert_eq!(after.len(), truth.len(), "frö {seed}: efteråt");
         for (n, (a, b)) in after.iter().zip(&truth).enumerate() {
@@ -191,7 +191,7 @@ fn skrap_i_vp8() {
     trash::<vp8::Decoder>(1..500);
 }
 
-/// Bilder som sägs vara hela är det, när paket saknas och det är känt.
+/// Pictures that are said to be whole are, when packets are missing and that is known.
 #[test]
 fn tappade_paket() {
     tappade_paket_i::<vp9::Decoder>();
@@ -233,7 +233,7 @@ fn tappade_paket_i<D: Codec>() {
     no_panics();
 }
 
-/// Allt efter nyckelbilden är helt igen, också när starten är mitt i.
+/// Everything after the key frame is whole again, also when the start is midway.
 #[test]
 fn nasta_nyckelbild_gor_allt_helt() {
     nasta_nyckelbild_gor_allt_helt_i::<vp9::Decoder>();
@@ -259,7 +259,7 @@ fn nasta_nyckelbild_gor_allt_helt_i<D: Codec>() {
     }
 }
 
-/// Ett huvud som påstår att bilden är enorm får inte ta minne för den.
+/// A header that claims that the picture is enormous must not take memory for it.
 #[test]
 fn for_stora_bilder_avbojs() {
     let mut decoder = vp9::Decoder::new();
@@ -267,16 +267,16 @@ fn for_stora_bilder_avbojs() {
     packet.extend([0x55; 200]);
     decoder.push(&packet, None);
     assert!(decoder.next().is_none());
-    assert_eq!(decoder.unsupported, Some("för stor bild"));
+    assert_eq!(decoder.unsupported, Some("too large a picture"));
     let mut decoder = vp8::Decoder::new();
     let mut packet = vec![0x10, 0x08, 0, 0x9d, 0x01, 0x2a, 0xff, 0x3f, 0xff, 0x3f];
     packet.extend([0x55; 200]);
     decoder.push(&packet, None);
     assert!(decoder.next().is_none());
-    assert_eq!(decoder.unsupported, Some("för stor bild"));
+    assert_eq!(decoder.unsupported, Some("too large a picture"));
 }
 
-/// Den som visar väcks när en bild är färdig, och kan sluta när som helst.
+/// Whoever displays is woken when a picture is finished, and can stop at any time.
 #[test]
 fn vackning_och_avbrott() {
     vackning_och_avbrott_i::<vp9::Decoder>();
@@ -294,7 +294,7 @@ fn vackning_och_avbrott_i<D: Codec>() {
             count.fetch_add(1, Ordering::Relaxed);
         }));
         packets[..stop].iter().for_each(|p| decoder.push(p, None));
-        // Byte av antalet trådar mitt i.
+        // Change of the number of threads midway.
         decoder.set_threads(2);
         assert!(decoder.ready());
     }

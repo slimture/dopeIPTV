@@ -1,5 +1,5 @@
-//! Från paket till bilder: håller reda på parametrar, bygger en bild i
-//! taget och säger hur mycket den går att lita på.
+//! From packets to pictures: keeps track of parameters, builds one picture at
+//! a time and says how far it can be trusted.
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -13,42 +13,42 @@ use super::sps::Sps;
 use crate::demux::Packet;
 use crate::video::Raw;
 
-/// Större parametrar än så här sparas inte.
+/// Parameters larger than this are not kept.
 const MAX_PARAMETERS: usize = 8 << 10;
-/// Så mycket får en bild ta i byte och i skivor.
+/// A picture may take this much in bytes and in slices.
 const MAX_PICTURE: usize = 2 * MAX_NAL;
 const MAX_SLICES: usize = 2048;
 
 struct PpsSlot {
     raw: Vec<u8>,
     sps_id: u8,
-    /// Tolkningen, och sekvensen den gjordes mot. `None` om den inte gick.
+    /// The parsed form, and the sequence it was parsed against. `None` if it failed.
     parsed: Option<(Arc<Sps>, Option<Arc<Pps>>)>,
 }
 
-/// Bilden som håller på att samlas ihop.
+/// The picture being collected.
 struct Building {
     picture: Picture,
     first: SliceHeader,
-    /// Paketet där första skivan låg.
+    /// The packet where the first slice was.
     packet: u64,
-    /// Något av bilden har gått förlorat.
+    /// Some of the picture has been lost.
     damaged: bool,
-    /// Bildminnet tömdes på gammalt inför bilden.
+    /// The decoded picture buffer was emptied of old content for the picture.
     emptied: bool,
-    /// Det gamla i bildminnet står bakom ett märke som bilden satte.
+    /// The old content of the decoded picture buffer is behind a marker that the picture set.
     fenced: bool,
-    /// Första fältet i bilden gick förlorat.
+    /// The first field of the picture was lost.
     orphan: bool,
 }
 
-/// En startpunkt: bilder från den och framåt i visningsordning får
-/// nivån `level`, oavsett vad äldre bilder är värda.
+/// A starting point: pictures from it onwards in display order get
+/// the level `level`, regardless of what older pictures are worth.
 #[derive(Clone, Copy)]
 struct Start {
-    /// Märket som bilderna efter startpunkten bär (`RefField::cover`).
+    /// The mark that the pictures after the starting point carry (`RefField::cover`).
     cover: u32,
-    /// Bildordning för startpunkten.
+    /// Picture order count of the starting point.
     threshold: i32,
     level: Trust,
 }
@@ -57,66 +57,66 @@ pub struct Frontend {
     splitter: Splitter,
     sps: Vec<Option<Arc<Sps>>>,
     pps: Vec<Option<PpsSlot>>,
-    /// Sekvensen som bilderna hör till just nu.
+    /// The sequence that the pictures belong to right now.
     active: Option<Arc<Sps>>,
-    /// Alla PPS till sekvensen med det numret, så länge inget har ändrats.
+    /// All PPSs for the sequence with that number, as long as nothing has changed.
     known: Option<(u8, Arc<[Raw]>)>,
     new_sequence: bool,
-    /// SEI som hör till nästa bild.
+    /// SEI that belongs to the next picture.
     sei: Sei,
-    /// Var den påbörjade åtkomstenheten började: tid och paket.
+    /// Where the started access unit began: time and packet.
     unit: Option<(Option<u64>, u64)>,
-    /// En skiva har kommit sedan dess, hel eller tappad.
+    /// A slice has come since then, whole or dropped.
     coded: bool,
-    /// Paketet som `push_nal` håller på med: tid och löpnummer.
+    /// The packet that `push_nal` is working on: time and sequence number.
     sample: (Option<u64>, u64),
-    /// Paketet vars tid redan har gått till en bild.
+    /// The packet whose time has already gone to a picture.
     timed: Option<u64>,
-    /// Första skivan i den senaste bilden, också när bilden hoppas över.
+    /// The first slice of the latest picture, also when the picture is skipped.
     last: Option<(SliceHeader, Arc<Pps>)>,
     building: Option<Building>,
-    /// En skiva har tappats sedan åtkomstenheten började.
+    /// A slice has been dropped since the access unit began.
     spoiled: bool,
-    /// Paketet som tolkas nu har en lucka.
+    /// The packet being parsed now has a gap.
     tearing: bool,
-    /// Någon bild har legat i mer än ett paket.
+    /// Some picture has been spread over more than one packet.
     spread: bool,
     dpb: Dpb,
     events: VecDeque<Event>,
-    /// `finish` är anropad, men slutet är inte utlämnat än.
+    /// `finish` has been called, but the end is not handed out yet.
     finishing: bool,
-    /// Ingen startpunkt har setts än: bilderna hoppas över.
+    /// No starting point has been seen yet: the pictures are skipped.
     waiting: bool,
     waited: u32,
-    /// Nivån för bilder som inte hör till någon startpunkt, och om allt
-    /// de pekar på ska räknas.
+    /// The level for pictures that do not belong to any starting point, and whether everything
+    /// they point to is to be counted.
     level: Trust,
     lost: bool,
-    /// Bildminnet kan hålla bilder från före en förlust.
+    /// The decoded picture buffer may hold pictures from before a loss.
     stale: bool,
-    /// Något har gått förlorat sedan den senaste bilden började.
+    /// Something has been lost since the latest picture began.
     torn: bool,
-    /// Vilket slags fält som har kommit sist i paren.
+    /// Which kind of field has come last in the pairs.
     second: Option<Structure>,
     start: Option<Start>,
-    /// Startpunkten är en gissning på ett fält som väntar på sitt par.
+    /// The starting point is a guess at a field waiting for its pair.
     unpaired: bool,
-    /// Startpunkten som det gamla i bildminnet väntar på: bilderna före
-    /// den i visningsordning kan behöva det, men ingen annan.
+    /// The starting point that the old content of the decoded picture buffer is waiting for: the
+    /// pictures before it in display order may need it, but no others.
     owner: Option<u32>,
     covers: u32,
-    /// frame_num för återhämtningspunkten vi väntar på (recovery_frame_cnt).
+    /// frame_num for the recovery point we are waiting for (recovery_frame_cnt).
     armed: Option<u32>,
-    /// Så många bilder väntar vi på en startpunkt innan vi avkodar ändå.
+    /// We wait this many pictures for a starting point before decoding anyway.
     pub patience: u32,
-    /// Bilder som hoppats över i väntan på en startpunkt.
+    /// Pictures skipped while waiting for a starting point.
     pub skipped: u64,
-    /// Hål i strömmen: de som paketen har anmält och de som har märkts
-    /// på att bilder saknas.
+    /// Gaps in the stream: those that the packets have reported and those noticed
+    /// by missing pictures.
     pub losses: u64,
-    /// NAL-enheter som inte gick att använda.
+    /// NAL units that could not be used.
     pub dropped: u64,
-    /// NAL-enheter av slag vi inte stöder (uppdelade skivor).
+    /// NAL units of kinds we do not support (partitioned slices).
     pub unsupported: u64,
 }
 
@@ -168,23 +168,23 @@ impl Frontend {
         }
     }
 
-    /// Ett paket ur en byteström (bilaga B), till exempel från en
-    /// transportström. Hämta sedan allt med `next`: paketet tolkas efter
-    /// hand som bilderna hämtas, så att inget hinner samlas på hög.
+    /// A packet from a byte stream (Annex B), for example from a
+    /// transport stream. Then fetch everything with `next`: the packet is parsed
+    /// as the pictures are fetched, so that nothing piles up.
     pub fn push(&mut self, packet: &Packet) {
         self.settle();
         if packet.discontinuity {
             let whole = self.splitter.cut();
             self.settle();
-            // Bilden är hel bara om paketen brukar hålla en hel bild var.
+            // The picture is whole only if the packets usually hold one whole picture each.
             if let Some(building) = &mut self.building {
                 building.damaged |= !whole || self.spread;
             }
             self.hole();
         }
         if packet.torn && !self.spread {
-            // Bilden före är hel. Den här får det som finns av den, och
-            // bilderna efter den har något att bygga på.
+            // The picture before is whole. This one gets what there is of it, and
+            // the pictures after it have something to build on.
             let whole = self.splitter.cut();
             self.settle();
             if let Some(building) = &mut self.building {
@@ -205,20 +205,20 @@ impl Frontend {
         self.splitter.push(&packet.data, packet.pts);
     }
 
-    /// En NAL-enhet utan startkod, för format som lagrar dem en och en.
-    /// `pts` är tiden för paketet som enheten låg i.
+    /// A NAL unit without start code, for formats that store them one by one.
+    /// `pts` is the time of the packet that the unit was in.
     pub fn push_nal(&mut self, nal: &[u8], pts: Option<u64>) {
         self.settle();
         if pts != self.sample.0 {
             self.sample = (pts, self.sample.1 + 1);
         }
-        // Löpnummer bakifrån, skilda från byteströmmens.
+        // Sequence numbers from the end, separate from those of the byte stream.
         self.nal(nal, pts, u64::MAX - self.sample.1);
     }
 
-    /// Åtkomstenheten är slut: bilden behöver inte vänta på nästa enhet.
-    /// Efter `push` gäller det också paketets sista NAL-enhet, som annars
-    /// väntar på nästa startkod.
+    /// The access unit is over: the picture does not need to wait for the next unit.
+    /// After `push` this also applies to the last NAL unit of the packet, which otherwise
+    /// waits for the next start code.
     pub fn end_of_access_unit(&mut self) {
         self.splitter.finish();
         self.settle();
@@ -227,8 +227,8 @@ impl Frontend {
         self.sample = (None, self.sample.1 + 1);
     }
 
-    /// Något saknas före nästa NAL-enhet. `push` gör det här själv för
-    /// paket med `discontinuity`.
+    /// Something is missing before the next NAL unit. `push` does this itself for
+    /// packets with `discontinuity`.
     pub fn discontinuity(&mut self) {
         self.settle();
         if let Some(building) = &mut self.building {
@@ -243,7 +243,7 @@ impl Frontend {
         self.lose();
     }
 
-    /// Tiden och SEI som har samlats hörde till en bild som inte kom.
+    /// The time and SEI that have been collected belonged to a picture that did not come.
     fn forget_unit(&mut self) {
         self.sei = Sei::default();
         if let Some((_, packet)) = self.unit.take() {
@@ -252,29 +252,29 @@ impl Frontend {
         (self.coded, self.spoiled) = (false, false);
     }
 
-    /// Strömmen är slut: allt som väntar ska ut, och alla ytor släpps.
-    /// Hämta det sista med `next`.
+    /// The stream is over: everything waiting must go out, and all surfaces are released.
+    /// Fetch the last of it with `next`.
     pub fn finish(&mut self) {
         self.splitter.finish();
         self.finishing = true;
     }
 
-    /// Inget mer hör ihop med det som har varit. Nästa bild ska vara en
-    /// IDR-bild, eller åtminstone en startpunkt.
+    /// Nothing more belongs with what has been. The next picture must be an
+    /// IDR picture, or at least a starting point.
     fn end_of_sequence(&mut self) {
         self.finish_picture();
         self.restart();
         self.forget_unit();
     }
 
-    /// Tömmer bildminnet och väntar på en ny startpunkt.
+    /// Empties the decoded picture buffer and waits for a new starting point.
     fn restart(&mut self) {
         self.dpb.reset(&mut self.events);
         (self.waiting, self.waited, self.stale) = (true, 0, false);
         (self.owner, self.second, self.torn, self.unpaired) = (None, None, false, false);
     }
 
-    /// Nästa händelse. `None` när allt som är inmatat är utlämnat.
+    /// The next event. `None` when everything fed in has been handed out.
     pub fn next(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.events.pop_front() {
@@ -289,12 +289,12 @@ impl Frontend {
         }
     }
 
-    /// Referenser som fick kastas för att strömmen höll fler än den får.
+    /// References that had to be thrown away because the stream held more than it may.
     pub fn overflows(&self) -> u64 {
         self.dpb.overflows
     }
 
-    /// Gör färdigt det som redan är inmatat, om `next` inte har hunnit.
+    /// Finishes what has already been fed in, if `next` has not got to it.
     fn settle(&mut self) {
         while self.step() {}
         if std::mem::take(&mut self.finishing) {
@@ -302,8 +302,8 @@ impl Frontend {
         }
     }
 
-    /// Tar hand om nästa NAL-enhet i byteströmmen. Falskt om ingen hel
-    /// enhet finns där.
+    /// Handles the next NAL unit in the byte stream. False if there is no whole
+    /// unit there.
     fn step(&mut self) -> bool {
         let mut splitter = std::mem::take(&mut self.splitter);
         let unit = splitter.next();
@@ -327,13 +327,13 @@ impl Frontend {
                 self.slice(nal, pts, packet);
                 self.coded = true;
             }
-            // Uppdelade skivor (data partitioning) klarar ingen grafikkrets.
+            // Partitioned slices (data partitioning) are not supported by any GPU.
             2..=4 => {
                 self.unsupported += 1;
                 self.spoil();
             }
-            // De här börjar en ny åtkomstenhet när de följer på en skiva
-            // (7.4.1.2.3), och en avgränsare gör det alltid.
+            // These begin a new access unit when they follow a slice
+            // (7.4.1.2.3), and a delimiter always does.
             kind @ (6..=9 | 14..=18) => {
                 self.finish_picture();
                 if self.coded || kind == 9 {
@@ -347,7 +347,7 @@ impl Frontend {
                     _ => {}
                 }
             }
-            // Slut på sekvensen eller strömmen.
+            // End of the sequence or the stream.
             10 | 11 => self.end_of_sequence(),
             _ => {}
         }
@@ -357,7 +357,7 @@ impl Frontend {
         match Sps::parse(nal) {
             Ok(sps) if nal.len() <= MAX_PARAMETERS => {
                 let slot = &mut self.sps[usize::from(sps.id)];
-                // Samma innehåll igen ändrar ingenting.
+                // The same content again changes nothing.
                 if slot.as_deref() != Some(&sps) {
                     *slot = Some(Arc::new(sps));
                 }
@@ -379,8 +379,8 @@ impl Frontend {
         }
     }
 
-    /// Parametrarna en skiva pekar på. En PPS går inte att tolka förrän
-    /// dess sekvens är känd.
+    /// The parameters a slice points to. A PPS cannot be parsed until
+    /// its sequence is known.
     fn parameters(&mut self, nal: &[u8]) -> Option<(Arc<Sps>, Arc<Pps>)> {
         let slot = self.pps[usize::from(SliceHeader::pps_id(nal).ok()?)].as_mut()?;
         let sps = self.sps[usize::from(slot.sps_id)].clone()?;
@@ -391,7 +391,7 @@ impl Frontend {
         Some((sps, pps))
     }
 
-    /// Alla PPS som pekar på sekvensen, så som de låg i strömmen.
+    /// All PPSs that point to the sequence, as they were in the stream.
     fn known(&mut self, sps: u8) -> Arc<[Raw]> {
         if let Some((id, known)) = &self.known
             && *id == sps
@@ -403,7 +403,7 @@ impl Frontend {
         known
     }
 
-    /// En skiva gick förlorad: bilden den hörde till är inte hel.
+    /// A slice was lost: the picture it belonged to is not whole.
     fn spoil(&mut self) {
         (self.coded, self.spoiled) = (true, true);
         if let Some(building) = &mut self.building {
@@ -420,19 +420,19 @@ impl Frontend {
             self.dropped += 1;
             return self.spoil();
         };
-        // Extra kopior av bilden (redundant pictures) behövs inte.
+        // Extra copies of the picture (redundant pictures) are not needed.
         if header.redundant_pic_cnt > 0 {
             return;
         }
-        // En ny bild börjar när huvudet skiljer sig (7.4.1.2.4), eller
-        // när skivorna börjar om från första makroblocket.
+        // A new picture begins when the header differs (7.4.1.2.4), or
+        // when the slices start over from the first macroblock.
         let same = self.last.as_ref().is_some_and(|(first, used)| {
             Arc::ptr_eq(used, &pps) && header.same_picture(first, &sps) && header.first_mb_in_slice != 0
         });
         if !same {
             self.finish_picture();
-            // Börjar bilden från början hörde skivorna som tappades till
-            // en annan bild, och tiden och SEI med dem.
+            // If the picture begins from the start, the slices that were dropped belonged to
+            // another picture, and the time and SEI with them.
             if self.spoiled && header.first_mb_in_slice == 0 {
                 self.forget_unit();
             }
@@ -461,8 +461,8 @@ impl Frontend {
     fn begin_picture(&mut self, header: &SliceHeader, sps: Arc<Sps>, pps: Arc<Pps>, pts: Option<u64>, packet: u64) {
         let sei = std::mem::take(&mut self.sei);
         if !self.active.as_ref().is_some_and(|active| Arc::ptr_eq(active, &sps) || **active == *sps) {
-            // En ny sekvens ska börja med en IDR-bild. Annars har något
-            // gått förlorat, och det gamla går inte att bygga vidare på.
+            // A new sequence must begin with an IDR picture. Otherwise something has
+            // been lost, and the old content cannot be built upon.
             if !header.idr {
                 self.losses += u64::from(self.active.is_some());
                 self.restart();
@@ -476,30 +476,30 @@ impl Frontend {
                 self.skipped += 1;
                 return;
             }
-            // Ingen startpunkt kom. Avkoda ändå, men lova ingenting.
+            // No starting point came. Decode anyway, but promise nothing.
             self.run(Trust::Broken);
         }
         let mut begun = self.dpb.begin(header, &sps, &mut self.events);
         let gap = begun.gap;
-        // En gissad start på ett fält håller bara om fältet får sitt par.
-        // Annars saknas halva bilden som allt sedan bygger på.
+        // A guessed start on a field only holds if the field gets its pair.
+        // Otherwise half the picture that everything then builds on is missing.
         let alone = std::mem::take(&mut self.unpaired) && !begun.second_field;
         if gap > 0 && !sps.gaps_in_frame_num_value_allowed || alone {
             self.lose();
         }
-        // Ett fält av det slag som brukar komma sist i sitt par, men
-        // ensamt direkt efter en förlust: det första fältet är borta,
-        // och det stod i listorna.
+        // A field of the kind that usually comes last in its pair, but
+        // alone directly after a loss: the first field is gone,
+        // and it was in the lists.
         let lone = !begun.second_field && header.nal_ref_idc != 0 && Some(begun.structure) == self.second;
         let orphan = std::mem::take(&mut self.torn) && lone;
         if header.idr {
             (self.stale, self.owner) = (false, None);
         }
-        // En utlovad startpunkt efter en förlust ska gälla som om
-        // avkodningen började där. Det gamla i minnet hör inte till den,
-        // och kan stå i vägen i listorna och i visningsordningen. Men
-        // bilderna före den i visningsordning kan behöva det gamla: det
-        // får ligga kvar bakom ett märke tills de har kommit.
+        // A promised starting point after a loss must apply as if
+        // decoding began there. The old content in memory does not belong to it,
+        // and can be in the way in the lists and in the display order. But
+        // the pictures before it in display order may need the old content: it
+        // may stay behind a marker until they have come.
         let count = sei.recovery_point.map(|r| r.recovery_frame_cnt);
         let reached = self.armed == Some(header.frame_num) && header.nal_ref_idc != 0;
         let order = order(begun.structure, begun.poc);
@@ -510,8 +510,8 @@ impl Frontend {
             self.dpb.drop_old(&mut self.events);
             begun = self.dpb.begin(header, &sps, &mut self.events);
             if self.owner.take().is_some() {
-                // Det som nu kommer från före startpunkten har ingenting
-                // att hämta ur.
+                // What now comes from before the starting point has nothing
+                // to fetch from.
                 (self.level, self.lost) = (Trust::Broken, true);
             } else {
                 self.stale = false;
@@ -520,7 +520,7 @@ impl Frontend {
             self.dpb.fence();
             self.stale = count != Some(0);
         }
-        // Startpunkten och det den lovar ser inte det gamla.
+        // The starting point and what it promises do not see the old content.
         self.dpb.view(!emptied && (promised || fenced && count == Some(0)));
         let picture = Picture {
             id: begun.id,
@@ -548,13 +548,13 @@ impl Frontend {
         self.building = Some(Building { picture, first: header.clone(), packet, damaged: self.tearing, emptied, fenced, orphan });
     }
 
-    /// Börja avkoda. Bilder som inte hör till någon startpunkt får `level`.
+    /// Start decoding. Pictures that do not belong to any starting point get `level`.
     fn run(&mut self, level: Trust) {
         (self.waiting, self.waited) = (false, 0);
         (self.level, self.lost, self.start, self.armed) = (level, true, None, None);
     }
 
-    /// Något har gått förlorat: ingen startpunkt gäller längre.
+    /// Something has been lost: no starting point applies any longer.
     fn lose(&mut self) {
         self.losses += 1;
         if !self.waiting {
@@ -565,8 +565,8 @@ impl Frontend {
         }
     }
 
-    /// Bilden är slut: bestäm hur mycket den går att lita på, lämna ut
-    /// den och låt bildminnet göra sitt.
+    /// The picture is over: decide how far it can be trusted, hand it
+    /// out and let the decoded picture buffer do its part.
     fn finish_picture(&mut self) {
         self.last = None;
         let Some(Building { mut picture, first, damaged, emptied, fenced, orphan, .. }) = self.building.take() else { return };
@@ -577,28 +577,28 @@ impl Frontend {
         });
         picture.kind = kinds.max().unwrap_or(Kind::I);
         let intra = picture.kind == Kind::I;
-        // Hel är bilden om inget har tappats och den börjar från början.
+        // The picture is whole if nothing has been dropped and it begins from the start.
         let whole = !damaged && picture.slices.first().is_some_and(|s| s.header.first_mb_in_slice == 0);
         let order = order(picture.structure, picture.poc);
         if picture.second_field {
             self.second = Some(picture.structure);
         }
-        // En återhämtningspunkt längre fram gäller bara om allt fram
-        // till den är helt.
+        // A recovery point further ahead only applies if everything up
+        // to it is whole.
         if !whole {
             self.armed = None;
         }
-        // Är det här en startpunkt, och vad lovar den i så fall?
+        // Is this a starting point, and if so, what does it promise?
         let recovery = picture.recovery_point;
         let reached = self.armed == Some(picture.frame_num) && picture.nal_ref_idc != 0;
         let promise = picture.idr || recovery.is_some_and(|r| r.recovery_frame_cnt == 0) || reached;
-        // Ett fält utan sitt första fält är ingenting att börja på.
+        // A field without its first field is nothing to start on.
         let guess = intra && whole && !orphan;
         let begins = if promise { Some(Trust::Safe) } else if guess { Some(Trust::Probable) } else { None };
         let later = recovery.filter(|r| r.recovery_frame_cnt > 0 && whole);
         if self.waiting {
             if begins.is_none() && later.is_none() && self.waited < self.patience {
-                // Det var ingen startpunkt: bilden hade annat än I-skivor.
+                // It was not a starting point: the picture had more than I slices.
                 self.dpb.abort();
                 self.waited += 1;
                 self.skipped += 1;
@@ -612,8 +612,8 @@ impl Frontend {
             self.armed = Some((picture.frame_num + later.recovery_frame_cnt) % picture.sps.max_frame_num());
         }
         if let Some(level) = begins.filter(|&level| picture.idr || cut || level > now) {
-            // Äldre bilder behåller nivån de hade, om de inte hör till
-            // en annan ström.
+            // Older pictures keep the level they had, unless they belong to
+            // another stream.
             if cut || emptied {
                 (self.level, self.lost) = (Trust::Broken, true);
             } else if self.start.is_some() {
@@ -633,7 +633,7 @@ impl Frontend {
             _ if intra => Trust::Safe,
             _ if orphan => Trust::Broken,
             Some(start) => start.level.min(taint(&picture, Some(start.cover), false)),
-            // Utan det kodaren hade kvar bakom märket stämmer inte listorna.
+            // Without what the encoder still had behind the marker, the lists are wrong.
             None if self.owner.is_some() && !self.dpb.even() => Trust::Broken,
             None => self.level.min(taint(&picture, None, self.lost)),
         };
@@ -654,7 +654,7 @@ impl Frontend {
         let (sps, trust) = (picture.sps.clone(), picture.trust);
         self.events.push_back(Event::Decode(Box::new(picture)));
         self.dpb.end(&first, &sps, trust, start.map_or(0, |start| start.cover), shown, &mut self.events);
-        // Efter en nollställning (MMCO 5) kommer allt senare i visningsordning.
+        // After a reset (MMCO 5) everything comes later in display order.
         if let (Marking::Adaptive(ops), Some(start)) = (&first.marking, &mut self.start)
             && ops.contains(&Mmco::Reset)
         {
@@ -663,7 +663,7 @@ impl Frontend {
     }
 }
 
-/// PicOrderCnt för bilden (8.2.1).
+/// PicOrderCnt for the picture (8.2.1).
 fn order(structure: Structure, poc: [i32; 2]) -> i32 {
     match structure {
         Structure::Frame => poc[0].min(poc[1]),
@@ -672,13 +672,13 @@ fn order(structure: Structure, poc: [i32; 2]) -> i32 {
     }
 }
 
-/// Det sämsta bland bilderna som skivornas listor pekar på. Med `cover`
-/// räknas bara bilder som hör till den startpunkten, och med `missing`
-/// räknas tomma platser och bilder som aldrig kom som trasiga.
+/// The worst among the pictures that the slices' lists point to. With `cover`
+/// only pictures that belong to that starting point are counted, and with `missing`
+/// empty positions and pictures that never came are counted as broken.
 fn taint(picture: &Picture, cover: Option<u32>, missing: bool) -> Trust {
-    // En bild som saknas står inte i B-bildernas listor när bildordningen
-    // är av typ 0, och ett fält som aldrig kom står inte i någon lista.
-    // Då har platserna efter dem flyttat sig, utan att det syns vilka.
+    // A missing picture is not in the lists of B pictures when the picture order count
+    // is of type 0, and a field that never came is not in any list.
+    // The positions after them have then shifted, without it being visible which ones.
     let hidden = |f: &RefFrame| f.non_existing && picture.kind == Kind::B && picture.sps.pic_order_cnt_type == 0;
     let half = |f: &RefFrame| f.id != picture.id && f.fields.iter().any(|field| !field.decoded);
     if missing && picture.refs.iter().any(|f| hidden(f) || half(f)) {

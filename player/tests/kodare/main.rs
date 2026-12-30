@@ -1,5 +1,5 @@
-//! H.264-kodaren: det den skriver ska båda avkodarna läsa utan anmärkning,
-//! och få fram exakt den bild som kodaren själv räknade med.
+//! The H.264 encoder: both decoders must read what it writes without complaint,
+//! and get exactly the picture that the encoder itself counted on.
 mod bild;
 mod fart;
 mod strommar;

@@ -1,5 +1,5 @@
-//! MPEG-DASH (ISO 23009-1), omgjort till samma listor som HLS, så att samma
-//! kod hämtar bitarna. En beskrivning, MPD, gäller för allt.
+//! MPEG-DASH (ISO 23009-1), converted to the same lists as HLS, so that the same
+//! code fetches the segments. One description, MPD, covers everything.
 pub mod mpd;
 mod xml;
 
@@ -13,12 +13,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 const TICKS: i128 = 90_000;
 const MOST_INDEX: u64 = 8 << 20;
-/// Register i register: så många följs.
+/// Indexes within indexes: this many are followed.
 const MOST_NESTED: usize = 200;
-/// Så länge finns bitarna kvar när beskrivningen inte säger det, i sekunder.
+/// How long the segments remain when the description does not say, in seconds.
 const DEPTH: f64 = 6.0 * 3600.0;
 
-/// Det valda, så att det går att känna igen i nästa period.
+/// What was chosen, so that it can be recognized in the next period.
 struct Choice {
     what: What,
     set: Option<String>,
@@ -33,24 +33,24 @@ struct Choice {
 }
 
 pub struct Dash {
-    /// Adressen vi fick, och den som gäller nu.
+    /// The address we were given, and the one that applies now.
     url: Url,
     mpd: Mpd,
     loaded: Instant,
-    /// Serverns klocka minus vår, i sekunder.
+    /// The server's clock minus ours, in seconds.
     skew: f64,
-    /// Slutet på det som står i beskrivningen, när den räknar upp varje bit. Då
-    /// spelar klockan ingen roll.
+    /// The end of what is in the description, when it lists every segment. Then
+    /// the clock does not matter.
     edge: Option<f64>,
-    /// Tiden i strömmen som räknas som noll.
+    /// The time in the stream that counts as zero.
     origin: f64,
-    /// Perioderna vi har sett, och vilket nummer den första av dem hade.
+    /// The periods we have seen, and which number the first of them had.
     seen: Vec<(Option<String>, f64)>,
     gone: u64,
     choices: Vec<Choice>,
 }
 
-/// Är det här en MPD, om det är XML alls?
+/// Is this an MPD, if it is XML at all?
 pub fn looks_like(data: &[u8]) -> bool {
     let data = &data[..data.len().min(16 << 10)];
     data.windows(4).any(|w| w == b"<MPD") || data.windows(5).any(|w| w == b":MPD ")
@@ -83,13 +83,13 @@ impl Dash {
         this.settle();
         this.origin = this.mpd.periods[0].start;
         if this.mpd.dynamic {
-            // Så långt bakåt som det går att spola nu.
+            // As far back as it is possible to seek now.
             this.origin = this.origin.max(this.now() - this.depth());
         }
         Ok(this)
     }
 
-    /// Samma ström från början, med samma räkning av tid och perioder.
+    /// The same stream from the beginning, with the same counting of time and periods.
     pub fn again(&mut self, client: &mut Client, url: Url, text: &[u8]) -> Result<(), Error> {
         let new = Self::new(client, url, text)?;
         (self.url, self.mpd, self.loaded, self.skew) = (new.url, new.mpd, new.loaded, new.skew);
@@ -97,7 +97,7 @@ impl Dash {
         Ok(())
     }
 
-    /// Hur strömmen är låst får alla veta som läser den.
+    /// Everyone who reads the stream is told how it is encrypted.
     fn tell_protections(&self, client: &Client) {
         let sets = self.mpd.periods.iter().flat_map(|p| &p.sets);
         client.vault.note(sets.flat_map(|s| &s.protections).cloned());
@@ -107,7 +107,7 @@ impl Dash {
         self.mpd.depth.unwrap_or(DEPTH)
     }
 
-    /// Var i strömmens tid vi är, enligt klockan.
+    /// Where in the time of the stream we are, according to the clock.
     fn now(&self) -> f64 {
         self.edge.unwrap_or_else(|| local_time() + self.skew - self.mpd.begun)
     }
@@ -122,9 +122,9 @@ impl Dash {
         self.edge = all.and_then(|e| e.into_iter().reduce(f64::max));
     }
 
-    /// Serverns klocka, om det behövs för att veta vilka bitar som finns.
+    /// The server's clock, if it is needed to know which segments exist.
     fn set_clock(&mut self, client: &mut Client) -> Result<(), Error> {
-        // Klockan i svaret nyss, om servern har en.
+        // The clock in the latest response, if the server has one.
         if let Some((date, when)) = client.date {
             self.skew = date + when.elapsed().as_secs_f64() - local_time();
         }
@@ -146,9 +146,9 @@ impl Dash {
             let Some(address) = value.split_whitespace().next() else { continue };
             let Ok(url) = self.url.join(address) else { continue };
             client.date = None;
-            match client.small(&url, 4 << 10, "klockan") {
+            match client.small(&url, 4 << 10, "the clock") {
                 Err(e) if e.is_cancelled() => return Err(e),
-                // En klocka som inte svarar får inte stoppa sändningen.
+                // A clock that does not answer must not stop the live stream.
                 Err(_) => client.close(),
                 Ok((text, _)) => {
                     let said = playlist::date(String::from_utf8_lossy(&text).trim()).filter(|_| name != "http-head");
@@ -162,7 +162,7 @@ impl Dash {
         Ok(())
     }
 
-    /// Varje period får behålla sitt nummer när beskrivningen kommer på nytt.
+    /// Each period keeps its number when the description arrives again.
     fn count_periods(&mut self) {
         let now: Vec<_> = self.mpd.periods.iter().map(|p| (p.id.clone(), p.start)).collect();
         let same = |a: &(Option<String>, f64), b: &(Option<String>, f64)| (a.1 - b.1).abs() < 0.5 || a.0.is_some() && a.0 == b.0;
@@ -173,10 +173,10 @@ impl Dash {
         self.seen = now;
     }
 
-    /// Hämtar beskrivningen igen när det är dags. `target` är måltiden för en bit.
+    /// Fetches the description again when it is time. `target` is the target duration of a segment.
     fn refresh(&mut self, client: &mut Client, target: f64) -> Result<(), Error> {
         let live = |p: &Period| p.sets.iter().flat_map(|s| &s.forms).any(|f| !f.pieces.needs_clock());
-        // Finns allt i listan måste den komma på nytt för att bli längre.
+        // If everything is in the list, it must arrive again to become longer.
         let every = match self.mpd.update {
             Some(update) => update.max(target / 4.0).max(0.5),
             None if self.mpd.periods.last().is_some_and(live) => target / 2.0,
@@ -206,11 +206,11 @@ impl Dash {
         (!self.mpd.dynamic).then_some(end - self.origin)
     }
 
-    /// Allt som går att välja, som i en huvudlista i HLS. `uri` är platsen i `choices`.
+    /// Everything that can be chosen, as in a master playlist in HLS. `uri` is the position in `choices`.
     pub fn master(&mut self) -> Master {
         self.choices.clear();
         let mut master = Master::default();
-        // Perioden som spelas först: den första i en film, den sista i en sändning.
+        // The period that is played first: the first in a film, the last in a live stream.
         let now = self.now();
         let periods = &self.mpd.periods;
         let started = |p: &&Period| !self.mpd.dynamic || p.start <= now;
@@ -241,11 +241,11 @@ impl Dash {
             captions: None,
         };
         let picture = sets(What::Video).next().is_some();
-        // AC-4 går inte att spela, men finns inget annat ljud ska det följa med, så att spelaren
-        // kan säga varför det är tyst.
+        // AC-4 can't be played, but if there is no other sound it must come along, so that the
+        // player can say why it is silent.
         let silent = !sets(What::Sound).flat_map(|s| &s.forms).any(playable);
         for set in sets(What::Video) {
-            // Andra kameror och teckentolkning är inte samma bild.
+            // Other cameras and sign language interpretation are not the same picture.
             if sets(What::Video).any(|s| s.main) && !set.main {
                 continue;
             }
@@ -263,7 +263,7 @@ impl Dash {
         for (at, set) in sets(What::Sound).chain(sets(What::Text)).enumerate() {
             let sound = set.what == What::Sound;
             if sound && !picture {
-                // Bara ljud: då är det det som är huvudsaken.
+                // Only audio: then that is the main thing.
                 if at == 0 {
                     set.forms.iter().filter(|f| playable(f)).for_each(|form| {
                         let uri = add(set, form);
@@ -292,7 +292,7 @@ impl Dash {
         master
     }
 
-    /// Samma val i en annan period, eller det som är mest likt.
+    /// The same choice in another period, or the one that is most similar.
     fn same<'p>(period: &'p Period, choice: &Choice) -> Option<&'p Form> {
         let sets = period.sets.iter().filter(|s| s.what == choice.what);
         if choice.what == What::Video {
@@ -309,7 +309,7 @@ impl Dash {
         set.forms.iter().max_by_key(best)
     }
 
-    /// Bitarna i ett av valen, så som det ser ut nu.
+    /// The segments in one of the choices, as it looks now.
     pub fn list(&mut self, client: &mut Client, uri: &str, target: f64) -> Result<(Media, Url, Instant), Error> {
         self.refresh(client, target)?;
         let bad = |what| Error::from(Kind::Malformed(what));
@@ -329,7 +329,7 @@ impl Dash {
             let number = self.gone + n as u64;
             let mut segments = pieces(client, form, period, (from, length, ready), self.origin)?;
             let Some(head) = segments.first_mut() else { continue };
-            // Bara om det är periodens början, och inte där bitarna har hunnit försvinna.
+            // Only if it is the beginning of the period, and not where the segments have already disappeared.
             let begins = head.date.is_none_or(|d| d < period.start - self.origin + head.duration / 2.0);
             head.discontinuity = number > 0 && begins;
             if first_period.is_none() {
@@ -341,17 +341,17 @@ impl Dash {
                 return Err(Kind::TooLarge("MPD").into());
             }
         }
-        // Mitten är en bättre måltid än den längsta, för den sista kan vara konstig.
+        // The median is a better target duration than the longest, because the last one can be odd.
         let mut lengths: Vec<f64> = media.segments.iter().rev().take(100).map(|s| s.duration).collect();
         lengths.sort_by(f64::total_cmp);
         media.target = lengths.get(lengths.len() / 2).copied().unwrap_or(2.0);
         if self.mpd.dynamic {
-            // Är sändningen slut kommer det inget mer.
+            // If the live stream has ended, nothing more will come.
             let end = self.mpd.periods.last().and_then(|p| p.end);
             media.ended = end.is_some_and(|e| e + media.target < now) && self.mpd.update.is_none();
             media.start = self.mpd.delay.map(|d| -d.clamp(1.5 * media.target, 60.0));
         }
-        // Säger klockan när nästa bit finns behövs ingen annan väntan.
+        // If the clock says when the next segment exists, no other wait is needed.
         let mut loaded = self.loaded;
         if self.edge.is_none() && let Some(last) = media.segments.last() {
             let next = last.date.unwrap_or(0.0) + last.duration + media.target + self.origin - now;
@@ -362,8 +362,8 @@ impl Dash {
     }
 }
 
-/// Bitarna i en period. `span`: från, periodens längd och hur långt en sändning
-/// har kommit, i sekunder från periodens början.
+/// The segments in a period. `span`: from, the length of the period and how far a live stream
+/// has come, in seconds from the beginning of the period.
 fn pieces(client: &mut Client, form: &Form, period: &Period, span: (f64, Option<f64>, Option<f64>), origin: f64) -> Result<Vec<Segment>, Error> {
     let (from, length, ready) = span;
     let start = period.start - origin;
@@ -384,7 +384,7 @@ fn pieces(client: &mut Client, form: &Form, period: &Period, span: (f64, Option<
         Pieces::Indexed { index, init, scale } => {
             let (list, inside) = indexed(client, form, *index)?;
             let init = init.clone().unwrap_or(Part { uri: String::new(), range: Some((0, index.0)) });
-            // Tiden i registret räknas i dess egna steg.
+            // The time in the index is counted in its own steps.
             (Some(init), mpd::Scale { steps: inside, offset: rescale(scale.offset, scale.steps, inside) }, list)
         }
         Pieces::Listed { init, scale, .. } => (init.clone(), *scale, form.pieces.list(form, from, length, ready).map_err(|e| e.at(&form.base))?),
@@ -412,18 +412,18 @@ fn rescale(value: u64, from: u64, to: u64) -> u64 {
     (u128::from(value) * u128::from(to) / u128::from(from)).min(u128::from(u64::MAX)) as u64
 }
 
-/// Registret i filen (`sidx`, ISO 14496-12, 8.16.3), och stegen i sekunden.
+/// The index in the file (`sidx`, ISO 14496-12, 8.16.3), and the steps per second.
 fn indexed(client: &mut Client, form: &Form, index: (u64, u64)) -> Result<(Vec<mpd::Piece>, u64), Error> {
     let mut waiting = vec![index];
     let (mut out, mut steps, mut asked) = (Vec::new(), 0, 0);
-    let bad = || Error::from(Kind::Malformed("registret i filen")).at(&form.base);
+    let bad = || Error::from(Kind::Malformed("the index in the file")).at(&form.base);
     while let Some((from, to)) = waiting.pop() {
         asked += 1;
         if to - from > MOST_INDEX || asked > MOST_NESTED {
-            return Err(Error::from(Kind::TooLarge("registret i filen")).at(&form.base));
+            return Err(Error::from(Kind::TooLarge("the index in the file")).at(&form.base));
         }
         let (head, url) = super::hls::ask(client, &form.base, Some((from, to)))?;
-        let data = client.rest(&head, Vec::new(), MOST_INDEX as usize, "registret i filen").map_err(|e| e.at(&url))?;
+        let data = client.rest(&head, Vec::new(), MOST_INDEX as usize, "the index in the file").map_err(|e| e.at(&url))?;
         let (own, entries) = sidx(&data, from).ok_or_else(bad)?;
         if steps != 0 && own != steps || own == 0 {
             return Err(bad());
@@ -437,22 +437,22 @@ fn indexed(client: &mut Client, form: &Form, index: (u64, u64)) -> Result<(Vec<m
                 out.push(mpd::Piece { at, length, part: Part { uri: String::new(), range: Some(range) } });
             }
         }
-        // Det första hämtas först, för tiderna ska växa.
+        // The first is fetched first, because the times must increase.
         waiting.extend(nested.into_iter().rev());
         if out.len() as u64 > mpd::MOST_PIECES {
-            return Err(Error::from(Kind::TooLarge("registret i filen")).at(&form.base));
+            return Err(Error::from(Kind::TooLarge("the index in the file")).at(&form.base));
         }
     }
     Ok((out, steps))
 }
 
-/// Tid, längd, plats i filen, och om det är ett register till.
+/// Time, length, position in the file, and whether it is another index.
 type Entry = (u64, u64, (u64, u64), bool);
 
-/// `from` är var i filen `data` ligger.
+/// `from` is where in the file `data` is.
 fn sidx(data: &[u8], from: u64) -> Option<(u64, Vec<Entry>)> {
     let mut at = 0;
-    // Något annat kan ligga före.
+    // Something else can come before it.
     let (body, end) = loop {
         let head = data.get(at..at + 8)?;
         let size = u32::from_be_bytes(head[..4].try_into().ok()?) as usize;

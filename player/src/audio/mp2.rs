@@ -1,6 +1,6 @@
-//! MPEG-ljud (ISO 11172-3 och 13818-3): ramarna för alla tre lager, och lager 1
-//! och 2, det vanliga i äldre tv. Lager 3 är MP3 och ligger för sig.
-//! Skriven efter standarden; tabellerna är standardens egna.
+//! MPEG audio (ISO 11172-3 and 13818-3): the frames for all three layers, and layers 1
+//! and 2, the usual ones in older TV. Layer 3 is MP3 and is separate.
+//! Written from the standard; the tables are the standard's own.
 use super::mp3::{Layer3, Padding};
 use super::bits::Bits;
 use std::f32::consts::PI;
@@ -21,11 +21,11 @@ pub(super) struct Header {
     kbps: u32,
     size: usize,
     crc: bool,
-    /// MPEG-2 och 2.5, med halva takten eller lägre.
+    /// MPEG-2 and 2.5, at half the rate or lower.
     pub half_rate: bool,
-    /// Från det här bandet delar kanalerna värden.
+    /// From this band on the channels share values.
     bound: usize,
-    /// Lager 3: mitt och sida, och en kanal med en plats.
+    /// Layer 3: mid and side, and one channel with a position.
     pub middle: bool,
     pub intensity: bool,
 }
@@ -38,7 +38,7 @@ impl Header {
         let shift = match d[1] >> 3 & 3 {
             3 => 0,
             2 => 1,
-            // MPEG 2.5 finns bara för lager 3.
+            // MPEG 2.5 only exists for layer 3.
             0 if d[1] >> 1 & 3 == 1 => 2,
             _ => return None,
         };
@@ -77,12 +77,12 @@ impl Header {
         })
     }
 
-    /// Var innehållet börjar.
+    /// Where the content starts.
     pub fn body(&self) -> usize {
         if self.crc { 6 } else { 4 }
     }
 
-    /// Hör ramarna till samma ström?
+    /// Do the frames belong to the same stream?
     fn follows(&self, other: &Self) -> bool {
         (self.format, self.layer) == (other.format, other.layer)
     }
@@ -96,7 +96,7 @@ impl Header {
     }
 }
 
-// Antal steg ett värde kan ha, för varje val i ramens bitfördelning.
+// Number of steps a value can have, for each choice in the frame's bit allocation.
 const LOW: &[u32] = &[0, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535];
 const MID: &[u32] = &[0, 3, 5, 7, 9, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 65535];
 const HIGH: &[u32] = &[0, 3, 5, 7, 9, 15, 31, 65535];
@@ -136,10 +136,10 @@ fn steps(h: &Header, limit: usize, band: usize) -> &'static [u32] {
     }
 }
 
-/// Tre värden i följd, mellan -1 och 1.
+/// Three values in a row, between -1 and 1.
 fn triplet(bits: &mut Bits, steps: u32) -> [f32; 3] {
     let level = |v: u32| (2.0 * v as f32 - (steps - 1) as f32) / steps as f32;
-    // De minsta packas tre i ett tal.
+    // The smallest are packed three to a number.
     if let Some(size) = match steps {
         3 => Some(5),
         5 => Some(7),
@@ -153,7 +153,7 @@ fn triplet(bits: &mut Bits, steps: u32) -> [f32; 3] {
     [0; 3].map(|_| level(bits.take(size)))
 }
 
-/// Halva fönstret i standardens tabell 3-B.3, gånger 65536.
+/// Half of the window in the standard's table 3-B.3, times 65536.
 const HALF_WINDOW: [i32; 257] = [
     0, -1, -1, -1, -1, -1, -1, -2, -2, -2, -2, -3, -3, -4, -4, -5,
     -5, -6, -7, -7, -8, -9, -10, -11, -13, -14, -16, -17, -19, -21, -24, -26,
@@ -174,12 +174,12 @@ const HALF_WINDOW: [i32; 257] = [
     75038,
 ];
 
-/// Gör om 32 frekvensband till ljud.
+/// Turns 32 frequency bands into audio.
 struct Synthesis {
     window: [f32; 512],
     cosines: Vec<[f32; BANDS]>,
     history: [[f32; 1024]; 2],
-    /// Var den nyaste raden om 64 ligger i `history`.
+    /// Where the newest row of 64 is in `history`.
     head: [usize; 2],
 }
 
@@ -219,17 +219,17 @@ impl Synthesis {
 
 pub struct Decoder {
     buffer: Vec<u8>,
-    /// Ramen före, när vi vet var nästa börjar.
+    /// The frame before, when we know where the next one starts.
     last: Option<Header>,
     synthesis: Synthesis,
     layer3: Layer3,
     pub frames: u64,
-    /// Var i allt som matats in den senaste ramen började.
+    /// Where in everything fed in the latest frame started.
     pub position: u64,
     taken: u64,
-    /// Bytes som inte var en hel ram.
+    /// Bytes that were not a whole frame.
     pub skipped: u64,
-    /// Ramar som blev tystnad: trasiga, eller i MP3 så saknas det före.
+    /// Frames that became silence: broken, or in MP3 what came before is missing.
     pub damaged: u64,
 }
 
@@ -254,12 +254,12 @@ impl Decoder {
         }
     }
 
-    /// Tystnaden i början och slutet, om MP3-kodaren har skrivit det.
+    /// The silence at the start and the end, if the MP3 encoder has written it.
     pub fn padding(&self) -> Option<Padding> {
         self.layer3.padding
     }
 
-    /// Något gick förlorat: börja om vid nästa hela ram.
+    /// Something was lost: start over at the next whole frame.
     pub fn reset(&mut self) {
         self.skipped += self.buffer.len() as u64;
         self.taken += self.buffer.len() as u64;
@@ -273,7 +273,7 @@ impl Decoder {
         self.buffer.extend_from_slice(data);
     }
 
-    /// Nästa ram, med kanalerna varvade. `end` när inget mer kommer.
+    /// The next frame, with the channels interleaved. `end` when nothing more is coming.
     pub fn next_frame(&mut self, end: bool) -> Option<(Format, Vec<f32>)> {
         loop {
             let (header, frame, whole) = self.next_data(end)?;
@@ -296,8 +296,8 @@ impl Decoder {
         }
     }
 
-    /// Nästa ram, och om det som redan har kommit efter den stämmer. Annars är
-    /// ramen avhuggen och resten av den något annat.
+    /// The next frame, and whether what has already come after it is right. Otherwise
+    /// the frame is cut off and the rest of it is something else.
     fn next_data(&mut self, end: bool) -> Option<(Header, Vec<u8>, bool)> {
         let mut at = 0;
         let mut found = None;
@@ -314,7 +314,7 @@ impl Decoder {
                 }
                 break;
             }
-            // Utan takt räcker inte ett huvud: nästa ram ska följa direkt.
+            // Without sync one header is not enough: the next frame must follow directly.
             if !self.last.is_some_and(|last| header.follows(&last)) {
                 match self.buffer.get(next..next + 4) {
                     Some(d) if Header::parse(d).is_some_and(|h| h.follows(&header)) => {}
@@ -465,7 +465,7 @@ impl Decoder {
             }
             if bits.overrun() {
                 self.damaged += 1;
-                break; // Trasig ram: tystnad i stället för skräp.
+                break; // Broken frame: silence instead of garbage.
             }
             for (ch, rows) in values.iter().enumerate().take(channels) {
                 for (part, bands) in rows.iter().enumerate() {

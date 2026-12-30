@@ -1,4 +1,4 @@
-//! Bilden som avkodas, och det som aldrig kom till den.
+//! The picture being decoded, and what never reached it.
 use super::Plane;
 use crate::video::stock;
 
@@ -7,12 +7,12 @@ pub type Frame = stock::Frame<u8>;
 
 pub type Planes = [Plane; 3];
 
-/// Planen medan de fylls, och vilka makroblock som har kommit.
+/// The planes while they are being filled, and which macroblocks have come.
 pub struct Canvas {
     pub planes: Planes,
-    /// Rad för rad. I halvbilder kommer den övres alla rader först.
+    /// Row by row. In fields, all rows of the top one come first.
     pub arrived: Vec<bool>,
-    /// Storleken i makroblock.
+    /// The size in macroblocks.
     mb: (usize, usize),
 }
 
@@ -21,9 +21,9 @@ impl Canvas {
         Self { planes: stock.take(sizes(mb)), arrived: vec![false; mb.0 * mb.1], mb }
     }
 
-    /// Det som aldrig kom visar det som var där förut, eller grått om inget
-    /// fanns. `fields` säger att bilden kommer i två halvbilder, och `only`
-    /// att bara den övre (falskt) eller undre av dem ska fyllas.
+    /// What never came shows what was there before, or gray if there was nothing. `fields` says
+    /// that the picture comes in two fields, and `only` that only the top (false) or bottom one of
+    /// them is to be filled.
     pub fn fill(&mut self, before: Option<&Frame>, fields: bool, only: Option<bool>) {
         let (width, height) = self.mb;
         let rows = if fields { height / 2 } else { height };
@@ -38,20 +38,20 @@ impl Canvas {
                 });
             }
         }
-        // Med udda höjd får halvbilderna aldrig någon sista rad.
+        // With an odd height the fields never get a last row.
         if fields && height % 2 == 1 {
             (0..width).for_each(|x| patch(&mut self.planes, before, x, |size, y| (height - 1) * size + y));
         }
     }
 }
 
-/// Planens storlekar för så många makroblock.
+/// The sizes of the planes for this many macroblocks.
 fn sizes((width, height): (usize, usize)) -> [(usize, usize); 3] {
     [16, 8, 8].map(|size| (width * size, height * size))
 }
 
-/// Fyller ett makroblock. `line` ger raden i ett plan ur makroblockets storlek
-/// där och raden i det.
+/// Fills a macroblock. `line` gives the row in a plane from the macroblock's size there and the
+/// row within it.
 fn patch(planes: &mut Planes, before: Option<&Frame>, x: usize, line: impl Fn(usize, usize) -> usize) {
     for (index, size) in [16, 8, 8].into_iter().enumerate() {
         let plane = &mut planes[index];
@@ -82,7 +82,7 @@ mod prov {
         let before = Frame::new(full(&stock, mb, 7), stock.clone());
         for fields in [false, true] {
             let mut canvas = Canvas { planes: full(&stock, mb, 9), arrived: vec![true; 15], mb };
-            // Rad 1 i bilden, eller i den övre halvbilden. Rad 3 är rad 1 i den undre.
+            // Row 1 in the picture, or in the top field. Row 3 is row 1 in the bottom one.
             (canvas.arrived[4], canvas.arrived[11]) = (false, false);
             canvas.fill(Some(&before), fields, None);
             for (plane, size) in canvas.planes.iter().zip([16, 8, 8]) {

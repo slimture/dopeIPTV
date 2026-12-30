@@ -1,4 +1,4 @@
-//! Fönstret, genom SDL3.
+//! The window, through SDL3.
 use dopeplayer::draw::canvas::Canvas;
 use dopeplayer::video::{Colour, Matrix, Picture};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -14,7 +14,7 @@ struct FRect {
     h: f32,
 }
 
-/// Början av SDL_Surface.
+/// The start of SDL_Surface.
 #[repr(C)]
 struct Surface {
     flags: u32,
@@ -25,7 +25,7 @@ struct Surface {
     pixels: *const u8,
 }
 
-/// SDL_Event är 128 bytes och börjar med sin sort.
+/// SDL_Event is 128 bytes and starts with its kind.
 #[repr(C, align(8))]
 struct Event([u32; 32]);
 
@@ -84,29 +84,29 @@ const RGB24: u32 = 0x1710_1803;
 const STREAMING: i64 = 1;
 const BT601: i64 = 0x2110_18c6;
 const BT709: i64 = 0x2110_0421;
-/// BT.2020 utan HDR: färgerna 9, kurvan 14 och matrisen 9.
+/// BT.2020 without HDR: the colors 9, the curve 14 and the matrix 9.
 const BT2020: i64 = 0x2110_25c9;
-/// Röd, grön, blå och täckning i den ordningen i minnet.
+/// Red, green, blue and coverage in that order in memory.
 const RGBA: u32 = if cfg!(target_endian = "little") { 0x1676_2004 } else { 0x1646_2004 };
 const PREMULTIPLIED: u32 = 0x10;
 
-/// Musen räknas i punkter, inte i bildpunkter.
+/// The mouse is counted in points, not in pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
     Close,
-    /// Fönstret behöver ritas om.
+    /// The window needs to be redrawn.
     Redraw,
-    /// SDL:s nummer för tangenten: bokstaven själv när det är en.
+    /// SDL's number for the key: the letter itself when it is one.
     Key { key: u32, control: bool },
     Text(String),
     Move(f32, f32),
     Leave,
     Press { x: f32, y: f32, double: bool },
-    /// Över noll är uppåt.
+    /// Above zero is up.
     Wheel(f32),
-    /// Filer som valdes i `choose_files`.
+    /// Files that were chosen in `choose_files`.
     Files(Vec<String>),
-    /// En fil eller text som släpptes på fönstret.
+    /// A file or text that was dropped on the window.
     Dropped(String),
 }
 
@@ -114,10 +114,10 @@ pub struct Window {
     window: *mut c_void,
     renderer: *mut c_void,
     texture: *mut c_void,
-    /// Bredd, höjd och form som `texture` gjordes för.
+    /// Width, height and shape that `texture` was made for.
     shape: Option<(usize, usize, f32, Colour)>,
     fullscreen: bool,
-    /// Gränssnittet ovanpå bilden, och dess storlek.
+    /// The user interface on top of the picture, and its size.
     overlay: *mut c_void,
     overlay_size: (usize, usize),
     overlay_shown: bool,
@@ -126,29 +126,29 @@ pub struct Window {
 }
 
 fn error(what: &str) -> String {
-    // SAFETY: SDL ger alltid en avslutad text.
+    // SAFETY: SDL always returns a terminated text.
     let text = unsafe { CStr::from_ptr(SDL_GetError()) }.to_string_lossy();
     format!("{what}: {text}")
 }
 
 impl Window {
-    /// Får bara öppnas i programmets första tråd.
+    /// May only be opened in the first thread of the program.
     pub fn open(title: &str, width: i32, height: i32) -> Result<Self, String> {
         let title = CString::new(title.replace('\0', "")).unwrap();
         let mut this = Self {
             window: null_mut(), renderer: null_mut(), texture: null_mut(), shape: None, fullscreen: false,
             overlay: null_mut(), overlay_size: (0, 0), overlay_shown: false, chosen: mpsc::channel(), pointer: true,
         };
-        // SAFETY: pekarna gäller under anropen, och `Drop` städar.
+        // SAFETY: the pointers are valid during the calls, and `Drop` cleans up.
         unsafe {
             if !SDL_Init(INIT_VIDEO) {
-                return Err(error("Skärmen"));
+                return Err(error("The screen"));
             }
             let flags = RESIZABLE | HIGH_DENSITY;
             if !SDL_CreateWindowAndRenderer(
                 title.as_ptr(), width, height, flags, &mut this.window, &mut this.renderer,
             ) {
-                return Err(error("Fönstret"));
+                return Err(error("The window"));
             }
             SDL_SetWindowMinimumSize(this.window, 640, 360);
             SDL_StartTextInput(this.window);
@@ -169,20 +169,20 @@ impl Window {
         }
         let plain = picture.plain();
         let [y, u, v] = [0, 1, 2].map(|i| plain.bytes(i));
-        // SAFETY: planen rymmer minst bildens rader gånger sitt steg.
+        // SAFETY: the plane holds at least the rows of the picture times its stride.
         let updated = unsafe {
             SDL_UpdateYUVTexture(
                 self.texture, null(), y.0.as_ptr(), y.1 as c_int, u.0.as_ptr(), u.1 as c_int, v.0.as_ptr(), v.1 as c_int,
             )
         };
         if !updated {
-            return Err(error("Bilden"));
+            return Err(error("The picture"));
         }
         self.redraw();
         Ok(())
     }
 
-    /// Glömmer bilden, så att det blir svart.
+    /// Forgets the picture, so that it turns black.
     pub fn blank(&mut self) {
         self.shape = None;
     }
@@ -193,9 +193,9 @@ impl Window {
             Matrix::Bt2020 => BT2020,
             _ => BT709,
         };
-        // Hela skalan i stället för 16 till 235: fältet i bit 24 till 27.
+        // The full range instead of 16 to 235: the field in bits 24 to 27.
         let colours = if colour.full_range { colours & !0x0f00_0000 | 0x0200_0000 } else { colours };
-        // SAFETY: namnen är avslutade och texturen ersätter den gamla.
+        // SAFETY: the names are terminated and the texture replaces the old one.
         unsafe {
             let properties = SDL_CreateProperties();
             for (name, value) in [
@@ -210,7 +210,7 @@ impl Window {
             let texture = SDL_CreateTextureWithProperties(self.renderer, properties);
             SDL_DestroyProperties(properties);
             if texture.is_null() {
-                return Err(error("Bilden"));
+                return Err(error("The picture"));
             }
             if !self.texture.is_null() {
                 SDL_DestroyTexture(self.texture);
@@ -221,7 +221,7 @@ impl Window {
     }
 
     fn draw(&mut self) {
-        // SAFETY: allt är öppet så länge `self` finns.
+        // SAFETY: everything is open as long as `self` exists.
         unsafe {
             SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
             SDL_RenderClear(self.renderer);
@@ -241,14 +241,14 @@ impl Window {
 
     pub fn redraw(&mut self) {
         self.draw();
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { SDL_RenderPresent(self.renderer) };
     }
 
-    /// Bredd och höjd i bildpunkter, och hur många av dem det går på en punkt.
+    /// Width and height in pixels, and how many of them there are to a point.
     pub fn size(&self) -> (usize, usize, f32) {
         let (mut w, mut h) = (0, 0);
-        // SAFETY: fönstret är öppet.
+        // SAFETY: the window is open.
         let scale = unsafe {
             SDL_GetRenderOutputSize(self.renderer, &mut w, &mut h);
             SDL_GetWindowDisplayScale(self.window)
@@ -256,14 +256,14 @@ impl Window {
         (w.max(1) as usize, h.max(1) as usize, if scale > 0.0 { scale } else { 1.0 })
     }
 
-    /// Lägger ytan ovanpå bilden. Syns vid nästa `redraw` eller `show`.
+    /// Puts the surface on top of the picture. Shows at the next `redraw` or `show`.
     pub fn overlay(&mut self, canvas: &Canvas) -> Result<(), String> {
         let size = (canvas.width, canvas.height);
         self.overlay_shown = false;
         if canvas.pixels.iter().all(|&p| p == 0) {
             return Ok(());
         }
-        // SAFETY: ytan rymmer alla rader, och texturen ersätter den gamla.
+        // SAFETY: the surface holds all rows, and the texture replaces the old one.
         unsafe {
             if self.overlay_size != size || self.overlay.is_null() {
                 if !self.overlay.is_null() {
@@ -274,30 +274,30 @@ impl Window {
                 self.overlay_size = size;
                 if self.overlay.is_null() || !SDL_SetTextureBlendMode(self.overlay, PREMULTIPLIED) {
                     self.overlay_shown = false;
-                    return Err(error("Gränssnittet"));
+                    return Err(error("The interface"));
                 }
             }
             let pitch = (size.0 * 4) as c_int;
             self.overlay_shown = SDL_UpdateTexture(self.overlay, null(), canvas.pixels.as_ptr().cast(), pitch);
         }
-        if self.overlay_shown { Ok(()) } else { Err(error("Gränssnittet")) }
+        if self.overlay_shown { Ok(()) } else { Err(error("The interface")) }
     }
 
     pub fn show_pointer(&mut self, shown: bool) {
         if self.pointer != shown {
             self.pointer = shown;
-            // SAFETY: SDL är i gång.
+            // SAFETY: SDL is running.
             unsafe { if shown { SDL_ShowCursor() } else { SDL_HideCursor() } };
         }
     }
 
-    /// Öppnar systemets filväljare. Svaret kommer som `Input::Files`.
+    /// Opens the system's file chooser. The answer comes as `Input::Files`.
     pub fn choose_files(&mut self) {
         extern "C" fn done(user: *mut c_void, files: *const *const c_char, _: c_int) {
-            // SAFETY: `user` är avsändaren nedan, och svaret kommer en gång.
+            // SAFETY: `user` is the sender below, and the answer comes once.
             let sender = unsafe { Box::from_raw(user.cast::<mpsc::Sender<Vec<String>>>()) };
             let mut names = Vec::new();
-            // SAFETY: listan slutar med noll, och är noll om det blev fel.
+            // SAFETY: the list ends with null, and is null if something went wrong.
             unsafe {
                 let mut at = files;
                 while !at.is_null() && !(*at).is_null() {
@@ -308,12 +308,12 @@ impl Window {
             let _ = sender.send(names);
         }
         let sender = Box::into_raw(Box::new(self.chosen.0.clone()));
-        // SAFETY: fönstret är öppet och `done` tar hand om avsändaren.
+        // SAFETY: the window is open and `done` takes care of the sender.
         unsafe { SDL_ShowOpenFileDialog(done, sender.cast(), self.window, null(), 0, null(), true) };
     }
 
     pub fn clipboard(&self) -> String {
-        // SAFETY: texten är vår och släpps här.
+        // SAFETY: the text is ours and is released here.
         unsafe {
             let text = SDL_GetClipboardText();
             if text.is_null() {
@@ -331,17 +331,17 @@ impl Window {
 
     pub fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
-        // SAFETY: fönstret är öppet.
+        // SAFETY: the window is open.
         unsafe { SDL_SetWindowFullscreen(self.window, self.fullscreen) };
     }
 
-    /// Väntar högst så här länge på att något händer.
+    /// Waits at most this long for something to happen.
     pub fn wait(&mut self, time: Duration) -> Option<Input> {
         let mut event = Event([0; 32]);
         if let Ok(files) = self.chosen.1.try_recv() {
             return Some(Input::Files(files));
         }
-        // SAFETY: `event` är lika stor som SDL_Event.
+        // SAFETY: `event` is the same size as SDL_Event.
         if !unsafe { SDL_WaitEventTimeout(&mut event, time.as_micros().div_ceil(1000) as i32) } {
             return None;
         }
@@ -350,26 +350,26 @@ impl Window {
 
     fn translate(&self, event: &Event) -> Option<Input> {
         let e = &event.0;
-        // Vid stor text på skärmen är SDL:s mått mindre än våra punkter.
-        // SAFETY: fönstret är öppet.
+        // With large text on the screen SDL's units are smaller than our points.
+        // SAFETY: the window is open.
         let scale = unsafe { SDL_GetWindowPixelDensity(self.window) / SDL_GetWindowDisplayScale(self.window) };
         let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
         let number = |at: usize| f32::from_bits(e[at]) * scale;
-        // SAFETY: SDL äger texten tills nästa händelse hämtas, och den kan saknas.
+        // SAFETY: SDL owns the text until the next event is fetched, and it may be missing.
         let text = |at: usize| unsafe {
             let text = event.0.as_ptr().add(at).cast::<*const c_char>().read();
             (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy().into_owned())
         };
         match e[0] {
             0x100 => Some(Input::Close),
-            // Exponerat, eller ny storlek i bildpunkter.
+            // Exposed, or a new size in pixels.
             0x204 | 0x207 | 0x214 => Some(Input::Redraw),
             0x20d => Some(Input::Leave),
-            // Ctrl, eller Cmd på Mac.
+            // Ctrl, or Cmd on Mac.
             0x300 => Some(Input::Key { key: e[7], control: e[8] & 0x0cc0 != 0 }),
             0x303 => text(6).map(Input::Text),
             0x400 => Some(Input::Move(number(7), number(8))),
-            // Vänster knapp. Antalet klick ligger i den tredje byten.
+            // Left button. The number of clicks is in the third byte.
             0x401 if e[6].to_ne_bytes()[0] == 1 => {
                 let double = e[6].to_ne_bytes()[2] == 2;
                 Some(Input::Press { x: number(7), y: number(8), double })
@@ -380,19 +380,19 @@ impl Window {
         }
     }
 
-    /// Det som syns, som RGB: bredd, höjd och bildpunkter.
+    /// What is shown, as RGB: width, height and pixels.
     pub fn pixels(&mut self) -> Result<(usize, usize, Vec<u8>), String> {
         self.draw();
-        // SAFETY: ytorna kontrolleras och släpps här.
+        // SAFETY: the surfaces are checked and released here.
         unsafe {
             let raw = SDL_RenderReadPixels(self.renderer, null());
             if raw.is_null() {
-                return Err(error("Läsa skärmen"));
+                return Err(error("Read the screen"));
             }
             let rgb = SDL_ConvertSurface(raw, RGB24);
             SDL_DestroySurface(raw);
             if rgb.is_null() {
-                return Err(error("Läsa skärmen"));
+                return Err(error("Read the screen"));
             }
             let s = &*rgb;
             let (w, h) = (s.w as usize, s.h as usize);
@@ -408,7 +408,7 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: städas en gång, i rätt ordning.
+        // SAFETY: cleaned up once, in the right order.
         unsafe {
             if !self.texture.is_null() {
                 SDL_DestroyTexture(self.texture);

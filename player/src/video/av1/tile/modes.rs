@@ -1,10 +1,10 @@
-//! Blockets lägen: mode_info (5.11.6) och allt under den utom paletten.
-//! Kontexterna för varje symbol står i 8.3.2.
+//! The modes of the block: mode_info (5.11.6) and everything below it except the palette.
+//! The contexts for each symbol are in 8.3.2.
 use super::super::consts::*;
 use super::super::mvpred;
 use super::super::obu::Error;
 use super::super::tables::*;
-// Tabellen, inte talet med samma namn bland konstanterna.
+// The table, not the number with the same name among the constants.
 use super::super::tables::MAX_TX_DEPTH;
 use super::super::types::*;
 use super::{Block, SB4_MAX, TileParser, block_height, block_width, bsz, txs};
@@ -119,8 +119,8 @@ impl TileParser<'_> {
         }
     }
 
-    /// Det intra_frame_mode_info och intra_block_mode_info har gemensamt
-    /// efter YMode (5.11.7 och 5.11.22).
+    /// What intra_frame_mode_info and intra_block_mode_info have in common
+    /// after YMode (5.11.7 and 5.11.22).
     fn intra_modes_after_y(&mut self, b: &mut Block) {
         self.intra_angle_info(b, 0);
         if b.has_chroma {
@@ -163,7 +163,7 @@ impl TileParser<'_> {
         }
     }
 
-    /// intra_angle_info_y och intra_angle_info_uv, 5.11.42 och 5.11.43.
+    /// intra_angle_info_y and intra_angle_info_uv, 5.11.42 and 5.11.43.
     fn intra_angle_info(&mut self, b: &mut Block, plane: usize) {
         let mode = if plane == 0 { b.y_mode } else { b.uv_mode };
         b.angle_delta[plane] = 0;
@@ -228,9 +228,9 @@ impl TileParser<'_> {
         let coded = self.sym.symbol(&mut self.cdfs.segment_id[ctx]) as i32;
         let last = i32::from(self.hdr.last_active_seg_id.min(MAX_SEGMENTS as u8 - 1));
         let id = neg_deinterleave(coded, pred, last + 1);
-        // Krav på strömmen (6.10.9): 0..=LastActiveSegId.
+        // Requirement on the stream (6.10.9): 0..=LastActiveSegId.
         if !(0..=last).contains(&id) {
-            return Err(Error::Invalid("segment_id utanför de segment som finns"));
+            return Err(Error::Invalid("segment_id outside the segments that exist"));
         }
         b.segment_id = id as u8;
         Ok(())
@@ -272,7 +272,7 @@ impl TileParser<'_> {
         }
     }
 
-    /// AboveSegPredContext och LeftSegPredContext för blockets rutor.
+    /// AboveSegPredContext and LeftSegPredContext for the cells of the block.
     fn set_seg_pred_context(&mut self, b: &Block, value: u8) {
         let len = self.above_seg_pred.len();
         let from = (b.mi_col - self.mi_col_start).min(len);
@@ -282,7 +282,7 @@ impl TileParser<'_> {
         }
     }
 
-    /// 5.11.21: det minsta värdet i den del av blocket som ligger i bilden.
+    /// 5.11.21: the smallest value in the part of the block that lies in the picture.
     fn get_segment_id(&self, b: &Block) -> u8 {
         let Some(prev) = &self.prev_segment_ids else { return 0 };
         let x_mis = (self.mi_cols - b.mi_col).min(b.bw4);
@@ -441,7 +441,7 @@ impl TileParser<'_> {
         } else {
             let above = self.get_above_tx_width(b, row, col) < w;
             let left = self.get_left_tx_height(b, row, col) < h;
-            // find_tx_size( size, size ) för size 8, 16, 32 och 64.
+            // find_tx_size( size, size ) for size 8, 16, 32 and 64.
             let size = block_width(b.mi_size).max(block_height(b.mi_size)).min(64);
             let max_tx_sz = (size.trailing_zeros() as usize).clamp(3, 6) - 2;
             let tx_sz_sqr_up = usize::from(TX_SIZE_SQR_UP[txs(tx_sz)]);
@@ -459,7 +459,7 @@ impl TileParser<'_> {
                 }
             }
         } else {
-            // Varje del blir ett eget block i nätet: bara InterTxSizes skiljer.
+            // Each part becomes a block of its own in the grid: only InterTxSizes differs.
             self.mi.put(row, col, h4, w4, Mi { inter_tx_size: tx_sz, ..*cell });
             b.tx_size = tx_sz;
         }
@@ -530,9 +530,9 @@ impl TileParser<'_> {
         let hdr = self.hdr;
         b.palette_size = [0; 2];
         self.read_ref_frames(b);
-        // Allt efter det här slår i tabeller med referensbilden.
+        // Everything after this indexes tables with the reference picture.
         if !(LAST_FRAME..=ALTREF_FRAME).contains(&b.ref_frame[0]) || !(NONE..=ALTREF_FRAME).contains(&b.ref_frame[1]) {
-            return Err(Error::Invalid("omöjlig referensbild för ett block"));
+            return Err(Error::Invalid("impossible reference picture for a block"));
         }
         let is_compound = b.ref_frame[1] > INTRA_FRAME;
         let block = self.mv_block(b);
@@ -589,7 +589,7 @@ impl TileParser<'_> {
                 b.interp_filter[dir] = if self.needs_interp_filter(b) {
                     // 8.3.2: interp_filter
                     let mut ctx = ((dir & 1) * 2 + usize::from(b.ref_frame[1] > INTRA_FRAME)) * 4;
-                    // En ruta som inte finns har aldrig blockets referensbild.
+                    // A cell that does not exist never has the reference picture of the block.
                     let kind = |m: &Mi| {
                         if m.ref_frame[0] == b.ref_frame[0] || m.ref_frame[1] == b.ref_frame[0] {
                             usize::from(m.interp_filter()[dir]).min(3)
@@ -651,7 +651,7 @@ impl TileParser<'_> {
             b.ref_frame = [LAST_FRAME, NONE];
             return;
         }
-        // count_refs, 8.3.2, för varje referensbild.
+        // count_refs, 8.3.2, for each reference picture.
         let mut count = [0u8; 8];
         for r in [b.above_ref[0], b.above_ref[1], b.left_ref[0], b.left_ref[1]] {
             if (LAST_FRAME..=ALTREF_FRAME).contains(&r) {
@@ -661,7 +661,7 @@ impl TileParser<'_> {
         let n = |r: i8| count[r as usize];
         let fwd = n(LAST_FRAME) + n(LAST2_FRAME) + n(LAST3_FRAME) + n(GOLDEN_FRAME);
         let bwd = n(BWDREF_FRAME) + n(ALTREF2_FRAME) + n(ALTREF_FRAME);
-        // Kontexterna i 8.3.2 med namn efter den symbol som först har dem.
+        // The contexts in 8.3.2 named after the symbol that has them first.
         let ctx_p1 = ref_count_ctx(fwd, bwd);
         let ctx_comp_ref = ref_count_ctx(n(LAST_FRAME) + n(LAST2_FRAME), n(LAST3_FRAME) + n(GOLDEN_FRAME));
         let ctx_comp_ref_p1 = ref_count_ctx(n(LAST_FRAME), n(LAST2_FRAME));
@@ -778,12 +778,12 @@ impl TileParser<'_> {
         }
     }
 
-    /// assign_mv (5.11.26) för intrabc, där RefMvIdx inte finns.
+    /// assign_mv (5.11.26) for intrabc, where RefMvIdx does not exist.
     fn assign_mv(&mut self, b: &mut Block, is_compound: bool) -> Result<(), Error> {
         self.assign_mv_at(b, is_compound, 0)
     }
 
-    /// 5.11.26, och kravet i 6.10.25 på att vektorerna är giltiga.
+    /// 5.11.26, and the requirement in 6.10.25 that the vectors are valid.
     fn assign_mv_at(&mut self, b: &mut Block, is_compound: bool, ref_mv_idx: usize) -> Result<(), Error> {
         let mut mv = [[0i32; 2]; 2];
         for i in 0..1 + usize::from(is_compound) {
@@ -826,9 +826,9 @@ impl TileParser<'_> {
         }
         if !self.is_mv_valid(b, is_compound, &mv) {
             return Err(Error::Invalid(if b.use_intrabc {
-                "intrabc pekar utanför det som får läsas"
+                "intrabc points outside what may be read"
             } else {
-                "rörelsevektor utanför det tillåtna området"
+                "a motion vector outside the allowed area"
             }));
         }
         b.mv = [[mv[0][0] as i16, mv[0][1] as i16], [mv[1][0] as i16, mv[1][1] as i16]];
@@ -986,7 +986,7 @@ impl TileParser<'_> {
             return;
         }
         let n = WEDGE_BITS[bsz(b.mi_size)];
-        // Grannarnas bidrag till kontexterna för comp_group_idx och compound_idx (8.3.2).
+        // The contributions of the neighbors to the contexts for comp_group_idx and compound_idx (8.3.2).
         let neighbor = |m: &Mi, flag: u8, alt: usize| {
             if m.ref_frame[1] > INTRA_FRAME {
                 usize::from(m.flags & flag != 0)

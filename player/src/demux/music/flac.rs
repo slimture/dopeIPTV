@@ -1,4 +1,4 @@
-//! FLAC-filer (RFC 9639): huvuden, sedan ramar utan längd efter varandra.
+//! FLAC files (RFC 9639): headers, then frames without a length one after another.
 use super::{Reel, Search, samples, ticks};
 use crate::audio::flac::{self, Header, StreamInfo};
 use crate::demux::bare::tag;
@@ -6,40 +6,40 @@ use crate::demux::{AudioInfo, Codec, Demuxer, Packet, Tags, Track};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Så mycket behövs för att läsa ett ramhuvud.
+/// This much is needed to read a frame header.
 const HEAD: usize = 16;
-/// Så nära målet börjar vi hellre läsa än letar vidare, i sekunder.
+/// This close to the target we would rather start reading than search on, in seconds.
 const NEAR: u64 = 2;
 
 pub fn looks_like(data: &[u8]) -> bool {
     let start = tag(data).unwrap_or(0);
-    // Med ett stort omslag före syns det inte än, och då är MP3 troligare.
+    // With a large cover before it, it does not show yet, and then MP3 is more likely.
     data.get(start..).is_some_and(|d| d.starts_with(b"fLaC"))
 }
 
-/// Det som avkodaren behöver veta, med eller utan "fLaC" först.
+/// What the decoder needs to know, with or without "fLaC" first.
 pub(super) fn describe(info: StreamInfo) -> AudioInfo {
     AudioInfo { rate: info.rate, channels: info.channels as u32, bits: info.bits }
 }
 
 pub struct FlacDemuxer {
     reel: Reel,
-    /// Där ramarna börjar, när huvudena är lästa.
+    /// Where the frames start, when the headers have been read.
     first: Option<u64>,
     info: Option<StreamInfo>,
-    /// Huvudena som avkodaren vill ha, och platserna som filen räknar upp:
-    /// första provet, och bytes från första ramen.
+    /// The headers the decoder wants, and the positions that the file lists: the first sample, and bytes
+    /// from the first frame.
     private: Vec<u8>,
     places: Vec<(u64, u64)>,
     tracks: Vec<Track>,
     tags: Tags,
     shared: Option<Arc<Tags>>,
     out: VecDeque<Packet>,
-    /// Så långt i ramen har vi letat efter nästa.
+    /// We have searched this far into the frame for the next one.
     looked: usize,
     lost: bool,
     search: Option<Search>,
-    /// Ramar som slutar före det här provet behövs inte.
+    /// Frames that end before this sample are not needed.
     from: u64,
     error: Option<String>,
 }
@@ -73,7 +73,7 @@ impl FlacDemuxer {
         while self.frame(end) {}
     }
 
-    /// Ett huvud till. Falskt när det behövs mer.
+    /// One more header. False when more is needed.
     fn head(&mut self) -> bool {
         let data = self.reel.data();
         if self.private.len() == 4 && data.starts_with(b"ID3") {
@@ -102,7 +102,7 @@ impl FlacDemuxer {
         }
         self.reel.pass((magic + 4 + size) as u64);
         let Some(info) = self.info else {
-            self.error = Some("FLAC-filen saknar sitt första huvud".into());
+            self.error = Some("the FLAC file lacks its first header".into());
             return false;
         };
         if kind & 0x80 != 0 {
@@ -114,7 +114,7 @@ impl FlacDemuxer {
         true
     }
 
-    /// En ram här, av samma sort som resten av filen?
+    /// A frame here, of the same kind as the rest of the file?
     fn here(&self, data: &[u8]) -> Option<Header> {
         let info = self.info?;
         if data.first() != Some(&0xff) {
@@ -123,7 +123,7 @@ impl FlacDemuxer {
         flac::header(self.info, data).filter(|h| h.format.rate == info.rate && h.format.channels == info.channels && h.bits == info.bits)
     }
 
-    /// Nästa ram, eller ett steg närmare den. Falskt när det behövs mer.
+    /// The next frame, or one step closer to it. False when more is needed.
     fn frame(&mut self, end: bool) -> bool {
         let data = self.reel.data();
         if data.is_empty() || data.len() < HEAD && !end {
@@ -131,7 +131,7 @@ impl FlacDemuxer {
         }
         let Some(header) = self.here(data) else {
             let next = data[1..].iter().position(|b| *b == 0xff).map_or(data.len(), |n| n + 1);
-            // "TAG" och tomrum efter sista ramen är inget fel.
+            // "TAG" and empty space after the last frame is not an error.
             self.lost = true;
             self.reel.pass(next as u64);
             return true;
@@ -143,8 +143,8 @@ impl FlacDemuxer {
             }
             self.search = None;
         }
-        // Nästa ram ska börja där den här slutar. Numret visar att det inte är
-        // något som bara liknar en, och annars gör summan det.
+        // The next frame must start where this one ends. The number shows that it is not something that only
+        // resembles one, and otherwise the checksum does.
         let last = data.len().saturating_sub(if end { 0 } else { HEAD });
         let follows = |at: usize| {
             self.here(&data[at..]).is_some_and(|next| next.start == header.start + header.block as u64 || flac::crc16(&data[..at]) == 0)

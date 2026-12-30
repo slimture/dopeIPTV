@@ -1,4 +1,4 @@
-//! Rätt färger på rätt plats, i ett fönster utan skärm.
+//! The right colors in the right place, in a window without a screen.
 #![cfg(feature = "prov")]
 #[allow(dead_code)]
 #[path = "../src/prov/ui/mod.rs"]
@@ -33,14 +33,14 @@ fn picture(width: usize, height: usize, aspect: (u32, u32), yuv: [u8; 3]) -> Arc
 
 #[test]
 fn farger_och_form() {
-    // SAFETY: testet är ensamt i sin process.
+    // SAFETY: the test is alone in its process.
     unsafe {
         std::env::set_var("SDL_VIDEO_DRIVER", "dummy");
         std::env::set_var("SDL_RENDER_DRIVER", "software");
     }
     let mut window = Window::open("prov", 640, 360).unwrap();
     let near = |a: &[u8], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4);
-    // Rent rött enligt BT.601 och BT.709, och svarta kanter runt 4:3.
+    // Pure red according to BT.601 and BT.709, and black borders around 4:3.
     for (picture, edge) in [
         (picture(720, 576, (4, 3), [81, 90, 240]), [0, 0, 0]),
         (picture(1280, 720, (16, 9), [63, 102, 240]), [255, 0, 0]),

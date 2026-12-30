@@ -1,6 +1,6 @@
-//! H.264 fram till avkodningen: allt en grafikkrets behöver få veta om
-//! varje bild, och i vilken ordning bilderna sedan ska visas. Skrivet
-//! efter ITU-T H.264 (08/2021).
+//! H.264 up to decoding: everything a GPU needs to know about
+//! each picture, and in what order the pictures are then to be shown. Written
+//! from ITU-T H.264 (08/2021).
 pub mod bits;
 mod decode;
 mod dpb;

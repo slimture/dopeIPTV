@@ -1,6 +1,6 @@
-//! Sparar en ström till en fil, utan att koda om den. Den kommer från en
-//! egen förbindelse, eller från den som redan spelas. En tråd skriver, så att en
-//! långsam disk inte stör det som spelas.
+//! Saves a stream to a file, without re-encoding it. It comes from a
+//! connection of its own, or from the one already playing. A thread writes, so that a
+//! slow disk does not disturb what is playing.
 mod container;
 mod disk;
 mod fail;
@@ -43,30 +43,30 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Så mycket får vänta på disken: den som läser själv väntar då.
+/// This much may wait for the disk: whoever does its own reading waits then.
 const PATIENT: usize = 32 << 20;
-/// Det som spelas får aldrig vänta. Då hoppas en bit över i filen i stället.
+/// What is playing must never wait. Then a piece is skipped in the file instead.
 const HURRIED: usize = 128 << 20;
-/// Så många paket tas i taget när bilden görs om.
+/// This many packets are taken at a time when the picture is transcoded.
 const FEW: usize = 16;
-/// Så många händelser sparas.
+/// This many events are kept.
 const NOTES: usize = 100;
 
-/// En bild, ett ljud eller en text på väg till filen. Tiderna är i 90 kHz.
+/// A picture, a sound or a text on its way to the file. The times are in 90 kHz.
 #[derive(Debug, Clone, Default)]
 struct Unit {
     pts: Option<i64>,
-    /// När den ska avkodas, och platsen bland de andra.
+    /// When it is to be decoded, and its place among the others.
     order: i64,
     key: bool,
     data: Vec<u8>,
-    /// Något fattas före den.
+    /// Something is missing before it.
     fresh: bool,
-    /// Hur länge en text syns, och var, när strömmen säger det.
+    /// How long a text is shown, and where, when the stream states it.
     duration: Option<i64>,
     settings: Vec<u8>,
-    /// För bilder som ska göras om och text som ska brännas in: spåret, när den kom,
-    /// och om något inuti den fattas.
+    /// For pictures to be transcoded and text to be burned in: the track, when it came,
+    /// and whether something inside it is missing.
     track: Option<Arc<Track>>,
     arrived: Option<Instant>,
     torn: bool,
@@ -74,12 +74,12 @@ struct Unit {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
-    /// Kopplar upp, eller väntar på en nyckelbild.
+    /// Connecting, or waiting for a key frame.
     #[default]
     Waiting,
     Recording,
     Done,
-    /// Varför står i `error`. Det som hann skrivas är kvar.
+    /// Why is in `error`. What was written in time remains.
     Failed,
 }
 
@@ -87,31 +87,31 @@ pub enum Phase {
 pub struct Status {
     pub phase: Phase,
     pub bytes: u64,
-    /// Så lång är inspelningen.
+    /// The recording is this long.
     pub seconds: f64,
-    /// Gånger förbindelsen bröts och en ny öppnades.
+    /// Times the connection broke and a new one was opened.
     pub reconnects: u64,
-    /// Gånger tiden fogades ihop, för att något saknades eller tiderna hoppade.
+    /// Times the time was joined, because something was missing or the times jumped.
     pub joined: u64,
-    /// Bilder som inte är med, för att det de bygger på saknades.
+    /// Pictures that are not included, because what they build on was missing.
     pub skipped: u64,
-    /// Paket som inte är med, för att disken inte hann, och bilder som datorn inte hann
-    /// göra om.
+    /// Packets that are not included, because the disk could not keep up, and pictures that the computer
+    /// did not have time to transcode.
     pub dropped: u64,
-    /// Spår som inte går att spara.
+    /// Tracks that cannot be saved.
     pub omitted: Vec<String>,
-    /// Spår som någon bad om men som inte finns.
+    /// Tracks that someone asked for but that do not exist.
     pub lacks: Vec<String>,
-    /// Så många sekunder in i källan började det, när det går att veta.
+    /// It started this many seconds into the source, when that can be known.
     pub started: Option<f64>,
-    /// Bitar i en lista som inte fanns på servern och hoppades över.
+    /// Segments in a playlist that did not exist on the server and were skipped.
     pub missing: u64,
-    /// Varför det tog slut, eller varför det står still just nu.
+    /// Why it ended, or why it stands still right now.
     pub error: Option<String>,
-    /// Det senaste som är värt att berätta, med samma sorts nummer som i loggen och
-    /// sekunderna sedan den började.
+    /// The latest worth telling, with the same kind of number as in the log and
+    /// the seconds since it started.
     pub notes: VecDeque<(u64, f64, String)>,
-    /// Orsaken till `error`.
+    /// The cause of `error`.
     pub cause: Option<Cause>,
 }
 
@@ -120,15 +120,15 @@ impl Status {
         (self.error, self.cause) = (Some(fail.text), Some(fail.cause));
     }
 
-    /// Det som är värt att säga: felet, eller vad som inte kom med fast det gick.
+    /// What is worth saying: the error, or what was left out although it worked.
     pub fn told(&self) -> Option<Fail> {
         if let Some(error) = &self.error {
             return Some(Fail::new(self.cause.unwrap_or(Cause::Other), error.clone()));
         }
         let missing = match self.missing {
             0 => None,
-            1 => Some("en del saknades på servern och är inte med".into()),
-            n => Some(format!("{n} delar saknades på servern och är inte med")),
+            1 => Some("one segment was missing on the server and is not included".into()),
+            n => Some(format!("{n} segments were missing on the server and are not included")),
         };
         let cause = if self.omitted.is_empty() { Cause::Missing } else { Cause::Container };
         let all: Vec<String> = self.omitted.iter().chain(&self.lacks).cloned().chain(missing).collect();
@@ -139,15 +139,15 @@ impl Status {
 #[derive(Debug)]
 enum Item {
     Tracks(Vec<Track>),
-    /// Och när det kom.
+    /// And when it came.
     Packet(Packet, Instant),
-    /// Förbindelsen bröts och är tillbaka.
+    /// The connection broke and is back.
     Lost,
     Hole,
     New,
-    /// Så lång blir den ungefär, i sekunder.
+    /// It becomes roughly this long, in seconds.
     Expect(f64),
-    /// Nästa pakets tid är den här i källan, i 90 kHz, eller den som står i paketet.
+    /// The time of the next packet is this one in the source, in 90 kHz, or the one stated in the packet.
     Landed(Option<i64>),
 }
 
@@ -155,15 +155,15 @@ enum Item {
 struct Queue {
     items: VecDeque<Item>,
     bytes: usize,
-    /// Det kommer inget mer.
+    /// Nothing more comes.
     closed: bool,
-    /// Ingen skriver längre.
+    /// Nobody writes any longer.
     dead: bool,
-    /// Något fick inte plats. Sägs innan nästa kommer.
+    /// Something did not fit. Said before the next comes.
     hole: bool,
-    /// Det som läses kommer i sin egen takt.
+    /// What is read comes at its own pace.
     live: bool,
-    /// Den som gör om bilden har något klart.
+    /// The one transcoding the picture has something finished.
     ready: bool,
     status: Status,
 }
@@ -172,7 +172,7 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     changed: Condvar,
-    /// Någon vill sluta nu. Bilder som ska göras om hinner då inte med.
+    /// Someone wants to stop now. Pictures to be transcoded then do not make it.
     stopped: Arc<AtomicBool>,
 }
 
@@ -187,16 +187,16 @@ impl Shared {
     }
 }
 
-/// Det som läsaren matar. Slutar inspelningen när den släpps.
+/// What the reader feeds. The recording ends when it is dropped.
 pub(crate) struct Tap {
     shared: Arc<Shared>,
-    /// Vänta när kön är full, i stället för att hoppa över.
+    /// Wait when the queue is full, instead of skipping.
     patient: bool,
-    /// Det kommer från nätet.
+    /// It comes from the network.
     net: bool,
     format: Format,
     options: Options,
-    /// Har något paket kommit?
+    /// Has any packet come?
     given: AtomicBool,
     lands: AtomicBool,
 }
@@ -208,7 +208,7 @@ impl Item {
 }
 
 impl Tap {
-    /// Falskt när inspelningen är slut.
+    /// False when the recording is over.
     fn push(&self, item: Item) -> bool {
         let size = item.size();
         let mut queue = self.shared.lock();
@@ -242,7 +242,7 @@ impl Tap {
         self.push(Item::Packet(packet, Instant::now()))
     }
 
-    /// Förbindelsen bröts och är tillbaka. Något kan saknas, eller komma igen.
+    /// The connection broke and is back. Something may be missing, or come again.
     pub fn lost(&self) -> bool {
         self.shared.lock().status.reconnects += 1;
         self.push(Item::Lost)
@@ -252,38 +252,38 @@ impl Tap {
         self.push(Item::Hole)
     }
 
-    /// Så lång blir den ungefär. Sägs före det första paketet.
+    /// It becomes roughly this long. Said before the first packet.
     pub fn expect(&self, seconds: f64) -> bool {
         self.push(Item::Expect(seconds))
     }
 
-    /// Är det en sändning, utan slut?
+    /// Is it a broadcast, without an end?
     pub fn endless(&self, endless: bool) {
         self.shared.lock().live = endless && self.net || !self.patient;
     }
 
-    /// Så många bitar har inte funnits på servern.
+    /// This many segments have not existed on the server.
     pub fn missing(&self, count: u64) {
         self.shared.lock().status.missing = count;
     }
 
-    /// Nästa pakets tid i källan, i 90 kHz. Inget: den som står i paketet.
+    /// The time of the next packet in the source, in 90 kHz. Nothing: the one stated in the packet.
     pub fn landed(&self, time: Option<i64>) -> bool {
         self.lands.store(true, Ordering::Relaxed);
         self.push(Item::Landed(time))
     }
 
-    /// Vet inspelningen var i källan den är?
+    /// Does the recording know where in the source it is?
     pub fn is_placed(&self) -> bool {
         self.lands.load(Ordering::Relaxed)
     }
 
-    /// Något annat börjar.
+    /// Something else starts.
     pub fn new_part(&self) -> bool {
         self.push(Item::New)
     }
 
-    /// Finns det något här som går att spara?
+    /// Is there anything here that can be saved?
     pub fn is_worth(&self, tracks: &[Track]) -> bool {
         mux::worth(tracks, self.format, &self.options)
     }
@@ -297,7 +297,7 @@ impl Tap {
         queue.closed || queue.dead
     }
 
-    /// Det blir inget mer, och varför. Det som är läst skrivs klart.
+    /// There will be nothing more, and why. What has been read is written out.
     pub fn fail(&self, error: Fail) {
         let mut queue = self.shared.lock();
         if queue.status.error.is_none() {
@@ -315,10 +315,10 @@ impl Drop for Tap {
     }
 }
 
-/// Får veta hur det gick, precis innan `is_over` säger att det är slut.
+/// Is told how it went, right before `is_over` says that it is over.
 pub(crate) type Done = Box<dyn FnOnce(&Status) + Send>;
 
-/// En inspelning som pågår, eller som är klar.
+/// A recording in progress, or one that is finished.
 pub struct Recording {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
@@ -327,7 +327,7 @@ pub struct Recording {
 }
 
 impl Recording {
-    /// Öppnar filen och börjar vänta på något att skriva.
+    /// Opens the file and starts waiting for something to write.
     pub(crate) fn new(goal: Goal, options: Options, patient: bool, remember: bool, done: Option<Done>) -> Result<(Self, Tap), Fail> {
         let format = goal.format(&options);
         let mut mux = Mux::new(format, options.clone(), goal.name(), remember);
@@ -375,14 +375,14 @@ impl Recording {
         matches!(self.shared.lock().status.phase, Phase::Done | Phase::Failed)
     }
 
-    /// Slutar läsa genast. Det som är läst skrivs klart, och `is_over` säger när.
+    /// Stops reading at once. What has been read is written out, and `is_over` says when.
     pub fn stop(&self) {
         self.shared.stopped.store(true, Ordering::Relaxed);
         self.shared.close();
         self.cancels.iter().for_each(Cancel::cancel);
     }
 
-    /// Slutar och väntar tills filen är klar och förbindelsen är stängd.
+    /// Stops and waits until the file is finished and the connection is closed.
     pub fn finish(mut self) -> Status {
         self.join();
         self.status()
@@ -402,7 +402,7 @@ impl Drop for Recording {
     }
 }
 
-/// Säger till den som väntar att ingen skriver mer, även om tråden gick sönder.
+/// Tells whoever is waiting that nobody writes any more, even if the thread broke.
 struct Dead<'a>(&'a Shared);
 
 impl Drop for Dead<'_> {
@@ -412,7 +412,7 @@ impl Drop for Dead<'_> {
         (queue.items, queue.bytes) = (VecDeque::new(), 0);
         if !matches!(queue.status.phase, Phase::Done | Phase::Failed) {
             queue.status.phase = Phase::Failed;
-            queue.status.failed("internt fel".into());
+            queue.status.failed("internal error".into());
         }
         drop(queue);
         self.0.changed.notify_all();
@@ -427,7 +427,7 @@ fn write(shared: &Shared, mut place: Place, mut mux: Mux) -> Result<(), Fail> {
         if queue.items.is_empty() && !queue.closed && !queue.ready {
             queue = shared.changed.wait_timeout(queue, IDLE).unwrap_or_else(|e| e.into_inner()).0;
         }
-        // Att göra om bilden tar tid. Lite i taget når det som är klart fram i tid.
+        // Transcoding the picture takes time. With a little at a time, what is finished arrives in time.
         let slow = mux.remake.is_wanted() && !shared.stopped.load(Ordering::Relaxed);
         let count = if slow { queue.items.len().min(FEW) } else { queue.items.len() };
         let items: Vec<Item> = queue.items.drain(..count).collect();
@@ -461,9 +461,9 @@ fn write(shared: &Shared, mut place: Place, mut mux: Mux) -> Result<(), Fail> {
             }
         }
         mux.drain(false);
-        let result = result.and_then(|()| if mux.remake.failed() { Err("internt fel när bilden gjordes om".into()) } else { Ok(()) });
+        let result = result.and_then(|()| if mux.remake.failed() { Err("internal error when the picture was converted".into()) } else { Ok(()) });
         let last = if end && result.is_ok() { mux.finish() } else { Vec::new() };
-        // Läget ska stämma också när det går fel.
+        // The state is to be right also when something goes wrong.
         let result = result.and_then(|()| place.write(&mut mux.out, mux.file.leaves())).and_then(|()| if end { place.finish(last) } else { Ok(()) });
         let mut queue = shared.lock();
         let status = &mut queue.status;
@@ -493,7 +493,7 @@ fn write(shared: &Shared, mut place: Place, mut mux: Mux) -> Result<(), Fail> {
         }
         result?;
         if end {
-            // Den som slutar innan något har kommit har inte gjort fel.
+            // Whoever stops before anything has come has done nothing wrong.
             let status = &mut queue.status;
             return match status.error.take() {
                 Some(error) => Err(Fail::new(status.cause.take().unwrap_or(Cause::Other), error)),

@@ -1,5 +1,5 @@
-//! WebM-projektets provströmmar. De ligger inte i repot: peka ut mappen
-//! med VPX_VEKTORER för att köra dem.
+//! The WebM project's test streams. They are not in the repo: point out the folder with VPX_VEKTORER to
+//! run them.
 use crate::tools::{compare, decode_any, packets, run};
 use dopeplayer::video::vp9;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,5 +1,5 @@
-//! Låsningen i SRT (draft-sharabayko-srt-01, 3.2.2 och kapitel 6): innehållet med
-//! AES som räknare, och nyckeln till det låst med lösenordet.
+//! The encryption in SRT (draft-sharabayko-srt-01, 3.2.2 and chapter 6): the content with AES in
+//! counter mode, and its key encrypted with the password.
 use super::super::aes::{Ctr, unwrap, wrap};
 use super::super::error::{Error, Kind};
 use super::super::sum::pbkdf2;
@@ -8,12 +8,12 @@ use super::packet::{word, words};
 const ROUNDS: usize = 2048;
 const HEAD: usize = 16;
 const SALT: usize = 16;
-/// Version 1, sorten nyckel, och ett märke.
+/// Version 1, the kind key, and a signature.
 const SIGN: u32 = 0x1220_2900;
-/// AES som räknare, ingen underskrift, och MPEG-TS i SRT.
+/// AES in counter mode, no authentication, and MPEG-TS in SRT.
 const HOW: u32 = 0x0200_0200;
 
-/// Så många bytes som inte går att gissa, från systemet.
+/// This many bytes that cannot be guessed, from the system.
 #[cfg(unix)]
 pub fn random(out: &mut [u8]) -> Result<(), Error> {
     use std::io::Read;
@@ -27,21 +27,21 @@ pub fn random(out: &mut [u8]) -> Result<(), Error> {
     unsafe extern "system" {
         fn ProcessPrng(data: *mut u8, length: usize) -> i32;
     }
-    // SAFETY: skriver `length` bytes, som `out` rymmer.
+    // SAFETY: writes `length` bytes, which `out` has room for.
     let ok = unsafe { ProcessPrng(out.as_mut_ptr(), out.len()) };
     if ok == 0 { Err(Kind::Io(std::io::ErrorKind::Other).into()) } else { Ok(()) }
 }
 
-/// Nycklarna till innehållet. De byts under sändningen: en ny kommer i förväg på
-/// den plats som inte används.
+/// The keys to the content. They are changed during the live stream: a new one comes in advance in
+/// the place that is not in use.
 pub struct Lock {
     password: String,
-    /// Jämn och udda, med saltet de kom med.
+    /// Even and odd, with the salt they came with.
     keys: [Option<(Vec<u8>, [u8; SALT])>; 2],
 }
 
 impl Lock {
-    /// En ny nyckel, och meddelandet som ger den till servern.
+    /// A new key, and the message that gives it to the server.
     pub fn new(password: &str, length: usize) -> Result<(Self, Vec<u8>), Error> {
         let (mut salt, mut key) = ([0; SALT], vec![0; length]);
         random(&mut salt)?;
@@ -56,7 +56,7 @@ impl Lock {
         pbkdf2(password.as_bytes(), &salt[salt.len() - 8..], ROUNDS, length)
     }
 
-    /// Nya nycklar från servern. Falskt när de inte går att öppna.
+    /// New keys from the server. False when they cannot be opened.
     pub fn learn(&mut self, d: &[u8]) -> bool {
         let Some((first, sizes)) = word(d, 0).zip(word(d, 3)) else { return false };
         let (salt, length) = ((sizes >> 8 & 0xff) as usize * 4, (sizes & 0xff) as usize * 4);
@@ -74,7 +74,7 @@ impl Lock {
         true
     }
 
-    /// Falskt när nyckeln inte finns.
+    /// False when the key does not exist.
     pub fn open(&self, which: u8, number: u32, data: &mut [u8]) -> bool {
         let Some((key, salt)) = self.keys.get(usize::from(which).wrapping_sub(1)).and_then(Option::as_ref) else { return false };
         let mut counter = [0; 16];

@@ -1,11 +1,11 @@
-//! Windows Media Audio 1 och 2 mot FFmpeg.
+//! Windows Media Audio 1 and 2 against FFmpeg.
 use super::common::{Temp, ffmpeg};
 use super::{Drive, random, tid};
 use dopeplayer::audio::wma::Decoder;
 use dopeplayer::demux::{Codec, Demuxer, Packet};
 use std::time::Duration;
 
-/// Ljudets paket och beskrivningen.
+/// The audio packets and the description.
 pub fn packets(data: &[u8]) -> Option<(Vec<Packet>, Vec<u8>)> {
     let mut drive = Drive::new(data);
     let packets = drive.rest();
@@ -34,8 +34,8 @@ pub fn facit(path: &str) -> Vec<f32> {
     raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
 }
 
-/// Hur långt under ljudet felet ligger, i decibel, och hur många punkter FFmpeg
-/// hoppade över i början. Den kastar de två första ramarna.
+/// How far below the audio the error is, in decibels, and how many samples FFmpeg
+/// skipped at the start. It throws away the first two frames.
 pub fn distance(ours: &[f32], facit: &[f32], channels: usize) -> (f64, usize) {
     let mut best = (f64::MIN, 0);
     for skip in (0..=8192).step_by(256) {
@@ -83,8 +83,8 @@ fn samma_ljud_som_ffmpeg() {
     }
 }
 
-/// Paket och beskrivning med slumpade fel får ge oljud men aldrig krascha,
-/// hänga eller ge orimligt mycket ljud.
+/// Packets and descriptions with random errors may give noise but never crash,
+/// hang or give an unreasonable amount of audio.
 #[test]
 fn skadat_ljud() {
     for (name, rate, options) in [("wma2-skada.asf", 44100, "-c:a wmav2 -b:a 64k"), ("wma1-skada.asf", 22050, "-c:a wmav1 -b:a 32k")] {
@@ -94,7 +94,7 @@ fn skadat_ljud() {
         let (mut damaged, mut refused, mut longest) = (0, 0, Duration::ZERO);
         for round in 0..400 {
             let mut told = private.clone();
-            // Flaggor, takt och paketlängd styr hur resten läses.
+            // Flags, bitrate and packet length control how the rest is read.
             if round % 4 != 0 {
                 for _ in 0..1 + round % 3 {
                     let at = 2 + next(told.len() - 2);

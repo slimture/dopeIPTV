@@ -1,5 +1,5 @@
-//! Inspelning av en sändning som sparas i minnet: paus och spolning märks inte i
-//! filen, och början går att ta bakåt. Aldrig mer än en förbindelse.
+//! Recording of a broadcast that is kept in memory: pausing and seeking do not show in the
+//! file, and the start can be taken from further back. Never more than one connection.
 use super::avbrott::channel;
 use super::cenc::{BITS, KEY, KID, convert, find, lock, repair};
 use super::common::{Temp, ffmpeg};
@@ -22,7 +22,7 @@ pub fn kept(address: &str, most: usize) -> Source {
 fn paus_och_spolning_marks_inte_i_filen() {
     let data = film(40, FILM);
     let from = Temp::with("fran-minnet.ts", &data);
-    // Tolv sekunder har redan sänts.
+    // Twelve seconds have already been broadcast.
     let begun = Instant::now() - Duration::from_secs(12);
     let server = Server::single(move |r, s| match &r.path[..] {
         "/1.ts" => {
@@ -56,14 +56,14 @@ fn paus_och_spolning_marks_inte_i_filen() {
     let first = player.recording().unwrap();
     assert!(player.recorded().is_none());
     let told = log(&player);
-    assert!(told.iter().any(|l| l.contains("inspelningen är klar") && !l.contains("förtid")), "{told:?}");
-    // Tre sekunder in i det som finns, fast tittaren är vid sändningen. Slutar med kanalen.
+    assert!(told.iter().any(|l| l.contains("the recording is done") && !l.contains("ended early")), "{told:?}");
+    // Three seconds into what there is, although the viewer is at the live edge. Ends with the channel.
     player.record_from(&two.0, Some(player.window().unwrap().0 + 3.0)).unwrap();
     play(&player, "igen", after(1.0));
     player.change(net(&server.url("/2.ts")));
     play(&player, "byte", over);
     let second = player.recording().unwrap();
-    assert!(log(&player).iter().filter(|l| l.contains("inspelningen är klar")).count() == 2, "{:?}", log(&player));
+    assert!(log(&player).iter().filter(|l| l.contains("the recording is done")).count() == 2, "{:?}", log(&player));
     drop(player);
     let right = lines(&from.0);
     let mut starts = Vec::new();
@@ -74,13 +74,13 @@ fn paus_och_spolning_marks_inte_i_filen() {
         println!("{name}: från {:.2} s in i sändningen, {:.2} s lång", starts.last().unwrap(), status.seconds);
         assert!(status.seconds > 15.0);
     }
-    // Från bilden som visades, eller strax före.
+    // From the picture that was shown, or just before.
     assert!(starts[0] <= seen + 0.05 && starts[0] > seen - 4.0, "{starts:?} {seen}");
     assert!(starts[1] <= 3.05, "{starts:?}");
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Sändningen börjar mitt i ett paket.
+/// The broadcast starts in the middle of a packet.
 #[test]
 fn borjar_vid_ett_helt_paket_och_skriver_inte_over() {
     let data = film(5, FILM);
@@ -92,11 +92,11 @@ fn borjar_vid_ett_helt_paket_och_skriver_inte_over() {
     let player = player();
     player.change(super::whole(&data));
     play(&player, "start", |p| p.stats().shown > 5);
-    assert_eq!(player.record(&to.0), Err("filen finns redan".into()));
+    assert_eq!(player.record(&to.0), Err("the file already exists".into()));
     assert!(player.recorded().is_none() && to.read() == ours);
 }
 
-/// Förbindelsen bryts under en paus och kommer tillbaka med tre sekunder en gång till.
+/// The connection breaks during a pause and comes back with three seconds once more.
 #[test]
 fn ett_avbrott_medan_sandningen_sparas() {
     let data = film(20, FILM);
@@ -124,7 +124,7 @@ fn ett_avbrott_medan_sandningen_sparas() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// Var varje bit ligger i en fil i bitar, med sin längd. Den första är huvudet.
+/// Where each fragment is in a fragmented file, with its length. The first one is the header.
 fn pieces(d: &[u8]) -> Vec<(usize, usize)> {
     let mut starts: Vec<usize> = find(d, (0, d.len()), b"moof").iter().map(|m| m.0).collect();
     starts.insert(0, 0);
@@ -133,8 +133,8 @@ fn pieces(d: &[u8]) -> Vec<(usize, usize)> {
     starts.windows(2).map(|w| (w[0], w[1] - w[0])).collect()
 }
 
-/// En låst kanal i HLS med ljudet för sig, sex sekunder bakåt. Den sparas på disken
-/// och spelas in därifrån under en paus, längre bakåt än listan. Och utan att sparas.
+/// An encrypted channel in HLS with the sound separate, six seconds back. It is saved on disk
+/// and recorded from there during a pause, further back than the playlist. And without being saved.
 #[test]
 fn en_last_kanal_sparas_och_spelas_in() {
     const LENGTH: usize = 40;
@@ -206,12 +206,13 @@ fn en_last_kanal_sparas_och_spelas_in() {
                 assert_eq!((status.phase, status.joined, status.skipped, status.dropped, &status.error), (Phase::Done, 0, 0, 0, &None), "{name}");
                 assert_eq!((stats.dropped, stats.damaged, stats.stalls), (0, 0, 0), "{name}");
                 sound(name, &to.0);
-                // Ett sammanhängande stycke av originalet, avkodat för bilden och orört för ljudet.
+                // A continuous piece of the original, decoded for the video and untouched for the sound.
                 let ours = sorted(&to.0);
                 let from = [0, 1].map(|n| right[n].0.iter().position(|h| *h == ours[n].0[0]).unwrap_or_else(|| panic!("{name}: {n}")));
                 assert!((0..2).all(|n| right[n].0[from[n]..].starts_with(&ours[n].0) && ours[n].0.len() > 100), "{name}: {from:?}");
                 let moved = [0, 1].map(|n| ours[n].1[0] - right[n].1[from[n]]);
-                // ffmpeg flyttar bilden två rutor fram och ljudet ett förspel, när de läggs i varsin fil.
+                // ffmpeg moves the video two frames forward and the sound by one priming, when they are put in
+                // separate files.
                 assert!((moved[0] - moved[1] - 7200 + 1890).abs() <= 180, "{name}: {moved:?}");
                 assert!(!stored || status.seconds > 17.0 && from[0] < 150, "{name}: från {from:?}");
                 assert_eq!((server.most_open(), server.refused()), (1, 0));

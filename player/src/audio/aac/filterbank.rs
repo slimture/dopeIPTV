@@ -1,4 +1,4 @@
-//! Från spektrum till ljud: omvänd MDCT, fönster och överlapp.
+//! From spectrum to audio: inverse MDCT, windows and overlap.
 use super::dct::{Dct4, Work};
 use std::f64::consts::PI;
 use std::sync::OnceLock;
@@ -14,7 +14,7 @@ pub enum Sequence {
 struct Shared {
     long: Dct4,
     short: Dct4,
-    /// Stigande fönsterhalvor: sinus och Kaiser-Bessel.
+    /// Rising window halves: sine and Kaiser-Bessel.
     long_windows: [Vec<f32>; 2],
     short_windows: [Vec<f32>; 2],
 }
@@ -24,7 +24,7 @@ fn sine(half: usize) -> Vec<f32> {
 }
 
 fn kaiser(half: usize, alpha: f64) -> Vec<f32> {
-    // Bessels funktion av ordning noll, som serie.
+    // Bessel's function of order zero, as a series.
     let bessel = |x: f64| {
         let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
         while term > sum * 1e-17 {
@@ -51,7 +51,7 @@ fn kaiser(half: usize, alpha: f64) -> Vec<f32> {
 
 fn shared() -> &'static Shared {
     static SHARED: OnceLock<Shared> = OnceLock::new();
-    // 2/N ur standarden, och från 16-bitars nivåer till -1..1.
+    // 2/N from the standard, and from 16-bit levels to -1..1.
     SHARED.get_or_init(|| Shared {
         long: Dct4::new(1024, 1.0 / 1024.0 / 32768.0),
         short: Dct4::new(128, 1.0 / 128.0 / 32768.0),
@@ -60,7 +60,7 @@ fn shared() -> &'static Shared {
     })
 }
 
-/// Vecklar ut halva resultatet till hela fönstret, som är spegelvänt.
+/// Unfolds half of the result to the whole window, which is mirrored.
 fn unfold(d: &[f32], x: &mut [f32]) {
     let m = d.len();
     let h = m / 2;
@@ -73,7 +73,7 @@ fn unfold(d: &[f32], x: &mut [f32]) {
     }
 }
 
-/// Viker ihop fönstret till hälften, tvärt emot `unfold`.
+/// Folds the window to half, the opposite of `unfold`.
 fn fold(x: &[f32], d: &mut [f32]) {
     let m = d.len();
     let h = m / 2;
@@ -85,8 +85,8 @@ fn fold(x: &[f32], d: &mut [f32]) {
     }
 }
 
-/// Från 2048 prov till spektrum. Bakifrån blir det sinusdelen i stället, om
-/// vartannat värde byter tecken. Fönstren stiger som `old` och faller som `shape`.
+/// From 2048 samples to spectrum. Backwards it becomes the sine part instead, if
+/// every other value changes sign. The windows rise like `old` and fall like `shape`.
 pub struct Analysis {
     long: Dct4,
     short: Dct4,
@@ -120,14 +120,14 @@ impl Analysis {
             }
             return;
         }
-        // Ett kort fönster mitt i halvan, med nollor före och ettor efter.
+        // A short window in the middle of the half, with zeros before and ones after.
         let narrow = |window: &[f32], n: usize| if n < 448 { 0.0 } else { window.get(n - 448).copied().unwrap_or(1.0) };
         let edge = |narrowed: bool, shape: usize| move |n: usize| if narrowed { narrow(&s.short_windows[shape], n) } else { s.long_windows[shape][n] };
         one(pcm, &self.long, &edge(sequence == Sequence::Stop, old), &edge(sequence == Sequence::Start, shape), spectrum);
     }
 }
 
-/// Det en kanal minns mellan ramarna.
+/// What a channel remembers between the frames.
 #[derive(Clone)]
 pub struct Filterbank {
     overlap: Vec<f32>,
@@ -141,7 +141,7 @@ impl Filterbank {
         Self { overlap: vec![0.0; 1024], shape: 0, block: vec![0.0; 2048], work: Work::default() }
     }
 
-    /// `spectrum` används som arbetsminne.
+    /// `spectrum` is used as scratch memory.
     pub fn run(&mut self, spectrum: &mut [f32], sequence: Sequence, shape: usize, out: &mut [f32]) {
         let s = shared();
         let old = std::mem::replace(&mut self.shape, shape);
@@ -187,7 +187,7 @@ impl Filterbank {
 mod tests {
     use super::*;
 
-    /// Fram och tillbaka blir samma ljud, genom alla sorters fönster.
+    /// There and back gives the same audio, through all kinds of windows.
     #[test]
     fn fram_och_tillbaka() {
         use Sequence::*;
@@ -206,7 +206,7 @@ mod tests {
         }
     }
 
-    /// En ensam frekvens ska bli standardens formel, gånger fönstret.
+    /// A single frequency must become the standard's formula, times the window.
     #[test]
     fn samma_som_definitionen() {
         for k in [0, 18, 57, 500, 1023] {

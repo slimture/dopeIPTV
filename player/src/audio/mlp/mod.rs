@@ -1,6 +1,6 @@
-//! TrueHD och MLP: förlustfritt ljud från Blu-ray och DVD-Audio. Skriven efter
-//! formatet, och provad mot FFmpeg som facit. Objekten i Atmos ligger i en egen
-//! delström som hoppas över; de är redan blandade in i de andra kanalerna.
+//! TrueHD and MLP: lossless audio from Blu-ray and DVD-Audio. Written from the
+//! format, and tested against FFmpeg as reference. The objects in Atmos are in a
+//! substream of their own that is skipped; they are already mixed into the other channels.
 pub(crate) mod split;
 mod stream;
 
@@ -8,10 +8,10 @@ use super::ac3::Speaker::{self, *};
 use split::{Header, Splitter, Unit};
 use stream::{Planes, Stream};
 
-/// Delströmmarna bygger på varandra: stereo, 5.1 och 7.1. Den fjärde har bara objekten.
+/// The substreams build on each other: stereo, 5.1 and 7.1. The fourth only has the objects.
 const LAYERS: usize = 3;
 
-/// Biten för varje grupp av högtalare, i den ordning kanalerna räknas.
+/// The bit for each group of speakers, in the order the channels are counted.
 const GROUPS: [&[Speaker]; 13] = [
     &[FrontLeft, FrontRight],
     &[FrontCenter],
@@ -28,7 +28,7 @@ const GROUPS: [&[Speaker]; 13] = [
     &[LowFrequency2],
 ];
 
-/// MLP har i stället ett nummer, samma som i DVD-Audio.
+/// MLP has a number instead, the same as in DVD-Audio.
 fn arrangement(number: u16) -> Vec<Speaker> {
     const FRONT: [Speaker; 2] = [FrontLeft, FrontRight];
     const SIDES: [Speaker; 2] = [SideLeft, SideRight];
@@ -54,7 +54,7 @@ fn arrangement(number: u16) -> Vec<Speaker> {
     [&FRONT, tail].concat()
 }
 
-/// Högtalarna för `count` kanaler. Tomt om strömmen inte säger det.
+/// The speakers for `count` channels. Empty if the stream does not say.
 fn speakers(header: &Header, count: usize) -> Vec<Speaker> {
     let group = |bits: u16| -> Vec<Speaker> {
         GROUPS.iter().enumerate().filter(|(n, _)| bits >> n & 1 != 0).flat_map(|(_, g)| g.iter().copied()).collect()
@@ -64,31 +64,31 @@ fn speakers(header: &Header, count: usize) -> Vec<Speaker> {
     choices.into_iter().find(|c| c.len() == count).unwrap_or_default()
 }
 
-/// En ram, i heltal om 24 bitar.
+/// A frame, in 24-bit integers.
 pub struct Frame {
     pub rate: u32,
     pub channels: usize,
-    /// Tomt om strömmen inte säger var kanalerna hör hemma.
+    /// Empty if the stream does not say where the channels belong.
     pub speakers: Vec<Speaker>,
     pub samples: Vec<i32>,
 }
 
 pub struct Decoder {
     input: Splitter,
-    /// Var den senaste ramen började.
+    /// Where the latest frame started.
     pub position: u64,
     streams: [Stream; LAYERS],
     planes: Box<Planes>,
-    /// Så många delströmmar som avkodas, från förra stora huvudet.
+    /// This many substreams are decoded, from the previous major header.
     used: usize,
-    /// Bara 5.1, även när det finns 7.1.
+    /// Only 5.1, even when 7.1 exists.
     pub six: bool,
-    /// Ljud som inte ryms i 24 bitar är skadat, för det kan ingen ha kodat.
+    /// Audio that does not fit in 24 bits is damaged, since nobody can have encoded it.
     pub strict: bool,
     speakers: Vec<Speaker>,
     channels: usize,
     broken: u64,
-    /// Gånger som strömmens egen summa över ljudet inte stämde.
+    /// Times that the stream's own sum over the audio was not right.
     pub unequal: u64,
 }
 
@@ -111,7 +111,7 @@ impl Decoder {
         self.stop();
     }
 
-    /// Vänta på nästa stora huvud.
+    /// Wait for the next major header.
     fn stop(&mut self) {
         self.used = 0;
         self.streams.iter_mut().for_each(Stream::forget);
@@ -121,8 +121,8 @@ impl Decoder {
         self.input.damaged + self.broken
     }
 
-    /// Nästa ram. En trasig blir tyst, liksom de efter den tills strömmen börjar om,
-    /// som mest ett par hundradelar bort.
+    /// The next frame. A broken one is silent, as are those after it until the stream starts over,
+    /// at most a few hundredths of a second away.
     pub fn next_frame(&mut self, end: bool) -> Option<Frame> {
         loop {
             let unit = self.input.next(end)?;
@@ -134,7 +134,7 @@ impl Decoder {
                 self.stop();
             }
             if self.channels == 0 {
-                continue; // Inget har gått att avkoda än.
+                continue; // Nothing has been possible to decode yet.
             }
             let count = decoded.unwrap_or(samples);
             let mut out = vec![0; count * self.channels];
@@ -145,7 +145,7 @@ impl Decoder {
         }
     }
 
-    /// Så många prov per kanal det blev. Inget om ramen är trasig.
+    /// The resulting number of samples per channel. Nothing if the frame is broken.
     fn decode(&mut self, unit: &Unit) -> Option<usize> {
         if unit.begins {
             self.used = unit.header.streams.min(if self.six { 2 } else { LAYERS });

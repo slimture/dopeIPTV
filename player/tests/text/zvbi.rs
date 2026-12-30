@@ -1,4 +1,4 @@
-//! libzvbi som facit för text-tv: ett litet C-program som körs vid sidan av.
+//! libzvbi as the reference for teletext: a small C program that runs alongside.
 use crate::common::Temp;
 use std::process::Command;
 
@@ -51,7 +51,7 @@ pub struct Cell {
     pub c: char,
     pub color: [u8; 3],
     pub background: [u8; 3],
-    /// 0 vanlig, 1 bred, 2 hög, 3 båda. Över 3: täcks av en annan.
+    /// 0 ordinary, 1 wide, 2 tall, 3 both. Above 3: covered by another.
     pub size: u8,
     pub visible: bool,
     pub flash: bool,
@@ -70,11 +70,11 @@ impl Zvbi {
         Self { program }
     }
 
-    /// Sidan varje gång den är klar, med 25 rader och 40 kolumner.
+    /// The page every time it is finished, with 25 rows and 40 columns.
     pub fn pages(&self, lines: &[[u8; 42]], page: u32, region: u32, level: u32) -> Vec<Vec<Cell>> {
         let input = Temp::with(&format!("{page:x}-{:?}.ttx", std::thread::current().id()), &lines.concat());
         let args = [format!("{page:x}"), region.to_string(), level.to_string(), input.0.clone()];
-        // Under wine körs det genom tests/ombud.
+        // Under wine it is run through tests/ombud.
         let mut command = if cfg!(windows) { Command::new("kor") } else { Command::new(&self.program.0) };
         if cfg!(windows) {
             command.arg(&self.program.0);
@@ -89,7 +89,7 @@ impl Zvbi {
             }
             let v: Vec<&str> = line.split(' ').collect();
             let hex = |n: usize| u32::from_str_radix(v[n], 16).unwrap();
-            // libzvbi lägger rött lägst.
+            // libzvbi puts red lowest.
             let color = |n: usize| [hex(n) as u8, (hex(n) >> 8) as u8, (hex(n) >> 16) as u8];
             pages.last_mut().unwrap().push(Cell {
                 c: char::from_u32(hex(0)).unwrap(),

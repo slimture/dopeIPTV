@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Gör consts.rs och tables.rs av tabellerna i AV1-standarden.
+"""Makes consts.rs and tables.rs from the tables in the AV1 standard.
 
-Källan är standardens egen text, "AV1 Bitstream & Decoding Process
-Specification" från AOMedia, som den ligger i
-https://github.com/AOMediaCodec/av1-spec (filerna 03 till 10). Inget annat
-är läst. Kör så här, med mappen där standarden ligger:
+The source is the standard's own text, "AV1 Bitstream & Decoding Process
+Specification" from AOMedia, as it is in
+https://github.com/AOMediaCodec/av1-spec (files 03 to 10). Nothing else
+has been read. Run like this, with the folder where the standard is:
 
-    python3 -I src/video/av1/tables.py MAPP src/video/av1
+    python3 -I src/video/av1/tables.py FOLDER src/video/av1
 """
 import re
 import sys
@@ -17,18 +17,18 @@ FILES = ["03.symbols.md", "06.bitstream.syntax.md", "07.bitstream.semantics.md",
          "08.decoding.process.md", "09.parsing.process.md", "10.additional.tables.md"]
 text = {name: (spec / name).read_text() for name in FILES}
 
-# Värden som är ett val bland flera, och som sparas i en byte.
+# Values that are a choice among several, and are stored in one byte.
 ENUM = re.compile(
     r"^(DCT_DCT|ADST_DCT|DCT_ADST|ADST_ADST|FLIPADST_\w+|\w+_FLIPADST|IDTX|[VH]_DCT|[VH]_ADST|"
     r"IDENTITY|TRANSLATION|ROTZOOM|AFFINE|SIMPLE|OBMC|LOCALWARP|BLOCK_INVALID|TX_CLASS_\w+)$")
-# Tal som det räknas med, och som kan stå bredvid negativa tal.
+# Numbers used in calculations, and that can stand next to negative numbers.
 SIGNED = re.compile(
     r"^(WARP\w+|LS_MV_MAX|REF_CAT_LEVEL|MV_BORDER|REFMVS_LIMIT|DIV_LUT_\w*BITS|GM_\w+|SUBPEL_\w+|"
     r"SCALE_SUBPEL_BITS|REF_SCALE_SHIFT|FILTER_BITS|SGRPROJ_\w+|EC_\w+|SUPERRES_(?!FILTER_(SHIFTS|TAPS))\w+|"
     r"MAX_FRAME_DISTANCE|INTRABC_DELAY_PIXELS|MAX_LOOP_FILTER|INTRA_FILTER_SCALE_BITS|ANGLE_STEP|"
     r"MAX_ANGLE_DELTA|MAX_OFFSET_\w+|DELTA_\w+_SMALL|NUM_BASE_LEVELS|COEFF_BASE_RANGE|WIENER_COEFFS)$")
 
-consts = {}   # namn -> (värde, typ)
+consts = {}   # name -> (value, type)
 
 
 def value(expression):
@@ -42,7 +42,7 @@ for row in re.finditer(r"^\| `(\w+)`\s*\|([^|]+)\|", text["03.symbols.md"], re.M
     kind = "u8" if ENUM.match(name) else "i32" if SIGNED.match(name) else "usize"
     consts[name] = (value(row.group(2)), kind)
 
-# Uppräkningarna står som tabeller i kapitlet om betydelser: | tal | NAMN |
+# The enumerations are tables in the chapter on semantics: | number | NAME |
 for name in FILES[1:5]:
     for row in re.finditer(r"^\|[ \t]*(-?\d+)[ \t]*\|[ \t]*([A-Z][A-Z0-9_]+)\.?[ \t]*(\|[^\n]*)?$", text[name], re.M):
         number, key, rest = int(row.group(1)), row.group(2), row.group(3) or ""
@@ -55,14 +55,14 @@ for name in FILES[1:5]:
             sys.exit(f"{key} har två värden")
         consts.setdefault(key, (number, kind))
 
-# Det som standarden skriver i löpande text eller i tabeller med annan form.
+# What the standard writes in running text or in tables of another shape.
 for key, number, kind in [
     ("NONE", -1, "i8"), ("CFL_SIGN_ZERO", 0, "u8"), ("CFL_SIGN_NEG", 1, "u8"), ("CFL_SIGN_POS", 2, "u8"),
     ("RESTORE_NONE", 0, "u8"), ("RESTORE_WIENER", 1, "u8"), ("RESTORE_SGRPROJ", 2, "u8"),
     ("RESTORE_SWITCHABLE", 3, "u8"),
     ("TX_SET_DCTONLY", 0, "u8"), ("TX_SET_INTRA_1", 1, "u8"), ("TX_SET_INTRA_2", 2, "u8"),
     ("TX_SET_INTER_1", 1, "u8"), ("TX_SET_INTER_2", 2, "u8"), ("TX_SET_INTER_3", 3, "u8"),
-    # Kilarnas riktningar har bara namn i standarden. Talen är våra egna.
+    # The directions of the wedges have only names in the standard. The numbers are our own.
     ("WEDGE_HORIZONTAL", 0, "u8"), ("WEDGE_VERTICAL", 1, "u8"), ("WEDGE_OBLIQUE27", 2, "u8"),
     ("WEDGE_OBLIQUE63", 3, "u8"), ("WEDGE_OBLIQUE117", 4, "u8"), ("WEDGE_OBLIQUE153", 5, "u8"),
 ]:
@@ -70,11 +70,11 @@ for key, number, kind in [
         sys.exit(f"{key} har två värden")
     consts[key] = (number, kind)
 
-tables = {}   # namn -> (mått, värden, fil)
+tables = {}   # name -> (dimensions, values, file)
 
 
 def flatten(body, where):
-    # Ett komma saknas på ett ställe i standarden, så raden slutar också ett tal.
+    # A comma is missing in one place in the standard, so the end of the line also ends a number.
     body = re.sub(r"//[^\n]*|/\*.*?\*/", "", body, flags=re.S)
     tokens = re.findall(r"[{}]|[^{},\s][^{},\n]*", body)
     depth, values, shape, counts = 0, [], [], []
@@ -115,9 +115,9 @@ for name in FILES[1:]:
         dims = [value(d) for d in re.findall(r"\[([^\]]*)\]", match.group(2))]
         values, shape = flatten(source[at:end], key)
         if shape != dims:
-            sys.exit(f"{key}: {dims} sägs, {shape} finns")
+            sys.exit(f"{key}: {dims} is stated, {shape} exists")
         if key in tables and tables[key][:2] != (dims, values):
-            sys.exit(f"{key} finns två gånger")
+            sys.exit(f"{key} exists twice")
         tables[key] = (dims, values, name)
 
 
@@ -129,8 +129,8 @@ def kind_of(values):
     return "i32"
 
 
-head = ("//! Gjord av tables.py ur AV1-standarden (AOMedia, AV1 Bitstream & Decoding\n"
-        "//! Process Specification). Ändra inte för hand.\n")
+head = ("//! Generated by tables.py from the AV1 standard (AOMedia, AV1 Bitstream & Decoding\n"
+        "//! Process Specification). Do not edit by hand.\n")
 
 lines = [head, "#![allow(dead_code)]\n"]
 for key, (number, kind) in consts.items():
@@ -159,7 +159,7 @@ for key, (dims, values, name) in tables.items():
         return "[\n" + ",\n".join(parts) + ",\n]", at
 
     body, _ = write(0, 0)
-    lines.append(f"/// {key}, ur {name}.")
+    lines.append(f"/// {key}, from {name}.")
     lines.append(f"pub static {key.upper()}: {shape} = {body};\n")
 (out / "tables.rs").write_text("\n".join(lines))
-print(len(consts), "tal och", len(tables), "tabeller")
+print(len(consts), "numbers and", len(tables), "tables")

@@ -1,18 +1,18 @@
-//! Skriver undertextströmmar efter standarderna. Skrivet för sig, utan kod
-//! från avkodarna, så att ett fel inte tar ut sig självt.
+//! Writes subtitle streams from the standards. Written separately, without code from the decoders, so
+//! that an error does not cancel itself out.
 
-// Text-tv: EN 300 706 och EN 300 472.
+// Teletext: EN 300 706 and EN 300 472.
 
 pub fn parity(c: u8) -> u8 {
     c | if c.count_ones() % 2 == 0 { 0x80 } else { 0 }
 }
 
-/// Hamming 8/4, tabellen uträknad ur formlerna i 8.2.
+/// Hamming 8/4, the table worked out from the formulas in 8.2.
 pub fn ham(value: u8) -> u8 {
     [0x15, 0x02, 0x49, 0x5e, 0x64, 0x73, 0x38, 0x2f, 0xd0, 0xc7, 0x8c, 0x9b, 0xa1, 0xb6, 0xfd, 0xea][usize::from(value)]
 }
 
-/// Hamming 24/18: 11 bitar data, 5 bitar läge och 7 bitar, enligt 8.3.
+/// Hamming 24/18: 11 bits of data, 5 bits of mode and 7 bits, according to 8.3.
 pub fn triplet(address: u32, mode: u32, data: u32) -> [u8; 3] {
     ham24(address | mode << 6 | data << 11)
 }
@@ -43,7 +43,7 @@ pub struct Flags {
     pub hide_header: bool,
     pub inhibit: bool,
     pub serial: bool,
-    /// C12 till C14 som ett tal.
+    /// C12 to C14 as a number.
     pub option: u8,
     pub subcode: u16,
 }
@@ -54,7 +54,7 @@ fn address(magazine: u8, row: u8) -> [u8; 2] {
 
 pub type Line = [u8; 42];
 
-/// `text` är 32 tecken eller färre.
+/// `text` is 32 characters or fewer.
 pub fn header(magazine: u8, page: u8, f: Flags, text: &[u8]) -> Line {
     let mut line = [parity(b' '); 42];
     line[..2].copy_from_slice(&address(magazine, 0));
@@ -87,7 +87,7 @@ pub fn row(magazine: u8, row: u8, text: &[u8]) -> Line {
     line
 }
 
-/// Paket 26, 28 och 29. Det som saknas fylls ut med slutmärken.
+/// Packets 26, 28 and 29. What is missing is filled with end marks.
 pub fn enhancement(magazine: u8, packet: u8, number: u8, triplets: &[[u8; 3]]) -> Line {
     let mut line = [0; 42];
     line[..2].copy_from_slice(&address(magazine, packet));
@@ -99,14 +99,14 @@ pub fn enhancement(magazine: u8, packet: u8, number: u8, triplets: &[[u8; 3]]) -
     line
 }
 
-/// Innehållet i ett PES-paket.
+/// The content of a PES packet.
 pub fn teletext_pes(lines: &[Line]) -> Vec<u8> {
     let mut out = vec![0x10];
     for (n, line) in lines.iter().enumerate() {
         out.extend([3, 0x2c, 0xe0 | (7 + n as u8 % 16), 0xe4]);
         out.extend(line.iter().map(|b| b.reverse_bits()));
     }
-    // Resten av TS-paketet fylls ut.
+    // The rest of the TS packet is filled.
     while (out.len() + 45) % 184 != 0 {
         let left = 184 - (out.len() + 45) % 184;
         if left < 2 {
@@ -128,7 +128,7 @@ pub struct Ts {
 }
 
 impl Ts {
-    /// `streams`: pid, typ och beskrivningar.
+    /// `streams`: pid, type and descriptions.
     pub fn new(streams: &[(u16, u8, Vec<u8>)]) -> Self {
         let mut ts = Self { counters: Default::default(), data: Vec::new() };
         ts.tables(streams);
@@ -194,13 +194,13 @@ impl Ts {
     }
 }
 
-// DVB-undertexter: EN 300 743.
+// DVB subtitles: EN 300 743.
 
 pub fn segment(kind: u8, page: u16, body: &[u8]) -> Vec<u8> {
     [&[0x0f, kind][..], &page.to_be_bytes(), &(body.len() as u16).to_be_bytes(), body].concat()
 }
 
-/// En sida: gräns i sekunder, läge och regioner med plats.
+/// A page: limit in seconds, state and regions with places.
 pub fn composition(page: u16, timeout: u8, state: u8, regions: &[(u8, u16, u16)]) -> Vec<u8> {
     let mut body = vec![timeout, state << 2];
     for (id, x, y) in regions {
@@ -216,7 +216,7 @@ pub struct Region {
     pub id: u8,
     pub width: u16,
     pub height: u16,
-    /// 2, 4 eller 8 bitar.
+    /// 2, 4 or 8 bits.
     pub depth: u8,
     pub clut: u8,
     pub fill: Option<u8>,
@@ -240,7 +240,7 @@ impl Region {
     }
 }
 
-/// Färger: nummer, Y, Cr, Cb och genomskinlighet, för en av storlekarna.
+/// Colors: number, Y, Cr, Cb and transparency, for one of the sizes.
 pub fn clut(page: u16, id: u8, depth: u8, full: bool, colors: &[(u8, [u8; 4])]) -> Vec<u8> {
     let mut body = vec![id, 0];
     let which = [0x80, 0x40, 0x20][depth.trailing_zeros() as usize - 1];
@@ -256,8 +256,8 @@ pub fn clut(page: u16, id: u8, depth: u8, full: bool, colors: &[(u8, [u8; 4])]) 
     segment(0x12, page, &body)
 }
 
-/// En bild med en färg per punkt, packad med `depth` bitar. Kan börja varje
-/// fält med en tabell för färgerna.
+/// A picture with one color per pixel, packed with `depth` bits. Can start each field with a table for
+/// the colors.
 pub fn object(page: u16, id: u16, width: usize, dots: &[u8], depth: u8, map: &[u8], keep_one: bool) -> Vec<u8> {
     let lines: Vec<&[u8]> = dots.chunks(width).collect();
     let mut fields = [map.to_vec(), map.to_vec()];
@@ -266,7 +266,7 @@ pub fn object(page: u16, id: u16, width: usize, dots: &[u8], depth: u8, map: &[u
         fields[n % 2].push(0xf0);
     }
     if lines[0..].chunks(2).all(|p| p.len() == 2 && p[0] == p[1]) {
-        fields[1].clear(); // Den andra halvan är som den första.
+        fields[1].clear(); // The second half is like the first.
     }
     let mut body = id.to_be_bytes().to_vec();
     body.push(if keep_one { 2 } else { 0 });
@@ -293,7 +293,7 @@ impl Bits {
     }
 }
 
-/// En rad med koderna i 7.2.5.2. Alla längder som finns används.
+/// A row with the codes in 7.2.5.2. All lengths that exist are used.
 fn pack(line: &[u8], depth: u8) -> Vec<u8> {
     let mut b = Bits(vec![0x0f + depth.trailing_zeros() as u8], 8);
     let mut at = 0;

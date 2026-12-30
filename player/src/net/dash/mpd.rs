@@ -1,4 +1,4 @@
-//! Beskrivningen av en DASH-ström, MPD (ISO 23009-1), och vilka bitar den ger.
+//! The description of a DASH stream, MPD (ISO 23009-1), and which segments it gives.
 use super::xml::{Node, parse as xml};
 use crate::net::error::{Error, Kind};
 use crate::net::hls::playlist::date;
@@ -8,28 +8,29 @@ use std::sync::Arc;
 
 const MOST_PERIODS: usize = 2000;
 const MOST_CHOICES: usize = 2000;
-/// Så många bitar i taget tas med. I en sändning de nyaste.
+/// This many segments at a time are included. In a live stream the newest ones.
 pub const MOST_PIECES: u64 = 100_000;
-/// Så mycket text får adresserna i en beskrivning bli. Samma mall gäller i många
-/// kvaliteter och bitar, så några MB skulle annars kunna bli hur mycket som helst.
+/// How much text the addresses in a description may become. The same template applies to many
+/// qualities and segments, so a few MB could otherwise become any amount.
 const MOST_TEXT: usize = 64 << 20;
-/// En adress är aldrig längre än så.
+/// An address is never longer than this.
 const MOST_ADDRESS: usize = 64 << 10;
-/// Så många sätt att låsa samma innehåll räknas.
+/// This many ways to encrypt the same content are counted.
 const MOST_PROTECTIONS: usize = 64;
 
 #[derive(Debug, Default)]
 pub struct Mpd {
     pub dynamic: bool,
-    /// Sekunder från 1970 när tiden i strömmen var noll.
+    /// Seconds since 1970 when the time in the stream was zero.
     pub begun: f64,
-    /// Så ofta ska beskrivningen hämtas om. Saknas det gäller den för alltid.
+    /// How often the description should be fetched again. If it is missing, the description is valid
+    /// forever.
     pub update: Option<f64>,
-    /// Så långt bakåt finns bitarna kvar.
+    /// How far back the segments remain.
     pub depth: Option<f64>,
     pub delay: Option<f64>,
     pub location: Option<String>,
-    /// Var klockan finns: sort och värde.
+    /// Where the clock is: kind and value.
     pub clocks: Vec<(String, String)>,
     pub periods: Vec<Period>,
 }
@@ -49,7 +50,7 @@ pub enum What {
     Text,
 }
 
-/// Samma innehåll i en eller flera kvaliteter.
+/// The same content in one or more qualities.
 #[derive(Debug)]
 pub struct Set {
     pub what: What,
@@ -58,13 +59,13 @@ pub struct Set {
     pub label: String,
     pub main: bool,
     pub described: bool,
-    /// Ljud med objekt (Atmos).
+    /// Audio with objects (Atmos).
     pub atmos: bool,
     pub forced: bool,
     pub hearing_impaired: bool,
-    /// Dold textning i bilden: om den är digital, numret och språket.
+    /// Closed captions in the picture: whether they are digital, the number and the language.
     pub captions: Vec<(bool, u8, Option<String>)>,
-    /// Hur innehållet är låst, i alla kvaliteter.
+    /// How the content is encrypted, in all qualities.
     pub protections: Vec<Protection>,
     pub forms: Vec<Form>,
 }
@@ -79,7 +80,7 @@ pub struct Form {
     pub pieces: Pieces,
 }
 
-/// En fil eller en del av en: från, och till men inte med.
+/// A file or part of one: from, and up to but not including.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub uri: String,
@@ -88,16 +89,16 @@ pub struct Part {
 
 #[derive(Debug)]
 pub enum Pieces {
-    /// Hela filen på en gång.
+    /// The whole file at once.
     Whole,
-    /// Ett register i filen säger var bitarna är.
+    /// An index in the file says where the segments are.
     Indexed { index: (u64, u64), init: Option<Part>, scale: Scale },
     Listed { init: Option<Part>, scale: Scale, first: u64, last: Option<u64>, length: Length, name: Name },
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Scale {
-    /// Steg per sekund, och vad räknaren visar när perioden börjar.
+    /// Steps per second, and what the counter shows when the period begins.
     pub steps: u64,
     pub offset: u64,
 }
@@ -105,7 +106,7 @@ pub struct Scale {
 #[derive(Debug)]
 pub enum Length {
     Same(u64),
-    /// Början, längd och hur många till. Under noll: så långt det räcker.
+    /// Start, length and how many more. Below zero: as far as it goes.
     Each(Arc<Vec<(u64, u64, i64)>>),
 }
 
@@ -115,7 +116,7 @@ pub enum Name {
     List(Arc<Vec<Part>>),
 }
 
-/// En bit och dess tid i steg.
+/// A segment and its time in steps.
 #[derive(Debug, PartialEq)]
 pub struct Piece {
     pub at: u64,
@@ -123,7 +124,7 @@ pub struct Piece {
     pub part: Part,
 }
 
-/// `PT1H2M3.5S` och liknande, i sekunder.
+/// `PT1H2M3.5S` and the like, in seconds.
 fn length(text: &str) -> Option<f64> {
     let (days, time) = text.strip_prefix('P')?.split_once('T').unwrap_or((text.strip_prefix('P')?, ""));
     let mut sum = 0.0;
@@ -139,14 +140,14 @@ fn length(text: &str) -> Option<f64> {
     Some(sum).filter(|s| *s < 1e10)
 }
 
-/// `från-till`, där det sista också är med.
+/// `from-to`, where the last one is also included.
 fn range(text: &str) -> Option<(u64, u64)> {
     let (from, to) = text.split_once('-')?;
     let (from, to) = (from.trim().parse::<u64>().ok()?, to.trim().parse::<u64>().ok()?.checked_add(1)?);
     (from < to).then_some((from, to))
 }
 
-/// Fyller i `$Number%05d$` och de andra.
+/// Fills in `$Number%05d$` and the others.
 pub fn fill(template: &str, id: &str, bandwidth: u64, number: u64, time: u64) -> String {
     let mut out = String::with_capacity(template.len() + 16);
     let mut rest = template;
@@ -179,7 +180,7 @@ pub fn fill(template: &str, id: &str, bandwidth: u64, number: u64, time: u64) ->
     out
 }
 
-/// Det som delas mellan kvaliteterna i en period, och hur mycket text som får plats till.
+/// What is shared between the qualities in a period, and how much more text there is room for.
 struct Known {
     runs: Vec<(*const u8, Arc<Vec<(u64, u64, i64)>>)>,
     lists: Vec<(*const u8, Arc<Vec<Part>>)>,
@@ -194,12 +195,12 @@ impl Known {
 }
 
 impl Pieces {
-    /// Bitarna med ett slut efter `from` och en början före `to`, i sekunder från
-    /// periodens början. `ready`: så långt har en sändning kommit.
+    /// The segments with an end after `from` and a start before `to`, in seconds from
+    /// the beginning of the period. `ready`: how far a live stream has come.
     pub fn list(&self, form: &Form, from: f64, to: Option<f64>, ready: Option<f64>) -> Result<Vec<Piece>, Error> {
         let Self::Listed { scale, first, last, length, name, .. } = self else { return Ok(Vec::new()) };
         let steps = scale.steps as f64;
-        // Räknaren, från sekunder.
+        // The counter, from seconds.
         let at = |time: f64| (time.max(0.0) * steps) as u64;
         let (from, to) = (scale.offset.saturating_add(at(from)), to.map(|t| scale.offset.saturating_add(at(t))));
         let ready = ready.map(|t| scale.offset.saturating_add(at(t)));
@@ -220,11 +221,11 @@ impl Pieces {
         };
         match length {
             Length::Same(length) => {
-                // De som är helt klara.
+                // Those that are completely finished.
                 let done = ready.map(|r| (r - scale.offset) / length);
                 let inside = to.map(|t| (t - scale.offset).div_ceil(*length));
                 let Some(end) = [done, inside, Some(most).filter(|m| *m < u64::MAX)].into_iter().flatten().min() else {
-                    return Err(Kind::Malformed("längden saknas i MPD").into());
+                    return Err(Kind::Malformed("the length is missing in the MPD").into());
                 };
                 let mut start = (from - scale.offset) / length;
                 if end.saturating_sub(start) > MOST_PIECES {
@@ -248,7 +249,7 @@ impl Pieces {
                     let count = match (u64::try_from(more), limit) {
                         (Ok(more), _) => more.saturating_add(1),
                         (Err(_), Some(limit)) => limit.saturating_sub(start) / length,
-                        (Err(_), None) => return Err(Kind::Malformed("längden saknas i MPD").into()),
+                        (Err(_), None) => return Err(Kind::Malformed("the length is missing in the MPD").into()),
                     };
                     let count = count.min(most.saturating_sub(index));
                     let skip = from.saturating_sub(start) / length;
@@ -269,7 +270,7 @@ impl Pieces {
         Ok(out)
     }
 
-    /// Var den sista biten slutar, i sekunder från periodens början, när alla är uppräknade.
+    /// Where the last segment ends, in seconds from the beginning of the period, when all are listed.
     pub fn end(&self) -> Option<f64> {
         let Self::Listed { scale, length: Length::Each(runs), .. } = self else { return None };
         let (start, length, more) = *runs.last()?;
@@ -277,7 +278,7 @@ impl Pieces {
         Some(end.saturating_sub(scale.offset) as f64 / scale.steps as f64)
     }
 
-    /// Säger klockan hur långt sändningen har kommit?
+    /// Does the clock say how far the live stream has come?
     pub fn needs_clock(&self) -> bool {
         match self {
             Self::Listed { length: Length::Same(_), .. } => true,
@@ -287,14 +288,14 @@ impl Pieces {
     }
 }
 
-/// Från den innersta till den yttersta: det närmaste gäller.
+/// From the innermost to the outermost: the nearest one applies.
 type Chain<'n, 'a> = [&'n Node<'a>; 3];
 
 fn attribute(chain: &Chain, name: &str) -> Option<String> {
     chain.iter().find_map(|n| n.get(name)).map(|v| v.into_owned())
 }
 
-/// Element med det här namnet, närmast först.
+/// Elements with this name, nearest first.
 fn nearest<'n, 'a>(chain: &Chain<'n, 'a>, name: &'n str) -> Vec<&'n Node<'a>> {
     chain.iter().filter_map(|n| n.child(name)).collect()
 }
@@ -311,7 +312,7 @@ fn timeline(node: &Node) -> Option<Arc<Vec<(u64, u64, i64)>>> {
         let start = get("t").unwrap_or(at);
         let length = get("d").filter(|d| *d > 0)?;
         let more = s.get("r").and_then(|r| r.parse::<i64>().ok()).unwrap_or(0);
-        // Bakåt i tiden går det inte.
+        // It is not possible to go back in time.
         if runs.last().is_some_and(|r| start <= r.0) {
             continue;
         }
@@ -326,7 +327,7 @@ fn part(node: &Node, uri: &str, bytes: &str) -> Part {
 }
 
 fn pieces(chain: &Chain, id: &str, bandwidth: u64, known: &mut Known) -> Result<Pieces, Error> {
-    let bad = || Error::from(Kind::Malformed("bitarna i MPD"));
+    let bad = || Error::from(Kind::Malformed("the segments in the MPD"));
     let (templates, lists, bases) = (nearest(chain, "SegmentTemplate"), nearest(chain, "SegmentList"), nearest(chain, "SegmentBase"));
     let nodes = if !templates.is_empty() { &templates } else if !lists.is_empty() { &lists } else { &bases };
     let scale = Scale {
@@ -343,7 +344,7 @@ fn pieces(chain: &Chain, id: &str, bandwidth: u64, known: &mut Known) -> Result<
     }
     let length = match nodes.iter().find_map(|n| n.child("SegmentTimeline")) {
         Some(node) => {
-            // Samma tidslinje används ofta av många kvaliteter.
+            // The same timeline is often used by many qualities.
             let place = node.name.as_ptr();
             let found = known.runs.iter().rev().find(|k| k.0 == place).map(|k| k.1.clone());
             let runs = match found {
@@ -359,7 +360,7 @@ fn pieces(chain: &Chain, id: &str, bandwidth: u64, known: &mut Known) -> Result<
         None => match number(nodes, "duration") {
             Some(0) => return Err(bad()),
             Some(length) => Length::Same(length),
-            // En enda bit får sakna längd.
+            // A single segment may lack a length.
             None => Length::Same(scale.steps.saturating_mul(1 << 20)),
         },
     };
@@ -391,14 +392,14 @@ fn base(node: &Node, from: &Arc<Url>) -> Result<Arc<Url>, Error> {
     }
 }
 
-/// Har elementet en beskrivning som börjar så, med ett av värdena?
+/// Does the element have a description that starts like this, with one of the values?
 fn described(node: &Node, name: &str, scheme: &str, values: &[&str]) -> bool {
     let value = |n: &Node| n.get("value").is_some_and(|v| values.contains(&v.as_ref()));
     node.all(name).any(|n| n.get("schemeIdUri").is_some_and(|s| s.starts_with(scheme)) && (values.is_empty() || value(n)))
 }
 
-/// Textningen i bilden (SCTE 214-1): "CC1=eng;CC3=spa" eller "eng;spa" för rad 21, och
-/// "1=lang:eng;2=lang:spa,er:1" eller "eng;spa" för den digitala.
+/// The captions in the picture (SCTE 214-1): "CC1=eng;CC3=spa" or "eng;spa" for line 21, and
+/// "1=lang:eng;2=lang:spa,er:1" or "eng;spa" for the digital ones.
 fn captions(node: &Node) -> Vec<(bool, u8, Option<String>)> {
     let mut found = Vec::new();
     for n in node.all("Accessibility") {
@@ -423,8 +424,8 @@ fn captions(node: &Node) -> Vec<(bool, u8, Option<String>)> {
     found
 }
 
-/// `ContentProtection` hos något av elementen (ISO 23001-7, 11.2, och DASH-IF:s riktlinjer).
-/// Namnet på nyckeln står ofta bara i det allmänna, och gäller då alla system.
+/// `ContentProtection` in any of the elements (ISO 23001-7, 11.2, and DASH-IF's guidelines).
+/// The name of the key is often only in the general one, and then applies to all systems.
 fn protections<'n>(nodes: impl Iterator<Item = &'n Node<'n>>, known: &mut Known) -> Result<Vec<Protection>, Error> {
     const GENERAL: &str = "urn:mpeg:dash:mp4protection:2011";
     let mut out: Vec<Protection> = Vec::new();
@@ -448,7 +449,7 @@ fn protections<'n>(nodes: impl Iterator<Item = &'n Node<'n>>, known: &mut Known)
                     found.ids.push(*id);
                 }
             }
-            // Dashif och ClearKey skriver adressen som text, Microsoft som attribut.
+            // Dashif and ClearKey write the address as text, Microsoft as an attribute.
             let address = n.children.iter().filter(|c| c.name.eq_ignore_ascii_case("laurl")).find_map(|c| {
                 let text = c.text();
                 Some(if text.is_empty() { c.get("licenseUrl")? } else { text }).filter(|t| !t.is_empty())
@@ -464,7 +465,7 @@ fn protections<'n>(nodes: impl Iterator<Item = &'n Node<'n>>, known: &mut Known)
 }
 
 fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result<Option<Set>, Error> {
-    // Snabbspolningsbilder är inget att visa.
+    // Trick mode pictures are nothing to show.
     if described(node, "EssentialProperty", "http://dashif.org/guidelines/trickmode", &[]) {
         return Ok(None);
     }
@@ -478,7 +479,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         let kind = node.get("contentType").unwrap_or_default().into_owned();
         let family = codecs.split('.').next().unwrap_or("");
         let found = match mime.split('/').next().unwrap_or("") {
-            // Texter som bara är bilder (IMSC Image) kan vi inte visa.
+            // Texts that are only pictures (IMSC Image) we cannot show.
             _ if family == "stpp" && ["im1i", "im2i"].iter().any(|i| codecs.contains(i)) => continue,
             _ if matches!(family, "wvtt" | "stpp") || mime == "text/vtt" || mime.contains("ttml") => What::Text,
             "video" => What::Video,
@@ -490,7 +491,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
         if *what.get_or_insert(found) != found {
             continue;
         }
-        // Som egen fil står det bara i sorten.
+        // As a file of its own, only the type says it.
         let codecs = if codecs.is_empty() && mime.contains("ttml") { "stpp".into() } else { codecs };
         let id = form.get("id").unwrap_or_default().into_owned();
         if forms.len() >= MOST_CHOICES {
@@ -531,7 +532,7 @@ fn set(node: &Node, period: &Node, from: &Arc<Url>, known: &mut Known) -> Result
     }))
 }
 
-/// `url` är där beskrivningen låg.
+/// `url` is where the description was.
 pub fn parse(data: &[u8], url: &Url) -> Result<Mpd, Error> {
     let bad = |what| Error::from(Kind::Malformed(what));
     let text = String::from_utf8_lossy(data);
@@ -556,7 +557,7 @@ pub fn parse(data: &[u8], url: &Url) -> Result<Mpd, Error> {
         if mpd.periods.len() >= MOST_PERIODS {
             return Err(Kind::TooLarge("MPD").into());
         }
-        // Utan början är den bara utlovad.
+        // Without a start it is only promised.
         let Some(start) = seconds(node, "start").or(at) else { continue };
         if let Some(last) = mpd.periods.last_mut() {
             last.end = Some(last.end.map_or(start, |e: f64| e.min(start)));
@@ -580,7 +581,7 @@ pub fn parse(data: &[u8], url: &Url) -> Result<Mpd, Error> {
     }
     mpd.periods.retain(|p| !p.sets.is_empty() && p.end.is_none_or(|e| e > p.start));
     if mpd.periods.is_empty() {
-        return Err(bad("inget att spela i MPD"));
+        return Err(bad("nothing to play in the MPD"));
     }
     Ok(mpd)
 }
@@ -603,7 +604,7 @@ mod tests {
 
     #[test]
     fn skydden_med_nyckel_pssh_och_adress() {
-        // En pssh för Widevine med tre bytes i sig.
+        // A pssh for Widevine with three bytes in it.
         let pssh = "AAAAI3Bzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAAANhYmM=";
         let text = format!(r#"<MPD xmlns:cenc="urn:mpeg:cenc:2013"><Period>
             <AdaptationSet mimeType="video/mp4">

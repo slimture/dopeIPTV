@@ -1,10 +1,10 @@
-//! Enhetstester för tolkningen av en ruta.
+//! Unit tests for the parsing of a tile.
 //!
-//! De som behöver ett bildhuvud skriver ett själva, bit för bit (5.5 och
-//! 5.9), och låter `obu::Parser` läsa det: då är huvudet precis ett sådant
-//! som tolkningen får i drift. De som behöver en ruta med känt innehåll
-//! kodar den med `Coder`, som är symbolavkodningen i 8.2 gjord baklänges.
-//! Riktiga strömmar från kodarna prövas i tests/av1/rutor.rs.
+//! Those that need a frame header write one themselves, bit by bit (5.5 and
+//! 5.9), and let `obu::Parser` read it: the header is then exactly the kind
+//! that the parsing gets in operation. Those that need a tile with known content
+//! encode it with `Coder`, which is the symbol decoding in 8.2 done backward.
+//! Real streams from the encoders are tested in tests/av1/rutor.rs.
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use super::modes::neg_deinterleave;
 use super::*;
 
 // ---------------------------------------------------------------------------
-// Hjälp: slump, bitar och huvuden
+// Helpers: random numbers, bits and headers
 // ---------------------------------------------------------------------------
 
 struct Rng(u64);
@@ -36,13 +36,13 @@ impl Rng {
         self.next() >> 63 != 0
     }
 
-    /// Sant en gång på `of`.
+    /// True one time in `of`.
     fn chance(&mut self, of: usize) -> bool {
         self.below(of) == 0
     }
 }
 
-/// Skriver bitar med den högsta först, så som f(n) läser dem.
+/// Writes bits with the highest first, the way f(n) reads them.
 #[derive(Default)]
 struct Bits {
     bytes: Vec<u8>,
@@ -72,7 +72,7 @@ impl Bits {
         self.f(n, value as u32 & ((1u32 << n) - 1));
     }
 
-    /// trailing_bits, och OBU:ns huvud med storleksfält framför.
+    /// trailing_bits, and the header of the OBU with a size field in front.
     fn obu(mut self, obu_type: u8) -> Vec<u8> {
         self.flag(true);
         let mut out = vec![obu_type << 3 | 2];
@@ -90,20 +90,20 @@ impl Bits {
     }
 }
 
-/// OrderHintBits i sekvenserna här.
+/// OrderHintBits in the sequences here.
 const ORDER_HINT_BITS: u32 = 7;
 
-/// Det i sekvenshuvudet som tolkningen av en ruta bryr sig om.
+/// What the parsing of a tile cares about in the sequence header.
 #[derive(Clone, Copy, Debug)]
 struct Seq {
     width: u32,
     height: u32,
-    /// 0: 4:2:0. 1: 4:4:4. 2: 4:2:2, eller vad som helst med 12 bitar.
+    /// 0: 4:2:0. 1: 4:4:4. 2: 4:2:2, or anything with 12 bits.
     profile: u32,
     high_bitdepth: bool,
     twelve_bit: bool,
     mono: bool,
-    /// Bara för profil 2 med 12 bitar; annars följer de av profilen.
+    /// Only for profile 2 with 12 bits; otherwise they follow from the profile.
     sub_x: bool,
     sub_y: bool,
     sb128: bool,
@@ -121,7 +121,7 @@ struct Seq {
     separate_uv_delta_q: bool,
 }
 
-/// 64x64 i 4:2:0 med åtta bitar och alla verktyg avslagna.
+/// 64x64 in 4:2:0 with eight bits and all tools turned off.
 const SEQ: Seq = Seq {
     width: 64,
     height: 64,
@@ -147,7 +147,7 @@ const SEQ: Seq = Seq {
 };
 
 impl Seq {
-    /// mono_chrome finns inte i profil 1.
+    /// mono_chrome does not exist in profile 1.
     fn mono(&self) -> bool {
         self.mono && self.profile != 1
     }
@@ -156,7 +156,7 @@ impl Seq {
         self.profile == 2 && self.high_bitdepth && self.twelve_bit
     }
 
-    /// subsampling_x och subsampling_y så som color_config (5.5.2) ger dem.
+    /// subsampling_x and subsampling_y the way color_config (5.5.2) gives them.
     fn sub(&self) -> (bool, bool) {
         match self.profile {
             _ if self.mono() => (true, true),
@@ -230,17 +230,17 @@ impl Seq {
     }
 }
 
-/// Segmentens del av bildhuvudet (5.9.14).
+/// The segment part of the frame header (5.9.14).
 #[derive(Clone, Copy, Debug)]
 struct Seg {
     update_map: bool,
     temporal_update: bool,
     update_data: bool,
-    /// feature_value där feature_enabled är satt.
+    /// feature_value where feature_enabled is set.
     features: [[Option<i32>; SEG_LVL_MAX]; MAX_SEGMENTS],
 }
 
-/// Det i bildhuvudet som går att välja här. Resten är noll.
+/// What can be chosen in the frame header here. The rest is zero.
 #[derive(Clone, Copy, Debug)]
 struct Frame {
     frame_type: u8,
@@ -250,17 +250,17 @@ struct Frame {
     screen_content: bool,
     force_integer_mv: bool,
     order_hint: u32,
-    /// 7 betyder ingen.
+    /// 7 means none.
     primary_ref_frame: u32,
     refresh: u32,
     ref_idx: [u32; 7],
-    /// frame_size_override_flag, med bredd och höjd.
+    /// frame_size_override_flag, with width and height.
     size: Option<(u32, u32)>,
-    /// use_superres, med coded_denom.
+    /// use_superres, with coded_denom.
     superres: Option<u32>,
     intrabc: bool,
     high_precision_mv: bool,
-    /// None är is_filter_switchable.
+    /// None is is_filter_switchable.
     interp: Option<u32>,
     motion_mode_switchable: bool,
     use_ref_frame_mvs: bool,
@@ -268,29 +268,29 @@ struct Frame {
     tile_cols_log2: u32,
     tile_rows_log2: u32,
     base_q_idx: u32,
-    /// delta_q_y_dc, delta_q_u_dc, delta_q_u_ac, delta_q_v_dc och delta_q_v_ac.
+    /// delta_q_y_dc, delta_q_u_dc, delta_q_u_ac, delta_q_v_dc and delta_q_v_ac.
     delta_q: [i32; 5],
-    /// qm_y, qm_u och qm_v.
+    /// qm_y, qm_u and qm_v.
     qm: Option<[u32; 3]>,
     seg: Option<Seg>,
     delta_q_res: Option<u32>,
-    /// delta_lf_res och delta_lf_multi.
+    /// delta_lf_res and delta_lf_multi.
     delta_lf: Option<(u32, bool)>,
     cdef_bits: u32,
     lr_type: [u32; 3],
-    /// lr_unit_shift, lr_unit_extra_shift och lr_uv_shift.
+    /// lr_unit_shift, lr_unit_extra_shift and lr_uv_shift.
     lr_shift: [bool; 3],
     tx_select: bool,
     reference_select: bool,
     skip_mode: bool,
     warped: bool,
     reduced_tx_set: bool,
-    /// GmType för LAST_FRAME..=ALTREF_FRAME, och slump till parametrarna.
+    /// GmType for LAST_FRAME..=ALTREF_FRAME, and random numbers for the parameters.
     gm: [u8; 7],
     gm_bits: u64,
 }
 
-/// En visad nyckelbild med TX_MODE_LARGEST och inga verktyg.
+/// A shown key frame with TX_MODE_LARGEST and no tools.
 const KEY: Frame = Frame {
     frame_type: KEY_FRAME,
     show_frame: true,
@@ -348,7 +348,7 @@ impl Frame {
         self.frame_type == KEY_FRAME && self.show_frame
     }
 
-    /// UpscaledWidth, FrameWidth och FrameHeight (5.9.5 och 5.9.8).
+    /// UpscaledWidth, FrameWidth and FrameHeight (5.9.5 and 5.9.8).
     fn dims(&self, seq: &Seq) -> (u32, u32, u32) {
         let (upscaled, height) = self.size.unwrap_or((seq.width, seq.height));
         let width = match self.superres {
@@ -361,8 +361,8 @@ impl Frame {
         (upscaled, width, height)
     }
 
-    /// 5.9.2, som en OBU. `hints` är RefOrderHint för platserna, och
-    /// `skip_mode_bit` säger om skip_mode_present ska finnas med.
+    /// 5.9.2, as an OBU. `hints` is RefOrderHint for the slots, and
+    /// `skip_mode_bit` says whether skip_mode_present is to be included.
     fn obu(&self, seq: &Seq, hints: &[u32; 8], skip_mode_bit: bool) -> Vec<u8> {
         let mut w = Bits::default();
         let intra = self.intra();
@@ -400,7 +400,7 @@ impl Frame {
                 w.f(ORDER_HINT_BITS, hint);
             }
         }
-        // frame_size och superres_params
+        // frame_size and superres_params
         let size = |w: &mut Bits| {
             if let Some((frame_width, frame_height)) = self.size {
                 w.f(16, frame_width - 1);
@@ -429,7 +429,7 @@ impl Frame {
                 w.f(3, idx);
             }
             if self.size.is_some() && !error_resilient {
-                // frame_size_with_refs: storleken tas inte från någon referens.
+                // frame_size_with_refs: the size is not taken from any reference.
                 for _ in 0..7 {
                     w.flag(false); // found_ref
                 }
@@ -451,7 +451,7 @@ impl Frame {
         if !self.disable_cdf_update {
             w.flag(self.disable_frame_end_update_cdf);
         }
-        // tile_info med jämnt fördelade rutor
+        // tile_info with uniformly spaced tiles
         let sb_shift = if seq.sb128 { 5 } else { 4 };
         let sbs = |pixels: u32| (2 * ((pixels + 7) >> 3) + (1 << sb_shift) - 1) >> sb_shift;
         let max_cols_log2 = tile_log2(1, sbs(width).min(64));
@@ -461,7 +461,7 @@ impl Frame {
         w.flag(true); // uniform_tile_spacing_flag
         for (log2, max) in [(cols_log2, max_cols_log2), (rows_log2, max_rows_log2)] {
             for _ in 0..log2 {
-                w.flag(true); // increment_tile_cols_log2 och increment_tile_rows_log2
+                w.flag(true); // increment_tile_cols_log2 and increment_tile_rows_log2
             }
             if log2 < max {
                 w.flag(false);
@@ -531,7 +531,7 @@ impl Frame {
                 }
             }
         }
-        // delta_q_params och delta_lf_params
+        // delta_q_params and delta_lf_params
         let delta_q_present = self.base_q_idx > 0 && self.delta_q_res.is_some();
         if self.base_q_idx > 0 {
             w.flag(delta_q_present);
@@ -546,8 +546,8 @@ impl Frame {
                 }
             }
         }
-        // Den som väljer värdena ser till att inget segment med ALT_Q gör
-        // bilden förlustfri eller tvärtom; då räcker det här.
+        // Whoever chooses the values makes sure that no segment with ALT_Q makes
+        // the picture lossless or the opposite; this is then enough.
         let coded_lossless = self.base_q_idx == 0 && deltas == [0; 5];
         let all_lossless = coded_lossless && upscaled == width;
         // loop_filter_params
@@ -562,7 +562,7 @@ impl Frame {
             w.f(2, 0); // cdef_damping_minus_3
             w.f(2, self.cdef_bits);
             for _ in 0..1 << self.cdef_bits {
-                w.f(6, 0); // cdef_y_pri_strength och cdef_y_sec_strength
+                w.f(6, 0); // cdef_y_pri_strength and cdef_y_sec_strength
                 if !seq.mono() {
                     w.f(6, 0);
                 }
@@ -620,7 +620,7 @@ impl Frame {
                     }
                 };
                 for _ in 0..params {
-                    // decode_subexp: subexp_more_bits = 0 och tre bitar.
+                    // decode_subexp: subexp_more_bits = 0 and three bits.
                     w.flag(false);
                     w.f(3, (bits & 7) as u32);
                     bits = bits.rotate_right(3);
@@ -631,11 +631,11 @@ impl Frame {
     }
 }
 
-/// En ström under uppbyggnad. Huvudena går genom `obu::Parser`, som i drift.
+/// A stream under construction. The headers go through `obu::Parser`, as in operation.
 struct Stream {
     seq: Seq,
     parser: Parser,
-    /// RefOrderHint för varje plats.
+    /// RefOrderHint for each slot.
     hints: [u32; 8],
 }
 
@@ -646,11 +646,11 @@ impl Stream {
         Self { seq, parser, hints: [0; 8] }
     }
 
-    /// Läser bildhuvudet för `f` och låter bilden räknas som avkodad.
+    /// Reads the frame header for `f` and lets the picture count as decoded.
     fn frame(&mut self, f: &Frame) -> Arc<FrameHeader> {
         let mut last = String::new();
-        // skip_mode_present finns bara när skipModeAllowed är 1, och det
-        // beror på referenserna: pröva utan och med.
+        // skip_mode_present exists only when skipModeAllowed is 1, and that
+        // depends on the references: try without and with.
         for skip_mode_bit in [false, true] {
             let mut parser = self.parser.clone();
             match parser.obu_whole(&f.obu(&self.seq, &self.hints, skip_mode_bit)) {
@@ -673,7 +673,7 @@ impl Stream {
     }
 }
 
-/// Bildens rutnät runt en ruta.
+/// The grids of the picture around a tile.
 struct Grids {
     hdr: Arc<FrameHeader>,
     cdfs: Box<Cdfs>,
@@ -686,12 +686,12 @@ struct Grids {
     lr_dims: [(usize, usize); 3],
     prev_segment_ids: Option<Vec<u8>>,
     motion_field: Vec<MfMv>,
-    /// DeltaLFs för varje block i den ruta som tolkades sist.
+    /// DeltaLFs for each block in the tile that was parsed last.
     delta_lf: Vec<[i8; 4]>,
 }
 
-/// Det som blev av en ruta: raderna som gick att tolka, felet om det blev
-/// ett, och om slutet stämde.
+/// What became of a tile: the rows that could be parsed, the error if there was
+/// one, and whether the end was right.
 struct Parsed {
     rows: Vec<RowRec>,
     error: Option<Error>,
@@ -731,7 +731,7 @@ impl Grids {
         }
     }
 
-    /// Tolkar rutan `tile` ur `data`.
+    /// Parses the tile `tile` from `data`.
     fn parse(&mut self, tile: usize, data: &[u8]) -> Parsed {
         let hdr = self.hdr.clone();
         let seq = &hdr.seq;
@@ -766,21 +766,21 @@ impl Grids {
         };
         let mut parser = TileParser::new(setup);
         let mut parsed = Parsed { rows: Vec::new(), error: None, clean: false };
-        // Minst ett anrop, också när rutan inte har några rader att ge.
+        // At least one call, also when the tile has no rows to give.
         for _ in 0..parser.sb_rows().max(1) {
             let mut rec = RowRec::default();
             match parser.parse_sb_row(&mut rec) {
                 Ok(()) => parsed.rows.push(rec),
                 Err(error) => {
                     parsed.error = Some(error);
-                    // Efter ett fel går rutan inte att fortsätta med.
+                    // After an error the tile cannot be continued.
                     assert!(parser.parse_sb_row(&mut rec).is_err());
                     break;
                 }
             }
         }
         if parsed.error.is_none() {
-            assert_eq!(parser.parse_sb_row(&mut RowRec::default()), Err(Error::Invalid("rutan har inga fler rader")));
+            assert_eq!(parser.parse_sb_row(&mut RowRec::default()), Err(Error::Invalid("the tile has no more rows")));
         }
         self.delta_lf = std::mem::take(&mut parser.seen_delta_lf);
         parsed.clean = parser.finish().1;
@@ -792,9 +792,9 @@ impl Grids {
     }
 }
 
-/// Det återskapandet litar på i raderna som tolkningen lämnar ifrån sig,
-/// vad strömmen än innehöll: leden räcker precis, och inget pekar utanför
-/// bilden, paletten eller tabellerna.
+/// What the reconstruction trusts in the rows that the parsing hands over,
+/// whatever the stream contained: the lists are exactly long enough, and nothing points
+/// outside the picture, the palette or the tables.
 fn check(rows: &[RowRec], hdr: &FrameHeader) {
     let seq = &hdr.seq;
     let top = 1i32 << (7 + seq.bit_depth);
@@ -802,7 +802,7 @@ fn check(rows: &[RowRec], hdr: &FrameHeader) {
         let (mut txs, mut coefs, mut colors, mut maps, mut warp) = (0, 0, 0, 0, 0);
         for b in &rec.blocks {
             let (row, col) = (usize::from(b.mi_row), usize::from(b.mi_col));
-            assert!(row < hdr.mi_rows && col < hdr.mi_cols && usize::from(b.mi_size) < BLOCK_SIZES, "block utanför bilden");
+            assert!(row < hdr.mi_rows && col < hdr.mi_cols && usize::from(b.mi_size) < BLOCK_SIZES, "a block outside the picture");
             for (plane, &size) in b.palette_size.iter().enumerate() {
                 if size == 0 {
                     continue;
@@ -829,7 +829,7 @@ fn check(rows: &[RowRec], hdr: &FrameHeader) {
             assert!(b.angle_delta.iter().all(|d| (-3..=3).contains(d)) && b.cfl_alpha.iter().all(|a| (-16..=16).contains(a)));
             let planes = if b.has(B_HAS_CHROMA) { 3 } else { 1 };
             for t in &rec.txs[txs..txs + usize::from(b.tx_count)] {
-                assert!(t.plane() < planes && usize::from(t.tx_size) < TX_SIZES_ALL && t.tx_type() < 16, "omöjligt transformblock");
+                assert!(t.plane() < planes && usize::from(t.tx_size) < TX_SIZES_ALL && t.tx_type() < 16, "impossible transform block");
                 let (sx, sy) = if t.plane() == 0 { (0, 0) } else { (usize::from(seq.subsampling_x), usize::from(seq.subsampling_y)) };
                 assert!(usize::from(t.x4) < hdr.mi_cols >> sx && usize::from(t.y4) < hdr.mi_rows >> sy, "transformblock utanför bilden");
                 let area = usize::from(TX_WIDTH[usize::from(t.tx_size)]).min(32) * usize::from(TX_HEIGHT[usize::from(t.tx_size)]).min(32);
@@ -850,8 +850,8 @@ fn check(rows: &[RowRec], hdr: &FrameHeader) {
     }
 }
 
-/// Rutnätet efter en ruta som gick att tolka: allt i rutan är skrivet och
-/// inget värde pekar utanför en tabell.
+/// The grid after a tile that could be parsed: everything in the tile is written and
+/// no value points outside a table.
 fn check_grid(grids: &Grids, tile: usize) {
     let hdr = &grids.hdr;
     assert!(grids.delta_lf.iter().flatten().all(|&d| (-MAX_LOOP_FILTER..=MAX_LOOP_FILTER).contains(&i32::from(d))));
@@ -867,10 +867,10 @@ fn check_grid(grids: &Grids, tile: usize) {
                 assert_eq!(mi.ref_frame, [INTRA_FRAME, NONE]);
                 continue;
             }
-            // Vektorerna som används håller sig inom det is_mv_valid tillåter
-            // (5.11.26), och har bildens noggrannhet: hela bildpunkter med
-            // force_integer_mv och med intrabc, annars kvartar om inte
-            // allow_high_precision_mv är satt.
+            // The vectors that are used stay within what is_mv_valid allows
+            // (5.11.26), and have the precision of the picture: whole pixels with
+            // force_integer_mv and with intrabc, otherwise quarters unless
+            // allow_high_precision_mv is set.
             let step = if hdr.force_integer_mv || mi.ref_frame[0] == INTRA_FRAME {
                 8
             } else if hdr.allow_high_precision_mv {
@@ -888,8 +888,8 @@ fn check_grid(grids: &Grids, tile: usize) {
     }
 }
 
-/// Räknar vad blocken i `rows` använde, så att proven med slumpat data kan
-/// visa att de når alla delar av tolkningen.
+/// Counts what the blocks in `rows` used, so that the tests with random data can
+/// show that they reach all parts of the parsing.
 fn reach(reached: &mut std::collections::BTreeMap<&'static str, usize>, rows: &[RowRec], hdr: &FrameHeader) {
     let mut mark = |name: &'static str, on: bool| *reached.entry(name).or_default() += usize::from(on);
     for rec in rows {
@@ -941,7 +941,7 @@ fn reach(reached: &mut std::collections::BTreeMap<&'static str, usize>, rows: &[
     }
 }
 
-/// Det som bara syns i rutnätet, efter en ruta som gick att tolka.
+/// What shows only in the grid, after a tile that could be parsed.
 fn reach_grid(reached: &mut std::collections::BTreeMap<&'static str, usize>, grids: &Grids, tile: usize) {
     let hdr = &grids.hdr;
     let mut mark = |name: &'static str, on: bool| *reached.entry(name).or_default() += usize::from(on);
@@ -967,14 +967,14 @@ fn reach_grid(reached: &mut std::collections::BTreeMap<&'static str, usize>, gri
 }
 
 // ---------------------------------------------------------------------------
-// Hjälp: en kodare som skriver det SymbolDecoder läser
+// Helpers: an encoder that writes what SymbolDecoder reads
 // ---------------------------------------------------------------------------
 
-/// Symbolavkodningen i 8.2.6 gjord baklänges. `low` är var i det möjliga
-/// området vi står, med alla bitar kvar så att en minnessiffra kan vandra
-/// hur långt upp som helst; strömmen är `low` med bitarna omvända.
+/// The symbol decoding in 8.2.6 done backward. `low` is where in the possible
+/// range we are, with all bits kept so that a carry can travel
+/// any distance up; the stream is `low` with the bits inverted.
 struct Coder {
-    /// Den högsta biten först.
+    /// The highest bit first.
     low: Vec<bool>,
     rng: u32,
 }
@@ -998,8 +998,8 @@ impl Coder {
         assert!(value == 0 && !carry, "kodaren gick utanför sitt område");
     }
 
-    /// En symbol ur en tabell så som de ligger i `Cdfs`. Tabellen ändras
-    /// inte, så det här gäller bilder med disable_cdf_update.
+    /// A symbol from a table the way they are stored in `Cdfs`. The table does not
+    /// change, so this applies to pictures with disable_cdf_update.
     fn symbol(&mut self, cdf: &[u16], symbol: usize) {
         let n = cdf.len() - 1;
         assert!(symbol < n);
@@ -1015,7 +1015,7 @@ impl Coder {
         self.low.extend(std::iter::repeat_n(false, bits as usize));
     }
 
-    /// En bit med read_bool.
+    /// A bit with read_bool.
     fn bit(&mut self, bit: bool) {
         self.symbol(&[1 << 14, 1 << 15, 0], usize::from(bit));
     }
@@ -1033,11 +1033,11 @@ impl Coder {
         }
     }
 
-    /// Rutans data, avslutad som 8.2.4 kräver: där avkodaren står kommer en
-    /// etta och sedan bara nollor. Avkodaren har då läst 15 bitar längre än
-    /// den har förbrukat, och det närmaste talet uppåt som slutar så ligger
-    /// alltid i området, som är minst 1 << 15 brett. Nollorna efter ettan
-    /// behövs inte, så svaret är den kortaste rutan med de här symbolerna.
+    /// The data of the tile, ended as 8.2.4 requires: where the decoder stands comes a
+    /// one and then only zeros. The decoder has then read 15 bits further than
+    /// it has consumed, and the nearest number upward that ends that way is
+    /// always in the range, which is at least 1 << 15 wide. The zeros after the one
+    /// are not needed, so the answer is the shortest tile with these symbols.
     fn finish(mut self) -> Vec<u8> {
         let tail = self.low[self.low.len() - 15..].iter().fold(0u32, |acc, &bit| acc << 1 | u32::from(bit));
         self.add((0x3fff + 0x8000 - tail) & 0x7fff);
@@ -1054,7 +1054,7 @@ impl Coder {
     }
 }
 
-/// Bitarna i en golombkod för `x` (minst 1), som coeffs läser dem.
+/// The bits of a Golomb code for `x` (at least 1), the way coeffs reads them.
 fn golomb(x: u32) -> Vec<u8> {
     let length = 32 - x.leading_zeros();
     let mut bits = vec![0; length as usize - 1];
@@ -1064,7 +1064,7 @@ fn golomb(x: u32) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// Små funktioner mot standardens text
+// Small functions against the text of the standard
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1073,7 +1073,8 @@ fn tolkaren_kan_lamnas_till_en_annan_trad() {
     sendable::<TileParser<'static>>();
 }
 
-/// 5.11.9: varje skillnad ger ett eget segment under max, och skillnaden noll ger det förutsagda.
+/// 5.11.9: each difference gives its own segment below max, and the difference zero gives the
+/// predicted one.
 #[test]
 fn neg_deinterleave_ger_varje_segment_en_gang() {
     for max in 1..=8 {
@@ -1087,7 +1088,7 @@ fn neg_deinterleave_ger_varje_segment_en_gang() {
             assert_eq!(neg_deinterleave(0, reference, max), reference);
         }
     }
-    // Räknat för hand ur 5.11.9.
+    // Computed by hand from 5.11.9.
     let mapped = |reference: i32| -> Vec<i32> { (0..8).map(|diff| neg_deinterleave(diff, reference, 8)).collect() };
     assert_eq!(mapped(0), [0, 1, 2, 3, 4, 5, 6, 7]);
     assert_eq!(mapped(3), [3, 4, 2, 5, 1, 6, 0, 7]);
@@ -1095,13 +1096,13 @@ fn neg_deinterleave_ger_varje_segment_en_gang() {
     assert_eq!(mapped(7), [7, 6, 5, 4, 3, 2, 1, 0]);
 }
 
-/// CeilLog2 (4.7) och inverse_recenter (5.9.29). Båda är hjälp inne i
-/// palette.rs och filt.rs, och behöver synas hit (`pub(super)`).
+/// CeilLog2 (4.7) and inverse_recenter (5.9.29). Both are helpers inside
+/// palette.rs and filt.rs, and need to be visible here (`pub(super)`).
 #[test]
 fn ceil_log2_och_inverse_recenter() {
     use super::filt::inverse_recenter;
     use super::palette::ceil_log2;
-    // 4.7: det minsta k med x <= 1 << k.
+    // 4.7: the smallest k with x <= 1 << k.
     let expected = [0, 0, 1, 2, 2, 3, 3, 3, 3, 4];
     for (x, &k) in expected.iter().enumerate() {
         assert_eq!(ceil_log2(x as u32), k, "CeilLog2({x})");
@@ -1116,7 +1117,7 @@ fn ceil_log2_och_inverse_recenter() {
     assert_eq!(inverse_recenter(8, 16), 16);
     assert_eq!(inverse_recenter(8, 17), 17);
     assert_eq!(inverse_recenter(0, 5), 5);
-    // Varje v under 2r + 1 ger ett eget värde i 0..=2r.
+    // Every v below 2r + 1 gives its own value in 0..=2r.
     for r in 0..20 {
         let mut seen = vec![false; 2 * r as usize + 1];
         for v in 0..=2 * r {
@@ -1125,8 +1126,8 @@ fn ceil_log2_och_inverse_recenter() {
     }
 }
 
-/// get_scan (5.11.41): varje avsökning besöker varje plats en gång, och de
-/// tre sorterna väljs som standarden säger.
+/// get_scan (5.11.41): every scan visits every position once, and the
+/// three kinds are chosen as the standard says.
 #[test]
 fn avsokningarna_ar_hela_och_ratt_valda() {
     for tx_size in 0..TX_SIZES_ALL as u8 {
@@ -1154,7 +1155,7 @@ fn avsokningarna_ar_hela_och_ratt_valda() {
         }
         out
     };
-    // Default_Scan_4x4 börjar 0, 1, 4, 8, 5, 2. Mrow går rad för rad och Mcol kolumn för kolumn.
+    // Default_Scan_4x4 starts 0, 1, 4, 8, 5, 2. Mrow goes row by row and Mcol column by column.
     assert_eq!(scan(TX_4X4, DCT_DCT), [0, 1, 5, -1, 2, 4, -1, -1, 3, -1, -1, -1, -1, -1, -1, -1]);
     assert_eq!(scan(TX_4X4, IDTX), scan(TX_4X4, DCT_DCT));
     assert_eq!(scan(TX_4X4, ADST_ADST), scan(TX_4X4, DCT_DCT));
@@ -1164,7 +1165,7 @@ fn avsokningarna_ar_hela_och_ratt_valda() {
     for tx_type in [H_DCT, H_ADST, H_FLIPADST] {
         assert_eq!(scan(TX_4X4, tx_type), [0, 4, -1, -1, 1, 5, -1, -1, 2, -1, -1, -1, 3, -1, -1, -1]);
     }
-    // De med en sida på 64 läses som sin lägre del, med bara en avsökning.
+    // Those with a side of 64 are read as their lower part, with only one scan.
     for tx_type in 0..16 {
         assert!(matches!(get_scan(TX_64X64, tx_type), Scan::Long(scan) if scan.len() == 1024));
         assert!(matches!(get_scan(TX_16X64, tx_type), Scan::Long(scan) if scan.len() == 512));
@@ -1172,7 +1173,7 @@ fn avsokningarna_ar_hela_och_ratt_valda() {
     }
 }
 
-/// scatter lägger aldrig något utanför `out`, och bara till och med den märkta.
+/// scatter never puts anything outside `out`, and only up to and including the marked one.
 #[test]
 fn scatter_haller_sig_inom_out() {
     let mut rng = Rng(0x5ca7_7e12);
@@ -1206,7 +1207,7 @@ fn scatter_haller_sig_inom_out() {
     }
 }
 
-/// blockWidth och blockHeight i palette_tokens (5.11.49).
+/// blockWidth and blockHeight in palette_tokens (5.11.49).
 #[test]
 fn fargkartans_matt() {
     assert_eq!(color_map_size(BLOCK_8X8, 0, 1, 1), (8, 8));
@@ -1217,12 +1218,12 @@ fn fargkartans_matt() {
     assert_eq!(color_map_size(BLOCK_64X64, 1, 1, 1), (32, 32));
     assert_eq!(color_map_size(BLOCK_16X64, 1, 1, 1), (8, 32));
     assert_eq!(color_map_size(BLOCK_32X8, 1, 1, 1), (16, 4));
-    // Under fyra punkter läggs två till.
+    // Below four pixels two are added.
     assert_eq!(color_map_size(BLOCK_4X16, 1, 1, 1), (4, 8));
     assert_eq!(color_map_size(BLOCK_16X4, 1, 1, 1), (8, 4));
     assert_eq!(color_map_size(BLOCK_4X4, 1, 1, 1), (4, 4));
     assert_eq!(color_map_size(BLOCK_4X4, 0, 1, 1), (4, 4));
-    // Omöjliga värden ger ändå ett mått som går att använda.
+    // Impossible values still give dimensions that can be used.
     for mi_size in [22u8, 100, 255] {
         for plane in [0, 1, 2, 9] {
             let (w, h) = color_map_size(mi_size, plane, 7, 9);
@@ -1231,13 +1232,13 @@ fn fargkartans_matt() {
     }
 }
 
-/// 7.12.3, steg 1, räknat för hand.
+/// 7.12.3, step 1, computed by hand.
 #[test]
 fn omkvantiseringen_klipper_och_maskar() {
     let (max8, max10, max12) = ((1 << 15) - 1, (1 << 17) - 1, (1 << 19) - 1);
     assert_eq!(dequant(3, false, 100, 0, max8), 300);
     assert_eq!(dequant(3, true, 100, 0, max8), -300);
-    // Klippningen: - ( 1 << ( 7 + BitDepth ) ) till ( 1 << ( 7 + BitDepth ) ) - 1.
+    // The clipping: - ( 1 << ( 7 + BitDepth ) ) to ( 1 << ( 7 + BitDepth ) ) - 1.
     assert_eq!(dequant(1000, false, 1000, 0, max8), 32767);
     assert_eq!(dequant(1000, true, 1000, 0, max8), -32768);
     assert_eq!(dequant(1000, false, 1000, 0, max10), 131071);
@@ -1253,18 +1254,19 @@ fn omkvantiseringen_klipper_och_maskar() {
     assert_eq!(dequant(0x80001, true, 32, 0, max12), -32);
     // 12558 * 1336 = 16777488 = ( 1 << 24 ) + 272
     assert_eq!(dequant(12558, false, 1336, 0, max8), 272);
-    // Det största som går: 0xFFFFF gånger den största vikten, Round2( 29247 * 255, 5 ) = 233062,
-    // ryms inte i 32 bitar. 233062 = 16 * 14566 + 6, så produkten är 6 * ( 1 << 20 ) - 233062 efter masken.
+    // The largest possible: 0xFFFFF times the largest weight, Round2( 29247 * 255, 5 ) = 233062,
+    // does not fit in 32 bits. 233062 = 16 * 14566 + 6, so the product is
+    // 6 * ( 1 << 20 ) - 233062 after the mask.
     assert_eq!(dequant(0xf_ffff, false, 233_062, 0, 0xff_ffff), 6_058_394);
     assert_eq!(dequant(0xf_ffff, true, 233_062, 0, 0xff_ffff), -6_058_394);
     assert_eq!(dequant(0xf_ffff, false, 233_062, 0, max12), 524287);
-    // dqDenom 2 och 4, med delningen mot noll.
+    // dqDenom 2 and 4, with the division toward zero.
     assert_eq!(dequant(7, false, 1, 1, max8), 3);
     assert_eq!(dequant(7, true, 1, 1, max8), -3);
     assert_eq!(dequant(7, false, 1, 2, max8), 1);
     assert_eq!(dequant(7, true, 1, 2, max8), -1);
     assert_eq!(dequant(0x80001, true, 32, 1, max12), -16);
-    // Maskningen kommer före delningen: 0x80002 * 34 = 0x1100044, och 0x100044 / 4 = 262161.
+    // The masking comes before the division: 0x80002 * 34 = 0x1100044, and 0x100044 / 4 = 262161.
     assert_eq!(dequant(0x80002, false, 34, 2, max12), 262_161);
     assert_eq!(dequant(0x80002, true, 34, 2, max12), -262_161);
     for tx_size in 0..TX_SIZES_ALL as u8 {
@@ -1277,36 +1279,36 @@ fn omkvantiseringen_klipper_och_maskar() {
     }
 }
 
-/// Kvantiseringsmatriserna: Round2( q * vikt, 5 ) och rätt vikt för platsen.
-/// Vikterna är avlästa i standardens tabell Quantizer_Matrix. Valet av
-/// matris ligger i `qm_weights` i coef.rs för att kunna prövas här.
+/// The quantizer matrices: Round2( q * weight, 5 ) and the right weight for the position.
+/// The weights are read from the table Quantizer_Matrix in the standard. The choice of
+/// matrix is in `qm_weights` in coef.rs so that it can be tested here.
 #[test]
 fn kvantiseringsmatrisen_mot_handraknat() {
     use super::coef::qm_weights;
-    // Round2( q * vikt, AOM_QM_BITS )
+    // Round2( q * weight, AOM_QM_BITS )
     assert_eq!(weigh(100, 32), 100);
     assert_eq!(weigh(100, 43), 134);
-    assert_eq!(weigh(104, 38), 124); // 123,5 avrundas uppåt
+    assert_eq!(weigh(104, 38), 124); // 123.5 is rounded up
     assert_eq!(weigh(1, 15), 0);
     assert_eq!(weigh(1, 16), 1);
     assert_eq!(weigh(29247, 255), 233_062);
-    // Nivå 0, luma, 4x4: första raden är 32, 43, 73, 97.
+    // Level 0, luma, 4x4: the first row is 32, 43, 73, 97.
     let m = qm_weights(0, 0, usize::from(TX_4X4), DCT_DCT).unwrap();
     assert_eq!(m.len(), 16);
     assert_eq!(m[..5], [32, 43, 73, 97, 43]);
     assert_eq!(m[15], 200);
-    // Nivå 0, luma, 8x8: tredje raden börjar 38, 40, 54 och sista platsen är 220.
+    // Level 0, luma, 8x8: the third row starts 38, 40, 54 and the last position is 220.
     let m = qm_weights(0, 0, usize::from(TX_8X8), ADST_ADST).unwrap();
     assert_eq!(m.len(), 64);
     assert_eq!(m[16..19], [38, 40, 54]);
     assert_eq!(m[63], 220);
-    // Andra nivåer och plan, på platser som är avlästa en och en.
+    // Other levels and planes, at positions read one by one.
     assert_eq!(qm_weights(0, 1, usize::from(TX_4X4), DCT_DCT).unwrap()[1], 46);
     assert_eq!(qm_weights(7, 0, usize::from(TX_8X8), DCT_DCT).unwrap()[63], 105);
     assert_eq!(qm_weights(3, 1, usize::from(TX_16X16), DCT_DCT).unwrap()[17], 31);
     assert_eq!(qm_weights(5, 0, usize::from(TX_4X16), DCT_DCT).unwrap()[63], 136);
     assert_eq!(qm_weights(14, 0, usize::from(TX_32X32), DCT_DCT).unwrap()[1023], 32);
-    // De med en sida på 64 har samma matris som sin lägre del.
+    // Those with a side of 64 have the same matrix as their lower part.
     assert_eq!(qm_weights(9, 1, usize::from(TX_64X16), DCT_DCT).unwrap()[40], 34);
     for level in 0..15 {
         for ptype in 0..2 {
@@ -1318,14 +1320,14 @@ fn kvantiseringsmatrisen_mot_handraknat() {
             same(TX_32X64, TX_32X32);
             same(TX_16X64, TX_16X32);
             same(TX_64X16, TX_32X16);
-            // Varje storlek får precis så många vikter som den har platser.
+            // Each size gets exactly as many weights as it has positions.
             for tx in 0..TX_SIZES_ALL {
                 let area = usize::from(TX_WIDTH[tx]).min(32) * usize::from(TX_HEIGHT[tx]).min(32);
                 assert_eq!(qm_weights(level, ptype, tx, DCT_DCT).map(<[u8]>::len), Some(area), "nivå {level} storlek {tx}");
             }
         }
     }
-    // Ingen matris: nivå 15, IDTX och transformerna åt ett håll.
+    // No matrix: level 15, IDTX and the one-directional transforms.
     assert!(qm_weights(15, 0, usize::from(TX_8X8), DCT_DCT).is_none());
     for tx_type in IDTX..16 {
         assert!(qm_weights(0, 0, usize::from(TX_8X8), tx_type).is_none());
@@ -1336,18 +1338,18 @@ fn kvantiseringsmatrisen_mot_handraknat() {
 }
 
 // ---------------------------------------------------------------------------
-// Handgjorda rutor: varje symbol vald, svaret räknat för hand
+// Handmade tiles: every symbol chosen, the answer computed by hand
 // ---------------------------------------------------------------------------
 
-/// En nyckelbild utan tabelluppdatering, så att varje symbol läses med
-/// tabellernas startvärden.
+/// A key frame without table updates, so that every symbol is read with
+/// the initial values of the tables.
 fn still(seq: Seq, f: Frame) -> (Grids, Box<Cdfs>) {
     let hdr = Stream::new(seq).frame(&Frame { disable_cdf_update: true, ..f });
     let cdfs = Cdfs::new(hdr.base_q_idx);
     (Grids::new(&hdr), cdfs)
 }
 
-/// Den minsta rutan: 64x64 i gråskala, ett block utan koefficienter.
+/// The smallest tile: 64x64 in grayscale, one block without coefficients.
 #[test]
 fn en_handgjord_ruta_slutar_rent() {
     let (mut grids, cdfs) = still(Seq { mono: true, ..SEQ }, KEY);
@@ -1365,14 +1367,14 @@ fn en_handgjord_ruta_slutar_rent() {
     assert_eq!(rec.blocks.len(), 1);
     let b = &rec.blocks[0];
     assert_eq!((b.mi_row, b.mi_col, b.mi_size, b.y_mode, b.flags, b.tx_count), (0, 0, BLOCK_64X64, DC_PRED, B_SKIP, 1));
-    // Transformblocket finns med fast det saknar koefficienter.
+    // The transform block is there although it has no coefficients.
     assert_eq!(rec.txs, [TxRec::new(0, 0, 0, TX_64X64, DCT_DCT, 0)]);
     assert!(rec.coefs.is_empty() && rec.palette_colors.is_empty() && rec.color_maps.is_empty() && rec.warp.is_empty());
     check(&parsed.rows, &grids.hdr);
     check_grid(&grids, 0);
     for (row, col) in [(0, 0), (7, 9), (15, 15)] {
         let mi = grids.mi(row, col);
-        // CompGroupIdxs och CompoundIdxs läses aldrig från block inom bilden, så de prövas inte.
+        // CompGroupIdxs and CompoundIdxs are never read from intra blocks, so they are not checked.
         let flags = mi.flags & (MI_SKIP | MI_INTER | MI_SKIP_MODE);
         assert_eq!((mi.mi_size, mi.inter_tx_size, flags, mi.ref_frame, mi.y_mode), (BLOCK_64X64, TX_64X64, MI_SKIP, [INTRA_FRAME, NONE], DC_PRED));
         let rules = Rules::new(&level_params(&grids.hdr));
@@ -1380,26 +1382,26 @@ fn en_handgjord_ruta_slutar_rent() {
         assert_ne!(grids.tx[0][row * grids.cols + col], Cell::default());
     }
 
-    // Utfyllnad med nollor efter slutet är tillåten (8.2.4).
+    // Padding with zeros after the end is allowed (8.2.4).
     let mut padded = data.clone();
     padded.extend([0, 0, 0]);
     let parsed = grids.parse(0, &padded);
     assert!(parsed.error.is_none() && parsed.clean);
-    // Samma symboler men något annat efter dem: då stämmer inte slutet.
+    // The same symbols but something else after them: the end is then not right.
     let mut longer = data.clone();
     longer.push(0x01);
     let parsed = grids.parse(0, &longer);
     assert!(parsed.error.is_none() && !parsed.clean);
     padded.push(0x80);
     assert!(!grids.parse(0, &padded).clean);
-    // Utan data finns ingen ruta.
+    // Without data there is no tile.
     let parsed = grids.parse(0, &[]);
-    assert_eq!(parsed.error, Some(Error::Invalid("rutans data tog slut")));
+    assert_eq!(parsed.error, Some(Error::Invalid("the tile's data ran out")));
     assert!(!parsed.clean);
 }
 
-/// En handgjord ruta med skador: avklippt ger den aldrig ett rent slut, och
-/// med en bit ändrad får det bli vad som helst utom panik.
+/// A handmade tile with damage: truncated it never gives a clean end, and
+/// with one bit changed anything may come out except a panic.
 fn damage(grids: &mut Grids, data: &[u8]) {
     let hdr = grids.hdr.clone();
     assert!(data.last().is_some_and(|&last| last != 0), "rutan ska vara den kortaste");
@@ -1419,30 +1421,30 @@ fn damage(grids: &mut Grids, data: &[u8]) {
     }
 }
 
-/// Allt fram till koefficienterna i en bild om 8x8 i gråskala: ett block
-/// och ett transformblock om 8x8 i luma.
+/// Everything up to the coefficients in an 8x8 grayscale picture: one block
+/// and one 8x8 luma transform block.
 fn block_8x8(c: &mut Coder, cdfs: &Cdfs, tx_type_symbol: usize) {
-    // 64, 32 och 16 delas utan symbol eftersom de sticker ut ur bilden.
+    // 64, 32 and 16 are split without a symbol since they stick out of the picture.
     c.symbol(&cdfs.partition_w8[0].table(), usize::from(PARTITION_NONE));
     c.symbol(&cdfs.skip[0].table(), 0);
     c.symbol(&cdfs.intra_frame_y_mode[0][0].table(), usize::from(DC_PRED));
-    // all_zero: txSzCtx 1 för 8x8, och ctx 0 när transformblocket är hela blocket.
+    // all_zero: txSzCtx 1 for 8x8, and ctx 0 when the transform block is the whole block.
     c.symbol(&cdfs.txb_skip[1][0].table(), 0);
-    // intra_tx_type: TX_SET_INTRA_1, Tx_Size_Sqr 8x8 och intraDir DC_PRED.
-    // Tx_Type_Intra_Inv_Set1 börjar IDTX, DCT_DCT, V_DCT.
+    // intra_tx_type: TX_SET_INTRA_1, Tx_Size_Sqr 8x8 and intraDir DC_PRED.
+    // Tx_Type_Intra_Inv_Set1 starts IDTX, DCT_DCT, V_DCT.
     c.symbol(&cdfs.intra_tx_type_set1[1][usize::from(DC_PRED)].table(), tx_type_symbol);
 }
 
-/// En enda koefficient på plats 0, så stor att den fortsätter med en golombkod.
+/// A single coefficient at position 0, so large that it continues with a Golomb code.
 fn dc_with_golomb(base_q_idx: u32, negative: bool, golomb_bits: &[u8]) -> Parsed {
     let (mut grids, cdfs) = still(Seq { width: 8, height: 8, mono: true, ..SEQ }, Frame { base_q_idx, ..KEY });
     let mut c = Coder::new();
     block_8x8(&mut c, &cdfs, 1);
-    // eob_pt: 8x8 har eobMultisize 2, och ctx 0 för transformer åt två håll. Symbol 0 ger eob 1.
+    // eob_pt: 8x8 has eobMultisize 2, and ctx 0 for two-directional transforms. Symbol 0 gives eob 1.
     c.symbol(&cdfs.eob_pt_64[0][0].table(), 0);
-    // coeff_base_eob med ctx 0 för c == 0: symbol 2 ger nivå 3.
+    // coeff_base_eob with ctx 0 for c == 0: symbol 2 gives level 3.
     c.symbol(&cdfs.coeff_base_eob[1][0][0].table(), 2);
-    // coeff_br fyra gånger med 3, ctx 0 för plats 0 utan grannar: nivå 15.
+    // coeff_br four times with 3, ctx 0 for position 0 without neighbors: level 15.
     for _ in 0..4 {
         c.symbol(&cdfs.coeff_br[1][0][0].table(), 3);
     }
@@ -1453,8 +1455,8 @@ fn dc_with_golomb(base_q_idx: u32, negative: bool, golomb_bits: &[u8]) -> Parsed
     parsed
 }
 
-/// Golombkoden i coeffs (5.11.39) och 7.12.3 efter den, mot handräknat.
-/// Dc_Qlookup[ 0 ] är 8 för index 1 och 1336 för index 255.
+/// The Golomb code in coeffs (5.11.39) and 7.12.3 after it, against hand calculation.
+/// Dc_Qlookup[ 0 ] is 8 for index 1 and 1336 for index 255.
 #[test]
 fn golombkoden_och_omkvantiseringen_i_en_handgjord_ruta() {
     let dc = |base_q_idx: u32, negative: bool, x: u32| -> i32 {
@@ -1466,13 +1468,13 @@ fn golombkoden_och_omkvantiseringen_i_en_handgjord_ruta() {
         assert_eq!(rec.coefs.len(), 1);
         rec.coefs[0].value()
     };
-    // Nivån är x + 14, och koefficienten nivån gånger 8.
+    // The level is x + 14, and the coefficient the level times 8.
     assert_eq!(dc(1, false, 1), 15 * 8);
     assert_eq!(dc(1, true, 1), -15 * 8);
     assert_eq!(dc(1, false, 2), 16 * 8);
     assert_eq!(dc(1, false, 3), 17 * 8);
     assert_eq!(dc(1, true, 1000), -1014 * 8);
-    // Klippningen för åtta bitar.
+    // The clipping for eight bits.
     assert_eq!(dc(1, false, 4081), 4095 * 8);
     assert_eq!(dc(1, false, 4082), 32767);
     assert_eq!(dc(1, true, 4082), -32768);
@@ -1480,41 +1482,42 @@ fn golombkoden_och_omkvantiseringen_i_en_handgjord_ruta() {
     // dq & 0xFFFFFF: 12558 * 1336 = ( 1 << 24 ) + 272.
     assert_eq!(dc(255, false, 12544), 272);
     assert_eq!(dc(255, true, 12544), -272);
-    // Den längsta koden som får finnas har 20 bitar i sin längd. Med bara
-    // ettor efter blir nivån 0xFFFFF + 14, och Quant & 0xFFFFF gör den till 13.
+    // The longest code allowed has 20 bits in its length. With only
+    // ones after it the level becomes 0xFFFFF + 14, and Quant & 0xFFFFF makes it 13.
     assert_eq!(dc(1, false, 0xf_ffff), 13 * 8);
     assert_eq!(dc(1, true, 1 << 19), -32768);
-    // En nolla till och koden är för lång (6.10.34).
+    // One more zero and the code is too long (6.10.34).
     for zeros in [20, 21, 32, 100] {
         let parsed = dc_with_golomb(1, false, &vec![0; zeros]);
-        assert_eq!(parsed.error, Some(Error::Invalid("för lång golombkod i en koefficient")));
+        assert_eq!(parsed.error, Some(Error::Invalid("too long a golomb code in a coefficient")));
         assert!(!parsed.clean && parsed.rows.is_empty());
     }
 }
 
-/// En koefficient på plats 16 i ett transformblock om 8x8 (rad 2, kolumn 0):
-/// där är vikten 38 i Quantizer_Matrix[ 0 ][ 0 ]. Ac_Qlookup[ 0 ][ 96 ] är 104.
+/// A coefficient at position 16 in an 8x8 transform block (row 2, column 0):
+/// the weight there is 38 in Quantizer_Matrix[ 0 ][ 0 ]. Ac_Qlookup[ 0 ][ 96 ] is 104.
 #[test]
 fn kvantiseringsmatrisen_i_en_handgjord_ruta() {
     let run = |qm: Option<[u32; 3]>, tx_type_symbol: usize, negative: bool| -> (usize, i32, u8) {
         let (mut grids, cdfs) = still(Seq { width: 8, height: 8, mono: true, ..SEQ }, Frame { base_q_idx: 96, qm, ..KEY });
         let mut c = Coder::new();
         block_8x8(&mut c, &cdfs, tx_type_symbol);
-        // eob_pt 3 ger eob 3, och eob_extra lägger till 1: eob 4. Default_Scan_8x8 börjar 0, 1, 8, 16.
+        // eob_pt 3 gives eob 3, and eob_extra adds 1: eob 4. Default_Scan_8x8 starts 0, 1, 8, 16.
         c.symbol(&cdfs.eob_pt_64[0][0].table(), 2);
         c.symbol(&cdfs.eob_extra[1][0][0].table(), 1);
-        // c = 3, plats 16: coeff_base_eob med ctx 1 (c <= 64 / 8). Symbol 2 ger nivå 3.
+        // c = 3, position 16: coeff_base_eob with ctx 1 (c <= 64 / 8). Symbol 2 gives level 3.
         c.symbol(&cdfs.coeff_base_eob[1][0][1].table(), 2);
-        // coeff_br: inga grannar, och platsen ligger utanför de två första raderna och kolumnerna: ctx 14.
+        // coeff_br: no neighbors, and the position is outside the first two rows and columns: ctx 14.
         c.symbol(&cdfs.coeff_br[1][0][14].table(), 0);
-        // c = 2, plats 8 (rad 1, kolumn 0): grannen två rader ner har nivå 3, så
-        // mag är 3 och ctx ( 3 + 1 ) >> 1 plus Coeff_Base_Ctx_Offset[ TX_8X8 ][ 1 ][ 0 ] = 2 + 1.
+        // c = 2, position 8 (row 1, column 0): the neighbor two rows down has level 3, so
+        // mag is 3 and ctx ( 3 + 1 ) >> 1 plus Coeff_Base_Ctx_Offset[ TX_8X8 ][ 1 ][ 0 ] = 2 + 1.
         c.symbol(&cdfs.coeff_base[1][0][3].table(), 0);
-        // c = 1, plats 1 (rad 0, kolumn 1): inga grannar, ctx 0 plus Coeff_Base_Ctx_Offset[ TX_8X8 ][ 0 ][ 1 ] = 1.
+        // c = 1, position 1 (row 0, column 1): no neighbors, ctx 0 plus
+        // Coeff_Base_Ctx_Offset[ TX_8X8 ][ 0 ][ 1 ] = 1.
         c.symbol(&cdfs.coeff_base[1][0][1].table(), 0);
-        // c = 0, plats 0: ctx 0.
+        // c = 0, position 0: ctx 0.
         c.symbol(&cdfs.coeff_base[1][0][0].table(), 0);
-        // sign_bit för den enda koefficienten som inte är noll.
+        // sign_bit for the only coefficient that is not zero.
         c.bit(negative);
         let data = c.finish();
         let parsed = grids.parse(0, &data);
@@ -1529,22 +1532,22 @@ fn kvantiseringsmatrisen_i_en_handgjord_ruta() {
         assert!(rec.coefs[0].last());
         (rec.coefs[0].pos(), rec.coefs[0].value(), rec.txs[0].tx_type())
     };
-    // Utan matris: 3 * 104.
+    // Without a matrix: 3 * 104.
     assert_eq!(run(None, 1, false), (16, 312, DCT_DCT));
-    // Med matris: q2 = Round2( 104 * 38, 5 ) = 124, och 3 * 124.
+    // With a matrix: q2 = Round2( 104 * 38, 5 ) = 124, and 3 * 124.
     assert_eq!(run(Some([0, 0, 0]), 1, false), (16, 372, DCT_DCT));
     assert_eq!(run(Some([0, 0, 0]), 1, true), (16, -372, DCT_DCT));
     assert_eq!(run(Some([0, 0, 0]), 4, false), (16, 372, ADST_ADST));
-    // Nivå 15 är ingen matris, och IDTX får aldrig någon.
+    // Level 15 is no matrix, and IDTX never gets one.
     assert_eq!(run(Some([15, 0, 0]), 1, false), (16, 312, DCT_DCT));
     assert_eq!(run(Some([0, 0, 0]), 0, false), (16, 312, IDTX));
 }
 
-/// read_lr_unit (5.11.58) med decode_signed_subexp_with_ref_bool, NS(n) och
-/// inverse_recenter: tre enheter efter varandra, räknade för hand.
+/// read_lr_unit (5.11.58) with decode_signed_subexp_with_ref_bool, NS(n) and
+/// inverse_recenter: three units in a row, computed by hand.
 #[test]
 fn loop_restoration_i_en_handgjord_ruta() {
-    // lr_type 1 är RESTORE_SWITCHABLE, och enheterna blir 64 punkter breda.
+    // lr_type 1 is RESTORE_SWITCHABLE, and the units become 64 pixels wide.
     let seq = Seq { width: 192, mono: true, restoration: true, ..SEQ };
     let (mut grids, cdfs) = still(seq, Frame { lr_type: [1, 0, 0], ..KEY });
     assert_eq!(grids.lr_dims[0], (1, 3));
@@ -1555,58 +1558,58 @@ fn loop_restoration_i_en_handgjord_ruta() {
     };
     let mut c = Coder::new();
 
-    // Första enheten: Wiener. Förra värdet är Wiener_Taps_Mid = 3, -7, 15.
+    // First unit: Wiener. The previous value is Wiener_Taps_Mid = 3, -7, 15.
     c.symbol(&cdfs.restoration_type.table(), usize::from(RESTORE_WIENER));
-    // j = 0: området är -5..=10 (16 värden), k = 1 och r = 8. Två gånger
-    // subexp_more_bools ger mk = 4, och 16 <= 4 + 3 * 4: NS( 12 ). L(3) = 7 är
-    // minst m = 4, så en bit till: ( 7 << 1 ) - 4 + 1 = 11. v = 15 är udda:
-    // 8 - 8 = 0, alltså det minsta värdet -5.
+    // j = 0: the range is -5..=10 (16 values), k = 1 and r = 8. Two times
+    // subexp_more_bools gives mk = 4, and 16 <= 4 + 3 * 4: NS( 12 ). L(3) = 7 is
+    // at least m = 4, so one more bit: ( 7 << 1 ) - 4 + 1 = 11. v = 15 is odd:
+    // 8 - 8 = 0, thus the smallest value -5.
     c.bits(&[1, 1, 1, 1, 1, 1]);
-    // j = 1: -23..=8 (32 värden), k = 2 och r = 16. Ingen mer bit: L(2) = 3,
-    // udda: 16 - 2 = 14, alltså -9.
+    // j = 1: -23..=8 (32 values), k = 2 and r = 16. No more bit: L(2) = 3,
+    // odd: 16 - 2 = 14, thus -9.
     c.bits(&[0, 1, 1]);
-    // j = 2: -17..=46 (64 värden), k = 3 och r = 32. En mer bit ger mk = 8,
-    // sedan L(3) = 5: v = 13, udda: 32 - 7 = 25, alltså 8.
+    // j = 2: -17..=46 (64 values), k = 3 and r = 32. One more bit gives mk = 8,
+    // then L(3) = 5: v = 13, odd: 32 - 7 = 25, thus 8.
     c.bits(&[1, 0, 1, 0, 1]);
-    // Andra passet börjar om från Wiener_Taps_Mid.
-    // j = 0: L(1) = 0 ger v = 0 och samma som förra: 3.
+    // The second pass starts over from Wiener_Taps_Mid.
+    // j = 0: L(1) = 0 gives v = 0 and the same as before: 3.
     c.bits(&[0, 0]);
-    // j = 1: två mer bitar ger mk = 8 och 32 <= 8 + 3 * 8: NS( 24 ) med m = 8.
-    // L(4) = 2 är mindre än m: v = 10, jämnt: 16 + 5 = 21, alltså -2.
+    // j = 1: two more bits give mk = 8 and 32 <= 8 + 3 * 8: NS( 24 ) with m = 8.
+    // L(4) = 2 is less than m: v = 10, even: 16 + 5 = 21, thus -2.
     c.bits(&[1, 1, 0, 0, 1, 0]);
-    // j = 2: två mer bitar ger mk = 16 och 64 <= 16 + 3 * 16: NS( 48 ) med
-    // m = 16. L(5) = 31 och en bit till: 62 - 16 + 1 = 47. v = 63, udda:
-    // 32 - 32 = 0, alltså det minsta värdet -17.
+    // j = 2: two more bits give mk = 16 and 64 <= 16 + 3 * 16: NS( 48 ) with
+    // m = 16. L(5) = 31 and one more bit: 62 - 16 + 1 = 47. v = 63, odd:
+    // 32 - 32 = 0, thus the smallest value -17.
     c.bits(&[1, 1, 1, 1, 1, 1, 1, 1]);
     block(&mut c, 0);
 
-    // Andra enheten: self-guided. lr_sgr_set = 14 har r0 = 2 och r1 = 0.
+    // Second unit: self-guided. lr_sgr_set = 14 has r0 = 2 and r1 = 0.
     c.symbol(&cdfs.restoration_type.table(), usize::from(RESTORE_SGRPROJ));
     c.literal(4, 14);
-    // i = 0: -96..=31 (128 värden), k = 4, förra värdet -32 och r = 64. Två
-    // mer bitar ger mk = 32 och 128 <= 32 + 3 * 32: NS( 96 ) med m = 32.
-    // L(6) = 40 och en bit 0: 80 - 32 = 48. v = 80, jämnt: 64 + 40 = 104,
-    // alltså 8. i = 1 läses inte: Clip3( -32, 95, 128 - 8 ) = 95.
+    // i = 0: -96..=31 (128 values), k = 4, the previous value -32 and r = 64. Two
+    // more bits give mk = 32 and 128 <= 32 + 3 * 32: NS( 96 ) with m = 32.
+    // L(6) = 40 and a bit 0: 80 - 32 = 48. v = 80, even: 64 + 40 = 104,
+    // thus 8. i = 1 is not read: Clip3( -32, 95, 128 - 8 ) = 95.
     c.bits(&[1, 1, 1, 0, 1, 0, 0, 0, 0]);
     block(&mut c, 1);
 
-    // Tredje enheten: Wiener igen, nu räknat från den första.
+    // Third unit: Wiener again, now counted from the first one.
     c.symbol(&cdfs.restoration_type.table(), usize::from(RESTORE_WIENER));
-    // j = 0: förra -5, r = 0. L(1) = 1: v = 1 är större än 2r: 1, alltså -4.
+    // j = 0: previous -5, r = 0. L(1) = 1: v = 1 is greater than 2r: 1, thus -4.
     c.bits(&[0, 1]);
-    // j = 1: förra -9, r = 14. En mer bit ger mk = 4, sedan L(2) = 1: v = 5,
-    // udda: 14 - 3 = 11, alltså -12.
+    // j = 1: previous -9, r = 14. One more bit gives mk = 4, then L(2) = 1: v = 5,
+    // odd: 14 - 3 = 11, thus -12.
     c.bits(&[1, 0, 0, 1]);
-    // j = 2: förra 8, r = 25. L(3) = 0: samma som förra.
+    // j = 2: previous 8, r = 25. L(3) = 0: the same as the previous.
     c.bits(&[0, 0, 0, 0]);
-    // Andra passet. j = 0: förra 3, r = 8. L(1) = 1: 8 - 1 = 7, alltså 2.
+    // The second pass. j = 0: previous 3, r = 8. L(1) = 1: 8 - 1 = 7, thus 2.
     c.bits(&[0, 1]);
-    // j = 1: förra -2, r = 21, och 2r är större än 32: räknat från andra
-    // hållet, 31 - inverse_recenter( 10, v ). L(2) = 2: 10 + 1 = 11 och
-    // 31 - 11 = 20, alltså -3.
+    // j = 1: previous -2, r = 21, and 2r is greater than 32: counted from the other
+    // end, 31 - inverse_recenter( 10, v ). L(2) = 2: 10 + 1 = 11 and
+    // 31 - 11 = 20, thus -3.
     c.bits(&[0, 1, 0]);
-    // j = 2: förra -17, r = 0. En mer bit ger mk = 8, sedan L(3) = 7: v = 15,
-    // alltså -2.
+    // j = 2: previous -17, r = 0. One more bit gives mk = 8, then L(3) = 7: v = 15,
+    // thus -2.
     c.bits(&[1, 0, 1, 1, 1]);
     block(&mut c, 1);
 
@@ -1627,9 +1630,9 @@ fn loop_restoration_i_en_handgjord_ruta() {
     damage(&mut grids, &data);
 }
 
-/// read_delta_lf (5.11.13) med delta_lf_multi, som ingen av kodarna i
-/// tests/av1/rutor.rs använder: ett värde per filter, vart och ett med sin
-/// tabell, och klippt till MAX_LOOP_FILTER.
+/// read_delta_lf (5.11.13) with delta_lf_multi, which none of the encoders in
+/// tests/av1/rutor.rs use: one value per filter, each with its own
+/// table, and clipped to MAX_LOOP_FILTER.
 #[test]
 fn delta_lf_multi_i_en_handgjord_ruta() {
     let run = |seq: Seq, multi: bool, deltas: usize| -> [i8; 4] {
@@ -1649,7 +1652,7 @@ fn delta_lf_multi_i_en_handgjord_ruta() {
                     c.symbol(cdf, 2);
                     c.bit(false);
                 }
-                // DELTA_LF_SMALL: delta_lf_rem_bits = 2 ger n = 3, och
+                // DELTA_LF_SMALL: delta_lf_rem_bits = 2 gives n = 3, and
                 // delta_lf_abs_bits = 5: 5 + 8 + 1 = 14, minus: -28
                 1 => {
                     c.symbol(cdf, 3);
@@ -1657,9 +1660,9 @@ fn delta_lf_multi_i_en_handgjord_ruta() {
                     c.literal(3, 5);
                     c.bit(true);
                 }
-                // 0: inget tecken läses
+                // 0: no sign is read
                 2 => c.symbol(cdf, 0),
-                // det största som går att skriva: 255 + 256 + 1 = 512, plus: klipps till 63
+                // the largest that can be written: 255 + 256 + 1 = 512, plus: clipped to 63
                 _ => {
                     c.symbol(cdf, 3);
                     c.literal(3, 7);
@@ -1670,7 +1673,7 @@ fn delta_lf_multi_i_en_handgjord_ruta() {
         }
         c.symbol(&cdfs.intra_frame_y_mode[0][0].table(), usize::from(DC_PRED));
         if !seq.mono {
-            // uv_mode: 8x8 får använda CfL, och YMode är DC_PRED.
+            // uv_mode: 8x8 may use CfL, and YMode is DC_PRED.
             c.symbol(&cdfs.uv_mode_cfl_allowed[usize::from(DC_PRED)].table(), usize::from(DC_PRED));
         }
         let data = c.finish();
@@ -1683,15 +1686,15 @@ fn delta_lf_multi_i_en_handgjord_ruta() {
         damage(&mut grids, &data);
         delta_lf
     };
-    // Tre plan: FRAME_LF_COUNT värden. Ett plan: två färre. Utan multi: ett.
+    // Three planes: FRAME_LF_COUNT values. One plane: two fewer. Without multi: one.
     assert_eq!(run(SEQ, true, 4), [4, -28, 0, 63]);
     assert_eq!(run(Seq { mono: true, ..SEQ }, true, 2), [4, -28, 0, 0]);
     assert_eq!(run(SEQ, false, 1), [4, 0, 0, 0]);
     assert_eq!(run(Seq { mono: true, ..SEQ }, false, 1), [4, 0, 0, 0]);
 }
 
-/// En bild som förutsäger från en nyckelbild, utan tabelluppdatering och
-/// med tabellernas startvärden.
+/// A picture that predicts from a key frame, without table updates and
+/// with the initial values of the tables.
 fn moving(seq: Seq, f: Frame) -> (Grids, Box<Cdfs>) {
     let mut stream = Stream::new(seq);
     stream.frame(&KEY);
@@ -1701,12 +1704,12 @@ fn moving(seq: Seq, f: Frame) -> (Grids, Box<Cdfs>) {
     (Grids::new(&hdr), cdfs)
 }
 
-/// Två block om 8x4 i en bild som förutsäger från en annan: det övre med
-/// NEWMV utan grannar, det undre med NEWMV räknat från det övre (7.10.2).
-/// Vektorerna läses i hela bildpunkter (force_integer_mv), i kvartar och i
-/// åttondelar, och filtret läses för båda hållen (enable_dual_filter).
-/// Ingen av kodarna i tests/av1/rutor.rs ger hela bildpunkter eller två
-/// filter i bilder som förutsäger från andra, så de prövas här.
+/// Two 8x4 blocks in a picture that predicts from another: the upper one with
+/// NEWMV without neighbors, the lower one with NEWMV counted from the upper (7.10.2).
+/// The vectors are read in whole pixels (force_integer_mv), in quarters and in
+/// eighths, and the filter is read for both directions (enable_dual_filter).
+/// None of the encoders in tests/av1/rutor.rs give whole pixels or two
+/// filters in inter pictures, so they are tested here.
 #[test]
 fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
     let run = |integer: bool, hp: bool| -> [Mv; 2] {
@@ -1717,8 +1720,8 @@ fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
         assert_eq!((hdr.force_integer_mv, hdr.allow_high_precision_mv), (integer, hp));
         assert!(hdr.seq.enable_dual_filter && hdr.interpolation_filter == SWITCHABLE);
         let mut c = Coder::new();
-        // Delarna under en hel bildpunkt, när bilden har dem: mv_fr och mv_hp,
-        // eller mv_class0_fr och mv_class0_hp.
+        // The parts below a whole pixel, when the picture has them: mv_fr and mv_hp,
+        // or mv_class0_fr and mv_class0_hp.
         let fraction = |c: &mut Coder, fr_cdf: &[u16], fr: usize, hp_cdf: &[u16], hp_bit: usize| {
             if !integer {
                 c.symbol(fr_cdf, fr);
@@ -1729,17 +1732,17 @@ fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
         };
         c.symbol(&cdfs.partition_w8[0].table(), usize::from(PARTITION_HORZ));
 
-        // Övre blocket har inga grannar.
+        // The upper block has no neighbors.
         c.symbol(&cdfs.skip[0].table(), 1);
         c.symbol(&cdfs.is_inter[0].table(), 1);
-        // single_ref_p1: lika många grannar framåt som bakåt (inga) ger ctx 1. Bakåt.
+        // single_ref_p1: as many forward neighbors as backward ones (none) gives ctx 1. Backward.
         c.symbol(&cdfs.single_ref[1][0].table(), 1);
-        // single_ref_p2, på samma sätt ctx 1: ALTREF_FRAME.
+        // single_ref_p2, in the same way ctx 1: ALTREF_FRAME.
         c.symbol(&cdfs.single_ref[1][1].table(), 1);
-        // Inga kandidater: NewMvContext är 0, och drl_mode läses inte.
+        // No candidates: NewMvContext is 0, and drl_mode is not read.
         c.symbol(&cdfs.new_mv[0].table(), 0);
         c.symbol(&cdfs.mv_joint[0].table(), usize::from(MV_JOINT_HNZVNZ));
-        // Lodrätt: minus, klass 4 med bitarna 0, 0, 0, 1 (d = 8):
+        // Vertical: minus, class 4 with the bits 0, 0, 0, 1 (d = 8):
         // CLASS0_SIZE << 6 = 128, plus ( d << 3 | mv_fr << 1 | mv_hp ) + 1.
         c.symbol(&cdfs.mv_sign[0][0].table(), 1);
         c.symbol(&cdfs.mv_class[0][0].table(), 4);
@@ -1747,35 +1750,37 @@ fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
             c.symbol(&cdfs.mv_bit[0][0][i].table(), bit);
         }
         fraction(&mut c, &cdfs.mv_fr[0][0].table(), 2, &cdfs.mv_hp[0][0].table(), 0);
-        // Vågrätt: plus, MV_CLASS_0 med mv_class0_bit 1: ( 8 | mv_class0_fr << 1 | mv_class0_hp ) + 1.
+        // Horizontal: plus, MV_CLASS_0 with mv_class0_bit 1:
+        // ( 8 | mv_class0_fr << 1 | mv_class0_hp ) + 1.
         c.symbol(&cdfs.mv_sign[0][1].table(), 0);
         c.symbol(&cdfs.mv_class[0][1].table(), usize::from(MV_CLASS_0));
         c.symbol(&cdfs.mv_class0_bit[0][1].table(), 1);
         fraction(&mut c, &cdfs.mv_class0_fr[0][1][1].table(), 1, &cdfs.mv_class0_hp[0][1].table(), 0);
-        // interp_filter: utan grannar är typen 3 åt båda hållen, så ctx är
-        // 3 för dir 0 och 2 * 4 + 3 för dir 1.
+        // interp_filter: without neighbors the type is 3 in both directions, so ctx is
+        // 3 for dir 0 and 2 * 4 + 3 for dir 1.
         c.symbol(&cdfs.interp_filter[3].table(), usize::from(EIGHTTAP_SHARP));
         c.symbol(&cdfs.interp_filter[11].table(), usize::from(EIGHTTAP_SMOOTH));
 
-        // Undre blocket: grannen ovanför har skip, förutsäger från en annan
-        // bild och har ALTREF_FRAME.
+        // The lower block: the neighbor above has skip, predicts from another
+        // picture and has ALTREF_FRAME.
         c.symbol(&cdfs.skip[1].table(), 1);
         c.symbol(&cdfs.is_inter[0].table(), 1);
-        // single_ref_p1: en granne bakåt och ingen framåt ger ctx 0.
+        // single_ref_p1: one backward neighbor and no forward one gives ctx 0.
         c.symbol(&cdfs.single_ref[0][0].table(), 1);
-        // single_ref_p2: ingen med BWDREF_FRAME eller ALTREF2_FRAME mot en med ALTREF_FRAME ger ctx 0.
+        // single_ref_p2: none with BWDREF_FRAME or ALTREF2_FRAME against one with ALTREF_FRAME gives ctx 0.
         c.symbol(&cdfs.single_ref[0][1].table(), 1);
-        // En kandidat, i raden ovanför, och den var NEWMV: CloseMatches är 1
-        // och NewMvContext 3 - 1. NumMvFound är 1, så drl_mode läses inte.
+        // One candidate, in the row above, and it was NEWMV: CloseMatches is 1
+        // and NewMvContext 3 - 1. NumMvFound is 1, so drl_mode is not read.
         c.symbol(&cdfs.new_mv[2].table(), 0);
         c.symbol(&cdfs.mv_joint[0].table(), usize::from(MV_JOINT_HNZVZ));
-        // Vågrätt: minus, klass 1 med biten 1: CLASS0_SIZE << 3 = 16, plus ( 8 | mv_fr << 1 | mv_hp ) + 1.
+        // Horizontal: minus, class 1 with the bit 1: CLASS0_SIZE << 3 = 16,
+        // plus ( 8 | mv_fr << 1 | mv_hp ) + 1.
         c.symbol(&cdfs.mv_sign[0][1].table(), 1);
         c.symbol(&cdfs.mv_class[0][1].table(), 1);
         c.symbol(&cdfs.mv_bit[0][1][0].table(), 1);
         fraction(&mut c, &cdfs.mv_fr[0][1].table(), 0, &cdfs.mv_hp[0][1].table(), 1);
-        // interp_filter: grannen ovanför har samma referens, så dess filter
-        // är typen: ctx 2 för dir 0 och 2 * 4 + 1 för dir 1.
+        // interp_filter: the neighbor above has the same reference, so its filter
+        // is the type: ctx 2 for dir 0 and 2 * 4 + 1 for dir 1.
         c.symbol(&cdfs.interp_filter[2].table(), usize::from(EIGHTTAP));
         c.symbol(&cdfs.interp_filter[9].table(), usize::from(EIGHTTAP_SHARP));
 
@@ -1806,29 +1811,29 @@ fn vektorer_och_tva_filter_i_en_handgjord_ruta() {
         damage(&mut grids, &data);
         mvs
     };
-    // Hela bildpunkter: mv_fr är 3 och mv_hp 1 utan att läsas.
-    // Övre: -( 128 + ( 64 | 6 | 1 ) + 1 ) = -200 och ( 8 | 6 | 1 ) + 1 = 16.
-    // Undre: kandidaten klipps lodrätt till -( MiRow * 32 ) - ( MV_BORDER + 4 * 8 ) = -192,
-    // och vågrätt 16 - ( 16 + ( 8 | 6 | 1 ) + 1 ) = -16.
+    // Whole pixels: mv_fr is 3 and mv_hp 1 without being read.
+    // Upper: -( 128 + ( 64 | 6 | 1 ) + 1 ) = -200 and ( 8 | 6 | 1 ) + 1 = 16.
+    // Lower: the candidate is clipped vertically to -( MiRow * 32 ) - ( MV_BORDER + 4 * 8 ) = -192,
+    // and horizontally 16 - ( 16 + ( 8 | 6 | 1 ) + 1 ) = -16.
     assert_eq!(run(true, false), [[-200, 16], [-192, -16]]);
-    // Kvartar: mv_hp är 1 utan att läsas.
-    // Övre: -( 128 + ( 64 | 4 | 1 ) + 1 ) = -198 och ( 8 | 2 | 1 ) + 1 = 12.
-    // Undre: 12 - ( 16 + ( 8 | 0 | 1 ) + 1 ) = -14.
+    // Quarters: mv_hp is 1 without being read.
+    // Upper: -( 128 + ( 64 | 4 | 1 ) + 1 ) = -198 and ( 8 | 2 | 1 ) + 1 = 12.
+    // Lower: 12 - ( 16 + ( 8 | 0 | 1 ) + 1 ) = -14.
     assert_eq!(run(false, false), [[-198, 12], [-192, -14]]);
-    // Åttondelar: -( 128 + ( 64 | 4 | 0 ) + 1 ) = -197 och ( 8 | 2 | 0 ) + 1 = 11.
-    // Undre: 11 - ( 16 + ( 8 | 0 | 1 ) + 1 ) = -15.
+    // Eighths: -( 128 + ( 64 | 4 | 0 ) + 1 ) = -197 and ( 8 | 2 | 0 ) + 1 = 11.
+    // Lower: 11 - ( 16 + ( 8 | 0 | 1 ) + 1 ) = -15.
     assert_eq!(run(false, true), [[-197, 11], [-192, -15]]);
 }
 
 // ---------------------------------------------------------------------------
-// Trasiga rutor
+// Broken tiles
 // ---------------------------------------------------------------------------
 
-/// Slumpade värden i sekvenshuvudet: alla format och verktyg, små bilder
-/// med alla sorters mått.
+/// Random values in the sequence header: all formats and tools, small pictures
+/// with all kinds of dimensions.
 fn random_seq(rng: &mut Rng) -> Seq {
     let side = |rng: &mut Rng| -> u32 {
-        // De största behövs för intrabc, som bara får peka minst 256 bildpunkter bakåt.
+        // The largest are needed for intrabc, which may only point at least 256 pixels back.
         let base = [1, 8, 16, 24, 40, 64, 72, 96, 128, 136, 200, 256, 328, 456][rng.below(14)];
         if rng.chance(3) { base + rng.below(8) as u32 } else { base }
     };
@@ -1857,8 +1862,8 @@ fn random_seq(rng: &mut Rng) -> Seq {
     }
 }
 
-/// Slumpade värden i ett bildhuvud, så att alla grenar i tolkningen går att
-/// nå. Det som `base` bestämmer (sorten, referenserna, storleken) står kvar.
+/// Random values in a frame header, so that all branches in the parsing can be
+/// reached. What `base` decides (the type, the references, the size) remains.
 fn random_frame(rng: &mut Rng, seq: &Seq, base: Frame) -> Frame {
     let lossless = rng.chance(8);
     let base_q_idx = if lossless { 0 } else { 1 + rng.below(255) as u32 };
@@ -1874,10 +1879,10 @@ fn random_frame(rng: &mut Rng, seq: &Seq, base: Frame) -> Frame {
                     continue;
                 }
                 *value = match feature {
-                    // Segment 0 behåller bildens kvantiserare, så att bilden
-                    // är förlustfri precis när base_q_idx är noll.
+                    // Segment 0 keeps the quantizer of the picture, so that the picture
+                    // is lossless exactly when base_q_idx is zero.
                     SEG_LVL_ALT_Q if lossless || segment == 0 => None,
-                    // Ibland precis så att segmentet blir förlustfritt.
+                    // Sometimes exactly so that the segment becomes lossless.
                     SEG_LVL_ALT_Q if rng.chance(3) => Some(-(base_q_idx as i32)),
                     SEG_LVL_ALT_Q => Some(rng.below(511) as i32 - 255),
                     SEG_LVL_REF_FRAME => Some(rng.below(8) as i32),
@@ -1922,28 +1927,28 @@ fn random_frame(rng: &mut Rng, seq: &Seq, base: Frame) -> Frame {
     }
 }
 
-/// Data till en ruta: slump i olika former, av olika längd.
+/// Data for a tile: random in various forms, of various lengths.
 fn random_data(rng: &mut Rng, cells: usize) -> Vec<u8> {
     let scale = 1 + rng.below(3);
     let len = 1 + rng.below(8 + cells.min(4096) * scale);
     let mut data: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
     match rng.below(10) {
-        // Bara nollor ger alltid den första symbolen, bara ettor den sista.
+        // Only zeros always gives the first symbol, only ones the last.
         0 => data.fill(0x00),
         1 => data.fill(0xff),
-        // Få olika byte: långa följder av samma symboler.
+        // Few different bytes: long runs of the same symbols.
         2 => {
             for byte in &mut data {
                 *byte = [0x00, 0xff, 0x55, 0x80][usize::from(*byte & 3)];
             }
         }
-        // Slump först, sedan samma byte till slutet.
+        // Random first, then the same byte to the end.
         3 | 4 => {
             let from = rng.below(len);
             let fill = [0x00, 0xff, rng.next() as u8][rng.below(3)];
             data[from..].fill(fill);
         }
-        // Mest nollor, eller mest ettor.
+        // Mostly zeros, or mostly ones.
         5 => {
             for byte in &mut data {
                 *byte &= rng.next() as u8 & rng.next() as u8;
@@ -1959,8 +1964,8 @@ fn random_data(rng: &mut Rng, cells: usize) -> Vec<u8> {
     data
 }
 
-/// Det bilden ärver av andra bilder, med vad som helst i: segment över det
-/// tillåtna och rörelsevektorer åt alla håll.
+/// What the picture inherits from other pictures, with anything in it: segments above what
+/// is allowed and motion vectors in all directions.
 fn random_inheritance(rng: &mut Rng, grids: &mut Grids) {
     let hdr = grids.hdr.clone();
     grids.prev_segment_ids = (!rng.chance(3)).then(|| {
@@ -1977,10 +1982,10 @@ fn random_inheritance(rng: &mut Rng, grids: &mut Grids) {
     }
 }
 
-/// Slumpade rutor mot slumpade huvuden: nyckelbilder, bilder som förutsäger
-/// från andra, bilder bara inom sig själva och bilder med annan storlek än
-/// sina referenser. Tolkningen får aldrig ge panik, aldrig fastna, och det
-/// den lämnar ifrån sig ska hänga ihop vad datat än var.
+/// Random tiles against random headers: key frames, pictures that predict
+/// from others, intra-only pictures and pictures with another size than
+/// their references. The parsing must never panic, never get stuck, and what
+/// it hands over must be consistent whatever the data was.
 #[test]
 fn slumpade_rutor_ger_aldrig_panik() {
     let started = Instant::now();
@@ -1993,24 +1998,24 @@ fn slumpade_rutor_ger_aldrig_panik() {
         let seq = random_seq(&mut rng);
         let mut stream = Stream::new(seq);
         let (w, h) = (seq.width, seq.height);
-        // En annan storlek än sekvensens: aldrig större än den, och inom det
-        // dubbla av varandra så att bilderna får vara referenser åt varandra.
+        // Another size than that of the sequence: never larger than it, and within
+        // twice each other so that the pictures may be references for one another.
         let resized = |rng: &mut Rng| {
             let side = |rng: &mut Rng, side: u32| side.div_ceil(2) + rng.below((side / 2 + 1) as usize) as u32;
             (side(rng, w), side(rng, h))
         };
-        // En nyckelbild på alla platser, sedan en bild som lägger sig på plats 1 till 3 med ett senare ordningstal.
+        // A key frame in all slots, then a picture that goes into slots 1 to 3 with a later order hint.
         let key = Frame { order_hint: 1, size: rng.chance(4).then(|| resized(&mut rng)), ..KEY };
         let key = random_frame(&mut rng, &seq, key);
         let inter = Frame { frame_type: INTER_FRAME, primary_ref_frame: 0, ..KEY };
         let later = Frame { order_hint: 5, refresh: 0x0e, error_resilient: rng.chance(4), ..inter };
         let later = random_frame(&mut rng, &seq, later);
-        // Mellan de två: referenser både framåt och bakåt.
+        // Between the two: references both forward and backward.
         let between = Frame { order_hint: 3, refresh: 0x10, ref_idx: [0, 0, 0, 0, 1, 2, 3], error_resilient: rng.chance(6), ..inter };
         let between = random_frame(&mut rng, &seq, between);
         let intra_only = Frame { frame_type: INTRA_ONLY_FRAME, order_hint: 4, refresh: 0x20, ..KEY };
         let intra_only = random_frame(&mut rng, &seq, intra_only);
-        // En annan storlek än referenserna.
+        // Another size than the references.
         let scaled = Frame { order_hint: 6, refresh: 0x40, ref_idx: [0, 1, 2, 3, 0, 1, 2], size: Some(resized(&mut rng)), ..inter };
         let scaled = random_frame(&mut rng, &seq, scaled);
         for (kind, f) in [key, later, between, intra_only, scaled].iter().enumerate() {
@@ -2048,7 +2053,7 @@ fn slumpade_rutor_ger_aldrig_panik() {
                             reach_grid(&mut reached, &grids, tile);
                         }
                     }
-                    // Samma data en gång till ger samma svar: inget hänger kvar mellan rutorna.
+                    // The same data once more gives the same answer: nothing lingers between the tiles.
                     if round == 0 && tile == 0 {
                         let again = grids.parse(tile, &data);
                         assert_eq!((again.error, again.clean, again.rows.len()), (parsed.error, parsed.clean, parsed.rows.len()));
@@ -2070,19 +2075,19 @@ fn slumpade_rutor_ger_aldrig_panik() {
     assert!(failed >= tiles / 20 && whole >= tiles / 20, "båda utfallen ska prövas: {failed} fel och {whole} hela av {tiles}");
     assert!(seen.iter().all(|&count| count >= 100), "huvudena prövar för lite: {seen:?}");
     println!("provet tog {:?}", started.elapsed());
-    // En trasig ruta ska ge upp fort. Gränsen är vid så att en upptagen dator inte fäller provet.
+    // A broken tile must give up quickly. The limit is wide so that a busy computer does not fail the test.
     assert!(longest < Duration::from_secs(5), "en ruta tog {longest:?}");
 }
 
-/// Det som inte är strömmens fel utan anroparens: rutor som inte finns,
-/// rutnät som är för små och data som saknas helt.
+/// What is not the fault of the stream but of the caller: tiles that do not exist,
+/// grids that are too small and data that is missing entirely.
 #[test]
 fn omojliga_anrop_ger_fel_och_inte_panik() {
     let hdr = Stream::new(Seq { width: 200, height: 136, ..SEQ }).frame(&Frame { tile_cols_log2: 1, tile_rows_log2: 1, ..KEY });
     assert_eq!((hdr.tile_cols, hdr.tile_rows), (2, 2));
     let cdfs = Cdfs::new(hdr.base_q_idx);
     let (rows, cols) = (hdr.mi_rows.div_ceil(32) * 32, hdr.mi_cols.div_ceil(32) * 32);
-    // Kör en ruta med rutnät av de mått som ges. Svarar med felet.
+    // Runs a tile with grids of the given dimensions. Returns the error.
     type Dims = (usize, usize);
     let run = |tile_row: usize, tile_col: usize, mi_dims: Dims, tx_dims: Dims, cdef_dims: Dims, prev_dims: Option<Dims>, data: &[u8]| {
         let mut mi = MiGrid::new(mi_dims.0, mi_dims.1, Mi::default());
@@ -2122,15 +2127,15 @@ fn omojliga_anrop_ger_fel_och_inte_panik() {
     };
     let full = ((rows, cols), (rows, cols), (rows >> 4, cols >> 4));
     let data = [0x5au8; 600];
-    // Rätt mått: rutan går att börja på, vad datat än ger.
+    // The right dimensions: the tile can be started, whatever the data gives.
     let fine = run(1, 1, full.0, full.1, full.2, Some((hdr.mi_rows, hdr.mi_cols)), &data);
-    assert!(!matches!(fine, Err(Error::Invalid("rutnäten räcker inte till bilden" | "rutan finns inte i bilden"))), "{fine:?}");
-    // Rutor som inte finns.
+    assert!(!matches!(fine, Err(Error::Invalid("the grids are not enough for the picture" | "the tile is not in the picture"))), "{fine:?}");
+    // Tiles that do not exist.
     for (tile_row, tile_col) in [(2, 0), (0, 2), (7, 7), (usize::MAX, 0), (0, usize::MAX)] {
-        assert_eq!(run(tile_row, tile_col, full.0, full.1, full.2, None, &data), Err(Error::Invalid("rutan finns inte i bilden")));
+        assert_eq!(run(tile_row, tile_col, full.0, full.1, full.2, None, &data), Err(Error::Invalid("the tile is not in the picture")));
     }
-    // Rutnät som är för små, ett i taget.
-    let short = Err(Error::Invalid("rutnäten räcker inte till bilden"));
+    // Grids that are too small, one at a time.
+    let short = Err(Error::Invalid("the grids are not enough for the picture"));
     assert_eq!(run(0, 0, (rows - 1, cols), full.1, full.2, None, &data), short);
     assert_eq!(run(0, 0, (rows, cols - 1), full.1, full.2, None, &data), short);
     assert_eq!(run(0, 0, (hdr.mi_rows, hdr.mi_cols), full.1, full.2, None, &data), short);
@@ -2141,9 +2146,9 @@ fn omojliga_anrop_ger_fel_och_inte_panik() {
     assert_eq!(run(0, 0, full.0, full.1, (0, 0), None, &data), short);
     assert_eq!(run(0, 0, full.0, full.1, full.2, Some((hdr.mi_rows - 1, hdr.mi_cols)), &data), short);
     assert_eq!(run(0, 0, full.0, full.1, full.2, Some((0, 0)), &data), short);
-    // Inget data alls: bara nollor läses, och rutan tar slut direkt.
-    assert_eq!(run(0, 0, full.0, full.1, full.2, None, &[]), Err(Error::Invalid("rutans data tog slut")));
-    // Näten för loop restoration får vara tomma fast huvudet har filtret på.
+    // No data at all: only zeros are read, and the tile ends at once.
+    assert_eq!(run(0, 0, full.0, full.1, full.2, None, &[]), Err(Error::Invalid("the tile's data ran out")));
+    // The grids for loop restoration may be empty although the header has the filter on.
     let seq = Seq { restoration: true, ..SEQ };
     let hdr = Stream::new(seq).frame(&Frame { lr_type: [2, 3, 1], ..KEY });
     assert!(hdr.frame_restoration_type.iter().all(|&kind| kind != RESTORE_NONE));

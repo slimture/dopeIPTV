@@ -1,4 +1,4 @@
-//! Jämför våra bilder med FFmpegs, som bara används som facit.
+//! Compares our pictures with FFmpeg's, which are only used as the reference.
 use dopeplayer::demux::{Codec, Demuxer, ts::TsDemuxer};
 use dopeplayer::video::mpeg2::{Decoder, Kind, Picture};
 use std::sync::Arc;
@@ -78,7 +78,7 @@ fn samma_bilder_som_ffmpeg() {
     for (name, size, options) in cases {
         let ts = stream(size, options);
         let ours = play(&ts, 1316);
-        // En noggrann omvandling, så att bara verkliga fel syns.
+        // An accurate conversion, so that only real errors show.
         let raw = ffmpeg(
             &["-idct", "faani", "-i", "pipe:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p"],
             &ts,
@@ -127,7 +127,7 @@ fn hal_marks_och_laker() {
     let played = play(&cut, 1316);
     assert!(played.iter().any(|p| p.damaged));
     assert!(!played.last().unwrap().damaged);
-    // Det som inte är märkt ska vara helt rätt.
+    // What is not marked must be entirely right.
     for picture in played.iter().filter(|p| !p.damaged) {
         let same = whole.iter().find(|p| p.pts == picture.pts).unwrap();
         assert!(visible(picture) == visible(same), "{:?}", picture.pts);
@@ -148,7 +148,7 @@ fn trasig_data_kraschar_inte() {
         let mut broken = ts.clone();
         for _ in 0..1 + random() % 200 {
             let at = random() % broken.len();
-            // Paketens huvuden lämnas i fred, så att felen når avkodaren.
+            // The packet headers are left alone, so that the errors reach the decoder.
             if at % 188 > 12 {
                 broken[at] = random() as u8;
             }
@@ -157,7 +157,7 @@ fn trasig_data_kraschar_inte() {
     }
 }
 
-/// Hjälparna används bara i stora bilder, och när allt kommer på en gång.
+/// The helpers are used only in large pictures, and when everything comes at once.
 #[test]
 fn flera_tradar_ger_samma_bilder() {
     let ts = stream("1920x1088", &["-g", "6", "-bf", "2", "-q:v", "9", "-flags", "+ildct+ilme"]);

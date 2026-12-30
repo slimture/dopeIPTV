@@ -1,5 +1,5 @@
-//! Bilden från Direct3D 11 till OpenGL utan datorns minne: låtsaskortet, låtsade tillägg
-//! och Mesas riktiga OpenGL. Allt utom själva anropen till Windows är spelarens egen kod.
+//! The picture from Direct3D 11 to OpenGL without main memory: the fake GPU, fake extensions
+//! and Mesa's real OpenGL. Everything except the actual calls to Windows is the player's own code.
 use crate::common::{alone, play, same};
 use crate::direkt::{self, Screen};
 use crate::fran_kortet::ONE;
@@ -14,7 +14,7 @@ use std::sync::{Arc, MutexGuard};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-/// Ett prov i taget, för vem som ritar gäller hela programmet.
+/// One test at a time, since who draws applies to the whole program.
 struct Turn(#[allow(dead_code)] MutexGuard<'static, ()>);
 
 impl Turn {
@@ -45,9 +45,9 @@ fn both() -> Driver {
 
 fn screen(driver: Driver) -> (Renderer, Screen) {
     let screen = Screen::find(Some).unwrap();
-    // SAFETY: sammanhanget är aktivt tills `screen` släpps, och ritaren släpps först.
+    // SAFETY: the context is active until `screen` is dropped, and the renderer is dropped first.
     let mut renderer = unsafe { Renderer::new(&dxgl::over(Box::new(screen.get()), driver)) }.unwrap();
-    renderer.set_software(false); // Låtsaskortet är ett grafikkort.
+    renderer.set_software(false); // The fake GPU counts as a graphics card.
     (renderer, screen)
 }
 
@@ -55,24 +55,24 @@ fn film(size: &str, count: u32, options: &[&str]) -> Vec<Packet> {
     tools::packets(&tools::encode(&format!("testsrc2=size={size}:rate=25"), count, &[options, &["-x264-params", "bframes=2:keyint=15:ref=3"]].concat()))
 }
 
-/// Ritar filmen på ett sådant kort. Ger om allt gick direkt, och det som sades.
+/// Draws the film on such a GPU. Returns whether everything went directly, and what was said.
 fn draw(codec: Codec, packets: &[Packet], setup: Setup, renderer: &mut Renderer, screen: &mut Screen, what: &str) -> (bool, String) {
     let (choice, worlds) = shown(setup);
     let mut out = String::new();
     let good = direkt::compare(codec, packets, 1, &choice, screen, renderer, &mut out).unwrap();
     println!("{what}, {setup:?}\n{out}");
     sound(&worlds, what);
-    let exact = out.lines().any(|l| l.split_once(" blev exakt som").is_some_and(|(n, _)| n.split_once(" av ").is_some_and(|(a, b)| a == b)));
+    let exact = out.lines().any(|l| l.split_once(" were exactly as").is_some_and(|(n, _)| n.split_once(" of ").is_some_and(|(a, b)| a == b)));
     assert!(exact, "{what}: {out}");
     (good, out)
 }
 
-const DIRECT: &str = "bilden visas direkt från kortet";
+const DIRECT: &str = "the picture is shown straight from the GPU";
 
 #[test]
 fn varje_bild_ritas_som_fran_minnet() {
     let _turn = Turn::take();
-    // Den synliga delen är mindre än den kodade.
+    // The visible part is smaller than the coded one.
     let odd = film("162x90", 60, &[]);
     for (n, driver) in [interop(), objects(), both()].into_iter().enumerate() {
         let (mut renderer, mut screen) = screen(driver);
@@ -80,7 +80,7 @@ fn varje_bild_ritas_som_fran_minnet() {
             let sharpness = if n == late { 2.0 } else { 0.0 };
             renderer.set_view(dopeplayer::draw::view::View { sharpness, ..Default::default() }, 0);
             let (good, out) = draw(Codec::H264, &odd, Setup { late, ..Setup::default() }, &mut renderer, &mut screen, "udda mått");
-            assert!(good && out.contains(DIRECT) && out.contains("60 av 60 bilder ritades direkt"), "{out}");
+            assert!(good && out.contains(DIRECT) && out.contains("60 of 60 pictures were drawn straight"), "{out}");
         }
         assert!(dxgl::locks() >= 240, "{}", dxgl::locks());
         drop(renderer);
@@ -96,7 +96,7 @@ fn storleken_byts_mitt_i() {
     for driver in [interop(), objects()] {
         let (mut renderer, mut screen) = screen(driver);
         let (good, out) = draw(Codec::H264, &mixed, Setup::default(), &mut renderer, &mut screen, "storleksbyten");
-        assert!(good && out.contains("80 av 80 bilder ritades direkt"), "{out}");
+        assert!(good && out.contains("80 of 80 pictures were drawn straight"), "{out}");
         drop(renderer);
         assert_eq!(dxgl::left(), 0);
     }
@@ -106,7 +106,7 @@ fn storleken_byts_mitt_i() {
 fn provstrommarna_ritas_direkt() {
     let _turn = Turn::take();
     let (mut renderer, mut screen) = screen(both());
-    let names = ["H.264 1280x720", "HEVC 1920x1080", "HEVC 1920x1080 tio bitar", "VP9 1920x1080", "VP9 3840x2160 tio bitar", "AV1 1920x1080", "AV1 3840x2160 tio bitar"];
+    let names = ["H.264 1280x720", "HEVC 1920x1080", "HEVC 1920x1080 ten bits", "VP9 1920x1080", "VP9 3840x2160 ten bits", "AV1 1920x1080", "AV1 3840x2160 ten bits"];
     for sample in SAMPLES.iter().filter(|s| names.contains(&s.name)) {
         let (choice, worlds) = shown(Setup::default());
         let mut out = String::new();
@@ -117,14 +117,14 @@ fn provstrommarna_ritas_direkt() {
     }
 }
 
-/// Det som ska räknas om i minnet går dit, och det sägs varför.
+/// What must be converted in memory goes there, and the reason is given.
 #[test]
 fn sammanflatat_gar_genom_minnet() {
     let _turn = Turn::take();
     let (mut renderer, mut screen) = screen(interop());
     let packets = film("160x96", 30, &["-flags", "+ilme+ildct"]);
     let (good, out) = draw(Codec::H264, &packets, Setup::default(), &mut renderer, &mut screen, "sammanflätat");
-    assert!(!good && out.contains("genom datorns minne: den är sammanflätad") && !out.contains(DIRECT), "{out}");
+    assert!(!good && out.contains("the computer's memory: it is interlaced") && !out.contains(DIRECT), "{out}");
 }
 
 #[test]
@@ -132,9 +132,9 @@ fn fel_kort_eller_gammal_drivrutin() {
     let _turn = Turn::take();
     let packets = film("160x96", 30, &[]);
     for (driver, why) in [
-        (Driver { elsewhere: true, ..objects() }, "OpenGL ritar på ett annat kort"),
-        (Driver { elsewhere: true, ..both() }, "OpenGL ritar på ett annat kort"),
-        (Driver::default(), "OpenGL saknar WGL_NV_DX_interop2"),
+        (Driver { elsewhere: true, ..objects() }, "OpenGL draws on another GPU"),
+        (Driver { elsewhere: true, ..both() }, "OpenGL draws on another GPU"),
+        (Driver::default(), "OpenGL lacks WGL_NV_DX_interop2"),
     ] {
         let (mut renderer, mut screen) = screen(driver);
         let (good, out) = draw(Codec::H264, &packets, Setup::default(), &mut renderer, &mut screen, why);
@@ -144,7 +144,7 @@ fn fel_kort_eller_gammal_drivrutin() {
     }
 }
 
-/// Varje steg i OpenGL går fel. Med båda vägarna tar den andra över, annars minnet.
+/// Every step in OpenGL fails. With both paths the other one takes over, otherwise memory.
 #[test]
 fn opengl_sager_nej() {
     let _turn = Turn::take();
@@ -156,9 +156,9 @@ fn opengl_sager_nej() {
             let what = format!("{refuse:?}, reserv {spare}");
             let (mut renderer, mut screen) = screen(Driver { interop: true, objects: spare, refuse: refuse.clone(), ..Driver::default() });
             let (good, out) = draw(Codec::H264, &packets, Setup::default(), &mut renderer, &mut screen, &what);
-            assert!(!good && out.contains("OpenGL tog inte emot kortets minne") != spare, "{what}: {out}");
+            assert!(!good && out.contains("OpenGL did not accept the GPU's memory") != spare, "{what}: {out}");
             if spare {
-                let direct: usize = out.lines().find_map(|l| l.split_once(" av 40 bilder ritades direkt")).unwrap().0.parse().unwrap();
+                let direct: usize = out.lines().find_map(|l| l.split_once(" of 40 pictures were drawn straight")).unwrap().0.parse().unwrap();
                 assert!(direct > 15, "{what}: {out}");
             }
             drop(renderer);
@@ -168,27 +168,27 @@ fn opengl_sager_nej() {
     for refuse in [0, 1, 6].into_iter().flat_map(second) {
         let (mut renderer, mut screen) = screen(Driver { refuse: vec![refuse], ..objects() });
         let (good, out) = draw(Codec::H264, &packets, Setup::default(), &mut renderer, &mut screen, &format!("{refuse:?}"));
-        assert!(!good && out.contains("OpenGL tog inte emot kortets minne"), "{refuse:?}: {out}");
+        assert!(!good && out.contains("OpenGL did not accept the GPU's memory"), "{refuse:?}: {out}");
         drop(renderer);
         assert_eq!(dxgl::left(), 0, "{refuse:?}");
     }
 }
 
-/// Varje steg på kortet går fel.
+/// Every step on the GPU fails.
 #[test]
 fn kortet_sager_nej() {
     let _turn = Turn::take();
     let packets = film("160x96", 40, &[]);
     let (mut renderer, mut screen) = screen(interop());
     for (how, at, why) in [
-        (Fail::Room, 0, "minnet på kortet räckte inte till en bild"),
-        (Fail::Room, 3, "minnet på kortet räckte inte till en bild"),
+        (Fail::Room, 0, "the memory on the GPU was not enough for a picture"),
+        (Fail::Room, 3, "the memory on the GPU was not enough for a picture"),
         (Fail::Split, 0, "låtsasfel"),
         (Fail::Split, 11, "låtsasfel"),
-        (Fail::Decode, 7, "i programvara: "),
-        (Fail::Ready, 0, "i programvara: "),
-        (Fail::Ready, 9, "i programvara: "),
-        (Fail::Never, 12, "i programvara: kortet svarar inte"),
+        (Fail::Decode, 7, "in software: "),
+        (Fail::Ready, 0, "in software: "),
+        (Fail::Ready, 9, "in software: "),
+        (Fail::Never, 12, "in software: the GPU does not answer"),
     ] {
         let setup = Setup { fail: Some((how, at)), ..Setup::default() };
         let (_, out) = draw(Codec::H264, &packets, setup, &mut renderer, &mut screen, why);
@@ -198,7 +198,7 @@ fn kortet_sager_nej() {
     assert_eq!(dxgl::left(), 0);
 }
 
-/// Den som läser en bild som ligger på kortet får samma punkter.
+/// Whoever reads a picture that is on the GPU gets the same pixels.
 #[test]
 fn bilden_gar_att_lasa_fran_kortet() {
     let _turn = Turn::take();
@@ -217,12 +217,12 @@ fn bilden_gar_att_lasa_fran_kortet() {
         let (pictures, routes) = play(Codec::H264, &[], &packets, &choice, Duration::ZERO);
         sound(&worlds, "ingen ritar");
         same(&pictures, &software, "ingen ritar");
-        assert!(routes[1].to_string().starts_with("bilden går genom datorns minne: "), "{routes:?}");
+        assert!(routes[1].to_string().starts_with("the picture goes through the computer's memory: "), "{routes:?}");
     }
 }
 
-/// Bilder som hålls kvar: taket nås och resten går genom minnet, de överlever kortet, en
-/// som redan har visats kommer tillbaka, och en annan tråd läser samtidigt som OpenGL ritar.
+/// Pictures that are held: the limit is reached and the rest go through memory, they outlive the GPU, one
+/// that has already been shown comes back, and another thread reads at the same time as OpenGL draws.
 #[test]
 fn bilder_lever_langre_an_kortet() {
     let _turn = Turn::take();
@@ -252,7 +252,7 @@ fn bilder_lever_langre_an_kortet() {
         };
         std::thread::scope(|scope| {
             let (pictures, soft) = (&held, &software);
-            // Varje bild läses just när den ritas. Kanalen stängs om någon sida går sönder.
+            // Each picture is read just as it is drawn. The channel closes if either side breaks.
             let (now, next) = std::sync::mpsc::sync_channel(0);
             scope.spawn(move || {
                 for n in next {
@@ -274,7 +274,7 @@ fn bilder_lever_langre_an_kortet() {
         });
         renderer.draw(None, None, screen.framebuffer, 160, 96, true);
         held.clear();
-        // Nästa ström på samma kort, och ett nytt kort: det gamla stängs.
+        // The next stream on the same GPU, and a new GPU: the old one is closed.
         decode(&mut held);
         renderer.draw(Some(&held[0]), None, screen.framebuffer, 160, 96, true);
         assert!(renderer.direct());
@@ -286,7 +286,7 @@ fn bilder_lever_langre_an_kortet() {
     }
 }
 
-/// Kortet är borta när någon vill läsa: bilden blir svart, och inget kraschar.
+/// The GPU is gone when someone wants to read: the picture turns black, and nothing crashes.
 #[test]
 fn bilden_som_inte_gar_att_hamta_blir_svart() {
     let _turn = Turn::take();

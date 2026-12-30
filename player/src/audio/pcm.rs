@@ -1,10 +1,10 @@
-//! Okomprimerat ljud: som i Matroska (RFC 9559 med tillhörande lista över
-//! format) och som i Blu-ray, där varje paket börjar med fyra bytes huvud.
+//! Uncompressed audio: as in Matroska (RFC 9559 with its accompanying list of formats) and as in
+//! Blu-ray, where each packet starts with a four-byte header.
 use super::aac::Speaker::{self, *};
 use super::{layout, mp2::Format};
 use crate::demux::AudioInfo;
 
-/// Så märker TS-läsaren ljud från Blu-ray.
+/// This is how the TS reader marks audio from Blu-ray.
 pub const BLURAY: &[u8] = b"HDMV";
 
 #[derive(Debug, Clone, Copy)]
@@ -16,12 +16,12 @@ enum Kind {
 pub struct Pcm {
     pub format: Format,
     pub speakers: Vec<Speaker>,
-    /// Kanalerna varvade, mellan -1 och 1. Allt ner till 32 bitar får plats exakt.
+    /// The channels interleaved, between -1 and 1. Everything down to 32 bits fits exactly.
     pub samples: Vec<f64>,
 }
 
-/// Mer än en sekund av det största som finns ligger aldrig i ett paket, och uppackat
-/// blir det upp till tolv gånger större.
+/// A packet never holds more than one second of the largest there is, and unpacked it gets up to
+/// twelve times larger.
 const MOST: usize = 8 << 20;
 
 pub struct Decoder {
@@ -29,22 +29,22 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// `private` är `AudioInfo::to_bytes`, eller `BLURAY`.
+    /// `private` is `AudioInfo::to_bytes`, or `BLURAY`.
     pub fn new(private: &[u8], big_endian: bool, float: bool) -> Result<Self, String> {
         if private == BLURAY {
             return Ok(Self { kind: Kind::Bluray });
         }
-        let info = AudioInfo::from_bytes(private).ok_or("okomprimerat ljud utan beskrivning")?;
+        let info = AudioInfo::from_bytes(private).ok_or("uncompressed sound without a description")?;
         let known = if float { matches!(info.bits, 32 | 64) } else { matches!(info.bits, 8 | 16 | 24 | 32) };
         if !known || info.rate == 0 || !(1..=64).contains(&info.channels) {
-            return Err(format!("okomprimerat ljud med {} bitar, {} kanaler och {} Hz stöds inte",
+            return Err(format!("uncompressed sound with {} bits, {} channels and {} Hz is not supported",
                 info.bits, info.channels, info.rate));
         }
         let format = Format { rate: info.rate, channels: info.channels as usize };
         Ok(Self { kind: Kind::Plain { format, bits: info.bits, big_endian, float } })
     }
 
-    /// Ett helt paket. Inget om det är trasigt eller tomt.
+    /// A whole packet. None if it is broken or empty.
     pub fn decode(&self, packet: &[u8]) -> Option<Pcm> {
         if packet.len() > MOST {
             return None;
@@ -64,7 +64,7 @@ impl Decoder {
 fn values(data: &[u8], width: usize, big_endian: bool, float: bool) -> Vec<f64> {
     data.chunks_exact(width)
         .map(|bytes| {
-            // Alla blir ett tal om 64 bitar, med det viktigaste först.
+            // All of them become a 64-bit number, most significant first.
             let mut full = [0u8; 8];
             for (n, &byte) in bytes.iter().enumerate() {
                 full[if big_endian { n } else { width - 1 - n }] = byte;
@@ -72,7 +72,7 @@ fn values(data: &[u8], width: usize, big_endian: bool, float: bool) -> Vec<f64> 
             match (float, width) {
                 (true, 4) => f32::from_be_bytes([full[0], full[1], full[2], full[3]]).into(),
                 (true, _) => f64::from_be_bytes(full),
-                // Åtta bitar är utan tecken, som i WAV.
+                // Eight bits are unsigned, as in WAV.
                 (false, 1) => (f64::from(full[0]) - 128.0) / 128.0,
                 (false, _) => i64::from_be_bytes(full) as f64 / 9_223_372_036_854_775_808.0,
             }
@@ -80,7 +80,7 @@ fn values(data: &[u8], width: usize, big_endian: bool, float: bool) -> Vec<f64> 
         .collect()
 }
 
-/// Storlek, kanaler, takt och bitar, och sedan proven med det viktigaste först.
+/// Size, channels, rate and bits, and then the samples, most significant first.
 fn bluray(packet: &[u8]) -> Option<Pcm> {
     let (&[a, b, layout, bits], data) = packet.split_first_chunk::<4>()?;
     let speakers: &[Speaker] = match layout >> 4 {
@@ -102,13 +102,13 @@ fn bluray(packet: &[u8]) -> Option<Pcm> {
         5 => 192_000,
         _ => return None,
     };
-    // 20 bitar ligger överst i 24.
+    // 20 bits sit at the top of 24.
     let width = match bits >> 6 {
         1 => 2,
         2 | 3 => 3,
         _ => return None,
     };
-    // Kanalerna är alltid jämnt antal: en tom följer efter ett udda.
+    // The number of channels is always even: an empty one follows an odd one.
     let stored = speakers.len().next_multiple_of(2);
     let data = &data[..data.len().min(usize::from(a) << 8 | usize::from(b))];
     let whole = data.len() / (stored * width) * stored * width;

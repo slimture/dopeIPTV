@@ -1,30 +1,30 @@
-//! Vem som har fönstret. Systemets avkodare ritar det låsta rakt i det, och bara en i taget kan
-//! rita i ett fönster. Antingen har appen gett ett eget till det låsta (`give`), eller så lånar
-//! vår egen visning ut sitt så länge det behövs (`offer`, `lend`).
+//! Who has the window. The system's decoder draws the protected picture straight into it, and only one
+//! at a time can draw into a window. Either the app has given one of its own for the protected picture
+//! (`give`), or our own display lends out its window for as long as it is needed (`offer`, `lend`).
 //!
-//! Den som tar tillbaka ett fönster väntar tills avkodaren har släppt det, för efteråt kan det
-//! försvinna.
+//! Whoever takes back a window waits until the decoder has released it, because afterwards it may
+//! disappear.
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const STEP: Duration = Duration::from_millis(50);
-/// Så länge väntar vi på ett fönster när ingen har sagt att det finns ett.
+/// We wait this long for a window when nobody has said there is one.
 const PATIENCE: Duration = Duration::from_millis(1500);
-/// Så länge får en avkodare hålla kvar fönstret.
+/// A decoder may hold on to the window this long.
 pub const RELEASE: Duration = Duration::from_secs(5);
 
-/// Väcker visningen när någon börjar eller slutar behöva dess fönster.
+/// Wakes the display when someone starts or stops needing its window.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 struct State {
-    /// Appens eget fönster för det låsta, och om den har sagt något om det alls.
+    /// The app's own window for the protected picture, and whether it has said anything about it at all.
     given: usize,
     known: bool,
-    /// Vår egen visning kan låna ut sitt, och det som den har lånat ut.
+    /// Our own display can lend out its window, and the one it has lent out.
     offered: Option<Wake>,
     lent: usize,
-    /// Så många avkodare väntar på ett fönster eller har det.
+    /// This many decoders are waiting for a window or have it.
     wanting: usize,
     holder: Option<usize>,
     revoked: bool,
@@ -39,14 +39,14 @@ struct Shared {
 #[derive(Clone, Default)]
 pub struct Stage(Arc<Shared>);
 
-/// Fönstret, tills det släpps.
+/// The window, until it is released.
 pub struct Grip {
     stage: Stage,
     pub window: usize,
     _want: Want,
 }
 
-/// Någon behöver fönstret, eller gör det snart igen.
+/// Someone needs the window, or soon will again.
 pub struct Want(Stage);
 
 impl Drop for Want {
@@ -67,7 +67,7 @@ impl Drop for Grip {
 }
 
 impl Grip {
-    /// Fönstret ska lämnas tillbaka nu.
+    /// The window is to be given back now.
     pub fn is_revoked(&self) -> bool {
         self.stage.lock().revoked
     }
@@ -78,7 +78,7 @@ impl Stage {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Väntar tills ingen har `window`. Falskt när det tog för lång tid.
+    /// Waits until nobody has `window`. False when it took too long.
     fn clear(&self, mut state: MutexGuard<State>, window: usize) -> bool {
         let end = Instant::now() + RELEASE;
         while state.holder == Some(window) {
@@ -92,8 +92,8 @@ impl Stage {
         true
     }
 
-    /// Appens eget fönster för det låsta. Noll tar tillbaka det. Det förra är släppt efteråt, om
-    /// svaret är sant.
+    /// The app's own window for the protected picture. Zero takes it back. The previous one is released
+    /// afterwards, if the answer is true.
     pub fn give(&self, window: usize) -> bool {
         let mut state = self.lock();
         let before = std::mem::replace(&mut state.given, window);
@@ -101,7 +101,7 @@ impl Stage {
         self.0.changed.notify_all();
         Self::wake(state);
         let state = self.lock();
-        // Den som har lånat visningens fönster ska byta till appens eget.
+        // Whoever has borrowed the display's window is to switch to the app's own.
         let old = if before == 0 { state.lent } else { before };
         old == 0 || old == window || self.clear(state, old)
     }
@@ -113,20 +113,20 @@ impl Stage {
         Want(self.clone())
     }
 
-    /// Säger till visningen, utan att hålla låset.
+    /// Notifies the display, without holding the lock.
     fn wake(state: MutexGuard<State>) {
         let wake = state.offered.clone();
         drop(state);
         wake.iter().for_each(|wake| wake());
     }
 
-    /// Vår egen visning finns, eller finns inte längre.
+    /// Our own display exists, or no longer exists.
     pub fn offer(&self, here: Option<Wake>) {
         self.lock().offered = here;
         self.0.changed.notify_all();
     }
 
-    /// Behöver någon visningens fönster?
+    /// Does anyone need the display's window?
     pub fn wants(&self) -> bool {
         let state = self.lock();
         state.wanting > 0 && state.given == 0
@@ -145,8 +145,8 @@ impl Stage {
         }
     }
 
-    /// Väntar på ett fönster. Inget när `closed` blir sant, och ett fel när det inte finns något
-    /// att vänta på.
+    /// Waits for a window. Nothing when `closed` becomes true, and an error when there is nothing
+    /// to wait for.
     pub fn take(&self, closed: &dyn Fn() -> bool) -> Result<Option<Grip>, String> {
         let begun = Instant::now();
         let want = self.want();
@@ -161,10 +161,10 @@ impl Stage {
                 drop(state);
                 return Ok(Some(Grip { stage: self.clone(), window, _want: want }));
             }
-            // Någon har fönstret ännu, eller ger det strax: appen kan ligga i bakgrunden.
+            // Someone still has the window, or will give it shortly: the app may be in the background.
             let hopeful = window != 0 || state.known || state.offered.is_some();
             if !hopeful && begun.elapsed() > PATIENCE {
-                return Err("bilden är kopieringsskyddad och kan bara visas rakt i ett fönster: appen måste lämna ytans ANativeWindow till dope_protected_window".into());
+                return Err("the picture is copy-protected and can only be shown straight in a window: the app must give the surface's ANativeWindow to dope_protected_window".into());
             }
             drop(self.0.changed.wait_timeout(state, STEP).unwrap_or_else(PoisonError::into_inner));
         }
@@ -181,7 +181,7 @@ mod tests {
         let stage = Stage::default();
         assert!(stage.take(&never).is_err_and(|e| e.contains("dope_protected_window")));
         assert!(!stage.wants() && stage.take(&|| true).unwrap().is_none());
-        // Visningens eget, på begäran.
+        // The display's own, on request.
         stage.offer(Some(Arc::new(|| {})));
         let asking = std::thread::spawn({
             let stage = stage.clone();
@@ -193,7 +193,7 @@ mod tests {
         stage.lend(7);
         let grip = asking.join().unwrap();
         assert!(grip.window == 7 && !grip.is_revoked() && stage.wants());
-        // Den som tar tillbaka det väntar tills det är släppt.
+        // Whoever takes it back waits until it is released.
         let holder = std::thread::spawn(move || {
             while !grip.is_revoked() {
                 std::thread::yield_now();
@@ -202,7 +202,7 @@ mod tests {
         assert!(stage.take_back());
         holder.join().unwrap();
         assert!(!stage.wants());
-        // Appens eget går före, och då behövs inte visningens.
+        // The app's own goes first, and then the display's is not needed.
         stage.lend(7);
         assert!(stage.give(9));
         let grip = stage.take(&never).unwrap().unwrap();

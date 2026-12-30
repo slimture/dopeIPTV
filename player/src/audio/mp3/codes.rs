@@ -1,7 +1,7 @@
-//! Standardens Huffmantabeller (ISO 11172-3, tabell B.7), med värdena i den
-//! ordning koderna har: x i de övre fyra bitarna, y i de nedre, och kodens längd.
-//! Standarden gick inte att läsa. Tabellerna är i stället framräknade genom att
-//! mata FFmpeg med provramar och se vad varje kod betyder. Alla går jämnt ut.
+//! The standard's Huffman tables (ISO 11172-3, table B.7), with the values in the
+//! order the codes have: x in the upper four bits, y in the lower, and the length of the code.
+//! The standard could not be read. Instead the tables are worked out by
+//! feeding FFmpeg with test frames and seeing what each code means. All of them add up exactly.
 pub const T1: &[(u8, u8)] = &[
     (0x11, 3), (0x01, 3), (0x10, 2), (0x00, 1),
 ];

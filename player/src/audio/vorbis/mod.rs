@@ -1,5 +1,5 @@
-//! Vorbis, skriven från Xiphs beskrivning av Vorbis I. Allt som behövs för att
-//! läsa paketen står i tre huvuden, som Matroska lägger i spårets beskrivning.
+//! Vorbis, written from Xiph's description of Vorbis I. Everything needed to read the packets is in
+//! three headers, which Matroska puts in the track's description.
 mod bits;
 mod floor;
 mod residue;
@@ -12,13 +12,13 @@ use bits::{Bits, Book, width};
 use floor::Floor;
 use residue::Residue;
 
-/// Så många tal får alla kodböcker ta. Vanliga filer har under en hundradel.
+/// All codebooks together may take this many values. Ordinary files have less than a hundredth.
 const ROOM: usize = 1 << 23;
 
 struct Mapping {
-    /// Kanaler som sänds som styrka och skillnad.
+    /// Channels sent as magnitude and difference.
     pairs: Vec<(u8, u8)>,
-    /// Vilken del varje kanal hör till, och delarnas kurva och rest.
+    /// Which part each channel belongs to, and the curve and residue of the parts.
     part: Vec<u8>,
     parts: Vec<(u8, u8)>,
 }
@@ -30,7 +30,7 @@ struct Mode {
 
 pub struct Decoder {
     format: Format,
-    /// Korta och långa block, i tal.
+    /// Short and long blocks, in values.
     sizes: [usize; 2],
     books: Vec<Book>,
     floors: Vec<Floor>,
@@ -38,14 +38,14 @@ pub struct Decoder {
     mappings: Vec<Mapping>,
     modes: Vec<Mode>,
     transforms: [Dct4; 2],
-    /// Stigande halva av fönstret, för korta och långa block.
+    /// The rising half of the window, for short and long blocks.
     slopes: [Vec<f32>; 2],
-    /// Förra blockets andra halva, utan fönster. Tom efter ett hopp.
+    /// The second half of the previous block, without the window. Empty after a seek.
     last: Vec<Vec<f32>>,
     pub damaged: u64,
 }
 
-/// Matroska lägger de tre huvudena efter varandra med längderna först.
+/// Matroska puts the three headers one after another with the lengths first.
 fn laced(private: &[u8]) -> Option<[&[u8]; 3]> {
     let (&count, mut rest) = private.split_first()?;
     let mut sizes = [0; 2];
@@ -66,15 +66,15 @@ fn laced(private: &[u8]) -> Option<[&[u8]; 3]> {
 
 impl Decoder {
     pub fn new(private: &[u8]) -> Result<Self, String> {
-        let [first, _, setup] = laced(private).ok_or("Vorbis saknar sina huvuden")?;
-        let (format, sizes) = identify(first).ok_or("Vorbis har ett felaktigt första huvud")?;
-        let setup = setup.strip_prefix(b"\x05vorbis").ok_or("Vorbis saknar sina kodböcker")?;
+        let [first, _, setup] = laced(private).ok_or("Vorbis lacks its headers")?;
+        let (format, sizes) = identify(first).ok_or("Vorbis has an invalid first header")?;
+        let setup = setup.strip_prefix(b"\x05vorbis").ok_or("Vorbis lacks its codebooks")?;
         let mut bits = Bits::new(setup);
         let mut room = ROOM;
-        let count = bits.take(8).ok_or("Vorbis saknar sina kodböcker")? + 1;
+        let count = bits.take(8).ok_or("Vorbis lacks its codebooks")? + 1;
         let books = (0..count).map(|_| Book::read(&mut bits, &mut room)).collect::<Result<Vec<_>, _>>()?;
         let (floors, residues, mappings, modes) =
-            configure(&mut bits, &books, format.channels, sizes).ok_or("Vorbis har ett felaktigt tredje huvud")?;
+            configure(&mut bits, &books, format.channels, sizes).ok_or("Vorbis has an invalid third header")?;
         let slope = |size: usize| {
             let n = size / 2;
             (0..n)
@@ -103,7 +103,7 @@ impl Decoder {
         layout::vorbis(self.format.channels)
     }
 
-    /// Nästa paket hör inte ihop med det förra.
+    /// The next packet does not belong with the previous one.
     pub fn reset(&mut self) {
         self.last.clear();
     }
@@ -112,8 +112,8 @@ impl Decoder {
         self.format
     }
 
-    /// Så stort är paketets block. Ett paket ger en fjärdedel av sitt eget och
-    /// det förra blocket i prov.
+    /// This is the block size of the packet. A packet gives a quarter of its own block and the previous
+    /// one in samples.
     pub fn block(&self, packet: &[u8]) -> Option<usize> {
         let mut bits = Bits::new(packet);
         if bits.flag()? {
@@ -123,10 +123,10 @@ impl Decoder {
         Some(self.sizes[mode.long as usize])
     }
 
-    /// Första paketet efter start ger inget ljud, det väntar på nästa.
+    /// The first packet after a start gives no audio, it waits for the next one.
     pub fn decode(&mut self, packet: &[u8]) -> Option<(Format, Vec<f32>)> {
         let Some((long, spectra)) = self.spectra(packet) else {
-            // Tomma paket är tillåtna och betyder ingenting.
+            // Empty packets are allowed and mean nothing.
             if !packet.is_empty() {
                 self.damaged += 1;
                 self.reset();
@@ -142,7 +142,7 @@ impl Decoder {
         for (c, mut wave) in spectra.into_iter().enumerate() {
             self.transforms[long as usize].run(&mut wave);
             if old > 0 {
-                // Båda blocken i utljudets tid. Tonen byts där de möts.
+                // Both blocks in the time of the output audio. The sound changes over where they meet.
                 let (last, edge) = (&self.last[c], (old - slope.len()) / 2);
                 for (t, out) in out.iter_mut().skip(c).step_by(channels).enumerate() {
                     let part = |t: usize| {
@@ -167,7 +167,7 @@ impl Decoder {
         (old > 0).then_some((self.format, out))
     }
 
-    /// Alla kanalers frekvenser i ett paket.
+    /// The frequencies of all channels in a packet.
     fn spectra(&self, packet: &[u8]) -> Option<(bool, Vec<Vec<f32>>)> {
         let mut bits = Bits::new(packet);
         if bits.flag()? {
@@ -175,7 +175,7 @@ impl Decoder {
         }
         let mode = self.modes.get(bits.take(width(self.modes.len() as u32 - 1))? as usize)?;
         if mode.long {
-            // Grannarnas längd. Den syns också på dem själva.
+            // The length of the neighbors. It can also be seen on the neighbors themselves.
             bits.take(2)?;
         }
         let mapping = &self.mappings[mode.mapping as usize];

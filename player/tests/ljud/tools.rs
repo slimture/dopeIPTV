@@ -3,7 +3,7 @@ use dopeplayer::audio::decoder::Decoder;
 use dopeplayer::audio::mp2::Format;
 use dopeplayer::demux::{Demuxer, Packet, Track, mkv::MkvDemuxer, mp4::Mp4Demuxer, ts::TsDemuxer};
 
-/// Svep och brus, olika i varje kanal, som källa till FFmpeg.
+/// Sweeps and noise, different in each channel, as the source for FFmpeg.
 pub fn source(rate: u32, layout: &str, seconds: f32) -> String {
     let channels = match layout {
         "mono" => 1,
@@ -24,7 +24,7 @@ pub fn source(rate: u32, layout: &str, seconds: f32) -> String {
     format!("aevalsrc={}:s={rate}:d={seconds}:c={layout}", sound.join("|"))
 }
 
-/// Ljud ur FFmpeg, i formatet som `args` säger.
+/// Sound from FFmpeg, in the format that `args` says.
 pub fn encode(source: &str, args: &str) -> Vec<u8> {
     let args: Vec<&str> = args.split_whitespace().collect();
     ffmpeg(&[&["-f", "lavfi", "-i", source], &args[..]].concat(), &[])
@@ -43,7 +43,7 @@ pub fn ints(raw: &[u8]) -> Vec<i32> {
     raw.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect()
 }
 
-/// Filens enda spår och dess paket.
+/// The file's only track and its packets.
 pub fn demux(file: &[u8], chunk: usize) -> (Track, Vec<Packet>) {
     let mut demuxer: Box<dyn Demuxer> = match file {
         [0x1a, 0x45, ..] => Box::new(MkvDemuxer::new()),
@@ -63,12 +63,12 @@ pub fn demux(file: &[u8], chunk: usize) -> (Track, Vec<Packet>) {
 pub struct Played {
     pub format: Option<Format>,
     pub pcm: Vec<f32>,
-    /// Var varje ram började, och hur många prov den hade per kanal.
+    /// Where each frame started, and how many samples it had per channel.
     pub frames: Vec<(u64, usize)>,
     pub errors: Vec<String>,
 }
 
-/// Som spelaren gör: ett paket i taget, och stereo ut.
+/// As the player does: one packet at a time, and stereo out.
 pub fn play_packets(track: &Track, packets: &[Packet]) -> Played {
     let mut decoder = Decoder::new(track.codec, &track.private).unwrap();
     let mut played = Played { format: None, pcm: Vec::new(), frames: Vec::new(), errors: Vec::new() };
@@ -100,7 +100,7 @@ pub fn play(file: &[u8], chunk: usize) -> Played {
     play_packets(&track, &packets)
 }
 
-/// Störst skillnad mellan två ljud.
+/// The largest difference between two sounds.
 #[allow(dead_code)]
 
 pub fn worst(a: &[f32], b: &[f32]) -> f32 {
@@ -118,7 +118,7 @@ impl Random {
     }
 }
 
-/// Skadar paketen men inte filen runt dem. Ger högst så mycket ljud som får komma.
+/// Damages the packets but not the file around them. Gives at most as much sound as may come.
 pub fn damage(track: &Track, packets: &[Packet], rounds: usize, most_per_packet: usize) {
     let mut random = Random(track.private.len() as u32 + 7);
     for round in 0..rounds {
@@ -129,7 +129,7 @@ pub fn damage(track: &Track, packets: &[Packet], rounds: usize, most_per_packet:
             }
             for _ in 0..1 + random.next() % 8 {
                 let at = random.next() % packet.data.len();
-                // Ofta tidigt i ramen, där det gör störst skada.
+                // Often early in the frame, where it does the most damage.
                 let at = if random.next().is_multiple_of(2) { at % 24.min(packet.data.len()) } else { at };
                 packet.data[at] = random.next() as u8;
             }
@@ -151,7 +151,7 @@ pub fn damage(track: &Track, packets: &[Packet], rounds: usize, most_per_packet:
     }
 }
 
-/// Skriver bitar med den viktigaste först.
+/// Writes bits with the most significant first.
 #[derive(Default)]
 pub struct Writer {
     pub data: Vec<u8>,

@@ -1,4 +1,4 @@
-//! Byte av ljud och undertext medan det spelar.
+//! Switching sound and subtitle while it plays.
 use super::*;
 use crate::{nat::net, server::{Server, respond}};
 use dopeplayer::player::tracks::{Kind, Pick, Wishes};
@@ -6,7 +6,7 @@ use dopeplayer::net::{Options, url::Url};
 use dopeplayer::player::TextFrom;
 use dopeplayer::text::{Align, Content, Cue, Look};
 
-/// Ljud nummer två piper mitt emellan blinkningarna.
+/// Sound number two beeps halfway between the flashes.
 fn two_sounds(format: &str, codec: &str) -> Vec<u8> {
     let other = "aevalsrc=if(lt(mod(t+0.5\\,1)\\,0.04)\\,0.8*sin(2*PI*700*t+1)\\,0):s=48000:d=12";
     ffmpeg(
@@ -17,7 +17,7 @@ fn two_sounds(format: &str, codec: &str) -> Vec<u8> {
     )
 }
 
-/// När pipen hördes, i sekunder från första blinkningen.
+/// When the beeps were heard, in seconds from the first flash.
 fn heard(seen: &Seen) -> Vec<f64> {
     let start = seen.flashes[0];
     seen.beeps.iter().map(|&b| if b > start { (b - start).as_secs_f64() } else { -(start - b).as_secs_f64() }).collect()
@@ -33,13 +33,13 @@ fn byter_ljud_genast_och_haller_takten() {
     std::thread::scope(|scope| {
         for (format, codec) in [("mpegts", "mp2"), ("mpegts", "ac3"), ("matroska", "aac")] {
             scope.spawn(move || {
-                // Tre sekunder är alltid lästa i förväg, som i en sändning.
+                // Three seconds are always read ahead, as in a live stream.
                 let live = Live { data: two_sounds(format, codec), at: 0, start: None, seconds: 12.0, lead: 3.0, gap: None };
-                // Ett byte hörs efter det som redan är på väg till kortet, en kvarts sekund.
+                // A switch is heard after what is already on its way to the audio device, a quarter of a second.
                 let mut step = 0;
                 let seen = watch(stream(live), 1.0, |player, _| {
                     let at = player.position().unwrap_or(0.0);
-                    let at = at - if format == "mpegts" { 1.4 } else { 0.0 }; // FFmpeg börjar TS där.
+                    let at = at - if format == "mpegts" { 1.4 } else { 0.0 }; // FFmpeg starts TS there.
                     let sounds = || player.choices().into_iter().filter(|c| c.kind == Kind::Audio).collect::<Vec<_>>();
                     if step == 0 && at > 4.1 {
                         let all = sounds();
@@ -61,7 +61,7 @@ fn byter_ljud_genast_och_haller_takten() {
             });
         }
         scope.spawn(|| {
-            // Önskat språk gäller från första ljudet.
+            // The wanted language applies from the first sound.
             let live = Live { data: two_sounds("mpegts", "mp2"), at: 0, start: None, seconds: 12.0, lead: 1.0, gap: None };
             let seen = watch_until(stream(live), 1.0, Duration::from_secs(4), |player, time| {
                 if time < Duration::from_millis(5) {
@@ -86,7 +86,7 @@ fn undertexten_foljer_bilden() {
           "-c", "copy", "-metadata:s:s:0", "language=swe", "-metadata:s:s:1", "language=eng", "-disposition:s:0", "0", "-f", "matroska"],
         &film(12, &["-f", "matroska"]),
     );
-    // Varje gång texten ändras: var vi var, och vad som syntes.
+    // Every time the text changes: where we were, and what was visible.
     let mut changes: Vec<(f64, String)> = Vec::new();
     let mut step = 0;
     let seen = watch(Source::File(Box::new(Cursor::new(data))), 1.0, |player, time| {
@@ -104,7 +104,7 @@ fn undertexten_foljer_bilden() {
         }
         let texts = || player.choices().into_iter().filter(|c| c.kind == Kind::Text).collect::<Vec<_>>();
         if step == 0 && at > 2.3 {
-            // Mitt i en text: den andra syns genast.
+            // In the middle of a text: the other one shows at once.
             assert!(texts()[0].selected && player.choose_text(Pick::This(texts()[1].id)));
             assert_eq!(text(), "e2");
             step = 1;
@@ -122,7 +122,7 @@ fn undertexten_foljer_bilden() {
         (0.0, "s0"), (0.6, ""), (1.0, "s1"), (1.6, ""), (2.0, "s2"), (2.3, "e2"), (2.6, ""), (3.0, "e3"), (3.6, ""),
         (9.2, "s9"), (9.6, ""), (10.0, "s10"), (10.6, ""), (11.0, "s11"), (11.6, ""),
     ];
-    // Texten mitt i hoppet syns bara om filen läses från dess början.
+    // The text in the middle of the seek shows only if the file is read from its beginning.
     let got: Vec<_> = changes.iter().filter(|c| c.0 < 9.0 || c.0 > 9.7).collect();
     let right: Vec<_> = right.iter().filter(|c| c.0 < 9.0 || c.0 > 9.7).collect();
     assert_eq!(got.len(), right.len(), "{changes:.3?}");
@@ -131,17 +131,17 @@ fn undertexten_foljer_bilden() {
     }
 }
 
-/// Tolv korta texter, 0,6 s i början av varje sekund.
+/// Twelve short texts, 0.6 s at the start of each second.
 fn list(mark: &str) -> String {
     let line = |n: usize| format!("{}\n00:00:{n:02},000 --> 00:00:{n:02},600\n{mark}{n}\n\n", n + 1);
     (0..12).map(line).collect()
 }
 
-/// Det som syns: orden, och om de ligger upptill.
+/// What is visible: the words, and whether they are at the top.
 fn words(player: &Player) -> Vec<(String, bool)> {
     let text = |c: &Cue| match &c.content {
         Content::Text(t) => (t.plain(), t.place.vertical == Align::Start),
-        Content::Bitmap(_) => panic!("en bild"),
+        Content::Bitmap(_) => panic!("a picture"),
     };
     player.text().iter().flat_map(|c| c.iter()).map(text).collect()
 }
@@ -158,7 +158,7 @@ fn wait_for(what: &str, done: impl Fn() -> bool) {
 fn egen_undertext_och_tva_samtidigt() {
     let (swedish, own) = (common::Temp::with("inne.srt", list("s").as_bytes()), common::Temp::with("egen.srt", list("e").as_bytes()));
     for format in ["matroska", "mpegts"] {
-        // TS räknar tiden från 1,4 s, men filmens början är ändå noll.
+        // TS counts the time from 1.4 s, but the start of the film is still zero.
         let input = film(12, &["-f", "matroska"]);
         let data = if format == "matroska" {
             ffmpeg(&["-f", "matroska", "-i", "pipe:0", "-i", &swedish.0, "-map", "0", "-map", "1", "-c", "copy", "-metadata:s:s:0", "language=swe",
@@ -199,7 +199,7 @@ fn egen_undertext_och_tva_samtidigt() {
                 let language = |c: &Cue| if let Content::Text(t) = &c.content { t.language.clone().unwrap_or_default().to_string() } else { String::new() };
                 assert_eq!([language(&shown[0]), language(&shown[1])], ["eng", "swe"]);
                 assert!(player.choose_second_text(None) && words(player).len() == 1 && player.seek(9.2));
-                // Hela filen är läst, så den syns fast vi hoppade mitt in i den.
+                // The whole file is read, so it shows although we seeked into the middle of it.
                 assert_eq!(words(player), [("e9".into(), false)]);
                 step = 3;
             }
@@ -221,7 +221,7 @@ fn egen_undertext_och_tva_samtidigt() {
 #[test]
 fn undertext_fran_natet_och_det_som_inte_gar() {
     let server = nat::server::Server::new(|r, s| match r.path.as_str() {
-        // Tjeckiska i Windows-1250, för språket avgör hur den läses.
+        // Czech in Windows-1250, because the language decides how it is read.
         "/hemlis/cs.srt" => nat::server::respond(s, "200 OK", "", b"1\n00:00:00,000 --> 00:01:00,000\nP\xf8\xedli\x9a \x9elu\x9dou\xe8k\xfd\n"),
         "/hemlis/sida.srt" => nat::server::respond(s, "200 OK", "", b"<html><body>Logga in</body></html>"),
         "/hemlis/trog.srt" => {
@@ -241,7 +241,7 @@ fn undertext_fran_natet_och_det_som_inte_gar() {
     assert!(player.choose_text(Pick::This(good)));
     wait_for("texten", || player.text().is_some());
     assert_eq!(words(&player)[0].0, "Příliš žluťoučký");
-    for (path, why) in [("/hemlis/sida.srt", "inga texter"), ("/hemlis/404.srt", "404")] {
+    for (path, why) in [("/hemlis/sida.srt", "no subtitles"), ("/hemlis/404.srt", "404")] {
         let bad = player.add_text(from(path), None, None);
         assert!(bad != good && texts() == 2 && player.choose_second_text(Some(bad)));
         wait_for(why, || texts() == 1);
@@ -251,7 +251,7 @@ fn undertext_fran_natet_och_det_som_inte_gar() {
     }
     player.add_text(TextFrom::File("/finns/inte.srt".into()), None, None);
     wait_for("filen", || texts() == 1 && player.error().is_some_and(|e| !e.contains("404")));
-    // Kanalbyte avbryter det som hämtas, och tar bort de egna.
+    // A channel change cancels what is being fetched, and removes our own.
     let before = server.connections();
     player.add_text(from("/hemlis/trog.srt"), None, None);
     wait_for("förbindelsen", || server.connections() > before);
@@ -273,10 +273,10 @@ fn loggen_namner_spar_som_inte_gar_att_spela() {
         };
         let seen = watch(source, 1.0, |player, _| each(player));
         println!("{log:?}");
-        // Ljudet spelas, och den som tittar ska få veta varför det inte finns någon bild.
-        let missing = log.iter().find_map(|l| l.strip_prefix("kan inte spela bilden: format "));
-        assert_eq!((seen.error, seen.beeps.len()), (missing.map(|f| format!("bilden går inte att visa: {f} stöds inte")), 3));
-        log.retain(|l| ["kan inte", "hoppar över", "strömmen har"].iter().any(|s| l.starts_with(s)));
+        // The sound is played, and the viewer must be told why there is no picture.
+        let missing = log.iter().find_map(|l| l.strip_prefix("can't play the picture: format "));
+        assert_eq!((seen.error, seen.beeps.len()), (missing.map(|f| format!("the picture can't be shown: {f} is not supported")), 3));
+        log.retain(|l| ["can't", "skips", "the stream has"].iter().any(|s| l.starts_with(s)));
         log
     };
     let film = film(3, &["-f", "matroska"]);
@@ -285,14 +285,14 @@ fn loggen_namner_spar_som_inte_gar_att_spela() {
     };
     let play = |extra: &[&str]| log(stream(std::io::Cursor::new(make(extra))));
     let old = make(&["-c:v", "vc2", "-f", "mpegts"]);
-    let picture = "kan inte spela bilden: format";
+    let picture = "can't play the picture: format";
     assert_eq!(log(stream(std::io::Cursor::new(old.clone()))), [format!("{picture} 0xd1 drac (Dirac)")]);
     assert_eq!(play(&["-c:v", "prores", "-f", "matroska"]), [format!("{picture} V_PRORES")]);
     assert_eq!(play(&["-c:v", "flv1", "-f", "matroska"]), [format!("{picture} V_MS/VFW/FOURCC FLV1")]);
     let mp4 = ["-movflags", "frag_keyframe+empty_moov", "-f"];
     assert_eq!(play(&[&["-c:v", "png"], &mp4[..], &["mp4"]].concat()), [format!("{picture} mp4v 0x6d")]);
     assert_eq!(play(&[&["-c:v", "prores"], &mp4[..], &["mov"]].concat()), [format!("{picture} apcn (ProRes)")]);
-    assert_eq!(play(&["-vn", "-f", "mpegts"]), ["strömmen har bara ljud"]);
+    assert_eq!(play(&["-vn", "-f", "mpegts"]), ["the stream has only sound"]);
     assert_eq!(play(&["-c:v", "copy", "-f", "matroska"]), [""; 0]);
 
     let server = Server::single(move |r, s| match &r.path[..] {
@@ -302,8 +302,8 @@ fn loggen_namner_spar_som_inte_gar_att_spela() {
     assert_eq!(log(net(&server.url("/kalle/m"))), [format!("{picture} 0xd1 drac (Dirac)")]);
 }
 
-/// En undertext som räknas i bilder får sin takt av filmen, också när tiderna är
-/// avrundade och när den läggs till innan något är läst.
+/// A subtitle that is counted in pictures gets its frame rate from the film, also when the times are
+/// rounded and when it is added before anything is read.
 #[test]
 fn microdvd_foljer_filmens_bildfrekvens() {
     let words = crate::common::Temp::with("bilder.sub", "{0}{48}Ett\n{4800}{4848}Två\n".as_bytes());
@@ -323,7 +323,7 @@ fn microdvd_foljer_filmens_bildfrekvens() {
     }
 }
 
-/// Textfilen ligger i en AVI. Efter ett hopp syns också den som redan har börjat.
+/// The text file is in an AVI. After a seek the one that has already started shows too.
 #[test]
 fn undertext_i_avi() {
     let film = film(12, &["-c:v", "mpeg4", "-c:a", "ac3", "-f", "avi"]);
@@ -340,7 +340,7 @@ fn undertext_i_avi() {
         } else if step == 1 && at > 2.8 {
             assert!(player.seek(9.2));
             step = 2;
-            return; // `at` är platsen före hoppet.
+            return; // `at` is the place before the seek.
         }
         let now = words(player).first().map_or(String::new(), |w| w.0.clone());
         if changes.last().is_none_or(|c| c.1 != now) {

@@ -1,18 +1,18 @@
-//! Hittar slag. Ett långt fönster sprider bruset från ett slag ut i tystnaden före,
-//! så där behövs korta.
+//! Finds attacks. A long window spreads the noise from an attack out into the silence before it,
+//! so short ones are needed there.
 use super::super::filterbank::Sequence;
 
 const PARTS: usize = 8;
 const PART: usize = 1024 / PARTS;
-/// Längst ut i ett långt fönster hörs nästan inget.
+/// At the very edge of a long window almost nothing is heard.
 const FRAME_EDGE: usize = 256;
-/// Så mycket starkare än det som var före är ett slag.
+/// This much stronger than what came before is an attack.
 const SUDDEN: f32 = 8.0;
-/// Svagare än så här hörs inget slag.
+/// Weaker than this, no attack is heard.
 const LEAST: f32 = 1e-7 * PART as f32;
-/// Från den här delen är slaget utanför den här ramens fönster, och hör till nästa.
+/// From this part on the attack is outside this frame's window, and belongs to the next one.
 const LATE: usize = 4;
-/// Så lika är två korta fönster som får dela steglängder, i dB.
+/// This alike are two short windows that may share step sizes, in dB.
 const ALIKE: f32 = 5.0;
 
 #[derive(Default, Clone)]
@@ -22,7 +22,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Om det kommer slag i den första och i den andra halvan av 1024 prov.
+    /// Whether there are attacks in the first and in the second half of 1024 samples.
     pub fn look(&mut self, pcm: &[f32]) -> [bool; 2] {
         let mut found = [false; 2];
         for (n, part) in pcm.chunks_exact(PART).enumerate() {
@@ -38,11 +38,11 @@ impl Watch {
     }
 }
 
-/// Fönstret efter det förra. `now` och `next` säger om ramarna behöver korta.
+/// The window after the previous one. `now` and `next` say whether the frames need short ones.
 pub fn next(before: Sequence, now: bool, next: bool) -> Sequence {
     let open = matches!(before, Sequence::Start | Sequence::Short);
     match (now, next) {
-        // Efter ett kort måste det komma ett helt långt innan nästa.
+        // After a short one, a whole long one must come before the next.
         (true, _) | (_, true) if open => Sequence::Short,
         (_, true) => Sequence::Start,
         _ if open => Sequence::Stop,
@@ -50,7 +50,7 @@ pub fn next(before: Sequence, now: bool, next: bool) -> Sequence {
     }
 }
 
-/// Korta fönster i rad som är nästan lika, efter styrkan i varje band.
+/// Short windows in a row that are almost alike, by the strength in each band.
 pub fn groups(energies: &[Vec<f32>]) -> Vec<(usize, usize)> {
     let mut groups = vec![(0, 1)];
     for w in 1..energies.len() {
@@ -68,7 +68,7 @@ pub fn groups(energies: &[Vec<f32>]) -> Vec<(usize, usize)> {
     groups
 }
 
-/// Styrkans genomsnitt mot dess geometriska genomsnitt, mitt i fönstret.
+/// The mean of the strength against its geometric mean, in the middle of the window.
 pub fn uneven(pcm: &[f32]) -> f32 {
     let parts = pcm[FRAME_EDGE..pcm.len() - FRAME_EDGE].chunks_exact(PART);
     let count = parts.len() as f32;

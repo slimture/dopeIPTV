@@ -1,7 +1,7 @@
-//! Ett låtsat Widevine: MediaDrm, MediaCrypto och MediaCodec i `libmediandk.so`, där avkodaren är
-//! vår egen programvara. Den låser upp proven med nyckeln ur licensen, precis så som den blir
-//! tillsagd, så fel början, delar, mönster eller startkoder ger trasiga bilder. Allt som skapas
-//! räknas, och det som används fel hamnar i `wrong`.
+//! A mock Widevine: MediaDrm, MediaCrypto and MediaCodec in `libmediandk.so`, where the decoder is our
+//! own software. It decrypts the samples with the key from the license, exactly as it is told, so a
+//! wrong initialization vector, parts, pattern or start codes give broken pictures. Everything created
+//! is counted, and what is used wrongly ends up in `wrong`.
 #![allow(dead_code)]
 use dopeplayer::audio::decoder::Decoder as SoundDecoder;
 use dopeplayer::demux::{Codec, Packet};
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 type Raw = *mut c_void;
 
-/// Ett fel som inget i spelaren känner igen.
+/// An error that nothing in the player recognizes.
 pub const BROKEN: i32 = -4242;
 /// AMediaDrmKeyStatusType.
 pub const USABLE: u8 = 0;
@@ -28,36 +28,37 @@ pub const NOT_ALLOWED: u8 = 2;
 
 #[derive(Debug, Clone, Default)]
 pub struct Setup {
-    /// "L1" kräver att avkodaren är den skyddade.
+    /// "L1" requires the decoder to be the protected one.
     pub level: &'static str,
-    /// Enheten har inget Widevine.
+    /// The device has no Widevine.
     pub missing: bool,
-    /// Modulen finns men är trasig.
+    /// The module exists but is broken.
     pub broken: bool,
-    /// Android 8: sessioner känns igen på pekaren, och nycklarnas läge och avkodarens namn fattas.
+    /// Android 8: sessions are recognized by the pointer, and the state of the keys and the name of the
+    /// decoder are missing.
     pub old: bool,
-    /// Hit går frågan om certifikat. Tom när enheten redan har ett.
+    /// The certificate request goes here. Empty when the device already has one.
     pub certificate: String,
-    /// Så många gånger är alla sessioner upptagna.
+    /// This many times all sessions are busy.
     pub busy: usize,
-    /// Så många gånger är avkodarna upptagna.
+    /// This many times the decoders are busy.
     pub taken: usize,
-    /// Enheten har ingen avkodare för formatet.
+    /// The device has no decoder for the format.
     pub blind: bool,
-    /// Ljudet som flyttal i stället för sexton bitar.
+    /// The audio as floats instead of sixteen bits.
     pub float: bool,
-    /// Avkodaren tar emot men ger aldrig något.
+    /// The decoder accepts input but never outputs anything.
     pub mute: bool,
-    /// Så många bilder får vara ute ur avkodaren samtidigt.
+    /// This many pictures may be out of the decoder at the same time.
     pub buffers: usize,
 }
 
-/// En bild som visades i ett fönster.
+/// A picture that was shown in a window.
 #[derive(Debug, Clone, Copy)]
 pub struct Seen {
     pub window: usize,
     pub at: Instant,
-    /// I 90 kHz.
+    /// In 90 kHz.
     pub time: u64,
     pub bright: bool,
 }
@@ -66,15 +67,15 @@ pub struct Seen {
 pub struct World {
     pub setup: Setup,
     wrong: Mutex<Vec<String>>,
-    /// Sådant som finns, i ordningen i `Kind`.
+    /// Things that exist, in the order of `Kind`.
     alive: [AtomicIsize; 6],
     pub shown: Mutex<Vec<Seen>>,
-    /// Bilder som inte visades.
+    /// Pictures that were not shown.
     pub dropped: AtomicUsize,
     pub damaged: AtomicUsize,
-    /// Alla avkodare som har startat, med fönstret.
+    /// All decoders that have started, with the window.
     pub started: Mutex<Vec<(String, usize)>>,
-    /// Så många prov var låsta, och hur: (kedja, mönster).
+    /// This many samples were encrypted, and how: (chain, pattern).
     pub locks: Mutex<HashMap<(bool, (i32, i32)), usize>>,
     pub open_samples: AtomicUsize,
     pub licenses: AtomicUsize,
@@ -82,11 +83,11 @@ pub struct World {
     busy: AtomicUsize,
     taken: AtomicUsize,
     sessions: Mutex<Vec<Arc<Session>>>,
-    /// Fönstren som avkodare håller i, och de som appen har tagit bort.
+    /// The windows that decoders hold, and those that the app has removed.
     held: Mutex<Vec<usize>>,
     pub gone: Mutex<Vec<usize>>,
     drms: Mutex<Vec<usize>>,
-    /// Avkodare som startades före det här har systemet tagit tillbaka.
+    /// Decoders started before this have been reclaimed by the system.
     era: AtomicU32,
     number: AtomicUsize,
 }
@@ -102,7 +103,7 @@ enum Kind {
 }
 
 struct Session {
-    /// Pekaren in hit är namnet i Android 8.
+    /// The pointer to here is the name in Android 8.
     id: Box<[u8]>,
     keys: Mutex<Vec<(Id, Id, u8)>>,
 }
@@ -126,7 +127,7 @@ impl World {
         self.sessions.lock().unwrap().len()
     }
 
-    /// Allt är släppt och inget gick fel. Trådarna får en stund på sig.
+    /// Everything is released and nothing went wrong. The threads get a while.
     pub fn check(&self, name: &str) {
         let begun = Instant::now();
         let alive = || self.alive.each_ref().map(|a| a.load(SeqCst));
@@ -138,7 +139,7 @@ impl World {
         assert_eq!(self.damaged.load(SeqCst), 0, "{name}: trasigt i avkodaren");
     }
 
-    /// Systemet säger något om alla sessioner, från en egen tråd som på riktigt.
+    /// The system says something about all sessions, from a thread of its own as in reality.
     fn tell(&self, event: i32) {
         for raw in self.drms.lock().unwrap().iter().copied() {
             let Some((_, drm)) = (unsafe { Shell::<Drm>::get(raw as Raw) }) else { continue };
@@ -150,18 +151,18 @@ impl World {
         }
     }
 
-    /// Licenserna behöver förnyas.
+    /// The licenses need to be renewed.
     pub fn ask_renewal(&self) {
         self.tell(KEY_REQUIRED);
     }
 
-    /// Systemet tar tillbaka sessionerna, med nycklarna.
+    /// The system reclaims the sessions, with the keys.
     pub fn reclaim_sessions(&self) {
         self.sessions.lock().unwrap().iter().for_each(|s| s.keys.lock().unwrap().clear());
         self.tell(SESSION_RECLAIMED);
     }
 
-    /// Systemet tar avkodarna som är i gång.
+    /// The system takes the decoders that are running.
     pub fn reclaim_codecs(&self) {
         self.era.fetch_add(1, SeqCst);
     }
@@ -177,19 +178,19 @@ impl World {
     }
 }
 
-/// Licensen som den låtsade servern ger: den gäller sessionen som frågade.
+/// The license that the mock server gives: it applies to the session that asked.
 pub fn license(question: &[u8], keys: &[(Id, Id, u8)]) -> Vec<u8> {
     let mut out = [b"LICENS", &question[5..21]].concat();
     keys.iter().for_each(|(id, key, status)| out.extend([&id[..], key, &[*status]].concat()));
     out
 }
 
-/// Frågan börjar så, och sedan följer sessionen och det som strömmen sade.
+/// The request starts like this, and then the session and what the stream said follow.
 pub const QUESTION: &[u8] = b"FRAGA";
 pub const CERTIFICATE: &[u8] = b"CERTIFIKAT";
 
-/// Det som ligger bakom en pekare. Skalet släpps aldrig, så att den som använder något för sent
-/// syns i stället för att läsa skräp.
+/// What is behind a pointer. The shell is never released, so that anyone using something too late
+/// shows up instead of reading junk.
 struct Shell<T> {
     world: Weak<World>,
     kind: Kind,
@@ -222,7 +223,7 @@ impl<T> Shell<T> {
 }
 
 struct Drm {
-    /// Det senaste svaret gäller bara till nästa anrop.
+    /// The latest answer is only valid until the next call.
     last: Vec<u8>,
     text: CString,
     on_event: Option<OnEvent>,
@@ -271,7 +272,7 @@ struct Playing {
     private: Vec<Vec<u8>>,
     works: Option<Works>,
     sound: (u32, usize),
-    /// Beskrivningen är given men inte använd än. En tömning då glömmer den.
+    /// The description is given but not used yet. A flush then forgets it.
     fresh: bool,
     produced: bool,
     input: Vec<Vec<u8>>,
@@ -292,7 +293,7 @@ fn world<const N: usize>() -> Option<Arc<World>> {
     WORLDS.lock().unwrap()[N].upgrade()
 }
 
-/// Funktionerna som inte får någon pekare att hitta sin värld med, en av varje per plats.
+/// The functions that get no pointer to find their world with, one of each per slot.
 macro_rules! slots {
     ($name:ident) => {
         slots!($name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
@@ -300,7 +301,7 @@ macro_rules! slots {
     ($name:ident; $($n:literal)*) => { [$($name::<$n> as *const c_void),*] };
 }
 
-/// Biblioteket i den världen, så som spelaren hämtar det.
+/// The library in that world, as the player fetches it.
 pub fn maker(world: &Arc<World>) -> Maker {
     let ndk = load(world);
     Arc::new(move || Ok(ndk.clone()))
@@ -413,7 +414,7 @@ unsafe extern "C" fn property(raw: Raw, name: *const c_char, out: *mut *const c_
     0
 }
 
-/// Räknar ned. Sant så länge det finns kvar.
+/// Counts down. True as long as there is any left.
 fn left(count: &AtomicUsize) -> bool {
     count.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok()
 }
@@ -483,7 +484,7 @@ unsafe extern "C" fn provide(raw: Raw, name: *const Bytes, data: *const u8, size
 
 unsafe extern "C" fn provision(raw: Raw, out: *mut *const u8, size: *mut usize, url: *mut *const c_char) -> i32 {
     let Some((world, drm)) = (unsafe { Shell::<Drm>::get(raw) }) else { return BROKEN };
-    // Så gör AOSP.
+    // This is what AOSP does.
     if out.is_null() || size.is_null() || unsafe { *size } == 0 || url.is_null() {
         return BROKEN;
     }
@@ -511,7 +512,7 @@ struct Crypto(Option<Arc<Session>>);
 unsafe extern "C" fn crypto_new<const N: usize>(uuid: *const u8, data: *const c_void, size: usize) -> Raw {
     let Some(world) = world::<N>() else { return null_mut() };
     let name = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) };
-    // Här räcker innehållet även i Android 8.
+    // Here the content is enough even in Android 8.
     let session = world.sessions.lock().unwrap().iter().find(|s| *s.id == *name).cloned();
     if id(uuid) != SYSTEM || session.is_none() {
         world.wrong("AMediaCrypto utan rätt session");
@@ -671,7 +672,7 @@ impl Playing {
                         continue;
                     };
                     self.sound = (sound.format.rate, sound.format.channels);
-                    // Skräp först, för ljudet börjar inte alltid där bufferten gör det.
+                    // Junk first, since the audio does not always start where the buffer does.
                     let mut out = vec![0xAA; 8];
                     for s in sound.pcm {
                         if world.setup.float { out.extend(s.to_ne_bytes()) } else { out.extend(((s * 32767.0).clamp(-32768.0, 32767.0) as i16).to_ne_bytes()) }
@@ -798,7 +799,7 @@ unsafe extern "C" fn queue_locked(raw: Raw, at: usize, offset: c_long, lock: Raw
         }
         for some in part.chunks_mut(step.map_or(usize::MAX, |s| s.1)) {
             let length = step.map_or(some.len(), |s| s.0).min(some.len());
-            // Med mönster eller kedja är resten av ett block öppet.
+            // With a pattern or chain the rest of a block is clear.
             let length = if lock.chained || step.is_some() { length / 16 * 16 } else { length };
             if lock.chained { cbc.decrypt(&mut some[..length]) } else { ctr.apply(&mut some[..length]) }
         }

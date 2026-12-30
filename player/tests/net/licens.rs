@@ -1,6 +1,6 @@
-//! Nycklar från en licensserver, enligt W3C:s format för ClearKey. Allt på den här datorn,
-//! med ffmpeg som låser filmen. Servern med strömmen nekar en andra förbindelse, så här syns
-//! också att licensen hämtas på den enda.
+//! Keys from a license server, according to the W3C format for ClearKey. All on this computer, with
+//! ffmpeg encrypting the film. The server with the stream refuses a second connection, so it also shows
+//! here that the license is fetched on the only one.
 use super::cenc::{BITS, KEY, KID, OTHER, bytes, lock, pieces, repair, turn};
 use super::common::{Temp, ffmpeg};
 use super::server::{Request, Server, file, respond};
@@ -16,14 +16,14 @@ use std::time::{Duration, Instant};
 
 pub const ADDRESS: &str = "/licens?hemlig=1";
 
-/// Åtta sekunder i bitar om en sekund, och samma sak låst.
+/// Eight seconds in fragments of one second, and the same thing encrypted.
 pub static FILM: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let args = format!("-f lavfi -i testsrc2=size=160x120:rate=25:duration=8 -f lavfi -i sine=duration=8:r=48000 -g 25 -c:v libx264 -preset veryfast -bf 0 -c:a aac {BITS} -f mp4");
     let clear = ffmpeg(&args.split(' ').collect::<Vec<_>>(), &[]);
     repair(&lock(&Temp::with("licens.mp4", &clear), "licens-last.mp4", BITS).read())
 });
 
-/// Som i en adress, utan utfyllnad.
+/// As in an address, without padding.
 pub fn base64(data: &[u8]) -> String {
     const SIGNS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::new();
@@ -34,7 +34,7 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
-/// Frågan som kom efter huvudet.
+/// The question that came after the header.
 pub fn question(r: &Request, s: &mut TcpStream) -> String {
     let line = |name: &str| r.head.lines().find_map(|l| l.strip_prefix(name)).map(str::trim);
     assert!(r.head.starts_with("POST ") && line("Content-Type:").is_some(), "{}", r.head);
@@ -43,7 +43,7 @@ pub fn question(r: &Request, s: &mut TcpStream) -> String {
     String::from_utf8(body).unwrap()
 }
 
-/// Svarar med nycklarna som det frågas efter, om de finns. Alla har samma innehåll.
+/// Answers with the keys that are asked for, if they exist. All have the same content.
 pub fn grant(r: &Request, s: &mut TcpStream) -> bool {
     let asked = question(r, s);
     assert!(asked.starts_with("{\"kids\":[\"") && asked.ends_with("],\"type\":\"temporary\"}"), "{asked}");
@@ -66,13 +66,13 @@ impl Got {
     }
 }
 
-/// Läser allt, så som spelaren gör. Slutar vid ett fel i filen. Det som sägs får aldrig
-/// avslöja nyckeln eller vart frågan gick.
+/// Reads everything, the way the player does. Stops at an error in the file. What is said must never
+/// reveal the key or where the question went.
 pub fn read(address: &str, keys: &str, options: Options) -> Got {
     read_from(Feed::new(address, options).unwrap(), keys, |_| false)
 }
 
-/// `enough` säger när det räcker, för en sändning.
+/// `enough` says when it is enough, for a live stream.
 pub fn read_from(mut feed: Feed, keys: &str, enough: impl Fn(&[Packet]) -> bool) -> Got {
     let begun = Instant::now();
     let keys = Keys::parse(keys).unwrap().within(&feed.vault());
@@ -132,7 +132,7 @@ pub fn dash(data: &[u8], license: &str) -> String {
     text + "</SegmentList></Representation></AdaptationSet></Period></MPD>"
 }
 
-/// Servern med strömmen, i alla former, och licensen från `answer`.
+/// The server with the stream, in all forms, and the license from `answer`.
 pub fn serve(film: Vec<u8>, license: Option<String>, answer: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> Server {
     Server::single(move |r, s| {
         let host = r.head.lines().find_map(|l| l.strip_prefix("Host: ")).unwrap();
@@ -141,7 +141,7 @@ pub fn serve(film: Vec<u8>, license: Option<String>, answer: impl Fn(&Request, &
             ADDRESS => answer(r, s),
             "/dash" => respond(s, "200 OK", "", dash(&film, &license).as_bytes()),
             "/hls" => respond(s, "200 OK", "", hls(&film).as_bytes()),
-            // Ingen längd, inga delar, eller som en fil.
+            // No length, no ranges, or as a file.
             "/hel" => respond(s, "200 OK", "Accept-Ranges: none\r\n", &film),
             _ => file(r, s, &film),
         }
@@ -162,7 +162,7 @@ pub fn facit(film: &[u8]) -> Got {
 
 #[test]
 fn nyckeln_hamtas_i_alla_former() {
-    // Mitt i filmen byter bilden nyckel, och då ska den nya hämtas.
+    // In the middle of the film the picture changes key, and then the new one is to be fetched.
     let film = turn(&FILM, 1, 3..6, OTHER);
     let right = facit(&film);
     for (path, given) in [("/dash", false), ("/dash", true), ("/hls", true), ("/f", true), ("/hel", true)] {
@@ -193,7 +193,7 @@ fn det_som_ar_hemligt_stannar_hos_sin_server() {
         move |r, s| { question(r, s); respond(s, "302 Found", &format!("Location: {to}\r\n"), b"") }
     });
     let options = || Options { headers: vec![("Authorization".into(), "Bearer strom".into()), ("Cookie".into(), "strom=1".into()), ("Referer".into(), "http://sida".into()), ("X-Token".into(), "kontot".into()), ("User-Agent".into(), "Tv/1".into())], ..hasty() };
-    // Adressen i strömmen, och en egen rad: då är det den egna som gäller.
+    // The address in the stream, and a line of our own: then it is our own that applies.
     for own in [false, true] {
         let server = serve(film.clone(), Some(if own { "http://127.0.0.1:1/fel".into() } else { first.url(ADDRESS) }), |_, _| panic!("licensen finns någon annanstans"));
         let line = if own { format!("{}|Authorization=Bearer+rad&Cookie=rad%3D1", first.url(ADDRESS)) } else { String::new() };
@@ -205,18 +205,19 @@ fn det_som_ar_hemligt_stannar_hos_sin_server() {
     let heads = |server: &Server| server.requests().into_iter().map(|r| r.head).collect::<Vec<_>>();
     let (here, there) = (heads(&first), heads(&other));
     assert_eq!((here.len(), there.len()), (2, 4));
-    // Strömmens rader stannar hos strömmens server, vad de än heter. Bara spelarens namn följer med.
+    // The headers of the stream stay with the server of the stream, whatever they are called. Only the
+    // player's name goes along.
     for hidden in ["strom", "X-Token", "kontot", "Referer"] {
         assert!(here.iter().chain(&there).all(|h| !h.contains(hidden)), "{hidden}");
     }
     assert!(here.iter().chain(&there).all(|h| h.matches("User-Agent: ").count() == 1 && h.contains("User-Agent: Tv/1\r\n")));
     assert!(!here[0].contains("Authorization") && here[1].contains("Authorization: Bearer rad\r\n") && here[1].contains("Cookie: rad=1\r\n"));
-    // Efter en omdirigering till en annan dator följer radens rubriker inte med.
+    // After a redirect to another computer the headers of the line do not go along.
     assert!(there.iter().all(|h| !h.contains("Authorization") && !h.contains("Cookie") && h.starts_with("POST ")));
 }
 
-/// Är det strömmens egen server som har licenserna får den samma rader som strömmen, tills den skickar
-/// frågan någon annanstans.
+/// If it is the stream's own server that has the licenses it gets the same headers as the stream, until
+/// it sends the question somewhere else.
 #[test]
 fn strommens_rader_till_strommens_egen_licensserver() {
     let other = Server::new(grant);
@@ -243,7 +244,7 @@ fn strommens_rader_till_strommens_egen_licensserver() {
 
 #[test]
 fn inloggning_och_se_other() {
-    // Namnet i adressen till licensen, och ett svar som ska hämtas med GET.
+    // The name in the address of the license, and a response that is to be fetched with GET.
     let server = serve(FILM.clone(), None, |r, s| {
         if !r.head.contains("Authorization: Basic YTpi\r\n") {
             question(r, s);
@@ -254,7 +255,7 @@ fn inloggning_och_se_other() {
     });
     let line = server.url(ADDRESS).replace("http://", "http://a:b@");
     let got = read(&server.url("/hls"), &line, hasty());
-    // /svar är filmen själv, som inte är en licens.
+    // /svar is the film itself, which is not a license.
     assert_eq!((got.outcome, server.refused()), (Some(Outcome::Wrong), 0));
     let last = server.requests().into_iter().find(|r| r.path == "/svar").unwrap();
     assert!(last.head.starts_with("GET ") && !last.head.contains("Content-Length") && !last.head.contains("Content-Type"));
@@ -264,17 +265,17 @@ type Answer = fn(&Request, &mut TcpStream) -> bool;
 
 #[test]
 fn fel_fran_licensservern_sags_som_de_ar() {
-    const WRONG: &str = "bilden är krypterad och licensserverns svar går inte att förstå";
-    const MISSING: &str = "bilden är krypterad och licensen saknar nyckeln";
-    const SILENT: &str = "bilden är krypterad och licensservern svarade inte";
+    const WRONG: &str = "the picture is encrypted and the license server's answer can't be understood";
+    const MISSING: &str = "the picture is encrypted and the license lacks the key";
+    const SILENT: &str = "the picture is encrypted and the license server did not answer";
     fn say(r: &Request, s: &mut TcpStream, status: &str, body: &[u8]) -> bool {
         question(r, s);
         respond(s, status, "", body)
     }
     let cases: [(&str, Answer, Outcome, Cause, &str, usize); 13] = [
-        ("401", |r, s| say(r, s, "401 Unauthorized", b""), Outcome::Refused(401), Cause::Key, "bilden är krypterad och licensservern nekade (401)", 1),
-        ("403", |r, s| say(r, s, "403 Forbidden", b"nej"), Outcome::Refused(403), Cause::Key, "bilden är krypterad och licensservern nekade (403)", 1),
-        ("500", |r, s| say(r, s, "500 Oj", b""), Outcome::Refused(500), Cause::Key, "bilden är krypterad och licensservern nekade (500)", 3),
+        ("401", |r, s| say(r, s, "401 Unauthorized", b""), Outcome::Refused(401), Cause::Key, "the picture is encrypted and the license server refused (401)", 1),
+        ("403", |r, s| say(r, s, "403 Forbidden", b"nej"), Outcome::Refused(403), Cause::Key, "the picture is encrypted and the license server refused (403)", 1),
+        ("500", |r, s| say(r, s, "500 Oj", b""), Outcome::Refused(500), Cause::Key, "the picture is encrypted and the license server refused (500)", 3),
         ("trasig JSON", |r, s| say(r, s, "200 OK", b"{\"keys\":[{\"kty\":\"oct\""), Outcome::Wrong, Cause::Key, WRONG, 1),
         ("en sida", |r, s| say(r, s, "200 OK", b"<html>hej</html>"), Outcome::Wrong, Cause::Key, WRONG, 1),
         ("inget", |r, s| say(r, s, "200 OK", b""), Outcome::Wrong, Cause::Key, WRONG, 1),
@@ -305,10 +306,11 @@ fn fel_fran_licensservern_sags_som_de_ar() {
             let got = read(&server.url(path), &line, hasty());
             println!("{name} {path}: {:?} {:?}", got.error, got.time);
             assert_eq!((got.error.as_deref(), got.outcome, got.cause), (Some(text), Some(outcome), cause), "{name} {path}");
-            // Strax efter att filen har lagts på prövas ett nej en gång till, som för allt annat:
-            // kontot kan ännu räkna den förra förbindelsen.
+            // Soon after the file has been hung up a no is tried once more, as for everything else: the account
+            // may still count the previous connection.
             let twice = usize::from(name == "403" && path == "/f" && asked(&server) == 2)
-                // Och hann servern lägga på en förbindelse som redan var öppen ställs samma fråga på en ny.
+                // And if the server had time to hang up a connection that was already open the same question is asked
+                // on a new one.
                 + usize::from(name == "stänger" && path == "/dash" && asked(&server) == 4);
             assert_eq!((asked(&server), server.most_open(), server.refused()), (times + twice, 1, 0), "{name} {path}");
             assert!(got.time < Duration::from_secs(3), "{name} {path} {:?}", got.time);
@@ -321,16 +323,16 @@ fn raden_som_inte_gar_att_folja_och_ingen_alls() {
     let server = serve(FILM.clone(), None, |_, _| panic!("ingen ska fråga"));
     let line = format!("{}||b{{SSM}}|", server.url(ADDRESS));
     let got = read(&server.url("/dash"), &line, hasty());
-    assert_eq!((got.error.as_deref(), got.outcome, got.cause), (Some("bilden är krypterad och licensraden går inte att läsa"), Some(Outcome::Unreadable), Cause::Key));
-    // En given nyckel går före servern, också när den är fel.
+    assert_eq!((got.error.as_deref(), got.outcome, got.cause), (Some("the picture is encrypted and the license line can't be read"), Some(Outcome::Unreadable), Cause::Key));
+    // A given key goes before the server, also when it is wrong.
     let got = read(&server.url("/dash"), &format!("{KID}:{KEY}"), hasty());
     assert_eq!((got.error, got.outcome), (None, None));
-    // Ingen server alls: då är det bara nyckeln som saknas.
+    // No server at all: then it is only the key that is missing.
     let got = read(&server.url("/hls"), "", hasty());
-    assert_eq!((got.error.as_deref(), got.outcome), (Some("bilden är krypterad och nyckeln saknas"), None));
+    assert_eq!((got.error.as_deref(), got.outcome), (Some("the picture is encrypted and the key is missing"), None));
 }
 
-/// Den som byter kanal ska inte vänta på en licensserver som är tyst.
+/// Whoever changes channel must not wait for a license server that is silent.
 #[test]
 fn avbrott_medan_licensen_hamtas() {
     let server = serve(FILM.clone(), None, |r, s| {

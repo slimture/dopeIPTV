@@ -1,7 +1,6 @@
-//! Där det sparade ligger: i minnet, eller i filer i en mapp. Det som kommer
-//! ligger alltid i minnet först, och en egen tråd flyttar det till disken. En
-//! långsam eller full disk stör därför aldrig det som spelas: då sparas det
-//! mindre i stället.
+//! Where the saved data is: in memory, or in files in a folder. What arrives is always in memory
+//! first, and a thread of its own moves it to the disk. A slow or full disk therefore never disturbs
+//! what is playing: less is saved instead.
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,12 +9,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
-/// Så stora bitar skrivs på en gång, och kastas på en gång.
+/// Pieces of this size are written at once, and discarded at once.
 const PART: usize = 256 << 10;
 const LEAST_PART: usize = 4 << 10;
-/// Så mycket får vänta i minnet på disken.
+/// This much may wait in memory for the disk.
 const MEMORY: usize = 64 << 20;
-/// Det gamla kastas en fil i taget. Fler filer är jämnare, men kostar fler öppna.
+/// The old data is discarded one file at a time. More files are smoother, but cost more open ones.
 const FILES: usize = 16;
 const LEAST_FILE: u64 = 4 << 20;
 const ENDING: &str = ".buffert";
@@ -25,7 +24,7 @@ enum Place {
     Disk(Arc<Room>, u64, usize),
 }
 
-/// En bit av det sparade. Den växer tills den lämnas till disken.
+/// A piece of the saved data. It grows until it is handed to the disk.
 pub struct Body(Mutex<Place>);
 
 impl Body {
@@ -50,7 +49,7 @@ impl Body {
         }
     }
 
-    /// Läser från `at` och framåt, så mycket som får plats.
+    /// Reads from `at` onwards, as much as fits.
     pub fn read(&self, at: usize, out: &mut [u8]) -> io::Result<usize> {
         let place = self.lock();
         match &*place {
@@ -105,8 +104,8 @@ fn write_all(file: &File, mut at: u64, mut data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// En fil på disken. Den har inget namn medan den används, så systemet tar bort
-/// den också när programmet kraschar. Går det inte där har den kvar sitt namn.
+/// A file on disk. It has no name while it is in use, so the system removes it even when the program
+/// crashes. Where that does not work it keeps its name.
 struct Room {
     file: File,
     named: Option<PathBuf>,
@@ -132,19 +131,19 @@ impl Room {
             #[cfg(windows)]
             std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0400_0000); // FILE_FLAG_DELETE_ON_CLOSE
             let file = match options.open(&path) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue, // Från en krasch, eller en annan dator.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue, // From a crash, or another computer.
                 file => file?,
             };
             let named = if cfg!(windows) || std::fs::remove_file(&path).is_ok() { None } else { Some(path) };
             if named.is_some() {
-                let _ = file.try_lock(); // Så att ingen annan tror att den är övergiven.
+                let _ = file.try_lock(); // So that nobody else thinks it is abandoned.
             }
             return Ok(Self { file, named });
         }
     }
 }
 
-/// Tar bort filer som en krasch har lämnat. Den som används är låst.
+/// Removes files that a crash has left behind. The one in use is locked.
 fn sweep(folder: &Path) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = entry.file_name();
@@ -155,12 +154,12 @@ fn sweep(folder: &Path) {
     }
 }
 
-/// Så mycket får sparas, och var.
+/// How much may be saved, and where.
 #[derive(Debug, Clone, Default)]
 pub struct Limits {
     pub most: usize,
     pub folder: Option<PathBuf>,
-    /// I sekunder.
+    /// In seconds.
     pub time: Option<f64>,
 }
 
@@ -170,7 +169,7 @@ struct Status {
     quit: AtomicBool,
     failures: AtomicUsize,
     error: Mutex<Option<io::Error>>,
-    /// Inget mer får skrivas.
+    /// Nothing more may be written.
     sealed: AtomicBool,
 }
 
@@ -179,7 +178,7 @@ pub struct Store {
     part: usize,
     time: Option<f64>,
     disk: Option<(Sender<(Weak<Body>, usize)>, Arc<Status>)>,
-    /// Så många fel har vi rättat oss efter.
+    /// How many errors we have adapted to.
     failures: usize,
 }
 
@@ -192,12 +191,12 @@ impl Store {
             std::thread::spawn(move || write(&folder, size.max(LEAST_FILE), &receive, &s));
             (send, status)
         });
-        // Den äldsta filen ligger kvar tills allt i den är kastat.
+        // The oldest file remains until everything in it is discarded.
         let most = if disk.is_some() { limits.most - (limits.most / FILES).max(LEAST_FILE as usize).min(limits.most / 2) } else { limits.most };
         Self { most, part: (most / 64).clamp(LEAST_PART, PART), time: limits.time, disk, failures: 0 }
     }
 
-    /// Lägger till sist i `last`, eller ger en ny bit när den är full.
+    /// Appends to `last`, or gives a new piece when it is full.
     pub fn add(&self, last: Option<&Arc<Body>>, data: &[u8]) -> Option<Arc<Body>> {
         if let Some(last) = last {
             if last.len() < self.part {
@@ -209,7 +208,7 @@ impl Store {
         Some(Body::new(data.to_vec()))
     }
 
-    /// Biten växer inte mer, och får flyttas till disken.
+    /// The piece grows no more, and may be moved to the disk.
     pub fn close(&self, body: &Arc<Body>) {
         if let Some((send, status)) = &self.disk {
             if status.sealed.load(Ordering::Relaxed) {
@@ -221,8 +220,8 @@ impl Store {
         }
     }
 
-    /// Det som kommer är kopieringsskyddat, så det får bara ligga i minnet. Sant första gången, när
-    /// det annars hade hamnat på disken.
+    /// What comes is copy protected, so it may only be in memory. True the first time, when it would
+    /// otherwise have ended up on disk.
     pub fn seal(&mut self) -> bool {
         let Some((_, status)) = &self.disk else { return false };
         let new = !status.sealed.swap(true, Ordering::Relaxed);
@@ -230,13 +229,13 @@ impl Store {
         new
     }
 
-    /// Finns det för mycket, när det redan är så här mycket och så långt?
+    /// Is there too much, when it is already this much and this long?
     pub fn is_full(&mut self, bytes: usize, seconds: f64) -> bool {
         if let Some((_, status)) = &self.disk {
             let failures = status.failures.load(Ordering::Relaxed);
             if failures != self.failures {
                 self.failures = failures;
-                // Disken är full, eller borta. Det som kastas ger plats åt det nya.
+                // The disk is full, or gone. What is discarded makes room for the new.
                 self.most = self.most.min(bytes / 8 * 7).max(MEMORY.min(self.most));
             }
             if status.waiting.load(Ordering::Relaxed) > MEMORY && bytes > MEMORY {
@@ -246,7 +245,7 @@ impl Store {
         bytes > self.most || self.time.is_some_and(|most| seconds > most)
     }
 
-    /// Vad som gick fel sedan sist.
+    /// What has gone wrong since last time.
     pub fn trouble(&self) -> Option<io::Error> {
         self.disk.as_ref()?.1.error.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
@@ -265,7 +264,7 @@ fn write(folder: &Path, size: u64, bodies: &Receiver<(Weak<Body>, usize)>, statu
     let mut room: Option<(Arc<Room>, u64)> = None;
     let mut told = false;
     for (body, length) in bodies {
-        // Är den redan kastad finns inget att spara.
+        // If it is already discarded there is nothing to save.
         while !status.quit.load(Ordering::Relaxed) && !status.sealed.load(Ordering::Relaxed) && let Some(body) = body.upgrade() {
             match keep(folder, size, &mut room, &body) {
                 Ok(()) => {
@@ -288,7 +287,7 @@ fn write(folder: &Path, size: u64, bodies: &Receiver<(Weak<Body>, usize)>, statu
 }
 
 fn keep(folder: &Path, size: u64, room: &mut Option<(Arc<Room>, u64)>, body: &Body) -> io::Result<()> {
-    // Den växer inte längre, så den går att läsa medan den skrivs.
+    // It no longer grows, so it can be read while it is being written.
     let data = match &*body.lock() {
         Place::Memory(data) => data.clone(),
         Place::Disk(..) => return Ok(()),
@@ -335,7 +334,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         assert!(all.iter().all(|b| matches!(&*b.lock(), Place::Memory(_))));
         assert_eq!(std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().metadata().unwrap().len()).sum::<u64>(), 0);
-        // Och då gäller minnets gräns.
+        // And then the limit for memory applies.
         assert!(!store.is_full(MEMORY / 2, 1.0) && store.is_full(MEMORY + 1, 1.0));
         assert!(!Store::new(&Limits { most: 1 << 20, folder: None, time: None }).seal());
         drop((store, all));
@@ -345,7 +344,7 @@ mod tests {
     #[test]
     fn delarna_flyttas_till_disken_och_lases_dar() {
         let folder = folder("disk");
-        // Någons krasch, och en som används just nu.
+        // Someone's crash, and one that is in use right now.
         std::fs::write(folder.join("dopeplayer-1-0.buffert"), b"gammalt").unwrap();
         let used = File::create(folder.join("dopeplayer-1-1.buffert")).unwrap();
         used.try_lock().unwrap();
@@ -372,7 +371,7 @@ mod tests {
             names
         };
         if cfg!(windows) {
-            // Där har filen ett namn så länge den används, och tas bort när den stängs.
+            // There the file has a name as long as it is in use, and is removed when it is closed.
             drop((store, all));
             until(|| names().len() <= 2);
         }

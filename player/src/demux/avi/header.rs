@@ -1,14 +1,14 @@
-//! Huvudet: en lista per ström, med tider, format och var registret finns.
+//! The header: one list per stream, with times, format and where the index is.
 use super::index::Index;
 use super::{AviDemuxer, Name, Stream, u16_at, u32_at};
 use crate::demux::order::Order;
 use crate::demux::windows::{self, Bitmap, Wave};
 use crate::demux::{Codec, Packet, Track, VideoInfo};
 
-/// Fler får inte plats i bitarnas namn.
+/// More do not fit in the names of the chunks.
 const MOST_STREAMS: usize = 100;
 
-/// Bitarna i en lista: namn och innehåll.
+/// The chunks in a list: name and content.
 struct Chunks<'a>(&'a [u8]);
 
 impl<'a> Iterator for Chunks<'a> {
@@ -18,14 +18,14 @@ impl<'a> Iterator for Chunks<'a> {
         let name = *self.0.first_chunk()?;
         let size = u32_at(self.0, 4)? as usize;
         let rest = &self.0[8..];
-        // En lista med fel längd tar slut där den listan den ligger i gör det.
+        // A list with the wrong length ends where the list it is in does.
         let (content, _) = rest.split_at(size.min(rest.len()));
         self.0 = rest.get(size.saturating_add(size % 2)..).unwrap_or(&[]);
         Some((name, content))
     }
 }
 
-/// Det som ligger före bilden i ett paket och beskriver hela strömmen.
+/// What comes before the picture in a packet and describes the whole stream.
 pub fn front(codec: Codec, data: &[u8]) -> &[u8] {
     let picture = |kind: u8| match codec {
         Codec::Mpeg4 => matches!(kind, 0xb3 | 0xb6),
@@ -39,7 +39,7 @@ pub fn front(codec: Codec, data: &[u8]) -> &[u8] {
     }
 }
 
-/// AVI säger det i registret, men bilden själv vet bäst.
+/// AVI says it in the index, but the picture itself knows best.
 pub fn is_key(track: &Track, packet: &Packet) -> bool {
     match windows::kind(track.codec, &track.private, &packet.data) {
         Some(kind) => kind == 0,
@@ -51,13 +51,13 @@ impl AviDemuxer {
     pub(super) fn header(&mut self, data: &[u8]) {
         for (name, content) in Chunks(data) {
             if &name == b"LIST" && content.starts_with(b"strl") && self.streams.len() < MOST_STREAMS {
-                // Också en ström vi inte förstår har ett nummer.
+                // A stream we do not understand also has a number.
                 let (stream, track) = self.stream(&content[4..]);
                 self.streams.push(stream);
                 self.tracks.push(track);
             }
         }
-        // Bildtexternas platser räknas i filmens bild.
+        // The positions of the picture subtitles are counted in the picture of the film.
         if let Some(v) = self.main().and_then(|m| self.tracks[m].video) {
             let size = [v.width as u16, v.height as u16].map(u16::to_be_bytes).concat();
             self.tracks.iter_mut().filter(|t| t.codec == Codec::Xsub).for_each(|t| t.private.extend(&size));
@@ -92,7 +92,7 @@ impl AviDemuxer {
                         (track.codec, track.private) = (b.codec, b.private);
                         track.codec_id = b.name.escape_ascii().to_string();
                         if let b"DXSB" | b"DXSA" = &b.name {
-                            // En ström av bilder, men bilderna är texter.
+                            // A stream of pictures, but the pictures are texts.
                             stream.video = false;
                             (track.codec, track.private) = (Codec::Xsub, vec![u8::from(&b.name == b"DXSA")]);
                             continue;
@@ -113,11 +113,11 @@ impl AviDemuxer {
                     track.name = Some(text.trim_matches(['\0', ' ']).to_owned()).filter(|n| !n.is_empty());
                 }
                 b"vprp" => {
-                    // Bildens form på skärmen, med höjden först.
+                    // The shape of the picture on the screen, with the height first.
                     let shape = u16_at(d, 22).zip(u16_at(d, 20)).filter(|&(w, h)| w > 0 && h > 0);
                     if let (Some(v), Some((w, h))) = (&mut track.video, shape) {
                         let whole = (u64::from(v.width) * u64::from(h), u64::from(v.height) * u64::from(w));
-                        // Avrundade tal för en bild utan egen form säger inget.
+                        // Rounded numbers for a picture without a shape of its own say nothing.
                         if whole.0.abs_diff(whole.1) * 50 > whole.1 {
                             v.display = (v.height * w / h, v.height);
                         }

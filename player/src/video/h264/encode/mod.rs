@@ -1,10 +1,10 @@
-//! En H.264-kodare i programvara, för omkodning av det som sänds just nu.
-//! Skriven efter ITU-T H.264 (08/2021).
+//! An H.264 encoder in software, for transcoding what is being broadcast right now.
+//! Written from ITU-T H.264 (08/2021).
 //!
-//! Bilder in, en åtkomstenhet ut för varje. Måttet är direktsändning på en
-//! dator utan grafikkort: fyra trådar ska hinna med 1080p50. Därför väljs det
-//! mesta efter SATD, vad som är kvar efter Hadamards transform, och inget
-//! räknas ut på riktigt mer än en gång.
+//! Pictures in, one access unit out for each. The measure is live streaming on a
+//! computer without a GPU: four threads must keep up with 1080p50. Most things are therefore
+//! chosen by SATD, what remains after the Hadamard transform, and nothing
+//! is computed for real more than once.
 //!
 //! ```no_run
 //! # use dopeplayer::video::{Picture, h264::encode::{Encoder, Rate, Settings}};
@@ -53,7 +53,7 @@ pub use self::rate::Rate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
-    /// Utan 8x8-block. För mottagare som inte klarar mer.
+    /// Without 8x8 blocks. For receivers that cannot handle more.
     Main,
     High,
 }
@@ -62,27 +62,27 @@ pub enum Profile {
 pub struct Settings {
     pub width: usize,
     pub height: usize,
-    /// Bilder per sekund, som bråk.
+    /// Pictures per second, as a fraction.
     pub rate: (u32, u32),
-    /// Bildens form på skärmen. 0 betyder kvadratiska bildpunkter.
+    /// The shape of the picture on the screen. 0 means square pixels.
     pub aspect: (u32, u32),
     pub colour: Colour,
     pub profile: Profile,
     pub rate_control: Rate,
-    /// Så långa delar ska strömmen gå att klippa i, i 90 kHz: en bild som
-    /// inget före behövs för kommer först i varje.
+    /// The stream must be cuttable into segments this long, in 90 kHz: a picture that
+    /// needs nothing before it comes first in each.
     pub segment: u64,
     pub threads: usize,
-    /// Jämna och mönstrade ytor får olika QP, efter hur väl fel syns där.
-    /// 0 är av och 1 vanligt.
+    /// Flat and textured areas get different QP, by how visible errors are there.
+    /// 0 is off and 1 normal.
     pub adapt: f32,
-    /// Så många bilder i följd får förutsägas från både den före och den
-    /// efter. Det sparar bitar, men varje bild måste vänta på den efter.
+    /// This many pictures in a row may be predicted from both the one before and the
+    /// one after. It saves bits, but each picture must wait for the one after.
     pub b_pictures: usize,
 }
 
 impl Settings {
-    /// Det vanliga för bilder av ett visst format.
+    /// The usual settings for pictures of a given format.
     pub fn new(format: &VideoFormat) -> Self {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
         Self {
@@ -104,12 +104,12 @@ impl Settings {
         if self.b_pictures > 0 { 2 } else { 1 }
     }
 
-    /// Högsta bittakten, för nivån.
+    /// The highest bit rate, for the level.
     fn peak(&self) -> u32 {
         if let Rate::Target { most, .. } = self.rate_control { most } else { 0 }
     }
 
-    /// Så många bilder av varje slag har en del: P, B och I.
+    /// This many pictures of each kind are in a segment: P, B and I.
     fn share(&self) -> [f64; 3] {
         let others = (self.segment as f64 / 90_000.0 * self.per_second() - 1.0).max(0.0);
         let runs = others / (self.b_pictures + 1) as f64;
@@ -121,30 +121,30 @@ impl Settings {
     }
 }
 
-/// En kodad bild.
+/// An encoded picture.
 #[derive(Debug, Clone)]
 pub struct Coded {
-    /// NAL-enheterna utan startkod eller längd, i ordning.
+    /// The NAL units without start code or length, in order.
     pub nals: Vec<Vec<u8>>,
-    /// När den ska visas och avkodas, i 90 kHz. `dts` är aldrig senare, och
-    /// kan vara före noll i början.
+    /// When it is to be shown and decoded, in 90 kHz. `dts` is never later, and
+    /// can be before zero at the start.
     pub pts: i64,
     pub dts: i64,
     pub duration: u64,
-    /// Strömmen går att börja läsa här.
+    /// The stream can be read starting here.
     pub keyframe: bool,
     pub kind: PictureKind,
-    /// Medelvärdet av blockens QP.
+    /// The mean of the blocks' QP.
     pub qp: f32,
 }
 
 impl Coded {
-    /// Som i transportströmmar, med startkoder, avgränsare och parametrar.
+    /// As in transport streams, with start codes, delimiters and parameters.
     pub fn annexb(&self) -> Vec<u8> {
         self.join(|_| true, |_| [0, 0, 0, 1])
     }
 
-    /// Som i MP4: längden före varje enhet, och parametrarna i `avcc`.
+    /// As in MP4: the length before each unit, and the parameters in `avcc`.
     pub fn avcc(&self) -> Vec<u8> {
         self.join(|kind| !matches!(kind, 7..=9), |length| (length as u32).to_be_bytes())
     }
@@ -158,7 +158,7 @@ impl Coded {
         out
     }
 
-    /// Som paketen från läsarna, med startkoder.
+    /// Like the packets from the readers, with start codes.
     pub fn packet(&self, track: u32) -> Packet {
         Packet {
             track,
@@ -172,19 +172,19 @@ impl Coded {
     }
 }
 
-/// En bild med allt som kodningen lämnar efter sig.
+/// A picture with everything that encoding leaves behind.
 struct Frame {
     reference: Reference,
     mbs: Shared<Mb>,
 }
 
-/// En bild som är inläst och har fått en titt, men inte är kodad.
+/// A picture that has been read in and given a look, but is not encoded.
 struct Waiting {
     input: Arc<Input>,
     pts: i64,
-    /// Tiden sedan bilden före, i sekunder. Saknas efter ett hopp bakåt.
+    /// The time since the picture before, in seconds. Missing after a jump backwards.
     passed: Option<f64>,
-    /// Nummer i den ordning de visas, sedan den senaste nyckelbilden.
+    /// Number in the order they are shown, since the latest key frame.
     order: u32,
     key: bool,
     need: Need,
@@ -200,28 +200,28 @@ pub struct Encoder {
     control: Control,
     coders: Vec<Coder>,
     rests: Shared<Rest>,
-    /// Förra bilden så som den kom, att jämföra med.
+    /// The previous picture as it came, to compare with.
     before: Option<Arc<Input>>,
-    /// Väntar på en bild efter sig att förutsägas från.
+    /// Waiting for a picture after them to be predicted from.
     held: Vec<Waiting>,
-    /// De två senaste bilderna som andra förutsägs från, den nyaste sist.
+    /// The two latest pictures that others are predicted from, the newest last.
     past: [Option<Box<Frame>>; 2],
     hints: [Vec<Mv>; 2],
-    /// Den senaste av dem så som den kom.
+    /// The latest of them as it came.
     anchor: Option<Arc<Input>>,
     spare: Vec<Box<Frame>>,
     old: Vec<Arc<Input>>,
-    /// När den senaste delen började, och förra bildens tid.
+    /// When the latest segment began, and the time of the previous picture.
     segment: Option<i64>,
     last: Option<i64>,
-    /// Tiderna i ordning, och den senaste som blev `dts`.
+    /// The times in order, and the latest that became `dts`.
     times: VecDeque<i64>,
     clock: Option<i64>,
     order: u32,
     keys: u32,
     references: u32,
     coded: VecDeque<Coded>,
-    /// Bilderna så som avkodaren ska se dem, med sina tider.
+    /// The pictures as the decoder is to see them, with their times.
     seen: VecDeque<(i64, [Vec<u8>; 3])>,
     keep: bool,
 }
@@ -229,7 +229,7 @@ pub struct Encoder {
 impl Encoder {
     pub fn new(settings: Settings) -> Self {
         let mut settings = settings;
-        // 4:2:0 har en färgpunkt på två, så sidorna måste vara jämna.
+        // 4:2:0 has one color sample per two, so the sides must be even.
         (settings.width, settings.height) = ((settings.width & !1).max(2), (settings.height & !1).max(2));
         settings.threads = settings.threads.clamp(1, 64);
         let (width, height) = (settings.width.div_ceil(16), settings.height.div_ceil(16));
@@ -275,7 +275,7 @@ impl Encoder {
         &self.pps
     }
 
-    /// AVCDecoderConfigurationRecord (ISO/IEC 14496-15), för `avcC` i MP4.
+    /// AVCDecoderConfigurationRecord (ISO/IEC 14496-15), for `avcC` in MP4.
     pub fn avcc(&self) -> Vec<u8> {
         let mut out = vec![1, self.sps[1], self.sps[2], self.sps[3], 0xff, 0xe1];
         out.extend((self.sps.len() as u16).to_be_bytes());
@@ -289,13 +289,13 @@ impl Encoder {
         out
     }
 
-    /// Kodaren så som HLS vill ha den i CODECS.
+    /// The codec the way HLS wants it in CODECS.
     pub fn codec(&self) -> String {
         format!("avc1.{:02X}{:02X}{:02X}", self.sps[1], self.sps[2], self.sps[3])
     }
 
-    /// Lägger till en bild. Den ska ha storleken i inställningarna; är den
-    /// mindre upprepas kanten. Med `key` börjar en ny del av strömmen här.
+    /// Adds a picture. It must have the size in the settings; if it is
+    /// smaller the edge is repeated. With `key` a new segment of the stream begins here.
     pub fn push(&mut self, picture: &Picture, key: bool) {
         let plain;
         let picture = if picture.format.sampling == crate::video::Sampling::C420 && picture.format.depth == (8, 8) {
@@ -306,7 +306,7 @@ impl Encoder {
         };
         let input = self.old.iter().position(|i| Arc::strong_count(i) == 1).map(|i| self.old.swap_remove(i));
         let input = input.unwrap_or_else(|| Arc::new(Input::new(self.width, self.height)));
-        // SAFETY: ingen annan har bilden, och varje rad har en enda tråd.
+        // SAFETY: nobody else has the picture, and each row has a single thread.
         self.share(|_, row| unsafe { input.fill(picture, row) });
         let before = self.before.take();
         self.share(|_, row| unsafe { input.look(before.as_deref(), row) });
@@ -318,12 +318,12 @@ impl Encoder {
         let sum = |f: fn(&source::Glance) -> u32| input.glances().iter().map(|g| f64::from(f(g))).sum::<f64>();
         let (effort, alone) = (sum(|g| g.inter), sum(|g| g.intra));
         let cut = before.is_some() && effort > 0.75 * alone && alone > 20.0 * (self.width * self.height) as f64;
-        // Tiden kan hoppa bakåt när strömmen börjar om.
+        // Time can jump backwards when the stream starts over.
         let jump = self.last.is_some_and(|last| pts <= last);
         let due = self.segment.is_none_or(|start| pts - start >= self.settings.segment as i64 || jump);
         let key = key || before.is_none() || due;
         if key {
-            // Delarna håller takten även om en bild kom lite sent.
+            // The segments keep the pace even if a picture came a little late.
             let next = self.segment.map_or(pts, |start| start + self.settings.segment as i64);
             self.segment = Some(if due && !jump && pts - next < self.duration() as i64 { next } else { pts });
         }
@@ -350,14 +350,14 @@ impl Encoder {
         }
     }
 
-    /// Kodar det som väntar på bilder som inte kommer: den sista från bilden
-    /// före, och sedan de däremellan.
+    /// Encodes what is waiting for pictures that are not coming: the last from the picture
+    /// before, and then those in between.
     pub fn finish(&mut self) {
         let Some(last) = self.held.pop() else { return };
         let mut between = std::mem::take(&mut self.held);
         between.iter_mut().for_each(|w| w.need.slice = Slice::B);
-        // Rörelsen är sedd en bild i taget. Över flera läggs den ihop, och
-        // rättas till.
+        // The motion is seen one picture at a time. Over several it is added up, and
+        // corrected.
         let size = self.width * self.height;
         let sum = |inputs: &[&Waiting], sign: i16| -> Shared<Mv> {
             let one = |at: usize| inputs.iter().map(|w| w.input.glances()[at].mv).fold([0i16; 2], |a, b| [a[0].saturating_add(b[0]), a[1].saturating_add(b[1])]);
@@ -371,7 +371,7 @@ impl Encoder {
                 let width = self.width;
                 self.share(|_, row| {
                     let part = row * width..(row + 1) * width;
-                    // SAFETY: varje rad har en enda tråd.
+                    // SAFETY: each row has a single thread.
                     let [before, after] = [0, 1].map(|list| unsafe { own[list].write(part.clone()) });
                     all[n].input.track(&anchor, row, before);
                     if n + 1 < all.len() {
@@ -379,14 +379,14 @@ impl Encoder {
                     }
                 });
             }
-            // SAFETY: trådarna är klara.
+            // SAFETY: the threads are done.
             hints.push(own.map(|mvs| unsafe { mvs.read(0..size) }.iter().map(|mv| mv.map(|v| 8 * v)).collect::<Vec<_>>()));
         }
         let others = between.iter().map(|w| w.need.effort).sum::<f64>();
         let usual = (last.need.effort + others) / (between.len() + 1) as f64;
         between.iter_mut().for_each(|w| w.need.usual = usual);
         let last = Waiting { need: Need { effort: last.need.effort + 0.5 * others, usual, ..last.need }, ..last };
-        self.hints = hints.pop().expect("en för varje bild");
+        self.hints = hints.pop().expect("one for each picture");
         self.code(last);
         for (waiting, hints) in between.drain(..).zip(hints) {
             self.hints = hints;
@@ -395,17 +395,17 @@ impl Encoder {
         self.held = between;
     }
 
-    /// Från den här tiden blir nästa bild en nyckelbild.
+    /// From this time the next picture becomes a key frame.
     pub fn due(&self) -> Option<i64> {
         self.segment.map(|start| start + self.settings.segment as i64)
     }
 
-    /// Nästa kodade bild, i den ordning de ska avkodas.
+    /// The next encoded picture, in the order they are to be decoded.
     pub fn next_coded(&mut self) -> Option<Coded> {
         self.coded.pop_front()
     }
 
-    /// För proven: spara varje bild så som avkodaren ska se den.
+    /// For the tests: save each picture as the decoder is to see it.
     #[doc(hidden)]
     pub fn keep(&mut self) {
         self.keep = true;
@@ -420,7 +420,7 @@ impl Encoder {
         (90_000 * u64::from(self.settings.rate.1.max(1)) / u64::from(self.settings.rate.0.max(1))).max(1)
     }
 
-    /// Kör `f` för varje rad av makroblock, på alla trådar.
+    /// Runs `f` for each row of macroblocks, on all threads.
     fn share(&mut self, f: impl Fn(&mut Coder, usize) + Sync) {
         let (next, rows) = (AtomicUsize::new(0), self.height);
         self.crew(|coder| {
@@ -434,9 +434,9 @@ impl Encoder {
         });
     }
 
-    /// Kör `f` en gång på varje tråd.
+    /// Runs `f` once on each thread.
     fn crew(&mut self, f: impl Fn(&mut Coder) + Sync) {
-        let (first, others) = self.coders.split_first_mut().expect("minst en tråd");
+        let (first, others) = self.coders.split_first_mut().expect("at least one thread");
         std::thread::scope(|scope| {
             for coder in others {
                 scope.spawn(|| f(coder));
@@ -445,7 +445,7 @@ impl Encoder {
         });
     }
 
-    /// QP för varje makroblock: lägre där det är jämnt och fel syns.
+    /// QP for each macroblock: lower where it is flat and errors show.
     fn spread(&self, input: &Input, qp: f64) -> Vec<u8> {
         let glances = input.glances();
         let size = |g: &source::Glance| (f64::from(g.energy) + 200.0).log2();
@@ -480,7 +480,7 @@ impl Encoder {
             match self.control.again(8.0 * body.len() as f64, qp) {
                 Some(higher) => {
                     qp = higher;
-                    // Hellre förra bilden en gång till än inget alls.
+                    // Better the previous picture once more than nothing at all.
                     if qp >= BARE && need.slice == Slice::I && !key {
                         need.slice = Slice::P;
                         self.hints = [vec![[0; 2]; self.width * self.height], Vec::new()];
@@ -514,7 +514,7 @@ impl Encoder {
             self.spare.push(frame);
             self.past = [older, newer];
         }
-        // Med B-bilder avkodas allt en bild före det visas.
+        // With B pictures everything is decoded one picture before it is shown.
         let duration = self.duration();
         let time = self.times.pop_front().unwrap_or(pts);
         let dts = if self.settings.b_pictures == 0 { pts } else { self.clock.filter(|_| passed.is_some() || !key).unwrap_or(pts - duration as i64) };
@@ -526,13 +526,13 @@ impl Encoder {
         let planes = [&reference.luma[0], &reference.chroma[0], &reference.chroma[1]];
         [0, 1, 2].map(|n| {
             let (w, h) = if n == 0 { (self.settings.width, self.settings.height) } else { (self.settings.width / 2, self.settings.height / 2) };
-            // SAFETY: bilden är färdig, och ingen tråd är igång.
+            // SAFETY: the picture is finished, and no thread is running.
             let data = unsafe { planes[n].whole() };
             (0..h).flat_map(|y| &data[planes[n].at(0, y as isize)..][..w]).copied().collect()
         })
     }
 
-    /// Kodar en bild: skivan med sitt huvud.
+    /// Encodes a picture: the slice with its header.
     fn picture(&mut self, input: &Input, frame: &Frame, from: [Option<&Frame>; 2], header: &Header, (qps, bare): (&[u8], bool)) -> Vec<u8> {
         let (width, height, vertical) = (self.width, self.height, self.vertical);
         let rests = std::mem::replace(&mut self.rests, Shared::new(Rest::new(), 0));
@@ -542,30 +542,30 @@ impl Encoder {
             height,
             slice: header.slice,
             input,
-            // SAFETY: bilderna är färdiga och skrivs inte mer.
+            // SAFETY: the pictures are finished and are not written any more.
             from: from.map(|frame| frame.map(|f| unsafe { Source::new(&f.reference) })),
             out: &frame.reference,
             mbs: &frame.mbs,
             rests: &rests,
             qps,
             bare,
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             later: from[1].map(|f| unsafe { f.mbs.read(0..width * height) }),
             hints: &hints,
             vertical,
         };
-        // Det som ingen förutsägs från filtreras bara om någon vill se det.
+        // What nothing is predicted from is only filtered if someone wants to see it.
         let whole = header.reference || self.keep;
         let table = usize::from(header.slice != Slice::I);
         let cabac = Cabac::new(sets::slice(header, &self.settings), table, header.qp);
         let scribe = Mutex::new(Scribe::new(cabac, header.slice, width, header.qp, self.settings.profile == Profile::High));
-        // Det QP som gäller för kantfiltret, från skrivningen.
+        // The QP that applies to the deblocking filter, from the writing.
         let real = Shared::new(0u8, width * height);
         let board = Board::new(height, whole);
         self.crew(|coder| {
             while let Some(work) = board.next() {
-                // SAFETY: `Board` delar ut varje rad en gång för varje sorts
-                // arbete, och först när raderna som läses är klara.
+                // SAFETY: `Board` hands out each row once for each kind of
+                // work, and only when the rows that are read are done.
                 unsafe {
                     match work {
                         Work::Choose(y) => {
@@ -601,10 +601,10 @@ impl Encoder {
     }
 }
 
-/// Skriver en rad av makroblock.
+/// Writes a row of macroblocks.
 ///
 /// # Safety
-/// Raden ska vara vald, och ingen annan får röra den.
+/// The row must be chosen, and nobody else may touch it.
 unsafe fn write(job: &Job, scribe: &mut Scribe, real: &mut [u8], y: usize) {
     let row = |y: usize| unsafe { job.mbs.read(y * job.width..(y + 1) * job.width) };
     let (own, above) = (row(y), (y > 0).then(|| row(y - 1)));
@@ -616,11 +616,11 @@ unsafe fn write(job: &Job, scribe: &mut Scribe, real: &mut [u8], y: usize) {
     }
 }
 
-/// Raderna som filtret är klart med får sina marginaler. De sista tre ändras
-/// när raden under filtreras.
+/// The rows that the filter is done with get their margins. The last three change
+/// when the row below is filtered.
 ///
 /// # Safety
-/// Raden ska vara filtrerad, och ingen annan får röra den.
+/// The row must be filtered, and nobody else may touch it.
 unsafe fn extend(out: &Reference, y: usize, height: usize) {
     for (plane, size, late) in [(&out.luma[0], 16, 4), (&out.chroma[0], 8, 2), (&out.chroma[1], 8, 2)] {
         let from = if y == 0 { 0 } else { size * y - late };

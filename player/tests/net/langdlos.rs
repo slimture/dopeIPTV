@@ -1,5 +1,5 @@
-//! Svar utan längd från en server som struntar i Range: i bitar (chunked) med rent slut,
-//! och där förbindelsen bara stängs. Frågorna räknas.
+//! Responses without a length from a server that ignores Range: chunked with a clean end, and where the
+//! connection is just closed. The requests are counted.
 use super::server::{Request, Server, respond};
 use super::{everything, hasty, packets};
 use dopeplayer::net::{Chunk, Feed, Options};
@@ -15,7 +15,7 @@ enum How {
 
 const BOTH: [How; 2] = [How::Chunked, How::Closed];
 
-/// Allt av `data` på sättet `how`. Falskt när förbindelsen ska stängas.
+/// All of `data` in the way `how`. False when the connection is to be closed.
 fn plain(s: &mut TcpStream, how: How, data: &[u8]) -> bool {
     if how == How::Closed {
         let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").and_then(|()| s.write_all(data));
@@ -50,13 +50,13 @@ fn en_fil_som_ar_slut_ar_ingen_kanal() {
             assert!(got == right && events.is_empty(), "{how:?} {name}: {} av {}, {events:?}", got.len(), right.len());
             assert!(asked(&server, "/film") <= most && feed.trouble().lock().unwrap().is_none());
             assert_eq!((server.most_open(), server.refused(), server.open_now()), (1, 0, 0));
-            // Och slutet är kvar.
+            // And the end remains.
             assert_eq!(feed.read(&mut [0; 100]).unwrap(), Chunk::End);
         }
     }
 }
 
-/// En fil som går sönder mitt i fortsätter där den var, i stället för från början.
+/// A file that breaks midway continues where it was, instead of from the start.
 #[test]
 fn en_bruten_fil_fortsatter() {
     let film = packets(5000);
@@ -72,7 +72,7 @@ fn en_bruten_fil_fortsatter() {
     assert!(asked(&server, "/film") <= 4 && server.refused() == 0);
 }
 
-/// Kanaler ger nytt varje gång, eller samma sekunder en gång till ur ett minne och sedan nytt.
+/// Channels give something new every time, or the same seconds once more from a memory and then new.
 #[test]
 fn en_kanal_kopplar_om_efter_ett_rent_slut() {
     let size = 188 * 1000;
@@ -89,11 +89,11 @@ fn en_kanal_kopplar_om_efter_ett_rent_slut() {
             }
         }
         assert!(data == packets(5000) && lost == 4, "{how:?}: {lost}");
-        // Ur minnet: andra gången samma början, men längre.
+        // From the memory: the second time the same beginning, but longer.
         let server = Server::single(move |r, s| plain(s, how, &packets(5000)[..size * (r.connection + 1).min(3)]));
         let (data, events) = everything(&mut feed(&server, "/minne")).unwrap();
         assert!(data == [packets(1000), packets(2000), packets(3000)].concat() && events.len() == 2, "{how:?}: {} {events:?}", data.len());
-        // Bara tabeller, och sedan stängt: för lite för att vara en fil.
+        // Only tables, and then closed: too little to be a file.
         let server = Server::single(move |_, s| plain(s, how, &packets(20)));
         let mut few = feed(&server, "/tabeller");
         let begun = Instant::now();

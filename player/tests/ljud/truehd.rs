@@ -1,5 +1,5 @@
-//! TrueHD och MLP mot FFmpeg, bit för bit. FFmpegs kodare gör högst 5.1 och
-//! använder bara en del av formatet; resten kommer från egna strömmar.
+//! TrueHD and MLP against FFmpeg, bit for bit. FFmpeg's encoder makes at most 5.1 and
+//! uses only a part of the format; the rest comes from streams of our own.
 use crate::common::ffmpeg;
 use crate::orort::units;
 use crate::tools::*;
@@ -7,12 +7,12 @@ use dopeplayer::audio::ac3::Speaker::{self, *};
 use dopeplayer::audio::mlp::Decoder;
 use dopeplayer::demux::Codec;
 
-/// WAV-ordningen för det som finns i proven.
+/// The WAV order for what is in the tests.
 const ORDER: [Speaker; 9] =
     [FrontLeft, FrontRight, FrontCenter, LowFrequency, BackLeft, BackRight, BackCenter, SideLeft, SideRight];
 
 struct Out {
-    /// I WAV-ordning.
+    /// In WAV order.
     samples: Vec<i32>,
     channels: usize,
     rate: u32,
@@ -62,13 +62,13 @@ fn som_ffmpeg() {
         let data = encode(&source(rate, layout, 1.03), &format!("-c:a {codec} -strict -2 -sample_fmt {format} {more} -f {codec}"));
         for chunk in [777, 1 << 20] {
             let out = same(&format!("{codec} {rate} {layout}"), codec, &data, chunk);
-            // Strömmens egen summa över det färdiga ljudet stämmer också.
+            // The stream's own checksum over the finished sound matches too.
             assert_eq!((out.rate, out.decoder.unequal), (rate, 0), "{codec} {rate} {layout}");
         }
     }
 }
 
-/// En delström som den ser ut just nu, i en egen ström.
+/// A substream as it looks right now, in a stream of our own.
 #[derive(Default, Clone)]
 struct Layer {
     first: usize,
@@ -81,7 +81,7 @@ struct Layer {
     exact: Vec<bool>,
 }
 
-/// Resten mot ett polynom av åttonde graden.
+/// The remainder against a polynomial of degree eight.
 fn remainder(bits: impl Iterator<Item = bool>, start: u32, polynomial: u32) -> u64 {
     bits.fold(start, |left, bit| {
         let next = left << 1 | u32::from(bit);
@@ -133,9 +133,9 @@ impl Layer {
         }
     }
 
-    /// `fresh` är det första blocket i ramen. Filter och matriser får bara ändras en gång i varje.
+    /// `fresh` is the first block in the frame. Filters and matrices may change only once in each.
     fn describe(&mut self, w: &mut Writer, random: &mut Random, length: usize, fresh: bool, most: usize, second: bool) {
-        w.put(0, 1); // Vad som får ändras ändras inte.
+        w.put(0, 1); // What may be changed does not change.
         w.put((length != self.length).into(), 1);
         if length != self.length {
             w.put(length as u64, 9);
@@ -160,7 +160,7 @@ impl Layer {
                     }
                 }
                 if second {
-                    w.put(0, 4); // Bruset kräver en tabell som vi inte har.
+                    w.put(0, 4); // The noise requires a table that we do not have.
                 }
             }
         }
@@ -234,7 +234,7 @@ impl Layer {
     }
 
     fn unit(&mut self, random: &mut Random, begins: bool, samples: usize, last: Option<usize>, truehd: bool) -> Vec<u8> {
-        // Den andra sortens märke finns bara i TrueHD, och krävs för fler än sex kanaler.
+        // The second kind's mark exists only in TrueHD, and is required for more than six channels.
         let second = truehd && self.count != 6;
         let mut w = Writer { data: Vec::new(), bits: 0 };
         let mut left = samples;
@@ -269,11 +269,11 @@ impl Layer {
     }
 }
 
-/// En ström med slumpat innehåll. `ends` är hur många kanaler varje delström räcker till.
+/// A stream with random content. `ends` is how many channels each substream is enough for.
 fn built(random: &mut Random, truehd: bool, doubled: usize, ends: &[usize], places: [u16; 2], units: usize) -> Vec<u8> {
     let samples = 40 << doubled;
     let mut layers: Vec<Layer> = ends.iter().enumerate().map(|(n, &count)| {
-        // En delström kan bygga på de förra, eller ha allt själv.
+        // A substream can build on the previous ones, or have everything itself.
         let first = if n > 0 && random.next() % 4 != 0 { ends[n - 1] } else { 0 };
         Layer { first, count, checked: random.next() % 2 == 0, measured: random.next() % 2 == 0, ..Layer::default() }
     }).collect();
@@ -344,7 +344,7 @@ fn slumpade_strommar() {
     }
 }
 
-/// Blu-ray har vanlig AC-3 mellan ramarna, för den som inte kan TrueHD.
+/// Blu-ray has ordinary AC-3 between the frames, for those who cannot handle TrueHD.
 #[test]
 fn blandat_med_ac3() {
     let source = source(48_000, "5.1(side)", 1.0);
@@ -352,7 +352,7 @@ fn blandat_med_ac3() {
     let dolby = encode(&source, "-c:a ac3 -b:a 640k -f ac3");
     let mut others = dolby.chunks(2560);
     let mixed: Vec<u8> = units(&data).into_iter().enumerate().flat_map(|(n, unit)| {
-        // Lika mycket tid av båda: 1536 prov mot 40.
+        // Equal amounts of time from both: 1536 samples against 40.
         let other = if n % 38 == 0 { others.next().unwrap_or(&[]) } else { &[] };
         [other, &unit].concat()
     }).collect();
@@ -364,7 +364,7 @@ fn blandat_med_ac3() {
     }
 }
 
-/// Från olika ställen i strömmen: tyst eller exakt rätt, och rätt inom ett par hundradelar.
+/// From different places in the stream: silent or exactly right, and right within a couple of hundredths.
 #[test]
 fn borja_var_som_helst() {
     let data = encode(&source(48_000, "5.1(side)", 1.0), "-c:a truehd -strict -2 -f truehd");
@@ -374,7 +374,7 @@ fn borja_var_som_helst() {
         let from = random.next() % (data.len() / 2);
         let out = ours(&data[from..], 5000);
         assert!(whole.ends_with(&out.samples) && out.samples.len() > whole.len() / 3, "{from}");
-        // En bit borta på mitten.
+        // A piece missing in the middle.
         let (at, size) = (data.len() / 2 + random.next() % 1000, 1 + random.next() % 9000);
         let out = ours(&[&data[..at], &data[at + size..]].concat(), 5000);
         let wrong = out.samples.chunks(6).zip(whole.chunks(6)).take_while(|(a, b)| a == b).count();
@@ -391,7 +391,7 @@ fn skadad_truehd() {
         assert_eq!(track.codec, Codec::TrueHd);
         damage(&track, &packets, 60, 40 * 200);
     }
-    // Egna strömmar har mer som kan gå fel, och hälften saknar summor som avslöjar det.
+    // Streams of our own have more that can go wrong, and half of them lack checksums that reveal it.
     for round in 0..300 {
         let ends: &[usize] = [&[2][..], &[2, 6], &[2, 6, 8]][round % 3];
         let mut data = built(&mut random, true, round % 2, ends, [0xf, 0x4f], 40);
@@ -411,7 +411,7 @@ fn skadad_truehd() {
     }
 }
 
-/// Hur fort det går. Körs för hand.
+/// How fast it goes. Run by hand.
 #[test]
 #[ignore]
 fn fart() {

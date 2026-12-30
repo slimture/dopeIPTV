@@ -1,13 +1,13 @@
-//! Programmets egna bilder ovanpå videon, som i src/gl/overlays.rs.
+//! The program's own pictures on top of the video, as in src/gl/overlays.rs.
 use super::*;
 use crate::gl::Overlays;
 use std::collections::BTreeMap;
 
-/// MTLGPUFamilyApple3 och MTLGPUFamilyMac2. Äldre har mindre texturer.
+/// MTLGPUFamilyApple3 and MTLGPUFamilyMac2. Older ones have smaller textures.
 const LARGE: [isize; 2] = [1003, 2002];
 
-/// En bild som ligger i en textur. Texturen ändras aldrig, för grafikkortet kan
-/// läsa den än: nytt innehåll får en ny.
+/// A picture that is in a texture. The texture never changes, because the GPU may
+/// still be reading it: new contents get a new one.
 struct Loaded {
     texture: Own,
     size: [i32; 2],
@@ -21,7 +21,7 @@ pub(super) struct Signs {
     uploads: usize,
 }
 
-/// Det som syns av en bild, som plats och storlek på en yta och var i bilden det börjar.
+/// What is visible of a picture, as position and size on a surface and where in the picture it starts.
 fn inside([x, y]: [i32; 2], [w, h]: [i32; 2], target: [usize; 2]) -> Option<([i32; 4], [i32; 2])> {
     let cut = |at: i32, size: i32, whole: usize| {
         let (at, whole) = (i64::from(at), whole as i64);
@@ -33,15 +33,15 @@ fn inside([x, y]: [i32; 2], [w, h]: [i32; 2], target: [usize; 2]) -> Option<([i3
 }
 
 impl Signs {
-    /// Det som ska ritas överst på hela ytan, underst först: var, med vad, och
-    /// det ritprogrammet ska få veta.
+    /// What is to be drawn on top over the whole surface, the bottom one first: where, with what, and
+    /// what the shader is to know.
     pub(super) fn ready<'a>(&'a mut self, device: &Own, target: &Target, wide: bool) -> Result<Vec<([i32; 4], &'a Own, Values)>, String> {
         let all = self.all.clone();
         self.on_card.retain(|id, _| all.contains_key(id));
         if all.is_empty() {
             return Ok(Vec::new());
         }
-        // SAFETY: som i `Renderer::new`.
+        // SAFETY: as in `Renderer::new`.
         let large = LARGE.iter().any(|&family| unsafe { send!(device.raw(), c"supportsFamily:", family => isize; i8) } != 0);
         let most = if large { 16384 } else { 8192 };
         for (id, overlay) in all.iter() {
@@ -54,7 +54,7 @@ impl Signs {
             if w.max(h) > most {
                 continue;
             }
-            // SAFETY: raderna ligger tätt, och `Overlay::new` har räknat dem.
+            // SAFETY: the rows are tightly packed, and `Overlay::new` has counted them.
             let texture = unsafe {
                 let made = new_texture(device, BGRA8, w as usize, h as usize)?;
                 fill(&made, w as usize, h as usize, pixels.as_ptr().cast(), w as usize * 4);
@@ -82,13 +82,13 @@ impl Signs {
 }
 
 impl Renderer {
-    /// Bilderna som läggs överst från nästa gång det ritas, i ytans punkter.
-    /// Bildens färger, zoom och vridning rör dem inte.
+    /// The pictures laid on top from the next time something is drawn, in the surface's pixels.
+    /// The video's colors, zoom and rotation do not affect them.
     pub fn set_overlays(&mut self, overlays: Arc<Overlays>) {
         self.signs.all = overlays;
     }
 
-    /// Så många gånger har en bild skickats till kortet. För den som mäter.
+    /// How many times a picture has been sent to the GPU. For those who measure.
     pub fn overlay_uploads(&self) -> usize {
         self.signs.uploads
     }

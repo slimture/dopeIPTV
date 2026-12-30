@@ -1,28 +1,28 @@
-//! Från 8, 12 eller 16 kHz till 48. Fördröjningen är bestämd (RFC 6716, tabell
-//! 54), för annars stämmer inte SILK med CELT. Den är för kort för ett brant
-//! symmetriskt filter, så första fördubblingen görs med två kedjor av
-//! allpassfilter och resten med ett filter som har just den fördröjning som är kvar.
+//! From 8, 12 or 16 kHz to 48. The delay is fixed (RFC 6716, table
+//! 54), since otherwise SILK does not line up with CELT. It is too short for a steep
+//! symmetric filter, so the first doubling is done with two chains of
+//! all-pass filters and the rest with a filter that has exactly the delay that remains.
 use std::f64::consts::PI;
 
 const STAGES: usize = 3;
-/// Tal in per tal ut i det andra filtret.
+/// Numbers in per number out in the second filter.
 const SPAN: usize = 12;
 
 pub struct Resampler {
-    /// Andra filtrets steg uppåt och nedåt.
+    /// The second filter's steps up and down.
     up: usize,
     down: usize,
     taps: Vec<f32>,
     chains: [[f32; STAGES]; 2],
-    /// Förra värdet in till varje steg, och ut ur det sista.
+    /// The previous value into each stage, and out of the last.
     memory: [[[f32; 2]; STAGES + 1]; 2],
-    /// Äldre tal som ligger först i historien mellan paketen.
+    /// Older numbers that are first in the history between the packets.
     kept: usize,
     history: Vec<[f32; 2]>,
 }
 
-/// Allpassfiltren i ett elliptiskt halvbandsfilter. `transition` är bredden
-/// på övergången, som del av takten ut.
+/// The all-pass filters in an elliptic half-band filter. `transition` is the width
+/// of the transition, as a part of the output rate.
 fn half_band(transition: f64) -> [f64; 2 * STAGES] {
     let k = ((1.0 - 2.0 * transition) * PI / 4.0).tan().powi(2);
     let root = (1.0 - k * k).powf(0.25);
@@ -43,7 +43,7 @@ fn sine_over(x: f64, k: f64) -> f64 {
     if k.abs() < 1e-9 { x } else { (x * k).sin() / k }
 }
 
-/// Filtret som ligger närmast en ren fördröjning, i minsta kvadrat.
+/// The filter that is closest to a pure delay, in the least squares sense.
 fn design(length: usize, factor: usize, delay: f64) -> Vec<f32> {
     let pass = 0.6 * PI / factor as f64;
     let stop = 2.0 * PI / factor as f64 - pass;
@@ -52,7 +52,7 @@ fn design(length: usize, factor: usize, delay: f64) -> Vec<f32> {
         sine_over(pass, k as f64) + sine_over(PI, k as f64) - sine_over(stop, k as f64) + extra
     };
     let goal = |i: usize| sine_over(pass, i as f64 - delay);
-    // Levinsons metod: lösningen växer med en rad i taget.
+    // Levinson's method: the solution grows by one row at a time.
     let (mut x, mut a) = (vec![goal(0) / row(0)], vec![1.0]);
     let mut error = row(0);
     for n in 1..length {
@@ -76,10 +76,10 @@ impl Resampler {
             _ => (0.706, 3, 2),
         };
         let all = half_band(0.07);
-        // Så mycket fördröjer kedjorna låga frekvenser, i tal vid dubbla takten.
+        // The chains delay low frequencies this much, in numbers at double the rate.
         let used = 0.5 + all.iter().map(|a| (1.0 - a) / (1.0 + a)).sum::<f64>();
         let left = delay * 2.0 * rate as f64 - used;
-        // Hela steg tas av att historien börjar längre bak.
+        // Whole steps are taken by letting the history start further back.
         let kept = SPAN - 1 + (left - SPAN as f64 / 2.0).max(0.0) as usize;
         let left = (left - (kept + 1 - SPAN) as f64) * up as f64;
         let chains = std::array::from_fn(|c| std::array::from_fn(|i| all[2 * i + c] as f32));
@@ -93,7 +93,7 @@ impl Resampler {
         self.history.resize(self.kept, [0.0; 2]);
     }
 
-    /// Lägger ljudet till `out`, som har en eller två kanaler.
+    /// Adds the audio to `out`, which has one or two channels.
     pub fn add(&mut self, input: &[[f32; 2]], out: &mut [f32], channels: usize) {
         for x in input {
             for (chain, memory) in self.chains.iter().zip(&mut self.memory) {
@@ -131,7 +131,7 @@ impl Resampler {
 mod tests {
     use super::*;
 
-    /// Styrkan ut för en ton in, i decibel, och fördröjningen i millisekunder.
+    /// The output strength for a tone in, in decibels, and the delay in milliseconds.
     fn tone(rate: usize, frequency: f64) -> (f64, f64) {
         let count = rate * 200;
         let input: Vec<_> = (0..count)
@@ -139,7 +139,7 @@ mod tests {
             .collect();
         let mut out = vec![0.0; count * 48 / rate];
         let mut resampler = Resampler::new(rate);
-        // Uppdelningen i delar får inte märkas.
+        // The division into parts must not be noticeable.
         for (input, out) in input.chunks(5 * rate).zip(out.chunks_mut(240)) {
             resampler.add(input, out, 1);
         }

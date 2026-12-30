@@ -1,5 +1,5 @@
-//! DTS mot FFmpeg. Egna ramar har det som FFmpegs kodare inte gör: alla kodböcker,
-//! förutsägelse, vektorer, kopierade band, plötsliga ljud och tilläggen.
+//! DTS against FFmpeg. Frames of our own have what FFmpeg's encoder does not do: all codebooks,
+//! prediction, vectors, copied bands, sudden sounds and the extensions.
 use crate::common::ffmpeg;
 use crate::tools::*;
 use dopeplayer::audio::{dts::Decoder, layout};
@@ -13,7 +13,7 @@ const BOOKS: [(usize, usize); 10] =
     [(0, 1), (1, 3), (4, 3), (7, 3), (10, 3), (13, 7), (20, 7), (27, 7), (34, 7), (41, 7)];
 const BLOCKS: [(usize, usize); 7] = [(3, 7), (5, 10), (7, 12), (9, 13), (13, 15), (17, 17), (25, 19)];
 
-/// Alla kanaler i ordningen för WAV, takten och hur många ramar som var skadade.
+/// All channels in WAV order, the sample rate and how many frames were damaged.
 fn ours(data: &[u8], chunk: usize) -> (Vec<f32>, u32, u64) {
     let (mut decoder, mut pcm, mut rate) = (Decoder::new(), Vec::new(), 0);
     let mut take = |decoder: &mut Decoder, end: bool| {
@@ -53,12 +53,12 @@ fn code(w: &mut Writer, book: Code, wanted: i32) {
     panic!("{wanted} finns inte");
 }
 
-/// Hur en grupp kanaler ska kodas, slumpat.
+/// How a group of channels is to be coded, at random.
 struct Set {
     channels: usize,
     active: Vec<usize>,
     vectors: Vec<usize>,
-    /// Koden för kanalen att kopiera från, och dess aktiva band.
+    /// The code for the channel to copy from, and its active bands.
     source: Vec<Option<(usize, usize)>>,
     transient: Vec<usize>,
     scales: Vec<usize>,
@@ -97,7 +97,7 @@ impl Set {
     }
 }
 
-/// Åtta prov i ett band, helst små.
+/// Eight samples in a band, preferably small.
 fn samples(w: &mut Writer, random: &mut Random, kind: usize, book: usize) {
     if kind <= 10 && book < BOOKS[kind - 1].1 {
         let codes = tables::SAMPLES[BOOKS[kind - 1].0 + book];
@@ -109,7 +109,7 @@ fn samples(w: &mut Writer, random: &mut Random, kind: usize, book: usize) {
     }
 }
 
-/// Det som gäller hela ramen.
+/// What applies to the whole frame.
 struct Frame {
     slots: usize,
     dynamics: bool,
@@ -117,17 +117,17 @@ struct Frame {
     checks: bool,
     bass: usize,
     rate: u64,
-    /// Summa och skillnad i stället för vänster och höger, fram och bak.
+    /// Sum and difference instead of left and right, front and back.
     sums: u64,
     exact: bool,
-    /// Hur många steg styrkorna kan variera över den lägsta.
+    /// How many steps the strengths can vary above the lowest.
     loud: i32,
 }
 
-/// Styrkor i steg om 2,2 dB, så låga att inget går över fullt.
+/// Strengths in steps of 2.2 dB, so low that nothing goes above full scale.
 const LOWEST: i32 = 10;
 
-/// En ny styrka. De som är skillnader hålls nära mitten.
+/// A new strength. Those that are differences are kept near the middle.
 fn scale(w: &mut Writer, random: &mut Random, kind: usize, last: &mut i32, most: i32) {
     match kind {
         5 => {
@@ -143,7 +143,7 @@ fn scale(w: &mut Writer, random: &mut Random, kind: usize, last: &mut i32, most:
     }
 }
 
-/// En underram. Ger var styrkan ändras i varje band.
+/// A subframe. Returns where the strength changes in each band.
 fn subframe(w: &mut Writer, random: &mut Random, frame: &Frame, set: &Set, parts: usize, core: bool) -> Vec<Vec<usize>> {
     let predicted: Vec<Vec<bool>> =
         set.active.iter().map(|&a| (0..a).map(|_| random.next().is_multiple_of(5)).collect()).collect();
@@ -159,7 +159,7 @@ fn subframe(w: &mut Writer, random: &mut Random, frame: &Frame, set: &Set, parts
                 5 => w.put(kind as u64, 4),
                 6 => w.put(kind as u64, 5),
                 book => {
-                    // Kodböckerna går från ett till tolv.
+                    // The codebooks go from one to twelve.
                     code(w, tables::ALLOCATION[book], kind.max(1) as i32);
                 }
             }
@@ -221,7 +221,7 @@ fn subframe(w: &mut Writer, random: &mut Random, frame: &Frame, set: &Set, parts
     late
 }
 
-/// En förutsägelse som inte växer för mycket om samma vikter gäller länge.
+/// A prediction that does not grow too much if the same weights apply for long.
 fn predictor(w: &mut Writer, random: &mut Random) {
     loop {
         let index = random.next() % 4096;
@@ -246,7 +246,7 @@ fn align(w: &mut Writer, size: usize) {
     zeros(w, w.bits.next_multiple_of(size));
 }
 
-/// Byter ut tal som redan är skrivna.
+/// Replaces numbers that are already written.
 fn change(w: &mut Writer, at: usize, value: u64, count: usize) {
     for n in 0..count {
         let mask = 0x80 >> ((at + n) % 8);
@@ -257,21 +257,21 @@ fn change(w: &mut Writer, at: usize, value: u64, count: usize) {
     }
 }
 
-/// Tilläggen som en ram ska ha.
+/// The extensions a frame is to have.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Extra {
     None,
-    /// XCH: en till bakom.
+    /// XCH: one more behind.
     Center,
-    /// XXCH: två till.
+    /// XXCH: two more.
     Pair,
-    /// X96: band upp till dubbla takten.
+    /// X96: bands up to double the sample rate.
     Wide,
-    /// XBR: finare band, i en tilläggsström.
+    /// XBR: finer bands, in an extension substream.
     Finer,
 }
 
-/// En ram med slumpat innehåll. `keep` säger om den ser tillbaka på den förra.
+/// A frame with random content. `keep` says whether it looks back at the previous one.
 fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, extra: Extra) -> Vec<u8> {
     let channels = [1, 2, 2, 2, 2, 3, 3, 4, 4, 5][arrangement];
     let mut w = Writer::default();
@@ -331,11 +331,11 @@ fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, ext
             w.put(0, 10);
             w.put(1, 4);
             w.put(0, 3);
-            // Kopierar vänster fram, som är kärnans andra kanal.
+            // Copies front left, which is the core's second channel.
             more.source[0] = Some((2, set.active[1]));
         } else {
             w.put(0x4700_4a03, 32);
-            // Bakre höger kopierar bakre vänster: två är gruppens första.
+            // Back right copies back left: two is the group's first.
             more.source[1] = Some((2, more.active[0]));
             let head = 32 + 6 + 1 + 5 + 2 + 14 + 9 + 4;
             let head = usize::div_ceil(head, 8) + 2;
@@ -345,12 +345,12 @@ fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, ext
             w.put(0, 2);
             sizes.0 = w.bits;
             w.put(0, 14);
-            // Kärnans platser: mitten, fram och sidorna.
+            // The core's places: the center, the front and the sides.
             w.put(if frame.bass > 0 { 0b11_1111 } else { 0b1_1111 }, 9);
             w.put(0, 4);
             zeros(&mut w, start + 8 * head);
             sizes.1 = w.bits;
-            // Var gruppen börjar.
+            // Where the group starts.
             let at = w.bits;
             let own = 7 + 3 + 3 + 1;
             let own: usize = own + 2 * (5 + 5 + 3 + 2 + 3 + 3 + 24);
@@ -375,7 +375,7 @@ fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, ext
             subframe(&mut w, random, frame, &more, part, false);
         }
         align(&mut w, 32);
-        // Minst så långt måste XCH vara.
+        // XCH must be at least this long.
         zeros(&mut w, start + 96 * 8);
         let end = w.bits;
         if extra == Extra::Center {
@@ -386,7 +386,7 @@ fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, ext
             change(&mut w, sizes.1 - 16, sum, 16);
         }
     }
-    // Kortare ramar än så finns inte.
+    // There are no frames shorter than this.
     zeros(&mut w, 96 * 8);
     let length = w.data.len();
     assert!(length <= 1 << 14, "{length}");
@@ -399,7 +399,7 @@ fn frame(random: &mut Random, frame: &Frame, arrangement: usize, keep: bool, ext
     w.data
 }
 
-/// Finare band ovanpå kärnans. `late` är var kärnans styrka ändras.
+/// Finer bands on top of the core's. `late` is where the core's strength changes.
 fn finer(random: &mut Random, frame: &Frame, set: &Set, parts: &[usize], late: &[Vec<Vec<usize>>]) -> Vec<u8> {
     let transients = random.next().is_multiple_of(2);
     let active: Vec<usize> = (0..set.channels).map(|_| 1 + random.next() % 32).collect();
@@ -442,7 +442,7 @@ fn finer(random: &mut Random, frame: &Frame, set: &Set, parts: &[usize], late: &
     [w.data, body.data].concat()
 }
 
-/// Band från ett slumpat och uppåt, i den egna ramen.
+/// Bands from a random one and up, in the frame of its own.
 fn wide(w: &mut Writer, random: &mut Random, frame: &Frame, channels: usize, parts: &[usize]) {
     let start = w.bits;
     let high = random.next().is_multiple_of(2);
@@ -450,7 +450,7 @@ fn wide(w: &mut Writer, random: &mut Random, frame: &Frame, channels: usize, par
     let list = |random: &mut Random, count: usize| -> Vec<usize> { (0..channels).map(|_| random.next() % count).collect() };
     let active: Vec<usize> = list(random, 33).iter().map(|v| 32 + v).collect();
     let (scales, books) = (list(random, 6), list(random, if high { 8 } else { 4 }));
-    // I den låga upplösningen finns tre böcker, och sju är utan bok.
+    // In the low resolution there are three books, and seven is without a book.
     let books: Vec<usize> = books.iter().map(|&b| if !high && b == 3 { 7 } else { b }).collect();
     let joint = channels > 1 && random.next().is_multiple_of(2);
     w.put(0x1d95_f262, 32);
@@ -476,7 +476,7 @@ fn wide(w: &mut Writer, random: &mut Random, frame: &Frame, channels: usize, par
             active.iter().flat_map(|&a| first..a).map(|_| random.next().is_multiple_of(8)).collect();
         predicted.iter().for_each(|&p| w.put(p.into(), 1));
         predicted.iter().filter(|p| **p).for_each(|_| predictor(w, random));
-        // Noll är slumpat brus, som ingen annan har likadant.
+        // Zero is random noise, which no one else has the same.
         let kinds: Vec<Vec<usize>> = active.iter()
             .map(|&a| (first..a).map(|_| 1 + random.next() % if high { 15 } else { 7 }).collect()).collect();
         for (c, kinds) in kinds.iter().enumerate() {
@@ -525,7 +525,7 @@ fn wide(w: &mut Writer, random: &mut Random, frame: &Frame, channels: usize, par
     change(w, size, length - 1, 12);
 }
 
-/// En tilläggsström med ett enda slags innehåll. `sync` finns bara för förlustfritt.
+/// An extension substream with a single kind of content. `sync` exists only for lossless.
 pub fn substream(mask: u64, data: &[u8], channels: usize, speakers: u64, sync: Option<usize>) -> Vec<u8> {
     let head = 64;
     let mut w = Writer::default();
@@ -534,14 +534,14 @@ pub fn substream(mask: u64, data: &[u8], channels: usize, speakers: u64, sync: O
     w.put(1, 1);
     w.put(head - 1, 12);
     w.put(head + data.len() as u64 - 1, 20);
-    // En presentation med ett ljud, och ingen blandning.
+    // One presentation with one sound, and no mixing.
     w.put(1, 1);
     w.put(0, 2 + 3 + 1 + 3 + 3);
     w.put(1, 1);
     w.put(1, 8);
     w.put(0, 1);
     w.put(data.len() as u64 - 1, 20);
-    // Beskrivningen av ljudet.
+    // The description of the sound.
     let start = w.bits;
     w.put(30, 9);
     w.put(0, 3 + 3);
@@ -573,7 +573,7 @@ pub fn substream(mask: u64, data: &[u8], channels: usize, speakers: u64, sync: O
     [w.data, data.to_vec()].concat()
 }
 
-/// Alla ramar i en ström är lika långa men har olika innehåll.
+/// All frames in a stream are equally long but have different content.
 #[test]
 fn slumpade_ramar_som_ffmpeg() {
     let mut random = Random(5);
@@ -592,11 +592,11 @@ fn slumpade_ramar_som_ffmpeg() {
             dynamics: flag(),
             crc: flag(),
             checks: flag(),
-            // FFmpeg glömmer en del av basen mellan så korta ramar, och
-            // fördröjer den en halv sampling mer i dubbla takten.
+            // FFmpeg forgets a part of the bass between frames this short, and
+            // delays it half a sample more at double the sample rate.
             bass: if slots == 8 || extra == Extra::Wide { 0 } else { round / 3 % 3 },
             rate: if extra == Extra::Wide { [8, 13][round / 5 % 2] } else { [1, 2, 3, 6, 7, 8, 11, 12, 13][round % 9] },
-            // FFmpeg gör inte så här ihop med fler kanaler.
+            // FFmpeg does not do this together with more channels.
             sums: if extra == Extra::None { round as u64 / 5 % 4 } else { 0 },
             exact: extra != Extra::Wide && flag(),
             loud: 32,
@@ -612,7 +612,7 @@ fn slumpade_ramar_som_ffmpeg() {
         let off = worst(&ours, &theirs) / peak;
         let name = format!("{round}: uppställning {arrangement}, {extra:?}, {slots} block, exakt filter {}", shape.exact);
         assert_eq!((ours.len(), damaged), (theirs.len(), 0), "{name}");
-        // FFmpegs filter för exakt återgivning är inte riktigt det i texten.
+        // FFmpeg's filter for exact reconstruction is not quite the one in the text.
         assert!(off < if shape.exact { 1e-3 } else { 2e-4 }, "{name}: {off:e}");
         worst_seen[usize::from(shape.exact)] = worst_seen[usize::from(shape.exact)].max(off);
     }
@@ -627,13 +627,13 @@ fn size(values: &[i32]) -> usize {
     32 - values.iter().map(|&v| unsigned(v)).max().unwrap_or(0).leading_zeros() as usize
 }
 
-/// En förlustfri ström, och ljudet i den om det går att veta utan att avkoda.
-/// Med en kärna är det förlustfria det som ska läggas till den.
+/// A lossless stream, and the sound in it if it can be known without decoding.
+/// With a core the lossless part is what is to be added to it.
 pub fn lossless(random: &mut Random, round: usize, core: bool) -> (Vec<u8>, Option<Vec<i32>>) {
     lossless_bass(random, round, core, 0)
 }
 
-/// `bass` är hur kärnan sänder baskanalen, eller noll utan den.
+/// `bass` is how the core sends the bass channel, or zero without it.
 fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> (Vec<u8>, Option<Vec<i32>>) {
     let depth = [16, 24, 24, 20][round % 4];
     let (rate, samples) = [(6, 256), (12, 128), (13, 512), (7, 256), (12, 64)][round % 5];
@@ -671,7 +671,7 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
             w.put(width as u64 - 1, 5);
             w.put(rate, 4);
             w.put(0, 4);
-            // Den första gruppen är den som räcker för sig. De andra är inblandade i den.
+            // The first group is the one that is enough by itself. The others are mixed into it.
             w.put((set == 0).into(), 1);
             w.put((mixed && set > 0).into(), 1);
             if mixed && set > 0 {
@@ -688,7 +688,7 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
             }
             w.put(1, 1);
             w.put(masks[set], 6);
-            // Vilka kanaler som är par, och hur lika de är.
+            // Which channels are pairs, and how similar they are.
             let mut order: Vec<usize> = (0..channels).collect();
             let paired = random.next().is_multiple_of(2);
             let mut pairs = vec![0i32; channels / 2];
@@ -706,7 +706,7 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
             }
             let low_bits: Vec<usize> = (0..channels).map(|_| if split { random.next() % 5 } else { 0 }).collect();
             let shifts: Vec<usize> = low_bits.iter().map(|&b| b + gone - usize::from(gone > 0 && b > 0)).collect();
-            // Långsamma svängningar och lite brus.
+            // Slow oscillations and a little noise.
             let loud = f32::exp2(depth as f32 - 7.0 - if number == 1 { 6.0 } else { 0.0 });
             let mut signal: Vec<Vec<i32>> = (0..channels).map(|c| {
                 let speed = 0.01 + (random.next() % 100) as f32 / 500.0;
@@ -753,7 +753,7 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
             w.put(crc(&w.data), 16);
             headers.extend(w.data);
 
-            // Ljudet, del för del.
+            // The sound, part by part.
             let mut list = Vec::new();
             for segment in 0..segments {
                 let mut w = Writer::default();
@@ -766,13 +766,13 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
                 let count = if same { 1 } else { channels };
                 let rice: Vec<bool> = (0..count).map(|_| random.next().is_multiple_of(2)).collect();
                 let loose: Vec<bool> = rice.iter().map(|&r| r && !same && random.next().is_multiple_of(2)).collect();
-                // Början av ramen kan inte förutsägas, och är kodad för sig.
+                // The start of the frame cannot be predicted, and is coded separately.
                 let most = orders.iter().max().copied().unwrap();
                 let start = |c: usize| if segment > 0 { 0 } else if same { most } else { orders[c] };
                 let need = |p: usize, first: bool| {
                     let of = |c: usize| size(if first { &part[c][..start(c)] } else { &part[c][start(c)..] });
                     let need = if same { (0..channels).map(of).max().unwrap() } else { of(p) };
-                    // Ett ental går inte att skriva utan bok, och Rice blir kortare med färre bitar.
+                    // A single bit cannot be written without a book, and Rice gets shorter with fewer bits.
                     if rice[p] { need.saturating_sub(2) } else if need == 0 { 0 } else { need.max(2) }
                 };
                 let large: Vec<usize> = (0..count).map(|p| if same { 0 } else { size(&part[p][start(p)..]).max(1) }).collect();
@@ -871,14 +871,14 @@ fn lossless_bass(random: &mut Random, round: usize, core: bool, bass: usize) -> 
         let speakers = [0, 1, 2, 10, 0, 7, 15][channels.iter().sum::<usize>()];
         if core {
             let arrangement = if channels[0] < 5 { 2 } else { 9 };
-            // Tyst, så att FFmpegs heltal räcker till även i banden.
+            // Quiet, so that FFmpeg's integers are enough also in the bands.
             let shape = Frame {
                 slots: 16, dynamics: false, crc: false, checks: false, bass, rate: 13, sums: 0, exact: false, loud: 24,
             };
             stream.extend(frame(random, &shape, arrangement, number > 0, Extra::None));
         }
         stream.extend(substream(0x200, &data, channels.iter().sum(), speakers, Some(0)));
-        // Vänster, höger, mitten, bas och bakre.
+        // Left, right, center, bass and back.
         let places: Vec<u32> = masks.iter().flat_map(|m| (0..6).filter(move |n| m >> n & 1 != 0)).collect();
         let places: Vec<usize> = [1, 2, 0, 5, 3, 4].iter().filter_map(|p| places.iter().position(|q| q == p)).collect();
         for n in 0..segments * samples {
@@ -905,8 +905,8 @@ fn forlustfritt_bit_for_bit() {
     assert!(known > 30, "{known}");
 }
 
-/// Kärnan räknas ut med avrundningar som texten inte säger, så ett fåtal prov
-/// hamnar på andra sidan av en avrundning.
+/// The core is computed with roundings that the text does not state, so a few samples
+/// end up on the other side of a rounding.
 #[test]
 fn det_som_saknades_i_karnan() {
     let mut random = Random(78);
@@ -916,7 +916,7 @@ fn det_som_saknades_i_karnan() {
         let (ours, rate, damaged) = ours(&data, 777);
         let theirs = theirs(&data);
         assert_eq!((ours.len(), damaged, rate), (theirs.len(), 0, [48_000, 96_000][round / 2 % 2]), "{round}");
-        // Ett steg i det grövsta ljudet, 16 bitar utan de fyra lägsta.
+        // One step in the coarsest sound, 16 bits without the four lowest.
         assert!(worst(&ours, &theirs) < 5e-4, "{round}");
         count += ours.len();
         different += ours.iter().zip(&theirs).filter(|(a, b)| (*a - *b).abs() > 3e-6).count();
@@ -925,7 +925,7 @@ fn det_som_saknades_i_karnan() {
     assert!(different < count / 33);
 }
 
-/// Med basen sänd med vart 64:e prov. Vart 128:e klarar inte FFmpeg här.
+/// With the bass sent with every 64th sample. FFmpeg cannot handle every 128th here.
 #[test]
 fn basen_i_det_forlustfria() {
     let mut random = Random(79);
@@ -945,7 +945,7 @@ fn basen_i_det_forlustfria() {
     assert!(most < 1e-4, "{most:e}");
 }
 
-/// FFmpegs kodare, som bara gör kärnan.
+/// FFmpeg's encoder, which only makes the core.
 pub fn encoded(rate: u32, layout: &str, kbit: u32, seconds: f32) -> Vec<u8> {
     encode(&source(rate, layout, seconds), &format!("-c:a dca -strict -2 -b:a {kbit}k -f dts"))
 }
@@ -971,7 +971,7 @@ fn ffmpegs_kodare() {
     });
 }
 
-/// 14 bitar i varje 16, som på en skiva, med tecknet i de två översta.
+/// 14 bits in each 16, as on a disc, with the sign in the top two.
 fn fourteen(data: &[u8]) -> Vec<u8> {
     let mut bits = data.iter().flat_map(|b| (0..8).rev().map(move |n| b >> n & 1)).peekable();
     let mut out = Vec::new();
@@ -986,7 +986,7 @@ fn swapped(data: &[u8]) -> Vec<u8> {
     data.chunks(2).flat_map(|w| [w.get(1).copied().unwrap_or(0), w[0]]).collect()
 }
 
-/// Ramarna i en ström som bara har kärnor.
+/// The frames in a stream that has only cores.
 pub fn frames(data: &[u8]) -> Vec<&[u8]> {
     let size = |at: usize| ((usize::from(data[at + 5]) & 3) << 12 | usize::from(data[at + 6]) << 4 | usize::from(data[at + 7]) >> 4) + 1;
     let mut at = 0;
@@ -1013,7 +1013,7 @@ fn alla_ordningar_av_bitar() {
     }
 }
 
-/// Som i en film: TS och MKV, stereo ut, och början var som helst.
+/// As in a film: TS and MKV, stereo out, and the start anywhere.
 #[test]
 fn i_ts_och_mkv() {
     for (layout, kbit) in [("stereo", 768), ("5.1(side)", 1509)] {
@@ -1030,14 +1030,14 @@ fn i_ts_och_mkv() {
             assert!(played.pcm == plain, "{format} {layout}: {} {}", played.pcm.len(), plain.len());
             assert!(play(&file, 188).pcm == plain, "{format} {layout}");
 
-            // Efter en sökning är allt som förut när filtren har fyllts.
+            // After a seek everything is as before when the filters have filled.
             let later = play_packets(&track, &packets[20..]);
             let start = plain.len() - later.pcm.len();
             assert!(later.pcm.len() >= (packets.len() - 21) * 512 * 2);
             let settled = 2 * 512 * 3;
             assert!(worst(&later.pcm[settled..], &plain[start + settled..]) < 1e-5, "{format} {layout}");
 
-            // Ett tappat paket märks bara en kort stund.
+            // A lost packet is noticed only for a short while.
             let mut lost = packets.clone();
             let gone = frames(&lost.remove(10).data).len();
             let lost = play_packets(&track, &lost);
@@ -1054,7 +1054,7 @@ fn play_plain(data: &[u8]) -> Vec<f32> {
     std::iter::from_fn(|| decoder.next_frame(true)).flat_map(|s| s.unwrap().pcm).collect()
 }
 
-/// Kärnan ska spelas även om tilläggsströmmen är trasig eller okänd.
+/// The core must play even if the extension substream is broken or unknown.
 #[test]
 fn okand_eller_trasig_tillaggsstrom() {
     let data = encoded(48_000, "5.1(side)", 1509, 0.5);
@@ -1074,7 +1074,7 @@ fn okand_eller_trasig_tillaggsstrom() {
     }
 }
 
-/// Avkodaren får aldrig hänga, krascha eller ge mer ljud än ramarna kan ha.
+/// The decoder may never hang, crash or give more sound than the frames can have.
 #[test]
 fn skadade_ramar() {
     let mut random = Random(41);
@@ -1117,7 +1117,7 @@ fn skadade_ramar() {
     damage(&track, &packets, 40, 4096);
 }
 
-/// Filtret i texten ger tillbaka det som gick in. Det är facit där FFmpegs är ett annat.
+/// The filter in the text gives back what went in. It is the reference where FFmpeg's is a different one.
 #[test]
 fn det_exakta_filtret() {
     let whole: Vec<f64> = tables::EXACT.iter().copied().chain(tables::EXACT.iter().rev().map(|v| -v)).map(f64::from).collect();

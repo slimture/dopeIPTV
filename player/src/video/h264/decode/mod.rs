@@ -1,9 +1,9 @@
-//! Avkodning av H.264 i mjukvara (ITU-T H.264, kapitel 7 till 9): från
-//! det `Frontend` lämnar ut till färdiga bilder i visningsordning.
+//! Decoding of H.264 in software (ITU-T H.264, chapters 7 to 9): from
+//! what `Frontend` hands out to finished pictures in display order.
 //!
-//! Varje bild avkodas av en egen tråd, och en bild som hämtar från en
-//! annan väntar på de rader den behöver. Så går flera bilder samtidigt
-//! också när varje bild är en enda skiva.
+//! Every picture is decoded by a thread of its own, and a picture that fetches from
+//! another one waits for the rows it needs. Several pictures can then run at the same time
+//! also when every picture is a single slice.
 mod bits;
 pub(super) mod cabac;
 mod cavlc;
@@ -49,8 +49,8 @@ pub use self::mb::Coverage;
 pub(in crate::video) use self::tables::{SCAN_4X4, SCAN_8X8};
 pub use self::mb::seen::NAMES as COVERAGE_NAMES;
 
-/// För proven: med `on` räknas allt ett prov i taget, också där det
-/// finns en snabbare väg med SIMD. Gäller alla avkodare i processen.
+/// For the tests: with `on` everything is computed one sample at a time, also where there
+/// is a faster path with SIMD. Applies to all decoders in the process.
 #[doc(hidden)]
 pub fn plain(on: bool) {
     let best = Path::all().pop().unwrap_or(Path::PLAIN);
@@ -66,12 +66,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Queue {
     tasks: VecDeque<Task>,
-    /// Bilder som väntar eller avkodas.
+    /// Pictures waiting or being decoded.
     busy: usize,
     quit: bool,
 }
 
-/// Det trådarna delar.
+/// What the threads share.
 struct Crew {
     queue: Mutex<Queue>,
     more: Condvar,
@@ -82,8 +82,8 @@ struct Crew {
 
 impl Crew {
     fn run(&self, task: Task) {
-        // En bild som inte gick att avkoda får inte ta resten med sig:
-        // dess yta märks som skadad när den som skriver försvinner.
+        // A picture that could not be decoded must not take the rest with it:
+        // its surface is marked as damaged when the writer disappears.
         if catch_unwind(AssertUnwindSafe(task)).is_err() {
             self.panics.fetch_add(1, Ordering::Relaxed);
         }
@@ -99,7 +99,7 @@ impl Crew {
     }
 }
 
-/// Trådarna som avkodar. Utan trådar avkodas bilden där den lämnas in.
+/// The threads that decode. Without threads the picture is decoded where it is submitted.
 struct Threads {
     crew: Arc<Crew>,
     handles: Vec<JoinHandle<()>>,
@@ -158,7 +158,7 @@ impl Threads {
         lock(&self.crew.queue).busy
     }
 
-    /// Väntar tills färre än `limit` bilder är på gång.
+    /// Waits until fewer than `limit` pictures are in progress.
     fn wait_below(&self, limit: usize) {
         let mut queue = lock(&self.crew.queue);
         while queue.busy >= limit {
@@ -174,8 +174,8 @@ impl Drop for Threads {
             queue.quit = true;
             std::mem::take(&mut queue.tasks)
         };
-        // Det som aldrig började släpper sina ytor, så att ingen blir
-        // stående och väntar på dem.
+        // What never started releases its surfaces, so that nobody is left
+        // standing and waiting for them.
         drop(tasks);
         self.crew.more.notify_all();
         for handle in self.handles.drain(..) {
@@ -184,47 +184,47 @@ impl Drop for Threads {
     }
 }
 
-/// Vad som har hänt hittills.
+/// What has happened so far.
 #[derive(Debug, Clone, Default)]
 pub struct Stats {
-    /// Vad strömmarna har innehållit.
+    /// What the streams have contained.
     pub coverage: Coverage,
-    /// Avkodade bilder: helbilder och fält.
+    /// Decoded pictures: frames and fields.
     pub decoded: u64,
-    /// Bilder där något saknades eller inte gick att avkoda.
+    /// Pictures where something was missing or could not be decoded.
     pub damaged: u64,
-    /// Bilder som inte avkodades alls.
+    /// Pictures that were not decoded at all.
     pub skipped: u64,
-    /// Något i strömmen som vi inte stöder, om något.
+    /// Something in the stream that we do not support, if anything.
     pub unsupported: Option<&'static str>,
-    /// Det första felet som märkte en bild som skadad: bildens nummer i
-    /// avkodningsordning, makroblockets adress och vad som var fel.
+    /// The first error that marked a picture as damaged: the number of the picture in
+    /// decoding order, the address of the macroblock and what was wrong.
     pub first_fault: Option<(u64, usize, &'static str)>,
 }
 
-/// Det en bild behöver veta om sin plats i strömmen.
+/// What a picture needs to know about its place in the stream.
 struct Ticket {
-    /// Bildens nummer i avkodningsordning.
+    /// The number of the picture in decoding order.
     counter: u64,
-    /// Skador äldre än så här är läkta när bilden visas.
+    /// Damage older than this is healed when the picture is shown.
     heal_before: u64,
     stats: Arc<Mutex<Stats>>,
     rewrite: Option<Arc<Rewrite>>,
 }
 
-/// Första fältet lämnar över ytan till det andra.
+/// The first field hands over the surface to the second.
 enum Handoff<P: Pixel> {
-    /// Första fältet avkodas, och inget är känt om det andra.
+    /// The first field is being decoded, and nothing is known about the second.
     Running,
-    /// Första fältet är klart och väntar. Det var det nedre om sant.
+    /// The first field is done and waiting. It was the bottom one if true.
     Waiting(Writer<P>, bool),
-    /// Det andra fältet har kommit och väntar på det första.
+    /// The second field has come and is waiting for the first.
     Next(Box<(Frame<P>, Ticket)>),
-    /// Det andra fältet kommer aldrig.
+    /// The second field never comes.
     Closed,
 }
 
-/// Avkodar en bild och gör ytan färdig, eller lämnar den vidare.
+/// Decodes a picture and finishes the surface, or passes it on.
 fn run<P: Pixel>(frame: Frame<P>, mut writer: Writer<P>, share: Share, ticket: Ticket, handoff: Option<Arc<Mutex<Handoff<P>>>>) {
     let outcome = job::decode(&frame, &mut writer, share, ticket.rewrite.as_deref().map(|rewrite| (rewrite, ticket.counter)));
     let own = outcome.damaged.then_some(ticket.counter);
@@ -273,7 +273,7 @@ fn run<P: Pixel>(frame: Frame<P>, mut writer: Writer<P>, share: Share, ticket: T
     }
 }
 
-/// En färdig yta med åtta eller fler bitar per prov.
+/// A finished surface with eight or more bits per sample.
 #[derive(Clone)]
 enum Done {
     Eight(Arc<Surface<u8>>),
@@ -296,15 +296,15 @@ impl Done {
     }
 }
 
-/// Ytorna för ett slags prov: åtta bitar, eller fler.
+/// The surfaces for one kind of sample: eight bits, or more.
 struct Core<P: Pixel> {
     pool: Arc<Pool<P>>,
     surfaces: HashMap<u32, Arc<Surface<P>>>,
-    /// Ett första fält som väntar på sitt par.
+    /// A first field waiting for its pair.
     open: Option<(u32, Arc<Mutex<Handoff<P>>>)>,
-    /// Den senaste bilden, att ta till när inget annat finns.
+    /// The latest picture, to fall back on when there is nothing else.
     previous: Option<Arc<Surface<P>>>,
-    /// Bilden före den: ett andra fält får inte ta sin egen yta.
+    /// The picture before that: a second field must not take its own surface.
     older: Option<Arc<Surface<P>>>,
 }
 
@@ -313,12 +313,12 @@ impl<P: Pixel> Core<P> {
         Self { pool: Pool::new(lent.clone()), surfaces: HashMap::new(), open: None, previous: None, older: None }
     }
 
-    /// Är bilden det andra fältet i en yta som redan finns?
+    /// Is the picture the second field in a surface that already exists?
     fn completes(&self, picture: &Picture) -> bool {
         picture.second_field && self.open.as_ref().is_some_and(|(open, _)| *open == picture.id)
     }
 
-    /// Det öppna fältet får inget par: det fyller bilden ensamt.
+    /// The open field gets no pair: it fills the picture alone.
     fn close(&mut self) {
         let Some((_, handoff)) = self.open.take() else { return };
         let mut state = lock(&handoff);
@@ -335,7 +335,7 @@ impl<P: Pixel> Core<P> {
         if !second {
             self.close();
             if self.surfaces.contains_key(&id) {
-                // Ytan är redan stängd: fältet kom för sent.
+                // The surface is already closed: the field came too late.
                 lock(&ticket.stats).skipped += 1;
                 return;
             }
@@ -359,7 +359,7 @@ impl<P: Pixel> Core<P> {
         }
         let writer = Surface::new(frame.geometry, &self.pool);
         self.surfaces.insert(id, writer.surface().clone());
-        // Bara ett andra fält frågar efter den.
+        // Only a second field asks for it.
         self.older = self.previous.replace(writer.surface().clone()).filter(|_| first);
         if first {
             let handoff = Arc::new(Mutex::new(Handoff::Running));
@@ -371,29 +371,29 @@ impl<P: Pixel> Core<P> {
     }
 }
 
-/// Proven i en avkodad bild som de är, bara den synliga delen.
+/// The samples in a decoded picture as they are, only the visible part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planes {
     pub width: usize,
     pub height: usize,
-    /// chroma_format_idc: 0 utan färg, 1 för 4:2:0, 2 för 4:2:2 och 3 för 4:4:4.
+    /// chroma_format_idc: 0 without color, 1 for 4:2:0, 2 for 4:2:2 and 3 for 4:4:4.
     pub chroma: u8,
     pub depth: u8,
-    /// Ljushet, Cb och Cr, rad för rad utan mellanrum.
+    /// Luma, Cb and Cr, row by row without gaps.
     pub data: [Vec<u16>; 3],
 }
 
-/// En bild att visa.
+/// A picture to show.
 pub struct Output {
     pub shown: Shown,
-    /// Hur mycket bilden går att lita på, efter det som avkodningen
-    /// själv har sett: en bild där något saknades, eller som bygger på
-    /// en sådan, är `Broken`.
+    /// How far the picture can be trusted, according to what the decoding
+    /// itself has seen: a picture where something was missing, or that builds on
+    /// such a picture, is `Broken`.
     pub trust: Trust,
-    /// Något saknades eller gick inte att avkoda, här eller i en bild
-    /// som den här bygger på.
+    /// Something was missing or could not be decoded, here or in a picture
+    /// that this one builds on.
     pub damaged: bool,
-    /// Felet är bildens eget, och inte bara ärvt.
+    /// The error is the picture's own, and not just inherited.
     pub torn: bool,
     done: Done,
 }
@@ -409,7 +409,7 @@ fn crop<P: Pixel>(surface: &Surface<P>, plane: usize, (x, y, w, h): (usize, usiz
 }
 
 impl Output {
-    /// Proven som de avkodades, utan omräkning.
+    /// The samples as they were decoded, without conversion.
     pub fn planes(&self) -> Planes {
         let sps = &self.shown.sps;
         let (_, _, width, height) = self.shown.window(0);
@@ -425,18 +425,18 @@ impl Output {
         Planes { width, height, chroma: sps.chroma_array_type(), depth: sps.bit_depth_luma, data }
     }
 
-    /// Det strömmen säger om färgerna.
+    /// What the stream says about the colors.
     pub fn colour_info(&self) -> ColourInfo {
         self.shown.colour_info()
     }
 
-    /// Bilden så som spelaren använder den: bara den synliga delen, i samma
-    /// minne.
+    /// The picture the way the player uses it: only the visible part, in the same
+    /// memory.
     pub fn picture(&self) -> shared::Picture {
         self.described(None)
     }
 
-    /// Samma, med det som filen säger om färgerna när strömmen inget säger.
+    /// The same, with what the file says about the colors when the stream says nothing.
     pub fn described(&self, file: Option<ColourInfo>) -> shared::Picture {
         let owner: Arc<dyn shared::Memory> = match &self.done {
             Done::Eight(surface) => surface.clone(),
@@ -447,7 +447,7 @@ impl Output {
 }
 
 impl Shown {
-    /// Den synliga delen i ett plan: x, y, bredd och höjd.
+    /// The visible part in a plane: x, y, width and height.
     pub(in crate::video) fn window(&self, plane: usize) -> (usize, usize, usize, usize) {
         let sps = &self.sps;
         let (x, y, w, h) = sps.visible();
@@ -462,7 +462,7 @@ impl Shown {
         }
     }
 
-    /// Det strömmen säger om färgerna.
+    /// What the stream says about the colors.
     pub fn colour_info(&self) -> ColourInfo {
         self.sps.vui.as_ref().map_or(ColourInfo::default(), |v| ColourInfo {
             primaries: v.colour_primaries,
@@ -473,8 +473,8 @@ impl Shown {
         })
     }
 
-    /// Bilden så som spelaren använder den. `pixels` får veta var i den kodade
-    /// bilden den synliga delen börjar.
+    /// The picture the way the player uses it. `pixels` is told where in the coded
+    /// picture the visible part starts.
     pub(in crate::video) fn picture(&self, pixels: impl FnOnce((usize, usize)) -> shared::Pixels, damaged: bool, file: Option<ColourInfo>) -> shared::Picture {
         let sps = &self.sps;
         let (x, y, width, height) = self.window(0);
@@ -522,18 +522,18 @@ fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// Så många färdiga bilder får vänta på att hämtas med `poll` eller
-/// `next` innan avkodaren låter resten av det inmatade ligga.
+/// How many finished pictures may wait to be fetched with `poll` or
+/// `next` before the decoder leaves the rest of the input alone.
 const WAITING: usize = 32;
 
-/// Avkodare för H.264: paket in, bilder ut i visningsordning. Hämta
-/// bilderna efter varje inmatning: avkodaren går inte vidare när för
-/// många väntar.
+/// Decoder for H.264: packets in, pictures out in display order. Fetch
+/// the pictures after every input: the decoder does not go on when too
+/// many are waiting.
 pub struct Decoder {
     front: Frontend,
-    /// Händelser att ta före dem i förledet, se `resume`.
+    /// Events to take before those in the front end, see `resume`.
     early: VecDeque<Event>,
-    /// Stanna vid nästa startpunkt, och om det har hänt.
+    /// Stop at the next starting point, and whether that has happened.
     pause: bool,
     paused: bool,
     eight: Core<u8>,
@@ -541,29 +541,29 @@ pub struct Decoder {
     outputs: VecDeque<(Shown, Done)>,
     stats: Arc<Mutex<Stats>>,
     counter: u64,
-    /// Skador äldre än så här är läkta för alla bilder som kommer.
+    /// Damage older than this is healed for all pictures to come.
     healed: u64,
-    /// En återhämtning som är nådd: bilder från den här bildordningen
-    /// och framåt bär inga skador äldre än gränsen.
+    /// A recovery that is reached: pictures from this picture order
+    /// onward carry no damage older than the limit.
     heal: Option<(i32, u64)>,
-    /// En utlovad återhämtning: bilden med det här frame_num når den,
-    /// och gränsen är bilden där löftet stod.
+    /// A promised recovery: the picture with this frame_num reaches it,
+    /// and the limit is the picture where the promise was.
     promised: Option<(u32, u64)>,
-    /// Så många bilder får vara på gång samtidigt: en per tråd. En till i kö
-    /// tog bara minne.
+    /// How many pictures may be in progress at the same time: one per thread. One more in the queue
+    /// only took memory.
     limit: usize,
     pub(in crate::video) budget: Budget,
-    /// Nästa bild ryms först när de som väntar har hämtats.
+    /// The next picture fits only when the waiting ones have been fetched.
     cramped: bool,
-    /// Strömmen är slut, och det sista öppna fältet ska stängas när
-    /// allt inmatat är tolkat.
+    /// The stream has ended, and the last open field is to be closed when
+    /// all input is parsed.
     finishing: bool,
     coarse: bool,
-    /// Bilder och fält som inte filtrerades, se `set_coarse`.
+    /// Pictures and fields that were not filtered, see `set_coarse`.
     pub coarsened: u64,
-    /// För proven: makroblocken hittas på.
+    /// For the tests: the macroblocks are made up.
     rewrite: Option<Arc<Rewrite>>,
-    // Sist, så att trådarna slutar först när inget mer lämnas in.
+    // Last, so that the threads stop only when nothing more is submitted.
     threads: Threads,
 }
 
@@ -574,14 +574,14 @@ impl Default for Decoder {
 }
 
 impl Decoder {
-    /// Med så många trådar som datorn har kärnor, men högst 16.
+    /// With as many threads as the computer has cores, but at most 16.
     pub fn new() -> Self {
         Self::with_threads(std::thread::available_parallelism().map_or(1, |n| n.get()).min(16))
     }
 
-    /// Så att ungefär `threads` trådar arbetar. Med en eller ingen avkodas
-    /// varje bild färdigt där den lämnas in. Annars startas en eller två till:
-    /// i snitt står ett par och väntar på rader ur en annan bild.
+    /// So that about `threads` threads are working. With one or none every picture
+    /// is completely decoded where it is submitted. Otherwise one or two more are started:
+    /// on average a couple stand waiting for rows from another picture.
     pub fn with_threads(threads: usize) -> Self {
         let threads = if threads > 1 { threads + (threads / 4).clamp(1, 2) } else { threads };
         let budget = Budget::default();
@@ -609,63 +609,63 @@ impl Decoder {
         }
     }
 
-    /// För proven: en avkodare som själv hittar på vad som står i
-    /// skivorna, i stället för att läsa det. Huvudena ska vara riktiga;
-    /// resten av varje skiva kan vara vad som helst.
-    /// Bilderna som kommer ut är de som den omskrivna strömmen ger.
-    /// Med `wary` skrivs inget av det som FFmpeg avkodar på annat sätt
-    /// än standarden, så att FFmpeg kan vara facit.
+    /// For the tests: a decoder that itself makes up what is in the
+    /// slices, instead of reading it. The headers must be real;
+    /// the rest of each slice can be anything.
+    /// The pictures that come out are those that the rewritten stream gives.
+    /// With `wary` nothing is written that FFmpeg decodes in another way
+    /// than the standard, so that FFmpeg can be the reference.
     #[doc(hidden)]
     pub fn rewriting(seed: u64, wary: bool) -> Self {
         Self { rewrite: Some(Arc::new(Rewrite { seed, wary, written: Mutex::new(Vec::new()) })), ..Self::with_threads(0) }
     }
 
-    /// Skivorna som har skrivits om sedan sist, i avkodningsordning:
-    /// NAL-enheten som kom och den som ska stå i dess ställe.
+    /// The slices that have been rewritten since the last call, in decoding order:
+    /// the NAL unit that came and the one to put in its place.
     #[doc(hidden)]
     pub fn rewritten(&mut self) -> Vec<(Vec<u8>, Vec<u8>)> {
         self.rewrite.as_ref().map_or(Vec::new(), |rewrite| std::mem::take(&mut *lock(&rewrite.written)))
     }
 
-    /// Anropas från en annan tråd varje gång en bild blir färdig, så att
-    /// den som väntar på `poll` vet när det är värt att fråga igen.
+    /// Called from another thread every time a picture is finished, so that
+    /// the one waiting for `poll` knows when it is worth asking again.
     pub fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.threads.crew.waker) = Some(waker);
     }
 
-    /// Ett paket ur en byteström, till exempel från en transportström.
+    /// A packet from a byte stream, for example from a transport stream.
     pub fn push(&mut self, packet: &Packet) {
         self.front.push(packet);
         self.drain();
     }
 
-    /// En NAL-enhet utan startkod.
+    /// A NAL unit without start code.
     pub fn push_nal(&mut self, nal: &[u8], pts: Option<u64>) {
         self.front.push_nal(nal, pts);
         self.drain();
     }
 
-    /// Åtkomstenheten är slut: bilden behöver inte vänta på nästa.
+    /// The access unit has ended: the picture does not need to wait for the next one.
     pub fn end_of_access_unit(&mut self) {
         self.front.end_of_access_unit();
         self.drain();
     }
 
-    /// Något saknas före nästa paket.
+    /// Something is missing before the next packet.
     pub fn discontinuity(&mut self) {
         self.front.discontinuity();
         self.drain();
     }
 
-    /// Strömmen är slut: allt som väntar ska ut.
+    /// The stream has ended: everything waiting is to come out.
     pub fn finish(&mut self) {
         self.front.finish();
         self.finishing = true;
         self.drain();
     }
 
-    /// Fortsätter där någon annan slutade, med dess förled och det som den
-    /// inte hann med.
+    /// Continues where somebody else stopped, with their front end and what they
+    /// did not get to.
     #[doc(hidden)]
     pub fn resume(&mut self, front: Frontend, events: VecDeque<Event>) {
         (self.front, self.pause, self.paused) = (front, false, false);
@@ -673,13 +673,13 @@ impl Decoder {
         self.drain();
     }
 
-    /// Stannar vid nästa bild som det går att börja på.
+    /// Stops at the next picture that it is possible to start at.
     pub(in crate::video) fn pause(&mut self) {
         self.pause = true;
     }
 
-    /// Lämnar ifrån sig strömmen, när avkodaren har stannat och allt före är
-    /// hämtat.
+    /// Hands over the stream, when the decoder has stopped and everything before is
+    /// fetched.
     pub(in crate::video) fn release(&mut self) -> Option<(Frontend, VecDeque<Event>)> {
         if !self.paused || !self.outputs.is_empty() {
             return None;
@@ -690,18 +690,18 @@ impl Decoder {
         Some((std::mem::take(&mut self.front), std::mem::take(&mut self.early)))
     }
 
-    /// Tar hand om det som förledet har fått.
+    /// Takes care of what the front end has been given.
     pub(in crate::video) fn advance(&mut self) {
         self.drain();
     }
 
-    /// Från och med nästa bild som avkodas hoppas kantfiltret över i bilder som
-    /// inga andra bygger på. Det går fortare, och felet syns bara i de bilderna.
+    /// From the next decoded picture on, the deblocking filter is skipped in pictures that
+    /// no others build on. It is faster, and the error only shows in those pictures.
     pub fn set_coarse(&mut self, coarse: bool) {
         self.coarse = coarse;
     }
 
-    /// Strömtolkningen, för den som vill se dess räknare.
+    /// The stream parsing, for those that want to see its counters.
     pub fn frontend(&self) -> &Frontend {
         &self.front
     }
@@ -714,22 +714,22 @@ impl Decoder {
         lock(&self.stats).clone()
     }
 
-    /// Bilder vars avkodning avbröts av ett fel i avkodaren själv.
+    /// Pictures whose decoding was interrupted by an error in the decoder itself.
     pub fn panics(&self) -> u64 {
         self.threads.crew.panics.load(Ordering::Relaxed)
     }
 
-    /// Bilder som väntar på att hämtas, färdiga eller inte.
+    /// Pictures waiting to be fetched, finished or not.
     pub fn pending(&self) -> usize {
         self.outputs.len()
     }
 
-    /// Är nästa bild färdig att hämta med `poll`?
+    /// Is the next picture ready to be fetched with `poll`?
     pub fn ready(&self) -> bool {
         self.outputs.front().is_some_and(|(_, done)| done.progress().done)
     }
 
-    /// Nästa bild i visningsordning om den är färdig.
+    /// The next picture in display order if it is finished.
     pub fn poll(&mut self) -> Option<Output> {
         if self.outputs.is_empty() {
             self.drain();
@@ -742,15 +742,15 @@ impl Decoder {
         let (shown, done) = self.outputs.pop_front()?;
         let damaged = progress.taint.is_some();
         let trust = if damaged { Trust::Broken } else { shown.trust };
-        // Nu finns det plats för mer av det inmatade, om det inte är minnet som är slut.
+        // Now there is room for more of the input, unless it is the memory that has run out.
         if !self.cramped {
             self.drain();
         }
         Some(Output { shown, trust, damaged, torn: progress.damaged, done })
     }
 
-    /// Nästa bild i visningsordning. Väntar tills den är färdig; `None`
-    /// när ingen bild är på väg.
+    /// The next picture in display order. Waits until it is finished; `None`
+    /// when no picture is on its way.
     pub fn next(&mut self) -> Option<Output> {
         if self.outputs.is_empty() {
             self.drain();
@@ -759,9 +759,9 @@ impl Decoder {
         self.poll()
     }
 
-    /// Tar hand om det inmatade så långt det finns plats. Den som matar
-    /// utan att hämta får inte fylla minnet med bilder: en ström kan ha
-    /// tusentals små bilder i ett enda paket.
+    /// Takes care of the input as far as there is room. A caller that feeds
+    /// without fetching must not fill the memory with pictures: a stream can have
+    /// thousands of small pictures in a single packet.
     fn drain(&mut self) {
         self.cramped = false;
         while self.outputs.len() < WAITING && !self.paused {
@@ -787,7 +787,7 @@ impl Decoder {
                     }
                 }
                 Event::Show(shown) => {
-                    // Bilden är så hel som den blir.
+                    // The picture is as complete as it gets.
                     if self.eight.open.as_ref().is_some_and(|(id, _)| *id == shown.id) {
                         self.eight.close();
                     }
@@ -796,7 +796,7 @@ impl Decoder {
                     }
                     let eight = self.eight.surfaces.get(&shown.id).map(|s| Done::Eight(s.clone()));
                     let done = eight.or_else(|| self.deep.surfaces.get(&shown.id).map(|s| Done::Deep(s.clone())));
-                    // Utan yta hoppades bilden över, och är redan räknad.
+                    // Without a surface the picture was skipped, and is already counted.
                     if let Some(done) = done {
                         self.outputs.push_back((shown, done));
                     }
@@ -815,7 +815,7 @@ impl Decoder {
         }
     }
 
-    /// Finns det minne till bilden?
+    /// Is there memory for the picture?
     fn make_room(&mut self, picture: &Picture) -> bool {
         let deep = picture.sps.bit_depth_luma > 8;
         if self.eight.completes(picture) || self.deep.completes(picture) {
@@ -834,7 +834,7 @@ impl Decoder {
         self.budget.make_room(need, fewer, |most| _ = deep.shrink(most - eight.shrink(most))).is_ok()
     }
 
-    /// Ger tillbaka bilden när den ryms först sedan de som väntar har hämtats.
+    /// Gives the picture back when it fits only after the waiting ones have been fetched.
     #[must_use]
     fn decode(&mut self, picture: Box<Picture>) -> Option<Box<Picture>> {
         let mut reason = picture::unsupported(&picture);
@@ -861,7 +861,7 @@ impl Decoder {
             Structure::Bottom => picture.poc[1],
         };
         if picture.idr {
-            // Inget äldre går att nå härifrån.
+            // Nothing older can be reached from here.
             (self.healed, self.heal, self.promised) = (self.counter, None, None);
         }
         if let Some(point) = &picture.recovery_point {
@@ -871,8 +871,8 @@ impl Decoder {
         if let Some((target, bound)) = self.promised
             && target == picture.frame_num
         {
-            // Härifrån och framåt i visningsordning är bilderna hela
-            // (D.2.8), vad som än hände före löftet.
+            // From here onward in display order the pictures are intact
+            // (D.2.8), whatever happened before the promise.
             if let Some((_, old)) = self.heal.replace((poc, bound)) {
                 self.healed = self.healed.max(old);
             }

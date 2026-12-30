@@ -1,4 +1,4 @@
-//! Microsofts MPEG-4 (DivX 3, version 2 och 1), WMV7 och WMV8: bild för bild mot FFmpeg.
+//! Microsoft's MPEG-4 (DivX 3, version 2 and 1), WMV7 and WMV8: picture by picture against FFmpeg.
 use super::bild::{compare, compare_by, damage, decode, film, play, share, visible, windows};
 use super::common::{Temp, ffmpeg};
 use super::{random, straight, tid};
@@ -16,20 +16,20 @@ fn samma_bilder_som_ffmpeg() {
         ("mp42-grov.avi", Codec::MsMpeg4(2), "354x290", "-c:v msmpeg4v2 -q:v 20"),
         ("wmv7.asf", Codec::Wmv(1), "352x288", "-c:v wmv1 -q:v 2"),
         ("wmv7.avi", Codec::Wmv(1), "338x270", "-c:v wmv1 -q:v 14"),
-        // Så liten och med så låg takt att punkterna bredvid används.
+        // So small and with such a low bitrate that the pixels beside are used.
         ("wmv7-liten.asf", Codec::Wmv(1), "160x112", "-c:v wmv1 -b:v 90k"),
     ];
     for (name, codec, size, options) in cases {
         let file = film(name, size, options);
         let (found, ours) = play(&file.read()).unwrap();
         assert_eq!(found, codec, "{name}");
-        // Felet växer med bilderna, för varje bygger på den förra och inverterna är olika.
+        // The error grows with the pictures, since each builds on the previous one and the inverses differ.
         let (worst, share) = compare(name, &file.0, &ours, "yuv420p");
         assert!(worst <= 3 && share < 0.25, "{name}");
     }
 }
 
-/// WMV8 har en egen transform i heltal, så där ska varje punkt vara lika.
+/// WMV8 has an integer transform of its own, so there every pixel must be equal.
 #[test]
 fn wmv8_ar_exakt() {
     let cases = [
@@ -46,8 +46,8 @@ fn wmv8_ar_exakt() {
     }
 }
 
-/// FFmpegs bilder ur paket med 20 ms mellan. En bild där inget ändras ger FFmpeg
-/// ibland inte ut, och då fyller en av dem bredvid platsen.
+/// FFmpeg's pictures from packets 20 ms apart. A picture where nothing changes is
+/// sometimes not output by FFmpeg, and then one of those beside it fills the place.
 fn facit(name: &str, stream: &[Vec<u8>], fourcc: &[u8; 4], size: (u16, u16), private: &[u8], transform: &str) -> Vec<u8> {
     let file = Temp::with(name, &windows(stream, fourcc, size, private));
     ffmpeg(&["-threads", "1", "-flags", "+bitexact", "-idct", transform, "-i", &file.0, "-fps_mode", "cfr", "-r", "50", "-f", "rawvideo", "-pix_fmt", "yuv420p"], &[])
@@ -57,12 +57,12 @@ fn numbered(stream: &[Vec<u8>]) -> Vec<Packet> {
     stream.iter().enumerate().map(|(n, d)| Packet { pts: Some(n as u64 * 3600), data: d.clone(), ..Packet::default() }).collect()
 }
 
-/// Bilder med rörelse av bara slump: där når man alla kodord, också dem som
-/// FFmpegs kodare aldrig skriver. Allt som gick att läsa ska vara lika.
+/// Pictures with motion made of pure chance: that reaches all codewords, also those that
+/// FFmpeg's encoder never writes. Everything that could be read must be equal.
 #[test]
 fn slumpade_bilder() {
-    // I WMV8 säger beskrivningen vad som får användas: fjärdedels punkter, jämnade
-    // kanter, delade block och val av granne.
+    // In WMV8 the description says what may be used: quarter pixels, smoothed
+    // edges, split blocks and choice of neighbor.
     let old = [("msmpeg4", b"DIV3", Codec::MsMpeg4(3), 0), ("msmpeg4v2", b"MP42", Codec::MsMpeg4(2), 0), ("wmv1", b"WMV1", Codec::Wmv(1), 0)];
     let new = [0, 0x80, 0x40, 0x20, 0x08, 0xe8].map(|flags| ("wmv2", b"WMV2", Codec::Wmv(2), flags));
     for (encoder, name, codec, flags) in old.into_iter().chain(new) {
@@ -77,12 +77,12 @@ fn slumpade_bilder() {
         let mut stream = Vec::new();
         for packet in &packets {
             let mut bits: Vec<u8> = (0..2500).map(|_| random(256) as u8).collect();
-            // En bild med rörelse, och en kvantisering som inte är noll.
+            // A picture with motion, and a quantization that is not zero.
             let quant = 1 + random(31) as u8;
             bits[0] = if eight { 0x80 | quant << 2 | bits[0] & 3 } else { 0x40 | quant << 1 | bits[0] & 1 };
             stream.extend([packet.data.clone(), bits]);
         }
-        // Sist en hel, för annars kan FFmpeg sluta en bild för tidigt.
+        // A whole one last, since otherwise FFmpeg can stop one picture too early.
         stream.push(packets[0].data.clone());
         let ours = decode(codec, &numbered(&stream), &private);
         let raw = facit(&format!("slump-{encoder}.mkv"), &stream, name, (64, 48), &private[8..], if eight { "auto" } else { "faani" });
@@ -91,7 +91,7 @@ fn slumpade_bilder() {
         let mut read = 0;
         for (n, picture) in ours.iter().enumerate().filter(|p| !p.1.damaged) {
             if eight && n > 0 && visible(picture) == visible(&ours[n - 1]) {
-                continue; // Den gav FFmpeg aldrig ut, och fyller i med någon av dem bredvid.
+                continue; // FFmpeg never output that one, and fills in with one of those beside it.
             }
             let (worst, ..) = share(std::slice::from_ref(picture), &raw[n * size..][..size]);
             assert!(worst <= if eight { 0 } else { 2 }, "{encoder} {flags:x}: bild {n} skiljer {worst}");
@@ -102,8 +102,8 @@ fn slumpade_bilder() {
     }
 }
 
-/// Version 1 kan ingen fri kodare skriva. Varannan bild är hel och varannan har
-/// rörelse, och allt efter huvudet är slump.
+/// No free encoder can write version 1. Every other picture is whole and every other has
+/// motion, and everything after the header is random.
 #[test]
 fn slump_i_version_1() {
     let size = 32 * 32 * 3 / 2;
@@ -112,7 +112,7 @@ fn slump_i_version_1() {
     let stream: Vec<Vec<u8>> = (0..4000u64)
         .map(|n| {
             let (moving, quant) = (n % 2, 1 + n / 2 % 31);
-            // Startkod, bildens nummer, sort, kvantisering, och hur hög en del är.
+            // Start code, the number of the picture, kind, quantization, and how high a part is.
             let head = 0x100 << 32 | (n % 31) << 27 | moving << 25 | quant << 20 | (1 - moving) << 15;
             let after = random(if moving == 1 { 1 << 20 } else { 1 << 15 }) as u64;
             let mut bits = (head | after).to_be_bytes().to_vec();
@@ -124,8 +124,8 @@ fn slump_i_version_1() {
     let raw = facit("slump-version-1.mkv", &stream, b"MPG4", (32, 32), &[], "faani");
     assert_eq!((ours.len(), raw.len() / size), (stream.len(), stream.len()));
     let mut read = [0; 2];
-    // Slumpen kan räkna upp likströmmen långt förbi svart och vitt. Det skriver
-    // ingen kodare, och där slår FFmpegs tal runt. Blocket blir då helt svart eller vitt.
+    // The random data can count the DC up far past black and white. No encoder writes
+    // that, and there FFmpeg's numbers wrap around. The block then becomes all black or white.
     let outside = |picture: &[u8]| {
         let full = |v: u8| v == 0 || v == 255;
         let sizes = [(0, 32, 32), (32 * 32, 16, 16), (32 * 32 * 5 / 4, 16, 16)];
@@ -134,7 +134,7 @@ fn slump_i_version_1() {
             blocks.into_iter().any(|(x, y)| (0..64).filter(|i| full(picture[from + (y + i / 8) * wide + x + i % 8])).count() > 24)
         })
     };
-    // En bild med rörelse behöver att den före också var hel.
+    // A picture with motion needs the one before to have been whole too.
     let whole = |n: usize| !ours[n].damaged && !outside(&visible(&ours[n]));
     let mut skipped = 0;
     for n in (0..ours.len()).filter(|&n| !ours[n].damaged) {
@@ -153,19 +153,19 @@ fn slump_i_version_1() {
     println!("version 1: {pictures} bilder, {damaged} skadade, högst {slowest:?} per bild");
 }
 
-/// Den andra sortens bilder utan rörelse i WMV8 kan ingen fri kodare skriva, så
-/// även de är slump.
+/// No free encoder can write the second kind of pictures without motion in WMV8, so
+/// those are random too.
 #[test]
 fn slumpade_bilder_med_gissade_block() {
     let size = 32 * 32 * 3 / 2;
-    // Med och utan jämnade kanter.
+    // With and without smoothed edges.
     for flags in [0x54, 0x14] {
         let private = [&32u32.to_le_bytes()[..], &32u32.to_le_bytes(), &[0xc8, 0x64, flags, 0x80]].concat();
         let mut random = random(9);
         let stream: Vec<Vec<u8>> = (0..3000)
             .map(|n| {
                 let mut bits: Vec<u8> = (0..1200).map(|_| random(256) as u8).collect();
-                // Vid ett gör FFmpeg jämna block svarta, för 65536 / 1 ryms inte i dess tabell.
+                // At one FFmpeg makes even blocks black, since 65536 / 1 does not fit in its table.
                 let quant = 2 + (n % 30) as u8;
                 bits[0] &= 0x7f;
                 bits[1] = quant << 3 | 4 | bits[1] & 3;

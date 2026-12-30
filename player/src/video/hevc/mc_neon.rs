@@ -1,22 +1,22 @@
-//! Rörelsen i åtta bitar med NEON, från referensbilden rakt till bilden.
+//! Motion in eight bits with NEON, from the reference picture straight to the picture.
 //!
-//! Kärnorna i `mc.rs` är desamma för alla processorer: de sparar varje
-//! prediktion i sexton bitar och väger ihop dem efteråt. NEON kan mer än så.
-//! Byte gångras och läggs till ett tal om sexton bitar i en enda instruktion,
-//! och summan kan rundas av, skiftas och kapas till en byte i en till. Därför
-//! görs filtret och det sista steget här på en gång. Det enda som mellanlagras
-//! är den första av två prediktioner, och raderna mellan två filter.
+//! The kernels in `mc.rs` are the same for all processors: they store each prediction in
+//! sixteen bits and weight them together afterwards. NEON can do more than that. Bytes are
+//! multiplied and added to a sixteen-bit value in a single instruction, and the sum can be
+//! rounded, shifted and clipped to a byte in one more. So the filter and the last step are done
+//! here in one go. The only things stored in between are the first of two predictions, and the
+//! rows between two filters.
 //!
-//! Lodrätt ligger filtrets rader kvar i registren, och varje rad läses bara
-//! en gång. Det betyder mest på små processorer.
+//! Vertically the filter's rows stay in the registers, and each row is read only once. That
+//! matters most on small processors.
 use super::mc::{LIFT, PRED};
 use std::arch::aarch64::*;
 use std::array::from_fn;
 
-/// Ett block ur en referensbild och filtren det ska genom.
+/// A block from a reference picture and the filters it goes through.
 pub(super) struct Block<'a, const N: usize> {
     pub source: &'a [u8],
-    /// Punkten uppe till vänster bland dem som läses, med filtrens kanter.
+    /// The top left pixel among those read, including the filter margins.
     pub at: usize,
     pub stride: usize,
     pub w: usize,
@@ -25,29 +25,28 @@ pub(super) struct Block<'a, const N: usize> {
     pub down: Option<&'a [i8; N]>,
 }
 
-/// Där prediktionen ska hamna i bilden: raderna från blockets första.
+/// Where the prediction goes in the picture: the rows from the block's first.
 pub(super) struct Spot<'a> {
     pub rows: &'a mut [u8],
     pub stride: usize,
     pub x: usize,
 }
 
-/// En sorts filter: vilka koefficienter som drar ifrån, och vilken som alltid
-/// är noll. `FIRST` lägger till.
+/// A kind of filter: which coefficients subtract, and which one is always zero. `FIRST` adds.
 trait Taps: Copy {
     const MINUS: [bool; 8];
     const FIRST: usize;
     const NOTHING: usize;
 }
 
-/// (8-224) och framåt: kvarts, halv och trekvarts punkt i ljuset. Tecknen är
-/// desamma, men kvarten saknar den sista och trekvarten den första.
+/// (8-224) onwards: quarter, half and three-quarter pixels in luma. The signs are the same, but
+/// the quarter lacks the last one and the three-quarter the first.
 #[derive(Clone, Copy)]
 struct Luma<const NOTHING: usize>;
 type Quarter = Luma<7>;
 type Middle = Luma<8>;
 type Late = Luma<0>;
-/// Alla filter i färgen.
+/// All chroma filters.
 #[derive(Clone, Copy)]
 struct Colour;
 
@@ -62,8 +61,8 @@ impl Taps for Colour {
     const NOTHING: usize = 8;
 }
 
-/// `$each` för varje koefficient efter den första, utom den som är noll.
-/// Utskrivet, för kompilatorn rullar inte ut slingor över så här många register.
+/// `$each` for every coefficient after the first, except the one that is zero. Written out,
+/// because the compiler does not unroll loops over this many registers.
 macro_rules! taps {
     ($T:ident, $N:ident, |$k:ident| $each:block) => {
         taps!(@ $T, $N, $k, $each, 0 1 2 3 4 5 6 7)
@@ -77,7 +76,7 @@ macro_rules! taps {
     )* };
 }
 
-/// `$at` på åtta platser i rad.
+/// `$at` at eight positions in a row.
 macro_rules! eight_of {
     (|$k:ident| $at:expr) => {
         eight_of!(@ $k, $at, 0 1 2 3 4 5 6 7)
@@ -89,10 +88,9 @@ macro_rules! eight_of {
     }),*] };
 }
 
-/// Den övre halvan av två register gångrad, och lagd till eller dragen från en
-/// summa. Skrivs med kärnans egna ord blir varje rad två instruktioner:
-/// kompilatorn lyfter ut koefficientens övre halva ur slingan, och måste då
-/// flytta ner radens för sig.
+/// The upper half of two registers multiplied, and added to or subtracted from a sum. Written
+/// in the kernel's own words each row becomes two instructions: the compiler hoists the upper
+/// half of the coefficient out of the loop, and must then move down the row's half separately.
 macro_rules! upper {
     ($name:literal, $sum:ident, $row:expr, $by:expr) => {
         std::arch::asm!(
@@ -103,12 +101,11 @@ macro_rules! upper {
     };
 }
 
-/// Summan för sexton punkter, två gånger åtta tal. De ryms: som mest 22 440
-/// och som minst -6 120. Raderna är alltid åtta, men filtren i färgen läser
-/// bara de fyra första.
+/// The sum for sixteen pixels, two times eight values. They fit: at most 22,440 and at least
+/// -6,120. There are always eight rows, but the chroma filters read only the first four.
 #[inline(always)]
 unsafe fn sixteen<T: Taps, const N: usize>(rows: [uint8x16_t; 8], by: &[uint8x16_t; 8]) -> [int16x8_t; 2] {
-    // SAFETY: alla processorer med aarch64 har NEON.
+    // SAFETY: all aarch64 processors have NEON.
     unsafe {
         let mut low = vmull_u8(vget_low_u8(rows[T::FIRST]), vget_low_u8(by[T::FIRST]));
         let mut high: uint16x8_t;
@@ -131,10 +128,10 @@ unsafe fn sixteen<T: Taps, const N: usize>(rows: [uint8x16_t; 8], by: &[uint8x16
     }
 }
 
-/// Samma för åtta punkter.
+/// The same for eight pixels.
 #[inline(always)]
 unsafe fn eight<T: Taps, const N: usize>(rows: [uint8x8_t; 8], by: &[uint8x16_t; 8]) -> int16x8_t {
-    // SAFETY: alla processorer med aarch64 har NEON.
+    // SAFETY: all aarch64 processors have NEON.
     unsafe {
         let mut sum = vmull_u8(rows[T::FIRST], vget_low_u8(by[T::FIRST]));
         taps!(T, N, |K| {
@@ -145,20 +142,20 @@ unsafe fn eight<T: Taps, const N: usize>(rows: [uint8x8_t; 8], by: &[uint8x16_t;
     }
 }
 
-/// Filtrets belopp, ett i varje register.
+/// The magnitudes of the filter, one in each register.
 #[inline(always)]
 unsafe fn sizes<const N: usize>(taps: &[i8; N]) -> [uint8x16_t; 8] {
-    // SAFETY: alla processorer med aarch64 har NEON.
+    // SAFETY: all aarch64 processors have NEON.
     unsafe { eight_of!(|K| vdupq_n_u8(taps[K % N].unsigned_abs())) }
 }
 
-/// Filtret över rader som redan är filtrerade vågrätt: åtta tal om 32 bitar,
-/// eller bara de fyra första med `HALF`. Kärnans egna ord även här: raderna
-/// används i flera varv, och då breddar kompilatorn dem för sig i förväg. Det
-/// ger fler instruktioner och tar dubbelt så många register.
+/// The filter over rows already filtered horizontally: eight 32-bit values, or only the first
+/// four with `HALF`. The kernel's own words here too: the rows are used in several rounds, and
+/// then the compiler widens them separately in advance. That gives more instructions and takes
+/// twice as many registers.
 #[inline(always)]
 unsafe fn words<T: Taps, const N: usize, const HALF: bool>(rows: [int16x8_t; 8], by: int16x8_t, start: int32x4_t) -> [int32x4_t; 2] {
-    // SAFETY: alla processorer med aarch64 har NEON.
+    // SAFETY: all aarch64 processors have NEON.
     unsafe {
         let (mut low, mut high) = (start, start);
         macro_rules! add {
@@ -185,22 +182,22 @@ unsafe fn words<T: Taps, const N: usize, const HALF: bool>(rows: [int16x8_t; 8],
     }
 }
 
-/// Var talen hamnar. Värdena är filtrets summor: 14 bitar med tecken. `at` är
-/// platsen i raden, och `below` går en rad ner.
+/// Where the values end up. They are the filter's sums: 14 bits with sign. `at` is the position
+/// in the row, and `below` moves one row down.
 trait Goal: Copy {
-    /// Före skiftet i `long`.
+    /// Before the shift in `long`.
     const START: i32;
     unsafe fn sixteen(self, x: usize, value: [int16x8_t; 2]);
     unsafe fn eight(self, x: usize, value: int16x8_t);
-    /// Färre än åtta punkter.
+    /// Fewer than eight pixels.
     unsafe fn part(self, x: usize, value: int16x8_t, count: usize);
-    /// Från summorna i `words`, som ska skiftas sex steg.
+    /// From the sums in `words`, which are to be shifted six steps.
     unsafe fn long(self, x: usize, sum: [int32x4_t; 2]);
     unsafe fn long_part(self, x: usize, sum: [int32x4_t; 2], count: usize);
     unsafe fn below(self) -> Self;
 }
 
-/// Prediktionen sparas. Efter två filter ryms den bara minus `LIFT`.
+/// The prediction is stored. After two filters it fits only minus `LIFT`.
 #[derive(Clone, Copy)]
 struct Keep(*mut i16);
 
@@ -208,7 +205,7 @@ impl Goal for Keep {
     const START: i32 = -((LIFT as i32) << 6);
     #[inline(always)]
     unsafe fn sixteen(self, x: usize, [a, b]: [int16x8_t; 2]) {
-        // SAFETY: lovat av den som anropar. Så är det i hela blocket.
+        // SAFETY: guaranteed by the caller. This holds for the whole block.
         unsafe {
             vst1q_s16(self.0.add(x), a);
             vst1q_s16(self.0.add(x + 8), b);
@@ -216,35 +213,35 @@ impl Goal for Keep {
     }
     #[inline(always)]
     unsafe fn eight(self, x: usize, value: int16x8_t) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1q_s16(self.0.add(x), value) }
     }
     #[inline(always)]
     unsafe fn part(self, x: usize, value: int16x8_t, _: usize) {
-        // SAFETY: som ovan. Raden rymmer hela åttor.
+        // SAFETY: as above. The row holds multiples of eight.
         unsafe { self.eight(x, value) }
     }
     #[inline(always)]
     unsafe fn long(self, x: usize, [a, b]: [int32x4_t; 2]) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.eight(x, vshrn_high_n_s32::<6>(vshrn_n_s32::<6>(a), b)) }
     }
     #[inline(always)]
     unsafe fn long_part(self, x: usize, sum: [int32x4_t; 2], _: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.long(x, sum) }
     }
     #[inline(always)]
     unsafe fn below(self) -> Self {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         Self(unsafe { self.0.add(PRED) })
     }
 }
 
-/// Skriver `count` byte, en till sju.
+/// Writes `count` bytes, one to seven.
 #[inline(always)]
 unsafe fn few(to: *mut u8, value: uint8x8_t, count: usize) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let mut bits = vget_lane_u64::<0>(vreinterpret_u64_u8(value));
         let mut to = to;
@@ -264,7 +261,7 @@ unsafe fn few(to: *mut u8, value: uint8x8_t, count: usize) {
     }
 }
 
-/// En lista (8-262): rakt till bilden.
+/// One list (8-262): straight to the picture.
 #[derive(Clone, Copy)]
 struct One {
     to: *mut u8,
@@ -275,28 +272,28 @@ impl Goal for One {
     const START: i32 = 0;
     #[inline(always)]
     unsafe fn sixteen(self, x: usize, [a, b]: [int16x8_t; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { vst1q_u8(self.to.add(x), vqrshrun_high_n_s16::<6>(vqrshrun_n_s16::<6>(a), b)) }
     }
     #[inline(always)]
     unsafe fn eight(self, x: usize, value: int16x8_t) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1_u8(self.to.add(x), vqrshrun_n_s16::<6>(value)) }
     }
     #[inline(always)]
     unsafe fn part(self, x: usize, value: int16x8_t, count: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { few(self.to.add(x), vqrshrun_n_s16::<6>(value), count) }
     }
-    // De två skiften om sex blir ett om tolv: det första rundar neråt.
+    // The two shifts by six become one by twelve: the first rounds down.
     #[inline(always)]
     unsafe fn long(self, x: usize, [a, b]: [int32x4_t; 2]) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1_u8(self.to.add(x), vqmovn_u16(vqrshrun_high_n_s32::<12>(vqrshrun_n_s32::<12>(a), b))) }
     }
     #[inline(always)]
     unsafe fn long_part(self, x: usize, [a, b]: [int32x4_t; 2], count: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe {
             let low = vqrshrun_n_s32::<12>(a);
             let both = if count <= 4 { vcombine_u16(low, low) } else { vqrshrun_high_n_s32::<12>(low, b) };
@@ -305,30 +302,30 @@ impl Goal for One {
     }
     #[inline(always)]
     unsafe fn below(self) -> Self {
-        // SAFETY: som ovan. Sista raden går det inte att gå ner från, men
-        // adressen används då inte.
+        // SAFETY: as above. There is no going down from the last row, but the address is not used
+        // then.
         Self { to: self.to.wrapping_add(self.stride), ..self }
     }
 }
 
-/// En lista med vikt och tillägg (8-265).
+/// One list with weight and offset (8-265).
 #[derive(Clone, Copy)]
 struct Weighed {
     to: *mut u8,
     stride: usize,
     by: int16x4_t,
-    /// Avrundningen och tillägget före skiftet, och samma med avdraget som
-    /// ska tillbaka efter två filter.
+    /// The rounding and the offset before the shift, and the same with the subtraction that must be
+    /// added back after two filters.
     round: int32x4_t,
     lifted: int32x4_t,
-    /// Skiftet neråt, som ett negativt tal.
+    /// The shift down, as a negative number.
     shift: int32x4_t,
 }
 
 impl Weighed {
     #[inline(always)]
     unsafe fn weigh(self, value: int16x8_t, round: int32x4_t) -> int16x8_t {
-        // SAFETY: alla processorer med aarch64 har NEON.
+        // SAFETY: all aarch64 processors have NEON.
         unsafe {
             let low = vshlq_s32(vmlal_lane_s16::<0>(round, vget_low_s16(value), self.by), self.shift);
             let high = vshlq_s32(vmlal_high_lane_s16::<0>(round, value, self.by), self.shift);
@@ -341,38 +338,38 @@ impl Goal for Weighed {
     const START: i32 = Keep::START;
     #[inline(always)]
     unsafe fn sixteen(self, x: usize, [a, b]: [int16x8_t; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { vst1q_u8(self.to.add(x), vqmovun_high_s16(vqmovun_s16(self.weigh(a, self.round)), self.weigh(b, self.round))) }
     }
     #[inline(always)]
     unsafe fn eight(self, x: usize, value: int16x8_t) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1_u8(self.to.add(x), vqmovun_s16(self.weigh(value, self.round))) }
     }
     #[inline(always)]
     unsafe fn part(self, x: usize, value: int16x8_t, count: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { few(self.to.add(x), vqmovun_s16(self.weigh(value, self.round)), count) }
     }
     #[inline(always)]
     unsafe fn long(self, x: usize, [a, b]: [int32x4_t; 2]) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1_u8(self.to.add(x), vqmovun_s16(self.weigh(vshrn_high_n_s32::<6>(vshrn_n_s32::<6>(a), b), self.lifted))) }
     }
     #[inline(always)]
     unsafe fn long_part(self, x: usize, [a, b]: [int32x4_t; 2], count: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { few(self.to.add(x), vqmovun_s16(self.weigh(vshrn_high_n_s32::<6>(vshrn_n_s32::<6>(a), b), self.lifted)), count) }
     }
     #[inline(always)]
     unsafe fn below(self) -> Self {
-        // SAFETY: som i `One`.
+        // SAFETY: as in `One`.
         Self { to: self.to.wrapping_add(self.stride), ..self }
     }
 }
 
-/// Två listor (8-264): medelvärdet av prediktionen och den som `Keep` sparade.
-/// `lift` är avdragen som ska tillbaka, om `LIFTED`.
+/// Two lists (8-264): the average of the prediction and the one `Keep` stored. `lift` is the
+/// subtractions to add back, if `LIFTED`.
 #[derive(Clone, Copy)]
 struct Two<const LIFTED: bool> {
     to: *mut u8,
@@ -382,10 +379,10 @@ struct Two<const LIFTED: bool> {
 }
 
 impl<const LIFTED: bool> Two<LIFTED> {
-    /// Slår summan i taket hamnar den ändå över 255 efter skiftet.
+    /// If the sum hits the ceiling it still ends up above 255 after the shift.
     #[inline(always)]
     unsafe fn sum(self, x: usize, value: int16x8_t) -> int16x8_t {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let sum = vqaddq_s16(value, vld1q_s16(self.first.add(x)));
             if LIFTED { vqaddq_s16(sum, self.lift) } else { sum }
@@ -397,7 +394,7 @@ impl<const LIFTED: bool> Goal for Two<LIFTED> {
     const START: i32 = Keep::START;
     #[inline(always)]
     unsafe fn sixteen(self, x: usize, [a, b]: [int16x8_t; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (a, b) = (self.sum(x, a), self.sum(x + 8, b));
             vst1q_u8(self.to.add(x), vqrshrun_high_n_s16::<7>(vqrshrun_n_s16::<7>(a), b));
@@ -405,37 +402,37 @@ impl<const LIFTED: bool> Goal for Two<LIFTED> {
     }
     #[inline(always)]
     unsafe fn eight(self, x: usize, value: int16x8_t) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { vst1_u8(self.to.add(x), vqrshrun_n_s16::<7>(self.sum(x, value))) }
     }
     #[inline(always)]
     unsafe fn part(self, x: usize, value: int16x8_t, count: usize) {
-        // SAFETY: som ovan. Raden i `first` har hela åttor.
+        // SAFETY: as above. The row in `first` has multiples of eight.
         unsafe { few(self.to.add(x), vqrshrun_n_s16::<7>(self.sum(x, value)), count) }
     }
     #[inline(always)]
     unsafe fn long(self, x: usize, [a, b]: [int32x4_t; 2]) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.eight(x, vshrn_high_n_s32::<6>(vshrn_n_s32::<6>(a), b)) }
     }
     #[inline(always)]
     unsafe fn long_part(self, x: usize, [a, b]: [int32x4_t; 2], count: usize) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { self.part(x, vshrn_high_n_s32::<6>(vshrn_n_s32::<6>(a), b), count) }
     }
     #[inline(always)]
     unsafe fn below(self) -> Self {
-        // SAFETY: som i `One`.
+        // SAFETY: as in `One`.
         Self { to: self.to.wrapping_add(self.stride), first: self.first.wrapping_add(PRED), ..self }
     }
 }
 
-/// Hela punkter, upp till 14 bitar.
+/// Whole pixels, up to 14 bits.
 #[inline(always)]
 unsafe fn whole<G: Goal>(from: *const u8, stride: usize, w: usize, h: usize, goal: G) {
     let (mut from, mut goal) = (from, goal);
     for _ in 0..h {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut x = 0;
             while x + 16 <= w {
@@ -461,8 +458,8 @@ unsafe fn whole<G: Goal>(from: *const u8, stride: usize, w: usize, h: usize, goa
 #[inline(always)]
 unsafe fn across<T: Taps, G: Goal, const N: usize>(from: *const u8, stride: usize, w: usize, h: usize, taps: &[i8; N], goal: G) {
     let (mut from, mut goal) = (from, goal);
-    // SAFETY: lovat av den som anropar: raden har `N - 1` punkter till efter
-    // hela åttor.
+    // SAFETY: guaranteed by the caller: the row has `N - 1` more pixels after the multiples of
+    // eight.
     unsafe {
         let by = sizes(taps);
         for _ in 0..h {
@@ -486,9 +483,9 @@ unsafe fn across<T: Taps, G: Goal, const N: usize>(from: *const u8, stride: usiz
     }
 }
 
-/// Går `h` rader neråt i en kolumn. Filtrets rader ligger i `N` register, och
-/// efter `N` rader är de tillbaka på samma plats. Därför
-/// är de åtta stegen utskrivna: inget behöver flyttas mellan registren.
+/// Goes `h` rows down a column. The filter's rows lie in `N` registers, and after `N` rows they
+/// are back in the same place. That is why the eight steps are written out: nothing has to be
+/// moved between the registers.
 #[inline(always)]
 unsafe fn slide<S, R: Copy, G: Goal, const N: usize>(
     from: *const S,
@@ -499,13 +496,13 @@ unsafe fn slide<S, R: Copy, G: Goal, const N: usize>(
     each: impl Fn([R; 8], G),
 ) {
     let (mut from, mut goal, mut left) = (from, goal, h);
-    // SAFETY: lovat av den som anropar: `h + N - 1` rader går att läsa.
+    // SAFETY: guaranteed by the caller: `h + N - 1` rows can be read.
     unsafe {
         let mut window = eight_of!(|K| read(from.add(K.min(N - 2) * stride)));
         from = from.add((N - 1) * stride);
         macro_rules! turn {
             ($($s:literal)*) => { $(
-                // Filtren i färgen är tillbaka efter fyra steg, och gör då två varv.
+                // The chroma filters are back after four steps, and then do two rounds.
                 window[($s + N - 1) % N] = read(from);
                 each(eight_of!(|K| window[($s + K) % N]), goal);
                 left -= 1;
@@ -523,8 +520,8 @@ unsafe fn slide<S, R: Copy, G: Goal, const N: usize>(
 
 #[inline(always)]
 unsafe fn down<T: Taps, G: Goal, const N: usize>(from: *const u8, stride: usize, w: usize, h: usize, taps: &[i8; N], goal: G) {
-    // SAFETY: lovat av den som anropar: det finns `N - 1` rader till, och
-    // raderna har hela åttor.
+    // SAFETY: guaranteed by the caller: there are `N - 1` more rows, and the rows have multiples
+    // of eight.
     unsafe {
         let by = sizes(taps);
         let mut x = 0;
@@ -544,8 +541,8 @@ unsafe fn down<T: Taps, G: Goal, const N: usize>(from: *const u8, stride: usize,
 
 #[inline(always)]
 unsafe fn down_words<T: Taps, G: Goal, const N: usize>(from: *const i16, w: usize, h: usize, taps: &[i8; N], goal: G) {
-    // SAFETY: lovat av den som anropar: det finns `N - 1` rader till, med
-    // `PRED` tal mellan raderna och hela åttor i var och en.
+    // SAFETY: guaranteed by the caller: there are `N - 1` more rows, with `PRED` values between
+    // the rows and multiples of eight in each.
     unsafe {
         let by: [i16; 8] = from_fn(|k| if k < N { taps[k].into() } else { 0 });
         let (by, start) = (vld1q_s16(by.as_ptr()), vdupq_n_s32(G::START));
@@ -562,12 +559,12 @@ unsafe fn down_words<T: Taps, G: Goal, const N: usize>(from: *const i16, w: usiz
     }
 }
 
-/// Ger `$do` sorten av filter som koefficienterna hör till. I smala block går
-/// alla ljusfilter samma väg: hoppet dit går inte att gissa, och kostar mer än
-/// att räkna med en koefficient som är noll.
+/// Gives `$do` the kind of filter the coefficients belong to. In narrow blocks all luma filters
+/// take the same path: the jump there cannot be predicted, and costs more than computing with a
+/// coefficient that is zero.
 macro_rules! sort {
     ($taps:expr, $w:expr, $T:ident, $do:expr) => {{
-        // Filtret för färg har fyra koefficienter, och ljusets åtta.
+        // The chroma filter has four coefficients, and the luma filter eight.
         if N == 4 {
             type $T = Colour;
             $do
@@ -588,11 +585,11 @@ macro_rules! sort {
 }
 
 /// # Safety
-/// `source` är prövad av `run`, och `goal` rymmer blocket.
+/// `source` is checked by `run`, and `goal` holds the block.
 #[inline(always)]
 unsafe fn filter<G: Goal, const N: usize>(block: Block<N>, middle: &mut [i16], goal: G) {
     let Block { source, at, stride, w, h, across: along, down: under } = block;
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let from = source.as_ptr().add(at);
         match (along, under) {
@@ -609,8 +606,8 @@ unsafe fn filter<G: Goal, const N: usize>(block: Block<N>, middle: &mut [i16], g
 }
 
 impl<const N: usize> Block<'_, N> {
-    /// Allt som kärnorna läser ska finnas. De läser raden i hela åttor.
-    /// `middle` är plats för raderna mellan två filter.
+    /// Everything the kernels read must exist. They read the row in multiples of eight. `middle` is
+    /// room for the rows between two filters.
     fn check(&self, middle: &[i16]) {
         let wide = self.w.next_multiple_of(8) + if self.across.is_some() { N - 1 } else { 0 };
         let tall = self.h + if self.down.is_some() { N - 1 } else { 0 };
@@ -619,7 +616,7 @@ impl<const N: usize> Block<'_, N> {
         assert!(middle.len() >= PRED * tall);
     }
 
-    /// Talen i den här prediktionen är sparade minus `LIFT`.
+    /// The values in this prediction are stored minus `LIFT`.
     fn lifted(&self) -> bool {
         self.across.is_some() && self.down.is_some()
     }
@@ -631,23 +628,23 @@ impl Spot<'_> {
     }
 }
 
-/// En lista utan vikter.
+/// One list without weights.
 #[inline(never)]
 pub(super) fn one<const N: usize>(block: Block<N>, middle: &mut [i16], spot: Spot) {
     block.check(middle);
     spot.check(block.w, block.h);
-    // SAFETY: gränserna är prövade ovan.
+    // SAFETY: the bounds are checked above.
     unsafe { filter(block, middle, One { to: spot.rows.as_mut_ptr().add(spot.x), stride: spot.stride }) }
 }
 
-/// En lista med vikt, tillägg och skiftet log2WD.
+/// One list with weight, offset and the shift log2WD.
 #[inline(never)]
 pub(super) fn weighed<const N: usize>(block: Block<N>, [weight, offset]: [i32; 2], log2: u32, middle: &mut [i16], spot: Spot) {
     block.check(middle);
     spot.check(block.w, block.h);
     assert!(i32::from(weight as i16) == weight && log2 < 31);
     let round = ((1 << log2) >> 1) + (offset << log2);
-    // SAFETY: gränserna är prövade ovan.
+    // SAFETY: the bounds are checked above.
     unsafe {
         let goal = Weighed {
             to: spot.rows.as_mut_ptr().add(spot.x),
@@ -661,7 +658,7 @@ pub(super) fn weighed<const N: usize>(block: Block<N>, [weight, offset]: [i32; 2
     }
 }
 
-/// Två listor utan vikter. Den första prediktionen går genom `keep`.
+/// Two lists without weights. The first prediction goes through `keep`.
 #[inline(never)]
 pub(super) fn two<const N: usize>(first: Block<N>, second: Block<N>, keep: &mut [i16], middle: &mut [i16], spot: Spot) {
     first.check(middle);
@@ -669,7 +666,7 @@ pub(super) fn two<const N: usize>(first: Block<N>, second: Block<N>, keep: &mut 
     assert!(first.w == second.w && first.h == second.h && keep.len() >= PRED * first.h);
     spot.check(first.w, first.h);
     let lift = i16::from(first.lifted()) + i16::from(second.lifted());
-    // SAFETY: gränserna är prövade ovan.
+    // SAFETY: the bounds are checked above.
     unsafe {
         filter(first, middle, Keep(keep.as_mut_ptr()));
         let (to, stride, first, by) = (spot.rows.as_mut_ptr().add(spot.x), spot.stride, keep.as_ptr(), vdupq_n_s16(lift * LIFT));

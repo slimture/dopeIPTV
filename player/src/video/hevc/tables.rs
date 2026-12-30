@@ -1,7 +1,7 @@
-//! Tabeller ur ITU-T H.265 som fler än en del av avkodaren behöver.
+//! Tables from ITU-T H.265 that more than one part of the decoder needs.
 
-/// 6.5.3 till 6.5.5: ordningen i en kvadrat med sidan `size`, som y * 8 + x.
-/// `kind` är scanIdx: 0 snett uppåt höger, 1 vågrätt, 2 lodrätt.
+/// 6.5.3 to 6.5.5: the order in a square with the side `size`, as y * 8 + x. `kind` is scanIdx:
+/// 0 diagonally up right, 1 horizontal, 2 vertical.
 const fn scan(kind: usize, size: usize) -> [u8; 64] {
     let mut table = [0u8; 64];
     let mut i = 0;
@@ -33,8 +33,8 @@ const fn scans(size: usize) -> [[u8; 64]; 3] {
     [scan(0, size), scan(1, size), scan(2, size)]
 }
 
-/// ScanOrder för delblocken i ett transformblock: [log2 av sidan i
-/// delblock][scanIdx][plats] ger y * 8 + x.
+/// ScanOrder for the sub-blocks in a transform block: [log2 of the side in
+/// sub-blocks][scanIdx][position] gives y * 8 + x.
 pub static SUB_BLOCK_SCAN: [[[u8; 64]; 3]; 4] = [scans(1), scans(2), scans(4), scans(8)];
 
 const fn scan4(kind: usize) -> [u8; 16] {
@@ -48,7 +48,7 @@ const fn scan4(kind: usize) -> [u8; 16] {
     table
 }
 
-/// ScanOrder[ 2 ] för koefficienterna i ett delblock: y * 4 + x.
+/// ScanOrder[ 2 ] for the coefficients in a sub-block: y * 4 + x.
 pub static COEFF_SCAN: [[u8; 16]; 3] = [scan4(0), scan4(1), scan4(2)];
 
 const fn invert4(table: &[u8; 16]) -> [u8; 16] {
@@ -75,32 +75,32 @@ const fn inverses(size: usize) -> [[u8; 64]; 3] {
     [invert(&scan(0, size), size * size), invert(&scan(1, size), size * size), invert(&scan(2, size), size * size)]
 }
 
-/// Var i ordningen en plats ligger: [scanIdx][y * 4 + x].
+/// Where in the order a position is: [scanIdx][y * 4 + x].
 pub static COEFF_INDEX: [[u8; 16]; 3] = [invert4(&scan4(0)), invert4(&scan4(1)), invert4(&scan4(2))];
-/// Samma för delblocken: [log2 av sidan][scanIdx][y * 8 + x].
+/// The same for the sub-blocks: [log2 of the side][scanIdx][y * 8 + x].
 pub static SUB_BLOCK_INDEX: [[[u8; 64]; 3]; 4] = [inverses(1), inverses(2), inverses(4), inverses(8)];
 
-/// Den sneda ordningen för 8x8 och 4x4, som skalningslistorna står i.
+/// The diagonal order for 8x8 and 4x4, which the scaling lists are in.
 pub static DIAG8: [u8; 64] = scan(0, 8);
 pub static DIAG4: [u8; 16] = scan4(0);
 
-/// Tabell 8-5: intraPredAngle för varje läge.
+/// Table 8-5: intraPredAngle for each mode.
 pub static INTRA_ANGLE: [i8; 35] = [
     0, 0, 32, 26, 21, 17, 13, 9, 5, 2, 0, -2, -5, -9, -13, -17, -21, -26, -32, -26, -21, -17, -13, -9, -5, -2, 0, 2, 5, 9,
     13, 17, 21, 26, 32,
 ];
 
-/// Tabell 8-6: invAngle för läge 11 till 25.
+/// Table 8-6: invAngle for modes 11 to 25.
 pub static INV_ANGLE: [i16; 15] =
     [-4096, -1638, -910, -630, -482, -390, -315, -256, -315, -390, -482, -630, -910, -1638, -4096];
 
-/// Tabell 8-10: QpC för qPi från 30 till 43 när färgen är 4:2:0.
+/// Table 8-10: QpC for qPi from 30 to 43 when the chroma is 4:2:0.
 pub static QPC: [u8; 14] = [29, 30, 31, 32, 33, 33, 34, 34, 35, 35, 36, 36, 37, 37];
 
-/// (8-316): DST för intrakodade lumablock om 4x4. Rad k är basfunktion k.
+/// (8-316): DST for intra coded 4x4 luma blocks. Row k is basis function k.
 pub static DST: [[i8; 4]; 4] = [[29, 55, 74, 84], [74, 74, 0, -74], [84, -29, -74, 55], [55, -84, 74, -29]];
 
-/// (8-319) och (8-321): rad k är basfunktion k för 32 punkter.
+/// (8-319) and (8-321): row k is basis function k for 32 points.
 pub static DCT: [[i8; 32]; 32] = [
     [
         64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,

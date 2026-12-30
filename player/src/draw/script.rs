@@ -1,4 +1,4 @@
-//! Från tecken till former: skrifterna, och vad som är särskilt med var och en.
+//! From characters to glyphs: the scripts, and what is special about each one.
 use super::font::Font;
 use super::indic;
 use super::layout::{self, ALL, Engine, FREE, Item, Rule, Step};
@@ -7,21 +7,21 @@ use super::unicode::{self, Bidi, Joining};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Plain,
-    /// Bokstäverna binder ihop sig med sina grannar.
+    /// The letters connect to their neighbors.
     Joined,
-    /// Vokaler och toner staplas runt bokstaven. Thailändska och laotiska.
+    /// Vowels and tones are stacked around the letter. Thai and Lao.
     Thai,
     Indic,
     Khmer,
     Myanmar,
-    /// Annat där en vokal kan stå före sin konsonant.
+    /// Others where a vowel can stand before its consonant.
     Stacked,
-    /// Kinesiska, japanska och koreanska, som har egna stora typsnitt.
+    /// Chinese, Japanese and Korean, which have large fonts of their own.
     Dense,
 }
 
 pub struct Script {
-    /// Så som Noto-typsnitten heter.
+    /// As the Noto fonts are named.
     pub name: &'static str,
     pub kind: Kind,
     tags: &'static [&'static [u8; 4]],
@@ -32,7 +32,7 @@ const fn script(name: &'static str, kind: Kind, tags: &'static [&'static [u8; 4]
     Script { name, kind, tags, blocks }
 }
 
-/// Nyare märkningar först. Det som inte står här räknas som latin.
+/// Newer tags first. Whatever is not listed here counts as Latin.
 pub const SCRIPTS: &[Script] = &[
     script("", Kind::Plain, &[b"latn"], &[]),
     script("Greek", Kind::Plain, &[b"grek"], &[(0x370, 0x3ff), (0x1f00, 0x1fff)]),
@@ -81,8 +81,8 @@ pub const SCRIPTS: &[Script] = &[
     ),
 ];
 
-/// Skriftens nummer i `SCRIPTS`. Inget för siffror, skiljetecken och märken,
-/// som hör till det som står runt om.
+/// The number of the script in `SCRIPTS`. Nothing for digits, punctuation and marks,
+/// which belong to what surrounds them.
 pub fn script_of(c: char) -> Option<usize> {
     let n = c as u32;
     if n < 0x250 {
@@ -100,8 +100,8 @@ const FINA: u32 = 4;
 const MEDI: u32 = 8;
 const INIT: u32 = 16;
 
-/// Hur varje bokstav binder ihop sig med sina grannar, för `shape`. Räknas på
-/// hela raden, så att ett ord hålls ihop fast det byter färg.
+/// How each letter connects to its neighbors, for `shape`. Computed for the
+/// whole line, so that a word stays connected even though it changes color.
 pub fn forms(text: &[char]) -> Vec<u32> {
     let mut forms = vec![ALL; text.len()];
     let mut before: Option<(usize, bool)> = None;
@@ -139,11 +139,11 @@ const JOINED: &[Step] = &[
 const PLACES: Step =
     &[(b"abvm", ALL), (b"blwm", ALL), (b"mark", ALL), (b"mkmk", ALL), (b"curs", ALL), (b"dist", ALL), (b"kern", ALL)];
 
-/// Reglerna i ett typsnitt för en skrift och ett språk.
+/// The rules in a font for one script and one language.
 pub struct Plan {
     pub changes: Vec<Vec<Rule>>,
     places: Vec<Rule>,
-    /// Skiljetecken för stående rader.
+    /// Punctuation for vertical lines.
     standing: Vec<Rule>,
 }
 
@@ -164,12 +164,12 @@ impl Plan {
     }
 }
 
-/// Märkena i den ordning som typsnitten väntar sig, som inte alltid är Unicodes.
+/// The marks in the order that the fonts expect, which is not always Unicode's.
 fn place(c: char) -> u8 {
     match unicode::class(c) {
-        // Hebreiska: prickarna i bokstaven före vokalerna under.
+        // Hebrew: the dots inside the letter before the vowels below.
         n @ 10..=26 => [22, 15, 16, 17, 23, 18, 19, 20, 21, 14, 24, 12, 25, 13, 10, 11, 26][usize::from(n) - 10],
-        // Arabiska: dubbleringstecknet innerst.
+        // Arabic: the doubling sign innermost.
         33 => 27,
         n @ 27..=32 => n + 1,
         84 | 91 => 0,
@@ -180,14 +180,14 @@ fn place(c: char) -> u8 {
     }
 }
 
-/// Ett tecken som hör ihop med det före, och aldrig får skiljas från det.
+/// A character that belongs with the one before, and may never be separated from it.
 pub fn follows(c: char) -> bool {
     let n = c as u32;
     n >= 0x300 && (unicode::bidi(c) == Bidi::NSM || matches!(n, 0x200c | 0x200d | 0xfe00..=0xfe0f | 0x1f3fb..=0x1f3ff) || unicode::class(c) != 0)
 }
 
-/// Samma text med märkena i ordning, hopslagna med sin bokstav om typsnittet
-/// har den, eller isär om det bara har delarna.
+/// The same text with the marks in order, merged with their letter if the font
+/// has it, or apart if it only has the parts.
 fn normal(font: &Font, text: &[char], forms: &[u32], kind: Kind, rtl: bool) -> Vec<Item> {
     let has = |c: char| font.glyph(c).is_some();
     let mut out: Vec<(char, u32, u32)> = Vec::with_capacity(text.len());
@@ -204,13 +204,13 @@ fn normal(font: &Font, text: &[char], forms: &[u32], kind: Kind, rtl: bool) -> V
         }
         let am = matches!(c, '\u{e33}' | '\u{eb3}');
         if kind == Kind::Thai && am {
-            // Ringen ska in under tonen, som redan är skriven.
+            // The ring goes in under the tone, which has already been written.
             let lao = c as u32 & 0x80;
             let part = |n: u32| char::from_u32(n | lao).unwrap_or(c);
             let tone = |c: char| matches!(c as u32 & !0x80, 0xe31 | 0xe34..=0xe37 | 0xe47..=0xe4e);
             let tones = out.iter().rev().take_while(|o| tone(o.0)).count();
             let at = out.len() - tones;
-            // Hela stavelsen hålls ihop.
+            // The whole syllable is kept together.
             cluster = out.last().map_or(cluster, |o| o.1);
             out.insert(at, (part(0xe4d), cluster, mask));
             out.push((part(0xe32), cluster, mask));
@@ -231,7 +231,7 @@ fn normal(font: &Font, text: &[char], forms: &[u32], kind: Kind, rtl: bool) -> V
         }
         out.push((c, cluster, mask));
     }
-    // Märken i rad sorteras för sig.
+    // Marks in a row are sorted separately.
     let mut n = 0;
     while n < out.len() {
         let same = out[n..].iter().take_while(|o| place(o.0) != 0).count();
@@ -266,7 +266,7 @@ fn normal(font: &Font, text: &[char], forms: &[u32], kind: Kind, rtl: bool) -> V
     done.iter().map(item).collect()
 }
 
-/// Ett tecken som ser likadant ut, för typsnitt som saknar det.
+/// A character that looks the same, for fonts that lack it.
 pub fn like(c: char) -> Option<char> {
     match c {
         '\u{a0}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => Some(' '),
@@ -277,7 +277,7 @@ pub fn like(c: char) -> Option<char> {
     }
 }
 
-/// Åt vilket håll en bit text skrivs.
+/// Which direction a piece of text is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flow {
     Right,
@@ -285,8 +285,8 @@ pub enum Flow {
     Down,
 }
 
-/// Formerna för en bit text i ett enda typsnitt och en skrift, från vänster
-/// till höger, med platser i typsnittets enheter.
+/// The glyphs for a piece of text in a single font and one script, from left
+/// to right, with positions in the units of the font.
 pub fn shape(font: &Font, text: &[char], forms: &[u32], script: usize, language: Option<[u8; 4]>, flow: Flow) -> Vec<Item> {
     let rtl = flow == Flow::Left;
     let kind = SCRIPTS[script].kind;
@@ -298,7 +298,7 @@ pub fn shape(font: &Font, text: &[char], forms: &[u32], script: usize, language:
         Kind::Indic => indic::indic(&mut engine, font, &plan, *SCRIPTS[script].tags[0]),
         Kind::Khmer | Kind::Myanmar | Kind::Stacked => indic::stacked(&mut engine, font, &plan, kind),
         _ => plan.changes.iter().enumerate().for_each(|(n, rules)| {
-            // Sammanbindande tecken syns bara för reglerna som sätter ihop former.
+            // Joining characters are only visible to the rules that compose glyphs.
             engine.joiners = kind == Kind::Joined && n < 7;
             engine.run(rules);
         }),
@@ -308,7 +308,7 @@ pub fn shape(font: &Font, text: &[char], forms: &[u32], script: usize, language:
     }
     engine.joiners = false;
     engine.syllables = false;
-    // I en del skrifter har reglerna själva räknat med att märken inte tar plats.
+    // In some scripts the rules themselves have accounted for marks taking no space.
     let early = matches!(kind, Kind::Stacked | Kind::Myanmar);
     for item in &mut engine.items {
         item.mask = ALL | FREE;
@@ -327,7 +327,7 @@ pub fn shape(font: &Font, text: &[char], forms: &[u32], script: usize, language:
         engine.run(&plan.places);
     }
     if !early && !matches!(kind, Kind::Indic | Kind::Khmer) {
-        // Ett löst märke tar ingen plats. Utan regler läggs det över bokstaven.
+        // A loose mark takes no space. Without rules it is placed over the letter.
         for item in engine.items.iter_mut().filter(|i| i.mark()) {
             if plan.places.is_empty() {
                 item.x -= item.advance;
@@ -338,7 +338,7 @@ pub fn shape(font: &Font, text: &[char], forms: &[u32], script: usize, language:
     engine.settle();
     let mut items = engine.items;
     items.retain(|i| !unicode::hidden(i.c) || i.changed);
-    // Det som har bytt plats hör ihop.
+    // What has changed places belongs together.
     for n in (1..items.len()).rev() {
         items[n - 1].cluster = items[n - 1].cluster.min(items[n].cluster);
     }

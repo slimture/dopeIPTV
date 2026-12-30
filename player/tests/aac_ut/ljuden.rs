@@ -1,4 +1,4 @@
-//! Ljud att koda, gjorda här: musik, tal, slag, toner och brus. Två kanaler i 48 kHz.
+//! Sounds to encode, made here: music, speech, hits, tones and noise. Two channels at 48 kHz.
 use std::f32::consts::TAU;
 
 pub const RATE: u32 = 48_000;
@@ -6,7 +6,7 @@ pub const RATE: u32 = 48_000;
 struct Noise(u32);
 
 impl Noise {
-    /// Mellan -1 och 1.
+    /// Between -1 and 1.
     fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (self.0 >> 8) as f32 / (1 << 23) as f32 - 1.0
@@ -24,7 +24,7 @@ impl Room {
         Self { sides: [empty.clone(), empty], noise: Noise(7) }
     }
 
-    /// Lägger till ett ljud. `place` är från 0 till vänster till 1 till höger.
+    /// Adds a sound. `place` is from 0 at the left to 1 at the right.
     fn add(&mut self, at: f32, place: f32, sound: impl IntoIterator<Item = f32>) {
         let from = (at * RATE as f32) as usize;
         let [left, right] = [(1.0 - place).sqrt(), place.sqrt()];
@@ -35,7 +35,7 @@ impl Room {
         }
     }
 
-    /// En sträng som knäpps (Karplus och Strong).
+    /// A plucked string (Karplus and Strong).
     fn string(&mut self, hz: f32, seconds: f32) -> Vec<f32> {
         let size = (RATE as f32 / hz) as usize;
         let mut ring: Vec<f32> = (0..size).map(|_| 0.3 * self.noise.next()).collect();
@@ -46,7 +46,7 @@ impl Room {
         }).collect()
     }
 
-    /// Ett slag med brus som klingar av på så många sekunder.
+    /// A hit with noise that dies away in this many seconds.
     fn hit(&mut self, loud: f32, fade: f32, hz: f32) -> Vec<f32> {
         (0..(fade * 8.0 * RATE as f32) as usize).map(|n| {
             let t = n as f32 / RATE as f32;
@@ -60,7 +60,7 @@ impl Room {
     }
 }
 
-/// Ackord på strängar, bas och trummor.
+/// Chords on strings, bass and drums.
 pub fn music(seconds: f32) -> Vec<f32> {
     let mut room = Room::new(seconds);
     let chords = [[196.0, 246.9, 293.7, 392.0], [174.6, 220.0, 261.6, 349.2], [164.8, 207.7, 246.9, 329.6], [146.8, 185.0, 220.0, 293.7]];
@@ -83,7 +83,7 @@ pub fn music(seconds: f32) -> Vec<f32> {
     room.finish()
 }
 
-/// En röst: stämbandens stötar genom tre resonanser, med s-ljud mellan orden.
+/// A voice: the pulses of the vocal cords through three resonances, with s sounds between the words.
 pub fn speech(seconds: f32) -> Vec<f32> {
     let mut room = Room::new(seconds);
     let count = (seconds * RATE as f32) as usize;
@@ -115,7 +115,7 @@ pub fn speech(seconds: f32) -> Vec<f32> {
     room.finish()
 }
 
-/// Kastanjetter: korta slag i nästan total tystnad.
+/// Castanets: short hits in almost total silence.
 pub fn hits(seconds: f32) -> Vec<f32> {
     let mut room = Room::new(seconds);
     for n in 0..(seconds * 5.0) as usize {
@@ -127,7 +127,7 @@ pub fn hits(seconds: f32) -> Vec<f32> {
     room.finish()
 }
 
-/// Rena toner som klingar länge, som ett klockspel.
+/// Pure tones that ring for a long time, like a glockenspiel.
 pub fn tones(seconds: f32) -> Vec<f32> {
     let mut room = Room::new(seconds);
     for n in 0..(seconds * 3.0) as usize {
@@ -141,7 +141,7 @@ pub fn tones(seconds: f32) -> Vec<f32> {
     room.finish()
 }
 
-/// Publikens jubel: brus som är olika i kanalerna och svänger.
+/// The cheers of an audience: noise that differs between the channels and swells.
 pub fn crowd(seconds: f32) -> Vec<f32> {
     let mut noise = Noise(3);
     let mut low = [0.0f32; 2];

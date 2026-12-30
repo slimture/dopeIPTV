@@ -1,6 +1,6 @@
-//! Matar ljudkortet ur ett förråd av färdigt ljud, i en egen tråd som aldrig
-//! väntar på avkodning eller på spelarens lås. Märker när kortet ändå blev
-//! utan ljud, och lägger då mer i kortet.
+//! Feeds the audio device from a buffer of finished sound, in a thread of its own that never waits
+//! for decoding or for the player's lock. Notices when the device ran out of sound anyway, and then
+//! puts more in the device.
 use super::OpenSink;
 use crate::audio::effects::{Effects, Wanted};
 use crate::audio::mix::Settings;
@@ -13,40 +13,39 @@ use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så mycket färdigt ljud väntar på att komma till kortet från början. Byte av
-/// ljudspår och fart hörs först efter det, så det växer bara när det behövs.
+/// How much finished sound waits to get to the device from the start. Changes of sound track and
+/// speed are heard only after it, so it grows only when needed.
 const AHEAD: f64 = 0.1;
-/// Så mycket ligger i själva kortet från början, och som mest. Volymen hörs
-/// först efter det, så det ska inte vara mer än som behövs.
+/// How much is in the device itself from the start, and at most. The volume is heard only after it,
+/// so it should not be more than needed.
 const START: f64 = 0.15;
 const MOST: f64 = 0.4;
 const GROWTH: f64 = 1.6;
-/// Fanns det så här mycket färdigt var det matningen som inte hann, annars
-/// avkodningen.
+/// If this much was finished it was the feeding that did not keep up, otherwise the decoding.
 const ENOUGH: f64 = 0.05;
-/// Så länge efter att allt borde ha hörts räknas det som ett uppehåll.
+/// This long after everything should have been heard it counts as a gap.
 const SLACK: Duration = Duration::from_millis(2);
-/// Så mycket ska finnas innan det börjar, och så länge väntar det på det.
+/// How much must be there before it starts, and how long it waits for that.
 const LEAST: f64 = 0.05;
 const PATIENCE: Duration = Duration::from_millis(30);
 const NAP: Duration = Duration::from_millis(20);
-/// Tystnaden när ett kort inte längre tar ljudet orört.
+/// The silence when a device no longer takes the sound untouched.
 const USUAL: Format = Format { rate: 48_000, channels: 2 };
 
-/// Kortet blev utan ljud.
+/// The device ran out of sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gap {
-    /// Noll när bara kortet märkte det.
+    /// Zero when only the device noticed it.
     pub length: Duration,
-    /// Sekunder av färdigt ljud som fanns och kunde ha spelats.
+    /// Seconds of finished sound that were there and could have been played.
     pub ready: f64,
-    /// Så mycket finns färdigt från och med nu, i kortet och utanför.
+    /// How much is kept finished from now on, in the device and outside it.
     pub margin: f64,
 }
 
 enum Sound {
     Plain(Format, Vec<f32>),
-    /// Orört, till en förstärkare.
+    /// Untouched, to an amplifier.
     Raw(Line, Vec<u8>),
 }
 
@@ -60,28 +59,28 @@ impl Sound {
 }
 
 struct State {
-    /// Den sista delen: det är ingen fara om det var tyst innan.
+    /// The last part: it does not matter if it was silent before it.
     queue: VecDeque<(Sound, bool)>,
-    /// Sekunder i kön, och på väg därifrån till kortet.
+    /// Seconds in the queue, and on their way from there to the device.
     queued: f64,
     moving: f64,
-    /// Så mycket får kön rymma.
+    /// How much the queue may hold.
     ahead: f64,
-    /// Vad som låg i kortet, och när.
+    /// What was in the device, and when.
     card: f64,
     at: Instant,
     paused: bool,
     flush: bool,
     quit: bool,
-    /// Det är meningen att det är tyst innan nästa bit.
+    /// It is meant to be silent before the next piece.
     excused: bool,
-    /// Ljud efter tystnad kom då, och kortet har inte fått något av det än.
+    /// Sound after silence came then, and the device has not been given any of it yet.
     first: Option<Instant>,
     settings: Option<Settings>,
-    /// Kan kortet ta det här orört? Frågan, och svaret.
+    /// Can the device take this untouched? The question, and the answer.
     asked: Option<Line>,
     answer: Option<(Line, Result<(), String>)>,
-    /// Det som kortet är öppet för just nu, om det går orört.
+    /// What the device is open for right now, if it goes untouched.
     line: Option<Line>,
     error: Option<String>,
     gaps: Vec<Gap>,
@@ -98,7 +97,7 @@ pub struct Feed {
     changed: Condvar,
 }
 
-/// Stoppar matningen, också om något går fel.
+/// Stops the feeding, also if something goes wrong.
 pub struct Stop<'a>(pub &'a Feed);
 
 impl Drop for Stop<'_> {
@@ -120,7 +119,7 @@ impl Feed {
         Self { state: Mutex::new(state), changed: Condvar::new() }
     }
 
-    /// Hålls bara medan några tal läses eller skrivs.
+    /// Held only while a few numbers are read or written.
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -129,7 +128,7 @@ impl Feed {
         self.changed.wait_timeout(state, time).unwrap_or_else(|e| e.into_inner()).0
     }
 
-    /// Finns det plats i förrådet? Väntar en liten stund på det.
+    /// Is there room in the buffer? Waits a little while for it.
     pub fn has_room(&self) -> bool {
         let full = |state: &State| state.queued >= state.ahead && !state.quit;
         let mut state = self.lock();
@@ -139,14 +138,14 @@ impl Feed {
         !full(&state)
     }
 
-    /// Väntar tills det finns plats i förrådet.
+    /// Waits until there is room in the buffer.
     pub fn write(&self, format: Format, samples: &[f32]) {
         if !samples.is_empty() {
             self.add(Sound::Plain(format, samples.to_vec()));
         }
     }
 
-    /// Samma sak med ljud som går orört. Kortet ska ha svarat ja på `ask`.
+    /// The same thing with sound that goes untouched. The device must have answered yes to `ask`.
     pub fn write_raw(&self, line: Line, data: &[u8]) {
         self.add(Sound::Raw(line, data.to_vec()));
     }
@@ -166,7 +165,8 @@ impl Feed {
         self.changed.notify_all();
     }
 
-    /// Kan kortet ta ljudet orört? Svaret kommer när det som redan är lämnat har spelats.
+    /// Can the device take the sound untouched? The answer comes when what has already been handed over
+    /// has been played.
     pub fn ask(&self, line: Line) {
         let mut state = self.lock();
         (state.asked, state.answer) = (Some(line), None);
@@ -174,7 +174,7 @@ impl Feed {
         self.changed.notify_all();
     }
 
-    /// Svaret på `ask`. Väntar en liten stund på det.
+    /// The answer to `ask`. Waits a little while for it.
     pub fn answer(&self, line: Line) -> Option<Result<(), String>> {
         let mut state = self.lock();
         if state.answer.is_none() {
@@ -183,18 +183,18 @@ impl Feed {
         state.answer.take_if(|a| a.0 == line).map(|a| a.1)
     }
 
-    /// Är kortet fortfarande öppet för det?
+    /// Is the device still open for it?
     pub fn takes(&self, line: Line) -> bool {
         self.lock().line == Some(line)
     }
 
-    /// Sekunder av ljud som är mottaget men inte har hörts än.
+    /// Seconds of sound that have been received but not heard yet.
     pub fn delay(&self) -> f64 {
         let state = self.lock();
         state.queued + state.moving + state.in_card()
     }
 
-    /// Kortet har fått det senaste, så `delay` säger vad som hörs.
+    /// The device has been given the latest, so `delay` says what is heard.
     pub fn started(&self) -> bool {
         self.lock().first.is_none()
     }
@@ -217,12 +217,12 @@ impl Feed {
         self.changed.notify_all();
     }
 
-    /// Strömmen har inget mer just nu, så att det blir tyst är inget fel här.
+    /// The stream has nothing more right now, so it is not an error here that it goes silent.
     pub fn excuse(&self) {
         self.lock().excused = true;
     }
 
-    /// Hur kortet vill ha ljudet. Väntar första gången, tills kortet är öppet.
+    /// How the device wants the sound. Waits the first time, until the device is open.
     pub fn settings(&self) -> Settings {
         let mut state = self.lock();
         loop {
@@ -236,7 +236,7 @@ impl Feed {
         }
     }
 
-    /// Vad som har hänt sedan sist.
+    /// What has happened since last time.
     pub fn news(&self) -> (Option<String>, Vec<Gap>) {
         let mut state = self.lock();
         (state.error.take(), std::mem::take(&mut state.gaps))
@@ -247,7 +247,7 @@ impl Feed {
         self.changed.notify_all();
     }
 
-    /// Tråden som matar kortet.
+    /// The thread that feeds the device.
     pub fn run(&self, open: OpenSink, wanted: impl Fn() -> Wanted, scope: &Scope) {
         urgent::raise();
         let _stop = Stop(self);
@@ -256,7 +256,7 @@ impl Feed {
         let mut paused = false;
         let mut margin = START;
         let mut underruns = 0;
-        // När kortet har spelat allt det har.
+        // When the device has played everything it has.
         let mut dry: Option<Instant> = None;
         let mut effects = Effects::new(wanted().volume);
         loop {
@@ -284,7 +284,7 @@ impl Feed {
                 drop(state);
                 let answer = card.pass(line);
                 if answer.is_ok() {
-                    // Det som sedan kommer avkodat hör inte ihop med det som var.
+                    // What then comes decoded does not belong with what was before.
                     effects.clear();
                     scope.clear();
                 }
@@ -298,7 +298,7 @@ impl Feed {
                 continue;
             }
             drop(state);
-            // Kortet kan ta tid på sig, så det frågas utan låset.
+            // The device can take its time, so it is asked without the lock.
             let (settings, delay, at) = (card.settings(), card.delay(), Instant::now());
             let mut state = self.lock();
             if state.flush || state.paused != paused {
@@ -307,11 +307,11 @@ impl Feed {
             if state.settings.replace(settings).is_none() {
                 self.changed.notify_all();
             }
-            // Stannar kortet lite senare än det sades gäller det som är kvar.
+            // If the device stops a little later than it was told, what remains is what counts.
             if !paused || state.first.is_none() {
                 (state.card, state.at) = (delay, at);
             }
-            // Börjar inte förrän det finns lite att ta av, om det kommer mer.
+            // Does not start until there is a little to take from, if more is coming.
             let filling = state.queued < LEAST && state.first.is_some_and(|since| since.elapsed() < PATIENCE);
             if paused || state.queue.is_empty() || delay >= margin || filling {
                 let nap = if state.queue.is_empty() || paused || filling { NAP } else { Duration::from_secs_f64(delay - margin).clamp(NAP / 4, NAP) };
@@ -343,7 +343,7 @@ impl Feed {
                 Sound::Plain(new, pcm) => (new, pcm),
                 Sound::Raw(now, mut data) => {
                     if wanted.volume == 0.0 {
-                        data.fill(0); // Det enda som går att göra med orört ljud.
+                        data.fill(0); // The only thing that can be done with untouched sound.
                     }
                     let length = now.seconds(data.len());
                     let written = if line == Some(now) { card.write_raw(&data) } else { Err(String::new()) };
@@ -351,7 +351,7 @@ impl Feed {
                         dry = Some(self.wrote(card.as_mut(), scope, paused, at, dry, length));
                         continue;
                     }
-                    // Kortet är ett annat. Lika lång tystnad, tills ljudet kommer avkodat.
+                    // The device is a different one. An equally long silence, until the sound comes decoded.
                     self.lock().line = None;
                     (USUAL, vec![0.0; (length * f64::from(USUAL.rate)).round() as usize * USUAL.channels])
                 }
@@ -365,7 +365,7 @@ impl Feed {
             }
             let length = seconds(new, pcm.len());
             if let Err(error) = result.and_then(|()| card.write(&pcm)) {
-                // Hellre bild utan ljud än inget alls.
+                // Better picture without sound than nothing at all.
                 self.lock().error = Some(error);
                 card = Box::new(Silent::new(1.0));
                 let _ = card.configure(new);
@@ -375,20 +375,20 @@ impl Feed {
         }
     }
 
-    /// Kortet har fått så många sekunder till. Ger när det har spelat allt.
+    /// The device has been given this many more seconds. Gives when it has played everything.
     fn wrote(&self, card: &mut dyn Sink, scope: &Scope, paused: bool, begun: Instant, dry: Option<Instant>, length: f64) -> Instant {
         let (delay, at) = (card.delay(), Instant::now());
         scope.left(delay, true, at);
         let end = dry.map_or(begun, |dry| dry.max(begun)) + Duration::from_secs_f64(length);
         let mut state = self.lock();
-        // Har någon tömt under tiden gäller inte det här.
+        // If someone has flushed in the meantime this does not apply.
         if !state.flush {
             (state.moving, state.first) = (0.0, None);
             if state.paused == paused {
                 (state.card, state.at) = (delay, at);
             }
         }
-        // Tog det slut redan under skrivningen är det räknat därifrån.
+        // If it ended already during the write, it is counted from there.
         if delay > 0.0 { at + Duration::from_secs_f64(delay) } else { end.min(at) }
     }
 }
@@ -400,11 +400,11 @@ mod tests {
 
     const FORMAT: Format = Format { rate: 48_000, channels: 2 };
 
-    /// Ett kort som ibland inte får en enda chans att bli matat.
+    /// A device that sometimes does not get a single chance to be fed.
     struct Slow {
         inner: Silent,
         writes: usize,
-        /// Vid den här biten står tråden still, som när processorn är full.
+        /// At this piece the thread stands still, as when the processor is full.
         stuck: usize,
         heard: Arc<Mutex<Vec<f32>>>,
     }
@@ -453,7 +453,7 @@ mod tests {
     fn en_trog_avkodare_hors_inte() {
         with(0, || 1.0, |feed| {
             (0..30).for_each(|_| feed.write(FORMAT, &part()));
-            // En tung ram, eller någon annan som håller spelarens lås.
+            // A heavy frame, or someone else holding the player's lock.
             std::thread::sleep(Duration::from_millis(150));
             (0..30).for_each(|_| feed.write(FORMAT, &part()));
             assert_eq!(feed.news(), (None, vec![]));
@@ -469,13 +469,13 @@ mod tests {
             println!("{gaps:?}");
             assert!(error.is_none() && gaps.len() == 1);
             assert!((150..400).contains(&gaps[0].length.as_millis()) && gaps[0].ready > ENOUGH && gaps[0].margin > START + AHEAD);
-            // Strömmen tog slut: inget fel på matningen.
+            // The stream ended: no fault in the feeding.
             std::thread::sleep(Duration::from_millis(700));
             feed.excuse();
             (0..15).for_each(|_| feed.write(FORMAT, &part()));
             std::thread::sleep(Duration::from_millis(50));
             assert_eq!(feed.news().1, []);
-            // Och en avkodare som var för långsam på riktigt, utan något färdigt.
+            // And a decoder that really was too slow, with nothing finished.
             std::thread::sleep(Duration::from_millis(400));
             feed.write(FORMAT, &part());
             std::thread::sleep(Duration::from_millis(50));
@@ -502,7 +502,7 @@ mod tests {
             assert_eq!(feed.delay(), 0.0);
             feed.pause(false);
             (0..50).for_each(|_| feed.write(FORMAT, &part()));
-            // Fast en del redan är färdigt.
+            // Although a part is already finished.
             level.store(true, std::sync::atomic::Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(100));
             assert_eq!(feed.news(), (None, vec![]));

@@ -1,13 +1,13 @@
-//! Vad en låt heter, hur starkt den ska spelas och omslaget: ID3 (id3.org, 2.2 till
-//! 2.4), Vorbis-kommentarer med bilder (RFC 9639, 8.6 och 8.8) och iTunes i MP4.
+//! What a song is called, how loud it is to be played and the cover: ID3 (id3.org, 2.2 to 2.4),
+//! Vorbis comments with pictures (RFC 9639, 8.6 and 8.8) and iTunes in MP4.
 use crate::demux::mkv::ebml::{Elements, text, uint};
 use std::sync::Arc;
 
-/// Större bilder än så är inget omslag, och längre texter ingen titel.
+/// Pictures larger than this are not covers, and longer texts not titles.
 const MOST_COVER: usize = 16 << 20;
 const MOST_TEXT: usize = 64 << 10;
 
-/// Våra namn på uppgifterna, och vad de heter i Vorbis, ID3 och iTunes.
+/// Our names for the entries, and what they are called in Vorbis, ID3 and iTunes.
 const NAMES: &[(&str, &[&str])] = &[
     ("title", &["TITLE", "TIT2", "TT2", "©nam", "INAM", "NAME"]),
     ("artist", &["ARTIST", "TPE1", "TP1", "©ART", "IART", "AUTH"]),
@@ -22,7 +22,7 @@ const NAMES: &[(&str, &[&str])] = &[
     ("lyrics", &["LYRICS", "UNSYNCEDLYRICS", "©lyr"]),
 ];
 
-/// Sorterna i ID3v1. ID3v2 och iTunes hänvisar till dem med nummer.
+/// The genres in ID3v1. ID3v2 and iTunes refer to them by number.
 const GENRES: [&str; 80] = [
     "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal", "New Age", "Oldies", "Other",
     "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno", "Industrial", "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack",
@@ -34,7 +34,7 @@ const GENRES: [&str; 80] = [
     "Rock & Roll", "Hard Rock",
 ];
 
-/// ReplayGain: decibel, och det starkaste provet där 1 är fullt.
+/// ReplayGain: decibels, and the strongest sample where 1 is full scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Gains {
     pub track: Option<f32>,
@@ -45,17 +45,17 @@ pub struct Gains {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cover {
-    /// Till exempel "image/jpeg".
+    /// For example "image/jpeg".
     pub mime: String,
     pub data: Vec<u8>,
 }
 
-/// Tystnaden som kodaren lade till, och ljudets längd utan den, i prov.
+/// The silence that the encoder added, and the length of the audio without it, in samples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Silence {
     pub start: u64,
     pub end: u64,
-    /// Noll när det inte står.
+    /// Zero when it is not stated.
     pub length: u64,
 }
 
@@ -69,7 +69,7 @@ pub struct Tags {
 }
 
 impl Tags {
-    /// `name` är något av namnen ovan. Den som kom först gäller.
+    /// `name` is one of the names above. The one that came first applies.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.texts.iter().find(|t| t.0 == name).map(|t| &*t.1)
     }
@@ -78,7 +78,7 @@ impl Tags {
         *self == Self::default()
     }
 
-    /// Samma uppgifter med en utbytt, eller borta när den är tom.
+    /// The same entries with one replaced, or gone when it is empty.
     pub fn with(&self, name: &'static str, value: &str) -> Self {
         let mut new = self.clone();
         new.texts.retain(|t| t.0 != name);
@@ -92,7 +92,7 @@ impl Tags {
             return;
         }
         match self.texts.iter_mut().find(|t| t.0 == name) {
-            // Flera artister kommer var för sig i Vorbis.
+            // Several artists come separately in Vorbis.
             Some(old) if matches!(name, "artist" | "genre" | "composer") && old.1.len() < 1000 && !old.1.split("; ").any(|o| o == value) => {
                 old.1.push_str("; ");
                 old.1.push_str(value);
@@ -102,7 +102,7 @@ impl Tags {
         }
     }
 
-    /// En uppgift med namnet som filen har.
+    /// An entry with the name that the file has.
     pub fn add(&mut self, key: &str, value: &str) {
         if let Some((name, _)) = NAMES.iter().find(|n| n.1.iter().any(|k| k.eq_ignore_ascii_case(key))) {
             return self.text(name, value);
@@ -114,7 +114,7 @@ impl Tags {
         };
         let gain = || number().filter(|g| g.abs() <= 60.0);
         let peak = || number().filter(|p| *p > 0.0 && *p < 100.0);
-        // Opus räknar från -23 LUFS i 256-delar, ReplayGain från -18 (RFC 7845, 5.2.1).
+        // Opus counts from -23 LUFS in 256ths, ReplayGain from -18 (RFC 7845, 5.2.1).
         let opus = || value.parse::<i16>().ok().map(|v| f32::from(v) / 256.0 + 5.0);
         let g = &mut self.gains;
         match key.to_ascii_uppercase().as_str() {
@@ -134,13 +134,13 @@ impl Tags {
         }
     }
 
-    /// Framsidan går före andra bilder.
+    /// The front cover goes before other pictures.
     fn cover(&mut self, kind: u32, mime: &str, data: &[u8]) {
         let front = kind == 3;
         if data.is_empty() || data.len() > MOST_COVER || self.cover.is_some() && (self.front || !front) {
             return;
         }
-        // Det som står är ibland fel, men bilden börjar alltid likadant.
+        // What is stated is sometimes wrong, but the picture always starts the same way.
         let mime = match data {
             [0xff, 0xd8, 0xff, ..] => "image/jpeg",
             [0x89, b'P', b'N', b'G', ..] => "image/png",
@@ -153,7 +153,7 @@ impl Tags {
         (self.cover, self.front) = (Some(Arc::new(Cover { mime: mime.into(), data: data.to_vec() })), front);
     }
 
-    /// Kommentarerna i Vorbis, Opus och FLAC, utan det som står före.
+    /// The comments in Vorbis, Opus and FLAC, without what comes before.
     pub fn comments(&mut self, data: &[u8]) {
         fn part<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
             let (size, after) = rest.split_first_chunk::<4>()?;
@@ -174,7 +174,7 @@ impl Tags {
         }
     }
 
-    /// En bild så som FLAC har den.
+    /// A picture the way FLAC has it.
     pub fn picture(&mut self, data: &[u8]) {
         let mut rest = data;
         let mut take = |count: usize| {
@@ -188,12 +188,12 @@ impl Tags {
         if number(take(4)).and_then(|size| take(size as usize)).and_then(|_| take(16)).is_none() {
             return;
         }
-        // Längden kan vara fel i stora bilder; då gäller resten.
+        // The length can be wrong in large pictures; then the rest applies.
         let _ = take(4);
         self.cover(kind, &String::from_utf8_lossy(mime), rest);
     }
 
-    /// Ett helt ID3v2-märke, med huvudet.
+    /// A whole ID3v2 tag, with the header.
     pub fn id3(&mut self, tag: &[u8]) {
         let &[b'I', b'D', b'3', version @ 2..=4, _, flags, _, _, _, _, ref body @ ..] = tag else { return };
         let whole;
@@ -203,7 +203,7 @@ impl Tags {
             body = &whole;
         }
         if flags & 0x40 != 0 && version > 2 {
-            // Ett huvud till. I 2.3 räknas inte längden själv.
+            // One more header. In 2.3 the length itself is not counted.
             let Some((size, _)) = body.split_first_chunk::<4>() else { return };
             let size = if version == 4 { synchsafe(size).unwrap_or(0) } else { u32::from_be_bytes(*size) as usize + 4 };
             body = body.get(size..).unwrap_or(&[]);
@@ -252,7 +252,7 @@ impl Tags {
         }
     }
 
-    /// De sista 128 bytes i en äldre fil.
+    /// The last 128 bytes in an older file.
     pub fn id3v1(&mut self, d: &[u8]) {
         let Some(d) = d.strip_prefix(b"TAG").filter(|d| d.len() >= 125) else { return };
         let text = |part: &[u8]| decode(0, part.split(|b| *b == 0).next().unwrap_or(&[]));
@@ -267,8 +267,8 @@ impl Tags {
         }
     }
 
-    /// APE-märket sist i filen, där mp3gain skriver styrkan. Resultatet är hur
-    /// långt det är. Allt efter det ska vara borta.
+    /// The APE tag at the end of the file, where mp3gain writes the loudness. The result is how long it
+    /// is. Everything after it must have been removed.
     pub fn ape(&mut self, end: &[u8]) -> Option<usize> {
         let foot = end.len().checked_sub(32).map(|at| &end[at..]).filter(|f| f.starts_with(b"APETAGEX"))?;
         let number = |d: &[u8], at: usize| Some(u32::from_le_bytes(*d.get(at..)?.first_chunk()?));
@@ -288,10 +288,10 @@ impl Tags {
         Some(size.max(32) + if flags >> 31 != 0 { 32 } else { 0 })
     }
 
-    /// `ilst` i MP4: en låda för varje uppgift, med värdet i en låda till.
+    /// `ilst` in MP4: a box for each entry, with the value in one more box.
     pub fn itunes(&mut self, ilst: &[u8]) {
         for (kind, item) in super::boxes(ilst) {
-            let mut own = [None, None]; // Den som har skrivit det, och namnet.
+            let mut own = [None, None]; // Who has written it, and the name.
             for (part, data) in super::boxes(item) {
                 match &part {
                     b"mean" | b"name" => own[usize::from(&part == b"name")] = data.get(4..),
@@ -306,17 +306,17 @@ impl Tags {
         }
     }
 
-    /// `moov` i MP4, där uppgifterna ligger i `udta/meta/ilst`.
+    /// `moov` in MP4, where the entries are in `udta/meta/ilst`.
     pub fn movie(&mut self, moov: &[u8]) {
         let find = |data, kind: &[u8; 4]| super::boxes(data).find(|b| b.0 == *kind).map(|b| b.1);
-        // I QuickTime saknar `meta` sin version.
+        // In QuickTime, `meta` lacks its version.
         let list = find(moov, b"udta").and_then(|u| find(u, b"meta")).and_then(|m| find(m.get(4..)?, b"ilst").or_else(|| find(m, b"ilst")));
         if let Some(list) = list {
             self.itunes(list);
         }
     }
 
-    /// `Tags` i Matroska. Det som bara gäller ett spår är inget om låten.
+    /// `Tags` in Matroska. What only applies to one track is not about the song.
     pub fn matroska(&mut self, data: &[u8]) {
         for (_, tag) in Elements(data).filter(|e| e.0 == 0x7373) {
             if Elements(tag).any(|(id, d)| id == 0x63c0 && Elements(d).any(|e| e.0 == 0x63c5 && uint(e.1) != Some(0))) {
@@ -346,21 +346,21 @@ impl Tags {
                 self.text("genre", known.unwrap_or(&""));
             }
             (b"----", _) => self.add(&String::from_utf8_lossy(own.unwrap_or(&[])), &String::from_utf8_lossy(value)),
-            // Texten är UTF-8, och namnen börjar ofta med © som en byte.
+            // The text is UTF-8, and the names often start with © as one byte.
             _ if sort <= 1 => self.add(&decode(0, kind), &String::from_utf8_lossy(value)),
             _ => {}
         }
     }
 }
 
-/// " 00000000 00000840 000001CA 00000000003F31F6 ...": början, slutet och längden.
+/// " 00000000 00000840 000001CA 00000000003F31F6 ...": the start, the end and the length.
 fn smpb(text: &str) -> Option<Silence> {
     let mut words = text.split_whitespace().skip(1).map(|w| u64::from_str_radix(w, 16).ok());
     let (start, end, length) = (words.next()??, words.next()??, words.next()??);
     (start < 1 << 20 && end < 1 << 20 && length < 1 << 48).then_some(Silence { start, end, length })
 }
 
-/// "(17)" och "17" är nummer, "(17)Hårdrock" har också namnet.
+/// "(17)" and "17" are numbers, "(17)Hard rock" also has the name.
 fn genre(text: &str) -> String {
     let text = text.trim();
     let (number, name) = text.strip_prefix('(').and_then(|t| t.split_once(')')).unwrap_or((text, ""));
@@ -375,7 +375,7 @@ fn synchsafe(size: &[u8; 4]) -> Option<usize> {
     size.iter().try_fold(0, |v, &b| (b < 128).then_some(v << 7 | usize::from(b)))
 }
 
-/// Tar bort nollorna som skiljer märket från ljud.
+/// Removes the zeros that distinguish the tag from audio.
 fn unsync(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     for (n, &byte) in data.iter().enumerate() {
@@ -386,7 +386,7 @@ fn unsync(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Namn, innehåll om det går att läsa, och resten av märket.
+/// Name, content if it can be read, and the rest of the tag.
 type Id3Frame<'a> = (&'a str, Option<Vec<u8>>, &'a [u8]);
 
 fn id3_frame(version: u8, d: &[u8]) -> Option<Id3Frame<'_>> {
@@ -401,7 +401,7 @@ fn id3_frame(version: u8, d: &[u8]) -> Option<Id3Frame<'_>> {
     let size: &[u8; 4] = head[4..8].try_into().ok()?;
     let plain = u32::from_be_bytes(*size) as usize;
     let ends = |size: usize| rest.get(size..).is_some_and(|r| r.is_empty() || r[0] == 0 || named(r, 4));
-    // Gamla iTunes skrev längden som i 2.3 också i 2.4.
+    // Old iTunes wrote the length as in 2.3 also in 2.4.
     let size = match synchsafe(size).filter(|_| version == 4) {
         Some(safe) if ends(safe) || !ends(plain) => safe,
         _ => plain,
@@ -413,7 +413,7 @@ fn id3_frame(version: u8, d: &[u8]) -> Option<Id3Frame<'_>> {
     Some((std::str::from_utf8(&head[..4]).ok()?, data, after))
 }
 
-/// Vid den första nollan, som är två bytes i UTF-16.
+/// At the first zero, which is two bytes in UTF-16.
 fn split(code: u8, data: &[u8]) -> (&[u8], &[u8]) {
     let width = if matches!(code, 1 | 2) { 2 } else { 1 };
     match data.chunks_exact(width).position(|c| c.iter().all(|b| *b == 0)) {
@@ -451,7 +451,8 @@ mod tests {
         };
         let mut tags = Tags::default();
         let long = "å".repeat(200);
-        // Iso-8859-1, UTF-16 med märke, en lång text med fel sorts längd, och siffror för sorten.
+        // ISO-8859-1, UTF-16 with a byte order mark, a long text with the wrong kind of length, and digits
+        // for the genre.
         let frames = [
             frame(b"TIT2", b"\x00H\xe4st"), frame(b"TPE1", &[1, 0xff, 0xfe, b'A', 0, 0, 0, b'B', 0]), frame(b"TALB", &[&[3][..], long.as_bytes()].concat()),
             frame(b"TCON", b"\x00(17)"), frame(b"TXXX", b"\x00replaygain_track_gain\0-7,25 dB\0"), frame(b"APIC", b"\x00image/png\0\x04x\0\x89PNG1"),

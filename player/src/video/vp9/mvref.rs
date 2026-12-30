@@ -1,18 +1,18 @@
-//! Förslag till rörelse ur grannarna och förra bilden (6.5).
+//! Motion candidates from the neighbors and the previous picture (6.5).
 use super::tables::MV_REF_BLOCKS;
 use super::tile::{HIGH_8, Mi, WIDE_8};
 
-/// Rad och kolumn, i åttondelar av en punkt.
+/// Row and column, in eighths of a pixel.
 pub type Mv = [i16; 2];
 
-/// Är vektorn så liten att den får ha åttondelar? (use_mv_hp)
+/// Is the vector so small that it may have eighths? (use_mv_hp)
 pub fn small(mv: Mv) -> bool {
     mv.iter().all(|v| v.unsigned_abs() >> 3 < 8)
 }
 
-/// Läget för ett block vars grannar söks igenom.
+/// The position of a block whose neighbors are searched.
 pub struct Search<'a> {
-    /// Rutorna i kolumnen av tiles, och hela förra bilden.
+    /// The units in the tile column, and the whole previous picture.
     pub grid: &'a [Mi],
     pub motion: Option<&'a [Mi]>,
     pub bias: &'a [bool; 4],
@@ -23,14 +23,14 @@ pub struct Search<'a> {
     pub mi_cols: usize,
     pub mi_rows: usize,
     pub size: usize,
-    /// Delarna närmast ovanför och till vänster.
+    /// The parts nearest above and to the left.
     pub above: [[Mv; 2]; 2],
     pub left: [[Mv; 2]; 2],
-    /// Alla grannar i `MV_REF_BLOCKS` är inne i bilden och kolumnen.
+    /// All neighbors in `MV_REF_BLOCKS` are inside the picture and the column.
     pub open: bool,
 }
 
-/// Högst två olika förslag.
+/// At most two different candidates.
 #[derive(Default)]
 struct List {
     mv: [Mv; 2],
@@ -38,7 +38,7 @@ struct List {
 }
 
 impl List {
-    /// Säger om listan är full.
+    /// Tells whether the list is full.
     fn add(&mut self, mv: Mv) -> bool {
         if self.count == 0 {
             self.mv[0] = mv;
@@ -65,10 +65,10 @@ impl Search<'_> {
         inside.then(|| &self.grid[row as usize * (self.end - self.start) + col as usize - self.start])
     }
 
-    /// Sammanhanget för inter_mode, ur de två närmaste.
+    /// The context for inter_mode, from the two nearest.
     pub fn context(&self) -> usize {
-        // mode_2_counter och counter_to_context: slagna ihop till en
-        // tabell över vad de två är: förutsagd, noll, ny eller intra.
+        // mode_2_counter and counter_to_context: combined into one
+        // table of what the two are: predicted, zero, new or intra.
         let weight = |i| match self.candidate(i).map(|mi| mi.mode) {
             None | Some(10 | 11) => 0,
             Some(13) => 1,
@@ -86,7 +86,7 @@ impl Search<'_> {
         }
     }
 
-    /// find_mv_refs. `part` är delen i ett block under 8x8.
+    /// find_mv_refs. `part` is the part in a block below 8x8.
     pub fn find(&self, reference: u8, part: Option<usize>) -> [Mv; 2] {
         let mut list = List::default();
         self.collect(reference, part, &mut list);
@@ -130,7 +130,7 @@ impl Search<'_> {
         }
     }
 
-    /// clamp_mv_row och clamp_mv_col
+    /// clamp_mv_row and clamp_mv_col
     fn clamp(&self, mv: Mv, border: i32) -> Mv {
         let side = |v: i16, at: usize, size: u8, total: usize| {
             let low = -(at as i32 * 64) - border;
@@ -144,14 +144,14 @@ impl Search<'_> {
     pub fn best(&self, mv: Mv, high_precision: bool) -> Mv {
         let mut mv = mv;
         if !(high_precision && small(mv)) {
-            // Udda värden flyttas ett steg mot noll.
+            // Odd values are moved one step toward zero.
             mv = mv.map(|v| if v & 1 != 0 { v - v.signum() } else { v });
         }
         self.clamp(mv, (160 - 4) << 3)
     }
 }
 
-/// append_sub8x8_mvs. `done` är delarna som redan har fått sin vektor.
+/// append_sub8x8_mvs. `done` is the parts that have already got their vector.
 pub fn sub_block(search: &Search, reference: u8, part: usize, done: &[Mv; 4]) -> [Mv; 2] {
     let found = search.find(reference, Some(part));
     if part == 0 {

@@ -173,11 +173,11 @@ def _drop(path: str) -> None:
 
 #: What the player calls the sound and picture an MP4 cannot take is no
 #: MP4 of the recording; its subtitles may be left out.
-_TEXTS = ("undertext", "teletext", "text-tv", "dvb", "srt", "pgs", "vobsub", "ass", "webvtt", "tx3g")
+_TEXTS = ("subtitle", "teletext", "text-tv", "dvb", "srt", "pgs", "vobsub", "ass", "webvtt", "tx3g")
 
 
 #: How the player says that nothing at all came in a track it left out.
-_EMPTY = "hade inget som gick att spara i MP4"
+_EMPTY = "had nothing that could be saved in MP4"
 
 
 def _only_texts(omitted: str) -> bool:

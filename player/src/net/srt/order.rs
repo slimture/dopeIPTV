@@ -1,41 +1,41 @@
-//! Innehållet i ordning och i sändarens takt (draft-sharabayko-srt-01, 4.5 och 4.6).
-//! Varje paket lämnas ut en bestämd tid efter att det sändes. Det som fattas har så
-//! länge på sig att komma en gång till, och hoppas sedan över.
+//! The content in order and at the sender's pace (draft-sharabayko-srt-01, 4.5 and 4.6). Each packet
+//! is handed out a fixed time after it was sent. What is missing has that long to come once more, and
+//! is then skipped.
 use super::packet::NUMBERS;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Så många paket får vänta. Räcker till 20 Mbit/s i över tio sekunder.
+/// How many packets may wait. Enough for 20 Mbit/s for more than ten seconds.
 pub const MOST: usize = 32_768;
-/// Klockorna jämförs så ofta, och rättas högst så mycket varje gång.
+/// How often the clocks are compared, and how much they are corrected at most each time.
 const COMPARE: Duration = Duration::from_secs(5);
 const STEP: i64 = 5_000;
-/// Längre än så håller vi aldrig ett paket, vad det än står i det.
+/// We never hold a packet longer than this, whatever it says.
 const HELD: Duration = Duration::from_millis(500);
 
 enum Slot {
-    /// När vi senast bad om det.
+    /// When we last asked for it.
     Missing(Instant),
     Here(Instant, Vec<u8>),
-    /// Sändaren har det inte längre.
+    /// The sender no longer has it.
     Gone,
 }
 
 pub struct Order {
-    /// Numret på det första i kön.
+    /// The number of the first one in the queue.
     next: u32,
     slots: VecDeque<Slot>,
-    /// När sändarens klocka var noll, hos oss.
+    /// When the sender's clock was zero, on our side.
     zero: Instant,
     latency: Duration,
-    /// Den senaste tiden i ett paket, i mikrosekunder utan att slå runt.
+    /// The latest time in a packet, in microseconds without wrapping around.
     time: i64,
-    /// Så mycket går klockorna isär, i mikrosekunder.
+    /// How much the clocks differ, in microseconds.
     drift: i64,
-    /// Minsta tiden på vägen: i första jämförelsen, och i den som pågår.
+    /// The shortest time on the way: in the first comparison, and in the one in progress.
     usual: Option<i64>,
     least: Option<(Instant, i64)>,
-    /// Så många paket har aldrig kommit.
+    /// How many packets have never arrived.
     pub lost: u64,
 }
 
@@ -44,22 +44,22 @@ fn ahead(number: u32, of: u32) -> u32 {
 }
 
 impl Order {
-    /// `time` stod i ett paket som kom `now`.
+    /// `time` was in a packet that arrived at `now`.
     pub fn new(next: u32, time: u32, latency: Duration, now: Instant) -> Self {
         let zero = now.checked_sub(Duration::from_micros(time.into())).unwrap_or(now);
         Self { next, slots: VecDeque::new(), zero, latency, time: time.into(), drift: 0, usual: None, least: None, lost: 0 }
     }
 
-    /// Är det ett av dem vi väntar på? Annars är det för sent, eller nonsens.
+    /// Is it one of those we are waiting for? Otherwise it is too late, or nonsense.
     pub fn expects(&self, number: u32) -> bool {
         (ahead(number, self.next) as usize) < MOST
     }
 
-    /// Lägger in ett paket. Ger det som ligger före och aldrig har synts till.
+    /// Inserts a packet. Gives what is before it and has never been seen.
     pub fn push(&mut self, number: u32, time: u32, data: Vec<u8>, now: Instant) -> Option<(u32, u32)> {
         let at = ahead(number, self.next) as usize;
         if at >= MOST {
-            return None; // För sent, eller nonsens.
+            return None; // Too late, or nonsense.
         }
         let long = self.time + i64::from(time.wrapping_sub(self.time as u32) as i32);
         self.time = self.time.max(long);
@@ -76,7 +76,7 @@ impl Order {
         (before < at).then(|| (self.number(before), self.number(at - 1)))
     }
 
-    /// När ett paket från `time` ska lämnas ut. Ser också hur klockorna går.
+    /// When a packet from `time` should be handed out. Also watches how the clocks run.
     fn due(&mut self, time: i64, now: Instant) -> Instant {
         let way = now.saturating_duration_since(self.zero).as_micros() as i64 - time;
         let (since, least) = self.least.map_or((now, way), |(since, least)| (since, least.min(way)));
@@ -94,7 +94,7 @@ impl Order {
         self.next.wrapping_add(at as u32) & NUMBERS
     }
 
-    /// Fram hit har allt kommit, eller hoppats över.
+    /// Up to here everything has arrived, or been skipped.
     pub fn reached(&self) -> u32 {
         self.number(self.slots.iter().position(|s| matches!(s, Slot::Missing(_))).unwrap_or(self.slots.len()))
     }
@@ -103,7 +103,7 @@ impl Order {
         MOST - self.slots.len()
     }
 
-    /// Sändaren har kastat de här.
+    /// The sender has discarded these.
     pub fn give_up(&mut self, from: u32, to: u32) {
         let (mut from, to) = (ahead(from, self.next) as usize, ahead(to, self.next) as usize);
         if from > NUMBERS as usize / 2 {
@@ -116,7 +116,7 @@ impl Order {
         }
     }
 
-    /// Det som ska begäras en gång till, för att det var så länge sedan.
+    /// What should be requested once more, because it was so long ago.
     pub fn missing(&mut self, again: Duration, most: usize, now: Instant) -> Vec<(u32, u32)> {
         let mut out: Vec<(usize, usize)> = Vec::new();
         for (at, slot) in self.slots.iter_mut().enumerate() {
@@ -135,12 +135,12 @@ impl Order {
         out.into_iter().map(|(a, b)| (self.number(a), self.number(b))).collect()
     }
 
-    /// När nästa paket ska lämnas ut.
+    /// When the next packet should be handed out.
     pub fn next_due(&self) -> Option<Instant> {
         self.slots.iter().find_map(|s| if let Slot::Here(due, _) = s { Some(*due) } else { None })
     }
 
-    /// Nästa paket, när det är dags. Det som fattas före det är då för sent.
+    /// The next packet, when it is time. What is missing before it is then too late.
     pub fn pop(&mut self, now: Instant) -> Option<Vec<u8>> {
         let at = self.slots.iter().position(|s| matches!(s, Slot::Here(..)))?;
         if !matches!(&self.slots[at], Slot::Here(due, _) if *due <= now) {
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(push(&mut order, 0, 20, 70), None);
         assert_eq!(order.missing(Duration::from_millis(50), 9, at(95)), [(NUMBERS, NUMBERS), (1, 1)]);
         assert_eq!(order.missing(Duration::from_millis(50), 9, at(96)), []);
-        // Ett som aldrig kom hoppas över när nästa ska ut.
+        // One that never came is skipped when the next one is due.
         assert_eq!((order.pop(at(119)), order.pop(at(120)), order.lost), (None, Some(vec![0]), 1));
         order.give_up(NUMBERS, 1);
         assert_eq!((order.reached(), order.pop(at(139)), order.pop(at(140)), order.lost), (3, None, Some(vec![2]), 2));
@@ -183,13 +183,13 @@ mod tests {
         order.give_up(3, 9);
     }
 
-    /// Tiden slår runt efter 71 minuter, och en klocka som går fel följs.
+    /// The time wraps around after 71 minutes, and a clock that runs wrong is followed.
     #[test]
     fn klockorna() {
         let start = Instant::now();
         let first = u32::MAX - 1_000_000;
         let mut order = Order::new(0, first, Duration::from_millis(100), start);
-        // Sändarens klocka går en tiotusendel för sakta, i en timme.
+        // The sender's clock runs one ten-thousandth too slow, for an hour.
         let (mut worst, mut previous) = (0i64, start);
         for n in 0..360_000u32 {
             let now = start + Duration::from_micros(u64::from(n) * 10_001);

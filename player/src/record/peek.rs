@@ -1,4 +1,4 @@
-//! Läser vad ett spår är ur dess egna paket, på samma sätt som när det sparas.
+//! Reads what a track is from its own packets, in the same way as when it is saved.
 use super::Unit;
 use super::container::Format;
 use super::media::Media;
@@ -11,14 +11,14 @@ pub struct Peek {
     pub video: Option<VideoInfo>,
     pub colour: Option<ColourInfo>,
     pub audio: Option<AudioInfo>,
-    /// Så som webbläsare skriver det (RFC 6381).
+    /// The way browsers write it (RFC 6381).
     pub format: Option<String>,
-    /// 1, 2 eller 3 i ljud från MPEG, annars 0.
+    /// 1, 2 or 3 in MPEG sound, otherwise 0.
     pub layer: u8,
 }
 
 impl Peek {
-    /// Inget för spår som bara går att förstå genom att avkoda dem.
+    /// Nothing for tracks that can only be understood by decoding them.
     pub fn new(track: &Track) -> Option<Self> {
         let shape = Shape::new(track, Format::Mp4).ok()?;
         Some(Self { media: Media::new(track), shape, video: None, colour: None, audio: None, format: None, layer: 0 })

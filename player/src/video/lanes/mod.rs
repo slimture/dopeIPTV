@@ -1,10 +1,10 @@
-//! Processorns breda register, så att en kärna skrivs en gång och sedan
-//! byggs för varje sort: SSE4.1 och AVX2 på x86-64 och NEON på aarch64.
+//! The processor's wide registers, so that a kernel is written once and then built for each
+//! kind: SSE4.1 and AVX2 on x86-64 and NEON on aarch64.
 //!
-//! En kärna är en `Work`: ett fält med det den behöver, `plain` med den
-//! enkla koden och `run` med den snabba. `Path` säger vilken väg som går att
-//! gå. Den räknas ut en gång, och går bara att få för vägar som processorn
-//! klarar. Alla vägar ska ge exakt samma svar; den enkla är facit.
+//! A kernel is a `Work`: a struct with what it needs, `plain` with the plain code and `run`
+//! with the fast code. `Path` says which path can be taken. It is worked out once, and can only
+//! be obtained for paths the processor supports. All paths must give exactly the same result;
+//! the plain one is the reference.
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -25,43 +25,43 @@ enum Kind {
     Neon = 4,
 }
 
-/// En väg som processorn klarar. Det går inte att skapa någon annan.
+/// A path the processor supports. It is not possible to create any other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Path(Kind);
 
-/// Vägen som gäller. 0 betyder att ingen har frågat än.
+/// The path in use. 0 means that nobody has asked yet.
 static CHOSEN: AtomicU8 = AtomicU8::new(0);
 
-/// En kärna med det den ska räkna på.
+/// A kernel with what it computes on.
 pub trait Work {
     type Out;
-    /// Den enkla koden.
+    /// The plain code.
     fn plain(self) -> Self::Out;
-    /// Den snabba. `V` är de bredaste registren och `H` åtta tal.
+    /// The fast one. `V` is the widest registers and `H` eight values.
     ///
     /// # Safety
-    /// Processorn ska klara `V` och `H`.
+    /// The processor must support `V` and `H`.
     unsafe fn run<V: Lanes, H: Lanes>(self) -> Self::Out;
 }
 
-/// Hur kärnorna går inne i en större uppgift. Uppgiften är själv en `Work`
-/// och väljer vägen en gång, så att kärnorna byggs ihop med den.
+/// How the kernels run inside a larger task. The task is itself a `Work` and chooses the path
+/// once, so that the kernels are inlined into it.
 pub trait Way {
     /// # Safety
-    /// Processorn ska klara vägen.
+    /// The processor must support the path.
     unsafe fn go<W: Work>(work: W) -> W::Out;
-    /// Samma, men som ett eget anrop: en stor kärna som används på flera
-    /// ställen tränger annars ut registren hos den som anropar.
+    /// The same, but as a call of its own: a large kernel used in several places otherwise pushes
+    /// out the caller's registers.
     ///
     /// # Safety
-    /// Processorn ska klara vägen.
+    /// The processor must support the path.
     unsafe fn call<W: Work>(work: W) -> W::Out;
 }
 
-/// Med den enkla koden.
+/// With the plain code.
 pub struct Simple;
 
-/// Med registren från `Work::run`.
+/// With the registers from `Work::run`.
 pub struct Wide<V, H>(PhantomData<(V, H)>);
 
 impl Way for Simple {
@@ -79,13 +79,13 @@ impl Way for Simple {
 impl<V: Lanes, H: Lanes> Way for Wide<V, H> {
     #[inline(always)]
     unsafe fn go<W: Work>(work: W) -> W::Out {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { work.run::<V, H>() }
     }
 
     #[inline(always)]
     unsafe fn call<W: Work>(work: W) -> W::Out {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { V::enter(work) }
     }
 }
@@ -93,7 +93,7 @@ impl<V: Lanes, H: Lanes> Way for Wide<V, H> {
 impl Path {
     pub const PLAIN: Path = Path(Kind::Plain);
 
-    /// Alla vägar som processorn klarar, den enkla först och den bästa sist.
+    /// All paths the processor supports, the plain one first and the best last.
     pub fn all() -> Vec<Path> {
         #[allow(unused_mut)]
         let mut all = vec![Self::PLAIN];
@@ -101,7 +101,7 @@ impl Path {
         {
             if std::is_x86_feature_detected!("ssse3") && std::is_x86_feature_detected!("sse4.1") {
                 all.push(Path(Kind::Sse41));
-                // Skiftningarna i BMI kom med AVX2, och vägen räknar med dem.
+                // The BMI shifts came with AVX2, and the path relies on them.
                 let shifts = std::is_x86_feature_detected!("bmi1") && std::is_x86_feature_detected!("bmi2") && std::is_x86_feature_detected!("lzcnt");
                 if std::is_x86_feature_detected!("avx2") && shifts {
                     all.push(Path(Kind::Avx2));
@@ -113,7 +113,7 @@ impl Path {
         all
     }
 
-    /// Vägen som gäller i programmet.
+    /// The path in use in the program.
     #[inline]
     pub fn chosen() -> Path {
         match CHOSEN.load(Ordering::Relaxed) {
@@ -135,21 +135,21 @@ impl Path {
         best
     }
 
-    /// Är vägen AVX2? Då finns också BMI1, BMI2 och LZCNT.
+    /// Is the path AVX2? Then BMI1, BMI2 and LZCNT exist too.
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     pub fn avx2(self) -> bool {
         self.0 == Kind::Avx2
     }
 
-    /// Är vägen NEON? Då får kärnor som bara finns där användas.
+    /// Is the path NEON? Then kernels that only exist there may be used.
     #[cfg(target_arch = "aarch64")]
     #[inline(always)]
     pub fn neon(self) -> bool {
         self.0 == Kind::Neon
     }
 
-    /// Låter hela programmet gå den här vägen, för prov och mätning.
+    /// Makes the whole program take this path, for tests and measurements.
     pub fn choose(self) {
         CHOSEN.store(self.0 as u8, Ordering::Relaxed);
     }
@@ -158,29 +158,29 @@ impl Path {
     pub fn run<W: Work>(self, work: W) -> W::Out {
         match self.0 {
             Kind::Plain => work.plain(),
-            // SAFETY: vägen finns bara när processorn klarar den, se `all`.
+            // SAFETY: the path only exists when the processor supports it, see `all`.
             #[cfg(target_arch = "x86_64")]
             Kind::Sse41 => unsafe { x86::run_sse41(work) },
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             #[cfg(target_arch = "x86_64")]
             Kind::Avx2 => unsafe { x86::run_avx2(work) },
-            // SAFETY: alla processorer med aarch64 har NEON.
+            // SAFETY: all aarch64 processors have NEON.
             #[cfg(target_arch = "aarch64")]
             Kind::Neon => unsafe { work.run::<neon::Neon, neon::Neon>() },
         }
     }
 }
 
-/// Ber processorn hämta minnet dit. Adressen behöver inte gälla.
+/// Asks the processor to fetch the memory there. The address does not have to be valid.
 #[inline(always)]
 pub fn fetch<P>(from: *const P) {
-    // SAFETY: instruktionen är bara ett råd och läser inget, och den finns i
-    // varje processor av slaget.
+    // SAFETY: the instruction is only a hint and reads nothing, and it exists in every processor
+    // of the kind.
     #[cfg(target_arch = "x86_64")]
     unsafe {
         std::arch::x86_64::_mm_prefetch::<{ std::arch::x86_64::_MM_HINT_T0 }>(from.cast())
     }
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     #[cfg(target_arch = "aarch64")]
     unsafe {
         std::arch::asm!("prfm pldl1keep, [{}]", in(reg) from, options(nostack, preserves_flags, readonly))
@@ -189,17 +189,16 @@ pub fn fetch<P>(from: *const P) {
     let _ = from;
 }
 
-/// Samma, för minne som strax ska skrivas. På aarch64 sägs det till processorn.
-/// På x86-64 blir det en vanlig hämtning, för en egen instruktion till det finns
-/// inte på alla processorer.
+/// The same, for memory that is about to be written. On aarch64 the processor is told so. On
+/// x86-64 it becomes an ordinary fetch, because not all processors have an instruction for it.
 #[inline(always)]
 pub fn fetch_to_write<P>(to: *const P) {
-    // SAFETY: som i `fetch`. På processorer utan instruktionen gör den inget.
+    // SAFETY: as in `fetch`. On processors without the instruction it does nothing.
     #[cfg(target_arch = "x86_64")]
     unsafe {
         std::arch::x86_64::_mm_prefetch::<{ std::arch::x86_64::_MM_HINT_ET0 }>(to.cast())
     }
-    // SAFETY: som i `fetch`.
+    // SAFETY: as in `fetch`.
     #[cfg(target_arch = "aarch64")]
     unsafe {
         std::arch::asm!("prfm pstl1keep, [{}]", in(reg) to, options(nostack, preserves_flags, readonly))
@@ -208,46 +207,45 @@ pub fn fetch_to_write<P>(to: *const P) {
     let _ = to;
 }
 
-/// Sexton byte, eller åtta. Får bara användas där processorn är känd.
+/// Sixteen bytes, or eight. May only be used where the processor is known.
 pub trait Bytes: Copy {
     fn all(value: u8) -> Self;
     /// # Safety
-    /// 16 byte ska gå att läsa, eller 8 om `HALF`; resten blir nollor.
+    /// 16 bytes must be readable, or 8 if `HALF`; the rest become zeros.
     unsafe fn read<const HALF: bool>(from: *const u8) -> Self;
     /// # Safety
-    /// 16 byte ska gå att skriva, eller 8 om `HALF`.
+    /// 16 bytes must be writable, or 8 if `HALF`.
     unsafe fn write<const HALF: bool>(self, to: *mut u8);
     /// ( self + o + 1 ) >> 1
     fn mean(self, o: Self) -> Self;
     fn minus(self, o: Self) -> Self;
     fn and(self, o: Self) -> Self;
     fn or(self, o: Self) -> Self;
-    /// Bitarna som skiljer.
+    /// The bits that differ.
     fn differ(self, o: Self) -> Self;
 }
 
-/// Åtta flyttal. Ingen räkning slås ihop till en, så att alla vägar rundar
-/// av lika. Får bara användas där processorn är känd, som `Lanes`.
+/// Eight floats. No operations are fused into one, so that all paths round the same way. May
+/// only be used where the processor is known, like `Lanes`.
 pub trait Reals: Copy {
     fn all(value: f32) -> Self;
     fn read(from: &[f32; 8]) -> Self;
     fn plus(self, o: Self) -> Self;
     fn minus(self, o: Self) -> Self;
     fn times(self, o: Self) -> Self;
-    /// Avrundar till hela punkter, uppåt från mitten, lägger till det som
-    /// finns i `to` om `add` säger det, och kapar till 0..=255. Talen ska
-    /// ligga inom en miljon.
+    /// Rounds to whole pixels, upwards from the middle, adds what is in `to` if `add` says so, and
+    /// clips to 0..=255. The values must be within one million.
     ///
     /// # Safety
-    /// Åtta byte ska gå att läsa och skriva.
+    /// Eight bytes must be readable and writable.
     unsafe fn lay(self, to: *mut u8, add: bool);
-    /// Som `lay`, för två rader.
+    /// Like `lay`, for two rows.
     ///
     /// # Safety
-    /// Åtta byte ska gå att läsa och skriva på båda ställena.
+    /// Eight bytes must be readable and writable in both places.
     #[inline(always)]
     unsafe fn lay_two(rows: [Self; 2], to: [*mut u8; 2], add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             rows[0].lay(to[0], add);
             rows[1].lay(to[1], add);
@@ -283,7 +281,7 @@ impl Reals for [f32; 8] {
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         let to = unsafe { &mut *to.cast::<[u8; 8]>() };
         for (to, value) in to.iter_mut().zip(self) {
             let base = if add { i32::from(*to) } else { 0 };
@@ -292,88 +290,86 @@ impl Reals for [f32; 8] {
     }
 }
 
-/// `N` tal om sexton bitar. Jämförelser ger alla bitar satta eller inga.
-/// Räkningen slår runt när inget annat sägs. Metoderna får bara anropas
-/// inifrån `Work::run`, där processorn är känd; därför är de inte märkta
-/// `unsafe` för annat än pekarna.
+/// `N` sixteen-bit values. Comparisons give all bits set or none. The arithmetic wraps around
+/// unless stated otherwise. The methods may only be called from within `Work::run`, where the
+/// processor is known; that is why they are not marked `unsafe` for anything but the pointers.
 pub trait Lanes: Copy {
     const N: usize;
-    /// `N` tal om 32 bitar, i den ordning som passar `couple` och `close`.
+    /// `N` 32-bit values, in the order that suits `couple` and `close`.
     type Long: Copy;
-    /// Två rader ihopflätade.
+    /// Two rows interleaved.
     type Couple: Copy;
-    /// Två faktorer, en för varje rad i ett par.
+    /// Two factors, one for each row in a pair.
     type Factors: Copy;
-    /// Åtta flyttal, oavsett `N`.
+    /// Eight floats, regardless of `N`.
     type Reals: Reals;
-    /// Sexton byte, oavsett `N`.
+    /// Sixteen bytes, regardless of `N`.
     type Bytes: Bytes;
-    /// `couple` flätar ihop raderna och tar tid, så att det lönar sig att spara paren.
+    /// `couple` interleaves the rows and takes time, so that it pays to save the pairs.
     const WEAVES: bool;
 
-    /// Kör `work` med de här registren som de bredaste, som ett eget anrop.
+    /// Runs `work` with these registers as the widest, as a call of its own.
     ///
     /// # Safety
-    /// Processorn ska klara dem.
+    /// The processor must support them.
     unsafe fn enter<W: Work>(work: W) -> W::Out;
 
     /// # Safety
-    /// `N` tal ska gå att läsa.
+    /// `N` values must be readable.
     unsafe fn read(from: *const i16) -> Self;
     /// # Safety
-    /// `N` tal ska gå att skriva.
+    /// `N` values must be writable.
     unsafe fn write(self, to: *mut i16);
-    /// Bildpunkter om en eller två byte.
+    /// Pixels of one or two bytes.
     ///
     /// # Safety
-    /// `N` punkter ska gå att läsa.
+    /// `N` pixels must be readable.
     unsafe fn read_dots<P: Copy>(from: *const P) -> Self;
-    /// En byte kapas till 0..=255, två byte skrivs som de är.
+    /// A byte is clipped to 0..=255, two bytes are written as they are.
     ///
     /// # Safety
-    /// `N` punkter ska gå att skriva.
+    /// `N` pixels must be writable.
     unsafe fn write_dots<P: Copy>(self, to: *mut P);
-    /// Bara de fyra första.
+    /// Only the first four.
     ///
     /// # Safety
-    /// Fyra punkter ska gå att skriva.
+    /// Four pixels must be writable.
     unsafe fn write_four<P: Copy>(self, to: *mut P);
-    /// Fyra punkter, och nollor i resten.
+    /// Four pixels, and zeros in the rest.
     ///
     /// # Safety
-    /// Fyra punkter ska gå att läsa.
+    /// Four pixels must be readable.
     unsafe fn read_four<P: Copy>(from: *const P) -> Self;
-    /// Åtta punkter från varje ställe. Register med åtta tal tar bara det
-    /// första.
+    /// Eight pixels from each place. Registers with eight values take only the first.
     ///
     /// # Safety
-    /// Åtta punkter ska gå att läsa på de ställen som används.
+    /// Eight pixels must be readable in the places that are used.
     unsafe fn read_two<P: Copy>(from: [*const P; 2]) -> Self;
-    /// Och tillbaka, kapade som i `write_dots`.
+    /// And back, clipped as in `write_dots`.
     ///
     /// # Safety
-    /// Åtta punkter ska gå att skriva på de ställen som används.
+    /// Eight pixels must be writable in the places that are used.
     unsafe fn write_two<P: Copy>(self, to: [*mut P; 2]);
-    /// Som `write_dots`, efter medelvärdet med punkterna i `with`, avrundat
-    /// uppåt. Två byte ska redan vara kapade.
+    /// Like `write_dots`, after the average with the pixels in `with`, rounded up. Two bytes must
+    /// already be clipped.
     ///
     /// # Safety
-    /// `N` punkter ska gå att läsa och `N` att skriva.
+    /// `N` pixels must be readable and `N` writable.
     unsafe fn write_mean<P: Copy>(self, with: *const P, to: *mut P);
-    /// Som `write_mean`, och sedan medelvärdet med det som står i `to`.
+    /// Like `write_mean`, and then the average with what is in `to`.
     ///
     /// # Safety
-    /// `N` punkter ska gå att läsa på båda ställena, och skriva i `to`.
+    /// `N` pixels must be readable in both places, and writable in `to`.
     unsafe fn write_means<P: Copy>(self, with: *const P, to: *mut P);
 
     fn all(value: i16) -> Self;
     fn plus(self, o: Self) -> Self;
     fn minus(self, o: Self) -> Self;
-    /// Stannar vid det största och minsta talet.
+    /// Stops at the largest and smallest value.
     fn plus_full(self, o: Self) -> Self;
     fn minus_full(self, o: Self) -> Self;
     fn times(self, o: Self) -> Self;
-    /// ( self + o + 1 ) >> 1, utan tecken.
+    /// ( self + o + 1 ) >> 1, unsigned.
     fn mean(self, o: Self) -> Self;
     /// ( self * o + 2^14 ) >> 15
     fn scale(self, o: Self) -> Self;
@@ -383,115 +379,114 @@ pub trait Lanes: Copy {
     fn same(self, o: Self) -> Self;
     fn and(self, o: Self) -> Self;
     fn or(self, o: Self) -> Self;
-    /// `self` där masken inte är satt.
+    /// `self` where the mask is not set.
     fn without(self, mask: Self) -> Self;
     fn down<const B: i32>(self) -> Self;
-    /// Skiftar neråt utan tecken.
+    /// Shifts down unsigned.
     fn fall(self, count: u32) -> Self;
-    /// `table[ self ]`. Varje tal ska vara 0 till 7.
+    /// `table[ self ]`. Every value must be 0 to 7.
     fn pick(self, table: &[i16; 8]) -> Self;
-    /// Är någon bit satt?
+    /// Is any bit set?
     fn any(self) -> bool;
-    /// Summan av alla.
+    /// The sum of all.
     fn total(self) -> i32;
-    /// Vänder ordningen inom varje grupp om fyra.
+    /// Reverses the order within each group of four.
     fn swap4(self) -> Self;
-    /// Det första talet i varje grupp om fyra, i hela gruppen.
+    /// The first value in each group of four, in the whole group.
     fn first4(self) -> Self;
-    /// Alla bitar satta i vartannat tal, från det andra.
+    /// All bits set in every other value, from the second.
     fn uneven() -> Self;
-    /// Byter plats på talen två och två.
+    /// Swaps the values two by two.
     fn swap2(self) -> Self;
-    /// En bit för varje två tal: den högsta i det andra talet.
+    /// One bit for every two values: the highest in the second value.
     fn pairs(self) -> u32;
-    /// `a` i de åtta första talen och `b` i resten.
+    /// `a` in the first eight values and `b` in the rest.
     fn halves(a: i16, b: i16) -> Self;
-    /// Byter plats på de två i mitten av varje grupp om fyra.
+    /// Swaps the two in the middle of each group of four.
     fn cross4(self) -> Self;
-    /// Vänder ordningen på alla.
+    /// Reverses the order of all.
     fn mirror(self) -> Self;
-    /// De åtta första i varje rad, speglade i diagonalen.
+    /// The first eight in each row, mirrored in the diagonal.
     fn turn8(block: [Self; 8]) -> [Self; 8];
-    /// Fyra rader där varje grupp om fyra speglas i diagonalen för sig.
+    /// Four rows where each group of four is mirrored in the diagonal on its own.
     fn turn4(block: [Self; 4]) -> [Self; 4];
-    /// Den första gruppen om fyra ur `a` och sedan ur `b`, av varje åtta.
+    /// The first group of four from `a` and then from `b`, of every eight.
     fn firsts(a: Self, b: Self) -> Self;
-    /// Den andra gruppen ur `a` och sedan ur `b`.
+    /// The second group from `a` and then from `b`.
     fn seconds(a: Self, b: Self) -> Self;
 
     fn long(value: i32) -> Self::Long;
     fn long_plus(a: Self::Long, b: Self::Long) -> Self::Long;
     fn long_minus(a: Self::Long, b: Self::Long) -> Self::Long;
-    /// Skiftar neråt och kapar till sexton bitar.
+    /// Shifts down and clips to sixteen bits.
     fn close(a: Self::Long, shift: u32) -> Self;
     fn couple(a: Self, b: Self) -> Self::Couple;
     fn factors(a: i16, b: i16) -> Self::Factors;
     /// # Safety
-    /// Två tal ska gå att läsa.
+    /// Two values must be readable.
     unsafe fn factors_at(from: *const i16) -> Self::Factors;
     /// sum + a * fa + b * fb
     fn gather(sum: Self::Long, rows: Self::Couple, by: Self::Factors) -> Self::Long;
-    /// Ett filter längs raden: summan av `from[ x + k ]` gånger faktor k,
-    /// två faktorer i taget. Talen är sexton bitar utan att nå 32768.
+    /// A filter along the row: the sum of `from[ x + k ]` times factor k, two factors at a time.
+    /// The values are sixteen bits without reaching 32768.
     ///
     /// # Safety
-    /// `N - 1 + 2 * by.len()` tal ska gå att läsa.
+    /// `N - 1 + 2 * by.len()` values must be readable.
     unsafe fn slide(from: *const i16, by: &[Self::Factors]) -> Self::Long;
 
-    /// Faktorer för punkter om en byte, från -128 till 127.
+    /// Factors for one-byte pixels, from -128 to 127.
     fn byte_factors(a: i8, b: i8) -> Self::Factors;
-    /// Samma filter över byte, med summor om sexton bitar: 2 * `N` punkter.
+    /// The same filter over bytes, with sixteen-bit sums: 2 * `N` pixels.
     ///
     /// # Safety
-    /// `2 * N - 1 + 2 * by.len()` byte ska gå att läsa.
+    /// `2 * N - 1 + 2 * by.len()` bytes must be readable.
     unsafe fn slide_bytes(from: *const u8, by: &[Self::Factors]) -> [Self; 2];
-    /// Hälften så många punkter.
+    /// Half as many pixels.
     ///
     /// # Safety
-    /// `N - 1 + 2 * by.len()` byte ska gå att läsa.
+    /// `N - 1 + 2 * by.len()` bytes must be readable.
     unsafe fn slide_half(from: *const u8, by: &[Self::Factors]) -> Self;
-    /// Filtret över rader som ligger `stride` byte från varandra, med
-    /// 2 * `N` punkter.
+    /// The filter over rows that are `stride` bytes apart, with 2 * `N` pixels.
     ///
     /// # Safety
-    /// `2 * N` byte ska gå att läsa i `2 * by.len()` rader.
+    /// `2 * N` bytes must be readable in `2 * by.len()` rows.
     unsafe fn drop_bytes(from: *const u8, stride: usize, by: &[Self::Factors]) -> [Self; 2];
-    /// Hälften så många punkter.
+    /// Half as many pixels.
     ///
     /// # Safety
-    /// `N` byte ska gå att läsa i `2 * by.len()` rader.
+    /// `N` bytes must be readable in `2 * by.len()` rows.
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self;
-    /// `N` byte ur två rader, ihopflätade för `gather_woven`.
+    /// `N` bytes from two rows, interleaved for `gather_woven`.
     ///
     /// # Safety
-    /// `N` byte ska gå att läsa i båda.
+    /// `N` bytes must be readable in both.
     unsafe fn weave_half(a: *const u8, b: *const u8) -> Self;
-    /// sum + a * fa + b * fb, för rader från `weave_half`.
+    /// sum + a * fa + b * fb, for rows from `weave_half`.
     fn gather_woven(self, rows: Self, by: Self::Factors) -> Self;
 
-    /// Två rader om 2 * `N` byte gånger var sin faktor, summerade.
+    /// Two rows of 2 * `N` bytes times one factor each, summed.
     ///
     /// # Safety
-    /// 2 * `N` byte ska gå att läsa i båda.
+    /// 2 * `N` bytes must be readable in both.
     unsafe fn mix_bytes(a: *const u8, b: *const u8, by: Self::Factors) -> [Self; 2];
-    /// Hälften så många byte.
+    /// Half as many bytes.
     ///
     /// # Safety
-    /// `N` byte ska gå att läsa i båda.
+    /// `N` bytes must be readable in both.
     unsafe fn mix_half(a: *const u8, b: *const u8, by: Self::Factors) -> Self;
-    /// Varje byte och nästa gånger var sin faktor, summerade: åtta från varje
-    /// ställe, som i `read_two`.
+    /// Each byte and the next times one factor each, summed: eight from each place, as in
+    /// `read_two`.
     ///
     /// # Safety
-    /// Sexton byte ska gå att läsa på de ställen som används.
+    /// Sixteen bytes must be readable in the places that are used.
     unsafe fn beside_two(from: [*const u8; 2], by: Self::Factors) -> Self;
-    /// Filtret 1, -5, 20, 20, -5, 1 längs raden: `N` summor ur `N` + 5 byte.
+    /// The filter 1, -5, 20, 20, -5, 1 along the row: `N` sums from `N` + 5 bytes.
     ///
     /// # Safety
-    /// `N` + 5 byte ska gå att läsa.
+    /// `N` + 5 bytes must be readable.
     #[inline(always)]
     unsafe fn six_beside(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         let [a, b, c, d, e, f] = unsafe {
             [
                 Self::read_dots(from),
@@ -504,24 +499,24 @@ pub trait Lanes: Copy {
         };
         a.plus(f).plus(c.plus(d).times(Self::all(20))).minus(b.plus(e).times(Self::all(5)))
     }
-    /// Fyra byte ur var och en av åtta rader, `along` isär, på de ställen som
-    /// `read_two` läser. Svaret är de fyra kolumnerna.
+    /// Four bytes from each of eight rows, `along` apart, in the places that `read_two` reads. The
+    /// result is the four columns.
     ///
     /// # Safety
-    /// Fyra byte ska gå att läsa i åtta rader på de ställen som används.
+    /// Four bytes must be readable in eight rows in the places that are used.
     unsafe fn read_columns(from: [*const u8; 2], along: usize) -> [Self; 4];
-    /// Två kolumner tillbaka, kapade till byte.
+    /// Two columns back, clipped to bytes.
     ///
     /// # Safety
-    /// Två byte ska gå att skriva i åtta rader på de ställen som används.
+    /// Two bytes must be writable in eight rows in the places that are used.
     unsafe fn write_columns(columns: [Self; 2], to: [*mut u8; 2], along: usize);
-    /// 2 * `N` tal kapade till byte.
+    /// 2 * `N` values clipped to bytes.
     ///
     /// # Safety
-    /// 2 * `N` byte ska gå att skriva.
+    /// 2 * `N` bytes must be writable.
     unsafe fn write_bytes(rows: [Self; 2], to: *mut u8);
 
-    /// ( self + 16 ) >> 5, för tal som inte slår runt.
+    /// ( self + 16 ) >> 5, for values that do not wrap around.
     #[inline(always)]
     fn round5(self) -> Self {
         self.plus(Self::all(16)).down::<5>()
@@ -539,7 +534,7 @@ pub trait Lanes: Copy {
     fn within(self, low: Self, high: Self) -> Self {
         self.most(low).least(high)
     }
-    /// `yes` där masken är satt, annars `self`.
+    /// `yes` where the mask is set, otherwise `self`.
     #[inline(always)]
     fn choose(self, yes: Self, mask: Self) -> Self {
         yes.and(mask).or(self.without(mask))
@@ -550,7 +545,7 @@ pub trait Lanes: Copy {
 mod tests {
     use super::*;
 
-    /// Varje räknesätt mot vanliga heltal, med slumpvärden och ytterlägen.
+    /// Every operation against ordinary integers, with random values and extremes.
     struct Check<'a>([&'a [i16; 64]; 2]);
 
     impl Work for Check<'_> {
@@ -559,7 +554,7 @@ mod tests {
         #[inline(always)]
         unsafe fn run<V: Lanes, H: Lanes>(self) {
             assert!(H::N == 8);
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 check::<V>(self.0);
                 check::<H>(self.0);
@@ -568,11 +563,11 @@ mod tests {
     }
 
     /// # Safety
-    /// Processorn ska klara `V`.
+    /// The processor must support `V`.
     #[inline(always)]
     unsafe fn check<V: Lanes>([a, b]: [&[i16; 64]; 2]) {
         let n = V::N;
-        // SAFETY: fälten är 64 långa, och det mesta som läses är 2 * 16 + 7.
+        // SAFETY: the arrays are 64 long, and the most that is read is 2 * 16 + 7.
         unsafe {
             let (x, y) = (V::read(a.as_ptr()), V::read(b.as_ptr()));
             let out = |v: V| {
@@ -644,7 +639,7 @@ mod tests {
                 let more = V::long_minus(V::long_plus(sum, sum), V::long(5));
                 same("long", V::close(more, shift), &|i| clip(one(i).wrapping_mul(2).wrapping_sub(5) >> shift));
             }
-            // Punkterna: byte och ord, som är högst 4095.
+            // The pixels: bytes and words, which are at most 4095.
             let bytes: Vec<u8> = a.iter().map(|&v| v as u8).collect();
             let words: Vec<u16> = a.iter().map(|&v| v as u16 & 4095).collect();
             same("read_dots 8", V::read_dots(bytes.as_ptr()), &|i| i16::from(bytes[i]));
@@ -702,7 +697,7 @@ mod tests {
                 i16::from(bytes[at]) * 5 + i16::from(bytes[at + 1]) * 3
             });
             same("round5", x.minus_full(V::all(16)).round5(), &|i| (a[i].saturating_sub(16) + 16) >> 5);
-            // Precis så lång som det får läsas.
+            // Exactly as long as may be read.
             let line = bytes[7..12 + n].to_vec();
             same("six_beside", V::six_beside(line.as_ptr()), &|i| [1, -5, 20, 20, -5, 1].iter().zip(&line[i..]).map(|(&t, &v)| t * i16::from(v)).sum());
             for (c, column) in V::read_columns(two, 5).into_iter().enumerate() {
@@ -720,7 +715,7 @@ mod tests {
             for i in 0..2 * n {
                 assert_eq!(all[i], if i < n { a[i] } else { b[i - n] }.clamp(0, 255) as u8, "write_bytes {i}");
             }
-            // Filtren: summan av faktorernas belopp är högst 128.
+            // The filters: the sum of the factors' magnitudes is at most 128.
             for taps in [[-1i8, 4, -11, 40, 40, -11, 4, -1], [-4, 36, 36, -4, 0, 0, 0, 0]] {
                 let count = taps.iter().rposition(|&t| t != 0).unwrap() / 2 + 1;
                 let two: Vec<_> = taps.chunks(2).take(count).map(|t| V::byte_factors(t[0], t[1])).collect();

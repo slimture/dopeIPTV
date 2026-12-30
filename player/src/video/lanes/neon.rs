@@ -1,15 +1,15 @@
-//! NEON, som alla processorer med aarch64 har. Därför är anropen säkra;
-//! `unsafe` gäller bara pekarna, som den som anropar svarar för.
+//! NEON, which all aarch64 processors have. That is why the calls are safe; `unsafe` only
+//! concerns the pointers, which the caller answers for.
 use super::{Bytes, Lanes, Reals, Work};
 use std::arch::aarch64::*;
 
 #[derive(Clone, Copy)]
 pub struct Neon(int16x8_t);
 
-/// Ett eget anrop, som inte byggs ihop med den som anropar.
+/// A call of its own, which is not inlined into the caller.
 #[inline(never)]
 fn apart<W: Work>(work: W) -> W::Out {
-    // SAFETY: alla processorer med aarch64 har NEON.
+    // SAFETY: all aarch64 processors have NEON.
     unsafe { work.run::<Neon, Neon>() }
 }
 
@@ -29,12 +29,12 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn mix_bytes(a: *const u8, b: *const u8, by: Self::Factors) -> [Self; 2] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { [Self::mix_half(a, b, by), Self::mix_half(a.add(8), b.add(8), by)] }
     }
     #[inline(always)]
     unsafe fn mix_half(a: *const u8, b: *const u8, by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (a, b) = (Self::read_dots(a), Self::read_dots(b));
             Self(vmlaq_lane_s16::<1>(vmulq_lane_s16::<0>(a.0, by), b.0, by))
@@ -42,12 +42,12 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn beside_two(from: [*const u8; 2], by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self::mix_half(from[0], from[0].add(1), by) }
     }
     #[inline(always)]
     unsafe fn read_columns(from: [*const u8; 2], along: usize) -> [Self; 4] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let zero = vdup_n_u8(0);
             let mut c = uint8x8x4_t(zero, zero, zero, zero);
@@ -60,7 +60,7 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn write_columns(columns: [Self; 2], to: [*mut u8; 2], along: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let pair = uint8x8x2_t(vqmovun_s16(columns[0].0), vqmovun_s16(columns[1].0));
             macro_rules! rows {
@@ -71,35 +71,35 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn write_bytes(rows: [Self; 2], to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { vst1q_u8(to, vqmovun_high_s16(vqmovun_s16(rows[0].0), rows[1].0)) }
     }
 
     #[inline(always)]
     unsafe fn read(from: *const i16) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         Self(unsafe { vld1q_s16(from) })
     }
     #[inline(always)]
     unsafe fn write(self, to: *mut i16) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { vst1q_s16(to, self.0) }
     }
     #[inline(always)]
     unsafe fn read_dots<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 { Self(vreinterpretq_s16_u16(vmovl_u8(vld1_u8(from.cast())))) } else { Self(vld1q_s16(from.cast())) }
         }
     }
     #[inline(always)]
     unsafe fn write_dots<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if size_of::<P>() == 1 { vst1_u8(to.cast(), vqmovun_s16(self.0)) } else { vst1q_s16(to.cast(), self.0) } }
     }
     #[inline(always)]
     unsafe fn write_four<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 to.cast::<u32>().write_unaligned(vget_lane_u32::<0>(vreinterpret_u32_u8(vqmovun_s16(self.0))));
@@ -110,7 +110,7 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn read_four<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let four = vcreate_u8(u64::from(from.cast::<u32>().read_unaligned()));
@@ -122,17 +122,17 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn read_two<P: Copy>(from: [*const P; 2]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self::read_dots(from[0]) }
     }
     #[inline(always)]
     unsafe fn write_two<P: Copy>(self, to: [*mut P; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.write_dots(to[0]) }
     }
     #[inline(always)]
     unsafe fn write_means<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let one = vrhadd_u8(vqmovun_s16(self.0), vld1_u8(with.cast()));
@@ -144,7 +144,7 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn write_mean<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 vst1_u8(to.cast(), vrhadd_u8(vqmovun_s16(self.0), vld1_u8(with.cast())));
@@ -221,10 +221,10 @@ impl Lanes for Neon {
     fn fall(self, count: u32) -> Self {
         Self(unsafe { vreinterpretq_s16_u16(vshlq_u16(vreinterpretq_u16_s16(self.0), vdupq_n_s16(-(count as i16)))) })
     }
-    // Varje tal blir platsen för sina två byte i tabellen.
+    // Each value becomes the position of its two bytes in the table.
     #[inline(always)]
     fn pick(self, table: &[i16; 8]) -> Self {
-        // SAFETY: tabellen är 16 byte.
+        // SAFETY: the table is 16 bytes.
         unsafe {
             let places = vaddq_s16(vmulq_n_s16(self.0, 0x0202), vdupq_n_s16(0x0100));
             Self(vreinterpretq_s16_s8(vqtbl1q_s8(vreinterpretq_s8_s16(vld1q_s16(table.as_ptr())), vreinterpretq_u8_s16(places))))
@@ -333,7 +333,7 @@ impl Lanes for Neon {
             Self(vqmovn_high_s32(vqmovn_s32(vshlq_s32(a[0], shift)), vshlq_s32(a[1], shift)))
         }
     }
-    // Raderna behöver inte flätas: varje rad gångras för sig.
+    // The rows do not need to be interleaved: each row is multiplied on its own.
     #[inline(always)]
     fn couple(a: Self, b: Self) -> Self::Couple {
         [a.0, b.0]
@@ -344,7 +344,7 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn factors_at(from: *const i16) -> Self::Factors {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { vreinterpret_s16_s32(vdup_n_s32(from.cast::<i32>().read_unaligned())) }
     }
     #[inline(always)]
@@ -359,7 +359,7 @@ impl Lanes for Neon {
     unsafe fn slide(from: *const i16, by: &[Self::Factors]) -> Self::Long {
         let mut sum = Self::long(0);
         for (k, &by) in by.iter().enumerate() {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             let rows = unsafe { [vld1q_s16(from.add(2 * k)), vld1q_s16(from.add(2 * k + 1))] };
             sum = Self::gather(sum, rows, by);
         }
@@ -371,22 +371,22 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn slide_bytes(from: *const u8, by: &[Self::Factors]) -> [Self; 2] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { [Self::slide_half(from, by), Self::slide_half(from.add(8), by)] }
     }
     #[inline(always)]
     unsafe fn slide_half(from: *const u8, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar. Raderna ligger en byte isär.
+        // SAFETY: guaranteed by the caller. The rows are one byte apart.
         unsafe { Self::drop_half(from, 1, by) }
     }
     #[inline(always)]
     unsafe fn drop_bytes(from: *const u8, stride: usize, by: &[Self::Factors]) -> [Self; 2] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { [Self::drop_half(from, stride, by), Self::drop_half(from.add(8), stride, by)] }
     }
     #[inline(always)]
     unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self(vreinterpretq_s16_u8(vcombine_u8(vzip1_u8(vld1_u8(a), vld1_u8(b)), vzip2_u8(vld1_u8(a), vld1_u8(b))))) }
     }
     #[inline(always)]
@@ -399,7 +399,7 @@ impl Lanes for Neon {
     }
     #[inline(always)]
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = vdupq_n_s16(0);
             for (k, &by) in by.iter().enumerate() {
@@ -420,7 +420,7 @@ impl Reals for [float32x4_t; 2] {
     }
     #[inline(always)]
     fn read(from: &[f32; 8]) -> Self {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe { [vld1q_f32(from.as_ptr()), vld1q_f32(from.as_ptr().add(4))] }
     }
     #[inline(always)]
@@ -437,7 +437,7 @@ impl Reals for [float32x4_t; 2] {
     }
     #[inline(always)]
     fn keep(self, to: &mut [f32; 8]) {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe {
             vst1q_f32(to.as_mut_ptr(), self[0]);
             vst1q_f32(to.as_mut_ptr().add(4), self[1]);
@@ -445,7 +445,7 @@ impl Reals for [float32x4_t; 2] {
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let [a, b] = self.plus(Self::all(1024.5));
             let whole = Neon(vcombine_s16(vqmovn_s32(vcvtq_s32_f32(a)), vqmovn_s32(vcvtq_s32_f32(b)))).plus_full(Lanes::all(-1024));
@@ -462,12 +462,12 @@ impl Bytes for uint8x16_t {
     }
     #[inline(always)]
     unsafe fn read<const HALF: bool>(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if HALF { vcombine_u8(vld1_u8(from), vdup_n_u8(0)) } else { vld1q_u8(from) } }
     }
     #[inline(always)]
     unsafe fn write<const HALF: bool>(self, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if HALF { vst1_u8(to, vget_low_u8(self)) } else { vst1q_u8(to, self) } }
     }
     #[inline(always)]

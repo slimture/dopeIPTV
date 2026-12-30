@@ -1,8 +1,8 @@
-//! Handskrivna strömmar som visar sina egna referenslistor. Första
-//! makroblocket i varje bild är fyllt med bildens nummer, och efter det
-//! kommer ett block per plats i listorna som hämtar just det blocket ur
-//! bilden som står där. I den avkodade bilden går det alltså att läsa
-//! vilken bild varje plats pekade på, och FFmpeg får avkoda.
+//! Handwritten streams that show their own reference lists. The first
+//! macroblock in each picture is filled with the picture's number, and after it
+//! comes one block per place in the lists that fetches exactly that block from
+//! the picture that is there. In the decoded picture it is thus possible to read
+//! which picture each place pointed to, and FFmpeg does the decoding.
 use crate::tools::{self, Output};
 use crate::x264;
 use crate::writer::{self, Mb};
@@ -12,10 +12,10 @@ use dopeplayer::video::h264::sps::{Restriction, ScalingLists, Sps, Vui};
 use dopeplayer::video::h264::{Event, Pps, Structure};
 use std::collections::HashMap;
 
-/// Värdet i makroblock som inte visar något.
+/// The value in macroblocks that do not show anything.
 const FILL: u8 = 255;
 
-/// En bild i ett manus. Bilderna numreras från 1 i den ordning de står.
+/// A picture in a script. The pictures are numbered from 1 in the order they are listed.
 #[derive(Debug, Clone)]
 pub struct Pic {
     pub structure: Structure,
@@ -23,21 +23,21 @@ pub struct Pic {
     pub idr: bool,
     pub reference: bool,
     pub frame_num: u32,
-    /// pic_order_cnt_lsb, eller delta_pic_order_cnt[ 0 ] med bildordning
-    /// av typ 1.
+    /// pic_order_cnt_lsb, or delta_pic_order_cnt[ 0 ] with picture order
+    /// of type 1.
     pub order: i32,
-    /// delta_pic_order_cnt_bottom, eller delta_pic_order_cnt[ 1 ].
+    /// delta_pic_order_cnt_bottom, or delta_pic_order_cnt[ 1 ].
     pub bottom: i32,
-    /// Listornas längd.
+    /// The length of the lists.
     pub active: [u8; 2],
-    /// Platserna som får var sitt block. `None` är alla.
+    /// The places that get one block each. `None` is all.
     pub probes: Option<[Vec<u32>; 2]>,
     pub modifications: [Vec<Modification>; 2],
     pub marking: Marking,
     pub idr_pic_id: u32,
-    /// SEI före bilden: typ och innehåll.
+    /// SEI before the picture: type and content.
     pub sei: Vec<(u32, Vec<u8>)>,
-    /// Andra NAL-enheter före bilden.
+    /// Other NAL units before the picture.
     pub before: Vec<Vec<u8>>,
 }
 
@@ -66,12 +66,12 @@ impl Pic {
         Pic { idr: true, marking, ..Pic::i(0, 0) }
     }
 
-    /// En P-bild med `refs` platser i lista 0.
+    /// A P picture with `refs` places in list 0.
     pub fn p(frame_num: u32, order: i32, refs: u8) -> Pic {
         Pic { kind: SliceType::P, active: [refs, 0], ..Pic::i(frame_num, order) }
     }
 
-    /// En B-bild som inte är referens.
+    /// A B picture that is not a reference.
     pub fn b(frame_num: u32, order: i32, l0: u8, l1: u8) -> Pic {
         Pic { kind: SliceType::B, active: [l0, l1], ..Pic::i(frame_num, order) }.unused()
     }
@@ -84,7 +84,7 @@ impl Pic {
         Pic { structure: Structure::Bottom, ..self }
     }
 
-    /// Ingen referens (nal_ref_idc 0).
+    /// No reference (nal_ref_idc 0).
     pub fn unused(self) -> Pic {
         Pic { reference: false, marking: Marking::None, ..self }
     }
@@ -102,12 +102,12 @@ impl Pic {
         self
     }
 
-    /// Prova bara de här platserna.
+    /// Test only these places.
     pub fn only(self, l0: &[u32], l1: &[u32]) -> Pic {
         Pic { probes: Some([l0.to_vec(), l1.to_vec()]), ..self }
     }
 
-    /// Flytta det nedre fältet i en helbild så här långt i bildordningen.
+    /// Move the bottom field in a frame this far in the picture order.
     pub fn delta(self, bottom: i32) -> Pic {
         Pic { bottom, ..self }
     }
@@ -117,7 +117,7 @@ impl Pic {
     }
 }
 
-/// En sekvens för proven: Main, CAVLC, en rad makroblock per fält.
+/// A sequence for the tests: Main, CAVLC, one row of macroblocks per field.
 pub fn sps(fields: bool, max_refs: u8, reorder: u32) -> Sps {
     let restriction = Restriction {
         motion_vectors_over_pic_boundaries: true,
@@ -192,17 +192,17 @@ pub fn pps() -> Pps {
     }
 }
 
-/// Ett manus: en ström bild för bild.
+/// A script: a stream picture by picture.
 pub struct Script {
     pub sps: Sps,
     pub pps: Pps,
     pub pics: Vec<Pic>,
-    /// Sätt en avgränsare (NAL-typ 9) före varje bild.
+    /// Put a delimiter (NAL type 9) before each picture.
     pub delimiters: bool,
 }
 
-/// En visad bild: värdet i varje makroblock på översta raden, i övre
-/// och i nedre fältet. `None` för ett fält som aldrig kom.
+/// A shown picture: the value in each macroblock on the top row, in the top
+/// and in the bottom field. `None` for a field that never came.
 pub type Rows = [Option<Vec<u8>>; 2];
 
 impl Script {
@@ -214,7 +214,7 @@ impl Script {
         script
     }
 
-    /// Huvudet för en skiva i bilden.
+    /// The header of a slice in the picture.
     pub fn header(&self, pic: &Pic, first_mb: u32, kind: SliceType) -> SliceHeader {
         let poc0 = self.sps.pic_order_cnt_type == 0;
         let inter = !kind.intra();
@@ -261,7 +261,7 @@ impl Script {
         }
     }
 
-    /// Bildens skivor: huvud och makroblock, ett block per skiva.
+    /// The slices of the picture: header and macroblock, one block per slice.
     pub fn slices(&self, number: usize) -> Vec<(SliceHeader, Mb)> {
         let pic = &self.pics[number];
         let width = self.sps.pic_width_in_mbs;
@@ -274,7 +274,7 @@ impl Script {
             }
         }
         blocks.resize(width as usize, Mb::Pcm(FILL));
-        // Nedre raden i en helbild: numret igen, så att båda fälten bär det.
+        // The bottom row in a frame: the number again, so that both fields carry it.
         if rows == 2 {
             blocks.push(Mb::Pcm(value));
             blocks.resize(2 * width as usize, Mb::Pcm(FILL));
@@ -283,8 +283,8 @@ impl Script {
         blocks.iter().enumerate().map(|(at, mb)| (self.header(pic, at as u32, kind(mb)), *mb)).collect()
     }
 
-    /// Strömmens NAL-enheter, och vilken bild var och en hör till
-    /// (`None` för parametrarna först).
+    /// The NAL units of the stream, and which picture each one belongs to
+    /// (`None` for the parameters first).
     pub fn nals(&self) -> Vec<(Option<usize>, Vec<u8>)> {
         let mut nals = vec![(None, writer::sps(&self.sps, &[])), (None, writer::pps(&self.pps, &self.sps, &[], false))];
         for (number, pic) in self.pics.iter().enumerate() {
@@ -307,21 +307,21 @@ impl Script {
         writer::stream(self.nals().iter().map(|(_, nal)| nal))
     }
 
-    /// Bildens storlek i bildpunkter.
+    /// The size of the picture in pixels.
     pub fn size(&self) -> (usize, usize) {
         let (width, height) = self.sps.coded_size();
         (width as usize, height as usize)
     }
 }
 
-/// Vår avkodning av en ström i ett enda paket.
+/// Our decoding of a stream in a single packet.
 pub fn decode(stream: &[u8]) -> Output {
     tools::decode(&[Packet { track: 0, pts: None, discontinuity: false, data: stream.to_vec(), ..Packet::default() }])
 }
 
-/// Vad de visade bilderna ska innehålla om listorna vi lämnar ut är
-/// rätt, i den ordning vi visar dem. `numbers` säger vilken bild i
-/// manuset varje avkodad bild är.
+/// What the shown pictures must contain if the lists we give out are
+/// right, in the order we show them. `numbers` says which picture in
+/// the script each decoded picture is.
 pub fn expected(script: &Script, output: &Output, numbers: &[usize]) -> Vec<Rows> {
     let width = script.sps.pic_width_in_mbs as usize;
     let mut surfaces: HashMap<u32, Rows> = HashMap::new();
@@ -351,7 +351,7 @@ pub fn expected(script: &Script, output: &Output, numbers: &[usize]) -> Vec<Rows
                         let entry = slice.ref_lists[list][ref_idx as usize].unwrap_or_else(|| panic!("{place} är tom"));
                         let frame = &picture.refs[usize::from(entry.index)];
                         assert!(!frame.non_existing, "{place} pekar på en bild som saknas");
-                        // En helbild hämtar varje rad ur samma fält som raden själv hör till.
+                        // A frame fetches each row from the same field as the row itself belongs to.
                         let from = match entry.part {
                             Structure::Frame => part,
                             Structure::Top => 0,
@@ -376,23 +376,23 @@ pub fn expected(script: &Script, output: &Output, numbers: &[usize]) -> Vec<Rows
     shown
 }
 
-/// Samma sak ur FFmpegs avkodade bilder.
+/// The same thing from FFmpeg's decoded pictures.
 pub fn seen(script: &Script, stream: &[u8]) -> Vec<Rows> {
     let (rows, complaints) = seen_anyway(script, stream);
     assert!(complaints.is_empty(), "FFmpeg klagar:\n{complaints}\nFFmpeg: {}", text(&rows));
     rows
 }
 
-/// FFmpegs bilder också när FFmpeg klagar på strömmen, och klagomålen.
+/// FFmpeg's pictures also when FFmpeg complains about the stream, and the complaints.
 pub fn seen_anyway(script: &Script, stream: &[u8]) -> (Vec<Rows>, String) {
     seen_with(script, stream, false)
 }
 
-/// Med `all` visar FFmpeg också bilder den själv räknar som trasiga.
+/// With `all` FFmpeg also shows pictures it considers broken itself.
 pub fn seen_with(script: &Script, stream: &[u8], all: bool) -> (Vec<Rows>, String) {
     let (width, height) = script.size();
     let (frames, complaints) = tools::raw(stream, "h264", all);
-    // Ljusheten först i varje bild, sedan färgen som är hälften så stor.
+    // The luma first in each picture, then the chroma which is half the size.
     let size = width * height * 3 / 2;
     assert_eq!(frames.len() % size, 0, "FFmpeg gav bilder av annan storlek");
     let row = |frame: &[u8], y: usize| -> Vec<u8> {
@@ -405,14 +405,14 @@ pub fn seen_with(script: &Script, stream: &[u8], all: bool) -> (Vec<Rows>, Strin
     (frames.chunks(size).map(|frame| [Some(row(frame, 0)), Some(row(frame, 1))]).collect(), complaints)
 }
 
-/// Jämför två följder av bilder, utom fält som aldrig kom.
+/// Compares two series of pictures, except fields that never came.
 pub fn same(ours: &[Rows], theirs: &[Rows]) -> bool {
     ours.len() == theirs.len()
         && ours.iter().zip(theirs).all(|(a, b)| a.iter().zip(b).all(|(a, b)| a.is_none() || b.is_none() || a == b))
 }
 
-/// Skriver bilder som i testerna: "1; 3 1; 2 1 3 / 2 1 4", med raderna
-/// åtskilda av snedstreck när fälten skiljer sig.
+/// Writes pictures as in the tests: "1; 3 1; 2 1 3 / 2 1 4", with the rows
+/// separated by slashes when the fields differ.
 pub fn text(frames: &[Rows]) -> String {
     let row = |row: &Option<Vec<u8>>| match row {
         Some(values) => values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" "),
@@ -422,11 +422,11 @@ pub fn text(frames: &[Rows]) -> String {
     frames.iter().map(frame).collect::<Vec<_>>().join("; ")
 }
 
-/// Kör ett manus genom oss och kräver att varje fält i varje huvud är
-/// det som skrevs, och det FFmpeg läser. Ger tillbaka bilderna vi visar.
+/// Runs a script through us and requires that every field in every header is
+/// what was written, and what FFmpeg reads. Returns the pictures we show.
 pub fn ours(script: &Script) -> (Vec<Rows>, Output) {
     let stream = script.stream();
-    // Med H264_DUMP satt till en mapp sparas strömmen där, för felsökning.
+    // With H264_DUMP set to a folder the stream is saved there, for debugging.
     if let Ok(dir) = std::env::var("H264_DUMP") {
         let name = std::thread::current().name().unwrap_or("test").replace("::", "_");
         std::fs::write(format!("{dir}/{name}.h264"), &stream).unwrap();
@@ -444,7 +444,7 @@ pub fn ours(script: &Script) -> (Vec<Rows>, Output) {
     x264::events(&output);
     let numbers: Vec<usize> = (0..script.pics.len()).collect();
     let ours = expected(script, &output, &numbers);
-    // Utan avgränsare mellan bilderna ska allt bli likadant.
+    // Without delimiters between the pictures everything must be the same.
     if script.delimiters {
         let bare = Script { sps: script.sps.clone(), pps: script.pps.clone(), pics: script.pics.clone(), delimiters: false };
         let plain = decode(&bare.stream());
@@ -453,8 +453,8 @@ pub fn ours(script: &Script) -> (Vec<Rows>, Output) {
     (ours, output)
 }
 
-/// Som `ours`, och kräver dessutom att FFmpeg visar samma bilder i
-/// samma ordning. Ger tillbaka bilderna som text.
+/// Like `ours`, and also requires that FFmpeg shows the same pictures in
+/// the same order. Returns the pictures as text.
 pub fn run(script: &Script) -> (String, Output) {
     let (ours, output) = ours(script);
     let (theirs, complaints) = seen_anyway(script, &script.stream());

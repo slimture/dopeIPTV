@@ -1,11 +1,11 @@
-//! Loop restoration (standardens 7.17): Wienerfiltret och det självstyrda
-//! filtret, som sista steg efter CDEF och uppskalningen.
+//! Loop restoration (the standard's 7.17): the Wiener filter and the self-guided
+//! filter, as the last step after CDEF and the upscaling.
 //!
-//! Texten går igenom bilden i rutor om 4x4 lumapunkter. Här räknas i stället
-//! varje bit av en rand (stripe) som hör till en och samma enhet för sig, i
-//! stycken om högst `CHUNK` punkter på bredden, med raderna i små ringar av
-//! mellanresultat. Varje punkt blir densamma som i texten, för den beror bara
-//! på var den ligger, på sin enhet och på sin rand.
+//! The text goes through the picture in blocks of 4x4 luma pixels. Here, instead,
+//! every piece of a stripe that belongs to one and the same unit is computed separately, in
+//! chunks at most `CHUNK` pixels wide, with the rows in small rings of
+//! intermediate results. Every pixel becomes the same as in the text, because it depends only
+//! on where it lies, on its unit and on its stripe.
 use super::consts::*;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use super::cpu;
@@ -21,28 +21,28 @@ mod neon;
 #[cfg(target_arch = "x86_64")]
 #[path = "lr_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/lr_sse.rs"));
 }
 
-/// Så många punkter på bredden räknas i taget. Det håller arbetsminnet litet
-/// och lika stort för alla bilder.
+/// This many pixels of the width are computed at a time. It keeps the working memory small
+/// and the same size for all pictures.
 const CHUNK: usize = 256;
-/// Filtren når tre punkter utanför det de räknar.
+/// The filters reach three pixels outside what they compute.
 const PAD: usize = 3;
-/// Så många rader har en rand som mest.
+/// A stripe has at most this many rows.
 const HELD: usize = 64;
-/// A och B i 7.17.3 finns för en punkt extra på var sida.
+/// A and B in 7.17.3 exist for one extra pixel on each side.
 const SUMS: usize = CHUNK + 2;
 
-/// En restoration unit, som tile-avkodningen fyller i (read_lr_unit, 5.11.58).
+/// A restoration unit, which the tile decoding fills in (read_lr_unit, 5.11.58).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct LrUnit {
-    /// LrType: RESTORE_NONE, RESTORE_WIENER eller RESTORE_SGRPROJ.
+    /// LrType: RESTORE_NONE, RESTORE_WIENER or RESTORE_SGRPROJ.
     pub kind: u8,
-    /// LrWiener[pass][j]. Pass 0 är det lodräta filtret och pass 1 det vågräta.
+    /// LrWiener[pass][j]. Pass 0 is the vertical filter and pass 1 the horizontal one.
     pub wiener: [[i8; 3]; 2],
     /// LrSgrSet.
     pub sgr_set: u8,
@@ -50,60 +50,60 @@ pub struct LrUnit {
     pub sgr_xqd: [i8; 2],
 }
 
-/// Ett plans del av lr_params (5.9.20) och enheterna som hör till det.
+/// One plane's part of lr_params (5.9.20) and the units that belong to it.
 #[derive(Clone, Copy)]
 pub struct LrPlane<'a> {
-    /// FrameRestorationType[plane]. Med RESTORE_NONE kopieras planet.
+    /// FrameRestorationType[plane]. With RESTORE_NONE the plane is copied.
     pub frame_restoration_type: u8,
-    /// LoopRestorationSize[plane]: enhetens sida i planets egna punkter.
+    /// LoopRestorationSize[plane]: the side of the unit in the plane's own pixels.
     pub loop_restoration_size: usize,
-    /// LrType, LrWiener, LrSgrSet och LrSgrXqd som `units.at(unitRow, unitCol)`,
-    /// minst `LrFrame::unit_rows` gånger `LrFrame::unit_cols`.
+    /// LrType, LrWiener, LrSgrSet and LrSgrXqd as `units.at(unitRow, unitCol)`,
+    /// at least `LrFrame::unit_rows` by `LrFrame::unit_cols`.
     pub units: GridRef<'a, LrUnit>,
 }
 
 impl LrPlane<'_> {
-    /// Ett plan som inte filtreras.
+    /// A plane that is not filtered.
     pub fn none() -> Self {
         Self { frame_restoration_type: RESTORE_NONE, loop_restoration_size: 0, units: GridRef::from_slice(&[], 0, 0, 0) }
     }
 }
 
-/// Det 7.17 läser om bilden.
+/// What 7.17 reads about the picture.
 #[derive(Clone, Copy)]
 pub struct LrFrame<'a> {
-    /// FrameHeight, i lumapunkter.
+    /// FrameHeight, in luma pixels.
     pub frame_height: usize,
-    /// UpscaledWidth, i lumapunkter.
+    /// UpscaledWidth, in luma pixels.
     pub upscaled_width: usize,
     pub subsampling_x: u8,
     pub subsampling_y: u8,
-    /// BitDepth: 8, 10 eller 12.
+    /// BitDepth: 8, 10 or 12.
     pub bit_depth: u8,
-    /// Y, U och V. Med bara luma fylls de andra med `LrPlane::none()`.
+    /// Y, U and V. With luma only, the others are filled with `LrPlane::none()`.
     pub planes: [LrPlane<'a>; 3],
 }
 
 impl LrFrame<'_> {
-    /// subX och subY för planet.
+    /// subX and subY for the plane.
     fn subsampling(&self, plane: usize) -> (usize, usize) {
         if plane == 0 { (0, 0) } else { (usize::from(self.subsampling_x != 0), usize::from(self.subsampling_y != 0)) }
     }
 
-    /// Round2(UpscaledWidth, subX): planets bredd, PlaneEndX + 1.
+    /// Round2(UpscaledWidth, subX): the width of the plane, PlaneEndX + 1.
     pub fn plane_width(&self, plane: usize) -> usize {
         let sub_x = self.subsampling(plane).0;
         self.upscaled_width.saturating_add(sub_x) >> sub_x
     }
 
-    /// Round2(FrameHeight, subY): planets höjd, PlaneEndY + 1.
+    /// Round2(FrameHeight, subY): the height of the plane, PlaneEndY + 1.
     pub fn plane_height(&self, plane: usize) -> usize {
         let sub_y = self.subsampling(plane).1;
         self.frame_height.saturating_add(sub_y) >> sub_y
     }
 
-    /// Raderna i randen (stripe) som raden `y` i planet hör till, utan hänsyn
-    /// till bildens kanter: StripeStartY ..= StripeEndY i 7.17.1.
+    /// The rows in the stripe that row `y` in the plane belongs to, without regard
+    /// to the edges of the picture: StripeStartY ..= StripeEndY in 7.17.1.
     fn stripe_of(&self, plane: usize, y: usize) -> (isize, isize) {
         let sub_y = self.subsampling(plane).1;
         let luma_y = (y << sub_y) / MI_SIZE * MI_SIZE;
@@ -112,28 +112,28 @@ impl LrFrame<'_> {
         (start, start + (64 >> sub_y) - 1)
     }
 
-    /// Raderna i planet som hör till samma rand som raden `y`. Ränderna är
-    /// 64 >> subY rader höga, och den första är 8 >> subY rader kortare.
+    /// The rows in the plane that belong to the same stripe as row `y`. The stripes are
+    /// 64 >> subY rows high, and the first is 8 >> subY rows shorter.
     pub fn stripe(&self, plane: usize, y: usize) -> std::ops::Range<usize> {
         let (start, end) = self.stripe_of(plane, y.min(isize::MAX as usize >> 2));
         let start = start.max(0) as usize;
         start..(end as usize + 1).min(self.plane_height(plane)).max(start)
     }
 
-    /// unitRows för planet (5.11.57 och 7.17.1).
+    /// unitRows for the plane (5.11.57 and 7.17.1).
     pub fn unit_rows(&self, plane: usize) -> usize {
         let size = self.planes.get(plane).map_or(0, |p| p.loop_restoration_size);
         count_units_in_frame(size, self.plane_height(plane))
     }
 
-    /// unitCols för planet.
+    /// unitCols for the plane.
     pub fn unit_cols(&self, plane: usize) -> usize {
         let size = self.planes.get(plane).map_or(0, |p| p.loop_restoration_size);
         count_units_in_frame(size, self.plane_width(plane))
     }
 }
 
-/// count_units_in_frame ur 5.11.57. En enhet utan storlek räknas som en enda.
+/// count_units_in_frame from 5.11.57. A unit without a size counts as a single one.
 pub fn count_units_in_frame(unit_size: usize, frame_size: usize) -> usize {
     if unit_size == 0 {
         return 1;
@@ -141,36 +141,36 @@ pub fn count_units_in_frame(unit_size: usize, frame_size: usize) -> usize {
     (frame_size.saturating_add(unit_size >> 1) / unit_size).max(1)
 }
 
-/// Arbetsminne för `restore_rows`, ett per tråd. Allt tas i `new`, och
-/// storleken beror inte på bilden.
+/// Working memory for `restore_rows`, one per thread. Everything is allocated in `new`, and
+/// the size does not depend on the picture.
 pub struct LrScratch {
-    /// En rad ur källan med tre punkter extra på var sida.
+    /// A row from the source with three extra pixels on each side.
     row: Vec<u16>,
-    /// Wiener: de sju senaste raderna efter det vågräta steget.
+    /// Wiener: the seven latest rows after the horizontal step.
     mid: Vec<i16>,
-    /// De fem senaste radernas summor längs raden över tre och fem punkter,
-    /// av värdena och av deras kvadrater.
+    /// The sums along the row over three and five pixels for the five latest rows,
+    /// of the values and of their squares.
     sum3: Vec<u32>,
     sq3: Vec<u32>,
     sum5: Vec<u32>,
     sq5: Vec<u32>,
-    /// Summorna över en hel ruta, och A och B ur dem.
+    /// The sums over a whole box, and A and B from them.
     box_sum: Vec<u32>,
     box_sq: Vec<u32>,
     a: Vec<u32>,
     b: Vec<u32>,
-    /// Pass 0: A och B viktade 5, 6, 5 för de två senaste udda raderna.
+    /// Pass 0: A and B weighted 5, 6, 5 for the two latest odd rows.
     a565: Vec<u32>,
     b565: Vec<u32>,
-    /// Pass 1: A och B viktade 3, 4, 3 och 4, 4, 4 för de tre senaste raderna.
+    /// Pass 1: A and B weighted 3, 4, 3 and 4, 4, 4 for the three latest rows.
     a343: Vec<u32>,
     a444: Vec<u32>,
     b343: Vec<u32>,
     b444: Vec<u32>,
-    /// flt0 och flt1 i 7.17.2 för en rad.
+    /// flt0 and flt1 in 7.17.2 for one row.
     flt0: Vec<i32>,
     flt1: Vec<i32>,
-    /// De sista kolumnerna i en bit, som de var och som de ska bli.
+    /// The last columns in a piece, as they were and as they are to become.
     kept: Box<[[u16; PAD]; HELD]>,
     held: Box<[[u16; PAD]; HELD]>,
 }
@@ -208,17 +208,17 @@ impl Default for LrScratch {
     }
 }
 
-/// Så många gränser mellan ränder ligger kvar i `Deblocked`.
+/// This many boundaries between stripes remain in `Deblocked`.
 pub const EDGES: usize = 4;
-/// Rader som sparas runt varje gräns, hälften på var sida.
+/// Rows saved around every boundary, half on each side.
 pub const EDGE_ROWS: usize = 4;
 
-/// UpscaledCurrFrame: bilden före CDEF. Av den läser filtren bara två rader på
-/// var sida om varje gräns mellan ränder, så bara de sparas.
+/// UpscaledCurrFrame: the picture before CDEF. The filters read only two rows of it on
+/// each side of every boundary between stripes, so only those are saved.
 #[derive(Clone, Copy)]
 pub struct Deblocked<'a, P: Pixel> {
     plane: PlaneRef<'a, P>,
-    /// subY om bara raderna runt gränserna finns, annars är `plane` hela planet.
+    /// subY if only the rows around the boundaries exist, otherwise `plane` is the whole plane.
     edges: Option<usize>,
 }
 
@@ -228,13 +228,13 @@ impl<'a, P: Pixel> Deblocked<'a, P> {
         Self { plane, edges: None }
     }
 
-    /// `plane` har `EDGE_ROWS` rader för var och en av de `EDGES` senaste
-    /// gränserna, på platsen som `edge_slot` säger.
+    /// `plane` has `EDGE_ROWS` rows for each of the `EDGES` latest
+    /// boundaries, at the position given by `edge_slot`.
     pub fn edges(plane: PlaneRef<'a, P>, sub_y: usize) -> Self {
         Self { plane, edges: Some(sub_y) }
     }
 
-    /// Raden `y`, högst två rader från gränsen före raden `edge`.
+    /// Row `y`, at most two rows from the boundary before row `edge`.
     #[inline(always)]
     fn row(&self, y: isize, edge: isize) -> &'a [P] {
         match self.edges {
@@ -248,36 +248,36 @@ impl<'a, P: Pixel> Deblocked<'a, P> {
     }
 }
 
-/// Första raden för gräns nummer `number`, den mellan rand `number - 1` och
+/// The first row for boundary number `number`, the one between stripe `number - 1` and
 /// `number`.
 pub fn edge_slot(number: usize) -> usize {
     number % EDGES * EDGE_ROWS
 }
 
-/// 7.17 för raderna y0..y1 (i planets egna punkter) i ett plan. `cdef` är
-/// UpscaledCdefFrame, `deblocked` är UpscaledCurrFrame och `dst` är LrFrame.
-/// Varje punkt i raderna skrivs: filtrerad, eller kopierad ur `cdef` där
-/// enheten är RESTORE_NONE eller planet inte filtreras.
+/// 7.17 for rows y0..y1 (in the plane's own pixels) in a plane. `cdef` is
+/// UpscaledCdefFrame, `deblocked` is UpscaledCurrFrame and `dst` is LrFrame.
+/// Every pixel in the rows is written: filtered, or copied from `cdef` where
+/// the unit is RESTORE_NONE or the plane is not filtered.
 ///
-/// Det som läses för raderna y0..y1: för varje rand s..e (`LrFrame::stripe`)
-/// som har rader bland dem, med a = max(y0, s) och b = min(y1, e),
-/// - ur `cdef`: raderna max(a - 3, s) .. min(b + 3, e),
-/// - ur `deblocked`: raderna max(a - 3, s - 2) .. s om randen inte är den
-///   översta, och raderna e .. min(b + 3, e + 2) om den inte är den understa.
+/// What is read for rows y0..y1: for every stripe s..e (`LrFrame::stripe`)
+/// that has rows among them, with a = max(y0, s) and b = min(y1, e),
+/// - from `cdef`: rows max(a - 3, s) .. min(b + 3, e),
+/// - from `deblocked`: rows max(a - 3, s - 2) .. s if the stripe is not the
+///   topmost, and rows e .. min(b + 3, e + 2) if it is not the bottommost.
 ///
-/// Alltså aldrig något utanför y0 - 3 .. y1 + 3, ur `deblocked` bara de två
-/// raderna närmast över och under en rand, och aldrig rader utanför bilden:
-/// den närmaste i bilden tas i stället.
+/// So never anything outside y0 - 3 .. y1 + 3, from `deblocked` only the two
+/// rows closest above and below a stripe, and never rows outside the picture:
+/// the closest one in the picture is taken instead.
 ///
-/// `dst` får vara samma plan som `cdef`, och är det i avkodaren. Då ska hela
-/// ränder tas, för en rand läser bara sig själv ur `cdef`, och enheterna ska
-/// börja vid en rand, som de alltid gör i en ström. Det som inte filtreras
-/// rörs då inte.
+/// `dst` may be the same plane as `cdef`, and is so in the decoder. Then whole
+/// stripes must be taken, because a stripe reads only itself from `cdef`, and the units must
+/// start at a stripe, as they always do in a stream. What is not filtered
+/// is then not touched.
 ///
-/// Förutsättningar: `cdef`, `deblocked` och `dst` är minst så stora som planet
-/// (`f.plane_width` gånger `f.plane_height`). Är en vy mindre räknas bara det som ryms i alla tre, och då
-/// är resultatet inte standardens vid kanten. Stämmer inte planets enheter
-/// (ingen storlek eller för litet rutnät) kopieras raderna.
+/// Preconditions: `cdef`, `deblocked` and `dst` are at least as large as the plane
+/// (`f.plane_width` by `f.plane_height`). If a view is smaller, only what fits in all three is
+/// computed, and then the result is not the standard's at the edge. If the plane's units are not
+/// right (no size or too small a grid) the rows are copied.
 #[allow(clippy::too_many_arguments)]
 pub fn restore_rows<P: Pixel>(
     f: &LrFrame,
@@ -311,7 +311,7 @@ pub fn restore_rows<P: Pixel>(
     };
     let unit_size = lr.loop_restoration_size;
     let (sub_x, sub_y) = f.subsampling(plane);
-    // En ruta om 4x4 lumapunkter, i planets punkter.
+    // A block of 4x4 luma pixels, in the plane's pixels.
     let (block_w, block_h) = (MI_SIZE >> sub_x, MI_SIZE >> sub_y);
     let bit_depth: u32 = match f.bit_depth {
         0..=8 => 8,
@@ -331,11 +331,11 @@ pub fn restore_rows<P: Pixel>(
 
     let mut y = y0;
     while y < y1 {
-        // 7.17.1 för rutan som raden ligger i.
+        // 7.17.1 for the block that the row lies in.
         (source.stripe_start, source.stripe_end) = f.stripe_of(plane, y);
         let luma_y = (y << sub_y) / MI_SIZE * MI_SIZE;
         let unit_row = (((luma_y + 8) >> sub_y) / unit_size).min(unit_rows - 1);
-        // Raderna härifrån som har samma rand och samma rad av enheter.
+        // The rows from here on that have the same stripe and the same row of units.
         let mut end = y1.min((source.stripe_end + 1) as usize);
         if unit_row + 1 < unit_rows {
             let next = (unit_row + 1).saturating_mul(unit_size).saturating_sub(8 >> sub_y);
@@ -343,7 +343,7 @@ pub fn restore_rows<P: Pixel>(
         }
         let end = end.max(y + 1);
 
-        // Kolumnerna strax till vänster om `x` väntar i `held`.
+        // The columns just to the left of `x` are waiting in `held`.
         let mut waiting = false;
         let mut x = 0;
         while x < width {
@@ -360,8 +360,8 @@ pub fn restore_rows<P: Pixel>(
                     let mut from = x;
                     while from < x_end {
                         let to = x_end.min(from + CHUNK);
-                        // På plats: nästa bit läser de sista kolumnerna i den
-                        // här som de var, så de får sina nya värden sedan.
+                        // In place: the next piece reads the last columns of this
+                        // one as they were, so they get their new values later.
                         let hold = in_place && to < width && to - from >= PAD && end - y <= HELD;
                         if hold {
                             columns(dst, to, (y, end), |row, i| scratch.kept[i] = row.map(|px| px.to_i32() as u16));
@@ -400,7 +400,7 @@ pub fn restore_rows<P: Pixel>(
     }
 }
 
-/// Kör `each` för de `PAD` kolumnerna till vänster om `x` i raderna y0..y1.
+/// Runs `each` for the `PAD` columns to the left of `x` in rows y0..y1.
 #[inline(always)]
 fn columns<P: Pixel>(dst: &mut PlaneMut<P>, x: usize, (y0, y1): (usize, usize), mut each: impl FnMut(&mut [P; PAD], usize)) {
     for (i, y) in (y0..y1).enumerate() {
@@ -416,14 +416,14 @@ fn copy_rect<P: Pixel>(src: PlaneRef<P>, dst: &mut PlaneMut<P>, (x0, x1): (usize
     }
 }
 
-/// Det filtren läser: de två bilderna, planets mått och randen som gäller.
+/// What the filters read: the two pictures, the plane's dimensions and the current stripe.
 struct Source<'a, P: Pixel> {
     cdef: PlaneRef<'a, P>,
     deblocked: Deblocked<'a, P>,
-    /// PlaneEndX + 1 och PlaneEndY + 1.
+    /// PlaneEndX + 1 and PlaneEndY + 1.
     width: usize,
     height: usize,
-    /// StripeStartY och StripeEndY.
+    /// StripeStartY and StripeEndY.
     stripe_start: isize,
     stripe_end: isize,
     bit_depth: u32,
@@ -431,8 +431,8 @@ struct Source<'a, P: Pixel> {
 }
 
 impl<'a, P: Pixel> Source<'a, P> {
-    /// 7.17.6 på höjden: i randen tas raden ur bilden efter CDEF, och utanför
-    /// den ur bilden före CDEF, högst två rader bort.
+    /// 7.17.6 vertically: inside the stripe the row is taken from the picture after CDEF, and outside
+    /// it from the picture before CDEF, at most two rows away.
     #[inline(always)]
     fn row(&self, y: isize) -> &'a [P] {
         let y = y.clamp(0, self.height as isize - 1);
@@ -446,19 +446,19 @@ impl<'a, P: Pixel> Source<'a, P> {
         &row[..self.width]
     }
 
-    /// 7.17.6 på bredden: punkterna x0 - PAD .. x1 + PAD i raden `y`, där de
-    /// utanför planet är kopior av den närmaste i det. `out` har precis så
-    /// många platser. Värdena hålls inom bitdjupet, så att summorna längre
-    /// fram har sina gränser också för en trasig bild.
+    /// 7.17.6 horizontally: pixels x0 - PAD .. x1 + PAD in row `y`, where those
+    /// outside the plane are copies of the closest one in it. `out` has exactly that
+    /// many positions. The values are kept within the bit depth, so that the sums further
+    /// on keep their limits also for a broken picture.
     fn load(&self, y: isize, xs: (usize, usize), out: &mut [u16]) {
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+        // SAFETY: the path comes from `cpu`, so the processor supports it.
         cpu::on_x86!(cpu::level(), k => return unsafe { k::load(self, y, xs, out) });
         self.load_plain(y, xs, out)
     }
 
-    /// Punkterna som `load` ger, utan att kopiera dem där de redan ligger så:
-    /// 16 bitar, och hela biten inne i planet. `room` används annars.
+    /// The pixels that `load` gives, without copying them where they already lie that way:
+    /// 16 bits, and the whole piece inside the plane. `room` is used otherwise.
     #[inline]
     fn line<'r>(&self, y: isize, (x0, x1): (usize, usize), room: &'r mut [u16]) -> &'r [u16]
     where
@@ -483,7 +483,7 @@ impl<'a, P: Pixel> Source<'a, P> {
         let to = (x1 + PAD).min(self.width);
         let (left, rest) = out.split_at_mut(PAD - (x0 - from));
         let (inner, right) = rest.split_at_mut(to - from);
-        // Gränsen prövas i 16 bitar, så att kompilatorn slipper räkna i 32.
+        // The limit is checked in 16 bits, so that the compiler does not have to compute in 32.
         let max = self.pixel_max as u16;
         for (o, px) in inner.iter_mut().zip(&row[from..to]) {
             *o = (px.to_i32() as u16).min(max);
@@ -506,8 +506,8 @@ fn wiener_coefficients(coeff: [i8; 3]) -> [i32; 7] {
     filter
 }
 
-/// 7.17.4 för en bit av en rand: kolumnerna x0..x1 (högst CHUNK) och raderna
-/// y0..y1, som alla hör till enheten `unit`.
+/// 7.17.4 for a piece of a stripe: columns x0..x1 (at most CHUNK) and rows
+/// y0..y1, which all belong to the unit `unit`.
 fn wiener_rect<P: Pixel>(
     src: &Source<P>,
     unit: &LrUnit,
@@ -519,7 +519,7 @@ fn wiener_rect<P: Pixel>(
     let w = x1 - x0;
     let vfilter = wiener_coefficients(unit.wiener[0]);
     let hfilter = wiener_coefficients(unit.wiener[1]);
-    // 7.11.3.2 med isCompound = 0.
+    // 7.11.3.2 with isCompound = 0.
     let (round0, round1) = if src.bit_depth == 12 { (5, 9) } else { (3, 11) };
     let offset = 1 << (src.bit_depth + FILTER_BITS as u32 - round0 - 1);
     let limit = (1 << (src.bit_depth + 1 + FILTER_BITS as u32 - round0)) - 1;
@@ -528,22 +528,22 @@ fn wiener_rect<P: Pixel>(
         let row = src.line(y0 as isize + k as isize - 3, (x0, x1), row);
         wiener_h(row, &hfilter, round0, (-offset, limit - offset), &mut scratch.mid[k % 7 * CHUNK..][..w]);
         if k >= 6 {
-            // Ringen håller raderna k - 6 ..= k, och den äldsta ligger efter den nyaste.
+            // The ring holds rows k - 6 ..= k, and the oldest lies after the newest.
             let rows = std::array::from_fn(|t| &scratch.mid[(k + 1 + t) % 7 * CHUNK..][..w]);
             wiener_v(rows, &vfilter, round1, src.pixel_max, dst.row_mut(x0, y0 + k - 6, w));
         }
     }
 }
 
-/// 7.17.4, det vågräta steget för en rad. `src` har tre punkter mer än `out`
-/// på var sida. Resultatet ryms i 16 bitar genom klippningen.
+/// 7.17.4, the horizontal step for one row. `src` has three pixels more than `out`
+/// on each side. The result fits in 16 bits thanks to the clipping.
 fn wiener_h(src: &[u16], filter: &[i32; 7], round0: u32, range: (i32, i32), out: &mut [i16]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::wiener_h(src, filter, round0, range, out) });
     #[cfg(target_arch = "aarch64")]
     if cpu::level() == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         return unsafe { neon::wiener_h(src, filter, round0, range, out) };
     }
     wiener_h_plain(src, filter, round0, range, out)
@@ -561,15 +561,15 @@ fn wiener_h_plain(src: &[u16], filter: &[i32; 7], round0: u32, (low, high): (i32
     }
 }
 
-/// 7.17.4, det lodräta steget för en rad. `rows` är de sju raderna efter det
-/// vågräta steget, uppifrån och ned, och var och en är minst så lång som `out`.
+/// 7.17.4, the vertical step for one row. `rows` is the seven rows after the
+/// horizontal step, from top to bottom, and each is at least as long as `out`.
 fn wiener_v<P: Pixel>(rows: [&[i16]; 7], filter: &[i32; 7], round1: u32, pixel_max: i32, out: &mut [P]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::wiener_v(rows, filter, round1, pixel_max, out) });
     #[cfg(target_arch = "aarch64")]
     if cpu::level() == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: all aarch64 processors have NEON.
         return unsafe { neon::wiener_v(rows, filter, round1, pixel_max, out) };
     }
     wiener_v_plain(rows, filter, round1, pixel_max, out)
@@ -589,7 +589,7 @@ fn wiener_v_plain<P: Pixel>(rows: [&[i16]; 7], filter: &[i32; 7], round1: u32, p
     }
 }
 
-/// Det 7.17.3 räknar ut en gång för en enhet och ett pass.
+/// What 7.17.3 computes once for a unit and a pass.
 #[derive(Clone, Copy)]
 struct BoxPass {
     n: u32,
@@ -598,8 +598,8 @@ struct BoxPass {
 }
 
 impl BoxPass {
-    /// Inget om passet är avstängt (r = 0). I Sgr_Params har pass 0 annars
-    /// alltid radien 2 och pass 1 radien 1, och det bygger `sgr_rect` på.
+    /// Nothing if the pass is turned off (r = 0). In Sgr_Params pass 0 otherwise
+    /// always has radius 2 and pass 1 radius 1, and `sgr_rect` relies on that.
     fn new(set: usize, pass: usize) -> Option<Self> {
         let r = u32::from(SGR_PARAMS[set][pass * 2]);
         let eps = u32::from(SGR_PARAMS[set][pass * 2 + 1]);
@@ -616,12 +616,12 @@ impl BoxPass {
     }
 }
 
-/// 7.17.2 och 7.17.3 för en bit av en rand: kolumnerna x0..x1 (högst CHUNK)
-/// och raderna y0..y1, som alla hör till enheten `unit`.
+/// 7.17.2 and 7.17.3 for a piece of a stripe: columns x0..x1 (at most CHUNK)
+/// and rows y0..y1, which all belong to the unit `unit`.
 ///
-/// A och B räknas rad för rad, från raden över biten till raden under den,
-/// och viktas genast längs raden. En rad i bilden blir färdig när A och B
-/// finns för raden under den.
+/// A and B are computed row by row, from the row above the piece to the row below it,
+/// and are weighted along the row at once. A row in the picture is finished when A and B
+/// exist for the row below it.
 fn sgr_rect<P: Pixel>(
     src: &Source<P>,
     unit: &LrUnit,
@@ -637,7 +637,7 @@ fn sgr_rect<P: Pixel>(
     let w2 = (1 << SGRPROJ_PRJ_BITS) - w0 - w1;
     let (w, h) = (x1 - x0, y1 - y0);
     let n = w + 2;
-    // Så många rader över och under den egna som summorna tar med.
+    // This many rows above and below its own the sums include.
     let reach = if pass0.is_some() { 2 } else { 1 };
     let LrScratch { row, sum3, sq3, sum5, sq5, box_sum, box_sq, a, b, a565, b565, a343, a444, b343, b444, flt0, flt1, .. } =
         scratch;
@@ -646,8 +646,8 @@ fn sgr_rect<P: Pixel>(
     let (flt0, flt1) = (&mut flt0[..w], &mut flt1[..w]);
     let mut line = [P::default(); CHUNK];
 
-    // Rad k av A och B hör till bildens rad y0 - 1 + k, och rad m av summorna
-    // längs raden till bildens rad y0 - 1 - reach + m.
+    // Row k of A and B belongs to the picture's row y0 - 1 + k, and row m of the sums
+    // along the row to the picture's row y0 - 1 - reach + m.
     let mut loaded = 0;
     for k in 0..h + 2 {
         while loaded <= k + 2 * reach {
@@ -661,8 +661,8 @@ fn sgr_rect<P: Pixel>(
             }
             loaded += 1;
         }
-        // Pass 0 använder bara de udda raderna av A och B. Rutornas översta
-        // rad är alltid jämn, så det är radens läge i bilden som avgör.
+        // Pass 0 uses only the odd rows of A and B. The top row of the
+        // blocks is always even, so it is the row's position in the picture that decides.
         let odd = (y0 + k) % 2 == 0;
         if let Some(pass) = pass0.filter(|_| odd) {
             add5(sum5, k, box_sum);
@@ -684,10 +684,10 @@ fn sgr_rect<P: Pixel>(
             continue;
         }
 
-        // Raderna k - 2, k - 1 och k av A och B ligger över, på och under den
-        // här raden i bilden.
+        // Rows k - 2, k - 1 and k of A and B lie above, on and below this
+        // row in the picture.
         let y = y0 + k - 2;
-        // Raden skrivs på samma plats, så den läses ur en kopia.
+        // The row is written in the same place, so it is read from a copy.
         line[..w].copy_from_slice(&src.cdef.row(y)[x0..x1]);
         let px = &line[..w];
         if pass0.is_some() {
@@ -712,15 +712,15 @@ fn sgr_rect<P: Pixel>(
     }
 }
 
-// Kärnorna i det självstyrda filtret är skrivna så att kompilatorn räknar dem
-// i vektorer. Var och en finns i två byggen av samma kod: det enkla, och i
-// `x86` ett med AVX2 påslaget.
+// The kernels in the self-guided filter are written so that the compiler computes them
+// in vectors. Each exists in two builds of the same code: the plain one, and in
+// `x86` one with AVX2 turned on.
 
-/// Summor längs raden över fem punkter, av värdena och av deras kvadrater.
-/// `src` har två punkter mer än resultatet på var sida.
+/// Sums along the row over five pixels, of the values and of their squares.
+/// `src` has two pixels more than the result on each side.
 fn box_h5(src: &[u16], sum: &mut [u32], sq: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::box_h5(src, sum, sq) });
     box_h5_plain(src, sum, sq)
 }
@@ -734,10 +734,10 @@ fn box_h5_plain(src: &[u16], sum: &mut [u32], sq: &mut [u32]) {
     }
 }
 
-/// Som `box_h5` över tre punkter. `src` har en punkt mer på var sida.
+/// Like `box_h5` over three pixels. `src` has one more pixel on each side.
 fn box_h3(src: &[u16], sum: &mut [u32], sq: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::box_h3(src, sum, sq) });
     box_h3_plain(src, sum, sq)
 }
@@ -751,10 +751,10 @@ fn box_h3_plain(src: &[u16], sum: &mut [u32], sq: &mut [u32]) {
     }
 }
 
-/// Summan av fem rader i följd ur ringen, från rad `first`.
+/// The sum of five consecutive rows from the ring, from row `first`.
 fn add5(ring: &[u32], first: usize, out: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::add5(ring, first, out) });
     add5_plain(ring, first, out)
 }
@@ -768,10 +768,10 @@ fn add5_plain(ring: &[u32], first: usize, out: &mut [u32]) {
     }
 }
 
-/// Summan av tre rader i följd ur ringen, från rad `first`.
+/// The sum of three consecutive rows from the ring, from row `first`.
 fn add3(ring: &[u32], first: usize, out: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::add3(ring, first, out) });
     add3_plain(ring, first, out)
 }
@@ -785,31 +785,31 @@ fn add3_plain(ring: &[u32], first: usize, out: &mut [u32]) {
     }
 }
 
-/// a2 i 7.17.3 ur z, där allt från 255 räknas som 255: 1 för noll, 256 för
-/// 255 och däremellan ((z << 8) + z / 2) / (z + 1).
+/// a2 in 7.17.3 from z, where everything from 255 up counts as 255: 1 for zero, 256 for
+/// 255 and in between ((z << 8) + z / 2) / (z + 1).
 ///
-/// Divisionen görs med flyttal, för då räknar kompilatorn hela raden i
-/// vektorer. Det blir samma tal: täljare och nämnare är små heltal som
-/// flyttalen har precis, och kvoten är antingen ett heltal eller minst 1/255
-/// ifrån ett, långt mer än avrundningen kan flytta den.
+/// The division is done in floating point, because then the compiler computes the whole row in
+/// vectors. The number is the same: numerator and denominator are small integers that
+/// floating point holds exactly, and the quotient is either an integer or at least 1/255
+/// away from one, far more than the rounding can move it.
 #[inline(always)]
 fn sgr_a2(z: u32) -> u32 {
     let z = z.min(255);
     let quotient = ((z << SGRPROJ_SGR_BITS) + z / 2) as i32 as f32 / (z + 1) as i32 as f32;
-    // SAFETY: z är högst 255, så kvoten ligger mellan 0 och 65407. Den vanliga
-    // omvandlingen prövar gränserna för varje tal och går då inte i vektorer.
+    // SAFETY: z is at most 255, so the quotient is between 0 and 65407. The ordinary
+    // conversion checks the limits for every number and then does not run in vectors.
     let quotient = unsafe { quotient.to_int_unchecked::<i32>() } as u32;
     quotient.max(1) + u32::from(z == 255)
 }
 
-/// 7.17.3: A och B för en rad ur summorna över rutan runt varje punkt.
+/// 7.17.3: A and B for one row from the sums over the box around every pixel.
 ///
-/// Med värden inom bitdjupet ryms allt i 32 bitar: b2 blir som mest
-/// 255 * 25 * 4095 * 164, strax under två upphöjt till 32, och p * s hålls
-/// där genom att p klipps vid ett värde som ändå ger z = 255.
+/// With values within the bit depth everything fits in 32 bits: b2 is at most
+/// 255 * 25 * 4095 * 164, just below two to the power of 32, and p * s is kept
+/// there by clipping p at a value that gives z = 255 anyway.
 fn sgr_ab(sq: &[u32], sum: &[u32], pass: &BoxPass, bit_depth: u32, a_out: &mut [u32], b_out: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::sgr_ab(sq, sum, pass, bit_depth, a_out, b_out) });
     sgr_ab_plain(sq, sum, pass, bit_depth, a_out, b_out)
 }
@@ -817,7 +817,7 @@ fn sgr_ab(sq: &[u32], sum: &[u32], pass: &BoxPass, bit_depth: u32, a_out: &mut [
 #[inline(always)]
 fn sgr_ab_plain(sq: &[u32], sum: &[u32], pass: &BoxPass, bit_depth: u32, a_out: &mut [u32], b_out: &mut [u32]) {
     let shift = bit_depth - 8;
-    // Round2 med n = 0 lägger inte till något.
+    // Round2 with n = 0 adds nothing.
     let (half_a, half_d) = ((1 << (2 * shift)) >> 1, (1 << shift) >> 1);
     let half_z = 1 << (SGRPROJ_MTABLE_BITS - 1);
     let p_max = (u32::MAX - half_z) / pass.s.max(1);
@@ -832,11 +832,11 @@ fn sgr_ab_plain(sq: &[u32], sum: &[u32], pass: &BoxPass, bit_depth: u32, a_out: 
     }
 }
 
-/// Vikterna 5, 6, 5 längs raden: de udda raderna i pass 0. `v` har en punkt
-/// mer än `out` på var sida.
+/// The weights 5, 6, 5 along the row: the odd rows in pass 0. `v` has one pixel
+/// more than `out` on each side.
 fn weigh_565(v: &[u32], out: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::weigh_565(v, out) });
     weigh_565_plain(v, out)
 }
@@ -848,11 +848,11 @@ fn weigh_565_plain(v: &[u32], out: &mut [u32]) {
     }
 }
 
-/// Vikterna i pass 1: 3, 4, 3 för raden över och raden under, och 4, 4, 4
-/// för raden själv.
+/// The weights in pass 1: 3, 4, 3 for the row above and the row below, and 4, 4, 4
+/// for the row itself.
 fn weigh_343_444(v: &[u32], out343: &mut [u32], out444: &mut [u32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::weigh_343_444(v, out343, out444) });
     weigh_343_444_plain(v, out343, out444)
 }
@@ -865,11 +865,11 @@ fn weigh_343_444_plain(v: &[u32], out343: &mut [u32], out444: &mut [u32]) {
     }
 }
 
-/// F i 7.17.3 för en rad: de viktade raderna av A och B läggs ihop, och
-/// `shift` är 5 när vikterna summerar till 32 och 4 när de summerar till 16.
+/// F in 7.17.3 for one row: the weighted rows of A and B are added up, and
+/// `shift` is 5 when the weights sum to 32 and 4 when they sum to 16.
 fn sgr_flt<P: Pixel, const N: usize>(a: [&[u32]; N], b: [&[u32]; N], px: &[P], shift: i32, out: &mut [i32]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::sgr_flt(a, b, px, shift, out) });
     sgr_flt_plain(a, b, px, shift, out)
 }
@@ -887,10 +887,10 @@ fn sgr_flt_plain<P: Pixel, const N: usize>(a: [&[u32]; N], b: [&[u32]; N], px: &
     }
 }
 
-/// 7.17.2: punkten vägs ihop med de filtrerade raderna som finns.
+/// 7.17.2: the pixel is weighted together with the filtered rows that exist.
 fn sgr_mix<P: Pixel>(px: &[P], flt: (Option<&[i32]>, Option<&[i32]>), w: [i32; 3], pixel_max: i32, out: &mut [P]) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(cpu::level(), k => return unsafe { k::sgr_mix(px, flt, w, pixel_max, out) });
     sgr_mix_plain(px, flt, w, pixel_max, out)
 }
@@ -943,14 +943,14 @@ mod tests {
             (self.next() >> 11) as usize % n
         }
 
-        /// Ett tal i low..=high.
+        /// A number in low..=high.
         fn between(&mut self, low: i32, high: i32) -> i32 {
             low + self.below((high - low + 1) as usize) as i32
         }
     }
 
-    /// Ett plan för prov. Steget är bredare än planet, och vyerna är precis
-    /// så stora som planet: en läsning utanför ger panik.
+    /// A plane for tests. The stride is wider than the plane, and the views are exactly
+    /// as large as the plane: a read outside causes a panic.
     #[derive(Clone)]
     struct Picture<P: Pixel> {
         data: Vec<P>,
@@ -987,8 +987,8 @@ mod tests {
         }
     }
 
-    /// Lutningar, kanter och brus av olika styrka, så att det självstyrda
-    /// filtret får både lugna och oroliga ytor.
+    /// Gradients, edges and noise of varying strength, so that the self-guided
+    /// filter gets both calm and busy areas.
     fn values(rng: &mut Rng, width: usize, height: usize, bit_depth: u8) -> Vec<u16> {
         let max = (1i64 << bit_depth) - 1;
         let noise = [0, 1, 2, 3, 8, 40, max][rng.below(7)];
@@ -1008,7 +1008,7 @@ mod tests {
         out
     }
 
-    /// En bild att filtrera: måtten, enheterna och de två bilderna för ett plan.
+    /// A picture to filter: the dimensions, the units and the two pictures for one plane.
     #[derive(Clone)]
     struct Case {
         frame_height: usize,
@@ -1047,7 +1047,7 @@ mod tests {
             (f.plane_width(self.plane), f.plane_height(self.plane))
         }
 
-        /// Filtrera raderna i de bitar som `pieces` säger, i den ordningen.
+        /// Filter the rows in the pieces given by `pieces`, in that order.
         fn run<P: Pixel>(&self, pieces: &[(usize, usize)]) -> Vec<Vec<i64>> {
             let (width, height) = self.size();
             let cdef = Picture::<P>::from_values(width, height, &self.cdef);
@@ -1148,8 +1148,8 @@ mod tests {
         case
     }
 
-    /// Texten i 7.17 bokstavligt: ruta för ruta och punkt för punkt, med
-    /// stora tal och utan genvägar.
+    /// The text in 7.17 literally: block by block and pixel by pixel, with
+    /// large numbers and without shortcuts.
     struct ByTheText<'a> {
         f: &'a LrFrame<'a>,
         upscaled_cdef_frame: &'a [Vec<i64>],
@@ -1247,7 +1247,7 @@ mod tests {
             }
         }
 
-        /// 7.17.3. A och B har en punkt extra runt om: plats [i + 1][j + 1].
+        /// 7.17.3. A and B have one extra pixel all around: position [i + 1][j + 1].
         fn box_filter(&self, x: i64, y: i64, w: i64, h: i64, set: usize, pass: usize) -> Vec<Vec<i64>> {
             let bit_depth = i64::from(self.f.bit_depth);
             let r = i64::from(SGR_PARAMS[set][pass * 2]);
@@ -1321,7 +1321,7 @@ mod tests {
             f
         }
 
-        /// 7.17.4, med 7.11.3.2 för isCompound = 0.
+        /// 7.17.4, with 7.11.3.2 for isCompound = 0.
         fn wiener_filter(&mut self, unit: &LrUnit, x: i64, y: i64, w: i64, h: i64) {
             let bit_depth = i64::from(self.f.bit_depth);
             let filter_bits = i64::from(FILTER_BITS);
@@ -1411,7 +1411,7 @@ mod tests {
         assert_eq!(wiener_coefficients([3, -7, 15]), [3, -7, 15, 106, 15, -7, 3]);
     }
 
-    /// a2 i 7.17.3 med textens heltal, för varje z.
+    /// a2 in 7.17.3 with the text's integers, for every z.
     #[test]
     fn a2_ar_textens_for_varje_z() {
         for z in 0..=1000u32 {
@@ -1502,7 +1502,7 @@ mod tests {
             for value in [0, 1, max / 2, max - 1, max] {
                 let mut case = flat_case(RESTORE_WIENER, bit_depth, value, &mut rng);
                 assert!(case.run_whole::<u16>().iter().flatten().all(|&v| v == i64::from(value)));
-                // Också med koefficienter som strömmen inte kan ge.
+                // Also with coefficients that the stream cannot give.
                 for unit in &mut case.units {
                     *unit = LrUnit { kind: RESTORE_WIENER, ..random_unit(&mut rng, 0, true) };
                 }
@@ -1511,10 +1511,10 @@ mod tests {
         }
     }
 
-    /// Med 8 bitar är en platt bild precis oförändrad. Med 10 och 12 bitar
-    /// ger texten en liten avvikelse för ljusa bilder, eftersom n * oneOverN
-    /// inte är precis 4096: där prövas bara att felet är litet och att det
-    /// är textens.
+    /// With 8 bits a flat picture is exactly unchanged. With 10 and 12 bits
+    /// the text gives a small deviation for bright pictures, since n * oneOverN
+    /// is not exactly 4096: there the test only checks that the error is small and that it
+    /// is the text's.
     #[test]
     fn platt_bild_ar_oforandrad_av_det_sjalvstyrda_filtret() {
         let mut rng = Rng(12);
@@ -1542,7 +1542,7 @@ mod tests {
             match round % 3 {
                 0 => case.frame_restoration_type = RESTORE_NONE,
                 1 => case.units.iter_mut().for_each(|unit| unit.kind = RESTORE_NONE),
-                // Ett rutnät som inte räcker till: planet kopieras.
+                // A grid that is not large enough: the plane is copied.
                 _ => case.grid = (case.grid.0 - 1, case.grid.1),
             }
             let (width, height) = case.size();
@@ -1552,7 +1552,7 @@ mod tests {
         }
     }
 
-    /// En bildpunkt som säger ifrån om den läses fast den inte får.
+    /// A pixel that complains if it is read when it must not be.
     #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
     struct Guarded(u16);
 
@@ -1571,7 +1571,7 @@ mod tests {
         }
     }
 
-    /// Raderna som får läsas enligt beskrivningen vid `restore_rows`.
+    /// The rows that may be read according to the description at `restore_rows`.
     fn rows_read(f: &LrFrame, plane: usize, y0: usize, y1: usize) -> (Vec<bool>, Vec<bool>) {
         let height = f.plane_height(plane);
         let (mut cdef, mut deblocked) = (vec![false; height], vec![false; height]);
@@ -1634,21 +1634,21 @@ mod tests {
         }
     }
 
-    /// Facit från dav1d. Två små nyckelbilder kodades med aomenc och
-    /// avkodades i tre steg: bara kantfiltret (`deblocked`), utan loop
-    /// restoration (`cdef`) och allt (`want`). Enhetens värden står inne i
-    /// strömmen och är framletade: de enda som ger dav1d:s bild. Här finns
-    /// bara raderna runt randgränsen vid rad 56, i hexadecimala tal, och allt
-    /// annat är förbjudet att läsa.
+    /// Reference from dav1d. Two small key frames were encoded with aomenc and
+    /// decoded in three steps: only the deblocking filter (`deblocked`), without loop
+    /// restoration (`cdef`) and everything (`want`). The values of the units are inside the
+    /// stream and were found by search: the only ones that give dav1d's picture. Here are
+    /// only the rows around the stripe boundary at row 56, in hexadecimal numbers, and everything
+    /// else is forbidden to read.
     struct FromDav1d {
         size: (usize, usize),
         unit: LrUnit,
-        /// Raderna i `cdef` som finns med.
+        /// The rows in `cdef` that are included.
         cdef_rows: std::ops::Range<usize>,
         cdef: &'static str,
-        /// Raderna 54..58.
+        /// Rows 54..58.
         deblocked: &'static str,
-        /// Raderna 48..64.
+        /// Rows 48..64.
         want: &'static str,
     }
 
@@ -1713,7 +1713,7 @@ mod tests {
         };
         for known in [&WIENER_FROM_DAV1D, &SGR_FROM_DAV1D] {
             let (width, height) = known.size;
-            // Rader som inte finns med får inte läsas.
+            // Rows that are not included must not be read.
             let picture = |rows: std::ops::Range<usize>, text: &str| {
                 let mut values = vec![FORBIDDEN; width * height];
                 let given = hex(text);
@@ -1733,7 +1733,7 @@ mod tests {
             assert_eq!((f.stripe(0, 55), f.stripe(0, 56)), (0..56, 56..height));
             let mut out = Picture::<Guarded>::new(width, height);
             let mut scratch = LrScratch::new();
-            // Rand för rand, som en avkodare gör det.
+            // Stripe by stripe, the way a decoder does it.
             restore_rows(&f, 0, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), 48, 56, &mut scratch);
             restore_rows(&f, 0, cdef.view(), Deblocked::whole(deblocked.view()), &mut out.view_mut(), 56, 64, &mut scratch);
             let want = hex(known.want);
@@ -1744,8 +1744,8 @@ mod tests {
         }
     }
 
-    /// Som i avkodaren: på plats, rand för rand, med bara raderna runt
-    /// gränserna kvar av bilden före CDEF.
+    /// As in the decoder: in place, stripe by stripe, with only the rows around
+    /// the boundaries left of the picture before CDEF.
     #[test]
     fn pa_plats_ger_samma_som_texten() {
         fn compare<P: Pixel>(case: &Case) {
@@ -1774,7 +1774,7 @@ mod tests {
         let mut count = 0;
         while count < 300 {
             let case = random_case(&mut rng);
-            // Enheter som en ström kan ha: gränserna mellan dem går mellan ränder.
+            // Units that a stream can have: the boundaries between them run between stripes.
             if case.unit_size % (64 >> case.frame().subsampling(case.plane).1) != 0 {
                 continue;
             }
@@ -1838,7 +1838,7 @@ mod tests {
         }
     }
 
-    /// Fyller med slump mellan gränserna, eller bara med gränserna själva.
+    /// Fills with random numbers between the limits, or only with the limits themselves.
     fn fill<T>(rng: &mut Rng, out: &mut [T], low: i32, high: i32, from: impl Fn(i32) -> T) {
         let kind = rng.below(6);
         for o in out.iter_mut() {
@@ -1851,8 +1851,8 @@ mod tests {
         }
     }
 
-    /// Filtertal som strömmen kan ge, och ibland vilka som helst som ryms i
-    /// dess fält.
+    /// Filter taps that the stream can give, and sometimes any that fit in
+    /// its field.
     fn random_filter(rng: &mut Rng) -> [i32; 7] {
         let coeff: [i8; 3] = match rng.below(6) {
             0 => [-128; 3],
@@ -1863,8 +1863,8 @@ mod tests {
         wiener_coefficients(coeff)
     }
 
-    /// round0, round1 och gränserna efter det vågräta steget, som
-    /// `wiener_rect` räknar dem.
+    /// round0, round1 and the limits after the horizontal step, as
+    /// `wiener_rect` computes them.
     fn wiener_rounding(bit_depth: u32) -> (u32, u32, (i32, i32)) {
         let (round0, round1) = if bit_depth == 12 { (5, 9) } else { (3, 11) };
         let offset = 1 << (bit_depth + FILTER_BITS as u32 - round0 - 1);
@@ -1872,14 +1872,14 @@ mod tests {
         (round0, round1, (-offset, limit - offset))
     }
 
-    /// Bredderna 0..200 en gång var, sedan slumpade.
+    /// The widths 0..200 once each, then random ones.
     fn width(rng: &mut Rng, round: usize) -> usize {
         if round < 200 { round } else { rng.below(CHUNK + 1) }
     }
 
-    /// Det vågräta steget i `kernel` mot det enkla: alla bredder, alla
-    /// bitdjup, de största och minsta värdena och filtertalen, och längder
-    /// som inte stämmer.
+    /// The horizontal step in `kernel` against the plain one: all widths, all
+    /// bit depths, the largest and smallest values and filter taps, and lengths
+    /// that do not match.
     fn check_wiener_h(kernel: impl Fn(&[u16], &[i32; 7], u32, (i32, i32), &mut [i16])) {
         let mut rng = Rng(0x51de);
         for round in 0..3000 {
@@ -1901,8 +1901,8 @@ mod tests {
         }
     }
 
-    /// Det lodräta steget i `kernel` mot det enkla. Det vågräta steget ger
-    /// bara värden inom sina gränser, men här prövas alla som ryms.
+    /// The vertical step in `kernel` against the plain one. The horizontal step gives
+    /// only values within its limits, but here all that fit are tested.
     fn check_wiener_v<P: Pixel>(kernel: impl Fn([&[i16]; 7], &[i32; 7], u32, i32, &mut [P])) {
         let mut rng = Rng(0x7e47);
         for round in 0..3000 {
@@ -1925,7 +1925,7 @@ mod tests {
         }
     }
 
-    /// 7.17.3 för A och B med textens ord, i 64 bitar.
+    /// 7.17.3 for A and B in the text's words, in 64 bits.
     fn ab_by_the_text(sq: &[u32], sum: &[u32], pass: &BoxPass, bit_depth: u32) -> (Vec<u32>, Vec<u32>) {
         let (mut a_out, mut b_out) = (Vec::new(), Vec::new());
         for (&sq, &sum) in sq.iter().zip(sum) {
@@ -1948,8 +1948,8 @@ mod tests {
         (a_out, b_out)
     }
 
-    /// En rad bildpunkter med tre extra på var sida, som `Source::load` ger
-    /// den: platt, brusig av olika styrka, eller bara svart och vitt.
+    /// A row of pixels with three extra on each side, as `Source::load` gives
+    /// it: flat, noisy with varying strength, or only black and white.
     fn padded_row(rng: &mut Rng, w: usize, bit_depth: u32) -> Vec<u16> {
         let max = (1i32 << bit_depth) - 1;
         let noise = [0, 1, 3, 12, 60, max][rng.below(6)];
@@ -1960,9 +1960,9 @@ mod tests {
             .collect()
     }
 
-    /// Kärnorna i det självstyrda filtret, steg för steg på slumpade rader,
-    /// med `sgr_ab` mot textens ord. `other` får varje stegs indata och den
-    /// enkla kodens svar, och kan pröva ett annat bygge av samma steg.
+    /// The kernels in the self-guided filter, step by step on random rows,
+    /// with `sgr_ab` against the text's words. `other` gets the input of every step and the
+    /// plain code's answer, and can test another build of the same step.
     fn check_sgr_steps(mut other: impl FnMut(&SgrStep)) {
         let mut rng = Rng(0xab);
         for round in 0..1500 {
@@ -1970,7 +1970,7 @@ mod tests {
             let w = if round < 140 { round.min(CHUNK) } else { 1 + rng.below(CHUNK) };
             let n = w + 2;
             let set = rng.below(SGR_PARAMS.len());
-            // Fem rader ur bilden, och summorna längs dem i en ring.
+            // Five rows from the picture, and the sums along them in a ring.
             let rows: [Vec<u16>; 5] = std::array::from_fn(|_| padded_row(&mut rng, w, bit_depth));
             let (mut sum5, mut sq5, mut sum3, mut sq3) = (vec![0; 5 * SUMS], vec![0; 5 * SUMS], vec![0; 5 * SUMS], vec![0; 5 * SUMS]);
             for (m, row) in rows.iter().enumerate() {
@@ -1996,7 +1996,7 @@ mod tests {
                     other(&SgrStep::Add3(&sq3, first, &box_sq));
                 }
                 if rng.below(40) == 0 {
-                    // Summor som ingen bild ger: z långt över 255.
+                    // Sums that no picture gives: z far above 255.
                     box_sum.iter_mut().for_each(|v| *v = rng.below(3) as u32);
                 }
                 sgr_ab_plain(&box_sq, &box_sum, &pass, bit_depth, &mut a, &mut b);
@@ -2029,7 +2029,7 @@ mod tests {
                     }
                 }
             }
-            // Vikter som strömmen kan ge, och ibland vilka som helst.
+            // Weights that the stream can give, and sometimes any at all.
             let xqd: [i32; 2] = if rng.below(4) == 0 {
                 [rng.between(-128, 127), rng.between(-128, 127)]
             } else {
@@ -2046,8 +2046,8 @@ mod tests {
         }
     }
 
-    /// Ett steg i `check_sgr_steps`: indata och den enkla kodens svar. Bara
-    /// x86-64 har ett andra bygge att jämföra med.
+    /// A step in `check_sgr_steps`: the input and the plain code's answer. Only
+    /// x86-64 has a second build to compare with.
     #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     enum SgrStep<'a> {
         BoxH5(&'a [u16], &'a [u32], &'a [u32]),
@@ -2066,7 +2066,7 @@ mod tests {
         check_sgr_steps(|_| ());
     }
 
-    /// Den enkla koden byggd med AVX2 ger samma tal som utan, steg för steg.
+    /// The plain code built with AVX2 gives the same numbers as without, step by step.
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn byggd_med_avx2_ger_samma_som_den_enkla() {
@@ -2074,7 +2074,7 @@ mod tests {
             return;
         }
         let byte = |px: &[u16]| -> Vec<u8> { px.iter().map(|&v| v as u8).collect() };
-        // SAFETY: AVX2 finns, det är just prövat.
+        // SAFETY: AVX2 is available, that was just checked.
         check_sgr_steps(|step| unsafe {
             match *step {
                 SgrStep::BoxH5(row, sum, sq) => {
@@ -2151,12 +2151,12 @@ mod tests {
         if !is_x86_feature_detected!("avx2") {
             return;
         }
-        // SAFETY: AVX2 finns, det är just prövat.
+        // SAFETY: AVX2 is available, that was just checked.
         unsafe {
             check_wiener_h(|src, filter, round0, range, out| x86::wiener_h(src, filter, round0, range, out));
             check_wiener_v::<u8>(|rows, filter, round1, pixel_max, out| x86::wiener_v(rows, filter, round1, pixel_max, out));
             check_wiener_v::<u16>(|rows, filter, round1, pixel_max, out| x86::wiener_v(rows, filter, round1, pixel_max, out));
-            // En bildpunkt av annan sort går den enkla vägen.
+            // A pixel of another type takes the plain path.
             check_wiener_v::<Guarded>(|rows, filter, round1, pixel_max, out| x86::wiener_v(rows, filter, round1, pixel_max, out));
         }
     }
@@ -2164,18 +2164,18 @@ mod tests {
     #[cfg(target_arch = "aarch64")]
     #[test]
     fn neon_ger_samma_som_den_enkla() {
-        // SAFETY: NEON finns på alla aarch64. Det gäller alla anrop nedan.
+        // SAFETY: all aarch64 processors have NEON. This applies to all calls below.
         unsafe {
             check_wiener_h(|src, filter, round0, range, out| neon::wiener_h(src, filter, round0, range, out));
             check_wiener_v::<u8>(|rows, filter, round1, pixel_max, out| neon::wiener_v(rows, filter, round1, pixel_max, out));
             check_wiener_v::<u16>(|rows, filter, round1, pixel_max, out| neon::wiener_v(rows, filter, round1, pixel_max, out));
-            // En bildpunkt av annan sort går den enkla vägen.
+            // A pixel of another type takes the plain path.
             check_wiener_v::<Guarded>(|rows, filter, round1, pixel_max, out| neon::wiener_v(rows, filter, round1, pixel_max, out));
         }
     }
 
-    /// Hur lång tid ett plan om 1920x1080 tar med varje filter, i
-    /// nanosekunder per punkt. Kör med
+    /// How long a 1920x1080 plane takes with every filter, in
+    /// nanoseconds per pixel. Run with
     /// `cargo test --release --lib -- --exact lr::tests::fart --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2211,7 +2211,7 @@ mod tests {
                 let mut best = f64::MAX;
                 for _ in 0..15 {
                     let start = std::time::Instant::now();
-                    // Rand för rand, som avkodaren gör.
+                    // Stripe by stripe, as the decoder does.
                     let mut y = 0;
                     while y < height {
                         let end = case.frame().stripe(0, y).end;
@@ -2228,8 +2228,8 @@ mod tests {
         measure::<u16>(12);
     }
 
-    /// Tiden för varje kärna för sig, i nanosekunder per punkt, över rader om
-    /// `CHUNK` punkter: den enkla, och den som `cpu::level()` väljer. Kör med
+    /// The time for every kernel separately, in nanoseconds per pixel, over rows of
+    /// `CHUNK` pixels: the plain one, and the one `cpu::level()` chooses. Run with
     /// `cargo test --release --lib -- --exact lr::tests::fart_per_karna --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2265,7 +2265,7 @@ mod tests {
             let pass5 = BoxPass::new(0, 0).unwrap();
             let pass3 = BoxPass::new(0, 1).unwrap();
             let weights = [-30, 40, 118];
-            // Kärnan `$plain` och den som väljs åt `$best`, varannan gång.
+            // The kernel `$plain` and the one chosen for `$best`, alternating.
             macro_rules! time {
                 ($name:expr, $round:ident, $plain:expr, $best:expr) => {{
                     let mut times = [f64::MAX; 2];

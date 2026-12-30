@@ -1,6 +1,6 @@
-//! Tabellerna i RFC 6716, avsnitt 4.2. Fördelningarna har alltid summan 256.
+//! The tables in RFC 6716, section 4.2. The distributions always have the sum 256.
 
-/// Vilka av två eller tre ramar som har en reserv.
+/// Which of two or three frames have a backup copy.
 pub const LBRR: [&[u8]; 2] = [&[0, 53, 53, 150], &[0, 41, 20, 29, 41, 15, 28, 82]];
 pub const STEREO: [&[u8]; 3] = [
     &[7, 2, 1, 1, 1, 10, 24, 8, 1, 1, 3, 23, 92, 23, 3, 1, 1, 8, 24, 10, 1, 1, 1, 2, 7], &[85, 86, 85],
@@ -19,7 +19,7 @@ pub const GAIN_DELTA: &[u8] = &[
     6, 5, 11, 31, 132, 21, 8, 4, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1,
 ];
-/// Smalt otonande, smalt tonande, brett otonande, brett tonande.
+/// Narrow unvoiced, narrow voiced, wide unvoiced, wide voiced.
 pub const LSF_FIRST: [&[u8]; 4] = [
     &[44, 34, 30, 19, 21, 12, 11, 3, 3, 2, 16, 2, 2, 1, 5, 2, 1, 3, 3, 1, 1, 2, 2, 2, 3, 1, 9, 9, 2, 7, 2,
     1], &[1, 10, 1, 8, 3, 8, 8, 14, 13, 14, 1, 14, 12, 13, 11, 11, 12, 11, 10, 10, 11, 8, 9, 8, 7, 8, 1, 1,
@@ -168,7 +168,7 @@ pub const LAG_LOW: [&[u8]; 3] = [
     &[64, 64, 64, 64], &[43, 42, 43, 43, 42, 43], &[32, 32, 32, 32, 32, 32, 32, 32],
 ];
 pub const LAG_DELTA: &[u8] = &[46, 2, 2, 3, 4, 6, 10, 15, 26, 38, 30, 22, 15, 10, 7, 6, 4, 4, 2, 2, 2];
-/// Smalt 10 ms, smalt 20 ms, brett 10 ms, brett 20 ms.
+/// Narrow 10 ms, narrow 20 ms, wide 10 ms, wide 20 ms.
 pub const CONTOUR: [&[u8]; 4] = [
     &[143, 50, 63], &[68, 12, 21, 17, 19, 22, 30, 24, 17, 16, 10], &[91, 46, 39, 19, 14, 12, 8, 7, 6, 5, 5,
     4], &[33, 22, 18, 16, 15, 14, 14, 13, 13, 10, 9, 9, 8, 6, 6, 6, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 2, 2, 2,
@@ -260,7 +260,7 @@ pub const SPLIT_2: [&[u8]; 16] = [
     25, 32, 36, 36, 32, 25, 17, 10, 5, 2, 1], &[1, 2, 4, 7, 13, 21, 28, 34, 36, 34, 28, 21, 13, 7, 4, 2, 1],
 ];
 pub const LSB: &[u8] = &[136, 120];
-/// Per signaltyp, förskjutning och antal pulser.
+/// Per signal type, offset and number of pulses.
 pub const SIGN: [[u8; 2]; 42] = [
     [2, 254], [207, 49], [189, 67], [179, 77], [174, 82], [163, 93], [157, 99], [58, 198], [245, 11], [238,
     18], [232, 24], [225, 31], [220, 36], [211, 45], [1, 255], [210, 46], [190, 66], [178, 78], [169, 87],

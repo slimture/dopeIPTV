@@ -1,10 +1,10 @@
-//! SRT, WebVTT och ASS: hela filer och i Matroska. FFmpeg gör om från det ena
-//! formatet till det andra, och vi ska läsa samma sak i båda.
+//! SRT, WebVTT and ASS: whole files and in Matroska. FFmpeg converts from one format to the other, and
+//! we must read the same thing in both.
 use crate::common::{Temp, ffmpeg};
 use crate::tools::{Random, decode, text};
 use dopeplayer::text::{Align, Content, Cue, Look, Event, Height, Style, Text, Writing, ass, file, srt, tx3g, vtt};
 
-/// Varje tecken med sin stil: fet, kursiv, understruken och färg.
+/// Each character with its style: bold, italic, underlined and color.
 type Letter = (char, bool, bool, bool, Option<[u8; 3]>);
 
 fn letters(text: &Text, colors: bool) -> Vec<Letter> {
@@ -16,9 +16,9 @@ fn letters(text: &Text, colors: bool) -> Vec<Letter> {
         for span in &line.spans {
             let s = &span.style;
             let color = s.color.filter(|_| colors).map(|c| [c[0], c[1], c[2]]);
-            // Vitt är det som gäller från början i FFmpegs ASS-stil.
+            // White is what applies from the start in FFmpeg's ASS style.
             let color = color.filter(|c| *c != [255; 3]);
-            // På ett mellanslag syns bara understrykningen.
+            // On a space only the underline is visible.
             out.extend(span.text.chars().map(|c| {
                 if c == ' ' { (c, false, false, s.underline, None) } else { (c, s.bold, s.italic, s.underline, color) }
             }));
@@ -44,7 +44,7 @@ fn clock(centi: i64, mark: char, digits: usize) -> String {
     format!("{hours}:{:02}:{:02}{mark}{part}", s / 60 % 60, s % 60)
 }
 
-/// Samma slumpade texter i alla tre formaten.
+/// The same random texts in all three formats.
 pub fn source(r: &mut Random, count: usize) -> Source {
     let mut out = Source {
         srt: String::new(),
@@ -96,27 +96,27 @@ pub fn source(r: &mut Random, count: usize) -> Source {
         out.vtt += &format!("{} --> {}\n{vtt}\n\n", clock(at, '.', 3), clock(end, '.', 3));
         out.ass += &format!("Dialogue: 0,{},{},Default,,0,0,0,,{ass}\n", clock(at, '.', 2), clock(end, '.', 2));
         out.times.push((at * 900, end * 900));
-        // Ibland långt fram, men under tio timmar, som är det mesta FFmpeg skriver i ASS.
+        // Sometimes far ahead, but below ten hours, which is the most FFmpeg writes in ASS.
         at = end + if r.below(20) == 0 { 60_000 } else { r.below(200) as i64 };
     }
     out
 }
 
-/// ffmpeg gör om till TTML. Stilarna tappar den.
+/// ffmpeg converts to TTML. It loses the styles.
 pub fn ttml(source: &Source) -> String {
     let input = Temp::unique(".srt");
     std::fs::write(&input.0, &source.srt).unwrap();
     String::from_utf8(ffmpeg(&["-copyts", "-i", &input.0, "-c:s", "ttml", "-f", "ttml"], &[])).unwrap()
 }
 
-/// Samma tider och ord som SRT-filen, ur ffmpegs TTML som fil och i MP4.
+/// The same times and words as the SRT file, from ffmpeg's TTML as a file and in MP4.
 #[test]
 fn samma_texter_i_ttml() {
     let source = source(&mut Random(34), 200);
     let plain = |cues: &[Cue]| -> Vec<_> { cues.iter().map(|c| (c.start, c.end, text(c).plain())).collect() };
     let right = plain(&file(source.srt.as_bytes()));
     assert_eq!(plain(&file(ttml(&source).as_bytes())), right);
-    // Allt i MP4 blir ett enda prov, och hopp på flera minuter klarar ffmpeg inte att skriva där.
+    // Everything in MP4 becomes one single sample, and jumps of several minutes ffmpeg cannot write there.
     let clock = |s: usize| format!("00:{:02}:{:02},000", s / 60, s % 60);
     let even: String = (1..100).map(|n| format!("{n}\n{} --> {}\nrad {n}\nåäö\n\n", clock(3 * n), clock(3 * n + 2))).collect();
     let right = plain(&file(even.as_bytes()));
@@ -171,7 +171,7 @@ fn samma_texter_i_matroska() {
     }
 }
 
-/// ffmpeg skriver stilarna som tx3g har dem, och läser dem själv tillbaka till SRT.
+/// ffmpeg writes the styles as tx3g has them, and reads them back to SRT itself.
 #[test]
 fn samma_texter_i_mp4() {
     let mut r = Random(33);
@@ -186,21 +186,21 @@ fn samma_texter_i_mp4() {
         .collect();
     let back = file(&ffmpeg(&["-copyts", "-i", &film.0, "-c:s", "srt", "-f", "srt"], &[]));
     same("tx3g mot ffmpeg", &cues, &back, true);
-    // ffmpeg skriver inga färger, och tappar en stil inuti en annan. Färger prövas i `tx3g_for_hand`.
+    // ffmpeg writes no colors, and loses a style inside another. Colors are tested in `tx3g_for_hand`.
     let plain = |cues: &[Cue]| -> Vec<_> { cues.iter().map(|c| (c.start, c.end, text(c).plain())).collect() };
     assert_eq!(plain(&cues), plain(&file(source.srt.as_bytes())));
-    // Vanlig undertext: mitten, nederst.
+    // Ordinary subtitle: center, bottom.
     assert!(cues.iter().all(|c| text(c).place == Default::default()));
 }
 
-/// Det ffmpeg inte skriver: UTF-16, en annan plats, och en stil som gäller allt.
+/// What ffmpeg does not write: UTF-16, another place, and a style that applies to everything.
 #[test]
 fn tx3g_for_hand() {
-    // Flaggor, vänster, överst, bakgrund, ruta, och sedan stilen: kursiv och gul.
+    // Flags, left, top, background, box, and then the style: italic and yellow.
     let entry = [&[0, 0, 0, 0, 0, 0][..], &[0; 12], &[0, 0, 0, 0, 0, 1, 2, 18, 255, 255, 0, 255]].concat();
     let header = tx3g::Header::new(&entry);
     let words: Vec<u8> = [0xfeff].into_iter().chain("Åh𝄞\nnej".encode_utf16()).flat_map(u16::to_be_bytes).collect();
-    // Tecken 4 och 5, efter radbytet, är feta. En okänd låda före ska hoppas över.
+    // Characters 4 and 5, after the line break, are bold. An unknown box before is to be skipped.
     let styles = [&[0, 0, 0, 9][..], b"hlitx", &[0, 0, 0, 22], b"styl", &[0, 1, 0, 4, 0, 6, 0, 1, 1, 18, 255, 255, 255, 255]].concat();
     let sample = [&(words.len() as u16).to_be_bytes()[..], &words, &styles].concat();
     let t = header.packet(&sample).unwrap();
@@ -241,7 +241,7 @@ fn webvtt_plats_och_taggar() {
     let p = read("x", "vertical:rl line:25%,center size:50% position:30%,line-left align:end").place;
     assert_eq!((p.writing, p.y, p.vertical), (Writing::VerticalLeft, Some(Height::Part(0.25)), Align::Center));
     assert_eq!((p.x, p.width, p.horizontal, p.justify), (Some(0.3), Some(0.5), Align::Start, Align::End));
-    // Fel i en inställning rör inte de andra.
+    // An error in one setting does not touch the others.
     let p = read("x", "line:abc size:200% position: align:start hej").place;
     assert_eq!((p.y, p.x, p.width, p.justify), (None, None, None, Align::Start));
 
@@ -376,7 +376,7 @@ fn gamla_ssa_filer() {
     assert_eq!((s.color, s.outline, s.bold), (Some([255, 255, 0, 255]), Some([255, 0, 0, 255]), true));
 }
 
-/// MicroDVD som FFmpeg läser den: tider, stil, rader och plats.
+/// MicroDVD as FFmpeg reads it: times, style, lines and place.
 #[test]
 fn microdvd_som_ffmpeg() {
     let source = "{1}{1}25\n{25}{50}{P:0}Topp\n{75}{100}{P:1}Botten\n{125}{150}{y:i}Rad ett|rad två\n{175}{200}{Y:b}Rad ett|rad två\n\
@@ -400,14 +400,14 @@ fn microdvd_bildfrekvens_och_konstiga_rader() {
     assert_eq!(times(&at(plain, Some(24.0))), [(900_000, 1_800_000), (2_700_000, 3_150_000), (5_400_000, 5_850_000)]);
     assert_eq!(at(plain, None)[0].start, 900_900, "23,976 när inget är känt");
     assert_eq!(text(&at(plain, None)[2]).plain(), "Sist{hej}");
-    // Det som står i filen går före filmen, och är ingen text.
+    // What the file says goes before the film, and is not a text.
     for head in ["{1}{1}24.000", "{0}{0}24", "{1}{1}24,0 "] {
         assert_eq!(times(&at(&format!("\u{feff}{head}\r\n{plain}"), Some(50.0)))[0], (900_000, 1_800_000), "{head}");
     }
     let styled = at("{DEFAULT}{}{Y:i}{c:$00ffff}\n{0}{25}Gul|{c:$zz}text\n{30}{55}{c:$ff0000}Blå", Some(25.0));
     let style = |cue: &Cue, line: usize| (text(cue).lines[line].spans[0].style.italic, text(cue).lines[line].spans[0].style.color.unwrap());
     assert_eq!([style(&styled[0], 0), style(&styled[0], 1), style(&styled[1], 0)], [(true, [255, 255, 0, 255]), (true, [255, 255, 0, 255]), (true, [0, 0, 255, 255])]);
-    // Inget av det här är MicroDVD, eller går att läsa.
+    // None of this is MicroDVD, or can be read.
     for other in ["{a}{b}c", "{1}2", "", "{", "1\n00:00:01,000 --> 00:00:02,000\n{1}Hej\n"] {
         assert!(!dopeplayer::text::microdvd::is(other), "{other}");
     }
@@ -418,7 +418,7 @@ fn microdvd_bildfrekvens_och_konstiga_rader() {
     }
 }
 
-/// Riktningstecken i en svensk text gör ingenting, men i hebreiska behövs de.
+/// Direction characters in a Swedish text do nothing, but in Hebrew they are needed.
 #[test]
 fn riktningstecken_i_svensk_text() {
     let shown = |source: &str, language: Option<&str>| {
@@ -432,6 +432,6 @@ fn riktningstecken_i_svensk_text() {
     assert!(shown(turned, Some("heb")).contains('\u{202b}') && shown("\u{200f}2024!", Some("ar-EG")).contains('\u{200f}'));
     let mixed = "\u{200f}שלום 5!";
     assert_eq!(shown(mixed, Some("swe")), mixed, "här finns bokstäver åt vänster");
-    // Och andra osynliga tecken rörs inte.
+    // And other invisible characters are not touched.
     assert_eq!(shown("sam\u{ad}tal \u{200b}nu", Some("swe")), "sam\u{ad}tal \u{200b}nu");
 }

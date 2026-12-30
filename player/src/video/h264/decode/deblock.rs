@@ -1,24 +1,24 @@
-//! Filtret över blockkanter (ITU-T H.264, 8.7.2.2 till 8.7.2.4): själva
-//! räkningen för en rad prov tvärs över en kant. Den enkla koden tar en
-//! rad i taget och är facit, och den snabba åtta eller sexton.
+//! The filter over block edges (ITU-T H.264, 8.7.2.2 to 8.7.2.4): the
+//! calculation itself for a row of samples across an edge. The plain code takes one
+//! row at a time and is the reference, and the fast one eight or sixteen.
 use super::pixel::Pixel;
 use super::tables::{ALPHA, BETA, TC0};
 use crate::video::lanes::{Lanes, Path, Way, Work};
 
-/// Trösklarna för en kant (8.7.2.2), redan skalade efter bitdjupet.
+/// The thresholds for an edge (8.7.2.2), already scaled by the bit depth.
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub alpha: i32,
     pub beta: i32,
-    /// tC0 för bS 1 till 3.
+    /// tC0 for bS 1 to 3.
     pub tc0: [i32; 3],
-    /// tC0 och ett till för varje bS, ett för 4 och noll där inget ska
-    /// göras.
+    /// tC0 plus one for every bS, one for 4 and zero where nothing is to be
+    /// done.
     levels: [i16; 8],
 }
 
 impl Limits {
-    /// `qp` är medelvärdet av de två makroblockens.
+    /// `qp` is the average of those of the two macroblocks.
     pub fn new(qp: i32, offset_a: i32, offset_b: i32, depth: u8) -> Self {
         let a = (qp + offset_a).clamp(0, 51) as usize;
         let b = (qp + offset_b).clamp(0, 51) as usize;
@@ -32,15 +32,15 @@ impl Limits {
         Self { alpha, beta, tc0, levels }
     }
 
-    /// Med alfa eller beta noll ändras inget.
+    /// With alpha or beta zero nothing changes.
     #[inline(always)]
     pub fn idle(&self) -> bool {
         self.alpha == 0 || self.beta == 0
     }
 }
 
-/// En rad lumaprov över en kant. `q0` är första provet efter kanten och
-/// `step` avståndet mellan proven tvärs över den.
+/// A row of luma samples over an edge. `q0` is the first sample after the edge and
+/// `step` the distance between the samples across it.
 #[inline(always)]
 pub fn luma_line<P: Pixel>(plane: &mut [P], q0: usize, step: usize, bs: u8, t: &Limits, max: i32) {
     let p = |i: usize| plane[q0 - (i + 1) * step].get();
@@ -84,7 +84,7 @@ pub fn luma_line<P: Pixel>(plane: &mut [P], q0: usize, step: usize, bs: u8, t: &
     }
 }
 
-/// En rad kromaprov över en kant: bara p0 och q0 ändras.
+/// A row of chroma samples over an edge: only p0 and q0 change.
 #[inline(always)]
 pub fn chroma_line<P: Pixel>(plane: &mut [P], q0: usize, step: usize, bs: u8, t: &Limits, max: i32) {
     let (p1, p0) = (plane[q0 - 2 * step].get(), plane[q0 - step].get());
@@ -103,29 +103,29 @@ pub fn chroma_line<P: Pixel>(plane: &mut [P], q0: usize, step: usize, bs: u8, t:
     }
 }
 
-/// En kant och dess trösklar: första provet efter kanten i `plane`.
+/// An edge and its thresholds: the first sample after the edge in `plane`.
 pub struct Side<'a, P> {
     pub plane: &'a mut [P],
     pub at: usize,
     pub t: &'a Limits,
 }
 
-/// Hur kanten ligger, lika för alla plan som filtreras på en gång.
+/// How the edge lies, the same for all planes that are filtered at once.
 #[derive(Clone, Copy)]
 pub struct Shape<'a> {
-    /// Avståndet mellan proven tvärs över kanten.
+    /// The distance between the samples across the edge.
     pub step: usize,
-    /// Och mellan två rader längs den.
+    /// And between two rows along it.
     pub along: usize,
-    /// En styrka för var `per`:e rad.
+    /// One strength for every `per` rows.
     pub bs: &'a [u8],
     pub per: usize,
-    /// Kromats filter, som bara ändrar ett prov på var sida.
+    /// The chroma filter, which only changes one sample on each side.
     pub chroma: bool,
     pub max: i32,
 }
 
-/// En hel kant i ett plan.
+/// A whole edge in a plane.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn edge<P: Pixel>(plane: &mut [P], at: usize, step: usize, along: usize, bs: &[u8], per: usize, chroma: bool, t: &Limits, max: i32) {
@@ -134,13 +134,13 @@ pub fn edge<P: Pixel>(plane: &mut [P], at: usize, step: usize, along: usize, bs:
     }
 }
 
-/// En kant i ett plan, eller samma kant i Cb och Cr med var sina trösklar.
+/// An edge in a plane, or the same edge in Cb and Cr with their own thresholds.
 pub struct Edge<'a, 'b, P, const M: usize> {
     pub sides: [Side<'a, P>; M],
     pub shape: Shape<'b>,
 }
 
-/// Flest rader i en kant.
+/// The most rows in an edge.
 const LINES: usize = 16;
 
 impl<P: Pixel, const M: usize> Work for Edge<'_, '_, P, M> {
@@ -163,7 +163,7 @@ impl<P: Pixel, const M: usize> Work for Edge<'_, '_, P, M> {
         let mut spread = [[0u8; 8]; LINES / 8];
         let hard;
         if let (&[a, b, c, d], 2 | 4) = (bs, per) {
-            // Det vanliga: fyra styrkor för fyra eller två rader var.
+            // The usual case: four strengths for four or two rows each.
             let all = u32::from_le_bytes([a, b, c, d]);
             let fours = all & 0x0404_0404;
             hard = fours != 0;
@@ -188,8 +188,8 @@ impl<P: Pixel, const M: usize> Work for Edge<'_, '_, P, M> {
         if step != 1 && along != 1 {
             return self.plain();
         }
-        // Så långt från kanten läses det: fyra prov åt var sida när den
-        // är lodrät, annars bara de rader som behövs.
+        // How far from the edge is read: four samples to each side when it
+        // is vertical, otherwise only the rows that are needed.
         let level = along == 1;
         let reach = if !level || (hard && !chroma) { 4 } else if chroma { 2 } else { 3 };
         for side in &self.sides {
@@ -198,8 +198,8 @@ impl<P: Pixel, const M: usize> Work for Edge<'_, '_, P, M> {
         let kind = (hard, chroma);
         let max = self.shape.max;
         let mut sides = self.sides;
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan för alla raderna.
+        // SAFETY: the processor is promised by the caller, and the bounds are
+        // checked above for all the rows.
         unsafe {
             if V::N == 16 && lines == LINES {
                 for side in sides.iter_mut() {
@@ -224,15 +224,15 @@ impl<P: Pixel, const M: usize> Work for Edge<'_, '_, P, M> {
     }
 }
 
-/// Styrkan 4 längs hela kanten, se `Whole::bs`.
+/// Strength 4 along the whole edge, see `Whole::bs`.
 pub const HARD: u32 = 0x0404_0404;
 
-/// En hel kant i ett makroblock, med fyra styrkor i var sin byte: 4 på alla
-/// eller ingen. I luman är den sexton prov lång och bara `at[0]` och `t[0]`
-/// gäller. Med `CHROMA` är den åtta, i Cb och Cr på en gång. Med `LEVEL` är
-/// den vågrät.
+/// A whole edge in a macroblock, with four strengths in a byte each: 4 on all
+/// or none. In luma it is sixteen samples long and only `at[0]` and `t[0]`
+/// apply. With `CHROMA` it is eight, in Cb and Cr at once. With `LEVEL` it is
+/// horizontal.
 pub struct Whole<'a, P, const LEVEL: bool, const CHROMA: bool> {
-    /// Första provet efter kanten.
+    /// The first sample after the edge.
     pub at: [*mut P; 2],
     pub stride: usize,
     pub bs: u32,
@@ -241,11 +241,11 @@ pub struct Whole<'a, P, const LEVEL: bool, const CHROMA: bool> {
 }
 
 /// # Safety
-/// Processorn ska klara `Y`. Fyra prov ska gå att läsa och skriva på var sida
-/// om kanten, utom för kroma med `LEVEL`, där två räcker.
+/// The processor must support `Y`. Four samples must be readable and writable on each side
+/// of the edge, except for chroma with `LEVEL`, where two are enough.
 #[inline(always)]
 pub unsafe fn whole<Y: Way, P: Pixel, const LEVEL: bool, const CHROMA: bool>(edge: Whole<P, LEVEL, CHROMA>) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::call(edge) }
 }
 
@@ -256,7 +256,7 @@ impl<P: Pixel, const LEVEL: bool, const CHROMA: bool> Work for Whole<'_, P, LEVE
         let (step, along) = if LEVEL { (self.stride, 1) } else { (1, self.stride) };
         let (reach, per) = if CHROMA { (2, 2) } else { (4, 4) };
         for side in 0..if CHROMA { 2 } else { 1 } {
-            // SAFETY: lovat av den som gjorde kanten.
+            // SAFETY: promised by the one that made the edge.
             let plane = unsafe { std::slice::from_raw_parts_mut(self.at[side].sub(reach * step), (2 * reach - 1) * step + (4 * per - 1) * along + 1) };
             edge_plain(plane, reach * step, step, along, &self.bs.to_le_bytes(), per, CHROMA, self.t[side], self.max);
         }
@@ -267,7 +267,7 @@ impl<P: Pixel, const LEVEL: bool, const CHROMA: bool> Work for Whole<'_, P, LEVE
         let Self { at, stride, bs, t, max } = self;
         let (step, along) = if LEVEL { (stride, 1) } else { (1, stride) };
         let double = twice(bs);
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             macro_rules! filter {
                 ($eight:expr, $lanes:ty, $next:literal) => {
@@ -298,19 +298,19 @@ impl<P: Pixel, const LEVEL: bool, const CHROMA: bool> Work for Whole<'_, P, LEVE
     }
 }
 
-/// Åtta rader tvärs över en kant på två ställen. Ett register med åtta tal
-/// tar bara det första.
+/// Eight rows across an edge in two places. A register of eight numbers
+/// only takes the first.
 struct Eight<'a, P> {
     at: [*mut P; 2],
     step: usize,
     along: usize,
-    /// En styrka för varje rad.
+    /// One strength for each row.
     bs: [&'a [u8; 8]; 2],
     t: [&'a Limits; 2],
     max: i32,
 }
 
-/// Varje byte två gånger.
+/// Every byte twice.
 #[inline(always)]
 fn twice(four: u32) -> u64 {
     let v = u64::from(four);
@@ -320,13 +320,13 @@ fn twice(four: u32) -> u64 {
 }
 
 impl<P: Pixel> Eight<'_, P> {
-    /// `LEVEL`: kanten är vågrät. `NEXT`: de två ställena ligger intill
-    /// varandra. `kind` är om styrkan är 4, och om det är kromats filter.
+    /// `LEVEL`: the edge is horizontal. `NEXT`: the two places are next to
+    /// each other. `kind` is whether the strength is 4, and whether it is the chroma filter.
     ///
     /// # Safety
-    /// Processorn ska klara `L`. Åt var sida om kanten ska fyra prov gå att
-    /// läsa och skriva, eller med `LEVEL` två för kroma, tre för luma och
-    /// fyra med styrkan 4.
+    /// The processor must support `L`. On each side of the edge four samples must be
+    /// readable and writable, or with `LEVEL` two for chroma, three for luma and
+    /// four with strength 4.
     #[inline(always)]
     unsafe fn filter<L: Lanes, const LEVEL: bool, const NEXT: bool>(&self, (hard, chroma): (bool, bool)) {
         let (reads, writes) = match (chroma, hard) {
@@ -334,9 +334,9 @@ impl<P: Pixel> Eight<'_, P> {
             (false, false) => (3, 2),
             (false, true) => (4, 3),
         };
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
-            // Raderna eller kolumnerna från p3 till q3.
+            // The rows or columns from p3 to q3.
             let mut l = [L::all(0); 8];
             macro_rules! place {
                 ($i:expr, $n:expr) => {
@@ -349,8 +349,8 @@ impl<P: Pixel> Eight<'_, P> {
                 };
             }
             if LEVEL {
-                // Inga iteratorer: `take` och `skip` byggs ibland som egna
-                // funktioner, utan processorns instruktioner.
+                // No iterators: `take` and `skip` are sometimes built as separate
+                // functions, without the processor's instructions.
                 let mut i = 4 - reads;
                 while i < 4 + reads {
                     l[i] = if NEXT { L::read_dots(place!(i, 0)) } else { L::read_two([place!(i, 0).cast_const(), place!(i, 1).cast_const()]) };
@@ -367,7 +367,7 @@ impl<P: Pixel> Eight<'_, P> {
                 }
                 l = L::turn8(l);
             }
-            // tC0 och ett till för varje rad, ur sidans tabell.
+            // tC0 plus one for each row, from the table of the side.
             let t = &self.t;
             let bs = L::read_two([self.bs[0].as_ptr(), self.bs[1].as_ptr()]);
             let mut level = bs.pick(&t[0].levels);
@@ -408,25 +408,25 @@ impl<P: Pixel> Eight<'_, P> {
     }
 }
 
-/// Clip1, eller inget alls när proven ändå kapas till byte sist.
+/// Clip1, or nothing at all when the samples are clipped to bytes at the end anyway.
 #[inline(always)]
 fn clip<L: Lanes>(v: L, max: Option<L>) -> L {
     if let Some(max) = max { v.within(L::all(0), max) } else { v }
 }
 
-/// p1 eller q1 med bS under 4: (far + middle - 2 * near) >> 1, högst tC0.
+/// p1 or q1 with bS below 4: (far + middle - 2 * near) >> 1, at most tC0.
 #[inline(always)]
 fn moved<L: Lanes>(far: L, near: L, middle: L, tc0: L, on: L) -> L {
     near.plus(far.plus(middle).down::<1>().minus(near).within(L::all(0).minus(tc0), tc0).and(on))
 }
 
-/// bS under 4 (8.7.2.3). `tc0` gäller där `on` är satt. Utan `max` görs
-/// Clip1 när proven blir byte igen.
+/// bS below 4 (8.7.2.3). `tc0` applies where `on` is set. Without `max`
+/// Clip1 is done when the samples become bytes again.
 #[inline(always)]
 fn normal<L: Lanes>(l: &mut [L; 8], tc0: L, on: L, beta: L, chroma: bool, max: Option<L>) {
     let [_, p2, p1, p0, q0, q1, q2, _] = *l;
     let (ap, aq) = (beta.above(p2.apart(p0)), beta.above(q2.apart(q0)));
-    // tC är tC0 och ett till för var sida som är jämn; för kroma ett.
+    // tC is tC0 plus one for each side that is smooth; for chroma plus one.
     let tc = if chroma { tc0.plus(L::all(1)) } else { tc0.minus(ap).minus(aq) };
     let a = q0.minus(p0);
     let a = a.plus(a);
@@ -446,7 +446,7 @@ fn weak<L: Lanes>(x1: L, x0: L, y1: L) -> L {
     x1.plus(x1).plus(x0).plus(y1).plus(L::all(2)).down::<2>()
 }
 
-/// Den ena sidans tre prov med bS 4, med x för den och y för den andra.
+/// The three samples of one side with bS 4, with x for that side and y for the other.
 #[inline(always)]
 fn strong_side<L: Lanes>([x0, x1, x2, x3]: [L; 4], y0: L, y1: L, on: L, small: L, beta: L) -> [L; 3] {
     let (two, four) = (L::all(2), L::all(4));
@@ -459,7 +459,7 @@ fn strong_side<L: Lanes>([x0, x1, x2, x3]: [L; 4], y0: L, y1: L, on: L, small: L
     [x0.choose(weak(x1, x0, y1), on).choose(n0, full), x1.choose(n1, full), x2.choose(n2, full)]
 }
 
-/// bS 4 (8.7.2.4). `small` är satt där steget över kanten är litet.
+/// bS 4 (8.7.2.4). `small` is set where the step over the edge is small.
 #[inline(always)]
 fn strong<L: Lanes>(l: &mut [L; 8], on: L, small: L, beta: L, chroma: bool) {
     let [p3, p2, p1, p0, q0, q1, q2, q3] = *l;
@@ -472,7 +472,7 @@ fn strong<L: Lanes>(l: &mut [L; 8], on: L, small: L, beta: L, chroma: bool) {
     [l[4], l[5], l[6]] = strong_side([q0, q1, q2, q3], p0, p1, on, small, beta);
 }
 
-/// Samma, en rad i taget.
+/// The same, one row at a time.
 #[allow(clippy::too_many_arguments)]
 pub fn edge_plain<P: Pixel>(
     plane: &mut [P],
@@ -520,18 +520,18 @@ mod tests {
     #[test]
     fn svag_kant_slatas_ut_och_skarp_far_vara() {
         let t = Limits::new(36, 0, 0, 8);
-        // Ett litet steg över kanten jämnas ut.
+        // A small step over the edge is smoothed out.
         let mut line = [60u8, 60, 60, 60, 66, 66, 66, 66];
         luma_line(&mut line, 4, 1, 4, &t, 255);
         assert_eq!(line, [60, 61, 62, 62, 64, 65, 65, 66]);
-        // Ett stort steg är en riktig kant i bilden.
+        // A large step is a real edge in the picture.
         let mut line = [20u8, 20, 20, 20, 200, 200, 200, 200];
         luma_line(&mut line, 4, 1, 4, &t, 255);
         assert_eq!(line, [20, 20, 20, 20, 200, 200, 200, 200]);
-        // Med styrka under 4 flyttas p0 och q0 högst tC.
+        // With strength below 4 p0 and q0 are moved by at most tC.
         let mut line = [60u8, 60, 60, 60, 70, 70, 70, 70];
         luma_line(&mut line, 4, 1, 1, &t, 255);
-        // tC0 är 2 vid 36, och båda sidor är jämna: tC = 4.
+        // tC0 is 2 at 36, and both sides are smooth: tC = 4.
         assert_eq!(line, [60, 60, 62, 64, 66, 68, 70, 70]);
         let mut line = [60u8, 60, 60, 60, 70, 70, 70, 70];
         chroma_line(&mut line, 4, 1, 1, &t, 255);
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn en_kant_at_vardera_hallet() {
         let t = Limits::new(36, 0, 0, 8);
-        // Samma steg lodrätt och vågrätt ska ge samma svar.
+        // The same step vertically and horizontally must give the same answer.
         let mut tall = [0u8; 64];
         let mut wide = [0u8; 64];
         for y in 0..8 {
@@ -564,8 +564,8 @@ mod tests {
         assert_eq!(tall[4 * 8 + 3], 60);
     }
 
-    /// Ytor med brus, jämna fält och små steg, i alla lägen, mot den enkla
-    /// koden. Vart annat varv ligger kanten så nära ytans slut som det går.
+    /// Surfaces with noise, flat areas and small steps, in all positions, against the plain
+    /// code. Every other round the edge is as close to the end of the surface as possible.
     fn all_paths<P: Pixel>(depth: u8) {
         const S: usize = 48;
         let max = (1i32 << depth) - 1;
@@ -617,7 +617,7 @@ mod tests {
         assert!(changed.iter().all(|&c| c > 200), "{changed:?}");
     }
 
-    /// `Whole` mot den enkla koden, med planet precis så stort som det måste.
+    /// `Whole` against the plain code, with the plane exactly as large as it has to be.
     fn whole_paths<P: Pixel, const LEVEL: bool, const CHROMA: bool>(depth: u8) {
         let max = (1i32 << depth) - 1;
         let mut seed = 5u32;
@@ -643,7 +643,7 @@ mod tests {
             for path in Path::all() {
                 let mut got = original.clone();
                 let [a, b] = &mut got;
-                // SAFETY: planen har just det som en kant läser och skriver.
+                // SAFETY: the planes have exactly what an edge reads and writes.
                 let at = unsafe { [a.as_mut_ptr().add(at), if CHROMA { b.as_mut_ptr().add(at) } else { a.as_mut_ptr().add(at) }] };
                 path.run(Whole::<P, LEVEL, CHROMA> { at, stride, bs, t: [&t[0], &t[planes - 1]], max });
                 assert!(got == want, "{path:?} omgång {round}: bS {bs:x}, vågrät {LEVEL}, kroma {CHROMA}");

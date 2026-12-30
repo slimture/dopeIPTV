@@ -1,28 +1,28 @@
-//! Färger och ljusstyrka, så som filen beskriver dem.
+//! Colors and brightness, the way the file describes them.
 use super::mkv::ebml::{Elements, float, uint};
 use super::mp4::boxes::Fields;
 
-/// Talen för färger är de i ITU-T H.273; 2 betyder okänt.
+/// The numbers for colors are those in ITU-T H.273; 2 means unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColourInfo {
     pub primaries: u8,
-    /// Till exempel 16 för PQ (HDR10) och 18 för HLG.
+    /// For example 16 for PQ (HDR10) and 18 for HLG.
     pub transfer: u8,
     pub matrix: u8,
-    /// Hela skalan används. Saknas när filen inget säger.
+    /// The full range is used. Missing when the file says nothing.
     pub full_range: Option<bool>,
     pub mastering: Option<Mastering>,
-    /// Ljusaste punkten, och ljusaste bilden i genomsnitt, i cd/m².
+    /// The brightest pixel, and the brightest picture on average, in cd/m².
     pub light: Option<(u16, u16)>,
 }
 
-/// Skärmen som bilden gjordes på (SMPTE ST 2086).
+/// The display the picture was made on (SMPTE ST 2086).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mastering {
-    /// Rött, grönt och blått som x och y, i steg om 0,00002.
+    /// Red, green and blue as x and y, in steps of 0.00002.
     pub primaries: [(u16, u16); 3],
     pub white: (u16, u16),
-    /// I steg om 0,0001 cd/m².
+    /// In steps of 0.0001 cd/m².
     pub brightest: u32,
     pub darkest: u32,
 }
@@ -43,12 +43,12 @@ fn place(x: f64, y: f64) -> (u16, u16) {
 }
 
 impl ColourInfo {
-    /// Sägs det något alls?
+    /// Is anything stated at all?
     pub fn known(self) -> Option<Self> {
         (self != Self::default()).then_some(self)
     }
 
-    /// Med det som fattas här hämtat därifrån.
+    /// With what is missing here taken from there.
     pub fn or(self, other: Option<Self>) -> Self {
         let Some(other) = other else { return self };
         let said = |a, b| if a == 2 { b } else { a };
@@ -62,7 +62,7 @@ impl ColourInfo {
         }
     }
 
-    /// `Colour` i Matroska (RFC 9559, 5.1.4.1.28.16).
+    /// `Colour` in Matroska (RFC 9559, 5.1.4.1.28.16).
     pub fn from_mkv(data: &[u8]) -> Option<Self> {
         let mut info = Self::default();
         let (mut most, mut average) = (None, None);
@@ -86,7 +86,7 @@ impl ColourInfo {
         info.known()
     }
 
-    /// Lådorna i en MP4-beskrivning. `get` hittar en låda.
+    /// The boxes in an MP4 description. `get` finds a box.
     pub fn from_mp4<'a>(get: impl Fn(&[u8; 4]) -> Option<&'a [u8]>) -> Option<Self> {
         let mut info = Self::default();
         let small = |v: Option<u16>| v.and_then(|v| u8::try_from(v).ok()).unwrap_or(2);
@@ -106,7 +106,7 @@ impl ColourInfo {
         info.mastering = get(b"mdcv").and_then(|d| {
             let mut fields = Fields(d);
             let mut pair = || Some((fields.u16()?, fields.u16()?));
-            // Grönt, blått, rött, som i H.265.
+            // Green, blue, red, as in H.265.
             let (green, blue, red, white) = (pair()?, pair()?, pair()?, pair()?);
             Some(Mastering { primaries: [red, green, blue], white, brightest: fields.u32()?, darkest: fields.u32()? })
         });
@@ -114,7 +114,7 @@ impl ColourInfo {
             let mut fields = Fields(d);
             Some((fields.u16()?, fields.u16()?))
         });
-        // VP9 har egna lådor ("VP Codec ISO Media File Format Binding").
+        // VP9 has its own boxes ("VP Codec ISO Media File Format Binding").
         info.mastering = info.mastering.or_else(|| {
             let (_, _, mut fields) = Fields::full(get(b"SmDm")?)?;
             let mut pair = || Some(place(f64::from(fields.u16()?) / 65536.0, f64::from(fields.u16()?) / 65536.0));

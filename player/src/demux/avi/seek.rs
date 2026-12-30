@@ -1,23 +1,23 @@
-//! Hopp i filen, se `MkvDemuxer` för hur anroparen gör sin del.
+//! Seeking in the file, see `MkvDemuxer` for how the caller does its part.
 use super::{AviDemuxer, Mode, Stream};
 use crate::demux::Codec;
 use std::cmp::Reverse;
 
-/// Ljudet får ligga så här långt före bilden det hör till. Längre bort är filen
-/// inte varvad, och då läses strömmarna var för sig, se `apart`.
+/// The audio may be this far before the picture it belongs to. Further away the file is not
+/// interleaved, and then the streams are read separately, see `apart`.
 pub const APART: u64 = 16 << 20;
-/// Så mycket får saknas i registret utan att filen läses för det.
+/// This much may be missing from the index without the file being read because of it.
 const NEAR: u64 = 90_000;
 
 impl AviDemuxer {
-    /// Strömmen som hoppen rättar sig efter: helst bilden.
+    /// The stream that seeking goes by: preferably the picture.
     pub(super) fn main(&self) -> Option<usize> {
         let sound = || self.tracks.iter().position(|t| t.audio.is_some());
         self.streams.iter().position(|s| s.video).or_else(sound)
     }
 
-    /// Det längsta av bild och ljud, för vilket som helst kan ta slut sist. Ljud i ett okänt
-    /// format hörs aldrig, så det räknas inte.
+    /// The longest of picture and audio, because either can end last. Audio in an unknown format is never
+    /// heard, so it does not count.
     pub(super) fn longest(&self, end: impl Fn(&Stream) -> u64) -> Option<u64> {
         self.streams.iter().zip(&self.tracks).filter(|(s, t)| s.video || t.audio.is_some() && !matches!(t.codec, Codec::Unknown(_))).map(|(s, _)| end(s)).max()
     }
@@ -45,7 +45,7 @@ impl AviDemuxer {
             return self.jump_to(self.movi_end, Mode::Index { goal });
         }
         self.clear_index();
-        // En ström i taget, för varje del av registret fortsätter den förra.
+        // One stream at a time, because each part of the index continues the previous one.
         self.places.sort_by_key(|p| Reverse(*p));
         self.next_index(goal);
     }
@@ -61,14 +61,14 @@ impl AviDemuxer {
         if stream.index.key(u64::MAX).is_none() {
             return self.distrust(goal);
         }
-        // Räcker det inte till målet får resten läsas.
+        // If it does not reach the target the rest has to be read.
         let end = stream.time(stream.index.end());
-        // Ljudet kan vara längre, men det är bildens register som avgör.
+        // The audio can be longer, but it is the index of the picture that decides.
         let whole = if stream.length > 0 { Some(stream.time(stream.length)) } else { self.duration };
         if goal >= end && whole.is_none_or(|d| d > end + NEAR) { self.scan(goal) } else { self.land(goal) }
     }
 
-    /// Registret pekar fel. Då byggs det om av det som ligger i filen.
+    /// The index points wrong. Then it is rebuilt from what is in the file.
     pub(super) fn distrust(&mut self, goal: u64) {
         self.places.clear();
         self.clear_index();
@@ -77,13 +77,13 @@ impl AviDemuxer {
         }
         self.wrong += 1;
         if self.wrong > 3 {
-            // Filen ändras under oss: spela det som kommer.
+            // The file is changing under us: play what comes.
             return self.mode = Mode::Play;
         }
         self.scan(goal);
     }
 
-    /// Läser vidare från där registret tar slut: vid den sista biten som står i det.
+    /// Reads on from where the index ends: at the last chunk listed in it.
     fn scan(&mut self, goal: u64) {
         let known = self.streams.iter().any(|s| !s.index.is_empty());
         let from = self.covered - u64::from(known);
@@ -91,7 +91,7 @@ impl AviDemuxer {
         self.jump_to(from, Mode::Scan { goal });
     }
 
-    /// Går till den sista nyckelbilden före målet, eller lite före för ljudets skull.
+    /// Goes to the last key frame before the target, or a little earlier for the sake of the audio.
     pub(super) fn land(&mut self, goal: u64) {
         let Some(main) = self.main() else { return };
         if let Some((stream, at)) = self.unread() {
@@ -99,7 +99,7 @@ impl AviDemuxer {
         }
         self.streams.iter_mut().for_each(|s| s.order.reset());
         let Some((key, count)) = self.streams[main].index.key(self.streams[main].at(goal)) else {
-            // Ingen nyckelbild alls: från början.
+            // No key frame at all: from the beginning.
             let first = self.movi.map_or(0, |m| m + 4);
             self.streams.iter_mut().for_each(|s| (s.count, s.gate, s.lost) = (0, 0, true));
             self.streams.iter_mut().filter_map(|s| s.texts.as_mut()).for_each(|t| t.seek(0));
@@ -129,10 +129,10 @@ impl AviDemuxer {
         self.jump_to(from, Mode::Land { goal });
     }
 
-    /// Slut på data. Under ett hopp är det också ett svar.
+    /// End of data. During a seek that is also an answer.
     pub(super) fn end_reached(&mut self) {
         if self.duration.is_none() && matches!(self.mode, Mode::Play | Mode::Scan { .. }) {
-            // Huvudet sa inget, för att inspelningen bröts. Nu vet vi.
+            // The header said nothing, because the recording was interrupted. Now we know.
             self.duration = self.longest(|s| s.time(s.count));
         }
         match self.mode {

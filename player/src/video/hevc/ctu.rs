@@ -1,5 +1,5 @@
-//! Skivdata: träden och allt under dem (ITU-T H.265, 7.3.8), och det som
-//! avkodaren minns om bilden medan den byggs.
+//! Slice data: the CTUs and everything below them (ITU-T H.265, 7.3.8), and what
+//! the decoder remembers about the picture while it is being built.
 use super::bits::{Bits, Fault, Res, unescape};
 use super::cabac::{self, Cabac, Contexts};
 use super::frame::{Format, FrameBuf, Pixel, PlaneMut, PlaneRef};
@@ -12,22 +12,22 @@ use super::sps::Sps;
 use super::step::{self, Step};
 use crate::video::lanes::Path;
 
-/// Märken för varje ruta om 4x4 i `Info::flags`.
+/// Marks for each 4x4 square in `Info::flags`.
 pub(super) const TU_LEFT: u8 = 1;
 pub(super) const TU_TOP: u8 = 2;
 pub(super) const PU_LEFT: u8 = 4;
 pub(super) const PU_TOP: u8 = 8;
-/// Lumablocket som täcker rutan har koefficienter.
+/// The luma block that covers the square has coefficients.
 pub(super) const CODED: u8 = 16;
-/// Rutan hör till ett kodblock med intraprediktion, som `CU_INTRA`.
+/// The square belongs to a coding block with intra prediction, like `CU_INTRA`.
 pub(super) const INTRA: u8 = 32;
 
-/// Märken för varje minsta kodblock i `Info::cu`.
+/// Marks for each smallest coding block in `Info::cu`.
 pub(super) const CU_SKIP: u8 = 1;
 pub(super) const CU_INTRA: u8 = 2;
-/// Slingfiltren ska låta blocket vara (pcm eller cu_transquant_bypass).
+/// The loop filters must leave the block alone (pcm or cu_transquant_bypass).
 pub(super) const CU_NO_FILTER: u8 = 4;
-/// CtDepth i de två översta bitarna.
+/// CtDepth in the two top bits.
 pub(super) const CU_DEPTH: u32 = 6;
 
 pub(super) const PART_2NX2N: u8 = 0;
@@ -39,14 +39,14 @@ pub(super) const PART_2NXND: u8 = 5;
 pub(super) const PART_NLX2N: u8 = 6;
 pub(super) const PART_NRX2N: u8 = 7;
 
-/// Rörelsen i en ruta om 4x4.
+/// The motion in a 4x4 square.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct MvField {
     pub mv: [[i16; 2]; 2],
-    /// Platsen i listan, eller -1 när listan inte används.
+    /// The position in the list, or -1 when the list is not used.
     pub ref_idx: [i8; 2],
-    /// Samma bild som plats i `Picture::refs`, så att rutor i olika skivor
-    /// går att jämföra.
+    /// The same picture as a position in `Picture::refs`, so that squares in different slices
+    /// can be compared.
     pub pic: [u8; 2],
 }
 
@@ -56,10 +56,10 @@ impl Default for MvField {
     }
 }
 
-/// SAO för ett träd (7.4.9.3.2).
+/// SAO for a CTU (7.4.9.3.2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Sao {
-    /// SaoTypeIdx: 0 ingen, 1 band, 2 kant.
+    /// SaoTypeIdx: 0 none, 1 band, 2 edge.
     pub kind: [u8; 3],
     pub band: [u8; 3],
     pub class: [u8; 3],
@@ -67,7 +67,7 @@ pub(super) struct Sao {
     pub offset: [[i16; 4]; 3],
 }
 
-/// Platsen i z-ordning för en ruta i ett träd: index är y * 16 + x.
+/// The position in z-order for a square in a CTU: the index is y * 16 + x.
 static ZSCAN: [u8; 256] = {
     let mut table = [0u8; 256];
     let mut i = 0;
@@ -85,10 +85,10 @@ static ZSCAN: [u8; 256] = {
     table
 };
 
-/// Det avkodaren minns om bilden som byggs. Återanvänds från bild till bild.
+/// What the decoder remembers about the picture being built. Reused from picture to picture.
 #[derive(Default)]
 pub(super) struct Info {
-    /// Bredd och höjd i rutor om 4x4, i minsta kodblock och i träd.
+    /// Width and height in 4x4 squares, in smallest coding blocks and in CTUs.
     pub w4: usize,
     pub h4: usize,
     pub wcb: usize,
@@ -96,35 +96,35 @@ pub(super) struct Info {
     pub wctb: usize,
     pub hctb: usize,
     pub mvf: Vec<MvField>,
-    /// IntraPredModeY, och DC där det inte finns något.
+    /// IntraPredModeY, and DC where there is none.
     pub intra_mode: Vec<u8>,
     pub flags: Vec<u8>,
     pub cu: Vec<u8>,
     /// QpY.
     pub qp: Vec<i8>,
-    /// SliceAddrRs för skivan som trädet hör till. `u32::MAX` är inte avkodat.
+    /// SliceAddrRs for the slice that the CTU belongs to. `u32::MAX` is not decoded.
     pub ctb_slice: Vec<u32>,
-    /// Vilket skivsegment i `Picture::slices`.
+    /// Which slice segment in `Picture::slices`.
     pub ctb_segment: Vec<u16>,
     pub sao: Vec<Sao>,
-    /// Så många träd är avkodade i varje rad.
+    /// This many CTUs are decoded in each row.
     pub row_count: Vec<u32>,
-    /// Så många rader har gått genom avblockningen.
+    /// This many rows have gone through deblocking.
     pub rows_filtered: usize,
-    /// Nedersta raden i trädraden ovanför, före filtren, för varje plan.
-    /// Två i taget: jämna och udda trädrader.
+    /// The bottom row of the CTU row above, before the filters, for each plane.
+    /// Two at a time: even and odd CTU rows.
     pub top: [[Vec<u16>; 2]; 3],
-    /// Rader som SAO behöver se ofiltrerade, se `sao.rs`.
+    /// Rows that SAO needs to see unfiltered, see `sao.rs`.
     pub sao_lines: [Vec<u16>; 3],
-    /// bS för radens lodräta och vågräta kanter, se `deblock.rs`.
+    /// bS for the vertical and horizontal edges of the row, see `deblock.rs`.
     pub bs: [Vec<u8>; 2],
-    /// ScalingFactor för varje storlek och matris, rad för rad.
+    /// ScalingFactor for each size and matrix, row by row.
     pub scaling: Vec<u8>,
 }
 
 impl Info {
-    /// Ungefär så många byte blir det för en bild av den formen: det som finns för varje
-    /// ruta om 4x4. Resten är litet bredvid.
+    /// Roughly this many bytes are used for a picture of that shape: what exists for each
+    /// 4x4 square. The rest is small next to it.
     pub fn memory(format: &Format) -> usize {
         format.width.div_ceil(4) * format.height.div_ceil(4) * (size_of::<MvField>() + 3)
     }
@@ -165,13 +165,13 @@ impl Info {
     }
 }
 
-/// En bild att bygga på, med sina plan.
+/// A picture to build on, with its planes.
 pub(super) struct Reference<'a, P> {
     pub frame: &'a FrameBuf,
     pub planes: [PlaneRef<'a, P>; 3],
 }
 
-/// Kodenheten som avkodas just nu.
+/// The coding unit being decoded right now.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Cu {
     pub x: usize,
@@ -180,10 +180,10 @@ pub(super) struct Cu {
     pub intra: bool,
     pub bypass: bool,
     pub part: u8,
-    /// IntraPredModeY och IntraPredModeC för varje del.
+    /// IntraPredModeY and IntraPredModeC for each part.
     pub luma_modes: [u8; 4],
     pub chroma_modes: [u8; 4],
-    /// intra_chroma_pred_mode var 4: färgen följer luma.
+    /// intra_chroma_pred_mode was 4: the color follows luma.
     pub chroma_derived: [bool; 4],
     pub max_trafo_depth: usize,
     pub intra_split: bool,
@@ -191,12 +191,12 @@ pub(super) struct Cu {
     pub depth: usize,
 }
 
-/// Det som står i en prediction_unit( ).
+/// What is in a prediction_unit( ).
 #[derive(Clone, Copy, Default)]
 pub(super) struct PuSyntax {
     pub merge: bool,
     pub merge_idx: usize,
-    /// Vilka listor som används: bit 0 och bit 1.
+    /// Which lists are used: bit 0 and bit 1.
     pub lists: u8,
     pub ref_idx: [usize; 2],
     pub mvd: [[i32; 2]; 2],
@@ -204,7 +204,7 @@ pub(super) struct PuSyntax {
 }
 
 pub(super) struct Dec<'a, P: Pixel> {
-    /// Vägen genom kärnorna.
+    /// The path through the kernels.
     pub path: Path,
     pub sps: &'a Sps,
     pub pps: &'a Pps,
@@ -214,7 +214,7 @@ pub(super) struct Dec<'a, P: Pixel> {
     pub refs: Vec<Reference<'a, P>>,
     pub info: &'a mut Info,
     pub cabac: &'a mut Cabac,
-    /// Bilden filtreras inte, se `Decoder::set_coarse`.
+    /// The picture is not filtered, see `Decoder::set_coarse`.
     pub coarse: bool,
     pub width: usize,
     pub height: usize,
@@ -222,30 +222,30 @@ pub(super) struct Dec<'a, P: Pixel> {
     pub log2_min_cb: usize,
     pub log2_min_tb: usize,
     pub log2_max_tb: usize,
-    /// ChromaArrayType och hur mycket färgplanen är förminskade.
+    /// ChromaArrayType and how much the color planes are reduced.
     pub chroma: usize,
     pub sx: usize,
     pub sy: usize,
     pub depth_luma: u32,
     pub depth_chroma: u32,
-    // Skivan.
+    // The slice.
     pub header: &'a SliceHeader,
     pub segment: usize,
     pub slice_addr: u32,
     pub slice_qp: i32,
     pub slice_refs: SliceRefs,
-    // Trädet.
+    // The CTU.
     pub ctb_x: usize,
     pub ctb_y: usize,
     pub ctb_rs: usize,
     pub ctb_ts: usize,
     pub tile: u16,
-    /// Trädet till vänster, ovanför, snett upp åt vänster och åt höger
-    /// går att bygga på.
+    /// The CTU to the left, above, diagonally up to the left and to the right
+    /// can be built on.
     pub neighbours: [bool; 4],
     wpp: Contexts,
     dependent: Contexts,
-    // Kvantiseringen.
+    // The quantization.
     pub qp_y: i32,
     last_qp: i32,
     qp_pred: i32,
@@ -254,13 +254,13 @@ pub(super) struct Dec<'a, P: Pixel> {
     offset_coded: bool,
     pub cu_qp_offset: [i32; 2],
     pub cu: Cu,
-    /// Koefficienterna i blocket som avkodas, rad för rad.
+    /// The coefficients in the block being decoded, row by row.
     pub coeffs: Box<[i16; 1024]>,
-    /// Resten för blocket, och lumaresten när färgen ska gissas ur den.
+    /// The residual for the block, and the luma residual when the color is to be guessed from it.
     pub residual: Box<[i16; 1024]>,
     pub luma_residual: Box<[i16; 1024]>,
     pub scratch: Box<Scratch<P>>,
-    /// Bilden blev inte hel: något fick fyllas i.
+    /// The picture did not become whole: something had to be filled in.
     pub damaged: bool,
 }
 
@@ -279,7 +279,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
     ) -> Self {
         let (sps, pps) = (&*pic.sps, &*pic.pps);
         let (sx, sy) = sps.chroma_shift();
-        // SAFETY: den som anropar är bildens enda avkodare.
+        // SAFETY: the caller is the picture's only decoder.
         let planes = [0, 1, 2].map(|i| unsafe { frame.plane_mut(i) });
         Self {
             path: Path::chosen(),
@@ -332,8 +332,8 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
     }
 
-    /// 6.4.1: går blocket vid ( xn, yn ) att bygga på från ( xc, yc ), som
-    /// ligger i trädet som avkodas?
+    /// 6.4.1: can the block at ( xn, yn ) be built on from ( xc, yc ), which
+    /// lies in the CTU being decoded?
     #[inline]
     pub fn available(&self, xc: usize, yc: usize, xn: isize, yn: isize) -> bool {
         if xn < 0 || yn < 0 || xn as usize >= self.width || yn as usize >= self.height {
@@ -367,7 +367,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         self.info.cu[(y >> self.log2_min_cb) * self.info.wcb + (x >> self.log2_min_cb)]
     }
 
-    /// Fyller ett fält i `Info` över ett block, i enheter om `1 << unit`.
+    /// Fills a field in `Info` over a block, in units of `1 << unit`.
     fn fill<T: Copy>(field: &mut [T], stride: usize, unit: usize, x: usize, y: usize, w: usize, h: usize, value: T) {
         let (x, y) = (x >> unit, y >> unit);
         let (w, h) = ((w >> unit).max(1), (h >> unit).max(1));
@@ -380,7 +380,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Self::fill(&mut self.info.cu, self.info.wcb, self.log2_min_cb, x, y, 1 << log2, 1 << log2, value);
     }
 
-    /// Sätter märken längs blockets vänstra och övre kant.
+    /// Sets marks along the left and top edge of the block.
     pub fn mark_edges(&mut self, x: usize, y: usize, w: usize, h: usize, left: u8, top: u8) {
         let (w4, at) = (self.info.w4, (y >> 2) * self.info.w4 + (x >> 2));
         for unit in &mut self.info.flags[at..at + (w >> 2)] {
@@ -391,7 +391,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
     }
 
-    /// Avkodar ett skivsegment. Ett fel lämnar resten av segmentet oavkodat.
+    /// Decodes a slice segment. An error leaves the rest of the segment undecoded.
     pub fn slice_segment(&mut self, segment: usize) -> Res<()> {
         let (pic, pps) = (self.pic, self.pps);
         let slice = &pic.slices[segment];
@@ -406,12 +406,12 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
         self.ctb_ts = tiles.rs_to_ts[address] as usize;
         if header.dependent_slice_segment {
-            // SliceAddrRs följer med från segmentet före. Saknas det går
-            // inte det här att avkoda.
+            // SliceAddrRs carries over from the segment before. If that is missing
+            // this one cannot be decoded.
             let before = self.ctb_ts.checked_sub(1).ok_or(Fault::Invalid("dependent_slice_segment_flag"))?;
             self.slice_addr = self.info.ctb_slice[tiles.ts_to_rs[before] as usize];
             if self.slice_addr == u32::MAX {
-                return Err(Fault::Invalid("skivans början saknas"));
+                return Err(Fault::Invalid("the start of the slice is missing"));
             }
         } else {
             self.slice_addr = header.slice_segment_address;
@@ -442,10 +442,10 @@ impl<'a, P: Pixel> Dec<'a, P> {
             let rs = tiles.ts_to_rs[self.ctb_ts] as usize;
             let tile = tiles.tile_id[self.ctb_ts];
             let tile_of = |rs: usize| tiles.tile_id[tiles.rs_to_ts[rs] as usize];
-            // Varje träd avkodas en gång: en skiva som kommer igen ska inte
-            // skriva i rader som redan är utlämnade.
+            // Each CTU is decoded once: a slice that comes again must not
+            // write in rows that are already handed out.
             if self.info.ctb_slice[rs] != u32::MAX {
-                return Err(Fault::Invalid("trädet är redan avkodat"));
+                return Err(Fault::Invalid("the CTU has already been decoded"));
             }
             self.ctb_rs = rs;
             (self.ctb_x, self.ctb_y) = (rs % wctb, rs / wctb);
@@ -460,7 +460,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
                 x > 0 && y > 0 && same(rs - wctb - 1),
                 y > 0 && x + 1 < wctb && same(rs - wctb + 1),
             ];
-            // 9.3.1 och 9.3.2.1: var kontexterna kommer ifrån.
+            // 9.3.1 and 9.3.2.1: where the contexts come from.
             let tile_start = self.ctb_ts == 0 || tiles.tile_id[self.ctb_ts - 1] != tile;
             let row_start = x == 0 || tile_of(rs - 1) != tile;
             if tile_start {
@@ -475,13 +475,13 @@ impl<'a, P: Pixel> Dec<'a, P> {
             first = false;
             let decoded = self.ctu();
             if decoded.is_err() || self.cabac.overrun() {
-                // Ett halvt träd räknas som att det saknas.
+                // Half a CTU counts as missing.
                 self.info.ctb_slice[rs] = u32::MAX;
                 return Err(decoded.err().unwrap_or(Fault::End));
             }
             let end = self.cabac.terminate();
             self.ctb_done();
-            // Efter radens andra träd sparas kontexterna åt raden under.
+            // After the second CTU of the row the contexts are saved for the row below.
             if sync && (rs % wctb == 1 || (rs > 1 && tile_of(rs - 2) != tile)) {
                 self.wpp = self.cabac.contexts.clone();
             }
@@ -490,20 +490,20 @@ impl<'a, P: Pixel> Dec<'a, P> {
                 if pps.dependent_slice_segments_enabled {
                     self.dependent = self.cabac.contexts.clone();
                 }
-                // Skivan ska sluta precis här. Gör den inte det har något
-                // gått snett på vägen, fast allt gick att avkoda.
+                // The slice must end exactly here. If it does not, something has
+                // gone wrong on the way, although everything could be decoded.
                 if !self.cabac.clean_end() || !self.cabac.nothing_left() {
                     return Err(Fault::Invalid("end_of_slice_segment_flag"));
                 }
                 return Ok(());
             }
             if self.ctb_ts >= tiles.ts_to_rs.len() {
-                return Err(Fault::Invalid("skivan går utanför bilden"));
+                return Err(Fault::Invalid("the slice goes outside the picture"));
             }
             let next = tiles.ts_to_rs[self.ctb_ts] as usize;
             let new_tile = tiles.tile_id[self.ctb_ts] != tile;
             if (pps.tiles_enabled && new_tile) || (sync && (next % wctb == 0 || tile_of(next - 1) != tiles.tile_id[self.ctb_ts])) {
-                // end_of_subset_one_bit och byte_alignment( ).
+                // end_of_subset_one_bit and byte_alignment( ).
                 if !self.cabac.terminate() || !self.cabac.clean_end() {
                     return Err(Fault::Invalid("end_of_subset_one_bit"));
                 }
@@ -573,7 +573,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
                 }
                 sao.band[c] = self.cabac.bypass_bits(5) as u8;
             } else {
-                // Kanter: de två första höjer och de två sista sänker.
+                // Edges: the first two raise and the last two lower.
                 (offsets[2], offsets[3]) = (-offsets[2], -offsets[3]);
                 if c == 0 {
                     sao.class[0] = self.cabac.bypass_bits(2) as u8;
@@ -624,7 +624,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Ok(())
     }
 
-    /// 8.6.1: qPY_PRED för gruppen som börjar här.
+    /// 8.6.1: qPY_PRED for the group that begins here.
     fn start_quantization_group(&mut self, x: usize, y: usize) {
         self.delta_coded = false;
         self.cu_qp_delta = 0;
@@ -632,7 +632,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         let stored = |dec: &Self, x: usize, y: usize| {
             i32::from(dec.info.qp[(y >> dec.log2_min_cb) * dec.info.wcb + (x >> dec.log2_min_cb)])
         };
-        // Grannar räknas bara inom samma träd; annars gäller den senaste enheten.
+        // Neighbors count only within the same CTU; otherwise the latest unit applies.
         let a = if x & mask != 0 { stored(self, x - 1, y) } else { self.last_qp };
         let b = if y & mask != 0 { stored(self, x, y - 1) } else { self.last_qp };
         self.qp_pred = (a + b + 1) >> 1;
@@ -661,14 +661,14 @@ impl<'a, P: Pixel> Dec<'a, P> {
             self.derive_qp();
         }
         let mut flags = (depth as u8) << CU_DEPTH | if bypass { CU_NO_FILTER } else { 0 };
-        // Ett träd som gick fel kan komma en gång till, och då står det gamla kvar.
+        // A CTU that went wrong can come once more, and then the old content is still there.
         if self.damaged {
             let w4 = self.info.w4;
             for row in self.info.flags[(y0 >> 2) * w4..].chunks_mut(w4).take(size >> 2) {
                 row[x0 >> 2..(x0 + size) >> 2].iter_mut().for_each(|unit| *unit &= !INTRA);
             }
         }
-        // Kodblockets kant är både transformkant och prediktionskant.
+        // The edge of the coding block is both a transform edge and a prediction edge.
         self.mark_edges(x0, y0, size, size, TU_LEFT | PU_LEFT, TU_TOP | PU_TOP);
         let mut pcm = false;
         let mut root_cbf = true;
@@ -710,7 +710,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
             } else {
                 self.set_intra_modes(x0, y0, size, size, 1);
                 let (half, quarter) = (size / 2, size / 4);
-                // Delarnas plats och storlek för varje PartMode.
+                // The position and size of the parts for each PartMode.
                 let parts: &[(usize, usize, usize, usize)] = match self.cu.part {
                     PART_2NX2N => &[(0, 0, size, size)],
                     PART_2NXN => &[(0, 0, size, half), (0, half, size, half)],
@@ -750,7 +750,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Ok(())
     }
 
-    /// part_mode (tabell 9-45).
+    /// part_mode (table 9-45).
     fn part_mode(&mut self, log2: usize, intra: bool) -> u8 {
         if self.cabac.flag(cabac::PART_MODE) {
             return PART_2NX2N;
@@ -787,7 +787,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Self::fill(&mut self.info.intra_mode, self.info.w4, 2, x, y, w, h, mode);
     }
 
-    /// Intralägena för en kodenhet (7.3.8.5, 8.4.2 och 8.4.3).
+    /// The intra modes for a coding unit (7.3.8.5, 8.4.2 and 8.4.3).
     fn intra_modes(&mut self, x0: usize, y0: usize, log2: usize) {
         let size = 1usize << log2;
         let (parts, step) = if self.cu.part == PART_NXN { (4, size / 2) } else { (1, size) };
@@ -797,7 +797,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
         for part in 0..parts {
             let (x, y) = (x0 + (part & 1) * step, y0 + (part >> 1) * step);
-            // mpm_idx eller rem_intra_luma_pred_mode.
+            // mpm_idx or rem_intra_luma_pred_mode.
             let coded = if previous[part] {
                 if self.cabac.bypass() == 0 { 0 } else { 1 + self.cabac.bypass() }
             } else {
@@ -807,7 +807,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
                 if dec.available(x, y, xn, yn) { dec.info.intra_mode[(yn as usize >> 2) * dec.info.w4 + (xn as usize >> 2)] } else { 1 }
             };
             let a = neighbour(self, x as isize - 1, y as isize);
-            // Ovanför räknas bara inom trädet.
+            // Above counts only within the CTU.
             let b = if y & ((1 << self.log2_ctb) - 1) == 0 { 1 } else { neighbour(self, x as isize, y as isize - 1) };
             let mut candidates = if a == b {
                 if a < 2 { [0, 1, 26] } else { [a, 2 + (a + 29) % 32, 2 + (a - 2 + 1) % 32] }
@@ -823,12 +823,12 @@ impl<'a, P: Pixel> Dec<'a, P> {
             self.cu.luma_modes[part] = mode;
             self.set_intra_modes(x, y, step, step, mode);
         }
-        // intra_chroma_pred_mode: en för hela enheten, utom i 4:4:4.
+        // intra_chroma_pred_mode: one for the whole unit, except in 4:4:4.
         let chroma_parts = if self.chroma == 3 { parts } else { usize::from(self.chroma != 0) };
         for part in 0..chroma_parts {
             let coded = if self.cabac.flag(cabac::INTRA_CHROMA_PRED_MODE) { self.cabac.bypass_bits(2) as usize } else { 4 };
             let luma = self.cu.luma_modes[part];
-            // Tabell 8-2.
+            // Table 8-2.
             let mode = match coded {
                 4 => luma,
                 _ if [0, 26, 10, 1][coded] == luma => 34,
@@ -839,7 +839,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
     }
 
-    /// 7.3.8.7 och (8-12), (8-15), (8-16).
+    /// 7.3.8.7 and (8-12), (8-15), (8-16).
     fn pcm_sample(&mut self, x0: usize, y0: usize, log2: usize) -> Res<()> {
         let pcm = self.sps.pcm.ok_or(Fault::Invalid("pcm_flag"))?;
         if !self.cabac.clean_end() {
@@ -871,7 +871,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Ok(())
     }
 
-    /// 7.3.8.6 och 7.3.8.9
+    /// 7.3.8.6 and 7.3.8.9
     fn prediction_unit(&mut self, w: usize, h: usize, skip: bool) -> Res<PuSyntax> {
         let mut pu = PuSyntax::default();
         let merge_cands = usize::from(self.header.max_num_merge_cand);
@@ -887,7 +887,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
         pu.lists = 1;
         if self.header.slice_type == SliceType::B {
-            // inter_pred_idc (tabell 9-47): små block får inte ha två listor.
+            // inter_pred_idc (table 9-47): small blocks may not have two lists.
             pu.lists = if w + h != 12 && self.cabac.flag(cabac::INTER_PRED_IDC + self.cu.depth) {
                 3
             } else {
@@ -933,20 +933,20 @@ impl<'a, P: Pixel> Dec<'a, P> {
         Ok(mvd)
     }
 
-    /// 9.3.3.5: EGk utan kontexter.
+    /// 9.3.3.5: EGk without contexts.
     pub fn exp_golomb(&mut self, mut k: u32) -> Res<u32> {
         let mut value = 0u32;
         while self.cabac.bypass() == 1 {
             value += 1 << k;
             k += 1;
             if k > 24 {
-                return Err(Fault::Invalid("för långt värde"));
+                return Err(Fault::Invalid("too long a value"));
             }
         }
         Ok(value + self.cabac.bypass_bits(k))
     }
 
-    /// 7.3.8.8: `parent` är cbf_cb och cbf_cr ett steg upp, övre och nedre halvan.
+    /// 7.3.8.8: `parent` is cbf_cb and cbf_cr one step up, upper and lower half.
     #[allow(clippy::too_many_arguments)]
     fn transform_tree(
         &mut self,
@@ -991,8 +991,8 @@ impl<'a, P: Pixel> Dec<'a, P> {
         self.transform_unit(x0, y0, x_base, y_base, log2, block, cbf_luma, cbf)
     }
 
-    /// 7.3.8.10, och ordningen i 8.4.4.1: varje block gissas, och får
-    /// sedan sin rest.
+    /// 7.3.8.10, and the order in 8.4.4.1: each block is predicted, and then
+    /// gets its residual.
     #[allow(clippy::too_many_arguments)]
     fn transform_unit(
         &mut self,
@@ -1017,7 +1017,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
                 self.chroma_qp_offset();
             }
         }
-        // Vilken del av en uppdelad intraenhet blocket ligger i.
+        // Which part of a split intra unit the block lies in.
         let part = if cu.intra_split { usize::from(x0 >= cu.x + (1 << (cu.log2 - 1))) + 2 * usize::from(y0 >= cu.y + (1 << (cu.log2 - 1))) } else { 0 };
         let luma_mode = usize::from(cu.luma_modes[part]);
         if cu.intra {
@@ -1118,7 +1118,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
         }
     }
 
-    /// 7.3.8.12: ger ResScaleVal.
+    /// 7.3.8.12: gives ResScaleVal.
     fn cross_comp_pred(&mut self, c: usize) -> i32 {
         let mut log2 = 0;
         while log2 < 4 && self.cabac.flag(cabac::LOG2_RES_SCALE_ABS + 4 * c + log2) {
@@ -1132,7 +1132,7 @@ impl<'a, P: Pixel> Dec<'a, P> {
     }
 }
 
-/// Tabell 8-3: läget för färgen i 4:2:2.
+/// Table 8-3: the mode for the color in 4:2:2.
 pub(super) static CHROMA_422_MODE: [u8; 35] = [
     0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30,
     31,

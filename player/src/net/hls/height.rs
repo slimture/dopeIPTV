@@ -1,18 +1,19 @@
-//! Högsta bildhöjd när huvudlistan inte säger hur hög bilden är. Då syns det först i
-//! början av bitarna, och är den för hög tas en annan variant innan något har lämnats.
+//! The highest picture height when the master playlist does not say how high the picture is. Then it is
+//! first seen at the beginning of the segments, and if it is too high another variant is taken before
+//! anything has been handed over.
 use super::{Chunk, Client, Hls, Variant, is_over, rank, worth};
 use crate::demux::keys::{Keys, Secret};
 use crate::demux::{Demuxer, auto::Auto};
 use crate::record::Peek;
 
-/// Så mycket av en bit läses för att hitta höjden, först och som mest.
+/// How much of a segment is read to find the height, at first and at most.
 pub(super) const LOOK: usize = 32 << 10;
 pub(super) const MOST_LOOK: usize = 512 << 10;
-/// Så många bitar per punkt i bredbild har en variant som mest, ungefär. En gissning,
-/// som bara avgör var letandet börjar.
+/// How many bits per pixel in widescreen a variant has at most, roughly. A guess,
+/// which only decides where the search begins.
 const PER_POINT: u64 = 6;
 
-/// Höjden på bilden, ur huvudet eller början av en bit.
+/// The height of the picture, from the header or the beginning of a segment.
 pub(super) fn of(data: &[u8], secret: Option<Secret>) -> Option<u32> {
     let mut demuxer = Auto::new(None, Keys::default());
     demuxer.unlock(secret);
@@ -37,7 +38,7 @@ pub(super) fn of(data: &[u8], secret: Option<Secret>) -> Option<u32> {
     None
 }
 
-/// Den tyngsta varianten som troligen är låg nog, bland dem som inte säger det själva.
+/// The heaviest variant that is probably low enough, among those that do not say so themselves.
 pub(super) fn guess(variants: &[&Variant], most: u32) -> usize {
     let most = u64::from(most);
     let fits = |v: &&Variant| v.height > 0 || rank(v) <= most * most * 16 / 9 * PER_POINT;
@@ -45,14 +46,15 @@ pub(super) fn guess(variants: &[&Variant], most: u32) -> usize {
 }
 
 impl Hls {
-    /// Måste höjden sökas i biten som ska hämtas nu?
+    /// Must the height be searched for in the segment that is to be fetched now?
     pub(super) fn must_look(&self, client: &Client) -> bool {
         let options = &client.options;
         self.at == 0 && self.lanes[0].given == 0 && options.max_height.is_some() && !options.only_sound
             && self.variants.get(self.variant).is_some_and(|v| v.height == 0 && !self.seen.contains(&v.uri))
     }
 
-    /// Så hög är varianten vi läser, om det gick att se. Sant när en annan ska hämtas i stället.
+    /// How high the variant we are reading is, if that could be seen. True when another one is to be
+    /// fetched instead.
     pub(super) fn is_turned_down(&mut self, client: &mut Client, height: Option<u32>) -> bool {
         let now = self.variant;
         self.seen.push(self.variants[now].uri.clone());
@@ -61,7 +63,7 @@ impl Hls {
         if !is_over(&client.options, &self.variants[now]) {
             return false;
         }
-        // De tyngre är minst lika höga.
+        // The heavier ones are at least as high.
         let rate = self.variants[now].bandwidth;
         self.variants.iter_mut().filter(|v| v.height == 0 && v.bandwidth >= rate).for_each(|v| v.height = height);
         let this = &self.variants[now];

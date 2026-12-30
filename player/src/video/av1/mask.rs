@@ -1,14 +1,14 @@
-//! Maskerna som väger ihop två förutsägelser: kilar (7.11.3.11), skillnaden
-//! mellan förutsägelserna (7.11.3.12) och inter-intra (7.11.3.13).
+//! The masks that blend two predictions: wedges (7.11.3.11), the difference
+//! between the predictions (7.11.3.12) and inter-intra (7.11.3.13).
 use std::sync::OnceLock;
 
 use super::consts::*;
 use super::tables::*;
 
-/// WedgeMasks ur 7.11.3.11 för alla storlekar som har kilar.
+/// WedgeMasks from 7.11.3.11 for all sizes that have wedges.
 struct WedgeMasks {
     data: Vec<u8>,
-    /// Var storlekens masker börjar i `data`, eller `usize::MAX`.
+    /// Where the masks of each size start in `data`, or `usize::MAX`.
     start: [usize; BLOCK_SIZES],
 }
 
@@ -16,7 +16,7 @@ static WEDGE_MASKS: OnceLock<WedgeMasks> = OnceLock::new();
 
 const MASTER: usize = MASK_MASTER_SIZE;
 
-/// block_shape i 7.11.3.11.
+/// block_shape in 7.11.3.11.
 fn block_shape(bsize: usize) -> usize {
     let w4 = NUM_4X4_BLOCKS_WIDE[bsize];
     let h4 = NUM_4X4_BLOCKS_HIGH[bsize];
@@ -29,7 +29,7 @@ fn block_shape(bsize: usize) -> usize {
     }
 }
 
-/// initialise_wedge_mask_table i 7.11.3.11.
+/// initialise_wedge_mask_table in 7.11.3.11.
 fn initialise_wedge_mask_table() -> WedgeMasks {
     let mut master = vec![[[0u8; MASTER]; MASTER]; 6];
     let (horizontal, vertical) = (usize::from(WEDGE_HORIZONTAL), usize::from(WEDGE_VERTICAL));
@@ -102,8 +102,8 @@ fn block_area(bsize: usize) -> usize {
     16 * usize::from(NUM_4X4_BLOCKS_WIDE[bsize]) * usize::from(NUM_4X4_BLOCKS_HIGH[bsize])
 }
 
-/// 7.11.3.11: WedgeMasks[ bsize ][ sign ][ index ], blockets bredd gånger höjd
-/// rad för rad. `None` för storlekar utan kilar (Wedge_Bits är 0).
+/// 7.11.3.11: WedgeMasks[ bsize ][ sign ][ index ], the block's width times height,
+/// row by row. `None` for sizes without wedges (Wedge_Bits is 0).
 pub(super) fn wedge_mask(bsize: u8, sign: u8, index: u8) -> Option<&'static [u8]> {
     let bsize = usize::from(bsize);
     if bsize >= BLOCK_SIZES {
@@ -119,9 +119,9 @@ pub(super) fn wedge_mask(bsize: u8, sign: u8, index: u8) -> Option<&'static [u8]
     Some(&masks.data[at..at + area])
 }
 
-/// 7.11.3.12. `round` är (BitDepth - 8) + InterPostRound. De tre skivorna är
-/// lika långa. Förutsägelserna är preds[] minus samma tal för båda (se
-/// `PRED_BIAS` i inter.rs): bara skillnaden läses.
+/// 7.11.3.12. `round` is (BitDepth - 8) + InterPostRound. The three slices are
+/// equally long. The predictions are preds[] minus the same number for both (see
+/// `PRED_BIAS` in inter.rs): only the difference is read.
 pub(super) fn difference_weight_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], round: u32, mask_type: bool) {
     let half = (1 << round) >> 1;
     for ((m, &a), &b) in mask.iter_mut().zip(pred0).zip(pred1) {
@@ -131,8 +131,8 @@ pub(super) fn difference_weight_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u
     }
 }
 
-/// 7.11.3.13: raden `i` i masken för en ruta om `w` gånger `h` punkter, där
-/// `out` är `w` lång.
+/// 7.11.3.13: row `i` of the mask for a block of `w` by `h` pixels, where
+/// `out` is `w` long.
 pub(super) fn intra_variant_mask_row(interintra_mode: u8, i: usize, w: usize, h: usize, out: &mut [u8]) {
     let size_scale = MAX_SB_SIZE / w.max(h).max(1);
     let weight = |pos: usize| II_WEIGHTS_1D[(pos * size_scale).min(MAX_SB_SIZE - 1)];
@@ -201,8 +201,8 @@ mod tests {
         }
     }
 
-    /// Tecknet 0 är den mask vars övre rad och vänstra kolumn väger minst 32
-    /// i snitt: så väljs flipSign i standarden.
+    /// Sign 0 is the mask whose top row and left column weigh at least 32
+    /// on average: that is how flipSign is chosen in the standard.
     #[test]
     fn tecken_noll_har_tyngden_uppe_till_vanster() {
         for &bsize in &WEDGE_SIZES {
@@ -217,8 +217,8 @@ mod tests {
         }
     }
 
-    /// Varje kil delar rutan: båda sidor finns med, och masken går från den
-    /// ena till den andra utan hopp längs en rad eller kolumn tvärs kilen.
+    /// Every wedge divides the block: both sides are present, and the mask goes from one
+    /// to the other without jumps along a row or column across the wedge.
     #[test]
     fn kilarna_har_ratt_form() {
         for &bsize in &WEDGE_SIZES {
@@ -226,12 +226,12 @@ mod tests {
             let shape = block_shape(usize::from(bsize));
             for index in 0..WEDGE_TYPES {
                 let m = wedge_mask(bsize, 0, index as u8).unwrap();
-                // I de minsta rutorna hinner övergången inte ända ut i kanten.
+                // In the smallest blocks the transition does not reach all the way to the edge.
                 assert!(*m.iter().min().unwrap() <= 7, "storlek {bsize} kil {index}");
                 assert!(*m.iter().max().unwrap() >= 57, "storlek {bsize} kil {index}");
                 let dir = WEDGE_CODEBOOK[shape][index][0];
                 if dir == WEDGE_VERTICAL {
-                    // Samma i alla rader, och växande eller avtagande längs raden.
+                    // The same in all rows, and increasing or decreasing along the row.
                     for i in 1..h {
                         assert_eq!(m[..w], m[i * w..(i + 1) * w]);
                     }
@@ -252,21 +252,21 @@ mod tests {
         }
     }
 
-    /// Den lodräta kilen mitt i en ruta om 8x8, räknad för hand ur
-    /// Wedge_Master_Vertical: xoff är 32 - 4 = 28, och genomsnittet över rad
-    /// och kolumn blir under 32, så tecknet 1 är mallen själv.
+    /// The vertical wedge in the middle of an 8x8 block, computed by hand from
+    /// Wedge_Master_Vertical: xoff is 32 - 4 = 28, and the average over the row
+    /// and column is below 32, so sign 1 is the master itself.
     #[test]
     fn lodrat_kil_i_8x8_for_hand() {
-        // Kil 7 i formen 0 (högre än bred) är lodrät; 8x8 har formen 2, där
-        // kil 6 är lodrät med xoff 2 och kil 7 med xoff 6.
+        // Wedge 7 in shape 0 (taller than wide) is vertical; 8x8 has shape 2, where
+        // wedge 6 is vertical with xoff 2 and wedge 7 with xoff 6.
         let shape = block_shape(usize::from(BLOCK_8X8));
         assert_eq!(shape, 2);
         assert_eq!(WEDGE_CODEBOOK[2][6], [WEDGE_VERTICAL, 2, 4]);
-        // xoff = 32 - ((2 * 8) >> 3) = 30: mallens kolumner 30 till 37.
+        // xoff = 32 - ((2 * 8) >> 3) = 30: columns 30 to 37 of the master.
         let expect: Vec<u8> = WEDGE_MASTER_VERTICAL[30..38].to_vec();
         assert_eq!(expect, [7, 21, 43, 57, 62, 64, 64, 64]);
-        // Summan över övre raden och vänstra kolumnen: 382 + 7 * 7 = 431,
-        // snittet (431 + 7) / 15 = 29 är under 32, så mallen hamnar på tecken 1.
+        // The sum over the top row and the left column: 382 + 7 * 7 = 431,
+        // the average (431 + 7) / 15 = 29 is below 32, so the master ends up at sign 1.
         let m1 = wedge_mask(BLOCK_8X8, 1, 6).unwrap();
         let m0 = wedge_mask(BLOCK_8X8, 0, 6).unwrap();
         for i in 0..8 {
@@ -282,9 +282,9 @@ mod tests {
         let p0 = [0i16, 100, 1000, 5000, 16 * 16 * 30, -40];
         let p1 = [0i16, 100, 0, 0, 0, 40];
         let mut m = [0u8; 6];
-        // Åtta bitar, sammansatt: InterPostRound är 4.
+        // Eight bits, compound: InterPostRound is 4.
         difference_weight_mask(&p0, &p1, &mut m, 4, false);
-        // diff: 0, 0, 63 (1000 / 16 avrundat), 313, 480, 5 -> 38 + diff / 16.
+        // diff: 0, 0, 63 (1000 / 16 rounded), 313, 480, 5 -> 38 + diff / 16.
         assert_eq!(m, [38, 38, 38 + 3, 38 + 19, 64, 38]);
         let mut inv = [0u8; 6];
         difference_weight_mask(&p0, &p1, &mut inv, 4, true);
@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn inter_intra_masken() {
         let mut row = [0u8; 8];
-        // 8x8: sizeScale är 16.
+        // 8x8: sizeScale is 16.
         intra_variant_mask_row(II_V_PRED, 3, 8, 8, &mut row);
         assert!(row.iter().all(|&v| v == II_WEIGHTS_1D[48]));
         intra_variant_mask_row(II_H_PRED, 3, 8, 8, &mut row);
@@ -309,11 +309,11 @@ mod tests {
         }
         intra_variant_mask_row(II_DC_PRED, 3, 8, 8, &mut row);
         assert!(row.iter().all(|&v| v == 32));
-        // Den längsta sidan styr: 4 bred och 16 hög ger sizeScale 8.
+        // The longest side decides: 4 wide and 16 high gives sizeScale 8.
         let mut narrow = [0u8; 4];
         intra_variant_mask_row(II_H_PRED, 0, 4, 16, &mut narrow);
         assert_eq!(narrow, [II_WEIGHTS_1D[0], II_WEIGHTS_1D[8], II_WEIGHTS_1D[16], II_WEIGHTS_1D[24]]);
-        // Inget hamnar utanför tabellen, vilka mått som än kommer in.
+        // Nothing falls outside the table, whatever dimensions come in.
         let mut wide = [0u8; 128];
         for i in [0, 1, 127, 500] {
             intra_variant_mask_row(II_SMOOTH_PRED, i, 128, 1, &mut wide);

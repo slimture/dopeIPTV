@@ -1,4 +1,4 @@
-//! Bilderna på väg in i kodaren: storlek, halvbilder, färger och text.
+//! The pictures on their way into the encoder: size, fields, colors and text.
 use crate::tools::{check, encode, pictures, psnr, run, source};
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::draw::canvas::{Canvas, Rect};
@@ -21,7 +21,7 @@ fn prepare(all: &[Picture], wish: Wish) -> (VideoFormat, Vec<Picture>) {
     (*preparer.format(), out)
 }
 
-/// Samma kurva i FFmpeg ska ge samma bild, så när som på avrundningen.
+/// The same curve in FFmpeg must give the same picture, except for the rounding.
 #[test]
 fn mindre_som_ffmpeg() {
     let all = source("mandelbrot", (1920, 1080), 25, 1);
@@ -40,8 +40,8 @@ fn mindre_som_ffmpeg() {
     }
 }
 
-/// En jämn yta är precis lika jämn efteråt, också med tio bitar, och en källa
-/// av annan form får svarta kanter.
+/// An even surface is exactly as even afterwards, also with ten bits, and a source
+/// of another shape gets black borders.
 #[test]
 fn jamna_ytor_och_kanter() {
     let mut preparer = Preparer::new(&VideoFormat { width: 1280, height: 720, ..VideoFormat::default() }, Wish { width: 640, height: 640, ..Wish::default() });
@@ -56,14 +56,14 @@ fn jamna_ytor_och_kanter() {
         let (data, stride) = new.bytes(n);
         data[y * stride..][..stride].to_vec()
     };
-    // 4:3 i 640x360 är 480 brett.
+    // 4:3 in 640x360 is 480 wide.
     assert_eq!(line(0, 200), [vec![16; 80], vec![100; 480], vec![16; 80]].concat());
     assert_eq!(line(1, 0), [vec![128; 40], vec![150; 240], vec![128; 40]].concat());
     assert_eq!(line(2, 179), [vec![128; 40], vec![75; 240], vec![128; 40]].concat());
 }
 
-/// Sammanflätat blir dubbelt så många hela bilder, eller lika många om
-/// mottagaren inte klarar fler.
+/// Interlaced becomes twice as many whole pictures, or as many if
+/// the receiver cannot handle more.
 #[test]
 fn halvbilder_blir_hela() {
     let mut all = source("testsrc", (720, 576), 25, 5);
@@ -81,11 +81,11 @@ fn halvbilder_blir_hela() {
     }
 }
 
-/// HDR blir det som ljuskurvorna säger, för alla slags färger.
+/// HDR becomes what the light curves say, for all kinds of colors.
 #[test]
 fn hdr_pa_en_vanlig_skarm() {
     for transfer in [Transfer::Pq, Transfer::Hlg] {
-        // Rutor om 8x8 med en färg var.
+        // Squares of 8x8 with one color each.
         let (w, h) = (256usize, 256usize);
         let colour = Colour { transfer, ..Colour::default() };
         let format = VideoFormat { width: w, height: h, depth: (10, 10), colour, ..VideoFormat::default() };
@@ -116,7 +116,7 @@ fn hdr_pa_en_vanlig_skarm() {
     }
 }
 
-/// Hela vägen från HEVC med tio bitar och HDR till H.264.
+/// All the way from HEVC with ten bits and HDR to H.264.
 #[test]
 fn fran_hevc_med_tio_bitar() {
     let args = "-v error -f lavfi -i testsrc2=size=960x540:rate=25 -frames:v 8 -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -x265-params log-level=none:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:bframes=2 -f hevc -";
@@ -133,7 +133,7 @@ fn fran_hevc_med_tio_bitar() {
     check(&coded, &seen, "från HEVC");
 }
 
-/// Texten ligger på som i en ritare, och en orörd bild kopieras inte.
+/// The text is on top as in a renderer, and an untouched picture is not copied.
 #[test]
 fn text_i_bilden() {
     let grey = [vec![60u8; 320 * 180], vec![100; 160 * 90], vec![140; 160 * 90]].concat();
@@ -142,7 +142,7 @@ fn text_i_bilden() {
     let mut canvas = Canvas::new(Fonts::system().unwrap());
     canvas.clear(320, 180);
     assert!(Overlay::new(&canvas, preparer.format()).is_none());
-    // Vitt till hälften, och en helt röd ruta.
+    // White at half strength, and a completely red box.
     canvas.fill(Rect::new(20.0, 40.0, 40.0, 20.0), 0.0, [255, 255, 255, 128]);
     canvas.fill(Rect::new(100.0, 41.0, 40.0, 20.0), 0.0, [255, 0, 0, 255]);
     let overlay = Overlay::new(&canvas, preparer.format()).unwrap();

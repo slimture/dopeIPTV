@@ -1,6 +1,6 @@
-//! Återskapar blocken i en rad av superblock ur det tolkningen lämnade:
-//! förutsägelsen (compute_prediction, 5.11.33) och sedan transformblocken ett
-//! i taget (transform_block, 5.11.35), i samma ordning som strömmen har dem.
+//! Reconstructs the blocks in a row of superblocks from what the parsing left:
+//! the prediction (compute_prediction, 5.11.33) and then the transform blocks one
+//! at a time (transform_block, 5.11.35), in the same order as the stream has them.
 use super::consts::*;
 use super::frame::Layout;
 use super::inter::{InterBlock, InterFrame, InterScratch, inter_rows_needed, predict_inter};
@@ -12,7 +12,7 @@ use super::tables::*;
 use super::tile::{color_map_size, scatter};
 use super::types::MiView;
 
-/// En rutas (tile) kanter i rutor om 4x4.
+/// The edges of a tile in 4x4 units.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct TileArea {
     pub mi_row_start: usize,
@@ -21,7 +21,7 @@ pub(super) struct TileArea {
     pub mi_col_end: usize,
 }
 
-/// Det som gäller hela bilden.
+/// What applies to the whole picture.
 pub(super) struct ReconFrame<'a, P: Pixel> {
     pub layout: Layout,
     pub enable_intra_edge_filter: bool,
@@ -29,15 +29,15 @@ pub(super) struct ReconFrame<'a, P: Pixel> {
     pub inter: InterFrame<'a, P>,
 }
 
-/// BlockDecoded har en rad och en kolumn före superblocket och en efter.
+/// BlockDecoded has one row and one column before the superblock and one after.
 const FLAGS: usize = 34;
 
-/// BlockDecoded för ett plan, med plats `i + 1` för `i`: en rad är ett tal,
-/// och kolumnen en bit i det. Så fylls en ruta med en räkning per rad.
+/// BlockDecoded for one plane, with position `i + 1` for `i`: a row is a number,
+/// and the column a bit in it. A block is then filled with one computation per row.
 struct Flags([u64; FLAGS]);
 
 impl Flags {
-    /// Platser utanför räknas som den sista.
+    /// Positions outside count as the last one.
     #[inline(always)]
     fn get(&self, row: usize, col: usize) -> bool {
         self.0[row.min(FLAGS - 1)] >> col.min(FLAGS - 1) & 1 != 0
@@ -53,20 +53,20 @@ impl Flags {
     }
 }
 
-/// De `count` nedersta bitarna, högst 63.
+/// The lowest `count` bits, at most 63.
 #[inline(always)]
 fn bits(count: usize) -> u64 {
     (1 << count.min(63)) - 1
 }
 
-/// Arbetsminne för återskapandet, ett per tråd.
+/// Working memory for the reconstruction, one per thread.
 pub(super) struct ReconScratch {
     scratch: InterScratch,
-    /// Ett transformblocks koefficienter, alltid nollade mellan anropen.
+    /// The coefficients of one transform block, always zeroed between calls.
     coefs: Box<[i32; 1024]>,
-    /// BlockDecoded för superblocket som avkodas, med plats `i + 1` för `i`.
+    /// BlockDecoded for the superblock being decoded, with position `i + 1` for `i`.
     decoded: [Flags; 3],
-    /// Superblocket som flaggorna gäller.
+    /// The superblock that the flags apply to.
     sb: Option<(usize, usize)>,
 }
 
@@ -80,8 +80,8 @@ impl ReconScratch {
         }
     }
 
-    /// clear_block_decoded_flags, 5.11.3: raden ovanför finns så långt rutan
-    /// räcker, kolumnen till vänster likaså, och inget annat än.
+    /// clear_block_decoded_flags, 5.11.3: the row above exists as far as the tile
+    /// reaches, likewise the column to the left, and nothing else yet.
     fn clear_block_decoded_flags(&mut self, layout: &Layout, area: &TileArea, r: usize, c: usize) {
         for plane in 0..layout.planes() {
             let (sx, sy) = layout.sub_of(plane);
@@ -97,14 +97,14 @@ impl ReconScratch {
     }
 }
 
-/// Läser framåt i ett led, eller säger att det tog slut.
+/// Reads forward in a list, or says that it ran out.
 fn take<'a, T>(list: &'a [T], at: &mut usize, count: usize) -> Result<&'a [T], &'static str> {
-    let part = list.get(*at..at.saturating_add(count)).ok_or("ledet från tolkningen tog slut")?;
+    let part = list.get(*at..at.saturating_add(count)).ok_or("the queue from the parsing ran out")?;
     *at += count;
     Ok(part)
 }
 
-/// Blockets palett: färgerna per plan och kartorna för luma och krominans.
+/// The palette of the block: the colors per plane and the maps for luma and chroma.
 #[derive(Default)]
 struct Palette<'a> {
     colors: [&'a [u16]; 3],
@@ -112,8 +112,8 @@ struct Palette<'a> {
     widths: [usize; 2],
 }
 
-/// Blocket så som förutsägelsen mellan bilder vill ha det. Provpunkterna för
-/// lokal warp tas ur sitt led.
+/// The block the way inter prediction wants it. The samples for
+/// local warp are taken from their list.
 fn inter_block(b: &BlockRec, area: &TileArea, warp: &[[i32; 4]], warp_at: &mut usize) -> Result<InterBlock, &'static str> {
     let (mi_row, mi_col) = (usize::from(b.mi_row), usize::from(b.mi_col));
     let mut ib = InterBlock {
@@ -142,7 +142,7 @@ fn inter_block(b: &BlockRec, area: &TileArea, warp: &[[i32; 4]], warp_at: &mut u
     Ok(ib)
 }
 
-/// En bit av ett block som förutsägs för sig (compute_prediction, 5.11.33).
+/// A piece of a block that is predicted separately (compute_prediction, 5.11.33).
 struct Piece {
     x: usize,
     y: usize,
@@ -152,16 +152,16 @@ struct Piece {
     cand_col: usize,
 }
 
-/// Bitarna som ett block mellan bilder förutsägs i, i ett plan. Oftast en
-/// enda; ett litet block i ett förminskat färgplan delas när alla block som
-/// ligger över samma färgruta hämtar från andra bilder.
+/// The pieces in which an inter block is predicted, in one plane. Usually a
+/// single one; a small block in a subsampled chroma plane is divided when all blocks that
+/// lie over the same chroma block predict from other pictures.
 fn inter_pieces(layout: &Layout, mi: MiView<'_>, b: &BlockRec, plane: usize, mut each: impl FnMut(Piece)) -> Result<(), &'static str> {
     let (mi_row, mi_col) = (usize::from(b.mi_row), usize::from(b.mi_col));
     let bsize = usize::from(b.mi_size);
     let (sx, sy) = layout.sub_of(plane);
     let plane_sz = usize::from(SUBSAMPLED_SIZE[bsize][sx][sy]);
     if plane_sz >= BLOCK_SIZES {
-        return Err("blockstorlek som inte finns i färgplanen");
+        return Err("a block size that does not exist in the chroma planes");
     }
     let num4x4_w = usize::from(NUM_4X4_BLOCKS_WIDE[plane_sz]);
     let num4x4_h = usize::from(NUM_4X4_BLOCKS_HIGH[plane_sz]);
@@ -171,10 +171,10 @@ fn inter_pieces(layout: &Layout, mi: MiView<'_>, b: &BlockRec, plane: usize, mut
     let mut pred_h = (usize::from(NUM_4X4_BLOCKS_HIGH[bsize]) * MI_SIZE) >> sy;
     let mut cand_row = (mi_row >> sy) << sy;
     let mut cand_col = (mi_col >> sx) << sx;
-    // Är förutsägelsen lika stor som färgrutan täcker den bara blocket självt.
-    // Annars ligger färgrutan över upp till fyra block, och alla ses över.
-    // Rutor utanför bilden hör till samma block som de innanför, så det
-    // räcker att se på dem som finns.
+    // If the prediction is as large as the chroma block it covers only the block itself.
+    // Otherwise the chroma block lies over up to four blocks, and all are checked.
+    // Cells outside the picture belong to the same block as those inside, so it
+    // is enough to look at those that exist.
     if pred_w == num4x4_w * MI_SIZE && pred_h == num4x4_h * MI_SIZE {
         each(Piece { x: base_x, y: base_y, w: pred_w, h: pred_h, cand_row, cand_col });
         return Ok(());
@@ -192,7 +192,7 @@ fn inter_pieces(layout: &Layout, mi: MiView<'_>, b: &BlockRec, plane: usize, mut
         cand_col = mi_col;
     }
     if pred_w == 0 || pred_h == 0 {
-        return Err("block utan storlek");
+        return Err("a block without a size");
     }
     for (r, y) in (0..num4x4_h * MI_SIZE).step_by(pred_h).enumerate() {
         for (c, x) in (0..num4x4_w * MI_SIZE).step_by(pred_w).enumerate() {
@@ -202,8 +202,8 @@ fn inter_pieces(layout: &Layout, mi: MiView<'_>, b: &BlockRec, plane: usize, mut
     Ok(())
 }
 
-/// Hur många lumarader uppifrån som måste vara färdiga i var och en av
-/// referenserna innan raden i `rec` kan återskapas. Noll där inget läses.
+/// How many luma rows from the top must be finished in each of the
+/// references before the row in `rec` can be reconstructed. Zero where nothing is read.
 pub(super) fn rows_needed<P: Pixel>(f: &ReconFrame<'_, P>, area: &TileArea, st: &mut ReconScratch, rec: &RowRec) -> [usize; REFS_PER_FRAME] {
     let layout = &f.layout;
     let mut need = [0; REFS_PER_FRAME];
@@ -236,8 +236,8 @@ pub(super) fn rows_needed<P: Pixel>(f: &ReconFrame<'_, P>, area: &TileArea, st: 
     need
 }
 
-/// Fyller en rad av superblock i en ruta när datat inte gick att använda:
-/// samma punkter ur `from` om den finns och är lika stor, annars grått.
+/// Fills a row of superblocks in a tile when the data could not be used:
+/// the same pixels from `from` if it exists and has the same size, otherwise gray.
 pub(super) fn conceal<P: Pixel>(
     layout: &Layout,
     area: &TileArea,
@@ -266,9 +266,10 @@ pub(super) fn conceal<P: Pixel>(
     }
 }
 
-/// Sparar den nedersta raden i en rad av superblock i en ruta, som den är före
-/// filtren: nästa rad förutsägs ur den. Så kan filtren gå på genast, medan
-/// raden de ska filtrera ligger kvar nära. Efter rutans sista rad behövs inget.
+/// Saves the bottom row of a row of superblocks in a tile, as it is before
+/// the filters: the next row is predicted from it. The filters can then go on at once, while
+/// the row they are to filter is still close by. After the last row of the tile
+/// nothing is needed.
 pub(super) fn keep_last_row<P: Pixel>(layout: &Layout, area: &TileArea, sb_row: usize, cur: &[PlaneMut<'_, P>; 3], over: &mut [Vec<P>; 3]) {
     let end = area.mi_row_start + (sb_row + 1) * layout.sb4;
     for (plane, over) in over.iter_mut().enumerate().take(layout.planes()) {
@@ -277,17 +278,17 @@ pub(super) fn keep_last_row<P: Pixel>(layout: &Layout, area: &TileArea, sb_row: 
             let (sx, sy) = layout.sub_of(plane);
             let cur = &cur[plane];
             let (x0, y) = ((area.mi_col_start * MI_SIZE) >> sx, ((end * MI_SIZE) >> sy) - 1);
-            // Blocken får sticka ut till höger om bilden, så långt planet räcker.
+            // The blocks may stick out to the right of the picture, as far as the plane reaches.
             let x1 = if area.mi_col_end >= layout.mi_cols { cur.width() } else { (area.mi_col_end * MI_SIZE) >> sx };
             over.extend_from_slice(cur.row(x0, y, x1 - x0));
         }
     }
 }
 
-/// Återskapar en rad av superblock i en ruta. `cur` är bilden som avkodas;
-/// raden skriver bara i sin egen del och läser bara det som redan är
-/// återskapat i samma ruta. `over` är raden närmast ovanför, om den är sparad
-/// (se `keep_last_row`).
+/// Reconstructs a row of superblocks in a tile. `cur` is the picture being decoded;
+/// the row writes only in its own part and reads only what is already
+/// reconstructed in the same tile. `over` is the row just above, if it is saved
+/// (see `keep_last_row`).
 pub(super) fn recon_row<P: Pixel>(
     f: &ReconFrame<'_, P>,
     area: &TileArea,
@@ -300,7 +301,7 @@ pub(super) fn recon_row<P: Pixel>(
     let sb_mask = layout.sb4 - 1;
     let (mut tx_at, mut coef_at, mut color_at, mut map_at, mut warp_at) = (0, 0, 0, 0, 0);
     st.sb = None;
-    // Den sparade raden, för det som ligger överst i raden av superblock.
+    // The saved row, for what lies at the top of the row of superblocks.
     let top = |plane: usize, y: usize| {
         let (sx, sy) = layout.sub_of(plane);
         let first = y & (((layout.sb4 * MI_SIZE) >> sy) - 1) == 0;
@@ -310,7 +311,7 @@ pub(super) fn recon_row<P: Pixel>(
         let (mi_row, mi_col) = (usize::from(b.mi_row), usize::from(b.mi_col));
         let bsize = usize::from(b.mi_size);
         if bsize >= BLOCK_SIZES || mi_row >= layout.mi_rows || mi_col >= layout.mi_cols {
-            return Err("block utanför bilden");
+            return Err("a block outside the picture");
         }
         let sb = (mi_row & !sb_mask, mi_col & !sb_mask);
         if st.sb != Some(sb) {
@@ -322,7 +323,7 @@ pub(super) fn recon_row<P: Pixel>(
         let has_chroma = b.has(B_HAS_CHROMA) && !layout.mono;
         let planes = if has_chroma { 3 } else { 1 };
         let is_inter = b.has(B_INTER);
-        // AvailU och AvailL, och samma för färgplanen (decode_block).
+        // AvailU and AvailL, and the same for the chroma planes (decode_block).
         let avail_u = mi_row > area.mi_row_start;
         let avail_l = mi_col > area.mi_col_start;
         let avail_u_chroma =
@@ -331,7 +332,7 @@ pub(super) fn recon_row<P: Pixel>(
             has_chroma && if layout.sub.0 != 0 && bw4 == 1 { mi_col >= area.mi_col_start + 2 } else { avail_l };
         let avail = |plane: usize| if plane == 0 { (avail_u, avail_l) } else { (avail_u_chroma, avail_l_chroma) };
 
-        // Paletten och provpunkterna för lokal warp ligger i egna led.
+        // The palette and the samples for local warp are in lists of their own.
         let mut palette = Palette::default();
         for kind in 0..2 {
             let count = usize::from(b.palette_size[kind]);
@@ -339,7 +340,7 @@ pub(super) fn recon_row<P: Pixel>(
                 continue;
             }
             if count > PALETTE_COLORS || is_inter {
-                return Err("omöjlig palett");
+                return Err("impossible palette");
             }
             palette.colors[kind] = take(&rec.palette_colors, &mut color_at, count)?;
             if kind == 1 {
@@ -361,7 +362,7 @@ pub(super) fn recon_row<P: Pixel>(
                 if ib.is_inter_intra {
                     let plane_sz = usize::from(SUBSAMPLED_SIZE[bsize][sx][sy]);
                     if plane_sz >= BLOCK_SIZES {
-                        return Err("blockstorlek som inte finns i färgplanen");
+                        return Err("a block size that does not exist in the chroma planes");
                     }
                     let num4x4_w = usize::from(NUM_4X4_BLOCKS_WIDE[plane_sz]);
                     let num4x4_h = usize::from(NUM_4X4_BLOCKS_HIGH[plane_sz]);
@@ -402,7 +403,7 @@ pub(super) fn recon_row<P: Pixel>(
             }
         }
 
-        // Kantfiltrets styrka beror på grannarna (7.11.2.8), en gång per block.
+        // The strength of the intra edge filter depends on the neighbors (7.11.2.8), once per block.
         let edge = !is_inter && f.enable_intra_edge_filter;
         let smooth = [
             edge && filter_type(f.mi, mi_row, mi_col, 0, layout.sub.0, layout.sub.1, avail_u, avail_l),
@@ -413,7 +414,7 @@ pub(super) fn recon_row<P: Pixel>(
             let plane = t.plane();
             let tx_size = usize::from(t.tx_size);
             if plane >= planes || tx_size >= TX_SIZES_ALL {
-                return Err("omöjligt transformblock");
+                return Err("impossible transform block");
             }
             let (sx, sy) = layout.sub_of(plane);
             let (start_x, start_y) = (usize::from(t.x4) * MI_SIZE, usize::from(t.y4) * MI_SIZE);
@@ -422,9 +423,9 @@ pub(super) fn recon_row<P: Pixel>(
             let (base_x, base_y) = ((mi_col >> sx) * MI_SIZE, (mi_row >> sy) * MI_SIZE);
             let dst = &mut cur[plane];
             if start_x < base_x || start_y < base_y || start_x + w > dst.width() || start_y + h > dst.height() {
-                return Err("transformblock utanför blocket");
+                return Err("a transform block outside the block");
             }
-            // Platsen i superblocket, i planets rutor om 4x4, plus marginalen.
+            // The position in the superblock, in the plane's 4x4 units, plus the margin.
             let row = (usize::from(t.y4) & ((layout.sb4 >> sy) - 1)) + 1;
             let col = (usize::from(t.x4) & ((layout.sb4 >> sx) - 1)) + 1;
             if !is_inter {
@@ -434,9 +435,9 @@ pub(super) fn recon_row<P: Pixel>(
                     let (colors, map, map_w) = (palette.colors[plane], palette.maps[kind], palette.widths[kind]);
                     for i in 0..h {
                         let from = (start_y - base_y + i) * map_w + (start_x - base_x);
-                        let indexes = map.get(from..from + w).ok_or("färgkartan är för liten")?;
+                        let indexes = map.get(from..from + w).ok_or("the color map is too small")?;
                         for (out, &index) in dst.row_mut(start_x, start_y + i, w).iter_mut().zip(indexes) {
-                            *out = P::from_i32(i32::from(*colors.get(usize::from(index)).ok_or("färg utanför paletten")?));
+                            *out = P::from_i32(i32::from(*colors.get(usize::from(index)).ok_or("a color outside the palette")?));
                         }
                     }
                 } else {
@@ -498,20 +499,20 @@ pub(super) fn recon_row<P: Pixel>(
             }
             let eob = usize::from(t.eob);
             if eob > 0 {
-                // 7.12.3 från steg 2: koefficienterna är redan avkvantiserade.
+                // 7.12.3 from step 2: the coefficients are already dequantized.
                 let area = w.min(32) * h.min(32);
                 if eob > area {
-                    return Err("fler koefficienter än transformblocket rymmer");
+                    return Err("more coefficients than the transform block holds");
                 }
                 let coefs = &mut st.coefs[..area];
                 let left = rec.coefs.get(coef_at..).unwrap_or_default();
                 let Some((count, furthest)) = scatter(left, coefs) else {
                     coefs.fill(0);
-                    return Err("ledet från tolkningen tog slut");
+                    return Err("the queue from the parsing ran out");
                 };
                 coef_at += count;
-                // Bara DC, eller annars så många rader som har något. Efter det
-                // är allt noll, och det är vad transformen använder eob till.
+                // Only DC, or otherwise as many rows as have something. After that
+                // everything is zero, and that is what the transform uses eob for.
                 let eob = if furthest == 0 { 1 } else { eob.min((furthest >> w.min(32).ilog2()) + 1).max(2) };
                 inverse_transform_add(
                     &mut cur[plane],

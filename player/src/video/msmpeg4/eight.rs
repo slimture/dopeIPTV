@@ -1,6 +1,6 @@
-//! Det som bara WMV8 har: bildens huvud, delade block och rörelser i fjärdedels
-//! punkter. Bitarna är beskrivna av Michael Niedermayer ("DIVX3 / MS-MPEG4v1-v3
-//! / WMV7-8", 2003), och transformen av Microsoft (US 7 263 232, figur 21).
+//! What only WMV8 has: the picture header, split blocks and motion in quarter pixels. The bits
+//! are described by Michael Niedermayer ("DIVX3 / MS-MPEG4v1-v3 / WMV7-8", 2003), and the
+//! transform by Microsoft (US 7 263 232, figure 21).
 use super::tables;
 use super::{ordered, three};
 use crate::video::Plane;
@@ -11,19 +11,19 @@ use std::sync::LazyLock;
 
 pub static MACROBLOCKS: LazyLock<[Vlc; 3]> = LazyLock::new(|| tables::EIGHT.each_ref().map(|t| ordered(t.iter().map(|m| m.0))));
 
-/// Det som står i spårets beskrivning, för hela filmen.
+/// What is in the track's description, for the whole film.
 #[derive(Clone, Copy, Default)]
 pub struct Film {
     pub rate: u32,
     quarters: bool,
-    /// Kanterna mellan blocken jämnas.
+    /// The edges between the blocks are smoothed.
     pub smooth: bool,
     splits: bool,
-    /// Bilder utan rörelse kan vara kodade på ett helt annat sätt.
+    /// Pictures without motion can be coded in an entirely different way.
     pub other: bool,
     pub choice: bool,
     pub each: bool,
-    /// Antalet delar.
+    /// The number of slices.
     pub slices: usize,
 }
 
@@ -37,10 +37,10 @@ impl Film {
     }
 }
 
-/// Hur blocken är delade: hela, på höjden eller på bredden.
+/// How the blocks are split: whole, in height or in width.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Split {
-    /// Det sägs för varje makroblock.
+    /// It is said for each macroblock.
     Each,
     Whole,
     Rows,
@@ -53,7 +53,7 @@ impl Split {
     }
 }
 
-/// Det som bara sägs i bilder med rörelse.
+/// What is only said in pictures with motion.
 pub struct Moving {
     pub skipped: Vec<bool>,
     pub table: usize,
@@ -95,9 +95,9 @@ impl Moving {
     }
 }
 
-/// Rörelsen när den går långt utanför bilden, och om den fortfarande kan gå en
-/// fjärdedel till. FFmpeg stannar den vid ett block före bilden och vid den
-/// synliga kanten efter, och där blir den hel.
+/// The motion when it goes far outside the picture, and whether it can still go another
+/// quarter. FFmpeg stops it one block before the picture and at the visible edge after it, and
+/// there it becomes whole.
 pub fn near(at: Vector, v: Vector, size: i32, limits: Vector) -> (Vector, bool) {
     let kept: Vector = std::array::from_fn(|n| {
         let place = at[n] + (v[n] >> 1);
@@ -106,18 +106,19 @@ pub fn near(at: Vector, v: Vector, size: i32, limits: Vector) -> (Vector, bool) 
     (kept, (1 - size..limits[0]).contains(&(at[0] + (v[0] >> 1))))
 }
 
-/// Mellan två punkter, av fyra.
+/// Between two pixels, from four.
 fn between(a: u8, b: u8, c: u8, d: u8) -> u8 {
     let [a, b, c, d] = [a, b, c, d].map(i32::from);
     ((9 * (b + c) - a - d + 8) >> 4).clamp(0, 255) as u8
 }
 
-/// Som `View::half`, men med fyra punkter i filtret. `right` flyttar en fjärdedel till åt höger.
+/// Like `View::half`, but with four pixels in the filter. `right` moves another quarter to the
+/// right.
 pub fn quarter(view: &View, at: Vector, v: Vector, right: bool, out: &mut [u8], step: usize) {
     const W: usize = 16;
     let mut spare = [[0; W + 3]; W + 3];
     let (area, stride) = view.area(at[0] + (v[0] >> 1) - 1, at[1] + (v[1] >> 1) - 1, W + 3, W + 3, &mut spare);
-    // Raderna som de är, och mitt emellan två punkter i sidled.
+    // The rows as they are, and halfway between two pixels sideways.
     let whole: [[u8; W + 1]; W + 3] = std::array::from_fn(|y| std::array::from_fn(|x| area[y * stride + x + 1]));
     let across: [[u8; W]; W + 3] = std::array::from_fn(|y| {
         let line = &area[y * stride..][..W + 3];
@@ -126,7 +127,7 @@ pub fn quarter(view: &View, at: Vector, v: Vector, right: bool, out: &mut [u8], 
     fn down<const N: usize>(from: &[[u8; N]; W + 3], half: bool) -> [[u8; N]; W] {
         std::array::from_fn(|y| if half { std::array::from_fn(|x| between(from[y][x], from[y + 1][x], from[y + 2][x], from[y + 3][x])) } else { from[y + 1] })
     }
-    // Uppåt när det blir jämnt mitt emellan.
+    // Up when it is exactly halfway.
     let mean = |a: u8, b: u8| (a | b) - ((a ^ b) >> 1);
     let half = v[1] & 1 != 0;
     let (whole, across) = (down(&whole, half), down(&across, half));
@@ -142,7 +143,7 @@ pub fn quarter(view: &View, at: Vector, v: Vector, right: bool, out: &mut [u8], 
     }
 }
 
-/// Åtta tal, med tre extra bitar kvar i den ena leden.
+/// Eight values, with three extra bits left in one of the directions.
 fn eight(v: [i32; 8], shift: u32) -> [i32; 8] {
     const W: [i32; 8] = [0, 2841, 2676, 2408, 0, 1609, 1108, 565];
     let [first, less, last] = if shift == 8 { [11, 0, 8] } else { [8, 3, 14] };
@@ -161,7 +162,7 @@ fn eight(v: [i32; 8], shift: u32) -> [i32; 8] {
     std::array::from_fn(|n| if n < 4 { one(even[n] + odd[n]) } else { one(even[7 - n] - odd[7 - n]) })
 }
 
-/// Ett helt block (US 7 263 232, figur 21).
+/// A whole block (US 7 263 232, figure 21).
 pub fn whole(block: &[i32; 64]) -> [i32; 64] {
     let mut out = [0; 64];
     for (to, line) in out.chunks_exact_mut(8).zip(block.chunks_exact(8)) {
@@ -173,14 +174,14 @@ pub fn whole(block: &[i32; 64]) -> [i32; 64] {
     out
 }
 
-/// Cosinus i åtta eller fyra steg, för varje frekvens och punkt.
+/// Cosine in eight or four steps, for each frequency and pixel.
 const fn waves<const N: usize>(sizes: [i32; N]) -> [[i32; N]; N] {
     let mut out = [[0; N]; N];
     let (mut k, mut x) = (0, 0);
     while k < N {
         let turn = (2 * x + 1) * k % (4 * N);
         let near = if turn > 2 * N { 4 * N - turn } else { turn };
-        // Den fjärde delen, där cosinus är noll, kommer aldrig.
+        // The fourth part, where cosine is zero, never comes up.
         out[k][x] = if near > N { -sizes[2 * N - near] } else { sizes[near] };
         x += 1;
         if x == N {
@@ -190,14 +191,14 @@ const fn waves<const N: usize>(sizes: [i32; N]) -> [[i32; N]; N] {
     out
 }
 
-/// Talen och avrundningen är uppmätta hos FFmpeg, för de står inte i beskrivningarna.
-/// Det första är medelvärdets, som cosinus för en fjärdedels varv.
+/// The numbers and the rounding are measured from FFmpeg, because they are not in the
+/// descriptions. The first is that of the average, as cosine for a quarter turn.
 const LONG: [[i32; 8]; 8] = waves([16383, 22725, 21407, 19266, 16383, 12873, 8867, 4520]);
 const SHORT: [[i32; 4]; 4] = waves([2896, 3784, 2896, 1567]);
 const SHORT_FIRST: [[i32; 4]; 4] = waves([11585, 15137, 11585, 6270]);
 
-/// Först raderna och sedan kolumnerna i ett halvt block. `first` och `last` är
-/// avrundningen och hur många bitar som faller bort.
+/// First the rows and then the columns in half a block. `first` and `last` are the rounding and
+/// how many bits are dropped.
 fn half<const W: usize, const H: usize>(block: &[i32; 32], wide: &[[i32; W]; W], first: (i32, u32), high: &[[i32; H]; H], last: (i32, u32)) -> [[i32; W]; H] {
     let mut rows = [[first.0; W]; H];
     for (row, line) in rows.iter_mut().zip(block.chunks_exact(W)) {
@@ -216,17 +217,17 @@ fn half<const W: usize, const H: usize>(block: &[i32; 32], wide: &[[i32; W]; W],
     out
 }
 
-/// Åtta på bredden och fyra på höjden.
+/// Eight wide and four high.
 pub fn low(block: &[i32; 32]) -> [[i32; 8]; 4] {
     half(block, &LONG, (1 << 10, 11), &SHORT, (1 << 16, 17))
 }
 
-/// Fyra på bredden och åtta på höjden.
+/// Four wide and eight high.
 pub fn narrow(block: &[i32; 32]) -> [[i32; 4]; 8] {
     half(block, &SHORT_FIRST, (1 << 9, 10), &LONG, (32 * LONG[0][0], 20))
 }
 
-/// Lägger till skillnaderna i en del av planet.
+/// Adds the differences to a part of the plane.
 pub fn add<const W: usize>(plane: &mut Plane, start: usize, lines: &[[i32; W]]) {
     for (line, row) in plane.data[start..].chunks_mut(plane.stride).zip(lines) {
         line.iter_mut().zip(row).for_each(|(pixel, &v)| *pixel = (i32::from(*pixel) + v).clamp(0, 255) as u8);

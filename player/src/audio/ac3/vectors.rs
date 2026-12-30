@@ -1,4 +1,4 @@
-//! Vektorerna för AHT i standardens E.3, i 1/32768. En lista för hebap 1 till 7.
+//! The vectors for AHT in the standard's E.3, in 1/32768. One list each for hebap 1 to 7.
 
 pub const VECTORS: [&[[i16; 6]]; 7] = [
     &[

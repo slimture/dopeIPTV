@@ -2,7 +2,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub fn ffmpeg(args: &[&str], input: &[u8]) -> Vec<u8> {
-    // Kodarna tar alla kärnor, och ska inte störa det som samtidigt mäts i verklig tid.
+    // The encoders take all cores, and must not disturb what is measured in real time meanwhile.
     let mut child = if cfg!(unix) { Command::new("nice") } else { Command::new("ffmpeg") };
     if cfg!(unix) {
         child.args(["-n", "10", "ffmpeg"]);
@@ -26,11 +26,11 @@ pub fn ffmpeg(args: &[&str], input: &[u8]) -> Vec<u8> {
     output.stdout
 }
 
-/// En fil som tas bort när testet är klart.
+/// A file that is removed when the test is done.
 #[allow(dead_code)]
 pub struct Temp(pub String);
 
-/// Bibliotekets egna prov får ingen mapp av cargo, och bygget kan ligga någon annanstans.
+/// The library's own tests get no folder from cargo, and the build can be somewhere else.
 #[allow(dead_code)]
 fn folder() -> &'static str {
     option_env!("CARGO_TARGET_TMPDIR").unwrap_or_else(|| {
@@ -45,8 +45,8 @@ impl Temp {
         Self(format!("{}/{}-{name}", folder(), std::process::id()))
     }
 
-    /// Ett namn ingen annan får. Klockan duger inte: på en Mac går den i så stora steg
-    /// att två trådar kan läsa samma tid.
+    /// A name nobody else gets. The clock is not good enough: on a Mac it moves in such large steps
+    /// that two threads can read the same time.
     pub fn unique(end: &str) -> Self {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         Self::new(&format!("unik-{}{end}", COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
@@ -69,15 +69,15 @@ impl Drop for Temp {
     }
 }
 
-/// En port åt ett annat program, eller åt spelaren. Systemet delar bara ut högre nummer än
-/// de här till den som inte bryr sig, så ingen annan får den innan den tas i bruk.
+/// A port for another program, or for the player. The system only hands out higher numbers than
+/// these to those that do not care, so nobody else gets it before it is taken into use.
 #[allow(dead_code)]
 pub fn free_port() -> u16 {
     use std::net::{TcpListener, UdpSocket};
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
     loop {
-        // Flera provprogram körs samtidigt och börjar på olika ställen.
+        // Several test programs run at the same time and start at different places.
         let number = std::process::id().wrapping_mul(211).wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
         let port = 12_000 + (number % 20_000) as u16;
         if UdpSocket::bind(("0.0.0.0", port)).is_ok() && TcpListener::bind(("0.0.0.0", port)).is_ok() {
@@ -86,7 +86,7 @@ pub fn free_port() -> u16 {
     }
 }
 
-/// Som nedan, för UDP.
+/// As below, for UDP.
 #[allow(dead_code)]
 pub fn wait_for_udp(port: u16) {
     let begun = std::time::Instant::now();
@@ -95,7 +95,7 @@ pub fn wait_for_udp(port: u16) {
         let Ok(table) = std::fs::read_to_string("/proc/net/udp") else {
             return std::thread::sleep(std::time::Duration::from_millis(500));
         };
-        // Den egna adressen är den andra i raden.
+        // The local address is the second one in the row.
         if table.lines().any(|l| l.split_whitespace().nth(1).is_some_and(|own| format!("{own} ").ends_with(&row))) {
             return;
         }
@@ -104,13 +104,13 @@ pub fn wait_for_udp(port: u16) {
     }
 }
 
-/// Väntar tills någon tar emot på porten, utan att själv ringa dit.
+/// Waits until someone accepts on the port, without connecting to it.
 #[allow(dead_code)]
 pub fn wait_for_listener(port: u16) {
     let begun = std::time::Instant::now();
-    // 0A är en port som väntar på samtal.
+    // 0A is a port that is listening.
     let row = format!(":{port:04X} 00000000:0000 0A ");
-    // Utan /proc: porten går inte att ta när någon annan har den.
+    // Without /proc: the port cannot be taken when someone else has it.
     let taken = || std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
     while !std::fs::read_to_string("/proc/net/tcp").map_or_else(|_| taken(), |t| t.contains(&row)) {
         assert!(begun.elapsed().as_secs() < 20, "ingen tar emot");
@@ -118,7 +118,7 @@ pub fn wait_for_listener(port: u16) {
     }
 }
 
-/// Varje rad som par av namn och värde.
+/// Each line as pairs of name and value.
 #[allow(dead_code)]
 pub fn ffprobe(args: &[&str], path: &str) -> Vec<std::collections::HashMap<String, String>> {
     let output = Command::new("ffprobe")
@@ -136,7 +136,7 @@ pub fn ffprobe(args: &[&str], path: &str) -> Vec<std::collections::HashMap<Strin
         .collect()
 }
 
-/// Samma summa som ffprobe skriver med crc32.
+/// The same checksum that ffprobe writes with crc32.
 #[allow(dead_code)]
 pub fn hash(data: &[u8]) -> String {
     let crc = data.iter().fold(!0u32, |crc, &byte| {
@@ -145,7 +145,7 @@ pub fn hash(data: &[u8]) -> String {
     format!("CRC32:{:08x}", !crc)
 }
 
-/// Biblioteket som byggdes med testet.
+/// The library that was built with the test.
 #[allow(dead_code)]
 pub fn library() -> std::path::PathBuf {
     use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
@@ -160,12 +160,12 @@ pub fn library() -> std::path::PathBuf {
         .expect("biblioteket")
 }
 
-/// Så länge får en av våra trådar vänta på en processor innan millisekunder inte går
-/// att mäta. En halv bild är 20 ms, och det är den minsta gränsen i proven.
+/// This is how long one of our threads may wait for a processor before milliseconds cannot
+/// be measured. Half a picture is 20 ms, and that is the smallest limit in the tests.
 const STARVED: f64 = 10.0;
 
-/// Den längsta gången, i millisekunder, som en av våra trådar var redo att köra men inte
-/// fick någon processor, medan `f` körs. Utan sådan räkning i systemet blir det noll.
+/// The longest time, in milliseconds, that one of our threads was ready to run but did not
+/// get a processor, while `f` runs. Without such counting in the system it is zero.
 fn starved<T>(f: impl FnOnce() -> T) -> (T, f64) {
     use std::sync::atomic::{AtomicBool, Ordering};
     let done = AtomicBool::new(false);
@@ -178,7 +178,7 @@ fn starved<T>(f: impl FnOnce() -> T) -> (T, f64) {
                     let text = std::fs::read_to_string(task.path().join("schedstat")).unwrap_or_default();
                     let Some(waited) = text.split(' ').nth(1).and_then(|n| n.parse::<u64>().ok()) else { continue };
                     let old = before.insert(task.file_name(), waited);
-                    // En ny tråd började på noll, men de som fanns redan räknas härifrån.
+                    // A new thread started at zero, but those that already existed are counted from here.
                     let old = old.unwrap_or(if first { waited } else { 0 });
                     worst = worst.max(waited.saturating_sub(old));
                 }
@@ -193,9 +193,9 @@ fn starved<T>(f: impl FnOnce() -> T) -> (T, f64) {
     })
 }
 
-/// För prov som mäter millisekunder. Går det fel, och det är uppmätt att datorn lät våra
-/// trådar vänta på en processor under tiden, säger mätningen inget om spelaren och görs
-/// om. Fick trådarna köra gäller felet direkt, och fjärde gången gäller det alltid.
+/// For tests that measure milliseconds. If it fails, and it is measured that the computer let our
+/// threads wait for a processor meanwhile, the measurement says nothing about the player and is
+/// redone. If the threads got to run the error counts at once, and the fourth time it always counts.
 #[allow(dead_code)]
 pub fn fair<T>(f: impl Fn() -> T) -> T {
     for left in (0..4).rev() {

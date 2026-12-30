@@ -1,15 +1,15 @@
-//! Formen i varje band: pulser, delning i två, stereo och vikning från lägre
-//! band (RFC 6716, avsnitt 4.3.4).
+//! The shape in each band: pulses, splitting in two, stereo and folding from lower
+//! bands (RFC 6716, section 4.3.4).
 use super::celt_tables::*;
 use super::range::Range;
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::sync::LazyLock;
 
-/// Mest tal i ett band, och mest pulser.
+/// The most numbers in a band, and the most pulses.
 const WIDEST: usize = 176;
 const MOST: usize = 128;
 
-/// Antalet sätt att lägga k pulser på n tal, V(n, k).
+/// The number of ways to put k pulses on n numbers, V(n, k).
 static WAYS: LazyLock<Vec<[u32; MOST + 1]>> = LazyLock::new(|| {
     let mut rows = vec![[0u32; MOST + 1]; WIDEST + 1];
     rows[0][0] = 1;
@@ -33,19 +33,19 @@ pub fn normalize(x: &mut [f32], gain: f32) {
     x.iter_mut().for_each(|v| *v *= scale);
 }
 
-/// Multiplicerar tal med 15 bitars bråkdel, avrundat.
+/// Multiplies numbers with a 15-bit fraction, rounded.
 fn times15(a: i32, b: i32) -> i32 {
     (a * b + (1 << 14)) >> 15
 }
 
-/// cos(pi/2 x) där x går till 16384. Alla avkodare måste få samma tal.
+/// cos(pi/2 x) where x goes to 16384. All decoders must get the same number.
 fn cosine(x: i32) -> i32 {
     let square = (4096 + x * x) >> 13;
     let inner = times15(square, 8277 + times15(-626, square));
     1 + 32767 - square + times15(square, -7651 + inner)
 }
 
-/// log2(tan) med 11 bitars bråkdel, ur sinus och cosinus.
+/// log2(tan) with an 11-bit fraction, from sine and cosine.
 fn log_tangent(sine: i32, cosine: i32) -> i32 {
     let part = |v: i32| {
         let width = 32 - v.leading_zeros() as i32;
@@ -55,7 +55,7 @@ fn log_tangent(sine: i32, cosine: i32) -> i32 {
     part(sine) - part(cosine)
 }
 
-/// Ett steg av Hadamards transform på `stride` sammanflätade följder.
+/// One step of Hadamard's transform on `stride` interleaved sequences.
 fn haar(x: &mut [f32], stride: usize) {
     for pair in x.chunks_exact_mut(2 * stride) {
         let (low, high) = pair.split_at_mut(stride);
@@ -65,7 +65,7 @@ fn haar(x: &mut [f32], stride: usize) {
     }
 }
 
-/// Var block nummer i hamnar när blocken läggs efter hur snabbt de växlar.
+/// Where block number i ends up when the blocks are ordered by how fast they alternate.
 fn sequency(count: usize) -> &'static [usize] {
     match count {
         2 => &[1, 0],
@@ -75,7 +75,7 @@ fn sequency(count: usize) -> &'static [usize] {
     }
 }
 
-/// Lägger sammanflätade block efter varandra, eller tillbaka.
+/// Puts interleaved blocks after one another, or back.
 fn regroup(x: &mut [f32], blocks: usize, by_change: bool, apart: bool) {
     let mut copy = [0.0; WIDEST];
     let copy = &mut copy[..x.len()];
@@ -105,7 +105,7 @@ fn rotate(x: &mut [f32], stride: usize, cos: f32, sin: f32) {
     (0..(len - stride).saturating_sub(stride)).rev().for_each(&mut turn);
 }
 
-/// Sprider ut få pulser så att de inte låter som toner.
+/// Spreads out few pulses so that they do not sound like tones.
 fn spread_out(x: &mut [f32], blocks: usize, pulses: usize, spread: usize) {
     let len = x.len();
     if spread == 0 || 2 * pulses >= len {
@@ -114,7 +114,7 @@ fn spread_out(x: &mut [f32], blocks: usize, pulses: usize, spread: usize) {
     let gain = len as f32 / (len + [15, 10, 5][spread - 1] * pulses) as f32;
     let (sin, cos) = (std::f32::consts::FRAC_PI_4 * gain * gain).sin_cos();
     let size = len / blocks;
-    // Roten ur storleken, avrundad.
+    // The root of the size, rounded.
     let mut stride = 0;
     if len >= 8 * blocks {
         stride = 1;
@@ -130,13 +130,13 @@ fn spread_out(x: &mut [f32], blocks: usize, pulses: usize, spread: usize) {
     }
 }
 
-/// Raden i kostnadstabellen. Första talet är hur många steg den har.
+/// The row in the cost table. The first number is how many steps it has.
 fn costs(log: i32, band: usize) -> &'static [u8] {
     let start = COST_START[(log + 1) as usize * 21 + band].max(0) as usize;
     &COST[start..start + COST[start] as usize + 1]
 }
 
-/// Det steg som kostar närmast `bits`.
+/// The step whose cost is closest to `bits`.
 fn step_for(costs: &[u8], bits: i32) -> usize {
     let bits = bits - 1;
     let (mut low, mut high) = (0, costs.len() - 1);
@@ -156,13 +156,13 @@ fn cost(costs: &[u8], step: usize) -> i32 {
     if step == 0 { 0 } else { costs[step] as i32 + 1 }
 }
 
-/// Hur två halvor delar på energin.
+/// How two halves share the energy.
 struct Split {
-    /// Vinkeln, där 16384 är hela varvet till andra halvan.
+    /// The angle, where 16384 is all the way to the second half.
     angle: i32,
     first: f32,
     second: f32,
-    /// Hur många fler bitar första halvan ska ha.
+    /// How many more bits the first half is to have.
     more: i32,
     spent: i32,
     opposite: bool,
@@ -172,10 +172,10 @@ pub struct Shapes<'r, 'd> {
     pub range: &'r mut Range<'d>,
     pub spread: usize,
     pub seed: u32,
-    /// Åttondels bitar kvar av ramen.
+    /// Eighths of a bit left of the frame.
     pub left: i32,
     pub band: usize,
-    /// Första bandet där bara en form sänds för båda kanalerna.
+    /// The first band where only one shape is sent for both channels.
     pub intensity: usize,
 }
 
@@ -221,7 +221,7 @@ impl Shapes<'_, '_> {
         Split { angle, first: first as f32 / 32768.0, second: second as f32 / 32768.0, more, spent, opposite }
     }
 
-    /// Första hälften av vinklarna är tre gånger så troliga som resten.
+    /// The first half of the angles are three times as likely as the rest.
     fn stepped(&mut self, steps: u32) -> u32 {
         let half = steps / 2;
         let edge = 3 * (half + 1);
@@ -237,7 +237,7 @@ impl Shapes<'_, '_> {
         }
     }
 
-    /// Vinklar i mitten är troligast, och de avtar rakt åt båda hållen.
+    /// Angles in the middle are the most likely, and they fall off linearly in both directions.
     fn triangular(&mut self, steps: u32) -> u32 {
         let half = steps / 2;
         let total = (half + 1) * (half + 1);
@@ -254,7 +254,7 @@ impl Shapes<'_, '_> {
         }
     }
 
-    /// Fyller `x` och ger vilka block som fick något.
+    /// Fills `x` and gives which blocks got something.
     #[allow(clippy::too_many_arguments)]
     fn part(&mut self, x: &mut [f32], bits: i32, blocks: usize, low: Option<&[f32]>, log: i32, gain: f32, mut fill: u32) -> u32 {
         let n = x.len();
@@ -307,7 +307,7 @@ impl Shapes<'_, '_> {
         let split = self.split(n, bits, blocks, outer, log, false, &mut fill);
         let bits = bits - split.spent;
         let mut more = split.more;
-        // Korta block: ge mer åt det som kommer efter ett anslag.
+        // Short blocks: give more to what comes after an attack.
         if outer > 1 && split.angle & 0x3fff != 0 {
             if split.angle > 8192 {
                 more -= more >> (4 - log);
@@ -386,8 +386,8 @@ impl Shapes<'_, '_> {
         x[0] = if negative { -1.0 } else { 1.0 };
     }
 
-    /// Ett band i en kanal. `change` är steg mot bättre upplösning i
-    /// frekvens, eller i tid när det är negativt. Formen läggs också i `keep`.
+    /// A band in one channel. `change` is steps towards better resolution in
+    /// frequency, or in time when it is negative. The shape is also put in `keep`.
     #[allow(clippy::too_many_arguments)]
     pub fn mono(
         &mut self, x: &mut [f32], bits: i32, mut blocks: usize, low: Option<&[f32]>, log: i32, mut change: i32,
@@ -412,7 +412,7 @@ impl Shapes<'_, '_> {
             if let Some(low) = &mut low {
                 haar(low, 1 << k);
             }
-            // Två block blir ett: det har något om något av dem har det.
+            // Two blocks become one: it has something if either of them does.
             fill = (0..8).filter(|b| fill >> (2 * b) & 3 != 0).fold(0, |mask, b| mask | 1 << b);
         }
         blocks >>= joined;
@@ -452,7 +452,7 @@ impl Shapes<'_, '_> {
         mask & ((1 << blocks) - 1)
     }
 
-    /// Ett band där kanalerna delar på bitarna.
+    /// A band where the channels share the bits.
     #[allow(clippy::too_many_arguments)]
     pub fn stereo(
         &mut self, x: &mut [f32], y: &mut [f32], bits: i32, blocks: usize, low: Option<&[f32]>, log: i32,
@@ -480,7 +480,7 @@ impl Shapes<'_, '_> {
             let (main, other) = if swap { (&mut *y, &mut *x) } else { (&mut *x, &mut *y) };
             let sign = if both && self.range.raw(1) == 1 { -1.0 } else { 1.0 };
             mask = self.mono(main, bits - side_bits, blocks, low, log, change, keep, 1.0, whole);
-            // Den andra är alltid vinkelrät, så bara sidan behövs.
+            // The other is always perpendicular, so only the side is needed.
             other[0] = -sign * main[1];
             other[1] = sign * main[0];
             for (x, y) in x.iter_mut().zip(y.iter_mut()) {
@@ -515,20 +515,20 @@ impl Shapes<'_, '_> {
     }
 }
 
-/// Hur fint vinkeln delas in.
+/// How finely the angle is divided.
 fn steps(n: i32, bits: i32, offset: i32, most: i32, stereo: bool) -> u32 {
     let numbers = if stereo && n == 2 { 2 } else { 2 * n - 1 };
     let bits = ((bits + numbers * offset) / numbers).min(bits - most - 32).min(64);
     if bits < 4 {
         return 1;
     }
-    // 2^(x/8) med 14 bitars bråkdel.
+    // 2^(x/8) with a 14-bit fraction.
     const POWERS: [u32; 8] = [16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048];
     let steps = POWERS[bits as usize & 7] >> (14 - (bits >> 3));
     steps.div_ceil(2) * 2
 }
 
-/// Mitt och sida till vänster och höger, med hel energi i båda.
+/// Mid and side to left and right, with full energy in both.
 fn merge(x: &mut [f32], y: &mut [f32], middle: f32) {
     let cross: f32 = middle * x.iter().zip(y.iter()).map(|(x, y)| x * y).sum::<f32>();
     let side: f32 = y.iter().map(|y| y * y).sum();

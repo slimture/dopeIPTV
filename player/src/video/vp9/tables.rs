@@ -1,6 +1,6 @@
-//! Tabeller ur "VP9 Bitstream & Decoding Process Specification" version 0.6
-//! (Google, 31 mars 2016), avsnitt 6.3.5, 6.5.1, 8.5.2.4, 8.6.1 och 10.
-//! Uttagna med ett program ur textversionen, inte avskrivna för hand.
+//! Tables from the "VP9 Bitstream & Decoding Process Specification" version 0.6
+//! (Google, March 31, 2016), sections 6.3.5, 6.5.1, 8.5.2.4, 8.6.1 and 10.
+//! Extracted by a program from the text version, not copied by hand.
 #[rustfmt::skip]
 mod data {
     pub static DEFAULT_SCAN_4X4: [u16; 16] = [0, 4, 1, 5, 8, 2, 12, 9, 3, 6, 13, 10, 7, 14, 11, 15];

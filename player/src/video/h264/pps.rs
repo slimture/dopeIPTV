@@ -7,12 +7,12 @@ use super::sps::{ScalingLists, Sps};
 pub struct Pps {
     pub id: u8,
     pub sps_id: u8,
-    /// CABAC om sant, annars CAVLC.
+    /// CABAC if true, otherwise CAVLC.
     pub entropy_coding_mode: bool,
     pub bottom_field_pic_order_in_frame_present: bool,
-    /// Bara när bilden är delad i flera slice groups (FMO).
+    /// Only when the picture is divided into several slice groups (FMO).
     pub slice_groups: Option<SliceGroups>,
-    /// num_ref_idx_l0_default_active_minus1 + 1 och samma för lista 1.
+    /// num_ref_idx_l0_default_active_minus1 + 1 and the same for list 1.
     pub num_ref_idx_default_active: [u8; 2],
     pub weighted_pred: bool,
     pub weighted_bipred_idc: u8,
@@ -24,10 +24,10 @@ pub struct Pps {
     pub redundant_pic_cnt_present: bool,
     pub transform_8x8_mode: bool,
     pub scaling_matrix_present: bool,
-    /// Listorna som gäller för bilden: egna, eller sekvensens.
+    /// The lists that apply to the picture: its own, or the sequence's.
     pub scaling: ScalingLists,
     pub second_chroma_qp_index_offset: i8,
-    /// NAL-enheten som den lästes ur, för kretsar som vill ha den så.
+    /// The NAL unit it was read from, for hardware that wants it that way.
     pub raw: Raw,
 }
 
@@ -44,15 +44,15 @@ pub struct SliceGroups {
 }
 
 impl Pps {
-    /// De två numren först i en PPS: dess eget och sekvensens.
+    /// The two numbers first in a PPS: its own and the sequence's.
     pub fn ids(nal: &[u8]) -> Res<(u8, u8)> {
         let mut bits = Bits::new(nal.get(1..).ok_or(Fault::End)?);
         let id = bits.ue_max(255, "pic_parameter_set_id")? as u8;
         Ok((id, bits.ue_max(31, "seq_parameter_set_id")? as u8))
     }
 
-    /// Tolkar en hel NAL-enhet av typ 8. Innehållet beror på sekvensen
-    /// den hör till.
+    /// Parses a whole NAL unit of type 8. The content depends on the sequence
+    /// it belongs to.
     pub fn parse(nal: &[u8], sps: &Sps) -> Res<Self> {
         let (id, sps_id) = Self::ids(nal)?;
         let mut bits = Bits::new(&nal[1..]);

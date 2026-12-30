@@ -1,5 +1,6 @@
-//! Undertexter i TTML hela vägen genom spelaren: som egen fil i DASH, i bitar, i `stpp` i DASH och
-//! HLS och i en MP4 från ffmpeg. Texten ska komma och gå när den ska, också när den är delad.
+//! Subtitles in TTML all the way through the player: as a file of its own in DASH, in segments, in
+//! `stpp` in DASH and HLS and in an MP4 from ffmpeg. The text must come and go when it should, also
+//! when it is split.
 use super::common::{Temp, ffmpeg};
 use super::cenc::{BITS, pieces};
 use super::hls::shown;
@@ -13,14 +14,14 @@ use dopeplayer::record::{self, Format, Goal};
 use std::sync::LazyLock;
 
 const LONG: usize = 8;
-/// Den långa går över gränsen mellan bitarna.
+/// The long one goes across the boundary between the segments.
 const WORDS: [(f64, f64, &str); 4] = [(1.0, 1.6, "ett"), (2.2, 2.8, "två\nrader"), (3.5, 5.5, "lång"), (6.0, 6.6, "sist")];
 
 static PICTURE: LazyLock<Vec<u8>> = LazyLock::new(|| {
     film(LONG as u32, &["-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-sc_threshold", "0", "-bf", "0", "-c:a", "aac", "-movflags", BITS.split_once(' ').unwrap().1, "-f", "mp4"])
 });
 
-/// En hel fil med det som syns mellan två tider.
+/// A whole file with what is visible between two times.
 fn doc(from: f64, to: f64) -> String {
     let rows: String = WORDS.iter().filter(|w| w.0 < to && w.1 > from).map(|(a, b, t)| format!("<p region=\"r\" begin=\"{a}s\" end=\"{b}s\">{}</p>\n", t.replace('\n', "<br/>"))).collect();
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tt:tt xmlns:tt=\"http://www.w3.org/ns/ttml\" xmlns=\"http://www.w3.org/ns/ttml\" xmlns:tts=\"http://www.w3.org/ns/ttml#styling\"><head><layout>\
@@ -36,7 +37,7 @@ fn full(kind: &[u8; 4], flags: u32, words: &[u32]) -> Vec<u8> {
     bx(kind, &[&flags.to_be_bytes(), &words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>()])
 }
 
-/// Huvudet till ett spår med `stpp`, i tusendelar.
+/// The header of a track with `stpp`, in thousandths.
 fn head() -> Vec<u8> {
     let unit = [0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000];
     let stsd = bx(b"stsd", &[&[0; 7], &[1], &bx(b"stpp", &[&[0; 7], &[1], b"http://www.w3.org/ns/ttml\0\0\0"])]);
@@ -48,7 +49,7 @@ fn head() -> Vec<u8> {
     [bx(b"ftyp", &[b"iso6\0\0\0\0iso6dash"]), bx(b"moov", &[&mvhd, &trak, &bx(b"mvex", &[&full(b"trex", 0, &[1, 1, 0, 0, 0])])])].concat()
 }
 
-/// En bit om en sekund, med en hel fil som enda prov.
+/// A segment of one second, with a whole file as the only sample.
 fn bit(n: usize) -> Vec<u8> {
     let text = doc(n as f64, n as f64 + 1.0);
     let moof = |offset: u32| {
@@ -79,7 +80,7 @@ fn serve() -> Server {
                 format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"/f\",BYTERANGE=\"{head_size}@0\"\n{parts}#EXT-X-ENDLIST\n")
             }
             "/t.m3u8" => format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"/si\"\n{}#EXT-X-ENDLIST\n", (0..LONG).map(|n| format!("#EXTINF:1,\n/s{n}\n")).collect::<String>()),
-            // Med märkning först, som en del program skriver.
+            // With a byte order mark first, as some programs write.
             "/hel.ttml" => format!("\u{feff}{}", doc(0.0, 99.0)),
             "/si" => return respond(s, "200 OK", "", &head()),
             _ => match (number("/x"), number("/s")) {
@@ -92,7 +93,7 @@ fn serve() -> Server {
     })
 }
 
-/// Vad som syntes, från och till. Spåret väljs så fort bilden syns.
+/// What was visible, from and to. The track is selected as soon as the picture shows.
 fn follow(name: &str, input: Source) -> Vec<(f64, f64, String)> {
     let (mut out, mut last): (Vec<(f64, f64, String)>, _) = (Vec::new(), String::new());
     let mut listed = None;
@@ -128,9 +129,9 @@ fn right(name: &str, got: &[(f64, f64, String)]) {
     }
 }
 
-/// Filmen med alla texter i ett enda prov.
+/// The film with all texts in one single sample.
 fn joined() -> Vec<u8> {
-    // ffmpeg skriver egna stilar, och rutan på orden i stället för på stycket.
+    // ffmpeg writes styles of its own, and the box on the words instead of on the paragraph.
     let clock = |t: f64| format!("00:00:{t:06.3}").replace('.', ",");
     let srt: String = WORDS.iter().enumerate().map(|(n, w)| format!("{}\n{} --> {}\n{}\n\n", n + 1, clock(w.0), clock(w.1), w.2)).collect();
     let (picture, words, joined) = (Temp::unique(".mp4"), Temp::unique(".srt"), Temp::unique(".ihop.mp4"));
@@ -156,7 +157,7 @@ fn ttml_i_dash_hls_och_mp4() {
     });
 }
 
-/// Till en textfil blir de rätta tiderna kvar.
+/// Into a text file the right times remain.
 #[test]
 fn ttml_blir_webvtt() {
     let out = Temp::unique(".vtt");

@@ -1,4 +1,4 @@
-//! Ljud ut på Android med AAudio, från Android 8. Bara kompilerat, inte provat.
+//! Audio output on Android with AAudio, from Android 8. Only compiled, not tested.
 use super::output::Device;
 use super::{Sink, mp2::Format};
 use crate::library::library;
@@ -33,16 +33,16 @@ unsafe extern "C" {
 
 const FLOAT: i32 = 2;
 const MONOTONIC: c_int = 1;
-/// Tar kortet inte emot något på så länge är det trasigt.
+/// If the device accepts nothing for this long it is broken.
 const STUCK: i64 = 2_000_000_000;
-/// Så länge kan det sista höras efter att kön är tom.
+/// The last part can be heard for this long after the queue is empty.
 const TAIL: Duration = Duration::from_millis(200);
 
 fn check(code: i32) -> Result<i32, String> {
     if code >= 0 {
         return Ok(code);
     }
-    // SAFETY: ger alltid en fast, avslutad text.
+    // SAFETY: always gives a static, terminated text.
     Err(unsafe { CStr::from_ptr(AAudio_convertResultToText(code)) }.to_string_lossy().into_owned())
 }
 
@@ -58,18 +58,18 @@ impl Output {
     fn open(device: &str, format: Format) -> Result<Self, String> {
         load()?;
         let (mut builder, mut stream) = (null_mut(), null_mut());
-        // SAFETY: byggaren släpps en gång, och strömmen av `Drop`.
+        // SAFETY: the builder is released once, and the stream by `Drop`.
         unsafe {
             check(AAudio_createStreamBuilder(&mut builder))?;
-            // Ett nummer från AudioDeviceInfo, annars väljer systemet.
+            // A number from AudioDeviceInfo, otherwise the system chooses.
             if let Ok(id) = device.parse() {
                 AAudioStreamBuilder_setDeviceId(builder, id);
             }
             AAudioStreamBuilder_setFormat(builder, FLOAT);
             AAudioStreamBuilder_setSampleRate(builder, format.rate as i32);
             AAudioStreamBuilder_setChannelCount(builder, format.channels as i32);
-            // Plats för en halv sekund, om telefonen går med på det. Den som matar
-            // kortet väljer hur mycket som används.
+            // Room for half a second, if the phone agrees to it. Whoever feeds
+            // the device chooses how much is used.
             AAudioStreamBuilder_setBufferCapacityInFrames(builder, format.rate as i32 / 2);
             let opened = check(AAudioStreamBuilder_openStream(builder, &mut stream));
             AAudioStreamBuilder_delete(builder);
@@ -81,7 +81,7 @@ impl Output {
 
     fn start(&mut self) -> Result<(), String> {
         if !self.started {
-            // SAFETY: strömmen är öppen.
+            // SAFETY: the stream is open.
             check(unsafe { AAudioStream_requestStart(self.stream) })?;
             self.started = true;
         }
@@ -90,7 +90,7 @@ impl Output {
 
     fn delay(&mut self) -> f64 {
         let (mut frame, mut at, mut now) = (0, 0, [0; 2]);
-        // SAFETY: strömmen är öppen och pekarna gäller under anropen.
+        // SAFETY: the stream is open and the pointers are valid during the calls.
         let (written, read, known) = unsafe {
             clock_gettime(MONOTONIC, &mut now);
             let (written, read) = (AAudioStream_getFramesWritten(self.stream), AAudioStream_getFramesRead(self.stream));
@@ -103,7 +103,7 @@ impl Output {
         if !known {
             return queued;
         }
-        // Tidsstämpeln är en bit bakåt i tiden.
+        // The timestamp is a bit back in time.
         let since = (now[0] as f64 - at as f64 / 1e9) + now[1] as f64 / 1e9;
         ((written - frame) as f64 / self.rate - since.clamp(0.0, 1.0)).clamp(0.0, 2.0)
     }
@@ -111,27 +111,27 @@ impl Output {
 
 impl Drop for Output {
     fn drop(&mut self) {
-        // SAFETY: stängs en gång.
+        // SAFETY: closed once.
         unsafe { AAudioStream_close(self.stream) };
     }
 }
 
-/// Listan finns bara i Java, i AudioManager. Kanalerna ligger som i WAV.
+/// The list only exists in Java, in AudioManager. The channels are ordered as in WAV.
 pub fn devices() -> Vec<Device> {
-    vec![Device { id: "default".into(), name: "Systemets val".into(), channels: 0, default: true }]
+    vec![Device { id: "default".into(), name: "The system's choice".into(), channels: 0, default: true }]
 }
 
-/// Ljudkortet som spelaren använder det: öppnas när formatet är känt.
+/// The audio device the way the player uses it: opened when the format is known.
 pub struct Card {
     device: String,
     output: Option<Output>,
     format: Option<Format>,
-    /// Vad som var kvar när det blev paus. Klockan står inte still då.
+    /// What was left when it was paused. The clock does not stand still then.
     paused: Option<f64>,
 }
 
 impl Card {
-    /// `device` är numret på ett ljudkort i Android, eller `default`.
+    /// `device` is the number of an audio device in Android, or `default`.
     pub fn new(device: &str) -> Self {
         Self { device: device.into(), output: None, format: None, paused: None }
     }
@@ -146,12 +146,12 @@ impl Card {
             if self.paused.is_none() {
                 output.start()?;
             }
-            // I små bitar, så att en del kan tas emot innan den spelas.
+            // In small pieces, so that a part can be accepted before it is played.
             let frames = (samples.len() / output.channels).min(output.rate as usize / 50);
-            // SAFETY: `samples` rymmer `frames` gånger antalet kanaler.
+            // SAFETY: `samples` holds `frames` times the number of channels.
             let count = check(unsafe { AAudioStream_write(output.stream, samples.as_ptr().cast(), frames as i32, STUCK) })?;
             if count == 0 {
-                return Err("ljudkortet står still".into());
+                return Err("the audio device is not moving".into());
             }
             output.empty_since = None;
             *samples = &samples[count as usize * output.channels..];
@@ -162,7 +162,7 @@ impl Card {
 
 impl Sink for Card {
     fn underruns(&mut self) -> u64 {
-        // SAFETY: strömmen är öppen.
+        // SAFETY: the stream is open.
         self.output.as_ref().map_or(0, |output| unsafe { AAudioStream_getXRunCount(output.stream) }.max(0) as u64)
     }
 
@@ -182,7 +182,7 @@ impl Sink for Card {
         if self.try_write(&mut samples).is_ok() {
             return Ok(());
         }
-        // Till exempel hörlurar som drogs ur. Då finns det ett annat kort.
+        // For example headphones that were unplugged. Then there is another device.
         self.output = None;
         self.try_write(&mut samples)
     }
@@ -191,8 +191,8 @@ impl Sink for Card {
         self.paused.or_else(|| Some(self.output.as_mut()?.delay())).unwrap_or(0.0)
     }
 
-    /// Kortet öppnas på nytt vid nästa bit, för att tömma det går olika bra i
-    /// olika telefoner.
+    /// The device is reopened at the next piece, since emptying it works more or less well in
+    /// different phones.
     fn flush(&mut self) {
         self.output = None;
         self.paused = self.paused.map(|_| 0.0);
@@ -202,11 +202,11 @@ impl Sink for Card {
         self.paused = paused.then(|| self.delay());
         let Some(output) = &mut self.output else { return };
         if paused {
-            // SAFETY: strömmen är öppen.
+            // SAFETY: the stream is open.
             unsafe { AAudioStream_requestPause(output.stream) };
             output.started = false;
         } else {
-            let _ = output.start(); // Går det inte märks det vid nästa bit.
+            let _ = output.start(); // If it fails that shows at the next piece.
         }
     }
 }

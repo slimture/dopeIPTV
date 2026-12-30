@@ -1,7 +1,7 @@
-//! Ett dåligt nät på låtsas, bara för prov: en resa med delar där det går olika
-//! fort, kommer olika sent och ibland dör. Sitter mellan servern och den som
-//! läser, efter krypteringen, så att HTTP, HTTPS, HLS och DASH bromsas lika.
-//! Resan görs av `python/resa.py`, som bromsar på samma sätt.
+//! A pretend bad network, only for tests: a journey with parts where the speed differs, data arrives
+//! with different delays and sometimes dies. Sits between the server and the reader, after the
+//! encryption, so that HTTP, HTTPS, HLS and DASH are slowed down equally. The journey is made by
+//! `python/resa.py`, which slows down in the same way.
 use super::cancel::Cancel;
 use super::error::{Error, Kind};
 use super::socket::Stream;
@@ -11,15 +11,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så länge räcker det som får komma på en gång efter ett uppehåll, och minst.
+/// How long the data that may arrive at once after a pause lasts, and the minimum.
 const BURST: f64 = 0.25;
 const LEAST: f64 = 65536.0;
-/// Så lite är inte värt att läsa.
+/// Too little to be worth reading.
 const PACKET: usize = 1400;
-/// Så ofta ses det över, och när förbindelsen är död.
+/// How often it is checked, and when the connection is dead.
 const NAP: Duration = Duration::from_millis(4);
 const DEAD: Duration = Duration::from_millis(50);
-/// Så många gånger fram och tillbaka tar en säker uppkoppling, mot en vanlig.
+/// How many round trips a secure connect takes, compared to an ordinary one.
 const SECURE: f64 = 3.0;
 const MOST: usize = 10_000;
 
@@ -41,9 +41,9 @@ enum New {
 #[derive(Debug, Clone, Copy)]
 struct Part {
     from: f64,
-    /// Så mycket har kommit innan den här delen, i bytes.
+    /// How much has arrived before this part, in bytes.
     sent: f64,
-    /// Bytes per sekund.
+    /// Bytes per second.
     rate: f64,
     delay: f64,
     old: Old,
@@ -56,13 +56,13 @@ pub struct Journey {
     length: f64,
     total: f64,
     start: Instant,
-    /// Det som har kommit fram, och det av det som får läsas.
+    /// What has arrived, and how much of it may be read.
     sent: f64,
     free: f64,
     begun: bool,
 }
 
-/// `sekunder sedan starten/del;del;...` där en del är `sekunder,kbit/s,ms,xy`.
+/// `seconds since the start/part;part;...` where a part is `seconds,kbit/s,ms,xy`.
 impl FromStr for Journey {
     type Err = ();
 
@@ -99,7 +99,7 @@ impl FromStr for Journey {
 }
 
 impl Journey {
-    /// Vilket varv, vilken del, och hur långt in i varvet.
+    /// Which lap, which part, and how far into the lap.
     fn at(&self, time: f64) -> (f64, usize, f64) {
         let rounds = (time / self.length).floor();
         let time = time - rounds * self.length;
@@ -111,7 +111,7 @@ impl Journey {
         rounds * self.total + self.parts[n].sent + (time - self.parts[n].from) * self.parts[n].rate
     }
 
-    /// Så många bytes får läsas nu.
+    /// How many bytes may be read now.
     fn room(&mut self, time: f64) -> usize {
         let part = self.parts[self.at(time).1];
         let sent = self.sent((time - part.delay / 2.0).max(0.0)).max(self.sent);
@@ -119,11 +119,11 @@ impl Journey {
             self.free = (self.free + sent - self.sent).min((part.rate * BURST).max(LEAST));
         }
         (self.sent, self.begun) = (sent, true);
-        // Utan nät kommer inte heller det som redan var på väg.
+        // Without a network, what was already on its way does not arrive either.
         if part.rate > 0.0 { self.free.max(0.0) as usize } else { 0 }
     }
 
-    /// Vad som först har hänt med en förbindelse mellan två tider.
+    /// What happened first to a connection between two times.
     fn fate(&self, since: f64, now: f64) -> Old {
         let (mut rounds, mut n, _) = self.at(since);
         loop {
@@ -143,16 +143,17 @@ impl Journey {
 
 #[derive(Default)]
 struct Shared {
-    /// Vilken resa i ordningen. Noll är ingen.
+    /// Which journey in order. Zero is none.
     number: AtomicU64,
     journey: Mutex<Option<Journey>>,
 }
 
-/// Nätet som alla förbindelser delar. Går att byta medan de är öppna.
+/// The network that all connections share. Can be changed while they are open.
 #[derive(Clone, Default)]
 pub struct Simulation(Arc<Shared>);
 
-/// En förbindelse: vilken resa den hör till, hur långt den är prövad och vad som hänt den.
+/// A connection: which journey it belongs to, how far it has been checked and what has happened to
+/// it.
 #[derive(Debug, Clone, Copy)]
 struct Life {
     number: u64,
@@ -177,7 +178,7 @@ impl Simulation {
         self.0.number.load(Ordering::Acquire) != 0
     }
 
-    /// Väntar så länge en uppkoppling tar, eller säger att det inte går.
+    /// Waits as long as a connect takes, or says that it does not work.
     pub fn connect(&self, https: bool, cancel: &Cancel, deadline: Instant) -> Result<(), Error> {
         while self.is_on() {
             let Some(part) = self.lock().as_ref().map(|j| j.parts[j.at(j.start.elapsed().as_secs_f64()).1]) else { break };
@@ -210,12 +211,13 @@ struct Slow {
     link: Simulation,
     cancel: Cancel,
     life: Life,
-    /// Tidigast då kommer svaret på det som skickades.
+    /// The answer to what was sent comes then at the earliest.
     answer: Option<Instant>,
 }
 
 impl Slow {
-    /// Så många bytes får läsas nu, och vad som har hänt förbindelsen. Inget när ingen resa pågår.
+    /// How many bytes may be read now, and what has happened to the connection. None when no journey is
+    /// in progress.
     fn look(&mut self) -> Option<(usize, Old, f64)> {
         if !self.link.is_on() {
             return None;

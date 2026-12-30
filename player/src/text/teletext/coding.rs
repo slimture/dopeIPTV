@@ -1,14 +1,14 @@
-//! Skydd mot fel (EN 300 706, kapitel 8). Bytes har sin första bit lägst.
+//! Protection against errors (EN 300 706, chapter 8). Bytes have their first bit lowest.
 
-/// Sju bitar, eller inget när en bit är fel.
+/// Seven bits, or nothing when a bit is wrong.
 pub fn parity(byte: u8) -> Option<u8> {
     (byte.count_ones() % 2 == 1).then_some(byte & 0x7f)
 }
 
-/// Fyra bitar. Ett fel rättas, två upptäcks.
+/// Four bits. One error is corrected, two are detected.
 pub fn four(byte: u8) -> Option<u8> {
     let odd = |mask: u8| (byte & mask).count_ones() % 2 == 1;
-    // P1 D1 P2 D2 P3 D3 P4 D4, med P1 lägst.
+    // P1 D1 P2 D2 P3 D3 P4 D4, with P1 lowest.
     let checks = [odd(0b1010_0011), odd(0b1000_1110), odd(0b0011_1010)];
     let mut fixed = byte;
     if checks.contains(&false) {
@@ -20,22 +20,22 @@ pub fn four(byte: u8) -> Option<u8> {
             [false, false, true] => 0x80,
             [false, true, false] => 0x20,
             [true, false, false] => 0x08,
-            // Bara en skyddsbit är fel.
+            // Only a protection bit is wrong.
             _ => 0,
         };
     }
     Some(fixed >> 1 & 1 | fixed >> 2 & 2 | fixed >> 3 & 4 | fixed >> 4 & 8)
 }
 
-/// Två fyror, den lägsta först.
+/// Two groups of four, the lowest first.
 pub fn eight(d: &[u8]) -> Option<u8> {
     Some(four(d[0])? | four(d[1])? << 4)
 }
 
-/// Arton bitar ur tre bytes. Ett fel rättas, två upptäcks.
+/// Eighteen bits from three bytes. One error is corrected, two are detected.
 pub fn triplet(d: &[u8]) -> Option<u32> {
     let mut word = u32::from(d[0]) | u32::from(d[1]) << 8 | u32::from(d[2]) << 16;
-    // Test A till E: bitarna vars nummer, räknat från ett, har den biten satt.
+    // Tests A to E: the bits whose number, counted from one, has that bit set.
     let wrong = (0..5).fold(0, |wrong, test| {
         let ones = (1..=23).filter(|n| n >> test & 1 == 1 && word >> (n - 1) & 1 == 1).count();
         if ones % 2 == 1 { wrong } else { wrong | 1 << test }
@@ -53,7 +53,7 @@ pub fn triplet(d: &[u8]) -> Option<u32> {
 mod tests {
     use super::*;
 
-    /// Enligt 8.2, skrivet för sig så att läsaren inte rättar sig själv.
+    /// According to 8.2, written separately so that the reader does not check itself.
     fn protect_four(value: u8) -> u8 {
         let d = |n: u8| value >> (n - 1) & 1;
         let p1 = 1 ^ d(1) ^ d(3) ^ d(4);
@@ -63,7 +63,7 @@ mod tests {
         [p1, d(1), p2, d(2), p3, d(3), p4, d(4)].iter().rev().fold(0, |v, b| v << 1 | b)
     }
 
-    /// Enligt 8.3.
+    /// According to 8.3.
     fn protect_triplet(value: u32) -> [u8; 3] {
         let sum = |list: &[u32]| list.iter().fold(1, |v, n| v ^ value >> (n - 1) & 1);
         let d = |n: u32| value >> (n - 1) & 1;

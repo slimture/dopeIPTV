@@ -1,27 +1,27 @@
-//! Hittar ramarna (access units) i en ström, och läser det stora huvudet som
-//! kommer med jämna mellanrum. Avkodningen kan bara börja vid ett sådant.
+//! Finds the frames (access units) in a stream, and reads the major header that
+//! comes at regular intervals. Decoding can only start at one of those.
 use super::super::ac3;
 use std::ops::Range;
 
-/// De tre första byten i märket. Den fjärde säger vilket av formaten det är.
+/// The first three bytes of the mark. The fourth says which of the formats it is.
 const SYNC: [u8; 3] = [0xf8, 0x72, 0x6f];
 const TRUEHD: u8 = 0xba;
 const MLP: u8 = 0xbb;
-/// Takter och prov per ram i 48 000 eller 44 100, för varje dubbling.
+/// Rates and samples per frame at 48,000 or 44,100, for each doubling.
 const BLOCK: usize = 40;
 pub const MOST_STREAMS: usize = 4;
 
-/// Det stora huvudet.
+/// The major header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
     pub truehd: bool,
     pub rate: u32,
-    /// Prov per kanal i varje ram.
+    /// Samples per channel in each frame.
     pub samples: usize,
     pub streams: usize,
-    /// Högtalarna för sex kanaler och för åtta, som bitar. I MLP ett nummer.
+    /// The speakers for six channels and for eight, as bits. In MLP a number.
     pub places: [u16; 2],
-    /// Den fjärde delströmmen har objekt (Atmos).
+    /// The fourth substream has objects (Atmos).
     pub objects: bool,
     size: usize,
 }
@@ -29,7 +29,7 @@ pub struct Header {
 impl Header {
     const SIZE: usize = 28;
 
-    /// `data` börjar med märket.
+    /// `data` starts with the mark.
     pub fn read(data: &[u8]) -> Option<Self> {
         if data.len() < Self::SIZE || data[..3] != SYNC {
             return None;
@@ -54,7 +54,7 @@ impl Header {
     }
 }
 
-/// Kontrollsumman i slutet av det stora huvudet.
+/// The checksum at the end of the major header.
 fn check(data: &[u8]) -> bool {
     let (body, end) = data.split_at(data.len() - 4);
     let crc = body.iter().fold(0u16, |crc, &byte| {
@@ -63,22 +63,22 @@ fn check(data: &[u8]) -> bool {
     crc ^ u16::from_be_bytes([end[0], end[1]]) == u16::from_be_bytes([end[2], end[3]])
 }
 
-/// En delström i en ram, och vad ramen säger om den.
+/// A substream in a frame, and what the frame says about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub range: Range<usize>,
-    /// Den slutar med en kontrollsumma.
+    /// It ends with a checksum.
     pub checked: bool,
 }
 
-/// En ram.
+/// A frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
-    /// Var i allt som matats in den började.
+    /// Where in everything fed in it started.
     pub position: u64,
-    /// När den ska in i mottagarens buffert, i ljudprov.
+    /// When it is to enter the receiver's buffer, in samples.
     pub timing: u16,
-    /// Det senaste stora huvudet, och om det kom i den här ramen.
+    /// The latest major header, and whether it came in this frame.
     pub header: Header,
     pub begins: bool,
     pub parts: Vec<Part>,
@@ -89,9 +89,9 @@ pub struct Unit {
 pub struct Splitter {
     data: Vec<u8>,
     start: u64,
-    /// Det senaste stora huvudet, så länge ramarna följer på varandra.
+    /// The latest major header, as long as the frames follow one another.
     header: Option<Header>,
-    /// Gånger som ramarna inte hängde ihop.
+    /// Times that the frames were not continuous.
     pub damaged: u64,
 }
 
@@ -114,11 +114,11 @@ impl Splitter {
         self.start += count as u64;
     }
 
-    /// Nästa hela ram.
+    /// The next whole frame.
     pub fn next(&mut self, end: bool) -> Option<Unit> {
         loop {
             if self.header.is_none() {
-                // Början är fyra byte före märket.
+                // The start is four bytes before the mark.
                 let found = self.data.windows(7).position(|w| w[4..] == SYNC);
                 self.drop(found.unwrap_or(self.data.len().saturating_sub(if end { 0 } else { 6 })));
                 found?;
@@ -151,8 +151,8 @@ impl Splitter {
         }
     }
 
-    /// Blu-ray blandar in vanlig AC-3 för mottagare som inte kan TrueHD. Ger hur
-    /// mycket som ska hoppas över, eller inget om det inte går att veta än.
+    /// Blu-ray mixes in ordinary AC-3 for receivers that cannot handle TrueHD. Gives how
+    /// much is to be skipped, or nothing if it is not possible to know yet.
     fn dolby(&self, end: bool) -> Option<usize> {
         const START: [u8; 2] = [0x0b, 0x77];
         let there = self.data.len().min(2);
@@ -178,11 +178,11 @@ impl Splitter {
         let mut ends = Vec::with_capacity(header.streams);
         for _ in 0..header.streams {
             let entry = u16::from_be_bytes([*data.get(at)?, *data.get(at + 1)?]);
-            // Ett ord till, om hur starkt det ska vara.
+            // One more word, about how loud it is to be.
             let length = if entry & 0x8000 != 0 { 4 } else { 2 };
             parity = data.get(at..at + length)?.iter().fold(parity, |p, b| p ^ b);
             at += length;
-            // Biten näst efter säger att delströmmen inte börjar om här, fast huvudet är stort.
+            // The next bit says that the substream does not start over here, although the header is major.
             if (entry & 0x4000 == 0) != new.is_some() {
                 return None;
             }

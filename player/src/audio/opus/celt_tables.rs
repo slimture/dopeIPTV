@@ -1,11 +1,11 @@
-//! Tabellerna i RFC 6716, avsnitt 4.3. De som texten bara hänvisar till är
-//! talen ur dess bilaga: sannolikheterna för energin och hur många bitar pulser kostar.
+//! The tables in RFC 6716, section 4.3. Those that the text only refers to are
+//! the numbers from its appendix: the probabilities for the energy and how many bits pulses cost.
 
-/// Var banden börjar när ramen är 2,5 ms.
+/// Where the bands start when the frame is 2.5 ms.
 pub const EDGES: [usize; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100];
-/// Bandens bredd som logaritm, i åttondelar avrundat uppåt.
+/// The width of the bands as a logarithm, in eighths rounded up.
 pub const WIDTH_LOG: [i32; 21] = [0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8, 16, 16, 16, 21, 21, 24, 29, 34, 36];
-/// Bitar per band vid elva kvaliteter, i 1/32 bit per tal.
+/// Bits per band at eleven qualities, in 1/32 bit per number.
 pub const ALLOCATION: [[i32; 11]; 21] = [
     [0, 90, 110, 118, 126, 134, 144, 152, 162, 172, 200], [0, 80, 100, 110, 119, 127, 137, 145, 155, 165,
     200], [0, 75, 90, 103, 112, 120, 130, 138, 148, 158, 200], [0, 69, 84, 93, 104, 114, 124, 132, 142, 152,
@@ -18,7 +18,7 @@ pub const ALLOCATION: [[i32; 11]; 21] = [
     [0, 0, 0, 0, 12, 23, 33, 43, 53, 63, 153], [0, 0, 0, 0, 1, 16, 26, 36, 46, 56, 148], [0, 0, 0, 0, 0, 10,
     15, 20, 30, 45, 129], [0, 0, 0, 0, 0, 1, 1, 1, 1, 20, 104],
 ];
-/// Laplacefördelningen per ramlängd, utan och med föregående ram, som par.
+/// The Laplace distribution per frame length, without and with the previous frame, as pairs.
 pub const ENERGY: [[u8; 42]; 8] = [
     [72, 127, 65, 129, 66, 128, 65, 128, 64, 128, 62, 128, 64, 128, 64, 128, 92, 78, 92, 79, 92, 78, 90, 79,
     116, 41, 115, 40, 114, 40, 132, 26, 132, 26, 145, 17, 161, 12, 176, 10, 177, 11], [24, 179, 48, 138, 54,
@@ -36,12 +36,13 @@ pub const ENERGY: [[u8; 42]; 8] = [
     72, 96, 67, 101, 73, 107, 72, 113, 55, 118, 52, 125, 52, 118, 52, 117, 55, 135, 49, 137, 39, 157, 32,
     145, 29, 97, 33, 77, 40],
 ];
-/// Medelenergin per band, som inte sänds.
+/// The mean energy per band, which is not sent.
 pub const MEANS: [f32; 21] = [
     6.4375, 6.25, 5.75, 5.3125, 5.0625, 4.8125, 4.5, 4.375, 4.875, 4.6875, 4.5625, 4.4375, 4.875, 4.625,
     4.3125, 4.5, 4.375, 4.625, 4.75, 4.4375, 3.75,
 ];
-/// Per ramlängd och band: var i `COST` raden börjar. Första talet där är radens längd.
+/// Per frame length and band: where in `COST` the row starts. The first number there is the length of
+/// the row.
 pub const COST_START: [i16; 105] = [
     -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 41, 41, 41, 82, 82, 123, 164, 200, 222, 0, 0, 0, 0, 0, 0, 0,
     0, 41, 41, 41, 41, 123, 123, 123, 164, 164, 240, 266, 283, 295, 41, 41, 41, 41, 41, 41, 41, 41, 123,
@@ -49,7 +50,7 @@ pub const COST_START: [i16; 105] = [
     240, 240, 240, 305, 305, 305, 318, 318, 343, 351, 358, 364, 240, 240, 240, 240, 240, 240, 240, 240, 305,
     305, 305, 305, 343, 343, 343, 351, 351, 370, 376, 382, 387,
 ];
-/// Bitar för antalet pulser, i åttondelar minus ett.
+/// Bits for the number of pulses, in eighths minus one.
 pub const COST: [u8; 392] = [
     40, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
     7, 7, 7, 7, 7, 7, 7, 40, 15, 23, 28, 31, 34, 36, 38, 39, 41, 42, 43, 44, 45, 46, 47, 47, 49, 50, 51, 52,
@@ -79,7 +80,7 @@ pub const CAPS: [u8; 168] = [
     193, 193, 193, 193, 193, 193, 193, 193, 193, 193, 193, 193, 194, 194, 194, 184, 184, 173, 139, 65, 39,
     204, 204, 204, 204, 204, 204, 204, 204, 201, 201, 201, 201, 198, 198, 198, 187, 187, 175, 140, 66, 40,
 ];
-/// Bitar för ett bandnummer, i åttondelar.
+/// Bits for a band number, in eighths.
 pub const BAND_COUNT_LOG: [i32; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
 ];

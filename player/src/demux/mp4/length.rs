@@ -1,31 +1,31 @@
-//! Hur lång en fil i bitar är, när huvudet inte säger det. Bilden går först: när några
-//! sekunder är lästa läses slutet, och sedan fortsätter det där det var. En sändning har
-//! inget slut att läsa, och får aldrig det här.
+//! How long a fragmented file is, when the header does not say. The picture goes first: when a few
+//! seconds have been read the end is read, and then it continues where it was. A live stream has no
+//! end to read, and never gets this.
 use super::boxes::Head;
 use super::codec::Medium;
 use super::fragment::{self, Part, Run};
 use super::seek::Step;
 use super::{Mode, Mp4Demuxer, Stream, TICKS};
 
-/// Så mycket film ska vara läst innan slutet letas upp.
+/// This much film must have been read before the end is looked up.
 const AHEAD: i64 = 3 * TICKS;
-/// Så mycket av slutet läses, och som mest om ingen bit börjar där.
+/// This much of the end is read, and at most if no fragment starts there.
 const TAIL: u64 = 256 << 10;
 const MOST_TAIL: u64 = 8 << 20;
-/// Bild och ljud i skilda bitar: så långt bort letas den andra.
+/// Picture and audio in separate fragments: the other one is searched for this far away.
 const APART: u64 = 1 << 20;
 
-/// Pågående läsning av slutet.
+/// A read of the end in progress.
 pub struct Look {
-    /// Här fortsätter det sedan.
+    /// It continues here afterwards.
     resume: u64,
-    /// Så långt före filens slut började läsningen.
+    /// The read started this far before the end of the file.
     from: u64,
-    /// Härifrån är det redan genomsökt.
+    /// From here on it has already been searched.
     until: u64,
-    /// Spår och var dess bit slutar.
+    /// Track and where its fragment ends.
     ends: Vec<(u32, i64)>,
-    /// Den sista biten med varje spår enligt registret: spår, tid och plats.
+    /// The last fragment with each track according to the index: track, time and position.
     index: Vec<(u32, u64, u64)>,
     indexed: bool,
 }
@@ -36,22 +36,23 @@ impl Look {
     }
 }
 
-/// Det som behövs för att veta när det är dags.
+/// What is needed to know when it is time.
 #[derive(Default)]
 pub struct Length {
-    /// Filens längd i bytes, när slutet får läsas.
+    /// The length of the file in bytes, when the end may be read.
     total: Option<u64>,
     asked: bool,
-    /// Tiden där läsningen började.
+    /// The time where reading started.
     since: Option<i64>,
-    /// Så långt har spåren kommit.
+    /// The tracks have come this far.
     last: i64,
-    /// Huvudet säger inte hur lång den är och inget register är läst, så den kan fortfarande skrivas.
+    /// The header does not say how long it is and no index has been read, so it may still be being
+    /// written.
     pub open: bool,
 }
 
 impl Mp4Demuxer {
-    /// För en fil med så många bytes, där slutet får läsas för längdens skull.
+    /// For a file with this many bytes, where the end may be read to find the length.
     pub fn with_length(total: u64) -> Self {
         Self { length: Length { total: Some(total), ..Length::default() }, ..Self::default() }
     }
@@ -60,13 +61,13 @@ impl Mp4Demuxer {
         matches!(self.seeking.step, Step::Length(_))
     }
 
-    /// Ett hopp går före. Slutet får läsas en annan gång.
+    /// A seek goes first. The end may be read another time.
     pub(super) fn leave_end(&mut self) {
         self.length.asked &= !self.looks_at_end();
         self.length.since = None;
     }
 
-    /// Bitarna som ska spelas, i den ordning de kommer.
+    /// The fragments to be played, in the order they come.
     pub(super) fn count_ends(&mut self, parts: &[Part]) {
         if self.length.total.is_none() || self.duration.is_some() && !self.length.open {
             return;
@@ -82,7 +83,7 @@ impl Mp4Demuxer {
         parts.iter().filter_map(|p| Some((self.streams.iter().filter(lasts).find(|s| s.id == p.track)?, p))).collect()
     }
 
-    /// Nästa låda. Är det dags att läsa slutet, eller är det läst? Då har vi hoppat.
+    /// The next box. Is it time to read the end, or has it been read? Then we have jumped.
     pub(super) fn turn_to_end(&mut self, head: &Head) -> bool {
         if let Step::Length(look) = &self.seeking.step {
             return look.is_past(self.position) && self.end_seen();
@@ -107,7 +108,7 @@ impl Mp4Demuxer {
         self.seeking.step = Step::Length(look);
     }
 
-    /// En bit nära slutet.
+    /// A fragment near the end.
     pub(super) fn end_part(&mut self, offset: u64, parts: &[Part]) {
         let Step::Length(look) = &self.seeking.step else { return };
         let mut ends = Vec::new();
@@ -118,7 +119,7 @@ impl Mp4Demuxer {
             } else if let Some(entry) = look.index.iter().find(|i| i.0 == stream.id && i.2 == offset)
                 && let Some(first) = part.runs.first().and_then(Run::next).and_then(|s| stream.ready(s, &stream.edits[0]))
             {
-                // Bitarna säger inte när de börjar, men det gör registret.
+                // The fragments do not say when they start, but the index does.
                 let time = stream.ticks(entry.1.min(1 << 60) as i64, &stream.edits[0]);
                 ends.push((stream.id, time + end - first.pts));
             }
@@ -128,7 +129,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Registret ligger sist, så nu är allt efter där vi började läst.
+    /// The index is last, so now everything after where we started has been read.
     pub(super) fn end_index(&mut self, mfra: &[u8]) {
         self.length.open = false;
         let index = self.streams.iter().filter_map(|s| {
@@ -141,7 +142,7 @@ impl Mp4Demuxer {
         self.end_seen();
     }
 
-    /// Räcker det som är läst? Annars letas det tidigare i filen. Alltid sant.
+    /// Is what has been read enough? Otherwise the search goes on earlier in the file. Always true.
     pub(super) fn end_seen(&mut self) -> bool {
         let Step::Length(mut look) = std::mem::take(&mut self.seeking.step) else { return true };
         let total = self.length.total.unwrap_or(0);
@@ -166,7 +167,7 @@ impl Mp4Demuxer {
                 return true;
             }
         }
-        // Fanns inte bilden får det vara osagt, hellre än för kort.
+        // If the picture was not there, better to leave it unsaid than to give too short a length.
         if seen(main) {
             let last = look.ends.iter().map(|e| e.1).max().unwrap_or(0).max(self.length.last);
             self.duration = u64::try_from(last).ok().filter(|&l| l > 0);
@@ -175,21 +176,21 @@ impl Mp4Demuxer {
         true
     }
 
-    /// Allt som finns är läst, men det kan komma mer.
+    /// Everything there is has been read, but more may come.
     pub(super) fn end_waits(&mut self) {
         if self.length.total.is_some() {
             self.duration = u64::try_from(self.length.last).ok().filter(|&l| l > 0).or(self.duration);
         }
     }
 
-    /// Filen är större nu. Slutet är inte läst igen, så längden är en gissning efter storleken.
+    /// The file is larger now. The end has not been read again, so the length is a guess from the size.
     pub(super) fn lengthen(&mut self, total: u64) {
         let Some(old) = self.length.total.filter(|&old| old > 0 && total > old) else { return };
         self.length.total = Some(total);
         self.duration = self.duration.map(|d| (d as f64 * total as f64 / old as f64) as u64);
     }
 
-    /// Allt är läst, rakt fram.
+    /// Everything has been read, straight ahead.
     pub(super) fn end_came(&mut self) {
         if self.mode == Mode::Walk && self.fragmented && self.duration.is_none() && self.length.total.is_some() {
             self.duration = u64::try_from(self.length.last).ok().filter(|&l| l > 0);
@@ -198,7 +199,7 @@ impl Mp4Demuxer {
 }
 
 impl Stream {
-    /// När det sista i körningarna har synts eller hörts klart, i filmens tid.
+    /// When the last of the runs has been fully seen or heard, in the time of the film.
     fn end_of(&self, runs: &[Run]) -> Option<i64> {
         let edit = self.edits.first()?;
         let mut end = None;

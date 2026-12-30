@@ -1,11 +1,11 @@
-//! Direktsänt i ett stycke, när servern beter sig illa.
+//! Live in one piece, when the server behaves badly.
 use super::server::{Server, reset, respond};
 use super::{hasty, packets};
 use dopeplayer::net::{Cause, Chunk, Feed, Options};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-/// Läser tills så många bytes har kommit. Ger också avbrotten och var de kom.
+/// Reads until that many bytes have come. Also returns the interruptions and where they came.
 fn read(feed: &mut Feed, want: usize) -> (Vec<u8>, Vec<usize>) {
     let (mut data, mut breaks) = (Vec::new(), Vec::new());
     let mut part = vec![0; 4096];
@@ -23,7 +23,7 @@ fn read(feed: &mut Feed, want: usize) -> (Vec<u8>, Vec<usize>) {
 
 #[test]
 fn hamtar_igen_vad_som_an_hander() {
-    // Varje förbindelse ger tio paket och går sönder på sitt eget sätt.
+    // Each connection gives ten packets and breaks in its own way.
     let piece = 10 * 188;
     let server = Server::single(move |r, s| {
         let n = r.connection;
@@ -37,17 +37,17 @@ fn hamtar_igen_vad_som_an_hander() {
                 std::thread::sleep(Duration::from_millis(100));
                 reset(s);
             }
-            // Tyst, med förbindelsen öppen.
+            // Silent, with the connection open.
             2 => {
                 ok(&[start, b"\r\n", data]);
                 std::thread::sleep(Duration::from_secs(8));
             }
             3 => return respond(s, "503 Busy", "", b"upptaget"),
-            // Bitar, och ett avbrott mitt i en.
+            // Chunks, and an interruption in the middle of one.
             4 => ok(&[start, b"Transfer-Encoding: chunked\r\n\r\n1000\r\n", data]),
-            // En webbsida i stället för en sändning.
+            // A web page instead of a live stream.
             5 => return respond(s, "200 OK", "", b"<html>Kontot</html>"),
-            // Droppar: aldrig helt tyst.
+            // Drips: never entirely silent.
             6 => {
                 ok(&[start, b"\r\n", data]);
                 while s.write_all(&[0x47]).is_ok() {
@@ -84,7 +84,7 @@ fn ger_upp_bara_om_det_aldrig_har_fungerat() {
     assert!(Feed::new(&server.url("/borta"), hasty()).unwrap().read(&mut part).is_err());
     assert!(start.elapsed() < Duration::from_millis(200), "det som inte finns kommer inte");
     assert_eq!(server.requests().len(), 1);
-    // Ett konto kan vara upptaget en stund: 0, 1, 2 och 2 sekunder.
+    // An account can be busy for a while: 0, 1, 2 and 2 seconds.
     assert!(Feed::new(&server.url("/upptagen"), hasty()).unwrap().read(&mut part).is_err());
     let times: Vec<Instant> = server.requests()[1..].iter().map(|r| r.time).collect();
     let waits: Vec<u64> = times.windows(2).map(|w| (w[1] - w[0]).as_millis() as u64).collect();
@@ -114,7 +114,7 @@ fn orsaken_syns_och_styr_hur_ofta_vi_fragar() {
         "/403" => respond(s, "403 Forbidden", "", b""),
         "/nekat" => respond(s, "401 Unauthorized", "", b""),
         "/slut" => respond(s, "200 OK", "", b"<html>Your subscription has expired</html>"),
-        // Sidan kommer aldrig fram: det får inte ta lång tid.
+        // The page never arrives: that must not take long.
         "/seg" => {
             let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 100\r\n\r\nabc");
             std::thread::sleep(Duration::from_secs(2));
@@ -135,12 +135,12 @@ fn orsaken_syns_och_styr_hur_ofta_vi_fragar() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
-/// En tjänst svarar 407 på vissa kanaler, medan de andra går bra.
+/// A service answers 407 on some channels, while the others work.
 #[test]
 fn en_nekad_kanal_sags_fort_men_ett_upptaget_konto_far_tid() {
     let server = Server::single(|r, s| match r.path.as_str() {
         "/nekad" => respond(s, "407 Proxy Authentication Required", "", b""),
-        // Den förra kanalen räknas en stund till.
+        // The previous channel counts for a while longer.
         "/ny" if r.connection < 6 => respond(s, "403 Forbidden", "", b""),
         _ => {
             s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").and_then(|()| s.write_all(&packets(20))).unwrap();
@@ -156,14 +156,14 @@ fn en_nekad_kanal_sags_fort_men_ett_upptaget_konto_far_tid() {
     assert!(feed.read(&mut part).is_err());
     println!("nekad på {:?}", start.elapsed());
     assert!(start.elapsed() < Duration::from_millis(1500) && feed.cause() == Some(Cause::Missing));
-    // Connection-numren hittills: 0 och 1. Den här är 2, och nästa kanal nekas tre gånger.
+    // The connection numbers so far: 0 and 1. This one is 2, and the next channel is refused three times.
     let mut feed = open("/gammal");
     assert!(feed.read(&mut part).is_ok());
     drop(feed);
     let start = Instant::now();
     assert!(open("/ny").read(&mut part).is_ok(), "det gick över");
     println!("upptaget konto: {:?}", start.elapsed());
-    // 407 är aldrig ett upptaget konto, inte heller strax efter en annan kanal.
+    // 407 is never a busy account, not even soon after another channel.
     let before = server.requests().len();
     assert!(open("/nekad").read(&mut part).is_err());
     assert_eq!(server.requests().len() - before, 2);

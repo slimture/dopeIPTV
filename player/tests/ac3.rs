@@ -1,5 +1,5 @@
-//! AC-3 och E-AC-3 utifrån, som spelaren använder dem. Noggrannheten mot FFmpeg
-//! prövas i `src/audio/ac3/tests.rs`, där bruset går att stänga av i strömmen.
+//! AC-3 and E-AC-3 from the outside, as the player uses them. The accuracy against FFmpeg
+//! is tested in `src/audio/ac3/tests.rs`, where the noise can be turned off in the stream.
 use dopeplayer::audio::ac3::{Decoder, Error, Format, Speaker};
 
 mod common;
@@ -45,7 +45,7 @@ fn play_with(mut decoder: Decoder, data: &[u8], chunk: usize) -> Played {
 
 fn play(data: &[u8], chunk: usize) -> Played {
     let mut decoder = Decoder::new();
-    // Bruset beror på hur många ramar som gått, så utan det går allt att jämföra.
+    // The noise depends on how many frames have passed, so without it everything can be compared.
     decoder.dither = false;
     play_with(decoder, data, chunk)
 }
@@ -66,7 +66,7 @@ fn storleken_pa_bitarna_spelar_ingen_roll() {
 #[test]
 fn hittar_takten_i_skrap() {
     let data = stream("ac3", 6, 448, 1);
-    // Även något som liknar början på en ram.
+    // Also something that looks like the start of a frame.
     let mut dirty = vec![0x0b, 0x77, 0, 0, 0x1e, 0x40, 1, 2, 3, 0x0b];
     dirty.extend(&data);
     let played = play(&dirty, 1000);
@@ -84,7 +84,7 @@ fn fortsatter_efter_ett_hal() {
         let played = play(&cut, 1316);
         assert!(played.errors.is_empty());
         assert!(played.formats.len() >= whole.formats.len() - 3);
-        // Två ramar efter hålet är ljudet åter exakt detsamma.
+        // Two frames after the gap the audio is exactly the same again.
         let tail = (whole.formats.len() / 2 - 3) * FRAME * 6;
         assert_eq!(played.pcm[played.pcm.len() - tail..], whole.pcm[whole.pcm.len() - tail..]);
     }
@@ -99,7 +99,7 @@ fn trasig_ram_blir_tystnad_utan_att_tiden_flyttas() {
     let played = play(&broken, 1000);
     assert_eq!((played.decoder.damaged, played.decoder.skipped), (1, 0));
     assert_eq!(played.pcm.len(), whole.pcm.len());
-    // De första 256 proven tonar ut ramen före, sedan är det tyst.
+    // The first 256 samples fade out the frame before, then it is silent.
     assert!(played.pcm[(10 * FRAME + 256) * 2..11 * FRAME * 2].iter().all(|&v| v == 0.0));
     assert_eq!(played.pcm[..10 * FRAME * 2], whole.pcm[..10 * FRAME * 2]);
     assert_eq!(played.pcm[(11 * FRAME + 256) * 2..], whole.pcm[(11 * FRAME + 256) * 2..]);
@@ -137,13 +137,13 @@ fn trasig_data_kraschar_inte() {
             }
             broken.truncate(random() % broken.len());
             let played = play(&broken, 1 + random() % 5000);
-            // Aldrig mer ljud än de minsta ramarna i E-AC-3 kan bära.
+            // Never more audio than the smallest frames in E-AC-3 can carry.
             assert!(played.pcm.len() <= (broken.len() / 16 + 1) * FRAME * 16);
         }
     }
 }
 
-/// Bruset är slumpat, så bara styrkan går att jämföra: det som skiljer från ljudet utan brus.
+/// The noise is random, so only the level can be compared: what differs from the audio without noise.
 #[test]
 fn bruset_ar_lika_starkt_som_ffmpegs() {
     for name in ["ac3", "eac3"] {
@@ -180,10 +180,10 @@ fn det_som_inte_stods_sags_tydligt() {
     let ac3 = stream("ac3", 2, 192, 1);
     let eac3 = stream("eac3", 2, 192, 1);
     let cases: [(&str, &[u8], usize, u8); 4] = [
-        ("halv", &ac3, 5, 9 << 3),
-        ("nyare", &eac3, 5, 17 << 3),
-        ("reserverad", &eac3, 2, 3 << 6),
-        ("halverad", &eac3, 4, 3 << 6),
+        ("half", &ac3, 5, 9 << 3),
+        ("newer", &eac3, 5, 17 << 3),
+        ("reserved", &eac3, 2, 3 << 6),
+        ("half", &eac3, 4, 3 << 6),
     ];
     for (name, data, at, value) in cases {
         let mut frame = data[..768].to_vec();
@@ -209,7 +209,7 @@ fn seal(frame: &mut [u8]) {
     frame[end..].copy_from_slice(&sum.to_be_bytes());
 }
 
-/// Körs för hand: `cargo test --release --test ac3 -- --ignored --nocapture`.
+/// Run by hand: `cargo test --release --test ac3 -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn farten_for_en_timme() {

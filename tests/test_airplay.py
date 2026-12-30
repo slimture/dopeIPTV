@@ -297,7 +297,7 @@ def test_a_picture_the_apple_tv_does_not_take_is_made_h264(player):
 
 def test_a_picture_nobody_had_looked_into_is_begun_again_as_h264(player, monkeypatch):
     monkeypatch.setattr(ab, "ANEW_S", 0.0)
-    player.make = [fails("Mpeg2Video kan inte sparas i HLS", reason=10), hls()]
+    player.make = [fails("Mpeg2Video can't be saved in HLS", reason=10), hls()]
     b = ab.AirPlayBridge()
     b.start(ab.plan("", "http://p/1.ts", [], live=True))
     try:
@@ -319,7 +319,7 @@ def test_a_reason_is_said_in_the_app_s_words(player):
 
 
 def test_the_player_s_own_words_say_why_it_failed(player):
-    player.make, player.coder = [fails("Mpeg2Video kan inte sparas i HLS")], False
+    player.make, player.coder = [fails("Mpeg2Video can't be saved in HLS")], False
     b = ab.AirPlayBridge()
     b.start(ab.plan("", "http://p/1.ts", [], live=True))
     try:

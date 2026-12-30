@@ -1,12 +1,12 @@
-//! DASH: filmer på alla sätt en MPD kan säga var bitarna ligger, och sändningar
-//! som byter period.
+//! DASH: films in all the ways an MPD can say where the segments are, and live streams that change
+//! period.
 use super::common::{Temp, ffmpeg};
 use super::mp4::{APART, FMP4, Files, SECONDS, give, hls, seeks};
 use super::nat::{alone, net, server::{Server, respond}};
 use super::{check, film, watch, watch_until};
 use std::time::{Duration, Instant, SystemTime};
 
-/// En film gjord av ffmpeg, med beskrivningen i `/m`.
+/// A film made by ffmpeg, with the description in `/m`.
 pub fn dash(name: &str, film: &[u8], extra: &[&str]) -> Files {
     let folder = Temp::unique(name);
     std::fs::create_dir_all(&folder.0).unwrap();
@@ -19,7 +19,7 @@ pub fn dash(name: &str, film: &[u8], extra: &[&str]) -> Files {
     files
 }
 
-/// Byter ut listorna över bitar mot platsen för registret i varje fil.
+/// Replaces the lists of segments with the place of the index in each file.
 fn with_index(files: &mut Files) {
     let mut text = String::from_utf8(files["/m"].clone()).unwrap();
     while let Some(from) = text.find("<SegmentList") {
@@ -63,7 +63,7 @@ fn dash_filmer_gar_att_spola() {
     });
 }
 
-/// Gör första ljudet till AC-4, i beskrivningen och i filens huvud.
+/// Turns the first sound into AC-4, in the description and in the header of the file.
 fn unplayable_sound(mut files: Files) -> Files {
     let text = String::from_utf8(files["/m"].clone()).unwrap();
     files.insert("/m".into(), text.replacen("mp4a.40.2", "ac-4.02.01.03", 1).into_bytes());
@@ -83,7 +83,7 @@ fn ac4_i_dash_sags_och_bilden_gar_vidare() {
     };
     let only = made("dash-ac4", &["-map", "1:a"]);
     assert_eq!((only.flashes.len(), only.stats.shown, only.beeps.len()), (4, 100, 0));
-    assert_eq!(only.error.as_deref(), Some("ljudet går inte att spela: AC-4 stöds inte"));
+    assert_eq!(only.error.as_deref(), Some("the sound can't be played: AC-4 is not supported"));
     let both = made("dash-ac4-aac", &["-map", "1:a", "-map", "1:a"]);
     assert_eq!((both.flashes.len(), both.stats.shown, both.beeps.len()), (4, 100, 4));
     assert_eq!(both.error, None);
@@ -91,10 +91,10 @@ fn ac4_i_dash_sags_och_bilden_gar_vidare() {
 
 const HEAD: &str = "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"";
 
-/// Sekunder från 1970 som en tid i XML.
+/// Seconds from 1970 as a time in XML.
 pub fn stamp(time: f64) -> String {
     let (days, rest) = ((time / 86_400.0).floor(), time.rem_euclid(86_400.0));
-    // Ingen månad behövs: dagarna räknas från den första januari 1970 i hela år av 365 och skottdagar.
+    // No month is needed: the days are counted from January 1, 1970 in whole years of 365 and leap days.
     let (mut year, mut left) = (1970, days as i64);
     let leap = |y: i64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
     while left >= 365 + i64::from(leap(year)) {
@@ -110,7 +110,7 @@ pub fn stamp(time: f64) -> String {
     format!("{year}-{:02}-{:02}T{:02}:{:02}:{:06.3}Z", month + 1, left + 1, (rest / 3600.0) as u32, (rest / 60.0) as u32 % 60, rest % 60.0)
 }
 
-/// Två program efter varandra, med var sin räkning av tiden, i bitar på en sekund.
+/// Two programs after each other, each with its own count of the time, in segments of one second.
 pub fn two_programs() -> [Files; 2] {
     let part = |seconds, channels, offset: &str| {
         let film = film(seconds, &[&SECONDS[..], &["-c:a", "aac", "-ac", channels, "-f", "matroska"]].concat());
@@ -132,7 +132,8 @@ pub fn two_programs() -> [Files; 2] {
     [part(40, "2", "100"), part(20, "6", "700")]
 }
 
-/// `/m`: med nummer och en klocka som går helt annorlunda. `/t`: med tider som fylls på.
+/// `/m`: with numbers and a clock that runs entirely differently. `/t`: with times that are filled in
+/// along the way.
 pub fn broadcast(programs: [Files; 2], started: Instant) -> Server {
     const AWAY: f64 = 123_456.0;
     let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs_f64() + AWAY;
@@ -192,7 +193,7 @@ pub fn broadcast(programs: [Files; 2], started: Instant) -> Server {
         }
         let (program, name) = r.path[1..].split_once('/').unwrap();
         let program: usize = program.parse().unwrap();
-        // Det som inte har sänts än finns inte.
+        // What has not been sent yet does not exist.
         let early = name.rsplit('/').next().unwrap().parse::<f64>().is_ok_and(|k| k + [1.0, 41.0][program] > here + 0.3);
         match programs[program].get(name).filter(|_| !early) {
             Some(data) => respond(s, "200 OK", "", data),
@@ -221,7 +222,7 @@ fn dash_direkt_genom_tva_perioder() {
                     assert!((at - 37.4 - time.as_secs_f64() + 7.0).abs() < 0.3, "{at} efter {time:?}");
                 }
             });
-            // Nycklarna ligger på hela sekunder. 36 till 42 och sedan 38 till 44.
+            // The key frames are at whole seconds. 36 to 42 and then 38 to 44.
             check("nummer", &seen, seen.flashes.len(), 40.0);
             assert!((13..=14).contains(&seen.flashes.len()), "{}", seen.flashes.len());
             assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0));

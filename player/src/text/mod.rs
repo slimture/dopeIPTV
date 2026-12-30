@@ -1,8 +1,8 @@
-//! Undertexter av alla slag, som samma sorts rutor ut. Här ritas ingenting:
-//! texten kommer med stil och plats, bilderna med färger och plats.
+//! Subtitles of all kinds in, the same kind of cues out. Nothing is drawn here:
+//! the text comes with style and position, the pictures with colors and position.
 //!
-//! Tiderna är i 90 kHz, i samma räkning som spelarens bild och ljud. Spelaren
-//! räknar själv om TS-klockans varv, och ger den tiden vidare till `decode`.
+//! The times are in 90 kHz, on the same count as the player's picture and audio. The player
+//! handles the wraps of the TS clock itself, and passes that time on to `decode`.
 use crate::demux::{Codec, Packet, PageKind, Track};
 use std::sync::Arc;
 
@@ -32,16 +32,16 @@ pub use look::Look;
 pub use timeline::Timeline;
 
 pub const SECOND: i64 = 90_000;
-/// Så länge visas en text som inte säger hur länge den gäller.
+/// How long a text is shown that does not say how long it applies.
 const DEFAULT_LENGTH: i64 = 5 * SECOND;
 
-/// Röd, grön, blå och täckning. 255 täcker helt.
+/// Red, green, blue and opacity. 255 covers completely.
 pub type Rgba = [u8; 4];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cue {
     pub start: i64,
-    /// Saknas när den gäller tills något annat kommer.
+    /// Missing when it applies until something else comes.
     pub end: Option<i64>,
     pub content: Content,
 }
@@ -56,19 +56,19 @@ pub enum Content {
 pub struct Text {
     pub lines: Vec<Line>,
     pub place: Place,
-    /// Högre ligger framför lägre.
+    /// Higher is in front of lower.
     pub layer: i32,
-    /// Styr hur tecken som delas av flera språk ser ut.
+    /// Controls how characters shared by several languages look.
     pub language: Option<Arc<str>>,
-    /// Gånger den vanliga storleken.
+    /// Times the usual size.
     pub scale: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
     pub spans: Vec<Span>,
-    /// Rad och kolumn i text-tv:s rutnät på 25 rader och 40 kolumner. Finns
-    /// den gäller den i stället för `Text::place`.
+    /// Row and column in the teletext grid of 25 rows and 40 columns. If present
+    /// it applies instead of `Text::place`.
     pub cell: Option<(u8, u8)>,
 }
 
@@ -78,7 +78,7 @@ pub struct Span {
     pub style: Style,
 }
 
-/// Det som saknas får spelaren bestämma.
+/// What is missing is up to the player.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Style {
     pub color: Option<Rgba>,
@@ -92,32 +92,32 @@ pub struct Style {
     pub double_height: bool,
     pub double_width: bool,
     pub font: Option<String>,
-    /// Del av bildens höjd.
+    /// Fraction of the picture height.
     pub size: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Align {
-    /// Vänster eller överst.
+    /// Left or top.
     Start,
     #[default]
     Center,
     End,
 }
 
-/// Var texten ska ligga. Alla mått är delar av bilden, från 0 till 1.
+/// Where the text is placed. All measurements are fractions of the picture, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
-    /// Vilken del av texten som ligger i `x` och `y`, eller mot vilken kant.
+    /// Which part of the text is at `x` and `y`, or against which edge.
     pub horizontal: Align,
     pub vertical: Align,
-    /// Hur raderna ligger mot varandra.
+    /// How the lines are aligned with each other.
     pub justify: Align,
     pub x: Option<f32>,
     pub y: Option<Height>,
-    /// Hur bred texten får bli.
+    /// How wide the text may be.
     pub width: Option<f32>,
-    /// Avstånd till vänster, höger och till kanten uppe eller nere.
+    /// Distance to the left, right and to the edge at the top or bottom.
     pub margins: (f32, f32, f32),
     pub writing: Writing,
 }
@@ -140,7 +140,7 @@ impl Default for Place {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Height {
     Part(f32),
-    /// Räknat i textrader uppifrån, eller nerifrån när det är under noll.
+    /// Counted in text lines from the top, or from the bottom when it is below zero.
     Row(i32),
 }
 
@@ -148,22 +148,22 @@ pub enum Height {
 pub enum Writing {
     #[default]
     Horizontal,
-    /// Raderna står upp, och nästa rad ligger till vänster.
+    /// The lines are upright, and the next line is to the left.
     VerticalLeft,
-    /// Raderna står upp, och nästa rad ligger till höger.
+    /// The lines are upright, and the next line is to the right.
     VerticalRight,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bitmap {
-    /// Storleken på den yta som platserna räknas i.
+    /// The size of the area that the positions are counted in.
     pub canvas: (u32, u32),
     pub parts: Vec<Part>,
-    /// Ska visas även när undertexter är av.
+    /// Shown even when subtitles are off.
     pub forced: bool,
 }
 
-/// En bild med en byte per punkt, som pekar i `palette`.
+/// A picture with one byte per pixel, which points into `palette`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Part {
     pub x: i32,
@@ -175,14 +175,14 @@ pub struct Part {
 }
 
 impl Part {
-    /// Fyra bytes per punkt, inte förmultiplicerade med täckningen.
+    /// Four bytes per pixel, not premultiplied by the opacity.
     pub fn rgba(&self) -> Vec<u8> {
         self.pixels.iter().flat_map(|&p| self.palette.get(usize::from(p)).copied().unwrap_or([0; 4])).collect()
     }
 }
 
 impl Text {
-    /// Bara orden, med radbyten.
+    /// Only the words, with line breaks.
     pub fn plain(&self) -> String {
         let lines: Vec<String> = self.lines.iter().map(Line::plain).collect();
         lines.join("\n")
@@ -199,7 +199,7 @@ impl Line {
     }
 }
 
-/// Bygger rader av text med stil. Samma stil blir samma bit.
+/// Builds lines of styled text. The same style becomes the same piece.
 #[derive(Default)]
 struct Lines(Vec<Line>);
 
@@ -222,7 +222,7 @@ impl Lines {
         self.0.push(Line::default());
     }
 
-    /// Utan tomma rader först och sist.
+    /// Without empty lines first and last.
     fn finish(self) -> Vec<Line> {
         let blank = |l: &Line| l.plain().trim().is_empty();
         let Some(first) = self.0.iter().position(|l| !blank(l)) else { return Vec::new() };
@@ -231,27 +231,27 @@ impl Lines {
     }
 }
 
-/// Det som en avkodare säger till tidslinjen.
+/// What a decoder tells the timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// En text med egen början och eget slut. Flera får synas samtidigt.
+    /// A text with its own start and end. Several may be shown at the same time.
     Cue(Cue),
-    /// Som `Cue`, men samma text en gång till, strax efter eller samtidigt, är samma: filen är
-    /// delad i bitar, och texten står i varje bit som den syns i.
+    /// Like `Cue`, but the same text once more, right after or at the same time, is the same one: the file is
+    /// divided into segments, and the text is in every segment it is shown in.
     Again(Cue),
-    /// Allt som syns från och med nu: det som var före försvinner.
+    /// Everything shown from now on: what was there before disappears.
     Page(Cue),
-    /// Inget syns från och med nu.
+    /// Nothing is shown from now on.
     Clear(i64),
 }
 
-/// Finns det en avkodare för spåret?
+/// Is there a decoder for the track?
 pub fn can_decode(codec: Codec) -> bool {
     use Codec::*;
     matches!(codec, Cea608 | Cea708 | Teletext | DvbSubtitle | Pgs | VobSub | Xsub | Text | WebVtt | Ttml | Ass | Tx3g)
 }
 
-/// Avkodaren för ett spår.
+/// The decoder for a track.
 pub enum Decoder {
     Captions(Box<captions::Captions>),
     Teletext(Box<teletext::Teletext>),
@@ -267,7 +267,7 @@ pub enum Decoder {
 }
 
 impl Decoder {
-    /// `page` är numret i `Track::pages`. Ger inget när spåret inte är text.
+    /// `page` is the number in `Track::pages`. Gives nothing when the track is not text.
     pub fn new(track: &Track, page: usize) -> Option<Self> {
         let page = track.pages.get(page);
         let language = page.and_then(|p| p.language.as_deref()).or(track.language.as_deref());
@@ -283,7 +283,7 @@ impl Decoder {
             Codec::DvbSubtitle => {
                 let pages = match page.map(|p| p.kind) {
                     Some(PageKind::Dvb { composition, ancillary }) => Some((composition, ancillary)),
-                    // I Matroska ligger samma nummer först i spårets egna data.
+                    // In Matroska the same numbers come first in the track's private data.
                     _ => match track.private[..] {
                         [a, b, c, d, ..] => Some((u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]))),
                         _ => None,
@@ -303,8 +303,8 @@ impl Decoder {
         })
     }
 
-    /// `time` är paketets tid. Text-tv sänds ibland utan tid: ge då var
-    /// strömmen är just nu, annars används den senaste kända.
+    /// `time` is the time of the packet. Teletext is sometimes sent without a time: then give where
+    /// the stream is right now, otherwise the latest known one is used.
     pub fn decode(&mut self, packet: &Packet, time: Option<i64>) -> Vec<Event> {
         if let Self::Teletext(d) = self {
             return d.decode(&packet.data, time, packet.discontinuity);
@@ -323,7 +323,7 @@ impl Decoder {
             Self::VobSub(d) => return d.decode(&packet.data, start, end).into_iter().collect(),
             Self::Xsub(d) => return d.decode(&packet.data, start, end).into_iter().collect(),
             Self::Ttml => {
-                // Var provet ligger i spåret, för tiderna i det räknas därifrån.
+                // Where the sample is in the track, since the times in it are counted from there.
                 let at = std::str::from_utf8(&packet.settings).ok().and_then(|t| t.parse().ok()).unwrap_or(start);
                 return ttml::sample(&to_text(&packet.data), at, start, end).into_iter().map(Event::Again).collect();
             }
@@ -337,7 +337,7 @@ impl Decoder {
         text.map(|t| Event::Cue(Cue { start, end, content: Content::Text(t) })).into_iter().collect()
     }
 
-    /// Visar bara det som är märkt som tvingat, i de bildtexter som märker varje bild.
+    /// Shows only what is marked as forced, in the picture subtitles that mark each picture.
     pub fn only_forced(&mut self) {
         match self {
             Self::Pgs(d) => d.only_forced = true,
@@ -346,7 +346,7 @@ impl Decoder {
         }
     }
 
-    /// Efter ett hopp: glöm det som sändes förut. Gör `Timeline::seek` också.
+    /// After a seek: forget what was sent before. Call `Timeline::seek` too.
     pub fn reset(&mut self) {
         match self {
             Self::Teletext(d) => d.reset(),
@@ -357,7 +357,7 @@ impl Decoder {
         }
     }
 
-    /// Strömmen är slut: lämna ut det som väntar på mer.
+    /// The stream has ended: hand out what is waiting for more.
     pub fn finish(&mut self) -> Vec<Event> {
         match self {
             Self::Teletext(d) => d.finish(),
@@ -366,18 +366,18 @@ impl Decoder {
     }
 }
 
-/// En hel fil: `.srt`, `.vtt`, `.ass`, `.ssa` eller `.sub` med text. Innehållet avgör vilken.
+/// A whole file: `.srt`, `.vtt`, `.ass`, `.ssa` or `.sub` with text. The content decides which.
 pub fn file(data: &[u8]) -> Vec<Cue> {
     file_as(data, None, None)
 }
 
-/// En fil med känd teckenkodning eller känt språk, som behövs för det som inte
-/// är Unicode.
+/// A file with a known character encoding or a known language, which is needed for what is
+/// not Unicode.
 pub fn file_as(data: &[u8], charset: Option<&str>, language: Option<&str>) -> Vec<Cue> {
     file_at(data, charset, language, || None)
 }
 
-/// `rate` är filmens bildfrekvens, och frågas bara om filen räknar i bilder.
+/// `rate` is the film's frame rate, and is asked for only if the file counts in frames.
 pub fn file_at(data: &[u8], charset: Option<&str>, language: Option<&str>, rate: impl FnOnce() -> Option<f64>) -> Vec<Cue> {
     let text = to_text_as(data, charset, language);
     let start = text.trim_start();
@@ -397,8 +397,8 @@ pub fn file_at(data: &[u8], charset: Option<&str>, language: Option<&str>, rate:
     srt::file(&text)
 }
 
-/// En hel fil som ligger inbäddad i en film, uppdelad så som texter ligger i
-/// Matroska: formatet, det som gäller för alla, och start, slut och innehåll.
+/// A whole file embedded in a film, divided the way texts are stored in
+/// Matroska: the format, what applies to all, and start, end and content.
 #[allow(clippy::type_complexity)]
 pub(crate) fn packets(data: &[u8]) -> Option<(Codec, Vec<u8>, Vec<(i64, i64, String)>)> {
     let text = to_text(data);

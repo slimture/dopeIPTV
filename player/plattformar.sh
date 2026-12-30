@@ -1,12 +1,12 @@
 #!/bin/sh
-# Bygger och provar biblioteket för andra system än datorns eget. Beskrivet i
-# docs/plattformar.md. Rör inte datorns egen Rust: allt hamnar i target/verktyg.
+# Builds and tests the library for systems other than the computer's own. Described in
+# docs/plattformar.md. Does not touch the computer's own Rust: everything ends up in target/verktyg.
 #
-#   ./plattformar.sh verktyg          hämta kompilator, mål och bibliotek (en gång)
-#   ./plattformar.sh bygg [MÅL...]    bygg biblioteket, färdigt att använda
-#   ./plattformar.sh kolla            kompilera för Apple och Android utan att länka
-#   ./plattformar.sh windows [-v]     alla tester under wine
-#   ./plattformar.sh arm [-v]         alla tester för aarch64 under qemu
+#   ./plattformar.sh verktyg          fetch compiler, targets and libraries (once)
+#   ./plattformar.sh bygg [TARGET...] build the library, ready to use
+#   ./plattformar.sh kolla            compile for Apple and Android without linking
+#   ./plattformar.sh windows [-v]     all tests under wine
+#   ./plattformar.sh arm [-v]         all tests for aarch64 under qemu
 set -e
 cd "$(dirname "$0")"
 here=$PWD
@@ -29,7 +29,7 @@ tools() {
     rustup toolchain install $version --profile minimal --no-self-update
     # shellcheck disable=SC2086
     rustup target add $windows $others $arm
-    # Det lilla från mingw-w64 som behövs för att länka, som Rust själv delar ut.
+    # The small part of mingw-w64 needed for linking, which Rust itself distributes.
     for target in $windows; do
         name=rust-mingw-$version-$target
         curl -sfL "https://static.rust-lang.org/dist/$name.tar.xz" | tar xJ -C "$tools/hamtat"
@@ -55,7 +55,7 @@ bygg)
     ;;
 kolla)
     for target in $windows $arm $others; do
-        # H.264 har ingen SIMD där, så hjälpen till den blir över.
+        # H.264 has no SIMD there, so the helpers for it are left over.
         case $target in armv7*) export RUSTFLAGS="-A dead-code -A unused-imports" ;; *) export RUSTFLAGS="-D warnings" ;; esac
         cargo check -q --lib --no-default-features --target "$target" && echo "$target: kompilerar"
     done
@@ -63,7 +63,7 @@ kolla)
 windows)
     export WINEPREFIX="$tools/wine" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe="
     mkdir -p "$tools/ombud"
-    # Wine ber bara om TLS 1.3 när GnuTLS själv får välja, vilket en egen fil ger.
+    # Wine only asks for TLS 1.3 when GnuTLS itself may choose, which a file of our own gives.
     : >"$tools/gnutls"
     export GNUTLS_SYSTEM_PRIORITY_FILE="$tools/gnutls"
     rustc --edition 2024 --target x86_64-pc-windows-gnullvm -C linker=rust-lld -C link-self-contained=yes \
@@ -74,7 +74,7 @@ windows)
         python3 tests/ombud/ombud.py ./prova.sh "$2"
     ;;
 arm)
-    # Med fler takter samtidigt hinner den härmade datorn inte med.
+    # With more pace tests at the same time the emulated computer cannot keep up.
     PROVA_TRADAR=2 PROVA_LANGSAM=10 PROVA_MED="qemu-aarch64 -L $tools/arm" PROVA_FLAGGOR="--no-default-features --target $arm" ./prova.sh "$2"
     ;;
 *) sed -n '2,/^set/s/^# \{0,1\}//p' "$0" ;;

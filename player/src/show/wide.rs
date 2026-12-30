@@ -1,31 +1,31 @@
-//! När ett fönster som ritas med EGL ska gå över till HDR och tillbaka. Reglerna är desamma i Linux
-//! och på Android, och har inget från något av systemen, så att de går att prova överallt.
+//! When a window drawn with EGL should switch to HDR and back. The rules are the same on Linux
+//! and Android, and have nothing from either system, so that they can be tested everywhere.
 //!
-//! Filmen väntar aldrig på bytet: tills systemet har sagt ja räknas den om till vanlig bild, som förut.
-//! Det som skickas är alltid PQ i BT.2020, också för HLG, som ritaren räknar om.
+//! The film never waits for the switch: until the system has said yes it is converted to a normal
+//! picture, as before. What is sent is always PQ in BT.2020, also for HLG, which the renderer converts.
 use crate::demux::Mastering;
 use crate::video::{Transfer, VideoFormat, light};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-/// Så ofta får bara ljusuppgifterna bytas: en skärm kan blinka till när de ändras.
+/// How often the light data alone may be changed: a display can flicker when it changes.
 const STEADY: Duration = Duration::from_secs(10);
-/// Säger systemet nej mitt i en film får det vara så minst så här länge.
+/// If the system says no in the middle of a film, it stays that way for at least this long.
 const AGAIN: Duration = Duration::from_secs(2);
 
-/// Det som systemet får veta om en bild i HDR.
+/// What the system is told about a picture in HDR.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Light {
-    /// Ljusaste punkten i cd/m², avrundad uppåt till femtio. Mellan 100 och 10 000.
+    /// The brightest pixel in cd/m², rounded up to the nearest fifty. Between 100 and 10,000.
     pub most: u32,
-    /// Ljusaste bilden i genomsnitt, eller noll när det inte sägs. Aldrig över `most`.
+    /// The brightest picture on average, or zero when it is not stated. Never above `most`.
     pub average: u32,
-    /// Skärmen som filmen gjordes på, om uppgifterna är rimliga.
+    /// The display the film was made on, if the data is reasonable.
     pub screen: Option<Mastering>,
 }
 
 impl Light {
-    /// Inget när bilden inte är i HDR.
+    /// Nothing when the picture is not in HDR.
     pub fn of(format: &VideoFormat) -> Option<Self> {
         let colour = format.colours();
         if colour.transfer == Transfer::Sdr {
@@ -44,47 +44,47 @@ impl Light {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Answer {
-    /// Nästa bild får vara HDR.
+    /// The next picture may be HDR.
     Yes,
-    /// Systemet har inte svarat än.
+    /// The system has not answered yet.
     Wait,
-    /// Skärmen eller systemet kan inte.
+    /// The display or the system cannot do it.
     No,
 }
 
-/// Det som är eget för varje system. Allt anropas i visningstråden, och inget får vänta.
+/// What is specific to each system. Everything is called in the display thread, and nothing may wait.
 pub(crate) trait Dresser: Send {
-    /// Fönstret från och med nu, eller noll. Det förra rörs inte mer.
+    /// The window from now on, or null. The previous one is not touched again.
     fn window(&mut self, window: usize);
-    /// Går det att visa det här som HDR?
+    /// Can this be shown as HDR?
     fn ask(&mut self, light: &Light) -> Answer;
-    /// Tar emot det som har kommit. Sant när det senaste `ask` ännu inte har fått sitt svar.
+    /// Receives what has come. True when the latest `ask` has not got its answer yet.
     fn waiting(&mut self) -> bool {
         false
     }
-    /// Det som `eglCreateWindowSurface` ska få för en yta i HDR. Anropas precis före det.
+    /// What `eglCreateWindowSurface` gets for a surface in HDR. Called right before it.
     fn attributes(&mut self) -> &[i32] {
         &[0x3038]
     }
-    /// EGL har gjort en ny yta på fönstret. Falskt när den inte går att använda för HDR.
+    /// EGL has made a new surface on the window. False when it cannot be used for HDR.
     fn made(&mut self, _surface: *mut c_void, _wide: bool) -> bool {
         true
     }
-    /// Anropas precis före bytet av buffert, och gäller bilden som då visas.
+    /// Called right before the buffer swap, and applies to the picture shown then.
     fn show(&mut self, surface: *mut c_void, light: Option<&Light>);
 }
 
-/// Vad som gäller för nästa bild.
+/// What applies to the next picture.
 #[derive(Default)]
 pub(crate) struct Rules {
     on: bool,
-    /// Filmens sista bild, i HDR eller inte.
+    /// The film's latest picture, in HDR or not.
     want: Option<Light>,
-    /// Det som visas som HDR nu.
+    /// What is shown as HDR now.
     told: Option<Light>,
     changed: Option<Instant>,
     rest: Option<Instant>,
-    /// Fönstret gick inte att rita i med tio bitar.
+    /// The window could not be drawn in with ten bits.
     broken: bool,
 }
 
@@ -95,18 +95,19 @@ impl Rules {
         }
     }
 
-    /// Ett nytt fönster börjar om.
+    /// A new window starts over.
     pub fn window(&mut self) {
         (self.told, self.changed, self.rest, self.broken) = (None, None, None, false);
     }
 
-    /// Ytan för HDR gick inte att göra. Det provas inte igen i samma fönster.
+    /// The surface for HDR could not be made. It is not tried again in the same window.
     pub fn broke(&mut self) {
         (self.told, self.broken) = (None, true);
     }
 
-    /// Hur nästa bild ska visas. Utan bild är det som det var, så att inget byts två gånger mellan
-    /// två filmer. `ask` anropas bara när filmen är i HDR och programmet har sagt att skärmen kan.
+    /// How the next picture is to be shown. Without a picture it stays as it was, so that nothing is
+    /// switched twice between two films. `ask` is called only when the film is in HDR and the program has
+    /// said that the display can do it.
     pub fn next(&mut self, picture: Option<Option<Light>>, ask: impl FnOnce(&Light) -> Answer, now: Instant) -> Option<Light> {
         if let Some(light) = picture {
             self.want = light;

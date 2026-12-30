@@ -1,11 +1,11 @@
-//! Ett bildprov: en byte, eller två när bitdjupet är över åtta.
+//! A picture sample: one byte, or two when the bit depth is above eight.
 use std::fmt::Debug;
 
 use crate::video::Samples;
 
-/// En skalad koefficient, eller en skillnad i ett block utan transform.
+/// A scaled coefficient, or a difference in a block without transform.
 pub trait Coef: Copy + Default + PartialEq + Eq + Debug + 'static {
-    /// Slår runt.
+    /// Wraps around.
     fn put(value: i32) -> Self;
     fn get(self) -> i32;
 }
@@ -33,22 +33,22 @@ impl Coef for i32 {
 }
 
 pub trait Pixel: Copy + Default + PartialEq + Eq + Send + Sync + Debug + 'static {
-    /// Med åtta bitar räknas transformerna i 16 bitar, som standarden
-    /// lovar att det räcker till (8.5.12.2).
+    /// With eight bits the transforms are computed in 16 bits, which the standard
+    /// promises is enough (8.5.12.2).
     const NARROW: bool;
     type Coef: Coef;
     fn get(self) -> i32;
-    /// `value` ska redan ligga inom bitdjupet.
+    /// `value` must already be within the bit depth.
     fn put(value: i32) -> Self;
 
-    /// Det som blir kvar av ett mellanresultat i transformerna.
+    /// What remains of an intermediate result in the transforms.
     #[inline(always)]
     fn wrap(value: i32) -> i32 {
         if Self::NARROW { i32::from(value as i16) } else { value }
     }
 
-    /// ( a + b + 1 ) >> 1, i så få bitar som det går: då ser kompilatorn
-    /// att processorn har en instruktion för det.
+    /// ( a + b + 1 ) >> 1, in as few bits as possible: the compiler then sees
+    /// that the processor has an instruction for it.
     fn mean(a: Self, b: Self) -> Self;
 
     /// Clip1.
@@ -57,7 +57,7 @@ pub trait Pixel: Copy + Default + PartialEq + Eq + Send + Sync + Debug + 'static
         Self::put(value.clamp(0, max))
     }
 
-    /// Proven som den sort de är.
+    /// The samples as the type they are.
     fn samples(samples: &[Self]) -> Samples<'_>;
 }
 

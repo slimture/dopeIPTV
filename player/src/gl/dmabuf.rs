@@ -1,7 +1,7 @@
-//! Ytor från VA-API i Linux (src/video/vaapi/share.rs), som OpenGL tar in genom EGL och läser
-//! som de är. Kräver att OpenGL går genom EGL på samma kort som avkodar, och
-//! EGL_EXT_image_dma_buf_import med _modifiers. Med GLX, eller när något saknas, läser den
-//! som ritar punkterna ur datorns minne i stället.
+//! Surfaces from VA-API in Linux (src/video/vaapi/share.rs), which OpenGL imports through EGL and reads
+//! as they are. Requires that OpenGL goes through EGL on the same GPU that decodes, and
+//! EGL_EXT_image_dma_buf_import with _modifiers. With GLX, or when something is missing, whoever
+//! draws reads the pixels from the computer's memory instead.
 use super::share::{functions, has};
 use crate::video::vaapi::share::{Frame, INVALID, Key, Surface, Viewer};
 use crate::video::{Picture, Pixels};
@@ -47,7 +47,8 @@ const DEVICE: i32 = 0x322c;
 const DEVICE_FILE: i32 = 0x3233;
 const RENDER_FILE: i32 = 0x3377;
 const DMA_BUF: u32 = 0x3270;
-/// Filen, början, längden på en rad, och modifierarens två halvor, för var och en av de fyra delarna.
+/// The file, the start, the length of a row, and the two halves of the modifier, for each of the four
+/// parts.
 const PARTS: [[i32; 5]; 4] = [
     [0x3272, 0x3273, 0x3274, 0x3443, 0x3444],
     [0x3275, 0x3276, 0x3277, 0x3445, 0x3446],
@@ -55,34 +56,34 @@ const PARTS: [[i32; 5]; 4] = [
     [0x3440, 0x3441, 0x3442, 0x3449, 0x344a],
 ];
 
-/// Finns ordet bland dem som `text` räknar upp?
+/// Is the word among those that `text` lists?
 ///
 /// # Safety
-/// `text` är noll eller en text från EGL.
+/// `text` is null or a text from EGL.
 unsafe fn lists(text: *const c_char, word: &str) -> bool {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     !text.is_null() && unsafe { CStr::from_ptr(text) }.to_str().is_ok_and(|all| all.split(' ').any(|one| one == word))
 }
 
-/// Är det EGL som är aktivt i tråden? Det frågas systemets EGL om, aldrig `get`: är `get` GLX
-/// kan den svara med en adress för varje namn den får, och den går inte att anropa.
+/// Is it EGL that is current on the thread? The system's EGL is asked, never `get`: if `get` is GLX
+/// it can answer with an address for every name it is given, and that cannot be called.
 fn through_egl() -> bool {
     let Some(library) = crate::library::open(&[c"libEGL.so.1"]) else { return false };
-    // SAFETY: biblioteket är öppet, och eglGetCurrentDisplay ser ut så. Den går alltid att anropa.
+    // SAFETY: the library is open, and eglGetCurrentDisplay has this signature. It can always be called.
     unsafe {
         crate::library::find(library, c"eglGetCurrentDisplay")
             .is_ok_and(|find| !std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *mut c_void>(find)().is_null())
     }
 }
 
-/// Funktionerna i systemets EGL, som är aktivt. `get` har inte alltid alla.
+/// The functions in the system's EGL, which is current. `get` does not always have all of them.
 fn address(get: Get, name: &CStr) -> *const c_void {
     let own = get(name);
     if !own.is_null() {
         return own;
     }
     let Some(library) = crate::library::open(&[c"libEGL.so.1"]) else { return null() };
-    // SAFETY: biblioteket är öppet, och eglGetProcAddress ser ut så.
+    // SAFETY: the library is open, and eglGetProcAddress has this signature.
     unsafe {
         let Ok(find) = crate::library::find(library, c"eglGetProcAddress") else { return null() };
         let direct = crate::library::find(library, name).unwrap_or(null_mut());
@@ -90,7 +91,7 @@ fn address(get: Get, name: &CStr) -> *const c_void {
     }
 }
 
-/// Tar emot bilder som ligger på en yta från VA-API.
+/// Receives pictures that are on a surface from VA-API.
 pub struct Share {
     egl: Egl,
     display: *mut c_void,
@@ -98,11 +99,11 @@ pub struct Share {
     storage: Option<Storage>,
     plain: Option<Plain>,
     key: Key,
-    /// Så länge den finns lämnar avkodaren sina ytor på kortet.
+    /// As long as it exists, the decoder leaves its surfaces on the GPU.
     viewer: Option<Viewer>,
-    /// Texturerna till bilden som ritas nu.
+    /// The textures for the picture being drawn now.
     now: Option<[u32; 2]>,
-    /// Bilder som inte ritas mer, tills kortet är klart med det som ritades.
+    /// Pictures that are no longer drawn, until the GPU has finished with what was drawn.
     leaving: Vec<(Arc<Picture>, [u32; 2], *mut c_void)>,
 }
 
@@ -112,25 +113,26 @@ fn surface(picture: &Picture) -> Option<&Surface> {
     ((surface.frame.width as usize, surface.frame.height as usize) == (picture.format.width, picture.format.height)).then_some(surface)
 }
 
-/// Bara den tråd som ritar rör dem.
-// SAFETY: pekarna är namn som OpenGL och EGL delade ut, och `Renderer` lovar att allt
-// sker där sammanhanget är aktivt.
+/// Only the thread that draws touches them.
+// SAFETY: the pointers are names that OpenGL and EGL handed out, and `Renderer` promises that
+// everything happens where the context is current.
 unsafe impl Send for Share {}
 
 impl Share {
     /// # Safety
-    /// Sammanhanget är aktivt.
+    /// The context is current.
     pub unsafe fn new(get: Get) -> Result<Self, &'static str> {
-        const MISSING: &str = "EGL saknar det som behövs för att ta emot ytor";
+        const MISSING: &str = "EGL lacks what is needed to receive surfaces";
         if !through_egl() {
-            return Err("OpenGL går inte genom EGL");
+            return Err("OpenGL does not go through EGL");
         }
         let egl = Egl::load(&|name| address(get, name)).ok_or(MISSING)?;
-        // SAFETY: enligt ovan, och EGL:s funktioner ser ut så enligt Khronos register.
+        // SAFETY: as stated above, and EGL's functions have these signatures according to the Khronos
+        // registry.
         unsafe {
             let display = (egl.display)();
             if display.is_null() {
-                return Err("OpenGL går inte genom EGL");
+                return Err("OpenGL does not go through EGL");
             }
             let list = (egl.query)(display, EXTENSIONS);
             if !["EGL_KHR_image_base", "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers"].iter().all(|name| lists(list, name)) {
@@ -139,20 +141,20 @@ impl Share {
             let storage = if has(get, c"GL_EXT_EGL_image_storage") { Storage::load(get) } else { None };
             let plain = if has(get, c"GL_OES_EGL_image") { Plain::load(get) } else { None };
             if storage.is_none() && plain.is_none() {
-                return Err("OpenGL kan inte ta emot en bild från EGL");
+                return Err("OpenGL can't receive a picture from EGL");
             }
-            let f = Functions::load(get).ok_or("OpenGL saknar det som behövs för att ta emot ytor")?;
-            let key = Self::card(&egl, display).ok_or("EGL säger inte vilket kort som ritar")?;
+            let f = Functions::load(get).ok_or("OpenGL lacks what is needed to receive surfaces")?;
+            let key = Self::card(&egl, display).ok_or("EGL does not say which GPU is drawing")?;
             Ok(Self { egl, display, f, storage, plain, viewer: Some(Viewer::new(key.clone())), key, now: None, leaving: Vec::new() })
         }
     }
 
-    /// Kortet som ritar. Utan det kunde en yta från ett annat kort bli skräp på skärmen.
+    /// The GPU that draws. Without it a surface from another GPU could become garbage on the screen.
     ///
     /// # Safety
-    /// `display` är i gång.
+    /// `display` is initialized.
     unsafe fn card(egl: &Egl, display: *mut c_void) -> Option<Key> {
-        // SAFETY: enligt ovan. Texterna är EGL:s egna.
+        // SAFETY: as stated above. The texts are EGL's own.
         unsafe {
             let client = (egl.query)(null_mut(), EXTENSIONS);
             let mut device = 0;
@@ -172,15 +174,15 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`. Den förra bilden är lämnad med `leave`.
+    /// As for `new`. The previous picture has been handed over with `leave`.
     pub unsafe fn textures(&mut self, picture: &Picture) -> Option<[u32; 2]> {
         let viewer = self.viewer.as_ref()?;
         let frame = &surface(picture)?.frame;
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         let made = unsafe { self.open(frame) };
         if made.is_none() {
-            // Den här bilden, de som redan är på väg och resten går genom minnet.
-            viewer.unable(frame.deep, "OpenGL tog inte emot ytan");
+            // This picture, those already on their way and the rest go through memory.
+            viewer.unable(frame.deep, "OpenGL did not accept the surface");
         }
         self.now = made;
         made
@@ -189,9 +191,9 @@ impl Share {
     unsafe fn open(&self, frame: &Frame) -> Option<[u32; 2]> {
         let f = &self.f;
         let mut textures = [0; 2];
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
-            // Gamla fel är någon annans.
+            // Old errors are someone else's.
             (0..16).take_while(|_| (f.get_error)() != 0).for_each(drop);
             (f.gen_textures)(2, textures.as_mut_ptr());
             if (0..2).all(|n| self.bind(frame, n, textures[n])) {
@@ -202,13 +204,13 @@ impl Share {
         None
     }
 
-    /// Gör ett plan till en textur. EGL lånar bara filerna, och texturen håller själv i minnet
-    /// när EGL:s bild är borta.
+    /// Makes a plane into a texture. EGL only borrows the files, and the texture itself keeps the memory
+    /// when EGL's image is gone.
     unsafe fn bind(&self, frame: &Frame, n: usize, texture: u32) -> bool {
-        // Bara den synliga delen, så att inget utanför den blandas in i kanten.
+        // Only the visible part, so that nothing outside it is blended into the edge.
         let size = [frame.width >> n, frame.height >> n].map(|v| v as i32);
-        // EGL_WIDTH, EGL_HEIGHT och EGL_LINUX_DRM_FOURCC_EXT. EGL_IMAGE_PRESERVED: annars får
-        // punkterna bli vad som helst när bilden öppnas.
+        // EGL_WIDTH, EGL_HEIGHT and EGL_LINUX_DRM_FOURCC_EXT. EGL_IMAGE_PRESERVED: otherwise the
+        // pixels may become anything when the image is opened.
         let mut list = vec![0x3057, size[0], 0x3056, size[1], 0x3271, frame.formats[n] as i32, 0x30d2, 1];
         for (part, [file, offset, pitch, low, high]) in frame.sheets[n].iter().zip(PARTS) {
             let (object, modifier) = &frame.objects[part.object];
@@ -219,7 +221,7 @@ impl Share {
         }
         list.push(NONE);
         let f = &self.f;
-        // SAFETY: sammanhanget är aktivt, och listan slutar med EGL_NONE.
+        // SAFETY: the context is current, and the list ends with EGL_NONE.
         unsafe {
             let image = (self.egl.create)(self.display, null_mut(), DMA_BUF, null_mut(), list.as_ptr());
             if image.is_null() {
@@ -244,14 +246,14 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn leave(&mut self, picture: Arc<Picture>) {
         if let Some(textures) = self.now.take() {
-            // SAFETY: sammanhanget är aktivt.
+            // SAFETY: the context is current.
             let fence = unsafe { (self.f.fence)(0x9117, 0) };
             if fence.is_null() {
-                // Utan stängsel vet vi inte när kortet är klart, annat än genom att vänta in det.
-                // SAFETY: som ovan.
+                // Without a fence we do not know when the GPU has finished, other than by waiting for it.
+                // SAFETY: as above.
                 unsafe { (self.f.finish)() };
             }
             self.leaving.push((picture, textures, fence));
@@ -259,11 +261,11 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn sweep(&mut self) {
-        // Klar redan eller klar nu. Vid ett fel är det bara att vänta in kortet.
+        // Finished already or finished now. After an error the only way is to wait for the GPU.
         while let Some(&(_, textures, fence)) = self.leaving.first() {
-            // SAFETY: sammanhanget är aktivt.
+            // SAFETY: the context is current.
             unsafe {
                 if !fence.is_null() {
                     match (self.f.wait)(fence, 0, 0) {
@@ -275,18 +277,18 @@ impl Share {
                 }
                 (self.f.delete_textures)(2, textures.as_ptr());
             }
-            // Avkodaren får ytan här.
+            // The decoder gets the surface here.
             drop(self.leaving.remove(0));
         }
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn settle(&mut self) {
         if self.leaving.is_empty() {
             return;
         }
-        // SAFETY: sammanhanget är aktivt. Efter `finish` är allt klart.
+        // SAFETY: the context is current. After `finish` everything has finished.
         unsafe {
             (self.f.finish)();
             for (_, textures, fence) in std::mem::take(&mut self.leaving) {

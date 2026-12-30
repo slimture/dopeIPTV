@@ -1,5 +1,5 @@
-//! FLV (Adobes "Video File Format" 10.1, och utökningen "Enhanced RTMP"), som
-//! direktsändningar över HTTP och äldre webbvideor har.
+//! FLV (Adobe's "Video File Format" 10.1, and the extension "Enhanced RTMP"), which live streams over
+//! HTTP and older web videos use.
 use super::annexb::AnnexB;
 use super::ts_file::Unindexed;
 use super::{AudioInfo, Codec, Demuxer, Packet, Track};
@@ -8,11 +8,11 @@ use std::collections::VecDeque;
 const SOUND: u8 = 8;
 const PICTURE: u8 = 9;
 const SCRIPT: u8 = 18;
-/// Huvudet före varje bit.
+/// The header before each tag.
 const HEAD: usize = 11;
-/// Större än så är en trasig längd.
+/// Larger than this is a broken length.
 const MOST: usize = 8 << 20;
-/// Så mycket läses innan spåren räknas som kända, när huvudet säger att det ska komma fler.
+/// This much is read before the tracks count as known, when the header says that more will come.
 const PROBE_TIME: u64 = 90_000;
 const PROBE_BYTES: usize = 768 << 10;
 
@@ -20,18 +20,18 @@ pub fn looks_like(data: &[u8]) -> bool {
     matches!(data, [b'F', b'L', b'V', 1, flags, 0, 0, 0, (9..), ..] if flags & 0xfa == 0)
 }
 
-/// Beskrivningen av bilden: formatet och det som avkodaren behöver veta.
+/// The description of the picture: the format and what the decoder needs to know.
 type Setup = Option<(Codec, Vec<u8>)>;
 
 #[derive(Default)]
 pub struct FlvDemuxer {
     buffer: Vec<u8>,
     begun: bool,
-    /// Letar efter nästa bit, efter ett fel eller ett hopp.
+    /// Searching for the next tag, after an error or a seek.
     searching: bool,
-    /// Spåren har bitarnas nummer.
+    /// The tracks have the numbers of the tags.
     tracks: Vec<Track>,
-    /// Vad huvudet säger att det finns: ljud, och bild.
+    /// What the header says there is: audio, and picture.
     told: [bool; 2],
     ready: bool,
     read: usize,
@@ -53,12 +53,12 @@ impl Unindexed for FlvDemuxer {
     }
 }
 
-/// Tre bytes med det största först.
+/// Three bytes with the largest first.
 fn u24(d: &[u8]) -> usize {
     usize::from(d[0]) << 16 | usize::from(d[1]) << 8 | usize::from(d[2])
 }
 
-/// Kan en bit börja så här? Numret på strömmen är alltid noll.
+/// Can a tag start like this? The number of the stream is always zero.
 fn starts(d: &[u8]) -> bool {
     matches!(d[0], SOUND | PICTURE | SCRIPT) && u24(&d[8..]) == 0 && (1..MOST).contains(&u24(&d[1..]))
 }
@@ -90,7 +90,7 @@ impl FlvDemuxer {
         let mut at = 0;
         loop {
             let left = &buffer[at..];
-            // En sändning kan börja om med ett nytt huvud mitt i.
+            // A live stream can start over with a new header in the middle.
             if left.len() >= 13 && looks_like(left) {
                 let size = u24(&left[6..]).min(1 << 16);
                 if left.len() < size + 4 {
@@ -109,7 +109,7 @@ impl FlvDemuxer {
                     self.lose();
                 }
                 let sure = |w: &[u8]| starts(w) && {
-                    // Efter biten står dess längd en gång till.
+                    // After the tag its length is repeated.
                     let size = HEAD + u24(&w[1..]);
                     w.get(size..size + 4).map_or(!end, |s| s[0] == 0 && u24(&s[1..]) == size)
                 };
@@ -127,11 +127,11 @@ impl FlvDemuxer {
                 continue;
             }
             let size = HEAD + u24(&left[1..]);
-            // Den sista bitens längd kan saknas i slutet av filen.
+            // The length of the last tag can be missing at the end of the file.
             if left.len() < size + if end { 0 } else { 4 } {
                 break;
             }
-            // Tiden är 32 bitar, med de översta sist.
+            // The time is 32 bits, with the top ones last.
             let time = u32::from_be_bytes([left[7], left[4], left[5], left[6]]);
             self.tag(left[0], u64::from(time) * 90, &left[HEAD..size]);
             at += (size + 4).min(left.len());
@@ -159,10 +159,10 @@ impl FlvDemuxer {
         }
     }
 
-    /// Lägger till eller ändrar spåret. Namnet är för formaten vi inte kan.
+    /// Adds or changes the track. The name is for the formats we do not support.
     fn track(&mut self, kind: u8, codec: Codec, name: &str) -> &mut Track {
         let at = self.tracks.iter().position(|t| t.id == u32::from(kind)).unwrap_or_else(|| {
-            // Bilden först.
+            // The picture first.
             let at = if kind == PICTURE { 0 } else { self.tracks.len() };
             self.tracks.insert(at, Track::new(kind.into(), codec));
             at
@@ -186,7 +186,7 @@ impl FlvDemuxer {
         let Some((&head, body)) = d.split_first() else { return };
         let format = head >> 4;
         let (codec, config, body) = match (format, body) {
-            // Den utökade formen: sorten av paket, och formatets fyra bokstäver.
+            // The extended form: the kind of packet, and the four letters of the format.
             (9, [a, b, c, e, body @ ..]) => match (fourcc(&[*a, *b, *c, *e]), head & 15) {
                 (codec, kind @ (0 | 1)) => (codec, kind == 0, body),
                 _ => return,
@@ -217,16 +217,16 @@ impl FlvDemuxer {
         let Some((&head, body)) = d.split_first() else { return };
         let extended = head & 0x80 != 0;
         let frame = head >> 4 & 7;
-        // Fem är ett besked till spelaren och ingen bild.
+        // Five is a message to the player and not a picture.
         if frame == 5 {
             return;
         }
         let (codec, kind, body) = match (extended, head & 15, body) {
             (true, kind, [a, b, c, e, body @ ..]) => (fourcc(&[*a, *b, *c, *e]), kind, body),
-            // HEVC som tolv är ett eget påhitt som många servrar använder.
+            // HEVC as twelve is a private invention that many servers use.
             (false, id @ (7 | 12), [kind, body @ ..]) => (if id == 7 { Codec::H264 } else { Codec::Hevc }, *kind, body),
             (false, id, _) => {
-                let name = ["", "", "Sorenson", "Screen", "VP6", "VP6 med genomskinlighet", "Screen 2"];
+                let name = ["", "", "Sorenson", "Screen", "VP6", "VP6 with transparency", "Screen 2"];
                 let name = name.get(usize::from(id)).copied().unwrap_or("");
                 self.track(PICTURE, Codec::Unknown(0), &format!("FLV {name}"));
                 return self.give(PICTURE, time, None, frame == 1, body.to_vec());
@@ -234,7 +234,8 @@ impl FlvDemuxer {
             _ => return,
         };
         let nal = matches!(codec, Codec::H264 | Codec::Hevc);
-        // Med tre utelämnas skillnaden mellan när bilden avkodas och visas, för den är noll.
+        // With three, the difference between when the picture is decoded and shown is left out, because it
+        // is zero.
         let later = match (kind, extended) {
             (0, _) => {
                 let body = if extended || !nal { body } else { body.get(3..).unwrap_or(&[]) };
@@ -250,7 +251,7 @@ impl FlvDemuxer {
         self.track(PICTURE, codec, "FLV");
         let data = match &mut self.converter {
             Some(converter) if nal => converter.convert(body, frame == 1),
-            // Utan beskrivning går det inte att veta hur delarna är mätta.
+            // Without a description it is impossible to know how the units are measured.
             None if nal => return,
             _ => body.to_vec(),
         };
@@ -258,7 +259,7 @@ impl FlvDemuxer {
         self.give(PICTURE, pts, ahead, frame == 1, data);
     }
 
-    /// Parametrarna läggs i strömmen med startkoder, så att de kan bytas mitt i.
+    /// The parameter sets are put in the stream with start codes, so that they can change in the middle.
     fn describe(&mut self, codec: Codec, private: &[u8]) {
         self.setup = Some((codec, private.to_vec()));
         self.converter = AnnexB::new(codec, private);

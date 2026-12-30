@@ -1,5 +1,5 @@
-//! Kantfiltret för ett makroblock (ITU-T H.264, 8.7): vilka kanter som
-//! filtreras, mot vilken granne och hur starkt.
+//! The deblocking filter for a macroblock (ITU-T H.264, 8.7): which edges are
+//! filtered, against which neighbor and how strongly.
 use super::deblock::{self, Edge, HARD, Limits, Shape, Side, Whole};
 use super::mb::{Canvas, Place, Work};
 use super::picture::SliceCtx;
@@ -7,21 +7,21 @@ use super::pixel::Pixel;
 use super::surface::{CONCEALED, FIELD, INTRA, Live, MbInfo, T8X8, WHOLE};
 use crate::video::lanes::{self, Lanes, Path, Simple, Way, Wide};
 
-/// Rörelsen hos några block: vektorn och bilden ur varje lista.
+/// The motion of some blocks: the vector and the picture from each list.
 struct Moves<const K: usize> {
     mv: [[[i16; 2]; K]; 2],
     key: [[u32; K]; 2],
 }
 
-/// En bit för varje block där rörelsen skiljer sig så mycket mellan `p`
-/// och `q` att kanten ska jämnas ut (8.7.2.1): andra bilder, eller fyra
-/// kvarts prov, i höjdled `limit`. Vilka bilder som används räknas, inte
-/// vilken lista de står i.
+/// A bit for every block where the motion differs so much between `p`
+/// and `q` that the edge is to be smoothed (8.7.2.1): other pictures, or four
+/// quarter samples, vertically `limit`. What counts is which pictures are used, not
+/// which list they are in.
 struct Differ<'a, const K: usize> {
     p: &'a Moves<K>,
     q: &'a Moves<K>,
     limit: i32,
-    /// Bara lista 0 används.
+    /// Only list 0 is used.
     single: bool,
 }
 
@@ -36,7 +36,7 @@ impl<const K: usize> lanes::Work for Differ<'_, K> {
         let alike = |i: usize, turned: usize| {
             (0..2).all(|list| p.key[list][i] == q.key[list ^ turned][i] && !far(p.mv[list][i], q.mv[list ^ turned][i]))
         };
-        // Med `single` är lista 1 inte ens ifylld.
+        // With `single` list 1 is not even filled in.
         let first = |i: usize| p.key[0][i] == q.key[0][i] && !far(p.mv[0][i], q.mv[0][i]);
         (0..K).fold(0, |bits, i| bits | u32::from(if self.single { !first(i) } else { !alike(i, 0) && !alike(i, 1) }) << i)
     }
@@ -44,8 +44,8 @@ impl<const K: usize> lanes::Work for Differ<'_, K> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) -> u32 {
         const { assert!(K == 4 || K == 16) }
-        // SAFETY: processorn är lovad av den som anropar, och `lanes` läser
-        // `L::N` / 2 av `K` block.
+        // SAFETY: the processor is promised by the caller, and `lanes` reads
+        // `L::N` / 2 of `K` blocks.
         unsafe {
             if K == 4 {
                 return self.lanes::<H>(0);
@@ -60,13 +60,13 @@ impl<const K: usize> lanes::Work for Differ<'_, K> {
     }
 }
 
-/// Alla bitar satta där bilden är densamma och vektorn nära.
+/// All bits set where the picture is the same and the vector close.
 ///
 /// # Safety
-/// `L::N` / 2 block ska gå att läsa från platsen `at` i båda.
+/// `L::N` / 2 blocks must be readable from position `at` in both.
 #[inline(always)]
 unsafe fn alike<L: Lanes, const K: usize>(p: &Moves<K>, q: &Moves<K>, lists: (usize, usize), at: usize, most: L) -> L {
-    // SAFETY: lovat av den som anropar. Ett block är två tal i båda fälten.
+    // SAFETY: promised by the caller. A block is two numbers in both arrays.
     unsafe {
         let far = L::read(p.mv[lists.0].as_ptr().add(at).cast()).minus_full(L::read(q.mv[lists.1].as_ptr().add(at).cast()));
         let same = L::read(p.key[lists.0].as_ptr().add(at).cast()).same(L::read(q.key[lists.1].as_ptr().add(at).cast()));
@@ -76,12 +76,12 @@ unsafe fn alike<L: Lanes, const K: usize>(p: &Moves<K>, q: &Moves<K>, lists: (us
 
 impl<const K: usize> Differ<'_, K> {
     /// # Safety
-    /// Processorn ska klara `L`, och `at` + `L::N` / 2 vara högst `K`.
+    /// The processor must support `L`, and `at` + `L::N` / 2 be at most `K`.
     #[inline(always)]
     unsafe fn lanes<L: Lanes>(&self, at: usize) -> u32 {
         let (p, q) = (self.p, self.q);
         let most = L::all(3).choose(L::all(self.limit as i16 - 1), L::uneven());
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let mut near = alike(p, q, (0, 0), at, most);
             if !self.single {
@@ -96,15 +96,15 @@ impl<const K: usize> Differ<'_, K> {
     }
 }
 
-/// Rörelsen i ett makroblock med grannarna runt: åtta platser per rad, där
-/// rad 0 är blocken ovanför och kolumn 0 de till vänster.
+/// The motion in a macroblock with the neighbors around it: eight positions per row, where
+/// row 0 is the blocks above and column 0 those to the left.
 struct Around {
     mv: [[[i16; 2]; 40]; 2],
     key: [[u32; 40]; 2],
 }
 
-/// Som `Differ`, för varje block i ett makroblock mot det till vänster och
-/// mot det ovanför: en bit per block, rad för rad.
+/// Like `Differ`, for every block in a macroblock against the one to the left and
+/// the one above: one bit per block, row by row.
 struct Compare<'a> {
     around: &'a Around,
     limit: i32,
@@ -135,8 +135,8 @@ impl lanes::Work for Compare<'_> {
         let mut out = (0, 0);
         let mut row = 0;
         while row < 4 {
-            // SAFETY: processorn är lovad av den som anropar. Fyra block från
-            // varje plats ligger inom de fyrtio.
+            // SAFETY: the processor is promised by the caller. Four blocks from
+            // every position are within the forty.
             unsafe {
                 let at = 8 * (row + 1) + 1;
                 let most = H::all(3).choose(H::all(limit as i16 - 1), H::uneven());
@@ -149,13 +149,13 @@ impl lanes::Work for Compare<'_> {
     }
 }
 
-/// En bit för varje av fyra block från `p` som skiljer sig från dem vid `q`.
+/// A bit for each of four blocks from `p` that differ from those at `q`.
 ///
 /// # Safety
-/// Processorn ska klara `H`, och båda platserna ha fyra block efter sig.
+/// The processor must support `H`, and both positions have four blocks after them.
 #[inline(always)]
 unsafe fn four_differ<H: Lanes>(a: &Around, p: usize, q: usize, most: H, single: bool) -> u32 {
-    // SAFETY: lovat av den som anropar. Ett block är två tal i båda fälten.
+    // SAFETY: promised by the caller. A block is two numbers in both arrays.
     unsafe {
         macro_rules! near {
             ($p:literal, $q:literal) => {{
@@ -176,7 +176,7 @@ unsafe fn four_differ<H: Lanes>(a: &Around, p: usize, q: usize, most: H, single:
     }
 }
 
-/// Bitarna 0, 4, 8 och 12 till var sin byte.
+/// Bits 0, 4, 8 and 12 to a byte each.
 #[inline(always)]
 fn column_bytes(bits: u32) -> u32 {
     let v = bits & 0x1111;
@@ -184,7 +184,7 @@ fn column_bytes(bits: u32) -> u32 {
     (v | v << 4) & 0x0101_0101
 }
 
-/// Bitarna 0 till 3 till var sin byte.
+/// Bits 0 to 3 to a byte each.
 #[inline(always)]
 fn row_bytes(bits: u32) -> u32 {
     let v = bits & 15;
@@ -192,11 +192,11 @@ fn row_bytes(bits: u32) -> u32 {
     (v | v << 7) & 0x0101_0101
 }
 
-/// Vilket 8x8-block varje 4x4-block hör till.
+/// Which 8x8 block each 4x4 block belongs to.
 const PART: [usize; 16] = [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3];
 
-/// Rörelsen i ett makroblock och hos dem till vänster och ovanför. Där ingen
-/// finns står nollor. Med `single` fylls bara lista 0.
+/// The motion in a macroblock and in those to the left and above. Where there is
+/// none there are zeros. With `single` only list 0 is filled.
 #[inline(always)]
 fn surroundings(cur: &MbInfo, left: Option<&MbInfo>, top: Option<&MbInfo>, single: bool) -> Around {
     let mut out = Around { mv: [[[0; 2]; 40]; 2], key: [[0; 40]; 2] };
@@ -220,7 +220,7 @@ fn surroundings(cur: &MbInfo, left: Option<&MbInfo>, top: Option<&MbInfo>, singl
     out
 }
 
-/// Rörelsen hos blocken `pick` i ett makroblock.
+/// The motion of the blocks `pick` in a macroblock.
 #[inline(always)]
 fn moves<const K: usize>(info: &MbInfo, pick: &[usize; K]) -> Moves<K> {
     let mut out = Moves { mv: [[[0; 2]; K]; 2], key: [[0; K]; 2] };
@@ -233,12 +233,12 @@ fn moves<const K: usize>(info: &MbInfo, pick: &[usize; K]) -> Moves<K> {
     out
 }
 
-/// bS för kanten mellan `p` och `q`, där inget är förutsagt inom bilden:
-/// 2 där något av de två blocken har koefficienter, 1 där rörelsen skiljer
-/// sig och annars 0.
+/// bS for the edge between `p` and `q`, where nothing is intra predicted:
+/// 2 where either of the two blocks has coefficients, 1 where the motion
+/// differs and otherwise 0.
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[inline(always)]
 unsafe fn strengths<Y: Way>(p: &MbInfo, pick_p: [usize; 4], q: &MbInfo, pick_q: [usize; 4], limit: i32, single: bool) -> [u8; 4] {
     let mut bs = [0; 4];
@@ -251,15 +251,15 @@ unsafe fn strengths<Y: Way>(p: &MbInfo, pick_p: [usize; 4], q: &MbInfo, pick_q: 
         }
     }
     if p.flags & q.flags & WHOLE != 0 {
-        // En enda rörelse på var sida.
-        // SAFETY: lovat av den som anropar.
+        // A single motion on each side.
+        // SAFETY: promised by the caller.
         let moved = u8::from(unsafe { Y::go(DifferWhole { p, q, limit }) });
         for bs in &mut bs {
             *bs = (*bs).max(moved);
         }
         return bs;
     }
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     let differ = unsafe { Y::go(Differ { p: &moves(p, &pick_p), q: &moves(q, &pick_q), limit, single }) };
     for (i, bs) in bs.iter_mut().enumerate() {
         *bs = (*bs).max((differ >> i & 1) as u8);
@@ -267,7 +267,7 @@ unsafe fn strengths<Y: Way>(p: &MbInfo, pick_p: [usize; 4], q: &MbInfo, pick_q: 
     bs
 }
 
-/// Som `Differ` för två makroblock med en enda rörelse var.
+/// Like `Differ` for two macroblocks with a single motion each.
 struct DifferWhole<'a> {
     p: &'a MbInfo,
     q: &'a MbInfo,
@@ -279,7 +279,7 @@ impl lanes::Work for DifferWhole<'_> {
 
     #[inline(always)]
     fn plain(self) -> bool {
-        // Räknat utan hopp: listorna går inte att gissa.
+        // Computed without branches: the lists cannot be guessed.
         let Self { p, q, limit } = self;
         let pair = |a: usize, b: usize| {
             let (v, w) = (p.mv[a][0], q.mv[b][0]);
@@ -292,10 +292,10 @@ impl lanes::Work for DifferWhole<'_> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) -> bool {
         let Self { p, q, limit } = self;
-        // De fyra jämförelserna på en gång: rakt av, och sedan i kors.
+        // The four comparisons at once: straight, and then crosswise.
         let mv = [[p.mv[0][0], p.mv[1][0], p.mv[0][0], p.mv[1][0]], [q.mv[0][0], q.mv[1][0], q.mv[1][0], q.mv[0][0]]];
         let key = [[p.ref_key[0][0], p.ref_key[1][0], p.ref_key[0][0], p.ref_key[1][0]], [q.ref_key[0][0], q.ref_key[1][0], q.ref_key[1][0], q.ref_key[0][0]]];
-        // SAFETY: processorn är lovad av den som anropar, och `H` är åtta tal.
+        // SAFETY: the processor is promised by the caller, and `H` is eight numbers.
         let near = unsafe {
             let most = H::all(3).choose(H::all(limit as i16 - 1), H::uneven());
             let far = H::read(mv[0].as_ptr().cast()).minus_full(H::read(mv[1].as_ptr().cast()));
@@ -307,11 +307,11 @@ impl lanes::Work for DifferWhole<'_> {
     }
 }
 
-/// En bit per block där bS är 2, och där den är minst 1, för blockets
-/// vänstra och övre kant inne i makroblocket.
+/// One bit per block where bS is 2, and where it is at least 1, for the
+/// left and top edge of the block inside the macroblock.
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[inline(always)]
 unsafe fn inner_strengths<Y: Way>(cur: &MbInfo, limit: i32, single: bool) -> [(u16, u16); 2] {
     let coded = [cur.nz | (cur.nz & 0x7777) << 1, cur.nz | cur.nz << 4];
@@ -321,43 +321,43 @@ unsafe fn inner_strengths<Y: Way>(cur: &MbInfo, limit: i32, single: bool) -> [(u
         let all = moves(cur, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
         let left = moves(cur, &[0, 0, 1, 2, 4, 4, 5, 6, 8, 8, 9, 10, 12, 12, 13, 14]);
         let above = moves(cur, &[0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { [Y::go(Differ { p: &left, q: &all, limit, single }) as u16, Y::go(Differ { p: &above, q: &all, limit, single }) as u16] }
     };
     [(coded[0], coded[0] | moved[0]), (coded[1], coded[1] | moved[1])]
 }
 
-/// Samma när grannen är av annat slag, fält mot helbild: aldrig noll.
+/// The same when the neighbor is of another kind, field against frame: never zero.
 #[inline]
 fn mixed(p: &MbInfo, pb: usize, q: &MbInfo, qb: usize) -> u8 {
     if (p.nz >> pb | q.nz >> qb) & 1 != 0 { 2 } else { 1 }
 }
 
-/// En kant som ska filtreras.
+/// An edge that is to be filtered.
 #[derive(Clone, Copy)]
 struct Todo {
-    /// Kanten är vågrät.
+    /// The edge is horizontal.
     level: bool,
-    /// Första provet efter kanten, i hela planet: luma och kroma.
+    /// The first sample after the edge, in the whole plane: luma and chroma.
     at: (usize, usize),
-    /// Planrader mellan två prov tvärs över en vågrät kant, eller mellan två
-    /// rader längs en lodrät.
+    /// Plane rows between two samples across a horizontal edge, or between two
+    /// rows along a vertical one.
     rows: usize,
-    /// En styrka för var `per`:e lumarad, fyra eller två.
+    /// One strength for every `per` luma rows, four or two.
     bs: [u8; 4],
     per: usize,
-    /// Vilka trösklar i listan som gäller.
+    /// Which thresholds in the list apply.
     t: usize,
-    /// Vad som ska filtreras.
+    /// What is to be filtered.
     luma: bool,
     chroma: bool,
 }
 
-/// Trösklarna för luma, Cb och Cr.
+/// The thresholds for luma, Cb and Cr.
 type Three<'b> = [&'b Limits; 3];
 
-/// Kanterna i ett makroblock: högst två till vänster, två uppåt och tre inne
-/// i det åt vardera hållet.
+/// The edges in a macroblock: at most two to the left, two upward and three inside
+/// it in each direction.
 struct Plan<'b> {
     todo: [Todo; 10],
     count: usize,
@@ -372,7 +372,7 @@ impl<'b> Plan<'b> {
         self.count += 1;
     }
 
-    /// Lägger till trösklar och svarar var de står.
+    /// Adds thresholds and answers where they are.
     #[inline(always)]
     fn limits(&mut self, t: Three<'b>) -> usize {
         let at = self.kinds % 5;
@@ -382,15 +382,15 @@ impl<'b> Plan<'b> {
     }
 }
 
-/// Ett makroblock för `Work::filter_one`, med grannarna som filtreras mot.
+/// A macroblock for `Work::filter_one`, with the neighbors it is filtered against.
 struct One<'b, P> {
     s: &'b SliceCtx,
     cur: &'b MbInfo,
     left: Option<&'b MbInfo>,
     top: Option<&'b MbInfo>,
-    /// Så många fjärdedels prov i höjdled är en annan rörelse.
+    /// How many quarter samples vertically make another motion.
     limit: i32,
-    /// Överkanten får full styrka: inte i fält.
+    /// The top edge gets full strength: not in fields.
     strong: bool,
     luma: *mut P,
     chroma: [*mut P; 2],
@@ -401,7 +401,7 @@ struct One<'b, P> {
     max: i32,
 }
 
-/// `Work::filter_row` med vägen vald en gång för hela raden.
+/// `Work::filter_row` with the path chosen once for the whole row.
 struct Filter<'b, 'a, 'c, P: Pixel> {
     work: &'b Work<'a, P>,
     canvas: &'b mut Canvas<'c, P>,
@@ -413,33 +413,33 @@ impl<P: Pixel> lanes::Work for Filter<'_, '_, '_, P> {
     type Out = ();
 
     fn plain(self) {
-        // SAFETY: den enkla vägen går på alla processorer.
+        // SAFETY: the plain version works on all processors.
         unsafe { self.work.filter_row::<Simple>(self.canvas, self.from, self.to) }
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { self.work.filter_row::<Wide<V, H>>(self.canvas, self.from, self.to) }
     }
 }
 
 impl<P: Pixel> Work<'_, P> {
-    /// Trösklarna över en kant mellan två makroblock.
+    /// The thresholds over an edge between two macroblocks.
     #[inline(always)]
     fn limits<'b>(&self, s: &'b SliceCtx, qp_p: i32, qp_q: i32) -> Three<'b> {
         if qp_p == qp_q {
-            // Medelvärdet av två lika är det självt.
+            // The average of two equal values is the value itself.
             return [qp_p, self.frame.qpc(0, qp_p), self.frame.qpc(1, qp_p)].map(|qp| &s.limits[qp.clamp(0, 51) as usize]);
         }
         let of = |p: i32, q: i32| &s.limits[((p + q + 1) >> 1).clamp(0, 51) as usize];
         [of(qp_p, qp_q), of(self.frame.qpc(0, qp_p), self.frame.qpc(0, qp_q)), of(self.frame.qpc(1, qp_p), self.frame.qpc(1, qp_q))]
     }
 
-    /// En lodrät kant, `x` lumaprov in i makroblocket. `first` är första
-    /// planraden räknat från makroblockets början, för luma och för
-    /// kroma, `rows` planrader mellan två rader och `per` lumarader
-    /// per styrka.
+    /// A vertical edge, `x` luma samples into the macroblock. `first` is the first
+    /// plane row counted from the start of the macroblock, for luma and for
+    /// chroma, `rows` plane rows between two rows and `per` luma rows
+    /// per strength.
     #[inline(always)]
     fn upright(&self, at: &Place, x: usize, first: (usize, usize), rows: usize, bs: [u8; 4], per: usize, t: usize) -> Todo {
         let g = &self.frame.geometry;
@@ -447,22 +447,22 @@ impl<P: Pixel> Work<'_, P> {
         Todo { level: false, at: (at.luma + first.0 * g.stride(0) + x, chroma), rows, bs, per, t, luma: true, chroma: x.is_multiple_of(8) }
     }
 
-    /// En vågrät kant, `y` lumarader ner i makroblocket räknat i dess
-    /// egna rader, med `rows` planrader mellan proven tvärs över och
-    /// `shift` planrader extra från makroblockets början.
+    /// A horizontal edge, `y` luma rows down in the macroblock counted in its
+    /// own rows, with `rows` plane rows between the samples across it and
+    /// `shift` extra plane rows from the start of the macroblock.
     #[inline(always)]
     fn level(&self, at: &Place, y: usize, rows: usize, shift: usize, bs: [u8; 4], t: usize, luma: bool) -> Todo {
         let g = &self.frame.geometry;
-        // Kromakanterna: varannan lumakant i 4:2:0, alla i 4:2:2.
+        // The chroma edges: every other luma edge in 4:2:0, all in 4:2:2.
         let (row, chroma) = if g.chroma == 1 { (y / 2, y.is_multiple_of(8)) } else { (y, true) };
         let at = (at.luma + (y * at.step + shift) * g.stride(0), at.chroma + (row * at.step + shift) * g.stride(1));
         Todo { level: true, at, rows, bs, per: 4, t, luma, chroma }
     }
 
-    /// Filtrerar kanterna i tur och ordning.
+    /// Filters the edges in order.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn filter_all<Y: Way>(&self, planes: &mut [Live<P>; 3], plan: &Plan) {
         let g = &self.frame.geometry;
@@ -474,38 +474,38 @@ impl<P: Pixel> Work<'_, P> {
                 Shape { step, along, bs: &todo.bs, per, chroma, max }
             };
             if todo.luma {
-                // I 4:4:4 filtreras Cb och Cr som luman, med sina egna
-                // trösklar (chromaStyleFilteringFlag 0).
+                // In 4:4:4 Cb and Cr are filtered like luma, with their own
+                // thresholds (chromaStyleFilteringFlag 0).
                 for plane in 0..if g.chroma == 3 { 3 } else { 1 } {
                     let at = if plane == 0 { todo.at.0 } else { todo.at.1 };
                     let live = &mut planes[plane];
                     let side = Side { at: at - live.start, plane: live.data, t: t[plane] };
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     unsafe { Y::go(Edge { sides: [side], shape: shape(g.stride(plane), todo.per, false) }) }
                 }
             }
             if todo.chroma && g.sparse() {
-                // Kromat är hälften så brett, och i 4:2:0 hälften så högt.
+                // Chroma is half as wide, and in 4:2:0 half as high.
                 let per = if todo.level || g.chroma == 1 { todo.per / 2 } else { todo.per };
                 let [_, cb, cr] = &mut *planes;
                 let sides = [Side { at: todo.at.1 - cb.start, plane: cb.data, t: t[1] }, Side { at: todo.at.1 - cr.start, plane: cr.data, t: t[2] }];
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { Y::go(Edge { sides, shape: shape(g.stride(1), per, true) }) }
             }
         }
     }
 
-    /// Filtrerar kanterna i makroblocken `from` till `to`, som ska vara en hel
-    /// rad. Raden ovanför ska redan vara filtrerad.
+    /// Filters the edges in macroblocks `from` to `to`, which must be a whole
+    /// row. The row above must already be filtered.
     pub fn deblock(&self, canvas: &mut Canvas<P>, from: usize, to: usize) {
         Path::chosen().run(Filter { work: self, canvas, from, to });
     }
 
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn filter_row<Y: Way>(&self, canvas: &mut Canvas<P>, from: usize, to: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if self.frame.geometry.chroma < 2 {
                 if self.frame.mbaff {
@@ -519,11 +519,11 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// `filter_as` för en rad där alla makroblock är av samma slag, i 4:2:0
-    /// eller utan färg.
+    /// `filter_as` for a row where all macroblocks are of the same kind, in 4:2:0
+    /// or without color.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn filter_alike<Y: Way>(&self, canvas: &mut Canvas<P>, from: usize, to: usize) {
         let frame = self.frame;
@@ -536,14 +536,14 @@ impl<P: Pixel> Work<'_, P> {
         let (stride, cstride) = (g.stride(0) * at.step, g.stride(1) * at.step);
         let colour = g.chroma == 1;
         let Canvas { planes: [luma, cb, cr], info } = canvas;
-        // Raden själv och den ovanför.
+        // The row itself and the one above.
         let row = &info.data[at.index - info.start..][..mbw];
         let above: &[MbInfo] = match at.index.checked_sub(mbw * at.step) {
             Some(up) => &info.data[up - info.start..][..mbw],
             None => &[],
         };
-        // Allt som filtret når: hela raden, och fyra prov ovanför den om det
-        // finns en rad där.
+        // Everything the filter reaches: the whole row, and four samples above it if there
+        // is a row there.
         let (start, cstart) = (at.luma - luma.start, if colour { at.chroma - cb.start } else { 0 });
         let up = usize::from(!above.is_empty());
         assert!(start >= up * 4 * stride && start + 15 * stride + 16 * mbw <= luma.data.len());
@@ -571,8 +571,8 @@ impl<P: Pixel> Work<'_, P> {
             let usable = |n: &&MbInfo| n.flags & CONCEALED == 0 && n.slice != 0 && (idc != 2 || n.slice == cur.slice);
             let left = if x > 0 { Some(&row[x - 1]).filter(usable) } else { None };
             let top = above.get(x).filter(usable);
-            // SAFETY: processorn är lovad av den som anropar, och det som nås
-            // ligger i raden och prövades ovan.
+            // SAFETY: the processor is promised by the caller, and what is reached
+            // is in the row and was checked above.
             unsafe {
                 let (luma, at) = (luma.add(start + 16 * x), cstart + 8 * x);
                 let chroma = if colour { [cb.add(at), cr.add(at)] } else { [cb, cr] };
@@ -581,12 +581,12 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// `filter_alike` för en rad av par, där vart par är fält eller helbild.
-    /// Ett par bland grannar av samma slag filtreras som i en vanlig bild,
-    /// och de andra av `filter_as`.
+    /// `filter_alike` for a row of pairs, where each pair is field or frame.
+    /// A pair among neighbors of the same kind is filtered as in an ordinary picture,
+    /// and the others by `filter_as`.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn filter_pairs<Y: Way>(&self, canvas: &mut Canvas<P>, from: usize, to: usize) {
         let frame = self.frame;
@@ -595,7 +595,7 @@ impl<P: Pixel> Work<'_, P> {
         let colour = g.chroma == 1;
         assert!(to - from == 2 * mbw);
         let py = from / (2 * mbw);
-        // Raden av par, och den ovanför om det finns en: allt som läses nedan.
+        // The row of pairs, and the one above if there is one: everything read below.
         let row = 2 * py * mbw;
         let above = if py > 0 { 2 * mbw } else { 0 };
         let (stride, cstride) = (g.stride(0), g.stride(1));
@@ -605,8 +605,8 @@ impl<P: Pixel> Work<'_, P> {
                 let Canvas { planes: [luma, cb, cr], info } = &mut *canvas;
                 let (mbs, first) = (info.data.as_ptr(), info.start);
                 assert!(row - above >= first && row + 2 * mbw - first <= info.data.len());
-                // SAFETY: prövat på raden ovan, och platserna nedan ligger i de två
-                // raderna av par.
+                // SAFETY: checked on the line above, and the positions below are in the two
+                // rows of pairs.
                 let mb = |n: usize| unsafe { &*mbs.add(n - first) };
                 let pair = row + x;
                 let half = if bottom { mbw } else { 0 };
@@ -628,14 +628,14 @@ impl<P: Pixel> Work<'_, P> {
                 }
                 let field = cur.flags & FIELD != 0;
                 let alike = |n: usize| (mb(n).flags & FIELD != 0) == field;
-                // Den nedre helbilden i ett par ligger mot den övre.
+                // The lower frame macroblock in a pair is against the upper one.
                 let inner = bottom && !field;
                 if (x > 0 && !alike(pair - 1)) || (!inner && above > 0 && !alike(pair - above)) {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     unsafe { self.filter_as::<Y>(canvas, from + 2 * x + usize::from(bottom)) };
                     continue;
                 }
-                // Ett par är i samma skiva, så det räcker att pröva det ena.
+                // A pair is in the same slice, so it is enough to check one of the two.
                 let usable = |n: usize| Some(mb(n)).filter(|n| n.flags & CONCEALED == 0 && n.slice != 0 && (idc != 2 || n.slice == cur.slice));
                 let left = if x > 0 { usable(pair - 1).map(|_| mb(pair - 1 + half)) } else { None };
                 let top = if inner {
@@ -645,8 +645,8 @@ impl<P: Pixel> Work<'_, P> {
                 } else {
                     None
                 };
-                // Allt som filtret når: raden av par, och fyra prov ovanför den i
-                // vart fält om det finns en rad där.
+                // Everything the filter reaches: the row of pairs, and four samples above it in
+                // each field if there is a row there.
                 let up = usize::from(above > 0);
                 let start = 32 * py * stride - luma.start;
                 assert!(start >= up * 8 * stride && start + 32 * stride <= luma.data.len());
@@ -654,11 +654,11 @@ impl<P: Pixel> Work<'_, P> {
                 if colour {
                     assert!(cb.start == cr.start && cstart >= up * 4 * cstride && cstart + 16 * cstride <= cb.data.len().min(cr.data.len()));
                 }
-                // Som `place`, utan att räkna om det som är lika för hela raden.
+                // Like `place`, without recomputing what is the same for the whole row.
                 let step = 1 + usize::from(field);
                 let (down, cdown) = if !bottom { (0, 0) } else if field { (stride, cstride) } else { (16 * stride, 8 * cstride) };
-                // SAFETY: processorn är lovad av den som anropar, och gränserna är
-                // prövade ovan.
+                // SAFETY: the processor is promised by the caller, and the bounds are
+                // checked above.
                 unsafe {
                     let luma = luma.data.as_mut_ptr().add(start + down + 16 * x);
                     let at = if colour { cstart + cdown + 8 * x } else { 0 };
@@ -671,22 +671,22 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Alla kanter i ett makroblock vars grannar är av samma slag.
+    /// All edges in a macroblock whose neighbors are of the same kind.
     ///
     /// # Safety
-    /// Processorn ska klara `Y`, och makroblocket gå att läsa och skriva med
-    /// fyra prov åt de håll som har en granne.
+    /// The processor must support `Y`, and the macroblock be readable and writable with
+    /// four samples in the directions that have a neighbor.
     #[inline(always)]
     unsafe fn filter_one<Y: Way>(&self, one: One<P>) {
         let One { s, cur, left, top, limit, strong, luma, chroma, stride, cstride, colour, single, max } = one;
-        // Styrkorna för de fyra lodräta kanterna och de fyra vågräta, med
-        // en byte för varje block längs kanten.
+        // The strengths for the four vertical edges and the four horizontal ones, with
+        // one byte for each block along the edge.
         let mut upright = [0u32; 4];
         let mut level = [0u32; 4];
         const THREE: u32 = 0x0303_0303;
         if cur.flags & INTRA != 0 {
             upright = [if left.is_some() { HARD } else { 0 }, THREE, THREE, THREE];
-            // Bara helbilder filtrerar sin överkant med full styrka.
+            // Only frames filter their top edge with full strength.
             level = [if top.is_none() { 0 } else if strong { HARD } else { THREE }, THREE, THREE, THREE];
         } else {
             let intra = |n: Option<&MbInfo>| n.is_some_and(|n| n.flags & INTRA != 0);
@@ -704,13 +704,13 @@ impl<P: Pixel> Work<'_, P> {
                 whole &= p.flags & WHOLE != 0;
             }
             let mut moved = if whole {
-                // En enda rörelse i varje makroblock.
-                // SAFETY: lovat av den som anropar.
+                // A single motion in each macroblock.
+                // SAFETY: promised by the caller.
                 let differ = |p: Option<&MbInfo>| p.is_some_and(|p| unsafe { Y::go(DifferWhole { p, q: cur, limit }) });
                 (0x1111 * u32::from(differ(beside)), 15 * u32::from(differ(over)))
             } else {
                 let around = surroundings(cur, beside, over, single);
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: promised by the caller.
                 unsafe { Y::call(Compare { around: &around, limit, single }) }
             };
             if beside.is_none() {
@@ -720,7 +720,7 @@ impl<P: Pixel> Work<'_, P> {
                 (coded[1], moved.1) = (coded[1] & !15, moved.1 & !15);
             }
             if cur.flags & T8X8 != 0 {
-                // Bara kanterna runt block om 8x8.
+                // Only the edges around 8x8 blocks.
                 (coded, moved) = ([coded[0] & 0x5555, coded[1] & 0x0f0f], (moved.0 & 0x5555, moved.1 & 0x0f0f));
             }
             let any = [coded[0] | moved.0, coded[1] | moved.1];
@@ -763,8 +763,8 @@ impl<P: Pixel> Work<'_, P> {
                         if bs == 0 {
                             continue;
                         }
-                        // SAFETY: processorn är lovad av den som anropar.
-                        // En kant med grannen finns bara när grannen gör det.
+                        // SAFETY: the processor is promised by the caller.
+                        // An edge with the neighbor exists only when the neighbor does.
                         unsafe {
                             if !t[0].idle() {
                                 let at = luma.add(4 * e * $step);
@@ -784,7 +784,7 @@ impl<P: Pixel> Work<'_, P> {
     }
 
     /// # Safety
-    /// Processorn ska klara `Y`.
+    /// The processor must support `Y`.
     #[inline(always)]
     unsafe fn filter_as<Y: Way>(&self, canvas: &mut Canvas<P>, addr: usize) {
         let frame = self.frame;
@@ -817,27 +817,27 @@ impl<P: Pixel> Work<'_, P> {
         let usable = |n: &MbInfo| n.flags & CONCEALED == 0 && n.slice != 0 && (idc != 2 || n.slice == cur.slice);
         let pair = at.index - if at.bottom { mbw } else { 0 };
         let single = self.single;
-        // Ställen inne i makroblocket som inget kan göra med lämnas.
+        // Places inside the macroblock that nothing can do anything to are left.
         let quiet = inner.iter().all(|t| t.idle());
-        // SAFETY: lovat av den som anropar, här och för de andra styrkorna.
+        // SAFETY: promised by the caller, here and for the other strengths.
         let within = if intra || quiet { [(0, 0); 2] } else { unsafe { inner_strengths::<Y>(cur, limit, single) } };
         let inside = |way: usize, block: usize| (within[way].0 >> block & 1) as u8 + (within[way].1 >> block & 1) as u8;
-        // Kanten mot makroblocket eller paret till vänster.
+        // The edge against the macroblock or pair to the left.
         if at.x > 0 {
             let first = if frame.mbaff { pair - 1 } else { at.index - 1 };
             let left = mb(first);
             if !usable(left) {
-                // Inget att filtrera mot.
+                // Nothing to filter against.
             } else if frame.mbaff && (left.flags & FIELD != 0) != field {
-                // Paret är av annat slag: varje halva av kanten har sin
-                // egen granne (tabell 6-4).
+                // The pair is of another kind: each half of the edge has its
+                // own neighbor (table 6-4).
                 let other = mb(first + mbw);
                 for half in 0..2 {
                     let p = if half == 0 { left } else { other };
                     let mut bs = [0u8; 4];
                     for (group, out) in bs.iter_mut().enumerate() {
-                        // Fält mot helbilder: varje halva av fältet ligger
-                        // mot ett helt makroblock. Annars varannan rad.
+                        // Field against frames: each half of the field is
+                        // against a whole macroblock. Otherwise every other row.
                         let (pb, qb) = if field { (group, 2 * half + group / 2) } else { (group / 2 + 2 * usize::from(at.bottom), group) };
                         *out = if intra || p.flags & INTRA != 0 { 4 } else { mixed(p, pb * 4 + 3, cur, qb * 4) };
                     }
@@ -861,7 +861,7 @@ impl<P: Pixel> Work<'_, P> {
                 }
             }
         }
-        // Lodräta kanter inne i makroblocket.
+        // Vertical edges inside the macroblock.
         for e in 1..4 {
             if large && e % 2 == 1 {
                 continue;
@@ -871,15 +871,15 @@ impl<P: Pixel> Work<'_, P> {
                 plan.push(self.upright(&at, 4 * e, (0, 0), at.step, bs, 4, 0));
             }
         }
-        // Kanten uppåt. En helbild under ett par av fält filtreras en
-        // gång mot vart fält.
+        // The edge upward. A frame below a pair of fields is filtered
+        // once against each field.
         let above = |n: usize| Some(mb(n)).filter(|info| usable(info));
         let step = if frame.field.is_some() { 2 * mbw } else { mbw };
         if !frame.mbaff {
             if at.index >= step
                 && let Some(p) = above(at.index - step)
             {
-                // Bara helbilder filtrerar sin överkant med full styrka.
+                // Only frames filter their top edge with full strength.
                 let strong = if frame.field.is_some() { 3 } else { 4 };
                 let mut bs = [strong; 4];
                 if !intra && p.flags & INTRA == 0 {
@@ -891,7 +891,7 @@ impl<P: Pixel> Work<'_, P> {
                 }
             }
         } else if !field && at.bottom {
-            // Det övre i samma par.
+            // The upper one in the same pair.
             if let Some(p) = above(pair) {
                 let mut bs = [4u8; 4];
                 if !intra && p.flags & INTRA == 0 {
@@ -933,8 +933,8 @@ impl<P: Pixel> Work<'_, P> {
                 }
             }
         }
-        // Vågräta kanter inne i makroblocket. I 4:2:2 filtreras kromat
-        // också där luman har ett helt 8x8-block.
+        // Horizontal edges inside the macroblock. In 4:2:2 chroma is filtered
+        // also where luma has a whole 8x8 block.
         for e in 1..4 {
             let luma = !(large && e % 2 == 1);
             if !luma && frame.geometry.chroma != 2 {
@@ -945,7 +945,7 @@ impl<P: Pixel> Work<'_, P> {
                 plan.push(self.level(&at, 4 * e, at.step, 0, bs, 0, luma));
             }
         }
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { self.filter_all::<Y>(planes, &plan) }
     }
 }
@@ -982,7 +982,7 @@ mod tests {
                 }
             };
             let (mut cur, mut left, mut top) = (one(), one(), one());
-            // Grannen är ofta lik.
+            // The neighbor is often alike.
             if round % 3 == 0 {
                 (left, top) = (MbInfo { ..cur }, MbInfo { ..cur });
             }
@@ -994,7 +994,7 @@ mod tests {
                     }
                 }
                 let around = surroundings(&cur, Some(&left), Some(&top), single);
-                // Facit med de gamla utsnitten.
+                // The reference with the old selections.
                 let pair = |p: &MbInfo, pick_p: usize, q: usize| u32::from(Differ { p: &moves(p, &[pick_p; 4]), q: &moves(&cur, &[q; 4]), limit, single: false }.plain() != 0) << q;
                 let want = (0..16).fold((0, 0), |(a, b), q| {
                     let beside = if q % 4 == 0 { pair(&left, q + 3, q) } else { pair(&cur, q - 1, q) };
@@ -1027,7 +1027,7 @@ mod tests {
             for (limit, single) in [(4, false), (2, false), (4, true)] {
                 let mut both = [Moves { ..both[0] }, Moves { ..both[1] }];
                 if single {
-                    // Utan B-skivor är lista 1 alltid tom.
+                    // Without B slices list 1 is always empty.
                     for m in &mut both {
                         (m.mv[1], m.key[1]) = ([[0; 2]; 16], [super::super::surface::NO_REF; 16]);
                         m.key[0] = m.key[0].map(|key| key.min(0x1_0004));

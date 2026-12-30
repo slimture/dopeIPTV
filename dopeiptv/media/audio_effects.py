@@ -165,7 +165,7 @@ class AudioEffectsMixin:
             if m is None or not self.current_url:
                 return False
             said = str(m["dope-untouched"])
-            return said.startswith("skickar ") and not said.startswith("skickar inte ")
+            return said.startswith("sends ")
         except Exception:
             return False
 

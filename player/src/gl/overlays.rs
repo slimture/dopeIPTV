@@ -1,32 +1,32 @@
-//! Programmets egna bilder ovanpå videon: knappar, skyltar och tablåer.
+//! The program's own pictures on top of the video: buttons, signs and guides.
 use super::*;
 use std::collections::BTreeMap;
 
-/// Större än så är inget fönster.
+/// No window is larger than this.
 const MOST: i32 = 16384;
 
-/// Bilderna i ordning, den med lägst nummer underst.
+/// The pictures in order, the one with the lowest number at the bottom.
 pub type Overlays = BTreeMap<i32, Overlay>;
 
-/// En bild med blått, grönt, rött och täckning i var sin byte, där färgerna
-/// redan är multiplicerade med täckningen.
+/// A picture with blue, green, red and coverage in one byte each, where the colors
+/// are already multiplied by the coverage.
 #[derive(Debug, Clone)]
 pub struct Overlay {
-    /// Från ytans övre vänstra hörn, i skärmens punkter. Får ligga utanför.
+    /// From the top left corner of the surface, in screen pixels. May lie outside.
     pub at: [i32; 2],
     size: [i32; 2],
     pixels: Arc<[u8]>,
 }
 
 impl Overlay {
-    /// Så många bytes måste finnas, eller inget om måtten är orimliga.
+    /// This many bytes must exist, or nothing if the dimensions are unreasonable.
     pub fn bytes([width, height]: [i32; 2], stride: i32) -> Option<usize> {
         let fits = |n: i32| (1..=MOST).contains(&n);
         (fits(width) && fits(height) && stride >= width * 4)
             .then(|| (height as usize - 1) * stride as usize + width as usize * 4)
     }
 
-    /// Kopierar bilden. `stride` är hur många bytes det är mellan raderna.
+    /// Copies the picture. `stride` is the number of bytes between the rows.
     pub fn new(at: [i32; 2], size: [i32; 2], stride: i32, data: &[u8]) -> Option<Self> {
         let data = data.get(..Self::bytes(size, stride)?)?;
         let row = size[0] as usize * 4;
@@ -39,13 +39,13 @@ impl Overlay {
         self.size
     }
 
-    /// Raderna tätt efter varandra. Samma `Arc` är samma innehåll.
+    /// The rows tightly packed. The same `Arc` is the same contents.
     #[cfg(target_vendor = "apple")]
     pub(crate) fn pixels(&self) -> &Arc<[u8]> {
         &self.pixels
     }
 
-    /// Lägger in bilden. Är den som förut behöver den inte skickas till kortet igen.
+    /// Inserts the picture. If it is the same as before, it does not have to be sent to the GPU again.
     pub fn put(mut self, id: i32, all: &mut Overlays) {
         if let Some(old) = all.get(&id).filter(|old| old.size == self.size && old.pixels == self.pixels) {
             self.pixels = old.pixels.clone();
@@ -54,7 +54,7 @@ impl Overlay {
     }
 }
 
-/// En bild som ligger i en textur.
+/// A picture that is in a texture.
 pub(super) struct Loaded {
     pub(super) texture: u32,
     size: [i32; 2],
@@ -62,21 +62,21 @@ pub(super) struct Loaded {
 }
 
 impl Renderer {
-    /// Bilderna som läggs överst från nästa `draw`, i skärmens punkter. Bildens
-    /// färger, zoom och vridning rör dem inte.
+    /// The pictures laid on top from the next `draw`, in screen pixels. The video's
+    /// colors, zoom and rotation do not affect them.
     pub fn set_overlays(&mut self, overlays: Arc<Overlays>) {
         self.overlays = overlays;
     }
 
-    /// Så många gånger har en bild skickats till kortet. För den som mäter.
+    /// How many times a picture has been sent to the GPU. For those who measure.
     pub fn overlay_uploads(&self) -> usize {
         self.overlay_uploads
     }
 
-    /// Lägger bilderna överst på hela ytan.
+    /// Lays the pictures on top over the whole surface.
     pub(super) unsafe fn cover(&mut self, height: i32, turned: bool) {
         let all = self.overlays.clone();
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             let gl = &self.gl;
             self.on_card.retain(|id, old| {
@@ -109,7 +109,7 @@ impl Renderer {
         let mut texture = old.map_or(0, |old| old.texture);
         let same = old.is_some_and(|old| old.size == overlay.size);
         let gl = &self.gl;
-        // SAFETY: raderna ligger tätt, och `Overlay::new` har räknat dem.
+        // SAFETY: the rows are tightly packed, and `Overlay::new` has counted them.
         unsafe {
             (gl.bind_buffer)(UNPACK, 0);
             for (what, value) in [(0x0cf5, 4), (0x0cf2, 0), (0x0cf3, 0), (0x0cf4, 0)] {
@@ -119,7 +119,7 @@ impl Renderer {
                 (gl.gen_textures)(1, &mut texture);
             }
             (gl.bind_texture)(TEXTURE, texture);
-            // OpenGL ES tar inte emot blått först, så ritprogrammet byter plats på färgerna.
+            // OpenGL ES does not accept blue first, so the shader swaps the colors.
             if same {
                 (gl.tex_sub_image)(TEXTURE, 0, 0, 0, w, h, 0x1908, BYTE, data);
             } else {

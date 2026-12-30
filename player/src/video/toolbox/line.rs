@@ -1,21 +1,21 @@
-//! Kön av bilder som väntar på svar. Den ser till att svaren kommer i ordning,
-//! och avgör vad ett fel betyder.
+//! The queue of pictures waiting for an answer. It makes sure the answers come in order,
+//! and decides what an error means.
 use super::surface::Buffer;
 use super::{Answer, DROPPED, Fault, Shape, Surface, judge};
 use crate::video::{Pixels, Plane};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// Så många bilder i rad får bli fel innan programvaran får ta över.
+/// This many pictures in a row may fail before software takes over.
 const PATIENCE: u32 = 50;
-/// Så många startpunkter i rad.
+/// This many starting points in a row.
 const STARTS: u32 = 2;
 
 struct Waiting {
     number: usize,
     shape: Shape,
     start: bool,
-    /// Väntas bli fel, och ingen annan bild behöver den.
+    /// Expected to fail, and no other picture needs it.
     leading: bool,
     hidden: bool,
     direct: bool,
@@ -26,18 +26,18 @@ struct Waiting {
 #[derive(Default)]
 struct State {
     next: usize,
-    /// Gäller bilderna som ställs i kön från och med nu.
+    /// Applies to the pictures queued from now on.
     direct: bool,
     waiting: VecDeque<Waiting>,
-    /// Någon tråd lämnar ut svar just nu.
+    /// Some thread is handing out answers right now.
     busy: bool,
     fault: Option<Fault>,
-    /// Något gick fel sedan `take_hurt`.
+    /// Something went wrong since `take_hurt`.
     hurt: bool,
-    /// Fel sedan den senaste hela bilden, alla och på startpunkter.
+    /// Errors since the last whole picture, all of them and those at starting points.
     wrong: u32,
     starts: u32,
-    /// Lämnas i stället för en bild som inte gick att avkoda.
+    /// Handed out in place of a picture that could not be decoded.
     last: Option<(Shape, Pixels)>,
 }
 
@@ -53,7 +53,7 @@ impl Line {
         self.state().fault.clone()
     }
 
-    /// Bilderna från och med nu får ritas utan att gå genom datorns minne.
+    /// The pictures from now on may be drawn without passing through the computer's memory.
     pub fn set_direct(&self, on: bool) {
         self.state().direct = on;
     }
@@ -62,7 +62,7 @@ impl Line {
         std::mem::take(&mut self.state().hurt)
     }
 
-    /// Ställer bilden i kön och ger dess nummer.
+    /// Queues the picture and returns its number.
     pub fn push(&self, answer: Answer, shape: Shape, start: bool, leading: bool, hidden: bool) -> usize {
         let mut state = self.state();
         state.next += 1;
@@ -83,12 +83,12 @@ impl Line {
         state.waiting[at].result = match result {
             Ok(Some(surface)) => Some(Ok(Pixels::Card { owner: Arc::new(surface), at: (0, 0) })),
             Ok(None) => {
-                state.fault.get_or_insert(Fault::Never("VideoToolbox gav en bild i fel storlek".into()));
+                state.fault.get_or_insert(Fault::Never("VideoToolbox gave a picture of the wrong size".into()));
                 None
             }
-            // Strömmen kan be om den senare, och då måste den finnas.
+            // The stream can ask for it later, and then it must exist.
             Err(DROPPED) if state.waiting[at].hidden => {
-                state.fault.get_or_insert(Fault::Never("VideoToolbox lämnar inte ut dolda bilder".into()));
+                state.fault.get_or_insert(Fault::Never("VideoToolbox does not hand out hidden pictures".into()));
                 None
             }
             Err(code) => Some(Err(code)),
@@ -96,8 +96,8 @@ impl Line {
         self.settle(state);
     }
 
-    /// Lämnar ut det som är klart, utan låset: den som får svaret kan behöva
-    /// andra lås.
+    /// Hands out what is finished, without the lock: whoever gets the answer may need
+    /// other locks.
     fn settle<'a>(&'a self, mut state: MutexGuard<'a, State>) {
         if std::mem::replace(&mut state.busy, true) {
             return;
@@ -130,7 +130,7 @@ impl State {
         self.wrong += 1;
         self.starts += u32::from(start);
         let tired = self.wrong >= PATIENCE || self.starts >= STARTS;
-        if let Some(fault) = judge(code).or_else(|| tired.then(|| Fault::Gone(format!("VideoToolbox klarar inte bilderna ({code})")))) {
+        if let Some(fault) = judge(code).or_else(|| tired.then(|| Fault::Gone(format!("VideoToolbox can't handle the pictures ({code})")))) {
             self.fault = Some(fault.clone());
             return Err(fault);
         }
@@ -141,7 +141,7 @@ impl State {
     }
 }
 
-/// När det inte finns någon bild att lämna i stället.
+/// When there is no picture to hand out instead.
 fn grey(shape: Shape) -> Pixels {
     let (width, height) = shape.coded;
     let (sx, sy) = shape.sampling.shift();

@@ -1,28 +1,28 @@
-//! Från en ljudtakt till en annan, med ett filter som bara släpper igenom det som
-//! båda takterna kan bära. Ljudet kommer varken tidigare eller senare än förut.
+//! From one sample rate to another, with a filter that only lets through what both rates can carry.
+//! The audio comes neither earlier nor later than before.
 use std::f64::consts::PI;
 
-/// Så många nollor har filtret på var sida, räknat i den lägre takten.
+/// The filter has this many zeros on each side, counted at the lower rate.
 const REACH: f64 = 48.0;
-/// Var filtret börjar släcka, som del av det högsta den lägre takten kan bära, och
-/// hur brant (Kaiser). Allt över gränsen blir minst 90 dB svagare.
+/// Where the filter starts to cut, as a fraction of the highest the lower rate can carry, and how
+/// steeply (Kaiser). Everything above the limit gets at least 90 dB weaker.
 const EDGE: f64 = 0.94;
 const STEEP: f64 = 9.0;
 
 pub struct Resampler {
     channels: usize,
-    /// Varje prov ut ligger `step` delar efter det förra, där ett prov in är `parts`.
+    /// Each output sample is `step` parts after the previous one, where one input sample is `parts`.
     parts: usize,
     step: usize,
-    /// Så många prov in räknas ihop till ett ut, och vikterna för varje läge.
+    /// This many input samples are combined into one output sample, and the weights for each position.
     width: usize,
     weights: Vec<f32>,
-    /// Det som inte är använt klart, och var nästa prov ut ligger i det.
+    /// What is not used up yet, and where in it the next output sample is.
     held: Vec<f32>,
     at: usize,
 }
 
-/// Kaisers fönster: 1 i mitten och nästan 0 i kanten.
+/// The Kaiser window: 1 in the middle and almost 0 at the edge.
 fn kaiser(x: f64) -> f64 {
     let bessel = |x: f64| {
         let (mut sum, mut term) = (1.0, 1.0);
@@ -36,17 +36,16 @@ fn kaiser(x: f64) -> f64 {
 }
 
 impl Resampler {
-    /// Takterna får inte vara noll.
+    /// The rates must not be zero.
     pub fn new(channels: usize, from: u32, to: u32) -> Self {
-        // Höga takter är jämna hundratal. En som inte är det skulle kräva en tabell på
-        // hundratals MB.
+        // High rates are even hundreds. One that is not would need a table of hundreds of MB.
         let from = if from > 96_000 { (from + 50) / 100 * 100 } else { from };
         let (mut a, mut b) = (from, to);
         while b > 0 {
             (a, b) = (b, a % b);
         }
         let (parts, step) = ((to / a) as usize, (from / a) as usize);
-        // Det högsta som får vara kvar, där 1 är det högsta i takten in.
+        // The highest that may remain, where 1 is the highest at the input rate.
         let top = (f64::from(to) / f64::from(from)).min(1.0);
         let half = (REACH / top).ceil() as usize;
         let mut weights = Vec::new();
@@ -63,11 +62,11 @@ impl Resampler {
                 weights.extend(row.iter().map(|w| (w / sum) as f32));
             }
         }
-        // Före det första är det tyst, så att det hamnar mitt i filtret.
+        // Before the first sample there is silence, so that it lands in the middle of the filter.
         Self { channels, parts, step, width: 2 * half, weights, held: vec![0.0; (half - 1) * channels], at: 0 }
     }
 
-    /// Kanalerna ligger varvade, in och ut.
+    /// The channels are interleaved, in and out.
     pub fn push(&mut self, pcm: &[f32]) -> Vec<f32> {
         if self.parts == self.step {
             return pcm.to_vec();
@@ -89,7 +88,7 @@ impl Resampler {
         out
     }
 
-    /// Det sista, när inget mer kommer.
+    /// The last part, when nothing more is coming.
     pub fn finish(&mut self) -> Vec<f32> {
         if self.parts == self.step { Vec::new() } else { self.push(&vec![0.0; self.width / 2 * self.channels]) }
     }

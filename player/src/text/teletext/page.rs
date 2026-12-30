@@ -1,4 +1,4 @@
-//! Från en sänd sida till rader med stil (EN 300 706, kapitel 12).
+//! From a transmitted page to styled lines (EN 300 706, chapter 12).
 use super::charset::{Charset, compose, mosaic};
 use super::{BAD, Stored};
 use crate::text::{Align, Content, Line, Place, Rgba, Span, Style, Text};
@@ -21,7 +21,7 @@ struct Cell {
     look: Look,
     boxed: bool,
     concealed: bool,
-    /// Täcks av ett brett tecken till vänster.
+    /// Covered by a wide character to the left.
     covered: bool,
 }
 
@@ -60,7 +60,7 @@ pub(super) fn render(page: &Stored, designated: Option<(u8, u8)>, group: u8) -> 
     let mut rows: Vec<Option<Row>> = Vec::new();
     let mut under_tall = false;
     for row in &page.rows {
-        // Raden under en med höga tecken ritas inte för sig.
+        // The row below one with tall characters is not drawn separately.
         let row = row.filter(|_| !under_tall);
         under_tall = row.is_some_and(|r| r.iter().any(|c| matches!(c, 0x0d | 0x0f)));
         rows.push(row.map(|r| level_one(&r, first, second)));
@@ -85,7 +85,7 @@ fn level_one(row: &[u8; 40], first: Charset, second: Option<Charset>) -> Row {
     let mut covered = false;
     std::array::from_fn(|n| {
         let code = row[n];
-        // Det här gäller redan i den egna rutan.
+        // This applies already in its own cell.
         match code {
             0x09 => look.flash = false,
             0x0c => {
@@ -110,11 +110,11 @@ fn level_one(row: &[u8; 40], first: Charset, second: Option<Charset>) -> Row {
             }
             _ => set.g0(code, true),
         };
-        // Även mellanrummet där en styrkod står blir brett.
+        // The space where a control code is also becomes wide.
         let wide = look.wide && !covered;
         let cell = Cell { c, mark: None, look: Look { wide, ..look }, boxed, concealed, covered };
         covered = wide;
-        // Och det här från nästa ruta.
+        // And this from the next cell.
         match code {
             0x00..=0x07 | 0x10..=0x17 => {
                 look.color = code & 7;
@@ -126,7 +126,7 @@ fn level_one(row: &[u8; 40], first: Charset, second: Option<Charset>) -> Row {
             }
             0x08 => look.flash = true,
             0x0a => boxed = false,
-            // Två i rad behövs, så att ett sändfel inte öppnar en ruta.
+            // Two in a row are needed, so that a transmission error does not open a box.
             0x0b => boxed |= matches!(row.get(n + 1), Some(&(0x0b | BAD))) || n > 0 && row[n - 1] == BAD,
             0x0d..=0x0f => {
                 let size = (code != 0x0e, code != 0x0d);
@@ -147,9 +147,9 @@ fn level_one(row: &[u8; 40], first: Charset, second: Option<Charset>) -> Row {
     })
 }
 
-/// Paket 26: tecken som ersätter dem på sidan (12.3).
+/// Packet 26: characters that replace those on the page (12.3).
 fn enhance(extra: &[Option<[Option<u32>; 13]>], first: Charset, rows: &mut [Option<Row>]) {
-    // Saknas en adress vet vi inte vilken rad det gäller, förrän nästa kommer.
+    // If an address is missing we do not know which row it is about, until the next one comes.
     let mut row = None;
     let mut set = first;
     for packet in extra {
@@ -193,7 +193,7 @@ fn enhance(extra: &[Option<[Option<u32>; 13]>], first: Charset, rows: &mut [Opti
     }
 }
 
-/// En rad blir en eller flera bitar: varje ruta för sig, utan luft i kanterna.
+/// A row becomes one or more pieces: each box by itself, without space at the edges.
 fn split(row: &Row, number: u8, only_boxed: bool, lines: &mut Vec<Line>) {
     let hidden = |c: &Cell| only_boxed && !c.boxed;
     let blank = |c: &Cell| c.concealed || c.covered || c.c == ' ' && c.mark.is_none();

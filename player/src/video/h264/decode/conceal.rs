@@ -1,5 +1,5 @@
-//! Makroblock som inte gick att avkoda: de hämtas ur en annan bild, dit
-//! rörelsen runt omkring pekar.
+//! Macroblocks that could not be decoded: they are fetched from another picture, where
+//! the surrounding motion points.
 use super::inter::{self, PATCH, Source};
 use super::job::MARGIN;
 use super::mb::{Canvas, MbCtx, Place, Work, seen};
@@ -7,11 +7,11 @@ use super::picture::Reference;
 use super::pixel::Pixel;
 use super::surface::{self, Layout, MbInfo, NO_REF, Surface, ref_key};
 
-/// Så mycket bättre ska en rörelse stämma än ingen alls, summerat över de
-/// 64 proven ovanför.
+/// How much better a motion must match than none at all, summed over the
+/// 64 samples above.
 const SURE: u32 = 48;
 
-/// Var i tiden en rörelse börjar, och om dess höjd räknas i ett fälts rader.
+/// Where in time a motion starts, and whether its height is counted in the rows of a field.
 #[derive(Clone, Copy)]
 struct From {
     poc: i32,
@@ -19,8 +19,8 @@ struct From {
 }
 
 impl<P: Pixel> Work<'_, P> {
-    /// Fyller makroblock som inte gick att avkoda ur en annan bild, eller
-    /// med grått om ingen finns.
+    /// Fills macroblocks that could not be decoded from another picture, or
+    /// with gray if there is none.
     pub fn conceal(&mut self, canvas: &mut Canvas<P>, from: usize, to: usize) {
         let frame = self.frame;
         let g = frame.geometry;
@@ -34,7 +34,7 @@ impl<P: Pixel> Work<'_, P> {
             if let Some((reference, other)) = reference.and_then(|r| Some((r, r.surface.as_deref()?))) {
                 let mv = self.guess(canvas, &at, reference, other);
                 self.lend(canvas, &at, reference, other, mv);
-                // Nästa som saknas kan ha samma rörelse.
+                // The next missing one may have the same motion.
                 info.mv[0] = [mv.map(|v| v as i16); 16];
                 info.ref_key[0] = [ref_key(reference.id, if !at.interlaced { 0 } else { 1 + u8::from(at.parity) }); 4];
             } else {
@@ -50,7 +50,7 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Rörelsen i ett makroblock, omräknad till den bild vi lånar ur.
+    /// The motion in a macroblock, converted to the picture we borrow from.
     fn toward(&self, info: &MbInfo, block: usize, from: From, to: From) -> Option<[i32; 2]> {
         if info.flags & surface::INTRA != 0 && info.flags & surface::CONCEALED == 0 {
             return None;
@@ -78,8 +78,8 @@ impl<P: Pixel> Work<'_, P> {
         Some([x, y].map(|v| ((v as f64 / length as f64).round() as i32).clamp(-2048, 2047)))
     }
 
-    /// Den rörelse som bäst passar ihop med raderna ovanför. Saknas även
-    /// de gäller rörelsen på samma plats i bilden vi lånar ur.
+    /// The motion that best fits the rows above. If those are missing too,
+    /// the motion at the same place in the picture we borrow from applies.
     fn guess(&mut self, canvas: &Canvas<P>, at: &Place, reference: &Reference<P>, other: &Surface<P>) -> [i32; 2] {
         let frame = self.frame;
         let mbw = frame.mbw;
@@ -104,7 +104,7 @@ impl<P: Pixel> Work<'_, P> {
         let same = same();
         let Some(over) = live(above) else { return same.or(left).unwrap_or_default() };
         if over.flags & surface::CONCEALED != 0 {
-            // Darr på en kvarts bildpunkt är brus, och skulle bara sudda.
+            // Jitter of a quarter pixel is noise, and would only blur.
             let mv = same.filter(|_| self.fit[1] <= self.fit[0]).or(left).or_else(|| own(over, 13)).unwrap_or_default();
             return if mv.iter().all(|v| v.abs() <= 1) { [0; 2] } else { mv };
         }
@@ -112,7 +112,7 @@ impl<P: Pixel> Work<'_, P> {
         let tried = [Some([0; 2]), own(over, 13), own(over, 14), left, same, beside(1).and_then(|info| own(info, 12))];
         let mut best = ([0; 2], u32::MAX);
         for mv in tried.into_iter().flatten() {
-            // En rörelse ska märkas för att gå före att stå still.
+            // A motion must make a noticeable difference to win over standing still.
             let cost = self.seam(canvas, at, reference, other, mv) + if mv == [0; 2] { 0 } else { SURE << (frame.depth - 8) };
             if cost < best.1 {
                 best = (mv, cost);
@@ -125,7 +125,7 @@ impl<P: Pixel> Work<'_, P> {
         best.0
     }
 
-    /// Hur illa raderna ovanför stämmer med dem i den andra bilden.
+    /// How badly the rows above match those in the other picture.
     fn seam(&self, canvas: &Canvas<P>, at: &Place, reference: &Reference<P>, other: &Surface<P>, mv: [i32; 2]) -> u32 {
         let stride = self.frame.geometry.stride(0);
         let (x, y) = (at.x as i32 * 16 + ((mv[0] + 2) >> 2), at.y + ((mv[1] + 2) >> 2) - MARGIN as i32);
@@ -141,7 +141,7 @@ impl<P: Pixel> Work<'_, P> {
         sum
     }
 
-    /// Hämtar makroblocket ur den andra bilden.
+    /// Fetches the macroblock from the other picture.
     fn lend(&self, canvas: &mut Canvas<P>, at: &Place, reference: &Reference<P>, other: &Surface<P>, mv: [i32; 2]) {
         let g = &self.frame.geometry;
         let mut patch = [P::default(); PATCH];
@@ -150,7 +150,7 @@ impl<P: Pixel> Work<'_, P> {
             let out = &mut canvas.planes[index];
             let out = &mut out.data[first - out.start..];
             let (tall, wide) = (h as i32 / 8, w as i32 / 8);
-            // Var blocket börjar, i detta plans prov.
+            // Where the block starts, in the samples of this plane.
             let (x, y) = (at.x as i32 * w as i32, at.y / 16 * h as i32);
             if index == 0 || g.chroma == 3 {
                 let (x, y) = (x + (mv[0] >> 2) - 2, y + (mv[1] >> 2) - 2);
@@ -166,14 +166,14 @@ impl<P: Pixel> Work<'_, P> {
     }
 }
 
-/// Ett makroblocks bredd och höjd i ett plan, var det börjar och hur långt
-/// det är mellan planets rader.
+/// The width and height of a macroblock in a plane, where it starts and how far
+/// apart the rows of the plane are.
 fn extent(g: &surface::Geometry, at: &Place, plane: usize) -> (usize, usize, usize, usize) {
     if plane == 0 { (16, 16, at.luma, g.stride(0)) } else { (g.chroma_width(), g.chroma_height(), at.chroma, g.stride(1)) }
 }
 
-/// Planet i den andra bilden, eller samma fält ur det, när lumaraderna
-/// före `end` är färdiga.
+/// The plane in the other picture, or the same field of it, when the luma rows
+/// before `end` are done.
 fn plane<'a, P: Pixel>(other: &'a Surface<P>, reference: &Reference<P>, at: &Place, index: usize, end: i32) -> Source<'a, P> {
     let g = other.geometry;
     let (stride, rows) = (g.stride(index), g.rows(index));

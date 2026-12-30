@@ -1,5 +1,5 @@
-//! Skriver H.264 bit för bit efter standardens syntaxtabeller (7.3), så
-//! att testerna kan göra strömmar som ingen kodare gör.
+//! Writes H.264 bit by bit from the syntax tables of the standard (7.3), so
+//! that the tests can make streams that no encoder makes.
 use dopeplayer::video::h264::sei::{ClockTimestamp, PicTiming, RecoveryPoint};
 use dopeplayer::video::h264::slice::{Marking, Mmco, Modification, SliceHeader, SliceType, Weight};
 use dopeplayer::video::h264::sps::{Hrd, Sps, Vui};
@@ -8,7 +8,7 @@ use dopeplayer::video::h264::Pps;
 #[derive(Default)]
 pub struct Writer {
     bytes: Vec<u8>,
-    /// Lediga bitar i sista byten.
+    /// Free bits in the last byte.
     free: u32,
 }
 
@@ -22,7 +22,7 @@ impl Writer {
         *self.bytes.last_mut().unwrap() |= u8::from(bit) << self.free;
     }
 
-    /// u(n): `count` bitar, den mest värda först.
+    /// u(n): `count` bits, the most significant first.
     pub fn bits(&mut self, value: u64, count: u32) {
         assert!(count == 64 || value >> count == 0, "{value} ryms inte i {count} bitar");
         for bit in (0..count).rev() {
@@ -44,7 +44,7 @@ impl Writer {
         self.ue(if value > 0 { 2 * value - 1 } else { -2 * value } as u32);
     }
 
-    /// te(v) (9.1): en omvänd bit när bara 0 och 1 finns, annars ue(v).
+    /// te(v) (9.1): one inverted bit when only 0 and 1 exist, otherwise ue(v).
     pub fn te(&mut self, value: u32, max: u32) {
         assert!(value <= max && max > 0);
         if max == 1 { self.flag(value == 0) } else { self.ue(value) }
@@ -63,12 +63,12 @@ impl Writer {
         self.bytes.extend(data);
     }
 
-    /// i(n): tvåkomplement.
+    /// i(n): two's complement.
     pub fn signed(&mut self, value: i32, count: u32) {
         self.bits((value as u32 as u64) & ((1 << count) - 1), count);
     }
 
-    /// rbsp_trailing_bits och sedan en färdig NAL-enhet med skyddsbyte
+    /// rbsp_trailing_bits and then a finished NAL unit with emulation prevention bytes
     /// (7.3.1, 7.4.1).
     pub fn nal(mut self, ref_idc: u8, kind: u8) -> Vec<u8> {
         self.flag(true);
@@ -77,7 +77,7 @@ impl Writer {
     }
 }
 
-/// En NAL-enhet runt ett färdigt innehåll.
+/// A NAL unit around finished content.
 pub fn raw_nal(ref_idc: u8, kind: u8, rbsp: &[u8]) -> Vec<u8> {
     let mut nal = vec![ref_idc << 5 | kind];
     let mut zeros = 0;
@@ -89,14 +89,14 @@ pub fn raw_nal(ref_idc: u8, kind: u8, rbsp: &[u8]) -> Vec<u8> {
         zeros = if byte == 0 { zeros + 1 } else { 0 };
         nal.push(byte);
     }
-    // Slutar innehållet på noll (cabac_zero_words) ska en trea sist.
+    // If the content ends with zero (cabac_zero_words) there must be a three last.
     if rbsp.last() == Some(&0) {
         nal.push(3);
     }
     nal
 }
 
-/// NAL-enheter i följd som byteström (bilaga B).
+/// NAL units in a row as a byte stream (Annex B).
 pub fn stream<'a>(nals: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::new();
     for nal in nals {
@@ -106,14 +106,14 @@ pub fn stream<'a>(nals: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<u8> {
     out
 }
 
-/// En skalningslista så som den står i strömmen.
+/// A scaling list as it is in the stream.
 #[derive(Debug, Clone, PartialEq)]
 pub enum List {
-    /// Flaggan är noll: listan ärvs enligt tabell 7-2.
+    /// The flag is zero: the list is inherited according to table 7-2.
     Absent,
-    /// Första delta_scale ger noll: standardlistan.
+    /// The first delta_scale gives zero: the default list.
     Default,
-    /// Värden i zigzag. Är de färre än listan upprepas det sista.
+    /// Values in zigzag. If they are fewer than the list the last one is repeated.
     Values(Vec<u8>),
 }
 
@@ -147,8 +147,8 @@ fn high(profile_idc: u8) -> bool {
     matches!(profile_idc, 100 | 110 | 122 | 244 | 44 | 83 | 86 | 118 | 128 | 138 | 139 | 134 | 135)
 }
 
-/// seq_parameter_set_rbsp (7.3.2.1). `lists` är skalningslistorna så
-/// som de ska stå, när `scaling_matrix_present` är satt.
+/// seq_parameter_set_rbsp (7.3.2.1). `lists` is the scaling lists as
+/// they are to be written, when `scaling_matrix_present` is set.
 pub fn sps(s: &Sps, lists: &[List]) -> Vec<u8> {
     let mut w = Writer::default();
     w.bits(u64::from(s.profile_idc), 8);
@@ -277,8 +277,8 @@ fn hrd_parameters(w: &mut Writer, hrd: &Hrd) {
     w.bits(u64::from(hrd.time_offset_length), 5);
 }
 
-/// pic_parameter_set_rbsp (7.3.2.2). Med `extension` skrivs också
-/// delen som kom med High-profilerna.
+/// pic_parameter_set_rbsp (7.3.2.2). With `extension` the part that came
+/// with the High profiles is written too.
 pub fn pps(p: &Pps, s: &Sps, lists: &[List], extension: bool) -> Vec<u8> {
     let mut w = Writer::default();
     w.ue(u32::from(p.id));
@@ -303,7 +303,7 @@ pub fn pps(p: &Pps, s: &Sps, lists: &[List], extension: bool) -> Vec<u8> {
             }
             6 => {
                 w.ue(g.slice_group_id.len() as u32 - 1);
-                // Ceil( Log2( num_slice_groups_minus1 + 1 ) ) bitar.
+                // Ceil( Log2( num_slice_groups_minus1 + 1 ) ) bits.
                 let width = (0..4).find(|&n| 1 << n >= groups).unwrap();
                 g.slice_group_id.iter().for_each(|&id| w.bits(u64::from(id), width));
             }
@@ -472,7 +472,7 @@ pub fn slice_header(w: &mut Writer, h: &SliceHeader, s: &Sps, p: &Pps) {
         }
     }
     if let Some(g) = p.slice_groups.as_ref().filter(|g| (3..=5).contains(&g.map_type)) {
-        // Ceil( Log2( PicSizeInMapUnits ÷ SliceGroupChangeRate + 1 ) ) bitar (7-35).
+        // Ceil( Log2( PicSizeInMapUnits ÷ SliceGroupChangeRate + 1 ) ) bits (7-35).
         let units = u64::from(s.pic_width_in_mbs * s.pic_height_in_map_units);
         let steps = units.div_ceil(u64::from(g.change_rate_minus1) + 1) + 1;
         let width = (0..40).find(|&n| 1u64 << n >= steps).unwrap();
@@ -480,18 +480,18 @@ pub fn slice_header(w: &mut Writer, h: &SliceHeader, s: &Sps, p: &Pps) {
     }
 }
 
-/// Ett makroblock i ett prov, kodat med CAVLC (7.3.5).
+/// A macroblock in a test, coded with CAVLC (7.3.5).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mb {
-    /// I_PCM med samma värde i alla ljushetsprov och grått i färgen.
+    /// I_PCM with the same value in all luma samples and gray in the chroma.
     Pcm(u8),
-    /// Ett 16x16-block hämtat ur lista 0 eller 1, utan rest: plats i
-    /// listan och rörelse i hela bildpunkter.
+    /// A 16x16 block fetched from list 0 or 1, without residual: place in
+    /// the list and motion in whole pixels.
     Copy { list: usize, ref_idx: u32, x: i32, y: i32 },
 }
 
-/// En skiva med ett enda makroblock. Rörelsen står som den är, eftersom
-/// blocket inte har några grannar i sin skiva att förutsäga från.
+/// A slice with a single macroblock. The motion is written as it is, since
+/// the block has no neighbors in its slice to predict from.
 pub fn slice(h: &SliceHeader, s: &Sps, p: &Pps, mb: Mb) -> Vec<u8> {
     assert!(!p.entropy_coding_mode && (s.chroma_format_idc == 1 || s.separate_colour_plane) && s.bit_depth_luma == 8);
     let mut w = Writer::default();
@@ -501,8 +501,8 @@ pub fn slice(h: &SliceHeader, s: &Sps, p: &Pps, mb: Mb) -> Vec<u8> {
     }
     match mb {
         Mb::Pcm(value) => {
-            // mb_type I_PCM är 25 bland I-typerna, som i P-skivor
-            // kommer efter 5 andra och i B-skivor efter 23 (7.4.5).
+            // mb_type I_PCM is 25 among the I types, which in P slices
+            // come after 5 others and in B slices after 23 (7.4.5).
             w.ue(match h.slice_type {
                 SliceType::I => 25,
                 SliceType::P => 30,
@@ -514,8 +514,8 @@ pub fn slice(h: &SliceHeader, s: &Sps, p: &Pps, mb: Mb) -> Vec<u8> {
             w.bytes(&[128; 128]);
         }
         Mb::Copy { list, ref_idx, x, y } => {
-            // P_L0_16x16 är 0 i P-skivor; B_L0_16x16 och B_L1_16x16 är
-            // 1 och 2 i B-skivor (tabell 7-13 och 7-14).
+            // P_L0_16x16 is 0 in P slices; B_L0_16x16 and B_L1_16x16 are
+            // 1 and 2 in B slices (tables 7-13 and 7-14).
             w.ue(match (h.slice_type, list) {
                 (SliceType::P, 0) => 0,
                 (SliceType::B, 0) => 1,
@@ -526,16 +526,16 @@ pub fn slice(h: &SliceHeader, s: &Sps, p: &Pps, mb: Mb) -> Vec<u8> {
             if most > 0 {
                 w.te(ref_idx, most);
             }
-            // mvd i kvarts bildpunkter.
+            // mvd in quarter pixels.
             w.se(4 * x);
             w.se(4 * y);
-            w.ue(0); // coded_block_pattern 0 för inter (tabell 9-4)
+            w.ue(0); // coded_block_pattern 0 for inter (table 9-4)
         }
     }
     w.nal(h.nal_ref_idc, if h.idr { 5 } else { 1 })
 }
 
-/// En SEI-enhet med de här meddelandena: typ och innehåll (7.3.2.3).
+/// An SEI unit with these messages: type and content (7.3.2.3).
 pub fn sei(messages: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut w = Writer::default();
     for (kind, payload) in messages {
@@ -551,7 +551,7 @@ pub fn sei(messages: &[(u32, Vec<u8>)]) -> Vec<u8> {
     w.nal(0, 6)
 }
 
-/// Fyller ut ett SEI-meddelande till hela byte (7.3.2.3.1).
+/// Pads an SEI message to whole bytes (7.3.2.3.1).
 fn payload(mut w: Writer) -> Vec<u8> {
     if !w.aligned() {
         w.flag(true);
@@ -560,7 +560,7 @@ fn payload(mut w: Writer) -> Vec<u8> {
     w.bytes
 }
 
-/// recovery_point (D.1.8), meddelande 6.
+/// recovery_point (D.1.8), message 6.
 pub fn recovery_point(point: &RecoveryPoint) -> (u32, Vec<u8>) {
     let mut w = Writer::default();
     w.ue(point.recovery_frame_cnt);
@@ -570,7 +570,7 @@ pub fn recovery_point(point: &RecoveryPoint) -> (u32, Vec<u8>) {
     (6, payload(w))
 }
 
-/// pic_timing (D.1.3), meddelande 1.
+/// pic_timing (D.1.3), message 1.
 pub fn pic_timing(timing: &PicTiming, s: &Sps) -> (u32, Vec<u8>) {
     let mut w = Writer::default();
     let vui = s.vui.as_ref().expect("pic_timing behöver VUI");
@@ -583,7 +583,7 @@ pub fn pic_timing(timing: &PicTiming, s: &Sps) -> (u32, Vec<u8>) {
     if vui.pic_struct_present {
         let pic_struct = timing.pic_struct.unwrap();
         w.bits(u64::from(pic_struct), 4);
-        // NumClockTS (tabell D-1).
+        // NumClockTS (table D-1).
         let count = [1, 1, 1, 2, 2, 3, 3, 2, 3][usize::from(pic_struct)];
         for clock in &timing.clock[..count] {
             w.flag(clock.is_some());
@@ -626,12 +626,12 @@ fn clock_timestamp(w: &mut Writer, c: &ClockTimestamp, offset_length: u32) {
     }
 }
 
-/// Avgränsare mellan åtkomstenheter (7.3.2.4), med primary_pic_type 7.
+/// Delimiter between access units (7.3.2.4), with primary_pic_type 7.
 pub fn delimiter() -> Vec<u8> {
     vec![9, 0xf0]
 }
 
-/// Slut på sekvensen (7.3.2.5).
+/// End of the sequence (7.3.2.5).
 pub fn end_of_sequence() -> Vec<u8> {
     vec![10]
 }

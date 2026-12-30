@@ -1,4 +1,4 @@
-//! Hittar ramarna i en ström med DTS, i de fyra sätt som kärnan kan ligga på.
+//! Finds the frames in a stream with DTS, in the four ways the core can be laid out.
 use super::super::bits::Bits;
 use super::core::Header;
 use super::substream;
@@ -7,7 +7,7 @@ use super::substream;
 enum Order {
     Big,
     Little,
-    /// 14 bitar i varje 16, som på DTS-CD.
+    /// 14 bits in every 16, as on DTS CDs.
     Big14,
     Little14,
 }
@@ -23,7 +23,7 @@ impl Order {
         }
     }
 
-    /// Så många byte i strömmen blir `size` byte i ramen.
+    /// This many bytes in the stream become `size` bytes in the frame.
     fn raw(self, size: usize) -> usize {
         match self {
             Self::Big | Self::Little => size,
@@ -31,7 +31,7 @@ impl Order {
         }
     }
 
-    /// Alltid med den viktigaste biten först, och 16 bitar i varje 16.
+    /// Always with the most significant bit first, and 16 bits in every 16.
     fn plain(self, data: &[u8]) -> Vec<u8> {
         let words = data.chunks(2).map(|w| {
             let (a, b) = (w[0], w.get(1).copied().unwrap_or(0));
@@ -57,28 +57,28 @@ fn word(data: &[u8], at: usize) -> Option<u32> {
     data.get(at..).and_then(|d| d.first_chunk::<4>()).map(|b| u32::from_be_bytes(*b))
 }
 
-/// Vad som börjar här.
+/// What starts here.
 enum Start {
     Core(Order, Header),
     Substream(usize),
 }
 
-/// En ram så som den ligger i strömmen: kärnan, i vanlig ordning, och tilläggsströmmen.
+/// A frame the way it is in the stream: the core, in ordinary order, and the extension stream.
 pub(crate) struct Unit {
     pub core: Option<(Header, Vec<u8>)>,
     pub more: Vec<u8>,
     pub position: u64,
 }
 
-/// Hittar ramarna i det som matas in.
+/// Finds the frames in what is fed in.
 #[derive(Default)]
 pub(crate) struct Splitter {
     data: Vec<u8>,
-    /// Var i allt som matats in `data` börjar.
+    /// Where in everything fed in `data` starts.
     start: u64,
-    /// Den förra ramen slutade där nästa ska börja.
+    /// The previous frame ended where the next one should start.
     locked: bool,
-    /// Den förra ramen hade en tilläggsström.
+    /// The previous frame had an extension stream.
     extended: bool,
 }
 
@@ -93,7 +93,7 @@ impl Splitter {
         self.locked = false;
     }
 
-    /// Det som är inmatat men inte hör till någon ram än.
+    /// What is fed in but does not belong to any frame yet.
     pub fn rest(&self) -> &[u8] {
         &self.data
     }
@@ -107,13 +107,13 @@ impl Splitter {
         loop {
             let marked = |data: &[u8]| Order::find(data).is_some() || word(data, 0) == Some(substream::SYNC);
             let Some(at) = (0..self.data.len()).find(|&i| marked(&self.data[i..])) else {
-                // Slutet kan vara början på ett märke.
+                // The end can be the start of a mark.
                 let keep = if end { 0 } else { self.data.len().min(5) };
                 self.drop(self.data.len() - keep);
                 return None;
             };
             if at > 0 {
-                // Nollor fyller ut mellan ramar.
+                // Zeros fill the space between frames.
                 self.locked &= at < 4 && self.data[..at].iter().all(|b| *b == 0);
                 self.drop(at);
             }
@@ -144,7 +144,7 @@ impl Splitter {
                 }
                 return None;
             }
-            // Vad som följer visar om märket var äkta, och om det finns tillägg till ramen.
+            // What follows shows whether the mark was real, and whether there are extensions to the frame.
             let rest = &self.data[size..];
             let zeros = rest.iter().take(3).take_while(|b| **b == 0).count();
             if !end && rest.len() < zeros + 6 && (!self.locked || self.extended) {
@@ -152,11 +152,11 @@ impl Splitter {
             }
             let follows = (0..=zeros).any(|at| marked(&rest[at.min(rest.len())..]));
             if !self.locked && rest.len() >= zeros + 6 && !follows {
-                // Märket kan finnas mitt i ljudet också.
+                // The mark can occur in the middle of the audio too.
                 self.drop(2);
                 continue;
             }
-            // Tilläggsströmmen ligger på jämna fyra byte.
+            // The extension stream is aligned to four bytes.
             let gap = (0..=zeros).find(|&at| word(rest, at) == Some(substream::SYNC));
             let mut more = Vec::new();
             let mut total = size;

@@ -1,15 +1,15 @@
-//! Tabellerna i WMA Pro. De är inte avskrivna ur någon kod: de är uppmätta med
-//! egna strömmar genom FFmpeg som program. Hur det gick till står i `docs/ide.md`.
+//! The tables in WMA Pro. They are not copied from any code: they are measured with our own streams
+//! through FFmpeg as a program. `docs/ide.md` describes how it was done.
 //!
-//! Kodorden i en tabell fyller hela trädet, så när de står i ordning räcker
-//! längden för att veta dem.
+//! The codewords in a table fill the whole tree, so when they are in order the length is enough to
+//! know them.
 
-/// Talet står för sig efteråt, eller i nästa tabell.
+/// The value follows separately, or in the next table.
 pub const ESCAPE: u16 = u16::MAX;
-/// Inget mer kommer.
+/// Nothing more is coming.
 pub const END: u16 = u16::MAX - 1;
 
-/// Fyra tal i taget, en hexadecimal siffra för varje. Summan är högst fem.
+/// Four values at a time, one hexadecimal digit for each. The sum is at most five.
 #[rustfmt::skip]
 pub static FOUR: &[(u8, u16)] = &[
     (1, ESCAPE), (6, 0x1111), (8, 0x0112), (10, 0x2002), (10, 0x1031), (10, 0x3100), (10, 0x2020), (8, 0x0121), (8, 0x1210), (10, 0x0202),
@@ -27,7 +27,7 @@ pub static FOUR: &[(u8, u16)] = &[
     (8, 0x0122), (7, 0x2101), (7, 0x2110), (7, 0x1012),
 ];
 
-/// Två tal i taget. Summan är högst femton.
+/// Two values at a time. The sum is at most fifteen.
 #[rustfmt::skip]
 pub static TWO: &[(u8, u16)] = &[
     (5, 0x12), (10, 0xa4), (11, 0xd2), (11, 0x2d), (10, 0x4a), (11, 0xb0), (11, 0x0b), (8, 0x55), (7, 0x52), (7, 0x25), (9, 0x84), (10, 0xb1),
@@ -44,7 +44,7 @@ pub static TWO: &[(u8, u16)] = &[
     (4, 0x11), (4, 0x21),
 ];
 
-/// Ett tal, till och med 99.
+/// One value, up to and including 99.
 #[rustfmt::skip]
 pub static ONE: &[(u8, u16)] = &[
     (5, 7), (8, 32), (10, 59), (10, 60), (11, 83), (11, 82), (10, 62), (8, 33), (9, 45), (10, 61), (11, 84), (11, 85), (6, 1), (5, 13), (6, 19),
@@ -56,7 +56,8 @@ pub static ONE: &[(u8, u16)] = &[
     (4, 11), (4, 8), (5, 18), (8, 42), (9, 58), (10, 80), (10, 81), (8, 43), (8, 44), (6, 24), (4, 12),
 ];
 
-/// Styrkan i ett band mot det förra, första gången i en ram. Sextio är ingen skillnad.
+/// The strength in a band relative to the previous one, the first time in a frame. Sixty is no
+/// difference.
 #[rustfmt::skip]
 pub static FIRST_SCALES: &[(u8, u16)] = &[
     (5, 58), (6, 64), (7, 66), (7, 65), (5, 62), (6, 63), (9, 68), (10, 69), (15, 54), (19, 19), (19, 20), (19, 21), (19, 22), (19, 23), (19, 24),
@@ -70,7 +71,7 @@ pub static FIRST_SCALES: &[(u8, u16)] = &[
     (19, 120), (18, 18), (16, 53), (11, 56), (8, 57), (7, 67), (3, 61), (2, 59), (1, 60),
 ];
 
-/// Ändrad styrka: hur många band som är lika först, och hur mycket.
+/// Changed strength: how many bands are the same first, and how much.
 #[rustfmt::skip]
 pub static MORE_SCALES: &[(u8, u16, u16)] = &[
     (7, 0, 6), (11, 2, 5), (11, 7, 4), (10, 15, 2), (10, 3, 4), (12, 18, 2), (12, 12, 5), (11, 5, 4), (11, 24, 2), (12, 16, 4), (15, 6, 5),
@@ -86,7 +87,7 @@ pub static MORE_SCALES: &[(u8, u16, u16)] = &[
     (14, 21, 4), (10, 23, 4), (7, 0, 7), (5, 1, 3), (6, 1, 4), (6, 10, 2), (2, 0, 2),
 ];
 
-/// Glesa tal: hur många nollor först, och talet. Strömmen väljer tabell.
+/// Sparse values: how many zeros first, and the value. The stream chooses the table.
 #[rustfmt::skip]
 pub static SPARSE: &[(u8, u16, u16)] = &[
     (2, 0, 1), (9, 23, 1), (14, 109, 1), (14, 92, 1), (13, 67, 1), (12, 56, 1), (13, 85, 1), (14, 91, 1), (15, 134, 1), (15, 133, 1), (12, 57, 1),
@@ -116,7 +117,7 @@ pub static SPARSE: &[(u8, u16, u16)] = &[
     (13, 93, 1), (12, 82, 1), (12, 15, 2), (12, 0, 15), (9, 0, 7), (7, 15, 1), (6, 10, 1), (3, 2, 1), (4, 0, 2), (4, 4, 1),
 ];
 
-/// Detsamma där talen är större och nollorna färre.
+/// The same where the values are larger and the zeros fewer.
 #[rustfmt::skip]
 pub static LESS_SPARSE: &[(u8, u16, u16)] = &[
     (2, 0, 1), (3, 1, 1), (3, 0, 2), (4, 2, 1), (6, 0, 5), (9, 2, 3), (10, 0, 15), (10, 16, 1), (8, 9, 1), (8, 0, 9), (9, 12, 1), (14, 2, 7),

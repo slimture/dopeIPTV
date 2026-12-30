@@ -1,19 +1,20 @@
-//! MPEG-TS (ISO 13818-1), formatet tv-sändningar kommer i.
+//! MPEG-TS (ISO 13818-1), the format TV broadcasts come in.
 use super::keys::{Keys, Secret};
 use super::{sample_aes, Codec, AC4, Demuxer, Packet, PageKind, TextPage, Track};
 use std::collections::{HashMap, VecDeque};
 
 const PACKET: usize = 188;
 const SYNC: u8 = 0x47;
-/// Så många gånger får programlistan komma innan vi slutar vänta på första programmet.
+/// The program list may come this many times before we stop waiting for the first program.
 const PATIENCE: u32 = 3;
-/// En PES utan slut får inte äta minnet.
+/// A PES without an end must not eat the memory.
 const MAX_PES: usize = 8 << 20;
-/// Alla spår tillsammans. En tabell kan räkna upp hundratals.
+/// All tracks together. A table can list hundreds.
 const MAX_ALL: usize = 64 << 20;
-/// Så många PES i rad ska se ut som AV1 innan privat data utan beskrivning räknas som det.
+/// This many PES in a row must look like AV1 before private data without a description counts as
+/// that.
 const SURE: usize = 3;
-/// Färre låsta paket än så säger inget.
+/// Fewer encrypted packets than this say nothing.
 const SCRAMBLED: u32 = 20;
 
 #[derive(Default)]
@@ -21,9 +22,9 @@ struct Pes {
     data: Vec<u8>,
     open: bool,
     lost: bool,
-    /// Var i `data` något saknas.
+    /// Where in `data` something is missing.
     holes: Vec<usize>,
-    /// Paket som väntar på besked om spåret är AV1.
+    /// Packets waiting for a decision on whether the track is AV1.
     held: Vec<Packet>,
 }
 
@@ -31,35 +32,36 @@ struct Pes {
 pub struct TsDemuxer {
     buffer: Vec<u8>,
     synced: bool,
-    /// Blu-ray har fyra bytes tid mellan paketen.
+    /// Blu-ray has four bytes of time between the packets.
     gap: usize,
-    /// Så mycket av mellanrummet återstår.
+    /// This much of the gap remains.
     pass: usize,
-    /// Programmens tabeller, i sändningens ordning.
+    /// The tables of the programs, in the order of the broadcast.
     programs: Vec<u16>,
-    /// Det valda programmets tabell: helst det första.
+    /// The table of the selected program: preferably the first.
     pmt_pid: Option<u16>,
-    /// Ett annat program, om det första aldrig kommer. Inspelningar har ofta
-    /// kvar listan över alla program men bara innehållet i ett.
+    /// Another program, if the first one never comes. Recordings often still have the list of all
+    /// programs but only the content of one.
     spare: Option<(u16, Vec<u8>)>,
     lists: u32,
     sections: HashMap<u16, Vec<u8>>,
     counters: HashMap<u16, u8>,
     tracks: Vec<Track>,
-    /// Spåren som gäller efter det som redan är läst. Läsaren stannar vid bytet,
-    /// så att det gamla hinner hämtas medan de gamla spåren ännu gäller.
+    /// The tracks that apply after what has already been read. The reader stops at the change, so that
+    /// the old data can be fetched while the old tracks still apply.
     next: Option<Vec<Track>>,
-    /// Privat data utan beskrivning: så skriver FFmpeg AV1, och då får innehållet avgöra.
+    /// Private data without a description: this is how FFmpeg writes AV1, and then the content has to
+    /// decide.
     bare: Vec<u16>,
     pes: HashMap<u16, Pes>,
     out: VecDeque<Packet>,
     secret: Option<Secret>,
-    /// Bild eller ljud har kommit öppet, och så många paket som har varit låsta före det.
+    /// Picture or audio has come in the clear, and how many packets were encrypted before that.
     clear: bool,
     locked: u32,
-    /// Bytes som hoppades över för att hitta takten i strömmen.
+    /// Bytes skipped to find the packet spacing in the stream.
     pub skipped: u64,
-    /// Hopp i paketens räknare.
+    /// Jumps in the counter of the packets.
     pub losses: u64,
 }
 
@@ -68,7 +70,7 @@ impl TsDemuxer {
         Self::default()
     }
 
-    /// En till som redan känner till tabellerna, för att läsa på en annan plats.
+    /// One more that already knows the tables, for reading at another position.
     pub(super) fn fork(&self) -> Self {
         Self {
             programs: self.programs.clone(),
@@ -88,7 +90,7 @@ impl TsDemuxer {
             return;
         }
         if p[1] & 0x80 != 0 {
-            // Mottagaren har märkt paketet som trasigt.
+            // The receiver has marked the packet as broken.
             self.lose(pid);
             return;
         }
@@ -113,7 +115,7 @@ impl TsDemuxer {
             && !announced
         {
             if counter == last {
-                return; // Samma paket en gång till är tillåtet.
+                return; // The same packet once more is allowed.
             }
             if counter != (last + 1) & 0x0f {
                 self.lose(pid);
@@ -127,7 +129,7 @@ impl TsDemuxer {
         }
     }
 
-    /// Hör paketen till en bild eller ett ljud vi känner igen?
+    /// Do the packets belong to a picture or audio we recognize?
     fn shows_or_sounds(&self, pid: u16) -> bool {
         let text = |codec| matches!(codec, Codec::DvbSubtitle | Codec::Teletext | Codec::Pgs | Codec::Text | Codec::Unknown(_));
         self.tracks.iter().any(|t| t.id == u32::from(pid) && !text(t.codec))
@@ -136,8 +138,7 @@ impl TsDemuxer {
     fn lose(&mut self, pid: u16) {
         self.losses += 1;
         self.sections.remove(&pid);
-        // Det som har kommit av en bild är värt att visa, och bilderna efter
-        // den behöver den att bygga på.
+        // What has arrived of a picture is worth showing, and the pictures after it need it to build on.
         let splits = |t: &Track| matches!(t.codec, Codec::H264 | Codec::Hevc | Codec::Mpeg2Video);
         let keep = self.secret.is_none() && self.tracks.iter().any(|t| t.id == pid.into() && splits(t));
         if let Some(pes) = self.pes.get_mut(&pid) {
@@ -173,7 +174,7 @@ impl TsDemuxer {
         loop {
             let Some(data) = self.sections.get_mut(&pid) else { return };
             if data.first() == Some(&0xff) {
-                self.sections.remove(&pid); // Bara utfyllnad kvar.
+                self.sections.remove(&pid); // Only padding left.
                 return;
             }
             if data.len() < 3 {
@@ -184,7 +185,7 @@ impl TsDemuxer {
                 return;
             }
             let section: Vec<u8> = data.drain(..length).collect();
-            // Kortare än huvud och kontrollsumma, trasig, eller gäller inte än.
+            // Shorter than header and checksum, broken, or not in effect yet.
             if section.len() < 12 || crc32(&section) != 0 || section[5] & 1 == 0 {
                 continue;
             }
@@ -226,7 +227,7 @@ impl TsDemuxer {
         self.settle();
     }
 
-    /// Nöjer sig med ett annat program när det första har dröjt för länge.
+    /// Settles for another program when the first one has taken too long.
     fn settle(&mut self) {
         if self.pmt_pid.is_none()
             && self.lists >= PATIENCE
@@ -255,7 +256,7 @@ impl TsDemuxer {
             }
             if track.codec == Codec::Unknown(0x06) && descriptors.is_empty() {
                 self.bare.push(pid);
-                // Det innehållet redan har visat står sig när tabellen kommer igen.
+                // What the content has already shown stands when the table comes again.
                 if self.tracks.iter().any(|t| t.id == track.id && t.codec == Codec::Av1) {
                     (track.codec, track.codec_id) = (Codec::Av1, String::new());
                 }
@@ -263,14 +264,14 @@ impl TsDemuxer {
             tracks.push(track);
             at += 5 + info;
         }
-        // Textningen i bilden kan stå bredvid bilden eller före alla spår.
+        // The captions in the picture can be stated next to the picture or before all tracks.
         if let Some(picture) = tracks.iter_mut().find(|t| t.codec.is_video()).filter(|t| t.pages.is_empty()) {
             picture.pages = captions(s[12..end].get(..first - 12).unwrap_or(&[]));
         }
         if tracks == self.tracks {
             return;
         }
-        // Det sista i spår som slutar eller byter format hör till det gamla.
+        // The last part of tracks that end or change format belongs to the old ones.
         let same = |pid: u16| {
             let find = |tracks: &[Track]| tracks.iter().find(|t| t.id == pid.into()).map(|t| t.codec);
             find(&tracks).is_some_and(|codec| find(&self.tracks) == Some(codec))
@@ -292,7 +293,7 @@ impl TsDemuxer {
         self.tracks = tracks;
     }
 
-    /// Läser det som blev kvar efter ett byte av spår.
+    /// Reads what was left after a change of tracks.
     fn catch_up(&mut self) {
         while self.next.is_some() {
             self.push(&[]);
@@ -312,7 +313,7 @@ impl TsDemuxer {
         }
         let before = pes.data.len() >> 16;
         pes.data.extend_from_slice(payload);
-        // Summan räknas bara när ett spår har vuxit en bit.
+        // The sum is only computed when a track has grown a bit.
         let grown = pes.data.len() >> 16 > before;
         let crowded = grown && self.pes.values().map(|p| p.data.len()).sum::<usize>() > MAX_ALL;
         let Some(pes) = self.pes.get_mut(&pid) else { return };
@@ -323,8 +324,8 @@ impl TsDemuxer {
             pes.lost = true;
             return;
         }
-        // Ljud säger hur långt det är: lämna ut det direkt i stället för att
-        // vänta på nästa, så att ljudet kommer i gång tidigare.
+        // Audio says how long it is: hand it out right away instead of waiting for the next, so that the
+        // audio starts sooner.
         if pes.data.len() >= 6 {
             let length = usize::from(pes.data[4]) << 8 | usize::from(pes.data[5]);
             if length > 0 && pes.data.len() >= 6 + length {
@@ -347,9 +348,9 @@ impl TsDemuxer {
             pes.lost = true;
             return;
         };
-        // FFmpeg ger AV1 samma nummer i PES som annan bild.
+        // FFmpeg gives AV1 the same number in PES as other pictures.
         let picture = data[3] & 0xf0 == 0xe0;
-        // Efter luckan går inget att tolka förrän nästa enhet börjar.
+        // After the gap nothing can be parsed until the next unit starts.
         for &hole in holes.iter().rev() {
             let next = data[hole..].windows(3).position(|w| w == [0, 0, 1]).map_or(data.len(), |at| hole + at);
             data.drain(hole..next);
@@ -361,7 +362,7 @@ impl TsDemuxer {
         if let Some((secret, codec)) = self.secret.as_ref().zip(codec) {
             sample_aes::open(codec, secret, &mut data);
         }
-        // Paketen väntar medan de ser ut som AV1, tills tillräckligt många i rad har gjort det.
+        // The packets wait while they look like AV1, until enough in a row have done so.
         let fits = picture && codec == Some(Codec::Unknown(0x06)) && self.bare.contains(&pid) && like_av1(&data);
         pes.held.push(Packet { track: pid.into(), pts, ahead, discontinuity, torn, data, ..Packet::default() });
         if !fits || pes.held.len() >= SURE {
@@ -369,10 +370,10 @@ impl TsDemuxer {
         }
     }
 
-    /// Lämnar ut paketen som väntade. Med `sure` har de visat att spåret är AV1.
+    /// Hands out the packets that waited. With `sure` they have shown that the track is AV1.
     fn release(&mut self, pid: u16, sure: bool) {
         let Some(pes) = self.pes.get_mut(&pid) else { return };
-        // En ensam OBU utan storleksfält säger för lite: något av paketen ska börja med ett.
+        // A single OBU without a size field says too little: some of the packets must start with one.
         let sure = sure && pes.held.iter().any(|p| p.data.first().is_some_and(|b| b & 2 != 0));
         let mut codec = None;
         if let Some(track) = self.tracks.iter_mut().find(|t| t.id == pid.into()) {
@@ -408,10 +409,10 @@ impl Demuxer for TsDemuxer {
             if buffer[at] != SYNC {
                 self.synced = false;
             } else if !self.synced {
-                // 0x47 finns även inuti data: nästa paket måste stämma också.
+                // 0x47 also occurs inside data: the next packet must match too.
                 match buffer.get(at + PACKET) {
                     Some(&SYNC) => (self.synced, self.gap) = (true, 0),
-                    // Det är ovanligare, så då ska även det tredje stämma.
+                    // That is less common, so then the third must match too.
                     Some(_) => match [1, 2].map(|n| buffer.get(at + n * (PACKET + 4))) {
                         [Some(&SYNC), Some(&SYNC)] => (self.synced, self.gap) = (true, 4),
                         [Some(&SYNC), None] | [None, _] => break,
@@ -442,7 +443,7 @@ impl Demuxer for TsDemuxer {
         pids.sort_unstable();
         for pid in pids {
             self.emit(pid);
-            // Mer kommer inte: det som har sett ut som AV1 hittills får räcka.
+            // Nothing more is coming: what has looked like AV1 so far has to be enough.
             self.release(pid, true);
         }
     }
@@ -463,7 +464,7 @@ impl Demuxer for TsDemuxer {
 
     fn boundary(&mut self) {
         self.catch_up();
-        // Räknarna får börja om, men en bild eller ett ljud kan fortsätta.
+        // The counters may start over, but a picture or audio can continue.
         let rest = std::mem::take(&mut self.buffer);
         if rest.len() == PACKET && rest[0] == SYNC {
             self.packet(&rest);
@@ -474,7 +475,7 @@ impl Demuxer for TsDemuxer {
 
     fn keys(&mut self, _: &Keys, listed: Option<Secret>) {
         if self.secret != listed {
-            // Det som är på väg är låst med den gamla nyckeln.
+            // What is on its way is encrypted with the old key.
             let mut pids: Vec<u16> = self.pes.keys().copied().collect();
             pids.sort_unstable();
             pids.into_iter().for_each(|pid| self.emit(pid));
@@ -499,7 +500,7 @@ impl Demuxer for TsDemuxer {
     }
 }
 
-/// Står det här namnet bland beskrivningarna?
+/// Is this name among the descriptions?
 fn registered(mut descriptors: &[u8], name: &[u8]) -> bool {
     while let [tag, length, rest @ ..] = descriptors {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
@@ -511,7 +512,7 @@ fn registered(mut descriptors: &[u8], name: &[u8]) -> bool {
     false
 }
 
-/// Registreringens fyra bokstäver, med ett mellanslag före.
+/// The four letters of the registration, with a space before.
 fn registration(mut descriptors: &[u8]) -> String {
     while let [tag, length, rest @ ..] = descriptors {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
@@ -523,7 +524,7 @@ fn registration(mut descriptors: &[u8]) -> String {
     String::new()
 }
 
-/// På Blu-ray betyder en del nummer något annat.
+/// On Blu-ray some numbers mean something else.
 pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[u8]) -> Track {
     let codec = match stream_type {
         0x01 | 0x02 => Codec::Mpeg2Video,
@@ -537,11 +538,11 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
         0xea => Codec::Vc1,
         0x80 if bluray => Codec::Pcm { big_endian: true, float: false },
         0x81 => Codec::Ac3,
-        // Blu-ray, där vanlig AC-3 ligger inblandad.
+        // Blu-ray, where ordinary AC-3 is mixed in.
         0x83 => Codec::TrueHd,
         0x87 => Codec::Eac3,
         0x85 | 0x86 if bluray => Codec::Dts,
-        // Även FFmpeg skriver 0x82 i filer som inte är från Blu-ray.
+        // FFmpeg also writes 0x82 in files that are not from Blu-ray.
         0x82 | 0x8a => Codec::Dts,
         other => Codec::Unknown(other),
     };
@@ -551,12 +552,12 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
     while let [tag, length, rest @ ..] = left {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
         match (tag, body) {
-            // ISO 13818-1, 2.6.18: språk, och 3 för syntolkning.
+            // ISO 13818-1, 2.6.18: language, and 3 for audio description.
             (0x0a, [_, _, _, kind, ..]) => {
                 track.language = track.language.or(language(body));
                 track.described |= *kind == 3;
             }
-            // EN 300 468, 6.4.11: extra ljud, och 1 för syntolkning.
+            // EN 300 468, 6.4.11: extra audio, and 1 for audio description.
             (0x7f, [0x06, what, ..]) => track.described |= what >> 2 & 0x1f == 1,
             // Dolby, "Dolby Vision streams within the MPEG-2 transport stream format", 3.
             (0xb0, config) if codec == Codec::Hevc => enhances |= super::only_enhances(config),
@@ -578,22 +579,23 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
         return track;
     }
     let dovi = registered(descriptors, b"DOVI");
-    // Europeisk tv lägger Dolby och text som privat data med en beskrivning.
+    // European TV puts Dolby and text as private data with a description.
     while let [tag, length, rest @ ..] = descriptors {
         let (body, after) = rest.split_at_checked(usize::from(*length)).unwrap_or((rest, &[]));
         let found = match tag {
-            // AOMedia, "Carriage of AV1 in MPEG-2 TS", 2.1 och 2.2.
+            // AOMedia, "Carriage of AV1 in MPEG-2 TS", 2.1 and 2.2.
             0x05 if body.starts_with(b"AV01") => Codec::Av1,
             0x80 if track.codec == Codec::Av1 => Codec::Av1,
-            // Bild som bara går att visa som Dolby Vision. Profilen är de sju första bitarna efter versionen.
+            // Picture that can only be shown as Dolby Vision. The profile is the first seven bits after the
+            // version.
             0xb0 if dovi && matches!(body, [_, _, profile, ..] if matches!(profile >> 1, 4 | 5 | 7 | 8)) => Codec::Hevc,
             0x05 if body.starts_with(b"Opus") => Codec::Opus,
             0x05 if matches!(body, [b'D', b'T', b'S', b'1'..=b'3', ..]) => Codec::Dts,
             0x7b => Codec::Dts,
             0x6a => Codec::Ac3,
             0x7a => Codec::Eac3,
-            // ATSC A/342-2 och EN 300 468, bilaga D.7: registreringen, eller en beskrivning i tillägget.
-            // Vi kan inte spela det, men den som tittar ska få veta vad det är.
+            // ATSC A/342-2 and EN 300 468, annex D.7: the registration, or a description in the extension.
+            // We cannot play it, but the viewer should be told what it is.
             0x05 if body.starts_with(b"AC-4") => {
                 track.codec_id = AC4.into();
                 Codec::Unknown(stream_type)
@@ -614,9 +616,9 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
             match tag {
                 0x56 => track.pages.extend(body.chunks_exact(5).map(teletext_page)),
                 0x59 => track.pages.extend(body.chunks_exact(8).map(dvb_page)),
-                // En utökad beskrivning, som för Opus säger hur kanalerna ligger.
+                // An extended description, which for Opus says how the channels are laid out.
                 0x7f if body.first() == Some(&0x80) => track.private = body[1..].to_vec(),
-                // Samma fyra byte som början av av1C i MP4, utom två bitar om HDR som är lediga där.
+                // The same four bytes as the start of av1C in MP4, except two bits about HDR that are free there.
                 0x80 if found == Codec::Av1 && matches!(body, [0x81, _, _, _, ..]) => {
                     track.private = vec![body[0], body[1], body[2], body[3] & 0x1f];
                 }
@@ -632,7 +634,7 @@ pub(super) fn track(pid: u16, stream_type: u8, bluray: bool, mut descriptors: &[
     track
 }
 
-/// Vilka textningar som finns i bilden: caption_service_descriptor, ATSC A/65, 6.9.2.
+/// Which captions there are in the picture: caption_service_descriptor, ATSC A/65, 6.9.2.
 fn captions(mut descriptors: &[u8]) -> Vec<TextPage> {
     let mut pages: Vec<TextPage> = Vec::new();
     while let [tag, length, rest @ ..] = descriptors {
@@ -640,7 +642,7 @@ fn captions(mut descriptors: &[u8]) -> Vec<TextPage> {
         if let (0x86, Some((count, body))) = (tag, body.split_first()) {
             for d in body.chunks_exact(6).take(usize::from(count & 0x1f)) {
                 let digital = d[3] & 0x80 != 0;
-                // Rad 21 säger bara vilket fält det är.
+                // Line 21 only says which field it is.
                 let number = if digital { d[3] & 0x3f } else { 1 + 2 * (d[3] & 1) };
                 let kind = PageKind::Caption { digital, number };
                 if number > 0 && !pages.iter().any(|p| p.kind == kind) {
@@ -679,10 +681,10 @@ fn language(d: &[u8]) -> Option<String> {
     (text.bytes().all(|b| b.is_ascii_lowercase()) && text != "und").then_some(text)
 }
 
-/// Tiden, hur långt före den som biten ska avkodas, och var innehållet börjar.
+/// The time, how long before it the piece is to be decoded, and where the content starts.
 pub(super) type PesHead = (Option<u64>, Option<u64>, usize);
 
-/// En tid på 33 bitar, med en etta efter varje del.
+/// A time of 33 bits, with a one after each part.
 pub(super) fn time(d: &[u8]) -> u64 {
     u64::from(d[0] >> 1 & 7) << 30 | u64::from(d[1]) << 22 | u64::from(d[2] >> 1) << 15 | u64::from(d[3]) << 7 | u64::from(d[4] >> 1)
 }
@@ -696,21 +698,21 @@ pub(super) fn pes_header(d: &[u8]) -> Option<PesHead> {
         return None;
     }
     let pts = (d[7] & 0x80 != 0 && header >= 14).then(|| time(&d[9..]));
-    // Längre än så är tiden trasig.
+    // Longer than this the time is broken.
     let ahead = pts.filter(|_| d[7] & 0xc0 == 0xc0 && header >= 19).map(|pts| pts.wrapping_sub(time(&d[14..])) % (1 << 33));
     Some((pts, ahead.filter(|&a| a < 10 * 90_000), header))
 }
 
-/// En OBU i början av `data` (AV1, 5.3): sorten, var innehållet börjar och var den
-/// slutar. Utan storleksfält räcker den till slutet.
+/// An OBU at the start of `data` (AV1, 5.3): the kind, where the content starts and where it ends.
+/// Without a size field it extends to the end.
 fn obu(data: &[u8]) -> Option<(u8, usize, usize)> {
     let first = *data.first()?;
-    // Efter den första byten kan en om lager följa.
+    // After the first byte, one about layers can follow.
     let mut at = 1 + usize::from(first >> 2 & 1);
     let mut size = data.len().checked_sub(at)? as u64;
     if first & 2 != 0 {
         size = 0;
-        // leb128 (4.10.5): sju bitar i taget, högst åtta byte.
+        // leb128 (4.10.5): seven bits at a time, at most eight bytes.
         for shift in (0..56).step_by(7) {
             let byte = *data.get(at)?;
             at += 1;
@@ -721,14 +723,13 @@ fn obu(data: &[u8]) -> Option<(u8, usize, usize)> {
         }
     }
     let end = at.checked_add(usize::try_from(size).ok()?)?;
-    // Den första biten är förbjuden.
+    // The first bit is forbidden.
     (first < 0x80 && end <= data.len()).then_some((first >> 3, at, end))
 }
 
-/// Ser innehållet i en PES ut som AV1 från FFmpeg? Då är det hela OBU:er och
-/// inget annat, med minst ett bildhuvud. Kommer bilden från kodaren står en
-/// temporal delimiter först. Ur MP4 och Matroska står ingen, och där får den
-/// sista OBU:n sakna storleksfält.
+/// Does the content of a PES look like AV1 from FFmpeg? Then it is whole OBUs and nothing else, with
+/// at least one picture header. If the picture comes from the encoder there is a temporal delimiter
+/// first. From MP4 and Matroska there is none, and there the last OBU may lack a size field.
 fn like_av1(mut data: &[u8]) -> bool {
     let (mut first, mut picture) = (true, false);
     while let Some((kind, _, end)) = obu(data) {
@@ -737,7 +738,7 @@ fn like_av1(mut data: &[u8]) -> bool {
             1 | 3..=7 | 15 => true,
             _ => false,
         };
-        // Den lediga biten ska vara noll.
+        // The free bit must be zero.
         if !known || data[0] & 1 != 0 {
             return false;
         }
@@ -747,10 +748,9 @@ fn like_av1(mut data: &[u8]) -> bool {
     picture && data.is_empty()
 }
 
-/// AV1 ur en PES som OBU:er med storleksfält, och om ett sekvenshuvud är med: där
-/// kan en avkodare börja. Enligt AOMedias "Carriage of AV1 in MPEG-2 TS" (3.2)
-/// står 00 00 01 före varje OBU, och efter två nollor inuti den är en trea
-/// inskjuten. FFmpeg skriver OBU:erna som de är.
+/// AV1 from a PES as OBUs with size fields, and whether a sequence header is included: a decoder can
+/// start there. According to AOMedia's "Carriage of AV1 in MPEG-2 TS" (3.2) there is 00 00 01 before
+/// each OBU, and after two zeros inside it a three is inserted. FFmpeg writes the OBUs as they are.
 fn av1(data: &[u8]) -> (Vec<u8>, bool) {
     let mut out = Vec::with_capacity(data.len());
     let zeros = data.iter().take_while(|&&b| b == 0).count();
@@ -761,7 +761,7 @@ fn av1(data: &[u8]) -> (Vec<u8>, bool) {
     let (mut unit, mut zeros, mut key) = (Vec::new(), 0, false);
     for &byte in data {
         if zeros >= 2 && byte == 1 {
-            // De två sista nollorna hörde till startkoden.
+            // The last two zeros belonged to the start code.
             unit.truncate(unit.len() - 2);
             key |= obus(&unit, &mut out);
             unit.clear();
@@ -774,11 +774,10 @@ fn av1(data: &[u8]) -> (Vec<u8>, bool) {
     (out, key)
 }
 
-/// Lägger OBU:erna i `unit` sist i `out`, alla med storleksfält. Sant om ett
-/// sekvenshuvud är med.
+/// Appends the OBUs in `unit` to `out`, all with size fields. True if a sequence header is included.
 fn obus(mut unit: &[u8], out: &mut Vec<u8>) -> bool {
     let mut key = false;
-    // En nolla där en OBU skulle börja är utfyllnad.
+    // A zero where an OBU should start is padding.
     while let Some((kind, at, end)) = obu(unit).filter(|_| unit[0] != 0) {
         key |= kind == 1;
         out.push(unit[0] | 2);
@@ -797,7 +796,7 @@ fn obus(mut unit: &[u8], out: &mut Vec<u8>) -> bool {
     key
 }
 
-/// Noll när summan sist i `data` stämmer.
+/// Zero when the checksum at the end of `data` is right.
 pub(crate) fn crc32(data: &[u8]) -> u32 {
     data.iter().fold(0xffff_ffff, |crc, &byte| {
         (0..8).fold(crc ^ u32::from(byte) << 24, |c, _| {
@@ -825,7 +824,7 @@ mod tests {
         table(0, counter, 0, &[0, 1, 0xe1, 0, 0, 2, 0xe2, 0, 0, 3, 0xe3, 0])
     }
 
-    /// Ett program med ett enda ljudspår.
+    /// A program with a single audio track.
     fn pmt(pid: u16, counter: u8, track: u8) -> Vec<u8> {
         table(pid, counter, 2, &[0xe0, track, 0xf0, 0, 0x03, 0xe0, track, 0xf0, 0])
     }
@@ -837,7 +836,7 @@ mod tests {
         demuxer.tracks().iter().map(|t| t.id).collect()
     }
 
-    /// En bild utan längd, som i sändningar: den slutar när nästa börjar.
+    /// A picture without a length, as in broadcasts: it ends when the next one starts.
     fn picture(counter: u8, byte: u8) -> Vec<u8> {
         let mut packet = vec![SYNC, 0x41, 0, 0x10 | counter, 0, 0, 1, 0xe0, 0, 0, 0x80, 0, 0];
         packet.resize(PACKET, byte);
@@ -849,7 +848,7 @@ mod tests {
         let list = table(0, 0, 0, &[0, 1, 0xe1, 1]);
         let kind = |counter, kind| table(0x101, counter, 2, &[0xe1, 0, 0xf0, 0, kind, 0xe1, 0, 0xf0, 0]);
         let all = [list, kind(0, 2), picture(0, 1), picture(1, 2), kind(1, 0x1b), picture(2, 3), picture(3, 4), kind(2, 0x24), picture(4, 5)].concat();
-        // Hur mycket som än kommer på en gång har varje bild sitt eget format.
+        // However much comes at once, each picture has its own format.
         for size in [1, 188, 1000, all.len()] {
             let mut demuxer = TsDemuxer::new();
             let mut seen = Vec::new();
@@ -872,7 +871,7 @@ mod tests {
     #[test]
     fn helt_last_ar_inte_samma_som_last_ibland() {
         let list = table(0, 0, 0, &[0, 1, 0xe1, 1]);
-        // Bild, ljud och text på 0x100, 0x102 och 0x103.
+        // Picture, audio and text on 0x100, 0x102 and 0x103.
         let map = table(0x101, 0, 2, &[0xe1, 0, 0xf0, 0, 0x1b, 0xe1, 0, 0xf0, 0, 0x03, 0xe1, 2, 0xf0, 0, 0x06, 0xe1, 3, 0xf0, 2, 0x56, 0]);
         let packet = |pid: u8, counter: usize, locked: bool| {
             let mut packet = picture(counter as u8 & 15, 7);
@@ -918,7 +917,7 @@ mod tests {
         assert_eq!(track(100, 0x1b, false, &d).pages, right);
         assert_eq!(track(100, 0x81, false, &d).pages, [], "bara för bild");
         assert!((0..d.len()).all(|end| track(100, 0x1b, false, &d[..end]).pages.len() <= 3));
-        // Före alla spår i tabellen, som en del sändare gör.
+        // Before all tracks in the table, as some broadcasters do.
         let mut body = vec![0xe0, 0x21, 0xf0, 21];
         body.extend(d);
         body.extend([0x1b, 0xe0, 0x21, 0xf0, 0]);
@@ -930,7 +929,8 @@ mod tests {
 
     #[test]
     fn dolby_vision_i_tabellen() {
-        // Version 1.0, sedan profil, nivå 6, RPU, lager ovanpå och bas. Utan bas står också var den finns.
+        // Version 1.0, then profile, level 6, RPU, layer on top and base. Without a base it also says where
+        // that is.
         let about = |profile: u8, flags: u8| [&[0xb0, 7, 1, 0, profile << 1, 6 << 3 | flags][..], &[0x20, 0, 0x60]].concat();
         let get = |kind, d: &[u8]| {
             let t = track(100, kind, false, d);
@@ -940,7 +940,7 @@ mod tests {
         assert_eq!(get(0x24, &about(8, 5)), shown);
         assert_eq!(get(0x24, &about(7, 7)), shown, "båda lagren i samma spår");
         assert_eq!(get(0x24, &about(7, 6)), (Codec::Unknown(0), crate::demux::ENHANCEMENT.into()));
-        // Bara som Dolby Vision: privat data med Dolbys namn.
+        // Only as Dolby Vision: private data with Dolby's name.
         let named = [&[0x05, 4, b'D', b'O', b'V', b'I'][..], &about(5, 5)].concat();
         assert_eq!(get(6, &named), shown);
         assert_eq!(get(6, &about(5, 5)).0, Codec::Unknown(6), "utan namnet kan det vara vad som helst");
@@ -956,19 +956,19 @@ mod tests {
 
     #[test]
     fn forsta_programmet_som_finns_valjs() {
-        // Det första vinner även när ett annat hinner före.
+        // The first one wins even when another arrives before it.
         assert_eq!(tracks(&[pat(0), pmt(0x200, 0, 0x22), pat(1), pmt(0x100, 0, 0x21), pat(2), pat(3)]), [0x21]);
-        // Finns det inte duger nästa i listan, men först efter en stund.
+        // If it does not exist the next one in the list will do, but only after a while.
         let mut packets = vec![pat(0), pmt(0x300, 0, 0x23), pat(1), pmt(0x200, 0, 0x22)];
         assert_eq!(tracks(&packets), []);
         packets.push(pat(2));
         assert_eq!(tracks(&packets), [0x22]);
-        // Sedan byts det inte, för då skulle bilden hoppa.
+        // After that it does not change, because then the picture would jump.
         packets.extend([pmt(0x100, 0, 0x21), pmt(0x300, 1, 0x23), pat(3)]);
         assert_eq!(tracks(&packets), [0x22]);
     }
 
-    /// Tv lägger AC-4 som privat data med en av två beskrivningar.
+    /// TV puts AC-4 as private data with one of two descriptions.
     #[test]
     fn ac4_ur_beskrivningen() {
         let list = table(0, 0, 0, &[0, 1, 0xe1, 1]);

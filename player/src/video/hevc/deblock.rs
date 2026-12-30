@@ -1,4 +1,4 @@
-//! Avblockningsfiltret (ITU-T H.265, 8.7.2), en trädrad i taget.
+//! The deblocking filter (ITU-T H.265, 8.7.2), one CTU row at a time.
 use super::ctu::{CODED, CU_NO_FILTER, Dec, INTRA, MvField, PU_LEFT, PU_TOP, TU_LEFT, TU_TOP};
 #[cfg(target_arch = "aarch64")]
 use super::deblock_neon;
@@ -8,20 +8,20 @@ use super::tables::QPC;
 use crate::video::lanes::{Lanes, Work};
 use std::array::from_fn;
 
-/// Tabell 8-12: β′ för Q från 0 till 51.
+/// Table 8-12: β′ for Q from 0 to 51.
 static BETA: [u8; 52] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 32, 34,
     36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64,
 ];
 
-/// Tabell 8-12: tC′ för Q från 0 till 53.
+/// Table 8-12: tC′ for Q from 0 to 53.
 static TC: [u8; 54] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8,
     9, 10, 11, 13, 14, 16, 18, 20, 22, 24,
 ];
 
-/// Märkena för de åtta första rutorna, en byte var med den första lägst.
-/// Finns det färre är resten noll.
+/// The marks for the first eight squares, one byte each with the first lowest.
+/// If there are fewer the rest is zero.
 #[inline(always)]
 fn marked(flags: &[u8]) -> u64 {
     match flags.first_chunk::<8>() {
@@ -30,10 +30,10 @@ fn marked(flags: &[u8]) -> u64 {
     }
 }
 
-/// bS för åtta kanter i rad (8.7.2.4), så långt märkena räcker, en byte var.
-/// `p` och `q` är märkena på var sin sida, `open` har en etta för varje kant som
-/// får filtreras, och `edges` är märkena för en transformkant och för en
-/// prediktionskant. Det andra svaret har en etta där rörelsen får avgöra.
+/// bS for eight edges in a row (8.7.2.4), as far as the marks reach, one byte each.
+/// `p` and `q` are the marks on either side, `open` has a one for each edge that
+/// may be filtered, and `edges` are the marks for a transform edge and for a
+/// prediction edge. The second answer has a one where the motion gets to decide.
 #[inline(always)]
 fn strengths(p: u64, q: u64, open: u64, [transform, prediction]: [u8; 2]) -> (u64, u64) {
     const ONES: u64 = 0x0101_0101_0101_0101;
@@ -45,13 +45,13 @@ fn strengths(p: u64, q: u64, open: u64, [transform, prediction]: [u8; 2]) -> (u6
     (intra << 1 | coded, edge & !(intra | coded))
 }
 
-/// Skiljer rörelsen i två block så mycket att kanten ska filtreras (8.7.2.4)?
+/// Does the motion in two blocks differ so much that the edge must be filtered (8.7.2.4)?
 #[inline]
 fn motion_differs(a: &MvField, b: &MvField) -> bool {
-    // En lista som inte används har alltid samma bild, 255, och vektorn noll.
-    // Då räcker det att para ihop listorna, rakt eller korsvis.
+    // A list that is not used always has the same picture, 255, and the zero vector.
+    // It is then enough to pair up the lists, straight or crosswise.
     let straight = a.pic == b.pic;
-    // Det vanliga: båda sidor hör till samma block.
+    // The common case: both sides belong to the same block.
     if straight && a.mv == b.mv {
         return false;
     }
@@ -61,9 +61,9 @@ fn motion_differs(a: &MvField, b: &MvField) -> bool {
     (!straight | apart(a.mv[0], b.mv[0]) | apart(a.mv[1], b.mv[1])) & (!crossed | apart(a.mv[0], b.mv[1]) | apart(a.mv[1], b.mv[0]))
 }
 
-/// 8.7.2.5.3, 8.7.2.5.4, 8.7.2.5.6 och 8.7.2.5.7 för fyra linjer tvärs
-/// över en kant. `at` är q0 på första linjen, `across` steget tvärs över
-/// kanten och `along` steget längs den.
+/// 8.7.2.5.3, 8.7.2.5.4, 8.7.2.5.6 and 8.7.2.5.7 for four lines across
+/// an edge. `at` is q0 on the first line, `across` the step across
+/// the edge and `along` the step along it.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn luma_edge<P: Pixel>(data: &mut [P], at: usize, across: usize, along: usize, beta: i32, tc: i32, no_p: bool, no_q: bool, most: i32) {
@@ -123,7 +123,7 @@ fn luma_edge<P: Pixel>(data: &mut [P], at: usize, across: usize, along: usize, b
     }
 }
 
-/// 8.7.2.5.5 och 8.7.2.5.8 för fyra linjer.
+/// 8.7.2.5.5 and 8.7.2.5.8 for four lines.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn chroma_edge<P: Pixel>(data: &mut [P], at: usize, across: usize, along: usize, tc: i32, no_p: bool, no_q: bool, most: i32) {
@@ -141,25 +141,25 @@ fn chroma_edge<P: Pixel>(data: &mut [P], at: usize, across: usize, along: usize,
     }
 }
 
-/// Flest linjer i en `Edge`.
+/// The most lines in an `Edge`.
 const LINES: usize = 16;
 
-/// En kant, eller flera i rad, om sammanlagt 4 till 16 linjer. Fyra linjer
-/// i taget hör ihop och har samma gränser.
+/// An edge, or several in a row, of 4 to 16 lines in total. Four lines
+/// at a time belong together and have the same limits.
 struct Edge<'a, P> {
     data: &'a mut [P],
-    /// q0 på första linjen.
+    /// q0 on the first line.
     at: usize,
     stride: usize,
-    /// Kanten är vågrät, så linjerna ligger bredvid varandra i raden.
+    /// The edge is horizontal, so the lines are next to each other in the row.
     level: bool,
     luma: bool,
     lines: usize,
-    /// beta 0 betyder att de fyra linjerna inte filtreras. I färgen gäller
-    /// bara tc, och där är det 0 som betyder det.
+    /// beta 0 means that the four lines are not filtered. In the color only
+    /// tc applies, and there it is 0 that means that.
     beta: [[i16; 4]; LINES / 4],
     tc: [[i16; 4]; LINES / 4],
-    /// Alla bitar satta där sidan ska lämnas.
+    /// All bits set where the side must be left alone.
     keep_p: [[i16; 4]; LINES / 4],
     keep_q: [[i16; 4]; LINES / 4],
     depth: u32,
@@ -179,16 +179,16 @@ impl<P: Pixel> Work for Edge<'_, P> {
         let (stride, lines) = (self.stride, self.lines);
         let reach = if self.luma { 4 } else { 2 };
         assert!(lines <= LINES && lines.is_multiple_of(4));
-        // Vågräta kanter läser `reach` rader åt var sida, och lodräta
-        // alltid fyra punkter.
+        // Horizontal edges read `reach` rows on each side, and vertical ones
+        // always four pixels.
         if self.level {
             assert!(self.at >= reach * stride && self.at + (reach - 1) * stride + lines <= self.data.len());
         } else {
             assert!(self.at >= 4 && self.at + (lines - 1) * stride + 4 <= self.data.len() && stride >= 8);
         }
         let mut line = 0;
-        // SAFETY: processorn är lovad av den som anropar. Gränserna är
-        // prövade ovan, och `line` och registret ryms i `lines`.
+        // SAFETY: the processor is guaranteed by the caller. The bounds are
+        // checked above, and `line` and the register fit in `lines`.
         unsafe {
             if self.level && V::N > 8 && lines == V::N {
                 self.level::<V>(0);
@@ -206,7 +206,7 @@ impl<P: Pixel> Work for Edge<'_, P> {
 }
 
 impl<P: Pixel> Edge<'_, P> {
-    /// Fyra linjer med den enkla koden.
+    /// Four lines with the plain code.
     fn simple(&mut self, four: usize) {
         let (across, along) = if self.level { (self.stride, 1) } else { (1, self.stride) };
         let [beta, tc, keep_p, keep_q] = [&self.beta, &self.tc, &self.keep_p, &self.keep_q].map(|all| i32::from(all[four][0]));
@@ -218,23 +218,23 @@ impl<P: Pixel> Edge<'_, P> {
         }
     }
 
-    /// Talen i `all` för linjerna från `line`.
+    /// The numbers in `all` for the lines from `line`.
     ///
     /// # Safety
-    /// `line + L::N` får vara högst `LINES`.
+    /// `line + L::N` may be at most `LINES`.
     #[inline(always)]
     unsafe fn limits<L: Lanes>(all: &[[i16; 4]; LINES / 4], line: usize) -> L {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { L::read(all.as_ptr().cast::<i16>().add(line)) }
     }
 
     /// # Safety
-    /// Gränserna är de som `run` prövar, för linjerna från `line` och
-    /// `L::N` framåt.
+    /// The bounds are those that `run` checks, for the lines from `line` and
+    /// `L::N` onwards.
     #[inline(always)]
     unsafe fn level<L: Lanes>(&mut self, line: usize) {
         let stride = self.stride;
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let at = self.data.as_mut_ptr().add(self.at + line);
             if self.luma {
@@ -261,14 +261,14 @@ impl<P: Pixel> Edge<'_, P> {
         }
     }
 
-    /// Åtta rader spegelvänds, så att linjerna ligger som i `level`.
+    /// Eight rows are transposed, so that the lines lie as in `level`.
     ///
     /// # Safety
-    /// Som `level`, med `L::N` 8.
+    /// Like `level`, with `L::N` 8.
     #[inline(always)]
     unsafe fn upright<L: Lanes>(&mut self, line: usize) {
         let stride = self.stride;
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let left = self.data.as_mut_ptr().add(self.at + line * stride).sub(4);
             let mut rows = Self::read_turned::<L>(left, stride);
@@ -285,13 +285,13 @@ impl<P: Pixel> Edge<'_, P> {
         }
     }
 
-    /// Åtta punkter på åtta rader, spegelvända.
+    /// Eight pixels on eight rows, transposed.
     ///
     /// # Safety
-    /// De ska gå att läsa, och `L::N` är 8.
+    /// They must be readable, and `L::N` is 8.
     #[inline(always)]
     unsafe fn read_turned<L: Lanes>(from: *const P, stride: usize) -> [L; 8] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             #[cfg(target_arch = "aarch64")]
             if P::BYTES == 1 {
@@ -302,13 +302,13 @@ impl<P: Pixel> Edge<'_, P> {
         }
     }
 
-    /// Skriver tillbaka det som `read_turned` läste.
+    /// Writes back what `read_turned` read.
     ///
     /// # Safety
-    /// Som `read_turned`, för att skriva.
+    /// Like `read_turned`, for writing.
     #[inline(always)]
     unsafe fn write_turned<L: Lanes>(rows: [L; 8], to: *mut P, stride: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             #[cfg(target_arch = "aarch64")]
             if P::BYTES == 1 {
@@ -324,18 +324,18 @@ impl<P: Pixel> Edge<'_, P> {
         }
     }
 
-    /// Samma sak som `luma_edge`. Raderna är p3 till p0 och q0 till q3.
-    /// Svaret är om något ändrades.
+    /// The same thing as `luma_edge`. The rows are p3 to p0 and q0 to q3.
+    /// The answer is whether anything changed.
     ///
     /// # Safety
-    /// Som `limits`.
+    /// Like `limits`.
     #[inline(always)]
     unsafe fn luma_lines<L: Lanes>(&self, rows: &mut [L; 8], line: usize) -> bool {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         let (beta, tc) = unsafe { (Self::limits::<L>(&self.beta, line), Self::limits::<L>(&self.tc, line)) };
         let (keep_p, keep_q) = unsafe { (Self::limits::<L>(&self.keep_p, line), Self::limits::<L>(&self.keep_q, line)) };
         let [p3, p2, p1, p0, q0, q1, q2, q3] = *rows;
-        // Första och sista linjen av varje fyra bestämmer för alla fyra.
+        // The first and last line of every four decide for all four.
         let dp = p2.minus(p1.plus(p1)).plus(p0).abs();
         let dq = q2.minus(q1.plus(q1)).plus(q0).abs();
         let both = dp.plus(dq);
@@ -353,8 +353,8 @@ impl<P: Pixel> Edge<'_, P> {
         let mut new = [p2, p1, p0, q0, q1, q2];
         if weak.any() {
             let zero = L::all(0);
-            // ( 9 * a - 3 * b + 8 ) >> 4, räknat så att det ryms i sexton
-            // bitar också med tolv bitars punkter.
+            // ( 9 * a - 3 * b + 8 ) >> 4, computed so that it fits in sixteen
+            // bits also with twelve-bit pixels.
             let (a, b) = (q0.minus(p0), q1.minus(p1));
             let rest = a.minus(b).minus(b).minus(b).down::<1>();
             let four = a.plus(a).plus(a.plus(a));
@@ -406,13 +406,13 @@ impl<P: Pixel> Edge<'_, P> {
         true
     }
 
-    /// Samma sak som `chroma_edge`. Raderna är p1, p0, q0 och q1.
+    /// The same thing as `chroma_edge`. The rows are p1, p0, q0 and q1.
     ///
     /// # Safety
-    /// Som `limits`.
+    /// Like `limits`.
     #[inline(always)]
     unsafe fn chroma_lines<L: Lanes>(&self, rows: &mut [L; 4], line: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         let (tc, keep_p, keep_q) =
             unsafe { (Self::limits::<L>(&self.tc, line), Self::limits::<L>(&self.keep_p, line), Self::limits::<L>(&self.keep_q, line)) };
         let [p1, p0, q0, q1] = *rows;
@@ -431,7 +431,7 @@ impl<P: Pixel> Dec<'_, P> {
         i32::from(self.info.qp[(y >> self.log2_min_cb) * self.info.wcb + (x >> self.log2_min_cb)])
     }
 
-    /// tC för en färgkant (8-382 till 8-384).
+    /// tC for a color edge (8-382 to 8-384).
     #[inline]
     fn chroma_tc(&self, c: usize, qp: i32, tc_offset: i32) -> i32 {
         let index = qp + i32::from(if c == 1 { self.pps.cb_qp_offset } else { self.pps.cr_qp_offset });
@@ -444,9 +444,9 @@ impl<P: Pixel> Dec<'_, P> {
         i32::from(TC[(qpc + 2 + tc_offset).clamp(0, 53) as usize]) << (self.depth_chroma - 8)
     }
 
-    /// Filtrerar alla kanter i en trädrad: först de lodräta, sedan de
-    /// vågräta, med radens överkant. Alla träd i raden och raden ovanför
-    /// ska vara avkodade.
+    /// Filters all edges in a CTU row: first the vertical ones, then the
+    /// horizontal ones, including the top edge of the row. All CTUs in the row and the row above
+    /// must be decoded.
     pub(super) fn deblock_row(&mut self, row: usize) {
         let _step = step::enter(Step::Strengths);
         let pic = self.pic;
@@ -457,8 +457,8 @@ impl<P: Pixel> Dec<'_, P> {
         let (w8, rows4, rows8) = (width / 8, (y1 - y0) / 4, (y1 - y0) / 8);
         let exempt = self.sps.pcm.is_some_and(|pcm| pcm.loop_filter_disabled) || self.pps.transquant_bypass_enabled;
 
-        // bS för varje kantbit: lodräta kanter var åttonde punkt i bitar om
-        // fyra rader, vågräta var åttonde rad i bitar om fyra punkter.
+        // bS for each piece of edge: vertical edges every eighth pixel in pieces of
+        // four rows, horizontal ones every eighth row in pieces of four pixels.
         let mut vertical = std::mem::take(&mut self.info.bs[0]);
         let mut horizontal = std::mem::take(&mut self.info.bs[1]);
         vertical.clear();
@@ -487,8 +487,8 @@ impl<P: Pixel> Dec<'_, P> {
             let x1 = (x0 + ctb).min(width);
             let (first, last) = (x0 >> 2, x1 >> 2);
             let (flags, mvf) = (&self.info.flags[..], &self.info.mvf[..]);
-            // Rutorna där rörelsen avgör, en i taget. `other` är hur långt
-            // bort rutan på andra sidan kanten ligger.
+            // The squares where the motion decides, one at a time. `other` is how far
+            // away the square on the other side of the edge lies.
             let moved = |mut bs: u64, mut rest: u64, at: usize, other: usize| {
                 while rest != 0 {
                     let bit = rest.trailing_zeros();
@@ -502,7 +502,7 @@ impl<P: Pixel> Dec<'_, P> {
                 let line = ((y0 >> 2) + j) * w4;
                 for part in (first..last).step_by(8) {
                     let q = marked(&flags[line + part..line + last]);
-                    // Varannan ruta kan ha en kant till vänster som ska filtreras.
+                    // Every other square can have an edge to the left that is to be filtered.
                     let (p, open) = if part > first || left_open {
                         (q << 8 | u64::from(flags[line + part - 1]), 0x0001_0001_0001_0001)
                     } else {
@@ -541,7 +541,7 @@ impl<P: Pixel> Dec<'_, P> {
         self.info.bs = [vertical, horizontal];
     }
 
-    /// Skivans beta_offset och tc_offset för trädet som punkten ligger i.
+    /// The slice's beta_offset and tc_offset for the CTU that the pixel lies in.
     #[inline]
     fn offsets(&self, x: usize, y: usize) -> (i32, i32) {
         let rs = (y >> self.log2_ctb) * self.info.wctb + (x >> self.log2_ctb);
@@ -554,8 +554,8 @@ impl<P: Pixel> Dec<'_, P> {
         let (y0, y1) = (row << self.log2_ctb, ((row + 1) << self.log2_ctb).min(self.height));
         let (w8, rows4, rows8) = (width / 8, (y1 - y0) / 4, (y1 - y0) / 8);
         let depth = self.depth_luma;
-        // beta och tC, och vilka sidor som ska lämnas. Skivans tal gäller
-        // hela trädet, och slås upp när kanten går in i nästa.
+        // beta and tC, and which sides to leave alone. The slice's numbers apply to
+        // the whole CTU, and are looked up when the edge enters the next.
         let (mut tree, mut offsets) = (usize::MAX, (0, 0));
         let mut limits = |dec: &Self, p: (usize, usize), q: (usize, usize), bs: u8| {
             let qp = (dec.qp_at(q.0, q.1) + dec.qp_at(p.0, p.1) + 1) >> 1;
@@ -566,11 +566,11 @@ impl<P: Pixel> Dec<'_, P> {
             let beta = i16::from(BETA[(qp + beta_offset).clamp(0, 51) as usize]) << (depth - 8);
             let tc = i16::from(TC[(qp + 2 * (i32::from(bs) - 1) + tc_offset).clamp(0, 53) as usize]) << (depth - 8);
             let skip = |x: usize, y: usize| -i16::from(exempt && dec.cu_at(x, y) & CU_NO_FILTER != 0);
-            // Utan tC ändras inget.
+            // Without tC nothing changes.
             [if tc == 0 { 0 } else { beta }, tc, skip(p.0, p.1), skip(q.0, q.1)]
         };
         let (path, stride) = (self.path, self.planes[0].stride);
-        // Lodräta kanter åtta rader i taget, och vågräta sexton punkter.
+        // Vertical edges eight rows at a time, and horizontal ones sixteen pixels.
         let step = step::enter(Step::EdgeUpright);
         for j in (0..rows4).step_by(2) {
             let y = y0 + 4 * j;
@@ -612,7 +612,7 @@ impl<P: Pixel> Dec<'_, P> {
         }
     }
 
-    /// Färgen filtreras bara där bS är 2, på ett rutnät om åtta färgpunkter.
+    /// The color is only filtered where bS is 2, on a grid of eight color pixels.
     fn deblock_chroma(&mut self, row: usize, vertical: &[u8], horizontal: &[u8], exempt: bool) {
         let _step = step::enter(Step::EdgeChroma);
         let (w4, width) = (self.info.w4, self.width);
@@ -620,7 +620,7 @@ impl<P: Pixel> Dec<'_, P> {
         let (y0, y1) = (row << self.log2_ctb, ((row + 1) << self.log2_ctb).min(self.height));
         let w8 = width / 8;
         let depth = self.depth_chroma;
-        // tC för de två färgerna, och vilka sidor som ska lämnas.
+        // tC for the two colors, and which sides to leave alone.
         let limits = |dec: &Self, p: (usize, usize), q: (usize, usize)| {
             let qp = (dec.qp_at(q.0, q.1) + dec.qp_at(p.0, p.1) + 1) >> 1;
             let (_, tc_offset) = dec.offsets(q.0, q.1);
@@ -628,8 +628,8 @@ impl<P: Pixel> Dec<'_, P> {
             [dec.chroma_tc(1, qp, tc_offset) as i16, dec.chroma_tc(2, qp, tc_offset) as i16, skip(p.0, p.1), skip(q.0, q.1)]
         };
         let (path, stride) = (self.path, self.planes[1].stride);
-        // Lodräta kanter: var åttonde färgpunkt, i bitar om fyra färgrader,
-        // två bitar i taget.
+        // Vertical edges: every eighth color pixel, in pieces of four color rows,
+        // two pieces at a time.
         let (first, last) = (y0 >> sy, y1 >> sy);
         for yc in (first..last).step_by(8) {
             let lines = (last - yc).min(8);
@@ -654,8 +654,8 @@ impl<P: Pixel> Dec<'_, P> {
                 }
             }
         }
-        // Vågräta kanter: var åttonde färgrad, i bitar om fyra färgpunkter,
-        // fyra bitar i taget.
+        // Horizontal edges: every eighth color row, in pieces of four color pixels,
+        // four pieces at a time.
         for yc in (first..last).step_by(8) {
             let y = yc << sy;
             if y == 0 {
@@ -690,7 +690,7 @@ mod prov {
     use super::*;
     use crate::video::lanes::Path;
 
-    /// Kanter åt båda håll med alla gränser, i släta och brokiga bilder.
+    /// Edges in both directions with all limits, in smooth and busy pictures.
     fn compare<P: Pixel + std::fmt::Debug>(depth: u32) {
         let mut state = 0x2545_f491_4f6c_dd1du64 + u64::from(depth);
         let mut below = |limit: usize| {
@@ -706,7 +706,7 @@ mod prov {
             let lines = 4 * (1 + below(if level { 4 } else { 2 }));
             let reach = if luma { 4 } else { 2 };
             let (height, at) = if level { (2 * reach, reach * STRIDE + 8 * below(3)) } else { (lines, 8 * (1 + below(3))) };
-            // Hur mycket punkterna skiljer sig, och steget över kanten.
+            // How much the pixels differ, and the step across the edge.
             let most = (1i32 << depth) - 1;
             let (noise, step, base) = ([1, 3, 12, 64, 1 << depth][below(5)], below(40) as i32 - 20, below(1 << depth) as i32);
             let picture: Vec<P> = (0..height * STRIDE)

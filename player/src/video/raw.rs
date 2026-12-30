@@ -1,7 +1,7 @@
-//! En parameter så som den låg i strömmen.
+//! A parameter set as it was in the stream.
 use std::sync::Arc;
 
-/// Räknas aldrig som olika: det tolkade innehållet avgör om något har ändrats.
+/// Never counts as different: the parsed content decides whether something has changed.
 #[derive(Clone)]
 pub struct Raw(pub Arc<[u8]>);
 

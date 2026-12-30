@@ -1,7 +1,7 @@
-//! Ett låtsat Android: `libmediandk.so`, där kretsen är vår egen programvara. Den får bara
-//! byten och tider, som en riktig krets, och lämnar bilderna i buffertar som kan ligga på
-//! alla de sätt som en telefons kan. Allt som skapas räknas, och det som släpps för tidigt
-//! eller används efteråt syns.
+//! A mock Android: `libmediandk.so`, where the chip is our own software. It only gets
+//! bytes and times, like a real chip, and leaves the pictures in buffers that can be laid out in
+//! all the ways that those of a phone can. Everything created is counted, and what is released too early
+//! or used afterwards shows.
 use crate::common::{Seen, play, same};
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::video::card::{Choice, Codec as Stream, Engine, Fault, Route};
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 type Raw = *mut c_void;
 
-/// Funktionerna som kan gå fel.
+/// The functions that can go wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Call {
     Create,
@@ -41,7 +41,7 @@ pub const CALLS: [Call; 15] = [
     Call::Acquire, Call::Shape, Call::Plane, Call::Hardware,
 ];
 
-/// Hur åtta bitar ligger. Tio ligger alltid som P010.
+/// How eight bits are laid out. Ten are always laid out as P010.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Order {
     #[default]
@@ -50,15 +50,15 @@ pub enum Order {
     Three,
 }
 
-/// Vilken del av bilden som bufferten har, och vad kretsen säger om den.
+/// Which part of the picture the buffer has, and what the chip says about it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Cut {
-    /// Allt, och var den synliga delen ligger.
+    /// Everything, and where the visible part is.
     #[default]
     Said,
-    /// Allt, utan ett ord om det.
+    /// Everything, without a word about it.
     Silent,
-    /// Bara den synliga delen.
+    /// Only the visible part.
     Visible,
 }
 
@@ -66,22 +66,22 @@ pub enum Cut {
 pub struct Setup {
     pub order: Order,
     pub cut: Cut,
-    /// Raderna är en jämn multipel av så många byte, och raderna så många.
+    /// The rows are an even multiple of this many bytes, and the rows this many.
     pub align: usize,
-    /// Så många färdiga bilder håller kretsen inne tills den får fler.
+    /// The chip holds on to this many finished pictures until it gets more.
     pub delay: usize,
-    /// Så många gånger är nästa bild inte klar när någon frågar.
+    /// This many times the next picture is not done when someone asks.
     pub late: usize,
-    /// Tiderna delas ut i storleksordning, vems de än var.
+    /// The times are handed out in order of size, whosever they were.
     pub sorts: bool,
-    /// Kretsen börjar bara på en IDR-bild.
+    /// The chip only starts on an IDR picture.
     pub only_idr: bool,
-    /// Bara en avkodare i programvara.
+    /// Only a decoder in software.
     pub software: bool,
     pub nameless: bool,
-    /// Tio bitar blir åtta.
+    /// Ten bits become eight.
     pub shallow: bool,
-    /// Bilden med det numret kommer aldrig ut.
+    /// The picture with that number never comes out.
     pub drops: Option<usize>,
     pub fail: Option<(Call, usize)>,
     pub hang: Option<(Call, usize)>,
@@ -101,10 +101,10 @@ pub struct World {
     pub setup: Setup,
     pub wrong: Mutex<Vec<String>>,
     calls: Mutex<HashMap<Call, usize>>,
-    /// Saker som finns: avkodare, format, läsare och bilder.
+    /// Things that exist: decoders, formats, readers and pictures.
     pub alive: [AtomicIsize; 4],
     pub decoded: AtomicUsize,
-    /// Bilder som OpenGL har öppna.
+    /// Pictures that OpenGL has open.
     pub opened: AtomicIsize,
     pub flushes: AtomicUsize,
     over: AtomicBool,
@@ -128,7 +128,7 @@ impl World {
         self.calls.lock().unwrap().get(&call).copied().unwrap_or(0)
     }
 
-    /// Räknar anropet. Sant när det ska gå fel.
+    /// Counts the call. True when it should go wrong.
     fn fails(&self, call: Call) -> bool {
         let at = {
             let mut calls = self.calls.lock().unwrap();
@@ -146,11 +146,11 @@ impl World {
     }
 }
 
-/// Ett fel som inget i spelaren känner igen.
+/// An error that nothing in the player recognizes.
 const BROKEN: i32 = -4242;
 
-/// Det som ligger bakom en pekare. Skalet släpps aldrig, så att den som använder något
-/// för sent syns i stället för att läsa skräp.
+/// What is behind a pointer. The shell is never released, so that anyone using something
+/// too late shows up instead of reading junk.
 struct Shell<T> {
     world: Weak<World>,
     kind: usize,
@@ -164,7 +164,7 @@ impl<T> Shell<T> {
         Box::into_raw(Box::new(Self { world: Arc::downgrade(world), kind, alive: AtomicBool::new(true), inside: Mutex::new(inside) })).cast()
     }
 
-    /// Världen är borta när provet är slut och en tråd har hängt sig.
+    /// The world is gone when the test has ended and a thread has hung.
     unsafe fn get(raw: Raw) -> Option<(Arc<World>, &'static Self)> {
         let shell = unsafe { &*raw.cast::<Self>() };
         let world = shell.world.upgrade()?;
@@ -190,16 +190,16 @@ struct Format {
     bytes: HashMap<String, Vec<u8>>,
 }
 
-/// En bild i kretsens buffert.
+/// A picture in the chip's buffer.
 pub struct Buffer {
     pub size: (usize, usize),
     pub crop: Crop,
     pub deep: bool,
-    /// Alla plan i följd, som byte.
+    /// All planes in sequence, as bytes.
     pub data: Vec<u8>,
-    /// Var varje plan börjar, byte per rad och per punkt.
+    /// Where each plane starts, bytes per row and per sample.
     pub planes: [(usize, usize, usize); 3],
-    /// Bara för att OpenGL ska se det.
+    /// Only for OpenGL to see it.
     pub reads: AtomicIsize,
 }
 
@@ -227,7 +227,7 @@ struct CodecInside {
     ready: VecDeque<(i64, Option<Arc<Buffer>>, u32)>,
     out: HashMap<usize, (i64, Option<Arc<Buffer>>)>,
     next: usize,
-    /// Tider som inte har kommit ut, för den som sorterar.
+    /// Times that have not come out, for the one that sorts.
     times: Vec<i64>,
     asked: usize,
     ended: bool,
@@ -242,7 +242,7 @@ fn world<const N: usize>() -> Option<Arc<World>> {
     WORLDS.lock().unwrap()[N].upgrade()
 }
 
-/// Funktionerna som inte får någon pekare att hitta sin värld med, en av varje per plats.
+/// The functions that get no pointer to find their world with, one of each per slot.
 macro_rules! slots {
     ($name:ident) => {
         slots!($name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31)
@@ -250,7 +250,7 @@ macro_rules! slots {
     ($name:ident; $($n:literal)*) => { [$($name::<$n> as *const c_void),*] };
 }
 
-/// Biblioteket i den världen.
+/// The library in that world.
 pub fn load(world: &Arc<World>) -> Arc<Ndk> {
     let slot = loop {
         let mut worlds = WORLDS.lock().unwrap();
@@ -424,7 +424,7 @@ unsafe extern "C" fn dequeue_input(raw: Raw, _: i64) -> isize {
         return BROKEN as isize;
     }
     let mut c = shell.inside.lock().unwrap();
-    // Med för många färdiga bilder får kretsen inte plats med fler.
+    // With too many finished pictures the chip has no room for more.
     if c.ready.len() >= 6 + world.setup.delay {
         return -1;
     }
@@ -500,14 +500,14 @@ unsafe extern "C" fn queue_input(raw: Raw, at: usize, offset: c_long, size: usiz
     0
 }
 
-/// Lägger bilden så som den här telefonen gör det. Allt utanför är skräp.
+/// Lays out the picture the way this phone does it. Everything outside is junk.
 fn laid(setup: &Setup, picture: &dopeplayer::video::Picture) -> Buffer {
     let Pixels::Memory { owner, at } = &picture.pixels else { panic!("bilden är inte i minnet") };
     let (w, h) = (picture.format.width, picture.format.height);
     let whole = owner.plane(0);
     let (from, size) = match setup.cut {
         Cut::Visible => (*at, (w.next_multiple_of(2), h.next_multiple_of(2))),
-        // Vår egen kan ha en bredare buffert än den kodade bilden.
+        // Our own can have a wider buffer than the coded picture.
         _ => ((0, 0), ((at.0 + w).next_multiple_of(16).min(whole.width), (at.1 + h).next_multiple_of(16).min(whole.height).next_multiple_of(2))),
     };
     let size = if setup.cut == Cut::Visible { size } else { (size.0.next_multiple_of(2), size.1) };
@@ -534,7 +534,7 @@ fn laid(setup: &Setup, picture: &dopeplayer::video::Picture) -> Buffer {
         let view = owner.plane(n);
         for y in 0..size.1 >> shift {
             for x in 0..size.0 >> shift {
-                // Den synliga delen kan vara udda, och då finns det inget mer.
+                // The visible part can be odd, and then there is nothing more.
                 let from = (from.1 / (1 << shift) + y).min(view.height - 1) * view.stride + (from.0 / (1 << shift) + x).min(view.width - 1);
                 let to = begin + y * row + x * step;
                 match view.samples {
@@ -682,7 +682,7 @@ unsafe extern "C" fn image_delete(raw: Raw) {
     if image.buffer.reads.load(SeqCst) != 0 {
         world.wrong("bilden släpps medan OpenGL har den öppen");
     }
-    // Kretsen skriver nästa bild i den direkt.
+    // The chip writes the next picture into it at once.
     if let Some((_, reader)) = unsafe { Shell::<ReaderInside>::get(image.reader as Raw) } {
         reader.inside.lock().unwrap().taken -= 1;
     }
@@ -715,7 +715,7 @@ unsafe extern "C" fn plane_data(raw: Raw, n: c_int, out: *mut *mut u8, length: *
         let (begin, row, step) = image.buffer.planes[n as usize];
         let rows = image.buffer.size.1 >> u32::from(n > 0);
         let points = image.buffer.size.0 >> u32::from(n > 0);
-        // Den sista raden är bara så lång som den behöver.
+        // The last row is only as long as it needs to be.
         let one = if image.buffer.deep { 2 } else { 1 };
         unsafe {
             *out = image.buffer.data.as_ptr().add(begin).cast_mut();
@@ -745,14 +745,14 @@ unsafe extern "C" fn hardware(raw: Raw, out: *mut Raw) -> i32 {
     unsafe { with(raw, Some(Call::Hardware), put) }
 }
 
-/// Bufferten bakom det som `AImage_getHardwareBuffer` gav, för den som låtsas vara EGL.
+/// The buffer behind what `AImage_getHardwareBuffer` gave, for the one that pretends to be EGL.
 pub unsafe fn opened<R>(raw: Raw, f: impl FnOnce(&World, &Arc<Buffer>) -> R) -> Option<R> {
     let (world, shell) = unsafe { ImageShell::get(raw) }?;
     let image = shell.inside.lock().unwrap();
     Some(f(&world, &image.buffer))
 }
 
-/// Telefonen, och en motor på den varje gång någon öppnar kretsen.
+/// The phone, and an engine on it every time someone opens the chip.
 pub struct Phone {
     pub choice: Choice,
     pub world: Arc<World>,
@@ -776,14 +776,14 @@ pub fn phone(setup: Setup, direct: bool, retry: Duration) -> Phone {
 }
 
 impl Drop for Phone {
-    /// Den som har hängt sig får gå.
+    /// The one that has hung may go.
     fn drop(&mut self) {
         self.world.over.store(true, SeqCst);
     }
 }
 
 impl Phone {
-    /// Inget gjordes fel och inget är kvar. Ger antalet bilder som kretsen fick.
+    /// Nothing was done wrong and nothing is left. Returns the number of pictures that the chip got.
     pub fn sound(&self, what: &str) -> usize {
         let world = &self.world;
         let left = || world.alive.iter().map(|n| n.load(SeqCst)).collect::<Vec<_>>();
@@ -806,7 +806,7 @@ impl Phone {
     }
 }
 
-/// Hela strömmen på kretsen, lika som i programvaran.
+/// The whole stream on the chip, the same as in the software.
 pub fn whole(codec: Codec, packets: &[Packet], software: &[Seen], setup: Setup, what: &str) -> usize {
     let phone = phone(setup, false, LONG);
     let (pictures, routes) = phone.play(codec, packets);
@@ -816,8 +816,8 @@ pub fn whole(codec: Codec, packets: &[Packet], software: &[Seen], setup: Setup, 
     decoded
 }
 
-/// En ström som kretsen kanske inte klarar hela vägen. Bilderna till `check`, och sant när
-/// den gick hela vägen på kretsen.
+/// A stream that the chip may not handle all the way. The pictures to `check`, and true when
+/// it went all the way on the chip.
 pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, check: impl FnOnce(&[Seen], &str)) -> bool {
     let phone = phone(setup, false, LONG);
     let (pictures, routes) = phone.play(codec, packets);
@@ -827,7 +827,7 @@ pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, check:
     routes.len() == 1 && routes[0].card.is_some()
 }
 
-/// En ström på alla sorters telefoner, och på sådana som går sönder överallt.
+/// A stream on all kinds of phones, and on those that break everywhere.
 pub fn all(codec: Codec, packets: &[Packet], what: &str) {
     let software = crate::common::alone(codec, &[], packets);
     for setup in setups() {
@@ -856,9 +856,9 @@ pub fn all(codec: Codec, packets: &[Packet], what: &str) {
         places.dedup();
         for at in places {
             let (phone, routes) = broken(Setup { fail: Some((call, at)), ..base });
-            // Hur många gånger kretsen tillfrågas beror på hur fort det går, så felet kan
-            // komma aldrig eller när alla bilder redan är ute. Tio bitar har en läsare till
-            // att prova.
+            // How many times the chip is asked depends on how fast it goes, so the error can
+            // come never or when all pictures are already out. Ten bits have one more reader to
+            // try.
             let done = phone.world.decoded.load(SeqCst) == every;
             let polled = matches!(call, Call::Input | Call::Output) && (phone.world.times(call) <= at || done);
             let spare = matches!(call, Call::Configure | Call::Start | Call::Reader | Call::Window);
@@ -870,7 +870,7 @@ pub fn all(codec: Codec, packets: &[Packet], what: &str) {
         let (phone, routes) = broken(Setup { hang: Some(hang), ..base });
         assert!(lost(&routes) && phone.ndk.stuck.load(SeqCst) == 1, "{what}: {routes:?} när {hang:?} hänger");
         assert!(begun.elapsed() < Duration::from_secs(12), "{what}: {hang:?} höll fast spelaren");
-        // Så länge tråden sitter fast öppnas ingen ny.
+        // As long as the thread is stuck no new one is opened.
         let (_, routes) = phone.play(codec, packets);
         assert!(routes.len() == 1 && routes[0].card.is_none(), "{routes:?}");
     }
@@ -881,7 +881,7 @@ pub fn all(codec: Codec, packets: &[Packet], what: &str) {
     println!("{what}: {} bilder, {tried} omgångar", software.len());
 }
 
-/// Uppehåll mitt i: allt ska ut, och nästa bild börjar om på samma krets.
+/// A pause in the middle: everything must come out, and the next picture starts over on the same chip.
 pub fn pause(codec: Codec, parts: &[&[Packet]], what: &str) {
     let run = |choice: &Choice| {
         let mut decoder = Decoder::new(codec, &[]).unwrap();
@@ -907,7 +907,7 @@ pub fn pause(codec: Codec, parts: &[&[Packet]], what: &str) {
     }
 }
 
-/// Kretsen försvinner en gång, och tas i bruk igen vid nästa nyckelbild.
+/// The chip disappears once, and is taken into use again at the next key frame.
 pub fn back(codec: Codec, packets: &[Packet], what: &str) {
     let phone = phone(Setup { fail: Some((Call::Release, 5)), ..setups()[1] }, false, Duration::ZERO);
     let (pictures, routes) = phone.play(codec, packets);
@@ -916,7 +916,7 @@ pub fn back(codec: Codec, packets: &[Packet], what: &str) {
     assert_eq!(routes.iter().map(|r| r.card.is_some()).collect::<Vec<_>>(), [true, false, true], "{what}: {routes:?}");
 }
 
-/// Strömmar som kretsen inte ska få, eller inte klarar: programvaran från första bilden.
+/// Streams that the chip must not get, or cannot handle: the software from the first picture.
 pub fn refused(codec: Codec, packets: &[Packet], setup: Setup, why: &str) {
     let phone = phone(setup, false, LONG);
     let (pictures, routes) = phone.play(codec, packets);

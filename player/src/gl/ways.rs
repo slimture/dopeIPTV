@@ -1,6 +1,6 @@
-//! Vägarna från avkodaren till OpenGL utan datorns minne: MediaCodecs buffertar
-//! (hardware.rs), minne från Vulkan (share.rs) och i Linux ytor från VA-API (dmabuf.rs). Bilden
-//! själv säger vilken.
+//! The ways from the decoder to OpenGL without the computer's memory: MediaCodec's buffers
+//! (hardware.rs), memory from Vulkan (share.rs) and in Linux surfaces from VA-API (dmabuf.rs). The
+//! picture itself says which one.
 #[cfg(target_os = "linux")]
 use super::dmabuf;
 use super::{hardware, share};
@@ -13,21 +13,21 @@ pub struct Share {
     memory: Option<share::Share>,
     #[cfg(target_os = "linux")]
     surfaces: Option<dmabuf::Share>,
-    /// Den senaste bilden kom från MediaCodec.
+    /// The latest picture came from MediaCodec.
     copied: bool,
 }
 
 impl Share {
-    /// `None` när OpenGL inte kan ta emot något.
+    /// `None` when OpenGL cannot receive anything.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, som för `Renderer`.
+    /// The context is current, as for `Renderer`.
     pub unsafe fn new(get: &dyn Fn(&CStr) -> *const c_void) -> Option<Self> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         let (hardware, memory) = unsafe { (hardware::Share::new(get), share::Share::new(get)) };
         let any = hardware.is_some() || memory.is_some();
         #[cfg(target_os = "linux")]
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         let surfaces = unsafe { dmabuf::Share::new(get) }.map_err(crate::video::vaapi::share::refuse).ok();
         #[cfg(target_os = "linux")]
         let any = any || surfaces.is_some();
@@ -41,13 +41,13 @@ impl Share {
         self.surfaces.iter_mut().for_each(|share| share.enable(on));
     }
 
-    /// Texturerna är vanliga, och får läsas som alla andra. Annars är de kortets egna, utan
-    /// mellanstorlekar.
+    /// The textures are ordinary, and may be read like all others. Otherwise they are the GPU's own,
+    /// without mipmaps.
     pub fn plain(&self) -> bool {
         self.copied || self.memory.as_ref().is_some_and(share::Share::plain)
     }
 
-    /// Så stort värde har en punkt som är full i texturen.
+    /// The value of a pixel that is full in the texture.
     pub fn whole(&self, depth: u8) -> f32 {
         match &self.memory {
             Some(memory) if !self.copied => memory.whole(depth),
@@ -58,9 +58,9 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn textures(&mut self, picture: &Arc<Picture>) -> Option<[u32; 2]> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             let own = self.hardware.as_mut().and_then(|share| share.textures(picture));
             self.copied = own.is_some();
@@ -72,19 +72,19 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn leave(&mut self, picture: Arc<Picture>) {
-        // SAFETY: enligt ovan. MediaCodecs bilder har en egen kopia.
+        // SAFETY: as stated above. MediaCodec's pictures have a copy of their own.
         self.memory.iter_mut().for_each(|share| unsafe { share.leave(picture.clone()) });
         #[cfg(target_os = "linux")]
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         self.surfaces.iter_mut().for_each(|share| unsafe { share.leave(picture.clone()) });
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn sweep(&mut self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.hardware.iter_mut().for_each(|share| share.sweep());
             self.memory.iter_mut().for_each(|share| share.sweep());
@@ -94,9 +94,9 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn settle(&mut self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.hardware.iter_mut().for_each(|share| share.settle());
             self.memory.iter_mut().for_each(|share| share.settle());
@@ -106,9 +106,9 @@ impl Share {
     }
 
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn end(&mut self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.hardware.iter_mut().for_each(|share| share.end());
             self.memory.iter_mut().for_each(|share| share.end());

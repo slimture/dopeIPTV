@@ -1,5 +1,5 @@
-//! Bildminnet: bildordning (ITU-T H.265, 8.3.1), referensuppsättningar
-//! (8.3.2), referenslistor (8.3.4) och ordningen bilderna visas i (C.5.2).
+//! The decoded picture buffer: picture order count (ITU-T H.265, 8.3.1), reference picture sets
+//! (8.3.2), reference lists (8.3.4) and the order the pictures are shown in (C.5.2).
 use std::collections::VecDeque;
 
 use super::picture::{Event, RefPic, Shown, Trust};
@@ -19,18 +19,18 @@ struct Stored {
     id: u32,
     poc: i32,
     mark: Mark,
-    /// "needed for output", och PicLatencyCount.
+    /// "needed for output", and PicLatencyCount.
     output: bool,
     latency: u32,
-    /// Vad bilden är värd som referens.
+    /// What the picture is worth as a reference.
     trust: Trust,
     cover: u32,
-    /// Bilden som avkodas just nu.
+    /// The picture being decoded right now.
     current: bool,
     shown: Option<Shown>,
 }
 
-/// Det som bildminnet bestämmer när en bild börjar.
+/// What the decoded picture buffer decides when a picture begins.
 pub(super) struct Begun {
     pub id: u32,
     pub poc: i32,
@@ -44,23 +44,23 @@ pub(super) struct Begun {
 pub(super) struct Dpb {
     frames: Vec<Stored>,
     next_id: u32,
-    /// slice_pic_order_cnt_lsb och PicOrderCntMsb för prevTid0Pic.
+    /// slice_pic_order_cnt_lsb and PicOrderCntMsb for prevTid0Pic.
     prev_tid0: (u32, i32),
-    /// Samma sak före den påbörjade bilden, om den ska ångras.
+    /// The same thing before the started picture, in case it is undone.
     saved: (u32, i32),
-    /// Bildordningen för den senast visade bilden i sekvensen.
+    /// The picture order count of the most recently shown picture in the sequence.
     last_output: Option<i32>,
-    /// Gånger minnet var fullt utan att något gick att visa.
+    /// Times memory was full without anything being possible to show.
     pub overflows: u64,
 }
 
 impl Dpb {
-    /// Första skivan i en ny bild: räknar ut bildordningen, väljer ut
-    /// referenserna och visar det som ska ut före bilden (C.5.2.2).
-    /// `start` är NoRaslOutputFlag för en IRAP-bild, och `discard` är
+    /// The first slice of a new picture: computes the picture order count, selects
+    /// the references and shows what must go out before the picture (C.5.2.2).
+    /// `start` is NoRaslOutputFlag for an IRAP picture, and `discard` is
     /// NoOutputOfPriorPicsFlag.
     pub fn begin(&mut self, h: &SliceHeader, sps: &Sps, start: bool, discard: bool, events: &mut VecDeque<Event>) -> Begun {
-        // (8-1) och (8-2).
+        // (8-1) and (8-2).
         let max = 1i32 << sps.log2_max_poc_lsb;
         let lsb = h.pic_order_cnt_lsb as i32;
         let msb = if start {
@@ -85,8 +85,8 @@ impl Dpb {
                 frame.mark = Mark::Unused;
             }
         }
-        // (8-5): de långa referenserna väljs först, och bara de får
-        // pekas ut med de lägsta bitarna av bildordningen.
+        // (8-5): the long-term references are selected first, and only they may
+        // be pointed out with the lowest bits of the picture order count.
         let mut keep = vec![false; self.frames.len()];
         let mut long = Vec::with_capacity(h.long_term.len());
         for entry in &h.long_term {
@@ -133,7 +133,7 @@ impl Dpb {
             });
             (refs.len() - 1) as u8
         };
-        // Först de bilden får peka på: före, efter och långa. Sedan resten.
+        // First those the picture may point to: before, after and long-term. Then the rest.
         let negative = rps.num_negative;
         for &entry in short[..negative].iter().filter(|e| e.1) {
             let index = add(&mut begun.refs, entry, false);
@@ -163,8 +163,8 @@ impl Dpb {
             }
             self.last_output = None;
         } else {
-            // En bild som skulle ha visats före något som redan är visat:
-            // bildordningen har börjat om utan att strömmen sade det.
+            // A picture that should have been shown before something already shown:
+            // the picture order count has started over without the stream saying so.
             if h.pic_output && self.last_output.is_some_and(|last| poc <= last) {
                 self.bump_all(events);
                 self.last_output = None;
@@ -192,14 +192,14 @@ impl Dpb {
         begun
     }
 
-    /// Bilden blev aldrig något: den var ingen startpunkt.
+    /// The picture never became anything: it was not a starting point.
     pub fn abort(&mut self) {
         self.frames.retain(|f| !f.current);
         self.prev_tid0 = self.saved;
     }
 
-    /// Bilden är avkodad (C.5.2.3). `shown` är `None` för en bild som
-    /// inte ska visas.
+    /// The picture is decoded (C.5.2.3). `shown` is `None` for a picture that
+    /// is not to be shown.
     pub fn end(&mut self, sps: &Sps, trust: Trust, cover: u32, shown: Option<Shown>, events: &mut VecDeque<Event>) {
         let Some(current) = self.frames.iter().position(|f| f.current) else { return };
         let poc = self.frames[current].poc;
@@ -214,7 +214,7 @@ impl Dpb {
         while self.crowded(sps, false) && self.bump(events) {}
     }
 
-    /// Ska något visas nu? `full` räknar också med att minnet är fullt.
+    /// Should something be shown now? `full` also takes into account that memory is full.
     fn crowded(&self, sps: &Sps, full: bool) -> bool {
         let waiting = self.frames.iter().filter(|f| f.output).count();
         waiting > sps.reorder_pics()
@@ -222,8 +222,8 @@ impl Dpb {
             || full && self.frames.len() >= sps.dpb_size()
     }
 
-    /// Visar den första bilden i visningsordning (C.5.2.4). Falskt om
-    /// ingen väntar på att visas.
+    /// Shows the first picture in display order (C.5.2.4). False if
+    /// none is waiting to be shown.
     fn bump(&mut self, events: &mut VecDeque<Event>) -> bool {
         let first = self.frames.iter().enumerate().filter(|(_, f)| f.output).min_by_key(|(_, f)| f.poc);
         let Some((index, _)) = first else { return false };
@@ -245,7 +245,7 @@ impl Dpb {
         self.sweep(events);
     }
 
-    /// Släpper bilder som varken ska visas eller är referenser.
+    /// Releases pictures that are neither to be shown nor references.
     fn sweep(&mut self, events: &mut VecDeque<Event>) {
         self.frames.retain(|frame| {
             let keep = frame.output || frame.mark != Mark::Unused || frame.current;
@@ -256,8 +256,8 @@ impl Dpb {
         });
     }
 
-    /// Visar allt som väntar och släpper alla ytor. Nästa bild ska börja
-    /// en ny sekvens.
+    /// Shows everything that is waiting and releases all surfaces. The next picture must begin
+    /// a new sequence.
     pub fn reset(&mut self, events: &mut VecDeque<Event>) {
         while self.bump(events) {}
         for frame in self.frames.drain(..) {
@@ -266,7 +266,7 @@ impl Dpb {
         (self.prev_tid0, self.last_output) = ((0, 0), None);
     }
 
-    /// Något har gått förlorat: det som finns kvar kan vara fel bilder.
+    /// Something has been lost: what remains may be the wrong pictures.
     pub fn tear(&mut self) {
         for frame in &mut self.frames {
             frame.trust = frame.trust.min(Trust::Uncertain);
@@ -274,8 +274,8 @@ impl Dpb {
     }
 }
 
-/// RefPicList0 och RefPicList1 för en skiva (8.3.4), som platser i
-/// bildens referensuppsättning.
+/// RefPicList0 and RefPicList1 for a slice (8.3.4), as positions in
+/// the picture's reference picture set.
 #[doc(hidden)]
 pub fn ref_lists(h: &SliceHeader, before: &[u8], after: &[u8], long: &[u8]) -> [Vec<u8>; 2] {
     let total = before.len() + after.len() + long.len();
@@ -285,7 +285,7 @@ pub fn ref_lists(h: &SliceHeader, before: &[u8], after: &[u8], long: &[u8]) -> [
         if count == 0 || total == 0 {
             continue;
         }
-        // (8-8) och (8-10): de tre delarna om och om igen.
+        // (8-8) and (8-10): the three parts over and over again.
         let parts = if x == 0 { [before, after, long] } else { [after, before, long] };
         let temp: Vec<u8> = parts.iter().flat_map(|part| part.iter().copied()).cycle().take(count.max(total)).collect();
         *list = match &h.list_entries[x] {

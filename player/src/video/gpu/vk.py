@@ -1,9 +1,9 @@
-"""Skriver vk.rs: det av Vulkan som koden nämner, ur Khronos egna filer.
+"""Writes vk.rs: the part of Vulkan that the code mentions, from Khronos' own files.
 
-    python3 src/video/gpu/vk.py MAPP
+    python3 src/video/gpu/vk.py FOLDER
 
-MAPP är https://github.com/KhronosGroup/Vulkan-Headers, där registry/vk.xml och
-registry/video.xml är Apache-2.0 eller MIT. Bara namn och tal tas därifrån.
+FOLDER is https://github.com/KhronosGroup/Vulkan-Headers, where registry/vk.xml and
+registry/video.xml are Apache-2.0 or MIT. Only names and numbers are taken from there.
 """
 import re
 import sys
@@ -94,13 +94,13 @@ def rust(base, stars, constant):
         out = base
     if stars == 0:
         return out
-    # Bara den innersta stjärnan bryr sig om const.
+    # Only the innermost star cares about const.
     out = ("*const " if constant else "*mut ") + out
     return "*const " * (stars - 1) + out if constant else "*mut " * (stars - 1) + out
 
 
 def member(node):
-    """Namn, typ i Rust, och antalet bitar om det är ett bitfält."""
+    """Name, type in Rust, and the number of bits if it is a bit field."""
     whole = text(node) if node.find("comment") is None else text(node).replace(node.findtext("comment"), "")
     base, name = node.findtext("type"), node.findtext("name")
     before, after = whole.split(base, 1)
@@ -150,7 +150,7 @@ def want(name):
     elif category == "basetype" and t.findtext("type") in PLAIN:
         order.append(f"pub type {name} = {PLAIN[t.findtext('type')]};")
     else:
-        raise SystemExit(f"kan inte {category} {name}")
+        raise SystemExit(f"cannot do {category} {name}")
 
 
 def signature(name):
@@ -161,7 +161,7 @@ def signature(name):
     listed = []
     for p in params:
         n, t, _ = member(p)
-        if t.startswith("["):  # En vektor som argument är en pekare.
+        if t.startswith("["):  # An array as an argument is a pointer.
             t = "*const " + t[1:].split(";")[0]
         listed.append(f"{n}: {t}")
     back = c.findtext("proto/type")
@@ -191,19 +191,19 @@ def main():
         else:
             missing.append(name)
     if missing:
-        print("finns inte i Vulkan:", *missing, file=sys.stderr)
-    head = '''//! Det vi använder av Vulkan 1.3 och Vulkan Video. Skriven av `vk.py` ur Khronos
-//! vk.xml och video.xml (Apache-2.0 OR MIT). Ändra inte för hand.
+        print("not in Vulkan:", *missing, file=sys.stderr)
+    head = '''//! What we use of Vulkan 1.3 and Vulkan Video. Written by `vk.py` from Khronos'
+//! vk.xml and video.xml (Apache-2.0 OR MIT). Do not edit by hand.
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, dead_code, clippy::all)]
 #![cfg_attr(rustfmt, rustfmt_skip)]
 use std::ffi::{CStr, c_char, c_void};
 
-/// Allt är tal och pekare, så nollor är ett giltigt värde.
+/// Everything is numbers and pointers, so zeros are a valid value.
 macro_rules! zeroed {
     ($name:ident $(, sType: $kind:literal)?) => {
         impl Default for $name {
             fn default() -> Self {
-                // SAFETY: se ovan.
+                // SAFETY: see above.
                 #[allow(unused_mut)]
                 let mut new: Self = unsafe { std::mem::zeroed() };
                 $(new.sType = $kind;)?

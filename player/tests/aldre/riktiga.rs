@@ -1,6 +1,6 @@
-//! Riktiga filer mot FFmpeg. De får inte ligga i repot, så det här provar bara
-//! mappen i `PROVA_FILER`, och säger till när den inte finns. Filerna som
-//! användes står i `docs/ide.md`.
+//! Real files against FFmpeg. They must not be in the repo, so this only tests
+//! the folder in `PROVA_FILER`, and says so when it does not exist. The files that
+//! were used are listed in `docs/ide.md`.
 use super::bild::{play, share};
 use super::common::ffmpeg;
 use dopeplayer::demux::{Codec, Packet};
@@ -16,7 +16,7 @@ fn files(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// VC-1 utan behållare: startkoder i `.vc1`, och standardens bilaga L i `.rcv`.
+/// VC-1 without a container: start codes in `.vc1`, and annex L of the standard in `.rcv`.
 fn bare(kind: &str, data: &[u8]) -> Option<(Codec, Vec<Arc<Picture>>)> {
     let (codec, packets, private) = packets_of(kind, data)?;
     Some((codec, super::bild::decode(codec, &packets, &private)))
@@ -28,7 +28,7 @@ fn packets_of(kind: &str, data: &[u8]) -> Option<(Codec, Vec<Packet>, Vec<u8>)> 
     let (mut packets, mut private) = (Vec::new(), Vec::new());
     match kind {
         "vc1" => {
-            // Ett paket slutar där det kommer något annat än delar av bilden.
+            // A packet ends where something other than parts of the picture comes.
             let starts = (0..data.len() - 3).filter(|&n| data[n..n + 3] == [0, 0, 1]);
             let (mut from, mut pictured) = (0, false);
             for at in starts {
@@ -57,7 +57,7 @@ fn packets_of(kind: &str, data: &[u8]) -> Option<(Codec, Vec<Packet>, Vec<u8>)> 
     Some((codec, packets, private))
 }
 
-/// Bilderna i varje fil, eller de första av dem med `PROVA_BILDER`.
+/// The pictures in each file, or the first of them with `PROVA_BILDER`.
 #[test]
 fn riktiga_filer() {
     let Ok(folder) = std::env::var("PROVA_FILER") else { return println!("PROVA_FILER är inte satt: inget provat") };
@@ -87,7 +87,7 @@ fn riktiga_filer() {
             (Codec::Mjpeg, _) => "yuvj420p",
             _ => "yuv420p",
         };
-        // WMV8 har en egen transform i heltal.
+        // WMV8 has an integer transform of its own.
         let transform = if codec == Codec::Wmv(2) { "auto" } else { "faani" };
         let raw = ffmpeg(
             &[
@@ -116,7 +116,7 @@ fn riktiga_asf() {
     }
 }
 
-/// Klippta och ändrade paket får inte krascha eller ta lång tid.
+/// Cut and changed packets must not crash or take a long time.
 #[test]
 fn riktiga_skadade() {
     let Ok(folder) = std::env::var("PROVA_FILER") else { return println!("PROVA_FILER är inte satt: inget provat") };
@@ -132,7 +132,7 @@ fn riktiga_skadade() {
     }
 }
 
-/// Hur nära FFmpeg ljudet i varje fil kommer.
+/// How close to FFmpeg the audio in each file comes.
 #[test]
 fn riktiga_ljud() {
     let Ok(folder) = std::env::var("PROVA_FILER") else { return println!("PROVA_FILER är inte satt: inget provat") };

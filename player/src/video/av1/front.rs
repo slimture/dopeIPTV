@@ -1,5 +1,5 @@
-//! Tolkningen för den som avkodar på ett grafikkort: huvudena, var rutorna
-//! ligger, och vilka bilder som finns kvar. `decoder.rs` läser dem själv.
+//! The parsing for whoever decodes on a GPU: the headers, where the tiles
+//! are, and which pictures are still there. `decoder.rs` reads them itself.
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -9,25 +9,25 @@ use super::header::{FrameHeader, Metadata};
 use super::obu::{self, Obu, TileGroup};
 use crate::video::card::Event;
 
-/// En kodad bild.
+/// A coded picture.
 #[derive(Clone)]
 pub struct Coded {
     pub id: u32,
     pub header: Arc<FrameHeader>,
-    /// Bildens OBU:er, efter det som ska läsas före dem: sekvenshuvudet,
-    /// ljuset och en nyckelbild som visades. Alla har sin längd med.
+    /// The picture's OBUs, after what must be read before them: the sequence header,
+    /// the light data and a key frame that was shown. All include their length.
     pub data: Vec<u8>,
-    /// Var bildens första OBU börjar, och varje ruta.
+    /// Where the picture's first OBU begins, and each tile.
     pub start: usize,
     pub tiles: Vec<(u32, u32)>,
     pub pts: Option<u64>,
-    /// Bilderna på de åtta platserna innan den här.
+    /// The pictures in the eight slots before this one.
     pub held: [Option<Held>; NUM_REF_FRAMES],
-    /// Rutor saknas, i den eller i något den bygger på.
+    /// Tiles are missing, in it or in something it builds on.
     pub broken: bool,
 }
 
-/// En bild som finns kvar.
+/// A picture that is still there.
 #[derive(Clone)]
 pub struct Held {
     pub id: u32,
@@ -36,13 +36,13 @@ pub struct Held {
 }
 
 impl Coded {
-    /// Bilderna den hämtar ur, från LAST_FRAME till ALTREF_FRAME.
+    /// The pictures it fetches from, from LAST_FRAME to ALTREF_FRAME.
     pub fn refs(&self) -> Vec<Option<&Held>> {
         if self.header.frame_is_intra { Vec::new() } else { self.header.ref_frame_idx.iter().map(|&slot| self.held[slot].as_ref()).collect() }
     }
 }
 
-/// En bild att visa.
+/// A picture to show.
 #[derive(Clone)]
 pub struct Shown {
     pub id: u32,
@@ -50,11 +50,11 @@ pub struct Shown {
     pub colour: Colour,
     pub pts: Option<u64>,
     pub broken: bool,
-    /// Den är redan avkodad, och det här bad om den.
+    /// It is already decoded, and this asked for it.
     pub again: Option<Vec<u8>>,
 }
 
-/// En bild som tas emot.
+/// A picture being received.
 struct Pending {
     header: Arc<FrameHeader>,
     data: Vec<u8>,
@@ -67,19 +67,19 @@ pub struct Frontend {
     parser: obu::Parser,
     slots: [Option<Held>; NUM_REF_FRAMES],
     pending: Option<Pending>,
-    /// OBU:er som hör till nästa bild, och de som en ny början behöver.
+    /// OBUs that belong to the next picture, and the ones a fresh start needs.
     ahead: Vec<u8>,
     sequence: Vec<u8>,
-    /// Ljuset i bilderna, och skärmen de är gjorda för.
+    /// The light in the pictures, and the display they are made for.
     light: [Vec<u8>; 2],
     colour: Colour,
-    /// Med lager: den högsta bilden hittills i tidpunkten.
+    /// With layers: the highest picture so far in the time instant.
     layer: Option<(u8, Shown)>,
     count: u32,
     events: VecDeque<Event<Coded, Shown>>,
 }
 
-/// OBU:n med sin längd i. Ger också hur långt nyttolasten flyttade sig.
+/// The OBU with its length in it. Also gives how far the payload moved.
 fn sized(unit: &[u8]) -> (Vec<u8>, isize) {
     let Some(head) = obu::obu_header(unit).ok().filter(|head| !head.obu_has_size_field) else { return (unit.to_vec(), 0) };
     let mut out = unit[..head.header_len].to_vec();
@@ -100,7 +100,7 @@ impl Frontend {
         self.events.pop_front()
     }
 
-    /// Spårets inställningar ur Matroska eller MP4 (av1C).
+    /// The track's settings from Matroska or MP4 (av1C).
     pub fn configure(&mut self, record: &[u8]) {
         if let Ok(config) = obu::av1c(record) {
             self.units(config.config_obus, None);
@@ -113,7 +113,7 @@ impl Frontend {
         self.flush();
     }
 
-    /// Något saknas före nästa paket: inget visas förrän nästa nyckelbild.
+    /// Something is missing before the next packet: nothing is shown until the next key frame.
     pub fn discontinuity(&mut self) {
         self.pending = None;
         self.flush();
@@ -188,7 +188,7 @@ impl Frontend {
             }
             Ok(Obu::Ignored) => {}
             Err(_) => {
-                // Huvudet gick att läsa men inte rutorna: det lagar programvaran.
+                // The header could be read but not the tiles: the software repairs that.
                 if self.pending.is_none()
                     && let Some(header) = self.parser.frame_header().cloned()
                 {
@@ -211,7 +211,7 @@ impl Frontend {
         let Some(pending) = &mut self.pending else { return };
         let (own, moved) = sized(unit);
         for tile in group.iter().flat_map(|group| &group.tiles) {
-            // Rutan är en skiva ur `unit`.
+            // The tile is a slice of `unit`.
             let inside = tile.as_ptr() as usize - unit.as_ptr() as usize;
             let at = pending.data.len() + inside.wrapping_add_signed(moved);
             pending.tiles.push((at as u32, tile.len() as u32));
@@ -225,7 +225,7 @@ impl Frontend {
         }
     }
 
-    /// En bild som inte blev hel lagas av programvaran, på samma sätt här.
+    /// A picture that was not completed is repaired by the software, the same way here.
     fn close(&mut self, pts: Option<u64>) {
         let Some(pending) = &self.pending else { return };
         if self.parser.end_frame(&pending.header.clone()) {
@@ -247,7 +247,7 @@ impl Frontend {
         self.slots.iter().flatten().map(|held| held.id).collect()
     }
 
-    /// Var bild släpps en gång, när den sista platsen har fått en annan.
+    /// Each picture is released once, when the last slot has got another one.
     fn free(&mut self, mut before: Vec<u32>) {
         before.sort_unstable();
         before.dedup();
@@ -280,9 +280,9 @@ impl Frontend {
         let again = [&self.ahead[..], &own].concat();
         let before = self.ids();
         if header.refresh_frame_flags != 0 {
-            // Den byter ut alla referenser. En avkodare som börjar om får inte
-            // det som redan är visat, så nästa bild bär det med sig. Två
-            // gånger gör inget: en nyckelbild visas bara den första.
+            // It replaces all references. A decoder that starts over does not get
+            // what has already been shown, so the next picture carries it along. Twice
+            // does no harm: a key frame is shown only the first time.
             self.ahead.extend_from_slice(&own);
             self.slots = std::array::from_fn(|_| Some(held.clone()));
         }
@@ -303,7 +303,7 @@ impl Frontend {
         let layers = (seq.operating_point_idc_selected >> 8) as u8;
         let layer = header.spatial_id;
         let shown = Shown { id: held.id, header, colour, pts, broken: held.broken, again };
-        // Med lager visas bara det högsta i varje tidpunkt (7.18.1).
+        // With layers only the highest in each time instant is shown (7.18.1).
         if layers == 0 || layer >= 7 - layers.leading_zeros() as u8 {
             self.layer = None;
             self.events.push_back(Event::Show(shown));

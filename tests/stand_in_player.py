@@ -76,7 +76,7 @@ def pieces(seconds=30.0):
             while data := player.source(65536):
                 got += data
             if not got:
-                raise OSError("Inget att spara")
+                raise OSError("There is nothing to save")
             player.give(None, got)
             player.seconds = seconds
             return

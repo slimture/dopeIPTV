@@ -1,5 +1,5 @@
-//! Allt som kommer från nätet: direktsänt i ett stycke, HLS, och filer som
-//! det går att spola i. Högst en förbindelse åt gången, alltid.
+//! Everything that comes from the network: live in one piece, HLS, and files that can be seeked in.
+//! At most one connection at a time, always.
 pub mod aes;
 pub mod backoff;
 pub mod cancel;
@@ -41,55 +41,55 @@ use http::Client;
 use patience::Patience;
 use std::time::{Duration, Instant};
 
-/// Vad som kom vid en läsning.
+/// What a read gave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chunk {
     Data(usize),
-    /// Bilden eller ljudet är slut, men inte det andra.
+    /// The picture or the sound has ended, but not the other.
     Done,
-    /// Inget nytt än. Läs igen.
+    /// Nothing new yet. Read again.
     Nothing,
     End,
-    /// Förbindelsen bröts och en ny är öppnad. Något kan saknas, eller komma igen.
+    /// The connection broke and a new one is open. Something may be missing, or come again.
     Lost,
-    /// Något hoppades över.
+    /// Something was skipped.
     Skipped,
-    /// Här börjar något annat. Det som kom före är helt.
+    /// Something else starts here. What came before is complete.
     New,
-    /// En bit är slut och nästa börjar. De hör ihop.
+    /// One segment ends and the next begins. They belong together.
     Segment,
-    /// Det som följer börjar vid den här tiden, i 90 kHz.
+    /// What follows starts at this time, in 90 kHz.
     At(i64),
-    /// Lägg det här till alla tider i strömmen som kommer nu, i 90 kHz. De är
-    /// sedan exakta, och räknas från samma ställe för bild, ljud och text.
+    /// Add this to all times in the stream that comes now, in 90 kHz. They are then exact, and counted
+    /// from the same point for picture, sound and text.
     Shift(i64),
-    /// Det som följer är bilden (0), eller ljud eller text för sig med ett
-    /// nummer från `Feed::listed`, tills något annat sägs.
+    /// What follows is the picture (0), or separate sound or text with a number from `Feed::listed`,
+    /// until something else is said.
     Lane(usize),
-    /// Strömmen som kommer nu är så många stycken (`New`) efter bilden, tills något annat
-    /// sägs. Det som kom före är helt. Så blir det när ett ljud väljs i efterhand.
+    /// The stream that comes now is this many pieces (`New`) behind the picture, until something else is
+    /// said. What came before is complete. This happens when a sound track is chosen afterwards.
     Behind(usize),
-    /// Så här heter det som kommer nu, enligt radion. Texten är så många bytes.
+    /// The name of what comes now, according to the radio station. The text is this many bytes.
     Title(usize),
-    /// Bilden och ljudet som kommer nu är låsta var för sig, eller inte längre.
+    /// The picture and the sound that come now are encrypted separately, or no longer are.
     Key(Option<Secret>),
 }
 
-/// Så lite på så lång tid är inte en sändning, även om det droppar.
+/// This little in this long is not a live stream, even if it drips.
 const DRIP: usize = 10 * 188;
 
-/// Så ofta frågar vi om det fortfarande är rätt att vänta.
+/// How often we ask whether it is still right to wait.
 const ASK: Duration = Duration::from_millis(200);
 
-/// Håller reda på när det har varit tyst för länge. Bara tiden vi faktiskt
-/// väntar på servern räknas, inte när spelaren är mätt.
+/// Keeps track of when it has been silent for too long. Only the time we actually wait for the server
+/// counts, not when the player is full.
 pub struct Quiet {
     limit: Duration,
-    /// Finns tills något har kommit: första biten får dröja lika länge som ett svar.
+    /// Present until something has arrived: the first byte may take as long as a response.
     first: Option<Duration>,
     waited: Duration,
     bytes: usize,
-    /// Så länge var det tyst, när det sedan gick över av sig själv.
+    /// How long it was silent, when the silence then ended by itself.
     healed: Option<Duration>,
 }
 

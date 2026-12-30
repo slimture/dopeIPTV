@@ -1,31 +1,31 @@
-//! Rörelsen för ett prediktionsblock (ITU-T H.265, 8.5.3.2): sammanslagning
-//! med grannar, förutsägelse av rörelsevektorn och rörelse ur en annan bild.
+//! The motion for a prediction block (ITU-T H.265, 8.5.3.2): merging
+//! with neighbors, prediction of the motion vector and motion from another picture.
 use super::bits::{Fault, Res};
 use super::ctu::{CU_INTRA, Dec, MvField, PART_2NXN, PART_2NXND, PART_2NXNU, PART_NLX2N, PART_NRX2N, PART_NX2N, PuSyntax};
 use super::frame::Pixel;
 use super::step::{self, Step};
 use super::slice::{MAX_REFS, SliceType};
 
-/// Skivans referenslistor, uppslagna en gång.
+/// The slice's reference lists, looked up once.
 #[derive(Clone, Copy, Default)]
 pub(super) struct SliceRefs {
-    /// Antal platser i varje lista.
+    /// Number of positions in each list.
     pub count: [usize; 2],
-    /// Platsen i `Picture::refs` för varje plats i listan.
+    /// The position in `Picture::refs` for each position in the list.
     pub pic: [[u8; MAX_REFS]; 2],
     pub poc: [[i32; MAX_REFS]; 2],
     pub long: [[bool; MAX_REFS]; 2],
     pub no_backward: bool,
-    /// ColPic som plats i `Picture::refs` (8.3.5).
+    /// ColPic as a position in `Picture::refs` (8.3.5).
     pub col: Option<usize>,
-    /// Vikterna i skivhuvudet gäller (8.5.3.3.4.1).
+    /// The weights in the slice header apply (8.5.3.3.4.1).
     pub weighted: bool,
 }
 
-/// Tabell 8-7: l0CandIdx och l1CandIdx.
+/// Table 8-7: l0CandIdx and l1CandIdx.
 static COMBINED: [(usize, usize); 12] = [(0, 1), (1, 0), (0, 2), (2, 0), (1, 2), (2, 1), (0, 3), (3, 0), (1, 3), (3, 1), (2, 3), (3, 2)];
 
-/// (8-179) till (8-183): vektorn skalad efter avståndet i bildordning.
+/// (8-179) to (8-183): the vector scaled by the distance in picture order count.
 fn scale(mv: [i16; 2], td: i32, tb: i32) -> [i16; 2] {
     let (td, tb) = (td.clamp(-128, 127), tb.clamp(-128, 127));
     if td == 0 {
@@ -39,7 +39,7 @@ fn scale(mv: [i16; 2], td: i32, tb: i32) -> [i16; 2] {
     })
 }
 
-/// Ett prediktionsblock och kodblocket det ligger i.
+/// A prediction block and the coding block it lies in.
 #[derive(Clone, Copy)]
 struct Pb {
     x_cb: usize,
@@ -53,7 +53,7 @@ struct Pb {
 }
 
 impl<P: Pixel> Dec<'_, P> {
-    /// 8.3.5 och det av listorna som avkodningen slår i.
+    /// 8.3.5 and what decoding looks up from the lists.
     pub(super) fn prepare_slice(&mut self) -> Res<()> {
         let mut refs = SliceRefs::default();
         let header = self.header;
@@ -67,11 +67,11 @@ impl<P: Pixel> Dec<'_, P> {
         for list in 0..wanted {
             let entries = &lists[list];
             if entries.is_empty() || entries.len() > MAX_REFS || entries.len() != usize::from(header.num_ref_idx_active[list]) {
-                return Err(Fault::Invalid("referenslistan"));
+                return Err(Fault::Invalid("the reference list"));
             }
             refs.count[list] = entries.len();
             for (i, &entry) in entries.iter().enumerate() {
-                let reference = self.pic.refs.get(usize::from(entry)).ok_or(Fault::Invalid("referenslistan"))?;
+                let reference = self.pic.refs.get(usize::from(entry)).ok_or(Fault::Invalid("the reference list"))?;
                 refs.pic[list][i] = entry;
                 refs.poc[list][i] = reference.poc;
                 refs.long[list][i] = reference.long_term;
@@ -97,11 +97,11 @@ impl<P: Pixel> Dec<'_, P> {
         self.info.mvf[(y >> 2) * self.info.w4 + (x >> 2)]
     }
 
-    /// 6.4.2: går grannen vid ( xn, yn ) att hämta rörelse ur?
+    /// 6.4.2: can motion be fetched from the neighbor at ( xn, yn )?
     fn pb_available(&self, pb: &Pb, xn: isize, yn: isize) -> bool {
         let inside = |v: isize, from: usize| v >= from as isize && v < (from + pb.n_cb) as isize;
         let available = if inside(xn, pb.x_cb) && inside(yn, pb.y_cb) {
-            // Samma kodblock: bara delar som redan är avkodade.
+            // Same coding block: only parts that are already decoded.
             !(pb.w << 1 == pb.n_cb
                 && pb.h << 1 == pb.n_cb
                 && pb.part == 1
@@ -113,7 +113,7 @@ impl<P: Pixel> Dec<'_, P> {
         available && self.cu_at(xn as usize, yn as usize) & CU_INTRA == 0
     }
 
-    /// 8.5.3.2.8 och 8.5.3.2.9: rörelsen på samma plats i ColPic.
+    /// 8.5.3.2.8 and 8.5.3.2.9: the motion at the same position in ColPic.
     fn temporal(&self, pb: &Pb, list: usize, ref_idx: usize) -> Option<[i16; 2]> {
         let refs = &self.slice_refs;
         let col = &self.refs[refs.col?];
@@ -145,7 +145,7 @@ impl<P: Pixel> Dec<'_, P> {
         found.or_else(|| fetch(pb.x + (pb.w >> 1), pb.y + (pb.h >> 1)))
     }
 
-    /// 8.5.3.2.2 till 8.5.3.2.5: kandidaten på plats `merge_idx`.
+    /// 8.5.3.2.2 to 8.5.3.2.5: the candidate at position `merge_idx`.
     fn merge(&self, mut pb: Pb, merge_idx: usize) -> MvField {
         let refs = &self.slice_refs;
         let level = usize::from(self.pps.log2_parallel_merge_level);
@@ -222,7 +222,7 @@ impl<P: Pixel> Dec<'_, P> {
                 count += 1;
             }
         }
-        // 8.5.3.2.4: två kandidater slås ihop till en med två listor.
+        // 8.5.3.2.4: two candidates are combined into one with two lists.
         if count <= merge_idx && bi && count > 1 && count < most {
             let original = count;
             for &(first, last) in &COMBINED[..original * (original - 1)] {
@@ -243,7 +243,7 @@ impl<P: Pixel> Dec<'_, P> {
         let mut chosen = if count > merge_idx {
             list[merge_idx]
         } else {
-            // 8.5.3.2.5: nollvektorer mot var sin bild.
+            // 8.5.3.2.5: zero vectors to a picture each.
             let total = if bi { refs.count[0].min(refs.count[1]) } else { refs.count[0] };
             let zero = merge_idx - count;
             let index = if zero < total { zero } else { 0 };
@@ -260,17 +260,17 @@ impl<P: Pixel> Dec<'_, P> {
         chosen
     }
 
-    /// 8.5.3.2.6 och 8.5.3.2.7: förutsägelsen av vektorn för en lista.
+    /// 8.5.3.2.6 and 8.5.3.2.7: the prediction of the vector for one list.
     fn predict_mv(&self, pb: &Pb, list: usize, ref_idx: usize, second: bool) -> [i16; 2] {
         let refs = &self.slice_refs;
         let (target_poc, target_long) = (refs.poc[list][ref_idx], refs.long[list][ref_idx]);
         let poc_of = |pic: u8| self.pic.refs[usize::from(pic)].poc;
         let long_of = |pic: u8| self.pic.refs[usize::from(pic)].long_term;
-        // Samma bild: vektorn som den är, ur den egna listan först.
+        // Same picture: the vector as it is, from its own list first.
         let exact = |n: &MvField| {
             [list, 1 - list].into_iter().find(|&l| n.ref_idx[l] >= 0 && poc_of(n.pic[l]) == target_poc).map(|l| n.mv[l])
         };
-        // En annan bild av samma slag: vektorn skalad efter avståndet.
+        // Another picture of the same kind: the vector scaled by the distance.
         let scaled = |n: &MvField| {
             let l = [list, 1 - list].into_iter().find(|&l| n.ref_idx[l] >= 0 && long_of(n.pic[l]) == target_long)?;
             let poc = poc_of(n.pic[l]);
@@ -317,12 +317,12 @@ impl<P: Pixel> Dec<'_, P> {
         candidates[wanted]
     }
 
-    /// Rörelsen för ett prediktionsblock, och prediktionen ur den.
+    /// The motion for a prediction block, and the prediction from it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn inter_pu(&mut self, x: usize, y: usize, w: usize, h: usize, part: usize, pu: &PuSyntax) -> Res<()> {
         let _step = step::enter(Step::Vectors);
         if self.slice_refs.count[0] == 0 {
-            return Err(Fault::Invalid("ingen bild att bygga på"));
+            return Err(Fault::Invalid("no picture to build on"));
         }
         let cu = self.cu;
         let pb = Pb { x_cb: cu.x, y_cb: cu.y, n_cb: 1 << cu.log2, x, y, w, h, part };
@@ -339,7 +339,7 @@ impl<P: Pixel> Dec<'_, P> {
                     return Err(Fault::Invalid("ref_idx"));
                 }
                 let predicted = self.predict_mv(&pb, list, ref_idx, pu.mvp[list]);
-                // (8-94) till (8-97): summan slår runt vid 16 bitar.
+                // (8-94) to (8-97): the sum wraps around at 16 bits.
                 motion.mv[list] = [0, 1].map(|i| (i32::from(predicted[i]) + pu.mvd[list][i]) as i16);
                 motion.ref_idx[list] = ref_idx as i8;
                 motion.pic[list] = self.slice_refs.pic[list][ref_idx];
@@ -357,7 +357,7 @@ impl<P: Pixel> Dec<'_, P> {
         for row in 1..h >> 2 {
             let at = first + row * stride;
             if count > 2 {
-                // Att kopiera hela rader går fortare än att skriva var för sig.
+                // Copying whole rows is faster than writing them separately.
                 field.copy_within(first..first + count, at);
             } else {
                 field[at..at + count].fill(value);

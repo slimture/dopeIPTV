@@ -1,5 +1,5 @@
-//! Paletten: palette_mode_info (5.11.46), get_palette_cache och
-//! palette_tokens (5.11.49) med get_palette_color_context (5.11.50).
+//! The palette: palette_mode_info (5.11.46), get_palette_cache and
+//! palette_tokens (5.11.49) with get_palette_color_context (5.11.50).
 use super::super::cdf::Cdfs;
 use super::super::consts::*;
 use super::super::rec::RowRec;
@@ -7,8 +7,8 @@ use super::super::symbol::SymbolDecoder;
 use super::super::tables::*;
 use super::{Block, SB4_MAX, TileParser, block_height, block_width, bsz};
 
-/// Palette_Color_Context, 10.additional.tables (omvandlingstabellerna). De
-/// negativa platserna nås aldrig och står som noll här.
+/// Palette_Color_Context, 10.additional.tables (the conversion tables). The
+/// negative positions are never reached and are zero here.
 const PALETTE_COLOR_CONTEXT: [u8; PALETTE_MAX_COLOR_CONTEXT_HASH + 1] = [0, 0, 0, 0, 0, 4, 3, 2, 1];
 
 /// CeilLog2, 4.7.
@@ -16,7 +16,7 @@ pub(super) fn ceil_log2(x: u32) -> u32 {
     if x < 2 { 0 } else { 32 - (x - 1).leading_zeros() }
 }
 
-/// palette_color_idx_y eller palette_color_idx_uv (8.3.2).
+/// palette_color_idx_y or palette_color_idx_uv (8.3.2).
 #[inline]
 fn color_idx(sym: &mut SymbolDecoder<'_>, cdfs: &mut Cdfs, uv: bool, n: usize, ctx: usize) -> usize {
     match (uv, n) {
@@ -94,7 +94,7 @@ impl TileParser<'_> {
         }
     }
 
-    /// palette_colors_y (plan 0) eller palette_colors_u (plan 1), 5.11.46.
+    /// palette_colors_y (plane 0) or palette_colors_u (plane 1), 5.11.46.
     fn palette_colors(&mut self, b: &mut Block, plane: usize, n: usize) {
         let bit_depth = self.bit_depth;
         let max = (1i32 << bit_depth) - 1;
@@ -119,7 +119,7 @@ impl TileParser<'_> {
             let mut palette_bits = bit_depth - 3 + self.sym.literal(2);
             while idx < n {
                 let mut delta = self.sym.literal(palette_bits) as i32;
-                // Bara luma lägger till ett, och drar ett från det som är kvar.
+                // Only luma adds one, and subtracts one from what is left.
                 let one = i32::from(plane == 0);
                 delta += one;
                 let color = (i32::from(colors[idx - 1]) + delta).clamp(0, max);
@@ -132,8 +132,8 @@ impl TileParser<'_> {
         colors[..n].sort_unstable();
     }
 
-    /// get_palette_cache, 5.11.46: färgerna ovanför och till vänster i
-    /// stigande ordning utan dubbletter.
+    /// get_palette_cache, 5.11.46: the colors above and to the left in
+    /// ascending order without duplicates.
     fn get_palette_cache(&self, b: &Block, plane: usize, cache: &mut [u16; 2 * PALETTE_COLORS]) -> usize {
         let above_n = if (b.mi_row * MI_SIZE) % 64 != 0 {
             usize::from(self.mi.at(b.mi_row - 1, b.mi_col).palette_size(plane)).min(PALETTE_COLORS)
@@ -179,8 +179,8 @@ impl TileParser<'_> {
         n
     }
 
-    /// 5.11.49. Kartorna läggs i `out.color_maps`: först ColorMapY, sedan
-    /// ColorMapUV, rad för rad med hela blockets bredd och höjd.
+    /// 5.11.49. The maps are put in `out.color_maps`: first ColorMapY, then
+    /// ColorMapUV, row by row with the full width and height of the block.
     pub(super) fn palette_tokens(&mut self, b: &Block, out: &mut RowRec) {
         if b.palette_size == [0, 0] {
             return;
@@ -209,8 +209,8 @@ impl TileParser<'_> {
         }
     }
 
-    /// En färgkarta ur palette_tokens. `dims` är blockets bredd och höjd och
-    /// den del av dem som ligger i bilden.
+    /// A color map from palette_tokens. `dims` is the width and height of the block and
+    /// the part of them that lies in the picture.
     fn color_map(&mut self, uv: bool, n: usize, dims: [usize; 4], maps: &mut Vec<u8>) {
         let [block_w, block_h, onscreen_w, onscreen_h] = dims;
         let n = n.clamp(2, PALETTE_COLORS);
@@ -261,7 +261,7 @@ impl TileParser<'_> {
                 map[r * block_w + c] = order[idx.min(PALETTE_COLORS - 1)];
             }
         }
-        // Det som ligger utanför bilden får kantens färger.
+        // What lies outside the picture gets the colors of the edge.
         for i in 0..onscreen_h {
             let row = &mut map[i * block_w..(i + 1) * block_w];
             let edge = row[onscreen_w - 1];

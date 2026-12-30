@@ -1,5 +1,5 @@
-//! Trasiga strömmar. Vad som än kommer in får vi inte krascha, hänga
-//! oss eller växa utan gräns, och det som kommer ut ska hänga ihop.
+//! Broken streams. Whatever comes in, we must not crash, hang
+//! or grow without limit, and what comes out must be consistent.
 use crate::random;
 use crate::tools::{self, Output, Random};
 use crate::writer;
@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 const SEED: u64 = 0x5eed_0bad_f00d_2026;
 
-/// Små strömmar från libx264, som NAL-enheter utan startkod.
+/// Small streams from libx264, as NAL units without start codes.
 fn encoded() -> &'static [Vec<Vec<u8>>] {
     static STREAMS: OnceLock<Vec<Vec<Vec<u8>>>> = OnceLock::new();
     STREAMS.get_or_init(|| {
@@ -31,8 +31,8 @@ fn encoded() -> &'static [Vec<Vec<u8>>] {
     })
 }
 
-/// En ström att utgå från: kodad av libx264, med slumpade huvuden, eller
-/// med slumpade huvuden där bilderna ändå följer på varandra.
+/// A stream to start from: encoded by libx264, with random headers, or
+/// with random headers where the pictures still follow each other.
 fn source(r: &mut Random) -> Vec<Vec<u8>> {
     match r.below(10) {
         0..=2 => encoded()[r.below(3)].clone(),
@@ -51,7 +51,7 @@ fn source(r: &mut Random) -> Vec<Vec<u8>> {
     }
 }
 
-/// Förstör strömmen på ett ställe.
+/// Damages the stream in one place.
 fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>) {
     if nals.is_empty() {
         return;
@@ -59,7 +59,7 @@ fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>) {
     let at = r.below(nals.len());
     let length = nals[at].len();
     match r.below(14) {
-        // Bitar slår om, oftast i början där huvudet står.
+        // Bits flip, mostly at the start where the header is.
         0..=4 if length > 0 => {
             let reach = if r.below(4) > 0 { length.min(40) } else { length };
             for _ in 0..1 + r.below(3) {
@@ -67,23 +67,23 @@ fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>) {
                 nals[at][bit / 8] ^= 0x80 >> (bit % 8);
             }
         }
-        // En byte blir vad som helst.
+        // A byte becomes anything.
         5 if length > 0 => nals[at][r.below(length.min(40))] = r.below(256) as u8,
-        // Enheten tar slut i förtid.
+        // The unit ends early.
         6 => nals[at].truncate(r.below(length + 1)),
-        // Enheten försvinner, kommer två gånger eller byter plats.
+        // The unit disappears, comes twice or changes place.
         7 => drop(nals.remove(at)),
         8 => nals.insert(at, nals[at].clone()),
         9 => {
             let other = r.below(nals.len());
             nals.swap(at, other);
         }
-        // En enhet ur en annan ström.
+        // A unit from another stream.
         10 => {
             let from = &encoded()[r.below(3)];
             nals.insert(at, from[r.below(from.len())].clone());
         }
-        // Andra parametrar än strömmens egna.
+        // Other parameters than the stream's own.
         11 => {
             let (sps, lists) = random::sps(r);
             nals.insert(at, writer::sps(&sps, &lists));
@@ -93,7 +93,7 @@ fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>) {
             let (pps, lists, extension) = random::pps(r, &sps);
             nals.insert(at, writer::pps(&pps, &sps, &lists, extension));
         }
-        // Skräp.
+        // Garbage.
         _ => {
             let garbage = (0..r.below(60)).map(|_| r.below(256) as u8).collect();
             nals.insert(at, garbage);
@@ -105,7 +105,7 @@ fn packet(data: &[u8], pts: Option<u64>, discontinuity: bool) -> Packet {
     Packet { track: 0, pts, discontinuity, data: data.to_vec(), ..Packet::default() }
 }
 
-/// Matar in strömmen på ett av flera sätt, med slumpade tider och hål.
+/// Feeds the stream in one of several ways, with random times and gaps.
 fn feed(r: &mut Random, nals: &[Vec<u8>]) -> Output {
     let mut frontend = Frontend::new();
     if r.below(4) == 0 {
@@ -119,7 +119,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> Output {
     };
     let mut drain = |frontend: &mut Frontend| events.extend(std::iter::from_fn(|| frontend.next()));
     match r.below(3) {
-        // En byteström, styckad var som helst.
+        // A byte stream, cut anywhere.
         0 => {
             let stream = writer::stream(nals);
             let mut rest = &stream[..];
@@ -131,7 +131,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> Output {
                 rest = after;
             }
         }
-        // Paket som slutar mellan två enheter, som i en transportström.
+        // Packets that end between two units, as in a transport stream.
         1 => {
             let mut rest = nals;
             while !rest.is_empty() {
@@ -141,7 +141,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> Output {
                 rest = after;
             }
         }
-        // Enhet för enhet.
+        // Unit by unit.
         _ => {
             for nal in nals {
                 match r.below(30) {
@@ -159,7 +159,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> Output {
     Output { events, frontend }
 }
 
-/// Vad omgångarna gav, så att testet inte går igenom på tomgång.
+/// What the rounds gave, so that the test does not pass while idling.
 #[derive(Debug, Default)]
 struct Totals {
     pictures: usize,
@@ -167,7 +167,7 @@ struct Totals {
     shown: usize,
     safe: usize,
     broken: usize,
-    /// Flest ytor på en gång, och flest utöver bildminnets storlek.
+    /// Most surfaces at once, and most beyond the size of the picture buffer.
     surfaces: usize,
     beyond: usize,
     dropped: u64,
@@ -176,12 +176,12 @@ struct Totals {
     overflows: u64,
 }
 
-/// Det som ska gälla vad som än kom in. `units` och `bytes` är hur
-/// mycket som matades in.
+/// What must hold whatever came in. `units` and `bytes` are how
+/// much was fed in.
 fn sane(output: &Output, units: usize, bytes: usize, totals: &mut Totals) {
-    // Ytornas liv och listornas innehåll.
+    // The lives of the surfaces and the contents of the lists.
     x264::events(output);
-    // Ytorna som finns: tid, sämsta nivå och antal fält.
+    // The surfaces that exist: time, worst level and number of fields.
     let mut live: HashMap<u32, (Option<u64>, Trust, u32)> = HashMap::new();
     let (mut pictures, mut data) = (0, 0);
     for event in &output.events {
@@ -191,20 +191,20 @@ fn sane(output: &Output, units: usize, bytes: usize, totals: &mut Totals) {
                 for frame in p.refs.iter().filter(|f| !f.non_existing) {
                     assert!(live.contains_key(&frame.id), "referensen {} har ingen yta", frame.id);
                 }
-                assert!(!p.slices.is_empty(), "en bild utan skivor");
+                assert!(!p.slices.is_empty(), "a picture without slices");
                 for slice in &p.slices {
                     let nal = &p.data[slice.nal.clone()];
                     assert_eq!(p.data[slice.nal.start - 3..slice.nal.start], [0, 0, 1]);
                     assert_eq!((nal[0] & 31, slice.header.idr), (if p.idr { 5 } else { 1 }, p.idr));
                     assert!(slice.header.same_picture(&p.slices[0].header, &p.sps), "skivor ur olika bilder");
-                    // Huvudet slutar inne i enheten.
+                    // The header ends inside the unit.
                     let end = slice.header.header_bits + 8 * slice.header.header_escapes;
                     assert!(end as usize <= 8 * nal.len(), "huvudet slutar efter enheten");
                 }
                 let surface = live.entry(p.id).or_insert((p.pts, p.trust, 0));
                 *surface = (surface.0, surface.1.min(p.trust), surface.2 + 1);
                 assert!(surface.2 <= 2, "tre fält i en bild");
-                // Bildminnet och bilden som avkodas, aldrig mer.
+                // The picture buffer and the picture being decoded, never more.
                 let size = p.sps.dpb_frames() as usize;
                 assert!(live.len() <= size + 1, "{} ytor med ett bildminne på {size}", live.len());
                 totals.surfaces = totals.surfaces.max(live.len());
@@ -224,7 +224,7 @@ fn sane(output: &Output, units: usize, bytes: usize, totals: &mut Totals) {
             Event::Free(id) => drop(live.remove(id)),
         }
     }
-    // Inget kommer ut som inte kom in.
+    // Nothing comes out that did not come in.
     assert!(pictures <= units && data <= bytes + 3 * units, "{pictures} bilder om {data} byte ur {units} enheter om {bytes} byte");
     totals.pictures += pictures;
     totals.dropped += output.frontend.dropped;
@@ -233,11 +233,11 @@ fn sane(output: &Output, units: usize, bytes: usize, totals: &mut Totals) {
     totals.overflows += output.frontend.overflows();
 }
 
-/// En omgång: en ström, förstörd och inmatad på ett slumpat sätt.
+/// One round: a stream, damaged and fed in a random way.
 fn round(n: u64, totals: &mut Totals) {
     let mut r = Random::round(SEED, n);
     let mut nals = source(&mut r);
-    // Var åttonde ström får vara som den är.
+    // Every eighth stream may stay as it is.
     if r.below(8) > 0 {
         for _ in 0..1 + r.below(6) {
             damage(&mut r, &mut nals);
@@ -247,8 +247,8 @@ fn round(n: u64, totals: &mut Totals) {
     let stream = writer::stream(&nals);
     let units = tools::units(&stream).len().max(nals.len());
     sane(&output, units, stream.len(), totals);
-    // Samma byte ska ge samma bilder hur de än styckas, när inget i
-    // paketen skiljer dem åt.
+    // The same bytes must give the same pictures however they are cut, when nothing in
+    // the packets tells them apart.
     if n % 4 == 0 {
         let whole = tools::decode(&[packet(&stream, None, false)]);
         let mut pieces = Vec::new();
@@ -266,9 +266,9 @@ fn round(n: u64, totals: &mut Totals) {
 
 #[test]
 fn trasiga_strommar() {
-    // Med H264_ROUND satt körs bara den omgången, för felsökning, och med
-    // H264_ROUNDS så många omgångar som den säger.
-    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse().expect("ett tal"));
+    // With H264_ROUND set only that round is run, for debugging, and with
+    // H264_ROUNDS as many rounds as it says.
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse().expect("a number"));
     let rounds = number("H264_ROUNDS").unwrap_or(if cfg!(debug_assertions) { 1500 } else { 6000 });
     let only = number("H264_ROUND");
     let mut totals = Totals::default();
@@ -286,8 +286,8 @@ fn trasiga_strommar() {
     }
 }
 
-/// Strömmar med riktigt innehåll för hela avkodaren: båda sätten att
-/// koda, fält och helbilder i samma bild, 8x8, tio bitar och 4:2:2.
+/// Streams with real content for the whole decoder: both ways of
+/// coding, fields and frames in the same picture, 8x8, ten bits and 4:2:2.
 fn rich() -> &'static [Vec<Vec<u8>>] {
     static STREAMS: OnceLock<Vec<Vec<Vec<u8>>>> = OnceLock::new();
     STREAMS.get_or_init(|| {
@@ -307,7 +307,7 @@ fn rich() -> &'static [Vec<Vec<u8>>] {
     })
 }
 
-/// Förstör innehållet i en skiva, förbi huvudet.
+/// Damages the content of a slice, past the header.
 fn deep(r: &mut Random, nals: &mut [Vec<u8>]) {
     let slices: Vec<usize> = (0..nals.len()).filter(|&i| nals[i].len() > 8 && matches!(nals[i][0] & 31, 1 | 5)).collect();
     if slices.is_empty() {
@@ -316,14 +316,14 @@ fn deep(r: &mut Random, nals: &mut [Vec<u8>]) {
     let nal = &mut nals[slices[r.below(slices.len())]];
     let length = nal.len();
     match r.below(6) {
-        // Bitar slår om var som helst.
+        // Bits flip anywhere.
         0..=2 => {
             for _ in 0..1 + r.below(8) {
                 let bit = r.below(8 * length);
                 nal[bit / 8] ^= 0x80 >> (bit % 8);
             }
         }
-        // Ett stycke blir nollor, ettor eller skräp.
+        // A piece becomes zeros, ones or garbage.
         3 | 4 => {
             let from = r.below(length);
             let fill = r.below(3);
@@ -331,12 +331,12 @@ fn deep(r: &mut Random, nals: &mut [Vec<u8>]) {
                 *byte = [0, 0xff, r.below(256) as u8][fill];
             }
         }
-        // Skivan tar slut mitt i.
+        // The slice ends in the middle.
         _ => nal.truncate(4 + r.below(length - 4)),
     }
 }
 
-/// En sekvens som har blivit jättelik byts mot något litet.
+/// A sequence that has become huge is replaced by something small.
 fn restrain(nals: &mut [Vec<u8>], untouched: &[Vec<u8>]) {
     for (at, nal) in nals.iter_mut().enumerate() {
         if nal.first().is_some_and(|b| b & 31 == 7) && Sps::parse(nal).is_ok_and(|sps| sps.mb_width() * sps.mb_height() > LARGEST) {
@@ -345,7 +345,7 @@ fn restrain(nals: &mut [Vec<u8>], untouched: &[Vec<u8>]) {
     }
 }
 
-/// En ström med riktigt innehåll, förstörd på några ställen.
+/// A stream with real content, damaged in a few places.
 pub fn broken(r: &mut Random) -> Vec<Vec<u8>> {
     let mut nals = rich()[r.below(3)].clone();
     let untouched = nals.clone();
@@ -356,8 +356,8 @@ pub fn broken(r: &mut Random) -> Vec<Vec<u8>> {
     nals
 }
 
-/// Större bilder än så här får en förstörd sekvens inte begära här: de
-/// kostar tid och minne som hör hemma i provet av gränserna.
+/// A damaged sequence may not ask for larger pictures than this here: they
+/// cost time and memory that belong in the test of the limits.
 const LARGEST: u32 = 2048;
 
 #[derive(Debug, Default)]
@@ -370,8 +370,8 @@ struct Decoded {
     peak: usize,
 }
 
-/// En omgång genom hela avkodaren: en ström med riktigt innehåll,
-/// förstörd på några ställen.
+/// One round through the whole decoder: a stream with real content,
+/// damaged in a few places.
 fn decoded_round(n: u64, totals: &mut Decoded) {
     let mut r = Random::round(SEED ^ 0xdec0de, n);
     let whole = r.below(10) == 0;
@@ -395,7 +395,7 @@ fn decoded_round(n: u64, totals: &mut Decoded) {
         let mut take = |output: dopeplayer::video::h264::Output| {
             pictures += 1;
             damaged += usize::from(output.damaged);
-            // Bilden ska gå att hämta ut vad som än hände med den.
+            // It must be possible to get the picture out whatever happened to it.
             let planes = output.planes();
             assert_eq!(planes.data[0].len(), planes.width * planes.height);
             if pictures % 7 == 0 {
@@ -429,9 +429,9 @@ fn decoded_round(n: u64, totals: &mut Decoded) {
         assert_eq!((damaged, stats.damaged, stats.unsupported), (0, 0, None), "en hel ström blev märkt som skadad: {:?}", stats.first_fault);
         assert!(pictures >= 30);
     }
-    // Minnet: bilderna som väntar, bildminnet och de som är på gång, och
-    // inget som växer med strömmens längd. En yta för de här måtten
-    // ryms med god marginal i 4 kB per makroblock.
+    // The memory: the waiting pictures, the picture buffer and those in progress, and
+    // nothing that grows with the length of the stream. A surface of this size
+    // fits with a good margin in 4 kB per macroblock.
     let bound = 80 * LARGEST as usize * 4096 + 8 * stream.len();
     assert!(peak < bound, "{peak} byte som mest");
     totals.streams += 1;
@@ -442,8 +442,8 @@ fn decoded_round(n: u64, totals: &mut Decoded) {
     totals.peak = totals.peak.max(peak);
 }
 
-/// Kör `work` i en egen tråd och ger upp om den inte blir klar: ett
-/// prov som hänger sig ska bli rött, inte stå kvar.
+/// Runs `work` in its own thread and gives up if it does not finish: a
+/// test that hangs must turn red, not stay there.
 fn within(seconds: u64, work: impl FnOnce() + Send + 'static) {
     let (done, wait) = std::sync::mpsc::channel();
     let thread = std::thread::spawn(move || {
@@ -459,8 +459,8 @@ fn within(seconds: u64, work: impl FnOnce() + Send + 'static) {
 
 #[test]
 fn trasiga_strommar_genom_avkodaren() {
-    // H264_ROUND och H264_ROUNDS som i provet ovan.
-    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse().expect("ett tal"));
+    // H264_ROUND and H264_ROUNDS as in the test above.
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse().expect("a number"));
     let rounds = number("H264_ROUNDS").unwrap_or(400);
     let only = number("H264_ROUND");
     within(600, move || {

@@ -1,26 +1,26 @@
-//! Kärnorna i förutsägelsen mellan bilder för aarch64 med NEON, som alla
-//! sådana processorer har. De ger samma tal som den enkla koden i `inter`,
-//! som är förlagan. Varje läsning och skrivning går genom en skiva av rätt
-//! längd, så inget hamnar utanför.
+//! The inter prediction kernels for aarch64 with NEON, which every such
+//! processor has. They give the same numbers as the plain code in `inter`,
+//! which is the model. Every read and write goes through a slice of the right
+//! length, so nothing lands outside.
 //!
-//! Byte gångras med halva tappar och läggs ihop i 16 bitar: alla tappar i
-//! Subpel_Filters är jämna, så inget går förlorat, och summorna ryms. Tal om
-//! 16 bitar gångras till 32 bitar. Sexton, åtta eller fyra utdata räknas i
-//! taget, med lika många punkter lästa: inget läses bortom det filtret
-//! behöver. Varje kärna ger hur många kolumner den gjorde; resten gör den
-//! enkla koden.
+//! Bytes are multiplied by halved taps and added up in 16 bits: all taps in
+//! Subpel_Filters are even, so nothing is lost, and the sums fit. 16-bit
+//! numbers are multiplied to 32 bits. Sixteen, eight or four outputs are computed
+//! at a time, with as many pixels read: nothing is read beyond what the filter
+//! needs. Every kernel returns how many columns it did; the plain code does
+//! the rest.
 //!
-//! Funktionerna är märkta med NEON för att få använda det utan `unsafe`;
-//! `unsafe` gäller bara pekarna.
+//! The functions are marked with NEON so that they may use it without `unsafe`;
+//! `unsafe` covers only the pointers.
 use super::super::plane::{Pixel, PlaneMut, PlaneRef, same, same_mut};
 use std::arch::aarch64::*;
 
-/// Tal om 16 bitar som får läsas och skrivas rakt av.
+/// 16-bit numbers that may be read and written directly.
 trait Word: Copy {}
 impl Word for u16 {}
 impl Word for i16 {}
 
-/// Fyra byte i den undre halvan; resten är noll.
+/// Four bytes in the lower half; the rest is zero.
 #[target_feature(enable = "neon")]
 #[inline]
 fn load_b4(from: &[u8]) -> uint8x8_t {
@@ -32,7 +32,7 @@ fn load_b4(from: &[u8]) -> uint8x8_t {
 #[inline]
 fn load_b8(from: &[u8]) -> uint8x8_t {
     let from = &from[..8];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { vld1_u8(from.as_ptr()) }
 }
 
@@ -40,16 +40,16 @@ fn load_b8(from: &[u8]) -> uint8x8_t {
 #[inline]
 fn load_b16(from: &[u8]) -> uint8x16_t {
     let from = &from[..16];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vld1q_u8(from.as_ptr()) }
 }
 
-/// Fyra tal i den undre halvan; resten är noll.
+/// Four numbers in the lower half; the rest is zero.
 #[target_feature(enable = "neon")]
 #[inline]
 fn load_w4<T: Word>(from: &[T]) -> int16x8_t {
     let from = &from[..4];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     vcombine_s16(unsafe { vld1_s16(from.as_ptr().cast()) }, vdup_n_s16(0))
 }
 
@@ -57,7 +57,7 @@ fn load_w4<T: Word>(from: &[T]) -> int16x8_t {
 #[inline]
 fn load_w8<T: Word>(from: &[T]) -> int16x8_t {
     let from = &from[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vld1q_s16(from.as_ptr().cast()) }
 }
 
@@ -71,7 +71,7 @@ fn store_b4(to: &mut [u8], value: uint8x8_t) {
 #[inline]
 fn store_b8(to: &mut [u8], value: uint8x8_t) {
     let to = &mut to[..8];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { vst1_u8(to.as_mut_ptr(), value) }
 }
 
@@ -79,16 +79,16 @@ fn store_b8(to: &mut [u8], value: uint8x8_t) {
 #[inline]
 fn store_b16(to: &mut [u8], value: uint8x16_t) {
     let to = &mut to[..16];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vst1q_u8(to.as_mut_ptr(), value) }
 }
 
-/// De fyra första talen.
+/// The first four numbers.
 #[target_feature(enable = "neon")]
 #[inline]
 fn store_w4<T: Word>(to: &mut [T], value: int16x8_t) {
     let to = &mut to[..4];
-    // SAFETY: skivan är 8 byte.
+    // SAFETY: the slice is 8 bytes.
     unsafe { vst1_s16(to.as_mut_ptr().cast(), vget_low_s16(value)) }
 }
 
@@ -96,13 +96,13 @@ fn store_w4<T: Word>(to: &mut [T], value: int16x8_t) {
 #[inline]
 fn store_w8<T: Word>(to: &mut [T], value: int16x8_t) {
     let to = &mut to[..8];
-    // SAFETY: skivan är 16 byte.
+    // SAFETY: the slice is 16 bytes.
     unsafe { vst1q_s16(to.as_mut_ptr().cast(), value) }
 }
 
-/// De `2 * N` mittersta tapparna halverade, en per register, och det som
-/// summan ska börja på: byte gångras med tecken, som punkten minus 128, och
-/// 128 gånger tapparnas summa lägger tillbaka det som då fattas.
+/// The `2 * N` middle taps halved, one per register, and what the sum
+/// starts at: bytes are multiplied as signed, as the pixel minus 128, and
+/// 128 times the sum of the taps adds back what is then missing.
 #[target_feature(enable = "neon")]
 #[inline]
 fn byte_taps<const N: usize>(taps: &[i16; 8]) -> ([int8x16_t; 8], int16x8_t) {
@@ -116,7 +116,7 @@ fn byte_taps<const N: usize>(taps: &[i16; 8]) -> ([int8x16_t; 8], int16x8_t) {
     (halves, vdupq_n_s16(total.wrapping_mul(128)))
 }
 
-/// De `2 * N` mittersta tapparna, en per register.
+/// The `2 * N` middle taps, one per register.
 #[target_feature(enable = "neon")]
 #[inline]
 fn word_taps<const N: usize>(taps: &[i16; 8]) -> [int16x8_t; 8] {
@@ -127,9 +127,9 @@ fn word_taps<const N: usize>(taps: &[i16; 8]) -> [int16x8_t; 8] {
     words
 }
 
-/// Summan av halva tappar gånger sexton byte för var tapp, i 16 bitar: de
-/// åtta första utdata och de åtta sista. `at(t)` är punkterna som tapp `t`
-/// gångras med.
+/// The sum of halved taps times sixteen bytes for each tap, in 16 bits: the
+/// first eight outputs and the last eight. `at(t)` is the pixels that tap `t`
+/// is multiplied by.
 #[target_feature(enable = "neon")]
 #[inline]
 fn bytes_sum16<const N: usize>(at: impl Fn(usize) -> uint8x16_t, taps: &[int8x16_t; 8], start: int16x8_t) -> (int16x8_t, int16x8_t) {
@@ -143,7 +143,7 @@ fn bytes_sum16<const N: usize>(at: impl Fn(usize) -> uint8x16_t, taps: &[int8x16
     (low, high)
 }
 
-/// Som `bytes_sum16` för åtta byte, eller fyra i den undre halvan.
+/// Like `bytes_sum16` for eight bytes, or four in the lower half.
 #[target_feature(enable = "neon")]
 #[inline]
 fn bytes_sum8<const N: usize>(at: impl Fn(usize) -> uint8x8_t, taps: &[int8x16_t; 8], start: int16x8_t) -> int16x8_t {
@@ -155,8 +155,8 @@ fn bytes_sum8<const N: usize>(at: impl Fn(usize) -> uint8x8_t, taps: &[int8x16_t
     sum
 }
 
-/// Summan av tappar gånger åtta tal om 16 bitar för var tapp, plus `add`,
-/// skiftad `shift` steg åt höger och med de låga 16 bitarna kvar.
+/// The sum of taps times eight 16-bit numbers for each tap, plus `add`,
+/// shifted right by `shift`, keeping the low 16 bits.
 #[target_feature(enable = "neon")]
 #[inline]
 fn words_sum<const N: usize>(at: impl Fn(usize) -> int16x8_t, taps: &[int16x8_t; 8], add: int32x4_t, shift: int32x4_t) -> int16x8_t {
@@ -169,7 +169,7 @@ fn words_sum<const N: usize>(at: impl Fn(usize) -> int16x8_t, taps: &[int16x8_t;
     vcombine_s16(vmovn_s32(vshlq_s32(low, shift)), vmovn_s32(vshlq_s32(high, shift)))
 }
 
-/// `filter_h` i `inter`.
+/// `filter_h` in `inter`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn filter_h<P: Pixel>(
@@ -185,7 +185,7 @@ pub(super) fn filter_h<P: Pixel>(
     out: &mut [i16],
 ) -> usize {
     if P::BYTES == 1 {
-        // Halva tappar: ( 2 * s + 4 ) >> 3 är ( s + 2 ) >> 2.
+        // Halved taps: ( 2 * s + 4 ) >> 3 is ( s + 2 ) >> 2.
         if round0 != 3 {
             return 0;
         }
@@ -205,7 +205,7 @@ pub(super) fn filter_h<P: Pixel>(
     }
 }
 
-/// Vågrätt över byte, med avrundningen för åtta bitar.
+/// Horizontally over bytes, with the rounding for eight bits.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 fn h_bytes<'a, const N: usize>(
@@ -225,7 +225,7 @@ fn h_bytes<'a, const N: usize>(
         let line = &line(r)[x0 + 1 - N..x0 + w + N];
         let mut c = 0;
         while c + 16 <= w {
-            // Allt blocket läser, så att längden prövas en gång.
+            // Everything the block reads, so that the length is checked once.
             let part = &line[c..c + 15 + 2 * N];
             let (low, high) = bytes_sum16::<N>(|t| load_b16(&part[t..t + 16]), &taps, start);
             store_w8(&mut out[c..c + 8], finish(low));
@@ -249,7 +249,7 @@ fn h_bytes<'a, const N: usize>(
     done
 }
 
-/// Vågrätt över punkter om 16 bitar.
+/// Horizontally over 16-bit pixels.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 fn h_words<'a, const N: usize>(
@@ -271,7 +271,7 @@ fn h_words<'a, const N: usize>(
         let line = &line(r)[x0 + 1 - N..x0 + w + N];
         let mut c = 0;
         while c + 8 <= w {
-            // Allt blocket läser, så att längden prövas en gång.
+            // Everything the block reads, so that the length is checked once.
             let part = &line[c..c + 7 + 2 * N];
             let value = words_sum::<N>(|t| load_w8(&part[t..t + 8]), taps, add, shift);
             store_w8(&mut out[c..c + 8], vsubq_s16(value, bias));
@@ -288,7 +288,7 @@ fn h_words<'a, const N: usize>(
     done
 }
 
-/// `filter_v_inter` i `inter`: `out` blir ( summa + add ) >> shift.
+/// `filter_v_inter` in `inter`: `out` becomes ( sum + add ) >> shift.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn filter_v_inter(inter: &[i16], w: usize, h: usize, taps: &[i16; 8], n: usize, add: i32, shift: u32, out: &mut [i16]) -> usize {
@@ -300,7 +300,7 @@ pub(super) fn filter_v_inter(inter: &[i16], w: usize, h: usize, taps: &[i16; 8],
     }
 }
 
-/// `filter_v_pixels` i `inter`: `out` blir Round2( summa, shift ) - bias.
+/// `filter_v_pixels` in `inter`: `out` becomes Round2( sum, shift ) - bias.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn filter_v_pixels<P: Pixel>(
@@ -316,7 +316,7 @@ pub(super) fn filter_v_pixels<P: Pixel>(
     out: &mut [i16],
 ) -> usize {
     if P::BYTES == 1 {
-        // Halva tappar kräver ett skift att ta den andra halvan ur.
+        // Halved taps require a shift to take the other half from.
         if !(2..=15).contains(&shift) {
             return 0;
         }
@@ -337,8 +337,8 @@ pub(super) fn filter_v_pixels<P: Pixel>(
     }
 }
 
-/// Lodrätt över byte: `row(i)` är rad `i` av det som läses, `w` byte.
-/// `out` blir ( ( halva summan + avrundning ) >> ( shift - 1 ) ) - bias.
+/// Vertically over bytes: `row(i)` is row `i` of what is read, `w` bytes.
+/// `out` becomes ( ( half the sum + rounding ) >> ( shift - 1 ) ) - bias.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 fn v_bytes<'a, const N: usize>(
@@ -382,7 +382,7 @@ fn v_bytes<'a, const N: usize>(
     done
 }
 
-/// Lodrätt över tal om 16 bitar. `out` blir ( summa + add ) >> shift.
+/// Vertically over 16-bit numbers. `out` becomes ( sum + add ) >> shift.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 fn v_words<'a, T: Word + 'a, const N: usize>(
@@ -419,7 +419,7 @@ fn v_words<'a, T: Word + 'a, const N: usize>(
     done
 }
 
-/// `copy_scaled` i `inter`.
+/// `copy_scaled` in `inter`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn copy_scaled<P: Pixel>(src: &PlaneRef<'_, P>, x0: usize, y0: usize, w: usize, h: usize, post: u32, bias: i32, out: &mut [i16]) -> usize {
@@ -459,10 +459,10 @@ pub(super) fn copy_scaled<P: Pixel>(src: &PlaneRef<'_, P>, x0: usize, y0: usize,
     done
 }
 
-/// Skriver tal om 16 bitar som bildpunkter, klippta till 0..=max, till rutan
-/// med hörnet (x, y) i `dst`: `eight(r, c)` ger talen för de åtta kolumnerna
-/// från `c` på rad `r`, och `four` för fyra, i den undre halvan. Ger
-/// kolumnerna som blev gjorda.
+/// Writes 16-bit numbers as pixels, clipped to 0..=max, to the block
+/// with its corner at (x, y) in `dst`: `eight(r, c)` gives the numbers for the eight
+/// columns from `c` on row `r`, and `four` for four, in the lower half. Returns
+/// the columns that were done.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -507,7 +507,7 @@ fn put_rows<P: Pixel>(
     done
 }
 
-/// `put_clip` i `inter`.
+/// `put_clip` in `inter`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn put_clip<P: Pixel>(pred: &[i16], w: usize, h: usize, shift: u32, dst: &mut PlaneMut<'_, P>, x: usize, y: usize, max: i32) -> usize {
@@ -531,9 +531,9 @@ pub(super) fn put_clip<P: Pixel>(pred: &[i16], w: usize, h: usize, shift: u32, d
     )
 }
 
-/// `put_weighted` i `inter`. Medelvärdet av åtta bitar räknas i 16 bitar:
-/// där ryms summan av två förutsägelser (provet
-/// `forutsagelsen_ryms_i_16_bitar`). Allt annat gångras till 32 bitar.
+/// `put_weighted` in `inter`. The average for eight bits is computed in 16 bits:
+/// the sum of two predictions fits there (the test
+/// `forutsagelsen_ryms_i_16_bitar`). Everything else is multiplied to 32 bits.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn put_weighted<P: Pixel>(
@@ -573,7 +573,7 @@ pub(super) fn put_weighted<P: Pixel>(
     }
     let (add, shift) = (vdupq_n_s32(add), vdupq_n_s32(-(shift as i32)));
     let (w0, w1) = (weights.0 as i16, weights.1 as i16);
-    // Mättat till 16 bitar: det klipps ändå till 0..=max, som är mindre.
+    // Saturated to 16 bits: it is clipped to 0..=max anyway, which is smaller.
     let weigh = |a: int16x8_t, b: int16x8_t| {
         let low = vmlal_n_s16(vmlal_n_s16(add, vget_low_s16(a), w0), vget_low_s16(b), w1);
         let high = vmlal_high_n_s16(vmlal_high_n_s16(add, a, w0), b, w1);
@@ -591,7 +591,7 @@ pub(super) fn put_weighted<P: Pixel>(
     )
 }
 
-/// `put_average_pixels` i `inter`: det avrundande medelvärdet är precis
+/// `put_average_pixels` in `inter`: the rounding average is exactly
 /// ( a + b + 1 ) >> 1.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
@@ -657,8 +657,8 @@ pub(super) fn put_average_pixels<P: Pixel>(
     done
 }
 
-/// `N` tal om 16 bitar, sexton i två register och färre i det första: resten
-/// är noll.
+/// `N` 16-bit numbers, sixteen in two registers and fewer in the first: the rest
+/// is zero.
 #[target_feature(enable = "neon")]
 #[inline]
 fn words<const N: usize, T: Word>(from: &[T]) -> [int16x8_t; 2] {
@@ -672,7 +672,7 @@ fn words<const N: usize, T: Word>(from: &[T]) -> [int16x8_t; 2] {
     }
 }
 
-/// `N` byte, som tal om 16 bitar.
+/// `N` bytes, as 16-bit numbers.
 #[target_feature(enable = "neon")]
 #[inline]
 fn wide<const N: usize>(from: &[u8]) -> [int16x8_t; 2] {
@@ -687,14 +687,14 @@ fn wide<const N: usize>(from: &[u8]) -> [int16x8_t; 2] {
     }
 }
 
-/// `N` bildpunkter, som tal om 16 bitar.
+/// `N` pixels, as 16-bit numbers.
 #[target_feature(enable = "neon")]
 #[inline]
 fn points<const N: usize, P: Pixel>(row: &[P]) -> [int16x8_t; 2] {
     if P::BYTES == 1 { wide::<N>(same::<P, u8>(row).unwrap_or_default()) } else { words::<N, u16>(same::<P, u16>(row).unwrap_or_default()) }
 }
 
-/// Skriver `N` tal som bildpunkter. De ska redan ligga inom bitdjupet.
+/// Writes `N` numbers as pixels. They must already be within the bit depth.
 #[target_feature(enable = "neon")]
 #[inline]
 fn put<const N: usize, P: Pixel>(row: &mut [P], value: [int16x8_t; 2]) {
@@ -719,8 +719,8 @@ fn put<const N: usize, P: Pixel>(row: &mut [P], value: [int16x8_t; 2]) {
     }
 }
 
-/// Kör `$step::<N>(c)` över `$w` kolumner, sexton, åtta och fyra i taget.
-/// Ger hur många kolumner det blev.
+/// Runs `$step::<N>(c)` over `$w` columns, sixteen, eight and four at a time.
+/// Gives how many columns that was.
 macro_rules! across {
     ($w:expr, $step:ident) => {{
         let mut c = 0;
@@ -740,8 +740,8 @@ macro_rules! across {
     }};
 }
 
-/// `$body` för vart och ett av registren som `$n` tal ligger i; det andra
-/// blir noll när de ryms i ett.
+/// `$body` for each of the registers that `$n` numbers lie in; the other
+/// becomes zero when they fit in one.
 macro_rules! halves {
     ($n:literal, $i:ident => $body:expr) => {
         [
@@ -759,7 +759,7 @@ macro_rules! halves {
     };
 }
 
-/// `blend_two` i `inter`.
+/// `blend_two` in `inter`.
 #[target_feature(enable = "neon")]
 pub(super) fn blend_two<P: Pixel>(line0: &[i16], line1: &[i16], mask: &[u8], shift: u32, bias: i32, max: i32, row: &mut [P]) -> usize {
     if P::BYTES > 2 || !(0..=if P::BYTES == 1 { 255 } else { 32767 }).contains(&max) || !(1..=16).contains(&shift) {
@@ -771,7 +771,7 @@ pub(super) fn blend_two<P: Pixel>(line0: &[i16], line1: &[i16], mask: &[u8], shi
         let rest = vsubq_s16(all, m);
         let low = vmlal_s16(vmlal_s16(add, vget_low_s16(a), vget_low_s16(m)), vget_low_s16(b), vget_low_s16(rest));
         let high = vmlal_high_s16(vmlal_high_s16(add, a, m), b, rest);
-        // Mättat åt båda håll: minst noll, och det som är för stort klipps.
+        // Saturated both ways: at least zero, and what is too large is clipped.
         let value = vqmovun_high_s32(vqmovun_s32(vshlq_s32(low, count)), vshlq_s32(high, count));
         vreinterpretq_s16_u16(vminq_u16(value, vreinterpretq_u16_s16(top)))
     };
@@ -784,7 +784,7 @@ pub(super) fn blend_two<P: Pixel>(line0: &[i16], line1: &[i16], mask: &[u8], shi
     across!(row.len(), step)
 }
 
-/// `blend_over` i `inter`.
+/// `blend_over` in `inter`.
 #[target_feature(enable = "neon")]
 pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i32, max: i32, row: &mut [P]) -> usize {
     let half = bias + ((1 << post.min(15)) >> 1);
@@ -794,11 +794,11 @@ pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i
     let (add, count) = (vdupq_n_s16(half as i16), vdupq_n_s16(-(post as i16)));
     let (all, top) = (vdupq_n_s16(64), vdupq_n_s16(max as i16));
     let weigh = |line: int16x8_t, m: int16x8_t, old: int16x8_t| {
-        // Summan mättas bara där talet ändå klipps till `max`, prövat ovan.
+        // The sum saturates only where the number is clipped to `max` anyway, checked above.
         let new = vminq_s16(vmaxq_s16(vshlq_s16(vqaddq_s16(line, add), count), vdupq_n_s16(0)), top);
         let rest = vsubq_s16(all, m);
         if P::BYTES == 1 {
-            // I åtta bitar ryms summan i 16.
+            // With eight bits the sum fits in 16.
             return vrshrq_n_s16::<6>(vmlaq_s16(vmulq_s16(old, m), new, rest));
         }
         let low = vmlal_s16(vmull_s16(vget_low_s16(old), vget_low_s16(m)), vget_low_s16(new), vget_low_s16(rest));
@@ -814,8 +814,8 @@ pub(super) fn blend_over<P: Pixel>(line: &[i16], mask: &[u8], post: u32, bias: i
     across!(row.len(), step)
 }
 
-/// `difference_mask` i `inter`: 7.11.3.12 för så många punkter som går jämnt
-/// upp.
+/// `difference_mask` in `inter`: 7.11.3.12 for as many pixels as divide
+/// evenly.
 #[target_feature(enable = "neon")]
 pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], round: u32, mask_type: bool) -> usize {
     if !(1..=15).contains(&round) {
@@ -824,7 +824,7 @@ pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], rou
     let count = vdupq_n_s16(-(round as i16));
     let (base, all) = (vdupq_n_s16(38), vdupq_n_s16(64));
     let weigh = |a: int16x8_t, b: int16x8_t| {
-        // Skillnaden kan vara större än 32767, men ryms utan tecken.
+        // The difference can be larger than 32767, but fits unsigned.
         let diff = vrshlq_u16(vreinterpretq_u16_s16(vabdq_s16(a, b)), count);
         let value = vminq_s16(vsraq_n_s16::<4>(base, vreinterpretq_s16_u16(diff)), all);
         if mask_type { vsubq_s16(all, value) } else { value }
@@ -838,7 +838,7 @@ pub(super) fn difference_mask(pred0: &[i16], pred1: &[i16], mask: &mut [u8], rou
     across!(mask.len(), step)
 }
 
-/// Medelvärdet av fyra maskvärden, två ur vardera raden: `halve_mask` i
+/// The average of four mask values, two from each row: `halve_mask` in
 /// `inter`.
 #[target_feature(enable = "neon")]
 pub(super) fn halve_mask(upper: &[u8], lower: &[u8], out: &mut [u8]) -> usize {

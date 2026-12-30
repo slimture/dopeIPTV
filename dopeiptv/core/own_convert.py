@@ -52,16 +52,14 @@ WHY = {1: "own_why_full", 2: "own_why_login", 3: "own_why_blocked", 4: "own_why_
 FORMAT = 10
 DISK_FULL = 11
 #: A film whose file holds less than it says (MP4, MKV): all there was of it
-#: is made and ended as it should, and the player calls it an error - with
-#: MISSING, as a server that had none of it, and these words.
-MISSING = 4
-CUT_OFF = "filen tog slut för tidigt"
+#: is made and ended as it should, and the player calls it an error of its own.
+CUT = 16
 
 
-def made_all(state: int, reason: int, error: str) -> bool:
+def made_all(state: int, reason: int) -> bool:
     """Whether a run that ended in *state* made all there was of its source:
     what plays, though the film goes on for longer (*reason* says so)."""
-    return state == 3 or state == 4 and reason == MISSING and error == CUT_OFF
+    return state == 3 or state == 4 and reason == CUT
 
 #: Files looked into at the same time, and how long one may take.
 AT_ONCE = 2
@@ -309,8 +307,7 @@ class Conversion:
                 now = self._p.recording
                 self._note(now)
                 if now.state not in (1, 2):
-                    said = str(self._p.record_error or "") if now.state == 4 else ""
-                    code = 0 if made_all(now.state, self.reason, said) and not stopping else 1
+                    code = 0 if made_all(now.state, self.reason) and not stopping else 1
                     break
                 if stopping:
                     self._p.stop_recording()

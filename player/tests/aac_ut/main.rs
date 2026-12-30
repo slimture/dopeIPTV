@@ -1,4 +1,4 @@
-//! Vår AAC-kodare, avkodad av oss och av FFmpeg, och jämförd med FFmpegs egen.
+//! Our AAC encoder, decoded by us and by FFmpeg, and compared with FFmpeg's own.
 #[path = "../common/mod.rs"]
 mod common;
 mod ljuden;
@@ -18,11 +18,11 @@ fn floats(raw: &[u8]) -> Vec<f32> {
     raw.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
-/// Alla ramar, utan huvuden.
+/// All frames, without headers.
 fn frames(pcm: &[f32], rate: u32, channels: usize, bitrate: u32) -> (Encoder, Vec<Vec<u8>>) {
     let mut encoder = Encoder::new(rate, channels, bitrate).unwrap();
     let mut frames = Vec::new();
-    // Ojämna bitar, som i en sändning.
+    // Uneven pieces, as in a live stream.
     for part in pcm.chunks(channels * 1537) {
         encoder.push(part);
         frames.extend(std::iter::from_fn(|| encoder.next_frame(false)));
@@ -47,13 +47,13 @@ fn sounds(seconds: f32) -> [(&'static str, Vec<f32>); 5] {
     [("musik", ljuden::music(seconds)), ("tal", ljuden::speech(seconds)), ("slag", ljuden::hits(seconds)), ("toner", ljuden::tones(seconds)), ("jubel", ljuden::crowd(seconds))]
 }
 
-/// FFmpegs kodare vid samma takt.
+/// FFmpeg's encoder at the same bitrate.
 fn theirs(pcm: &[f32], bitrate: u32) -> Vec<u8> {
     let (rate, bitrate) = (RATE.to_string(), bitrate.to_string());
     ffmpeg(&["-f", "f32le", "-ar", &rate, "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", &bitrate, "-f", "adts"], &bytes(pcm))
 }
 
-/// Mätningen som står i docs/ide.md. Alla takter: `--ignored`.
+/// The measurement in docs/ide.md. All bitrates: `--ignored`.
 #[test]
 fn inte_samre_an_ffmpeg() {
     measure(&[192]);
@@ -95,7 +95,7 @@ fn measure(rates: &[u32]) {
     assert!(ours[0] < other[0] + 1.5 && ours[1] < other[1] + 0.5 && ours[2] < other[2] + 0.5);
 }
 
-/// Avkodat av båda, i alla takter och i mono och stereo: samma ljud, på rätt plats.
+/// Decoded by both, at all sample rates and in mono and stereo: the same audio, in the right place.
 #[test]
 fn avkodas_av_ffmpeg() {
     let pcm = ljuden::music(3.0);
@@ -107,7 +107,7 @@ fn avkodas_av_ffmpeg() {
             assert_eq!(made.len(), count.div_ceil(1024) + 1);
             let stream = adts(&encoder, &made);
             let ours = decode(&stream);
-            // FFmpeg säger till om minsta fel, och vår hjälpare godtar inget sådant.
+            // FFmpeg reports the smallest error, and our helper accepts none.
             let other = floats(&ffmpeg(&["-xerror", "-err_detect", "explode", "-f", "aac", "-i", "pipe:0", "-c:a", "pcm_f32le", "-f", "f32le"], &stream));
             assert_eq!(ours.len(), other.len(), "{rate} {channels}");
             let apart = ours.iter().zip(&other).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
@@ -116,9 +116,9 @@ fn avkodas_av_ffmpeg() {
             let (noise, sound) = ours.iter().zip(&source).fold((0.0, 0.0), |(n, s), (a, b)| (n + (a - b).powi(2), s + b * b));
             let below = 10.0 * (sound / noise as f32).log10();
             println!("{rate} Hz, {channels} kanaler: {below:.1} dB");
-            // Över 48 kHz skrivs inte de högsta tonerna.
+            // Above 48 kHz the highest tones are not written.
             assert!(below > if rate > 48_000 { 5.0 } else { 12.0 }, "{rate} {channels}: {below}");
-            // Rått, som i MP4 och MKV.
+            // Raw, as in MP4 and MKV.
             let mut raw = Decoder::raw(&encoder.config()).unwrap();
             made.iter().for_each(|f| raw.push(f));
             let raw: Vec<f32> = std::iter::from_fn(|| raw.next_frame(true)).flat_map(|f| f.1).collect();
@@ -127,7 +127,7 @@ fn avkodas_av_ffmpeg() {
     }
 }
 
-/// Tystnad, det starkaste som går, trasiga tal och nästan inget alls.
+/// Silence, the loudest possible, broken numbers and almost nothing at all.
 #[test]
 fn ytterligheter() {
     let square: Vec<f32> = (0..96_000).map(|n| if n / 2 % 37 < 18 { 1.0 } else { -1.0 }).collect();

@@ -1,5 +1,5 @@
-//! Ljud som skickas orört till en förstärkare, förpackat enligt IEC 61937 så att
-//! det ser ut som vanligt ljud om 16 bitar på vägen över HDMI eller S/PDIF.
+//! Audio sent untouched to an amplifier, packed according to IEC 61937 so that it looks like ordinary
+//! 16-bit audio on its way over HDMI or S/PDIF.
 use super::ac3::{self, header::Kind as Part};
 use super::dts::{split, substream};
 use super::mlp::split as mlp;
@@ -10,7 +10,7 @@ use crate::demux::Codec;
 pub enum Kind {
     Ac3,
     Eac3,
-    /// Bara kärnan, som alla förstärkare kan.
+    /// Only the core, which every amplifier can handle.
     Dts,
     DtsHd,
     TrueHd,
@@ -33,12 +33,12 @@ impl std::fmt::Display for Kind {
     }
 }
 
-/// Några av formaten.
+/// Some of the formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Kinds(u8);
 
 impl Kinds {
-    /// Samma namn som i mpv, med komma mellan. Inget om ett av dem är okänt.
+    /// Same names as in mpv, separated by commas. None if one of them is unknown.
     pub fn parse(text: &str) -> Option<Self> {
         let mut names = text.split(',').map(str::trim).filter(|n| !n.is_empty());
         names.try_fold(Self::default(), |all, name| Some(all.with(Kind::ALL.iter().find(|k| k.1 == name)?.0)))
@@ -58,7 +58,7 @@ impl Kinds {
         Self(self.0 & !others.0)
     }
 
-    /// Finns det något här för ett spår i det formatet?
+    /// Is there anything here for a track in that format?
     pub fn suits(self, codec: Codec) -> bool {
         match codec {
             Codec::Ac3 => self.has(Ac3),
@@ -70,7 +70,7 @@ impl Kinds {
     }
 }
 
-/// Vad som går på ledningen, och hur den ska gå: takt och kanaler om 16 bitar.
+/// What goes on the wire, and how: rate and channels of 16 bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Line {
     pub kind: Kind,
@@ -78,8 +78,8 @@ pub struct Line {
 }
 
 impl Line {
-    /// `times` är ledningens takt mot ljudets. Mer än fyra gånger ryms bara på
-    /// fyra par av kanaler.
+    /// `times` is the rate of the wire relative to that of the audio. More than four times only fits on
+    /// four pairs of channels.
     fn new(kind: Kind, rate: u32, times: u32) -> Self {
         let pairs = times.div_ceil(4);
         Self { kind, format: Format { rate: rate * times / pairs, channels: 2 * pairs as usize } }
@@ -89,40 +89,40 @@ impl Line {
         (bytes / self.frame()) as f64 / f64::from(self.format.rate)
     }
 
-    /// Byte för ett prov i alla kanaler.
+    /// Bytes for one sample in all channels.
     pub fn frame(&self) -> usize {
         2 * self.format.channels
     }
 }
 
-/// Ett helt varv på ledningen: ljudet, och nollor tills nästa ska komma.
+/// One whole period on the wire: the audio, and zeros until the next one is due.
 pub struct Burst {
     pub line: Line,
-    /// Var i allt som matats in ljudet började.
+    /// Where in everything fed in the audio began.
     pub position: u64,
-    /// Med den minst viktiga byten först, som ljudkorten tar det.
+    /// Least significant byte first, the way audio devices take it.
     pub data: Vec<u8>,
-    /// Ljudet som det kom, för att kunna avkodas om ingen vill ha det orört.
+    /// The audio as it came, so that it can be decoded if nobody wants it untouched.
     pub raw: Vec<u8>,
 }
 
-/// Fyra byte per varv för ett par kanaler.
+/// Four bytes per period for one pair of channels.
 const PAIR: usize = 4;
 const PREAMBLE: usize = 8;
 
-/// Märket, vad det är och hur långt. Längden är i bitar eller byte, olika för olika format.
+/// The sync mark, what it is and how long. The length is in bits or bytes, depending on the format.
 fn preamble(kind: u16, length: usize) -> [u8; PREAMBLE] {
     let [a, b] = kind.to_be_bytes();
     let [c, d] = (length as u16).to_be_bytes();
     [0xf8, 0x72, 0x4e, 0x1f, a, b, c, d]
 }
 
-/// Byter plats på byten i varje par.
+/// Swaps the bytes in each pair.
 fn swap(data: &mut [u8]) {
     data.chunks_exact_mut(2).for_each(|w| w.swap(0, 1));
 }
 
-/// Ett varv om `size` byte, eller inget om ljudet inte ryms.
+/// One period of `size` bytes, or None if the audio does not fit.
 fn wrap(kind: u16, length: usize, parts: &[&[u8]], size: usize) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(size);
     out.extend(preamble(kind, length));
@@ -141,20 +141,20 @@ enum Input {
     TrueHd(mlp::Splitter, Mat),
 }
 
-/// Packar in en ström, ram för ram.
+/// Packs a stream, frame by frame.
 pub struct Packer {
     input: Input,
-    /// Det som väntar på fler ramar till samma varv, var det började och hur många block det är.
+    /// What is waiting for more frames for the same period, where it began and how many blocks it is.
     held: Vec<u8>,
     from: u64,
     blocks: usize,
-    /// En gång DTS-HD i strömmen, alltid DTS-HD, så att ledningen inte öppnas om.
+    /// Once DTS-HD in the stream, always DTS-HD, so that the wire is not reopened.
     high: Option<Line>,
-    /// Det som får skickas.
+    /// What may be sent.
     pub allowed: Kinds,
 }
 
-/// Strömmen har något som inte går att skicka orört.
+/// The stream has something that cannot be sent untouched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unsuited;
 
@@ -177,7 +177,7 @@ impl Packer {
         }
     }
 
-    /// Något gick förlorat: börja om vid nästa hela ram.
+    /// Something was lost: start over at the next whole frame.
     pub fn reset(&mut self) {
         self.held.clear();
         self.blocks = 0;
@@ -191,7 +191,7 @@ impl Packer {
         }
     }
 
-    /// Allt som är inmatat men inte har lämnats ut.
+    /// Everything that has been fed in but not handed out.
     pub fn rest(&self) -> Vec<u8> {
         let mut rest = self.held.clone();
         match &self.input {
@@ -205,12 +205,12 @@ impl Packer {
         rest
     }
 
-    /// Var det i `rest` började, efter `Unsuited`.
+    /// Where what is in `rest` began, after `Unsuited`.
     pub fn from(&self) -> u64 {
         self.from
     }
 
-    /// Nästa varv. Efter `Unsuited` har `rest` kvar det som inte gick.
+    /// The next period. After `Unsuited`, `rest` still has what did not work.
     pub fn next_burst(&mut self, end: bool) -> Option<Result<Burst, Unsuited>> {
         match &self.input {
             Input::Dolby(_) => self.dolby(end),
@@ -234,8 +234,8 @@ impl Packer {
             let Input::Dolby(input) = &mut self.input else { return None };
             let parts = input.next_parts(end)?;
             let (position, header) = (input.position, parts[0].0);
-            // På Blu-ray ligger kanaler utöver 5.1, och Atmos, som E-AC-3 efter en ram AC-3. De går bara fram som
-            // E-AC-3. Tar mottagaren inte det får den ramen i AC-3 för sig.
+            // On Blu-ray, channels beyond 5.1, and Atmos, are stored as E-AC-3 after a frame of AC-3. They only
+            // get through as E-AC-3. If the receiver does not take that, it gets the AC-3 frame by itself.
             let mixed = header.kind == Part::Ac3 && parts.len() > 1;
             let first = parts[0].1.len();
             let raw: Vec<u8> = parts.into_iter().flat_map(|p| p.1).collect();
@@ -250,7 +250,7 @@ impl Packer {
                 self.held.clear();
                 return Some(data.map(|data| Burst { line, position, data, raw }).ok_or(Unsuited));
             }
-            // Ett varv är alltid sex block, i en eller flera ramar.
+            // A period is always six blocks, in one or more frames.
             if self.held.is_empty() {
                 (self.from, self.blocks) = (position, 0);
             }
@@ -272,7 +272,7 @@ impl Packer {
         let Input::Dts(input) = &mut self.input else { return None };
         let split::Unit { core, more, position } = input.next(end)?;
         let Some((header, mut core)) = core else { return self.unsuited(position, more) };
-        // Kärnan ligger på jämna fyra byte när den följs av något.
+        // The core is aligned to four bytes when something follows it.
         let raw = || [&core[..], &vec![0; if more.is_empty() { 0 } else { core.len().wrapping_neg() % 4 }], &more].concat();
         let samples = 32 * header.slots;
         let code = match samples {
@@ -284,7 +284,7 @@ impl Packer {
         let known = matches!(header.rate, 32_000 | 44_100 | 48_000) && code != 0;
         if !more.is_empty() && self.allowed.has(DtsHd) && known {
             let lossless = substream::parts(&more).is_some_and(|p| p.lossless.is_some());
-            // Det förlustfria kan ta mer än vad ett par kanaler rymmer.
+            // The lossless part can take more than a pair of channels holds.
             let line = Line::new(DtsHd, header.rate, if lossless { 16 } else { 4 });
             if self.high.is_none_or(|h| h.format.channels < line.format.channels) {
                 self.high = Some(line);
@@ -294,7 +294,7 @@ impl Packer {
             let raw = raw();
             let times = line.format.rate as usize * line.format.channels / 2 / header.rate as usize;
             let period = samples * times;
-            // Blir det för mycket går bara kärnan med just den gången.
+            // If it is too much, only the core goes along that one time.
             let data = [&raw, &core].into_iter().find_map(|sound| high(sound, period));
             return Some(data.map(|data| Burst { line, position, data, raw: raw.clone() }).ok_or(Unsuited));
         }
@@ -308,7 +308,7 @@ impl Packer {
         }
         let line = Line::new(Dts, header.rate, 1);
         let size = samples * PAIR;
-        // Ljudet från en DTS-CD fyller hela varvet, och är sitt eget märke.
+        // The audio from a DTS CD fills the whole period, and is its own sync mark.
         let data = if core.len() == size {
             swap(&mut core);
             Some(core)
@@ -340,8 +340,8 @@ impl Packer {
     }
 }
 
-/// DTS-HD har ett eget litet huvud i varvet, och säger längden så att nästa varv
-/// börjar på jämna 16 byte.
+/// DTS-HD has a small header of its own in the period, and states the length so that the next period
+/// starts on an even 16 bytes.
 fn high(sound: &[u8], period: usize) -> Option<Vec<u8>> {
     const START: [u8; 10] = [1, 0, 0, 0, 0, 0, 0, 0, 0xfe, 0xfe];
     let code = (period / 512).ilog2() as u16;
@@ -353,31 +353,32 @@ fn high(sound: &[u8], period: usize) -> Option<Vec<u8>> {
     wrap(0x11 | code << 8, (length + 8).next_multiple_of(16) - 8, &[&START, &size, sound], period * PAIR)
 }
 
-/// TrueHD går i ramar om 20 ms med fasta märken i början, mitten och slutet. Varje
-/// ram av ljudet ligger där dess egen tid säger, så att mottagarens buffert räcker.
+/// TrueHD goes in frames of 20 ms with fixed marks at the start, middle and end. Each frame of audio
+/// is placed where its own time says, so that the receiver's buffer is enough.
 struct Mat {
-    /// Varvet som fylls, och hur långt.
+    /// The period being filled, and how far.
     out: Vec<u8>,
     at: usize,
-    /// Var i varvet nästa ram skulle ligga om den kom i jämn takt, och den förra ramens tid.
+    /// Where in the period the next frame would be if it came at an even pace, and the time of the
+    /// previous frame.
     due: i64,
     timing: Option<u16>,
-    /// Ljudet som väntar, och var det började.
+    /// The audio that is waiting, and where it began.
     raw: Vec<u8>,
     from: u64,
     line: Option<Line>,
-    /// Det senaste först. En ram kan inte fylla mer än två varv.
+    /// Latest first. One frame cannot fill more than two periods.
     ready: Vec<Burst>,
 }
 
 const MAT: usize = 61_440;
-/// Märkena, och var de ligger i varvet.
+/// The marks, and where they are in the period.
 const MARKS: [(usize, &[u8]); 3] = [
     (PREAMBLE, &[0x07, 0x9e, 0x00, 0x03, 0x84, 0x01, 0x01, 0x01, 0x80, 0x00, 0x56, 0xa5, 0x3b, 0xf4, 0x81, 0x83, 0x49, 0x80, 0x77, 0xe0]),
     (PREAMBLE + 30_708, &[0xc3, 0xc1, 0x42, 0x49, 0x3b, 0xfa, 0x82, 0x83, 0x49, 0x80, 0x77, 0xe0]),
     (PREAMBLE + 61_408, &[0xc3, 0xc2, 0xc0, 0xc4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x97, 0x11]),
 ];
-/// Så långt räcker en ram av ljudet i jämn takt.
+/// This is how far one frame of audio lasts at an even pace.
 const SHARE: i64 = 2560;
 
 impl Mat {
@@ -396,12 +397,12 @@ impl Mat {
         if let Some(last) = self.timing.replace(unit.timing) {
             let passed = i64::from(unit.timing.wrapping_sub(last)) * SHARE / unit.header.samples as i64;
             self.due += passed;
-            // Tiden har hoppat: då räknas det härifrån.
+            // The time has jumped: count from here instead.
             if !(0..MAT as i64 / 2).contains(&(self.due - self.at as i64)) {
                 self.due = self.at as i64;
             }
         }
-        // Är det trångt ligger ramen direkt efter den förra.
+        // If space is tight, the frame goes directly after the previous one.
         while self.due >= MAT as i64 {
             self.turn();
         }
@@ -413,7 +414,7 @@ impl Mat {
         self.raw.extend(&unit.data);
         let mut data = &unit.data[..];
         while !data.is_empty() {
-            // Till nästa märke, som inte får skrivas över.
+            // Up to the next mark, which must not be overwritten.
             let mark = MARKS.iter().find(|(at, mark)| self.at < at + mark.len());
             match mark {
                 None => self.turn(),
@@ -428,7 +429,7 @@ impl Mat {
         }
     }
 
-    /// Varvet är fullt.
+    /// The period is full.
     fn turn(&mut self) {
         let mut data = std::mem::replace(&mut self.out, Self::empty());
         swap(&mut data);
@@ -438,7 +439,7 @@ impl Mat {
         }
     }
 
-    /// Det sista varvet blir inte fullt.
+    /// The last period does not get full.
     fn finish(&mut self) {
         self.turn();
         *self = Self { ready: std::mem::take(&mut self.ready), ..Self::new() };

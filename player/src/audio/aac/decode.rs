@@ -1,4 +1,4 @@
-//! Från en ram till ljud: elementen, kopplingen mellan dem och högtalarna.
+//! From a frame to audio: the elements, the coupling between them and the speakers.
 use super::channel::{Broken, Channel, Grid, Info, Pairing, ZERO, unpair};
 use super::config::{self, Config, Kind, Layout, Speaker, read_layout};
 use super::filterbank::{Filterbank, Sequence};
@@ -9,14 +9,14 @@ use super::tables;
 use super::{FRAME_SAMPLES, Format, Unsupported};
 use std::collections::HashMap;
 
-/// Fler element än så finns inte i en riktig ram.
+/// A real frame has no more elements than this.
 const MAX_ELEMENTS: usize = 64;
 
-/// Ljud som ska läggas till i andra element.
+/// Audio to be added to other elements.
 struct Coupling {
     independent: bool,
     after_tns: bool,
-    /// (par, nummer, lista för vänster, lista för höger)
+    /// (pair, number, list for left, list for right)
     targets: Vec<(bool, u8, [Option<usize>; 2])>,
     gains: Vec<Box<Grid<f32>>>,
 }
@@ -24,30 +24,30 @@ struct Coupling {
 struct Element {
     pair: bool,
     tag: u8,
-    /// Vilken plats i uppställningen. Saknas för kopplingar och det som är över.
+    /// Which place in the layout. Missing for couplings and for what is left over.
     place: Option<usize>,
     channels: Vec<Channel>,
     pairing: Option<Pairing>,
     coupling: Option<Coupling>,
-    /// Det som står om de höga frekvenserna, och om det har en kontrollsumma.
+    /// What is stated about the high frequencies, and whether it has a checksum.
     sbr: Option<(Vec<u8>, bool)>,
 }
 
 pub struct Core {
     config: Config,
     rate_index: usize,
-    /// En filterbank för varje kanal, i samma ordning som uppställningen.
+    /// One filterbank for each channel, in the same order as the layout.
     banks: Vec<Vec<Filterbank>>,
     coupled: HashMap<u8, Filterbank>,
-    /// Vart varje kanal i uppställningen ska bland de varvade.
+    /// Where each channel in the layout goes among the interleaved ones.
     order: Vec<Vec<usize>>,
-    /// En för varje plats i uppställningen, när strömmen är HE-AAC.
+    /// One for each place in the layout, when the stream is HE-AAC.
     sbr: Vec<Sbr>,
-    /// Hur många gånger fler värden SBR ger. Noll när den inte används.
+    /// How many times more values SBR gives. Zero when it is not used.
     growth: usize,
-    /// Ramar i rad som ser ut att ha SBR, innan vi litar på det.
+    /// Frames in a row that look like they have SBR, before we trust it.
     hints: usize,
-    /// Samma sak för PS, som gör en ensam kanal till två.
+    /// The same for PS, which turns a single channel into two.
     stereo_hints: usize,
     stereo: bool,
     played: bool,
@@ -56,7 +56,7 @@ pub struct Core {
     pub compression: bool,
 }
 
-/// Vart varje kanal ska när högtalarna står i ordning.
+/// Where each channel goes when the speakers are in order.
 fn output_order(layout: &Layout) -> (Vec<Speaker>, Vec<Vec<usize>>) {
     let mut speakers: Vec<Speaker> = layout.iter().flat_map(|p| p.speakers.clone()).collect();
     speakers.sort_unstable();
@@ -64,7 +64,7 @@ fn output_order(layout: &Layout) -> (Vec<Speaker>, Vec<Vec<usize>>) {
         .iter()
         .map(|p| p.speakers.iter().map(|s| speakers.binary_search(s).unwrap()).collect())
         .collect();
-    // En ensam kanal är bara ljudet, inte en högtalare i mitten.
+    // A single channel is just the audio, not a speaker in the center.
     (speakers, order)
 }
 
@@ -100,7 +100,7 @@ impl Core {
         &self.config
     }
 
-    /// Glöm ljudet, men inte vad strömmen är för något.
+    /// Forget the audio, but not what kind of stream it is.
     pub fn reset(&mut self) {
         self.coupled.clear();
         self.banks.clear();
@@ -120,8 +120,8 @@ impl Core {
         }
     }
 
-    /// Strömmen behöver inte säga att den är HE-AAC, det märks på innehållet.
-    /// Ett bitfel får inte byta takt på en ström som redan spelar.
+    /// The stream does not have to say that it is HE-AAC, it shows in the content.
+    /// A bit error must not change the rate of a stream that is already playing.
     fn notice_sbr(&mut self, elements: &[Element]) {
         let real = |e: &Element| {
             let mut sbr = Sbr::new(2 * self.config.rate, e.channels.len(), 64);
@@ -140,7 +140,7 @@ impl Core {
         self.stereo |= self.stereo_hints > usize::from(self.played);
     }
 
-    /// Är det en enda kanal, som PS kan göra stereo av?
+    /// Is it a single channel, which PS can make stereo from?
     fn alone(&self) -> bool {
         self.config.layout.as_ref().is_some_and(|l| l.len() == 1 && l[0].kind == Kind::Single)
     }
@@ -152,8 +152,8 @@ impl Core {
         self.config.layout.as_ref().map(|l| output_order(l).0).unwrap_or_default()
     }
 
-    /// En ram. Trasiga ramar ger tystnad med rätt längd, så att takten hålls.
-    /// `None` innan antalet kanaler är känt.
+    /// One frame. Broken frames give silence of the right length, so that the pace is kept.
+    /// `None` before the number of channels is known.
     pub fn frame(&mut self, bits: &mut Bits, damaged: &mut u64) -> Result<Option<(Format, Vec<f32>)>, Unsupported> {
         self.notes.next();
         let elements = match self.read(bits)? {
@@ -166,8 +166,8 @@ impl Core {
         Ok(self.render(elements, damaged))
     }
 
-    /// Se `Decoder::dynamics`. Med SBR når banden bara halva ljudet, så då görs
-    /// allt efteråt.
+    /// See `Decoder::dynamics`. With SBR the bands only reach half of the audio, so then
+    /// everything is done afterwards.
     pub fn dynamics(&self) -> f32 {
         if self.compression { self.notes.whole(self.growth == 0) } else { 0.0 }
     }
@@ -202,7 +202,7 @@ impl Core {
                 }
                 5 => match read_layout(bits, start) {
                     Err(Broken) => Err(Broken),
-                    // Står den i huvudet också gäller huvudet.
+                    // If it is in the header too, the header applies.
                     Ok(_) if self.config.layout.as_ref().is_some_and(|l| l.iter().all(|p| p.tag.is_none())) => Ok(()),
                     Ok(None) => return Err(Unsupported::Channels),
                     Ok(layout) => {
@@ -224,7 +224,7 @@ impl Core {
                 _ => {
                     bits.align(start);
                     let used = elements.iter().any(|e| e.place.is_some());
-                    // En ram utan något av de lovade elementen är trasig.
+                    // A frame without any of the promised elements is broken.
                     return Ok(if bits.overrun() || !used { Err(Broken) } else { Ok(elements) });
                 }
             };
@@ -234,7 +234,7 @@ impl Core {
         }
     }
 
-    /// Utfyllnad, som också kan vara SBR för elementet före.
+    /// Padding, which can also be SBR for the element before.
     fn read_fill(&mut self, bits: &mut Bits, size: usize, element: Option<&mut Element>) {
         let kind = if size > 4 { bits.clone().take(4) } else { 0 };
         let known = self.config.sbr != config::Sbr::Absent && self.config.rate <= 48_000;
@@ -336,7 +336,7 @@ impl Core {
                 list[g][b] = sign as f32 * (-step * size as f32).clamp(-60.0, 60.0).exp2();
             }
             if common {
-                // Hela kanalen, även band som inte sänds.
+                // The whole channel, including bands that are not sent.
                 let (sign, size) = if signed { (1 - 2 * (value & 1), value >> 1) } else { (1, value) };
                 list.iter_mut().for_each(|r| r.fill(sign as f32 * (-step * size as f32).clamp(-60.0, 60.0).exp2()));
             }
@@ -434,7 +434,7 @@ impl Core {
     }
 }
 
-/// Lägger till de beroende kopplingarna, före eller efter TNS.
+/// Adds the dependent couplings, before or after TNS.
 fn couple(couplings: &[Element], elements: &mut [Element], after_tns: bool) {
     for source in couplings {
         let coupling = source.coupling.as_ref().unwrap();

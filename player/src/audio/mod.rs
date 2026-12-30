@@ -38,7 +38,7 @@ pub mod wma;
 pub mod wmalossless;
 pub mod wmapro;
 
-/// Systemets eget sätt att nå ljudkorten.
+/// The system's own way to reach the audio devices.
 #[cfg(target_os = "android")]
 use aaudio as system;
 #[cfg(target_os = "linux")]
@@ -48,46 +48,47 @@ use coreaudio as system;
 #[cfg(windows)]
 use wasapi as system;
 
-/// Datorns ljudkort. Tar 1, 2, 6 eller 8 kanaler i WAV-ordning.
+/// The computer's audio device. Takes 1, 2, 6 or 8 channels in WAV order.
 pub use system::Card;
 use mix::Settings;
 use mp2::Format;
 use passthrough::Line;
 
-/// Något som spelar ljud i sin egen takt.
+/// Something that plays audio at its own pace.
 pub trait Sink {
     fn configure(&mut self, format: Format) -> Result<(), String>;
-    /// Väntar tills allt är mottaget, men inte tills det har hörts.
+    /// Waits until everything is accepted, but not until it has been heard.
     fn write(&mut self, samples: &[f32]) -> Result<(), String>;
-    /// Öppnar för ljud som ska fram orört, i stället för `configure`. Felet säger varför
-    /// det inte går, och då är inget öppet.
+    /// Opens for audio that is to arrive untouched, instead of `configure`. The error says why
+    /// it is not possible, and then nothing is open.
     fn pass(&mut self, _: Line) -> Result<(), String> {
-        Err("utgången tar bara vanligt ljud".into())
+        Err("the output only takes ordinary sound".into())
     }
-    /// Som `write`, efter `pass`. Vid ett fel tar utgången bara vanligt ljud igen.
+    /// Like `write`, after `pass`. On an error the output only takes ordinary audio again.
     fn write_raw(&mut self, _: &[u8]) -> Result<(), String> {
-        Err("utgången tar bara vanligt ljud".into())
+        Err("the output only takes ordinary sound".into())
     }
-    /// Sekunder av ljud som är mottaget men inte har hörts än.
+    /// Seconds of audio that are accepted but have not been heard yet.
     fn delay(&mut self) -> f64;
     fn pause(&mut self, paused: bool);
-    /// Kastar det som är mottaget men inte har hörts.
+    /// Throws away what is accepted but has not been heard.
     fn flush(&mut self);
-    /// Hur många gånger kortet självt har märkt att det blev utan ljud.
+    /// How many times the device itself has noticed that it ran out of audio.
     fn underruns(&mut self) -> u64 {
         0
     }
-    /// Så många kanaler som går att höra var för sig.
+    /// This many channels can be heard separately.
     fn channels(&mut self) -> usize {
         2
     }
-    /// Hur ljudet ska vara när det kommer hit. Kan ändras när som helst.
+    /// How the audio is to be when it gets here. Can change at any time.
     fn settings(&mut self) -> Settings {
         Settings::default()
     }
 }
 
-/// Tiologaritmen, räknad i f64: `log10f`, `asinf` och `sinh` kräver annars en Linux från 2026.
+/// The base-ten logarithm, computed in f64: otherwise `log10f`, `asinf` and `sinh` require a Linux
+/// from 2026.
 pub(crate) fn decimal(x: f32) -> f32 {
     f64::from(x).log10() as f32
 }

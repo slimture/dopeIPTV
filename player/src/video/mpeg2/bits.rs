@@ -1,4 +1,4 @@
-/// Läser bitar. Efter slutet kommer nollor, och `overrun` säger till.
+/// Reads bits. After the end come zeros, and `overrun` tells.
 #[derive(Clone)]
 pub struct Bits<'a> {
     data: &'a [u8],
@@ -10,7 +10,7 @@ impl<'a> Bits<'a> {
         Self { data, at: 0 }
     }
 
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     #[inline]
     pub fn peek(&self, count: u32) -> u32 {
         if count == 0 {
@@ -41,7 +41,7 @@ impl<'a> Bits<'a> {
         self.take(1) != 0
     }
 
-    /// Bitar som är lästa.
+    /// Bits that have been read.
     pub fn position(&self) -> usize {
         self.at
     }
@@ -51,20 +51,19 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Samma läsning med de närmaste bitarna i ett register, för det hetaste.
-/// Efter `fill` finns minst 56 bitar, och den som läser räknar själv ut hur
-/// långt de räcker.
+/// The same reading with the nearest bits in a register, for the hottest code. After `fill`
+/// there are at least 56 bits, and the reader works out how far they last.
 pub struct Window<'a> {
     data: &'a [u8],
-    /// Nästa byte som inte är hämtad.
+    /// The next byte that has not been fetched.
     next: usize,
-    /// De närmaste bitarna, överst.
+    /// The nearest bits, at the top.
     bits: u64,
     count: u32,
 }
 
 impl<'a> Window<'a> {
-    /// Fortsätter där `from` är.
+    /// Continues where `from` is.
     pub fn new(from: &Bits<'a>) -> Self {
         let mut window = Self { data: from.data, next: from.at / 8, bits: 0, count: 0 };
         window.fill();
@@ -79,19 +78,19 @@ impl<'a> Window<'a> {
             Some(b) => u64::from_be_bytes(b.try_into().unwrap()),
             None => last(self.data, self.next),
         };
-        // Det som redan ligger under `count` är samma bitar.
+        // What is already below `count` is the same bits.
         self.bits |= word >> self.count;
         self.next += (63 - self.count as usize) >> 3;
         self.count |= 56;
     }
 
-    /// Alla bitar som finns, den närmaste överst.
+    /// All bits there are, the nearest at the top.
     #[inline(always)]
     pub fn bits(&self) -> u64 {
         self.bits
     }
 
-    /// Högst så många som finns.
+    /// At most as many as there are.
     #[inline(always)]
     pub fn skip(&mut self, count: u32) {
         debug_assert!(count <= self.count);
@@ -99,7 +98,7 @@ impl<'a> Window<'a> {
         self.count -= count;
     }
 
-    /// Högst 32 bitar, och högst så många som finns.
+    /// At most 32 bits, and at most as many as there are.
     #[inline(always)]
     pub fn take(&mut self, count: u32) -> u32 {
         let value = (self.bits >> 1 >> (63 - count)) as u32;
@@ -117,8 +116,8 @@ impl<'a> Window<'a> {
     }
 }
 
-/// Åtta byte där slutet är nära. Tar inte fönstret, som då skulle hamna i
-/// minnet i stället för i register.
+/// Eight bytes where the end is near. Does not take the window, which would then end up in
+/// memory instead of in registers.
 #[cold]
 #[inline(never)]
 fn last(data: &[u8], next: usize) -> u64 {

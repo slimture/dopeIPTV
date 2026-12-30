@@ -1,4 +1,4 @@
-//! Bildens huvud (avsnitt 9 och 19.2).
+//! The picture's header (sections 9 and 19.2).
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -11,11 +11,11 @@ pub enum Fault {
     Unsupported(&'static str),
 }
 
-/// Sannolikheterna som följer med mellan bilder.
+/// The probabilities that carry over between pictures.
 #[derive(Clone)]
 pub struct Probs {
     pub coefs: [[[[u8; 11]; 3]; 8]; 4],
-    /// Rad och kolumn.
+    /// Row and column.
     pub motion: [[u8; 19]; 2],
     pub luma: [u8; 4],
     pub chroma: [u8; 3],
@@ -48,14 +48,14 @@ const MOTION_UPDATES: [[u8; 19]; 2] = [
 pub struct Segmentation {
     pub enabled: bool,
     pub update_map: bool,
-    /// Värdena ersätter bildens egna i stället för att läggas till.
+    /// The values replace the picture's own instead of being added.
     pub absolute: bool,
     pub quant: [i32; 4],
     pub level: [i32; 4],
     pub probs: [u8; 3],
 }
 
-/// Justering av kantfiltret (9.4).
+/// Adjustment of the deblocking filter (9.4).
 #[derive(Clone, Copy, Default)]
 pub struct Deltas {
     pub enabled: bool,
@@ -63,18 +63,18 @@ pub struct Deltas {
     pub modes: [i32; 4],
 }
 
-/// Vart en bild ska kopieras när den här är klar (9.7).
+/// Where a picture is to be copied when this one is done (9.7).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Copy2 {
     None,
     Last,
-    /// Den av golden och altref som inte är målet.
+    /// The one of golden and altref that is not the target.
     Other,
 }
 
 pub struct Header {
     pub key: bool,
-    /// Bildpunkterna mellan bildpunkterna räknas enklare från 1 och uppåt.
+    /// The pixels between the pixels are computed more simply from 1 and up.
     pub version: u8,
     pub show: bool,
     pub width: usize,
@@ -84,7 +84,7 @@ pub struct Header {
     pub level: i32,
     pub sharpness: i32,
     pub deltas: Deltas,
-    /// Grunden, och tilläggen för y dc, y2 dc, y2 ac, uv dc och uv ac.
+    /// The base, and the additions for y dc, y2 dc, y2 ac, uv dc and uv ac.
     pub quant: i32,
     pub quant_deltas: [i32; 5],
     pub refresh_last: bool,
@@ -92,23 +92,23 @@ pub struct Header {
     pub refresh_alt: bool,
     pub to_golden: Copy2,
     pub to_alt: Copy2,
-    /// Efter referens, 0 är ingen.
+    /// By reference, 0 is none.
     pub sign_bias: [bool; 4],
     pub probs: Arc<Probs>,
     pub skip: Option<u8>,
     pub intra: u8,
     pub last: u8,
     pub golden: u8,
-    /// Första delen av data, och var läsningen av den är.
+    /// The first part of the data, and where the reading of it is.
     pub first: Range<usize>,
     pub parked: Parked,
-    /// Delarna med koefficienter.
+    /// The parts with coefficients.
     pub parts: Vec<Range<usize>>,
-    /// Data tar slut för tidigt.
+    /// The data ends too early.
     pub short: bool,
 }
 
-/// Det som gäller från bild till bild.
+/// What applies from picture to picture.
 #[derive(Clone, Default)]
 pub struct State {
     size: (usize, usize),
@@ -135,7 +135,7 @@ impl State {
         let mut next = self.clone();
         if key {
             let Some(&[0x9d, 0x01, 0x2a, w0, w1, h0, h1]) = data[3..].first_chunk::<7>() else { return Err(Fault::Broken) };
-            // De två översta bitarna är en önskad förstoring, som ingen följer.
+            // The top two bits are a desired upscaling, which no one follows.
             let size = |a, b| usize::from(u16::from_le_bytes([a, b]) & 0x3fff);
             next = Self { size: (size(w0, w1), size(h0, h1)), ..Self::default() };
             at = 10;
@@ -145,14 +145,14 @@ impl State {
             return Err(Fault::Broken);
         }
         if width * height > MAX_AREA {
-            return Err(Fault::Unsupported("för stor bild"));
+            return Err(Fault::Unsupported("too large a picture"));
         }
         let end = at + (tag >> 5) as usize;
         let first = at..end;
         let mut decoder = BoolDecoder::plain(data.get(first.clone()).ok_or(Fault::Broken)?).ok_or(Fault::Broken)?;
         let r = &mut decoder;
         if key {
-            // Färgrymden är alltid densamma, och klippning gör vi alltid.
+            // The color space is always the same, and we always clamp.
             r.literal(2);
         }
         next.segmentation(r);
@@ -223,7 +223,7 @@ impl State {
         if keep {
             next.probs = probs.clone();
         }
-        // 9.5: storlekarna på alla delar utom den sista står först.
+        // 9.5: the sizes of all parts except the last come first.
         let sizes = data.get(end..end + 3 * (count - 1)).unwrap_or(&[]);
         let mut at = (end + 3 * (count - 1)).min(data.len());
         let mut short = sizes.is_empty() && count > 1;
@@ -290,7 +290,7 @@ impl State {
 }
 
 impl Header {
-    /// Bildens storlek i makroblock.
+    /// The picture's size in macroblocks.
     pub fn blocks(&self) -> (usize, usize) {
         (self.width.div_ceil(16), self.height.div_ceil(16))
     }

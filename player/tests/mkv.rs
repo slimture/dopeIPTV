@@ -1,4 +1,4 @@
-//! Jämför vår Matroska-läsare med ffprobe, som bara används som facit.
+//! Compares our Matroska reader with ffprobe, which is only used as the reference.
 use dopeplayer::demux::annexb::AnnexB;
 use dopeplayer::demux::{Codec, Demuxer, Packet, mkv::MkvDemuxer};
 
@@ -9,7 +9,7 @@ const VIDEO: &str = "testsrc2=s=320x240:r=25:d=6";
 const SOUND: &str = "sine=440:r=48000:d=6";
 const TEXT: &str = "1\n00:00:00,500 --> 00:00:01,500\nHej å ä ö\n\n2\n00:00:02,000 --> 00:00:05,250\nTvå\nrader\n";
 
-/// Gör en riktig fil, så att register och längder skrivs som i en vanlig film.
+/// Makes a real file, so that index and lengths are written as in an ordinary film.
 fn film(name: &str, args: &[&str]) -> Temp {
     let text = Temp::with(&format!("{name}.srt"), TEXT.as_bytes());
     let file = Temp::new(name);
@@ -30,7 +30,7 @@ fn read(data: &[u8], chunk: usize) -> (MkvDemuxer, Vec<Packet>) {
     (demuxer, packets)
 }
 
-/// Alla paket i samma ordning, med samma tid, längd, märkning och innehåll.
+/// All packets in the same order, with the same time, length, marking and content.
 fn compare(name: &str, path: &str) -> (MkvDemuxer, Vec<Packet>) {
     let (demuxer, ours) = read(&std::fs::read(path).unwrap(), 5000);
     assert_eq!((demuxer.losses, demuxer.skipped), (0, 0), "{name}");
@@ -45,7 +45,7 @@ fn compare(name: &str, path: &str) -> (MkvDemuxer, Vec<Packet>) {
         assert_eq!((a.data.len().to_string(), hash(&a.data)), (b["size"].clone(), b["data_hash"].clone()), "{name} {n}");
         assert_eq!(a.keyframe, b["flags"].starts_with('K'), "{name} {n}");
         assert!(!a.discontinuity);
-        // ffprobe skriver tid före noll, vi skriver hur mycket som ska bort.
+        // ffprobe writes time before zero, we write how much is to be removed.
         let trimmed = a.trim_start as f64 / 1e9;
         let theirs: f64 = b["pts_time"].parse().unwrap();
         if theirs >= 0.0 || a.trim_start > 0 {
@@ -58,7 +58,7 @@ fn compare(name: &str, path: &str) -> (MkvDemuxer, Vec<Packet>) {
         assert_eq!(samples(a.trim_start), skip("side_datum/skip_samples:skip_samples"), "{name} {n}");
         assert_eq!(samples(a.trim_end), skip("side_datum/skip_samples:discard_padding"), "{name} {n}");
     }
-    // ffprobe avrundar till millisekunder när spåret har en fördröjning.
+    // ffprobe rounds to milliseconds when the track has a delay.
     let delayed = ours.iter().any(|p| p.trim_start > 0);
     assert!(worst < if delayed { 0.000_51 } else { 0.000_001 }, "{name}: {worst}");
     println!("{name}: {} paket, störst skillnad i tid {:.1} µs", ours.len(), worst * 1e6);
@@ -100,7 +100,7 @@ fn compare_streams(name: &str, path: &str, demuxer: &MkvDemuxer) {
         assert_eq!(a.name.as_ref(), b.get("tag:title"), "{name}");
         assert_eq!(a.default, b["disposition:default"] == "1", "{name}");
         assert_eq!(a.forced, b["disposition:forced"] == "1", "{name}");
-        // För MPEG-2 hämtar FFmpeg det ur bilden, och i FLAC tar den bort huvudet.
+        // For MPEG-2 FFmpeg takes it from the picture, and in FLAC it removes the header.
         if let Some(theirs) = b.get("extradata_hash")
             && !matches!(a.codec, Codec::Flac | Codec::Mpeg2Video)
         {
@@ -151,14 +151,14 @@ fn samma_paket_som_ffprobe() {
     });
 }
 
-/// Som en direktsändning: varken segmentet eller klustren säger hur långa de är.
+/// Like a live stream: neither the segment nor the clusters say how long they are.
 #[test]
 fn okanda_langder() {
     let mut data = ffmpeg(
         &["-f", "lavfi", "-i", VIDEO, "-f", "lavfi", "-i", SOUND, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "ac3",
           "-live", "1", "-f", "matroska"], &[]);
     assert!(data.windows(12).any(|w| w == [0x18, 0x53, 0x80, 0x67, 1, 255, 255, 255, 255, 255, 255, 255]));
-    // FFmpeg skriver klustrens längd ändå. Alla ettor betyder okänd.
+    // FFmpeg writes the length of the cluster anyway. All ones means unknown.
     let clusters: Vec<usize> =
         data.windows(4).enumerate().filter(|(_, w)| *w == [0x1f, 0x43, 0xb6, 0x75]).map(|(n, _)| n + 4).collect();
     assert!(clusters.len() > 1);
@@ -169,7 +169,7 @@ fn okanda_langder() {
     }
     let ts = Temp::with("okand.mkv", &data);
     let (_, packets) = compare("okand", &ts.0);
-    // En sändning som startar om mitt i: allt kommer en gång till.
+    // A broadcast that restarts midway: everything comes once more.
     let twice = [&data[..], &data[..]].concat();
     let (demuxer, both) = read(&twice, 1000);
     assert_eq!(both.len(), packets.len() * 2);
@@ -210,7 +210,7 @@ struct Jumped {
     read: usize,
 }
 
-/// Gör det en spelare gör: läser där läsaren vill, till filens slut.
+/// Does what a player does: reads where the reader wants, to the end of the file.
 fn jump(demuxer: &mut MkvDemuxer, data: &[u8], time: u64, length: Option<u64>) -> Jumped {
     let mut result = Jumped { packets: Vec::new(), jumps: 0, read: 0 };
     demuxer.seek(time, length);
@@ -247,7 +247,7 @@ fn jump(demuxer: &mut MkvDemuxer, data: &[u8], time: u64, length: Option<u64>) -
     }
 }
 
-/// Hoppar hit och dit och jämför med ffprobes nyckelbilder.
+/// Seeks here and there and compares with ffprobe's key frames.
 fn check_seeking(name: &str, path: &str, data: &[u8], length: Option<u64>) {
     let (whole, all) = read(data, 65_536);
     let video = whole.tracks()[0].id;
@@ -259,7 +259,7 @@ fn check_seeking(name: &str, path: &str, data: &[u8], length: Option<u64>) {
     assert!(keys.len() > 3);
     let mut times: Vec<u64> = keys.iter().flat_map(|k| [k.0.saturating_sub(1), k.0, k.0 + 1]).collect();
     times.extend((0..20).map(|n| n * 90_000 * 7 / 20));
-    // I en ordning som gör att det hoppas både framåt och bakåt.
+    // In an order that makes it seek both forward and backward.
     times.sort_by_key(|t| t * 7919 % 1009);
     let mut demuxer = MkvDemuxer::new();
     let mut most = 0;
@@ -270,7 +270,7 @@ fn check_seeking(name: &str, path: &str, data: &[u8], length: Option<u64>) {
         let first = jumped.packets.iter().find(|p| p.track == video).unwrap();
         assert_eq!((first.pts, hash(&first.data)), (Some(want.0), want.1.clone()), "{name} {time}");
         assert!(first.keyframe && first.discontinuity);
-        // Resten av varje spår är precis som när filen läses rakt igenom.
+        // The rest of each track is exactly as when the file is read straight through.
         for track in whole.tracks() {
             let ours: Vec<_> = jumped.packets.iter().filter(|p| p.track == track.id).collect();
             let straight: Vec<_> = all.iter().filter(|p| p.track == track.id).collect();
@@ -294,7 +294,7 @@ fn hoppar_till_ratt_nyckelbild() {
             ("sist", ""),
             ("forst", "-cues_to_front 1"),
             ("reserverat", "-reserve_index_space 5000"),
-            // Flera nyckelbilder i samma kluster.
+            // Several key frames in the same cluster.
             ("langa", "-g 8 -cluster_time_limit 4000"),
             ("direkt", "-live 1"),
         ] {
@@ -309,7 +309,7 @@ fn hoppar_till_ratt_nyckelbild() {
                 if name != "sist" {
                     return;
                 }
-                // Registret pekar fel, saknas eller är avklippt.
+                // The index points wrong, is missing or is cut off.
                 let cues = data.windows(4).rposition(|w| w == [0x1c, 0x53, 0xbb, 0x6b]).unwrap();
                 let mut broken = data.clone();
                 broken[cues + 30] ^= 1;
@@ -323,7 +323,7 @@ fn hoppar_till_ratt_nyckelbild() {
     });
 }
 
-/// Rätt summa men fel plats: läsaren ska märka det när den kommer fram.
+/// Right sum but wrong place: the reader must notice it on arrival.
 #[test]
 fn register_som_pekar_fel() {
     let file = film("pekar.mkv", &["-map", "0", "-c:v", "mpeg2video", "-g", "20", "-write_crc32", "0"]);
@@ -331,7 +331,7 @@ fn register_som_pekar_fel() {
     let cues = data.windows(4).rposition(|w| w == [0x1c, 0x53, 0xbb, 0x6b]).unwrap();
     let mut changed = 0;
     for at in cues..data.len() - 4 {
-        // CueClusterPosition med två till fyra bytes: flytta en aning.
+        // CueClusterPosition with two to four bytes: move it slightly.
         if data[at] == 0xf1 && matches!(data[at + 1], 0x82..=0x84) {
             let last = at + 1 + usize::from(data[at + 1] & 0x0f);
             data[last] ^= 0x15;
@@ -342,7 +342,7 @@ fn register_som_pekar_fel() {
     check_seeking("pekar fel", &file.0, &data, Some(data.len() as u64));
 }
 
-/// Vi packar om till startkoder, FFmpeg avkodar: bilderna ska bli desamma.
+/// We repack to start codes, FFmpeg decodes: the pictures must be the same.
 #[test]
 fn startkoder_ger_samma_bild() {
     for (name, codec, format, args) in [
@@ -361,18 +361,18 @@ fn startkoder_ger_samma_bild() {
         let ours = ffmpeg(&[&["-f", format, "-i", "pipe:0", "-fps_mode", "passthrough"][..], &decode].concat(), &start(0));
         assert_eq!(ours.len(), 150 * 320 * 240 * 3 / 2, "{name}");
         assert!(ours == theirs, "{name}");
-        // Från en senare nyckelbild går det också, för parametrarna följer med.
+        // It also works from a later key frame, because the parameters come along.
         let key = packets.iter().enumerate().filter(|(_, p)| p.keyframe).nth(3).unwrap().0;
         let late = ffmpeg(&[&["-f", format, "-i", "pipe:0", "-fps_mode", "passthrough"][..], &decode].concat(), &start(key));
         assert!(late.len() > 320 * 240 * 3 / 2 * 40 && theirs.ends_with(&late), "{name}");
-        // Delarna är desamma som när FFmpeg gör samma sak.
+        // The parts are the same as when FFmpeg does the same thing.
         let filter = format!("{format}_mp4toannexb");
         let bsf = ffmpeg(&["-i", &file.0, "-c", "copy", "-bsf:v", &filter, "-f", format], &[]);
         assert_eq!(slices(&start(0), codec), slices(&bsf, codec), "{name}");
     }
 }
 
-/// Summan av varje del som är bild, inte parametrar.
+/// The checksum of each part that is picture, not parameters.
 fn slices(data: &[u8], codec: Codec) -> Vec<String> {
     let starts: Vec<usize> = data.windows(3).enumerate().filter(|(_, w)| *w == [0, 0, 1]).map(|(n, _)| n + 3).collect();
     let ends = starts.iter().skip(1).map(|s| s - 3).chain([data.len()]);
@@ -393,7 +393,7 @@ fn slices(data: &[u8], codec: Codec) -> Vec<String> {
 
 #[test]
 fn parametrar_som_byts_foljer_med() {
-    // avcC med en SPS (nummer 0) och en PPS (nummer 0), längder på två bytes.
+    // avcC with one SPS (number 0) and one PPS (number 0), lengths of two bytes.
     let (sps, pps, new_pps) = ([0x67, 100, 0, 30, 0x80, 1], [0x68, 0x80, 1], [0x68, 0x80, 2]);
     let private = [&[1, 100, 0, 30, 0xfd, 0xe1, 0, 6][..], &sps, &[1, 0, 3], &pps].concat();
     let mut convert = AnnexB::new(Codec::H264, &private).unwrap();
@@ -402,18 +402,18 @@ fn parametrar_som_byts_foljer_med() {
     let out = |sets: &[&[u8]]| sets.iter().flat_map(|s| [&start, *s].concat()).collect::<Vec<u8>>();
     assert_eq!(convert.convert(&key, true), out(&[&sps, &pps, &[0x65, 1, 2]]));
     assert_eq!(convert.convert(&[0, 2, 0x41, 9], false), out(&[&[0x41, 9]]));
-    // Avgränsaren ligger kvar först.
+    // The delimiter stays first.
     assert_eq!(convert.convert(&[0, 2, 9, 16, 0, 2, 0x65, 7], true), out(&[&[9, 16], &sps, &pps, &[0x65, 7]]));
-    // En ny PPS med samma nummer gäller även nästa nyckelbild.
+    // A new PPS with the same number also applies to the next key frame.
     convert.convert(&[&[0, 3][..], &new_pps, &[0, 2, 0x41, 9]].concat(), false);
     assert_eq!(convert.convert(&key, true), out(&[&sps, &new_pps, &[0x65, 1, 2]]));
-    // Trasig längd: det hela före den kommer med.
+    // Broken length: the whole one before it is included.
     assert_eq!(convert.convert(&[0, 2, 0x41, 9, 0, 200, 1], false), out(&[&[0x41, 9]]));
     assert!(AnnexB::new(Codec::H264, &private[..9]).is_none());
     assert!(AnnexB::new(Codec::Aac, &private).is_none());
 }
 
-/// Byte för byte, i alla lägen: ingen krasch.
+/// Byte by byte, in all positions: no crash.
 #[test]
 fn trasiga_parametrar_kraschar_inte() {
     let file = film("param.mkv", &["-map", "0", "-t", "0.2", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"]);

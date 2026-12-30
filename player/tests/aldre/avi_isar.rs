@@ -1,4 +1,4 @@
-//! AVI där ljudet ligger långt från bilden, och AVI med textfiler i.
+//! AVI where the audio is far from the video, and AVI with text files in it.
 use super::avi::{check_against, opendml};
 use super::bygge::{gab2, rebuild, unmixed};
 use super::common::{Temp, ffmpeg, ffprobe};
@@ -12,7 +12,7 @@ fn by_track(packets: &[Packet], track: u32) -> Vec<(Option<u64>, &[u8])> {
     packets.iter().filter(|p| p.track == track).map(|p| (p.pts, &p.data[..])).collect()
 }
 
-/// Allt i filens ordning, från en källa som inte går att hoppa i.
+/// Everything in file order, from a source that cannot be seeked in.
 fn forward(data: &[u8]) -> Vec<Packet> {
     let mut demuxer = Auto::new(None, Default::default());
     demuxer.push(data);
@@ -21,7 +21,7 @@ fn forward(data: &[u8]) -> Vec<Packet> {
     std::iter::from_fn(|| demuxer.next_packet()).collect()
 }
 
-/// Allt kommer, och spåren går jämsides. Ger största avståndet i sekunder.
+/// Everything comes, and the tracks go side by side. Returns the largest distance in seconds.
 fn check_together(name: &str, data: &[u8], right: &[Packet], apart: f64) -> (usize, usize) {
     let mut drive = Drive::new(data);
     let ours = drive.rest();
@@ -56,7 +56,7 @@ fn ljud_langt_fran_bilden() {
                 for sound_first in [false, true] {
                     let name = format!("{name}, {} först", if sound_first { "ljudet" } else { "bilden" });
                     let data = unmixed(&mixed, sound_first);
-                    // En gång per åtta sekunder och ström, och vägen till registret.
+                    // Once per eight seconds and stream, and the way to the index.
                     let (jumps, bytes) = check_together(&name, &data, &right, 9.0);
                     assert!(jumps < 40 && bytes < data.len() * 2, "{name}");
                     assert!(check_against(&name, &data, &mixed, 60).0 < 40);
@@ -65,9 +65,9 @@ fn ljud_langt_fran_bilden() {
                         check_together(&format!("{name}, OpenDML"), &parts, &right, 9.0);
                         check_against(&format!("{name}, OpenDML"), &parts, &mixed, 60);
                     }
-                    // Där det inte går att hoppa kommer allt ändå, i filens ordning.
+                    // Where seeking is not possible everything comes anyway, in file order.
                     assert_eq!(forward(&data).len(), right.len());
-                    // Utan register också, och med ett som pekar fel.
+                    // Without an index too, and with one that points wrong.
                     let index = data.windows(4).rposition(|w| w == b"idx1").unwrap();
                     check_together(&format!("{name}, utan register"), &data[..index], &right, 61.0);
                     let mut wrong = data.clone();
@@ -83,7 +83,7 @@ fn ljud_langt_fran_bilden() {
     });
 }
 
-/// En vanlig fil ska aldrig hoppa, inte ens när ena ljudet tar slut i förtid.
+/// An ordinary file must never seek, not even when one of the audio tracks ends early.
 #[test]
 fn varvade_filer_hoppar_inte() {
     let mixed = film("varvad.avi", 30, "-map 0 -map 1 -map 1 -c:v mpeg4 -g 25 -c:a mp2").read();
@@ -122,7 +122,7 @@ fn cues(demuxer: &Auto, packets: &[Packet], n: usize) -> Vec<(i64, i64, String)>
 #[test]
 fn texter_i_avi() {
     let mixed = film("text.avi", 20, "-map 0 -map 1 -c:v mpeg4 -g 25 -c:a mp2").read();
-    // Den tredje är i Windows egen teckenkodning, som gamla filer brukar vara.
+    // The third one is in Windows' own character encoding, as old files usually are.
     let old: Vec<u8> = SRT[3..].chars().map(|c| c as u32 as u8).collect();
     let texts = [gab2("Svenska", SRT.as_bytes()), gab2("Stil", SSA.as_bytes()), gab2("", &old)];
     let data = rebuild(&mixed, &texts, |_| {});
@@ -135,7 +135,7 @@ fn texter_i_avi() {
     assert_eq!(cues(&demuxer, &all, 2), right(&srt));
     assert_eq!(cues(&demuxer, &all, 4), right(&srt));
     assert_eq!(cues(&demuxer, &all, 3), right(&[(1500, 2000, "Först"), (5000, 7000, "Senare, med komma")]));
-    // FFmpeg läser samma texter ur samma fil.
+    // FFmpeg reads the same texts from the same file.
     for (n, stream) in ["s:0", "s:1"].iter().enumerate() {
         let theirs = ffprobe(&["-show_packets", "-select_streams", stream], &file.0);
         let times: Vec<_> = theirs.iter().map(|p| (p["pts_time"].parse::<f64>().unwrap() * 1000.0).round() as i64).collect();
@@ -145,7 +145,7 @@ fn texter_i_avi() {
         let plain: Vec<_> = theirs.iter().map(|c| if let Content::Text(t) = &c.content { t.plain() } else { panic!() }).collect();
         assert_eq!(plain, cues(&demuxer, &all, 2 + n).into_iter().map(|c| c.2).collect::<Vec<_>>());
     }
-    // De kommer i takt med bilden och inte allihop på en gång.
+    // They come in step with the video and not all at once.
     let mut shown = 0;
     for packet in &all {
         match packet.track {
@@ -158,7 +158,7 @@ fn texter_i_avi() {
     assert_eq!((videos, by_track(&all, 2)), (500, by_track(&straight(&mixed, 65_536).1, 2)));
 }
 
-/// Efter ett hopp visas den text som redan har börjat, också när filen öppnas mitt i.
+/// After a seek the text that has already started is shown, also when the file is opened in the middle.
 #[test]
 fn texter_efter_hopp() {
     let mixed = film("text-hopp.avi", 20, "-map 0 -map 1 -c:v mpeg4 -g 25 -c:a mp2").read();
@@ -175,7 +175,7 @@ fn texter_efter_hopp() {
             }
         }
     }
-    // Direkt till målet, innan något är läst.
+    // Directly to the target, before anything is read.
     let data = rebuild(&mixed, &texts, |_| {});
     let mut demuxer = Auto::new(Some(data.len() as u64), Default::default());
     demuxer.push(&data[..64]);

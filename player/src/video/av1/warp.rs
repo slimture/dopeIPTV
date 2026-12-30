@@ -1,5 +1,5 @@
-//! Förvrängd förutsägelse: blocket hämtas genom en affin avbildning i
-//! stället för en ren förflyttning. Standardens 7.11.3.5 till 7.11.3.8.
+//! Warped prediction: the block is fetched through an affine mapping
+//! instead of a pure translation. 7.11.3.5 to 7.11.3.8 of the standard.
 use super::consts::*;
 use super::cpu::Level;
 use super::inter::Way;
@@ -10,7 +10,7 @@ use super::types::Mv;
 #[cfg(target_arch = "x86_64")]
 #[path = "warp_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/warp_sse.rs"));
@@ -20,7 +20,7 @@ mod sse {
 #[path = "warp_neon.rs"]
 mod neon;
 
-/// Det setup shear ger (7.11.3.6): avbildningen som två skjuvningar.
+/// What setup shear gives (7.11.3.6): the mapping as two shears.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Shear {
     /// warpValid.
@@ -37,8 +37,8 @@ fn round2_signed(x: i128, n: u32) -> i128 {
     if x >= 0 { (x + half) >> n } else { -((-x + half) >> n) }
 }
 
-/// 7.11.3.7. Ger (divShift, divFactor). `d` får inte vara noll: FloorLog2 är
-/// inte bestämd där.
+/// 7.11.3.7. Returns (divShift, divFactor). `d` must not be zero: FloorLog2 is
+/// not defined there.
 fn resolve_divisor(d: i64) -> (u32, i64) {
     let abs = d.unsigned_abs();
     let n = 63 - abs.leading_zeros();
@@ -49,9 +49,9 @@ fn resolve_divisor(d: i64) -> (u32, i64) {
     (n + DIV_LUT_PREC_BITS as u32, if d < 0 { -factor } else { factor })
 }
 
-/// 7.11.3.6. Räknar med breda tal, så att inget värde på parametrarna kan
-/// spilla över. warpParams[ 2 ] lika med noll går inte att dela med och ger
-/// en ogiltig avbildning (det kan inte komma ur en ström).
+/// 7.11.3.6. Computes with wide numbers, so that no value of the parameters can
+/// overflow. warpParams[ 2 ] equal to zero cannot be divided by and gives
+/// an invalid mapping (it cannot come from a stream).
 pub(super) fn setup_shear(warp_params: &[i32; 6]) -> Shear {
     if warp_params[2] == 0 {
         return Shear::default();
@@ -76,21 +76,21 @@ pub(super) fn setup_shear(warp_params: &[i32; 6]) -> Shear {
     Shear { valid, alpha, beta, gamma, delta }
 }
 
-/// Så långt från blockets mitt, i åttondels punkter, kan ingen kandidat ur
-/// "find warp samples" ligga: grannarna når som mest 132 punkter bort.
+/// No candidate from "find warp samples" can be this far from the center of the block, in
+/// eighths of a pixel: the neighbors reach at most 132 pixels away.
 const SAMPLE_LIMIT: i64 = 1 << 14;
 
-/// ls_product i 7.11.3.8.
+/// ls_product in 7.11.3.8.
 fn ls_product(a: i64, b: i64) -> i64 {
     ((a * b) >> 2) + (a + b)
 }
 
-/// 7.11.3.8. Ger LocalWarpParams, eller `None` när LocalValid är 0.
-/// `cand_list` är de NumSamples första raderna i CandList, och `mv` är
-/// blockets Mv[ 0 ].
+/// 7.11.3.8. Returns LocalWarpParams, or `None` when LocalValid is 0.
+/// `cand_list` is the first NumSamples rows of CandList, and `mv` is
+/// Mv[ 0 ] of the block.
 ///
-/// Kandidater som ligger längre bort än `SAMPLE_LIMIT` kan inte komma ur
-/// standardens sökning; då ges `None`, så att talen här alltid ryms.
+/// Candidates further away than `SAMPLE_LIMIT` cannot come from
+/// the search in the standard; `None` is then returned, so that the numbers here always fit.
 pub(super) fn warp_estimation(mi_row: usize, mi_col: usize, mi_size: u8, mv: Mv, cand_list: &[[i32; 4]]) -> Option<[i32; 6]> {
     let bsize = usize::from(mi_size).min(BLOCK_SIZES - 1);
     let mut a = [[0i64; 2]; 2];
@@ -156,8 +156,8 @@ pub(super) fn warp_estimation(mi_row: usize, mi_col: usize, mi_size: u8, mv: Mv,
     Some(params.map(|v| v as i32))
 }
 
-/// Var i referensen en bit om 8x8 hamnar (början av 7.11.3.5): heltalsdelen
-/// och bråkdelen av mittpunktens läge, vågrätt och lodrätt.
+/// Where in the reference an 8x8 piece ends up (the start of 7.11.3.5): the integer part
+/// and the fraction of the position of the center, horizontally and vertically.
 #[derive(Clone, Copy)]
 pub(super) struct WarpTarget {
     pub ix4: i64,
@@ -166,11 +166,11 @@ pub(super) struct WarpTarget {
     pub sy4: i32,
 }
 
-/// `x` och `y` är rutans övre vänstra hörn i planet, `i8` och `j8` bitens
-/// plats i rutan, och `sub_x` och `sub_y` planets förminskning. Breda tal, så
-/// att inga parametrar kan spilla över.
+/// `x` and `y` are the top left corner of the block in the plane, `i8` and `j8` the place
+/// of the piece in the block, and `sub_x` and `sub_y` the subsampling of the plane. Wide
+/// numbers, so that no parameters can overflow.
 pub(super) fn warp_target(warp_params: &[i32; 6], sub_x: u32, sub_y: u32, x: i32, y: i32, i8: usize, j8: usize) -> WarpTarget {
-    // Så stora tal finns inte i en riktig ström; då räcker 64 bitar.
+    // Numbers this large do not exist in a real stream; below them 64 bits are enough.
     const SMALL: i32 = 1 << 20;
     if x.unsigned_abs() <= SMALL as u32 && y.unsigned_abs() <= SMALL as u32 {
         let p = warp_params.map(i64::from);
@@ -194,14 +194,14 @@ pub(super) fn warp_target(warp_params: &[i32; 6], sub_x: u32, sub_y: u32, x: i32
     WarpTarget { ix4: whole(x4), sx4: (x4 & mask) as i32, iy4: whole(y4), sy4: (y4 & mask) as i32 }
 }
 
-/// Så många rader under `iy4` läser 7.11.3.5, innan de klipps mot planet.
+/// The number of rows below `iy4` that 7.11.3.5 reads, before they are clipped to the plane.
 pub(super) const WARP_ROWS_BELOW: i64 = 7;
 
-/// 7.11.3.5: en bit om högst 8x8 punkter av `pred`, som är `w` bred.
+/// 7.11.3.5: a piece of at most 8x8 pixels of `pred`, which is `w` wide.
 ///
-/// `shear` ska vara giltig (warpValid), annars kan filtrets index hamna
-/// utanför tabellen; då görs ingenting. `last_x` och `last_y` ska ligga i
-/// planet, och `x`, `y` och måtten ska vara vad planet rymmer.
+/// `shear` must be valid (warpValid), otherwise the filter index can end up
+/// outside the table; nothing is then done. `last_x` and `last_y` must lie in
+/// the plane, and `x`, `y` and the dimensions must be what the plane can hold.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn block_warp<P: Pixel>(
     src: &PlaneRef<'_, P>,
@@ -225,8 +225,8 @@ pub(super) fn block_warp<P: Pixel>(
         return;
     }
     let target = warp_target(warp_params, sub_x, sub_y, x, y, i8, j8);
-    // Allt utanför planet klipps till kanten, så längre bort än så behöver
-    // mitten aldrig ligga: resultatet blir detsamma.
+    // Everything outside the plane is clipped to the edge, so the center never needs to be
+    // further away than that: the result is the same.
     let ix4 = target.ix4.clamp(-8, i64::from(last_x) + 8) as i32;
     let iy4 = target.iy4.clamp(-8, i64::from(last_y) + 8) as i32;
     let Shear { alpha, beta, gamma, delta, .. } = *shear;
@@ -278,9 +278,9 @@ pub(super) fn block_warp<P: Pixel>(
     }
 }
 
-/// Warped_Filters med 16 bitar per tapp för kärnorna som gångrar två tal om
-/// 16 bitar i taget. Efter de 193 filtren följer nollor upp till 256, så att
-/// ett nummer i en byte aldrig hamnar utanför.
+/// Warped_Filters with 16 bits per tap for the kernels that multiply two 16-bit
+/// numbers at a time. The 193 filters are followed by zeros up to 256, so that
+/// a number in a byte never ends up outside.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 static WARP_WORDS: [[i16; 8]; 256] = {
     let mut table = [[0i16; 8]; 256];
@@ -296,20 +296,20 @@ static WARP_WORDS: [[i16; 8]; 256] = {
     table
 };
 
-/// Tapparnas ordning i `WARP_BYTES`. De två stora tapparna ligger alltid
-/// bredvid varandra i filtret; här hamnar de i olika par, så att ett par
-/// gånger två byte ryms i 16 bitar.
+/// The order of the taps in `WARP_BYTES`. The two large taps are always
+/// next to each other in the filter; here they end up in different pairs, so that a pair
+/// times two bytes fits in 16 bits.
 #[cfg(target_arch = "x86_64")]
 const BYTE_ORDER: [usize; 8] = [0, 2, 1, 3, 4, 6, 5, 7];
 
-/// Mitten av det som ett filter gånger åtta byte kan ge: så långt räknas
-/// summan ner för att rymmas i 16 bitar.
+/// The middle of what a filter times eight bytes can give: the sum is shifted down
+/// by this much to fit in 16 bits.
 #[cfg(target_arch = "x86_64")]
 const BYTE_SUM_MID: i32 = 1 << 14;
 
-/// Warped_Filters som åtta byte i följd i ordningen `BYTE_ORDER`, med nollor
-/// efter de 193 filtren som i `WARP_WORDS`. Att talen ryms prövas när
-/// tabellen byggs.
+/// Warped_Filters as eight bytes in a row in the order `BYTE_ORDER`, with zeros
+/// after the 193 filters as in `WARP_WORDS`. That the numbers fit is checked when
+/// the table is built.
 #[cfg(target_arch = "x86_64")]
 static WARP_BYTES: [i64; 256] = {
     let mut table = [0i64; 256];
@@ -344,8 +344,8 @@ static WARP_BYTES: [i64; 256] = {
     table
 };
 
-/// Radens femton punkter kring `ix4` när några av dem ligger utanför planet:
-/// lägena klipps till 0..=last_x. För de handskrivna kärnorna.
+/// The fifteen pixels of the row around `ix4` when some of them lie outside the plane:
+/// the positions are clipped to 0..=last_x. For the handwritten kernels.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[cold]
 #[inline(never)]
@@ -357,20 +357,20 @@ fn edge_row<P: Pixel>(line: &[P], ix4: i32, last_x: i32) -> [P; 15] {
     edge
 }
 
-/// Skjuvningen är så liten som 7.11.3.6 kräver, så att alla index i
-/// Warped_Filters ryms i tabellen och inget läge spiller över. Det gäller
-/// allt som `setup_shear` kallar giltigt; de handskrivna kärnorna räknar
-/// utan att pröva varje index och går bara när det här gäller.
+/// The shear is as small as 7.11.3.6 requires, so that all indexes into
+/// Warped_Filters fit in the table and no position overflows. This holds for
+/// everything that `setup_shear` calls valid; the handwritten kernels compute
+/// without checking each index and run only when this holds.
 fn shear_fits(shear: &Shear) -> bool {
     let limit = 1i64 << WARPEDMODEL_PREC_BITS;
     let abs = |v: i32| i64::from(v).abs();
     shear.valid && 4 * abs(shear.alpha) + 7 * abs(shear.beta) < limit && 4 * abs(shear.gamma) + 4 * abs(shear.delta) < limit
 }
 
-/// 7.11.3.5 för hela rutan om `w` gånger `h` punkter, en bit om 8x8 i taget.
-/// `pred` (rad för rad, `w` bred) blir preds[] minus `bias`, i 16 bitar: där
-/// ryms talen (provet `forutsagelsen_ryms_i_16_bitar` i inter.rs). Är
-/// `shear` ogiltig görs ingenting, som i `block_warp`.
+/// 7.11.3.5 for the whole block of `w` by `h` pixels, one 8x8 piece at a time.
+/// `pred` (row by row, `w` wide) becomes preds[] minus `bias`, in 16 bits: the
+/// numbers fit there (the test `forutsagelsen_ryms_i_16_bitar` in inter.rs). If
+/// `shear` is invalid nothing is done, as in `block_warp`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn warp_block<P: Pixel>(
     way: Way,
@@ -393,7 +393,7 @@ pub(super) fn warp_block<P: Pixel>(
     if !shear.valid {
         return;
     }
-    // Kärnorna för byte har standardens avrundning för åtta bitar inbyggd.
+    // The kernels for bytes have the standard's rounding for eight bits built in.
     let fits = shear_fits(shear) && (P::BYTES != 1 || round0 == 3);
     let level = if fits { way.level() } else { Level::Plain };
     for i8 in 0..=((h - 1) >> 3) {
@@ -407,29 +407,29 @@ pub(super) fn warp_block<P: Pixel>(
                     #[cfg(target_arch = "x86_64")]
                     Level::Avx2 => {
                         let target = warp_target(warp_params, sub_x, sub_y, px, py, 0, 0);
-                        // SAFETY: en `Way` med AVX2 finns bara när processorn har det.
+                        // SAFETY: a `Way` with AVX2 exists only when the processor has it.
                         unsafe { x86::warp_piece(src, last_x, last_y, &target, shear, round0, round1, bias, pred, w, at(0)) };
                         continue;
                     }
                     #[cfg(target_arch = "x86_64")]
                     Level::Sse41 => {
                         let target = warp_target(warp_params, sub_x, sub_y, px, py, 0, 0);
-                        // SAFETY: och en med SSE4.1 bara när den har det.
+                        // SAFETY: and one with SSE4.1 only when it has that.
                         unsafe { sse::warp_piece(src, last_x, last_y, &target, shear, round0, round1, bias, pred, w, at(0)) };
                         continue;
                     }
                     #[cfg(target_arch = "aarch64")]
                     Level::Neon => {
                         let target = warp_target(warp_params, sub_x, sub_y, px, py, 0, 0);
-                        // SAFETY: NEON finns alltid på aarch64.
+                        // SAFETY: NEON always exists on aarch64.
                         unsafe { neon::warp_piece(src, last_x, last_y, &target, shear, round0, round1, bias, pred, w, at(0)) };
                         continue;
                     }
                     _ => {}
                 }
             }
-            // Den enkla vägen: biten för sig, med sitt hörn som rutans. Det
-            // som stod där står kvar om `block_warp` inte skriver.
+            // The plain path: the piece by itself, with its corner as that of the block. What
+            // was there remains if `block_warp` does not write.
             let mut piece = [0i32; 64];
             for r in 0..rows {
                 for (wide, value) in piece[r * cols..(r + 1) * cols].iter_mut().zip(&pred[at(r)..at(r) + cols]) {
@@ -463,7 +463,7 @@ mod tests {
                 assert!((approx / exact - 1.0).abs() < 0.005, "{d}: {approx} mot {exact}");
             }
         }
-        // För hand: d = 3 ger n = 1, e = 1, f = 128 och Div_Lut[ 128 ] = 10923.
+        // By hand: d = 3 gives n = 1, e = 1, f = 128 and Div_Lut[ 128 ] = 10923.
         assert_eq!(resolve_divisor(3), (15, 10923));
         assert_eq!(resolve_divisor(-3), (15, -10923));
         // d = 1 << 16: n = 16, e = 0, f = 0.
@@ -474,7 +474,7 @@ mod tests {
     fn skjuvningen_for_identiteten_ar_noll() {
         let shear = setup_shear(&IDENTITY_PARAMS);
         assert_eq!(shear, Shear { valid: true, alpha: 0, beta: 0, gamma: 0, delta: 0 });
-        // Förflyttningen spelar ingen roll.
+        // The translation does not matter.
         let shear = setup_shear(&[123456, -654321, ONE, 0, 0, ONE]);
         assert_eq!(shear, Shear { valid: true, alpha: 0, beta: 0, gamma: 0, delta: 0 });
     }
@@ -485,14 +485,14 @@ mod tests {
         assert!(shear.valid);
         assert_eq!(shear.alpha, 640);
         assert_eq!(shear.beta, 1280);
-        // gamma0 = (-1920 << 16) / (65536 + 640) = -1901,4... med tabellens delare.
+        // gamma0 = (-1920 << 16) / (65536 + 640) = -1901.4... with the divisor from the table.
         let (shift, factor) = resolve_divisor(i64::from(ONE + 640));
         let gamma0 = round2_signed((-1920i128 << 16) * i128::from(factor), shift);
         assert_eq!(shear.gamma, (round2_signed(gamma0, 6) << 6) as i32);
         assert!((shear.gamma + 1920).abs() <= 64);
         let delta0 = 2560 - round2_signed(1280 * -1920 * i128::from(factor), shift);
         assert_eq!(shear.delta, (round2_signed(delta0, 6) << 6) as i32);
-        // Avrundningen till jämna 64 går från noll: 31 blir 0 och 32 blir 64.
+        // The rounding to multiples of 64 goes away from zero: 31 becomes 0 and 32 becomes 64.
         assert_eq!(setup_shear(&[0, 0, ONE + 31, 32, 0, ONE]).alpha, 0);
         assert_eq!(setup_shear(&[0, 0, ONE + 32, 32, 0, ONE]).alpha, 64);
         assert_eq!(setup_shear(&[0, 0, ONE - 32, -32, 0, ONE]).alpha, -64);
@@ -501,28 +501,28 @@ mod tests {
 
     #[test]
     fn for_stor_skjuvning_ar_ogiltig() {
-        // 4 * alpha + 7 * beta ska vara under 1 << 16.
+        // 4 * alpha + 7 * beta must be below 1 << 16.
         assert!(setup_shear(&[0, 0, ONE + 8128, 0, 0, ONE]).valid);
         assert!(setup_shear(&[0, 0, ONE + 16384, 0, 0, ONE]).alpha == 16384);
         assert!(!setup_shear(&[0, 0, ONE + 16384, 0, 0, ONE]).valid);
         assert!(!setup_shear(&[0, 0, ONE, 9408, 0, ONE]).valid);
         assert!(setup_shear(&[0, 0, ONE, 9344, 0, ONE]).valid);
-        // 4 * gamma + 4 * delta likaså.
+        // 4 * gamma + 4 * delta likewise.
         assert!(!setup_shear(&[0, 0, ONE, 0, 16384, ONE]).valid);
         assert!(!setup_shear(&[0, 0, ONE, 0, 0, ONE + 16384]).valid);
-        // Vilka tal som helst: ingen panik.
+        // Any numbers at all: no panic.
         for p in [[i32::MAX; 6], [i32::MIN; 6], [0; 6], [-1; 6], [1, 1, 1, i32::MAX, i32::MIN, i32::MAX]] {
             let _ = setup_shear(&p);
         }
     }
 
-    /// Fyra grannar med samma vektor som blocket: avbildningen blir en ren
-    /// förflyttning med den vektorn.
+    /// Four neighbors with the same vector as the block: the mapping becomes a pure
+    /// translation by that vector.
     #[test]
     fn samma_vektor_hos_alla_grannar_ger_ren_forflyttning() {
         let (mi_row, mi_col) = (8, 12);
         let mv: Mv = [-24, 40];
-        // Blocket är 16x16: mitten ligger på (8 * 4 + 7, 12 * 4 + 7).
+        // The block is 16x16: the center is at (8 * 4 + 7, 12 * 4 + 7).
         let mid_y = 8 * 4 + 7;
         let mid_x = 12 * 4 + 7;
         let mut cands = Vec::new();
@@ -531,8 +531,8 @@ mod tests {
             cands.push([y, x, y + i32::from(mv[0]), x + i32::from(mv[1])]);
         }
         let params = warp_estimation(mi_row, mi_col, BLOCK_16X16, mv, &cands).unwrap();
-        // Diagonalen är determinanten delad med sig själv: ett, så när som på
-        // avrundningen i Div_Lut. Resten är precis noll.
+        // The diagonal is the determinant divided by itself: one, except for
+        // the rounding in Div_Lut. The rest is exactly zero.
         assert!((params[2] - ONE).abs() <= 160 && (params[5] - ONE).abs() <= 160, "{params:?}");
         assert_eq!(params[2], params[5]);
         assert_eq!(params[3..5], [0, 0]);
@@ -541,14 +541,14 @@ mod tests {
         assert!(setup_shear(&params).valid);
     }
 
-    /// Grannar som följer en känd avbildning: den hittas igen, så när som på
-    /// avrundningen i Div_Lut.
+    /// Neighbors that follow a known mapping: it is found again, except for
+    /// the rounding in Div_Lut.
     #[test]
     fn en_kand_avbildning_hittas() {
         let (mi_row, mi_col) = (16, 16);
         let mid_y = 16 * 4 + 15;
         let mid_x = 16 * 4 + 15;
-        // x' = 1,03 x + 0,01 y och y' = -0,02 x + 0,98 y kring blockets mitt.
+        // x' = 1.03 x + 0.01 y and y' = -0.02 x + 0.98 y around the center of the block.
         let (a, b, c, d) = (1.03f64, 0.01, -0.02, 0.98);
         let mv: Mv = [0, 0];
         let mut cands = Vec::new();
@@ -567,20 +567,20 @@ mod tests {
 
     #[test]
     fn skattningen_tal_vad_som_helst() {
-        // Inga kandidater, eller bara sådana som ligger för långt från sin
-        // förflyttning: determinanten blir noll.
+        // No candidates, or only ones that are too far from their
+        // translation: the determinant is zero.
         assert_eq!(warp_estimation(4, 4, BLOCK_8X8, [0, 0], &[]), None);
         assert_eq!(warp_estimation(4, 4, BLOCK_8X8, [0, 0], &[[100, 100, 5000, 5000]]), None);
-        // En enda kandidat räcker inte heller till en avbildning.
+        // A single candidate is not enough for a mapping either.
         let one = [[19 * 8 - 64, 19 * 8, 19 * 8 - 64, 19 * 8]];
         let _ = warp_estimation(4, 4, BLOCK_8X8, [0, 0], &one);
-        // Orimliga tal ger ingen panik.
+        // Unreasonable numbers do not panic.
         for v in [i32::MAX, i32::MIN, 1 << 30, -(1 << 30)] {
             let cands = [[v; 4]; 8];
             assert_eq!(warp_estimation(usize::MAX, usize::MAX, 255, [i16::MIN, i16::MAX], &cands), None);
             let _ = warp_estimation(0, 0, BLOCK_128X128, [i16::MAX, i16::MIN], &[[v, 0, v, 0], [0, v, 0, v]]);
         }
-        // Vid gränsen för vad som släpps igenom ryms allt.
+        // At the limit of what is let through everything fits.
         let far = (1 << 14) - 1;
         let cands: Vec<[i32; 4]> =
             [(far, far), (-far, far), (far, -far), (-far, -far), (far, 0), (0, far), (-far, 0), (0, -far)]
@@ -590,7 +590,7 @@ mod tests {
         let _ = warp_estimation(0, 0, BLOCK_8X8, [0, 0], &cands);
     }
 
-    /// Rakt av efter texten i 7.11.3.5, punkt för punkt, att jämföra med.
+    /// Straight from the text in 7.11.3.5, pixel by pixel, to compare with.
     #[allow(clippy::too_many_arguments)]
     fn warp_efter_texten(
         plane: &[u16],
@@ -711,8 +711,8 @@ mod tests {
         }
     }
 
-    /// Filtrens index håller sig i tabellen för varje giltig skjuvning, också
-    /// den största.
+    /// The indexes of the filters stay in the table for every valid shear, including
+    /// the largest.
     #[test]
     fn filtrens_index_ryms_i_tabellen() {
         let edge = [
@@ -738,10 +738,10 @@ mod tests {
                 if !shear.valid {
                     continue;
                 }
-                // Ett värde som inte kan bli ett resultat visar om biten gav upp.
+                // A value that cannot be a result shows whether the piece gave up.
                 let mut pred = vec![i32::MIN; 64];
                 block_warp(&src, 63, 63, &params, &shear, 0, 0, 24, 24, 0, 0, 8, 8, 3, 11, &mut pred);
-                // Jämn yta: summan av tapparna är 128 i varje filter.
+                // Flat area: the sum of the taps is 128 in every filter.
                 assert!(pred.iter().all(|&v| v == 1023), "{params:?}: {pred:?}");
             }
         }
@@ -765,20 +765,20 @@ mod tests {
         }
         let src = PlaneRef::from_slice(&plane, pw, pw, ph);
         let shear = setup_shear(&IDENTITY_PARAMS);
-        // Långt till höger: bara den sista kolumnen.
+        // Far to the right: only the last column.
         let mut pred = vec![0i32; 64];
         let far = [WARPEDMODEL_TRANS_CLAMP - 1, 5 << 16, ONE, 0, 0, ONE];
         block_warp(&src, 31, 23, &far, &shear, 0, 0, 8, 8, 0, 0, 8, 8, 3, 11, &mut pred);
         assert!(pred.iter().all(|&v| v == 200));
-        // Långt uppåt och till vänster: hörnet uppe till vänster.
+        // Far up and to the left: the top left corner.
         let far = [-WARPEDMODEL_TRANS_CLAMP, -WARPEDMODEL_TRANS_CLAMP, ONE, 0, 0, ONE];
         block_warp(&src, 31, 23, &far, &shear, 0, 0, 8, 8, 0, 0, 8, 8, 3, 11, &mut pred);
         assert!(pred.iter().all(|&v| v == 50));
-        // Också med orimliga parametrar: ingen panik.
+        // Also with unreasonable parameters: no panic.
         let wild = [i32::MAX, i32::MIN, i32::MAX, 0, 0, i32::MAX];
         let shear = Shear { valid: true, alpha: 0, beta: 0, gamma: 0, delta: 0 };
         block_warp(&src, 31, 23, &wild, &shear, 1, 1, i32::MAX, i32::MAX, 0, 0, 8, 8, 3, 11, &mut pred);
-        // En skjuvning som inte är giltig rör ingenting.
+        // A shear that is not valid touches nothing.
         let bad = Shear { valid: true, alpha: 1 << 20, beta: 1 << 20, gamma: 1 << 20, delta: 1 << 20 };
         block_warp(&src, 31, 23, &IDENTITY_PARAMS, &bad, 0, 0, 8, 8, 0, 0, 8, 8, 3, 11, &mut pred);
     }
@@ -789,9 +789,9 @@ mod tests {
         for &bit_depth in depths {
             let max = (1 << bit_depth) - 1;
             for round in 0..1600usize {
-                // Slump, bara ytterkanter punkt för punkt eller rad för rad
-                // (det som ger de största summorna vågrätt och lodrätt),
-                // eller bara det största värdet.
+                // Random, only extreme values pixel by pixel or row by row
+                // (which gives the largest sums horizontally and vertically),
+                // or only the largest value.
                 let (kind, rows) = (rng.range(0, 7), [rng.range(0, 0xfffff), rng.range(0, 0xfffff)]);
                 let plane: Vec<P> = (0..pw * ph)
                     .map(|at| {
@@ -804,14 +804,14 @@ mod tests {
                     })
                     .collect();
                 let src = PlaneRef::from_slice(&plane, pw, pw, ph);
-                // Varje del av skjuvningen noll eller inte, i jämna 64 som
-                // `setup_shear` ger dem, och så små att de är giltiga.
+                // Each part of the shear zero or not, in multiples of 64 as
+                // `setup_shear` gives them, and so small that they are valid.
                 let zero = round / 4 % 16;
                 let mut part = |bit: usize, limit: i32| if (zero >> bit) & 1 == 1 { 0 } else { rng.range(-limit, limit) * 64 };
                 let shear = Shear { valid: true, alpha: part(0, 100), beta: part(1, 80), gamma: part(2, 120), delta: part(3, 120) };
                 assert!(shear_fits(&shear));
-                // Avbildningen avgör bara var biten hamnar: i bilden, över
-                // kanten eller långt utanför.
+                // The mapping only decides where the piece ends up: in the picture, across
+                // the edge or far outside.
                 let reach = if round % 7 == 0 { 300 } else { 12 };
                 let mut shift = || (rng.range(-reach, reach) << 16) + rng.range(0, 65535);
                 let params = [shift(), shift(), ONE, 0, 0, ONE];
@@ -832,17 +832,17 @@ mod tests {
         }
     }
 
-    /// De handskrivna bitarna ger samma tal som `block_warp`: för alla slag
-    /// av skjuvning, också när delar av den är noll, i bilden och utanför,
-    /// och för alla bitdjup.
+    /// The handwritten pieces give the same numbers as `block_warp`: for all kinds
+    /// of shear, also when parts of it are zero, inside the picture and outside,
+    /// and for all bit depths.
     #[test]
     fn handskrivna_bitar_ar_som_den_enkla() {
         warp_ways::<u8>(&[8]);
         warp_ways::<u16>(&[8, 10, 12]);
     }
 
-    /// En skjuvning som påstås giltig men inte är det går den enkla vägen,
-    /// och en ogiltig rör ingenting.
+    /// A shear that claims to be valid but is not takes the plain path,
+    /// and an invalid one touches nothing.
     #[test]
     fn orimlig_skjuvning_gar_den_enkla_vagen() {
         let plane = vec![100u8; 32 * 24];

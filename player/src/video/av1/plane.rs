@@ -1,12 +1,12 @@
-//! Bildpunkter och plan. En bild som avkodas delas mellan trådar: var och en
-//! skriver i sin del och läser bara det som är färdigt. Därför ligger planen
-//! bakom pekare, och den som skapar en vy lovar att ordningen hålls.
+//! Pixels and planes. A picture being decoded is shared between threads: each one
+//! writes in its part and reads only what is finished. The planes are therefore
+//! behind pointers, and whoever creates a view promises that the order is kept.
 use std::marker::PhantomData;
 
-/// En bildpunkt: en byte med åtta bitar, annars två.
+/// A pixel: one byte with eight bits, otherwise two.
 pub trait Pixel: Copy + Default + PartialEq + Eq + Send + Sync + std::fmt::Debug + 'static {
     const BYTES: usize;
-    /// Värdet ska redan ligga inom bitdjupet.
+    /// The value must already be within the bit depth.
     fn from_i32(value: i32) -> Self;
     fn to_i32(self) -> i32;
 }
@@ -35,43 +35,43 @@ impl Pixel for u16 {
     }
 }
 
-/// Skivan sedd som bildpunkter av sorten `Q`, om det är den sort den har.
-/// Så når kod skriven för en viss sort fram från kod som gäller båda.
+/// The slice seen as pixels of kind `Q`, if that is the kind it has.
+/// This is how code written for a certain kind is reached from code that applies to both.
 #[inline(always)]
 pub fn same<P: Pixel, Q: Pixel>(slice: &[P]) -> Option<&[Q]> {
     if std::any::TypeId::of::<P>() != std::any::TypeId::of::<Q>() {
         return None;
     }
-    // SAFETY: P och Q är samma typ.
+    // SAFETY: P and Q are the same type.
     Some(unsafe { std::slice::from_raw_parts(slice.as_ptr().cast(), slice.len()) })
 }
 
-/// Som `same`, att skriva i.
+/// Like `same`, for writing.
 #[inline(always)]
 pub fn same_mut<P: Pixel, Q: Pixel>(slice: &mut [P]) -> Option<&mut [Q]> {
     if std::any::TypeId::of::<P>() != std::any::TypeId::of::<Q>() {
         return None;
     }
-    // SAFETY: P och Q är samma typ.
+    // SAFETY: P and Q are the same type.
     Some(unsafe { std::slice::from_raw_parts_mut(slice.as_mut_ptr().cast(), slice.len()) })
 }
 
-/// Som `same` för ett helt plan.
+/// Like `same` for a whole plane.
 #[inline(always)]
 pub fn same_plane<'a, 'b, P: Pixel, Q: Pixel>(plane: &'b PlaneRef<'a, P>) -> Option<&'b PlaneRef<'a, Q>> {
-    // SAFETY: P och Q är samma typ, och då är planen det också.
+    // SAFETY: P and Q are the same type, and then the planes are too.
     (std::any::TypeId::of::<P>() == std::any::TypeId::of::<Q>()).then(|| unsafe { &*std::ptr::from_ref(plane).cast() })
 }
 
-/// Som `same_plane`, att skriva i.
+/// Like `same_plane`, for writing.
 #[inline(always)]
 pub fn same_plane_mut<'a, 'b, P: Pixel, Q: Pixel>(plane: &'b mut PlaneMut<'a, P>) -> Option<&'b mut PlaneMut<'a, Q>> {
-    // SAFETY: P och Q är samma typ, och då är planen det också.
+    // SAFETY: P and Q are the same type, and then the planes are too.
     (std::any::TypeId::of::<P>() == std::any::TypeId::of::<Q>()).then(|| unsafe { &mut *std::ptr::from_mut(plane).cast() })
 }
 
-/// Ett plan att läsa. `width` och `height` är det som får läsas, och allt
-/// utanför ger panik, aldrig fel minne.
+/// A plane for reading. `width` and `height` are what may be read, and everything
+/// outside panics, never touches the wrong memory.
 #[derive(Clone, Copy)]
 pub struct PlaneRef<'a, P: Pixel> {
     data: *const P,
@@ -81,14 +81,14 @@ pub struct PlaneRef<'a, P: Pixel> {
     life: PhantomData<&'a [P]>,
 }
 
-// SAFETY: se modulens inledning. Vyn är bara en pekare med mått.
+// SAFETY: see the introduction of the module. The view is only a pointer with dimensions.
 unsafe impl<P: Pixel> Send for PlaneRef<'_, P> {}
 unsafe impl<P: Pixel> Sync for PlaneRef<'_, P> {}
 
 impl<'a, P: Pixel> PlaneRef<'a, P> {
     /// # Safety
-    /// `data` ska räcka till `stride * (height - 1) + width` punkter och leva
-    /// under `'a`, och ingen får skriva i det som läses genom vyn.
+    /// `data` must cover `stride * (height - 1) + width` pixels and live
+    /// for `'a`, and nobody may write in what is read through the view.
     pub unsafe fn new(data: *const P, stride: usize, width: usize, height: usize) -> Self {
         assert!(width <= stride || height <= 1);
         Self { data, stride, width, height, life: PhantomData }
@@ -114,46 +114,46 @@ impl<'a, P: Pixel> PlaneRef<'a, P> {
         self.stride
     }
 
-    /// En ruta ur planet, sedd som ett eget plan.
+    /// A block of the plane, seen as a plane of its own.
     #[inline(always)]
     pub fn part(&self, x: usize, y: usize, width: usize, height: usize) -> PlaneRef<'a, P> {
         assert!(x < self.width && width <= self.width - x && y < self.height && height <= self.height - y);
-        // SAFETY: rutan ligger inom planet.
+        // SAFETY: the block lies within the plane.
         PlaneRef { data: unsafe { self.data.add(y * self.stride + x) }, stride: self.stride, width, height, life: PhantomData }
     }
 
-    /// Hela raden `y`.
+    /// The whole row `y`.
     #[inline(always)]
     pub fn row(&self, y: usize) -> &'a [P] {
         assert!(y < self.height);
-        // SAFETY: raden ligger inom det som lovades i `new`.
+        // SAFETY: the row lies within what was promised in `new`.
         unsafe { std::slice::from_raw_parts(self.data.add(y * self.stride), self.width) }
     }
 
     #[inline(always)]
     pub fn get(&self, x: usize, y: usize) -> P {
         assert!(x < self.width && y < self.height);
-        // SAFETY: punkten ligger inom planet.
+        // SAFETY: the pixel lies within the plane.
         unsafe { *self.data.add(y * self.stride + x) }
     }
 
-    /// Punkten närmast (x, y) som finns i planet.
+    /// The pixel nearest (x, y) that exists in the plane.
     #[inline(always)]
     pub fn get_clamped(&self, x: isize, y: isize) -> P {
         self.get(x.clamp(0, self.width as isize - 1) as usize, y.clamp(0, self.height as isize - 1) as usize)
     }
 
-    /// Pekare till punkten (x, y), för kod som har prövat gränserna själv.
+    /// Pointer to the pixel (x, y), for code that has checked the bounds itself.
     #[inline(always)]
     pub fn ptr(&self, x: usize, y: usize) -> *const P {
         assert!(x < self.width && y < self.height);
-        // SAFETY: punkten ligger inom planet.
+        // SAFETY: the pixel lies within the plane.
         unsafe { self.data.add(y * self.stride + x) }
     }
 }
 
-/// Kopierar en kort rad utan anrop: bitar om sexton, åtta eller fyra punkter,
-/// och det som blir över med en bit som går in över den förra. Lika långa.
+/// Copies a short row without a call: pieces of sixteen, eight or four pixels,
+/// and what is left over with a piece that overlaps the previous one. Equally long.
 #[inline(always)]
 pub fn copy_short<P: Pixel>(to: &mut [P], from: &[P]) {
     #[inline(always)]
@@ -174,8 +174,8 @@ pub fn copy_short<P: Pixel>(to: &mut [P], from: &[P]) {
     }
 }
 
-/// Ett plan att skriva i. Går att kopiera, så att flera trådar kan skriva i
-/// var sin del; den som skapar vyn svarar för att delarna inte möts.
+/// A plane for writing. Can be copied, so that several threads can write in
+/// their own parts; whoever creates the view is responsible for the parts not meeting.
 #[derive(Clone, Copy)]
 pub struct PlaneMut<'a, P: Pixel> {
     data: *mut P,
@@ -185,14 +185,14 @@ pub struct PlaneMut<'a, P: Pixel> {
     life: PhantomData<&'a mut [P]>,
 }
 
-// SAFETY: se modulens inledning.
+// SAFETY: see the introduction of the module.
 unsafe impl<P: Pixel> Send for PlaneMut<'_, P> {}
 unsafe impl<P: Pixel> Sync for PlaneMut<'_, P> {}
 
 impl<'a, P: Pixel> PlaneMut<'a, P> {
     /// # Safety
-    /// Som `PlaneRef::new`, och dessutom: det som skrivs genom vyn får ingen
-    /// annan läsa eller skriva under tiden.
+    /// Like `PlaneRef::new`, and in addition: nobody else may read or write
+    /// what is written through the view in the meantime.
     pub unsafe fn new(data: *mut P, stride: usize, width: usize, height: usize) -> Self {
         assert!(width <= stride || height <= 1);
         Self { data, stride, width, height, life: PhantomData }
@@ -218,15 +218,15 @@ impl<'a, P: Pixel> PlaneMut<'a, P> {
         self.stride
     }
 
-    /// En ruta ur planet, sedd som ett eget plan.
+    /// A block of the plane, seen as a plane of its own.
     #[inline(always)]
     pub fn part(&self, x: usize, y: usize, width: usize, height: usize) -> PlaneMut<'a, P> {
         assert!(x < self.width && width <= self.width - x && y < self.height && height <= self.height - y);
-        // SAFETY: rutan ligger inom planet.
+        // SAFETY: the block lies within the plane.
         PlaneMut { data: unsafe { self.data.add(y * self.stride + x) }, stride: self.stride, width, height, life: PhantomData }
     }
 
-    /// Samma plan att läsa.
+    /// The same plane for reading.
     #[inline(always)]
     pub fn as_ref(&self) -> PlaneRef<'a, P> {
         PlaneRef { data: self.data, stride: self.stride, width: self.width, height: self.height, life: PhantomData }
@@ -235,36 +235,36 @@ impl<'a, P: Pixel> PlaneMut<'a, P> {
     #[inline(always)]
     pub fn get(&self, x: usize, y: usize) -> P {
         assert!(x < self.width && y < self.height);
-        // SAFETY: punkten ligger inom planet.
+        // SAFETY: the pixel lies within the plane.
         unsafe { *self.data.add(y * self.stride + x) }
     }
 
     #[inline(always)]
     pub fn set(&mut self, x: usize, y: usize, value: P) {
         assert!(x < self.width && y < self.height);
-        // SAFETY: punkten ligger inom planet.
+        // SAFETY: the pixel lies within the plane.
         unsafe { *self.data.add(y * self.stride + x) = value }
     }
 
-    /// Raden `y` från `x` och `len` punkter framåt, att läsa.
+    /// Row `y` from `x` and `len` pixels onward, for reading.
     #[inline(always)]
     pub fn row(&self, x: usize, y: usize, len: usize) -> &[P] {
         assert!(y < self.height && x <= self.width && len <= self.width - x);
-        // SAFETY: biten ligger inom planet.
+        // SAFETY: the piece lies within the plane.
         unsafe { std::slice::from_raw_parts(self.data.add(y * self.stride + x), len) }
     }
 
-    /// Raden `y` från `x` och `len` punkter framåt, att skriva i.
+    /// Row `y` from `x` and `len` pixels onward, for writing.
     #[inline(always)]
     pub fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [P] {
         assert!(y < self.height && x <= self.width && len <= self.width - x);
-        // SAFETY: biten ligger inom planet, och lånet av `self` gör den ensam
-        // i den här vyn.
+        // SAFETY: the piece lies within the plane, and the borrow of `self` makes it the only
+        // one in this view.
         unsafe { std::slice::from_raw_parts_mut(self.data.add(y * self.stride + x), len) }
     }
 
-    /// Fyller en ruta med ett värde. Transformblockens bredder har var sin
-    /// slinga, så att en rad är några få skrivningar och inget anrop.
+    /// Fills a block with a value. The widths of the transform blocks each have their own
+    /// loop, so that a row is a few stores and no call.
     #[inline(always)]
     pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, value: P) {
         match w {
@@ -287,11 +287,11 @@ impl<'a, P: Pixel> PlaneMut<'a, P> {
         }
     }
 
-    /// Pekare till punkten (x, y), för kod som har prövat gränserna själv.
+    /// Pointer to the pixel (x, y), for code that has checked the bounds itself.
     #[inline(always)]
     pub fn ptr(&mut self, x: usize, y: usize) -> *mut P {
         assert!(x < self.width && y < self.height);
-        // SAFETY: punkten ligger inom planet.
+        // SAFETY: the pixel lies within the plane.
         unsafe { self.data.add(y * self.stride + x) }
     }
 }

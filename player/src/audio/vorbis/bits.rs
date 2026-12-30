@@ -1,6 +1,6 @@
-//! Bitar och kodböcker (Vorbis I, avsnitt 2 och 3). Första biten är den minsta.
+//! Bits and codebooks (Vorbis I, sections 2 and 3). The first bit is the least significant.
 
-/// Så många bitar slås upp direkt.
+/// This many bits are looked up directly.
 const FAST: u32 = 10;
 
 #[derive(Clone)]
@@ -18,7 +18,7 @@ impl<'a> Bits<'a> {
         self.data.len() * 8 - self.at
     }
 
-    /// Nästa 32 bitar, med nollor efter slutet.
+    /// The next 32 bits, with zeros after the end.
     fn peek(&self) -> u32 {
         let from = &self.data[self.at / 8..];
         let mut bytes = [0; 8];
@@ -42,31 +42,31 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Antalet bitar som behövs för talet.
+/// The number of bits needed for the value.
 pub fn width(value: u32) -> u32 {
     32 - value.leading_zeros()
 }
 
 pub struct Book {
     pub dimensions: usize,
-    /// Per början på koden: numret och längden, eller längden noll.
+    /// Per beginning of the code: the number and the length, or length zero.
     fast: Vec<(u32, u8)>,
-    /// Kodens början vänsterställd, numret och längden, i ordning.
+    /// The beginning of the code left-aligned, the number and the length, in order.
     codes: Vec<(u32, u32, u8)>,
-    /// Alla vektorer efter varandra, om boken har några.
+    /// All vectors one after another, if the book has any.
     vectors: Vec<f32>,
 }
 
 impl Book {
-    /// `room` är hur många tal alla böcker tillsammans får ta.
+    /// `room` is how many values all books together may take.
     pub fn read(bits: &mut Bits, room: &mut usize) -> Result<Self, &'static str> {
-        const SHORT: &str = "Kodboken i Vorbis är avkortad";
+        const SHORT: &str = "The codebook in Vorbis is cut short";
         if bits.take(24).ok_or(SHORT)? != 0x564342 {
-            return Err("Kodboken i Vorbis saknar sitt märke");
+            return Err("The codebook in Vorbis lacks its mark");
         }
         let dimensions = bits.take(16).ok_or(SHORT)? as usize;
         let entries = bits.take(24).ok_or(SHORT)? as usize;
-        *room = room.checked_sub(entries).ok_or("Kodböckerna i Vorbis är orimligt stora")?;
+        *room = room.checked_sub(entries).ok_or("The codebooks in Vorbis are unreasonably large")?;
         let mut lengths = vec![0u8; entries];
         if bits.flag().ok_or(SHORT)? {
             let mut length = bits.take(5).ok_or(SHORT)? + 1;
@@ -74,7 +74,7 @@ impl Book {
             while at < entries {
                 let count = bits.take(width((entries - at) as u32)).ok_or(SHORT)? as usize;
                 if count > entries - at || length > 32 {
-                    return Err("Kodboken i Vorbis har fel längder");
+                    return Err("The codebook in Vorbis has wrong lengths");
                 }
                 lengths[at..at + count].fill(length as u8);
                 at += count;
@@ -102,7 +102,7 @@ impl Book {
         let kind = bits.take(4).ok_or(SHORT)?;
         let mut vectors = Vec::new();
         if kind > 2 {
-            return Err("Okänd sorts kodbok i Vorbis");
+            return Err("Unknown kind of codebook in Vorbis");
         }
         if kind > 0 {
             let lowest = float(bits.take(32).ok_or(SHORT)?);
@@ -110,7 +110,7 @@ impl Book {
             let size = bits.take(4).ok_or(SHORT)? + 1;
             let summed = bits.flag().ok_or(SHORT)?;
             let total = entries.checked_mul(dimensions).ok_or(SHORT)?;
-            *room = room.checked_sub(total).ok_or("Kodböckerna i Vorbis är orimligt stora")?;
+            *room = room.checked_sub(total).ok_or("The codebooks in Vorbis are unreasonably large")?;
             let count = if kind == 1 { root(entries, dimensions) } else { total };
             if bits.left() < count * size as usize {
                 return Err(SHORT);
@@ -160,11 +160,11 @@ impl Book {
     }
 }
 
-/// Varje kod tar den lediga plats som är längst till vänster i trädet.
+/// Each code takes the free place furthest to the left in the tree.
 fn assign(lengths: &[u8]) -> Result<Vec<(u32, u32, u8)>, &'static str> {
-    const WRONG: &str = "Kodboken i Vorbis är inte ett helt träd";
+    const WRONG: &str = "The codebook in Vorbis is not a complete tree";
     let mut codes: Vec<(u32, u32, u8)> = Vec::new();
-    // Lediga delträd från vänster: var de börjar, och hur djupt.
+    // Free subtrees from the left: where they begin, and how deep.
     let mut free = vec![(0u32, 0u8)];
     for (entry, &length) in lengths.iter().enumerate().filter(|(_, l)| **l > 0) {
         let place = free.iter().position(|f| f.1 <= length).ok_or(WRONG)?;
@@ -179,7 +179,7 @@ fn assign(lengths: &[u8]) -> Result<Vec<(u32, u32, u8)>, &'static str> {
     Ok(codes)
 }
 
-/// Största talet som upphöjt till `power` ryms i `value`.
+/// The largest number that raised to `power` fits in `value`.
 fn root(value: usize, power: usize) -> usize {
     let fits = |r: usize| u32::try_from(power).ok().and_then(|p| r.checked_pow(p)).is_some_and(|v| v <= value);
     if power == 0 || value == 0 {

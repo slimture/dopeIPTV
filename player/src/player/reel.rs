@@ -1,33 +1,33 @@
-//! Var i tiden det finns bild. Saknas ljudet en stund säger det om det bara ska vara
-//! tyst så länge, eller om hela strömmen har hoppat.
+//! Where in time there is picture. If the sound is missing for a while, this tells whether to just
+//! stay silent that long, or whether the whole stream has jumped.
 use super::{SECOND, State};
 use std::collections::VecDeque;
 
-/// Så långt kan det vara mellan två bilder som hör ihop.
+/// Two pictures that belong together can be this far apart.
 const GAP: i64 = SECOND;
 const MOST: usize = 32;
-/// Fattas så mycket, fast det inte är mer än `GAP`, är det ett hål i en och samma bild.
+/// If this much is missing, though no more than `GAP`, it is a gap within one and the same picture.
 const HOLE: i64 = SECOND / 4;
-/// Och så mycket i ljudet, som kan ligga i ganska stora paket.
+/// And this much in the sound, which can come in rather large packets.
 const SILENT: i64 = 2 * SECOND / 5;
 
-/// Från och till vilken tid det är läst utan avbrott, det senaste sist.
+/// From and to which time it has been read without interruption, the latest last.
 #[derive(Default)]
 pub(super) struct Reel(VecDeque<(i64, i64)>, Holes, Missing);
 
-/// Var ljudet senast fattades, och hit är det som fattas i båda redan räknat.
+/// Where the sound was last missing, and up to here what is missing in both is already counted.
 #[derive(Default)]
 struct Missing {
     sound: Option<(i64, i64)>,
     until: Option<i64>,
 }
 
-/// Mellan vilka tider det fattas bilder.
+/// Between which times pictures are missing.
 type Holes = VecDeque<(i64, i64)>;
 
 impl Reel {
     pub fn add(&mut self, time: i64) {
-        // Den som visas sist i en grupp läses först, så hålet kan krympa eller fyllas efteråt.
+        // The one shown last in a group is read first, so the gap can shrink or be filled afterwards.
         if let Some(at) = self.1.iter().position(|(from, to)| (from + 1..*to).contains(&time)) {
             let (from, to) = self.1[at];
             self.1.remove(at);
@@ -41,7 +41,7 @@ impl Reel {
             }
         }
         match self.0.back_mut() {
-            // Bilder kommer inte i den ordning de visas.
+            // Pictures do not arrive in the order they are shown.
             Some((from, to)) if (*to - GAP..=*to + GAP).contains(&time) => (*from, *to) = ((*from).min(time), (*to).max(time)),
             _ => self.0.push_back((time, time)),
         }
@@ -56,14 +56,14 @@ impl Reel {
         self.2 = Missing::default();
     }
 
-    /// Nästa ljud hör till `to`, och det förra till `from`.
+    /// The next sound belongs to `to`, and the previous to `from`.
     pub fn sound(&mut self, from: i64, to: i64) {
         if to - from > SILENT {
             self.2.sound = Some((from, to));
         }
     }
 
-    /// Så långt räcker bilden från `time`, och om det är säkert att den tar slut där.
+    /// How far the picture reaches from `time`, and whether it is certain that it ends there.
     fn reach(&self, time: i64) -> (i64, bool) {
         let at = self.0.iter().rposition(|(from, to)| (from - GAP..=to + GAP).contains(&time));
         match at {
@@ -74,8 +74,8 @@ impl Reel {
 }
 
 impl State {
-    /// Så många sekunder av både bilden och ljudet saknas i det som just kom, och aldrig kommer.
-    /// Bild och ljud räcker nu till `front`.
+    /// This many seconds of both picture and sound are missing in what just arrived, and never come.
+    /// Picture and sound now reach `front`.
     pub(super) fn missing(&mut self, front: i64) -> f64 {
         let before = self.reel.2.until.replace(front).unwrap_or(front);
         let sound = if self.has_audio { self.reel.2.sound } else { Some((before, front)) };
@@ -85,11 +85,11 @@ impl State {
         if front < to || to - from <= HOLE {
             return 0.0;
         }
-        self.reel.2.sound = None; // Räknas en gång.
+        self.reel.2.sound = None; // Counted once.
         (to - from) as f64 / SECOND as f64
     }
 
-    /// Mellan vilka tider det säkert fattas bild, när ljudet fattas från `from` till `to`.
+    /// Between which times picture is certainly missing, when the sound is missing from `from` to `to`.
     pub(super) fn picture_hole(&self, from: i64, to: i64) -> Option<(i64, i64)> {
         if !self.has_video {
             return Some((from, to));
@@ -99,7 +99,7 @@ impl State {
         Some((hole.0 - apart, hole.1 - apart))
     }
 
-    /// Så långt räcker bilden från en tid i ljudet, och om det är säkert att den tar slut där.
+    /// How far the picture reaches from a time in the sound, and whether it is certain that it ends there.
     pub(super) fn picture_reaches(&self, time: i64) -> (i64, bool) {
         if !self.has_video {
             return (time, true);
@@ -122,7 +122,7 @@ mod tests {
         }
         assert_eq!(reel.reach(SECOND / 2), (6 * SECOND / 5, false));
         assert_eq!(reel.reach(9 * SECOND), (9 * SECOND, false), "dit har bilden inte kommit");
-        // Ett hopp framåt, och sedan börjar tiden om.
+        // A jump forward, and then the time starts over.
         (0..5).for_each(|n| reel.add(5 * SECOND + n * SECOND / 5));
         assert_eq!(reel.reach(SECOND / 2), (6 * SECOND / 5, true));
         assert_eq!(reel.reach(3 * SECOND), (3 * SECOND, true));
@@ -138,12 +138,12 @@ mod tests {
         let at = |n: i64| n * SECOND / 25;
         [0, 3, 1, 2, 6, 4, 5].iter().for_each(|n| state.reel.add(at(*n)));
         assert_eq!(state.picture_hole(at(6), at(30)), None);
-        // Bild 21 läses före 18-20, men 7-17 kommer aldrig.
+        // Picture 21 is read before 18-20, but 7-17 never come.
         state.reel.add(at(21));
         assert_eq!(state.picture_hole(at(5), at(30)), Some((at(6), at(21))));
         (18..21).rev().for_each(|n| state.reel.add(at(n)));
         assert_eq!(state.picture_hole(at(5), at(30)), Some((at(6), at(18))));
-        // En grupp som bara låg i en annan ordning är inget hål.
+        // A group that was only in a different order is not a gap.
         (7..18).for_each(|n| state.reel.add(at(n)));
         assert_eq!(state.picture_hole(at(5), at(30)), None);
         state.has_video = false;
@@ -156,12 +156,12 @@ mod tests {
         let mut state = State { has_video: true, has_audio: true, ..State::default() };
         (0..10).for_each(|n| state.reel.add(at(n)));
         assert_eq!(state.missing(at(8)), 0.0);
-        // Ljudet efter stycket kommer först, och bilden sedan.
+        // The sound after the piece comes first, and then the picture.
         state.reel.sound(at(8), at(37));
         assert_eq!(state.missing(at(9)), 0.0);
         state.reel.add(at(35));
         assert_eq!((state.missing(at(37)), state.missing(at(38))), (26.0 / 25.0, 0.0));
-        // Bara ljudet tystnar.
+        // Only the sound goes silent.
         (36..80).for_each(|n| state.reel.add(at(n)));
         state.reel.sound(at(40), at(70));
         assert_eq!(state.missing(at(70)), 0.0);

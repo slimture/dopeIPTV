@@ -1,5 +1,5 @@
-//! Bild och ljud från varsin adress i samma klocka, med egna huvuden, spolning,
-//! paus och avbrott i bara den ena.
+//! Picture and sound from separate addresses on the same clock, with their own headers, seeking, pause
+//! and an interruption in only one of them.
 use super::mp4::seeks;
 use super::nat::{alone, server::{Request, Server, file, live, respond}};
 use super::{Seen, check, errors, film, watch, watch_until};
@@ -20,7 +20,7 @@ fn pair(picture: &str, sound: &str) -> Source {
     Source::Net(Box::new(Feed::pair(feed(picture, "X-Bild"), feed(sound, "X-Ljud"))))
 }
 
-/// Svarar bara den som skickar rätt rader, och inte den andras.
+/// Answers only whoever sends the right headers, and not the other's.
 fn guarded(own: &'static str, other: &'static str, give: impl Fn(&Request, &mut TcpStream) -> bool + Send + Sync + 'static) -> Server {
     Server::single(move |r, s| {
         let right = r.head.contains(&format!("{own}: ja")) && r.head.contains(&format!("User-Agent: {own}")) && !r.head.contains(other);
@@ -43,7 +43,7 @@ fn bild_och_ljud_fran_varsin_adress() {
         ] {
             scope.spawn(move || {
                 let [picture, sound] = servers(picture, sound);
-                // Framåt till 8,5 och bakåt till 9,5.
+                // Forward to 8.5 and back to 9.5.
                 let seen = watch(pair(&picture.url("/b"), &sound.url("/l")), 1.0, seeks(true));
                 check(name, &seen, 8, 30.0);
                 assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
@@ -53,7 +53,7 @@ fn bild_och_ljud_fran_varsin_adress() {
             });
         }
         scope.spawn(|| {
-            // Två spellistor, med rent ljud i den ena och klockan långt från noll.
+            // Two playlists, with plain audio in one and the clock far from zero.
             let files = super::hls::all(12);
             let answer = super::hls::answer(files.clone(), 12, 12, None);
             let picture = guarded("X-Bild", "X-Ljud", answer);
@@ -67,7 +67,7 @@ fn bild_och_ljud_fran_varsin_adress() {
     });
 }
 
-/// Pipen, i sekunder från första blinkningen.
+/// The beeps, in seconds from the first flash.
 fn beeps(seen: &Seen) -> Vec<f64> {
     seen.beeps.iter().map(|b| b.saturating_duration_since(seen.flashes[0]).as_secs_f64()).collect()
 }
@@ -76,7 +76,7 @@ fn beeps(seen: &Seen) -> Vec<f64> {
 fn bara_det_ena_bryts() {
     let (picture, sound) = (film(20, &["-an", "-f", "mp4", "-movflags", "faststart"]), film(20, &[&SOUND[..], &["-f", "mp4", "-movflags", "faststart"]].concat()));
     std::thread::scope(|scope| {
-        // Servern ger två sekunder i förväg, är borta från tre till nio, och fortsätter sedan.
+        // The server gives two seconds ahead, is gone from three to nine, and then continues.
         let begun = Arc::new(Mutex::new(None));
         let slow = |data: Vec<u8>, own, other| {
             let begun = begun.clone();
@@ -104,7 +104,7 @@ fn bara_det_ena_bryts() {
             alone(&a);
             alone(&b);
         });
-        // Ljudet finns inte alls: bilden går ändå, och det sägs varför.
+        // The sound does not exist at all: the picture runs anyway, and it is said why.
         scope.spawn(|| {
             let b = Server::single(|_, s| respond(s, "404 Not Found", "", b""));
             let whole = picture.clone();
@@ -117,7 +117,7 @@ fn bara_det_ena_bryts() {
             let told = told.into_inner().unwrap();
             println!("utan ljud: {told:?} {:?}", seen.stats);
             assert!(seen.stats.shown > 90 && seen.beeps.is_empty());
-            assert!(told.iter().any(|t| t.1.contains("egen adress")) && !told.iter().any(|t| t.1.contains("/l")), "{told:?}");
+            assert!(told.iter().any(|t| t.1.contains("address of its own")) && !told.iter().any(|t| t.1.contains("/l")), "{told:?}");
             alone(&a);
         });
     });

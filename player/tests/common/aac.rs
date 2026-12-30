@@ -1,5 +1,5 @@
-//! Skriver slumpade men giltiga AAC-ramar, för det som ingen kodare gör, och
-//! jämför ljud.
+//! Writes random but valid AAC frames, for what no encoder does, and
+//! compares audio.
 use crate::common::ffmpeg;
 use dopeplayer::audio::aac::huffman::Canonical;
 use dopeplayer::audio::aac::{Decoder, Format, Framing, tables};
@@ -47,7 +47,7 @@ impl Writer {
     }
 }
 
-/// Kodorden för en bok, med värdet som index.
+/// The codewords for a codebook, with the value as index.
 pub fn codes(book: &Canonical) -> Vec<(u32, usize)> {
     let mut codes = vec![(0, 0); book.order.len()];
     for (length, code, value) in book.codes() {
@@ -67,14 +67,14 @@ fn factor(out: &mut Writer, step: i32) {
     out.put(code, size);
 }
 
-/// Vad som får slumpas fram.
+/// What may be chosen at random.
 #[derive(Clone, Copy)]
 pub struct Allow {
     pub noise: bool,
     pub tns: bool,
-    /// Bara de lägsta banden, så att SBR har något ovanför.
+    /// Only the lowest bands, so that SBR has something above.
     pub bands: usize,
-    /// Bara långa fönster av samma form, med ljud i alla band.
+    /// Only long windows of the same shape, with audio in all bands.
     pub plain: bool,
 }
 
@@ -88,7 +88,7 @@ struct Window {
     groups: Vec<usize>,
 }
 
-/// En kanals fönster måste följa på varandra i rätt ordning.
+/// The windows of a channel must follow each other in the right order.
 #[derive(Default)]
 pub struct Source {
     sequence: usize,
@@ -173,7 +173,7 @@ impl Source {
             }
         }
         let offsets = tables::bands(rate, short).0;
-        // Topparna ska hamna i band som faktiskt sänds.
+        // The pulses must land in bands that are actually sent.
         let pulses = !short && window.bands > 8 && books[0].iter().all(|b| (1..12).contains(b));
         out.put(usize::from(pulses), 1);
         if pulses {
@@ -201,8 +201,8 @@ impl Source {
                         let compress = random.below(2);
                         out.put(compress, 1);
                         let size = 3 + fine - compress;
-                        // Långa filter med stora tal förstärker avrundningsfel
-                        // tusenfalt, i alla avkodare. De får bara små.
+                        // Long filters with large numbers amplify rounding errors
+                        // a thousandfold, in all decoders. They only get small ones.
                         for _ in 0..filters {
                             let value = if filters < 3 { random.below(1 << size) } else { random.below(4).wrapping_sub(2) };
                             out.put(value & ((1 << size) - 1), size as u32);
@@ -229,7 +229,7 @@ impl Source {
 
     pub fn pair(&mut self, other: &mut Source, random: &mut Random, rate: usize, allow: Allow) -> Writer {
         let mut out = Writer::default();
-        // Delat fönster går bara när båda står på samma ställe i följden.
+        // A shared window only works when both are at the same place in the sequence.
         let shared = self.sequence == other.sequence && !random.one_in(4);
         out.put(usize::from(shared), 1);
         let mode = random.below(3);
@@ -237,8 +237,8 @@ impl Source {
             let window = self.window(random, rate, allow);
             other.sequence = self.sequence;
             put_window(&mut out, &window);
-            // När alla band är kopplade på en gång vänder FFmpeg tecknet på band med
-            // riktning. Det gör varken standarden eller FAAD2, så det jämförs inte.
+            // When all bands are coupled at once FFmpeg flips the sign of bands with
+            // direction. Neither the standard nor FAAD2 does that, so it is not compared.
             out.put(mode, 2);
             if mode == 1 {
                 (0..window.bands * window.groups.len()).for_each(|_| out.put(random.below(2), 1));
@@ -253,17 +253,17 @@ impl Source {
     }
 }
 
-/// Ett kopplat element, och samma sak som går att räkna ut utan koppling.
+/// A coupled element, and the same thing that can be computed without coupling.
 pub struct Coupled {
     pub element: Writer,
-    /// Ljudet som läggs till, som ett vanligt element.
+    /// The audio that is added, as an ordinary element.
     pub alone: Writer,
-    /// Hur mycket av det som ska in i vänster och höger.
+    /// How much of it goes into left and right.
     pub gains: [f32; 2],
 }
 
 impl Source {
-    /// Kopplar till paret `target`.
+    /// Couples to the pair `target`.
     pub fn coupling(&mut self, random: &mut Random, rate: usize, allow: Allow, target: usize) -> Coupled {
         let mut out = Writer::default();
         let independent = !allow.plain;
@@ -282,7 +282,7 @@ impl Source {
         let mut alone = Writer::default();
         alone.put(120, 8);
         put_window(&mut alone, &window);
-        // Bara en bok, så att det är lätt att räkna banden.
+        // Only one codebook, so that the bands are easy to count.
         for _ in window.groups.iter().filter(|_| window.bands > 0) {
             alone.put(9, 4);
             let (size, full) = if window.sequence == 2 { (3, 7) } else { (5, 31) };
@@ -315,7 +315,7 @@ impl Source {
     }
 }
 
-/// program_config_element utan nummer framför. Listorna är (par, nummer).
+/// program_config_element without a number in front. The lists are (pair, number).
 pub fn layout(rate: usize, parts: [&[(bool, usize)]; 3], lfe: &[usize], coupled: &[usize]) -> Writer {
     let mut out = Writer::default();
     out.put(1, 2);
@@ -362,7 +362,7 @@ fn put_levels(out: &mut Writer, random: &mut Random, book: usize, width: usize) 
         _ => (2, 17, false),
     };
     for _ in 0..width / count {
-        // Alla kodord lika ofta, även de som aldrig lönar sig.
+        // All codewords equally often, even those that never pay off.
         let value = random.below(codes.len());
         out.put(codes[value].1, codes[value].0);
         if signed {
@@ -381,7 +381,7 @@ fn put_levels(out: &mut Writer, random: &mut Random, book: usize, width: usize) 
     }
 }
 
-/// Avslutar en ram och lägger ADTS runt den.
+/// Ends a frame and puts ADTS around it.
 pub fn adts(rate: usize, channels: usize, crc: bool, blocks: &[Writer]) -> Vec<u8> {
     let mut body = Vec::new();
     let count = blocks.len();
@@ -411,7 +411,7 @@ pub fn adts(rate: usize, channels: usize, crc: bool, blocks: &[Writer]) -> Vec<u
     out
 }
 
-/// Lägger LATM och LOAS runt ramar, med vald AudioSpecificConfig.
+/// Puts LATM and LOAS around frames, with a chosen AudioSpecificConfig.
 pub fn loas(config: &Writer, frames: &[Writer]) -> Vec<u8> {
     let mut out = Vec::new();
     for frame in frames {
@@ -472,7 +472,7 @@ pub fn worst(ours: &[f32], theirs: &[f32]) -> f32 {
     ours.iter().zip(theirs).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
 }
 
-/// Störst skillnad i förhållande till hur starkt ljudet är just då.
+/// The largest difference in proportion to how loud the audio is at that moment.
 pub fn worst_relative(ours: &[f32], theirs: &[f32], channels: usize) -> f32 {
     let size = 1024 * channels;
     let frames = ours.chunks(size).zip(theirs.chunks(size));
@@ -483,7 +483,7 @@ pub fn energy(pcm: &[f32], channel: usize, channels: usize) -> f64 {
     pcm[channel..].iter().step_by(channels).map(|v| f64::from(v * v)).sum()
 }
 
-/// ADTS-ramarna i en ström, utan sina huvuden.
+/// The ADTS frames in a stream, without their headers.
 pub fn frames(stream: &[u8]) -> Vec<&[u8]> {
     let (mut at, mut frames) = (0, Vec::new());
     while at < stream.len() {

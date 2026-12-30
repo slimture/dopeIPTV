@@ -1,10 +1,10 @@
-//! Förutsägelserna för 4x4 och 8x8 (ITU-T H.264, 8.3.1 och 8.3.2), alla
-//! lägen ur samma grannar. Avkodaren gör ett läge åt gången och prov för prov;
-//! här provas alla, så de sneda lägena är tabeller över en rad färdiga värden.
+//! The predictions for 4x4 and 8x8 (ITU-T H.264, 8.3.1 and 8.3.2), all
+//! modes from the same neighbors. The decoder does one mode at a time, sample by sample;
+//! here all are tried, so the diagonal modes are tables over a row of finished values.
 
-/// Grannarna som en enda rad, nerifrån och upp och sedan åt höger: kolumnen
-/// till vänster, hörnet och raden ovanför. Först som de är, sedan medel av
-/// två och sist medel av tre.
+/// The neighbors as a single row, from the bottom up and then to the right: the column
+/// to the left, the corner and the row above. First as they are, then the mean of
+/// two and last the mean of three.
 pub struct Edge {
     values: [u8; 96],
     dc: u8,
@@ -15,7 +15,7 @@ pub struct Edge {
 const PAIRS: usize = 32;
 const THREES: usize = 64;
 
-/// Vilket värde varje prov i ett block om `N` gånger `N` tar i läge 0 till 8.
+/// Which value each sample in a block of `N` by `N` takes in modes 0 to 8.
 const fn table<const N: usize, const A: usize>() -> [[u8; A]; 9] {
     let mut out = [[0; A]; 9];
     let mut at = 0;
@@ -66,8 +66,8 @@ static SMALL: [[u8; 16]; 9] = table::<4, 16>();
 static LARGE: [[u8; 64]; 9] = table::<8, 64>();
 
 impl Edge {
-    /// `plane[at]` är blockets första prov, `n` dess sida. Utan `right` tar
-    /// raden snett uppe till höger det sista värdet före.
+    /// `plane[at]` is the first sample of the block, `n` its side. Without `right`
+    /// the row diagonally up to the right takes the last value before it.
     pub fn new(plane: &[u8], at: usize, stride: usize, n: usize, [left, top, right]: [bool; 3]) -> Self {
         let mut e = [0u8; 26];
         if left {
@@ -85,7 +85,7 @@ impl Edge {
             _ => e[n + 1],
         };
         if n == 8 {
-            // 8.3.2.2.1: jämnas ut först.
+            // 8.3.2.2.1: smoothed first.
             let mut smooth = [0; 25];
             threes(&e[..25], &mut smooth);
             e[..25].copy_from_slice(&smooth);
@@ -107,7 +107,7 @@ impl Edge {
         Self { values, dc, left, top }
     }
 
-    /// Kan läget användas?
+    /// Can the mode be used?
     pub fn allows(&self, mode: u8) -> bool {
         match mode {
             0 | 3 | 7 => self.top,
@@ -126,8 +126,8 @@ impl Edge {
     }
 }
 
-/// Varje värde med sina två grannar: ett, två och ett. Den yttersta är sin
-/// egen granne.
+/// Each value with its two neighbors: one, two and one. The outermost is its
+/// own neighbor.
 fn threes(e: &[u8], out: &mut [u8]) {
     let last = e.len() - 1;
     for i in 0..=last {

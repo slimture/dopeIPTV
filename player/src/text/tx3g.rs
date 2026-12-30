@@ -1,24 +1,24 @@
-//! Undertexter i MP4 (3GPP TS 26.245): texten först, och sedan lådor med
-//! vilka tecken som har en annan stil.
+//! Subtitles in MP4 (3GPP TS 26.245): the text first, and then boxes with
+//! which characters have another style.
 use super::{Align, Lines, Place, Rgba, Style, Text, to_text};
 
-/// Så många stilar får en text ha.
+/// How many styles a text may have.
 const MOST_STYLES: usize = 1000;
 
-/// Det som gäller när texten själv inget säger.
+/// What applies when the text itself says nothing.
 pub struct Header {
     style: Style,
     place: Place,
-    /// Gamla QuickTime-texter har stilarna i en annan form, som inte läses.
+    /// Old QuickTime texts have the styles in another form, which is not read.
     styled: bool,
 }
 
-/// Tecken, stil och storlek i tolv bytes.
+/// Characters, style and size in twelve bytes.
 fn style(record: &[u8]) -> Option<Style> {
     let (&flags, color) = (record.get(6)?, record.get(8..12)?);
     let color: Rgba = color.try_into().ok()?;
     Some(Style {
-        // Vitt är det som spelaren väljer själv.
+        // White is what the player picks by itself.
         color: Some(color).filter(|&c| c != [255; 4]),
         bold: flags & 1 != 0,
         italic: flags & 2 != 0,
@@ -28,7 +28,7 @@ fn style(record: &[u8]) -> Option<Style> {
 }
 
 impl Header {
-    /// `private` är beskrivningen i `stsd`, utan de första åtta bytes.
+    /// `private` is the description in `stsd`, without the first eight bytes.
     pub fn new(private: &[u8]) -> Self {
         let align = |byte: Option<&u8>, other| match byte {
             Some(0) => Align::Start,
@@ -49,7 +49,7 @@ impl Header {
         let (length, rest) = data.split_first_chunk()?;
         let length = usize::from(u16::from_be_bytes(*length)).min(rest.len());
         let (text, mut boxes) = rest.split_at(length);
-        // Från vilket tecken, till vilket, och hur det ser ut.
+        // From which character, to which, and how it looks.
         let mut styles: Vec<(usize, usize, Style)> = Vec::new();
         while self.styled && let Some((head, _)) = boxes.split_first_chunk::<8>() {
             let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;

@@ -1,5 +1,5 @@
-//! Gränser: vad det värsta en ström kan hitta på får kosta i minne och
-//! tid.
+//! Limits: what the worst a stream can come up with may cost in memory and
+//! time.
 use crate::probe::{self, Pic, Script};
 use crate::writer::{self, Writer};
 use dopeplayer::demux::Packet;
@@ -10,8 +10,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::time::Instant;
 
-/// Räknar minnet som varje tråd har begärt, så att ett test ser sin
-/// egen topp fast andra tester kör samtidigt.
+/// Counts the memory each thread has requested, so that a test sees its
+/// own peak although other tests run at the same time.
 struct Counting;
 
 thread_local! {
@@ -48,8 +48,8 @@ static COUNTING: Counting = Counting;
 
 const MIB: usize = 1 << 20;
 
-/// Kör `work` och säger hur mycket minne tråden som mest höll utöver
-/// det den hade före.
+/// Runs `work` and says how much memory the thread held at most beyond
+/// what it had before.
 pub fn measured<R>(work: impl FnOnce() -> R) -> (R, usize) {
     let before = NOW.with(Cell::get);
     PEAK.with(|peak| peak.set(before));
@@ -57,8 +57,8 @@ pub fn measured<R>(work: impl FnOnce() -> R) -> (R, usize) {
     (result, PEAK.with(Cell::get).saturating_sub(before))
 }
 
-/// Vad en körning kostade: mest minne utöver det som fanns före, antal
-/// bilder som kom ut, och byte per sekund.
+/// What a run cost: most memory beyond what was there before, number of
+/// pictures that came out, and bytes per second.
 #[derive(Debug, Clone, Copy)]
 struct Cost {
     peak: usize,
@@ -66,8 +66,8 @@ struct Cost {
     speed: f64,
 }
 
-/// Matar en ny `Frontend` med `first` och sedan `total` byte som `fill`
-/// lägger i paket om `size` byte. Det som kommer ut kastas genast.
+/// Feeds a new `Frontend` with `first` and then `total` bytes that `fill`
+/// puts in packets of `size` bytes. What comes out is thrown away at once.
 fn feed(first: &[u8], total: usize, size: usize, mut fill: impl FnMut(&mut Vec<u8>)) -> Cost {
     let mut packet = Packet { track: 0, pts: None, discontinuity: false, data: Vec::with_capacity(2 * size + first.len()), ..Packet::default() };
     let before = NOW.with(Cell::get);
@@ -90,7 +90,7 @@ fn feed(first: &[u8], total: usize, size: usize, mut fill: impl FnMut(&mut Vec<u
     Cost { peak: PEAK.with(Cell::get) - before, pictures, speed: fed as f64 / started.elapsed().as_secs_f64() }
 }
 
-/// En skiva med startkod: huvudet och sedan `fill` byte.
+/// A slice with a start code: the header and then `fill` bytes.
 fn slice(script: &Script, header: &SliceHeader, fill: usize) -> Vec<u8> {
     let mut w = Writer::default();
     writer::slice_header(&mut w, header, &script.sps, &script.pps);
@@ -102,15 +102,15 @@ fn slice(script: &Script, header: &SliceHeader, fill: usize) -> Vec<u8> {
     nal
 }
 
-/// Parametrarna och en IDR-bild att börja med.
+/// The parameters and an IDR picture to start with.
 fn start(script: &Script) -> Vec<u8> {
     let mut stream = writer::stream(&[writer::sps(&script.sps, &[]), writer::pps(&script.pps, &script.sps, &[], false)]);
     stream.extend(slice(script, &script.header(&Pic::idr(), 0, SliceType::I), 8));
     stream
 }
 
-/// Ett manus med en så stor PPS som vi tar emot: en skivgrupp per
-/// makroblock i en bild om 250 gånger 250.
+/// A script with as large a PPS as we accept: one slice group per
+/// macroblock in a picture of 250 by 250.
 fn heavy() -> Script {
     let mut script = Script::new(probe::sps(false, 16, 0), Vec::new());
     (script.sps.pic_width_in_mbs, script.sps.pic_height_in_map_units, script.sps.level_idc) = (250, 250, 52);
@@ -121,7 +121,7 @@ fn heavy() -> Script {
 
 #[test]
 fn det_varsta_en_strom_kan_gora() {
-    // Debugbygget är långsamt: där räcker det att gränserna nås.
+    // The debug build is slow: there it is enough that the limits are reached.
     let slow = if cfg!(debug_assertions) { 8 } else { 1 };
     let mut costs: Vec<(&str, Cost)> = Vec::new();
     let mut run = |name: &'static str, cost: Cost| {
@@ -137,7 +137,7 @@ fn det_varsta_en_strom_kan_gora() {
     run("tomma enheter", feed(&[], 24 * MIB, 65536, |data| data.extend([0, 0, 1])));
     run("skräp", feed(&[], 24 * MIB, 65536, |data| data.extend([0, 0, 1, 0xe7, 0xff, 0xff, 0x41, 0xff])));
 
-    // En bild som aldrig tar slut: alla skivor fortsätter den första.
+    // A picture that never ends: all slices continue the first one.
     let mut script = Script::new(probe::sps(false, 16, 0), Vec::new());
     script.sps.pic_width_in_mbs = 2;
     let next = script.header(&Pic::idr(), 1, SliceType::I);
@@ -145,7 +145,7 @@ fn det_varsta_en_strom_kan_gora() {
     run("en bild utan slut", feed(&start(&script), 40 * MIB, 65536, |data| data.extend(&large)));
     run("skivor utan slut", feed(&start(&script), 24 * MIB, 65536, |data| data.extend(&small)));
 
-    // Största möjliga lucka i frame_num före varje bild.
+    // The largest possible gap in frame_num before each picture.
     let mut script = Script::new(probe::sps(false, 16, 0), Vec::new());
     (script.sps.log2_max_frame_num, script.sps.gaps_in_frame_num_value_allowed) = (16, true);
     let mut frame_num = 0;
@@ -155,8 +155,8 @@ fn det_varsta_en_strom_kan_gora() {
     });
     run("luckor", gaps);
 
-    // Sekvensen byts före varje bild, så att den stora PPS:en måste
-    // tolkas om var gång.
+    // The sequence changes before each picture, so that the large PPS must
+    // be parsed again every time.
     let script = heavy();
     let mut other = heavy();
     other.sps.max_num_ref_frames = 15;
@@ -170,8 +170,8 @@ fn det_varsta_en_strom_kan_gora() {
     });
     run("sekvensbyten", changes);
 
-    // Allt på en gång: alla 256 PPS så stora de får vara och använda,
-    // och sedan en bild av så stora skivor som ryms.
+    // Everything at once: all 256 PPSs as large as they may be and used,
+    // and then a picture of slices as large as fit.
     let mut script = heavy();
     let mut first = writer::stream(&[writer::sps(&script.sps, &[])]);
     for id in 0..=255 {
@@ -184,22 +184,22 @@ fn det_varsta_en_strom_kan_gora() {
     run("allt på en gång", all);
 
     let cost = |name: &str| costs.iter().find(|(n, _)| *n == name).unwrap().1;
-    // Gränserna nås: en enhet på 8 MiB, en bild på 16 MiB.
+    // The limits are reached: a unit of 8 MiB, a picture of 16 MiB.
     assert!(cost("en enhet utan slut").peak >= 8 * MIB && cost("en bild utan slut").peak >= 16 * MIB);
     assert_eq!((cost("en bild utan slut").pictures, cost("allt på en gång").pictures), (0, 255));
     assert!(cost("luckor").pictures > 20_000 && cost("sekvensbyten").pictures > 1000);
-    // Och längre än så här växer det aldrig.
+    // And it never grows further than this.
     let worst = costs.iter().map(|(_, cost)| cost.peak).max().unwrap();
     assert!(worst <= 80 * MIB, "{} MiB", worst / MIB);
-    // Inget får gå i stå. Måttet är grovt, för andra tester kör samtidigt.
+    // Nothing may get stuck. The measure is rough, since other tests run at the same time.
     for (name, cost) in &costs {
         assert!(cost.speed * slow as f64 > 20_000.0, "{name}: {:.0} byte i sekunden", cost.speed);
     }
 }
 
-/// Tusentals bilder i ett enda paket: små i strömmen, stora i minnet.
-/// Avkodaren ska hålla ett fast antal och låta resten ligga tills
-/// bilderna hämtas, och ändå ge allihop.
+/// Thousands of pictures in a single packet: small in the stream, large in memory.
+/// The decoder must hold a fixed number and leave the rest until
+/// the pictures are fetched, and still give all of them.
 #[test]
 fn avkodaren_haller_inte_fler_bilder_an_den_far() {
     let mut script = Script::new(probe::sps(false, 4, 0), Vec::new());
@@ -209,7 +209,7 @@ fn avkodaren_haller_inte_fler_bilder_an_den_far() {
     for n in 1..=count {
         stream.extend(slice(&script, &script.header(&Pic::p(n % 16, 2 * n as i32 % 64, 1), 0, SliceType::P), 0));
     }
-    // En yta: ljushet och färg med kant, och det som sparas per makroblock.
+    // A surface: luma and chroma with a border, and what is stored per macroblock.
     let surface = 80 * 45 * 1024;
     for threads in [0, 4] {
         let ((waiting, pictures), peak) = measured(|| {
@@ -227,7 +227,7 @@ fn avkodaren_haller_inte_fler_bilder_an_den_far() {
         eprintln!("{threads} trådar: {waiting} bilder väntade, {pictures} kom ut, {:.1} MiB som mest", peak as f64 / MIB as f64);
         assert!(waiting <= 32, "{waiting} bilder väntar");
         assert_eq!(pictures, count as usize + 1);
-        // De som väntar, bildminnet och de som är på gång.
+        // Those waiting, the picture buffer and those in progress.
         assert!(peak < 60 * surface + 2 * stream.len(), "{} MiB", peak / MIB);
     }
 }

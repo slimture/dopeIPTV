@@ -1,30 +1,31 @@
-//! När lagret ska byta mellan vanlig bild och HDR. Utan något från Apple, så att reglerna går att
-//! prova överallt.
+//! When the layer is to switch between ordinary picture and HDR. Without anything from Apple, so that the
+//! rules can be tested everywhere.
 //!
-//! Lagret ändras bara i programmets huvudtråd, och bara när ingen bild är på väg till skärmen:
-//! annars kan en bild visas med den andra sortens färger. Först knackar vi på hos huvudtråden, och
-//! filmen går vidare som förut så länge. När den har svarat får de sista bilderna synas, och sedan
-//! görs bytet. En huvudtråd som är upptagen, eller som aldrig svarar, stoppar alltså inte bilden.
+//! The layer is changed only in the program's main thread, and only when no picture is on its way to the
+//! screen: otherwise a picture can be shown with the colors of the other kind. First we knock at the main
+//! thread, and the film goes on as before meanwhile. When it has answered, the last pictures get to be
+//! seen, and then the switch is made. A main thread that is busy, or that never answers, thus does not stop
+//! the picture.
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Vanlig bild, eller HDR med så ljus ljusaste punkt i cd/m².
+/// Ordinary picture, or HDR with a brightest pixel this bright in cd/m².
 pub(crate) type Look = Option<u32>;
 
-/// Så länge får bytet dröja sedan huvudtråden svarade en gång. Sedan går filmen vidare som förut.
+/// The switch may take this long after the main thread answered once. Then the film goes on as before.
 const MOST: Duration = Duration::from_millis(250);
-/// Hann den inte försöker vi igen efter så lång tid.
+/// If it did not make it we try again after this long.
 const AGAIN: Duration = Duration::from_secs(2);
-/// Så ofta får bara ljusstyrkan bytas, för varje byte kostar någon bild.
+/// The brightness alone may be changed only this often, because every change costs some picture.
 const STEADY: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
     Rest,
-    /// Huvudtråden ska svara.
+    /// The main thread is to answer.
     Knocked,
     Answered,
-    /// Den ska göra bytet.
+    /// It is to make the switch.
     Asked(Instant),
 }
 
@@ -32,26 +33,26 @@ struct State {
     have: Look,
     want: Look,
     phase: Phase,
-    /// Ökar för varje byte, så att en yta från före det inte används.
+    /// Increases for each switch, so that a surface from before it is not used.
     round: u64,
     changed: Option<Instant>,
     rest: Option<Instant>,
 }
 
-/// Vad tråden som ritar ska göra.
+/// What the drawing thread is to do.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Step {
     Draw,
-    /// Vänta högst så länge. Den väcks före det när något händer.
+    /// Wait at most this long. It is woken before that when something happens.
     Wait(Duration),
-    /// Be huvudtråden köra `visit`, och vänta sedan högst så länge.
+    /// Ask the main thread to run `visit`, and then wait at most this long.
     Post(Duration),
 }
 
 pub(super) struct Dress(Mutex<State>);
 
 impl Dress {
-    /// Lagret är inställt för vanlig bild.
+    /// The layer is set for ordinary picture.
     pub(super) fn new() -> Self {
         Self(Mutex::new(State { have: None, want: None, phase: Phase::Rest, round: 0, changed: None, rest: None }))
     }
@@ -64,7 +65,7 @@ impl Dress {
         self.open().round
     }
 
-    /// Nästa bild vill visas så här. Sant när huvudtråden ska köra `visit`.
+    /// The next picture wants to be shown like this. True when the main thread is to run `visit`.
     pub(super) fn wish(&self, want: Look, now: Instant) -> bool {
         let mut s = self.open();
         s.want = want;
@@ -80,7 +81,8 @@ impl Dress {
         true
     }
 
-    /// Får nästa bild ritas? `flying`: så länge är det värt att vänta på dem som är på väg, eller inget.
+    /// May the next picture be drawn? `flying`: how long it is worth waiting for those on their way, or
+    /// nothing.
     pub(super) fn step(&self, flying: impl FnOnce() -> Option<Duration>, now: Instant) -> Step {
         let mut s = self.open();
         match s.phase {
@@ -103,8 +105,8 @@ impl Dress {
         }
     }
 
-    /// I huvudtråden. `change` ställer in lagret, och görs aldrig sedan bytet har avbrutits. Sant när
-    /// den som ritar ska väckas.
+    /// In the main thread. `change` sets the layer, and is never done after the switch has been aborted. True
+    /// when the drawing thread is to be woken.
     pub(super) fn visit(&self, change: impl FnOnce(Look)) -> bool {
         let mut s = self.open();
         match s.phase {
@@ -121,7 +123,7 @@ impl Dress {
         }
     }
 
-    /// Lagret används inte mer. Sedan det här svarade ändras det inte heller.
+    /// The layer is not used any more. After this has returned it is not changed either.
     pub(super) fn cancel(&self) {
         self.open().phase = Phase::Rest;
     }
@@ -154,7 +156,7 @@ mod tests {
         assert!(dress.visit(|look| seen = look));
         assert_eq!((seen, dress.round()), (HDR, 1));
         assert_eq!(dress.step(none, now), Step::Draw);
-        // Och tillbaka, genast.
+        // And back, at once.
         assert!(dress.wish(None, now));
     }
 
@@ -166,7 +168,7 @@ mod tests {
             assert_eq!(dress.step(none, now + Duration::from_secs(s)), Step::Draw);
             assert!(!dress.wish(HDR, now + Duration::from_secs(s)), "bara ett anrop får vänta där");
         }
-        // Den svarade, men hann sedan inte.
+        // It answered, but then did not make it.
         assert!(dress.visit(|_| panic!()));
         assert_eq!(dress.step(none, now), Step::Post(MOST));
         assert_eq!(dress.step(none, now + MOST), Step::Draw);

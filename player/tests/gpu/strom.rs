@@ -1,5 +1,5 @@
-//! Låtsasdrivrutinens avkodning: parametrar och bilder byggs bara ur det som
-//! Vulkan får (StdVideo och skivorna), och avkodas av vår programvara.
+//! The mock driver's decoding: parameters and pictures are built only from what
+//! Vulkan gets (StdVideo and the slices), and are decoded by our software.
 use dopeplayer::video::gpu::vk::*;
 use dopeplayer::video::{Picture as Shared, Pixels, Samples, av1, h264, hevc, vp9};
 use dopeplayer::video::card::Event;
@@ -10,30 +10,30 @@ type Res<T> = Result<T, String>;
 
 fn list<'a, T>(data: *const T, count: impl Into<u64>) -> &'a [T] {
     let count = count.into() as usize;
-    // SAFETY: den som anropar Vulkan lovar att där ligger så många.
+    // SAFETY: the caller of Vulkan promises that there are this many there.
     if count == 0 || data.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(data, count) } }
 }
 
 fn get<'a, T>(data: *const T, what: &str) -> Res<&'a T> {
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe { data.as_ref() }.ok_or(format!("{what} saknas"))
 }
 
-/// Parametrarna i ett VkVideoSessionParametersKHR.
+/// The parameters in a VkVideoSessionParametersKHR.
 pub enum Parameters {
     H264(Arc<h264::Sps>, Arc<h264::Pps>),
     Hevc(Arc<hevc::Sps>, Arc<hevc::Pps>),
     Av1(Box<(StdVideoAV1SequenceHeader, StdVideoAV1ColorConfig, Option<StdVideoAV1TimingInfo>)>),
-    /// VP9 har inga.
+    /// VP9 has none.
     None,
 }
 
-// SAFETY: pekarna i sekvenshuvudet läses aldrig.
+// SAFETY: the pointers in the sequence header are never read.
 unsafe impl Send for Parameters {}
 unsafe impl Sync for Parameters {}
 
 impl Parameters {
-    /// Säger de samma sak?
+    /// Do they say the same thing?
     pub fn same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::H264(a, b), Self::H264(c, d)) => a == c && b == d,
@@ -52,13 +52,13 @@ impl Parameters {
 
 pub fn av1_parameters(info: &VkVideoDecodeAV1SessionParametersCreateInfoKHR) -> Res<Parameters> {
     let s = get(info.pStdSequenceHeader, "pStdSequenceHeader")?;
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     let timing = unsafe { s.pTimingInfo.as_ref() }.copied();
     Ok(Parameters::Av1(Box::new((*s, *get(s.pColorConfig, "pColorConfig")?, timing))))
 }
 
 fn h264_lists(lists: *const StdVideoH264ScalingLists) -> Option<h264::sps::ScalingLists> {
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     let lists = unsafe { lists.as_ref() }?;
     assert_eq!((lists.scaling_list_present_mask, lists.use_default_scaling_matrix_mask), (0xff, 0), "låtsaskortet vill ha färdiga listor");
     Some(h264::sps::ScalingLists { l4x4: lists.ScalingList4x4, l8x8: lists.ScalingList8x8 })
@@ -146,7 +146,7 @@ pub fn h264_parameters(info: &VkVideoDecodeH264SessionParametersCreateInfoKHR) -
 }
 
 fn hevc_lists(lists: *const StdVideoH265ScalingLists) -> Option<Box<hevc::sps::ScalingList>> {
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     let lists = unsafe { lists.as_ref() }?;
     let mut out = hevc::sps::ScalingList::default();
     for m in 0..6 {
@@ -191,7 +191,7 @@ pub fn hevc_parameters(info: &VkVideoDecodeH265SessionParametersCreateInfoKHR) -
     get(v.pProfileTierLevel, "VPS pProfileTierLevel")?;
     let (tier, buffers) = (get(s.pProfileTierLevel, "SPS pProfileTierLevel")?, get(s.pDecPicBufMgr, "SPS pDecPicBufMgr")?);
     let has = |mask| s.flags.0 & mask != 0;
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     let long = unsafe { s.pLongTermRefPicsSps.as_ref() }.copied().unwrap_or_default();
     let min_cb = 3 + s.log2_min_luma_coding_block_size_minus3;
     let min_tb = 2 + s.log2_min_luma_transform_block_size_minus2;
@@ -292,7 +292,7 @@ pub fn hevc_parameters(info: &VkVideoDecodeH265SessionParametersCreateInfoKHR) -
     Ok(Parameters::Hevc(Arc::new(sps), Arc::new(pps)))
 }
 
-/// En referens: ytans nummer, dess plats, och det som sägs om den.
+/// A reference: the number of the surface, its slot, and what is said about it.
 #[derive(Clone, Copy)]
 pub struct Reference {
     pub id: u32,
@@ -310,7 +310,7 @@ pub enum Std {
     Av1(Box<Av1Std>),
 }
 
-/// Det som en bild i VP9 får, med det som huvudet pekar på.
+/// What a picture in VP9 gets, with what the header points to.
 #[derive(Clone, Copy)]
 pub struct Vp9Std {
     info: StdVideoDecodeVP9PictureInfo,
@@ -321,7 +321,7 @@ pub struct Vp9Std {
     starts: [u32; 3],
 }
 
-// SAFETY: pekarna i `info` läses aldrig.
+// SAFETY: the pointers in `info` are never read.
 unsafe impl Send for Vp9Std {}
 
 impl Vp9Std {
@@ -331,7 +331,7 @@ impl Vp9Std {
         Ok(Self { info, colour: *colour, filter: *filter, segments: *segments, slots: p.referenceNameSlotIndices, starts: [p.uncompressedHeaderOffset, p.compressedHeaderOffset, p.tilesOffset] })
     }
 
-    /// Säger Vulkan samma sak som bildens eget huvud?
+    /// Does Vulkan say the same thing as the picture's own header?
     fn check(&self, picture: &vp9::Coded) -> Res<()> {
         use {StdVideoDecodeVP9PictureInfoFlags as P, StdVideoVP9LoopFilterFlags as L, StdVideoVP9SegmentationFlags as S};
         let (h, i, f, s) = (&picture.header, &self.info, &self.filter, &self.segments);
@@ -366,7 +366,7 @@ impl Vp9Std {
     }
 }
 
-/// Det som en bild i AV1 får, med det som huvudet pekar på.
+/// What a picture in AV1 gets, with what the header points to.
 #[derive(Clone)]
 pub struct Av1Std {
     info: StdVideoDecodeAV1PictureInfo,
@@ -385,13 +385,13 @@ pub struct Av1Std {
     places: Vec<(u32, u32)>,
 }
 
-// SAFETY: pekarna i `info` läses aldrig.
+// SAFETY: the pointers in `info` are never read.
 unsafe impl Send for Av1Std {}
 
-/// Säger Vulkan samma sak som sekvenshuvudet?
+/// Does Vulkan say the same thing as the sequence header?
 fn sequence((s, c, t): &(StdVideoAV1SequenceHeader, StdVideoAV1ColorConfig, Option<StdVideoAV1TimingInfo>), h: &av1::header::SequenceHeader) -> Res<()> {
     let bits = |value: u32, list: &[bool]| list.iter().enumerate().all(|(i, &on)| (value >> i & 1 != 0) == on) && value >> list.len() == 0;
-    // I den ordning som bitarna har i vulkan_video_codec_av1std.h.
+    // In the order that the bits have in vulkan_video_codec_av1std.h.
     let flags = [
         h.still_picture, h.reduced_still_picture_header, h.use_128x128_superblock, h.enable_filter_intra, h.enable_intra_edge_filter,
         h.enable_interintra_compound, h.enable_masked_compound, h.enable_warped_motion, h.enable_dual_filter, h.enable_order_hint,
@@ -433,12 +433,12 @@ impl Av1Std {
         })
     }
 
-    /// Säger Vulkan samma sak som bildens eget huvud?
+    /// Does Vulkan say the same thing as the picture's own header?
     fn check(&self, picture: &av1::Coded) -> Res<()> {
         let (h, i, q, f, c, g) = (&picture.header, &self.info, &self.quant, &self.filter, &self.cdef, &self.grain);
         let own = &h.film_grain_params;
         let bits = |value: u32, list: &[bool]| list.iter().enumerate().all(|(i, &on)| (value >> i & 1 != 0) == on) && value >> list.len() == 0;
-        // I den ordning som bitarna har i vulkan_video_codec_av1std_decode.h.
+        // In the order that the bits have in vulkan_video_codec_av1std_decode.h.
         let flags = [
             h.error_resilient_mode, h.disable_cdf_update, h.use_superres, h.render_and_frame_size_different, h.allow_screen_content_tools,
             h.is_filter_switchable, h.force_integer_mv, h.frame_size_override_flag, h.buffer_removal_time_present_flag, h.allow_intrabc,
@@ -449,7 +449,7 @@ impl Av1Std {
         ];
         let small = |a: &[u8], b: &[i32]| a.iter().zip(b).all(|(&a, &b)| i32::from(a) == b);
         let signed = |a: &[i8], b: &[i32]| a.iter().zip(b).all(|(&a, &b)| i32::from(a) == b);
-        // Strömmens värde 3 betyder styrkan 4.
+        // The value 3 in the stream means strength 4.
         let second = |a: &[u8; 8], b: &[i32; 8]| small(&a.map(|v| if v == 3 { 4 } else { v }), b) && !a.contains(&4);
         let coeffs = |a: &[i8], b: &[u8]| a.iter().zip(b).all(|(&a, &b)| a as u8 == b);
         let block = if h.seq.use_128x128_superblock { 32 } else { 16 };
@@ -457,7 +457,7 @@ impl Av1Std {
             let ends = starts.iter().skip(1).map(|&s| usize::from(s)).chain([end]);
             starts.iter().zip(own).all(|(&a, &b)| usize::from(a) == b) && starts.iter().zip(ends).zip(sizes).all(|((&start, end), &size)| (end - usize::from(start)).div_ceil(block) == usize::from(size) + 1)
         };
-        // Förledet lägger sekvenshuvudet före en nyckelbild en gång till.
+        // The frontend puts the sequence header before a key frame once more.
         let moved = picture.start as u32 - self.start;
         let places = self.places.iter().map(|&(at, size)| (at + moved, size)).eq(picture.tiles.iter().copied());
         let list = [
@@ -491,7 +491,7 @@ impl Av1Std {
 }
 
 impl Std {
-    /// Bilden är ett fält, och i så fall om det är det nedre.
+    /// The picture is a field, and in that case whether it is the bottom one.
     pub fn field(&self) -> Option<bool> {
         use StdVideoDecodeH264PictureInfoFlags as F;
         match self {
@@ -500,7 +500,7 @@ impl Std {
         }
     }
 
-    /// Bilden att visa ska få filmkorn.
+    /// The picture to show must get film grain.
     pub fn grain(&self) -> bool {
         matches!(self, Self::Av1(std) if std.info.flags.0 & StdVideoDecodeAV1PictureInfoFlags::apply_grain != 0)
     }
@@ -515,19 +515,19 @@ impl Std {
     }
 }
 
-/// Avkodaren i en session, med ytorna den har.
+/// The decoder in a session, with the surfaces it has.
 pub struct Soft {
     h264: h264::Decoder,
     hevc: hevc::Decoder,
     held: HashSet<u32>,
-    /// Förledet läser huvudet igen, och ytan på var och en av de åtta platserna.
+    /// The frontend reads the header again, and the surface in each of the eight slots.
     vp9: (vp9::Frontend, vp9::Decoder, [Option<u32>; 8]),
-    /// Som för VP9, och ytan för vart och ett av förledets nummer.
+    /// As for VP9, and the surface for each of the frontend's numbers.
     av1: (av1::Frontend, av1::Decoder, HashMap<u32, u32>),
 }
 
-/// En avkodad bild så som kortet lägger den: ljushet, och sedan Cb och Cr om
-/// vartannat. Tio bitar ligger överst i sexton.
+/// A decoded picture as the GPU lays it out: luma, and then Cb and Cr
+/// interleaved. Ten bits are at the top of sixteen.
 pub struct Decoded {
     pub width: usize,
     pub height: usize,
@@ -566,7 +566,7 @@ impl Default for Soft {
     }
 }
 
-/// NAL-enheterna i `data`, som börjar med en startkod på varje plats.
+/// The NAL units in `data`, which start with a start code at each position.
 fn nals(data: &[u8], offsets: &[u32]) -> Res<Vec<std::ops::Range<usize>>> {
     let ends = offsets.iter().skip(1).map(|&o| o as usize).chain([data.len()]);
     offsets
@@ -591,8 +591,8 @@ impl Soft {
         gone
     }
 
-    /// Avkodar till ytan `id`. `live` är ytorna som ännu ligger i bildminnet.
-    /// `None` efter det första fältet av två.
+    /// Decodes to the surface `id`. `live` is the surfaces that are still in the picture memory.
+    /// `None` after the first field of two.
     #[allow(clippy::too_many_arguments)]
     pub fn decode(&mut self, parameters: &Parameters, std: &Std, refs: &[Reference], live: &HashSet<u32>, id: u32, second: bool, data: &[u8], offsets: &[u32]) -> Res<Option<Decoded>> {
         match (parameters, std) {
@@ -604,8 +604,8 @@ impl Soft {
         }
     }
 
-    /// Hela strömmen kommer med bilden, så det som granskas är att det som
-    /// Vulkan får säger detsamma, och att referenserna ligger där de ska.
+    /// The whole stream comes with the picture, so what is checked is that what
+    /// Vulkan gets says the same, and that the references are where they should be.
     fn vp9(&mut self, std: &Vp9Std, refs: &[Reference], id: u32, data: &[u8]) -> Res<Decoded> {
         let (front, _, slots) = &mut self.vp9;
         front.push(data, None);
@@ -631,12 +631,12 @@ impl Soft {
         self.run_vp9(h, data)
     }
 
-    /// Avkodar en hel bild i VP9, också när den är dold.
+    /// Decodes a whole picture in VP9, also when it is hidden.
     pub fn run_vp9(&mut self, h: &vp9::Header, data: &[u8]) -> Res<Decoded> {
         let decoder = &mut self.vp9.1;
         decoder.push(data, None);
         if !h.show {
-            // Ber om den dolda bilden, så som en ström kan göra.
+            // Asks for the hidden picture, as a stream can do.
             let slot = h.refresh.trailing_zeros() as u8;
             decoder.push(&[0x88 | (h.profile & 1) << 5 | (h.profile & 2) << 3 | slot & 7], None);
         }
@@ -644,7 +644,7 @@ impl Soft {
         Ok(decoded(&frame.picture(), h.format.width, h.format.height, !frame.damaged))
     }
 
-    /// Som `vp9`. Den visade bilden får korn, om Vulkan ber om det.
+    /// Like `vp9`. The shown picture gets grain, if Vulkan asks for it.
     #[allow(clippy::type_complexity)]
     fn av1(&mut self, seq: &(StdVideoAV1SequenceHeader, StdVideoAV1ColorConfig, Option<StdVideoAV1TimingInfo>), std: &Av1Std, refs: &[Reference], id: u32, data: &[u8]) -> Res<Decoded> {
         let (front, _, surfaces) = &mut self.av1;
@@ -676,7 +676,7 @@ impl Soft {
         self.run_av1(data)
     }
 
-    /// Avkodar en hel bild i AV1, också när den är dold.
+    /// Decodes a whole picture in AV1, also when it is hidden.
     pub fn run_av1(&mut self, data: &[u8]) -> Res<Decoded> {
         let decoder = &mut self.av1.1;
         decoder.push(data, None);
@@ -720,7 +720,7 @@ impl Soft {
                 let whole = !top && !bottom;
                 let mut fields = [RefField::whole(r.h264.PicOrderCnt[0], mark(whole || top)), RefField::whole(r.h264.PicOrderCnt[1], mark(whole || bottom))];
                 if r.id == id {
-                    // Av bilden själv finns bara det första fältet.
+                    // Of the picture itself only the first field exists.
                     fields[usize::from(structure == Structure::Bottom)].decoded = false;
                 }
                 RefFrame {

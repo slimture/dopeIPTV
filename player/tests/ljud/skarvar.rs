@@ -1,5 +1,5 @@
-//! Hela vägen genom `Decoder`: rätt kanal i rätt högtalare, skadat ljud utan
-//! smällar, och lika stark volym.
+//! All the way through `Decoder`: the right channel in the right speaker, damaged sound without
+//! pops, and equally loud volume.
 use crate::common::ffmpeg;
 use crate::tools::*;
 use dopeplayer::audio::decoder::Decoder;
@@ -34,7 +34,7 @@ fn run(track: &Track, packets: &[Packet], settings: Settings) -> (usize, Vec<f32
     (channels, pcm)
 }
 
-/// Styrkan hos en ton i en kanal.
+/// The strength of a tone in a channel.
 fn tone(pcm: &[f32], channels: usize, channel: usize, frequency: f64) -> f64 {
     let part: Vec<f64> = pcm.chunks(channels).skip(12_000).take(24_000).map(|f| f64::from(f[channel])).collect();
     let (mut a, mut b) = (0.0, 0.0);
@@ -46,7 +46,7 @@ fn tone(pcm: &[f32], channels: usize, channel: usize, frequency: f64) -> f64 {
     2.0 * a.hypot(b) / part.len() as f64
 }
 
-/// En egen ton i varje kanal, i WAV-ordning.
+/// A tone of its own in each channel, in WAV order.
 fn tones(layout: &str, count: usize) -> String {
     let all: Vec<String> = TONES[..count].iter().map(|f| format!("0.2*sin(2*PI*{f}*t)")).collect();
     format!("aevalsrc={}:s=48000:d=1:c={layout}", all.join("|"))
@@ -62,13 +62,13 @@ const SURROUND: [&str; 13] = [
 #[test]
 fn varje_kanal_kommer_ut_i_sin_hogtalare() {
     for args in SURROUND {
-        // Bakre heter ibland sidor, men i 5.1 är det samma högtalare.
+        // Back is sometimes called sides, but in 5.1 it is the same speakers.
         for layout in if args.contains("ac3") || args.contains("dca") || args.contains("truehd") { &["5.1(side)"][..] } else { &["5.1"] } {
             let file = encode(&tones(layout, 6), args);
             let (track, packets) = demux(&file, 4096);
             let (channels, pcm) = run(&track, &packets, settings(6));
             assert_eq!(channels, 6, "{args}");
-            // Kodarna ändrar själva basen, så facit är FFmpegs avkodare.
+            // The encoders change the bass themselves, so the reference is FFmpeg's decoder.
             let other = floats(&ffmpeg(&["-drc_scale", "0", "-i", "pipe:0", "-ar", "48000", "-f", "f32le"], &file));
             let theirs: Vec<f64> = (0..6).map(|n| tone(&other, 6, n, TONES[n])).collect();
             for channel in 0..6 {
@@ -78,7 +78,7 @@ fn varje_kanal_kommer_ut_i_sin_hogtalare() {
                     assert!((found - wanted).abs() < 0.015, "{args}: kanal {channel}, ton {n}: {found}");
                 }
             }
-            // I stereo: vänster, mitten och vänster bak, men inte höger och ingen bas.
+            // In stereo: left, center and back left, but not right and no bass.
             let (channels, pcm) = run(&track, &packets, settings(2));
             assert_eq!(channels, 2);
             let left: Vec<f64> = TONES[..6].iter().map(|f| tone(&pcm, 2, 0, *f)).collect();
@@ -86,7 +86,7 @@ fn varje_kanal_kommer_ut_i_sin_hogtalare() {
             assert!(left[0] > 0.07 && left[2] > 0.04 && left[4] > 0.04 && left[1] < 0.005 && left[5] < 0.005, "{args}: {left:?}");
         }
     }
-    // 7.1: bak före sida, och ned till 5.1 med båda paren i sidorna.
+    // 7.1: back before side, and down to 5.1 with both pairs in the sides.
     for args in ["-c:a flac -f matroska", "-c:a pcm_s16le -f matroska", "-c:a libvorbis -q:a 6 -f matroska", "-c:a libopus -mapping_family 1 -b:a 512k -f matroska"] {
         let (track, packets) = demux(&encode(&tones("7.1", 8), args), 4096);
         let (channels, pcm) = run(&track, &packets, settings(8));
@@ -100,14 +100,14 @@ fn varje_kanal_kommer_ut_i_sin_hogtalare() {
     }
 }
 
-/// Största hoppet mellan två prov i samma kanal.
+/// The largest jump between two samples in the same channel.
 fn step(pcm: &[f32], channels: usize) -> f32 {
     pcm.iter().zip(&pcm[channels..]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
 }
 
 #[test]
 fn skadat_ljud_smaller_inte() {
-    // Låga toner: hela har små steg, så en smäll syns tydligt.
+    // Low tones: the whole one has small steps, so a pop shows clearly.
     let source = "aevalsrc=0.4*sin(2*PI*110*t)|0.4*sin(2*PI*150*t):s=48000:d=3:c=stereo";
     let mut worst: Vec<(f32, f32, String)> = Vec::new();
     for args in [
@@ -140,8 +140,8 @@ fn skadat_ljud_smaller_inte() {
                 }
             }
             if args.contains("truehd") {
-                // Varje ram bygger på den förra, och inget i den säger att en saknas.
-                // Det gör förpackningen, som i spelaren.
+                // Each frame builds on the previous one, and nothing in it says that one is missing.
+                // The packaging does, as in the player.
                 (1..broken.len()).for_each(|n| broken[n].discontinuity = broken[n - 1].data.is_empty());
             }
             let (channels, pcm) = run(&track, &broken, settings(2));
@@ -154,7 +154,7 @@ fn skadat_ljud_smaller_inte() {
         println!("{args}: största steg helt {usual:.3}, avhugget eller borta {most:.3}, ändrade bitar {flipped:.3}, topp {peak:.2}");
         worst.push((most, peak, args));
     }
-    // Ändrade bitar kan ge fel ljud som inte går att skilja från rätt, men aldrig starkare än så här.
+    // Changed bits can give wrong sound that cannot be told from the right one, but never louder than this.
     for (most, peak, args) in worst {
         assert!(most < 0.1 && peak <= 2.0, "{args}: {most} {peak}");
     }
@@ -162,12 +162,12 @@ fn skadat_ljud_smaller_inte() {
 
 #[test]
 fn kanaler_blir_lika_starka() {
-    // Samma ton sänd olika starkt, och strömmen säger hur mycket.
+    // The same tone sent at different strengths, and the stream says how much.
     let level = |codec: &str, dialogue: i32, loudness: bool| {
         let volume = 10f64.powf(f64::from(dialogue) / 20.0);
         let source = format!("aevalsrc={volume}*sin(2*PI*440*t)|{volume}*sin(2*PI*440*t):s=48000:d=1:c=stereo");
         let (track, packets) = demux(&encode(&source, &format!("-c:a {codec} -b:a 192k -dialnorm {dialogue} -f mpegts")), 4096);
-        // Utan utjämningen, som annars ändrar styrkan själv.
+        // Without the compression, which otherwise changes the strength itself.
         let (channels, pcm) = run(&track, &packets, Settings { channels: 2, loudness, compression: Some(false), ..Settings::default() });
         20.0 * tone(&pcm, channels, 0, 440.0).log10()
     };
@@ -181,7 +181,7 @@ fn kanaler_blir_lika_starka() {
     }
 }
 
-/// Lägger element först i varje ADTS-ram.
+/// Puts elements first in each ADTS frame.
 fn insert(frame: &[u8], write: impl Fn(&mut Writer)) -> Vec<u8> {
     let start = if frame[1] & 1 == 0 { 9 } else { 7 };
     let mut out = Writer::default();
@@ -199,7 +199,7 @@ fn insert(frame: &[u8], write: impl Fn(&mut Writer)) -> Vec<u8> {
 fn aac_med_sandarens_uppgifter() {
     let args = "-c:a aac -b:a 192k -f mpegts";
     let (track, packets) = demux(&encode("aevalsrc=0.1*sin(2*PI*440*t)|0.1*sin(2*PI*440*t):s=48000:d=1:c=stereo", args), 4096);
-    // Ett paket kan ha flera ramar.
+    // A packet can have several frames.
     let change = |write: &dyn Fn(&mut Writer)| -> Vec<Packet> {
         let mut out = packets.clone();
         for packet in &mut out {
@@ -218,7 +218,7 @@ fn aac_med_sandarens_uppgifter() {
         let (channels, pcm) = run(&track, packets, Settings { channels: 2, loudness, compression, ..Settings::default() });
         20.0 * tone(&pcm, channels, 0, 440.0).log10()
     };
-    // Utfyllnad av typ 11: talet på -20 dB, och 6 dB ned i alla band.
+    // Fill of type 11: the speech at -20 dB, and 6 dB down in all bands.
     let range = |w: &mut Writer| {
         w.put(6, 3);
         w.put(4, 4);
@@ -234,7 +234,7 @@ fn aac_med_sandarens_uppgifter() {
     for (found, wanted) in levels.iter().zip([-20.0, -23.0, -29.02, -26.02]) {
         assert!((found - wanted).abs() < 0.2, "{levels:?}");
     }
-    // DVB i ett dataelement: läge 1, 48,164 - 6,0206 * 9 = -6,02 dB. Går före det andra.
+    // DVB in a data element: mode 1, 48.164 - 6.0206 * 9 = -6.02 dB. Takes precedence over the other.
     let both = change(&|w| {
         w.put(4, 3);
         w.put(0, 4);

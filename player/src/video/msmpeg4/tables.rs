@@ -1,12 +1,12 @@
-//! Kodorden som bara Microsofts MPEG-4 har. De är inte avskrivna ur någon kod:
-//! de är uppmätta, genom att skicka egna strömmar till FFmpeg och se vad
-//! bilden blev. Hur det gick till står i `docs/ide.md`.
+//! The code words that only Microsoft's MPEG-4 has. They are not copied from any code: they are
+//! measured, by sending streams of our own to FFmpeg and seeing what the picture became. How it
+//! was done is in `docs/ide.md`.
 //!
-//! Kodorden i en tabell fyller hela trädet, så när de står i ordning räcker
-//! längden för att veta dem.
+//! The code words in a table fill the whole tree, so when they are in order the length is
+//! enough to know them.
 
-/// Makroblocken i bilder med rörelse: längden, och sorten. Sex bitar säger vilka
-/// block som har något, det första högst, och den sjunde att det rör sig.
+/// The macroblocks in pictures with motion: the length, and the type. Six bits say which blocks
+/// have something, the first one highest, and the seventh that it moves.
 #[rustfmt::skip]
 pub static MACROBLOCKS: [(u8, u8); 128] = [
     (7, 65), (9, 70), (12, 71), (12, 95), (18, 49), (18, 41), (18, 13), (18, 5), (18, 53), (18, 29), (17, 17), (16, 34), (16, 50),
@@ -21,8 +21,8 @@ pub static MACROBLOCKS: [(u8, u8); 128] = [
     (10, 85), (9, 106), (10, 90), (12, 4), (12, 2), (11, 79), (5, 112), (5, 120), (4, 84), (3, 72), (3, 68),
 ];
 
-/// WMV8: makroblocken i bilder med rörelse, i samma form. Vilken av de tre som
-/// gäller sägs i varje bild, och numret beror på kvantiseringen.
+/// WMV8: the macroblocks in pictures with motion, in the same form. Which of the three applies
+/// is said in each picture, and the number depends on the quantization.
 #[rustfmt::skip]
 pub static EIGHT: [[(u8, u8); 128]; 3] = [
     [
@@ -46,16 +46,16 @@ pub static EIGHT: [[(u8, u8); 128]; 3] = [
     ],
 ];
 
-/// Version 2: vilka av färgens två block som har något, från inget till båda. Med
-/// rörelse först de fyra som rör sig och sedan de fyra i intra.
+/// Version 2: which of the two chroma blocks have something, from none to both. With motion,
+/// first the four that move and then the four in intra.
 pub const STILL: &str = "1 000 001 01";
 pub const SORTS: &str = "1 00 011 01001 0101 0100001 0100000 010001";
-/// Och i version 1, där det är orden ur H.263.
+/// And in version 1, where they are the words from H.263.
 pub const FIRST_STILL: &str = "1 001 010 011";
 pub const FIRST_SORTS: &str = "1 0011 0010 000101 00011 00000100 00000011 0000011";
 
-/// Rörelsen som skillnad mot den förutsagda: längden, och steg åt höger och
-/// nedåt plus 32. Den med 64 säger att talen står för sig efteråt.
+/// The motion as a difference from the predicted one: the length, and steps to the right and
+/// down plus 32. The one with 64 says that the values follow separately.
 #[rustfmt::skip]
 pub static VECTORS: [[(u8, u8, u8); 1100]; 2] = [
 [

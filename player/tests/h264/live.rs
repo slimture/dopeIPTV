@@ -1,6 +1,6 @@
-//! Direktsänd tv: börja mitt i strömmen, tappa paket, byta format. FFmpeg
-//! är facit för vilka bilder som blir rätt: en bild är rätt om den är
-//! lika, bildpunkt för bildpunkt, som när hela strömmen avkodas.
+//! Live TV: start in the middle of the stream, lose packets, change format. FFmpeg
+//! is the reference for which pictures are right: a picture is right if it is
+//! equal, pixel for pixel, to when the whole stream is decoded.
 use crate::probe::{self, Pic, Script};
 use crate::tools::{self, Output, Random};
 use crate::writer;
@@ -10,26 +10,26 @@ use dopeplayer::video::h264::{Event, Frontend, Kind, Trust};
 use std::collections::{HashMap, HashSet};
 
 const SOURCE: &str = "testsrc2=size=320x240:rate=25";
-/// En IDR-bild var tolfte bild.
+/// An IDR picture every twelfth picture.
 const CLOSED: &[&str] = &["-bf", "2", "-x264-params", "keyint=12:min-keyint=12:scenecut=0"];
-/// I-bilder med återhämtningspunkt i stället, och B-bilder före dem
-/// som hämtar ur bilderna innan.
+/// I pictures with a recovery point instead, and B pictures before them
+/// that fetch from the pictures earlier.
 const OPEN: &[&str] = &["-bf", "2", "-refs", "3", "-x264-params", "keyint=12:min-keyint=12:scenecut=0:open-gop=1"];
-/// Inga I-bilder alls: en remsa i taget kodas om, och en
-/// återhämtningspunkt lovar en hel bild elva bilder senare.
+/// No I pictures at all: one strip at a time is refreshed, and a
+/// recovery point promises a whole picture eleven pictures later.
 const REFRESH: &[&str] = &["-bf", "0", "-x264-params", "keyint=12:intra-refresh=1"];
 const INTERLACED: &[&str] = &["-bf", "2", "-flags", "+ilme+ildct", "-x264-params", "keyint=12:min-keyint=12:scenecut=0"];
 const ALL: [(&str, &[&str]); 4] = [("sluten", CLOSED), ("öppen", OPEN), ("uppfriskning", REFRESH), ("radsprång", INTERLACED)];
 
-/// En ström som paket, och varje bilds innehåll (som kontrollsumma) när
-/// allt avkodas, med bildens tid som värde.
+/// A stream as packets, and the content of each picture (as a checksum) when
+/// everything is decoded, with the picture's time as the value.
 struct Stream {
     packets: Vec<Packet>,
     truth: HashMap<String, u64>,
 }
 
 impl Stream {
-    /// `ts` är strömmen som FFmpeg ska läsa tiderna ur.
+    /// `ts` is the stream FFmpeg is to read the times from.
     fn new(packets: Vec<Packet>, ts: &[u8]) -> Stream {
         let probed = tools::probe(ts, "mpegts", &[]);
         let hashes = tools::hashes(&elementary(&packets), "h264", false);
@@ -46,8 +46,8 @@ impl Stream {
         stream
     }
 
-    /// Tiderna för bilderna som FFmpeg får rätt ur de här paketen när
-    /// den visar allt den kan avkoda.
+    /// The times of the pictures FFmpeg gets right from these packets when
+    /// it shows everything it can decode.
     fn right(&self, packets: &[Packet]) -> HashSet<u64> {
         self.times(&tools::hashes(&elementary(packets), "h264", true))
     }
@@ -57,13 +57,13 @@ impl Stream {
     }
 }
 
-/// Paketens innehåll i följd: en byteström utan tider.
+/// The contents of the packets in a row: a byte stream without times.
 fn elementary(packets: &[Packet]) -> Vec<u8> {
     packets.iter().flat_map(|p| p.data.iter().copied()).collect()
 }
 
-/// Paketen utan NAL-enheterna som `drop` pekar ut. `drop` får paketets
-/// nummer, enhetens nummer i paketet och enheten.
+/// The packets without the NAL units that `drop` points out. `drop` gets the packet's
+/// number, the unit's number in the packet and the unit.
 fn without(packets: &[Packet], drop: impl Fn(usize, usize, &[u8]) -> bool) -> Vec<Packet> {
     let filter = |(number, packet): (usize, &Packet)| {
         let units = tools::units(&packet.data);
@@ -74,7 +74,7 @@ fn without(packets: &[Packet], drop: impl Fn(usize, usize, &[u8]) -> bool) -> Ve
     packets.iter().enumerate().map(filter).collect()
 }
 
-/// Paketen utan dem från `at` och `length` framåt, med hålet anmält.
+/// The packets without those from `at` and `length` onwards, with the gap reported.
 fn hole(packets: &[Packet], at: usize, length: usize) -> Vec<Packet> {
     let mut left = packets[..at].to_vec();
     left.extend_from_slice(&packets[at + length..]);
@@ -82,7 +82,7 @@ fn hole(packets: &[Packet], at: usize, length: usize) -> Vec<Packet> {
     left
 }
 
-/// Vad vi säger om de visade bilderna: tiderna för dem med nivån `level`.
+/// What we say about the shown pictures: the times of those with level `level`.
 fn judged(output: &Output, level: Trust) -> HashSet<u64> {
     let of = output.shown().into_iter().filter(|s| s.trust == level);
     of.map(|s| s.pts.expect("bilden har ingen tid")).collect()
@@ -102,10 +102,10 @@ fn borjar_mitt_i_strommen() {
             let output = tools::decode(packets);
             x264::events(&output);
             let ours = judged(&output, Trust::Safe);
-            // Allt vi kallar säkert blir rätt, och allt som blir rätt har
-            // vi kallat säkert.
+            // Everything we call certain is right, and everything that is right
+            // we have called certain.
             assert_eq!(ours, stream.right(packets), "{name}, start {start}");
-            // Utan vidare visar FFmpeg just de bilderna.
+            // By default FFmpeg shows exactly those pictures.
             let chosen = stream.times(&tools::hashes(&elementary(packets), "h264", false));
             assert_eq!(ours, chosen, "{name}, start {start}");
             assert_eq!(ours.len(), count(&output, Trust::Safe));
@@ -114,8 +114,8 @@ fn borjar_mitt_i_strommen() {
             assert_eq!(output.shown().len(), ours.len() + count(&output, Trust::Broken), "{name}, start {start}");
         }
         eprintln!("{name}: 26 startpunkter, {safe} säkra och {broken} trasiga bilder");
-        // B-bilderna före en öppen I-bild och bilderna innan en
-        // uppfriskning är klar går inte att rädda.
+        // The B pictures before an open I picture and the pictures before a
+        // refresh is complete cannot be saved.
         assert_eq!(broken > 0, name == "öppen" || name == "uppfriskning", "{name}");
         assert!(safe > 26 * 12);
     }
@@ -123,8 +123,8 @@ fn borjar_mitt_i_strommen() {
 
 #[test]
 fn i_bilder_utan_loften() {
-    // Samma ström utan SEI: nu säger ingenting att det går att börja
-    // på I-bilderna.
+    // The same stream without SEI: now nothing says that it is possible to start
+    // at the I pictures.
     let stream = unpromised();
     let (mut safe, mut probable) = (0, 0);
     for start in 1..26 {
@@ -132,8 +132,8 @@ fn i_bilder_utan_loften() {
         let output = tools::decode(packets);
         x264::events(&output);
         assert!(output.pictures().iter().all(|p| p.recovery_point.is_none() && !p.idr));
-        // I-bilderna själva är säkra. Det som följer på dem är en
-        // gissning, och här är gissningen rätt.
+        // The I pictures themselves are certain. What follows them is a
+        // guess, and here the guess is right.
         let intra: HashSet<u64> = output.shown().iter().filter(|s| s.kind == Kind::I).map(|s| s.pts.unwrap()).collect();
         assert_eq!(judged(&output, Trust::Safe), intra, "start {start}");
         let guessed = judged(&output, Trust::Probable);
@@ -149,20 +149,20 @@ fn i_bilder_utan_loften() {
 
 #[test]
 fn vantar_inte_for_evigt() {
-    // Utan SEI har en ström med uppfriskning ingenting att börja på.
+    // Without SEI a stream with refresh has nothing to start from.
     let ts = tools::encode(SOURCE, 48, REFRESH);
     let whole = Stream::new(tools::packets(&ts), &ts);
     let packets = without(&whole.packets[1..], |_, _, unit| unit[0] & 31 == 6);
-    // Parametrarna kommer först med den tolfte bilden: 36 går att läsa.
+    // The parameters come only with the twelfth picture: 36 can be read.
     let output = tools::decode(&packets);
     assert_eq!((output.frontend.skipped, output.events.len()), (36, 0));
-    // Med kortare tålamod avkodas resten, men utan löften.
+    // With less patience the rest is decoded, but without promises.
     let mut frontend = Frontend::new();
     frontend.patience = 5;
     let output = tools::feed(frontend, &packets);
     x264::events(&output);
     assert_eq!((output.frontend.skipped, output.shown().len(), count(&output, Trust::Broken)), (5, 31, 31));
-    // Bilderna blir rätt efter ett varv, fast ingen kan veta det.
+    // The pictures become right after one cycle, although no one can know it.
     let right = judged(&output, Trust::Broken).intersection(&whole.right(&packets)).count();
     eprintln!("utan startpunkt: 31 bilder visas som trasiga, FFmpeg får {right} av dem rätt");
     assert!(right > 10);
@@ -170,11 +170,11 @@ fn vantar_inte_for_evigt() {
 
 #[test]
 fn vantar_inte_heller_pa_blandade_bilder() {
-    // Bilderna i ett manus börjar med en I-skiva och fortsätter med
-    // P-skivor: de ser ut som startpunkter tills de är slut.
+    // The pictures in a script begin with an I slice and continue with
+    // P slices: they look like starting points until they are complete.
     let pics = std::iter::once(Pic::idr()).chain((1..=12).map(|n| Pic::p(n, 2 * n as i32, 1))).collect();
     let script = Script::new(probe::sps(false, 1, 0), pics);
-    // Utan IDR-bilden finns ingenting att börja på.
+    // Without the IDR picture there is nothing to start from.
     let nals: Vec<Vec<u8>> = script.nals().into_iter().filter(|(number, _)| *number != Some(0)).map(|(_, nal)| nal).collect();
     let packet = Packet { track: 0, pts: None, discontinuity: false, data: writer::stream(&nals), ..Packet::default() };
     let output = tools::decode(std::slice::from_ref(&packet));
@@ -186,7 +186,7 @@ fn vantar_inte_heller_pa_blandade_bilder() {
     assert_eq!((output.frontend.skipped, output.pictures().len(), count(&output, Trust::Broken)), (5, 7, 7));
 }
 
-/// Öppen GOP utan SEI: I-bilder som ingenting är lovat om.
+/// Open GOP without SEI: I pictures about which nothing is promised.
 fn unpromised() -> Stream {
     let ts = tools::encode(SOURCE, 48, OPEN);
     let whole = Stream::new(tools::packets(&ts), &ts);
@@ -199,8 +199,8 @@ fn hal_i_strommen() {
     let mut streams: Vec<(&str, Stream)> = ALL.iter().map(|&(name, options)| (name, Stream::encode(48, options))).collect();
     streams.push(("utan SEI", unpromised()));
     for (name, stream) in streams {
-        // Säkra, troliga, osäkra och trasiga bilder: hur många som blev
-        // rätt och fel.
+        // Certain, probable, uncertain and broken pictures: how many were
+        // right and wrong.
         let mut total = [[0usize; 2]; 4];
         for at in 1..40 {
             for length in 1..4 {
@@ -214,9 +214,9 @@ fn hal_i_strommen() {
                     let good = ours.intersection(&right).count();
                     total[n][0] += good;
                     total[n][1] += ours.len() - good;
-                    // Det säkra ska vara rätt. Det troliga och det osäkra är
-                    // det också i de här strömmarna, men det är uppmätt och
-                    // inget löfte.
+                    // What is certain must be right. The probable and the uncertain are
+                    // too in these streams, but that is measured and
+                    // not a promise.
                     assert!(level == Trust::Broken || good == ours.len(), "{name}, hål {at}+{length}: {level:?} men fel");
                 }
             }
@@ -224,8 +224,8 @@ fn hal_i_strommen() {
         let [safe, probable, uncertain, broken] = total;
         eprintln!("{name}: 117 hål, säkra {safe:?}, troliga {probable:?}, osäkra {uncertain:?}, trasiga {broken:?} (rätt, fel)");
         let right = safe[0] + probable[0] + uncertain[0] + broken[0];
-        // Inte på tomgång: det mesta som blir rätt säger vi också går att
-        // visa, och det som blir fel finns med bland det trasiga.
+        // Not idling: we also say that most of what is right can be
+        // shown, and what is wrong is among the broken.
         assert!((safe[0] + probable[0]) * 10 > right * 9 && broken[0] * 20 < right && broken[1] > 100, "{name}");
         assert_eq!(probable[0] > 0, name == "utan SEI", "{name}");
     }
@@ -239,21 +239,21 @@ fn tappat_paket_i_transportstrommen() {
     let video = whole[0].track;
     let pid = |packet: &[u8]| u32::from(packet[1] & 0x1f) << 8 | u32::from(packet[2]);
     let (mut tried, mut safe) = (0, 0);
-    // Bara paket som bär något av bilden, och inte den sista bildens.
+    // Only packets that carry some of the picture, and not those of the last picture.
     let carries = |at: &usize| pid(&ts[188 * at..]) == video && ts[188 * at + 3] & 0x10 != 0;
     for at in (20..ts.len() / 188 - 40).step_by(7).filter(carries) {
         let mut damaged = ts[..188 * at].to_vec();
         damaged.extend_from_slice(&ts[188 * (at + 1)..]);
         let packets = tools::packets(&damaged);
-        // Bilden som paketet hörde till bär märket och har kvar resten. Var
-        // det bildens första paket är den borta, och bilden före bär märket.
+        // The picture that the packet belonged to bears the mark and keeps the rest. If it was
+        // the picture's first packet the picture is gone, and the one before bears the mark.
         assert!(whole.len() - packets.len() <= 1, "paket {at}");
         assert_eq!(packets.iter().filter(|p| p.torn).count(), 1, "paket {at}");
         assert!(!packets.iter().any(|p| p.discontinuity), "paket {at}");
         let output = tools::decode(&packets);
         x264::events(&output);
         assert_eq!(output.frontend.losses, 1 + output.pictures().iter().filter(|p| p.gap > 0).count() as u64);
-        // FFmpeg läser samma skadade ström och avkodar även den halva bilden.
+        // FFmpeg reads the same damaged stream and decodes the half picture too.
         let right = stream.times(&tools::hashes(&damaged, "mpegts", true));
         let ours = judged(&output, Trust::Safe);
         assert!(ours.is_subset(&right), "paket {at}");
@@ -264,8 +264,8 @@ fn tappat_paket_i_transportstrommen() {
     assert!(tried >= 10 && safe > 30 * tried);
 }
 
-/// Två strömmar efter varandra, den andra i ett annat format och med
-/// tider som börjar efter den förstas.
+/// Two streams one after the other, the second in another format and with
+/// times that start after those of the first.
 fn spliced() -> (Vec<Packet>, Vec<Packet>, Stream) {
     let first = tools::encode(SOURCE, 24, CLOSED);
     let options = [CLOSED, &["-output_ts_offset", "2"]].concat();
@@ -275,8 +275,8 @@ fn spliced() -> (Vec<Packet>, Vec<Packet>, Stream) {
     (a, b, stream)
 }
 
-/// Ytorna som är avkodade men inte släppta när bild nummer `picture`
-/// ska avkodas, och hur många bilder som har visats då.
+/// The surfaces that are decoded but not released when picture number `picture`
+/// is to be decoded, and how many pictures have been shown by then.
 fn before(output: &Output, picture: usize) -> (HashSet<u32>, usize) {
     let (mut live, mut shown, mut decoded) = (HashSet::new(), 0, 0);
     for event in &output.events {
@@ -309,12 +309,12 @@ fn byter_format_mitt_i_strommen() {
     let pictures = output.pictures();
     let sizes: Vec<_> = pictures.iter().map(|p| p.sps.coded_size()).collect();
     assert!(sizes[..24].iter().all(|&s| s == (320, 240)) && sizes[24..].iter().all(|&s| s == (480, 272)));
-    // Bara den första bilden i varje format säger att något är nytt, och
-    // då är allt det gamla visat och släppt.
+    // Only the first picture in each format says that something is new, and
+    // then everything old is shown and released.
     let new: Vec<usize> = (0..48).filter(|&n| pictures[n].new_sequence).collect();
     assert_eq!(new, [0, 24]);
     assert_eq!(before(&output, 24), (HashSet::new(), 24));
-    // Visningsordningen går inte över bytet.
+    // The display order does not cross the change.
     let times: Vec<u64> = output.shown().iter().map(|s| s.pts.unwrap()).collect();
     assert!(times.is_sorted() && times.len() == 48);
     assert_eq!(judged(&output, Trust::Safe), stream.right(&stream.packets));
@@ -323,14 +323,14 @@ fn byter_format_mitt_i_strommen() {
 
 #[test]
 fn nytt_format_utan_idr_bild() {
-    // Den andra strömmens första bild går förlorad, men inte parametrarna.
+    // The first picture of the second stream is lost, but not the parameters.
     let (a, _, whole) = spliced();
     let packets = without(&whole.packets, |packet, _, unit| packet == a.len() && unit[0] & 31 == 5);
     let stream = Stream { packets, truth: whole.truth };
     let output = tools::decode(&stream.packets);
     x264::events(&output);
-    // Det nya formatet går inte att avkoda förrän nästa IDR-bild: elva
-    // bilder hoppas över, och ingen av dem lämnas ut i fel format.
+    // The new format cannot be decoded until the next IDR picture: eleven
+    // pictures are skipped, and none of them is given out in the wrong format.
     let pictures = output.pictures();
     assert_eq!((pictures.len(), output.frontend.skipped, output.frontend.losses), (36, 11, 1));
     let new: Vec<usize> = (0..36).filter(|&n| pictures[n].new_sequence).collect();
@@ -342,7 +342,7 @@ fn nytt_format_utan_idr_bild() {
     assert_eq!(ours, stream.right(&stream.packets));
 }
 
-/// Allt som kommer ut, som text att jämföra.
+/// Everything that comes out, as text to compare.
 fn text(output: &Output) -> String {
     format!("{:?}", output.events)
 }
@@ -353,8 +353,8 @@ fn styckningen_spelar_ingen_roll() {
     let packets = tools::packets(&ts);
     let expected = tools::decode(&packets);
     assert_eq!((expected.pictures().len(), expected.shown().len()), (30, 30));
-    // Varje paket i två bitar efter första startkoden, där bara den
-    // första biten bär tiden.
+    // Each packet in two pieces after the first start code, where only the
+    // first piece carries the time.
     let mut random = Random(0x9e3779b97f4a7c15);
     for _ in 0..5 {
         let mut pieces = Vec::new();
@@ -365,7 +365,7 @@ fn styckningen_spelar_ingen_roll() {
         }
         assert!(text(&tools::decode(&pieces)) == text(&expected), "delade paket ger något annat");
     }
-    // En byteström utan tider, i bitar av alla storlekar.
+    // A byte stream without times, in pieces of all sizes.
     let es = elementary(&packets);
     let chunked = |size: usize| -> Vec<Packet> {
         es.chunks(size).map(|data| Packet { track: 0, pts: None, discontinuity: false, data: data.to_vec(), ..Packet::default() }).collect()
@@ -381,8 +381,8 @@ fn enheter_en_och_en() {
     let ts = tools::encode(SOURCE, 36, OPEN);
     let packets = tools::packets(&ts);
     let expected = tools::decode(&packets);
-    // Samma sak NAL-enhet för NAL-enhet, som ur en fil med ett paket per
-    // bild. Då behöver ingen bild vänta på nästa.
+    // The same thing NAL unit by NAL unit, as from a file with one packet per
+    // picture. Then no picture needs to wait for the next.
     let mut frontend = Frontend::new();
     let mut events = Vec::new();
     for (n, packet) in packets.iter().enumerate() {
@@ -398,8 +398,8 @@ fn enheter_en_och_en() {
     events.extend(std::iter::from_fn(|| frontend.next()));
     let output = Output { events, frontend };
     assert!(text(&output) == text(&expected), "push_nal ger något annat än push");
-    // Ett hål anmäls med `discontinuity` och ger samma omdömen som
-    // paketets märke.
+    // A gap is reported with `discontinuity` and gives the same judgments as
+    // the packet's mark.
     let (mut uncertain, mut broken) = (0, 0);
     for (at, length) in [(13, 1), (14, 1), (15, 1), (16, 2)] {
         let expected = tools::decode(&hole(&packets, at, length));
@@ -428,8 +428,8 @@ fn enheter_en_och_en() {
 
 #[test]
 fn tappade_skivor() {
-    // Fyra skivor per bild. Enheterna i ett paket: avgränsare, SEI och
-    // sedan skivorna.
+    // Four slices per picture. The units in a packet: delimiter, SEI and
+    // then the slices.
     let ts = tools::encode(SOURCE, 24, &["-bf", "0", "-x264-params", "slices=4:keyint=12:min-keyint=12:scenecut=0"]);
     let whole = Stream::new(tools::packets(&ts), &ts);
     let slices = |packet: &Packet| tools::units(&packet.data).iter().filter(|u| u[0] & 31 == 1).count();
@@ -437,10 +437,10 @@ fn tappade_skivor() {
     let time = whole.packets[5].pts.unwrap();
     let fifth = tools::units(&whole.packets[5].data);
     let fifth: Vec<Vec<u8>> = fifth.into_iter().filter(|u| u[0] & 31 == 1).map(<[u8]>::to_vec).collect();
-    // first_mb_in_slice är noll i den första skivan och bara där.
+    // first_mb_in_slice is zero in the first slice and only there.
     assert!(fifth[0][1] & 0x80 != 0 && fifth[1..].iter().all(|u| u[1] & 0x80 == 0));
     for lost in 0..4 {
-        // Skivan försvinner ur bild 5 utan att något anmäls.
+        // The slice disappears from picture 5 without anything being reported.
         let packets = without(&whole.packets, |packet, _, unit| packet == 5 && unit == &fifth[lost][..]);
         let right = whole.right(&packets);
         let output = tools::decode(&packets);
@@ -450,20 +450,20 @@ fn tappade_skivor() {
         assert_eq!(pictures[5].pts, Some(time), "bilden behåller sin tid");
         let safe = judged(&output, Trust::Safe);
         if lost == 0 {
-            // Utan första skivan syns det att bilden inte är hel: den och
-            // allt som bygger på den är trasigt fram till nästa IDR-bild.
+            // Without the first slice it shows that the picture is not whole: it and
+            // everything that builds on it is broken until the next IDR picture.
             assert_eq!(pictures[5].trust, Trust::Broken);
             assert_eq!((safe.len(), count(&output, Trust::Broken)), (17, 7));
             assert_eq!(safe, right);
         } else {
-            // Känd lucka: en skiva som försvinner spårlöst senare i bilden
-            // märks inte utan att avkoda makroblocken. Bilden kallas säker
-            // fast FFmpeg får den fel.
+            // Known gap: a slice that disappears without a trace later in the picture
+            // is not noticed without decoding the macroblocks. The picture is called certain
+            // although FFmpeg gets it wrong.
             assert_eq!(safe.len(), 24);
             assert!(right.len() < 24 && !right.contains(&time));
         }
     }
-    // En skiva som kommer fram men inte går att läsa märks alltid.
+    // A slice that arrives but cannot be read is always noticed.
     let mut damaged = whole.packets.clone();
     let mut units: Vec<Vec<u8>> = tools::units(&damaged[5].data).into_iter().map(<[u8]>::to_vec).collect();
     let third = units.iter().position(|u| u[0] & 31 == 1).unwrap() + 2;
@@ -474,7 +474,7 @@ fn tappade_skivor() {
     assert_eq!(judged(&output, Trust::Safe).len(), 17);
 }
 
-/// Bilderna på `threads` trådar, som luma rad för rad.
+/// The pictures on `threads` threads, as luma row by row.
 fn luma(packets: &[Packet], threads: usize) -> Vec<(Option<u64>, Vec<u8>)> {
     use dopeplayer::video::{Decoder, Samples};
     let mut decoder = Decoder::with_threads(dopeplayer::demux::Codec::H264, &[], threads).unwrap();
@@ -486,14 +486,14 @@ fn luma(packets: &[Packet], threads: usize) -> Vec<(Option<u64>, Vec<u8>)> {
     while let Some(picture) = decoder.next_picture(true) {
         let (width, height) = picture.format.plane(0);
         let view = picture.plane(0);
-        let Samples::U8(samples) = view.samples else { panic!("åtta bitar") };
+        let Samples::U8(samples) = view.samples else { panic!("eight bits") };
         out.push((picture.pts, (0..height).flat_map(|y| &samples[y * view.stride..][..width]).copied().collect()));
     }
     out
 }
 
-/// En kamera som sveper, och en skiva mitt i bilden som inte kom fram: det
-/// som lånas ur bilden intill följer med i svepet i stället för att stå still.
+/// A camera that pans, and a slice in the middle of the picture that did not arrive: what
+/// is borrowed from the adjacent picture follows the pan instead of standing still.
 #[test]
 fn det_som_saknas_foljer_rorelsen() {
     let sweep = "mandelbrot=size=640x480:rate=1:start_scale=0.3:end_pts=1,trim=end_frame=1,loop=-1:1,setpts=N/25/TB,fps=25,crop=320:256:4*n:64";
@@ -509,7 +509,7 @@ fn det_som_saknas_foljer_rorelsen() {
         assert_eq!(whole.len(), mended.len());
         let noise = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| f64::from(a.abs_diff(*b)).powi(2)).sum::<f64>() / a.len() as f64;
         let hurt = noise(&whole[12].1, &mended[12].1);
-        // Så fel blir samma rader om de står kvar som i bilden före.
+        // This is how wrong the same rows are if they stay as in the picture before.
         let rows = 320 * 128..320 * 192;
         let still = noise(&whole[12].1[rows.clone()], &whole[11].1[rows]) / 4.0;
         eprintln!("{name}: {hurt:.1} med rörelsen, {still:.1} om det stod still");

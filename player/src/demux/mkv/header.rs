@@ -1,4 +1,4 @@
-//! Det som beskriver filen: spår, kapitel och register (RFC 9559, kapitel 5).
+//! What describes the file: tracks, chapters and index (RFC 9559, section 5).
 use super::block::Encoding;
 use super::ebml::{Elements, float, text, uint};
 use super::{Stream, to_ticks};
@@ -6,14 +6,14 @@ use crate::demux::order::Order;
 use crate::demux::windows::{Bitmap, Wave};
 use crate::demux::{AudioInfo, Chapter, Codec, ColourInfo, Track, VideoInfo};
 
-/// En trasig fil får inte hitta på hur många spår som helst.
+/// A broken file must not make up any number of tracks.
 const MAX_TRACKS: usize = 512;
 
-/// WebM hade ett eget sätt före Matroska: namn och placering på två rader först.
+/// WebM had its own way before Matroska: name and positioning on two lines first.
 const WEBM_TEXT: &str = "D_WEBVTT/";
 
 pub struct Info {
-    /// Nanosekunder per steg i filens klocka.
+    /// Nanoseconds per step in the clock of the file.
     pub scale: u64,
     pub duration: Option<u64>,
     pub title: Option<String>,
@@ -33,7 +33,7 @@ pub fn info(data: &[u8]) -> Info {
     Info { scale, duration: duration.map(|d| to_ticks(d as i64) as u64), title }
 }
 
-/// Ett spår där filen är så skadad att varken sorten eller formatet står kvar.
+/// A track where the file is so damaged that neither the kind nor the format is left.
 pub const NAMELESS: &str = "UNKNOWN";
 
 pub fn tracks(data: &[u8]) -> (Vec<Track>, Vec<Stream>) {
@@ -53,7 +53,7 @@ pub fn tracks(data: &[u8]) -> (Vec<Track>, Vec<Stream>) {
 
 fn track(data: &[u8]) -> Option<(Track, Stream)> {
     let mut track = Track::new(0, Codec::Unknown(0));
-    // Så säger RFC 9559 att det är när filen inget säger.
+    // RFC 9559 says this is how it is when the file says nothing.
     track.default = true;
     let mut language = Some("eng".to_string());
     let mut bcp47 = None;
@@ -66,7 +66,7 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
             0x83 => kind = uint(d).unwrap_or(0),
             0xb9 => enabled = uint(d) != Some(0),
             0x88 => track.default = uint(d) != Some(0),
-            // BlockAdditionMapping, där Dolby Visions beskrivning ligger.
+            // BlockAdditionMapping, where Dolby Vision's description is.
             0x41e4 => enhances |= enhancement(d),
             0x55aa => track.forced = uint(d) == Some(1),
             0x23e383 => track.frame_duration = uint(d).filter(|&n| n > 0),
@@ -103,7 +103,7 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
             None => readable = false,
         }
     }
-    // Krypterat eller packat på ett sätt vi inte kan: ingen ska välja spåret.
+    // Encrypted or packed in a way we do not support: nobody should select the track.
     if readable {
         track.codec = codec(&track.codec_id);
         if let (Codec::Pcm { .. }, Some(audio), true) = (track.codec, track.audio, track.private.is_empty()) {
@@ -113,15 +113,15 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
     if enhances && track.codec == Codec::Hevc {
         track.enhance();
     }
-    // Är namnet på formatet borta eller skadat ska det ändå synas att det var en bild.
+    // If the name of the format is gone or damaged it should still show that it was a picture.
     if matches!(track.codec, Codec::Unknown(_)) && kind == 1 && !enhances && !track.codec_id.starts_with("V_") {
         track.codec_id = if track.codec_id.is_empty() { "V_UNKNOWN".into() } else { format!("V_ {}", track.codec_id) };
     }
     if kind == 0 && track.codec_id.is_empty() {
-        track.codec_id = NAMELESS.into(); // Också sorten är borta.
+        track.codec_id = NAMELESS.into(); // The kind is gone too.
     }
-    // Format från Windows har sina egna beskrivningar. Bilden där har tiden den
-    // ska avkodas, och inte när den ska visas.
+    // Formats from Windows have their own descriptions. The picture there has the time it is to be
+    // decoded, not when it is to be shown.
     let mut order = None;
     match &track.codec_id[..] {
         "V_MS/VFW/FOURCC" if let Some(b) = Bitmap::parse(&track.private) => {
@@ -156,12 +156,12 @@ fn track(data: &[u8]) -> Option<(Track, Stream)> {
         gate: None,
     };
     if !readable {
-        track.codec_id += " (krypterat eller packat)";
+        track.codec_id += " (encrypted or packed)";
     }
     Some((track, stream))
 }
 
-/// Hör spåret ovanpå ett annat? BlockAddIDType är då "dvcC" eller "dvvC".
+/// Does the track belong on top of another one? BlockAddIDType is then "dvcC" or "dvvC".
 fn enhancement(data: &[u8]) -> bool {
     let find = |id| Elements(data).find(|e| e.0 == id).map(|e| e.1);
     let kind = find(0x41e7).and_then(uint).and_then(|k| u32::try_from(k).ok()).map(u32::to_be_bytes);
@@ -186,7 +186,7 @@ fn video(data: &[u8]) -> Option<VideoInfo> {
     (width > 0 && height > 0).then_some(VideoInfo { width, height, display })
 }
 
-/// Vridningen moturs i grader, bland det som annars beskriver bilder runt om.
+/// The rotation counterclockwise in degrees, among what otherwise describes 360-degree pictures.
 fn turn(data: &[u8]) -> u8 {
     let projection = Elements(data).find(|e| e.0 == 0x7670).map_or(&[][..], |e| e.1);
     let roll = Elements(projection).find(|e| e.0 == 0x7675).and_then(|e| float(e.1)).filter(|r| r.is_finite());
@@ -200,7 +200,7 @@ fn audio(data: &[u8]) -> AudioInfo {
         let value = uint(d).and_then(|v| u32::try_from(v).ok());
         match id {
             0xb5 => info.rate = float(d).map_or(info.rate, |r| r.round() as u32),
-            // AAC med SBR spelas i dubbla takten mot vad grunden säger.
+            // AAC with SBR is played at double the rate that the base says.
             0x78b5 => played = float(d).map(|r| r.round() as u32),
             0x9f => info.channels = value.unwrap_or(info.channels),
             0x6264 => info.bits = value.unwrap_or(0),
@@ -246,7 +246,7 @@ fn codec(id: &str) -> Codec {
     }
 }
 
-/// Vart registren pekar, räknat från segmentets början.
+/// Where the indexes point, counted from the start of the segment.
 pub fn seek_head(data: &[u8]) -> Vec<(u32, u64)> {
     let mut entries = Vec::new();
     for (_, seek) in Elements(data).filter(|e| e.0 == 0x4dbb) {
@@ -265,7 +265,7 @@ pub fn seek_head(data: &[u8]) -> Vec<(u32, u64)> {
     entries
 }
 
-/// Tid i filens steg och klustrets plats, för ett spår.
+/// Time in the steps of the file and the position of the cluster, for one track.
 pub fn cues(data: &[u8], track: u32) -> Vec<(u64, u64)> {
     let mut points = Vec::new();
     for (_, point) in Elements(data).filter(|e| e.0 == 0xbb) {
@@ -282,8 +282,8 @@ pub fn cues(data: &[u8], track: u32) -> Vec<(u64, u64)> {
     points
 }
 
-/// När texterna börjar, hur länge de syns och klustrets plats, för spåren i `tracks`. Bara de
-/// som säger hur länge.
+/// When the texts start, how long they show and the position of the cluster, for the tracks in
+/// `tracks`. Only those that say how long.
 pub fn texts(data: &[u8], tracks: &[u32]) -> Vec<(u64, u64, u64)> {
     let mut texts = Vec::new();
     for (_, point) in Elements(data).filter(|e| e.0 == 0xbb) {
@@ -300,7 +300,7 @@ pub fn texts(data: &[u8], tracks: &[u32]) -> Vec<(u64, u64, u64)> {
     texts
 }
 
-/// Bara den översta nivån, i den första upplagan.
+/// Only the top level, in the first edition.
 pub fn chapters(data: &[u8]) -> Vec<Chapter> {
     let Some((_, edition)) = Elements(data).find(|e| e.0 == 0x45b9) else { return Vec::new() };
     let mut chapters = Vec::new();

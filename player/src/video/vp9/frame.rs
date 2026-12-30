@@ -1,9 +1,9 @@
-//! Avkodade bilder och minnet de ligger i.
+//! Decoded pictures and the memory they are in.
 //!
-//! En bild delas mellan trådar: några skriver i den, medan andra läser
-//! raderna som är färdiga åt senare bilder. Därför ligger punkterna bakom
-//! råa pekare. Vem som får röra vad styrs av `Progress` här och av
-//! radernas ordning i `work.rs`.
+//! A picture is shared between threads: some write to it, while others read
+//! the rows that are finished for later pictures. That is why the pixels are behind
+//! raw pointers. Who may touch what is governed by `Progress` here and by
+//! the order of the rows in `work.rs`.
 use crate::demux::ColourInfo;
 use crate::video::budget::{self, Charge, Ledger};
 use crate::video::{Colour, Kind, Memory, Picture, Pixels, Sampling, VideoFormat};
@@ -17,18 +17,18 @@ use super::header::ColourSpace;
 
 pub use crate::video::{Samples, View as Plane};
 
-/// En bildpunkt: en byte för åtta bitar, annars två.
+/// A pixel: one byte for eight bits, otherwise two.
 pub trait Pixel: Copy + Default + Send + Sync + 'static {
     const BYTES: usize;
     fn from_i32(value: i32) -> Self;
     fn to_i32(self) -> i32;
-    /// Lägger samma tal på alla punkter i raden, som stannar vid 0 och `max`.
+    /// Adds the same number to all pixels in the row, stopping at 0 and `max`.
     fn lift(row: &mut [Self], by: i32, max: i32);
-    /// `to.len()` punkter under varandra. De samlas i ett register och skrivs på en
-    /// gång: annars får den som läser dem tillsammans vänta på dem.
+    /// `to.len()` pixels below each other. They are gathered in a register and written at
+    /// once: otherwise whoever reads them together has to wait for them.
     ///
     /// # Safety
-    /// Punkterna ska gå att läsa.
+    /// The pixels must be readable.
     unsafe fn column(from: *const Self, stride: usize, to: &mut [Self]);
 }
 
@@ -39,7 +39,7 @@ macro_rules! column {
             for (part, to) in to.chunks_mut($each).enumerate() {
                 let mut all = 0;
                 for i in 0..to.len() {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     let one = u64::from(unsafe { *from.add((part * $each + i) * stride) });
                     all |= one << (Self::BITS as usize * i);
                 }
@@ -63,7 +63,7 @@ impl Pixel for u8 {
     }
     #[inline(always)]
     fn lift(row: &mut [Self], by: i32, _: i32) {
-        // En av dem är noll.
+        // One of them is zero.
         let (up, down) = (by.clamp(0, 255) as u8, by.saturating_neg().clamp(0, 255) as u8);
         row.iter_mut().for_each(|p| *p = p.saturating_add(up).saturating_sub(down));
     }
@@ -82,21 +82,21 @@ impl Pixel for u16 {
     }
     #[inline(always)]
     fn lift(row: &mut [Self], by: i32, max: i32) {
-        // Punkterna har högst tolv bitar, så summan ryms.
+        // The pixels have at most twelve bits, so the sum fits.
         let (by, max) = (by.clamp(-max, max) as i16, max as i16);
         row.iter_mut().for_each(|p| *p = (*p as i16).wrapping_add(by).clamp(0, max) as u16);
     }
     column!(4);
 }
 
-/// Bildens form.
+/// The picture's shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Format {
     pub width: usize,
     pub height: usize,
-    /// Bitar per punkt.
+    /// Bits per pixel.
     pub depth: u8,
-    /// Log2 av hur mycket färgplanen är förminskade: 1, 1 är 4:2:0.
+    /// Log2 of how much the chroma planes are reduced: 1, 1 is 4:2:0.
     pub sx: u8,
     pub sy: u8,
 }
@@ -114,8 +114,8 @@ impl Format {
         if self.depth > 8 { 2 } else { 1 }
     }
 
-    /// Bredd och höjd i minnet för ett plan: hela rutor, med det som läsning och
-    /// kantfilter behöver bredvid.
+    /// Width and height in memory for a plane: whole squares, with what reading and
+    /// the deblocking filter need beside them.
     fn room(&self, index: usize) -> (usize, usize, usize) {
         let (sx, sy) = if index == 0 { (0, 0) } else { (self.sx, self.sy) };
         let blocks = self.height.div_ceil(BLOCK);
@@ -124,12 +124,12 @@ impl Format {
         (stride, rows, stride * (rows + blocks) * self.bytes() + 2 * PAD)
     }
 
-    /// Så många byte tar en bild i minnet.
+    /// This many bytes a picture takes in memory.
     pub fn memory(&self) -> usize {
         (0..3).map(|i| self.room(i).2).sum()
     }
 
-    /// Går det att bygga på en bild med den formen? (8.5.2.3)
+    /// Can a picture of that shape be used as a reference? (8.5.2.3)
     pub fn can_use(&self, reference: &Self) -> bool {
         2 * self.width >= reference.width
             && 2 * self.height >= reference.height
@@ -138,18 +138,18 @@ impl Format {
     }
 }
 
-/// Rutor om 64x64 som bilden täcker.
+/// The 64x64 squares that the picture covers.
 const BLOCK: usize = 64;
 
-/// Läsning med SIMD får gå så här långt förbi en rad.
+/// SIMD reads may go this far past a row.
 const PAD: usize = 64;
 
 struct Store {
     data: *mut u8,
     layout: Layout,
-    /// I bildpunkter, liksom resten.
+    /// In pixels, like the rest.
     stride: usize,
-    /// Minnets höjd: hela rutor.
+    /// The height of the memory: whole squares.
     rows: usize,
     width: usize,
     height: usize,
@@ -159,8 +159,8 @@ impl Store {
     fn new(format: &Format, index: usize) -> Self {
         let (width, height) = format.plane(index);
         let (stride, rows, bytes) = format.room(index);
-        let layout = Layout::from_size_align(bytes, 64).expect("bildens storlek");
-        // SAFETY: storleken är inte noll.
+        let layout = Layout::from_size_align(bytes, 64).expect("the size of the picture");
+        // SAFETY: the size is not zero.
         let data = unsafe { alloc_zeroed(layout) };
         if data.is_null() {
             handle_alloc_error(layout);
@@ -171,7 +171,7 @@ impl Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
-        // SAFETY: samma pekare och layout som vid allokeringen.
+        // SAFETY: the same pointer and layout as at the allocation.
         unsafe { dealloc(self.data, self.layout) }
     }
 }
@@ -181,21 +181,21 @@ struct Block {
     planes: [Store; 3],
 }
 
-// SAFETY: minnet ägs av en i taget, och pekarna följer med ägaren.
+// SAFETY: the memory is owned by one at a time, and the pointers go with the owner.
 unsafe impl Send for Block {}
 
-/// Bildminnen att använda igen. En bild lämnar tillbaka sitt när den
-/// siste som håller den släpper taget.
+/// Picture memory to use again. A picture returns its own when the
+/// last one holding it lets go.
 #[derive(Default)]
 pub struct Recycler {
     spare: Mutex<Vec<Block>>,
 }
 
-/// Så många lediga minnen sparas som mest.
+/// At most this many free memories are kept.
 const SPARE: usize = 6;
 
 impl Recycler {
-    /// En bild att avkoda till. Punkterna i den är vad som helst.
+    /// A picture to decode into. The pixels in it are anything.
     pub fn frame(self: &Arc<Self>, format: Format, lent: &Ledger) -> FrameBuf {
         let memory = {
             let mut spare = self.spare.lock().unwrap_or_else(|e| e.into_inner());
@@ -213,13 +213,13 @@ impl Recycler {
         }
     }
 
-    /// Högst `most` byte ligger kvar lediga.
+    /// At most `most` bytes stay free.
     pub fn shrink(&self, most: usize) {
         budget::shrink(&mut self.spare.lock().unwrap_or_else(|e| e.into_inner()), most, |memory| memory.format.memory());
     }
 }
 
-/// Hur långt något har kommit. Andra trådar kan vänta in det.
+/// How far something has come. Other threads can wait for it.
 #[derive(Default)]
 pub struct Progress {
     at: AtomicUsize,
@@ -250,7 +250,7 @@ impl Progress {
 
     #[cold]
     fn wait_slow(&self, at: usize) {
-        // Oftast är det nästan klart.
+        // Usually it is almost done.
         for _ in 0..200 {
             std::hint::spin_loop();
             if self.get() >= at {
@@ -271,18 +271,18 @@ pub struct FrameBuf {
     memory: ManuallyDrop<Block>,
     home: Weak<Recycler>,
     _charge: Charge,
-    /// Så många lumarader är färdiga, uppifrån räknat.
+    /// This many luma rows are finished, counted from the top.
     rows: Progress,
     damaged: AtomicBool,
 }
 
-// SAFETY: se modulens inledning.
+// SAFETY: see the introduction of the module.
 unsafe impl Send for FrameBuf {}
 unsafe impl Sync for FrameBuf {}
 
 impl Drop for FrameBuf {
     fn drop(&mut self) {
-        // SAFETY: minnet tas bara här, och ingen använder bilden efteråt.
+        // SAFETY: the memory is taken only here, and no one uses the picture afterwards.
         let memory = unsafe { ManuallyDrop::take(&mut self.memory) };
         if let Some(home) = self.home.upgrade() {
             let mut spare = home.spare.lock().unwrap_or_else(|e| e.into_inner());
@@ -293,14 +293,14 @@ impl Drop for FrameBuf {
     }
 }
 
-/// Ett plan som råa pekare.
+/// A plane as raw pointers.
 #[derive(Clone, Copy)]
 pub struct Raw<P> {
     pub data: *mut P,
     pub stride: usize,
-    /// Minnets höjd: hela rutor.
+    /// The height of the memory: whole squares.
     pub rows: usize,
-    /// Bildens storlek.
+    /// The picture's size.
     pub width: usize,
     pub height: usize,
 }
@@ -318,12 +318,12 @@ impl FrameBuf {
         }
     }
 
-    /// Raderna ner till `rows` ändras inte mer.
+    /// The rows down to `rows` do not change anymore.
     pub fn publish(&self, rows: usize) {
         self.rows.reach(rows);
     }
 
-    /// Bilden är färdig.
+    /// The picture is finished.
     pub fn finish(&self) {
         self.rows.reach(usize::MAX);
     }
@@ -332,7 +332,7 @@ impl FrameBuf {
         self.rows.get() == usize::MAX
     }
 
-    /// Väntar in raderna ovanför `rows`.
+    /// Waits for the rows above `rows`.
     #[inline(always)]
     pub fn wait(&self, rows: usize) {
         self.rows.wait(rows);
@@ -352,7 +352,7 @@ impl Memory for FrameBuf {
         self.wait(usize::MAX);
         let store = &self.memory.planes[index];
         let count = (store.height - 1) * store.stride + store.width;
-        // SAFETY: bilden är färdig, så ingen skriver i den.
+        // SAFETY: the picture is finished, so no one writes to it.
         let samples = unsafe {
             if self.format.bytes() == 1 {
                 Samples::U8(std::slice::from_raw_parts(store.data, count))
@@ -364,26 +364,26 @@ impl Memory for FrameBuf {
     }
 }
 
-/// En bild att visa. Den kan visas flera gånger.
+/// A picture to show. It can be shown several times.
 #[derive(Clone)]
 pub struct Frame {
     pub(crate) buf: Arc<FrameBuf>,
-    /// I 90 kHz, från paketet som visade bilden.
+    /// In 90 kHz, from the packet that showed the picture.
     pub pts: Option<u64>,
-    /// En nyckelbild: här går det att börja.
+    /// A key frame: it is possible to start here.
     pub key: bool,
-    /// Något var fel i den, eller i en bild den bygger på.
+    /// Something was wrong in it, or in a picture it refers to.
     pub damaged: bool,
-    /// Storleken bilden är tänkt att visas i.
+    /// The size the picture is meant to be shown at.
     pub render: (u32, u32),
     pub colour: ColourSpace,
-    /// Hela skalan används, inte bara 16 till 235.
+    /// The full range is used, not just 16 to 235.
     pub full_range: bool,
-    /// Det filen säger om färgerna, från `Decoder::described`.
+    /// What the file says about the colors, from `Decoder::described`.
     pub described: Option<ColourInfo>,
 }
 
-/// Det som bilden säger om hur den ska visas, utan punkterna.
+/// What the picture says about how it is to be shown, without the pixels.
 pub struct Look {
     pub format: Format,
     pub render: (u32, u32),
@@ -393,8 +393,8 @@ pub struct Look {
 }
 
 impl Look {
-    /// Allt som är känt om färgerna. VP9 säger själv bara matris och
-    /// skala; PQ, HLG och ljusstyrkor står i filen.
+    /// Everything known about the colors. VP9 itself gives only matrix and
+    /// range; PQ, HLG and luminances are in the file.
     fn colour_info(&self) -> ColourInfo {
         let mut info = self.described.unwrap_or_default();
         if self.colour.matrix() != 2 {
@@ -404,7 +404,7 @@ impl Look {
         info
     }
 
-    /// Bilden för spelaren. Takten är okänd.
+    /// The picture for the player. The frame rate is unknown.
     pub fn picture(&self, pixels: Pixels, pts: Option<u64>, key: bool, damaged: bool) -> Picture {
         let format = self.format;
         let (width, height) = (format.width, format.height);
@@ -439,7 +439,7 @@ impl Frame {
         self.look().picture(Pixels::Memory { owner: self.buf.clone(), at: (0, 0) }, self.pts, self.key, self.damaged)
     }
 
-    /// Allt som är känt om färgerna.
+    /// Everything known about the colors.
     pub fn colour_info(&self) -> ColourInfo {
         self.look().colour_info()
     }
@@ -448,13 +448,13 @@ impl Frame {
         self.buf.format
     }
 
-    /// Plan 0 är luma, 1 är Cb och 2 är Cr.
+    /// Plane 0 is luma, 1 is Cb and 2 is Cr.
     pub fn plane(&self, index: usize) -> Plane<'_> {
         self.buf.plane(index)
     }
 
-    /// Rad för rad, plan för plan, med två byte per punkt (låg byte
-    /// först) när den har mer än åtta bitar.
+    /// Row by row, plane by plane, with two bytes per pixel (low byte
+    /// first) when it has more than eight bits.
     pub fn write(&self, out: &mut impl Write) -> std::io::Result<()> {
         let mut line = Vec::new();
         for index in 0..3 {

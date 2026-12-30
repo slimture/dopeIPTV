@@ -1,4 +1,4 @@
-//! Avkodaren utifrån: data in, färdiga bilder ut i visningsordning.
+//! The decoder from the outside: data in, finished pictures out in display order.
 use std::collections::VecDeque;
 use std::io::Write;
 use std::ops::Range;
@@ -14,15 +14,15 @@ use super::work::Engine;
 use crate::video::budget::{self, Budget, TOO_MUCH};
 use crate::video::{Samples, View};
 
-/// Skärmen som bilden är gjord för (SMPTE ST 2086), som den står i strömmen.
+/// The display that the picture was made for (SMPTE ST 2086), as stated in the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MasteringDisplay {
-    /// Rött, grönt och blått som (x, y), i 1/65536.
+    /// Red, green and blue as (x, y), in 1/65536.
     pub primaries: [[u16; 2]; 3],
     pub white_point: [u16; 2],
-    /// Candela per kvadratmeter, i 1/256.
+    /// Candela per square meter, in 1/256.
     pub luminance_max: u32,
-    /// Candela per kvadratmeter, i 1/16384.
+    /// Candela per square meter, in 1/16384.
     pub luminance_min: u32,
 }
 
@@ -32,19 +32,19 @@ pub struct ContentLight {
     pub max_fall: u16,
 }
 
-/// Färgerna så som strömmen beskriver dem. Talen är de i ITU-T H.273, där 2
-/// betyder att inget är sagt.
+/// The colors as the stream describes them. The numbers are those in ITU-T H.273, where 2
+/// means that nothing is stated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Colour {
     pub primaries: u8,
     pub transfer: u8,
     pub matrix: u8,
     pub full_range: bool,
-    /// chroma_sample_position: 0 okänd, 1 till vänster, 2 uppe till vänster.
+    /// chroma_sample_position: 0 unknown, 1 left, 2 top left.
     pub chroma_position: u8,
     pub mastering_display: Option<MasteringDisplay>,
     pub content_light: Option<ContentLight>,
-    /// Metadata enligt ITU-T T.35, till exempel HDR10+, så som den låg i strömmen.
+    /// Metadata according to ITU-T T.35, for example HDR10+, as it was in the stream.
     pub t35: Vec<Arc<[u8]>>,
 }
 
@@ -63,7 +63,7 @@ impl Default for Colour {
     }
 }
 
-/// Skärmen, om det är den som beskrivs.
+/// The display, if that is what is described.
 pub(super) fn mastering(metadata: &Metadata) -> Option<MasteringDisplay> {
     let &Metadata::HdrMdcv { primary_chromaticity_x: x, primary_chromaticity_y: y, white_point_chromaticity_x, white_point_chromaticity_y, luminance_max, luminance_min } = metadata else {
         return None;
@@ -76,31 +76,31 @@ pub(super) fn mastering(metadata: &Metadata) -> Option<MasteringDisplay> {
     })
 }
 
-/// En färdig bild.
+/// A finished picture.
 pub struct Frame {
     picture: AnyPicture,
-    /// Den synliga bildens storlek i lumapunkter.
+    /// The size of the visible picture in luma pixels.
     pub width: usize,
     pub height: usize,
-    /// Storleken bilden är tänkt att visas i (render_size).
+    /// The size the picture is meant to be shown in (render_size).
     pub render: (usize, usize),
     pub bit_depth: u8,
-    /// Hur mycket färgplanen är förminskade: (1, 1) är 4:2:0, (1, 0) är 4:2:2
-    /// och (0, 0) är 4:4:4.
+    /// How much the chroma planes are subsampled: (1, 1) is 4:2:0, (1, 0) is 4:2:2
+    /// and (0, 0) is 4:4:4.
     pub subsampling: (u8, u8),
-    /// Bara luma: planen 1 och 2 är tomma.
+    /// Only luma: planes 1 and 2 are empty.
     pub monochrome: bool,
     pub colour: Colour,
-    /// I 90 kHz, från datat bilden kom i.
+    /// In 90 kHz, from the data the picture came in.
     pub pts: Option<u64>,
-    /// Bilder per sekund som bråk, när strömmen säger det (timing_info med
+    /// Pictures per second as a fraction, when the stream says so (timing_info with
     /// equal_picture_interval).
     pub rate: Option<(u32, u32)>,
-    /// Bilden är en nyckelbild: härifrån går det att börja.
+    /// The picture is a key frame: decoding can start here.
     pub key: bool,
-    /// Något saknades i bilden eller i en bild den bygger på.
+    /// Something was missing in the picture or in one it builds on.
     pub damaged: bool,
-    /// Lagret bilden hör till (temporal_id och spatial_id), noll utan lager.
+    /// The layer the picture belongs to (temporal_id and spatial_id), zero without layers.
     pub temporal_id: u8,
     pub spatial_id: u8,
 }
@@ -119,7 +119,7 @@ impl Frame {
             let (sx, sy) = self.subsampling;
             ((self.width + usize::from(sx)) >> sx, (self.height + usize::from(sy)) >> sy)
         };
-        // SAFETY: bilden är färdig, och ingen skriver i en färdig bild.
+        // SAFETY: the picture is finished, and no one writes to a finished picture.
         let (samples, stride) = unsafe {
             match &self.picture {
                 AnyPicture::U8(picture) => (Samples::U8(picture.planes[index].as_slice()), picture.planes[index].stride),
@@ -129,8 +129,8 @@ impl Frame {
         View { samples, stride, width, height }
     }
 
-    /// Den synliga bilden plan för plan, som FFmpegs rawvideo: en byte per
-    /// punkt med åtta bitar, annars två med den lägsta först.
+    /// The visible picture plane by plane, like FFmpeg's rawvideo: one byte per
+    /// pixel with eight bits, otherwise two with the lowest first.
     pub fn write(&self, out: &mut impl Write) -> std::io::Result<()> {
         for index in 0..self.planes() {
             let plane = self.plane(index);
@@ -152,28 +152,28 @@ impl Frame {
 
 #[derive(Debug, Clone)]
 pub struct Settings {
-    /// Antal trådar. 0 betyder så många som datorn har kärnor.
+    /// Number of threads. 0 means as many as the computer has cores.
     pub threads: usize,
-    /// Lägg på filmkornet som strömmen beskriver.
+    /// Apply the film grain that the stream describes.
     pub film_grain: bool,
-    /// Större bilder än så här, i lumapunkter, avkodas inte.
+    /// Pictures larger than this, in luma pixels, are not decoded.
     pub max_pixels: usize,
-    /// Så många byte får bilderna och deras rutnät ta tillsammans:
-    /// referenserna, de som avkodas och de som väntar på att hämtas. Från två
-    /// tredjedelar av det avkodas färre bilder samtidigt, och en bild som ändå
-    /// inte ryms avkodas inte.
+    /// How many bytes the pictures and their grids may take together:
+    /// the references, the ones being decoded and the ones waiting to be fetched. From two
+    /// thirds of it fewer pictures are decoded at the same time, and a picture that still
+    /// does not fit is not decoded.
     pub max_memory: usize,
-    /// Vilken av strömmens driftpunkter som avkodas (operatingPoint).
+    /// Which of the stream's operating points is decoded (operatingPoint).
     pub operating_point: usize,
-    /// Visa alla rumsliga lager i stället för bara det högsta i varje
-    /// tidpunkt. Spelar bara roll för strömmar med lager.
+    /// Show all spatial layers instead of only the highest in each
+    /// time instant. Matters only for streams with layers.
     pub all_layers: bool,
-    /// Visa också bilderna som strömmen döljer. För proven.
+    /// Also show the pictures the stream hides. For the tests.
     #[doc(hidden)]
     pub hidden: bool,
-    /// Filtren efter återskapandet: kanterna mellan block, CDEF och loop
-    /// restoration. Att stänga av dem ger fel bild, men visar vid felsökning
-    /// i vilket steg ett fel uppstår (dav1d har samma växlar).
+    /// The filters after reconstruction: the edges between blocks, CDEF and loop
+    /// restoration. Turning them off gives a wrong picture, but shows when debugging
+    /// in which step an error arises (dav1d has the same switches).
     pub deblock: bool,
     pub cdef: bool,
     pub restoration: bool,
@@ -196,30 +196,30 @@ impl Default for Settings {
     }
 }
 
-/// Vad som har hänt hittills.
+/// What has happened so far.
 #[derive(Debug, Clone, Default)]
 pub struct Stats {
-    /// Bilder som avkodades, och hur många av dem som visades.
+    /// Pictures that were decoded, and how many of them were shown.
     pub decoded: u64,
     pub shown: u64,
-    /// Bilder som hoppades över för att något de bygger på saknades.
+    /// Pictures skipped because something they build on was missing.
     pub skipped: u64,
-    /// Bilder där datat var trasigt.
+    /// Pictures where the data was broken.
     pub damaged: u64,
-    /// Det senaste felet, om något.
+    /// The latest error, if any.
     pub error: Option<&'static str>,
 }
 
-/// En bild som tas emot: huvudet har kommit, rutorna kommer.
+/// A picture being received: the header has come, the tiles are coming.
 struct Pending {
     hdr: Arc<FrameHeader>,
     data: Vec<u8>,
-    /// Var varje ruta ligger i `data`. Tomt för dem som inte har kommit.
+    /// Where each tile is in `data`. Empty for those that have not come.
     tiles: Vec<Range<usize>>,
     pts: Option<u64>,
 }
 
-/// Filmkornet till en bild i kön, vilken sorts bildpunkter den än har.
+/// The film grain for a picture in the queue, whatever type of pixels it has.
 trait Grained: Send + Sync {
     fn done(&self) -> bool;
     fn picture(&self) -> AnyPicture;
@@ -235,7 +235,7 @@ impl<P: Depth> Grained for GrainJob<P> {
     }
 }
 
-/// En bild som ska visas, i kö tills den är färdig.
+/// A picture to be shown, in the queue until it is finished.
 struct Out {
     source: AnyDecoded,
     grain: Option<Arc<dyn Grained>>,
@@ -254,13 +254,13 @@ impl Out {
     }
 }
 
-/// Det som får vänta tills en färdig bild har hämtats: den tar minnet.
+/// What has to wait until a finished picture has been fetched: it takes up the memory.
 enum Stalled {
     Decode(Pending),
     Show(AnyDecoded, Arc<FrameHeader>, Option<u64>),
 }
 
-/// Inmatning som kom medan något väntade.
+/// Input that came while something was waiting.
 enum Later {
     Units(Vec<u8>, Option<u64>),
     Unit(Vec<u8>, Option<u64>),
@@ -268,7 +268,7 @@ enum Later {
     Cut,
 }
 
-/// Så mycket inmatning får vänta. Den som aldrig hämtar bilderna ska inte fylla minnet.
+/// How much input may wait. Someone who never fetches the pictures must not fill the memory.
 const MOST_LATER: usize = 64 << 20;
 
 impl Later {
@@ -277,8 +277,8 @@ impl Later {
     }
 }
 
-/// Avkodar AV1: data in med `push`, bilder ut i visningsordning med `poll`
-/// eller `next`.
+/// Decodes AV1: data in with `push`, pictures out in display order with `poll`
+/// or `next`.
 pub struct Decoder {
     settings: Settings,
     stats: Stats,
@@ -287,25 +287,25 @@ pub struct Decoder {
     pools: Pools,
     pub(in crate::video) budget: Budget,
     recs: Arc<RecPool>,
-    /// Bilderna på referensplatserna, i takt med tolkens `refs`.
+    /// The pictures in the reference slots, in step with the parser's `refs`.
     slots: [Option<AnyDecoded>; NUM_REF_FRAMES],
     pending: Option<Pending>,
-    /// Finns bara när den främsta bilden i `queue` är färdig att hämta.
+    /// Exists only when the foremost picture in `queue` is ready to be fetched.
     stalled: Option<Stalled>,
     later: VecDeque<Later>,
     later_bytes: usize,
     queue: VecDeque<Out>,
-    /// Med lager: den högsta bilden hittills i tidpunkten, och dess spatial_id.
+    /// With layers: the highest picture so far in the time instant, and its spatial_id.
     held: Option<(u8, Out)>,
-    /// Den senaste bilden, att laga trasiga nyckelbilder ur.
+    /// The latest picture, to repair broken key frames from.
     last: Option<AnyDecoded>,
-    /// Sekvensens största bild och bitdjup: byts de töms förråden.
+    /// The sequence's largest picture and bit depth: if they change, the pools are emptied.
     format: (u32, u32, u8),
     mastering_display: Option<MasteringDisplay>,
     content_light: Option<ContentLight>,
-    /// T.35-metadata till nästa bild som visas.
+    /// T.35 metadata for the next picture shown.
     t35: Vec<Arc<[u8]>>,
-    /// Så många bilder får vara på gång samtidigt.
+    /// How many pictures may be in progress at the same time.
     limit: usize,
 }
 
@@ -350,22 +350,22 @@ impl Decoder {
         }
     }
 
-    /// Anropas från en annan tråd när en bild har blivit färdig.
+    /// Called from another thread when a picture has been finished.
     pub fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         self.engine.set_waker(waker);
     }
 
-    /// Spårets inställningar ur Matroska eller MP4 (av1C). Falskt om de inte
-    /// går att använda.
+    /// The track's settings from Matroska or MP4 (av1C). False if they cannot
+    /// be used.
     pub fn configure(&mut self, record: &[u8]) -> bool {
         let Ok(config) = obu::av1c(record) else { return false };
         self.units(config.config_obus, None);
         true
     }
 
-    /// En temporal unit som en följd av OBU:er med längd i varje (low
-    /// overhead bitstream format): ett block ur Matroska, ett prov ur MP4, en
-    /// ram ur IVF eller ett PES-paket ur en transportström.
+    /// A temporal unit as a sequence of OBUs with a length in each (low
+    /// overhead bitstream format): a block from Matroska, a sample from MP4, a
+    /// frame from IVF or a PES packet from a transport stream.
     pub fn push(&mut self, data: &[u8], pts: Option<u64>) {
         if self.overfull() {
             return;
@@ -374,8 +374,8 @@ impl Decoder {
         self.end_unit();
     }
 
-    /// En temporal unit i formatet från standardens bilaga B, utan sin egen
-    /// längd framför.
+    /// A temporal unit in the format of the standard's annex B, without its own
+    /// length in front.
     pub fn push_annexb(&mut self, data: &[u8], pts: Option<u64>) {
         if self.overfull() {
             return;
@@ -390,7 +390,7 @@ impl Decoder {
         self.end_unit();
     }
 
-    /// Något saknas före nästa inmatning: inget visas förrän nästa nyckelbild.
+    /// Something is missing before the next input: nothing is shown until the next key frame.
     pub fn discontinuity(&mut self) {
         if self.stalled.is_some() {
             return self.postpone(Later::Cut);
@@ -400,17 +400,17 @@ impl Decoder {
         self.lost();
     }
 
-    /// Strömmen är slut: resten av bilderna går att hämta.
+    /// The stream has ended: the rest of the pictures can be fetched.
     pub fn finish(&mut self) {
         self.end_unit();
     }
 
-    /// Finns en bild att hämta utan att vänta?
+    /// Is there a picture to fetch without waiting?
     pub fn ready(&self) -> bool {
         self.queue.front().is_some_and(Out::ready)
     }
 
-    /// Nästa bild i visningsordning om den är färdig.
+    /// The next picture in display order if it is finished.
     pub fn poll(&mut self) -> Option<Frame> {
         self.engine.drain();
         while !self.ready() {
@@ -449,8 +449,8 @@ impl Decoder {
         })
     }
 
-    /// Nästa bild i visningsordning. Väntar på bilder som är på gång, och ger
-    /// `None` först när allt som matats in är avkodat och hämtat.
+    /// The next picture in display order. Waits for pictures in progress, and gives
+    /// `None` only when everything fed in is decoded and fetched.
     pub fn next(&mut self) -> Option<Frame> {
         loop {
             let queue = &self.queue;
@@ -466,8 +466,8 @@ impl Decoder {
         self.later.push_back(later);
     }
 
-    /// Väntar det redan för mycket? Då går det här förlorat, och inget visas förrän
-    /// nästa nyckelbild.
+    /// Is too much waiting already? Then this is lost, and nothing is shown until
+    /// the next key frame.
     fn overfull(&mut self) -> bool {
         let over = self.stalled.is_some() && self.later_bytes > MOST_LATER.min(self.budget.most);
         if over {
@@ -481,15 +481,15 @@ impl Decoder {
         over
     }
 
-    /// Tar upp det som väntade på minne, nu när de färdiga bilderna är hämtade.
-    /// Falskt när inget väntar.
+    /// Picks up what was waiting for memory, now that the finished pictures are fetched.
+    /// False when nothing is waiting.
     fn resume(&mut self) -> bool {
         match self.stalled.take() {
             None => return false,
             Some(Stalled::Decode(pending)) => self.decode(pending),
             Some(Stalled::Show(source, hdr, pts)) => self.show_again(source, hdr, pts),
         }
-        // Det som kommer efter ett nytt stopp läggs sist i kön, så resten går runt den.
+        // What comes after a new stall is put last in the queue, so the rest goes around it.
         self.later_bytes = 0;
         for later in std::mem::take(&mut self.later) {
             if self.stalled.is_some() {
@@ -506,7 +506,7 @@ impl Decoder {
         true
     }
 
-    /// Så många bilder väntar på att hämtas, färdiga eller inte.
+    /// How many pictures are waiting to be fetched, finished or not.
     pub(crate) fn waiting(&self) -> usize {
         self.queue.len()
     }
@@ -515,7 +515,7 @@ impl Decoder {
         self.stats.clone()
     }
 
-    /// OBU:erna i `data`, en i taget.
+    /// The OBUs in `data`, one at a time.
     fn units(&mut self, data: &[u8], pts: Option<u64>) {
         let mut rest = data;
         while !rest.is_empty() {
@@ -529,8 +529,8 @@ impl Decoder {
                     self.unit(unit, pts);
                 }
                 Err(error) => {
-                    // Resten går inte att dela upp. Var det en bild som klipptes
-                    // av vet ingen längre vad referensplatserna ska innehålla.
+                    // The rest cannot be split. If it was a picture that was cut
+                    // off, no one knows any more what the reference slots should contain.
                     self.stats.error = Some(error.as_str());
                     let kind = (rest[0] >> 3) & 15;
                     if error == obu::Error::Truncated && (kind == OBU_FRAME_HEADER || i16::from(kind) == i16::from(OBU_FRAME)) {
@@ -544,7 +544,7 @@ impl Decoder {
         }
     }
 
-    /// Bilder har gått förlorade: inget går att bygga på förrän nästa nyckelbild.
+    /// Pictures have been lost: there is nothing to build on until the next key frame.
     fn lost(&mut self) {
         self.parser.reset();
         self.slots = Default::default();
@@ -595,7 +595,7 @@ impl Decoder {
                     }
                     _ => self.stats.damaged += u64::from(frame),
                 }
-                // Huvudet gick att läsa men inte rutorna: bilden lagas.
+                // The header could be read but not the tiles: the picture is repaired.
                 if self.pending.is_none()
                     && let Some(hdr) = self.parser.frame_header().cloned()
                 {
@@ -637,8 +637,8 @@ impl Decoder {
         }
     }
 
-    /// Slutet på en temporal unit: en bild som inte blev hel lagas, och med
-    /// lager visas den högsta som kom.
+    /// The end of a temporal unit: a picture that was not completed is repaired, and with
+    /// layers the highest one that came is shown.
     fn end_unit(&mut self) {
         if self.stalled.is_none() && self.pending.is_some() {
             self.submit(false);
@@ -656,15 +656,15 @@ impl Decoder {
         }
     }
 
-    /// Bilden som togs emot går till avkodning. `complete` är falskt när
-    /// rutor saknas.
+    /// The received picture goes to decoding. `complete` is false when
+    /// tiles are missing.
     fn submit(&mut self, complete: bool) {
         let Some(pending) = self.pending.take() else { return };
         if !complete {
             let hdr = &pending.hdr;
             self.stats.damaged += 1;
             if !self.parser.end_frame(hdr) {
-                // Tolken räknar redan bilden som förlorad.
+                // The parser already counts the picture as lost.
                 self.forget(hdr.refresh_frame_flags);
                 return;
             }
@@ -698,7 +698,7 @@ impl Decoder {
         }
     }
 
-    /// Platserna som en bild skulle ha skrivit till har ingen bild längre.
+    /// The slots a picture would have written to no longer have a picture.
     fn forget(&mut self, refresh_frame_flags: u8) {
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if refresh_frame_flags >> index & 1 != 0 {
@@ -707,8 +707,8 @@ impl Decoder {
         }
     }
 
-    /// Ser till att `need` byte till ryms, om det så är genom att vänta in
-    /// bilder som är på gång.
+    /// Makes sure that `need` more bytes fit, even if that means waiting for
+    /// pictures in progress.
     fn make_room(&mut self, need: usize) -> Result<(), &'static str> {
         self.engine.drain();
         let fewer = |least: usize| {
@@ -719,7 +719,7 @@ impl Decoder {
             }
         };
         let done = self.budget.make_room(need, fewer, |most| self.pools.shrink(most));
-        // Finns det färdiga bilder att hämta försöker den igen efter det.
+        // If there are finished pictures to fetch it tries again after that.
         self.budget.refused += u64::from(done.is_err() && !self.ready());
         done
     }
@@ -728,7 +728,7 @@ impl Decoder {
         let hdr = &pending.hdr;
         let width = hdr.upscaled_width.max(hdr.frame_width);
         if hdr.frame_width == 0 || hdr.frame_height == 0 || width.saturating_mul(hdr.frame_height) > self.settings.max_pixels {
-            return Err("bilden är större än avkodaren tar emot");
+            return Err("the picture is larger than the decoder accepts");
         }
         let switches = Switches { deblock: self.settings.deblock, cdef: self.settings.cdef, restoration: self.settings.restoration };
         let grain = self.settings.film_grain && hdr.film_grain_params.apply_grain;
@@ -752,11 +752,11 @@ impl Decoder {
         Ok(P::any(decoded))
     }
 
-    /// 7.21 för bildpunkterna: bilden på en plats visas, och är den en
-    /// nyckelbild börjar allt om från den.
+    /// 7.21 for the pixels: the picture in a slot is shown, and if it is a
+    /// key frame everything starts over from it.
     fn show_existing(&mut self, hdr: &Arc<FrameHeader>, pts: Option<u64>) {
         let Some(source) = self.slots.get(hdr.frame_to_show_map_idx).cloned().flatten() else {
-            self.stats.error = Some("bilden som ska visas finns inte");
+            self.stats.error = Some("the picture to show does not exist");
             self.stats.skipped += 1;
             self.forget(hdr.refresh_frame_flags);
             return;
@@ -770,8 +770,8 @@ impl Decoder {
     }
 
     fn show_again(&mut self, source: AnyDecoded, hdr: Arc<FrameHeader>, pts: Option<u64>) {
-        // Några få byte räcker för att visa en bild en gång till, och kornet
-        // tar varje gång en hel bild.
+        // A few bytes are enough to show a picture once more, and the grain
+        // takes a whole picture each time.
         if self.settings.film_grain && hdr.film_grain_params.apply_grain {
             let layout = *source.layout();
             if let Err(why) = self.make_room(layout.picture_bytes(layout.final_size())) {
@@ -787,7 +787,7 @@ impl Decoder {
         self.show(source, &hdr, pts);
     }
 
-    /// 7.18: bilden ställs i kön av bilder att visa.
+    /// 7.18: the picture is put in the queue of pictures to show.
     fn show(&mut self, source: AnyDecoded, hdr: &FrameHeader, pts: Option<u64>) {
         let seq = &hdr.seq;
         let grain = (self.settings.film_grain && hdr.film_grain_params.apply_grain).then(|| -> Arc<dyn Grained> {
@@ -825,7 +825,7 @@ impl Decoder {
             temporal_id: hdr.temporal_id,
             spatial_id: hdr.spatial_id,
         };
-        // Med rumsliga lager visas bara det högsta i varje tidpunkt (7.18.1).
+        // With spatial layers only the highest in each time instant is shown (7.18.1).
         let layers = (seq.operating_point_idc_selected >> 8) as u8;
         if self.settings.all_layers || layers == 0 {
             self.queue.push_back(out);

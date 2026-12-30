@@ -1,21 +1,21 @@
-//! OBU-lagret och huvudena (obu.rs och header.rs) mot facit.
+//! The OBU layer and the headers (obu.rs and header.rs) against the reference.
 //!
-//! FFmpegs filter trace_headers skriver ut varje syntaxelement det läser ur en
-//! AV1-ström, med namn, bitläge och värde. Testerna gör små strömmar med
-//! aomenc, SvtAv1EncApp, rav1e och FFmpeg, läser dem med vår tolk och går
-//! igenom utskriften element för element: varje namn ska finnas hos oss och
-//! ha samma värde. Ett namn som testet inte känner till är ett fel.
+//! FFmpeg's filter trace_headers prints every syntax element it reads from an
+//! AV1 stream, with name, bit position and value. The tests make small streams with
+//! aomenc, SvtAv1EncApp, rav1e and FFmpeg, read them with our parser and go
+//! through the printout element by element: every name must exist in ours and
+//! have the same value. A name that the test does not know is an error.
 //!
-//! Det som inte står i utskriften prövas på andra sätt: referensplatserna
-//! räknas om för sig ur huvudena, storlek och filmkorn per visad bild jämförs
-//! med ffprobe (libdav1d), och strömmar som kodarna inte gör byggs av riktiga
-//! strömmar bit för bit och ges till dav1d och libaom. Bitar vänds i huvudena
-//! och resultatet jämförs med FFmpeg, och trasiga strömmar får aldrig ge
-//! en krasch.
+//! What is not in the printout is tested in other ways: the reference slots are
+//! recomputed separately from the headers, size and film grain per shown picture are compared
+//! with ffprobe (libdav1d), and streams that the encoders do not make are built from real
+//! streams bit by bit and given to dav1d and libaom. Bits are flipped in the headers
+//! and the result is compared with FFmpeg, and broken streams must never cause
+//! a crash.
 //!
-//! Programmen som behövs är ffmpeg och ffprobe (med libaom, SVT-AV1, rav1e och
-//! libdav1d), aomenc, SvtAv1EncApp och rav1e. Inget laddas ner och inget
-//! sparas: strömmarna görs i minnet varje gång.
+//! The programs needed are ffmpeg and ffprobe (with libaom, SVT-AV1, rav1e and
+//! libdav1d), aomenc, SvtAv1EncApp and rav1e. Nothing is downloaded and nothing
+//! is saved: the streams are made in memory every time.
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -26,12 +26,12 @@ use dopeplayer::video::av1::header::{FrameHeader, MAX_HEIGHT, MAX_WIDTH, Metadat
 use dopeplayer::video::av1::obu::{self, Error, Obu, Parser, TileGroup};
 
 // ---------------------------------------------------------------------------
-// Program och strömmar
+// Programs and streams
 // ---------------------------------------------------------------------------
 
-/// Högst två program går åt gången, vart och ett med en tråd, så det blir
-/// högst två kärnor hur många tester som än startas. Det tunga räknandet i
-/// testerna själva tar också en tur.
+/// At most two programs run at a time, each with one thread, so it is
+/// at most two cores however many tests are started. The heavy computation in
+/// the tests themselves also takes a turn.
 struct Turn;
 
 static BUSY: Mutex<usize> = Mutex::new(0);
@@ -53,20 +53,20 @@ impl Drop for Turn {
     }
 }
 
-/// Kör ett program med `input` på stdin. Ger stdout och stderr.
+/// Runs a program with `input` on stdin. Returns stdout and stderr.
 fn run(program: &str, args: &[String], input: &[u8]) -> (Vec<u8>, String) {
     let (ok, out, err) = run_any(program, args, input);
     assert!(ok, "{program} {args:?} misslyckades:\n{err}");
     (out, err)
 }
 
-/// Som `run`, men programmet får misslyckas. Först i svaret står om det gick bra.
+/// Like `run`, but the program may fail. First in the answer is whether it went well.
 fn run_any(program: &str, args: &[String], input: &[u8]) -> (bool, Vec<u8>, String) {
     let _turn = turn();
     struct Running(Child);
     impl Drop for Running {
         fn drop(&mut self) {
-            // Också när testet faller: inget program blir kvar.
+            // Also when the test fails: no program is left behind.
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
@@ -103,30 +103,30 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|arg| arg.to_string()).collect()
 }
 
-/// Vad bilderna föreställer.
+/// What the pictures show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scene {
-    /// En yta som glider.
+    /// A surface that glides.
     Pan,
-    /// Brus som byts varje bild.
+    /// Noise that changes every picture.
     Noise,
-    /// Platta färger, skarpa kanter och tecken som återkommer.
+    /// Flat colors, sharp edges and characters that recur.
     Screen,
-    /// Som Pan, men med ett klipp i mitten.
+    /// Like Pan, but with a cut in the middle.
     Cut,
 }
 
-/// Bilderna som kodas.
+/// The pictures that are encoded.
 #[derive(Clone, Copy, Debug)]
 struct Clip {
     width: usize,
     height: usize,
     frames: usize,
     bit_depth: u8,
-    /// 420, 422 eller 444.
+    /// 420, 422 or 444.
     layout: u16,
     scene: Scene,
-    /// Färgpunkterna ligger som i MPEG-2 (y4m-taggen 420mpeg2).
+    /// The chroma samples are placed as in MPEG-2 (the y4m tag 420mpeg2).
     mpeg2: bool,
 }
 
@@ -161,8 +161,8 @@ fn hash(x: u32, y: u32, seed: u32) -> u32 {
     h ^ (h >> 15)
 }
 
-/// En mjuk yta med detaljer i två storlekar. `u` och `v` är i 1/256 bildpunkt
-/// och svaret är 0 till 1023.
+/// A smooth surface with details in two sizes. `u` and `v` are in 1/256 pixel
+/// and the answer is 0 to 1023.
 fn texture(u: i64, v: i64, seed: u32) -> u32 {
     let layer = |shift: u32, seed: u32| -> i64 {
         let cell = 256i64 << shift;
@@ -176,7 +176,7 @@ fn texture(u: i64, v: i64, seed: u32) -> u32 {
     ((layer(4, seed) * 3 + layer(2, seed + 1)) / 4) as u32
 }
 
-/// Värdet i en punkt, 0 till 1023. `x` och `y` är i ljusplanets bildpunkter.
+/// The value of a sample, 0 to 1023. `x` and `y` are in pixels of the luma plane.
 fn sample(c: &Clip, plane: usize, x: i64, y: i64, t: i64) -> u32 {
     let seed = plane as u32 * 101;
     match c.scene {
@@ -196,7 +196,7 @@ fn sample(c: &Clip, plane: usize, x: i64, y: i64, t: i64) -> u32 {
     }
 }
 
-/// Bilderna som en y4m-fil.
+/// The pictures as a y4m file.
 fn y4m(c: &Clip) -> Vec<u8> {
     let tag = match (c.layout, c.bit_depth) {
         (420, 8) if c.mpeg2 => "420mpeg2".to_string(),
@@ -237,20 +237,20 @@ enum Prog {
     Ffmpeg,
 }
 
-/// En ström att göra: kodare, bilder och flaggor.
+/// A stream to make: encoder, pictures and flags.
 #[derive(Clone, Copy, Debug)]
 struct Case {
     name: &'static str,
     prog: Prog,
     clip: Clip,
     args: &'static [&'static str],
-    /// Element som ska ha haft ett annat värde än noll. Annars prövar
-    /// strömmen inte det den är till för.
+    /// Elements that must have had a value other than zero. Otherwise
+    /// the stream does not test what it is meant for.
     shows: &'static [&'static str],
 }
 
-/// Kodar bilderna. Svaret är det kodaren skrev: en IVF-fil om inte flaggorna
-/// säger annat.
+/// Encodes the pictures. The answer is what the encoder wrote: an IVF file unless the flags
+/// say otherwise.
 fn encode(case: &Case) -> Vec<u8> {
     let c = &case.clip;
     let frames = c.frames.to_string();
@@ -295,7 +295,7 @@ fn encode(case: &Case) -> Vec<u8> {
     out
 }
 
-/// Paketen i en IVF-fil: ett per temporal unit.
+/// The packets in an IVF file: one per temporal unit.
 fn ivf_packets(data: &[u8]) -> Vec<Vec<u8>> {
     assert!(data.len() >= 32 && &data[..4] == b"DKIF", "inte en IVF-fil");
     let mut pos = usize::from(u16::from_le_bytes([data[6], data[7]]));
@@ -309,7 +309,7 @@ fn ivf_packets(data: &[u8]) -> Vec<Vec<u8>> {
     packets
 }
 
-/// Paket som en IVF-fil, så att FFmpeg kan läsa dem.
+/// Packets as an IVF file, so that FFmpeg can read them.
 fn ivf_file(packets: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"DKIF\0\0\x20\0AV01");
@@ -325,18 +325,18 @@ fn ivf_file(packets: &[Vec<u8>]) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// Utskriften från trace_headers
+// The printout from trace_headers
 // ---------------------------------------------------------------------------
 
-/// Ett syntaxelement som FFmpeg läste.
+/// A syntax element that FFmpeg read.
 #[derive(Clone, Debug)]
 struct Element {
-    /// Bitläget räknat från OBU:ns början.
+    /// The bit position counted from the start of the OBU.
     pos: usize,
-    /// Namnet utan index.
+    /// The name without index.
     name: String,
     index: Vec<usize>,
-    /// Antal bitar. Noll för värden som FFmpeg räknade fram.
+    /// Number of bits. Zero for values that FFmpeg computed.
     bits: usize,
     value: i64,
 }
@@ -347,7 +347,7 @@ impl Element {
     }
 }
 
-/// En OBU i utskriften: huvudet och sedan en eller flera delar med rubrik.
+/// An OBU in the printout: the header and then one or more parts with a title.
 #[derive(Clone, Debug, Default)]
 struct TraceObu {
     header: Vec<Element>,
@@ -364,7 +364,7 @@ impl TraceObu {
 struct TracePacket {
     size: usize,
     obus: Vec<TraceObu>,
-    /// Satt när FFmpeg gav upp någonstans i paketet. Sista OBU:n är då ofullständig.
+    /// Set when FFmpeg gave up somewhere in the packet. The last OBU is then incomplete.
     error: Option<String>,
 }
 
@@ -388,13 +388,13 @@ fn parse_element(line: &str) -> Option<Element> {
     Some(Element { pos: pos.parse().ok()?, name: base, index, bits, value: value.parse().ok()? })
 }
 
-/// Läser det trace_headers skrev på stderr. Det som hör till Extradata tas
-/// inte med: det är sekvenshuvudet en gång till.
+/// Reads what trace_headers wrote on stderr. What belongs to Extradata is not
+/// included: it is the sequence header once more.
 fn parse_trace(stderr: &str) -> Vec<TracePacket> {
     let mut packets: Vec<TracePacket> = Vec::new();
     let mut extradata = false;
     for line in stderr.split(['\n', '\r']) {
-        // Ett felmeddelande utan radslut kan stå före nästa pakets rubrik.
+        // An error message without a line ending can stand before the title of the next packet.
         let (before, packet) = match line.find("Packet: ") {
             Some(at) => (&line[..at], Some(&line[at..])),
             None => (line, None),
@@ -408,7 +408,7 @@ fn parse_trace(stderr: &str) -> Vec<TracePacket> {
             if text == "Extradata" {
                 extradata = true;
             } else if extradata {
-                // Hoppas över fram till första paketet.
+                // Skipped until the first packet.
             } else if let Some(last) = packets.last_mut() {
                 if text == "OBU header" {
                     last.obus.push(TraceObu::default());
@@ -434,10 +434,10 @@ fn parse_trace(stderr: &str) -> Vec<TracePacket> {
     packets
 }
 
-/// Kör trace_headers på en IVF-fil.
+/// Runs trace_headers on an IVF file.
 fn trace(ivf: &[u8]) -> Vec<TracePacket> {
-    // -nostats: annars hamnar lägesraden mitt i utskriften. -copyinkf: annars
-    // släpper FFmpeg inget förrän det har sett något det känner igen som en key frame.
+    // -nostats: otherwise the status line ends up in the middle of the printout. -copyinkf: otherwise
+    // FFmpeg lets nothing through until it has seen something it recognizes as a key frame.
     let args = strings(&["-hide_banner", "-nostats", "-threads", "1", "-f", "ivf", "-i", "-", "-c:v", "copy", "-copyinkf", "-bsf:v", "trace_headers", "-f", "null", "-"]);
     let (_, stderr) = run("ffmpeg", &args, ivf);
     let packets = parse_trace(&stderr);
@@ -447,10 +447,10 @@ fn trace(ivf: &[u8]) -> Vec<TracePacket> {
 }
 
 // ---------------------------------------------------------------------------
-// Jämförelsen
+// The comparison
 // ---------------------------------------------------------------------------
 
-/// Tal ur våra fält, i den form utskriften har dem.
+/// Numbers from our fields, in the form the printout has them.
 trait Tal {
     fn tal(&self) -> i64;
 }
@@ -467,7 +467,7 @@ macro_rules! tal {
 
 tal!(bool, u8, i8, u16, u32, i32, usize);
 
-/// Slår upp ett fält efter namn: först de enkla, sedan de med ett index.
+/// Looks up a field by name: first the simple ones, then those with an index.
 macro_rules! field {
     ($s:expr, $e:expr, [$($plain:ident),* $(,)?], [$($indexed:ident),* $(,)?]) => {
         match $e.name.as_str() {
@@ -478,11 +478,11 @@ macro_rules! field {
     };
 }
 
-/// Vad jämförelsen kom fram till för ett element.
+/// What the comparison concluded for an element.
 enum Verdict {
-    /// Vi har det här värdet för elementet.
+    /// We have this value for the element.
     Ours(i64),
-    /// Elementet har inget eget fält hos oss: det styr bara läsningen.
+    /// The element has no field of its own in ours: it only controls the reading.
     Reading,
     Unknown,
 }
@@ -566,8 +566,8 @@ fn seq_field(s: &SequenceHeader, e: &Element) -> Verdict {
     }
 }
 
-/// 5.9.25 till 5.9.29 utan bitläsningen: vad gm_params blir av talet som
-/// decode_subexp gav. FFmpeg skriver ut just det talet.
+/// 5.9.25 to 5.9.29 without the bit reading: what gm_params becomes from the number that
+/// decode_subexp gave. FFmpeg prints that very number.
 fn gm_param(h: &FrameHeader, ref_frame: usize, idx: usize, v: i64) -> i64 {
     let (mut abs_bits, mut prec_bits) = (i64::from(GM_ABS_ALPHA_BITS), i64::from(GM_ALPHA_PREC_BITS));
     if idx < 2 {
@@ -733,7 +733,7 @@ fn frame_field(h: &FrameHeader, e: &Element) -> Verdict {
         _ => None,
     };
     if let Some(ours) = e.name.strip_suffix(".delta_coded").and_then(delta) {
-        // Flaggan sparas inte. Är den noll ska värdet vara noll.
+        // The flag is not saved. If it is zero the value must be zero.
         return if e.value == 0 { Ours(i64::from(ours != 0)) } else { Reading };
     }
     if let Some(ours) = e.name.strip_suffix(".delta_q").and_then(delta) {
@@ -747,12 +747,12 @@ fn frame_field(h: &FrameHeader, e: &Element) -> Verdict {
         "found_ref" if i(0) < REFS_PER_FRAME => Ours(h.found_ref[i(0)].into()),
         "tile_size_bytes_minus1" => Ours(h.tile_size_bytes_minus_1.into()),
         "golden_frame_idx" => Ours(h.gold_frame_idx as i64),
-        // Som läst. I bilder utan inter sätts den sedan till 1.
+        // As read. In intra pictures it is then set to 1.
         "force_integer_mv" if h.frame_is_intra => Reading,
         "force_integer_mv" => Ours(h.force_integer_mv.into()),
         "feature_enabled" if i(0) < MAX_SEGMENTS && i(1) < SEG_LVL_MAX => Ours(h.feature_enabled[i(0)][i(1)].into()),
         "feature_value" if i(0) < MAX_SEGMENTS && i(1) < SEG_LVL_MAX => {
-            // Utskriften har värdet före klippningen.
+            // The printout has the value before the clipping.
             let limit = i64::from(dopeplayer::video::av1::tables::SEGMENTATION_FEATURE_MAX[i(1)]);
             let signed = dopeplayer::video::av1::tables::SEGMENTATION_FEATURE_SIGNED[i(1)] == 1;
             let clipped = e.value.clamp(if signed { -limit } else { 0 }, limit);
@@ -772,7 +772,7 @@ fn frame_field(h: &FrameHeader, e: &Element) -> Verdict {
             if gm_param(h, i(0), i(1), e.value) == i64::from(h.gm_params[i(0)][i(1)]) {
                 Ours(e.value)
             } else {
-                // Visar vårt färdiga värde i felmeddelandet.
+                // Shows our finished value in the error message.
                 Ours(i64::from(h.gm_params[i(0)][i(1)]) + (1 << 40))
             }
         }
@@ -781,7 +781,7 @@ fn frame_field(h: &FrameHeader, e: &Element) -> Verdict {
             let starts = if e.name.starts_with('w') { &h.mi_col_starts } else { &h.mi_row_starts };
             Ours(((starts[i(0) + 1] - starts[i(0)]).div_ceil(sb) as i64) - 1)
         }
-        // Som lästa: efter load_grain_params gäller platsens värden.
+        // As read: after load_grain_params the values of the slot apply.
         "apply_grain" if h.film_grain_params_ref_idx.is_some() => Ours(1),
         "apply_grain" => Ours(g.apply_grain.into()),
         "update_grain" => Ours(i64::from(h.film_grain_params_ref_idx.is_none() && g.update_grain)),
@@ -824,7 +824,7 @@ fn metadata_field(metadata: &Metadata, title: &str, e: &Element) -> Verdict {
     }
 }
 
-/// Vilka element som har förekommit, och om de någon gång var annat än noll.
+/// Which elements have occurred, and whether they were ever other than zero.
 #[derive(Clone, Debug, Default)]
 struct Seen(BTreeMap<String, bool>);
 
@@ -839,13 +839,13 @@ impl Seen {
         }
     }
 
-    /// Sant när elementet har haft ett värde som inte är noll.
+    /// True when the element has had a value that is not zero.
     fn set(&self, name: &str) -> bool {
         self.0.get(name).copied().unwrap_or(false)
     }
 }
 
-/// Jämför elementen i en del av utskriften med våra värden.
+/// Compares the elements in a part of the printout with our values.
 fn compare_part(what: &str, elements: &[Element], seen: &mut Seen, problems: &mut Vec<String>, field: impl Fn(&Element) -> Verdict) {
     for e in elements {
         seen.add(e);
@@ -858,11 +858,11 @@ fn compare_part(what: &str, elements: &[Element], seen: &mut Seen, problems: &mu
     }
 }
 
-/// Tile group-delen: flaggan, numren och var första rutan börjar.
+/// The tile group part: the flag, the numbers and where the first tile starts.
 fn compare_tiles(what: &str, unit: &[u8], h: &FrameHeader, tg: &TileGroup, elements: &[Element], seen: &mut Seen, problems: &mut Vec<String>) {
     let split = tg.tg_start != 0 || tg.tg_end != h.num_tiles() - 1;
     compare_part(what, elements, seen, problems, |e| match e.name.as_str() {
-        // Flaggan får vara satt också när gruppen har alla rutor.
+        // The flag may be set also when the group has all tiles.
         "tile_start_and_end_present_flag" if e.value == 0 => Verdict::Ours(split.into()),
         "tile_start_and_end_present_flag" => Verdict::Reading,
         "tg_start" => Verdict::Ours(tg.tg_start as i64),
@@ -873,8 +873,8 @@ fn compare_tiles(what: &str, unit: &[u8], h: &FrameHeader, tg: &TileGroup, eleme
     if tg.tiles.len() != tg.tg_end - tg.tg_start + 1 {
         problems.push(format!("{what}: {} rutor för {}..={}", tg.tiles.len(), tg.tg_start, tg.tg_end));
     }
-    // Där utskriften slutar börjar första rutan, med sin storlek framför sig
-    // om den inte är gruppens sista.
+    // Where the printout ends the first tile starts, with its size in front of it
+    // unless it is the last one of the group.
     let Some(end) = elements.last().map(Element::end) else { return };
     let start = tg.tiles[0].as_ptr() as usize - unit.as_ptr() as usize;
     let size_field = if tg.tiles.len() > 1 { h.tile_size_bytes } else { 0 };
@@ -887,8 +887,8 @@ fn compare_tiles(what: &str, unit: &[u8], h: &FrameHeader, tg: &TileGroup, eleme
     }
 }
 
-/// Jämför en OBU som både vi och FFmpeg har läst. `open` är bilden som
-/// väntade på rutor innan den här OBU:n lästes.
+/// Compares an OBU that both we and FFmpeg have read. `open` is the picture that
+/// was waiting for tiles before this OBU was read.
 fn compare_obu(what: &str, unit: &[u8], obu: &Obu, open: Option<&Arc<FrameHeader>>, t: &TraceObu, seen: &mut Seen, problems: &mut Vec<String>) {
     let hdr = obu::obu_header(unit).expect("OBU:n är redan läst");
     compare_part(what, &t.header, seen, problems, |e| match e.name.as_str() {
@@ -900,7 +900,7 @@ fn compare_obu(what: &str, unit: &[u8], obu: &Obu, open: Option<&Arc<FrameHeader
         "spatial_id" => Verdict::Ours(hdr.spatial_id.into()),
         "obu_size" => Verdict::Ours(hdr.obu_size as i64),
         "obu_reserved_1bit" | "extension_header_reserved_3bits" => Verdict::Reading,
-        // Står före rubriken i utskriften.
+        // Stands before the title in the printout.
         "metadata_type" => match obu {
             Obu::Metadata(metadata) => Verdict::Ours(metadata_type(metadata)),
             _ => Verdict::Unknown,
@@ -937,43 +937,43 @@ fn compare_obu(what: &str, unit: &[u8], obu: &Obu, open: Option<&Arc<FrameHeader
     }
 }
 
-/// En kodad ström, läst av både oss och FFmpeg och jämförd.
+/// An encoded stream, read by both us and FFmpeg and compared.
 struct Stream {
     packets: Vec<Vec<u8>>,
     trace: Vec<TracePacket>,
     seen: Seen,
-    /// Bildhuvudena i den ordning de kom, också show_existing_frame.
+    /// The frame headers in the order they came, also show_existing_frame.
     headers: Vec<Arc<FrameHeader>>,
 }
 
-/// Stället där bara en av oss och FFmpeg tog emot en OBU.
+/// The place where only one of us and FFmpeg accepted an OBU.
 #[derive(Debug)]
 enum Parted {
-    /// Vi gav upp där FFmpeg läste: var, och vårt fel.
+    /// We gave up where FFmpeg read: where, and our error.
     Stricter(String, obu::Error),
-    /// Vi läste där FFmpeg gav upp: var, FFmpegs fel och det första som
-    /// skilde sig i det FFmpeg hann skriva ut.
+    /// We read where FFmpeg gave up: where, FFmpeg's error and the first thing that
+    /// differed in what FFmpeg had time to print.
     Lenient(String, String, Option<String>),
-    /// Båda gav upp.
+    /// Both gave up.
     Both,
 }
 
-/// Det en jämförelse gav.
+/// The outcome of a comparison.
 #[derive(Default)]
 struct Compared {
     seen: Seen,
-    /// Bildhuvudena i den ordning de kom, också show_existing_frame.
+    /// The frame headers in the order they came, also show_existing_frame.
     headers: Vec<Arc<FrameHeader>>,
-    /// Det som skilde sig från facit.
+    /// What differed from the reference.
     problems: Vec<String>,
-    /// Första stället där bara en av oss och FFmpeg tog emot en OBU. Efter
-    /// det går det inte att jämföra: referensplatserna är inte längre lika.
+    /// The first place where only one of us and FFmpeg accepted an OBU. After
+    /// that no comparison is possible: the reference slots are no longer equal.
     parted: Option<Parted>,
-    /// Antal OBU:er som jämfördes.
+    /// Number of OBUs that were compared.
     obus: usize,
 }
 
-/// Läser paketen med vår tolk och jämför varje OBU med utskriften.
+/// Reads the packets with our parser and compares every OBU with the printout.
 fn compare_stream(name: &str, packets: &[Vec<u8>], trace: &[TracePacket]) -> Compared {
     let mut c = Compared::default();
     let mut parser = Parser::new();
@@ -981,7 +981,7 @@ fn compare_stream(name: &str, packets: &[Vec<u8>], trace: &[TracePacket]) -> Com
         c.problems.push(format!("{name}: {} paket men {} i facit", packets.len(), trace.len()));
     }
     for (n, (packet, traced)) in packets.iter().zip(trace).enumerate() {
-        // Ger FFmpeg upp är det i den sista OBU:n som kom med i utskriften.
+        // If FFmpeg gives up it is in the last OBU that got into the printout.
         let whole = traced.obus.len() - usize::from(traced.error.is_some() && !traced.obus.is_empty());
         let mut units = obu::split(packet);
         let mut count = 0;
@@ -1009,7 +1009,7 @@ fn compare_stream(name: &str, packets: &[Vec<u8>], trace: &[TracePacket]) -> Com
                     };
                     c.parted = match ours {
                         Ok(obu) => {
-                            // Det FFmpeg hann skriva ut ska ändå stämma.
+                            // What FFmpeg had time to print must still agree.
                             let mut partial = Vec::new();
                             if let Some(t) = traced.obus.get(k) {
                                 compare_obu(&what, unit, &obu, open.as_ref(), t, &mut Seen::default(), &mut partial);
@@ -1040,8 +1040,8 @@ fn stream_of(case: &Case) -> Stream {
     Stream { packets, trace, seen, headers }
 }
 
-/// Strömmen till ett fall. Den görs och jämförs en gång, hur många tester som
-/// än vill ha den.
+/// The stream for a case. It is made and compared once, however many tests
+/// want it.
 fn stream(name: &str) -> Arc<Stream> {
     static MADE: Mutex<Option<HashMap<&'static str, Arc<OnceLock<Arc<Stream>>>>>> = Mutex::new(None);
     let case = CASES.iter().find(|case| case.name == name).unwrap_or_else(|| panic!("inget fall heter {name}"));
@@ -1134,10 +1134,10 @@ const CASES: &[Case] = &[
 ];
 
 // ---------------------------------------------------------------------------
-// Varje ström mot facit, element för element
+// Every stream against the reference, element by element
 // ---------------------------------------------------------------------------
 
-/// Gör strömmarna och jämför dem med facit.
+/// Makes the streams and compares them with the reference.
 fn streams(prefix: &str, from: usize, to: usize) -> Vec<(&'static str, Arc<Stream>)> {
     let names: Vec<&str> = CASES.iter().map(|case| case.name).filter(|name| name.starts_with(prefix)).collect();
     names[from.min(names.len())..to.min(names.len())].iter().map(|name| (*name, stream(name))).collect()
@@ -1185,7 +1185,7 @@ fn aomenc_filmkorn_stammer_med_facit() {
     for (name, s) in streams("aom-grain", 0, 9).into_iter().chain([("aom-denoise", stream("aom-denoise"))]) {
         assert!(s.headers.iter().all(|h| h.seq.film_grain_params_present) && s.headers.iter().any(|h| h.film_grain_params.apply_grain), "{name}");
     }
-    // Värden som hämtas från en referens i stället för att läsas.
+    // Values that are taken from a reference instead of being read.
     assert!(stream("aom-grain5").headers.iter().any(|h| h.film_grain_params_ref_idx.is_some() && h.film_grain_params.num_y_points > 0));
 }
 
@@ -1209,8 +1209,8 @@ fn ffmpegs_kodare_stammer_med_facit() {
     assert!(s.headers.iter().all(|h| h.show_existing_frame || (!h.uniform_tile_spacing_flag && h.tile_cols == 3 && h.tile_rows == 2)), "3 x 2 rutor som inte är jämnt delade");
 }
 
-/// Varje namn i facit ska vara känt (det sköter jämförelsen). Här: att
-/// strömmarna tillsammans når det mesta, så att jämförelsen betyder något.
+/// Every name in the reference must be known (the comparison takes care of that). Here: that
+/// the streams together reach most of it, so that the comparison means something.
 #[test]
 fn strommarna_visar_tillsammans_det_mesta_i_huvudena() {
     let mut all = Seen::default();
@@ -1226,7 +1226,7 @@ fn strommarna_visar_tillsammans_det_mesta_i_huvudena() {
     assert!(all.0.len() >= 190, "bara {} olika element i facit", all.0.len());
 }
 
-/// Slumptal som blir lika varje gång.
+/// Random numbers that are the same every time.
 struct Rng(u64);
 
 impl Rng {
@@ -1242,26 +1242,26 @@ impl Rng {
     }
 }
 
-/// Var varje OBU i ett paket börjar.
+/// Where each OBU in a packet starts.
 fn obu_offsets(packet: &[u8]) -> Vec<usize> {
     obu::split(packet).map(|unit| unit.as_ptr() as usize - packet.as_ptr() as usize).collect()
 }
 
-/// En ström med några bitar vända i ett huvud: paketen fram till det ändrade
-/// och några till efter det.
+/// A stream with some bits flipped in a header: the packets up to the changed one
+/// and a few more after it.
 struct Mutant {
     what: String,
     packets: Vec<Vec<u8>>,
 }
 
 fn mutant(name: &str, s: &Stream, rng: &mut Rng) -> Option<Mutant> {
-    // Var fjärde gång sekvenshuvudet: det ändrar hur allt efter det läses.
+    // Every fourth time the sequence header: it changes how everything after it is read.
     let sequence = rng.below(4) == 0;
     let n = if sequence { 0 } else { rng.below(s.packets.len()) };
     let offsets = obu_offsets(&s.packets[n]);
     let k = if sequence { 1 } else { rng.below(offsets.len()) };
     let t = &s.trace[n].obus[k];
-    // Bara bitar i det FFmpeg skrev ut: huvudena, inte rutornas data.
+    // Only bits in what FFmpeg printed: the headers, not the data of the tiles.
     let elements: Vec<&Element> = t.parts.iter().flat_map(|(_, elements)| elements).filter(|e| e.bits > 0).collect();
     if elements.is_empty() {
         return None;
@@ -1281,10 +1281,10 @@ fn mutant(name: &str, s: &Stream, rng: &mut Rng) -> Option<Mutant> {
 }
 
 // ---------------------------------------------------------------------------
-// Egna OBU:er
+// Our own OBUs
 // ---------------------------------------------------------------------------
 
-/// Skriver bitar, mest betydande först.
+/// Writes bits, most significant first.
 #[derive(Default)]
 struct BitWriter {
     bytes: Vec<u8>,
@@ -1321,7 +1321,7 @@ impl BitWriter {
         }
     }
 
-    /// Bitarna `from..to` ur `data`.
+    /// The bits `from..to` from `data`.
     fn copy(&mut self, data: &[u8], from: usize, to: usize) {
         for bit in from..to {
             self.bit(data[bit / 8] & (0x80 >> (bit % 8)) != 0);
@@ -1334,7 +1334,7 @@ impl BitWriter {
         }
     }
 
-    /// trailing_bits(): en etta och nollor till nästa hela byte.
+    /// trailing_bits(): a one and zeros to the next whole byte.
     fn trailing(mut self) -> Vec<u8> {
         self.bit(true);
         self.align();
@@ -1354,7 +1354,7 @@ fn leb128(mut value: usize) -> Vec<u8> {
     }
 }
 
-/// En OBU med storleksfält. `layer` är temporal_id och spatial_id i en förlängning.
+/// An OBU with a size field. `layer` is temporal_id and spatial_id in an extension.
 fn make_obu(obu_type: u8, layer: Option<(u8, u8)>, payload: &[u8]) -> Vec<u8> {
     let mut out = vec![(obu_type << 3) | (u8::from(layer.is_some()) << 2) | 2];
     if let Some((temporal_id, spatial_id)) = layer {
@@ -1365,7 +1365,7 @@ fn make_obu(obu_type: u8, layer: Option<(u8, u8)>, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// 5.5: nyttolasten i en sekvenshuvud-OBU med de här värdena.
+/// 5.5: the payload of a sequence header OBU with these values.
 fn write_sequence_header(s: &SequenceHeader) -> Vec<u8> {
     let mut w = BitWriter::default();
     w.f(3, s.seq_profile);
@@ -1491,8 +1491,8 @@ fn write_sequence_header(s: &SequenceHeader) -> Vec<u8> {
     w.trailing()
 }
 
-/// Ett sekvenshuvud med slumpade värden som standarden tillåter. Utgår från
-/// ett riktigt, så att varje fält har ett värde.
+/// A sequence header with random values that the standard allows. Starts from
+/// a real one, so that every field has a value.
 fn random_sequence_header(base: &SequenceHeader, rng: &mut Rng) -> SequenceHeader {
     let mut s = base.clone();
     let mut bits = |n: u32| (rng.next() >> (64 - n.max(1))) as u32 * u32::from(n > 0);
@@ -1500,7 +1500,7 @@ fn random_sequence_header(base: &SequenceHeader, rng: &mut Rng) -> SequenceHeade
     s.seq_profile = bits(2).min(2) as u8;
     s.still_picture = coin(&mut bits);
     s.reduced_still_picture_header = s.still_picture && coin(&mut bits);
-    // Allt som beror på valen nollställs till det tolken har när inget läses.
+    // Everything that depends on the choices is reset to what the parser has when nothing is read.
     s.timing_info_present_flag = false;
     s.num_units_in_display_tick = 0;
     s.time_scale = 0;
@@ -1578,7 +1578,7 @@ fn random_sequence_header(base: &SequenceHeader, rng: &mut Rng) -> SequenceHeade
     s.additional_frame_id_length_minus_1 = 0;
     if s.frame_id_numbers_present_flag {
         s.additional_frame_id_length_minus_1 = bits(3) as u8;
-        // idLen får vara högst 16.
+        // idLen may be at most 16.
         s.delta_frame_id_length_minus_2 = (bits(4) as u8).min(13 - s.additional_frame_id_length_minus_1);
     }
     s.use_128x128_superblock = coin(&mut bits);
@@ -1633,7 +1633,7 @@ fn random_sequence_header(base: &SequenceHeader, rng: &mut Rng) -> SequenceHeade
     s.color_description_present_flag = coin(&mut bits);
     (s.color_primaries, s.transfer_characteristics, s.matrix_coefficients) = (CP_UNSPECIFIED, TC_UNSPECIFIED, MC_UNSPECIFIED);
     if s.color_description_present_flag {
-        // Var fjärde gång sRGB, som har en egen gren.
+        // Every fourth time sRGB, which has a branch of its own.
         if bits(2) == 0 && s.seq_profile == 1 {
             (s.color_primaries, s.transfer_characteristics, s.matrix_coefficients) = (CP_BT_709, TC_SRGB, MC_IDENTITY);
         } else {
@@ -1665,7 +1665,7 @@ fn random_sequence_header(base: &SequenceHeader, rng: &mut Rng) -> SequenceHeade
         }
         s.separate_uv_delta_q = coin(&mut bits);
     }
-    // Med MC_IDENTITY ska färgplanen vara lika stora som ljusplanet.
+    // With MC_IDENTITY the chroma planes must be as large as the luma plane.
     if s.matrix_coefficients == MC_IDENTITY && (s.subsampling_x != 0 || s.subsampling_y != 0) {
         s.matrix_coefficients = MC_UNSPECIFIED;
     }
@@ -1679,7 +1679,7 @@ fn slumpade_sekvenshuvuden_las_som_de_skrevs_och_som_ffmpeg_laser_dem() {
     let Some(Obu::SequenceHeader(first, true)) = Parser::new().obu_whole(obu::split(&base.packets[0]).nth(1).unwrap()).ok() else { panic!("sekvenshuvudet") };
     let mut rng = Rng(77);
     let headers: Vec<SequenceHeader> = (0..400).map(|_| random_sequence_header(&first, &mut rng)).collect();
-    // Varje huvud i ett eget paket efter ett riktigt första paket.
+    // Every header in a packet of its own after a real first packet.
     let mut packets = vec![base.packets[0].clone()];
     for s in &headers {
         let mut packet = make_obu(OBU_TEMPORAL_DELIMITER, None, &[]);
@@ -1704,7 +1704,7 @@ fn slumpade_sekvenshuvuden_las_som_de_skrevs_och_som_ffmpeg_laser_dem() {
     }
     assert!(problems.is_empty(), "{} fel, de första:\n{}", problems.len(), problems[..problems.len().min(40)].join("\n"));
     assert!(refused.is_empty(), "FFmpeg tog inte emot: {refused:?}");
-    // Det som bara slumpade huvuden når.
+    // What only the random headers reach.
     for name in ["operating_points_cnt_minus_1", "operating_point_idc", "seq_tier", "decoder_model_present_for_this_op", "initial_display_delay_minus_1", "low_delay_mode_flag", "num_ticks_per_picture_minus_1", "seq_force_screen_content_tools", "seq_force_integer_mv", "additional_frame_id_length_minus_1"] {
         assert!(seen.set(name), "{name} blev aldrig annat än noll");
     }
@@ -1714,12 +1714,12 @@ fn find<'a>(elements: &'a [Element], name: &str, index: &[usize]) -> Option<&'a 
     elements.iter().find(|e| e.name == name && e.index == index)
 }
 
-/// Bygger om en OBU med bildhuvud: `rewrite` får originalets bitar och
-/// utskriften och skriver det nya huvudet. Rutorna följer med oförändrade.
+/// Rebuilds an OBU with a frame header: `rewrite` gets the bits of the original and
+/// the printout and writes the new header. The tiles follow along unchanged.
 fn rebuild_frame(unit: &[u8], t: &TraceObu, rewrite: impl FnOnce(&mut BitWriter, &[u8], &[Element], usize)) -> Vec<u8> {
     let hdr = obu::obu_header(unit).unwrap();
     let elements = t.part("Frame Header").expect("ett bildhuvud");
-    // Huvudet slutar före bitarna som fyller ut till hel byte.
+    // The header ends before the bits that fill up to a whole byte.
     let filler = ["zero_bit", "trailing_one_bit", "trailing_zero_bit"];
     let end = elements.iter().filter(|e| !filler.contains(&e.name.as_str())).map(Element::end).max().unwrap();
     let mut w = BitWriter::default();
@@ -1735,18 +1735,18 @@ fn rebuild_frame(unit: &[u8], t: &TraceObu, rewrite: impl FnOnce(&mut BitWriter,
     make_obu(hdr.obu_type, hdr.obu_extension_flag.then_some((hdr.temporal_id, hdr.spatial_id)), &payload)
 }
 
-/// En kontrollsumma per bild som avkodaren ger.
+/// A checksum per picture that the decoder outputs.
 fn decoded(decoder: &str, packets: &[Vec<u8>]) -> Vec<String> {
     let args = strings(&["-hide_banner", "-loglevel", "error", "-threads", "1", "-c:v", decoder, "-f", "ivf", "-i", "-", "-f", "framemd5", "-"]);
     let (_, out, _) = run_any("ffmpeg", &args, &ivf_file(packets));
     String::from_utf8_lossy(&out).lines().filter(|line| !line.starts_with('#')).filter_map(|line| line.rsplit(',').next()).map(|sum| sum.trim().to_string()).collect()
 }
 
-/// 7.8 mot avkodare: samma ström skrivs två gånger, en gång med
-/// frame_refs_short_signaling (då räknar avkodaren ut referenserna) och en
-/// gång med referenserna vi räknade ut utskrivna. Väljer avkodaren som vi
-/// blir bilderna lika. Bilderna blir skräp när kodaren hade valt annorlunda,
-/// men samma skräp.
+/// 7.8 against decoders: the same stream is written twice, once with
+/// frame_refs_short_signaling (then the decoder works out the references) and
+/// once with the references we worked out written explicitly. If the decoder chooses as we do
+/// the pictures are equal. The pictures become junk when the encoder had chosen differently,
+/// but the same junk.
 fn short_signaling_pair(s: &Stream, rng: &mut Option<Rng>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>, usize) {
     let mut parser = Parser::new();
     let (mut short_packets, mut explicit_packets, mut rewritten) = (Vec::new(), Vec::new(), 0);
@@ -1797,10 +1797,10 @@ fn short_signaling_pair(s: &Stream, rng: &mut Option<Rng>) -> (Vec<Vec<u8>>, Vec
 
 
 // ---------------------------------------------------------------------------
-// Det som inte står i facit: referensplatserna och det som räknas ur dem
+// What is not in the reference: the reference slots and what is computed from them
 // ---------------------------------------------------------------------------
 
-/// 7.10.2 (get_relative_dist), skriven för sig här.
+/// 7.10.2 (get_relative_dist), written separately here.
 fn relative_dist(s: &SequenceHeader, a: i32, b: i32) -> i32 {
     if !s.enable_order_hint {
         return 0;
@@ -1810,8 +1810,8 @@ fn relative_dist(s: &SequenceHeader, a: i32, b: i32) -> i32 {
     (diff & (m - 1)) - (diff & m)
 }
 
-/// 5.9.22: SkipModeFrame ur referensernas ordningstal, eller inget när
-/// skipModeAllowed är 0.
+/// 5.9.22: SkipModeFrame from the order hints of the references, or nothing when
+/// skipModeAllowed is 0.
 fn skip_mode_frames(h: &FrameHeader, hints: &[i32; REFS_PER_FRAME]) -> Option<[i8; 2]> {
     let s = &h.seq;
     if h.frame_is_intra || !h.reference_select || !s.enable_order_hint {
@@ -1842,20 +1842,20 @@ fn skip_mode_frames(h: &FrameHeader, hints: &[i32; REFS_PER_FRAME]) -> Option<[i
     Some([LAST_FRAME + first.min(second) as i8, LAST_FRAME + first.max(second) as i8])
 }
 
-/// 7.20 efter varje bild och det huvudet hämtar ur platserna (7.21, 5.9.2,
-/// load_previous), räknat för sig ur bildhuvudena i den ordning de kom.
+/// 7.20 after every picture and what the header takes from the slots (7.21, 5.9.2,
+/// load_previous), computed separately from the frame headers in the order they came.
 fn check_reference_state(name: &str, s: &Stream) {
-    // Bilden på varje plats, och om den har visats som key frame med
+    // The picture in each slot, and whether it has been shown as a key frame with
     // show_existing_frame.
     let mut slots: [Option<(Arc<FrameHeader>, bool)>; NUM_REF_FRAMES] = Default::default();
     let identity = [0, 0, 1 << WARPEDMODEL_PREC_BITS, 0, 0, 1 << WARPEDMODEL_PREC_BITS];
     for (n, h) in s.headers.iter().enumerate() {
         let what = format!("{name} bild {n}");
-        // 5.9.2: en key frame som visas gör först alla platser ogiltiga.
+        // 5.9.2: a key frame that is shown first makes all slots invalid.
         if h.frame_type == KEY_FRAME && h.show_frame && !h.show_existing_frame {
             slots = Default::default();
         }
-        // Ögonblicksbilden i huvudet är platserna före bildens egen uppdatering.
+        // The snapshot in the header is the slots before the picture's own update.
         for (i, slot) in slots.iter().enumerate() {
             let r = &h.refs[i];
             assert_eq!(r.ref_valid, slot.is_some(), "{what}: plats {i}");
@@ -1937,7 +1937,7 @@ fn referensplatserna_ar_de_som_bilderna_fore_lamnade() {
     }
 }
 
-/// Bildhuvudena och rutornas byte i den ordning de kom.
+/// The frame headers and the bytes of the tiles in the order they came.
 #[derive(Default, PartialEq)]
 struct Parsed {
     headers: Vec<Arc<FrameHeader>>,
@@ -1960,7 +1960,7 @@ impl Parsed {
     }
 }
 
-/// Läser paketen. Allt ska gå att läsa.
+/// Reads the packets. Everything must be readable.
 fn feed(parser: &mut Parser, packets: &[Vec<u8>]) -> Parsed {
     let mut parsed = Parsed::default();
     for (n, packet) in packets.iter().enumerate() {
@@ -1973,12 +1973,12 @@ fn feed(parser: &mut Parser, packets: &[Vec<u8>]) -> Parsed {
     parsed
 }
 
-/// OBU:erna i ett paket, var för sig.
+/// The OBUs in a packet, one by one.
 fn units(s: &Stream, n: usize) -> Vec<Vec<u8>> {
     obu::split(&s.packets[n]).map(<[u8]>::to_vec).collect()
 }
 
-/// Jämför en egen ström med FFmpegs utskrift. Inget får skilja.
+/// Compares a stream of our own with FFmpeg's printout. Nothing may differ.
 fn agrees_with_ffmpeg(name: &str, packets: &[Vec<u8>]) -> Seen {
     let c = compare_stream(name, packets, &trace(&ivf_file(packets)));
     assert!(c.problems.is_empty() && c.parted.is_none(), "{name}: {:?}\n{}", c.parted, c.problems[..c.problems.len().min(20)].join("\n"));
@@ -1987,10 +1987,10 @@ fn agrees_with_ffmpeg(name: &str, packets: &[Vec<u8>]) -> Seen {
 
 #[test]
 fn vanda_bitar_i_huvudena_lases_som_ffmpeg_laser_dem() {
-    // Krav i standarden som vi håller på och FFmpeg inte ser efter.
+    // Requirements in the standard that we enforce and FFmpeg does not check.
     const STRICTER: &[&str] = &["context_update_tile_id", "film_grain_params_ref_idx", "frame_width_minus_1", "frame_height_minus_1", "idLen", "matrix_coefficients", "num_y_points", "num_cb_points", "num_cr_points", "point_y_value", "point_cb_value", "point_cr_value", "reduced_still_picture_header", "showable_frame", "show_existing_frame", "tg_start", "tg_end", "tile_start_and_end_present_flag"];
-    // Det FFmpeg håller på och vi släpper igenom: det reserverade värdet 3 i
-    // chroma_sample_position och de avslutande bitarna i metadata.
+    // What FFmpeg enforces and we let through: the reserved value 3 in
+    // chroma_sample_position and the trailing bits in metadata.
     const LENIENT: &[&str] = &["chroma_sample_position", "trailing_one_bit", "trailing_zero_bit"];
     const NAMES: &[&str] = &["aom-rt", "aom-tile-groups", "aom-superres", "aom-resize", "aom-12", "aom-error-resilient", "aom-grain5", "aom-timing", "aom-sframe", "aom-still", "aom-deltaq", "aom-qm", "rav1e-switch", "rav1e-hdr"];
     let streams: Vec<(&str, Arc<Stream>)> = NAMES.iter().map(|name| (*name, stream(name))).collect();
@@ -2000,7 +2000,7 @@ fn vanda_bitar_i_huvudena_lases_som_ffmpeg_laser_dem() {
         let (name, s) = &streams[rng.below(streams.len())];
         mutants.extend(mutant(name, s, &mut rng));
     }
-    // FFmpeg tar sina grunduppgifter ur första paketet, så det ska vara helt.
+    // FFmpeg takes its basic facts from the first packet, so that must be whole.
     let mut packets = vec![streams[0].1.packets[0].clone()];
     packets.extend(mutants.iter().flat_map(|m| m.packets.iter().cloned()));
     let traced = trace(&ivf_file(&packets));
@@ -2025,7 +2025,7 @@ fn vanda_bitar_i_huvudena_lases_som_ffmpeg_laser_dem() {
                 }
             }
             Some(Parted::Lenient(what, error, differs)) => {
-                // Det enda som får skilja i det FFmpeg hann skriva ut är just det värdet.
+                // The only thing that may differ in what FFmpeg had time to print is that very value.
                 let known = LENIENT.iter().any(|text| error.contains(text) && differs.as_ref().is_none_or(|differs| differs.contains(text)));
                 if !known {
                     problems.push(format!("{what}: vi läste där FFmpeg gav upp ({error}) {differs:?}"));
@@ -2038,10 +2038,10 @@ fn vanda_bitar_i_huvudena_lases_som_ffmpeg_laser_dem() {
 }
 
 // ---------------------------------------------------------------------------
-// Trasiga strömmar
+// Broken streams
 // ---------------------------------------------------------------------------
 
-/// Det som kommer ut ur tolken håller sig inom gränserna, vad som än gick in.
+/// What comes out of the parser stays within the bounds, whatever went in.
 fn check_bounds(obu: &Obu, unit: &[u8]) {
     let (h, tg) = match obu {
         Obu::Frame(h, tg) => (Some(h), Some(tg)),
@@ -2065,8 +2065,8 @@ fn check_bounds(obu: &Obu, unit: &[u8]) {
     }
 }
 
-/// Läser en byteskiva på alla sätt som finns. Ger antalet OBU:er som gick att
-/// läsa.
+/// Reads a byte slice in every way there is. Returns the number of OBUs that could be
+/// read.
 fn read_anything(data: &[u8]) -> usize {
     let mut parser = Parser::new();
     let mut read = 0;
@@ -2076,7 +2076,7 @@ fn read_anything(data: &[u8]) -> usize {
             read += 1;
         }
     }
-    // obu() tar själv reda på längden. Efter ett fel går det vidare med obu_length().
+    // obu() finds the length itself. After an error it goes on with obu_length().
     let mut parser = Parser::new();
     let mut pos = 0;
     while pos < data.len() {
@@ -2093,7 +2093,7 @@ fn read_anything(data: &[u8]) -> usize {
         assert!(used > 0 && used <= data.len() - pos);
         pos += used;
     }
-    // Samma byte som bilaga B och som av1C.
+    // The same bytes as annex B and as av1C.
     for temporal_unit in obu::annexb_units(data) {
         let mut parser = Parser::new();
         for unit in obu::annexb_obus(temporal_unit) {
@@ -2108,9 +2108,9 @@ fn read_anything(data: &[u8]) -> usize {
     read
 }
 
-/// Varje huvud avklippt efter varje antal byte, med en OBU-längd som stämmer
-/// med det som finns kvar: det ska bli ett fel, inte en krasch och inte ett
-/// huvud med påhittade värden.
+/// Every header cut off after every number of bytes, with an OBU length that agrees
+/// with what is left: it must be an error, not a crash and not a
+/// header with made-up values.
 #[test]
 fn avklippta_huvuden_ger_fel() {
     let mut cuts = 0;
@@ -2121,15 +2121,15 @@ fn avklippta_huvuden_ger_fel() {
             for (unit, t) in obu::split(packet).zip(&traced.obus) {
                 let hdr = obu::obu_header(unit).unwrap();
                 let payload = &unit[hdr.header_len..];
-                // Så många byte av nyttolasten tar huvudet, enligt facit.
+                // This many bytes of the payload are taken by the header, according to the reference.
                 let bits = t.parts.iter().filter(|(title, _)| title != "Tile Group").flat_map(|(_, elements)| elements).map(Element::end).max().unwrap_or(0);
                 let end = bits.div_ceil(8).saturating_sub(hdr.header_len).min(payload.len());
                 if hdr.obu_type != OBU_TEMPORAL_DELIMITER && hdr.obu_type != OBU_TILE_GROUP {
                     for len in 0..end {
                         let cut = make_obu(hdr.obu_type, None, &payload[..len]);
                         let result = parser.clone().obu_whole(&cut);
-                        // I metadata ser vi inte efter de avslutande bitarna: där
-                        // räcker det att alla värden finns.
+                        // In metadata we do not check the trailing bits: there
+                        // it is enough that all values are present.
                         let values_missing = hdr.obu_type != OBU_METADATA || len + 1 < end;
                         assert!(result.is_err() || !values_missing, "{name}: {len} byte av {end} gick att läsa som sort {}", hdr.obu_type);
                         cuts += 1;
@@ -2153,16 +2153,16 @@ fn trasiga_strommar_ger_fel_men_aldrig_krasch() {
         let mut data = streams[rng.below(streams.len())].clone();
         let flip = |data: &mut [u8], bit: usize| data[bit / 8] ^= 0x80 >> (bit % 8);
         match round % 5 {
-            // Avklippt.
+            // Cut off.
             0 => data.truncate(rng.below(data.len())),
-            // Bitar vända var som helst.
+            // Bits flipped anywhere.
             1 => {
                 for _ in 0..1 + rng.below(8) {
                     let bit = rng.below(data.len() * 8);
                     flip(&mut data, bit);
                 }
             }
-            // Bitar vända i början av en OBU, där huvudena står.
+            // Bits flipped at the start of an OBU, where the headers are.
             2 => {
                 let offsets = obu_offsets(&data);
                 let at = offsets[rng.below(offsets.len())];
@@ -2171,12 +2171,12 @@ fn trasiga_strommar_ger_fel_men_aldrig_krasch() {
                     flip(&mut data, bit);
                 }
             }
-            // En bit borta.
+            // A piece missing.
             3 => {
                 let from = rng.below(data.len());
                 data.drain(from..(from + 1 + rng.below(40)).min(data.len()));
             }
-            // Skräp över en bit.
+            // Junk over a piece.
             _ => {
                 let from = rng.below(data.len());
                 let len = 1 + rng.below(16);
@@ -2191,12 +2191,12 @@ fn trasiga_strommar_ger_fel_men_aldrig_krasch() {
 }
 
 // ---------------------------------------------------------------------------
-// Strömmar som kodarna inte gör: byggda av riktiga, bit för bit
+// Streams that the encoders do not make: built from real ones, bit by bit
 // ---------------------------------------------------------------------------
 
 #[test]
 fn kort_referenslista_ger_referenserna_som_avkodarna_valjer() {
-    // Kodarens egen lista skriven kort: bilderna ska bli som förut.
+    // The encoder's own list written short: the pictures must be as before.
     let s = stream("aom-kf");
     let (short, _, rewritten) = short_signaling_pair(&s, &mut None);
     assert!(rewritten >= 4 && short.len() == s.packets.len(), "{rewritten} huvuden, {} paket", short.len());
@@ -2206,18 +2206,18 @@ fn kort_referenslista_ger_referenserna_som_avkodarna_valjer() {
         assert_eq!(original.len(), shown, "{decoder}");
         assert_eq!(decoded(decoder, &short), original, "{decoder}");
     }
-    // Slumpade last_frame_idx och gold_frame_idx: bilderna blir skräp, men
-    // samma skräp som när listan vi räknade ut står utskriven.
+    // Random last_frame_idx and gold_frame_idx: the pictures become junk, but
+    // the same junk as when the list we worked out is written explicitly.
     for (name, seed) in [("aom-kf", 5), ("aom-screen", 7)] {
         let s = stream(name);
         let (short, explicit, _) = short_signaling_pair(&s, &mut Some(Rng(seed)));
         let (a, b) = (decoded("libdav1d", &short), decoded("libdav1d", &explicit));
         assert!(a.len() >= 4 && a == b, "{name}: dav1d gav {} och {} bilder", a.len(), b.len());
-        // libaom håller dessutom på kravet att LAST och GOLDEN ligger bakåt i
-        // tiden, och slutar där det bryts.
+        // libaom also enforces the requirement that LAST and GOLDEN are backwards in
+        // time, and stops where it is broken.
         let (a, b) = (decoded("libaom-av1", &short), decoded("libaom-av1", &explicit));
         assert!(!a.is_empty() && a.len() <= b.len() && a[..] == b[..a.len()], "{name}: libaom gav {} och {} bilder", a.len(), b.len());
-        // Resten av varje huvud läser FFmpeg som vi.
+        // The rest of each header FFmpeg reads as we do.
         let seen = agrees_with_ffmpeg(name, &short);
         assert!(seen.set("frame_refs_short_signaling"));
     }
@@ -2226,8 +2226,8 @@ fn kort_referenslista_ger_referenserna_som_avkodarna_valjer() {
 #[test]
 fn dold_key_frame_som_visas_senare_fyller_alla_platser() {
     let s = stream("aom-kf");
-    // Andra key frame i strömmen: den görs om till en dold bild som visas med
-    // show_existing_frame direkt efter.
+    // The second key frame in the stream: it is made into a hidden picture that is shown with
+    // show_existing_frame directly after.
     let is_key = |t: &TraceObu| t.part("Frame Header").is_some_and(|e| find(e, "frame_type", &[]).is_some_and(|e| e.value == 0));
     let n = (1..s.packets.len()).find(|&n| s.trace[n].obus.iter().any(is_key)).expect("en key frame till");
     let mut parser = Parser::new();
@@ -2247,13 +2247,13 @@ fn dold_key_frame_som_visas_senare_fyller_alla_platser() {
         let payload = obu::obu_header(unit).unwrap().header_len * 8;
         let show = find(elements, "show_frame", &[]).unwrap();
         assert_eq!(show.value, 1);
-        // refresh_frame_flags står precis före frame_size().
+        // refresh_frame_flags stands right before frame_size().
         let size = ["frame_width_minus_1", "use_superres", "render_and_frame_size_different"].iter().filter_map(|name| find(elements, name, &[])).map(|e| e.pos).min().unwrap();
         let hidden = rebuild_frame(unit, t, |w, unit, _, end| {
             w.copy(unit, payload, show.pos);
             w.f(1, false); // show_frame
             w.f(1, true); // showable_frame
-            w.f(1, true); // error_resilient_mode, som en visad key frame har underförstått
+            w.f(1, true); // error_resilient_mode, which is implied for a shown key frame
             w.copy(unit, show.pos + 1, size);
             w.f(8, 1u8 << slot); // refresh_frame_flags
             if seq.enable_order_hint {
@@ -2280,25 +2280,25 @@ fn dold_key_frame_som_visas_senare_fyller_alla_platser() {
         let Ok(Obu::FrameHeader(x)) = parser.obu_whole(&show_existing) else { panic!("show_existing_frame gick inte att läsa") };
         assert!(x.show_existing_frame && x.show_frame && x.frame_to_show_map_idx == slot && x.frame_type == KEY_FRAME && x.refresh_frame_flags == 0xff);
         assert_eq!((x.upscaled_width, x.frame_height, x.order_hint), (h.upscaled_width, h.frame_height, h.order_hint));
-        // 7.21 och 7.20: varje plats är nu den visade bilden.
+        // 7.21 and 7.20: every slot is now the shown picture.
         for r in parser.refs() {
             assert!(r.ref_valid && !r.showable_frame && r.ref_frame_type == KEY_FRAME && r.ref_order_hint == h.order_hint && r.ref_frame_width == h.frame_width);
         }
-        // En key frame får visas så här en enda gång.
+        // A key frame may be shown like this only once.
         assert_eq!(parser.clone().obu_whole(&show_existing).err(), Some(Error::Invalid("showable_frame")));
         packet.extend(hidden);
         packet.extend(show_existing);
     }
     let mut packets = s.packets.clone();
     packets[n] = packet;
-    // Bilderna efter ser precis samma platser som i originalet.
+    // The pictures after see exactly the same slots as in the original.
     let ours = feed(&mut Parser::new(), &packets);
     let original = feed(&mut Parser::new(), &s.packets);
     let after = original.headers.len() - before_packets - 1;
     assert!(after >= 2 && ours.headers.len() == original.headers.len() + 1 && ours.tiles == original.tiles);
-    // En sak får skilja: OrderHints som en intra-bild sparar är de som råkade
-    // stå kvar (5.9.2 nollar dem bara för en key frame som visas direkt), och
-    // de används aldrig.
+    // One thing may differ: the OrderHints that an intra picture saves are those that happened
+    // to be left (5.9.2 only resets them for a key frame that is shown directly), and
+    // they are never used.
     let comparable = |h: &Arc<FrameHeader>| {
         let mut h = (**h).clone();
         h.refs = h.refs.map(|r| Arc::new(RefSlot { saved_order_hints: if r.ref_frame_type == KEY_FRAME { [0; NUM_REF_FRAMES] } else { r.saved_order_hints }, ..(*r).clone() }));
@@ -2306,7 +2306,7 @@ fn dold_key_frame_som_visas_senare_fyller_alla_platser() {
     };
     let (a, b) = (&ours.headers[ours.headers.len() - after..], &original.headers[original.headers.len() - after..]);
     assert!(a.iter().map(comparable).eq(b.iter().map(comparable)));
-    // Avkodarna ger samma bilder som för originalet, och FFmpeg läser som vi.
+    // The decoders give the same pictures as for the original, and FFmpeg reads as we do.
     for decoder in ["libdav1d", "libaom-av1"] {
         let (a, b) = (decoded(decoder, &packets), decoded(decoder, &s.packets));
         assert!(!a.is_empty() && a == b, "{decoder}: {} och {} bilder", a.len(), b.len());
@@ -2348,11 +2348,11 @@ fn show_existing_frame_med_bildnummer_och_tid() {
         assert!(h.show_existing_frame && h.show_frame && h.frame_to_show_map_idx == idx && h.frame_type == slot.ref_frame_type && h.refresh_frame_flags == 0, "{name}");
         assert_eq!((h.display_frame_id, h.frame_presentation_time), (if seq.frame_id_numbers_present_flag { slot.ref_frame_id } else { 0 }, if timed { 5 } else { 0 }), "{name}");
         assert_eq!((h.upscaled_width, h.frame_height, h.order_hint), (slot.ref_upscaled_width, slot.ref_frame_height, slot.ref_order_hint), "{name}");
-        // En bild som inte är key frame ändrar ingenting när den visas igen.
+        // A picture that is not a key frame changes nothing when it is shown again.
         assert!(shown.refs() == parser.refs(), "{name}");
         let seen = agrees_with_ffmpeg(name, &packets);
         assert!(seen.set("show_existing_frame") && (!seq.frame_id_numbers_present_flag || seen.0.contains_key("display_frame_id")), "{name}");
-        // Fel bildnummer: bilden på platsen är inte den som menas.
+        // Wrong picture number: the picture in the slot is not the one meant.
         if seq.frame_id_numbers_present_flag {
             let bad = build(slot.ref_frame_id ^ 1);
             assert_eq!(parser.clone().obu_whole(obu::split(&bad).nth(1).unwrap()).err(), Some(Error::MissingReference(idx)), "{name}");
@@ -2364,9 +2364,9 @@ fn show_existing_frame_med_bildnummer_och_tid() {
 fn upprepade_bildhuvuden_hoppas_over() {
     let s = stream("aom-tile-groups");
     let original = feed(&mut Parser::new(), &s.packets);
-    // Mellan två tile groups får huvudet komma igen (5.9.1, frame_header_copy).
-    // Med sorten OBU_FRAME_HEADER är det emot 6.8.1, men samma bitar en gång
-    // till tar vi emot ändå. FFmpeg gör det inte.
+    // Between two tile groups the header may come again (5.9.1, frame_header_copy).
+    // With the type OBU_FRAME_HEADER it is against 6.8.1, but the same bits once
+    // more we accept anyway. FFmpeg does not.
     for types in [&[OBU_REDUNDANT_FRAME_HEADER][..], &[OBU_REDUNDANT_FRAME_HEADER, OBU_FRAME_HEADER]] {
         let mut parser = Parser::new();
         let mut packets = Vec::new();
@@ -2397,7 +2397,7 @@ fn upprepade_bildhuvuden_hoppas_over() {
             agrees_with_ffmpeg("upprepade huvuden", &packets);
         }
     }
-    // Ett huvud med andra bitar mitt i en bild är inte en kopia.
+    // A header with other bits in the middle of a picture is not a copy.
     let all = units(&s, 1);
     let mut parser = Parser::new();
     feed(&mut parser, &s.packets[..1]);
@@ -2422,8 +2422,8 @@ fn lager_utanfor_arbetspunkten_hoppas_over() {
     let s = stream("aom-rt");
     let original = feed(&mut Parser::new(), &s.packets);
     let seq = original.headers[0].seq.clone();
-    // Två arbetspunkter. Den första, som är den vi tar, har bara lagret
-    // `kept` (tid, rum) i sig.
+    // Two operating points. The first, which is the one we take, only has the layer
+    // `kept` (time, space) in it.
     let layered = |kept: (u8, u8)| {
         let mut layered = (*seq).clone();
         layered.operating_points_cnt_minus_1 = 1;
@@ -2433,7 +2433,7 @@ fn lager_utanfor_arbetspunkten_hoppas_over() {
         layered.seq_tier[1] = layered.seq_tier[0];
         make_obu(OBU_SEQUENCE_HEADER, None, &write_sequence_header(&layered))
     };
-    // Varje OBU i `layers`, den ena efter den andra.
+    // Every OBU in `layers`, one after the other.
     let rebuilt = |kept: (u8, u8), layers: &[(u8, u8)]| -> Vec<Vec<u8>> {
         let rebuild = |packet: &Vec<u8>| {
             let mut out = Vec::new();
@@ -2449,14 +2449,14 @@ fn lager_utanfor_arbetspunkten_hoppas_over() {
         };
         s.packets.iter().map(rebuild).collect()
     };
-    // Lagret (1, 1) är det som är med: inget hoppas över, och lagret står i huvudena.
+    // Layer (1, 1) is the one included: nothing is skipped, and the layer is in the headers.
     let packets = rebuilt((1, 1), &[(1, 1)]);
     let read = feed(&mut Parser::new(), &packets);
     assert!(read.tiles == original.tiles && read.ignored == original.ignored && read.headers.len() == original.headers.len());
     assert!(read.headers.iter().all(|h| (h.temporal_id, h.spatial_id) == (1, 1) && h.seq.operating_point_idc_selected == 0x202));
     let seen = agrees_with_ffmpeg("lager", &packets);
     assert!(seen.set("temporal_id") && seen.set("spatial_id") && seen.set("operating_points_cnt_minus_1") && seen.set("operating_point_idc"));
-    // Varje bild en gång till i ett lager utanför arbetspunkten: kopiorna försvinner.
+    // Every picture once more in a layer outside the operating point: the copies disappear.
     for dropped in [(0, 1), (1, 0), (2, 3)] {
         let packets = rebuilt((0, 0), &[(0, 0), dropped]);
         let read = feed(&mut Parser::new(), &packets);
@@ -2476,7 +2476,7 @@ fn metadata_utfyllnad_och_okanda_obuer() {
         Ok(other) => panic!("metadata blev {other:?}"),
         Err(error) => Err(error),
     };
-    // ITU-T T.35: landskoden och allt efter den, utan de avslutande bitarna.
+    // ITU-T T.35: the country code and everything after it, without the trailing bits.
     assert_eq!(metadata(&mut parser, &[4, 0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x80]), Ok(Metadata::ItutT35([0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04].into())));
     assert_eq!(metadata(&mut parser, &[4, 0xb5, 1, 2, 0x80, 0, 0]), Ok(Metadata::ItutT35([0xb5, 1, 2].into())));
     assert_eq!(metadata(&mut parser, &[4, 0xff, 0x12, 9, 0x80]), Ok(Metadata::ItutT35([0xff, 0x12, 9].into())));
@@ -2492,12 +2492,12 @@ fn metadata_utfyllnad_och_okanda_obuer() {
     w.f(32, 0x0000_0050u32);
     let mdcv = Metadata::HdrMdcv { primary_chromaticity_x: [1000, 3000, 5000], primary_chromaticity_y: [2000, 4000, 6000], white_point_chromaticity_x: 7000, white_point_chromaticity_y: 8000, luminance_max: 0x1234_5678, luminance_min: 0x50 };
     assert_eq!(metadata(&mut parser, &w.trailing()), Ok(mdcv));
-    // 5.8.5 och 5.8.6 med alla delar: läses och släpps.
+    // 5.8.5 and 5.8.6 with all parts: read and dropped.
     let mut w = BitWriter::default();
     w.f(8, METADATA_TYPE_SCALABILITY);
     w.f(8, 14u8); // scalability_mode_idc = SCALABILITY_SS
     w.f(2, 1u8); // spatial_layers_cnt_minus_1
-    w.f(3, 7u8); // alla tre delarna finns
+    w.f(3, 7u8); // all three parts are present
     w.f(3, 0u8);
     for layer in 0..2u32 {
         w.f(16, 320 * (layer + 1));
@@ -2531,15 +2531,15 @@ fn metadata_utfyllnad_och_okanda_obuer() {
     let timecode = w.trailing();
     assert_eq!(metadata(&mut parser, &timecode), Ok(Metadata::Timecode));
     assert_eq!(metadata(&mut parser, &timecode[..3]), Err(Error::Truncated));
-    // Okända sorter ges vidare med sitt nummer.
+    // Unknown types are passed on with their number.
     assert_eq!(metadata(&mut parser, &[40, 1, 2, 0x80]), Ok(Metadata::Unknown(40)));
     assert_eq!(metadata(&mut parser, &[0xac, 0x02, 0x80]), Ok(Metadata::Unknown(300)));
-    // Utfyllnad, tile list (stora rutor, utanför det vi läser) och reserverade sorter.
+    // Padding, tile list (large tiles, outside what we read) and reserved types.
     for obu_type in [OBU_PADDING, OBU_TILE_LIST, 0, 9, 14] {
         assert!(matches!(parser.obu_whole(&make_obu(obu_type, None, &[1, 2, 3, 0x80])), Ok(Obu::Ignored)), "sort {obu_type}");
         assert!(matches!(parser.obu_whole(&make_obu(obu_type, Some((3, 1)), &[])), Ok(Obu::Ignored)), "sort {obu_type}");
     }
-    // Förbjuden bit och en längd som går utanför.
+    // Forbidden bit and a length that goes outside.
     assert_eq!(parser.obu_whole(&[0x92, 0]).err(), Some(Error::Invalid("obu_forbidden_bit")));
     assert_eq!(parser.obu(&[0x12, 5, 0]).err(), Some(Error::Truncated));
 }
@@ -2562,8 +2562,8 @@ fn rutornas_byte_ligger_dar_storleksfalten_sager() {
             assert_eq!(tg.last, tg.tg_end + 1 == h.num_tiles(), "{name}");
             assert_eq!(parser.frame_header().is_some(), !tg.last, "{name}: bilden är klar efter sista gruppen");
             next = if tg.last { 0 } else { tg.tg_end + 1 };
-            // Varje ruta utom gruppens sista har sin storlek minus ett framför
-            // sig, minst betydande byte först. Den sista går till OBU:ns slut.
+            // Every tile except the last of the group has its size minus one in front of
+            // it, least significant byte first. The last one goes to the end of the OBU.
             let base = unit.as_ptr() as usize;
             for (i, tile) in tg.tiles.iter().enumerate() {
                 let start = tile.as_ptr() as usize - base;
@@ -2582,7 +2582,7 @@ fn rutornas_byte_ligger_dar_storleksfalten_sager() {
 }
 
 // ---------------------------------------------------------------------------
-// Tolkens minne mellan OBU:erna
+// The parser's memory between the OBUs
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -2590,25 +2590,25 @@ fn fel_som_beror_pa_det_som_kom_fore() {
     let rt = stream("aom-rt");
     let (first, second) = (units(&rt, 0), units(&rt, 1));
     let (sequence, key, inter) = (&first[1], first.last().unwrap(), second.last().unwrap());
-    // Utan sekvenshuvud går ingen bild att läsa.
+    // Without a sequence header no picture can be read.
     assert_eq!(Parser::new().obu_whole(key).err(), Some(Error::NoSequenceHeader));
-    // Utan key frame finns inga referenser.
+    // Without a key frame there are no references.
     let mut parser = Parser::new();
     assert!(matches!(parser.obu_whole(sequence), Ok(Obu::SequenceHeader(_, true))));
     assert!(matches!(parser.obu_whole(sequence), Ok(Obu::SequenceHeader(_, false))), "samma huvud igen är ingen ändring");
     assert!(matches!(parser.obu_whole(inter), Err(Error::MissingReference(_))));
-    // Referenser med annat bitdjup än bilden.
+    // References with another bit depth than the picture.
     let deep = stream("aom-10");
     let mut parser = Parser::new();
     feed(&mut parser, &rt.packets);
     assert!(matches!(parser.obu_whole(&units(&deep, 0)[1]), Ok(Obu::SequenceHeader(_, true))));
     assert!(matches!(parser.obu_whole(&units(&deep, 1)[1]), Err(Error::ReferenceFormat(_))));
-    // Referenser som är mer än dubbelt så breda som bilden.
+    // References that are more than twice as wide as the picture.
     let mut parser = Parser::new();
     feed(&mut parser, &stream("aom").packets);
     parser.obu_whole(sequence).unwrap();
     assert!(matches!(parser.obu_whole(inter), Err(Error::ReferenceScale(_))));
-    // En bild som är större än avkodaren tar emot.
+    // A picture that is larger than the decoder accepts.
     let Ok(Obu::SequenceHeader(seq, _)) = Parser::new().obu_whole(sequence) else { panic!("sekvenshuvudet") };
     let mut wide = (*seq).clone();
     wide.frame_width_bits_minus_1 = 15;
@@ -2616,7 +2616,7 @@ fn fel_som_beror_pa_det_som_kom_fore() {
     let mut parser = Parser::new();
     parser.obu_whole(&make_obu(OBU_SEQUENCE_HEADER, None, &write_sequence_header(&wide))).unwrap();
     assert!(matches!(parser.obu_whole(key), Err(Error::Unsupported(_))));
-    // reset() glömmer bilderna men behåller sekvenshuvudet.
+    // reset() forgets the pictures but keeps the sequence header.
     let mut parser = Parser::new();
     feed(&mut parser, &rt.packets);
     assert!(parser.refs().iter().all(|r| r.ref_valid));
@@ -2624,7 +2624,7 @@ fn fel_som_beror_pa_det_som_kom_fore() {
     assert!(parser.sequence_header().is_some() && parser.frame_header().is_none() && parser.refs().iter().all(|r| !r.ref_valid));
     assert!(matches!(parser.obu_whole(inter), Err(Error::MissingReference(_))));
     assert!(matches!(parser.obu_whole(key), Ok(Obu::Frame(..))));
-    // obu() ger samma sak som split() och obu_whole(), och längden.
+    // obu() gives the same thing as split() and obu_whole(), and the length.
     let data = rt.packets.concat();
     let (mut a, mut b) = (Parser::new(), Parser::new());
     let mut pos = 0;
@@ -2644,7 +2644,7 @@ fn en_bild_som_inte_blir_hel_lamnar_tomma_platser_om_den_inte_lagas() {
     let mut parser = Parser::new();
     feed(&mut parser, &s.packets[..1]);
     let start = parser.clone();
-    // Bildhuvudet och den första av bildens tre tile groups.
+    // The frame header and the first of the picture's three tile groups.
     let all = units(&s, 1);
     let mut header = None;
     let mut fed = 0;
@@ -2668,8 +2668,8 @@ fn en_bild_som_inte_blir_hel_lamnar_tomma_platser_om_den_inte_lagas() {
     assert!(!h.show_existing_frame && h.refresh_frame_flags != 0 && fed < all.len());
     assert!(parser.frame_header().is_some_and(|open| Arc::ptr_eq(open, &h)));
     assert!(parser.refs() == start.refs(), "inget ändras förrän bilden är hel");
-    // Bilden blir aldrig hel: nästa temporal unit kommer. Platserna den
-    // skulle ha fyllt har ingenting att visa.
+    // The picture is never whole: the next temporal unit comes. The slots it
+    // would have filled have nothing to show.
     let mut lost = parser.clone();
     assert!(matches!(lost.obu_whole(&all[0]), Ok(Obu::TemporalDelimiter)));
     assert!(lost.frame_header().is_none());
@@ -2677,7 +2677,7 @@ fn en_bild_som_inte_blir_hel_lamnar_tomma_platser_om_den_inte_lagas() {
         assert_eq!(r.ref_valid, (h.refresh_frame_flags >> i) & 1 == 0, "plats {i}");
     }
     assert!(!lost.end_frame(&h), "för sent att laga");
-    // end_frame() före nästa bild: platserna blir som om bilden vore hel.
+    // end_frame() before the next picture: the slots become as if the picture were whole.
     let mut mended = parser.clone();
     assert!(mended.end_frame(&h) && !mended.end_frame(&h) && mended.frame_header().is_none());
     let mut whole = start.clone();
@@ -2687,28 +2687,28 @@ fn en_bild_som_inte_blir_hel_lamnar_tomma_platser_om_den_inte_lagas() {
         }
     }
     assert!(mended.refs() == whole.refs());
-    // Efter sista tile group är bilden redan klar: end_frame() gör ingenting.
+    // After the last tile group the picture is already done: end_frame() does nothing.
     let done = whole.clone();
     assert!(!whole.end_frame(&h) && whole.refs() == done.refs());
-    // Rutorna som ändå kommer efter lagningen hör inte till någon bild.
+    // The tiles that come anyway after the repair do not belong to any picture.
     let late = all[fed..].iter().take_while(|unit| obu::obu_header(unit).unwrap().obu_type == OBU_TILE_GROUP).count();
     assert!(late > 0);
     for unit in &all[fed..fed + late] {
-        assert_eq!(mended.obu_whole(unit).err(), Some(Error::Invalid("tile group utan bildhuvud")));
+        assert_eq!(mended.obu_whole(unit).err(), Some(Error::Invalid("tile group without a picture header")));
     }
-    // Sedan går resten av strömmen att läsa.
+    // Then the rest of the stream can be read.
     for unit in &all[fed + late..] {
         mended.obu_whole(unit).unwrap();
     }
     feed(&mut mended, &s.packets[2..]);
     assert!(mended.refs().iter().all(|r| r.ref_valid));
-    // Utan lagning saknas referensen för bilderna efter.
+    // Without the repair the reference is missing for the pictures after.
     let broken = s.packets[2..].iter().flat_map(|packet| obu::split(packet)).any(|unit| matches!(lost.obu_whole(unit), Err(Error::MissingReference(_))));
     assert!(broken, "någon bild efter borde sakna sin referens");
 }
 
 // ---------------------------------------------------------------------------
-// Andra förpackningar och en avkodares syn på bilderna
+// Other containers and a decoder's view of the pictures
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -2721,7 +2721,7 @@ fn bilaga_b_ger_samma_huvuden_och_rutor() {
     let mut read = Parsed::default();
     let mut without_size = 0;
     for packet in &packets {
-        // Ett paket är en temporal unit med sin längd framför sig.
+        // A packet is a temporal unit with its length in front of it.
         let mut temporal_units = obu::annexb_units(packet);
         let temporal_unit = temporal_units.next().expect("en temporal unit");
         assert!(temporal_units.next().is_none() && temporal_units.remainder().is_empty());
@@ -2734,7 +2734,7 @@ fn bilaga_b_ger_samma_huvuden_och_rutor() {
     }
     assert!(without_size > 0, "ingen OBU utan storleksfält");
     assert!(read.headers.len() == plain.headers.len() && read.headers == plain.headers && read.tiles == plain.tiles);
-    // Avklippt: det som går att dela ges, resten blir över.
+    // Cut off: what can be split is returned, the rest is left over.
     let cut = &packets[0][..packets[0].len() - 1];
     let mut temporal_units = obu::annexb_units(cut);
     assert!(temporal_units.next().is_none() && temporal_units.remainder().len() == cut.len());
@@ -2753,7 +2753,7 @@ fn av1c_ur_en_mp4_fil_ger_sekvenshuvudet() {
         let seq = &s.headers[0].seq;
         assert_eq!((c.version, c.seq_profile, c.seq_level_idx_0, c.seq_tier_0), (1, seq.seq_profile, seq.seq_level_idx[0], seq.seq_tier[0]), "{name}");
         assert_eq!((c.high_bitdepth, c.twelve_bit, c.monochrome, c.chroma_subsampling_x, c.chroma_subsampling_y, c.chroma_sample_position), (seq.high_bitdepth, seq.twelve_bit, seq.mono_chrome, seq.subsampling_x, seq.subsampling_y, seq.chroma_sample_position), "{name}");
-        // configOBUs: strömmens eget sekvenshuvud.
+        // configOBUs: the stream's own sequence header.
         let mut parser = Parser::new();
         let mut units = obu::split(c.config_obus);
         let mut found = false;
@@ -2770,7 +2770,7 @@ fn av1c_ur_en_mp4_fil_ger_sekvenshuvudet() {
     }
 }
 
-/// Det ffprobe med libdav1d säger om varje bild som visas.
+/// What ffprobe with libdav1d says about each picture that is shown.
 fn probed(packets: &[Vec<u8>]) -> Vec<HashMap<String, String>> {
     let args = strings(&["-hide_banner", "-loglevel", "error", "-threads", "1", "-export_side_data", "film_grain", "-c:v", "libdav1d", "-f", "ivf", "-i", "-", "-show_frames", "-of", "compact"]);
     let (out, _) = run("ffprobe", &args, &ivf_file(packets));
@@ -2778,8 +2778,8 @@ fn probed(packets: &[Vec<u8>]) -> Vec<HashMap<String, String>> {
     String::from_utf8_lossy(&out).lines().filter(|line| line.starts_with("frame|")).map(fields).collect()
 }
 
-/// Storleken på varje bild som visas och filmkornet som ska läggas på den,
-/// jämfört med vad en riktig avkodare kom fram till.
+/// The size of each picture that is shown and the film grain to be applied to it,
+/// compared with what a real decoder arrived at.
 #[test]
 fn storlek_och_filmkorn_for_varje_visad_bild_stammer_med_dav1d() {
     const NAMES: &[&str] = &["aom-resize", "aom-resize-random", "aom-superres", "aom-superres-random", "aom-sframe", "svt-resize", "svt-superres", "aom-grain1", "aom-grain5", "aom-grain9", "aom-grain16", "aom-denoise", "svt-grain", "rav1e-grain"];

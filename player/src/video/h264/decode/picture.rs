@@ -1,5 +1,5 @@
-//! Det som gäller för en hel bild och för en skiva medan den avkodas:
-//! referenserna, vikterna och trösklarna.
+//! What applies to a whole picture and to a slice while it is being decoded:
+//! the references, the weights and the thresholds.
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use crate::video::h264::bits::{Fault, Res};
 use crate::video::h264::slice::SliceType;
 use crate::video::h264::{Picture, Pps, Slice, Sps, Structure};
 
-/// Varför en bild inte går att avkoda här, om den inte gör det.
+/// Why a picture cannot be decoded here, if it cannot.
 pub fn unsupported(picture: &Picture) -> Option<&'static str> {
     let (sps, pps) = (&picture.sps, &picture.pps);
     if let Some(why) = sps.unsupported() {
@@ -22,37 +22,37 @@ pub fn unsupported(picture: &Picture) -> Option<&'static str> {
         return Some("skivgrupper (FMO)");
     }
     if picture.slices.iter().any(|s| matches!(s.header.slice_type, SliceType::Sp | SliceType::Si)) {
-        return Some("SP- och SI-skivor");
+        return Some("SP and SI slices");
     }
     None
 }
 
-/// Formen på ytan som bilden behöver.
+/// The shape of the surface that the picture needs.
 pub fn geometry(picture: &Picture) -> Geometry {
     let sps = &picture.sps;
     Geometry { mbw: sps.mb_width() as usize, mbh: sps.mb_height() as usize, chroma: sps.chroma_array_type(), depth: sps.bit_depth_luma }
 }
 
-/// En bild i bildminnet som den här bilden kan hämta från.
+/// A picture in the decoded picture buffer that this picture can fetch from.
 pub struct Reference<P: Pixel> {
-    /// `None` när bilden saknas eller är den yta vi själva skriver i.
+    /// `None` when the picture is missing or is the surface we are writing to ourselves.
     pub surface: Option<Arc<Surface<P>>>,
-    /// Den andra halvan av bilden vi avkodar: läses ur vår egen yta.
+    /// The other half of the picture we are decoding: read from our own surface.
     pub own: bool,
     pub id: u32,
-    /// Bildordning för övre och nedre fältet, och för hela bilden.
+    /// Picture order count for the top and bottom field, and for the whole picture.
     pub poc: [i32; 2],
     pub frame_poc: i32,
-    /// Så många rader och makroblock vet vi är färdiga.
+    /// This many rows and macroblocks are known to be finished.
     pub rows: Cell<usize>,
     pub mbs: Cell<usize>,
     pub layout: Cell<Layout>,
-    /// Bilden har använts av något makroblock.
+    /// The picture has been used by some macroblock.
     pub used: Cell<bool>,
 }
 
 impl<P: Pixel> Reference<P> {
-    /// Väntar tills lumaraden `row` är färdig, och minns att bilden används.
+    /// Waits until luma row `row` is finished, and remembers that the picture is used.
     #[inline(always)]
     pub fn ready(&self, row: usize) {
         self.used.set(true);
@@ -71,53 +71,53 @@ impl<P: Pixel> Reference<P> {
     }
 }
 
-/// En plats i en referenslista.
+/// A position in a reference list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Entry {
-    /// Plats i `Frame::references`.
+    /// Position in `Frame::references`.
     pub frame: u8,
-    /// 0 för hela bilden, 1 för övre fältet och 2 för nedre.
+    /// 0 for the whole picture, 1 for the top field and 2 for the bottom.
     pub part: u8,
     pub long_term: bool,
-    /// Platsen var tom, eller bilden fanns inte: något annat står här.
+    /// The position was empty, or the picture did not exist: something else is here.
     pub missing: bool,
 }
 
-/// Det som är lika för alla skivor i bilden.
+/// What is the same for all slices in the picture.
 pub struct Frame<P: Pixel> {
     pub picture: Box<Picture>,
-    /// Kanterna filtreras inte, se `Decoder::set_coarse`.
+    /// The edges are not filtered, see `Decoder::set_coarse`.
     pub coarse: bool,
     pub geometry: Geometry,
     pub mbw: usize,
-    /// Makroblockrader i det som avkodas: hela bilden eller ett fält.
+    /// Macroblock rows in what is being decoded: the whole picture or one field.
     pub rows: usize,
-    /// Ett fält avkodas, och i så fall om det är det nedre.
+    /// A field is being decoded, and if so whether it is the bottom one.
     pub field: Option<bool>,
     pub mbaff: bool,
     pub cabac: bool,
     pub depth: u8,
-    /// Största provvärdet.
+    /// Largest sample value.
     pub max: i32,
     /// QpBdOffset.
     pub qp_offset: i32,
-    /// QPc för Cb och Cr, för varje QPY + QpBdOffset (8.5.8 med 7-36).
+    /// QPc for Cb and Cr, for each QPY + QpBdOffset (8.5.8 with 7-36).
     pub chroma_qp: [[i8; 88]; 2],
     pub scales: Box<Scales>,
-    /// Makroblock med QP'Y noll är förlustfria.
+    /// Macroblocks with QP'Y zero are lossless.
     pub lossless: bool,
-    /// Samma ordning som `Picture::refs`, och sist kanske en ersättare.
+    /// Same order as `Picture::refs`, and last perhaps a substitute.
     pub references: Vec<Reference<P>>,
-    /// Bilden som får stå i stället för en som saknas.
+    /// The picture that stands in for one that is missing.
     pub stand_in: Option<u8>,
-    /// Bildordning för övre fältet, nedre fältet och hela bilden.
+    /// Picture order count for the top field, the bottom field and the whole picture.
     pub poc: [i32; 3],
 }
 
 impl<P: Pixel> Frame<P> {
-    /// `surfaces` är ytorna för `picture.refs`, och `own` vår egen yta
-    /// när bilden är det andra fältet. `previous` är en äldre bild att
-    /// ta till när inget annat finns.
+    /// `surfaces` are the surfaces for `picture.refs`, and `own` is our own surface
+    /// when the picture is the second field. `previous` is an older picture to
+    /// fall back on when there is nothing else.
     pub fn new(
         picture: Box<Picture>,
         surfaces: Vec<Option<Arc<Surface<P>>>>,
@@ -155,7 +155,7 @@ impl<P: Pixel> Frame<P> {
                 Reference { surface, own, id: frame.id, poc, frame_poc, rows: Cell::new(0), mbs: Cell::new(0), layout: Cell::new(Layout::Frame), used: Cell::new(false) }
             })
             .collect();
-        // Den som visas närmast i tiden är mest lik, och av två lika nära den som har visats.
+        // The one shown closest in time is most alike, and of two equally close, the one already shown.
         let own = picture.poc[0].min(picture.poc[1]);
         let near = |(_, r): &(usize, &Reference<P>)| (r.frame_poc.abs_diff(own), r.frame_poc > own);
         let mut stand_in = references.iter().enumerate().filter(|r| r.1.surface.is_some()).min_by_key(near).map(|(at, _)| at as u8);
@@ -196,45 +196,45 @@ impl<P: Pixel> Frame<P> {
         }
     }
 
-    /// QPc för ett QPY.
+    /// QPc for a QPY.
     #[inline]
     pub fn qpc(&self, plane: usize, qp: i32) -> i32 {
         i32::from(self.chroma_qp[plane][(qp + self.qp_offset) as usize])
     }
 }
 
-/// Vikt och förskjutning för en plats i en lista (8.4.2.3).
+/// Weight and offset for a position in a list (8.4.2.3).
 #[derive(Clone, Copy, Default)]
 pub struct Weight {
-    /// Luma, Cb och Cr.
+    /// Luma, Cb and Cr.
     pub weight: [i32; 3],
     pub offset: [i32; 3],
-    /// Något står i strömmen för luma, och för kroma.
+    /// The stream has something for luma, and for chroma.
     pub set: [bool; 2],
 }
 
-/// Vikter som står i skivans huvud.
+/// Weights given in the slice header.
 pub struct Explicit {
-    /// logWD för luma och för kroma.
+    /// logWD for luma and for chroma.
     pub log_wd: [u32; 2],
     pub lists: [Vec<Weight>; 2],
 }
 
-/// "Ingen skalning" i `Slice::scale`: mvL0 = mvCol och mvL1 = 0.
+/// "No scaling" in `Slice::scale`: mvL0 = mvCol and mvL1 = 0.
 pub const UNSCALED: i32 = i32::MAX;
 
-/// Hur många platser en lista har som mest, räknat i fält för
-/// fältmakroblock i en helbild.
+/// The most positions a list has, counted in fields for
+/// field macroblocks in a frame.
 pub const LIST: usize = 32;
 
-/// Det som gäller för en skiva.
+/// What applies to one slice.
 pub struct SliceCtx {
-    /// 0 för P, 1 för B och 2 för I, som `Source::mb_type` vill ha det.
+    /// 0 for P, 1 for B and 2 for I, as `Source::mb_type` wants it.
     pub kind: usize,
-    /// Skivans nummer i bilden, från 1.
+    /// The number of the slice in the picture, from 1.
     pub id: u16,
     pub first_mb: usize,
-    /// Första makroblocket som inte får höra till skivan.
+    /// First macroblock that must not belong to the slice.
     pub limit: usize,
     /// SliceQPY.
     pub qp: i32,
@@ -245,23 +245,23 @@ pub struct SliceCtx {
     pub lists: [Vec<Entry>; 2],
     pub explicit: Option<Explicit>,
     pub implicit: bool,
-    /// w1 i det underförstådda läget för varje par av platser, för
-    /// helbilder eller fält, och för fältmakroblock i övre och nedre
-    /// fältet av en helbild.
+    /// w1 in implicit mode for each pair of positions, for
+    /// frames or fields, and for field macroblocks in the top and bottom
+    /// field of a frame.
     pub implicit_weights: [Vec<i16>; 3],
-    /// DistScaleFactor för varje plats i lista 0, på samma tre sätt.
+    /// DistScaleFactor for each position in list 0, in the same three ways.
     pub scale: [[i32; LIST]; 3],
-    /// Platsen i lista 0 för varje bild i `Frame::references`.
+    /// The position in list 0 for each picture in `Frame::references`.
     pub map: Vec<i8>,
-    /// Samma för fälten, när ett fält avkodas.
+    /// The same for the fields, when a field is being decoded.
     pub field_map: Vec<[i8; 2]>,
-    /// disable_deblocking_filter_idc, FilterOffsetA och FilterOffsetB.
+    /// disable_deblocking_filter_idc, FilterOffsetA and FilterOffsetB.
     pub filter: (u8, i32, i32),
-    /// Kantfiltrets trösklar för varje qPav.
+    /// The thresholds of the deblocking filter for each qPav.
     pub limits: [Limits; 52],
 }
 
-/// DistScaleFactor (8-197, 8-198, 8-201 och 8-202).
+/// DistScaleFactor (8-197, 8-198, 8-201 and 8-202).
 fn dist_scale(current: i32, poc0: i32, poc1: i32) -> i32 {
     let tb = current.wrapping_sub(poc0).clamp(-128, 127);
     let td = poc1.wrapping_sub(poc0).clamp(-128, 127);
@@ -277,7 +277,7 @@ impl SliceCtx {
             SliceType::P => 0,
             SliceType::B => 1,
             SliceType::I => 2,
-            _ => return Err(Fault::Unsupported("SP- och SI-skivor")),
+            _ => return Err(Fault::Unsupported("SP and SI slices")),
         };
         let qp = 26 + i32::from(pps.pic_init_qp_minus26) + i32::from(h.slice_qp_delta);
         if !(-frame.qp_offset..=51).contains(&qp) {
@@ -289,8 +289,8 @@ impl SliceCtx {
                 let found = slot.filter(|r| {
                     let reference = &frame.references[usize::from(r.index)];
                     let whole = r.part == Structure::Frame;
-                    // En helbild pekar på helbilder och ett fält på fält,
-                    // och bara det andra fältet i en bild på sin egen yta.
+                    // A frame points to frames and a field to fields,
+                    // and only the second field of a picture to its own surface.
                     whole == frame.field.is_none()
                         && if reference.own {
                             frame.picture.second_field && r.part != frame.picture.structure
@@ -342,7 +342,7 @@ impl SliceCtx {
                     .collect()
             };
             let mut lists = [convert(&table.l0), convert(&table.l1)];
-            // Listorna ska vara så långa som skivan säger.
+            // The lists must be as long as the slice says.
             for (list, &count) in lists.iter_mut().zip(&count) {
                 let plain = Weight { weight: [1 << log_wd[0], 1 << log_wd[1], 1 << log_wd[1]], ..Default::default() };
                 list.resize(count as usize, plain);
@@ -394,23 +394,23 @@ impl SliceCtx {
         Ok(this)
     }
 
-    /// Bildordning och långtidsmärke för en plats i en lista. `way` är
-    /// 0 för hela bilder eller ett fält som avkodas för sig, 1 och 2 för
-    /// fältmakroblock i övre och nedre fältet av en helbild.
+    /// Picture order count and long-term marking for a position in a list. `way` is
+    /// 0 for whole pictures or a field decoded on its own, 1 and 2 for
+    /// field macroblocks in the top and bottom field of a frame.
     fn poc<P: Pixel>(&self, frame: &Frame<P>, list: usize, index: usize, way: usize) -> Option<(i32, bool)> {
         let entry = if way == 0 { self.lists[list].get(index)? } else { self.lists[list].get(index / 2)? };
         let reference = frame.references.get(usize::from(entry.frame))?;
         let poc = match (way, entry.part) {
             (0, 0) => reference.frame_poc,
             (0, part) => reference.poc[usize::from(part - 1)],
-            // Jämnt index: samma fält som makroblocket. Udda: det andra.
+            // Even index: same field as the macroblock. Odd: the other one.
             (way, _) => reference.poc[(way - 1) ^ (index & 1)],
         };
         Some((poc, entry.long_term))
     }
 
-    /// Avstånden i bildordning: skalan för tidsdirekt förutsägelse
-    /// (8.4.1.2.3) och de underförstådda vikterna (8.4.3).
+    /// The distances in picture order count: the scale for temporal direct prediction
+    /// (8.4.1.2.3) and the implicit weights (8.4.3).
     fn distances<P: Pixel>(&mut self, frame: &Frame<P>) {
         let ways = if frame.mbaff { 3 } else { 1 };
         for way in 0..ways {
@@ -452,8 +452,8 @@ impl SliceCtx {
         }
     }
 
-    /// Bilden eller fältet som en plats i en lista pekar på, för ett
-    /// makroblock som är ett fält i en helbild eller inte.
+    /// The picture or field that a position in a list points to, for a
+    /// macroblock that is a field in a frame or not.
     #[inline]
     pub fn target(&self, list: usize, index: usize, field_mb: bool, bottom: bool) -> Entry {
         if field_mb {
@@ -465,7 +465,7 @@ impl SliceCtx {
         }
     }
 
-    /// Nyckeln för `MbInfo::ref_key`.
+    /// The key for `MbInfo::ref_key`.
     #[inline]
     pub fn key<P: Pixel>(&self, frame: &Frame<P>, entry: Entry) -> u32 {
         match frame.references.get(usize::from(entry.frame)) {

@@ -179,7 +179,7 @@ them, what is honestly left) is [`docs/SECURITY.md`](docs/SECURITY.md).
 The player is `player/` (dopeplayer: Rust, no crates - a new one is a new
 dependency, rule 10), its Python binding `player/python/dopeplayer.py`; the
 app's side of it is `media/dope_core.py`. It has tests of its own
-(`player/prova.sh`), and its comments are in Swedish.
+(`player/prova.sh`), and its comments and messages are in English (Swedish messages on request).
 
 The code is in five layers under `dopeiptv/`: `core/` (settings, stores,
 background work, no window), `providers/` (sources and services asked over the

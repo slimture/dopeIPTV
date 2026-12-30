@@ -1,41 +1,40 @@
-//! Hur länge en tyst men öppen förbindelse får vara tyst. Finns det mycket i
-//! förråd är det ingen brådska, och många servrar ger ett försprång och är
-//! sedan tysta tills verkligheten har kommit ikapp. Med ett konto som tål en
-//! förbindelse är varje omkoppling i onödan en risk.
+//! How long a silent but open connection may stay silent. With plenty in the buffer there is no
+//! hurry, and many servers give a head start and are then silent until real time has caught up. With
+//! an account that allows one connection, every needless reconnect is a risk.
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så mycket mer än uppkopplingen tar ska finnas kvar när vi kopplar om.
+/// This much more than connecting takes must be left when we reconnect.
 const MARGIN: f64 = 1.0;
-/// Så många gånger den vanliga gränsen som mest. Servern har sällan mer än så
-/// att ge på nytt, så efter det går något förlorat om förbindelsen är död.
+/// This many times the usual limit at most. The server rarely has more than that to give again, so
+/// after that something is lost if the connection is dead.
 const MOST: f64 = 3.0;
-/// Så mycket längre än den längsta tystnaden som gick över av sig själv.
+/// This much longer than the longest silence that ended by itself.
 const MORE: f64 = 1.25;
-/// Kortare än så är inget att minnas.
+/// Shorter than this is not worth remembering.
 pub const WORTH: f64 = 1.0;
-/// Så tidigt kopplar vi om när förrådet annars tar slut före den vanliga gränsen.
+/// This is how early we reconnect when the buffer would otherwise run out before the usual limit.
 const HASTY: f64 = 2.5;
-/// Så ofta som mest. En server som ger lite i taget med långa uppehåll får
-/// annars aldrig visa att tystnaden går över.
+/// This often at most. A server that gives a little at a time with long pauses would otherwise never
+/// get to show that the silence ends.
 const SELDOM: Duration = Duration::from_secs(300);
-/// Tätare än så frågar vi inte bara för att förrådet är litet.
+/// We do not ask more often than this just because the buffer is small.
 const SPACING: f64 = 1.0;
-/// Så länge får en server i appen vara tyst.
+/// This is how long a server in the app may be silent.
 const RELAY: f64 = 60.0;
 
 #[derive(Debug, Default)]
 struct Level {
     left: Option<f64>,
-    /// Finns när det spelas, för då minskar det.
+    /// Present when playing, because then it shrinks.
     since: Option<Instant>,
-    /// Det som väntar i minnet på att spelaren ska läsa det.
+    /// What waits in memory for the player to read it.
     kept: f64,
 }
 
-/// Så många sekunder spelaren har kvar. Spelaren skriver, nätet läser.
+/// How many seconds the player has left. The player writes, the network reads.
 #[derive(Clone, Default)]
 pub struct Supply(Arc<Mutex<Level>>);
 
@@ -60,19 +59,19 @@ impl Supply {
     }
 }
 
-/// Den längsta tystnaden som gick över av sig själv, för varje server, så
-/// länge programmet är i gång. Adresserna sparas inte.
+/// The longest silence that ended by itself, for each server, as long as the program is running. The
+/// addresses are not saved.
 #[derive(Clone, Default)]
 pub struct Servers(Arc<Mutex<HashMap<u64, Known>>>);
 
 #[derive(Default)]
 struct Known {
     quiet: f64,
-    /// När vi senast slutade spela något därifrån.
+    /// When we last stopped playing something from there.
     left: Option<Instant>,
 }
 
-/// Så länge kan servern räkna en förbindelse som vi har stängt. En gissning.
+/// How long the server may count a connection that we have closed. A guess.
 const COUNTED: Duration = Duration::from_secs(5);
 
 impl Servers {
@@ -102,7 +101,7 @@ impl Servers {
         self.change(host, port, |known| known.left = Some(Instant::now()));
     }
 
-    /// Slutade vi nyss, så att servern kan räkna den förbindelsen än?
+    /// Did we stop just now, so that the server may still count that connection?
     pub fn just_left(&self, host: &str, port: u16) -> bool {
         lock(&self.0).get(&Self::key(host, port)).and_then(|known| known.left).is_some_and(|left| left.elapsed() < COUNTED)
     }
@@ -110,28 +109,28 @@ impl Servers {
 
 pub struct Patience {
     pub supply: Supply,
-    /// Den vanliga gränsen, när inget annat är känt.
+    /// The usual limit, when nothing else is known.
     pub usual: f64,
-    /// Så lång tid tog den senaste uppkopplingen, till de första bytes.
+    /// How long the latest connect took, to the first bytes.
     pub opening: f64,
-    /// Så länge måste vi vänta innan vi får koppla upp på nytt.
+    /// How long we must wait before we may connect again.
     pub wait: f64,
-    /// När vi senast kopplade om före den vanliga gränsen.
+    /// When we last reconnected before the usual limit.
     pub hasty: Option<Instant>,
-    /// Den längsta tystnaden som gick över av sig själv.
+    /// The longest silence that ended by itself.
     pub shown: f64,
-    /// En server i appen. Är den tyst är det tjänsten bakom som är det, och då
-    /// hjälper det inte att koppla om.
+    /// A server in the app. If it is silent, the service behind it is, and then reconnecting does not
+    /// help.
     pub relay: bool,
 }
 
 impl Patience {
-    /// Så långt innan förrådet är slut ska en ny förbindelse sökas.
+    /// How long before the buffer ends a new connection must be sought.
     fn need(&self) -> f64 {
         self.opening * 2.0 + MARGIN
     }
 
-    /// Så länge får det vara tyst, när det har varit det i `silent` sekunder.
+    /// How long it may be silent, when it has been so for `silent` seconds.
     pub fn limit(&self, silent: f64, now: Instant) -> f64 {
         if self.relay {
             return self.usual.max(RELAY);
@@ -141,19 +140,19 @@ impl Patience {
         let lately = self.hasty.is_some_and(|at| now.saturating_duration_since(at) < SELDOM);
         let least = if lately { self.usual } else { HASTY.min(self.usual) }.max(shown);
         let last = self.supply.left(now).map_or(0.0, |left| silent + left - self.need() - self.wait);
-        // Hinner vi ändå inte före stoppet är det bättre att vara säker.
+        // If we cannot make it before the stall anyway, it is better to be sure.
         if last >= least { last.min(most) } else { self.usual.max(shown) }
     }
 
-    /// Vi kopplar om efter så lång tystnad.
+    /// We reconnect after a silence this long.
     pub fn gave_up(&mut self, silent: f64, now: Instant) {
         if silent < self.usual {
             self.hasty = Some(now);
         }
     }
 
-    /// Så länge väntar vi före nästa försök, när `wait` är det vanliga. Räcker
-    /// förrådet till ett försök till innan det är slut görs det i tid.
+    /// How long we wait before the next attempt, when `wait` is the usual. If the buffer lasts for one
+    /// more attempt before it ends, that attempt is made in time.
     pub fn before_end(&self, wait: Duration, now: Instant) -> Duration {
         let spare = self.supply.left(now).map_or(0.0, |left| left - self.need());
         if spare >= SPACING { wait.min(Duration::from_secs_f64(spare)) } else { wait }
@@ -175,7 +174,7 @@ mod tests {
             assert!((p.limit(0.0, now) - limit).abs() < 0.01, "{left}: {}", p.limit(0.0, now));
             assert!((p.limit(3.0, later(3.0)) - limit).abs() < 0.01, "samma svar medan tiden går");
         }
-        // Men inte tidigt gång på gång, och inte om servern har visat att det går över.
+        // But not early time after time, and not if the server has shown that the silence ends.
         p.supply.set(Some(5.0), true, now);
         p.gave_up(3.6, now);
         assert_eq!((p.limit(0.0, now), p.limit(0.0, now + SELDOM)), (5.0, 5.0));
@@ -185,7 +184,7 @@ mod tests {
         p.shown = 4.8;
         p.supply.set(Some(5.6), true, now);
         assert!((p.limit(0.0, now) - 6.0).abs() < 0.01);
-        // I paus tar det inte slut, och det som väntar i minnet räknas.
+        // When paused it does not run out, and what waits in memory counts.
         p.supply.set(Some(7.4), false, now);
         assert!((p.limit(4.0, later(4.0)) - 10.0).abs() < 0.01);
         p.supply.keep(2.0);

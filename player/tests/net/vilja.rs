@@ -1,4 +1,4 @@
-//! Det användaren har valt: inga nya försök, och högst så hög bild.
+//! What the user has chosen: no new attempts, and a limit on the picture height.
 use super::common::Temp;
 use super::rtmp::{How, Rtmp, USUAL, film};
 use super::server::{Server, respond};
@@ -8,7 +8,7 @@ use std::io::Write;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-/// Så mycket kom, och felet det slutade med.
+/// How much came, and the error it ended with.
 fn once(address: &str) -> (usize, Error) {
     let mut feed = Feed::new(address, Options { reconnect: false, waits: 100.0, ..hasty() }).unwrap();
     let (mut count, mut part, begun) = (0, vec![0; 64 << 10], Instant::now());
@@ -30,7 +30,7 @@ fn once(address: &str) -> (usize, Error) {
 fn utan_nya_forsok_sags_felet_direkt() {
     let server = Server::single(|r, s| match r.path.as_str() {
         "/nekad" => respond(s, "503 Busy", "", b""),
-        // En sändning som stängs, en som tystnar, och en fil som bryts.
+        // A live stream that is closed, one that goes silent, and a file that breaks.
         "/bryts" | "/tyst" => {
             let _ = s.write_all(&[b"HTTP/1.1 200 OK\r\n\r\n", &packets(100)[..]].concat());
             r.path == "/tyst" && { std::thread::sleep(Duration::from_secs(3)); false }
@@ -49,7 +49,7 @@ fn utan_nya_forsok_sags_felet_direkt() {
         assert_eq!((count, error.cause()), (bytes, cause), "{path}");
         assert_eq!(server.requests().len() - before, if path == "/lista" { 3 } else { 1 }, "{path}");
     }
-    // De andra protokollen delar samma väg: RTMP som bryts, och RTSP som ingen svarar på.
+    // The other protocols share the same path: RTMP that breaks, and RTSP that no one answers.
     let rtmp = Rtmp::new(&film(USUAL), How { speed: 1.0, breaks: vec![0.5], ..How::default() });
     assert!(once(&format!("rtmp://127.0.0.1:{}/a/b", rtmp.port)).0 > 1000 && rtmp.connections.load(Ordering::SeqCst) == 1);
     assert_eq!(once("rtsp://127.0.0.1:1/a").1.cause(), Cause::Down);
@@ -83,7 +83,7 @@ fn hogst_sa_hog_bild() {
     }
 }
 
-/// Från Python: felet syns, och det som hade kommit spelades.
+/// From Python: the error is visible, and what had arrived was played.
 #[test]
 #[cfg_attr(windows, ignore = "programmen körs av Linux under wine, och laddar ingen dll")]
 fn fran_python() {
@@ -97,7 +97,7 @@ p.open(sys.argv[2])
 shown, end = 0, time.time() + 15
 while p.error is None and time.time() < end: shown += p.wait_frame(20)
 while not p.state.ended and time.time() < end: shown += p.wait_frame(20)
-# Ljudkortet "null" går fortare än klockan, så några bilder hinner inte visas.
+# The audio device "null" runs faster than the clock, so some pictures are not shown in time.
 print("klart", shown, p.state.dropped, p.error)
 assert p.error and shown + p.state.dropped >= 45 and p.state.reconnects == 0
 "#;
@@ -112,11 +112,12 @@ assert p.error and shown + p.state.dropped >= 45 and p.state.reconnects == 0
     assert!(output.status.success() && server.connections() == 1, "{text}");
 }
 
-/// Huvudlistan säger bara takten. Då syns höjden först i bitarna, och det ska räcka.
+/// The main list only gives the bit rate. Then the height shows only in the segments, and that must be
+/// enough.
 #[test]
 fn hogst_sa_hog_bild_utan_att_listan_sager_det() {
     const HEIGHTS: [(u32, u32); 4] = [(1080, 5_000_000), (720, 2_200_000), (480, 1_400_000), (360, 800_000)];
-    // Tre bitar i TS och i fMP4 av varje, som riktig bild.
+    // Three segments in TS and in fMP4 of each, as real picture.
     let mut files = std::collections::HashMap::new();
     for (height, _) in HEIGHTS {
         for (kind, more) in [("ts", &["-hls_segment_type", "mpegts"][..]), ("mp4", &["-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4"])] {
@@ -140,7 +141,7 @@ fn hogst_sa_hog_bild_utan_att_listan_sager_det() {
             assert!(kind == "/ts" || kind == "/mp4");
             respond(s, "200 OK", "", format!("#EXTM3U\n{lines}").as_bytes())
         }
-        // En lång film av samma tre bitar, för den som ska hinna gå upp i kvalitet.
+        // A long film of the same three segments, for the one that needs time to go up in quality.
         (folder, "l") if r.head.contains("X-Lang") => {
             let init = if folder.starts_with("/mp4") { "#EXT-X-MAP:URI=\"init.mp4\"\n" } else { "" };
             let bits: String = (0..24).map(|n| format!("#EXTINF:1,\n{}.bit\n", n % 3)).collect();
@@ -152,7 +153,7 @@ fn hogst_sa_hog_bild_utan_att_listan_sager_det() {
         },
     });
     for kind in ["ts", "mp4"] {
-        // Gränsen, varianten som ska spelas, och så många frågor det högst får kosta utöver den.
+        // The limit, the variant that is to be played, and how many requests it may cost at most beyond that.
         for (most, right, extra) in [(None, 1080, 0), (Some(1080), 1080, 0), (Some(720), 720, 2), (Some(600), 480, 2), (Some(480), 480, 2), (Some(100), 360, 0)] {
             let before = server.requests().len();
             let (data, _) = everything(&mut Feed::new(&server.url(&format!("/{kind}/m")), Options { max_height: most, waits: 0.0, ..hasty() }).unwrap()).unwrap();
@@ -163,7 +164,7 @@ fn hogst_sa_hog_bild_utan_att_listan_sager_det() {
             assert!(data == whole, "{kind} {most:?}: fel bild, {asked:?}");
             assert!(asked.len() <= if kind == "ts" { 5 } else { 6 } + extra, "{kind} {most:?}: {asked:?}");
         }
-        // På väg uppåt från den lättaste stannar det under gränsen, och den för höga provas en gång.
+        // On the way up from the lightest it stops below the limit, and the one too high is tried once.
         let options = Options { max_height: Some(480), expected: Some(1), headers: vec![("X-Lang".into(), "1".into())], waits: 0.0, ..hasty() };
         let before = server.requests().len();
         let mut feed = Feed::new(&server.url(&format!("/{kind}/m")), options).unwrap();
@@ -175,7 +176,7 @@ fn hogst_sa_hog_bild_utan_att_listan_sager_det() {
                     let whole = HEIGHTS.iter().find(|(h, _)| (0..3).any(|n| {
                         let (own, init) = (|name: &str| all.get(&format!("/{kind}/{h}/{name}")).cloned().unwrap_or_default(), "init.mp4");
                         let body = own(&format!("{n}.bit"));
-                        // Efter ett byte måste det nya huvudet komma, fast det heter likadant.
+                        // After a switch the new header must come, although it has the same name.
                         kind == "ts" && bit == body || heights.last() == Some(h) && bit == body || bit == [own(init), body].concat()
                     }));
                     heights.push(whole.expect("en bit som inte hör till någon variant, eller fel huvud").0);

@@ -1,4 +1,4 @@
-//! Koefficienter i CAVLC (ITU-T H.264, 9.2).
+//! Coefficients in CAVLC (ITU-T H.264, 9.2).
 use std::sync::LazyLock;
 
 use super::bits::Reader;
@@ -8,10 +8,10 @@ use super::tables::{
 };
 use crate::video::h264::bits::{Fault, Res};
 
-/// Slår upp ett kodord på de närmaste 16 bitarna, i två steg om åtta.
+/// Looks up a code word from the nearest 16 bits, in two steps of eight.
 pub struct Vlc {
-    /// Längd i den övre byten och värde i den undre. Med högsta biten
-    /// satt är resten var nästa steg börjar i `more`.
+    /// Length in the upper byte and value in the lower. With the highest bit
+    /// set the rest is where the next step starts in `more`.
     first: [u16; 256],
     more: Vec<u16>,
 }
@@ -39,7 +39,7 @@ impl Vlc {
         Self { first: table, more }
     }
 
-    /// Kodordet överst i `window`: hur långt det är, och värdet.
+    /// The code word at the top of `window`: how long it is, and the value.
     #[inline(always)]
     fn read(&self, window: u64) -> Res<(u32, usize)> {
         let mut entry = self.first[(window >> 56) as usize];
@@ -47,21 +47,21 @@ impl Vlc {
             entry = self.more[usize::from(entry & 0x7fff) + (window >> 48 & 0xff) as usize];
         }
         if entry == 0 {
-            return Err(Fault::Invalid("kodord"));
+            return Err(Fault::Invalid("code word"));
         }
         Ok((u32::from(entry >> 8), usize::from(entry as u8)))
     }
 }
 
 pub struct Tables {
-    /// För nC 0 till 1, 2 till 3, 4 till 7, från 8, och för kromats DC
-    /// i 4:2:0 och 4:2:2. Värdet är TotalCoeff << 2 | TrailingOnes.
+    /// For nC 0 to 1, 2 to 3, 4 to 7, from 8, and for chroma DC
+    /// in 4:2:0 and 4:2:2. The value is TotalCoeff << 2 | TrailingOnes.
     token: [Vlc; 6],
     total_zeros: Vec<Vlc>,
     total_zeros_dc: [Vec<Vlc>; 2],
-    /// För högst sex nollor kvar, och sedan för fler: de tre närmaste
-    /// bitarna ger längden i de fyra övre bitarna och värdet i de undre.
-    /// Med fler än sex nollor kvar är koderna från 7 bara nollor och en etta.
+    /// For at most six zeros left, and then for more: the three nearest
+    /// bits give the length in the four upper bits and the value in the lower ones.
+    /// With more than six zeros left the codes from 7 are only zeros and a one.
     run_before: [[u8; 8]; 7],
 }
 
@@ -87,18 +87,18 @@ pub static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     }
 });
 
-/// Vad nC är för ett block.
+/// What nC is for a block.
 #[derive(Clone, Copy)]
 pub enum Context {
-    /// Medelvärdet av grannarnas antal.
+    /// The average of the neighbors' counts.
     Count(u32),
-    /// Kromats DC i 4:2:0 (nC = -1) eller 4:2:2 (nC = -2).
+    /// Chroma DC in 4:2:0 (nC = -1) or 4:2:2 (nC = -2).
     ChromaDc420,
     ChromaDc422,
 }
 
-/// residual_block_cavlc för ett block med högst `max` koefficienter.
-/// Varje nivå lämnas till `put` med sin plats i listan. Svaret är
+/// residual_block_cavlc for a block with at most `max` coefficients.
+/// Every level is passed to `put` with its position in the list. The answer is
 /// TotalCoeff.
 #[inline]
 pub fn residual(bits: &mut Reader, t: &Tables, context: Context, max: usize, mut put: impl FnMut(usize, i32)) -> Res<usize> {
@@ -110,14 +110,14 @@ pub fn residual(bits: &mut Reader, t: &Tables, context: Context, max: usize, mut
     Ok(total)
 }
 
-/// Nivåerna i ett block och deras platser, den sista först.
+/// The levels in a block and their positions, the last one first.
 struct Found {
     levels: [i32; 16],
     places: [u8; 16],
 }
 
-/// Läsningen för sig, på ett enda ställe: utrullad hos alla som anropar
-/// fyller den processorns minne för kod.
+/// The reading by itself, in a single place: inlined in every caller
+/// it fills the processor's instruction cache.
 #[inline(never)]
 fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut Found) -> Res<usize> {
     let table = match context {
@@ -128,7 +128,7 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
         Context::ChromaDc420 => 4,
         Context::ChromaDc422 => 5,
     };
-    // Högst sexton bitar och tre tecken: allt ryms i ett fönster.
+    // At most sixteen bits and three signs: everything fits in one window.
     let window = bits.window();
     let (length, token) = t.token[table].read(window)?;
     let (total, ones) = (token >> 2, token & 3);
@@ -139,22 +139,22 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
     if total > max {
         return Err(Fault::Invalid("coeff_token"));
     }
-    // Nivåerna, den sista i blocket först (9.2.2).
+    // The levels, the last one in the block first (9.2.2).
     let Found { levels, places } = found;
-    // Alla tre skrivs alltid: de som inte är ettor skrivs över nedan.
+    // All three are always written: those that are not ones are overwritten below.
     let signs = window << length;
     for (i, level) in levels[..3].iter_mut().enumerate() {
         *level = 1 - 2 * (signs >> (63 - i) & 1) as i32;
     }
     let mut suffix_length = u32::from(total > 10 && ones < 3);
     for i in ones..total {
-        // Högst 26 bitar och sedan 22.
+        // At most 26 bits and then 22.
         let window = bits.window();
         let prefix = window.leading_zeros();
         if prefix > 25 {
             return Err(Fault::Invalid("level_prefix"));
         }
-        // Det vanliga är en kort början, och de långa är bara några få.
+        // The usual case is a short prefix, and the long ones are just a few.
         let (mut suffix_size, mut code) = (suffix_length, (prefix << suffix_length) as i32);
         if prefix >= 14 {
             if prefix >= 15 {
@@ -183,7 +183,7 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
             suffix_length += 1;
         }
     }
-    // Nollorna före varje nivå (9.2.3), och var nivåerna hamnar (9.2.4).
+    // The zeros before every level (9.2.3), and where the levels end up (9.2.4).
     let mut zeros_left = 0;
     let (mut window, mut used) = (bits.window(), 0);
     if total < max {
@@ -208,7 +208,7 @@ fn read(bits: &mut Reader, t: &Tables, context: Context, max: usize, found: &mut
         let mut run = 0;
         if zeros_left > 0 {
             if used > 57 - 11 {
-                // Nästa kodord, på högst elva bitar, ryms kanske inte.
+                // The next code word, of at most eleven bits, may not fit.
                 bits.skip(used);
                 (window, used) = (bits.window(), 0);
             }
@@ -247,10 +247,10 @@ mod tests {
 
     #[test]
     fn exemplet_med_tre_ettor() {
-        // Listan 0, 3, 0, 1, -1, -1, 0, 1 och sedan nollor, med nC 0:
-        // coeff_token 0000100 (TotalCoeff 5, TrailingOnes 3), tecknen
-        // 0, 1, 1 bakifrån, nivån 1 (1), nivån 3 (0010), total_zeros 3
-        // (111), och run_before 1 (10), 0 (1), 0 (1), 1 (01).
+        // The list 0, 3, 0, 1, -1, -1, 0, 1 and then zeros, with nC 0:
+        // coeff_token 0000100 (TotalCoeff 5, TrailingOnes 3), the signs
+        // 0, 1, 1 in reverse order, level 1 (1), level 3 (0010), total_zeros 3
+        // (111), and run_before 1 (10), 0 (1), 0 (1), 1 (01).
         let data = [0b0000_1000, 0b1110_0101, 0b1110_1101, 0b1000_0000];
         let (list, used) = decode(&data, Context::Count(0), 16).unwrap();
         assert_eq!(list, [0, 3, 0, 1, -1, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -260,27 +260,27 @@ mod tests {
     #[test]
     fn tomt_block_och_fullt_block() {
         assert_eq!(decode(&[0x80], Context::Count(1), 16).unwrap(), (vec![0; 16], 1));
-        // nC från 8: sex bitar, 0000 11 är ett tomt block.
+        // nC from 8: six bits, 0000 11 is an empty block.
         assert_eq!(decode(&[0b0000_1100], Context::Count(8), 15).unwrap(), (vec![0; 15], 6));
-        // Kromats DC i 4:2:0: 000101 är tre ettor av tre, sedan tecknen
-        // 000 och total_zeros 0 (1).
+        // Chroma DC in 4:2:0: 000101 is three ones out of three, then the signs
+        // 000 and total_zeros 0 (1).
         let (list, used) = decode(&[0b0001_0100, 0b0100_0000], Context::ChromaDc420, 4).unwrap();
         assert_eq!((list, used), (vec![1, 1, 1, 0], 10));
     }
 
     #[test]
     fn stora_nivaer() {
-        // Ett block med en enda nivå, nC 0: coeff_token 000101
-        // (TotalCoeff 1, TrailingOnes 0). level_prefix 14 utan suffix
-        // ger fyra bitar till: nivåkoden 14 + suffix + 2.
+        // A block with a single level, nC 0: coeff_token 000101
+        // (TotalCoeff 1, TrailingOnes 0). level_prefix 14 without suffix
+        // gives four more bits: the level code 14 + suffix + 2.
         // 000101, 000000000000001, 1111, total_zeros 0 (1).
         let data = [0b0001_0100, 0, 0b0000_1111, 0b1100_0000];
         let (list, used) = decode(&data, Context::Count(0), 16).unwrap();
-        // Koden 14 + 15 + 2 = 31 är udda: (-31 - 1) >> 1 = -16.
+        // The code 14 + 15 + 2 = 31 is odd: (-31 - 1) >> 1 = -16.
         assert_eq!(list[0], -16);
         assert_eq!(used, 26);
-        // level_prefix 15: tolv bitar till, och koden ökar med 15.
-        // 000101, 15 nollor och en etta, 000000000000, total_zeros 0.
+        // level_prefix 15: twelve more bits, and the code increases by 15.
+        // 000101, 15 zeros and a one, 000000000000, total_zeros 0.
         let data = [0b0001_0100, 0, 0b0000_0100, 0, 0b0010_0000];
         let (list, used) = decode(&data, Context::Count(0), 16).unwrap();
         // 15 + 0 + 15 + 2 = 32: (32 + 2) >> 1 = 17.
@@ -289,9 +289,9 @@ mod tests {
 
     #[test]
     fn trasiga_block_ger_fel() {
-        // Bara nollor finns inte som kodord.
+        // Only zeros does not exist as a code word.
         assert!(decode(&[0, 0, 0], Context::Count(0), 16).is_err());
-        // Sexton koefficienter i ett block som rymmer femton.
+        // Sixteen coefficients in a block that has room for fifteen.
         assert!(decode(&[0b1111_1100, 0, 0], Context::Count(8), 15).is_err());
     }
 }

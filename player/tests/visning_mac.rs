@@ -1,4 +1,5 @@
-//! Visningen på egen tråd i ett riktigt NSOpenGLContext, utan fönster. Bilden läses ur en egen yta.
+//! The display on its own thread in a real NSOpenGLContext, without a window. The picture is read from
+//! a surface of our own.
 #![cfg(target_os = "macos")]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -61,7 +62,7 @@ macro_rules! send {
 }
 
 fn class(name: &CStr) -> Raw {
-    // SAFETY: namnet slutar med en nolla.
+    // SAFETY: the name ends with a zero.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
@@ -70,9 +71,9 @@ unsafe extern "C" {
     fn dlsym(library: Raw, name: *const c_char) -> Raw;
 }
 
-/// Ett sammanhang med dubbla buffertar, åtta bitar och OpenGL 4.1, om datorn har det.
+/// A context with double buffers, eight bits and OpenGL 4.1, if the computer has it.
 unsafe fn context() -> Option<Raw> {
-    // SAFETY: typerna är metodernas.
+    // SAFETY: the types are those of the methods.
     unsafe {
         let wanted = [5u32, 8, 24, 99, 0x4100, 0];
         let format = send!(send!(class(c"NSOpenGLPixelFormat"), c"alloc"), c"initWithAttributes:", wanted.as_ptr() => *const u32);
@@ -88,7 +89,8 @@ unsafe extern "C" {
     fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
 }
 
-/// Vad varje del av en bild kostar i 50 bilder i sekunden, med programvarans bilder. Mäts bara.
+/// What each part of a picture costs at 50 pictures per second, with the software's pictures. Only
+/// measured.
 #[test]
 #[ignore = "mätning"]
 fn delarna() {
@@ -107,7 +109,7 @@ fn delarna() {
         decoder.finish();
         std::iter::from_fn(|| decoder.next_picture(true)).map(std::sync::Arc::new).collect::<Vec<_>>()
     });
-    // SAFETY: sammanhanget är aktivt i den här tråden hela tiden.
+    // SAFETY: the context is current in this thread all the time.
     unsafe {
         pthread_set_qos_class_self_np(0x21, 0);
         let Some(context) = context() else { return };
@@ -120,7 +122,8 @@ fn delarna() {
         glBindFramebuffer(0x8d40, framebuffer);
         glFramebufferRenderbuffer(0x8d40, 0x8ce0, 0x8d41, buffer);
         for round in 0..8 {
-            // Vad som ritades före, om bilden går genom bufferten, och ytans storlek under mätningen.
+            // What was drawn before, whether the picture goes through the buffer, and the size of the surface
+            // during the measurement.
             let (what, buffered, w, h) = [
                 ("nya texturer", true, 1920, 1080), ("nya texturer", false, 1920, 1080),
                 ("efter förminskad liten film", true, 1920, 1080), ("förminskad", true, 1280, 720),
@@ -145,7 +148,7 @@ fn delarna() {
                 times[2].push(drawn.elapsed());
             }
             let of = |times: &mut Vec<Duration>| {
-                times.drain(..20); // Ritprogrammen byggs i början.
+                times.drain(..20); // The shader programs are built in the beginning.
                 times.sort();
                 [times.len() / 2, times.len() * 95 / 100, times.len() - 1].map(|n| (times[n].as_secs_f64() * 1e4).round() / 10.0)
             };
@@ -158,12 +161,12 @@ fn delarna() {
 
 #[test]
 fn spelar_i_ett_sammanhang_fran_appkit() {
-    // SAFETY: typerna är metodernas, och allt släpps sist.
+    // SAFETY: the types are those of the methods, and everything is released last.
     unsafe {
         let mut error = [0; 200];
         assert!(dope_show_mac(null_mut(), error.as_mut_ptr(), error.len()).is_null());
         println!("utan sammanhang: {}", CStr::from_ptr(error.as_ptr()).to_string_lossy());
-        // Dubbla buffertar, åtta bitar och OpenGL 4.1.
+        // Double buffers, eight bits and OpenGL 4.1.
         let wanted = [5u32, 8, 24, 99, 0x4100, 0];
         let format = send!(send!(class(c"NSOpenGLPixelFormat"), c"alloc"), c"initWithAttributes:", wanted.as_ptr() => *const u32);
         if format.is_null() {
@@ -199,7 +202,7 @@ fn spelar_i_ett_sammanhang_fran_appkit() {
         let end = Instant::now() + Duration::from_secs(20);
         while numbers().counts[0] < 25 {
             assert!(Instant::now() < end && numbers().running == 1, "{:?}", numbers());
-            // Som fönstrets tråd när storleken ändras, medan bilderna går.
+            // Like the window's thread when the size changes, while the pictures run.
             CGLLockContext(cgl);
             assert_eq!(dope_show_lock(5000), 1);
             send!(context, c"update");
@@ -219,7 +222,7 @@ fn spelar_i_ett_sammanhang_fran_appkit() {
         dope_show_resume(show);
         assert!(pixel[0] > 200 && pixel[1] < 40 && pixel[2] < 40, "{pixel:?}");
 
-        // Vad en stor bild kostar, i 50 bilder i sekunden: mäts bara.
+        // What a large picture costs, at 50 pictures per second: only measured.
         glBindRenderbuffer(0x8d41, 0);
         let film = Temp::with("visning-stor.ts", &ffmpeg(&["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=50,format=yuv420p", "-t", "6", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "12M", "-f", "mpegts"], &[]));
         let address = CString::new(film.0.clone()).unwrap();
@@ -230,8 +233,8 @@ fn spelar_i_ett_sammanhang_fran_appkit() {
         send!(class(c"NSOpenGLContext"), c"clearCurrentContext");
         CGLUnlockContext(cgl);
         dope_show_size(show, framebuffer, 1920, 1080, 1);
-        // Programvaran genom en buffert och rakt ur minnet, och VideoToolbox genom minnet och
-        // direkt. Om vartannat, så att inget annat på datorn avgör.
+        // The software through a buffer and straight from memory, and VideoToolbox through memory and
+        // directly. Alternately, so that nothing else on the computer decides.
         for round in 0..8 {
             let (buffered, card) = [(true, c"no"), (false, c"no"), (true, c"auto"), (true, c"direct")][round % 4];
             dopeplayer::gl::BUFFERED.store(buffered, std::sync::atomic::Ordering::Relaxed);
@@ -249,10 +252,10 @@ fn spelar_i_ett_sammanhang_fran_appkit() {
         }
         dopeplayer::gl::BUFFERED.store(true, std::sync::atomic::Ordering::Relaxed);
 
-        // Direkt från VideoToolbox ska bilden bli densamma som genom minnet, med åtta och tio bitar
-        // och när strömmen klipper bort en kant (1080 rader ligger i 1088).
+        // Directly from VideoToolbox the picture must be the same as through memory, with eight and ten bits
+        // and when the stream crops an edge (1080 rows lie in 1088).
         for (name, codec, format, same) in [("h264", "libx264", "yuv420p", ["-qp", "12"]), ("hevc10", "libx265", "yuv420p10le", ["-x265-params", "keyint=1:qp=12"])] {
-            // Bara nyckelbilder med samma kvalitet, så att alla bilder är exakt lika.
+            // Only key frames with the same quality, so that all pictures are exactly alike.
             let still = format!("testsrc2=s=1920x1080:r=1:d=1,format={format},loop=250:1,fps=50");
             let film = Temp::with(&format!("visning-{name}.ts"), &ffmpeg(&["-f", "lavfi", "-i", &still, "-t", "5", "-c:v", codec, "-preset", "ultrafast", "-g", "1", same[0], same[1], "-f", "mpegts"], &[]));
             let address = CString::new(film.0.clone()).unwrap();
@@ -293,7 +296,7 @@ fn spelar_i_ett_sammanhang_fran_appkit() {
             let (memory, _) = look(c"auto");
             let (direct, said) = look(c"direct");
             println!("MÄTT {name}: {said:?}");
-            assert!(said.iter().any(|s| s.contains("bilden visas direkt från kortet")), "{said:?}");
+            assert!(said.iter().any(|s| s.contains("the picture is shown straight from the GPU")), "{said:?}");
             let far = memory.iter().zip(&direct).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
             let bright = memory.iter().map(|&v| u64::from(v)).sum::<u64>() / memory.len() as u64;
             println!("MÄTT {name}: som mest {far} av 255 från vägen genom minnet, medel {bright}");

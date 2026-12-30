@@ -1,11 +1,11 @@
-//! Varför det inte gick att spara: orden, och en orsak som ett program kan välja efter.
+//! Why it could not be saved: the words, and a cause that a program can act on.
 use crate::net::{Cause, Error};
 use std::io::ErrorKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fail {
     pub cause: Cause,
-    /// Aldrig någon adress, inte ens datorns namn.
+    /// Never any address, not even the name of the host.
     pub text: String,
 }
 
@@ -14,17 +14,17 @@ impl Fail {
         Self { cause, text: text.into() }
     }
 
-    /// En fil som skulle läsas gick inte att öppna.
+    /// A file that was to be read could not be opened.
     pub fn file(error: &std::io::Error) -> Self {
         let gone = matches!(
             error.kind(),
             ErrorKind::NotFound | ErrorKind::PermissionDenied | ErrorKind::IsADirectory | ErrorKind::NotADirectory | ErrorKind::InvalidFilename
         );
-        // Annars är det något annat, till exempel för många öppna filer.
-        Self::new(if gone { Cause::File } else { Cause::Other }, format!("filen: {error}"))
+        // Otherwise it is something else, for example too many open files.
+        Self::new(if gone { Cause::File } else { Cause::Other }, format!("the file: {error}"))
     }
 
-    /// Från en disk.
+    /// From a disk.
     pub fn disk(error: &std::io::Error) -> Self {
         let cause = if matches!(error.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded) { Cause::DiskFull } else { Cause::Disk };
         Self::new(cause, super::explain(error))

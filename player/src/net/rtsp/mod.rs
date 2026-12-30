@@ -1,6 +1,6 @@
-//! RTSP 1.0 (RFC 2326). Allt går på samma förbindelse när servern kan det,
-//! annars med UDP vid sidan om. I `rtsps` är hela förbindelsen krypterad. Bilderna
-//! och ljudet läggs om till MPEG-TS, så att resten av spelaren inte märker någon skillnad.
+//! RTSP 1.0 (RFC 2326). Everything goes on the same connection when the server supports it, otherwise
+//! with UDP on the side. In `rtsps` the whole connection is encrypted. The pictures and the sound are
+//! repacked as MPEG-TS, so that the rest of the player notices no difference.
 use super::error::{Error, Kind};
 use super::http::{Client, Transport, tunnel};
 use super::rtp::{self, Order, Packet, Report};
@@ -23,24 +23,24 @@ mod unpack;
 pub(crate) use unpack::sound as aac_header;
 
 const MAX_REDIRECTS: usize = 5;
-/// Säger servern inget annat glömmer den oss efter en minut.
+/// If the server says nothing else, it forgets us after a minute.
 const USUAL_TIMEOUT: u64 = 60;
-/// Så ofta talar vi om att vi lyssnar.
+/// How often we report that we are listening.
 const REPORTS: Duration = Duration::from_secs(5);
-/// Så mycket samlar vi i början. Servern sänder i verklig takt, så utan det
-/// kommer bilder för sent. Under tiden hinner vi få veta hur bild och ljud hör ihop.
+/// This much we collect at the start. The server sends in real time, so without it pictures arrive
+/// too late. Meanwhile we have time to learn how picture and sound belong together.
 const HOLD: Duration = Duration::from_millis(300);
-/// Så länge väntar vi på mer när filmen borde vara slut.
+/// How long we wait for more when the film should be over.
 const ENDING: Duration = Duration::from_millis(1500);
 const MOST_HELD: usize = 2000;
-/// Här börjar tiderna, så att de inte blir mindre än noll.
+/// The times start here, so that they do not go below zero.
 const ZERO: i64 = 10 * 90_000;
-/// Större fel än så i takten rättas. Mer än `NONSENSE` är en trasig klocka.
+/// Errors in the pace larger than this are corrected. More than `NONSENSE` is a broken clock.
 const APART: i64 = 3600;
 const NONSENSE: i64 = 60 * 90_000;
-/// Så ofta kommer tabellerna i strömmen.
+/// This is how often the tables come in the stream.
 const TABLES: usize = 100;
-/// Så många paket läses efter hejdå, om servern ändå fortsätter att sända.
+/// This many packets are read after the goodbye, if the server keeps sending anyway.
 const MOST_LEFT: usize = 100_000;
 
 struct Track {
@@ -48,21 +48,21 @@ struct Track {
     order: Order,
     payload: u8,
     clock: i64,
-    /// Den senaste tiden, och samma tid utan att slå runt.
+    /// The latest time, and the same time without wrapping around.
     last: Option<u32>,
     long: i64,
-    /// Tiden `long` i strömmen vi gör är `long` gånger klockan, plus det här.
+    /// The time `long` in the stream we make is `long` times the clock, plus this.
     shift: Option<i64>,
-    /// Serverns klocka, och vad `long` var just då.
+    /// The server's clock, and what `long` was at that moment.
     clocked: Option<(i64, i64)>,
-    /// Där uppspelningen börjar, enligt servern.
+    /// Where playback starts, according to the server.
     start: Option<u32>,
     url: String,
     udp: Option<Pair>,
     bye: bool,
 }
 
-/// Innehållet och rapporterna, och vart våra rapporter ska.
+/// The content and the reports, and where our reports go.
 struct Pair {
     data: UdpSocket,
     reports: UdpSocket,
@@ -70,7 +70,7 @@ struct Pair {
     from: Vec<IpAddr>,
 }
 
-/// Vägen till servern.
+/// The way to the server.
 enum Way {
     Plain(Socket),
     Secure(Box<dyn Stream>),
@@ -88,7 +88,7 @@ impl Way {
 struct Session {
     way: Way,
     input: Vec<u8>,
-    /// Det i `input` som är tolkat.
+    /// How much of `input` is parsed.
     at: usize,
     address: Address,
     agent: String,
@@ -98,17 +98,17 @@ struct Session {
     tracks: Vec<Track>,
     writer: TsWriter,
     written: usize,
-    /// Färdiga bilder och ljud som väntar på att klockorna ska bli kända.
+    /// Finished pictures and sounds that wait for the clocks to become known.
     held: Option<(Instant, Vec<(usize, Frame, i64)>)>,
     out: VecDeque<u8>,
-    /// Förbindelsen är borta. Sägs när `out` är läst.
+    /// The connection is gone. Told when `out` has been read.
     gone: Option<Error>,
     alive: Duration,
     next_alive: Instant,
     next_report: Instant,
-    /// Så länge till får det vara tyst.
+    /// How much longer it may be silent.
     left: Duration,
-    /// Filmens längd, om den har någon, var vi började i den och den senaste tiden.
+    /// The length of the film, if it has one, where we started in it and the latest time.
     length: Option<f64>,
     from: f64,
     latest: i64,
@@ -120,7 +120,7 @@ impl Drop for Session {
             let text = self.compose("TEARDOWN", &self.address.text(), "");
             match &mut self.way {
                 Way::Plain(socket) => socket.farewell(text.as_bytes()),
-                // Går bara när inget är avbrutet. Annars räcker det att den stängs.
+                // Only works when nothing is interrupted. Otherwise it is enough that it is closed.
                 Way::Secure(stream) => drop(stream.write_all(text.as_bytes(), Instant::now())),
             }
         }
@@ -141,9 +141,9 @@ impl line::Session for Session {
             let mut session = Self::connect(client, &address, from)?;
             let answer = session.ask(client, "DESCRIBE", &address.text(), "Accept: application/sdp\r\n")?;
             if (300..400).contains(&answer.status) {
-                let to = answer.get("Location").ok_or(Kind::Malformed("omdirigering utan mål"))?;
+                let to = answer.get("Location").ok_or(Kind::Malformed("a redirect without a target"))?;
                 let to = Address::parse(&join(&address.text(), to))?;
-                // Lösenordet följer inte med till en annan dator.
+                // The password does not follow along to another host.
                 let home = to.url.same_place(&address.url);
                 address = Address { user: to.user.or(address.user.filter(|_| home)), url: to.url };
                 continue;
@@ -154,7 +154,7 @@ impl line::Session for Session {
         Err(Kind::Redirects.into())
     }
 
-    /// Noll när filmen är slut.
+    /// Zero when the film is over.
     fn read(&mut self, client: &Client, out: &mut [u8]) -> Result<usize, Error> {
         loop {
             self.release(false);
@@ -188,7 +188,7 @@ impl line::Session for Session {
     }
 }
 
-/// Bilden, och ett av ljuden: helst på ett språk som önskas.
+/// The picture, and one of the sounds: preferably in a requested language.
 fn choose(media: &[Media], languages: &[String], only_sound: bool) -> Vec<(Media, Unpack)> {
     let can = |what: &str| media.iter().filter(|m| m.what == what).filter_map(|m| Some((m.clone(), Unpack::new(m)?))).collect::<Vec<_>>();
     let (mut pictures, mut sounds) = (can("video"), can("audio"));
@@ -197,7 +197,7 @@ fn choose(media: &[Media], languages: &[String], only_sound: bool) -> Vec<(Media
         languages.iter().position(|l| crate::player::tracks::same_language(l, own)).unwrap_or(languages.len())
     };
     sounds.sort_by_key(|s| rank(&s.0));
-    // I en transportström ligger ljudet i bilden.
+    // In a transport stream the sound is inside the picture.
     let apart = only_sound && sounds.iter().any(|s| !s.1.is_ts()) && !pictures.iter().any(|p| p.1.is_ts());
     pictures.truncate(if apart { 0 } else { 1 });
     if !pictures.iter().any(|p| p.1.is_ts()) {
@@ -237,7 +237,7 @@ impl Session {
         text + more + "\r\n"
     }
 
-    /// Frågar och väntar på svaret. Det som kommer emellan tas om hand.
+    /// Asks and waits for the answer. What comes in between is handled.
     fn ask(&mut self, client: &Client, method: &str, uri: &str, more: &str) -> Result<Message, Error> {
         let mut tries = 0;
         loop {
@@ -246,11 +246,11 @@ impl Session {
             self.way.stream().write_all(text.as_bytes(), deadline)?;
             let answer = loop {
                 if Instant::now() >= deadline {
-                    return Err(Kind::Timeout.into()); // Annat kan komma hur länge som helst.
+                    return Err(Kind::Timeout.into()); // Other things can keep coming forever.
                 }
                 match self.item()? {
                     Some(Item::Message(m)) if m.status == 0 => self.decline(&m, deadline)?,
-                    // Servrar som glömmer numret svarar ändå i tur och ordning.
+                    // Servers that forget the number still answer in order.
                     Some(Item::Message(m)) if m.get("CSeq").is_none_or(|n| n == self.count.to_string()) => break m,
                     Some(Item::Message(_)) => {}
                     Some(Item::Data(channel, data)) => self.data(channel, &data),
@@ -263,7 +263,7 @@ impl Session {
                 401 if tries < 3 && self.address.user.is_some() => {
                     self.login = Login::asked(answer.all("WWW-Authenticate"));
                     if self.login.is_none() {
-                        return Err(Kind::Unsupported("serverns sätt att logga in").into());
+                        return Err(Kind::Unsupported("the server's way of logging in").into());
                     }
                 }
                 code => return Err(Kind::Status { code, retry_after: None }.into()),
@@ -271,7 +271,7 @@ impl Session {
         }
     }
 
-    /// Servern får fråga vad den vill, men vi kan inget av det.
+    /// The server may ask what it wants, but we support none of it.
     fn decline(&mut self, message: &Message, deadline: Instant) -> Result<(), Error> {
         let number = message.get("CSeq").unwrap_or("0").to_owned();
         self.way.stream().write_all(format!("RTSP/1.0 501 Not Implemented\r\nCSeq: {number}\r\n\r\n").as_bytes(), deadline)
@@ -293,7 +293,7 @@ impl Session {
         if result? == 0 { Err(Kind::Closed.into()) } else { Ok(()) }
     }
 
-    /// Väljer strömmar och sätter i gång dem.
+    /// Chooses streams and starts them.
     fn start(&mut self, client: &Client, described: Message) -> Result<(), Error> {
         let sdp = sdp::parse(&described.body)?;
         let own = self.address.text();
@@ -303,14 +303,14 @@ impl Session {
         self.length = sdp.length;
         let chosen = choose(&sdp.media, &client.options.languages, client.options.only_sound);
         if chosen.is_empty() {
-            return Err(Kind::Unsupported("strömmens format").into());
+            return Err(Kind::Unsupported("the stream's format").into());
         }
         let no_udp = if client.options.proxy.is_some() {
-            Some("servern sänder bara med UDP, som inte går genom en proxy")
+            Some("the server only sends over UDP, which does not go through a proxy")
         } else if matches!(self.way, Way::Secure(_)) {
-            Some("servern sänder bara med UDP, som inte är krypterat")
+            Some("the server only sends over UDP, which is not encrypted")
         } else {
-            (client.options.rtsp == Transport::Tcp).then_some("servern sänder bara med UDP, och TCP är valt")
+            (client.options.rtsp == Transport::Tcp).then_some("the server only sends over UDP, and TCP is chosen")
         };
         let mut with_udp = client.options.rtsp == Transport::Udp;
         if with_udp && let Some(why) = no_udp {
@@ -329,7 +329,7 @@ impl Session {
                         let got = answer.get("Transport").unwrap_or("").to_ascii_lowercase();
                         let channel = got.split(';').find_map(|p| p.trim().strip_prefix("interleaved=")?.split('-').next()?.parse::<usize>().ok());
                         if !got.contains("tcp") || channel.is_some_and(|c| c != 2 * at) {
-                            return Err(Kind::Malformed("serverns sätt att sända").into());
+                            return Err(Kind::Malformed("the server's way of sending").into());
                         }
                         break None;
                     }
@@ -369,7 +369,7 @@ impl Session {
     fn set_up_udp(&mut self, client: &Client, url: &str) -> Result<Pair, Error> {
         let peer = if let Way::Plain(socket) = &self.way { socket.peer() } else { None }.ok_or(Kind::Closed)?;
         let any = SocketAddr::new(if peer.is_ipv4() { IpAddr::from([0; 4]) } else { IpAddr::from([0u16; 8]) }, 0);
-        // Innehållet ska ha en jämn port, och rapporterna nästa.
+        // The content must have an even port, and the reports the next one.
         let pair = (0..50).find_map(|_| {
             let data = udp::bind(any).ok()?;
             let port = data.local_addr().ok()?.port();
@@ -383,7 +383,7 @@ impl Session {
         let part = |name: &str| got.split(';').find_map(|p| p.trim().strip_prefix(name));
         let ports: Vec<u16> = part("server_port=").unwrap_or("").split('-').filter_map(|p| p.parse().ok()).collect();
         if let Some(&first) = ports.first() {
-            // Öppnar vägen in genom vår router. Bara till datorn vi redan talar med.
+            // Opens the way in through our router. Only to the host we are already talking to.
             let _ = data.send_to(&[0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], SocketAddr::new(peer.ip(), first));
         }
         let to = ports.get(1).map(|&p| SocketAddr::new(peer.ip(), p));
@@ -391,7 +391,7 @@ impl Session {
         Ok(Pair { data, reports, to, from })
     }
 
-    /// `url=...;seq=1;rtptime=2,url=...`: tiden där varje ström börjar.
+    /// `url=...;seq=1;rtptime=2,url=...`: the time where each stream starts.
     fn starts(&mut self, info: &str) {
         let parts: Vec<(&str, Option<u32>)> = info
             .split("url=")
@@ -406,7 +406,7 @@ impl Session {
         }
     }
 
-    /// Väntar på nästa som kommer, och håller servern vid liv.
+    /// Waits for the next thing to arrive, and keeps the server alive.
     fn pump(&mut self, client: &Client) -> Result<(), Error> {
         let now = Instant::now();
         let soon = now + client.options.response_timeout;
@@ -444,9 +444,9 @@ impl Session {
             client.cancel().wait_any(&sources, deadline)?;
             until = Instant::now();
         }
-        // Krypterat kan det redan ligga något uppackat, så då väntar läsningen själv.
+        // When encrypted, something may already be unpacked, so then the read itself waits.
         let filled = self.fill(until);
-        // Bara tiden vi väntar räknas, inte när spelaren är mätt.
+        // Only the time we wait counts, not when the player is full.
         self.left = self.left.saturating_sub(now.elapsed());
         match filled {
             Err(error) if error.kind != Kind::Timeout => {
@@ -454,7 +454,7 @@ impl Session {
                     self.rest()?;
                     self.release(true);
                 }
-                // Några servrar stänger bara när filmen är slut.
+                // Some servers just close when the film is over.
                 if error.kind == Kind::Closed && self.ending() {
                     return self.end();
                 }
@@ -474,7 +474,7 @@ impl Session {
                     self.data(channel, &data);
                 }
                 Item::Message(m) if m.status == 0 => self.decline(&m, soon)?,
-                // Servern känner inte igen oss längre.
+                // The server no longer recognizes us.
                 Item::Message(m) if m.status == 454 => return Err(Kind::Closed.into()),
                 Item::Message(_) => {}
             }
@@ -503,7 +503,7 @@ impl Session {
         Ok(())
     }
 
-    /// Är vi framme vid filmens slut? Alla servrar säger inte till.
+    /// Have we reached the end of the film? Not all servers tell.
     fn ending(&self) -> bool {
         self.length.is_some_and(|l| self.reached() > l - 1.0)
     }
@@ -540,8 +540,8 @@ impl Session {
         }
     }
 
-    /// Det sista. Hejdå kommer på en egen port, och kan läsas före bilderna som ligger och
-    /// väntar när datorn har mycket att göra. Efter det är ingen lucka värd att vänta på.
+    /// The last of it. The goodbye comes on a port of its own, and may be read before the pictures that
+    /// are waiting when the computer is busy. After it no gap is worth waiting for.
     fn rest(&mut self) -> Result<(), Error> {
         let mut packet = Vec::new();
         for at in 0..self.tracks.len() {
@@ -559,7 +559,7 @@ impl Session {
         Ok(())
     }
 
-    /// `now`: det som har väntat för länge då lämnas ut, även om något fattas före det.
+    /// `now`: what has waited too long by then is handed out, even if something is missing before it.
     fn deliver(&mut self, at: usize, now: Instant) {
         let mut frames = Vec::new();
         let track = &mut self.tracks[at];
@@ -594,7 +594,7 @@ impl Session {
         }
     }
 
-    /// Lämnar ut det som väntade när klockorna är kända, eller när tiden är ute.
+    /// Hands out what was waiting when the clocks are known, or when the time is up.
     fn release(&mut self, end: bool) {
         let Some((until, held)) = &self.held else { return };
         let first = |at: usize| held.iter().find(|h| h.0 == at).map(|h| h.2);
@@ -603,7 +603,7 @@ impl Session {
         if !end && Instant::now() < *until && !tracks().all(enough) {
             return;
         }
-        // Början som servern säger måste ligga nära det som kom.
+        // The start that the server states must be close to what arrived.
         let start = |(at, t): (usize, &Track)| {
             let first = first(at)?;
             let ahead = i64::from(t.last?.wrapping_sub(t.start?) as i32) - (t.long - first);
@@ -616,11 +616,11 @@ impl Session {
         let shifts: Vec<i64> = if known {
             tracks().map(|t| start(t).unwrap_or(i64::MIN)).collect()
         } else if clocks.len() == self.tracks.len() && tracks().all(|(at, t)| arrived(at) && t.shift.is_none()) {
-            // Det som kom först hamnar på noll.
+            // What came first ends up at zero.
             let least = tracks().zip(&clocks).filter_map(|((at, t), c)| Some(first(at)? * 90_000 / t.clock + c)).min().unwrap_or(0);
             clocks.iter().map(|c| c - least + ZERO).collect()
         } else if self.tracks.len() == 1 || end || Instant::now() >= *until {
-            // Ingen vet, så det som kom samtidigt hör ihop.
+            // Nobody knows, so what arrived at the same time belongs together.
             let now = tracks().filter_map(|(_, t)| Some(t.long * 90_000 / t.clock + t.shift?)).max().unwrap_or(ZERO);
             tracks().map(|(at, t)| t.shift.or(first(at).map(|f| now - f * 90_000 / t.clock)).unwrap_or(i64::MIN)).collect()
         } else {
@@ -634,7 +634,7 @@ impl Session {
         self.align();
     }
 
-    /// Rättar ljudet efter serverns klocka, när den är känd för alla.
+    /// Corrects the sound by the server's clock, when it is known for all.
     fn align(&mut self) {
         let wrong = |t: &Track| {
             let (clock, long) = t.clocked?;
@@ -671,7 +671,7 @@ impl Session {
     }
 }
 
-/// Är det en sådan adress?
+/// Is it such an address?
 pub fn is_rtsp(address: &str) -> bool {
     message::split(address).is_some()
 }

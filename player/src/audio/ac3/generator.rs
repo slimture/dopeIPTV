@@ -1,12 +1,12 @@
-//! Slumpade men giltiga ramar. Kodaren behöver inte veta hur många bitar varje
-//! värde får: blocket fylls med slump, och vår läsare säger var det slutar.
-//! Räknar den fel blir resten av ramen obegriplig för FFmpeg.
+//! Random but valid frames. The encoder does not need to know how many bits each
+//! value gets: the block is filled with random data, and our reader says where it ends.
+//! If it counts wrong the rest of the frame is incomprehensible to FFmpeg.
 use super::super::frame::probe;
 use super::super::Error;
 use super::super::header::{Header, Kind};
 use super::{BAD, Writer, seal};
 
-/// Tillståndet, och om strömmen just har börjat.
+/// The state, and whether the stream has just started.
 pub struct Random(pub u32, pub bool);
 
 impl Random {
@@ -17,7 +17,7 @@ impl Random {
         self.0
     }
 
-    /// Från och med `low` till och med `high`.
+    /// From `low` to `high`, both included.
     pub fn within(&mut self, low: u32, high: u32) -> u32 {
         low + (self.next() >> 8) % (high - low + 1)
     }
@@ -34,23 +34,23 @@ pub struct Case {
     pub lfe: bool,
     pub rate: usize,
     pub enhanced: bool,
-    /// Koden för antal block i E-AC-3.
+    /// The code for the number of blocks in E-AC-3.
     pub blocks: u32,
     pub extension: bool,
     pub hybrid: bool,
-    /// Hur E-AC-3 skickar kvaliteten; värdena blir desamma.
+    /// How E-AC-3 sends the quality; the values are the same.
     pub snr: u32,
-    /// Koppling får börja mitt i en ram i E-AC-3. FFmpeg använder då kvaliteten från
-    /// den senaste ramen med koppling, så den hålls lika hela tiden.
+    /// Coupling may start in the middle of a frame in E-AC-3. FFmpeg then uses the quality from
+    /// the latest frame with coupling, so it is kept the same all the time.
     pub late: bool,
     pub dither: bool,
-    /// Koppling med bara tvåpotenser som mått, vanlig eller förbättrad.
+    /// Coupling with only powers of two as gains, ordinary or enhanced.
     pub twin: Option<bool>,
-    /// Kopplingskanalens ändrade band räknade från noll, som standarden säger.
+    /// The coupling channel's changed bands counted from zero, as the standard says.
     pub absolute: bool,
-    /// Bara långa block. FFmpeg tappar annars överlappet när delströmmarna växlar.
+    /// Only long blocks. Otherwise FFmpeg loses the overlap when the substreams alternate.
     pub long: bool,
-    /// Kanalkartor för beroende delströmmar, med ljudläge och bas.
+    /// Channel maps for dependent substreams, with channel mode and bass.
     pub parts: Vec<(Option<u32>, u8, bool)>,
 }
 
@@ -65,7 +65,7 @@ pub fn program(case: &Case, r: &mut Random) -> Vec<u8> {
 }
 
 fn frame(case: &Case, part: Option<(u32, Option<u32>)>, mode: u8, lfe: bool, r: &mut Random) -> Vec<u8> {
-    // Börja högt och sänk kvaliteten tills ramen får plats.
+    // Start high and lower the quality until the frame fits.
     let mut quality = if case.late { 16 } else { r.within(14, 40) };
     loop {
         if let Some(frame) = attempt(case, part, mode, lfe, quality, r) {
@@ -88,7 +88,7 @@ struct Frame {
     w: Writer,
     enhanced: bool,
     full: usize,
-    /// Kanaler vars bitfördelning är ändrad just nu.
+    /// Channels whose bit allocation is changed right now.
     changed: [bool; 6],
     absolute: bool,
 }
@@ -157,7 +157,7 @@ fn attempt(
     let extra = r.chance(20);
     w.put(u32::from(extra), 1);
     if extra {
-        // Med en enda byte läser FFmpeg ibland en till, i jakt på Atmos-märkning.
+        // With a single byte FFmpeg sometimes reads one more, looking for the Atmos mark.
         let bytes = r.within(u32::from(e), 5);
         w.put(bytes, 6);
         (0..=bytes).for_each(|_| w.put(r.next(), 8));
@@ -172,13 +172,13 @@ fn attempt(
     if case.late {
         (fast, delta_on) = (false, false);
     }
-    // FFmpeg tappar minnet av de bakre kanalerna första gången blocklängderna
-    // skiljer sig (liba52 och vi gör det inte). Låt det ske innan det finns något.
+    // FFmpeg loses the memory of the rear channels the first time the block lengths
+    // differ (liba52 and we do not). Let it happen before there is anything there.
     let mixed = r.1 && full > 1;
     short_on |= mixed;
     let mixed = mixed && !case.long;
     let attenuate = e && case.extension && r.chance(50);
-    // I block där något ändras skickas allt på nytt.
+    // In blocks where something changes, everything is sent anew.
     let fresh: Vec<bool> = (0..blocks).map(|b| b == 0 || per_block && r.chance(35)).collect();
     let (mut coupled, mut started) = (false, false);
     let coupling: Vec<bool> = fresh
@@ -294,7 +294,7 @@ fn attempt(
         for _ in 0..if mode == 0 { 2 } else { 1 } {
             metadata(&mut f.w, r, 8);
         }
-        // Spektral utökning.
+        // Spectral extension.
         if e {
             if b > 0 {
                 f.w.put(u32::from(fresh[b]), 1);
@@ -325,7 +325,7 @@ fn attempt(
                     f.w.put(end_code, 3);
                     let sent = r.chance(50) || b > 0 && !std::mem::replace(&mut extended, true);
                     extended = true;
-                    // Sista bandet får inte vara för smalt: då blir det brus i det.
+                    // The last band must not be too narrow: then there is noise in it.
                     let sent = sent || structure >> (end - 1) & 1 == 0;
                     f.w.put(u32::from(sent), 1);
                     if sent {
@@ -364,7 +364,7 @@ fn attempt(
                 }
             }
         }
-        // Koppling.
+        // Coupling.
         if !e {
             f.w.put(u32::from(fresh[b]), 1);
             if fresh[b] {
@@ -385,7 +385,7 @@ fn attempt(
             if !(e && mode == 2) {
                 members.iter().for_each(|&m| f.w.put(u32::from(m), 1));
             }
-            // FFmpeg låter fasbitarna i en 2/0-del följa med till nästa del.
+            // FFmpeg lets the phase bits in a 2/0 part carry over to the next part.
             let phase = mode == 2 && case.parts.is_empty() && case.twin.is_none() && r.chance(50);
             if mode == 2 && !fine {
                 f.w.put(u32::from(phase), 1);
@@ -397,22 +397,22 @@ fn attempt(
             };
             let most = if case.twin.is_some() { 10 } else { 15 };
             let begin = r.within(0, end.map_or(most, |e| e as u32 - 1)) as usize;
-            // Den förbättrade har fyra delband till längst ner.
+            // The enhanced one has four more subbands at the bottom.
             f.w.put(if !fine { begin as u32 } else if begin == 0 { 2 } else { begin as u32 + 2 }, 4);
             let end = end.unwrap_or_else(|| {
                 let code = r.within((begin as u32).saturating_sub(2), 15);
                 f.w.put(code, 4);
                 code as usize + 3
             });
-            // Börjar kopplingen mitt i ramen har FFmpeg kvar en äldre ram i stället för
-            // standardens förval, så skicka banden då.
+            // If the coupling starts in the middle of the frame FFmpeg still has an older frame instead of
+            // the standard's default, so send the bands then.
             let sent = !e || r.chance(50) || b > 0 && !coupling[0] || case.twin.is_some();
             if e {
                 f.w.put(u32::from(sent), 1);
             }
             if sent {
                 for sub in begin + 1..end {
-                    // De nedersta delbanden slås aldrig ihop i den förbättrade.
+                    // The lowest subbands are never merged in the enhanced one.
                     let low = case.twin.is_some() && sub < 5;
                     let joined = r.chance(50) && !low;
                     if !(fine && low) {
@@ -488,7 +488,7 @@ fn attempt(
                 f.w.put(r.next(), bands);
             }
         }
-        // Exponenter.
+        // Exponents.
         let strategy = strategies[b];
         if !e {
             if on {
@@ -525,7 +525,7 @@ fn attempt(
         if lfe && lfe_new[b] {
             f.exponents(6, 1, false, r);
         }
-        // Bitfördelning.
+        // Bit allocation.
         if model {
             let new = b == 0 || r.chance(30);
             f.w.put(u32::from(new), 1);
@@ -665,8 +665,8 @@ impl Frame {
     }
 
     fn delta(&mut self, coupling: bool, first: usize, fresh: bool, r: &mut Random) {
-        // När kopplingen börjar mitt i en ram utan besked tar FFmpeg ändringen från
-        // en äldre ram, trots att standarden nollar den. Säg därför alltid till då.
+        // When the coupling starts in the middle of a frame without this being stated, FFmpeg takes the
+        // change from an older frame, although the standard zeroes it. So always state it then.
         let on = r.chance(40) || coupling && fresh;
         self.w.put(u32::from(on), 1);
         if !on {
@@ -676,7 +676,7 @@ impl Frame {
         let kinds: Vec<u32> = (0..count)
             .map(|i| {
                 let slot = if coupling { (i + 5) % 6 } else { i };
-                // Att ärva "ingen ändring" tolkar FFmpeg annorlunda än standarden.
+                // FFmpeg interprets inheriting "no change" differently from the standard.
                 let kind = if fresh || !self.changed[slot] { r.within(1, 2) } else { r.within(0, 1) };
                 let kind = if slot == 5 && first > 46 { 2 } else { kind };
                 self.changed[slot] = kind != 2;
@@ -688,7 +688,7 @@ impl Frame {
             let segments = r.within(0, 4);
             self.w.put(segments, 3);
             let coupled = coupling && i == 0;
-            // Banden får inte ta slut.
+            // The bands must not run out.
             let mut room = 49 - if coupled { first as u32 } else { 0 };
             for n in 0..=segments {
                 let lead = coupled && n == 0;
@@ -696,7 +696,7 @@ impl Frame {
                 room -= skip;
                 let length = r.within(0, room.min(3)).min(if lead { 46 - first as u32 } else { 15 });
                 room -= length;
-                // Band före kopplingen påverkar inget, så båda sätten ger samma ljud.
+                // Bands before the coupling affect nothing, so both ways give the same audio.
                 let (skip, more) = if lead && self.absolute { (31, first as u32 - 31) } else { (skip, 0) };
                 self.w.put(skip, 5);
                 self.w.put(length + more, 4);
@@ -705,7 +705,7 @@ impl Frame {
         }
     }
 
-    /// Slumpade värden för blocket, där de omöjliga rättas.
+    /// Random values for the block, where the impossible ones are corrected.
     fn fill(&mut self, block: usize, r: &mut Random) -> Option<()> {
         let start = self.w.bits.len();
         while self.w.bits.len() < start + 30_000 {
@@ -715,13 +715,13 @@ impl Frame {
             let data = self.w.bytes();
             let mut header = Header::parse(&data).unwrap();
             if self.enhanced {
-                // Storleken styr bara hur långt en senare tabell är; se E.1.3.2.27.
+                // The size only controls how long a later table is; see E.1.3.2.27.
                 header.size = data.len();
             }
             BAD.set(Some(Vec::new()));
             let end = probe(&header, &data, block);
             let bad = BAD.take().unwrap();
-            if matches!(end, Err(Error::Damaged("ramen tog slut"))) {
+            if matches!(end, Err(Error::Damaged("the frame ran out"))) {
                 return None;
             }
             let end = end.unwrap_or_else(|e| panic!("block {block}: {e}"));

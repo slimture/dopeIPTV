@@ -1,13 +1,13 @@
-//! Byggstenarna till lf_simd.rs med NEON: sexton tal om 16 bitar som två
-//! register om åtta. Allt som läser eller skriver bildpunkter går genom
-//! skivor, så att fel längd ger panik.
+//! The building blocks for lf_simd.rs with NEON: sixteen 16-bit numbers as two
+//! registers of eight. Everything that reads or writes pixels goes through
+//! slices, so that a wrong length causes a panic.
 use super::super::super::plane::{Pixel, same, same_mut};
 use std::arch::aarch64::*;
 
-/// En halva: åtta tal.
+/// A half: eight numbers.
 pub type H = int16x8_t;
 
-/// Sexton tal om 16 bitar: de åtta första och de åtta sista.
+/// Sixteen 16-bit numbers: the first eight and the last eight.
 #[derive(Clone, Copy)]
 pub struct W(H, H);
 
@@ -30,7 +30,7 @@ pub fn zero_h() -> H {
     vdupq_n_s16(0)
 }
 
-/// Ett tal för var fjärdedel: fyra linjer i rad får samma.
+/// One number for each quarter: four lines in a row get the same.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn units(values: [i16; 4]) -> W {
@@ -52,28 +52,28 @@ pub fn sub(a: W, b: W) -> W {
     W(vsubq_s16(a.0, b.0), vsubq_s16(a.1, b.1))
 }
 
-/// |a - b| för tal under 32768.
+/// |a - b| for numbers below 32768.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn absd(a: W, b: W) -> W {
     W(vabdq_s16(a.0, b.0), vabdq_s16(a.1, b.1))
 }
 
-/// Det minsta, med tecken.
+/// The smallest, signed.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn min(a: W, b: W) -> W {
     W(vminq_s16(a.0, b.0), vminq_s16(a.1, b.1))
 }
 
-/// Det största, med tecken.
+/// The largest, signed.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn max(a: W, b: W) -> W {
     W(vmaxq_s16(a.0, b.0), vmaxq_s16(a.1, b.1))
 }
 
-/// Ettor i alla bitar där a > b, med tecken.
+/// Ones in all bits where a > b, signed.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn gt(a: W, b: W) -> W {
@@ -92,21 +92,21 @@ pub fn or(a: W, b: W) -> W {
     W(vorrq_s16(a.0, b.0), vorrq_s16(a.1, b.1))
 }
 
-/// b där masken är noll, annars noll.
+/// b where the mask is zero, otherwise zero.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn andnot(mask: W, b: W) -> W {
     W(vbicq_s16(b.0, mask.0), vbicq_s16(b.1, mask.1))
 }
 
-/// a där masken är satt, annars b.
+/// a where the mask is set, otherwise b.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn select(mask: W, a: W, b: W) -> W {
     W(vbslq_s16(vreinterpretq_u16_s16(mask.0), a.0, b.0), vbslq_s16(vreinterpretq_u16_s16(mask.1), a.1, b.1))
 }
 
-/// Skift åt höger utan tecken.
+/// Unsigned right shift.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn shr<const N: i32>(a: W) -> W {
@@ -114,29 +114,29 @@ pub fn shr<const N: i32>(a: W) -> W {
     W(half(a.0), half(a.1))
 }
 
-/// Skift åt höger med tecken.
+/// Signed right shift.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn sar<const N: i32>(a: W) -> W {
     W(vshrq_n_s16::<N>(a.0), vshrq_n_s16::<N>(a.1))
 }
 
-/// Om någon bit är satt.
+/// Whether any bit is set.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn any(mask: W) -> bool {
     vmaxvq_u16(vreinterpretq_u16_s16(vorrq_s16(mask.0, mask.1))) != 0
 }
 
-/// Vartannat tal ur a och b, inom var halva: först de fyra låga, sedan de
-/// fyra höga.
+/// Alternating numbers from a and b, within each half: first the four low ones, then the
+/// four high ones.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn zip16(a: W, b: W) -> (W, W) {
     (W(vzip1q_s16(a.0, b.0), vzip1q_s16(a.1, b.1)), W(vzip2q_s16(a.0, b.0), vzip2q_s16(a.1, b.1)))
 }
 
-/// Som `zip16` med två tal i taget.
+/// Like `zip16` with two numbers at a time.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn zip32(a: W, b: W) -> (W, W) {
@@ -146,7 +146,7 @@ pub fn zip32(a: W, b: W) -> (W, W) {
     (W(lo(a.0, b.0), lo(a.1, b.1)), W(hi(a.0, b.0), hi(a.1, b.1)))
 }
 
-/// Som `zip16` med fyra tal i taget.
+/// Like `zip16` with four numbers at a time.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn zip64(a: W, b: W) -> (W, W) {
@@ -156,14 +156,14 @@ pub fn zip64(a: W, b: W) -> (W, W) {
     (W(lo(a.0, b.0), lo(a.1, b.1)), W(hi(a.0, b.0), hi(a.1, b.1)))
 }
 
-/// De låga halvorna av a och b.
+/// The low halves of a and b.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn lo_lo(a: W, b: W) -> W {
     W(a.0, b.0)
 }
 
-/// De höga halvorna av a och b.
+/// The high halves of a and b.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn hi_hi(a: W, b: W) -> W {
@@ -176,31 +176,31 @@ pub fn join(lo: H, hi: H) -> W {
     W(lo, hi)
 }
 
-/// Åtta tal ur skivans början.
+/// Eight numbers from the start of the slice.
 #[inline]
 #[target_feature(enable = "neon")]
 fn load_words(words: &[u16]) -> H {
     let words = &words[..8];
-    // SAFETY: skivan har åtta tal om två byte.
+    // SAFETY: the slice has eight numbers of two bytes.
     vreinterpretq_s16_u16(unsafe { vld1q_u16(words.as_ptr()) })
 }
 
-/// Åtta tal till skivans början.
+/// Eight numbers to the start of the slice.
 #[inline]
 #[target_feature(enable = "neon")]
 fn store_words(words: &mut [u16], value: H) {
     let words = &mut words[..8];
-    // SAFETY: skivan har åtta tal om två byte.
+    // SAFETY: the slice has eight numbers of two bytes.
     unsafe { vst1q_u16(words.as_mut_ptr(), vreinterpretq_u16_s16(value)) }
 }
 
-/// Åtta bildpunkter som åtta tal.
+/// Eight pixels as eight numbers.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn load8<P: Pixel>(row: &[P]) -> H {
     let row = &row[..8];
     if let Some(bytes) = same::<P, u8>(row) {
-        // SAFETY: skivan har åtta byte.
+        // SAFETY: the slice has eight bytes.
         vreinterpretq_s16_u16(vmovl_u8(unsafe { vld1_u8(bytes.as_ptr()) }))
     } else if let Some(words) = same::<P, u16>(row) {
         load_words(words)
@@ -213,13 +213,13 @@ pub fn load8<P: Pixel>(row: &[P]) -> H {
     }
 }
 
-/// Sexton bildpunkter som sexton tal.
+/// Sixteen pixels as sixteen numbers.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn load16<P: Pixel>(row: &[P]) -> W {
     let row = &row[..16];
     if let Some(bytes) = same::<P, u8>(row) {
-        // SAFETY: skivan har sexton byte.
+        // SAFETY: the slice has sixteen bytes.
         let all = unsafe { vld1q_u8(bytes.as_ptr()) };
         W(vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(all))), vreinterpretq_s16_u16(vmovl_high_u8(all)))
     } else {
@@ -227,13 +227,13 @@ pub fn load16<P: Pixel>(row: &[P]) -> W {
     }
 }
 
-/// Åtta tal som åtta bildpunkter. Talen ska rymmas i bildpunkten.
+/// Eight numbers as eight pixels. The numbers must fit in the pixel.
 #[inline]
 #[target_feature(enable = "neon")]
 fn store8<P: Pixel>(row: &mut [P], value: H) {
     let row = &mut row[..8];
     if let Some(bytes) = same_mut::<P, u8>(row) {
-        // SAFETY: skivan har åtta byte.
+        // SAFETY: the slice has eight bytes.
         unsafe { vst1_u8(bytes.as_mut_ptr(), vmovn_u16(vreinterpretq_u16_s16(value))) }
     } else if let Some(words) = same_mut::<P, u16>(row) {
         store_words(words, value)
@@ -246,14 +246,14 @@ fn store8<P: Pixel>(row: &mut [P], value: H) {
     }
 }
 
-/// Sexton tal som sexton bildpunkter. Talen ska rymmas i bildpunkten.
+/// Sixteen numbers as sixteen pixels. The numbers must fit in the pixel.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn store16<P: Pixel>(row: &mut [P], value: W) {
     let row = &mut row[..16];
     if let Some(bytes) = same_mut::<P, u8>(row) {
         let packed = vcombine_u8(vmovn_u16(vreinterpretq_u16_s16(value.0)), vmovn_u16(vreinterpretq_u16_s16(value.1)));
-        // SAFETY: skivan har sexton byte.
+        // SAFETY: the slice has sixteen bytes.
         unsafe { vst1q_u8(bytes.as_mut_ptr(), packed) }
     } else {
         let (lo, hi) = row.split_at_mut(8);
@@ -262,21 +262,21 @@ pub fn store16<P: Pixel>(row: &mut [P], value: W) {
     }
 }
 
-/// Förberedelsen för `store_lo` och `store_hi`. Här gör de allt själva.
+/// The preparation for `store_lo` and `store_hi`. Here they do everything themselves.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn narrow<P: Pixel>(value: W) -> W {
     value
 }
 
-/// Åtta bildpunkter ur den låga halvan av det `narrow` gav.
+/// Eight pixels from the low half of what `narrow` gave.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn store_lo<P: Pixel>(row: &mut [P], packed: W) {
     store8(row, packed.0);
 }
 
-/// Åtta bildpunkter ur den höga halvan av det `narrow` gav.
+/// Eight pixels from the high half of what `narrow` gave.
 #[inline]
 #[target_feature(enable = "neon")]
 pub fn store_hi<P: Pixel>(row: &mut [P], packed: W) {

@@ -1,4 +1,5 @@
-//! Var ett jobb med start verkligen börjar, bitar som saknas, och felen som ska sägas.
+//! Where a job with a start really begins, segments that are missing, and the errors that must be
+//! reported.
 use super::common::{Temp, ffmpeg};
 use super::listor::{Files, folder, give};
 use super::server::{Server, file, respond};
@@ -10,7 +11,7 @@ use super::hls;
 use dopeplayer::record::{Format, Goal, Options, Phase, Status, start_as};
 use std::time::Instant;
 
-/// En nyckelbild varannan sekund.
+/// A key frame every other second.
 const SPARSE: &[&str] = &["-map", "0", "-map", "1", "-c:v", "libx264", "-preset", "veryfast", "-g", "50", "-keyint_min", "50", "-bf", "2", "-c:a", "aac"];
 
 fn run(name: &str, input: Source, goal: Goal, options: Options) -> Status {
@@ -29,7 +30,7 @@ fn copied(film: &[u8], name: &str, args: &[&str]) -> Vec<u8> {
     to.read()
 }
 
-/// Bilden och ljudet börjar på samma ställe, och det sägs var det är.
+/// Video and sound start at the same place, and it says where that is.
 fn starts(name: &str, input: Source, right: f64) {
     let path = Temp::new(&format!("start-{}.mkv", name.replace(' ', "-")));
     let status = run(name, input, to(&path), Options { start: 3.0, ..Options::default() });
@@ -59,14 +60,14 @@ fn start_borjar_med_bade_bild_och_ljud() {
             let film = &film;
             scope.spawn(move || {
                 let data = copied(film, &name.replace(' ', "-"), &[&copy[..], &args].concat());
-                // De här börjar inte vid noll, enligt ffprobe.
+                // These do not start at zero, according to ffprobe.
                 let right = if name.contains("bitar") || name.contains("index") { 2.08 } else { 2.0 };
                 starts(name, whole(&data), right);
                 let server = Server::single(move |r, s| file(r, s, &data));
                 starts(&format!("{name} från nätet"), net(&server.url("/a")), right);
             });
         }
-        // Ljudet från en egen adress.
+        // The sound from an address of its own.
         for (name, args) in [
             ("par i mp4", &["-f", "mp4", "-movflags", "faststart"][..]), ("par i mkv", &["-f", "matroska"]),
             ("par i bitar", &["-f", "mp4", "-movflags", "empty_moov+default_base_moof", "-frag_duration", "1000000"]),
@@ -95,13 +96,13 @@ fn start_borjar_med_bade_bild_och_ljud() {
             });
         }
     });
-    // Från början är det noll, och i en ström utan längd går det också att veta.
+    // From the beginning it is zero, and in a stream without length that can be known too.
     let path = Temp::new("start-noll.ts");
     let status = run("noll", whole(&film), to(&path), Options::default());
     assert!(status.started.unwrap() < 0.03, "{status:?}");
 }
 
-/// Listan med bitarna i `gone` borta. Hur länge det tog, och hur det gick.
+/// The list with the segments in `gone` missing. How long it took, and how it went.
 fn holed(name: &str, files: &Files, gone: &[&str]) -> (Status, f64, Temp) {
     let mut files = files.clone();
     gone.iter().for_each(|g| assert!(files.remove(*g).is_some(), "{g}: {:?}", files.keys()));
@@ -115,7 +116,7 @@ fn holed(name: &str, files: &Files, gone: &[&str]) -> (Status, f64, Temp) {
     (status, took, path)
 }
 
-/// Så långt ifrån varandra slutar bild och ljud, i sekunder.
+/// This far apart video and sound end, in seconds.
 fn ends_apart(path: &Temp) -> f64 {
     let lines = lines(&path.0);
     let end = |picture: bool| lines.iter().find(|l| is_picture(l) == picture).unwrap().pieces.iter().filter_map(|p| p.pts).max().unwrap();
@@ -144,13 +145,13 @@ fn bitar_som_saknas_i_en_fardig_lista() {
                 assert_eq!((status.phase, &status.error, status.missing), (Phase::Done, &None, missing), "{name}");
                 assert!((status.seconds - seconds).abs() < 0.3 && took < 5.0, "{name}: {status:?}");
                 let told = status.told().unwrap();
-                assert!(told.cause == Cause::Missing && told.text.contains("saknades") && !told.text.contains("127"), "{name}: {told}");
+                assert!(told.cause == Cause::Missing && told.text.contains("missing") && !told.text.contains("127"), "{name}: {told}");
                 assert!(ends_apart(&path).abs() < 0.12, "{name}: {}", ends_apart(&path));
                 let start = if name == "den första" { 2.0 } else { 0.0 };
                 assert!((status.started.unwrap() - start).abs() < 0.05, "{name}");
             });
         }
-        // Finns ingen bit är det ett fel, och det säger vad.
+        // If there is no segment at all it is an error, and it says what.
         let all: Vec<&str> = one.keys().map(String::as_str).filter(|k| k.ends_with(".ts")).collect();
         let (status, took, _path) = holed("alla", &one, &all);
         assert!(status.phase == Phase::Failed && status.cause == Some(Cause::Missing) && status.error.unwrap().contains("404") && took < 5.0);
@@ -194,25 +195,25 @@ fn en_last_kanal_sager_att_nyckeln_saknas() {
 #[test]
 fn det_som_inte_ryms_har_en_egen_kod() {
     let film = film(2, &["-map", "0", "-map", "1", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-c:a", "flac", "-f", "matroska"]);
-    for (format, words) in [(Format::Ts, "kan inte sparas i TS"), (Format::Mp4, "kan inte sparas i MP4")] {
+    for (format, words) in [(Format::Ts, "can't be saved in TS"), (Format::Mp4, "can't be saved in MP4")] {
         let path = Temp::new("ryms-inte");
         let status = run("ryms inte", whole(&film), to(&path), Options { format: Some(format), ..Options::default() });
         println!("{format:?}: {:?} {:?}", status.cause, status.error);
         assert_eq!((status.phase, status.cause), (Phase::Failed, Some(Cause::Container)));
         assert!(status.error.unwrap().contains(words));
     }
-    // Ryms en del är det klart, med samma kod för det som inte är med.
+    // If a part fits it is done, with the same code for what is not included.
     let film = super::film(2, &["-map", "0", "-map", "1", "-c:v", "libx264", "-c:a", "flac", "-f", "matroska"]);
     let path = Temp::new("ryms-delvis.ts");
     let status = run("ryms delvis", whole(&film), to(&path), Options::default());
     assert!(status.phase == Phase::Done && status.error.is_none() && status.told().unwrap().cause == Cause::Container, "{status:?}");
-    // Skräp är ett annat fel.
+    // Garbage is another error.
     let path = Temp::new("skrap.ts");
     let status = run("skräp", whole(&[7; 5000]), to(&path), Options::default());
     assert_eq!(status.cause, Some(Cause::Format), "{status:?}");
 }
 
-/// Lagren går att skilja åt, fast namnet är detsamma.
+/// The layers can be told apart, although the name is the same.
 #[test]
 fn lagret_i_mpeg() {
     for (codec, layer) in [("mp2", 2), ("libmp3lame", 3), ("aac", 0)] {
@@ -222,14 +223,14 @@ fn lagret_i_mpeg() {
     }
 }
 
-/// Pipens höjd i hertz i ett spår, räknad ur hur ofta vågen går genom noll.
+/// The pitch of the tone in hertz in a track, computed from how often the wave crosses zero.
 fn pitch(path: &str, sound: usize) -> f64 {
     let raw = ffmpeg(&["-i", path, "-map", &format!("0:a:{sound}"), "-ac", "1", "-ar", "48000", "-f", "f32le"], &[]);
     let pcm: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).skip(9600).take(48_000).collect();
     pcm.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 * 48_000.0 / pcm.len() as f64
 }
 
-/// Fyra ljud, varav tre på samma språk, med var sin ton: 300, 400, 500 och 600 Hz.
+/// Four sounds, three of them in the same language, each with its own tone: 300, 400, 500 and 600 Hz.
 fn four(codecs: [&str; 4], extra: &[&str]) -> Vec<u8> {
     let tones = [300, 400, 500, 600].map(|hz| format!("sine=frequency={hz}:duration=8:sample_rate=48000"));
     let mut args = vec!["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=8"];
@@ -274,17 +275,17 @@ fn ljud_valjs_med_nummer() {
                 assert!(status.told().is_none() && lines(&path.0).len() == 3);
                 near(end, &path.0, 0, 300.0);
                 near(end, &path.0, 1, 600.0);
-                // Till WAV gäller numret före språket.
+                // For WAV the number goes before the language.
                 let path = Temp::new(&format!("val-{end}.wav"));
                 run(end, whole(&data), to(&path), Options { languages: vec!["swe".into()], ..only(&[2]) });
                 near("wav", &path.0, 0, 500.0);
-                // Ett nummer som inte finns.
+                // A number that does not exist.
                 let path = Temp::new(&format!("val-borta-{end}.mkv"));
                 let status = run(end, whole(&data), to(&path), only(&[7]));
-                assert_eq!((status.phase, status.told().map(|t| (t.cause, t.text))), (Phase::Done, Some((Cause::Missing, "ljudspår 7 finns inte".into()))));
+                assert_eq!((status.phase, status.told().map(|t| (t.cause, t.text))), (Phase::Done, Some((Cause::Missing, "audio track 7 does not exist".into()))));
             });
         }
-        // HLS och DASH, där varje ljud ligger för sig. Det andra ljudet är tyst: det har inget i sig.
+        // HLS and DASH, where each sound is separate. The second sound is silent: it has nothing in it.
         let hls = ["-map", "0", "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-master_pl_name", "m",
             "-var_stream_map", "v:0,agroup:a a:0,agroup:a,language:swe,name:ett a:1,agroup:a,language:swe,name:tva a:2,agroup:a,language:eng,default:yes,name:tre a:3,agroup:a,language:swe,name:fyra",
             "-hls_segment_filename", "MAPP/%v-%d.m4s", "MAPP/l%v.m3u8"];
@@ -314,7 +315,7 @@ fn ljud_valjs_med_nummer() {
     });
 }
 
-/// CODECS i huvudlistan är rätt för varje ljud, och språken hittas ändå.
+/// CODECS in the master playlist is right for each sound, and the languages are found anyway.
 #[test]
 fn huvudlistan_har_en_grupp_per_format() {
     let film = four(["aac", "ac3", "eac3", "aac"], &["-disposition:a:0", "default", "-disposition:a:1", "0"]);
@@ -331,7 +332,7 @@ fn huvudlistan_har_en_grupp_per_format() {
         assert_eq!(sounds, if codec.starts_with("mp4a") { 2 } else { 1 }, "{group}");
         assert_eq!(["mp4a", "ac-3", "ec-3"].iter().filter(|c| variant.contains(**c)).count(), 1, "{variant}");
     }
-    // ffmpeg läser den, och vår egen läsare hittar engelskan fast den ligger i en egen grupp.
+    // ffmpeg reads it, and our own reader finds the English although it is in a group of its own.
     let folder = hls::Folder::new("grupper", &files);
     assert_eq!(lines(&format!("{}/master.m3u8", folder.0)).iter().filter(|l| !is_picture(l)).map(|l| &l.codec[..]).collect::<Vec<_>>().len(), 4);
     let server = hls::give(files);
@@ -342,7 +343,7 @@ fn huvudlistan_har_en_grupp_per_format() {
     }
 }
 
-/// Ett spår som står i filen men aldrig säger något flyttar inte numren på de andra.
+/// A track that is listed in the file but never says anything does not move the numbers of the others.
 #[test]
 fn ett_tyst_spar_flyttar_inga_nummer() {
     let film = four(["aac"; 4], &["-filter:a:1", "atrim=end_sample=0"]);
@@ -353,14 +354,14 @@ fn ett_tyst_spar_flyttar_inga_nummer() {
     assert!((pitch(&path.0, 0) - 500.0).abs() < 6.0);
     let path = Temp::new("tyst-1.mkv");
     let status = run("tyst", whole(&film), to(&path), only(&[1]));
-    assert_eq!(status.told().map(|t| (t.cause, t.text)), Some((Cause::Missing, "ljudspår 1 har inget ljud".into())));
+    assert_eq!(status.told().map(|t| (t.cause, t.text)), Some((Cause::Missing, "audio track 1 has no sound".into())));
     let (files, status) = hls::hls("tyst", vec![whole(&film)], Options { segment: 2.0, ..Options::default() });
     println!("{status:?} {:?}", status.told());
     let lists: Vec<bool> = (1..=4).map(|n| files.contains_key(&format!("audio{n}.m3u8"))).collect();
     assert_eq!(lists, [true, false, true, true]);
 }
 
-/// En fil i TS utan längd, från en server som inte ger delar, blir en hel film.
+/// A file in TS without length, from a server that does not give ranges, becomes a whole film.
 #[test]
 fn en_fil_utan_langd_blir_klar() {
     let film = film(6, &[]);
@@ -381,8 +382,8 @@ fn en_fil_utan_langd_blir_klar() {
     }
 }
 
-/// En MP4 med innehållet sist, från en server som bara kan ge den från början: ett
-/// tydligt fel, och inte en tom film.
+/// An MP4 with the content index last, from a server that can only give it from the beginning: a
+/// clear error, and not an empty film.
 #[test]
 fn huvudet_sist_utan_spolning() {
     let film = film(6, &["-c:v", "libx264", "-c:a", "aac", "-f", "mp4"]);
@@ -397,7 +398,7 @@ fn huvudet_sist_utan_spolning() {
         let status = run(name, net(&server.url("/film.mp4")), to(&path), Options::default());
         let seen = dopeplayer::look::contents(net(&server.url("/film.mp4")), &Keys::default());
         println!("{name}: {} frågor, {status:?}\n  {:?}", server.requests().len(), seen.map(|s| s.seconds));
-        assert!(status.phase == Phase::Failed && status.told().is_some_and(|t| t.text.contains("huvud ligger sist")), "{status:?}");
+        assert!(status.phase == Phase::Failed && status.told().is_some_and(|t| t.text.contains("header is at the end")), "{status:?}");
         assert!(matches!(status.cause, Some(Cause::Format)), "{status:?}");
     }
 }

@@ -1,4 +1,4 @@
-//! Från makroblock till bildpunkter (avsnitt 12, 14 och 18).
+//! From macroblocks to pixels (sections 12, 14 and 18).
 use super::header::Header;
 use super::parse::*;
 use crate::video::vp9::frame::{FrameBuf, Raw};
@@ -6,17 +6,17 @@ use crate::video::vp9::motion::{self, Fetch};
 use crate::video::vp9::simd::Engine;
 use std::cell::UnsafeCell;
 
-/// Nedersta raden i varje rad av makroblock, innan den filtreras. Raden
-/// under förutsäger ur den.
+/// The bottom line of each row of macroblocks, before it is filtered. The row
+/// below predicts from it.
 pub struct Lines {
     data: Box<[UnsafeCell<u8>]>,
     columns: usize,
 }
 
-// SAFETY: varje rad skrivs av en tråd, och läses först när det är klart.
+// SAFETY: each line is written by one thread, and read only when that is done.
 unsafe impl Sync for Lines {}
 
-/// Per makroblock: 16 luma, 8 Cb och 8 Cr.
+/// Per macroblock: 16 luma, 8 Cb and 8 Cr.
 const PER_BLOCK: usize = 32;
 
 impl Lines {
@@ -24,14 +24,14 @@ impl Lines {
         Self { data: (0..columns * rows * PER_BLOCK).map(|_| UnsafeCell::new(0)).collect(), columns }
     }
 
-    /// Ett makroblocks del av raden i ett plan.
+    /// One macroblock's part of the line in a plane.
     fn at(&self, row: usize, column: usize, plane: usize) -> *mut u8 {
         let start = [0, 16, 24][plane] * self.columns + column * if plane == 0 { 16 } else { 8 };
         self.data[row * self.columns * PER_BLOCK..][start..].as_ptr().cast_mut().cast()
     }
 }
 
-/// Kopian av ett område som når utanför bilden.
+/// The copy of an area that reaches outside the picture.
 pub struct Around(Box<[u8; AROUND * AROUND]>);
 
 const AROUND: usize = 32;
@@ -42,25 +42,25 @@ impl Default for Around {
     }
 }
 
-/// Utanför bilden finns alltid samma punkter (12.2).
+/// Outside the picture there are always the same pixels (12.2).
 const NO_ABOVE: u8 = 127;
 const NO_LEFT: u8 = 129;
 
 pub struct Recon<'a> {
     pub header: &'a Header,
     pub planes: [Raw<u8>; 3],
-    /// Förra bilden, golden och altref, med planen i hela makroblock.
+    /// The previous picture, golden and altref, with the planes in whole macroblocks.
     pub refs: [Option<(&'a FrameBuf, [Raw<u8>; 3])>; 3],
     pub lines: &'a Lines,
 }
 
 impl Recon<'_> {
-    /// Ett makroblock. `coefs` ger koefficienterna för varje block som har
-    /// några. Säger om det gick att göra.
+    /// A macroblock. `coefs` gives the coefficients for each block that has
+    /// any. Tells whether it could be done.
     ///
     /// # Safety
-    /// Raden ovanför är klar till och med blocket efter, och bara en tråd
-    /// skriver i den här.
+    /// The row above is done up to and including the next block, and only one thread
+    /// writes to this one.
     #[inline(always)]
     pub unsafe fn macroblock<'c, E: Engine<u8>>(
         &self,
@@ -71,7 +71,7 @@ impl Recon<'_> {
         around: &mut Around,
     ) -> bool {
         let mut whole = true;
-        // SAFETY: lovat av den som anropar. Makroblocket ligger i planen.
+        // SAFETY: promised by the caller. The macroblock is within the planes.
         unsafe {
             let at = |plane: usize| {
                 let (raw, size) = (&self.planes[plane], if plane == 0 { 16 } else { 8 });
@@ -90,17 +90,17 @@ impl Recon<'_> {
                 if mb.luma != BLOCKS {
                     square::<16>(mb.luma, &edges, (column > 0, row > 0), luma, stride);
                 } else {
-                    // Punkterna ovanför till höger, samma för alla fyra raderna.
+                    // The pixels above to the right, the same for all four rows.
                     let mut beyond = [NO_ABOVE; 4];
                     if row > 0 {
                         let (columns, _) = self.header.blocks();
-                        // Längst till höger upprepas den sista punkten.
+                        // At the far right the last pixel is repeated.
                         beyond = if column + 1 < columns { self.lines.at(row - 1, column + 1, 0).cast::<[u8; 4]>().read() } else { [edges.above[15]; 4] };
                     }
                     for i in 0..16 {
                         let to = place(i);
                         let (x, y) = (i % 4, i / 4);
-                        // Vänster nerifrån och upp, hörnet, och åtta ovanför.
+                        // Left from the bottom up, the corner, and eight above.
                         let mut e = [0u8; 13];
                         for (j, left) in e[..4].iter_mut().enumerate() {
                             *left = if x == 0 { edges.left[4 * y + 3 - j] } else { *to.add((3 - j) * stride).sub(1) };
@@ -151,14 +151,14 @@ impl Recon<'_> {
         whole
     }
 
-    /// Punkterna runt ett makroblock.
+    /// The pixels around a macroblock.
     ///
     /// # Safety
-    /// Som `macroblock`.
+    /// As `macroblock`.
     #[inline(always)]
     unsafe fn edges<const N: usize>(&self, row: usize, column: usize, plane: usize, to: *const u8, stride: usize) -> Edges<N> {
         let mut edges = Edges { corner: NO_ABOVE, above: [NO_ABOVE; N], left: [NO_LEFT; N] };
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if row > 0 {
                 let above = self.lines.at(row - 1, column, plane);
@@ -172,7 +172,7 @@ impl Recon<'_> {
         edges
     }
 
-    /// Avsnitt 18.
+    /// Section 18.
     #[inline(always)]
     unsafe fn inter<E: Engine<u8>>(&self, row: usize, column: usize, mb: &Macroblock, around: &mut Around) -> bool {
         let reference = self.refs[usize::from(mb.reference - 1) % 3].as_ref();
@@ -180,17 +180,17 @@ impl Recon<'_> {
             for (plane, raw) in self.planes.iter().enumerate() {
                 let size = if plane == 0 { 16 } else { 8 };
                 for y in 0..size {
-                    // SAFETY: lovat av den som anropar.
+                    // SAFETY: promised by the caller.
                     unsafe { raw.data.add((row * size + y) * raw.stride + column * size).write_bytes(128, size) };
                 }
             }
             return false;
         };
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         let mut fetch = |plane: usize, x: usize, y: usize, size: usize, mv: Mv| unsafe {
             self.fetch::<E>(buf, &from[plane], plane, (x, y, size), mv, around)
         };
-        // Från version 3 har färgen bara hela punkter.
+        // From version 3 on, the chroma has only whole pixels.
         let mask = if self.header.version >= 3 { !7 } else { !0 };
         let (x, y) = (column * 16, row * 16);
         if mb.split == Split::Whole {
@@ -234,7 +234,7 @@ impl Recon<'_> {
         around: &mut Around,
     ) {
         let to = &self.planes[plane];
-        // Version 0 har sex steg, de andra två.
+        // Version 0 has six taps, the others two.
         let filter = if self.header.version == 0 { motion::SIX_TAPS } else { motion::TWO_TAPS };
         let f = Fetch {
             wide: size,
@@ -252,7 +252,7 @@ impl Recon<'_> {
         let last = (py + size + below).clamp(1, from.height as i32) as usize;
         buf.wait(if plane == 0 { last } else { 2 * last });
         let inside = px >= left && py >= above && px + size + right <= from.width as i32 && py + size + below <= from.height as i32;
-        // SAFETY: området är inom bilden, eller i kopian.
+        // SAFETY: the area is within the picture, or in the copy.
         unsafe {
             let out = to.data.add(y * to.stride + x);
             if inside {
@@ -272,10 +272,10 @@ struct Edges<const N: usize> {
     left: [u8; N],
 }
 
-/// 12.2: hela makroblock.
+/// 12.2: whole macroblocks.
 ///
 /// # Safety
-/// `to` ska rymma N gånger N punkter.
+/// `to` must hold N times N pixels.
 #[inline(always)]
 unsafe fn square<const N: usize>(mode: u8, e: &Edges<N>, near: (bool, bool), to: *mut u8, stride: usize) {
     let mut dc = 128;
@@ -294,21 +294,21 @@ unsafe fn square<const N: usize>(mode: u8, e: &Edges<N>, near: (bool, bool), to:
                 e.above.map(|v| (i16::from(v) + add).clamp(0, 255) as u8)
             }
         };
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { to.add(y * stride).cast::<[u8; N]>().write(line) };
     }
 }
 
-/// 12.3: ett block om 4x4. `e` är kanten nerifrån till vänster, över hörnet
-/// på plats 4 och åtta punkter åt höger.
+/// 12.3: a 4x4 block. `e` is the edge from the lower left, over the corner
+/// at place 4 and eight pixels to the right.
 ///
 /// # Safety
-/// `to` ska rymma blocket.
+/// `to` must hold the block.
 #[inline(always)]
 unsafe fn small(mode: u8, e: &[u8; 13], to: *mut u8, stride: usize) {
     let v = |i: usize| u16::from(e[i]);
     let two = |i: usize| ((v(i) + v(i + 1) + 1) >> 1) as u8;
-    // Runt punkt i, och en egen för slutet av kanten.
+    // Around pixel i, and a separate one for the end of the edge.
     let mix = |a: u16, b: u16, c: u16| ((a + 2 * b + c + 2) >> 2) as u8;
     let three = |i: usize| mix(v(i - 1), v(i), v(i + 1));
     let fill = |f: &dyn Fn(usize, usize) -> u8| -> [[u8; 4]; 4] { std::array::from_fn(|y| std::array::from_fn(|x| f(x, y))) };
@@ -344,22 +344,22 @@ unsafe fn small(mode: u8, e: &[u8; 13], to: *mut u8, stride: usize) {
         }
     };
     for (y, line) in block.into_iter().enumerate() {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe { to.add(y * stride).cast::<[u8; 4]>().write(line) };
     }
 }
 
-/// Lägger skillnaden på det förutsagda (14.4 och 14.5).
+/// Adds the residual to the prediction (14.4 and 14.5).
 ///
 /// # Safety
-/// `to` ska rymma 4 gånger 4 punkter.
+/// `to` must hold 4 times 4 pixels.
 #[inline(always)]
 unsafe fn add(coefs: &[i16; 16], flat: bool, to: *mut u8, stride: usize) {
     let mut out = [[0i32; 4]; 4];
     if flat {
         out = [[(i32::from(coefs[0]) + 4) >> 3; 4]; 4];
     } else {
-        // Fyra tal i taget, så att kompilatorn kan använda register.
+        // Four numbers at a time, so that the compiler can use registers.
         let each = |f: &dyn Fn(usize) -> i32| -> [i32; 4] { std::array::from_fn(f) };
         let one = |i: [[i32; 4]; 4]| -> [[i32; 4]; 4] {
             let sine = |v: i32| (v * 35_468) >> 16;
@@ -370,14 +370,14 @@ unsafe fn add(coefs: &[i16; 16], flat: bool, to: *mut u8, stride: usize) {
         };
         let turn = |i: [[i32; 4]; 4]| -> [[i32; 4]; 4] { std::array::from_fn(|y| std::array::from_fn(|x| i[x][y])) };
         let input = std::array::from_fn(|y| std::array::from_fn(|x| i32::from(coefs[4 * y + x])));
-        // Mellanleden har sexton bitar.
+        // The intermediate values have sixteen bits.
         let middle = one(input).map(|line| line.map(|v| i32::from(v as i16)));
         for (out, line) in out.iter_mut().zip(turn(one(turn(middle)))) {
             *out = line.map(|v| (v + 4) >> 3);
         }
     }
     for (y, line) in out.into_iter().enumerate() {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let to = to.add(y * stride).cast::<[u8; 4]>();
             let old = to.read();

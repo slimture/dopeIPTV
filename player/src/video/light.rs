@@ -1,25 +1,25 @@
-//! Från HDR och andra färgrymder till en vanlig skärm: kurvorna i ITU-R
-//! BT.2100 (PQ och HLG), och tonomräkningen i `tone`. Ljus räknas här i delar
-//! av vitt på en vanlig skärm, `WHITE`.
+//! From HDR and other color spaces to an ordinary screen: the curves in ITU-R BT.2100 (PQ and
+//! HLG), and the tone mapping in `tone`. Light is counted here in parts of white on an ordinary
+//! screen, `WHITE`.
 //!
-//! Allt som en ritare behöver räknas ut här, så att alla (OpenGL, Metal) visar
-//! samma sak: `Recipe` är färgerna, `Plan::curves` tabellerna, `Placing` var
-//! punkterna ligger och `Plan::show` det facit som ritprogrammet ska följa.
+//! Everything a renderer needs is computed here, so that all of them (OpenGL, Metal) show the
+//! same thing: `Recipe` is the colors, `Plan::curves` the tables, `Placing` where the pixels
+//! are and `Plan::show` the reference that the shader must follow.
 use super::tone::Mapping;
 use super::{Colour, Matrix, Primaries, Sampling, Transfer, VideoFormat};
 use crate::draw::view::Place;
 
-/// Vitt i vanlig bild när den visas bredvid HDR, i cd/m² (BT.2408).
+/// White in an ordinary picture when it is shown next to HDR, in cd/m² (BT.2408).
 pub const WHITE: f64 = 203.0;
-/// Den skärm som HLG räknas om för, och ljusaste punkten när inget är sagt.
+/// The screen that HLG is converted for, and the brightest pixel when nothing is said.
 const USUAL: f64 = 1000.0;
-/// Så ljust räcker tonkurvans tabell. PQ slutar på 49, och en ren färg blir
-/// högst 1,7 gånger större när färgrymden byts.
+/// The tone curve's table reaches this bright. PQ ends at 49, and a pure color becomes at most
+/// 1.7 times larger when the color space changes.
 pub const REACH: f64 = 100.0;
-/// Kurvan i en vanlig skärm (BT.1886).
+/// The curve of an ordinary screen (BT.1886).
 const GAMMA: f64 = 2.4;
-/// Färger så här nära kanten av skärmens färgrymd trycks ihop i stället för
-/// att klippas, för att skillnaderna utanför inte ska försvinna.
+/// Colors this close to the edge of the screen's color space are compressed instead of clipped,
+/// so that the differences outside do not disappear.
 pub const EDGE: f64 = 0.9;
 
 const M1: f64 = 2610.0 / 16384.0;
@@ -28,7 +28,7 @@ const C1: f64 = 3424.0 / 4096.0;
 const C2: f64 = 2413.0 / 128.0;
 const C3: f64 = 2392.0 / 128.0;
 
-/// PQ-värde till cd/m² (BT.2100, tabell 4).
+/// PQ value to cd/m² (BT.2100, table 4).
 pub fn from_pq(value: f64) -> f64 {
     let v = value.clamp(0.0, 1.0).powf(1.0 / M2);
     10_000.0 * ((v - C1).max(0.0) / (C2 - C3 * v)).powf(1.0 / M1)
@@ -39,14 +39,14 @@ pub fn to_pq(light: f64) -> f64 {
     ((C1 + C2 * y) / (1.0 + C3 * y)).powf(M2)
 }
 
-/// HLG-värde till ljuset framför kameran, 0 till 1 (BT.2100, tabell 5).
+/// HLG value to the light in front of the camera, 0 to 1 (BT.2100, table 5).
 pub fn from_hlg(value: f64) -> f64 {
     let (a, b, c) = (0.178_832_77, 0.284_668_92, 0.559_910_73);
     let v = value.clamp(0.0, 1.0);
     if v <= 0.5 { v * v / 3.0 } else { (((v - c) / a).exp() + b) / 12.0 }
 }
 
-/// Rad för rad.
+/// Row by row.
 pub type Grid = [[f64; 3]; 3];
 
 pub(super) fn times(a: Grid, b: Grid) -> Grid {
@@ -62,7 +62,7 @@ pub(super) fn inverse(m: Grid) -> Grid {
     std::array::from_fn(|y| std::array::from_fn(|x| minor(x, y) / whole))
 }
 
-/// Rött, grönt och blått till XYZ. Alla har samma vita punkt (D65).
+/// Red, green and blue to XYZ. All have the same white point (D65).
 pub(super) fn to_xyz(primaries: Primaries) -> Grid {
     let places = match primaries {
         Primaries::Bt2020 => [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)],
@@ -78,19 +78,19 @@ pub(super) fn to_xyz(primaries: Primaries) -> Grid {
     std::array::from_fn(|y| std::array::from_fn(|x| plain[y][x] * share[x]))
 }
 
-/// Byter färgrymd på ljus, rad för rad.
+/// Changes the color space of light, row by row.
 pub fn between(from: Primaries, to: Primaries) -> Grid {
     times(inverse(to_xyz(to)), to_xyz(from))
 }
 
-/// Allt som behövs för att visa bilden.
+/// Everything needed to show the picture.
 #[derive(Debug, Clone)]
 pub struct Plan {
-    /// Kurvan är HLG: ljuset beror på hela punktens ljusstyrka (OOTF).
+    /// The curve is HLG: the light depends on the luminance of the whole pixel (OOTF).
     pub scene: bool,
-    /// Från bildens färger till skärmens.
+    /// From the picture's colors to the screen's.
     pub gamut: Grid,
-    /// Hur mjukt varje färg trycks ihop vid kanten.
+    /// How softly each color is compressed at the edge.
     pub soft: [f64; 3],
     peak: f64,
     transfer: Transfer,
@@ -98,16 +98,16 @@ pub struct Plan {
     mapping: Mapping,
 }
 
-/// Exponenten i HLG:s OOTF för en skärm på 1000 cd/m², minus ett.
+/// The exponent in the OOTF of HLG for a screen of 1000 cd/m², minus one.
 pub const SCENE: f64 = 0.2;
-/// Så ljust blir HLG:s högsta värde.
+/// The highest value of HLG becomes this bright.
 pub const SCENE_PEAK: f64 = USUAL / WHITE;
 
-/// Bildens ljusaste punkt i cd/m², efter det som sägs om den.
+/// The brightest pixel of the picture in cd/m², from what is said about it.
 pub fn peak(colour: &Colour) -> f64 {
     let measured = colour.light.map(|l| f64::from(l.0));
     let screen = colour.mastering.map(|m| f64::from(m.brightest) / 10_000.0);
-    // Orimliga värden förekommer: då är det bättre att gissa.
+    // Unreasonable values occur: then it is better to guess.
     let sane = |v: &f64| (100.0..=10_000.0).contains(v);
     match colour.transfer {
         Transfer::Pq => measured.filter(sane).or(screen.filter(sane)).unwrap_or(USUAL),
@@ -116,23 +116,23 @@ pub fn peak(colour: &Colour) -> f64 {
     }
 }
 
-/// Det ljusaste som tonkurvan behöver rymma. Dolby Vision säger det för varje scen, och då slipper en
-/// mörk scen bli mörkare för att det finns en explosion någon annanstans.
+/// The brightest that the tone curve needs to hold. Dolby Vision says it for each scene, and
+/// then a dark scene does not have to get darker because there is an explosion somewhere else.
 fn needed(colour: &Colour) -> f64 {
     let Some(scene) = colour.vision.map(|v| f64::from(v.brightest)).filter(|&b| b > 0.0) else { return peak(colour) };
-    // Basbilden kan vara gjord för en mörkare skärm än uppgifterna.
+    // The base picture can be made for a darker screen than the metadata.
     let said = colour.light.is_some() || colour.mastering.is_some() || colour.transfer == Transfer::Hlg;
     if said { scene.min(peak(colour)) } else { scene }
 }
 
 impl Plan {
-    /// Inget när bilden redan passar skärmen. `wide` är en skärm som själv tar
-    /// emot HDR (PQ i BT.2020). `colour` är från `Colour::resolved`.
+    /// Nothing when the picture already suits the screen. `wide` is a screen that itself accepts
+    /// HDR (PQ in BT.2020). `colour` comes from `Colour::resolved`.
     pub fn new(colour: &Colour, wide: bool) -> Option<Self> {
         Self::with(colour, wide, Mapping::default())
     }
 
-    /// Med en annan tonkurva än den vanliga, för HDR på en vanlig skärm.
+    /// With another tone curve than the usual one, for HDR on an ordinary screen.
     pub fn with(colour: &Colour, wide: bool, mapping: Mapping) -> Option<Self> {
         let screen = if wide { Primaries::Bt2020 } else { Primaries::Bt709 };
         let right = if wide { Transfer::Pq } else { Transfer::Sdr };
@@ -140,21 +140,21 @@ impl Plan {
             return None;
         }
         let gamut = between(colour.primaries, screen);
-        // Hur långt utanför kanten rena färger och deras blandningar hamnar.
+        // How far outside the edge pure colors and their mixtures end up.
         let mut furthest = [1f64; 3];
         for mix in 1..7 {
             let light = gamut.map(|row| (0..3).filter(|i| mix >> i & 1 == 1).map(|i| row[i]).sum::<f64>());
             let top = light.into_iter().fold(0.0, f64::max);
             furthest = std::array::from_fn(|i| furthest[i].max(1.0 - light[i] / top));
         }
-        // Det som ligger längst ut hamnar precis på kanten.
+        // What is furthest out ends up exactly on the edge.
         let soft = furthest.map(|far| if far < 1.0 + 1e-6 { 1e9 } else { (far - EDGE) * (1.0 - EDGE) / (far - 1.0) });
-        // Vanlig bild i en större färgrymd är inte ljusare än skärmen.
+        // An ordinary picture in a larger color space is not brighter than the screen.
         let mapping = if colour.transfer == Transfer::Sdr { Mapping::default() } else { mapping };
         Some(Self { mapping, scene: colour.transfer == Transfer::Hlg, gamut, soft, peak: needed(colour), transfer: colour.transfer, wide })
     }
 
-    /// Bildens värde till ljus. För HLG är det ljuset framför kameran.
+    /// The picture's value to light. For HLG it is the light in front of the camera.
     pub fn decode(&self, value: f64) -> f64 {
         match self.transfer {
             Transfer::Sdr => value.clamp(0.0, 1.0).powf(GAMMA),
@@ -163,7 +163,7 @@ impl Plan {
         }
     }
 
-    /// Så mycket ska ljuset minskas för att rymmas på skärmen.
+    /// The light must be reduced this much to fit on the screen.
     pub fn less(&self, light: f64) -> f64 {
         if self.wide {
             return 1.0;
@@ -173,15 +173,15 @@ impl Plan {
         curve.tone(light * WHITE, self.peak, target) / target / light
     }
 
-    /// Kurvorna som tabell, 1024 par: `decode` av n / 1023, och `less` av
-    /// REACH gånger (n / 1023) upphöjt till fyra. Däremellan rakt.
+    /// The curves as a table, 1024 pairs: `decode` of n / 1023, and `less` of REACH times (n /
+    /// 1023) to the fourth power. Linear in between.
     pub fn curves(&self) -> Vec<[f32; 2]> {
         let place = |n: usize| n as f64 / 1023.0;
         (0..1024).map(|n| [self.decode(place(n)) as f32, self.less(REACH * place(n).powi(4)) as f32]).collect()
     }
 
-    /// Hela vägen från bildens rött, grönt och blått till skärmens. Det är så
-    /// här grafikkortet ska räkna, fast det slår upp kurvorna i tabeller.
+    /// The whole way from the picture's red, green and blue to the screen's. This is how the GPU
+    /// should compute, though it looks up the curves in tables.
     pub fn show(&self, signal: [f64; 3]) -> [f64; 3] {
         let mut light = signal.map(|v| self.decode(v));
         if self.scene {
@@ -198,31 +198,31 @@ impl Plan {
             let over = (far - EDGE).max(0.0);
             top * (1.0 - far.min(EDGE) - over / (1.0 + over / self.soft[i])).max(0.0)
         });
-        // Varje färg för sig gör starkt ljus vitare, och alla lika mycket
-        // behåller nyansen. Hälften av varje ser naturligast ut.
+        // Each color on its own makes strong light whiter, and all by the same amount keeps the hue.
+        // Half of each looks most natural.
         let shown = shown.map(|v| v * 0.5 * (self.less(top) + self.less(v)));
         shown.map(|v| self.screen(v))
     }
 
-    /// Ljuset som skärmens värde.
+    /// The light as the screen's value.
     pub fn screen(&self, light: f64) -> f64 {
         if self.wide { to_pq(light * WHITE) } else { light.min(1.0).powf(1.0 / GAMMA) }
     }
 }
 
-/// Hur ett formats värden blir färger på skärmen: värdena gånger `scale` minus
-/// `black`, sedan `matrix`, sedan `plan` om den finns, sedan utjämningen.
+/// How a format's values become colors on the screen: the values times `scale` minus `black`,
+/// then `matrix`, then `plan` if there is one, then the dithering.
 #[derive(Debug, Clone)]
 pub struct Recipe {
     pub scale: [f32; 3],
     pub black: [f32; 3],
     pub matrix: Grid,
     pub plan: Option<Plan>,
-    /// Ett steg på skärmen, eller noll när ingen utjämning behövs.
+    /// One step on the screen, or zero when no dithering is needed.
     pub dither: f32,
-    /// Ett steg på skärmen, också när `dither` är noll.
+    /// One step on the screen, also when `dither` is zero.
     pub step: f32,
-    /// Hur mycket rött och blått väger i ljusheten på skärmen, för `View::tone`.
+    /// How much red and blue weigh in the lightness on the screen, for `View::tone`.
     pub weights: [f32; 2],
     made_for: (Colour, Sampling, (u8, u8), bool, bool, Mapping),
 }
@@ -245,17 +245,17 @@ impl Recipe {
                 (false, true) => (128.0 * unit, most),
                 (false, false) => (128.0 * unit, 224.0 * unit),
             };
-            // Färgen i svartvitt är noll, vad som än ligger i texturen.
+            // The chroma in monochrome is zero, whatever is in the texture.
             if n == 0 || format.sampling != Sampling::Mono {
                 (scale[n], black[n]) = ((1.0 / span) as f32, (low / span) as f32);
             }
         }
         let plan = Plan::with(&colour, wide, mapping);
-        // Åtta bitar som visas som de är behöver ingen utjämning. En yta för HDR har tio.
+        // Eight bits shown as they are need no dithering. A surface for HDR has ten.
         let coarse = plan.is_none() && format.depth.0 <= 8 && format.depth.1 <= 8;
         let step = if wide { 1.0 / 1023.0 } else { 1.0 / 255.0 };
         let dither = if coarse { 0.0 } else { step };
-        // Är färgerna omräknade är det skärmens som gäller.
+        // If the colors are converted, the screen's apply.
         let shown = match &plan {
             Some(_) if wide => Matrix::Bt2020,
             Some(_) => Matrix::Bt709,
@@ -266,23 +266,23 @@ impl Recipe {
     }
 
     fn key(format: &VideoFormat, wide: bool, mapping: Mapping) -> (Colour, Sampling, (u8, u8), bool, bool, Mapping) {
-        // En skärm för HDR får inte scenens ljus, så där är receptet detsamma.
+        // A screen for HDR does not get the scene's light, so the recipe is the same there.
         let colour = Colour { vision: format.colour.vision.filter(|v| !wide && v.brightest > 0), ..format.colour };
         (colour, format.sampling, format.depth, format.height >= 720, wide, mapping)
     }
 
-    /// Räknar de två likadant?
+    /// Do the two compute the same way?
     pub fn same(&self, other: &Self) -> bool {
         self.made_for == other.made_for
     }
 
-    /// Gäller receptet också för det här formatet?
+    /// Does the recipe apply to this format too?
     pub fn fits(&self, format: &VideoFormat, wide: bool, mapping: Mapping) -> bool {
         self.made_for == Self::key(format, wide, mapping)
     }
 }
 
-/// Hur mycket rött och blått väger i ljusheten.
+/// How much red and blue weigh in the lightness.
 fn weights(matrix: Matrix) -> (f64, f64) {
     match matrix {
         Matrix::Bt601 => (0.299, 0.114),
@@ -291,7 +291,7 @@ fn weights(matrix: Matrix) -> (f64, f64) {
     }
 }
 
-/// Från ljusstyrka och två färger till rött, grönt och blått.
+/// From luminance and two color values to red, green and blue.
 pub(super) fn to_rgb(matrix: Matrix) -> Grid {
     if matrix == Matrix::Rgb {
         return [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
@@ -302,9 +302,9 @@ pub(super) fn to_rgb(matrix: Matrix) -> Grid {
     [[1.0, 0.0, r], [1.0, -b * blue / green, -r * red / green], [1.0, b, 0.0]]
 }
 
-/// Var i planen en plats i bilden (0 till 1 åt varje håll) ligger: gånger
-/// `size`, och för färgen plus `shift1`. `step` är hur många av planets punkter
-/// som ryms i en på skärmen, minst en.
+/// Where in the planes a position in the picture (0 to 1 in each direction) is: times `size`,
+/// and for chroma plus `shift1`. `step` is how many of the plane's pixels fit in one on the
+/// screen, at least one.
 #[derive(Debug, Clone, Copy)]
 pub struct Placing {
     pub smaller: bool,
@@ -316,15 +316,15 @@ pub struct Placing {
 }
 
 impl Placing {
-    /// `at` är var bilden visas, från `View::place`.
+    /// `at` is where the picture is shown, from `View::place`.
     pub fn new(format: &VideoFormat, at: &Place) -> Self {
-        // Så stor blir hela bilden på skärmen, åt bildens egna håll.
+        // The whole picture becomes this big on the screen, in the picture's own directions.
         let [wide, high] = [at.area[2] as f32, at.area[3] as f32];
         let whole = |a: f32, b: f32| if a != 0.0 { wide / a.abs() } else { high / b.abs() };
         let shown = [whole(at.map[0], at.map[1]), whole(at.map[3], at.map[4])];
         let place = format.colour.place;
-        // Hur långt till höger om och under ljusets första punkt färgens
-        // första ligger (chroma_sample_loc_type i H.273).
+        // How far to the right of and below the first luma sample the first chroma sample is
+        // (chroma_sample_loc_type in H.273).
         let offset = [f32::from(place % 2) / 2.0, [0.5, 0.0, 1.0][usize::from(place / 2).min(2)]];
         let (sx, sy) = format.sampling.shift();
         let size0 = [format.width as f32, format.height as f32];
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn kurvorna_foljer_standarderna() {
-        // BT.2408, tabell 1: 203 cd/m² är 58 % i PQ och 75 % i HLG.
+        // BT.2408, table 1: 203 cd/m² is 58 % in PQ and 75 % in HLG.
         near(to_pq(203.0), 0.5807, 1e-4);
         near(to_pq(1000.0), 0.7518, 1e-4);
         near(to_pq(100.0), 0.5081, 1e-4);
@@ -374,7 +374,7 @@ mod tests {
             let shown: Vec<f64> = (0..=1000).map(|i| Curve::Bt2390.tone(from_pq(f64::from(i) / 1000.0), peak, WHITE)).collect();
             assert!(shown.windows(2).all(|p| p[1] >= p[0]), "{peak}");
         }
-        // Mörkt lämnas i fred. Vitt på 203 blir 79 % av det ljusaste.
+        // Dark is left alone. White at 203 becomes 79 % of the brightest.
         near(Curve::Bt2390.tone(50.0, 1000.0, WHITE), 50.0, 1e-9);
         near(Curve::Bt2390.tone(203.0, 1000.0, WHITE), 160.0, 1.0);
     }
@@ -395,10 +395,10 @@ mod tests {
             let signal = [steps[n / 36], steps[n / 6 % 6], steps[n % 6]];
             let shown = plan.show(signal);
             assert!(shown.iter().all(|v| (0.0..=1.0).contains(v)), "{signal:?}: {shown:?}");
-            // Grått förblir grått.
+            // Gray stays gray.
             assert!(signal[0] != signal[1] || signal[1] != signal[2] || (shown[0] - shown[1]).abs() + (shown[1] - shown[2]).abs() < 1e-6);
         }
-        // Olika mättade färger utanför kanten förblir olika.
+        // Differently saturated colors outside the edge stay different.
         let green = [0.0, 0.1, 0.2].map(|r| plan.show([r, 0.5, 0.1])[0]);
         assert!(green[0] < green[1] && green[1] < green[2], "{green:?}");
         let mastering = Some(Mastering { primaries: [(0, 0); 3], white: (0, 0), brightest: 40_000_000, darkest: 1 });
@@ -417,7 +417,7 @@ mod tests {
         let grey = |colour: &Colour, wide, mapping| Plan::with(colour, wide, mapping).unwrap().show([0.5; 3])[0];
         assert_eq!(grey(&pq, false, Mapping::default()), Plan::new(&pq, false).unwrap().show([0.5; 3])[0]);
         assert!(grey(&pq, false, dark) < grey(&pq, false, Mapping::default()) - 0.05);
-        // En ljusare skärm behöver en svagare signal för samma ljus: 50 cd/m² är en åttondel av 400.
+        // A brighter screen needs a weaker signal for the same light: 50 cd/m² is an eighth of 400.
         let bright = Mapping { target: 400.0, ..Mapping::default() };
         let shown = Plan::with(&pq, false, bright).unwrap().show([to_pq(50.0); 3])[0];
         near(shown.powf(GAMMA) * 400.0, 50.0, 0.01);

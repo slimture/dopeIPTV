@@ -1,16 +1,16 @@
-//! ALAC, Apples förlustfria ljud, skriven efter formatets beskrivning. Ett paket
-//! är en ram: element med en eller två kanaler, som gissas ur sina tidigare prov.
+//! ALAC, Apple's lossless audio, written from the description of the format. A packet
+//! is a frame: elements with one or two channels, which are predicted from their earlier samples.
 use super::aac::Speaker::{self, *};
 use super::bits::Bits;
 use super::mp2::Format;
 
-/// Det filen säger om hela spåret.
+/// What the file says about the whole track.
 #[derive(Debug, Clone, Copy)]
 struct Setup {
-    /// Prov per kanal i en vanlig ram.
+    /// Samples per channel in an ordinary frame.
     length: usize,
     bits: u32,
-    /// Hur fort koden följer med när talen blir större, var den börjar och hur lång den får bli.
+    /// How fast the code follows when the numbers grow, where it started and how long it may get.
     pace: u32,
     start: u32,
     longest: u32,
@@ -28,18 +28,18 @@ pub struct Decoder {
 pub struct Frame {
     pub format: Format,
     pub bits: u32,
-    /// Kanalerna varvade i WAV-ordning. Tysta om ramen var trasig.
+    /// The channels interleaved in WAV order. Silent if the frame was broken.
     pub samples: Vec<i32>,
 }
 
 const MOST_CHANNELS: usize = 8;
 const MOST_LENGTH: usize = 1 << 16;
-/// Så många ettor i rad betyder att talet står utan kod efteråt.
+/// This many ones in a row mean that the number follows without a code.
 const ESCAPE: u32 = 9;
-/// Vikterna i den enkla gissningen: bara provet före.
+/// The weights in the simple prediction: only the sample before.
 const DIFFERENCE: usize = 31;
 
-/// Ordningen i strömmen: mitten först, sedan par framifrån och bakåt.
+/// The order in the stream: the center first, then pairs from front to back.
 fn arrangement(channels: usize) -> &'static [Speaker] {
     match channels {
         1 => &[FrontCenter],
@@ -66,7 +66,7 @@ fn setup(private: &[u8]) -> Option<Setup> {
 
 impl Decoder {
     pub fn new(private: &[u8]) -> Result<Self, String> {
-        let setup = setup(private).ok_or("ALAC utan giltig beskrivning")?;
+        let setup = setup(private).ok_or("ALAC without a valid description")?;
         let from = arrangement(setup.channels);
         let order = super::layout::order(from);
         let speakers = order.iter().map(|&n| from[n]).collect();
@@ -95,7 +95,7 @@ impl Decoder {
                 0 | 3 => planes.extend(self.element::<1>(&mut bits)?),
                 1 if count >= 2 => planes.extend(self.element::<2>(&mut bits)?),
                 4 => {
-                    // Annat än ljud.
+                    // Something other than audio.
                     bits.skip(4);
                     let align = bits.flag();
                     let size = bits.take(8);
@@ -145,7 +145,7 @@ impl Decoder {
         for predictor in &mut predictors {
             *predictor = Some(Predictor::read(bits)?);
         }
-        // De lägsta bitarna av varje prov ligger för sig, utan kod.
+        // The lowest bits of each sample are separate, without a code.
         let mut lowest = bits.clone();
         bits.skip(count * N * low as usize);
         let width = depth - low + N as u32 - 1;
@@ -169,13 +169,13 @@ impl Decoder {
                 out.iter_mut().for_each(|o| o[n] = o[n] << low | lowest.take(low) as i32);
             }
         }
-        // Det som inte ryms är skräp, och får inte bli starkare än så.
+        // What does not fit is garbage, and must not get stronger than that.
         let spare = 32 - depth;
         out.iter_mut().flatten().for_each(|v| *v = *v << spare >> spare);
         Some(out)
     }
 
-    /// Det som gissningen missade. Koden anpassar sig efter hur stora talen är.
+    /// What the prediction missed. The code adapts to how large the numbers are.
     fn residual(&self, bits: &mut Bits, count: usize, width: u32, factor: u32) -> Option<Vec<i32>> {
         let longest = self.setup.longest;
         let pace = self.setup.pace * factor / 4;
@@ -185,7 +185,7 @@ impl Decoder {
         while out.len() < count {
             let size = ((mean >> 9) + 3).ilog2().min(longest);
             let value = number(bits, size, (1 << size) - 1, width).wrapping_add(odd);
-            // Den lägsta biten är tecknet.
+            // The lowest bit is the sign.
             out.push((value.wrapping_add(1) >> 1) as i32 * if value & 1 != 0 { -1 } else { 1 });
             mean = if value.wrapping_sub(odd) > 0xffff {
                 0xffff
@@ -194,7 +194,7 @@ impl Decoder {
             };
             odd = 0;
             if mean << 2 < 512 && out.len() < count {
-                // Så tyst att det lönar sig att räkna nollor. Efter dem kommer inte en till.
+                // So quiet that it pays off to count zeros. No further zero comes after them.
                 let size = mean.leading_zeros() - 24 + (mean + 16 >> 6);
                 let zeros = number(bits, size, ((1 << size) - 1) & ((1 << longest) - 1), 16);
                 if zeros as usize > count - out.len() {
@@ -212,7 +212,7 @@ impl Decoder {
     }
 }
 
-/// Hela gånger `step` som ettor, och resten med `size` bitar.
+/// Whole multiples of `step` as ones, and the rest with `size` bits.
 fn number(bits: &mut Bits, size: u32, step: u32, width: u32) -> u32 {
     let ones = (!bits.peek32()).leading_zeros();
     if ones >= ESCAPE {
@@ -221,7 +221,7 @@ fn number(bits: &mut Bits, size: u32, step: u32, width: u32) -> u32 {
     }
     bits.skip(ones as usize + 1);
     let rest = bits.peek32().checked_shr(32 - size).unwrap_or(0);
-    // Noll är en bit kortare än de andra.
+    // Zero is one bit shorter than the others.
     if rest < 2 {
         bits.skip(size.saturating_sub(1) as usize);
         return ones * step;
@@ -230,7 +230,7 @@ fn number(bits: &mut Bits, size: u32, step: u32, width: u32) -> u32 {
     ones * step + rest - 1
 }
 
-/// Gissar nästa prov ur de tidigare, med vikter som rättas efter varje fel.
+/// Predicts the next sample from the earlier ones, with weights that are corrected after each error.
 struct Predictor {
     twice: bool,
     shift: u32,
@@ -269,7 +269,7 @@ impl Predictor {
         difference(&mut samples[..first]);
         let half = 1 << self.shift >> 1;
         for at in first..samples.len() {
-            // Allt räknas från det äldsta provet.
+            // Everything is counted from the oldest sample.
             let (past, now) = samples.split_at_mut(at);
             let past = &past[at - count - 1..];
             let (base, past) = (past[0], &past[1..]);

@@ -1,16 +1,16 @@
-//! Tabellerna i WMA 1 och 2. De är inte avskrivna ur någon kod: de är uppmätta,
-//! genom att skicka egna paket till FFmpeg och räkna ut spektrum ur ljudet som
-//! kom. Hur det gick till står i `docs/ide.md`.
+//! The tables in WMA 1 and 2. They are not copied from any code: they are measured, by sending our
+//! own packets to FFmpeg and computing the spectrum from the audio that came out. `docs/ide.md`
+//! describes how it was done.
 //!
-//! Kodorden i en tabell fyller hela trädet, så när de står i ordning räcker
-//! längden för att veta dem.
+//! The codewords in a table fill the whole tree, so when they are in order the length is enough to
+//! know them.
 
-/// Säger att talen står för sig efteråt, och att blocket är slut.
+/// Says that the values follow separately, and that the block has ended.
 pub const ESCAPE: u16 = 0;
 pub const END: u16 = u16::MAX;
 
-/// Koefficienterna: längden, nollorna före och värdet. Två för varje kvalitet,
-/// där den andra gäller skillnaden mellan kanalerna.
+/// The coefficients: the length, the zeros before and the value. Two for each quality, where the
+/// second is for the difference between the channels.
 #[rustfmt::skip]
 pub static COEFFICIENTS: [&[(u8, u16, u16)]; 6] = [
 &[
@@ -487,7 +487,7 @@ pub static COEFFICIENTS: [&[(u8, u16, u16)]; 6] = [
 ],
 ];
 
-/// Skillnaden i brusets styrka mot förra bandet, plus 18: längden och värdet.
+/// The difference in noise strength from the previous band, plus 18: the length and the value.
 #[rustfmt::skip]
 pub static NOISE: [(u8, u8); 37] = [
     (10, 25), (10, 2), (10, 27), (10, 0), (9, 31), (9, 30), (8, 23), (8, 7), (8, 29), (8, 26), (7, 24), (5, 10), (4, 12), (5, 20),
@@ -495,15 +495,14 @@ pub static NOISE: [(u8, u8); 37] = [
     (4, 16), (5, 21), (5, 9), (4, 11), (4, 19), (3, 14), (3, 15), (3, 13), (3, 17),
 ];
 
-/// De korta blockens band i 44,1, 32 och 22,05 kHz: 128, 256 och 512 tal.
+/// The bands of the short blocks at 44.1, 32 and 22.05 kHz: 128, 256 and 512 values.
 pub static BANDS: [[&[u16]; 3]; 3] = [
     [
         &[4, 4, 4, 4, 4, 8, 8, 8, 12, 16, 20, 36],
         &[4, 8, 4, 8, 8, 4, 8, 8, 12, 12, 12, 24, 28, 40, 76],
         &[4, 8, 8, 4, 12, 12, 8, 8, 24, 16, 20, 24, 32, 40, 60, 80, 152],
     ],
-    // Det sista bandet ligger ovanför det som någonsin har något, så gränsen
-    // till det går inte att mäta.
+    // The last band is above what ever contains anything, so the boundary to it cannot be measured.
     [
         &[4, 4, 8, 4, 4, 12, 16, 24, 20, 28, 4],
         &[4, 8, 4, 4, 8, 8, 16, 20, 12, 20, 20, 28, 40, 56, 8],
@@ -516,9 +515,9 @@ pub static BANDS: [[&[u16]; 3]; 3] = [
     ],
 ];
 
-/// Kurvans tio tal, när den inte sägs band för band. Det elfte i den sjätte
-/// raden är -1,400374 i FFmpeg, men då ligger det utanför sina grannar. Vi har
-/// kommat på samma ställe som i de andra.
+/// The ten values of the curve, when it is not given band by band. The eleventh in the sixth row is
+/// -1.400374 in FFmpeg, but then it lies outside its neighbors. We have put the decimal point in the
+/// same place as in the others.
 #[rustfmt::skip]
 pub static CURVE: [&[f32]; 10] = [
     &[1.987329, 1.979445, 1.971791, 1.962605, 1.950384, 1.933361, 1.907192, 1.861914],

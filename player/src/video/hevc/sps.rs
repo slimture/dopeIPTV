@@ -1,9 +1,9 @@
-//! Sequence parameter set (ITU-T H.265, 7.3.2.2, 7.3.3, 7.3.4, 7.3.7 och bilaga E).
+//! Sequence parameter set (ITU-T H.265, 7.3.2.2, 7.3.3, 7.3.4, 7.3.7 and annex E).
 use super::bits::{Bits, Fault, Res};
 use crate::video::Raw;
 
-/// Största bilden vi tar emot: nivå 6.2 (tabell A.8), och ingen sida
-/// längre än vad den nivån tillåter.
+/// The largest picture we accept: level 6.2 (table A.8), and no side longer than that level
+/// allows.
 pub const MAX_LUMA_SAMPLES: u64 = 35_651_584;
 pub const MAX_SIDE: u32 = 16_888;
 
@@ -13,18 +13,18 @@ pub struct ProfileTierLevel {
     pub profile_space: u8,
     pub tier: bool,
     pub profile_idc: u8,
-    /// general_profile_compatibility_flag[ j ] i bit 31 − j.
+    /// general_profile_compatibility_flag[ j ] in bit 31 − j.
     pub compatibility: u32,
     pub progressive_source: bool,
     pub interlaced_source: bool,
     pub non_packed_constraint: bool,
     pub frame_only_constraint: bool,
-    /// De 43 bitarna därefter, den första mest värd, och den sista biten
-    /// (general_inbld_flag eller en reserverad nolla).
+    /// The 43 bits after that, the first most significant, and the last bit (general_inbld_flag or
+    /// a reserved zero).
     pub constraint_bits: u64,
     pub inbld: bool,
     pub level_idc: u8,
-    /// sub_layer_level_idc för de lager som har en egen nivå.
+    /// sub_layer_level_idc for the layers that have a level of their own.
     pub sub_layer_levels: Vec<Option<u8>>,
 }
 
@@ -55,34 +55,32 @@ impl ProfileTierLevel {
         Ok(ptl)
     }
 
-    /// Profilen gäller, antingen som strömmens egen eller som en den
-    /// säger sig vara förenlig med.
+    /// The profile applies, either as the stream's own or as one it claims to be compatible with.
     pub fn compatible(&self, profile: u8) -> bool {
         self.profile_idc == profile || self.compatibility >> (31 - u32::from(profile)) & 1 != 0
     }
 
-    /// Bit `n` av de 43, räknat från general_max_12bit_constraint_flag
-    /// när profilen har de flaggorna.
+    /// Bit `n` of the 43, counted from general_max_12bit_constraint_flag when the profile has those
+    /// flags.
     pub fn constraint(&self, n: u32) -> bool {
         self.constraint_bits >> (42 - n) & 1 != 0
     }
 
-    /// general_one_picture_only_constraint_flag: strömmen är en enda bild.
+    /// general_one_picture_only_constraint_flag: the stream is a single picture.
     pub fn one_picture_only(&self) -> bool {
         self.constraint(7) && (2..=11).any(|profile| self.compatible(profile))
     }
 }
 
-/// En kandidat till kort referensuppsättning (7.4.8), färdigräknad.
+/// A candidate short-term reference picture set (7.4.8), fully computed.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ShortTermRps {
-    /// DeltaPocS0 och sedan DeltaPocS1.
+    /// DeltaPocS0 and then DeltaPocS1.
     pub delta_poc: Vec<i32>,
-    /// UsedByCurrPicS0 och sedan UsedByCurrPicS1.
+    /// UsedByCurrPicS0 and then UsedByCurrPicS1.
     pub used: Vec<bool>,
     pub num_negative: usize,
-    /// NumDeltaPocs för uppsättningen den här bygger på, eller noll när
-    /// den står för sig själv.
+    /// NumDeltaPocs for the set this one builds on, or zero when it stands on its own.
     pub source_delta_pocs: u8,
 }
 
@@ -91,9 +89,8 @@ impl ShortTermRps {
         self.delta_poc.len() - self.num_negative
     }
 
-    /// st_ref_pic_set( idx ). `sets` är de som sekvensen redan har och
-    /// `count` är num_short_term_ref_pic_sets; `limit` är det mesta
-    /// bildminnet rymmer.
+    /// st_ref_pic_set( idx ). `sets` are those the sequence already has and `count` is
+    /// num_short_term_ref_pic_sets; `limit` is the most the picture memory holds.
     pub(super) fn parse(b: &mut Bits, idx: usize, count: usize, sets: &[ShortTermRps], limit: usize) -> Res<Self> {
         let mut rps = ShortTermRps::default();
         if idx != 0 && b.flag()? {
@@ -110,7 +107,7 @@ impl ShortTermRps {
                 flags.push((used, used || b.flag()?));
             }
             let negative = source.num_negative;
-            // (7-61): först de som ligger före bilden, närmast först.
+            // (7-61): first those before the picture, nearest first.
             let add = |rps: &mut ShortTermRps, d: i32, j: usize, keep: bool| {
                 if keep && flags[j].1 {
                     rps.delta_poc.push(d);
@@ -127,7 +124,7 @@ impl ShortTermRps {
                 add(&mut rps, d, j, d < 0);
             }
             rps.num_negative = rps.delta_poc.len();
-            // (7-62): sedan de som ligger efter.
+            // (7-62): then those after.
             for j in (0..negative).rev() {
                 let d = source.delta_poc[j] + delta;
                 add(&mut rps, d, j, d > 0);
@@ -150,7 +147,7 @@ impl ShortTermRps {
                 }
             }
         }
-        // Fler än bildminnet rymmer kan inte finnas.
+        // There cannot be more than the picture memory holds.
         if rps.delta_poc.len() > limit {
             return Err(Fault::Invalid("st_ref_pic_set"));
         }
@@ -158,17 +155,17 @@ impl ShortTermRps {
     }
 }
 
-/// Skalningslistorna så som de står i strömmen, i diagonal ordning (7.3.4).
+/// The scaling lists as they are in the stream, in diagonal order (7.3.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScalingList {
-    /// ScalingList[ sizeId ][ matrixId ][ i ]. För 4x4 gäller de 16 första.
-    /// För 32x32 står bara matris 0 och 3 i strömmen.
+    /// ScalingList[ sizeId ][ matrixId ][ i ]. For 4x4 the first 16 apply. For 32x32 only matrices
+    /// 0 and 3 are in the stream.
     pub lists: [[[u8; 64]; 6]; 4],
-    /// scaling_list_dc_coef_minus8 + 8 för 16x16 och 32x32.
+    /// scaling_list_dc_coef_minus8 + 8 for 16x16 and 32x32.
     pub dc: [[u8; 6]; 2],
 }
 
-/// Tabell 7-6: standardlistan för intra och för inter.
+/// Table 7-6: the default list for intra and for inter.
 const DEFAULT_8X8: [[u8; 64]; 2] = [
     [
         16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 16, 17, 16, 17, 18, 17, 18, 18, 17, 18, 21, 19, 20, 21, 20, 19, 21, 24, 22, 22,
@@ -183,7 +180,7 @@ const DEFAULT_8X8: [[u8; 64]; 2] = [
 ];
 
 impl Default for ScalingList {
-    /// Standardlistorna (tabell 7-5 och 7-6).
+    /// The default lists (tables 7-5 and 7-6).
     fn default() -> Self {
         let mut lists = [[[16; 64]; 6]; 4];
         for size in &mut lists[1..] {
@@ -225,7 +222,7 @@ impl ScalingList {
                     }
                     for i in 0..count {
                         next = (next + b.se_range(-128, 127, "scaling_list_delta_coef")? + 256) % 256;
-                        // Noll är inte tillåtet, och skulle ge en bild utan innehåll.
+                        // Zero is not allowed, and would give a picture without content.
                         if next == 0 {
                             return Err(Fault::Invalid("scaling_list_delta_coef"));
                         }
@@ -234,7 +231,7 @@ impl ScalingList {
                 }
             }
         }
-        // 32x32 för färgen (bara 4:4:4) tas från 16x16 (7-50, 7-51).
+        // 32x32 for chroma (only 4:4:4) is taken from 16x16 (7-50, 7-51).
         for matrix in [1, 2, 4, 5] {
             data.lists[3][matrix] = data.lists[2][matrix];
             data.dc[1][matrix] = data.dc[0][matrix];
@@ -247,7 +244,7 @@ impl ScalingList {
 pub struct Vui {
     pub aspect_ratio_info_present: bool,
     pub aspect_ratio_idc: u8,
-    /// Bildpunktens form, bredd:höjd. (0, 0) om den inte är angiven.
+    /// The pixel shape, width:height. (0, 0) if it is not given.
     pub sar: (u16, u16),
     pub overscan_appropriate: Option<bool>,
     pub video_signal_type_present: bool,
@@ -257,13 +254,13 @@ pub struct Vui {
     pub colour_primaries: u8,
     pub transfer_characteristics: u8,
     pub matrix_coeffs: u8,
-    /// chroma_sample_loc_type för övre och nedre fältet.
+    /// chroma_sample_loc_type for the top and bottom field.
     pub chroma_loc: Option<(u8, u8)>,
     pub neutral_chroma_indication: bool,
-    /// Bilderna är fält, inte helbilder.
+    /// The pictures are fields, not frames.
     pub field_seq: bool,
     pub frame_field_info_present: bool,
-    /// Vänster, höger, upp, ner, i strömmens enheter.
+    /// Left, right, top, bottom, in the stream's units.
     pub default_display_window: Option<[u32; 4]>,
     pub timing: Option<Timing>,
     pub hrd: Option<Hrd>,
@@ -274,7 +271,7 @@ pub struct Vui {
 pub struct Timing {
     pub num_units_in_tick: u32,
     pub time_scale: u32,
-    /// num_ticks_poc_diff_one_minus1, när bildordningen följer tiden.
+    /// num_ticks_poc_diff_one_minus1, when the picture order follows the time.
     pub num_ticks_poc_diff_one_minus1: Option<u32>,
 }
 
@@ -307,8 +304,8 @@ pub struct SubLayerHrd {
     pub elemental_duration_in_tc_minus1: u32,
     pub low_delay: bool,
     pub cpb_cnt: u32,
-    /// bit_rate_value_minus1, cpb_size_value_minus1 och cbr_flag per
-    /// buffert, först för NAL och sedan för VCL.
+    /// bit_rate_value_minus1, cpb_size_value_minus1 and cbr_flag per buffer, first for NAL and then
+    /// for VCL.
     pub cpb: Vec<(u32, u32, bool)>,
 }
 
@@ -324,7 +321,7 @@ pub struct Restriction {
     pub log2_max_mv_length_vertical: u8,
 }
 
-/// Bildpunktens form för aspect_ratio_idc 1 till 16 (tabell E.1).
+/// The pixel shape for aspect_ratio_idc 1 to 16 (table E.1).
 const SAR: [(u16, u16); 17] = [
     (0, 0), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11), (80, 33), (18, 11),
     (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1),
@@ -465,7 +462,7 @@ pub struct SpsRange {
 pub struct Pcm {
     pub bit_depth_luma: u8,
     pub bit_depth_chroma: u8,
-    /// Log2MinIpcmCbSizeY och Log2MaxIpcmCbSizeY.
+    /// Log2MinIpcmCbSizeY and Log2MaxIpcmCbSizeY.
     pub log2_min_cb: u8,
     pub log2_max_cb: u8,
     pub loop_filter_disabled: bool,
@@ -473,7 +470,7 @@ pub struct Pcm {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sps {
-    /// NAL-enheten som den lästes ur, för kretsar som vill ha den så.
+    /// The NAL unit it was read from, for chips that want it that way.
     pub raw: Raw,
     pub vps_id: u8,
     pub max_sub_layers: u8,
@@ -482,19 +479,19 @@ pub struct Sps {
     pub id: u8,
     pub chroma_format_idc: u8,
     pub separate_colour_plane: bool,
-    /// pic_width_in_luma_samples och pic_height_in_luma_samples.
+    /// pic_width_in_luma_samples and pic_height_in_luma_samples.
     pub width: u32,
     pub height: u32,
-    /// conf_win-förskjutningarna: vänster, höger, upp, ner, i strömmens enheter.
+    /// The conf_win offsets: left, right, top, bottom, in the stream's units.
     pub conformance_window: Option<[u32; 4]>,
     pub bit_depth_luma: u8,
     pub bit_depth_chroma: u8,
     pub log2_max_poc_lsb: u8,
     pub sub_layer_ordering_info_present: bool,
-    /// sps_max_dec_pic_buffering_minus1 + 1, sps_max_num_reorder_pics och
-    /// sps_max_latency_increase_plus1 för varje lager.
+    /// sps_max_dec_pic_buffering_minus1 + 1, sps_max_num_reorder_pics and
+    /// sps_max_latency_increase_plus1 for each layer.
     pub ordering: Vec<(u8, u8, u32)>,
-    /// MinCbLog2SizeY, CtbLog2SizeY, MinTbLog2SizeY och MaxTbLog2SizeY.
+    /// MinCbLog2SizeY, CtbLog2SizeY, MinTbLog2SizeY and MaxTbLog2SizeY.
     pub log2_min_cb: u8,
     pub log2_ctb: u8,
     pub log2_min_tb: u8,
@@ -502,25 +499,25 @@ pub struct Sps {
     pub max_transform_hierarchy_depth_inter: u8,
     pub max_transform_hierarchy_depth_intra: u8,
     pub scaling_list_enabled: bool,
-    /// Listor som står i sekvensen. Saknas de gäller standardlistorna.
+    /// Lists that are in the sequence. If they are missing the default lists apply.
     pub scaling_list: Option<Box<ScalingList>>,
     pub amp_enabled: bool,
     pub sample_adaptive_offset_enabled: bool,
     pub pcm: Option<Pcm>,
     pub short_term_rps: Vec<ShortTermRps>,
     pub long_term_ref_pics_present: bool,
-    /// lt_ref_pic_poc_lsb_sps och used_by_curr_pic_lt_sps_flag.
+    /// lt_ref_pic_poc_lsb_sps and used_by_curr_pic_lt_sps_flag.
     pub long_term_sps: Vec<(u32, bool)>,
     pub temporal_mvp_enabled: bool,
     pub strong_intra_smoothing_enabled: bool,
     pub vui: Option<Vui>,
     pub range: SpsRange,
-    /// Biten sps_extension_4bits och de övriga tilläggens flaggor som stod i strömmen.
+    /// The sps_extension_4bits bits and the flags of the other extensions that were in the stream.
     pub extension_flags: u8,
 }
 
 impl Sps {
-    /// Tolkar en hel NAL-enhet av typ 33, med sitt huvud.
+    /// Parses a whole NAL unit of type 33, with its header.
     pub fn parse(nal: &[u8]) -> Res<Self> {
         let mut bits = Bits::new(nal.get(2..).ok_or(Fault::End)?);
         let b = &mut bits;
@@ -540,7 +537,7 @@ impl Sps {
             return Err(Fault::Invalid("pic_width_in_luma_samples"));
         }
         if u64::from(width) * u64::from(height) > MAX_LUMA_SAMPLES {
-            return Err(Fault::Unsupported("bildstorlek"));
+            return Err(Fault::Unsupported("picture size"));
         }
         let mut conformance_window = None;
         if b.flag()? {
@@ -567,7 +564,7 @@ impl Sps {
         }
         let log2_min_cb = 3 + b.ue_max(3, "log2_min_luma_coding_block_size_minus3")? as u8;
         let log2_ctb = log2_min_cb + b.ue_max(3, "log2_diff_max_min_luma_coding_block_size")? as u8;
-        // Profilerna tillåter 16 till 64.
+        // The profiles allow 16 to 64.
         if !(4..=6).contains(&log2_ctb) {
             return Err(Fault::Invalid("log2_diff_max_min_luma_coding_block_size"));
         }
@@ -615,8 +612,8 @@ impl Sps {
         let count = b.ue_max(64, "num_short_term_ref_pic_sets")? as usize;
         let mut short_term_rps = Vec::with_capacity(count);
         for i in 0..count {
-            // Bildminnets storlek sätter gränsen, men strömmar som tar i
-            // för mycket går ändå att avkoda.
+            // The size of the picture memory sets the limit, but streams that go too far can still be
+            // decoded.
             let rps = ShortTermRps::parse(b, i, count, &short_term_rps, 16)?;
             short_term_rps.push(rps);
         }
@@ -647,18 +644,18 @@ impl Sps {
                     cabac_bypass_alignment_enabled: b.flag()?,
                 };
             }
-            // Flera lager: en bit (F.7.3.2.2.4).
+            // Multiple layers: one bit (F.7.3.2.2.4).
             if extension_flags & 0x40 != 0 {
                 b.flag()?;
             }
             if extension_flags & 0x20 != 0 {
-                return Err(Fault::Unsupported("3D-tillägget"));
+                return Err(Fault::Unsupported("the 3D extension"));
             }
-            // Skärminnehåll (7.3.2.2.3): går bra så länge inget av det används.
+            // Screen content (7.3.2.2.3): fine as long as none of it is used.
             if extension_flags & 0x10 != 0 {
                 let (curr_pic_ref, palette) = (b.flag()?, b.flag()?);
                 if curr_pic_ref || palette || b.bits(2)? != 0 || b.flag()? {
-                    return Err(Fault::Unsupported("tillägget för skärminnehåll"));
+                    return Err(Fault::Unsupported("the extension for screen content"));
                 }
             }
         }
@@ -706,7 +703,7 @@ impl Sps {
         if self.separate_colour_plane { 0 } else { self.chroma_format_idc }
     }
 
-    /// Log2 av SubWidthC och SubHeightC (tabell 6-1) för ChromaArrayType.
+    /// Log2 of SubWidthC and SubHeightC (table 6-1) for ChromaArrayType.
     pub fn chroma_shift(&self) -> (u32, u32) {
         match self.chroma_array_type() {
             1 => (1, 1),
@@ -715,7 +712,7 @@ impl Sps {
         }
     }
 
-    /// PicWidthInCtbsY och PicHeightInCtbsY.
+    /// PicWidthInCtbsY and PicHeightInCtbsY.
     pub fn ctb_size(&self) -> (u32, u32) {
         let ctb = 1u32 << self.log2_ctb;
         (self.width.div_ceil(ctb), self.height.div_ceil(ctb))
@@ -727,7 +724,7 @@ impl Sps {
         width * height
     }
 
-    /// Enheten som fönstren räknas i (SubWidthC och SubHeightC).
+    /// The unit the windows are counted in (SubWidthC and SubHeightC).
     fn window_unit(&self) -> (u32, u32) {
         match self.chroma_format_idc {
             1 => (2, 2),
@@ -736,8 +733,8 @@ impl Sps {
         }
     }
 
-    /// Den del som ska visas: x, y, bredd och höjd i bildpunkter. Ett
-    /// fönster som inte lämnar något kvar räknas inte.
+    /// The part to show: x, y, width and height in pixels. A window that leaves nothing does not
+    /// count.
     pub fn visible(&self) -> (u32, u32, u32, u32) {
         let (unit_x, unit_y) = self.window_unit();
         let [left, right, top, bottom] = self.conformance_window.unwrap_or([0; 4]);
@@ -749,8 +746,8 @@ impl Sps {
         (x as u32, y as u32, self.width - cut_x as u32, self.height - cut_y as u32)
     }
 
-    /// Bildminnets storlek, hur många bilder som kan byta plats, och
-    /// SpsMaxLatencyPictures, för det högsta lagret.
+    /// The size of the picture memory, how many pictures can change places, and
+    /// SpsMaxLatencyPictures, for the highest layer.
     pub fn dpb_size(&self) -> usize {
         usize::from(self.ordering[self.ordering.len() - 1].0)
     }
@@ -764,20 +761,20 @@ impl Sps {
         (latency != 0).then(|| u32::from(reorder).saturating_add(latency - 1))
     }
 
-    /// Bilder per sekund som täljare och nämnare, om tiden står i strömmen.
+    /// Pictures per second as numerator and denominator, if the timing is in the stream.
     pub fn frame_rate(&self) -> Option<(u32, u32)> {
         let timing = self.vui.as_ref()?.timing?;
         (timing.num_units_in_tick > 0 && timing.time_scale > 0).then_some((timing.time_scale, timing.num_units_in_tick))
     }
 
-    /// Det vi inte kan avkoda, fast det gick att tolka.
+    /// What we cannot decode, although it could be parsed.
     pub fn unsupported(&self) -> Option<&'static str> {
         if self.separate_colour_plane {
-            Some("skilda färgplan")
+            Some("separate color planes")
         } else if self.range.extended_precision_processing {
-            Some("utökad precision")
+            Some("extended precision")
         } else if self.bit_depth_luma > 12 || self.bit_depth_chroma > 12 {
-            Some("fler än 12 bitar")
+            Some("more than 12 bits")
         } else {
             None
         }

@@ -1,4 +1,4 @@
-//! En RTSP-server för tester. Paketen är gjorda av ffmpeg.
+//! An RTSP server for tests. The packets are made by ffmpeg.
 #![allow(dead_code)]
 use super::common::{Temp, ffmpeg};
 use super::server::{Request, Server};
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Paketen i en ström, med tiden de ska sändas.
+/// The packets in a stream, with the time they are to be sent.
 #[derive(Clone)]
 pub struct Line {
     pub clock: f64,
@@ -25,13 +25,13 @@ pub fn word(d: &[u8], at: usize) -> u32 {
     u32::from_be_bytes(d[at..at + 4].try_into().unwrap())
 }
 
-/// Låter ffmpeg packa strömmarna. Varje del av `outputs` är en av dem.
+/// Lets ffmpeg pack the streams. Each part of `outputs` is one of them.
 pub fn record(film: &[u8], outputs: &[&[&str]]) -> Show {
-    // På en upptagen dator kan paket tappas redan här. Försök då långsammare.
+    // On a busy computer packets can be lost already here. Then try slower.
     ["20", "10", "5"].iter().find_map(|speed| try_record(film, outputs, speed)).expect("testet tappade paket")
 }
 
-/// Med spelarens stora köer, för i Windows ryms annars inte en hel bild.
+/// With the player's large queues, since otherwise a whole picture does not fit in Windows.
 fn room() -> UdpSocket {
     let socket = dopeplayer::net::udp::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     socket.set_nonblocking(false).unwrap();
@@ -42,14 +42,14 @@ fn try_record(film: &[u8], outputs: &[&[&str]], speed: &str) -> Option<Show> {
     let sdp = Temp::unique(".sdp");
     let sockets: Vec<UdpSocket> = outputs.iter().map(|_| room()).collect();
     let mut args: Vec<String> = ["-readrate", speed, "-i", "pipe:0"].map(str::to_owned).into();
-    // Hela strömmar av TS beskriver ffmpeg inte.
+    // ffmpeg does not describe whole TS streams.
     let ts = outputs[0].contains(&"rtp_mpegts");
     if !ts {
         args.extend(["-sdp_file".into(), sdp.0.clone()]);
     }
     for (socket, output) in sockets.iter().zip(outputs) {
         args.extend(output.iter().map(|a| a.to_string()));
-        // Rapporterna går till en port där ingen lyssnar: servern gör egna.
+        // The reports go to a port where nobody listens: the server makes its own.
         args.push(format!("rtp://127.0.0.1:{}?rtcpport=9&pkt_size=1200", socket.local_addr().unwrap().port()));
     }
     args.extend(["-map", "0", "-t", "0.1", "-f", "null"].map(str::to_owned));
@@ -109,22 +109,22 @@ fn try_record(film: &[u8], outputs: &[&[&str]], speed: &str) -> Option<Show> {
 #[derive(Clone)]
 pub struct How {
     pub udp: bool,
-    /// Filmens längd, annars är det en sändning.
+    /// The length of the film, otherwise it is a live stream.
     pub length: Option<f64>,
-    /// Hur mycket fortare än i verkligheten.
+    /// How much faster than in reality.
     pub speed: f64,
-    /// Säger var tiderna börjar i svaret på PLAY.
+    /// Says where the times start in the answer to PLAY.
     pub info: bool,
-    /// Säger vad klockan är i rapporter. `skew`: ljudets tider ligger så här fel i ankomst.
+    /// Says what the clock is in reports. `skew`: the audio times are this wrong on arrival.
     pub reports: bool,
     pub skew: f64,
-    /// Så länge håller varje förbindelse.
+    /// This is how long each connection lasts.
     pub breaks: Vec<f64>,
-    /// En sändning som började då. Den som kommer får bilden från senaste hela sekunden.
+    /// A live stream that started then. Whoever comes gets the video from the latest whole second.
     pub begun: Option<Instant>,
-    /// Namn och lösenord: kontrolleras av `check`.
+    /// Name and password: checked by `check`.
     pub login: bool,
-    /// Var hundrade paket kommer fel, och de här kommer aldrig.
+    /// Every hundredth packet comes out of order, and these never come.
     pub shuffle: bool,
     pub drops: Vec<usize>,
 }
@@ -244,7 +244,7 @@ fn play(show: &Show, how: &How, from: f64, connection: usize, s: &mut TcpStream,
             }
             gone.store(true, Ordering::SeqCst);
         });
-        // Allt i den ordning det ska sändas. `spar`, rapport och innehåll.
+        // Everything in the order it is to be sent. `spar`, report and content.
         let mut all: Vec<(f64, usize, bool, Vec<u8>)> = Vec::new();
         for (n, line) in show.lines.iter().enumerate() {
             let late = if n == 1 { how.skew } else { 0.0 };
@@ -294,7 +294,7 @@ fn play(show: &Show, how: &How, from: f64, connection: usize, s: &mut TcpStream,
             seen.reports.fetch_add(1, Ordering::SeqCst);
         }
         gone.store(true, Ordering::SeqCst);
-        // Låter klienten läsa klart det sista innan vi lägger på.
+        // Lets the client finish reading the last of it before we hang up.
         let _ = s.shutdown(std::net::Shutdown::Write);
         std::thread::sleep(Duration::from_millis(100));
         let _ = s.shutdown(std::net::Shutdown::Both);

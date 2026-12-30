@@ -1,12 +1,12 @@
-//! Skriver bitar med namn på varje fält, så att en ström som proven
-//! bygger själva kan jämföras fält för fält med det FFmpeg läser ur den.
+//! Writes bits with a name for each field, so that a stream the tests
+//! build themselves can be compared field by field with what FFmpeg reads from it.
 
 #[derive(Default, Clone)]
 pub struct Writer {
     pub bytes: Vec<u8>,
-    /// Bitar som är skrivna i den sista byten.
+    /// Bits written in the last byte.
     used: u32,
-    /// Namn, värde och första bitens plats, i den ordning fälten skrevs.
+    /// Name, value and the position of the first bit, in the order the fields were written.
     pub fields: Vec<(String, i64, usize)>,
 }
 
@@ -23,7 +23,7 @@ impl Writer {
         self.used % 8 == 0
     }
 
-    /// Bitar utan namn, de översta först.
+    /// Bits without a name, the top ones first.
     pub fn put(&mut self, value: u64, count: u32) {
         for bit in (0..count).rev() {
             if self.used % 8 == 0 {
@@ -59,7 +59,7 @@ impl Writer {
         self.fields.last_mut().unwrap().1 = i64::from(value);
     }
 
-    /// rbsp_trailing_bits och byte_alignment: en etta och sedan nollor.
+    /// rbsp_trailing_bits and byte_alignment: a one and then zeros.
     pub fn trailing(&mut self) {
         self.put(1, 1);
         self.align();
@@ -77,7 +77,7 @@ impl Writer {
     }
 }
 
-/// Skyddsbyte där de behövs (7.4.2), också efter nollor sist.
+/// Emulation prevention bytes where needed (7.4.2), also after zeros at the end.
 pub fn escape(payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(payload.len() + 8);
     let mut zeros = 0;
@@ -95,7 +95,7 @@ pub fn escape(payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// En NAL-enhet med huvud och skyddsbyte, utan startkod.
+/// A NAL unit with header and emulation prevention bytes, without start code.
 pub fn nal(kind: u8, temporal: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = vec![kind << 1, temporal + 1];
     out.extend(escape(payload));

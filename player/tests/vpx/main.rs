@@ -1,4 +1,4 @@
-//! VP8 och VP9 mot libvpx och FFmpeg, som bara används som facit.
+//! VP8 and VP9 against libvpx and FFmpeg, which are only used as the reference.
 #[path = "../common/tid.rs"]
 mod tid;
 #[path = "../common/kort.rs"]

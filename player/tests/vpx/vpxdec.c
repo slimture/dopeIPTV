@@ -1,6 +1,6 @@
-/* Det som proven behöver av vpxdec, för datorer som bara har biblioteket libvpx
- * (Homebrew). Läser IVF på stdin, skriver bilderna råa på stdout, och slutar vid
- * första felet. */
+/* What the tests need from vpxdec, for computers that only have the library libvpx
+ * (Homebrew). Reads IVF on stdin, writes the pictures raw on stdout, and stops at the
+ * first error. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

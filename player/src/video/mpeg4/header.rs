@@ -1,33 +1,33 @@
-//! Huvudena i ISO 14496-2: strömmens (6.2.3) och bildens (6.2.5).
+//! The headers in ISO 14496-2: the stream's (6.2.3) and the picture's (6.2.5).
 use super::sprite::Trajectory;
 use super::tables::{INTER_MATRIX, INTRA_MATRIX, TABLES};
 use crate::demux::ColourInfo;
 use crate::video::mpeg2::bits::Bits;
 
-/// Det som gäller för hela strömmen.
+/// What applies to the whole stream.
 #[derive(Clone, PartialEq)]
 pub struct Layer {
     pub width: usize,
     pub height: usize,
-    /// En bildpunkts form.
+    /// The shape of a pixel.
     pub aspect: (u32, u32),
-    /// Steg i sekunden i bildernas klocka, och hur många bitar de tar.
+    /// Steps per second in the pictures' clock, and how many bits they take.
     pub resolution: u32,
     time_bits: u32,
-    /// Steg per bild, när det alltid är lika.
+    /// Steps per picture, when it is always the same.
     pub step: Option<u32>,
     pub interlaced: bool,
-    /// Rörelse för hela bilden: antalet punkter som följs, och log2 av
-    /// steget de räknas i.
+    /// Motion for the whole picture: the number of points followed, and log2 of the step they are
+    /// counted in.
     pub sprite: Option<(usize, u32)>,
     pub mpeg_quant: bool,
-    /// Intra och inter.
+    /// Intra and inter.
     pub matrices: [[u8; 64]; 2],
     pub quarter: bool,
-    /// Bilden kan vara delad i paket.
+    /// The picture can be divided into packets.
     pub packets: bool,
     pub partitioned: bool,
-    /// Inga bilder visas i en annan ordning än de kommer.
+    /// No pictures are shown in another order than they come.
     pub low_delay: bool,
 }
 
@@ -36,25 +36,25 @@ pub enum Kind {
     I,
     P,
     B,
-    /// Som P, men med en rörelse för hela bilden.
+    /// Like P, but with one motion for the whole picture.
     S,
 }
 
 #[derive(Clone)]
 pub struct Vop {
     pub kind: Kind,
-    /// Hela sekunder sedan de som gällde, och steg efter dem.
+    /// Whole seconds since the current ones, and steps after them.
     pub seconds: u32,
     pub steps: u32,
     pub coded: bool,
-    /// 0 avrundar uppåt, 1 nedåt.
+    /// 0 rounds up, 1 down.
     pub rounding: i32,
-    /// Under det här värdet har likströmmen en egen tabell.
+    /// Below this value the DC has a table of its own.
     pub dc_limit: i32,
     pub top_first: bool,
     pub alternate_scan: bool,
     pub quant: i32,
-    /// Framåt och bakåt.
+    /// Forward and backward.
     pub f_code: [u32; 2],
     pub trajectory: Trajectory,
 }
@@ -64,8 +64,8 @@ impl Layer {
         (self.width.div_ceil(16), self.height.div_ceil(16))
     }
 
-    /// Inget när strömmen är trasig, eller använder något vi inte kan: former,
-    /// lager på varandra, fasta sprites eller fler bitar än åtta.
+    /// None when the stream is broken, or uses something we cannot do: shapes, layers on top of
+    /// each other, static sprites or more than eight bits.
     pub fn parse(bits: &mut Bits, version: u32) -> Option<Self> {
         bits.skip(9);
         let version = if bits.flag() {
@@ -108,13 +108,13 @@ impl Layer {
         let height = bits.take(13) as usize;
         bits.skip(1);
         let interlaced = bits.flag();
-        // Överlappande rörelse finns inte i någon profil med rektangulär bild.
+        // Overlapped motion does not exist in any profile with a rectangular picture.
         bits.skip(1);
         let sprite = match bits.take(if version == 1 { 1 } else { 2 }) {
             0 => None,
             2 => {
                 let sprite = (bits.take(6) as usize, bits.take(2) + 1);
-                // Ljusare och mörkare sprites hör till en annan profil.
+                // Brighter and darker sprites belong to another profile.
                 if sprite.0 > 3 || bits.flag() {
                     return None;
                 }
@@ -135,36 +135,36 @@ impl Layer {
             }
         }
         let quarter = version != 1 && bits.flag();
-        // Uppgifter om hur tung strömmen är finns inte i riktiga filer.
+        // Information about the complexity of the stream does not occur in real files.
         if !bits.flag() {
             return None;
         }
         let packets = !bits.flag();
         let partitioned = bits.flag();
-        // Koder som går att läsa baklänges.
+        // Codes that can be read backwards.
         if partitioned && bits.flag() {
             return None;
         }
         if version != 1 && (bits.flag() || bits.flag()) {
             return None;
         }
-        // Lager på varandra. Slutar huvudet före den biten är den noll.
+        // Layers on top of each other. If the header ends before that bit, it is zero.
         if bits.flag() || bits.overrun() {
             return None;
         }
-        // Större än så är en trasig längd, och ska inte ta minne.
+        // Larger than this is a broken length, and must not take memory.
         let sane = (1..=4096).contains(&width) && (1..=2304).contains(&height) && aspect.0 > 0 && aspect.1 > 0;
         sane.then_some(Self {
             width, height, aspect, resolution, time_bits, step, interlaced, sprite, mpeg_quant, matrices, quarter, packets, partitioned, low_delay,
         })
     }
 
-    /// Bildens form på skärmen.
+    /// The shape of the picture on the screen.
     pub fn shape(&self) -> (u32, u32) {
         if self.aspect == (1, 1) { (0, 0) } else { (self.width as u32 * self.aspect.0, self.height as u32 * self.aspect.1) }
     }
 
-    /// Hela sekunder, som ettor, och steg.
+    /// Whole seconds, as ones, and steps.
     fn time(&self, bits: &mut Bits) -> Option<(u32, u32)> {
         let mut seconds = 0;
         while bits.flag() {
@@ -207,7 +207,7 @@ impl Layer {
         (vop.quant > 0 && vop.f_code[0] > 0 && vop.f_code[1] > 0 && !bits.overrun()).then_some(vop)
     }
 
-    /// Det som upprepas ur bildens huvud i ett paket (6.2.5.2).
+    /// What is repeated from the picture header in a packet (6.2.5.2).
     pub fn repeated(&self, bits: &mut Bits, vop: &Vop) -> Option<()> {
         self.time(bits)?;
         bits.skip(2);
@@ -228,7 +228,7 @@ fn dc_limit(bits: &mut Bits) -> i32 {
     [32, 13, 15, 17, 19, 21, 23, 0][bits.take(3) as usize]
 }
 
-/// Tar matrisen slut gäller det sista värdet för resten.
+/// If the matrix ends early, the last value applies to the rest.
 fn load(bits: &mut Bits, matrix: &mut [u8; 64]) {
     let mut last = 8;
     let mut ended = false;
@@ -243,7 +243,7 @@ fn load(bits: &mut Bits, matrix: &mut [u8; 64]) {
     }
 }
 
-/// Visual object: versionen, och färgerna om de står där.
+/// Visual object: the version, and the colors if they are there.
 pub fn object(bits: &mut Bits) -> (u32, Option<ColourInfo>) {
     let mut version = 1;
     if bits.flag() {

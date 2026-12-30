@@ -1,6 +1,6 @@
-//! Det som följer med varje bild utöver bildpunkterna: färger, HDR,
-//! bildpunkternas form, takten och hur bilden ska visas. Det vi väntar oss
-//! står här som det gavs till kodaren, och ffprobe ska säga detsamma.
+//! What comes with each picture besides the pixels: colors, HDR,
+//! the shape of the pixels, the frame rate and how the picture is to be shown. What we expect
+//! is written here as it was given to the encoder, and ffprobe must say the same.
 use crate::tools::{decode, encode_as, frames_info, packet, stream_info};
 use dopeplayer::video::hevc::Frame;
 use dopeplayer::video::hevc::sei::{ContentLight, MasteringDisplay};
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 const SOURCE: &str = "testsrc2=size=128x96:rate=25";
 
-/// Namnen ffprobe ger talen i ITU-T H.273.
+/// The names ffprobe gives the numbers in ITU-T H.273.
 fn primaries(value: u8) -> &'static str {
     match value {
         1 => "bt709",
@@ -38,7 +38,7 @@ fn matrix(value: u8) -> &'static str {
     }
 }
 
-/// Jämför det bilden bär med ffprobe, fält för fält.
+/// Compares what the picture carries with ffprobe, field by field.
 fn compare(frame: &Frame, theirs: &HashMap<String, String>, what: &str) {
     let get = |key: &str| theirs.get(key).map_or("", |value| value.as_str());
     let colour = &frame.colour;
@@ -53,7 +53,7 @@ fn compare(frame: &Frame, theirs: &HashMap<String, String>, what: &str) {
     assert_eq!(u8::from(frame.key).to_string(), get("key_frame"), "{what}");
     let kind = format!("{:?}", frame.kind);
     assert_eq!(kind, get("pict_type"), "{what}");
-    // FFmpeg räknar en bild som ett fält när pic_struct säger det (tabell D.2).
+    // FFmpeg counts a picture as a field when pic_struct says so (table D.2).
     let structure = frame.pic_timing.map_or(0, |timing| timing.pic_struct);
     assert_eq!(u8::from(matches!(structure, 1 | 2 | 9..=12)).to_string(), get("interlaced_frame"), "{what}");
     assert_eq!(u8::from(matches!(structure, 1 | 9 | 11)).to_string(), get("top_field_first"), "{what}");
@@ -61,7 +61,7 @@ fn compare(frame: &Frame, theirs: &HashMap<String, String>, what: &str) {
         Some(display) => {
             let point = |name: &str| (get(&format!("{name}_x")).to_string(), get(&format!("{name}_y")).to_string());
             let ours = |(x, y): (u16, u16)| (format!("{x}/50000"), format!("{y}/50000"));
-            // I strömmen står de i ordningen grön, blå, röd.
+            // In the stream they are in the order green, blue, red.
             assert_eq!(ours(display.primaries[0]), point("green"), "{what}");
             assert_eq!(ours(display.primaries[1]), point("blue"), "{what}");
             assert_eq!(ours(display.primaries[2]), point("red"), "{what}");
@@ -80,7 +80,7 @@ fn compare(frame: &Frame, theirs: &HashMap<String, String>, what: &str) {
     }
 }
 
-/// Kodar, avkodar och jämför varje bild med ffprobe.
+/// Encodes, decodes and compares every picture with ffprobe.
 fn described(source: &str, options: &[&str], params: &str) -> Vec<Frame> {
     let stream = encode_as(source, 9, options, &format!("keyint=4:min-keyint=4:scenecut=0:bframes=2:{params}"), "hevc");
     let (frames, _) = decode(&[packet(&stream)]);
@@ -119,7 +119,7 @@ fn hdr10() {
 
 #[test]
 fn hlg() {
-    // Rakt på sak, och som en ström som också går att visa som vanlig
+    // Straightforward, and as a stream that can also be shown as ordinary
     // (alternative transfer characteristics).
     let frames = described(SOURCE, &["-pix_fmt", "yuv420p10le"], "colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc");
     assert!(frames.iter().all(|frame| frame.colour.hlg() && frame.colour.transfer == 18 && frame.colour.preferred_transfer.is_none()));
@@ -134,7 +134,7 @@ fn vanliga_farger_och_inga_alls() {
     assert!(frames.iter().all(|frame| frame.colour.full_range && frame.colour.primaries == 1 && !frame.colour.pq() && !frame.colour.hlg()));
     let frames = described(SOURCE, &[], "colorprim=bt470bg:colormatrix=bt470bg");
     assert!(frames.iter().all(|frame| (frame.colour.primaries, frame.colour.transfer, frame.colour.matrix) == (5, 2, 5)));
-    // Ingenting sagt: 2 betyder okänt.
+    // Nothing said: 2 means unknown.
     let frames = described(SOURCE, &[], "info=0");
     assert!(frames.iter().all(|frame| (frame.colour.primaries, frame.colour.transfer, frame.colour.matrix) == (2, 2, 2)));
     assert!(frames.iter().all(|frame| !frame.colour.full_range && frame.colour.chroma_loc.is_none()));
@@ -142,13 +142,13 @@ fn vanliga_farger_och_inga_alls() {
 
 #[test]
 fn form_takt_och_beskarning() {
-    // Formen ur tabellen (16:11 är nummer 4 i tabell E.1) och utskriven.
+    // The shape from the table (16:11 is number 4 in table E.1) and written out.
     let frames = described(SOURCE, &["-vf", "setsar=16/11"], "info=0");
     assert!(frames.iter().all(|frame| frame.aspect == Some((16, 11)) && frame.rate == Some((25, 1))));
     let frames = described("testsrc2=size=318x242:rate=30000/1001", &["-vf", "setsar=64/45"], "info=0");
     for frame in &frames {
         assert_eq!((frame.aspect, frame.rate), (Some((64, 45)), Some((30000, 1001))));
-        // Den kodade bilden är större än den som visas.
+        // The coded picture is larger than the one shown.
         assert_eq!(frame.crop, (0, 0, 318, 242));
         assert_eq!((frame.format().width, frame.format().height), (320, 248));
         assert!(frame.plane(0).width == 320 && frame.plane(0).stride >= 320 && frame.plane(1).height == 124);
@@ -157,7 +157,7 @@ fn form_takt_och_beskarning() {
 
 #[test]
 fn falt() {
-    // Varje bild är ett fält, omväxlande övre och nedre.
+    // Each picture is a field, alternating top and bottom.
     let frames = described(SOURCE, &[], "interlace=tff");
     let structures: Vec<u8> = frames.iter().map(|frame| frame.pic_timing.expect("ingen pic_timing").pic_struct).collect();
     assert!(structures.iter().all(|structure| matches!(structure, 1 | 2 | 9..=12)), "{structures:?}");

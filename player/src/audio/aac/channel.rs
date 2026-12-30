@@ -1,4 +1,4 @@
-//! En kanals data i en ram: läsning, omskalning, brus, stereo och TNS.
+//! One channel's data in a frame: reading, rescaling, noise, stereo and TNS.
 use super::filterbank::Sequence;
 use super::huffman::{Bits, books};
 use super::tables;
@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use std::ops::Range;
 use std::sync::OnceLock;
 
-/// Ramen är trasig, eller bryter mot standarden.
+/// The frame is broken, or violates the standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Broken;
 
@@ -16,16 +16,16 @@ pub const INTENSITY_OUT: u8 = 14;
 pub const INTENSITY_IN: u8 = 15;
 
 pub const MAX_BANDS: usize = 51;
-/// Ett värde för varje fönstergrupp och band.
+/// One value for each window group and band.
 pub type Grid<T> = [[T; MAX_BANDS]; 8];
 
-/// Fönster och band, kan delas av två kanaler.
+/// Windows and bands, can be shared by two channels.
 #[derive(Clone)]
 pub struct Info {
     pub sequence: Sequence,
     pub shape: usize,
     pub bands: usize,
-    /// Första fönstret och antalet, för varje grupp.
+    /// The first window and the count, for each group.
     pub groups: Vec<(usize, usize)>,
     pub offsets: &'static [u16],
     pub(super) tns_bands: usize,
@@ -49,7 +49,7 @@ impl Info {
                 }
             }
         } else if bits.flag() {
-            return Err(Broken); // Förutsägelse finns inte i LC.
+            return Err(Broken); // Prediction does not exist in LC.
         }
         if bands >= offsets.len() {
             return Err(Broken);
@@ -57,13 +57,13 @@ impl Info {
         Ok(Self { sequence, shape, bands, groups, offsets, tns_bands })
     }
 
-    /// Alla grupper och band som sänds.
+    /// All groups and bands that are sent.
     pub fn cells(&self) -> impl Iterator<Item = (usize, usize)> + use<> {
         let bands = self.bands;
         (0..self.groups.len()).flat_map(move |g| (0..bands).map(move |b| (g, b)))
     }
 
-    /// Var ett band ligger i spektrum, en bit för varje fönster i gruppen.
+    /// Where a band is in the spectrum, one piece for each window in the group.
     pub fn ranges(&self, group: usize, band: usize) -> impl Iterator<Item = Range<usize>> + use<> {
         let (first, count) = self.groups[group];
         let (low, high) = (usize::from(self.offsets[band]), usize::from(self.offsets[band + 1]));
@@ -86,7 +86,7 @@ pub struct Channel {
     pub spectrum: Vec<f32>,
 }
 
-/// Fyra tredjedels potens av alla värden som går att sända.
+/// All values that can be sent, to the power of four thirds.
 pub(super) fn powers() -> &'static [f32] {
     static POWERS: OnceLock<Vec<f32>> = OnceLock::new();
     POWERS.get_or_init(|| (0..=8191).map(|q| f64::from(q).powf(4.0 / 3.0) as f32).collect())
@@ -96,14 +96,14 @@ fn gain(factor: i16) -> f32 {
     (f32::from(factor) * 0.25).exp2()
 }
 
-/// Antal värden i ett kodord, om tecknen ligger i koden, och största värdet.
+/// Number of values in a code word, whether the signs are in the code, and the largest value.
 pub(super) const SHAPES: [(usize, bool, i32); 11] = [
     (4, true, 1), (4, true, 1), (4, false, 2), (4, false, 2), (2, true, 4), (2, true, 4),
     (2, false, 7), (2, false, 7), (2, false, 12), (2, false, 12), (2, false, 16),
 ];
 
 impl Channel {
-    /// `info` när två kanaler delar fönster.
+    /// `info` when two channels share windows.
     pub fn read(bits: &mut Bits, rate_index: usize, info: Option<Info>) -> Result<Self, Broken> {
         let global = bits.take(8) as i32;
         let info = match info {
@@ -123,7 +123,7 @@ impl Channel {
         };
         let filters = if bits.flag() { read_filters(bits, &info)? } else { Vec::new() };
         if bits.flag() {
-            return Err(Broken); // Förstärkningsstyrning hör till SSR.
+            return Err(Broken); // Gain control belongs to SSR.
         }
         let mut levels = [0i16; 1024];
         read_levels(bits, &info, &books, &mut levels)?;
@@ -147,7 +147,7 @@ impl Channel {
         Ok(Self { info, books, factors, filters, spectrum })
     }
 
-    /// Band som bara sänds som en styrka fylls med brus.
+    /// Bands that are only sent as a strength are filled with noise.
     pub fn add_noise(&mut self, seed: &mut u32) {
         for (g, b) in self.info.cells() {
             if self.books[g][b] == NOISE {
@@ -237,7 +237,7 @@ fn read_factors(bits: &mut Bits, info: &Info, books: &Grid<u8>, global: i32) -> 
     Ok(factors)
 }
 
-/// Toppar som läggs till efteråt: plats och storlek.
+/// Peaks that are added afterwards: position and size.
 fn read_pulses(bits: &mut Bits, info: &Info) -> Result<Vec<(usize, i16)>, Broken> {
     let count = bits.take(2) + 1;
     let start = bits.take(6) as usize;
@@ -272,7 +272,7 @@ fn read_filters(bits: &mut Bits, info: &Info) -> Result<Vec<Filter>, Broken> {
             if order > 0 {
                 let backwards = bits.flag();
                 let size = 3 + fine - bits.take(1);
-                // Vinklarna för positiva och negativa tal delas olika.
+                // The angles for positive and negative numbers are divided differently.
                 let half = (1 << (2 + fine)) as f32;
                 let mut factors: Vec<f32> = Vec::with_capacity(order);
                 for m in 0..order {
@@ -298,7 +298,7 @@ fn read_filters(bits: &mut Bits, info: &Info) -> Result<Vec<Filter>, Broken> {
 }
 
 fn read_levels(bits: &mut Bits, info: &Info, books: &Grid<u8>, levels: &mut [i16; 1024]) -> Result<(), Broken> {
-    /// Kodordets värden, uträknade i förväg.
+    /// The values of the code words, computed in advance.
     static DIGITS: OnceLock<Vec<Vec<[i16; 4]>>> = OnceLock::new();
     let digits = DIGITS.get_or_init(|| {
         let digits = |&(count, signed, most): &(usize, bool, i32)| {
@@ -352,14 +352,14 @@ fn books_for(which: usize) -> &'static super::huffman::Book {
     &books().spectrum[which]
 }
 
-/// Hur ett kanalpar är kopplat, för varje grupp och band.
+/// How a channel pair is coupled, for each group and band.
 pub struct Pairing {
     pub used: Grid<bool>,
-    /// Alla band är kopplade utan att det står för vart och ett.
+    /// All bands are coupled without it being stated for each one.
     pub all: bool,
 }
 
-/// Räknar tillbaka från mitt och sida, och från en kanal med riktning.
+/// Converts back from mid and side, and from one channel with a direction.
 pub fn unpair(left: &mut Channel, right: &mut Channel, pairing: &Pairing) {
     let info = left.info.clone();
     for (g, b) in info.cells() {
@@ -373,7 +373,7 @@ pub fn unpair(left: &mut Channel, right: &mut Channel, pairing: &Pairing) {
         for range in info.ranges(g, b) {
             let (l, r) = (&mut left.spectrum[range.clone()], &mut right.spectrum[range]);
             if intensity || c == NOISE {
-                // Kopplat brus är samma brus i båda, med var sin styrka.
+                // Coupled noise is the same noise in both, each with its own strength.
                 r.iter_mut().zip(l).for_each(|(r, l)| *r = *l * scale);
             } else {
                 for (l, r) in l.iter_mut().zip(r) {

@@ -1,4 +1,4 @@
-//! MPEG programström: som .mpg, .vob och VCD, med MPEG-1 och MPEG-2.
+//! MPEG program stream: as .mpg, .vob and VCD, with MPEG-1 and MPEG-2.
 use super::common::{ffmpeg, ffprobe};
 use super::tid;
 use super::{Drive, SECOND, film, random};
@@ -21,7 +21,7 @@ fn decode(packets: &[Packet], codec: Codec, private: &[u8]) -> Vec<Arc<Picture>>
     out
 }
 
-/// Rakt fram, som från ett rör.
+/// Straight ahead, as from a pipe.
 fn straight(data: &[u8], chunk: usize) -> (PsDemuxer, Vec<Packet>) {
     let mut demuxer = PsDemuxer::new();
     let mut out = Vec::new();
@@ -68,7 +68,7 @@ fn samma_innehall_som_ffmpeg() {
         assert!(picture == right, "{name}: bilden, {} mot {} bytes, olika vid {apart:?}", picture.len(), right.len());
         let right = raw(&format!("-map 0:a {copy}"));
         assert!(sound == right, "{name}: ljudet, {} mot {} bytes", sound.len(), right.len());
-        // Varje bild är ett paket, och tiderna är filens.
+        // Every picture is one packet, and the times are those of the file.
         let theirs = ffprobe(&["-select_streams", "v", "-show_entries", "packet=pts,size"], &file.0);
         let ours = of(&packets, video.id);
         assert_eq!(ours.len(), theirs.len(), "{name}");
@@ -86,7 +86,7 @@ fn samma_innehall_som_ffmpeg() {
     }
 }
 
-/// MPEG-1 ruta för ruta, också med en enda del för hela bilden.
+/// MPEG-1 frame by frame, also with a single slice for the whole picture.
 #[test]
 fn mpeg1_som_ffmpeg() {
     for (name, args) in [
@@ -118,8 +118,9 @@ fn mpeg1_som_ffmpeg() {
     }
 }
 
-/// FFmpeg packar små bilder hur som helst, också med huvudet i ett paket och bilden i nästa.
-/// Då fick en bild ibland nästa bilds tid, och de som kom efter den kastades.
+/// FFmpeg packs small pictures any way it likes, also with the header in one packet and the picture in
+/// the next. Then a picture sometimes got the time of the next one, and those that came after it were
+/// thrown away.
 #[test]
 fn varje_egen_tid_ar_bildens_egen() {
     for codec in ["mpeg1video", "mpeg2video"] {
@@ -136,7 +137,7 @@ fn varje_egen_tid_ar_bildens_egen() {
     }
 }
 
-/// En VCD-fil så som Windows visar den: sektorer om 2352 bytes i RIFF.
+/// A VCD file as Windows shows it: sectors of 2352 bytes in RIFF.
 fn sectors(program: &[u8]) -> Vec<u8> {
     let mut out = [&b"RIFF"[..], &[0; 4], b"CDXAfmt ", &[16, 0, 0, 0], &[0; 16], b"data", &[0; 4]].concat();
     for (n, part) in program.chunks(2048).enumerate() {
@@ -232,7 +233,7 @@ fn trasiga_programstrommar() {
     assert!(pictures > 10_000 && slowest < Duration::from_secs(3));
 }
 
-/// Texterna på DVD är delade mellan flera delar, och säger själva hur långa de är.
+/// The subtitles on DVD are split between several parts, and say themselves how long they are.
 #[test]
 fn texter_fran_dvd() {
     let data = film("text.vob", 2, &format!("{BOTH} -c:v mpeg2video -c:a ac3 -f vob")).read();
@@ -242,7 +243,7 @@ fn texter_fran_dvd() {
         let size = (head.len() + 1 + body.len()) as u16;
         [&[0, 0, 1, 0xbd][..], &size.to_be_bytes(), &head, &[0x21], body].concat()
     };
-    // Före det tionde paketet i filen, så att spåret finns från början.
+    // Before the tenth packet in the file, so that the track exists from the start.
     let at = data.windows(4).enumerate().filter(|w| w.1 == [0, 0, 1, 0xba]).nth(10).unwrap().0;
     let mixed = [&data[..at], &part(Some(180), &words[..2000]), &part(None, &words[2000..]), &data[at..]].concat();
     let (demuxer, packets) = straight(&mixed, 777);

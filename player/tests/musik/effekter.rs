@@ -1,4 +1,4 @@
-//! Equalizer, nattläge, volym och ReplayGain mot ffmpeg, och genom hela spelaren.
+//! Equalizer, night mode, volume and ReplayGain against ffmpeg, and through the whole player.
 use crate::common::{Temp, ffmpeg};
 use crate::verktyg::*;
 use dopeplayer::audio::effects::{BANDS, Effects, Wanted};
@@ -15,7 +15,7 @@ fn bytes(pcm: &[f32]) -> Vec<u8> {
     pcm.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-/// Ljudet genom ffmpegs filter, i flyttal hela vägen.
+/// The sound through ffmpeg's filter, in floats all the way.
 fn filtered(pcm: &[f32], filter: &str, name: &str) -> Vec<f32> {
     let input = Temp::with(name, &bytes(pcm));
     floats(&ffmpeg(&["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", &input.0, "-af", filter, "-f", "f32le"], &[]))
@@ -27,13 +27,13 @@ fn ours(pcm: &[f32], wanted: &Wanted) -> Vec<f32> {
     pcm
 }
 
-/// Styrkan i decibel för varje bit om så många ramar.
+/// The level in decibels for each piece of that many frames.
 fn levels(pcm: &[f32], size: usize) -> Vec<f64> {
     let power = |part: &[f32]| part.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / part.len() as f64;
     pcm.chunks_exact(2 * size).map(|part| 10.0 * power(part).max(1e-12).log10()).collect()
 }
 
-/// Hur starkt en ton är, i decibel.
+/// How strong a tone is, in decibels.
 fn strength(pcm: &[f32], hz: f64) -> f64 {
     let (mut re, mut im) = (0.0, 0.0);
     for (n, frame) in pcm.chunks_exact(2).enumerate() {
@@ -45,7 +45,7 @@ fn strength(pcm: &[f32], hz: f64) -> f64 {
 
 #[test]
 fn equalizern_har_samma_kurva_som_ffmpeg() {
-    // Lågt, så att begränsaren aldrig behöver göra något. En spik har alla toner lika starkt.
+    // Quiet, so that the limiter never has to do anything. A spike has all tones equally strong.
     let mut click = vec![0.0f32; 2 * 48_000];
     (click[2 * 200], click[2 * 200 + 1]) = (0.05, 0.05);
     let choices: [[f32; 10]; 3] =
@@ -54,7 +54,7 @@ fn equalizern_har_samma_kurva_som_ffmpeg() {
         let filter: Vec<String> = BANDS.iter().zip(bands).map(|(hz, g)| format!("equalizer=f={hz}:width_type=o:width=1:g={g}")).collect();
         let theirs = filtered(&click, &filter.join(","), &format!("eq{n}"));
         let ours = ours(&click, &Wanted { bands, ..Wanted::default() });
-        // Begränsaren väntar in 2,5 ms, som inte ändrar styrkan.
+        // The limiter waits for 2.5 ms, which does not change the level.
         let (mut most, mut at) = (0.0f64, 0.0);
         for step in 0..60 {
             let hz = 20.0 * 1000f64.powf(f64::from(step) / 60.0);
@@ -68,7 +68,7 @@ fn equalizern_har_samma_kurva_som_ffmpeg() {
 
 #[test]
 fn nattlaget_trycker_ihop_som_ffmpeg() {
-    // Tal i sändningsstyrka, reklam, tystnad och en smäll.
+    // Speech at broadcast level, ads, silence and a bang.
     let parts = [(6.0, 0.06), (10.0, 0.5), (4.0, 0.02), (0.3, 0.95), (12.0, 0.06), (5.0, 0.3)];
     let mut pcm = Vec::new();
     for (length, level) in parts {
@@ -91,12 +91,12 @@ fn nattlaget_trycker_ihop_som_ffmpeg() {
     let down = before.iter().zip(&a).map(|(x, y)| x - y).fold(0.0, f64::max);
     println!("nattläge: sänker som mest {down:.1} dB, skillnad mot ffmpeg {mean:.2} dB i snitt och {most:.2} som mest");
     assert!(down > 5.0 && mean < 0.5 && most < 1.5);
-    // Vanligt tal rörs inte, och inget blir starkare.
+    // Ordinary speech is not touched, and nothing gets louder.
     assert!((0..55).all(|n| (a[n] - before[n]).abs() < 0.01));
     assert!(a.iter().zip(&before).all(|(a, b)| *a < b + 0.01));
 }
 
-/// Spelar till slutet och ger det som kom till kortet.
+/// Plays to the end and returns what reached the audio device.
 fn play(data: &[u8], set: impl FnOnce(&Playing)) -> Vec<f32> {
     let playing = Playing::new();
     set(&playing);
@@ -115,11 +115,11 @@ fn replaygain_foljer_taggarna() {
     let track = level(&play(&song, |p| p.player.set_replaygain(Some(Even::Track))));
     let album = level(&play(&song, |p| p.player.set_replaygain(Some(Even::Album))));
     println!("replaygain: {track:.4} och {album:.4}");
-    // Albumet är tio gånger för tyst enligt filen, men toppen räcker bara till 1/0,8.
+    // The album is ten times too quiet according to the file, but the peak only allows 1/0.8.
     assert!((track - 0.5).abs() < 0.001 && (album - 1.25).abs() < 0.001);
 }
 
-/// Appens sidomusik: en spelare med effekter får inte höras i den andra.
+/// The app's side music: a player with effects must not be heard in the other.
 #[test]
 fn effekterna_galler_bara_sin_egen_spelare() {
     let song = file("sida.flac", &music(3.0, 48_000), &["-c:a", "flac"]);
@@ -135,22 +135,22 @@ fn effekterna_galler_bara_sin_egen_spelare() {
         });
         (main.join().unwrap(), side.join().unwrap())
     });
-    // Med assert_eq hade hela låten skrivits ut.
+    // With assert_eq the whole song would have been printed.
     assert!(main == alone, "huvudspelaren ändrades");
     let right = reference(&song, "sida");
     println!("{} prov av {}, {:?}", alone.len(), right.len(), worst(&alone, &right));
-    // Början tonas in, och sedan går allt orört.
+    // The start is faded in, and then everything passes untouched.
     assert!(alone.len() == right.len() && alone[2048..] == right[2048..], "utan val ska ljudet gå orört");
     let peak = side.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     println!("sidan: topp {peak}");
     assert!(side != alone && peak <= 1.0 && peak > 0.5);
 }
 
-/// Det som ritas är det som hörs, också när det ligger mer och väntar i kortet.
+/// What is drawn is what is heard, also when more is waiting in the audio device.
 #[test]
 fn bilden_av_ljudet_foljer_det_som_hors() {
     use crate::common::ffmpeg;
-    // En sekund med låg ton, sedan en hög.
+    // One second with a low tone, then a high one.
     let graph = "aevalsrc=exprs='0.5*sin(2*PI*if(lt(t,1),200,4000)*t)':s=48000:d=2";
     let song = file("tva-toner.flac", &ffmpeg(&["-f", "lavfi", "-i", graph, "-ac", "2", "-f", "wav"], &[]), &["-c:a", "flac"]);
     let playing = Playing::new();
@@ -173,7 +173,7 @@ fn bilden_av_ljudet_foljer_det_som_hors() {
         true
     });
     println!("den höga tonen syns vid {switch:?} och inte vid {unseen}, den långsammaste frågan tog {slowest:?}");
-    // Halva fönstret ska ha hunnit få den nya tonen. Är datorn upptagen kan det gå länge
-    // mellan två frågor, så det som räknas är den sista gången tonen inte syntes.
+    // Half the window must have had time to get the new tone. If the computer is busy a long time can pass
+    // between two questions, so what counts is the last time the tone was not seen.
     assert!(switch.unwrap() >= 1.0 && unseen < 1.12, "{switch:?}, inte vid {unseen}");
 }

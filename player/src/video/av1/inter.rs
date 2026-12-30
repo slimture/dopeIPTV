@@ -1,7 +1,7 @@
-//! Förutsägelse mellan bilder, standardens 7.11.3: blocket hämtas ur en
-//! eller två referensbilder (eller ur den egna bilden med intrabc), filtreras
-//! till rätt läge och vägs ihop. Allt som standarden läser ur globala
-//! variabler kommer in genom `InterFrame` och `InterBlock`.
+//! Prediction between pictures, 7.11.3 of the standard: the block is fetched from one
+//! or two reference pictures (or from the current picture with intrabc), filtered
+//! to the right position and blended. Everything the standard reads from global
+//! variables comes in through `InterFrame` and `InterBlock`.
 use super::consts::*;
 use super::cpu::{self, Level};
 use super::mask::{difference_weight_mask, intra_variant_mask_row, wedge_mask};
@@ -13,7 +13,7 @@ use super::warp::{Shear, WARP_ROWS_BELOW, setup_shear, warp_block, warp_estimati
 #[cfg(target_arch = "x86_64")]
 #[path = "inter_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/inter_sse.rs"));
@@ -31,24 +31,24 @@ pub(super) use way::Way;
 mod way {
     use super::{Level, cpu};
 
-    /// Vägen genom kärnorna för ett anrop. Den går bara att få ur `cpu`, så
-    /// den som håller en med `Level::Avx2` vet att processorn har AVX2, och
-    /// likadant med de andra.
+    /// The path through the kernels for a call. It can only be obtained from `cpu`, so
+    /// whoever holds one with `Level::Avx2` knows that the processor has AVX2, and
+    /// the same with the others.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Way(Level);
 
     impl Way {
-        /// Den enkla koden. För prov.
+        /// The plain code. For tests.
         #[cfg(test)]
         pub const PLAIN: Way = Way(Level::Plain);
 
-        /// Vägen som gäller nu, se `cpu::level`.
+        /// The path that applies now, see `cpu::level`.
         #[inline]
         pub fn now() -> Way {
             Way(cpu::level())
         }
 
-        /// Alla vägar som processorn klarar, vad som än är valt. För prov.
+        /// All paths that the processor supports, whatever is chosen. For tests.
         #[cfg(test)]
         pub fn all() -> impl Iterator<Item = Way> {
             cpu::all().map(Way)
@@ -61,38 +61,38 @@ mod way {
     }
 }
 
-/// Den största rutan: ett helt superblock.
+/// The largest block: a whole superblock.
 const MAX_SIZE: usize = MAX_SB_SIZE;
-/// Rader i mellanresultatet. intermediateHeight i 7.11.3.4 blir som mest 262,
-/// när referensen är dubbelt så hög som bilden.
+/// Rows in the intermediate result. intermediateHeight in 7.11.3.4 is at most 262,
+/// when the reference is twice as high as the picture.
 const INTER_ROWS: usize = 2 * MAX_SIZE + 8;
-/// xScale och yScale när referensen är lika stor som bilden.
+/// xScale and yScale when the reference is the same size as the picture.
 const NO_SCALE: i32 = 1 << REF_SCALE_SHIFT;
-/// Steget mellan två punkter när referensen är lika stor som bilden.
+/// The step between two pixels when the reference is the same size as the picture.
 const UNIT_STEP: i32 = 1 << SCALE_SUBPEL_BITS;
-/// Det största steget som kraven i 7.11.3.3 tillåter.
+/// The largest step that the requirements in 7.11.3.3 allow.
 const MAX_STEP: i32 = 2 * UNIT_STEP;
-/// Så många bitar av läget ligger under filtrets sexton steg.
+/// How many bits of the position are below the filter's sixteen steps.
 const PHASE_SHIFT: i32 = SCALE_SUBPEL_BITS - SUBPEL_BITS;
-/// Det som dras från preds[] när två referenser ska vägas ihop. Då ryms talen
-/// i 16 bitar för alla bitdjup (provet `forutsagelsen_ryms_i_16_bitar`), och
-/// det som väger ihop dem lägger tillbaka det i sin avrundning. Talet är mitten
-/// av det möjliga: i 7.11.3.4 gångras en punkt med 128 två gånger och skiftas
-/// 10 steg (8 eller 10 bitar) eller 12 (12 bitar), så i 10 och 12 bitar går
-/// preds[] utan översläng från 0 till knappt 1024 * 16 = 16384.
+/// What is subtracted from preds[] when two references are to be blended. Then the numbers fit
+/// in 16 bits for all bit depths (the test `forutsagelsen_ryms_i_16_bitar`), and
+/// what blends them puts it back in its rounding. The number is the middle
+/// of what is possible: in 7.11.3.4 a pixel is multiplied by 128 twice and shifted
+/// 10 steps (8 or 10 bits) or 12 (12 bits), so in 10 and 12 bits
+/// preds[] goes, without overshoot, from 0 to just under 1024 * 16 = 16384.
 const PRED_BIAS: i32 = 8192;
-/// Sidan på källrutan när filtren läser som mest: tre punkter före rutan och
-/// fyra efter, eller åtta fler än rutan när kärnorna läser hela register.
+/// The side of the source block when the filters read the most: three pixels before the block and
+/// four after, or eight more than the block when the kernels read whole registers.
 const EDGE_SIDE: usize = MAX_SIZE + 8;
 
-/// En referensbild: FrameStore[ ref_frame_idx[ i ] ] med sina mått.
+/// A reference picture: FrameStore[ ref_frame_idx[ i ] ] with its dimensions.
 #[derive(Clone, Copy)]
 pub struct InterRef<'a, P: Pixel> {
-    /// Planen så som de sparades, efter alla filter. De ska rymma
-    /// `upscaled_width` gånger `frame_height` lumapunkter (färgplanen
-    /// förminskade och avrundade uppåt). Plan som bilden saknar får vara tomma.
-    /// Punkterna ska ligga inom bildens bitdjup, som de gör i en avkodad bild,
-    /// och minnet får inte vara detsamma som bilden som avkodas.
+    /// The planes as they were saved, after all filters. They must hold
+    /// `upscaled_width` times `frame_height` luma pixels (the chroma planes
+    /// subsampled and rounded up). Planes that the picture lacks may be empty.
+    /// The pixels must be within the picture's bit depth, as they are in a decoded picture,
+    /// and the memory must not be the same as that of the picture being decoded.
     pub planes: [PlaneRef<'a, P>; 3],
     /// RefUpscaledWidth.
     pub upscaled_width: usize,
@@ -100,15 +100,15 @@ pub struct InterRef<'a, P: Pixel> {
     pub frame_height: usize,
 }
 
-/// Det som gäller hela bilden. Byggs en gång per bild eller per tråd.
+/// What applies to the whole picture. Built once per picture or per thread.
 #[derive(Clone)]
 pub struct InterFrame<'a, P: Pixel> {
-    /// Referenserna, färdiga att läsa ur: `Sources::new`.
+    /// The references, ready to read from: `Sources::new`.
     pub sources: Sources<'a, P>,
-    /// Bildens rutor om 4x4: RefFrames, Mvs, InterpFilters och MiSizes läses
-    /// här, för blocket självt och för grannarna.
+    /// The picture's 4x4 cells: RefFrames, Mvs, InterpFilters and MiSizes are read
+    /// here, for the block itself and for the neighbors.
     pub mi: MiView<'a>,
-    /// FrameWidth: bredden före superres.
+    /// FrameWidth: the width before superres.
     pub frame_width: usize,
     /// FrameHeight.
     pub frame_height: usize,
@@ -116,41 +116,41 @@ pub struct InterFrame<'a, P: Pixel> {
     pub mi_rows: usize,
     /// MiCols.
     pub mi_cols: usize,
-    /// BitDepth: 8, 10 eller 12. Med `P` = `u8` räknas alltid med 8 bitar;
-    /// `u16` går för alla tre.
+    /// BitDepth: 8, 10 or 12. With `P` = `u8` it is always computed with 8 bits;
+    /// `u16` works for all three.
     pub bit_depth: u8,
-    /// subsampling_x: 0 eller 1.
+    /// subsampling_x: 0 or 1.
     pub subsampling_x: u8,
-    /// subsampling_y: 0 eller 1.
+    /// subsampling_y: 0 or 1.
     pub subsampling_y: u8,
     /// force_integer_mv.
     pub force_integer_mv: bool,
-    /// GmType[ ref ] med ref från LAST_FRAME (1) till ALTREF_FRAME (7); plats
-    /// 0 används inte.
+    /// GmType[ ref ] with ref from LAST_FRAME (1) to ALTREF_FRAME (7); place
+    /// 0 is not used.
     pub gm_type: [u8; TOTAL_REFS_PER_FRAME],
-    /// gm_params[ ref ], med samma platser som `gm_type`.
+    /// gm_params[ ref ], with the same places as `gm_type`.
     pub gm_params: [[i32; 6]; TOTAL_REFS_PER_FRAME],
     /// enable_order_hint.
     pub enable_order_hint: bool,
     /// OrderHintBits.
     pub order_hint_bits: u8,
-    /// OrderHint för bilden som avkodas.
+    /// OrderHint for the picture being decoded.
     pub order_hint: i32,
-    /// OrderHints[ ref ], med samma platser som `gm_type`.
+    /// OrderHints[ ref ], with the same places as `gm_type`.
     pub order_hints: [i32; TOTAL_REFS_PER_FRAME],
 }
 
-/// Planen att hämta ur för varje referens, prövade och med sin skala: samma
-/// svar för varje block i bilden, så det räknas en gång.
+/// The planes to fetch from for each reference, checked and with their scale: the same
+/// answer for every block in the picture, so it is computed once.
 #[derive(Clone)]
 pub struct Sources<'a, P: Pixel>([[Option<Source<'a, P>>; 3]; REFS_PER_FRAME]);
 
 impl<'a, P: Pixel> Sources<'a, P> {
-    /// `refs` är LAST_FRAME till ALTREF_FRAME: plats `i` är bilden som
-    /// ref_frame_idx[ i ] pekar ut. `None` när bilden saknas eller inte går
-    /// att använda (annat bitdjup eller annan förminskning av färgplanen);
-    /// rutor som pekar dit blir grå. `size` är FrameWidth och FrameHeight,
-    /// `sub` är subsampling_x och subsampling_y.
+    /// `refs` is LAST_FRAME to ALTREF_FRAME: place `i` is the picture that
+    /// ref_frame_idx[ i ] points to. `None` when the picture is missing or cannot
+    /// be used (another bit depth or another subsampling of the chroma planes);
+    /// blocks that point there become gray. `size` is FrameWidth and FrameHeight,
+    /// `sub` is subsampling_x and subsampling_y.
     pub fn new(refs: &[Option<InterRef<'a, P>>; REFS_PER_FRAME], size: (usize, usize), sub: (u8, u8)) -> Self {
         Self(std::array::from_fn(|i| {
             std::array::from_fn(|plane| {
@@ -161,26 +161,26 @@ impl<'a, P: Pixel> Sources<'a, P> {
     }
 }
 
-/// Det som gäller blocket som förutsägs: standardens variabler med samma
-/// namn. Blockets RefFrame, Mv och interp_filter läses ur `InterFrame::mi`,
-/// där de ska stå innan förutsägelsen görs, precis som i decode_block.
+/// What applies to the block being predicted: the standard's variables with the same
+/// names. The block's RefFrame, Mv and interp_filter are read from `InterFrame::mi`,
+/// where they must be before the prediction is done, just as in decode_block.
 ///
-/// `default()` är ett vanligt block: allt noll, utom `compound_type` som är
-/// COMPOUND_AVERAGE (det syntaxen sätter när inget annat lästs).
+/// `default()` is an ordinary block: everything zero, except `compound_type` which is
+/// COMPOUND_AVERAGE (what the syntax sets when nothing else has been read).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InterBlock {
     /// MiRow.
     pub mi_row: usize,
     /// MiCol.
     pub mi_col: usize,
-    /// MiSize. (MiSizes för blocket självt är ännu inte skrivet.)
+    /// MiSize. (MiSizes for the block itself is not written yet.)
     pub mi_size: u8,
     /// YMode.
     pub y_mode: u8,
-    /// use_intrabc: blocket hämtar ur den egna bilden. Då läses bara
-    /// vektorn; allt annat sätter syntaxen (5.11.7), och det görs om här.
+    /// use_intrabc: the block fetches from the current picture. Then only
+    /// the vector is read; everything else is set by the syntax (5.11.7), and that is redone here.
     pub use_intrabc: bool,
-    /// IsInterIntra: is_inter och RefFrame[ 1 ] == INTRA_FRAME (5.11.33).
+    /// IsInterIntra: is_inter and RefFrame[ 1 ] == INTRA_FRAME (5.11.33).
     pub is_inter_intra: bool,
     /// interintra_mode.
     pub interintra_mode: u8,
@@ -188,18 +188,18 @@ pub struct InterBlock {
     pub wedge_interintra: bool,
     /// wedge_index.
     pub wedge_index: u8,
-    /// wedge_sign. Läses inte för inter-intra, där syntaxen sätter den till 0.
+    /// wedge_sign. Not read for inter-intra, where the syntax sets it to 0.
     pub wedge_sign: u8,
     /// mask_type.
     pub mask_type: u8,
-    /// compound_type: COMPOUND_WEDGE till COMPOUND_DISTANCE. Läses inte för
-    /// inter-intra, där syntaxen sätter den efter wedge_interintra.
+    /// compound_type: COMPOUND_WEDGE to COMPOUND_DISTANCE. Not read for
+    /// inter-intra, where the syntax sets it from wedge_interintra.
     pub compound_type: u8,
-    /// motion_mode: SIMPLE, OBMC eller LOCALWARP.
+    /// motion_mode: SIMPLE, OBMC or LOCALWARP.
     pub motion_mode: u8,
-    /// NumSamples ur "find warp samples" (7.10.4).
+    /// NumSamples from "find warp samples" (7.10.4).
     pub num_samples: usize,
-    /// CandList ur samma process; bara de `num_samples` första raderna läses.
+    /// CandList from the same process; only the first `num_samples` rows are read.
     pub cand_list: [[i32; 4]; LEAST_SQUARES_SAMPLES_MAX],
     /// AvailU.
     pub avail_u: bool,
@@ -231,31 +231,31 @@ impl Default for InterBlock {
     }
 }
 
-/// En avbildning som är giltig att förvränga med, och dess skjuvning.
+/// A mapping that is valid to warp with, and its shear.
 #[derive(Clone, Copy)]
 struct Warp {
     params: [i32; 6],
     shear: Shear,
 }
 
-/// Arbetsminne som anroparen äger och återanvänder, ett per tråd. Här ligger
-/// också det som räknas för luma och sedan gäller blockets färgplan: masken
-/// för COMPOUND_DIFFWTD samt LocalValid och LocalWarpParams. Därför ska
-/// blockets plan 0 förutsägas före dess plan 1 och 2, med samma arbetsminne.
+/// Working memory that the caller owns and reuses, one per thread. Here is
+/// also what is computed for luma and then applies to the block's chroma planes: the mask
+/// for COMPOUND_DIFFWTD, and LocalValid and LocalWarpParams. So the block's
+/// plane 0 must be predicted before its planes 1 and 2, with the same working memory.
 pub struct InterScratch {
-    /// preds[ refList ] minus `Call::bias`, rad för rad med rutans bredd.
+    /// preds[ refList ] minus `Call::bias`, row by row with the width of the block.
     preds: [Vec<i16>; 2],
-    /// Det vågräta filtrets resultat, rad för rad med rutans bredd.
+    /// The result of the horizontal filter, row by row with the width of the block.
     inter: Vec<i16>,
-    /// Källrutan med kanten förlängd, när den sticker ut ur referensen: en
-    /// rad att hämta i och sedan rutan. Ett minne för var sort av bildpunkt.
+    /// The source block with the edge extended, when it sticks out of the reference: a
+    /// row to fetch in and then the block. One memory for each type of pixel.
     edge8: Vec<u8>,
     edge16: Vec<u16>,
-    /// Mask för lumarutan när compound_type är COMPOUND_DIFFWTD.
+    /// Mask for the luma block when compound_type is COMPOUND_DIFFWTD.
     mask: Vec<u8>,
     mask_w: usize,
     mask_h: usize,
-    /// LocalWarpParams när LocalValid är 1.
+    /// LocalWarpParams when LocalValid is 1.
     local_warp: Option<Warp>,
 }
 
@@ -280,7 +280,7 @@ impl Default for InterScratch {
     }
 }
 
-/// Round2 för tal som ryms i 32 bitar.
+/// Round2 for numbers that fit in 32 bits.
 #[inline(always)]
 fn round2(x: i32, n: u32) -> i32 {
     (x + ((1 << n) >> 1)) >> n
@@ -293,7 +293,7 @@ fn round2_signed(x: i64, n: u32) -> i64 {
     if x >= 0 { (x + half) >> n } else { -((-x + half) >> n) }
 }
 
-/// InterRound0, InterRound1 och InterPostRound.
+/// InterRound0, InterRound1 and InterPostRound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Rounding {
     round0: u32,
@@ -314,8 +314,8 @@ fn rounding_variables(bit_depth: u32, is_compound: bool) -> Rounding {
     Rounding { round0, round1, post: 2 * FILTER_BITS as u32 - (round0 + round1) }
 }
 
-/// Det som är gemensamt för ett anrop: rutan, planet och kandidaten vars
-/// vektorer används.
+/// What is common to a call: the block, the plane and the candidate whose
+/// vectors are used.
 struct Call {
     plane: usize,
     x: usize,
@@ -324,7 +324,7 @@ struct Call {
     h: usize,
     sub_x: u32,
     sub_y: u32,
-    /// Det som står på (candRow, candCol).
+    /// What is at (candRow, candCol).
     mi: Mi,
     is_compound: bool,
     is_inter_intra: bool,
@@ -333,8 +333,8 @@ struct Call {
     obmc: bool,
     interp_filter: [u8; 2],
     rnd: Rounding,
-    /// Det som är draget från preds[] i arbetsminnet: `PRED_BIAS` med två
-    /// referenser, annars noll.
+    /// What is subtracted from preds[] in the working memory: `PRED_BIAS` with two
+    /// references, otherwise zero.
     bias: i32,
     bit_depth: u32,
 }
@@ -355,7 +355,7 @@ impl Call {
         if plane > 2 || w == 0 || h == 0 || w > MAX_SIZE || h > MAX_SIZE {
             return None;
         }
-        // Lägen räknas i 32 bitar med tio bråkbitar; ingen bild är större än så.
+        // Positions are computed in 32 bits with ten fraction bits; no picture is larger than this.
         if x > 1 << 17 || y > 1 << 17 {
             return None;
         }
@@ -365,10 +365,10 @@ impl Call {
         let (sub_x, sub_y) =
             if plane > 0 { (u32::from(f.subsampling_x.min(1)), u32::from(f.subsampling_y.min(1))) } else { (0, 0) };
         let mi = *f.mi.at(cand_row, cand_col);
-        // Det syntaxen bestämmer görs om här, så att fälten inte kan vara fel.
-        // Med intrabc (5.11.7): en enda referens, BILINEAR, varken OBMC eller
-        // inter-intra. Med inter-intra (5.11.28 och 5.11.29): wedge_sign är 0
-        // och compound_type följer wedge_interintra.
+        // What the syntax decides is redone here, so that the fields cannot be wrong.
+        // With intrabc (5.11.7): a single reference, BILINEAR, neither OBMC nor
+        // inter-intra. With inter-intra (5.11.28 and 5.11.29): wedge_sign is 0
+        // and compound_type follows wedge_interintra.
         let intrabc = b.use_intrabc;
         let is_compound = !intrabc && mi.ref_frame[1] > INTRA_FRAME;
         let is_inter_intra = !intrabc && b.is_inter_intra;
@@ -379,7 +379,7 @@ impl Call {
         };
         let obmc = !intrabc && b.motion_mode == OBMC;
         let interp_filter = if intrabc { [BILINEAR; 2] } else { mi.interp_filter() };
-        // En byte per punkt rymmer bara åtta bitar, vad än bilden påstår.
+        // One byte per pixel holds only eight bits, whatever the picture claims.
         let bit_depth = if P::BYTES == 1 { 8 } else { u32::from(f.bit_depth).clamp(8, 12) };
         let rnd = rounding_variables(bit_depth, is_compound);
         Some(Self {
@@ -403,22 +403,22 @@ impl Call {
         })
     }
 
-    /// Clip1 klipper till det här.
+    /// Clip1 clips to this.
     fn max(&self) -> i32 {
         (1 << self.bit_depth) - 1
     }
 
-    /// Mitt i skalan, i preds enheter och så som det står i arbetsminnet:
-    /// det som en saknad referens ger.
+    /// The middle of the scale, in units of preds and as it is in the working memory:
+    /// what a missing reference gives.
     fn missing(&self) -> i16 {
         (((1 << (self.bit_depth - 1)) << self.rnd.post) - self.bias) as i16
     }
 }
 
-/// Planet att hämta ur, med skalan (7.11.3.3) och det som lägen klipps till
-/// (7.11.3.4): från noll till lastX och lastY för en referensbild, och
-/// källrutan för intrabc. Gränserna ligger alltid i planet, de första högst
-/// lika med de sista.
+/// The plane to fetch from, with the scale (7.11.3.3) and what the positions are clipped to
+/// (7.11.3.4): from zero to lastX and lastY for a reference picture, and
+/// the source block for intrabc. The limits are always in the plane, the first ones at most
+/// equal to the last ones.
 #[derive(Clone, Copy)]
 struct Source<'r, P: Pixel> {
     plane: PlaneRef<'r, P>,
@@ -430,7 +430,7 @@ struct Source<'r, P: Pixel> {
     y_scale: i32,
 }
 
-/// xScale eller yScale i 7.11.3.3.
+/// xScale or yScale in 7.11.3.3.
 fn scale_factor(reference: usize, frame: usize) -> i32 {
     if reference == frame {
         return NO_SCALE;
@@ -438,15 +438,15 @@ fn scale_factor(reference: usize, frame: usize) -> i32 {
     ((((reference as u64) << REF_SCALE_SHIFT) + frame as u64 / 2) / frame as u64) as i32
 }
 
-/// FrameStore[ ref_frame_idx[ refFrame - LAST_FRAME ] ] för planet, om det
-/// går att läsa ur (se `source_of_reference`).
+/// FrameStore[ ref_frame_idx[ refFrame - LAST_FRAME ] ] for the plane, if it
+/// can be read from (see `source_of_reference`).
 #[inline(always)]
 fn reference<'f, 'r, P: Pixel>(f: &'f InterFrame<'r, P>, ref_frame: i8, plane: usize) -> Option<&'f Source<'r, P>> {
     f.sources.0.get(usize::try_from(ref_frame).ok()?.checked_sub(LAST_FRAME as usize)?)?[plane].as_ref()
 }
 
-/// Planet i en referens. `None` när bilden bryter mot kraven på storlek i
-/// 7.11.3.3: utan dem räcker inte arbetsminnet.
+/// The plane in a reference. `None` when the picture violates the size requirements in
+/// 7.11.3.3: without them the working memory is not enough.
 fn source_of_reference<'r, P: Pixel>(reference: &InterRef<'r, P>, size: (usize, usize), plane: usize, sub_x: u32, sub_y: u32) -> Option<Source<'r, P>> {
     let (fw, fh) = size;
     let (rw, rh) = (reference.upscaled_width, reference.frame_height);
@@ -473,8 +473,8 @@ fn source_of_reference<'r, P: Pixel>(reference: &InterRef<'r, P>, size: (usize, 
     })
 }
 
-/// Den egna bilden som referens för intrabc: steg 11 i 7.11.3.1 sätter måtten
-/// till MiCols och MiRows gånger MI_SIZE, så att inget klipps vid bildens kant.
+/// The current picture as a reference for intrabc: step 11 in 7.11.3.1 sets the dimensions
+/// to MiCols and MiRows times MI_SIZE, so that nothing is clipped at the picture's edge.
 fn intrabc_source<'r, P: Pixel>(f: &InterFrame<'_, P>, plane: PlaneRef<'r, P>, sub_x: u32, sub_y: u32) -> Option<Source<'r, P>> {
     let width = ((f.mi_cols.min(1 << 16) * MI_SIZE + sub_x as usize) >> sub_x).min(plane.width());
     let height = ((f.mi_rows.min(1 << 16) * MI_SIZE + sub_y as usize) >> sub_y).min(plane.height());
@@ -492,19 +492,19 @@ fn intrabc_source<'r, P: Pixel>(f: &InterFrame<'_, P>, plane: PlaneRef<'r, P>, s
     })
 }
 
-/// Hur en av rutans referenser ska läsas: stegen 5 till 11 i 7.11.3.1.
+/// How one of the block's references is to be read: steps 5 to 11 in 7.11.3.1.
 struct RefPlan<'r, P: Pixel> {
     src: Source<'r, P>,
     start_x: i32,
     start_y: i32,
     step_x: i32,
     step_y: i32,
-    /// useWarp är 1 eller 2: avbildningen att förvränga med.
+    /// useWarp is 1 or 2: the mapping to warp with.
     warp: Option<Warp>,
 }
 
-/// startX och startY i 7.11.3.3 när referensen är lika stor som bilden: då
-/// tar alla skift ut varandra.
+/// startX and startY in 7.11.3.3 when the reference is the same size as the picture: then
+/// all shifts cancel each other out.
 #[inline(always)]
 fn unscaled_start(x: usize, y: usize, mv: Mv, sub_x: u32, sub_y: u32) -> (i32, i32) {
     let start = |at: usize, mv: i16, sub: u32| {
@@ -515,7 +515,7 @@ fn unscaled_start(x: usize, y: usize, mv: Mv, sub_x: u32, sub_y: u32) -> (i32, i
 }
 
 impl<'r, P: Pixel> RefPlan<'r, P> {
-    /// 7.11.3.3. `x` och `y` är rutans övre vänstra hörn i planet.
+    /// 7.11.3.3. `x` and `y` are the upper left corner of the block in the plane.
     fn new(src: Source<'r, P>, x: usize, y: usize, mv: Mv, sub_x: u32, sub_y: u32) -> Self {
         if src.x_scale == NO_SCALE && src.y_scale == NO_SCALE {
             let (start_x, start_y) = unscaled_start(x, y, mv, sub_x, sub_y);
@@ -539,11 +539,11 @@ impl<'r, P: Pixel> RefPlan<'r, P> {
         }
     }
 
-    /// Intrabc läser bara rutan som vektorn pekar ut, plus en rad eller
-    /// kolumn när läget ligger mellan två punkter. Filtret är BILINEAR, så
-    /// allt annat som 7.11.3.4 läser vägs med noll. Därför kan lägena klippas
-    /// till källrutan utan att något ändras, och då läses inget som en annan
-    /// tråd kan hålla på att skriva.
+    /// Intrabc reads only the block that the vector points to, plus a row or
+    /// column when the position is between two pixels. The filter is BILINEAR, so
+    /// everything else 7.11.3.4 reads is weighted by zero. So the positions can be clipped
+    /// to the source block without anything changing, and then nothing is read that another
+    /// thread may be writing.
     fn narrow_to_block(&mut self, w: usize, h: usize) {
         let span = |start: i32, size: usize, last: i32| {
             let first = start >> SCALE_SUBPEL_BITS;
@@ -554,12 +554,12 @@ impl<'r, P: Pixel> RefPlan<'r, P> {
         (self.src.first_y, self.src.last_y) = span(self.start_y, h, self.src.last_y);
     }
 
-    /// Steget är precis en punkt åt båda håll: samma filter för hela rutan.
+    /// The step is exactly one pixel in both directions: the same filter for the whole block.
     fn unit_step(&self) -> bool {
         self.step_x == UNIT_STEP && self.step_y == UNIT_STEP
     }
 
-    /// Rutan ligger på hela punkter och helt inne i referensen: en ren kopia.
+    /// The block is on whole pixels and entirely inside the reference: a pure copy.
     fn whole_samples(&self, w: usize, h: usize) -> bool {
         let x0 = self.start_x >> SCALE_SUBPEL_BITS;
         let y0 = self.start_y >> SCALE_SUBPEL_BITS;
@@ -573,7 +573,7 @@ impl<'r, P: Pixel> RefPlan<'r, P> {
             && y0 + h as i32 - 1 <= self.src.last_y
     }
 
-    /// Den nedersta raden i referensens plan som rutan läser.
+    /// The lowest row in the reference's plane that the block reads.
     fn last_row(&self, x: usize, y: usize, w: usize, h: usize, sub_x: u32, sub_y: u32) -> usize {
         let last = if let Some(warp) = &self.warp {
             let mut last = i64::MIN;
@@ -599,7 +599,7 @@ impl<'r, P: Pixel> RefPlan<'r, P> {
     }
 }
 
-/// Stegen 2 och 3 i 7.11.3.1: LocalWarpParams, om de går att använda.
+/// Steps 2 and 3 in 7.11.3.1: LocalWarpParams, if they can be used.
 fn local_warp<P: Pixel>(f: &InterFrame<'_, P>, b: &InterBlock) -> Option<Warp> {
     if b.mi_row >= f.mi.rows() || b.mi_col >= f.mi.cols() {
         return None;
@@ -611,9 +611,9 @@ fn local_warp<P: Pixel>(f: &InterFrame<'_, P>, b: &InterBlock) -> Option<Warp> {
     shear.valid.then_some(Warp { params, shear })
 }
 
-/// Stegen 5 till 11 i 7.11.3.1 för referensen `ref_list`. `cur` är den egna
-/// bildens plan, som intrabc läser ur. `None` när det inte finns något att
-/// läsa.
+/// Steps 5 to 11 in 7.11.3.1 for the reference `ref_list`. `cur` is the current
+/// picture's plane, which intrabc reads from. `None` when there is nothing to
+/// read.
 fn plan_reference<'r, P: Pixel>(
     f: &InterFrame<'r, P>,
     b: &InterBlock,
@@ -651,16 +651,16 @@ fn plan_reference<'r, P: Pixel>(
     Some(plan)
 }
 
-/// Raden `row` i planet från kolumnen `start` och `len` punkter framåt, med
-/// lägena klippta till källans gränser som i 7.11.3.4. `edge` används bara
-/// när något hamnar utanför.
+/// Row `row` in the plane from column `start` and `len` pixels onward, with
+/// the positions clipped to the limits of the source as in 7.11.3.4. `edge` is used only
+/// when something ends up outside.
 #[inline]
 fn fetch<'t, P: Pixel>(src: &Source<'t, P>, row: i32, start: i32, len: usize, edge: &'t mut [P]) -> &'t [P] {
     let line = src.plane.row(row.clamp(src.first_y, src.last_y) as usize);
     if start >= src.first_x && start + len as i32 - 1 <= src.last_x {
         return &line[start as usize..start as usize + len];
     }
-    // Kantens punkt upprepad före, det som finns, och kantens punkt efter.
+    // The edge pixel repeated before, what exists, and the edge pixel after.
     let edge = &mut edge[..len];
     let before = (src.first_x - start).clamp(0, len as i32) as usize;
     let inside = (src.last_x + 1 - start).clamp(before as i32, len as i32) as usize;
@@ -673,14 +673,14 @@ fn fetch<'t, P: Pixel>(src: &Source<'t, P>, row: i32, start: i32, len: usize, ed
     edge
 }
 
-/// Arbetsminnet som en referens förutsägs med.
+/// The working memory that a reference is predicted with.
 struct Work<'a> {
     inter: &'a mut [i16],
     edge8: &'a mut [u8],
     edge16: &'a mut [u16],
 }
 
-/// Minnet för kanter, av planets sort.
+/// The memory for edges, of the plane's type.
 fn edge_buffer<'a, P: Pixel>(edge8: &'a mut [u8], edge16: &'a mut [u16]) -> &'a mut [P] {
     match same_mut::<u8, P>(edge8) {
         Some(edge) => edge,
@@ -688,11 +688,11 @@ fn edge_buffer<'a, P: Pixel>(edge8: &'a mut [u8], edge16: &'a mut [u16]) -> &'a 
     }
 }
 
-/// Rutan med det filtren läser omkring den, som ett plan där allt ligger
-/// inne: referensens eget plan när allt ryms inom källans gränser, annars en
-/// kopia i `edge` med kanten förlängd, så som 7.11.3.4 klipper lägena.
-/// `pad_x` är punkterna före och efter rutan, `pad_y` raderna över och under.
-/// Ger planet och rutans övre vänstra hörn i det.
+/// The block with what the filters read around it, as a plane where everything is
+/// inside: the reference's own plane when everything fits within the limits of the source, otherwise a
+/// copy in `edge` with the edge extended, the way 7.11.3.4 clips the positions.
+/// `pad_x` is the pixels before and after the block, `pad_y` the rows above and below.
+/// Gives the plane and the upper left corner of the block in it.
 #[allow(clippy::too_many_arguments)]
 fn window<'t, P: Pixel>(
     src: &Source<'t, P>,
@@ -719,8 +719,8 @@ fn window<'t, P: Pixel>(
     (PlaneRef::from_slice(block, cols, cols, rows), pad_x.0, pad_y.0)
 }
 
-/// Paren av tappar kring mitten som filtret använder. De yttre är noll i de
-/// flesta filter, och då behöver de varken läsas eller räknas.
+/// The pairs of taps around the middle that the filter uses. The outer ones are zero in
+/// most filters, and then they need neither be read nor computed.
 const fn tap_pairs(filter: &[i16; 8]) -> usize {
     if filter[0] != 0 || filter[7] != 0 {
         4
@@ -731,10 +731,10 @@ const fn tap_pairs(filter: &[i16; 8]) -> usize {
     }
 }
 
-/// Kärna: vågrätt filter över `rows` rader om `w` punkter från (x0, y0) i
-/// `src`. `out[r * w + c]` blir Round2( summa, round0 ) - bias, där summan går
-/// över filtrets `2 * n` mittersta tappar och punkterna från kolumn
-/// x0 + c + 1 - n. Allt som läses ska ligga i planet.
+/// Kernel: horizontal filter over `rows` rows of `w` pixels from (x0, y0) in
+/// `src`. `out[r * w + c]` becomes Round2( sum, round0 ) - bias, where the sum goes
+/// over the `2 * n` middle taps of the filter and the pixels from column
+/// x0 + c + 1 - n. Everything read must be in the plane.
 #[allow(clippy::too_many_arguments)]
 fn filter_h<P: Pixel>(
     way: Way,
@@ -751,7 +751,7 @@ fn filter_h<P: Pixel>(
 ) {
     let from = match way.level() {
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::filter_h(src, x0, y0, w, rows, filter, n, round0, bias, out) },
         _ => 0,
     };
@@ -764,8 +764,8 @@ fn filter_h<P: Pixel>(
     }
 }
 
-/// Den enkla vägen för `filter_h`, med `N` par av tappar, för kolumnerna
-/// från `from`.
+/// The plain path for `filter_h`, with `N` pairs of taps, for the columns
+/// from `from`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn filter_h_plain<P: Pixel, const N: usize>(
@@ -794,15 +794,15 @@ fn filter_h_plain<P: Pixel, const N: usize>(
     }
 }
 
-/// Kärna: lodrätt filter ur mellanresultatet. `inter` är `h + 2 * n - 1`
-/// rader om `w` tal, och `out[r * w + c]` blir Round2( summa, round1 ) - bias,
-/// där summan går över filtrets `2 * n` mittersta tappar och raderna från `r`.
+/// Kernel: vertical filter from the intermediate result. `inter` is `h + 2 * n - 1`
+/// rows of `w` numbers, and `out[r * w + c]` becomes Round2( sum, round1 ) - bias,
+/// where the sum goes over the `2 * n` middle taps of the filter and the rows from `r`.
 #[allow(clippy::too_many_arguments)]
 fn filter_v_inter(way: Way, inter: &[i16], w: usize, h: usize, filter: &[i16; 8], n: usize, round1: u32, bias: i32, out: &mut [i16]) {
     let add = ((1 << round1) >> 1) - (bias << round1);
     let from = match way.level() {
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::filter_v_inter(inter, w, h, filter, n, add, round1, out) },
         _ => 0,
     };
@@ -811,9 +811,9 @@ fn filter_v_inter(way: Way, inter: &[i16], w: usize, h: usize, filter: &[i16; 8]
     }
 }
 
-/// Kärna: lodrätt filter rakt ur planet, när inget filtreras vågrätt.
-/// `out[r * w + c]` blir Round2( summa, shift ) - bias, där summan går över
-/// filtrets `2 * n` mittersta tappar och punkterna från rad y0 + r + 1 - n.
+/// Kernel: vertical filter straight from the plane, when nothing is filtered horizontally.
+/// `out[r * w + c]` becomes Round2( sum, shift ) - bias, where the sum goes over
+/// the `2 * n` middle taps of the filter and the pixels from row y0 + r + 1 - n.
 #[allow(clippy::too_many_arguments)]
 fn filter_v_pixels<P: Pixel>(
     way: Way,
@@ -830,7 +830,7 @@ fn filter_v_pixels<P: Pixel>(
 ) {
     let from = match way.level() {
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::filter_v_pixels(src, x0, y0, w, h, filter, n, shift, bias, out) },
         _ => 0,
     };
@@ -840,9 +840,9 @@ fn filter_v_pixels<P: Pixel>(
     }
 }
 
-/// Den enkla vägen för de lodräta filtren, för kolumnerna från `from`:
-/// `row(i)` är rad `i` av det som läses, `w` tal lång, och `out` blir
-/// ( summa + add ) >> shift.
+/// The plain path for the vertical filters, for the columns from `from`:
+/// `row(i)` is row `i` of what is read, `w` numbers long, and `out` becomes
+/// ( sum + add ) >> shift.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn filter_v_plain<'a, T: Copy + 'a>(
@@ -864,7 +864,7 @@ fn filter_v_plain<'a, T: Copy + 'a>(
     }
 }
 
-/// `filter_v_plain` med `N` par av tappar.
+/// `filter_v_plain` with `N` pairs of taps.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn filter_v_taps<'a, T: Copy + 'a, const N: usize>(
@@ -894,13 +894,13 @@ fn filter_v_taps<'a, T: Copy + 'a, const N: usize>(
     }
 }
 
-/// Kärna: rutan på hela punkter, som preds[]: punkten gånger 1 << post, minus
+/// Kernel: the block on whole pixels, as preds[]: the pixel times 1 << post, minus
 /// bias.
 #[allow(clippy::too_many_arguments)]
 fn copy_scaled<P: Pixel>(way: Way, src: &PlaneRef<'_, P>, x0: usize, y0: usize, w: usize, h: usize, post: u32, bias: i32, out: &mut [i16]) {
     let from = match way.level() {
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::copy_scaled(src, x0, y0, w, h, post, bias, out) },
         _ => 0,
     };
@@ -914,8 +914,8 @@ fn copy_scaled<P: Pixel>(way: Way, src: &PlaneRef<'_, P>, x0: usize, y0: usize, 
     }
 }
 
-/// Avrundningen som återstår efter ett ensamt vågrätt filter:
-/// Round2( pred, shift ) - bias, på plats.
+/// The rounding that remains after a lone horizontal filter:
+/// Round2( pred, shift ) - bias, in place.
 fn round_rows(pred: &mut [i16], shift: u32, bias: i32) {
     let half = (1 << shift) >> 1;
     for value in pred {
@@ -923,19 +923,19 @@ fn round_rows(pred: &mut [i16], shift: u32, bias: i32) {
     }
 }
 
-/// Kärna: sista steget för en ensam referens. Round2( pred, shift ) och
-/// Clip1, till rutan med hörnet (x, y) i `dst`.
+/// Kernel: the last step for a single reference. Round2( pred, shift ) and
+/// Clip1, to the block with its corner at (x, y) in `dst`.
 #[allow(clippy::too_many_arguments)]
 fn put_clip<P: Pixel>(way: Way, pred: &[i16], w: usize, h: usize, shift: u32, dst: &mut PlaneMut<'_, P>, x: usize, y: usize, max: i32) {
     let from = match way.level() {
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: en `Way` med AVX2 finns bara när processorn har det.
+        // SAFETY: a `Way` with AVX2 exists only when the processor has it.
         Level::Avx2 => unsafe { x86::put_clip(pred, w, h, shift, dst, x, y, max) },
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: och en med SSE4.1 bara när den har det.
+        // SAFETY: and one with SSE4.1 only when it has that.
         Level::Sse41 => unsafe { sse::put_clip(pred, w, h, shift, dst, x, y, max) },
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::put_clip(pred, w, h, shift, dst, x, y, max) },
         _ => 0,
     };
@@ -949,9 +949,9 @@ fn put_clip<P: Pixel>(way: Way, pred: &[i16], w: usize, h: usize, shift: u32, ds
     }
 }
 
-/// Kärna: två referenser med vikterna `weights` (7.11.3.14 och 7.11.3.15):
-/// Round2( w0 * preds0 + w1 * preds1, shift ) och Clip1, där preds är talen i
-/// arbetsminnet plus `bias`. Medelvärdet har vikterna (1, 1).
+/// Kernel: two references with the weights `weights` (7.11.3.14 and 7.11.3.15):
+/// Round2( w0 * preds0 + w1 * preds1, shift ) and Clip1, where preds is the numbers in
+/// the working memory plus `bias`. The average has the weights (1, 1).
 #[allow(clippy::too_many_arguments)]
 fn put_weighted<P: Pixel>(
     way: Way,
@@ -969,13 +969,13 @@ fn put_weighted<P: Pixel>(
 ) {
     let from = match way.level() {
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: en `Way` med AVX2 finns bara när processorn har det.
+        // SAFETY: a `Way` with AVX2 exists only when the processor has it.
         Level::Avx2 => unsafe { x86::put_weighted(pred0, pred1, w, h, weights, shift, bias, dst, x, y, max) },
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: och en med SSE4.1 bara när den har det.
+        // SAFETY: and one with SSE4.1 only when it has that.
         Level::Sse41 => unsafe { sse::put_weighted(pred0, pred1, w, h, weights, shift, bias, dst, x, y, max) },
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::put_weighted(pred0, pred1, w, h, weights, shift, bias, dst, x, y, max) },
         _ => 0,
     };
@@ -991,27 +991,27 @@ fn put_weighted<P: Pixel>(
     }
 }
 
-/// Kör kärnan med namnet `$name` på vägar som har den, eller ger 0.
+/// Runs the kernel named `$name` on paths that have it, or gives 0.
 macro_rules! kernel {
     ($way:expr, $name:ident($($arg:expr),*)) => {
         match $way.level() {
             #[cfg(target_arch = "x86_64")]
-            // SAFETY: en `Way` med AVX2 finns bara när processorn har det.
+            // SAFETY: a `Way` with AVX2 exists only when the processor has it.
             Level::Avx2 => unsafe { x86::$name($($arg),*) },
             #[cfg(target_arch = "x86_64")]
-            // SAFETY: och en med SSE4.1 bara när den har det.
+            // SAFETY: and one with SSE4.1 only when it has that.
             Level::Sse41 => unsafe { sse::$name($($arg),*) },
             #[cfg(target_arch = "aarch64")]
-            // SAFETY: alla processorer med aarch64 har NEON.
+            // SAFETY: all aarch64 processors have NEON.
             Level::Neon => unsafe { neon::$name($($arg),*) },
             _ => 0,
         }
     };
 }
 
-/// Kärna: en rad av två förutsägelser efter en mask (7.11.3.14):
-/// Round2( m * preds0 + (64 - m) * preds1, shift ) och Clip1, där preds är
-/// talen i arbetsminnet plus `bias`.
+/// Kernel: a row of two predictions by a mask (7.11.3.14):
+/// Round2( m * preds0 + (64 - m) * preds1, shift ) and Clip1, where preds is
+/// the numbers in the working memory plus `bias`.
 #[allow(clippy::too_many_arguments)]
 fn blend_two<P: Pixel>(way: Way, line0: &[i16], line1: &[i16], mask: &[u8], shift: u32, bias: i32, max: i32, row: &mut [P]) {
     let from = kernel!(way, blend_two(line0, line1, mask, shift, bias, max, row));
@@ -1022,9 +1022,9 @@ fn blend_two<P: Pixel>(way: Way, line0: &[i16], line1: &[i16], mask: &[u8], shif
     }
 }
 
-/// Kärna: en rad av en förutsägelse över det som redan står i bilden, som i
-/// inter-intra (7.11.3.14) och OBMC (7.11.3.10):
-/// Round2( m * bilden + (64 - m) * Clip1( Round2( pred, post ) ), 6 ).
+/// Kernel: a row of a prediction over what is already in the picture, as in
+/// inter-intra (7.11.3.14) and OBMC (7.11.3.10):
+/// Round2( m * picture + (64 - m) * Clip1( Round2( pred, post ) ), 6 ).
 fn blend_over<P: Pixel>(way: Way, line: &[i16], mask: &[u8], post: u32, bias: i32, max: i32, row: &mut [P]) {
     let from = kernel!(way, blend_over(line, mask, post, bias, max, row));
     for ((out, &pred), &m) in row[from..].iter_mut().zip(&line[from..]).zip(&mask[from..]) {
@@ -1034,13 +1034,13 @@ fn blend_over<P: Pixel>(way: Way, line: &[i16], mask: &[u8], post: u32, bias: i3
     }
 }
 
-/// Kärna: 7.11.3.12, se `difference_weight_mask`.
+/// Kernel: 7.11.3.12, see `difference_weight_mask`.
 fn difference_mask(way: Way, pred0: &[i16], pred1: &[i16], mask: &mut [u8], round: u32, mask_type: bool) {
     let from = kernel!(way, difference_mask(pred0, pred1, mask, round, mask_type));
     difference_weight_mask(&pred0[from..], &pred1[from..], &mut mask[from..], round, mask_type);
 }
 
-/// Kärna: medelvärdet av fyra maskvärden, två ur vardera raden.
+/// Kernel: the average of four mask values, two from each row.
 fn halve_mask(way: Way, upper: &[u8], lower: &[u8], out: &mut [u8]) {
     let from = kernel!(way, halve_mask(upper, lower, out));
     let (upper, lower) = (upper[2 * from..].chunks_exact(2), lower[2 * from..].chunks_exact(2));
@@ -1049,9 +1049,9 @@ fn halve_mask(way: Way, upper: &[u8], lower: &[u8], out: &mut [u8]) {
     }
 }
 
-/// Kärna: medelvärdet av två rutor som båda ligger på hela punkter, från
-/// `at0` i `src0` och `at1` i `src1`. Det är vad COMPOUND_AVERAGE ger då:
-/// Round2( ( a << post ) + ( b << post ), 1 + post ) är ( a + b + 1 ) >> 1.
+/// Kernel: the average of two blocks that are both on whole pixels, from
+/// `at0` in `src0` and `at1` in `src1`. That is what COMPOUND_AVERAGE gives then:
+/// Round2( ( a << post ) + ( b << post ), 1 + post ) is ( a + b + 1 ) >> 1.
 #[allow(clippy::too_many_arguments)]
 fn put_average_pixels<P: Pixel>(
     way: Way,
@@ -1068,13 +1068,13 @@ fn put_average_pixels<P: Pixel>(
 ) {
     let from = match way.level() {
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: en `Way` med AVX2 finns bara när processorn har det.
+        // SAFETY: a `Way` with AVX2 exists only when the processor has it.
         Level::Avx2 => unsafe { x86::put_average_pixels(src0, at0, src1, at1, w, h, dst, x, y, max) },
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: och en med SSE4.1 bara när den har det.
+        // SAFETY: and one with SSE4.1 only when it has that.
         Level::Sse41 => unsafe { sse::put_average_pixels(src0, at0, src1, at1, w, h, dst, x, y, max) },
         #[cfg(target_arch = "aarch64")]
-        // SAFETY: NEON finns alltid på aarch64.
+        // SAFETY: NEON always exists on aarch64.
         Level::Neon => unsafe { neon::put_average_pixels(src0, at0, src1, at1, w, h, dst, x, y, max) },
         _ => 0,
     };
@@ -1089,8 +1089,8 @@ fn put_average_pixels<P: Pixel>(
     }
 }
 
-/// Filtret i Subpel_Filters för en ruta som är `size` punkter i filtrets
-/// riktning (7.11.3.4): smala rutor får filtren med fyra tappar.
+/// The filter in Subpel_Filters for a block that is `size` pixels in the filter's
+/// direction (7.11.3.4): narrow blocks get the filters with four taps.
 fn filter_index(interp_filter: u8, size: usize) -> usize {
     let interp_filter = interp_filter.min(BILINEAR);
     if size <= 4 {
@@ -1103,10 +1103,10 @@ fn filter_index(interp_filter: u8, size: usize) -> usize {
     usize::from(interp_filter)
 }
 
-/// 7.11.3.4 punkt för punkt som i texten, för vilka steg som helst.
-/// `filters` är filtren vågrätt och lodrätt, redan valda med `filter_index`,
-/// och `pred` blir preds[] minus `bias`. Falskt när stegen är orimliga eller
-/// arbetsminnet inte räcker; då är `pred` orört.
+/// 7.11.3.4 pixel by pixel as in the text, for any steps.
+/// `filters` are the filters horizontally and vertically, already chosen with `filter_index`,
+/// and `pred` becomes preds[] minus `bias`. False when the steps are unreasonable or
+/// the working memory is not enough; then `pred` is untouched.
 #[allow(clippy::too_many_arguments)]
 fn block_inter_general<P: Pixel>(
     src: &Source<'_, P>,
@@ -1157,14 +1157,14 @@ fn block_inter_general<P: Pixel>(
     true
 }
 
-/// 7.11.3.4 när steget är precis en punkt åt båda håll. Då är filtret
-/// detsamma för hela rutan, och det som inte behöver filtreras hoppas över:
-/// läget noll i Subpel_Filters är alltid en ren kopia gånger 128, så
-/// avrundningarna blir desamma som i texten. `pred` blir preds[] minus `bias`.
+/// 7.11.3.4 when the step is exactly one pixel in both directions. Then the filter is
+/// the same for the whole block, and what does not need filtering is skipped:
+/// position zero in Subpel_Filters is always a pure copy times 128, so
+/// the roundings are the same as in the text. `pred` becomes preds[] minus `bias`.
 ///
-/// Ger avrundningen som återstår, Round2( pred, n ): noll utom när `defer` är
-/// satt, `bias` är noll och rutan bara filtreras vågrätt. Då gör den som
-/// klipper resultatet den i samma svep.
+/// Gives the rounding that remains, Round2( pred, n ): zero except when `defer` is
+/// set, `bias` is zero and the block is filtered only horizontally. Then whoever
+/// clips the result does it in the same sweep.
 #[allow(clippy::too_many_arguments)]
 fn block_inter_fast<P: Pixel>(
     way: Way,
@@ -1186,7 +1186,7 @@ fn block_inter_fast<P: Pixel>(
     let phase_y = ((y >> PHASE_SHIFT) & SUBPEL_MASK) as usize;
     let filter_x = &SUBPEL_FILTERS[filters.0][phase_x];
     let filter_y = &SUBPEL_FILTERS[filters.1][phase_y];
-    // Noll par: läget ligger på en hel punkt, och inget filtreras på den ledden.
+    // Zero pairs: the position is on a whole pixel, and nothing is filtered in that dimension.
     let nx = if phase_x == 0 { 0 } else { tap_pairs(filter_x) };
     let ny = if phase_y == 0 { 0 } else { tap_pairs(filter_y) };
     let pad = |n: usize| if n == 0 { (0, 0) } else { (n - 1, n) };
@@ -1196,7 +1196,7 @@ fn block_inter_fast<P: Pixel>(
     match (nx, ny) {
         (0, 0) => copy_scaled(way, &plane, px, py, w, h, rnd.post, bias, pred),
         (_, 0) => {
-            // Det lodräta steget gångrar med 128 och avrundar en gång till.
+            // The vertical step multiplies by 128 and rounds once more.
             let shift = rnd.round1 - FILTER_BITS as u32;
             let now = if shift == 0 { bias } else { 0 };
             filter_h(way, &plane, px, py, w, h, filter_x, nx, rnd.round0, now, pred);
@@ -1208,8 +1208,8 @@ fn block_inter_fast<P: Pixel>(
             }
         }
         (0, _) => {
-            // Det vågräta steget gångrar med 128 och avrundar utan rest, så
-            // de två avrundningarna blir en.
+            // The horizontal step multiplies by 128 and rounds without a remainder, so
+            // the two roundings become one.
             let shift = rnd.round0 + rnd.round1 - FILTER_BITS as u32;
             filter_v_pixels(way, &plane, px, py, w, h, filter_y, ny, shift, bias, pred);
         }
@@ -1223,10 +1223,10 @@ fn block_inter_fast<P: Pixel>(
     0
 }
 
-/// 7.11.3.4: förutsägelsen ur en referens utan förvrängning, till `pred`
-/// (`w` gånger `h`, preds[] minus `bias`). `interp_filter` är
-/// InterpFilters[ candRow ][ candCol ]. Ger avrundningen som återstår (se
-/// `block_inter_fast`), eller `None` när referensen inte gick att läsa.
+/// 7.11.3.4: the prediction from a reference without warping, to `pred`
+/// (`w` times `h`, preds[] minus `bias`). `interp_filter` is
+/// InterpFilters[ candRow ][ candCol ]. Gives the rounding that remains (see
+/// `block_inter_fast`), or `None` when the reference could not be read.
 #[allow(clippy::too_many_arguments)]
 fn block_inter<P: Pixel>(
     way: Way,
@@ -1263,7 +1263,7 @@ fn get_relative_dist<P: Pixel>(f: &InterFrame<'_, P>, a: i32, b: i32) -> i32 {
     (diff & (m - 1)) - (diff & m)
 }
 
-/// 7.11.3.15. Ger (FwdWeight, BckWeight).
+/// 7.11.3.15. Gives (FwdWeight, BckWeight).
 fn distance_weights<P: Pixel>(f: &InterFrame<'_, P>, ref_frames: [i8; 2]) -> (i32, i32) {
     let mut dist = [0i32; 2];
     for (d, ref_frame) in dist.iter_mut().zip(ref_frames) {
@@ -1292,19 +1292,19 @@ fn distance_weights<P: Pixel>(f: &InterFrame<'_, P>, ref_frames: [i8; 2]) -> (i3
     (i32::from(QUANT_DIST_LOOKUP[i][order]), i32::from(QUANT_DIST_LOOKUP[i][1 - order]))
 }
 
-/// Var masken i 7.11.3.14 kommer ifrån.
+/// Where the mask in 7.11.3.14 comes from.
 enum MaskSource<'m> {
-    /// Mask för lumarutan, `w` bred och `h` hög: en kil eller skillnadsmasken.
+    /// Mask for the luma block, `w` wide and `h` high: a wedge or the difference mask.
     Luma { data: &'m [u8], w: usize, h: usize },
-    /// 7.11.3.13 med det här interintra_mode: räknas för planets egen ruta.
+    /// 7.11.3.13 with this interintra_mode: computed for the plane's own block.
     Intra(u8),
-    /// Ingen mask finns att läsa: lika vikt.
+    /// There is no mask to read: equal weight.
     Even,
 }
 
-/// Maskens rad `y` så som 7.11.3.14 läser den för ett plan: rakt av när
-/// `direct` gäller, annars medelvärdet över de lumapunkter som färgpunkten
-/// täcker.
+/// Row `y` of the mask as 7.11.3.14 reads it for a plane: directly when
+/// `direct` applies, otherwise the average over the luma pixels that the chroma pixel
+/// covers.
 #[allow(clippy::too_many_arguments)]
 fn mask_row(way: Way, source: &MaskSource<'_>, direct: bool, sub_x: u32, sub_y: u32, y: usize, h: usize, out: &mut [u8]) {
     let w = out.len();
@@ -1331,14 +1331,14 @@ fn mask_row(way: Way, source: &MaskSource<'_>, direct: bool, sub_x: u32, sub_y: 
                 halve_mask(way, upper, lower, out);
                 return;
             }
-            // Masken täcker inte rutan: det kan bara hända om planen inte
-            // kommer i ordning eller måtten inte hör ihop.
+            // The mask does not cover the block: that can happen only if the planes do not
+            // come in order or the dimensions do not belong together.
             out.fill(32);
         }
     }
 }
 
-/// get_obmc_mask i 7.11.3.9.
+/// get_obmc_mask in 7.11.3.9.
 fn get_obmc_mask(length: usize) -> &'static [u8] {
     match length {
         2 => &OBMC_MASK_2,
@@ -1349,11 +1349,11 @@ fn get_obmc_mask(length: usize) -> &'static [u8] {
     }
 }
 
-/// En grannes bidrag i 7.11.3.9: var det hamnar och vems vektor som används.
+/// A neighbor's contribution in 7.11.3.9: where it ends up and whose vector is used.
 struct Overlap {
-    /// 0 för en granne ovanför, 1 för en till vänster.
+    /// 0 for a neighbor above, 1 for one to the left.
     pass: usize,
-    /// Det som står på (candRow, candCol).
+    /// What is at (candRow, candCol).
     cand: Mi,
     pred_x: usize,
     pred_y: usize,
@@ -1361,8 +1361,8 @@ struct Overlap {
     pred_h: usize,
 }
 
-/// Slingorna i 7.11.3.9: anropar `visit` för varje granne som ska blandas in,
-/// i standardens ordning.
+/// The loops in 7.11.3.9: calls `visit` for each neighbor that is to be blended in,
+/// in the order of the standard.
 fn for_each_overlap<P: Pixel>(f: &InterFrame<'_, P>, b: &InterBlock, call: &Call, mut visit: impl FnMut(&Overlap)) {
     let bsize = usize::from(b.mi_size);
     if bsize >= BLOCK_SIZES || b.mi_row >= f.mi.rows() || b.mi_col >= f.mi.cols() {
@@ -1429,9 +1429,9 @@ fn for_each_overlap<P: Pixel>(f: &InterFrame<'_, P>, b: &InterBlock, call: &Call
     }
 }
 
-/// Grannens bidrag ligger i rutan som förutsägs. Så är det alltid när
-/// rutnätet kommer ur en ström; annars hoppas bidraget över, så att inget
-/// skrivs utanför den egna rutan.
+/// The neighbor's contribution is in the block being predicted. That is always so when
+/// the grid comes from a stream; otherwise the contribution is skipped, so that nothing
+/// is written outside the block itself.
 fn overlap_fits(call: &Call, overlap: &Overlap) -> bool {
     overlap.pred_w > 0
         && overlap.pred_h > 0
@@ -1441,14 +1441,14 @@ fn overlap_fits(call: &Call, overlap: &Overlap) -> bool {
         && overlap.pred_y + overlap.pred_h <= call.y + call.h
 }
 
-/// predict_overlap i 7.11.3.9, stegen 1 till 5: var grannens vektor pekar.
+/// predict_overlap in 7.11.3.9, steps 1 to 5: where the neighbor's vector points.
 fn plan_overlap<'r, P: Pixel>(f: &InterFrame<'r, P>, call: &Call, overlap: &Overlap) -> Option<RefPlan<'r, P>> {
     let src = *reference(f, overlap.cand.ref_frame[0], call.plane)?;
     Some(RefPlan::new(src, overlap.pred_x, overlap.pred_y, overlap.cand.mv[0], call.sub_x, call.sub_y))
 }
 
-/// 7.11.3.9 och 7.11.3.10: grannarnas förutsägelser blandas in längs rutans
-/// övre och vänstra kant.
+/// 7.11.3.9 and 7.11.3.10: the neighbors' predictions are blended in along the block's
+/// upper and left edges.
 fn overlapped_motion_compensation<P: Pixel>(
     way: Way,
     f: &InterFrame<'_, P>,
@@ -1483,17 +1483,17 @@ fn overlapped_motion_compensation<P: Pixel>(
     });
 }
 
-/// 7.11.3.1. Skriver förutsägelsen för rutan om `w` gånger `h` punkter med
-/// övre vänstra hörnet (`base_x`, `base_y`) i planet `plane`, med vektorerna
-/// som står på (`cand_row`, `cand_col`): ett anrop för varje predict_inter i
+/// 7.11.3.1. Writes the prediction for the block of `w` times `h` pixels with
+/// its upper left corner at (`base_x`, `base_y`) in the plane `plane`, with the vectors
+/// at (`cand_row`, `cand_col`): one call for each predict_inter in
 /// compute_prediction.
 ///
-/// `cur` är bilden som avkodas. Där ska intra-förutsägelsen redan ligga när
-/// blocket är inter-intra, och därifrån läser intrabc: bara rutan som vektorn
-/// pekar ut, plus en rad eller kolumn när läget är en halv punkt. Rutan som
-/// skrivs ska rymmas i planet och vara högst 128 punkter på varje ledd;
-/// annars skrivs ingenting. Blockets plan 0 ska komma före dess plan 1 och 2
-/// (se `InterScratch`).
+/// `cur` is the picture being decoded. The intra prediction must already be there when
+/// the block is inter-intra, and intrabc reads from there: only the block that the vector
+/// points to, plus a row or column when the position is half a pixel. The block
+/// written must fit in the plane and be at most 128 pixels in each dimension;
+/// otherwise nothing is written. The block's plane 0 must come before its planes 1 and 2
+/// (see `InterScratch`).
 #[allow(clippy::too_many_arguments)]
 pub fn predict_inter<P: Pixel>(
     f: &InterFrame<'_, P>,
@@ -1511,10 +1511,10 @@ pub fn predict_inter<P: Pixel>(
     predict_inter_at(Way::now(), f, b, s, cur, plane, base_x, base_y, w, h, cand_row, cand_col);
 }
 
-/// De allra flesta blocken: en eller två oskalade referenser, två av dem med
-/// lika vikt, och varken förvrängning, OBMC eller inter-intra. Gör samma sak
-/// som `predict_inter_at` med mindre att fråga om, eller säger nej utan att
-/// ha gjort något.
+/// The vast majority of blocks: one or two unscaled references, two of them with
+/// equal weight, and neither warping, OBMC nor inter-intra. Does the same thing
+/// as `predict_inter_at` with less to ask about, or says no without
+/// having done anything.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn predict_simple<P: Pixel>(
@@ -1541,7 +1541,7 @@ fn predict_simple<P: Pixel>(
         return false;
     }
     let (sub_x, sub_y) = if plane > 0 { (u32::from(f.subsampling_x.min(1)), u32::from(f.subsampling_y.min(1))) } else { (0, 0) };
-    // Källan och läget för en av referenserna.
+    // The source and position for one of the references.
     let find = |list: usize| {
         let ref_frame = mi.ref_frame[list];
         let src = reference(f, ref_frame, plane)?;
@@ -1581,7 +1581,7 @@ fn predict_simple<P: Pixel>(
     true
 }
 
-/// `predict_inter` med vägen given, så att proven kan gå båda.
+/// `predict_inter` with the path given, so that the tests can take both.
 #[allow(clippy::too_many_arguments)]
 fn predict_inter_at<P: Pixel>(
     way: Way,
@@ -1613,7 +1613,7 @@ fn predict_inter_at<P: Pixel>(
         s.local_warp = local_warp(f, b);
     }
 
-    // Stegen 4 till 11: var och hur varje referens ska läsas.
+    // Steps 4 to 11: where and how each reference is to be read.
     let simple = !call.is_compound && !call.is_inter_intra;
     let own = if b.use_intrabc { Some(dst.as_ref()) } else { None };
     let lists = 1 + usize::from(call.is_compound);
@@ -1626,8 +1626,8 @@ fn predict_inter_at<P: Pixel>(
         && let Some(plan) = &first
         && plan.whole_samples(w, h)
     {
-        // Det vanligaste fallet: hela punkter ur en enda bild. Kopian
-        // klipps inte med Clip1; referensen ligger redan inom bitdjupet.
+        // The most common case: whole pixels from a single picture. The copy
+        // is not clipped with Clip1; the reference is already within the bit depth.
         let (x0, y0) = corner(plan);
         motion::copy(&plan.src.plane, x0, y0, dst, base_x, base_y, w, h);
         if call.obmc {
@@ -1641,7 +1641,7 @@ fn predict_inter_at<P: Pixel>(
         && plan0.whole_samples(w, h)
         && plan1.whole_samples(w, h)
     {
-        // Nästan lika vanligt: två bilder, båda på hela punkter.
+        // Almost as common: two pictures, both on whole pixels.
         put_average_pixels(way, &plan0.src.plane, corner(plan0), &plan1.src.plane, corner(plan1), w, h, dst, base_x, base_y, max);
         if call.obmc {
             overlapped_motion_compensation(way, f, b, s, dst, &call);
@@ -1649,14 +1649,14 @@ fn predict_inter_at<P: Pixel>(
         return;
     }
 
-    // Rakt till bilden när inget mer ska göras med förutsägelsen: en ensam
-    // referens, eller den andra av två när de ska vägas lika.
-    // (Med intrabc kan källan ligga över rutan som skrivs i en trasig ström.)
+    // Straight to the picture when nothing more is to be done with the prediction: a single
+    // reference, or the second of two when they are to be weighted equally.
+    // (With intrabc the source can overlap the block being written in a broken stream.)
     let direct = motion::sweeps(way, w, h) && !b.use_intrabc && !call.is_inter_intra && (!call.is_compound || call.compound_type == COMPOUND_AVERAGE);
     let last = if call.is_compound { &second } else { &first };
     let direct = direct && last.as_ref().is_some_and(|plan| plan.warp.is_none() && plan.unit_step());
 
-    // Stegen 12 till 14: en förutsägelse för varje referens.
+    // Steps 12 to 14: a prediction for each reference.
     let mut pending = 0;
     for (ref_list, plan) in [&first, &second].into_iter().take(lists).enumerate() {
         if direct && ref_list + 1 == lists && let Some(plan) = plan {
@@ -1703,7 +1703,7 @@ fn predict_inter_at<P: Pixel>(
         let weights = distance_weights(f, call.mi.ref_frame);
         put_weighted(way, pred0, pred1, w, h, weights, 4 + rnd.post, bias, dst, base_x, base_y, max);
     } else {
-        // Masken (7.11.3.11 till 7.11.3.13) och blandningen (7.11.3.14).
+        // The mask (7.11.3.11 to 7.11.3.13) and the blending (7.11.3.14).
         let source = match compound_type {
             COMPOUND_WEDGE => match wedge_mask(b.mi_size, wedge_sign, b.wedge_index) {
                 Some(data) => {
@@ -1745,13 +1745,13 @@ fn predict_inter_at<P: Pixel>(
     }
 }
 
-/// Vilka rader i referenserna ett anrop av `predict_inter` med samma
-/// argument läser: för var och en av de sju referenserna (samma platser som i
-/// `Sources::new`) den nedersta raden i referensens plan `plane`, eller
-/// `None` när inget läses därifrån. Raderna ovanför kan också läsas.
+/// Which rows in the references a call of `predict_inter` with the same
+/// arguments reads: for each of the seven references (the same places as in
+/// `Sources::new`) the lowest row in the reference's plane `plane`, or
+/// `None` when nothing is read from it. The rows above can be read too.
 ///
-/// Räknar LocalWarpParams när `plane` är 0, precis som `predict_inter`, så
-/// ordningen mellan planen är densamma: plan 0 först.
+/// Computes LocalWarpParams when `plane` is 0, just like `predict_inter`, so
+/// the order between the planes is the same: plane 0 first.
 #[allow(clippy::too_many_arguments)]
 pub fn inter_rows_needed<P: Pixel>(
     f: &InterFrame<'_, P>,
@@ -1817,13 +1817,13 @@ mod tests {
             items[self.next() as usize % items.len()]
         }
 
-        /// Vilket tal som helst i 32 bitar.
+        /// Any number in 32 bits.
         fn any(&mut self) -> i32 {
             ((self.next() << 16) ^ self.next()) as i32
         }
     }
 
-    /// En bild med tre plan, färgplanen förminskade som (sub_x, sub_y) säger.
+    /// A picture with three planes, the chroma planes subsampled as (sub_x, sub_y) says.
     #[derive(Clone)]
     struct Picture<P: Pixel> {
         data: [Vec<P>; 3],
@@ -1880,12 +1880,12 @@ mod tests {
             self.data[plane][y * self.width[plane] + x] = P::from_i32(value);
         }
 
-        /// Hela planet som tal.
+        /// The whole plane as numbers.
         fn plane(&self, plane: usize) -> Vec<i32> {
             self.data[plane].iter().map(|v| v.to_i32()).collect()
         }
 
-        /// Fyller planen med slumpade värden.
+        /// Fills the planes with random values.
         fn noise(&mut self, bits: u8, rng: &mut Rng) {
             for plane in &mut self.data {
                 for value in plane.iter_mut() {
@@ -1894,12 +1894,12 @@ mod tests {
             }
         }
 
-        /// Punkten närmast (x, y) bland dem till och med `last`.
+        /// The pixel closest to (x, y) among those up to and including `last`.
         fn clamped_to(&self, plane: usize, x: i64, y: i64, last: (i64, i64)) -> i32 {
             self.get(plane, x.clamp(0, last.0) as usize, y.clamp(0, last.1) as usize)
         }
 
-        /// Rutan med hörnet `at`, där allt utanför `last` är kanten förlängd.
+        /// The block with its corner at `at`, where everything outside `last` is the edge extended.
         fn block_clamped(&self, plane: usize, at: (i64, i64), size: Pair, last: (i64, i64)) -> Vec<i32> {
             let mut out = Vec::with_capacity(size.0 * size.1);
             for y in 0..size.1 {
@@ -1910,12 +1910,12 @@ mod tests {
             out
         }
 
-        /// Planets sista punkt.
+        /// The last pixel of the plane.
         fn last(&self, plane: usize) -> (i64, i64) {
             (self.width[plane] as i64 - 1, self.height[plane] as i64 - 1)
         }
 
-        /// Punkten närmast (x, y) i planet.
+        /// The pixel closest to (x, y) in the plane.
         fn clamped(&self, plane: usize, x: i64, y: i64) -> i32 {
             let x = x.clamp(0, self.width[plane] as i64 - 1) as usize;
             let y = y.clamp(0, self.height[plane] as i64 - 1) as usize;
@@ -1927,14 +1927,14 @@ mod tests {
         }
     }
 
-    /// Två tal som hör ihop: (x, y), (bredd, höjd) eller (rad, kolumn).
+    /// Two numbers that belong together: (x, y), (width, height) or (row, column).
     type Pair = (usize, usize);
-    /// Det `inter_rows_needed` ger.
+    /// What `inter_rows_needed` gives.
     type Rows = [Option<usize>; REFS_PER_FRAME];
-    /// Ett anrop av predict_inter: plats, mått och kandidat.
+    /// A call of predict_inter: position, dimensions and candidate.
     type Piece = (Pair, Pair, Pair);
 
-    /// Det som gäller hela bilden, utom planen och rutnätet.
+    /// What applies to the whole picture, except the planes and the grid.
     #[derive(Clone, Copy)]
     struct Settings {
         mi_rows: usize,
@@ -1950,16 +1950,16 @@ mod tests {
         order_hints: [i32; 8],
     }
 
-    /// En bild att förutsäga i, med sina referenser och sitt rutnät.
+    /// A picture to predict in, with its references and its grid.
     struct Scene<P: Pixel> {
-        /// Plats `i` är referensen LAST_FRAME + i.
+        /// Place `i` is the reference LAST_FRAME + i.
         refs: Vec<Option<Picture<P>>>,
         cur: Picture<P>,
         mi: Vec<Mi>,
         set: Settings,
     }
 
-    /// Inställningarna nås direkt, som `scene.gm_type`.
+    /// The settings are reached directly, as `scene.gm_type`.
     impl<P: Pixel> std::ops::Deref for Scene<P> {
         type Target = Settings;
 
@@ -1975,8 +1975,8 @@ mod tests {
     }
 
     impl<P: Pixel> Scene<P> {
-        /// En bild om `width` gånger `height` lumapunkter. Planen i `cur` är
-        /// avrundade uppåt till hela superblock om 128.
+        /// A picture of `width` times `height` luma pixels. The planes in `cur` are
+        /// rounded up to whole superblocks of 128.
         fn new(width: usize, height: usize, bit_depth: u8, sub: (u8, u8)) -> Self {
             let mi_cols = 2 * ((width + 7) >> 3);
             let mi_rows = 2 * ((height + 7) >> 3);
@@ -2007,7 +2007,7 @@ mod tests {
             &mut self.mi[at]
         }
 
-        /// Skriver blockets uppgifter i rutnätet, som decode_block gör.
+        /// Writes the block's data in the grid, as decode_block does.
         fn set_block(&mut self, row: usize, col: usize, bsize: u8, value: Mi) {
             let w4 = usize::from(NUM_4X4_BLOCKS_WIDE[usize::from(bsize)]);
             let h4 = usize::from(NUM_4X4_BLOCKS_HIGH[usize::from(bsize)]);
@@ -2018,8 +2018,8 @@ mod tests {
             }
         }
 
-        /// Förutsäger med den enkla vägen i en kopia av bilden och sedan
-        /// med den bästa i bilden själv: de ska ge samma bild.
+        /// Predicts with the plain path in a copy of the picture and then
+        /// with the best one in the picture itself: they must give the same picture.
         fn predict(&mut self, b: &InterBlock, s: &mut InterScratch, plane: usize, at: Pair, size: Pair, cand: Pair) {
             let Self { refs, cur, mi, set } = self;
             let f = frame_of(refs, mi, set);
@@ -2037,7 +2037,7 @@ mod tests {
             inter_rows_needed(&self.frame(), b, s, plane, at.0, at.1, size.0, size.1, cand.0, cand.1)
         }
 
-        /// Planets förminskning.
+        /// The plane's subsampling.
         fn subs(&self, plane: usize) -> (u32, u32) {
             if plane > 0 { (u32::from(self.sub.0), u32::from(self.sub.1)) } else { (0, 0) }
         }
@@ -2046,7 +2046,7 @@ mod tests {
             self.mi[row * self.mi_cols + col]
         }
 
-        /// Rutan ur den avkodade bilden, rad för rad.
+        /// The block from the decoded picture, row by row.
         fn block(&self, plane: usize, at: Pair, size: Pair) -> Vec<i32> {
             let mut out = Vec::with_capacity(size.0 * size.1);
             for y in at.1..at.1 + size.1 {
@@ -2057,7 +2057,7 @@ mod tests {
             out
         }
 
-        /// Planets mått för ett block: (x, y) och (w, h) i planet.
+        /// The plane's dimensions for a block: (x, y) and (w, h) in the plane.
         fn plane_block(&self, plane: usize, mi_row: usize, mi_col: usize, bsize: u8) -> (Pair, Pair) {
             let (sx, sy) = self.subs(plane);
             let (bw, bh) = luma_size(bsize);
@@ -2065,7 +2065,7 @@ mod tests {
         }
     }
 
-    /// Blockets bredd och höjd i lumapunkter.
+    /// The block's width and height in luma pixels.
     fn luma_size(bsize: u8) -> Pair {
         let bsize = usize::from(bsize);
         (4 * usize::from(NUM_4X4_BLOCKS_WIDE[bsize]), 4 * usize::from(NUM_4X4_BLOCKS_HIGH[bsize]))
@@ -2102,7 +2102,7 @@ mod tests {
         Mi { ref_frame, mv, either: pair(interp_filter), y_mode: NEWMV, flags: MI_INTER, ..Mi::default() }
     }
 
-    /// Det intrabc sparar för blocket: ingen referens, och BILINEAR.
+    /// What intrabc saves for the block: no reference, and BILINEAR.
     fn intrabc_mi(mv: Mv) -> Mi {
         let bilinear = [BILINEAR, BILINEAR];
         Mi { ref_frame: [INTRA_FRAME, NONE], mv: [mv, [0, 0]], either: pair(bilinear), flags: MI_INTER, ..Mi::default() }
@@ -2110,7 +2110,7 @@ mod tests {
 
     const THREE_REFS: [i8; 3] = [LAST_FRAME, LAST2_FRAME, LAST3_FRAME];
 
-    /// En vektor med vilka tal som helst.
+    /// A vector with any numbers at all.
     fn wild_mv(rng: &mut Rng) -> Mv {
         [rng.next() as i16, rng.next() as i16]
     }
@@ -2123,19 +2123,19 @@ mod tests {
         [random_mv(rng), random_mv(rng)]
     }
 
-    /// Ett block med en referens bland `refs`, med slumpad vektor och filter.
+    /// A block with one reference among `refs`, with a random vector and filter.
     fn random_single(rng: &mut Rng, refs: &[i8]) -> Mi {
         inter_mi([rng.pick(refs), NONE], [random_mv(rng), [0, 0]], random_filters(rng))
     }
 
-    /// En avbildning nära identiteten: förflyttning upp till `shift` punkter
-    /// och övriga tal upp till `spread` från identitetens.
+    /// A mapping close to the identity: translation up to `shift` pixels
+    /// and the other numbers up to `spread` from the identity's.
     fn random_model(rng: &mut Rng, shift: i32, spread: i32) -> [i32; 6] {
         let mut part = |limit: i32| rng.range(-limit, limit);
         [part(shift << 16), part(shift << 16), ONE + part(spread), part(spread), part(spread), ONE + part(spread)]
     }
 
-    /// Clip1 för hela rutan.
+    /// Clip1 for the whole block.
     fn clipped(values: Vec<i32>, max: i32) -> Vec<i32> {
         values.into_iter().map(|v| v.clamp(0, max)).collect()
     }
@@ -2144,8 +2144,8 @@ mod tests {
         InterBlock { mi_row, mi_col, mi_size, y_mode: NEWMV, ..InterBlock::default() }
     }
 
-    /// 7.11.3.4 rakt av efter texten, punkt för punkt, att jämföra med.
-    /// `interp` är InterpFilters, lodrätt och vågrätt.
+    /// 7.11.3.4 straight from the text, pixel by pixel, to compare with.
+    /// `interp` is InterpFilters, vertical and horizontal.
     #[allow(clippy::too_many_arguments)]
     fn block_efter_texten<P: Pixel>(
         picture: &Picture<P>,
@@ -2202,7 +2202,7 @@ mod tests {
         pred
     }
 
-    /// 7.11.3.3 rakt av efter texten.
+    /// 7.11.3.3 straight from the text.
     fn skalning_efter_texten(
         x: i64,
         y: i64,
@@ -2235,8 +2235,8 @@ mod tests {
         assert_eq!(rounding_variables(12, true), Rounding { round0: 5, round1: 7, post: 2 });
     }
 
-    /// Det vågräta filtrets resultat ryms i 16 bitar för alla bitdjup, och
-    /// det den snabba vägen förutsätter om tabellen stämmer.
+    /// The result of the horizontal filter fits in 16 bits for all bit depths, and
+    /// what the fast path assumes about the table is right.
     #[test]
     fn mellanresultatet_ryms_i_16_bitar() {
         let mut most = 0;
@@ -2256,21 +2256,21 @@ mod tests {
                 let high = round2(most * max, rnd.round0);
                 let low = round2(least * max, rnd.round0);
                 assert!(high <= i32::from(i16::MAX) && low >= i32::from(i16::MIN), "{bit_depth} bitar: {low} till {high}");
-                // Utan filter: punkten gånger 128, avrundad.
+                // Without a filter: the pixel times 128, rounded.
                 assert!(max << (7 - rnd.round0) <= i32::from(i16::MAX));
-                // Det lodräta filtret ryms i 32 bitar med god marginal.
+                // The vertical filter fits in 32 bits with a good margin.
                 assert!(i64::from(most - least) * i64::from(high.max(-low)) < 1 << 30);
             }
         }
     }
 
-    /// Det som står i arbetsminnet ryms i 16 bitar för alla bitdjup: preds[]
-    /// minus `PRED_BIAS` med två referenser, och preds[] rakt av med en. Det
-    /// gäller filtren här och dem som förvränger, och summorna i det lodräta
-    /// steget ryms i 32 bitar.
+    /// What is in the working memory fits in 16 bits for all bit depths: preds[]
+    /// minus `PRED_BIAS` with two references, and preds[] as it is with one. This
+    /// applies to the filters here and to those that warp, and the sums in the vertical
+    /// step fit in 32 bits.
     #[test]
     fn forutsagelsen_ryms_i_16_bitar() {
-        // Den största summan av positiva tappar och den minsta av negativa.
+        // The largest sum of positive taps and the smallest of negative ones.
         let span = |filters: &mut dyn Iterator<Item = [i32; 8]>| {
             filters.fold((0, 0), |(most, least), f| {
                 let positive: i32 = f.iter().filter(|&&v| v > 0).sum();
@@ -2288,19 +2288,19 @@ mod tests {
                 for compound in [false, true] {
                     let rnd = rounding_variables(bit_depth, compound);
                     let bias = if compound { PRED_BIAS } else { 0 };
-                    // Vågrätt, och sedan lodrätt över det: raderna kan
-                    // växla mellan det högsta och det lägsta.
+                    // Horizontally, and then vertically over it: the rows can
+                    // alternate between the highest and the lowest.
                     let (high0, low0) = (round2(most * max, rnd.round0), round2(least * max, rnd.round0));
                     assert!(fits(low0, high0));
                     let (top, bottom) = (most * high0 + least * low0, most * low0 + least * high0);
                     assert!(top < 1 << 30 && bottom > -(1 << 30));
                     let (high, low) = (round2(top, rnd.round1), round2(bottom, rnd.round1));
                     assert!(fits(low - bias, high - bias), "{bit_depth} bitar, två: {compound}: {low} till {high}");
-                    // Ett ensamt vågrätt filter före sin sista avrundning,
-                    // och en ren kopia.
+                    // A lone horizontal filter before its last rounding,
+                    // and a pure copy.
                     assert!(fits(low0 - bias, high0 - bias) && fits(-bias, (max << rnd.post) - bias));
-                    // Åtta bitar: också summan av två förutsägelser ryms, med
-                    // och utan det som medelvärdet lägger till.
+                    // Eight bits: the sum of two predictions fits too, with
+                    // and without what the average adds.
                     if bit_depth == 8 && compound {
                         let add = 2 * bias + (1 << rnd.post);
                         assert!(fits(2 * (low - bias), 2 * (high - bias)) && fits(2 * (low - bias) + add, 2 * (high - bias) + add));
@@ -2308,22 +2308,22 @@ mod tests {
                 }
             }
         }
-        // Alla tappar är jämna: de handskrivna kärnorna för åtta bitar räknar
-        // med halva tappar, och då ryms summan i 16 bitar.
+        // All taps are even: the handwritten kernels for eight bits compute
+        // with half taps, and then the sum fits in 16 bits.
         assert!(SUBPEL_FILTERS.iter().flatten().flatten().all(|&v| v % 2 == 0));
         assert!(fits(subpel.1 / 2 * 255, subpel.0 / 2 * 255));
-        // Smala rutor och BILINEAR har bara de fyra mittersta tapparna.
+        // Narrow blocks and BILINEAR have only the four middle taps.
         for kind in &SUBPEL_FILTERS[3..] {
             assert!(kind.iter().all(|f| tap_pairs(f) == 2));
         }
     }
 
-    /// preds[] så som texten har dem, ur talen i arbetsminnet.
+    /// preds[] as the text has them, from the numbers in the working memory.
     fn wide(pred: &[i16], bias: i32) -> Vec<i32> {
         pred.iter().map(|&v| i32::from(v) + bias).collect()
     }
 
-    /// Lumaplanet som källa, läst från noll till `last`, med skalan `scale`.
+    /// The luma plane as a source, read from zero to `last`, with the scale `scale`.
     fn source_of<P: Pixel>(picture: &Picture<P>, last: (i32, i32), scale: (i32, i32)) -> Source<'_, P> {
         let plane = picture.refs()[0];
         Source { plane, first_x: 0, first_y: 0, last_x: last.0, last_y: last.1, x_scale: scale.0, y_scale: scale.1 }
@@ -2333,17 +2333,17 @@ mod tests {
     fn skalningen_for_hand() {
         let picture = Picture::<u8>::new(64, 64, (0, 0));
         let source = |x_scale, y_scale| source_of(&picture, (63, 63), (x_scale, y_scale));
-        // Lika stora bilder: läget är punkten plus vektorn, i 1/1024, plus 32.
+        // Pictures of the same size: the position is the pixel plus the vector, in 1/1024, plus 32.
         let plan = RefPlan::new(source(NO_SCALE, NO_SCALE), 10, 20, [-5, 5], 0, 0);
         assert_eq!((plan.start_x, plan.start_y, plan.step_x, plan.step_y), (10912, 20 * 1024 - 640 + 32, 1024, 1024));
-        // Färgplan: vektorn halveras, nedåt för negativa tal.
+        // Chroma plane: the vector is halved, downward for negative numbers.
         let plan = RefPlan::new(source(NO_SCALE, NO_SCALE), 10, 20, [-5, 5], 1, 1);
         assert_eq!((plan.start_x, plan.start_y), (10 * 1024 + 5 * 64 + 32, 20 * 1024 - 5 * 64 + 32));
-        // Dubbelt så stor referens: mitten av punkten 11,125 hamnar på 22,25,
-        // och hörnet en halv punkt före.
+        // Reference twice as large: the middle of pixel 11.125 ends up at 22.25,
+        // and the corner half a pixel before.
         let plan = RefPlan::new(source(2 * NO_SCALE, 2 * NO_SCALE), 10, 20, [0, 5], 0, 0);
         assert_eq!((plan.start_x, plan.step_x, plan.step_y), (22304, 2048, 2048));
-        // Lodrätt utan vektor: mitten av punkten 20,5 hamnar på 41, hörnet på 40,5.
+        // Vertically without a vector: the middle of pixel 20.5 ends up at 41, the corner at 40.5.
         assert_eq!(plan.start_y, 40 * 1024 + 512 + 32);
     }
 
@@ -2356,7 +2356,7 @@ mod tests {
             let reference = if rng.next() % 3 == 0 {
                 frame
             } else {
-                // Från en sextondel till det dubbla, som kraven i 7.11.3.3 säger.
+                // From a sixteenth to double, as the requirements in 7.11.3.3 say.
                 let mut side = |frame: i64| rng.range((frame as i32 + 15) / 16, 2 * frame as i32) as i64;
                 (side(frame.0), side(frame.1))
             };
@@ -2371,16 +2371,16 @@ mod tests {
             assert_eq!((i64::from(plan.start_x), i64::from(plan.start_y), i64::from(plan.step_x), i64::from(plan.step_y)), want);
             assert!((64..=2048).contains(&plan.step_x) && (64..=2048).contains(&plan.step_y));
         }
-        // Den största bilden med den längsta vektorn ryms i 32 bitar.
+        // The largest picture with the longest vector fits in 32 bits.
         let src = source_of(&picture, (7, 7), (2 * NO_SCALE, 2 * NO_SCALE));
         let plan = RefPlan::new(src, 1 << 17, 1 << 17, [i16::MAX, i16::MAX], 0, 0);
         let want = skalning_efter_texten(1 << 17, 1 << 17, [i16::MAX, i16::MAX], (0, 0), (2, 2), (1, 1));
         assert_eq!(i64::from(plan.start_x), want.0);
     }
 
-    /// Den snabba vägen, den allmänna vägen och texten ger samma tal, för
-    /// slumpade lägen (också utanför bilden), filter, mått och bitdjup. Den
-    /// snabba prövas både enkel och med de handskrivna kärnorna.
+    /// The fast path, the general path and the text give the same numbers, for
+    /// random positions (also outside the picture), filters, dimensions and bit depths. The
+    /// fast one is tested both plain and with the handwritten kernels.
     fn snabb_mot_allman<P: Pixel>(seed: u64, depths: &[u8]) {
         let mut rng = Rng(seed);
         let sizes = [2usize, 4, 8, 16, 32, 64, 128];
@@ -2391,7 +2391,7 @@ mod tests {
             let bits = depths[round % depths.len()];
             let (pw, ph) = (rng.range(1, 150) as usize, rng.range(1, 150) as usize);
             let picture = Picture::<P>::random(pw, ph, (0, 0), bits, &mut rng);
-            // Var femte gång också de största rutorna, var sjunde udda mått.
+            // Every fifth time also the largest blocks, every seventh odd dimensions.
             let choice = if round % 7 == 0 {
                 &odd[..]
             } else if round % 5 == 0 {
@@ -2402,7 +2402,7 @@ mod tests {
             let (w, h) = (rng.pick(choice), rng.pick(choice));
             let last = (rng.range(0, pw as i32 - 1), rng.range(0, ph as i32 - 1));
             let src = source_of(&picture, last, (NO_SCALE, NO_SCALE));
-            // Lägen från långt utanför till långt utanför, ofta på hela punkter.
+            // Positions from far outside to far outside, often on whole pixels.
             let mut position = |size: usize| {
                 let whole = rng.range(-(size as i32) - 20, 170);
                 let part = if rng.next() % 4 == 0 { 0 } else { rng.range(0, 1023) };
@@ -2442,7 +2442,7 @@ mod tests {
         snabb_mot_allman::<u8>(4, &[8]);
     }
 
-    /// Med skalad referens: den allmänna vägen ger samma tal som texten.
+    /// With a scaled reference: the general path gives the same numbers as the text.
     #[test]
     fn skalad_referens_ar_som_texten() {
         let mut rng = Rng(5);
@@ -2470,7 +2470,7 @@ mod tests {
             let want = block_efter_texten(&picture, 0, last, i64::from(x), i64::from(y), wide_step, w, h, interp, rnd);
             assert_eq!(wide(pred, bias), want, "varv {round}: {w}x{h} vid ({x}, {y}) steg {step:?}");
         }
-        // Det högsta mellanresultatet ryms, och orimliga steg avvisas.
+        // The highest intermediate result fits, and unreasonable steps are rejected.
         let picture = Picture::<u16>::random(64, 64, (0, 0), 10, &mut rng);
         let src = source_of(&picture, (63, 63), (NO_SCALE, NO_SCALE));
         let rnd = rounding_variables(10, false);
@@ -2481,13 +2481,13 @@ mod tests {
         assert!(!block_inter_general(&src, 0, 0, i32::MAX, i32::MAX, 8, 8, (0, 0), rnd, 0, &mut s.inter, &mut pred));
     }
 
-    /// Alla blockstorlekar med sina mått i planen.
+    /// All block sizes with their dimensions in the planes.
     fn all_blocks(sub: (u8, u8)) -> Vec<(u8, usize)> {
         let mut out = Vec::new();
         for bsize in 0..BLOCK_SIZES as u8 {
             out.push((bsize, 0));
-            // Färgplanen för block som är minst 8 på varje ledd; de mindre
-            // delar färgruta med grannarna och prövas för sig.
+            // The chroma planes for blocks that are at least 8 in each dimension; the smaller
+            // ones share a chroma block with the neighbors and are tested separately.
             let (w4, h4) = (NUM_4X4_BLOCKS_WIDE[usize::from(bsize)], NUM_4X4_BLOCKS_HIGH[usize::from(bsize)]);
             if (w4 >= 2 || sub.0 == 0) && (h4 >= 2 || sub.1 == 0) {
                 out.push((bsize, 1));
@@ -2497,8 +2497,8 @@ mod tests {
         out
     }
 
-    /// En vektor på hela punkter ger en ren kopia, i alla blockstorlekar,
-    /// plan, bitdjup och förminskningar.
+    /// A vector on whole pixels gives a pure copy, in all block sizes,
+    /// planes, bit depths and subsamplings.
     fn heltalsvektor<P: Pixel>(bit_depth: u8) {
         let mut rng = Rng(u64::from(bit_depth));
         let mut s = InterScratch::new();
@@ -2507,7 +2507,7 @@ mod tests {
             scene.refs.push(Some(Picture::random(256, 192, sub, bit_depth, &mut rng)));
             for (bsize, plane) in all_blocks(sub) {
                 let (mi_row, mi_col) = (16, 32);
-                // Hela punkter också i färgplanen: jämna tal i luma.
+                // Whole pixels in the chroma planes too: even numbers in luma.
                 let mv: Mv = [16 * rng.range(-3, 3) as i16, 16 * rng.range(-3, 3) as i16];
                 scene.set_block(mi_row, mi_col, bsize, inter_mi([LAST_FRAME, NONE], [mv, [0, 0]], random_filters(&mut rng)));
                 let (at, size) = scene.plane_block(plane, mi_row, mi_col, bsize);
@@ -2515,7 +2515,7 @@ mod tests {
                 scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                 let (sx, sy) = scene.subs(plane);
                 let from = (at.0 as i64 + i64::from(mv[1] >> (3 + sx)), at.1 as i64 + i64::from(mv[0] >> (3 + sy)));
-                // Blocket kan sticka ut utanför bilden: då gäller kanten.
+                // The block can stick out of the picture: then the edge applies.
                 let reference = scene.refs[0].as_ref().unwrap();
                 let want = reference.block_clamped(plane, from, size, reference.last(plane));
                 assert_eq!(scene.block(plane, at, size), want, "storlek {bsize} plan {plane} {sub:?} vektor {mv:?}");
@@ -2530,8 +2530,8 @@ mod tests {
         heltalsvektor::<u16>(12);
     }
 
-    /// Alla blockstorlekar, plan och bitdjup med slumpade vektorer och filter,
-    /// med en eller två referenser: samma som texten räknad punkt för punkt.
+    /// All block sizes, planes and bit depths with random vectors and filters,
+    /// with one or two references: the same as the text computed pixel by pixel.
     fn alla_storlekar<P: Pixel>(bit_depth: u8) {
         let mut rng = Rng(100 + u64::from(bit_depth));
         let mut s = InterScratch::new();
@@ -2544,7 +2544,7 @@ mod tests {
             for (bsize, plane) in all_blocks(sub) {
                 for compound in [false, true] {
                     let (mi_row, mi_col) = aligned(&scene, bsize, &mut rng);
-                    // Vektorer som ibland pekar utanför bilden.
+                    // Vectors that sometimes point outside the picture.
                     let mut vector = || -> Mv { [rng.range(-700, 700) as i16, rng.range(-900, 900) as i16] };
                     let mvs = [vector(), vector()];
                     let refs = if compound { [LAST_FRAME, LAST2_FRAME] } else { [LAST2_FRAME, NONE] };
@@ -2576,9 +2576,9 @@ mod tests {
         alla_storlekar::<u16>(12);
     }
 
-    /// En enda ljus punkt i referensen visar åt vilket håll filtret ligger:
-    /// en kvarts punkt åt höger eller nedåt tar 110/128 av punkten på samma
-    /// plats och 38/128 av nästa.
+    /// A single bright pixel in the reference shows which way the filter lies:
+    /// a quarter pixel to the right or down takes 110/128 of the pixel at the same
+    /// place and 38/128 of the next.
     #[test]
     fn filtrets_riktning() {
         let mut s = InterScratch::new();
@@ -2587,13 +2587,13 @@ mod tests {
         reference.data[0][20 * 64 + 30] = 128;
         scene.refs.push(Some(reference));
         let b = block(4, 4, BLOCK_16X16);
-        // EIGHTTAP, läge 4: { 0, 2, -14, 110, 38, -10, 2, 0 }.
+        // EIGHTTAP, position 4: { 0, 2, -14, 110, 38, -10, 2, 0 }.
         let taps = [0, 2, -14, 110, 38, -10, 2, 0];
-        // Vågrätt: mv[ 1 ] = 2 åttondelar.
+        // Horizontal: mv[ 1 ] = 2 eighths.
         scene.set_block(4, 4, BLOCK_16X16, inter_mi([LAST_FRAME, NONE], [[0, 2], [0, 0]], [EIGHTTAP, EIGHTTAP]));
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
         for x in 16..32 {
-            // Punkten x läser referensen kring x: tappen t ligger på x - 3 + t.
+            // Pixel x reads the reference around x: tap t is at x - 3 + t.
             let t = 30 - x as i32 + 3;
             let want = if (0..8).contains(&t) { (taps[t as usize] * 128 + 64) >> 7 } else { 0 };
             assert_eq!(scene.cur.get(0, x, 20), want.clamp(0, 255), "x = {x}");
@@ -2601,7 +2601,7 @@ mod tests {
         }
         assert_eq!(scene.cur.get(0, 30, 20), 110);
         assert_eq!(scene.cur.get(0, 29, 20), 38);
-        // Lodrätt: mv[ 0 ] = 2 åttondelar.
+        // Vertical: mv[ 0 ] = 2 eighths.
         scene.set_block(4, 4, BLOCK_16X16, inter_mi([LAST_FRAME, NONE], [[2, 0], [0, 0]], [EIGHTTAP, EIGHTTAP]));
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
         assert_eq!(scene.cur.get(0, 30, 20), 110);
@@ -2610,8 +2610,8 @@ mod tests {
         assert_eq!(scene.cur.get(0, 30, 17), 2);
         assert_eq!(scene.cur.get(0, 30, 22), 2);
         assert_eq!(scene.cur.get(0, 29, 20), 0);
-        // InterpFilters[ 1 ] är det vågräta filtret och [ 0 ] det lodräta:
-        // BILINEAR vågrätt ger 3/4 och 1/4 av punkten.
+        // InterpFilters[ 1 ] is the horizontal filter and [ 0 ] the vertical:
+        // BILINEAR horizontally gives 3/4 and 1/4 of the pixel.
         scene.set_block(4, 4, BLOCK_16X16, inter_mi([LAST_FRAME, NONE], [[0, 2], [0, 0]], [EIGHTTAP, BILINEAR]));
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
         assert_eq!((scene.cur.get(0, 30, 20), scene.cur.get(0, 29, 20), scene.cur.get(0, 28, 20)), (96, 32, 0));
@@ -2620,16 +2620,16 @@ mod tests {
         assert_eq!((scene.cur.get(0, 30, 20), scene.cur.get(0, 30, 19), scene.cur.get(0, 30, 18)), (96, 32, 0));
     }
 
-    /// Smala rutor får filtren med fyra tappar: EIGHTTAP och EIGHTTAP_SHARP
-    /// blir filter 4, EIGHTTAP_SMOOTH filter 5, BILINEAR som det är.
+    /// Narrow blocks get the filters with four taps: EIGHTTAP and EIGHTTAP_SHARP
+    /// become filter 4, EIGHTTAP_SMOOTH filter 5, BILINEAR as it is.
     #[test]
     fn smala_rutor_far_fyra_tappar() {
         assert_eq!([0, 1, 2, 3].map(|f| filter_index(f, 4)), [4, 5, 4, 3]);
         assert_eq!([0, 1, 2, 3].map(|f| filter_index(f, 2)), [4, 5, 4, 3]);
         assert_eq!([0, 1, 2, 3].map(|f| filter_index(f, 8)), [0, 1, 2, 3]);
-        // Okända värden ger inget utanför tabellen.
+        // Unknown values give nothing outside the table.
         assert!(filter_index(SWITCHABLE, 8) < 6 && filter_index(255, 4) < 6);
-        // En ruta om 4x16 med EIGHTTAP_SHARP: fyra tappar vågrätt, åtta lodrätt.
+        // A 4x16 block with EIGHTTAP_SHARP: four taps horizontally, eight vertically.
         let mut s = InterScratch::new();
         let mut scene = Scene::<u8>::new(64, 64, 8, (0, 0));
         let mut reference = Picture::<u8>::new(64, 64, (0, 0));
@@ -2638,26 +2638,26 @@ mod tests {
         let b = block(4, 4, BLOCK_4X16);
         scene.set_block(4, 4, BLOCK_4X16, inter_mi([LAST_FRAME, NONE], [[0, 4], [0, 0]], [EIGHTTAP_SHARP, EIGHTTAP_SHARP]));
         scene.predict(&b, &mut s, 0, (16, 16), (4, 16), (4, 4));
-        // Filter 4, läge 8: { 0, 0, -12, 76, 76, -12, 0, 0 }.
+        // Filter 4, position 8: { 0, 0, -12, 76, 76, -12, 0, 0 }.
         assert_eq!([16, 17, 18, 19].map(|x| scene.cur.get(0, x, 20)), [0, 0, 0, 0]);
         reference_point(&mut scene, 18, 20);
         scene.predict(&b, &mut s, 0, (16, 16), (4, 16), (4, 4));
         assert_eq!([16, 17, 18, 19].map(|x| scene.cur.get(0, x, 20)), [0, 76, 76, 0]);
         scene.set_block(4, 4, BLOCK_4X16, inter_mi([LAST_FRAME, NONE], [[4, 0], [0, 0]], [EIGHTTAP_SHARP, EIGHTTAP_SHARP]));
         scene.predict(&b, &mut s, 0, (16, 16), (4, 16), (4, 4));
-        // Filter 2 lodrätt, läge 8: { -4, 12, -24, 80, 80, -24, 12, -4 }.
+        // Filter 2 vertically, position 8: { -4, 12, -24, 80, 80, -24, 12, -4 }.
         assert_eq!([16, 17, 18, 19, 20, 21, 22, 23].map(|y| scene.cur.get(0, 18, y)), [0, 12, 0, 80, 80, 0, 12, 0]);
     }
 
-    /// Flyttar referensens enda ljusa punkt.
+    /// Moves the reference's only bright pixel.
     fn reference_point(scene: &mut Scene<u8>, x: usize, y: usize) {
         let reference = scene.refs[0].as_mut().unwrap();
         reference.data[0].fill(0);
         reference.data[0][y * 64 + x] = 128;
     }
 
-    /// En halv punkt med BILINEAR är medelvärdet av två grannar, avrundat
-    /// uppåt.
+    /// Half a pixel with BILINEAR is the average of two neighbors, rounded
+    /// up.
     #[test]
     fn halv_punkt_bilinjart_ar_medelvardet() {
         let mut rng = Rng(9);
@@ -2694,7 +2694,7 @@ mod tests {
         }
     }
 
-    /// Vektorer långt utanför bilden ger kantens värde, utan panik.
+    /// Vectors far outside the picture give the edge's value, without a panic.
     #[test]
     fn vektorer_langt_utanfor_ger_kanten() {
         let mut rng = Rng(21);
@@ -2723,7 +2723,7 @@ mod tests {
                         assert!(scene.block(plane, at, size).iter().all(|&v| v == want), "plan {plane} {sub:?} {mv:?}");
                     }
                 }
-                // Rakt ut åt ett håll: kantens rad eller kolumn, förlängd.
+                // Straight out in one direction: the edge's row or column, extended.
                 scene.set_block(2, 4, BLOCK_16X16, inter_mi([LAST_FRAME, NONE], [[0, i16::MIN], [0, 0]], [EIGHTTAP, EIGHTTAP]));
                 scene.predict(&b, &mut s, plane, at, size, (2, 4));
                 for y in 0..size.1 {
@@ -2742,14 +2742,14 @@ mod tests {
         }
     }
 
-    /// Blocket sticker ut utanför bilden (planen är avrundade uppåt): det som
-    /// ligger utanför referensen är kanten förlängd.
+    /// The block sticks out of the picture (the planes are rounded up): what is
+    /// outside the reference is the edge extended.
     #[test]
     fn block_over_bildens_kant() {
         let mut rng = Rng(22);
         let mut s = InterScratch::new();
-        // Bilden är 40 gånger 24, så blocket om 32x32 på (8, 16) sticker ut
-        // åt höger och nedåt.
+        // The picture is 40 times 24, so the 32x32 block at (8, 16) sticks out
+        // to the right and down.
         let mut scene = Scene::<u16>::new(40, 24, 10, (1, 1));
         scene.refs.push(Some(Picture::random(40, 24, (1, 1), 10, &mut rng)));
         let b = block(2, 4, BLOCK_32X32);
@@ -2767,13 +2767,13 @@ mod tests {
         }
     }
 
-    /// Round2 som i standarden.
+    /// Round2 as in the standard.
     fn r2(x: i32, n: u32) -> i32 {
         if n == 0 { x } else { (x + (1 << (n - 1))) >> n }
     }
 
-    /// preds[ lista ] efter texten (7.11.3.3 och 7.11.3.4) för en ruta som
-    /// läses med det som står i `mi`.
+    /// preds[ list ] from the text (7.11.3.3 and 7.11.3.4) for a block that
+    /// is read with what is in `mi`.
     fn preds_efter_texten<P: Pixel>(
         scene: &Scene<P>,
         plane: usize,
@@ -2792,8 +2792,8 @@ mod tests {
         block_efter_texten(picture, plane, last, x, y, (step_x, step_y), size.0, size.1, mi.interp_filter(), rnd)
     }
 
-    /// Maskens värde för punkten (x, y) i ett plan, så som 7.11.3.14 läser det
-    /// ur masken för luma.
+    /// The mask's value for pixel (x, y) in a plane, as 7.11.3.14 reads it
+    /// from the mask for luma.
     fn mask_efter_texten(mask: &[u8], mask_w: usize, sub: (u32, u32), x: usize, y: usize) -> i32 {
         let at = |yy: usize, xx: usize| i32::from(mask[yy * mask_w + xx]);
         if sub == (0, 0) {
@@ -2805,8 +2805,8 @@ mod tests {
         }
     }
 
-    /// En plats för blocket som i en ström: delbar med blockets storlek och
-    /// med början inne i bilden.
+    /// A position for the block as in a stream: divisible by the block's size and
+    /// with its start inside the picture.
     fn aligned<P: Pixel>(scene: &Scene<P>, bsize: u8, rng: &mut Rng) -> (usize, usize) {
         let w4 = usize::from(NUM_4X4_BLOCKS_WIDE[usize::from(bsize)]);
         let h4 = usize::from(NUM_4X4_BLOCKS_HIGH[usize::from(bsize)]);
@@ -2816,7 +2816,7 @@ mod tests {
     }
 
     fn random_mv(rng: &mut Rng) -> Mv {
-        // Var fjärde på hela punkter, annars vad som helst, ibland utanför bilden.
+        // Every fourth on whole pixels, otherwise anything, sometimes outside the picture.
         if rng.next() % 4 == 0 {
             [16 * rng.range(-20, 20) as i16, 16 * rng.range(-20, 20) as i16]
         } else {
@@ -2824,19 +2824,19 @@ mod tests {
         }
     }
 
-    /// 7.11.3.15 för hand, med OrderHint 10: avstånden till de två
-    /// referenserna och vikterna de ger.
+    /// 7.11.3.15 by hand, with OrderHint 10: the distances to the two
+    /// references and the weights they give.
     const DISTANCES: [([i32; 2], i32, i32); 7] = [
-        // Avstånd 1 och 2: den närmaste väger mest.
+        // Distances 1 and 2: the closest weighs the most.
         ([9, 8], 11, 5),
         ([8, 9], 5, 11),
-        // Lika långt: nästan lika.
+        // Equally far: almost equal.
         ([9, 11], 7, 9),
-        // Avståndet noll.
+        // Distance zero.
         ([10, 13], 13, 3),
         ([7, 9], 4, 12),
         ([6, 9], 3, 13),
-        // Långt bort åt ena hållet.
+        // Far away in one direction.
         ([9, 41], 13, 3),
     ];
 
@@ -2850,28 +2850,28 @@ mod tests {
             assert_eq!(distance_weights(&scene.frame(), [LAST_FRAME, ALTREF_FRAME]), (fwd, bck), "{hints:?}");
             assert_eq!(fwd + bck, 16);
         }
-        // Räkningen går runt vid 1 << OrderHintBits (här 7 bitar): 127 ligger
-        // två före 1.
+        // The count wraps at 1 << OrderHintBits (here 7 bits): 127 is
+        // two before 1.
         scene.order_hint = 1;
         scene.order_hints[LAST_FRAME as usize] = 127;
         scene.order_hints[ALTREF_FRAME as usize] = 2;
         assert_eq!(distance_weights(&scene.frame(), [LAST_FRAME, ALTREF_FRAME]), (5, 11));
-        // Avstånd över 31 räknas som 31.
+        // Distances above 31 count as 31.
         scene.order_hint = 64;
         scene.order_hints[LAST_FRAME as usize] = 63;
         scene.order_hints[ALTREF_FRAME as usize] = 1;
         assert_eq!(distance_weights(&scene.frame(), [LAST_FRAME, ALTREF_FRAME]), (13, 3));
-        // Utan order hint är alla avstånd noll.
+        // Without order hint all distances are zero.
         let mut f = scene.frame();
         f.enable_order_hint = false;
         assert_eq!(distance_weights(&f, [LAST_FRAME, ALTREF_FRAME]), (3, 13));
-        // Referenser som inte finns kraschar inte.
+        // References that do not exist do not crash.
         let _ = distance_weights(&scene.frame(), [INTRA_FRAME, NONE]);
         let _ = distance_weights(&scene.frame(), [i8::MAX, i8::MIN]);
     }
 
-    /// Två referenser vägs ihop som texten säger, på alla fyra sätten, i alla
-    /// plan. Masken räknas för luma och gäller sedan färgplanen.
+    /// Two references are blended as the text says, in all four ways, in all
+    /// planes. The mask is computed for luma and then applies to the chroma planes.
     fn sammansatt<P: Pixel>(bit_depth: u8) {
         let mut rng = Rng(200 + u64::from(bit_depth));
         let mut s = InterScratch::new();
@@ -2922,7 +2922,7 @@ mod tests {
                         if plane == 0 {
                             luma_mask = match compound_type {
                                 COMPOUND_WEDGE => wedge_mask(bsize, b.wedge_sign, b.wedge_index).unwrap().to_vec(),
-                                // 7.11.3.12 efter texten.
+                                // 7.11.3.12 from the text.
                                 COMPOUND_DIFFWTD => p0
                                     .iter()
                                     .zip(&p1)
@@ -2965,8 +2965,8 @@ mod tests {
         sammansatt::<u16>(12);
     }
 
-    /// Platta referenser, räknat för hand: medelvärde, avståndsvikter, kil och
-    /// skillnadsmask.
+    /// Flat references, computed by hand: average, distance weights, wedge and
+    /// difference mask.
     #[test]
     fn tva_platta_referenser_for_hand() {
         let mut s = InterScratch::new();
@@ -2985,11 +2985,11 @@ mod tests {
         };
         let all = |values: &[i32], want: i32| values.iter().all(|&v| v == want);
 
-        // Medelvärdet avrundas uppåt.
+        // The average is rounded up.
         let out = predict(&mut scene, &b);
         assert!(all(&out[0], 120) && all(&out[1], 128) && all(&out[2], 91), "{:?}", out[2]);
 
-        // Avståndsvikter 11 och 5: (11 * 200 + 5 * 40 + 8) >> 4.
+        // Distance weights 11 and 5: (11 * 200 + 5 * 40 + 8) >> 4.
         b.compound_type = COMPOUND_DISTANCE;
         scene.order_hint = 10;
         scene.order_hints[LAST_FRAME as usize] = 9;
@@ -2997,23 +2997,23 @@ mod tests {
         let out = predict(&mut scene, &b);
         assert!(all(&out[0], 150) && all(&out[1], 80) && all(&out[2], 90));
 
-        // Skillnaden 160 ger m = 38 + 10 = 48 i luma, och färgplanen får
-        // samma mask fast deras egen skillnad är en annan.
+        // The difference 160 gives m = 38 + 10 = 48 in luma, and the chroma planes get
+        // the same mask although their own difference is another.
         b.compound_type = COMPOUND_DIFFWTD;
         let out = predict(&mut scene, &b);
         assert!(all(&out[0], (48 * 200 + 16 * 40 + 32) >> 6));
         assert!(all(&out[1], (16 * 255 + 32) >> 6));
         assert!(all(&out[2], (48 * 90 + 16 * 91 + 32) >> 6));
-        // mask_type 1 vänder masken.
+        // mask_type 1 inverts the mask.
         b.mask_type = 1;
         let out = predict(&mut scene, &b);
         assert!(all(&out[0], (16 * 200 + 48 * 40 + 32) >> 6));
         assert!(all(&out[1], (48 * 255 + 32) >> 6));
 
-        // Lodrät kil en fjärdedel in i blocket (kil 6 för kvadrater är
-        // { WEDGE_VERTICAL, 2, 4 }): ena sidan från den ena referensen och
-        // andra sidan från den andra. Med tecken 0 ligger den första
-        // referensen uppe till vänster.
+        // Vertical wedge a quarter into the block (wedge 6 for squares is
+        // { WEDGE_VERTICAL, 2, 4 }): one side from the one reference and
+        // the other side from the other. With sign 0 the first
+        // reference is at the top left.
         b.compound_type = COMPOUND_WEDGE;
         b.wedge_index = 6;
         for sign in 0..2 {
@@ -3026,9 +3026,9 @@ mod tests {
                     assert_eq!(out[0][y * 16 + x], (m * 200 + (64 - m) * 40 + 32) >> 6);
                 }
             }
-            // Längst ut gäller en referens helt.
+            // At the far ends one reference applies completely.
             assert_eq!((out[0][0], out[0][15]), if sign == 0 { (200, 40) } else { (40, 200) });
-            // Färgplanet läser medelvärdet av fyra maskvärden.
+            // The chroma plane reads the average of four mask values.
             for y in 0..8 {
                 for x in 0..8 {
                     let at = |yy: usize, xx: usize| i32::from(mask[yy * 16 + xx]);
@@ -3039,9 +3039,9 @@ mod tests {
         }
     }
 
-    /// Inter-intra: intra-förutsägelsen som redan ligger i bilden vägs ihop
-    /// med förutsägelsen ur referensen, med mask efter interintra_mode eller
-    /// med en kil.
+    /// Inter-intra: the intra prediction that is already in the picture is blended
+    /// with the prediction from the reference, with a mask from interintra_mode or
+    /// with a wedge.
     fn inter_intra<P: Pixel>(bit_depth: u8) {
         let mut rng = Rng(300 + u64::from(bit_depth));
         let mut s = InterScratch::new();
@@ -3060,8 +3060,8 @@ mod tests {
                         b.is_inter_intra = true;
                         b.interintra_mode = interintra_mode;
                         b.wedge_interintra = wedge;
-                        // Det syntaxen sätter för inter-intra räknas om i
-                        // predict_inter: vad som står här spelar ingen roll.
+                        // What the syntax sets for inter-intra is recomputed in
+                        // predict_inter: what is here does not matter.
                         b.compound_type = rng.range(0, 4) as u8;
                         b.wedge_sign = rng.range(0, 1) as u8;
                         b.wedge_index = rng.range(0, 15) as u8;
@@ -3069,7 +3069,7 @@ mod tests {
                         let luma_w = 4 * usize::from(NUM_4X4_BLOCKS_WIDE[usize::from(bsize)]);
                         for plane in 0..3 {
                             let (at, size) = scene.plane_block(plane, mi_row, mi_col, bsize);
-                            // Intra-förutsägelsen ligger redan i bilden.
+                            // The intra prediction is already in the picture.
                             for y in 0..size.1 {
                                 for x in 0..size.0 {
                                     scene.cur.set(plane, at.0 + x, at.1 + y, rng.range(0, max));
@@ -3114,8 +3114,8 @@ mod tests {
         inter_intra::<u16>(12);
     }
 
-    /// Inter-intra för hand: II_DC_PRED är ett rent medelvärde, och
-    /// II_V_PRED litar mest på intra högst upp i blocket.
+    /// Inter-intra by hand: II_DC_PRED is a plain average, and
+    /// II_V_PRED relies mostly on intra at the top of the block.
     #[test]
     fn inter_intra_for_hand() {
         let mut s = InterScratch::new();
@@ -3139,7 +3139,7 @@ mod tests {
         b.interintra_mode = II_V_PRED;
         fill(&mut scene);
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
-        // Ii_Weights_1d[ 0 ] är 60 och Ii_Weights_1d[ 15 * 8 ] är 1.
+        // Ii_Weights_1d[ 0 ] is 60 and Ii_Weights_1d[ 15 * 8 ] is 1.
         assert_eq!(scene.cur.get(0, 20, 16), (60 * 101 + 4 * 200 + 32) >> 6);
         assert_eq!(scene.cur.get(0, 20, 31), (101 + 63 * 200 + 32) >> 6);
         b.interintra_mode = II_H_PRED;
@@ -3149,9 +3149,9 @@ mod tests {
         assert_eq!(scene.cur.get(0, 31, 20), (101 + 63 * 200 + 32) >> 6);
     }
 
-    /// Slingan i compute_prediction (5.11.33) för ett plan: anropar
-    /// predict_inter som texten gör och ger tillbaka anropen som (plats,
-    /// mått, kandidat).
+    /// The loop in compute_prediction (5.11.33) for a plane: calls
+    /// predict_inter as the text does and returns the calls as (position,
+    /// dimensions, candidate).
     fn compute_prediction<P: Pixel>(scene: &mut Scene<P>, b: &InterBlock, s: &mut InterScratch, plane: usize) -> Vec<Piece> {
         let (sub_x, sub_y) = scene.subs(plane);
         let bsize = usize::from(b.mi_size);
@@ -3197,15 +3197,15 @@ mod tests {
         calls
     }
 
-    /// Block som är smalare än åtta punkter delar färgruta med grannarna:
-    /// färgrutan förutsägs i bitar, var och en med sin grannes vektor,
-    /// referens och filter. Är någon av grannarna intra tas hela rutan med
-    /// blockets egen vektor.
+    /// Blocks narrower than eight pixels share a chroma block with the neighbors:
+    /// the chroma block is predicted in pieces, each with its neighbor's vector,
+    /// reference and filter. If any of the neighbors is intra the whole block is taken with
+    /// the block's own vector.
     #[test]
     fn farg_for_sma_block_tar_grannarnas_vektorer() {
         let mut rng = Rng(77);
         let mut s = InterScratch::new();
-        // (förminskning, blockens storlek, platserna i en ruta om 8x8, anrop i färgplanet)
+        // (subsampling, size of the blocks, the positions in an 8x8 block, calls in the chroma plane)
         let cases: [((u8, u8), u8, &[(usize, usize)], usize, (usize, usize)); 6] = [
             ((1, 1), BLOCK_4X4, &[(0, 0), (0, 1), (1, 0), (1, 1)], 4, (2, 2)),
             ((1, 1), BLOCK_8X4, &[(0, 0), (1, 0)], 2, (4, 2)),
@@ -3222,7 +3222,7 @@ mod tests {
                 scene.refs.push(Some(Picture::random(64, 64, sub, bit_depth, &mut rng)));
                 scene.cur.noise(bit_depth, &mut rng);
                 let (row0, col0) = (4 * rng.range(0, 2) as usize + 4, 4 * rng.range(0, 2) as usize + 4);
-                // Var fjärde gång är en av grannarna intra.
+                // Every fourth time one of the neighbors is intra.
                 let intra = if round % 4 == 3 { Some(rng.range(0, places.len() as i32 - 2) as usize) } else { None };
                 for (i, place) in places.iter().enumerate() {
                     let mut mi = random_single(&mut rng, &[LAST_FRAME, LAST2_FRAME]);
@@ -3231,7 +3231,7 @@ mod tests {
                     }
                     scene.set_block(row0 + place.0, col0 + place.1, bsize, mi);
                 }
-                // Det sista blocket är det som har färgplanen.
+                // The last block is the one that has the chroma planes.
                 let last = places[places.len() - 1];
                 let b = block(row0 + last.0, col0 + last.1, bsize);
                 let max = (1 << bit_depth) - 1;
@@ -3242,7 +3242,7 @@ mod tests {
                     let luma = luma_size(bsize);
                     let area = (luma.0 >> sub_x, luma.1 >> sub_y);
                     if intra.is_some() {
-                        // Hela färgrutan i ett anrop, med blockets egen vektor.
+                        // The whole chroma block in one call, with the block's own vector.
                         let whole = (area.0.max(4), area.1.max(4));
                         let base = ((b.mi_col >> sub_x) * 4, (b.mi_row >> sub_y) * 4);
                         assert_eq!(calls, vec![(base, whole, (b.mi_row, b.mi_col))]);
@@ -3265,7 +3265,7 @@ mod tests {
                             }
                         }
                     }
-                    // Hela planet: inget utanför rutan har rörts.
+                    // The whole plane: nothing outside the block has been touched.
                     assert_eq!(scene.cur.plane(plane), after, "varv {round} storlek {bsize} plan {plane} {sub:?}");
                     assert_ne!(before, after);
                 }
@@ -3273,7 +3273,7 @@ mod tests {
         }
     }
 
-    /// Tabellerna i get_obmc_mask, valda som i texten.
+    /// The tables in get_obmc_mask, chosen as in the text.
     fn obmc_mask_efter_texten(length: usize) -> &'static [u8] {
         if length == 2 {
             &OBMC_MASK_2
@@ -3288,9 +3288,9 @@ mod tests {
         }
     }
 
-    /// 7.11.3.9 och 7.11.3.10 rakt av efter texten, på planet `cur` (med
-    /// `stride` punkter per rad) där blockets vanliga förutsägelse redan
-    /// ligger.
+    /// 7.11.3.9 and 7.11.3.10 straight from the text, on the plane `cur` (with
+    /// `stride` pixels per row) where the block's ordinary prediction already
+    /// is.
     fn obmc_efter_texten<P: Pixel>(
         scene: &Scene<P>,
         b: &InterBlock,
@@ -3363,13 +3363,13 @@ mod tests {
         }
     }
 
-    /// Blockstorleken med de här måtten i rutor om 4x4.
+    /// The block size with these dimensions in 4x4 cells.
     fn size_of(w4: usize, h4: usize) -> u8 {
         (0..BLOCK_SIZES as u8).find(|&bsize| luma_size(bsize) == (4 * w4, 4 * h4)).unwrap()
     }
 
-    /// Delar en kvadrat om `n4` rutor i block så som en ström kan göra, och
-    /// lägger blocken som (rad, kolumn, storlek) i `out`.
+    /// Divides a square of `n4` cells into blocks the way a stream can, and
+    /// puts the blocks as (row, column, size) in `out`.
     fn partition(rng: &mut Rng, row: usize, col: usize, n4: usize, out: &mut Vec<(usize, usize, u8)>) {
         let choice = if n4 == 1 {
             0
@@ -3408,8 +3408,8 @@ mod tests {
         }
     }
 
-    /// En bild om 128x128 delad i slumpade block med slumpade vektorer; var
-    /// femte block är intra och några har två referenser.
+    /// A 128x128 picture divided into random blocks with random vectors; every
+    /// fifth block is intra and some have two references.
     fn random_layout<P: Pixel>(scene: &mut Scene<P>, rng: &mut Rng) -> Vec<(usize, usize, u8)> {
         let mut blocks = Vec::new();
         for (row, col) in [(0, 0), (0, 16), (16, 0), (16, 16)] {
@@ -3426,8 +3426,8 @@ mod tests {
         blocks
     }
 
-    /// OBMC mot texten, för slumpade uppdelningar av bilden: grannar av alla
-    /// storlekar, några intra, en referens med annan storlek än bilden.
+    /// OBMC against the text, for random divisions of the picture: neighbors of all
+    /// sizes, some intra, one reference with another size than the picture.
     fn obmc<P: Pixel>(bit_depth: u8, flat: bool) {
         let mut rng = Rng(400 + u64::from(bit_depth));
         let mut s = InterScratch::new();
@@ -3441,7 +3441,7 @@ mod tests {
                 } else {
                     scene.refs.push(Some(Picture::random(128, 128, sub, bit_depth, &mut rng)));
                     scene.refs.push(Some(Picture::random(128, 128, sub, bit_depth, &mut rng)));
-                    // LAST3_FRAME är större än bilden och läses med skalning.
+                    // LAST3_FRAME is larger than the picture and is read with scaling.
                     scene.refs.push(Some(Picture::random(176, 144, sub, bit_depth, &mut rng)));
                 }
                 scene.cur.noise(bit_depth, &mut rng);
@@ -3451,7 +3451,7 @@ mod tests {
                 for &(mi_row, mi_col, bsize) in &blocks {
                     let w4 = usize::from(NUM_4X4_BLOCKS_WIDE[usize::from(bsize)]);
                     let h4 = usize::from(NUM_4X4_BLOCKS_HIGH[usize::from(bsize)]);
-                    // OBMC finns bara för block som är minst 8 på varje ledd.
+                    // OBMC exists only for blocks that are at least 8 in each dimension.
                     if w4 < 2 || h4 < 2 {
                         continue;
                     }
@@ -3481,7 +3481,7 @@ mod tests {
                     }
                     scene.set_block(mi_row, mi_col, bsize, saved);
                 }
-                // Provet prövar något: grannar har blandats in.
+                // The test does test something: neighbors have been blended in.
                 assert!(tried > 0 && (flat || changed > tried));
             }
         }
@@ -3500,8 +3500,8 @@ mod tests {
         obmc::<u16>(12, true);
     }
 
-    /// OBMC för hand: grannen ovanför blandas in i blockets övre halva och
-    /// grannen till vänster i dess vänstra halva, mest närmast kanten.
+    /// OBMC by hand: the neighbor above is blended into the block's upper half and
+    /// the neighbor to the left into its left half, most closest to the edge.
     #[test]
     fn obmc_for_hand() {
         let mut s = InterScratch::new();
@@ -3521,7 +3521,7 @@ mod tests {
         let mask8 = [36, 42, 48, 53, 57, 61, 64, 64];
         for y in 0..16 {
             for x in 0..16 {
-                // Först grannen ovanför, rad för rad, sedan den till vänster.
+                // First the neighbor above, row by row, then the one to the left.
                 let above = if y < 8 { (mask8[y] * 100 + (64 - mask8[y]) * 200 + 32) >> 6 } else { 100 };
                 let want = if x < 8 { (mask8[x] * above + (64 - mask8[x]) * 40 + 32) >> 6 } else { above };
                 assert_eq!(scene.cur.get(0, 16 + x, 16 + y), want, "({x}, {y})");
@@ -3531,7 +3531,7 @@ mod tests {
         assert_eq!(scene.cur.get(0, 16, 31), 74);
         assert_eq!(scene.cur.get(0, 16, 16), 99);
         assert_eq!(scene.cur.get(0, 31, 31), 100);
-        // Färgplanet är 8x8: fyra rader och fyra kolumner blandas.
+        // The chroma plane is 8x8: four rows and four columns are blended.
         scene.predict(&b, &mut s, 1, (8, 8), (8, 8), (4, 4));
         let mask4 = [39, 50, 59, 64];
         for y in 0..8 {
@@ -3541,14 +3541,14 @@ mod tests {
                 assert_eq!(scene.cur.get(1, 8 + x, 8 + y), want, "({x}, {y})");
             }
         }
-        // Utan AvailU och AvailL händer ingenting.
+        // Without AvailU and AvailL nothing happens.
         b.avail_u = false;
         b.avail_l = false;
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
         assert!(scene.block(0, (16, 16), (16, 16)).iter().all(|&v| v == 100));
 
-        // Ett block om 8x8 har en färgruta om 4x4: där blandas bara grannen
-        // till vänster in, i den första av rutans kolumner.
+        // An 8x8 block has a 4x4 chroma block: there only the neighbor
+        // to the left is blended in, in the first of the block's columns.
         let mut scene = Scene::<u8>::new(64, 64, 8, (1, 1));
         scene.refs.push(Some(Picture::flat(64, 64, (1, 1), [100, 60, 20])));
         scene.refs.push(Some(Picture::flat(64, 64, (1, 1), [200, 160, 220])));
@@ -3566,7 +3566,7 @@ mod tests {
             assert_eq!([9, 10, 11].map(|x| scene.cur.get(1, x, 8 + y)), [60, 60, 60]);
         }
         assert_eq!((45 * 60 + 19 * 240 + 32) >> 6, 113);
-        // I luma blandas båda in: Obmc_Mask_4 över fyra rader och kolumner.
+        // In luma both are blended in: Obmc_Mask_4 over four rows and columns.
         scene.predict(&b, &mut s, 0, (16, 16), (8, 8), (4, 4));
         assert_eq!(scene.cur.get(0, 23, 16), (39 * 100 + 25 * 200 + 32) >> 6);
         assert_eq!(scene.cur.get(0, 16, 23), (39 * 100 + 25 * 40 + 32) >> 6);
@@ -3575,9 +3575,9 @@ mod tests {
 
     const ONE: i32 = 1 << WARPEDMODEL_PREC_BITS;
 
-    /// 7.11.3.5 för avbildningen som inte flyttar något: filtret för läget
-    /// noll i Warped_Filters är { 0, 0, 0, 127, 1, 0, 0, 0 }, så punkten
-    /// blandas med 1/128 av grannen till höger och sedan av den under.
+    /// 7.11.3.5 for the mapping that moves nothing: the filter for position
+    /// zero in Warped_Filters is { 0, 0, 0, 127, 1, 0, 0, 0 }, so the pixel
+    /// is blended with 1/128 of the neighbor to the right and then of the one below.
     fn identisk_forvrangning<P: Pixel>(picture: &Picture<P>, plane: usize, at: Pair, size: Pair, rnd: Rounding) -> Vec<i32> {
         let filtered = |x: i64, y: i64| r2(127 * picture.clamped(plane, x, y) + picture.clamped(plane, x + 1, y), rnd.round0);
         let mut out = Vec::new();
@@ -3590,7 +3590,7 @@ mod tests {
         out
     }
 
-    /// Det block_warp ger för hela rutan, bit för bit.
+    /// What block_warp gives for the whole block, piece by piece.
     fn forvrangd<P: Pixel>(
         scene: &Scene<P>,
         picture: &Picture<P>,
@@ -3631,11 +3631,11 @@ mod tests {
         pred
     }
 
-    /// Global rörelse förvränger bara när texten säger det: YMode är
-    /// GLOBALMV eller GLOBAL_GLOBALMV, GmType är över TRANSLATION, rutan är
-    /// minst 8 på varje ledd, force_integer_mv är av, referensen är lika stor
-    /// som bilden och skjuvningen är giltig. Annars är det en vanlig
-    /// förflyttning med blockets vektor.
+    /// Global motion warps only when the text says so: YMode is
+    /// GLOBALMV or GLOBAL_GLOBALMV, GmType is above TRANSLATION, the block is
+    /// at least 8 in each dimension, force_integer_mv is off, the reference is the same size
+    /// as the picture and the shear is valid. Otherwise it is an ordinary
+    /// translation with the block's vector.
     #[test]
     fn global_rorelse_forvranger_nar_texten_sager_det() {
         let mut rng = Rng(55);
@@ -3643,7 +3643,7 @@ mod tests {
         for sub in ALL_SUBSAMPLING {
             let mut scene = Scene::<u8>::new(96, 80, 8, sub);
             scene.refs.push(Some(Picture::random(96, 80, sub, 8, &mut rng)));
-            // LAST2_FRAME är större än bilden.
+            // LAST2_FRAME is larger than the picture.
             scene.refs.push(Some(Picture::random(144, 120, sub, 8, &mut rng)));
             scene.refs.push(Some(Picture::random(96, 80, sub, 8, &mut rng)));
             scene.gm_type = [ROTZOOM; 8];
@@ -3668,16 +3668,16 @@ mod tests {
                     let warped = clip(identisk_forvrangning(scene.refs[0].as_ref().unwrap(), plane, at, size, single));
                     assert_ne!(moved, warped);
 
-                    // Alla villkor uppfyllda: förvrängt om rutan är stor nog.
+                    // All conditions met: warped if the block is large enough.
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                     let want = if big { &warped } else { &moved };
                     assert_eq!(&scene.block(plane, at, size), want, "storlek {bsize} plan {plane} {sub:?}");
-                    // Blocket har ett annat läge.
+                    // The block has another mode.
                     b.y_mode = NEWMV;
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                     assert_eq!(scene.block(plane, at, size), moved);
                     b.y_mode = GLOBALMV;
-                    // GmType är TRANSLATION eller IDENTITY.
+                    // GmType is TRANSLATION or IDENTITY.
                     for gm_type in [TRANSLATION, IDENTITY] {
                         scene.gm_type[LAST_FRAME as usize] = gm_type;
                         scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
@@ -3692,11 +3692,11 @@ mod tests {
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                     assert_eq!(scene.block(plane, at, size), moved);
                     scene.force_integer_mv = false;
-                    // Ogiltig skjuvning: 4 * alpha når 1 << 16.
+                    // Invalid shear: 4 * alpha reaches 1 << 16.
                     scene.gm_params[LAST_FRAME as usize] = [0, 0, ONE + 16384, 0, 0, ONE];
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                     assert_eq!(scene.block(plane, at, size), moved);
-                    // En giltig avbildning som inte är identiteten.
+                    // A valid mapping that is not the identity.
                     let params = random_model(&mut rng, 40, 3000);
                     scene.gm_params[LAST_FRAME as usize] = params;
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
@@ -3708,15 +3708,15 @@ mod tests {
                     assert_eq!(scene.block(plane, at, size), want);
                     scene.gm_params[LAST_FRAME as usize] = [0, 0, ONE, 0, 0, ONE];
 
-                    // En referens med annan storlek förvrängs aldrig.
+                    // A reference with another size is never warped.
                     let scaled = Mi { ref_frame: [LAST2_FRAME, NONE], ..mi };
                     scene.set_block(mi_row, mi_col, bsize, scaled);
                     scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                     let want = clip(preds_efter_texten(&scene, plane, at, size, &scaled, 0, single));
                     assert_eq!(scene.block(plane, at, size), want);
 
-                    // Två referenser: den första förvrängs, den andra har
-                    // GmType TRANSLATION och flyttas bara.
+                    // Two references: the first is warped, the second has
+                    // GmType TRANSLATION and is only moved.
                     let second = random_mv(&mut rng);
                     let both = Mi { y_mode: GLOBAL_GLOBALMV, ref_frame: [LAST_FRAME, LAST3_FRAME], mv: [mv, second], ..mi };
                     scene.set_block(mi_row, mi_col, bsize, both);
@@ -3738,8 +3738,8 @@ mod tests {
         }
     }
 
-    /// Kandidater kring blocket som alla rör sig ungefär som blocket: det
-    /// find_warp_samples skulle ge.
+    /// Candidates around the block that all move roughly like the block: what
+    /// find_warp_samples would give.
     fn warp_samples(rng: &mut Rng, b: &mut InterBlock, mv: Mv, spread: i32) {
         let bsize = usize::from(b.mi_size);
         let mid_y = (b.mi_row * 4 + usize::from(NUM_4X4_BLOCKS_HIGH[bsize]) * 2) as i32 - 1;
@@ -3755,8 +3755,8 @@ mod tests {
         }
     }
 
-    /// LOCALWARP: avbildningen skattas när luma förutsägs och gäller sedan
-    /// blockets färgplan. Är den ogiltig blir det en vanlig förflyttning.
+    /// LOCALWARP: the mapping is estimated when luma is predicted and then applies to
+    /// the block's chroma planes. If it is invalid it becomes an ordinary translation.
     #[test]
     fn lokal_forvrangning_genom_hela_kedjan() {
         let mut rng = Rng(88);
@@ -3774,7 +3774,7 @@ mod tests {
             scene.set_block(mi_row, mi_col, bsize, mi);
             let mut b = block(mi_row, mi_col, bsize);
             b.motion_mode = LOCALWARP;
-            // Ibland sprider kandidaterna så mycket att avbildningen blir ogiltig.
+            // Sometimes the candidates are spread so much that the mapping becomes invalid.
             warp_samples(&mut rng, &mut b, mv, if round % 4 == 0 { 200 } else { 12 });
             let samples = &b.cand_list[..b.num_samples];
             let local = warp_estimation(mi_row, mi_col, bsize, mv, samples).filter(|params| setup_shear(params).valid);
@@ -3797,7 +3797,7 @@ mod tests {
                 let want: Vec<i32> = want.into_iter().map(|v| v.clamp(0, max)).collect();
                 assert_eq!(scene.block(plane, at, size), want, "varv {round} storlek {bsize} plan {plane} {sub:?}");
             }
-            // Nästa block utan LOCALWARP påverkas inte av det som sparades.
+            // The next block without LOCALWARP is not affected by what was saved.
             b.motion_mode = SIMPLE;
             let (at, size) = scene.plane_block(1, mi_row, mi_col, bsize);
             scene.predict(&b, &mut s, 1, at, size, (mi_row, mi_col));
@@ -3807,7 +3807,7 @@ mod tests {
         assert!(valid > 100 && invalid > 20, "{valid} giltiga och {invalid} ogiltiga");
     }
 
-    /// Förvrängning lämnar platta ytor platta: alla filter summerar till 128.
+    /// Warping leaves flat areas flat: all filters sum to 128.
     #[test]
     fn forvrangning_lamnar_platta_ytor_platta() {
         let mut rng = Rng(89);
@@ -3831,26 +3831,26 @@ mod tests {
         }
     }
 
-    /// Intrabc hämtar ur den egna bilden, så som den ser ut före filtren, och
-    /// får läsa ända ut till MiCols * 4 och MiRows * 4.
+    /// Intrabc fetches from the current picture, as it looks before the filters, and
+    /// may read all the way to MiCols * 4 and MiRows * 4.
     #[test]
     fn intrabc_hamtar_ur_den_egna_bilden() {
         let mut rng = Rng(66);
         let mut s = InterScratch::new();
         for sub in ALL_SUBSAMPLING {
             for bit_depth in [8u8, 10, 12] {
-                // Bredden 36 ger MiCols 10: det som får läsas är 40 brett.
+                // The width 36 gives MiCols 10: what may be read is 40 wide.
                 let mut scene = Scene::<u16>::new(36, 44, bit_depth, sub);
                 assert_eq!((scene.mi_cols, scene.mi_rows), (10, 12));
                 let max = (1 << bit_depth) - 1;
-                // Hela punkter i luma; udda tal ger halva punkter i färgplanen.
+                // Whole pixels in luma; odd numbers give half pixels in the chroma planes.
                 for (bsize, at4, mv) in [
                     (BLOCK_8X8, (6, 6), [-8 * 16, -8 * 20]),
                     (BLOCK_8X8, (6, 6), [-8 * 17, -8 * 21]),
                     (BLOCK_16X16, (4, 4), [-8 * 16, 8 * 3]),
-                    // Källan sticker ut till höger om bildens bredd men ligger inom MiCols * 4.
+                    // The source sticks out to the right of the picture's width but is within MiCols * 4.
                     (BLOCK_8X8, (8, 4), [-8 * 24, 8 * 16]),
-                    // Och här ända utanför: då gäller kanten vid MiCols * 4.
+                    // And here all the way outside: then the edge at MiCols * 4 applies.
                     (BLOCK_8X8, (8, 4), [-8 * 24, 8 * 21]),
                     (BLOCK_4X4, (9, 3), [-8 * 9, -8 * 5]),
                 ] {
@@ -3865,13 +3865,13 @@ mod tests {
                     for plane in 0..3 {
                         let (at, size) = scene.plane_block(plane, mi_row, mi_col, bsize);
                         if size.0 < 4 || size.1 < 4 {
-                            // Färgplanen för block om 4x4 prövas inte här.
+                            // The chroma planes for 4x4 blocks are not tested here.
                             continue;
                         }
                         let before = scene.cur.clone();
                         scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                         let (sub_x, sub_y) = scene.subs(plane);
-                        // lastX och lastY för intrabc: MiCols * 4 och MiRows * 4 i stället för bildens mått.
+                        // lastX and lastY for intrabc: MiCols * 4 and MiRows * 4 instead of the picture's dimensions.
                         let last_x = (((scene.mi_cols * 4) as i64 + i64::from(sub_x)) >> sub_x) - 1;
                         let last_y = (((scene.mi_rows * 4) as i64 + i64::from(sub_y)) >> sub_y) - 1;
                         let last = (last_x, last_y);
@@ -3882,7 +3882,7 @@ mod tests {
                         let want = block_efter_texten(&before, plane, last, x, y, step, size.0, size.1, bilinear, rnd);
                         let want = clipped(want, max);
                         assert_eq!(scene.block(plane, at, size), want, "storlek {bsize} plan {plane} {sub:?} {mv:?}");
-                        // Hela punkter är en ren kopia.
+                        // Whole pixels are a pure copy.
                         if (i32::from(mv[1]) % (8 << sub_x), i32::from(mv[0]) % (8 << sub_y)) == (0, 0) {
                             let (dx, dy) = (i64::from(mv[1] >> (3 + sub_x)), i64::from(mv[0] >> (3 + sub_y)));
                             let from = (at.0 as i64 + dx, at.1 as i64 + dy);
@@ -3892,8 +3892,8 @@ mod tests {
                 }
             }
         }
-        // För hand: 17 punkter upp och 21 åt vänster i luma är 8,5 och 10,5
-        // i färgplanet, och BILINEAR ger medelvärdet av fyra punkter.
+        // By hand: 17 pixels up and 21 to the left in luma are 8.5 and 10.5
+        // in the chroma plane, and BILINEAR gives the average of four pixels.
         let mut scene = Scene::<u8>::new(64, 64, 8, (1, 1));
         scene.cur.noise(8, &mut rng);
         let before = scene.cur.clone();
@@ -3911,14 +3911,14 @@ mod tests {
         }
     }
 
-    /// Referenser av annan storlek än bilden, genom hela kedjan: alla plan,
-    /// en eller två referenser, mot texten.
+    /// References of another size than the picture, through the whole chain: all planes,
+    /// one or two references, against the text.
     #[test]
     fn skalade_referenser_genom_hela_kedjan() {
         let mut rng = Rng(31);
         let mut s = InterScratch::new();
-        // Bilden är 96x80. Referenserna: dubbelt så stor, en och en halv
-        // gång, tre fjärdedelar, och en sextondel på bredden.
+        // The picture is 96x80. The references: twice as large, one and a half
+        // times, three quarters, and a sixteenth in width.
         let sizes = [(192, 160), (144, 100), (72, 60), (6, 80)];
         for sub in ALL_SUBSAMPLING {
             for bit_depth in [8u8, 10, 12] {
@@ -3958,8 +3958,8 @@ mod tests {
         }
     }
 
-    /// För hand: en referens som är dubbelt så stor, läst med BILINEAR utan
-    /// vektor, ger medelvärdet av de fyra punkter som varje punkt täcker.
+    /// By hand: a reference twice as large, read with BILINEAR without a
+    /// vector, gives the average of the four pixels that each pixel covers.
     #[test]
     fn dubbelt_sa_stor_referens_for_hand() {
         let mut rng = Rng(32);
@@ -3980,7 +3980,7 @@ mod tests {
                 }
             }
         }
-        // En platt referens förblir platt, vilken skala det än är.
+        // A flat reference stays flat, whatever the scale.
         for (w, h) in [(128, 128), (100, 37), (33, 127), (4, 4)] {
             scene.refs[0] = Some(Picture::flat(w, h, (1, 1), [201, 7, 99]));
             let mi = inter_mi([LAST_FRAME, NONE], [[-77, 131], [0, 0]], [EIGHTTAP_SHARP, EIGHTTAP_SMOOTH]);
@@ -3993,8 +3993,8 @@ mod tests {
         }
     }
 
-    /// En referens som saknas eller inte går att använda ger grått, utan
-    /// panik.
+    /// A reference that is missing or cannot be used gives gray, without a
+    /// panic.
     #[test]
     fn saknad_referens_ger_gratt() {
         let mut rng = Rng(41);
@@ -4011,20 +4011,20 @@ mod tests {
                     assert!(scene.block(plane, at, size).iter().all(|&v| v == want), "{what}, plan {plane}");
                 }
             };
-            // Ingen referens alls.
+            // No reference at all.
             check(&mut scene, inter_mi([LAST_FRAME, NONE], [[5, 5], [0, 0]], [0, 0]), gray, "ingen referens");
             check(&mut scene, inter_mi([ALTREF_FRAME, LAST_FRAME], [[5, 5], [0, 0]], [0, 0]), gray, "två som saknas");
-            // RefFrame utanför det som finns, och INTRA_FRAME utan intrabc.
+            // RefFrame outside what exists, and INTRA_FRAME without intrabc.
             for ref_frame in [INTRA_FRAME, NONE, 8, i8::MAX, i8::MIN] {
                 check(&mut scene, inter_mi([ref_frame, NONE], [[5, 5], [0, 0]], [0, 0]), gray, "omöjlig referens");
             }
-            // En av två saknas: medelvärdet av den som finns och grått.
+            // One of two is missing: the average of the one that exists and gray.
             scene.refs.push(Some(Picture::flat(64, 64, (1, 1), [100, 100, 100])));
             let half = (100 + gray + 1) >> 1;
             check(&mut scene, inter_mi([LAST_FRAME, LAST2_FRAME], [[5, 5], [0, 0]], [0, 0]), half, "en av två");
             check(&mut scene, inter_mi([LAST2_FRAME, LAST_FRAME], [[5, 5], [0, 0]], [0, 0]), half, "en av två, omvänt");
-            // Referensen är mer än dubbelt så stor som bilden, eller mindre än
-            // en sextondel: det bryter mot kraven i 7.11.3.3.
+            // The reference is more than twice as large as the picture, or less than
+            // a sixteenth: that violates the requirements in 7.11.3.3.
             for (w, h) in [(129, 64), (64, 129), (3, 64), (64, 3)] {
                 scene.refs[0] = Some(Picture::flat(w, h, (1, 1), [100, 100, 100]));
                 check(&mut scene, inter_mi([LAST_FRAME, NONE], [[5, 5], [0, 0]], [0, 0]), gray, "för stor eller för liten");
@@ -4034,7 +4034,7 @@ mod tests {
                 check(&mut scene, inter_mi([LAST_FRAME, NONE], [[5, 5], [0, 0]], [0, 0]), 100, "precis inom kraven");
             }
         }
-        // En referens utan färgplan: luma läses, färgen blir grå.
+        // A reference without chroma planes: luma is read, chroma becomes gray.
         let mut scene = Scene::<u8>::new(64, 64, 8, (1, 1));
         let luma = Picture::<u8>::flat(64, 64, (1, 1), [33, 0, 0]);
         scene.set_block(4, 4, BLOCK_16X16, inter_mi([LAST_FRAME, NONE], [[5, 5], [0, 0]], [0, 0]));
@@ -4047,14 +4047,14 @@ mod tests {
         predict_inter(&f, &b, &mut s, &mut planes, 0, 16, 16, 16, 16, 4, 4);
         predict_inter(&f, &b, &mut s, &mut planes, 1, 8, 8, 8, 8, 4, 4);
         assert_eq!((cur.get(0, 20, 20), cur.get(1, 10, 10)), (33, 128));
-        // Planen är mindre än måtten säger: det som finns läses, utan panik.
+        // The planes are smaller than the dimensions say: what exists is read, without a panic.
         f.sources = only_reference(InterRef { planes: luma.refs(), upscaled_width: 100, frame_height: 90 }, f.frame_width, f.frame_height);
         let mut planes = cur.muts();
         predict_inter(&f, &b, &mut s, &mut planes, 0, 100, 100, 16, 16, 4, 4);
         assert_eq!(cur.get(0, 110, 110), 33);
     }
 
-    /// OBMC hoppar över en granne vars referens saknas.
+    /// OBMC skips a neighbor whose reference is missing.
     #[test]
     fn obmc_utan_grannens_referens() {
         let mut s = InterScratch::new();
@@ -4074,7 +4074,7 @@ mod tests {
         }
     }
 
-    /// Anrop som inte går ihop skriver ingenting och kraschar inte.
+    /// Calls that do not add up write nothing and do not crash.
     #[test]
     fn omojliga_anrop_skriver_ingenting() {
         let mut rng = Rng(42);
@@ -4086,21 +4086,21 @@ mod tests {
         let before = scene.cur.clone();
         let b = block(4, 4, BLOCK_16X16);
         let calls: [(usize, (usize, usize), (usize, usize), (usize, usize)); 12] = [
-            // Plan som inte finns.
+            // Planes that do not exist.
             (3, (16, 16), (16, 16), (4, 4)),
             (usize::MAX, (16, 16), (16, 16), (4, 4)),
-            // Tomma och för stora rutor.
+            // Empty blocks and blocks that are too large.
             (0, (16, 16), (0, 16), (4, 4)),
             (0, (16, 16), (16, 0), (4, 4)),
             (0, (0, 0), (129, 16), (4, 4)),
             (0, (0, 0), (16, usize::MAX), (4, 4)),
-            // Kandidaten ligger utanför rutnätet.
+            // The candidate is outside the grid.
             (0, (16, 16), (16, 16), (16, 4)),
             (0, (16, 16), (16, 16), (4, usize::MAX)),
-            // Rutan ligger orimligt långt bort.
+            // The block is unreasonably far away.
             (0, (usize::MAX, 0), (16, 16), (4, 4)),
             (0, (0, usize::MAX - 3), (16, 16), (4, 4)),
-            // Rutan ryms inte i planet (128x128 i luma, 64x64 i färg).
+            // The block does not fit in the plane (128x128 in luma, 64x64 in chroma).
             (0, (120, 16), (16, 16), (4, 4)),
             (1, (16, 60), (8, 8), (4, 4)),
         ];
@@ -4109,39 +4109,39 @@ mod tests {
             for p in 0..3 {
                 assert_eq!(scene.cur.data[p], before.data[p], "plan {plane} {at:?} {size:?} {cand:?}");
             }
-            // Planens mått känner inter_rows_needed inte till; allt annat
-            // som är omöjligt ger inga rader.
+            // inter_rows_needed does not know the dimensions of the planes; everything else
+            // that is impossible gives no rows.
             let rows = scene.rows_needed(&b, &mut s, plane, at, size, cand);
             assert_eq!(rows.iter().flatten().count(), usize::from(i >= 10), "plan {plane} {at:?} {size:?} {cand:?}");
         }
-        // Samma anrop med en ruta som ryms skriver.
+        // The same call with a block that fits does write.
         scene.predict(&b, &mut s, 0, (16, 16), (16, 16), (4, 4));
         assert_ne!(scene.cur.data[0], before.data[0]);
     }
 
-    /// Vilka värden som helst i alla fält: ingen panik, och det som skrivs
-    /// ligger inom bitdjupet.
+    /// Any values at all in all fields: no panic, and what is written
+    /// is within the bit depth.
     #[test]
     fn vad_som_helst_ger_ingen_panik() {
         slumpade_anrop(999, 6000, false);
     }
 
-    /// Samma slumpade anrop, men allt som läses ligger inom bitdjupet: då
-    /// ger den enkla vägen och den bästa samma bild, vad som än står i fälten.
+    /// The same random calls, but everything read is within the bit depth: then
+    /// the plain path and the best one give the same picture, whatever is in the fields.
     #[test]
     fn vagarna_ger_samma_bild_for_vad_som_helst() {
         slumpade_anrop(1001, 6000, true);
     }
 
-    /// Med `tame` klipps bilderna till bitdjupet före varje anrop.
+    /// With `tame` the pictures are clipped to the bit depth before each call.
     fn slumpade_anrop(seed: u64, rounds: usize, tame: bool) {
         let mut rng = Rng(seed);
         let mut s = InterScratch::new();
         let sizes = [2usize, 4, 8, 16, 32, 64, 128];
         let odd_sizes = [0usize, 1, 3, 5, 7, 100, 127, 129, usize::MAX];
         let (mut calls, mut written, mut same) = (0, 0, 0);
-        // Bilder att välja referenser bland, för var och en av planens
-        // förminskningar: några om 64x48 och resten av alla mått.
+        // Pictures to choose references from, for each of the planes'
+        // subsamplings: some of 64x48 and the rest of all dimensions.
         let plane_subs = [(0u8, 0u8), (1, 0), (1, 1), (0, 1)];
         let pool: Vec<Vec<Picture<u16>>> = plane_subs
             .iter()
@@ -4174,8 +4174,8 @@ mod tests {
                     *value &= limit;
                 }
             }
-            // Alla punkter som kan läsas ligger inom bitdjupet: tolv bitar,
-            // och bara bilderna med tolv bitars brus.
+            // All pixels that can be read are within the bit depth: twelve bits,
+            // and only the pictures with twelve-bit noise.
             let in_range = tame || (bit_depth == 12 && chosen.iter().flatten().all(|i| i % 2 == 0));
             let mi_cols = rng.range(1, 40) as usize;
             let mi_rows = rng.range(1, 40) as usize;
@@ -4217,7 +4217,7 @@ mod tests {
             };
             let mut f = frame_of(&refs, &mi, &settings);
             if round % 5 == 0 {
-                // Mått som inte hör ihop med planen eller rutnätet.
+                // Dimensions that do not belong with the planes or the grid.
                 f.frame_width = rng.pick(&[0usize, 1, 17, 4000, 1 << 16, (1 << 16) + 1, usize::MAX]);
                 f.frame_height = rng.pick(&[0usize, 1, 17, 4000, 1 << 16, usize::MAX]);
                 f.mi_rows = rng.pick(&[0usize, 3, 1000, usize::MAX]);
@@ -4256,8 +4256,8 @@ mod tests {
                     b.mi_row = rng.pick(&[0usize, 1, 1 << 30, usize::MAX]);
                 }
             } else {
-                // Kandidater som passar blockets egen vektor, så att
-                // skattningen ofta blir giltig.
+                // Candidates that match the block's own vector, so that
+                // the estimate is often valid.
                 let mv = if b.mi_row < mi_rows && b.mi_col < mi_cols { mi[b.mi_row * mi_cols + b.mi_col].mv[0] } else { [0, 0] };
                 let mut probe = b.clone();
                 probe.mi_size = b.mi_size.min(21);
@@ -4267,7 +4267,7 @@ mod tests {
                 b.cand_list = probe.cand_list;
                 b.num_samples = probe.num_samples;
             }
-            // Bilden som avkodas: brus, nytt då och då.
+            // The picture being decoded: noise, new now and then.
             let cur = &mut curs[which];
             if round % 64 < 4 {
                 cur.noise(12, &mut rng);
@@ -4280,7 +4280,7 @@ mod tests {
             let max = (1 << bit_depth.clamp(8, 12)) - 1;
             for _ in 0..3 {
                 calls += 1;
-                // Mest anrop som går ihop, så att allt bakom kontrollerna prövas.
+                // Mostly calls that add up, so that everything behind the checks is tested.
                 let plane = if rng.next() % 16 == 0 { 3 } else { rng.range(0, 2) as usize };
                 let mut size = || if rng.next() % 8 == 0 { rng.pick(&odd_sizes) } else { rng.pick(&sizes) };
                 let (w, h) = (size(), size());
@@ -4294,16 +4294,16 @@ mod tests {
                 predict_inter_at(Way::PLAIN, &f, &b, &mut s, &mut plain.muts(), plane, x, y, w, h, cand.0, cand.1);
                 let mut planes = cur.muts();
                 predict_inter(&f, &b, &mut s, &mut planes, plane, x, y, w, h, cand.0, cand.1);
-                // Vägarna ger samma bild när det som lästes ligger inom
-                // bitdjupet. Annars spiller talen över på olika sätt.
+                // The paths give the same picture when what was read is within
+                // the bit depth. Otherwise the numbers overflow in different ways.
                 if in_range {
                     same += 1;
                     assert!(plain.data == cur.data, "varv {round}: vägarna ger olika bilder, plan {plane} {w}x{h} vid ({x}, {y}) {b:?}");
                 }
                 if plane < 3 {
-                    // Bara rutan har ändrats. Det som skrevs ligger inom
-                    // bitdjupet när det som lästes gjorde det (en ren kopia
-                    // klipps inte) och inget har blandats med bruset i bilden.
+                    // Only the block has changed. What was written is within
+                    // the bit depth when what was read was (a pure copy
+                    // is not clipped) and nothing has been blended with the noise in the picture.
                     let after = &cur.data[plane];
                     let stride = cur.width[plane];
                     written += usize::from(before != *after);
@@ -4323,14 +4323,14 @@ mod tests {
                 }
             }
         }
-        // Provet når förbi kontrollerna i början: de flesta anrop skriver något.
+        // The test gets past the checks at the start: most calls write something.
         assert!(written * 2 > calls, "{written} av {calls}");
         assert!(same == calls || !tame);
     }
 
-    /// Raderna under dem som `inter_rows_needed` anger läses aldrig:
-    /// förutsägelsen blir densamma när de byts ut, för vanliga block, två
-    /// referenser, skalade referenser, OBMC och förvrängning.
+    /// The rows below those that `inter_rows_needed` states are never read:
+    /// the prediction is the same when they are replaced, for ordinary blocks, two
+    /// references, scaled references, OBMC and warping.
     #[test]
     fn raderna_som_behovs_racker() {
         let mut rng = Rng(123);
@@ -4379,8 +4379,8 @@ mod tests {
                 let rows = scene.rows_needed(&b, &mut s, plane, at, size, (mi_row, mi_col));
                 scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
                 let first = scene.block(plane, at, size);
-                // Byt ut allt under de rader som behövs, och hela planet i
-                // de referenser som inte ska läsas alls.
+                // Replace everything below the rows needed, and the whole plane in
+                // the references that must not be read at all.
                 for (slot, picture) in scene.refs.iter_mut().enumerate() {
                     let picture = picture.as_mut().unwrap();
                     let keep = rows[slot].map_or(0, |row| row + 1);
@@ -4394,7 +4394,7 @@ mod tests {
                 if kind == 0 {
                     assert_eq!(rows.iter().flatten().count(), 1);
                 }
-                // LocalWarpParams räknas om i plan 0: samma ordning som förut.
+                // LocalWarpParams is recomputed in plane 0: the same order as before.
                 let again = scene.rows_needed(&b, &mut s, plane, at, size, (mi_row, mi_col));
                 assert_eq!(rows, again);
                 scene.predict(&b, &mut s, plane, at, size, (mi_row, mi_col));
@@ -4406,7 +4406,7 @@ mod tests {
         assert!(seen.iter().all(|&count| count > 20), "{seen:?}");
     }
 
-    /// Radberoendet för hand.
+    /// The row dependency by hand.
     #[test]
     fn raderna_som_behovs_for_hand() {
         let mut rng = Rng(124);
@@ -4422,38 +4422,38 @@ mod tests {
         };
         let single = |mv: Mv| inter_mi([LAST_FRAME, NONE], [mv, [0, 0]], [EIGHTTAP, EIGHTTAP]);
         let only = |row: usize| [Some(row), None, None, None, None, None, None];
-        // Hela punkter: rutans egna rader, flyttade. Blocket börjar på rad 16.
+        // Whole pixels: the block's own rows, moved. The block begins at row 16.
         assert_eq!(rows(&mut scene, single([8 * 5, 0]), 0), only(16 + 5 + 15));
         assert_eq!(rows(&mut scene, single([8 * 5, 3]), 0), only(16 + 5 + 15));
         assert_eq!(rows(&mut scene, single([-8 * 5, 0]), 0), only(16 - 5 + 15));
-        // Bråkdel lodrätt: fyra rader till under (och tre över).
+        // Vertical fraction: four more rows below (and three above).
         assert_eq!(rows(&mut scene, single([8 * 5 + 4, 0]), 0), only(16 + 5 + 15 + 4));
         assert_eq!(rows(&mut scene, single([8 * 5 - 1, 0]), 0), only(16 + 4 + 15 + 4));
-        // Färgplanet: rad 8, vektorn halverad till 2,5 punkter, åtta rader.
+        // The chroma plane: row 8, the vector halved to 2.5 pixels, eight rows.
         assert_eq!(rows(&mut scene, single([8 * 5, 0]), 1), only(8 + 2 + 7 + 4));
         assert_eq!(rows(&mut scene, single([8 * 6, 0]), 2), only(8 + 3 + 7));
-        // Aldrig utanför planet.
+        // Never outside the plane.
         assert_eq!(rows(&mut scene, single([i16::MAX, 0]), 0), only(127));
         assert_eq!(rows(&mut scene, single([i16::MIN, 0]), 0), only(0));
         assert_eq!(rows(&mut scene, single([i16::MAX, 0]), 1), only(63));
-        // Dubbelt så stor referens: rad 16,5 * 2 - 0,5 = 32,5 och 15 steg om
-        // två rader, plus fyra för filtret.
+        // Reference twice as large: row 16.5 * 2 - 0.5 = 32.5 and 15 steps of
+        // two rows, plus four for the filter.
         let scaled = inter_mi([LAST2_FRAME, NONE], [[0, 0], [0, 0]], [EIGHTTAP, EIGHTTAP]);
         assert_eq!(rows(&mut scene, scaled, 0), [None, Some(32 + 30 + 4), None, None, None, None, None]);
-        // Två referenser.
+        // Two references.
         let both = inter_mi([LAST2_FRAME, LAST_FRAME], [[0, 0], [8 * 2, 0]], [EIGHTTAP, EIGHTTAP]);
         assert_eq!(rows(&mut scene, both, 0), [Some(16 + 2 + 15), Some(66), None, None, None, None, None]);
-        // En referens som saknas läses inte.
+        // A missing reference is not read.
         assert_eq!(rows(&mut scene, inter_mi([GOLDEN_FRAME, NONE], [[0, 0], [0, 0]], [0, 0]), 0), [None; 7]);
-        // Global förvrängning med identiteten: mitten av varje bit om 8x8
-        // ligger på rad 4 i biten, och sju rader under den läses.
+        // Global warping with the identity: the middle of each 8x8 piece
+        // is at row 4 of the piece, and seven rows below it are read.
         scene.gm_type = [ROTZOOM; 8];
         let global = Mi { y_mode: GLOBALMV, ..single([0, 0]) };
         scene.set_block(4, 4, BLOCK_16X16, global);
         let mut b = block(4, 4, BLOCK_16X16);
         b.y_mode = GLOBALMV;
         assert_eq!(scene.rows_needed(&b, &mut s, 0, (16, 16), (16, 16), (4, 4)), only(16 + 8 + 4 + 7));
-        // OBMC: grannen till vänster pekar längre ned än blocket självt.
+        // OBMC: the neighbor to the left points further down than the block itself.
         b.y_mode = NEWMV;
         b.motion_mode = OBMC;
         b.avail_l = true;
@@ -4462,14 +4462,14 @@ mod tests {
         assert_eq!(scene.rows_needed(&b, &mut s, 0, (16, 16), (16, 16), (4, 4)), only(16 + 30 + 15));
         b.avail_l = false;
         assert_eq!(scene.rows_needed(&b, &mut s, 0, (16, 16), (16, 16), (4, 4)), only(16 + 15));
-        // Intrabc läser bara den egna bilden.
+        // Intrabc reads only the current picture.
         b.motion_mode = SIMPLE;
         b.use_intrabc = true;
         assert_eq!(scene.rows_needed(&b, &mut s, 0, (16, 16), (16, 16), (4, 4)), [None; 7]);
     }
 
-    /// Åtta bitar ger samma bild i en byte per punkt som i två, och en byte
-    /// per punkt räknas som åtta bitar vad än bilden påstår.
+    /// Eight bits give the same picture in one byte per pixel as in two, and one byte
+    /// per pixel counts as eight bits whatever the picture claims.
     #[test]
     fn atta_bitar_i_en_eller_tva_byte() {
         let mut rng = Rng(808);
@@ -4522,7 +4522,7 @@ mod tests {
             }
             wide.set_block(mi_row, mi_col, bsize, mi);
 
-            // Samma bild med en byte per punkt, som påstår sig ha tolv bitar.
+            // The same picture with one byte per pixel, which claims to have twelve bits.
             let narrow_picture = |picture: &Picture<u16>| Picture::<u8> {
                 data: std::array::from_fn(|p| picture.data[p].iter().map(|&v| v as u8).collect()),
                 width: picture.width,
@@ -4553,10 +4553,10 @@ mod tests {
         assert!(!b.use_intrabc && !b.is_inter_intra && !b.avail_u && !b.avail_l);
     }
 
-    /// Med intrabc räknas bara vektorn och källrutan. Det syntaxen sätter
-    /// (BILINEAR, en referens, varken OBMC, förvrängning eller inter-intra)
-    /// spelar ingen roll om det står fel, och inget utanför källrutan
-    /// påverkar resultatet. En halv punkt tar en rad eller kolumn till.
+    /// With intrabc only the vector and the source block count. What the syntax sets
+    /// (BILINEAR, one reference, neither OBMC, warping nor inter-intra)
+    /// does not matter if it is wrong, and nothing outside the source block
+    /// affects the result. Half a pixel takes one more row or column.
     #[test]
     fn intrabc_laser_bara_kallrutan() {
         let mut rng = Rng(67);
@@ -4583,7 +4583,7 @@ mod tests {
                     let want = scene.block(plane, at, size);
                     let what = format!("storlek {bsize} plan {plane} {sub:?} {mv:?}");
 
-                    // Allt som syntaxen sätter står fel.
+                    // Everything the syntax sets is wrong.
                     let mut wrong = inter_mi([LAST_FRAME, ALTREF_FRAME], [mv, [77, -33]], [EIGHTTAP_SHARP, EIGHTTAP_SMOOTH]);
                     wrong.y_mode = GLOBALMV;
                     scene.set_block(mi_row, mi_col, bsize, wrong);
@@ -4601,7 +4601,7 @@ mod tests {
                     assert_eq!(scene.rows_needed(&sloppy, &mut s, plane, at, size, (mi_row, mi_col)), [None; 7]);
                     scene.set_block(mi_row, mi_col, bsize, intrabc_mi(mv));
 
-                    // Nytt brus överallt utom i källrutan.
+                    // New noise everywhere except in the source block.
                     let (sub_x, sub_y) = scene.subs(plane);
                     let (dx, dy) = ((2 * i32::from(mv[1])) >> sub_x, (2 * i32::from(mv[0])) >> sub_y);
                     let (left, top) = (at.0 as i32 + (dx >> 4), at.1 as i32 + (dy >> 4));
@@ -4626,8 +4626,8 @@ mod tests {
         }
     }
 
-    /// Det som hämtas kommer alltid inifrån källans gränser. Varje punkt har
-    /// sitt eget värde, så värdet visar var det lästes.
+    /// What is fetched always comes from within the limits of the source. Every pixel has
+    /// its own value, so the value shows where it was read.
     #[test]
     fn hamtningen_haller_sig_inom_kallans_granser() {
         let mut picture = Picture::<u16>::new(40, 30, (0, 0));
@@ -4637,8 +4637,8 @@ mod tests {
             }
         }
         let whole = || source_of(&picture, (39, 29), (NO_SCALE, NO_SCALE));
-        // Rutan 8x4 på (20, 10) med vektorn 3 upp och 7,5 åt vänster: källan
-        // börjar på (12, 7) och tar en kolumn till för den halva punkten.
+        // The 8x4 block at (20, 10) with the vector 3 up and 7.5 to the left: the source
+        // begins at (12, 7) and takes one more column for the half pixel.
         let mut plan = RefPlan::new(whole(), 20, 10, [-24, -60], 0, 0);
         plan.narrow_to_block(8, 4);
         let src = &plan.src;
@@ -4656,8 +4656,8 @@ mod tests {
                 }
             }
         }
-        // Källor som sticker ut ur bilden krymper in i den, också när inget
-        // av källan ligger i bilden.
+        // Sources that stick out of the picture shrink into it, also when none
+        // of the source is in the picture.
         for (x, y, mv, want) in [
             (0usize, 0usize, [-12i16, -28i16], (0, 4, 0, 2)),
             (36, 28, [40, 44], (39, 39, 29, 29)),
@@ -4671,20 +4671,20 @@ mod tests {
         }
     }
 
-    /// Bredderna som kärnorna provas med: alla smala, och de kring stegen om
-    /// 4, 8, 16 och 32 punkter som de handskrivna vägarna tar.
+    /// The widths the kernels are tested with: all narrow ones, and those around the steps of
+    /// 4, 8, 16 and 32 pixels that the handwritten paths take.
     fn kernel_widths() -> Vec<usize> {
         (1..=34).chain([40, 47, 48, 49, 63, 64, 65, 96, 127, 128]).collect()
     }
 
-    /// Sorterna av indata som `extremes` ger.
+    /// The kinds of input that `extremes` gives.
     const SORTS: usize = 20;
 
-    /// Värden att prova en kärna med. Sort 0 är slumpade mellan `low` och
-    /// `high`, 1 bara `high`, 2 bara `low` och 3 de två på måfå. Sorterna
-    /// från 4 lägger `high` där filtrets tapp är positiv och `low` där den
-    /// är negativ (från 12 tvärtom), förskjutet ett steg per sort: då når
-    /// summorna sina ytterkanter. `along` är platsen längs filtret.
+    /// Values to test a kernel with. Kind 0 is random between `low` and
+    /// `high`, 1 only `high`, 2 only `low` and 3 the two at random. The kinds
+    /// from 4 put `high` where the filter's tap is positive and `low` where it
+    /// is negative (from 12 the other way around), offset one step per kind: then
+    /// the sums reach their extremes. `along` is the position along the filter.
     fn extremes(len: usize, along: impl Fn(usize) -> usize, taps: &[i16; 8], (low, high): (i32, i32), sort: usize, rng: &mut Rng) -> Vec<i32> {
         (0..len)
             .map(|i| match sort {
@@ -4708,20 +4708,20 @@ mod tests {
         values.iter().map(|&v| i16::try_from(v).unwrap()).collect()
     }
 
-    /// Sorterna att gå igenom för en bredd: alla för några bredder, annars en
-    /// på måfå.
+    /// The kinds to go through for a width: all for a few widths, otherwise one
+    /// at random.
     fn sorts_for(w: usize, rng: &mut Rng) -> Vec<usize> {
         if [4, 8, 16, 40].contains(&w) { (0..SORTS).collect() } else { vec![rng.range(0, SORTS as i32 - 1) as usize] }
     }
 
-    /// Det minsta och största det vågräta filtret ger, före `bias`.
+    /// The smallest and largest that the horizontal filter gives, before `bias`.
     fn range_after_h(bit_depth: u32) -> (i32, i32) {
         let rnd = rounding_variables(bit_depth, false);
         let max = (1 << bit_depth) - 1;
         (round2(-56 * max, rnd.round0), round2(184 * max, rnd.round0))
     }
 
-    /// Det minsta och största som står i arbetsminnet med två referenser.
+    /// The smallest and largest in the working memory with two references.
     fn range_of_two(bit_depth: u32) -> (i32, i32) {
         let rnd = rounding_variables(bit_depth, true);
         let (low, high) = range_after_h(bit_depth);
@@ -4739,7 +4739,7 @@ mod tests {
                         for sort in sorts_for(w, &mut rng) {
                             let rows = rng.range(1, 3) as usize;
                             let (x0, y0) = (n - 1 + rng.range(0, 2) as usize, rng.range(0, 1) as usize);
-                            // Planet slutar där filtret slutar läsa.
+                            // The plane ends where the filter stops reading.
                             let (pw, ph) = (x0 + w + n, y0 + rows);
                             let data: Vec<P> = pixels(&extremes(pw * ph, |i| i % pw, filter, (0, max), sort, &mut rng));
                             let src = PlaneRef::from_slice(&data, pw, pw, ph);
@@ -4757,15 +4757,15 @@ mod tests {
         }
     }
 
-    /// Det vågräta filtret: den bästa vägen ger samma tal som den enkla, för
-    /// alla filter, bredder och bitdjup, också när summorna är som störst.
+    /// The horizontal filter: the best path gives the same numbers as the plain one, for
+    /// all filters, widths and bit depths, also when the sums are at their largest.
     #[test]
     fn karnan_for_vagratt_filter() {
         kernel_filter_h::<u8>(&[8]);
         kernel_filter_h::<u16>(&[8, 10, 12]);
     }
 
-    /// Det lodräta filtret över mellanresultatet.
+    /// The vertical filter over the intermediate result.
     #[test]
     fn karnan_for_lodratt_filter_ur_mellanresultatet() {
         let mut rng = Rng(22);
@@ -4809,7 +4809,7 @@ mod tests {
                             for sort in sorts_for(w, &mut rng) {
                                 let h = if sort >= 4 { 8 } else { rng.range(1, 9) as usize };
                                 let (x0, y0) = (rng.range(0, 2) as usize, n - 1 + rng.range(0, 1) as usize);
-                                // Planet slutar där filtret slutar läsa.
+                                // The plane ends where the filter stops reading.
                                 let (pw, ph) = (x0 + w, y0 + h + n);
                                 let data: Vec<P> = pixels(&extremes(pw * ph, |i| i / pw, filter, (0, max), sort, &mut rng));
                                 let src = PlaneRef::from_slice(&data, pw, pw, ph);
@@ -4828,7 +4828,7 @@ mod tests {
         }
     }
 
-    /// Det lodräta filtret rakt ur planet.
+    /// The vertical filter straight from the plane.
     #[test]
     fn karnan_for_lodratt_filter_ur_planet() {
         kernel_filter_v_pixels::<u8>(&[8]);
@@ -4861,15 +4861,15 @@ mod tests {
         }
     }
 
-    /// Kopian till arbetsminnet.
+    /// The copy to the working memory.
     #[test]
     fn karnan_for_kopia_till_arbetsminnet() {
         kernel_copy_scaled::<u8>(&[8]);
         kernel_copy_scaled::<u16>(&[8, 10, 12]);
     }
 
-    /// Kör `put` mot en ruta mitt i ett plan fyllt med ett känt värde, och
-    /// ger hela planet: då syns också det som skrivs utanför rutan.
+    /// Runs `put` on a block in the middle of a plane filled with a known value, and
+    /// gives the whole plane: then what is written outside the block shows too.
     fn framed<P: Pixel>(w: usize, h: usize, max: i32, put: impl Fn(&mut PlaneMut<'_, P>, usize, usize)) -> Vec<i32> {
         let (x, y) = (3, 1);
         let (pw, ph) = (w + 5, h + 2);
@@ -4883,8 +4883,8 @@ mod tests {
         for &bit_depth in depths {
             let max = (1 << bit_depth) - 1;
             for shift in [0u32, 2, 4] {
-                // Allt som ryms i 16 bitar med avrundningen lagd till, och
-                // tätare kring det som blir en bildpunkt.
+                // Everything that fits in 16 bits with the rounding added, and
+                // denser around what becomes a pixel.
                 let whole = (i32::from(i16::MIN), i32::from(i16::MAX) - ((1 << shift) >> 1));
                 let near = (-(8 << shift), ((max + 8) << shift).min(whole.1));
                 for w in kernel_widths() {
@@ -4899,7 +4899,7 @@ mod tests {
         }
     }
 
-    /// Avrundning och klippning för en ensam referens.
+    /// Rounding and clipping for a single reference.
     #[test]
     fn karnan_for_en_referens() {
         kernel_put_clip::<u8>(&[8]);
@@ -4933,8 +4933,8 @@ mod tests {
         }
     }
 
-    /// Två referenser: medelvärdet och avståndsvikterna, över allt som kan
-    /// stå i arbetsminnet.
+    /// Two references: the average and the distance weights, over everything that can
+    /// be in the working memory.
     #[test]
     fn karnan_for_tva_referenser() {
         kernel_put_weighted::<u8>(&[8]);
@@ -4954,8 +4954,8 @@ mod tests {
                     let old: Vec<P> = pixels(&extremes(w, |i| i, &[0; 8], (0, max), rng.range(0, 3) as usize, &mut rng));
                     let mask: Vec<u8> = (0..2 * w).map(|_| if sort == 0 { 64 } else { rng.range(0, 64) as u8 }).collect();
                     let lower: Vec<u8> = (0..2 * w).map(|_| rng.range(0, 64) as u8).collect();
-                    // Varje fält börjar på ett eget ställe, så att adresserna
-                    // också är udda för register, ord och byte.
+                    // Each array begins at a place of its own, so that the addresses
+                    // are also misaligned for registers, words and bytes.
                     let at: [usize; 5] = std::array::from_fn(|_| rng.range(0, 7) as usize);
                     let moved = |from: &[i16], at: usize| [&vec![0; at], from].concat();
                     let moved_bytes = |from: &[u8], at: usize| [&vec![0; at], from].concat();
@@ -4996,7 +4996,7 @@ mod tests {
                     let h = rng.range(1, 4) as usize;
                     let at0 = (rng.range(0, 2) as usize, rng.range(0, 1) as usize);
                     let at1 = (rng.range(0, 2) as usize, rng.range(0, 1) as usize);
-                    // Planen slutar där rutorna slutar.
+                    // The planes end where the blocks end.
                     let size = |at: (usize, usize)| (at.0 + w, at.1 + h);
                     let data0: Vec<P> = pixels(&extremes(size(at0).0 * size(at0).1, |i| i, &[0; 8], (0, max), sort, &mut rng));
                     let data1: Vec<P> = pixels(&extremes(size(at1).0 * size(at1).1, |i| i, &[0; 8], (0, max), (sort + 3) % 4, &mut rng));
@@ -5009,16 +5009,16 @@ mod tests {
         }
     }
 
-    /// Medelvärdet av två rutor på hela punkter.
+    /// The average of two blocks on whole pixels.
     #[test]
     fn karnan_for_medelvardet_av_hela_punkter() {
         kernel_put_average_pixels::<u8>(&[8]);
         kernel_put_average_pixels::<u16>(&[8, 10, 12]);
     }
 
-    /// Hela förutsägelsen i ett svep mot stegen ett i taget med den enkla
-    /// koden: alla storlekar som block har, alla sorters läge, till bilden,
-    /// till arbetsminnet och som medelvärde.
+    /// The whole prediction in one sweep against the steps one at a time with the plain
+    /// code: all sizes that blocks have, all kinds of positions, to the picture,
+    /// to the working memory and as an average.
     fn kernel_sweep<P: Pixel>(depths: &[u32]) {
         let mut rng = Rng(28);
         let sides = [2usize, 4, 8, 16, 32, 64, 128];
@@ -5030,8 +5030,8 @@ mod tests {
                     let filters = (filter(w, &mut rng), filter(h, &mut rng));
                     let mut phase = || if rng.next() % 4 == 0 { 0 } else { rng.range(1, 15) };
                     let (fx, fy) = (phase(), phase());
-                    // Rutan ligger mitt i planet, eller så att det tar slut
-                    // precis där filtret slutar läsa, eller över kanten.
+                    // The block is in the middle of the plane, or so that it ends
+                    // exactly where the filter stops reading, or over the edge.
                     let (before, after) = (rng.range(-2, 5), rng.range(-3, 9));
                     let (pw, ph) = ((before + w as i32 + after).max(1), (before + h as i32 + after).max(1));
                     let taps = &SUBPEL_FILTERS[filters.0][fx as usize];
@@ -5039,7 +5039,7 @@ mod tests {
                     let sort = rng.range(0, SORTS as i32 - 1) as usize;
                     let mut data: Vec<P> = pixels(&extremes((pw * ph) as usize, |i| i % pw as usize, taps, (0, max), sort, &mut rng));
                     if sort >= 4 && round % 2 == 0 {
-                        // Ytterlägen lodrätt: raderna byter tecken med tapparna.
+                        // Extremes vertically: the rows change sign with the taps.
                         for (r, line) in data.chunks_exact_mut(pw as usize).enumerate() {
                             if taps_v[(r + sort) % 8] < 0 {
                                 line.iter_mut().for_each(|v| *v = P::from_i32(max - v.to_i32()));
@@ -5065,7 +5065,7 @@ mod tests {
                         if to == 1 {
                             return pred.iter().map(|&v| i32::from(v)).collect();
                         }
-                        // `framed` tar en `Fn`; arbetsminnet lånas därför på nytt.
+                        // `framed` takes an `Fn`; so the working memory is borrowed again.
                         let s = std::cell::RefCell::new(s);
                         framed::<P>(w, h, max, |dst, x, y| {
                             let s = &mut *s.borrow_mut();

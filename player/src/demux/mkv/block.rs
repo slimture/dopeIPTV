@@ -1,11 +1,11 @@
-//! Innehållet i ett block: flera ramar i samma, och packade ramar.
+//! The content of a block: several frames in one, and packed frames.
 use super::ebml::{Elements, uint, vint};
 use crate::demux::inflate;
 
-/// Några bytes till 256 ramar per block: det får inte växa hur mycket som helst.
+/// A few bytes times 256 frames per block: it must not grow without limit.
 const MAX_STRIPPED: usize = 1024;
 
-/// Var varje ram ligger, enligt RFC 9559 kapitel 10.3. Inget om det inte går ihop.
+/// Where each frame is, according to RFC 9559 section 10.3. None if it does not add up.
 pub fn frames(data: &[u8], lacing: u8) -> Option<Vec<&[u8]>> {
     if lacing == 0 {
         return Some(vec![data]);
@@ -37,7 +37,7 @@ pub fn frames(data: &[u8], lacing: u8) -> Option<Vec<&[u8]>> {
         _ => {
             let mut size = 0i64;
             for n in 1..count {
-                // Alla ettor är ett vanligt tal här, inte "okänd längd".
+                // All ones is an ordinary number here, not "unknown length".
                 let (value, length) = vint(data).ok()??;
                 let bits = 7 * length as u32;
                 let value = value.unwrap_or((1 << bits) - 1) as i64;
@@ -57,7 +57,7 @@ pub fn frames(data: &[u8], lacing: u8) -> Option<Vec<&[u8]>> {
     Some(frames)
 }
 
-/// Det första tillägget bredvid ett block. WebVTT lägger placeringen där.
+/// The first addition next to a block. WebVTT puts the positioning there.
 pub fn addition(data: &[u8]) -> &[u8] {
     for (_, more) in Elements(data).filter(|e| e.0 == 0xa6) {
         let find = |wanted| Elements(more).find(|e| e.0 == wanted).map(|e| e.1);
@@ -78,12 +78,12 @@ pub struct Encoding {
 #[derive(Clone)]
 enum Method {
     Zlib,
-    /// Samma bytes har tagits bort från början av varje ram.
+    /// The same bytes have been removed from the start of each frame.
     Stripped(Vec<u8>),
 }
 
 impl Encoding {
-    /// I den ordning de ska göras ogjorda. Inget om någon av dem inte går.
+    /// In the order they are to be undone. None if one of them cannot be.
     pub fn list(data: &[u8]) -> Option<Vec<Self>> {
         let mut list = Vec::new();
         for (_, encoding) in Elements(data).filter(|e| e.0 == 0x6240) {
@@ -114,7 +114,7 @@ impl Encoding {
             if list.len() == 4 {
                 return None;
             }
-            // Packat två gånger blir inget mindre, men en liten bit kan bli hur stor som helst.
+            // Packing twice makes nothing smaller, but a small piece can become any size.
             if matches!(method, Method::Zlib) && list.iter().any(|e: &(u64, Self)| matches!(e.1.method, Method::Zlib)) {
                 return None;
             }

@@ -1,5 +1,5 @@
-//! Formen på varje paket på väg till filen, som är den som MPEG-TS har, och hur
-//! spåret beskrivs där.
+//! The shape of each packet on its way to the file, which is the one MPEG-TS has, and how
+//! the track is described there.
 use super::container::Format;
 use super::recode::Target;
 use crate::audio::bits::Bits;
@@ -9,12 +9,12 @@ use crate::demux::{Codec, Packet, PageKind, Track};
 use crate::net::aac_header;
 
 enum Form {
-    /// Som i TS redan.
+    /// As in TS already.
     Same,
-    /// H.264 och HEVC. Falskt när bilden redan ligger som den ska, utom att
-    /// parametrarna kan saknas framför en nyckelbild.
+    /// H.264 and HEVC. False when the picture is already as it should be, except that
+    /// the parameters may be missing before a key frame.
     Nal(AnnexB, bool),
-    /// Det avkodaren behöver står bara i filens huvud.
+    /// What the decoder needs is only in the header of the file.
     Headed(Vec<u8>),
     Adts([u8; 3]),
     Opus,
@@ -22,24 +22,24 @@ enum Form {
 
 pub struct Shape {
     pub codec: Codec,
-    /// Typen och beskrivningen i sändningens tabell.
+    /// The type and the description in the broadcast's table.
     pub stream: (u8, Vec<u8>),
     form: Form,
 }
 
 fn add(about: &mut Vec<u8>, tag: u8, body: &[u8]) {
-    // Fler än så ryms inte i en beskrivning. Det räcker till 51 sidor text-tv.
+    // No more than this fit in a description. It is enough for 51 pages of teletext.
     let body = &body[..body.len().min(255)];
     about.extend([tag, body.len() as u8]);
     about.extend_from_slice(body);
 }
 
-/// Profil, takt och kanaler, när ljudet går att skriva så som i en sändning.
+/// Profile, sample rate and channels, when the sound can be written as in a broadcast.
 pub fn adts(private: &[u8]) -> Option<[u8; 3]> {
     aac_header(&mut Bits::new(private))
 }
 
-/// Tre bokstäver, som sändningar vill ha.
+/// Three letters, which broadcasts want.
 pub fn language(name: Option<&str>) -> [u8; 3] {
     let three = name.and_then(crate::player::tracks::three_letters);
     three.and_then(|t| t.as_bytes().try_into().ok()).unwrap_or(*b"und")
@@ -73,7 +73,7 @@ fn about_text(track: &Track) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Den dolda textningen i bilden (ATSC A/65, 6.9.2), så som den lästes.
+/// The closed captions in the picture (ATSC A/65, 6.9.2), the way they were read.
 fn about_captions(track: &Track, about: &mut Vec<u8>) {
     let mut body = vec![0xe0];
     for page in track.pages.iter().take(31) {
@@ -88,7 +88,7 @@ fn about_captions(track: &Track, about: &mut Vec<u8>) {
     }
 }
 
-/// Språket, i sändningens tabell.
+/// The language, in the broadcast's table.
 fn speaks(track: &Track, about: &mut Vec<u8>) {
     if track.language.is_some() && track.pages.is_empty() || track.described {
         let [a, b, c] = language(track.language.as_deref());
@@ -97,20 +97,20 @@ fn speaks(track: &Track, about: &mut Vec<u8>) {
 }
 
 impl Shape {
-    /// Ljud som ska göras om: avkodaren tar det som det är, men i filen blir det något annat.
+    /// Sound to be converted: the decoder takes it as it is, but in the file it becomes something else.
     pub fn recoded(track: &Track, target: Target) -> Self {
         let stream = Self::new(&target.track(track), Format::Ts).map(|s| s.stream).unwrap_or_default();
         Self { codec: track.codec, stream, form: Form::Same }
     }
 
-    /// Bild som ska göras om, eller text som ska brännas in: bara avkodaren ser det.
+    /// Picture to be transcoded, or text to be burned in: only the decoder sees it.
     pub fn untouched(track: &Track) -> Self {
         Self { codec: track.codec, stream: Default::default(), form: Form::Same }
     }
 
-    /// Varför det inte går, när spåret inte kan ligga i filen.
+    /// Why it does not work, when the track cannot be in the file.
     pub fn new(track: &Track, format: Format) -> Result<Self, String> {
-        let no = || format!("{:?} kan inte sparas i {}", track.codec, format.name());
+        let no = || format!("{:?} can't be saved in {}", track.codec, format.name());
         let private = &track.private;
         if !format.takes(track) {
             return Err(no());
@@ -134,7 +134,7 @@ impl Shape {
                 if !private.is_empty() {
                     form = match adts(private) {
                         Some(head) => Form::Adts(head),
-                        None if format == Format::Ts => return Err("AAC med ovanliga kanaler kan inte sparas i TS".into()),
+                        None if format == Format::Ts => return Err("AAC with unusual channels can't be saved in TS".into()),
                         None => Form::Same,
                     };
                 }
@@ -156,7 +156,7 @@ impl Shape {
             Codec::Opus if format == Format::Ts => {
                 let code = match private[..] {
                     [code] => code,
-                    // OpusHead: kanalerna, och sedan i vilken ordning de ligger.
+                    // OpusHead: the channels, and then in which order they lie.
                     [_, _, _, _, _, _, _, _, _, channels, .., family] if private.len() == 19 && family == 0 => channels,
                     [_, _, _, _, _, _, _, _, _, channels @ 1..=8, ..] if private.get(18) == Some(&1) => channels,
                     _ => return Err(no()),
@@ -181,10 +181,10 @@ impl Shape {
         Ok(Self { codec: track.codec, stream: (kind, about), form })
     }
 
-    /// Så som det ska ligga i filen, och om det går att börja avkoda här. En bild i
-    /// H.264 och HEVC duger bara om parametrarna är med.
+    /// The way it is to be in the file, and whether decoding can start here. A picture in
+    /// H.264 and HEVC will do only if the parameters are included.
     pub fn convert(&mut self, packet: &mut Packet) -> bool {
-        // Ligger längden före varje del kan den se ut som en startkod. Då väntar vi med att titta.
+        // If the length lies before each part it can look like a start code. Then we wait with looking.
         let told = matches!(self.codec, Codec::Vp8 | Codec::Vp9) || matches!(self.form, Form::Nal(_, true));
         let mut key = packet.keyframe || !told && is_key(self.codec, packet);
         match &mut self.form {
@@ -197,14 +197,14 @@ impl Shape {
                 let (sps, divider) = if hevc { (33, 35) } else { (7, 9) };
                 if *sized {
                     packet.data = sets.convert(&packet.data, key);
-                    // Nu går det att se också det som filen glömde att märka.
+                    // Now what the file forgot to mark can also be seen.
                     key |= is_key(self.codec, packet);
                     if !kinds(&packet.data[..packet.data.len().min(8)], divider) {
                         let first: &[u8] = if hevc { &[0, 0, 0, 1, 0x46, 1, 0x50] } else { &[0, 0, 0, 1, 9, 0xf0] };
                         packet.data.splice(0..0, first.iter().copied());
                     }
                 } else if key || kinds(&packet.data, if hevc { 34 } else { 8 }) {
-                    // Så lär den sig också parametrarna till senare.
+                    // This way it also learns the parameters for later.
                     let whole = sets.convert(&packet.data, key);
                     if key && !kinds(&packet.data, sps) {
                         packet.data = whole;

@@ -1,4 +1,4 @@
-//! Text-tv mot libzvbi, och handskrivna strömmar för tid, hål och start mitt i.
+//! Teletext against libzvbi, and handwritten streams for time, gaps and starting midway.
 use crate::tools::{Random, text};
 use crate::writer::{Flags, Line, enhancement, ham, ham24, header, parity, row, teletext_pes, triplet};
 use crate::zvbi::{Cell, Zvbi};
@@ -16,7 +16,7 @@ const SUBTITLE: Flags = Flags {
     subcode: 0,
 };
 
-/// En rad i ruta, som sändarna gör: ofta hög, färg och två ruttecken.
+/// A line in a box, as the broadcasters do it: often double height, color and two box characters.
 fn boxed(words: &str) -> Vec<u8> {
     [b"\x0d\x0b\x0b", words.as_bytes(), b"\x0a\x0a"].concat()
 }
@@ -36,7 +36,7 @@ fn page(events: &[Event]) -> &Text {
     }
 }
 
-/// Våra rader tillbaka till rutnätet. Tomma rutor saknas.
+/// Our lines back to the grid. Empty cells are missing.
 fn grid(text: Option<&Text>) -> Vec<Option<(String, [u8; 3], [u8; 3], [bool; 5])>> {
     let mut cells = vec![None; 1000];
     for line in text.iter().flat_map(|t| &t.lines) {
@@ -63,11 +63,11 @@ fn grid(text: Option<&Text>) -> Vec<Option<(String, [u8; 3], [u8; 3], [bool; 5])
     cells
 }
 
-/// libzvbi har egna nummer för mosaik och några få andra tecken.
+/// libzvbi has numbers of its own for mosaics and a few other characters.
 fn same(ours: &str, theirs: char) -> bool {
     let code = theirs as u32;
     if (0xee00..0xef00).contains(&code) {
-        // Sammanhängande och åtskilda rutor, med teckenkoden i de sju lägsta bitarna.
+        // Contiguous and separated cells, with the character code in the seven lowest bits.
         let code = (code & 0x7f) as u8;
         let pattern = code & 0x1f | code >> 1 & 0x20;
         let want = match pattern {
@@ -117,8 +117,8 @@ fn compare(name: &str, ours: Option<&Text>, theirs: &[Cell], known: &mut Vec<(St
     compared
 }
 
-/// Språk som ger de olika grupperna av teckentabeller, deras nummer hos
-/// libzvbi, och de C12 till C14 som tabell 32 har något för.
+/// Languages that give the different groups of character tables, their number in libzvbi, and those C12
+/// to C14 that table 32 has something for.
 const GROUPS: [(&str, u32, &[u8]); 6] = [
     ("swe", 0, &[0, 1, 2, 3, 4, 5, 6]),
     ("pol", 8, &[0, 1, 2, 3, 4, 6]),
@@ -128,11 +128,11 @@ const GROUPS: [(&str, u32, &[u8]); 6] = [
     ("gre", 48, &[6, 7]),
 ];
 
-/// Samma tecken i standardens bild, men med en annan kod i Unicode: accenter
-/// för sig, euro, streck, och bokstäver som libzvbi har gett en utländsk
-/// tvilling. Vi har valt den som språket använder.
+/// The same character in the standard's picture, but with another code in Unicode: accents by
+/// themselves, euro, dashes, and letters that libzvbi has given a foreign twin. We have chosen the one
+/// the language uses.
 const TWINS: [(&str, char); 23] = [
-    // Plats 2/4 och 2/6 i det kyrilliska tillägget: så står det i tabell 41.
+    // Places 2/4 and 2/6 in the Cyrillic supplement: that is what table 41 says.
     ("$", ' '),
     (" ", '#'),
     ("`", 'ˋ'),
@@ -166,15 +166,15 @@ fn alla_tecken_i_alla_lander_som_libzvbi() {
         for &option in options {
             let flags = Flags { option, ..SUBTITLE };
             let mut lines = vec![header(1, 0x99, flags, b"")];
-            // Alla tecken på sidan, sedan G0 och G2 ur paket 26, och alla accenter.
+            // All characters on the page, then G0 and G2 from packet 26, and all accents.
             for n in 0..3u8 {
                 let all: Vec<u8> = (0..32).map(|c| 0x20 + n * 32 + c).collect();
                 lines.push(row(1, 1 + n, &[b"\x0b\x0b", &all[..]].concat()));
             }
             let mut extra: Vec<[u8; 3]> = Vec::new();
-            // I andra alfabet än det latinska tar libzvbi alltid latinska tecken för
-            // 0x10. Standarden säger att det valda alfabetet gäller, så där
-            // jämförs 0x09 från nivå 2.5, som ska ge samma tecken.
+            // In alphabets other than Latin libzvbi always takes Latin characters for 0x10. The standard says that
+            // the chosen alphabet applies, so there 0x09 from level 2.5 is compared, which must give the same
+            // characters.
             let latin = !matches!((language, option), ("rus", 0 | 4 | 5) | ("gre", 7));
             let (mode, level) = if latin { (0x10, 1) } else { (0x09, 2) };
             for (line, mode) in [(4u8, 0x0fu32), (7, mode)] {
@@ -214,16 +214,16 @@ fn slumpade_sidor_som_libzvbi() {
             let mut codes = if boxes { vec![0x0b, 0x0b] } else { Vec::new() };
             while codes.len() < 38 {
                 match r.below(4) {
-                    // Koder för storlek, färg och resten.
+                    // Codes for size, color and the rest.
                     0 => codes.push([0x0c, 0x0d, 0x0e, 0x0f][r.below(4)]),
                     1 => codes.push(r.below(0x20) as u8),
                     _ => codes.extend((0..r.below(6)).map(|_| 0x20 + r.below(0x60) as u8)),
                 }
             }
-            // Ruttecknen provas för sig, och breda tecken får inte stå sist.
+            // The box characters are tested separately, and wide characters may not be last.
             codes.iter_mut().skip(2).filter(|c| matches!(**c, 0x0a | 0x0b | 0x1b)).for_each(|c| *c = b'x');
-            // Enligt standarden töms den hållna rutan när storleken ändras och
-            // mellan bokstäver och mosaik. libzvbi gör inte det, så de blandas inte.
+            // According to the standard the held cell is cleared when the size changes and between letters and
+            // mosaics. libzvbi does not do that, so they are not mixed.
             if codes.contains(&0x1e) {
                 codes.iter_mut().filter(|c| matches!(**c, 0x0d..=0x0f)).for_each(|c| *c = b'y');
                 codes.iter_mut().filter(|c| **c < 8).for_each(|c| *c += 0x10);
@@ -245,7 +245,7 @@ fn slumpade_sidor_som_libzvbi() {
     assert!(compared > 20_000 && known.is_empty());
 }
 
-/// Rutor, med ett, två eller tre tecken i rad och text före och efter.
+/// Boxes, with one, two or three characters in a row and text before and after.
 #[test]
 fn rutorna_som_libzvbi() {
     let zvbi = Zvbi::new("rutor");
@@ -259,8 +259,8 @@ fn rutorna_som_libzvbi() {
                 codes.extend((0..r.below(7)).map(|_| b'a' + r.below(26) as u8));
                 codes.extend(std::iter::repeat_n(0x0b, 1 + r.below(3)));
                 codes.extend((0..r.below(9)).map(|_| [b'A', b' ', 3, 0x1d][r.below(4)]));
-                // Standarden kräver två bara för att öppna. libzvbi vill ha två
-                // även för att stänga, så ett ensamt prövas inte här.
+                // The standard requires two only to open. libzvbi wants two to close as well, so a single one is not
+                // tested here.
                 codes.extend(std::iter::repeat_n(0x0a, [0, 2, 3][r.below(3)]));
             }
             codes.truncate(40);
@@ -275,10 +275,10 @@ fn rutorna_som_libzvbi() {
     assert!(known.is_empty(), "{known:?}");
 }
 
-/// Paket 28 och 29 väljer teckentabell, och ESC byter till den andra.
+/// Packets 28 and 29 choose the character table, and ESC switches to the other.
 #[test]
 fn valda_teckentabeller() {
-    // Grupp 4 (rysk) för sidan, och grupp 0 svensk som andra tabell.
+    // Group 4 (Russian) for the page, and group 0 Swedish as the second table.
     let one = 4 << 3 << 7 | 2 << 14;
     let choice = |packet, number, magazine| enhancement(magazine, packet, number, &[ham24(one), ham24(0)]);
     let words = row(1, 20, b"\x0b\x0bABC\x1b[\\]\x1bABC\x0a\x0a");
@@ -292,10 +292,10 @@ fn valda_teckentabeller() {
     assert_eq!(read(&[head, choice(28, 0, 1), words, end()]), "АБЦ ÄÖÅ АБЦ");
     assert_eq!(read(&[choice(29, 0, 1), head, words, end()]), "АБЦ ÄÖÅ АБЦ");
     assert_eq!(read(&[choice(29, 4, 1), head, words, end()]), "АБЦ ÄÖÅ АБЦ");
-    // Ett annat magasin eller en annan sorts paket ändrar inget.
+    // Another magazine or another kind of packet changes nothing.
     assert_eq!(read(&[choice(29, 0, 2), head, words, end()]), "ABC ëêù ABC");
     assert_eq!(read(&[head, choice(28, 3, 1), words, end()]), "ABC ëêù ABC");
-    // libzvbi läser samma paket på nivå 2.5.
+    // libzvbi reads the same packet at level 2.5.
     let lines = [head, choice(28, 0, 1), words, end()];
     let cells = Zvbi::new("tabeller").pages(&lines, 0x199, 0, 2);
     let theirs: String = cells[0][20 * 40 + 2..20 * 40 + 5].iter().map(|c| c.c).collect();
@@ -308,7 +308,7 @@ fn accenter_och_farger_i_en_rad() {
         header(1, 0x99, SUBTITLE, b""),
         row(1, 20, b"\x0d\x0b\x0b\x03Sm|rg}s\x06b{sta\x0a\x0a"),
         row(1, 22, b"\x0d\x0b\x0b\x03n? * r\x0a\x0a"),
-        // Rad 22: å med ring, © ur tillägget, @ och r med hake.
+        // Row 22: a with a ring, © from the supplement, @ and r with a caron.
         enhancement(1, 26, 0, &[
             triplet(62, 4, 0),
             triplet(5, 0x1a, 0x61),
@@ -327,7 +327,7 @@ fn accenter_och_farger_i_en_rad() {
     assert!(text.lines[0].spans.iter().all(|s| s.style.double_height));
 }
 
-/// Utan radering ligger gamla rader kvar, med radering försvinner de.
+/// Without erasing old lines remain, with erasing they disappear.
 #[test]
 fn radera_och_lagga_till() {
     let mut d = Teletext::new(Some((1, 0x99)), Some("swe"));
@@ -340,14 +340,14 @@ fn radera_och_lagga_till() {
     assert_eq!(c, [Event::Clear(2000)]);
     let inhibit = header(1, 0x99, Flags { inhibit: true, ..SUBTITLE }, b"");
     assert_eq!(decode(&mut d, &[inhibit, row(1, 20, &boxed("x")), end()], 3000), [Event::Clear(3000)]);
-    // En annan undersida är en annan sida.
+    // Another subpage is another page.
     decode(&mut d, &[head(true), row(1, 20, &boxed("Ett")), end()], 4000);
     let other = header(1, 0x99, Flags { erase: false, subcode: 2, ..SUBTITLE }, b"");
     let e = decode(&mut d, &[other, row(1, 21, &boxed("Tre")), end()], 5000);
     assert_eq!(page(&e).plain(), "Tre");
 }
 
-/// I parallell sändning blandas magasinen, i seriell tar nästa huvud över.
+/// In parallel transmission the magazines are mixed, in serial the next header takes over.
 #[test]
 fn magasin_blandas() {
     let parallel = Flags { serial: false, ..SUBTITLE };
@@ -364,7 +364,7 @@ fn magasin_blandas() {
     assert_eq!(page(&events).plain(), "rätt\nmer");
     let [Event::Page(cue)] = &events[..] else { panic!() };
     assert_eq!(cue.start, 0, "tiden är sidans början");
-    // Raderna efter nästa sidas huvud hör till den.
+    // The lines after the header of the next page belong to it.
     assert_eq!(decode(&mut d, &[row(8, 23, &boxed("annan sida"))], 1000), []);
 
     let mut d = Teletext::new(Some((8, 0x88)), Some("swe"));
@@ -379,18 +379,18 @@ fn borjar_mitt_i_och_tal_hal() {
     assert_eq!(decode(&mut d, &tail, 0), []);
     let whole = [header(1, 0x99, SUBTITLE, b""), row(1, 20, &boxed("hel")), end()];
     assert_eq!(page(&decode(&mut d, &whole, 100)).plain(), "hel");
-    // Ett hål: nästa sidas huvud kan ha varit där, så raderna efter gäller inte.
+    // A gap: the header of the next page may have been there, so the lines after do not apply.
     decode(&mut d, &[header(1, 0x99, SUBTITLE, b""), row(1, 20, &boxed("f|re"))], 200);
     let after = d.decode(&teletext_pes(&[row(1, 21, &boxed("fr{mmande")), end()]), Some(300), true);
     assert_eq!(page(&after).plain(), "före");
-    // Ingen önskad sida: den första med undertextmärke tas.
+    // No wanted page: the first with a subtitle mark is taken.
     let mut d = Teletext::new(None, Some("swe"));
     let plain = Flags { subtitle: false, ..SUBTITLE };
     let lines = [header(1, 0, plain, b"Nyheter"), row(1, 1, b"nej"), whole[0], whole[1], whole[2]];
     assert_eq!(page(&decode(&mut d, &lines, 0)).plain(), "hel");
 }
 
-/// Sista sidan får inte vänta på nästa hur länge som helst, och inte utan tid.
+/// The last page must not wait for the next indefinitely, and not without a time.
 #[test]
 fn vantar_inte_for_lange() {
     let mut d = Teletext::new(Some((1, 0x99)), Some("swe"));
@@ -398,13 +398,13 @@ fn vantar_inte_for_lange() {
     assert_eq!(decode(&mut d, &[], 20_000), []);
     let events = decode(&mut d, &[], 45_000);
     assert_eq!(page(&events).plain(), "hej");
-    // En rad som kommer sent ändrar samma sida.
+    // A line that comes late changes the same page.
     assert_eq!(page(&decode(&mut d, &[row(1, 22, &boxed("sen"))], 46_000)).plain(), "hej\nsen");
     assert_eq!(d.finish(), []);
     decode(&mut d, &[header(1, 0x99, SUBTITLE, b""), row(1, 20, &boxed("sist"))], 90_000);
     assert_eq!(page(&d.finish()).plain(), "sist");
 
-    // Paket utan egen tid får den senaste kända.
+    // Packets without a time of their own get the latest known.
     let mut d = Teletext::new(Some((1, 0x99)), Some("swe"));
     let pes = teletext_pes(&[header(1, 0x99, SUBTITLE, b""), row(1, 20, &boxed("hej")), end()]);
     assert_eq!(d.decode(&pes, None, false), [], "ingen tid är känd");
@@ -413,7 +413,7 @@ fn vantar_inte_for_lange() {
     assert_eq!(cue.start, 5000);
 }
 
-/// Ett bitfel per byte i adresser rättas. I text blir tecknet det gamla.
+/// One bit error per byte in addresses is corrected. In text the character becomes the old one.
 #[test]
 fn enstaka_bitfel() {
     let flip = |line: Line, r: &mut Random, count: usize| {
@@ -427,13 +427,13 @@ fn enstaka_bitfel() {
         let mut words = flip(row(1, 20, &boxed("hej d{r")), &mut r, 2);
         let lines = [flip(header(1, 0x99, SUBTITLE, b""), &mut r, 10), words, flip(end(), &mut r, 10)];
         assert_eq!(page(&decode(&mut d, &lines, 0)).plain(), "hej där");
-        // Sändningen upprepas med ett trasigt tecken: det gamla är kvar.
+        // The transmission is repeated with a broken character: the old one remains.
         words[2 + 4] ^= 0x10;
         let again = header(1, 0x99, Flags { erase: false, ..SUBTITLE }, b"");
         assert_eq!(page(&decode(&mut d, &[again, words, end()], 1000)).plain(), "hej där");
     }
     assert_eq!((ham(9) ^ 2, parity(b'A')), (0xc5, 0xc1));
-    // Ett trasigt ruttecken öppnar ändå rutan.
+    // A broken box character still opens the box.
     let mut line = row(1, 20, &boxed("hej"));
     line[2 + 1] ^= 1;
     let mut d = Teletext::new(Some((1, 0x99)), Some("swe"));
@@ -441,7 +441,7 @@ fn enstaka_bitfel() {
     assert_eq!(page(&events).plain(), "hej");
 }
 
-/// Går en triplet inte att läsa vet vi inte vilken rad nästa gäller.
+/// If a triplet cannot be read we do not know which row the next applies to.
 #[test]
 fn trasig_triplet_flyttar_inga_tecken() {
     let mut extra = enhancement(1, 26, 0, &[

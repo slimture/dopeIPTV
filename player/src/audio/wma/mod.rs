@@ -1,6 +1,6 @@
-//! Windows Media Audio version 1 och 2. En ram är 512, 1024 eller 2048 punkter
-//! per kanal och kan delas i kortare block. Styrkan sägs band för band eller
-//! som en kurva, och det som inte får plats högst upp ersätts av brus.
+//! Windows Media Audio version 1 and 2. A frame is 512, 1024 or 2048 samples per channel and can be
+//! split into shorter blocks. The strength is given band by band or as a curve, and what does not fit
+//! at the top is replaced by noise.
 mod tables;
 
 use super::aac::tables::SCALE_FACTORS;
@@ -11,14 +11,14 @@ use crate::demux::windows::Wave;
 use std::f32::consts::PI;
 use std::sync::LazyLock;
 
-/// Gränserna mellan banden i hörseln, i hertz (Zwicker).
+/// The boundaries between the bands of hearing, in hertz (Zwicker).
 const BARK: [usize; 25] = [
     100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500,
     24500,
 ];
-/// Det kortaste blocket är 128 punkter.
+/// The shortest block is 128 samples.
 const SHORTEST: u32 = 7;
-/// Längre än så kan ett paket som väntar inte vara.
+/// A waiting packet cannot be longer than this.
 const HELD: usize = 1 << 16;
 
 static CODES: LazyLock<All> = LazyLock::new(|| {
@@ -41,56 +41,56 @@ static CODES: LazyLock<All> = LazyLock::new(|| {
 struct All {
     coefficients: [Codes; 6],
     noise: Codes,
-    /// Skillnaden i styrka mellan banden: samma kodord som i AAC.
+    /// The difference in strength between the bands: the same codewords as in AAC.
     steps: Codes,
 }
 
-/// Det som beror på hur långt ett block är.
+/// What depends on how long a block is.
 struct Size {
     bits: u32,
     bands: Vec<usize>,
-    /// Där det slutar finnas koefficienter.
+    /// Where there stop being coefficients.
     end: usize,
-    /// Där bruset kan ta över, och hur breda dess band är.
+    /// Where the noise can take over, and how wide its bands are.
     high: usize,
     noisy: Vec<usize>,
     transform: Dct4,
-    /// Stigande halva av fönstret.
+    /// The rising half of the window.
     slope: Vec<f32>,
 }
 
 #[derive(Default)]
 struct Channel {
-    /// Styrkan för varje tal, i den längd den sades i, och den största.
+    /// The strength for each value, at the length it was given in, and the largest.
     curve: Vec<f32>,
     curve_size: usize,
     strongest: f32,
-    /// Ljudet som är färdigt till hälften.
+    /// The audio that is half finished.
     wave: Vec<f32>,
 }
 
 pub struct Decoder {
     pub format: Format,
     old: bool,
-    /// Paketens längd i bytes.
+    /// The length of the packets in bytes.
     block: usize,
     frame_bits: u32,
-    /// Koefficienterna börjar efter så här många.
+    /// The coefficients start after this many.
     start: usize,
     by_band: bool,
     varies: bool,
-    /// Ramar går över paketgränserna, och så många bitar säger hur långt.
+    /// Frames cross the packet boundaries, and this many bits say how far.
     spills: Option<u32>,
-    /// Hur starkt bruset är, när det finns.
+    /// How strong the noise is, when there is any.
     noise: Option<f32>,
-    /// Kodtabellerna, efter hur mycket plats det finns.
+    /// The code tables, according to how much space there is.
     quality: usize,
-    /// Det längsta blocket först.
+    /// The longest block first.
     sizes: Vec<Size>,
     channels: Vec<Channel>,
-    /// Förra blockets längd, det här och nästa. Inget efter ett hopp.
+    /// The length of the previous block, this one and the next. None after a seek.
     lengths: Option<[usize; 3]>,
-    /// Slutet av förra paketet, och hur många bitar av den första byten som är lästa.
+    /// The end of the previous packet, and how many bits of the first byte have been read.
     held: Vec<u8>,
     held_from: usize,
     random: u32,
@@ -98,12 +98,12 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// `private` är en hel WAVEFORMATEX.
+    /// `private` is a whole WAVEFORMATEX.
     pub fn new(private: &[u8]) -> Result<Self, String> {
-        let wave = Wave::parse(private).ok_or("WMA saknar sin beskrivning")?;
+        let wave = Wave::parse(private).ok_or("WMA lacks its description")?;
         let (channels, rate) = (wave.info.channels as usize, wave.info.rate as usize);
         if !(1..=2).contains(&channels) || !(4000..=50_000).contains(&rate) {
-            return Err(format!("WMA med {channels} kanaler i {rate} Hz stöds inte"));
+            return Err(format!("WMA with {channels} channels at {rate} Hz is not supported"));
         }
         let old = wave.tag == 0x160;
         let extra = private.get(18..).unwrap_or(&[]);
@@ -116,7 +116,7 @@ impl Decoder {
             ..=32_000 if old => 10,
             _ => 11,
         };
-        // Vissa filer säger att blocken varierar fast de inte gör det.
+        // Some files say that the blocks vary although they do not.
         let varies = flags & 4 != 0 && !(!old && extra.len() >= 8 && flags == 0xd);
         let count = if varies {
             let told = u32::from(flags >> 3 & 3) + 1 + if per_second / channels as f32 >= 32_000.0 { 2 } else { 0 };
@@ -125,7 +125,7 @@ impl Decoder {
             1
         };
 
-        // Bitar per punkt styr vilka tabeller som används och var bruset börjar.
+        // Bits per sample control which tables are used and where the noise starts.
         let per_sample = per_second / (channels * rate) as f32;
         let joint = if channels == 2 { per_sample * 1.6 } else { per_sample };
         let near = if old { rate } else { [44_100, 22_050, 16_000, 11_025, 8_000].into_iter().find(|&r| rate >= r).unwrap_or(rate) };
@@ -167,7 +167,7 @@ impl Decoder {
         })
     }
 
-    /// Nästa paket hör inte ihop med det förra.
+    /// The next packet does not belong with the previous one.
     pub fn reset(&mut self) {
         self.held.clear();
         self.lengths = None;
@@ -177,10 +177,10 @@ impl Decoder {
         });
     }
 
-    /// Ramarna som blev klara, varvade. Ett paket kan bara vara en fortsättning.
+    /// The frames that were completed, interleaved. A packet may be only a continuation.
     pub fn decode(&mut self, packet: &[u8]) -> Vec<f32> {
         let mut out = Vec::new();
-        // ASF kan lägga flera i samma, och alla är lika långa.
+        // ASF can put several in one, and all are equally long.
         for packet in packet.chunks(self.block) {
             if self.packet(packet, &mut out).is_none() {
                 self.damaged += 1;
@@ -196,11 +196,11 @@ impl Decoder {
         bits.skip(4);
         let mut frames = bits.take(4) as usize;
         if self.held.is_empty() {
-            // Den första hör till något som inte finns.
+            // The first belongs to something that does not exist.
             frames = frames.checked_sub(1)?;
         }
         if frames == 0 {
-            // Bara en fortsättning.
+            // Only a continuation.
             let rest = packet.get(1..)?;
             if self.held.is_empty() || self.held.len() + rest.len() > HELD {
                 return None;
@@ -252,7 +252,7 @@ impl Decoder {
         Some(())
     }
 
-    /// Ett block från `at` i ramen. Ger dess längd.
+    /// One block from `at` in the frame. Gives its length.
     fn block(&mut self, bits: &mut Bits, at: usize) -> Option<usize> {
         let frame = 1usize << self.frame_bits;
         let [before, size, after] = if self.varies {
@@ -283,7 +283,7 @@ impl Decoder {
             return None;
         }
 
-        // Varje block når en halv längd utanför sig själv åt båda håll.
+        // Each block reaches half a length outside itself in both directions.
         let slopes = [before.max(size), after.max(size)].map(|n| std::mem::take(&mut self.sizes[n].slope));
         let slopes_at = [before.max(size), after.max(size)];
         let slope = |n: usize| if slopes[n].is_empty() { &slopes[0] } else { &slopes[n] };
@@ -336,7 +336,7 @@ impl Decoder {
         };
         let count = self.channels.len();
         let all = this.end - self.start;
-        // Vilka band som är brus, och hur starkt det är i decibel.
+        // Which bands are noise, and how strong it is in decibels.
         let mut noisy: [Vec<Option<i32>>; 2] = Default::default();
         let mut counts = [all; 2];
         if self.noise.is_some() {
@@ -396,7 +396,7 @@ impl Decoder {
             spectra[c] = told;
         }
 
-        // Samma skala som i formatet, och minus för att transformen är vänd.
+        // The same scale as in the format, and minus because the transform is reversed.
         let mut scale = -2.0 / length as f32 / 32768.0;
         if self.old {
             scale *= (length as f32 / 2.0).sqrt();
@@ -404,7 +404,7 @@ impl Decoder {
         for c in (0..count).filter(|&c| coded[c]) {
             let channel = &self.channels[c];
             let (curve, strongest) = (&channel.curve, channel.strongest);
-            // Kurvan kan vara sagd för ett block av en annan längd.
+            // The curve may have been given for a block of another length.
             let at = |n: usize| curve[n << size >> channel.curve_size];
             let level = 10f32.powf(gain as f32 * 0.05) / strongest * scale;
             let told = std::mem::take(&mut spectra[c]);
@@ -417,7 +417,7 @@ impl Decoder {
                 continue;
             };
             let random = &mut self.random;
-            // Jämnt fördelat, med effekten ett.
+            // Evenly distributed, with power one.
             let mut hiss = || {
                 *random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 (*random as i32) as f32 / 2f32.powi(31) * 3f32.sqrt()
@@ -427,7 +427,7 @@ impl Decoder {
             for n in self.start..this.high.max(self.start) {
                 out.push((told.next()? + hiss() * noise) * at(n) * level);
             }
-            // Bruset räknas mot det sista av banden med brus.
+            // The noise is computed relative to the last of the bands with noise.
             let power = |from: usize, wide: usize| (from..from + wide).map(|n| at(n) * at(n)).sum::<f32>() / wide as f32;
             let places: Vec<(usize, usize)> = this.noisy.iter().scan(this.high.max(self.start), |from, &w| Some((std::mem::replace(from, *from + w), w))).collect();
             let last = noisy[c].iter().rposition(Option::is_some).map_or(1.0, |n| power(places[n].0, places[n].1));
@@ -456,7 +456,7 @@ impl Decoder {
             let [first, second] = spectra;
             first.iter_mut().zip(second).for_each(|(a, b)| (*a, *b) = (*a + *b, *a - *b));
         } else if joint {
-            // Ingen skillnad alls: samma i båda.
+            // No difference at all: the same in both.
             spectra[1] = spectra[0].clone();
         }
         Some(())
@@ -477,7 +477,7 @@ impl Size {
         } else if let Some(bands) = tables::BANDS.get(measured).and_then(|b| b.get(bits as usize - SHORTEST as usize)) {
             bands.iter().map(|&b| b.into()).collect()
         } else {
-            // Alltid jämna fyrtal.
+            // Always multiples of four.
             edges(length, |hertz| (length * 2 * hertz + 2 * rate) / (4 * rate) * 4)
         };
         let end = (frame - frame * 9 / 100) >> (frame_bits - bits);
@@ -496,7 +496,7 @@ impl Size {
     }
 }
 
-/// Bredden på de band som `place` lägger gränserna för, till och med `length`.
+/// The width of the bands that `place` sets the boundaries for, up to and including `length`.
 fn edges(length: usize, place: impl Fn(usize) -> usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut last = 0;
@@ -513,7 +513,7 @@ fn edges(length: usize, place: impl Fn(usize) -> usize) -> Vec<usize> {
     out
 }
 
-/// Ett steg är en sextondels tiopotens. I version 1 sägs det första bandet för sig.
+/// One step is a sixteenth of a power of ten. In version 1 the first band is given separately.
 fn by_band(bits: &mut Bits, size: &Size, old: bool) -> Option<Vec<f32>> {
     let length = 1usize << size.bits;
     let mut out = Vec::with_capacity(length);
@@ -535,9 +535,9 @@ fn by_band(bits: &mut Bits, size: &Size, old: bool) -> Option<Vec<f32>> {
     Some(out)
 }
 
-/// Kurvan ur tio linjespektralfrekvenser, som i talkodare.
-/// Den täcker hela blocket även när det är kort. FFmpeg läser där bara början av
-/// kurvan, vilket ger för stark diskant (se docs/ide.md).
+/// The curve from ten line spectral frequencies, as in speech codecs. It covers the whole block even
+/// when it is short. FFmpeg only reads the beginning of the curve there, which gives too strong
+/// treble (see docs/ide.md).
 fn curve(bits: &mut Bits, length: usize) -> Vec<f32> {
     let l: [f32; 10] = std::array::from_fn(|n| tables::CURVE[n][bits.take(if n == 0 || n >= 8 { 3 } else { 4 }) as usize]);
     (0..length)

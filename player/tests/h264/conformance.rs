@@ -1,21 +1,21 @@
-//! Standardens egna provströmmar (ITU-T H.264.1), var med bilderna från
-//! standardens referensavkodare som facit. Det är det enda facit här som
-//! inte är FFmpeg.
+//! The standard's own test streams (ITU-T H.264.1), each with the pictures from
+//! the standard's reference decoder as the expected answer. It is the only reference here that
+//! is not FFmpeg.
 //!
-//! Strömmarna ligger inte i repot. Hämta zip-filerna under
+//! The streams are not in the repo. Fetch the zip files under
 //! https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/ (AVCv1,
-//! FRExt och Professional_profiles) och packa upp var och en i en egen
-//! mapp under en gemensam. Sedan:
+//! FRExt and Professional_profiles) and unpack each one into its own
+//! folder under a common one. Then:
 //!
 //!     H264_CONFORMANCE=/var/tmp/h264conf cargo test --release --test h264 standardens -- --ignored --nocapture
 //!
-//! H264_ONLY=namn tar bara mappar vars namn innehåller texten.
+//! H264_ONLY=name takes only folders whose name contains the text.
 use dopeplayer::demux::Packet;
 use dopeplayer::video::h264::{COVERAGE_NAMES, Coverage, Decoder, Planes, Stats};
 use std::path::{Path, PathBuf};
 
-/// Allt avkodaren ger av en ren H.264-ström, och vilka bilder den
-/// märkte som skadade.
+/// Everything the decoder gives from a raw H.264 stream, and which pictures it
+/// marked as damaged.
 pub fn decode(stream: &[u8], threads: usize) -> (Vec<Planes>, Stats, Vec<bool>) {
     let mut decoder = Decoder::with_threads(threads);
     let (mut pictures, mut damaged) = (Vec::new(), Vec::new());
@@ -61,8 +61,8 @@ fn stem(path: &Path) -> String {
     name.trim_end_matches("_dec").trim_end_matches("_rec").trim_end_matches("_nogray").trim_end_matches("-norpt").to_string()
 }
 
-/// Strömmen och dess facit i en mapp. Finns flera par tas de som heter
-/// lika, annars de största.
+/// The stream and its reference in a folder. If there are several pairs, those with the same
+/// name are taken, otherwise the largest.
 fn pairs(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
     let mut all = Vec::new();
     files(dir, &mut all);
@@ -72,8 +72,8 @@ fn pairs(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
     let pictures: Vec<PathBuf> = all.iter().filter(|p| is_yuv(p)).cloned().collect();
     let mut found = Vec::new();
     for stream in &streams {
-        // Finns flera med samma namn gäller det beskurna, utan grått
-        // runt om, och det utan bilder som visas flera gånger.
+        // If there are several with the same name, the cropped one applies, without gray
+        // around it, and the one without pictures shown several times.
         let plain = |y: &&PathBuf| {
             let name = y.to_string_lossy().to_lowercase();
             name.contains("nogray") || name.contains("norpt")
@@ -86,13 +86,13 @@ fn pairs(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
     if found.is_empty()
         && let Some(stream) = streams.iter().max_by_key(|p| size(p))
     {
-        // Utan facit i mappen får FFmpeg vara det: en tom sökväg.
+        // Without a reference in the folder FFmpeg has to be it: an empty path.
         found.push((stream.clone(), pictures.iter().max_by_key(|p| size(p)).cloned().unwrap_or_default()));
     }
     found
 }
 
-/// Adler-32 som FFmpegs framecrc räknar den: från noll.
+/// Adler-32 as FFmpeg's framecrc computes it: from zero.
 fn adler(planes: &Planes) -> u32 {
     let (mut a, mut b) = (0u32, 0u32);
     let mut add = |byte: u8| {
@@ -110,7 +110,7 @@ fn adler(planes: &Planes) -> u32 {
     b << 16 | a
 }
 
-/// Jämför med FFmpegs bilder genom en kontrollsumma per bild.
+/// Compares with FFmpeg's pictures through one checksum per picture.
 fn against_ffmpeg(stream: &Path, pictures: &[Planes], stats: &Stats, damaged: &[bool]) -> Verdict {
     let damaged = damaged.iter().filter(|&&d| d).count();
     if let Some(reason) = stats.unsupported {
@@ -139,12 +139,12 @@ enum Verdict {
     Same(usize),
     SameAsFfmpeg(usize),
     Differs(String),
-    /// Skälet, och hur många bilder som ändå visades hela och skadade.
+    /// The reason, and how many pictures were still shown whole and damaged.
     Unsupported(&'static str, usize, usize),
     Nothing,
 }
 
-/// En bild som byte, så som referensavkodaren skriver den.
+/// A picture as bytes, the way the reference decoder writes it.
 fn bytes_of(picture: &Planes) -> Vec<u8> {
     let mut out = Vec::new();
     for plane in &picture.data {
@@ -158,8 +158,8 @@ fn bytes_of(picture: &Planes) -> Vec<u8> {
     out
 }
 
-/// När strömmen har något avkodaren inte kan: det som ändå visas som
-/// helt ska finnas i facit, i samma ordning.
+/// When the stream has something the decoder cannot handle: what is still shown as
+/// whole must be in the reference, in the same order.
 fn partly(pictures: &[Planes], damaged: &[bool], facit: &[u8], reason: &'static str) -> Verdict {
     let mut at = 0;
     let mut sound = 0;
@@ -185,7 +185,7 @@ fn judge(pictures: &[Planes], stats: &Stats, damaged: &[bool], facit: &[u8]) -> 
     let bytes = if first.depth > 8 { 2 } else { 1 };
     let luma = first.width * first.height * bytes;
     let chroma: usize = first.data[1].len() * 2 * bytes;
-    // Referensavkodaren skriver färgplan också för bilder utan färg.
+    // The reference decoder writes chroma planes for pictures without color too.
     let blank = if first.chroma == 0 { luma / 2 } else { 0 };
     let frame = luma + chroma + blank;
     let mut at = 0;
@@ -227,8 +227,8 @@ fn judge(pictures: &[Planes], stats: &Stats, damaged: &[bool], facit: &[u8]) -> 
     Verdict::Same(pictures.len())
 }
 
-/// Strömmar som ska ge ett tydligt nej: de använder det som avkodaren
-/// inte har (skivgrupper, SP-skivor, 4:4:4 och förlustfritt).
+/// Streams that must give a clear no: they use what the decoder
+/// does not have (slice groups, SP slices, 4:4:4 and lossless).
 const REFUSED: [&str; 5] = ["FM1_BT_B", "FM1_FT_E", "FM2_SVA_C", "SP1_BT_A", "sp2_bt_b"];
 
 #[test]
@@ -305,9 +305,9 @@ fn standardens_provstrommar() {
     }
 }
 
-/// Skriver en summa per ström, för att se att en ändring ger samma bilder som
-/// före på varje väg. H264_SUMMOR pekar på en mapp med strömmar, i den eller i
-/// mappar under den, och H264_VAG väljer väg: 0 är den enkla koden.
+/// Writes one sum per stream, to see that a change gives the same pictures as
+/// before on every path. H264_SUMMOR points to a folder with streams, in it or in
+/// folders under it, and H264_VAG selects the path: 0 is the plain code.
 #[test]
 #[ignore = "behöver strömmar: se H264_SUMMOR"]
 fn summor() {

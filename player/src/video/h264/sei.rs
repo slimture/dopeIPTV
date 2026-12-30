@@ -1,15 +1,15 @@
-//! De SEI-meddelanden direktsänd tv behöver (ITU-T H.264, bilaga D):
-//! återhämtningspunkt och bildens tidsuppgifter.
+//! The SEI messages live TV needs (ITU-T H.264, Annex D):
+//! recovery point and the timing information of the picture.
 use super::bits::{Bits, Res};
 use super::sps::Sps;
 
-/// Recovery point (D.2.8): här går det att börja titta.
+/// Recovery point (D.2.8): it is possible to start watching here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryPoint {
-    /// Så många steg i frame_num dröjer det tills bilderna blir rätt.
+    /// It takes this many steps in frame_num until the pictures are right.
     pub recovery_frame_cnt: u32,
     pub exact_match: bool,
-    /// Strömmen är hopklippt här: äldre bilder hör inte hit.
+    /// The stream is spliced here: older pictures do not belong here.
     pub broken_link: bool,
     pub changing_slice_group_idc: u8,
 }
@@ -17,11 +17,11 @@ pub struct RecoveryPoint {
 /// Picture timing (D.2.3).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PicTiming {
-    /// cpb_removal_delay och dpb_output_delay.
+    /// cpb_removal_delay and dpb_output_delay.
     pub delays: Option<(u32, u32)>,
-    /// 0 helbild, 1 övre fält, 2 nedre, 3 övre sedan nedre, 4 nedre
-    /// sedan övre, 5 och 6 med det första fältet upprepat, 7 bilden två
-    /// gånger, 8 tre gånger.
+    /// 0 frame, 1 top field, 2 bottom, 3 top then bottom, 4 bottom
+    /// then top, 5 and 6 with the first field repeated, 7 the picture
+    /// twice, 8 three times.
     pub pic_struct: Option<u8>,
     pub clock: [Option<ClockTimestamp>; 3],
 }
@@ -41,23 +41,23 @@ pub struct ClockTimestamp {
     pub time_offset: i32,
 }
 
-/// Det vi plockar ur en SEI-enhet. Tidsuppgifterna går inte att tolka
-/// förrän bildens sekvens är känd.
+/// What we pick out of an SEI unit. The timing information cannot be parsed
+/// until the picture's sequence is known.
 #[derive(Debug, Default)]
 pub(super) struct Sei {
     pub recovery_point: Option<RecoveryPoint>,
     pub pic_timing: Option<Vec<u8>>,
 }
 
-/// Störst antal byte vi sparar av pic_timing: tre klockslag ryms gott.
+/// The largest number of bytes we keep of pic_timing: three clock timestamps fit easily.
 const MAX_TIMING: usize = 64;
 
 impl Sei {
-    /// Går igenom en NAL-enhet av typ 6.
+    /// Goes through a NAL unit of type 6.
     pub fn parse(nal: &[u8], sei: &mut Sei) {
         let rbsp = unescape(nal.get(1..).unwrap_or(&[]));
         let mut rest = &rbsp[..];
-        // Det sista som står kvar är avslutningen, en etta och nollor.
+        // The last thing that remains is the ending, a one and zeros.
         while rest.len() > 2 {
             let (Some(kind), Some(size)) = (number(&mut rest), number(&mut rest)) else { return };
             let Some(payload) = rest.get(..size) else { return };
@@ -71,7 +71,7 @@ impl Sei {
     }
 }
 
-/// payloadType och payloadSize: 0xFF betyder 255 till.
+/// payloadType and payloadSize: 0xFF means 255 more.
 fn number(rest: &mut &[u8]) -> Option<usize> {
     let mut value = 0;
     loop {
@@ -84,7 +84,7 @@ fn number(rest: &mut &[u8]) -> Option<usize> {
     }
 }
 
-/// Tar bort 0x03 efter två nollor (7.3.1).
+/// Removes 0x03 after two zeros (7.3.1).
 pub(super) fn unescape(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut zeros = 0;
@@ -168,7 +168,7 @@ impl ClockTimestamp {
             }
         }
         if offset_length > 0 {
-            // i(v): tvåkomplement.
+            // i(v): two's complement.
             let raw = b.bits(offset_length)?;
             let shift = 32 - offset_length;
             ts.time_offset = (raw << shift) as i32 >> shift;
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn hittar_aterhamtningspunkt_efter_annat_meddelande() {
-        // Typ 5 med 300 byte (0xFF + 45), sedan typ 6: ue 3, exakt, ej klippt.
+        // Type 5 with 300 bytes (0xFF + 45), then type 6: ue 3, exact, not cut.
         let mut nal = vec![6, 5, 0xff, 45];
         nal.extend([0x55; 300]);
         nal.extend([6, 2, 0b0010_0100, 0b0100_0000, 0x80]);

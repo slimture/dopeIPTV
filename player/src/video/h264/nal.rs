@@ -1,17 +1,17 @@
-//! Delar en byteström i NAL-enheter (ITU-T H.264, bilaga B).
+//! Splits a byte stream into NAL units (ITU-T H.264, Annex B).
 use std::collections::VecDeque;
 
-/// Större NAL-enheter än så här kastas.
+/// NAL units larger than this are thrown away.
 pub(super) const MAX_NAL: usize = 8 << 20;
 
-/// Så många paketgränser i rad ska ha fallit mellan två enheter innan
-/// vi litar på att nästa också gör det.
+/// This many packet boundaries in a row must have fallen between two units before
+/// we trust that the next one does too.
 const ALIGNED: u32 = 8;
 
 pub(super) struct Nal<'a> {
-    /// Enheten med sitt huvud, utan startkod.
+    /// The unit with its header, without start code.
     pub data: &'a [u8],
-    /// Tiden i paketet där enheten börjar, och paketets löpnummer.
+    /// The time in the packet where the unit begins, and the packet's sequence number.
     pub pts: Option<u64>,
     pub packet: u64,
 }
@@ -19,19 +19,19 @@ pub(super) struct Nal<'a> {
 #[derive(Default)]
 pub(super) struct Splitter {
     buf: Vec<u8>,
-    /// Var den påbörjade enheten börjar, efter sin startkod.
+    /// Where the started unit begins, after its start code.
     start: Option<usize>,
-    /// Före den här platsen börjar ingen startkod som inte redan är funnen.
+    /// Before this position no start code begins that is not already found.
     scanned: usize,
-    /// Paketen som har byte i `buf`: var de börjar, tid och löpnummer.
+    /// The packets that have bytes in `buf`: where they begin, time and sequence number.
     packets: VecDeque<(usize, Option<u64>, u64)>,
     serial: u64,
-    /// Den påbörjade enhetens tid och paket.
+    /// The time and packet of the started unit.
     origin: (Option<u64>, u64),
     aligned: u32,
-    /// Någon enhet har fortsatt från ett paket till nästa.
+    /// Some unit has continued from one packet to the next.
     spanned: bool,
-    /// Inget mer kommer: det som ligger kvar är en hel enhet.
+    /// Nothing more is coming: what remains is a whole unit.
     ending: bool,
     pub dropped: u64,
 }
@@ -41,7 +41,7 @@ impl Splitter {
         if data.is_empty() {
             return;
         }
-        // Allt före den påbörjade enheten är redan lämnat vidare.
+        // Everything before the started unit has already been passed on.
         let used = self.start.unwrap_or(self.scanned).min(self.buf.len());
         self.buf.drain(..used);
         self.start = self.start.map(|_| 0);
@@ -53,7 +53,7 @@ impl Splitter {
         let zeros = data.iter().take_while(|&&b| b == 0).count();
         let aligned = zeros >= 2 && data.get(zeros) == Some(&1);
         self.aligned = if aligned { self.aligned.saturating_add(1) } else { 0 };
-        // Börjar paketet mitt i en enhet har den fortsatt från paketet före.
+        // If the packet begins in the middle of a unit, the unit has continued from the packet before.
         self.spanned |= !aligned && (self.start.is_some() || self.scanned < self.buf.len());
         self.serial += 1;
         self.packets.push_back((self.buf.len(), pts, self.serial));
@@ -61,14 +61,14 @@ impl Splitter {
         self.ending = false;
     }
 
-    /// Strömmen är slut: lämna ut den sista enheten också.
+    /// The stream is over: hand out the last unit too.
     pub fn finish(&mut self) {
         self.ending = true;
     }
 
-    /// Ett hål i strömmen. Den sista enheten är hel om paketen alltid
-    /// har slutat mellan två enheter; annars kastas den. Svarar om den
-    /// är hel.
+    /// A gap in the stream. The last unit is whole if the packets have always
+    /// ended between two units; otherwise it is thrown away. Answers whether it
+    /// is whole.
     pub fn cut(&mut self) -> bool {
         let whole = self.aligned >= ALIGNED && !self.spanned;
         if !whole {
@@ -89,14 +89,14 @@ impl Splitter {
             let (pts, packet) = std::mem::replace(&mut self.origin, origin);
             self.scanned = code + 3;
             if let Some(start) = self.start.replace(code + 3) {
-                // Nollor före en startkod hör inte till enheten.
+                // Zeros before a start code do not belong to the unit.
                 let end = start + self.buf[start..code].iter().rposition(|&b| b != 0).map_or(0, |last| last + 1);
                 if end > start {
                     return Some(Nal { data: &self.buf[start..end], pts, packet });
                 }
             }
         }
-        // De två sista byten kan vara början på en startkod.
+        // The last two bytes can be the beginning of a start code.
         self.scanned = self.scanned.max(self.buf.len().saturating_sub(2));
         if std::mem::take(&mut self.ending) {
             self.scanned = self.buf.len();
@@ -115,7 +115,7 @@ impl Splitter {
     }
 }
 
-/// Nästa startkod 00 00 01 som börjar på plats `from` eller senare.
+/// The next start code 00 00 01 that begins at position `from` or later.
 fn find(buf: &[u8], from: usize) -> Option<usize> {
     let mut i = from;
     while i + 2 < buf.len() {
@@ -146,7 +146,7 @@ mod tests {
             9, 9, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 0, 0, 3, 0, 0, 0, 0, 1, 0x65, 0x80, 0, 0, 1, 0, 0, 1, 0x41, 7, 0,
         ];
         let expected: Vec<Vec<u8>> = vec![vec![0x67, 1, 2], vec![0x68, 0, 0, 3], vec![0x65, 0x80], vec![0x41, 7]];
-        // Samma enheter hur strömmen än styckas.
+        // The same units however the stream is cut up.
         for size in 1..stream.len() {
             let mut splitter = Splitter::default();
             let mut units = Vec::new();
@@ -164,9 +164,9 @@ mod tests {
     fn tiden_foljer_paketet_dar_enheten_borjar() {
         let mut splitter = Splitter::default();
         splitter.push(&[0, 0, 1, 0x09, 0xf0, 0, 0, 1, 0x41, 1], Some(10));
-        // Enheten fortsätter i nästa paket, där en ny också börjar.
+        // The unit continues in the next packet, where a new one also begins.
         splitter.push(&[2, 3, 0, 0, 1, 0x41, 4, 0, 0], Some(20));
-        // Startkoden börjar i paketet före.
+        // The start code begins in the packet before.
         splitter.push(&[1, 0x41, 5], Some(30));
         splitter.finish();
         let units = all(&mut splitter);
@@ -191,25 +191,25 @@ mod tests {
 
     #[test]
     fn hal_kastar_halv_enhet_men_inte_hel() {
-        // Paket som inte slutar vid enhetsgränser: den sista enheten kastas.
+        // Packets that do not end at unit boundaries: the last unit is thrown away.
         let mut splitter = Splitter::default();
         splitter.push(&[0, 0, 1, 0x41, 1, 2], None);
         assert!(!splitter.cut());
         assert!(all(&mut splitter).is_empty());
-        // Tvåan och ettan här får inte bli en startkod ihop med nollorna före hålet.
+        // The two and the one here must not become a start code together with the zeros before the gap.
         splitter.push(&[0, 0, 1, 0x41, 3, 0, 0], None);
         splitter.cut();
         splitter.push(&[1, 0x41, 4, 0, 0, 1, 0x41, 5], None);
         splitter.finish();
         assert_eq!(all(&mut splitter), [(vec![0x41, 5], None)]);
-        // Paket som alltid börjar med en startkod: den sista enheten är hel.
+        // Packets that always begin with a start code: the last unit is whole.
         let mut splitter = Splitter::default();
         for n in 0..10 {
             splitter.push(&[0, 0, 0, 1, 0x41, n], None);
         }
         assert!(splitter.cut());
         assert_eq!(all(&mut splitter).len(), 10);
-        // Har en enhet någon gång fortsatt i nästa paket gäller det inte.
+        // If a unit has ever continued in the next packet, that does not apply.
         let mut splitter = Splitter::default();
         splitter.push(&[0, 0, 1, 0x41, 1], None);
         splitter.push(&[2, 3], None);

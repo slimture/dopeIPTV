@@ -1,13 +1,13 @@
-//! Exponenterna: hur stort varje värde är, i steg om 6 dB (6.1). De får gälla flera
-//! block och flera värden i rad. Det som blir billigast ihop med värdena väljs.
+//! The exponents: how large each value is, in steps of 6 dB (6.1). They may apply to several
+//! blocks and several values in a row. What is cheapest together with the values is chosen.
 use super::super::alloc::{Levels, place};
 use super::super::tables::BAP;
 use super::{BLOCK, BLOCKS, Values};
 
 pub type Exponents = [u8; BLOCK];
-/// Kostnaden räknas i sjättedels bitar.
+/// The cost is counted in sixths of a bit.
 pub const PARTS: i32 = 6;
-/// Vad ett värde kostar, efter `BAP`.
+/// What a value costs, by `BAP`.
 const COST: [i32; 16] = [0, 10, 14, 18, 21, 24, 30, 36, 42, 48, 54, 60, 66, 72, 84, 96];
 const PRICE: [i32; 64] = {
     let mut out = [0; 64];
@@ -19,18 +19,18 @@ const PRICE: [i32; 64] = {
     out
 };
 
-/// Exponenterna för en kanal i en ram.
+/// The exponents for a channel in a frame.
 #[derive(Default, Clone)]
 pub struct Envelope {
     pub sets: Vec<Set>,
 }
 
-/// En omgång, som gäller från `from` till nästa.
+/// One set, which applies from `from` until the next.
 #[derive(Clone)]
 pub struct Set {
     pub from: usize,
     pub to: usize,
-    /// 1, 2 eller 3: en exponent för 1, 2 eller 4 värden.
+    /// 1, 2 or 3: one exponent for 1, 2 or 4 values.
     pub strategy: u8,
     pub absolute: u8,
     pub groups: Vec<u8>,
@@ -43,7 +43,7 @@ impl Envelope {
     }
 }
 
-/// Antalet nollor först i värdet.
+/// The number of leading zeros in the value.
 pub fn exponent(value: f32) -> u8 {
     (126 - (value.to_bits() >> 23 & 255) as i32).clamp(0, 24) as u8
 }
@@ -52,8 +52,8 @@ pub fn exponents(values: &Values) -> Exponents {
     values.map(exponent)
 }
 
-/// Skriver exponenterna så att de som hör ihop är lika och inget steg är större än
-/// två. `shared` är kopplingskanalen, vars första tal bara är att räkna från.
+/// Writes the exponents so that those that belong together are equal and no step is larger than
+/// two. `shared` is the coupling channel, whose first number is only there to count from.
 fn code(least: &Exponents, bins: std::ops::Range<usize>, strategy: u8, shared: bool) -> (u8, Vec<u8>, Exponents) {
     let repeat = 1 << (strategy - 1);
     let first = bins.start + usize::from(!shared);
@@ -93,23 +93,23 @@ fn code(least: &Exponents, bins: std::ops::Range<usize>, strategy: u8, shared: b
 }
 
 pub struct Wanted<'a> {
-    /// Varje blocks egna exponenter.
+    /// Each block's own exponents.
     pub own: &'a [Exponents; BLOCKS],
-    /// Hur mycket brus varje block tål.
+    /// How much noise each block tolerates.
     pub levels: &'a [Levels],
     pub bins: std::ops::Range<usize>,
     pub snr: i32,
     pub shared: bool,
-    /// Bara en exponent per värde går att skriva för basen.
+    /// Only one exponent per value can be written for the bass.
     pub bass: bool,
-    /// Hur dyra exponenterna är. Mer än ett när de tar för mycket plats.
+    /// How expensive the exponents are. More than one when they take too much space.
     pub weight: i32,
 }
 
-/// Den billigaste uppdelningen av ramen.
+/// The cheapest division of the frame.
 pub fn choose(w: &Wanted) -> Envelope {
     let strategies = if w.bass { 1..=1 } else { 1..=3 };
-    // Nivån som bruset får ha vid varje värde.
+    // The level that the noise may have at each value.
     let floors: Vec<[i32; BLOCK]> = w.levels.iter().map(|levels| {
         let mut out = [0; BLOCK];
         levels.bands(w.snr).for_each(|(bins, level)| out[bins].fill(level));
@@ -144,7 +144,7 @@ pub fn choose(w: &Wanted) -> Envelope {
     Envelope { sets: best.pop().map(|b| b.1).unwrap_or_default() }
 }
 
-/// En enda grov omgång: det minsta som går.
+/// A single coarse set: the least possible.
 pub fn least(w: &Wanted) -> Envelope {
     let all = std::array::from_fn(|n| w.own.iter().map(|e| e[n]).min().unwrap_or(24));
     let strategy = if w.bass { 1 } else { 3 };

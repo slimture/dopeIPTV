@@ -1,11 +1,11 @@
-//! RTP (RFC 3550): paketen, deras ordning, och serverns klocka.
+//! RTP (RFC 3550): the packets, their order, and the server's clock.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-/// Så länge väntar vi på ett paket som andra har gått om.
+/// How long we wait for a packet that others have overtaken.
 pub const PATIENCE: Duration = Duration::from_millis(100);
 const MOST_WAITING: usize = 256;
-/// Större hopp än så är en ny räkning, inte ett paket som är sent.
+/// A larger jump than this is a new count, not a packet that is late.
 const JUMP: u16 = 3000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl Packet {
     }
 }
 
-/// Lägger paketen i ordning, och säger när något fattas.
+/// Puts the packets in order, and tells when something is missing.
 #[derive(Default)]
 pub struct Order {
     source: Option<u32>,
@@ -55,7 +55,7 @@ impl Order {
             return self.waiting.push_back((packet, now));
         }
         if ahead >= 0x8000 {
-            return; // För sent, eller en gång till.
+            return; // Too late, or a repeat.
         }
         let place = |p: &Packet| p.number.wrapping_sub(self.next);
         let at = self.waiting.partition_point(|w| place(&w.0) < ahead);
@@ -64,7 +64,7 @@ impl Order {
         }
     }
 
-    /// Nästa paket, och om något före det är borta.
+    /// The next packet, and whether something before it is lost.
     pub fn pop(&mut self, now: Instant) -> Option<(Packet, bool)> {
         let (first, _) = self.waiting.front()?;
         if first.number != self.next {
@@ -78,16 +78,16 @@ impl Order {
         Some((packet, std::mem::take(&mut self.lost)))
     }
 
-    /// När vi slutar vänta på det som fattas.
+    /// When we stop waiting for what is missing.
     pub fn due(&self) -> Option<Instant> {
         self.waiting.iter().map(|w| w.1).min().map(|t| t + PATIENCE)
     }
 }
 
-/// Det vi vill veta ur ett RTCP-paket.
+/// What we want to know from an RTCP packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Report {
-    /// Serverns klocka i 90 kHz, och RTP-tiden just då.
+    /// The server's clock in 90 kHz, and the RTP time at that moment.
     Clock(i64, u32),
     Bye,
 }
@@ -101,7 +101,7 @@ pub fn reports(mut d: &[u8]) -> Vec<Report> {
             200 if this.len() >= 20 => {
                 let word = |at: usize| u32::from_be_bytes([this[at], this[at + 1], this[at + 2], this[at + 3]]);
                 let parts = u64::from(word(12)) * 90_000 >> 32;
-                // Noll betyder att servern inte vet vad klockan är.
+                // Zero means that the server does not know what the time is.
                 if word(8) != 0 {
                     out.push(Report::Clock((u64::from(word(8)) * 90_000 + parts) as i64, word(16)));
                 }
@@ -114,7 +114,7 @@ pub fn reports(mut d: &[u8]) -> Vec<Report> {
     out
 }
 
-/// En tom rapport från oss: den säger bara att vi lyssnar.
+/// An empty report from us: it only says that we are listening.
 pub fn listening() -> Vec<u8> {
     const US: [u8; 4] = [0x64, 0x6f, 0x70, 0x65];
     let mut out = vec![0x80, 201, 0, 1];
@@ -143,9 +143,9 @@ mod tests {
         }
         assert_eq!(drain(&mut order, at(50)), [(65_534, false), (65_535, false), (0, false), (1, false)]);
         assert_eq!(drain(&mut order, at(101)), [(3, true), (4, false)]);
-        order.push(packet(2), at(102)); // För sent.
+        order.push(packet(2), at(102)); // Too late.
         assert_eq!(drain(&mut order, at(500)), []);
-        order.push(packet(20_000), at(600)); // Börjar om.
+        order.push(packet(20_000), at(600)); // Starts over.
         assert_eq!(drain(&mut order, at(600)), [(20_000, true)]);
         order.push(Packet { source: 8, ..packet(5) }, at(700));
         assert_eq!(drain(&mut order, at(700)), [(5, true)]);

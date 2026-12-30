@@ -1,7 +1,7 @@
-//! Tabellerna för PS i ISO 14496-3.
+//! The tables for PS in ISO 14496-3.
 
-// Kodorden är inte i stigande ordning, så de står som (längd, kodord) för varje
-// värde. BAND är skillnaden mot gruppen under, TIME mot förra tiden.
+// The code words are not in ascending order, so they are given as (length, code word) for each
+// value. BAND is the difference from the group below, TIME from the previous time.
 pub const IID_BAND: [(u8, u32); 29] = [
     (17, 0x1fffb), (17, 0x1fffc), (17, 0x1fffd), (17, 0x1fffa), (16, 0xfffc), (15, 0x7ffc), (13, 0x1ffd),
     (10, 0x3fe), (9, 0x1fe), (7, 0x7e), (6, 0x3c), (5, 0x1d), (4, 0xd), (3, 0x5), (1, 0x0), (3, 0x4), (4,
@@ -55,7 +55,7 @@ pub const OPD_TIME: [(u8, u32); 8] = [
     (1, 0x1), (3, 0x2), (4, 0x1), (5, 0x7), (5, 0x6), (4, 0x0), (4, 0x2), (3, 0x3),
 ];
 
-// Filtren som delar de lägsta banden, fram till mitten; resten är spegelvänt.
+// The filters that split the lowest bands, up to the middle; the rest is mirrored.
 pub const EIGHTH: [f64; 7] = [
     0.00746082949812, 0.02270420949825, 0.04546865930473, 0.07266113929591, 0.09885108575264,
     0.11793710567217, 0.125,
@@ -75,7 +75,7 @@ pub const QUARTER: [f64; 7] = [
     -0.05908211155639, -0.04871498374946, 0.0, 0.07778723915851, 0.16486303567403, 0.23279856662996, 0.25,
 ];
 
-// Mitten av de uppdelade banden, i åttondelar och tjugofjärdedelar av ett QMF-band.
+// The center of the split bands, in eighths and twenty-fourths of a QMF band.
 pub const CENTRES: [i32; 10] = [
     -3, -1, 1, 3, 5, 7, 10, 14, 18, 22,
 ];
@@ -84,7 +84,7 @@ pub const CENTRES_FINE: [i32; 32] = [
     78, 90, 102, 114, 126, 90,
 ];
 
-// Vilken grupp varje band hör till.
+// Which group each band belongs to.
 pub const GROUPS: [u8; 71] = [
     1, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 17,
     17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
@@ -96,14 +96,14 @@ pub const GROUPS_FINE: [u8; 91] = [
     30, 30, 30, 31, 31, 31, 31, 32, 32, 32, 32, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33,
     33, 33, 33, 33, 33, 33, 33, 33,
 ];
-/// Varje fin grupp är medelvärdet av två grova.
+/// Every fine group is the mean of two coarse ones.
 pub const COARSE_TO_FINE: [(u8, u8); 34] = [
     (0, 0), (0, 1), (1, 1), (2, 2), (2, 3), (3, 3), (4, 4), (4, 4), (5, 5), (5, 5), (6, 6), (7, 7), (8, 8),
     (8, 8), (9, 9), (9, 9), (10, 10), (11, 11), (12, 12), (13, 13), (14, 14), (14, 14), (15, 15), (15, 15),
     (16, 16), (16, 16), (17, 17), (17, 17), (18, 18), (18, 18), (18, 18), (18, 18), (19, 19), (19, 19),
 ];
 
-// Skillnad i styrka i decibel, och hur lika sidorna är.
+// Difference in strength in decibels, and how alike the sides are.
 pub const LEVELS: [u8; 8] = [
     0, 2, 4, 7, 10, 14, 18, 25,
 ];
@@ -113,7 +113,7 @@ pub const LEVELS_FINE: [u8; 16] = [
 pub const LIKENESS: [f64; 8] = [
     1.0, 0.937, 0.84118, 0.60092, 0.36764, 0.0, -0.589, -1.0,
 ];
-/// Styrkan i efterklangens tre länkar.
+/// The strength of the reverberation's three links.
 pub const ECHO: [f64; 3] = [
     0.65143905753106, 0.56471812200776, 0.48954165955695,
 ];

@@ -1,5 +1,5 @@
-//! Vår MP4-läsare mot ffprobe, som bara används som facit, och mot filer som
-//! är byggda för hand.
+//! Our MP4 reader against ffprobe, which is only used as the reference, and against files that are
+//! built by hand.
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/cenc.rs"]
@@ -19,7 +19,7 @@ const VIDEO: &str = "testsrc2=s=320x240:r=25:d=6";
 const SOUND: &str = "sine=440:r=48000:d=6";
 const TEXT: &str = "1\n00:00:00,500 --> 00:00:01,500\nHej å ä ö\n\n2\n00:00:02,000 --> 00:00:05,250\nTvå\nrader\n";
 
-/// Gör en riktig fil: allt utom flaggor för en ström skrivs som i en vanlig film.
+/// Makes a real file: everything except flags for a stream is written as in an ordinary film.
 fn film(name: &str, args: &str) -> Temp {
     let text = Temp::with(&format!("{name}.srt"), TEXT.as_bytes());
     let file = Temp::new(name);
@@ -32,11 +32,11 @@ fn film(name: &str, args: &str) -> Temp {
 struct Played {
     packets: Vec<Packet>,
     jumps: usize,
-    /// Bytes som lästes innan det första paketet kom.
+    /// Bytes read before the first packet came.
     before: usize,
 }
 
-/// Gör det en spelare gör: läser där läsaren vill, till filens slut.
+/// Does what a player does: reads where the reader wants, to the end of the file.
 fn play(demuxer: &mut dyn Demuxer, data: &[u8], chunk: usize) -> Played {
     play_from(demuxer, chunk, |at| {
         let at = usize::try_from(at).unwrap_or(usize::MAX);

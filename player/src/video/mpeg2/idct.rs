@@ -1,22 +1,22 @@
-//! Från frekvenser till bildpunkter, med flyttal för att ligga nära
-//! standarden. Raderna räknas en våg i taget, för de flesta block har bara
-//! några få. Kolumnerna räknas åtta samtidigt, delade i jämna och udda vågor.
+//! From frequencies to pixels, with floats to stay close to the standard. The rows are computed
+//! one wave at a time, because most blocks have only a few. The columns are computed eight at
+//! once, split into even and odd waves.
 //!
-//! Alla vägar räknar exakt samma sak i samma ordning, så svaret blir lika
-//! till sista biten.
+//! All paths compute exactly the same thing in the same order, so the result is equal to the
+//! last bit.
 use crate::video::lanes::{Lanes, Reals, Way, Work};
 
-/// cos(n * pi / 16) / 2, och för n = 0 det som likströmmen ska ha.
+/// cos(n * pi / 16) / 2, and for n = 0 what the DC should have.
 const C: [f32; 8] = [0.353_553_4, 0.490_392_64, 0.461_939_77, 0.415_734_8, 0.353_553_4, 0.277_785_12, 0.191_341_72, 0.097_545_16];
 
-/// Varje våg i de åtta punkterna.
+/// Each wave in the eight points.
 static WAVES: [[f32; 8]; 8] = {
     let mut waves = [[C[0]; 8]; 8];
     let mut u = 1;
     while u < 8 {
         let mut x = 0;
         while x < 8 {
-            // Hela varvet är 32 steg.
+            // The full turn is 32 steps.
             let angle = (2 * x + 1) * u % 32;
             let angle = if angle > 16 { 32 - angle } else { angle };
             waves[u][x] = if angle < 8 { C[angle] } else if angle == 8 { 0.0 } else { -C[16 - angle] };
@@ -27,12 +27,12 @@ static WAVES: [[f32; 8]; 8] = {
     waves
 };
 
-/// Ett block, med raderna färdigräknade allt eftersom värdena kommer: då behövs
-/// ingen egen slinga för dem, som processorn gissar fel på när den tar slut.
+/// A block, with the rows computed as the values come: then they need no loop of their own,
+/// whose end the processor predicts wrong.
 #[repr(align(32))]
 pub struct Block([[f32; 8]; 8]);
 
-/// Lägger till ett värde i sin rad, som en våg.
+/// Adds a value to its row, as a wave.
 struct Wave<'a> {
     rows: &'a mut [[f32; 8]; 8],
     place: usize,
@@ -60,7 +60,7 @@ impl Work for Wave<'_> {
     }
 }
 
-/// Tömmer raderna.
+/// Clears the rows.
 struct Clear<'a>(&'a mut [[f32; 8]; 8]);
 
 impl Work for Clear<'_> {
@@ -89,30 +89,30 @@ impl Block {
     }
 
     /// # Safety
-    /// Processorn ska klara `W`.
+    /// The processor must support `W`.
     #[inline(always)]
     pub unsafe fn clear<W: Way>(&mut self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { W::go(Clear(&mut self.0)) }
     }
 
-    /// Ett värde på tolv bitar. Varje plats får ett värde högst en gång, och
-    /// ordningen avgör hur flyttalen avrundas.
+    /// A twelve-bit value. Each position gets a value at most once, and the order decides how the
+    /// floats are rounded.
     ///
     /// # Safety
-    /// Processorn ska klara `W`.
+    /// The processor must support `W`.
     #[inline(always)]
     pub unsafe fn push<W: Way>(&mut self, place: usize, value: i32) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { W::go(Wave { rows: &mut self.0, place, value }) };
     }
 }
 
-/// De åtta raderna, ur vågorna på högkant.
+/// The eight rows, from the waves upright.
 #[inline(always)]
 fn transform<R: Reals>(rows: &[[f32; 8]; 8]) -> [R; 8] {
     let by = |i: usize| R::all(C[i]);
-    // Rad för rad: `map` över registren blir ett eget anrop genom minnet.
+    // Row by row: `map` over the registers becomes a call of its own through memory.
     let (r0, r1, r2, r3) = (R::read(&rows[0]), R::read(&rows[1]), R::read(&rows[2]), R::read(&rows[3]));
     let (r4, r5, r6, r7) = (R::read(&rows[4]), R::read(&rows[5]), R::read(&rows[6]), R::read(&rows[7]));
     let (sum, gap) = (r0.plus(r4).times(by(4)), r0.minus(r4).times(by(4)));
@@ -137,20 +137,20 @@ fn transform<R: Reals>(rows: &[[f32; 8]; 8]) -> [R; 8] {
     ]
 }
 
-/// Räknar fram blocket och lägger det i åtta rader från `to`.
+/// Computes the block and puts it in eight rows from `to`.
 ///
-/// Den som gör ett sådant här arbete lovar att åtta byte går att läsa och
-/// skriva i raderna, `step` byte isär.
+/// Whoever makes one of these promises that eight bytes can be read and written in the rows,
+/// `step` bytes apart.
 pub struct Lay<'a> {
     pub block: &'a Block,
     pub to: *mut u8,
     pub step: usize,
-    /// Läggs till det som finns, annars ersätts det.
+    /// Added to what is there, otherwise it is replaced.
     pub add: bool,
 }
 
-/// Samma svar som `Lay` för ett block med bara likström, `level`, och en etta
-/// på plats 63 när den är jämn.
+/// The same result as `Lay` for a block with only DC, `level`, and a one at position 63 when it
+/// is even.
 pub struct LayFlat {
     pub level: i32,
     pub to: *mut u8,
@@ -159,8 +159,8 @@ pub struct LayFlat {
 }
 
 impl LayFlat {
-    /// Varje punkt är likströmmen genom åtta. Bara en exakt halva påverkas av
-    /// den lilla biten i det sista värdet, som växlar tecken i varje punkt.
+    /// Every pixel is the DC divided by eight. Only an exact half is affected by the small bit in
+    /// the last value, which changes sign at every pixel.
     #[inline(always)]
     fn parts(&self) -> (i32, bool) {
         ((self.level + 4) >> 3, self.level & 7 == 4)
@@ -172,7 +172,7 @@ impl Work for LayFlat {
     fn plain(self) {
         let (whole, wavy) = self.parts();
         for i in 0..64 {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             let to = unsafe { &mut *self.to.add(i / 8 * self.step + i % 8) };
             let base = if self.add { i32::from(*to) } else { 0 };
             *to = (base + whole - i32::from(wavy && (i / 8 + i) % 2 == 1)).clamp(0, 255) as u8;
@@ -184,13 +184,13 @@ impl Work for LayFlat {
         let whole = V::all(whole as i16);
         let mut rows = [whole; 2];
         if wavy {
-            // Minus ett i varannan punkt, och de andra punkterna i nästa rad.
+            // Minus one at every other pixel, and at the other pixels in the next row.
             let (even, odd) = (V::uneven(), V::uneven().swap2());
             let second = V::halves(0, -1);
             rows = [whole.plus(even.choose(odd, second)), whole.plus(odd)];
         }
         for y in (0..8).step_by(V::N / 8) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 let line = [self.to.add(y * self.step), self.to.wrapping_add((y + 1) * self.step)];
                 let new = rows[y % 2];
@@ -202,12 +202,12 @@ impl Work for LayFlat {
 
 impl Lay<'_> {
     /// # Safety
-    /// Åtta byte ska gå att läsa och skriva i åtta rader från `to`.
+    /// Eight bytes must be readable and writable in eight rows from `to`.
     #[inline(always)]
     unsafe fn all<R: Reals>(self) {
         let rows = transform::<R>(&self.block.0);
         for y in [0, 2, 4, 6] {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe { R::lay_two([rows[y], rows[y + 1]], [y, y + 1].map(|y| self.to.add(y * self.step)), self.add) };
         }
     }
@@ -216,17 +216,17 @@ impl Lay<'_> {
 impl Work for Lay<'_> {
     type Out = ();
     fn plain(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.all::<[f32; 8]>() }
     }
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.all::<V::Reals>() }
     }
 }
 
-/// Hela blocket som tal, från -256 till 255.
+/// The whole block as values, from -256 to 255.
 pub fn idct(input: &[i32; 64]) -> [i32; 64] {
     let mut rows = [[0.0; 8]; 8];
     for (place, &value) in input.iter().enumerate().filter(|v| *v.1 != 0) {
@@ -284,7 +284,7 @@ mod prov {
     fn alla_vägar_ger_samma_punkter() {
         for (i, values) in blocks().enumerate() {
             let mut block = Block::new();
-            // SAFETY: den enkla vägen går alltid. Alla vägar räknar raderna lika.
+            // SAFETY: the plain path always works. All paths compute the rows the same way.
             unsafe {
                 values.iter().enumerate().filter(|v| *v.1 != 0).for_each(|(place, &v)| block.push::<Simple>(place, v));
             }
@@ -311,7 +311,7 @@ mod prov {
     fn bara_likstrom_ger_samma_som_hela_rakningen() {
         for level in -2048..2048 {
             let mut block = Block::new();
-            // SAFETY: den enkla vägen går alltid.
+            // SAFETY: the plain path always works.
             unsafe {
                 block.push::<Simple>(0, level);
                 if level & 1 == 0 {

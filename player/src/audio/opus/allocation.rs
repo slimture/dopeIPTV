@@ -1,18 +1,18 @@
-//! Hur ramens bitar delas mellan banden (RFC 6716, avsnitt 4.3.3). Måste bli
-//! exakt som i kodaren, annars läses resten av ramen fel.
+//! How the frame's bits are divided between the bands (RFC 6716, section 4.3.3). Must be
+//! exactly as in the encoder, otherwise the rest of the frame is read wrong.
 use super::celt_tables::*;
 use super::range::Range;
 
 const BANDS: usize = 21;
 
 pub struct Allocation {
-    /// Åttondels bitar till formen.
+    /// Eighths of a bit for the shape.
     pub shape: [i32; BANDS],
-    /// Bitar till energin, per kanal.
+    /// Bits for the energy, per channel.
     pub fine: [i32; BANDS],
-    /// Band som får vänta när bitar blir över på slutet.
+    /// Bands that have to wait when bits are left over at the end.
     pub later: [bool; BANDS],
-    /// Banden från och med här har ingen form.
+    /// The bands from here on have no shape.
     pub coded: usize,
     pub intensity: usize,
     pub separate: bool,
@@ -30,7 +30,7 @@ pub fn read(
         (cap + 64) * size(band) >> 2
     });
 
-    // Extra till enskilda band.
+    // Extra for individual bands.
     let mut boosts = [0; BANDS];
     let (mut total, mut first_cost) = (range.total() * 8, 6);
     for band in start..end {
@@ -77,13 +77,13 @@ pub fn read(
         let tilt = (wide * width(band) * (tilt - 5 - log as i32) * ahead * (1 << (log + 3))) >> 6;
         if width(band) << log == 1 { tilt - wide * 8 } else { tilt }
     });
-    // Vad kvaliteten i tabellen ger, utan extra.
+    // What the quality in the table gives, without extra.
     let table = |quality: usize, band: usize| {
         let bits = if quality < 11 { (size(band) * ALLOCATION[band][quality]) >> 2 } else { caps[band] };
         if bits > 0 { (bits + tilts[band]).max(0) } else { bits }
     };
     let floor = wide * 8;
-    // Vad som går åt när band under sitt minsta bara får ett golv.
+    // What is used when bands below their minimum only get a floor.
     let sum = |bits: &dyn Fn(usize) -> i32| {
         let (mut sum, mut above) = (0, false);
         for band in (start..end).rev() {
@@ -139,7 +139,7 @@ pub fn read(
         spent += bits[band];
     }
 
-    // De högsta banden kan hoppas över, ett i taget.
+    // The highest bands can be skipped, one at a time.
     let mut coded = end;
     loop {
         let band = coded - 1;

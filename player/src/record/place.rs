@@ -1,4 +1,4 @@
-//! Dit det färdiga går: en fil, flera i samma mapp, eller den som tar emot.
+//! Where the finished parts go: a file, several in the same folder, or the receiver.
 use super::container::{Format, Leaf};
 use super::disk::{Disk, Patch};
 use super::fail::Fail;
@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 
 enum Way {
     File(Disk),
-    /// Mappen, och filerna som ska ligga säkert på disken när allt är klart.
+    /// The folder, and the files that are to be safely on the disk when everything is finished.
     Folder(PathBuf, Vec<String>),
     Flow(Taker),
 }
 
 pub struct Place {
     way: Way,
-    /// Bytes som är skrivna.
+    /// Bytes that are written.
     written: u64,
 }
 
@@ -24,7 +24,7 @@ impl Place {
         let way = match goal {
             Goal::Flow(taker) => Way::Flow(taker),
             Goal::File(path) => {
-                // Säger också till genast om det inte går att skriva i mappen.
+                // Also reports at once if the folder cannot be written to.
                 let disk = Disk::create(&path, format.grain())?;
                 if format == Format::Hls {
                     Way::Folder(Path::new(&path).parent().map(Path::to_owned).unwrap_or_default(), Vec::new())
@@ -40,7 +40,7 @@ impl Place {
         if let Way::File(disk) = &self.way { disk.written } else { self.written }
     }
 
-    /// Tar hand om allt som är färdigt.
+    /// Takes care of everything that is finished.
     pub fn write(&mut self, data: &mut Vec<u8>, leaves: Vec<Leaf>) -> Result<(), Fail> {
         match &mut self.way {
             Way::File(disk) => return disk.write(data),
@@ -53,7 +53,7 @@ impl Place {
                     self.written += data.map_or(0, |d| d.len() as u64);
                 }
                 if !taken {
-                    return Err("mottagaren ville inte ha mer".into());
+                    return Err("the receiver did not want any more".into());
                 }
             }
             Way::Folder(folder, all) => {
@@ -64,7 +64,7 @@ impl Place {
                         all.retain(|n| *n != name);
                         continue;
                     };
-                    // Den som läser ska aldrig se en halv fil.
+                    // Whoever reads must never see half a file.
                     let half = folder.join(format!("{name}.tmp"));
                     let done = std::fs::write(&half, &data).and_then(|()| std::fs::rename(&half, path));
                     if let Err(error) = done {
@@ -86,7 +86,7 @@ impl Place {
             Way::File(disk) => disk.finish(patches),
             Way::Folder(folder, all) => {
                 for name in all.drain(..) {
-                    // Alla disksystem kan inte lova något.
+                    // Not all file systems can promise anything.
                     let _ = File::open(folder.join(name)).and_then(|f| f.sync_all());
                 }
                 Ok(())

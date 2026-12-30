@@ -1,5 +1,5 @@
-//! Ritningen med Metal, utan skärm: samma facit som för OpenGL, och ytor från
-//! VideoToolbox mot samma bild ur minnet.
+//! Drawing with Metal, without a screen: the same reference as for OpenGL, and surfaces from
+//! VideoToolbox against the same picture from memory.
 #![cfg(target_vendor = "apple")]
 use dopeplayer::demux::{Codec, Demuxer, ts::TsDemuxer};
 use dopeplayer::draw::view::{View, Zoom};
@@ -24,14 +24,14 @@ mod rpu;
 use common::ffmpeg;
 
 fn renderer() -> Renderer {
-    // SAFETY: noll är systemets eget grafikkort.
+    // SAFETY: null is the system's own GPU.
     unsafe { Renderer::new(std::ptr::null()) }.unwrap()
 }
 
-/// Ritar på en ny yta och läser av den, som rött, grönt och blått.
+/// Draws on a new surface and reads it back, as red, green and blue.
 fn shown(renderer: &mut Renderer, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>, (w, h): (usize, usize), wide: bool) -> Vec<[u16; 3]> {
     let canvas = Canvas::new(renderer, w, h, wide).unwrap();
-    // SAFETY: ytan lever, och kommer från samma grafikkort.
+    // SAFETY: the surface is alive, and comes from the same GPU.
     unsafe { renderer.draw(canvas.raw(), wide, picture, text) }.unwrap();
     let (places, most) = if wide { ([20, 10, 0], 1023) } else { ([16, 8, 0], 255) };
     canvas.read().into_iter().map(|p| places.map(|s| (p >> s & most) as u16)).collect()
@@ -54,8 +54,8 @@ fn alla_format_som_standarderna() {
             let (worst, mean) = apart(&shown(&mut renderer, Some(&picture), None, size, wide), &right, if wide { 1023.0 } else { 255.0 });
             println!("{name}, HDR ut: {wide}: störst skillnad {worst:.2}, i medel {mean:.3}");
             let dithered = wide || plan.is_some() || format.depth.1 > 8;
-            // Avrundning och brus är 1,0. Resten är grafikkortets egen räkning:
-            // 0,08 i OpenGL på Linux och 0,107 på en M1 Pro, för P3.
+            // Rounding and noise are 1.0. The rest is the GPU's own arithmetic: 0.08 in OpenGL on Linux and 0.107
+            // on an M1 Pro, for P3.
             let most = if wide { 2.0 } else if dithered { 1.15 } else { 0.52 };
             assert!(worst < most && mean.abs() < if wide { 0.2 } else { 0.05 }, "{name} {wide}: {worst} {mean}");
         }
@@ -102,7 +102,7 @@ fn form_vridning_utsnitt_och_farger() {
         }
         assert!(worst < if tone.is_some() { 1.1 } else { 0.52 }, "{view:?} {file}: {worst:.2} av 255");
     }
-    // Dubbel storlek är mitten av bilden på en dubbelt så stor yta.
+    // Double size is the middle of the picture on a surface twice as large.
     renderer.set_view(own, 0);
     let large = shown(&mut renderer, Some(&picture), None, (1440, 1152), false);
     renderer.set_view(View { zoom: Zoom::Times(2.0), ..own }, 0);
@@ -149,15 +149,15 @@ fn undertexten_laggs_over_bilden() {
     assert!(shown(&mut renderer, Some(&grey), None, (1280, 720), false) == plain);
 }
 
-/// Som provet med samma namn i gl.rs.
+/// Like the test with the same name in gl.rs.
 #[test]
 fn programmets_bilder_ligger_overst_punkt_for_punkt() {
     let mut renderer = renderer();
     let (w, h) = (641usize, 363usize);
     let picture = picture(720, 576, (4, 3));
-    // Tittarens val gäller bilden men inte skyltarna.
+    // The viewer's choices apply to the picture but not to the signs.
     renderer.set_view(View { zoom: Zoom::Times(0.8), saturation: -50.0, ..View::default() }, 1);
-    // Nummer 2 ligger under nummer 9, två sticker ut och tre ligger helt utanför.
+    // Number 2 lies under number 9, two stick out and three lie entirely outside.
     let signs = [
         (2, [30, 20], (200, 99)), (9, [100, 50], (301, 77)), (10, [-20, -9], (50, 40)), (11, [600, 340], (90, 60)),
         (12, [641, 0], (5, 5)), (13, [i32::MAX, i32::MIN], (5, 5)), (14, [0, -5], (5, 5)),
@@ -184,9 +184,9 @@ fn programmets_bilder_ligger_overst_punkt_for_punkt() {
         let seen = shown(&mut renderer, picture, None, (w, h), false);
         let worst = seen.iter().zip(&right).flat_map(|(a, b)| [0, 1, 2].map(|c| (f64::from(a[c]) - b[c]).abs())).fold(0.0, f64::max);
         println!("skyltar, bild: {}, störst skillnad {worst:.2}", picture.is_some());
-        assert!(worst <= 1.6, "skillnad {worst}"); // Avrundas efter varje lager.
+        assert!(worst <= 1.6, "skillnad {worst}"); // Rounded after each layer.
         assert_eq!(renderer.overlay_uploads() - before, signs.len());
-        // Samma innehåll på en ny plats skickas inte igen, och nytt innehåll bara för sig.
+        // The same content in a new place is not sent again, and new content only by itself.
         sign([5, 5], (200, 99), 2).0.put(2, &mut all);
         sign([100, 50], (301, 77), 77).0.put(9, &mut all);
         renderer.set_overlays(Arc::new(all));
@@ -248,7 +248,7 @@ fn tittarens_tonkarta() {
     }
 }
 
-/// Dolby Vision räknas om till HDR, och sedan till skärmen, som i tests/gl.rs.
+/// Dolby Vision is converted to HDR, and then to the screen, as in tests/gl.rs.
 #[test]
 fn dolby_vision_pa_bada_sorters_skarm() {
     let mut renderer = renderer();
@@ -270,7 +270,7 @@ fn dolby_vision_pa_bada_sorters_skarm() {
             _ => 362 + y * 300 / 90,
         });
         let picture = Arc::new(Picture { dolby: Some(own.clone()), ..(*picture).clone() });
-        // Kurvorna räknar med bildens egna tal, också när den är vanlig HDR10.
+        // The curves work with the picture's own numbers, also when it is ordinary HDR10.
         let mut raw = Picture::clone(&picture);
         raw.format.colour.matrix = Matrix::Ipt;
         for wide in [false, true] {
@@ -282,10 +282,11 @@ fn dolby_vision_pa_bada_sorters_skarm() {
             far.sort_by(f64::total_cmp);
             let part = |share: f64| far[(far.len() as f64 * share) as usize];
             println!("kurvor {n}, HDR ut {wide}: 98 % under {:.2}, 99,9 % under {:.2}, störst {:.2} av {most}", part(0.98), part(0.999), far[far.len() - 1]);
-            // Kurvorna i provet har hopp mellan delarna, och där räcker flyttalen inte. De vanliga har inga.
+            // The curves in the test have jumps between the parts, and there the floats are not enough. The
+            // ordinary ones have none.
             assert!(part(if matches!(n, 0 | 6) { 0.999 } else { 0.98 }) < if wide { 2.0 } else { 1.15 });
         }
-        // En vanlig bild emellan märker inget.
+        // An ordinary picture in between notices nothing.
         assert!([false, true].map(|wide| self::shown(&mut renderer, Some(&usual), None, (320, 180), wide)) == before);
     }
 }
@@ -297,7 +298,7 @@ fn figurer_av_musiken() {
         renderer.set_figure(Some(Arc::new(figure)));
         shown(&mut renderer, None, None, (400, 200), false)
     });
-    // En bild går alltid före.
+    // A picture always goes first.
     let picture = colourful(format(64, 32, (0, 0)));
     let with = shown(&mut renderer, Some(&picture), None, (400, 200), false);
     renderer.set_figure(None);
@@ -305,7 +306,7 @@ fn figurer_av_musiken() {
     assert!(shown(&mut renderer, None, None, (400, 200), false).iter().all(|p| *p == [0; 3]));
 }
 
-/// Samma ström avkodad av kretsen och av programvaran, ritad av samma ritare.
+/// The same stream decoded by the chip and by software, drawn by the same renderer.
 #[test]
 fn kretsens_ytor_ritas_som_minnet() {
     let mut renderer = renderer();
@@ -342,7 +343,7 @@ fn kretsens_ytor_ritas_som_minnet() {
     }
 }
 
-/// Bara en mätning, som alltid skrivs ut.
+/// Only a measurement, which is always printed.
 #[test]
 fn farten_i_4k() {
     let mut renderer = renderer();
@@ -353,10 +354,10 @@ fn farten_i_4k() {
             let canvas = Canvas::new(&renderer, w, h, false).unwrap();
             let mut best = [f64::MAX; 2];
             for n in 0..12 {
-                // Två gånger samma bild: den andra gången är den redan på grafikkortet.
+                // The same picture twice: the second time it is already on the GPU.
                 for best in &mut best {
                     let start = Instant::now();
-                    // SAFETY: ytan lever.
+                    // SAFETY: the surface is alive.
                     unsafe { renderer.draw(canvas.raw(), false, Some(&pictures[n % 2]), None) }.unwrap();
                     *best = best.min(start.elapsed().as_secs_f64() * 1000.0);
                 }

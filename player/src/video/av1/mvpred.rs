@@ -1,19 +1,19 @@
-//! Rörelsefältet och förutsägelsen av rörelsevektorer: standardens 7.9
-//! (rörelsefältet ur referensbilderna), 7.10 (stacken av kandidater, grannar
-//! för OBMC och prov för lokal warp) och 7.19 (det som sparas om en färdig
-//! bild). Inget här beror på avkodarens huvudtyper: allt som processerna
-//! läser kommer som fält.
+//! The motion field and the prediction of motion vectors: 7.9 of the standard
+//! (the motion field from the reference pictures), 7.10 (the stack of candidates, neighbors
+//! for OBMC and samples for local warp) and 7.19 (what is saved about a finished
+//! picture). Nothing here depends on the main types of the decoder: everything the
+//! processes read comes in as fields.
 //!
-//! Ordningen för en bild: `motion_field_estimation` när bildhuvudet är läst
-//! (om use_ref_frame_mvs är 1), `find_mv_stack` för varje block med
-//! rörelsevektor innan blocket skrivs in i rutnätet, därefter
-//! `has_overlappable_candidates` och `find_warp_samples` där read_motion_mode
-//! frågar efter dem, och `save_motion_field` när bildens block är tolkade.
+//! The order for a picture: `motion_field_estimation` when the frame header has been read
+//! (if use_ref_frame_mvs is 1), `find_mv_stack` for each block with a
+//! motion vector before the block is written to the grid, then
+//! `has_overlappable_candidates` and `find_warp_samples` where read_motion_mode
+//! asks for them, and `save_motion_field` when the blocks of the picture are parsed.
 //!
-//! Allt går också att göra band för band, där ett band är 64 lumarader: ett
-//! block läser bara rörelsefältet i bandet där det börjar, det bandet beror
-//! bara på samma band i referensbildernas sparade fält, och det i sin tur
-//! bara på de rutor i referensbilden som ligger i bandet.
+//! Everything can also be done band by band, where a band is 64 luma rows: a
+//! block reads the motion field only in the band where it starts, that band depends
+//! only on the same band in the saved fields of the reference pictures, and that in turn
+//! only on the cells of the reference picture that lie in the band.
 use std::mem::take;
 use std::ops::Range;
 
@@ -21,13 +21,13 @@ use super::consts::*;
 use super::tables::{DIV_MULT, NUM_4X4_BLOCKS_HIGH, NUM_4X4_BLOCKS_WIDE};
 use super::types::{BLANK, GridRef, Mi, MiView, Mv};
 
-/// Vektorer under arbetet. Standarden räknar utan gräns, och en global vektor
-/// kan bli större än 16 bitar innan den kläms.
+/// Vectors while being worked on. The standard computes without a limit, and a global vector
+/// can exceed 16 bits before it is clamped.
 type Mv32 = [i32; 2];
 
-/// Två vektorer i ett ord, lista 0 nederst, så som de ligger i `Mi`: en
-/// kandidat jämförs och flyttas då som ett tal. Utan sammansatt förutsägelse
-/// är den övre halvan noll.
+/// Two vectors in one word, list 0 lowest, the way they are stored in `Mi`: a
+/// candidate is then compared and moved as one number. Without compound prediction
+/// the upper half is zero.
 type Pair = u64;
 
 #[inline(always)]
@@ -41,24 +41,24 @@ fn unpack(pair: Pair) -> [Mv; 2] {
     [mv(pair), mv(pair >> 32)]
 }
 
-/// En vektor åt andra hållet.
+/// A vector in the opposite direction.
 #[inline(always)]
 fn negated(mv: Mv) -> Mv {
     mv.map(i16::saturating_neg)
 }
 
-/// Vektorn i en lista.
+/// The vector in one list.
 #[inline(always)]
 fn one(pair: Pair, list: usize) -> u64 {
     pair >> (32 * list) & 0xffff_ffff
 }
 
-/// Globala vektorer mättas här. En giltig ström når inte över 2^18, så
-/// mättnaden märks aldrig där, och räkningen håller sig inom i32.
+/// Global vectors saturate here. A valid stream does not go above 2^18, so
+/// the saturation is never noticed there, and the arithmetic stays within i32.
 const MV_SAT: i64 = 1 << 24;
 
-/// Större mått än så här finns inte (MiRows och MiCols är högst 16384). Håller
-/// räkningen inom i32 vad anroparen än skickar in.
+/// There are no larger dimensions than this (MiRows and MiCols are at most 16384). Keeps
+/// the arithmetic within i32 whatever the caller passes in.
 const MI_LIMIT: usize = 1 << 20;
 
 #[inline(always)]
@@ -71,7 +71,7 @@ fn n4h(size: u8) -> i32 {
     i32::from(NUM_4X4_BLOCKS_HIGH[usize::from(size).min(BLOCK_SIZES - 1)])
 }
 
-/// Platsen i fälten för en referensbild LAST_FRAME..=ALTREF_FRAME.
+/// The position in the arrays for a reference picture LAST_FRAME..=ALTREF_FRAME.
 #[inline(always)]
 fn ref_index(ref_frame: i8) -> Option<usize> {
     if (LAST_FRAME..=ALTREF_FRAME).contains(&ref_frame) { Some(ref_frame as usize) } else { None }
@@ -87,14 +87,14 @@ fn narrow(mv: Mv32) -> Mv {
     [mv[0].clamp(-32768, 32767) as i16, mv[1].clamp(-32768, 32767) as i16]
 }
 
-/// Round2Signed, 4.7. `n` är minst 1.
+/// Round2Signed, 4.7. `n` is at least 1.
 #[inline(always)]
 fn round2signed(x: i64, n: i32) -> i64 {
-    // För negativa tal är -((-x + half) >> n) detsamma som (x + half - 1) >> n.
+    // For negative numbers -((-x + half) >> n) is the same as (x + half - 1) >> n.
     (x + (1i64 << (n - 1)) + (x >> 63)) >> n
 }
 
-/// Clip3, 4.7. Går till skillnad från `clamp` att anropa med `lo > hi`.
+/// Clip3, 4.7. Unlike `clamp` it can be called with `lo > hi`.
 #[inline(always)]
 fn clip3(lo: i32, hi: i32, v: i32) -> i32 {
     if v < lo {
@@ -106,16 +106,16 @@ fn clip3(lo: i32, hi: i32, v: i32) -> i32 {
     }
 }
 
-/// Ordningstalen för bilden som avkodas (5.5.1 och 5.9.2).
+/// The order hints of the picture being decoded (5.5.1 and 5.9.2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OrderInfo {
     pub enable_order_hint: bool,
-    /// OrderHintBits: 1 till 8 när enable_order_hint är satt.
+    /// OrderHintBits: 1 to 8 when enable_order_hint is set.
     pub order_hint_bits: u32,
     /// OrderHint.
     pub order_hint: i32,
-    /// OrderHints för LAST_FRAME..=ALTREF_FRAME, det vill säga
-    /// RefOrderHint[ ref_frame_idx[ i ] ]. Plats 0 används inte.
+    /// OrderHints for LAST_FRAME..=ALTREF_FRAME, that is
+    /// RefOrderHint[ ref_frame_idx[ i ] ]. Position 0 is not used.
     pub order_hints: [i32; 8],
 }
 
@@ -131,7 +131,7 @@ impl OrderInfo {
         (diff & (m - 1)) - (diff & m)
     }
 
-    /// RefFrameSignBias, 5.9.2: referensbilden visas efter den här bilden.
+    /// RefFrameSignBias, 5.9.2: the reference picture is shown after this picture.
     #[inline]
     pub fn ref_frame_sign_bias(&self, ref_frame: i8) -> bool {
         ref_index(ref_frame).is_some_and(|r| self.relative_dist(self.order_hints[r], self.order_hint) > 0)
@@ -139,16 +139,16 @@ impl OrderInfo {
 }
 
 // ---------------------------------------------------------------------------
-// 7.19 och 7.9: det sparade fältet och rörelsefältet
+// 7.19 and 7.9: the saved field and the motion field
 // ---------------------------------------------------------------------------
 
-/// En plats om 8x8 lumapunkter i det som sparas om en färdig bild (7.19):
-/// MfRefFrames och MfMvs på rutan (2 * y8 + 1, 2 * x8 + 1). Bara de rutorna
-/// läses av 7.9.
+/// A position of 8x8 luma pixels in what is saved about a finished picture (7.19):
+/// MfRefFrames and MfMvs at the cell (2 * y8 + 1, 2 * x8 + 1). Only those cells
+/// are read by 7.9.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavedMv {
     pub mv: Mv,
-    /// LAST_FRAME..=ALTREF_FRAME, eller NONE.
+    /// LAST_FRAME..=ALTREF_FRAME, or NONE.
     pub ref_frame: i8,
 }
 
@@ -158,23 +158,23 @@ impl Default for SavedMv {
     }
 }
 
-/// En plats om 8x8 lumapunkter i rörelsefältet (7.9). Standarden sparar sju
-/// färdiga vektorer per plats (MotionFieldMvs, en per referensbild), men alla
-/// sju räknas ur samma källa, så här sparas källan och vektorn räknas ut när
-/// den läses (`project`).
+/// A position of 8x8 luma pixels in the motion field (7.9). The standard saves seven
+/// finished vectors per position (MotionFieldMvs, one per reference picture), but all
+/// seven are computed from the same source, so here the source is saved and the vector is
+/// computed when it is read (`project`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MfMv {
-    /// Vektorn ur referensbildens sparade fält.
+    /// The vector from the saved field of the reference picture.
     pub mv: Mv,
-    /// Antalet bilder som vektorn spänner över (refOffset), 1 till 31. Noll
-    /// betyder att platsen är tom.
+    /// The number of pictures the vector spans (refOffset), 1 to 31. Zero
+    /// means that the position is empty.
     pub ref_offset: u8,
 }
 
 impl MfMv {
-    /// MotionFieldMvs för en referensbild dit avståndet är `ref_to_dst`, det
-    /// vill säga get_relative_dist( OrderHint, OrderHints[ ref ] ). `None` där
-    /// standarden har -32768.
+    /// MotionFieldMvs for a reference picture at the distance `ref_to_dst`, that
+    /// is get_relative_dist( OrderHint, OrderHints[ ref ] ). `None` where
+    /// the standard has -32768.
     #[inline]
     pub fn project(&self, ref_to_dst: i32) -> Option<[i32; 2]> {
         if self.ref_offset == 0 {
@@ -184,16 +184,16 @@ impl MfMv {
     }
 }
 
-/// 7.19 för raderna `rows8` (i enheter om 8 lumarader) i en bild som är
-/// färdigtolkad där: `out` får `mi_cols >> 1` platser per rad, första raden
-/// först. `order` är bildens egna ordningstal. Varje plats beror bara på sin
-/// egen ruta, så raderna går att spara i vilken ordning som helst.
+/// 7.19 for the rows `rows8` (in units of 8 luma rows) of a picture that is
+/// fully parsed there: `out` gets `mi_cols >> 1` positions per row, the first row
+/// first. `order` is the picture's own order hints. Each position depends only on its
+/// own cell, so the rows can be saved in any order.
 ///
-/// Rader utanför bilden hoppas över, och är `out` för kort fylls bara de
-/// rader som får plats.
+/// Rows outside the picture are skipped, and if `out` is too short only the
+/// rows that fit are filled.
 ///
-/// För bilder utan rörelsevektorer (KEY_FRAME, INTRA_ONLY_FRAME) behövs inget
-/// sparat fält: 7.9 läser det aldrig.
+/// Pictures without motion vectors (KEY_FRAME, INTRA_ONLY_FRAME) need no
+/// saved field: 7.9 never reads it.
 pub fn save_motion_field(
     mi: MiView<'_>,
     mi_rows: usize,
@@ -210,7 +210,7 @@ pub fn save_motion_field(
         return;
     }
     let past = past_refs(order);
-    // Rutor som vyn inte har (ska inte hända) sparas som tomma.
+    // Cells that the view does not have (should not happen) are saved as empty.
     let w8_mi = w8.min(mi.cols() >> 1);
     let h8_mi = h8.min(mi.rows() >> 1);
     for (row_out, y8) in out.chunks_exact_mut(w8).zip(start..end) {
@@ -222,21 +222,21 @@ pub fn save_motion_field(
     }
 }
 
-/// De referenser som pekar bakåt i tiden: bara deras vektorer sparas (7.19).
+/// The references that point back in time: only their vectors are saved (7.19).
 pub fn past_refs(order: &OrderInfo) -> [bool; 8] {
     std::array::from_fn(|r| ref_index(r as i8).is_some_and(|r| order.relative_dist(order.order_hints[r], order.order_hint) < 0))
 }
 
-/// 7.19 för den udda raden `row` av rutor, två rutor för varje plats i `out`,
-/// från kolumnen `col`. Rutorna i ett block ger samma svar, så det räknas en
-/// gång.
+/// 7.19 for the odd row `row` of cells, two cells for each position in `out`,
+/// from the column `col`. The cells in a block give the same answer, so it is computed
+/// once.
 pub fn save_motion_row(mi: MiView<'_>, row: usize, col: usize, past: &[bool; 8], out: &mut [SavedMv]) {
     let ids = mi.ids(row, col, 2 * out.len()).as_chunks::<2>().0;
     let mut at = 0;
     while let Some(&[_, id]) = ids.get(at) {
         let m = mi.block(id);
         let mut kept = SavedMv::default();
-        // Med index: en iterator över fälten kopierar dem via stacken först.
+        // With an index: an iterator over the arrays copies them via the stack first.
         for list in 0..2 {
             let (mv, r) = (m.mv[list], m.ref_frame[list]);
             let Some(index) = ref_index(r) else { continue };
@@ -246,8 +246,8 @@ pub fn save_motion_row(mi: MiView<'_>, row: usize, col: usize, past: &[bool; 8],
         }
         let from = at;
         at += 1;
-        // Ett block ligger i ett stycke på raden, så är det samma block längre
-        // bort är det samma emellan. Bara BLANK kan stå på flera ställen.
+        // A block is contiguous on the row, so if it is the same block further
+        // away it is the same in between. Only BLANK can be in several places.
         while id != BLANK && ids.get(at + 3).is_some_and(|two| two[1] == id) {
             at += 4;
         }
@@ -258,54 +258,54 @@ pub fn save_motion_row(mi: MiView<'_>, row: usize, col: usize, past: &[bool; 8],
     }
 }
 
-/// Det 7.9 behöver veta om en referensbild: det som 7.20 sparade om bilden
-/// på plats ref_frame_idx[ i ].
+/// What 7.9 needs to know about a reference picture: what 7.20 saved about the picture
+/// in slot ref_frame_idx[ i ].
 #[derive(Clone, Copy)]
 pub struct MfRef<'a> {
-    /// SavedRefFrames och SavedMvs så som `save_motion_field` skrev dem, med
-    /// `RefMiCols >> 1` kolumner. Hela bilden (`RefMiRows >> 1` rader) eller
-    /// bara en del av raderna, se `first_row8`. Läses inte om `intra` är satt
-    /// eller måtten skiljer sig från bildens.
+    /// SavedRefFrames and SavedMvs the way `save_motion_field` wrote them, with
+    /// `RefMiCols >> 1` columns. The whole picture (`RefMiRows >> 1` rows) or
+    /// only some of the rows, see `first_row8`. Not read if `intra` is set
+    /// or the dimensions differ from those of the picture.
     pub saved: GridRef<'a, SavedMv>,
-    /// Raden (i enheter om 8 lumarader) som `saved` börjar på: 0 när hela
-    /// bilden är med. Vyn behöver bara ha raderna i de band om åtta rader som
-    /// `rows8` rör vid, så en referensbild som fortfarande avkodas går att
-    /// läsa band för band. Platser som vyn saknar räknas som tomma.
+    /// The row (in units of 8 luma rows) that `saved` starts at: 0 when the whole
+    /// picture is included. The view only needs the rows in the bands of eight rows that
+    /// `rows8` touches, so a reference picture that is still being decoded can be
+    /// read band by band. Positions the view lacks count as empty.
     pub first_row8: usize,
-    /// RefMiRows och RefMiCols.
+    /// RefMiRows and RefMiCols.
     pub mi_rows: usize,
     pub mi_cols: usize,
-    /// RefFrameType är KEY_FRAME eller INTRA_ONLY_FRAME.
+    /// RefFrameType is KEY_FRAME or INTRA_ONLY_FRAME.
     pub intra: bool,
-    /// SavedOrderHints för LAST_FRAME..=ALTREF_FRAME: referensbildens egna
-    /// OrderHints. Plats 0 används inte.
+    /// SavedOrderHints for LAST_FRAME..=ALTREF_FRAME: the reference picture's own
+    /// OrderHints. Position 0 is not used.
     pub order_hints: [i32; 8],
 }
 
-/// Det 7.9 läser om bilden som avkodas och dess referensbilder.
+/// What 7.9 reads about the picture being decoded and its reference pictures.
 #[derive(Clone, Copy)]
 pub struct MfFrame<'a> {
     pub order: OrderInfo,
-    /// MiRows och MiCols.
+    /// MiRows and MiCols.
     pub mi_rows: usize,
     pub mi_cols: usize,
-    /// Referensbilderna LAST_FRAME..=ALTREF_FRAME (plats 0 används inte).
-    /// `None` där bilden saknas: då projiceras inget därifrån.
+    /// The reference pictures LAST_FRAME..=ALTREF_FRAME (position 0 is not used).
+    /// `None` where the picture is missing: nothing is then projected from there.
     pub refs: [Option<MfRef<'a>>; 8],
 }
 
-/// 7.9 för raderna `rows8` (i enheter om 8 lumarader): `out` får
-/// `mi_cols >> 1` platser per rad, första raden först. Rader utanför bilden
-/// hoppas över, och är `out` för kort fylls bara de rader som får plats.
+/// 7.9 for the rows `rows8` (in units of 8 luma rows): `out` gets
+/// `mi_cols >> 1` positions per row, the first row first. Rows outside the picture
+/// are skipped, and if `out` is too short only the rows that fit are filled.
 ///
-/// Projektionen flyttar aldrig en vektor ut ur sitt band om åtta sådana rader
-/// (64 lumarader, MAX_OFFSET_HEIGHT är 0), men inom bandet kan den hamna på
-/// en annan rad än den lästes från. Raderna i `rows8` beror alltså på de
-/// sparade fältens rader i de band som `rows8` rör vid, och på inget annat
-/// i fälten. Band för band, i vilken ordning som helst och i olika trådar,
-/// ger samma fält som hela bilden på en gång, så länge allt annat i `f`
-/// (ordningstalen, måtten och vilka referensbilder som finns) är detsamma i
-/// varje anrop.
+/// The projection never moves a vector out of its band of eight such rows
+/// (64 luma rows, MAX_OFFSET_HEIGHT is 0), but within the band it can end up in
+/// another row than it was read from. The rows in `rows8` thus depend on the
+/// rows of the saved fields in the bands that `rows8` touches, and on nothing else
+/// in the fields. Band by band, in any order and in different threads,
+/// gives the same field as the whole picture at once, as long as everything else in `f`
+/// (the order hints, the dimensions and which reference pictures exist) is the same in
+/// every call.
 pub fn motion_field_estimation(f: &MfFrame<'_>, rows8: Range<usize>, out: &mut [MfMv]) {
     let w8 = f.mi_cols.min(MI_LIMIT) >> 1;
     let h8 = f.mi_rows.min(MI_LIMIT) >> 1;
@@ -344,7 +344,7 @@ pub fn motion_field_estimation(f: &MfFrame<'_>, rows8: Range<usize>, out: &mut [
     }
 }
 
-/// 7.9.2. Svaret beror bara på bildernas mått och sort, aldrig på raderna.
+/// 7.9.2. The answer depends only on the dimensions and type of the pictures, never on the rows.
 fn project_ref(f: &MfFrame<'_>, src: i8, dst_sign: i32, rows: &Range<usize>, out: &mut [MfMv]) -> bool {
     let Some(r) = &f.refs[src as usize] else { return false };
     if r.mi_rows != f.mi_rows || r.mi_cols != f.mi_cols || r.intra {
@@ -358,7 +358,7 @@ fn project_ref(f: &MfFrame<'_>, src: i8, dst_sign: i32, rows: &Range<usize>, out
     if ref_to_cur.abs() > MAX_FRAME_DISTANCE {
         return true;
     }
-    // refOffset för varje srcRef, noll där platsen inte ska användas.
+    // refOffset for each srcRef, zero where the position must not be used.
     let mut offsets = [0u8; 8];
     let mut factors = [0i64; 8];
     let numerator = ref_to_cur * dst_sign;
@@ -374,8 +374,8 @@ fn project_ref(f: &MfFrame<'_>, src: i8, dst_sign: i32, rows: &Range<usize>, out
     if !any {
         return true;
     }
-    // En plats skrivs bara från sitt eget band om åtta rader. Av bandens
-    // rader läses de som vyn har.
+    // A position is written only from its own band of eight rows. Of the rows in
+    // the bands, those that the view has are read.
     let first = (rows.start & !7).max(r.first_row8);
     let last = ((rows.end + 7) & !7).min(h8).min(r.first_row8.saturating_add(r.saved.rows()));
     let w8_saved = w8.min(r.saved.cols());
@@ -383,14 +383,14 @@ fn project_ref(f: &MfFrame<'_>, src: i8, dst_sign: i32, rows: &Range<usize>, out
         let line = &r.saved.row(y8 - r.first_row8, 0, w8_saved);
         let mut x8 = 0;
         while x8 < w8_saved {
-            // Rutor efter varandra med samma vektor hamnar efter varandra.
+            // Consecutive cells with the same vector end up consecutively.
             let saved = line[x8];
             let run = x8;
             x8 += 1;
             while x8 < w8_saved && line[x8] == saved {
                 x8 += 1;
             }
-            // Noll också där inget finns sparat (NONE) och för INTRA_FRAME.
+            // Zero also where nothing is saved (NONE) and for INTRA_FRAME.
             let src_ref = usize::from(saved.ref_frame as u8);
             let Some(&ref_offset) = offsets.get(src_ref).filter(|&&offset| offset != 0) else { continue };
             let proj_mv = scale_mv(saved.mv, factors[src_ref & 7]);
@@ -402,8 +402,8 @@ fn project_ref(f: &MfFrame<'_>, src: i8, dst_sign: i32, rows: &Range<usize>, out
             let row_out = &mut out[(pos_y8 - rows.start) * w8..][..w8];
             let entry = MfMv { mv: saved.mv, ref_offset };
             let offset8 = dst_sign * offset8(proj_mv[1]);
-            // Hur långt åt sidan en plats får flyttas beror på vilken grupp om
-            // åtta den ligger i.
+            // How far sideways a position may be moved depends on which group of
+            // eight it lies in.
             let mut from = run;
             while from < x8 {
                 let base8 = from & !7;
@@ -428,7 +428,7 @@ fn get_mv_projection(mv: Mv, numerator: i32, denominator: i32) -> Mv32 {
     scale_mv(mv, projection_factor(numerator, denominator))
 }
 
-/// clippedNumerator * Div_Mult[ clippedDenominator ] i 7.9.3.
+/// clippedNumerator * Div_Mult[ clippedDenominator ] in 7.9.3.
 #[inline(always)]
 fn projection_factor(numerator: i32, denominator: i32) -> i64 {
     let clipped_denominator = denominator.clamp(0, MAX_FRAME_DISTANCE) as usize;
@@ -442,15 +442,15 @@ fn scale_mv(mv: Mv, factor: i64) -> Mv32 {
     [scale(mv[0]), scale(mv[1])]
 }
 
-/// 7.9.4: så många platser flyttar vektorns ena led.
+/// 7.9.4: the number of positions that one component of the vector moves.
 #[inline(always)]
 fn offset8(delta: i32) -> i32 {
     let shift = 3 + 1 + MI_SIZE_LOG2;
     if delta >= 0 { delta >> shift } else { -((-delta) >> shift) }
 }
 
-/// 7.9.4, funktionen project: platsen dit vektorn pekar, eller `None` om den
-/// hamnar för långt bort.
+/// 7.9.4, the function project: the position the vector points to, or `None` if it
+/// ends up too far away.
 #[inline(always)]
 fn project(v8: i32, delta: i32, dst_sign: i32, max8: i32, max_off8: i32) -> Option<usize> {
     let base8 = (v8 >> 3) << 3;
@@ -459,76 +459,76 @@ fn project(v8: i32, delta: i32, dst_sign: i32, max8: i32, max_off8: i32) -> Opti
 }
 
 // ---------------------------------------------------------------------------
-// 7.10: indata och resultat
+// 7.10: input and result
 // ---------------------------------------------------------------------------
 
-/// Det som gäller hela bilden och tilen när ett block avkodas.
+/// What applies to the whole picture and the tile when a block is decoded.
 #[derive(Clone, Copy)]
 pub struct MvFrame<'a> {
-    /// Bildens rutor: MiSizes, YModes, RefFrames, Mvs och IsInters. Bara
-    /// redan avkodade block i samma tile läses.
+    /// The cells of the picture: MiSizes, YModes, RefFrames, Mvs and IsInters. Only
+    /// already decoded blocks in the same tile are read.
     pub mi: MiView<'a>,
-    /// MiRows och MiCols, alltid jämna.
+    /// MiRows and MiCols, always even.
     pub mi_rows: usize,
     pub mi_cols: usize,
-    /// Tilens gränser: MiRowStart, MiRowEnd, MiColStart och MiColEnd.
+    /// The bounds of the tile: MiRowStart, MiRowEnd, MiColStart and MiColEnd.
     pub mi_row_start: usize,
     pub mi_row_end: usize,
     pub mi_col_start: usize,
     pub mi_col_end: usize,
-    /// GmType och gm_params för LAST_FRAME..=ALTREF_FRAME. Plats 0 används
-    /// inte.
+    /// GmType and gm_params for LAST_FRAME..=ALTREF_FRAME. Position 0 is not
+    /// used.
     pub gm_type: [u8; 8],
     pub gm_params: [[i32; 6]; 8],
     pub allow_high_precision_mv: bool,
     pub force_integer_mv: bool,
-    /// Bildens ordningstal. RefFrameSignBias räknas ur dem.
+    /// The order hints of the picture. RefFrameSignBias is computed from them.
     pub order: OrderInfo,
-    /// Rörelsefältet från `motion_field_estimation` med `MiRows >> 1` rader
-    /// och `MiCols >> 1` kolumner när use_ref_frame_mvs är 1, annars `None`.
+    /// The motion field from `motion_field_estimation` with `MiRows >> 1` rows
+    /// and `MiCols >> 1` columns when use_ref_frame_mvs is 1, otherwise `None`.
     pub motion_field: Option<GridRef<'a, MfMv>>,
 }
 
-/// Blocket som avkodas. Det är inte inskrivet i `MvFrame::mi` ännu.
+/// The block being decoded. It is not written to `MvFrame::mi` yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MvBlock {
-    /// MiRow, MiCol och MiSize.
+    /// MiRow, MiCol and MiSize.
     pub mi_row: usize,
     pub mi_col: usize,
     pub mi_size: u8,
-    /// RefFrame. Med intrabc: INTRA_FRAME och NONE.
+    /// RefFrame. With intrabc: INTRA_FRAME and NONE.
     pub ref_frame: [i8; 2],
-    /// Rutan snett upp till höger, (MiRow - 1, MiCol + bredden), är redan
-    /// avkodad i den här bilden: standardens "RefFrames[ mvRow ][ mvCol ][ 0 ]
-    /// has been written for this frame". Läses bara om rutan ligger i tilen.
-    /// Det är samma sak som BlockDecoded för luma på den platsen (5.11.3).
+    /// The cell diagonally up to the right, (MiRow - 1, MiCol + the width), is already
+    /// decoded in this picture: the standard's "RefFrames[ mvRow ][ mvCol ][ 0 ]
+    /// has been written for this frame". Read only if the cell lies in the tile.
+    /// It is the same thing as BlockDecoded for luma at that position (5.11.3).
     pub top_right_written: bool,
 }
 
-/// Resultatet av 7.10.2 för ett block.
+/// The result of 7.10.2 for a block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MvStack {
     /// NumMvFound.
     pub num_mv_found: usize,
-    /// NewMvCount när processen är klar.
+    /// NewMvCount when the process is finished.
     pub new_mv_count: usize,
-    /// RefStackMv[ idx ][ lista ], klämda och mättade till 16 bitar. Utan
-    /// sammansatt förutsägelse är lista 1 noll. Plats 0 och 1 är alltid
-    /// skrivna, också när NumMvFound är mindre än 2; resten är noll från
-    /// NumMvFound och uppåt.
+    /// RefStackMv[ idx ][ list ], clamped and saturated to 16 bits. Without
+    /// compound prediction list 1 is zero. Positions 0 and 1 are always
+    /// written, also when NumMvFound is less than 2; the rest are zero from
+    /// NumMvFound and up.
     pub ref_stack_mv: [[Mv; 2]; MAX_REF_MV_STACK_SIZE],
     /// WeightStack.
     pub weight_stack: [i32; MAX_REF_MV_STACK_SIZE],
-    /// GlobalMvs, mättade till 16 bitar.
+    /// GlobalMvs, saturated to 16 bits.
     pub global_mvs: [Mv; 2],
-    /// NewMvContext, RefMvContext och ZeroMvContext.
+    /// NewMvContext, RefMvContext and ZeroMvContext.
     pub new_mv_context: usize,
     pub ref_mv_context: usize,
     pub zero_mv_context: usize,
 }
 
 impl MvStack {
-    /// DrlCtxStack[ idx ], 7.10.2.14. Räknas när den läses: få block gör det.
+    /// DrlCtxStack[ idx ], 7.10.2.14. Computed when it is read: few blocks do that.
     #[inline]
     pub fn drl_ctx(&self, idx: usize) -> usize {
         match self.weight_stack.get(idx..idx + 2) {
@@ -544,18 +544,18 @@ impl MvStack {
     }
 }
 
-/// Resultatet av 7.10.4 för ett block.
+/// The result of 7.10.4 for a block.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WarpSamples {
     /// NumSamples.
     pub num_samples: usize,
     /// NumSamplesScanned.
     pub num_samples_scanned: usize,
-    /// CandList: de första `num_samples` gäller.
+    /// CandList: the first `num_samples` are valid.
     pub cand_list: [[i32; 4]; LEAST_SQUARES_SAMPLES_MAX],
 }
 
-/// Bilden, tilen och blocket, med gränser som aldrig når utanför vyn.
+/// The picture, the tile and the block, with bounds that never reach outside the view.
 struct Ctx<'a> {
     f: &'a MvFrame<'a>,
     mi_rows: i32,
@@ -572,7 +572,7 @@ struct Ctx<'a> {
     precision: Precision,
 }
 
-/// Vad lower_mv_precision gör i bilden.
+/// What lower_mv_precision does in the picture.
 #[derive(Clone, Copy)]
 enum Precision {
     Eighth,
@@ -608,7 +608,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// lower_mv_precision, 7.10.2.10, för båda vektorerna.
+    /// lower_mv_precision, 7.10.2.10, for both vectors.
     #[inline(always)]
     fn lower(&self, pair: Pair) -> Pair {
         const ONES: u64 = 0x0001_0001_0001_0001;
@@ -616,8 +616,8 @@ impl<'a> Ctx<'a> {
         match self.precision {
             Precision::Eighth => pair,
             Precision::Quarter => {
-                // Udda tal går ett steg mot noll: ett läggs till de negativa,
-                // utan att något rinner över i nästa tal, och sista biten bort.
+                // Odd numbers go one step toward zero: one is added to the negative ones,
+                // without anything overflowing into the next number, and the last bit is removed.
                 let up = pair >> 15 & ONES;
                 (((pair & !SIGNS) + up) ^ (pair & SIGNS)) & !ONES
             }
@@ -638,23 +638,23 @@ impl<'a> Ctx<'a> {
         col >= self.col_start && col < self.col_end && row >= self.row_start && row < self.row_end
     }
 
-    /// Rutan på en plats inom bilden.
+    /// The cell at a position within the picture.
     #[inline(always)]
     fn mi(&self, row: i32, col: i32) -> &'a Mi {
         self.f.mi.at(row as usize, col as usize)
     }
 
-    /// GmType för blockets referensbild i en lista.
+    /// GmType for the block's reference picture in one list.
     #[inline(always)]
     fn gm_type(&self, list: usize) -> u8 {
         ref_index(self.ref_frame[list]).map_or(IDENTITY, |r| self.f.gm_type[r])
     }
 }
 
-/// RefStackMv och det som hör till den medan 7.10.2 pågår.
+/// RefStackMv and what belongs to it while 7.10.2 is in progress.
 #[derive(Default)]
 struct Stack {
-    /// RefStackMv. Utan sammansatt förutsägelse är lista 1 alltid noll.
+    /// RefStackMv. Without compound prediction list 1 is always zero.
     mv: [Pair; MAX_REF_MV_STACK_SIZE],
     /// WeightStack.
     weight: [i32; MAX_REF_MV_STACK_SIZE],
@@ -663,18 +663,18 @@ struct Stack {
     new_mv_count: usize,
     found_match: bool,
     zero_mv_context: usize,
-    /// GlobalMvs, mättade till 16 bitar. En giltig ström når aldrig så långt
-    /// bort i bilden, och efter klämningen blir svaret detsamma.
+    /// GlobalMvs, saturated to 16 bits. A valid stream never reaches that far
+    /// away in the picture, and after the clamping the answer is the same.
     global: Pair,
-    /// Den globala vektorn gäller i stället för en ruta som använder den:
-    /// GmType är större än TRANSLATION, för varje lista.
+    /// The global vector applies instead for a cell that uses it:
+    /// GmType is greater than TRANSLATION, for each list.
     warps: [bool; 2],
 }
 
 impl Stack {
-    /// Lägger vikten på kandidaten om den redan finns i stacken. Annars
-    /// läggs den sist, om det finns plats. Svarar med dess plats, som ligger
-    /// utanför stacken om den inte kom med.
+    /// Adds the weight to the candidate if it is already in the stack. Otherwise
+    /// it is appended, if there is room. Returns its position, which is
+    /// outside the stack if it was not included.
     #[inline]
     fn add(&mut self, cand: Pair, weight: i32) -> usize {
         let n = self.num;
@@ -692,12 +692,12 @@ impl Stack {
 }
 
 // ---------------------------------------------------------------------------
-// 7.10.2: stacken av kandidater
+// 7.10.2: the stack of candidates
 // ---------------------------------------------------------------------------
 
-/// 7.10.2: kandidaterna för blockets rörelsevektorer och kontexterna för
-/// new_mv, zero_mv, ref_mv och drl_mode. `is_compound` är som i standarden
-/// (RefFrame[ 1 ] > INTRA_FRAME, och 0 med intrabc). Allt i `out` skrivs om.
+/// 7.10.2: the candidates for the motion vectors of the block and the contexts for
+/// new_mv, zero_mv, ref_mv and drl_mode. `is_compound` is as in the standard
+/// (RefFrame[ 1 ] > INTRA_FRAME, and 0 with intrabc). Everything in `out` is rewritten.
 pub fn find_mv_stack(f: &MvFrame<'_>, b: &MvBlock, is_compound: bool, out: &mut MvStack) {
     let c = Ctx::new(f, b);
     let mut s = Stack::default();
@@ -726,7 +726,7 @@ pub fn find_mv_stack(f: &MvFrame<'_>, b: &MvBlock, is_compound: bool, out: &mut 
     if let Some(field) = f.motion_field {
         temporal_scan(&c, &mut s, &Tpl::new(&c, field, is_compound), is_compound);
     }
-    // Rutan snett upp till vänster är alltid avkodad om den ligger i tilen.
+    // The cell diagonally up to the left is always decoded if it lies in the tile.
     scan_point(&c, &mut s, -1, -1, is_compound, true);
     found_above_match |= take(&mut s.found_match);
     scan_row(&c, &mut s, -3, is_compound);
@@ -833,7 +833,7 @@ fn scan_col(c: &Ctx<'_>, s: &mut Stack, mut delta_col: i32, is_compound: bool) {
     }
 }
 
-/// 7.10.2.4. `written` säger om rutan redan är avkodad i den här bilden.
+/// 7.10.2.4. `written` says whether the cell is already decoded in this picture.
 fn scan_point(c: &Ctx<'_>, s: &mut Stack, delta_row: i32, delta_col: i32, is_compound: bool, written: bool) {
     let mv_row = c.mi_row + delta_row;
     let mv_col = c.mi_col + delta_col;
@@ -842,11 +842,11 @@ fn scan_point(c: &Ctx<'_>, s: &mut Stack, delta_row: i32, delta_col: i32, is_com
     }
 }
 
-/// Rörelsefältet och avstånden till blockets referensbilder.
+/// The motion field and the distances to the reference pictures of the block.
 struct Tpl<'a> {
     field: GridRef<'a, MfMv>,
-    /// get_relative_dist( OrderHint, OrderHints[ RefFrame[ lista ] ] ), eller
-    /// `None` där det inte finns något fält att läsa.
+    /// get_relative_dist( OrderHint, OrderHints[ RefFrame[ list ] ] ), or
+    /// `None` where there is no field to read.
     ref_to_dst: [Option<i32>; 2],
 }
 
@@ -865,8 +865,8 @@ fn temporal_scan(c: &Ctx<'_>, s: &mut Stack, t: &Tpl<'_>, is_compound: bool) {
     let step_w4 = if c.bw4 >= 16 { 4 } else { 2 };
     let step_h4 = if c.bh4 >= 16 { 4 } else { 2 };
     let mut last = LastTpl::default();
-    // Den första platsen avgör zero_mv_context och går för sig. Av de andra
-    // har de flesta samma källa som den förra.
+    // The first position decides zero_mv_context and is done separately. Most of
+    // the others have the same source as the previous one.
     add_tpl_ref_mv(c, s, t, 0, 0, is_compound, &mut last);
     let mut from = step_w4;
     let end_col = (c.mi_col + c.bw4.min(16)).min(c.col_end);
@@ -894,7 +894,7 @@ fn temporal_scan(c: &Ctx<'_>, s: &mut Stack, t: &Tpl<'_>, is_compound: bool) {
     if allow_extension {
         let tpl_sample_pos = [[c.bh4, -2], [c.bh4, c.bw4], [c.bh4 - 2, c.bw4]];
         for [delta_row, delta_col] in tpl_sample_pos {
-            // check_sb_border: platsen ligger i samma 64x64.
+            // check_sb_border: the position lies in the same 64x64.
             let row = (c.mi_row & 15) + delta_row;
             let col = (c.mi_col & 15) + delta_col;
             if row >= 0 && row < 16 && col >= 0 && col < 16 {
@@ -904,9 +904,9 @@ fn temporal_scan(c: &Ctx<'_>, s: &mut Stack, t: &Tpl<'_>, is_compound: bool) {
     }
 }
 
-/// Den senaste platsen i rörelsefältet som gav en kandidat, och var i stacken
-/// den ligger (utanför om stacken var full). Under svepet läggs bara
-/// kandidater till sist, så platsen gäller tills det är klart.
+/// The latest position in the motion field that gave a candidate, and where in the stack
+/// that is (outside if the stack was full). During the scan candidates are only
+/// appended, so the position is valid until it is finished.
 struct LastTpl {
     entry: MfMv,
     idx: usize,
@@ -914,7 +914,7 @@ struct LastTpl {
 
 impl Default for LastTpl {
     fn default() -> Self {
-        // En tom plats ger aldrig någon kandidat.
+        // An empty position never gives a candidate.
         Self { entry: MfMv::default(), idx: usize::MAX }
     }
 }
@@ -937,8 +937,8 @@ fn add_tpl_ref_mv(c: &Ctx<'_>, s: &mut Stack, t: &Tpl<'_>, delta_row: i32, delta
         return;
     }
     let entry = *t.field.at(y8, x8);
-    // Samma källa ger samma kandidat igen. Den första platsen, som också
-    // avgör zero_mv_context, har ingen före sig.
+    // The same source gives the same candidate again. The first position, which also
+    // decides zero_mv_context, has none before it.
     if entry == last.entry {
         if let Some(weight) = s.weight[..s.num].get_mut(last.idx) {
             *weight += 2;
@@ -984,7 +984,7 @@ fn add_ref_mv_candidate(c: &Ctx<'_>, s: &mut Stack, cand: &Mi, is_compound: bool
 #[inline]
 fn search_stack(c: &Ctx<'_>, s: &mut Stack, cand: &Mi, cand_list: usize, weight: i32) {
     let cand_mode = cand.y_mode;
-    // Min( Block_Width, Block_Height ) >= 8 krävs för att den globala ska gälla.
+    // Min( Block_Width, Block_Height ) >= 8 is required for the global one to apply.
     let global = s.warps[0]
         && (cand_mode == GLOBALMV || cand_mode == GLOBAL_GLOBALMV)
         && n4w(cand.mi_size).min(n4h(cand.mi_size)) >= 2;
@@ -1033,8 +1033,8 @@ fn lower_mv_precision(f: &MvFrame<'_>, cand_mv: &mut Mv32) {
     }
 }
 
-/// 7.10.2.11: bubbelsortering efter vikt, störst först. Lika vikter byter
-/// aldrig plats.
+/// 7.10.2.11: bubble sort by weight, largest first. Equal weights never
+/// swap places.
 fn sort(s: &mut Stack, start: usize, mut end: usize) {
     while end > start {
         let mut new_end = start;
@@ -1049,7 +1049,7 @@ fn sort(s: &mut Stack, start: usize, mut end: usize) {
     }
 }
 
-/// RefIdMvs, RefDiffMvs och antalen i dem, för 7.10.2.12 och 7.10.2.13.
+/// RefIdMvs, RefDiffMvs and their counts, for 7.10.2.12 and 7.10.2.13.
 #[derive(Default)]
 struct ExtraMvs {
     ref_id_count: [usize; 2],
@@ -1058,7 +1058,7 @@ struct ExtraMvs {
     ref_diff_mvs: [[Mv; 2]; 2],
 }
 
-/// 7.10.2.12. Anropas bara när NumMvFound är mindre än 2.
+/// 7.10.2.12. Called only when NumMvFound is less than 2.
 fn extra_search(c: &Ctx<'_>, s: &mut Stack, is_compound: bool) {
     let mut extra = ExtraMvs::default();
     let w4 = c.bw4.min(16).min(c.mi_cols - c.mi_col);
@@ -1110,7 +1110,7 @@ fn extra_search(c: &Ctx<'_>, s: &mut Stack, is_compound: bool) {
             }
         }
     } else {
-        // NumMvFound räknas inte upp för de här.
+        // NumMvFound is not incremented for these.
         for idx in s.num..2 {
             s.mv[idx] = s.global;
         }
@@ -1147,7 +1147,7 @@ fn add_extra_mv_candidate(c: &Ctx<'_>, s: &mut Stack, extra: &mut ExtraMvs, cand
             }
             let cand_mv = pack(cand_mv);
             let n = s.num;
-            // Hit kommer man med högst två i stacken, så platsen finns.
+            // At most two are in the stack at this point, so the position exists.
             if n < MAX_REF_MV_STACK_SIZE && !s.mv[..n].contains(&cand_mv) {
                 s.mv[n] = cand_mv;
                 s.weight[n] = 2;
@@ -1157,7 +1157,7 @@ fn add_extra_mv_candidate(c: &Ctx<'_>, s: &mut Stack, extra: &mut ExtraMvs, cand
     }
 }
 
-/// 7.10.2.14, och resultatet ut till anroparen.
+/// 7.10.2.14, and the result out to the caller.
 fn context_and_clamping(
     c: &Ctx<'_>,
     s: &mut Stack,
@@ -1169,8 +1169,8 @@ fn context_and_clamping(
 ) {
     let num = s.num;
 
-    // clamp_mv_row och clamp_mv_col, 5.11.53 och 5.11.54, med MV_BORDER och
-    // blockets mått i åttondelar som marginal.
+    // clamp_mv_row and clamp_mv_col, 5.11.53 and 5.11.54, with MV_BORDER and
+    // the block dimensions in eighths as the margin.
     let unit = MI_SIZE as i32 * 8;
     let row_border = MV_BORDER + c.bh4 * 4 * 8;
     let col_border = MV_BORDER + c.bw4 * 4 * 8;
@@ -1206,21 +1206,21 @@ fn context_and_clamping(
 }
 
 // ---------------------------------------------------------------------------
-// 7.10.3 och 7.10.4
+// 7.10.3 and 7.10.4
 // ---------------------------------------------------------------------------
 
-/// 7.10.3: blocket har grannar ovanför eller till vänster som hämtar från en
-/// annan bild. AvailU och AvailL räknas här, som i decode_block (5.11.5).
+/// 7.10.3: the block has neighbors above or to the left that predict from
+/// another picture. AvailU and AvailL are computed here, as in decode_block (5.11.5).
 ///
-/// Förutsättning: blocket är minst 8x8, som när read_motion_mode (5.11.27)
-/// frågar. För mindre block pekar `x4 | 1` och `y4 | 1` på rutor som kanske
-/// inte är avkodade än.
+/// Precondition: the block is at least 8x8, as when read_motion_mode (5.11.27)
+/// asks. For smaller blocks `x4 | 1` and `y4 | 1` point to cells that may
+/// not be decoded yet.
 pub fn has_overlappable_candidates(f: &MvFrame<'_>, b: &MvBlock) -> bool {
     let c = Ctx::new(f, b);
     if c.is_inside(c.mi_row - 1, c.mi_col) {
         let mut x4 = c.mi_col;
         while x4 < c.mi_cols.min(c.mi_col + c.bw4) {
-            // MiCols är jämnt, så x4 | 1 ligger i bilden; `min` skyddar annars.
+            // MiCols is even, so x4 | 1 lies in the picture; `min` protects otherwise.
             if c.mi(c.mi_row - 1, (x4 | 1).min(c.mi_cols - 1)).ref_frame[0] > INTRA_FRAME {
                 return true;
             }
@@ -1239,11 +1239,11 @@ pub fn has_overlappable_candidates(f: &MvFrame<'_>, b: &MvBlock) -> bool {
     false
 }
 
-/// 7.10.4: grannarnas rörelsevektorer som prov för lokal warp. `mv` är
-/// blockets egen vektor Mv[ 0 ], som assign_mv just har gett.
+/// 7.10.4: the motion vectors of the neighbors as samples for local warp. `mv` is
+/// the block's own vector Mv[ 0 ], which assign_mv has just given.
 ///
-/// Förutsättning, som i read_motion_mode (5.11.27): blocket är minst 8x8 och
-/// har en enda referensbild.
+/// Precondition, as in read_motion_mode (5.11.27): the block is at least 8x8 and
+/// has a single reference picture.
 #[inline(always)]
 pub fn find_warp_samples(f: &MvFrame<'_>, b: &MvBlock, mv: Mv) -> WarpSamples {
     let c = Ctx::new(f, b);
@@ -1301,7 +1301,7 @@ pub fn find_warp_samples(f: &MvFrame<'_>, b: &MvBlock, mv: Mv) -> WarpSamples {
     samples
 }
 
-/// 7.10.4.2. `written` säger om rutan redan är avkodad i den här bilden.
+/// 7.10.4.2. `written` says whether the cell is already decoded in this picture.
 fn add_sample(c: &Ctx<'_>, samples: &mut WarpSamples, mv: Mv, delta_row: i32, delta_col: i32, written: bool) {
     if samples.num_samples_scanned >= LEAST_SQUARES_SAMPLES_MAX {
         return;
@@ -1341,7 +1341,7 @@ mod tests {
     use super::super::types::MI_INTER;
     use super::*;
 
-    /// Slumptal utan yttre hjälp (xorshift).
+    /// Random numbers without outside help (xorshift).
     struct Rng(u64);
 
     impl Rng {
@@ -1352,7 +1352,7 @@ mod tests {
             self.0
         }
 
-        /// Ett tal i lo..=hi.
+        /// A number in lo..=hi.
         fn range(&mut self, lo: i32, hi: i32) -> i32 {
             (i64::from(lo) + ((self.next() >> 31) % (i64::from(hi) - i64::from(lo) + 1) as u64) as i64) as i32
         }
@@ -1377,7 +1377,7 @@ mod tests {
             MiView::from_slice(&self.mi, self.cols, self.rows, self.cols)
         }
 
-        /// Skriver ett block i alla dess rutor inom bilden, som decode_block.
+        /// Writes a block to all its cells within the picture, like decode_block.
         fn put(&mut self, row: usize, col: usize, m: Mi) {
             for r in row..(row + n4h(m.mi_size) as usize).min(self.rows) {
                 for c in col..(col + n4w(m.mi_size) as usize).min(self.cols) {
@@ -1391,7 +1391,7 @@ mod tests {
         Mi { mv, ref_frame, mi_size, y_mode, flags: MI_INTER, ..Mi::default() }
     }
 
-    /// En tile över hela bilden, inga globala rörelser, åttondels punkter.
+    /// One tile across the whole picture, no global motion, eighth-pixel precision.
     fn frame(grid: &Grid) -> MvFrame<'_> {
         MvFrame {
             mi: grid.view(),
@@ -1433,7 +1433,7 @@ mod tests {
         assert_eq!(order.relative_dist(5, 5), 0);
         let off = OrderInfo { enable_order_hint: false, order_hint_bits: 0, ..OrderInfo::default() };
         assert_eq!(off.relative_dist(1, 15), 0);
-        // Tecknet säger om referensbilden kommer efter bilden.
+        // The sign says whether the reference picture comes after the picture.
         let mut order = OrderInfo { enable_order_hint: true, order_hint_bits: 5, order_hint: 10, order_hints: [0; 8] };
         order.order_hints[LAST_FRAME as usize] = 9;
         order.order_hints[ALTREF_FRAME as usize] = 12;
@@ -1463,7 +1463,7 @@ mod tests {
         assert_eq!(lower(&f, 12), [8, -8]);
         assert_eq!(lower(&f, 13), [16, -16]);
         assert_eq!(lower(&f, 0), [0, 0]);
-        // Båda vektorerna på en gång ger samma tal, för varje värde.
+        // Both vectors at once give the same numbers, for every value.
         for (high, whole) in [(true, false), (false, false), (false, true)] {
             (f.allow_high_precision_mv, f.force_integer_mv) = (high, whole);
             let b = MvBlock { mi_row: 0, mi_col: 0, mi_size: BLOCK_8X8, ref_frame: [LAST_FRAME, NONE], top_right_written: false };
@@ -1482,8 +1482,8 @@ mod tests {
 
     #[test]
     fn tom_omgivning_ger_globala_vektorer() {
-        // Först ett block ensamt i tilens hörn, sedan ett mitt bland block
-        // som inte har några rörelsevektorer.
+        // First a block alone in the corner of the tile, then one among blocks
+        // that have no motion vectors.
         let grid = Grid::new(16, 16);
         let mut f = frame(&grid);
         f.gm_type[LAST_FRAME as usize] = TRANSLATION;
@@ -1519,7 +1519,7 @@ mod tests {
         let r = LAST_FRAME as usize;
         f.gm_type[r] = ROTZOOM;
         f.gm_params[r] = [1 << 13, -(1 << 14), (1 << 16) + 4096, -2048, 2048, (1 << 16) + 4096];
-        // Blockets mitt: x = 8 * 4 + 8 - 1 = 39, y = 4 * 4 + 8 - 1 = 23.
+        // The center of the block: x = 8 * 4 + 8 - 1 = 39, y = 4 * 4 + 8 - 1 = 23.
         let xc = 4096 * 39 - 2048 * 23 + (1 << 13);
         let yc = 2048 * 39 + 4096 * 23 - (1 << 14);
         let b = block(4, 8, BLOCK_16X16, SINGLE);
@@ -1528,11 +1528,11 @@ mod tests {
         f.allow_high_precision_mv = false;
         let s = stack(&f, &b);
         assert_eq!(s.global_mvs[0], [(((yc + 8192) >> 14) * 2) as i16, (((xc + 8192) >> 14) * 2) as i16]);
-        // Negativa tal rundas från noll, inte nedåt.
+        // Negative numbers are rounded away from zero, not down.
         f.allow_high_precision_mv = true;
         f.gm_params[r] = [-(3 << 12), -(3 << 12), 1 << 16, 0, 0, 1 << 16];
         assert_eq!(stack(&f, &b).global_mvs[0], [-2, -2]);
-        // Bara förflyttning: första talet är lodrätt, som texten säger.
+        // Translation only: the first number is vertical, as the text says.
         f.gm_type[r] = TRANSLATION;
         f.gm_params[r] = [-(3 << 12), 5 << 13, 1 << 16, 0, 0, 1 << 16];
         assert_eq!(stack(&f, &b).global_mvs[0], [-2, 5]);
@@ -1546,14 +1546,14 @@ mod tests {
         let s = stack(&f, &block(4, 4, BLOCK_16X16, SINGLE));
         assert_eq!(s.num_mv_found, 1);
         assert_eq!(s.ref_stack_mv[0][0], [40, -24]);
-        // Raden närmast ger 2 * 4 och REF_CAT_LEVEL, raden tre upp 2 * 4 till.
+        // The nearest row gives 2 * 4 and REF_CAT_LEVEL, the row three up another 2 * 4.
         assert_eq!(s.weight_stack[0], 8 + REF_CAT_LEVEL + 8);
         assert_eq!(s.ref_stack_mv[1][0], [0, 0]);
         assert_eq!((s.new_mv_context, s.ref_mv_context, s.zero_mv_context), (3, 3, 0));
         assert_eq!(s.new_mv_count, 0);
         assert_eq!(s.drl_ctx(0), 0);
 
-        // Samma granne med NEWMV räknas som ny, och en annan referens räknas inte alls.
+        // The same neighbor with NEWMV counts as new, and another reference does not count at all.
         grid.put(0, 4, inter(BLOCK_16X16, NEWMV, SINGLE, [[40, -24], [0, 0]]));
         let f = frame(&grid);
         let s = stack(&f, &block(4, 4, BLOCK_16X16, SINGLE));
@@ -1564,7 +1564,7 @@ mod tests {
         assert_eq!(s.weight_stack[0], 2);
         assert_eq!((s.new_mv_context, s.ref_mv_context), (0, 0));
 
-        // Till vänster: kolumnen närmast och kolumnen tre bort.
+        // To the left: the nearest column and the column three away.
         let mut grid = Grid::new(16, 16);
         grid.put(4, 0, inter(BLOCK_16X16, NEARMV, SINGLE, [[-7, 9], [0, 0]]));
         let f = frame(&grid);
@@ -1585,13 +1585,13 @@ mod tests {
         assert_eq!(s.num_mv_found, 2);
         assert_eq!(s.ref_stack_mv[0], [[40, -24], [-8, 16]]);
         assert_eq!(s.weight_stack[0], 8 + REF_CAT_LEVEL + 8);
-        // Den extra sökningen: lista 0 får vektorerna med samma referens,
-        // [40, -24] och [2, 2]. Lista 1 får [-8, 16] och sedan den första med
-        // annan referens, [40, -24]. Det första paret finns redan i stacken.
+        // The extra search: list 0 gets the vectors with the same reference,
+        // [40, -24] and [2, 2]. List 1 gets [-8, 16] and then the first one with
+        // another reference, [40, -24]. The first pair is already in the stack.
         assert_eq!(s.ref_stack_mv[1], [[2, 2], [40, -24]]);
         assert_eq!(s.weight_stack[1], 2);
         assert_eq!([s.drl_ctx(0), s.drl_ctx(1)], [1, 0]);
-        // Med en enda referens räknas båda listorna hos grannen.
+        // With a single reference both lists of the neighbor count.
         let s = stack(&f, &block(4, 4, BLOCK_16X16, [ALTREF_FRAME, NONE]));
         assert_eq!(s.ref_stack_mv[0][0], [-8, 16]);
         assert_eq!(s.weight_stack[0], 8 + REF_CAT_LEVEL + 8);
@@ -1606,7 +1606,7 @@ mod tests {
             s.weight[idx] = weight;
         }
         s.num = 8;
-        // Bara platserna 1..7 sorteras.
+        // Only positions 1..7 are sorted.
         sort(&mut s, 1, 7);
         assert_eq!(s.weight, [5, 9, 9, 9, 7, 7, 3, 1]);
         let order: Vec<i16> = s.mv.iter().map(|entry| unpack(*entry)[0][0]).collect();
@@ -1622,7 +1622,7 @@ mod tests {
 
     #[test]
     fn grannar_med_samma_vikt_behaller_ordningen() {
-        // Fyra lika breda grannar ovanför, var och en med sin vektor.
+        // Four equally wide neighbors above, each with its own vector.
         let mut grid = Grid::new(16, 32);
         for i in 0..4 {
             grid.put(4, 8 + 4 * i, inter(BLOCK_16X16, NEARESTMV, SINGLE, [[10 * (i as i16 + 1), 0], [0, 0]]));
@@ -1634,7 +1634,7 @@ mod tests {
             assert_eq!(s.ref_stack_mv[i][0], [10 * (i as i16 + 1), 0]);
             assert_eq!(s.weight_stack[i], s.weight_stack[0]);
         }
-        // En bredare granne går före, men de andra står kvar i sin ordning.
+        // A wider neighbor goes first, but the others stay in their order.
         grid.put(4, 16, inter(BLOCK_32X16, NEARESTMV, SINGLE, [[77, 0], [0, 0]]));
         let f = frame(&grid);
         let s = stack(&f, &block(8, 8, BLOCK_64X64, SINGLE));
@@ -1653,8 +1653,8 @@ mod tests {
         let f = frame(&grid);
         let s = stack(&f, &block(2, 2, BLOCK_8X8, SINGLE));
         assert_eq!(s.num_mv_found, 2);
-        // Uppåt och åt vänster: -(2 * 4 * 8) - (128 + 8 * 8). Nedåt och åt
-        // höger: (8 - 2 - 2) * 4 * 8 + (128 + 8 * 8).
+        // Up and to the left: -(2 * 4 * 8) - (128 + 8 * 8). Down and to the
+        // right: (8 - 2 - 2) * 4 * 8 + (128 + 8 * 8).
         assert_eq!(s.ref_stack_mv[0][0], [-256, 320]);
         assert_eq!(s.ref_stack_mv[1][0], [320, -256]);
     }
@@ -1672,7 +1672,7 @@ mod tests {
         let s = stack(&f, &b);
         assert_eq!(s.num_mv_found, 0);
         assert_eq!((s.new_mv_context, s.ref_mv_context), (0, 0));
-        // Den extra sökningen går bara rakt upp och rakt åt vänster.
+        // The extra search only goes straight up and straight to the left.
         assert_eq!(s.ref_stack_mv[0][0], [0, 0]);
     }
 
@@ -1708,7 +1708,7 @@ mod tests {
         assert_eq!(out.ref_stack_mv[0][0], [0, -128]);
         assert_eq!(out.ref_stack_mv[1][0], [0, 0]);
         assert_eq!(out.global_mvs[0], [0, 0]);
-        // Ett vanligt block inom bilden är ingen kandidat.
+        // An ordinary intra block is not a candidate.
         let grid = Grid::new(16, 16);
         let f = frame(&grid);
         find_mv_stack(&f, &block(4, 4, BLOCK_16X16, [INTRA_FRAME, NONE]), false, &mut out);
@@ -1726,8 +1726,8 @@ mod tests {
         assert_eq!(s.global_mvs[0], [-32768, 32767]);
     }
 
-    /// Rörelsefältet för en bild med en enda referens bakåt (LAST_FRAME), dit
-    /// avståndet är 1 och vars egna vektorer spänner över `ref_offset` bilder.
+    /// The motion field for a picture with a single backward reference (LAST_FRAME), at the
+    /// distance 1 and whose own vectors span `ref_offset` pictures.
     fn last_only<'a>(saved: &'a [SavedMv], mi_rows: usize, mi_cols: usize, ref_offset: i32) -> MfFrame<'a> {
         let mut order = OrderInfo { enable_order_hint: true, order_hint_bits: 7, order_hint: 40, order_hints: [0; 8] };
         for r in LAST_FRAME..=ALTREF_FRAME {
@@ -1754,7 +1754,7 @@ mod tests {
     fn projektion_av_nollvektorer_ar_identiteten() {
         let (mi_rows, mi_cols) = (36, 44);
         let (h8, w8) = (mi_rows >> 1, mi_cols >> 1);
-        // Varje plats får sin egen referens, så att det syns var den hamnar.
+        // Each position gets its own reference, so that it shows where it ended up.
         let saved: Vec<SavedMv> =
             (0..h8 * w8).map(|i| SavedMv { mv: [0, 0], ref_frame: (i % 8) as i8 - 1 }).collect();
         let f = last_only(&saved, mi_rows, mi_cols, 1);
@@ -1786,17 +1786,17 @@ mod tests {
                 (0..h8 * w8).filter(|&i| field[i].ref_offset != 0).map(|i| (i / w8, i % w8)).collect();
             hits
         };
-        // 64 åttondelar är en plats. Bilden ligger en bild efter referensen,
-        // så det som rörde sig med vektorn har gått lika långt åt andra hållet.
+        // 64 eighths is one position. The picture is one picture after the reference,
+        // so what moved along the vector has gone equally far in the other direction.
         assert_eq!(project_one(3, 12, [0, 512]), [(3, 4)]);
         assert_eq!(project_one(3, 12, [0, -512]), [(3, 20)]);
         assert_eq!(project_one(3, 12, [128, 0]), [(1, 12)]);
         assert_eq!(project_one(3, 12, [-128, 63]), [(5, 12)]);
-        // Lodrätt stannar allt i bandet om åtta rader.
+        // Vertically everything stays in the band of eight rows.
         assert_eq!(project_one(9, 12, [128, 0]), []);
         assert_eq!(project_one(7, 12, [-64, 0]), []);
         assert_eq!(project_one(9, 12, [64, 0]), [(8, 12)]);
-        // Vågrätt får det gå åtta platser förbi sitt band, inte längre.
+        // Horizontally it may go eight positions past its band, no further.
         assert_eq!(project_one(3, 8, [0, 512]), [(3, 0)]);
         assert_eq!(project_one(3, 8, [0, 576]), []);
         assert_eq!(project_one(3, 15, [0, -1024]), []);
@@ -1818,7 +1818,7 @@ mod tests {
         assert_eq!(MfMv::default().project(1), None);
     }
 
-    /// Slumpade sparade fält för alla referensbilder som 7.9 kan läsa.
+    /// Random saved fields for all reference pictures that 7.9 can read.
     fn random_mf<'a>(rng: &mut Rng, mi_rows: usize, mi_cols: usize, saved: &'a [Vec<SavedMv>; 8]) -> MfFrame<'a> {
         let mut order = OrderInfo { enable_order_hint: true, order_hint_bits: 7, order_hint: 64, order_hints: [0; 8] };
         for r in LAST_FRAME..=ALTREF_FRAME {
@@ -1867,22 +1867,22 @@ mod tests {
             let mut whole = vec![MfMv::default(); h8 * w8];
             motion_field_estimation(&f, 0..h8, &mut whole);
 
-            // Band för band, nerifrån och upp.
+            // Band by band, from the bottom up.
             let mut bands = vec![MfMv { mv: [3, 3], ref_offset: 3 }; h8 * w8];
             for (band, out) in bands.chunks_mut(8 * w8).enumerate().rev() {
                 motion_field_estimation(&f, band * 8..(band * 8 + 8).min(h8), out);
             }
             assert_eq!(whole, bands);
 
-            // Godtyckliga intervall ger också samma rader.
+            // Arbitrary ranges also give the same rows.
             let start = rng.range(0, h8 as i32 - 1) as usize;
             let end = rng.range(start as i32, h8 as i32 + 3) as usize;
             let mut part = vec![MfMv::default(); (end.min(h8) - start) * w8];
             motion_field_estimation(&f, start..end, &mut part);
             assert_eq!(part, whole[start * w8..end.min(h8) * w8]);
 
-            // Detsamma när varje referens bara visar bandets egna rader, som
-            // när referensbilden fortfarande avkodas.
+            // The same when each reference only shows the band's own rows, as
+            // when the reference picture is still being decoded.
             let mut own = vec![MfMv { mv: [5, 5], ref_offset: 5 }; h8 * w8];
             for (band, out) in own.chunks_mut(8 * w8).enumerate() {
                 let rows = band * 8..(band * 8 + 8).min(h8);
@@ -1898,7 +1898,7 @@ mod tests {
             }
             assert_eq!(whole, own);
 
-            // Rader som vyn saknar räknas som tomma.
+            // Rows that the view lacks count as empty.
             let a = rng.range(0, h8 as i32) as usize;
             let b = rng.range(a as i32, h8 as i32) as usize;
             let cut: [Vec<SavedMv>; 8] = std::array::from_fn(|r| {
@@ -1937,7 +1937,7 @@ mod tests {
             mi_rows,
             mi_cols,
             intra,
-            // Vektorerna spänner över två bilder, åt det håll 7.9 kräver.
+            // The vectors span two pictures, in the direction 7.9 requires.
             order_hints: [0, if r >= BWDREF_FRAME as usize { 20 } else { 6 }, 0, 0, 0, 0, 0, 99],
         };
         let mut order = OrderInfo { enable_order_hint: true, order_hint_bits: 7, order_hint: 10, order_hints: [0; 8] };
@@ -1951,20 +1951,20 @@ mod tests {
         let all = |intra: [bool; 8]| -> [Option<MfRef<'_>>; 8] {
             std::array::from_fn(|r| if r == 0 { None } else { Some(reference(r, mi_rows, intra[r])) })
         };
-        // LAST, BWDREF och ALTREF2 räcker: den sista som skriver är ALTREF2.
+        // LAST, BWDREF and ALTREF2 are enough: the last one to write is ALTREF2.
         assert_eq!(run(all([false; 8]), order), ALTREF2_FRAME as i16);
-        // Utan ALTREF2 kommer ALTREF med, och sedan är det fullt.
+        // Without ALTREF2, ALTREF is included, and then it is full.
         let mut intra = [false; 8];
         intra[ALTREF2_FRAME as usize] = true;
         assert_eq!(run(all(intra), order), ALTREF_FRAME as i16);
-        // Med bara en framåt finns det plats för LAST2 sist.
+        // With only one forward there is room for LAST2 at the end.
         intra[ALTREF_FRAME as usize] = true;
         assert_eq!(run(all(intra), order), LAST2_FRAME as i16);
-        // En referens med andra mått räknas inte, och tar ingen plats.
+        // A reference with other dimensions does not count, and takes no place.
         let mut refs = all([false; 8]);
         refs[BWDREF_FRAME as usize] = Some(reference(BWDREF_FRAME as usize, mi_rows + 2, false));
         assert_eq!(run(refs, order), ALTREF_FRAME as i16);
-        // LAST hoppas över när dess ALTREF är bildens GOLDEN.
+        // LAST is skipped when its ALTREF is the GOLDEN of the picture.
         let mut only_last = order;
         only_last.order_hints = [0, 8, 8, 8, 99, 8, 8, 8];
         let mut refs = all([true; 8]);
@@ -1986,10 +1986,10 @@ mod tests {
         grid.put(0, 6, inter(BLOCK_8X8, NEAREST_NEARESTMV, [past, past2], [[1, 2], [3, 4]]));
         grid.put(0, 8, inter(BLOCK_8X8, NEARESTMV, [past, NONE], [[4096, 0], [0, 0]]));
         grid.put(0, 10, inter(BLOCK_8X8, NEAREST_NEARESTMV, [past, past2], [[4095, -4095], [0, -4096]]));
-        // Blandat block: bara rutan nere till höger sparas.
+        // Mixed block: only the cell at the bottom right is saved.
         grid.put(2, 0, inter(BLOCK_4X4, NEARESTMV, [past, NONE], [[1, 1], [0, 0]]));
         grid.put(3, 1, inter(BLOCK_4X4, NEARESTMV, [past2, NONE], [[5, 6], [0, 0]]));
-        // Förutsägelse inom bilden ovanpå: lista 1 är INTRA_FRAME.
+        // Intra prediction on top: list 1 is INTRA_FRAME.
         grid.put(2, 2, inter(BLOCK_8X8, NEARESTMV, [past, INTRA_FRAME], [[7, 8], [1, 1]]));
         let mut order = OrderInfo { enable_order_hint: true, order_hint_bits: 6, order_hint: 20, order_hints: [0; 8] };
         order.order_hints[past as usize] = 19;
@@ -2007,11 +2007,11 @@ mod tests {
         assert_eq!(out[6], SavedMv { mv: [5, 6], ref_frame: past2 });
         assert_eq!(out[7], SavedMv { mv: [7, 8], ref_frame: past });
         assert!(out[8..].iter().all(|saved| *saved == none));
-        // En rad i taget ger samma sak.
+        // One row at a time gives the same thing.
         let mut row = vec![SavedMv::default(); 6];
         save_motion_field(grid.view(), 8, 12, &order, 1..2, &mut row);
         assert_eq!(row, out[6..12]);
-        // Utan ordningstal sparas inget.
+        // Without order hints nothing is saved.
         order.enable_order_hint = false;
         save_motion_field(grid.view(), 8, 12, &order, 0..4, &mut out);
         assert!(out.iter().all(|saved| *saved == none));
@@ -2028,27 +2028,27 @@ mod tests {
         f.order.order_hints[LAST_FRAME as usize] = 9;
         f.order.order_hints[ALTREF_FRAME as usize] = 12;
         f.motion_field = Some(GridRef::from_slice(&field, 8, 8, 8));
-        // Blocket ligger på platsen: avståndet 1 av 2 ger halva vektorn.
+        // The block lies at the position: the distance 1 of 2 gives half the vector.
         let s = stack(&f, &block(4, 4, BLOCK_8X8, SINGLE));
         assert_eq!((s.num_mv_found, s.ref_stack_mv[0][0], s.weight_stack[0]), (1, [32, -32], 2));
         assert_eq!(s.zero_mv_context, 1);
         assert_eq!(s.drl_ctx(0), 0);
-        // Framåt blir den omvänd, och ett par kräver båda.
+        // Forward it is reversed, and a pair requires both.
         let s = stack(&f, &block(4, 4, BLOCK_8X8, COMPOUND));
         assert_eq!(s.ref_stack_mv[0], [[32, -32], [-64, 64]]);
         assert_eq!(s.weight_stack[0], 2);
-        // Nära den globala vektorn: kontexten blir 0.
+        // Close to the global vector: the context is 0.
         let mut near = vec![MfMv::default(); 8 * 8];
         near[2 * 8 + 2] = MfMv { mv: [30, -30], ref_offset: 2 };
         f.motion_field = Some(GridRef::from_slice(&near, 8, 8, 8));
         let s = stack(&f, &block(4, 4, BLOCK_8X8, SINGLE));
         assert_eq!((s.ref_stack_mv[0][0], s.zero_mv_context), ([15, -15], 0));
-        // Tom plats under blocket: kontexten blir 1 och inget läggs till. Men
-        // platsen nedanför till höger i samma 64x64 hittas från grannblocket.
+        // Empty position under the block: the context is 1 and nothing is added. But
+        // the position below to the right in the same 64x64 is found from the neighboring block.
         let s = stack(&f, &block(2, 2, BLOCK_8X8, SINGLE));
         assert_eq!((s.num_mv_found, s.zero_mv_context), (1, 1));
         assert_eq!(s.ref_stack_mv[0][0], [15, -15]);
-        // Utan rörelsefält: inget alls.
+        // Without a motion field: nothing at all.
         f.motion_field = None;
         let s = stack(&f, &block(4, 4, BLOCK_8X8, SINGLE));
         assert_eq!((s.num_mv_found, s.zero_mv_context), (0, 0));
@@ -2059,7 +2059,7 @@ mod tests {
         let mut grid = Grid::new(16, 16);
         let f = frame(&grid);
         assert!(!has_overlappable_candidates(&f, &block(4, 4, BLOCK_16X16, SINGLE)));
-        // Bara udda kolumner ovanför och udda rader till vänster läses.
+        // Only odd columns above and odd rows to the left are read.
         grid.put(3, 4, inter(BLOCK_4X4, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
         let f = frame(&grid);
         assert!(!has_overlappable_candidates(&f, &block(4, 4, BLOCK_16X16, SINGLE)));
@@ -2070,7 +2070,7 @@ mod tests {
         grid.put(7, 3, inter(BLOCK_4X4, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
         let mut f = frame(&grid);
         assert!(has_overlappable_candidates(&f, &block(4, 4, BLOCK_16X16, SINGLE)));
-        // Samma granne räknas inte om den ligger i en annan tile.
+        // The same neighbor does not count if it lies in another tile.
         f.mi_col_start = 4;
         assert!(!has_overlappable_candidates(&f, &block(4, 4, BLOCK_16X16, SINGLE)));
     }
@@ -2081,16 +2081,16 @@ mod tests {
         grid.put(2, 0, inter(BLOCK_8X8, NEARESTMV, SINGLE, [[8, 8], [0, 0]]));
         let f = frame(&grid);
         let b = block(2, 2, BLOCK_8X8, SINGLE);
-        // Grannens mitt är (11, 3) i lumapunkter.
+        // The center of the neighbor is (11, 3) in luma pixels.
         let left = [88, 24, 96, 32];
         let w = find_warp_samples(&f, &b, [8, 8]);
         assert_eq!((w.num_samples, w.num_samples_scanned, w.cand_list[0]), (1, 1, left));
-        // En för olik vektor (mer än 16 åttondelar för 8x8) räknas ändå, om
-        // ingen annan duger.
+        // A vector that differs too much (more than 16 eighths for 8x8) still counts, if
+        // no other qualifies.
         let w = find_warp_samples(&f, &b, [8, 25]);
         assert_eq!((w.num_samples, w.num_samples_scanned, w.cand_list[0]), (1, 1, left));
 
-        // Ordningen: ovanför, till vänster, snett till vänster, snett till höger.
+        // The order: above, to the left, diagonally left, diagonally right.
         grid.put(0, 2, inter(BLOCK_8X8, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
         grid.put(0, 0, inter(BLOCK_8X8, NEARESTMV, SINGLE, [[-8, -8], [0, 0]]));
         grid.put(0, 4, inter(BLOCK_8X8, NEARESTMV, SINGLE, [[4, 4], [0, 0]]));
@@ -2103,35 +2103,35 @@ mod tests {
         assert_eq!(w.cand_list[..4], [above, left, top_left, top_right]);
         let w = find_warp_samples(&f, &MvBlock { top_right_written: false, ..b }, [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (3, 3));
-        // En för olik vektor som inte är först hoppas över men räknas.
+        // A vector that differs too much and is not first is skipped but counted.
         let w = find_warp_samples(&f, &b, [8, 8]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (3, 4));
         assert_eq!(w.cand_list[..3], [above, left, top_right]);
-        // Är den första för olik skrivs nästa som duger över den.
+        // If the first one differs too much, the next that qualifies overwrites it.
         let w = find_warp_samples(&f, &b, [8, 20]);
         assert_eq!((w.num_samples, w.num_samples_scanned, w.cand_list[0]), (1, 4, left));
-        // Duger ingen blir det den första som söktes.
+        // If none qualifies it is the first one searched.
         let w = find_warp_samples(&f, &b, [30, 30]);
         assert_eq!((w.num_samples, w.num_samples_scanned, w.cand_list[0]), (1, 4, above));
-        // Andra referenser och par räknas inte.
+        // Other references and pairs do not count.
         let w = find_warp_samples(&f, &block(2, 2, BLOCK_8X8, [GOLDEN_FRAME, NONE]), [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (0, 0));
         grid.put(2, 0, inter(BLOCK_8X8, NEAREST_NEARESTMV, COMPOUND, [[8, 8], [0, 0]]));
         let f = frame(&grid);
         let w = find_warp_samples(&f, &b, [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (3, 3));
-        // Ett bredare block ovanför som börjar längre till vänster täcker
-        // också hörnet: då söks varken snett till vänster eller till höger.
+        // A wider block above that starts further to the left also covers
+        // the corner: neither diagonally left nor right is then searched.
         let mut grid = Grid::new(16, 16);
         grid.put(0, 0, inter(BLOCK_32X8, NEARESTMV, SINGLE, [[2, 2], [0, 0]]));
         grid.put(0, 8, inter(BLOCK_32X8, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
         let f = frame(&grid);
         let w = find_warp_samples(&f, &b, [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (1, 1));
-        // Mitten räknas från blockets övre vänstra hörn: (3, 15).
+        // The center is counted from the top left corner of the block: (3, 15).
         assert_eq!(w.cand_list[0], [3 * 8, 15 * 8, 3 * 8 + 2, 15 * 8 + 2]);
-        // Börjar det i samma kolumn söks hörnet till vänster men inte det
-        // till höger.
+        // If it starts in the same column, the corner to the left is searched but not the one
+        // to the right.
         let mut grid = Grid::new(16, 16);
         grid.put(0, 2, inter(BLOCK_8X8, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
         grid.put(0, 4, inter(BLOCK_16X8, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
@@ -2139,7 +2139,7 @@ mod tests {
         let w = find_warp_samples(&f, &block(2, 4, BLOCK_8X8, SINGLE), [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (2, 2));
         assert_eq!(w.cand_list[..2], [[24, 184, 24, 184], [24, 88, 24, 88]]);
-        // Ett bredare block än grannarna går igenom dem alla, en gång var.
+        // A block wider than its neighbors goes through them all, once each.
         let mut grid = Grid::new(16, 16);
         for i in 0..4 {
             grid.put(3, 4 + i, inter(BLOCK_4X4, NEARESTMV, SINGLE, [[0, 0], [0, 0]]));
@@ -2148,17 +2148,17 @@ mod tests {
         let f = frame(&grid);
         let w = find_warp_samples(&f, &block(4, 4, BLOCK_16X16, SINGLE), [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (6, 6));
-        // Högst åtta söks.
+        // At most eight are searched.
         let w = find_warp_samples(&f, &block(4, 4, BLOCK_16X32, SINGLE), [0, 0]);
         assert_eq!((w.num_samples, w.num_samples_scanned), (8, 8));
     }
 
-    /// Storleken med de här måtten i rutor om 4x4.
+    /// The size with these dimensions in 4x4 units.
     fn size_of(w4: usize, h4: usize) -> u8 {
         (0..BLOCK_SIZES as u8).find(|&size| n4w(size) as usize == w4 && n4h(size) as usize == h4).unwrap()
     }
 
-    /// Ett block med slumpat innehåll, lika i alla sina rutor.
+    /// A block with random content, the same in all its cells.
     fn put_random(rng: &mut Rng, grid: &mut Grid, row: usize, col: usize, w4: usize, h4: usize) {
         let mut cell = Grid::new(1, 1);
         fill_random(rng, &mut cell, 0..1, 0..1, false);
@@ -2170,8 +2170,8 @@ mod tests {
         grid.put(row, col, m);
     }
 
-    /// Delar en kvadrat med sidan `size4` rutor i block så som en ström kan
-    /// göra, och fyller dem.
+    /// Divides a square with a side of `size4` cells into blocks the way a stream can,
+    /// and fills them.
     fn fill_blocks(rng: &mut Rng, grid: &mut Grid, row: usize, col: usize, size4: usize) {
         if row >= grid.rows || col >= grid.cols {
             return;
@@ -2211,7 +2211,7 @@ mod tests {
         }
     }
 
-    /// Fyller rutorna i ett område med slumpade block av alla sorter.
+    /// Fills the cells of an area with random blocks of all kinds.
     fn fill_random(rng: &mut Rng, grid: &mut Grid, rows: Range<usize>, cols: Range<usize>, garbage: bool) {
         for row in rows {
             for col in cols.clone() {
@@ -2279,7 +2279,7 @@ mod tests {
             .collect()
     }
 
-    /// Det som alltid ska gälla för resultatet av 7.10.2.
+    /// What must always hold for the result of 7.10.2.
     fn check_stack(f: &MvFrame<'_>, b: &MvBlock, is_compound: bool, s: &MvStack) {
         assert!(s.num_mv_found <= MAX_REF_MV_STACK_SIZE);
         assert!(!is_compound || s.num_mv_found >= 2);
@@ -2299,9 +2299,9 @@ mod tests {
                 assert!((top..=bottom).contains(&i32::from(mv[0])), "{mv:?} lodrätt utanför {top}..={bottom}");
                 assert!((left..=right).contains(&i32::from(mv[1])), "{mv:?} vågrätt utanför {left}..={right}");
             }
-            // De närmaste grannarna (med REF_CAT_LEVEL i vikten) står först,
-            // båda delarna är sorterade, och det som den extra sökningen
-            // lägger sist har den minsta vikt som finns.
+            // The nearest neighbors (with REF_CAT_LEVEL in the weight) come first,
+            // both parts are sorted, and what the extra search
+            // appends has the smallest weight there is.
             assert!(idx == 0 || s.weight_stack[idx - 1] >= s.weight_stack[idx]);
         }
         for idx in s.num_mv_found.max(2)..MAX_REF_MV_STACK_SIZE {
@@ -2322,7 +2322,7 @@ mod tests {
             fill_random(&mut rng, &mut grid, 0..rows, 0..cols, round % 2 == 1);
             let field = random_field(&mut rng, (rows >> 1) * (cols >> 1));
             let mut f = random_frame(&mut rng, &grid, &field);
-            // En tile någonstans i bilden.
+            // A tile somewhere in the picture.
             f.mi_row_start = rng.range(0, rows as i32 - 1) as usize;
             f.mi_row_end = rng.range(f.mi_row_start as i32 + 1, rows as i32) as usize;
             f.mi_col_start = rng.range(0, cols as i32 - 1) as usize;
@@ -2352,9 +2352,9 @@ mod tests {
 
     #[test]
     fn block_i_horn_och_langs_kanter_laser_aldrig_utanfor() {
-        // Tilen är hela bilden och vyn är precis så stor: läser något utanför
-        // tilen blir det panik i vyn. Alla storlekar på alla platser, också
-        // block som sticker ut till höger och nedåt.
+        // The tile is the whole picture and the view is exactly that large: if anything reads
+        // outside the tile the view panics. All sizes at all positions, including
+        // blocks that stick out to the right and downward.
         let mut rng = Rng(0x5EED_CAFE_F00D_0001);
         let mut count = 0;
         for (rows, cols) in [(2, 2), (2, 34), (18, 2), (16, 16), (34, 50), (64, 32)] {
@@ -2395,7 +2395,7 @@ mod tests {
             fill_random(&mut rng, &mut grid, 0..rows, 0..cols, true);
             let field = random_field(&mut rng, (rows >> 1) * (cols >> 1));
             let mut f = random_frame(&mut rng, &grid, &field);
-            // Mått och gränser som inte stämmer med vyn eller med varandra.
+            // Dimensions and bounds that do not match the view or each other.
             let wild = |rng: &mut Rng| {
                 if rng.chance(20) { usize::MAX - rng.range(0, 3) as usize } else { rng.range(0, 40) as usize }
             };
@@ -2415,7 +2415,7 @@ mod tests {
                 f.order.order_hints[r] = rng.range(i32::MIN, i32::MAX);
             }
             if rng.chance(50) && !field.is_empty() {
-                // Ett rörelsefält med fel mått.
+                // A motion field with the wrong dimensions.
                 let h = rng.range(0, (rows >> 1) as i32) as usize;
                 let w = rng.range(0, (cols >> 1) as i32) as usize;
                 f.motion_field = Some(GridRef::from_slice(&field, cols >> 1, h, w));
@@ -2435,7 +2435,7 @@ mod tests {
                 let w = find_warp_samples(&f, &b, [rng.range(-32768, 32767) as i16, rng.range(-32768, 32767) as i16]);
                 assert!(w.num_samples <= LEAST_SQUARES_SAMPLES_MAX);
             }
-            // Detsamma för 7.19 och 7.9, med utdata som inte räcker till.
+            // The same for 7.19 and 7.9, with output that is too short.
             let rows8 = rng.range(0, 30) as usize..if rng.chance(10) { usize::MAX } else { rng.range(0, 30) as usize };
             let mut saved = vec![SavedMv::default(); rng.range(0, 400) as usize];
             save_motion_field(grid.view(), f.mi_rows, f.mi_cols, &f.order, rows8.clone(), &mut saved);
@@ -2466,8 +2466,8 @@ mod tests {
 
     #[test]
     fn blocket_laser_bara_sitt_eget_band_av_rorelsefaltet() {
-        // Fältet får räknas ut band för band (64 lumarader) medan bilden
-        // avkodas: ett block läser bara bandet där det börjar.
+        // The field may be computed band by band (64 luma rows) while the picture
+        // is decoded: a block reads only the band where it starts.
         let mut rng = Rng(0x0BAD_5EED_1234_4321);
         let mut depends = 0;
         for _ in 0..100 {
@@ -2484,7 +2484,7 @@ mod tests {
             for mi_size in 0..BLOCK_SIZES as u8 {
                 let (bw4, bh4) = (n4w(mi_size) as usize, n4h(mi_size) as usize);
                 for _ in 0..6 {
-                    // Block ligger alltid jämnt med sin egen storlek.
+                    // Blocks are always aligned to their own size.
                     let b = MvBlock {
                         mi_row: rng.range(0, rows as i32 - 1) as usize / bh4 * bh4,
                         mi_col: rng.range(0, cols as i32 - 1) as usize / bw4 * bw4,
@@ -2494,7 +2494,7 @@ mod tests {
                     };
                     let is_compound = b.ref_frame[1] > INTRA_FRAME;
                     find_mv_stack(&f, &b, is_compound, &mut outs[0]);
-                    // Samma fält i blockets band, ett annat utanför.
+                    // The same field in the block's band, another one outside.
                     let band = b.mi_row >> 4;
                     let mixed: Vec<MfMv> =
                         (0..h8 * w8).map(|i| if (i / w8) >> 3 == band { field[i] } else { other[i] }).collect();
@@ -2508,14 +2508,14 @@ mod tests {
                 }
             }
         }
-        // Fältet spelar roll för de flesta block, så provet säger något.
+        // The field matters for most blocks, so the test says something.
         assert!(depends > 1000, "{depends}");
     }
 
     #[test]
     fn inget_utanfor_tilen_paverkar_resultatet() {
-        // Tilen är rutorna 16..48 åt båda håll i en bild om 64 gånger 64. Det
-        // som ligger utanför fylls på två olika sätt; svaren ska bli lika.
+        // The tile is cells 16..48 in both directions in a picture of 64 by 64. What
+        // lies outside is filled in two different ways; the answers must be equal.
         let (rows, cols) = (64usize, 64usize);
         let tile = 16usize..48;
         let mut rng = Rng(0xFEED_FACE_CAFE_BEEF);
@@ -2523,8 +2523,8 @@ mod tests {
         let mut fields = [random_field(&mut rng, 32 * 32), random_field(&mut rng, 32 * 32)];
         fill_random(&mut rng, &mut grids[0], 0..rows, 0..cols, false);
         fill_random(&mut rng, &mut grids[1], 0..rows, 0..cols, false);
-        // Inom tilen ligger riktiga block, så att ett blocks hörn aldrig
-        // hamnar utanför den.
+        // Within the tile there are real blocks, so that the corner of a block never
+        // ends up outside it.
         for (row, col) in [(16, 16), (16, 32), (32, 16), (32, 32)] {
             fill_blocks(&mut rng, &mut grids[0], row, col, 16);
         }

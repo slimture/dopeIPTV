@@ -1,8 +1,8 @@
-//! Skriver slumpad men giltig PS, som läggs i utbyggnaden av SBR.
+//! Writes random but valid PS, which is put in the SBR extension.
 use crate::made::{Random, Writer};
 use dopeplayer::audio::aac::ps_tables as tables;
 
-/// Hur stor beskrivningen får bli, så att SBR också ryms.
+/// How large the description may be, so that SBR also fits.
 const ROOM: usize = 1300;
 
 #[derive(Clone)]
@@ -12,7 +12,7 @@ struct Row {
 
 #[derive(Clone)]
 pub struct Source {
-    /// (antal grupper, fin skala) och (antal grupper, sätt B).
+    /// (number of groups, fine scale) and (number of groups, method B).
     levels: Option<(usize, bool)>,
     likeness: Option<(usize, bool)>,
     phases: bool,
@@ -39,8 +39,8 @@ fn put_row(out: &mut Writer, random: &mut Random, row: &mut Row, groups: usize, 
 }
 
 impl Source {
-    /// Med faser är de alltid på, och indelningen går aldrig från fin till grov.
-    /// Där behåller FFmpeg gamla värden som inte gäller längre.
+    /// With phases they are always on, and the division never goes from fine to coarse.
+    /// There FFmpeg keeps old values that no longer apply.
     pub fn new(phases: bool) -> Self {
         let rows = std::array::from_fn(|_| Row { last: vec![0; 34] });
         Self { levels: None, likeness: None, phases, rows, fresh: true }
@@ -59,11 +59,11 @@ impl Source {
 
     fn try_frame(&mut self, random: &mut Random) -> Writer {
         let mut out = Writer::default();
-        // Nummer två i utbyggnaden är PS.
+        // Number two in the extension is PS.
         out.put(2, 2);
         let header = self.fresh || random.one_in(8);
         out.put(usize::from(header), 1);
-        // Efter ett byte går det inte att utgå från förra tiden.
+        // After a switch it is not possible to start from the previous time.
         let mut restart = false;
         if header {
             restart = self.fresh || random.one_in(2);

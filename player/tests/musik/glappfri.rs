@@ -1,4 +1,4 @@
-//! Låt efter låt utan glapp, på provet när, och när det inte går att skarva.
+//! Song after song without gaps, to the exact sample, and when they cannot be spliced.
 use crate::common::Temp;
 use crate::server::{self, Server};
 use crate::verktyg::*;
@@ -11,7 +11,7 @@ fn opener(data: &[u8]) -> Opener {
     Arc::new(move || Ok(source(&data)))
 }
 
-/// Tiden från början till `end`, eller därifrån till slutet, som en egen låt.
+/// The time from the start to `end`, or from there to the end, as a song of its own.
 fn part(name: &str, wav: &[u8], start: usize, end: Option<usize>, args: &[&str]) -> Vec<u8> {
     let end = end.map_or(String::new(), |end| format!(":end_sample={end}"));
     let cut = format!("atrim=start_sample={start}{end},asetpts=PTS-STARTPTS");
@@ -22,7 +22,7 @@ fn title(playing: &Playing) -> String {
     playing.player.tags().and_then(|t| t.get("title").map(String::from)).unwrap_or_default()
 }
 
-/// Det som hördes mot det som skulle höras. Början tonas in.
+/// What was heard against what should be heard. The start is faded in.
 fn same(name: &str, heard: &[f32], right: &[f32], most: f32) {
     let worst = worst(&heard[2048.min(heard.len())..], &right[2048..]);
     println!("{name}: {} prov, {} väntade, störst fel {worst:?}", heard.len(), right.len());
@@ -82,20 +82,20 @@ fn sent_sagt_andrat_och_angrat() {
     let right: Vec<Vec<f32>> = songs.iter().map(|s| reference(s, "sent.flac")).collect();
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            // Allt är läst sedan länge, och bara 0,3 s är kvar.
+            // Everything was read long ago, and only 0.3 s is left.
             let playing = Playing::new();
             playing.player.change(source(&songs[0]));
             playing.until(|p| p.position().is_none_or(|p| p < 1.06));
             playing.player.queue(Some(opener(&songs[1])));
             playing.until(|p| p.passed() == 0);
-            // Och en till när den är i gång.
+            // And one more when it is running.
             playing.player.queue(Some(opener(&songs[2])));
             playing.until(|_| true);
             assert_eq!(playing.player.passed(), 2);
             same("sent", &playing.pcm(), &right.concat(), 0.0);
         });
         scope.spawn(|| {
-            // Nästa byts ut medan den redan ligger i kön, och tas sedan bort.
+            // The next is replaced while already in the queue, and is then removed.
             let playing = Playing::new();
             playing.player.change(source(&songs[0]));
             playing.player.queue(Some(opener(&songs[1])));
@@ -114,7 +114,7 @@ fn sent_sagt_andrat_och_angrat() {
             assert_eq!((playing.player.passed(), &*title(&playing)), (0, "0.flac"));
         });
         scope.spawn(|| {
-            // Spolar i den som hörs när nästa redan är inläst, och sedan i nästa.
+            // Seeks in the one being heard when the next is already read in, and then in the next.
             let playing = Playing::new();
             playing.player.change(source(&songs[0]));
             playing.player.queue(Some(opener(&songs[1])));
@@ -138,7 +138,7 @@ fn sent_sagt_andrat_och_angrat() {
             same("spolat", heard, tail, 0.0);
         });
         scope.spawn(|| {
-            // Upprepas låten får nästa vänta tills någon säger annat.
+            // If the song is repeated the next has to wait until someone says otherwise.
             let playing = Playing::new();
             playing.player.change(source(&songs[0]));
             playing.player.queue(Some(opener(&songs[1])));
@@ -160,7 +160,7 @@ fn sent_sagt_andrat_och_angrat() {
     });
 }
 
-/// Den som bara lyssnar behöver aldrig fråga efter bilder, inte ens när nästa sägs för sent.
+/// Someone who only listens never has to ask for pictures, not even when the next is given too late.
 #[test]
 fn musik_fortsatter_utan_att_nagon_fragar() {
     let wav = music(2.0, 44_100);
@@ -176,7 +176,7 @@ fn musik_fortsatter_utan_att_nagon_fragar() {
     };
     playing.player.change(source(&songs[0]));
     wait(60_000);
-    // Allt är hört sedan länge.
+    // Everything was heard long ago.
     std::thread::sleep(std::time::Duration::from_millis(900));
     playing.player.queue(Some(opener(&songs[1])));
     wait(120_000);
@@ -197,7 +197,7 @@ fn det_som_inte_gar_att_skarva_byts_anda() {
         assert!(std::process::Command::new("ffmpeg").args(args).status().unwrap().success());
         out.read()
     };
-    // En film efter en låt, och en låt efter en film.
+    // A film after a song, and a song after a film.
     let playing = Playing::new();
     playing.player.change(source(&song));
     playing.player.queue(Some(opener(&film)));
@@ -207,7 +207,7 @@ fn det_som_inte_gar_att_skarva_byts_anda() {
     assert!(playing.player.stats().shown >= 1 || playing.player.passed() == 2);
     playing.until(|_| true);
     assert_eq!((playing.player.passed(), &*title(&playing)), (2, "först"));
-    // Skräp och det som inte finns: felet sägs, och låten före spelas klart.
+    // Garbage and what does not exist: the error is reported, and the song before is played to the end.
     let missing: Opener = Arc::new(|| Err("filen finns inte".into()));
     for (n, next) in [opener(&[7; 5000]), missing].into_iter().enumerate() {
         let playing = Playing::new();
@@ -218,7 +218,7 @@ fn det_som_inte_gar_att_skarva_byts_anda() {
         println!("{n}: {:?}", playing.player.error());
         assert!(playing.player.error().is_some() && playing.player.has_failed());
     }
-    // En annan takt: kortet ställs om, men inget försvinner.
+    // Another rate: the audio device is reconfigured, but nothing disappears.
     let other = file("takt.flac", &wav, &["-c:a", "flac", "-ar", "48000"]);
     let playing = Playing::new();
     playing.player.change(source(&song));
@@ -250,7 +250,7 @@ fn hela_listan_fran_natet() {
     }
     playing.until(|_| true);
     same("nätet", &playing.pcm(), &right, 0.0001);
-    // Den som stänger mitt i en skarv lämnar inga trådar eller förbindelser.
+    // Closing in the middle of a splice leaves no threads or connections.
     playing.player.change(net(0)().unwrap());
     playing.player.queue(Some(net(1)));
     playing.until(|p| p.position().is_none_or(|p| p < 0.3));

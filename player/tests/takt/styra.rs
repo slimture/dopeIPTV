@@ -1,4 +1,4 @@
-//! Förskjutning, exakt spolning, en bild i taget och upprepning.
+//! Offset, exact seeking, one picture at a time and repeat.
 use super::{FILM, errors, film, stream, watch, watch_until};
 use dopeplayer::audio::silent::Silent;
 use dopeplayer::player::{Player, Poll, Source, tracks::{Kind, Pick, Wishes}};
@@ -27,12 +27,12 @@ fn ljudet_forskjuts() {
                 });
                 let errors = errors(&seen);
                 println!("ljudet {delay} s senare, spolat {jump}: {errors:.1?}");
-                // Efter bytet syns blinkningen så mycket före pipet.
+                // After the change the flash shows this much before the beep.
                 let rest = &errors[2..];
                 assert!(rest.len() >= 3 && rest.iter().all(|e| (e + delay * 1000.0).abs() < 25.0), "{errors:.1?}");
             });
         }
-        // Mer än en sekund: då är det tyst i början i stället för att bilden hoppar.
+        // More than a second: then it is silent in the beginning instead of the picture jumping.
         scope.spawn(|| {
             let mut told = false;
             let seen = watch(stream(Cursor::new(FILM.clone())), 1.0, |player, _| {
@@ -51,7 +51,7 @@ fn silent(data: &[u8]) -> Player {
     Player::open(file(data), Box::new(|| Box::new(Silent::new(1.0))))
 }
 
-/// Väntar på nästa bild och ger dess nummer.
+/// Waits for the next picture and returns its number.
 fn next(player: &Player) -> Option<i64> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
@@ -74,7 +74,7 @@ fn spolar_till_exakt_bild_och_stegar() {
         while !player.can_seek() {
             std::thread::sleep(Duration::from_millis(5));
         }
-        // Mitt i en bild är det den som syns, och vid gränsen den nya.
+        // In the middle of a picture it is the one showing, and at the boundary the new one.
         let from = if name == "mp4" { 0.0 } else { player.position().unwrap() - first as f64 / 25.0 };
         for (frame, part) in [(100, 0.5), (3, 0.0), (299, 0.9), (131, 0.02), (0, 0.0), (250, 0.99)] {
             assert!(player.seek(from + (f64::from(frame) + part) / 25.0));
@@ -92,7 +92,7 @@ fn spolar_till_exakt_bild_och_stegar() {
             assert!(player.step(false));
             assert_eq!(next(&player), Some(frame), "bakåt");
         }
-        // Förbi slutet: den sista bilden syns, och sedan är det slut.
+        // Past the end: the last picture shows, and then it is over.
         assert!(player.seek(500.0));
         assert_eq!(next(&player), Some(299));
         player.pause(false);
@@ -105,7 +105,7 @@ fn spolar_till_exakt_bild_och_stegar() {
 fn i_takt_efter_stegen() {
     let mut steps = 0;
     let seen = watch_until(file(&MP4), 1.0, Duration::from_secs(7), |player, now| {
-        // Åtta steg från 1,3 till 1,62 s, och sedan vidare.
+        // Eight steps from 1.3 to 1.62 s, and then on.
         if now > Duration::from_millis(1300 + steps * 60) && steps < 8 {
             assert!(player.step(true));
             steps += 1;
@@ -117,7 +117,7 @@ fn i_takt_efter_stegen() {
     let errors = errors(&seen);
     println!("efter åtta steg: {errors:.1?}, {:?}", seen.stats);
     assert!(errors.len() >= 5 && errors.iter().all(|e| e.abs() < 25.0), "{errors:?}");
-    // Bilden står inte och väntar på att ljudet ska spela det som redan har synts.
+    // The picture does not stand waiting for the sound to play what has already been seen.
     let gap = (seen.flashes[2] - seen.flashes[1]).as_secs_f64();
     assert!((gap - 1.38).abs() < 0.12, "{gap}");
 }
@@ -135,7 +135,7 @@ fn upprepar_fran_a_till_b() {
     let laps: Vec<&[i64]> = frames.chunk_by(|a, b| a < b).collect();
     println!("varv: {:?}", laps.iter().map(|l| (l[0], l.len())).collect::<Vec<_>>());
     assert!(laps.len() >= 4 && laps[..laps.len() - 1].iter().all(|l| l[0] == 100 && l.last() == Some(&124)), "{laps:?}");
-    // Utan B går det om från slutet.
+    // Without B it starts over from the end.
     let mut told = false;
     let seen = watch_until(file(&MP4), 1.0, Duration::from_secs(4), |player, _| {
         if !told && player.can_seek() {
@@ -161,7 +161,7 @@ fn i_takt_i_annan_fart() {
                 let errors = errors(&seen);
                 let gaps: Vec<f64> = seen.flashes.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * speed).collect();
                 println!("fart {speed}: {errors:.1?}, mellan blinkningarna i strömmen {gaps:.3?}, {:?}", seen.stats);
-                // Vid 4 ligger pipen för tätt för att skiljas åt.
+                // At 4 the beeps are too close to be told apart.
                 assert!(speed > 2.0 || errors.len() >= 5 && errors.iter().all(|e| e.abs() < 40.0), "{speed}: {errors:?}");
                 assert!(seen.stats.dropped * 20 <= seen.stats.shown, "{speed}: {:?}", seen.stats);
                 assert!(gaps[2..].iter().all(|g| (g - 1.0).abs() < 0.15), "{speed}: {gaps:?}");
@@ -198,7 +198,7 @@ fn texten_forskjuts() {
     });
 }
 
-/// Måtten i `Player::info` mot det som syns och hörs, och mot ffprobe.
+/// The measurements in `Player::info` against what is seen and heard, and against ffprobe.
 #[test]
 fn matten_stammer() {
     let movie = crate::common::Temp::with("matten.mp4", &MP4);
@@ -231,7 +231,7 @@ fn matten_stammer() {
     }
 }
 
-/// Bara tvingade undertexter, i en MKV med både hela och tvingade på samma språk.
+/// Only forced subtitles, in an MKV with both full and forced ones in the same language.
 #[test]
 fn bara_tvingade_texter() {
     let words = |text: &str| crate::common::Temp::with(&format!("{text}.srt"), format!("1\n00:00:00,200 --> 00:00:03,500\n{text}\n").as_bytes());
@@ -246,7 +246,7 @@ fn bara_tvingade_texter() {
         if step.is_none() {
             player.wish(Wishes { audio: vec![], text: vec!["sv".into()] });
         }
-        // Av, på, för hand, och på igen.
+        // Off, on, by hand, and on again.
         let at = (time.as_millis() / 700) as usize;
         if step != Some(at) && !player.choices().is_empty() {
             step = Some(at);

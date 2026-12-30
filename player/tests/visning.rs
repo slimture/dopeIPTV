@@ -1,5 +1,5 @@
-//! Visningen på egen tråd (`dope_show`), med en riktig spelare och Mesas programvara i
-//! stället för en skärm. Det som är eget för en Mac provas i `visning_mac.rs`.
+//! The display on its own thread (`dope_show`), with a real player and Mesa's software instead of a
+//! screen. What is specific to a Mac is tested in `visning_mac.rs`.
 #![cfg(all(feature = "prov", target_os = "linux"))]
 use dopeplayer::show::{Numbers, Screen, Show, lock, unlock};
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -23,7 +23,7 @@ unsafe extern "C" {
 }
 
 type Player = c_void;
-// `Show` är bara en adress för den som anropar.
+// `Show` is only an address to the caller.
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn dope_new(device: *const c_char) -> *mut Player;
@@ -48,10 +48,10 @@ unsafe extern "C" {
     fn dope_show_free(show: *mut Show);
 }
 
-/// Anropar en funktion i OpenGL med heltal och pekare.
+/// Calls a function in OpenGL with integers and pointers.
 macro_rules! gl {
     ($name:literal, $($arg:expr => $kind:ty),*) => {
-        // SAFETY: typerna följer OpenGL:s beskrivning, och sammanhanget är aktivt.
+        // SAFETY: the types follow OpenGL's description, and the context is current.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> u32>(eglGetProcAddress($name.as_ptr()))($($arg),*) }
     };
 }
@@ -59,21 +59,21 @@ macro_rules! gl {
 const W: i32 = 64;
 const H: i32 = 36;
 
-/// Det som provet ser av skärmen.
+/// What the test sees of the screen.
 #[derive(Default)]
 struct Seen {
-    /// När bilden visades, och färgen i mitten.
+    /// When the picture was shown, and the color in the middle.
     swaps: Mutex<Vec<(Instant, [u8; 4])>>,
-    /// Så länge tar ett byte, i ms.
+    /// How long a swap takes, in ms.
     slow: AtomicU64,
-    /// Sammanhanget är upptaget av någon annan.
+    /// The context is taken by someone else.
     busy: AtomicBool,
-    /// Bytet går inte.
+    /// The swap does not work.
     dead: AtomicBool,
     inside: AtomicBool,
     left: AtomicBool,
     dropped: AtomicBool,
-    /// Tråden som ritar, i /proc.
+    /// The thread that draws, in /proc.
     thread: Mutex<String>,
 }
 
@@ -95,18 +95,18 @@ impl Seen {
     }
 }
 
-/// Den här tråden, i /proc.
+/// This thread, in /proc.
 fn own_thread() -> String {
     std::fs::read_link("/proc/thread-self").unwrap().to_str().unwrap().into()
 }
 
-/// Så många gånger har tråden vaknat efter att ha väntat.
+/// How many times the thread has woken after waiting.
 fn woken(thread: &str) -> u64 {
     let status = std::fs::read_to_string(format!("/proc/{thread}/status")).unwrap();
     status.lines().find_map(|l| l.strip_prefix("voluntary_ctxt_switches:")).unwrap().trim().parse().unwrap()
 }
 
-/// Hur ofta tråden vaknar när inget händer, gånger i sekunden.
+/// How often the thread wakes when nothing happens, times per second.
 fn rate(what: &str, thread: &str) -> f64 {
     std::thread::sleep(Duration::from_millis(500));
     let (before, at) = (woken(thread), Instant::now());
@@ -121,16 +121,16 @@ struct Offscreen {
     context: *mut c_void,
     framebuffer: u32,
     seen: Arc<Seen>,
-    /// Så att ritaren inte går att skapa.
+    /// So that the renderer cannot be created.
     broken: bool,
 }
 
-// SAFETY: sammanhanget är aktivt i en tråd i taget.
+// SAFETY: the context is current in one thread at a time.
 unsafe impl Send for Offscreen {}
 
 impl Offscreen {
     fn new(seen: &Arc<Seen>, broken: bool) -> Box<Self> {
-        // SAFETY: Mesas läge utan skärm, och listan slutar med EGL_NONE.
+        // SAFETY: Mesa's mode without a screen, and the list ends with EGL_NONE.
         unsafe {
             let display = eglGetPlatformDisplay(0x31dd, null(), null());
             assert!(eglInitialize(display, null_mut(), null_mut()) != 0 && eglBindAPI(0x30a2) != 0);
@@ -143,7 +143,7 @@ impl Offscreen {
 
 impl Screen for Offscreen {
     fn address(&self, name: &CStr) -> *const c_void {
-        // SAFETY: namnet slutar med en nolla.
+        // SAFETY: the name ends with a zero.
         if self.broken { null() } else { unsafe { eglGetProcAddress(name.as_ptr()) } }
     }
 
@@ -153,7 +153,7 @@ impl Screen for Offscreen {
         }
         assert!(!self.seen.inside.swap(true, SeqCst));
         *self.seen.thread.lock().unwrap() = own_thread();
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         assert!(unsafe { eglBindAPI(0x30a2) != 0 && eglMakeCurrent(self.display, null(), null(), self.context) != 0 });
         if self.framebuffer == 0 {
             let mut buffer = 0;
@@ -185,7 +185,7 @@ impl Screen for Offscreen {
     }
 
     fn leave(&mut self) {
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { eglMakeCurrent(self.display, null(), null(), null_mut()) };
         self.seen.left.store(true, SeqCst);
     }
@@ -193,7 +193,7 @@ impl Screen for Offscreen {
 
 impl Drop for Offscreen {
     fn drop(&mut self) {
-        // SAFETY: sammanhanget är inte aktivt efter `leave`.
+        // SAFETY: the context is not current after `leave`.
         unsafe { eglDestroyContext(self.display, self.context) };
         self.seen.dropped.store(self.seen.left.load(SeqCst), SeqCst);
     }
@@ -201,14 +201,14 @@ impl Drop for Offscreen {
 
 fn start(seen: &Arc<Seen>) -> *mut Show {
     let show = Box::into_raw(Box::new(Show::new(Offscreen::new(seen, false)).unwrap()));
-    // SAFETY: nyss skapad.
+    // SAFETY: just created.
     unsafe { dope_show_size(show, 1, W, H, 1) };
     show
 }
 
 fn numbers(show: *mut Show) -> Numbers {
     let mut out = Numbers::default();
-    // SAFETY: `out` är så stor som det sägs.
+    // SAFETY: `out` is as large as stated.
     unsafe { dope_show_get(show, &mut out, size_of::<Numbers>()) };
     out
 }
@@ -232,10 +232,10 @@ fn blue([r, g, b, _]: [u8; 4]) -> bool {
 fn spelar_pausar_och_byter() {
     let (seen, (_one, first), (_two, second)) = (Arc::new(Seen::default()), film("red", 8), film("blue", 8));
     let show = start(&seen);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let [one, two] = [(); 2].map(|_| dope_new(c"finnsinte".as_ptr()));
-        // Svart från början, utan spelare. Sedan händer inget.
+        // Black from the start, without a player. Then nothing happens.
         seen.wait("svart", |s| s.count() > 0 && s.last()[..3] == [0; 3]);
         std::thread::sleep(Duration::from_millis(100));
         assert!(seen.count() <= 2, "{} byten utan att något ändras", seen.count());
@@ -248,12 +248,12 @@ fn spelar_pausar_och_byter() {
         std::thread::sleep(Duration::from_secs(1));
         let (now, passed) = (numbers(show), at.elapsed().as_secs_f64());
         println!("{:.1} bilder i sekunden, {now:?}", (now.shown - from) as f64 / passed);
-        // En upptagen dator får tappa några, men aldrig visa fler.
+        // A busy computer may drop some, but never show more.
         let shown = (now.shown - from) as f64 / passed;
         assert!((15.0..28.0).contains(&shown) && now.running == 1 && now.longest_ms > 30.0);
         assert!(now.late_ms + now.lock_ms + now.draw_ms + now.swap_ms <= now.longest_ms + 1.0);
 
-        // Efter en paus ritas inget, men filmen går vidare.
+        // After a pause nothing is drawn, but the film goes on.
         assert_eq!((dope_show_pause(show, 5000), dope_show_pause(show, 5000)), (1, 1));
         let count = seen.count();
         dope_show_redraw(show);
@@ -267,13 +267,13 @@ fn spelar_pausar_och_byter() {
         dope_show_resume(show);
         seen.wait("efter pausen", |s| s.count() > count + 3 && red(s.last()));
 
-        // Den förra går att släppa så fort en annan har satts.
+        // The previous one can be released as soon as another has been set.
         assert_eq!(dope_open(two, second.as_ptr()), 0);
         dope_show_player(show, two);
         dope_free(one);
         seen.wait("den blå filmen", |s| blue(s.last()));
 
-        // Svart medan spelaren går vidare.
+        // Black while the player goes on.
         dope_show_black(show, 1);
         seen.wait("det svarta läget", |s| s.last()[..3] == [0; 3]);
         std::thread::sleep(Duration::from_millis(200));
@@ -289,15 +289,15 @@ fn spelar_pausar_och_byter() {
     assert!(seen.dropped.load(SeqCst), "sammanhanget släpps, efter att tråden har lämnat det");
 }
 
-/// Går inget att visa slutar tråden och säger det, i stället för att stå kvar med en stilla bild.
+/// If nothing can be shown the thread ends and says so, instead of staying with a still picture.
 #[test]
 fn sager_till_nar_inget_gar_att_visa() {
     let seen = Arc::new(Seen::default());
     let show = start(&seen);
     seen.wait("svart", |s| s.count() > 0);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
-        // En kort stund är inget att bry sig om.
+        // A short while is nothing to care about.
         for fault in [&seen.dead, &seen.busy] {
             fault.store(true, SeqCst);
             dope_show_redraw(show);
@@ -317,12 +317,12 @@ fn sager_till_nar_inget_gar_att_visa() {
     assert!(seen.dropped.load(SeqCst));
 }
 
-/// En skylt från en annan tråd syns genast, också när inget spelas.
+/// A sign from another thread shows at once, also when nothing is playing.
 #[test]
 fn skyltar_och_storlek_utan_bild() {
     let seen = Arc::new(Seen::default());
     let show = start(&seen);
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let player = dope_new(c"finnsinte".as_ptr());
         dope_show_player(show, player);
@@ -333,7 +333,7 @@ fn skyltar_och_storlek_utan_bild() {
             assert_eq!(dope_overlay(player, 1, 0, 0, W, H, W * 4, pixels), 0);
             seen.wait("skylten", |s| s.last()[0] == wanted);
         }
-        // Den som ändrar storlek väntar aldrig på ritningen.
+        // Whoever changes the size never waits for the drawing.
         seen.slow.store(300, SeqCst);
         dope_show_redraw(show);
         seen.wait("ritningen börjar", |s| s.inside.load(SeqCst));
@@ -344,12 +344,12 @@ fn skyltar_och_storlek_utan_bild() {
         }
         let took = begun.elapsed();
         assert!(took < Duration::from_millis(150), "storleken väntade i {took:?}");
-        // Det blir en ritning till, inte hundra.
+        // There is one more drawing, not a hundred.
         let count = seen.count();
         std::thread::sleep(Duration::from_millis(1000));
         assert!(seen.count() <= count + 3, "{} ritningar", seen.count() - count);
 
-        // En paus som inte hinner säger det, och då är inget pausat.
+        // A pause that does not make it in time says so, and then nothing is paused.
         dope_show_redraw(show);
         seen.wait("ritningen börjar", |s| s.inside.load(SeqCst));
         assert_eq!(dope_show_pause(show, 20), 0);
@@ -358,7 +358,7 @@ fn skyltar_och_storlek_utan_bild() {
         seen.slow.store(0, SeqCst);
         dope_show_resume(show);
 
-        // Ett sammanhang som någon annan har just då provas igen.
+        // A context that someone else has at the moment is tried again.
         seen.busy.store(true, SeqCst);
         dope_show_redraw(show);
         std::thread::sleep(Duration::from_millis(60));
@@ -366,14 +366,15 @@ fn skyltar_och_storlek_utan_bild() {
         seen.busy.store(false, SeqCst);
         seen.wait("igen", |s| s.count() > count);
         dope_stop(player);
-        // Spelaren kan sitta kvar när visningen släpps.
+        // The player can still be attached when the display is released.
         dope_show_free(show);
         dope_overlay(player, 1, 0, 0, W, H, W * 4, white.as_ptr());
         dope_free(player);
     }
 }
 
-/// I vila och paus sover tråden, men allt som ändrar bilden syns ändå genast.
+/// At rest and while paused the thread sleeps, but everything that changes the picture still shows at
+/// once.
 #[test]
 fn sover_tills_nagot_andras() {
     let seen = Arc::new(Seen::default());
@@ -382,7 +383,7 @@ fn sover_tills_nagot_andras() {
     let words = Temp::with("visning.srt", b"1\n00:00:00,000 --> 00:00:06,000\nHej\n");
     let [film, words] = [&film, &words].map(|f| CString::new(f.0.clone()).unwrap());
     let show = start(&seen);
-    // Utan väckning syns det först efter fem sekunder.
+    // Without a wake-up it shows only after five seconds.
     let soon = |what: &str, done: &dyn Fn(&Seen) -> bool| {
         let begun = Instant::now();
         seen.wait(what, done);
@@ -390,7 +391,7 @@ fn sover_tills_nagot_andras() {
         assert!(begun.elapsed() < Duration::from_secs(2), "{what}: {:?}", begun.elapsed());
     };
     let mut rates = Vec::new();
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let player = dope_new(c"finnsinte".as_ptr());
         dope_show_player(show, player);
@@ -435,7 +436,7 @@ fn sover_tills_nagot_andras() {
         soon("öppnad igen", &|s| s.count() > count + 5);
         dope_show_player(show, null_mut());
 
-        // Samma sak för den som väntar själv.
+        // The same thing for whoever waits themselves.
         dope_pause(player, 1);
         while dope_wait_frame(player, 200) == 1 {}
         let own = own_thread();
@@ -458,15 +459,15 @@ fn sover_tills_nagot_andras() {
     assert!(rates.iter().all(|r| *r < 3.0), "{rates:?}");
 }
 
-/// Byten, pauser och skyltar från många trådar på en gång fastnar aldrig.
+/// Switches, pauses and signs from many threads at once never get stuck.
 #[test]
 fn allt_pa_en_gang() {
     struct Shared<T>(*mut T);
-    // SAFETY: huvudfilen lovar att andra trådar får anropa.
+    // SAFETY: the header file promises that other threads may call.
     unsafe impl<T> Sync for Shared<T> {}
     let (seen, (_film, address)) = (Arc::new(Seen::default()), film("green", 8));
     let show = Shared(start(&seen));
-    // SAFETY: enligt huvudfilen, och allt släpps sist.
+    // SAFETY: according to the header file, and everything is released last.
     unsafe {
         let players = [(); 2].map(|_| Shared(dope_new(c"finnsinte".as_ptr())));
         assert!(players.iter().all(|p| dope_open(p.0, address.as_ptr()) == 0));
@@ -510,7 +511,7 @@ fn det_som_inte_gar_sager_varfor() {
     assert!(!why.is_empty() && seen.dropped.load(SeqCst));
     seen.busy.store(true, SeqCst);
     assert!(Show::new(Offscreen::new(&seen, false)).is_err());
-    // SAFETY: noll går bra överallt.
+    // SAFETY: zero is fine everywhere.
     unsafe {
         dope_show_player(null_mut(), null_mut());
         dope_show_size(null_mut(), 0, 1, 1, 1);
@@ -525,7 +526,7 @@ fn det_som_inte_gar_sager_varfor() {
 #[test]
 fn laset_ar_ett_for_alla() {
     assert!(lock(None) && !lock(Some(Duration::from_millis(20))));
-    // Får släppas i en annan tråd.
+    // May be released in another thread.
     std::thread::spawn(unlock).join().unwrap();
     assert!(lock(Some(Duration::ZERO)));
     let other = std::thread::spawn(|| lock(None));

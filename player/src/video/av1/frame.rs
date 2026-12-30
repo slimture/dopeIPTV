@@ -1,6 +1,6 @@
-//! Minnet en bild avkodas i: planen med bildpunkter och rutnäten med det som
-//! är känt om varje ruta. Flera trådar arbetar i samma bild, var och en i
-//! sin del, så minnet ligger bakom pekare och delas ut som vyer.
+//! The memory a picture is decoded in: the planes with pixels and the grids with what
+//! is known about each cell. Several threads work in the same picture, each in
+//! its own part, so the memory is behind pointers and is handed out as views.
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -14,43 +14,43 @@ use super::plane::{Pixel, PlaneMut, PlaneRef};
 use super::types::{BLANK, GridMut, GridRef, Mi, MiMut, MiView, blocks_in};
 use crate::video::budget::{self, Charge, Ledger};
 
-/// Bilder avkodas i hela superblock, och det största är 128 punkter.
+/// Pictures are decoded in whole superblocks, and the largest is 128 pixels.
 pub(super) const ALIGN: usize = 128;
 
 pub(super) fn align(value: usize, to: usize) -> usize {
     value.div_ceil(to) * to
 }
 
-/// Så många platser har varje fält utöver dem som begärdes, för att den
-/// första ska kunna ligga på en jämn cacherad. De räknas inte i minnet.
+/// How many places each array has beyond those requested, so that the
+/// first one can be at an even cache line. They are not counted in the memory.
 const SPARE: usize = 64;
 
-/// Ett fält som flera trådar läser och skriver i genom vyer. Allt i det är
-/// alltid giltiga värden; vyernas löften gäller bara vem som rör vad.
+/// An array that several threads read and write through views. Everything in it is
+/// always valid values; the promises of the views only concern who touches what.
 ///
-/// Den första platsen ligger på en jämn cacherad om 64 byte: annars delas
-/// varannan bred läsning och skrivning i planen mellan två cacherader.
+/// The first place is at an even 64-byte cache line: otherwise every
+/// other wide load and store in the planes is split between two cache lines.
 pub(super) struct RawBuf<T> {
     ptr: NonNull<T>,
     len: usize,
-    /// Fältet som minnet kom ur: början, längd och det som är reserverat.
+    /// The array that the memory came from: start, length and what is reserved.
     whole: (NonNull<T>, usize, usize),
 }
 
-// SAFETY: fältet äger sitt minne, och det nås bara genom vyer vars skapare
-// lovar att ingen läser det någon annan skriver.
+// SAFETY: the array owns its memory, and it is reached only through views whose creators
+// promise that no one reads what someone else writes.
 unsafe impl<T: Send + Sync> Send for RawBuf<T> {}
 unsafe impl<T: Send + Sync> Sync for RawBuf<T> {}
 
 impl<T> RawBuf<T> {
-    /// `len` platser i `vec`, som ska ha minst `SPARE` fler.
+    /// `len` places in `vec`, which must have at least `SPARE` more.
     pub fn from_vec(vec: Vec<T>, len: usize) -> Self {
         assert!(vec.len() >= len + SPARE);
         let mut vec = ManuallyDrop::new(vec);
         let start = vec.as_mut_ptr();
-        // Går det inte att träffa en cacherad med hela platser blir det från början.
+        // If a cache line cannot be hit with whole places it is from the start.
         let skip = (0..SPARE).find(|&i| (start as usize + i * size_of::<T>()).is_multiple_of(64)).unwrap_or(0);
-        // SAFETY: pekaren i en Vec är aldrig noll, och `skip` är under `SPARE`.
+        // SAFETY: the pointer in a Vec is never null, and `skip` is below `SPARE`.
         unsafe {
             Self { ptr: NonNull::new_unchecked(start.add(skip)), len, whole: (NonNull::new_unchecked(start), vec.len(), vec.capacity()) }
         }
@@ -58,18 +58,18 @@ impl<T> RawBuf<T> {
 
     pub fn into_vec(self) -> Vec<T> {
         let this = ManuallyDrop::new(self);
-        // SAFETY: delarna kom ur en Vec i `from_vec` och lämnas ut en gång.
+        // SAFETY: the parts came from a Vec in `from_vec` and are handed out once.
         unsafe { this.whole() }
     }
 
     /// # Safety
-    /// Får bara anropas en gång, och fältet får inte användas efteråt.
+    /// May be called only once, and the array must not be used afterwards.
     unsafe fn whole(&self) -> Vec<T> {
-        // SAFETY: delarna kom ur en Vec i `from_vec`.
+        // SAFETY: the parts came from a Vec in `from_vec`.
         unsafe { Vec::from_raw_parts(self.whole.0.as_ptr(), self.whole.1, self.whole.2) }
     }
 
-    /// Så många platser som räknas i minnet.
+    /// How many places are counted in the memory.
     fn counted(&self) -> usize {
         self.whole.2 - SPARE
     }
@@ -83,36 +83,36 @@ impl<T> RawBuf<T> {
     }
 
     /// # Safety
-    /// Ingen får skriva i fältet medan skivan lever.
+    /// No one may write to the array while the slice lives.
     pub unsafe fn as_slice(&self) -> &[T] {
-        // SAFETY: fältet är `len` giltiga värden; resten lovar anroparen.
+        // SAFETY: the array is `len` valid values; the caller promises the rest.
         unsafe { std::slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
     }
 
     /// # Safety
-    /// Ingen annan får röra fältet medan skivan lever.
+    /// No one else may touch the array while the slice lives.
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn as_mut_slice(&self) -> &mut [T] {
-        // SAFETY: fältet är `len` giltiga värden; resten lovar anroparen.
+        // SAFETY: the array is `len` valid values; the caller promises the rest.
         unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
     }
 }
 
 impl<T> Drop for RawBuf<T> {
     fn drop(&mut self) {
-        // SAFETY: fältet används inte mer.
+        // SAFETY: the array is not used again.
         drop(unsafe { self.whole() });
     }
 }
 
-/// Begagnat minne för plan och rutnät, så att varje bild inte behöver nytt:
-/// nytt minne kostar både nollor och sidfel, och ligger aldrig i cachen.
+/// Used memory for planes and grids, so that each picture does not need new:
+/// new memory costs both zeros and page faults, and is never in the cache.
 pub(super) struct Pool<T> {
     free: Mutex<Vec<Vec<T>>>,
     lent: Ledger,
 }
 
-/// Fler lediga fält än så här sparas inte.
+/// More free arrays than this are not kept.
 const POOL_KEEP: usize = 48;
 
 impl<T: Copy + Default> Pool<T> {
@@ -120,11 +120,11 @@ impl<T: Copy + Default> Pool<T> {
         Arc::new(Self { free: Mutex::new(Vec::new()), lent })
     }
 
-    /// Ett fält med minst `len` platser och `SPARE` till.
+    /// An array with at least `len` places and `SPARE` more.
     fn take(&self, len: usize) -> RawBuf<T> {
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
-        // Ett fält som är lagom stort; mycket större fält sparas till större bilder.
-        // Det som kom tillbaka sist ligger troligast kvar i cachen.
+        // An array of a suitable size; much larger arrays are kept for larger pictures.
+        // The one that came back last is most likely still in the cache.
         let found = free.iter().rposition(|v| v.len() >= len + SPARE && v.len() <= len + len / 2 + SPARE);
         let old = found.map(|at| free.remove(at));
         drop(free);
@@ -134,27 +134,27 @@ impl<T: Copy + Default> Pool<T> {
     fn give(&self, vec: Vec<T>) {
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
         if free.len() >= POOL_KEEP {
-            // Det äldsta är oftast från en annan bildstorlek.
+            // The oldest is usually from another picture size.
             free.remove(0);
         }
         free.push(vec);
     }
 
-    /// Släpper allt ledigt, när bildstorleken byts.
+    /// Releases everything free, when the picture size changes.
     pub fn clear(&self) {
         self.free.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    /// Släpper det äldsta lediga tills högst `most` byte är kvar. Ger hur
-    /// många byte som är kvar.
+    /// Releases the oldest free ones until at most `most` bytes are left. Gives how
+    /// many bytes are left.
     fn shrink(&self, most: usize) -> usize {
         let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
         budget::shrink(&mut free, most, |vec| (vec.capacity() - SPARE) * size_of::<T>())
     }
 }
 
-/// Ett plan med bildpunkter. Det som stod i minnet förut står kvar tills
-/// något skrivs: avkodningen skriver varje punkt som sedan läses.
+/// A plane of pixels. What was in the memory before stays until
+/// something is written: decoding writes every pixel that is later read.
 pub(super) struct PlaneBuf<P: Pixel> {
     data: Option<RawBuf<P>>,
     pool: Option<Arc<Pool<P>>>,
@@ -165,7 +165,7 @@ pub(super) struct PlaneBuf<P: Pixel> {
 }
 
 impl<P: Pixel> PlaneBuf<P> {
-    /// Ett plan om `width` gånger `height` punkter.
+    /// A plane of `width` times `height` pixels.
     pub fn new(pool: &Arc<Pool<P>>, width: usize, height: usize) -> Self {
         let data = (width * height > 0).then(|| pool.take(width * height));
         let charge = data.as_ref().map(|data| pool.lent.charge(data.counted() * size_of::<P>()));
@@ -177,31 +177,31 @@ impl<P: Pixel> PlaneBuf<P> {
     }
 
     /// # Safety
-    /// Ingen får skriva i de punkter som läses genom vyn så länge den lever.
+    /// No one may write to the pixels read through the view for as long as it lives.
     pub unsafe fn view(&self) -> PlaneRef<'_, P> {
         match &self.data {
-            // SAFETY: fältet har `stride * height` punkter.
+            // SAFETY: the array has `stride * height` pixels.
             Some(data) => unsafe { PlaneRef::new(data.ptr(), self.stride, self.width, self.height) },
             None => PlaneRef::from_slice(&[], 0, 0, 0),
         }
     }
 
     /// # Safety
-    /// Ingen annan får läsa det som skrivs genom vyn eller skriva det som
-    /// läses genom den, så länge den lever.
+    /// No one else may read what is written through the view, or write what is
+    /// read through it, for as long as it lives.
     pub unsafe fn view_mut(&self) -> PlaneMut<'_, P> {
         match &self.data {
-            // SAFETY: fältet har `stride * height` punkter.
+            // SAFETY: the array has `stride * height` pixels.
             Some(data) => unsafe { PlaneMut::new(data.ptr(), self.stride, self.width, self.height) },
             None => PlaneMut::from_slice(&mut [], 0, 0, 0),
         }
     }
 
     /// # Safety
-    /// Ingen får skriva i planet medan skivan lever.
+    /// No one may write to the plane while the slice lives.
     pub unsafe fn as_slice(&self) -> &[P] {
         match &self.data {
-            // SAFETY: anroparens löfte.
+            // SAFETY: the caller's promise.
             Some(data) => unsafe { data.as_slice() },
             None => &[],
         }
@@ -216,14 +216,14 @@ impl<P: Pixel> Drop for PlaneBuf<P> {
     }
 }
 
-/// Tre plan. Utan färg är de två sista tomma.
+/// Three planes. Without color the last two are empty.
 pub(super) struct Picture<P: Pixel> {
     pub planes: [PlaneBuf<P>; 3],
 }
 
 impl<P: Pixel> Picture<P> {
-    /// `width` och `height` är lumaplanets mått; färgplanen blir så mycket
-    /// mindre som `sub` säger, avrundat uppåt.
+    /// `width` and `height` are the dimensions of the luma plane; the chroma planes become as much
+    /// smaller as `sub` says, rounded up.
     pub fn new(pool: &Arc<Pool<P>>, width: usize, height: usize, sub: (u8, u8), mono: bool) -> Self {
         let chroma = |_| {
             if mono {
@@ -236,23 +236,23 @@ impl<P: Pixel> Picture<P> {
     }
 
     /// # Safety
-    /// Som `PlaneBuf::view`.
+    /// Like `PlaneBuf::view`.
     pub unsafe fn views(&self) -> [PlaneRef<'_, P>; 3] {
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { [self.planes[0].view(), self.planes[1].view(), self.planes[2].view()] }
     }
 
     /// # Safety
-    /// Som `PlaneBuf::view_mut`.
+    /// Like `PlaneBuf::view_mut`.
     pub unsafe fn views_mut(&self) -> [PlaneMut<'_, P>; 3] {
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { [self.planes[0].view_mut(), self.planes[1].view_mut(), self.planes[2].view_mut()] }
     }
 }
 
-/// Ett rutnät som flera trådar delar.
+/// A grid that several threads share.
 pub(super) struct Grid<T: Copy + Default> {
-    /// Saknas bara medan nätet släpps.
+    /// Missing only while the grid is being dropped.
     data: Option<RawBuf<T>>,
     home: Option<Arc<Pool<T>>>,
     pub stride: usize,
@@ -273,52 +273,52 @@ impl<T: Copy + Default> Grid<T> {
         Self { data: Some(RawBuf::from_vec(vec![value; rows * cols + SPARE], rows * cols)), home: None, stride: cols, rows, cols }
     }
 
-    /// Ett nät ur förrådet. Rutorna har giltiga men gamla värden: var och en
-    /// ska skrivas innan den läses.
+    /// A grid from the pool. The cells have valid but old values: each one
+    /// must be written before it is read.
     pub fn used(pool: &Arc<Pool<T>>, rows: usize, cols: usize) -> Self {
         Self { data: Some(pool.take(rows * cols)), home: Some(pool.clone()), stride: cols, rows, cols }
     }
 
     fn buf(&self) -> &RawBuf<T> {
-        self.data.as_ref().expect("nätet finns tills det släpps")
+        self.data.as_ref().expect("the grid exists until it is released")
     }
 
     /// # Safety
-    /// Ingen får skriva i de rutor som läses genom vyn så länge den lever.
+    /// No one may write to the cells read through the view for as long as it lives.
     pub unsafe fn view(&self) -> GridRef<'_, T> {
         if self.buf().len() == 0 {
             return GridRef::from_slice(&[], 0, 0, 0);
         }
-        // SAFETY: fältet har `rows * cols` rutor.
+        // SAFETY: the array has `rows * cols` cells.
         unsafe { GridRef::new(self.buf().ptr(), self.stride, self.rows, self.cols) }
     }
 
     /// # Safety
-    /// Ingen annan får läsa det som skrivs genom vyn eller skriva det som
-    /// läses genom den, så länge den lever.
+    /// No one else may read what is written through the view, or write what is
+    /// read through it, for as long as it lives.
     pub unsafe fn view_mut(&self) -> GridMut<'_, T> {
         if self.buf().len() == 0 {
             return GridMut::from_slice(&mut [], 0, 0, 0);
         }
-        // SAFETY: fältet har `rows * cols` rutor.
+        // SAFETY: the array has `rows * cols` cells.
         unsafe { GridMut::new(self.buf().ptr(), self.stride, self.rows, self.cols) }
     }
 
-    /// Hela nätet rad efter rad.
+    /// The whole grid row by row.
     ///
     /// # Safety
-    /// Ingen annan får röra nätet medan skivan lever.
+    /// No one else may touch the grid while the slice lives.
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn as_mut_slice(&self) -> &mut [T] {
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { self.buf().as_mut_slice() }
     }
 }
 
-/// Bildens mått så som avkodningen behöver dem.
+/// The picture's dimensions as decoding needs them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Layout {
-    /// FrameWidth och FrameHeight: det som avkodas, före uppskalning.
+    /// FrameWidth and FrameHeight: what is decoded, before upscaling.
     pub frame_width: usize,
     pub frame_height: usize,
     /// UpscaledWidth.
@@ -328,7 +328,7 @@ pub(super) struct Layout {
     pub sub: (u8, u8),
     pub mono: bool,
     pub bit_depth: u8,
-    /// Sidan på ett superblock i rutor om 4x4: 16 eller 32.
+    /// The side of a superblock in 4x4 cells: 16 or 32.
     pub sb4: usize,
 }
 
@@ -337,7 +337,7 @@ impl Layout {
         if self.mono { 1 } else { 3 }
     }
 
-    /// Rutnätens mått: hela superblock, så att block som sticker ut ryms.
+    /// The dimensions of the grids: whole superblocks, so that blocks that stick out fit.
     pub fn grid_rows(&self) -> usize {
         align(self.mi_rows, ALIGN / 4)
     }
@@ -346,32 +346,32 @@ impl Layout {
         align(self.mi_cols, ALIGN / 4)
     }
 
-    /// Lumaplanets mått medan bilden avkodas.
+    /// The dimensions of the luma plane while the picture is decoded.
     pub fn work_size(&self) -> (usize, usize) {
         (self.grid_cols() * 4, self.grid_rows() * 4)
     }
 
-    /// Lumaplanets mått i den färdiga bilden.
+    /// The dimensions of the luma plane in the finished picture.
     pub fn final_size(&self) -> (usize, usize) {
         (align(self.upscaled_width, ALIGN).max(self.grid_cols() * 4), self.grid_rows() * 4)
     }
 
-    /// Byte i en bild med de måtten.
+    /// Bytes in a picture with those dimensions.
     pub fn picture_bytes(&self, (width, height): (usize, usize)) -> usize {
         let (sx, sy) = self.sub_of(1);
         let chroma = if self.mono { 0 } else { 2 * ((width + sx) >> sx) * ((height + sy) >> sy) };
         (width * height + chroma) * if self.bit_depth == 8 { 1 } else { 2 }
     }
 
-    /// Byte i rutnäten som följer med medan bilden avkodas: `Grids` och
-    /// rörelsefältet. Enheterna för loop restoration är för få för att räknas.
+    /// Bytes in the grids that come along while the picture is decoded: `Grids` and
+    /// the motion field. The units for loop restoration are too few to count.
     pub fn grid_bytes(&self) -> usize {
         let cell = size_of::<Cell>();
         let cells = if self.mono { cell } else { cell + 2 * (cell >> (self.sub.0 + self.sub.1)) };
         self.grid_rows() * self.grid_cols() * (size_of::<Mi>() + size_of::<u32>() + cells) + self.mi_rows * self.mi_cols / 4 * size_of::<MfMv>()
     }
 
-    /// Byte i `Parsed`, som ligger kvar så länge bilden är referens.
+    /// Bytes in `Parsed`, which stays as long as the picture is a reference.
     pub fn parsed_bytes(&self) -> usize {
         size_of::<Cdfs>() + self.mi_rows * self.mi_cols * (4 + size_of::<SavedMv>()) / 4
     }
@@ -380,30 +380,30 @@ impl Layout {
         if plane == 0 { (0, 0) } else { (usize::from(self.sub.0), usize::from(self.sub.1)) }
     }
 
-    /// Antal rader av superblock.
+    /// Number of superblock rows.
     pub fn sb_rows(&self) -> usize {
         self.mi_rows.div_ceil(self.sb4)
     }
 }
 
-/// Det tolkningen skriver om bildens rutor och filtren sedan läser.
+/// What parsing writes about the picture's cells and the filters then read.
 pub(super) struct Grids {
     mi_ids: Grid<u32>,
     mi_blocks: Grid<Mi>,
-    /// Det kantfiltret läser per plan, i planets egna rutor om 4x4.
+    /// What the deblocking filter reads per plane, in the plane's own 4x4 cells.
     pub lf_cells: [Grid<Cell>; 3],
-    /// cdef_idx per 64x64 lumapunkter.
+    /// cdef_idx per 64x64 luma pixels.
     pub cdef_idx: Grid<i8>,
-    /// Enheterna för loop restoration per plan.
+    /// The units for loop restoration per plane.
     pub lr_units: [Grid<LrUnit>; 3],
 }
 
 impl Grids {
-    /// `lr` är antalet rader och kolumner av enheter per plan, noll där
-    /// planet inte filtreras.
+    /// `lr` is the number of rows and columns of units per plane, zero where
+    /// the plane is not filtered.
     ///
-    /// `mi` och `lf_cells` kommer ur förrådet: tolkningen skriver varje ruta i
-    /// bilden innan någon läser den.
+    /// `mi` and `lf_cells` come from the pool: parsing writes every cell in
+    /// the picture before anyone reads it.
     pub fn new(pools: &Pools, layout: &Layout, lr: [(usize, usize); 3]) -> Self {
         let (rows, cols) = (layout.grid_rows(), layout.grid_cols());
         let cells = |plane: usize| {
@@ -414,7 +414,7 @@ impl Grids {
             Grid::used(&pools.cells, rows >> sy, cols >> sx)
         };
         let blocks = Grid::used(&pools.mi, 1, blocks_in(rows, cols));
-        // SAFETY: nätet är bara vårt än. Det andra är giltiga men gamla block.
+        // SAFETY: the grid is still only ours. The rest are valid but old blocks.
         unsafe { *blocks.view_mut().at_mut(0, BLANK as usize) = Mi::default() };
         let units = |plane: usize| Grid::new(lr[plane].0, lr[plane].1, LrUnit::default());
         Self {
@@ -429,52 +429,52 @@ impl Grids {
 
 impl Grids {
     /// # Safety
-    /// Ingen får skriva i de rutor som läses genom vyn så länge den lever.
+    /// No one may write to the cells read through the view for as long as it lives.
     pub unsafe fn mi(&self) -> MiView<'_> {
         let blocks = self.mi_blocks.buf();
-        // SAFETY: anroparens löfte. Ett block skrivs innan dess nummer.
+        // SAFETY: the caller's promise. A block is written before its number.
         unsafe { MiView::new(self.mi_ids.view(), blocks.ptr(), blocks.len()) }
     }
 
     /// # Safety
-    /// Ingen annan får läsa det som skrivs genom vyn eller skriva det som
-    /// läses genom den, så länge den lever.
+    /// No one else may read what is written through the view, or write what is
+    /// read through it, for as long as it lives.
     pub unsafe fn mi_mut(&self) -> MiMut<'_> {
         let blocks = self.mi_blocks.buf();
-        // SAFETY: anroparens löfte.
+        // SAFETY: the caller's promise.
         unsafe { MiMut::new(self.mi_ids.view_mut(), blocks.ptr(), blocks.len()) }
     }
 }
 
-/// `rows_done` när hela bilden är färdig.
+/// `rows_done` when the whole picture is finished.
 pub(super) const ALL_ROWS: usize = usize::MAX;
 
-/// Det en färdigtolkad bild lämnar efter sig till senare bilder, utöver
-/// bildpunkterna (save_cdfs, 7.19 och save_segment_ids i 7.20).
+/// What a fully parsed picture leaves behind for later pictures, besides
+/// the pixels (save_cdfs, 7.19 and save_segment_ids in 7.20).
 pub(super) struct Parsed {
     pub cdfs: Box<Cdfs>,
-    /// SavedRefFrames och SavedMvs: `mi_rows >> 1` gånger `mi_cols >> 1`,
-    /// eller tomt för en bild utan rörelsevektorer.
+    /// SavedRefFrames and SavedMvs: `mi_rows >> 1` times `mi_cols >> 1`,
+    /// or empty for a picture without motion vectors.
     pub saved_mvs: Arc<Grid<SavedMv>>,
-    /// SavedSegmentIds: `mi_rows` gånger `mi_cols`. `None` är bara nollor.
+    /// SavedSegmentIds: `mi_rows` times `mi_cols`. `None` is all zeros.
     pub segment_ids: Option<Arc<Vec<u8>>>,
 }
 
-/// En avkodad bild, eller en som håller på att avkodas: den går att peka på
-/// som referens från det att den har börjat.
+/// A decoded picture, or one being decoded: it can be pointed to
+/// as a reference from the moment it has begun.
 pub(super) struct Decoded<P: Pixel> {
     pub layout: Layout,
-    /// Den färdiga bilden (LrFrame).
+    /// The finished picture (LrFrame).
     pub pic: Arc<Picture<P>>,
-    /// Så många lumarader uppifrån är färdiga och ändras inte mer.
+    /// How many luma rows from the top are finished and no longer change.
     pub rows_done: AtomicUsize,
-    /// Sätts när alla rutor är tolkade.
+    /// Set when all tiles are parsed.
     pub parsed: OnceLock<Parsed>,
-    /// Något i bilden, eller i en bild den bygger på, gick inte att avkoda.
+    /// Something in the picture, or in one it builds on, could not be decoded.
     pub damaged: AtomicBool,
-    /// Det första som gick fel i bilden själv.
+    /// The first thing that went wrong in the picture itself.
     pub why: OnceLock<&'static str>,
-    /// `parsed` räknas från början, så att platsen är bokad när den fylls.
+    /// `parsed` is counted from the start, so that the space is reserved when it is filled.
     _charge: Charge,
 }
 
@@ -484,7 +484,7 @@ impl<P: Pixel> Decoded<P> {
         Self { _charge: charge, layout, pic, rows_done: AtomicUsize::new(0), parsed: OnceLock::new(), damaged: AtomicBool::new(false), why: OnceLock::new() }
     }
 
-    /// Bilden är skadad, och så här gick det till.
+    /// The picture is damaged, and this is how it happened.
     pub fn fail(&self, why: &'static str) {
         self.damaged.store(true, Ordering::Relaxed);
         let _ = self.why.set(why);
@@ -499,7 +499,7 @@ impl<P: Pixel> Decoded<P> {
     }
 }
 
-/// En avkodad bild med åtta bitar eller fler.
+/// A decoded picture with eight bits or more.
 #[derive(Clone)]
 pub(super) enum AnyDecoded {
     U8(Arc<Decoded<u8>>),
@@ -536,24 +536,24 @@ impl AnyDecoded {
     }
 }
 
-/// En bild att lämna ut.
+/// A picture to hand out.
 #[derive(Clone)]
 pub(super) enum AnyPicture {
     U8(Arc<Picture<u8>>),
     U16(Arc<Picture<u16>>),
 }
 
-/// Förråden, ett per sorts bildpunkt.
+/// The pools, one per type of pixel.
 pub(super) struct Pools {
     pub u8: Arc<Pool<u8>>,
     pub u16: Arc<Pool<u16>>,
-    /// Till rutnäten.
+    /// For the grids.
     pub ids: Arc<Pool<u32>>,
     pub mi: Arc<Pool<Mi>>,
     pub cells: Arc<Pool<Cell>>,
     pub field: Arc<Pool<MfMv>>,
     pub saved: Arc<Pool<SavedMv>>,
-    /// Det som bilderna och deras rutnät tar, i båda sorterna.
+    /// What the pictures and their grids take, in both types.
     pub lent: Ledger,
 }
 
@@ -571,7 +571,7 @@ impl Pools {
         }
     }
 
-    /// Högst `most` byte ligger kvar lediga.
+    /// At most `most` bytes stay free.
     pub fn shrink(&self, most: usize) {
         let mut left = most;
         left -= self.ids.shrink(left);
@@ -594,7 +594,7 @@ impl Pools {
     }
 }
 
-/// De två sorternas bildpunkter, så att resten kan skrivas en gång.
+/// The two types of pixels, so that the rest can be written once.
 pub(super) trait Depth: Pixel {
     fn any(decoded: Arc<Decoded<Self>>) -> AnyDecoded;
     fn of(any: &AnyDecoded) -> Option<&Arc<Decoded<Self>>>;
@@ -690,7 +690,7 @@ mod tests {
         drop(first);
         let second = PlaneBuf::new(&pool, 64, 32);
         assert_eq!(second.data.as_ref().unwrap().ptr(), ptr);
-        // Ett mycket mindre plan tar inte det stora fältet.
+        // A much smaller plane does not take the large array.
         drop(second);
         let small = PlaneBuf::new(&pool, 8, 8);
         assert_ne!(small.data.as_ref().unwrap().ptr(), ptr);

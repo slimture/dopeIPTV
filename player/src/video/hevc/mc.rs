@@ -1,8 +1,8 @@
-//! Prediktion ur andra bilder: interpolation mellan bildpunkterna och
-//! sammanvägning av de två listorna (ITU-T H.265, 8.5.3.3).
+//! Prediction from other pictures: interpolation between the pixels and weighting of the two
+//! lists (ITU-T H.265, 8.5.3.3).
 //!
-//! De enkla slingorna går åtta punkter i taget över fasta fält, så att
-//! kompilatorn gör vektorkod av dem. De snabba är skrivna med `lanes`.
+//! The plain loops take eight pixels at a time over fixed arrays, so that the compiler turns
+//! them into vector code. The fast ones are written with `lanes`.
 use super::ctu::{Dec, MvField};
 use super::frame::{Pixel, PlaneRef, Wide};
 use super::step::{self, Step};
@@ -10,30 +10,30 @@ use super::step::{self, Step};
 use super::mc_neon;
 use crate::video::lanes::{Bytes, Lanes, Path, Work};
 
-/// (8-224) till (8-226): filtren för kvarts, halv och trekvarts punkt.
+/// (8-224) to (8-226): the filters for quarter, half and three-quarter pixels.
 static LUMA: [[i8; 8]; 4] =
     [[0, 0, 0, 64, 0, 0, 0, 0], [-1, 4, -10, 58, 17, -5, 1, 0], [-1, 4, -11, 40, 40, -11, 4, -1], [0, 1, -5, 17, 58, -10, 4, -1]];
 
-/// (8-241) till (8-247): filtren för åttondelar.
+/// (8-241) to (8-247): the filters for eighths.
 static CHROMA: [[i8; 4]; 8] =
     [[0, 64, 0, 0], [-2, 58, 10, -2], [-4, 54, 16, -2], [-6, 46, 28, -4], [-4, 36, 36, -4], [-4, 28, 46, -6], [-2, 16, 54, -4], [-2, 10, 58, -2]];
 
-/// Radlängden i fälten med prediktioner, och i blocket vid bildens kant.
+/// The row length in the prediction arrays, and in the block at the picture edge.
 pub(super) const PRED: usize = 64;
 const EDGE: usize = 72;
-/// Flest rader med filtrens kanter.
+/// The most rows, with the filter margins.
 const TALL: usize = 64 + 7;
-/// Prediktionerna sparas minus det här. Två filter efter varandra kan nå
-/// 33 271, och med avdraget ryms de ändå i 16 bitar.
+/// The predictions are stored minus this. Two filters in a row can reach 33,271, and with the
+/// subtraction they still fit in 16 bits.
 pub(super) const LIFT: i16 = 8192;
 
-/// Arbetsminne för prediktionen.
+/// Working memory for the prediction.
 pub(super) struct Scratch<P> {
-    /// Prediktionen ur varje lista, med 14 bitar (8.5.3.3.3).
+    /// The prediction from each list, with 14 bits (8.5.3.3.3).
     pred: [[i16; PRED * 64]; 2],
-    /// Raderna efter det vågräta filtret.
+    /// The rows after the horizontal filter.
     middle: [i16; PRED * TALL],
-    /// Blocken ur referensbilderna när de sticker ut över kanten.
+    /// The blocks from the reference pictures when they stick out over the edge.
     edge: [[P; EDGE * TALL]; 2],
 }
 
@@ -43,9 +43,8 @@ impl<P: Pixel> Scratch<P> {
     }
 }
 
-/// Filtrerar punkter till 14 bitar. Koefficient k läser `step` längre
-/// fram för varje k: 1 är vågrätt och radlängden är lodrätt. `lift` dras
-/// av från varje tal.
+/// Filters pixels to 14 bits. Coefficient k reads `step` further ahead for each k: 1 is
+/// horizontal and the row length is vertical. `lift` is subtracted from every value.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn filter<P: Pixel, const N: usize>(
@@ -61,7 +60,7 @@ fn filter<P: Pixel, const N: usize>(
     out: &mut [i16],
 ) {
     let taps = taps.map(P::Sum::from_tap);
-    // Sexton i taget så långt det går, och sedan åtta.
+    // Sixteen at a time as far as that goes, and then eight.
     let pairs = width / 16 * 16;
     for (y, line) in out.chunks_mut(PRED).take(rows).enumerate() {
         let from = &source[at + y * stride..];
@@ -93,7 +92,7 @@ fn filter<P: Pixel, const N: usize>(
     }
 }
 
-/// Det lodräta filtret över rader som redan är filtrerade vågrätt.
+/// The vertical filter over rows that are already filtered horizontally.
 #[inline(always)]
 fn filter_middle<const N: usize>(middle: &[i16], width: usize, rows: usize, taps: &[i8; N], out: &mut [i16]) {
     let taps = taps.map(i32::from);
@@ -114,7 +113,7 @@ fn filter_middle<const N: usize>(middle: &[i16], width: usize, rows: usize, taps
     }
 }
 
-/// Hela punkter: bara upp till 14 bitar.
+/// Whole pixels: just up to 14 bits.
 #[inline(always)]
 fn widen<P: Pixel>(source: &[P], at: usize, stride: usize, width: usize, rows: usize, shift: u32, out: &mut [i16]) {
     for (y, line) in out.chunks_mut(PRED).take(rows).enumerate() {
@@ -127,13 +126,13 @@ fn widen<P: Pixel>(source: &[P], at: usize, stride: usize, width: usize, rows: u
     }
 }
 
-/// Ett block ur en referensbild, genom filtren till 14 bitar minus `LIFT`.
+/// A block from a reference picture, through the filters to 14 bits minus `LIFT`.
 struct Sharpen<'a, P, const N: usize> {
     source: &'a [P],
-    /// Punkten uppe till vänster bland dem som läses, med filtrens kanter.
+    /// The top left pixel among those read, including the filter margins.
     at: usize,
     stride: usize,
-    /// I hela åttor.
+    /// In multiples of eight.
     width: usize,
     rows: usize,
     across: Option<&'a [i8; N]>,
@@ -169,10 +168,9 @@ impl<P: Pixel, const N: usize> Work for Sharpen<'_, P, N> {
         assert!(at + (tall - 1) * stride + wide <= source.len());
         assert!(out.len() >= PRED * rows && middle.len() >= PRED * tall);
         let shift = depth - 8;
-        // SAFETY: processorn är lovad av den som anropar. Gränserna är
-        // prövade ovan: filtren läser `tall` rader om `wide` punkter från
-        // `at`, och skriver `rows` rader (eller `tall` i `middle`) om
-        // `width` tal med `PRED` mellan raderna.
+        // SAFETY: the caller guarantees the processor. The bounds are checked above: the filters read
+        // `tall` rows of `wide` pixels from `at`, and write `rows` rows (or `tall` in `middle`) of
+        // `width` values with `PRED` between the rows.
         unsafe {
             let from = source.as_ptr().add(at);
             let out = out.as_mut_ptr();
@@ -193,8 +191,8 @@ impl<P: Pixel, const N: usize> Work for Sharpen<'_, P, N> {
     }
 }
 
-/// Går över en rad i steg om `V::N` och sedan åtta. `width` är hela åttor.
-/// Ett makro, för instruktioner i en stängning (closure) byggs inte in.
+/// Walks a row in steps of `V::N` and then eight. `width` is a multiple of eight. A macro,
+/// because instructions in a closure are not inlined.
 macro_rules! steps {
     ($V:ident, $width:expr, $x:ident, $wide:expr, $narrow:expr $(,)?) => {{
         let mut $x = 0;
@@ -209,18 +207,18 @@ macro_rules! steps {
 }
 
 /// # Safety
-/// Som i `Sharpen::run`: `rows` rader om `width` går att läsa, och att skriva
-/// med `PRED` tal mellan raderna.
+/// As in `Sharpen::run`: `rows` rows of `width` can be read, and written with `PRED` values
+/// between the rows.
 #[inline(always)]
 unsafe fn widen_fast<P: Pixel, V: Lanes, H: Lanes>(from: *const P, stride: usize, width: usize, rows: usize, shift: u32, out: *mut i16) {
     #[inline(always)]
     unsafe fn one<P: Pixel, V: Lanes>(from: *const P, by: i16, out: *mut i16) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { V::read_dots(from).times(V::all(by)).minus(V::all(LIFT)).write(out) }
     }
     let by = 1 << shift;
     for y in 0..rows {
-        // SAFETY: `x` går bara över `width` tal i var rad.
+        // SAFETY: `x` only runs over `width` values in each row.
         unsafe {
             let (from, out) = (from.add(y * stride), out.add(y * PRED));
             steps!(V, width, x, one::<P, V>(from.add(x), by, out.add(x)), one::<P, H>(from.add(x), by, out.add(x)));
@@ -228,18 +226,18 @@ unsafe fn widen_fast<P: Pixel, V: Lanes, H: Lanes>(from: *const P, stride: usize
     }
 }
 
-/// Faktorerna två och två.
+/// The factors two by two.
 #[inline(always)]
 fn pairs<F: Copy, const N: usize>(taps: &[i8; N], pair: impl Fn(i8, i8) -> F) -> [F; 4] {
-    // Filtret för färg har bara två par, och då läses inte resten.
+    // The chroma filter has only two pairs, and then the rest is not read.
     std::array::from_fn(|i| if 2 * i < N { pair(taps[2 * i], taps[2 * i + 1]) } else { pair(0, 0) })
 }
 
-/// Vågrätt. Summorna av byte ryms i sexton bitar, och ingen når taket där
-/// instruktionen för byte börjar mätta. För ord ryms de efter skiftet.
+/// Horizontal. The sums of bytes fit in sixteen bits, and none reaches the limit where the byte
+/// instruction starts to saturate. For words they fit after the shift.
 ///
 /// # Safety
-/// Som i `widen_fast`, med `N - 1` punkter till att läsa i var rad.
+/// As in `widen_fast`, with `N - 1` more pixels to read in each row.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn across_fast<P: Pixel, V: Lanes, H: Lanes, const N: usize>(
@@ -252,8 +250,8 @@ unsafe fn across_fast<P: Pixel, V: Lanes, H: Lanes, const N: usize>(
     lift: i16,
     out: *mut i16,
 ) {
-    // SAFETY: `x` går bara över `width` tal i var rad, och filtret läser
-    // högst `N - 1` till.
+    // SAFETY: `x` only runs over `width` values in each row, and the filter reads at most `N - 1`
+    // more.
     unsafe {
         if P::BYTES == 1 {
             let (wide, narrow) = (pairs(taps, V::byte_factors), pairs(taps, H::byte_factors));
@@ -292,10 +290,10 @@ unsafe fn across_fast<P: Pixel, V: Lanes, H: Lanes, const N: usize>(
     }
 }
 
-/// Lodrätt över byte.
+/// Vertical over bytes.
 ///
 /// # Safety
-/// Som i `widen_fast`, med `N - 1` rader till att läsa.
+/// As in `widen_fast`, with `N - 1` more rows to read.
 #[inline(always)]
 unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     from: *const u8,
@@ -306,16 +304,16 @@ unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     lift: i16,
     out: *mut i16,
 ) {
-    /// Som `strip` i `down_words`.
+    /// As `strip` in `down_words`.
     ///
     /// # Safety
-    /// `V::N` byte ska gå att läsa i `rows + N - 1` rader, och `V::N` tal att
-    /// skriva i `rows`, som är högst 64.
+    /// `V::N` bytes must be readable in `rows + N - 1` rows, and `V::N` values writable in `rows`,
+    /// which is at most 64.
     #[inline(always)]
     unsafe fn strip<V: Lanes, const N: usize>(from: *const u8, stride: usize, rows: usize, by: &[V::Factors; 4], lift: i16, out: *mut i16) {
         let mut woven = [const { std::mem::MaybeUninit::<V>::uninit() }; TALL];
-        // SAFETY: lovat av den som anropar. Paren y till y + N - 2 är skrivna
-        // när rad y räknas.
+        // SAFETY: guaranteed by the caller. The pairs y to y + N - 2 are written when row y is
+        // computed.
         unsafe {
             let pair = |y: usize| V::weave_half(from.add(y * stride), from.add((y + 1) * stride));
             for (y, rows) in woven[..N - 2].iter_mut().enumerate() {
@@ -336,7 +334,7 @@ unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     let (wide, narrow) = (pairs(taps, V::byte_factors), pairs(taps, H::byte_factors));
     if V::WEAVES {
         assert!(rows <= 64);
-        // SAFETY: som nedan, en remsa i taget.
+        // SAFETY: as below, one strip at a time.
         unsafe {
             steps!(
                 V,
@@ -350,8 +348,8 @@ unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     }
     let (wide, narrow) = (&wide[..N / 2], &narrow[..N / 2]);
     for y in 0..rows {
-        // SAFETY: `x` går bara över `width` tal i var rad, och filtret läser
-        // `N` rader från rad y.
+        // SAFETY: `x` only runs over `width` values in each row, and the filter reads `N` rows from
+        // row y.
         unsafe {
             let (from, out) = (from.add(y * stride), out.add(y * PRED));
             let mut x = 0;
@@ -372,11 +370,10 @@ unsafe fn down_bytes<V: Lanes, H: Lanes, const N: usize>(
     }
 }
 
-/// Lodrätt över tal om sexton bitar: punkter, eller raderna efter det
-/// vågräta filtret.
+/// Vertical over sixteen-bit values: pixels, or the rows after the horizontal filter.
 ///
 /// # Safety
-/// Som i `down_bytes`.
+/// As in `down_bytes`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
@@ -390,10 +387,10 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
     out: *mut i16,
 ) {
     /// # Safety
-    /// `V::N` tal ska gå att läsa i `2 * by.len()` rader, och att skriva.
+    /// `V::N` values must be readable in `2 * by.len()` rows, and writable.
     #[inline(always)]
     unsafe fn one<V: Lanes>(from: *const i16, stride: usize, by: &[V::Factors], start: i32, shift: u32, out: *mut i16) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = V::long(start);
             for (k, &by) in by.iter().enumerate() {
@@ -403,17 +400,17 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
             V::close(sum, shift).write(out);
         }
     }
-    /// En remsa som är `V::N` bred. Rad y och y + 1 flätas ihop en gång, och
-    /// används sedan av de `N / 2` rader ut som läser dem.
+    /// A strip that is `V::N` wide. Rows y and y + 1 are interleaved once, and then used by the `N
+    /// / 2` output rows that read them.
     ///
     /// # Safety
-    /// Som i `one`, för `rows` rader.
+    /// As in `one`, for `rows` rows.
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     unsafe fn strip<V: Lanes, const N: usize>(from: *const i16, stride: usize, rows: usize, by: &[V::Factors; 4], start: i32, shift: u32, out: *mut i16) {
         let mut couples = [const { std::mem::MaybeUninit::<V::Couple>::uninit() }; TALL];
-        // SAFETY: lovat av den som anropar. Paren y till y + N - 2 är skrivna
-        // när rad y räknas, och `rows` är högst 64.
+        // SAFETY: guaranteed by the caller. The pairs y to y + N - 2 are written when row y is
+        // computed, and `rows` is at most 64.
         unsafe {
             let mut above = V::read(from);
             let mut next = |y: usize| {
@@ -437,12 +434,12 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
         }
     }
     let (wide, narrow) = (pairs(taps, |a, b| V::factors(a.into(), b.into())), pairs(taps, |a, b| H::factors(a.into(), b.into())));
-    // Avdraget görs före skiftet, för annars kan summan gå över sexton bitar.
+    // The subtraction is done before the shift, because otherwise the sum can exceed sixteen bits.
     let start = -(i32::from(lift) << shift);
     if !V::WEAVES {
         let (wide, narrow) = (&wide[..N / 2], &narrow[..N / 2]);
         for y in 0..rows {
-            // SAFETY: som i `down_bytes`.
+            // SAFETY: as in `down_bytes`.
             unsafe {
                 let (from, out) = (from.add(y * stride), out.add(y * PRED));
                 steps!(
@@ -457,7 +454,7 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
         return;
     }
     assert!(rows <= 64);
-    // SAFETY: som ovan, en remsa i taget.
+    // SAFETY: as above, one strip at a time.
     unsafe {
         steps!(
             V,
@@ -469,11 +466,11 @@ unsafe fn down_words<V: Lanes, H: Lanes, const N: usize>(
     }
 }
 
-/// Ett block ur ett plan i en referensbild, med det som filtren behöver runt om.
+/// A block from one plane of a reference picture, with what the filters need around it.
 #[derive(Clone, Copy)]
 struct Cut<'a, P, const N: usize> {
     source: &'a [P],
-    /// Punkten uppe till vänster bland dem som läses.
+    /// The top left pixel among those read.
     at: usize,
     stride: usize,
     across: Option<&'static [i8; N]>,
@@ -485,14 +482,14 @@ impl<'a, P: Pixel, const N: usize> Cut<'a, P, N> {
         self.across.is_none() && self.down.is_none()
     }
 
-    /// Samma block åt kärnorna för åtta bitar.
+    /// The same block for the eight-bit kernels.
     #[cfg(target_arch = "aarch64")]
     fn bytes(self, w: usize, h: usize) -> mc_neon::Block<'a, N> {
         let Self { source, at, stride, across, down } = self;
         mc_neon::Block { source: P::bytes(source).unwrap_or(&[]), at, stride, w, h, across, down }
     }
 
-    /// Steget som mäts, se `step.rs`.
+    /// The step being measured, see `step.rs`.
     fn step(&self) -> Step {
         match (N, self.across.is_some(), self.down.is_some()) {
             (8, false, false) => Step::LumaWhole,
@@ -507,8 +504,8 @@ impl<'a, P: Pixel, const N: usize> Cut<'a, P, N> {
     }
 }
 
-/// Letar upp blocket (8.5.3.3.3). ( x, y ) är dess plats i planet, och `mv`
-/// pekar i bråkdelar om `1 << fraction`. Raderna går att läsa i hela åttor.
+/// Locates the block (8.5.3.3.3). ( x, y ) is its position in the plane, and `mv` points in
+/// fractions of `1 << fraction`. The rows can be read in multiples of eight.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn cut<'a, P: Pixel, const N: usize>(
@@ -534,8 +531,8 @@ fn cut<'a, P: Pixel, const N: usize>(
     if x1 >= 0 && y1 >= 0 && x1 + wide as isize <= pw && y1 + tall as isize <= ph {
         return Cut { source: plane.rows(y1 as usize, tall), at: x1 as usize, stride: plane.stride, across, down };
     }
-    // (8-222) och (8-223): utanför bilden gäller närmaste punkt i den.
-    // Först så många som ligger till vänster om bilden, sedan i den.
+    // (8-222) and (8-223): outside the picture the nearest pixel inside it applies. First as many
+    // as lie to the left of the picture, then those inside it.
     let outside = (-x1).clamp(0, wide as isize) as usize;
     let within = (pw - x1).clamp(outside as isize, wide as isize) as usize;
     for (j, line) in edge.chunks_mut(EDGE).take(tall).enumerate() {
@@ -550,20 +547,20 @@ fn cut<'a, P: Pixel, const N: usize>(
     Cut { source: edge, at: 0, stride: EDGE, across, down }
 }
 
-/// Hur prediktionerna blir bildpunkter (8.5.3.3.4).
+/// How the predictions become pixels (8.5.3.3.4).
 #[derive(Clone, Copy)]
 enum Blend {
-    /// (8-262) och (8-263): en lista.
+    /// (8-262) and (8-263): one list.
     One { shift: u32 },
-    /// (8-264): medelvärdet av två.
+    /// (8-264): the average of two.
     Two { shift: u32 },
-    /// (8-265): en lista med vikt och tillägg.
+    /// (8-265): one list with weight and offset.
     WeightedOne { weight: i32, offset: i32, log2: u32 },
-    /// (8-266): två listor med vikter. `offset` är o0 + o1 + 1.
+    /// (8-266): two lists with weights. `offset` is o0 + o1 + 1.
     WeightedTwo { weights: [i32; 2], offset: i32, log2: u32 },
 }
 
-/// Skriver blocket i bilden. `rows` börjar på blockets första rad.
+/// Writes the block into the picture. `rows` starts at the first row of the block.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn store<P: Pixel>(
@@ -606,7 +603,7 @@ fn blend_block<P: Pixel>(
     most: i32,
     blend: Blend,
 ) {
-    // Prediktionerna är sparade minus `LIFT`.
+    // The predictions are stored minus `LIFT`.
     let lift = i32::from(LIFT);
     match blend {
         Blend::One { shift } => {
@@ -628,9 +625,9 @@ fn blend_block<P: Pixel>(
     }
 }
 
-/// Prediktionerna vägs ihop och skrivs i bilden.
+/// The predictions are weighted together and written into the picture.
 struct Mix<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
@@ -652,14 +649,13 @@ impl<P: Pixel> Work for Mix<'_, P> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
         let Self { rows, stride, x, w, h, first, second, depth, how } = self;
-        // Prediktionerna finns i hela åttor.
+        // The predictions exist in multiples of eight.
         assert!(w > 0 && h > 0 && w <= PRED && x + w <= stride && (h - 1) * stride + x + w <= rows.len());
         assert!(first.len() >= PRED * h && second.len() >= PRED * h);
         let to = rows.as_mut_ptr();
         for y in 0..h {
-            // SAFETY: processorn är lovad av den som anropar, och gränserna
-            // är prövade ovan: raderna har `w` punkter att skriva från `x`,
-            // och prediktionerna `PRED` tal i var och en av `h` rader.
+            // SAFETY: the caller guarantees the processor, and the bounds are checked above: the rows have
+            // `w` pixels to write from `x`, and the predictions `PRED` values in each of `h` rows.
             unsafe {
                 let to = to.add(y * stride + x);
                 let (a, b) = (first.as_ptr().add(y * PRED), second.as_ptr().add(y * PRED));
@@ -673,7 +669,7 @@ impl<P: Pixel> Work for Mix<'_, P> {
                     i += 8;
                 }
                 if i < w {
-                    // Färre än åtta kvar: fyra, två och en.
+                    // Fewer than eight left: four, two and one.
                     let mut last = [P::default(); 8];
                     mix::<P, H>(a.add(i), b.add(i), depth, how).write_dots(last.as_mut_ptr());
                     let mut done = 0;
@@ -689,15 +685,15 @@ impl<P: Pixel> Work for Mix<'_, P> {
     }
 }
 
-/// `V::N` punkter, kapade till bitdjupet. Utan vikter räcker sexton bitar:
-/// en summa som slår i taket hamnar ändå utanför punkternas område. Avdraget
-/// `LIFT` går jämnt upp med skiftet, och läggs därför till efteråt.
+/// `V::N` pixels, clipped to the bit depth. Without weights sixteen bits are enough: a sum that
+/// hits the ceiling still ends up outside the range of the pixels. The subtracted `LIFT`
+/// divides evenly by the shift, and is therefore added back afterwards.
 ///
 /// # Safety
-/// `V::N` tal ska gå att läsa ur båda.
+/// `V::N` values must be readable from both.
 #[inline(always)]
 unsafe fn mix<P: Pixel, V: Lanes>(a: *const i16, b: *const i16, depth: u32, how: Blend) -> V {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     let (a, b) = unsafe { (V::read(a), V::read(b)) };
     let lift = i32::from(LIFT);
     let value = match how {
@@ -712,21 +708,20 @@ unsafe fn mix<P: Pixel, V: Lanes>(a: *const i16, b: *const i16, depth: u32, how:
             V::close(V::gather(V::long(round), V::couple(a, b), V::factors(weights[0] as i16, weights[1] as i16)), log2 + 1)
         }
     };
-    // En byte kapas när den skrivs.
+    // A byte is clipped when it is written.
     if P::BYTES == 1 { value } else { value.within(V::all(0), V::all((1 << depth) - 1)) }
 }
 
-/// Två hela block utan vikter. (8-264) blir då bara medelvärdet, avrundat
-/// uppåt: båda är skiftade lika långt upp, och det som läggs till är hälften
-/// av det som skiftas bort.
+/// Two whole blocks without weights. (8-264) then becomes just the average, rounded up: both
+/// are shifted up equally far, and what is added is half of what is shifted out.
 struct Average<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
     w: usize,
     h: usize,
-    /// Blocken, med platsen för den första punkten och radlängden.
+    /// The blocks, with the position of the first pixel and the row length.
     from: [(&'a [P], usize, usize); 2],
 }
 
@@ -751,10 +746,10 @@ impl<P: Pixel> Work for Average<'_, P> {
             assert!(at + (h - 1) * stride + w <= source.len());
         }
         /// # Safety
-        /// `COUNT` byte ska gå att läsa och skriva.
+        /// `COUNT` bytes must be readable and writable.
         #[inline(always)]
         unsafe fn few<const COUNT: usize, B: Bytes>([a, b]: [*const u8; 2], to: *mut u8) {
-            // SAFETY: lovat av den som anropar.
+            // SAFETY: guaranteed by the caller.
             unsafe {
                 let mut dots = [[0u8; 8]; 3];
                 dots[0].as_mut_ptr().copy_from_nonoverlapping(a, COUNT);
@@ -763,8 +758,8 @@ impl<P: Pixel> Work for Average<'_, P> {
                 to.copy_from_nonoverlapping(dots[2].as_ptr(), COUNT);
             }
         }
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan: varje rad har `w` punkter.
+        // SAFETY: the caller guarantees the processor, and the bounds are checked above: each row has
+        // `w` pixels.
         unsafe {
             let [mut a, mut b] = from.map(|(source, at, _)| source.as_ptr().add(at));
             let mut to = rows.as_mut_ptr().add(x);
@@ -810,9 +805,9 @@ impl<P: Pixel> Work for Average<'_, P> {
     }
 }
 
-/// Var blocket ska in i bilden.
+/// Where the block goes in the picture.
 struct Place<'a, P> {
-    /// Börjar på blockets första rad.
+    /// Starts at the first row of the block.
     rows: &'a mut [P],
     stride: usize,
     x: usize,
@@ -820,10 +815,10 @@ struct Place<'a, P> {
     h: usize,
 }
 
-/// En hel kopia av blocket.
+/// A full copy of the block.
 fn copy<P: Pixel>(place: Place<P>, source: &[P], at: usize, stride: usize) {
     let Place { rows, stride: to_stride, x, w, h } = place;
-    /// Med känd bredd blir det några få instruktioner i stället för ett anrop.
+    /// With a known width this becomes a few instructions instead of a call.
     #[inline(always)]
     fn fixed<P: Copy, const W: usize>(rows: &mut [P], stride: usize, from: &[P], from_stride: usize) {
         for (to, from) in rows.chunks_mut(stride).zip(from.chunks(from_stride)) {
@@ -845,8 +840,8 @@ fn copy<P: Pixel>(place: Place<P>, source: &[P], at: usize, stride: usize) {
     }
 }
 
-/// Blocket i bilden ur en eller två listor (8.5.3.3.3 och 8.5.3.3.4). Med en
-/// lista står den först.
+/// The block in the picture from one or two lists (8.5.3.3.3 and 8.5.3.3.4). With one list, it
+/// comes first.
 fn build<P: Pixel, const N: usize>(
     path: Path,
     place: Place<P>,
@@ -898,7 +893,7 @@ fn build<P: Pixel, const N: usize>(
 }
 
 impl<P: Pixel> Dec<'_, P> {
-    /// 8.5.3.3: prediktionen för ett block ur dess rörelse, skriven i bilden.
+    /// 8.5.3.3: the prediction for a block from its motion, written into the picture.
     pub(super) fn predict(&mut self, x: usize, y: usize, w: usize, h: usize, motion: &MvField) {
         let _step = step::enter(Step::Motion);
         let used = [motion.ref_idx[0] >= 0, motion.ref_idx[1] >= 0];
@@ -906,13 +901,13 @@ impl<P: Pixel> Dec<'_, P> {
         let weights = self.header.weights.as_deref().filter(|_| self.slice_refs.weighted);
         for list in 0..2 {
             if used[list] {
-                // Raderna som läses ska vara färdiga i referensbilden. Ett
-                // block ovanför bilden läser dess översta rad.
+                // The rows read must be finished in the reference picture. A block above the picture reads its
+                // top row.
                 let reach = y as isize + (isize::from(motion.mv[list][1]) >> 2) + h as isize + 8;
                 self.refs[usize::from(motion.pic[list])].frame.wait(reach.clamp(1, self.height as isize) as usize);
             }
         }
-        // Listorna som används, den första först.
+        // The lists used, the first one first.
         let lists = [usize::from(!used[0]), 1];
         for c in 0..if self.chroma != 0 { 3 } else { 1 } {
             let (sx, sy) = if c == 0 { (0, 0) } else { (self.sx, self.sy) };
@@ -948,7 +943,7 @@ impl<P: Pixel> Dec<'_, P> {
             let place = Place { rows: self.planes[c].rows_mut(yc, hc), stride, x: xc, w: wc, h: hc };
             let (refs, path) = (&self.refs, self.path);
             let plane = |list: usize| &refs[usize::from(motion.pic[list])].planes[c];
-            // (8-210) och (8-211): färgen räknar i åttondelar av en punkt.
+            // (8-210) and (8-211): chroma counts in eighths of a pixel.
             macro_rules! build {
                 ($filters:expr, $fraction:expr, $vector:expr) => {{
                     let vector = $vector;
@@ -993,8 +988,8 @@ mod prov {
 
     const STRIDE: usize = 80;
 
-    /// 8.5.3.3.3 med vanliga heltal: prediktionen i en punkt, utan att
-    /// något kapas på vägen. Filtret är noll där punkten är hel.
+    /// 8.5.3.3.3 with ordinary integers: the prediction at one pixel, with nothing clipped along
+    /// the way. The filter is zero where the pixel is whole.
     fn model<const N: usize>(source: &[i64], at: usize, taps: [Option<&[i8; N]>; 2], depth: u32) -> i64 {
         let line = |at: usize, taps: &[i8; N], step: usize| -> i64 { (0..N).map(|k| i64::from(taps[k]) * source[at + k * step]).sum() };
         match taps {
@@ -1005,9 +1000,9 @@ mod prov {
         }
     }
 
-    /// Ett block ur två slumpade bilder genom filtren och sammanvägningen,
-    /// mot standardens formler räknade med stora heltal. `worst` lägger
-    /// punkterna så att filtren ger sitt största tal.
+    /// A block from two random pictures through the filters and the weighting, against the
+    /// standard's formulas computed with large integers. `worst` lays out the pixels so that the
+    /// filters give their largest value.
     fn compare<P: Pixel, const N: usize>(r: &mut Random, depth: u32, filters: &'static [[i8; N]], worst: bool) {
         let (width, rows, at) = (8 * (1 + r.below(8)), 1 + r.below(64), r.below(9));
         let w = width - r.below(8);
@@ -1021,7 +1016,7 @@ mod prov {
         let mut taps = Vec::new();
         for _ in 0..2 {
             let chosen = [pick(r), pick(r)];
-            // Skivan är precis så lång som filtren får läsa.
+            // The slice is exactly as long as the filters may read.
             let tall = rows + if chosen[1].is_some() { N - 1 } else { 0 };
             let wide = width + if chosen[0].is_some() { N - 1 } else { 0 };
             let extreme = worst || r.below(4) == 0;
@@ -1030,7 +1025,7 @@ mod prov {
                     let (x, y) = ((i + STRIDE - at % STRIDE) % STRIDE, i / STRIDE);
                     let sign = |taps: Option<&[i8; N]>, k: usize| taps.is_none_or(|taps| taps[k % N] > 0);
                     match (worst, extreme) {
-                        // Störst där båda filtren har samma tecken.
+                        // Largest where both filters have the same sign.
                         (true, _) => [0, most][usize::from(sign(chosen[0], x) == sign(chosen[1], y))],
                         (false, true) => [0, most][r.below(2)],
                         (false, false) => (r.next() % (most as u64 + 1)) as i64,
@@ -1041,7 +1036,7 @@ mod prov {
             taps.push(chosen);
         }
         let taps: [[Option<&'static [i8; N]>; 2]; 2] = [taps[0], taps[1]];
-        // Vikterna i 8.5.3.3.4.3, och ibland inga.
+        // The weights in 8.5.3.3.4.3, and sometimes none.
         let shift1 = 14 - depth;
         let log2 = shift1 + r.below(8) as u32;
         let weight = |r: &mut Random| (r.below(256) as i32 - 128, (r.below(256) as i32 - 128) << (depth - 8));
@@ -1064,7 +1059,7 @@ mod prov {
             }
             let mut picture = vec![P::default(); rows * STRIDE];
             path.run(Mix { rows: &mut picture, stride: STRIDE, x: 3, w, h: rows, first: &pred[0], second: &pred[1], depth, how });
-            // Och hela vägen, där en del steg slås ihop eller hoppas över.
+            // And the whole way, where some steps are merged or skipped.
             let blocks: Vec<Vec<P>> = sources.iter().map(|source| source.iter().map(|&sample| P::from_i32(sample as i32)).collect()).collect();
             let one = matches!(how, Blend::One { .. } | Blend::WeightedOne { .. });
             let cuts = [0, 1].map(|i| {
@@ -1076,7 +1071,7 @@ mod prov {
             build(path, place, cuts, how, depth, &mut dirty, &mut vec![r.next() as i16; PRED * TALL]);
             built.resize(picture.len(), P::default());
             assert!(built == picture, "djup {depth} väg {path:?} värst {worst} bredd {w} rader {rows} filter {taps:?}");
-            // Bredvid blocket får inget skrivas.
+            // Nothing may be written beside the block.
             assert!(picture.chunks(STRIDE).all(|row| row[..3].iter().chain(&row[3 + w..]).all(|&dot| dot == P::default())));
             for y in 0..rows {
                 for x in 0..w {
@@ -1098,8 +1093,7 @@ mod prov {
         }
     }
 
-    /// Alla vägar ger standardens tal, också när
-    /// två filter efter varandra går över 16 bitar.
+    /// All paths give the standard's values, even when two filters in a row exceed 16 bits.
     #[test]
     fn interpolationen_mot_standardens_formler() {
         let mut r = Random(0x2545_f491_4f6c_dd1d);

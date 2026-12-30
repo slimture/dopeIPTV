@@ -1,5 +1,5 @@
-//! Direct3D 11 i Windows, anropat utan omvägar. Gränssnitten är Microsofts
-//! COM: en pekare till en tabell med funktioner, i en ordning som aldrig ändras.
+//! Direct3D 11 in Windows, called directly. The interfaces are Microsoft's
+//! COM: a pointer to a table of functions, in an order that never changes.
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,7 @@ pub(crate) type Hresult = i32;
 
 pub(super) const S_OK: Hresult = 0;
 const OUT_OF_MEMORY: Hresult = 0x8007_000e_u32 as i32;
-/// Kortet är inte klart än, sagt på två sätt.
+/// The GPU is not done yet, said in two ways.
 const PENDING: Hresult = 0x8000_000a_u32 as i32;
 const STILL_DRAWING: Hresult = 0x887a_000a_u32 as i32;
 
@@ -28,7 +28,7 @@ const VIDEO_CONTEXT: Guid = Guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 
 pub(crate) const MULTITHREAD: Guid = Guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
 pub(crate) const DXGI_DEVICE: Guid = Guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]);
 
-/// Det som börjar 1b81be och slutar likadant: de äldre avkodarna i DXVA.
+/// What starts with 1b81be and ends the same way: the older decoders in DXVA.
 const fn old(first: u32) -> Guid {
     Guid(first, 0xa0c7, 0x11d3, [0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5])
 }
@@ -132,46 +132,46 @@ const _: () = assert!(size_of::<DecoderDesc>() == 28 && size_of::<DecoderConfig>
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<BufferDesc>() == 72 && size_of::<MappedResource>() == 16 && size_of::<AdapterDesc>() == 304);
 
-/// Ett gränssnitt i COM, som släpps när det inte behövs mer.
+/// An interface in COM, which is released when it is no longer needed.
 pub(crate) struct Com(pub *mut c_void);
 
-// SAFETY: enheten är öppnad för flera trådar, och kontexten låser själv.
+// SAFETY: the device is opened for several threads, and the context does its own locking.
 unsafe impl Send for Com {}
 unsafe impl Sync for Com {}
 
 impl Drop for Com {
     fn drop(&mut self) {
-        // SAFETY: vi äger en referens. Release är tredje i alla tabeller.
+        // SAFETY: we own a reference. Release is third in all tables.
         unsafe { self.method::<unsafe extern "system" fn(*mut c_void) -> u32>(2)(self.0) };
     }
 }
 
 impl Com {
-    /// Funktionen på en plats i tabellen.
+    /// The function at a place in the table.
     ///
     /// # Safety
-    /// `F` ska vara funktionens typ, med `self.0` först.
+    /// `F` must be the type of the function, with `self.0` first.
     pub unsafe fn method<F: Copy>(&self, slot: usize) -> F {
         const { assert!(size_of::<F>() == size_of::<*const c_void>()) };
-        // SAFETY: ett levande gränssnitt börjar med en pekare till sin tabell.
+        // SAFETY: a live interface starts with a pointer to its table.
         unsafe { (*self.0.cast::<*const *const c_void>()).add(slot).cast::<F>().read() }
     }
 
-    /// Ett annat gränssnitt på samma sak.
+    /// Another interface to the same thing.
     pub fn query(&self, id: &Guid) -> Option<Com> {
         let mut out = null_mut();
-        // SAFETY: QueryInterface är först i alla tabeller.
+        // SAFETY: QueryInterface is first in all tables.
         let code = unsafe { self.method::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> Hresult>(0)(self.0, id, &mut out) };
         made(code, out).ok()
     }
 }
 
-/// Det som ett anrop skapade.
+/// What a call created.
 pub(crate) fn made(code: Hresult, out: *mut c_void) -> Result<Com, Hresult> {
     if code < 0 || out.is_null() { Err(code) } else { Ok(Com(out)) }
 }
 
-/// Kortet, öppnat. Delas av alla strömmar.
+/// The GPU, opened. Shared by all streams.
 pub(super) struct Device {
     pub device: Com,
     pub context: Com,
@@ -179,9 +179,9 @@ pub(super) struct Device {
     decoding: Com,
     name: String,
     driver: String,
-    /// Kortets nummer, som OpenGL också känner det.
+    /// The number of the GPU, as OpenGL also knows it.
     luid: Luid,
-    /// En bild ska lämnas in klart innan en annan ström börjar på sin.
+    /// A picture must be completely submitted before another stream starts on its own.
     pub turn: Mutex<()>,
 }
 
@@ -189,27 +189,27 @@ pub(crate) type CreateDevice = unsafe extern "system" fn(*mut c_void, u32, *mut 
 
 impl Device {
     pub fn open() -> Res<Self> {
-        let found = crate::library::system32("d3d11.dll", c"D3D11CreateDevice").ok_or_else(|| Fault::Missing("Direct3D 11 finns inte på datorn".into()))?;
-        // SAFETY: funktionen har den typen.
+        let found = crate::library::system32("d3d11.dll", c"D3D11CreateDevice").ok_or_else(|| Fault::Missing("Direct3D 11 is not on this computer".into()))?;
+        // SAFETY: the function has that type.
         let create = unsafe { std::mem::transmute::<*mut c_void, CreateDevice>(found) };
         const HARDWARE: u32 = 1;
         const VIDEO_SUPPORT: u32 = 0x800;
         const SDK_VERSION: u32 = 7;
         let (mut device, mut context) = (null_mut(), null_mut());
-        // SAFETY: utpekarna lever, och resten får vara tomt.
+        // SAFETY: the out pointers are alive, and the rest may be empty.
         let code = unsafe { create(null_mut(), HARDWARE, null_mut(), VIDEO_SUPPORT, null(), 0, SDK_VERSION, &mut device, null_mut(), &mut context) };
-        let device = made(code, device).map_err(|code| Fault::Missing(format!("Direct3D 11 startar inte ({code:#010x})")))?;
-        let context = made(code, context).map_err(|_| "Direct3D 11 gav ingen kontext")?;
-        let video = device.query(&VIDEO_DEVICE).ok_or("kortet avkodar inte bild")?;
-        let decoding = context.query(&VIDEO_CONTEXT).ok_or("kortet avkodar inte bild")?;
-        let shared = device.query(&MULTITHREAD).ok_or("kortet går inte att dela mellan trådar")?;
+        let device = made(code, device).map_err(|code| Fault::Missing(format!("Direct3D 11 does not start ({code:#010x})")))?;
+        let context = made(code, context).map_err(|_| "Direct3D 11 gave no context")?;
+        let video = device.query(&VIDEO_DEVICE).ok_or("the GPU does not decode video")?;
+        let decoding = context.query(&VIDEO_CONTEXT).ok_or("the GPU does not decode video")?;
+        let shared = device.query(&MULTITHREAD).ok_or("the GPU can't be shared between threads")?;
         // SAFETY: SetMultithreadProtected.
         unsafe { shared.method::<unsafe extern "system" fn(*mut c_void, i32) -> i32>(5)(shared.0, 1) };
-        let (name, driver, luid) = Self::name(&device).unwrap_or_else(|| ("grafikkortet".into(), String::new(), [0; 8]));
+        let (name, driver, luid) = Self::name(&device).unwrap_or_else(|| ("the GPU".into(), String::new(), [0; 8]));
         Ok(Self { device, context, video, decoding, name, driver, luid, turn: Mutex::new(()) })
     }
 
-    /// Kortets namn, drivrutinens version och kortets nummer.
+    /// The name of the GPU, the version of the driver and the number of the GPU.
     fn name(device: &Com) -> Option<(String, String, Luid)> {
         let dxgi = device.query(&DXGI_DEVICE)?;
         let mut adapter = null_mut();
@@ -221,7 +221,7 @@ impl Device {
         let code = unsafe { adapter.method::<unsafe extern "system" fn(*mut c_void, *mut AdapterDesc) -> Hresult>(8)(adapter.0, &mut desc) };
         let end = desc.description.iter().position(|&c| c == 0).unwrap_or(128);
         let mut version = [0u16; 4];
-        // SAFETY: IDXGIAdapter::CheckInterfaceSupport, som ger versionen som ett tal i 64 bitar.
+        // SAFETY: IDXGIAdapter::CheckInterfaceSupport, which gives the version as a 64-bit number.
         let told = unsafe { adapter.method::<unsafe extern "system" fn(*mut c_void, *const Guid, *mut [u16; 4]) -> Hresult>(9)(adapter.0, &DXGI_DEVICE, &mut version) };
         let [d, c, b, a] = version;
         let driver = if told >= 0 { format!("{a}.{b}.{c}.{d}") } else { String::new() };
@@ -230,14 +230,14 @@ impl Device {
         (code >= 0 && end > 0).then(|| (String::from_utf16_lossy(&desc.description[..end]), driver, luid))
     }
 
-    /// Är kortet borttaget, eller drivrutinen omstartad?
+    /// Is the GPU removed, or the driver restarted?
     pub fn lost(&self) -> bool {
         // SAFETY: GetDeviceRemovedReason.
         unsafe { self.device.method::<unsafe extern "system" fn(*mut c_void) -> Hresult>(39)(self.device.0) != S_OK }
     }
 
     pub fn fault(&self, what: &str, code: Hresult) -> Fault {
-        let lost = if self.lost() { ", kortet är borta" } else { "" };
+        let lost = if self.lost() { ", the GPU is gone" } else { "" };
         Fault::Gone(format!("{what} ({code:#010x}{lost})"))
     }
 
@@ -251,12 +251,12 @@ impl Device {
 
     pub fn texture(&self, desc: &TextureDesc) -> Result<Com, Hresult> {
         let mut out = null_mut();
-        // SAFETY: CreateTexture2D, utan innehåll från början.
+        // SAFETY: CreateTexture2D, without initial contents.
         let code = unsafe { self.device.method::<unsafe extern "system" fn(*mut c_void, *const TextureDesc, *const c_void, *mut *mut c_void) -> Hresult>(5)(self.device.0, desc, null(), &mut out) };
         made(code, out)
     }
 
-    /// En bild i vanligt minne, som kortet kan kopiera till.
+    /// A picture in ordinary memory, which the GPU can copy to.
     pub fn staging(&self, room: (u32, u32), format: u32) -> Result<Com, Hresult> {
         const STAGING: u32 = 3;
         const CPU_READ: u32 = 0x20000;
@@ -265,14 +265,14 @@ impl Device {
 
     pub fn copy(&self, to: &Com, from: &Com, slice: u32) {
         type Copy = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, u32, *mut c_void, u32, *const c_void);
-        // SAFETY: CopySubresourceRegion på hela ytan, och Flush så att det börjar.
+        // SAFETY: CopySubresourceRegion on the whole surface, and Flush so that it starts.
         unsafe {
             self.context.method::<Copy>(46)(self.context.0, to.0, 0, 0, 0, 0, from.0, slice, null());
             self.context.method::<unsafe extern "system" fn(*mut c_void)>(111)(self.context.0);
         }
     }
 
-    /// Lämnar en bild i vanligt minne till `take`, eller falskt när kortet inte är klart med den.
+    /// Hands a picture in ordinary memory to `take`, or gives false when the GPU is not done with it.
     pub fn mapped(&self, stage: &Com, take: &mut dyn FnMut(&MappedResource)) -> Res<bool> {
         type Map = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut MappedResource) -> Hresult;
         const READ: u32 = 1;
@@ -284,7 +284,7 @@ impl Device {
             return Ok(false);
         }
         if code < 0 || mapped.data.is_null() {
-            return Err(self.fault("bilden går inte att läsa", code));
+            return Err(self.fault("the picture can't be read", code));
         }
         take(&mapped);
         // SAFETY: Unmap.
@@ -292,15 +292,15 @@ impl Device {
         Ok(true)
     }
 
-    /// Falskt när kortet inte är klart med bilden.
+    /// False when the GPU is not done with the picture.
     fn read(&self, stage: &Com, needs: &Needs, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
         let row = needs.width as usize * if needs.depth > 8 { 2 } else { 1 };
         let (height, room) = (needs.height as usize, needs.room().1 as usize);
         self.mapped(stage, &mut |mapped| {
             let pitch = mapped.row_pitch as usize;
             if pitch >= row {
-                // Färgerna börjar efter ytans alla rader, också dem under bilden.
-                // SAFETY: ytan är låst så länge det här pågår, och så här ligger NV12 och P010.
+                // Chroma starts after all the rows of the surface, also those below the picture.
+                // SAFETY: the surface is locked as long as this goes on, and this is how NV12 and P010 are laid out.
                 let part = |start: usize, rows: usize| unsafe { std::slice::from_raw_parts(mapped.data.add(start * pitch).cast_const(), (rows - 1) * pitch + row) };
                 take(Mapped { luma: part(0, height), chroma: part(room, height / 2), pitch });
             }
@@ -308,13 +308,13 @@ impl Device {
     }
 }
 
-/// Kortet som senast öppnades. Att öppna det tar tid, och ett kanalbyte ska inte vänta på det.
+/// The GPU that was opened last. Opening it takes time, and a channel change must not wait for it.
 static OPENED: Mutex<Option<Arc<Device>>> = Mutex::new(None);
 
 pub struct Direct3d(Arc<Device>);
 
 impl Direct3d {
-    /// Kortet, om det avkodar formatet.
+    /// The GPU, if it decodes the format.
     pub fn new(codec: Codec) -> Res<Self> {
         let mut opened = lock(&OPENED);
         let device = match opened.take().filter(|device| !device.lost()) {
@@ -326,14 +326,14 @@ impl Direct3d {
         Self::on(device, codec)
     }
 
-    /// Ett eget, som inte delas med någon och stängs när det släpps.
+    /// A separate one, which is not shared with anyone and is closed when it is dropped.
     pub fn fresh(codec: Codec) -> Res<Self> {
         Self::on(Arc::new(Device::open()?), codec)
     }
 
     fn on(device: Arc<Device>, codec: Codec) -> Res<Self> {
         if !device.supports(codec, 8) {
-            return Err(Fault::Never(format!("{} avkodar inte {codec:?}", device.name)));
+            return Err(Fault::Never(format!("{} does not decode {codec:?}", device.name)));
         }
         Ok(Self(device))
     }
@@ -360,7 +360,7 @@ impl System for Direct3d {
         let device = &self.0;
         let (profile, format) = profile(needs.codec, needs.depth);
         if !device.supports(needs.codec, needs.depth) {
-            return Err(Fault::Never(format!("{} avkodar inte {:?} i {} bitar", device.name, needs.codec, needs.depth)));
+            return Err(Fault::Never(format!("{} does not decode {:?} in {} bits", device.name, needs.codec, needs.depth)));
         }
         let room = needs.room();
         let desc = DecoderDesc { profile, width: needs.width, height: needs.height, format };
@@ -369,22 +369,22 @@ impl System for Direct3d {
         // SAFETY: CreateVideoDecoder.
         let code = unsafe { device.video.method::<unsafe extern "system" fn(*mut c_void, *const DecoderDesc, *const DecoderConfig, *mut *mut c_void) -> Hresult>(3)(device.video.0, &desc, &config, &mut decoder) };
         let failed = |what: &str, code: Hresult| match code {
-            OUT_OF_MEMORY => Fault::Gone("kortets minne är slut".into()),
+            OUT_OF_MEMORY => Fault::Gone("the GPU's memory is full".into()),
             _ if device.lost() => Fault::Gone(format!("{what} ({code:#010x})")),
             _ => Fault::Never(format!("{what} ({code:#010x})")),
         };
-        let decoder = made(code, decoder).map_err(|code| failed("avkodaren startar inte", code))?;
+        let decoder = made(code, decoder).map_err(|code| failed("the decoder does not start", code))?;
         const DECODER: u32 = 0x200;
         let texture = device
             .texture(&TextureDesc { width: room.0, height: room.1, mips: 1, array: needs.surfaces, format, samples: [1, 0], usage: 0, bind: DECODER, cpu: 0, misc: 0 })
-            .map_err(|code| failed("ytorna går inte att skapa", code))?;
+            .map_err(|code| failed("the surfaces can't be created", code))?;
         const TEXTURE2D: u32 = 1;
         let view = |slice| {
             let desc = ViewDesc { profile, dimension: TEXTURE2D, slice };
             let mut out = null_mut();
             // SAFETY: CreateVideoDecoderOutputView.
             let code = unsafe { device.video.method::<unsafe extern "system" fn(*mut c_void, *mut c_void, *const ViewDesc, *mut *mut c_void) -> Hresult>(7)(device.video.0, texture.0, &desc, &mut out) };
-            made(code, out).map_err(|code| failed("ytorna går inte att skriva till", code))
+            made(code, out).map_err(|code| failed("the surfaces can't be written to", code))
         };
         let views = (0..needs.surfaces).map(view).collect::<Res<Vec<_>>>()?;
         Ok(Session { device: device.clone(), needs: *needs, format, decoder, texture, views, stages: Default::default(), pool: Pool::default(), splitter: Mutex::default() })
@@ -392,17 +392,17 @@ impl System for Direct3d {
 }
 
 impl Direct3d {
-    /// Sättet att ta emot strömmen som det är: korta skivhuvuden, utan kryptering.
+    /// The way of accepting the stream as it is: short slice headers, without encryption.
     fn config(device: &Device, needs: &Needs, desc: &DecoderDesc) -> Res<DecoderConfig> {
         let mut count = 0;
         // SAFETY: GetVideoDecoderConfigCount.
         let code = unsafe { device.video.method::<unsafe extern "system" fn(*mut c_void, *const DecoderDesc, *mut u32) -> Hresult>(14)(device.video.0, desc, &mut count) };
         if code < 0 || count == 0 {
-            return Err(Fault::Never(format!("{} avkodar inte {:?} i {}x{}", device.name, needs.codec, needs.width, needs.height)));
+            return Err(Fault::Never(format!("{} does not decode {:?} at {}x{}", device.name, needs.codec, needs.width, needs.height)));
         }
         let short = if needs.codec == Codec::H264 { 2 } else { 1 };
         for index in 0..count {
-            // SAFETY: bara tal, och GetVideoDecoderConfig fyller i dem.
+            // SAFETY: only numbers, and GetVideoDecoderConfig fills them in.
             let (code, config) = unsafe {
                 let mut config: DecoderConfig = std::mem::zeroed();
                 let code = device.video.method::<unsafe extern "system" fn(*mut c_void, *const DecoderDesc, u32, *mut DecoderConfig) -> Hresult>(15)(device.video.0, desc, index, &mut config);
@@ -412,7 +412,7 @@ impl Direct3d {
                 return Ok(config);
             }
         }
-        Err(Fault::Never(format!("{} tar inte emot {:?} på något sätt som vi kan", device.name, needs.codec)))
+        Err(Fault::Never(format!("{} does not accept {:?} in any way that we know", device.name, needs.codec)))
     }
 }
 
@@ -423,9 +423,9 @@ pub struct Session {
     decoder: Com,
     texture: Com,
     views: Vec<Com>,
-    /// Skapas när de behövs, för oftast räcker ett par.
+    /// Created when needed, because usually a couple are enough.
     stages: [Mutex<Option<Com>>; STAGES],
-    /// Bilder som OpenGL kan få, och det som fyller dem i en viss storlek, om det går.
+    /// Pictures that OpenGL can be given, and what fills them in a certain size, if possible.
     pool: Pool,
     splitter: Mutex<Option<((u32, u32), Option<Splitter>)>>,
 }
@@ -443,10 +443,10 @@ impl Session {
         // SAFETY: GetDecoderBuffer.
         let code = unsafe { context.method::<Get>(7)(context.0, self.decoder.0, kind, &mut size, &mut memory) };
         if code < 0 || memory.is_null() {
-            return Err(device.fault("kortet lämnar ingen buffert", code));
+            return Err(device.fault("the GPU gives no buffer", code));
         }
         let fits = data.len() <= size as usize;
-        // SAFETY: bufferten är minst så stor, och ReleaseDecoderBuffer lämnar tillbaka den.
+        // SAFETY: the buffer is at least this large, and ReleaseDecoderBuffer gives it back.
         let code = unsafe {
             if fits {
                 std::ptr::copy_nonoverlapping(data.as_ptr(), memory.cast(), data.len());
@@ -454,10 +454,10 @@ impl Session {
             context.method::<unsafe extern "system" fn(*mut c_void, *mut c_void, u32) -> Hresult>(8)(context.0, self.decoder.0, kind)
         };
         if !fits {
-            return Err(Fault::Gone(format!("bilden får inte plats i kortets buffert, {} av {size} byte", data.len())));
+            return Err(Fault::Gone(format!("the picture does not fit in the GPU's buffer, {} of {size} bytes", data.len())));
         }
         if code < 0 {
-            return Err(device.fault("kortet tar inte emot bufferten", code));
+            return Err(device.fault("the GPU does not accept the buffer", code));
         }
         let macroblocks = if self.needs.codec == Codec::H264 && matches!(kind, CONTROL | BITSTREAM) { self.needs.width * self.needs.height / 256 } else { 0 };
         Ok(BufferDesc {
@@ -482,15 +482,15 @@ impl Session {
         let context = &self.device.decoding;
         type Begin = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, u32, *const c_void) -> Hresult;
         for _ in 0..500 {
-            // SAFETY: DecoderBeginFrame, utan nyckel.
+            // SAFETY: DecoderBeginFrame, without a key.
             let code = unsafe { context.method::<Begin>(9)(context.0, self.decoder.0, self.views[surface].0, 0, null()) };
             match code {
                 PENDING | STILL_DRAWING => std::thread::sleep(Duration::from_millis(1)),
-                code if code < 0 => return Err(self.device.fault("kortet börjar inte på bilden", code)),
+                code if code < 0 => return Err(self.device.fault("the GPU does not start on the picture", code)),
                 _ => return Ok(()),
             }
         }
-        Err(Fault::Gone("kortet är upptaget".into()))
+        Err(Fault::Gone("the GPU is busy".into()))
     }
 }
 
@@ -504,19 +504,19 @@ impl surfaces::Session for Session {
         let submitted = filled.and_then(|list| {
             // SAFETY: SubmitDecoderBuffers.
             let code = unsafe { context.method::<unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *const BufferDesc) -> Hresult>(11)(context.0, self.decoder.0, list.len() as u32, list.as_ptr()) };
-            if code < 0 { Err(self.device.fault("kortet tar inte emot bilden", code)) } else { Ok(()) }
+            if code < 0 { Err(self.device.fault("the GPU does not accept the picture", code)) } else { Ok(()) }
         });
-        // Bilden ska avslutas också när något gick fel.
+        // The picture must be ended also when something went wrong.
         // SAFETY: DecoderEndFrame.
         let code = unsafe { context.method::<unsafe extern "system" fn(*mut c_void, *mut c_void) -> Hresult>(10)(context.0, self.decoder.0) };
         submitted?;
-        if code < 0 { Err(self.device.fault("kortet avslutar inte bilden", code)) } else { Ok(()) }
+        if code < 0 { Err(self.device.fault("the GPU does not finish the picture", code)) } else { Ok(()) }
     }
 
     fn copy(&self, surface: usize, stage: usize) -> Res<()> {
         let mut stage = lock(&self.stages[stage]);
         if stage.is_none() {
-            *stage = Some(self.device.staging(self.needs.room(), self.format).map_err(|code| self.device.fault("minnet för bilden går inte att skapa", code))?);
+            *stage = Some(self.device.staging(self.needs.room(), self.format).map_err(|code| self.device.fault("the memory for the picture can't be created", code))?);
         }
         let _turn = lock(&self.device.turn);
         if let Some(stage) = &*stage {
@@ -528,7 +528,7 @@ impl surfaces::Session for Session {
     fn show(&self, surface: usize, visible: Visible) -> Result<Arc<dyn Shown>, &'static str> {
         let (device, deep, size) = (&self.device, self.needs.depth > 8, (visible.2, visible.3));
         let shown = self.pool.take(device.luid, &self.needs, visible, |way| Ok(Arc::new(Split::new(device, way, deep, size)?)))?;
-        const FAILED: &str = "kortet kunde inte dela upp bilden";
+        const FAILED: &str = "the GPU could not split up the picture";
         let to = (&*shown.image.sheets as &dyn std::any::Any).downcast_ref::<Split>().ok_or(FAILED)?;
         let mut place = lock(&self.splitter);
         if place.as_ref().is_none_or(|(made_for, _)| *made_for != size) {
@@ -542,7 +542,7 @@ impl surfaces::Session for Session {
 
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
         let stage = lock(&self.stages[stage]);
-        self.device.read(stage.as_ref().ok_or("ingen bild att läsa")?, &self.needs, take)
+        self.device.read(stage.as_ref().ok_or("no picture to read")?, &self.needs, take)
     }
 }
 
@@ -550,7 +550,7 @@ impl surfaces::Session for Session {
 mod tests {
     use super::*;
 
-    /// Med ett riktigt kort: namnet och vad det klarar. Utan: ett klart besked.
+    /// With a real GPU: the name and what it can handle. Without: a clear answer.
     #[test]
     fn direct3d_svarar() {
         for codec in [Codec::H264, Codec::Hevc, Codec::Vp9, Codec::Av1] {
@@ -561,7 +561,7 @@ mod tests {
         }
     }
 
-    /// Vägen från kortets yta till vanligt minne, med ett känt innehåll.
+    /// The path from the GPU's surface to ordinary memory, with known contents.
     #[test]
     fn ytan_gar_att_lasa() {
         let device = match Device::open() {
@@ -583,7 +583,7 @@ mod tests {
             };
             let mut mapped = MappedResource { data: null_mut(), row_pitch: 0, depth_pitch: 0 };
             let size = if depth > 8 { 2 } else { 1 };
-            // SAFETY: Map för att skriva, hela ytan, och Unmap.
+            // SAFETY: Map for writing, the whole surface, and Unmap.
             unsafe {
                 let code = device.context.method::<unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut MappedResource) -> Hresult>(14)(device.context.0, from.0, 0, 2, 0, &mut mapped);
                 assert_eq!(code, S_OK);

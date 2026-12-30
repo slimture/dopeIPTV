@@ -20,7 +20,7 @@ fn fetch(client: &mut Client, address: &str) -> Result<Vec<u8>, Error> {
 
 #[test]
 fn servern_raknar_ratt() {
-    // Räknaren är beviset i de andra testerna, så den måste märka två.
+    // The counter is the proof in the other tests, so it must notice two.
     let server = Server::single(|_, s| respond(s, "200 OK", "", b"hej"));
     let (mut a, mut b) = (client(), client());
     assert!(fetch(&mut a, &server.url("/")).is_ok());
@@ -36,7 +36,7 @@ fn servern_raknar_ratt() {
 fn vanliga_svar_pa_samma_forbindelse() {
     let server = Server::new(|r, s| match r.path.as_str() {
         "/bitar" => {
-            // Bitar som delas mitt i, med tillägg och rader efteråt.
+            // Chunks that are split midway, with extensions and lines afterward.
             for part in ["HTTP/1.1 200 OK\r\nTransfer-Enc", "oding: chunked\r\n\r\n5;a=b\r\nhej h", "\r", "\n00a\r\nopp i skog",
                 "\r\n0\r\nX-Efter: 1\r\n", "\r\n"] {
                 s.write_all(part.as_bytes()).unwrap();
@@ -63,7 +63,7 @@ fn vanliga_svar_pa_samma_forbindelse() {
     ] {
         assert_eq!(String::from_utf8(fetch(&mut c, &server.url(path)).unwrap()).unwrap(), expected, "{path}");
     }
-    // Bara den som slutar med att stänga kostar en ny.
+    // Only the one that ends by closing costs a new one.
     assert_eq!((server.connections(), server.most_open()), (2, 1));
 }
 
@@ -74,7 +74,7 @@ fn servern_stanger_mellan_tva_fragor() {
     for i in 0..6 {
         assert_eq!(fetch(&mut c, &server.url(&format!("/{i}"))).unwrap(), format!("/{i}").as_bytes());
     }
-    // Och en som stänger först när den ser nästa fråga: den ställs en gång till.
+    // And one that closes only when it sees the next request: that is asked once more.
     let server = Server::new(|r, s| (r.number == 1).then(|| reset(s)).is_none() && respond(s, "200 OK", "", b"x"));
     let mut c = client();
     assert!(fetch(&mut c, &server.url("/a")).is_ok());
@@ -114,7 +114,7 @@ fn det_som_skickas() {
         }
         assert!(head.starts_with(&format!("GET {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n", request.path, server.port)));
     }
-    // Hemligheterna följer inte med till en annan dator.
+    // The secrets do not go along to another computer.
     let head = &other.requests()[0].head;
     assert!(head.contains("Referer") && !head.contains("Cookie") && !head.contains("Authorization"), "{head}");
     assert_eq!((server.open_now(), other.open_now()), (0, 1), "den gamla stängs först");
@@ -125,7 +125,7 @@ fn det_som_skickas() {
 
 #[test]
 fn genom_en_proxy() {
-    // Servern finns inte: allt måste komma från proxyn, och inget får gå förbi den.
+    // The server does not exist: everything must come from the proxy, and nothing may go around it.
     let proxy = Server::new(|r, s| match r.path.as_str() {
         "http://tv.invalid/a?b=1" => respond(s, "302 Found", "Location: http://annan.invalid:81/c\r\n", b""),
         "http://annan.invalid:81/c" => respond(s, "200 OK", "", b"hej"),
@@ -144,7 +144,7 @@ fn genom_en_proxy() {
     assert!(requests[1].head.contains("\r\nHost: annan.invalid:81\r\n") && !requests[1].head.contains("\r\nAuthorization: "));
     let last = &requests[2].head;
     assert!(last.starts_with("CONNECT tv.invalid:443 HTTP/1.1\r\nHost: tv.invalid:443\r\n") && !last.contains("hemlis"), "{last}");
-    // En död proxy ger ett fel, fast servern går att nå direkt.
+    // A dead proxy gives an error, although the server can be reached directly.
     let server = Server::new(|_, s| respond(s, "200 OK", "", b"x"));
     let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     options.proxy = Some(Url::parse(&format!("http://127.0.0.1:{dead}")).unwrap());
@@ -185,7 +185,7 @@ fn elaka_svar_ger_ett_fel_i_tid() {
                 false
             }
             "/droppar" => {
-                // En byte i taget: aldrig tyst, men aldrig klart.
+                // One byte at a time: never silent, but never finished.
                 for byte in b"HTTP/1.1 200 OK\r\nX: ".iter().chain([b'x'; 200].iter()) {
                     if s.write_all(&[*byte]).is_err() {
                         break;
@@ -258,7 +258,7 @@ fn fel_visar_aldrig_adressen() {
         let shown = match Feed::new(&address, hasty()) {
             Ok(mut feed) => {
                 let error = if address.ends_with(":1/hemlis") {
-                    // Går att försöka igen, så felet syns medan den väntar.
+                    // Can be tried again, so the error shows while it waits.
                     let (trouble, cancel) = (feed.trouble(), feed.cancel());
                     let reader = std::thread::spawn(move || everything(&mut feed).unwrap_err());
                     std::thread::sleep(Duration::from_millis(200));
@@ -291,7 +291,7 @@ fn feed_debug(address: &str) -> String {
 #[cfg(feature = "prov")]
 #[test]
 fn programmet_visar_aldrig_adressen() {
-    // Själva programmet, med allt det skriver. Utan skärm och ljudkort.
+    // The program itself, with everything it prints. Without a screen and an audio device.
     let server = Server::new(|_, s| respond(s, "404 Not Found", "", b""));
     for (address, more) in [
         (format!("http://kalle:hemlis@127.0.0.1:{}/kalle/hemlis.ts", server.port), &["--device", "null"][..]),
@@ -324,7 +324,7 @@ fn avbryts_pa_en_gang() {
         std::thread::sleep(Duration::from_secs(5));
         false
     });
-    // Väntar på svar, på data, på en server som inte tar emot, och mellan två försök.
+    // Waits for a response, for data, for a server that does not accept, and between two attempts.
     let full = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let full_port = full.local_addr().unwrap().port();
     let mut fill = Vec::new();
@@ -357,7 +357,7 @@ fn avbryts_pa_en_gang() {
 fn fil_med_spolning() {
     let data = packets(20_000);
     let served = data.clone();
-    // Stänger ofta, och skickar ibland mindre än den lovade.
+    // Closes often, and sometimes sends less than it promised.
     let server = Server::single(move |r, s| match r.connection {
         1 | 2 => {
             let from = r.range.unwrap().0;
@@ -382,7 +382,7 @@ fn fil_med_spolning() {
     };
     read(&mut feed, 0, 50_000);
     assert_eq!(feed.length(), Some(data.len() as u64));
-    // Hopp långt fram, lite fram, lite bakåt, och till slutet.
+    // Seeks far ahead, a little ahead, a little back, and to the end.
     for (offset, length) in [(2_000_000, 500_000), (2_600_000, 50_000), (1_000_000, 150_000), (0, 10), (3_759_990, 10)] {
         feed.seek(offset as u64).unwrap();
         read(&mut feed, offset, length);
@@ -398,7 +398,7 @@ fn fil_med_spolning() {
 fn filen_byts_ut_eller_gar_inte_att_spola() {
     let data = packets(5000);
     let (a, b) = (data.clone(), data.clone());
-    // Kommer hela filen läses den förbi fram till rätt plats.
+    // If the whole file comes it is read past up to the right place.
     let whole = Server::new(move |r, s| {
         if r.number == 0 { file(r, s, &b) } else { respond(s, "200 OK", "", &b) }
     });
@@ -407,12 +407,12 @@ fn filen_byts_ut_eller_gar_inte_att_spola() {
     feed.seek(900_000).unwrap();
     assert!(everything(&mut feed).unwrap().0 == data[900_000..]);
     let changed = Server::new(move |r, s| file(r, s, if r.number == 0 { &a } else { &a[188..] }));
-    for (server, why) in [(changed, "bytts ut")] {
+    for (server, why) in [(changed, "has been replaced")] {
         let mut feed = Feed::new(&server.url("/"), hasty()).unwrap();
         let mut part = vec![0; 1000];
         feed.read(&mut part).unwrap();
         feed.seek(900_000).unwrap();
-        // Andra gången provas adressen från början, men det hjälper inte.
+        // The second time the address is tried from the beginning, but it does not help.
         let cancel = feed.cancel();
         let trouble = feed.trouble();
         let reader = std::thread::spawn(move || everything(&mut feed).unwrap_err().to_string());
@@ -439,9 +439,8 @@ fn ipv6() {
     assert!(server.join().unwrap().contains(&format!("Host: [::1]:{port}\r\n")));
 }
 
-/// En tjänst som bara tillåter en förbindelse, och som märker att den förra är borta
-/// först när dess egen tråd har vaknat och städat, `late` efter att den gick. Svarar
-/// med hur många som nekades.
+/// A service that allows only one connection, and that notices the previous one is gone only when its
+/// own thread has woken up and cleaned up, `late` after it left. Returns how many were refused.
 fn strict(size: usize, late: Duration) -> (u16, Arc<AtomicUsize>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -502,15 +501,16 @@ fn hopp_i_en_film_hos_en_tjanst_som_nekar_en_andra() {
             })
             .collect();
         times.sort_by(f64::total_cmp);
-        // Den som städar genast nekar oss aldrig, och en långsam får högst en fråga till per hopp.
+        // The one that cleans up at once never refuses us, and a slow one gets at most one more request per
+        // seek.
         let refused = refused.load(Ordering::SeqCst);
         assert!(times[JUMPS / 2] < if late < 15 { 60.0 } else { 300.0 } && refused <= if late < 15 { JUMPS / 10 } else { JUMPS + 4 }, "{name}: {refused}, {times:.0?}");
         println!("{name}: {} av {JUMPS} hopp nekades, {:.1} ms i mitten, {:.1} ms som mest", refused, times[JUMPS / 2], times[JUMPS - 1]);
     }
 }
 
-/// Ett arkiv som slutar "nu" är längre för varje fråga. Det är samma fil, även med ett nytt
-/// märke om det vi redan har står kvar. En kortare fil, eller en med annat i, är en annan.
+/// An archive that ends "now" is longer for each request. It is the same file, also with a new tag if
+/// what we already have is unchanged. A shorter file, or one with other content, is a different one.
 #[test]
 fn filen_vaxer_medan_den_lases() {
     let data = packets(20_000);
@@ -518,7 +518,7 @@ fn filen_vaxer_medan_den_lases() {
     let step = 188 * 100;
     let mut changed = data.clone();
     changed.iter_mut().skip(100).step_by(188).for_each(|b| *b ^= 1);
-    // `asked`: så många frågor efter den första, när läsningen fortsätter och efter ett hopp.
+    // `asked`: how many requests after the first, when the reading continues and after a seek.
     for (name, tags, by, partial, same, asked) in [
         ("växt, utan märke", ["", ""], step as i64, true, true, [1, 1]),
         ("växt, samma märke", ["\"a\"", "\"a\""], step as i64, true, true, [1, 1]),
@@ -536,7 +536,7 @@ fn filen_vaxer_medan_den_lases() {
     ] {
         for jump in [false, true] {
             if jump && !partial {
-                continue; // Utan delar går det bara att fortsätta nära början.
+                continue; // Without ranges it is only possible to continue near the start.
             }
             let served = [data.clone(), if name.starts_with("annat i") { changed.clone() } else { data.clone() }];
             let server = Server::single(move |r, s| {
@@ -548,7 +548,7 @@ fn filen_vaxer_medan_den_lases() {
                 let from = if part { from } else { 0 };
                 let head = if part { format!("206 X\r\nContent-Range: bytes {from}-{}/{total}\r\n", total - 1) } else { "200 OK\r\n".into() };
                 s.write_all(format!("HTTP/1.1 {head}{tag}Content-Length: {}\r\n\r\n", total - from).as_bytes()).unwrap();
-                // Den första går av tidigt, och resten håller.
+                // The first breaks off early, and the rest hold.
                 let to = if r.connection == 0 { from + 60_000 } else { total };
                 s.write_all(&served[r.connection.min(1)][from..to]).is_ok() && r.connection > 0
             });
@@ -592,14 +592,14 @@ fn filen_vaxer_medan_den_lases() {
                     let shown = trouble.lock().unwrap().as_ref().map(ToString::to_string);
                     cancel.cancel();
                     assert_eq!(reader.join().unwrap().1, 0, "{name}, hopp {jump}: ur en annan fil");
-                    assert!(shown.as_ref().is_some_and(|s| s.contains("bytts ut")), "{name}, hopp {jump}: {shown:?}");
+                    assert!(shown.as_ref().is_some_and(|s| s.contains("has been replaced")), "{name}, hopp {jump}: {shown:?}");
                 }
             });
         }
     }
 }
 
-/// Läser till slutet, frågar om det finns mer och läser det. Ger allt, och svaren.
+/// Reads to the end, asks if there is more and reads it. Returns everything, and the answers.
 fn read_more(server: &Server, times: usize) -> (Vec<u8>, Vec<(bool, Duration)>, Feed) {
     let mut feed = Feed::new(&server.url("/arkiv.ts"), hasty()).unwrap();
     let (mut all, mut answers, mut part) = (Vec::new(), Vec::new(), vec![0; 50_000]);
@@ -617,7 +617,7 @@ fn read_more(server: &Server, times: usize) -> (Vec<u8>, Vec<(bool, Duration)>, 
     }
 }
 
-/// Slutet på en fil: en fråga, och bara ett ja när det är samma fil och den är längre.
+/// The end of a file: one request, and only a yes when it is the same file and it is longer.
 #[test]
 fn finns_det_mer_i_filen() {
     let data = packets(20_000);
@@ -664,7 +664,7 @@ fn finns_det_mer_i_filen() {
     }
 }
 
-/// Servern gör ett nytt märke varje gång. Från den andra gången räcker det med en fråga.
+/// The server makes a new tag every time. From the second time one request is enough.
 #[test]
 fn nytt_marke_varje_gang() {
     let data = packets(20_000);

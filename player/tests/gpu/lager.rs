@@ -1,6 +1,6 @@
-//! Khronos valideringslager mellan spelaren och låtsasdrivrutinen, utan
-//! systemets laddare. Lagret hör inte till repot: KHRONOS_LAGER pekar ut
-//! libVkLayer_khronos_validation.so. Utan den används drivrutinen direkt.
+//! Khronos' validation layer between the player and the mock driver, without
+//! the system's loader. The layer does not belong to the repo: KHRONOS_LAGER points out
+//! libVkLayer_khronos_validation.so. Without it the driver is used directly.
 #![allow(non_snake_case)]
 use super::drivrutin::{self, NEXT, World};
 use dopeplayer::video::gpu::vk::*;
@@ -17,12 +17,12 @@ unsafe extern "C" {
 
 type Function = unsafe extern "system" fn();
 
-/// Länkarna som en laddare skickar med (vk_layer.h).
+/// The links that a loader passes along (vk_layer.h).
 #[repr(C)]
 struct Link {
     next: *mut Link,
     instance: PFN_vkGetInstanceProcAddr,
-    /// För kortet i en instans, och för enheten.
+    /// For the GPU in an instance, and for the device.
     other: Option<Function>,
 }
 
@@ -48,7 +48,7 @@ fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
     static LAYER: std::sync::OnceLock<Option<PFN_vkGetInstanceProcAddr>> = std::sync::OnceLock::new();
     *LAYER.get_or_init(|| {
         let path = std::ffi::CString::new(std::env::var("KHRONOS_LAGER").ok()?).unwrap();
-        // SAFETY: lagret är ett vanligt bibliotek, och funktionen har den typen.
+        // SAFETY: the layer is an ordinary library, and the function has that type.
         unsafe {
             let library = dlopen(path.as_ptr(), 2);
             assert!(!library.is_null(), "lagret går inte att ladda");
@@ -59,7 +59,7 @@ fn layer() -> Option<PFN_vkGetInstanceProcAddr> {
     })
 }
 
-/// Drivrutinen, genom lagret om det finns.
+/// The driver, through the layer if it exists.
 pub fn entry() -> PFN_vkGetInstanceProcAddr {
     if layer().is_some() { get } else { drivrutin::vkGetInstanceProcAddr }
 }
@@ -102,7 +102,7 @@ unsafe extern "system" fn create_instance(info: *const VkInstanceCreateInfo, _: 
             messageSeverity: VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,
             messageType: VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
             pfnUserCallback: Some(std::mem::transmute::<unsafe extern "system" fn(u32, u32, *const VkDebugUtilsMessengerCallbackDataEXT, *mut c_void) -> u32, Function>(callback)),
-            // Rivs aldrig, precis som kortet i proven.
+            // Never destroyed, just like the GPU in the tests.
             pUserData: Arc::into_raw(world).cast_mut().cast(),
             ..Default::default()
         };
@@ -114,7 +114,7 @@ unsafe extern "system" fn create_instance(info: *const VkInstanceCreateInfo, _: 
     }
 }
 
-/// Den som lyssnar på lagret i varje instans.
+/// The one that listens to the layer in each instance.
 static LISTENERS: Mutex<Option<HashMap<VkInstance, VkDebugUtilsMessengerEXT>>> = Mutex::new(None);
 
 unsafe extern "system" fn destroy_instance(instance: VkInstance, _: *const VkAllocationCallbacks) {

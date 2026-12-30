@@ -1,4 +1,4 @@
-//! FLAC ska vara exakt lika, bit för bit.
+//! FLAC must be exactly equal, bit for bit.
 use crate::common::{Temp, ffmpeg};
 use crate::tools::*;
 use dopeplayer::audio::flac::Decoder;
@@ -27,7 +27,7 @@ fn exact(file: &[u8]) -> Played {
     played
 }
 
-/// Till en fil och inte ett rör, så att FFmpeg kan gå tillbaka och skriva summan.
+/// To a file and not a pipe, so that FFmpeg can go back and write the checksum.
 fn encode_file(source: &str, args: &str) -> Vec<u8> {
     let file = Temp::new(&format!("{:x}.mkv", args.len() * 7919 + source.len() * 31 + source.as_ptr() as usize));
     encode(source, &format!("{args} -y {} -f null", file.0));
@@ -65,13 +65,13 @@ fn exakt_som_ffmpeg() {
     });
 }
 
-/// Bitar som skrivs med tecken.
+/// Bits written with a sign.
 fn put(w: &mut Writer, value: i64, count: usize) {
     w.put(value as u64, count);
 }
 
-/// En ram med allt som kodarna sällan eller aldrig skriver, och ljudet som ska
-/// komma ut. Inget om ljudet råkade bli för starkt.
+/// A frame with everything the encoders rarely or never write, and the sound that must
+/// come out. Nothing if the sound happened to get too loud.
 fn odd_frame(random: &mut Random, bits: usize, channels: usize, number: u64) -> Option<(Vec<u8>, Vec<i64>)> {
     let block = [192, 256, 77, 1, 16, 4096][random.next() % 6];
     let mut w = Writer::default();
@@ -118,13 +118,13 @@ fn odd_frame(random: &mut Random, bits: usize, channels: usize, number: u64) -> 
             samples = (0..block).map(|_| (random.next() as i64 * 77) % limit).collect();
             samples.iter().for_each(|&v| put(&mut w, v, depth));
         } else {
-            // En gissning, med felet kodat på alla sätt som finns.
+            // A prediction, with the error coded in every way there is.
             let (order, weights, shift) = if kind == 2 {
                 let order = (random.next() % 5).min(block);
                 (order, [&[][..], &[1], &[2, -1], &[3, -3, 1], &[4, -6, 4, -1]][order].to_vec(), 0)
             } else {
                 let order = (1 + random.next() % 32).min(block);
-                // Vikter som tillsammans är under ett, så att ljudet inte växer.
+                // Weights that together are below one, so that the sound does not grow.
                 (order, (0..order).map(|_| (random.next() % 61) as i64 - 30).collect(), 10)
             };
             code(if kind == 2 { 8 + order } else { 31 + order }, &mut w);
@@ -211,9 +211,9 @@ fn handskrivna_ramar() {
                 wanted.extend(sound);
             }
             if bits == 12 || bits == 20 {
-                continue; // FFmpeg läser dem bara när strömmen säger 16 eller 24.
+                continue; // FFmpeg reads them only when the stream says 16 or 24.
             }
-            // Även FFmpeg ska läsa strömmen så, annars är provet självt fel.
+            // FFmpeg must read the stream this way too, otherwise the test itself is wrong.
             let theirs = ints(&ffmpeg(&["-loglevel", "fatal", "-f", "flac", "-i", "pipe:0", "-f", "s32le"], &stream));
             assert_eq!(theirs.len(), wanted.len(), "{bits} {channels}");
             assert!(theirs.iter().zip(&wanted).all(|(a, b)| i64::from(*a) == b << (32 - bits)), "{bits} {channels}");
@@ -244,11 +244,11 @@ fn trasig_ram_blir_tyst_och_lika_lang() {
     let broken = play_packets(&track, &packets);
     assert_eq!(broken.pcm.len(), whole.pcm.len());
     let one = whole.frames[0].1 * 2;
-    // Övergången till tystnad, och tillbaka, tar 4 ms.
+    // The transition to silence, and back, takes 4 ms.
     let fade = 2 * 192;
     assert!(broken.pcm[3 * one + fade..4 * one].iter().all(|&v| v == 0.0));
     assert_eq!(broken.pcm[4 * one + fade..], whole.pcm[4 * one + fade..]);
-    // Ramarna beror inte på varandra, så det går att börja var som helst.
+    // The frames do not depend on each other, so it is possible to start anywhere.
     assert_eq!(play_packets(&track, &packets[4..]).pcm, whole.pcm[4 * one..]);
 }
 
@@ -257,7 +257,7 @@ fn trasig_data_kraschar_inte() {
     for (layout, args) in [("5.1", "-sample_fmt s32"), ("stereo", "-sample_fmt s16")] {
         let (track, packets) = demux(&encode_file(&source(48_000, layout, 0.3), &format!("-c:a flac {args} -f matroska")), 4096);
         damage(&track, &packets, 60, 65_536);
-        // Utan rätt summa sist slutar allt där, så gör summan rätt också.
+        // Without the right checksum last everything stops there, so make the checksum right too.
         let mut random = Random(5);
         let mut decoder = Decoder::new(&track.private);
         for _ in 0..3000 {

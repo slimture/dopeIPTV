@@ -1,9 +1,9 @@
-//! Avkodade bilder jämförda med FFmpegs, bildpunkt för bildpunkt. Lika
-//! betyder lika: inget mått på hur nära det är.
+//! Decoded pictures compared with FFmpeg's, pixel for pixel. Equal
+//! means equal: no measure of how close it is.
 use crate::{probe, tools};
 use dopeplayer::video::h264::{COVERAGE_NAMES, Coverage, Decoder, Planes, Stats};
 
-/// Allt vår avkodare visar av en transportström, i visningsordning.
+/// Everything our decoder shows from a transport stream, in display order.
 pub fn ours(ts: &[u8], threads: usize) -> (Vec<Planes>, Stats) {
     let mut decoder = Decoder::with_threads(threads);
     let mut pictures = Vec::new();
@@ -23,7 +23,7 @@ pub fn ours(ts: &[u8], threads: usize) -> (Vec<Planes>, Stats) {
     (pictures, decoder.stats())
 }
 
-/// FFmpegs namn på formatet, och byte per prov.
+/// FFmpeg's name for the format, and bytes per sample.
 fn format(planes: &Planes) -> (&'static str, usize) {
     match (planes.chroma, planes.depth) {
         (0, 8) => ("gray", 1),
@@ -42,8 +42,8 @@ fn format(planes: &Planes) -> (&'static str, usize) {
     }
 }
 
-/// Jämför våra bilder med FFmpegs. Vid första skillnaden sägs var.
-/// Med H264_JM, sökvägen till JM:s ldecod, jämförs de med JM också.
+/// Compares our pictures with FFmpeg's. At the first difference it says where.
+/// With H264_JM, the path to JM's ldecod, they are compared with JM too.
 pub fn compare(ts: &[u8], ours: &[Planes]) {
     compare_as(ts, "mpegts", ours, false);
     if let Ok(decoder) = std::env::var("H264_JM") {
@@ -53,8 +53,8 @@ pub fn compare(ts: &[u8], ours: &[Planes]) {
     }
 }
 
-/// Samma för en ström i det format som sägs, så som FFmpeg kallar det.
-/// Med `plain` räknar FFmpeg utan sin handskrivna maskinkod.
+/// The same for a stream in the given format, as FFmpeg calls it.
+/// With `plain` FFmpeg computes without its handwritten machine code.
 pub fn compare_as(stream: &[u8], container: &str, ours: &[Planes], plain: bool) {
     assert!(!ours.is_empty(), "inga bilder kom ut");
     let (name, _) = format(&ours[0]);
@@ -63,7 +63,7 @@ pub fn compare_as(stream: &[u8], container: &str, ours: &[Planes], plain: bool) 
     compare_with(ours, &theirs, "FFmpeg");
 }
 
-/// Om FFmpeg ger precis våra bilder, utan att något går fel annars.
+/// Whether FFmpeg gives exactly our pictures, without failing if not.
 pub fn same_as(stream: &[u8], container: &str, ours: &[Planes], plain: bool) -> bool {
     let (name, bytes) = format(&ours[0]);
     let (theirs, _) = tools::raw_with(stream, container, name, false, plain);
@@ -72,8 +72,8 @@ pub fn same_as(stream: &[u8], container: &str, ours: &[Planes], plain: bool) -> 
     mine == theirs
 }
 
-/// Jämför våra bilder med standardens egen avkodare, JM. Den skriver
-/// grått kroma i 4:2:0 också för bilder utan färg.
+/// Compares our pictures with the standard's own decoder, JM. It writes
+/// gray chroma in 4:2:0 for pictures without color too.
 pub fn compare_jm(decoder: &str, stream: &[u8], ours: &[Planes]) {
     assert!(!ours.is_empty(), "inga bilder kom ut");
     let mut theirs = tools::jm(decoder, stream);
@@ -87,7 +87,7 @@ pub fn compare_jm(decoder: &str, stream: &[u8], ours: &[Planes]) {
     compare_with(ours, &theirs, "JM");
 }
 
-/// Jämför våra bilder med någon annans, som råa prov plan för plan.
+/// Compares our pictures with someone else's, as raw samples plane by plane.
 fn compare_with(ours: &[Planes], theirs: &[u8], who: &str) {
     let (_, bytes) = format(&ours[0]);
     let mut at = 0;
@@ -107,7 +107,7 @@ fn compare_with(ours: &[Planes], theirs: &[u8], who: &str) {
                 blocks.dedup();
                 blocks.sort_by_key(|&(x, y)| (y, x));
                 blocks.dedup();
-                // Trakten runt den första skillnaden, vår och den andras.
+                // The area around the first difference, ours and the other's.
                 let height = data.len() / width;
                 let mut around = String::new();
                 if std::env::var("H264_DIFFS").is_ok() {
@@ -135,21 +135,21 @@ fn compare_with(ours: &[Planes], theirs: &[u8], who: &str) {
     assert_eq!(at, theirs.len(), "{who} gav fler bilder än vi: vi har {}", ours.len());
 }
 
-/// Avkodar strömmen med så många trådar och kräver samma bilder som
-/// FFmpeg ger.
+/// Decodes the stream with this many threads and requires the same pictures as
+/// FFmpeg gives.
 pub fn same(ts: &[u8], threads: usize) -> Stats {
     let (pictures, stats) = ours(ts, threads);
     compare(ts, &pictures);
     stats
 }
 
-/// Vad strömmarna innehöll, som text.
+/// What the streams contained, as text.
 pub fn describe(stats: &Stats) -> String {
     let seen = COVERAGE_NAMES.iter().zip(stats.coverage.counts).filter(|(name, count)| !name.is_empty() && *count > 0);
     seen.map(|(name, count)| format!("{name}: {count}")).collect::<Vec<_>>().join(", ")
 }
 
-/// För felsökning: en ström efter önskemål, jämförd med FFmpeg.
+/// For debugging: a stream on request, compared with FFmpeg.
 ///
 ///     H264_OPTIONS="-bf 2 -x264-params no-deblock=1" cargo test --test h264 en_egen -- --ignored --nocapture
 #[test]
@@ -162,7 +162,7 @@ fn en_egen_strom_mot_ffmpeg() {
     let frames = get("H264_FRAMES", "30").parse().unwrap();
     let threads = get("H264_THREADS", "0").parse().unwrap();
     let ts = tools::encode(&source, frames, &options);
-    // H264_DUMP="bild,x,y,bredd,höjd" skriver ut ljusheten där, vår och FFmpegs.
+    // H264_DUMP="picture,x,y,width,height" prints the luma there, ours and FFmpeg's.
     if let Ok(dump) = std::env::var("H264_DUMP") {
         let n: Vec<usize> = dump.split(',').map(|v| v.parse().unwrap()).collect();
         let (pictures, _) = ours(&ts, threads);
@@ -183,11 +183,11 @@ fn en_egen_strom_mot_ffmpeg() {
 }
 
 const MOVING: &str = "testsrc2=size=320x240:rate=25";
-/// Rader från två olika ögonblick om vartannat, så att kodaren väljer fält.
+/// Rows from two different moments interleaved, so that the encoder chooses fields.
 const INTERLACED: &str = "testsrc2=size=320x240:rate=50,interlace";
 
-/// Kodar med libx264 och kräver samma bilder som FFmpeg. Det som
-/// förekom räknas in i `total`.
+/// Encodes with libx264 and requires the same pictures as FFmpeg. What
+/// occurred is added to `total`.
 fn case(total: &mut Coverage, source: &str, frames: u32, options: &str) -> Stats {
     let options: Vec<&str> = options.split_whitespace().collect();
     println!("{options:?}");
@@ -202,7 +202,7 @@ fn count(coverage: &Coverage, name: &str) -> u64 {
     coverage.counts[COVERAGE_NAMES.iter().position(|n| *n == name).unwrap_or_else(|| panic!("inget verktyg heter {name}"))]
 }
 
-/// Proven ska ha gått igenom det de säger sig prova.
+/// The tests must have gone through what they claim to test.
 pub fn covered(coverage: &Coverage, names: &[&str]) {
     let missing: Vec<&&str> = names.iter().filter(|name| count(coverage, name) == 0).collect();
     assert!(missing.is_empty(), "förekom aldrig: {missing:?}");
@@ -222,11 +222,11 @@ fn baslinjen_med_cavlc() {
     covered(
         &total,
         &[
-            "I 4x4", "I 16x16", "P_Skip", "P 16x16", "P 16x8", "P 8x16", "P 8x8", "del 8x4", "del 4x8", "del 4x4", "CAVLC-bilder", "helbilder",
-            "intra i P och B", "bilder med flera skivor", "ref_idx över 0", "constrained_intra_pred", "rörelse utanför bilden",
+            "I 4x4", "I 16x16", "P_Skip", "P 16x16", "P 16x8", "P 8x16", "P 8x8", "del 8x4", "del 4x8", "del 4x4", "CAVLC pictures", "frame pictures",
+            "intra in P and B", "pictures with several slices", "ref_idx above 0", "constrained_intra_pred", "motion outside the picture",
         ],
     );
-    assert_eq!(count(&total, "CABAC-bilder"), 0);
+    assert_eq!(count(&total, "CABAC pictures"), 0);
 }
 
 #[test]
@@ -242,8 +242,8 @@ fn cabac_och_b_bilder() {
     covered(
         &total,
         &[
-            "B_Skip", "B_Direct_16x16", "B 16x16", "B 16x8", "B 8x16", "B 8x8", "del direkt", "direkt i rummet", "direkt i tiden",
-            "två listor", "uttalade vikter", "underförstådda vikter", "CABAC-bilder", "CAVLC-bilder", "ref_idx över 0", "intra i P och B",
+            "B_Skip", "B_Direct_16x16", "B 16x16", "B 16x8", "B 8x16", "B 8x8", "partly direct", "spatial direct", "temporal direct",
+            "two lists", "explicit weights", "implicit weights", "CABAC pictures", "CAVLC pictures", "ref_idx above 0", "intra in P and B",
         ],
     );
 }
@@ -258,7 +258,7 @@ fn high_med_8x8_och_skalningslistor() {
     case(&mut total, MOVING, 40, "-profile:v high -x264-params ref=16:b-pyramid=normal:b-adapt=2:bframes=5");
     case(&mut total, MOVING, 25, "-profile:v high -x264-params intra-refresh=1:slices=3");
     case(&mut total, MOVING, 20, "-profile:v high -coder 0 -bf 2 -x264-params cqm=jvt");
-    covered(&total, &["I 8x8", "8x8-transform", "egna skalningslistor", "direkt i tiden", "ref_idx över 0", "bilder med flera skivor"]);
+    covered(&total, &["I 8x8", "8x8-transform", "own scaling lists", "temporal direct", "ref_idx above 0", "pictures with several slices"]);
 }
 
 #[test]
@@ -274,8 +274,8 @@ fn mbaff_med_falt_och_helbilder_i_samma_bild() {
     covered(
         &total,
         &[
-            "MBAFF-bilder", "fältmakroblock", "helbildsmakroblock i MBAFF", "grannpar av olika slag", "direkt i tiden", "direkt i rummet",
-            "B_Skip", "P_Skip", "I 8x8", "8x8-transform", "CABAC-bilder", "CAVLC-bilder", "bilder med flera skivor",
+            "MBAFF pictures", "field macroblocks", "frame macroblocks in MBAFF", "neighbor pairs of different kinds", "temporal direct", "spatial direct",
+            "B_Skip", "P_Skip", "I 8x8", "8x8-transform", "CABAC pictures", "CAVLC pictures", "pictures with several slices",
         ],
     );
 }
@@ -290,24 +290,24 @@ fn fler_bitar_422_och_utan_farg() {
     case(&mut total, INTERLACED, 16, "-pix_fmt yuv422p -profile:v high422 -bf 2 -coder 0 -flags +ildct+ilme");
     case(&mut total, MOVING, 16, "-pix_fmt gray -profile:v high -bf 2");
     case(&mut total, INTERLACED, 16, "-pix_fmt gray10le -profile:v high10 -bf 2 -coder 0 -flags +ildct+ilme");
-    covered(&total, &["mer än 8 bitar", "4:2:2", "utan färg", "MBAFF-bilder", "fältmakroblock", "8x8-transform", "CAVLC-bilder", "CABAC-bilder"]);
+    covered(&total, &["more than 8 bits", "4:2:2", "without color", "MBAFF pictures", "field macroblocks", "8x8-transform", "CAVLC pictures", "CABAC pictures"]);
 }
 
-/// I_PCM räknas som QPY 0 i kantfiltret (8.7.2.2), också vid fler än
-/// 8 bitar där det lägsta steget är −QpBdOffset. Här står en ström
-/// skriven för hand: två makroblock i tio bitar, till vänster Intra_16x16
-/// utan grannar och utan rest (allt blir 512) med QPY 40, till höger
-/// I_PCM med 520 i varje prov.
+/// I_PCM counts as QPY 0 in the deblocking filter (8.7.2.2), also at more than
+/// 8 bits where the lowest step is −QpBdOffset. Here is a stream
+/// written by hand: two macroblocks in ten bits, on the left Intra_16x16
+/// without neighbors and without residual (everything becomes 512) with QPY 40, on the right
+/// I_PCM with 520 in every sample.
 ///
-/// Över kanten mellan dem är bS 4 och qPav (40 + 0 + 1) >> 1 = 20. Då
-/// är α 7·4 = 28 och β 3·4 = 12 (tabell 8-16), steget 8 är mindre än α,
-/// och eftersom det också är mindre än (α >> 2) + 2 = 9 ändras tre prov
-/// på var sida (8-475 till 8-486). Standardens egen avkodare, JM 19.1,
-/// ger just de värdena.
+/// Across the edge between them bS is 4 and qPav (40 + 0 + 1) >> 1 = 20. Then
+/// α is 7·4 = 28 and β 3·4 = 12 (table 8-16), the step 8 is less than α,
+/// and since it is also less than (α >> 2) + 2 = 9 three samples
+/// on each side change (8-475 to 8-486). The standard's own decoder, JM 19.1,
+/// gives exactly those values.
 ///
-/// libx264 och FFmpeg räknar i stället I_PCM som −12. Då blir qPav 14
-/// och α 0, och ingenting filtreras: FFmpeg visar 512 och 520 orörda,
-/// och libx264 kodar sina följande bilder från samma ofiltrerade bild.
+/// libx264 and FFmpeg instead count I_PCM as −12. Then qPav is 14
+/// and α 0, and nothing is filtered: FFmpeg shows 512 and 520 untouched,
+/// and libx264 codes its following pictures from the same unfiltered picture.
 #[test]
 fn pcm_vid_tio_bitar_raknas_som_qp_noll_i_filtret() {
     use crate::probe::{self, Pic, Script};
@@ -323,13 +323,13 @@ fn pcm_vid_tio_bitar_raknas_som_qp_noll_i_filtret() {
     header.disable_deblocking_filter_idc = 0;
     let mut w = Writer::default();
     writer::slice_header(&mut w, &header, &script.sps, &script.pps);
-    // Intra_16x16 med medelvärde och ingen rest: mb_type 3,
-    // intra_chroma_pred_mode 0, mb_qp_delta 0 och ett tomt block.
+    // Intra_16x16 with the mean value and no residual: mb_type 3,
+    // intra_chroma_pred_mode 0, mb_qp_delta 0 and an empty block.
     w.ue(3);
     w.ue(0);
     w.se(0);
     w.flag(true);
-    // I_PCM: mb_type 25 och proven som de är, från en jämn byte.
+    // I_PCM: mb_type 25 and the samples as they are, from an aligned byte.
     w.ue(25);
     w.align();
     for sample in 0..384 {
@@ -338,7 +338,7 @@ fn pcm_vid_tio_bitar_raknas_som_qp_noll_i_filtret() {
     let nals = [writer::sps(&script.sps, &[]), writer::pps(&script.pps, &script.sps, &[], false), w.nal(3, 5)];
     let (pictures, stats, damaged) = crate::conformance::decode(&writer::stream(&nals), 0);
     assert_eq!((pictures.len(), damaged), (1, vec![false]), "{:?}", stats.first_fault);
-    covered(&stats.coverage, &["I_PCM", "I 16x16", "mer än 8 bitar"]);
+    covered(&stats.coverage, &["I_PCM", "I 16x16", "more than 8 bits"]);
     let mut row = [512u16; 32];
     row[13..19].copy_from_slice(&[513, 514, 515, 517, 518, 519]);
     row[19..].fill(520);
@@ -355,7 +355,7 @@ fn udda_storlekar_beskars_ratt() {
     case(&mut total, "testsrc2=size=16x16:rate=25", 12, "-profile:v high -bf 2");
     case(&mut total, "testsrc2=size=178x148:rate=50,interlace", 12, "-profile:v high -bf 2 -flags +ildct+ilme");
     case(&mut total, "testsrc2=size=1920x1080:rate=25", 4, "-profile:v high -bf 2 -preset fast");
-    covered(&total, &["helbilder", "MBAFF-bilder"]);
+    covered(&total, &["frame pictures", "MBAFF pictures"]);
 }
 
 #[test]
@@ -374,7 +374,7 @@ fn antalet_tradar_andrar_inga_bilder() {
     }
 }
 
-/// High 4:4:4 Predictive: Cb och Cr kodas som luman.
+/// High 4:4:4 Predictive: Cb and Cr are coded like luma.
 #[test]
 fn hela_farger_444() {
     let mut total = Coverage::default();
@@ -393,10 +393,10 @@ fn hela_farger_444() {
     run(INTERLACED, 20, "-flags +ildct+ilme -coder 0");
     run("testsrc2=size=318x238:rate=25", 10, "-coder 1");
     case(&mut total, MOVING, 20, "-pix_fmt yuv444p10le -profile:v high444 -bf 2");
-    covered(&total, &["4:4:4", "I 4x4", "I 8x8", "I 16x16", "8x8-transform", "fältmakroblock", "CAVLC-bilder", "CABAC-bilder", "mer än 8 bitar", "egna skalningslistor", "B 8x8", "uttalade vikter", "constrained_intra_pred"]);
+    covered(&total, &["4:4:4", "I 4x4", "I 8x8", "I 16x16", "8x8-transform", "field macroblocks", "CAVLC pictures", "CABAC pictures", "more than 8 bits", "own scaling lists", "B 8x8", "explicit weights", "constrained_intra_pred"]);
 }
 
-/// Förlustfritt: nivåerna är proven själva, utan skalning och transform.
+/// Lossless: the levels are the samples themselves, without scaling and transform.
 #[test]
 fn forlustfritt() {
     let mut total = Coverage::default();
@@ -407,16 +407,16 @@ fn forlustfritt() {
             let options: Vec<&str> = format.split_whitespace().collect();
             let ts = tools::encode(source, 8, &options);
             let stats = same(&ts, 0);
-            assert!(stats.coverage.counts[COVERAGE_NAMES.iter().position(|n| *n == "förlustfria makroblock").unwrap()] > 0, "{format}");
+            assert!(stats.coverage.counts[COVERAGE_NAMES.iter().position(|n| *n == "lossless macroblocks").unwrap()] > 0, "{format}");
             total.add(&stats.coverage);
         }
     }
-    covered(&total, &["förlustfria makroblock", "4:4:4", "4:2:2", "mer än 8 bitar", "I 4x4", "I 8x8", "I 16x16", "P 16x16", "CAVLC-bilder", "CABAC-bilder"]);
+    covered(&total, &["lossless macroblocks", "4:4:4", "4:2:2", "more than 8 bits", "I 4x4", "I 8x8", "I 16x16", "P 16x16", "CAVLC pictures", "CABAC pictures"]);
 }
 
 #[test]
 fn det_avkodaren_inte_kan_sager_den_tydligt() {
-    // Färgerna som tre bilder var för sig: ingen kodare vi har gör det, och FFmpeg läser det inte.
+    // The colors as three separate pictures: no encoder we have does it, and FFmpeg does not read it.
     let mut sps = probe::sps(false, 1, 0);
     (sps.profile_idc, sps.chroma_format_idc, sps.separate_colour_plane) = (244, 3, true);
     let script = probe::Script::new(sps, vec![probe::Pic::idr(), probe::Pic::p(1, 2, 1)]);

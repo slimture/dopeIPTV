@@ -1,10 +1,10 @@
-//! Tabellerna i ISO 13818-2, bilaga B, och de fasta matriserna.
+//! The tables in ISO 13818-2, annex B, and the fixed matrices.
 use super::bits::{Bits, Window};
 
-/// Slår upp ett kodord av varierande längd på de närmaste 16 bitarna.
+/// Looks up a variable-length code word from the nearest 16 bits.
 pub struct Vlc<T> {
     table: Vec<(u8, T)>,
-    /// Kodord på högst `SHORT` bitar, för sig så att de får plats i cachen.
+    /// Code words of at most `SHORT` bits, kept separately so that they fit in the cache.
     short: Box<[(u8, T); 1 << SHORT]>,
 }
 
@@ -28,8 +28,8 @@ impl<T: Copy + Default> Vlc<T> {
         Self { table, short }
     }
 
-    /// Längden och värdet på kodordet som `next` börjar med. Längden är noll
-    /// när det inte finns något.
+    /// The length and value of the code word that `next` starts with. The length is zero when there
+    /// is none.
     #[inline(always)]
     pub fn look(&self, next: u16) -> (u32, T) {
         let mut entry = self.short[usize::from(next >> (16 - SHORT))];
@@ -46,7 +46,7 @@ impl<T: Copy + Default> Vlc<T> {
         (length != 0).then_some(value)
     }
 
-    /// Som `read`. Sexton bitar ska finnas i fönstret.
+    /// Like `read`. Sixteen bits must be in the window.
     #[inline(always)]
     pub fn next(&self, bits: &mut Window) -> Option<T> {
         let (length, value) = self.look((bits.bits() >> 48) as u16);
@@ -64,7 +64,7 @@ pub struct MbType {
     pub intra: bool,
 }
 
-/// `q` ny kvantisering, `f` framåt, `b` bakåt, `p` mönster, `i` intra.
+/// `q` new quantization, `f` forward, `b` backward, `p` pattern, `i` intra.
 fn mb_types(codes: &'static [(&str, &str)]) -> Vlc<MbType> {
     Vlc::new(codes.iter().map(|&(code, flags)| {
         let has = |c| flags.contains(c);
@@ -80,19 +80,19 @@ pub enum Coefficient {
     #[default]
     End,
     Escape,
-    /// Nollor före, och storleken. Tecknet följer.
+    /// Zeros before, and the magnitude. The sign follows.
     Value(u8, u8),
 }
 
-/// Koefficienternas kodord med tecknet inräknat, färdiga att gångra.
+/// The code words of the coefficients with the sign included, ready to multiply.
 ///
-/// En plats är längden, nollorna före (sju bitar och högst 31) och två gånger
-/// styrkan, med ett halvt steg till utanför intra. Det som inte är ett värde
-/// har `END`, `ESCAPE` eller `WRONG` i stället för nollor.
+/// An entry is the length, the zeros before (seven bits and at most 31) and two times the
+/// level, with another half step outside intra. What is not a value has `END`, `ESCAPE` or
+/// `WRONG` instead of zeros.
 pub struct Levels {
-    /// Kodord på högst elva bitar.
+    /// Code words of at most eleven bits.
     short: [u32; 1 << 11],
-    /// Resten börjar med sju nollor.
+    /// The rest start with seven zeros.
     long: [u32; 1 << 10],
 }
 
@@ -102,7 +102,7 @@ pub const WRONG: usize = 192;
 
 impl Levels {
     fn new(codes: &Vlc<Coefficient>, intra: bool) -> Self {
-        // `next` är 17 bitar: det längsta kodordet och tecknet.
+        // `next` is 17 bits: the longest code word and the sign.
         let entry = |next: u32| {
             let (length, code) = codes.look((next >> 1) as u16);
             let pack = |length: u32, run: usize, level: i32| length | (run as u32) << 8 | (level as u32) << 16;
@@ -127,12 +127,12 @@ impl Levels {
         }
     }
 
-    /// Längden, nollorna före och styrkan för det som `bits` börjar med.
+    /// The length, the zeros before and the level of what `bits` starts with.
     #[inline(always)]
     pub fn look(&self, bits: u64) -> (u32, usize, i32) {
         let mut entry = self.short[(bits >> 53) as usize];
         if entry & 255 == 0 {
-            // Annat än sju nollor först är inget kodord alls.
+            // Anything but seven zeros first is no code word at all.
             entry = self.long.get((bits >> 47) as usize).copied().unwrap_or((WRONG as u32) << 8);
         }
         (entry & 255, (entry >> 8 & 255) as usize, entry as i32 >> 16)
@@ -140,13 +140,13 @@ impl Levels {
 }
 
 pub struct Tables {
-    /// 0 är utfyllnaden som lägger till 33.
+    /// 0 is the escape that adds 33.
     pub increment: Vlc<u8>,
     pub types: [Vlc<MbType>; 3],
     pub pattern: Vlc<u8>,
     pub motion: Vlc<u8>,
     pub dc_size: [Vlc<u8>; 2],
-    /// Intra med den vanliga och den andra tabellen, och allt annat.
+    /// Intra with the usual and the other table, and everything else.
     pub intra: [Levels; 2],
     pub inter: Levels,
     pub scans: [[u8; 64]; 2],
@@ -185,7 +185,7 @@ const DC_CHROMA: [&str; 12] = [
     "1111111110", "1111111111",
 ];
 
-// Rad är antal nollor före, kolumn är storleken från 1.
+// The row is the number of zeros before, the column is the magnitude from 1.
 const SHORT_ZERO: &[(&str, u8, u8)] = &[
     ("11", 0, 1), ("0100", 0, 2), ("00101", 0, 3), ("0000110", 0, 4), ("00100110", 0, 5),
     ("00100001", 0, 6), ("0000001010", 0, 7), ("000000011101", 0, 8), ("000000011000", 0, 9),
@@ -211,7 +211,7 @@ const SHORT_ONE: &[(&str, u8, u8)] = &[
     ("00100001", 11, 1), ("00100101", 12, 1), ("00100100", 13, 1), ("000000101", 14, 1),
     ("000000111", 15, 1), ("0000001101", 16, 1),
 ];
-/// Lika i båda tabellerna.
+/// The same in both tables.
 const LONG: &[(&str, u8, u8)] = &[
     ("000000011100", 3, 3), ("000000010010", 4, 3), ("000000011110", 6, 2), ("000000010101", 7, 2),
     ("000000010001", 8, 2), ("000000011111", 17, 1), ("000000011010", 18, 1),

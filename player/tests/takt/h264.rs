@@ -1,5 +1,5 @@
-//! H.264 i takt: ur TS, MKV och MP4, spolat och klippt, och genom nätet
-//! som en sändning i bitar med ett avbrott och med kanalbyten.
+//! H.264 in sync: from TS, MKV and MP4, seeked and cut, and over the network as a live stream in
+//! segments with a discontinuity and with channel changes.
 use super::nat::{alone, channel, net, pieces, server::{Server, respond}};
 use super::{check, on_time, common::{Temp, fair, ffmpeg}, errors, film, stream, watch};
 use dopeplayer::audio::silent::Silent;
@@ -30,7 +30,7 @@ fn h264_i_takt_en_gang() {
             scope.spawn(move || {
                 let seen = watch(stream(Cursor::new(film(6, extra))), 1.0, |_, _| {});
                 check(name, &seen, 6, 20.0);
-                // Fält blir hela bilder, dubbelt så många och jämnt fördelade.
+                // Fields become whole frames, twice as many and evenly spread.
                 let twice = if name.contains("fält") { 2 } else { 1 };
                 assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged), (150 * twice, 0, 0), "{name}");
                 assert!(seen.pts.windows(2).all(|w| w[1] - w[0] == 3600 / twice), "{name}: {:?}", seen.pts);
@@ -49,7 +49,7 @@ fn spolar_med_h264_en_gang() {
         for (name, extra) in [("mkv", &["-f", "matroska"][..]), ("mp4", &["-c:a", "aac", "-f", "mp4"])] {
             scope.spawn(move || {
                 let film = film(12, &[&["-c:v", "libx264", "-preset", "veryfast", "-g", "50"][..], extra].concat());
-                // Framåt till 8,5 efter två sekunder, sedan bakåt till 9,5 vid 11,5.
+                // Forward to 8.5 after two seconds, then back to 9.5 at 11.5.
                 let (mut forward, mut back) = (false, false);
                 let seen = watch(Source::File(Box::new(Cursor::new(film))), 1.0, |player, time| {
                     if !forward && time.as_millis() > 2500 {
@@ -69,8 +69,8 @@ fn spolar_med_h264_en_gang() {
     });
 }
 
-/// Klippt mitt mellan två nyckelbilder, med B-bilder: det som bara ska
-/// avkodas syns inte, fast bilderna byter plats på vägen.
+/// Cut halfway between two key frames, with B pictures: what is only to be decoded is not shown,
+/// although the pictures change places on the way.
 #[test]
 fn klippt_h264_borjar_dar_den_ska() {
     fair(klippt_h264_borjar_dar_den_ska_en_gang);
@@ -82,7 +82,7 @@ fn klippt_h264_borjar_dar_den_ska_en_gang() {
     let cut = Temp::new("klippt-h264.mp4");
     ffmpeg(&["-ss", "2.6", "-i", &source.0, "-c", "copy", "-y", &cut.0, "-t", "0.1", "-f", "null"], &[]);
     let seen = watch(Source::File(Box::new(Cursor::new(cut.read()))), 1.0, |_, _| {});
-    // Blinkar vid 3, 4, 5, 6 och 7. Från 2,6 till 8 är det 135 bilder.
+    // Flashes at 3, 4, 5, 6 and 7. From 2.6 to 8 it is 135 pictures.
     check("klippt h264", &seen, 5, 20.0);
     assert_eq!((seen.stats.shown, seen.stats.dropped, seen.stats.damaged), (135, 0, 0));
     assert!((seen.length.as_secs_f64() - 5.4).abs() < 0.3, "{:?}", seen.length);
@@ -90,7 +90,7 @@ fn klippt_h264_borjar_dar_den_ska_en_gang() {
 
 #[test]
 fn hls_direkt_med_h264_och_ett_avbrott() {
-    // Fem sekunder av en sändning, sedan en annan med andra tider.
+    // Five seconds of one broadcast, then another with other times.
     let seconds = ["-force_key_frames", "expr:gte(t,n_forced)"];
     let mut all = pieces(&film(5, &[&H264[..], &seconds].concat()));
     let change = all.len();
@@ -112,15 +112,15 @@ fn hls_direkt_med_h264_och_ett_avbrott() {
         respond(s, "200 OK", "", text.as_bytes())
     });
     let seen = watch(net(&server.url("/tv.m3u8")), 1.0, |_, _| {});
-    // Börjar tre bitar från slutet, alltså vid nummer 1.
+    // Starts three segments from the end, that is at number 1.
     check("hls med h264 och avbrott", &seen, 13, 30.0);
     assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0));
     assert_eq!(seen.stats.shown, 13 * 25);
     alone(&server);
 }
 
-/// Kanalerna börjar mitt i en bildgrupp: det som kommer före första
-/// nyckelbilden visas aldrig, och bilden kommer ändå snabbt.
+/// The channels start in the middle of a group of pictures: what comes before the first key frame is
+/// never shown, and the picture still comes quickly.
 #[test]
 fn kanalbyten_med_h264() {
     let data = Arc::new(film(16, &H264));
@@ -150,7 +150,7 @@ fn kanalbyten_med_h264() {
     alone(&server);
 }
 
-/// Ger lite i taget, som nätet gör.
+/// Gives a little at a time, as the network does.
 struct Trickle(Cursor<Vec<u8>>);
 
 impl Read for Trickle {
@@ -160,9 +160,9 @@ impl Read for Trickle {
     }
 }
 
-/// En sändning som byter bildformat mitt i, utan avbrott: var avkodare
-/// får bara sitt eget, och ingen bild visas trasig. Det som lästes i samma
-/// stycke som bytet kan gå förlorat, därav de små styckena.
+/// A broadcast that changes video format midway, without an interruption: each decoder gets only its
+/// own, and no picture is shown broken. What was read in the same piece as the change can be lost,
+/// hence the small pieces.
 #[test]
 fn byter_bildformat_mitt_i() {
     std::thread::scope(|scope| {
@@ -177,8 +177,8 @@ fn byter_bildformat_mitt_i() {
                 println!("{name}: ms efter ljudet: {errors:.1?}; {:?}", seen.stats);
                 let between: Vec<_> = seen.flashes.windows(2).map(|w| (w[1] - w[0]).as_millis()).collect();
                 assert_eq!((seen.error.as_ref(), seen.flashes.len()), (None, 12), "{name}: ms mellan blinkningarna {between:?}, {:?}", seen.stats);
-                // I skarven börjar den nya filmen en bild eller två fel, och
-                // det första pipet kan försvinna när ljudet rättas dit.
+                // At the splice the new film starts a picture or two wrong, and the first beep can disappear when the
+                // sound is corrected to match.
                 assert!(errors.iter().enumerate().all(|(n, e)| n == 6 || on_time(n, *e, 20.0)), "{name}: {errors:?}");
                 assert!(seen.stats.shown >= 295 && seen.stats.dropped <= 2 && seen.stats.damaged == 0, "{name}: {:?}", seen.stats);
             });

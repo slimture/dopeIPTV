@@ -1,5 +1,5 @@
-//! SAMPLE-AES i TS och rent ljud. Låst här efter Apples beskrivning, och
-//! ffmpeg är facit för att det är rätt gjort.
+//! SAMPLE-AES in TS and plain audio. Encrypted here according to Apple's description, and ffmpeg is the
+//! reference for it being done right.
 use super::common::{Temp, ffmpeg};
 use super::server::{Server, file, respond};
 use super::hasty;
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 const KEY: [u8; 16] = *b"en nyckel, 16 b!";
 
-/// Låser ett block och hoppar över `skip`, så länge mer än `least` återstår.
+/// Encrypts one block and skips `skip`, as long as more than `least` remains.
 fn lock(iv: u128, data: &mut [u8], skip: usize, least: usize) {
     let (aes, mut before, mut at) = (Aes::new(&KEY), iv.to_be_bytes(), 0);
     while data.len() - at > least {
@@ -51,7 +51,7 @@ fn sound(iv: u128, codec: Codec, data: &[u8]) -> Vec<u8> {
     while at < out.len() {
         let (size, clear) = match codec {
             Codec::Aac => (usize::from(out[at + 3] & 3) << 11 | usize::from(out[at + 4]) << 3 | usize::from(out[at + 5] >> 5), 23),
-            _ => (768, 16), // 192 kbit/s i 48 kHz.
+            _ => (768, 16), // 192 kbit/s at 48 kHz.
         };
         lock(iv, &mut out[at + clear..at + size], 0, 15);
         at += size;
@@ -77,7 +77,7 @@ fn sample_aes_i_ts_och_rent_ljud() {
         demuxer.finish();
         let packets = drain(&mut demuxer);
         let (video, audio) = (demuxer.tracks()[0].id, demuxer.tracks()[1].id);
-        // Tre bitar på två sekunder, med bilden och ljudet låsta var för sig.
+        // Three segments of two seconds, with the picture and the sound encrypted separately.
         let mut files = HashMap::from([("k".to_string(), KEY.to_vec())]);
         let line = if given { ",IV=0x000000000000000000000000000000ab" } else { "" };
         let mut list = format!("#EXTM3U\n#EXT-X-VERSION:5\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"{line}\n");
@@ -95,7 +95,7 @@ fn sample_aes_i_ts_och_rent_ljud() {
             }
             let keys: Vec<u64> = packets.iter().filter(|p| p.track == video).step_by(50).map(|p| p.pts.unwrap()).collect();
             for packet in &packets {
-                // Bilderna i avkodningens ordning, från en nyckelbild till nästa.
+                // The pictures in decoding order, from one key frame to the next.
                 let place = packets.iter().filter(|p| p.track == packet.track).position(|p| std::ptr::eq(p, packet)).unwrap() as u64;
                 let mine = if packet.track == video { place / 50 == n } else { (packet.pts.unwrap() - start) / 180_000 == n };
                 if !mine || bare && packet.track == video {
@@ -112,7 +112,7 @@ fn sample_aes_i_ts_och_rent_ljud() {
         list += "#EXT-X-ENDLIST\n";
         files.insert("m".into(), list.into_bytes());
 
-        // Ljudet i paket är olika delat, så innehållet jämförs i ett stycke.
+        // The sound is split differently into packets, so the content is compared in one piece.
         let join = |packets: &[Packet], sound: bool| -> Vec<u8> {
             packets.iter().filter(|p| (p.track == audio || bare) == sound).flat_map(|p| p.data.clone()).collect()
         };
@@ -127,7 +127,7 @@ fn sample_aes_i_ts_och_rent_ljud() {
         let path = format!("{}/m.m3u8", folder.0);
         let theirs = |map: &str, format: &str| ffmpeg(&["-loglevel", "fatal", "-allowed_extensions", "ALL", "-i", &path, "-map", map, "-c", "copy", "-f", format], &[]);
         let format = if codec == Codec::Aac { "adts" } else { "ac3" };
-        // Runt bitarnas slut byter ffmpeg nyckel för tidigt, så bara den första jämförs.
+        // Around the ends of the segments ffmpeg changes key too early, so only the first is compared.
         for (map, format, sound) in [("0:a", format, true), ("0:v", "h264", false)].into_iter().take(2 - usize::from(bare)) {
             let first: Vec<Packet> = want.iter().filter(|p| p.pts.unwrap() < start + 150_000).cloned().collect();
             let right = join(&first, sound);

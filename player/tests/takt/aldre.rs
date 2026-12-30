@@ -1,18 +1,18 @@
-//! De äldre formaten i takt, rakt fram och spolade.
+//! The older formats in sync, straight ahead and seeked.
 use super::mp4::{seeks, whole};
 use super::{common::fair, check, film, stream, watch};
 use super::bygge::unmixed;
 use std::io::Cursor;
 use std::time::Duration;
 
-// MP3 i AVI är 27 ms sen i sig: filen kan inte säga hur mycket kodaren la till.
+// MP3 in AVI is 27 ms late in itself: the file cannot say how much the encoder added.
 #[test]
 fn aldre_format_i_takt() {
     fair(aldre_format_i_takt_en_gang);
 }
 
 fn aldre_format_i_takt_en_gang() {
-    // Alla filmer är kodade innan den första spelas, och de börjar inte på en gång.
+    // All films are encoded before the first is played, and they do not start all at once.
     std::thread::scope(|scope| {
         let films: Vec<_> = [
             ("MPEG-4 i AVI", &["-c:v", "mpeg4", "-c:a", "ac3", "-f", "avi"][..]),
@@ -36,7 +36,7 @@ fn aldre_format_i_takt_en_gang() {
                 std::thread::sleep(Duration::from_millis(100 * n as u64));
                 let seen = watch(stream(Cursor::new(film)), 1.0, |_, _| {});
                 check(name, &seen, 6, 20.0);
-                // När och hur långt det var till nästa bild, i ms.
+                // When and how long it was to the next picture, in ms.
                 let gaps: Vec<_> = seen.shown.windows(2).map(|t| ((t[0] - seen.shown[0]).as_millis(), (t[1] - t[0]).as_millis())).filter(|g| g.1 > 60).collect();
                 assert_eq!((seen.stats.dropped, seen.stats.damaged), (0, 0), "{name}, uppehåll {gaps:?}, {:?}", seen.pts);
                 assert!((149..=150).contains(&seen.stats.shown), "{name}: {}", seen.stats.shown);
@@ -72,7 +72,7 @@ fn spolar_i_aldre_format_en_gang() {
     });
 }
 
-/// Ljudet ligger efter all bild, eller före.
+/// The sound lies after all the picture, or before.
 #[test]
 fn avi_som_inte_ar_varvad() {
     let args = ["-c:v", "mpeg4", "-g", "50", "-b:v", "3M", "-c:a", "ac3", "-f", "avi"];

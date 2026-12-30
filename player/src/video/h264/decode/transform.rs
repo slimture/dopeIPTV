@@ -1,12 +1,12 @@
-//! Skalning och omvänd transform (ITU-T H.264, 8.5).
+//! Scaling and inverse transform (ITU-T H.264, 8.5).
 use super::pixel::{Coef, Pixel};
 use super::tables::{NORM_4X4, NORM_8X8, SCAN_4X4, SCAN_8X8, norm_4x4_class, norm_8x8_class};
 use crate::video::h264::sps::ScalingLists;
 use crate::video::lanes::{Lanes, Work};
 
-/// Koefficienterna ligger kolumn för kolumn: då kan den första vändan i
-/// transformen, som går längs raderna, räkna fyra eller åtta rader på en
-/// gång. Platsen i ett block som räknas rad för rad blir den här.
+/// The coefficients are stored column by column: the first pass of the
+/// transform, which goes along the rows, can then compute four or eight rows at
+/// once. The position in a block counted row by row becomes this one.
 pub const fn turn4(at: usize) -> usize {
     at % 4 * 4 + at / 4
 }
@@ -15,7 +15,7 @@ pub const fn turn8(at: usize) -> usize {
     at % 8 * 8 + at / 8
 }
 
-/// Ordningen koefficienterna läses i, kolumn för kolumn: helbild och fält.
+/// The order the coefficients are read in, column by column: frame and field.
 pub static SCAN4: [[u8; 16]; 2] = {
     let mut out = [[0; 16]; 2];
     let mut i = 0;
@@ -36,12 +36,12 @@ pub static SCAN8: [[u8; 64]; 2] = {
     out
 };
 
-/// LevelScale4x4 och LevelScale8x8 (8.5.9) för varje lista och qP % 6,
-/// med platserna kolumn för kolumn, som koefficienterna.
+/// LevelScale4x4 and LevelScale8x8 (8.5.9) for each list and qP % 6,
+/// with the positions column by column, like the coefficients.
 pub struct Scales {
-    /// Intra Y, Cb, Cr och inter Y, Cb, Cr.
+    /// Intra Y, Cb, Cr and inter Y, Cb, Cr.
     pub l4: [[[u16; 16]; 6]; 6],
-    /// Intra Y, inter Y, och sedan Cb och Cr på samma vis.
+    /// Intra Y, inter Y, and then Cb and Cr in the same way.
     pub l8: [[[u16; 64]; 6]; 6],
 }
 
@@ -50,7 +50,7 @@ impl Scales {
         let mut scales = Box::new(Self { l4: [[[0; 16]; 6]; 6], l8: [[[0; 64]; 6]; 6] });
         for (list, out) in lists.l4x4.iter().zip(&mut scales.l4) {
             for (m, out) in out.iter_mut().enumerate() {
-                // Listorna står i sicksack, också för fält (8.5.6).
+                // The lists are in zigzag, also for fields (8.5.6).
                 for (k, &weight) in list.iter().enumerate() {
                     let at = usize::from(SCAN_4X4[0][k]);
                     out[turn4(at)] = u16::from(weight) * u16::from(NORM_4X4[m][norm_4x4_class(at / 4, at % 4)]);
@@ -69,7 +69,7 @@ impl Scales {
     }
 }
 
-/// Skalar nivåer för ett visst qP: (nivå * skala + avrundning) << upp >> ner.
+/// Scales levels for a given qP: (level * scale + rounding) << up >> down.
 #[derive(Clone, Copy)]
 pub struct Scaler {
     up: u32,
@@ -78,11 +78,11 @@ pub struct Scaler {
 }
 
 impl Scaler {
-    /// Nivåerna är proven själva (TransformBypassModeFlag). Skalorna är då `ONES`.
+    /// The levels are the samples themselves (TransformBypassModeFlag). The scales are then `ONES`.
     pub const PLAIN: Self = Self { up: 0, down: 0, round: 0 };
 
-    /// `base` är 4 för 4x4-block (8-336 och 8-337), 6 för 8x8-block och
-    /// för DC (8-321, 8-322, 8-328, 8-329, 8-356 och 8-357).
+    /// `base` is 4 for 4x4 blocks (8-336 and 8-337), 6 for 8x8 blocks and
+    /// for DC (8-321, 8-322, 8-328, 8-329, 8-356 and 8-357).
     pub fn new(qp: i32, base: i32) -> Self {
         let step = qp.max(0) / 6;
         if step >= base {
@@ -92,26 +92,26 @@ impl Scaler {
         }
     }
 
-    /// Kromats DC i 4:2:0 (8-326): << (qP / 6) och sedan >> 5 utan
-    /// avrundning.
+    /// Chroma DC in 4:2:0 (8-326): << (qP / 6) and then >> 5 without
+    /// rounding.
     pub fn chroma_dc(qp: i32) -> Self {
         Self { up: (qp.max(0) / 6) as u32, down: 5, round: 0 }
     }
 
-    /// En trasig ström kan ge större tal än som ryms: de får slå runt.
+    /// A broken stream can give larger numbers than fit: they may wrap around.
     #[inline(always)]
     pub fn apply(&self, level: i32, scale: u16) -> i32 {
         level.wrapping_mul(i32::from(scale)).wrapping_add(self.round).wrapping_shl(self.up) >> self.down
     }
 }
 
-/// Var nivåerna i ett 4x4-block hamnar, och hur de skalas.
+/// Where the levels in a 4x4 block end up, and how they are scaled.
 #[derive(Clone, Copy)]
 pub struct Spread<'a> {
     pub scan: &'a [u8; 16],
     pub scaler: Scaler,
     pub scales: &'a [u16; 16],
-    /// Platser i `scan` som blocket inte har: ett när DC kodas för sig.
+    /// Positions in `scan` that the block does not have: one when DC is coded separately.
     pub skip: usize,
 }
 
@@ -125,7 +125,7 @@ impl Spread<'_> {
 
 pub static ONES: [u16; 64] = [1; 64];
 
-/// Åt vilket håll skillnaderna i ett block utan transform ska summeras (8.5.15).
+/// In which direction the differences in a block without transform are to be summed (8.5.15).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Run {
     None,
@@ -133,7 +133,7 @@ pub enum Run {
     Right,
 }
 
-/// Lägger ett block utan transform till bilden: `rest` är `w` prov per rad.
+/// Adds a block without transform to the picture: `rest` is `w` samples per row.
 pub fn add_plain<P: Pixel>(dst: &mut [P], stride: usize, rest: &mut [i32], w: usize, run: Run, max: i32) {
     for at in 0..rest.len() {
         rest[at] = match run {
@@ -146,8 +146,8 @@ pub fn add_plain<P: Pixel>(dst: &mut [P], stride: usize, rest: &mut [i32], w: us
     }
 }
 
-/// Samma för ett block om `w` gånger `w` som ligger kolumn för kolumn, och
-/// som nollas.
+/// The same for a block of `w` by `w` that is stored column by column, and
+/// that is zeroed.
 pub fn add_turned<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], w: usize, run: Run, max: i32) {
     let mut rest = [0; 64];
     for (at, value) in coef[..w * w].iter_mut().enumerate() {
@@ -156,7 +156,7 @@ pub fn add_turned<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], 
     add_plain(dst, stride, &mut rest[..w * w], w, run, max);
 }
 
-/// En rad eller kolumn i 4x4-transformen (8-338 till 8-345).
+/// A row or column in the 4x4 transform (8-338 to 8-345).
 #[inline(always)]
 fn line4<P: Pixel>(d: [i32; 4]) -> [i32; 4] {
     let e0 = P::wrap(d[0].wrapping_add(d[2]));
@@ -171,8 +171,8 @@ fn line4<P: Pixel>(d: [i32; 4]) -> [i32; 4] {
     ]
 }
 
-/// Lägger ett 4x4-block av skalade koefficienter till bilden och
-/// nollar blocket.
+/// Adds a 4x4 block of scaled coefficients to the picture and
+/// zeroes the block.
 fn add4_plain<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], max: i32) {
     let mut f = [[0i32; 4]; 4];
     for (row, out) in f.iter_mut().enumerate() {
@@ -189,7 +189,7 @@ fn add4_plain<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], max:
     }
 }
 
-/// Samma för ett block där bara den första koefficienten är satt.
+/// The same for a block where only the first coefficient is set.
 fn add_dc<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], size: usize, max: i32) {
     let residual = P::wrap(coef[0].get().wrapping_add(32)) >> 6;
     coef[0] = P::Coef::default();
@@ -200,7 +200,7 @@ fn add_dc<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], size: us
     }
 }
 
-/// En rad eller kolumn i 8x8-transformen (8-358 till 8-381).
+/// A row or column in the 8x8 transform (8-358 to 8-381).
 #[inline(always)]
 fn line8<P: Pixel>(d: [i32; 8]) -> [i32; 8] {
     let w = P::wrap;
@@ -232,8 +232,8 @@ fn line8<P: Pixel>(d: [i32; 8]) -> [i32; 8] {
     ]
 }
 
-/// Lägger ett 8x8-block av skalade koefficienter till bilden och
-/// nollar blocket.
+/// Adds an 8x8 block of scaled coefficients to the picture and
+/// zeroes the block.
 fn add8_plain<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], max: i32) {
     let mut g = [[0i32; 8]; 8];
     for (row, out) in g.iter_mut().enumerate() {
@@ -250,35 +250,35 @@ fn add8_plain<P: Pixel>(dst: &mut [P], stride: usize, coef: &mut [P::Coef], max:
     }
 }
 
-/// Resten i ett plan av ett makroblock: block av skalade koefficienter som
-/// ska transformeras och läggas till bilden. Blocken nollas.
+/// The residual in one plane of a macroblock: blocks of scaled coefficients to
+/// be transformed and added to the picture. The blocks are zeroed.
 pub struct Rest<'a, P: Pixel> {
-    /// Från makroblockets första prov.
+    /// From the macroblock's first sample.
     pub dst: &'a mut [P],
     pub stride: usize,
-    /// Sexton för varje block, eller 64 när de är stora.
+    /// Sixteen for each block, or 64 when they are large.
     pub coef: &'a mut [P::Coef],
-    /// En bit för varje block där något är satt.
+    /// One bit for each block where something is set.
     pub coded: u32,
-    /// Och för dem där annat än den första koefficienten är det.
+    /// And for those where more than the first coefficient is.
     pub full: u32,
     pub kind: Kind,
     pub max: i32,
 }
 
-/// Hur blocken ligger.
+/// How the blocks are laid out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    /// Sexton om 4x4 i den ordning de kodas: fyra i taget.
+    /// Sixteen of 4x4 in the order they are coded: four at a time.
     Small,
-    /// Fyra om 8x8, med var sin bit.
+    /// Four of 8x8, with one bit each.
     Large,
-    /// Kromats fyra eller åtta om 4x4, två i bredd.
+    /// The four or eight 4x4 blocks of chroma, two across.
     Colour,
 }
 
 impl Kind {
-    /// Var block `i` ligger, räknat i prov.
+    /// Where block `i` lies, counted in samples.
     #[inline(always)]
     fn place(self, i: usize) -> (usize, usize) {
         match self {
@@ -289,14 +289,14 @@ impl Kind {
     }
 }
 
-/// Så stora får koefficienternas belopp vara tillsammans för att allt på
-/// vägen ska rymmas i sexton bitar. Ingen koefficient räknas mer än en gång
-/// i 4x4, och högst en och en halv gång åt varje håll i 8x8.
+/// The absolute values of the coefficients may together be this large for everything on
+/// the way to fit in sixteen bits. No coefficient is counted more than once
+/// in 4x4, and at most one and a half times in each direction in 8x8.
 const ROOM_4: u32 = 30_000;
 const ROOM_8: u32 = 13_000;
 
-/// Fler än åtta bitar ger koefficienter om 32 bitar. Nästan alla block ryms
-/// ändå i sexton: då läggs de i `out`.
+/// More than eight bits gives coefficients of 32 bits. Almost all blocks still
+/// fit in sixteen: they are then placed in `out`.
 #[inline(always)]
 fn narrow<P: Pixel, const N: usize>(coef: &[P::Coef; N], out: &mut [i16; N], room: u32) -> bool {
     let mut sum = 0;
@@ -307,7 +307,7 @@ fn narrow<P: Pixel, const N: usize>(coef: &[P::Coef; N], out: &mut [i16; N], roo
     sum <= room
 }
 
-/// En vända i 4x4-transformen (8-338 till 8-345).
+/// A pass of the 4x4 transform (8-338 to 8-345).
 #[inline(always)]
 fn turn_lanes4<L: Lanes>(d: [L; 4]) -> [L; 4] {
     let (e0, e1) = (d[0].plus(d[2]), d[0].minus(d[2]));
@@ -315,7 +315,7 @@ fn turn_lanes4<L: Lanes>(d: [L; 4]) -> [L; 4] {
     [e0.plus(e3), e1.plus(e2), e1.minus(e2), e0.minus(e3)]
 }
 
-/// En vända i 8x8-transformen (8-358 till 8-381).
+/// A pass of the 8x8 transform (8-358 to 8-381).
 #[inline(always)]
 fn turn_lanes8<L: Lanes>(d: [L; 8]) -> [L; 8] {
     let (e0, e2) = (d[0].plus(d[4]), d[0].minus(d[4]));
@@ -330,23 +330,23 @@ fn turn_lanes8<L: Lanes>(d: [L; 8]) -> [L; 8] {
     [f0.plus(f7), f2.plus(f5), f4.plus(f3), f6.plus(f1), f6.minus(f1), f4.minus(f3), f2.minus(f5), f0.minus(f7)]
 }
 
-/// Ett prov och skillnaden, kapade.
+/// A sample and the difference, clipped.
 #[inline(always)]
 fn add_lanes<P: Pixel, L: Lanes>(dots: L, rest: L, max: i32) -> L {
     let v = dots.plus(rest);
     if P::NARROW { v } else { v.within(L::all(0), L::all(max as i16)) }
 }
 
-/// Två block om 4x4 bredvid varandra, och två till från andra platsen i
-/// register med sexton tal. Med `DC` är bara den första koefficienten satt
-/// och med `FOUR` skrivs bara det första blocket.
+/// Two 4x4 blocks next to each other, and two more from the second position in
+/// registers with sixteen numbers. With `DC` only the first coefficient is set
+/// and with `FOUR` only the first block is written.
 ///
 /// # Safety
-/// Processorn ska klara `L`. 32 koefficienter ska gå att läsa och åtta prov
-/// i fyra rader att läsa och skriva, eller fyra med `FOUR`.
+/// The processor must support `L`. 32 coefficients must be readable and eight samples
+/// in four rows readable and writable, or four with `FOUR`.
 #[inline(always)]
 unsafe fn add4_lanes<P: Pixel, L: Lanes, const DC: bool, const FOUR: bool>(dst: [*mut P; 2], stride: usize, coef: [*const i16; 2], max: i32) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let at = |k: usize| L::read_two([coef[0].add(k), coef[1].add(k)]);
         let first = L::firsts(at(0), at(16));
@@ -371,13 +371,13 @@ unsafe fn add4_lanes<P: Pixel, L: Lanes, const DC: bool, const FOUR: bool>(dst: 
     }
 }
 
-/// Ett block om 8x8, eller två i register med sexton tal.
+/// An 8x8 block, or two in registers with sixteen numbers.
 ///
 /// # Safety
-/// Som `add4_lanes`, med 64 koefficienter och åtta rader.
+/// Like `add4_lanes`, with 64 coefficients and eight rows.
 #[inline(always)]
 unsafe fn add8_lanes<P: Pixel, L: Lanes>(dst: [*mut P; 2], stride: usize, coef: [*const i16; 2], max: i32) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let mut rows = [L::all(0); 8];
         for (k, row) in rows.iter_mut().enumerate() {
@@ -393,7 +393,7 @@ unsafe fn add8_lanes<P: Pixel, L: Lanes>(dst: [*mut P; 2], stride: usize, coef: 
 }
 
 impl<P: Pixel> Rest<'_, P> {
-    /// Blocken i `which`, ett i taget.
+    /// The blocks in `which`, one at a time.
     fn slow(&mut self, which: u32) {
         let size = if self.kind == Kind::Large { 64 } else { 16 };
         for (i, coef) in self.coef.chunks_exact_mut(size).enumerate() {
@@ -426,13 +426,13 @@ impl<P: Pixel> Work for Rest<'_, P> {
         if self.coded == 0 {
             return;
         }
-        // De sista blocken som ska skrivas.
+        // The last blocks to be written.
         assert!(self.coded >> count == 0 && self.coef.len() >= count * size);
         let (width, tall) = if kind == Kind::Colour { (8, 4 * ((31 - self.coded.leading_zeros()) as usize / 2 + 1)) } else { (16, 16) };
         assert!((tall - 1) * stride + width <= self.dst.len());
         let dst = self.dst.as_mut_ptr();
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan: varje block ligger inom `width` gånger `tall` prov.
+        // SAFETY: the processor is guaranteed by the caller, and the bounds are
+        // checked above: each block lies within `width` by `tall` samples.
         unsafe {
             if kind == Kind::Large {
                 let mut wide = [0i16; 64];
@@ -497,7 +497,7 @@ impl<P: Pixel> Work for Rest<'_, P> {
     }
 }
 
-/// Ett ensamt block om 4x4, för Intra_4x4 där grannen inte får röras.
+/// A single 4x4 block, for Intra_4x4 where the neighbor must not be touched.
 pub struct One<'a, P: Pixel> {
     pub dst: &'a mut [P],
     pub stride: usize,
@@ -530,8 +530,8 @@ impl<P: Pixel> Work for One<'_, P> {
             return self.plain();
         }
         *coef = [P::Coef::default(); 16];
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan.
+        // SAFETY: the processor is guaranteed by the caller, and the bounds are
+        // checked above.
         unsafe {
             let (dst, from) = ([self.dst.as_mut_ptr(); 2], [pair.as_ptr(); 2]);
             if self.full {
@@ -543,11 +543,11 @@ impl<P: Pixel> Work for One<'_, P> {
     }
 }
 
-/// DC för Intra_16x16 (8-320): c står rad för rad, och svaret också.
+/// DC for Intra_16x16 (8-320): c is row by row, and so is the answer.
 pub fn luma_dc(c: &[i32; 16]) -> [i32; 16] {
     let pass = |v: [i32; 4]| {
         let (a, b, c, d) = (v[0].wrapping_add(v[1]), v[0].wrapping_sub(v[1]), v[2].wrapping_add(v[3]), v[2].wrapping_sub(v[3]));
-        // Raderna i matrisen: 1 1 1 1, 1 1 -1 -1, 1 -1 -1 1 och 1 -1 1 -1.
+        // The rows of the matrix: 1 1 1 1, 1 1 -1 -1, 1 -1 -1 1 and 1 -1 1 -1.
         [a.wrapping_add(c), a.wrapping_sub(c), b.wrapping_sub(d), b.wrapping_add(d)]
     };
     let mut rows = [[0; 4]; 4];
@@ -564,14 +564,14 @@ pub fn luma_dc(c: &[i32; 16]) -> [i32; 16] {
     f
 }
 
-/// Kromats DC i 4:2:0 (8-324): c00, c01, c10, c11.
+/// Chroma DC in 4:2:0 (8-324): c00, c01, c10, c11.
 pub fn chroma_dc_420(c: [i32; 4]) -> [i32; 4] {
     let (a, b, d, e) = (c[0].wrapping_add(c[1]), c[0].wrapping_sub(c[1]), c[2].wrapping_add(c[3]), c[2].wrapping_sub(c[3]));
     [a.wrapping_add(d), b.wrapping_add(e), a.wrapping_sub(d), b.wrapping_sub(e)]
 }
 
-/// Kromats DC i 4:2:2 (8-325). In kommer nivåerna i den ordning de
-/// lästes (8-305 lägger dem på plats), ut kommer fyra rader om två.
+/// Chroma DC in 4:2:2 (8-325). In come the levels in the order they were
+/// read (8-305 puts them in place), out come four rows of two.
 pub fn chroma_dc_422(level: [i32; 8]) -> [i32; 8] {
     let c = [[level[0], level[2]], [level[1], level[5]], [level[3], level[6]], [level[4], level[7]]];
     let mut f = [0; 8];
@@ -595,9 +595,9 @@ mod tests {
     use super::*;
     use crate::video::lanes::Path;
 
-    /// Transformen som matriser, rakt av efter 8-338 till 8-354 men med
-    /// decimaltal i stället för skift: en annan väg till samma svar när
-    /// allt går jämnt upp.
+    /// The transform as matrices, straight from 8-338 to 8-354 but with
+    /// decimal numbers instead of shifts: another way to the same answer when
+    /// everything divides evenly.
     fn exact4(d: &[i32; 16]) -> [i32; 16] {
         let basis = [[1.0, 1.0, 1.0, 0.5], [1.0, 0.5, -1.0, -1.0], [1.0, -0.5, -1.0, 1.0], [1.0, -1.0, 1.0, -0.5]];
         let mut out = [0; 16];
@@ -622,7 +622,7 @@ mod tests {
             let mut d = [0i32; 16];
             for value in &mut d {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                // Jämna tal, så att halveringarna går jämnt upp.
+                // Even numbers, so that the halvings come out evenly.
                 *value = ((seed >> 16) as i32 % 512 - 256) * 4;
             }
             let want = exact4(&d);
@@ -655,9 +655,9 @@ mod tests {
 
     #[test]
     fn atta_ganger_atta_ar_delbar() {
-        // En enda koefficient ger ett mönster som är basfunktionen: med
-        // koefficienten (i, j) ska blocket vara yttre produkten av två
-        // rader. Prövas mot en rak uträkning av en rad i taget.
+        // A single coefficient gives a pattern that is the basis function: with
+        // coefficient (i, j) the block must be the outer product of two
+        // rows. Tested against a straight computation of one row at a time.
         for at in [0usize, 1, 8, 9, 27, 36, 63] {
             let mut coef = [0i32; 64];
             coef[turn8(at)] = 64 * 8;
@@ -671,8 +671,8 @@ mod tests {
             let down = line8::<u16>(column);
             for y in 0..8 {
                 for x in 0..8 {
-                    // Kolumnens vikter är heltal eller halvor och fjärdedelar
-                    // som skiftas bort i `line8`; jämför där de är hela.
+                    // The column's weights are integers or halves and quarters
+                    // that are shifted away in `line8`; compare where they are whole.
                     if [0, 2, 4, 6].contains(&(at / 8)) {
                         let scale = match at / 8 {
                             0 | 4 => down[y],
@@ -687,16 +687,16 @@ mod tests {
 
     #[test]
     fn dc_transformerna() {
-        // En enda nivå sprids lika över alla block.
+        // A single level is spread equally over all blocks.
         let mut c = [0; 16];
         c[0] = 3;
         assert_eq!(luma_dc(&c), [3; 16]);
         assert_eq!(chroma_dc_420([5, 0, 0, 0]), [5; 4]);
         assert_eq!(chroma_dc_422([7, 0, 0, 0, 0, 0, 0, 0]), [7; 8]);
-        // c01 växlar tecken mellan kolumnerna, c10 mellan raderna.
+        // c01 alternates sign between the columns, c10 between the rows.
         assert_eq!(chroma_dc_420([0, 1, 0, 0]), [1, -1, 1, -1]);
         assert_eq!(chroma_dc_420([0, 0, 1, 0]), [1, 1, -1, -1]);
-        // I 4:2:2 är nivå 2 platsen c01 och nivå 1 platsen c10.
+        // In 4:2:2 level 2 is position c01 and level 1 position c10.
         assert_eq!(chroma_dc_422([0, 0, 1, 0, 0, 0, 0, 0]), [1, -1, 1, -1, 1, -1, 1, -1]);
         assert_eq!(chroma_dc_422([0, 1, 0, 0, 0, 0, 0, 0]), [1, 1, 1, 1, -1, -1, -1, -1]);
         let mut c = [0; 16];
@@ -709,23 +709,23 @@ mod tests {
 
     #[test]
     fn skalning_efter_formlerna() {
-        // qP 28, plats (0,0) med platt lista: 16 * 16 = 256, << (4 - 4).
+        // qP 28, position (0,0) with a flat list: 16 * 16 = 256, << (4 - 4).
         assert_eq!(Scaler::new(28, 4).apply(3, 256), 768);
         // qP 5: (3 * 16 * 18 + 8) >> 4 = 54.
         assert_eq!(Scaler::new(5, 4).apply(3, 16 * 18), 54);
-        // qP 40 för 8x8: << (6 - 6).
+        // qP 40 for 8x8: << (6 - 6).
         assert_eq!(Scaler::new(40, 6).apply(-2, 16 * 32), -1024);
         assert_eq!(Scaler::new(11, 6).apply(-2, 16 * 19), (-2 * 16 * 19 + 16) >> 5);
         assert_eq!(Scaler::chroma_dc(13).apply(7, 16 * 11), ((7 * 16 * 11) << 2) >> 5);
-        // Tal som inte ryms får slå runt utan att stoppa.
+        // Numbers that do not fit may wrap around without stopping.
         Scaler::new(51, 4).apply(i32::MAX, 255 * 29);
         let scales = Scales::new(&ScalingLists::FLAT);
         assert_eq!(scales.l4[0][0], [160, 208, 160, 208, 208, 256, 208, 256, 160, 208, 160, 208, 208, 256, 208, 256]);
         assert_eq!(scales.l8[1][5][..4], [16 * 36, 16 * 34, 16 * 46, 16 * 34]);
     }
 
-    /// Slumpade block genom alla vägar, med små tal, stora tal och tal som
-    /// inte ryms: samma prov ut, inget rört utanför och koefficienterna noll.
+    /// Random blocks through all paths, with small numbers, large numbers and numbers that
+    /// do not fit: the same samples out, nothing touched outside and the coefficients zero.
     fn all_paths_agree<P: Pixel>(depth: u32) {
         let mut state = 0x9e37_79b9_7f4a_7c15u64 ^ u64::from(depth);
         let mut next = move || {

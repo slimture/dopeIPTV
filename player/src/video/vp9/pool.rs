@@ -1,4 +1,4 @@
-//! Delar ut arbetet i bilderna på trådar. Används av både VP9 och VP8.
+//! Hands out the work in the pictures to threads. Used by both VP9 and VP8.
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -9,28 +9,28 @@ use crate::video::effort;
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// En bild att avkoda. Först `prepare`, sedan alla kolumner i vilken
-/// ordning som helst, medan raderna följer efter uppifrån och ner.
+/// A picture to decode. First `prepare`, then all columns in any
+/// order, while the rows follow from the top down.
 pub trait Work: Send + Sync + 'static {
-    /// Arbetsminne för en tråd.
+    /// Working memory for a thread.
     type Bench: Default + Send;
-    /// Minne som alla delar på.
+    /// Memory that all share.
     type Spare: Default + Send + Sync + 'static;
 
-    /// Har bilden före lämnat ifrån sig det som tolkningen behöver?
+    /// Has the previous picture handed over what the parsing needs?
     fn may_start(&self) -> bool;
     fn columns(&self) -> usize;
     fn rows(&self) -> usize;
-    /// Är raden tolkad i alla kolumner?
+    /// Is the row parsed in all columns?
     fn row_ready(&self, row: usize) -> bool;
     fn prepare(&self);
-    /// `row_done` anropas när en rad kan vara redo.
+    /// `row_done` is called when a row may be ready.
     fn parse(&self, column: usize, spare: &Self::Spare, row_done: &dyn Fn());
-    /// Säger om bilden blev färdig.
+    /// Tells whether the picture was finished.
     fn row(&self, row: usize, bench: &mut Self::Bench, spare: &Self::Spare) -> bool;
 }
 
-/// En bild under arbete, och hur mycket av arbetet som är utdelat.
+/// A picture in progress, and how much of the work has been handed out.
 struct Entry<W> {
     picture: Arc<W>,
     prepare: Stage,
@@ -47,9 +47,9 @@ enum Stage {
 
 struct Queue<W> {
     entries: VecDeque<Entry<W>>,
-    /// Bilder som inte är färdiga än.
+    /// Pictures that are not finished yet.
     running: usize,
-    /// Trådar som arbetar. De håller i bilder, också ett ögonblick efter att de är färdiga.
+    /// Threads that are working. They hold pictures, also for a moment after those are finished.
     working: usize,
     closing: bool,
     waker: Option<Waker>,
@@ -63,7 +63,7 @@ enum Job<W> {
 
 impl<W: Work> Queue<W> {
     fn pick(&mut self) -> Option<Job<W>> {
-        // Tolkningen först, för den håller de andra med arbete.
+        // The parsing first, because it keeps the others in work.
         for entry in &mut self.entries {
             match entry.prepare {
                 Stage::Waiting if entry.picture.may_start() => {
@@ -93,7 +93,7 @@ impl<W: Work> Queue<W> {
 struct Shared<W: Work> {
     queue: Mutex<Queue<W>>,
     work: Condvar,
-    /// En bild är färdig.
+    /// A picture is finished.
     done: Condvar,
     spare: W::Spare,
 }
@@ -104,7 +104,7 @@ impl<W: Work> Shared<W> {
     }
 
     fn run(&self, job: Job<W>, bench: &mut W::Bench) {
-        // Låset tas så att ingen missar det mellan titt och väntan.
+        // The lock is taken so that no one misses it between looking and waiting.
         let wake = || {
             drop(self.lock());
             self.work.notify_all();
@@ -169,7 +169,7 @@ pub struct Pool<W: Work> {
     bench: W::Bench,
     workers: Vec<JoinHandle<()>>,
     threads: usize,
-    /// Bilder att visa, i ordning. De sista kan vara på gång.
+    /// Pictures to show, in order. The last ones may be in progress.
     pub output: VecDeque<Frame>,
 }
 
@@ -206,7 +206,7 @@ impl<W: Work> Pool<W> {
         self.shared.lock().waker = Some(waker);
     }
 
-    /// Ger minne till en bild och till det tolkade ur `parsed` byte, eller varför det inte går.
+    /// Gives memory to a picture and to what is parsed from `parsed` bytes, or why it cannot be done.
     pub fn make_room(&mut self, budget: &mut Budget, recycler: &Recycler, format: Format, parsed: usize) -> Result<(), &'static str> {
         let fewer = |least: usize| {
             let running = self.shared.lock().running;
@@ -227,8 +227,8 @@ impl<W: Work> Pool<W> {
         done
     }
 
-    /// Tar emot en bild. Med en tråd är den färdig när det här är klart,
-    /// och med flera väntar det tills det finns plats.
+    /// Accepts a picture. With one thread it is finished when this returns,
+    /// and with several this waits until there is room.
     pub fn push(&mut self, picture: W) {
         self.wait_until(self.threads.div_ceil(2));
         let mut queue = self.shared.lock();
@@ -249,7 +249,7 @@ impl<W: Work> Pool<W> {
         self.output.front().is_some_and(|frame| frame.buf.finished())
     }
 
-    /// Nästa bild. Väntar om den är på gång.
+    /// The next picture. Waits if it is on its way.
     pub fn next(&mut self) -> Option<Frame> {
         let mut frame = self.output.pop_front()?;
         frame.buf.wait(usize::MAX);
@@ -257,7 +257,7 @@ impl<W: Work> Pool<W> {
         Some(frame)
     }
 
-    /// Väntar tills högst `count` bilder är under arbete.
+    /// Waits until at most `count` pictures are in progress.
     fn wait_until(&mut self, count: usize) {
         if self.workers.is_empty() {
             loop {

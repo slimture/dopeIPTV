@@ -1,14 +1,14 @@
-//! SDP (RFC 8866): vilka strömmar servern har, och hur de är packade.
+//! SDP (RFC 8866): which streams the server has, and how they are packed.
 use super::super::error::{Error, Kind};
 
 const MOST: usize = 64;
 
 #[derive(Debug, Default, Clone)]
 pub struct Media {
-    /// "video", "audio" eller annat.
+    /// "video", "audio" or something else.
     pub what: String,
     pub payload: u8,
-    /// Med stora bokstäver.
+    /// In upper case.
     pub codec: String,
     pub clock: u32,
     pub control: Option<String>,
@@ -19,7 +19,7 @@ pub struct Media {
 #[derive(Debug, Default)]
 pub struct Sdp {
     pub control: Option<String>,
-    /// Filmen är så här lång, i sekunder. Saknas för en sändning.
+    /// The length of the film, in seconds. Missing for a live stream.
     pub length: Option<f64>,
     pub media: Vec<Media>,
 }
@@ -38,7 +38,7 @@ pub fn parse(data: &[u8]) -> Result<Sdp, Error> {
     let text = String::from_utf8_lossy(data);
     let mut sdp = Sdp::default();
     if !text.trim_start().starts_with("v=") {
-        return Err(Kind::Malformed("beskrivningen av strömmarna").into());
+        return Err(Kind::Malformed("the description of the streams").into());
     }
     for line in text.lines().map(str::trim) {
         let Some((kind, value)) = line.split_once('=') else { continue };
@@ -46,9 +46,9 @@ pub fn parse(data: &[u8]) -> Result<Sdp, Error> {
             let words: Vec<&str> = value.split_whitespace().collect();
             let Some(payload) = words.get(3).and_then(|p| p.parse().ok()) else { continue };
             if sdp.media.len() >= MOST {
-                return Err(Kind::TooLarge("beskrivningen av strömmarna").into());
+                return Err(Kind::TooLarge("the description of the streams").into());
             }
-            // De här numren betyder samma sak hos alla (RFC 3551).
+            // These numbers mean the same thing everywhere (RFC 3551).
             let codec = match payload {
                 14 => "MPA",
                 32 => "MPV",
@@ -71,7 +71,7 @@ pub fn parse(data: &[u8]) -> Result<Sdp, Error> {
             }
             continue;
         };
-        // Vad som gäller en viss packning har numret först.
+        // What applies to a certain packing has the number first.
         let own = || value.split_once(char::is_whitespace).filter(|v| v.0.parse() == Ok(media.payload)).map(|v| v.1.trim());
         match name {
             "control" => media.control = Some(value.into()),
@@ -97,7 +97,7 @@ pub fn parse(data: &[u8]) -> Result<Sdp, Error> {
     Ok(sdp)
 }
 
-/// `npt=0-12.5`, eller `npt=00:00:00-01:30:00`. `None` när slutet inte är känt.
+/// `npt=0-12.5`, or `npt=00:00:00-01:30:00`. `None` when the end is not known.
 fn range(value: &str) -> Option<f64> {
     let (_, end) = value.strip_prefix("npt=")?.split_once('-')?;
     let seconds = end.trim().split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?))?;

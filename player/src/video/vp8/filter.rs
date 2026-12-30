@@ -1,9 +1,9 @@
-//! Kantfiltret (avsnitt 15). Åtta punkter längs skarven i taget.
+//! The deblocking filter (section 15). Eight pixels along the edge at a time.
 use super::parse::Macroblock;
 use crate::video::vp9::frame::Raw;
 use crate::video::vp9::simd::Eight;
 
-/// Gränserna för en skarv (15.4).
+/// The limits for an edge (15.4).
 #[derive(Clone, Copy)]
 struct Limits {
     edge: i16,
@@ -11,11 +11,11 @@ struct Limits {
     high: i16,
 }
 
-/// Filtrerar skarvarna i ett makroblock.
+/// Filters the edges in a macroblock.
 ///
 /// # Safety
-/// Blocken till vänster, ovanför och snett upp till höger är filtrerade,
-/// och ingen annan rör det här. Med `double` ska processorn ha AVX2.
+/// The blocks to the left, above and diagonally up to the right are filtered,
+/// and no one else touches this one. With `double` the processor must have AVX2.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn macroblock<V: Eight>(
@@ -45,7 +45,7 @@ pub unsafe fn macroblock<V: Eight>(
     };
     let limits = |edge: i32| Limits { edge: edge as i16, inner: inner as i16, high };
     let (outside, inside) = (limits(2 * (level + 2) + inner), limits(2 * level + inner));
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         for upright in [true, false] {
             if if upright { column > 0 } else { row > 0 } {
@@ -60,11 +60,11 @@ pub unsafe fn macroblock<V: Eight>(
     }
 }
 
-/// Skarven `at` punkter in i makroblocket: först i ljuset, sedan i båda
-/// färgerna. Varje gång två gånger åtta punkter.
+/// The edge `at` pixels into the macroblock: first in the luma, then in both
+/// chroma planes. Each time two times eight pixels.
 ///
 /// # Safety
-/// Som `macroblock`.
+/// As `macroblock`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 unsafe fn across<V: Eight>(
@@ -81,10 +81,10 @@ unsafe fn across<V: Eight>(
     let [light, first, second] = planes;
     let place = |raw: &Raw<u8>, size: usize| {
         let at = if upright { at } else { at * raw.stride };
-        // SAFETY: makroblocket ligger i planet.
+        // SAFETY: the macroblock is within the plane.
         unsafe { raw.data.add(row * size * raw.stride + column * size + at) }
     };
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         let start = place(light, 16);
         let next = start.add(if upright { 8 * light.stride } else { 8 });
@@ -95,15 +95,15 @@ unsafe fn across<V: Eight>(
     }
 }
 
-/// Två gånger åtta punkter längs en skarv, på en gång om `double`.
+/// Two times eight pixels along an edge, at once if `double`.
 ///
 /// # Safety
-/// Som `edge` för båda platserna, och AVX2 finns om `double`.
+/// As `edge` for both places, and AVX2 exists if `double`.
 #[inline(always)]
 unsafe fn pair<V: Eight>(at: [*mut u8; 2], stride: usize, upright: bool, wide: bool, simple: bool, l: Limits, double: bool) {
     #[cfg(not(target_arch = "x86_64"))]
     let _ = double;
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if double {
@@ -115,12 +115,12 @@ unsafe fn pair<V: Eight>(at: [*mut u8; 2], stride: usize, upright: bool, wide: b
     }
 }
 
-/// Räkningen i `edge`, med tal av sorten `$V`. Ett makro, för att AVX2 bara
-/// kan läggas in på plats i en funktion som är byggd för det.
+/// The computation in `edge`, with numbers of type `$V`. A macro, because AVX2 can only
+/// be inlined in a function that is built for it.
 macro_rules! edge_steps {
     ($V:ty, $at:ident, $stride:ident, $upright:ident, $wide:ident, $simple:ident, $l:ident) => {{
         let mut line = [<$V>::all(0); 8];
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if $upright {
                 line = <$V>::turn(std::array::from_fn(|y| <$V>::load_two($at.map(|at| at.add(y * $stride).sub(4).cast_const()))));
@@ -132,7 +132,7 @@ macro_rules! edge_steps {
         }
         let [p3, p2, p1, p0, q0, q1, q2, q3] = line;
         let across = p0.apart(q0);
-        // Satt där inget ska göras.
+        // Set where nothing is to be done.
         let mut still = across.plus(across).plus(p1.apart(q1).down::<1>()).above(<$V>::all($l.edge));
         let mut high = <$V>::all(-1);
         if !$simple {
@@ -150,7 +150,7 @@ macro_rules! edge_steps {
         let apart = qs0.minus(ps0);
         let three = apart.plus(apart).plus(apart);
         let outer = clamp(ps1.minus(qs1));
-        // Mellan makroblock är de yttre punkterna alltid med.
+        // Between macroblocks the outer pixels are always included.
         let first = clamp(if $wide { outer } else { outer.and(high) }.plus(three)).without(still);
         let narrow = if $wide { first.and(high) } else { first };
         let (a, b) = (clamp(narrow.plus(<$V>::all(4))).down::<3>(), clamp(narrow.plus(<$V>::all(3))).down::<3>());
@@ -158,7 +158,7 @@ macro_rules! edge_steps {
         let (mut op0, mut oq0) = (ps0.plus(b), qs0.minus(a));
         if $wide && !$simple {
             let w = first.without(high);
-            // Ryms i sexton bitar: 27 gånger 128 är 3456.
+            // Fits in sixteen bits: 27 times 128 is 3456.
             let share = |n: i16| w.times(<$V>::all(n)).plus(<$V>::all(63)).down::<7>();
             let (a, b, c) = (share(27), share(18), share(9));
             (op0, oq0) = (clamp(op0).plus(a), clamp(oq0).minus(a));
@@ -172,7 +172,7 @@ macro_rules! edge_steps {
         for (to, v) in line[2..6].iter_mut().zip([op1, op0, oq0, oq1]) {
             *to = clamp(v).plus(half);
         }
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if $upright {
                 for (y, v) in <$V>::turn(line).into_iter().enumerate() {
@@ -187,21 +187,21 @@ macro_rules! edge_steps {
     }};
 }
 
-/// Åtta punkter längs en skarv, som är lodrät när `upright` är satt.
-/// `wide` är filtret mellan makroblock. När `V` är två gånger åtta tal
-/// filtreras åtta punkter från vardera platsen, annars bara från den första.
+/// Eight pixels along an edge, which is vertical when `upright` is set.
+/// `wide` is the filter between macroblocks. When `V` is two times eight numbers,
+/// eight pixels from each place are filtered, otherwise only from the first.
 ///
 /// # Safety
-/// Fyra punkter på var sida ska finnas.
+/// Four pixels on each side must exist.
 #[inline(always)]
 unsafe fn edge<V: Eight>(at: [*mut u8; 2], stride: usize, upright: bool, wide: bool, simple: bool, l: Limits) {
     edge_steps!(V, at, stride, upright, wide, simple, l)
 }
 
-/// `edge` med två gånger åtta tal.
+/// `edge` with two times eight numbers.
 ///
 /// # Safety
-/// Som `edge`, och AVX2 finns.
+/// As `edge`, and AVX2 exists.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn edge_avx2(at: [*mut u8; 2], stride: usize, upright: bool, wide: bool, simple: bool, l: Limits) {

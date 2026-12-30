@@ -1,9 +1,10 @@
-//! Vad en fil innehåller, och en bild ur den, utan att något spelas.
+//! What a file contains, and a picture from it, without anything playing.
 use super::{Handle, Inner, codec_name, fixed, local, string, with, write_png};
 use crate::audio::decoder::can_play;
 use crate::demux::{Codec, PageKind};
 use crate::look::{Line, contents, picture};
 use crate::record::Fail;
+use crate::swedish::say;
 use crate::text;
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -55,7 +56,7 @@ pub struct Content {
     reserved: i32,
 }
 
-/// Undertexterna i samma spår blir var sin rad.
+/// The subtitles in the same track become one row each.
 fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
     let track = &line.track;
     let kind = match track.codec {
@@ -65,7 +66,7 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
         _ => 1,
     };
     let (video, audio) = (line.video, line.audio.filter(|_| kind == 1));
-    // Numret som "record-audio-track" vill ha.
+    // The number that "record-audio-track" wants.
     let mut sound = -1;
     if kind == 1 && can_play(track.codec) {
         sound = *sounds;
@@ -99,7 +100,7 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
         atmos: line.atmos.into(),
         reserved: 0,
     };
-    // Numret som "record-text" vill ha. Det finns bara för det som är text.
+    // The number that "record-text" wants. It exists only for what is text.
     let mut number = || {
         if matches!(track.codec, Codec::DvbSubtitle | Codec::Pgs | Codec::VobSub) {
             return -1;
@@ -117,12 +118,12 @@ fn rows(line: &Line, texts: &mut i32, sounds: &mut i32) -> Vec<Content> {
     shown.map(|p| row(Some(p), number())).collect()
 }
 
-/// Det som behövs för att läsa, utan att spelaren är låst medan det pågår.
+/// What is needed for reading, without the player being locked while it goes on.
 ///
 /// # Safety
-/// Som `dope_set`.
+/// As `dope_set`.
 unsafe fn open(handle: *mut Handle, address: *const c_char) -> Option<Result<(crate::player::Source, crate::demux::keys::Keys), Fail>> {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let address = string(address)?;
         let opened = local(&address);
@@ -131,16 +132,16 @@ unsafe fn open(handle: *mut Handle, address: *const c_char) -> Option<Result<(cr
 }
 
 fn careful<T, E: From<&'static str>>(run: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-    catch_unwind(AssertUnwindSafe(run)).unwrap_or(Err("internt fel".into()))
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or(Err("internal error".into()))
 }
 
 /// # Safety
-/// Som `dope_new`. `out` rymmer `size` bytes, och `tracks` rymmer `count` spår om `each` byte.
+/// As `dope_new`. `out` holds `size` bytes, and `tracks` holds `count` tracks of `each` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_look(
     handle: *mut Handle, address: *const c_char, out: *mut Contents, size: usize, tracks: *mut Content, each: usize, count: i32,
 ) -> i32 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         let Some(input) = open(handle, address) else { return -1 };
         let found = input.and_then(|(input, keys)| careful(|| contents(input, &keys)));
@@ -160,7 +161,7 @@ pub unsafe extern "C" fn dope_look(
                 0
             }
             Err(error) => {
-                answer.error = Words(fixed(&error.text));
+                answer.error = Words(fixed(&say(&error.text)));
                 answer.reason = error.cause as i32;
                 -1
             }
@@ -174,10 +175,10 @@ pub unsafe extern "C" fn dope_look(
 }
 
 /// # Safety
-/// Som `dope_new`. `size` går att skriva till.
+/// As `dope_new`. `size` can be written to.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_picture(handle: *mut Handle, address: *const c_char, seconds: f64, width: i32, size: *mut usize) -> *mut u8 {
-    // SAFETY: enligt huvudfilen.
+    // SAFETY: according to the header.
     unsafe {
         if size.is_null() {
             return std::ptr::null_mut();

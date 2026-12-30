@@ -1,9 +1,9 @@
-//! Var tiden går i HEVC på en tråd, steg för steg, bredvid FFmpeg på samma filmer:
+//! Where the time goes in HEVC on one thread, step by step, next to FFmpeg on the same films:
 //!
 //!     cargo test --release --features steg --test hevc_steg -- --ignored --nocapture
 //!
-//! En tråd läser av vilket steg avkodaren är i några tusen gånger i sekunden. Det kostar
-//! avkodaren en skrivning när ett steg börjar och en när det slutar.
+//! A thread reads which step the decoder is in a few thousand times per second. It costs
+//! the decoder one write when a step starts and one when it ends.
 #![cfg(feature = "steg")]
 use dopeplayer::demux::{Demuxer, Packet, auto::Auto, keys::Keys};
 use dopeplayer::video::Decoder;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 mod common;
 use common::{Temp, ffmpeg};
 
-/// Så länge mäts varje film, i sekunder.
+/// How long each film is measured, in seconds.
 const LONG: f64 = 6.0;
 
 fn decode(packets: &[Packet], codec: dopeplayer::demux::Codec, private: &[u8]) -> usize {
@@ -35,7 +35,7 @@ fn decode(packets: &[Packet], codec: dopeplayer::demux::Codec, private: &[u8]) -
     count
 }
 
-/// Processortiden i FFmpeg i ms per bild, utan start och läsning av filen.
+/// The CPU time in FFmpeg in ms per picture, without startup and reading of the file.
 fn theirs(path: &str, frames: usize, filter: &[&str]) -> f64 {
     let run = |input: &[&str], rest: &[&str]| {
         let args = [&["-v", "info", "-benchmark"][..], input, &["-i", path, "-map", "0:v"], rest, &["-f", "null", "-"]].concat();

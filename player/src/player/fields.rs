@@ -1,4 +1,4 @@
-//! Gör sammanflätade bilder till hela, två av varje, på väg från avkodaren.
+//! Turns interlaced pictures into whole ones, two from each, on the way from the decoder.
 use crate::video::Picture;
 use crate::video::deinterlace::{Around, Deinterlacer, Stocks};
 use std::sync::Arc;
@@ -10,28 +10,28 @@ pub struct Shot {
     pub picture: Arc<Picture>,
 }
 
-/// Vilka bilder som ska göras till hela.
+/// Which pictures should be made whole.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Deinterlace {
     No,
-    /// De som strömmen säger är sammanflätade.
+    /// Those that the stream says are interlaced.
     #[default]
     Auto,
-    /// Alla: en del sändare säger fel.
+    /// All: some broadcasters say the wrong thing.
     Always,
 }
 
-/// Avflätningen behöver bilden före och bilden efter.
+/// The deinterlacing needs the picture before and the picture after.
 #[derive(Default)]
 pub struct Fields {
     before: Option<Shot>,
-    /// Väntar på bilden efter.
+    /// Waits for the picture after.
     held: Option<Shot>,
-    /// Minnet från bilder som är visade.
+    /// The memory from pictures that have been shown.
     stocks: Stocks,
 }
 
-/// Den där intill, om den verkligen ligger intill och är likadan.
+/// The adjacent one, if it really is adjacent and is of the same kind.
 fn near<'a>(this: &'a Shot, other: Option<&'a Shot>) -> &'a Picture {
     let fits = |other: &&Shot| {
         let (a, b) = (&this.picture, &other.picture);
@@ -44,8 +44,8 @@ fn near<'a>(this: &'a Shot, other: Option<&'a Shot>) -> &'a Picture {
 impl Fields {
     pub fn push(&mut self, mut shot: Shot, wanted: Deinterlace, out: &mut Vec<Shot>) {
         self.release(Some(&shot), out);
-        // En ström som bara säger sig ha hela bilder säger inget om raderna. Övre
-        // raden först är det vanliga i allt utom DV.
+        // A stream that only claims to have whole pictures says nothing about the rows. Top row first is the
+        // usual in everything except DV.
         if wanted == Deinterlace::Always && shot.picture.format.progressive && !shot.picture.top_first {
             shot.picture = Arc::new(Picture { top_first: true, ..Picture::clone(&shot.picture) });
         }
@@ -53,7 +53,7 @@ impl Fields {
             self.before = Some(shot.clone());
             out.push(shot);
         } else if self.before.is_none() {
-            // Den första väntar inte på nästa: kanalbytet ska gå fort.
+            // The first one does not wait for the next: the channel change must be fast.
             self.held = Some(shot);
             self.release(None, out);
         } else {
@@ -61,7 +61,7 @@ impl Fields {
         }
     }
 
-    /// Lämnar ut den som väntar.
+    /// Hands out the one that is waiting.
     pub fn finish(&mut self, out: &mut Vec<Shot>) {
         self.release(None, out);
         self.before = None;
@@ -91,7 +91,7 @@ mod tests {
 
     const LENGTH: i64 = 3600;
 
-    /// Övre raderna har ett värde och de undre ett annat.
+    /// The top rows have one value and the bottom ones another.
     fn shot(n: i64, progressive: bool, top_first: bool, repeat_first: bool) -> Shot {
         let plane = |w: usize, h: usize| {
             let row = |y: usize| vec![(n * 20) as u8 + if (y % 2 == 0) == top_first { 0 } else { 10 }; w];
@@ -119,7 +119,7 @@ mod tests {
             fields.finish(&mut out);
             assert_eq!(times(&out), [0, 1800, 3600, 5400, 7200, 9000]);
             assert!(out.iter().all(|s| s.picture.progressive && s.picture.pts == Some(s.time as u64)));
-            // Halvbilden som visas behåller sina rader: rätt ordning i tiden.
+            // The field that is shown keeps its rows: the right order in time.
             let own = |s: &Shot, second: bool| s.picture.bytes(0).0[32 * (16 + usize::from(top_first == second))];
             assert_eq!([own(&out[2], false), own(&out[3], true), own(&out[4], false), own(&out[5], true)], [20, 30, 40, 50]);
         }
@@ -132,7 +132,7 @@ mod tests {
         fields.push(shot(1, false, true, false), Deinterlace::Auto, &mut out);
         fields.push(shot(2, true, true, false), Deinterlace::Auto, &mut out);
         assert_eq!(times(&out), [0, 3600, 5400, 7200]);
-        // Avstängt mitt i: den som väntar kommer före.
+        // Turned off in the middle: the one that is waiting comes first.
         fields.push(shot(3, false, true, false), Deinterlace::Auto, &mut out);
         fields.push(shot(4, false, true, false), Deinterlace::No, &mut out);
         assert_eq!(times(&out)[4..], [10800, 12600, 14400]);
@@ -142,14 +142,14 @@ mod tests {
     #[test]
     fn alltid_aven_nar_strommen_sager_hela() {
         let (mut fields, mut out) = (Fields::default(), Vec::new());
-        // Hela strömmen säger sig vara hel, så ordningen på raderna är inte känd.
+        // The whole stream claims to be progressive, so the order of the rows is not known.
         for n in 0..3 {
             fields.push(shot(n, true, n == 1, false), Deinterlace::Always, &mut out);
         }
         fields.finish(&mut out);
         assert_eq!(times(&out), [0, 1800, 3600, 5400, 7200, 9000]);
         assert!(out.iter().all(|s| s.picture.top_first && s.picture.progressive));
-        // Säger bara bilden det gäller det den säger om raderna.
+        // If only the picture says so, what it says about the rows applies.
         let mut mixed = shot(3, false, false, false);
         mixed.picture = Arc::new(Picture { progressive: true, ..Picture::clone(&mixed.picture) });
         out.clear();
@@ -166,7 +166,7 @@ mod tests {
         let (mut fields, mut out) = (Fields::default(), Vec::new());
         fields.push(shot(0, false, true, true), Deinterlace::Auto, &mut out);
         assert_eq!(times(&out), [0, 1200]);
-        // Grannar på andra sidan ett hål, eller av annan storlek, används inte.
+        // Neighbors on the other side of a gap, or of another size, are not used.
         let (a, b) = (shot(1, false, true, false), shot(50, false, true, false));
         assert!(std::ptr::eq(near(&a, Some(&b)), &*a.picture));
         let c = shot(2, false, true, false);

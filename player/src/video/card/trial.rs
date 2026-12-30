@@ -1,11 +1,14 @@
-//! Provar om kortet klarar en ström som redan spelas i programvara, utan att något byts.
+//! Tests whether the GPU can handle a stream that is already playing in software, without changing
+//! anything.
 //!
-//! Några sekunder av strömmen avkodas på kortet, i egen takt och med hämtningen till datorns
-//! minne inräknad, och varje bild jämförs med programvarans. Kortet öppnas för sig: det delar
-//! varken lås eller trådar med det som spelas. Bara ett prov i taget i hela programmet.
+//! A few seconds of the stream are decoded on the GPU, at its own pace and with the fetching to
+//! system memory included, and every picture is compared with the one from software. The GPU is
+//! opened separately: it shares neither locks nor threads with what is playing. Only one test at a
+//! time in the whole program.
 //!
-//! Det låter allt annat gå före, och då mäts också väntan på en ledig kärna. Räcker farten ändå
-//! är det bra. Annars mäts den en gång till på några bilder, med trådar som uppspelningens.
+//! It lets everything else go first, and then the wait for a free core is measured too. If the speed
+//! is enough anyway, that is fine. Otherwise it is measured once more on a few pictures, with threads
+//! like those of playback.
 use super::{Choice, Codec, Fault, Maker, SILENT, TIRED};
 use crate::demux::{self, Packet};
 use crate::video::{Decoder, Picture, Samples, effort};
@@ -15,37 +18,37 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så stor del av bildtakten får kortet ta. Resten ska räcka till bilder som är tyngre än de
-/// provade, till att kortet också ritar, och till att det går ned i fart när det är varmt.
+/// How large a part of the frame rate the GPU may take. The rest must be enough for pictures that are
+/// heavier than the tested ones, for the GPU also drawing, and for it slowing down when it is hot.
 pub const ENOUGH: f64 = 0.6;
-/// Färre jämförda bilder än så säger inget.
+/// Fewer compared pictures than this say nothing.
 pub const LEAST: usize = 16;
-/// Så många bilder får mätas utan att allt annat går före.
+/// How many pictures may be measured without everything else going first.
 const BRIEF: usize = 2 * LEAST + 1;
-/// Så länge får en drivrutin vara tyst. Den som väntar på en bild ger upp själv före det.
+/// How long a driver may be silent. The one waiting for a picture gives up by itself before that.
 const PATIENCE: Duration = Duration::from_secs(6);
 
-/// Hur provet gick.
+/// How the test went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
-    /// Varje jämförd bild var exakt lika, och det gick fort nog.
+    /// Every compared picture was exactly equal, and it was fast enough.
     Good,
     Slow,
     Wrong,
-    /// Kortet finns, men klarar inte formatet, måtten eller bitarna.
+    /// The GPU exists, but cannot handle the format, the dimensions or the bits.
     Unsupported,
     NoCard,
-    /// Provet blev inte av eller klart. Det säger inget om kortet.
+    /// The test did not take place or did not finish. That says nothing about the GPU.
     NotNow,
-    /// Drivrutinen kom aldrig tillbaka. Ingen ny väg till kortet öppnas så länge.
+    /// The driver never came back. No new path to the GPU is opened as long as that lasts.
     Silent,
 }
 
-/// Provet och det som mättes. Tiderna är millisekunder för en bild.
+/// The test and what was measured. The times are milliseconds per picture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     pub verdict: Verdict,
-    /// Varför, i klartext. Aldrig något om strömmens adress.
+    /// Why, in plain text. Never anything about the address of the stream.
     pub why: String,
     pub compared: usize,
     pub time: f64,
@@ -63,7 +66,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Livstecken från tråden som provar, och order om att sluta.
+/// Signs of life from the testing thread, and the order to stop.
 pub struct Watch {
     beat: Mutex<Instant>,
     stop: AtomicBool,
@@ -72,7 +75,7 @@ pub struct Watch {
 static RUNNING: Mutex<Option<Arc<Watch>>> = Mutex::new(None);
 static OVER: Condvar = Condvar::new();
 
-/// Tråden som provar håller den här tills den är helt klar med kortet.
+/// The testing thread holds this until it is completely done with the GPU.
 pub struct Running(pub Arc<Watch>);
 
 impl Drop for Running {
@@ -83,12 +86,12 @@ impl Drop for Running {
 }
 
 impl Running {
-    /// Eller varför det inte går att börja.
+    /// Or why it is not possible to start.
     pub fn new() -> Result<Self, Outcome> {
         let mut running = lock(&RUNNING);
         match &*running {
             Some(other) if other.is_silent() => Err(Outcome::new(Verdict::Silent, SILENT)),
-            Some(_) => Err(Outcome::new(Verdict::NotNow, "ett annat prov håller på")),
+            Some(_) => Err(Outcome::new(Verdict::NotNow, "another test is running")),
             None => {
                 let watch = Arc::new(Watch::default());
                 *running = Some(watch.clone());
@@ -121,30 +124,30 @@ impl Watch {
         lock(&self.beat).elapsed() > PATIENCE
     }
 
-    /// Väntar tills tråden är klar, men högst så länge.
+    /// Waits until the thread is done, but at most this long.
     pub fn wait(self: &Arc<Self>, most: Duration) {
         let ours = |running: &mut Option<Arc<Watch>>| running.as_ref().is_some_and(|other| Arc::ptr_eq(other, self));
         drop(OVER.wait_timeout_while(lock(&RUNNING), most, ours));
     }
 }
 
-/// Sitter ett prov fast i drivrutinen? Då skulle nästa som öppnar kortet göra det också.
+/// Is a test stuck in the driver? Then the next one to open the GPU would get stuck too.
 pub(super) fn is_stuck() -> bool {
     lock(&RUNNING).as_ref().is_some_and(|watch| watch.is_silent())
 }
 
-/// Det som ska provas, från en bild som det går att börja på.
+/// What is to be tested, from a picture that it is possible to start at.
 pub struct Sample {
     pub codec: demux::Codec,
     pub private: Arc<[u8]>,
     pub packets: Vec<Packet>,
-    /// Programvarans bilder, efter tid. Alla behöver inte vara med.
+    /// The pictures from software, by time. Not all of them have to be there.
     pub right: HashMap<u64, u64>,
-    /// Tiden mellan två bilder, i millisekunder.
+    /// The time between two pictures, in milliseconds.
     pub interval: f64,
 }
 
-/// Formatet, om något kort kan ha en avkodare för det.
+/// The format, if any GPU can have a decoder for it.
 pub fn codec(codec: demux::Codec) -> Option<Codec> {
     match codec {
         demux::Codec::H264 => Some(Codec::H264),
@@ -155,7 +158,7 @@ pub fn codec(codec: demux::Codec) -> Option<Codec> {
     }
 }
 
-/// En summa av varje punkt i bilden, och av dess mått. Skiljer en punkt blir den en annan.
+/// A sum of every pixel in the picture, and of its dimensions. If one pixel differs it becomes another sum.
 pub fn sum(picture: &Picture) -> u64 {
     let format = &picture.format;
     let mut mix = Mix([format.width as u64, format.height as u64, format.depth.0.into(), format.depth.1.into()]);
@@ -175,7 +178,7 @@ pub fn sum(picture: &Picture) -> u64 {
 struct Mix([u64; 4]);
 
 impl Mix {
-    /// Går att räkna baklänges, så två olika `word` ger alltid olika svar.
+    /// Can be computed backwards, so two different `word` always give different answers.
     fn add(sum: u64, word: u64) -> u64 {
         let sum = (sum ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         sum ^ sum >> 32
@@ -199,10 +202,10 @@ impl Mix {
     }
 }
 
-/// En bild ur provet: tiden, summan och om den är skadad.
+/// A picture from the test: the time, the sum and whether it is damaged.
 type Seen = (u64, u64, bool);
 
-/// Matar avkodaren, och ger bilderna till `take` tills den säger falskt.
+/// Feeds the decoder, and gives the pictures to `take` until it says false.
 fn feed(sample: &Sample, decoder: &mut Decoder, watch: &Watch, mut take: impl FnMut(Arc<Picture>) -> bool) {
     let mut packets = sample.packets.iter();
     loop {
@@ -225,18 +228,18 @@ fn feed(sample: &Sample, decoder: &mut Decoder, watch: &Watch, mut take: impl Fn
     }
 }
 
-/// Hämtar bilden från kortet, om den inte redan är det.
+/// Fetches the picture from the GPU, unless that is already done.
 fn fetch(picture: &Picture) {
     (0..3).for_each(|plane| _ = picture.plane(plane));
 }
 
-/// Millisekunder för en bild, när den första och den sista av `count` kom då.
+/// Milliseconds per picture, when the first and the last of `count` came at those times.
 fn each(first: Option<Instant>, last: Instant, count: usize) -> f64 {
     first.map_or(0.0, |first| (last - first).as_secs_f64() * 1000.0 / count.saturating_sub(1).max(1) as f64)
 }
 
-/// Avkodar allt, eller tills `most` har gått sedan första bilden. Ger bilderna, och hur många
-/// millisekunder var och en tog som mest: en långsam summa håller också upp.
+/// Decodes everything, or until `most` has passed since the first picture. Gives the pictures, and how
+/// many milliseconds each took at most: a slow sum also holds things up.
 fn decode(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration) -> (Vec<Seen>, f64) {
     std::thread::scope(|scope| {
         let (sender, pictures) = sync_channel::<Arc<Picture>>(1);
@@ -258,8 +261,8 @@ fn decode(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration)
     })
 }
 
-/// Millisekunder för en bild så som uppspelningen får dem: kortet i en tråd, hämtningen i en
-/// annan, och inget mer. Den långsammaste av dem bestämmer. `None` när bilderna var för få.
+/// Milliseconds per picture the way playback gets them: the GPU in one thread, the fetching in
+/// another, and nothing more. The slowest of them decides. `None` when the pictures were too few.
 fn pace(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration) -> Option<f64> {
     std::thread::scope(|scope| {
         let (sender, pictures) = sync_channel::<Arc<Picture>>(2);
@@ -283,7 +286,7 @@ fn pace(sample: &Sample, decoder: &mut Decoder, watch: &Watch, most: Duration) -
     })
 }
 
-/// Så många bilder är jämförda, och är någon av dem fel? Tider som finns två gånger räknas inte.
+/// How many pictures are compared, and is any of them wrong? Times that exist twice do not count.
 fn compare(seen: &[Seen], right: &HashMap<u64, u64>) -> (usize, bool) {
     let mut times: HashMap<u64, u32> = HashMap::new();
     seen.iter().for_each(|s| *times.entry(s.0).or_default() += 1);
@@ -291,7 +294,7 @@ fn compare(seen: &[Seen], right: &HashMap<u64, u64>) -> (usize, bool) {
     both.fold((0, false), |(count, wrong), (s, right)| (count + 1, wrong | s.2 | (s.1 != *right)))
 }
 
-/// Provar kortet som `maker` öppnar.
+/// Tests the GPU that `maker` opens.
 pub fn run(sample: &Sample, maker: &Maker, watch: &Watch) -> Outcome {
     let known = Arc::new(Mutex::new((String::new(), String::new())));
     let (inner, note) = (maker.clone(), known.clone());
@@ -306,7 +309,7 @@ pub fn run(sample: &Sample, maker: &Maker, watch: &Watch) -> Outcome {
 }
 
 fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
-    let stopped = || Outcome::new(Verdict::NotNow, "provet avbröts");
+    let stopped = || Outcome::new(Verdict::NotNow, "the test was cancelled");
     let made = |threads| Decoder::with_threads(sample.codec, &sample.private, threads);
     let film = Duration::from_secs_f64(sample.interval * sample.packets.len() as f64 / 1000.0);
     let choice = Choice::Only(maker);
@@ -320,13 +323,13 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
         watch.beat();
         Some((seen, time, lost))
     };
-    let Some((mut seen, mut time, lost)) = effort::behind(on_card) else { return Outcome::new(Verdict::Unsupported, "formatet avkodas aldrig på grafikkortet") };
+    let Some((mut seen, mut time, lost)) = effort::behind(on_card) else { return Outcome::new(Verdict::Unsupported, "the format is never decoded on the GPU") };
     if watch.is_stopped() {
         return stopped();
     }
     match lost {
         None => {}
-        // Kan vara strömmens fel. Programvaran får avgöra det nedan.
+        // May be the fault of the stream. Software gets to decide that below.
         Some(Fault::Gone(why)) if why == TIRED => {}
         Some(Fault::Gone(why)) if why == SILENT => return Outcome::new(Verdict::Silent, why),
         Some(Fault::Gone(why)) => return Outcome::new(Verdict::NotNow, why),
@@ -335,24 +338,24 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
     }
     let (mut compared, mut wrong) = compare(&seen, &sample.right);
     if wrong || compared < LEAST {
-        // Bilderna som visades avkodades från en tidigare punkt, och strömmen kan ha lovat för
-        // mycket om var det går att börja. Så innan kortet får skulden avkodas samma bitar en
-        // gång till i programvara, från samma ställe.
+        // The pictures that were shown were decoded from an earlier point, and the stream may have promised
+        // too much about where it is possible to start. So before the GPU gets the blame the same bits are
+        // decoded once more in software, from the same place.
         let software = || Some(decode(sample, &mut made(2)?, watch, film * 5).0);
         let Some(right) = effort::behind(software) else { return stopped() };
         if watch.is_stopped() {
             return stopped();
         }
         seen.truncate(right.len());
-        // En skadad bild ska vara det hos båda, men då är punkterna fria.
+        // A damaged picture must be damaged in both, but then the pixels are free.
         let same = |(a, b): (&Seen, &Seen)| a.0 == b.0 && a.2 == b.2 && (a.2 || a.1 == b.1);
         wrong = !seen.iter().zip(&right).all(same) || seen.len() < right.len().min(LEAST);
         compared = seen.iter().filter(|s| !s.2).count();
     }
     let most = sample.interval * ENOUGH;
     if !wrong && compared >= LEAST && time > most {
-        // Det kan vara vår egen tråd som fick vänta, eller summorna. Så fort som uppspelningen
-        // får bilderna syns bara när trådarna är som där.
+        // It may be our own thread that had to wait, or the sums. How fast playback gets
+        // the pictures only shows when the threads are like there.
         let Some(mut decoder) = made(1) else { return stopped() };
         decoder.use_card(&choice);
         watch.beat();
@@ -366,11 +369,11 @@ fn judge(sample: &Sample, maker: Maker, watch: &Watch) -> Outcome {
     }
     let done = |verdict, why: String| Outcome { compared, time, ..Outcome::new(verdict, why) };
     if wrong {
-        done(Verdict::Wrong, "bilden blev inte som i programvaran".into())
+        done(Verdict::Wrong, "the picture was not the same as in software".into())
     } else if compared < LEAST {
-        done(Verdict::NotNow, "för få hela bilder att jämföra".into())
+        done(Verdict::NotNow, "too few whole pictures to compare".into())
     } else if time > most {
-        done(Verdict::Slow, format!("{time:.1} ms för en bild, och {:.1} ms mellan dem", sample.interval))
+        done(Verdict::Slow, format!("{time:.1} ms for one picture, and {:.1} ms between them", sample.interval))
     } else {
         done(Verdict::Good, String::new())
     }

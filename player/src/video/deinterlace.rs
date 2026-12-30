@@ -1,17 +1,17 @@
-//! Avflätning. En sammanflätad bild är två halvbilder från olika ögonblick,
-//! var och en med varannan rad. Här blir varje halvbild en hel bild, så att
-//! 25 sammanflätade bilder blir 50 hela.
+//! Deinterlacing. An interlaced picture is two fields from different moments,
+//! each with every other row. Here every field becomes a whole picture, so that
+//! 25 interlaced pictures become 50 whole ones.
 //!
-//! En rad som saknas finns i halvbilderna precis före och efter. Står bilden
-//! still tas den därifrån, med full skärpa. Rör den sig räknas den fram ur
-//! raderna intill, längs den kant som passar bäst. Däremellan får det senare
-//! bara avvika så mycket som rörelsen motiverar.
+//! A row that is missing exists in the fields right before and after. If the picture
+//! stands still it is taken from there, with full sharpness. If it moves it is computed from
+//! the adjacent rows, along the edge that fits best. In between, the latter may
+//! only deviate as much as the motion justifies.
 //!
-//! Film skickas ofta som hela bilder, fast märkta som sammanflätade. Rutor där
-//! halvbilderna redan passar ihop lämnas därför som de är.
+//! Film is often sent as whole frames, although marked as interlaced. Blocks where
+//! the fields already fit together are therefore left as they are.
 //!
-//! Koden här är den enkla. `fast` ger samma svar med processorns breda
-//! register, och används där de finns.
+//! The code here is the plain version. `fast` gives the same answer with the processor's wide
+//! registers, and is used where they exist.
 mod fast;
 
 use super::lanes::Path;
@@ -20,10 +20,10 @@ use super::{Picture, Pixels, Plane, Samples, View};
 use std::sync::Arc;
 use std::ops::{Add, BitAnd, BitOr, Mul, Neg, Not, Shl, Shr, Sub};
 
-/// Så långt åt sidan söks lutande kanter, i bildpunkter.
+/// How far to the side slanted edges are searched for, in pixels.
 const REACH: usize = 3;
 
-/// En bildpunkt, och talen som räcker att räkna i.
+/// A pixel, and the numbers that are enough to compute in.
 trait Sample: Copy + Default + 'static {
     type Wide: Wide;
     fn wide(self) -> Self::Wide;
@@ -53,7 +53,7 @@ macro_rules! sample {
                 value as Self
             }
             fn view<'a>(view: &View<'a>) -> &'a [Self] {
-                let Samples::$kind(samples) = view.samples else { unreachable!("bilderna har samma format") };
+                let Samples::$kind(samples) = view.samples else { unreachable!("the pictures have the same format") };
                 samples
             }
         }
@@ -67,23 +67,23 @@ fn abs<W: Wide>(value: W) -> W {
     value.max(-value)
 }
 
-/// Tre bilder i följd av samma format, varav den i mitten avflätas.
+/// Three consecutive pictures of the same format, of which the middle one is deinterlaced.
 #[derive(Clone, Copy)]
 pub struct Around<'a> {
-    /// Den egna bilden duger när ingen annan finns.
+    /// The picture itself will do when there is no other.
     pub before: &'a Picture,
     pub this: &'a Picture,
     pub after: &'a Picture,
 }
 
-/// Minnet som de färdiga bilderna turas om med, för de två sorternas punkter.
+/// The memory that the finished pictures take turns with, for the two kinds of pixels.
 #[derive(Clone, Default)]
 pub struct Stocks {
     bytes: Stock<u8>,
     words: Stock<u16>,
 }
 
-/// En bild färdig att avflätas.
+/// A picture ready to be deinterlaced.
 pub struct Deinterlacer<'a> {
     around: Around<'a>,
     whole: Whole,
@@ -96,12 +96,12 @@ impl<'a> Deinterlacer<'a> {
         Self::reusing(around, &Stocks::default())
     }
 
-    /// Lägger bilderna i minne från tidigare bilder.
+    /// Puts the pictures in memory from earlier pictures.
     pub fn reusing(around: Around<'a>, stocks: &Stocks) -> Self {
         Self::with(around, stocks, Path::chosen())
     }
 
-    /// Alla vägar ger samma bild.
+    /// All paths give the same picture.
     fn with(around: Around<'a>, stocks: &Stocks, path: Path) -> Self {
         let whole = match around.this.plane(0).samples {
             Samples::U8(_) => Whole::find::<u8>(&around, path),
@@ -110,7 +110,7 @@ impl<'a> Deinterlacer<'a> {
         Self { whole, around, path, stocks: stocks.clone() }
     }
 
-    /// Gör en hel bild av halvbilden som visas först, eller som visas sist.
+    /// Makes a whole picture of the field that is shown first, or the one shown last.
     pub fn picture(&self, second: bool) -> Pixels {
         match self.around.this.plane(0).samples {
             Samples::U8(_) => self.frame(second, &self.stocks.bytes).pixels(),
@@ -132,7 +132,7 @@ impl<'a> Deinterlacer<'a> {
         let format = &this.format;
         for (index, out) in out.iter_mut().enumerate() {
             let [before, this, after] = [before, this, after].map(|p| Lines::<T>::of(p, index));
-            // Halvbilderna av andra slaget, precis före och efter.
+            // The fields of the other parity, right before and after.
             let (past, future) = if second { (this, after) } else { (before, this) };
             let bottom = self.around.this.top_first == second;
             let shift = if index == 0 { (0, 0) } else { format.sampling.shift() };
@@ -141,7 +141,7 @@ impl<'a> Deinterlacer<'a> {
     }
 }
 
-/// Raderna i ett plan.
+/// The rows in a plane.
 struct Lines<'a, T> {
     samples: &'a [T],
     stride: usize,
@@ -174,10 +174,10 @@ struct Job<'a, T> {
     past: Lines<'a, T>,
     future: Lines<'a, T>,
     bottom: bool,
-    /// Log2 av hur mycket mindre planet är än ljusstyrkan, som rutorna är
-    /// räknade i.
+    /// Log2 of how much smaller the plane is than luma, which the blocks are
+    /// counted in.
     shift: (usize, usize),
-    /// Bitar utöver åtta.
+    /// Bits beyond eight.
     extra: u32,
 }
 
@@ -195,7 +195,7 @@ impl<T: Sample> Job<'_, T> {
                 line.copy_from_slice(self.this.row(y));
                 continue;
             }
-            // Raderna intill hör till den egna halvbilden. Vid kanten finns bara en.
+            // The adjacent rows belong to the field itself. At the edge there is only one.
             let above = if y > 0 { y - 1 } else { y + 1 };
             let below = if y + 1 < rows { y + 1 } else { y - 1 };
             let far_above = if above >= 2 { above - 2 } else { above };
@@ -234,20 +234,20 @@ impl<T: Sample> Job<'_, T> {
     }
 }
 
-/// Rutornas storlek i ljusstyrka.
+/// The size of the blocks in luma.
 const WIDE: usize = 32;
 const HIGH: usize = 16;
 
-/// Vilka rutor som redan är hela bilder.
+/// Which blocks are already whole pictures.
 struct Whole {
     blocks: Vec<bool>,
     across: usize,
 }
 
 impl Whole {
-    /// Halvbilder från samma ögonblick passar ihop med varandra men inte med
-    /// grannarna. I riktigt sammanflätad bild är det lika långt åt båda håll,
-    /// och i stilla bild passar allt.
+    /// Fields from the same moment fit together with each other but not with
+    /// the neighbors. In a truly interlaced picture it is equally far in both directions,
+    /// and in a still picture everything fits.
     fn find<T: Sample>(around: &Around, path: Path) -> Self {
         let extra = around.this.format.bits(0).saturating_sub(8);
         let top_first = around.this.top_first;
@@ -270,7 +270,7 @@ impl Whole {
                     combs: &mut combs,
                     changes: &mut changes,
                 };
-                // En ruta som inte är hel i högerkanten får den enkla koden.
+                // A block that is not complete at the right edge gets the plain code.
                 let done = measure.run(path, extra);
                 let left = done * WIDE;
                 if left == this.width {
@@ -289,25 +289,25 @@ impl Whole {
             let (least, still) = (((WIDE * HIGH / 2) as u32) << extra, STILL << extra);
             blocks.extend(combs.iter().zip(&changes).map(|(&[own, back, ahead], &[was, will])| {
                 let fits = |other: u32| other > least && own * MATCH < other;
-                // Är bilden likadan åt ena hållet räcker det med det andra.
+                // If the picture is the same in one direction, the other one is enough.
                 (fits(back) || was < still) && (fits(ahead) || will < still) && fits(back.max(ahead))
             }));
         }
         Self { blocks, across }
     }
 
-    /// Rutorna längs en rad i ljusstyrkan.
+    /// The blocks along a row in luma.
     fn row(&self, y: usize) -> &[bool] {
         &self.blocks[y / HIGH * self.across..][..self.across]
     }
 }
 
-/// Största sammanlagda ändring i en ruta som räknas som likadan.
+/// The largest total change in a block that counts as unchanged.
 const STILL: u32 = 32;
-/// Så många gånger bättre måste den egna bilden passa ihop.
+/// How many times better the picture itself must fit together.
 const MATCH: u32 = 3;
 
-/// Lägger ihop hur mycket en rad sticker ut från båda sina grannar.
+/// Adds up how much a row sticks out from both its neighbors.
 #[inline(never)]
 fn comb<T: Sample>(sums: &mut [[u32; 3]], index: usize, own: &[T], above: &[T], below: &[T]) {
     let lines = own.chunks(WIDE).zip(above.chunks(WIDE)).zip(below.chunks(WIDE));
@@ -321,7 +321,7 @@ fn comb<T: Sample>(sums: &mut [[u32; 3]], index: usize, own: &[T], above: &[T], 
     }
 }
 
-/// Lägger ihop hur mycket en rad har ändrats.
+/// Adds up how much a row has changed.
 #[inline(never)]
 fn change<T: Sample>(sums: &mut [[u32; 2]], index: usize, this: &[T], other: &[T]) {
     for (sum, (this, other)) in sums.iter_mut().zip(this.chunks(WIDE).zip(other.chunks(WIDE))) {
@@ -329,7 +329,7 @@ fn change<T: Sample>(sums: &mut [[u32; 2]], index: usize, this: &[T], other: &[T
     }
 }
 
-/// Räknar fram raden rakt lodrätt ur fyra rader i den egna halvbilden.
+/// Computes the row straight vertically from four rows in the field itself.
 #[inline(never)]
 fn straight<T: Sample>(out: &mut [T::Wide], own: [&[T]; 4]) {
     let n = out.len();
@@ -340,7 +340,7 @@ fn straight<T: Sample>(out: &mut [T::Wide], own: [&[T]; 4]) {
     }
 }
 
-/// Väger det framräknade mot det som fanns i halvbilderna intill i tiden.
+/// Weighs what was computed against what was in the fields adjacent in time.
 #[inline(never)]
 fn blend<T: Sample>(out: &mut [T], guess: &[T::Wide], [past, future]: [&[T]; 2], [above, below]: [[&[T]; 3]; 2], most: T::Wide) {
     let n = out.len();
@@ -350,7 +350,7 @@ fn blend<T: Sample>(out: &mut [T], guess: &[T::Wide], [past, future]: [&[T]; 2],
     let (zero, one) = (T::Wide::default(), T::Wide::from(1));
     for x in 0..n {
         let still = (wide(past[x]) + wide(future[x]) + one) >> 1;
-        // Hur mycket har punkten och dess grannar ändrats?
+        // How much have the pixel and its neighbors changed?
         let own = abs(wide(past[x]) - wide(future[x]));
         let back = abs(wide(a0[x]) - wide(a1[x])) + abs(wide(b0[x]) - wide(b1[x]));
         let ahead = abs(wide(a2[x]) - wide(a1[x])) + abs(wide(b2[x]) - wide(b1[x]));
@@ -359,17 +359,17 @@ fn blend<T: Sample>(out: &mut [T], guess: &[T::Wide], [past, future]: [&[T]; 2],
     }
 }
 
-/// Byter ut den raka uträkningen där en lutande kant passar tydligt bättre.
+/// Replaces the straight computation where a slanted edge fits clearly better.
 struct Edges<T: Sample> {
     padded: [Vec<T>; 2],
     best: Vec<T::Wide>,
     cost: Vec<T::Wide>,
     difference: Vec<T::Wide>,
-    /// Bitar utöver åtta.
+    /// Bits beyond eight.
     extra: u32,
 }
 
-/// Punkter utanför kanten, så att sökningen inte behöver bry sig om den.
+/// Pixels outside the edge, so that the search does not have to care about it.
 const PAD: usize = REACH + 1;
 
 impl<T: Sample> Edges<T> {
@@ -398,7 +398,7 @@ impl<T: Sample> Edges<T> {
         let width = self.best.len();
         let reach = REACH as isize;
         for lean in std::iter::once(0).chain((1..=reach).flat_map(|l| [-l, l])) {
-            // Punkten ovanför `lean` åt ena hållet och under åt andra.
+            // The pixel above `lean` in one direction and below in the other.
             let from = |lean: isize| (PAD as isize - 1 + lean) as usize;
             let above = &self.padded[0][from(lean)..][..width + 2];
             let below = &self.padded[1][from(-lean)..][..width + 2];
@@ -413,11 +413,11 @@ impl<T: Sample> Edges<T> {
     }
 }
 
-/// Rakt lodrätt gäller om inte en lutning passar mycket bättre: skillnaden
-/// ska vara under en bråkdel av den raka, och ytterligare en bit därunder.
+/// Straight vertical applies unless a slant fits much better: the difference
+/// must be below a fraction of the straight one, and a bit further below that.
 const SHARE: u32 = 2;
 const DOUBT: i16 = 12;
-/// Och varje steg utåt ska löna sig för sig.
+/// And every step outward must pay off by itself.
 const PENALTY: i16 = 4;
 
 #[inline(never)]
@@ -456,8 +456,8 @@ mod prov {
     use super::*;
     use crate::video::{Kind, Sampling, VideoFormat};
 
-    /// Bilder där vissa rutor står still, vissa rör sig med lutande kanter,
-    /// vissa är hela bilder och vissa är brus och ytterlägen.
+    /// Pictures where some blocks stand still, some move with slanted edges,
+    /// some are whole pictures and some are noise and extremes.
     fn picture<T: Sample>(size: (usize, usize), sampling: Sampling, extra: u32, time: usize, seed: u64) -> Picture
     where
         Pixels: From<[Plane<T>; 3]>,

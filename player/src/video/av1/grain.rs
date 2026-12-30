@@ -1,11 +1,11 @@
-//! Filmkorn (7.18.3). Kodaren tar bort bruset ur filmen och skickar i stället
-//! några tal som beskriver det. Här görs bruset på nytt och läggs på bilden
-//! som visas. Bilden som sparas som referens ska vara utan korn, och därför
-//! skrivs resultatet till en egen bild.
+//! Film grain (7.18.3). The encoder removes the noise from the film and instead sends
+//! a few numbers that describe it. Here the noise is made anew and applied to the picture
+//! being shown. The picture saved as a reference must be without grain, so
+//! the result is written to a picture of its own.
 //!
-//! De tunga slingorna finns också skrivna för AVX2 och NEON, i egna filer.
-//! Slingorna här är förlagan: de ger samma tal, gör det som blir över av en
-//! rad, och är det enda som körs på andra processorer.
+//! The heavy loops are also written for AVX2 and NEON, in files of their own.
+//! The loops here are the reference: they give the same numbers, do what is left over of a
+//! row, and are the only thing that runs on other processors.
 use super::consts::MC_IDENTITY;
 use super::cpu::{self, Level};
 use super::plane::{Pixel, PlaneMut, PlaneRef};
@@ -20,17 +20,17 @@ mod neon;
 #[cfg(target_arch = "x86_64")]
 #[path = "grain_x86.rs"]
 mod x86;
-/// `x86` för processorer utan AVX2, se build.rs.
+/// `x86` for processors without AVX2, see build.rs.
 #[cfg(target_arch = "x86_64")]
 mod sse {
     include!(concat!(env!("OUT_DIR"), "/grain_sse.rs"));
 }
 
-/// ScalingLut (7.18.3.4) ordnad för uppslag med pshufb, som slår i sexton
-/// värden åt gången. Tabellen är delad i sexton delar om sexton värden. De
-/// åtta första står här som skillnaden (xor) mot delen efter, så att ett
-/// uppslag i alla delar från värdets egen och uppåt ger värdets rad. De åtta
-/// sista står baklänges på samma sätt, och nås med värdet speglat.
+/// ScalingLut (7.18.3.4) arranged for lookup with pshufb, which looks up in sixteen
+/// values at a time. The table is divided into sixteen parts of sixteen values. The
+/// first eight are stored here as the difference (xor) against the part after, so that a
+/// lookup in all parts from the value's own and up gives the value's row. The last eight
+/// are stored backwards the same way, and are reached with the value mirrored.
 #[cfg(target_arch = "x86_64")]
 #[repr(C, align(32))]
 #[derive(Clone)]
@@ -50,7 +50,7 @@ impl Folded {
                     low ^= lut[at + 16];
                     high ^= lut[255 - (at + 16)];
                 }
-                // pshufb slår i varje halva av registret för sig.
+                // pshufb looks up in each half of the register separately.
                 for half in [0, 16] {
                     folded.0[part][half + j] = low;
                     folded.0[8 + part][half + j] = high;
@@ -61,31 +61,31 @@ impl Folded {
     }
 }
 
-/// Kornmallen för luma är 82 gånger 73 (7.18.3.3). Färgplanens mallar är
-/// mindre när planen är förminskade och fyller då bara ett hörn.
+/// The grain template for luma is 82 times 73 (7.18.3.3). The templates of the chroma planes are
+/// smaller when the plane is subsampled and then fill only a corner.
 const GRAIN_W: usize = 82;
 const GRAIN_H: usize = 73;
 type Grain = [[i16; GRAIN_W]; GRAIN_H];
 
-/// scale_lut (7.18.3.5) för varje värde en bildpunkt kan ha, upp till tolv
-/// bitar; med färre bitar används bara början. Värdena är redan flyttade
-/// `SCALED - ScalingShift` steg uppåt, så att den som lägger på bruset
-/// alltid flyttar ner lika långt.
+/// scale_lut (7.18.3.5) for every value a pixel can have, up to twelve
+/// bits; with fewer bits only the beginning is used. The values are already moved
+/// `SCALED - ScalingShift` steps up, so that whoever applies the noise
+/// always shifts down equally far.
 type Scaling = [u16; 4096];
 
-/// Med 15 är Round2 efter gångringen just det som pmulhrsw och sqrdmulh
-/// räknar, och det största värdet, 255 << 7, ryms med tecken i 16 bitar.
+/// With 15, Round2 after the multiplication is exactly what pmulhrsw and sqrdmulh
+/// compute, and the largest value, 255 << 7, fits with a sign in 16 bits.
 const SCALED: u32 = 15;
 
-/// Kornet läggs på i rader om så här många lumarader, och i rutor som är
-/// lika breda.
+/// The grain is applied in rows of this many luma rows, and in blocks that are
+/// equally wide.
 const BLOCK: usize = 32;
 
-/// Så många rutor i bredd görs i taget, så att arbetsminnet för dem ryms
-/// på stacken.
+/// How many blocks in width are done at a time, so that the working memory for them fits
+/// on the stack.
 const CHUNK: usize = 64;
 
-/// Det som mallarna och tabellerna är räknade för.
+/// What the templates and tables are computed for.
 #[derive(Clone, PartialEq, Eq)]
 struct Key {
     params: FilmGrainParams,
@@ -95,16 +95,16 @@ struct Key {
     mono_chrome: bool,
 }
 
-/// Kornmallarna och tabellerna. De beror bara på parametrarna och görs om
-/// först när något har ändrats, så samma `GrainScratch` ska följa med från
-/// bild till bild. Inget allokeras efter `new`.
+/// The grain templates and the tables. They depend only on the parameters and are redone
+/// only when something has changed, so the same `GrainScratch` should follow along from
+/// picture to picture. Nothing is allocated after `new`.
 pub struct GrainScratch {
     key: Option<Key>,
-    /// LumaGrain, CbGrain och CrGrain.
+    /// LumaGrain, CbGrain and CrGrain.
     grain: Box<[Grain; 3]>,
     scaling: Box<[Scaling; 3]>,
-    /// ScalingLut (7.18.3.4) som den är, för kärnorna som slår i den med
-    /// bildpunkter om åtta bitar.
+    /// ScalingLut (7.18.3.4) as it is, for the kernels that look up in it with
+    /// eight-bit pixels.
     lut: Box<[[u8; 256]; 3]>,
     #[cfg(target_arch = "x86_64")]
     folded: Box<[Folded; 3]>,
@@ -128,13 +128,13 @@ impl GrainScratch {
         }
     }
 
-    /// 7.18.3.1, steg 1 till 6: mallar och tabeller för en bild. Det som
-    /// kommer tillbaka lägger kornet på bilden rad för rad, och får delas
-    /// mellan trådar.
+    /// 7.18.3.1, steps 1 to 6: templates and tables for a picture. What is
+    /// returned applies the grain to the picture row by row, and may be shared
+    /// between threads.
     ///
-    /// `width` och `height` är den synliga bildens storlek i lumapunkter.
-    /// Värden som inte kan stå i en ström (till exempel fler punkter än
-    /// fälten rymmer) tas ner till närmaste giltiga.
+    /// `width` and `height` are the size of the visible picture in luma pixels.
+    /// Values that cannot be in a stream (for example more points than
+    /// the arrays hold) are reduced to the nearest valid one.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -158,7 +158,7 @@ impl GrainScratch {
         ];
         let level = cpu::level();
         if params.apply_grain {
-            // update_grain säger bara varifrån parametrarna kom.
+            // update_grain only says where the parameters came from.
             let key = Key {
                 params: FilmGrainParams { update_grain: false, ..params.clone() },
                 bit_depth,
@@ -188,8 +188,8 @@ impl GrainScratch {
                 mult: i32::from(mult) - 128,
                 offset: (i32::from(offset) - 256) << depth_shift,
             };
-            // Med de här vikterna, som är de vanliga, blir blandningen luma
-            // rakt av: (luma * 64 + 0) >> 6.
+            // With these weights, which are the usual ones, the mix is luma
+            // as it is: (luma * 64 + 0) >> 6.
             let only_luma = from_luma || (mix.luma_mult == 64 && mix.mult == 0 && mix.offset == 0);
             (!only_luma).then_some(mix)
         };
@@ -218,7 +218,7 @@ impl GrainScratch {
         }
     }
 
-    /// 7.18.3.3. Mallar som aldrig läses (plan utan korn) görs inte.
+    /// 7.18.3.3. Templates that are never read (planes without grain) are not made.
     fn generate_grain(&mut self, params: &FilmGrainParams, bit_depth: u32, sub_x: usize, sub_y: usize, noisy: [bool; 3], level: Level) {
         let grain_center = 128 << (bit_depth - 8);
         let limits = (-grain_center, (256 << (bit_depth - 8)) - 1 - grain_center);
@@ -244,7 +244,7 @@ impl GrainScratch {
         }
     }
 
-    /// 7.18.3.4, och scale_lut ur 7.18.3.5 uträknad för alla värden.
+    /// 7.18.3.4, and scale_lut from 7.18.3.5 computed for all values.
     fn scaling_lookup(&mut self, params: &FilmGrainParams, bit_depth: u32, noisy: [bool; 3]) {
         let y = usize::from(params.num_y_points.min(14));
         let cb = usize::from(params.num_cb_points.min(10));
@@ -273,13 +273,13 @@ impl GrainScratch {
     }
 }
 
-/// ScalingShift i 7.18.3.5, 8 till 11.
+/// ScalingShift in 7.18.3.5, 8 to 11.
 fn scaling_shift(params: &FilmGrainParams) -> u32 {
     u32::from(params.grain_scaling_minus_8 & 3) + 8
 }
 
-/// Hur färgplanets eget värde och luma vägs ihop till ett ställe i
-/// skalningstabellen (7.18.3.5).
+/// How the chroma plane's own value and luma are weighted into a position in the
+/// scaling table (7.18.3.5).
 #[derive(Clone, Copy)]
 struct ChromaMix {
     luma_mult: i32,
@@ -287,27 +287,27 @@ struct ChromaMix {
     offset: i32,
 }
 
-/// offsetX och offsetY i 7.18.3.5: var i mallen en ruta hämtar sitt korn.
+/// offsetX and offsetY in 7.18.3.5: where in the template a block gets its grain.
 #[derive(Clone, Copy)]
 struct Offsets {
     x: usize,
     y: usize,
 }
 
-/// Arbetsminne för `CHUNK` rutor i bredd.
+/// Working memory for `CHUNK` blocks in width.
 struct Buffers<P: Pixel> {
     noise: [i16; CHUNK * BLOCK],
-    /// Raden ovanförs brus, när den ska blandas in.
+    /// The noise of the row above, when it is to be blended in.
     old: [i16; CHUNK * BLOCK],
     scale: [i16; CHUNK * BLOCK],
-    /// Värdet som bruset skalas efter, när det inte står i bilden som det är.
+    /// The value the noise is scaled by, when it is not in the picture as it is.
     index: [P; CHUNK * BLOCK],
 }
 
-/// En bild som är förberedd för korn: se `GrainScratch::prepare`.
+/// A picture prepared for grain: see `GrainScratch::prepare`.
 pub struct GrainFrame<'a> {
     scratch: &'a GrainScratch,
-    /// Vägen som kärnorna väljs efter.
+    /// The path that the kernels are chosen by.
     level: Level,
     width: usize,
     height: usize,
@@ -323,21 +323,21 @@ pub struct GrainFrame<'a> {
     min_value: i32,
     max_value: [i32; 3],
     pixel_max: i32,
-    /// Plan som får korn. De andra kopieras som de är.
+    /// Planes that get grain. The others are copied as they are.
     noisy: [bool; 3],
-    /// För Cb och Cr: hur värdet som bruset skalas efter blandas till. Utan
-    /// blandning är det luma på samma ställe.
+    /// For Cb and Cr: how the value the noise is scaled by is mixed. Without
+    /// mixing it is luma at the same place.
     mix: [Option<ChromaMix>; 2],
 }
 
 impl GrainFrame<'_> {
-    /// Antalet rader om 32 lumarader i bilden.
+    /// The number of rows of 32 luma rows in the picture.
     pub fn rows(&self) -> usize {
         self.height.div_ceil(BLOCK)
     }
 
-    /// Planen rymmer den synliga bilden och har bitdjupet som bilden
-    /// förbereddes med.
+    /// The planes hold the visible picture and have the bit depth that the picture
+    /// was prepared with.
     pub fn fits<P: Pixel>(&self, src: &[PlaneRef<P>; 3], dst: &[PlaneMut<P>; 3]) -> bool {
         (P::BYTES > 1 || self.bit_depth == 8)
             && (0..self.planes).all(|plane| {
@@ -346,13 +346,13 @@ impl GrainFrame<'_> {
             })
     }
 
-    /// 7.18.3.5 för raden `luma_num`: lumaraderna från `32 * luma_num` och
-    /// 32 framåt, och färgplanens rader intill. Inget annat läses eller
-    /// skrivs, så raderna kan göras i vilken ordning som helst, också
-    /// samtidigt i flera trådar med var sin kopia av `dst`.
+    /// 7.18.3.5 for row `luma_num`: the luma rows from `32 * luma_num` and
+    /// 32 onward, and the chroma planes' rows next to them. Nothing else is read or
+    /// written, so the rows can be done in any order, also
+    /// at the same time in several threads with a copy of `dst` each.
     ///
-    /// Bara det synliga skrivs. Om planen inte passar (`fits`) eller raden
-    /// inte finns görs ingenting.
+    /// Only what is visible is written. If the planes do not match (`fits`) or the row
+    /// does not exist nothing is done.
     pub fn apply_row<P: Pixel>(&self, src: &[PlaneRef<P>; 3], dst: &mut [PlaneMut<P>; 3], luma_num: usize) {
         if luma_num >= self.rows() || !self.fits(src, dst) {
             return;
@@ -370,12 +370,12 @@ impl GrainFrame<'_> {
             return;
         }
 
-        // Raden ovanför behövs för överlappet, och går att räkna fram
-        // härifrån eftersom varje rad börjar om med eget frö.
+        // The row above is needed for the overlap, and can be computed
+        // from here since each row starts over with its own seed.
         let above = self.overlap && luma_num > 0;
         let mut register = stripe_register(self.seed, luma_num);
         let mut register_above = stripe_register(self.seed, luma_num.wrapping_sub(1));
-        // Först står rutan till vänster om de som görs.
+        // First is the block to the left of the ones being done.
         let mut current = [Offsets { x: 0, y: 0 }; CHUNK + 1];
         let mut up = current;
         let mut buffers = Buffers {
@@ -396,8 +396,8 @@ impl GrainFrame<'_> {
             for plane in 0..self.planes {
                 if self.noisy[plane] {
                     let up = above.then_some(&up[..=count]);
-                    // Rutans bredd är känd vid bygget, så att kopian ur
-                    // mallen har fast längd.
+                    // The width of the block is known at build time, so that the copy from
+                    // the template has a fixed length.
                     if self.sub(plane).0 != 0 {
                         self.apply_blocks::<P, { BLOCK / 2 }>(plane, src, dst, luma_num, first, &current[..=count], up, &mut buffers);
                     } else {
@@ -408,7 +408,7 @@ impl GrainFrame<'_> {
         }
     }
 
-    /// Hur planet är förminskat vågrätt och lodrätt.
+    /// How the plane is subsampled horizontally and vertically.
     fn sub(&self, plane: usize) -> (usize, usize) {
         if plane > 0 { (self.sub_x, self.sub_y) } else { (0, 0) }
     }
@@ -418,11 +418,11 @@ impl GrainFrame<'_> {
         (self.width.div_ceil(1 << sub_x), self.height.div_ceil(1 << sub_y))
     }
 
-    /// Några rutor i bredd i ett plan, från ruta `first`: bruset byggs rad
-    /// för rad ur mallen, blandas med raden ovanför och läggs på. `current`
-    /// och `up` är rutornas ställen i mallen för den här raden och den
-    /// ovanför, och börjar med rutan till vänster om `first`. `STEP` är
-    /// rutans bredd i planet, 32 eller 16.
+    /// Some blocks in width in a plane, from block `first`: the noise is built row
+    /// by row from the template, blended with the row above and applied. `current`
+    /// and `up` are the blocks' positions in the template for this row and the one
+    /// above, and begin with the block to the left of `first`. `STEP` is
+    /// the width of the block in the plane, 32 or 16.
     #[allow(clippy::too_many_arguments)]
     fn apply_blocks<P: Pixel, const STEP: usize>(
         &self,
@@ -445,7 +445,7 @@ impl GrainFrame<'_> {
         let width = ((current.len() - 1) * STEP).min(plane_width - x0);
         let height = (BLOCK >> sub_y).min(plane_height - y0);
         let grain = self.scratch.grain[plane].as_flattened();
-        // Var i mallen varje ruta börjar.
+        // Where in the template each block begins.
         let starts = |offsets: &[Offsets]| {
             let mut starts = [0; CHUNK + 1];
             for (start, offset) in starts.iter_mut().zip(offsets) {
@@ -471,8 +471,8 @@ impl GrainFrame<'_> {
 
             let y = y0 + i;
             let source = &src[plane].row(y)[x0..x0 + width];
-            // Värdet som bruset skalas efter: planet självt för luma, och
-            // annars luma på samma ställe, ensamt eller vägt med planet.
+            // The value the noise is scaled by: the plane itself for luma, and
+            // otherwise luma at the same place, alone or weighted with the plane.
             let index = if plane == 0 {
                 source
             } else {
@@ -498,40 +498,40 @@ impl GrainFrame<'_> {
         }
     }
 
-    /// En rad ur noiseStripe (7.18.3.5) för några rutor i bredd: mallen
-    /// från varje rutas ställe, med de första punkterna blandade med det
-    /// som rutan till vänster skrev förbi sin kant. `starts` börjar med
-    /// rutan till vänster om den första, och den finns inte när `leftmost`
-    /// är satt.
+    /// A row of noiseStripe (7.18.3.5) for some blocks in width: the template
+    /// from each block's position, with the first pixels blended with what
+    /// the block to the left wrote past its edge. `starts` begins with
+    /// the block to the left of the first one, and that does not exist when `leftmost`
+    /// is set.
     ///
-    /// `row` är högst 33, eller 16 i ett plan som är förminskat lodrätt.
+    /// `row` is at most 33, or 16 in a plane that is subsampled vertically.
     fn noise_row<const STEP: usize>(&self, noise: &mut [i16; CHUNK * BLOCK], grain: &[i16], starts: &[usize], row: usize, leftmost: bool) {
         let down = row * GRAIN_W;
         let limits = (self.grain_min, self.grain_max);
         #[cfg(target_arch = "x86_64")]
-        // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+        // SAFETY: the path comes from `cpu`, so the processor supports it.
         cpu::on_x86!(self.level, k => return unsafe { k::noise_row::<STEP>(noise, grain, starts, down, self.overlap, leftmost, limits) });
         #[cfg(target_arch = "aarch64")]
         if self.level == Level::Neon {
-            // SAFETY: NEON finns på alla aarch64.
+            // SAFETY: NEON exists on every aarch64.
             return unsafe { neon::noise_row::<STEP>(noise, grain, starts, down, self.overlap, leftmost, limits) };
         }
         noise_row::<STEP>(noise, grain, starts, down, self.overlap, leftmost, limits);
     }
 
-    /// Bruset läggs på en bit av en rad i ett plan: Round2(skala * brus),
-    /// plus bildpunkten, klippt till det tillåtna. `index` är värdet som
-    /// skalan slås upp efter i varje punkt, och `scale` arbetsminne.
+    /// The noise is applied to a piece of a row in a plane: Round2(scale * noise),
+    /// plus the pixel, clipped to what is allowed. `index` is the value that
+    /// the scale is looked up by at each pixel, and `scale` is working memory.
     fn add_row<P: Pixel>(&self, plane: usize, dst: &mut [P], src: &[P], index: &[P], noise: &[i16], scale: &mut [i16]) {
-        // Inom tolv bitar, så de ryms i 16.
+        // Within twelve bits, so they fit in 16.
         let (min, max) = (self.min_value as i16, self.max_value[plane] as i16);
         #[allow(unused_mut)]
         let mut done = 0;
-        // Med åtta bitar slår kärnorna själva i ScalingLut.
+        // With eight bits the kernels look up in ScalingLut themselves.
         #[cfg(target_arch = "x86_64")]
         if let (Some(dst), Some(src), Some(index)) = (same_mut::<P, u8>(dst), same::<P, u8>(src), same::<P, u8>(index)) {
             let up = SCALED - self.scaling_shift;
-            // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+            // SAFETY: the path comes from `cpu`, so the processor supports it.
             cpu::on_x86!(self.level, k => done = unsafe { k::add_noise_bytes(dst, src, index, noise, &self.scratch.folded[plane], up, min as u8, max as u8) });
         }
         #[cfg(target_arch = "aarch64")]
@@ -539,7 +539,7 @@ impl GrainFrame<'_> {
             && let (Some(dst), Some(src), Some(index)) = (same_mut::<P, u8>(dst), same::<P, u8>(src), same::<P, u8>(index))
         {
             let up = SCALED - self.scaling_shift;
-            // SAFETY: NEON finns på alla aarch64.
+            // SAFETY: NEON exists on every aarch64.
             done = unsafe { neon::add_noise_bytes(dst, src, index, noise, &self.scratch.lut[plane], up, min as u8, max as u8) };
         }
 
@@ -549,29 +549,29 @@ impl GrainFrame<'_> {
         let mut done = 0;
         #[cfg(target_arch = "x86_64")]
         if let (Some(dst), Some(src)) = (same_mut::<P, u16>(dst), same::<P, u16>(src)) {
-            // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+            // SAFETY: the path comes from `cpu`, so the processor supports it.
             cpu::on_x86!(self.level, k => done = unsafe { k::add_noise_words(dst, src, scale, noise, min, max) });
         }
         #[cfg(target_arch = "aarch64")]
         if self.level == Level::Neon
             && let (Some(dst), Some(src)) = (same_mut::<P, u16>(dst), same::<P, u16>(src))
         {
-            // SAFETY: NEON finns på alla aarch64.
+            // SAFETY: NEON exists on every aarch64.
             done = unsafe { neon::add_noise_words(dst, src, scale, noise, min, max) };
         }
         add_noise(&mut dst[done..], &src[done..], &scale[done..], &noise[done..], min, max);
     }
 }
 
-/// 7.18.3. Läser den avkodade bilden och skriver bilden med korn.
-/// `width` och `height` är den synliga bildens storlek i lumapunkter.
+/// 7.18.3. Reads the decoded picture and writes the picture with grain.
+/// `width` and `height` are the size of the visible picture in luma pixels.
 ///
-/// Plan som inte får något korn kopieras, och är `apply_grain` noll
-/// kopieras hela bilden. Med `mono_chrome` rörs bara det första planet.
-/// Planen ska rymma den synliga bilden, annars görs ingenting. `dst` ska
-/// vara ett annat minne än `src`: färgens korn skalas efter luma utan korn.
+/// Planes that get no grain are copied, and if `apply_grain` is zero
+/// the whole picture is copied. With `mono_chrome` only the first plane is touched.
+/// The planes must hold the visible picture, otherwise nothing is done. `dst` must
+/// be different memory than `src`: the chroma grain is scaled by luma without grain.
 ///
-/// Med `u8` är bitdjupet alltid 8, och annars hålls det inom 8 till 12.
+/// With `u8` the bit depth is always 8, and otherwise it is kept within 8 to 12.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_film_grain<P: Pixel>(
     params: &FilmGrainParams,
@@ -595,9 +595,9 @@ pub fn apply_film_grain<P: Pixel>(
     }
 }
 
-/// `GrainFrame::noise_row` för alla processorer. `down` är hur långt ned
-/// i mallen raden ligger, räknat i mallens punkter, och `limits` GrainMin
-/// och GrainMax.
+/// `GrainFrame::noise_row` for all processors. `down` is how far down
+/// in the template the row is, counted in the template's pixels, and `limits` GrainMin
+/// and GrainMax.
 fn noise_row<const STEP: usize>(noise: &mut [i16], grain: &[i16], starts: &[usize], down: usize, overlap: bool, leftmost: bool, limits: (i32, i32)) {
     for (block, (out, pair)) in noise.chunks_exact_mut(STEP).zip(starts.windows(2)).enumerate() {
         let from = pair[1] + down;
@@ -614,13 +614,13 @@ fn noise_row<const STEP: usize>(noise: &mut [i16], grain: &[i16], starts: &[usiz
     }
 }
 
-/// Round2 i standardens avsnitt 4.7. Negativa tal avrundas nedåt.
+/// Round2 in section 4.7 of the standard. Negative numbers are rounded down.
 #[inline(always)]
 fn round2(x: i32, n: u32) -> i32 {
     if n == 0 { x } else { (x + (1 << (n - 1))) >> n }
 }
 
-/// 7.18.3.2. `bits` är från 1 till 16.
+/// 7.18.3.2. `bits` is from 1 to 16.
 #[inline(always)]
 fn get_random_number(register: &mut u16, bits: u32) -> usize {
     let r = *register;
@@ -630,26 +630,26 @@ fn get_random_number(register: &mut u16, bits: u32) -> usize {
     usize::from(r >> (16 - bits))
 }
 
-/// Fröet för en rad om 32 lumarader (7.18.3.5).
+/// The seed for a row of 32 luma rows (7.18.3.5).
 fn stripe_register(seed: u16, luma_num: usize) -> u16 {
     let high = (luma_num.wrapping_mul(37).wrapping_add(178) & 255) as u16;
     let low = (luma_num.wrapping_mul(173).wrapping_add(105) & 255) as u16;
     seed ^ (high << 8) ^ low
 }
 
-/// Nästa rutas ställe i mallen (7.18.3.5).
+/// The next block's position in the template (7.18.3.5).
 fn random_offsets(register: &mut u16) -> Offsets {
     let rand = get_random_number(register, 8);
     Offsets { x: rand >> 4, y: rand & 15 }
 }
 
-/// planeOffsetX och planeOffsetY i 7.18.3.5. `offset` är högst 15.
+/// planeOffsetX and planeOffsetY in 7.18.3.5. `offset` is at most 15.
 #[inline(always)]
 fn plane_offset(offset: usize, sub: usize) -> usize {
     if sub != 0 { 6 + offset } else { 9 + offset * 2 }
 }
 
-/// Det vita bruset i 7.18.3.3, i mallens övre vänstra hörn.
+/// The white noise in 7.18.3.3, in the upper left corner of the template.
 fn white_noise(grain: &mut Grain, width: usize, height: usize, seed: u16, shift: u32) {
     let mut register = seed;
     for row in &mut grain[..height] {
@@ -659,13 +659,13 @@ fn white_noise(grain: &mut Grain, width: usize, height: usize, seed: u16, shift:
     }
 }
 
-/// Det autoregressiva filtret i 7.18.3.3. Varje punkt får ett tillskott från
-/// grannarna ovanför och till vänster, och färgplanen dessutom från
-/// lumakornet på samma ställe (`luma` med hur färgplanet är förminskat).
+/// The autoregressive filter in 7.18.3.3. Each pixel gets a contribution from
+/// the neighbors above and to the left, and the chroma planes also from
+/// the luma grain at the same place (`luma` with how the chroma plane is subsampled).
 ///
-/// `coeffs` ska rymma `2 * lag * (lag + 1)` tal, och ett till med `luma`;
-/// `lag` är högst 3, `width` och `height` är mallens mått, och `limits` är
-/// GrainMin och GrainMax.
+/// `coeffs` must hold `2 * lag * (lag + 1)` numbers, and one more with `luma`;
+/// `lag` is at most 3, `width` and `height` are the dimensions of the template, and `limits` is
+/// GrainMin and GrainMax.
 #[allow(clippy::too_many_arguments)]
 fn auto_regression(
     grain: &mut Grain,
@@ -679,16 +679,16 @@ fn auto_regression(
     level: Level,
 ) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(level, k => return unsafe { k::auto_regression(grain, width, height, coeffs, lag, shift, luma, limits) });
     let _ = level;
     auto_regression_rows(grain, width, height, coeffs, lag, shift, luma, limits);
 }
 
-/// `auto_regression` för alla processorer. Raderna ovanför räknas en
-/// koefficient i taget över hela raden, så att kompilatorn kan räkna flera
-/// punkter åt gången. Bara punkterna till vänster på samma rad måste gå i
-/// tur och ordning.
+/// `auto_regression` for all processors. The rows above are computed one
+/// coefficient at a time over the whole row, so that the compiler can compute several
+/// pixels at once. Only the pixels to the left on the same row have to go
+/// in order.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn auto_regression_rows(
@@ -704,8 +704,8 @@ fn auto_regression_rows(
     let (width, height, lag) = (width.clamp(6, GRAIN_W), height.min(GRAIN_H), lag.min(3));
     let coeff = |pos: usize| i16::from(coeffs[pos]) - 128;
     let count = width - 6;
-    // Koefficienterna för de tre punkterna närmast till vänster, med noll
-    // för dem som ligger längre bort än `lag`.
+    // The coefficients for the three pixels closest to the left, with zero
+    // for those further away than `lag`.
     let beside = lag * (2 * lag + 1);
     let mut left = [0i32; 3];
     for k in 0..lag {
@@ -743,8 +743,8 @@ fn auto_regression_rows(
                 *sum += round2(total, (sub_x + sub_y) as u32) * c;
             }
         }
-        // De tre punkterna före hålls i handen, så att nästa inte väntar
-        // på att den förra har skrivits.
+        // The three pixels before are kept in registers, so that the next one does not wait
+        // for the previous one to be written.
         let row = &mut rest[0][..count + 3];
         let mut before = [i32::from(row[0]), i32::from(row[1]), i32::from(row[2])];
         for (g, &sum) in row[3..].iter_mut().zip(sums.iter()) {
@@ -756,8 +756,8 @@ fn auto_regression_rows(
     }
 }
 
-/// 7.18.3.4 för ett plan: räta linjer mellan punkterna, och plant utanför.
-/// `values` och `scalings` är lika långa.
+/// 7.18.3.4 for a plane: straight lines between the points, and flat outside.
+/// `values` and `scalings` are equally long.
 fn scaling_lut(lut: &mut [u8; 256], values: &[u8], scalings: &[u8]) {
     let (Some(&first), Some(&last)) = (values.first(), values.last()) else {
         lut.fill(0);
@@ -767,8 +767,8 @@ fn scaling_lut(lut: &mut [u8; 256], values: &[u8], scalings: &[u8]) {
     for i in 0..values.len() - 1 {
         let delta_y = i32::from(scalings[i + 1]) - i32::from(scalings[i]);
         let delta_x = i32::from(values[i + 1]) - i32::from(values[i]);
-        // Värdena ska stiga. Gör de inte det finns inget att fylla, och
-        // divisionen nedan får inte göras.
+        // The values must increase. If they do not there is nothing to fill, and
+        // the division below must not be done.
         if delta_x <= 0 {
             continue;
         }
@@ -781,9 +781,9 @@ fn scaling_lut(lut: &mut [u8; 256], values: &[u8], scalings: &[u8]) {
     lut[usize::from(last)..].fill(scalings[scalings.len() - 1]);
 }
 
-/// scale_lut i 7.18.3.5 för alla värden med `bit_depth` bitar (8 till 12),
-/// flyttat uppåt så att Round2 med `scaling_shift` (8 till 11) blir Round2
-/// med `SCALED`.
+/// scale_lut in 7.18.3.5 for all values with `bit_depth` bits (8 to 12),
+/// moved up so that Round2 with `scaling_shift` (8 to 11) becomes Round2
+/// with `SCALED`.
 fn expand_scaling(scaling: &mut Scaling, lut: &[u8; 256], bit_depth: u32, scaling_shift: u32) {
     let shift = bit_depth - 8;
     for (index, out) in scaling[..1 << bit_depth].iter_mut().enumerate() {
@@ -800,24 +800,24 @@ fn expand_scaling(scaling: &mut Scaling, lut: &[u8; 256], bit_depth: u32, scalin
     }
 }
 
-/// Överlappet i 7.18.3.5: två brusvärden vägs ihop. `limits` är GrainMin
-/// och GrainMax.
+/// The overlap in 7.18.3.5: two noise values are blended. `limits` is GrainMin
+/// and GrainMax.
 #[inline(always)]
 fn blend(old: i16, new: i16, weights: (i32, i32), limits: (i32, i32)) -> i16 {
     round2(i32::from(old) * weights.0 + i32::from(new) * weights.1, 5).clamp(limits.0, limits.1) as i16
 }
 
-/// Överlappet mellan två rader om 32 lumarader: bruset från raden ovanför
-/// vägs in i den härs.
+/// The overlap between two rows of 32 luma rows: the noise from the row above
+/// is blended into this one's.
 fn blend_rows(noise: &mut [i16], old: &[i16], weights: (i32, i32), limits: (i32, i32), level: Level) {
     #[allow(unused_mut)]
     let mut done = 0;
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(level, k => done = unsafe { k::blend_rows(noise, old, weights, limits) });
     #[cfg(target_arch = "aarch64")]
     if level == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on every aarch64.
         done = unsafe { neon::blend_rows(noise, old, weights, limits) };
     }
     let _ = level;
@@ -826,14 +826,14 @@ fn blend_rows(noise: &mut [i16], old: &[i16], weights: (i32, i32), limits: (i32,
     }
 }
 
-/// averageLuma i 7.18.3.5 för en rad i ett plan med halv bredd. `luma`
-/// börjar vid den första färgpunkten och slutar vid bildens kant: med udda
-/// bredd har den sista punkten ingen granne och räknas två gånger.
+/// averageLuma in 7.18.3.5 for a row in a plane with half width. `luma`
+/// begins at the first chroma pixel and ends at the edge of the picture: with odd
+/// width the last pixel has no neighbor and is counted twice.
 fn average_luma<P: Pixel>(average: &mut [P], luma: &[P], level: Level) {
     #[allow(unused_mut)]
     let mut done = 0;
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     if let (Some(average), Some(luma)) = (same_mut::<P, u8>(average), same::<P, u8>(luma)) {
         cpu::on_x86!(level, k => done = unsafe { k::average_bytes(average, luma) });
     } else if let (Some(average), Some(luma)) = (same_mut::<P, u16>(average), same::<P, u16>(luma)) {
@@ -841,7 +841,7 @@ fn average_luma<P: Pixel>(average: &mut [P], luma: &[P], level: Level) {
     }
     #[cfg(target_arch = "aarch64")]
     if level == Level::Neon {
-        // SAFETY: NEON finns på alla aarch64.
+        // SAFETY: NEON exists on every aarch64.
         if let (Some(average), Some(luma)) = (same_mut::<P, u8>(average), same::<P, u8>(luma)) {
             done = unsafe { neon::average_bytes(average, luma) };
         } else if let (Some(average), Some(luma)) = (same_mut::<P, u16>(average), same::<P, u16>(luma)) {
@@ -859,18 +859,18 @@ fn average_luma<P: Pixel>(average: &mut [P], luma: &[P], level: Level) {
     }
 }
 
-/// Ett färgplan med egna vikter: värdet som bruset skalas efter är en
-/// blandning av luma och planets eget värde (7.18.3.5). `index` har luma
-/// när den kommer och blandningen efteråt.
+/// A chroma plane with its own weights: the value the noise is scaled by is a
+/// mix of luma and the plane's own value (7.18.3.5). `index` holds luma
+/// on entry and the mix afterwards.
 fn mix_index<P: Pixel>(index: &mut [P], src: &[P], mix: ChromaMix, pixel_max: i32, level: Level) {
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: vägen kommer ur `cpu`, så processorn klarar den.
+    // SAFETY: the path comes from `cpu`, so the processor supports it.
     cpu::on_x86!(level, k => return unsafe { k::mix_index(index, src, mix, pixel_max) });
     let _ = level;
     mix_index_row(index, src, mix, pixel_max);
 }
 
-/// `mix_index` för alla processorer.
+/// `mix_index` for all processors.
 #[inline(always)]
 fn mix_index_row<P: Pixel>(index: &mut [P], src: &[P], mix: ChromaMix, pixel_max: i32) {
     for (index, &orig) in index.iter_mut().zip(src) {
@@ -879,20 +879,20 @@ fn mix_index_row<P: Pixel>(index: &mut [P], src: &[P], mix: ChromaMix, pixel_max
     }
 }
 
-/// Hur starkt bruset ska vara i varje punkt: scale_lut för värdet i `index`.
+/// How strong the noise is to be at each pixel: scale_lut for the value in `index`.
 fn scale_by<P: Pixel>(scale: &mut [i16], index: &[P], scaling: &Scaling) {
     for (scale, &index) in scale.iter_mut().zip(index) {
         *scale = scaling[index.to_i32() as usize & 4095] as i16;
     }
 }
 
-/// Bruset läggs på en bit av en rad (7.18.3.5): Round2(skala * brus), plus
-/// bildpunkten, klippt till det tillåtna. Skriven så att kompilatorn kan
-/// räkna flera punkter i taget.
+/// The noise is applied to a piece of a row (7.18.3.5): Round2(scale * noise), plus
+/// the pixel, clipped to what is allowed. Written so that the compiler can
+/// compute several pixels at a time.
 ///
-/// `scale` är högst 255 << 7 och `noise` inom tolv bitar med tecken, så
-/// bruset efter Round2 ryms i 16 bitar, liksom summan med en bildpunkt på
-/// högst tolv bitar.
+/// `scale` is at most 255 << 7 and `noise` within twelve bits with a sign, so
+/// the noise after Round2 fits in 16 bits, as does the sum with a pixel of
+/// at most twelve bits.
 fn add_noise<P: Pixel>(dst: &mut [P], src: &[P], scale: &[i16], noise: &[i16], min: i16, max: i16) {
     for (((d, &orig), &scale), &noise) in dst.iter_mut().zip(src).zip(scale).zip(noise) {
         let noise = ((i32::from(scale) * i32::from(noise) + (1 << (SCALED - 1))) >> SCALED) as i16;
@@ -906,15 +906,15 @@ mod tests {
 
     #[test]
     fn slumptalen_for_hand() {
-        // Ur ett register med bara den lägsta biten satt hamnar den nya biten
-        // överst, och sedan flyttas den ett steg i taget.
+        // From a register with only the lowest bit set the new bit ends up
+        // at the top, and then it moves one step at a time.
         let mut register = 1;
         assert_eq!(get_random_number(&mut register, 8), 128);
         assert_eq!(get_random_number(&mut register, 8), 64);
         assert_eq!(get_random_number(&mut register, 11), 256);
         assert_eq!(register, 0x2000);
-        // Bitarna 0, 1, 3 och 12 ger nästa: med tre av dem satta blir den
-        // ett, och med alla fyra noll.
+        // Bits 0, 1, 3 and 12 give the next one: with three of them set it is
+        // one, and with all four zero.
         let mut register = 0x100a;
         assert_eq!(get_random_number(&mut register, 16), 0x8805);
         let mut register = 0x100b;
@@ -932,8 +932,8 @@ mod tests {
         assert!(lut.iter().enumerate().all(|(x, &v)| usize::from(v) == x));
         scaling_lut(&mut lut, &[64, 128], &[200, 100]);
         assert_eq!((lut[0], lut[63], lut[64], lut[96], lut[127], lut[128], lut[255]), (200, 200, 200, 150, 102, 100, 100));
-        // Punkter som inte stiger kan inte stå i en ström, men får inte ge
-        // division med noll.
+        // Points that do not increase cannot be in a stream, but must not cause
+        // a division by zero.
         scaling_lut(&mut lut, &[10, 10, 5], &[1, 2, 3]);
         assert_eq!((lut[4], lut[5], lut[255]), (1, 3, 3));
     }
@@ -947,7 +947,7 @@ mod tests {
         assert_eq!((scaling[0], scaling[3], scaling[255]), (0, 3 << (SCALED - 8), 255 << (SCALED - 8)));
         expand_scaling(&mut scaling, &lut, 8, 11);
         assert_eq!(scaling[255], 255 << (SCALED - 11));
-        // Med tio bitar ligger tre värden mellan varje par i tabellen.
+        // With ten bits there are three values between each pair in the table.
         expand_scaling(&mut scaling, &lut, 10, 11);
         assert_eq!(scaling[40..48], [10, 10, 11, 11, 11, 11, 12, 12].map(|v| v << (SCALED - 11)));
         assert_eq!(scaling[1016..1024], [254, 254, 255, 255, 255, 255, 255, 255].map(|v| v << (SCALED - 11)));
@@ -958,7 +958,7 @@ mod tests {
 
     #[test]
     fn bruset_avrundas_som_round2() {
-        // Skala 128 med ScalingShift 8: Round2(128 * brus, 8).
+        // Scale 128 with ScalingShift 8: Round2(128 * noise, 8).
         let scale = [128 << (SCALED - 8); 6];
         let noise = [-3, -2, -1, 1, 2, 3];
         let mut out = [0u16; 6];
@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn mallarna_gors_bara_om_nar_nagot_andras() {
-        // Ett värde som bruset aldrig kan ha visar om mallen har gjorts om.
+        // A value that the noise can never have shows whether the template has been redone.
         const MARK: i16 = i16::MAX;
         let mut params = FilmGrainParams { apply_grain: true, update_grain: true, grain_seed: 1234, num_y_points: 1, ..Default::default() };
         params.point_y_scaling[0] = 80;
@@ -985,9 +985,9 @@ mod tests {
         scratch.grain[0][0][0] = MARK;
 
         prepare(&mut scratch, &params, 8);
-        // update_grain säger bara om parametrarna stod i bildens eget huvud.
+        // update_grain only says whether the parameters were in the picture's own header.
         prepare(&mut scratch, &FilmGrainParams { update_grain: false, ..params.clone() }, 8);
-        // Utan korn rörs ingenting, och mallarna finns kvar till nästa bild.
+        // Without grain nothing is touched, and the templates remain for the next picture.
         prepare(&mut scratch, &FilmGrainParams { apply_grain: false, grain_seed: 1, ..params.clone() }, 10);
         prepare(&mut scratch, &params, 8);
         assert_eq!(scratch.grain[0][0][0], MARK);
@@ -999,7 +999,7 @@ mod tests {
         assert_ne!(scratch.grain[0][0][0], MARK);
     }
 
-    /// Slumptal för proven.
+    /// Random numbers for the tests.
     struct Rng(u64);
 
     impl Rng {
@@ -1016,7 +1016,7 @@ mod tests {
             self.next() & 1 == 1
         }
 
-        /// Oftast vad som helst, ibland ett av ytterlägena.
+        /// Usually anything, sometimes one of the extremes.
         fn edgy(&mut self, min: i32, max: i32) -> i32 {
             match self.below(8) {
                 0 => min,
@@ -1026,13 +1026,13 @@ mod tests {
         }
     }
 
-    /// Parametrar på måfå. Med `valid` är de sådana som kan stå i en ström,
-    /// och annars vad som helst som ryms i fälten.
+    /// Random parameters. With `valid` they are such as can be in a stream,
+    /// and otherwise anything that fits in the fields.
     fn random_params(rng: &mut Rng, valid: bool) -> FilmGrainParams {
         let mut p = FilmGrainParams { apply_grain: true, grain_seed: rng.next() as u16, update_grain: rng.flag(), ..Default::default() };
         let points = |rng: &mut Rng, values: &mut [u8], scalings: &mut [u8]| -> u8 {
             let count = rng.below(values.len() as u32 + 1) as usize;
-            // Stigande värden: de första ur en blandad följd, i ordning.
+            // Increasing values: the first ones of a shuffled sequence, in order.
             let mut all: Vec<u8> = (0..=255).collect();
             for i in 0..count {
                 all.swap(i, i + rng.below(256 - i as u32) as usize);
@@ -1041,7 +1041,7 @@ mod tests {
             let level = rng.below(256) as i32;
             for i in 0..values.len() {
                 values[i] = if valid && i < count { all[i] } else { rng.next() as u8 };
-                // Tabeller som håller sig kring en nivå, och sådana som hoppar.
+                // Tables that stay around one level, and ones that jump.
                 scalings[i] = if rng.below(3) == 0 { rng.edgy(0, 255) as u8 } else { (level + rng.edgy(-6, 6)).clamp(0, 255) as u8 };
             }
             if valid { count as u8 } else { rng.edgy(0, 255) as u8 }
@@ -1061,8 +1061,8 @@ mod tests {
         p.ar_coeffs_cb_plus_128.iter_mut().for_each(|c| *c = coeff(rng));
         p.ar_coeffs_cr_plus_128.iter_mut().for_each(|c| *c = coeff(rng));
         let offset_max = if valid { 511 } else { 65535 };
-        // De vanliga vikterna ger luma rakt av. Ofta är bara någon av dem en
-        // annan, och ibland alla.
+        // The usual weights give luma as it is. Often only one of them is
+        // different, and sometimes all.
         let mix = |rng: &mut Rng| -> (u8, u8, u16) {
             let (mut mult, mut luma_mult, mut offset) = (128, 192, 256);
             let which = rng.below(8);
@@ -1084,8 +1084,8 @@ mod tests {
         p
     }
 
-    /// En bild att lägga korn på: planens mått, och hur mycket större än
-    /// det synliga de är.
+    /// A picture to apply grain to: the dimensions of the planes, and how much larger than
+    /// the visible part they are.
     #[derive(Clone, Copy, Debug)]
     struct Shape {
         width: usize,
@@ -1099,7 +1099,7 @@ mod tests {
     }
 
     impl Shape {
-        /// Planens bredd och höjd i minnet.
+        /// The width and height of the plane in memory.
         fn plane(&self, plane: usize) -> (usize, usize) {
             let (sub_x, sub_y) = if plane > 0 { (usize::from(self.sub_x != 0), usize::from(self.sub_y != 0)) } else { (0, 0) };
             if plane > 0 && self.mono {
@@ -1119,10 +1119,10 @@ mod tests {
         })
     }
 
-    /// Värdet som målet är fyllt med innan kornet läggs på.
+    /// The value the target is filled with before the grain is applied.
     const UNTOUCHED: i32 = 0xa5;
 
-    /// Hela bilden på en bestämd väg. Det som inte skrivs behåller `UNTOUCHED`.
+    /// The whole picture on a specific path. What is not written keeps `UNTOUCHED`.
     fn run<P: Pixel>(level: Level, params: &FilmGrainParams, source: &[Vec<P>; 3], shape: &Shape, scratch: &mut GrainScratch) -> [Vec<P>; 3] {
         let mut target: [Vec<P>; 3] = std::array::from_fn(|plane| vec![P::from_i32(UNTOUCHED); source[plane].len()]);
         let src: [PlaneRef<P>; 3] = std::array::from_fn(|plane| {
@@ -1141,17 +1141,17 @@ mod tests {
             scratch.prepare(params, shape.width, shape.height, shape.sub_x, shape.sub_y, bit_depth, shape.mono, shape.matrix_coefficients);
         frame.level = level;
         assert!(frame.fits(&src, &dst));
-        // Raderna får göras i vilken ordning som helst.
+        // The rows may be done in any order.
         for luma_num in (0..frame.rows()).rev() {
             frame.apply_row(&src, &mut dst, luma_num);
         }
         target
     }
 
-    /// 7.18.3 ord för ord ur standardens text, en punkt i taget och utan
-    /// något gemensamt med koden ovan utom tabellen med normalfördelade tal.
-    /// Planen har samma mått som i `run`, och det som ligger utanför det
-    /// synliga får `UNTOUCHED`.
+    /// 7.18.3 word for word from the text of the standard, one pixel at a time and with
+    /// nothing in common with the code above except the table of normally distributed numbers.
+    /// The planes have the same dimensions as in `run`, and what is outside the
+    /// visible part gets `UNTOUCHED`.
     fn by_the_text(p: &FilmGrainParams, source: &[Vec<i32>; 3], shape: &Shape) -> [Vec<i32>; 3] {
         fn round2(x: i32, n: i32) -> i32 {
             if n == 0 { x } else { (x + (1 << (n - 1))) >> n }
@@ -1169,7 +1169,7 @@ mod tests {
         let num_planes = if shape.mono { 1 } else { 3 };
         let stride = |plane: usize| shape.plane(plane).0;
         let mut out: [Vec<i32>; 3] = std::array::from_fn(|plane| vec![UNTOUCHED; source[plane].len()]);
-        // Bilden kopieras först (7.18.2), och kornet läggs på kopian.
+        // The picture is copied first (7.18.2), and the grain is applied to the copy.
         for plane in 0..num_planes {
             let (px, py) = if plane > 0 { (sub_x, sub_y) } else { (0, 0) };
             for y in 0..((h + py) >> py) as usize {
@@ -1392,7 +1392,7 @@ mod tests {
             }
         }
 
-        // Bruset läggs på.
+        // The noise is applied.
         let (min_value, max_luma, max_chroma);
         if p.clip_to_restricted_range {
             min_value = 16 << (bit_depth - 8);
@@ -1453,8 +1453,8 @@ mod tests {
         out
     }
 
-    /// Bildstorlekar för proven: de minsta, kring rutornas och vektorernas
-    /// gränser, udda mått, och ibland bredare än det som görs i ett svep.
+    /// Picture sizes for the tests: the smallest, around the limits of the blocks and the
+    /// vectors, odd dimensions, and sometimes wider than what is done in one sweep.
     fn random_shape(rng: &mut Rng, bit_depth: u8, valid: bool) -> Shape {
         let around = [1usize, 2, 3, 15, 16, 17, 31, 32, 33, 34, 47, 63, 64, 65, 66, 95, 97, 129];
         let pick = |rng: &mut Rng| around[rng.below(around.len() as u32) as usize];
@@ -1529,9 +1529,9 @@ mod tests {
         like_the_text::<u16>(12, 4, 300);
     }
 
-    /// Den bästa vägen ger samma bild som den enkla, också med parametrar
-    /// och bildpunkter som ingen ström kan ha. Inget skrivs utanför det
-    /// synliga, och ingenting ger panik.
+    /// The best path gives the same picture as the plain one, also with parameters
+    /// and pixels that no stream can have. Nothing is written outside the
+    /// visible part, and nothing panics.
     fn same_on_every_path<P: Pixel>(bit_depth: u8, seed: u64, cases: usize) {
         let mut rng = Rng(seed);
         let mut scratch = [GrainScratch::new(), GrainScratch::new()];
@@ -1571,7 +1571,7 @@ mod tests {
         let params = FilmGrainParams { apply_grain: true, num_y_points: 1, ..Default::default() };
         let source = [vec![7u8; 64 * 64], vec![7u8; 32 * 32], vec![7u8; 32 * 32]];
         let src = [PlaneRef::from_slice(&source[0], 64, 64, 64), PlaneRef::from_slice(&source[1], 32, 32, 32), PlaneRef::from_slice(&source[2], 32, 32, 32)];
-        // Det sista planet är en rad för kort.
+        // The last plane is one row too short.
         let mut target = [vec![1u8; 64 * 64], vec![1u8; 32 * 32], vec![1u8; 32 * 31]];
         let untouched = target.clone();
         let mut scratch = GrainScratch::new();
@@ -1582,11 +1582,11 @@ mod tests {
             let frame = scratch.prepare(&params, 64, 64, 1, 1, 8, false, 2);
             assert!(!frame.fits(&src, &dst));
             frame.apply_row(&src, &mut dst, 0);
-            // Tio bitar ryms inte i en byte.
+            // Ten bits do not fit in a byte.
             let frame = scratch.prepare(&params, 64, 64, 1, 1, 10, true, 2);
             assert!(!frame.fits(&src, &dst));
             frame.apply_row(&src, &mut dst, 0);
-            // Och en rad utanför bilden finns inte.
+            // And a row outside the picture does not exist.
             let frame = scratch.prepare(&params, 64, 64, 1, 1, 8, true, 2);
             assert!(frame.fits(&src, &dst));
             frame.apply_row(&src, &mut dst, 2);
@@ -1595,17 +1595,17 @@ mod tests {
         assert!(target == untouched);
     }
 
-    /// Längder kring vektorernas gränser, och några långa.
+    /// Lengths around the limits of the vectors, and a few long ones.
     fn lengths() -> impl Iterator<Item = usize> {
         (0..=70).chain([95, 96, 97, 127, 128, 129, 255, 256, 257, 1000])
     }
 
-    /// Varje kärna för sig mot förlagan, med slumpade tal och ytterlägen.
-    /// Proven är skrivna en gång: `kernels` säger vilka kärnor som finns.
+    /// Each kernel by itself against the reference, with random numbers and extremes.
+    /// The tests are written once: `kernels` says which kernels exist.
     mod kernels {
         use super::*;
 
-        /// (min, max) för bildpunkterna vid varje bitdjup, hela och snäva området.
+        /// (min, max) for the pixels at each bit depth, the full and the narrow range.
         fn clips(bit_depth: u32) -> [(i16, i16); 3] {
             let s = bit_depth - 8;
             [(0, ((256 << s) - 1) as i16), (16 << s, 235 << s), (16 << s, 240 << s)]
@@ -1638,14 +1638,14 @@ mod tests {
                     expand_scaling(&mut scaling, &lut, 8, scaling_shift);
                     let (min, max) = clips(8)[rng.below(3) as usize];
                     let src: Vec<u8> = (0..len).map(|_| rng.edgy(0, 255) as u8).collect();
-                    // Luma slår upp efter sig själv, färgen efter något annat. Varje
-                    // värde ska förekomma på varje plats i vektorn.
+                    // Luma is looked up by itself, chroma by something else. Every
+                    // value must occur at every place in the vector.
                     let index: Vec<u8> = match round % 3 {
                         0 => src.clone(),
                         1 => (0..len).map(|i| (i * 7 + round) as u8).collect(),
                         _ => (0..len).map(|_| rng.edgy(0, 255) as u8).collect(),
                     };
-                    // Mest brus som mallen kan ha, ibland vad som helst.
+                    // Mostly noise that the template can have, sometimes anything.
                     let wide = round % 4 == 3;
                     let noise: Vec<i16> = (0..len).map(|_| if wide { rng.edgy(-32768, 32767) } else { rng.edgy(-128, 127) } as i16).collect();
                     let mut expected = vec![0u8; len];
@@ -1671,7 +1671,7 @@ mod tests {
                     let (min, max) = clips(bit_depth)[rng.below(3) as usize];
                     let pixel_max = if round % 4 == 3 { 65535 } else { (1 << bit_depth) - 1 };
                     let src: Vec<u16> = (0..len).map(|_| rng.edgy(0, pixel_max) as u16).collect();
-                    // Skalan är aldrig negativ: högst 255 << 7 i en riktig tabell.
+                    // The scale is never negative: at most 255 << 7 in a real table.
                     let scale: Vec<i16> = (0..len).map(|_| rng.edgy(0, if round % 2 == 0 { 255 << 7 } else { 32767 }) as i16).collect();
                     let limits = if round % 4 == 2 { (-32768, 32767) } else { grain_limits(bit_depth) };
                     let noise: Vec<i16> = (0..len).map(|_| rng.edgy(limits.0, limits.1) as i16).collect();
@@ -1695,7 +1695,7 @@ mod tests {
                     let bit_depth = [8, 10, 12][round % 3];
                     let limits = grain_limits(bit_depth);
                     let weights = [(27, 17), (17, 27), (23, 22)][rng.below(3) as usize];
-                    // Brus inom bitdjupet, och ibland vad som helst.
+                    // Noise within the bit depth, and sometimes anything.
                     let range = if round % 4 == 3 { (-32768, 32767) } else { limits };
                     let old: Vec<i16> = (0..len).map(|_| rng.edgy(range.0, range.1) as i16).collect();
                     let new: Vec<i16> = (0..len).map(|_| rng.edgy(range.0, range.1) as i16).collect();
@@ -1713,7 +1713,7 @@ mod tests {
             let mut rng = Rng(24);
             let max = if P::BYTES == 1 { 255 } else { 65535 };
             for len in lengths() {
-                // Udda bredd: den sista punkten har ingen granne.
+                // Odd width: the last pixel has no neighbor.
                 for odd in [0, 1] {
                     let luma: Vec<P> = (0..(2 * len).saturating_sub(odd)).map(|_| P::from_i32(rng.edgy(0, max))).collect();
                     let mut expected = vec![P::default(); len];
@@ -1739,11 +1739,11 @@ mod tests {
                 let sub_x = round % 2;
                 let sub_y = (round / 2) % 2;
                 let count = 1 + rng.below(CHUNK as u32) as usize;
-                // Rutan till vänster först, och sedan de som görs.
+                // The block to the left first, and then the ones being done.
                 let starts: Vec<usize> = (0..=count)
                     .map(|_| plane_offset(rng.edgy(0, 15) as usize, sub_y) * GRAIN_W + plane_offset(rng.edgy(0, 15) as usize, sub_x))
                     .collect();
-                // Den sista raden som läses är den som blandas in i raden nedanför.
+                // The last row read is the one blended into the row below.
                 let row = rng.edgy(0, (34 >> sub_y) - 1) as usize;
                 let (overlap, leftmost) = (rng.below(4) != 0, rng.flag());
                 let mut expected = vec![0x5a5ai16; CHUNK * BLOCK];
@@ -1760,7 +1760,7 @@ mod tests {
         }
     }
 
-    /// Alla kärnor i modulen `$k` mot förlagan.
+    /// All kernels in the module `$k` against the reference.
     #[cfg(target_arch = "x86_64")]
     macro_rules! x86_kernels {
         ($k:ident) => {{
@@ -1785,7 +1785,7 @@ mod tests {
     #[test]
     fn karnorna_for_x86_ger_samma_tal_som_forlagan() {
         for level in cpu::all() {
-            // SAFETY (alla anrop i `x86_kernels`): vägen kommer ur `cpu::all`.
+            // SAFETY (all calls in `x86_kernels`): the path comes from `cpu::all`.
             cpu::on_x86!(level, k => x86_kernels!(k));
         }
     }
@@ -1793,7 +1793,7 @@ mod tests {
     #[cfg(target_arch = "aarch64")]
     #[test]
     fn karnorna_for_neon_ger_samma_tal_som_forlagan() {
-        // SAFETY (alla anrop nedan): NEON finns på alla aarch64.
+        // SAFETY (all calls below): NEON exists on every aarch64.
         kernels::add_noise_bytes(|dst, src, index, noise, lut, up, min, max| unsafe { neon::add_noise_bytes(dst, src, index, noise, lut, up, min, max) }, 16);
         kernels::add_noise_words(|dst, src, scale, noise, min, max| unsafe { neon::add_noise_words(dst, src, scale, noise, min, max) }, 8);
         kernels::blend_rows(|noise, old, weights, limits| unsafe { neon::blend_rows(noise, old, weights, limits) }, 8);
@@ -1807,7 +1807,7 @@ mod tests {
         );
     }
 
-    /// Filtret över mallen, skrivet rad för rad, mot standardens slingor.
+    /// The filter over the template, written row by row, against the loops of the standard.
     #[test]
     fn mallens_filter_som_texten() {
         let mut rng = Rng(31);
@@ -1829,7 +1829,7 @@ mod tests {
             let luma_grain = noise(&mut rng);
             let luma = (round % 3 != 0).then_some((&*luma_grain, sub_x, sub_y));
 
-            // 7.18.3.3, en punkt i taget.
+            // 7.18.3.3, one pixel at a time.
             let mut expected = start.clone();
             for y in 3..height {
                 for x in 3..width - 3 {
@@ -1894,14 +1894,14 @@ mod tests {
         }
     }
 
-    /// Hur lång tid en bild om 1920x1080 tar, på den bästa vägen och den
-    /// enkla, och hur lång tid det tar att bara kopiera bilden. Kör med
+    /// How long a 1920x1080 picture takes, on the best path and the
+    /// plain one, and how long it takes to just copy the picture. Run with
     /// `cargo test --release grain::tests::fart -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn fart() {
         fn time<P: Pixel>(sub: u8, bit_depth: u8, weights: (u8, u8, u16), level: Option<Level>) {
-            // Korn som kodarna brukar göra det: alla plan, det största filtret.
+            // Grain the way encoders usually make it: all planes, the largest filter.
             let mut params = FilmGrainParams {
                 apply_grain: true,
                 num_y_points: 2,
@@ -1925,13 +1925,13 @@ mod tests {
             (params.point_y_value[1], params.point_y_scaling[0], params.point_y_scaling[1]) = (255, 40, 90);
             (params.point_cb_scaling[0], params.point_cr_scaling[0]) = (60, 60);
             if level.is_none() {
-                // Utan punkter får inget plan korn, och bilden kopieras.
+                // Without points no plane gets grain, and the picture is copied.
                 (params.num_y_points, params.num_cb_points, params.num_cr_points) = (0, 0, 0);
             }
             let (width, height) = (1920, 1080);
             let chroma = (width >> sub, height >> sub);
             let sizes = [(width, height), chroma, chroma];
-            // En mjuk bild med lite brus, som sällan når ytterlägena.
+            // A smooth picture with a little noise, which rarely reaches the extremes.
             let mut state = 1u32;
             let source: [Vec<P>; 3] = sizes.map(|(w, h)| {
                 (0..w * h)
@@ -1953,8 +1953,8 @@ mod tests {
             let mut scratch = GrainScratch::new();
             let mut best = std::time::Duration::MAX;
             for frame in 0..40 {
-                // Nytt frö till varje bild, som i en riktig ström: då görs
-                // mallarna om varje gång.
+                // A new seed for every picture, as in a real stream: then
+                // the templates are redone every time.
                 params.grain_seed = 1 + frame * 77;
                 let start = std::time::Instant::now();
                 let mut frame = scratch.prepare(&params, width, height, sub, sub, bit_depth, false, 2);

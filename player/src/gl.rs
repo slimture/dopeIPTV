@@ -1,5 +1,5 @@
-//! Ritar bilden med OpenGL i någon annans fönster. Kräver OpenGL 3.0 eller
-//! OpenGL ES 3.0. Alla anrop ska göras i tråden där sammanhanget är aktivt.
+//! Draws the picture with OpenGL in someone else's window. Requires OpenGL 3.0 or
+//! OpenGL ES 3.0. All calls must be made on the thread where the context is current.
 use crate::draw::view::{Place, SHARPEST, Subject, View};
 use crate::draw::{figure::{Figure, SHADER}, font::Fonts, subtitles::Subtitles};
 use crate::text::Cue;
@@ -58,9 +58,9 @@ macro_rules! functions {
                 Ok(Self { $($name: {
                     let pointer = get($gl);
                     if pointer.is_null() {
-                        return Err(format!("OpenGL saknar {}", $gl.to_string_lossy()));
+                        return Err(format!("OpenGL lacks {}", $gl.to_string_lossy()));
                     }
-                    // SAFETY: OpenGL lovar att funktionen med det namnet ser ut så.
+                    // SAFETY: OpenGL promises that the function with that name has this signature.
                     unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*) $(-> $out)?>(pointer) }
                 },)* })
             }
@@ -118,10 +118,10 @@ functions! {
     uniform_matrix = c"glUniformMatrix3fv"(i32, i32, u8, *const f32);
 }
 
-/// Färgen i svartvitt, som ändå räknas som noll.
+/// The chroma in black and white, which still counts as zero.
 static EMPTY: [u8; 2] = [0; 2];
 
-/// Platser i `Renderer::textures`.
+/// Positions in `Renderer::textures`.
 const CURVES: usize = 3;
 const TEXT: usize = 4;
 const DOLBY: usize = 5;
@@ -136,11 +136,11 @@ const BYTE: u32 = 0x1401;
 const LINEAR: i32 = 0x2601;
 const MIPMAPS: i32 = 0x2703;
 const CLAMP: i32 = 0x812f;
-/// Blandning, djup, sax, baksidor och stencil: inget av det ska störa.
+/// Blending, depth, scissor, culling and stencil: none of them may interfere.
 const DISTURBING: [u32; 5] = [0x0be2, 0x0b71, 0x0c11, 0x0b44, 0x0b90];
 
-/// En ruta över hela ytan, utan några hörn i minnet. `across` och `down` är
-/// `Place::map` i src/draw/view.rs: från platsen på skärmen till den i bilden.
+/// A quad over the whole surface, without any vertices in memory. `across` and `down` are
+/// `Place::map` in src/draw/view.rs: from the position on the screen to the one in the picture.
 const VERTEX: &str = "
 out vec2 at;
 uniform float turn;
@@ -153,9 +153,9 @@ void main() {
     at = vec2(dot(across, here), dot(down, here));
 }";
 
-/// Ljusstyrkan förstoras med en mjuk kurva (Catmull-Rom), som ger skarpare
-/// kanter än rak blandning. Fler än åtta bitar ligger som två byte i varsin
-/// kanal: det klarar alla, men då måste varje punkt hämtas för sig.
+/// Luma is enlarged with a smooth curve (Catmull-Rom), which gives sharper
+/// edges than linear blending. More than eight bits are stored as two bytes in separate
+/// channels: everything can handle that, but then each pixel must be fetched on its own.
 const FRAGMENT: &str = "
 in vec2 at;
 out vec4 color;
@@ -193,7 +193,7 @@ uniform float sharp;
 uniform float every;
 uniform float quick;
 
-// Det som skärpan lägger till ljusstyrkan. Noll när den är av.
+// What the sharpening adds to the luma. Zero when it is off.
 float edge = 0.0;
 
 float value(vec4 texel, vec3 pack) {
@@ -206,7 +206,7 @@ vec4 weights(float x) {
     return 0.5 * vec4(2.0 * x2 - x3 - x, 3.0 * x3 - 5.0 * x2 + 2.0, 4.0 * x2 - 3.0 * x3 + x, x3 - x2);
 }
 
-// Medelvärdet av allt som ryms i en punkt på skärmen.
+// The mean of everything that fits in a pixel on the screen.
 float area(sampler2D plane, vec3 pack, vec2 place, vec2 width) {
     ivec2 last = textureSize(plane, 0) - 1;
     vec2 from = place - 0.5 * width;
@@ -226,13 +226,13 @@ float area(sampler2D plane, vec3 pack, vec2 place, vec2 width) {
     return sum / whole;
 }
 
-// Ljusstyrkan i en förminskad bild, så många punkter på skärmen bort.
+// The luma in a shrunk picture, that many pixels on the screen away.
 float small(vec2 away) {
     vec2 place = at * size0.xy + away * step0.xy;
     return deep > 0.5 ? area(plane0, pack0, place, step0.xy) : value(texture(plane0, place / size0.xy), pack0);
 }
 
-// Rak blandning av de fyra närmaste punkterna.
+// Linear blending of the four nearest pixels.
 float four(sampler2D plane, vec3 pack, vec2 place) {
     ivec2 last = textureSize(plane, 0) - 1;
     place -= 0.5;
@@ -285,7 +285,7 @@ float light() {
     return sum;
 }
 
-// Blandas här och inte av grafikkortet, som avrundar olika mycket.
+// Blended here and not by the GPU, as GPUs round differently.
 vec2 tint() {
     ivec2 size = textureSize(plane1, 0);
     vec2 place = at * size1.xy + shift1.xy;
@@ -318,7 +318,7 @@ float less(float light) {
     return look(sqrt(sqrt(light / REACH))).g;
 }
 
-// Samma uträkning som Plan::show i src/video/light.rs, där den förklaras.
+// The same calculation as Plan::show in src/video/light.rs, where it is explained.
 vec3 shown(vec3 signal) {
     vec3 light = vec3(look(signal.r).r, look(signal.g).r, look(signal.b).r);
     if (scene > 0.5) light *= SCENE_PEAK * pow(max(dot(light, vec3(0.2627, 0.6780, 0.0593)), 1e-9), SCENE);
@@ -332,7 +332,7 @@ vec3 shown(vec3 signal) {
     return wide > 0.5 ? to_pq(light) : pow(min(light, 1.0), vec3(1.0 / 2.4));
 }
 
-// En färgs väg till HDR i Dolby Vision, som Dolby::show i src/video/dolby.rs.
+// The way of one color to HDR in Dolby Vision, as Dolby::show in src/video/dolby.rs.
 float bent(int row, vec3 signal, vec3 inside) {
     float place = clamp(signal[row], 0.0, 1.0) * 1024.0;
     int n = min(int(place), 1023);
@@ -358,7 +358,7 @@ float bent(int row, vec3 signal, vec3 inside) {
     return clamp(sum, 0.0, 1.0);
 }
 
-// Profil 5 blir som en vanlig HDR10-bild i rött, grönt och blått.
+// Profile 5 becomes like an ordinary HDR10 picture in red, green and blue.
 vec3 plain(vec3 signal) {
     vec2 first = texelFetch(own, ivec2(1021, 3), 0).rg;
     vec2 second = texelFetch(own, ivec2(1022, 3), 0).rg;
@@ -368,7 +368,7 @@ vec3 plain(vec3 signal) {
     return to_pq(linear * from_pq(eye));
 }
 
-// Ett jämnt mönster på 8 gånger 8 punkter, i delar av ett steg.
+// An even pattern of 8 by 8 pixels, in fractions of a step.
 float pattern() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     int a = p.x ^ p.y;
@@ -381,12 +381,12 @@ void main() {
     yuv += edge * vec3(1.0, every, every);
     vec3 full = dolby > 0.5 ? plain(yuv * scale) : matrix * (yuv * scale - black);
     if (adapt > 0.5) full = shown(full);
-    // Tittarens egna val, `Tone` i src/draw/view.rs.
+    // The viewer's own choices, `Tone` in src/draw/view.rs.
     if (toned > 0.5) full = pow(clamp(tone * clamp(full, 0.0, 1.0) + offset, 0.0, 1.0), vec3(power));
     color = vec4(clamp(full + pattern() * dither, 0.0, 1.0), 1.0);
 }";
 
-/// PQ (BT.2100), för en skärm som tar emot HDR och för Dolby Vision.
+/// PQ (BT.2100), for a screen that accepts HDR and for Dolby Vision.
 pub(crate) const TO_PQ: &str = "
 vec3 to_pq(vec3 light) {
     vec3 y = pow(clamp(light * 0.0203, 0.0, 1.0), vec3(0.1593017578125));
@@ -398,7 +398,7 @@ vec3 from_pq(vec3 value) {
 }
 ";
 
-/// Undertexter och programmets egna bilder är redan ritade i rätt storlek.
+/// Subtitles and the program's own pictures are already drawn in the right size.
 const OVERLAY: &str = "
 in vec2 at;
 out vec4 color;
@@ -412,7 +412,8 @@ void main() {
     if (wide > 0.5 && color.a > 0.0) color.rgb = to_pq(gamut * pow(color.rgb / color.a, vec3(2.4))) * color.a;
 }";
 
-/// Bilden är redan färdig, punkt för punkt. Så kort att Mesa har en egen snabb väg för det.
+/// The picture is already finished, pixel for pixel. So short that Mesa has a fast path of its own for
+/// it.
 const FINISHED: &str = "
 in vec2 at;
 out vec4 color;
@@ -421,59 +422,60 @@ void main() {
     color = texture(plane0, at);
 }";
 
-/// Skärpan, för både OpenGL och Metal.
+/// The sharpening, for both OpenGL and Metal.
 pub(crate) const SHARPEN: &str = "
-// En mjuk kurva genom samma fyra grannar (kubisk B-spline).
+// A smooth curve through the same four neighbors (cubic B-spline).
 vec4 smoother(float x) {
     float y = 1.0 - x;
     return vec4(y * y * y, 4.0 - 6.0 * x * x + 3.0 * x * x * x, 4.0 - 6.0 * y * y + 3.0 * y * y * y, x * x * x) / 6.0;
 }
 
-// Det som skiljer från en mjukare bild, gånger skärpan. `soft` är medelvärdet runt
-// om, och av kvadraterna. Högst en del av spridningen där, så att kanter inte får en ring.
+// The difference from a softer picture, times the sharpness. `soft` is the mean around
+// it, and of the squares. At most a fraction of the spread there, so that edges get no ring.
 float sharper(float own, vec2 soft, float sharp) {
     float most = SHARP_ROOM * sqrt(max(soft.y - soft.x * soft.x, 0.0));
     return clamp(sharp * (own - soft.x), -most, most);
 }
 
-// Medelvärdet, och av kvadraterna, i en förminskad bild: punkten och de fyra närmaste.
+// The mean, and of the squares, in a shrunk picture: the pixel and the four nearest.
 vec2 around(float own, vec4 near) {
     return vec2(2.0 * own + dot(near, vec4(1.0)), 2.0 * own * own + dot(near, near)) / 6.0;
 }
 ";
 
-/// Så mycket får skärpan ändra en punkt, i delar av spridningen (standardavvikelsen) runt den.
+/// How much the sharpening may change a pixel, in fractions of the spread (standard deviation) around
+/// it.
 pub const SHARP_ROOM: f64 = 0.5;
 
-/// Ord i namnet på ritaren när det är processorn som ritar, inte ett grafikkort.
+/// Words in the renderer's name when the CPU does the drawing, not a GPU.
 const SOFTWARE: [&str; 7] =
     ["llvmpipe", "softpipe", "swiftshader", "software rasterizer", "software renderer", "gdi generic", "microsoft basic render"];
 
-/// Val i ritprogrammet som processorn får färdiga i stället för att pröva för
-/// varje punkt, och för varje val ett eget ritprogram. Noll är vad som är avslaget.
+/// Choices in the shader that the CPU gets resolved instead of testing them for
+/// every pixel, with a shader of its own for each choice. Zero is what is turned off.
 const CHOICES: [&str; 8] = ["quick", "larger", "deep", "dolby", "adapt", "toned", "sharp", "dither"];
 
-/// Så många sådana ritprogram sparas.
+/// How many such shaders are kept.
 const MOST_READY: usize = 8;
 
-/// Texturerna som bilden hämtas ur. Färgräkningen bryr sig inte om varifrån de
-/// kommer: en yta på grafikkortet kan läggas in här i stället för `textures`.
+/// The textures that the picture is fetched from. The color calculation does not care where they
+/// come from: a surface on the GPU can be put here instead of `textures`.
 #[derive(Clone, Copy)]
 struct Source {
     format: VideoFormat,
     textures: [u32; 3],
-    /// Vad en textur ger i rött och grönt, gånger det här, är bildens värde
-    /// (0 till 1023 för tio bitar). Så kan båda färgerna ligga i samma textur.
+    /// What a texture gives in red and green, times this, is the value of the picture
+    /// (0 to 1023 for ten bits). This way both chroma components can be in the same texture.
     pack: [[f32; 2]; 3],
-    /// Bilden kom direkt från kortet.
+    /// The picture came directly from the GPU.
     direct: bool,
-    /// Texturerna är kortets egna och har inga mellanstorlekar.
+    /// The textures are the GPU's own and have no mipmaps.
     bare: bool,
 }
 
 impl Source {
-    /// Ljusstyrkan i en textur och båda färgerna i en annan. `whole` är värdet
-    /// på en punkt som är full.
+    /// Luma in one texture and both chroma components in another. `whole` is the value
+    /// of a pixel that is full.
     fn direct(format: VideoFormat, [luma, chroma]: [u32; 2], whole: f32, bare: bool) -> Self {
         Self { format, textures: [luma, chroma, chroma], pack: [[whole, 0.0], [whole, 0.0], [0.0, whole]], direct: true, bare }
     }
@@ -482,78 +484,80 @@ impl Source {
 pub struct Renderer {
     gl: Gl,
     program: u32,
-    /// Processorn ritar. Då får det gå fort: rak blandning, och bara det som behövs.
+    /// The CPU does the drawing. Then it has to be fast: linear blending, and only what is needed.
     software: bool,
-    /// Ett svagt grafikkort får det lika enkelt, när det visar sig behövas.
+    /// A weak GPU gets it just as simple, when that turns out to be needed.
     ease: Ease,
     watch: Option<Watch>,
-    /// Bilden som processorn själv har räknat färdig, och hur den som ligger i texturen gjordes.
+    /// The picture that the CPU has finished itself, and how the one in the texture was made.
     flat: Flat,
     flat_shown: Option<(Arc<Picture>, Place, View, bool)>,
-    /// Texturens storlek och hur den ligger, vägen därifrån till ytan, och bufferten den kopieras ur.
+    /// The size of the texture and its orientation, the way from there to the surface, and the buffer it is
+    /// copied from.
     flat_kept: Option<([i32; 2], Way)>,
     outlet: Outlet,
     from: u32,
     finished: u32,
-    /// Ritprogrammen för båda, efter vilka av `CHOICES` som är på.
+    /// The shaders for both, by which of `CHOICES` are on.
     ready: Vec<(u32, u32)>,
-    /// Lägger undertexterna ovanpå.
+    /// Lays the subtitles on top.
     overlay: u32,
     array: u32,
-    /// Bildens tre plan, kurvorna för HDR, undertexterna, Dolby Vision, och den färdiga bilden.
+    /// The three planes of the picture, the curves for HDR, the subtitles, Dolby Vision, and the finished
+    /// picture.
     textures: [u32; 7],
-    /// Den omräkning som ligger i den sista.
+    /// The conversion that is in the last one.
     dolby: Option<Arc<Dolby>>,
-    /// Bilden som ritas, var den än kom ifrån.
+    /// The picture being drawn, wherever it came from.
     source: Source,
-    /// Hur dess färger räknas om till skärmen.
+    /// How its colors are converted for the screen.
     recipe: Option<Recipe>,
-    /// Ytan tar emot HDR: PQ i BT.2020.
+    /// The surface accepts HDR: PQ in BT.2020.
     wide: bool,
-    /// Tittarens val av läge och färger, och filens vridning i kvarts varv medurs.
+    /// The viewer's choice of position and colors, and the file's rotation in quarter turns clockwise.
     view: (View, u8),
-    /// Tar emot bilder från kortet, om OpenGL kan det.
+    /// Receives pictures from the GPU, if OpenGL can.
     share: Option<Share>,
-    /// Detsamma för Direct3D 11 i Windows.
+    /// The same for Direct3D 11 in Windows.
     #[cfg(not(target_vendor = "apple"))]
     dx: Option<dx::Share>,
-    /// Där bildens plan går den vägen till kortet.
+    /// Where the planes of the picture go to the GPU that way.
     buffers: Option<Buffers>,
-    /// Bilden som ligger i texturerna.
+    /// The picture that is in the textures.
     loaded: Option<Arc<Picture>>,
-    /// Bildens tre plan när den kommer genom minnet, och formatet de är gjorda för.
+    /// The three planes of the picture when it comes through memory, and the format they are made for.
     planes: ([u32; 3], Option<VideoFormat>),
-    /// Skapas när första undertexten kommer. Ett fel om typsnitt saknas.
+    /// Created when the first subtitle arrives. An error if fonts are missing.
     painter: Option<Result<Subtitles, String>>,
-    /// Texten som ligger i texturen, för vilken storlek på bilden, och var.
+    /// The text that is in the texture, for which picture size, and where.
     written: Option<(Arc<Vec<Cue>>, [i32; 2], [i32; 4])>,
-    /// Programmets egna bilder, och de som ligger på kortet.
+    /// The program's own pictures, and those that are on the GPU.
     overlays: Arc<Overlays>,
     on_card: BTreeMap<i32, overlays::Loaded>,
     overlay_uploads: usize,
-    /// Början på ritprogrammen i det här sammanhanget.
+    /// The beginning of the shaders in this context.
     head: &'static str,
-    /// Musiken som figur, och ritprogrammet och texturen för den, när de behövs.
+    /// The music as a figure, and the shader and texture for it, when they are needed.
     figure: Option<Arc<Figure>>,
     figures: u32,
     figure_texture: u32,
-    /// Tiden det tog att lägga den senaste bilden hos kortet, tills någon frågar.
+    /// The time it took to hand the latest picture to the GPU, until someone asks.
     upload_time: Duration,
 }
 
 impl Renderer {
-    /// `get` ger adressen till en funktion i OpenGL.
+    /// `get` returns the address of a function in OpenGL.
     ///
     /// # Safety
-    /// Ett sammanhang ska vara aktivt i tråden, och `get` ge rätt adresser.
-    /// Samma sammanhang ska vara aktivt vid alla andra anrop, och när den släpps.
+    /// A context must be current on the thread, and `get` must return the right addresses.
+    /// The same context must be current in all other calls, and when this is dropped.
     pub unsafe fn new(get: &dyn Fn(&CStr) -> *const c_void) -> Result<Self, String> {
         let gl = Gl::load(get)?;
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             let version = (gl.get_string)(0x1f02);
             if version.is_null() {
-                return Err("OpenGL är inte i gång i den här tråden".into());
+                return Err("OpenGL is not running in this thread".into());
             }
             let version = CStr::from_ptr(version).to_string_lossy();
             let name = (gl.get_string)(0x1f01);
@@ -589,7 +593,7 @@ impl Renderer {
     }
 
     unsafe fn build(&self, head: &str, fragment: &str) -> Result<u32, String> {
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             let program = (self.gl.create_program)();
             let constants = format!(
@@ -602,7 +606,7 @@ impl Renderer {
             let mut linked = 0;
             (self.gl.get_program)(program, 0x8b82, &mut linked);
             if linked == 0 && result.is_ok() {
-                result = Err("OpenGL kan inte sätta ihop ritprogrammet".into());
+                result = Err("OpenGL can't link the drawing program".into());
             }
             if result.is_err() {
                 (self.gl.delete_program)(program);
@@ -611,7 +615,7 @@ impl Renderer {
         }
     }
 
-    /// Ritprogrammet för de här valen, i `CHOICES` ordning. Grafikkort som hinner har ett för alla.
+    /// The shader for these choices, in the order of `CHOICES`. GPUs that keep up have one for all.
     unsafe fn chosen(&mut self, on: [bool; 8]) -> u32 {
         if !self.software && !self.ease.is_simple() {
             return self.program;
@@ -622,15 +626,15 @@ impl Renderer {
         }
         let mut text = FRAGMENT.to_string();
         for (name, on) in CHOICES.into_iter().zip(on) {
-            // Skärpan och mönstret har en styrka, som måste följa med när de är på.
+            // The sharpening and the pattern have a strength, which must be passed along when they are on.
             if !on || !matches!(name, "sharp" | "dither") {
                 let fixed = format!("const float {name} = {:?};", f32::from(u8::from(on)));
                 text = text.replace(&format!("uniform float {name};"), &fixed);
             }
         }
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
-            // Går det inte duger det vanliga.
+            // If it fails, the ordinary one will do.
             let made = self.build(self.head, &text).unwrap_or(self.program);
             if self.ready.len() >= MOST_READY {
                 self.forget(1);
@@ -640,20 +644,20 @@ impl Renderer {
         }
     }
 
-    /// Släpper de `count` äldsta.
+    /// Drops the `count` oldest.
     unsafe fn forget(&mut self, count: usize) {
         for (_, program) in self.ready.drain(..count.min(self.ready.len())) {
             if program != self.program {
-                // SAFETY: sammanhanget är aktivt.
+                // SAFETY: the context is current.
                 unsafe { (self.gl.delete_program)(program) };
             }
         }
     }
 
-    /// Lägger en del till programmet.
+    /// Adds a part to the program.
     unsafe fn compile(&self, program: u32, kind: u32, text: &str) -> Result<(), String> {
         let gl = &self.gl;
-        // SAFETY: sammanhanget är aktivt, och texten gäller under anropet.
+        // SAFETY: the context is current, and the text is valid during the call.
         unsafe {
             let shader = (gl.create_shader)(kind);
             (gl.shader_source)(shader, 1, &text.as_ptr().cast(), &(text.len() as i32));
@@ -665,10 +669,10 @@ impl Renderer {
                 (gl.shader_log)(shader, log.len() as i32 - 1, std::ptr::null_mut(), log.as_mut_ptr().cast());
             }
             (gl.attach_shader)(program, shader);
-            (gl.delete_shader)(shader); // Lever kvar så länge programmet gör det.
+            (gl.delete_shader)(shader); // Lives on as long as the program does.
             if done == 0 {
                 let log = CStr::from_bytes_until_nul(&log).unwrap_or_default().to_string_lossy();
-                return Err(format!("OpenGL godkänner inte ritprogrammet: {log}"));
+                return Err(format!("OpenGL rejects the drawing program: {log}"));
             }
         }
         Ok(())
@@ -683,7 +687,8 @@ impl Renderer {
         self.upload_time = begun.elapsed();
     }
 
-    /// Så lång tid tog det att lägga bilden hos kortet, om det gjordes sedan förra frågan.
+    /// How long it took to hand the picture to the GPU, if that was done since the last time this was
+    /// asked.
     pub fn take_upload_time(&mut self) -> Duration {
         std::mem::take(&mut self.upload_time)
     }
@@ -692,7 +697,7 @@ impl Renderer {
         let format = picture.format;
         let last = self.loaded.replace(picture.clone());
         if let Some(share) = &mut self.share {
-            // SAFETY: sammanhanget är aktivt.
+            // SAFETY: the context is current.
             let direct = unsafe {
                 if let Some(last) = last {
                     share.leave(last);
@@ -706,9 +711,9 @@ impl Renderer {
             }
         }
         #[cfg(not(target_vendor = "apple"))]
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         if let Some(textures) = self.dx.as_mut().and_then(|dx| unsafe { dx.textures(picture) }) {
-            // Tio bitar ligger överst i sexton.
+            // Ten bits are at the top of sixteen.
             let whole = if format.depth.0 > 8 { 65535.0 / f32::from(1u16 << (16 - format.depth.0)) } else { 255.0 };
             self.source = Source::direct(format, textures, whole, false);
             return;
@@ -716,9 +721,9 @@ impl Renderer {
         let gl = &self.gl;
         let kept = self.planes.1.is_some_and(|old| (0..3).all(|n| old.plane(n) == format.plane(n)) && old.sampling == format.sampling && old.depth == format.depth);
         if !kept {
-            // Nya texturer, inte de gamla i ny storlek: har den förra bilden förminskats ligger
-            // dess mellanstorlekar kvar, och då flyttar en Mac om varje ny bild med processorn.
-            // SAFETY: sammanhanget är aktivt, och noll får släppas.
+            // New textures, not the old ones in a new size: if the previous picture was shrunk, its
+            // mipmaps are still there, and then a Mac rearranges every new picture with the CPU.
+            // SAFETY: the context is current, and zero may be deleted.
             unsafe {
                 (gl.delete_textures)(3, self.planes.0.as_ptr());
                 (gl.gen_textures)(3, self.planes.0.as_mut_ptr());
@@ -726,7 +731,7 @@ impl Renderer {
         }
         let textures = self.planes.0;
         let buffers = self.buffers.as_ref().filter(|_| BUFFERED.load(Relaxed) && !self.software);
-        // SAFETY: varje plan rymmer sina rader, och UNPACK_ROW_LENGTH säger hur långt det är mellan dem.
+        // SAFETY: each plane holds its rows, and UNPACK_ROW_LENGTH says how far apart they are.
         unsafe {
             (gl.bind_buffer)(UNPACK, 0);
             for (what, value) in [(0x0cf5, 1), (0x0cf3, 0), (0x0cf4, 0)] {
@@ -736,7 +741,7 @@ impl Renderer {
                 let view = picture.plane(n);
                 (gl.bind_texture)(TEXTURE, textures[n]);
                 (gl.pixel_store)(0x0cf2, view.stride as i32);
-                // Svartvitt har inga färgplan: en punkt räcker, och den räknas som noll.
+                // Black and white has no chroma planes: one pixel is enough, and it counts as zero.
                 let empty = view.width == 0 || view.height == 0;
                 let (w, h) = if empty { (1, 1) } else { (view.width as i32, view.height as i32) };
                 let buffers = buffers.filter(|_| !empty);
@@ -766,16 +771,16 @@ impl Renderer {
         self.planes.1 = Some(format);
     }
 
-    /// Släpper bilden från kortet, om den som ritades sist var en sådan.
+    /// Releases the picture from the GPU, if the one drawn last was such a picture.
     fn release(&mut self) {
         #[cfg(not(target_vendor = "apple"))]
         if let Some(dx) = &mut self.dx {
             self.loaded.take_if(|picture| matches!(&picture.pixels, Pixels::Card { owner, .. } if dx::takes(&**owner)));
-            // SAFETY: sammanhanget är aktivt.
+            // SAFETY: the context is current.
             unsafe { dx.sweep() };
         }
         let Some(share) = &mut self.share else { return };
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             if let Some(picture) = self.loaded.take_if(|picture| matches!(picture.pixels, Pixels::Card { .. })) {
                 share.leave(picture);
@@ -784,8 +789,8 @@ impl Renderer {
         }
     }
 
-    /// Ritar från kortet när det går, eller alltid genom datorns minne. Säger
-    /// om det går. För den som mäter.
+    /// Draws from the GPU when possible, or always through the computer's memory. Says
+    /// whether it is possible. For those who measure.
     pub fn set_direct(&mut self, on: bool) -> bool {
         self.release();
         #[cfg(not(target_vendor = "apple"))]
@@ -801,47 +806,48 @@ impl Renderer {
         self.share.is_some()
     }
 
-    /// Processorn ritar, så att det måste få gå fort.
+    /// The CPU does the drawing, so it has to be fast.
     pub fn software(&self) -> bool {
         self.software
     }
 
-    /// Så många bilder hann inte ritas sedan förra gången, med så många sekunder mellan bilderna.
+    /// This many pictures were not drawn in time since the last call, with this many seconds between the
+    /// pictures.
     pub fn missed(&mut self, count: u64, apart: f64) {
         if !self.software && self.watch.is_some() {
             self.ease.missed(count, apart, Instant::now());
         }
     }
 
-    /// Grafikkortet hinner inte med den noga ritningen, så det ritas enklare.
+    /// The GPU cannot keep up with the careful drawing, so the drawing is simpler.
     pub fn eased(&self) -> bool {
         self.ease.is_simple()
     }
 
-    /// Ritar som på ett grafikkort även om det är processorn som gör det, eller
-    /// tvärtom. För den som provar.
+    /// Draws as on a GPU even if it is the CPU that does it, or
+    /// the reverse. For those who test.
     pub fn set_software(&mut self, on: bool) {
         self.software = on;
     }
 
-    /// Den som ritades sist kom direkt från kortet.
+    /// The one drawn last came directly from the GPU.
     pub fn direct(&self) -> bool {
         self.source.direct
     }
 
-    /// Säger att ytan tar emot HDR, som PQ i BT.2020. Då skickas PQ vidare som
-    /// den är, och allt annat räknas om dit.
+    /// Says that the surface accepts HDR, as PQ in BT.2020. Then PQ is passed on as
+    /// it is, and everything else is converted to it.
     pub fn set_hdr(&mut self, wide: bool) {
         self.wide = wide;
     }
 
-    /// Tittarens färger, form, zoom, utsnitt och vridning, från nästa `draw`.
-    /// `own` är filens vridning i kvarts varv medurs.
+    /// The viewer's colors, shape, zoom, crop and rotation, from the next `draw`.
+    /// `own` is the file's rotation in quarter turns clockwise.
     pub fn set_view(&mut self, view: View, own: u8) {
         self.view = (view, own);
     }
 
-    /// Räknar ut hur bildens färger ska visas, när uppgifterna är nya.
+    /// Computes how the colors of the picture are to be shown, when the information is new.
     fn adapt(&mut self, format: &VideoFormat) {
         let mapping = self.view.0.mapping;
         if self.recipe.as_ref().is_some_and(|r| r.fits(format, self.wide, mapping)) {
@@ -854,10 +860,10 @@ impl Renderer {
         self.recipe = Some(recipe);
     }
 
-    /// Lägger rader med par av flyttal i en textur.
+    /// Puts rows of pairs of floats in a texture.
     fn table(&self, texture: usize, pairs: &[[f32; 2]], width: usize) {
         let gl = &self.gl;
-        // SAFETY: tabellen rymmer raderna.
+        // SAFETY: the table holds the rows.
         unsafe {
             (gl.bind_buffer)(UNPACK, 0);
             (gl.bind_texture)(TEXTURE, self.textures[texture]);
@@ -871,13 +877,13 @@ impl Renderer {
         }
     }
 
-    /// Varför undertexter inte går att visa.
+    /// Why subtitles cannot be shown.
     pub fn text_error(&self) -> Option<&str> {
         self.painter.as_ref()?.as_ref().err().map(String::as_str)
     }
 
-    /// Ritar texten i minnet och skickar den till grafikkortet, när den är ny.
-    /// Ger rutan den täcker, räknat från bildens övre vänstra hörn.
+    /// Draws the text in memory and sends it to the GPU, when it is new.
+    /// Returns the box it covers, counted from the top left corner of the picture.
     fn write(&mut self, cues: &Arc<Vec<Cue>>, width: i32, height: i32) -> Option<[i32; 4]> {
         if let Some((old, size, area)) = &self.written
             && Arc::ptr_eq(old, cues)
@@ -891,7 +897,7 @@ impl Renderer {
         let area = canvas.painted.map_or([0; 4], |[l, t, r, b]| [l, t, r - l, b - t].map(|v| v as i32));
         let gl = &self.gl;
         if area[2] > 0 {
-            // SAFETY: rutan ligger inom ytan, och UNPACK_ROW_LENGTH säger hur lång en rad är.
+            // SAFETY: the box lies within the surface, and UNPACK_ROW_LENGTH says how long a row is.
             unsafe {
                 (gl.bind_buffer)(UNPACK, 0);
                 (gl.bind_texture)(TEXTURE, self.textures[TEXT]);
@@ -911,9 +917,9 @@ impl Renderer {
         Some(area)
     }
 
-    /// Lägger texten över bilden, som ligger på `x`, `y`, `w` och `h`.
+    /// Lays the text over the picture, which is at `x`, `y`, `w` and `h`.
     unsafe fn overlay(&mut self, cues: &Arc<Vec<Cue>>, [x, y, w, h]: [i32; 4], turned: bool) {
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             (self.gl.active_texture)(0x84c0);
             let Some([left, top, width, height]) = self.write(cues, w, h).filter(|a| a[2] > 0) else { return };
@@ -922,10 +928,10 @@ impl Renderer {
         }
     }
 
-    /// Lägger en textur över det som redan är ritat. `swapped` när blått ligger först.
+    /// Lays a texture over what is already drawn. `swapped` when blue comes first.
     unsafe fn lay(&self, texture: u32, [x, y, width, height]: [i32; 4], turned: bool, swapped: bool) {
         let gl = &self.gl;
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             (gl.viewport)(x, y, width, height);
             (gl.bind_texture)(TEXTURE, texture);
@@ -938,7 +944,7 @@ impl Renderer {
             (gl.uniform_float)((gl.uniform_location)(self.overlay, c"swapped".as_ptr()), if swapped { 1.0 } else { 0.0 });
             let gamut = columns(light::between(Primaries::Bt709, Primaries::Bt2020));
             (gl.uniform_matrix)((gl.uniform_location)(self.overlay, c"gamut".as_ptr()), 1, 0, gamut.as_ptr());
-            // Färgerna är redan multiplicerade med täckningen.
+            // The colors are already multiplied by the coverage.
             (gl.enable)(0x0be2);
             (gl.blend_equation)(0x8006);
             (gl.blend)(1, 0x0303, 1, 0x0303);
@@ -947,15 +953,15 @@ impl Renderer {
         }
     }
 
-    /// Ritar bilden mitt i en yta på `width` gånger `height`, med svart runt om.
-    /// `turned` när första raden ska ligga överst i fönstret, som i Qt.
-    /// Utan bild blir det svart. Efteråt är inget program, ingen textur och
-    /// ingen buffert vald, och blandning, djup och sax är avslagna.
-    /// `text` läggs över bilden i skärmens upplösning, och överst det från `set_overlays`.
+    /// Draws the picture in the middle of a surface of `width` by `height`, with black around it. `turned`
+    /// when the first row should be at the top of the window, as in Qt. Without a picture it is black.
+    /// Afterwards no program, no texture and no buffer is bound, and blending, depth and scissor are turned
+    /// off. `text` is laid over the picture in the resolution of the screen, and on top whatever is from
+    /// `set_overlays`.
     pub fn draw(
         &mut self, picture: Option<&Arc<Picture>>, text: Option<&Arc<Vec<Cue>>>, framebuffer: u32, width: i32, height: i32, turned: bool,
     ) {
-        // SAFETY: sammanhanget är aktivt, enligt löftet i `new`.
+        // SAFETY: the context is current, as promised in `new`.
         unsafe {
             let gl = &self.gl;
             (gl.active_texture)(0x84c0);
@@ -966,12 +972,12 @@ impl Renderer {
             (gl.color_mask)(1, 1, 1, 1);
             (gl.viewport)(0, 0, width, height);
             (gl.clear_color)(0.0, 0.0, 0.0, 1.0);
-            // Utan grafikkort kostar det, så där väntar det tills det syns att det behövs.
+            // Without a GPU it has a cost, so there it waits until it is clear that it is needed.
             if picture.is_none() || !self.software {
                 (gl.clear)(0x4000);
             }
             if picture.is_none() {
-                self.release(); // Så att kortet får tillbaka sitt när inget spelas.
+                self.release(); // So that the GPU gets its resources back when nothing is playing.
                 self.flat_shown = None;
             }
             if width <= 0 || height <= 0 {
@@ -994,8 +1000,8 @@ impl Renderer {
         }
     }
 
-    /// Utan grafikkort: räknar bilden färdig här och låter OpenGL lägga ut den. Ger var den
-    /// hamnade, eller `None` när OpenGL måste räkna själv.
+    /// Without a GPU: finishes the picture here and lets OpenGL put it out. Returns where it
+    /// ended up, or `None` when OpenGL has to do the calculation itself.
     unsafe fn finish(&mut self, picture: &Arc<Picture>, framebuffer: u32, width: i32, height: i32, turned: bool) -> Option<[i32; 4]> {
         let (view, own) = &self.view;
         let recipe = self.recipe.as_ref()?;
@@ -1015,13 +1021,13 @@ impl Renderer {
         let kept = self.flat_kept == Some(([w, h], way));
         let gl = &self.gl;
         let mut begun = Instant::now();
-        // SAFETY: sammanhanget är aktivt, och `pixels` rymmer ytan.
+        // SAFETY: the context is current, and `pixels` holds the surface.
         unsafe {
             if !kept || !self.flat_shown.as_ref().is_some_and(same) {
                 let pixels = self.flat.paint(picture, recipe, tone, &place, &Placing::new(format, &place), turned, way.blue_first())?;
                 if measured {
                     (gl.finish)();
-                    while (gl.get_error)() != 0 {} // Någon annans.
+                    while (gl.get_error)() != 0 {} // Someone else's.
                     begun = Instant::now();
                 }
                 (gl.bind_buffer)(UNPACK, 0);
@@ -1039,7 +1045,7 @@ impl Renderer {
                     self.flat_kept = Some(([w, h], way));
                 }
                 self.flat_shown = Some((picture.clone(), place, *view, turned));
-                // Den gamla vägens bild ska inte ligga kvar i minnet.
+                // The picture from the old way should not stay in memory.
                 self.release();
                 self.loaded = None;
             }
@@ -1066,7 +1072,7 @@ impl Renderer {
             }
             if measured {
                 (gl.finish)();
-                // Gick det inte alls provas nästa väg med samma bild.
+                // If it did not work at all, the next way is tried with the same picture.
                 let good = (gl.get_error)() == 0;
                 self.outlet.took(good.then(|| begun.elapsed()));
                 if !good && way.copy {
@@ -1074,15 +1080,15 @@ impl Renderer {
                 }
             }
         }
-        // Undertexterna ritas ovanpå, också efter en kopia.
-        // SAFETY: som ovan.
+        // The subtitles are drawn on top, also after a copy.
+        // SAFETY: as above.
         unsafe { (self.gl.bind_array)(self.array) };
         Some(area)
     }
 
-    /// Ritar bilden med text, på en yta som redan är svart.
+    /// Draws the picture with text, on a surface that is already black.
     unsafe fn paint(&mut self, picture: &Arc<Picture>, text: Option<&Arc<Vec<Cue>>>, framebuffer: u32, width: i32, height: i32, turned: bool) {
-        // SAFETY: sammanhanget är aktivt.
+        // SAFETY: the context is current.
         unsafe {
             self.adapt(&picture.format);
             if let Some(area) = self.finish(picture, framebuffer, width, height, turned) {
@@ -1095,7 +1101,7 @@ impl Renderer {
                 (self.gl.clear)(0x4000);
             }
             self.upload(picture);
-            // Oftast är omräkningen samma för många bilder i rad.
+            // Usually the conversion is the same for many pictures in a row.
             if let Some(own) = picture.dolby.as_ref().filter(|own| self.dolby.as_ref().is_none_or(|old| !Arc::ptr_eq(old, own))) {
                 self.table(DOLBY, &own.table(), dolby::TABLE.0);
                 self.dolby = Some(own.clone());
@@ -1107,21 +1113,21 @@ impl Renderer {
             let place = view.place(subject, width, height);
             let tone = view.tone(recipe.weights[0], recipe.weights[1]);
             let placing = Placing::new(&format, &place);
-            // Platsen räknas uppifrån, och OpenGL räknar nerifrån.
+            // The position is counted from the top, and OpenGL counts from the bottom.
             let [x, top, w, h] = place.area;
             let y = if turned { height - top - h } else { top };
             (self.gl.viewport)(x, y, w, h);
             let map = place.map;
             let (smaller, deep) = (placing.smaller, bare || format.depth.0 > 8 || format.depth.1 > 8);
             let sharp = view.sharpness.clamp(0.0, SHARPEST);
-            // Ändrade färger hamnar mellan stegen, även med åtta bitar.
+            // Changed colors end up between the steps, even with eight bits.
             let dither = if tone.is_some() { recipe.step } else { recipe.dither };
             let adapt = recipe.plan.is_some();
-            // Den som har valt skärpa ska få den.
+            // Whoever has chosen sharpness should get it.
             let quick = !smaller && sharp == 0.0;
             let kind = [deep, picture.dolby.is_some(), adapt, tone.is_some(), sharp > 0.0].iter().fold(0, |kind, &on| kind << 1 | u32::from(on));
             self.ease.simple(([format.width, format.height], [w, h], kind), Instant::now());
-            // Den som inte hinner visar basbilden i profil 7 och 8. Den är också rätt.
+            // If there is no time, the base picture in profile 7 and 8 is shown. It is also correct.
             let slow = self.software || self.ease.is_simple();
             let bent = picture.dolby.as_ref().filter(|own| !own.over || !slow);
             let program = self.chosen([quick, !smaller, deep, bent.is_some(), adapt, tone.is_some(), sharp > 0.0, dither != 0.0]);
@@ -1133,8 +1139,8 @@ impl Renderer {
                 (gl.active_texture)(0x84c0 + n as u32);
                 (gl.bind_texture)(TEXTURE, texture);
                 if n < CURVES {
-                    // Utan mellanstorlekar flimrar en bild som förminskas mycket.
-                    // Med fler bitar räknar ritprogrammet medelvärdet självt.
+                    // Without mipmaps a picture that is shrunk a lot flickers.
+                    // With more bits the shader computes the mean itself.
                     let between = smaller && !deep;
                     (gl.tex_parameter)(TEXTURE, 0x2801, if between { MIPMAPS } else { LINEAR });
                     if between {
@@ -1169,7 +1175,7 @@ impl Renderer {
             vector(c"across", [map[0], map[1], map[2]]);
             vector(c"down", [map[3], map[4], map[5]]);
             float(c"sharp", sharp);
-            // I rött, grönt och blått ligger bara grönt i första planet, men alla ska ändras lika.
+            // In red, green and blue only green is in the first plane, but all should be changed equally.
             flag(c"every", format.colours().matrix == Matrix::Rgb);
             flag(c"toned", tone.is_some());
             if let Some(tone) = &tone {
@@ -1203,7 +1209,7 @@ impl Renderer {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
-        // SAFETY: enligt löftet i `new`. Noll får släppas.
+        // SAFETY: as promised in `new`. Zero may be deleted.
         unsafe {
             self.release();
             if let Some(share) = &mut self.share {
@@ -1234,13 +1240,13 @@ impl Drop for Renderer {
     }
 }
 
-/// Första talen i "4.6 (Core Profile) Mesa".
+/// The first numbers in "4.6 (Core Profile) Mesa".
 fn number(version: &str) -> (u32, u32) {
     let mut parts = version.split(|c: char| !c.is_ascii_digit()).map(|p| p.parse().unwrap_or(0));
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
-/// Som OpenGL vill ha den, kolumn för kolumn.
+/// As OpenGL wants it, column by column.
 fn columns(grid: Grid) -> [f32; 9] {
     std::array::from_fn(|n| grid[n % 3][n / 3] as f32)
 }

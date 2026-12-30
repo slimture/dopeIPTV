@@ -1,5 +1,5 @@
-//! Fel från nätet. Adresser innehåller lösenord, så ett fel visar aldrig mer
-//! än protokoll och dator.
+//! Errors from the network. Addresses contain passwords, so an error never shows more
+//! than protocol and host.
 use crate::protect::Systems;
 use std::fmt;
 use std::io::ErrorKind;
@@ -8,79 +8,81 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
     Cancelled,
-    /// Adressen går inte att förstå.
+    /// The address cannot be understood.
     Address(&'static str),
     Resolve,
     Io(ErrorKind),
     Timeout,
-    /// Säker anslutning gick inte, till exempel för att certifikatet är fel.
+    /// A secure connection was not possible, for example because the certificate is wrong.
     Tls(String),
     Status { code: u16, retry_after: Option<Duration> },
-    /// Förbindelsen stängdes innan allt hade kommit.
+    /// The connection was closed before everything had arrived.
     Closed,
     Malformed(&'static str),
     TooLarge(&'static str),
     Unsupported(&'static str),
-    /// Låst med system som vi inte kan öppna.
+    /// Encrypted with systems that we cannot open.
     Locked(Systems),
     Redirects,
-    /// Listan pekar på en adress med ett protokoll som appen inte tillåter.
+    /// The list points to an address with a protocol that the app does not allow.
     Denied(&'static str),
-    /// Listan pekar bara på listor, eller på inget.
+    /// The list only points to lists, or to nothing.
     Pointless,
-    /// Svaret är något annat än bild och ljud.
+    /// The response is something other than video and audio.
     NotMedia,
 }
 
-/// Vad felet betyder för den som tittar. Talen är desamma i C och ändras aldrig.
+/// What the error means for the viewer. The numbers are the same in C and never change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Cause {
-    /// Kontot används redan på så många ställen som det får.
+    /// The account is already used in as many places as it may be.
     Full = 1,
-    /// Kontot finns inte, har gått ut eller har fel lösenord.
+    /// The account does not exist, has expired or has the wrong password.
     Login = 2,
-    /// Tjänsten nekar just den här kanalen, eller släpper inte in oss alls.
+    /// The service denies this particular channel, or does not let us in at all.
     Blocked = 3,
-    /// Kanalen finns inte eller sänder inte.
+    /// The channel does not exist or is not broadcasting.
     Missing = 4,
-    /// Servern är trasig eller tar inte emot.
+    /// The server is broken or does not accept us.
     Down = 5,
-    /// Det som kom går inte att spela.
+    /// What arrived cannot be played.
     Format = 6,
-    /// Servern svarar, men inget kommer.
+    /// The server answers, but nothing arrives.
     Silent = 7,
-    /// Vi når inte servern: fel namn, eller inget nät.
+    /// We cannot reach the server: wrong name, or no network.
     Unreachable = 8,
-    /// Den säkra anslutningen går inte att lita på.
+    /// The secure connection cannot be trusted.
     Insecure = 9,
-    /// Spåret går inte att lägga i det valda formatet. Bara när något sparas.
+    /// The track cannot be put in the chosen format. Only when something is saved.
     Container = 10,
-    /// Disken är full. Bara när något sparas, som nästa.
+    /// The disk is full. Only when something is saved, like the next one.
     DiskFull = 11,
-    /// Det går inte att skriva: ingen mapp, ingen rätt, eller filen finns redan.
+    /// It is not possible to write: no folder, no permission, or the file already exists.
     Disk = 12,
-    /// Nyckeln till det som är krypterat saknas eller passar inte.
+    /// The key to what is encrypted is missing or does not fit.
     Key = 13,
-    /// Adressen leder till ett protokoll som appen inte tillåter.
+    /// The address leads to a protocol that the app does not allow.
     Denied = 14,
-    /// En fil som inte finns eller inte får läsas.
+    /// A file that does not exist or may not be read.
     File = 15,
+    /// The file ended before the length that it states itself.
+    Cut = 16,
     Other = 100,
 }
 
 impl Cause {
-    /// Orsaken med det talet, som i C.
+    /// The cause with that number, as in C.
     pub fn numbered(number: i32) -> Option<Self> {
         let all = [
             Self::Full, Self::Login, Self::Blocked, Self::Missing, Self::Down, Self::Format, Self::Silent, Self::Unreachable, Self::Insecure, Self::Container, Self::DiskFull,
-            Self::Disk, Self::Key, Self::Denied, Self::File, Self::Other,
+            Self::Disk, Self::Key, Self::Denied, Self::File, Self::Cut, Self::Other,
         ];
         all.into_iter().find(|cause| *cause as i32 == number)
     }
 
-    /// Servrar säger ofta mer i sidan de skickar än i siffran. Orden är
-    /// gissade, inte kontrollerade mot riktiga tjänster.
+    /// Servers often say more in the page they send than in the number. The words are
+    /// guessed, not checked against real services.
     pub fn from_page(page: &[u8]) -> Option<Self> {
         let page = String::from_utf8_lossy(&page[..page.len().min(4096)]).to_lowercase();
         let any = |words: &[&str]| words.iter().any(|w| page.contains(w));
@@ -101,9 +103,9 @@ impl Cause {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     pub kind: Kind,
-    /// Det vi vet utöver siffran.
+    /// What we know besides the number.
     hint: Option<Cause>,
-    /// Protokoll och dator, inget mer.
+    /// Protocol and host, nothing more.
     place: Option<String>,
 }
 
@@ -119,18 +121,18 @@ impl Error {
         self
     }
 
-    /// Samma fel, utan att säga var.
+    /// The same error, without saying where.
     pub(super) fn nowhere(self) -> Self {
         Self { place: None, ..self }
     }
 
-    /// Som `at`, för adresser som inte är HTTP. Bara protokoll och dator.
+    /// Like `at`, for addresses that are not HTTP. Only protocol and host.
     pub(super) fn from_place(mut self, scheme: &str, host: &str) -> Self {
         self.place.get_or_insert_with(|| format!("{scheme}://{host}"));
         self
     }
 
-    /// Vad det troligen beror på, när siffran själv inte säger det tydligt.
+    /// What the likely reason is, when the number itself does not say it clearly.
     pub fn because(mut self, cause: Option<Cause>) -> Self {
         self.hint = self.hint.or(cause);
         self
@@ -138,12 +140,12 @@ impl Error {
 
     pub fn cause(&self) -> Cause {
         match &self.kind {
-            // 458 och 509 är ingen standard, men sägs användas så.
+            // 458 and 509 are not standard, but are said to be used this way.
             Kind::Status { code: 429 | 458 | 509, .. } => Cause::Full,
             Kind::Status { code, .. } => self.hint.unwrap_or(match code {
                 401 => Cause::Login,
                 403 | 451 => Cause::Blocked,
-                // Flera tjänster svarar 407 på en kanal som finns men inte sänder just nu.
+                // Several services answer 407 for a channel that exists but is not broadcasting right now.
                 404 | 407 | 410 => Cause::Missing,
                 500.. => Cause::Down,
                 _ => Cause::Other,
@@ -165,12 +167,12 @@ impl Error {
         self.kind == Kind::Cancelled
     }
 
-    /// Förbindelsen dog, utan att servern sade varför.
+    /// The connection died, without the server saying why.
     pub fn is_broken(&self) -> bool {
         matches!(self.kind, Kind::Closed | Kind::Io(ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe))
     }
 
-    /// Blir det inte bättre av att försöka igen?
+    /// Does it not get better by trying again?
     pub fn is_final(&self) -> bool {
         matches!(
             self.kind,
@@ -196,29 +198,29 @@ impl fmt::Display for Error {
     }
 }
 
-/// Felet utan adress, inte ens datorns namn.
+/// The error without an address, not even the name of the host.
 impl fmt::Display for Kind {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Kind::Cancelled => write!(f, "avbrutet"),
-            Kind::Address(why) => write!(f, "adressen går inte att använda: {why}"),
-            Kind::Resolve => write!(f, "datorn finns inte, eller så saknas nät"),
-            Kind::Io(ErrorKind::ConnectionRefused) => write!(f, "servern tar inte emot"),
-            Kind::Io(ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) => write!(f, "förbindelsen bröts"),
-            Kind::Io(ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown) => write!(f, "servern går inte att nå"),
-            Kind::Io(kind) => write!(f, "nätet: {kind}"),
-            Kind::Timeout => write!(f, "inget svar i tid"),
-            Kind::Tls(why) => write!(f, "säker anslutning gick inte: {why}"),
-            Kind::Status { code, .. } => write!(f, "servern svarade {code}"),
-            Kind::Closed => write!(f, "servern stängde för tidigt"),
-            Kind::Malformed(what) => write!(f, "obegripligt svar: {what}"),
-            Kind::TooLarge(what) => write!(f, "orimligt stort: {what}"),
-            Kind::Unsupported(what) => write!(f, "stöds inte än: {what}"),
-            Kind::Locked(systems) => write!(f, "strömmen är låst med {systems}, som inte stöds här"),
-            Kind::Redirects => write!(f, "för många omdirigeringar"),
-            Kind::Denied(what) => write!(f, "adressen i listan får inte följas: {what}"),
-            Kind::Pointless => write!(f, "listan leder bara till andra listor, eller till inget"),
-            Kind::NotMedia => write!(f, "svaret är varken bild eller ljud"),
+            Kind::Cancelled => write!(f, "cancelled"),
+            Kind::Address(why) => write!(f, "the address can't be used: {why}"),
+            Kind::Resolve => write!(f, "the host does not exist, or there is no network"),
+            Kind::Io(ErrorKind::ConnectionRefused) => write!(f, "the server refuses the connection"),
+            Kind::Io(ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) => write!(f, "the connection was lost"),
+            Kind::Io(ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown) => write!(f, "the server can't be reached"),
+            Kind::Io(kind) => write!(f, "the network: {kind}"),
+            Kind::Timeout => write!(f, "no answer in time"),
+            Kind::Tls(why) => write!(f, "a secure connection failed: {why}"),
+            Kind::Status { code, .. } => write!(f, "the server answered {code}"),
+            Kind::Closed => write!(f, "the server closed too early"),
+            Kind::Malformed(what) => write!(f, "incomprehensible answer: {what}"),
+            Kind::TooLarge(what) => write!(f, "unreasonably large: {what}"),
+            Kind::Unsupported(what) => write!(f, "not supported yet: {what}"),
+            Kind::Locked(systems) => write!(f, "the stream is locked with {systems}, which is not supported here"),
+            Kind::Redirects => write!(f, "too many redirects"),
+            Kind::Denied(what) => write!(f, "the address in the playlist must not be followed: {what}"),
+            Kind::Pointless => write!(f, "the playlist only leads to other playlists, or to nothing"),
+            Kind::NotMedia => write!(f, "the answer is neither picture nor sound"),
         }
     }
 }
@@ -228,22 +230,23 @@ impl std::error::Error for Error {}
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
-            Self::Full => "kontot används redan",
-            Self::Login => "kontot godkänns inte",
-            Self::Blocked => "tjänsten nekar kanalen",
-            Self::Missing => "kanalen sänder inte",
-            Self::Down => "servern fungerar inte",
-            Self::Format => "det går inte att spela",
-            Self::Silent => "servern är tyst",
-            Self::Unreachable => "servern går inte att nå",
-            Self::Insecure => "anslutningen är inte säker",
-            Self::Container => "ryms inte i formatet",
-            Self::DiskFull => "disken är full",
-            Self::Disk => "det går inte att skriva",
-            Self::Key => "nyckeln saknas eller passar inte",
-            Self::Denied => "adressen får inte följas",
-            Self::File => "filen finns inte eller får inte läsas",
-            Self::Other => "okänd orsak",
+            Self::Full => "the account is already in use",
+            Self::Login => "the account is not accepted",
+            Self::Blocked => "the service refuses the channel",
+            Self::Missing => "the channel is not broadcasting",
+            Self::Down => "the server is not working",
+            Self::Format => "it can't be played",
+            Self::Silent => "the server is silent",
+            Self::Unreachable => "the server can't be reached",
+            Self::Insecure => "the connection is not secure",
+            Self::Container => "does not fit in the format",
+            Self::DiskFull => "the disk is full",
+            Self::Disk => "it can't be written",
+            Self::Key => "the key is missing or does not fit",
+            Self::Denied => "the address must not be followed",
+            Self::File => "the file does not exist or must not be read",
+            Self::Cut => "the file ended too early",
+            Self::Other => "unknown cause",
         })
     }
 }
@@ -267,6 +270,6 @@ mod tests {
         }
         assert_eq!(Error::from(Kind::Resolve).cause(), Cause::Unreachable);
         assert_eq!((Error::from(Kind::Unsupported("")).because(Some(Cause::Key)).cause(), Cause::numbered(13)), (Cause::Key, Some(Cause::Key)));
-        assert_eq!((Cause::numbered(15), Cause::numbered(16)), (Some(Cause::File), None));
+        assert_eq!((Cause::numbered(16), Cause::numbered(17)), (Some(Cause::Cut), None));
     }
 }

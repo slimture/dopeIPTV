@@ -1,6 +1,6 @@
-//! MPEG-4 del 2 (ISO 14496-2), Simple och Advanced Simple Profile: det som
-//! Xvid och DivX gör, med B-bilder, fjärdedels punkter, rörelse för hela bilden
-//! och sammanflätning. Skriven efter standarden.
+//! MPEG-4 part 2 (ISO 14496-2), Simple and Advanced Simple Profile: what Xvid and DivX make,
+//! with B pictures, quarter pixels, motion for the whole picture and interlacing. Written from
+//! the standard.
 mod block;
 mod header;
 pub(super) mod motion;
@@ -17,7 +17,7 @@ use picture::{Distance, Moved, Work};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// En bild som andra bygger på.
+/// A picture that others build on.
 #[derive(Clone)]
 struct Reference {
     planes: Arc<[Plane; 3]>,
@@ -25,42 +25,42 @@ struct Reference {
     picture: Picture,
 }
 
-/// Bildernas egen klocka, i strömmens steg.
+/// The pictures' own clock, in the stream's steps.
 #[derive(Clone, Copy, Default)]
 struct Clock {
-    /// Hela sekunder, vid den senaste bilden som andra bygger på och den före.
+    /// Whole seconds, at the latest picture that others build on and the one before.
     seconds: [i64; 2],
-    /// Den senaste sådana bildens tid, och hur långt det var från den före.
+    /// The time of the latest such picture, and how far it was from the one before.
     last: i64,
     apart: i64,
-    /// En bilds längd, när strömmen inte säger den.
+    /// The length of a picture, when the stream does not say it.
     frame: i64,
 }
 
 pub struct Decoder {
-    /// Det strömmen inte säger om färgerna, men filen gör.
+    /// What the stream does not say about the colors, but the file does.
     pub described: Option<ColourInfo>,
     colour: Option<ColourInfo>,
     version: u32,
     layer: Option<Arc<Layer>>,
     clock: Clock,
-    /// Näst senaste och senaste bilden som andra bygger på.
+    /// The second latest and the latest picture that others build on.
     references: [Option<Reference>; 2],
-    /// Den senaste referensen har inte visats än. Med sin tid i strömmens steg.
+    /// The latest reference has not been shown yet. With its time in the stream's steps.
     held: Option<(Picture, i64)>,
-    /// En bild som tog slut för tidigt: resten kan ligga i nästa paket.
+    /// A picture that ended too early: the rest can be in the next packet.
     rest: Option<(Vec<u8>, Option<u64>)>,
-    /// Två bilder har kommit i samma paket. Då håller en tom platsen efteråt.
+    /// Two pictures have come in the same packet. Then an empty one holds the place afterwards.
     packed: bool,
     reorders: bool,
     damaged: bool,
-    /// Tiden för den senaste bilden som visades, hos filen och i strömmen.
+    /// The time of the latest picture shown, in the file and in the stream.
     shown: Option<(u64, i64)>,
     pace: Pace,
     out: VecDeque<Arc<Picture>>,
 }
 
-/// Var delarna i ett paket börjar och slutar, från och med sorten.
+/// Where the parts of a packet start and end, from the type onwards.
 fn units(data: &[u8]) -> Vec<&[u8]> {
     let mut starts = Vec::new();
     let mut at = 0;
@@ -85,7 +85,7 @@ impl Default for Decoder {
 }
 
 impl Decoder {
-    /// `private` är spårets beskrivning, när filen har en.
+    /// `private` is the track's description, when the file has one.
     pub fn new(private: &[u8]) -> Self {
         let mut this = Self {
             described: None, colour: None, version: 1, layer: None, clock: Clock::default(), references: [None, None], held: None, rest: None,
@@ -95,13 +95,13 @@ impl Decoder {
         this
     }
 
-    /// Något gick förlorat. Bilder märks som skadade fram till nästa I-bild.
+    /// Something was lost. Pictures are marked as damaged until the next I picture.
     pub fn discontinuity(&mut self) {
         self.rest = None;
         self.damaged = true;
     }
 
-    /// Ett paket: oftast en hel bild med det som hör till den.
+    /// A packet: usually a whole picture with what belongs to it.
     pub fn push(&mut self, data: &[u8], pts: Option<u64>) {
         let (joined, mut pts) = match self.rest.take() {
             Some((rest, own)) if !data.starts_with(&[0, 0, 1]) && !data.is_empty() => ([&rest[..], data].concat(), own.or(pts)),
@@ -130,7 +130,7 @@ impl Decoder {
                 0xb6 => {
                     pictures += 1;
                     if pictures == 2 && body.first().is_some_and(|b| b >> 6 == 2) {
-                        // Tiden gäller den som visas först, och det är den här.
+                        // The time applies to the one shown first, and that is this one.
                         self.packed = true;
                         pts = pts.or(self.held.as_mut().and_then(|h| h.0.pts.take()));
                     }
@@ -144,7 +144,7 @@ impl Decoder {
         }
     }
 
-    /// Inget mer kommer: lämna ut det som finns kvar.
+    /// Nothing more is coming: hand out what is left.
     pub fn finish(&mut self) {
         if let Some((rest, pts)) = self.rest.take() {
             self.vop(&rest[4..], pts, true);
@@ -157,7 +157,7 @@ impl Decoder {
     }
 
     fn start(&mut self, layer: Option<Layer>) {
-        // En trasig beskrivning mitt i strömmen ska inte förstöra den som gäller.
+        // A broken description in the middle of the stream must not destroy the one in use.
         let Some(layer) = layer else { return };
         if let Some(old) = &self.layer {
             if **old == layer {
@@ -171,7 +171,7 @@ impl Decoder {
         self.layer = Some(Arc::new(layer));
     }
 
-    /// Falskt när bilden tog slut för tidigt och det kan komma mer av den.
+    /// False when the picture ended too early and more of it may come.
     fn vop(&mut self, body: &[u8], pts: Option<u64>, whole: bool) -> bool {
         let Some(layer) = self.layer.clone() else { return true };
         let mut bits = Bits::new(body);
@@ -187,7 +187,7 @@ impl Decoder {
         let (clock, time, distance) = self.clock.at(&layer, &vop);
         let [older, newer] = &self.references;
         if vop.kind != header::Kind::I && newer.is_none() || is_b && older.is_none() {
-            // Den bygger på något från före början. Klockan går ändå.
+            // It builds on something from before the start. The clock runs anyway.
             self.clock = clock;
             return true;
         }
@@ -205,7 +205,7 @@ impl Decoder {
         work.decode(&mut bits);
         let missing = work.incomplete();
         let moved = std::mem::take(&mut work.moved);
-        // En kod som är avhuggen går inte att läsa, också om några bitar är kvar.
+        // A code that is cut off cannot be read, even if some bits are left.
         if missing && !whole && bits.position() + 64 > body.len() * 8 {
             return false;
         }
@@ -235,12 +235,12 @@ impl Decoder {
             self.show(picture, time);
             return true;
         }
-        self.damaged = damaged; // Felet följer med till nästa I-bild.
+        self.damaged = damaged; // The error carries over until the next I picture.
         self.refer(Reference { planes, moved: Arc::new(moved), picture }, time);
         true
     }
 
-    /// Nästa bild som andra bygger på. Nu kan den förra visas.
+    /// The next picture that others build on. Now the previous one can be shown.
     fn refer(&mut self, new: Reference, time: i64) {
         self.release();
         self.held = Some((new.picture.clone(), time));
@@ -251,7 +251,7 @@ impl Decoder {
         }
     }
 
-    /// En bild utan innehåll: den förra en gång till, eller bara en plats i filen.
+    /// A picture without content: the previous one once more, or just a place in the file.
     fn repeat(&mut self, layer: &Layer, vop: &Vop, pts: Option<u64>) {
         if self.packed {
             if let Some(held) = &mut self.held {
@@ -273,7 +273,7 @@ impl Decoder {
     fn format(&mut self, layer: &Layer, pts: Option<u64>) -> VideoFormat {
         let own = self.colour.map(|c| c.or(self.described)).or(self.described);
         let paced = self.pace.of(pts);
-        // Klockan får gå i vilken takt som helst: bara rimliga tal gäller.
+        // The clock may run at any pace: only reasonable numbers count.
         let told = layer.step.map(|step| (layer.resolution, step)).filter(|r| (5 * r.1..=120 * r.1).contains(&r.0));
         VideoFormat {
             width: layer.width,
@@ -286,7 +286,7 @@ impl Decoder {
         }
     }
 
-    /// Visar den senaste referensen, om den inte redan är visad.
+    /// Shows the latest reference, if it is not already shown.
     fn release(&mut self) {
         if let Some((picture, time)) = self.held.take() {
             self.show(picture, time);
@@ -306,13 +306,13 @@ impl Decoder {
 }
 
 impl Distance {
-    /// När tiderna är trasiga: mitt emellan.
+    /// When the times are broken: halfway between.
     const MIDDLE: Self = Self { whole: (2, 1), fields: (4, 2) };
 }
 
 impl Clock {
-    /// Klockan efter bilden, bildens tid, och för en B-bild hur långt den är från
-    /// de andra. Inget när den inte ligger mellan dem.
+    /// The clock after the picture, the picture's time, and for a B picture how far it is from the
+    /// others. None when it is not between them.
     fn at(mut self, layer: &Layer, vop: &Vop) -> (Self, i64, Option<Distance>) {
         let place = |seconds: i64| seconds * i64::from(layer.resolution) + i64::from(vop.steps);
         if vop.kind != header::Kind::B {
@@ -330,14 +330,14 @@ impl Clock {
         if self.frame == 0 {
             self.frame = layer.step.map_or(whole.1, i64::from);
         }
-        // Räknat i hela bilder, och två halvbilder i varje.
+        // Counted in frames, and two fields in each.
         let frames = |time: i64| (time + self.frame / 2).div_euclid(self.frame);
         let fields = (2 * (frames(self.last) - frames(before)), 2 * (frames(time) - frames(before)));
         let fields = if fields.1 > 1 && fields.0 > fields.1 { fields } else { Distance::MIDDLE.fields };
         (self, time, Some(Distance { whole, fields }))
     }
 }
-/// Går huvudet bland delarna att avkoda? Inget när där inte finns något.
+/// Can the header among the parts be decoded? None when there is none there.
 pub(super) fn is_known<'a>(units: impl Iterator<Item = &'a [u8]>) -> Option<bool> {
     let mut version = 1;
     for unit in units.filter(|u| !u.is_empty()) {

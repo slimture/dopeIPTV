@@ -1,6 +1,6 @@
 #!/bin/sh
-# Länkar för aarch64 med Rusts egen lld och biblioteken från hamta-arm.py, för
-# datorn har ingen gcc för aarch64. Tar samma argument som gcc.
+# Links for aarch64 with Rust's own lld and the libraries from hamta-arm.py, because
+# the computer has no gcc for aarch64. Takes the same arguments as gcc.
 root=$(cd "$(dirname "$0")/../.." && pwd)/target/verktyg/arm
 libs=$root/usr/lib/aarch64-linux-gnu
 gcc=$root/usr/lib/gcc/aarch64-linux-gnu/12

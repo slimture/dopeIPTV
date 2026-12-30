@@ -1,4 +1,4 @@
-//! En bild: makroblocken, deras rörelse och koefficienter.
+//! A picture: the macroblocks, their motion and coefficients.
 use super::eight::{self, Split};
 use super::{Header, TABLES, Version, tables};
 use crate::video::Plane;
@@ -9,7 +9,7 @@ use crate::video::vc1::motion::median3;
 use crate::video::vc1::tables::{SCAN_4X8, SCAN_8X4, SCAN_8X8, SCAN_INTRA};
 use crate::video::vc1::vlc::{Coefficient, Coefficients, Sizes, TABLES as SHARED};
 
-/// Det som grannarna behöver veta om ett block i intra.
+/// What the neighbors need to know about an intra block.
 #[derive(Clone, Copy)]
 struct Edges {
     dc: i32,
@@ -17,10 +17,10 @@ struct Edges {
     column: [i16; 7],
 }
 
-/// Ett block som inte är intra, eller som ligger utanför.
+/// A block that is not intra, or that is outside.
 const NONE: Edges = Edges { dc: 1024, row: [0; 7], column: [0; 7] };
 
-/// Likströmmen i version 1 där inget finns att gissa efter.
+/// The DC in version 1 where there is nothing to predict from.
 const GREY: i32 = 128;
 
 pub struct Work<'a> {
@@ -29,18 +29,18 @@ pub struct Work<'a> {
     mbs: (usize, usize),
     pub planes: &'a mut [Plane; 3],
     from: Option<&'a [Plane; 3]>,
-    /// Blocken i ljuset och i de två färgerna, rad för rad.
+    /// The blocks in luma and in the two chroma planes, row by row.
     edges: [Vec<Edges>; 3],
-    /// De block i ljuset som hade något, i en bild utan rörelse.
+    /// The luma blocks that had something, in a picture without motion.
     coded: Vec<bool>,
     moved: Vec<Vector>,
-    /// Raden där delen börjar.
+    /// The row where the slice starts.
     first: usize,
-    /// Hur långa de största värdena är i den här bilden.
+    /// How long the largest values are in this picture.
     sizes: Sizes,
-    /// Likströmmen i det förra blocket av samma sort, som version 1 gissar efter.
+    /// The DC in the previous block of the same kind, which version 1 predicts from.
     before: [i32; 3],
-    /// Koefficienternas uppsättning för ljuset och färgen.
+    /// The coefficient set for luma and chroma.
     sets: [usize; 2],
 }
 
@@ -59,7 +59,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Ger falskt när något saknas.
+    /// Gives false when something is missing.
     pub fn decode(&mut self, bits: &mut Bits) -> bool {
         (0..self.mbs.1).all(|y| {
             if y.is_multiple_of(self.head.slice) {
@@ -113,7 +113,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Vilka block som har något, i en bild utan rörelse.
+    /// Which blocks have something, in a picture without motion.
     fn still(&mut self, bits: &mut Bits, x: usize, y: usize) -> Option<usize> {
         if self.version.early() {
             return if self.version == Version::One { &TABLES.first[0] } else { &TABLES.still }.read(bits);
@@ -121,7 +121,7 @@ impl<'a> Work<'a> {
         let told = SHARED.pattern_i.read(bits)?;
         let wide = 2 * self.mbs.0;
         let mut pattern = told & 3;
-        // Mönstret gissas ur grannarna, som i VC-1.
+        // The pattern is predicted from the neighbors, as in VC-1.
         for n in 0..4 {
             let (bx, by) = (2 * x + n % 2, 2 * y + n / 2);
             let at = by * wide + bx;
@@ -136,7 +136,7 @@ impl<'a> Work<'a> {
         Some(pattern)
     }
 
-    /// Den som byter uppsättning för varje makroblock säger den här.
+    /// Those that change set for each macroblock say it here.
     fn choose(&mut self, bits: &mut Bits, pattern: usize) {
         if self.head.each && pattern != 0 {
             self.sets = [super::three(bits); 2];
@@ -163,10 +163,10 @@ impl<'a> Work<'a> {
         std::array::from_fn(|n| median3(left[n], above[n], right[n]))
     }
 
-    /// Rörelsen i halva punkter, och om den går en fjärdedel till åt höger.
+    /// The motion in half pixels, and whether it goes another quarter to the right.
     fn vector(&self, bits: &mut Bits, guess: Vector) -> Option<(Vector, bool)> {
         let more = self.version.motion(bits, self.head.vectors)?;
-        // Går den utanför området kommer den in från andra hållet.
+        // If it goes outside the range it comes in from the other side.
         let v: Vector = std::array::from_fn(|n| match guess[n] + more[n] {
             v @ ..=-64 => v + 64,
             v @ 64.. => v - 64,
@@ -185,7 +185,7 @@ impl<'a> Work<'a> {
             let out = &mut plane.data[y * size * step + x * size..];
             let view = View::new(&from[n], None);
             let v = if n == 0 { v } else { chroma(v) };
-            // Med fjärdedelar går rörelsen aldrig längre ut än ett block från bilden.
+            // With quarters the motion never goes further out than one block from the picture.
             let (v, inside) = if quarters { eight::near(at, v, size as i32, self.head.size.map(|s| (s * size / 16) as i32)) } else { (v, true) };
             if n > 0 {
                 view.half::<8>(at, v, 8, self.head.rounding, out, step);
@@ -211,9 +211,9 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// I små bilder i WMV7 och WMV8 kan ett makroblock intra bland de som rör sig säga
-    /// åt vilket håll det gissas, och likströmmen är då medel av punkterna
-    /// bredvid. Bara för de block som har sina grannar i andra makroblock.
+    /// In small pictures in WMV7 and WMV8 an intra macroblock among those that move can say in
+    /// which direction it is predicted, and the DC is then the average of the pixels beside it.
+    /// Only for the blocks that have their neighbors in other macroblocks.
     fn pixels(&self, x: usize, y: usize, block: usize, way: usize) -> Option<(bool, i32)> {
         let up = match block {
             1 => return Some((false, self.edges[0][(2 * y) * 2 * self.mbs.0 + 2 * x].dc * 8)),
@@ -238,7 +238,7 @@ impl<'a> Work<'a> {
         let plane = block.saturating_sub(3);
         let (bx, by, wide) = if light { (2 * x + block % 2, 2 * y + block / 2, 2 * self.mbs.0) } else { (x, y, self.mbs.0) };
         let at = by * wide + bx;
-        // I Windows Media är delarna inte skilda åt.
+        // In Windows Media the slices are not separated.
         let anew = !self.version.windows() && y == self.first && !matches!(block, 2 | 3);
         let (is_left, is_up) = (bx > 0, by > 0 && !anew);
         let near = |there: bool, back: usize| if there { self.edges[plane][at - back] } else { NONE };
@@ -247,7 +247,7 @@ impl<'a> Work<'a> {
         let more = self.version.dc(bits, self.head.dc, light)?;
         let scale = self.version.scale(self.head.quant, light);
         let [l, t, lt] = [left, above, corner].map(|e| (e.dc + scale / 2).div_euclid(scale));
-        // Den granne som ändrar sig minst åt sitt håll.
+        // The neighbor that changes the least in its direction.
         let (from_above, guess) = match told {
             Some((up, sum)) => (up, (sum + 4 * scale) / (8 * scale)),
             None if self.version == Version::One => (false, self.before[plane]),
@@ -305,7 +305,7 @@ impl<'a> Work<'a> {
         }
     }
 
-    /// Ett block med rörelse i WMV8, helt eller i två delar.
+    /// A block with motion in WMV8, whole or in two parts.
     fn eight(&mut self, bits: &mut Bits, x: usize, y: usize, block: usize, split: Split) -> Option<()> {
         let split = if split == Split::Each { Split::read(bits) } else { split };
         if split == Split::Whole {
@@ -313,7 +313,7 @@ impl<'a> Work<'a> {
             self.add(x, y, block, false, &eight::whole(&values));
             return Some(());
         }
-        // Båda delarna, eller bara den ena.
+        // Both parts, or only one of them.
         let parts: &[usize] = [&[1][..], &[0, 1], &[0]][super::three(bits)];
         for part in parts {
             let start = self.start(x, y, block);
@@ -330,7 +330,7 @@ impl<'a> Work<'a> {
         Some(())
     }
 
-    /// Var blocket börjar i sitt plan.
+    /// Where the block starts in its plane.
     fn start(&self, x: usize, y: usize, block: usize) -> usize {
         let stride = self.planes[block.saturating_sub(3)].stride;
         match block {
@@ -354,7 +354,7 @@ fn one(tables: &Coefficients, version: Version, more: u8, sizes: &mut Sizes, bit
     if version == Version::One { tables.bare(bits, |bits| whole(version, sizes, bits)) } else { tables.with(bits, more, |bits| whole(version, sizes, bits)) }
 }
 
-/// Det som inte ryms i tabellen på något sätt.
+/// What does not fit in the table in any way.
 fn whole(version: Version, sizes: &mut Sizes, bits: &mut Bits) -> Option<Coefficient> {
     let last = bits.flag();
     if version.windows() {
@@ -368,7 +368,7 @@ fn whole(version: Version, sizes: &mut Sizes, bits: &mut Bits) -> Option<Coeffic
     Some(Coefficient { run, level: (bits.take(8) as u8).cast_signed().into(), last })
 }
 
-/// WMV7 och WMV8 har samma ordningar som WMV9, och de äldre samma som MPEG-4.
+/// WMV7 and WMV8 have the same orders as WMV9, and the older ones the same as MPEG-4.
 impl Version {
     fn scans(self) -> &'static [[u8; 64]; 3] {
         if self.windows() { &SCAN_INTRA } else { &crate::video::mpeg4::tables::TABLES.scans }

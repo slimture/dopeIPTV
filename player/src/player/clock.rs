@@ -1,22 +1,22 @@
-//! Tiden i strömmen just nu, i 90 kHz. Ljudkortet bestämmer farten, och
-//! mellan dess besked går den efter datorns klocka.
+//! The time in the stream right now, in 90 kHz. The audio device sets the speed, and between its
+//! reports it runs by the computer's clock.
 use std::time::Instant;
 
 pub const SECOND: i64 = 90_000;
-/// Större fel än så rättas på en gång, mindre jämnas ut.
+/// Errors larger than this are corrected at once, smaller ones are smoothed out.
 const JUMP: f64 = 0.03 * SECOND as f64;
 
 #[derive(Debug, Default)]
 pub struct Clock {
     at: Option<(f64, Instant)>,
-    /// Så långt har vi redan visat. En liten rättelse får inte gå baklänges.
+    /// This far we have already shown. A small correction must not go backwards.
     floor: Option<f64>,
     stopped: bool,
-    /// Så många sekunder i strömmen går det på en riktig.
+    /// How many seconds of the stream pass in one real second.
     rate: Factor,
 }
 
-/// Ett tal att gånga med, som är 1 från början.
+/// A number to multiply by, which is 1 from the start.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Factor(pub f64);
 
@@ -60,7 +60,7 @@ impl Clock {
         (self.at, self.floor) = (Some((time, now)), None);
     }
 
-    /// Ljudkortet säger var det är. Beskeden hoppar lite, därför utjämningen.
+    /// The audio device says where it is. The reports jump a little, hence the smoothing.
     pub fn correct(&mut self, time: f64, now: Instant) {
         self.floor = self.now(now).filter(|shown| (0.0..JUMP).contains(&(shown - time)));
         let time = match self.raw(now) {
@@ -90,7 +90,7 @@ impl Clock {
     }
 }
 
-/// Räknaren i TS slår runt efter 2^33. Gör om den till en som bara växer.
+/// The counter in TS wraps around after 2^33. Turns it into one that only grows.
 #[derive(Clone, Default)]
 pub struct Unwrapper {
     last: Option<i64>,
@@ -101,7 +101,7 @@ impl Unwrapper {
         const ROUND: i64 = 1 << 33;
         let pts = pts as i64;
         let time = match self.last {
-            // Det varv som hamnar närmast det förra.
+            // The lap that ends up closest to the previous one.
             Some(last) => pts + (last - pts + ROUND / 2).div_euclid(ROUND) * ROUND,
             None => pts,
         };
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(c.now(start), None);
         c.correct(1000.0, start);
         assert_eq!(c.now(after(100)), Some(1000.0 + ticks(0.1)));
-        // Litet fel jämnas ut, stort rättas direkt.
+        // A small error is smoothed out, a large one is corrected directly.
         c.correct(1000.0 + ticks(0.108), after(100));
         assert!((c.now(after(100)).unwrap() - 1000.0 - ticks(0.101)).abs() < 0.01);
         c.correct(ticks(5.0), after(200));

@@ -1,6 +1,6 @@
-//! Bild och ljud som bara systemet kan låsa upp (Widevine på Android). Systemets avkodare får
-//! proven som de är. Bilden ligger kvar i kretsen tills den ska synas, och ritas då rakt i ett
-//! fönster, så ingen annan kan läsa den. Ljudet kommer tillbaka och går samma väg som annars.
+//! Picture and sound that only the system can decrypt (Widevine on Android). The system's decoder gets
+//! the samples as they are. The picture stays in the chip until it is to be shown, and is then drawn
+//! straight into a window, so nobody else can read it. The sound comes back and goes the usual way.
 use super::fields::Shot;
 use super::{Arrival, Event, Format, HIDDEN, SECOND, Shared, State, show};
 use crate::demux::{Lock, Packet};
@@ -16,24 +16,24 @@ use std::any::Any;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Varför det inte går att spela in, ta bilder av eller ändra.
-pub const SEALED: &str = "bilden är kopieringsskyddad: den går bara att visa";
+/// Why it cannot be recorded, captured as a still or altered.
+pub const SEALED: &str = "the picture is copy-protected: it can only be shown";
 const NAP: Duration = Duration::from_millis(50);
-/// Så ofta får avkodaren göras om, och så ofta får licensen gå förlorad.
+/// The decoder may be recreated this many times, and the license may be lost this many times.
 const AGAIN: usize = 3;
 const WITHIN: Duration = Duration::from_secs(60);
-/// Så många paket utan nyckelbild hoppar vi över. Kommer ingen är märkningen fel.
+/// We skip this many packets without a key frame. If none comes, the marking is wrong.
 const KEYLESS: usize = 250;
-/// Så många paket i rad får vara låsta så att de inte går att läsa.
+/// This many packets in a row may be encrypted in a way that cannot be read.
 const BROKEN: usize = 10;
 
-/// Det går inte, och därför.
+/// It does not work, and this is why.
 pub(super) struct Halt {
     pub text: String,
     pub cause: Cause,
 }
 
-/// En bild som ligger i kretsen. Den har inga punkter att läsa.
+/// A picture that lies in the chip. It has no pixels to read.
 struct Window(line::Shot);
 
 impl Memory for Window {
@@ -60,11 +60,11 @@ impl Card for Window {
     }
 }
 
-/// En av systemets avkodare, som görs om när den, fönstret eller licensen försvinner.
+/// One of the system's decoders, recreated when it, the window or the license disappears.
 struct Source {
     form: Form,
     stage: Option<Stage>,
-    /// Fönstret behövs också medan avkodaren byts.
+    /// The window is needed also while the decoder is being replaced.
     _want: Option<Want>,
     wake: Wake,
     line: Option<Line>,
@@ -77,13 +77,13 @@ impl Source {
         Self { form, _want: stage.as_ref().map(Stage::want), stage, wake, line: None, again: Vec::new(), lost: None }
     }
 
-    /// Sessionen som har nyckeln, eller inget medan den är på väg.
+    /// The session that has the key, or nothing while it is on its way.
     fn session(seal: &Seal, what: (&str, &str)) -> Result<Option<Arc<Session>>, Halt> {
-        // Systemet kan ha tagit den utan att någon avkodare har märkt det.
+        // The system may have taken it without any decoder noticing.
         if let Some(lost) = seal.vault.session(&seal.id).filter(|s| s.is_lost()) {
             seal.vault.lose(&lost);
         }
-        // I den här ordningen: svaret kan komma mellan frågorna.
+        // In this order: the answer can come between the questions.
         let coming = seal.vault.is_wanted(&seal.id);
         match seal.vault.session(&seal.id).filter(|s| !s.is_lost()) {
             None if coming => Ok(None),
@@ -92,7 +92,7 @@ impl Source {
         }
     }
 
-    /// Ser efter om något har gått sönder. Sant när avkodaren är borta och en ny behövs.
+    /// Checks whether something has broken. True when the decoder is gone and a new one is needed.
     fn check(&mut self, vault: &Vault) -> Result<bool, Halt> {
         let Some(line) = &self.line else { return Ok(true) };
         let halt = |text: String| Halt { text, cause: Cause::Key };
@@ -103,12 +103,12 @@ impl Source {
                 self.again.retain(|at| at.elapsed() < WITHIN);
                 self.again.push(Instant::now());
                 if self.again.len() > AGAIN {
-                    return Err(halt("systemets avkodare slutar gång på gång".into()));
+                    return Err(halt("the system's decoder ends again and again".into()));
                 }
             }
             Some(Fault::Lost) => {
                 if self.lost.replace(Instant::now()).is_some_and(|at| at.elapsed() < WITHIN) {
-                    return Err(halt("systemet säger att licensen inte gäller".into()));
+                    return Err(halt("the system says that the license is not valid".into()));
                 }
                 vault.lose(&line.session);
             }
@@ -123,58 +123,58 @@ impl Source {
         self.line = Some(Line::new(&ndk, self.form.clone(), session, self.stage.clone(), self.wake.clone()));
     }
 
-    /// Provet så som avkodaren vill ha det. Inget när det är trasigt.
+    /// The sample the way the decoder wants it. Nothing when it is broken.
     fn sample(&self, packet: &mut Packet, seal: &Seal, time: Option<u64>, tag: Option<u64>) -> Option<Sample> {
         let (data, parts) = form::sample(std::mem::take(&mut packet.data), &seal.parts, self.form.nal)?;
         Some(Sample { data, parts, id: seal.id, iv: seal.iv, chained: seal.chained, pattern: seal.pattern, time, tag })
     }
 }
 
-/// Varför `play` slutade.
+/// Why `play` ended.
 #[derive(PartialEq, Eq)]
 pub(super) enum Over {
-    /// Allt är visat.
+    /// Everything has been shown.
     Finished,
-    /// Nästa paket är inte låst så här, eller någon spolade.
+    /// The next packet is not encrypted this way, or someone seeked.
     Other,
 }
 
-/// Bilden.
+/// The picture.
 #[derive(Default)]
 pub(super) struct Film {
     source: Option<(Format, Source)>,
     epoch: u64,
-    /// Så många paket har hoppats över i väntan på en nyckelbild. Inget när det inte behövs.
+    /// This many packets have been skipped while waiting for a key frame. Nothing when that is not needed.
     keyless: Option<usize>,
-    /// Avkodaren är nygjord eller tömd efter det som redan har visats.
+    /// The decoder is newly created or flushed after what has already been shown.
     behind: bool,
     broken: usize,
     next: Option<i64>,
-    /// Nästa bild är den första efter ett avbrott.
+    /// The next picture is the first after an interruption.
     begins: bool,
-    /// Hur länge varje bild syns, i 90 kHz.
+    /// How long each picture is shown, in 90 kHz.
     length: u32,
 }
 
 enum Step {
     Collect,
     Give(Box<super::Timed<Packet>>),
-    /// Avkodaren ska tömmas, för det som kommer hänger inte ihop med det förra. Sant när samma
-    /// kan fortsätta efteråt.
+    /// The decoder is to be drained, because what comes does not connect to what came before. True when the
+    /// same one can continue afterwards.
     Drain(bool),
     End,
     Leave,
 }
 
 impl Film {
-    /// Bilden är inte låst längre. Bilder som väntar på sin tur visas ändå.
+    /// The picture is no longer encrypted. Pictures waiting for their turn are shown anyway.
     pub fn close(&mut self) {
         if self.source.is_some() {
             *self = Self::default();
         }
     }
 
-    /// Spelar det låsta tills det tar slut eller blir något annat.
+    /// Plays the encrypted part until it ends or turns into something else.
     pub fn play(&mut self, shared: &Arc<Shared>, epoch: u64, arrival: &mut Arrival) -> Over {
         if self.epoch != epoch {
             (self.epoch, self.next, self.broken, self.begins, self.behind) = (epoch, None, 0, false, false);
@@ -196,9 +196,9 @@ impl Film {
                     self.source = None;
                     let mut state = shared.lock();
                     if state.epoch == epoch {
-                        let text = if halt.text.starts_with("bilden") { halt.text } else { format!("bilden går inte att visa: {}", halt.text) };
+                        let text = if halt.text.starts_with("the picture") { halt.text } else { format!("the picture can't be shown: {}", halt.text) };
                         state.without_picture(text, halt.cause);
-                        state.give_up(); // Ljudet ensamt är inte det som någon valde att se.
+                        state.give_up(); // The sound alone is not what someone chose to watch.
                     }
                     drop(state);
                     shared.wake();
@@ -220,7 +220,7 @@ impl Film {
         if ended && let Some(same) = draining.take() {
             (self.keyless, self.next, self.begins) = (Some(0), None, true);
             if let Some((_, source)) = &mut self.source {
-                // Bilderna som ligger kvar i den gamla visas i tur och ordning ändå.
+                // The pictures left in the old one are still shown in turn.
                 source.line = source.line.take().filter(|_| same);
                 source.line.iter().for_each(Line::flush);
             }
@@ -239,7 +239,7 @@ impl Film {
         Ok(None)
     }
 
-    /// Väntar på något att göra.
+    /// Waits for something to do.
     fn step(&mut self, shared: &Arc<Shared>, epoch: u64, draining: bool, ending: bool) -> Result<Step, Halt> {
         let mut state = shared.lock();
         loop {
@@ -253,7 +253,7 @@ impl Film {
             if let Some((_, source)) = &mut self.source && source.line.is_some() {
                 let vault = state.vault.clone();
                 if source.check(&vault)? {
-                    shared.changed.notify_all(); // Den som läser kan behöva hämta en ny licens.
+                    shared.changed.notify_all(); // The reader may need to fetch a new license.
                     (self.keyless, self.behind) = (Some(0), true);
                     return Ok(Step::Collect);
                 }
@@ -285,18 +285,18 @@ impl Film {
                 }
                 let Some(format) = format else { return Ok(Step::Leave) };
                 let info = state.tracks.iter().find(|t| t.id == id).and_then(|t| t.video);
-                let form = form::video(format.0, &format.1, info).map_err(|text| Halt { text: format!("bilden går inte att visa: {text}"), cause: Cause::Format })?;
+                let form = form::video(format.0, &format.1, info).map_err(|text| Halt { text: format!("the picture can't be shown: {text}"), cause: Cause::Format })?;
                 let stage = shared.stage.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 self.source = Some((format, Source::new(form, Some(stage), waker(shared))));
                 self.keyless.get_or_insert(0);
             }
             let Some((_, source)) = &mut self.source else { return Ok(Step::Leave) };
-            let Some(session) = Source::session(&seal, ("bilden", "krypterad"))? else {
+            let Some(session) = Source::session(&seal, ("the picture", "encrypted"))? else {
                 state = shared.wait_for(state, NAP);
                 continue;
             };
             match &source.line {
-                // En annan licens tar över. Det som är på gång ska synas först.
+                // Another license takes over. What is in progress is to be shown first.
                 Some(line) if !Arc::ptr_eq(&line.session, &session) => return Ok(Step::Drain(false)),
                 Some(line) if line.is_full() => {
                     state = shared.wait_for(state, NAP);
@@ -306,9 +306,9 @@ impl Film {
                 None => {
                     let level = session.module().level().to_owned();
                     source.begin(session);
-                    let why = format!("bilden är kopieringsskyddad (Widevine {level}) och avkodas av systemet, rakt till fönstret, så bildens inställningar gäller inte");
+                    let why = format!("the picture is copy-protected (Widevine {level}) and decoded by the system, straight to the window, so the picture settings do not apply");
                     state.load.on_card = true;
-                    state.journal.add(Event::Decoder(Route { card: Some("systemet".into()), why }), Instant::now());
+                    state.journal.add(Event::Decoder(Route { card: Some("the system".into()), why }), Instant::now());
                 }
             }
             if std::mem::take(&mut self.behind) {
@@ -344,18 +344,18 @@ impl Film {
             None => {
                 self.broken += 1;
                 if self.broken >= BROKEN {
-                    return Err(Halt { text: "bilden är låst så att den inte går att dela upp".into(), cause: Cause::Format });
+                    return Err(Halt { text: "the picture is locked in a way that can't be split up".into(), cause: Cause::Format });
                 }
             }
         }
-        // Takten kan stå bara i filen.
+        // The frame rate may be stated only in the file.
         if let Some(length) = packet.item.duration.filter(|d| (1..=SECOND as u64).contains(d)) {
             self.length = length as u32;
         }
         Ok(())
     }
 
-    /// Ställer de färdiga bilderna i kö. Falskt när de inte är önskade.
+    /// Queues the finished pictures. False when they are not wanted.
     fn collect(&mut self, shared: &Arc<Shared>, epoch: u64, arrival: &mut Arrival) -> bool {
         loop {
             let Some((format, source)) = &self.source else { return true };
@@ -394,7 +394,7 @@ impl Film {
     }
 }
 
-/// Väcker trådarna. Låset gör att väckningen inte går förlorad.
+/// Wakes the threads. The lock keeps the wakeup from being lost.
 fn waker(shared: &Arc<Shared>) -> Wake {
     let waiting = Arc::downgrade(shared);
     Arc::new(move || {
@@ -406,8 +406,8 @@ fn waker(shared: &Arc<Shared>) -> Wake {
 }
 
 impl State {
-    /// En ny avkodare börjar på den sista nyckelbilden som redan skulle ha synts, inte på det som
-    /// är äldre.
+    /// A new decoder starts at the last key frame that should already have been shown, not at what
+    /// is older.
     fn leave_behind(&mut self) {
         let Some(now) = self.clock.now(Instant::now()).map(|t| t as i64) else { return };
         let last = self.video.iter().rposition(|p| p.item.keyframe && p.time.is_some_and(|t| t != HIDDEN as i64 && t <= now));
@@ -418,7 +418,7 @@ impl State {
     }
 }
 
-/// Ljudet.
+/// The sound.
 pub(super) struct Voice {
     source: Source,
     vault: Vault,
@@ -427,18 +427,18 @@ pub(super) struct Voice {
 impl Voice {
     pub fn new(format: &Format, info: Option<crate::demux::AudioInfo>, vault: &Vault) -> Result<Self, String> {
         let form = form::audio(format.0, &format.1, info)?;
-        // Ljudtråden frågar själv ofta nog.
+        // The sound thread asks often enough by itself.
         Ok(Self { source: Source::new(form, None, Arc::new(|| {})), vault: vault.clone() })
     }
 
-    /// Går det att lämna nästa paket? Inte medan licensen är på väg eller byts.
+    /// Can the next packet be handed over? Not while the license is on its way or being replaced.
     pub fn ready(&mut self, seal: &Seal) -> Result<bool, Halt> {
         if self.source.check(&self.vault)? {
-            let Some(session) = Source::session(seal, ("ljudet", "krypterat"))? else { return Ok(false) };
+            let Some(session) = Source::session(seal, ("the sound", "encrypted"))? else { return Ok(false) };
             self.source.begin(session);
         }
         let Some(line) = &self.source.line else { return Ok(false) };
-        if Source::session(seal, ("ljudet", "krypterat"))?.is_some_and(|s| !Arc::ptr_eq(&s, &line.session)) {
+        if Source::session(seal, ("the sound", "encrypted"))?.is_some_and(|s| !Arc::ptr_eq(&s, &line.session)) {
             line.finish();
             if line.has_ended() {
                 self.source.line = None;
@@ -448,7 +448,7 @@ impl Voice {
         Ok(!line.is_full())
     }
 
-    /// `at` är var i strömmen paketet börjar, och kommer tillbaka med ljudet.
+    /// `at` is where in the stream the packet starts, and comes back with the sound.
     pub fn push(&mut self, packet: &Packet, seal: &Seal, time: Option<i64>, at: u64) {
         let time = time.and_then(|t| u64::try_from(t).ok());
         let sample = self.source.sample(&mut packet.clone(), seal, time, Some(at));
@@ -461,14 +461,14 @@ impl Voice {
         self.source.line.as_ref().and_then(Line::sound)
     }
 
-    /// Inget mer kommer. Sant när allt är ute.
+    /// Nothing more comes. True when everything is out.
     pub fn finish(&mut self) -> bool {
         let Some(line) = &self.source.line else { return true };
         line.finish();
         line.has_ended() || line.fault().is_some()
     }
 
-    /// Glömmer det som är på väg.
+    /// Forgets what is on its way.
     pub fn flush(&self) {
         if let Some(line) = &self.source.line {
             line.flush();

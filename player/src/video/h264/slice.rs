@@ -18,53 +18,53 @@ impl SliceType {
     }
 }
 
-/// En ändring av en referenslista (ref_pic_list_modification).
+/// A modification of a reference list (ref_pic_list_modification).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modification {
-    /// modification_of_pic_nums_idc 0, med abs_diff_pic_num_minus1.
+    /// modification_of_pic_nums_idc 0, with abs_diff_pic_num_minus1.
     Subtract(u32),
-    /// modification_of_pic_nums_idc 1, med abs_diff_pic_num_minus1.
+    /// modification_of_pic_nums_idc 1, with abs_diff_pic_num_minus1.
     Add(u32),
-    /// modification_of_pic_nums_idc 2, med long_term_pic_num.
+    /// modification_of_pic_nums_idc 2, with long_term_pic_num.
     LongTerm(u32),
 }
 
-/// memory_management_control_operation 1 till 6.
+/// memory_management_control_operation 1 to 6.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mmco {
-    /// 1: en kort referens släpps (difference_of_pic_nums_minus1).
+    /// 1: a short-term reference is released (difference_of_pic_nums_minus1).
     ForgetShort(u32),
-    /// 2: en lång referens släpps (long_term_pic_num).
+    /// 2: a long-term reference is released (long_term_pic_num).
     ForgetLong(u32),
-    /// 3: en kort referens blir lång (difference_of_pic_nums_minus1,
+    /// 3: a short-term reference becomes long-term (difference_of_pic_nums_minus1,
     /// long_term_frame_idx).
     ShortToLong(u32, u32),
-    /// 4: högsta långa index (max_long_term_frame_idx_plus1).
+    /// 4: highest long-term index (max_long_term_frame_idx_plus1).
     MaxLongIndex(u32),
-    /// 5: alla referenser släpps.
+    /// 5: all references are released.
     Reset,
-    /// 6: den här bilden blir lång (long_term_frame_idx).
+    /// 6: this picture becomes long-term (long_term_frame_idx).
     CurrentToLong(u32),
 }
 
-/// dec_ref_pic_marking: vad som händer med referenserna efter bilden.
+/// dec_ref_pic_marking: what happens to the references after the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Marking {
-    /// Bilden är ingen referens.
+    /// The picture is not a reference.
     None,
     Idr { no_output_of_prior_pics: bool, long_term_reference: bool },
-    /// Den äldsta korta referensen faller bort när det är fullt.
+    /// The oldest short-term reference drops out when it is full.
     SlidingWindow,
     Adaptive(Vec<Mmco>),
 }
 
-/// Vikter för en plats i en referenslista. `None` betyder att inget
-/// står i strömmen: vikt 1 och förskjutning 0.
+/// Weights for a position in a reference list. `None` means that nothing
+/// is in the stream: weight 1 and offset 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Weight {
-    /// Vikt och förskjutning.
+    /// Weight and offset.
     pub luma: Option<(i8, i8)>,
-    /// Vikt och förskjutning för Cb och för Cr.
+    /// Weight and offset for Cb and for Cr.
     pub chroma: Option<[(i8, i8); 2]>,
 }
 
@@ -79,11 +79,11 @@ pub struct WeightTable {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SliceHeader {
     pub nal_ref_idc: u8,
-    /// NAL-typ 5.
+    /// NAL type 5.
     pub idr: bool,
     pub first_mb_in_slice: u32,
     pub slice_type: SliceType,
-    /// slice_type som det står i strömmen, 0 till 9.
+    /// slice_type as it is in the stream, 0 to 9.
     pub slice_type_raw: u8,
     pub pps_id: u8,
     pub colour_plane_id: u8,
@@ -97,7 +97,7 @@ pub struct SliceHeader {
     pub redundant_pic_cnt: u8,
     pub direct_spatial_mv_pred: bool,
     pub num_ref_idx_active_override: bool,
-    /// Listornas längd i den här skivan, 0 för en lista som inte används.
+    /// The length of the lists in this slice, 0 for a list that is not used.
     pub num_ref_idx_active: [u8; 2],
     pub modifications: [Vec<Modification>; 2],
     pub weights: Option<WeightTable>,
@@ -110,18 +110,18 @@ pub struct SliceHeader {
     pub slice_alpha_c0_offset_div2: i8,
     pub slice_beta_offset_div2: i8,
     pub slice_group_change_cycle: u32,
-    /// Bitar från NAL-enhetens början till slice_data(), räknat utan
-    /// skyddsbyte (0x03).
+    /// Bits from the start of the NAL unit to slice_data(), counted without
+    /// emulation prevention bytes (0x03).
     pub header_bits: u32,
-    /// Skyddsbyte i den sträckan.
+    /// Emulation prevention bytes in that stretch.
     pub header_escapes: u32,
 }
 
-/// Fler operationer än så här kan en riktig ström inte behöva.
+/// A real stream cannot need more operations than this.
 const MAX_MMCO: usize = 68;
 
 impl SliceHeader {
-    /// pic_parameter_set_id, som behövs för att kunna tolka resten.
+    /// pic_parameter_set_id, which is needed to be able to parse the rest.
     pub fn pps_id(nal: &[u8]) -> Res<u8> {
         let mut bits = Bits::new(nal.get(1..).ok_or(Fault::End)?);
         bits.ue()?;
@@ -129,7 +129,7 @@ impl SliceHeader {
         Ok(bits.ue_max(255, "pic_parameter_set_id")? as u8)
     }
 
-    /// Tolkar huvudet i en NAL-enhet av typ 1 eller 5.
+    /// Parses the header of a NAL unit of type 1 or 5.
     pub fn parse(nal: &[u8], sps: &Sps, pps: &Pps) -> Res<Self> {
         let head = *nal.first().ok_or(Fault::End)?;
         let nal_ref_idc = head >> 5 & 3;
@@ -192,7 +192,7 @@ impl SliceHeader {
                 h.bottom_field = b.flag()?;
             }
         }
-        // Makroblock i bilden, och i MBAFF räknas de i par.
+        // Macroblocks in the picture, and in MBAFF they are counted in pairs.
         let mbs = sps.pic_width_in_mbs * sps.pic_height_in_map_units * if sps.frame_mbs_only || h.field_pic { 1 } else { 2 };
         let mbaff = sps.mb_adaptive_frame_field && !h.field_pic;
         if first_mb_in_slice >= mbs / if mbaff { 2 } else { 1 } {
@@ -275,7 +275,7 @@ impl SliceHeader {
             }
         }
         if let Some(groups) = pps.slice_groups.as_ref().filter(|g| (3..=5).contains(&g.map_type)) {
-            // Ceil(Log2(PicSizeInMapUnits ÷ SliceGroupChangeRate + 1)) bitar.
+            // Ceil(Log2(PicSizeInMapUnits ÷ SliceGroupChangeRate + 1)) bits.
             let units = u64::from(sps.pic_width_in_mbs * sps.pic_height_in_map_units);
             let rate = u64::from(groups.change_rate_minus1) + 1;
             let width = (0..32).find(|&n| ((1u64 << n) - 1) * rate >= units).unwrap_or(32);
@@ -291,7 +291,7 @@ impl SliceHeader {
         sps.mb_adaptive_frame_field && !self.field_pic
     }
 
-    /// Hör skivan till samma bild som `other` (7.4.1.2.4)?
+    /// Does the slice belong to the same picture as `other` (7.4.1.2.4)?
     pub fn same_picture(&self, other: &SliceHeader, sps: &Sps) -> bool {
         self.frame_num == other.frame_num
             && self.pps_id == other.pps_id
@@ -307,7 +307,7 @@ impl SliceHeader {
     }
 }
 
-/// ref_pic_list_modification för en lista (7.3.3.1).
+/// ref_pic_list_modification for one list (7.3.3.1).
 fn modifications(b: &mut Bits, most: usize, max_pic_num: u32) -> Res<Vec<Modification>> {
     let mut list = Vec::new();
     loop {
@@ -338,7 +338,7 @@ impl WeightTable {
             table.chroma_log2_weight_denom = b.ue_max(7, "chroma_log2_weight_denom")? as u8;
         }
         let pair = |b: &mut Bits| -> Res<(i8, i8)> {
-            Ok((b.se_range(-128, 127, "vikt")? as i8, b.se_range(-128, 127, "förskjutning")? as i8))
+            Ok((b.se_range(-128, 127, "weight")? as i8, b.se_range(-128, 127, "offset")? as i8))
         };
         for (list, count) in [(&mut table.l0, active[0]), (&mut table.l1, active[1])] {
             for _ in 0..count {

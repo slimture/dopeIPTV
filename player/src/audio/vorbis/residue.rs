@@ -1,4 +1,4 @@
-//! Det som är kvar när kurvan är borta (Vorbis I, avsnitt 8).
+//! What is left when the curve is removed (Vorbis I, section 8).
 use super::bits::{Bits, Book};
 
 pub struct Residue {
@@ -8,7 +8,7 @@ pub struct Residue {
     size: usize,
     classes: usize,
     main: usize,
-    /// Per klass, en bok för vart och ett av de åtta varven.
+    /// Per class, one book for each of the eight passes.
     books: Vec<[Option<u8>; 8]>,
 }
 
@@ -43,8 +43,8 @@ impl Residue {
         fine.then_some(Self { kind, begin, end, size, classes, main, books: list })
     }
 
-    /// `used` säger vilka kanaler som inte är tysta. Tar paketet slut är det
-    /// som redan lästs rätt.
+    /// `used` says which channels are not silent. If the packet ends, what has already been read is
+    /// right.
     pub fn decode(&self, bits: &mut Bits, books: &[Book], used: &[bool], out: &mut [&mut [f32]]) {
         if !used.contains(&true) {
             return;
@@ -53,7 +53,7 @@ impl Residue {
             self.vectors(bits, books, used, out);
             return;
         }
-        // Alla kanaler ligger omlott i en enda följd.
+        // All channels are interleaved in a single sequence.
         let count = out.len();
         let mut all = vec![0.0; out[0].len() * count];
         self.vectors(bits, books, &[true], &mut [&mut all]);

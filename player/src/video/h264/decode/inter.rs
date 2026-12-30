@@ -1,30 +1,30 @@
-//! Förutsägelse från andra bilder (ITU-T H.264, 8.4.2): prov mellan
-//! bildpunkterna och vägning av två förutsägelser. Varje sak finns i en
-//! enkel form, som är facit, och en snabb skriven med `lanes`.
+//! Prediction from other pictures (ITU-T H.264, 8.4.2): samples between
+//! the pixels and weighting of two predictions. Everything exists in a
+//! plain version, which is the reference, and a fast one written with `lanes`.
 use super::pixel::Pixel;
 use crate::video::lanes::{Bytes, Lanes, Path, Way, Work};
 
-/// Ett plan i en referensbild, eller ett av dess fält.
+/// A plane in a reference picture, or one of its fields.
 #[derive(Clone, Copy)]
 pub struct Source<'a, P> {
     pub plane: &'a [P],
-    /// Var rad 0 börjar.
+    /// Where row 0 starts.
     pub base: usize,
-    /// Avståndet mellan två rader: dubbelt för ett fält.
+    /// The distance between two rows: double for a field.
     pub stride: usize,
     pub width: usize,
     pub height: usize,
 }
 
-/// Störst är ett lumablock om 16 gånger 16 med två prov före och tre
-/// efter åt båda hållen.
+/// The largest is a luma block of 16 by 16 with two samples before and three
+/// after in both directions.
 pub const PATCH: usize = 21 * 21;
 
 impl<'a, P: Pixel> Source<'a, P> {
-    /// Ett område om `w` gånger `h` med övre vänstra hörnet i (`x`, `y`).
-    /// Det som ligger utanför bilden tas från närmaste kant (8-239 och
-    /// 8-240), och då via `patch`. Svaret är provens plats: skivan, var
-    /// området börjar och avståndet mellan raderna.
+    /// An area of `w` by `h` with the top left corner at (`x`, `y`).
+    /// What is outside the picture is taken from the nearest edge (8-239 and
+    /// 8-240), and then through `patch`. The answer is the place of the samples: the slice, where
+    /// the area starts and the distance between the rows.
     #[inline]
     pub fn area<'b>(&self, x: i32, y: i32, w: usize, h: usize, patch: &'b mut [P; PATCH]) -> (&'b [P], usize, usize)
     where
@@ -38,8 +38,8 @@ impl<'a, P: Pixel> Source<'a, P> {
         (patch, 0, w)
     }
 
-    /// Området när en del av det ligger utanför: varje rad är kantens prov
-    /// till vänster, det som finns i bilden och kantens prov till höger.
+    /// The area when a part of it is outside: each row is the samples of the edge
+    /// to the left, what is in the picture and the samples of the edge to the right.
     #[cold]
     fn beyond(&self, x: i32, y: i32, w: usize, h: usize, patch: &mut [P; PATCH]) {
         let left = (-x).clamp(0, w as i32) as usize;
@@ -57,19 +57,19 @@ impl<'a, P: Pixel> Source<'a, P> {
     }
 }
 
-/// Avståndet mellan raderna i det som `around` fyller.
+/// The distance between the rows in what `around` fills.
 pub const EDGE: usize = 32;
 
-/// `w` gånger `h` prov från (`x`, `y`) i `source`, där det som ligger utanför
-/// tas från närmaste kant. Raderna ligger `EDGE` isär.
+/// `w` by `h` samples from (`x`, `y`) in `source`, where what is outside
+/// is taken from the nearest edge. The rows are `EDGE` apart.
 #[cold]
 #[inline(never)]
 pub fn around<P: Pixel>(source: Source<P>, (x, y): (i32, i32), (w, h): (usize, usize), out: &mut [P]) {
     const WIDE: usize = 24;
     debug_assert!(w <= WIDE);
     let last = source.width - 1;
-    // Raden läses så nära som den går inne i bilden, med kantens prov på
-    // båda sidor, och sedan hämtas den förskjutna biten därur.
+    // The row is read as close as possible inside the picture, with the samples of the edge on
+    // both sides, and then the shifted piece is fetched from that.
     let from = x.clamp(0, (source.width as i32 - WIDE as i32).max(0));
     let shift = (WIDE as i32 + x - from).clamp(0, 2 * WIDE as i32) as usize;
     let mut wide = [P::default(); 3 * WIDE];
@@ -89,13 +89,13 @@ pub fn around<P: Pixel>(source: Source<P>, (x, y): (i32, i32), (w, h): (usize, u
     }
 }
 
-/// Filtret med sex steg: 1, -5, 20, 20, -5, 1.
+/// The filter with six taps: 1, -5, 20, 20, -5, 1.
 #[inline(always)]
 fn six(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
     a + f - 5 * (b + e) + 20 * (c + d)
 }
 
-/// En rad vågrätt filtrerad, utan avrundning: b1 i 8-241.
+/// A row filtered horizontally, without rounding: b1 in 8-241.
 #[inline(always)]
 fn across<P: Pixel>(src: &[P], at: usize, out: &mut [i32]) {
     let row = &src[at - 2..at + out.len() + 3];
@@ -104,7 +104,7 @@ fn across<P: Pixel>(src: &[P], at: usize, out: &mut [i32]) {
     }
 }
 
-/// En rad lodrätt filtrerad, utan avrundning: h1 i 8-242.
+/// A row filtered vertically, without rounding: h1 in 8-242.
 #[inline(always)]
 fn down<P: Pixel>(src: &[P], at: usize, stride: usize, out: &mut [i32]) {
     let w = out.len();
@@ -114,15 +114,15 @@ fn down<P: Pixel>(src: &[P], at: usize, stride: usize, out: &mut [i32]) {
     }
 }
 
-/// Kopierar ett block, eller tar medelvärdet med det som står där. Bredden
-/// är känd när koden byggs.
+/// Copies a block, or takes the average with what is there. The width
+/// is known when the code is built.
 ///
 /// # Safety
-/// Processorn ska klara `V` och `H`, och `W` prov i `h` rader gå att läsa och skriva.
+/// The processor must support `V` and `H`, and `W` samples in `h` rows be readable and writable.
 #[inline(always)]
 unsafe fn copy<P: Pixel, V: Lanes, H: Lanes, const W: usize, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, h: usize) {
     for y in 0..h {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             let (to, from) = (dst.add(y * dstride), src.add(y * sstride));
             if !MEAN {
@@ -149,10 +149,10 @@ unsafe fn copy<P: Pixel, V: Lanes, H: Lanes, const W: usize, const MEAN: bool>(d
 }
 
 /// # Safety
-/// Som `copy`, med `w` prov: 2, 4, 8 eller 16.
+/// Like `copy`, with `w` samples: 2, 4, 8 or 16.
 #[inline(always)]
 unsafe fn copy_any<P: Pixel, V: Lanes, H: Lanes, const MEAN: bool>(dst: *mut P, dstride: usize, src: *const P, sstride: usize, (w, h): (usize, usize)) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         match w {
             16 => copy::<P, V, H, 16, MEAN>(dst, dstride, src, sstride, h),
@@ -163,8 +163,8 @@ unsafe fn copy_any<P: Pixel, V: Lanes, H: Lanes, const MEAN: bool>(dst: *mut P, 
     }
 }
 
-/// `luma` för ett block där allt runt om finns i bilden, med pekare i stället
-/// för gränser att pröva. `W` är bredden, och `MEAN` är som `mean`.
+/// `luma` for a block where everything around it is in the picture, with pointers instead
+/// of bounds to check. `W` is the width, and `MEAN` is like `mean`.
 pub struct LumaNear<P, const W: usize, const MEAN: bool> {
     pub dst: *mut P,
     pub dstride: usize,
@@ -176,12 +176,12 @@ pub struct LumaNear<P, const W: usize, const MEAN: bool> {
 }
 
 /// # Safety
-/// Processorn ska klara `Y`. Blocket ska gå att skriva, och källan läsa från
-/// två prov före till tre efter i de riktningar som har en bråkdel, och minst
-/// åtta prov brett därutöver.
+/// The processor must support `Y`. The block must be writable, and the source readable from
+/// two samples before to three after in the directions that have a fraction, and at least
+/// eight samples wide beyond that.
 #[inline(always)]
 pub unsafe fn luma_near<Y: Way, P: Pixel, const W: usize, const MEAN: bool>(block: LumaNear<P, W, MEAN>) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::call(block) }
 }
 
@@ -190,8 +190,8 @@ impl<P: Pixel, const W: usize, const MEAN: bool> Work for LumaNear<P, W, MEAN> {
 
     fn plain(self) {
         let Self { dstride, sstride, h, .. } = self;
-        // SAFETY: den som gjorde blocket har lovat att det går att läsa och
-        // skriva så här mycket.
+        // SAFETY: the one that made the block has promised that this much can be read and
+        // written.
         let (across, down) = (usize::from(self.frac.0 != 0), usize::from(self.frac.1 != 0));
         let at = 2 * down * sstride + 2 * across;
         let (dst, src) = unsafe {
@@ -204,7 +204,7 @@ impl<P: Pixel, const W: usize, const MEAN: bool> Work for LumaNear<P, W, MEAN> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
         let Self { dst, dstride, src, sstride, h, frac, max } = self;
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if frac == (0, 0) {
                 copy::<P, V, H, W, MEAN>(dst, dstride, src, sstride, h);
@@ -221,17 +221,17 @@ impl<P: Pixel, const W: usize, const MEAN: bool> Work for LumaNear<P, W, MEAN> {
     }
 }
 
-/// Luma för ett block: provet i (`fx`, `fy`) fjärdedelar från `src[at]`
-/// (tabell 8-12). Runt blocket ska två prov finnas före och tre efter i
-/// de riktningar som har en bråkdel. Med `mean` blir svaret medelvärdet med
-/// det som redan står i `dst` (8-273).
+/// Luma for a block: the sample at (`fx`, `fy`) quarters from `src[at]`
+/// (table 8-12). Around the block there must be two samples before and three after in
+/// the directions that have a fraction. With `mean` the answer is the average with
+/// what is already in `dst` (8-273).
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub unsafe fn luma<Y: Way, P: Pixel>(dst: &mut [P], dstride: usize, src: &[P], at: usize, sstride: usize, size: (usize, usize), frac: (usize, usize), max: i32, mean: bool) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::go(Luma { dst, dstride, src, at, sstride, size, frac, max, mean }) }
 }
 
@@ -267,21 +267,21 @@ impl<P: Pixel> Work for Luma<'_, P> {
         assert!((h - 1) * dstride + w <= self.dst.len());
         if (fx, fy) == (0, 0) {
             assert!(self.at + (h - 1) * sstride + w <= self.src.len());
-            // SAFETY: gränserna är prövade.
+            // SAFETY: the bounds are checked.
             return unsafe {
                 let (dst, src) = (self.dst.as_mut_ptr(), self.src.as_ptr().add(self.at));
                 if self.mean { copy_any::<P, V, H, true>(dst, dstride, src, sstride, (w, h)) } else { copy_any::<P, V, H, false>(dst, dstride, src, sstride, (w, h)) }
             };
         }
-        // Det som läses, med åtta prov i bredd också för ett block om fyra.
+        // What is read, with a width of eight samples also for a block of four.
         let (across, down) = (usize::from(fx != 0), usize::from(fy != 0));
         let first = self.at.checked_sub(2 * across + 2 * down * sstride);
         let end = self.at + (h - 1 + 3 * down) * sstride + w.max(8) + 3 * across;
         if first.is_none() || end > self.src.len() {
             return self.plain();
         }
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan.
+        // SAFETY: the processor is promised by the caller, and the bounds are
+        // checked above.
         unsafe {
             let (dst, src) = (self.dst.as_mut_ptr(), self.src.as_ptr().add(self.at));
             macro_rules! go {
@@ -302,19 +302,19 @@ impl<P: Pixel> Work for Luma<'_, P> {
     }
 }
 
-/// Filtret med sex steg över register. Med fler än åtta bitar slår det runt.
+/// The filter with six taps over registers. With more than eight bits it wraps around.
 #[inline(always)]
 fn six_lanes<L: Lanes>(r: [L; 6]) -> L {
     r[0].plus(r[5]).plus(r[2].plus(r[3]).times(L::all(20))).minus(r[1].plus(r[4]).times(L::all(5)))
 }
 
-/// b1: filtret längs raden, där det tredje av de sex proven är `at`.
+/// b1: the filter along the row, where the third of the six samples is `at`.
 ///
 /// # Safety
-/// `L::N` + 5 prov ska gå att läsa, från två före `at`.
+/// `L::N` + 5 samples must be readable, from two before `at`.
 #[inline(always)]
 unsafe fn six_at<P: Pixel, L: Lanes>(at: *const P) -> L {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         let from = at.sub(2);
         if P::NARROW {
@@ -337,13 +337,13 @@ fn clip_lanes<L: Lanes>(v: L, max: i32) -> L {
     v.within(L::all(0), L::all(max as i16))
 }
 
-/// Så mycket dras av från summorna i filtret när proven har mer än åtta
-/// bitar: utan det når de 43 000.
+/// How much is subtracted from the sums in the filter when the samples have more than eight
+/// bits: without it they reach 43,000.
 const fn lift<P: Pixel>() -> i16 {
     if P::NARROW { 0 } else { 1 << 14 }
 }
 
-/// Clip1((v + 16) >> 5). Byte kapas först när de skrivs.
+/// Clip1((v + 16) >> 5). Bytes are clipped only when they are written.
 #[inline(always)]
 fn round_lanes<P: Pixel, L: Lanes>(v: L, max: i32) -> L {
     if P::NARROW {
@@ -353,21 +353,21 @@ fn round_lanes<P: Pixel, L: Lanes>(v: L, max: i32) -> L {
     clip_lanes(v.plus(L::all(lift::<P>() >> 5)), max)
 }
 
-/// Medel av två förutsägelser som ännu inte är kapade till byte.
+/// Average of two predictions that are not yet clipped to bytes.
 #[inline(always)]
 fn both_lanes<P: Pixel, L: Lanes>(a: L, b: L, max: i32) -> L {
     if P::NARROW { clip_lanes(a, max).mean(clip_lanes(b, max)) } else { a.mean(b) }
 }
 
-/// j ur sex rader b1 med `lift` avdraget (8-245 och 8-247).
+/// j from six rows of b1 with `lift` subtracted (8-245 and 8-247).
 #[inline(always)]
 fn centre_lanes<P: Pixel, L: Lanes>(r: &[L; 6], max: i32) -> L {
     if P::NARROW {
-        // Med a, b och c för de yttre, mellersta och inre paren är summan
-        // a - 5b + 20c = ((a - b) / 4 - b + c) * 4 + 16c, så talet delat med
-        // sexton och avrundat neråt kan räknas utan att lämna sexton bitar.
-        // Bara steget där c läggs till kan bli för stort, 33 150, och då
-        // hamnar svaret över 255 också när det har stannat.
+        // With a, b and c for the outer, middle and inner pairs the sum is
+        // a - 5b + 20c = ((a - b) / 4 - b + c) * 4 + 16c, so the number divided by
+        // sixteen and rounded down can be computed without leaving sixteen bits.
+        // Only the step where c is added can become too large, 33,150, and then
+        // the answer ends up above 255 also when it has saturated.
         let (a, b, c) = (r[0].plus(r[5]), r[1].plus(r[4]), r[2].plus(r[3]));
         let sum = a.minus(b).down::<2>().minus(b).plus_full(c).down::<2>().plus(c);
         return sum.plus(L::all(32)).down::<6>();
@@ -377,14 +377,14 @@ fn centre_lanes<P: Pixel, L: Lanes>(r: &[L; 6], max: i32) -> L {
     clip_lanes(L::close(L::gather(sum, L::couple(r[2], r[3]), centre), 10), max)
 }
 
-/// `L::N` kolumner av ett block, eller fyra med `FOUR`. Med `MEAN` tas
-/// medelvärdet med det som står där.
-/// Inga funktioner utan namn här: kompilatorn låter bli att bygga in dem, och
-/// då får de inte processorns instruktioner.
+/// `L::N` columns of a block, or four with `FOUR`. With `MEAN` the
+/// average with what is there is taken.
+/// No closures here: the compiler does not inline them, and
+/// then they do not get the processor's instructions.
 ///
 /// # Safety
-/// Processorn ska klara `L`. Runt blocket ska två prov före och tre efter gå
-/// att läsa i de riktningar som har en bråkdel, och blocket gå att skriva.
+/// The processor must support `L`. Around the block two samples before and three after must be
+/// readable in the directions that have a fraction, and the block writable.
 #[inline(always)]
 unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
     dst: *mut P,
@@ -395,7 +395,7 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
     (fx, fy): (usize, usize),
     max: i32,
 ) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         macro_rules! put {
             ($y:expr, $v:expr) => {{
@@ -419,8 +419,8 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 }
             }};
         }
-        // Raderna till det lodräta filtret från kolumnen `at`: fem är lästa
-        // och den sjätte kommer.
+        // The rows for the vertical filter from column `at`: five are read
+        // and the sixth is coming.
         macro_rules! above {
             ($at:expr) => {{
                 let from = $at.sub(2 * sstride);
@@ -447,7 +447,7 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 }
             }
             (_, 0) => {
-                // a och c: medel med G eller H.
+                // a and c: average with G or H.
                 for y in 0..h {
                     let row = src.add(y * sstride);
                     put_mean!(y, round_lanes::<P, L>(six_at(row), max), row.add(fx / 2));
@@ -460,14 +460,14 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 }
             }
             (0, _) => {
-                // d och n: medel med G eller M.
+                // d and n: average with G or M.
                 let mut rows: [L; 6] = above!(src);
                 for y in 0..h {
                     put_mean!(y, next!(rows, src, y), src.add((y + fy / 2) * sstride));
                 }
             }
             (1 | 3, 1 | 3) => {
-                // e, g, p och r: medel av b eller s och h eller m.
+                // e, g, p and r: average of b or s and h or m.
                 let column = src.add(fx / 2);
                 let mut rows: [L; 6] = above!(column);
                 for y in 0..h {
@@ -476,14 +476,14 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                 }
             }
             _ => {
-                // Mitten j, ensam eller som medel med b, s, h eller m.
+                // The center j, alone or as an average with b, s, h or m.
                 let lifted = L::all(lift::<P>());
                 let mut middle = [L::all(0); 21];
                 for (i, out) in middle.iter_mut().enumerate().take(h + 5) {
                     *out = six_at::<P, L>(src.add(i * sstride).sub(2 * sstride)).minus(lifted);
                 }
                 let rows_at = middle.as_ptr();
-                // SAFETY: `y` är under `h`, så de sex raderna är räknade ovan.
+                // SAFETY: `y` is below `h`, so the six rows are computed above.
                 macro_rules! centre {
                     ($y:expr) => {
                         centre_lanes::<P, L>(&*rows_at.add($y).cast::<[L; 6]>(), max)
@@ -496,14 +496,14 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
                         }
                     }
                     (2, _) => {
-                        // f och q: med b på den här raden eller s på nästa.
+                        // f and q: with b on this row or s on the next.
                         for y in 0..h {
                             let b = round_lanes::<P, L>(middle[y + 2 + fy / 2].plus(lifted), max);
                             put!(y, both_lanes::<P, L>(centre!(y), b, max));
                         }
                     }
                     _ => {
-                        // i och k: med h i den här kolumnen eller m i nästa.
+                        // i and k: with h in this column or m in the next.
                         let column = src.add(fx / 2);
                         let mut rows: [L; 6] = above!(column);
                         for y in 0..h {
@@ -516,7 +516,7 @@ unsafe fn luma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const MEAN: bool>(
     }
 }
 
-/// Samma, ett prov i taget.
+/// The same, one sample at a time.
 #[allow(clippy::too_many_arguments)]
 pub fn luma_plain<P: Pixel>(
     dst: &mut [P],
@@ -539,7 +539,7 @@ pub fn luma_plain<P: Pixel>(
             }
         }
         (_, 0) => {
-            // b, och a eller c som medel med G eller H.
+            // b, and a or c as an average with G or H.
             for y in 0..h {
                 let row = at + y * sstride;
                 across(src, row, line);
@@ -556,7 +556,7 @@ pub fn luma_plain<P: Pixel>(
             }
         }
         (0, _) => {
-            // h, och d eller n som medel med G eller M.
+            // h, and d or n as an average with G or M.
             for y in 0..h {
                 let row = at + y * sstride;
                 down(src, row, sstride, line);
@@ -573,7 +573,7 @@ pub fn luma_plain<P: Pixel>(
             }
         }
         (1 | 3, 1 | 3) => {
-            // e, g, p och r: medel av b eller s och h eller m.
+            // e, g, p and r: average of b or s and h or m.
             for y in 0..h {
                 let row = at + y * sstride;
                 across(src, row + (fy / 2) * sstride, line);
@@ -585,7 +585,7 @@ pub fn luma_plain<P: Pixel>(
             }
         }
         _ => {
-            // Mitten j, ensam eller som medel med b, s, h eller m.
+            // The center j, alone or as an average with b, s, h or m.
             let mut mid = [0i32; 21 * 16];
             for (i, out) in mid.chunks_exact_mut(w).take(h + 5).enumerate() {
                 across(src, at + i * sstride - 2 * sstride, out);
@@ -600,14 +600,14 @@ pub fn luma_plain<P: Pixel>(
                 match (fx, fy) {
                     (2, 2) => out.iter_mut().zip(&*line).for_each(|(o, &j)| *o = P::put(j)),
                     (2, _) => {
-                        // f och q: med b på den här raden eller s på nästa.
+                        // f and q: with b on this row or s on the next.
                         let beside = rows[2 + fy / 2];
                         for ((o, &j), &b) in out.iter_mut().zip(&*line).zip(beside) {
                             *o = P::put((j + round(b) + 1) >> 1);
                         }
                     }
                     _ => {
-                        // i och k: med h i den här kolumnen eller m i nästa.
+                        // i and k: with h in this column or m in the next.
                         down(src, at + y * sstride + fx / 2, sstride, other);
                         for ((o, &j), &v) in out.iter_mut().zip(&*line).zip(&*other) {
                             *o = P::put((j + round(v) + 1) >> 1);
@@ -619,13 +619,13 @@ pub fn luma_plain<P: Pixel>(
     }
 }
 
-/// Kroma för ett block (8-270) i Cb och Cr på en gång, med `fx` och `fy` i
-/// åttondelar: de har samma vektor, och ryms bredvid varandra i breda
-/// register. Till höger och under blocket ska ett prov finnas när bråkdelen
-/// inte är 0. `mean` är som för `luma`.
+/// Chroma for a block (8-270) in Cb and Cr at once, with `fx` and `fy` in
+/// eighths: they have the same vector, and fit next to each other in wide
+/// registers. To the right of and below the block there must be one sample when the fraction
+/// is not 0. `mean` is as for `luma`.
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub unsafe fn chroma<Y: Way, P: Pixel>(
@@ -638,16 +638,16 @@ pub unsafe fn chroma<Y: Way, P: Pixel>(
     frac: (usize, usize),
     mean: bool,
 ) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::go(Chroma { dst, dstride, src, at, sstride, size, frac, mean }) }
 }
 
-/// `luma` för den som inte redan har valt väg.
+/// `luma` for a caller that has not already chosen a path.
 pub fn luma_one<P: Pixel>(dst: &mut [P], dstride: usize, src: &[P], at: usize, sstride: usize, size: (usize, usize), frac: (usize, usize), max: i32) {
     Path::chosen().run(Luma { dst, dstride, src, at, sstride, size, frac, max, mean: false });
 }
 
-/// Samma för ett plan, för den som inte redan har valt väg.
+/// The same for one plane, for a caller that has not already chosen a path.
 pub fn chroma_one<P: Pixel>(dst: &mut [P], dstride: usize, src: &[P], at: usize, sstride: usize, size: (usize, usize), frac: (usize, usize)) {
     Path::chosen().run(Chroma { dst: [dst], dstride, src: [src], at: [at], sstride: [sstride], size, frac, mean: false });
 }
@@ -685,7 +685,7 @@ impl<P: Pixel, const M: usize> Work for Chroma<'_, P, M> {
         if (fx, fy) == (0, 0) {
             for i in 0..M {
                 assert!((h - 1) * self.dstride + w <= self.dst[i].len() && self.at[i] + (h - 1) * self.sstride[i] + w <= self.src[i].len());
-                // SAFETY: gränserna är prövade.
+                // SAFETY: the bounds are checked.
                 unsafe {
                     let (dst, src) = (self.dst[i].as_mut_ptr(), self.src[i].as_ptr().add(self.at[i]));
                     if self.mean {
@@ -700,7 +700,7 @@ impl<P: Pixel, const M: usize> Work for Chroma<'_, P, M> {
         if w == 2 {
             return self.plain();
         }
-        // Det som läses är åtta brett också för ett block om fyra.
+        // What is read is eight wide also for a block of four.
         let (right, below) = (usize::from(fx != 0), usize::from(fy != 0));
         for i in 0..M {
             assert!((h - 1) * self.dstride + w <= self.dst[i].len());
@@ -708,8 +708,8 @@ impl<P: Pixel, const M: usize> Work for Chroma<'_, P, M> {
                 return self.plain();
             }
         }
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan.
+        // SAFETY: the processor is promised by the caller, and the bounds are
+        // checked above.
         unsafe {
             let part = |i: usize, dst: &mut [&mut [P]; M]| (dst[i].as_mut_ptr(), self.src[i].as_ptr().add(self.at[i]), self.sstride[i]);
             if M == 2 && V::N == 16 && w == 8 {
@@ -729,7 +729,7 @@ impl<P: Pixel, const M: usize> Work for Chroma<'_, P, M> {
     }
 }
 
-/// `chroma` för ett block där allt runt om finns i bilden, med pekare.
+/// `chroma` for a block where everything around it is in the picture, with pointers.
 pub struct ChromaNear<P, const MEAN: bool> {
     pub dst: [*mut P; 2],
     pub dstride: usize,
@@ -740,12 +740,12 @@ pub struct ChromaNear<P, const MEAN: bool> {
 }
 
 /// # Safety
-/// Processorn ska klara `Y`. Blocken ska gå att skriva, och källan läsa: med en
-/// rad till när det finns en lodrät bråkdel, och sexton prov brett när det
-/// finns en vågrät, annars åtta.
+/// The processor must support `Y`. The blocks must be writable, and the source readable: with
+/// one more row when there is a vertical fraction, and sixteen samples wide when
+/// there is a horizontal one, otherwise eight.
 #[inline(always)]
 pub unsafe fn chroma_near<Y: Way, P: Pixel, const MEAN: bool>(block: ChromaNear<P, MEAN>) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::call(block) }
 }
 
@@ -756,8 +756,8 @@ impl<P: Pixel, const MEAN: bool> Work for ChromaNear<P, MEAN> {
         let Self { dstride, sstride, size: (w, h), frac, .. } = self;
         let length = (h - 1 + usize::from(frac.1 != 0)) * sstride + w + usize::from(frac.0 != 0);
         for plane in 0..2 {
-            // SAFETY: den som gjorde blocket har lovat att det går att läsa
-            // och skriva så här mycket.
+            // SAFETY: the one that made the block has promised that this much can be read
+            // and written.
             let (dst, src) = unsafe {
                 (std::slice::from_raw_parts_mut(self.dst[plane], (h - 1) * dstride + w), std::slice::from_raw_parts(self.src[plane], length))
             };
@@ -768,7 +768,7 @@ impl<P: Pixel, const MEAN: bool> Work for ChromaNear<P, MEAN> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
         let Self { dst, dstride, src, sstride, size: (w, h), frac } = self;
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         unsafe {
             if frac == (0, 0) {
                 for plane in 0..2 {
@@ -792,12 +792,12 @@ impl<P: Pixel, const MEAN: bool> Work for ChromaNear<P, MEAN> {
     }
 }
 
-/// Åtta kolumner ur ett plan, eller ur två när registret har sexton tal.
-/// Med `FOUR` skrivs bara de fyra första, och med `NEAR` får sexton prov läsas.
+/// Eight columns from one plane, or from two when the register has sixteen numbers.
+/// With `FOUR` only the first four are written, and with `NEAR` sixteen samples may be read.
 ///
 /// # Safety
-/// Processorn ska klara `L`. Åtta prov, och ett till höger och en rad under
-/// när bråkdelen inte är noll, ska gå att läsa och blocket gå att skriva.
+/// The processor must support `L`. Eight samples, and one to the right and one row below
+/// when the fraction is not zero, must be readable and the block writable.
 #[inline(always)]
 unsafe fn chroma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const NEAR: bool>(
     dst: [*mut P; 2],
@@ -811,7 +811,7 @@ unsafe fn chroma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const NEAR: bool>(
     let (near_x, far_x) = (L::all(8 - fx as i16), L::all(fx as i16));
     let both_x = L::byte_factors(8 - fx as i8, fx as i8);
     let (near_y, far_y) = (L::all(8 - fy as i16), L::all(fy as i16));
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe {
         macro_rules! read {
             ($y:expr, $x:expr) => {
@@ -838,7 +838,7 @@ unsafe fn chroma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const NEAR: bool>(
             };
         }
         if fy == 0 {
-            // Den lodräta vikten är 8: (8 * v + 32) >> 6.
+            // The vertical weight is 8: (8 * v + 32) >> 6.
             for y in 0..h {
                 put!(y, across!(y).plus(L::all(4)).down::<3>());
             }
@@ -853,7 +853,7 @@ unsafe fn chroma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const NEAR: bool>(
             let mut upper = across!(0);
             for y in 0..h {
                 let lower = across!(y + 1);
-                // Når 65 504 med tio bitar, och skiftas därför utan tecken.
+                // Reaches 65,504 with ten bits, and is therefore shifted unsigned.
                 put!(y, upper.times(near_y).plus(lower.times(far_y)).plus(L::all(32)).fall(6));
                 upper = lower;
             }
@@ -861,7 +861,7 @@ unsafe fn chroma_lanes<P: Pixel, L: Lanes, const FOUR: bool, const NEAR: bool>(
     }
 }
 
-/// Samma, ett prov i taget.
+/// The same, one sample at a time.
 pub fn chroma_plain<P: Pixel>(
     dst: &mut [P],
     dstride: usize,
@@ -898,7 +898,7 @@ pub fn chroma_plain<P: Pixel>(
     }
 }
 
-/// Medel av två förutsägelser (8-273). Den andra står i `other`.
+/// Average of two predictions (8-273). The second one is in `other`.
 fn average_plain<P: Pixel>(dst: &mut [P], dstride: usize, other: &[P], ostride: usize, (w, h): (usize, usize)) {
     for y in 0..h {
         let out = &mut dst[y * dstride..][..w];
@@ -908,22 +908,22 @@ fn average_plain<P: Pixel>(dst: &mut [P], dstride: usize, other: &[P], ostride: 
     }
 }
 
-/// Vikt och förskjutning för en förutsägelse (8-274).
+/// Weight and offset for one prediction (8-274).
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[inline(always)]
 pub unsafe fn weigh<Y: Way, P: Pixel>(dst: &mut [P], dstride: usize, size: (usize, usize), log_wd: u32, weight: i32, offset: i32, max: i32) {
     let round = if log_wd >= 1 { 1 << (log_wd - 1) } else { 0 };
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::go(Weigh { dst, dstride, other: None, size, round, shift: log_wd, weights: (weight, 0), offset, max }) }
 }
 
-/// Två förutsägelser med var sin vikt (8-276). `offset` är redan
+/// Two predictions with a weight each (8-276). `offset` is already
 /// (o0 + o1 + 1) >> 1.
 ///
 /// # Safety
-/// Processorn ska klara `Y`.
+/// The processor must support `Y`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub unsafe fn weigh_two<Y: Way, P: Pixel>(
@@ -937,11 +937,11 @@ pub unsafe fn weigh_two<Y: Way, P: Pixel>(
     offset: i32,
     max: i32,
 ) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { Y::go(Weigh { dst, dstride, other: Some((other, ostride)), size, round: 1 << log_wd, shift: log_wd + 1, weights, offset, max }) }
 }
 
-/// ((a * vikt + b * vikt + round) >> shift) + offset, kapat.
+/// ((a * weight + b * weight + round) >> shift) + offset, clipped.
 struct Weigh<'a, P> {
     dst: &'a mut [P],
     dstride: usize,
@@ -971,20 +971,20 @@ impl<P: Pixel> Work for Weigh<'_, P> {
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
         let (w, h) = self.size;
-        // Vikterna ryms alltid i en byte, eller är 128.
+        // The weights always fit in a byte, or are 128.
         assert!(h >= 1 && (h - 1) * self.dstride + w <= self.dst.len() && [self.weights.0, self.weights.1].iter().all(|w| w.abs() <= 1024));
-        // Block om två och fyra läses åtta breda, om det går.
+        // Blocks of two and four are read eight wide, if possible.
         let reach = w.max(8);
         let (other, ostride) = self.other.unwrap_or((&[], 0));
         let room = |len: usize, stride: usize| (h - 1) * stride + reach <= len;
         if w < 4 || !w.is_multiple_of(4) || !room(self.dst.len(), self.dstride) || (self.other.is_some() && !room(other.len(), ostride)) {
             return self.plain();
         }
-        // Underförstådda vikter har summan 64 och inget att lägga till. Då
-        // räcker sexton bitar, om båda dessutom går i en byte.
+        // Implicit weights sum to 64 and have nothing to add. Then
+        // sixteen bits are enough, if both also fit in a byte.
         let bytes = P::NARROW && w >= 8 && self.other.is_some() && (self.shift, self.round, self.offset) == (6, 32, 0) && self.weights.0 + self.weights.1 == 64;
         if bytes && self.weights.0.max(self.weights.1) < 128 {
-            // SAFETY: som nedan. (v * 512 + 2^14) >> 15 är (v + 32) >> 6.
+            // SAFETY: as below. (v * 512 + 2^14) >> 15 is (v + 32) >> 6.
             unsafe {
                 let (by, scale) = (H::byte_factors(self.weights.0 as i8, self.weights.1 as i8), H::all(512));
                 for y in 0..h {
@@ -1000,8 +1000,8 @@ impl<P: Pixel> Work for Weigh<'_, P> {
             }
             return;
         }
-        // SAFETY: processorn är lovad av den som anropar, och gränserna är
-        // prövade ovan.
+        // SAFETY: the processor is promised by the caller, and the bounds are
+        // checked above.
         unsafe {
             for y in 0..h {
                 let dst = self.dst.as_mut_ptr().add(y * self.dstride);
@@ -1022,11 +1022,11 @@ impl<P: Pixel> Work for Weigh<'_, P> {
 
 impl<P: Pixel> Weigh<'_, P> {
     /// # Safety
-    /// Processorn ska klara `L`, och `L::N` prov gå att läsa. `b` får vara
-    /// noll när bara en förutsägelse finns.
+    /// The processor must support `L`, and `L::N` samples be readable. `b` may be
+    /// null when there is only one prediction.
     #[inline(always)]
     unsafe fn lanes<L: Lanes>(&self, a: *const P, b: *const P) -> L {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: promised by the caller.
         let (a, b) = unsafe { (L::read_dots(a), if b.is_null() { L::all(0) } else { L::read_dots(b) }) };
         let by = L::factors(self.weights.0 as i16, self.weights.1 as i16);
         let v = L::close(L::gather(L::long(self.round), L::couple(a, b), by), self.shift);
@@ -1038,7 +1038,7 @@ mod tests {
     use super::*;
     use crate::video::lanes::Simple;
 
-    /// Varje prov för sig, rakt efter 8-241 till 8-261.
+    /// Every sample by itself, straight from 8-241 to 8-261.
     fn reference(src: &[u8], at: usize, stride: usize, fx: usize, fy: usize) -> u8 {
         let s = |dx: i32, dy: i32| i32::from(src[(at as i32 + dy * stride as i32 + dx) as usize]);
         let clip = |v: i32| v.clamp(0, 255);
@@ -1049,7 +1049,7 @@ mod tests {
         let h = clip((h1(0, 0) + 16) >> 5);
         let s_ = clip((b1(0, 1) + 16) >> 5);
         let m_ = clip((h1(1, 0) + 16) >> 5);
-        // j ur de lodräta mellanvärdena, det andra sättet i 8-245.
+        // j from the vertical intermediate values, the second way in 8-245.
         let j = clip((six(h1(-2, 0), h1(-1, 0), h1(0, 0), h1(1, 0), h1(2, 0), h1(3, 0)) + 512) >> 10);
         let avg = |a: i32, b: i32| (a + b + 1) >> 1;
         (match (fx, fy) {
@@ -1088,7 +1088,7 @@ mod tests {
             for fy in 0..4 {
                 for fx in 0..4 {
                     let mut dst = vec![0u8; 16 * 16];
-                    // SAFETY: den enkla vägen går överallt, här och nedan.
+                    // SAFETY: the plain version works everywhere, here and below.
                     unsafe { luma::<Simple, _>(&mut dst, 16, &src, at, stride, (w, h), (fx, fy), 255, false) };
                     let mut wide_dst = vec![0u16; 16 * 16];
                     unsafe { luma::<Simple, _>(&mut wide_dst, 16, &wide, at, stride, (w, h), (fx, fy), 255, false) };
@@ -1136,7 +1136,7 @@ mod tests {
         assert_eq!(data[10..15], [8, 8, 8, 9, 10]);
         let (data, at, stride) = source.area(5, 6, 3, 2, &mut patch);
         assert_eq!((data.len(), at, stride), (64, 6 * 8 + 5, 8));
-        // Ett fält: varannan rad, och kanten är fältets egen.
+        // A field: every other row, and the edge is the field's own.
         let field = Source { plane: &plane, base: 8, stride: 16, width: 8, height: 4 };
         let (data, _, _) = field.area(6, 3, 3, 2, &mut patch);
         assert_eq!(data[..6], [62, 63, 63, 62, 63, 63]);
@@ -1163,15 +1163,15 @@ mod tests {
         }
     }
 
-    /// `LumaNear` och `ChromaNear` mot den enkla koden.
+    /// `LumaNear` and `ChromaNear` against the plain code.
     fn near_paths<P: Pixel>(max: i32) {
         const S: usize = 40;
         let mut seed = 11 + max as u32;
         fn one<P: Pixel, const W: usize, const MEAN: bool>(path: Path, src: &[P], old: &[P], at: usize, h: usize, frac: (usize, usize), max: i32) {
             let (mut fast, mut plain) = (old.to_vec(), old.to_vec());
             for (path, out) in [(path, &mut fast), (Path::PLAIN, &mut plain)] {
-                // SAFETY: runt blocket finns två rader och prov före och
-                // tre rader och elva prov efter i `src`.
+                // SAFETY: around the block there are two rows and samples before and
+                // three rows and eleven samples after in `src`.
                 path.run(LumaNear::<P, W, MEAN> { dst: out.as_mut_ptr(), dstride: 20, src: src[at..].as_ptr(), sstride: S, h, frac, max });
             }
             assert_eq!(fast, plain, "{path:?} {W}x{h} {frac:?} medel {MEAN}");
@@ -1202,8 +1202,8 @@ mod tests {
                             let mut out = [old.clone(), old.clone()];
                             let [a, b] = &mut out;
                             let (dst, src) = ([a.as_mut_ptr(), b.as_mut_ptr()], [src[at..].as_ptr(), more[at..].as_ptr()]);
-                            // SAFETY: som ovan, med en rad och minst åtta
-                            // prov efter blocket.
+                            // SAFETY: as above, with one row and at least eight
+                            // samples after the block.
                             if mean {
                                 path.run(ChromaNear::<P, true> { dst, dstride: 20, src, sstride: S, size, frac });
                             } else {
@@ -1229,7 +1229,7 @@ mod tests {
         near_paths::<u16>(1023);
     }
 
-    /// De underförstådda vikterna, som räknas i sexton bitar.
+    /// The implicit weights, which are computed in sixteen bits.
     #[test]
     fn vikter_med_summan_64() {
         let mut seed = 1;
@@ -1264,13 +1264,13 @@ mod tests {
         let mut a = [100u8, 200, 0, 255];
         unsafe { weigh_two::<Simple, _>(&mut a, 4, &[50, 50, 50, 50], 4, (4, 1), 5, (40, 24), 3, 255) };
         assert_eq!(a, [84, 147, 22, 181]);
-        // Vikterna 2^logWD ger samma som medelvärdet.
+        // The weights 2^logWD give the same as the average.
         let mut a = [100u8, 200, 0, 255];
         unsafe { weigh_two::<Simple, _>(&mut a, 4, &[51, 50, 51, 50], 4, (4, 1), 3, (8, 8), 0, 255) };
         assert_eq!(a, [76, 125, 26, 153]);
     }
 
-    /// Brus, kanter och jämna fält om vartannat.
+    /// Noise, edges and flat areas mixed.
     fn plane<P: Pixel>(seed: &mut u32, len: usize, max: i32) -> Vec<P> {
         let style = noise(seed) % 3;
         (0..len)
@@ -1290,20 +1290,20 @@ mod tests {
         const S: usize = 40;
         for round in 0..60 {
             let (src, more) = (plane::<P>(&mut seed, S * 26, max), plane::<P>(&mut seed, S * 26, max));
-            // Blocken ligger så att allt som läses precis ryms ibland.
+            // The blocks are placed so that everything read sometimes just fits.
             let at = [2 * S + 2, 7 * S + 21, 4 * S + 9][round % 3];
             for path in Path::all() {
                 for (w, h) in [(16, 16), (16, 8), (8, 16), (8, 8), (8, 4), (4, 8), (4, 4)] {
                     let old = plane::<P>(&mut seed, 20 * 16, max);
                     for frac in (0..16).map(|k| (k % 4, k / 4)) {
-                        // Slutet på ytan ligger där den enkla koden slutar läsa.
+                        // The end of the surface is where the plain code stops reading.
                         let end = at + (h - 1 + if frac.1 > 0 { 3 } else { 0 }) * S + w + if frac.0 > 0 { 3 } else { 0 };
                         for src in [&src[..], &src[..end]] {
                             let (mut fast, mut plain) = (old.clone(), old.clone());
                             path.run(Luma { dst: &mut fast, dstride: 20, src, at, sstride: S, size: (w, h), frac, max, mean: false });
                             luma_plain(&mut plain, 20, src, at, S, (w, h), frac, max);
                             assert_eq!(fast, plain, "{path:?} luma {w}x{h} {frac:?}");
-                            // Och medelvärdet med det som stod där.
+                            // And the average with what was there.
                             let mut fast = old.clone();
                             path.run(Luma { dst: &mut fast, dstride: 20, src, at, sstride: S, size: (w, h), frac, max, mean: true });
                             for (i, (&got, &was)) in fast.iter().zip(&old).enumerate() {
@@ -1361,8 +1361,8 @@ mod tests {
         all_paths::<u16>(1023);
     }
 
-    /// De största och minsta talen på vägen till mitten j: raderna med
-    /// störst b1 innerst och ytterst, och minst däremellan, och tvärtom.
+    /// The largest and smallest numbers on the way to the center j: the rows with the
+    /// largest b1 innermost and outermost, and the smallest in between, and vice versa.
     #[test]
     fn mitten_vid_ytterligheterna() {
         let (high, low) = ([1u8, 0, 1, 1, 0, 1], [0u8, 1, 0, 0, 1, 0]);

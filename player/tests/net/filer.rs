@@ -1,5 +1,6 @@
-//! Filer hos servrar som krånglar mitt i: arkiv som växer, en webbsida i stället för filen,
-//! delar som utlovas men aldrig ges, och adresser som bara gäller en gång. Frågorna räknas.
+//! Files on servers that cause trouble midway: archives that grow, a web page instead of the file,
+//! ranges that are promised but never given, and addresses that are valid only once. The requests are
+//! counted.
 use super::server::{Request, Server, file, reset, respond};
 use super::{everything, hasty, packets};
 use dopeplayer::net::http::Note;
@@ -9,7 +10,7 @@ use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-/// En del av filen med ett märke, i högst så här många bytes per sekund.
+/// A range of the file with a tag, at no more than this many bytes per second.
 fn slowly(r: &Request, s: &mut TcpStream, data: &[u8], tag: &str, rate: usize) -> bool {
     let from = r.range.map_or(0, |r| r.0);
     if from >= data.len() {
@@ -28,7 +29,7 @@ fn slowly(r: &Request, s: &mut TcpStream, data: &[u8], tag: &str, rate: usize) -
     fine
 }
 
-/// Läser `length` bytes och ser efter att de är rätt.
+/// Reads `length` bytes and checks that they are right.
 fn read(feed: &mut Feed, data: &[u8], from: usize, length: usize) {
     let (mut at, mut part) = (from, vec![0; 64 << 10]);
     while at < from + length {
@@ -43,8 +44,8 @@ fn read(feed: &mut Feed, data: &[u8], from: usize, length: usize) {
     }
 }
 
-/// Spelaren läser slutet först, för längden, och hoppar sedan tillbaka. Under tiden har filen
-/// vuxit och fått ett nytt märke. Det som jämförs är då slutet, och vägen dit ska inte läsas.
+/// The player reads the end first, for the length, and then seeks back. Meanwhile the file has grown
+/// and got a new tag. What is compared is then the end, and the way there must not be read.
 #[test]
 fn tillbaka_fran_slutet_i_ett_arkiv_som_vaxer() {
     const HALF: usize = 188 * 70_000;
@@ -55,7 +56,7 @@ fn tillbaka_fran_slutet_i_ett_arkiv_som_vaxer() {
         let served = [data.clone(), if same { data.clone() } else { changed.clone() }];
         let server = Server::single(move |r, s| {
             let total = HALF + 188 * 100 * r.number;
-            // Det första hoppet tar tre frågor.
+            // The first seek takes three requests.
             slowly(r, s, &served[usize::from(r.number > 3)][..total], &total.to_string(), 500_000)
         });
         let mut feed = Feed::new(&server.url("/arkiv.ts"), hasty()).unwrap();
@@ -71,7 +72,7 @@ fn tillbaka_fran_slutet_i_ett_arkiv_som_vaxer() {
                 std::thread::sleep(Duration::from_millis(500));
                 let shown = trouble.lock().unwrap().as_ref().map(ToString::to_string);
                 cancel.cancel();
-                assert!(reader.join().unwrap().is_err() && shown.as_ref().is_some_and(|s| s.contains("bytts ut")), "{shown:?}");
+                assert!(reader.join().unwrap().is_err() && shown.as_ref().is_some_and(|s| s.contains("has been replaced")), "{shown:?}");
                 break;
             }
             read(&mut feed, &data, to, 30_000);
@@ -83,7 +84,7 @@ fn tillbaka_fran_slutet_i_ett_arkiv_som_vaxer() {
     }
 }
 
-/// En film som bryts vid `cut`. Sedan svarar servern med `page` så här många gånger.
+/// A film that breaks at `cut`. Then the server answers with `page` this many times.
 fn interrupted(data: Vec<u8>, cut: usize, times: usize, page: impl Fn(&mut TcpStream) -> bool + Send + Sync + 'static) -> Server {
     Server::single(move |r, s| {
         if (1..=times).contains(&r.number) {
@@ -97,14 +98,14 @@ fn interrupted(data: Vec<u8>, cut: usize, times: usize, page: impl Fn(&mut TcpSt
     })
 }
 
-/// En webbsida i stället för filen är ett fel som kan gå över, som en 503.
+/// A web page instead of the file is an error that can pass, like a 503.
 #[test]
 fn en_webbsida_mitt_i_filmen() {
     let data = packets(20_000);
     let html = |s: &mut TcpStream| respond(s, "200 OK", "Content-Type: text/html; charset=utf-8\r\n", b"<html><h1>Vi \xc3\xa4r strax tillbaka</h1></html>");
     let bare = |s: &mut TcpStream| respond(s, "200 OK", "", b"\r\n<!DOCTYPE html><html>nginx</html>");
     let json = |s: &mut TcpStream| respond(s, "200 OK", "Content-Type: application/json\r\n", b"{\"status\":\"busy\"}");
-    // Utan längd, och längre än dit filmen hade kommit.
+    // Without a length, and longer than where the film had got to.
     let long = |s: &mut TcpStream| s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n").and_then(|()| s.write_all(&[b' '; 200_000])).is_ok() && false;
     type Page = fn(&mut TcpStream) -> bool;
     let pages: [(&str, Page, usize); 5] = [("html", html, 1_000_000), ("utan sort", bare, 1_000_000), ("json", json, 1_000_000), ("html i början", html, 100_000), ("lång i början", long, 100_000)];
@@ -117,7 +118,7 @@ fn en_webbsida_mitt_i_filmen() {
             assert_eq!((server.requests().len(), server.most_open()), (2 + times, 1), "{name}");
         }
     }
-    // Går det aldrig över tar det slut efter lika många försök som med 503.
+    // If it never passes it ends after as many attempts as with 503.
     let down = |s: &mut TcpStream| respond(s, "503 X", "", b"");
     let full = |s: &mut TcpStream| respond(s, "200 OK", "Content-Type: text/html\r\n", b"<html>Maximum connections reached</html>");
     let ways: [(&str, Page, Cause); 3] = [("503", down, Cause::Down), ("html", html, Cause::Format), ("fullt", full, Cause::Full)];
@@ -128,7 +129,7 @@ fn en_webbsida_mitt_i_filmen() {
         println!("{name}: {error}, {} frågor", server.requests().len());
         assert_eq!((error.cause(), server.requests().len()), (cause, 10), "{name}");
     }
-    // På den allra första frågan är det som förut.
+    // On the very first request it is as before.
     let server = Server::single(move |_, s| html(s));
     let begun = Instant::now();
     let error = everything(&mut Feed::new(&server.url("/film"), Options { waits: 0.05, ..hasty() }).unwrap()).unwrap_err();
@@ -138,7 +139,8 @@ fn en_webbsida_mitt_i_filmen() {
 
 const PROMISE: &str = "Accept-Ranges: bytes\r\nETag: \"a\"\r\n";
 
-/// Servern lovar delar men skickar alltid hela filen. Då går den inte att spola, men att spela.
+/// The server promises ranges but always sends the whole file. Then it cannot be seeked, but it can be
+/// played.
 #[test]
 fn delar_som_utlovas_men_aldrig_ges() {
     let data = packets(20_000);
@@ -157,11 +159,11 @@ fn delar_som_utlovas_men_aldrig_ges() {
     }
 }
 
-/// Andra servrar svarar med hela filen bara när det är hela den frågas efter. De ger delar.
+/// Other servers answer with the whole file only when the whole of it is asked for. They give ranges.
 #[test]
 fn hela_filen_forst_och_sedan_delar() {
     let data = packets(20_000);
-    // Den andra frågan går bra, nekas, eller får en webbsida. Filmen spelas ändå.
+    // The second request goes well, is refused, or gets a web page. The film plays anyway.
     for (name, second) in [("bra", ""), ("503", "503 X"), ("403", "403 X"), ("sida", "200 OK"), ("inget svar", "tyst")] {
         let served = data.clone();
         let server = Server::single(move |r, s| match r.number {
@@ -183,8 +185,8 @@ fn hela_filen_forst_och_sedan_delar() {
     }
 }
 
-/// Går det inte att spola så går det ändå att fortsätta en TS som bryts, utan att något kommer
-/// två gånger. En fil som byts ut innan något har spelats är den nya filen.
+/// If seeking is impossible it is still possible to continue a TS that breaks, without anything coming
+/// twice. A file that is replaced before anything has played is the new file.
 #[test]
 fn hela_filen_bryts_eller_byts_ut() {
     let data = packets(20_000);
@@ -202,7 +204,7 @@ fn hela_filen_bryts_eller_byts_ut() {
     assert!(got == data[188 * 5000..], "{}", got.len());
 }
 
-/// Adressen vi skickas till gäller en enda gång.
+/// The address we are sent to is valid only once.
 #[test]
 fn en_adress_som_bara_galler_en_gang() {
     let data = packets(20_000);
@@ -227,7 +229,7 @@ fn en_adress_som_bara_galler_en_gang() {
             read(&mut feed, &data, to, 10_000);
             let (time, paths) = (begun.elapsed(), server.requests()[before..].iter().map(|r| r.path.clone()).collect::<Vec<_>>());
             println!("{code}, hopp {n}: {time:.0?}, {paths:?}");
-            // Den första gången vet vi det inte. En 403 kan vara vår förra förbindelse, och frågas om.
+            // The first time we do not know that. A 403 can be our previous connection, and is asked again.
             let most = if n > 0 { 2 } else { 3 + usize::from(code == 403) };
             assert!(time < Duration::from_millis(400) && paths.len() <= most, "{code}, hopp {n}: {time:?} {paths:?}");
         }
@@ -236,7 +238,7 @@ fn en_adress_som_bara_galler_en_gang() {
     }
 }
 
-/// När också den första adressen nekar blir det inte fler frågor än förut.
+/// When the first address refuses too there are no more requests than before.
 #[test]
 fn bada_adresserna_nekar() {
     let data = packets(20_000);
@@ -253,16 +255,17 @@ fn bada_adresserna_nekar() {
         let error = everything(&mut feed).unwrap_err();
         let asked = server.requests().len() - 2;
         println!("{code}: {error}, {asked} frågor");
-        // Så många var det förut. En 403 strax efter att vi har lagt på frågas om en gång.
+        // That is how many there were before. A 403 soon after we have hung up is asked again once.
         assert!(asked <= most, "{asked}");
     }
 }
 
-/// Servern ger delar först, och sedan hela filen vid ett hopp. Det som kommer är ändå rätt plats.
+/// The server gives ranges first, and then the whole file on a seek. What comes is still the right
+/// place.
 #[test]
 fn delar_forst_och_sedan_hela_filen() {
     let data = packets(40_000);
-    // Hela filen för alltid, en enda gång, utan längd, och en som bryts på vägen dit.
+    // The whole file forever, only once, without a length, and one that breaks on the way there.
     for (name, until) in [("alltid", usize::MAX), ("en gång", 1), ("utan längd", usize::MAX), ("bryts", usize::MAX)] {
         let served = data.clone();
         let server = Server::single(move |r, s| {
@@ -288,12 +291,13 @@ fn delar_forst_och_sedan_hela_filen() {
         read(&mut feed, &data, 5_000_000, data.len() - 5_000_000);
         assert_eq!(feed.read(&mut [0; 100]), Ok(Chunk::End), "{name}");
         println!("{name}: {} frågor", server.requests().len());
-        // Framåt läses det vidare på samma svar, så bara hoppen bakåt frågar.
+        // Forward it reads on in the same response, so only the seeks backward ask.
         assert!(server.requests().len() <= 7 && server.most_open() == 1, "{name}: {}", server.requests().len());
     }
 }
 
-/// Frågan som prövar löftet om delar får inget svar, och sedan kommer hela filen varje gång.
+/// The request that tests the promise of ranges gets no response, and then the whole file comes every
+/// time.
 #[test]
 fn loftet_om_delar_far_inget_svar() {
     let data = packets(20_000);
@@ -306,7 +310,7 @@ fn loftet_om_delar_far_inget_svar() {
     assert_eq!(feed.read(&mut [0; 100]), Ok(Chunk::End));
 }
 
-/// Ett tomt svar med 200 när en film kopplar om är ett fel som kan gå över.
+/// An empty response with 200 when a film reconnects is an error that can pass.
 #[test]
 fn tomt_svar_mitt_i_filmen() {
     let data = packets(20_000);
@@ -323,7 +327,7 @@ fn tomt_svar_mitt_i_filmen() {
                 assert!(got == data && events.is_empty(), "{name}: {} av {}", got.len(), data.len());
                 assert_eq!((server.requests().len(), server.most_open()), (2 + times, 1), "{name}");
             }
-            // Går det aldrig över tar det slut, som med 503.
+            // If it never passes it ends, as with 503.
             let server = interrupted(data.clone(), cut, usize::MAX - 1, page);
             let error = everything(&mut Feed::new(&server.url("/film"), Options { waits: 0.01, ..hasty() }).unwrap()).unwrap_err();
             println!("{name}, {cut}: {error}, {} frågor", server.requests().len());
@@ -337,8 +341,8 @@ fn told(notes: &dopeplayer::net::http::Notes) -> Vec<String> {
     notes.iter().filter_map(|n| if let Note::Again(error) = &n.1 { Some(error.kind.to_string()) } else { None }).collect()
 }
 
-/// Servern bryter den nya förbindelsen medan den räknar den gamla. Den gamla stängde vi själva, så
-/// det är inget avbrott att berätta om. Bryter den en gång till är det servern.
+/// The server breaks the new connection while it counts the old one. We closed the old one ourselves,
+/// so it is not an interruption to report. If it breaks once more it is the server.
 #[test]
 fn ett_avbrott_som_vi_orsakade_sags_inte() {
     let data = packets(20_000);
@@ -351,7 +355,7 @@ fn ett_avbrott_som_vi_orsakade_sags_inte() {
             }
             slowly(r, s, &copy, "a", 1_000_000)
         });
-        // Ett hopp i en fil.
+        // A seek in a file.
         let mut feed = Feed::new(&server.url("/film"), Options::default()).unwrap();
         read(&mut feed, &data, 0, 100_000);
         feed.seek(3_000_000).unwrap();
@@ -361,7 +365,7 @@ fn ett_avbrott_som_vi_orsakade_sags_inte() {
         assert_eq!(told(&feed.notes()).len(), breaks - 1);
     }
     for breaks in [1, 2] {
-        // Ett byte till en annan adress hos samma server.
+        // A switch to another address on the same server.
         let copy = data.clone();
         let server = Server::new(move |r, s| {
             if (1..=breaks).contains(&r.number) {
@@ -382,7 +386,7 @@ fn ett_avbrott_som_vi_orsakade_sags_inte() {
     }
 }
 
-/// Mitt i en film som ingen har rört är det ett riktigt avbrott, även det första.
+/// In the middle of a film that no one has touched it is a real interruption, even the first.
 #[test]
 fn ett_riktigt_avbrott_sags() {
     let data = packets(20_000);

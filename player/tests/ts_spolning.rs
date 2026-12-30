@@ -1,4 +1,5 @@
-//! Spolning i TS-filer: rätt nyckelbild, och sedan samma paket som vid rak läsning.
+//! Seeking in TS files: the right key frame, and then the same packets as when reading straight
+//! through.
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, keys::Keys, ts::TsDemuxer, ts_file::TsFile};
 use std::time::Instant;
 
@@ -10,7 +11,7 @@ use common::ffmpeg;
 const SECOND: u64 = 90_000;
 const PART: usize = 32 << 10;
 
-/// Läser som spelaren gör, och räknar hoppen och allt som lästes.
+/// Reads like the player does, and counts the seeks and everything that was read.
 struct Drive<'a> {
     data: &'a [u8],
     demuxer: TsFile,
@@ -24,7 +25,7 @@ impl<'a> Drive<'a> {
         Self { data, demuxer: TsFile::new(data.len() as u64), at: 0, jumps: 0, bytes: 0 }
     }
 
-    /// Falskt när allt är läst.
+    /// False when everything is read.
     fn step(&mut self) -> bool {
         if let Some(to) = self.demuxer.jump() {
             (self.at, self.jumps) = (to as usize, self.jumps + 1);
@@ -72,7 +73,7 @@ fn tv(seconds: u32, picture: &str, extra: &[&str]) -> Vec<u8> {
     ffmpeg(&[&args[..], extra, &["-f", "mpegts"]].concat(), &[])
 }
 
-/// Samma paket som ffprobe kallar nyckelbilder.
+/// The same packets that ffprobe calls key frames.
 fn keys(data: &[u8]) -> Vec<bool> {
     let file = common::Temp::with(&format!("nyckel-{:p}.ts", data), data);
     let rows = common::ffprobe(&["-select_streams", "v", "-show_entries", "packet=flags"], &file.0);
@@ -99,7 +100,7 @@ fn check(name: &str, data: &[u8], length: f64) {
         let goal = (length * step * SECOND as f64) as u64;
         (drive.jumps, drive.bytes) = (0, 0);
         drive.demuxer.seek(goal, None);
-        // Först bara fram till det första paketet, sedan resten.
+        // First only up to the first packet, then the rest.
         let mut found = Vec::new();
         while found.is_empty() {
             let more = drive.step();
@@ -114,7 +115,7 @@ fn check(name: &str, data: &[u8], length: f64) {
         let first = |p: &Packet| p.pts.unwrap() as f64 / SECOND as f64;
         assert!(got[0].data == pictures[want].data, "{name}: vid {step} kom {} och inte {}", first(got[0]), first(pictures[want]));
         assert!(got.iter().map(|p| (&p.data, p.pts)).eq(pictures[want..].iter().map(|p| (&p.data, p.pts))), "{name}: {step}");
-        // Allt annat från nyckelbilden och framåt är med.
+        // Everything else from the key frame onward is included.
         let from = pictures[want].pts.unwrap();
         let count = |all: &[Packet]| all.iter().filter(|p| p.track != lead && p.pts.is_some_and(|t| t >= from + SECOND / 10)).count();
         assert_eq!(count(&found), count(&whole), "{name}: {step}");
@@ -136,7 +137,7 @@ fn hittar_ratt_nyckelbild() {
         ("slår runt", [&mpeg2[..], &["-output_ts_offset", "95430"]].concat(), "testsrc2="),
         ("blu-ray", [&mpeg2[..], &["-mpegts_m2ts_mode", "1"]].concat(), "testsrc2="),
         ("bara ljud", vec!["-vn", "-c:a", "mp2"], "testsrc2="),
-        // Först svart och sedan brus: takten är hundra gånger högre efteråt.
+        // First black and then noise: the bit rate is a hundred times higher afterward.
         ("ojämn takt", [&mpeg2[..], &["-vf", "geq=lum='if(lt(T,40),16,random(1)*255)':cb=128:cr=128", "-q:v", "3"]].concat(), "color=black:"),
     ];
     std::thread::scope(|scope| {
@@ -153,9 +154,10 @@ fn hittar_ratt_nyckelbild() {
 #[test]
 fn korta_konstiga_och_trasiga() {
     let film = tv(20, "testsrc2=", &["-c:v", "mpeg2video", "-g", "12", "-c:a", "mp2"]);
-    // Kortare än vad som läses i förväg.
+    // Shorter than what is read ahead.
     check("kort", &tv(2, "testsrc2=", &["-c:v", "mpeg2video", "-c:a", "mp2"]), 2.0);
-    // Två filmer med samma tider efter varandra: längden är bara den enas, men allt spelas.
+    // Two films with the same times after each other: the length is only that of one, but everything is
+    // played.
     let twice = [&film[..], &film].concat();
     let mut drive = Drive::new(&twice);
     assert!(drive.rest().len() >= 2 * straight(&film).len() - 10);
@@ -163,7 +165,7 @@ fn korta_konstiga_och_trasiga() {
         drive.demuxer.seek(15 * SECOND, None);
         assert!(!drive.rest().is_empty());
     }
-    // Skräp på slutet, bara skräp, och inget alls.
+    // Garbage at the end, only garbage, and nothing at all.
     let mut tail = film.clone();
     tail.extend(vec![0x55; 3 << 20]);
     let mut drive = Drive::new(&tail);
@@ -197,7 +199,7 @@ fn korta_konstiga_och_trasiga() {
         }
         for _ in 0..4 {
             (drive.jumps, seeks) = (0, seeks + 1);
-            // Utanför filen, mitt i en sökning, och medan slutet undersöks.
+            // Outside the file, in the middle of a search, and while the end is examined.
             drive.demuxer.seek(next(30 * SECOND as usize) as u64, None);
             for _ in 0..next(40) {
                 drive.step();
@@ -211,7 +213,7 @@ fn korta_konstiga_och_trasiga() {
     assert!(film.len() > 1 << 20 && Codec::H264.is_video());
 }
 
-/// Längden som filen säger att den har, när den läses från en skiva.
+/// The length the file says it has, when it is read from a disk.
 fn length(data: &[u8]) -> Option<f64> {
     let mut demuxer = Auto::new(Some(data.len() as u64), Keys::default());
     let mut at = 0;
@@ -233,7 +235,7 @@ fn length(data: &[u8]) -> Option<f64> {
 
 #[test]
 fn langden_ar_det_langsta_av_sparen() {
-    // Bilden tar slut först, och sedan ljudet.
+    // The picture ends first, and then the sound.
     for (picture, sound) in [(6, 20), (20, 6)] {
         for (format, codecs) in [
             ("mpegts", ["mpeg2video", "mp2"]), ("mpeg", ["mpeg2video", "mp2"]), ("flv", ["libx264", "libmp3lame"]), ("asf", ["wmv2", "wmav2"]),
@@ -249,11 +251,11 @@ fn langden_ar_det_langsta_av_sparen() {
     }
 }
 
-/// En fil som skrivs medan den läses: längden följer med, och det går att spola till det nya.
+/// A file that is written while it is read: the length keeps up, and seeking to the new part works.
 #[test]
 fn filen_vaxer() {
     let data = tv(40, "testsrc2=", &["-g", "25", "-b:v", "1M"]);
-    let half = data.len() / 2 / 188 * 188 + 100; // Mitt i ett paket.
+    let half = data.len() / 2 / 188 * 188 + 100; // In the middle of a packet.
     let seconds = |d: &TsFile| d.duration().unwrap() as f64 / SECOND as f64;
     for exact in [true, false] {
         let mut drive = Drive::new(&data[..half]);
@@ -264,23 +266,23 @@ fn filen_vaxer() {
         assert_eq!(drive.demuxer.grown(data.len() as u64, tail), exact);
         let after = seconds(&drive.demuxer);
         println!("från {before:.2} till {after:.2} s, med slutet: {exact}");
-        // Utan slutet är det en gissning efter storleken.
+        // Without the end it is a guess from the size.
         assert!((after - 40.0).abs() < if exact { 0.1 } else { 5.0 }, "{after}");
         assert!(!drive.demuxer.grown(half as u64, &[]), "den krymper inte");
         drive.data = &data;
         drive.demuxer.seek(35 * SECOND, None);
         let first = drive.rest().iter().filter_map(|p| p.pts).min().unwrap() as f64 / SECOND as f64;
-        // En nyckelbild i sekunden, och bilderna strax före den som hör till samma grupp.
+        // One key frame per second, and the pictures just before it that belong to the same group.
         assert!((33.9..=35.1).contains(&first), "{first}");
     }
-    // Slut på data just nu, och sedan kommer resten: samma paket som i ett svep.
+    // Out of data for now, and then the rest comes: the same packets as in one sweep.
     let mut drive = Drive::new(&data[..half]);
     let mut out = Vec::new();
     while drive.at < half {
         drive.step();
         out.extend(std::iter::from_fn(|| drive.demuxer.next_packet()));
     }
-    // Det kan vara slutet som lästes i förväg.
+    // It can be the end that was read ahead.
     while !drive.demuxer.rests() {
         assert!(drive.step());
         out.extend(std::iter::from_fn(|| drive.demuxer.next_packet()));
@@ -292,8 +294,9 @@ fn filen_vaxer() {
     assert!(out.len() == all.len() && out.iter().zip(&all).all(|(a, b)| a.data == b.data), "{} mot {}", out.len(), all.len());
 }
 
-/// Slutet läses i förväg, och kan ha en annan tabell. Varje paket ska ändå hämtas medan
-/// spåren där det står gäller, också när bytet kommer mitt i det som var läst.
+/// The end is read ahead, and can have another table. Each packet must still be fetched while the
+/// tracks that apply where it lies are in force, also when the change comes in the middle of what was
+/// read.
 #[test]
 fn tabellen_galler_dar_den_star() {
     let sound = |codec: &str, at: &str| tv(4, "testsrc=", &["-c:v", "mpeg2video", "-c:a", codec, "-ar", "48000", "-output_ts_offset", at]);

@@ -1,34 +1,34 @@
-//! Märker när datorn inte hinner avkoda, så att en lättare kvalitet kan väljas.
+//! Notices when the computer cannot keep up with decoding, so that a lighter quality can be chosen.
 use super::SECOND;
 use std::time::{Duration, Instant};
 
-/// Så sen är en bild som inte hanns med, och så här nära räknas den som i tid.
+/// How late a picture is that was not ready in time, and how close counts as on time.
 const LATE: f64 = 0.25 * SECOND as f64;
 const NEAR: f64 = 0.1 * SECOND as f64;
-/// Så länge ska det ha varit så. Ett enstaka hack är något annat.
+/// How long it must have been so. An occasional stutter is something else.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Bilderna räknas så här länge i taget.
+/// The pictures are counted for this long at a time.
 const WINDOW: Duration = Duration::from_secs(1);
-/// Fler tappade än en på så många är för tungt, också när resten är i tid: en
-/// avkodare nära gränsen hoppar i kapp gång på gång och blir aldrig riktigt sen.
+/// More dropped than one in this many is too heavy, even when the rest are on time: a decoder close
+/// to the limit catches up by skipping time after time and never gets really late.
 const MANY: u32 = 4;
 
 #[derive(Default)]
 pub struct Behind {
     since: Option<Instant>,
-    /// Höjden på bilden som var för tung, tills en annan kommer eller vi är i kapp.
+    /// The height of the picture that was too heavy, until another one comes or we have caught up.
     told: Option<usize>,
     window: Option<Instant>,
     shown: u32,
     dropped: u32,
-    /// Så många fönster i rad har tappat för många.
+    /// How many windows in a row have dropped too many.
     bad: u32,
 }
 
 impl Behind {
-    /// En bild visas `late` efter sin tid. `waiting`: avkodaren har mer att
-    /// göra och ingen annan bild är klar, så det är den som är för långsam.
-    /// Sant när det är dags att välja något lättare än bilden på `height` rader.
+    /// A picture is shown `late` after its time. `waiting`: the decoder has more to do and no other
+    /// picture is ready, so it is the one that is too slow. True when it is time to choose something
+    /// lighter than the picture with `height` rows.
     pub fn shown(&mut self, late: f64, waiting: bool, height: usize, now: Instant) -> bool {
         if late < NEAR {
             (self.since, self.told) = (None, self.told.filter(|_| self.bad > 0));
@@ -44,8 +44,8 @@ impl Behind {
         true
     }
 
-    /// En bild visas och `dropped` före den hanns inte med, för att avkodaren
-    /// inte hade dem klara i tid. Sant som i `shown`.
+    /// A picture is shown and `dropped` before it were missed, because the decoder did not have them
+    /// ready in time. True as in `shown`.
     pub fn counted(&mut self, dropped: u32, height: usize, now: Instant) -> bool {
         let since = *self.window.get_or_insert(now);
         self.shown += 1;
@@ -53,7 +53,7 @@ impl Behind {
         if now - since < WINDOW {
             return false;
         }
-        // Ett uppehåll säger inget om avkodaren.
+        // A pause says nothing about the decoder.
         let many = self.dropped * MANY > self.dropped + self.shown && now - since < WINDOW * 2;
         self.bad = if many { self.bad + 1 } else { 0 };
         (self.window, self.shown, self.dropped) = (Some(now), 0, 0);
@@ -83,7 +83,7 @@ mod tests {
         assert_eq!(run(&mut behind, 16_000, 3.0, true, 1080), 1);
         assert_eq!(run(&mut behind, 20_000, 0.0, true, 1080), 0);
         assert_eq!(run(&mut behind, 24_000, 0.5, true, 1080), 1);
-        // I tid, men bara för att varannan hoppas över.
+        // On time, but only because every other one is skipped.
         let count = |behind: &mut Behind, seconds: u64, dropped: u32, height: usize| {
             (0..seconds * 25).filter(|n| {
                 let now = start + Duration::from_millis(n * 40);
@@ -94,7 +94,7 @@ mod tests {
         assert_eq!(count(&mut Behind::default(), 10, 1, 2160), 1);
         assert_eq!(count(&mut Behind::default(), 10, 0, 2160), 0);
         assert_eq!(count(&mut Behind::default(), 2, 1, 2160), 0, "en kort topp");
-        // Ett hack på en sekund är inget att bry sig om.
+        // A stutter of one second is nothing to care about.
         let mut behind = Behind::default();
         assert!(!(0..25).any(|n| behind.shown(LATE * 2.0, true, 720, start + Duration::from_millis(n * 40))));
     }

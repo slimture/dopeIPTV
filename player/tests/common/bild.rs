@@ -1,12 +1,12 @@
-//! Påhittade bilder, och vad de ska bli på skärmen enligt standarderna. Facit
-//! för alla som ritar.
+//! Made-up pictures, and what they must become on the screen according to the standards. The reference
+//! for everyone that draws.
 #![allow(dead_code)]
 use dopeplayer::draw::figure::{Figure, Kind as FigureKind};
 use dopeplayer::gl::Overlay;
 use dopeplayer::video::{Colour, Kind, Matrix, Picture, Pixels, Plane, Primaries, Samples, Sampling, Transfer, VideoFormat};
 use std::sync::Arc;
 
-/// En bild där varje plan har skräp i det som ligger utanför.
+/// A picture where each plane has junk in what is outside.
 pub fn made(format: VideoFormat, value: impl Fn(usize, usize, usize) -> usize) -> Arc<Picture> {
     let pixels: Pixels = if format.depth.0 > 8 {
         [0, 1, 2].map(|i| filled(format.plane(i), u16::MAX, |x, y| value(i, x, y) as u16)).into()
@@ -26,7 +26,7 @@ pub fn format(width: usize, height: usize, aspect: (u32, u32)) -> VideoFormat {
     VideoFormat { width, height, aspect, ..VideoFormat::default() }
 }
 
-/// Slumpad ljusstyrka och mjuka färger.
+/// Random brightness and soft colors.
 pub fn picture(width: usize, height: usize, aspect: (u32, u32)) -> Arc<Picture> {
     let (cw, ch) = (width / 2, height / 2);
     made(format(width, height, aspect), |plane, x, y| match plane {
@@ -36,7 +36,7 @@ pub fn picture(width: usize, height: usize, aspect: (u32, u32)) -> Arc<Picture> 
     })
 }
 
-/// Ett plan som tal, och hur många punkter det har åt varje håll.
+/// A plane as numbers, and how many samples it has in each direction.
 pub fn numbers(p: &Picture, plane: usize) -> (Vec<f64>, usize, usize) {
     let view = p.plane(plane);
     let at = |x: usize, y: usize| match view.samples {
@@ -46,14 +46,14 @@ pub fn numbers(p: &Picture, plane: usize) -> (Vec<f64>, usize, usize) {
     ((0..view.height).flat_map(|y| (0..view.width).map(move |x| (x, y))).map(|(x, y)| at(x, y)).collect(), view.width, view.height)
 }
 
-/// Bildens rött, grönt och blått punkt för punkt, så som standarderna säger, i
-/// delar av vitt och utan att något klipps.
+/// The red, green and blue of the picture pixel by pixel, as the standards say, in
+/// fractions of white and without anything being clipped.
 pub fn signals(p: &Picture) -> Vec<[f64; 3]> {
     let f = p.format;
     let (w, h) = (f.width, f.height);
     let planes = [0, 1, 2].map(|i| numbers(p, i));
     let (sx, sy) = f.sampling.shift();
-    // Var färgens första punkt ligger, räknat från ljusets (H.273, figur 2).
+    // Where the first chroma sample is, counted from that of luma (H.273, figure 2).
     let (ox, oy) = [(0.0, 0.5), (0.5, 0.5), (0.0, 0.0), (0.5, 0.0), (0.0, 1.0), (0.5, 1.0)][usize::from(f.colour.place)];
     let chroma = |plane: usize, x: usize, y: usize| {
         let (data, cw, ch) = &planes[plane];
@@ -96,7 +96,7 @@ pub fn signals(p: &Picture) -> Vec<[f64; 3]> {
     (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| point(x, y)).collect()
 }
 
-/// Slumpade färger med mjuka övergångar, i ett givet format.
+/// Random colors with smooth transitions, in a given format.
 pub fn colourful(format: VideoFormat) -> Arc<Picture> {
     let most = |plane: usize| (256usize << (format.bits(plane) - 8)) - 1;
     let (cw, ch) = format.plane(1);
@@ -112,7 +112,7 @@ pub fn hdr(width: usize, height: usize, transfer: Transfer) -> VideoFormat {
     VideoFormat { depth: (10, 10), colour, ..format(width, height, (0, 0)) }
 }
 
-/// Störst och genomsnittlig skillnad, i steg av `most`.
+/// Largest and average difference, in steps of `most`.
 pub fn apart<T: Copy + Into<f64>>(shown: &[[T; 3]], right: &[[f64; 3]], most: f64) -> (f64, f64) {
     assert_eq!(shown.len(), right.len());
     let (mut worst, mut sum) = (0f64, 0.0);
@@ -124,7 +124,7 @@ pub fn apart<T: Copy + Into<f64>>(shown: &[[T; 3]], right: &[[f64; 3]], most: f6
     (worst, sum / shown.len() as f64 / 3.0)
 }
 
-/// Alla sorters bitar, täthet och färger.
+/// All kinds of bits, density and colors.
 pub fn cases() -> [(&'static str, VideoFormat); 13] {
     let plain = |depth, sampling, colour| VideoFormat { depth, sampling, colour, ..format(320, 180, (0, 0)) };
     let colour = Colour::default();
@@ -147,7 +147,7 @@ pub fn cases() -> [(&'static str, VideoFormat); 13] {
     ]
 }
 
-/// En skylt med alla täckningar, och skräp mellan raderna.
+/// A sign with all coverages, and junk between the rows.
 pub fn sign(at: [i32; 2], (w, h): (usize, usize), seed: usize) -> (Overlay, Vec<u8>) {
     let pixel = |x: usize, y: usize| {
         let a = (x * 7 + y * 3 + seed) % 256;
@@ -158,10 +158,10 @@ pub fn sign(at: [i32; 2], (w, h): (usize, usize), seed: usize) -> (Overlay, Vec<
     (Overlay::new(at, [w as i32, h as i32], w as i32 * 4 + 12, &loose).unwrap(), (0..h).flat_map(row).collect())
 }
 
-/// Så många gånger större, och så mycket skärpa.
+/// This many times larger, and this much sharpness.
 pub const SHARPNESSES: [(usize, f32); 4] = [(1, 0.0), (1, 1.0), (1, 3.0), (3, 1.5)];
 
-/// Mjuka vågor med en och annan kant och prick, i grått.
+/// Smooth waves with an edge and a dot here and there, in gray.
 pub fn waves(depth: u8) -> Arc<Picture> {
     let unit = 1usize << (depth - 8);
     let grey = VideoFormat { depth: (depth, depth), sampling: Sampling::Mono, ..format(96, 64, (0, 0)) };
@@ -171,8 +171,8 @@ pub fn waves(depth: u8) -> Arc<Picture> {
     })
 }
 
-/// Skärpan enligt beskrivningen: bilden plus det som skiljer från en mjukare, men högst
-/// en del av spridningen runt om. Ger också storleken och hur många punkter som ändrades.
+/// The sharpening according to the description: the picture plus what differs from a softer one, but at
+/// most a part of the spread around it. Also returns the size and how many pixels were changed.
 pub fn sharpened(picture: &Picture, times: usize, sharpness: f32) -> (Vec<[f64; 3]>, (usize, usize), usize) {
     let cubic = |x: f64| {
         let far = |x: f64| if x < 1.0 { 1.5 * x.powi(3) - 2.5 * x * x + 1.0 } else { -0.5 * x.powi(3) + 2.5 * x * x - 4.0 * x + 2.0 };
@@ -212,8 +212,8 @@ pub fn sharpened(picture: &Picture, times: usize, sharpness: f32) -> (Vec<[f64; 
     (right, (tw, th), changed)
 }
 
-/// 960 gånger 540 med en kant mitt i, två skärmpunkter bred i 320 gånger 180: 80 till
-/// 160. En lång rak ramp har inget att skärpa.
+/// 960 by 540 with an edge in the middle, two screen pixels wide in 320 by 180: 80 to
+/// 160. A long straight ramp has nothing to sharpen.
 pub fn edge(depth: u8, matrix: Matrix) -> Arc<Picture> {
     let unit = 1usize << (depth - 8);
     let format = VideoFormat { depth: (depth, depth), sampling: Sampling::C444, colour: Colour { matrix, ..Colour::default() }, ..format(960, 540, (0, 0)) };
@@ -221,7 +221,7 @@ pub fn edge(depth: u8, matrix: Matrix) -> Arc<Picture> {
     made(format, |plane, x, _| grey.filter(|_| plane > 0).unwrap_or(80 + (x.clamp(478, 484) - 478) * 80 / 6) * unit)
 }
 
-/// En rad genom `edge`, utan och med skärpa.
+/// A row through `edge`, without and with sharpness.
 pub fn clearer(plain: &Vec<[u16; 3]>, sharp: &Vec<[u16; 3]>) {
     assert!(plain[..150].iter().zip(sharp).all(|(a, b)| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1)), "jämn yta");
     assert!(sharp.iter().all(|p| p[0].abs_diff(p[1]) <= 1 && p[1].abs_diff(p[2]) <= 1), "grått förblir grått");
@@ -230,24 +230,24 @@ pub fn clearer(plain: &Vec<[u16; 3]>, sharp: &Vec<[u16; 3]>) {
     assert!(slope(sharp) > slope(plain) + 4);
 }
 
-/// Musiken som figur, på en yta med 400 gånger 200 punkter: på rätt plats, i rätt färg
-/// och med rätt höjd. `draw` ritar en och läser av, med översta raden först.
+/// The music as a figure, on a surface of 400 by 200 pixels: in the right place, in the right color
+/// and with the right height. `draw` draws one and reads it back, with the top row first.
 pub fn figures(mut draw: impl FnMut(Figure) -> Vec<[u16; 3]>) {
     let two = |v: f32| ((v * 65535.0) as u16).to_le_bytes();
     let columns = |low: &[f32], high: &[f32]| low.iter().chain(high).flat_map(|v| two(*v)).collect::<Vec<u8>>();
     let mut draw = |kind, width, height, data| draw(Figure { kind, width, height, data, color: [255, 128, 0, 255] });
-    // Fyra staplar i 360 gånger 140 punkter: hälften, full, tom och en fjärdedel.
+    // Four bars in 360 by 140 pixels: half, full, empty and a quarter.
     let bars = draw(FigureKind::Bars, 4, 2, columns(&[0.0; 4], &[0.5, 1.0, 0.0, 0.25]));
     let tall = |x: usize| (0..200).filter(|y| bars[y * 400 + x][0] > 60).count();
     assert_eq!([65, 155, 245, 335].map(tall), [70, 140, 0, 35]);
     assert_eq!([10, 21, 109, 390].map(tall), [0; 4], "luft runt om och mellan");
     let foot = bars[168 * 400 + 65];
     assert!(foot[0] > foot[1] && foot[1].abs_diff(foot[0] / 2) <= 2 && foot[2] == 0, "{foot:?}");
-    // En platt våg är ett streck mitt i, och en brant hänger ihop.
+    // A flat wave is a line in the middle, and a steep one is connected.
     let wave = draw(FigureKind::Wave, 4, 2, columns(&[0.5, 0.5, 0.2, 0.5], &[0.5, 0.5, 0.8, 0.5]));
     let lit = |x: usize| (0..200).filter(|y| wave[y * 400 + x][0] > 60).collect::<Vec<_>>();
     assert!(lit(40).len() <= 3 && lit(40).iter().all(|y| (97..=102).contains(y)) && (83..=88).contains(&lit(245).len()), "{:?} {:?}", lit(40), lit(245).len());
-    // Bilder: överst till vänster i figuren är överst till vänster på skärmen.
+    // Pictures: top left in the figure is top left on the screen.
     let image = draw(FigureKind::Spectrum, 2, 2, vec![255, 0, 0, 0]);
     assert!(image[10 * 400 + 10][0] == 255 && image[10 * 400 + 390] == [0; 3] && image[190 * 400 + 10] == [0; 3]);
     let round = draw(FigureKind::Scope, 1, 1, vec![128]);

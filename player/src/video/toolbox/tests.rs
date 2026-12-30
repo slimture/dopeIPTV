@@ -1,6 +1,6 @@
-//! VideoToolbox på låtsas: en egen avkodare i programvara som bara får veta
-//! det som systemet får veta, och svarar på samma sätt. Facit är samma ström
-//! genom vår vanliga avkodare.
+//! A pretend VideoToolbox: a separate software decoder that is told only
+//! what the system is told, and answers the same way. The reference is the same stream
+//! through our usual decoder.
 use super::*;
 use crate::demux::{Demuxer, Packet, ts::TsDemuxer};
 use crate::video::card::Choice;
@@ -13,22 +13,22 @@ mod common;
 #[path = "../../../tests/common/kort.rs"]
 mod kort;
 
-/// Hur låtsassystemet beter sig, och vad som har hänt.
+/// How the pretend system behaves, and what has happened.
 #[derive(Default)]
 struct World {
-    /// Lämnar hela den kodade bilden, inte bara den synliga.
+    /// Hands out the whole coded picture, not just the visible one.
     whole: bool,
-    /// Svarar på varje bild direkt, som den riktiga ska göra. Annars i
-    /// visningsordning, och de sista när den stängs.
+    /// Answers each picture immediately, as the real one should. Otherwise in
+    /// display order, and the last ones when it is closed.
     prompt: bool,
-    /// Kan inte byta parametrar i en öppen avkodare.
+    /// Cannot change parameters in an open decoder.
     stiff: bool,
     refuses: Option<i32>,
-    /// Lämnar inte ut dolda bilder.
+    /// Does not hand out hidden pictures.
     shy: bool,
-    /// Så många dolda bilder har den avkodat.
+    /// This many hidden pictures it has decoded.
     hidden: usize,
-    /// Fel på bilderna med de här numren, direkt eller i svaret.
+    /// Errors on the pictures with these numbers, immediately or in the answer.
     faults: HashMap<usize, (i32, bool)>,
     opened: Vec<bool>,
     described: usize,
@@ -56,7 +56,7 @@ impl Buffer for Block {
 }
 
 enum Soft {
-    /// Förledet säger om bilden är dold, och var den i så fall hamnar.
+    /// The front end says whether the picture is hidden, and where it goes in that case.
     Vp9(Box<(vp9::Frontend, vp9::Decoder)>),
     Av1(Box<(av1::Frontend, av1::Decoder)>),
     H264(Box<h264::Decoder>),
@@ -96,7 +96,7 @@ impl Soft {
         }
     }
 
-    /// En hel bild i VP9 eller AV1, också när den är dold.
+    /// A whole picture in VP9 or AV1, also when it is hidden.
     fn whole(&mut self, data: &[u8]) -> Option<(Picture, bool, bool)> {
         match self {
             Self::Vp9(d) => {
@@ -122,7 +122,7 @@ impl Soft {
         }
     }
 
-    /// Tiden, bilden, och om den är hel.
+    /// The time, the picture, and whether it is whole.
     fn next(&mut self) -> Option<(u64, Picture, bool)> {
         match self {
             Self::H264(d) => d.next().map(|o| (o.shown.pts.unwrap(), o.picture(), o.trust != h264::Trust::Broken && !o.damaged)),
@@ -158,7 +158,7 @@ struct Session {
     inner: Mutex<(Soft, Vec<Vec<u8>>, Vec<usize>)>,
     heard: Heard<Block>,
     whole: bool,
-    /// Allt sedan början, när svaren ska komma direkt.
+    /// Everything since the beginning, when the answers are to come immediately.
     all: Option<Mutex<Vec<(Vec<Vec<u8>>, usize)>>>,
 }
 
@@ -176,7 +176,7 @@ impl Drop for Session {
         let mut inner = std::mem::replace(self.inner.get_mut().unwrap(), (Soft::new(Codec::H264), Vec::new(), Vec::new()));
         inner.0.finish();
         self.drain(&mut inner);
-        // Det som avkodaren aldrig visade.
+        // What the decoder never showed.
         inner.2.iter().rev().for_each(|&number| (self.heard)(number, Err(DROPPED)));
     }
 }
@@ -252,7 +252,7 @@ impl System for Fake {
             rest = next;
         }
         if let Some(all) = &session.all {
-            // Avkodar om allt, och tar den sista.
+            // Decodes everything again, and takes the last one.
             let mut all = all.lock().unwrap();
             all.push((nals.iter().map(|n| n.to_vec()).collect(), number));
             let mut soft = Soft::new(description.0);
@@ -271,7 +271,7 @@ impl System for Fake {
     }
 }
 
-/// Bilderna i avkodningsordning, och vad var och en ska bli.
+/// The pictures in decoding order, and what each one should become.
 struct Film {
     codec: Codec,
     packets: Vec<Packet>,
@@ -325,7 +325,7 @@ impl Film {
         film
     }
 
-    /// Kör allt genom motorn. Ger svaren i den ordning de kom.
+    /// Runs everything through the engine. Returns the answers in the order they came.
     fn run(&self, fake: &Fake) -> (Vec<(u32, Result3)>, Option<Fault>) {
         self.through(Engine::new(fake.clone(), self.codec, true))
     }
@@ -336,7 +336,7 @@ impl Film {
             let to = answers.clone();
             Box::new(move |result| to.lock().unwrap().push((id, result)))
         };
-        // Bara den ena listan har något i sig. Två fält hör till samma bild.
+        // Only one of the lists has anything in it. Two fields belong to the same picture.
         let fault = (self.h264.chunk_by(|a, b| a.id == b.id))
             .find_map(|fields| engine.h264(&fields.iter().collect::<Vec<_>>(), answer(fields[0].id)).err())
             .or_else(|| self.hevc.iter().find_map(|p| engine.hevc(p, answer(p.id)).err()));
@@ -436,24 +436,24 @@ fn felen_betyder_olika_saker() {
         fake.0.lock().unwrap().faults = faults.iter().map(|&(n, code, now)| (n, (code, now))).collect();
         film.run(&fake)
     };
-    // En trasig bild ersätts av den förra, men räknas inte som hel.
+    // A broken picture is replaced by the previous one, but is not counted as whole.
     for now in [true, false] {
         let (answers, fault) = with(&[(4, NO_REFERENCE, now)]);
         assert_eq!((fault, answers.len()), (None, 50));
         let (pixels, whole) = answers[3].1.as_ref().unwrap();
         assert!(!whole && film.same(answers[2].0, pixels) && !film.same(answers[3].0, pixels));
     }
-    // Finns ingen bild än blir den grå.
+    // If there is no picture yet, it becomes gray.
     let (answers, _) = with(&[(1, BAD_DATA, true)]);
     let (Pixels::Memory { owner, .. }, false) = answers[0].1.as_ref().unwrap() else { panic!() };
     assert!(matches!(owner.plane(1), View { samples: Samples::U8(s), .. } if s.iter().all(|&v| v == 128)));
-    // Resten är slut för gott, för alla som väntar också.
+    // The rest is over for good, for all that are waiting too.
     for (code, never) in [(-12910, true), (-12903, false), (-1, false)] {
         let (answers, fault) = with(&[(4, code, false)]);
         assert_eq!(matches!(fault, Some(Fault::Never(_))), never, "{code}");
         assert!(fault.is_some() && answers.len() == 4 && answers[3].1.as_ref().err() == fault.as_ref());
     }
-    // Två startpunkter i rad som inte går: då är det inte strömmens fel.
+    // Two starting points in a row that fail: then it is not the stream's fault.
     let (_, fault) = with(&[(11, BAD_DATA, true), (21, BAD_DATA, true)].into_iter().chain((12..21).map(|n| (n, BAD_DATA, true))).collect::<Vec<_>>());
     assert!(matches!(fault, Some(Fault::Gone(_))));
 }
@@ -474,7 +474,7 @@ fn det_som_inte_gar_nekas_genast() {
 #[test]
 fn nya_parametrar_mitt_i_byter_bara_om_det_gar() {
     let mut film = Film::new(Codec::H264, SMALL, &x264("keyint=20:bframes=0:scenecut=0"), &[]);
-    // Samma PPS med ett annat nummer ligger också i strömmen, från bild 5.
+    // The same PPS with a different number is also in the stream, from picture 5.
     let extra = Raw::from(&[0x68, 0b0101_1111, 0x80][..]);
     for picture in &mut film.h264[5..] {
         picture.known = picture.known.iter().cloned().chain([extra.clone()]).collect();
@@ -486,10 +486,10 @@ fn nya_parametrar_mitt_i_byter_bara_om_det_gar() {
         let world = fake.0.lock().unwrap();
         (fault, world.opened.len(), world.described)
     };
-    // Bara en parameter som ingen använder: väntar till nästa IDR-bild.
+    // Just a parameter no one uses: waits for the next IDR picture.
     assert_eq!(run(&film, false), (None, 1, 2));
     assert_eq!(run(&film, true), (None, 2, 2));
-    // Bilden behöver den: då måste den in genast.
+    // The picture needs it: then it must go in at once.
     for picture in &mut film.h264[5..] {
         let mut pps = (*picture.pps).clone();
         pps.raw = extra.clone();
@@ -500,8 +500,8 @@ fn nya_parametrar_mitt_i_byter_bara_om_det_gar() {
 }
 
 impl Film {
-    /// Genom spelarens avkodare, som med vilket kort som helst. Ger så många
-    /// bilder som kortet kom ifrån sig, och vem som avkodade.
+    /// Through the player's decoder, as with any GPU. Returns how many
+    /// pictures the GPU managed, and who decoded.
     fn played(&self, choice: &Choice, what: &str) -> Vec<crate::video::card::Route> {
         let codec = if self.codec == Codec::H264 { crate::demux::Codec::H264 } else { crate::demux::Codec::Hevc };
         let software = kort::alone(codec, &[], &self.packets);
@@ -528,7 +528,7 @@ fn som_ett_kort_i_spelaren() {
     }
 }
 
-/// VP9 och AV1 med åtta och tio bitar, udda mått, dolda bilder och en ny storlek mitt i.
+/// VP9 and AV1 with eight and ten bits, odd dimensions, hidden pictures and a new size midway.
 fn whole_films() -> Vec<(String, crate::demux::Codec, Vec<Packet>)> {
     use crate::demux::{Codec::*, mkv::MkvDemuxer};
     let packets = |file: &[u8]| -> Vec<Packet> {
@@ -542,7 +542,7 @@ fn whole_films() -> Vec<(String, crate::demux::Codec, Vec<Packet>)> {
         let args = [&["-f", "lavfi", "-i", &source, "-c:v"], encoder, &["-f", "matroska"]].concat();
         (format!("{codec:?} {size}"), codec, packets(&common::ffmpeg(&args, &[])))
     };
-    // Dolda bilder gör den bara när den kodar i två varv.
+    // It makes hidden pictures only when it encodes in two passes.
     let vp9 = |size, format| {
         let log = common::Temp::unique("-varv");
         let source = format!("testsrc2=size={size}:rate=25:duration=2");
@@ -590,12 +590,12 @@ fn programvaran_tar_over_nar_dolda_bilder_inte_lamnas_ut() {
     fake.0.lock().unwrap().shy = true;
     let software = kort::alone(codec, &[], &packets);
     let (pictures, routes) = kort::play(codec, &[], &packets, &fake_choice(&fake), std::time::Duration::ZERO);
-    assert!(routes.len() == 2 && routes[1].card.is_none() && routes[1].why.contains("dolda"), "{routes:?}");
+    assert!(routes.len() == 2 && routes[1].card.is_none() && routes[1].why.contains("hidden"), "{routes:?}");
     kort::same(&pictures, &software, &name);
 }
 
-/// Det riktiga kortet. Vilka format det klarar beror på kretsen: rapporten säger vilka, och då ska
-/// varje bild vara rätt.
+/// The real GPU. Which formats it handles depends on the hardware: the report says which, and then
+/// every picture must be right.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn videotoolbox_vp9_och_av1() {
@@ -608,8 +608,8 @@ fn videotoolbox_vp9_och_av1() {
     }
 }
 
-/// Det riktiga systemet, som skriver ut varje fel det ger och varje avkodare
-/// som öppnas. Kraschar något skrivs det ut var.
+/// The real system, which prints every error it gives and every decoder
+/// that is opened. If something crashes, it prints where.
 #[cfg(target_vendor = "apple")]
 struct Telling(system::VideoToolbox);
 
@@ -625,7 +625,7 @@ impl Telling {
         unsafe extern "C" {
             fn signal(signal: i32, handler: extern "C" fn(i32)) -> usize;
         }
-        // SAFETY: bara i prov, och processen är ändå slut.
+        // SAFETY: only in tests, and the process is over anyway.
         [4, 5, 10, 11].into_iter().for_each(|n| _ = unsafe { signal(n, crashed) });
         Self(system::VideoToolbox)
     }
@@ -657,7 +657,7 @@ impl System for Telling {
     }
 }
 
-/// Det riktiga kortet i spelaren, så som "hwdec=auto" väljer det.
+/// The real GPU in the player, the way "hwdec=auto" chooses it.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn videotoolbox_i_spelaren() {
@@ -668,8 +668,8 @@ fn videotoolbox_i_spelaren() {
     }
 }
 
-/// Den riktiga. Facit är vår egen programvara, bit för bit. Fält är det enda
-/// som kretsen får neka.
+/// The real one. The reference is our own software, bit for bit. Fields are the only thing
+/// the hardware may refuse.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn videotoolbox_ger_samma_bilder() {
@@ -690,7 +690,7 @@ fn videotoolbox_ger_samma_bilder() {
     }
 }
 
-/// Kommer den igen efter ett hål, och kraschar den inte på det trasiga?
+/// Does it come back after a gap, and does it survive the broken parts without crashing?
 #[cfg(target_vendor = "apple")]
 #[test]
 fn videotoolbox_hamtar_sig_efter_ett_hal() {
@@ -708,7 +708,7 @@ fn videotoolbox_hamtar_sig_efter_ett_hal() {
     assert!(fault.is_none() && good >= 38, "{good}");
 }
 
-/// En kanal i 4:2:0 som säger sig vara RGB: systemet ska få veta det rätta.
+/// A channel in 4:2:0 that claims to be RGB: the system must be told the truth.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn felmarkt_rgb_marks_om() {

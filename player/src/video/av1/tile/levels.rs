@@ -1,36 +1,36 @@
-//! Den första genomgången i coeffs, skriven för hand för processorer med
-//! AVX2, BMI2 och LZCNT. Den gör samma sak som `levels_between` i coef.rs,
-//! som är förlagan och det som proven jämför med.
+//! The first pass in coeffs, written by hand for processors with
+//! AVX2, BMI2 and LZCNT. It does the same thing as `levels_between` in coef.rs,
+//! which is the model for it and what the tests compare with.
 //!
-//! Slingan är avkodarens hetaste, och nästan hela kedjan från en koefficient
-//! till nästa går genom symbolavkodarens bredd och fönster. Kompilatorn får
-//! slut på register här och lägger en del av kedjan på stacken.
+//! The loop is the hottest in the decoder, and almost the whole chain from one coefficient
+//! to the next goes through the range and window of the symbol decoder. The compiler runs
+//! out of registers here and puts part of the chain on the stack.
 use super::super::consts::*;
 use super::super::symbol::{Cdf, SymbolDecoder};
 use super::coef::{FOUND, LEVELS, neighbours};
 use std::arch::asm;
 use std::mem::offset_of;
 
-/// Det som slingan har i minnet, allt på fasta avstånd från ett register.
+/// What the loop has in memory, all at fixed distances from one register.
 #[repr(C, align(32))]
 pub(super) struct Work {
-    /// 32768 för varje tal och räknaren.
+    /// 32768 for each number and the counter.
     top: [u16; 8],
     /// f >> 6 << 6
     high: [u16; 8],
     /// 4 * ( N - 1 - i ), EC_MIN_PROB.
     least_wide: [u16; 8],
-    /// Dit räknaren räknar.
+    /// What the counter counts to.
     full: [u16; 8],
-    /// Ett steg för räknaren.
+    /// One step for the counter.
     one: [u16; 8],
     /// span >> 8 << 8
     range: [u16; 8],
-    /// `high` för det första och det tredje talet, var för sig i 32 bitar.
+    /// `high` for the first and the third number, each in 32 bits of its own.
     even: u64,
-    /// `least_wide` för samma två, sju bitar upp.
+    /// `least_wide` for the same two, seven bits up.
     least: u64,
-    /// Min( ( summan + 1 ) >> 1, 4 ) för coeff_base.
+    /// Min( ( the sum + 1 ) >> 1, 4 ) for coeff_base.
     ctx: [u8; 16],
     zero: u64,
     six: u64,
@@ -46,7 +46,7 @@ pub(super) struct Work {
     pub(super) found: [u32; FOUND],
 }
 
-// SAFETY: pekarna gäller bara medan `levels` kör och läses aldrig efteråt.
+// SAFETY: the pointers are valid only while `levels` runs and are never read afterwards.
 unsafe impl Send for Work {}
 
 impl Work {
@@ -77,19 +77,19 @@ impl Work {
     }
 }
 
-// Registren i slingan:
-//   rsi  Work                 r11   fönstret
-//   rdi  base_cdfs            r12d  bredden (SymbolRange)
-//   r8   posten i planen      r13w  inlästa bitar under SymbolValue
-//   r10  antalet i `found`    r14w  SymbolValue
-//   r15  platsen i `levels`   r9d   symbolen eller nivån
-//   rcx  tabellen som läses   xmm6-xmm11 fasta tal, xmm15 noll
+// The registers in the loop:
+//   rsi  Work                   r11   the window
+//   rdi  base_cdfs              r12d  the range (SymbolRange)
+//   r8   the entry in the plan  r13w  bits read in below SymbolValue
+//   r10  the count in `found`   r14w  SymbolValue
+//   r15  the place in `levels`  r9d   the symbol or the level
+//   rcx  the table being read   xmm6-xmm11 constants, xmm15 zero
 
-/// En symbol ur tabellen i rcx läggs till r9d. Tabellen anpassas brett, som i
-/// `SymbolDecoder::four`, och gränserna räknas en gång till där för att slippa
-/// vägen från vanliga register. De vanliga räknar två gränser i en
-/// multiplikation. `cmov` rör inte flaggorna, så `adc` efter dem räknar
-/// jämförelsen före.
+/// A symbol from the table in rcx is added to r9d. The table is adapted with wide registers,
+/// as in `SymbolDecoder::four`, and the limits are computed once more there to avoid
+/// the path from ordinary registers. The ordinary ones compute two limits in one
+/// multiplication. `cmov` does not touch the flags, so `adc` after them counts
+/// the comparison before.
 macro_rules! symbol { ($refill:literal, $back:literal) => { concat!(
     "mov rdx, [rcx]\n", "vmovq xmm0, qword ptr [rcx]\n",
     "mov eax, r12d\n", "shr eax, 8\n",
@@ -122,8 +122,8 @@ macro_rules! symbol { ($refill:literal, $back:literal) => { concat!(
     "sub r13w, ax\n", "js ", $refill, "f\n", $back, ":\n",
 ) } }
 
-/// Påfyllningen för `symbol!`, vid sidan av slingan: samma som `refill` i
-/// symbol.rs, åtta byte på en gång eller en i taget vid rutans slut.
+/// The refill for `symbol!`, beside the loop: the same as `refill` in
+/// symbol.rs, eight bytes at once or one at a time at the end of the tile.
 macro_rules! refill { ($refill:literal, $back:literal, $byte:literal, $end:literal, $zero:literal) => { concat!(
     $refill, ":\n",
     "mov rbp, [rsi + {at}]\n", "lea rax, [rbp + 8]\n",
@@ -140,11 +140,11 @@ macro_rules! refill { ($refill:literal, $back:literal, $byte:literal, $end:liter
     "jmp ", $back, "b\n",
 ) } }
 
-/// `levels_between` för en ruta där tabellerna anpassas.
+/// `levels_between` for a tile where the tables adapt.
 ///
 /// # Safety
-/// Processorn ska ha AVX2, BMI2 och LZCNT, och `plan` ska komma ur `Plans`:
-/// platserna och kontexterna i den prövas där och inte här.
+/// The processor must have AVX2, BMI2 and LZCNT, and `plan` must come from `Plans`:
+/// the positions and the contexts in it are checked there and not here.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 #[inline(never)]
 pub(super) unsafe fn levels<const CLASS: usize>(
@@ -165,10 +165,10 @@ pub(super) unsafe fn levels<const CLASS: usize>(
     work.end = data.end;
     work.br = br_cdfs.as_mut_ptr();
     work.plan = plan.as_ptr();
-    // SAFETY: planen läses bakifrån till dess början. Platserna i den ryms i
-    // `levels` med grannarna, och kontexterna i tabellerna (`Plans::new` prövar
-    // båda). `found` har plats för hela planen. Data läses bara under `end`.
-    // rbx och rbp får inte lämnas till asm! och sparas därför i `Work`.
+    // SAFETY: the plan is read from the back to its start. The positions in it fit in
+    // `levels` with the neighbors, and the contexts in the tables (`Plans::new` checks
+    // both). `found` has room for the whole plan. Data is read only below `end`.
+    // rbx and rbp must not be handed to asm! and are therefore saved in `Work`.
     unsafe {
         asm!(
             "mov [rsi + {rbx}], rbx",
@@ -280,7 +280,7 @@ pub(super) unsafe fn levels<const CLASS: usize>(
             options(nostack)
         );
     }
-    // Bara de låga 16 bitarna räknas i slingan.
+    // Only the low 16 bits are counted in the loop.
     sym.ahead = i32::from(sym.ahead as i16);
     sym.pos = work.at as usize - data.start as usize;
     count

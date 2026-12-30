@@ -1,19 +1,19 @@
-//! Från data till makroblock med lägen, rörelse och koefficienter.
+//! From data to macroblocks with modes, motion and coefficients.
 use super::header::Header;
 use super::tables::{AC_QUANT, DC_QUANT, KEY_BLOCK_MODES};
 use crate::video::vp9::bits::BoolDecoder;
 
-/// Rad och kolumn, i åttondels punkter. Alltid jämna för luma.
+/// Row and column, in eighths of a pixel. Always even for luma.
 pub type Mv = [i16; 2];
 
 pub const DC: u8 = 0;
 pub const VERTICAL: u8 = 1;
 pub const HORIZONTAL: u8 = 2;
 pub const TRUE_MOTION: u8 = 3;
-/// Varje block om 4x4 har sitt eget läge.
+/// Each 4x4 block has its own mode.
 pub const BLOCKS: u8 = 4;
 
-/// Lägen för 4x4 (11.2).
+/// Modes for 4x4 (11.2).
 pub const B_DC: u8 = 0;
 pub const B_TM: u8 = 1;
 pub const B_VE: u8 = 2;
@@ -25,47 +25,47 @@ pub const B_VL: u8 = 7;
 pub const B_HD: u8 = 8;
 pub const B_HU: u8 = 9;
 
-/// Hur ett makroblock är delat när varje del har sin egen vektor.
+/// How a macroblock is split when each part has its own vector.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Split {
     #[default]
     Whole,
-    /// Delar om minst 8x8.
+    /// Parts of at least 8x8.
     Large,
     Small,
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct Macroblock {
-    /// 0 är ingen, sedan förra bilden, golden och altref.
+    /// 0 is none, then the previous picture, golden and altref.
     pub reference: u8,
     pub luma: u8,
     pub chroma: u8,
     pub split: Split,
-    /// Kantfiltrets styrka, 0 är inget filter.
+    /// The deblocking filter's strength, 0 is no filter.
     pub level: u8,
-    /// Filtrera också skarvarna inuti.
+    /// Also filter the edges inside.
     pub inner: bool,
-    /// Block med koefficienter, en bit var: 16 luma, 4 Cb och 4 Cr.
+    /// Blocks with coefficients, one bit each: 16 luma, 4 Cb and 4 Cr.
     pub coded: u32,
-    /// De av dem som bara har den första.
+    /// Those of them that have only the first one.
     pub flat: u32,
     pub modes: [u8; 16],
     pub mvs: [Mv; 16],
 }
 
 impl Macroblock {
-    /// Första koefficienten i lumablocken ligger i ett eget block.
+    /// The first coefficient of the luma blocks is in a block of its own.
     fn has_second(&self) -> bool {
         if self.reference == 0 { self.luma != BLOCKS } else { self.split == Split::Whole }
     }
 }
 
-/// En rad av makroblock.
+/// A row of macroblocks.
 #[derive(Default)]
 pub struct Row {
     pub blocks: Vec<Macroblock>,
-    /// Sexton i taget, för varje block som har några, färdigskalade.
+    /// Sixteen at a time, for each block that has any, already scaled.
     pub coefs: Vec<[i16; 16]>,
 }
 
@@ -76,7 +76,7 @@ const MODE_CONTEXTS: [[u8; 4]; 6] =
     [[7, 1, 1, 143], [14, 18, 14, 107], [135, 64, 57, 68], [60, 56, 128, 65], [159, 134, 128, 34], [234, 188, 128, 28]];
 /// 16.4
 const SUB_MODES: [[u8; 3]; 5] = [[147, 136, 18], [106, 145, 1], [179, 121, 1], [223, 1, 34], [208, 1, 1]];
-/// Vilken del varje block hör till, för 16x8, 8x16, 8x8 och 4x4.
+/// Which part each block belongs to, for 16x8, 8x16, 8x8 and 4x4.
 const PARTS: [[u8; 16]; 4] = [
     [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
     [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
@@ -84,8 +84,8 @@ const PARTS: [[u8; 16]; 4] = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
 ];
 
-/// Kvantiseringen för ett segment: första koefficienten och resten, för
-/// luma, det andra blocket och färg (9.6 och 14.1).
+/// The quantization for a segment: the first coefficient and the rest, for
+/// luma, the second block and chroma (9.6 and 14.1).
 type Quant = [[i32; 2]; 3];
 
 fn quant(h: &Header, base: i32) -> Quant {
@@ -97,17 +97,17 @@ fn quant(h: &Header, base: i32) -> Quant {
 
 pub struct Parser<'a> {
     h: &'a Header,
-    /// Lägen och rörelse.
+    /// Modes and motion.
     r: BoolDecoder<'a>,
     parts: Vec<BoolDecoder<'a>>,
     quant: [Quant; 4],
-    /// Filterstyrkan per segment.
+    /// The filter strength per segment.
     levels: [i32; 4],
-    /// Förra raden och den här, med en tom ruta till vänster.
+    /// The previous row and this one, with an empty entry to the left.
     above: Vec<Macroblock>,
     row: Vec<Macroblock>,
-    /// Vilka block som hade koefficienter: 4 luma, 2 Cb, 2 Cr och det andra
-    /// blocket, längst ner och längst till höger.
+    /// Which blocks had coefficients: 4 luma, 2 Cb, 2 Cr and the second
+    /// block, at the bottom and at the far right.
     above_coded: Vec<[u8; 9]>,
 }
 
@@ -120,8 +120,8 @@ impl<'a> Parser<'a> {
             (true, false) => base + value,
         };
         let (columns, _) = h.blocks();
-        // En tom del läses som nollor, och räknas som skadad.
-        let part = |range: &std::ops::Range<usize>| BoolDecoder::plain(&data[range.clone()]).unwrap_or_else(|| BoolDecoder::plain(&[0]).expect("en byte"));
+        // An empty part is read as zeros, and counts as damaged.
+        let part = |range: &std::ops::Range<usize>| BoolDecoder::plain(&data[range.clone()]).unwrap_or_else(|| BoolDecoder::plain(&[0]).expect("one byte"));
         Self {
             r: BoolDecoder::resume(&data[h.first.clone()], h.parked),
             parts: h.parts.iter().map(part).collect(),
@@ -134,12 +134,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Har något lästs som inte fanns?
+    /// Has something been read that did not exist?
     pub fn overrun(&self) -> bool {
         self.r.overrun() || self.parts.iter().any(BoolDecoder::overrun)
     }
 
-    /// Nästa rad. `map` är segmenten i raden, som ändras om bilden säger det.
+    /// The next row. `map` is the segments in the row, changed if the picture says so.
     pub fn row(&mut self, row: usize, map: &mut [u8], mut out: Row) -> Row {
         out.blocks.clear();
         out.coefs.clear();
@@ -164,7 +164,7 @@ impl<'a> Parser<'a> {
             } else {
                 coefs(&mut self.parts[part], &self.h.probs.coefs, &self.quant[segment], near, &mut mb, &mut out.coefs);
             }
-            // `inner` säger här om något var kodat.
+            // Here `inner` tells whether anything was coded.
             mb.inner |= !mb.has_second();
             mb.level = self.level(&mb, self.levels[segment]);
             self.row[column + 1] = mb;
@@ -173,7 +173,7 @@ impl<'a> Parser<'a> {
         out
     }
 
-    /// Filterstyrkan efter vad blocket bygger på (9.4).
+    /// The filter strength by what the block refers to (9.4).
     fn level(&self, mb: &Macroblock, mut level: i32) -> u8 {
         let d = &self.h.deltas;
         if self.h.level == 0 {
@@ -229,11 +229,11 @@ impl<'a> Parser<'a> {
         mb
     }
 
-    /// 16.2 till 16.4
+    /// 16.2 to 16.4
     fn motion(&mut self, row: usize, column: usize, mb: &mut Macroblock) {
         let (above, left, corner) = (&self.above[column + 1], &self.row[column], &self.above[column]);
-        // Vektorerna runt om, och hur mycket var och en väger. Plats 0 är
-        // för nollor.
+        // The surrounding vectors, and how much each one weighs. Slot 0 is
+        // for zeros.
         let mut found = [[0i16; 2]; 4];
         let mut weight = [0usize; 4];
         let mut last = 0;
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
         if weight[1] >= weight[0] {
             found[0] = found[1];
         }
-        // Högst en ruta utanför bilden.
+        // At most one macroblock outside the picture.
         let (columns, rows) = self.h.blocks();
         let clamp = |mv: Mv| {
             let one = |v: i16, at: usize, count: usize| {
@@ -332,11 +332,11 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Lägen för hela block med rörelse, i samma fält som de andra lägena.
+/// Modes for whole blocks with motion, in the same field as the other modes.
 const ZERO: u8 = 5;
 const OTHER: u8 = 6;
 
-/// bmode_tree i 11.2.
+/// bmode_tree in 11.2.
 fn block_mode(r: &mut BoolDecoder, p: &[u8; 9]) -> u8 {
     if !r.read(p[0]) {
         B_DC
@@ -363,7 +363,7 @@ fn block_mode(r: &mut BoolDecoder, p: &[u8; 9]) -> u8 {
     }
 }
 
-/// uv_mode_tree i 11.4.
+/// uv_mode_tree in 11.4.
 fn chroma_mode(r: &mut BoolDecoder, p: &[u8; 3]) -> u8 {
     if !r.read(p[0]) {
         DC
@@ -376,7 +376,7 @@ fn chroma_mode(r: &mut BoolDecoder, p: &[u8; 3]) -> u8 {
     }
 }
 
-/// En vektor, räknat från `best` (17.1).
+/// A vector, relative to `best` (17.1).
 fn vector(r: &mut BoolDecoder, probs: &[[u8; 19]; 2], best: Mv) -> Mv {
     let mut one = |p: &[u8; 19]| {
         let value = if r.read(p[0]) {
@@ -384,13 +384,13 @@ fn vector(r: &mut BoolDecoder, probs: &[[u8; 19]; 2], best: Mv) -> Mv {
             for i in [0, 1, 2, 9, 8, 7, 6, 5, 4] {
                 value |= i16::from(r.read(p[9 + i])) << i;
             }
-            // Är den bara sju bitar lång måste den fjärde vara satt.
+            // If it is only seven bits long the fourth must be set.
             if value & !15 == 0 || r.read(p[9 + 3]) {
                 value |= 8;
             }
             value
         } else {
-            // Ett träd med tre nivåer.
+            // A tree with three levels.
             let high = usize::from(r.read(p[2]));
             let middle = usize::from(r.read(p[3 + 3 * high]));
             let low = usize::from(r.read(p[4 + 3 * high + middle]));
@@ -402,7 +402,7 @@ fn vector(r: &mut BoolDecoder, probs: &[[u8; 19]; 2], best: Mv) -> Mv {
     [best[0].wrapping_add(row), best[1].wrapping_add(column)]
 }
 
-/// Koefficienterna i ett makroblock (avsnitt 13).
+/// The coefficients in a macroblock (section 13).
 fn coefs(
     r: &mut BoolDecoder,
     probs: &[[[[u8; 11]; 3]; 8]; 4],
@@ -426,7 +426,7 @@ fn coefs(
         }
     }
     for i in 0..24 {
-        // Plats i `above` och `left`: 4 luma, 2 Cb och 2 Cr.
+        // The place in `above` and `left`: 4 luma, 2 Cb and 2 Cr.
         let (a, l, kind, first, quant) = match i {
             0..16 => (i % 4, i / 4, kind, first, &quant[0]),
             _ => (4 + (i - 16) / 4 * 2 + i % 2, 4 + (i - 16) / 4 * 2 + i % 4 / 2, 2, 0, &quant[2]),
@@ -448,8 +448,8 @@ fn coefs(
     mb.inner = any;
 }
 
-/// Ett block om 4x4. Säger var det tog slut: 0 betyder tomt, och `first`
-/// när det börjar på ett.
+/// A 4x4 block. Tells where it ended: 0 means empty, as does `first`
+/// when it begins at one.
 #[inline(always)]
 fn block(r: &mut BoolDecoder, probs: &[[[u8; 11]; 3]; 8], mut context: usize, first: usize, quant: &[i32; 2], out: &mut [i16; 16]) -> usize {
     let mut at = first;
@@ -480,7 +480,7 @@ fn block(r: &mut BoolDecoder, probs: &[[[u8; 11]; 3]; 8], mut context: usize, fi
     16
 }
 
-/// Värden från två och uppåt (13.2).
+/// Values from two and up (13.2).
 fn large(r: &mut BoolDecoder, p: &[u8; 11]) -> i32 {
     let mut extra = |base: i32, probs: &[u8]| base + probs.iter().fold(0, |v, &p| 2 * v + i32::from(r.read(p)));
     if extra(0, &p[3..4]) == 0 {
@@ -496,7 +496,7 @@ fn large(r: &mut BoolDecoder, p: &[u8; 11]) -> i32 {
     }
 }
 
-/// Första koefficienten till vart och ett av lumablocken (14.3).
+/// The first coefficient for each of the luma blocks (14.3).
 fn walsh(input: &[i16; 16]) -> [i16; 16] {
     let one = |[a, b, c, d]: [i32; 4]| {
         let (ad, bc, bmc, amd) = (a + d, b + c, b - c, a - d);
@@ -505,7 +505,7 @@ fn walsh(input: &[i16; 16]) -> [i16; 16] {
     let mut middle = [0i32; 16];
     for i in 0..4 {
         let column = one(std::array::from_fn(|j| input[4 * j + i].into()));
-        // Mellanleden har sexton bitar.
+        // The intermediate values have sixteen bits.
         (0..4).for_each(|j| middle[4 * j + i] = i32::from(column[j] as i16));
     }
     let mut out = [0; 16];

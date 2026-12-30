@@ -1,8 +1,8 @@
-//! Tabellerna för SBR i ISO 14496-3. Kodorden skrivs som i `tables`.
+//! The tables for SBR in ISO 14496-3. The code words are written as in `tables`.
 use super::huffman::Canonical;
 
-// Först steget i styrka (1,5 eller 3 dB), sedan om skillnaden är mot förra
-// tiden eller förra bandet. PAN är balansen mellan två kopplade kanaler.
+// First the step in strength (1.5 or 3 dB), then whether the difference is from the previous
+// time or the previous band. PAN is the balance between two coupled channels.
 pub const TIME_15: Canonical = Canonical {
     counts: &[(2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (7, 2), (8, 2), (9, 2), (10, 2), (11, 1), (12, 2), (13, 3), (14, 4), (15, 2), (16, 7), (17, 4), (18, 8), (19, 72)],
     order: &[
@@ -80,8 +80,8 @@ pub const PAN_NOISE_TIME: Canonical = Canonical {
     ],
 };
 
-/// Första halvan av fönstret i standardens tabell för QMF, gånger 10^10.
-/// Tecknen är de som gör kurvan sammanhängande, resten är en spegelbild.
+/// The first half of the window in the standard's table for QMF, times 10^10.
+/// The signs are those that make the curve continuous, the rest is a mirror image.
 pub const WINDOW: [i64; 321] = [
     0, -5525286, -5617692, -4947518, -4875227, -4893791, -5040714, -5226564, -5466565, -5677802, -5870930,
     -6132747, -6312493, -6540333, -6777690, -6941614, -7157736, -7255043, -7440941, -7490598, -7681371,
@@ -122,7 +122,7 @@ pub const WINDOW: [i64; 321] = [
     8511971524, 8523047035, 8531020949, 8535720573, 8537385600,
 ];
 
-/// Bruset, som är bestämt i förväg: realdel och imaginärdel.
+/// The noise, which is fixed in advance: real part and imaginary part.
 pub const NOISE: [(f32, f32); 512] = [
     (-0.99948153, -0.59483418), (0.97113454, -0.67528515), (0.14130052, -0.95090984), (-0.47005497,
     -0.37340550), (0.80705064, 0.29653668), (-0.38981479, 0.89572606), (-0.01053050, -0.66959058),

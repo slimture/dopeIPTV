@@ -1,9 +1,9 @@
-//! Visningen på en Mac i ett CAMetalLayer som programmet har i sin vy. Bilden lämnas lite i
-//! förväg med den tid då den ska synas, och systemet säger när den gjorde det.
+//! Display on a Mac in a CAMetalLayer that the program has in its view. The picture is handed over a little
+//! in advance with the time it is to be shown, and the system says when that happened.
 //!
-//! `nextDrawable` kan vänta en sekund när alla ytor är på väg till en skärm som inte tar emot dem,
-//! som när fönstret är dolt. Därför frågar en egen tråd, och den som ritar går att väcka hela
-//! tiden. Så slipper programmet vänta på någon av dem.
+//! `nextDrawable` can wait a second when all surfaces are on their way to a display that does not take them,
+//! as when the window is hidden. So a thread of its own asks, and the one that draws can be woken all the
+//! time. That way the program does not have to wait for either of them.
 use super::dress::{Dress, Step};
 use super::flight::{Fetch, Flight, Got, Kind};
 use super::{Mark, Painted, Screen, Shared, Showing};
@@ -18,30 +18,32 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Så många ms efter sin egen tid begärs varje bild, så att den alltid är klar i samma skärmbyte.
-/// Med 0 och 10 avgjorde kortets takt, och bilder hamnade i fel byte. Mätt på 120 Hz, se `docs/ide.md`.
-/// Noll lämnar den utan tid. Ändras bara av den som mäter.
+/// How many ms after its own time each picture is requested, so that it is always ready in the same
+/// refresh. With 0 and 10 the GPU's pace decided, and pictures ended up in the wrong refresh. Measured
+/// at 120 Hz, see `docs/ide.md`. Zero hands it over without a time. Changed only by the one measuring.
 pub static AHEAD: AtomicU32 = AtomicU32::new(25);
 
-/// När varje bild lämnades, och när kortet började och slutade rita den. Bara medan `MARKS` samlar.
+/// When each picture was handed over, and when the GPU started and finished drawing it. Only while
+/// `MARKS` collects.
 pub static WORKS: Mutex<Vec<[Instant; 3]>> = Mutex::new(Vec::new());
 
-/// Alla lämnade ytor, också omritningar: när de lämnades och syntes. Bara medan `MARKS` samlar.
+/// All surfaces handed over, redraws included: when they were handed over and shown. Only while `MARKS`
+/// collects.
 pub static SEEN: Mutex<Vec<(Instant, Option<Instant>)>> = Mutex::new(Vec::new());
 
-/// Vad systemet svarade om en lämnad yta. Det som saknas har det inte sagt något om.
+/// What the system answered about a surface handed over. What is missing it has said nothing about.
 #[derive(Clone, Copy, Debug)]
 pub struct Answer {
     pub handed: Instant,
-    /// Den begärda tiden.
+    /// The requested time.
     pub due: Option<Instant>,
-    /// När kortet blev klart.
+    /// When the GPU finished.
     pub drawn: Option<Instant>,
-    /// När beskedet om att den syntes kom, och när den gjorde det. Inget om den aldrig syntes.
+    /// When the report that it was shown came, and when it was. Nothing if it was never shown.
     pub told: Option<(Instant, Option<Instant>)>,
 }
 
-/// Alla lämnade ytor i en visning, efter nummer. Bara medan `MARKS` samlar.
+/// All surfaces handed over in a display, by number. Only while `MARKS` collects.
 pub static ANSWERS: Mutex<BTreeMap<u64, Answer>> = Mutex::new(BTreeMap::new());
 
 fn note(surface: u64, change: impl FnOnce(&mut Answer)) {
@@ -50,10 +52,10 @@ fn note(surface: u64, change: impl FnOnce(&mut Answer)) {
     }
 }
 
-/// Så långt får ritningen vänta på en yta. När ytorna räcker till tar det tiondels ms.
+/// How long drawing may wait for a surface. When there are enough surfaces it takes tenths of a ms.
 const PATIENCE: Duration = Duration::from_millis(30);
-/// Men inte alls när kortet är klart och skärmen har låtit bli att visa något på så länge. Då är
-/// fönstret nog gömt, och medan ritningen väntar släpps inga bilder fram i tid.
+/// But not at all when the GPU is done and the display has not shown anything for this long. Then the
+/// window is probably hidden, and while drawing waits no pictures are let through in time.
 const STILL: Duration = Duration::from_millis(50);
 
 fn open(flight: &Mutex<Flight>) -> MutexGuard<'_, Flight> {
@@ -62,19 +64,19 @@ fn open(flight: &Mutex<Flight>) -> MutexGuard<'_, Flight> {
 
 pub struct Metal {
     renderer: Renderer,
-    /// Har lagret som visas, och ger ytor ur det.
+    /// Holds the layer being shown, and gives surfaces from it.
     fetch: Option<Fetch<Own>>,
     size: [i32; 2],
     hdr: bool,
-    /// Lagret som visas, och hur det är inställt.
+    /// The layer being shown, and how it is configured.
     order: Option<Arc<Order>>,
-    /// Kortet kunde inte rita det förra, och har inte lyckats sedan dess.
+    /// The GPU could not draw the previous one, and has not succeeded since.
     bad: bool,
-    /// När den förra bilden lämnades.
+    /// When the previous picture was handed over.
     handed: Option<Instant>,
-    /// Den senaste tiden som har begärts.
+    /// The latest time that has been requested.
     asked: Option<Instant>,
-    /// Delas med blocken som systemet har, och de kan leva längre än visningen.
+    /// Shared with the blocks the system holds, and they can outlive the display.
     flight: Arc<Mutex<Flight>>,
     shared: Option<Arc<Shared>>,
 }
@@ -84,7 +86,7 @@ unsafe extern "C" {
     fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: unsafe extern "C" fn(*mut c_void));
 }
 
-/// Det som huvudtråden behöver för att ställa om lagret. Kan leva längre än visningen.
+/// What the main thread needs to reconfigure the layer. Can outlive the display.
 struct Order {
     dress: Dress,
     card: Own,
@@ -92,24 +94,24 @@ struct Order {
     shared: Option<Arc<Shared>>,
 }
 
-// SAFETY: kortet och lagret används bara i huvudtråden, och andelarna får släppas i vilken som helst.
+// SAFETY: the GPU and the layer are used only in the main thread, and the shares may be released in any.
 unsafe impl Sync for Order {}
 
 impl Order {
-    /// Kör `visit` i huvudtråden, när den har tid.
+    /// Runs `visit` in the main thread, when it has time.
     fn post(self: &Arc<Self>) {
-        // SAFETY: kön finns alltid, och `visit` tar över andelen.
+        // SAFETY: the queue always exists, and `visit` takes over the share.
         unsafe { dispatch_async_f(&raw const _dispatch_main_q, Arc::into_raw(self.clone()).cast_mut().cast(), visit) };
     }
 }
 
 /// # Safety
-/// `order` är från `Order::post`, och används en gång.
+/// `order` is from `Order::post`, and is used once.
 unsafe extern "C" fn visit(order: *mut c_void) {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     let order = unsafe { Arc::from_raw(order.cast::<Order>()) };
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: lagret och kortet lever, och det här är huvudtråden.
+        // SAFETY: the layer and the GPU are alive, and this is the main thread.
         let wake = order.dress.visit(|look| unsafe { timed::change(order.card.raw(), order.layer.raw(), look) });
         if wake {
             order.shared.iter().for_each(|s| s.again());
@@ -124,14 +126,14 @@ impl Drop for Metal {
 }
 
 impl Metal {
-    /// Ställer in lagret, och ska därför anropas i fönstrets tråd.
+    /// Configures the layer, and must therefore be called in the window's thread.
     ///
     /// # Safety
-    /// `layer` är noll eller ett levande objekt.
+    /// `layer` is null or a live object.
     pub unsafe fn new(layer: Raw) -> Result<Self, String> {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
-            let layer = timed::layer(layer).ok_or("lagret saknas, eller är inget CAMetalLayer")?;
+            let layer = timed::layer(layer).ok_or("the layer is missing, or is not a CAMetalLayer")?;
             let renderer = Renderer::new(send!(layer.raw(), c"device"; Raw))?;
             timed::set_up(renderer.device().raw(), layer.raw());
             let flight = Flight::new(timed::SURFACES);
@@ -139,19 +141,19 @@ impl Metal {
         }
     }
 
-    /// Kortet som ritar, för nästa lager.
+    /// The GPU that draws, for the next layer.
     pub(crate) fn card(&self) -> Option<Own> {
-        // SAFETY: kortet lever så länge ritaren gör det.
+        // SAFETY: the GPU lives as long as the renderer does.
         unsafe { Own::shared(self.renderer.device().raw()) }
     }
 }
 
-/// Ställer in ett nytt lager innan det ges till visningen. I fönstrets tråd. Falskt om det inte är ett.
+/// Configures a new layer before it is given to the display. In the window's thread. False if it is not one.
 ///
 /// # Safety
-/// `layer` är ett levande objekt.
+/// `layer` is a live object.
 pub(crate) unsafe fn prepare(card: &Own, layer: Raw) -> bool {
-    // SAFETY: enligt ovan.
+    // SAFETY: as stated above.
     unsafe { timed::layer(layer).inspect(|layer| timed::set_up(card.raw(), layer.raw())).is_some() }
 }
 
@@ -166,12 +168,12 @@ impl Screen for Metal {
     }
 
     fn window(&mut self, window: usize) {
-        // SAFETY: programmet lovar att lagret lever tills det har bytts bort.
+        // SAFETY: the program promises that the layer lives until it has been replaced.
         let layer = unsafe { Own::shared(window as Raw) };
         self.order.take().iter().for_each(|o| o.dress.cancel());
-        // Lagret är nyss inställt för vanlig bild.
+        // The layer has just been configured for a normal picture.
         self.order = layer.as_ref().and_then(|layer| {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             let layer = unsafe { Own::shared(layer.raw()) }?;
             Some(Arc::new(Order { dress: Dress::new(), card: self.card()?, layer, shared: self.shared.clone() }))
         });
@@ -182,7 +184,7 @@ impl Screen for Metal {
                     crate::audio::urgent::raise();
                     super::mac::punctual();
                 }
-                // SAFETY: lagret lever, och storleken ändras bara här.
+                // SAFETY: the layer is alive, and the size is changed only here.
                 unsafe { timed::next(layer.raw(), (std::mem::replace(&mut given, size) != size).then_some(size)) }
             };
             Fetch::new(get, move || shared.iter().for_each(|s| s.wake())).ok()
@@ -224,10 +226,10 @@ impl Screen for Metal {
 
     fn paint(&mut self, picture: Showing, mut mark: Mark, fresh: bool) -> Painted {
         let Self { renderer, fetch, size, hdr, order, bad, handed, asked, flight, shared } = self;
-        // Tråden gick inte att starta.
+        // The thread could not be started.
         let Some(fetch) = fetch else { return Painted::Failed };
         *bad = renderer.finished().map_or(*bad, |fine| !fine);
-        // Den förra bilden är klar nu, om kortet hinner med.
+        // The previous picture is done by now, if the GPU keeps up.
         if let Some(handed) = handed.take()
             && super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some()
             && let Some([from, to]) = renderer.worked()
@@ -239,10 +241,10 @@ impl Screen for Metal {
         let at = super::in_turn(asked, timed.then(|| mark.wanted + Duration::from_millis(ahead.into())));
         let mut told = true;
         let leave = |drawable: Raw, work: Raw, parts: timed::Parts| {
-            // Det som bilden redan har väntat på skärmen är med från början.
+            // What the picture has already waited for the display is included from the start.
             (mark.swap, mark.draw, mark.upload, mark.handed) = (mark.swap + parts.wait, parts.draw, parts.upload, Instant::now());
             *handed = Some(mark.handed);
-            // SAFETY: ytan lever, och blocket är av den sort som metoden vill ha.
+            // SAFETY: the surface is alive, and the block is of the kind the method wants.
             unsafe {
                 told = timed::tells(drawable);
                 if !told {
@@ -263,7 +265,7 @@ impl Screen for Metal {
                     });
                     send!(work, c"addCompletedHandler:", block.raw() => *const c_void);
                 }
-                // Körs i en av systemets trådar, och får aldrig gå sönder.
+                // Runs in one of the system's threads, and must never panic.
                 let block = Block::new1(move |drawable: Raw| {
                     let seen = timed::seen(drawable);
                     if super::MARKS.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
@@ -292,10 +294,10 @@ impl Screen for Metal {
             Got::Nothing => None,
         };
         let drawn = catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: ytorna kommer från lagret, och bara den här tråden ritar i dem.
+            // SAFETY: the surfaces come from the layer, and only this thread draws in them.
             unsafe {
                 let (picture, text) = picture.set_up(renderer);
-                // Utan bild är lagret som det var, så att inget byts två gånger mellan två filmer.
+                // Without a picture the layer stays as it was, so that nothing is switched twice between two films.
                 if let Some((order, picture)) = order.as_ref().zip(picture.as_ref())
                     && order.dress.wish(if *hdr { brightest(picture) } else { None }, Instant::now())
                 {
@@ -305,10 +307,10 @@ impl Screen for Metal {
             }
         }));
         match drawn {
-            // Tills kortet har lyckats igen räknas det som ett fel.
+            // Until the GPU has succeeded again it counts as an error.
             Ok(Ok(true)) if *bad => Painted::Failed,
             Ok(Ok(true)) => {
-                // Ett äldre system säger inte när bilden syns, och då räknas den när den är lämnad.
+                // An older system does not say when the picture is shown, and then it counts when it is handed over.
                 if let Some(shared) = shared.as_ref().filter(|_| fresh && !told) {
                     shared.seen(&mark);
                 }
@@ -325,7 +327,7 @@ impl Screen for Metal {
         }
     }
 
-    // Det som hör till OpenGL används aldrig.
+    // What belongs to OpenGL is never used.
     fn address(&self, _: &CStr) -> *const c_void {
         null()
     }

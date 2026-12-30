@@ -1,4 +1,4 @@
-//! En färdig bild: vad punkterna betyder, och var de ligger.
+//! A finished picture: what the pixels mean, and where they are.
 use super::dolby::Dolby;
 use crate::demux::{ColourInfo, Mastering};
 use std::any::Any;
@@ -6,33 +6,33 @@ use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
 
-/// Ett eget plan i minnet.
+/// A plane of our own in memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plane<T = u8> {
     pub data: Vec<T>,
     pub stride: usize,
 }
 
-/// Punkterna i ett plan.
+/// The pixels in a plane.
 #[derive(Debug, Clone, Copy)]
 pub enum Samples<'a> {
     U8(&'a [u8]),
-    /// Värdena ligger i de låga bitarna.
+    /// The values are in the low bits.
     U16(&'a [u16]),
 }
 
-/// Ett plan att läsa, eller en del av det.
+/// A plane to read, or a part of it.
 #[derive(Debug, Clone, Copy)]
 pub struct View<'a> {
     pub samples: Samples<'a>,
-    /// Avståndet mellan raderna, i bildpunkter.
+    /// The distance between the rows, in pixels.
     pub stride: usize,
     pub width: usize,
     pub height: usize,
 }
 
 impl<'a> View<'a> {
-    /// Samma plan men bara fönstret, så långt planet räcker.
+    /// The same plane but only the window, as far as the plane reaches.
     fn window(self, (x, y): (usize, usize), (width, height): (usize, usize)) -> Self {
         let (width, height) = (width.min(self.width.saturating_sub(x)), height.min(self.height.saturating_sub(y)));
         let from = if width == 0 || height == 0 { 0 } else { y * self.stride + x };
@@ -44,27 +44,27 @@ impl<'a> View<'a> {
     }
 }
 
-/// Den som äger punkterna, oftast avkodaren. Den tar tillbaka sitt minne när
-/// ingen längre håller bilden, så att inget behöver kopieras.
+/// Whoever owns the pixels, usually the decoder. It takes back its memory when nobody holds the
+/// picture any longer, so that nothing has to be copied.
 pub trait Memory: Send + Sync {
-    /// Hela planet. Färgplanen är tomma i en svartvit bild.
+    /// The whole plane. The chroma planes are empty in a monochrome picture.
     fn plane(&self, index: usize) -> View<'_>;
 }
 
-/// En yta på grafikkortet. `plane` hämtar den första gången, och minns den sedan.
+/// A surface on the GPU. `plane` fetches it the first time, and then remembers it.
 pub trait Card: Memory {
-    /// Så att den som ritar kan se om det är en sorts yta den kan ta emot.
+    /// So that a renderer can see whether it is a kind of surface it can accept.
     fn any(&self) -> &dyn Any;
 
-    /// Så många färdiga bilder får vänta i förväg utan att avkodaren blir utan.
+    /// This many finished pictures may wait in advance without the decoder running out.
     fn spare(&self) -> usize {
         0
     }
 
-    /// Bilden är framme på skärmen, för den som själv ritar i fönstret.
+    /// The picture has reached the screen, for those that draw in the window themselves.
     fn present(&self) {}
 
-    /// Sant när punkterna aldrig går att läsa, för att bilden är kopieringsskyddad.
+    /// True when the pixels can never be read, because the picture is copy protected.
     fn is_sealed(&self) -> bool {
         false
     }
@@ -88,19 +88,18 @@ macro_rules! own_planes {
 }
 own_planes!(u8 => U8, u16 => U16);
 
-/// Var bildens punkter ligger.
+/// Where the picture's pixels are.
 #[derive(Clone)]
 pub enum Pixels {
-    /// I datorns minne. Den synliga bilden börjar vid `at`, räknat i
-    /// ljusstyrkans punkter.
+    /// In the computer's memory. The visible picture starts at `at`, counted in luma pixels.
     Memory { owner: Arc<dyn Memory>, at: (usize, usize) },
-    /// På grafikkortet. Den som kan ritar ytan som den är; för andra hämtas
-    /// punkterna till datorns minne när de läses.
+    /// On the GPU. Those that can, draw the surface as it is; for others the pixels are fetched to
+    /// the computer's memory when they are read.
     Card { owner: Arc<dyn Card>, at: (usize, usize) },
 }
 
 impl Pixels {
-    /// Samma punkter, med den synliga bilden från `at`.
+    /// The same pixels, with the visible picture from `at`.
     pub(super) fn at(self, at: (usize, usize)) -> Self {
         match self {
             Self::Memory { owner, .. } => Self::Memory { owner, at },
@@ -118,75 +117,75 @@ impl fmt::Debug for Pixels {
     }
 }
 
-/// Vilka tal som gör ljushet och färg till rött, grönt och blått.
+/// Which numbers turn luma and chroma into red, green and blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Matrix {
-    /// Strömmen säger inget: den som visar får gå efter bildens storlek.
+    /// The stream says nothing: whoever shows it may go by the size of the picture.
     #[default]
     Unspecified,
     Bt601,
     Bt709,
     Bt2020,
-    /// Planen är redan grönt, blått och rött.
+    /// The planes are already green, blue and red.
     Rgb,
-    /// Dolby Vision profil 5: `Picture::dolby` säger hur.
+    /// Dolby Vision profile 5: `Picture::dolby` says how.
     Ipt,
 }
 
-/// Vilket rött, grönt och blått som menas.
+/// Which red, green and blue are meant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Primaries {
     #[default]
     Unspecified,
-    /// BT.709, och BT.601 som är så nära att den visas likadant.
+    /// BT.709, and BT.601, which is so close that it is shown the same way.
     Bt709,
     Bt2020,
-    /// P3 med vanligt vitt (D65).
+    /// P3 with ordinary white (D65).
     P3,
 }
 
-/// Hur värdena blir ljus.
+/// How the values become light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Transfer {
-    /// Vanlig bild, eller inget sagt.
+    /// Ordinary picture, or nothing said.
     #[default]
     Sdr,
-    /// SMPTE ST 2084, som i HDR10.
+    /// SMPTE ST 2084, as in HDR10.
     Pq,
-    /// Hybrid log-gamma, som i sänd HDR.
+    /// Hybrid log-gamma, as in broadcast HDR.
     Hlg,
 }
 
-/// Vad färgvärdena betyder.
+/// What the color values mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Colour {
     pub matrix: Matrix,
-    /// Hela skalan 0 till 255 används, inte bara 16 till 235.
+    /// The full range 0 to 255 is used, not only 16 to 235.
     pub full_range: bool,
     pub primaries: Primaries,
     pub transfer: Transfer,
-    /// Var färgens punkter ligger i 4:2:0, som chroma_sample_loc_type i
-    /// H.273: 0 är till vänster mellan två rader, 2 är i övre vänstra hörnet.
+    /// Where the chroma samples are in 4:2:0, as chroma_sample_loc_type in H.273: 0 is to the left
+    /// between two rows, 2 is in the top left corner.
     pub place: u8,
     pub mastering: Option<Mastering>,
-    /// Ljusaste punkten, och ljusaste bilden i genomsnitt, i cd/m².
+    /// The brightest pixel, and the brightest picture on average, in cd/m².
     pub light: Option<(u16, u16)>,
-    /// Vad Dolby Vision säger om just den här scenen. Byts ofta, så den som ställer om en skärm ska inte gå
-    /// efter det.
+    /// What Dolby Vision says about this particular scene. Changes often, so whoever switches the
+    /// mode of a screen should not go by it.
     pub vision: Option<Vision>,
 }
 
-/// Dolby Vision i en bild.
+/// Dolby Vision in a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Vision {
-    /// 5, 7 eller 8.
+    /// 5, 7 or 8.
     pub profile: u8,
-    /// Scenens ljusaste punkt i cd/m², eller noll när den inte är känd.
+    /// The scene's brightest pixel in cd/m², or zero when it is not known.
     pub brightest: u16,
 }
 
 impl Colour {
-    /// Ur talen i H.273.
+    /// From the numbers in H.273.
     pub fn new(info: ColourInfo, place: u8) -> Self {
         Self {
             matrix: match info.matrix {
@@ -215,13 +214,13 @@ impl Colour {
         }
     }
 
-    /// Med det som strömmen lämnar osagt ifyllt efter det den säger, och
-    /// efter bildens höjd.
+    /// With what the stream leaves unsaid filled in from what it does say, and from the height of
+    /// the picture.
     pub fn resolved(self, height: usize) -> Self {
         let wide = self.transfer != Transfer::Sdr || self.matrix == Matrix::Bt2020 || self.primaries == Primaries::Bt2020;
         let matrix = match self.matrix {
             Matrix::Unspecified if wide => Matrix::Bt2020,
-            // Äldre upplösningar har andra färger än HD.
+            // Older resolutions have other colors than HD.
             Matrix::Unspecified if height >= 720 => Matrix::Bt709,
             Matrix::Unspecified => Matrix::Bt601,
             said => said,
@@ -235,10 +234,10 @@ impl Colour {
     }
 }
 
-/// Hur tätt färgens punkter ligger.
+/// How densely the chroma samples are placed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sampling {
-    /// Svartvitt: färgplanen är tomma.
+    /// Monochrome: the chroma planes are empty.
     Mono,
     #[default]
     C420,
@@ -247,7 +246,7 @@ pub enum Sampling {
 }
 
 impl Sampling {
-    /// Log2 av hur mycket färgplanen är förminskade, vågrätt och lodrätt.
+    /// Log2 of how much the chroma planes are reduced, horizontally and vertically.
     pub fn shift(self) -> (usize, usize) {
         match self {
             Self::C420 => (1, 1),
@@ -259,16 +258,16 @@ impl Sampling {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoFormat {
-    /// Den synliga bildens bredd och höjd.
+    /// The width and height of the visible picture.
     pub width: usize,
     pub height: usize,
-    /// Bildens form på skärmen; 0 betyder kvadratiska bildpunkter.
+    /// The shape of the picture on the screen; 0 means square pixels.
     pub aspect: (u32, u32),
-    /// Bilder per sekund, som bråk.
+    /// Pictures per second, as a fraction.
     pub rate: (u32, u32),
     pub progressive: bool,
     pub sampling: Sampling,
-    /// Bitar per punkt, i ljusstyrka och i färg.
+    /// Bits per sample, in luma and in chroma.
     pub depth: (u8, u8),
     pub colour: Colour,
 }
@@ -282,8 +281,8 @@ impl Default for VideoFormat {
 }
 
 impl VideoFormat {
-    /// Färgerna som de ska visas. RGB går bara med full färg (H.264 E.2.1), men det
-    /// finns kanaler i 4:2:0 som säger så ändå. Tror man dem blir svart till lila.
+    /// The colors as they are to be shown. RGB only works with full chroma (H.264 E.2.1), but there
+    /// are channels in 4:2:0 that say so anyway. If they are believed, black becomes purple.
     pub fn colours(&self) -> Colour {
         let mut colour = self.colour;
         if colour.matrix == Matrix::Rgb && self.sampling != Sampling::C444 {
@@ -292,7 +291,7 @@ impl VideoFormat {
         colour.resolved(self.height)
     }
 
-    /// Den synliga storleken på ett plan.
+    /// The visible size of a plane.
     pub fn plane(&self, index: usize) -> (usize, usize) {
         match (index, self.sampling) {
             (0, _) => (self.width, self.height),
@@ -304,7 +303,7 @@ impl VideoFormat {
         }
     }
 
-    /// Bitar per punkt i ett plan.
+    /// Bits per sample in a plane.
     pub fn bits(&self, index: usize) -> u32 {
         u32::from(if index == 0 { self.depth.0 } else { self.depth.1 })
     }
@@ -317,28 +316,27 @@ pub enum Kind {
     B,
 }
 
-/// En färdig bild, som avkodaren gjorde den. Den kostar inget att kopiera:
-/// punkterna delas.
+/// A finished picture, as the decoder made it. It costs nothing to copy: the pixels are shared.
 #[derive(Debug, Clone)]
 pub struct Picture {
     pub format: VideoFormat,
     pub kind: Kind,
     pub pixels: Pixels,
     pub pts: Option<u64>,
-    /// Bilden är en enda tidpunkt, inte två fält.
+    /// The picture is a single point in time, not two fields.
     pub progressive: bool,
-    /// Av två fält visas det övre först.
+    /// Of two fields the top one is shown first.
     pub top_first: bool,
-    /// Första fältet visas en gång till efter det andra.
+    /// The first field is shown once more after the second.
     pub repeat_first: bool,
-    /// Något saknas i den, eller i en bild den bygger på.
+    /// Something is missing in it, or in a picture it builds on.
     pub damaged: bool,
-    /// Vägen från bildens egna färger till HDR, när den har några. Se `is_odd`.
+    /// The way from the picture's own colors to HDR, when it has any. See `is_odd`.
     pub dolby: Option<Arc<Dolby>>,
 }
 
 impl Picture {
-    /// Den synliga delen av ett plan. Tom för färgen i svartvitt.
+    /// The visible part of a plane. Empty for the chroma in monochrome.
     pub fn plane(&self, index: usize) -> View<'_> {
         let (sx, sy) = if index == 0 { (0, 0) } else { self.format.sampling.shift() };
         let (plane, at) = match &self.pixels {
@@ -348,12 +346,13 @@ impl Picture {
         plane.window((at.0 >> sx, at.1 >> sy), self.format.plane(index))
     }
 
-    /// Är den kopieringsskyddad? Då ritar systemet den själv, och den har inga punkter.
+    /// Is it copy protected? Then the system draws it itself, and it has no pixels.
     pub fn is_sealed(&self) -> bool {
         matches!(&self.pixels, Pixels::Card { owner, .. } if owner.is_sealed())
     }
 
-    /// Har bilden färger som bara `dolby` kan reda ut? Annars är den vanlig HDR, och `dolby` bara gör den finare.
+    /// Does the picture have colors that only `dolby` can sort out? Otherwise it is ordinary HDR,
+    /// and `dolby` only makes it finer.
     pub fn is_odd(&self) -> bool {
         self.dolby.as_ref().is_some_and(|dolby| !dolby.over)
     }
@@ -362,9 +361,9 @@ impl Picture {
         !self.is_odd() && self.format.sampling == Sampling::C420 && (0..3).all(|i| matches!(self.plane(i).samples, Samples::U8(_)))
     }
 
-    /// Bilden med åtta bitar i 4:2:0, för dem som bara klarar det. Är den
-    /// redan sådan är det samma bild. Annars avrundas bitarna, tätare färg blir
-    /// medelvärden och svartvitt får grå färg. HDR ser blek ut så här.
+    /// The picture with eight bits in 4:2:0, for those that can only handle that. If it is already
+    /// like that, it is the same picture. Otherwise the bits are rounded, denser chroma becomes
+    /// averages and monochrome gets gray chroma. HDR looks pale this way.
     pub fn plain(self: &Arc<Self>) -> Arc<Self> {
         if self.is_plain() { self.clone() } else { Arc::new(self.narrowed()) }
     }
@@ -394,7 +393,7 @@ impl Picture {
         narrow
     }
 
-    /// Raderna i två bilder av samma format om vartannat, med den här överst.
+    /// The rows of two pictures of the same format alternating, with this one at the top.
     pub(super) fn weave(&self, other: &Self) -> Pixels {
         fn plane<T: Copy>(a: &[T], b: &[T], [top, bottom]: [View; 2]) -> Plane<T> {
             let mut data = Vec::with_capacity(2 * top.width * top.height);
@@ -410,7 +409,7 @@ impl Picture {
                     let views = [self.plane(i), other.plane(i)];
                     match (views[0].samples, views[1].samples) {
                         (Samples::$kind(a), Samples::$kind(b)) => plane(a, b, views),
-                        _ => unreachable!("samma format"),
+                        _ => unreachable!("the same format"),
                     }
                 })
             };
@@ -421,7 +420,7 @@ impl Picture {
         }
     }
 
-    /// Skriver den synliga delen med åtta bitar i 4:2:0, ett plan i taget.
+    /// Writes the visible part with eight bits in 4:2:0, one plane at a time.
     pub fn write(&self, out: &mut impl Write) -> std::io::Result<()> {
         if !self.is_plain() {
             return self.narrowed().write(out);
@@ -436,7 +435,7 @@ impl Picture {
         Ok(())
     }
 
-    /// Ett plan ur en bild från `plain`, och avståndet mellan raderna.
+    /// A plane from a picture from `plain`, and the distance between the rows.
     pub fn bytes(&self, index: usize) -> (&[u8], usize) {
         let view = self.plane(index);
         match view.samples {
@@ -446,8 +445,8 @@ impl Picture {
     }
 }
 
-/// Till åtta bitar, rad för rad utan mellanrum. `fold` är hur många punkter
-/// åt varje håll som blir en, en eller två, genom medelvärde.
+/// To eight bits, row by row without gaps. `fold` is how many pixels in each direction become
+/// one, one or two, by averaging.
 fn narrow<T: Copy + Into<u32>>(samples: &[T], view: &View, fold: (usize, usize), shift: u32, out: &mut Vec<u8>) {
     let round = |sum: u32, bits: u32| ((sum + (1 << bits >> 1)) >> bits).min(255) as u8;
     let (w, h) = (view.width, view.height);
@@ -468,7 +467,7 @@ fn narrow<T: Copy + Into<u32>>(samples: &[T], view: &View, fold: (usize, usize),
             }
         }
         for (i, &sum) in sums.iter().enumerate() {
-            // Vid kanten är det färre punkter som går ihop: en, två eller fyra.
+            // At the edge fewer pixels are combined: one, two or four.
             let count = rows * fold.0.min(w - i * fold.0);
             out.push(round(sum, shift + count.trailing_zeros()));
         }
@@ -492,7 +491,7 @@ mod tests {
         assert_eq!(plain.bytes(0), (&[1, 255, 128, 129, 0, 2][..], 3));
         assert_eq!(plain.bytes(1), (&[30, 45][..], 2));
         assert!(Arc::ptr_eq(&plain, &plain.plain()), "samma bild när inget behövs");
-        // Bara den synliga delen: ett fönster i 4:2:0.
+        // Only the visible part: a window in 4:2:0.
         let plane = |w: usize, h: usize| Plane { data: (0..w * h).map(|n| n as u8).collect(), stride: w };
         let format = VideoFormat { width: 2, height: 2, ..VideoFormat::default() };
         let owner = Arc::new([plane(6, 6), plane(3, 3), plane(3, 3)]);

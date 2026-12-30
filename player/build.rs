@@ -1,13 +1,13 @@
-//! Bygger AV1-kärnorna för x86-64 en gång till för processorer utan AVX2.
+//! Builds the AV1 kernels for x86-64 a second time, for processors without AVX2.
 //!
-//! Kärnorna i `src/video/av1/*_x86.rs` är skrivna med AVX2. Här görs en kopia
-//! av varje fil där AVX2 är bytt mot SSE4.1 och instruktionerna tas ur
-//! `m256.rs`, som gör dem av två register om 128 bitar. Koden finns då bara
-//! på ett ställe, och de två vägarna kan inte glida isär.
+//! The kernels in `src/video/av1/*_x86.rs` are written with AVX2. Here a copy is made
+//! of each file where AVX2 is replaced by SSE4.1 and the instructions are taken from
+//! `m256.rs`, which makes them from two registers of 128 bits. The code then exists in only
+//! one place, and the two paths cannot drift apart.
 use std::path::Path;
 use std::{env, fs};
 
-/// Filerna i src/video/av1, utan ändelse, och vad kopian heter.
+/// The files in src/video/av1, without extension, and what the copy is called.
 const FILES: [(&str, &str); 12] = [
     ("cdef_x86", "cdef_sse"),
     ("grain_x86", "grain_sse"),
@@ -31,7 +31,7 @@ fn main() {
         println!("cargo::rerun-if-changed={path}");
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let mut text = text
-            // Filen läggs in med include!, där moduldokumentation inte får stå.
+            // The file is included with include!, where module documentation is not allowed.
             .replace("//!", "//")
             .replace("\"avx2\"", "\"sse4.1\"")
             .replace("std::arch::x86_64::", "crate::video::av1::m256::")

@@ -1,4 +1,4 @@
-//! Hela filmer, i alla format som TS kan bära, och de som det inte kan.
+//! Whole films, in all formats that TS can carry, and those it cannot.
 use super::cc::{Coder, descriptor, with_captions};
 use super::common::{Temp, ffmpeg};
 use super::writer::{Flags, Ts, clut, composition, dvb_pes, header, row, teletext_pes};
@@ -33,7 +33,7 @@ fn ts_kommer_tillbaka_paket_for_paket() {
     });
 }
 
-/// Den dolda textningen ligger i bilden, men vad den heter står i tabellen.
+/// The closed captions are in the picture, but what they are called is in the table.
 #[test]
 fn den_dolda_textningen_foljer_med() {
     let mut coder = Coder::default();
@@ -59,7 +59,7 @@ fn den_dolda_textningen_foljer_med() {
     assert!(got.1.concat().len() > 60 * 6 && right == got);
 }
 
-/// ffmpeg gör samma sak från MP4 och MKV, och är facit för hur det ska ligga i TS.
+/// ffmpeg does the same thing from MP4 and MKV, and is the reference for how it is to be laid out in TS.
 #[test]
 fn mp4_och_mkv_blir_som_nar_ffmpeg_gor_det() {
     let hevc = [&HEVC[..], &["-c:a", "aac"]].concat();
@@ -78,7 +78,7 @@ fn mp4_och_mkv_blir_som_nar_ffmpeg_gor_det() {
     });
 }
 
-/// Text-tv och DVB-undertexter, med sidor och språk i tabellen.
+/// Teletext and DVB subtitles, with pages and languages in the table.
 #[test]
 fn texterna_foljer_med() {
     let page = [&[0x56, 10][..], b"swe", &[2 << 3, 0x99], b"fin", &[5 << 3 | 1, 0x50]].concat();
@@ -104,7 +104,7 @@ fn texterna_foljer_med() {
     let (right, ours) = (lines(&from.0), lines(&to.0));
     assert_eq!(about(&ours), [("h264", None), ("dvb_teletext", Some("swe,fin")), ("dvb_subtitle", Some("nor"))]);
     let hashes = |lines: &[Line], at: usize| lines[at].pieces.iter().map(|p| p.hash.clone()).collect::<Vec<_>>();
-    // Textens tider byter ffprobe ut mot klockan i strömmen, så dem läser vi själva.
+    // ffprobe replaces the times of the text with the clock in the stream, so we read them ourselves.
     let times = |data: &[u8]| {
         let mut demuxer = TsDemuxer::new();
         demuxer.push(data);
@@ -134,14 +134,14 @@ fn det_som_inte_gar_sags() {
     let recording = record::start(whole(&vp9), &to.0, Keys::default(), &[]).unwrap();
     wait("vp9", &recording, |_| false);
     let status = recording.finish();
-    assert_eq!((status.phase, status.error.as_deref()), (Phase::Failed, Some("Vp9 kan inte sparas i TS")));
-    // Ett ljud som inte går hindrar inte resten.
+    assert_eq!((status.phase, status.error.as_deref()), (Phase::Failed, Some("Vp9 can't be saved in TS")));
+    // A sound that does not work does not prevent the rest.
     let to = Temp::new("till-flac.ts");
     let flac = film(2, &["-map", "0", "-map", "1", "-map", "1", "-c:v", "libx264", "-c:a:0", "aac", "-c:a:1", "flac", "-f", "matroska"]);
     let status = all("flac", whole(&flac), Keys::default(), &to.0);
-    assert_eq!(status.omitted, ["Flac kan inte sparas i TS"]);
+    assert_eq!(status.omitted, ["Flac can't be saved in TS"]);
     assert_eq!(lines(&to.0).len(), 2);
-    // Skräp är ett fel.
+    // Garbage is an error.
     let to = Temp::new("till-skrap.ts");
     let recording = record::start(whole(&[7; 300_000]), &to.0, Keys::default(), &[]).unwrap();
     wait("skräp", &recording, |_| false);

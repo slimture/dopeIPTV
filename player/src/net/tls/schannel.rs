@@ -1,5 +1,5 @@
-//! Säkra förbindelser genom Schannel, som finns i alla Windows. Certifikaten
-//! kontrolleras för sig efteråt, för då går det att välja utfärdare.
+//! Secure connections through Schannel, which is in every Windows. The certificates are checked
+//! separately afterwards, because then it is possible to choose issuers.
 use super::Tls;
 use super::certificate::{names_match, pem};
 use crate::net::error::{Error, Kind};
@@ -39,7 +39,7 @@ struct Sizes {
     block: u32,
 }
 
-/// SCH_CREDENTIALS, från Windows 10 1809. Krävs för TLS 1.3.
+/// SCH_CREDENTIALS, from Windows 10 1809. Required for TLS 1.3.
 #[repr(C)]
 struct New {
     version: u32,
@@ -65,7 +65,7 @@ struct Parameters {
     flags: u32,
 }
 
-/// SCHANNEL_CRED, för äldre Windows.
+/// SCHANNEL_CRED, for older Windows.
 #[repr(C)]
 struct Old {
     version: u32,
@@ -185,11 +185,11 @@ struct ChainWish {
     strong_flags: u32,
 }
 
-/// Början av CERT_CHAIN_CONTEXT.
+/// The start of CERT_CHAIN_CONTEXT.
 #[repr(C)]
 struct Chain {
     size: u32,
-    /// Noll när allt stämmer.
+    /// Zero when everything is right.
     errors: u32,
 }
 
@@ -256,10 +256,9 @@ unsafe extern "system" {
 const OUTBOUND: u32 = 2;
 const TLS_1_2: u32 = 0x800;
 const TLS_1_3: u32 = 0x2000;
-/// Vi kontrollerar certifikatet själva, visar aldrig upp något eget och
-/// använder inga föråldrade algoritmer.
+/// We check the certificate ourselves, never present one of our own and use no obsolete algorithms.
 const FLAGS: u32 = 0x8 | 0x10 | 0x0040_0000;
-/// Ström med ordning och kryptering, Windows ger minnet, och vi kontrollerar själva.
+/// A stream with order and encryption, Windows provides the memory, and we check ourselves.
 const WANTED: u32 = 0x4 | 0x8 | 0x10 | 0x80 | 0x100 | 0x8000 | 0x8_0000;
 
 const EMPTY: u32 = 0;
@@ -273,16 +272,16 @@ const OK: i32 = 0;
 const CONTINUE: i32 = 0x0009_0312;
 const NO_OWN_CERTIFICATE: i32 = 0x0009_0320;
 const CLOSED: i32 = 0x0009_0317;
-/// Servern vill byta nycklar eller skickar en biljett.
+/// The server wants to change keys or sends a ticket.
 const AGAIN: i32 = 0x0009_0321;
 const INCOMPLETE: i32 = 0x8009_0318_u32 as i32;
 
 const STREAM_SIZES: u32 = 4;
 const REMOTE_CERTIFICATE: u32 = 0x53;
 
-/// Rymmer flera poster, som är högst cirka 18 kB.
+/// Has room for several records, which are at most about 18 kB.
 const ROOM: usize = 64 << 10;
-/// Så mycket får en uppkoppling fråga om på en gång.
+/// How much a connect may ask for at once.
 const MOST: usize = 1 << 20;
 
 fn wide(text: &str) -> Vec<u16> {
@@ -294,20 +293,21 @@ fn failed(status: i32) -> Error {
     Kind::Tls(format!("Schannel: {reason}")).into()
 }
 
-/// Utfärdare att lita på i stället för systemets.
+/// Issuers to trust instead of the system's.
 struct Trust {
     store: *mut c_void,
     engine: *mut c_void,
 }
 
-// SAFETY: båda får användas från flera trådar, och ändras inte efter `new`.
+// SAFETY: both may be used from several threads, and do not change after `new`.
 unsafe impl Send for Trust {}
 unsafe impl Sync for Trust {}
 
 impl Trust {
     fn new(file: &str) -> Option<Self> {
         let all = pem(&std::fs::read(file).ok()?)?;
-        // SAFETY: `this` städar även om något går fel, och pekarna gäller under anropen.
+        // SAFETY: `this` cleans up even if something goes wrong, and the pointers are valid during the
+        // calls.
         unsafe {
             const MEMORY: *const c_char = 2 as _;
             let mut this = Self { store: CertOpenStore(MEMORY, 0, 0, 0, null()), engine: null_mut() };
@@ -330,7 +330,7 @@ impl Trust {
 
 impl Drop for Trust {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång, i den här ordningen.
+        // SAFETY: released once, in this order.
         unsafe {
             if !self.engine.is_null() {
                 CertFreeCertificateChainEngine(self.engine);
@@ -342,24 +342,24 @@ impl Drop for Trust {
     }
 }
 
-/// Serverns certifikat.
+/// The server's certificate.
 struct Remote(*const Certificate);
 
-// SAFETY: ägs av en tråd i taget.
+// SAFETY: owned by one thread at a time.
 unsafe impl Send for Remote {}
 
 impl Drop for Remote {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång.
+        // SAFETY: released once.
         unsafe { CertFreeCertificateContext(self.0) };
     }
 }
 
 impl Remote {
-    /// Gäller det för adressen, eller för något datornamn alls? Annars godtar
-    /// Windows ämnets CN.
+    /// Is it valid for the address, or for any host name at all? Otherwise Windows accepts the subject's
+    /// CN.
     fn has_name(&self, address: Option<IpAddr>) -> bool {
-        // SAFETY: certifikatet gäller så länge `self` gör det.
+        // SAFETY: the certificate is valid as long as `self` is.
         unsafe {
             let info = &*(*self.0).info;
             let names = CertFindExtension(c"2.5.29.17".as_ptr(), info.extensions, info.extension);
@@ -371,7 +371,7 @@ impl Remote {
         }
     }
 
-    /// Hämtar ibland utfärdare från nätet, så det kan ta tid.
+    /// Sometimes fetches issuers from the network, so it may take time.
     fn check(&self, host: &str, trust: Option<&Trust>, timeout: u32) -> Result<(), String> {
         let address = host.parse::<IpAddr>().ok();
         let purpose = c"1.3.6.1.5.5.7.3.1".as_ptr();
@@ -382,14 +382,14 @@ impl Remote {
             timeout, check_freshness: 0, freshness: 0, resync: null(), strong: null(), strong_flags: 0,
         };
         let name = wide(host);
-        // Adresser jämför vi själva, för det gör inte alla Windows.
+        // We compare addresses ourselves, because not every Windows does.
         const SKIP_NAME: u32 = 0x1000;
         let server = ServerName {
             size: size_of::<ServerName>() as u32, who: 2, skip: if address.is_some() { SKIP_NAME } else { 0 }, name: name.as_ptr(),
         };
         let policy = PolicyWish { size: size_of::<PolicyWish>() as u32, flags: 0, extra: &server };
         let mut result = PolicyResult { size: size_of::<PolicyResult>() as u32, error: 0, place: [0; 2], extra: null() };
-        // SAFETY: alla pekare gäller under anropen, och kedjan släpps en gång.
+        // SAFETY: all pointers are valid during the calls, and the chain is released once.
         let (error, errors) = unsafe {
             const SSL: *const c_char = 4 as _;
             let (engine, mut chain) = (trust.map_or(null_mut(), |t| t.engine), null());
@@ -405,29 +405,29 @@ impl Remote {
             (result.error, errors)
         };
         match error {
-            // Regeln för servrar släpper igenom en kedja som inte når en utfärdare
-            // i Wine, så kedjans egna fel avgör också.
-            0 if errors & 1 != 0 => Err("tiden för det har gått ut, eller inte börjat".into()),
-            0 if errors != 0 => Err("det är inte utfärdat av någon vi litar på".into()),
+            // The rule for servers lets through a chain that does not reach an issuer in Wine, so the chain's
+            // own errors also decide.
+            0 if errors & 1 != 0 => Err("it has expired, or is not valid yet".into()),
+            0 if errors != 0 => Err("it is not issued by anyone we trust".into()),
             0 if self.has_name(address) => Ok(()),
-            0 | 0x800b_010f => Err("det gäller inte för den här datorn".into()),
-            0x800b_0101 => Err("tiden för det har gått ut, eller inte börjat".into()),
-            0x800b_0109 | 0x800b_010a | 0x800b_0112 => Err("det är inte utfärdat av någon vi litar på".into()),
+            0 | 0x800b_010f => Err("it is not valid for this host".into()),
+            0x800b_0101 => Err("it has expired, or is not valid yet".into()),
+            0x800b_0109 | 0x800b_010a | 0x800b_0112 => Err("it is not issued by anyone we trust".into()),
             other => Err(std::io::Error::from_raw_os_error(other as i32).to_string()),
         }
     }
 }
 
-/// Inställningarna, som alla förbindelser delar.
+/// The settings, which all connections share.
 struct Credentials(Handle);
 
-// SAFETY: får användas från flera trådar samtidigt.
+// SAFETY: may be used from several threads at once.
 unsafe impl Send for Credentials {}
 unsafe impl Sync for Credentials {}
 
 impl Drop for Credentials {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång, när ingen förbindelse använder dem.
+        // SAFETY: released once, when no connection uses them.
         unsafe { FreeCredentialsHandle(&self.0) };
     }
 }
@@ -448,7 +448,7 @@ impl Credentials {
         let mut status = OK;
         for data in [(&raw const new).cast::<c_void>(), (&raw const old).cast()] {
             let (mut handle, mut expires) = (Handle::default(), 0);
-            // SAFETY: alla pekare gäller under anropet.
+            // SAFETY: all pointers are valid during the call.
             status = unsafe {
                 AcquireCredentialsHandleW(
                     null(), package.as_ptr(), OUTBOUND, null(), data, null(), null(), &mut handle, &mut expires,
@@ -469,16 +469,16 @@ pub struct Schannel {
 }
 
 impl Schannel {
-    /// Litar på samma utfärdare som resten av systemet, eller bara på dem i `authorities`.
+    /// Trusts the same issuers as the rest of the system, or only those in `authorities`.
     pub fn new(authorities: Option<&str>) -> Result<Self, Error> {
         let trust = match authorities {
-            Some(file) => Some(Arc::new(Trust::new(file).ok_or_else(|| Kind::Tls("utfärdarna går inte att läsa".into()))?)),
+            Some(file) => Some(Arc::new(Trust::new(file).ok_or_else(|| Kind::Tls("the issuers can't be read".into()))?)),
             None => None,
         };
         Ok(Self { credentials: Arc::new(Credentials::new()?), trust, verify: true })
     }
 
-    /// Godtar vilket certifikat som helst. Bara när användaren har valt det.
+    /// Accepts any certificate. Only when the user has chosen it.
     pub fn unchecked() -> Result<Self, Error> {
         Ok(Self { credentials: Arc::new(Credentials::new()?), trust: None, verify: false })
     }
@@ -487,9 +487,9 @@ impl Schannel {
 impl Tls for Schannel {
     fn connect(&self, socket: Socket, host: &str, deadline: Instant) -> Result<Box<dyn Stream>, Error> {
         if host.contains('\0') {
-            return Err(Kind::Address("fel i datorns namn").into());
+            return Err(Kind::Address("error in the host name").into());
         }
-        // En adress skickas inte som namn.
+        // An address is not sent as a name.
         let name = host.parse::<IpAddr>().is_err().then(|| wide(host));
         let mut secure = Secure {
             credentials: self.credentials.clone(), context: None, name, socket, sizes: Sizes::default(),
@@ -500,12 +500,12 @@ impl Tls for Schannel {
             let mut remote = Remote(null());
             secure.query(REMOTE_CERTIFICATE, (&raw mut remote.0).cast())?;
             if remote.0.is_null() {
-                return Err(Kind::Tls("servern har inget certifikat".into()).into());
+                return Err(Kind::Tls("the server has no certificate".into()).into());
             }
             let (trust, owned) = (self.trust.clone(), host.to_owned());
             let timeout = deadline.saturating_duration_since(Instant::now()).as_millis().clamp(1, 60_000) as u32;
             let checked = secure.socket.cancel().outside(deadline, move || remote.check(&owned, trust.as_deref(), timeout))?;
-            checked.map_err(|why| Kind::Tls(format!("certifikatet godkänns inte ({why})")))?;
+            checked.map_err(|why| Kind::Tls(format!("the certificate is not accepted ({why})")))?;
         }
         let mut sizes = Sizes::default();
         secure.query(STREAM_SIZES, (&raw mut sizes).cast())?;
@@ -520,31 +520,31 @@ struct Secure {
     name: Option<Vec<u16>>,
     socket: Socket,
     sizes: Sizes,
-    /// Det som har kommit. Det låses upp på plats: först `plain`, som är
-    /// upplåst men inte läst, sedan `raw`, som inte är upplåst än.
+    /// What has arrived. It is decrypted in place: first `plain`, which is decrypted but not read, then
+    /// `raw`, which is not decrypted yet.
     data: Vec<u8>,
     plain: std::ops::Range<usize>,
     raw: std::ops::Range<usize>,
-    /// Återanvänds för det som skickas.
+    /// Reused for what is sent.
     message: Vec<u8>,
-    /// Andra sidan har sagt hej då.
+    /// The other side has said goodbye.
     closed: bool,
-    /// Efter ett fel får inget mer skickas, inte ens ett hej då.
+    /// After an error nothing more may be sent, not even a goodbye.
     broken: bool,
 }
 
-// SAFETY: en förbindelse får flyttas mellan trådar, bara inte användas av två samtidigt.
+// SAFETY: a connection may be moved between threads, just not used by two at once.
 unsafe impl Send for Secure {}
 
 impl Secure {
     fn query(&self, what: u32, out: *mut c_void) -> Result<(), Error> {
         let context = self.context.as_ref().ok_or(Kind::Closed)?;
-        // SAFETY: den som anropar ger en pekare av rätt sort.
+        // SAFETY: the caller gives a pointer of the right kind.
         let status = unsafe { QueryContextAttributesW(context, what, out) };
         if status == OK { Ok(()) } else { Err(failed(status)) }
     }
 
-    /// Hämtar mer från nätet. Falskt när andra sidan har stängt.
+    /// Fetches more from the network. False when the other side has closed.
     fn fetch(&mut self, deadline: Instant) -> Result<bool, Error> {
         if self.raw.start > 0 && self.plain.is_empty() {
             self.data.copy_within(self.raw.clone(), 0);
@@ -552,7 +552,7 @@ impl Secure {
         }
         if self.raw.end == self.data.len() {
             if self.data.len() >= MOST {
-                return Err(Kind::TooLarge("krypterad post").into());
+                return Err(Kind::TooLarge("an encrypted record").into());
             }
             self.data.resize(self.data.len() * 2, 0);
         }
@@ -561,7 +561,7 @@ impl Secure {
         Ok(count > 0)
     }
 
-    /// Ett steg i uppkopplingen. Ger svaret och det som ska skickas.
+    /// One step in the connect. Gives the answer and what should be sent.
     fn step(&mut self, input: bool) -> (i32, Vec<u8>) {
         let raw = &mut self.data[self.raw.clone()];
         let mut to = [
@@ -575,7 +575,7 @@ impl Secure {
         let old = self.context.as_ref().map_or(null(), |c| &raw const *c);
         let name = self.name.as_ref().map_or(null(), |n| n.as_ptr());
         let input = if input { &raw const to_list } else { null() };
-        // SAFETY: alla pekare gäller under anropet, och svaret släpps en gång.
+        // SAFETY: all pointers are valid during the call, and the answer is released once.
         let (status, message) = unsafe {
             let status = InitializeSecurityContextW(
                 &self.credentials.0, old, name, WANTED, 0, 0, input, 0, &mut new, &mut from_list, &mut got, &mut expires,
@@ -590,7 +590,7 @@ impl Secure {
         if self.context.is_none() && status >= 0 {
             self.context = Some(new);
         }
-        // Det som blev över hör till nästa steg, eller är redan data.
+        // What was left over belongs to the next step, or is already data.
         if status == OK || status == CONTINUE {
             let left = if !input.is_null() && to[1].kind == EXTRA { to[1].size as usize } else { 0 };
             self.raw.start = self.raw.end - left.min(self.raw.len());
@@ -610,7 +610,7 @@ impl Secure {
             self.socket.check()?;
             let (status, message) = self.step(input);
             if !message.is_empty() {
-                // Går det inte beror det på felet, som sägs nedan.
+                // If it does not work, that is because of the error, which is reported below.
                 let sent = self.socket.write_all(&message, deadline);
                 if status >= 0 {
                     sent?;
@@ -630,7 +630,7 @@ impl Secure {
         }
     }
 
-    /// Låser upp nästa post om hela har kommit. Ger svaret från Windows.
+    /// Decrypts the next record if all of it has arrived. Gives the answer from Windows.
     fn decrypt(&mut self) -> i32 {
         let Some(context) = &self.context else { return CLOSED };
         let raw = &mut self.data[self.raw.clone()];
@@ -639,7 +639,7 @@ impl Secure {
         let mut list = [Buffer { size: raw.len() as u32, kind: DATA, data: base.cast() }, empty, empty, empty];
         let mut message = Buffers { version: 0, count: 4, list: list.as_mut_ptr() };
         let mut quality = 0;
-        // SAFETY: listan och posten gäller under anropet. Den skrivs om på plats.
+        // SAFETY: the list and the record are valid during the call. It is rewritten in place.
         let status = unsafe { DecryptMessage(context, &mut message, 0, &mut quality) };
         if status != OK && status != AGAIN && status != CLOSED {
             return status;
@@ -661,7 +661,7 @@ impl Secure {
         status
     }
 
-    /// Ser till att det finns något upplåst. Falskt när andra sidan har stängt.
+    /// Makes sure that there is something decrypted. False when the other side has closed.
     fn fill(&mut self, deadline: Instant) -> Result<bool, Error> {
         while self.plain.is_empty() {
             self.socket.check()?;
@@ -671,7 +671,7 @@ impl Secure {
             let status = if self.raw.is_empty() { INCOMPLETE } else { self.decrypt() };
             match status {
                 OK => {}
-                // Många servrar stänger utan att säga hej då. HTTP vet själv om allt kom.
+                // Many servers close without saying goodbye. HTTP itself knows whether everything arrived.
                 INCOMPLETE => self.closed = !self.fetch(deadline)?,
                 CLOSED => self.closed = true,
                 AGAIN => self.handshake(deadline)?,
@@ -705,7 +705,7 @@ impl Stream for Secure {
             self.message.extend_from_slice(part);
             self.message.resize(header + part.len() + trailer, 0);
             let base = self.message.as_mut_ptr();
-            // SAFETY: de tre delarna ligger efter varandra i `message`.
+            // SAFETY: the three parts are one after the other in `message`.
             let (status, list) = unsafe {
                 let mut list = [
                     Buffer { size: header as u32, kind: HEADER, data: base.cast() },
@@ -717,7 +717,7 @@ impl Stream for Secure {
             };
             let length = list[..3].iter().map(|b| b.size as usize).sum::<usize>().min(self.message.len());
             let sent = if status == OK { self.socket.write_all(&self.message[..length], deadline) } else { Err(failed(status)) };
-            // En halv post går inte att fortsätta på.
+            // Half a record cannot be continued from.
             self.broken |= sent.is_err();
             sent?;
         }
@@ -725,7 +725,7 @@ impl Stream for Secure {
     }
 
     fn is_idle(&mut self) -> bool {
-        // TLS 1.3 kan ha lagt biljetter i kön. Dem tar läsningen hand om.
+        // TLS 1.3 may have put tickets in the queue. The read takes care of them.
         !self.broken && matches!(self.fill(Instant::now()), Err(e) if e.kind == Kind::Timeout) && self.raw.is_empty()
     }
 }
@@ -736,13 +736,13 @@ impl Drop for Secure {
         if !self.broken {
             let mut what = 1u32; // SCHANNEL_SHUTDOWN
             let mut list = [Buffer { size: 4, kind: TOKEN, data: (&raw mut what).cast() }];
-            // SAFETY: pekarna gäller under anropet.
+            // SAFETY: the pointers are valid during the call.
             unsafe { ApplyControlToken(&context, &Buffers { version: 0, count: 1, list: list.as_mut_ptr() }) };
             self.raw = 0..0;
             let (_, message) = self.step(false);
             let _ = self.socket.write_now(&message);
         }
-        // SAFETY: släpps en gång.
+        // SAFETY: released once.
         unsafe { DeleteSecurityContext(&context) };
     }
 }

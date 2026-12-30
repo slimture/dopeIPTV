@@ -1,4 +1,4 @@
-//! En ström på kortet: från det förledet säger till bilder i visningsordning.
+//! A stream on the GPU: from what the front end says to pictures in display order.
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,23 +12,23 @@ use crate::video::Pixels;
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// Hur det gick för en bild. Utan `pixels` fick kortet den aldrig.
+/// How it went for a picture. Without `pixels` the GPU never got it.
 struct Answer {
     pixels: Option<Pixels>,
-    /// Den, eller något den bygger på, är inte hel.
+    /// It, or something it builds on, is not intact.
     broken: bool,
-    /// Felet är bildens eget.
+    /// The error is the picture's own.
     torn: bool,
 }
 
 type State = Arc<OnceLock<Answer>>;
 
-/// Det svaren delar med den som väntar på dem.
+/// What the replies share with the one waiting for them.
 #[derive(Default)]
 struct Hub {
     fault: Mutex<Option<Fault>>,
     changed: Condvar,
-    /// Bilder som kortet har fått och inte svarat på.
+    /// Pictures that the GPU has been given and not replied to.
     busy: AtomicUsize,
     waker: Mutex<Option<Waker>>,
 }
@@ -42,7 +42,7 @@ impl Hub {
         lock(&self.fault).get_or_insert(fault);
     }
 
-    /// Väntar tills `ready` gäller. Falskt när kortet är slut.
+    /// Waits until `ready` holds. False when the GPU is finished.
     fn wait(&self, ready: impl Fn() -> bool) -> bool {
         let mut fault = lock(&self.fault);
         while fault.is_none() && !ready() {
@@ -56,12 +56,12 @@ impl Hub {
     }
 }
 
-/// Så länge väntar vi på en bild.
+/// How long we wait for a picture.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Så många bilder får kortet ha på gång.
+/// How many pictures the GPU may have in progress.
 pub(super) const BUSY: usize = 8;
 
-/// Svaret på en bild. Släpps det utan svar räknas kortet som förlorat.
+/// The reply for a picture. If it is dropped without a reply the GPU counts as lost.
 pub struct Reply {
     hub: Arc<Hub>,
     state: State,
@@ -70,8 +70,8 @@ pub struct Reply {
 }
 
 impl Reply {
-    /// Bilden är avkodad. `pixels` är hela den kodade bilden, från (0, 0), och
-    /// `sound` är falskt när kortet säger att något i den var fel.
+    /// The picture is decoded. `pixels` is the whole coded picture, from (0, 0), and
+    /// `sound` is false when the GPU says that something in it was wrong.
     pub fn done(mut self, pixels: Pixels, sound: bool) {
         let inherited = self.refs.iter().any(|state| state.get().is_none_or(|answer| answer.broken));
         let _ = self.state.set(Answer { pixels: Some(pixels), broken: !sound || inherited, torn: !sound });
@@ -87,10 +87,10 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if !self.answered {
-            self.hub.fail(Fault::Gone("kortet släppte en bild".into()));
+            self.hub.fail(Fault::Gone("the GPU dropped a picture".into()));
         }
         self.hub.busy.fetch_sub(1, Ordering::Relaxed);
-        // Med låset, så att den som just ska vänta inte missar det.
+        // With the lock, so that the one just about to wait does not miss it.
         drop(lock(&self.hub.fault));
         self.hub.changed.notify_all();
         let waker = lock(&self.hub.waker).clone();
@@ -102,20 +102,20 @@ impl Drop for Reply {
 
 pub struct Track<C: Stream> {
     pub front: C::Front,
-    // Före `hub`, så att kortet slutar svara först.
+    // Before `hub`, so that the GPU stops replying first.
     engine: Box<dyn Engine>,
     hub: Arc<Hub>,
-    /// Bilderna som förledet ännu kan visa eller bygga på.
+    /// The pictures that the front end can still show or build on.
     states: HashMap<u32, State>,
-    /// Ett första fält som väntar på sitt par, och det som det bygger på. Det
-    /// kan vara släppt när det andra fältet kommer.
+    /// A first field waiting for its pair, and what it builds on. That may
+    /// have been released when the second field comes.
     half: Option<(C::Picture, Option<Vec<State>>)>,
     outputs: VecDeque<(C::Shown, State)>,
     backlog: Backlog<C::Event>,
-    /// Förledet får inget mer just nu, och om kortet vet det.
+    /// The front end gets nothing more right now, and whether the GPU knows it.
     pub ended: bool,
     closed: bool,
-    /// Hur bilderna når skärmen: det som ska sägas, och det som är sagt.
+    /// How the pictures reach the screen: what is to be said, and what has been said.
     pub paths: VecDeque<String>,
     said: Vec<String>,
 }
@@ -139,15 +139,15 @@ impl<C: Stream> Track<C> {
     }
 
     pub fn ready(&self) -> bool {
-        // Ett fel är också något att ta hand om.
+        // An error is also something to take care of.
         self.outputs.front().is_some_and(|(_, state)| state.get().is_some()) || self.fault().is_some()
     }
 
-    /// Nästa bild i visningsordning: vad förledet säger om den, punkterna, och
-    /// om den är trasig, och i sig själv. `None` också när kortet är slut, se `fault`.
+    /// The next picture in display order: what the front end says about it, the pixels, and
+    /// whether it is broken, and by itself. `None` also when the GPU is finished, see `fault`.
     pub fn next(&mut self, wait: bool) -> Option<(C::Shown, Option<Pixels>, bool, bool)> {
         self.advance();
-        // Mitt i strömmen kan kretsen behöva mer innan den lämnar bilden.
+        // In the middle of the stream the chip may need more before it hands over the picture.
         let wait = wait && (!self.engine.streams() || self.ended || self.outputs.len() >= self.engine.waiting());
         let (_, state) = self.outputs.front()?;
         self.engine.hurry(state.get().is_none());
@@ -160,7 +160,7 @@ impl<C: Stream> Track<C> {
         let (shown, _) = self.outputs.pop_front()?;
         self.backlog.delivered(C::id(&shown));
         self.advance();
-        // Kortet kan ha fått alla bilder långt innan den första ritas.
+        // The GPU may have been given all pictures long before the first one is drawn.
         if self.engine.streams() {
             self.note();
         }
@@ -189,7 +189,7 @@ impl<C: Stream> Track<C> {
             Step::Show(shown) => {
                 let id = C::id(shown);
                 if let Some(state) = self.states.get(&id) {
-                    // Ett fält som inte har fått sitt par får det inte nu.
+                    // A field that has not got its pair does not get it now.
                     if self.half.as_ref().is_some_and(|(half, _)| C::number(half) == id) {
                         self.half = None;
                         hole(state);
@@ -211,8 +211,8 @@ impl<C: Stream> Track<C> {
         self.backlog.push(event, mark);
     }
 
-    /// Det som bilden bygger på, utom den själv. `None` när något av det inte
-    /// finns på kortet: då går den inte att avkoda där.
+    /// What the picture builds on, except itself. `None` when some of it is not
+    /// on the GPU: then it cannot be decoded there.
     fn refs(&self, picture: &C::Picture) -> Option<Vec<State>> {
         let others = C::refs(picture)?.into_iter().filter(|&other| other != C::number(picture));
         others.map(|other| self.states.get(&other).filter(|state| state.get().is_none_or(|answer| answer.pixels.is_some())).cloned()).collect()
@@ -233,7 +233,7 @@ impl<C: Stream> Track<C> {
             self.half = Some((picture.clone(), refs));
             return;
         }
-        // Ett ensamt andra fält går inte att avkoda på kortet.
+        // A lone second field cannot be decoded on the GPU.
         let refs = match &half {
             Some((_, first)) => first.clone().zip(refs).map(|(mut all, more)| {
                 all.extend(more);
@@ -250,7 +250,7 @@ impl<C: Stream> Track<C> {
         self.submit(state, refs, damaged, |engine, reply| C::submit(engine, &fields, reply));
     }
 
-    /// En kopia av en bild som kretsen redan har, som den lämnar en gång till.
+    /// A copy of a picture that the chip already has, which it hands over once more.
     fn again(&mut self, old: State, data: &[u8]) -> State {
         if old.get().is_some_and(|answer| answer.pixels.is_none()) {
             return old;
@@ -269,20 +269,20 @@ impl<C: Stream> Track<C> {
         let reply = Reply { hub: self.hub.clone(), state, refs, answered: false };
         let engine = &mut self.engine;
         let result = catch_unwind(AssertUnwindSafe(|| f(&mut **engine, reply)));
-        if let Err(fault) = result.unwrap_or_else(|_| Err(Fault::Gone("fel i vår kod för kortet".into()))) {
-            // Vad kortet säger om en skadad bild gäller inte de hela.
+        if let Err(fault) = result.unwrap_or_else(|_| Err(Fault::Gone("an error in our code for the GPU".into()))) {
+            // What the GPU says about a damaged picture does not apply to the intact ones.
             let fault = match fault {
                 Fault::Never(why) if damaged => Fault::Gone(why),
                 fault => fault,
             };
-            // Felet från motorn säger mer än det tappade svaret.
+            // The error from the engine says more than the dropped reply.
             *lock(&self.hub.fault) = Some(fault);
         } else {
             self.note();
         }
     }
 
-    /// Säger hur bilderna når skärmen, när det är nytt.
+    /// Says how the pictures reach the screen, when that is new.
     fn note(&mut self) {
         if let Some(path) = self.engine.path().filter(|path| !self.said.contains(path)) {
             self.said.push(path.clone());
@@ -290,14 +290,14 @@ impl<C: Stream> Track<C> {
         }
     }
 
-    /// Förledet, och det som programvaran får avkoda igen.
+    /// The front end, and what software has to decode again.
     pub fn end(mut self) -> (C::Front, VecDeque<C::Event>) {
         let events = self.backlog.take();
         (self.front, events)
     }
 }
 
-/// Kortet får aldrig bilden.
+/// The GPU never gets the picture.
 fn hole(state: &State) {
     let _ = state.set(Answer { pixels: None, broken: true, torn: false });
 }

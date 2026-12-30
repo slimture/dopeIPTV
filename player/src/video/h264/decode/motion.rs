@@ -1,6 +1,6 @@
-//! Rörelsen i makroblock som förutsägs från andra bilder (ITU-T H.264,
-//! 7.3.5.1, 7.3.5.2 och 8.4.1): referenser, vektorer och det som följer
-//! av grannarna eller av en annan bild när inget står i strömmen.
+//! The motion in macroblocks that are predicted from other pictures (ITU-T H.264,
+//! 7.3.5.1, 7.3.5.2 and 8.4.1): references, vectors and what follows
+//! from the neighbors or from another picture when nothing is in the stream.
 use super::mb::{Canvas, DIRECT, FIELD, NONE, SKIP, T8, UNUSED, Work, cell, seen};
 use super::picture::{SliceCtx, UNSCALED};
 use super::pixel::Pixel;
@@ -9,7 +9,7 @@ use super::syntax::{Hint, Source};
 use crate::video::h264::bits::Res;
 use crate::video::lanes;
 
-/// Vilken granne en del helst tar sin vektor från (8.4.1.3).
+/// Which neighbor a partition preferably takes its vector from (8.4.1.3).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rule {
     Median,
@@ -18,15 +18,15 @@ enum Rule {
     Right,
 }
 
-/// Förutsägelsesätt för de två delarna i B-makroblock av typ 4 till 21
-/// (tabell 7-14): 1 är lista 0, 2 är lista 1 och 3 är båda.
+/// Prediction modes for the two partitions in B macroblocks of type 4 to 21
+/// (table 7-14): 1 is list 0, 2 is list 1 and 3 is both.
 const B_PAIRS: [[u8; 2]; 9] = [[1, 1], [2, 2], [1, 2], [2, 1], [1, 3], [2, 3], [3, 1], [3, 2], [3, 3]];
-/// Samma för sub_mb_type i B (tabell 7-18), där 0 är direkt.
+/// The same for sub_mb_type in B (table 7-18), where 0 is direct.
 const B_SUB_MODE: [u8; 13] = [0, 1, 2, 3, 1, 1, 2, 2, 3, 3, 1, 2, 3];
-/// Och formen: 0 för 8x8, 1 för 8x4, 2 för 4x8 och 3 för 4x4.
+/// And the shape: 0 for 8x8, 1 for 8x4, 2 for 4x8 and 3 for 4x4.
 const B_SUB_SHAPE: [u8; 13] = [0, 0, 0, 0, 1, 2, 1, 2, 1, 2, 3, 3, 3];
 
-/// Delarna i ett 8x8-block för varje form: plats och storlek i 4x4-block.
+/// The partitions in an 8x8 block for each shape: position and size in 4x4 blocks.
 pub const PIECES: [&[(usize, usize, usize, usize)]; 4] = [
     &[(0, 0, 2, 2)],
     &[(0, 0, 2, 1), (0, 1, 2, 1)],
@@ -34,25 +34,25 @@ pub const PIECES: [&[(usize, usize, usize, usize)]; 4] = [
     &[(0, 0, 1, 1), (1, 0, 1, 1), (0, 1, 1, 1), (1, 1, 1, 1)],
 ];
 
-/// Det som står om ett block i bilden som direkt förutsägelse lutar sig
-/// mot (8.4.1.2.1).
+/// What is stated about a block in the picture that direct prediction leans
+/// on (8.4.1.2.1).
 #[derive(Clone, Copy)]
 struct Col {
     mv: [i16; 2],
-    /// -1 när blocket är förutsagt inom bilden.
+    /// -1 when the block is intra predicted.
     rf: i8,
     key: u32,
 }
 
-/// En granne som inte finns.
+/// A neighbor that does not exist.
 static ABSENT: MbInfo =
     MbInfo { mv: [[[0; 2]; 16]; 2], ref_idx: [[NONE; 4]; 2], ref_key: [[surface::NO_REF; 4]; 2], nz: 0, flags: 0, qp: 0, slice: 0 };
 
-/// Bilden på samma plats: var dess makroblock finns att läsa.
+/// The colocated picture: where its macroblocks can be read.
 struct ColPicture<'b> {
-    /// Det som är färdigt, från början.
+    /// What is finished, from the start.
     frozen: &'b [MbInfo],
-    /// Det vi själva skriver, när bilden är vårt eget första fält.
+    /// What we write ourselves, when the picture is our own first field.
     live: Option<(&'b [MbInfo], usize)>,
     layout: Layout,
 }
@@ -66,14 +66,14 @@ impl<'b> ColPicture<'b> {
     }
 }
 
-/// Stod ett block stilla (colZeroFlag i 8.4.1.2.2)? En lista som inte
-/// används har index -1, och det har båda inom bilden.
+/// Did a block stand still (colZeroFlag in 8.4.1.2.2)? A list that is not
+/// used has index -1, and so do both in an intra block.
 #[inline(always)]
 fn quiet(rf: i8, mv: [i16; 2]) -> bool {
     (rf == 0) & (-1..=1).contains(&mv[0]) & (-1..=1).contains(&mv[1])
 }
 
-/// En bit för varje 8x8-block som stod stilla, med direct_8x8_inference.
+/// A bit for each 8x8 block that stood still, with direct_8x8_inference.
 #[inline(always)]
 fn still_blocks(info: &MbInfo) -> u32 {
     let still = |block: usize| {
@@ -86,8 +86,8 @@ fn still_blocks(info: &MbInfo) -> u32 {
     (0..4).fold(0, |bits, block| bits | still(block) << block)
 }
 
-/// Spelar det någon roll om blocken på samma plats stod stilla? Bara när en
-/// vektor till den första bilden inte redan är noll.
+/// Does it matter whether the colocated blocks stood still? Only when a
+/// vector to the first picture is not already zero.
 #[inline(always)]
 fn spatial_asks(s: &SliceCtx, rf: [i8; 2], mv: [[i16; 2]; 2]) -> bool {
     let moving = |list: usize| rf[list] == 0 && mv[list] != [0; 2];
@@ -100,13 +100,13 @@ fn median(a: i16, b: i16, c: i16) -> i16 {
 }
 
 impl<P: Pixel> Work<'_, P> {
-    /// Grannarnas rörelse (8.4.1.3.2) in i ramen runt makroblocket.
+    /// The motion of the neighbors (8.4.1.3.2) into the border around the macroblock.
     fn fill_motion(&mut self, canvas: &Canvas<P>, lists: usize) {
         let a = self.cur.around;
         let field = self.cur.at.field;
         if a.alike {
-            // Varje granne är ett helt makroblock av samma slag. En lista som
-            // inte används har redan vektorn noll och index -1.
+            // Every neighbor is a whole macroblock of the same kind. A list that
+            // is not used already has the vector zero and index -1.
             let m = &mut self.motion;
             let has = |has: bool, n: usize| if has { canvas.mb(n) } else { &ABSENT };
             let (top, left) = (has(a.has_top, a.top), has(a.has_left, a.left[0].mb()));
@@ -138,7 +138,7 @@ impl<P: Pixel> Work<'_, P> {
                 return ([0; 2], UNUSED);
             }
             let mut mv = info.mv[list][row * 4 + col];
-            // Fält och helbild räknar höjd och referenser olika (8-217 till
+            // Field and frame count height and references differently (8-217 to
             // 8-220).
             let other = info.flags & surface::FIELD != 0;
             if field && !other {
@@ -166,8 +166,8 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Bara de fyra grannar som ett helt makroblock frågar: till vänster om
-    /// dess översta rad, ovanför dess första kolumn och de två hörnen.
+    /// Only the four neighbors that a whole macroblock asks for: to the left of
+    /// its top row, above its first column and the two corners.
     fn fill_corners(&mut self, canvas: &Canvas<P>, lists: usize) {
         if !self.cur.around.alike {
             return self.fill_motion(canvas, lists);
@@ -186,15 +186,15 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// En enda rörelse för hela makroblocket. Den står bara i det första
-    /// blocket: ingen läser de andra när `shape` är 0.
+    /// A single motion for the whole macroblock. It is only in the first
+    /// block: nobody reads the others when `shape` is 0.
     #[inline(always)]
     fn set_whole(&mut self, list: usize, mv: [i16; 2], rf: i8) {
         const AT: usize = cell(0, 0);
         (self.motion.mv[list][AT], self.motion.rf[list][AT]) = (mv, rf);
     }
 
-    /// Grannarnas |mvd| för CABAC (9.3.3.1.1.7).
+    /// The |mvd| of the neighbors for CABAC (9.3.3.1.1.7).
     fn fill_mvd(&mut self, lists: usize) {
         let a = &self.cur.around;
         let (field, mixed) = (self.cur.at.field, !a.alike);
@@ -229,7 +229,7 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Makroblockets egna block är inte avkodade än (6.4.11.7).
+    /// The macroblock's own blocks are not decoded yet (6.4.11.7).
     fn clear_cells(&mut self, list: usize) {
         let m = &mut self.motion;
         for by in 0..4 {
@@ -251,8 +251,8 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// mvpLX för en del med övre vänstra hörnet i (`bx`, `by`) som är
-    /// `w` block bred (8.4.1.3).
+    /// mvpLX for a partition with the top left corner at (`bx`, `by`) that is
+    /// `w` blocks wide (8.4.1.3).
     fn predict(&self, list: usize, bx: usize, by: usize, w: usize, rf: i8, rule: Rule) -> [i16; 2] {
         let m = &self.motion;
         let at = cell(bx, by);
@@ -260,7 +260,7 @@ impl<P: Pixel> Work<'_, P> {
         let (mv_b, rf_b) = (m.mv[list][at - 8], m.rf[list][at - 8]);
         let (mut mv_c, mut rf_c) = (m.mv[list][at - 8 + w], m.rf[list][at - 8 + w]);
         if rf_c == NONE {
-            // Utan C gäller D (8-214 till 8-216).
+            // Without C, D applies (8-214 to 8-216).
             (mv_c, rf_c) = if bx == 0 && by > 0 { (m.corner_mv[list][by], m.corner_rf[list][by]) } else { (m.mv[list][at - 9], m.rf[list][at - 9]) };
         }
         match rule {
@@ -280,8 +280,8 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// ctxIdxInc för ref_idx (9.3.3.1.1.6). `inner` har en bit för varje
-    /// 8x8-block i makroblocket där indexet redan är läst och över noll.
+    /// ctxIdxInc for ref_idx (9.3.3.1.1.6). `inner` has a bit for each
+    /// 8x8 block in the macroblock where the index is already read and above zero.
     fn ref_inc(&self, list: usize, bx: usize, by: usize, inner: u8) -> usize {
         let a = &self.cur.around;
         let term = |has: bool, n: usize, block: usize| -> usize {
@@ -289,7 +289,7 @@ impl<P: Pixel> Work<'_, P> {
                 return 0;
             }
             let n = &self.ctx[n];
-            // En helbild räknar grannfältets index som hälften.
+            // A frame counts the index of the neighboring field as half.
             let shift = if !self.cur.at.field && n.flags & FIELD != 0 { 4 } else { 0 };
             usize::from(n.refs[list] >> (block + shift) & 1)
         };
@@ -303,9 +303,9 @@ impl<P: Pixel> Work<'_, P> {
         left + 2 * above
     }
 
-    /// Så långt får en vektor gå, i kvarts prov: vågrätt 2048 prov åt
-    /// vardera hållet, och lodrätt det nivån medger, eller hälften i ett
-    /// fält (bilaga A.3.1 g och h).
+    /// How far a vector may go, in quarter samples: horizontally 2048 samples in
+    /// each direction, and vertically what the level allows, or half in a
+    /// field (annex A.3.1 g and h).
     fn reach(&self, vertical: bool) -> i32 {
         if !vertical {
             return 8192;
@@ -319,7 +319,7 @@ impl<P: Pixel> Work<'_, P> {
         if self.cur.at.interlaced { whole / 2 } else { whole }
     }
 
-    /// Läser mvd för en del och lägger den till förutsägelsen.
+    /// Reads mvd for a partition and adds it to the prediction.
     fn vector<S: Source>(&mut self, src: &mut S, list: usize, bx: usize, by: usize, predicted: [i16; 2]) -> Res<([i16; 2], [u8; 2])> {
         let at = cell(bx, by);
         let (left, top) = (self.motion.mvd[list][at - 1], self.motion.mvd[list][at - 8]);
@@ -337,7 +337,7 @@ impl<P: Pixel> Work<'_, P> {
         Ok((mv, mvd))
     }
 
-    /// P_Skip och B_Skip: inget står i strömmen.
+    /// P_Skip and B_Skip: nothing is in the stream.
     pub(super) fn skipped(&mut self, s: &SliceCtx, canvas: &mut Canvas<P>) {
         self.cur.flags = SKIP | if self.cur.at.field { FIELD } else { 0 };
         self.cur.cbp = 0;
@@ -352,7 +352,7 @@ impl<P: Pixel> Work<'_, P> {
             self.seen.counts[seen::B_SKIP] += 1;
         } else {
             self.fill_corners(canvas, 1);
-            // 8.4.1.1: stilla om en granne saknas eller står stilla.
+            // 8.4.1.1: still if a neighbor is missing or stands still.
             let (a, m) = (&self.cur.around, &self.motion);
             let still = |at: usize| m.rf[0][at] == 0 && m.mv[0][at] == [0; 2];
             let mv = if !a.has_left || !a.has_top || still(cell(0, 0) - 1) || still(cell(0, 0) - 8) {
@@ -369,8 +369,8 @@ impl<P: Pixel> Work<'_, P> {
         self.store(s, canvas, self.qp);
     }
 
-    /// Direkt förutsägelse för hela makroblocket, på plats bland dess block.
-    /// Grannarna ska redan ligga i ramen.
+    /// Direct prediction for the whole macroblock, in place among its blocks.
+    /// The neighbors must already be in the border.
     fn direct_whole(&mut self, s: &SliceCtx, canvas: &Canvas<P>) {
         if !s.direct_spatial {
             self.direct(s, canvas, 15);
@@ -396,7 +396,7 @@ impl<P: Pixel> Work<'_, P> {
             }
             return;
         }
-        // Två halvor som är lika tas ihop.
+        // Two halves that are equal are merged.
         (self.cur.shape, self.cur.sub) = (match still {
             0b0011 | 0b1100 => 1,
             0b0101 | 0b1010 => 2,
@@ -413,11 +413,11 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Referenserna och vektorerna för direkt förutsägelse i rummet, innan
-    /// det är känt vilka block som står stilla (8.4.1.2.2).
+    /// The references and vectors for spatial direct prediction, before
+    /// it is known which blocks stand still (8.4.1.2.2).
     #[inline(always)]
     fn spatial(&self) -> ([i8; 2], [[i16; 2]; 2]) {
-        // Referenserna är de minsta hos grannarna (8-184 och 8-185).
+        // The references are the smallest among the neighbors (8-184 and 8-185).
         let m = &self.motion;
         let min_positive = |a: i8, b: i8| if a >= 0 && b >= 0 { a.min(b) } else { a.max(b) };
         let mut rf = [UNUSED; 2];
@@ -438,12 +438,12 @@ impl<P: Pixel> Work<'_, P> {
         (rf, mv)
     }
 
-    /// Lägger den direkta förutsägelsen för 8x8-blocken i `mask` på
-    /// plats bland makroblockets block, för båda listorna.
+    /// Puts the direct prediction for the 8x8 blocks in `mask` in
+    /// place among the blocks of the macroblock, for both lists.
     fn place_direct(&mut self, mask: u8) {
         let fine = !self.frame.picture.sps.direct_8x8_inference;
         if mask == 15 {
-            // Hela makroblocket: en del om allt är lika, annars fyra.
+            // The whole macroblock: one partition if everything is equal, otherwise four.
             let mut same = true;
             for list in 0..2 {
                 let (m, mv, rf) = (&mut self.motion, &self.direct_mv[list], &self.direct_rf[list]);
@@ -486,13 +486,13 @@ impl<P: Pixel> Work<'_, P> {
         self.cur.direct = mask;
     }
 
-    /// Ett makroblock som förutsägs från andra bilder och står i strömmen.
+    /// A macroblock that is predicted from other pictures and is in the stream.
     pub(super) fn inter<S: Source>(&mut self, src: &mut S, s: &SliceCtx, canvas: &mut Canvas<P>, kind: u32) -> Res<()> {
         let frame = self.frame;
         let (sps, pps) = (&frame.picture.sps, &frame.picture.pps);
         let b = s.kind == 1;
         let lists = 1 + usize::from(b);
-        // Direkt eller 16x16: då räcker de närmaste grannarna.
+        // Direct or 16x16: then the nearest neighbors are enough.
         let large = if b { kind <= 3 } else { kind == 0 };
         if large {
             self.fill_corners(canvas, lists);
@@ -502,15 +502,15 @@ impl<P: Pixel> Work<'_, P> {
         if S::CABAC && !(b && kind == 0) {
             self.fill_mvd(lists);
         }
-        // Ett fält i en helbild väljer bland dubbelt så många.
+        // A field in a frame chooses among twice as many.
         let double = u32::from(self.cur.at.field);
         let count = [s.count[0] << double, s.count[1] << double];
-        // Platserna i en lista där det står en bild som finns.
+        // The positions in a list that hold a picture that exists.
         let usable = |list: usize| -> u32 {
             let found = |index: u32| s.lists[list].get((index >> double) as usize).is_some_and(|entry| !entry.missing);
             (0..count[list].min(32)).filter(|&index| found(index)).fold(0, |mask, index| mask | 1 << index)
         };
-        // 8x8-block där ref_idx är över 0, och över 1, per lista.
+        // 8x8 blocks where ref_idx is above 0, and above 1, per list.
         let mut over = [[0u8; 2]; 2];
         let note = |over: &mut [[u8; 2]; 2], list: usize, mask: u8, value: u32| {
             if value > 0 {
@@ -542,7 +542,7 @@ impl<P: Pixel> Work<'_, P> {
                 1 => &[(0, 0, 4, 2), (0, 2, 4, 2)],
                 _ => &[(0, 0, 2, 4), (2, 0, 2, 4)],
             };
-            // 8x8-blocken som varje del täcker.
+            // The 8x8 blocks that each partition covers.
             let masks: [u8; 2] = match shape {
                 0 => [15, 0],
                 1 => [3, 12],
@@ -629,7 +629,7 @@ impl<P: Pixel> Work<'_, P> {
                     if S::WRITES {
                         src.hint(Hint::Refs(usable(list)));
                     }
-                    // P_8x8ref0 har alltid index noll.
+                    // P_8x8ref0 always has index zero.
                     let value = if count[list] > 1 && (b || kind != 4) {
                         src.ref_idx(self.ref_inc(list, block % 2, block / 2, over[list][0]), count[list])?
                     } else {
@@ -646,7 +646,7 @@ impl<P: Pixel> Work<'_, P> {
                 for block in 0..4 {
                     let (bx, by) = (2 * (block % 2), 2 * (block / 2));
                     if direct >> block & 1 != 0 {
-                        // Direkta block syns för dem som kommer efter.
+                        // Direct blocks are visible to those that come after.
                         let rf = self.direct_rf[list][block];
                         for y in by..by + 2 {
                             for x in bx..bx + 2 {
@@ -711,12 +711,12 @@ impl<P: Pixel> Work<'_, P> {
         Ok(())
     }
 
-    /// Bilden som direkt förutsägelse lutar sig mot: den första i lista 1.
+    /// The picture that direct prediction leans on: the first one in list 1.
     fn col_picture<'b>(&'b self, s: &SliceCtx, canvas: &'b Canvas<P>, index: usize) -> Option<ColPicture<'b>> {
         let entry = s.lists[1].first()?;
         let reference = self.frame.references.get(usize::from(entry.frame))?;
         if reference.own {
-            // Vårt eget första fält: delvis fryst, delvis i våra händer.
+            // Our own first field: partly frozen, partly in our hands.
             return Some(ColPicture { frozen: self.own.info(), live: Some((&*canvas.info.data, canvas.info.start)), layout: Layout::Fields });
         }
         let surface = reference.surface.as_ref()?;
@@ -729,13 +729,13 @@ impl<P: Pixel> Work<'_, P> {
         Some(ColPicture { frozen: surface.info(), live: None, layout: reference.layout.get() })
     }
 
-    /// Makroblocket på samma plats, när det är av samma slag som vårt: då är
-    /// blocken våra egna. `col` svarar i de andra fallen.
+    /// The colocated macroblock, when it is of the same kind as ours: then the
+    /// blocks are our own. `col` answers in the other cases.
     #[inline]
     fn same_place<'b>(&'b self, s: &SliceCtx, canvas: &'b Canvas<P>) -> Option<&'b MbInfo> {
         let at = &self.cur.at;
         let mbw = self.frame.mbw;
-        // Paret, eller raden ur vart fält.
+        // The pair, or the row from each field.
         let row = (at.index as u32 / mbw as u32) as usize;
         let pair = (row & !1) * mbw + at.x;
         let picture = self.col_picture(s, canvas, pair + mbw)?;
@@ -748,13 +748,13 @@ impl<P: Pixel> Work<'_, P> {
                 }
                 at.index
             }
-            // Fältet som listan pekar ut, eller i en helbild det egna.
+            // The field that the list points out, or in a frame our own.
             Layout::Fields if self.frame.field.is_some() => pair + if s.lists[1][0].part == 2 { mbw } else { 0 },
             Layout::Fields if at.interlaced => at.index,
             _ => return None,
         };
         let info = picture.mb(index)?;
-        // De nästa på raden läses strax, och ligger i kallt minne.
+        // The next ones on the row are read soon, and are in cold memory.
         let next = std::ptr::from_ref(info).wrapping_add(3).cast::<u8>();
         for line in 0..3 {
             lanes::fetch(next.wrapping_add(64 * line));
@@ -762,18 +762,18 @@ impl<P: Pixel> Work<'_, P> {
         Some(info)
     }
 
-    /// Blocket på samma plats för 4x4-blocket i (`bx`, `by`), och hur
-    /// höjden ska räknas om: 0 för som den är, 1 från helbild till fält
-    /// och 2 från fält till helbild (tabell 8-6 och 8-8).
+    /// The colocated block for the 4x4 block at (`bx`, `by`), and how
+    /// the height is to be converted: 0 for as it is, 1 from frame to field
+    /// and 2 from field to frame (tables 8-6 and 8-8).
     fn col(&self, s: &SliceCtx, canvas: &Canvas<P>, bx: usize, by: usize) -> (Col, u8) {
         let nothing = (Col { mv: [0; 2], rf: -1, key: surface::NO_REF }, 0);
         let frame = self.frame;
         let at = &self.cur.at;
         let mbw = frame.mbw;
         let (x_col, y_col) = (4 * bx, 4 * by);
-        // Raden bland ytans makroblock: paret eller fältraden gånger två.
+        // The row among the macroblocks of the surface: the pair or the field row times two.
         let row = at.index / mbw;
-        // Det sista makroblocket vi kan behöva i den andra bilden.
+        // The last macroblock we can need in the other picture.
         let Some(picture) = self.col_picture(s, canvas, (row | 1) * mbw + at.x) else { return nothing };
         let entry = s.lists[1][0];
         let reference = &frame.references[usize::from(entry.frame)];
@@ -786,7 +786,7 @@ impl<P: Pixel> Work<'_, P> {
                 Layout::Mbaff => flag(pair),
             };
             if col_field {
-                // Samma fält som vi, utom när listan pekar ut ett fält.
+                // The same field as us, except when the list points out a field.
                 let parity = if frame.field.is_some() && picture.layout == Layout::Fields { usize::from(entry.part == 2) } else { usize::from(at.parity) };
                 (pair + parity, y_col, 0)
             } else {
@@ -799,7 +799,7 @@ impl<P: Pixel> Work<'_, P> {
                 Layout::Mbaff => flag(row),
             };
             if col_field {
-                // Det fält som ligger närmast i tid (8-175 och 8-176).
+                // The field that is nearest in time (8-175 and 8-176).
                 let current = frame.poc[2];
                 let nearer = (reference.poc[0].wrapping_sub(current)).unsigned_abs() < (reference.poc[1].wrapping_sub(current)).unsigned_abs();
                 ((row & !1) + usize::from(!nearer), 8 * (row % 2) + 4 * (y_col / 8), 2)
@@ -816,8 +816,8 @@ impl<P: Pixel> Work<'_, P> {
         (Col { mv: info.mv[list][block], rf: info.ref_idx[list][part], key: info.ref_key[list][part] }, scale)
     }
 
-    /// Direkt förutsägelse för 8x8-blocken i `mask` (8.4.1.2). Grannarnas
-    /// rörelse ska redan ligga i ramen.
+    /// Direct prediction for the 8x8 blocks in `mask` (8.4.1.2). The motion of the
+    /// neighbors must already be in the border.
     fn direct(&mut self, s: &SliceCtx, canvas: &Canvas<P>, mask: u8) {
         let inference = self.frame.picture.sps.direct_8x8_inference;
         self.seen.counts[if s.direct_spatial { seen::SPATIAL } else { seen::TEMPORAL }] += 1;
@@ -851,7 +851,7 @@ impl<P: Pixel> Work<'_, P> {
                 let mut still = false;
                 for part in 0..4 {
                     let (x, y) = (bx + part % 2, by + part / 2);
-                    // Med direct_8x8_inference frågar alla fyra hörnet.
+                    // With direct_8x8_inference all four ask the corner.
                     if wanted && (part == 0 || !inference) {
                         let (cx, cy) = if inference { (3 * (block % 2), 3 * (block / 2)) } else { (x, y) };
                         let (col, _) = self.col(s, canvas, cx, cy);
@@ -870,7 +870,7 @@ impl<P: Pixel> Work<'_, P> {
             }
             let (bx, by) = (2 * (block % 2), 2 * (block / 2));
             if inference {
-                // Alla fyra frågar hörnet.
+                // All four ask the corner.
                 let (rf, _, mv) = self.temporal(s, canvas, 3 * (block % 2), 3 * (block / 2));
                 for list in 0..2 {
                     let mv = mv[list].map(|v| v as i16);
@@ -893,9 +893,9 @@ impl<P: Pixel> Work<'_, P> {
         }
     }
 
-    /// Direkt förutsägelse i tiden (8.4.1.2.3) ur blocket vid (cx, cy) i
-    /// bilden på samma plats: platsen i lista 0, om bilden stod där, och
-    /// de två vektorerna, delade efter avstånden i bildordning.
+    /// Temporal direct prediction (8.4.1.2.3) from the block at (cx, cy) in
+    /// the colocated picture: the position in list 0, whether the picture was there, and
+    /// the two vectors, divided according to the distances in picture order.
     fn temporal(&self, s: &SliceCtx, canvas: &Canvas<P>, cx: usize, cy: usize) -> (i8, bool, [[i32; 2]; 2]) {
         let at = &self.cur.at;
         let way = if at.field { 1 + usize::from(at.bottom) } else { 0 };
@@ -918,9 +918,9 @@ impl<P: Pixel> Work<'_, P> {
         (rf, found.is_some(), mv)
     }
 
-    /// Går direkt förutsägelse i tiden att använda här? Bilden som
-    /// blocket på samma plats pekade på ska stå i vår lista 0, och
-    /// vektorerna får inte bli längre än bilaga A tillåter.
+    /// Can temporal direct prediction be used here? The picture that
+    /// the colocated block pointed at must be in our list 0, and
+    /// the vectors must not become longer than annex A allows.
     pub(super) fn direct_fits(&self, s: &SliceCtx, canvas: &Canvas<P>) -> bool {
         let inference = self.frame.picture.sps.direct_8x8_inference;
         let limits = [self.reach(false), self.reach(true)];
@@ -932,15 +932,15 @@ impl<P: Pixel> Work<'_, P> {
         })
     }
 
-    /// MapColToList0: platsen i vår lista 0 för den bild som blocket på
-    /// samma plats pekade på, eller `None` om bilden inte står där.
+    /// MapColToList0: the position in our list 0 of the picture that the
+    /// colocated block pointed at, or `None` if the picture is not there.
     fn col_index(&self, s: &SliceCtx, col: &Col, scale: u8) -> Option<i8> {
         let frame = self.frame;
         let (id, part) = (col.key >> 2, (col.key & 3) as usize);
         let found = frame.references.iter().position(|r| r.id & 0x3fff_ffff == id)?;
         let at = &self.cur.at;
         let index = if at.field {
-            // Ett fält i en helbild: listan är helbildernas, två fält var.
+            // A field in a frame: the list is that of the frames, two fields each.
             let whole = i32::from(s.map[found]);
             match scale {
                 0 if part != 0 => (whole << 1) + i32::from((part == 2) != at.parity),

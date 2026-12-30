@@ -1,16 +1,16 @@
-//! Skriver PNG (W3C:s beskrivning) med egen packning (RFC 1950 och 1951).
+//! Writes PNG (the W3C specification) with our own compression (RFC 1950 and 1951).
 
-/// Så långt bak kan en upprepning ligga, och så lång får den vara.
+/// How far back a repeat can be, and how long it may be.
 const WINDOW: usize = 32 << 10;
 const LONGEST: usize = 258;
-/// Så många tidigare ställen provas.
+/// How many earlier places are tried.
 const TRIES: usize = 24;
-/// Så många tecken får samma koder.
+/// How many symbols share the same codes.
 const BLOCK: usize = 1 << 15;
 const HASH: u32 = 15;
 
-/// Röd, grön och blå, åtta bitar var, rad för rad utan mellanrum.
-/// `None` när måtten inte stämmer med datan.
+/// Red, green and blue, eight bits each, row by row without gaps.
+/// `None` when the dimensions do not match the data.
 pub fn encode(width: usize, height: usize, rgb: &[u8]) -> Option<Vec<u8>> {
     let line = width.checked_mul(3).filter(|&l| l > 0)?;
     if height == 0 || line.checked_mul(height)? != rgb.len() {
@@ -30,7 +30,7 @@ pub fn encode(width: usize, height: usize, rgb: &[u8]) -> Option<Vec<u8>> {
         for (kind, new) in tries.iter_mut().enumerate() {
             filter(kind, row, before, new);
         }
-        // Den med minst utslag brukar packas bäst.
+        // The one with the smallest amplitude usually compresses best.
         let cost = |d: &[u8]| d.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum::<u64>();
         let best = (0..5).min_by_key(|&k| cost(&tries[k])).unwrap_or(0);
         raw.push(best as u8);
@@ -100,7 +100,7 @@ impl Bits {
     }
 }
 
-/// Första värdet i varje klass, och hur många bitar som väljer inuti den.
+/// The first value in each class, and how many bits select within it.
 fn classes(lengths: bool) -> Vec<(usize, u32)> {
     if lengths {
         let mut all: Vec<(usize, u32)> = Vec::new();
@@ -127,7 +127,7 @@ fn class(all: &[(usize, u32)], value: usize) -> usize {
     all.partition_point(|c| c.0 <= value) - 1
 }
 
-/// En byte, eller en upprepning: längd och avstånd.
+/// A byte, or a repeat: length and distance.
 enum Step {
     Byte(u8),
     Copy(usize, usize),
@@ -164,7 +164,7 @@ fn zlib(data: &[u8]) -> Vec<u8> {
                     from = chain[from % WINDOW];
                 }
             }
-            // Tre lika långt bort kostar mer än de sparar.
+            // Three alike far away cost more than they save.
             let taken = if best.0 < 3 || best.0 == 3 && best.1 > 4096 { 1 } else { best.0 };
             steps.push(if taken == 1 { Step::Byte(data[at]) } else { Step::Copy(best.0, best.1) });
             for n in at..(at + taken).min(data.len().saturating_sub(2)) {
@@ -235,7 +235,7 @@ fn block(bits: &mut Bits, steps: &[Step], last: bool, lengths: &[(usize, u32)], 
     letters.put(bits, 256);
 }
 
-/// Huffmankoder, vända så att första biten ligger lägst.
+/// Huffman codes, reversed so that the first bit is lowest.
 struct Codes {
     lengths: Vec<u8>,
     codes: Vec<u32>,
@@ -244,7 +244,7 @@ struct Codes {
 impl Codes {
     fn new(counts: &[u32], most: u8) -> Self {
         let mut counts = counts.to_vec();
-        // Minst två koder: en ensam godtas inte av alla.
+        // At least two codes: a single one is not accepted by everyone.
         for n in 0..2 {
             if counts.iter().filter(|&&c| c > 0).count() < 2 && counts[n] == 0 {
                 counts[n] = 1;
@@ -255,7 +255,7 @@ impl Codes {
             if lengths.iter().all(|&l| l <= most) {
                 break lengths;
             }
-            // För djupt: jämna ut och försök igen.
+            // Too deep: even it out and try again.
             counts.iter_mut().filter(|c| **c > 0).for_each(|c| *c = *c / 2 + 1);
         };
         let mut next = 0u32;
@@ -275,7 +275,7 @@ impl Codes {
     }
 }
 
-/// Hur lång varje kod blir: de två ovanligaste slås ihop, om och om igen.
+/// How long each code is: the two rarest are merged, over and over.
 fn depths(counts: &[u32]) -> Vec<u8> {
     use std::cmp::Reverse;
     let used = |n: &usize| counts[*n] > 0;

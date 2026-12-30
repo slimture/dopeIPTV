@@ -1,5 +1,5 @@
-//! Tillägg som gör kärnans kanaler bättre: XBR (6.3) har finare band och X96
-//! (6.2) band upp till dubbla takten.
+//! Extensions that make the core's channels better: XBR (6.3) has finer bands and X96
+//! (6.2) bands up to double the rate.
 use super::super::bits::Bits;
 use super::core::{self, BANDS, BOOKS, Bands, Header, Part};
 use super::tables;
@@ -10,8 +10,8 @@ fn level(index: usize, fine: bool) -> Option<f32> {
     tables::LEVELS.get(if fine { index } else { 2 * index }).map(|&v| v as f32)
 }
 
-/// Lägger det som saknades till banden i en grupp kanaler. `finer` är vad som
-/// hittills lagts till, för förutsägelsen i kärnan ska inte se det.
+/// Adds what was missing to the bands in a group of channels. `finer` is what has
+/// been added so far, since the prediction in the core must not see it.
 pub fn finer(
     bits: &mut Bits, header: &Header, active: &[usize], fine: &[bool], transients: bool, parts: &[Part],
     bands: &mut [Vec<[f32; BANDS]>],
@@ -59,9 +59,9 @@ pub fn finer(
     (!bits.overrun()).then_some(())
 }
 
-/// En grupp kanaler i X96. Banden läggs sedan ihop med kärnans. `before` är de
-/// aktiva banden i tidigare grupper, vars band också finns först i `all`.
-/// Ger de aktiva banden i den här.
+/// A group of channels in X96. The bands are then added to the core's. `before` is the
+/// active bands in earlier groups, whose bands also come first in `all`.
+/// Gives the active bands in this one.
 #[allow(clippy::too_many_arguments)]
 pub fn wide(
     bits: &mut Bits, header: &Header, revision: u32, substream: bool, parts: &[Part], noise: &mut u32,
@@ -140,7 +140,7 @@ pub fn wide(
                 let scale = scales[c][n];
                 match allocation[c][n] {
                     0 => (at..at + 8 * part).for_each(|slot| {
-                        // Bruset är inte sagt, bara hur starkt det är.
+                        // The noise is not stated, only how strong it is.
                         *noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                         bands.set(slot, n, (*noise as i32 >> 8) as f32 / (1 << 24) as f32 * scale);
                     }),

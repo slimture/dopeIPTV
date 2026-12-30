@@ -1,45 +1,45 @@
-//! Det som ställs in medan det spelas: förskjutning av ljud och text, spolning,
-//! en bild i taget och upprepning mellan två tider.
+//! What is set during playback: offset of sound and text, seeking, one picture at a time and
+//! repeating between two times.
 use super::{EARLY, Event, Factor, Hop, Player, Poll, SECOND, State, ticks};
 use crate::audio::stretch::{FASTEST, SLOWEST};
 use std::time::{Duration, Instant};
 
-/// Så mycket går ljud och text att förskjuta.
+/// How much sound and text can be offset.
 pub const MOST_DELAY: f64 = 60.0;
 pub const MOST_SOUND_DELAY: f64 = 10.0;
 
-/// Gäller även efter kanalbyte.
+/// Applies even after a channel change.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Settings {
-    /// Så mycket senare än i filen.
+    /// How much later than in the file.
     pub sound_delay: i64,
     pub text_delay: i64,
-    /// Ljudet har flyttats någon gång, så bild och klocka kan vara långt isär.
+    /// The sound has been moved at some point, so picture and clock can be far apart.
     pub moved: bool,
-    /// Längre efter sändningen än så får vi inte lägga oss.
+    /// We may not fall further behind live than this.
     pub most_behind: Option<f64>,
-    /// Lika starka låtar eller album.
+    /// Equally loud songs or albums.
     pub even: Option<super::Even>,
-    /// Bara tvingade undertexter väljs av sig själva.
+    /// Only forced subtitles are chosen by themselves.
     pub only_forced: bool,
 }
 
-/// A och B. Utan B gäller slutet.
+/// A and B. Without B the end applies.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Repeat {
     from: i64,
     to: Option<i64>,
-    /// Vi har varit före B. Den som har spolat förbi B får vara där.
+    /// We have been before B. Someone who has seeked past B may stay there.
     inside: bool,
 }
 
 impl State {
-    /// Bildens tid minus klockans. Klockan följer ljudet.
+    /// The picture's time minus the clock's. The clock follows the sound.
     pub(super) fn apart_by(&self) -> i64 {
         if self.has_audio && self.has_video { self.set.sound_delay } else { 0 }
     }
 
-    /// Bildens tid just nu.
+    /// The picture's time right now.
     pub(super) fn time(&self, now: Instant) -> Option<f64> {
         self.clock.now(now).map(|t| t + self.apart_by() as f64)
     }
@@ -48,7 +48,7 @@ impl State {
         self.clock.set((time - self.apart_by()) as f64, now);
     }
 
-    /// Hoppar till bilden som syns vid `time`. Falskt när det inte går.
+    /// Seeks to the picture that is visible at `time`. False when it is not possible.
     pub(super) fn jump(&mut self, time: i64) -> bool {
         if !self.heard_can_seek() {
             return false;
@@ -75,14 +75,14 @@ impl State {
         self.reel.clear();
         (self.stalled, self.filling, self.taken) = (None, None, None);
         (self.total, self.first) = (0, None);
-        // Tills första bilden visas är det här vi är.
+        // Until the first picture is shown this is where we are.
         let now = Instant::now();
         self.set_time(time, now);
         self.clock.stop(now);
         true
     }
 
-    /// Tar nästa bild ur kön, när det är dags att visa den.
+    /// Takes the next picture from the queue, when it is time to show it.
     pub(super) fn show_next(&mut self) -> Poll {
         let Some((time, picture)) = self.pictures.pop_front() else { return Poll::Wait(Duration::ZERO) };
         let shown = self.earlier.take().unwrap_or(time);
@@ -92,7 +92,7 @@ impl State {
         Poll::Show(picture)
     }
 
-    /// En bild framåt medan det är paus.
+    /// One picture forward while paused.
     pub(super) fn step(&mut self, now: Instant) -> Option<Poll> {
         if self.steps == 0 {
             return None;
@@ -107,7 +107,7 @@ impl State {
 
     pub(super) fn go_on(&mut self, now: Instant) {
         if std::mem::take(&mut self.stepped) && self.has_audio && !self.audio_done {
-            // Ljudet står kvar där pausen började och ska hoppa fram till bilden.
+            // The sound is still where the pause started and must seek forward to the picture.
             self.sound_epoch += 1;
             self.origin = self.clock.now(now).map(|t| t as i64);
             self.silent_since = Some(now);
@@ -116,7 +116,7 @@ impl State {
         }
     }
 
-    /// Tillbaka till A vid B eller när allt är slut. Sant när det blev ett hopp.
+    /// Back to A at B or when everything is over. True when it became a seek.
     pub(super) fn again(&mut self, now: Instant, ended: bool) -> bool {
         let Some(mut repeat) = self.repeat else { return false };
         let past = self.time(now).map(|t| t - self.local() as f64).zip(repeat.to).is_some_and(|(now, to)| now + EARLY >= to as f64);
@@ -128,20 +128,20 @@ impl State {
 }
 
 impl Player {
-    /// Så många gånger i sekunden byter skärmen bild. Bilderna läggs efter det, när
-    /// `swapped` säger när. Med `adapt` får farten ändras upp till två promille för
-    /// att det ska gå jämnt upp.
+    /// How many times per second the screen changes picture. The pictures are placed by that, when
+    /// `swapped` says when. With `adapt` the speed may be changed by up to two per mille to make it
+    /// divide evenly.
     pub fn set_display(&self, rate: Option<f64>, adapt: bool) {
         self.shared.lock().pace.set(rate, adapt);
     }
 
-    /// Ska det som hörs sparas en stund, för `heard`?
+    /// Should what is heard be saved for a while, for `heard`?
     pub fn listen(&self, on: bool) {
         self.shared.tape().listen(on);
     }
 
-    /// Ljudfrekvensen, de `count` senaste ljuden som har hörts, vänster och höger, och
-    /// tiden i sekunder. Inget om det finns en bild att visa i stället.
+    /// The sample rate, the latest `count` sounds that have been heard, left and right, and the time in
+    /// seconds. None if there is a picture to show instead.
     pub fn heard(&self, count: usize) -> Option<(u32, Vec<[f32; 2]>, f64)> {
         let time = {
             let s = self.shared.lock();
@@ -154,14 +154,14 @@ impl Player {
         Some((rate, heard, time / SECOND as f64))
     }
 
-    /// Skärmen har just bytt till det som var färdigritat vid `drawn`.
+    /// The screen has just changed to what was finished drawing at `drawn`.
     pub fn swapped(&self, drawn: Option<Instant>) {
         self.shared.lock().pace.swapped(drawn, Instant::now());
     }
 
-    /// Så många bilder släpptes fram men byttes mot nästa innan de hann ritas. De
-    /// är tappade, om inte skärmen byter bild för sällan för att visa alla. Ger i så
-    /// fall hur många sekunder det är mellan bilderna.
+    /// This many pictures were let through but replaced by the next one before they could be drawn. They
+    /// are dropped, unless the screen changes picture too seldom to show them all. In that case gives how
+    /// many seconds there are between the pictures.
     pub fn undrawn(&self, count: u64) -> Option<f64> {
         let mut s = self.shared.lock();
         let apart = s.apart as f64 / SECOND as f64 / s.clock.rate();
@@ -172,18 +172,18 @@ impl Player {
         Some(apart)
     }
 
-    /// Grafikkortet hann inte med, och ritar enklare nu. Eller så provas det noga igen.
+    /// The GPU could not keep up, and draws more simply now. Or the accurate way is being tried again.
     pub fn drawn_simply(&self, simply: bool) {
         self.shared.lock().journal.add(Event::Drawn { simply }, Instant::now());
     }
 
-    /// Så fort ska det gå, med samma tonhöjd. 1 är som vanligt.
+    /// How fast it should go, with the same pitch. 1 is as usual.
     pub fn set_speed(&self, speed: f64) {
         self.shared.lock().speed = Factor(if speed.is_finite() { speed.clamp(SLOWEST, FASTEST) } else { 1.0 });
         self.shared.changed.notify_all();
     }
 
-    /// Så många sekunder senare ska ljudet höras. Mindre än noll är tidigare.
+    /// How many seconds later the sound should be heard. Less than zero is earlier.
     pub fn delay_audio(&self, seconds: f64) {
         let mut s = self.shared.lock();
         s.set.sound_delay = ticks(seconds.clamp(-MOST_SOUND_DELAY, MOST_SOUND_DELAY)) as i64;
@@ -192,16 +192,16 @@ impl Player {
         self.shared.changed.notify_all();
     }
 
-    /// Så många sekunder senare ska undertexten synas.
+    /// How many seconds later the subtitle should be visible.
     pub fn delay_text(&self, seconds: f64) {
         self.shared.lock().set.text_delay = ticks(seconds.clamp(-MOST_DELAY, MOST_DELAY)) as i64;
     }
 
-    /// Hoppar till bilden som syns vid en tid i sekunder. Falskt när det inte går.
+    /// Seeks to the picture that is visible at a time in seconds. False when it is not possible.
     pub fn seek(&self, seconds: f64) -> bool {
         let mut state = self.shared.lock();
         let done = state.jump(ticks(seconds).round() as i64);
-        // Före den första bilden säger `FirstPicture` hur lång tid det tog.
+        // Before the first picture `FirstPicture` says how long it took.
         if done && state.stats.first_picture.is_some() && state.has_video {
             let unseen = state.hop.map_or(0, |hop| hop.unseen + 1);
             state.hop = state.seek.map(|to| Hop { to, since: Instant::now(), waited: state.waited, unseen });
@@ -211,7 +211,7 @@ impl Player {
         done
     }
 
-    /// Pausar och visar nästa bild, eller den förra om det går att spola.
+    /// Pauses and shows the next picture, or the previous one if it is possible to seek.
     pub fn step(&self, forward: bool) -> bool {
         self.pause(true);
         let mut s = self.shared.lock();
@@ -226,8 +226,8 @@ impl Player {
         done
     }
 
-    /// Spelar om och om igen från A till B, i sekunder. Utan B gäller slutet.
-    /// Falskt när det inte går att spola, eller när B inte är efter A.
+    /// Plays over and over from A to B, in seconds. Without B the end applies. False when it is not
+    /// possible to seek, or when B is not after A.
     pub fn repeat(&self, range: Option<(f64, Option<f64>)>) -> bool {
         let mut s = self.shared.lock();
         let range = range.map(|(a, b)| (ticks(a.max(0.0)).round() as i64, b.map(|b| ticks(b).round() as i64)));
@@ -235,7 +235,7 @@ impl Player {
             return false;
         }
         if range.is_some() {
-            s.unjoin(); // Nästa får vänta tills det inte upprepas mer.
+            s.unjoin(); // The next one has to wait until it no longer repeats.
         }
         s.repeat = range.map(|(from, to)| Repeat { from, to, inside: false });
         true

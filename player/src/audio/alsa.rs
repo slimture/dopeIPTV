@@ -1,4 +1,4 @@
-//! Ljud ut genom systemets libasound.
+//! Audio output through the system's libasound.
 use super::output::Device;
 use super::passthrough::Line;
 use super::{Sink, mp2::Format, pulseaudio};
@@ -46,20 +46,20 @@ const PLAYBACK: c_int = 0;
 const INTERLEAVED: c_int = 3;
 const FLOAT_LE: c_int = 14;
 const S16_LE: c_int = 2;
-/// Början på id för det som `pulseaudio` hittar.
+/// The start of the id for what `pulseaudio` finds.
 const SERVER: &str = "pulse:";
-/// ALSA vill ha de bakre före mitten och basen: var de ligger i WAV.
+/// ALSA wants the back ones before the center and the bass: where they are in WAV.
 const ORDER: [usize; 8] = [0, 1, 4, 5, 2, 3, 6, 7];
-/// Så mycket ryms i kortet. Den som matar det väljer hur mycket som används.
+/// This much fits in the device. Whoever feeds it chooses how much is used.
 const BUFFER_US: c_uint = 500_000;
-/// PipeWire väcker kortets tråd så ofta. Med 20 ms blev det upp till 70 ms tyst på
-/// tio sekunder när alla kärnor var fulla, med 60 inget.
+/// PipeWire wakes the device's thread this often. With 20 ms there was up to 70 ms of silence in
+/// ten seconds when all cores were busy, with 60 none.
 const PERIOD_US: c_uint = 60_000;
-/// Så mycket ska finnas innan det börjar låta, en del av en sekund.
+/// This much must be there before it starts to sound, a fraction of a second.
 const START: c_uint = 20;
-/// Kortet fick inget i tid.
+/// The device got nothing in time.
 const EPIPE: c_long = -32;
-/// Rör sig kön inte på så länge är den slut.
+/// If the queue does not move for this long it is finished.
 const STILL: Duration = Duration::from_millis(200);
 
 pub struct Output {
@@ -72,11 +72,11 @@ fn check(code: c_int) -> Result<(), String> {
     if code >= 0 {
         return Ok(());
     }
-    // SAFETY: ger alltid en fast, avslutad text.
+    // SAFETY: always gives a static, terminated text.
     Err(unsafe { CStr::from_ptr(snd_strerror(code)) }.to_string_lossy().into_owned())
 }
 
-/// Byten som ALSA och ljudservern vill ha dem, med kanalerna i ALSA:s ordning.
+/// The bytes the way ALSA and the sound server want them, with the channels in ALSA's order.
 fn as_bytes<T>(samples: &[f32], channels: usize, take: impl FnOnce(&[u8]) -> T) -> T {
     let sorted: Vec<f32>;
     let samples = match channels {
@@ -86,13 +86,13 @@ fn as_bytes<T>(samples: &[f32], channels: usize, take: impl FnOnce(&[u8]) -> T) 
         }
         _ => samples,
     };
-    // SAFETY: tal utan mellanrum, och alla bitar är giltiga byte.
+    // SAFETY: numbers without gaps, and all bits are valid bytes.
     take(unsafe { std::slice::from_raw_parts(samples.as_ptr().cast(), size_of_val(samples)) })
 }
 
 impl Output {
-    /// Utgångar från PulseAudio och PipeWire når ALSA genom ett tillägg, som kan
-    /// vara det ena eller det andra.
+    /// Outputs from PulseAudio and PipeWire reach ALSA through a plugin, which can
+    /// be one or the other.
     pub fn open(device: &str, rate: u32, channels: usize) -> Result<Self, String> {
         let Some(name) = device.strip_prefix(SERVER) else { return Self::open_name(device, rate, channels, FLOAT_LE) };
         Self::open_name(&format!("pulse:DEVICE='{name}'"), rate, channels, FLOAT_LE)
@@ -103,24 +103,24 @@ impl Output {
         load()?;
         let name = CString::new(device).map_err(|e| e.to_string())?;
         let mut pcm = std::ptr::null_mut();
-        // SAFETY: båda pekarna gäller under anropet.
+        // SAFETY: both pointers are valid during the call.
         check(unsafe { snd_pcm_open(&mut pcm, name.as_ptr(), PLAYBACK, 0) })?;
         let output = Self { pcm, channels, underruns: 0 };
         output.prepare(rate, format)?;
         Ok(output)
     }
 
-    /// För ljud som ska fram orört. Bara de här namnen låter oss tala om för mottagaren
-    /// att det inte är vanligt ljud (IEC 60958-3), och räknar aldrig om det.
+    /// For audio that is to arrive untouched. Only these names let us tell the receiver
+    /// that it is not ordinary audio (IEC 60958-3), and they never convert it.
     fn open_raw(device: &str, line: Line) -> Result<Self, String> {
         let digital = |name: &str| matches!(name.split(':').next(), Some("hdmi" | "iec958" | "spdif"));
         let Format { rate, channels } = line.format;
         let names: &[&str] = match device {
-            // Fyra par av kanaler finns bara i HDMI.
+            // Four pairs of channels only exist in HDMI.
             "" | "default" if channels == 2 => &["iec958", "hdmi"],
             "" | "default" => &["hdmi"],
             name if digital(name) => &[name],
-            _ => return Err("ljudutgången är varken HDMI eller S/PDIF".into()),
+            _ => return Err("the audio output is neither HDMI nor S/PDIF".into()),
         };
         let code = match rate {
             32_000 => 0x03,
@@ -128,12 +128,12 @@ impl Output {
             48_000 => 0x02,
             176_400 => 0x0c,
             192_000 => 0x0e,
-            _ => 0x01, // Inte angivet.
+            _ => 0x01, // Not specified.
         };
         let mut result = Err(String::new());
         for name in names {
             let mark = if name.contains(':') { ',' } else { ':' };
-            // Inte vanligt ljud, och får kopieras. Sedan vad källan är, och takten.
+            // Not ordinary audio, and may be copied. Then what the source is, and the rate.
             result = Self::open_name(&format!("{name}{mark}AES0=0x06,AES1=0x82,AES2=0x00,AES3={code:#04x}"), rate, channels, S16_LE);
             if result.is_ok() {
                 break;
@@ -145,7 +145,7 @@ impl Output {
     fn prepare(&self, rate: u32, format: c_int) -> Result<(), String> {
         let (pcm, mut hard, mut soft) = (self.pcm, std::ptr::null_mut(), std::ptr::null_mut());
         let (mut buffer, mut period, null) = (BUFFER_US, PERIOD_US, std::ptr::null_mut());
-        // SAFETY: `pcm` är öppen, och det som skapas här släpps en gång.
+        // SAFETY: `pcm` is open, and what is created here is released once.
         unsafe {
             check(snd_pcm_hw_params_malloc(&mut hard))?;
             let result = check(snd_pcm_hw_params_any(pcm, hard))
@@ -168,20 +168,20 @@ impl Output {
         }
     }
 
-    /// Väntar tills ljudkortet har tagit emot allt.
+    /// Waits until the audio device has accepted everything.
     pub fn write(&mut self, samples: &[f32]) -> Result<(), String> {
         let channels = self.channels;
         as_bytes(samples, channels, |bytes| self.write_bytes(bytes, 4 * channels))
     }
 
-    /// Med `size` byte för ett prov i alla kanaler.
+    /// With `size` bytes for one sample in all channels.
     fn write_bytes(&mut self, mut data: &[u8], size: usize) -> Result<(), String> {
         while data.len() >= size {
-            // SAFETY: bufferten rymmer så många prov i alla kanaler.
+            // SAFETY: the buffer holds this many samples in all channels.
             let written = unsafe { snd_pcm_writei(self.pcm, data.as_ptr().cast(), (data.len() / size) as c_ulong) };
             if written < 0 {
                 self.underruns += u64::from(written == EPIPE);
-                // SAFETY: `pcm` är öppen.
+                // SAFETY: `pcm` is open.
                 check(unsafe { snd_pcm_recover(self.pcm, written as c_int, 1) })?;
             } else {
                 data = &data[written as usize * size..];
@@ -190,32 +190,32 @@ impl Output {
         Ok(())
     }
 
-    /// Spelar klart det som ligger i kö.
+    /// Finishes playing what is in the queue.
     pub fn drain(&mut self) {
-        // SAFETY: `pcm` är öppen.
+        // SAFETY: `pcm` is open.
         unsafe { snd_pcm_drain(self.pcm) };
     }
 }
 
 impl Drop for Output {
     fn drop(&mut self) {
-        // SAFETY: stängs en gång, här.
+        // SAFETY: closed once, here.
         unsafe { snd_pcm_close(self.pcm) };
     }
 }
 
-/// Ljudkortet som spelaren använder det: öppnas när formatet är känt.
+/// The audio device the way the player uses it: opened when the format is known.
 pub struct Card {
     device: String,
     output: Option<(Output, Format)>,
-    /// Ljudservern tar själv emot det som ska fram orört, och annat när ALSA inte når den.
+    /// The sound server itself takes what is to arrive untouched, and other audio when ALSA cannot reach it.
     server: Option<pulseaudio::Stream>,
-    /// Så många kanaler vanligt ljud går till servern.
+    /// Ordinary audio goes to the server with this many channels.
     plain: Option<usize>,
-    /// Kortet kan inte pausa, så kön kastades.
+    /// The device cannot pause, so the queue was thrown away.
     dropped: bool,
     paused: bool,
-    /// Hur lång kön var senast den ändrades, och när.
+    /// How long the queue was when it last changed, and when.
     seen: Option<(c_long, Instant)>,
 }
 
@@ -226,7 +226,8 @@ impl Card {
 }
 
 impl Card {
-    /// PipeWire räknar inte alltid ned till noll när inget mer kommer. Står kön still är den slut.
+    /// PipeWire does not always count down to zero when nothing more is coming. If the queue stands still
+    /// it is finished.
     fn moving(&mut self, queued: c_long, left: f64) -> f64 {
         match self.seen {
             _ if self.paused => self.seen = None,
@@ -241,7 +242,7 @@ impl Card {
     }
 }
 
-/// Utgångarna i PulseAudio eller PipeWire, annars ALSA:s egna.
+/// The outputs in PulseAudio or PipeWire, otherwise ALSA's own.
 pub fn devices() -> Vec<Device> {
     match pulseaudio::sinks() {
         Some(mut sinks) => {
@@ -252,8 +253,8 @@ pub fn devices() -> Vec<Device> {
     }
 }
 
-/// Så många kanaler som namnet lovar. Annars vet vi inte: de flesta kort säger
-/// sig ta åtta, också när bara två hörs.
+/// The number of channels that the name promises. Otherwise we do not know: most devices say
+/// that they take eight, even when only two are heard.
 fn promised(device: &str) -> usize {
     match device.split(':').next() {
         Some("surround51") => 6,
@@ -265,7 +266,7 @@ fn promised(device: &str) -> usize {
 fn hints() -> Vec<Device> {
     let mut found = Vec::new();
     let mut hints: *mut *mut c_void = std::ptr::null_mut();
-    // SAFETY: listan slutar med noll och släpps en gång, liksom varje text.
+    // SAFETY: the list ends with null and is released once, as is every text.
     unsafe {
         if load().is_err() || snd_device_name_hint(-1, c"pcm".as_ptr(), &mut hints) < 0 {
             return found;
@@ -282,9 +283,9 @@ fn hints() -> Vec<Device> {
         while !(*next).is_null() {
             let hint = *next;
             next = next.add(1);
-            // Utan riktning går det åt båda hållen.
+            // Without a direction it works both ways.
             let Some(id) = read(hint, c"NAME").filter(|_| read(hint, c"IOID").is_none_or(|way| way == "Output")) else { continue };
-            // Resten är andra vägar till samma kort.
+            // The rest are other ways to the same device.
             let kind = id.split(':').next().unwrap_or_default();
             if id != "default" && !matches!(kind, "sysdefault" | "front" | "surround51" | "surround71" | "hdmi" | "iec958") {
                 continue;
@@ -311,7 +312,7 @@ impl Sink for Card {
         (self.output, self.server, self.plain, self.dropped) = (None, None, None, false);
         let server = self.device.strip_prefix(SERVER);
         let usual = matches!(&*self.device, "" | "default" | "pulse" | "pipewire");
-        // Finns det en ljudserver har den kortet.
+        // If there is a sound server it has the device.
         if server.is_some() || usual && pulseaudio::sinks().is_some() {
             self.server = Some(pulseaudio::Stream::open(server, line)?);
         } else {
@@ -344,7 +345,7 @@ impl Sink for Card {
             }
             Err(error) => error,
         };
-        // Tillägget som låter ALSA nå ljudservern är ett eget paket, och kan saknas.
+        // The plugin that lets ALSA reach the sound server is a package of its own, and can be missing.
         let name = self.device.strip_prefix(SERVER);
         if name.is_none() && !matches!(&*self.device, "" | "default" | "pulse" | "pipewire") {
             return Err(error);
@@ -376,10 +377,10 @@ impl Sink for Card {
         }
         let Some((output, format)) = &self.output else { return 0.0 };
         if self.dropped {
-            return 0.0; // Alla kort säger inte det själva.
+            return 0.0; // Not all devices say so themselves.
         }
         let mut frames = 0;
-        // SAFETY: `pcm` är öppen och `frames` gäller under anropet.
+        // SAFETY: `pcm` is open and `frames` is valid during the call.
         let code = unsafe { snd_pcm_delay(output.pcm, &mut frames) };
         if code < 0 || frames <= 0 {
             return 0.0;
@@ -393,10 +394,10 @@ impl Sink for Card {
             server.flush();
         }
         let Some((output, _)) = &self.output else { return };
-        // SAFETY: `pcm` är öppen.
+        // SAFETY: `pcm` is open.
         unsafe {
             snd_pcm_drop(output.pcm);
-            // Under paus får kortet vänta tills den är slut.
+            // During a pause the device has to wait until it is over.
             if !self.paused {
                 snd_pcm_prepare(output.pcm);
             }
@@ -410,7 +411,7 @@ impl Sink for Card {
             server.pause(paused);
         }
         let Some((output, _)) = &self.output else { return };
-        // SAFETY: `pcm` är öppen.
+        // SAFETY: `pcm` is open.
         unsafe {
             if paused {
                 if snd_pcm_pause(output.pcm, 1) < 0 {

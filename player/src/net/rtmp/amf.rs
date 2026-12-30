@@ -1,4 +1,4 @@
-//! Värdena i kommandon (Adobes AMF 0). Det som kommer kan vara trasigt.
+//! The values in commands (Adobe's AMF 0). What arrives may be broken.
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -10,7 +10,7 @@ pub enum Value {
     Null,
 }
 
-/// Djupare och fler än så är ingen riktig server.
+/// No real server goes deeper or has more than this.
 const DEEP: usize = 8;
 const MOST: usize = 1000;
 
@@ -98,7 +98,7 @@ fn value(d: &mut &[u8], deep: usize, left: &mut usize) -> Option<Value> {
         12 | 15 => Value::Text(string(d, 4)?),
         kind @ (3 | 8 | 16) => {
             match kind {
-                8 => drop(take(d, 4)?), // Hur många det är. Slutet märks ändå.
+                8 => drop(take(d, 4)?), // How many there are. The end is noticed anyway.
                 16 => drop(string(d, 2)?),
                 _ => {}
             }
@@ -129,7 +129,7 @@ fn value(d: &mut &[u8], deep: usize, left: &mut usize) -> Option<Value> {
     })
 }
 
-/// Allt som går att läsa.
+/// Everything that can be read.
 pub fn read(mut d: &[u8]) -> Vec<Value> {
     let mut left = MOST;
     std::iter::from_fn(|| value(&mut d, 0, &mut left)).collect()
@@ -152,7 +152,7 @@ mod tests {
         all.iter().for_each(|v| v.write(&mut data));
         assert_eq!(read(&data), all);
         (0..200).for_each(|end| drop(read(&data[..end])));
-        // En lista i sig själv, och en som säger att den är fyra miljarder lång.
+        // A list inside itself, and one that says it is four billion long.
         assert_eq!(read(&[10, 0, 0, 0, 1].repeat(1000)), []);
         assert_eq!(read(&[10, 255, 255, 255, 255, 5]), []);
         assert_eq!(all[2].get("app").and_then(Value::str), Some("live"));

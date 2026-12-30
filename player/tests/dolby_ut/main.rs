@@ -1,5 +1,5 @@
-//! Vår kodare för AC-3 och E-AC-3, avkodad av oss och av FFmpeg, och jämförd med
-//! FFmpegs egen.
+//! Our encoder for AC-3 and E-AC-3, decoded by us and by FFmpeg, and compared with
+//! FFmpeg's own.
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../aac_ut/ljuden.rs"]
@@ -27,7 +27,7 @@ fn name(enhanced: bool) -> &'static str {
 
 fn encode_with(mut encoder: Encoder, pcm: &[f32], channels: usize) -> Vec<Vec<u8>> {
     let mut frames = Vec::new();
-    // Ojämna bitar, som i en sändning.
+    // Uneven pieces, as in a live stream.
     for part in pcm.chunks(channels * 1537) {
         encoder.push(part);
         frames.extend(std::iter::from_fn(|| encoder.next_frame(false)));
@@ -48,12 +48,12 @@ fn decode(stream: &[u8]) -> Vec<f32> {
     pcm
 }
 
-/// Avkodat av FFmpeg, som inte får ha något att anmärka på.
+/// Decoded by FFmpeg, which must have nothing to complain about.
 fn others(stream: &[u8], enhanced: bool) -> Vec<f32> {
     floats(&ffmpeg(&["-xerror", "-err_detect", "explode", "-drc_scale", "0", "-f", name(enhanced), "-i", "pipe:0", "-c:a", "pcm_f32le", "-f", "f32le"], stream))
 }
 
-/// FFmpegs kodare vid samma takt.
+/// FFmpeg's encoder at the same bitrate.
 fn theirs(pcm: &[f32], channels: usize, bitrate: u32, enhanced: bool) -> Vec<u8> {
     let (rate, count, bitrate) = (RATE.to_string(), channels.to_string(), bitrate.to_string());
     let layout = if channels == 6 { "5.1(side)" } else { "stereo" };
@@ -64,7 +64,7 @@ fn sounds(seconds: f32) -> [(&'static str, Vec<f32>); 5] {
     [("musik", ljuden::music(seconds)), ("tal", ljuden::speech(seconds)), ("slag", ljuden::hits(seconds)), ("toner", ljuden::tones(seconds)), ("jubel", ljuden::crowd(seconds))]
 }
 
-/// 5.1: ett ljud fram, tal eller ett annat i mitten, ett tredje runtom, och bas.
+/// 5.1: one sound in front, speech or another in the center, a third around, and bass.
 fn around(seconds: f32) -> Vec<(&'static str, Vec<f32>)> {
     let all = sounds(seconds);
     let mix = |front: usize, center: usize, back: usize| {
@@ -78,7 +78,7 @@ fn around(seconds: f32) -> Vec<(&'static str, Vec<f32>)> {
     vec![("film", mix(0, 1, 4)), ("match", mix(4, 1, 4)), ("konsert", mix(0, 3, 0)), ("slag", mix(2, 2, 2))]
 }
 
-/// Mätningen som står i docs/ide.md. Alla takter: `--ignored`.
+/// The measurement in docs/ide.md. All bitrates: `--ignored`.
 #[test]
 fn inte_samre_an_ffmpeg() {
     measure(2, &[192], false);
@@ -107,7 +107,7 @@ fn measure(channels: usize, rates: &[u32], enhanced: bool) {
             for (n, (who, stream, delay)) in [("vi", &ours, Encoder::DELAY), ("ffmpeg", &other, 256)].into_iter().enumerate() {
                 let back = decode(stream);
                 let back = &back[delay * channels..];
-                // Framkanalerna, mitten två gånger, och sidorna.
+                // The front channels, the center twice, and the sides.
                 let pairs = if channels == 2 { vec![(0, 1)] } else { vec![(0, 1), (2, 2), (4, 5)] };
                 let pick = |pcm: &[f32], (a, b): (usize, usize)| pcm.chunks(channels).flat_map(|f| [f[a], f[b]]).collect::<Vec<f32>>();
                 let reports: Vec<matt::Report> = pairs.iter().map(|&p| matt::compare(&pick(pcm, p), &pick(back, p))).collect();
@@ -124,12 +124,12 @@ fn measure(channels: usize, rates: &[u32], enhanced: bool) {
         }
         let [ours, other] = all;
         println!("i genomsnitt {channels} {}{kbps}: vi {ours:.1?}, ffmpeg {other:.1?}", name(enhanced));
-        // Därunder skär FFmpeg bort mer diskant.
+        // Below that FFmpeg cuts away more treble.
         assert!(kbps < 128 || ours[0] < other[0] + 0.5 && ours[1] < other[1] + 0.5 && ours[2] < other[2] + 0.5);
     }
 }
 
-/// Avkodat av båda, i alla takter och med alla kanaler: samma ljud, på rätt plats.
+/// Decoded by both, at all sample rates and with all channels: the same audio, in the right place.
 #[test]
 fn avkodas_av_ffmpeg() {
     let pcm = ljuden::music(3.0);
@@ -154,8 +154,8 @@ fn avkodas_av_ffmpeg() {
                 let ours = decode(&stream);
                 let other = others(&stream, enhanced);
                 assert_eq!(ours.len(), other.len(), "{what}");
-                // Första gången bara en kanal har korta block tar FFmpeg en annan kanals
-                // överlapp (den tror att den har mixat ned), så ett block får skilja.
+                // The first time only one channel has short blocks FFmpeg takes the overlap of another
+                // channel (it thinks that it has downmixed), so one block may differ.
                 let mut apart: Vec<f32> = ours.chunks(256 * channels).zip(other.chunks(256 * channels)).map(|(a, b)| {
                     a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
                 }).collect();
@@ -175,10 +175,10 @@ fn avkodas_av_ffmpeg() {
     }
 }
 
-/// Talets nivå och kanalerna står i strömmen, och varje kanal hamnar på sin plats.
+/// The dialogue level and the channels are in the stream, and each channel ends up in its place.
 #[test]
 fn niva_och_ordning() {
-    // En ton i varje kanal, i WAV-ordning. Basen får en låg.
+    // A tone in each channel, in WAV order. The bass gets a low one.
     let hertz = [500.0, 800.0, 1100.0, 60.0, 1400.0, 1700.0];
     let pcm: Vec<f32> = (0..RATE as usize * 2).flat_map(|n| hertz.map(|f: f64| (0.25 * (std::f64::consts::TAU * f * n as f64 / f64::from(RATE)).sin()) as f32)).collect();
     for enhanced in [false, true] {
@@ -207,8 +207,8 @@ fn niva_och_ordning() {
     }
 }
 
-/// Tystnad, det starkaste som går, trasiga tal och nästan inget alls, i de lägsta och
-/// högsta takterna. Avkodaren säger till om en ram är fel.
+/// Silence, the loudest possible, broken numbers and almost nothing at all, at the lowest and
+/// highest bitrates. The decoder reports if a frame is wrong.
 #[test]
 fn ytterligheter() {
     let square: Vec<f32> = (0..96_000).map(|n| if n / 6 % 37 < 18 { 1.0 } else { -1.0 }).collect();
@@ -219,7 +219,7 @@ fn ytterligheter() {
     };
     let loud: Vec<f32> = (0..96_000).map(|_| if random() >> 31 == 1 { 4.0 } else { -4.0 }).collect();
     let odd: Vec<f32> = (0..96_000).map(|n| [f32::NAN, f32::INFINITY, 1e30, 0.5][n / 6 % 4]).collect();
-    // Olika starkt i varje block: exponenterna får inte ta all plats.
+    // Different level in each block: the exponents must not take all the space.
     let wild: Vec<f32> = (0..96_000).map(|n| random() as i32 as f32 / 2f32.powi(31 + (n / 1536 * 7 % 23) as i32)).collect();
     let mut once = vec![0.0; 96_000];
     once[50_001] = 1.0;
@@ -252,8 +252,8 @@ fn ytterligheter() {
     }
 }
 
-/// Stämmer den första kontrollsumman, som bara gäller fem åttondelar av ramen? Varken
-/// vi eller FFmpeg bryr sig om den, men gamla avkodare gör det.
+/// Is the first checksum right, the one that only covers five eighths of the frame? Neither
+/// we nor FFmpeg care about it, but old decoders do.
 fn first_part(frame: &[u8]) -> bool {
     let words = frame.len() / 2;
     let end = 2 * (words / 2 + words / 8);

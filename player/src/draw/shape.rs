@@ -1,7 +1,7 @@
-//! Fyller former med mjuka kanter. Varje linje lägger till hur stor del av
-//! varje bildpunkt som ligger till höger om den.
+//! Fills shapes with smooth edges. Each line adds how much of
+//! each pixel lies to the right of it.
 
-/// Större än så är inget tecken och ingen knapp.
+/// No glyph and no button is larger than this.
 const MOST: f32 = 4096.0;
 
 #[derive(Default)]
@@ -14,7 +14,7 @@ impl Shape {
         self.lines.push([a.0, a.1, b.0, b.1]);
     }
 
-    /// En båge från `a` till `b`, dragen mot `bend`.
+    /// A curve from `a` to `b`, pulled toward `bend`.
     pub fn curve(&mut self, a: (f32, f32), bend: (f32, f32), b: (f32, f32)) {
         let off = (a.0 - 2.0 * bend.0 + b.0).hypot(a.1 - 2.0 * bend.1 + b.1);
         let steps = (off.sqrt() * 2.0).ceil().clamp(1.0, 32.0);
@@ -28,7 +28,7 @@ impl Shape {
         }
     }
 
-    /// En båge med två punkter som drar.
+    /// A curve with two points that pull.
     pub fn cubic(&mut self, a: (f32, f32), p: (f32, f32), q: (f32, f32), b: (f32, f32)) {
         let bend = |a: (f32, f32), m: (f32, f32), b: (f32, f32)| (a.0 - 2.0 * m.0 + b.0).hypot(a.1 - 2.0 * m.1 + b.1);
         let steps = (bend(a, p, q).max(bend(p, q, b)).sqrt() * 3.0).ceil().clamp(1.0, 48.0);
@@ -57,12 +57,12 @@ impl Shape {
         shape
     }
 
-    /// Vänsterkant, överkant, bredd och täckningen per bildpunkt.
+    /// Left edge, top edge, width and the coverage per pixel.
     pub fn fill(&self) -> (i32, i32, usize, Vec<u8>) {
         self.fill_within(MOST)
     }
 
-    /// Tomt om formen är större än `most` åt något håll.
+    /// Empty if the shape is larger than `most` in either direction.
     pub fn fill_within(&self, most: f32) -> (i32, i32, usize, Vec<u8>) {
         let all = |n: usize| self.lines.iter().flat_map(move |l| [l[n], l[n + 2]]);
         let (left, right) = all(0).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
@@ -100,7 +100,7 @@ fn edge(change: &mut [f32], stride: usize, [x0, y0, x1, y1]: [f32; 4]) {
         let (from, to) = (y0.max(y as f32), y1.min(y as f32 + 1.0));
         let (a, b) = (x0 + (from - y0) * slope, x0 + (to - y0) * slope);
         let (a, b) = (a.min(b).max(0.0), a.max(b).max(0.0));
-        // Ytan till höger om linjen, från vänster och fram till `x`.
+        // The area to the right of the line, from the left up to `x`.
         let area = |x: f32| {
             if x <= a {
                 0.0
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn ytan_stammer() {
-        // En ruta mellan bildpunkterna, åt båda hållen, och en trekant.
+        // A square between the pixels, in both directions, and a triangle.
         let square = [(1.5, 1.25), (4.0, 1.25), (4.0, 3.0), (1.5, 3.0)];
         let back: Vec<_> = square.iter().rev().copied().collect();
         for (points, area) in [

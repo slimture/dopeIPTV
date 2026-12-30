@@ -8,7 +8,7 @@ mod fart;
 mod granser;
 mod kodare;
 mod konformans;
-// Vulkan. På Apple är det VideoToolbox, med egna prov i biblioteket.
+// Vulkan. On Apple it is VideoToolbox, with its own tests in the library.
 #[cfg(not(target_vendor = "apple"))]
 #[path = "../gpu/mod.rs"]
 mod gpu;

@@ -1,4 +1,4 @@
-//! RTMP mot ffmpeg som server, och mot en egen som bryter, dröjer och skadar.
+//! RTMP against ffmpeg as the server, and against one of our own that breaks, delays and damages.
 use super::common::{Temp, ffmpeg, wait_for_listener};
 use super::hasty;
 use super::rtsp::decoded;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 pub fn film(extra: &[&str]) -> Vec<u8> {
     let inputs = ["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=4", "-f", "lavfi", "-i", "sine=duration=4:r=48000", "-g", "25"];
-    // I en fil går det att skriva in längden efteråt.
+    // In a file the length can be written in afterward.
     let to = Temp::unique(".flv");
     ffmpeg(&[&inputs[..], extra, &["-f", "flv", "-y", &to.0, "-map", "0", "-t", "0.1", "-f", "null"]].concat(), &[]);
     to.read()
@@ -24,7 +24,7 @@ pub fn film(extra: &[&str]) -> Vec<u8> {
 
 pub const USUAL: &[&str] = &["-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-c:a", "aac"];
 
-/// Bitarna i en FLV-fil: sorten, tiden och innehållet.
+/// The pieces of an FLV file: the kind, the time and the content.
 fn tags(flv: &[u8]) -> Vec<(u8, u32, Vec<u8>)> {
     let (mut at, mut out) = (13, Vec::new());
     while at + 11 < flv.len() {
@@ -38,17 +38,17 @@ fn tags(flv: &[u8]) -> Vec<(u8, u32, Vec<u8>)> {
 
 #[derive(Clone, Default)]
 pub struct How {
-    /// En film börjar där klienten ber om det. En sändning går hela tiden.
+    /// A film starts where the client asks. A live stream runs all the time.
     pub film: bool,
-    /// Så många gånger fortare än i verkligheten.
+    /// How many times faster than in reality.
     pub speed: f64,
-    /// Bryter efter så många sekunder, en för varje förbindelse.
+    /// Breaks after that many seconds, one for each connection.
     pub breaks: Vec<f64>,
-    /// En byte av så många är fel.
+    /// One byte in that many is wrong.
     pub broken: Option<usize>,
-    /// Allt i bitar av den här storleken, med en paus emellan.
+    /// Everything in pieces of this size, with a pause in between.
     pub drip: Option<usize>,
-    /// Svaret i stället för en ström.
+    /// The answer instead of a stream.
     pub refuse: Option<&'static str>,
     pub redirect: Option<String>,
 }
@@ -57,7 +57,7 @@ pub struct Rtmp {
     pub port: u16,
     pub connections: Arc<AtomicUsize>,
     open: Arc<AtomicUsize>,
-    /// Det som klienterna skickade efter hälsningen.
+    /// What the clients sent after the handshake.
     heard: Arc<Mutex<Vec<u8>>>,
 }
 
@@ -74,7 +74,7 @@ fn fields(all: &[(&str, &str)]) -> Vec<u8> {
     [&[3][..], &each.collect::<Vec<_>>(), &[0, 0, 9]].concat()
 }
 
-/// Ett meddelande, i delar om 4096 bytes.
+/// A message, in parts of 4096 bytes.
 fn message(kind: u8, time: u32, data: &[u8]) -> Vec<u8> {
     let channel = if kind == 8 { 4 } else { 6 };
     let mut out = [&[channel][..], &time.to_be_bytes()[1..], &(data.len() as u32).to_be_bytes()[1..], &[kind, 1, 0, 0, 0]].concat();
@@ -96,7 +96,7 @@ impl Rtmp {
                 let (tags, how, heard, open) = (tags.clone(), how.clone(), heard.clone(), open.clone());
                 let count = connections.fetch_add(1, Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    // Den förra kan behöva en stund på sig att märka att klienten har lagt på.
+                    // The previous one may need a while to notice that the client has hung up.
                     let came = Instant::now();
                     while how.broken.is_none() && open.load(Ordering::SeqCst) > 0 {
                         assert!(came.elapsed() < Duration::from_millis(500), "två förbindelser samtidigt");
@@ -119,7 +119,7 @@ fn serve(mut s: TcpStream, tags: &[(u8, u32, Vec<u8>)], how: &How, begun: Instan
     s.write_all(&[&[3][..], &[7; 1536], &hello[1..]].concat())?;
     s.read_exact(&mut hello[1..])?;
     assert_eq!(hello[1..], [7; 1536]);
-    // Väntar på kommandon genom att leta efter deras namn.
+    // Waits for commands by looking for their names.
     let wait = |s: &mut TcpStream, name: &str| -> std::io::Result<Vec<u8>> {
         let (mut got, mut part) = (Vec::new(), [0; 4096]);
         while !got.windows(name.len()).any(|w| w == name.as_bytes()) {
@@ -135,7 +135,7 @@ fn serve(mut s: TcpStream, tags: &[(u8, u32, Vec<u8>)], how: &How, begun: Instan
     wait(&mut s, "fourCcList")?;
     s.write_all(&[message(5, 0, &[0, 0, 0x40, 0]), message(1, 0, &[0, 0, 16, 0])].concat())?;
     if let Some(to) = how.redirect.as_ref().filter(|_| count == 0) {
-        // Ett objekt i objektet: det yttre får sitt slut sist.
+        // An object in the object: the outer one gets its end last.
         let outer = fields(&[("level", "error"), ("code", "NetConnection.Connect.Rejected")]);
         let inside = [&outer[..outer.len() - 3], &text("ex")[1..], &fields(&[("redirect", to)]), &[0, 0, 9]].concat();
         return s.write_all(&message(20, 0, &[text("_error"), number(1.0), vec![5], inside].concat()));
@@ -147,18 +147,19 @@ fn serve(mut s: TcpStream, tags: &[(u8, u32, Vec<u8>)], how: &How, begun: Instan
     let status = |code: &str| message(20, 0, &[text("onStatus"), number(0.0), vec![5], fields(&[("level", if how.refuse.is_some() { "error" } else { "status" }), ("code", code)])].concat());
     if let Some(code) = how.refuse {
         s.write_all(&status(code))?;
-        // Stängs den med något oläst kvar kastar Windows svaret, och klienten får bara ett avbrott.
+        // If it is closed with something left unread Windows throws the response away, and the client only
+        // gets an interruption.
         s.shutdown(std::net::Shutdown::Write)?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
         let _ = std::io::copy(&mut s, &mut std::io::sink());
         return Ok(());
     }
     s.write_all(&[message(4, 0, &[0, 6, 1, 2, 3, 4]), status("NetStream.Play.Start")].concat())?;
-    // Platsen är det sista talet i kommandot.
+    // The place is the last number in the command.
     let at = asked.windows(4).position(|w| w == b"play").unwrap();
     let from = asked[at..].windows(9).filter(|w| w[0] == 0).map(|w| f64::from_be_bytes(w[1..9].try_into().unwrap())).find(|n| *n == -2000.0 || (100.0..5000.0).contains(n));
     let from = if how.film { from.unwrap().max(0.0) } else { begun.elapsed().as_secs_f64() * how.speed * 1000.0 };
-    // En sändning börjar med den senaste nyckelbilden.
+    // A live stream starts with the latest key frame.
     let key = |t: &&(u8, u32, Vec<u8>)| t.0 == 9 && t.2[0] >> 4 == 1 && f64::from(t.1) <= from;
     let from = tags.iter().rfind(key).map_or(0, |t| t.1);
     let start = Instant::now();
@@ -185,13 +186,13 @@ fn serve(mut s: TcpStream, tags: &[(u8, u32, Vec<u8>)], how: &How, begun: Instan
         }
     }
     s.write_all(&status(if how.film { "NetStream.Play.Stop" } else { "NetStream.Play.UnpublishNotify" }))?;
-    // Klienten ska själv lägga på.
+    // The client is to hang up by itself.
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
     while s.read(&mut hello)? > 0 {}
     Ok(())
 }
 
-/// Läser tills det tar slut, eller tills `most` har gått.
+/// Reads until it ends, or until `most` has passed.
 fn read(feed: &mut Feed, most: Duration) -> (Vec<u8>, Vec<Chunk>) {
     let cancel = feed.cancel();
     let done = Arc::new(AtomicUsize::new(0));
@@ -220,7 +221,7 @@ fn read(feed: &mut Feed, most: Duration) -> (Vec<u8>, Vec<Chunk>) {
     }
     done.store(1, Ordering::SeqCst);
     stop.join().unwrap();
-    // Efter ett avbrott kommer ett nytt filhuvud. Vår läsare kan det, men inte ffmpeg.
+    // After an interruption a new file header comes. Our reader can handle it, but not ffmpeg.
     for at in heads.into_iter().rev() {
         if data[at..].starts_with(b"FLV") {
             data.drain(at..at + 13);
@@ -275,23 +276,23 @@ fn rtmp_som_film_sandning_och_med_avbrott() {
     assert!(decoded(&data) == right && events == [Chunk::End] && begun.elapsed() < Duration::from_secs(4), "{events:?}");
     let heard = String::from_utf8_lossy(&server.heard.lock().unwrap()).into_owned();
     assert!(heard.contains("vod/plats") && heard.contains("film?token=x") && !heard.contains("hemligt") && !heard.contains("jag"));
-    // Några byte i taget.
+    // A few bytes at a time.
     let (data, events, _) = once(How { film: true, speed: 50.0, drip: Some(700), ..How::default() }, &usual, 9000);
     assert!(decoded(&data) == right && events == [Chunk::End]);
-    // Bryts två gånger, och fortsätter där den var.
+    // Breaks twice, and continues where it was.
     let (data, events, server) = once(How { film: true, speed: 2.0, breaks: vec![0.7, 0.6], ..How::default() }, &usual, 9000);
     let sums = decoded(&data).0;
     let missing = right.0.iter().filter(|s| !sums.contains(s)).count();
     println!("film: {} bilder efter två avbrott, {missing} saknas", sums.len());
     assert_eq!((events, missing, server.connections.load(Ordering::SeqCst)), (vec![Chunk::Lost, Chunk::Lost, Chunk::End], 0, 3));
-    // En sändning som bryts, och som sedan tar slut: då väntar vi på att den kommer igen.
+    // A live stream that breaks, and that then ends: then we wait for it to come back.
     let (data, events, server) = once(How { speed: 1.0, breaks: vec![1.2], ..How::default() }, &usual, 3000);
     println!("sändning: {} bilder, {events:?}", decoded(&data).0.len());
     assert!(events == [Chunk::Lost] && (60..=100).contains(&decoded(&data).0.len()));
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(server.open.load(Ordering::SeqCst), 0);
 
-    // En ny adress från servern, och de olika neken.
+    // A new address from the server, and the different refusals.
     let target = Rtmp::new(&flv, How { film: true, speed: 50.0, ..How::default() });
     let to = format!("rtmp://127.0.0.1:{}/annan/plats", target.port);
     let (data, events, _) = once(How { redirect: Some(to), ..How::default() }, &|port| format!("rtmp://127.0.0.1:{port}/vod/x"), 4000);
@@ -333,7 +334,7 @@ fn rtmps_och_skrap() {
             });
         }
     });
-    // Servern svarar aldrig, och svarar med något annat.
+    // The server never answers, and answers with something else.
     let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut feed = Feed::new(&format!("rtmp://127.0.0.1:{}/a/b", quiet.local_addr().unwrap().port()), Options::default()).unwrap();
     let cancel = feed.cancel();
@@ -344,7 +345,7 @@ fn rtmps_och_skrap() {
     assert!(thread.join().unwrap() && begun.elapsed() < Duration::from_millis(50));
 }
 
-/// Servern säger aldrig vad vi frågar efter, men så mycket annat att det alltid finns mer att läsa.
+/// The server never says what we ask for, but so much else that there is always more to read.
 #[test]
 fn rtmp_som_pratar_om_annat_ger_upp_i_tid() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -354,7 +355,7 @@ fn rtmp_som_pratar_om_annat_ger_upp_i_tid() {
             std::thread::spawn(move || {
                 let (mut s, mut hello) = (stream.unwrap(), vec![0; 1 + 2 * 1536]);
                 let _ = s.read_exact(&mut hello[..1537]).and_then(|()| s.write_all(&[&[3][..], &[7; 2 * 1536]].concat())).and_then(|()| s.read_exact(&mut hello[1537..]));
-                // Så mycket har kommit fram, om och om igen.
+                // This much has arrived, over and over.
                 let much = message(3, 0, &[0, 0, 0, 1]).repeat(50_000);
                 while s.write_all(&much).is_ok() {}
             });
@@ -369,10 +370,10 @@ fn rtmp_som_pratar_om_annat_ger_upp_i_tid() {
     cancel.cancel();
     reader.join().unwrap().unwrap();
     println!("{error:?} på {:?}", begun.elapsed());
-    assert!(error.expect("ska ge upp").contains("inget svar i tid"));
+    assert!(error.expect("ska ge upp").contains("no answer in time"));
 }
 
-/// AVI, FLV och MPEG programström från en vanlig webbserver, hela och utan längd.
+/// AVI, FLV and MPEG program stream from an ordinary web server, whole and without a length.
 #[test]
 fn aldre_filer_over_http() {
     use super::server::{Server, file};

@@ -1,8 +1,8 @@
-//! HLS (RFC 8216): en lista över små filer, som hämtas i tur och ordning på
-//! samma förbindelse. Bitarna är MPEG-TS eller fMP4. Ligger ljudet i en egen
-//! lista hämtas bitar ur båda om vartannat, aldrig samtidigt. Undertexter för
-//! sig hämtas likadant, men får aldrig hålla upp bild och ljud. DASH hämtas
-//! på samma sätt, ur listor som `dash` gör.
+//! HLS (RFC 8216): a list of small files, which are fetched one after another on
+//! the same connection. The segments are MPEG-TS or fMP4. If the audio is in a list of its
+//! own, segments are fetched from both alternately, never at the same time. Separate subtitles
+//! are fetched the same way, but may never hold up video and audio. DASH is fetched
+//! in the same way, from lists that `dash` makes.
 mod height;
 pub mod playlist;
 
@@ -22,121 +22,122 @@ use playlist::{Caption, Lock, Map, Master, Media, Playlist, Rendition, Segment, 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Så många måltider från slutet börjar en sändning (RFC 8216, 6.3.3).
+/// How many target durations from the end a live stream starts (RFC 8216, 6.3.3).
 const FROM_END: f64 = 3.0;
-/// Så många gånger provas samma bit, sedan går en sändning vidare utan den.
+/// How many times the same segment is tried, then a live stream goes on without it.
 const TRIES: usize = 3;
-/// Så många gånger i rad får listan utebli innan vi börjar om från adressen vi fick.
+/// How many times in a row the list may fail to arrive before we start over from the address we were
+/// given.
 const LIST_TRIES: usize = 3;
-/// Saknas en bit i en sändning fast det finns fler efter den får den så här lång tid på sig,
-/// räknat i måltider och som mest i sekunder. Nekas den av något annat skäl är det oftast
-/// hela servern, och då får den längre tid.
+/// If a segment is missing in a live stream although there are more after it, it gets this much time,
+/// counted in target durations and at most in seconds. If it is denied for some other reason it is
+/// usually the whole server, and then it gets more time.
 const LATE: f64 = 0.5;
 const LATEST: f64 = 3.0;
 const REFUSED_FOR: f64 = 5.0;
-/// Men när spelaren har mindre kvar än så här, i sekunder, är det dags att ta det som finns.
+/// But when the player has less left than this, in seconds, it is time to take what there is.
 const NEED: f64 = 1.0;
-/// Tätare än så frågar vi inte efter en bit som inte finns.
+/// We do not ask for a segment that does not exist more often than this.
 const SOON: Duration = Duration::from_millis(500);
-/// Och så tätt frågar vi, i så här många sekunder, när bilden väntar på den.
+/// And this often is how we ask, for this many seconds, when the picture is waiting for it.
 const EAGER: f64 = 20.0;
-/// Så många bitar framåt provas innan de som saknades räknas som borta.
+/// How many segments ahead are tried before those that were missing count as gone.
 const FORWARD: u64 = 8;
-/// En film, och en sändning som aldrig kom i gång, ger upp efter så många
-/// misslyckanden i rad.
+/// A film, and a live stream that never started, gives up after this many
+/// failures in a row.
 const GIVE_UP: usize = 6;
-/// Så många bitar i rad får saknas i en färdig lista. Sedan är det mer än ett hål.
+/// How many segments in a row may be missing in a finished list. After that it is more than a gap.
 const GONE: usize = 100;
-/// Svarar servern med ett annat fel än att biten inte finns kan det gå över: då provas
-/// den första så många gånger, och varje bit efter den så många.
+/// If the server answers with an error other than that the segment does not exist, it may pass: then
+/// the first one is tried this many times, and every segment after it this many.
 const TRIES_REFUSED: usize = GIVE_UP - 1;
 const TRIES_NEXT: usize = 2;
-/// Nekas så många bitar i rad är det servern som är borta, och inte bitarna.
+/// If this many segments in a row are denied it is the server that is gone, and not the segments.
 const REFUSED: usize = 3;
-/// Och efter så många hämtningar av en lista där inget nytt kommer.
+/// And after this many fetches of a list where nothing new arrives.
 const STALE: usize = 4;
 const PART: usize = 32 << 10;
-/// Så stort får huvudet före bitarna vara.
+/// How large the header before the segments may be.
 const MOST_MAP: usize = 4 << 20;
 const MOST_KEYS: usize = 4;
 const MOST_ENTRIES: usize = 300;
-/// Så många måltider får bild och ljud skilja, när den ena måste vänta.
+/// How many target durations video and audio may differ, when one has to wait.
 const APART: f64 = 2.0;
-/// En sändning går att spola i när listan räcker så här långt bakåt, i sekunder.
+/// It is possible to seek in a live stream when the list reaches this far back, in seconds.
 const WINDOW: f64 = 30.0;
-/// Så många bitar i rad ska komma så här mycket fortare än nästa kvalitet
-/// behöver, innan vi går upp till den.
+/// This many segments in a row must arrive this much faster than the next quality
+/// needs, before we go up to it.
 const QUICK: usize = 4;
 const MARGIN: f64 = 2.0;
-/// Så länge efter ett byte av kvalitet dröjer det minst tills vi går upp.
-/// Dubbelt så länge för varje gång det inte höll, och till slut aldrig.
+/// The minimum time after a change of quality until we go up.
+/// Twice as long for each time it did not last, and in the end never.
 const CALM: Duration = Duration::from_secs(20);
 const FALLS: u32 = 3;
-/// Så här lite före stället där vi är börjar ett ljud som väljs under tiden.
+/// How little before the place where we are an audio track that is chosen along the way begins.
 const BEFORE: f64 = 0.5;
-/// Så länge sover vi som mest innan läsaren får veta att inget har kommit.
+/// The longest we sleep before the reader is told that nothing has arrived.
 const NAP: Duration = Duration::from_millis(30);
 
 enum Next {
     Go,
-    /// Inget har kommit än.
+    /// Nothing has arrived yet.
     Wait,
     End,
 }
 
-/// Biten som läses just nu.
+/// The segment being read right now.
 struct Open {
     segment: Segment,
     cbc: Option<Cbc>,
-    /// Läst från nätet men inte lämnat vidare: låst, och upplåst från `at`.
+    /// Read from the network but not handed on: encrypted, and decrypted from `at`.
     locked: Vec<u8>,
     plain: Vec<u8>,
     at: usize,
     ended: bool,
     checked: bool,
-    /// Så mycket ska hoppas över, för att det redan är lämnat.
+    /// How much is to be skipped, because it has already been handed over.
     skip: u64,
     bytes: u64,
     busy: Duration,
-    /// Från frågan tills allt har kommit, och om läsaren tog paus under tiden.
+    /// From the request until everything has arrived, and whether the reader paused in the meantime.
     begun: Instant,
     last: Instant,
     paused: bool,
-    /// Så mycket ska vara läst innan höjden på bilden söks i det.
+    /// How much must be read before the height of the picture is searched for in it.
     look: Option<usize>,
     secret: Option<Secret>,
 }
 
-/// Något att välja på, med adressen i varje grupp.
+/// Something to choose from, with the address in each group.
 struct Entry {
     info: Rendition,
     places: Vec<(String, Option<String>)>,
 }
 
-/// Ett ljud eller en undertext som spelaren kan välja.
+/// An audio track or a subtitle that the player can choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
-    /// Numret i `Chunk::Lane`. Noll är bildens egna bitar.
+    /// The number in `Chunk::Lane`. Zero is the video's own segments.
     pub lane: usize,
     pub codec: Codec,
     pub info: Rendition,
-    /// Dold textning som ligger i bilden, och vilken: CC1 till CC4, eller tjänstens nummer.
+    /// Closed captions that are in the picture, and which: CC1 to CC4, or the number of the service.
     pub caption: Option<u8>,
 }
 
-/// Vad det senaste som lästes hör till.
+/// What the latest data read belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
     pub role: Role,
-    /// Numret i `Chunk::Lane`, och bitens nummer i dess lista.
+    /// The number in `Chunk::Lane`, and the segment's number in its list.
     pub lane: usize,
     pub number: u64,
-    /// Var biten börjar och hur lång den är, i sekunder.
+    /// Where the segment begins and how long it is, in seconds.
     pub start: f64,
     pub length: f64,
-    /// Så många stycken efter bilden, som i `Chunk::Behind`.
+    /// How many parts behind the video, as in `Chunk::Behind`.
     pub behind: usize,
-    /// Var det huvudet före bitarna, och finns det ett?
+    /// Was it the header before the segments, and is there one?
     pub head: bool,
     pub headed: bool,
 }
@@ -148,119 +149,119 @@ pub enum Role {
     Text,
 }
 
-/// En lista över bitar, och var i den vi är.
+/// A list of segments, and where in it we are.
 #[derive(Clone)]
 struct Lane {
     role: Role,
-    /// Det som sägs i `Chunk::Lane`.
+    /// What is said in `Chunk::Lane`.
     number: usize,
-    /// Adressen i huvudlistan.
+    /// The address in the master playlist.
     uri: Option<String>,
     url: Url,
     list: Media,
     loaded: Instant,
     changed: bool,
-    /// Hämta listan genast nästa gång.
+    /// Fetch the list immediately next time.
     hurry: bool,
-    /// Numret på nästa bit.
+    /// The number of the next segment.
     next: u64,
-    /// Var den börjar, i sekunder. Räknas från samma ställe för bild och ljud.
+    /// Where it begins, in seconds. Counted from the same place for video and audio.
     position: f64,
-    /// Och var listans första bit börjar.
+    /// And where the first segment of the list begins.
     begins: f64,
-    /// Det som har lämnats av biten `next`, om den måste hämtas om.
+    /// What has been handed over of the segment `next`, if it has to be fetched again.
     given: u64,
     tries: usize,
-    /// Avbrottet före biten `next` är redan sagt.
+    /// The discontinuity before the segment `next` has already been announced.
     crossed: bool,
-    /// Stycket den är i, när bilden har hunnit längre, och om läsaren vet var den är.
+    /// The part it is in, when the video has come further, and whether the reader knows where it is.
     part: Option<usize>,
     told: bool,
     failures: usize,
     behind: u32,
-    /// Huvudet som gäller, och det som inte är lämnat vidare av det.
+    /// The header that applies, and what has not been handed on of it.
     map: Option<Arc<Map>>,
     init: Vec<u8>,
-    /// Det som ska läggas till tiderna, om det är sagt.
+    /// What is to be added to the times, if it has been announced.
     shift: Option<i64>,
-    /// Nyckeln till innehållet, om den är sagd.
+    /// The key to the content, if it has been announced.
     secret: Option<Secret>,
-    /// Den här biten finns inte på servern: från och till, i sekunder.
+    /// This segment is not on the server: from and to, in seconds.
     hole: Option<(f64, f64)>,
-    /// Den första av bitarna som inte gick att hämta, medan de efter den provas.
+    /// The first of the segments that could not be fetched, while those after it are tried.
     missed: Option<u64>,
-    /// När den började krångla, och när den ska provas igen.
+    /// When it began to give trouble, and when it is to be tried again.
     troubled: Option<Instant>,
     again: Option<Instant>,
-    /// Listan ska hämtas innan dess, för att se om servern alls svarar, och om den gjorde det.
+    /// The list is to be fetched before then, to see if the server answers at all, and whether it did.
     prove: bool,
     proven: bool,
-    /// Så många i rad har saknats, och har någon alls kommit?
+    /// How many in a row have been missing, and has any arrived at all?
     gone: usize,
     worked: bool,
 }
 
-/// Byten av kvalitet.
+/// Changes of quality.
 struct Quality {
-    /// Bitar per sekund på slutet.
+    /// Bits per second lately.
     speed: Option<f64>,
-    /// Långsamma hämtningar i rad, och takten i de senaste snabba.
+    /// Slow fetches in a row, and the speed of the latest fast ones.
     slow: u32,
     rates: Vec<f64>,
     changed: Instant,
-    /// Hur många gånger vi har fått gå ner från varje variant.
+    /// How many times we have had to go down from each variant.
     falls: Vec<u32>,
-    /// Varianten vi kom ifrån, tills den nya har gett en lista.
+    /// The variant we came from, until the new one has given a list.
     before: Option<usize>,
-    /// Nästa bit av bilden är av en annan variant.
+    /// The next segment of the video is from another variant.
     renew: bool,
-    /// Datorn hinner inte med bilder på så många rader.
+    /// The computer cannot keep up with pictures of this many rows.
     heavy: Option<usize>,
 }
 
 pub struct Hls {
-    /// Adressen vi fick från början.
+    /// The address we were given from the start.
     origin: Url,
     dash: Option<Dash>,
     variants: Vec<Variant>,
     entries: Vec<Entry>,
-    /// Textningen som ligger i bilden.
+    /// The captions that are in the picture.
     captions: Vec<Caption>,
     master: Url,
     variant: usize,
-    /// Bilden, och sedan ljudet och texten om de ligger för sig.
+    /// The video, and then the audio and the text if they are separate.
     lanes: Vec<Lane>,
-    /// Var varje nytt stycke har börjat sedan vi började här, och om listan sa det.
+    /// Where each new part has begun since we started here, and whether the list said so.
     parts: Vec<(f64, bool)>,
-    /// Ljud och text som ska bytas till, och var spelaren var då.
+    /// Audio and text to change to, and where the player was then.
     wanted: [Option<(Option<usize>, Option<i64>)>; 2],
-    /// Den vi håller på med, och den vi har sagt att det som kommer hör till.
+    /// The one we are working on, and the one we have said that what arrives belongs to.
     at: usize,
     told: usize,
     open: Option<Open>,
-    /// Ska sägas före nästa data.
+    /// To be announced before the next data.
     say: Vec<Chunk>,
-    /// Det senaste var huvudet före bitarna.
+    /// The latest was the header before the segments.
     heading: bool,
     begun: bool,
-    /// Inget har lämnats sedan vi började här.
+    /// Nothing has been handed over since we started here.
     fresh: bool,
-    /// Så många bitar har saknats på servern.
+    /// How many segments have been missing on the server.
     missing: u64,
     lack: Option<Error>,
-    /// Det senaste felet, och hur många gånger listan har varit oförändrad, innan något har kommit.
+    /// The latest error, and how many times the list has been unchanged, before anything has arrived.
     refused: Option<Error>,
     stale: usize,
-    /// De senaste nycklarna: bild och ljud kan ha varsin.
+    /// The latest keys: video and audio can have one each.
     keys: Vec<(Url, [u8; 16])>,
     quality: Quality,
-    /// Varianter där höjden redan är sökt i bitarna.
+    /// Variants where the height has already been searched for in the segments.
     seen: Vec<String>,
     backoff: Backoff,
     quiet: Quiet,
-    /// Felet är sagt, och ska tas tillbaka när det kommer något.
+    /// The error has been reported, and is to be taken back when something arrives.
     failing: bool,
-    /// Så mycket spelaren har kvar, när någon spelar.
+    /// How much the player has left, when someone is playing.
     pub supply: Supply,
 }
 
@@ -277,23 +278,23 @@ fn sound_of(codecs: &str) -> Codec {
     }
 }
 
-/// Kan vi avkoda bilden? Det vi inte känner igen får prövas.
+/// Can we decode the video? What we do not recognize may be tried.
 fn playable(codecs: &str) -> bool {
     codecs.split(',').all(|c| {
         let mut parts = c.trim().split('.');
         let (name, profile) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
         match name {
-            // Main, Main 10, Main Still och de med fler bitar eller tätare färg.
-            // Resten har flera lager eller är för skärminnehåll.
+            // Main, Main 10, Main Still and those with more bits or denser chroma.
+            // The rest have several layers or are for screen content.
             "hvc1" | "hev1" => {
                 let profile = profile.trim_start_matches(['a', 'b', 'c']);
                 Decoder::can_play(Codec::Hevc) && matches!(profile, "" | "1" | "2" | "3" | "4" | "5")
             }
-            // Ljudet kan vi inte. En variant med annat ljud går före.
+            // The sound is one we cannot play. A variant with other sound comes first.
             "ac-4" => false,
             "dvh1" | "dvhe" => Decoder::can_play(Codec::Hevc),
             "av01" => Decoder::can_play(Codec::Av1),
-            // I AV1 heter det så bara när färgerna är Dolbys egna, och dem kan vi inte där.
+            // In AV1 it is called this only when the colors are Dolby's own, and those we do not support there.
             "dav1" => false,
             "vp09" | "vp9" => Decoder::can_play(Codec::Vp9),
             _ => true,
@@ -301,20 +302,20 @@ fn playable(codecs: &str) -> bool {
     })
 }
 
-/// Hur bra bilden troligen är: bittakten, räknad som om allt vore H.264. Hur
-/// mycket bättre de nyare är beror på kodaren, så talen är en försiktig gissning.
+/// How good the picture probably is: the bit rate, counted as if everything were H.264. How
+/// much better the newer ones are depends on the encoder, so the numbers are a cautious guess.
 fn rank(variant: &Variant) -> u64 {
     let has = |names: &[&str]| names.iter().any(|n| variant.codecs.contains(n));
     let halves = if has(&["av01", "dav1"]) { 4 } else if has(&["hvc1", "hev1", "dvh", "vp09", "vp9"]) { 3 } else { 2 };
     variant.bandwidth.saturating_mul(halves) / 2
 }
 
-/// Det som ska hämtas när bilden inte behövs: helst ljudets egen lista, i språket som
-/// önskas. Annars, eller om den inte finns, det lättaste som har ljud i sig.
+/// What is to be fetched when the video is not needed: preferably the audio's own list, in the language
+/// that is wanted. Otherwise, or if there is none, the lightest one that has audio in it.
 fn without_picture(master: Master, languages: &[String]) -> Vec<Variant> {
     let Master { mut variants, renditions, .. } = master;
     let elsewhere = |v: &Variant| renditions.iter().any(|r| !r.text && r.uri.is_some() && Some(&r.group) == v.audio.as_ref());
-    // Den bästa bilden kan sakna egen ljudlista fast de andra har en.
+    // The best video may lack an audio list of its own although the others have one.
     let best = variants.iter().max_by_key(|v| (worth(v), elsewhere(v), rank(v))).cloned();
     let group = best.as_ref().and_then(|v| v.audio.as_ref());
     let sounds = || renditions.iter().filter(|r| !r.text && Some(&r.group) == group);
@@ -329,10 +330,10 @@ fn without_picture(master: Master, languages: &[String]) -> Vec<Variant> {
     apart.into_iter().chain(variants).collect()
 }
 
-/// Går den att spela? Högre är bättre.
+/// Can it be played? Higher is better.
 fn worth(variant: &Variant) -> u32 {
     let codecs = &variant.codecs;
-    // Bara ljud, för den som har mycket dåligt nät.
+    // Only audio, for those who have a very bad network.
     let sound = |c: &str| ["mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "alac"].iter().any(|s| c.trim().starts_with(s));
     let silent = !codecs.is_empty() && variant.height == 0 && codecs.split(',').all(sound);
     u32::from(!silent) * 2 + u32::from(playable(codecs))
@@ -387,17 +388,17 @@ impl Lane {
     }
 
     fn target(&self) -> f64 {
-        // En felaktig nolla får inte bli en fråga i millisekunden.
+        // A faulty zero must not become one request per millisecond.
         self.list.target.clamp(1.0, 60.0)
     }
 
-    /// Så länge ska vi vänta innan listan kan ha något nytt.
+    /// How long we should wait before the list can have something new.
     fn wait(&self) -> f64 {
         let wait = if self.changed { self.target() } else { self.target() / 2.0 };
         if self.hurry { 0.0 } else { (wait - self.loaded.elapsed().as_secs_f64()).max(0.0) }
     }
 
-    /// Var varje bit börjar, i sekunder från listans början.
+    /// Where each segment begins, in seconds from the beginning of the list.
     fn starts(&self) -> impl Iterator<Item = (u64, f64)> {
         let mut at = 0.0;
         let begins = self.list.segments.first().and_then(|s| s.date).filter(|_| self.list.placed);
@@ -421,7 +422,7 @@ impl Lane {
         self.starts().find(|s| s.0 >= number).map_or(self.length(), |s| s.1)
     }
 
-    /// Tar emot en ny lista, med samma räkning av tiden som den gamla.
+    /// Receives a new list, with the same counting of time as the old one.
     fn take(&mut self, mut list: Media, url: Url, loaded: Instant) {
         if list.placed {
             self.renumber(&mut list);
@@ -431,7 +432,7 @@ impl Lane {
         (self.url, self.loaded) = (url, loaded);
         if self.list.placed {
             if !self.changed {
-                self.loaded = Instant::now(); // Annars frågar vi igen genast, om och om igen.
+                self.loaded = Instant::now(); // Otherwise we ask again immediately, over and over.
             }
             self.begins = self.list.segments.first().and_then(|s| s.date).unwrap_or(self.begins);
             self.settle();
@@ -440,15 +441,15 @@ impl Lane {
         } else if (self.list.first..=self.end()).contains(&self.next) {
             self.begins = self.position - self.start_of(self.next);
         } else if self.list.first > old.first {
-            // Bitar vi aldrig såg räknas som lika långa som de andra.
+            // Segments we never saw count as being as long as the others.
             let gone = usize::try_from(self.list.first - old.first).unwrap_or(usize::MAX);
             let unseen = gone.saturating_sub(old.segments.len()).min(100_000) as f64;
             self.begins += old.segments.iter().take(gone).map(|s| s.duration).sum::<f64>() + unseen * self.target();
         }
     }
 
-    /// I DASH har bitarna inga nummer som håller genom perioder och byten. De
-    /// räknas därför efter tiden, så att samma bit får samma nummer som i den förra listan.
+    /// In DASH the segments have no numbers that hold across periods and changes. They are therefore
+    /// counted by time, so that the same segment gets the same number as in the previous list.
     fn renumber(&self, list: &mut Media) {
         const FIRST: u64 = 1 << 40;
         let Some(first) = list.segments.first() else { return list.first = self.list.first };
@@ -459,20 +460,20 @@ impl Lane {
         let at = old.partition_point(|s| date(s) + s.duration / 2.0 < date(first));
         list.first = match old.get(at) {
             Some(s) if same(s, first) => self.list.first + at as u64,
-            // Den gamla listan börjar senare än den nya.
+            // The old list begins later than the new one.
             Some(s) => (self.list.first + at as u64).saturating_sub(list.segments.partition_point(|n| date(n) + n.duration / 2.0 < date(s)) as u64),
             None => self.end() + ((date(first) - date(last) - last.duration) / self.target()).clamp(0.0, 1e6).round() as u64,
         };
     }
 
-    /// Säger listan exakt var biten på tur ligger gäller det.
+    /// If the list says exactly where the segment in turn is, that applies.
     fn settle(&mut self) {
         if self.list.placed && let Some(date) = self.segment().and_then(|s| s.date) {
             self.position = date;
         }
     }
 
-    /// Närmare vi är `time`, men bakåt bara över de avbrott som är kända.
+    /// Closer to `time`, but backward only across the discontinuities that are known.
     fn back_to(&mut self, time: f64, known: &[f64]) {
         let stops = |l: &Self| l.segment().is_some_and(|s| s.discontinuity && !l.is_at(known, s));
         while self.position > time && self.next > self.list.first && !stops(self) {
@@ -481,12 +482,12 @@ impl Lane {
         }
     }
 
-    /// Börjar biten på tur vid något av ställena? Listornas tider är ungefärliga.
+    /// Does the segment in turn begin at any of the places? The times of the lists are approximate.
     fn is_at(&self, places: &[f64], segment: &Segment) -> bool {
         places.iter().any(|p| (p - self.position).abs() <= segment.duration / 2.0)
     }
 
-    /// Går vidare till stycket som biten på tur ligger i. Sant när läsaren ska få veta det.
+    /// Moves on to the part that the segment in turn is in. True when the reader is to be told.
     fn catch_up(&mut self, parts: &[(f64, bool)]) -> bool {
         let (length, mut breaks) = self.segment().map_or((0.0, false), |s| (s.duration, s.discontinuity && !self.crossed));
         let before = self.part;
@@ -495,7 +496,7 @@ impl Lane {
                 self.part = None;
                 break;
             };
-            // Utan märke i den egna listan får tiden avgöra, för ett avbrott först när det är säkert.
+            // Without a mark in its own list the time has to decide, for a discontinuity only when it is certain.
             let late = if listed { length } else { -length / 2.0 };
             if !(listed && std::mem::take(&mut breaks)) && self.position < begins + late {
                 break;
@@ -507,19 +508,19 @@ impl Lane {
         self.part != before || first && !parts.is_empty()
     }
 
-    /// Biten där tiden ligger, eller den närmaste. Hellre lite tidigare än senare.
+    /// The segment where the time is, or the nearest one. Better a little early than late.
     fn number_at(&self, time: f64) -> u64 {
         self.starts().take_while(|s| s.1 <= time).last().map_or(self.list.first, |s| s.0)
     }
 
-    /// Hur många avbrott som har varit när nästa bit börjar.
+    /// How many discontinuities there have been when the next segment begins.
     fn breaks(&self) -> u64 {
         let upto = (self.next + 1).saturating_sub(self.list.first) as usize;
         let seen = self.list.segments.iter().take(upto).filter(|s| s.discontinuity).count();
         self.list.breaks.saturating_add(seen as u64)
     }
 
-    /// Klockslaget för varje bit, om listan säger det.
+    /// The wall clock time of each segment, if the list says it.
     fn dates(&self) -> impl Iterator<Item = (u64, f64)> {
         let mut clock = None;
         (self.list.first..).zip(&self.list.segments).filter_map(move |(number, segment)| {
@@ -529,30 +530,30 @@ impl Lane {
         })
     }
 
-    /// Till en annan bit, från dess början.
+    /// To another segment, from its beginning.
     fn go(&mut self, number: u64, position: f64) {
         (self.next, self.position) = (number, position);
         (self.given, self.tries, self.crossed) = (0, 0, false);
         self.settle();
     }
 
-    /// Inget är fel med biten på tur.
+    /// Nothing is wrong with the segment in turn.
     fn calm(&mut self) {
         (self.missed, self.troubled, self.again, self.prove, self.proven) = (None, None, None, false, false);
     }
 
-    /// Väntar den på att prova samma bit igen?
+    /// Is it waiting to try the same segment again?
     fn rests(&self) -> bool {
         self.again.is_some_and(|again| again > Instant::now())
     }
 
-    /// Till biten efter.
+    /// To the segment after.
     fn step(&mut self) {
         let length = self.segment().map_or(0.0, |s| s.duration);
         self.go(self.next + 1, self.position + length);
     }
 
-    /// Följer en annan lista som har `main.next` på tur.
+    /// Follows another list that has `main.next` in turn.
     fn follow(&mut self, main: &Lane) {
         self.find(main);
         self.begins = self.position - self.start_of(self.next);
@@ -568,9 +569,9 @@ impl Lane {
             let number = self.number_at(start + 0.01);
             return self.go(number, self.start_of(number) + (main.position - start));
         }
-        // Klockslagen gäller båda. Annars är samma nummer samma tid i två likadana
-        // listor, och i andra fall är det slutet som är ungefär detsamma: hellre
-        // ljud som ingen hinner höra än att det börjar för sent.
+        // The wall clock times apply to both. Otherwise the same number is the same time in two identical
+        // lists, and in other cases it is the end that is roughly the same: better
+        // audio that no one has time to hear than that it begins too late.
         let date = main.dates().find(|d| d.0 == main.next).map(|d| d.1);
         if let Some(date) = date && let Some(own) = self.dates().take_while(|d| d.1 <= date + 0.01).last() {
             return self.go(own.0, main.position + own.1 - date);
@@ -584,7 +585,7 @@ impl Lane {
         self.go(number, main.position + self.start_of(number) - wanted - self.target());
     }
 
-    /// Var uppspelningen börjar: i början av en film, nära slutet av en sändning.
+    /// Where the playback begins: at the beginning of a film, near the end of a live stream.
     fn beginning(&self) -> u64 {
         let total = self.length();
         let from = match self.list.start {
@@ -598,7 +599,7 @@ impl Lane {
 }
 
 impl Hls {
-    /// `text` är listan som låg på `url`.
+    /// `text` is the list that was at `url`.
     pub fn new(client: &mut Client, origin: Url, url: Url, text: &[u8]) -> Result<Self, Error> {
         let mut this = Self {
             origin,
@@ -644,7 +645,7 @@ impl Hls {
         self.lanes.iter().position(|l| l.role == role)
     }
 
-    /// Tar emot listan på adressen vi fick, som kan vara en lista över listor.
+    /// Receives the list at the address we were given, which can be a list of lists.
     fn enter(&mut self, client: &mut Client, url: Url, text: &[u8]) -> Result<(), Error> {
         let loaded = Instant::now();
         if dash::looks_like(text) {
@@ -673,7 +674,7 @@ impl Hls {
                     match self.load_all(client) {
                         Ok(()) => return Ok(()),
                         Err(e) if e.is_cancelled() || self.variant + 1 >= self.variants.len() => return Err(e),
-                        // Listan kan finnas för en annan variant.
+                        // The list may exist for another variant.
                         Err(error) => {
                             client.note(Note::Again(error));
                             self.variant += 1;
@@ -684,10 +685,10 @@ impl Hls {
         }
     }
 
-    /// Varianterna, bäst först, och vad det finns för ljud och text.
+    /// The variants, best first, and what audio and text there is.
     fn choices(&mut self, client: &Client, master: Master) {
         if client.options.only_sound {
-            // Bara ordningen: det finns inget att välja mellan sedan.
+            // Only the order: there is nothing to choose between afterwards.
             let variants = without_picture(master, &client.options.languages);
             if self.variants != variants {
                 (self.quality.falls, self.variant) = (vec![0; variants.len()], 0);
@@ -697,17 +698,17 @@ impl Hls {
         }
         self.captions = master.captions;
         let mut variants = master.variants;
-        // Det vi själva har sett gäller också när listan hämtas om.
+        // What we have seen ourselves also applies when the list is fetched again.
         for v in variants.iter_mut().filter(|v| v.height == 0) {
             v.height = self.variants.iter().find(|old| old.uri == v.uri).map_or(0, |old| old.height);
         }
-        // Alla över gränsen hamnar sist, lägst först.
+        // All above the limit end up last, lowest first.
         variants.sort_by_key(|v| {
             let over = is_over(&client.options, v);
             let order = if over { v.bandwidth } else { u64::MAX - rank(v) };
             (std::cmp::Reverse(worth(v)), over, order, std::cmp::Reverse(v.height))
         });
-        // Samma lista en gång till, med ljudet i ett annat format, är inget att byta till.
+        // The same list once more, with the audio in another format, is nothing to change to.
         let mut known = std::collections::HashSet::new();
         variants.retain(|v| known.insert(v.uri.clone()));
         let alike = |a: &[Variant], b: &[Variant]| a.iter().map(|v| v.bandwidth).eq(b.iter().map(|v| v.bandwidth));
@@ -742,7 +743,7 @@ impl Hls {
         }
     }
 
-    /// Ljuden som hör till varianten, med sina adresser.
+    /// The audio tracks that belong to the variant, with their addresses.
     fn sounds(&self) -> impl Iterator<Item = (usize, &Entry, Option<&String>)> {
         let group = self.variants.get(self.variant).and_then(|v| v.audio.as_ref());
         self.entries.iter().enumerate().filter(|e| !e.1.info.text).filter_map(move |(at, e)| {
@@ -751,26 +752,26 @@ impl Hls {
         })
     }
 
-    /// Ljudet som listan föreslår. Inget betyder det i bildens egna bitar.
+    /// The audio track that the list proposes. Nothing means the one in the video's own segments.
     fn proposed(&self) -> Option<usize> {
         if self.sounds().any(|s| s.2.is_none()) {
             return None;
         }
         let own = self.sounds().min_by_key(|(_, e, _)| (!e.info.default, !e.info.auto));
-        // Det föreslagna kan ligga i en annan grupp, för att det är i ett annat format.
+        // The proposed one can be in another group, because it is in another format.
         let other = || self.entries.iter().position(|e| !e.info.text && e.info.default && e.places.iter().any(|p| p.1.is_some()));
         own.map(|(at, e, _)| if e.info.default { at } else { other().unwrap_or(at) })
     }
 
-    /// Ljudet på det första språket som önskas och finns, annars det föreslagna.
+    /// The audio track in the first language that is wanted and exists, otherwise the proposed one.
     fn wished(&self, languages: &[String]) -> Option<usize> {
         let speaks = |e: &Entry, l: &str| e.info.language.as_deref().is_some_and(|own| same_language(own, l));
-        // Inget inuti: ljudet ligger i bildens egna bitar.
+        // Nothing inside: the audio is in the video's own segments.
         let own = |l: &str| {
             let all = self.sounds().filter(|s| speaks(s.1, l));
             all.min_by_key(|(_, e, _)| (e.info.described, !e.info.default)).map(|(at, e, uri)| (uri.map(|_| at), e.info.default))
         };
-        // Språket, eller det föreslagna på det språket, kan ligga i en annan grupp i ett annat format.
+        // The language, or the proposed one in that language, can be in another group in another format.
         let other = |l: &str, any: bool| {
             let apart = |e: &Entry| !e.info.text && e.places.iter().any(|p| p.1.is_some());
             self.sounds().next()?;
@@ -783,7 +784,7 @@ impl Hls {
         }).unwrap_or_else(|| self.proposed())
     }
 
-    /// Allt som går att välja och ligger för sig, och vad ljudet i bildens bitar heter.
+    /// Everything that can be chosen and is separate, and what the audio in the video's segments is called.
     pub fn listed(&self) -> Vec<Listed> {
         let codecs = self.variants.get(self.variant).map_or("", |v| &v.codecs);
         let sound = sound_of(codecs);
@@ -794,7 +795,7 @@ impl Hls {
                 lane: if apart { at + 1 } else { 0 },
                 codec: match &e.info.codecs[..] {
                     own if e.info.text => {
-                        // I HLS står det bara hos varianten. Det rätta syns när texten kommer.
+                        // In HLS only the variant says it. The right one is seen when the text arrives.
                         let own = if own.is_empty() { codecs } else { own };
                         if own.contains("stpp") && !own.contains("wvtt") { Codec::Ttml } else { Codec::WebVtt }
                     }
@@ -809,7 +810,7 @@ impl Hls {
         apart.chain(self.in_picture()).collect()
     }
 
-    /// Textningen som listan säger ligger i varianten. Säger varianten inget gäller all.
+    /// The captions that the list says are in the variant. If the variant says nothing, all apply.
     fn in_picture(&self) -> impl Iterator<Item = Listed> {
         let group = self.variants.get(self.variant).and_then(|v| v.captions.as_ref());
         self.captions.iter().filter(move |c| group.is_none_or(|g| *g == c.group)).map(|c| Listed {
@@ -832,8 +833,8 @@ impl Hls {
         Some(Lane::new(role, entry + 1, uri, self.master.clone()))
     }
 
-    /// Ljud eller text ur en egen lista, eller inget. `now` är var spelaren är.
-    /// Bytet görs när biten som hämtas är klar, för att inte hämta den två gånger.
+    /// Audio or text from a list of its own, or nothing. `now` is where the player is.
+    /// The change is made when the segment being fetched has finished, so as not to fetch it twice.
     pub fn choose(&mut self, text: bool, lane: Option<usize>, now: Option<i64>) {
         let wanted = &mut self.wanted[usize::from(text)];
         if wanted.as_ref().is_none_or(|w| w.0 != lane) {
@@ -849,7 +850,7 @@ impl Hls {
         let mut new = None;
         if let Some(number) = number {
             let Some(mut lane) = number.checked_sub(1).and_then(|entry| self.new_lane(entry)) else { return Ok(()) };
-            // Gick det inte får det gamla vara kvar.
+            // If it failed, the old one stays.
             let (list, url, loaded) = match self.fetch(client, &lane) {
                 Err(error) if !error.is_cancelled() => {
                     client.close();
@@ -859,7 +860,7 @@ impl Hls {
             };
             lane.take(list, url, loaded);
             lane.follow(&self.lanes[0]);
-            // Bilden kan stå vid ett avbrott som inte är sagt än. Då möts de där sedan.
+            // The video may be at a discontinuity that has not been announced yet. Then they meet there later.
             let main = &self.lanes[0];
             let ahead = main.segment().is_some_and(|s| s.discontinuity) && !main.crossed;
             let sound = role == Role::Sound;
@@ -887,7 +888,7 @@ impl Hls {
 
     fn load_all(&mut self, client: &mut Client) -> Result<(), Error> {
         self.load(client, 0)?;
-        // Adresserna kan vara nya.
+        // The addresses may be new.
         let uris: Vec<_> = self.lanes.iter().map(|l| self.new_lane(l.number.wrapping_sub(1)).and_then(|l| l.uri)).collect();
         self.lanes.iter_mut().zip(uris).skip(1).for_each(|(l, uri)| l.uri = uri.or(l.uri.take()));
         if self.of(Role::Sound).is_some() {
@@ -906,12 +907,12 @@ impl Hls {
         Ok(())
     }
 
-    /// Hämtar en av listorna över bitar.
+    /// Fetches one of the lists of segments.
     fn load(&mut self, client: &mut Client, at: usize) -> Result<(), Error> {
         let lane = self.lanes[at].clone();
         let (list, url, started) = self.fetch(client, &lane)?;
         if at == 0 && self.quality.before.take().is_some() {
-            // Numren behöver inte vara samma i alla varianter.
+            // The numbers do not have to be the same in all variants.
             let lane = &mut self.lanes[0];
             let old = lane.clone();
             lane.take(list, url, started);
@@ -919,7 +920,7 @@ impl Hls {
             lane.follow(&old);
             (lane.crossed, lane.tries, lane.changed) = (crossed, tries, true);
             if lane.url != old.url {
-                lane.map = None; // Huvudet kan heta samma sak i alla varianter.
+                lane.map = None; // The header can have the same name in all variants.
             }
             return Ok(());
         }
@@ -927,7 +928,7 @@ impl Hls {
         Ok(())
     }
 
-    /// Listan, var den låg och när den hämtades.
+    /// The list, where it was and when it was fetched.
     fn fetch(&mut self, client: &mut Client, lane: &Lane) -> Result<(Media, Url, Instant), Error> {
         let uri = if lane.role == Role::Picture { self.variants.get(self.variant).map(|v| &v.uri) } else { lane.uri.as_ref() };
         if let (Some(dash), Some(uri)) = (&mut self.dash, uri) {
@@ -938,15 +939,15 @@ impl Hls {
             Some(uri) => self.master.join(uri)?,
             None => lane.url.clone(),
         };
-        let (text, url) = client.small(&url, playlist::MAX, "spellistan")?;
+        let (text, url) = client.small(&url, playlist::MAX, "the playlist")?;
         client.vault.note(playlist::protections(&text));
         let Playlist::Media(list) = playlist::parse(&text).map_err(|e| e.at(&url))? else {
-            return Err(Error::from(Kind::Malformed("en lista över listor i en annan")).at(&url));
+            return Err(Error::from(Kind::Malformed("a playlist of playlists inside another")).at(&url));
         };
         Ok((list, url, started))
     }
 
-    /// Bilden från en viss bit, och ljudet från samma tid.
+    /// The video from a certain segment, and the audio from the same time.
     fn start_from(&mut self, number: u64) {
         self.say.clear();
         self.parts.clear();
@@ -954,8 +955,8 @@ impl Hls {
         let Some((main, others)) = self.lanes.split_first_mut() else { return };
         main.go(number, main.begins + main.start_of(number));
         others.iter_mut().for_each(|l| l.follow(main));
-        // Här börjar allt om, så ett avbrott precis nu är redan sagt. Ligger det
-        // mellan bilden och ljudet får den som är efter komma ikapp först.
+        // Here everything starts over, so a discontinuity right now has already been announced. If it is
+        // between the video and the audio, the one that is behind gets to catch up first.
         let seen = |l: &&Lane| l.role != Role::Text;
         let together = self.lanes.iter().filter(seen).all(|l| l.breaks() == self.lanes[0].breaks());
         self.lanes.iter_mut().for_each(|l| l.crossed = together);
@@ -972,22 +973,22 @@ impl Hls {
             self.say.retain(|c| !matches!(c, Chunk::At(_)));
             self.say.push(Chunk::At((self.first() * 90_000.0).round() as i64));
         } else if !self.begun {
-            // Innan något hämtas ska det gå att börja någon annanstans, som `Chunk::At` låter en.
+            // Before anything is fetched it should be possible to start somewhere else, as `Chunk::At` allows.
             self.say.push(Chunk::Nothing);
         }
     }
 
-    /// Så många bitar har inte funnits på servern.
+    /// How many segments have not been on the server.
     pub fn missing(&self) -> u64 {
         self.missing
     }
 
-    /// Var nästa bit av bild och ljud börjar, i sekunder.
+    /// Where the next segment of video and audio begins, in seconds.
     pub fn first(&self) -> f64 {
         self.lanes.iter().filter(|l| l.role != Role::Text).map(|l| l.position).fold(f64::MAX, f64::min)
     }
 
-    /// Så många bitar per sekund har nätet klarat på slutet.
+    /// How many bits per second the network has managed lately.
     pub fn speed(&self) -> Option<u64> {
         self.quality.speed.map(|s| s as u64)
     }
@@ -1000,22 +1001,22 @@ impl Hls {
         self.lanes[0].list.ended || self.window().is_some()
     }
 
-    /// Längden i 90 kHz, för en film.
+    /// The duration in 90 kHz, for a film.
     pub fn duration(&self) -> Option<i64> {
         let main = &self.lanes[0];
         main.list.ended.then(|| ((main.begins + main.length()) * 90_000.0) as i64)
     }
 
-    /// Från och till vilken tid en sändning går att spola, i 90 kHz.
+    /// From and to which time it is possible to seek in a live stream, in 90 kHz.
     pub fn window(&self) -> Option<(i64, i64)> {
         let main = &self.lanes[0];
-        // Den första biten kan försvinna medan vi frågar efter den.
+        // The first segment may disappear while we are asking for it.
         let (from, to) = (main.target(), main.length() - FROM_END * main.target());
         let ticks = |time: f64| ((main.begins + time) * 90_000.0) as i64;
         (!main.list.ended && to - from >= WINDOW).then(|| (ticks(from), ticks(to)))
     }
 
-    /// Vad det senaste som lästes hör till.
+    /// What the latest data read belongs to.
     pub fn place(&self) -> Place {
         let lane = &self.lanes[self.at];
         let length = lane.segment().map_or(0.0, |s| s.duration);
@@ -1023,32 +1024,32 @@ impl Hls {
         Place { role: lane.role, lane: lane.number, number: lane.next, start: lane.position, length, behind, head: self.heading, headed: lane.map.is_some() }
     }
 
-    /// Bitarnas längd, ungefär.
+    /// The length of the segments, roughly.
     pub fn target(&self) -> f64 {
         self.lanes[0].target()
     }
 
-    /// Så många sekunder är nästa bit kvar i serverns lista. Noll när det inte går att veta.
+    /// How many seconds the next segment remains in the server's list. Zero when that cannot be known.
     pub fn spare(&self) -> f64 {
         let seen = self.lanes.iter().filter(|l| l.role != Role::Text);
         let spare = |l: &Lane| l.segment().map_or(0.0, |_| l.position - l.begins - l.loaded.elapsed().as_secs_f64());
         seen.map(spare).fold(f64::MAX, f64::min).max(0.0)
     }
 
-    /// Så länge sedan hämtades listan.
+    /// How long ago the list was fetched.
     pub fn age(&self) -> f64 {
         self.lanes[0].loaded.elapsed().as_secs_f64()
     }
 
-    /// Går till biten där `time` ligger, i 90 kHz.
+    /// Goes to the segment where `time` is, in 90 kHz.
     pub fn seek(&mut self, client: &mut Client, time: i64) {
         if self.open.take().is_some() {
-            client.close(); // Resten av den gamla biten vill vi inte ha.
+            client.close(); // We do not want the rest of the old segment.
         }
         let mut time = time;
         if let Some((from, to)) = self.window() {
-            // Efter en lång paus är listan gammal. Går det inte att hämta en ny
-            // får bitarna visa om de finns kvar.
+            // After a long pause the list is old. If a new one cannot be fetched,
+            // the segments have to show whether they still exist.
             for at in 0..self.lanes.len() {
                 if self.lanes[at].loaded.elapsed().as_secs_f64() > self.lanes[at].target() {
                     let _ = self.load(client, at);
@@ -1105,7 +1106,7 @@ impl Hls {
                     (self.begun, self.fresh) = (true, false);
                     if std::mem::take(&mut self.failing) || self.backoff.failures() > 0 {
                         client.tell(None);
-                        // Texten kan ha gett upp för att nätet var borta.
+                        // The text may have given up because the network was gone.
                         self.lanes.iter_mut().filter(|l| l.role == Role::Text).for_each(|l| l.failures = 0);
                     }
                     self.backoff.working(Instant::now());
@@ -1116,16 +1117,16 @@ impl Hls {
         }
     }
 
-    /// Förbindelsen behövs till något annat. Biten hämtas om, från samma byte.
+    /// The connection is needed for something else. The segment is fetched again, from the same byte.
     pub(super) fn let_go(&mut self, client: &mut Client) {
         if self.open.take().is_some() {
             client.close();
         }
     }
 
-    /// Den som ligger längst bak är på tur, och ljudet först när de är lika.
+    /// The one furthest behind is in turn, and the audio first when they are equal.
     fn choose_lane(&self) -> Option<usize> {
-        // En bit som är påbörjad ska bli klar.
+        // A segment that has been started should be finished.
         if let Some(at) = self.lanes.iter().position(|l| l.given > 0) {
             return Some(at);
         }
@@ -1135,7 +1136,7 @@ impl Hls {
         if let Some(at) = self.of(Role::Text) {
             let text = &self.lanes[at];
             let far = seen().map(|n| &self.lanes[n]).filter(|l| !l.done()).map(|l| l.position).fold(f64::MAX, f64::min);
-            // Texten väntar aldrig på sin lista, den hämtas när det är dags.
+            // The text never waits for its list, it is fetched when it is time.
             let ready = text.segment().is_some() || text.next < text.list.first || text.wait() == 0.0 && far < f64::MAX;
             let passed = main.breaks() - u64::from(main.segment().is_some_and(|s| s.discontinuity) && !main.crossed).min(main.breaks());
             if !text.done() && text.failures < LIST_TRIES && text.position <= far && ready && text.breaks() <= passed {
@@ -1152,7 +1153,7 @@ impl Hls {
             (true, true) => {
                 let (late, early) = if sound.position <= main.position { (at, 0) } else { (0, at) };
                 let (this, other) = (&self.lanes[late], &self.lanes[early]);
-                // Hellre något ur den andra än att vänta på en lista, eller på en bit som saknas.
+                // Better something from the other one than waiting for a list, or for a segment that is missing.
                 let empty = this.next >= this.end() && this.wait() > 0.0 || this.rests() && !other.rests();
                 let near = other.position < this.position + APART * this.target();
                 Some(if empty && near && other.next < other.end() { early } else { late })
@@ -1160,8 +1161,8 @@ impl Hls {
         }
     }
 
-    /// Ett avbrott gäller bild och ljud, men de kommer dit var för sig. Den som
-    /// är först väntar på den andra, om den inte verkar sakna avbrottet.
+    /// A discontinuity applies to video and audio, but they get there separately. The one that
+    /// is first waits for the other, unless it seems to lack the discontinuity.
     fn may_cross(&self, at: usize, other: usize) -> bool {
         let this = &self.lanes[at];
         let breaks = |l: &Lane| l.segment().is_some_and(|s| s.discontinuity) && !l.crossed;
@@ -1172,7 +1173,7 @@ impl Hls {
         other.done() || breaks(other) && other.part.is_none() || other.position > this.position + APART * this.target()
     }
 
-    /// Öppnar nästa bit.
+    /// Opens the next segment.
     fn advance(&mut self, client: &mut Client) -> Result<Next, Error> {
         for role in [Role::Sound, Role::Text] {
             if let Some((number, now)) = self.wanted[usize::from(role == Role::Text)].take() {
@@ -1181,7 +1182,7 @@ impl Hls {
         }
         let Some(at) = self.choose_lane() else {
             client.close();
-            // En lista utan en enda bild som finns är borta, inte bara trasig.
+            // A list without a single picture that exists is gone, not just broken.
             if let Some(error) = self.lack.take().filter(|_| !self.lanes[0].worked) {
                 return Err(error);
             }
@@ -1191,12 +1192,12 @@ impl Hls {
         self.at = at;
         let lane = &self.lanes[at];
         if lane.next < lane.list.first {
-            // Vi stod still så länge att bitarna försvann.
+            // We stood still for so long that the segments disappeared.
             self.start_over();
         }
         let segment = self.lane().segment().cloned().filter(|_| at != 0 || self.quality.before.is_none());
         let Some(segment) = segment else {
-            // Under tiden kan någon vilja spola eller byta ljud.
+            // In the meantime someone may want to seek or change audio.
             let wait = self.lane().wait();
             if wait > 0.0 {
                 client.cancel().sleep(NAP.min(Duration::from_secs_f64(wait)))?;
@@ -1217,7 +1218,7 @@ impl Hls {
             self.reload(client)?;
             let lane = self.lane();
             if lane.changed && lane.next + 1 < lane.end() {
-                lane.again = None; // Nu finns det något efter den, så nu avgörs det.
+                lane.again = None; // Now there is something after it, so now it is decided.
             }
             return Ok(Next::Go);
         }
@@ -1231,7 +1232,7 @@ impl Hls {
         Ok(Next::Go)
     }
 
-    /// Från början av listan, eller nära slutet, med samma plats i tiden.
+    /// From the beginning of the list, or near the end, with the same place in time.
     fn start_over(&mut self) {
         if self.lane().role == Role::Text {
             let main = self.lanes[0].clone();
@@ -1246,7 +1247,7 @@ impl Hls {
         self.say_skipped();
     }
 
-    /// Biten hoppas över.
+    /// The segment is skipped.
     fn skip(&mut self) {
         let lane = self.lane();
         let from = lane.position;
@@ -1257,10 +1258,10 @@ impl Hls {
             return;
         }
         if ended && self.fresh {
-            return self.say_place(); // Då börjar det i stället här.
+            return self.say_place(); // Then it starts here instead.
         }
-        // Finns det andra av bild och ljud kvar stannar tiden som den är, för annars
-        // skiljer de sig åt efteråt.
+        // If the other one of video and audio is still there, the time stays as it is, because otherwise
+        // they differ afterwards.
         let alone = self.lanes.iter().filter(|l| l.role != Role::Text).count() < 2;
         if !ended || alone || self.is_known(from, self.lanes[self.at].position) {
             self.say_skipped();
@@ -1269,13 +1270,13 @@ impl Hls {
         }
     }
 
-    /// Saknas samma del också i den andra av bild och ljud?
+    /// Is the same part also missing in the other one of video and audio?
     fn is_known(&self, from: f64, to: f64) -> bool {
         let others = self.lanes.iter().enumerate().filter(|(at, l)| *at != self.at && l.role != Role::Text);
         others.filter_map(|(_, l)| l.hole).any(|(a, b)| a < (from + to) / 2.0 && b > from)
     }
 
-    /// Biten finns inte i en film, eller nekas: efter några försök går det vidare utan den.
+    /// The segment does not exist in a film, or is denied: after a few attempts things go on without it.
     fn lack(&mut self, client: &mut Client, error: Error) -> Result<(), Error> {
         let lane = &self.lanes[self.at];
         let known = self.is_known(lane.position, lane.position + lane.segment().map_or(0.0, |s| s.duration));
@@ -1306,7 +1307,7 @@ impl Hls {
         Ok(())
     }
 
-    /// Det som kommer hänger inte ihop med det förra.
+    /// What arrives does not connect to what came before.
     fn say_skipped(&mut self) {
         if self.begun && !self.say.contains(&Chunk::Skipped) {
             self.say.push(Chunk::Skipped);
@@ -1318,10 +1319,10 @@ impl Hls {
         let key = match self.keys.iter().find(|k| k.0 == url) {
             Some(known) => known.1,
             None => {
-                // Nekar servern just nyckeln är det den som saknas, inte kanalen.
-                let key = client.small(&url, 1 << 10, "nyckeln").map(|k| k.0);
+                // If the server denies just the key, it is the key that is missing, not the channel.
+                let key = client.small(&url, 1 << 10, "the key").map(|k| k.0);
                 let key = key.map_err(|e| if matches!(e.kind, Kind::Status { code: 400..=410, .. }) { e.because(Some(Cause::Key)) } else { e })?;
-                let key = key.try_into().map_err(|_| Error::from(Kind::Malformed("nyckeln")).because(Some(Cause::Key)).at(&url))?;
+                let key = key.try_into().map_err(|_| Error::from(Kind::Malformed("the key")).because(Some(Cause::Key)).at(&url))?;
                 self.keys.truncate(MOST_KEYS - 1);
                 self.keys.insert(0, (url, key));
                 key
@@ -1331,12 +1332,12 @@ impl Hls {
         Ok(Secret { key, iv })
     }
 
-    /// Huvudet som bitarna behöver, hela på en gång.
+    /// The header that the segments need, all of it at once.
     fn fetch_map(&mut self, client: &mut Client, map: &Map) -> Result<Vec<u8>, Error> {
         let cbc = map.lock.as_ref().filter(|l| !l.samples).map(|lock| self.unlock(client, lock)).transpose()?;
         let url = map.base.as_deref().unwrap_or(&self.lane().url).join(&map.uri)?;
         let (head, _) = ask(client, &url, map.range)?;
-        let mut data = client.rest(&head, Vec::new(), MOST_MAP, "filhuvudet").map_err(|e| e.at(&url))?;
+        let mut data = client.rest(&head, Vec::new(), MOST_MAP, "the file header").map_err(|e| e.at(&url))?;
         if let Some(mut cbc) = cbc.map(|s| Cbc::new(&s.key, s.iv)) {
             if !data.len().is_multiple_of(16) {
                 return Err(Error::from(Kind::Closed).at(&url));
@@ -1350,11 +1351,11 @@ impl Hls {
     fn begin(&mut self, client: &mut Client, segment: Segment) -> Result<(), Error> {
         if self.lane().map != segment.map {
             let init = segment.map.as_ref().map(|map| self.fetch_map(client, map)).transpose()?;
-            // I fMP4 står höjden redan i huvudet.
+            // In fMP4 the height is already in the header.
             if let Some(init) = init.as_ref().filter(|_| self.must_look(client)) && self.is_turned_down(client, height::of(init, None)) {
                 return Ok(());
             }
-            // Nyckeln hämtas innan biten börjar, så att den inte behöver avbrytas.
+            // The key is fetched before the segment begins, so that it does not have to be interrupted.
             if let Some(init) = init.as_ref().filter(|_| segment.lock.is_none()) {
                 let (found, needs) = crate::demux::mp4::crypt::of_head(init);
                 client.vault.note(found);
@@ -1376,7 +1377,7 @@ impl Hls {
         let lane = &self.lanes[self.at];
         let (first, text) = (self.begun && lane.given == 0, lane.role == Role::Text);
         let renew = self.at == 0 && first && std::mem::take(&mut self.quality.renew);
-        // Den som ligger bakom bilden har sina avbrott för sig.
+        // The one that is behind the video has its discontinuities by itself.
         let behind = self.lanes[self.at].part.is_some();
         if self.lanes[self.at].role == Role::Sound && self.lanes[self.at].given == 0 && self.lanes[self.at].catch_up(&self.parts) {
             self.say.push(Chunk::Behind(self.place().behind));
@@ -1385,7 +1386,7 @@ impl Hls {
         if first && !text && !behind && (segment.discontinuity && !lane.crossed || renew) {
             self.say.push(Chunk::New);
             self.parts.push((lane.position, segment.discontinuity));
-            // Den andra är framme vid samma avbrott, eller har redan passerat det.
+            // The other one is at the same discontinuity, or has already passed it.
             for lane in self.lanes.iter_mut().filter(|l| l.role != Role::Text && l.part.is_none()) {
                 lane.crossed = lane.segment().is_some_and(|s| s.discontinuity);
             }
@@ -1421,8 +1422,8 @@ impl Hls {
         Ok(())
     }
 
-    /// Nästa bytes ur biten. Noll när den är slut.
-    /// Inget när varianten visade sig vara för hög, och en annan ska hämtas.
+    /// The next bytes from the segment. Zero when it has ended.
+    /// Nothing when the variant turned out to be too high, and another one is to be fetched.
     fn data(&mut self, client: &mut Client, out: &mut [u8]) -> Result<Option<usize>, Error> {
         loop {
             let Some(open) = &mut self.open else { return Ok(Some(0)) };
@@ -1439,7 +1440,7 @@ impl Hls {
                 }
                 continue;
             }
-            // Några bytes räcker för att se vad det är.
+            // A few bytes are enough to see what it is.
             if !open.checked && (ready >= open.look.unwrap_or(8) || open.ended && (ready > 0 || open.look.is_some())) {
                 if ready > 0 {
                     check(&open.plain, open.cbc.is_some(), open.segment.map.is_some(), self.lanes[self.at].role == Role::Text)?;
@@ -1483,7 +1484,7 @@ impl Hls {
                 if open.ended && !open.locked.len().is_multiple_of(16) {
                     return Err(Kind::Closed.into());
                 }
-                // Det sista blocket väntar, för där ligger utfyllnaden.
+                // The last block waits, because that is where the padding is.
                 let whole = open.locked.len() / 16 * 16;
                 let whole = if open.ended { whole } else { whole.min(open.locked.len().saturating_sub(1) / 16 * 16) };
                 cbc.decrypt(&mut open.locked[..whole]);
@@ -1496,10 +1497,10 @@ impl Hls {
         }
     }
 
-    /// Gick hämtningen långsammare än uppspelningen, två gånger i rad, tar vi
-    /// en lättare variant. Har nätet räckt länge och väl provar vi en tyngre.
+    /// If the fetch was slower than the playback, twice in a row, we take
+    /// a lighter variant. If the network has been more than enough for a long time, we try a heavier one.
     fn measure(&mut self, client: &Client) {
-        // Ljudet för sig är så litet att det inte säger något.
+        // The audio by itself is so small that it says nothing.
         if self.at != 0 || self.open.is_none() {
             return;
         }
@@ -1508,17 +1509,18 @@ impl Hls {
         }
         let Some(open) = &self.open else { return };
         let (busy, length, bytes) = (open.busy.as_secs_f64(), open.segment.duration, open.bytes as f64);
-        // Tog läsaren paus kom data ändå. Räkna då med hela tiden, som är för lågt hellre än för högt.
+        // If the reader paused, data arrived anyway. Then count the whole time, which is too low rather than
+        // too high.
         let took = if open.paused { (open.last - open.begun).as_secs_f64() } else { busy };
         let quality = &mut self.quality;
-        // En server som skickar biten medan den blir till ligger nära 1.
+        // A server that sends the segment while it is being made is close to 1.
         if length <= 0.0 || busy < 1.5 * length {
             quality.slow = 0;
             quality.rates.push(bytes * 8.0 / took.max(0.001));
             if quality.rates.len() > QUICK {
                 quality.rates.remove(0);
             }
-            // En liten bit hinner inte upp i fart, så den bästa av de senaste säger mest.
+            // A small segment does not have time to get up to speed, so the best of the latest ones says the most.
             quality.speed = Some(quality.rates.iter().copied().fold(0.0, f64::max));
             return self.climb(client);
         }
@@ -1543,11 +1545,11 @@ impl Hls {
         self.quality.heavy = Some(height);
     }
 
-    /// Till något som datorn hinner avkoda. Falskt när inget är lättare. Antalet
-    /// punkter kostar mest, så i första hand tas en mindre bild.
+    /// To something that the computer has time to decode. False when nothing is lighter. The number of
+    /// pixels costs the most, so a smaller picture is the first choice.
     fn relieve(&mut self, client: &Client, height: usize) -> bool {
         let Some(now) = self.variants.get(self.variant) else { return false };
-        // Det som visas kan vara hämtat före det senaste bytet.
+        // What is shown may have been fetched before the latest change.
         let same = height.abs_diff(now.height as usize) <= 16;
         if !same && self.quality.changed.elapsed() < CALM.mul_f32(client.options.waits) {
             return false;
@@ -1560,13 +1562,13 @@ impl Hls {
         };
         let smaller = all().filter(|(_, v)| v.height > 0 && v.height < now.height).max_by_key(|(_, v)| rank(v));
         let Some((at, _)) = smaller.or(all().max_by_key(|(_, v)| rank(v))) else { return false };
-        // En gång till får den prövas, sedan aldrig mer.
+        // It may be tried once more, then never again.
         self.quality.falls[self.variant] += FALLS - 1;
         self.change(client, at);
         true
     }
 
-    /// Ljudet hämtas ur samma lista som förut. Det måste finnas någonstans.
+    /// The audio is fetched from the same list as before. It has to be somewhere.
     fn heard(&self, variant: usize) -> bool {
         let v = &self.variants[variant];
         let apart = |e: &Entry| !e.info.text && e.places.iter().any(|p| Some(&p.0) == v.audio.as_ref() && p.1.is_some());
@@ -1574,7 +1576,7 @@ impl Hls {
         self.of(Role::Sound).is_some() || !self.entries.iter().any(apart) || self.entries.iter().any(inside)
     }
 
-    /// Ett steg upp i kvalitet, om nätet har räckt med god marginal.
+    /// One step up in quality, if the network has been enough with a good margin.
     fn climb(&mut self, client: &Client) {
         let Some(now) = self.variants.get(self.variant).filter(|_| !client.options.only_sound) else { return };
         let better = |(at, v): &(usize, &Variant)| {
@@ -1590,7 +1592,7 @@ impl Hls {
         }
     }
 
-    /// Nästa bit av bilden hämtas ur en annan variant.
+    /// The next segment of the video is fetched from another variant.
     fn change(&mut self, client: &Client, to: usize) {
         let (old, new) = (&self.variants[self.variant], &self.variants[to]);
         client.note(Note::Quality { rate: new.bandwidth, height: new.height, better: rank(new) > rank(old) });
@@ -1598,11 +1600,11 @@ impl Hls {
         self.variant = to;
         (self.quality.slow, self.quality.renew, self.quality.changed) = (0, true, Instant::now());
         self.quality.rates.clear();
-        // Listan hämtas om. Resten av den gamla vill vi inte ha.
+        // The list is fetched again. We do not want the rest of the old one.
         self.lanes[0].hurry = true;
     }
 
-    /// Hämtar listan, som kan ha något nytt nu.
+    /// Fetches the list, which may have something new now.
     fn reload(&mut self, client: &mut Client) -> Result<(), Error> {
         let before = self.quality.before.filter(|_| self.at == 0);
         match self.load(client, self.at) {
@@ -1611,7 +1613,7 @@ impl Hls {
                 (lane.failures, lane.hurry, lane.proven) = (0, false, true);
                 self.stale += usize::from(!self.begun && !self.lanes[self.at].changed);
                 if self.stale >= STALE && let Some(error) = self.refused.take() {
-                    return Err(error); // Bitarna som finns gick inte att hämta, och det kommer inga fler.
+                    return Err(error); // The segments that exist could not be fetched, and no more are coming.
                 }
                 self.after_load();
                 Ok(())
@@ -1623,7 +1625,7 @@ impl Hls {
                 Ok(())
             }
             Err(error) if before.is_some() && !error.is_cancelled() => {
-                // Den nya varianten finns inte: tillbaka, och prova den aldrig mer.
+                // The new variant does not exist: go back, and never try it again.
                 client.close();
                 self.quality.falls[self.variant] = FALLS;
                 self.variant = before.unwrap_or(0);
@@ -1635,8 +1637,8 @@ impl Hls {
     }
 
     fn after_load(&mut self) {
-        // Högre nummer än vi har sett är nytt. Lägre är en server som har
-        // börjat om, eller en som bara ligger lite efter.
+        // Higher numbers than we have seen are new. Lower is a server that has
+        // started over, or one that is just slightly behind.
         let lane = self.lane();
         if lane.end() >= lane.next {
             lane.behind = 0;
@@ -1662,8 +1664,8 @@ impl Hls {
         client.tell(Some(error));
         client.cancel().sleep(wait)?;
         if self.lane().failures.is_multiple_of(LIST_TRIES) {
-            // Adresserna inuti kan ha gått ut. Börja om från den vi fick.
-            let again = client.small(&self.origin.clone(), playlist::MAX, "spellistan");
+            // The addresses inside may have expired. Start over from the one we were given.
+            let again = client.small(&self.origin.clone(), playlist::MAX, "the playlist");
             match again.and_then(|(text, url)| self.enter(client, url, &text)) {
                 Err(e) if e.is_cancelled() => return Err(e),
                 Err(_) => {}
@@ -1680,20 +1682,20 @@ impl Hls {
         Ok(())
     }
 
-    /// En bit gick inte att hämta. Den provas igen från samma byte.
+    /// A segment could not be fetched. It is tried again from the same byte.
     fn failed(&mut self, client: &mut Client, error: Error) -> Result<(), Error> {
         client.close();
         self.open = None;
         self.lane().tries += 1;
         if self.lane().role == Role::Text && !error.is_cancelled() {
-            // Bild och ljud får inte vänta på en text som inte går att hämta.
+            // Video and audio must not wait for a text that cannot be fetched.
             if self.lane().tries >= TRIES || error.is_final() {
                 self.lane().failures += 1;
                 self.lane().step();
             }
             return Ok(());
         }
-        // Ett upptaget konto och en nyckel som nekas gäller alla bitar.
+        // A busy account and a key that is denied apply to all segments.
         let gone = matches!(error.kind, Kind::Status { .. }) && !matches!(error.cause(), Cause::Key | Cause::Full);
         if gone && self.lane().list.ended && !client.gives_up(&error) {
             return self.lack(client, error);
@@ -1713,10 +1715,10 @@ impl Hls {
         client.cancel().sleep(wait)
     }
 
-    /// En bit i en sändning gick inte att hämta. Finns det bitar efter den kan den vara borta,
-    /// och då provas de när den har fått sin tid eller när spelaren snart inte har mer. Först när
-    /// en av dem kommer hoppas de före över. Finns det inga kostar det inget att vänta: biten är
-    /// kanske bara sen, och svarar servern nej på allt är det servern det är fel på.
+    /// A segment in a live stream could not be fetched. If there are segments after it, it may be gone, and
+    /// then they are tried when it has had its time or when the player soon has no more. Only when one of
+    /// them arrives are those before it skipped. If there are none, it costs nothing to wait: the segment
+    /// may just be late, and if the server says no to everything it is the server that is at fault.
     fn lack_live(&mut self, client: &mut Client, error: Error) {
         let now = Instant::now();
         let left = if self.fresh { Some(0.0) } else { self.supply.left(now) };
@@ -1730,7 +1732,7 @@ impl Hls {
         let took = now.duration_since(*lane.troubled.get_or_insert(now)).as_secs_f64();
         let most = scale * if absent { (LATE * lane.target()).min(LATEST) } else { REFUSED_FOR };
         let proven = std::mem::take(&mut lane.proven);
-        // Dör förbindelsen säger det inget om biten, om inte listan går att hämta.
+        // If the connection dies it says nothing about the segment, unless the list can be fetched.
         let sure = match lane.tries {
             _ if absent => true,
             tries if answered => tries >= 2 || lane.missed.is_some(),
@@ -1757,20 +1759,21 @@ impl Hls {
         let told = matches!(error.kind, Kind::Status { retry_after: Some(_), .. }) || error.cause() == Cause::Login;
         match left {
             Some(left) if left > NEED && !told => wait = wait.min(Duration::from_secs_f64(left - NEED)),
-            // Nu står bilden still, eller gör det strax. Då ska det märkas fort att biten finns igen.
+            // Now the picture is standing still, or is about to. Then it should be noticed quickly that the
+            // segment exists again.
             Some(_) if !told && !denied(&error) && error.cause() != Cause::Full && took < EAGER * scale => wait = wait.min(SOON.mul_f64(scale)),
             _ => {}
         }
         let lane = self.lane();
         if let Some(first) = lane.missed.take() {
-            // Inget av det efter den fanns heller.
+            // Nothing of what comes after it existed either.
             let first = first.max(lane.list.first);
             lane.go(first, lane.begins + lane.start_of(first));
         }
         (lane.again, lane.prove) = (Some(now + wait), !absent);
     }
 
-    /// Bitarna före den på tur var borta, för den här finns.
+    /// The segments before the one in turn were gone, because this one exists.
     fn pass_missed(&mut self, client: &Client) {
         let lane = self.lane();
         let Some(first) = lane.missed.take() else { return };
@@ -1782,36 +1785,36 @@ impl Hls {
     }
 }
 
-/// Mer än användaren vill ha.
+/// More than the user wants.
 fn is_over(options: &super::http::Options, v: &Variant) -> bool {
     options.max_bitrate.is_some_and(|most| v.bandwidth > most) || options.max_height.is_some_and(|most| v.height > most)
 }
 
-/// Frågar efter en fil, eller precis en del av den.
+/// Asks for a file, or exactly a part of it.
 pub(super) fn ask(client: &mut Client, url: &Url, range: Option<(u64, u64)>) -> Result<(Head, Url), Error> {
     let (head, found) = client.get(url, range.map(|(from, to)| (from, Some(to))))?;
     if let Some((from, to)) = range {
         let right = head.status == 206 && head.range.is_some_and(|r| r.0 == from) && head.length.is_none_or(|l| l == to - from);
         if !right {
             client.close();
-            return Err(Error::from(Kind::Unsupported("servern ger inte delar av filer")).at(url));
+            return Err(Error::from(Kind::Unsupported("the server does not give parts of files")).at(url));
         }
     }
     Ok((head, found))
 }
 
-/// Är det här TS eller MP4? Annat ska sägas, i stället för att bli tyst.
+/// Is this TS or MP4? Anything else should be reported, instead of becoming silence.
 fn check(data: &[u8], locked: bool, headed: bool, text: bool) -> Result<(), Error> {
     let kind = match data {
         [0x47, ..] => return Ok(()),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => return Ok(()),
         _ if mp4::looks_like(data) && headed => return Ok(()),
-        _ if mp4::looks_like(data) => Kind::Malformed("fMP4 utan filhuvud"),
+        _ if mp4::looks_like(data) => Kind::Malformed("fMP4 without a file header"),
         _ if bare::looks_like(data) || data.starts_with(b"WEBVTT") || data.starts_with(b"\xef\xbb\xbfWEBVTT") => return Ok(()),
         _ if text && (ttml::looks_like(data) || ttml::is_unsure(data)) => return Ok(()),
-        _ if locked => return Err(Error::from(Kind::Malformed("nyckeln passar inte")).because(Some(Cause::Key))),
+        _ if locked => return Err(Error::from(Kind::Malformed("the key does not fit")).because(Some(Cause::Key))),
         [b'<' | b'{', ..] => Kind::NotMedia,
-        // Skräp i början kan läsaren hoppa över.
+        // Garbage at the beginning can be skipped by the demuxer.
         _ => return Ok(()),
     };
     Err(kind.into())

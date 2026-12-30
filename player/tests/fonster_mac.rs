@@ -1,6 +1,7 @@
-//! Mätning på en Mac: bilden i ett riktigt fönster i 50 bilder i sekunden, med OpenGL och med Metal.
-//! Körs bara med `--ignored`, för den öppnar ett fönster i knappt två minuter. Den väcker
-//! inte skärmen och tar inte fokus, och säger om skärmen sov, var låst eller om fönstret var dolt.
+//! Measurement on a Mac: the video in a real window at 50 pictures per second, with OpenGL and with
+//! Metal. Only run with `--ignored`, since it opens a window for just under two minutes. It does not
+//! wake the screen and does not take focus, and says if the screen was asleep, locked or if the window
+//! was hidden.
 #[cfg(not(target_os = "macos"))]
 fn main() {}
 
@@ -92,7 +93,7 @@ mod mac {
     struct State {
         times: [f64; 2],
         flags: [i32; 5],
-        /// Visade, tappade, skadade, stopp och omkopplingar.
+        /// Shown, dropped, damaged, stalls and reconnects.
         counts: [u64; 5],
     }
     unsafe extern "C" {
@@ -119,20 +120,20 @@ mod mac {
         };
     }
     fn class(name: &CStr) -> Raw {
-        // SAFETY: namnet slutar med en nolla.
+        // SAFETY: the name ends with a zero.
         unsafe { objc_getClass(name.as_ptr()) }
     }
 
-    /// Skärmens byten, i ms på datorns klocka.
+    /// The refreshes of the screen, in ms on the computer's clock.
     static TICKS: Mutex<Vec<f64>> = Mutex::new(Vec::new());
     extern "C" fn tick(_: Raw, _: *const Stamp, out: *const Stamp, _: u64, _: *mut u64, _: Raw) -> i32 {
-        // SAFETY: gäller under anropet.
+        // SAFETY: valid during the call.
         let at = unsafe { (*out).host as f64 / CVGetHostClockFrequency() * 1e3 };
         TICKS.lock().unwrap().push(at);
         0
     }
 
-    /// Mitten, 95 % och sämst.
+    /// The median, 95 % and worst.
     fn of(mut all: Vec<f64>) -> String {
         if all.is_empty() {
             return "inget".into();
@@ -143,15 +144,16 @@ mod mac {
     }
 
     fn asleep() -> bool {
-        // SAFETY: frågar bara.
+        // SAFETY: only asks.
         unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
     }
 
-    /// Kör fönstrets händelser så länge. Systemet säger genom dem om fönstret syns, så de måste hämtas.
+    /// Runs the window's events for this long. The system says through them whether the window is visible,
+    /// so they must be fetched.
     fn pump(time: f64) {
         let end = Instant::now() + Duration::from_secs_f64(time);
         while Instant::now() < end {
-            // SAFETY: huvudtråden, och typerna är metodernas.
+            // SAFETY: the main thread, and the types are those of the methods.
             unsafe {
                 let pool = objc_autoreleasePoolPush();
                 let app = send!(class(c"NSApplication"), c"sharedApplication");
@@ -168,12 +170,13 @@ mod mac {
         }
     }
 
-    /// Fyra i sekunden.
+    /// Four per second.
     const CHECKS: usize = 16;
 
-    /// Vad systemet säger om sessionen: låst, och på skärmen. Inget när det inte går att få veta.
+    /// What the system says about the session: locked, and on the screen. Nothing when it is not possible
+    /// to know.
     fn session() -> Option<[bool; 2]> {
-        // SAFETY: ordlistan är vår och släpps, och nycklarna är texter med avslutande nolla.
+        // SAFETY: the dictionary is ours and is released, and the keys are texts with a terminating zero.
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let all = CGSessionCopyCurrentDictionary();
@@ -192,11 +195,11 @@ mod mac {
         }
     }
 
-    /// Hur det står till med fönstret just nu.
+    /// How things are with the window right now.
     struct Sight {
         asleep: bool,
         session: Option<[bool; 2]>,
-        /// Hela `occlusionState`. Tvåan är att någon del syns.
+        /// The whole `occlusionState`. The two means that some part is visible.
         state: usize,
         ordered: bool,
         here: bool,
@@ -205,7 +208,7 @@ mod mac {
 
     impl Sight {
         fn of(window: Raw) -> Self {
-            // SAFETY: fönstret lever, och det här är huvudtråden.
+            // SAFETY: the window is alive, and this is the main thread.
             unsafe {
                 Self {
                     asleep: asleep(), session: session(), state: send!(usize; window, c"occlusionState"),
@@ -215,7 +218,7 @@ mod mac {
             }
         }
 
-        /// Varför mätningen inte gäller, eller inget.
+        /// Why the measurement is not valid, or nothing.
         fn wrong(&self) -> Option<&'static str> {
             match self {
                 Self { asleep: true, .. } => Some("skärmen sov"),
@@ -236,7 +239,8 @@ mod mac {
         }
     }
 
-    /// Mäter så länge, och ser efter hela tiden om fönstret syns. Ger det som var fel, och hur ofta.
+    /// Measures for this long, and checks all the time whether the window is visible. Returns what was
+    /// wrong, and how often.
     fn watched(window: Raw, checks: usize, mut each: impl FnMut()) -> BTreeMap<&'static str, usize> {
         let mut wrong = BTreeMap::new();
         for _ in 0..checks {
@@ -249,7 +253,8 @@ mod mac {
         wrong
     }
 
-    /// Hur många byten av skärmen varje bild syntes, och hur många som inte är ett av de två rätta.
+    /// For how many screen refreshes each picture was visible, and how many are not one of the two right
+    /// ones.
     fn steps(times: &[f64], period: f64, length: f64) -> (BTreeMap<i64, usize>, usize) {
         let mut all = BTreeMap::new();
         times.windows(2).for_each(|w| *all.entry(((w[1] - w[0]) / period).round() as i64).or_insert(0) += 1);
@@ -273,7 +278,7 @@ mod mac {
         between.sort_by(f64::total_cmp);
         let Some(&period) = between.get(between.len() / 2) else { return println!("MÄTT   skärmens klocka gav inget") };
         println!("MÄTT   skärmens byten: {} st, {}", ticks.len(), gaps(ticks));
-        // I OpenGL vet vi inte när i skärmens byte bilden tas, så varje ställe provas.
+        // In OpenGL we do not know when in the screen refresh the picture is taken, so every position is tried.
         let wrong: Vec<usize> = (0..10).map(|place| {
             let slot = |time: f64| ticks.partition_point(|&t| t + period / 10.0 * f64::from(place) < time);
             let right = length / period;
@@ -289,7 +294,8 @@ mod mac {
         let times: Vec<f64> = seen.iter().map(|m| at(m.seen.unwrap())).collect();
         let (all, wrong) = steps(&times, period, length);
         println!("MÄTT   SYNTES: {} av {}, mellan bilder {}, byten per bild {all:?}, fel {wrong}", seen.len(), marks.len(), gaps(&times));
-        // Allt räknas från när bilden skulle visas: begärd tid, lämnad, klar på kortet, synlig.
+        // Everything is counted from when the picture was to be shown: requested time, handed over, done on
+        // the GPU, visible.
         let rows: Vec<[f64; 4]> = seen.iter().map(|m| {
             let zero = at(m.wanted);
             let done = works.iter().find(|w| w[0] == m.handed).map_or(f64::NAN, |w| at(w[2]) - zero);
@@ -298,10 +304,12 @@ mod mac {
         let column = |get: &dyn Fn(&[f64; 4]) -> f64| of(rows.iter().map(get).filter(|v| !v.is_nan()).collect());
         println!("MÄTT   från sin tid till synlig: {}, från begärd tid till synlig: {}", column(&|r| r[3]), column(&|r| r[3] - r[0]));
         println!("MÄTT   från sin tid till lämnad: {}, från lämnad till klar på kortet: {}, från klar till synlig: {}", column(&|r| r[1]), column(&|r| r[2] - r[1]), column(&|r| r[3] - r[2]));
-        // Var i skärmens byte bilden var klar, i delar av ett byte: där avgörs vilket byte den får.
+        // Where in the screen refresh the picture was done, in fractions of a refresh: that decides which
+        // refresh it gets.
         let near = (length / period + 0.01).floor() as i64..=(length / period - 0.01).ceil() as i64;
         let odd = (1..times.len()).filter(|&n| !near.contains(&(((times[n] - times[n - 1]) / period).round() as i64)));
-        // Var i skärmens byte den begärda tiden låg, i tiondelar. Ligger felen nära en kant är det den.
+        // Where in the screen refresh the requested time was, in tenths. If the errors are near an edge, that
+        // is the cause.
         let tenth = |n: usize| {
             let time = at(seen[n].wanted) + ahead;
             ticks.partition_point(|&t| t <= time).checked_sub(1).map(|i| (((time - ticks[i]) / period * 10.0) as usize).min(9))
@@ -325,12 +333,13 @@ mod mac {
         }
     }
 
-    /// Så stor är filmen i rutnätet.
+    /// This is the size of the film in the grid.
     const SMALL: &str = "640x360";
 
-    /// Nio visningar i ett fönster, som i appens rutnät. Om mätningen gäller, och raderna om den.
+    /// Nine views in one window, as in the app's grid. Whether the measurement is valid, and the lines
+    /// about it.
     fn nine(address: &CStr, fps: u32) -> (bool, String) {
-        // SAFETY: huvudtråden, och typerna är metodernas.
+        // SAFETY: the main thread, and the types are those of the methods.
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let window = send!(
@@ -385,23 +394,23 @@ mod mac {
         }
     }
 
-    /// Vad programmet gör med lagret medan ett annat fönster ligger över.
+    /// What the program does with the layer while another window is on top.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Kept {
-        /// Lagret sitter kvar, och programmet säger inget.
+        /// The layer stays, and the program says nothing.
         Whole,
-        /// Lagret sitter kvar, och programmet ber om en bild när fönstret syns igen.
+        /// The layer stays, and the program asks for a picture when the window is visible again.
         Asked,
-        /// Släpps efter 1,5 s och ges tillbaka när fönstret syns igen.
+        /// Released after 1.5 s and given back when the window is visible again.
         Same,
-        /// Ett nytt lager tar över när fönstret syns igen.
+        /// A new layer takes over when the window is visible again.
         New,
     }
 
-    /// Ett fönster täcks av ett annat så länge, och syns sedan igen: när kommer bilden? Med `edge`
-    /// täcks bara bilden, och en kant av fönstret syns hela tiden.
+    /// A window is covered by another for this long, and is then visible again: when does the picture come?
+    /// With `edge` only the picture is covered, and an edge of the window is visible all the time.
     fn covered(address: &CStr, kept: Kept, edge: bool, time: f64) -> String {
-        // SAFETY: huvudtråden, och typerna är metodernas.
+        // SAFETY: the main thread, and the types are those of the methods.
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let made = |at: Rect| {
@@ -410,7 +419,7 @@ mod mac {
                 window
             };
             let (window, over) = (made(Rect(80.0, 80.0, 700.0, 420.0)), made(if edge { Rect(100.0, 100.0, 660.0, 380.0) } else { Rect(40.0, 40.0, 780.0, 500.0) }));
-            // Bilden har en egen vy med en kant runt om, som i appen.
+            // The picture has a view of its own with a border around it, as in the app.
             let view = send!(send!(class(c"NSView"), c"alloc"), c"initWithFrame:", Rect(30.0, 30.0, 640.0, 360.0) => Rect);
             send!(send!(window, c"contentView"), c"addSubview:", view => Raw);
             let scale = send!(f64; window, c"backingScaleFactor");
@@ -472,7 +481,7 @@ mod mac {
             let left = std::mem::take(&mut *SEEN.lock().unwrap());
             let never = left.iter().filter(|s| s.1.is_none()).count();
             let one = |n: usize| seen.get(n).map_or("aldrig".into(), |t| format!("{t:.0} ms"));
-            // Jämn takt: från och med den bilden kommer en halv sekund utan något uppehåll.
+            // Steady pace: from that picture on comes half a second without any pause.
             let even = seen.windows(26).position(|w| w.windows(2).all(|p| p[1] - p[0] < 45.0));
             let sight = Sight::of(window);
             let bad = before || sight.asleep || matches!(sight.session, Some([true, _]) | Some([_, false]));
@@ -493,27 +502,28 @@ mod mac {
         }
     }
 
-    /// Vad som ligger över fönstret i en del av `hidden`, och hur länge.
+    /// What is on top of the window in a part of `hidden`, and for how long.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Over {
         Nothing,
-        /// Ett annat fönster täcker halva bilden.
+        /// Another window covers half the picture.
         Half,
-        /// Ett annat fönster täcker allt, med god marginal.
+        /// Another window covers everything, with a good margin.
         All,
-        /// Fönstret själv är borttaget från skärmen.
+        /// The window itself is removed from the screen.
         Gone,
-        /// Fönstret ligger utanför skärmen.
+        /// The window is outside the screen.
         Outside,
     }
 
-    /// Så länge är gränsen i `src/show/sight.rs`, i ms.
+    /// This is the limit in `src/show/sight.rs`, in ms.
     const GAP: f64 = 250.0;
 
-    /// Räknas bilder som tappade i ett gömt fönster, och bara då inte? Varje del mäts för sig, och
-    /// systemets svar om varje yta skrivs ut. Raderna som avgör börjar med `GÖMT`.
+    /// Are pictures counted as dropped in a hidden window, and only then not? Each part is measured by
+    /// itself, and the system's answer about each surface is printed. The lines that decide start with
+    /// `GÖMT`.
     fn hidden(address: &CStr) -> Vec<String> {
-        // SAFETY: huvudtråden, och typerna är metodernas.
+        // SAFETY: the main thread, and the types are those of the methods.
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let made = |at: Rect| {
@@ -544,8 +554,8 @@ mod mac {
                 out.counts[1]
             };
             let mut lines = Vec::new();
-            // Med 150 ms i förväg räcker tre ytor bara till ungefär 20 bilder i sekunden, så då tappas
-            // bilder på riktigt fast fönstret syns. De ska räknas.
+            // With 150 ms ahead three surfaces are only enough for about 20 pictures per second, so then pictures
+            // really are dropped although the window is visible. They must be counted.
             let parts = [
                 (Over::Nothing, 25, 4.0), (Over::All, 25, 20.0), (Over::Nothing, 25, 4.0), (Over::Half, 25, 6.0), (Over::All, 25, 10.0), (Over::Nothing, 25, 4.0),
                 (Over::Gone, 25, 8.0), (Over::Nothing, 25, 4.0), (Over::Outside, 25, 8.0), (Over::Nothing, 25, 4.0),
@@ -567,7 +577,7 @@ mod mac {
                         send!(cover, c"orderOut:", null_mut() => Raw);
                     }
                 }
-                // Bytet själv hör inte till någon del, och det som väntar på svar får sitt.
+                // The switch itself does not belong to any part, and what is waiting for an answer gets it.
                 pump(1.5);
                 *MARKS.lock().unwrap() = Some(Vec::new());
                 ANSWERS.lock().unwrap().clear();
@@ -575,7 +585,7 @@ mod mac {
                 dope_show_get(show, &mut out, size_of::<Numbers>());
                 let (mut longest, mut state, begun) = (0f64, [0usize; 2], Instant::now());
                 let before = [out.shown, out.drawn];
-                // Var annan sekund, som appen gör till sin spellogg.
+                // Every other second, as the app does for its playback log.
                 while begun.elapsed().as_secs_f64() < time {
                     pump(2.0);
                     dope_show_get(show, &mut out, size_of::<Numbers>());
@@ -604,13 +614,13 @@ mod mac {
                 println!("MÄTT   ytor: {} lämnade, {} syntes, {never} aldrig, {silent} utan besked. Nya bilder {}, ritade {}", answers.len(), seen.len(), out.shown - before[0], out.drawn - before[1]);
                 println!("MÄTT   ms (mitten/95 %/sämst): lämnad till klar på kortet {}, redo till synlig {}, beskedet efter det {}", of(answers.iter().filter_map(|a| Some(ms(a.drawn?, a.handed))).collect()), of(took), of(seen.iter().filter_map(|(a, at)| Some(ms(a.told?.0, *at))).collect()));
                 println!("MÄTT   mellan två som syntes {}, varav {long} på minst {GAP:.0} ms. Väntan på skärmen {}", of(gaps), of(marks.iter().map(|m| m.swap.as_secs_f64() * 1e3).collect()));
-                // De ytor som låg runt varje långt uppehåll, med alla tider räknade från att de lämnades.
+                // The surfaces around each long pause, with all times counted from when they were handed over.
                 let odd: Vec<&Answer> = answers.iter().filter(|a| a.told.is_none_or(|t| t.1.is_none()) || ready(a).zip(a.told.and_then(|t| t.1)).is_some_and(|(r, s)| ms(s, r) >= GAP)).collect();
                 for a in odd.iter().take(8) {
                     let after = |at: Option<Instant>| at.map_or("-".into(), |at| format!("{:.0}", ms(at, a.handed)));
                     println!("MÄTT   yta lämnad {:.0} ms in: begärd {}, klar {}, syntes {}, besked {}", ms(a.handed, begun), after(a.due), after(a.drawn), after(a.told.and_then(|t| t.1)), after(a.told.map(|t| t.0)));
                 }
-                // De sista är på väg när mätningen slutar, och säger inget om fönstret.
+                // The last ones are on their way when the measurement ends, and say nothing about the window.
                 let end = Instant::now();
                 let unheard = answers.iter().filter(|a| a.told.is_none() && ms(end, a.handed) > 150.0).count();
                 let covered = matches!(over, Over::All | Over::Gone | Over::Outside);
@@ -639,10 +649,11 @@ mod mac {
         }
     }
 
-    /// Vanlig film, HDR, vanlig igen, och HDR på en skärm som sägs vara vanlig, i samma fönster. Ställs
-    /// lagret om, och tänder systemet det ljusare läget? Ger falskt när något är fel.
+    /// An ordinary film, HDR, ordinary again, and HDR on a screen said to be ordinary, in the same window.
+    /// Is the layer switched, and does the system turn on the brighter mode? Returns false when something
+    /// is wrong.
     fn bright(films: [&CStr; 2]) -> bool {
-        // SAFETY: huvudtråden, och typerna är metodernas.
+        // SAFETY: the main thread, and the types are those of the methods.
         unsafe {
             let pool = objc_autoreleasePoolPush();
             let window = send!(send!(class(c"NSWindow"), c"alloc"), c"initWithContentRect:styleMask:backing:defer:", Rect(80.0, 80.0, 640.0, 360.0) => Rect, 1 => usize, 2 => usize, 0 => i8);
@@ -727,18 +738,19 @@ mod mac {
             (film, address)
         };
         let mut bad = 0;
-        // SAFETY: typerna är metodernas, och det här är huvudtråden.
+        // SAFETY: the types are those of the methods, and this is the main thread.
         unsafe {
             let outer = objc_autoreleasePoolPush();
             let app = send!(class(c"NSApplication"), c"sharedApplication");
-            send!(i8; app, c"setActivationPolicy:", 1 => isize); // Ingen ikon, och tar inte fokus.
+            send!(i8; app, c"setActivationPolicy:", 1 => isize); // No icon, and does not take focus.
             send!(app, c"finishLaunching");
             let mut link = null_mut();
             CVDisplayLinkCreateWithActiveCGDisplays(&mut link);
             CVDisplayLinkSetOutputCallback(link, tick, null_mut());
             println!("MÄTT skärmens klocka startade: {}", CVDisplayLinkStart(link));
             println!("MÄTT före: skärmen sover {}, sessionen [låst, på skärmen] {:?}", asleep(), session());
-            // Med `tackt` som filter mäts bara hur fort bilden kommer när ett täckt fönster syns igen.
+            // With `tackt` as filter only how fast the picture comes when a covered window is visible again is
+            // measured.
             if std::env::args().any(|a| a == "tackt") {
                 AHEAD.store(25, Relaxed);
                 let source = format!("testsrc2=s={SMALL}:r=50,format=yuv420p");
@@ -755,7 +767,7 @@ mod mac {
                 all.iter().for_each(|told| println!("{told}"));
                 return println!("MÄTT klart.");
             }
-            // Med `gomt` som filter mäts bara vad som räknas medan fönstret är gömt.
+            // With `gomt` as filter only what is counted while the window is hidden is measured.
             if std::env::args().any(|a| a == "gomt") {
                 let source = format!("testsrc2=s={SMALL}:r=50,format=yuv420p");
                 let film = Temp::with("fonster-gomt.ts", &ffmpeg(&["-f", "lavfi", "-i", &source, "-t", "150", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "2M", "-f", "mpegts"], &[]));
@@ -769,7 +781,7 @@ mod mac {
                 assert!(!all.iter().any(|told| told.starts_with("GÖMT FEL")), "se raderna som börjar med GÖMT FEL");
                 return println!("MÄTT klart.");
             }
-            // Med `hdr` som filter mäts bara bytet mellan vanlig bild och HDR.
+            // With `hdr` as filter only the switch between ordinary picture and HDR is measured.
             if std::env::args().any(|a| a == "hdr") {
                 let source = "testsrc2=s=1280x720:r=50,format=yuv420p10le";
                 let hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:max-cll=1000,400"];
@@ -785,10 +797,10 @@ mod mac {
                 assert!(good, "lagret ställdes inte om rätt");
                 return println!("MÄTT klart.");
             }
-            // De nio först, innan någon har hunnit lägga ett annat fönster över.
+            // The nine first, before anyone has had time to put another window on top.
             AHEAD.store(25, Relaxed);
             let small = [50, 60].map(|fps| (fps, made(fps, SMALL)));
-            // Med `nio` som filter mäts bara de, tre gånger om.
+            // With `nio` as filter only those are measured, three times over.
             let only = std::env::args().any(|a| a == "nio");
             let mut nines = Vec::new();
             for (fps, film) in small.iter().cycle().take(small.len() * if only { 3 } else { 1 }) {
@@ -803,10 +815,10 @@ mod mac {
                 return println!("MÄTT klart. OGILTIGA omgångar: {bad}");
             }
             let films: BTreeMap<u32, (Temp, CString)> = [25, 30, 50, 60, 100].map(|fps| (fps, made(fps, if fps == 50 { "1920x1080" } else { "1280x720" }))).into();
-            // Metal eller OpenGL, bilder i sekunden, ms i förväg, och om det ritas om hela tiden.
-            // 100 bilder i 120 Hz är för ytorna detsamma som 50 i 60 Hz, som den här skärmen inte har.
-            // 60 bilder går jämnt upp i 120 Hz. Då ligger den begärda tiden på samma plats i skärmens
-            // byte hela tiden, och 2 ms i taget provar fyra platser.
+            // Metal or OpenGL, pictures per second, ms ahead, and whether it is redrawn all the time.
+            // 100 pictures in 120 Hz is the same for the surfaces as 50 in 60 Hz, which this screen does not have.
+            // 60 pictures divide evenly into 120 Hz. Then the requested time is at the same place in the screen
+            // refresh all the time, and 2 ms at a time tests four places.
             let twice = [(true, 50, 25, false), (true, 50, 25, true), (true, 60, 25, false), (true, 60, 27, false), (true, 60, 29, false), (true, 60, 31, false)];
             let once = [(true, 25, 25, false), (true, 30, 25, false), (true, 100, 10, false), (false, 50, 0, false)];
             for (metal, fps, ahead, busy) in [&twice[..], &once, &twice].concat() {
@@ -896,7 +908,7 @@ mod mac {
             CVDisplayLinkStop(link);
             CVDisplayLinkRelease(link);
             objc_autoreleasePoolPop(outer);
-            // En gång till: från Macen sparas bara loggens slut.
+            // Once more: only the end of the log is saved from the Mac.
             nines.iter().for_each(|told| println!("{told}"));
         }
         println!("MÄTT klart. {}", if bad > 0 { format!("OGILTIGA omgångar: {bad}") } else { "Fönstret syntes hela tiden".into() });

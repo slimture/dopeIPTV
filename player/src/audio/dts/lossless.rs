@@ -1,18 +1,18 @@
-//! XLL, det förlustfria tillägget (avsnitt 8). Ljudet finns antingen helt här
-//! eller som det kärnan saknade.
+//! XLL, the lossless extension (clause 8). The audio is either all here
+//! or as what the core lacked.
 //!
-//! Texten säger inte hur banden över 48 kHz sätts ihop. Av ljud med 176,4 eller
-//! 192 kHz spelas därför bara det första bandet, i halva takten (8.2.5).
+//! The text does not say how the bands above 48 kHz are put together. Of audio at 176.4 or
+//! 192 kHz therefore only the first band is played, at half the rate (8.2.5).
 use super::super::bits::Bits;
 use super::crc;
 
 const SYNC: u32 = 0x41a2_9547;
-/// Kärnan klipps där, som den gjorde när det som saknades räknades ut.
+/// The core is clipped there, as it was when what it lacked was computed.
 const MAX: f32 = (1 << 23) as f32;
-/// Mer än så väntar aldrig på att avkodas.
+/// More than this is never waiting to be decoded.
 const MOST: usize = 1 << 21;
 
-/// Samlar ihop ramarna. En stor ram kan börja långt innan den ska spelas.
+/// Collects the frames. A large frame can start long before it is to be played.
 #[derive(Default)]
 pub struct Buffer {
     data: Vec<u8>,
@@ -25,7 +25,7 @@ impl Buffer {
         *self = Self::default();
     }
 
-    /// Tar emot vad som finns i en tilläggsström och ger ramen som ska avkodas nu.
+    /// Takes what is in an extension stream and gives the frame that is to be decoded now.
     pub fn next(&mut self, data: &[u8], sync: Option<(u32, usize)>) -> Option<Vec<u8>> {
         if !self.synced {
             let (delay, offset) = sync?;
@@ -52,7 +52,7 @@ impl Buffer {
     }
 }
 
-/// Ramens storlek, om den börjar här.
+/// The size of the frame, if it starts here.
 fn size(data: &[u8]) -> Option<usize> {
     let mut bits = Bits::new(data);
     if bits.take(32) != SYNC {
@@ -65,20 +65,20 @@ fn size(data: &[u8]) -> Option<usize> {
     (head > 6 && size > head && crc(data.get(4..head)?) == 0).then_some(size)
 }
 
-/// Hur en grupp har blandats in i de tidigare: för varje sådan kanal hur mycket
-/// den sänktes, och andelen av varje kanal i gruppen.
+/// How a group has been mixed into the earlier ones: for each such channel how much
+/// it was lowered, and the share of each channel in the group.
 #[derive(Default)]
 struct Mix {
-    /// Det omvända mot sänkningen, gånger 2^16.
+    /// The inverse of the lowering, times 2^16.
     raise: Vec<i64>,
-    /// Gånger 2^15, för kanalerna i gruppen i tur och ordning.
+    /// Times 2^15, for the channels in the group in turn.
     parts: Vec<Vec<i64>>,
 }
 
 pub struct Set {
-    /// Platser som i tabell 6-22, eller inga om de inte är högtalare.
+    /// Places as in table 6-22, or none if they are not speakers.
     pub places: Vec<u32>,
-    /// En bit per kanal: noll betyder att kärnan ska läggas till.
+    /// One bit per channel: zero means that the core is to be added.
     whole: u32,
     pub bits: u32,
     rate: u32,
@@ -91,9 +91,9 @@ pub struct Set {
     adaptive: Vec<Vec<i64>>,
     fixed: Vec<usize>,
     low_size: usize,
-    /// Bitar i den låga delen, och bitar som har tagits bort från den.
+    /// Bits in the low part, and bits that have been removed from it.
     low: Vec<(u32, u32)>,
-    /// Bitar som den låga delen tar.
+    /// Bits that the low part takes.
     shifts: Vec<u32>,
     field: u32,
     pub data: Vec<Vec<i32>>,
@@ -107,7 +107,7 @@ pub struct Frame {
     pub damaged: bool,
 }
 
-/// C.9 och D.11: styrkor från -60 dB till 0, gånger 2^15.
+/// C.9 and D.11: strengths from -60 dB to 0, times 2^15.
 fn strength(code: u32) -> Option<f64> {
     let index = f64::from((code & 0xff).checked_sub(1)?);
     let level = match index {
@@ -116,7 +116,7 @@ fn strength(code: u32) -> Option<f64> {
         ..=240.0 => (index - 120.0) / 8.0 - 15.0,
         _ => return None,
     };
-    // Tabellen har roten ur en halv där, och inte -3 dB.
+    // The table has the square root of a half there, and not -3 dB.
     Some(if index == 216.0 { 0.5f64.sqrt() } else { 10f64.powf(level / 20.0) })
 }
 
@@ -128,15 +128,15 @@ fn coefficient(code: u32) -> Option<i64> {
     Some(if code & 0x100 != 0 { value } else { -value })
 }
 
-/// Det omvända mot en sänkning, gånger 2^16. Tecknet i strömmen gäller inte här.
+/// The inverse of a lowering, times 2^16. The sign in the stream does not apply here.
 pub fn raise(code: u32) -> Option<i64> {
     Some((65536.0 / strength(code).filter(|_| code & 0xff > 40)?).round() as i64)
 }
 
-/// Hur mycket av en kanal som ska dras ifrån en annan efter höjningen, gånger 2^15.
+/// How much of a channel is to be subtracted from another after the raise, times 2^15.
 pub fn undo(raise: i64, code: u32) -> Option<i64> {
     let value = coefficient(code)?;
-    // Mätt mot FFmpeg: hälften avrundas bort från noll, även under noll.
+    // Measured against FFmpeg: half is rounded away from zero, below zero too.
     Some(((raise * value.abs() + (1 << 15)) >> 16) * value.signum())
 }
 
@@ -168,7 +168,7 @@ struct Common {
     sets: usize,
 }
 
-/// Allt som behövs för det första bandet. Resten av huvudet hoppas över.
+/// Everything that is needed for the first band. The rest of the header is skipped.
 fn set(data: &[u8], common: &Common, before: &[Set]) -> Option<(usize, Set)> {
     let mut bits = Bits::new(data);
     let bits = &mut bits;
@@ -253,7 +253,7 @@ fn set(data: &[u8], common: &Common, before: &[Set]) -> Option<(usize, Set)> {
         ..=16 => 4,
         _ => 5,
     };
-    // Att fler band också ger en bit till är sett i strömmar, inte läst i texten.
+    // That more bands also give one more bit is seen in streams, not read in the text.
     let field = if (common.sets > 1 || bands > 1) && field < 5 { field + 1 } else { field };
     let data = vec![vec![0; common.segments * common.samples]; channels];
     let lows = if common.split { data.clone() } else { Vec::new() };
@@ -269,7 +269,7 @@ fn set(data: &[u8], common: &Common, before: &[Set]) -> Option<(usize, Set)> {
     Some((size, set))
 }
 
-/// Från reflektioner till vikter, det senaste provet först.
+/// From reflections to weights, the latest sample first.
 fn weights(steps: &[i32]) -> Option<Vec<i64>> {
     let mut list: Vec<i64> = Vec::with_capacity(steps.len());
     for &step in steps {
@@ -301,15 +301,15 @@ fn rice(bits: &mut Bits, size: u32) -> Option<u32> {
     Some(zeros.checked_shl(size).unwrap_or(0) | bits.take(size))
 }
 
-/// Hur proven är kodade. En del kan gälla från en del av ramen till nästa.
+/// How the samples are coded. Some of it can carry over from one part of the frame to the next.
 #[derive(Clone, Default)]
 struct Coding {
     rice: bool,
-    /// Så många bitar har de prov som är för stora, om de är kodade för sig.
+    /// Samples that are too large have this many bits, if they are coded separately.
     large: u32,
     first: u32,
     size: u32,
-    /// Prov i början av ramen som inte är förutsagda.
+    /// Samples at the start of the frame that are not predicted.
     start: usize,
 }
 
@@ -378,7 +378,7 @@ impl Set {
         Some(())
     }
 
-    /// Från det som avvek från förutsägelsen till prov, i rätt ordning.
+    /// From what deviated from the prediction to samples, in the right order.
     fn finish(&mut self, common: &Common) {
         for ((data, weights), &fixed) in self.data.iter_mut().zip(&self.adaptive).zip(&self.fixed) {
             for _ in 0..fixed {
@@ -413,7 +413,7 @@ impl Set {
     }
 }
 
-/// Avkodar en ram. `speakers` säger om kanalerna är högtalare.
+/// Decodes a frame. `speakers` says whether the channels are speakers.
 pub fn frame(data: &[u8], speakers: bool) -> Option<Frame> {
     let mut bits = Bits::new(data);
     let total = size(data)?;
@@ -438,14 +438,14 @@ pub fn frame(data: &[u8], speakers: bool) -> Option<Frame> {
         at += size;
         list.push(set);
     }
-    // Storleken på varje del. Bara det första bandets behövs.
+    // The size of each part. Only the first band's is needed.
     let mut bits = Bits::new(data);
     bits.at = 8 * at;
     let mut sizes = Vec::with_capacity(segments * sets);
     let bands = list.iter().map(|s| s.bands).max()?;
     for band in 0..bands {
         for _ in 0..segments {
-            // Delens hela storlek är inte sänd, fast koden i texten läser den.
+            // The whole size of the part is not sent, although the code in the text reads it.
             for _ in list.iter().filter(|s| s.bands > band) {
                 let size = bits.take(size_field) as usize + 1;
                 if band == 0 {
@@ -478,7 +478,7 @@ pub fn frame(data: &[u8], speakers: bool) -> Option<Frame> {
             set.finish(&common);
         }
     }
-    // Första bandet har högst 96 kHz.
+    // The first band has at most 96 kHz.
     let rate = match list[0].rate {
         ..=96_000 => list[0].rate,
         ..=192_000 => list[0].rate / 2,
@@ -488,9 +488,9 @@ pub fn frame(data: &[u8], speakers: bool) -> Option<Frame> {
 }
 
 impl Frame {
-    /// Lägger till kärnan, som heltal om 24 bitar, och tar isär det som
-    /// blandats ihop. Ger ljudet i samma mått, och `false` om en kanal i
-    /// kärnan saknades.
+    /// Adds the core, as 24-bit integers, and separates what has been
+    /// mixed together. Gives the audio in the same units, and `false` if a channel in the
+    /// core was missing.
     pub fn join(mut self, core: impl Fn(u32) -> Option<Vec<f32>>) -> (super::Planes, bool) {
         let rate = self.sets[0].rate;
         self.sets.retain(|s| !s.skipped && s.rate == rate);
@@ -511,12 +511,12 @@ impl Frame {
                 for mix in later.iter().filter_map(|s| s.mix.as_ref()) {
                     let raise = mix.raise[first + c] as f32 / 65536.0;
                     plane.iter_mut().for_each(|v| *v *= raise);
-                    // Mätt mot FFmpeg. Texten säger inget om det.
+                    // Measured against FFmpeg. The text says nothing about it.
                     if mix.parts[first + c].iter().all(|&p| p == 0) {
                         clip(&mut plane);
                     }
                 }
-                // Mätt mot FFmpeg: kärnan läggs bara till den höga delen, och avrundas till den.
+                // Measured against FFmpeg: the core is only added to the high part, and is rounded to it.
                 let shift = set.shifts[c];
                 let scale = 1.0 / (1 << (24 - set.bits + shift)) as f32;
                 for (v, core) in data.iter_mut().zip(plane) {
@@ -545,7 +545,7 @@ impl Frame {
             let scale = (1 << (24 - set.bits)) as f32;
             for (c, data) in set.data.into_iter().enumerate() {
                 let place = set.places.get(c).or(plain.get(planes.len())).copied().unwrap_or(31);
-                // Mer än så ryms inte i ljudet som kodades.
+                // More than this does not fit in the audio that was encoded.
                 let most = 1 << (set.bits - 1);
                 planes.push((place, data.into_iter().map(|v| v.clamp(-most, most - 1) as f32 * scale).collect()));
             }
@@ -554,7 +554,7 @@ impl Frame {
     }
 }
 
-/// Reflektionerna i avsnitt 8.5.4, gånger 2^16.
+/// The reflections in clause 8.5.4, times 2^16.
 static REFLECTION: [u16; 128] = [
     0, 3070, 5110, 7140, 9156, 11154, 13132, 15085, 17010, 18904, 20764, 22588, 24373, 26117, 27818, 29474, 31085,
     32648, 34164, 35631, 37049, 38418, 39738, 41008, 42230, 43404, 44530, 45609, 46642, 47630, 48575, 49477, 50337,

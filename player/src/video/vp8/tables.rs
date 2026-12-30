@@ -1,8 +1,8 @@
-//! Tabeller ur RFC 6386, avsnitt 11.5, 13.4, 13.5 och 14.1. Uttagna med ett
-//! program ur textversionen, inte avskrivna för hand.
+//! Tables from RFC 6386, sections 11.5, 13.4, 13.5 and 14.1. Extracted by a
+//! program from the text version, not copied by hand.
 #![cfg_attr(rustfmt, rustfmt_skip)]
 
-/// Sannolikheter för läget i ett block, efter läget ovanför och till vänster.
+/// Probabilities for the mode of a block, by the modes above and to the left.
 pub static KEY_BLOCK_MODES: [[[u8; 9]; 10]; 10] = [
     [
         [231, 120, 48, 89, 115, 113, 120, 152, 112],
@@ -126,7 +126,7 @@ pub static KEY_BLOCK_MODES: [[[u8; 9]; 10]; 10] = [
     ],
 ];
 
-/// Hur troligt det är att en sannolikhet byts ut.
+/// How likely it is that a probability is replaced.
 pub static COEF_UPDATES: [[[[u8; 11]; 3]; 8]; 4] = [
     [
         [
@@ -298,7 +298,7 @@ pub static COEF_UPDATES: [[[[u8; 11]; 3]; 8]; 4] = [
     ],
 ];
 
-/// Sannolikheterna vid en nyckelbild.
+/// The probabilities at a key frame.
 pub static COEF_DEFAULTS: [[[[u8; 11]; 3]; 8]; 4] = [
     [
         [
@@ -470,7 +470,7 @@ pub static COEF_DEFAULTS: [[[[u8; 11]; 3]; 8]; 4] = [
     ],
 ];
 
-/// Kvantisering av första koefficienten.
+/// Quantization of the first coefficient.
 pub static DC_QUANT: [u8; 128] = [
     4, 5, 6, 7, 8, 9, 10, 10, 11, 12, 13, 14, 15, 16, 17, 17,
     18, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24, 25, 25, 26, 27, 28,
@@ -482,7 +482,7 @@ pub static DC_QUANT: [u8; 128] = [
     122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 143, 145, 148, 151, 154, 157,
 ];
 
-/// Kvantisering av de andra.
+/// Quantization of the others.
 pub static AC_QUANT: [u16; 128] = [
     4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
     20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,

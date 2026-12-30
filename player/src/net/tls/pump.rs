@@ -1,6 +1,6 @@
-//! För en kryptering som sköter sig själv på egna trådar, som den i Apples
-//! Network.framework: flyttar det krypterade mellan den och vår förbindelse.
-//! Så gäller proxy, tidsgränser och avbrott som vanligt.
+//! For an encryption that runs by itself on its own threads, like the one in Apple's
+//! Network.framework: moves the encrypted data between it and our connection. That way proxies,
+//! deadlines and interruptions apply as usual.
 use crate::net::error::{Error, Kind};
 use crate::net::socket::{Socket, Stream};
 use crate::net::wait::source;
@@ -9,39 +9,38 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Krypteringen. Inget här får vänta: svaren kommer genom `Mail`.
+/// The encryption. Nothing here may wait: the answers come through `Mail`.
 pub trait Machine: Send {
-    /// Krypterat från servern. Svaras med `Mail::digested` när det är taget.
+    /// Encrypted from the server. Answered with `Mail::digested` when it is taken.
     fn feed(&mut self, raw: &[u8]);
-    /// Servern har stängt, och allt den skickade är taget.
+    /// The server has closed, and everything it sent is taken.
     fn end(&mut self);
-    /// Krypterar. Svaras med `Mail::raw` och sedan `Mail::sealed`.
+    /// Encrypts. Answered with `Mail::raw` and then `Mail::sealed`.
     fn seal(&mut self, plain: &[u8]);
-    /// Ber om högst så mycket av det upplåsta. Svaras en gång när det finns
-    /// något, med `Mail::plain`, eller med `Mail::closed` eller `Mail::drained`
-    /// när allt är lämnat.
+    /// Asks for at most this much of the decrypted data. Answered once when there is something, with
+    /// `Mail::plain`, or with `Mail::closed` or `Mail::drained` when everything is delivered.
     fn want(&mut self, most: usize);
 }
 
 #[derive(Default)]
 struct Letters {
-    /// Att skicka till servern.
+    /// To send to the server.
     raw: Vec<u8>,
     plain: Vec<u8>,
-    /// Hur mycket av `plain` som är läst.
+    /// How much of `plain` has been read.
     read: usize,
-    /// Så mycket har krypteringen fått men inte tagit.
+    /// How much the encryption has been given but not taken.
     undigested: usize,
     sealing: bool,
     wanting: bool,
     ready: bool,
     closed: bool,
     failed: Option<String>,
-    /// Felet var svaret på `want`: allt upplåst före det är lämnat.
+    /// The error was the answer to `want`: everything decrypted before it is delivered.
     drained: bool,
 }
 
-/// Det krypteringen svarar, från vilken tråd som helst.
+/// What the encryption answers, from any thread.
 pub struct Mail {
     letters: Mutex<Letters>,
     bell: UnixStream,
@@ -61,7 +60,7 @@ impl Mail {
 
     fn tell(&self, what: impl FnOnce(&mut Letters)) {
         what(&mut self.letters());
-        // Är det fullt har den redan ringt.
+        // If it is full it has already rung.
         let _ = (&self.bell).write(&[1]);
     }
 
@@ -84,17 +83,17 @@ impl Mail {
         });
     }
 
-    /// Uppkopplingen är klar och certifikatet godkänt.
+    /// The connection is ready and the certificate approved.
     pub fn ready(&self) {
         self.tell(|l| l.ready = true);
     }
 
-    /// Servern har sagt hej då, och allt före det är lämnat.
+    /// The server has said goodbye, and everything before that is delivered.
     pub fn closed(&self) {
         self.tell(|l| l.closed = true);
     }
 
-    /// Som `failed`, men som svar på `want`.
+    /// Like `failed`, but as an answer to `want`.
     pub fn drained(&self, why: String) {
         self.tell(|l| {
             l.failed.get_or_insert(why);
@@ -102,7 +101,7 @@ impl Mail {
         });
     }
 
-    /// Det första felet är det som säger varför. Mer upplåst kan komma efter det.
+    /// The first error is the one that says why. More decrypted data can come after it.
     pub fn failed(&self, why: String) {
         self.tell(|l| {
             l.failed.get_or_insert(why);
@@ -111,22 +110,22 @@ impl Mail {
 }
 
 pub enum Refused {
-    /// Krypteringen kom aldrig i gång. Inget är skickat, så någon annan kan ta över.
+    /// The encryption never got going. Nothing has been sent, so someone else can take over.
     Silent(Socket),
     Failed(Error),
 }
 
-/// Så länge får krypteringen fundera innan den säger sitt första ord.
+/// How long the encryption may think before it says its first word.
 const SILENCE: Duration = Duration::from_secs(2);
-/// Så länge väntar vi på det sista när servern har stängt.
+/// How long we wait for the last of it when the server has closed.
 const LAST: Duration = Duration::from_millis(500);
-/// Så länge ska den ha varit tyst innan den får veta att servern har stängt.
+/// How long it must have been silent before it is told that the server has closed.
 const QUIET: Duration = Duration::from_millis(50);
-/// Så mycket får vänta på att låsas upp.
+/// How much may wait to be decrypted.
 const UNDIGESTED: usize = 256 << 10;
-/// Så mycket läses och låses upp på en gång.
+/// How much is read and decrypted at once.
 const ROOM: usize = 64 << 10;
-/// Så mycket krypteras på en gång.
+/// How much is encrypted at once.
 const PART: usize = 16 << 10;
 
 pub fn open<M: Machine + 'static>(socket: Socket, start: impl FnOnce(Arc<Mail>) -> Option<M>, deadline: Instant) -> Result<Box<dyn Stream>, Refused> {
@@ -166,24 +165,24 @@ struct Secure<M> {
     heard: UnixStream,
     socket: Socket,
     buffer: Vec<u8>,
-    /// Servern har stängt.
+    /// The server has closed.
     ended: bool,
-    /// Så här gick den sönder, om servern inte bara stängde. Det som kom före
-    /// det gäller, till exempel varför den inte ville.
+    /// How it broke, if the server did not just close. What came before it applies, for example why the
+    /// server refused.
     broken: Option<Error>,
-    /// Och när krypteringen fick veta det.
+    /// And when the encryption was told.
     told: Option<Instant>,
 }
 
 impl<M: Machine> Secure<M> {
-    /// Tystar klockan. Ska göras innan breven läses, annars missas nästa.
+    /// Silences the bell. Must be done before the mail is read, otherwise the next one is missed.
     fn hush(&mut self) {
         let mut rings = [0; 64];
         while matches!((&self.heard).read(&mut rings), Ok(count) if count == rings.len()) {}
     }
 
-    /// Skickar det som väntar. Sedan väntar den tills något händer, och tar
-    /// emot från servern om `reading`.
+    /// Sends what is waiting. Then it waits until something happens, and receives from the server if
+    /// `reading`.
     fn turn(&mut self, reading: bool, deadline: Instant) -> Result<(), Error> {
         self.socket.check()?;
         let mut letters = self.mail.letters();
@@ -191,7 +190,7 @@ impl<M: Machine> Secure<M> {
         drop(letters);
         if !raw.is_empty() {
             return match self.socket.write_all(&raw, deadline) {
-                // Den kan ha svarat innan den stängde.
+                // It may have answered before it closed.
                 Err(e) if reading && matches!(e.kind, Kind::Io(_)) => {
                     self.broken = Some(e);
                     Ok(())
@@ -199,8 +198,8 @@ impl<M: Machine> Secure<M> {
                 result => result,
             };
         }
-        // Krypteringen kan ha mer upplåst som den inte har hunnit lämna, och ett
-        // slut går före det.
+        // The encryption can have more decrypted data that it has not had time to deliver, and an end
+        // overtakes it.
         let ending = self.ended && self.told.is_none() && undigested == 0;
         let limit = if ending { deadline.min(Instant::now() + QUIET) } else { deadline };
         let sources = [source(&self.heard), self.socket.source()];
@@ -218,7 +217,7 @@ impl<M: Machine> Secure<M> {
         Ok(())
     }
 
-    /// Det som har kommit från servern, utan att vänta.
+    /// What has arrived from the server, without waiting.
     fn receive(&mut self) {
         match self.socket.read_now(&mut self.buffer) {
             Ok(0) => self.ended = true,
@@ -234,18 +233,18 @@ impl<M: Machine> Secure<M> {
         }
     }
 
-    /// Varför det tog slut.
+    /// Why it ended.
     fn end(&self) -> Error {
         self.broken.clone().unwrap_or(Kind::Closed.into())
     }
 
-    /// Ett fel efter att servern stängt säger bara att den gjorde det.
+    /// An error after the server has closed only says that it did so.
     fn failure(&self) -> Option<Error> {
         let failed = self.mail.letters().failed.clone()?;
         Some(if self.told.is_some() { self.end() } else { Kind::Tls(failed).into() })
     }
 
-    /// Har servern stängt, och inget mer kommer?
+    /// Has the server closed, and nothing more is coming?
     fn over(&self) -> bool {
         self.told.is_some_and(|told| told.elapsed() >= LAST)
     }
@@ -278,8 +277,8 @@ impl<M: Machine> Secure<M> {
         }
     }
 
-    /// Det krypteringen vill säga servern innan vi går, till exempel att
-    /// certifikatet inte duger.
+    /// What the encryption wants to tell the server before we leave, for example that the certificate is
+    /// not good enough.
     fn farewell(&mut self) {
         let raw = std::mem::take(&mut self.mail.letters().raw);
         if !raw.is_empty() {
@@ -314,7 +313,7 @@ impl<M: Machine> Stream for Secure<M> {
                     letters.plain.clear();
                     letters.read = 0;
                 }
-                // Så länge något kommer är det inte slut.
+                // As long as something comes it is not over.
                 self.told = self.told.map(|_| Instant::now());
                 return Ok(count);
             }
@@ -323,8 +322,8 @@ impl<M: Machine> Stream for Secure<M> {
             if closed {
                 return Ok(0);
             }
-            // Många servrar stänger utan att säga hej då. HTTP vet själv om allt kom.
-            // Ett fel då får vänta tills det som är upplåst är hämtat.
+            // Many servers close without saying goodbye. HTTP itself knows whether everything arrived. An error
+            // then has to wait until what is decrypted has been fetched.
             if self.told.is_none() {
                 if let Some(error) = self.failure() {
                     return Err(error);
@@ -365,7 +364,7 @@ impl<M: Machine> Stream for Secure<M> {
     }
 
     fn is_idle(&mut self) -> bool {
-        // Biljetter efter uppkopplingen ser ut som ett svar tills de är upplåsta.
+        // Tickets after connecting look like an answer until they are decrypted.
         self.receive();
         if self.ended {
             return false;
@@ -397,8 +396,8 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{Sender, channel};
 
-    /// En låtsaskryptering i en egen tråd. Först säger båda ett ord, sedan
-    /// kommer poster: två byte längd och innehållet omvänt. Längden noll är hej då.
+    /// A pretend encryption in a thread of its own. First both say a word, then records come: two bytes
+    /// of length and the content reversed. Length zero is goodbye.
     struct Fake(Sender<Job>);
 
     enum Job {
@@ -421,7 +420,7 @@ mod tests {
             Self::slow(mail, Duration::ZERO)
         }
 
-        /// Så lång tid tar det att lämna ut något upplåst.
+        /// How long it takes to hand out something decrypted.
         fn slow(mail: Arc<Mail>, slow: Duration) -> Option<Self> {
             let (send, jobs) = channel();
             std::thread::spawn(move || {
@@ -435,7 +434,7 @@ mod tests {
                             size = data.len();
                             raw.extend(data);
                         }
-                        // Felet syns före det sista upplåsta.
+                        // The error shows before the last decrypted data.
                         Job::End => {
                             ended = true;
                             mail.failed("slut".into());
@@ -565,7 +564,7 @@ mod tests {
         assert_eq!(stream.read(&mut buffer, soon(2000)), Ok(0), "fortfarande slut");
     }
 
-    /// En svältad dator: servern har stängt långt innan allt är hämtat.
+    /// A starved computer: the server has closed long before everything is fetched.
     #[test]
     fn allt_kommer_fram_fast_servern_har_stangt() {
         let (socket, _cancel) = pair(|mut s| {
@@ -602,9 +601,9 @@ mod tests {
     fn fel_i_uppkopplingen() {
         let wrong = failure(|mut s| { let _ = s.write_all(b"nej!"); std::thread::sleep(Duration::from_millis(300)) }, 2000);
         assert_eq!(wrong.kind, Kind::Tls("fel hälsning".into()));
-        // Svaret och slutet kommer på en gång: då är det svaret som gäller.
+        // The answer and the end come at once: then the answer is what applies.
         assert_eq!(failure(|mut s| s.write_all(b"nej!").unwrap(), 2000).kind, Kind::Tls("fel hälsning".into()));
-        // Också när servern stänger utan att läsa vår hälsning.
+        // Also when the server closes without reading our greeting.
         let unread = failure(|mut s| { std::thread::sleep(Duration::from_millis(50)); s.write_all(b"nej!").unwrap() }, 2000);
         assert_eq!(unread.kind, Kind::Tls("fel hälsning".into()));
         let closed = failure(|mut s| { let _ = s.read(&mut [0; 4]); }, 2000);

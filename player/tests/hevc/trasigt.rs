@@ -1,5 +1,5 @@
-//! Trasiga strömmar. Vad som än kommer in får avkodaren inte krascha,
-//! hänga sig eller växa utan gräns, och det som kommer ut ska hänga ihop.
+//! Broken streams. Whatever comes in, the decoder must not crash,
+//! hang or grow without limit, and what comes out must be consistent.
 use crate::konformans;
 use crate::tools::{self, Random};
 use dopeplayer::demux::Packet;
@@ -10,8 +10,8 @@ use std::time::Duration;
 
 const SEED: u64 = 0x5eed_4e7c_0bad_2026;
 
-/// Små strömmar från libx265 med olika verktyg påslagna, som NAL-enheter
-/// utan startkod. Med HEVC_KONFORMANS kommer provströmmarna med.
+/// Small streams from libx265 with different tools enabled, as NAL units
+/// without start codes. With HEVC_KONFORMANS the test streams are included.
 pub fn sources() -> &'static [Vec<Vec<u8>>] {
     static STREAMS: OnceLock<Vec<Vec<Vec<u8>>>> = OnceLock::new();
     STREAMS.get_or_init(|| {
@@ -29,17 +29,17 @@ pub fn sources() -> &'static [Vec<Vec<u8>>] {
                 split(&tools::encode_as(&format!("testsrc2=size={size}:rate=25"), 24, options, params, "hevc"))
             })
             .collect();
-        // De största provströmmarna tar för lång tid för många omgångar.
+        // The largest test streams take too long for many rounds.
         streams.extend(konformans::streams().iter().filter(|(_, data)| data.len() < 300_000).map(|(_, data)| split(data)));
         streams
     })
 }
 
-/// Så många av strömmarna som kommer från libx265. De är små.
+/// This many of the streams come from libx265. They are small.
 pub const OWN: usize = 5;
 
-/// Förstör strömmen på ett ställe. Det som lånas från andra strömmar tas
-/// ur `others`.
+/// Damages the stream in one place. What is borrowed from other streams is taken
+/// from `others`.
 pub fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>, others: &[Vec<Vec<u8>>]) {
     if nals.is_empty() {
         return;
@@ -47,7 +47,7 @@ pub fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>, others: &[Vec<Vec<u8>>]) 
     let at = r.below(nals.len());
     let length = nals[at].len();
     match r.below(14) {
-        // Bitar slår om: i huvudet eller var som helst.
+        // Bits flip: in the header or anywhere.
         0..=5 if length > 0 => {
             let reach = if r.below(3) == 0 { length.min(40) } else { length };
             for _ in 0..1 + r.below(3) {
@@ -55,24 +55,24 @@ pub fn damage(r: &mut Random, nals: &mut Vec<Vec<u8>>, others: &[Vec<Vec<u8>>]) 
                 nals[at][bit / 8] ^= 0x80 >> (bit % 8);
             }
         }
-        // En byte blir vad som helst.
+        // A byte becomes anything.
         6 if length > 0 => nals[at][r.below(length)] = r.below(256) as u8,
-        // Enheten tar slut i förtid.
+        // The unit ends early.
         7 => nals[at].truncate(r.below(length + 1)),
-        // Enheten försvinner, kommer två gånger eller byter plats.
+        // The unit disappears, comes twice or changes place.
         8 => drop(nals.remove(at)),
         9 => nals.insert(at, nals[at].clone()),
         10 => {
             let other = r.below(nals.len());
             nals.swap(at, other);
         }
-        // En enhet ur en annan ström, till exempel andra parametrar.
+        // A unit from another stream, for example other parameters.
         11 | 12 => {
             let from = &others[r.below(others.len())];
             let pick = if r.flag() { r.below(from.len().min(4)) } else { r.below(from.len()) };
             nals.insert(at, from[pick].clone());
         }
-        // Skräp.
+        // Garbage.
         _ => {
             let garbage = (0..r.below(60)).map(|_| r.below(256) as u8).collect();
             nals.insert(at, garbage);
@@ -84,7 +84,7 @@ fn packet(data: &[u8], pts: Option<u64>, discontinuity: bool) -> Packet {
     Packet { track: 0, pts, discontinuity, data: data.to_vec(), ..Packet::default() }
 }
 
-/// Matar in strömmen på ett av flera sätt, med slumpade tider och hål.
+/// Feeds the stream in one of several ways, with random times and gaps.
 fn feed(r: &mut Random, nals: &[Vec<u8>]) -> (Vec<Frame>, Decoder) {
     let mut decoder = Decoder::new();
     decoder.set_threads(tools::threads());
@@ -96,7 +96,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> (Vec<Frame>, Decoder) {
     };
     let mut drain = |decoder: &mut Decoder| frames.extend(std::iter::from_fn(|| decoder.next_frame()));
     match r.below(3) {
-        // En byteström, styckad var som helst.
+        // A byte stream, cut anywhere.
         0 => {
             let stream = tools::stream(nals.iter().map(Vec::as_slice));
             let mut rest = &stream[..];
@@ -108,7 +108,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> (Vec<Frame>, Decoder) {
                 rest = after;
             }
         }
-        // Paket som slutar mellan två enheter, som i en transportström.
+        // Packets that end between two units, as in a transport stream.
         1 => {
             let mut rest = nals;
             while !rest.is_empty() {
@@ -118,7 +118,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> (Vec<Frame>, Decoder) {
                 rest = after;
             }
         }
-        // Enhet för enhet.
+        // Unit by unit.
         _ => {
             for nal in nals {
                 match r.below(40) {
@@ -136,7 +136,7 @@ fn feed(r: &mut Random, nals: &[Vec<u8>]) -> (Vec<Frame>, Decoder) {
     (frames, decoder)
 }
 
-/// Vad omgångarna gav, så att testet inte går igenom på tomgång.
+/// What the rounds gave, so that the test does not pass while idling.
 #[derive(Debug, Default)]
 struct Totals {
     frames: usize,
@@ -147,7 +147,7 @@ struct Totals {
     refused: u64,
 }
 
-/// Det som ska gälla vad som än kom in.
+/// What must hold whatever came in.
 fn sane(frames: &[Frame], decoder: &Decoder, units: usize, totals: &mut Totals) {
     assert!(frames.len() <= units, "{} bilder ur {units} enheter", frames.len());
     for frame in frames {
@@ -167,16 +167,16 @@ fn sane(frames: &[Frame], decoder: &Decoder, units: usize, totals: &mut Totals) 
     totals.refused += decoder.refused;
 }
 
-/// Bildernas innehåll och det som sägs om dem, för jämförelser.
+/// The content of the pictures and what is said about them, for comparisons.
 fn summary(frames: &[Frame]) -> Vec<(Vec<u8>, bool, Option<u64>, i32)> {
     frames.iter().map(|frame| (tools::bytes(frame), frame.damaged, frame.pts, frame.poc)).collect()
 }
 
-/// En omgång: en ström, förstörd och inmatad på ett slumpat sätt.
+/// One round: a stream, damaged and fed in a random way.
 fn round(n: u64, totals: &mut Totals) {
     let mut r = Random::round(SEED, n);
     let mut nals = sources()[r.below(sources().len())].clone();
-    // Var åttonde ström får vara som den är.
+    // Every eighth stream may stay as it is.
     let untouched = r.below(8) == 0;
     if !untouched {
         for _ in 0..1 + r.below(6) {
@@ -185,8 +185,8 @@ fn round(n: u64, totals: &mut Totals) {
     }
     let (frames, decoder) = feed(&mut r, &nals);
     sane(&frames, &decoder, nals.len(), totals);
-    // Samma byte ska ge samma bilder hur de än styckas, när inget i
-    // paketen skiljer dem åt.
+    // The same bytes must give the same pictures however they are cut, when nothing in
+    // the packets tells them apart.
     if n % 4 == 0 {
         let stream = tools::stream(nals.iter().map(Vec::as_slice));
         let (whole, _) = tools::decode(&[packet(&stream, None, false)]);
@@ -207,13 +207,13 @@ fn round(n: u64, totals: &mut Totals) {
 
 #[test]
 fn trasiga_strommar() {
-    // Med HEVC_OMGANG satt körs bara den omgången, för felsökning, och med
-    // HEVC_OMGANGAR så många omgångar som den säger.
-    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().expect("ett tal"));
+    // With HEVC_OMGANG set only that round is run, for debugging, and with
+    // HEVC_OMGANGAR as many rounds as it says.
+    let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().expect("a number"));
     let rounds = number("HEVC_OMGANGAR").unwrap_or(400);
     let only = number("HEVC_OMGANG");
     sources();
-    // Omgångarna går i en egen tråd, så att en som hänger sig märks.
+    // The rounds run in their own thread, so that one that hangs is noticed.
     let (report, progress) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         let mut totals = Totals::default();

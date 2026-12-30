@@ -1,6 +1,6 @@
-//! Provar att rita bilden direkt ur kortets minne: samma film från kortet och
-//! från programvaran, ritad med samma OpenGL och jämförd punkt för punkt.
-//! Utan fönster, så att det går att köra varsomhelst.
+//! Tests drawing the picture directly from the GPU's memory: the same film from the GPU and
+//! from software, drawn with the same OpenGL and compared pixel by pixel.
+//! Without a window, so that it can run anywhere.
 use crate::rapport::processor;
 use dopeplayer::demux::{Codec, Packet};
 use dopeplayer::gl::Renderer;
@@ -22,7 +22,7 @@ unsafe extern "C" {
     fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
-/// Windows har inget EGL att leta efter, och öppnar inget kort än.
+/// Windows has no EGL to look for, and does not open a GPU yet.
 #[cfg(not(unix))]
 unsafe fn dlopen(_: *const c_char, _: c_int) -> *mut c_void {
     null_mut()
@@ -33,17 +33,17 @@ unsafe fn dlsym(_: *mut c_void, _: *const c_char) -> *mut c_void {
     null_mut()
 }
 
-/// Anropar en funktion på adressen med heltal och pekare.
+/// Calls a function at the address with integers and pointers.
 macro_rules! call {
     ($at:expr, $out:ty, $($arg:expr => $kind:ty),*) => {{
         let at: *const c_void = $at;
-        assert!(!at.is_null(), "en funktion saknas i OpenGL eller EGL");
-        // SAFETY: typerna följer EGL:s och OpenGL:s beskrivning.
+        assert!(!at.is_null(), "a function is missing in OpenGL or EGL");
+        // SAFETY: the types follow the description of EGL and OpenGL.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> $out>(at)($($arg),*) }
     }};
 }
 
-/// OpenGL utan fönster, på ett av datorns kort, och en yta att rita på.
+/// OpenGL without a window, on one of the computer's GPUs, and a surface to draw on.
 pub struct Screen {
     get: Get,
     display: *mut c_void,
@@ -62,36 +62,36 @@ impl Drop for Screen {
 
 impl Screen {
     pub fn at(&self, name: &CStr) -> *const c_void {
-        // SAFETY: ett namn med avslutande nolla.
+        // SAFETY: a name with a terminating zero.
         unsafe { (self.get)(name.as_ptr()) }
     }
 
-    /// Som `at`, fri från ytan.
+    /// Like `at`, independent of the surface.
     #[allow(dead_code)]
     pub fn get(&self) -> impl Fn(&CStr) -> *const c_void + 'static {
         let get = self.get;
-        // SAFETY: som `at`.
+        // SAFETY: like `at`.
         move |name| unsafe { get(name.as_ptr()) }
     }
 
-    /// Ett sammanhang i taget på varje kort som EGL känner till, tills `f` är nöjd.
+    /// One context at a time on each GPU that EGL knows of, until `f` is satisfied.
     pub fn find<T>(f: impl FnMut(Self) -> Option<T>) -> Res<T> {
         Self::find_in(false, f)
     }
 
-    /// Med `es` OpenGL ES, som telefoner har.
+    /// With `es`, OpenGL ES, which phones have.
     pub fn find_in<T>(es: bool, mut f: impl FnMut(Self) -> Option<T>) -> Res<T> {
-        // SAFETY: systemets EGL, och funktionen har den typen.
+        // SAFETY: the system's EGL, and the function has that type.
         let get = unsafe {
             let library = dlopen(c"libEGL.so.1".as_ptr(), 2);
             let get = if library.is_null() { null_mut() } else { dlsym(library, c"eglGetProcAddress".as_ptr()) };
             if get.is_null() {
-                return Err("EGL finns inte på datorn".into());
+                return Err("EGL is not on this computer".into());
             }
             std::mem::transmute::<*mut c_void, Get>(get)
         };
         let at = |name: &CStr| -> *const c_void {
-            // SAFETY: som ovan.
+            // SAFETY: as above.
             unsafe { get(name.as_ptr()) }
         };
         let none = null_mut::<c_void>();
@@ -115,13 +115,13 @@ impl Screen {
                 return Ok(found);
             }
         }
-        Err(format!("OpenGL på samma kort går inte att få i gång utan fönster, av {count} kort i EGL"))
+        Err(format!("OpenGL on the same GPU can't be started without a window, of {count} GPUs in EGL"))
     }
 
     pub fn name(&self) -> String {
         let text = call!(self.at(c"glGetString"), *const c_char, 0x1f01 => u32);
-        // SAFETY: OpenGL:s egen text.
-        if text.is_null() { "okänt".into() } else { unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned() }
+        // SAFETY: OpenGL's own text.
+        if text.is_null() { "unknown".into() } else { unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned() }
     }
 
     pub fn resize(&mut self, w: i32, h: i32) -> Res<()> {
@@ -138,7 +138,7 @@ impl Screen {
         call!(self.at(c"glBindFramebuffer"), (), 0x8d40 => u32, self.framebuffer => u32);
         call!(self.at(c"glFramebufferRenderbuffer"), (), 0x8d40 => u32, 0x8ce0 => u32, 0x8d41 => u32, buffer => u32);
         if call!(self.at(c"glCheckFramebufferStatus"), u32, 0x8d40 => u32) != 0x8cd5 {
-            return Err(format!("OpenGL ger ingen yta på {w}x{h}"));
+            return Err(format!("OpenGL gives no surface of {w}x{h}"));
         }
         self.size = (w, h);
         Ok(())
@@ -160,7 +160,7 @@ impl Screen {
     }
 }
 
-/// Avkodar allt och lämnar bilderna i ordning. Några väntar i kö, som i spelaren.
+/// Decodes everything and returns the pictures in order. A few wait in a queue, as in the player.
 struct Film<'a> {
     decoder: Decoder,
     packets: std::slice::Iter<'a, Packet>,
@@ -168,12 +168,12 @@ struct Film<'a> {
     ended: bool,
 }
 
-/// Så många bilder ligger färdiga i förväg.
+/// This many pictures lie finished ahead.
 const AHEAD: usize = 4;
 
 impl<'a> Film<'a> {
     fn new(codec: Codec, packets: &'a [Packet], choice: &Choice) -> Res<Self> {
-        let mut decoder = Decoder::new(codec, &[]).ok_or("Avkodaren går inte att starta.")?;
+        let mut decoder = Decoder::new(codec, &[]).ok_or("The decoder can't be started.")?;
         decoder.use_card(choice);
         Ok(Self { decoder, packets: packets.iter(), ready: VecDeque::new(), ended: false })
     }
@@ -195,7 +195,7 @@ impl<'a> Film<'a> {
     }
 }
 
-/// Sant när varje bild ritades direkt från kortet och blev som från minnet.
+/// True when every picture was drawn directly from the GPU and came out as from memory.
 pub fn compare(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, screen: &mut Screen, renderer: &mut Renderer, out: &mut String) -> Res<bool> {
     let (mut count, mut direct, mut same, mut most) = (0, 0, 0, 0);
     let (mut card, mut software) = (Film::new(codec, packets, choice)?, Film::new(codec, packets, &Choice::No)?);
@@ -204,7 +204,7 @@ pub fn compare(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, 
         let (picture, other) = match (card.next(), software.next()) {
             (Some(picture), Some(other)) => (picture, other),
             (None, None) => break,
-            _ => return Err("olika många bilder".into()),
+            _ => return Err("a different number of pictures".into()),
         };
         let (w, h) = (picture.format.width as i32, picture.format.height as i32);
         screen.resize(w, h)?;
@@ -219,15 +219,15 @@ pub fn compare(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, 
     while let Some(route) = card.decoder.news() {
         let _ = writeln!(out, "  {route}");
     }
-    let _ = writeln!(out, "{direct} av {count} bilder ritades direkt från kortet");
-    let _ = writeln!(out, "{same} av {count} blev exakt som från programvaran, den största skillnaden är {most} steg av 255");
+    let _ = writeln!(out, "{direct} of {count} pictures were drawn straight from the GPU");
+    let _ = writeln!(out, "{same} of {count} were exactly as from the software, the largest difference is {most} steps of 255");
     let error = screen.error();
     if error != 0 {
-        let _ = writeln!(out, "OpenGL säger fel {error:#x}");
+        let _ = writeln!(out, "OpenGL reports error {error:#x}");
     }
     drop((card, software));
     let longer = vec![packets; again].concat();
-    for (name, on) in [("direkt", true), ("genom minnet", false)].into_iter().filter(|_| again > 0) {
+    for (name, on) in [("direkt", true), ("through memory", false)].into_iter().filter(|_| again > 0) {
         renderer.set_direct(on);
         let mut film = Film::new(codec, &longer, choice)?;
         let (start, used, mut count) = (Instant::now(), processor(), 0);
@@ -238,19 +238,19 @@ pub fn compare(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, 
         }
         screen.finish();
         let time = start.elapsed().as_secs_f64();
-        let _ = write!(out, "  {name}: {:.0} bilder/s", f64::from(count) / time.max(1e-6));
+        let _ = write!(out, "  {name}: {:.0} pictures/s", f64::from(count) / time.max(1e-6));
         if let Some((now, then)) = processor().zip(used) {
-            let _ = write!(out, ", {:.2} ms processortid per bild", (now - then).as_secs_f64() * 1e3 / f64::from(count.max(1)));
+            let _ = write!(out, ", {:.2} ms of processor time per picture", (now - then).as_secs_f64() * 1e3 / f64::from(count.max(1)));
         }
         out.push('\n');
     }
     renderer.draw(None, None, screen.framebuffer, 1, 1, true);
     renderer.set_direct(true);
-    // Tio bitar ligger på olika sätt i texturen, så där kan avrundningen skilja ett steg.
+    // Ten bits lie in different ways in the texture, so there the rounding can differ by one step.
     Ok(count > 0 && direct == count && most <= 1 && error == 0)
 }
 
-/// På datorns kort. `Err` när det inte går att prova här.
+/// On the computer's GPU. `Err` when it cannot be tested here.
 pub fn run(codec: Codec, packets: &[Packet], again: usize, out: &mut String) -> Res<bool> {
     let kind = match codec {
         Codec::H264 => card::Codec::H264,
@@ -261,7 +261,7 @@ pub fn run(codec: Codec, packets: &[Packet], again: usize, out: &mut String) -> 
     draw(codec, packets, again, &Choice::Direct, || card::reachable(kind), out)
 }
 
-/// Som `run`, med ett visst kort.
+/// Like `run`, with a certain GPU.
 #[allow(dead_code)]
 pub fn run_with(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, out: &mut String) -> Res<bool> {
     draw(codec, packets, again, choice, || Ok(()), out)
@@ -270,8 +270,8 @@ pub fn run_with(codec: Codec, packets: &[Packet], again: usize, choice: &Choice,
 fn draw(codec: Codec, packets: &[Packet], again: usize, choice: &Choice, reachable: impl Fn() -> Res<()>, out: &mut String) -> Res<bool> {
     let mut tried = Vec::new();
     let found = Screen::find(|screen| {
-        // SAFETY: sammanhanget är aktivt i den här tråden tills `screen` släpps,
-        // och `renderer` släpps före.
+        // SAFETY: the context is current in this thread until `screen` is dropped,
+        // and `renderer` is dropped before that.
         let result = unsafe { Renderer::new(&|name| screen.at(name)) }.and_then(|renderer| reachable().map(|()| renderer));
         match result {
             Ok(renderer) => Some((renderer, screen)),

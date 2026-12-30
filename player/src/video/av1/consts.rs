@@ -1,5 +1,5 @@
-//! Gjord av tables.py ur AV1-standarden (AOMedia, AV1 Bitstream & Decoding
-//! Process Specification). Ändra inte för hand.
+//! Made by tables.py from the AV1 standard (AOMedia, AV1 Bitstream & Decoding
+//! Process Specification). Do not edit by hand.
 
 #![allow(dead_code)]
 

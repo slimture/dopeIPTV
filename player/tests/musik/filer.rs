@@ -1,4 +1,4 @@
-//! Musikfilerna läses, spolas och har rätt längd, taggar och omslag.
+//! The music files are read, seeked and have the right length, tags and covers.
 use crate::common::{Temp, ffmpeg};
 use crate::verktyg::*;
 use dopeplayer::demux::Demuxer;
@@ -7,9 +7,9 @@ struct Sort {
     name: &'static str,
     args: &'static [&'static str],
     container: &'static str,
-    /// Så stort får felet mot ffmpeg vara.
+    /// How large the error against ffmpeg may be.
     most: f32,
-    /// Och tiden efter en spolning, i sekunder.
+    /// And the time after a seek, in seconds.
     exact: f64,
 }
 
@@ -66,14 +66,14 @@ fn check(sort: &Sort, wav: &[u8]) {
         let after = seek(&data, goal);
         let from = after.first.unwrap();
         let (rate, channels) = (f64::from(after.rate), after.channels);
-        // Hoppa förbi det som bara behövs för att komma i gång, och jämför med rätt plats.
+        // Skip past what is only needed to get going, and compare with the right place.
         let late = goal + 0.05;
         let own = &after.pcm[(((late - from) * rate).round() as usize * channels).min(after.pcm.len())..];
         let theirs = &right[(late * rate).round() as usize * channels..];
         assert!(from <= goal + sort.exact + 0.001, "{name} till {goal}: började vid {from}");
         assert!(after.read < data.len() - (data.len() as f64 * goal / 40.0) as usize + 700_000, "{name} till {goal}: läste {} av {}", after.read, data.len());
         if sort.exact < 0.01 {
-            // En nittiotusendel är lite mer än ett prov i 96 kHz.
+            // One ninety-thousandth is slightly more than a sample at 96 kHz.
             assert!(own.len().abs_diff(theirs.len()) <= channels, "{name} till {goal}: {} mot {}", own.len(), theirs.len());
             let (error, at) = worst(own, &right[right.len() - own.len()..]);
             assert!(error <= if name == "a.opus" { 0.03 } else { sort.most.max(1e-6) }, "{name} till {goal}: {error} vid {at}");
@@ -85,7 +85,7 @@ fn check(sort: &Sort, wav: &[u8]) {
 
 #[test]
 fn okand_langd_i_ett_ror() {
-    // Skrivna till ett rör: WAV och FLAC vet då inte hur långa de är.
+    // Written to a pipe: WAV and FLAC then do not know how long they are.
     let wav = music(6.0, 44_100);
     let right: Vec<f32> = ffmpeg(&["-i", "pipe:0", "-f", "f32le"], &wav).chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     for kind in ["wav", "flac"] {
@@ -97,7 +97,7 @@ fn okand_langd_i_ett_ror() {
     }
 }
 
-/// Åtta gånger åtta punkter, som JPEG.
+/// Eight times eight pixels, as JPEG.
 fn cover() -> Temp {
     Temp::with("omslag.jpg", &ffmpeg(&["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", "-f", "mjpeg"], &[]))
 }
@@ -108,7 +108,7 @@ fn taggar_langd_och_omslag() {
     let picture = ["-i", &cover.0, "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"];
     let text = ["-metadata", "title=Åska & regn", "-metadata", "artist=Prov", "-metadata", "album=Skivan", "-metadata", "track=3/12", "-metadata", "genre=Rock", "-metadata", "date=2024"];
     let gain = ["-metadata", "REPLAYGAIN_TRACK_GAIN=-6.5 dB", "-metadata", "REPLAYGAIN_ALBUM_PEAK=0.75"];
-    // Namn, val, om det finns omslag och om styrkan går att skriva.
+    // Name, options, whether there is a cover and whether the level can be written.
     let sorts: [(&str, &[&str], bool, bool); 9] = [
         ("t.flac", &["-c:a", "flac"], true, true),
         ("t.mp3", &["-c:a", "libmp3lame"], true, true),
@@ -146,7 +146,7 @@ fn marken_sist_i_filen_och_omslag_fore_flac() {
     let mp3 = [mp3, old].concat();
     let right = hear(&mp3);
     assert_eq!(right.tags.as_ref().and_then(|t| t.get("title")), Some("Gammal"));
-    // mp3gain skriver sitt före ID3v1.
+    // mp3gain writes its own before ID3v1.
     let item = |key: &str, value: &str| [&(value.len() as u32).to_le_bytes()[..], &[0; 4], key.as_bytes(), &[0], value.as_bytes()].concat();
     let items = [item("replaygain_track_gain", "-3.25 dB"), item("Title", "Ny")].concat();
     let foot = [&b"APETAGEX\xd0\x07\0\0"[..], &(items.len() as u32 + 32).to_le_bytes(), &2u32.to_le_bytes(), &[0; 12]].concat();
@@ -155,7 +155,7 @@ fn marken_sist_i_filen_och_omslag_fore_flac() {
     let tags = heard.tags.unwrap();
     assert_eq!((tags.get("title"), tags.get("genre"), tags.gains.track), (Some("Ny"), Some("Rock"), Some(-3.25)));
     assert!(heard.pcm == right.pcm && heard.duration == right.duration, "{} {:?} mot {} {:?}", heard.pcm.len(), heard.duration, right.pcm.len(), right.duration);
-    // Ett märke på en megabyte före fLaC.
+    // A tag of one megabyte before fLaC.
     let flac = file("fore.flac", &wav, &["-c:a", "flac"]);
     let size = 1 << 20;
     let tag = [&b"ID3\x04\0\0"[..], &[0, (size >> 14) as u8, 0, 0], &vec![0; size]].concat();
@@ -163,7 +163,7 @@ fn marken_sist_i_filen_och_omslag_fore_flac() {
     assert_eq!((heard.container, heard.pcm.len()), (Some("FLAC"), right.pcm.len()));
 }
 
-/// Strömmar av olika slag i rad, som i en radiostation som byter låt.
+/// Streams of different kinds in a row, like a radio station that changes song.
 fn chain() -> (Vec<u8>, usize) {
     let part = |name: &str, args: &[&str], seconds: f64| file(name, &music(seconds, 48_000), &[args, &["-metadata", &format!("title={name}")]].concat());
     let parts = [part("1.opus", &["-c:a", "libopus"], 2.0), part("2.ogg", &["-c:a", "libvorbis"], 3.0), part("3.ogg", &["-c:a", "flac"], 1.0), part("4.opus", &["-c:a", "libopus"], 2.5)];
@@ -204,7 +204,7 @@ fn skadade_filer_kraschar_inte_och_fastnar_inte() {
                 };
                 for round in 0..150 {
                     let mut bad = data.clone();
-                    // Många skador i huvudena, några i resten, och ibland ett stycke borta.
+                    // Many damages in the headers, some in the rest, and sometimes a piece gone.
                     let near = if round % 2 == 0 { 600 } else { bad.len() };
                     (0..next(12) + 1).for_each(|_| { let at = next(near.min(bad.len())); bad[at] = next(256) as u8; });
                     if round % 3 == 0 {

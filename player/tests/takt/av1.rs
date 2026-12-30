@@ -1,4 +1,4 @@
-//! AV1 i takt ur filer och genom nätet, och spolat.
+//! AV1 in sync from files and over the network, and seeked.
 use super::dash::dash;
 use super::mp4::{FMP4, SECONDS, give, hls, seeks, whole};
 use super::nat::{alone, net, server::Server};
@@ -49,7 +49,7 @@ fn spolar_med_av1_en_gang() {
         assert_eq!((seen.stats.dropped, seen.stats.damaged, seen.stats.stalls), (0, 0, 0), "{name}");
     };
     std::thread::scope(|scope| {
-        // Matroska till ett rör får ingen längd.
+        // Matroska to a pipe gets no length.
         for (name, data) in [("mkv", &mkv), ("mp4", &mp4)] {
             scope.spawn(move || done(name, watch(whole(data), 1.0, seeks(name == "mp4"))));
         }

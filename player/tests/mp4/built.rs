@@ -1,5 +1,5 @@
-//! Filer byggda för hand, för det som ffmpeg inte kan skriva. ffprobe är
-//! facit där den kan läsa dem, annars står det vid testet.
+//! Files built by hand, for what ffmpeg cannot write. ffprobe is the reference where it can read them,
+//! otherwise it says so at the test.
 use super::common::{Temp, ffprobe, hash};
 use super::{play, play_from, read};
 use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, mp4::Mp4Demuxer};
@@ -10,7 +10,7 @@ pub fn bx(kind: &[u8; 4], data: &[&[u8]]) -> Vec<u8> {
     [&(data.len() as u32 + 8).to_be_bytes()[..], kind, &data].concat()
 }
 
-/// Med version och flaggor, och sedan tal på fyra bytes.
+/// With version and flags, and then numbers of four bytes.
 pub fn full(kind: &[u8; 4], version: u8, flags: u32, words: &[u32]) -> Vec<u8> {
     let data: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
     bx(kind, &[&(u32::from(version) << 24 | flags).to_be_bytes(), &data])
@@ -20,7 +20,7 @@ fn wide(values: &[u64]) -> Vec<u32> {
     values.iter().flat_map(|v| [(v >> 32) as u32, *v as u32]).collect()
 }
 
-/// `elst` med en rad per klipp: längd i filmens steg och plats i spåret.
+/// `elst` with one row per edit: length in the steps of the movie and place in the track.
 fn edits(list: &[(u32, i32)]) -> Vec<u8> {
     let mut words = vec![list.len() as u32];
     list.iter().for_each(|e| words.extend([e.0, e.1 as u32, 0x1_0000]));
@@ -41,7 +41,7 @@ pub fn sound(kind: &[u8; 4], rate: u32, extra: &[u8]) -> Vec<u8> {
     bx(kind, &[&body, extra])
 }
 
-/// Ett spår: `medium` är till exempel `vide`. `outer` läggs i `trak`.
+/// A track: `medium` is for example `vide`. `outer` is put in `trak`.
 pub fn track(id: u32, medium: &[u8; 4], scale: u32, entry: &[u8], tables: &[Vec<u8>], outer: &[u8]) -> Vec<u8> {
     let mut place = vec![0, 0, id, 0, 10_000, 0, 0, 0, 0];
     place.extend([0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000, 64 << 16, 48 << 16]);
@@ -53,7 +53,7 @@ pub fn track(id: u32, medium: &[u8; 4], scale: u32, entry: &[u8], tables: &[Vec<
     bx(b"trak", &[&full(b"tkhd", 0, 3, &place), outer, &mdia])
 }
 
-/// Filmens klocka går i tusendelar.
+/// The clock of the movie runs in thousandths.
 pub fn moov(parts: &[Vec<u8>]) -> Vec<u8> {
     let mut header = vec![0, 0, 1000, 0, 0x1_0000, 0x100_0000, 0, 0];
     header.extend([0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000, 0, 0, 0, 0, 0, 0, 99]);
@@ -64,17 +64,17 @@ pub fn ftyp() -> Vec<u8> {
     bx(b"ftyp", &[b"isom\0\0\0\0isomiso6"])
 }
 
-/// Prov med eget innehåll och olika längd.
+/// Samples with their own content and different lengths.
 fn payload(number: u32, size: u32) -> Vec<u8> {
     (0..size).map(|n| (number * 31 + n * 7 + 1) as u8).collect()
 }
 
-/// Paketen från ett spår, som (tid, längd, innehåll).
+/// The packets from one track, as (time, length, content).
 fn listed(packets: &[Packet], track: u32) -> Vec<(u64, u64, Vec<u8>)> {
     packets.iter().filter(|p| p.track == track).map(|p| (p.pts.unwrap(), p.duration.unwrap(), p.data.clone())).collect()
 }
 
-/// Samma fil, men med format där ffprobe lämnar innehållet i fred.
+/// The same file, but with formats where ffprobe leaves the content alone.
 fn neutral(data: &[u8]) -> Vec<u8> {
     let mut data = data.to_vec();
     for (from, to) in [(b"vp08", b"cvid"), (b".mp3", b"Qclp")] {
@@ -87,7 +87,7 @@ fn neutral(data: &[u8]) -> Vec<u8> {
     data
 }
 
-/// Jämför tid, märkning och innehåll med ffprobe, spår för spår.
+/// Compares time, marking and content with ffprobe, track by track.
 fn same_as_ffprobe(name: &str, path: &str, packets: &[Packet], tracks: usize) {
     let theirs = ffprobe(&["-show_packets"], path);
     for index in 0..tracks {
@@ -97,7 +97,7 @@ fn same_as_ffprobe(name: &str, path: &str, packets: &[Packet], tracks: usize) {
         for (n, (a, b)) in a.iter().zip(b).enumerate() {
             assert_eq!(hash(&a.data), b["data_hash"], "{name} {index} {n}");
             let time = b["pts_time"].parse::<f64>().unwrap();
-            // Det som ligger före början får tiden noll hos oss.
+            // What lies before the start gets time zero with us.
             let time = if a.trim_start > 0 { time.max(0.0) } else { time };
             assert!((a.pts.unwrap() as f64 / 90_000.0 - time).abs() < 1.2e-5, "{name} {index} {n}: {:?} {time}", a.pts);
             assert_eq!(a.keyframe, b["flags"].starts_with('K'), "{name} {index} {n}");
@@ -105,7 +105,7 @@ fn same_as_ffprobe(name: &str, path: &str, packets: &[Packet], tracks: usize) {
     }
 }
 
-/// Fyrtio prov i klumpar om 3, 3, 5, 5, 5, 1, 1 och så vidare.
+/// Forty samples in chunks of 3, 3, 5, 5, 5, 1, 1 and so on.
 struct Layout {
     sizes: Vec<u32>,
     chunks: Vec<u32>,
@@ -118,7 +118,7 @@ impl Layout {
         Self { sizes: (0..40).map(size).collect(), chunks }
     }
 
-    /// Klumparna med ett hål mellan varje, och var de börjar.
+    /// The chunks with a gap between each, and where they start.
     fn data(&self, start: u64) -> (Vec<u8>, Vec<u64>) {
         let (mut data, mut places, mut sample) = (Vec::new(), Vec::new(), 0);
         for &count in &self.chunks {
@@ -143,8 +143,8 @@ fn small(kind: &[u8; 4], places: &[u64]) -> Vec<u8> {
     full(kind, 0, 0, &words)
 }
 
-/// Varje sätt att skriva storlekar och platser, `ctts` med tal under noll,
-/// och en takt som ändras på vägen.
+/// Every way to write sizes and places, `ctts` with numbers below zero, and a frame rate that changes
+/// along the way.
 #[test]
 fn tabeller_i_alla_former() {
     let bytes = |list: Vec<u8>| -> Vec<u32> {
@@ -173,7 +173,7 @@ fn tabeller_i_alla_former() {
                 full(b"stz2", 0, 0, &[&[bits, count], &bytes(list)[..]].concat())
             }
         };
-        // Var fjärde prov är en nyckelbild. Ordningen är I P B B: 0, 3, 1, 2.
+        // Every fourth sample is a key frame. The order is I P B B: 0, 3, 1, 2.
         let shift = [0i32, 200, -100, -100];
         let mut ctts = vec![count];
         (0..count).for_each(|n| ctts.extend([1, shift[n as usize % 4] as u32]));
@@ -200,7 +200,7 @@ fn tabeller_i_alla_former() {
             assert_eq!(p.data, payload(n as u32, layout.sizes[n]), "{name} {n}");
         }
         let path = Temp::with(&format!("tabell-{name}.mp4"), &file);
-        // ffprobe flyttar allt när en förskjutning är under noll, så där jämförs bara innehållet.
+        // ffprobe moves everything when an offset is below zero, so there only the content is compared.
         let theirs = ffprobe(&["-show_packets"], &path.0);
         assert!(packets.iter().map(|p| hash(&p.data)).eq(theirs.iter().map(|p| p["data_hash"].clone())), "{name}");
         let moved: Vec<_> = theirs.iter().map(|p| p["pts"].parse::<i64>().unwrap() * 36).collect();
@@ -208,7 +208,7 @@ fn tabeller_i_alla_former() {
     }
 }
 
-/// Platser över 4 GB, i en fil som nästan bara är hål.
+/// Places above 4 GB, in a file that is almost only holes.
 #[test]
 fn platser_over_fyra_gigabyte() {
     let layout = Layout::new(|n| 100 + n);
@@ -224,9 +224,9 @@ fn platser_over_fyra_gigabyte() {
     let movie = moov(&[track(1, b"vide", 2500, &picture(b"vp08", &[]), &tables, &[])]);
     let head = [ftyp(), movie].concat();
     let length = far + data.len() as u64;
-    // Storleken är också över 32 bitar.
+    // The size is above 32 bits too.
     let wide_head = [&1u32.to_be_bytes()[..], b"mdat", &(length - head.len() as u64).to_be_bytes()].concat();
-    // Bitar långt bort: en egen plats i `tfhd`, och ett register med stora tal.
+    // Fragments far away: a place of their own in `tfhd`, and an index with large numbers.
     let trex = |id| full(b"trex", 0, 0, &[id, 1, 0, 0, 0]);
     let empty = [full(b"stts", 0, 0, &[0]), full(b"stsc", 0, 0, &[0]), full(b"stsz", 0, 0, &[0, 0]), full(b"stco", 0, 0, &[0])];
     let entry = picture(b"vp08", &[]);
@@ -240,7 +240,7 @@ fn platser_over_fyra_gigabyte() {
             let mut words = vec![1];
             words.extend(wide(&[base]));
             words.extend([100, 200]);
-            // Den första är en nyckelbild, resten inte.
+            // The first is a key frame, the rest are not.
             let run = full(b"trun", 0, 5, &[10, 0, 0]);
             let rest = 0x1_0000;
             words.push(rest);
@@ -269,7 +269,7 @@ fn platser_over_fyra_gigabyte() {
         }
         let length = file.stream_position().unwrap();
         let mut file = std::fs::File::open(&path.0).unwrap();
-        // Bara vår läsare får veta vilket format det är.
+        // Only our reader is told which format it is.
         let restore = |mut data: Vec<u8>, at: u64| {
             let found = data.windows(4).position(|w| w == b"cvid").filter(|_| at < 1000);
             found.into_iter().for_each(|f| data[f..f + 4].copy_from_slice(b"vp08"));
@@ -294,7 +294,7 @@ fn platser_over_fyra_gigabyte() {
         let after = play_from(&mut demuxer, 1000, &mut source).packets;
         assert_eq!(after[0].pts, Some(first + if name == "tabell" { 25 } else { 20 } * 3600), "{name}");
         assert_eq!(after.last().unwrap().data, payload(39, sizes[39]), "{name}");
-        // Utan register, i en fil där det är gigabyte mellan bitarna.
+        // Without an index, in a file with gigabytes between the fragments.
         let mut demuxer = Mp4Demuxer::new();
         demuxer.seek(first + 25 * 3600, Some(length - 100));
         let after = play_from(&mut demuxer, 1000, &mut source);
@@ -303,16 +303,16 @@ fn platser_over_fyra_gigabyte() {
     }
 }
 
-/// Klipplistor med flera klipp, tomrum, klipp mitt i en ram och samma stycke
-/// två gånger. Facit är räknat för hand ur ISO 14496-12, 8.6.6: ffprobe
-/// skriver andra tider när ett klipp börjar mitt i en bild.
+/// Edit lists with several edits, empty space, edits in the middle of a frame and the same piece twice.
+/// The reference is worked out by hand from ISO 14496-12, 8.6.6: ffprobe writes other times when an
+/// edit starts in the middle of a picture.
 #[test]
 fn klipplistor() {
     let count = 40;
     let build = |list: &[(u32, i32)], medium: &[u8; 4]| {
         let head = ftyp();
         let data: Vec<u8> = (0..count).flat_map(|n| payload(n, 50)).collect();
-        // Bilder om 40 ms med en nyckelbild var tionde, eller ljud i ramar om 40 ms.
+        // Pictures of 40 ms with every tenth a key frame, or sound in frames of 40 ms.
         let mut tables = vec![
             full(b"stts", 0, 0, &[1, count, 40]),
             full(b"stsc", 0, 0, &[1, 1, count, 1]),
@@ -325,7 +325,7 @@ fn klipplistor() {
         }
         [head, bx(b"mdat", &[&data]), moov(&[track(1, medium, 1000, &entry, &tables, &edits(list))])].concat()
     };
-    // Vilket prov, när i ms, och hur många ms som ska bort i början och slutet.
+    // Which sample, when in ms, and how many ms are to be removed at the start and the end.
     type Want = Vec<(u32, u64, u64, u64)>;
     let run = |from: u32, to: u32, at: u64| -> Want { (from..to).map(|n| (n, at + u64::from(n - from) * 40, 0, 0)).collect() };
     let hidden = |from: u32, to: u32, at: u64| -> Want { (from..to).map(|n| (n, at, 40, 0)).collect() };
@@ -347,7 +347,7 @@ fn klipplistor() {
         }).collect();
         assert_eq!(got, want, "{name}");
         assert_eq!(packets.iter().filter(|p| p.discontinuity).count(), if matches!(name, "tva" | "igen" | "bakat") { 1 } else { 0 }, "{name}");
-        // Varje plats i filmen går att hoppa till.
+        // Every place in the movie can be seeked to.
         let whole = build(list, medium);
         for time in (0..700).step_by(13) {
             let mut demuxer = Mp4Demuxer::new();
@@ -361,13 +361,13 @@ fn klipplistor() {
     }
 }
 
-/// Hur platserna i en bit räknas har ändrats flera gånger. Samma innehåll ska
-/// komma ut oavsett.
+/// How the places in a fragment are counted has changed several times. The same content must come out
+/// regardless.
 #[test]
 fn aldre_regler_for_bitar() {
     let entries = [picture(b"vp08", &[]), sound(b".mp3", 1000, &[])];
     let empty = [full(b"stts", 0, 0, &[0]), full(b"stsc", 0, 0, &[0]), full(b"stsz", 0, 0, &[0, 0]), full(b"stco", 0, 0, &[0])];
-    // Förvalen står i `trex`: 100 steg, 60 bytes, och bilder är inte nycklar.
+    // The defaults are in `trex`: 100 steps, 60 bytes, and pictures are not key frames.
     let trex = [full(b"trex", 0, 0, &[1, 1, 100, 60, 0x1_0000]), full(b"trex", 0, 0, &[2, 1, 100, 60, 0])];
     let start = [
         ftyp(),
@@ -390,13 +390,13 @@ fn aldre_regler_for_bitar() {
                     let key = |flags: u32| if first { flags | 4 } else { flags };
                     let flags = |words: &[u32]| [words, if first { &[0][..] } else { &[] }].concat();
                     let (head, run) = match rule {
-                        // Platsen räknas från filens början.
+                        // The place is counted from the start of the file.
                         "fran-filen" => {
                             let base = wide(&[at + u64::from(size) + 8]);
                             (full(b"tfhd", 0, 1, &[id, base[0], base[1]]), full(b"trun", 0, key(1), &flags(&[5, before])))
                         }
                         "moof" => (full(b"tfhd", 0, 0x2_0000, &[id]), full(b"trun", 0, key(1), &flags(&[5, size + 8 + before]))),
-                        // Den första räknas från `moof`, nästa där den förra slutade.
+                        // The first is counted from `moof`, the next from where the previous one ended.
                         _ if first => (full(b"tfhd", 0, 0, &[id]), full(b"trun", 0, key(1), &flags(&[5, size + 8]))),
                         _ => (full(b"tfhd", 0, 0, &[id]), full(b"trun", 0, 0, &[5])),
                     };
@@ -421,7 +421,7 @@ fn aldre_regler_for_bitar() {
         assert!(packets.iter().filter(|p| p.track == 1).enumerate().all(|(n, p)| p.keyframe == (n % 5 == 0)), "{rule}");
         let path = Temp::with(&format!("{rule}.mp4"), &neutral(&file));
     same_as_ffprobe(rule, &path.0, &packets, 2);
-        // Utan tider finns inget att söka på: då räknas de ihop från början.
+        // Without times there is nothing to search on: then they are added up from the start.
         for (length, time) in [(Some(file.len() as u64), 1_700), (None, 1_700), (None, 100), (Some(file.len() as u64), 2_400)] {
             let mut demuxer = Mp4Demuxer::new();
             demuxer.seek(time * 90, length);
@@ -434,8 +434,8 @@ fn aldre_regler_for_bitar() {
     }
 }
 
-/// Bild och ljud var för sig i filen: de ska ändå komma ut tillsammans, utan
-/// ett hopp för varje paket.
+/// Picture and sound each on their own in the file: they must still come out together, without a seek
+/// for every packet.
 #[test]
 fn daligt_blandade_filer() {
     let (count, big, little) = (1500u32, 4000u32, 400u32);
@@ -467,14 +467,14 @@ fn daligt_blandade_filer() {
     }
     println!("{} hopp för {} s, som mest {:.1} s isär", played.jumps, count / 25, apart as f64 / 90_000.0);
     assert!(apart < 5 * 90_000 && played.jumps < 80);
-    // Innehållet är långt, så huvudet ligger efter det som `neutral` letar i.
+    // The content is long, so the header lies after what `neutral` searches in.
     let place = file.len() - moov_size;
     let path = Temp::with("isar.mp4", &[&file[..place], &neutral(&file[place..])].concat());
     same_as_ffprobe("isar", &path.0, &played.packets, 2);
 }
 
-/// Undertexter som ffmpeg inte skriver. Inget eget facit finns: formen är
-/// den i ISO 14496-30.
+/// Subtitles that ffmpeg does not write. There is no separate reference: the form is the one in ISO
+/// 14496-30.
 #[test]
 fn webvtt_och_ttml() {
     let cue = |text: &str, place: &str| bx(b"vttc", &[&bx(b"sttg", &[place.as_bytes()]), &bx(b"payl", &[text.as_bytes()])]);
@@ -513,7 +513,7 @@ fn webvtt_och_ttml() {
     assert_eq!(texts, want.map(|(a, b, c, d, e)| (a, b, c, d.to_string(), e.to_string())));
 }
 
-/// Ett enkelt ljudspår med tio prov, för det som gäller hela filen.
+/// A simple audio track with ten samples, for what applies to the whole file.
 fn simple(at: u32, outer: &[u8]) -> Vec<u8> {
     let tables = [
         full(b"stts", 0, 0, &[1, 10, 40]),
@@ -528,7 +528,7 @@ fn ten() -> Vec<u8> {
     (0..10).flat_map(|n| payload(n, 50)).collect()
 }
 
-/// Gamla QuickTime-filer: packat huvud, språk med nummer, och namn på spåret.
+/// Old QuickTime files: packed header, languages by number, and a name on the track.
 #[test]
 fn packat_huvud_och_gamla_sprak() {
     let head = ftyp();
@@ -537,7 +537,7 @@ fn packat_huvud_och_gamla_sprak() {
     let place = track.windows(2).position(|w| w == [0x55, 0xc4]).unwrap();
     track[place..place + 2].copy_from_slice(&[0, 5]);
     let movie = neutral(&moov(&[track]));
-    // Deflate utan packning: huvudet i ett enda stycke, och summan efteråt.
+    // Deflate without packing: the header in one single piece, and the checksum afterward.
     let length = movie.len() as u16;
     let (a, b) = movie.iter().fold((1u32, 0u32), |(a, b), &v| ((a + u32::from(v)) % 65_521, (b + a + u32::from(v)) % 65_521));
     let packed = [&[0x78, 1, 1][..], &length.to_le_bytes(), &(!length).to_le_bytes(), &movie, &(b << 16 | a).to_be_bytes()].concat();
@@ -551,8 +551,8 @@ fn packat_huvud_och_gamla_sprak() {
     same_as_ffprobe("cmov", &Temp::with("cmov.mov", &file).0, &packets, 1);
 }
 
-/// `mdat` utan storlek, en avklippt fil, och ett huvud som ligger sist i
-/// något som inte går att hoppa i.
+/// `mdat` without a size, a cut-off file, and a header that lies last in something that cannot be
+/// seeked in.
 #[test]
 fn ofullstandiga_filer() {
     let head = ftyp();
@@ -574,12 +574,12 @@ fn ofullstandiga_filer() {
     assert_eq!(read(&last, 64).1.len(), 10);
     let mut forward = Mp4Demuxer::forward_only();
     assert_eq!(play(&mut forward, &last, 64).packets.len(), 0);
-    assert!(forward.error().unwrap().contains("ligger sist"), "{:?}", forward.error());
+    assert!(forward.error().unwrap().contains("is at the end"), "{:?}", forward.error());
     let (demuxer, _) = read(&last[..head.len() + 300], 64);
-    assert!(demuxer.error().unwrap().contains("huvud saknas"), "{:?}", demuxer.error());
+    assert!(demuxer.error().unwrap().contains("header is missing"), "{:?}", demuxer.error());
 }
 
-/// En sändning skickar huvudet om och om igen, och ibland ett nytt.
+/// A broadcast sends the header over and over, and sometimes a new one.
 #[test]
 fn nytt_huvud_mitt_i() {
     let head = ftyp();
@@ -594,15 +594,15 @@ fn nytt_huvud_mitt_i() {
     let mut demuxer = Mp4Demuxer::forward_only();
     let packets = play(&mut demuxer, &first, 50).packets;
     assert_eq!((packets.len(), demuxer.tracks()[0].audio.unwrap().rate), (10, 1000));
-    // Som när HLS byter till en ny del: platserna räknas från där den börjar.
+    // Like when HLS switches to a new part: the places are counted from where it starts.
     demuxer.discontinuity();
     let packets = play(&mut demuxer, &part(0, 2000), 50).packets;
     assert_eq!((packets.len(), demuxer.tracks()[0].audio.unwrap().rate, demuxer.losses), (10, 2000, 0));
     assert!(packets[0].discontinuity);
 }
 
-/// En sändning som byter från TS till MP4 och tillbaka, med ljudet för sig i
-/// ett tredje slag. Bitarna kommer en i taget, som från nätet.
+/// A broadcast that switches from TS to MP4 and back, with the sound on its own in a third kind. The
+/// segments come one at a time, as from the network.
 #[test]
 fn formatet_kan_bytas_mitt_i() {
     let sound = |name, more: &str| super::film(name, &format!("-map 1 -t 1 -c:a mp2 {more}")).read();
@@ -628,22 +628,22 @@ fn formatet_kan_bytas_mitt_i() {
         data.push(out);
         demuxer.restart();
     }
-    // Bildens eget står först, men det för sig är det som väljs.
+    // The picture's own comes first, but the separate one is the one selected.
     assert!(demuxer.tracks().iter().map(|t| t.default).eq([false, true]));
     assert!(data[0][0] == data[0][1] && data[0][0].len() > 10_000);
     assert!(data[1..].iter().all(|d| d[1].is_empty() && d[0] == data[0][0]));
     assert_eq!(errors, 0);
 }
 
-/// Krypterade filer från ffmpeg: det ska sägas rakt ut, och det som inte är
-/// krypterat ska gå att spela.
+/// Encrypted files from ffmpeg: it must be said straight out, and what is not encrypted must be
+/// playable.
 #[test]
 fn krypterade_spar() {
     let key = "-encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 0123456789abcdef0123456789abcdef";
     for (name, args, want) in [
-        ("krypterad.mp4", format!("-map 0 -map 1 -c:v libx264 -preset veryfast -c:a aac {key}"), "bilden är krypterad"),
-        ("krypterad.m4a", format!("-map 1 -c:a aac {key}"), "ljudet är krypterat"),
-        ("krypterad-bitar.mp4", format!("-map 0 -c:v libx264 -preset veryfast {key} -movflags frag_keyframe+empty_moov"), "bilden är krypterad"),
+        ("krypterad.mp4", format!("-map 0 -map 1 -c:v libx264 -preset veryfast -c:a aac {key}"), "the picture is encrypted"),
+        ("krypterad.m4a", format!("-map 1 -c:a aac {key}"), "the sound is encrypted"),
+        ("krypterad-bitar.mp4", format!("-map 0 -c:v libx264 -preset veryfast {key} -movflags frag_keyframe+empty_moov"), "the picture is encrypted"),
     ] {
         let (demuxer, packets) = read(&super::film(name, &args).read(), 5000);
         assert!(demuxer.error().is_some_and(|e| e.starts_with(want)), "{name}: {:?}", demuxer.error());
@@ -652,7 +652,7 @@ fn krypterade_spar() {
     }
 }
 
-/// Tiden följer med hur filen är delad, inte hur den läses.
+/// The time follows how the file is divided, not how it is read.
 #[test]
 fn bitarnas_storlek_spelar_ingen_roll() {
     for (name, args) in [

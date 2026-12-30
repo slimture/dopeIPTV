@@ -1,4 +1,4 @@
-//! Inspelning med en egen förbindelse, eller ur en fil.
+//! Recording with a connection of its own, or from a file.
 use super::timeline::{SECOND, WRAP};
 use super::{Done, Fail, Goal, Options, Recording, Tap};
 use super::mux::{first_apart, sounds};
@@ -9,32 +9,32 @@ use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::{Duration, Instant};
 
-/// Så mycket läses i var ände av en fil för att se hur lång den är.
+/// This much is read at each end of a file to see how long it is.
 const LOOK: u64 = 4 << 20;
-/// Och så mycket sparas medan det inte är klart om det går att spola.
+/// And this much is kept while it is not clear whether seeking works.
 const HELD: usize = 64 << 20;
 
-/// Så länge väntar vi på att en fil ska bli längre, om den inte har blivit det förut.
+/// We wait this long for a file to grow, if it has not done so before.
 const FIRST: Duration = Duration::from_secs(4);
-/// Och när den har det. Många skriver bitar på sex till tio sekunder åt gången.
+/// And when it has. Many write pieces of six to ten seconds at a time.
 const PATIENCE: Duration = Duration::from_secs(15);
-/// Så ofta frågas servern, och så många gånger om filen aldrig har vuxit.
+/// The server is asked this often, and this many times if the file has never grown.
 const ASK: Duration = Duration::from_secs(2);
 const REFUSALS: usize = 2;
 const NAP: Duration = Duration::from_millis(200);
 
-/// Väntar på ett program som fortfarande skrivs.
+/// Waits for a program that is still being written.
 #[derive(Default)]
 struct Growing {
     grew: bool,
-    /// Allt som finns är läst, sedan dess.
+    /// Everything there is has been read, since then.
     rests: Option<Instant>,
     asked: Option<Instant>,
     refused: usize,
 }
 
 impl Growing {
-    /// Allt är läst. Sant när det kan komma mer, och då har vi väntat en stund.
+    /// Everything is read. True when more may come, and then we have waited a while.
     fn waits(&mut self, input: &mut Source) -> bool {
         let rested = self.rests.get_or_insert_with(Instant::now).elapsed();
         if !self.grew && !input.is_fresh() || rested > if self.grew { PATIENCE } else { FIRST } {
@@ -64,52 +64,52 @@ impl Growing {
         }
     }
 
-    /// Det kom data. Var det slut nyss har filen vuxit.
+    /// Data came. If it had just ended the file has grown.
     fn came(&mut self) {
         self.grew |= self.rests.is_some();
         (self.rests, self.refused) = (None, 0);
     }
 }
 
-/// Den som får det som läses.
+/// The one who gets what is read.
 pub(crate) trait Listener {
-    /// De här svarar falskt när det räcker.
+    /// These return false when it is enough.
     fn tracks(&mut self, tracks: &[Track]) -> bool;
     fn packet(&mut self, packet: Packet) -> bool;
     fn is_over(&self) -> bool;
-    /// Finns det något här att ta emot?
+    /// Is there anything here to receive?
     fn is_worth(&self, tracks: &[Track]) -> bool;
-    /// Har något paket kommit?
+    /// Has any packet come?
     fn has_any(&self) -> bool {
         true
     }
-    /// Förbindelsen bröts och är tillbaka, något fattas, eller något annat börjar.
+    /// The connection broke and is back, something is missing, or something else starts.
     fn lost(&mut self) {}
     fn hole(&mut self) {}
     fn new_part(&mut self) {}
-    /// Så lång är den ungefär, i sekunder.
+    /// It is roughly this long, in seconds.
     fn expect(&mut self, _seconds: f64) {}
-    /// Vad det är som läses, och om det är utan slut.
+    /// What it is that is being read, and whether it is without an end.
     fn origin(&mut self, _container: Option<&'static str>, _endless: bool) {}
-    /// Det som kommer nu hör till den här tiden från början, i 90 kHz.
+    /// What comes now belongs to this time from the start, in 90 kHz.
     fn landed(&mut self, _time: i64) {}
-    /// Tiderna i paketen som kommer är tiderna i källan.
+    /// The times in the packets that come are the times in the source.
     fn own_times(&mut self) {}
-    /// Så många bitar har inte funnits på servern.
+    /// This many segments have not existed on the server.
     fn missing(&mut self, _count: u64) {}
-    /// Ett ljud som ska hämtas ur en egen lista, eller inget sådant. Inget: det som blir.
+    /// A sound to be fetched from a playlist of its own, or no such. Nothing: whatever it becomes.
     fn choice(&self, _tracks: &[Track]) -> Option<Option<usize>> {
         None
     }
-    /// Härifrån ska den läsas, i sekunder.
+    /// It is to be read from here, in seconds.
     fn start(&self) -> f64 {
         0.0
     }
-    /// Är det ett fel när en fil tar slut före det som den själv säger?
+    /// Is it an error when a file ends before what it says itself?
     fn wants_all(&self) -> bool {
         false
     }
-    /// Behöver veta hur lång också en fil i TS är, vad det än kostar i läsning.
+    /// Needs to know how long also a file in TS is, whatever it costs in reading.
     fn measures(&self) -> bool {
         self.start() > 0.0
     }
@@ -167,19 +167,19 @@ impl Listener for Tap {
     }
 }
 
-/// Sparar allt från `input` i en ny fil. Språken gäller ljud som ligger för sig,
-/// där bara ett hämtas.
+/// Saves everything from `input` in a new file. The languages apply to sounds that lie separately,
+/// where only one is fetched.
 pub fn start(input: Source, path: &str, keys: Keys, languages: &[String]) -> Result<Recording, String> {
     let options = Options { languages: languages.to_vec(), ..Options::default() };
     start_as(vec![input], Goal::File(path.into()), keys, options)
 }
 
-/// Sparar allt från `inputs`, den ena efter den andra som en enda film.
+/// Saves everything from `inputs`, one after another as one single film.
 pub fn start_as(inputs: Vec<Source>, goal: Goal, keys: Keys, options: Options) -> Result<Recording, String> {
     start_with(inputs, goal, keys, options, None, None).map_err(|e| e.text)
 }
 
-/// `trouble` är någon annans, när det är den som har förbindelsen.
+/// `trouble` belongs to someone else, when that is who has the connection.
 pub(crate) fn start_with(
     mut inputs: Vec<Source>, goal: Goal, keys: Keys, options: Options, trouble: Option<Trouble>, done: Option<Done>,
 ) -> Result<Recording, Fail> {
@@ -202,10 +202,10 @@ pub(crate) fn start_with(
 
 pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> Result<(), Fail> {
     let mut inputs = VecDeque::from(inputs);
-    let Some(mut input) = inputs.pop_front() else { return Err("det finns inget att läsa".into()) };
+    let Some(mut input) = inputs.pop_front() else { return Err("there is nothing to read".into()) };
     let mut own = keys.within(&input.vault());
     let mut length = input.length();
-    // Längden på den första säger inget om alla.
+    // The length of the first says nothing about all of them.
     let mut expected = if inputs.is_empty() && !tap.measures() { seconds(&mut input, length)? } else { None };
     let mut demuxer: Option<Auto> = None;
     let mut chunk = vec![0; 64 << 10];
@@ -213,11 +213,11 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
     let (mut told, mut told_length) = (false, !inputs.is_empty());
     let mut start = Some(tap.start()).filter(|&s| s > 0.0).map(|s| (s * SECOND as f64) as i64);
     let mut held: Vec<Packet> = Vec::new();
-    // Är det sagt vad tiderna i paketen betyder, och så många bitar som har saknats.
+    // Whether it has been said what the times in the packets mean, and how many segments have been missing.
     let (mut timed, mut missing) = (false, 0);
-    // Ljudet någon har valt, och var det ska börja.
+    // The sound someone has chosen, and where it is to start.
     let (mut picked, mut begins) = (tap.choice(&[]).is_none(), None);
-    // En egen ström som ligger i ett stycke som bilden har lämnat. Dess tider gäller inte här.
+    // A separate stream that lies in a part that the picture has left. Its times do not apply here.
     let mut late = None;
     let mut shut = scrambled::Wait::default();
     let mut growing = Growing::default();
@@ -229,7 +229,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             feed.turn(demuxer.turn(), false);
         }
         let kind = match input.next(&mut chunk) {
-            // Bara den sista kan pågå än. Den som avbryter får svar i nästa varv.
+            // Only the last one can still be going on. Whoever aborts gets an answer in the next round.
             Ok(Chunk::End) if inputs.is_empty() && start.is_none() && demuxer.as_mut().is_some_and(Auto::goes_on) && growing.waits(&mut input) => Chunk::Nothing,
             Ok(kind) => {
                 if let Chunk::Data(_) = kind {
@@ -237,9 +237,9 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                 }
                 kind
             }
-            // Vi blev avbrutna, och det är inget fel.
+            // We were aborted, and that is not an error.
             Err(_) if input.cancel().is_some_and(|c| c.is_cancelled()) => return Ok(()),
-            // Det som är läst är med, men det är felet som ska sägas.
+            // What has been read is included, but it is the error that is to be reported.
             Err(error) => {
                 let _ = finish(demuxer, &own, tap, &mut tracks);
                 return Err(error.fail());
@@ -261,7 +261,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
         }
         let measures = tap.measures();
         match kind {
-            // I TS finns inget längre fram att leta efter.
+            // In TS there is nothing further ahead to look for.
             Chunk::Data(_) if demuxer.is_none() => {
                 let new = Auto::new(length.filter(|_| measures || chunk[0] != 0x47), own.clone());
                 demuxer = Some(if measures { new } else { new.straight() });
@@ -283,7 +283,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                 }
                 Chunk::Done | Chunk::Behind(_) => demuxer.finish_lane(),
                 Chunk::Lost | Chunk::Skipped => {
-                    // Det som är helt hör till det förra.
+                    // What is whole belongs to the previous one.
                     if start.is_none() && !hand_over(demuxer, &own, tap, &mut tracks, late)? {
                         return Ok(());
                     }
@@ -301,7 +301,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
         }
         let mut end = kind == Chunk::End;
         if let Some(demuxer) = &mut demuxer {
-            // Slutet kan vara ett svar på vägen till rätt plats.
+            // The end may be an answer on the way to the right place.
             if end && let Some(jump) = demuxer.next_jump() {
                 input.go(jump)?;
                 end = false;
@@ -317,13 +317,13 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                 tap.origin(list.or(demuxer.container()), live);
                 let given = matches!(input, Source::Stream(_) | Source::Pipe(..));
                 if !std::mem::replace(&mut timed, true) && (!live || given) {
-                    // Den läsare som inte kan spola i en sådan fil säger tiden som den står.
+                    // A reader that cannot seek in such a file gives the time as it stands.
                     let raw = !demuxer.is_measured() && list.is_none() && matches!(demuxer.container(), Some("MPEG-TS" | "MPEG-PS" | "FLV"));
                     if raw || given { tap.landed(0) } else { tap.own_times() }
                 }
             }
             if let Some(time) = start.filter(|_| !demuxer.tracks().is_empty()) {
-                // Är det inte dags att hoppa än sparas det så länge.
+                // If it is not time to jump yet it is kept meanwhile.
                 let there = match &mut input {
                     Source::Net(feed) if feed.can_seek_time() => {
                         feed.seek_time(time);
@@ -340,7 +340,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                         end = false;
                         true
                     }
-                    // Går det inte att spola tas allt som är läst.
+                    // If seeking does not work everything read is taken.
                     _ => end || length.is_none() || held.iter().map(|p| p.data.len()).sum::<usize>() > HELD,
                 };
                 held.extend(std::iter::from_fn(|| demuxer.next_packet()));
@@ -354,7 +354,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
                     }
                 }
             }
-            // Numren gäller först när bildens egna spår är kända.
+            // The numbers apply only once the picture's own tracks are known.
             if start.is_none() && !picked && !demuxer.tracks().is_empty() && !demuxer.awaits_picture() {
                 picked = true;
                 if let (Source::Net(feed), Some(lane)) = (&mut input, tap.choice(demuxer.tracks())) {
@@ -377,7 +377,7 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
             }
         }
         if end && tap.wants_all() && tap.has_any() && is_cut_short(&input, demuxer.as_ref()) {
-            return Err(Fail::new(Cause::Missing, CUT_SHORT));
+            return Err(Fail::new(Cause::Cut, CUT_SHORT));
         }
         if end {
             let Some(next) = inputs.pop_front() else { return empty(tap, &tracks, demuxer.as_ref().and_then(|d| Some((unplayable(d, &own), d.error()?)))) };
@@ -390,20 +390,20 @@ pub(crate) fn read(inputs: Vec<Source>, tap: &mut dyn Listener, keys: &Keys) -> 
     }
 }
 
-pub(crate) const CUT_SHORT: &str = "filen tog slut för tidigt";
+pub(crate) const CUT_SHORT: &str = "the file ended too early";
 
-/// Servern kan stänga mitt i en film utan att det syns på förbindelsen, när den inte har sagt hur
-/// lång den är. Då är det filen själv som får svara.
+/// The server may close in the middle of a film without it showing on the connection, when it has not
+/// said how long the film is. Then it is the file itself that has to answer.
 pub(crate) fn is_cut_short(input: &Source, demuxer: Option<&Auto>) -> bool {
     let listed = matches!(input, Source::Net(feed) if feed.list().is_some());
     !listed && demuxer.is_some_and(Auto::is_cut_short)
 }
 
-/// Ungefär hur lång en fil i TS är, som inte själv säger det: takten i början och
-/// tiden i slutet. Gissar hellre för långt än för kort.
+/// Roughly how long a file in TS is, which does not say so itself: the rate at the start and
+/// the time at the end. Rather guesses too long than too short.
 fn seconds(input: &mut Source, length: Option<u64>) -> Result<Option<f64>, String> {
     let (Some(length), Source::File(file)) = (length, input) else { return Ok(None) };
-    // Första och sista tiden i en bit av filen, och hur stor biten var.
+    // The first and last time in a piece of the file, and how large the piece was.
     let mut look = |from: u64| -> std::io::Result<Option<(i64, i64, u64)>> {
         let mut data = Vec::new();
         file.seek(SeekFrom::Start(from))?;
@@ -425,7 +425,7 @@ fn seconds(input: &mut Source, length: Option<u64>) -> Result<Option<f64>, Strin
     Ok(Some(whole.filter(|w| (pace / 6.0..pace * 4.0).contains(w)).unwrap_or(pace)))
 }
 
-/// Det som finns att spara lämnas vidare. Falskt när ingen tar emot det.
+/// What there is to save is passed on. False when nobody receives it.
 fn hand_over(demuxer: &mut Auto, keys: &Keys, tap: &mut dyn Listener, tracks: &mut Vec<Track>, late: Option<usize>) -> Result<bool, Fail> {
     if tracks != demuxer.tracks() {
         *tracks = demuxer.tracks().to_vec();
@@ -439,14 +439,14 @@ fn hand_over(demuxer: &mut Auto, keys: &Keys, tap: &mut dyn Listener, tracks: &m
             return Ok(false);
         }
     }
-    // Till exempel en låst film utan nyckel.
+    // For example an encrypted film without a key.
     match demuxer.error().or(demuxer.shut_out()) {
         Some(error) if !tap.is_worth(tracks) => Err(Fail::new(unplayable(demuxer, keys), error)),
         _ => Ok(!tap.is_over()),
     }
 }
 
-/// Orsaken till läsarens fel.
+/// The cause of the reader's error.
 fn unplayable(demuxer: &Auto, keys: &Keys) -> Cause {
     if demuxer.lacks_key() { keys.vault().cause() } else { Cause::Format }
 }
@@ -460,7 +460,7 @@ fn finish(demuxer: Option<Auto>, keys: &Keys, tap: &mut dyn Listener, tracks: &m
 }
 
 fn empty(tap: &dyn Listener, tracks: &[Track], error: Option<(Cause, &str)>) -> Result<(), Fail> {
-    // Till exempel en film med huvudet sist, där det inte går att hoppa tillbaka.
+    // For example a film with the header last, where it is not possible to jump back.
     if let Some((cause, error)) = error.filter(|_| !tap.has_any()) {
         return Err(Fail::new(cause, error));
     }
@@ -468,7 +468,7 @@ fn empty(tap: &dyn Listener, tracks: &[Track], error: Option<(Cause, &str)>) -> 
         return Ok(());
     }
     let codecs: Vec<_> = tracks.iter().map(|t| t.codec).collect();
-    // Finns det något känt är det formatet på filen som inte räcker.
+    // If there is something known, it is the format of the file that is not enough.
     let known = codecs.iter().any(|c| !matches!(c, Codec::Unknown(_)));
-    Err(Fail::new(if known { Cause::Container } else { Cause::Format }, format!("Inget att spara. Spår: {codecs:?}")))
+    Err(Fail::new(if known { Cause::Container } else { Cause::Format }, format!("Nothing to save. Tracks: {codecs:?}")))
 }

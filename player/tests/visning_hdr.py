@@ -1,11 +1,11 @@
-"""HDR i ett riktigt Qt-fönster i Wayland, i en osynlig mutter som säger att skärmen är i HDR. Körs för hand:
+"""HDR in a real Qt window in Wayland, in an invisible mutter that says that the screen is in HDR. Run by hand:
 
     DOPEPLAYER_LIB=.../libdopeplayer.so QT_QPA_PLATFORM=wayland WAYLAND_DEBUG=client \\
         dbus-run-session -- mutter --debug-control --headless --wayland --no-x11 --virtual-monitor 800x600 \\
-        -- python3 tests/visning_hdr.py HDRFILM VANLIGFILM
+        -- python3 tests/visning_hdr.py HDRFILM NORMALFILM
 
-Filmerna ska vara minst tio sekunder. Skriver hur jämnt de gick i varje läge, och `wp_color` i det som
-WAYLAND_DEBUG skriver visar vad servern fick veta. Hur det ser ut syns bara på en riktig skärm.
+The films must be at least ten seconds. Prints how evenly they ran in each mode, and `wp_color` in what
+WAYLAND_DEBUG prints shows what the server was told. How it looks can only be seen on a real screen.
 """
 import os
 import subprocess
@@ -25,7 +25,7 @@ window.show()
 
 
 def screen(hdr):
-    """Mutter börjar eller slutar säga att skärmen är i HDR."""
+    """Mutter starts or stops saying that the screen is in HDR."""
     subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.DebugControl", "--object-path", "/org/gnome/Mutter/DebugControl",
                     "--method", "org.freedesktop.DBus.Properties.Set", "org.gnome.Mutter.DebugControl", "ForceHDR", f"<{str(hdr).lower()}>"],
                    check=True, stdout=subprocess.DEVNULL)

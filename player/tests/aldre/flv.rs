@@ -1,4 +1,4 @@
-//! FLV: samma paket som ffprobe, hopp och skada.
+//! FLV: the same packets as ffprobe, seeks and damage.
 use super::common::{ffmpeg, ffprobe};
 use super::tid;
 use super::{Drive, SECOND, film, random};
@@ -58,7 +58,7 @@ fn samma_paket_som_ffprobe() {
                     assert_eq!(ours.len(), theirs.len(), "{name}: {which}");
                     for (a, b) in ours.iter().zip(&theirs) {
                         assert_eq!(a.pts.unwrap(), b["pts"].parse::<u64>().unwrap() * 90, "{name}: {which}");
-                        // Med startkoder och parametrar blir bilden lite längre.
+                        // With start codes and parameters the picture gets a little longer.
                         let size: usize = b["size"].parse().unwrap();
                         assert!(a.data.len() == size || track.codec.is_video() && a.data.len() > size, "{name}: {} {size}", a.data.len());
                         assert!(which == "a" || a.keyframe == b["flags"].starts_with('K'), "{name}");
@@ -97,7 +97,7 @@ fn hoppar_i_flv() {
     println!("högst {most} hopp i filen");
 }
 
-/// En server som startar om skickar ett nytt huvud, och skräp ska inte stoppa något.
+/// A server that restarts sends a new header, and junk must not stop anything.
 #[test]
 fn trasig_och_omstartad_flv() {
     let data = film("trasig.flv", 4, &format!("-map 0 -map 1 {}", FILMS[0].1)).read();
@@ -106,7 +106,7 @@ fn trasig_och_omstartad_flv() {
         &[],
     );
     let (_, packets) = straight(&[&data[..], &other].concat(), 5000);
-    assert_eq!(pictures(&packets, 9, Codec::H264, &[]), (150, 0), "bilden byter storlek mitt i");
+    assert_eq!(pictures(&packets, 9, Codec::H264, &[]), (150, 0), "the picture changes size midway");
     let mut random = random(3);
     let mut slowest = Duration::ZERO;
     let mut count = 0;
@@ -131,7 +131,7 @@ fn trasig_och_omstartad_flv() {
     }
     println!("200 skadade filer, {count} paket, långsammast {slowest:?}");
     assert!(count > 20_000 && slowest < Duration::from_secs(1));
-    // En ny läsare mitt i filen vet redan vad den ska göra.
+    // A new reader in the middle of the file already knows what to do.
     let mut fork = straight(&data, 5000).0.fork();
     fork.discontinuity();
     fork.push(&data[data.len() / 2..]);

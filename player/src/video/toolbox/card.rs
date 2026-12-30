@@ -1,18 +1,18 @@
-//! VideoToolbox som ett grafikkort bland andra.
+//! VideoToolbox as one GPU among others.
 use super::{Codec, Engine, Fault, System};
 use crate::video::card::{self, Reply};
 use crate::video::{av1, h264, hevc, vp9};
 
 pub struct Card<S: System> {
     engine: Engine<S>,
-    /// Bilderna ska ritas direkt när det går.
+    /// The pictures are to be drawn directly when possible.
     direct: bool,
-    /// Den senaste bilden är fält, som flätas ihop i datorns minne.
+    /// The latest picture is fields, which are woven together in the computer's memory.
     fields: bool,
 }
 
 impl<S: System> Card<S> {
-    /// `any`: även systemets programvara duger.
+    /// `any`: the system's software decoder will do as well.
     pub fn new(system: S, codec: Codec, any: bool) -> Self {
         Self { engine: Engine::new(system, codec, !any), direct: false, fields: false }
     }
@@ -23,7 +23,7 @@ impl<S: System> Card<S> {
     }
 }
 
-/// Varför den som ritar inte kan ta bilden som den är. Metal kan alltid det.
+/// Why the one drawing cannot take the picture as it is. Metal always can.
 fn hinder() -> Option<&'static str> {
     #[cfg(target_os = "macos")]
     return crate::gl::iosurface::refused();
@@ -31,7 +31,7 @@ fn hinder() -> Option<&'static str> {
     None
 }
 
-/// Datorns modell och systemets version, som "MacBookPro18,3, 26.1 (25B78)".
+/// The computer's model and the system's version, like "MacBookPro18,3, 26.1 (25B78)".
 #[cfg(target_vendor = "apple")]
 pub fn version() -> String {
     use std::ffi::{CStr, c_char, c_int, c_void};
@@ -41,7 +41,7 @@ pub fn version() -> String {
     let read = |name: &CStr| {
         let mut text = [0u8; 64];
         let mut size = text.len();
-        // SAFETY: `size` är så mycket som får plats i `text`.
+        // SAFETY: `size` is as much as fits in `text`.
         let code = unsafe { sysctlbyname(name.as_ptr(), text.as_mut_ptr().cast(), &mut size, std::ptr::null(), 0) };
         let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
         if code == 0 { String::from_utf8_lossy(&text[..end]).into_owned() } else { "?".into() }
@@ -66,7 +66,7 @@ impl<S: System> card::Engine for Card<S> {
         "VideoToolbox".into()
     }
 
-    /// Avkodaren följer med systemet.
+    /// The decoder comes with the system.
     fn driver(&self) -> String {
         version()
     }
@@ -76,9 +76,9 @@ impl<S: System> card::Engine for Card<S> {
     }
 
     fn path(&self) -> Option<String> {
-        self.direct.then(|| match hinder().or(self.fields.then_some("den är sammanflätad")) {
-            Some(why) => format!("bilden går genom datorns minne: {why}"),
-            None => "bilden visas direkt från kortet".into(),
+        self.direct.then(|| match hinder().or(self.fields.then_some("it is interlaced")) {
+            Some(why) => format!("the picture goes through the computer's memory: {why}"),
+            None => "the picture is shown straight from the GPU".into(),
         })
     }
 

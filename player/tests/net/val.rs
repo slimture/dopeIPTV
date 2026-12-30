@@ -1,4 +1,4 @@
-//! HLS: valet av kvalitet och språk medan det spelas.
+//! HLS: the choice of quality and language while playing.
 use super::server::{Server, respond};
 use super::hasty;
 use dopeplayer::net::{Chunk, Feed, Options};
@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 const MASTER: &str = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\n/tung/l\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n/latt/l\n";
 
-/// Bitar på en tiondel, där den tunga är långsam de `slow` första gångerna.
+/// Segments of a tenth, where the heavy one is slow the first `slow` times.
 fn server(count: usize, slow: u64) -> Server {
     let heavy = AtomicU64::new(0);
     Server::single(move |r, s| {
@@ -24,7 +24,7 @@ fn server(count: usize, slow: u64) -> Server {
     })
 }
 
-/// Vilken variant bitarna kom ifrån, en bokstav per bit, och hur många byten som sades.
+/// Which variant the segments came from, one letter per segment, and how many switches were reported.
 fn taken(waits: f32, count: usize, slow: u64) -> (String, usize) {
     let server = server(count, slow);
     let mut feed = Feed::new(&server.url("/m"), Options { waits, ..hasty() }).unwrap();
@@ -39,7 +39,7 @@ fn taken(waits: f32, count: usize, slow: u64) -> (String, usize) {
 
 #[test]
 fn tillbaka_till_den_tyngre_nar_natet_racker_igen() {
-    // Lugnet är 20 s gånger 0,02, och dubbelt så långt efter ett fall.
+    // The calm is 20 s times 0.02, and twice as long after a drop.
     let start = Instant::now();
     let (taken, breaks) = taken(0.02, 160, 2);
     println!("{taken} på {:?}", start.elapsed());
@@ -51,7 +51,7 @@ fn tillbaka_till_den_tyngre_nar_natet_racker_igen() {
 
 #[test]
 fn pendlar_aldrig() {
-    // Den tunga räcker aldrig till. Utan väntan syns gränsen för antalet försök.
+    // The heavy one is never enough. Without waiting the limit on the number of attempts shows.
     let (taken, breaks) = taken(0.0, 100, u64::MAX);
     assert_eq!(taken, format!("tt{0}tt{0}tt{1}", "llll", "l".repeat(100 - 14)));
     assert_eq!(breaks, 5);
@@ -80,7 +80,7 @@ fn spraket_som_onskas() {
         let mut feed = Feed::new(&server.url("/m"), Options { languages, ..hasty() }).unwrap();
         super::everything(&mut feed).unwrap();
         let asked: Vec<String> = server.requests()[before..].iter().map(|r| r.path.clone()).collect();
-        // Bara listorna som behövs: huvudlistan, bilden och ett ljud.
+        // Only the lists that are needed: the main list, the picture and one sound.
         assert_eq!(asked.len(), 5, "{asked:?}");
         assert_eq!(asked.iter().filter(|p| p.starts_with(want)).count(), 2, "{asked:?}");
         assert_eq!(feed.listed().len(), 4);

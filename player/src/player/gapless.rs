@@ -1,9 +1,9 @@
-//! Låt efter låt utan glapp. Nästa öppnas innan den förra är slut och läses in i
-//! samma ström, så att ljudkortet aldrig märker skarven. Tiderna i kön går vidare,
-//! och `base` är vad som ska dras ifrån för att få tiden i låten.
+//! Song after song without a gap. The next one is opened before the previous one ends and is read
+//! into the same stream, so that the audio device never notices the splice. The times in the queue go
+//! on, and `base` is what must be subtracted to get the time in the song.
 //!
-//! Går det inte att skarva, för att det är bild i någon av dem eller en sändning,
-//! byts det på vanligt sätt när den förra är slut.
+//! If they cannot be spliced, because there is picture in one of them or it is a live stream, the
+//! change is made in the usual way when the previous one ends.
 use super::pulse::Event;
 use super::{Join, Player, Poll, SECOND, Shared, Source, State, can_show, decoder, songs::Songs};
 use crate::demux::{Demuxer, Packet, Track, auto::Auto, chapters::Chapter, keys::Keys, scrambled};
@@ -13,47 +13,47 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Så långt före slutet öppnas nästa.
+/// How long before the end the next one is opened.
 const EARLY: i64 = 10 * SECOND;
-/// Så ofta ses det efter om det är dags.
+/// How often it is checked whether it is time.
 pub const NAP: Duration = Duration::from_millis(100);
 
-/// Öppnar det som ska spelas sedan. Kan anropas flera gånger.
+/// Opens what should be played next. Can be called several times.
 pub type Opener = Arc<dyn Fn() -> Result<Source, String> + Send + Sync>;
 
-/// Det läsaren har för en låt, film eller kanal.
+/// What the reader has for a song, film or channel.
 pub(super) struct Item {
     pub input: Source,
     pub length: Option<u64>,
     pub demuxer: Option<Auto>,
-    /// Text och andra ljud, tills bilden har visat hur tiderna ska räknas.
+    /// Text and other sounds, until the picture has shown how the times should be counted.
     pub waiting: VecDeque<Packet>,
     pub latest: Option<i64>,
     pub counted: usize,
     pub join: Join,
     pub video: Option<u32>,
-    /// Ljud och text för sig som vi har bett om.
+    /// Separate sound and text that we have asked for.
     pub asked: (Option<usize>, Option<usize>),
     pub keys: Keys,
-    /// Allt är läst, och listans spår är sagda.
+    /// Everything has been read, and the tracks of the list have been announced.
     pub end: bool,
     pub told: bool,
-    /// Den ska skarvas på det förra, och vi vet inte än om det går.
+    /// It is to be spliced onto the previous one, and we do not know yet whether that works.
     pub entering: bool,
-    /// Bilden ska varken hämtas, avkodas eller visas.
+    /// The picture should be neither fetched, decoded nor shown.
     pub only_sound: bool,
     pub scrambled: scrambled::Wait,
     pub seam: Seam,
     pub growth: super::growth::Growth,
 }
 
-/// Var i kön låten ligger.
+/// Where in the queue the song is.
 #[derive(Default)]
 pub(super) struct Seam {
-    /// Hit räcker den förra. Den första tiden hamnar där.
+    /// The previous one lasts to here. The first time ends up there.
     from: Option<i64>,
     pub base: i64,
-    /// Hit räcker ljudet som är läst, och tiden för det senaste paketet.
+    /// The sound that has been read lasts to here, and the time of the latest packet.
     until: Option<(i64, i64)>,
 }
 
@@ -76,7 +76,7 @@ impl Item {
         }
     }
 
-    /// Räcker det som är läst för att säga om den går att skarva? Då svaret.
+    /// Is what has been read enough to say whether it can be spliced? Then the answer.
     pub fn fits(&self) -> Option<bool> {
         let tracks = self.demuxer.as_ref().map_or(&[][..], |d| d.tracks());
         let broken = self.demuxer.as_ref().is_some_and(|d| d.error().is_some());
@@ -88,7 +88,7 @@ impl Item {
         Some(!broken && !live && has(decoder::can_play) && (self.only_sound || !has(can_show)))
     }
 
-    /// Den hör till det som spelas från och med nu.
+    /// It belongs to what is playing from now on.
     pub fn enter(&mut self, from: i64) {
         (self.entering, self.seam.from, self.latest) = (false, Some(from), Some(from));
     }
@@ -100,7 +100,8 @@ impl Item {
 
 impl Seam {
 
-    /// Från tiden i låten till tiden i kön. Den första hamnar där den förra slutade.
+    /// From the time in the song to the time in the queue. The first one ends up where the previous one
+    /// ended.
     pub fn place(&mut self, time: Option<i64>) -> Option<i64> {
         if let (Some(time), Some(from)) = (time, self.from) {
             (self.base, self.from) = (from - time, None);
@@ -108,12 +109,12 @@ impl Seam {
         time.map(|t| t + self.base)
     }
 
-    /// Skillnaden, när den är känd.
+    /// The difference, when it is known.
     pub fn known(&self) -> Option<i64> {
         self.from.is_none().then_some(self.base)
     }
 
-    /// Ett ljudpaket är läst.
+    /// An audio packet has been read.
     pub fn sound(&mut self, time: Option<i64>, packet: &Packet) {
         let Some(time) = time else { return };
         let before = self.until.map_or(0, |u| time - u.1).clamp(0, SECOND);
@@ -122,9 +123,9 @@ impl Seam {
     }
 }
 
-/// Låten som hörs medan nästa redan läses.
+/// The song that is heard while the next one is already being read.
 pub(super) struct Leaving {
-    /// Från den här tiden i kön hörs nästa.
+    /// From this time in the queue the next one is heard.
     until: i64,
     base: i64,
     next: Opener,
@@ -144,19 +145,19 @@ pub(super) struct Leaving {
 #[derive(Default)]
 pub(super) struct Queue {
     next: Option<Opener>,
-    /// Den får vänta tills det här är slut.
+    /// It has to wait until this one is over.
     alone: bool,
-    /// Läsaren har öppnat nästa men inte skarvat den än.
+    /// The reader has opened the next one but not spliced it yet.
     pub joining: bool,
-    /// Läsaren ska tillbaka till låten som hörs.
+    /// The reader should go back to the song that is heard.
     pub undo: bool,
     pub leaving: Option<Leaving>,
     base: i64,
-    /// Nästa paket är det första i en låt.
+    /// The next packet is the first one in a song.
     pub begins: bool,
-    /// För dem som har skarvats på: den som hörs, och den som läses.
+    /// For those that have been spliced on: the one that is heard, and the one being read.
     cancels: Vec<Option<Cancel>>,
-    /// Så många gånger har det gått vidare till nästa av sig självt.
+    /// How many times it has moved on to the next one by itself.
     passed: u64,
 }
 
@@ -167,7 +168,7 @@ impl Queue {
 }
 
 impl State {
-    /// Nästa låt, om det är dags att öppna den och den kan gå att skarva.
+    /// The next song, if it is time to open it and it may be possible to splice.
     pub(super) fn due(&self, ends: Option<i64>) -> Option<Opener> {
         let q = &self.queue;
         let whole = self.has_audio && !self.has_video && !self.live && !self.gave_up;
@@ -186,13 +187,13 @@ impl State {
         self.queue.next.is_some()
     }
 
-    /// Läsaren har öppnat nästa. Den som byter eller stänger ska kunna avbryta det.
+    /// The reader has opened the next one. Whoever changes or closes must be able to cancel it.
     pub(super) fn joins(&mut self, cancel: Option<Cancel>) {
         self.queue.joining = true;
         self.queue.cancels.push(cancel);
     }
 
-    /// Den går inte att skarva, och får komma sedan.
+    /// It cannot be spliced, and has to come afterwards.
     pub(super) fn waits(&mut self) {
         self.queue.alone = true;
         if std::mem::take(&mut self.queue.joining) && let Some(cancel) = self.queue.cancels.pop().flatten() {
@@ -200,7 +201,8 @@ impl State {
         }
     }
 
-    /// Härifrån läses nästa låt. Ger platsen i kön, eller inget när någon hann före.
+    /// From here the next song is read. Gives the position in the queue, or none when someone got there
+    /// first.
     pub(super) fn enter(&mut self, input: &Source, ends: Option<i64>) -> Option<i64> {
         let until = ends.or(self.fronts[1])?;
         if self.queue.leaving.is_some() {
@@ -224,7 +226,7 @@ impl State {
         });
         (self.queue.joining, self.queue.begins, self.queue.base) = (false, true, until);
         (self.sounds, self.window) = (Vec::new(), None);
-        // Var det redan tyst väcks ljudet igen.
+        // If it was already silent the sound is woken again.
         (self.read, self.audio_done) = (false, false);
         self.audio_pick = Default::default();
         self.net = matches!(input, Source::Net(_));
@@ -236,12 +238,12 @@ impl State {
         Some(until)
     }
 
-    /// Den första tiden i låten är känd.
+    /// The first time in the song is known.
     pub(super) fn based(&mut self, base: i64) {
         self.queue.base = base;
     }
 
-    /// Hörs den nya nu? Då är den gamla glömd.
+    /// Is the new one heard now? Then the old one is forgotten.
     pub(super) fn cross(&mut self, now: Instant) {
         let q = &mut self.queue;
         if q.leaving.as_ref().zip(self.clock.now(now)).is_none_or(|(l, time)| time < l.until as f64) {
@@ -255,8 +257,8 @@ impl State {
         self.journal.add(Event::Next, now);
     }
 
-    /// Tillbaka till låten som hörs, för den som läser. Det som är läst av nästa
-    /// ska redan vara borta ur kön.
+    /// Back to the song that is heard, for the reader. What has been read of the next one must already be
+    /// gone from the queue.
     fn restore(&mut self) {
         if let Some(old) = self.queue.leaving.take() {
             (self.duration, self.can_seek, self.chapters) = (old.duration, old.can_seek, old.chapters);
@@ -274,7 +276,7 @@ impl State {
         }
     }
 
-    /// Ångrar skarven, om det inte är för sent.
+    /// Undoes the splice, if it is not too late.
     pub(super) fn unjoin(&mut self) {
         if self.queue.leaving.is_some() {
             let at = if self.queue.begins { Some(self.audio.len()) } else { self.audio.iter().position(|p| p.begins) };
@@ -286,19 +288,19 @@ impl State {
         self.restore();
     }
 
-    /// Inför en spolning: låten som hörs är den som läses, och kön får dess tider.
+    /// Before a seek: the song that is heard is the one that is read, and the queue gets its times.
     pub(super) fn settle(&mut self) {
         self.restore();
         let base = std::mem::take(&mut self.queue.base);
         self.songs.shift(base);
     }
 
-    /// Var i kön nästa låt börjar, så länge den inte hörs.
+    /// Where in the queue the next song starts, as long as it is not heard.
     pub(super) fn crossing(&self) -> Option<i64> {
         self.queue.leaving.as_ref().map(|l| l.until)
     }
 
-    /// Från tiden i kön till tiden i låten som hörs.
+    /// From the time in the queue to the time in the song that is heard.
     pub(super) fn local(&self) -> i64 {
         self.queue.leaving.as_ref().map_or(self.queue.base, |l| l.base)
     }
@@ -315,7 +317,7 @@ impl State {
         self.queue.leaving.as_ref().map_or(&self.chapters, |l| &l.chapters)
     }
 
-    /// Spåren, och vilket av ljuden som spelas.
+    /// The tracks, and which of the sounds is playing.
     pub(super) fn heard_tracks(&self) -> (&[Track], Option<u32>) {
         self.queue.leaving.as_ref().map_or((&self.tracks, self.coming.or(self.audio_track)), |l| (&l.tracks, l.audio_track))
     }
@@ -326,9 +328,8 @@ impl State {
 }
 
 impl Player {
-    /// Det som ska spelas när det här är slut, i stället för det som var sagt innan.
-    /// Musik fortsätter utan glapp. Allt annat byts som med `change`, av `poll`. Glöms
-    /// vid `change`.
+    /// What should be played when this ends, instead of what was said before. Music continues without a
+    /// gap. Everything else is changed as with `change`, by `poll`. Forgotten at `change`.
     pub fn queue(&self, next: Option<Opener>) {
         let mut state = self.shared.lock();
         state.unjoin();
@@ -337,19 +338,19 @@ impl Player {
         self.shared.changed.notify_all();
     }
 
-    /// Väntar något på att det här ska ta slut?
+    /// Is anything waiting for this to end?
     pub fn has_next(&self) -> bool {
         self.shared.lock().has_next()
     }
 
-    /// Så många gånger har det gått vidare till nästa av sig självt sedan `change`.
+    /// How many times it has moved on to the next one by itself since `change`.
     pub fn passed(&self) -> u64 {
         let mut state = self.shared.lock();
         state.cross(Instant::now());
         state.queue.passed
     }
 
-    /// Allt är slut: finns det något som väntar?
+    /// Everything is over: is anything waiting?
     pub(super) fn go_on(&self) -> Option<Poll> {
         let mut state = self.shared.lock();
         let next = state.queue.next.take()?;

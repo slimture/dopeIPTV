@@ -1,5 +1,5 @@
-//! Läser en ram till frekvenskoefficienter: kapitel 4 och 6 för AC-3 och
-//! bilaga E för E-AC-3, som delar nästan allt utom ordningen på fälten.
+//! Reads a frame into frequency coefficients: chapters 4 and 6 for AC-3 and
+//! annex E for E-AC-3, which share almost everything except the order of the fields.
 use super::alloc::{Delta, Params, Request, levels};
 use super::bits::Bits;
 use super::header::{Header, Info, Kind};
@@ -8,25 +8,25 @@ use super::tables::{FRAME_STRATEGY, REMAP};
 use super::vectors::VECTORS;
 use super::{Error, Noise};
 
-/// Bas- och kopplingskanalen ligger efter de fem vanliga.
+/// The bass and coupling channels come after the five ordinary ones.
 const LFE: usize = 5;
 const CPL: usize = 6;
 
-/// Först bin i varje delband för förbättrad koppling (E.2.9).
+/// The first bin in each subband for enhanced coupling (E.2.9).
 const FINE_BANDS: [usize; 23] =
     [13, 19, 25, 31, 37, 49, 61, 73, 85, 97, 109, 121, 133, 145, 157, 169, 181, 193, 205, 217, 229, 241, 253];
 
-/// Bitarna i `structure` säger vilka delband som hör ihop med det före.
+/// The bits in `structure` say which subbands belong together with the one before.
 pub const DEFAULT_COUPLING: u32 = 1 << 8 | 1 << 10 | 1 << 11 | 0x1f << 13;
 const DEFAULT_FINE: u32 = 1 << 9 | 1 << 11 | 1 << 13 | 7 << 15 | 7 << 19;
 
 pub struct Audio {
     pub info: Info,
-    /// Förstärkning per block, för kanal 1 och 2 när de är skilda program.
+    /// Gain per block, for channel 1 and 2 when they are separate programs.
     pub gains: Vec<[f32; 2]>,
     pub short: Vec<bool>,
     coefficients: Vec<f32>,
-    /// Var varje block börjar, för tester som skriver om strömmen.
+    /// Where each block starts, for tests that rewrite the stream.
     #[cfg(test)]
     pub marks: Marks,
 }
@@ -57,14 +57,14 @@ struct Channel {
     exponents: [u8; 256],
     bap: [u8; 256],
     values: [f32; 256],
-    /// Har fått exponenter i den här ramen.
+    /// Has received exponents in this frame.
     ready: bool,
-    /// Bitfördelningen måste räknas om.
+    /// The bit allocation must be recomputed.
     stale: bool,
     fine_snr: u32,
     fast_gain: u32,
     delta: Delta,
-    /// AHT är på, och hela ramens värden när de är lästa.
+    /// AHT is on, and the values of the whole frame once they are read.
     hybrid: bool,
     hybrid_values: Option<Box<[[f32; 6]; 256]>>,
 }
@@ -80,12 +80,12 @@ struct Coupling {
     bands: Vec<(usize, usize)>,
     gains: [[f32; 22]; 5],
     phases: [bool; 22],
-    /// Nästa block med koppling måste ha nya mått.
+    /// The next block with coupling must have new gains.
     first: [bool; 5],
     leak: Option<(i32, i32)>,
 }
 
-/// Det som E-AC-3 skickar en gång per ram. För AC-3 fylls det i per block.
+/// What E-AC-3 sends once per frame. For AC-3 it is filled in per block.
 struct Plan {
     enhanced: bool,
     snr_mode: u32,
@@ -100,7 +100,7 @@ struct Plan {
     strategy: [[u8; 7]; 6],
 }
 
-/// Tre eller två små värden packas i ett tal, delat mellan kanalerna.
+/// Three or two small values are packed into one number, shared between the channels.
 #[derive(Default)]
 struct Groups {
     waiting: [([f32; 3], usize); 3],
@@ -115,7 +115,7 @@ impl Groups {
             if code >= steps.pow(each as u32) {
                 code = bad_code(at)?;
             }
-            // Läses bakifrån: det sista i listan är det första i talet.
+            // Read from the back: the last in the list is the first in the number.
             for value in values.iter_mut().take(each) {
                 *value = level(code % steps, steps);
                 code /= steps;
@@ -127,7 +127,7 @@ impl Groups {
     }
 }
 
-/// Ett tal som ingen kodare får skriva. Testernas generator samlar dem och rättar.
+/// A number that no encoder may write. The tests' generator collects them and corrects.
 fn bad_code(at: usize) -> Result<u32, Error> {
     #[cfg(test)]
     if super::tests::BAD.with_borrow_mut(|bad| bad.as_mut().map(|b| b.push(at)).is_some()) {
@@ -165,7 +165,7 @@ struct Reader<'a, 'n> {
     marks: Marks,
 }
 
-/// Var blocket slutar i en påbörjad ram.
+/// Where the block ends in a started frame.
 #[cfg(test)]
 pub fn probe(h: &Header, data: &[u8], block: usize) -> Result<usize, Error> {
     let mut noise = Noise { state: 1, on: false };
@@ -275,12 +275,12 @@ impl<'a, 'n> Reader<'a, 'n> {
         Ok(reader)
     }
 
-    /// De kanaler som blir ljud, i strömmens ordning.
+    /// The channels that become audio, in the order of the stream.
     fn coded(&self) -> impl Iterator<Item = usize> + use<> {
         (0..self.info.full).chain(self.info.lfe.then_some(LFE))
     }
 
-    /// Kopplingskanalen först när den är på: den ordning fälten brukar ha.
+    /// The coupling channel first when it is on: the order the fields usually have.
     fn active(&self) -> impl Iterator<Item = usize> + use<> {
         self.coupling.on.then_some(CPL).into_iter().chain(self.coded())
     }
@@ -299,7 +299,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         let (per_block, hybrid) = if blocks == 6 { (self.bits.flag(), self.bits.flag()) } else { (true, false) };
         self.plan.snr_mode = self.bits.take(2);
         if self.plan.snr_mode == 3 {
-            return Err(Error::Unsupported("E-AC-3 med reserverad SNR-strategi"));
+            return Err(Error::Unsupported("E-AC-3 with a reserved SNR strategy"));
         }
         let transient = self.bits.flag();
         self.plan.block_switch = self.bits.flag();
@@ -336,7 +336,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                 }
             }
         } else {
-            self.mark("exponentstrategi per ram");
+            self.mark("exponent strategy per frame");
             for c in (coupled > 0).then_some(CPL).into_iter().chain(0..full) {
                 let row = FRAME_STRATEGY[self.bits.take(5) as usize];
                 for (strategy, code) in self.plan.strategy.iter_mut().zip(row) {
@@ -353,7 +353,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             self.bits.skip(5 * full);
         }
         if hybrid {
-            // Bara när exponenterna gäller hela ramen.
+            // Only when the exponents apply to the whole frame.
             let once = |c: usize, plan: &Plan| {
                 (0..6).filter(|&b| plan.strategy[b][c] != 0 || c == CPL && plan.coupling[b].is_some()).count() == 1
             };
@@ -372,10 +372,10 @@ impl<'a, 'n> Reader<'a, 'n> {
             self.channels.iter_mut().for_each(|c| c.fine_snr = fine);
         }
         if transient {
-            // Bara en förbättring av ljudet strax före ett anslag. Vi hoppar över den.
+            // Only an improvement of the audio just before an attack. We skip it.
             for _ in 0..full {
                 if self.bits.flag() {
-                    self.mark("dämpat förbrus (används inte)");
+                    self.mark("attenuated pre-noise (not used)");
                     self.bits.skip(18);
                 }
             }
@@ -399,7 +399,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         for ch in 0..full {
             self.short[ch] = self.plan.block_switch && self.bits.flag();
             if self.short[ch] {
-                self.mark("korta block");
+                self.mark("short blocks");
             }
         }
         #[cfg(test)]
@@ -409,7 +409,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         }
         for program in 0..if self.info.mode == 0 { 2 } else { 1 } {
             if self.bits.flag() {
-                // Tre bitar steg om 6 dB med tecken, fem bitar däremellan (6.7.2.2).
+                // Three bits of signed steps of 6 dB, five bits in between (6.7.2.2).
                 let step = self.bits.signed(3);
                 let part = self.bits.take(5);
                 self.gains[program] = 2f32.powi(step + 1) * (32 + part) as f32 / 64.0;
@@ -453,7 +453,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             let on = self.bits.flag();
             self.extension.on = on;
             if on {
-                self.mark("spektral utökning");
+                self.mark("spectral extension");
                 for ch in 0..full {
                     self.extension.members[ch] = self.info.mode == 1 || self.bits.flag();
                 }
@@ -483,7 +483,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             self.bits.flag().then(|| self.bits.flag())
         };
         let Some(on) = news else {
-            return if enhanced || self.block > 0 { Ok(()) } else { Err(Error::Damaged("kopplingen saknas")) };
+            return if enhanced || self.block > 0 { Ok(()) } else { Err(Error::Damaged("the coupling is missing")) };
         };
         let was_fine = std::mem::replace(&mut self.coupling.fine, on && enhanced && self.bits.flag());
         self.coupling.on = on;
@@ -494,21 +494,21 @@ impl<'a, 'n> Reader<'a, 'n> {
             self.channels[CPL].ready = false;
             return Ok(());
         }
-        self.mark("koppling");
+        self.mark("coupling");
         if self.info.mode < 2 {
-            return Err(Error::Damaged("koppling utan två kanaler"));
+            return Err(Error::Damaged("coupling without two channels"));
         }
         for ch in 0..full {
             self.coupling.members[ch] = enhanced && self.info.mode == 2 || self.bits.flag();
         }
         if self.coupling.fine != was_fine {
-            // Måtten betyder olika saker och får inte ärvas.
+            // The gains mean different things and must not be inherited.
             self.coupling.gains = [[0.0; 22]; 5];
             self.coupling.phase_on = false;
         }
         let extended = self.extension.on.then_some(self.extension.code as usize);
         let (first, last, structure) = if self.coupling.fine {
-            self.mark("förbättrad koppling");
+            self.mark("enhanced coupling");
             let begin = match self.bits.take(4) as usize {
                 b @ 0..3 => b * 2,
                 b @ 3..13 => b + 2,
@@ -520,7 +520,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                 Some(code) => code * 2,
             };
             if begin >= end {
-                return Err(Error::Damaged("kopplingen har inga band"));
+                return Err(Error::Damaged("the coupling has no bands"));
             }
             self.coupling.begin = begin;
             if self.bits.flag() {
@@ -537,7 +537,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                 Some(code) => code * 2 - 4,
             };
             if begin >= end {
-                return Err(Error::Damaged("kopplingen har inga band"));
+                return Err(Error::Damaged("the coupling has no bands"));
             }
             self.coupling.begin = begin;
             if !enhanced || self.bits.flag() {
@@ -570,10 +570,10 @@ impl<'a, 'n> Reader<'a, 'n> {
                 continue;
             }
             let first = std::mem::take(&mut self.coupling.first[ch]);
-            // I AC-3 skickas biten även när den måste vara ett.
+            // In AC-3 the bit is sent even when it has to be one.
             let new = first && self.plan.enhanced || self.bits.flag();
             if first && !new {
-                return Err(Error::Damaged("kopplingens mått saknas"));
+                return Err(Error::Damaged("the coupling's dimensions are missing"));
             }
             news |= new;
             if self.coupling.fine {
@@ -581,7 +581,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                 let reserved = follower && (first || self.bits.flag());
                 if new {
                     for band in 0..bands {
-                        // Steg om 1,5 dB; 31 är tyst (E.2.10).
+                        // Steps of 1.5 dB; 31 is silent (E.2.10).
                         let code = self.bits.take(5) as usize;
                         self.coupling.gains[ch][band] = match code {
                             0 => 1.0,
@@ -609,7 +609,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             }
         }
         if !self.coupling.fine && self.coupling.phase_on && news {
-            self.mark("fasbitar");
+            self.mark("phase bits");
             for band in 0..bands {
                 self.coupling.phases[band] = self.bits.flag();
             }
@@ -624,7 +624,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         if self.plan.enhanced && self.block == 0 || self.bits.flag() {
             let begin = self.coupling.begin;
             let bands = if self.coupling.on && self.coupling.fine {
-                // Delband, inte kod: 0, 2 och 4 är koderna 0, 1 och 2.
+                // Subbands, not codes: 0, 2 and 4 are the codes 0, 1 and 2.
                 match begin {
                     0 => 0,
                     2 => 1,
@@ -648,11 +648,11 @@ impl<'a, 'n> Reader<'a, 'n> {
                 *flag = self.bits.flag();
             }
             if flags.contains(&true) {
-                self.mark("summa och skillnad");
+                self.mark("sum and difference");
             }
             self.rematrix = Some(flags);
         }
-        if self.rematrix.is_none() { Err(Error::Damaged("rematrisen saknas")) } else { Ok(()) }
+        if self.rematrix.is_none() { Err(Error::Damaged("the rematrixing is missing")) } else { Ok(()) }
     }
 
     fn read_exponents(&mut self) -> Result<(), Error> {
@@ -673,7 +673,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             } else {
                 let code = self.bits.take(6) as usize;
                 if code > 60 {
-                    return Err(Error::Damaged("för stor bandbredd"));
+                    return Err(Error::Damaged("too wide bandwidth"));
                 }
                 (code + 12) * 3 + 37
             };
@@ -682,7 +682,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             let channel = &mut self.channels[c];
             if strategy[c] == 0 {
                 if !channel.ready {
-                    return Err(Error::Damaged("exponenter saknas"));
+                    return Err(Error::Damaged("exponents are missing"));
                 }
                 continue;
             }
@@ -695,16 +695,16 @@ impl<'a, 'n> Reader<'a, 'n> {
                 (absolute, 1)
             };
             let count = channel.end - at;
-            // Kopplingens antal går alltid jämnt ut; de andras avrundas uppåt.
+            // The coupling's count always divides evenly; those of the others are rounded up.
             for _ in 0..if repeat == 1 { count / 3 } else { count.div_ceil(3 * repeat) } {
                 let code = self.bits.take(7) as i32;
                 if code >= 125 {
-                    return Err(Error::Damaged("omöjlig exponent"));
+                    return Err(Error::Damaged("impossible exponent"));
                 }
                 for change in [code / 25, code / 5 % 5, code % 5] {
                     value += change - 2;
                     if !(0..=24).contains(&value) {
-                        return Err(Error::Damaged("exponent utanför skalan"));
+                        return Err(Error::Damaged("exponent out of range"));
                     }
                     channel.exponents[at..at + repeat].fill(value as u8);
                     at += repeat;
@@ -739,7 +739,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                     self.channels[c].fast_gain = self.bits.take(3);
                 }
             }
-            // Kopplingen kan slås på senare och ärver då det gemensamma.
+            // The coupling can be turned on later and then inherits the shared value.
             if let Some(fine) = shared {
                 self.channels[CPL].fine_snr = fine;
             }
@@ -755,7 +755,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             }
         }
         if self.params.is_none() || self.coarse_snr.is_none() {
-            return Err(Error::Damaged("bitfördelningen saknas"));
+            return Err(Error::Damaged("the bit allocation is missing"));
         }
         if self.coupling.on {
             let first = self.coupling.leak.is_none();
@@ -764,7 +764,7 @@ impl<'a, 'n> Reader<'a, 'n> {
                 self.coupling.leak = Some((leak(), leak()));
                 self.channels[CPL].stale = true;
             } else if first {
-                return Err(Error::Damaged("kopplingens läckage saknas"));
+                return Err(Error::Damaged("the coupling's leak is missing"));
             }
         }
         if self.plan.delta && self.bits.flag() {
@@ -787,7 +787,7 @@ impl<'a, 'n> Reader<'a, 'n> {
             match news[c] {
                 0 => {}
                 1 => {
-                    self.mark("ändrad bitfördelning");
+                    self.mark("changed bit allocation");
                     let mut delta = Delta { count: self.bits.take(3) as usize + 1, ..Default::default() };
                     let mut band = 0;
                     for segment in &mut delta.segments[..delta.count] {
@@ -797,20 +797,20 @@ impl<'a, 'n> Reader<'a, 'n> {
                         *segment = (band, length, (if code >= 4 { code - 3 } else { code - 4 }) * 128);
                         band += length;
                     }
-                    // Standarden och liba52 räknar kopplingens band från noll, FFmpeg
-                    // från kopplingens första. Når ändringen inte dit är det det senare.
+                    // The standard and liba52 count the coupling's bands from zero, FFmpeg
+                    // from the coupling's first. If the change does not reach there it is the latter.
                     let first = super::alloc::band_of(self.channels[c].start);
                     if c == CPL && band <= first && band + first <= 50 {
                         delta.segments[..delta.count].iter_mut().for_each(|s| s.0 += first);
                         band += first;
                     }
                     if band > 50 {
-                        return Err(Error::Damaged("ändring utanför banden"));
+                        return Err(Error::Damaged("change outside the bands"));
                     }
                     self.channels[c].delta = delta;
                 }
                 2 => self.channels[c].delta = Delta::default(),
-                _ => return Err(Error::Damaged("reserverad bitfördelning")),
+                _ => return Err(Error::Damaged("reserved bit allocation")),
             }
         }
         Ok(())
@@ -818,7 +818,7 @@ impl<'a, 'n> Reader<'a, 'n> {
 
     fn allocate(&mut self) {
         let (Some(params), Some(coarse)) = (self.params, self.coarse_snr) else { return };
-        // Allt på noll betyder att inga värden alls skickas (6.2.2.1).
+        // Everything at zero means that no values at all are sent (6.2.2.1).
         let nothing = coarse == 0 && self.active().all(|c| self.channels[c].fine_snr == 0);
         for c in self.active() {
             let channel = &mut self.channels[c];
@@ -862,7 +862,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         let channel = &mut self.channels[c];
         channel.values = [0.0; 256];
         let bins = channel.start..channel.end;
-        // Brus i stället för det som inte skickas. Kopplingen får sitt per kanal.
+        // Noise instead of what is not sent. The coupling gets its noise per channel.
         let dither = c < LFE && self.dither[c];
         if channel.hybrid {
             if channel.hybrid_values.is_none() {
@@ -935,7 +935,7 @@ impl<'a, 'n> Reader<'a, 'n> {
         }
     }
 
-    /// Tillbaka från summa och skillnad till vänster och höger (6.5.4).
+    /// Back from sum and difference to left and right (6.5.4).
     fn unmix(&mut self) {
         let Some(flags) = self.rematrix.filter(|_| self.info.mode == 2) else { return };
         let (left, right) = self.channels.split_at_mut(1);
@@ -956,13 +956,13 @@ pub fn read_structure(bits: &mut Bits, from: usize, to: usize, old: u32) -> u32 
     (from..to).fold(old, |all, sub| all & !(1 << sub) | bits.take(1) << sub)
 }
 
-/// Ramens sex värden per bin, efter vektorer, förstärkning och DCT (E.2.4).
+/// The frame's six values per bin, after vectors, gains and DCT (E.2.4).
 fn read_hybrid(bits: &mut Bits, bap: &[u8; 256], bins: std::ops::Range<usize>) -> Result<Box<[[f32; 6]; 256]>, Error> {
     const SIZES: [usize; 20] = [0, 2, 3, 4, 5, 7, 8, 9, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16];
     let mode = bits.take(2);
     let limit = if mode < 2 { 12 } else { 17 };
     let gained = |bin: usize| mode != 0 && (8..limit).contains(&bap[bin]);
-    // Alla förstärkningar ligger före värdena.
+    // All gains come before the values.
     let mut gains = Vec::new();
     let count = bins.clone().filter(|&b| gained(b)).count();
     while gains.len() < count {
@@ -1006,7 +1006,7 @@ fn read_hybrid(bits: &mut Bits, bap: &[u8; 256], bins: std::ops::Range<usize>) -
                     } else if !tag {
                         small / (1 << gain) as f32
                     } else {
-                        // Märket betyder att ett större värde följer.
+                        // The mark means that a larger value follows.
                         let large = fraction(if gain == 1 { size - 1 } else { size }).0;
                         let row = &remap[3 * gain - 2..];
                         large + large * row[0] + if large < 0.0 { row[2] } else { row[1] }

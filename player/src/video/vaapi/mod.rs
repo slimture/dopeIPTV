@@ -1,5 +1,5 @@
-//! Avkodning på grafikkortet i Linux genom VA-API, för kort som saknar Vulkan Video.
-//! Det gemensamma ligger i `card/surfaces.rs`. Se docs/grafikkort.md.
+//! Decoding on the GPU in Linux through VA-API, for GPUs that lack Vulkan Video.
+//! The shared parts are in `card/surfaces.rs`. See docs/grafikkort.md.
 pub mod params;
 #[cfg(target_os = "linux")]
 pub mod share;

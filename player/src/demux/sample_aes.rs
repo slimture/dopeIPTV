@@ -1,12 +1,12 @@
-//! HLS SAMPLE-AES i TS och rent ljud: bara en del av varje bild och ljudram är
-//! låst, så att förpackningen går att läsa. Efter Apples beskrivning "MPEG-2
-//! Stream Encryption Format for HTTP Live Streaming".
+//! HLS SAMPLE-AES in TS and plain audio: only a part of each picture and audio frame is encrypted, so
+//! that the container can be read. Follows Apple's description "MPEG-2 Stream Encryption Format for
+//! HTTP Live Streaming".
 use super::bare;
 use super::keys::Secret;
 use super::Codec;
 use crate::net::aes::Cbc;
 
-/// Så här står det i strömmens tabell att innehållet är låst.
+/// This is how the table of the stream says that the content is encrypted.
 pub fn stream_type(kind: u8) -> u8 {
     match kind {
         0xdb => 0x1b,
@@ -25,7 +25,8 @@ pub fn open(codec: Codec, secret: &Secret, data: &mut Vec<u8>) {
     }
 }
 
-/// Varje ram: huvudet och 16 bytes är öppna, och resten så långt hela block räcker.
+/// Each frame: the header and 16 bytes are clear, and the rest is encrypted as far as whole blocks
+/// go.
 fn sound(secret: &Secret, data: &mut [u8]) {
     let mut left = data;
     while let Some(frame) = bare::frame(left) {
@@ -42,7 +43,7 @@ fn sound(secret: &Secret, data: &mut [u8]) {
     }
 }
 
-/// Var nästa NAL börjar, efter `00 00 01`.
+/// Where the next NAL starts, after `00 00 01`.
 fn next_start(data: &[u8], from: usize) -> Option<usize> {
     data.get(from..)?.windows(3).position(|w| w == [0, 0, 1]).map(|at| from + at + 3)
 }
@@ -54,12 +55,12 @@ fn pictures(secret: &Secret, data: &[u8]) -> Vec<u8> {
     while at < data.len() {
         let next = next_start(data, at);
         let end = next.map_or(data.len(), |n| n - 3);
-        // Nollor före nästa början hör inte till bilden.
+        // Zeros before the next start do not belong to the picture.
         let size = data[at..end].iter().rposition(|&b| b != 0).map_or(0, |last| last + 1);
         let nal = &data[at..at + size];
         if size > 48 && matches!(nal[0] & 0x1f, 1 | 5) {
-            // De inskjutna treorna lades till efter att bilden låstes. Under dem
-            // ligger bildens egna, så resultatet är en vanlig NAL.
+            // The inserted threes were added after the picture was encrypted. Under them are the picture's own,
+            // so the result is an ordinary NAL.
             let begin = out.len();
             let mut zeros = 0;
             for &byte in nal {
@@ -72,7 +73,7 @@ fn pictures(secret: &Secret, data: &[u8]) -> Vec<u8> {
             }
             let mut cbc = Cbc::new(&secret.key, secret.iv);
             let mut place = begin + 32;
-            // Ett block av tio är låst, men aldrig det sista som finns.
+            // One block of ten is encrypted, but never the last one there is.
             while out.len() > place + 16 {
                 cbc.decrypt(&mut out[place..place + 16]);
                 place += 160;

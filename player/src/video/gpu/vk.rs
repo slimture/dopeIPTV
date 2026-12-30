@@ -1,15 +1,15 @@
-//! Det vi använder av Vulkan 1.3 och Vulkan Video. Skriven av `vk.py` ur Khronos
-//! vk.xml och video.xml (Apache-2.0 OR MIT). Ändra inte för hand.
+//! What we use of Vulkan 1.3 and Vulkan Video. Written by `vk.py` from Khronos'
+//! vk.xml and video.xml (Apache-2.0 OR MIT). Do not edit by hand.
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, dead_code, clippy::all)]
 #![cfg_attr(rustfmt, rustfmt_skip)]
 use std::ffi::{CStr, c_char, c_void};
 
-/// Allt är tal och pekare, så nollor är ett giltigt värde.
+/// Everything is numbers and pointers, so zeros are a valid value.
 macro_rules! zeroed {
     ($name:ident $(, sType: $kind:literal)?) => {
         impl Default for $name {
             fn default() -> Self {
-                // SAFETY: se ovan.
+                // SAFETY: see above.
                 #[allow(unused_mut)]
                 let mut new: Self = unsafe { std::mem::zeroed() };
                 $(new.sType = $kind;)?

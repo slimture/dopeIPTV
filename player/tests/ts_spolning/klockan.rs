@@ -1,10 +1,10 @@
-//! TS-filer där klockan börjar om eller hoppar mitt i: längd, spolning och jämna tider.
+//! TS files where the clock starts over or jumps midway: length, seeking and even times.
 use super::common::{ffmpeg, hash};
 use super::{Drive, SECOND, straight};
 use dopeplayer::demux::{Demuxer, Packet};
 use std::collections::HashMap;
 
-/// En fil av stycken med var sin klocka, och när varje bild och ljud egentligen ska komma.
+/// A file of pieces each with its own clock, and when each picture and sound is really to come.
 struct Film {
     data: Vec<u8>,
     seconds: f64,
@@ -13,8 +13,8 @@ struct Film {
 
 const MPEG2: &[&str] = &["-c:v", "mpeg2video", "-g", "25", "-c:a", "mp2"];
 
-/// Styckena är så här långa, med klockan ställd på det andra talet. Bild och ljud är olika i
-/// varje, så att allt går att känna igen.
+/// The pieces are this long, with the clock set to the second number. Picture and sound are different
+/// in each, so that everything can be recognized.
 fn film(parts: &[(u32, f64)], extra: &[&str]) -> Film {
     let mut film = Film { data: Vec::new(), seconds: 0.0, real: HashMap::new() };
     for (n, (seconds, clock)) in parts.iter().enumerate() {
@@ -40,7 +40,7 @@ impl Film {
         self.seconds += seconds;
     }
 
-    /// Hur långt från sin riktiga plats det värsta paketet säger att det är.
+    /// How far from its real place the worst packet says it is.
     fn off(&self, packets: &[Packet]) -> f64 {
         let one = |p: &Packet| Some(p.pts? as f64 / SECOND as f64 - self.real.get(&hash(&p.data))?);
         packets.iter().filter_map(one).map(f64::abs).fold(0.0, f64::max)
@@ -51,7 +51,7 @@ fn length(drive: &Drive) -> f64 {
     drive.demuxer.duration().map_or(0.0, |d| d as f64 / SECOND as f64)
 }
 
-/// Läser början som spelaren gör, tills slutet är undersökt.
+/// Reads the beginning like the player does, until the end has been examined.
 fn begin(drive: &mut Drive) {
     while drive.demuxer.duration().is_none() && drive.step() {
         while drive.demuxer.next_packet().is_some() {}
@@ -59,14 +59,14 @@ fn begin(drive: &mut Drive) {
 }
 
 fn idle(drive: &mut Drive) {
-    // Spelaren tar emot en bit till innan den ser att det är fullt.
+    // The player accepts one more piece before it sees that it is full.
     drive.step();
     while drive.demuxer.look_around() && drive.step() {
         while drive.demuxer.next_packet().is_some() {}
     }
 }
 
-/// Spolar och ger den riktiga tiden för den första bilden, och hur fel tiderna är.
+/// Seeks and returns the real time of the first picture, and how wrong the times are.
 fn land(drive: &mut Drive, film: &Film, goal: f64) -> Option<(f64, f64)> {
     drive.demuxer.seek((goal * SECOND as f64) as u64, None);
     let mut found = Vec::new();
@@ -78,13 +78,13 @@ fn land(drive: &mut Drive, film: &Film, goal: f64) -> Option<(f64, f64)> {
     Some((*first, film.off(&found)))
 }
 
-/// Spolar fram och tillbaka: största felet i plats och i tider, och hur många som inte gick.
+/// Seeks back and forth: the largest error in place and in times, and how many did not work.
 fn around(drive: &mut Drive, film: &Film) -> (f64, f64, usize) {
     let (mut place, mut times, mut lost) = (0.0_f64, 0.0_f64, 0);
     for step in [0.9, 0.1, 0.55, 0.45, 0.97, 0.02, 0.7, 0.3, 0.51, 0.49] {
         let goal = film.seconds * step;
         match land(drive, film, goal) {
-            // Till nyckelbilden före, och de kommer varje sekund.
+            // To the key frame before, and they come every second.
             Some((at, off)) => (place, times) = (place.max((goal - 0.5 - at).abs() - 0.5), times.max(off)),
             None => lost += 1,
         }
@@ -92,17 +92,17 @@ fn around(drive: &mut Drive, film: &Film) -> (f64, f64, usize) {
     (place, times, lost)
 }
 
-/// `early` är falskt när hoppet är för litet för att märkas innan det har lästs.
+/// `early` is false when the jump is too small to be noticed before it has been read.
 fn check(name: &str, film: &Film, early: bool) {
     let good = |(place, times, lost): (f64, f64, usize)| lost == 0 && place < 0.3 && times < 0.15;
-    // Rakt igenom: allt kommer, och tiden går jämnt.
+    // Straight through: everything comes, and the time runs evenly.
     let all = straight(&film.data);
     let mut drive = Drive::new(&film.data);
     let whole = drive.rest();
     let (off, after) = (film.off(&whole), length(&drive));
     let same = whole.len() == all.len() && whole.iter().zip(&all).all(|(a, b)| a.data == b.data);
     let known = around(&mut drive, film);
-    // Bara början är läst, som i en lång film.
+    // Only the beginning is read, as in a long film.
     let mut drive = Drive::new(&film.data);
     begin(&mut drive);
     let (start, asked) = (length(&drive), drive.jumps);
@@ -153,13 +153,13 @@ fn klockan_hoppar() {
     });
 }
 
-/// Ärliga filer där takten växlar, eller ett spår gör uppehåll. Ger början, längden och
-/// spolningarna: de ska vara som de var innan hoppen fanns.
+/// Honest files where the bit rate varies, or a track pauses. Returns the start, the length and the
+/// seeks: they must be as they were before the jumps existed.
 #[test]
 fn ojamn_takt_ar_inget_hopp() {
     let noise = |when: &str| format!("color=gray:size=320x240:rate=25:duration=60,geq=lum='if({when},random(1)*255,16)':cb=128:cr=128");
-    // Efter namnet: så lång var filen, och så många hopp tog det att få veta det, innan hoppen i
-    // klockan räknades. Det sista är fel, men ska inte ändras av det här.
+    // After the name: how long the file was, and how many seeks it took to find that out, before the jumps
+    // in the clock were counted. The last one is wrong, but must not be changed by this.
     let films: [(&str, f64, usize, String, &[&str]); 9] = [
         ("stillbild, sedan rörligt", 60.01, 1, noise("gt(T,30)"), MPEG2),
         ("rörligt, sedan stillbild", 60.01, 1, noise("lt(T,30)"), MPEG2),
@@ -205,16 +205,16 @@ fn ojamn_takt_ar_inget_hopp() {
     });
 }
 
-/// Så mycket av slutet läses här när filen har vuxit. Mindre än spelaren tar, för det är korta
-/// filmer: ibland börjar det före hoppet och ibland alldeles efter.
+/// How much of the end is read here when the file has grown. Less than the player takes, because these
+/// are short films: sometimes it starts before the jump and sometimes right after.
 const TAIL: usize = 100 << 10;
 
-/// Filen växer förbi hoppet medan allt som finns är läst, eller bara början.
+/// The file grows past the jump while everything there is has been read, or only the beginning.
 #[test]
 fn filen_vaxer_forbi_ett_hopp() {
     for (name, parts) in [("bakåt", [(20, 900.0), (20, 3.0)]), ("sju sekunder", [(20, 0.0), (20, 13.0)]), ("fram", [(20, 0.0), (20, 500.0)])] {
         let film = film(&parts, MPEG2);
-        // Spelas den samtidigt läses det nya, i bitar av olika storlek.
+        // If it is played at the same time the new part is read, in pieces of different sizes.
         for (whole, step) in [(true, 0), (false, 0), (false, 1), (false, 2), (false, 3), (false, 5), (false, 7), (false, 11)] {
             let half = film.data.len() * 3 / 10 / 188 * 188;
             let mut drive = Drive::new(&film.data[..half]);
@@ -225,7 +225,7 @@ fn filen_vaxer_forbi_ett_hopp() {
                 let tail = &film.data[size.saturating_sub(TAIL)..size];
                 drive.demuxer.grown(size as u64, tail);
                 let off = length(&drive) - film.seconds * part as f64 / 100.0;
-                // Ligger hoppet mellan det lästa och slutet syns det först när det läses.
+                // If the jump lies between what was read and the end it shows only when it is read.
                 let middle = film.data.len() / 2;
                 let unseen = step > 0 && drive.at < middle && size > middle + TAIL;
                 let off = if unseen { 0.0 } else { off };
@@ -248,8 +248,8 @@ fn filen_vaxer_forbi_ett_hopp() {
     }
 }
 
-/// Det sista som är känt om slutet är från före hoppet, och sedan läses det förbi. Slutets tid
-/// hör fortfarande till den gamla klockan.
+/// The last that is known about the end is from before the jump, and then it is read past. The time of
+/// the end still belongs to the old clock.
 #[test]
 fn slutet_fore_ett_hopp_behaller_sin_klocka() {
     for (name, parts) in [("bakåt", [(20, 900.0), (20, 3.0)]), ("sju sekunder", [(20, 0.0), (20, 13.0)]), ("fram", [(20, 0.0), (20, 500.0)])] {

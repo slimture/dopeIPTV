@@ -1,8 +1,8 @@
-//! En ström på kortet: sessionen, bildminnet och trådarna mellan köerna.
+//! A stream on the GPU: the session, the picture memory and the threads between the queues.
 //!
-//! Varje bild blir två inlämningar: kön som avkodar skriver bilden, och kön
-//! som kopierar lägger den i vanligt minne. Var kö räknar upp sin egen
-//! tidslinje, och en tråd väntar på dem i tur och ordning.
+//! Every picture becomes two submissions: the queue that decodes writes the picture, and the queue
+//! that copies puts it in ordinary memory. Each queue advances its own
+//! timeline, and a thread waits for them in turn.
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -19,19 +19,19 @@ use crate::video::Pixels;
 use crate::video::card::pixels::planes;
 use crate::video::card::{Codec, Fault, Reply};
 
-/// Så länge får kortet hålla på med en bild innan vi ger upp det.
+/// How long the GPU may work on a picture before we give up on it.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Bilder på väg genom var kö.
+/// Pictures on their way through each queue.
 const FLIGHT: usize = 6;
-/// Bilder att visa ur, när kortet inte kan visa ur bildminnet.
+/// Images to show from, when the GPU cannot show from the picture memory.
 const OUTPUTS: usize = 3;
 
-/// Så många byte tar en bild.
+/// How many bytes a picture takes.
 pub(super) fn bytes(width: u32, height: u32, deep: bool) -> u64 {
     u64::from(width) * u64::from(height) * 3 / 2 * if deep { 2 } else { 1 }
 }
 
-/// Varför kortet inte går att använda mer.
+/// Why the GPU cannot be used any more.
 #[derive(Default)]
 struct Trouble(Mutex<Option<Fault>>);
 
@@ -50,7 +50,7 @@ pub(super) struct Buffer {
     memory: VkDeviceMemory,
     data: *mut u8,
     size: u64,
-    /// Processorn måste be om att få se det som kortet skrev.
+    /// The CPU has to ask to see what the GPU wrote.
     stale: bool,
 }
 
@@ -65,16 +65,16 @@ struct Copier {
     pixels: Buffer,
 }
 
-// SAFETY: minnet som `data` pekar på ägs av den som har bufferten.
+// SAFETY: the memory that `data` points at is owned by the one that has the buffer.
 unsafe impl Send for Buffer {}
 
 enum Task {
     Decode(u64, Encoder, Arc<AtomicBool>),
-    /// Till minnet, eller till en bild som ritas från kortet.
+    /// To memory, or to a picture that is drawn from the GPU.
     Copy(u64, Copier, Option<Surface>, Arc<AtomicBool>, Reply),
 }
 
-/// Det som finns så länge något av det kan användas av kortet.
+/// What exists as long as any of it can be used by the GPU.
 pub(super) struct Shared {
     pub device: Arc<Device>,
     pub width: u32,
@@ -83,38 +83,38 @@ pub(super) struct Shared {
     session: VkVideoSessionKHR,
     pools: [VkCommandPool; 2],
     queries: VkQueryPool,
-    /// Tidslinjerna för avkodning och för kopiering.
+    /// The timelines for decoding and for copying.
     decoded: VkSemaphore,
     copied: VkSemaphore,
-    /// Så långt har tråden sett att avkodningen är klar.
+    /// How far the thread has seen that the decoding is done.
     passed: AtomicU64,
     encoders: Mutex<Vec<Encoder>>,
     copiers: Mutex<Vec<Copier>>,
-    /// Något kom tillbaka till `encoders`, och till `copiers`. En var, för macOS
-    /// tillåter inte att samma används med två lås.
+    /// Something came back to `encoders`, and to `copiers`. One each, because macOS
+    /// does not allow the same one to be used with two locks.
     returned: [Condvar; 2],
-    /// Med det som de skapades ur, som inte får försvinna före dem.
+    /// With what they were created from, which must not disappear before them.
     parameters: Mutex<Vec<(VkVideoSessionParametersKHR, Kept)>>,
     images: Mutex<Vec<(VkImage, VkDeviceMemory, Vec<VkImageView>)>>,
     memory: Mutex<Vec<VkDeviceMemory>>,
-    /// Bilder som ritas från kortet, och det som hämtar dem när någon läser.
+    /// Pictures that are drawn from the GPU, and what fetches them when somebody reads.
     pub pool: Mutex<Pool>,
     pub loader: Mutex<Option<Loader>>,
     trouble: Trouble,
-    /// Kortet blev aldrig klart: låt allt vara hellre än att riva det.
+    /// The GPU never finished: leave everything alone rather than tear it down.
     stuck: AtomicBool,
 }
 
 impl Shared {
-    /// Avkodning och kopiering går i samma kö. Då säger vi också i barriärerna
-    /// vad som kom före, fast semaforerna redan gör det.
+    /// Decoding and copying go in the same queue. Then we also say in the barriers
+    /// what came before, although the semaphores already do.
     fn one_queue(&self) -> bool {
         self.device.decode_family == self.device.copy_family
     }
 
     pub fn wait(&self, semaphore: VkSemaphore, value: u64) -> Res<()> {
         let info = VkSemaphoreWaitInfo { semaphoreCount: 1, pSemaphores: &semaphore, pValues: &value, ..Default::default() };
-        // SAFETY: semaforen lever lika länge som vi.
+        // SAFETY: the semaphore lives as long as we do.
         let result = unsafe { (self.device.f.vkWaitSemaphores)(self.device.handle, &info, PATIENCE.as_nanos() as u64) };
         if result == VK_TIMEOUT {
             self.stuck.store(true, Ordering::Relaxed);
@@ -124,11 +124,11 @@ impl Shared {
         self.device.check("vkWaitSemaphores", result)
     }
 
-    /// Gick bilden att avkoda, enligt kortet?
+    /// Could the picture be decoded, according to the GPU?
     fn sound(&self, query: u32) -> bool {
         let mut status = 0i32;
         let out = (&raw mut status).cast();
-        // SAFETY: frågan är avslutad i bilden som nyss blev klar.
+        // SAFETY: the query is ended in the picture that was just finished.
         let result = unsafe { (self.device.f.vkGetQueryPoolResults)(self.device.handle, self.queries, query, 1, 4, out, 4, VK_QUERY_RESULT_WITH_STATUS_BIT_KHR) };
         result != VK_SUCCESS || status >= 0
     }
@@ -136,11 +136,11 @@ impl Shared {
     pub fn deliver(&self, pixels: &Buffer) -> Res<Pixels> {
         if pixels.stale {
             let range = VkMappedMemoryRange { memory: pixels.memory, size: VK_WHOLE_SIZE, ..Default::default() };
-            // SAFETY: minnet är öppet så länge bufferten finns.
+            // SAFETY: the memory is mapped as long as the buffer exists.
             let result = unsafe { (self.device.f.vkInvalidateMappedMemoryRanges)(self.device.handle, 1, &range) };
             self.device.check("vkInvalidateMappedMemoryRanges", result)?;
         }
-        // SAFETY: kortet är klart med bufferten, och den är minst så stor.
+        // SAFETY: the GPU is done with the buffer, and it is at least this large.
         let data = unsafe { std::slice::from_raw_parts(pixels.data, bytes(self.width, self.height, self.deep) as usize) };
         let (width, height) = (self.width as usize, self.height as usize);
         let pitch = width * if self.deep { 2 } else { 1 };
@@ -148,13 +148,13 @@ impl Shared {
         Ok(planes(luma, chroma, pitch, width, height, self.deep))
     }
 
-    /// Tar emot det som kortet blir klart med.
+    /// Receives what the GPU finishes.
     fn serve(&self, tasks: Receiver<Task>) {
         for task in tasks {
             let semaphore = if matches!(task, Task::Decode(..)) { self.decoded } else { self.copied };
             let (Task::Decode(value, ..) | Task::Copy(value, ..)) = task;
-            // Efter ett fel ska allt på väg bara bort. Är kortet tappat är det
-            // redan klart, och svarar det inte är det ingen idé att vänta igen.
+            // After an error everything on its way must just go away. If the GPU is lost it is
+            // already done, and if it does not respond there is no point in waiting again.
             let waited = if self.stuck.load(Ordering::Relaxed) { Ok(false) } else { self.wait(semaphore, value).map(|()| true) };
             if let Err(why) = &waited {
                 self.trouble.report(why.clone());
@@ -172,7 +172,7 @@ impl Shared {
                 }
                 Task::Copy(_, copier, surface, bad, reply) => {
                     let pixels = match surface {
-                        _ if !ready => Err(Fault::Gone("kortet är borta".into())),
+                        _ if !ready => Err(Fault::Gone("the GPU is gone".into())),
                         Some(surface) => Ok(Pixels::Card { owner: Arc::new(surface), at: (0, 0) }),
                         None => self.deliver(&copier.pixels),
                     };
@@ -190,7 +190,7 @@ impl Shared {
         }
     }
 
-    /// En ledig plats i `list`, efter att ha väntat in kortet om det behövs.
+    /// A free place in `list`, after waiting for the GPU if necessary.
     fn take<T>(&self, list: &Mutex<Vec<T>>, returned: &Condvar) -> Res<T> {
         let mut free = lock(list);
         loop {
@@ -203,7 +203,7 @@ impl Shared {
             let (next, waited) = returned.wait_timeout(free, 2 * PATIENCE).unwrap_or_else(|e| e.into_inner());
             free = next;
             if waited.timed_out() && free.is_empty() {
-                return Err(Fault::Gone("kortet lämnar inte tillbaka sina buffertar".into()));
+                return Err(Fault::Gone("the GPU does not give back its buffers".into()));
             }
         }
     }
@@ -212,16 +212,16 @@ impl Shared {
         let (kind, flags) = self.device.memory_type(need.memoryTypeBits, must, wish)?;
         let info = VkMemoryAllocateInfo { allocationSize: need.size, memoryTypeIndex: kind, ..Default::default() };
         let mut memory = 0;
-        // SAFETY: vanligt anrop.
+        // SAFETY: an ordinary call.
         self.device.check("vkAllocateMemory", unsafe { (self.device.f.vkAllocateMemory)(self.device.handle, &info, null(), &mut memory) })?;
         Ok((memory, flags))
     }
 
-    /// En buffert som processorn når: för strömmen i en profil, eller för
-    /// punkterna i en bild.
+    /// A buffer that the CPU can reach: for the stream in a profile, or for
+    /// the pixels of a picture.
     fn buffer(&self, stream: Option<&Profile>, size: u64) -> Res<Buffer> {
         let (f, handle) = (&self.device.f, self.device.handle);
-        // SAFETY: anropen följer specifikationen; det som skapas lämnas ut eller tas bort.
+        // SAFETY: the calls follow the specification; what is created is handed out or removed.
         unsafe {
             let mut buffer = 0;
             let mut make = |next, usage| {
@@ -260,26 +260,26 @@ impl Shared {
         }
     }
 
-    /// En buffert för en hel bild.
+    /// A buffer for a whole picture.
     pub fn pixels(&self) -> Res<Buffer> {
         self.buffer(None, bytes(self.width, self.height, self.deep))
     }
 
     pub fn free(&self, buffer: &Buffer) {
-        // SAFETY: kortet är klart med bufferten. Minnet stängs när det lämnas.
+        // SAFETY: the GPU is done with the buffer. The memory is unmapped when it is freed.
         unsafe {
             (self.device.f.vkDestroyBuffer)(self.device.handle, buffer.handle, null());
             (self.device.f.vkFreeMemory)(self.device.handle, buffer.memory, null());
         }
     }
 
-    /// En bild med `layers` lager, och en vy för varje.
+    /// An image with `layers` layers, and a view for each.
     fn image(&self, profile: &Profile, extent: VkExtent3D, usage: u32, layers: u32) -> Res<Vec<Target>> {
         let (f, handle) = (&self.device.f, self.device.handle);
         let families = [self.device.decode_family, self.device.copy_family];
         let both = usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT != 0 && families[0] != families[1];
         let mut image = 0;
-        // SAFETY: som i `buffer`. Det som skapas läggs i `images` och tas bort där.
+        // SAFETY: as in `buffer`. What is created is put in `images` and removed there.
         unsafe {
             profile.with(|p| {
                 let list = VkVideoProfileListInfoKHR { profileCount: 1, pProfiles: p, ..Default::default() };
@@ -324,7 +324,7 @@ impl Shared {
                 };
                 let mut view = 0;
                 self.device.check("vkCreateImageView", (f.vkCreateImageView)(handle, &info, null(), &mut view))?;
-                images.last_mut().expect("nyss inlagd").2.push(view);
+                images.last_mut().expect("just inserted").2.push(view);
                 targets.push(Target { image, view, layer, copied: 0 });
             }
             Ok(targets)
@@ -335,9 +335,9 @@ impl Shared {
 impl Drop for Shared {
     fn drop(&mut self) {
         if self.stuck.load(Ordering::Relaxed) {
-            // Enheten får inte heller rivas medan den arbetar.
+            // The device must not be torn down while it is working either.
             std::mem::forget(self.device.clone());
-            // Inte heller det som parametrarna skapades ur: kortet kan läsa det igen, se `Kept`.
+            // Nor what the parameters were created from: the GPU may read it again, see `Kept`.
             std::mem::forget(std::mem::take(&mut *lock(&self.parameters)));
             return;
         }
@@ -351,8 +351,8 @@ impl Drop for Shared {
         for copier in std::mem::take(&mut *lock(&self.copiers)) {
             self.free(&copier.pixels);
         }
-        // SAFETY: varje inlämning har inväntats av tråden, eller så är kortet
-        // borta. Noll får lämnas till alla de här.
+        // SAFETY: every submission has been waited for by the thread, or the GPU is
+        // gone. Null may be passed to all of these.
         unsafe {
             for &pool in &self.pools {
                 (f.vkDestroyCommandPool)(handle, pool, null());
@@ -382,13 +382,13 @@ fn range(layer: u32) -> VkImageSubresourceRange {
     VkImageSubresourceRange { aspectMask: VK_IMAGE_ASPECT_COLOR_BIT, levelCount: 1, baseArrayLayer: layer, layerCount: 1, ..Default::default() }
 }
 
-/// Ett lager som kortet skriver en bild i.
+/// A layer that the GPU writes a picture in.
 #[derive(Clone, Copy)]
 struct Target {
     image: VkImage,
     view: VkImageView,
     layer: u32,
-    /// Kopieringen som ska vara klar innan bilden rörs igen.
+    /// The copy that must be done before the picture is touched again.
     copied: u64,
 }
 
@@ -406,32 +406,32 @@ impl Target {
     }
 }
 
-/// En plats i bildminnet.
+/// A place in the picture memory.
 #[derive(Default)]
 struct Slot {
-    /// Skapas först när platsen behövs, om korten låter bilderna vara fria.
+    /// Created only when the place is needed, if the GPU lets the images be separate.
     target: Option<Target>,
     id: Option<u32>,
-    /// Bilden är avkodad som två fält.
+    /// The picture is decoded as two fields.
     fields: bool,
-    /// Platsen är i bruk också för kortet: bilden är en referens.
+    /// The place is in use for the GPU too: the picture is a reference.
     active: bool,
 }
 
-/// Vad strömmen kräver av sessionen. Ändras något behövs en ny.
+/// What the stream requires of the session. If anything changes a new one is needed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Needs {
     pub profile: Profile,
-    /// Kodad storlek i bildpunkter.
+    /// Coded size in pixels.
     pub width: u32,
     pub height: u32,
-    /// Referenser som mest.
+    /// References at most.
     pub refs: u32,
     pub level: u32,
 }
 
-/// En referens, med det som kortet ska veta om den. Bara den ena av
-/// beskrivningarna används.
+/// A reference, with what the GPU has to know about it. Only one of the
+/// descriptions is used.
 #[derive(Clone, Copy, Default)]
 pub struct Reference {
     pub id: u32,
@@ -443,37 +443,37 @@ pub struct Reference {
 pub enum Std {
     H264(StdVideoDecodeH264PictureInfo),
     Hevc(StdVideoDecodeH265PictureInfo),
-    /// Med bilderna som den hämtar ur, och var de tre delarna börjar.
+    /// With the pictures it fetches from, and where the three parts start.
     Vp9(Box<Vp9Info>, [Option<u32>; 3], [u32; 3]),
-    /// Med bilderna som den hämtar ur, och var huvudet och rutorna börjar.
+    /// With the pictures it fetches from, and where the header and the tiles start.
     Av1(Box<Av1Info>, [Option<u32>; 7], u32),
 }
 
-/// En bild att avkoda.
+/// A picture to decode.
 pub struct Job<'a> {
-    /// Bilden själv, som senare bilder ska se den.
+    /// The picture itself, the way later pictures are to see it.
     pub own: Reference,
     pub refs: Vec<Reference>,
-    /// Andra fältet, i samma bild som det första.
+    /// The second field, in the same picture as the first.
     pub second: bool,
     pub field: bool,
     pub reference: bool,
     pub std: Std,
     pub data: &'a [u8],
-    /// Var skivornas startkoder står, eller rutorna i AV1, och hur stora de är.
+    /// Where the start codes of the slices are, or the tiles in AV1, and how large they are.
     pub offsets: Vec<u32>,
     pub sizes: Vec<u32>,
-    /// Bilden får filmkorn, som inte ska finnas i den som referens.
+    /// The picture gets film grain, which must not be in it as a reference.
     pub grain: bool,
     pub parameters: VkVideoSessionParametersKHR,
 }
 
-/// Bilden som avkodades sist, tills den är kopierad.
+/// The picture that was decoded last, until it is copied.
 struct Open {
     id: u32,
     target: Target,
     slot: usize,
-    /// Bilden att visa är en egen, och inte den i bildminnet.
+    /// The image to show is a separate one, and not the one in the picture memory.
     apart: bool,
     bad: Arc<AtomicBool>,
 }
@@ -489,13 +489,13 @@ pub struct Session {
     turn: usize,
     open: Option<Open>,
     started: bool,
-    /// Senaste värdet på var tidslinje.
+    /// The latest value on each timeline.
     decoded: u64,
     copied: u64,
-    /// När parametrarna senast användes.
+    /// When the parameters were last used.
     used: Vec<(VkVideoSessionParametersKHR, u64)>,
     tasks: Sender<Task>,
-    /// Varför den senaste bilden gick genom datorns minne.
+    /// Why the latest picture went through system memory.
     pub copies: Option<&'static str>,
 }
 
@@ -505,13 +505,13 @@ impl Session {
         let caps = device.caps(profile)?;
         let (width, height) = (needs.width, needs.height);
         if width < caps.min.0 || height < caps.min.1 || width > caps.max.0 || height > caps.max.1 {
-            return Err(format!("storleken {width}x{height}").into());
+            return Err(format!("the size {width}x{height}").into());
         }
         if needs.level > caps.max_level {
-            return Err("strömmens nivå är högre än kortet klarar".into());
+            return Err("the stream's level is higher than the GPU can handle".into());
         }
         let count = needs.refs + 1;
-        // En bild i VP9 bygger på högst tre av dem som finns kvar, och i AV1 på sju.
+        // A picture in VP9 builds on at most three of those that are kept, and in AV1 on seven.
         let least = match profile.codec {
             Codec::Vp9 => 3,
             Codec::Av1 => 7,
@@ -545,8 +545,8 @@ impl Session {
             trouble: Trouble::default(),
             stuck: AtomicBool::new(false),
         };
-        // SAFETY: anropen följer specifikationen. Det som hinner skapas före
-        // ett fel tas bort när `shared` släpps.
+        // SAFETY: the calls follow the specification. What gets created before
+        // an error is removed when `shared` is dropped.
         unsafe {
             profile.with(|p| {
                 let info = VkVideoSessionCreateInfoKHR {
@@ -603,7 +603,7 @@ impl Session {
                 };
                 device.check("vkAllocateCommandBuffers", (f.vkAllocateCommandBuffers)(handle, &info, commands[i].as_mut_ptr()))?;
             }
-            // Bilderna är sällan större än en åttondel av det de blir.
+            // The coded pictures are seldom larger than an eighth of what they become.
             let pixels = bytes(width, height, shared.deep);
             for (query, (&decode, &copy)) in commands[0].iter().zip(&commands[1]).enumerate() {
                 let stream = shared.buffer(Some(profile), (pixels / 8).max(1 << 16).next_multiple_of(caps.size_alignment))?;
@@ -614,7 +614,7 @@ impl Session {
         }
         let mut slots: Vec<Slot> = (0..count).map(|_| Slot::default()).collect();
         if !caps.separate {
-            // Alla referenser måste då vara lager i samma bild.
+            // All references must then be layers in the same image.
             let usage = if caps.coincide { USAGE_BOTH } else { USAGE_DPB };
             for (slot, target) in slots.iter_mut().zip(shared.image(profile, extent, usage, count)?) {
                 slot.target = Some(target);
@@ -627,28 +627,28 @@ impl Session {
         let shared = Arc::new(shared);
         let (tasks, queue) = channel();
         let thread = shared.clone();
-        std::thread::Builder::new().name("grafikkort".into()).spawn(move || thread.serve(queue)).map_err(|e| Fault::Gone(format!("tråden gick inte att starta: {e}")))?;
+        std::thread::Builder::new().name("gpu".into()).spawn(move || thread.serve(queue)).map_err(|e| Fault::Gone(format!("the thread could not be started: {e}")))?;
         Ok(Self { shared, needs, caps, max_active, extent, slots, outputs, turn: 0, open: None, started: false, decoded: 0, copied: 0, used: Vec::new(), tasks, copies: None })
     }
 
-    /// Parametrar för en SPS och en PPS.
+    /// Parameters for an SPS and a PPS.
     pub fn parameters(&mut self, chain: Chain) -> Res<VkVideoSessionParametersKHR> {
         let shared = &self.shared;
-        // Gamla parametrar som inte används mer får gå.
+        // Old parameters that are not used any more may go.
         if self.used.len() >= 32 {
             let passed = shared.passed.load(Ordering::Acquire);
             let (old, keep) = std::mem::take(&mut self.used).into_iter().partition(|&(_, value)| value <= passed);
             self.used = keep;
             let old: Vec<(VkVideoSessionParametersKHR, u64)> = old;
             for (parameters, _) in old {
-                // SAFETY: kortet är klart med alla bilder som använde dem.
+                // SAFETY: the GPU is done with all pictures that used them.
                 unsafe { (shared.device.f.vkDestroyVideoSessionParametersKHR)(shared.device.handle, parameters, null()) };
                 lock(&shared.parameters).retain(|(p, _)| *p != parameters);
             }
         }
         let info = VkVideoSessionParametersCreateInfoKHR { pNext: chain.start, videoSession: shared.session, ..Default::default() };
         let mut parameters = 0;
-        // SAFETY: `chain` lever medan vi körs.
+        // SAFETY: `chain` is alive while we run.
         let result = unsafe { (shared.device.f.vkCreateVideoSessionParametersKHR)(shared.device.handle, &info, null(), &mut parameters) };
         shared.device.check("vkCreateVideoSessionParametersKHR", result)?;
         lock(&shared.parameters).push((parameters, chain.kept));
@@ -656,12 +656,12 @@ impl Session {
         Ok(parameters)
     }
 
-    /// Finns parametrarna kvar?
+    /// Do the parameters still exist?
     pub fn knows(&self, parameters: VkVideoSessionParametersKHR) -> bool {
         self.used.iter().any(|&(p, _)| p == parameters)
     }
 
-    /// Släpper alla bilder i bildminnet som inte står i `ids`.
+    /// Releases all pictures in the picture memory that are not in `ids`.
     pub fn keep(&mut self, ids: impl Fn(u32) -> bool) {
         for slot in &mut self.slots {
             slot.id = slot.id.filter(|&id| ids(id));
@@ -672,17 +672,17 @@ impl Session {
         self.slots.iter().position(|slot| slot.id == Some(id))
     }
 
-    /// Är bilden avkodad som fält?
+    /// Is the picture decoded as fields?
     pub fn fields(&self, id: u32) -> bool {
         self.slot(id).is_some_and(|slot| self.slots[slot].fields)
     }
 
-    /// Avkodar en bild. Den ligger sedan kvar i bildminnet tills `keep`
-    /// släpper den, men ska hämtas med `fetch` innan nästa bild börjar.
+    /// Decodes a picture. It then stays in the picture memory until `keep`
+    /// releases it, but must be fetched with `fetch` before the next picture starts.
     pub fn decode(&mut self, job: &Job) -> Res<()> {
         let active: u32 = job.refs.iter().map(|r| if r.h264.flags.0 & BOTH_FIELDS == BOTH_FIELDS { 2 } else { 1 }).sum();
         if active > self.max_active {
-            return Err(format!("{active} referenser i en bild").into());
+            return Err(format!("{active} references in one picture").into());
         }
         let shared = self.shared.clone();
         let index = match self.slot(job.own.id) {
@@ -692,7 +692,7 @@ impl Session {
         let slot = &mut self.slots[index];
         let active = job.second && slot.active;
         (slot.id, slot.fields, slot.active) = (Some(job.own.id), job.field, job.reference);
-        let setup = slot.target.ok_or("platsen saknar bild")?;
+        let setup = slot.target.ok_or("the slot has no picture")?;
         let (output, bad) = match &self.open {
             Some(open) if job.second && open.id == job.own.id => (open.target, open.bad.clone()),
             _ if self.caps.coincide && !job.grain => (setup, Arc::default()),
@@ -708,19 +708,19 @@ impl Session {
             shared.free(&encoder.stream);
             encoder.stream = larger?;
         }
-        // SAFETY: bufferten är ledig och minst `size` stor.
+        // SAFETY: the buffer is free and at least `size` large.
         unsafe {
             std::ptr::copy_nonoverlapping(job.data.as_ptr(), encoder.stream.data, job.data.len());
             std::ptr::write_bytes(encoder.stream.data.add(job.data.len()), 0, size as usize - job.data.len());
         }
 
-        // Referenserna, och sist platsen som bilden själv får.
+        // The references, and last the place that the picture itself gets.
         let coded = VkExtent2D { width: self.needs.width, height: self.needs.height };
         let resource = |target: &Target| VkVideoPictureResourceInfoKHR { codedExtent: coded, imageViewBinding: target.view, ..Default::default() };
         let mut listed: Vec<(i32, Target)> = Vec::new();
         for reference in &job.refs {
-            let slot = self.slot(reference.id).ok_or("referensen finns inte på kortet")?;
-            listed.push((slot as i32, self.slots[slot].target.ok_or("platsen saknar bild")?));
+            let slot = self.slot(reference.id).ok_or("the reference is not on the GPU")?;
+            listed.push((slot as i32, self.slots[slot].target.ok_or("the slot has no picture")?));
         }
         listed.push((index as i32, setup));
         let resources: Vec<_> = listed.iter().map(|(_, target)| resource(target)).collect();
@@ -742,8 +742,8 @@ impl Session {
             })
             .collect();
         let count = job.refs.len();
-        // Bilden är inte i bildminnet än. Det andra fältets plats är det, om
-        // det första är en referens, och kan redan stå i listan.
+        // The picture is not in the picture memory yet. The second field's place is, if
+        // the first one is a reference, and may already be in the list.
         let mut bound = slots.clone();
         if !active {
             bound[count].slotIndex = -1;
@@ -803,7 +803,7 @@ impl Session {
             ..Default::default()
         };
 
-        // Det som skrevs av bilderna före ska synas, och en ny bild börjar tom.
+        // What the pictures before wrote must be visible, and a new picture starts empty.
         let (copy_stage, copy_access) = if shared.one_queue() { (VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT) } else { (0, 0) };
         let memory = VkMemoryBarrier2 {
             srcStageMask: VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR | copy_stage,
@@ -846,7 +846,7 @@ impl Session {
         let waits = [(shared.copied, wait)];
         self.decoded += 1;
         let result = record(&shared.device, commands, || {
-            // SAFETY: allt som pekas på lever till slutet av funktionen.
+            // SAFETY: everything pointed at lives to the end of the function.
             unsafe {
                 if shared.queries != 0 {
                     (f.vkCmdResetQueryPool)(commands, shared.queries, encoder.query, 1);
@@ -883,11 +883,11 @@ impl Session {
 
     fn free_slot(&mut self) -> Res<usize> {
         let free = |slot: &Slot| slot.id.is_none();
-        // Den som har legat stilla längst är troligen redan kopierad.
+        // The one that has been idle the longest is probably already copied.
         let ready = self.slots.iter().enumerate().filter(|(_, s)| free(s)).filter_map(|(i, s)| Some((s.target?.copied, i))).min();
         let index = match ready {
             Some((_, index)) => index,
-            None => self.slots.iter().position(free).ok_or("bildminnet är fullt")?,
+            None => self.slots.iter().position(free).ok_or("the picture memory is full")?,
         };
         if self.slots[index].target.is_none() {
             let usage = if self.caps.coincide { USAGE_BOTH } else { USAGE_DPB };
@@ -896,11 +896,11 @@ impl Session {
         Ok(index)
     }
 
-    /// Hämtar bilden som avkodades sist till vanligt minne. Går den att rita
-    /// från kortet stannar den där: `visible` är den synliga delen (x, y,
-    /// bredd och höjd), eller varför punkterna ska läsas.
+    /// Fetches the picture that was decoded last to ordinary memory. If it can be drawn
+    /// from the GPU it stays there: `visible` is the visible part (x, y,
+    /// width and height), or why the pixels are to be read.
     pub fn fetch(&mut self, visible: Result<(u32, u32, u32, u32), &'static str>, reply: Reply) -> Res<()> {
-        let open = self.open.take().ok_or("ingen bild att hämta")?;
+        let open = self.open.take().ok_or("no picture to fetch")?;
         let shared = &self.shared;
         let surface = visible.and_then(|visible| shared.surface(visible));
         self.copies = surface.as_ref().err().copied();
@@ -927,7 +927,7 @@ impl Session {
         let last = VkDependencyInfo {
             memoryBarrierCount: u32::from(surface.is_none()),
             pMemoryBarriers: &host,
-            // En egen bild att visa ur är tom när den används igen.
+            // A separate image to show from is empty when it is used again.
             imageMemoryBarrierCount: u32::from(!open.apart),
             pImageMemoryBarriers: &after,
             ..Default::default()
@@ -944,7 +944,7 @@ impl Session {
         let (f, commands) = (&shared.device.f, copier.commands);
         self.copied += 1;
         let result = record(&shared.device, commands, || {
-            // SAFETY: som i `decode`.
+            // SAFETY: as in `decode`.
             unsafe {
                 (f.vkCmdPipelineBarrier2)(commands, &first);
                 match &surface {
@@ -983,7 +983,7 @@ const BOTH_FIELDS: u32 = StdVideoDecodeH264ReferenceInfoFlags::top_field_flag | 
 
 pub(super) fn record(device: &Device, commands: VkCommandBuffer, f: impl FnOnce()) -> Res<()> {
     let info = VkCommandBufferBeginInfo { flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, ..Default::default() };
-    // SAFETY: kortet är klart med bufferten, som nollställs när den börjar om.
+    // SAFETY: the GPU is done with the buffer, which is reset when it starts over.
     unsafe {
         device.check("vkBeginCommandBuffer", (device.f.vkBeginCommandBuffer)(commands, &info))?;
         f();
@@ -991,8 +991,8 @@ pub(super) fn record(device: &Device, commands: VkCommandBuffer, f: impl FnOnce(
     }
 }
 
-/// Lämnar in kommandona: efter allt i `waits` och med `signals` när de är
-/// klara. Varje semafor står med sitt värde, eller noll om den bara slår om.
+/// Submits the commands: after everything in `waits` and with `signals` when they are
+/// done. Every semaphore comes with its value, or zero if it only flips.
 pub(super) fn submit(device: &Device, copy: bool, commands: VkCommandBuffer, waits: &[(VkSemaphore, u64)], signals: &[(VkSemaphore, u64)]) -> Res<()> {
     let stage = if copy { VK_PIPELINE_STAGE_2_COPY_BIT } else { VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR };
     let list = |all: &[(VkSemaphore, u64)], stage| all.iter().map(|&(semaphore, value)| VkSemaphoreSubmitInfo { semaphore, value, stageMask: stage, ..Default::default() }).collect::<Vec<_>>();

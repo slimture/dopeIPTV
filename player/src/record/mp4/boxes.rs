@@ -1,13 +1,13 @@
-//! Lådorna, en i taget.
+//! The boxes, one at a time.
 use super::{Line, Runs};
 use crate::demux::{Codec, ColourInfo, VideoInfo};
 use crate::record::media::Setup;
 use crate::record::shape::language;
 use crate::record::timeline::SECOND;
 
-/// Filmens egen klocka.
+/// The movie's own clock.
 const SCALE: u32 = SECOND as u32;
-/// Marken på prov som inget annat bygger på: ljud och nyckelbilder.
+/// The flag on samples that nothing else is needed for: sound and key frames.
 const ALONE: u32 = 0x0200_0000;
 const LEANS: u32 = 0x0101_0000;
 
@@ -39,7 +39,7 @@ fn long(out: &mut Vec<u8>, value: i64) {
     out.extend(value.to_be_bytes());
 }
 
-/// Hela tabellen, eller bara huvudet när `pieces` ska följa.
+/// The whole table, or only the header when `pieces` are to follow.
 pub fn moov(lines: &[&Line], pieces: bool, out: &mut Vec<u8>) {
     let there = |l: &&(usize, &Line)| if pieces { l.1.listed } else { !l.1.sizes.is_empty() };
     let all: Vec<(usize, &Line)> = lines.iter().copied().enumerate().collect();
@@ -50,8 +50,8 @@ pub fn moov(lines: &[&Line], pieces: bool, out: &mut Vec<u8>) {
             out.extend([0; 16]);
             word(out, SCALE);
             long(out, if pieces { 0 } else { longest });
-            word(out, 0x1_0000); // Vanlig fart.
-            half(out, 0x100); // Full styrka.
+            word(out, 0x1_0000); // Normal speed.
+            half(out, 0x100); // Full volume.
             out.extend([0; 10]);
             matrix(out, 0, 0, 0);
             out.extend([0; 24]);
@@ -59,7 +59,7 @@ pub fn moov(lines: &[&Line], pieces: bool, out: &mut Vec<u8>) {
         });
         let mut sounds = 0;
         for &&(at, line) in &lines {
-            // Bara ett ljud åt gången.
+            // Only one sound at a time.
             sounds += u32::from(!line.video);
             trak(at as u32 + 1, line, pieces, line.video || sounds == 1, out);
         }
@@ -73,7 +73,7 @@ pub fn moov(lines: &[&Line], pieces: bool, out: &mut Vec<u8>) {
     });
 }
 
-/// Så länge syns eller hörs spåret, i 90 kHz.
+/// The track is shown or heard this long, in 90 kHz.
 fn shown(line: &Line) -> i64 {
     let hidden = line.base.map_or(0, |b| b.1 - b.0);
     (line.until * SECOND / line.scale - if line.video { hidden } else { 0 }).max(0)
@@ -102,7 +102,7 @@ fn trak(id: u32, line: &Line, pieces: bool, enabled: bool, out: &mut Vec<u8>) {
             long(out, if pieces { 0 } else { line.late() + shown(line) });
             out.extend([0; 8]);
             half(out, 0);
-            half(out, if line.video { 0 } else { 1 }); // Ljuden är varandras alternativ.
+            half(out, if line.video { 0 } else { 1 }); // The sounds are alternatives to each other.
             half(out, if line.video { 0 } else { 0x100 });
             half(out, 0);
             let (width, height) = video.map_or((0, 0), |v| {
@@ -113,7 +113,7 @@ fn trak(id: u32, line: &Line, pieces: bool, enabled: bool, out: &mut Vec<u8>) {
             word(out, width << 16);
             word(out, height << 16);
         });
-        // Vad som visas när: tomt tills spåret börjar, och utan det som bara avkodas.
+        // What is shown when: empty until the track starts, and without what is only decoded.
         let (late, media) = (line.late(), if line.video { line.base.map_or(0, |b| b.1 - b.0) } else { 0 });
         let mut edits = Vec::new();
         if late > SECOND / 1000 {
@@ -232,7 +232,7 @@ fn describe(line: &Line, setup: &Setup, out: &mut Vec<u8>) {
         Codec::Eac3 => b"ec-3",
         _ => b"mp4a",
     };
-    // Bitar i sekunden, i genomsnitt.
+    // Bits per second, on average.
     let pace = (line.bytes as f64 * 8.0 * line.scale as f64 / line.end.max(1) as f64) as u32;
     boxed(out, kind, |out| {
         out.extend([0, 0, 0, 0, 0, 0, 0, 1]);
@@ -261,7 +261,7 @@ fn describe(line: &Line, setup: &Setup, out: &mut Vec<u8>) {
             Codec::Ac3 => boxed(out, b"dac3", |out| out.extend(&setup.private)),
             Codec::Eac3 => boxed(out, b"dec3", |out| out.extend(&setup.private)),
             Codec::Mpeg2Video => {
-                // Utan tillägget är det MPEG-1.
+                // Without the extension it is MPEG-1.
                 let first = !setup.private.windows(4).any(|w| w == [0, 0, 1, 0xb5]);
                 esds(out, if first { 0x6a } else { 0x61 }, 4, pace, &setup.private);
             }
@@ -274,7 +274,7 @@ fn describe(line: &Line, setup: &Setup, out: &mut Vec<u8>) {
     });
 }
 
-/// Bildpunkternas form, och färgerna.
+/// The shape of the pixels, and the colors.
 fn looks(video: VideoInfo, colour: Option<ColourInfo>, out: &mut Vec<u8>) {
     let (a, b) = (u64::from(video.display.0) * u64::from(video.height), u64::from(video.display.1) * u64::from(video.width));
     if let Some((a, b)) = crate::demux::mp4::shorten(a, b).filter(|s| s.0 != s.1) {
@@ -308,7 +308,7 @@ fn looks(video: VideoInfo, colour: Option<ColourInfo>, out: &mut Vec<u8>) {
     }
 }
 
-/// Vad `mp4a` och `mp4v` egentligen är (ISO 14496-1, 7.2.6).
+/// What `mp4a` and `mp4v` really are (ISO 14496-1, 7.2.6).
 fn esds(out: &mut Vec<u8>, object: u8, stream: u8, pace: u32, private: &[u8]) {
     let part = |tag: u8, body: Vec<u8>| {
         let size = body.len() as u32;
@@ -327,13 +327,13 @@ fn esds(out: &mut Vec<u8>, object: u8, stream: u8, pace: u32, private: &[u8]) {
     });
 }
 
-/// En bits egen tabell. Innehållet ligger direkt efter, spår för spår.
+/// The table of one fragment. The content lies right after, track by track.
 pub fn moof(count: u32, lines: &[&Line], out: &mut Vec<u8>) {
     if !lines.iter().any(|l| l.listed && !l.ready.is_empty()) {
         return;
     }
     let from = out.len();
-    // Var varje spår skriver vart innehållet ligger, och hur långt in i det.
+    // Where each track writes where the content is, and how far into it.
     let mut places = Vec::new();
     boxed(out, b"moof", |out| {
         full(out, b"mfhd", 0, 0, |out| word(out, count));

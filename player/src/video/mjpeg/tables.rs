@@ -1,19 +1,19 @@
-//! Huffmantabellerna i ITU-T T.81: hur de byggs, och de vanliga ur bilaga K.
+//! The Huffman tables in ITU-T T.81: how they are built, and the usual ones from annex K.
 use crate::video::mpeg2::bits::Bits;
 
-/// Så många bitar slås upp direkt.
+/// This many bits are looked up directly.
 const QUICK: u32 = 9;
 
 pub struct Huffman {
-    /// Längd och värde. Längden är noll när koden är längre än så.
+    /// Length and value. The length is zero when the code is longer than that.
     quick: Vec<(u8, u8)>,
-    /// För varje längd: första koden, hur många, och var värdena börjar.
+    /// For each length: the first code, how many, and where the values start.
     long: [(u32, u32, usize); 17],
     values: Vec<u8>,
 }
 
 impl Huffman {
-    /// Antalet koder av varje längd, och sedan värdena. Ger också det som är kvar.
+    /// The number of codes of each length, and then the values. Also gives what is left.
     pub fn parse(data: &[u8]) -> Option<(Self, &[u8])> {
         let counts: &[u8; 16] = data.first_chunk()?;
         let total: usize = counts.iter().map(|&c| usize::from(c)).sum();
@@ -55,8 +55,8 @@ impl Huffman {
         None
     }
 
-    /// De som gäller när bilden inte har några egna: ljus och färg, likström
-    /// och resten. Bilaga K.3.
+    /// Those that apply when the picture has none of its own: luma and chroma, DC and the rest.
+    /// Annex K.3.
     pub fn usual(colour: bool, rest: bool) -> Self {
         let dc: [u8; 12] = std::array::from_fn(|n| n as u8);
         let (counts, values): ([u8; 16], &[u8]) = match (colour, rest) {

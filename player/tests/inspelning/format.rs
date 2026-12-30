@@ -1,4 +1,4 @@
-//! MP4 och MKV: samma innehåll som när ffmpeg packar om, och en fil som håller hela vägen.
+//! MP4 and MKV: the same content as when ffmpeg remuxes, and a file that holds all the way.
 use super::common::{Temp, ffmpeg, ffprobe};
 use super::avbrott::joined;
 use super::writer::{Ts, clut, composition, dvb_pes};
@@ -8,7 +8,7 @@ use std::process::Command;
 
 const HEVC: [&str; 6] = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "keyint=25:log-level=error"];
 
-/// Lådorna på översta nivån: namnen, och var de ligger.
+/// The boxes at the top level: the names, and where they are.
 fn boxes(data: &[u8]) -> Vec<(String, usize, usize)> {
     let (mut at, mut out) = (0, Vec::new());
     while at < data.len() {
@@ -25,13 +25,14 @@ fn names(data: &[u8]) -> String {
     boxes(data).into_iter().map(|b| b.0).collect::<Vec<_>>().join(" ")
 }
 
-/// ffmpeg ska kunna avkoda allt utan en enda anmärkning.
+/// ffmpeg must be able to decode everything without a single complaint.
 pub fn clean(name: &str, path: &str) {
     let out = Command::new("ffmpeg").args(["-v", "error", "-i", path, "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"]).output().unwrap();
     assert!(out.status.success() && out.stderr.is_empty(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-/// Samma bilder, samma ramar ljud och samma tider som i facit, från första bilden.
+/// The same pictures, the same frames of sound and the same times as in the reference, from the first
+/// picture.
 fn like(name: &str, facit: &str, path: &str) {
     let (right, ours) = (lines(facit), lines(path));
     if right.iter().any(is_picture) {
@@ -57,7 +58,7 @@ fn like(name: &str, facit: &str, path: &str) {
     }
 }
 
-/// ffmpeg packar om `from` till en ny fil.
+/// ffmpeg remuxes `from` to a new file.
 fn packed(from: &str, to: &str, extra: &[&str]) {
     ffmpeg(&[&["-i", from, "-map", "0", "-c", "copy"], extra, &["-y", to, "-map", "0:0", "-t", "0.1", "-f", "null"]].concat(), &[]);
 }
@@ -86,7 +87,7 @@ fn blir_som_nar_ffmpeg_gor_det() {
                     let status = save(&name, whole(&data), Keys::default(), &to.0);
                     assert!((status.seconds - 6.0).abs() < 0.2 && status.joined == 0 && status.omitted.is_empty(), "{name}: {status:?}");
                     if end == "mp4" {
-                        // Från ett rör skriver ffmpeg ingen längd i MKV. Då ryms tabellen inte i början.
+                        // From a pipe ffmpeg writes no length in MKV. Then the table does not fit at the beginning.
                         let order = if format == "matroska" { "ftyp free mdat moov" } else { "ftyp free moov free mdat" };
                         assert_eq!(names(&to.read()), order, "{name}");
                     }
@@ -100,7 +101,7 @@ fn blir_som_nar_ffmpeg_gor_det() {
     });
 }
 
-/// Det som står om spåren: form, färger, språk och namn.
+/// What it says about the tracks: shape, colors, language and name.
 fn about(path: &str) -> Vec<Vec<(String, String)>> {
     let what = "stream=index,codec_name,profile,width,height,sample_aspect_ratio,pix_fmt,color_range,color_space,color_transfer,color_primaries,sample_rate,channels,r_frame_rate:stream_tags=language,title:stream_side_data=rotation";
     let mut all: Vec<Vec<(String, String)>> = ffprobe(&["-show_entries", what], path).into_iter().map(|s| s.into_iter().collect()).collect();
@@ -108,7 +109,7 @@ fn about(path: &str) -> Vec<Vec<(String, String)>> {
     all
 }
 
-/// Allt som MKV kan bära, och hur det ska visas.
+/// Everything MKV can carry, and how it is to be shown.
 #[test]
 fn alla_format_i_mkv() {
     let text = Temp::with("format-text.srt", "1\n00:00:00,500 --> 00:00:01,250\nHej på dig\n\n2\n00:00:02,000 --> 00:00:03,500\nTvå\nrader\n\n".as_bytes());
@@ -144,7 +145,7 @@ fn alla_format_i_mkv() {
     });
 }
 
-/// Upplösningen och ljudet byts mitt i, som när en sändning går till reklam och tillbaka.
+/// The resolution and the sound change midway, as when a broadcast goes to commercials and back.
 #[test]
 fn byter_form_mitt_i() {
     let part = |size: &str, rate: &str| {
@@ -154,7 +155,7 @@ fn byter_form_mitt_i() {
     let data = joined(&[a.clone(), b, a]);
     let ts = Temp::new("format-byte.ts");
     all("byte", whole(&data), Keys::default(), &ts.0);
-    // Allt i samma storlek, så att det går att jämföra.
+    // Everything in the same size, so that it can be compared.
     let seen = |path: &str| {
         let out = ffmpeg(&["-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-vf", "scale=160:120", "-f", "framecrc"], &[]);
         String::from_utf8(out).unwrap().lines().filter(|l| !l.starts_with('#')).map(|l| l.rsplit(',').next().unwrap().trim().to_owned()).collect::<Vec<_>>()
@@ -168,13 +169,13 @@ fn byter_form_mitt_i() {
         clean(end, &to.0);
         let ours = seen(&to.0);
         assert_eq!((right.iter().zip(&ours).position(|(a, b)| a != b), ours.len()), (None, right.len()), "{end}");
-        // Och när någon hoppar rakt in i den sista delen.
+        // And when someone jumps straight into the last part.
         let late = ffmpeg(&["-ss", "7", "-i", &to.0, "-map", "0:v", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray"], &[]);
         assert_eq!(late.len(), 320 * 240, "{end}");
     }
 }
 
-/// Vår egen läsare ser samma sak i vår fil som i den från ffmpeg.
+/// Our own reader sees the same thing in our file as in the one from ffmpeg.
 #[test]
 fn vi_laser_det_vi_skriver() {
     let data = film(6, FILM);
@@ -207,7 +208,7 @@ fn vi_laser_det_vi_skriver() {
         println!("{end}: {a_tracks:?} {b_tracks:?}");
         assert_eq!(b_tracks.iter().map(|t| (t.0, &t.1)).collect::<Vec<_>>(), a_tracks.iter().map(|t| (t.0, &t.1)).collect::<Vec<_>>(), "{end}");
         for track in 1..=3 {
-            // Filerna börjar på olika tid, men bild och ljud ska höra ihop.
+            // The files start at different times, but video and sound must belong together.
             let of = |all: &[(u32, i64, bool)], n: u32| all.iter().filter(|p| p.0 == n).map(|p| (p.1, p.2)).collect::<Vec<_>>();
             let zero = |all: &[(u32, i64, bool)]| of(all, 1)[0].0;
             let (right, ours) = (of(&a, track), of(&b, track));
@@ -220,7 +221,7 @@ fn vi_laser_det_vi_skriver() {
     }
 }
 
-/// DVB-undertexter ligger på ett annat sätt i MKV.
+/// DVB subtitles are laid out differently in MKV.
 #[test]
 fn dvb_texter_i_mkv() {
     let dvb = [&[0x59, 8][..], b"nor", &[0x10, 0, 2, 0, 3]].concat();
@@ -245,13 +246,13 @@ fn dvb_texter_i_mkv() {
     assert_eq!((hashes(&ours[1]).len(), hashes(&ours[1])), (10, hashes(&right[1])));
     let private = |path: &str| ffprobe(&["-select_streams", "s", "-show_streams", "-show_entries", "stream=extradata_hash"], path)[0].get("extradata_hash").cloned();
     assert_eq!(private(&to.0), private(&theirs.0));
-    // I MP4 finns ingen plats för dem, och det sägs.
+    // In MP4 there is no place for them, and that is reported.
     let to = Temp::new("format-dvb-till.mp4");
-    assert_eq!(save("dvb i mp4", whole(&ts.data), Keys::default(), &to.0).omitted, ["DvbSubtitle kan inte sparas i MP4"]);
+    assert_eq!(save("dvb i mp4", whole(&ts.data), Keys::default(), &to.0).omitted, ["DvbSubtitle can't be saved in MP4"]);
     clean("dvb i mp4", &to.0);
 }
 
-/// Tiderna hoppar, och ett ljud till kommer mitt i. Vår TS är provad för sig, och är facit.
+/// The times jump, and another sound comes midway. Our TS is tested separately, and is the reference.
 #[test]
 fn hopp_och_ett_spar_till() {
     let part = |offset: &str, sounds: &[&str]| film(4, &[&["-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-c:a", "aac", "-output_ts_offset", offset][..], sounds].concat());
@@ -270,7 +271,8 @@ fn hopp_och_ett_spar_till() {
     }
 }
 
-/// Dör datorn precis innan tabellerna byts ska filen gå att spela ändå, med allt i.
+/// If the computer dies right before the tables are swapped the file must still be playable, with
+/// everything in it.
 #[test]
 fn innan_bytet_gar_allt_att_spela() {
     for (name, format) in [("först", "mpegts"), ("sist", "matroska")] {
@@ -288,7 +290,7 @@ fn innan_bytet_gar_allt_att_spela() {
         for (a, b) in right.iter().zip(lines(&before.0)) {
             assert_eq!(a.pieces.len(), b.pieces.len(), "{name}");
             for (x, y) in a.pieces.iter().zip(&b.pieces) {
-                // Den avrundar tiden till filmens klocka en gång mer.
+                // It rounds the time to the film's clock one more time.
                 assert!((&x.hash, x.key) == (&y.hash, y.key) && (x.pts.unwrap() - y.pts.unwrap()).abs() < 9, "{name}: {x:?} {y:?}");
             }
         }

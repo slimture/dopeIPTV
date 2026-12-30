@@ -1,9 +1,9 @@
-//! Det kodaren räknar med utöver det i avkodarens sse2.rs. SSE2 hör till
-//! x86_64, se SAFETY där.
+//! What the encoder computes with beyond what is in the decoder's sse2.rs. SSE2 is part of
+//! x86_64, see SAFETY there.
 pub use crate::video::h264::decode::sse2::{Bytes, Wide, centre};
 use std::arch::x86_64::*;
 
-/// Två summor av skillnader.
+/// Two sums of differences.
 #[derive(Clone, Copy)]
 pub struct Sum(__m128i);
 
@@ -24,7 +24,7 @@ impl Sum {
     }
 }
 
-/// Sexton byte.
+/// Sixteen bytes.
 #[derive(Clone, Copy)]
 pub struct Row(__m128i);
 
@@ -32,14 +32,14 @@ impl Row {
     #[inline(always)]
     pub fn load(s: &[u8]) -> Row {
         let s: &[u8; 16] = s[..16].try_into().unwrap();
-        // SAFETY: sexton byte går att läsa.
+        // SAFETY: sixteen bytes are readable.
         Row(unsafe { _mm_loadu_si128(s.as_ptr().cast()) })
     }
 
     #[inline(always)]
     pub fn store(self, d: &mut [u8]) {
         let d: &mut [u8; 16] = (&mut d[..16]).try_into().unwrap();
-        // SAFETY: sexton byte går att skriva.
+        // SAFETY: sixteen bytes are writable.
         unsafe { _mm_storeu_si128(d.as_mut_ptr().cast(), self.0) }
     }
 
@@ -63,14 +63,14 @@ impl Wide {
     #[inline(always)]
     pub fn load(s: &[i16]) -> Wide {
         let s: &[i16; 8] = s[..8].try_into().unwrap();
-        // SAFETY: åtta tal går att läsa.
+        // SAFETY: eight numbers are readable.
         Wide(unsafe { _mm_loadu_si128(s.as_ptr().cast()) })
     }
 
     #[inline(always)]
     pub fn store(self, d: &mut [i16]) {
         let d: &mut [i16; 8] = (&mut d[..8]).try_into().unwrap();
-        // SAFETY: åtta tal går att skriva.
+        // SAFETY: eight numbers are writable.
         unsafe { _mm_storeu_si128(d.as_mut_ptr().cast(), self.0) }
     }
 
@@ -79,19 +79,19 @@ impl Wide {
         self.max(Wide::zero() - self)
     }
 
-    /// De höga sexton bitarna av produkten, utan tecken.
+    /// The high sixteen bits of the product, unsigned.
     #[inline(always)]
     pub fn high(self, other: Wide) -> Wide {
         Wide(unsafe { _mm_mulhi_epu16(self.0, other.0) })
     }
 
-    /// Skift neråt utan tecken, med ett antal som inte är känt i förväg.
+    /// Unsigned shift down, by a count that is not known in advance.
     #[inline(always)]
     pub fn down(self, count: u32) -> Wide {
         Wide(unsafe { _mm_srl_epi16(self.0, _mm_cvtsi32_si128(count as i32)) })
     }
 
-    /// Med tecknet från `of`.
+    /// With the sign of `of`.
     #[inline(always)]
     pub fn signed(self, of: Wide) -> Wide {
         unsafe {
@@ -105,14 +105,14 @@ impl Wide {
         Wide(unsafe { _mm_or_si128(self.0, other.0) })
     }
 
-    /// Finns något annat än noll i de fyra första talen, och i de fyra sista?
+    /// Is there anything other than zero in the first four numbers, and in the last four?
     #[inline(always)]
     pub fn filled(self) -> [bool; 2] {
         let zeros = unsafe { _mm_movemask_epi8(_mm_cmpeq_epi16(self.0, _mm_setzero_si128())) };
         [zeros & 0xff != 0xff, zeros & 0xff00 != 0xff00]
     }
 
-    /// Produkterna, summerade.
+    /// The products, summed.
     #[inline(always)]
     pub fn dot(self, other: Wide) -> i32 {
         unsafe {
@@ -123,7 +123,7 @@ impl Wide {
     }
 }
 
-/// Två block om 4x4 bredvid varandra: raderna i vart och ett blir kolumner.
+/// Two 4x4 blocks next to each other: the rows of each become columns.
 #[inline(always)]
 pub fn turn4(r: [Wide; 4]) -> [Wide; 4] {
     unsafe {
@@ -135,7 +135,7 @@ pub fn turn4(r: [Wide; 4]) -> [Wide; 4] {
     }
 }
 
-/// Åtta rader blir åtta kolumner.
+/// Eight rows become eight columns.
 #[inline(always)]
 pub fn turn8(r: [Wide; 8]) -> [Wide; 8] {
     let ([a0, a1, a2, a3], [b0, b1, b2, b3]) = (turn4([r[0], r[1], r[2], r[3]]), turn4([r[4], r[5], r[6], r[7]]));

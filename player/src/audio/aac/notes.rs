@@ -1,31 +1,31 @@
-//! Det sändaren säger om hur starkt ljudet är och hur det ska blandas: DVB:s
-//! uppgifter (ETSI TS 101 154, C.5.2) och `dynamic_range_info` i AAC (ISO
-//! 14496-3, 4.5.2.7). Den senare är skriven utan tillgång till standarden.
+//! What the broadcaster says about how loud the audio is and how it is to be mixed: DVB's
+//! data (ETSI TS 101 154, C.5.2) and `dynamic_range_info` in AAC (ISO
+//! 14496-3, 4.5.2.7). The latter is written without access to the standard.
 use super::channel::Channel;
 use super::filterbank::Sequence;
 use super::huffman::Bits;
 use crate::audio::layout::Levels;
 
-/// Så många ramar gäller en utjämning som inte upprepas, ungefär en sekund.
+/// Leveling that is not repeated applies for this many frames, about one second.
 const PATIENCE: usize = 50;
 
 #[derive(Default)]
 pub struct Notes {
-    /// Så många decibel under fullt ligger talet.
+    /// Speech is this many decibels below full scale.
     pub program: Option<f32>,
     pub levels: Option<Levels>,
-    /// DVB:s utjämning, i decibel, och om den går före den i AAC.
+    /// DVB's leveling, in decibels, and whether it takes precedence over the one in AAC.
     heavy: Option<f32>,
     prefer_heavy: bool,
-    /// Till och med vilken linje av 1024, och hur många decibel.
+    /// Up to and including which line of 1024, and how many decibels.
     bands: Vec<(usize, f32)>,
-    /// Kanaler som inte ska jämnas ut, i den ordning de sänds.
+    /// Channels that are not to be leveled, in the order they are sent.
     excluded: Vec<bool>,
     age: usize,
 }
 
 impl Notes {
-    /// En ny ram börjar.
+    /// A new frame starts.
     pub fn next(&mut self) {
         self.age += 1;
         if self.age > PATIENCE {
@@ -33,7 +33,7 @@ impl Notes {
         }
     }
 
-    /// Fri data i strömmen (element 4). Bara DVB:s har märket först.
+    /// Free data in the stream (element 4). Only DVB's has the mark first.
     pub fn read_data(&mut self, data: &[u8]) {
         let mut bits = Bits::new(data);
         if bits.take(8) != 0xbc {
@@ -70,10 +70,10 @@ impl Notes {
         self.heavy = heavy.or(self.heavy);
     }
 
-    /// `dynamic_range_info`, i ett utfyllnadselement av typ 11.
+    /// `dynamic_range_info`, in a fill element of type 11.
     pub fn read_range(&mut self, bits: &mut Bits) {
         if bits.flag() {
-            bits.skip(8); // Vilket program det gäller. Vi spelar bara ett.
+            bits.skip(8); // Which program it applies to. We only play one.
         }
         let mut excluded = Vec::new();
         if bits.flag() {
@@ -107,7 +107,7 @@ impl Notes {
         }
     }
 
-    /// Utjämningen för hela ljudet, när den inte kan göras band för band.
+    /// The leveling for the whole audio, when it cannot be done band by band.
     pub fn whole(&self, by_band: bool) -> f32 {
         match self.heavy {
             Some(gain) if self.prefer_heavy || self.bands.is_empty() => gain,
@@ -116,13 +116,13 @@ impl Notes {
         }
     }
 
-    /// Utjämningen band för band, före filterbanken. `number` är kanalens i strömmen.
+    /// The leveling band by band, before the filterbank. `number` is the channel's in the stream.
     pub fn shape(&self, number: usize, channel: &mut Channel) {
         let heavy = self.prefer_heavy && self.heavy.is_some();
         if heavy || self.excluded.get(number) == Some(&true) || self.bands.iter().all(|b| b.1 == 0.0) {
             return;
         }
-        // Korta fönster har en åttondel så många linjer var.
+        // Short windows have an eighth as many lines each.
         let (size, part) = if channel.info.sequence == Sequence::Short { (128, 8) } else { (1024, 1) };
         for window in channel.spectrum.chunks_mut(size) {
             let mut from = 0;
@@ -143,12 +143,12 @@ mod tests {
     #[test]
     fn dvb_uppgifter_lases_och_galler_tills_nya_kommer() {
         let mut notes = Notes::default();
-        // Läge 1, mitten -4,5 dB och bakre -6 dB, X = 9 och Y = 5.
+        // Mode 1, center -4.5 dB and back -6 dB, X = 9 and Y = 5.
         notes.read_data(&[0xbc, 0b1100_0100, 0b0001_0100, 0b1011_1100, 0b0000_0001, 0x95]);
         let levels = notes.levels.unwrap();
         assert_eq!((levels.center, levels.surround), (0.596, 0.5));
         assert!((notes.whole(true) - (48.164 - 54.1854 - 2.007)).abs() < 1e-3, "{}", notes.whole(true));
-        // Fel märke, avhuggen, och en utan något nytt.
+        // Wrong mark, cut off, and one without anything new.
         for data in [&[0xbd, 0xff, 0xff, 0xff, 0xff, 0xff][..], &[0xbc, 0xc4, 0x14, 0xff], &[0xbc, 0xc4, 0]] {
             notes.read_data(data);
         }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn utjamningen_i_aac() {
         let mut notes = Notes::default();
-        // Två band, till linje 403 och 1023, talet på -23 dB, -6 dB och +3 dB.
+        // Two bands, up to line 403 and 1023, speech at -23 dB, -6 dB and +3 dB.
         let data = [0b0010_0010, 0b0000_1100, 0b1001_1111, 0b1111_1011, 0b1000_1001, 0b1000_0000, 0b1100_0000];
         notes.read_range(&mut Bits::new(&data));
         assert_eq!(notes.program, Some(23.0));

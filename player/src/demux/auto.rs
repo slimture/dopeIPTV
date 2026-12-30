@@ -1,5 +1,5 @@
-//! Väljer läsare efter vad som kommer, och slår ihop flera strömmar till en
-//! när ljud eller text kommer för sig, som i HLS.
+//! Chooses a reader by what arrives, and merges several streams into one when audio or text comes
+//! separately, as in HLS.
 use super::keys::{Keys, Secret};
 use super::music::{flac, flac::FlacDemuxer, ogg, ogg::OggDemuxer, pcm, pcm::PcmDemuxer};
 use super::{Chapter, Codec, Demuxer, Packet, Tags, Track};
@@ -7,25 +7,26 @@ use super::{asf, asf::AsfDemuxer, avi, avi::AviDemuxer, bare, bare::BareDemuxer,
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Så många bytes räcker för att se vad det är.
+/// This many bytes are enough to see what it is.
 const ENOUGH: usize = 16;
-/// Spåren från en egen ström får nummer som inte krockar med bildens: den
-/// översta biten, strömmens nummer och sedan spårets plats i den.
+/// The tracks from a separate stream get numbers that do not collide with those of the picture: the
+/// top bit, the number of the stream and then the position of the track in it.
 const OTHER: u32 = 1 << 31;
 const SHIFT: u32 = 16;
-/// Ljud från en egen adress. Det är en hel fil eller ström, och har inget med
-/// spellistans ljud att göra.
+/// Audio from a separate address. It is a whole file or stream, and has nothing to do with the audio
+/// of the playlist.
 pub const PAIR: usize = 0x7000;
 
-/// Saknas mindre än så i slutet är filen hel nog, i 90 kHz. Många filer är lite kortare än de säger.
+/// If less than this is missing at the end the file is complete enough, in 90 kHz. Many files are
+/// slightly shorter than they say.
 const SHORT: u64 = 2 * 90_000;
 
-/// Numret på det första spåret i en egen ström.
+/// The number of the first track in a separate stream.
 pub fn id_of(lane: usize) -> u32 {
     OTHER | (lane as u32 & 0x7fff) << SHIFT
 }
 
-/// Vilken egen ström ett spår kommer från.
+/// Which separate stream a track comes from.
 pub fn lane_of(id: u32) -> Option<usize> {
     (id & OTHER != 0).then_some((id >> SHIFT & 0x7fff) as usize)
 }
@@ -48,13 +49,13 @@ enum Format {
     Aiff,
 }
 
-/// Går det att se på början att någon läsare kan det?
+/// Can it be seen from the beginning that some reader can handle it?
 pub fn knows(data: &[u8]) -> bool {
     data.len() >= ENOUGH && format(data).is_some_and(|f| !matches!(f, Format::Ts | Format::Bare | Format::Vtt | Format::Ttml))
 }
 
-/// Har det TS-paketens takt, fast det börjar mitt i ett? Ljudet i dem ser annars ut som
-/// en ren ljudfil.
+/// Does it have the spacing of TS packets, although it starts in the middle of one? The audio in them
+/// otherwise looks like a plain audio file.
 fn is_inside_ts(data: &[u8]) -> bool {
     const PACKET: usize = 188;
     let beats = |at: usize| (at..data.len()).step_by(PACKET).take(5).all(|n| data[n] == 0x47);
@@ -98,23 +99,23 @@ fn format(data: &[u8]) -> Option<Format> {
 #[derive(Default)]
 struct Lane {
     demuxer: Option<(Format, Box<dyn Demuxer>)>,
-    /// Början, tills det syns vad det är.
+    /// The beginning, until it is clear what it is.
     head: Vec<u8>,
-    /// Här kan något av ett annat slag börja.
+    /// Something of another kind may start here.
     look: bool,
-    /// Det hör ihop med det förra, som inte är hämtat än när det syns.
+    /// It belongs with the previous one, which has not been fetched yet when it is seen.
     joined: bool,
-    /// Tar över när allt från det förra är hämtat.
+    /// Takes over when everything from the previous one has been fetched.
     next: Option<(Format, Box<dyn Demuxer>)>,
-    /// Läggs till alla tider.
+    /// Added to all times.
     shift: i64,
     given: Keys,
     listed: Option<Secret>,
-    /// Filens längd i bytes, när det går att läsa var som helst i den.
+    /// The length of the file in bytes, when it can be read anywhere.
     length: Option<u64>,
-    /// Slutet får läsas i förväg, för att veta hur lång filen är.
+    /// The end may be read in advance, to know how long the file is.
     ends: bool,
-    /// Så långt har det kommit, i 90 kHz.
+    /// It has come this far, in 90 kHz.
     last: Option<i64>,
 }
 
@@ -129,14 +130,14 @@ impl Lane {
             return self.demuxer().unwrap().push(data);
         }
         self.head.extend_from_slice(data);
-        // Efter ett omslag kan det komma annat än MP3.
+        // After a cover picture something other than MP3 can come.
         let tag = bare::tag(&self.head).filter(|size| self.length.is_some() && *size <= bare::MOST_TAG);
         if self.head.len() >= ENOUGH + tag.unwrap_or(0) && !ttml::is_unsure(&self.head) {
             self.begin();
         }
     }
 
-    /// Det förra är hämtat, och det nya börjar.
+    /// The previous one has been fetched, and the new one starts.
     fn change(&mut self) {
         if let Some(next) = self.next.take() {
             self.demuxer = Some(next);
@@ -146,12 +147,12 @@ impl Lane {
         }
     }
 
-    /// Nu vet vi vad det är, eller får gissa på TS.
+    /// Now we know what it is, or may guess TS.
     fn begin(&mut self) {
         self.look = false;
         let joined = std::mem::take(&mut self.joined);
-        // Mitt i en lista är det bara de här två som byts mot varandra. Allt annat kan
-        // vara något låst som råkar se ut så.
+        // In the middle of a playlist only these two are swapped for each other. Anything else may be
+        // something encrypted that happens to look like it.
         let found = format(&self.head).filter(|f| !joined || matches!(f, Format::Ts | Format::Mp4));
         if self.demuxer.is_none() || found.is_some_and(|f| self.demuxer.as_ref().is_some_and(|d| d.0 != f)) {
             let format = found.unwrap_or(Format::Ts);
@@ -188,7 +189,7 @@ impl Lane {
                 Format::Wav | Format::Aiff => Box::new(PcmDemuxer::new(self.length)),
             };
             if joined && let Some((_, old)) = &mut self.demuxer {
-                // Det sista i den förra hämtas medan dess spår ännu gäller.
+                // The last of the previous one is fetched while its tracks are still valid.
                 old.finish();
                 self.next = Some((format, demuxer));
                 return;
@@ -228,7 +229,7 @@ impl Lane {
         self.demuxer.as_ref().map_or(&[], |d| d.1.tracks())
     }
 
-    /// Räknaren i TS slår runt, och då gäller det varv som ligger närmast noll.
+    /// The counter in TS wraps around, and then the turn closest to zero applies.
     fn time(&self, pts: u64) -> u64 {
         const HALF: i64 = 1 << 32;
         let time = (pts as i64).saturating_add(self.shift);
@@ -236,7 +237,7 @@ impl Lane {
         if ts { (time.saturating_add(HALF).rem_euclid(2 * HALF) - HALF) as u64 } else { time as u64 }
     }
 
-    /// Spårets plats när det första vi känner igen räknas som noll.
+    /// The position of the track when the first one we recognize counts as zero.
     fn rank(&self, id: u32) -> u32 {
         let known = |t: &Track| !matches!(t.codec, Codec::Unknown(_));
         let first = self.tracks().iter().position(known).unwrap_or(0);
@@ -246,33 +247,33 @@ impl Lane {
 }
 
 pub struct Auto {
-    /// Bilden har nummer noll. De andra finns så länge de hämtas.
+    /// The picture has number zero. The others exist as long as they are being fetched.
     lanes: BTreeMap<usize, Lane>,
     at: usize,
-    /// Det som går att välja, med strömmens nummer. Noll hör till bildens.
+    /// What can be selected, with the number of the stream. Zero belongs to that of the picture.
     listed: Vec<(usize, Track)>,
-    /// Allt som går att välja, när det finns mer än bildens ström.
+    /// Everything that can be selected, when there is more than the stream of the picture.
     tracks: Vec<Track>,
     keys: Keys,
-    /// Ljudet från en egen adress ska börja här, eller där bilden visar sig börja.
+    /// The audio from a separate address must start here, or where the picture turns out to start.
     behind: Option<Behind>,
 }
 
-/// Ljudet efter ett hopp, när allt från nyckelbilden ska med.
+/// The audio after a seek, when everything from the key frame is to be included.
 struct Behind {
     time: i64,
-    /// Bilden har kommit, så tiden är den rätta.
+    /// The picture has arrived, so the time is the right one.
     settled: bool,
 }
 
 impl Auto {
-    /// `length` är filens längd i bytes, när det går att läsa var som helst i den.
+    /// `length` is the length of the file in bytes, when it can be read anywhere.
     pub fn new(length: Option<u64>, keys: Keys) -> Self {
         let lane = Lane { given: keys.clone(), length, ends: true, ..Lane::default() };
         Self { lanes: BTreeMap::from([(0, lane)]), at: 0, listed: Vec::new(), tracks: Vec::new(), keys, behind: None }
     }
 
-    /// Läser inte slutet i förväg, för den som inte behöver veta längden.
+    /// Does not read the end in advance, for those who do not need to know the length.
     pub fn straight(mut self) -> Self {
         self.lanes.values_mut().for_each(|l| l.ends = false);
         self
@@ -282,17 +283,17 @@ impl Auto {
         &self.lanes[&0]
     }
 
-    /// Vad som finns att välja utan att det hämtas än. `Track::id` bestäms här.
+    /// What there is to select without it being fetched yet. `Track::id` is decided here.
     pub fn list(&mut self, listed: Vec<(usize, Track)>) {
         self.listed = listed;
         self.merge();
     }
 
-    /// Det som kommer nu hör till bilden (0), eller till ljud eller text för sig.
+    /// What comes now belongs to the picture (0), or to separate audio or text.
     pub fn lane(&mut self, lane: usize) {
         self.at = lane;
         if !self.lanes.contains_key(&lane) {
-            // Byter någon ljud är det förra borta, och börjar om när det väljs igen.
+            // When someone changes audio the previous one is gone, and starts over when it is selected again.
             let text = |n: usize| self.listed.iter().any(|l| l.0 == n && matches!(l.1.codec, Codec::WebVtt | Codec::Ttml));
             let new = text(lane);
             let gone: Vec<usize> = self.lanes.keys().copied().filter(|&n| n > 0 && n != PAIR && lane != PAIR && text(n) == new).collect();
@@ -301,7 +302,7 @@ impl Auto {
         }
     }
 
-    /// Nyckeln till det som kommer nu, när den står i spellistan.
+    /// The key to what comes now, when it is stated in the playlist.
     pub fn unlock(&mut self, secret: Option<Secret>) {
         if let Some(lane) = self.lanes.get_mut(&self.at) {
             lane.listed = secret;
@@ -309,14 +310,14 @@ impl Auto {
         }
     }
 
-    /// Tiderna i strömmen som läses nu ska ändras så här mycket, i 90 kHz.
+    /// The times in the stream being read now are to be changed by this much, in 90 kHz.
     pub fn shift(&mut self, by: i64) {
         if let Some(lane) = self.lanes.get_mut(&self.at) {
             lane.shift = by;
         }
     }
 
-    /// Vad det är inpackat i, när det syns.
+    /// What it is packed in, when that can be seen.
     pub fn container(&self) -> Option<&'static str> {
         let (format, demuxer) = self.main().demuxer.as_ref()?;
         Some(match format {
@@ -333,7 +334,7 @@ impl Auto {
             Format::Ogg => "Ogg",
             Format::Wav => "WAV",
             Format::Aiff => "AIFF",
-            // Ljudet utan något runt om.
+            // The audio with nothing around it.
             Format::Bare => match demuxer.tracks().first()?.codec {
                 Codec::MpegAudio => "MPEG",
                 Codec::Aac | Codec::AacLatm => "ADTS",
@@ -345,47 +346,47 @@ impl Auto {
         })
     }
 
-    /// Har ljudet kommit, men inte bilden det hör till?
+    /// Has the audio arrived, but not the picture it belongs to?
     pub fn awaits_picture(&self) -> bool {
         let apart = self.at > 0 || self.lanes.iter().any(|(n, l)| *n > 0 && l.demuxer.is_some());
         apart && self.main().tracks().is_empty()
     }
 
-    /// Längden på filen med ljudet, när det är den som läses nu.
+    /// The length of the file with the audio, when that is the one being read now.
     pub fn sized(&mut self, length: Option<u64>) {
         if self.at == PAIR && let Some(lane) = self.lanes.get_mut(&PAIR) {
             lane.length = length;
         }
     }
 
-    /// Nästa läsning ska börja på en annan plats, i bildens fil eller i ljudets.
+    /// The next read must start at another position, in the file of the picture or that of the audio.
     pub fn next_jump(&mut self) -> Option<(usize, u64)> {
         [0, PAIR].into_iter().find_map(|n| Some((n, self.lanes.get_mut(&n)?.demuxer()?.jump()?)))
     }
 
-    /// Räknas tiderna från filens början, också i det som inte har någon egen sådan?
+    /// Are the times counted from the start of the file, also in what has no times of its own?
     pub fn is_measured(&self) -> bool {
         self.main().length.is_some()
     }
 
-    /// Är det ett format där filen kan spelas medan den skrivs?
+    /// Is it a format where the file can be played while it is being written?
     pub fn may_grow(&self) -> bool {
         self.main().length.is_some() && self.main().demuxer.as_ref().is_some_and(|d| d.0 == Format::Ts || d.1.may_grow())
     }
 
-    /// Som `rests`, för den som inte har bett om längden.
+    /// Like `rests`, for those who have not asked for the length.
     pub fn goes_on(&mut self) -> bool {
         let Some(lane) = self.lanes.get_mut(&0) else { return false };
         let plain = lane.length.is_none();
         self.at == 0 && lane.demuxer.as_mut().is_some_and(|d| d.0 == Format::Ts && plain || d.1.rests())
     }
 
-    /// Bildens fil går att spola i. Ljudets får följa med så gott det går.
+    /// The file of the picture is seekable. That of the audio has to follow as well as it can.
     pub fn can_seek_whole(&self) -> bool {
         self.main().demuxer.as_ref().is_some_and(|d| d.1.can_seek())
     }
 
-    /// Ett paket ur ljudets fil efter `seek_whole`. Det som ligger före bilden kastas.
+    /// A packet from the file of the audio after `seek_whole`. What lies before the picture is discarded.
     fn catch_up(&mut self) -> Option<Packet> {
         let behind = self.behind.as_ref()?;
         let lane = self.lanes.get_mut(&PAIR)?;
@@ -407,14 +408,14 @@ impl Auto {
         }
     }
 
-    /// Den av bilden och ljudet från en egen adress som ligger efter. Bilden först,
-    /// för det är den som säger vad klockan är.
+    /// Whichever of the picture and the audio from a separate address is behind. The picture first,
+    /// because it is the one that says what the clock is.
     pub fn turn(&self) -> usize {
         let sound = self.lanes.get(&PAIR).and_then(|l| l.last);
         if self.main().last.is_some_and(|picture| sound.is_none_or(|sound| sound <= picture)) { PAIR } else { 0 }
     }
 
-    /// Strömmen som läses nu är slut, men inte de andra.
+    /// The stream being read now has ended, but not the others.
     pub fn finish_lane(&mut self) {
         if let Some(lane) = self.lanes.get_mut(&self.at) {
             lane.flush();
@@ -425,18 +426,18 @@ impl Auto {
         self.merge();
     }
 
-    /// Något annat börjar i alla strömmar, kanske i ett annat format.
+    /// Something else starts in all streams, perhaps in another format.
     pub fn restart(&mut self) {
         self.lanes.values_mut().for_each(Lane::restart);
     }
 
-    /// Något annat börjar i strömmen som läses nu, men inte i de andra.
+    /// Something else starts in the stream being read now, but not in the others.
     pub fn restart_lane(&mut self) {
         self.lanes.get_mut(&self.at).into_iter().for_each(Lane::restart);
     }
 
-    /// Allt är läst. Tog filen slut långt före det som den själv säger? Gäller bara en hel fil,
-    /// för i en spellista säger bitarna inget om helheten.
+    /// Everything has been read. Did the file end long before what it says itself? Only applies to a
+    /// whole file, because in a playlist the segments say nothing about the whole.
     pub fn is_cut_short(&self) -> bool {
         let lane = self.main();
         let Some((_, demuxer)) = &lane.demuxer else { return false };
@@ -445,7 +446,7 @@ impl Auto {
         found.is_some_and(|(at, whole)| whole.is_none_or(|whole| whole > at.saturating_add(SHORT)))
     }
 
-    /// Strömmen som läses nu.
+    /// The stream being read now.
     pub fn at_lane(&self) -> usize {
         self.at
     }
@@ -453,7 +454,7 @@ impl Auto {
     fn merge(&mut self) {
         self.tracks.clear();
         let apart = |(n, l): &(&usize, &Lane)| **n > 0 && l.demuxer.is_some();
-        // Vad det finns för ljud vet vi först när något har kommit.
+        // We only know what audio there is once something has arrived.
         if self.listed.is_empty() && !self.lanes.iter().any(|l| apart(&l)) || self.lanes.values().all(|l| l.tracks().is_empty()) {
             return;
         }
@@ -473,7 +474,7 @@ impl Auto {
                 }
                 self.tracks.push(track);
             }
-            // Nästa gång någon frågar vet vi vad det är för sort.
+            // The next time someone asks we know what kind it is.
             if let (Some(known), Some(own)) = (known, self.tracks.iter().find(|t| t.id == id_of(number))) {
                 (known.1.codec, known.1.private, known.1.audio) = (own.codec, own.private.clone(), own.audio);
             }
@@ -483,11 +484,11 @@ impl Auto {
                 self.tracks.push(Track { id: id_of(*number), ..track.clone() });
             }
         }
-        // I den ordning listan har dem, så att inget byter plats när det väljs.
+        // In the order the list has them, so that nothing changes place when it is selected.
         self.tracks.sort_by_key(|t| t.id);
         let inside = self.listed.iter().find(|l| l.0 == 0).map(|l| &l.1);
         let own = self.lanes[&0].tracks().iter().cloned().map(|t| {
-            // Kommer ljudet för sig är det det som gäller.
+            // If the audio comes separately, that is the one that applies.
             let default = t.default && !(sound_apart && t.audio.is_some());
             let named = inside.filter(|_| crate::audio::decoder::can_play(t.codec));
             let language = t.language.clone().or(named.and_then(|n| n.language.clone()));
@@ -556,7 +557,7 @@ impl Demuxer for Auto {
         lane.flush();
         if let Some(demuxer) = lane.demuxer() {
             demuxer.boundary();
-            // En lista kan gå från TS till MP4 utan att säga till.
+            // A playlist can go from TS to MP4 without saying so.
             (lane.look, lane.joined) = (lane.length.is_none(), true);
         }
     }
@@ -654,14 +655,14 @@ mod tests {
 
     #[test]
     fn ts_som_borjar_mitt_i_ett_ljudpaket_ar_ts() {
-        // Ramens början i MP2, var som helst i paketen.
+        // The start of the frame in MP2, anywhere in the packets.
         let frame = [0xff, 0xfd, 0x84, 0x04];
         let packet: Vec<u8> = [0x47, 0x01, 0x01, 0x10].into_iter().chain(frame.into_iter().cycle().take(184)).collect();
         let data = packet.repeat(6);
         assert_eq!(format(&frame.repeat(200)), Some(Format::Bare));
         assert_eq!(format(&data), Some(Format::Ts));
         for from in (4..188).step_by(4) {
-            assert_eq!(format(&data[from..]), None, "{from}"); // Då gissas TS.
+            assert_eq!(format(&data[from..]), None, "{from}"); // Then TS is guessed.
         }
     }
 }

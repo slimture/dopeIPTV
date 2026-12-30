@@ -1,7 +1,7 @@
-//! Matroska (RFC 9559). Filen är ett huvud och sedan kluster på en halv sekund, som
-//! går att spela så fort de är skrivna. Huvudet har plats över. När allt är klart
-//! skrivs ett register sist, och huvudet en gång till med längden, var registret
-//! ligger och spår som kom senare.
+//! Matroska (RFC 9559). The file is a header and then clusters of half a second, which
+//! can be played as soon as they are written. The header has room to spare. When everything is
+//! finished an index is written last, and the header once more with the length, where the index
+//! is and tracks that came later.
 use super::Unit;
 use super::container::Container;
 use super::disk::Patch;
@@ -10,26 +10,26 @@ use super::shape::language;
 use super::timeline::SECOND;
 use crate::demux::{Codec, ColourInfo, Track, VideoInfo};
 
-/// Så mycket går som mest förlorat när programmet dör.
+/// At most this much is lost when the program dies.
 const PIECE: i64 = SECOND / 2;
-/// Filens klocka går i millisekunder.
+/// The clock of the file runs in milliseconds.
 const STEP: i64 = SECOND / 1000;
-/// Platsen över i huvudet.
+/// The spare room in the header.
 const ROOM: usize = 4096;
-/// Så ofta kommer registret utan bild.
+/// How often index entries come without picture.
 const SPARSE: i64 = 5000;
 
 struct Line {
     media: Media,
-    /// Lägg till det här på alla tider, i 90 kHz.
+    /// Add this to all times, in 90 kHz.
     delay: i64,
     begun: bool,
     last: i64,
 }
 
-/// Något som väntar på sitt kluster.
+/// Something waiting for its cluster.
 struct Block {
-    /// I millisekunder.
+    /// In milliseconds.
     time: i64,
     stream: usize,
     piece: Piece,
@@ -39,16 +39,16 @@ struct Block {
 pub struct MkvFile {
     lines: Vec<Line>,
     at: u64,
-    /// Så långt är huvudet, med plats över. Noll tills det är skrivet.
+    /// The header is this long, with room to spare. Zero until it is written.
     head: usize,
     blocks: Vec<Block>,
     begun: i64,
     end: i64,
-    /// Tiden, spåret och var klustret ligger.
+    /// The time, the track and where the cluster is.
     cues: Vec<(i64, u64, u64)>,
-    /// Spår vars början ska in i registret när klustret är skrivet.
+    /// Tracks whose start is to go into the index when the cluster is written.
     keys: Vec<(i64, u64)>,
-    /// Spår som inte fick plats i huvudet.
+    /// Tracks that did not fit in the header.
     late: Vec<String>,
 }
 
@@ -60,7 +60,7 @@ fn name(out: &mut Vec<u8>, id: u32) {
 fn element(out: &mut Vec<u8>, id: u32, body: &[u8]) {
     name(out, id);
     let size = body.len() as u64;
-    // Bara ettor betyder att längden är okänd.
+    // Only ones means that the length is unknown.
     let length = (1..8).find(|n| size < (1 << (7 * n)) - 1).unwrap_or(8);
     let marked = size | 1 << (7 * length);
     out.extend_from_slice(&marked.to_be_bytes()[8 - length..]);
@@ -82,7 +82,7 @@ fn nest(out: &mut Vec<u8>, id: u32, fill: impl FnOnce(&mut Vec<u8>)) {
     element(out, id, &body);
 }
 
-/// Tom plats på exakt så många bytes, minst två.
+/// Empty space of exactly this many bytes, at least two.
 fn empty(out: &mut Vec<u8>, size: usize) {
     out.push(0xec);
     if size < 128 {
@@ -94,7 +94,7 @@ fn empty(out: &mut Vec<u8>, size: usize) {
     }
 }
 
-/// Segmentets innehåll börjar här: efter filens eget huvud och segmentets.
+/// The content of the segment starts here: after the file's own header and that of the segment.
 const INSIDE: usize = 40 + 12;
 const SEEK: usize = 96;
 
@@ -109,7 +109,7 @@ fn front(size: Option<u64>) -> Vec<u8> {
         uint(out, 0x4285, 2);
     });
     name(&mut out, 0x1853_8067);
-    // Okänd längd tills filen är klar.
+    // Unknown length until the file is finished.
     out.extend((size.unwrap_or((1 << 56) - 1) | 1 << 56).to_be_bytes());
     out
 }
@@ -149,7 +149,7 @@ fn codec_id(track: &Track, setup: &Setup) -> String {
 
 fn private(track: &Track, setup: &Setup) -> Vec<u8> {
     match track.codec {
-        // Den första sidan i spåret, och vilken sorts undertext det är.
+        // The first page in the track, and which kind of subtitle it is.
         Codec::DvbSubtitle if track.private.is_empty() => match track.pages.first().map(|p| p.kind) {
             Some(crate::demux::PageKind::Dvb { composition, ancillary }) => {
                 [&composition.to_be_bytes()[..], &ancillary.to_be_bytes(), &[0x10]].concat()
@@ -217,7 +217,7 @@ fn looks(video: VideoInfo, colour: Option<ColourInfo>, turn: u8, out: &mut Vec<u
             uint(out, 0x54b0, wide / b);
             uint(out, 0x54ba, video.height.into());
         } else {
-            // Går inte jämnt ut i punkter: då står bara förhållandet.
+            // Does not come out even in pixels: then only the ratio is given.
             uint(out, 0x54b0, a);
             uint(out, 0x54ba, b);
             uint(out, 0x54b2, 3);
@@ -252,14 +252,14 @@ fn looks(video: VideoInfo, colour: Option<ColourInfo>, turn: u8, out: &mut Vec<u
 }
 
 impl MkvFile {
-    /// Allt före det första klustret. Med `done` är det var registret ligger, från
-    /// segmentets början.
+    /// Everything before the first cluster. With `done`, that is where the index is, from
+    /// the start of the segment.
     fn header(&self, lines: &[usize], done: Option<u64>) -> Vec<u8> {
         let out = front(done.map(|_| self.at - INSIDE as u64));
         debug_assert_eq!(out.len(), INSIDE);
         let mut info = Vec::new();
         nest(&mut info, 0x1549_a966, |out| {
-            uint(out, 0x2ad7b1, 1_000_000); // Nanosekunder per steg.
+            uint(out, 0x2ad7b1, 1_000_000); // Nanoseconds per tick.
             element(out, 0x4d80, b"dopeplayer");
             element(out, 0x5741, b"dopeplayer");
             if done.is_some() {
@@ -317,7 +317,7 @@ impl MkvFile {
         let Some(pts) = piece.pts else { return };
         let time = ((pts + line.delay + STEP / 2).div_euclid(STEP)).max(0);
         let video = track.codec.is_video();
-        // Ett kluster börjar gärna vid en nyckelbild, men tar aldrig in för mycket.
+        // A cluster preferably starts at a key frame, but never takes in too much.
         if piece.order - self.begun >= PIECE || video && piece.key {
             self.begun = piece.order;
             self.flush(out);
@@ -325,7 +325,7 @@ impl MkvFile {
         let line = &mut self.lines[stream];
         line.begun = true;
         if line.media.track.codec == Codec::DvbSubtitle && piece.data.starts_with(&[0x20, 0]) {
-            // Det här finns bara i TS.
+            // This exists only in TS.
             piece.data.drain(..2);
             piece.data.pop_if(|last| *last == 0xff);
         }
@@ -343,10 +343,10 @@ impl MkvFile {
 }
 
 impl Block {
-    /// `from` är klustrets tid.
+    /// `from` is the time of the cluster.
     fn write(self, from: i64, out: &mut Vec<u8>) {
         let Piece { key, data, duration, settings, .. } = self.piece;
-        // Bara det som har mer att säga än sin tid behöver en grupp.
+        // Only what has more to say than its time needs a group.
         let group = duration.is_some() || !settings.is_empty();
         let mut block = Vec::with_capacity(data.len() + 5);
         block.extend((self.stream as u16 + 1 | 0x4000).to_be_bytes());
@@ -376,7 +376,7 @@ impl Block {
 impl Container for MkvFile {
     fn add(&mut self, track: &Track) -> usize {
         let media = Media::new(track);
-        // Så mycket av början ska avkodaren kasta, och det räknas in i tiderna.
+        // The decoder is to discard this much of the beginning, and it is included in the times.
         let skip = media.setups.first().filter(|_| track.codec == Codec::Opus).and_then(|s| s.private.get(10..12)).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
         self.lines.push(Line { media, delay: i64::from(skip) * SECOND / 48_000, begun: false, last: 0 });
         self.lines.len() - 1
@@ -425,9 +425,9 @@ impl Container for MkvFile {
         let mut there: Vec<usize> = (0..self.lines.len()).filter(|&n| self.lines[n].begun).collect();
         let cues = if self.cues.is_empty() { 0 } else { place };
         let mut head = self.header(&there, Some(cues));
-        // Får inte allt plats är det de sista spåren som är för många.
+        // If not everything fits, it is the last tracks that are too many.
         while head.len() + 2 > self.head && let Some(at) = there.pop() {
-            self.late.push(format!("{:?} kom för sent för att sparas i MKV", self.lines[at].media.track.codec));
+            self.late.push(format!("{:?} arrived too late to be saved in MKV", self.lines[at].media.track.codec));
             head = self.header(&there, Some(cues));
         }
         let left = self.head - head.len();

@@ -1,6 +1,6 @@
-//! Undertexter i WebVTT som egna filer: en hel, eller små bitar som i HLS.
-//! Varje bit är en hel fil, och kan säga hur dess tider hör ihop med bildens
-//! (`X-TIMESTAMP-MAP`, RFC 8216, 3.5).
+//! Subtitles in WebVTT as separate files: a whole one, or small segments as in HLS. Each segment is a
+//! whole file, and can say how its times relate to those of the picture (`X-TIMESTAMP-MAP`, RFC 8216,
+//! 3.5).
 use super::{Codec, Demuxer, Packet, Track};
 use crate::text::vtt;
 use std::collections::VecDeque;
@@ -17,7 +17,7 @@ pub struct VttDemuxer {
     out: VecDeque<Packet>,
 }
 
-/// Klockan i 90 kHz när texternas klocka visar noll.
+/// The clock in 90 kHz when the clock of the texts shows zero.
 fn map(text: &str) -> Option<i64> {
     let line = text.lines().take_while(|l| !l.trim().is_empty()).find_map(|l| l.strip_prefix("X-TIMESTAMP-MAP="))?;
     let get = |name: &str| line.split(',').find_map(|p| p.trim().strip_prefix(name)?.strip_prefix(':'));
@@ -35,7 +35,7 @@ impl VttDemuxer {
         let text = String::from_utf8_lossy(&data);
         let zero = map(&text);
         for cue in vtt::raw(&text) {
-            // Tiden får ligga strax före noll innan räknaren har slagit runt.
+            // The time may be just before zero, before the counter has wrapped around.
             let start = cue.start + zero.unwrap_or(0);
             let pts = if zero.is_some() { start.rem_euclid(1 << 33) } else { start.max(0) };
             self.out.push_back(Packet {

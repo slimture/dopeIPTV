@@ -1,17 +1,17 @@
-//! Underlag för att rita musiken: hur starkt varje tonhöjd låter och hur vågen ser ut,
-//! just när det hörs. Ljudet sparas bara medan någon frågar, och räknas först då.
+//! Data for drawing the music: how loud each pitch is and what the wave looks like, just as it is
+//! heard. The audio is only saved while someone is asking, and only computed then.
 use super::mp2::Format;
 use std::f32::consts::TAU;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Så många prov räknas tonerna på. Vid 48 kHz är det 85 ms.
+/// The tones are computed over this many samples. At 48 kHz it is 85 ms.
 const SIZE: usize = 4096;
-/// Så mycket sparas, i sekunder: allt som kan ligga i ljudkortet, och lite till.
+/// This much is saved, in seconds: everything the audio device can hold, and a little more.
 const KEPT: f64 = 1.0;
-/// Så länge efter den senaste frågan sparas det.
+/// It is saved for this long after the latest request.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// Den lägsta och högsta tonen, och det svagaste som räknas, i decibel.
+/// The lowest and highest tone, and the weakest that counts, in decibels.
 const LOWEST: f32 = 30.0;
 const HIGHEST: f32 = 16_000.0;
 pub const FLOOR: f32 = -100.0;
@@ -20,17 +20,17 @@ pub const FLOOR: f32 = -100.0;
 struct Tape {
     asked: Option<Instant>,
     rate: u32,
-    /// Vänster och höger, i en ring.
+    /// Left and right, in a ring.
     ring: Vec<[f32; 2]>,
-    /// Så många prov har lagts dit.
+    /// This many samples have been put there.
     written: u64,
-    /// Så många sekunder av dem var kvar att höra, och när.
+    /// This many seconds of them were left to hear, and when.
     left: f64,
     at: Option<Instant>,
 }
 
 impl Tape {
-    /// Det sista som har hörts, `count` prov.
+    /// The last `count` samples that have been heard.
     fn heard(&self, count: usize, now: Instant) -> Vec<[f32; 2]> {
         let passed = self.at.map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64());
         let left = ((self.left - passed).max(0.0) * f64::from(self.rate)) as u64;
@@ -50,7 +50,7 @@ impl Scope {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Ljud på väg till kortet.
+    /// Audio on its way to the device.
     pub fn push(&self, format: Format, pcm: &[f32]) {
         let mut tape = self.lock();
         if tape.asked.is_none_or(|asked| asked.elapsed() > PATIENCE) {
@@ -67,7 +67,7 @@ impl Scope {
         for frame in pcm.chunks_exact(format.channels) {
             let pair = match *frame {
                 [one] => [one; 2],
-                // Mitten hörs i båda.
+                // The center is heard in both.
                 [left, right, middle, ..] => [left + 0.7 * middle, right + 0.7 * middle],
                 [left, right] => [left, right],
                 [] => continue,
@@ -78,22 +78,22 @@ impl Scope {
         }
     }
 
-    /// Så många sekunder av det som har kommit är inte hört än. Går inte klockan är det paus.
+    /// This many seconds of what has arrived have not been heard yet. If the clock is not running it is
+    /// paused.
     pub fn left(&self, seconds: f64, running: bool, now: Instant) {
         let mut tape = self.lock();
         (tape.left, tape.at) = (seconds, running.then_some(now));
     }
 
-    /// Inget av det som väntar kommer att höras.
+    /// None of what is waiting will be heard.
     pub fn clear(&self) {
         let mut tape = self.lock();
         *tape = Tape { asked: tape.asked, ..Tape::default() };
     }
 
-    /// Det som hörs nu. `bands` får hur starkt det låter i decibel, där 0 är en ton
-    /// på fullt, från 30 till 16 000 Hz med lika många oktaver var. `wave` får de
-    /// senaste proven. Ger ljudets takt, eller noll när inget har hörts sedan
-    /// första frågan.
+    /// What is heard now. `bands` gets the loudness in decibels, where 0 is a full-scale tone, from 30 to
+    /// 16,000 Hz with equally many octaves each. `wave` gets the latest samples. Returns the sample rate,
+    /// or zero when nothing has been heard since the first request.
     pub fn look(&self, bands: &mut [f32], wave: &mut [[f32; 2]]) -> u32 {
         let now = Instant::now();
         let mut tape = self.lock();
@@ -107,7 +107,7 @@ impl Scope {
         let count = wave.len().min(tape.ring.len());
         let skip = wave.len() - count;
         let pcm = tape.heard(count.max(SIZE), now);
-        drop(tape); // Matningen ska inte vänta på räkningen.
+        drop(tape); // The feeding must not wait for the computation.
         wave[skip..].copy_from_slice(&pcm[pcm.len() - count..]);
         if !bands.is_empty() {
             measure(&pcm[pcm.len() - SIZE..], rate, bands);
@@ -116,16 +116,16 @@ impl Scope {
     }
 }
 
-/// Styrkan i varje band, som den starkaste tonen i det.
+/// The strength in each band, as the strongest tone in it.
 fn measure(pcm: &[[f32; 2]], rate: u32, bands: &mut [f32]) {
-    // Båda kanalerna på en gång: vänster som reell del och höger som imaginär.
+    // Both channels at once: left as the real part and right as the imaginary one.
     let mut wave: Vec<[f32; 2]> = pcm.iter().enumerate().map(|(n, [l, r])| {
         let window = 0.5 - 0.5 * (TAU * n as f32 / SIZE as f32).cos();
         [l * window, r * window]
     }).collect();
     transform(&mut wave);
     let power = |[re, im]: [f32; 2]| re * re + im * im;
-    // En ton på fullt i båda kanalerna blir 1.
+    // A full-scale tone in both channels becomes 1.
     let full = (SIZE as f32 / 4.0).powi(2) * 4.0;
     let level: Vec<f32> = (0..=SIZE / 2).map(|k| (power(wave[k % SIZE]) + power(wave[(SIZE - k) % SIZE])) / full).collect();
     let step = rate as f32 / SIZE as f32;
@@ -133,13 +133,13 @@ fn measure(pcm: &[[f32; 2]], rate: u32, bands: &mut [f32]) {
     let edges: Vec<f32> = (0..=bands.len()).map(edge).collect();
     for (band, edge) in bands.iter_mut().zip(edges.windows(2)) {
         let (from, to) = (edge[0].round() as usize, edge[1].round() as usize);
-        // Längst ned är banden smalare än det som går att skilja åt.
+        // At the very bottom the bands are narrower than what can be told apart.
         let most = level.get(from..to.max(from + 1).min(level.len())).unwrap_or(&[]).iter().copied().fold(0.0, f32::max);
         *band = (10.0 * crate::audio::decimal(most.max(1e-12))).clamp(FLOOR, 0.0);
     }
 }
 
-/// Snabb fouriertransform på plats, med bitarna i omvänd ordning först.
+/// Fast Fourier transform in place, with the bits in reverse order first.
 fn transform(wave: &mut [[f32; 2]]) {
     let size = wave.len();
     let shift = usize::BITS - size.trailing_zeros();
@@ -208,7 +208,7 @@ mod tests {
         scope.left(0.25, false, Instant::now());
         scope.look(&mut [], &mut wave);
         assert_eq!(wave, [11_996.0, 11_997.0, 11_998.0, 11_999.0f32].map(|v| [v, -v]));
-        // Fler än som finns, och mer än en sekund kvar.
+        // More than there are, and more than one second left.
         let mut long = vec![[1.0; 2]; 100_000];
         scope.look(&mut [], &mut long);
         assert!(long[0] == [0.0; 2] && long[99_999] == [11_999.0, -11_999.0]);

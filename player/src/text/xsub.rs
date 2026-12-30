@@ -1,20 +1,20 @@
-//! Bildtexterna i DivX-filer. Först tiderna som text, sedan plats, fyra färger
-//! och en bild som är packad i längder på samma sätt som på DVD.
+//! The picture subtitles in DivX files. First the times as text, then position, four colors
+//! and a picture packed in runs the same way as on DVD.
 use super::vobsub::field;
 use super::{Bitmap, Content, Cue, Event, Part, Rgba};
 
-/// Tiderna tar så många bytes.
+/// How many bytes the times take.
 const TIMES: usize = 27;
 
 pub struct Xsub {
-    /// Färgerna har också täckning.
+    /// The colors also have opacity.
     clear: bool,
     size: (u32, u32),
 }
 
 impl Xsub {
-    /// `private` är en byte som är 1 när färgerna har täckning, och sedan bildens
-    /// bredd och höjd i två bytes var.
+    /// `private` is one byte that is 1 when the colors have opacity, and then the picture's
+    /// width and height in two bytes each.
     pub fn new(private: &[u8]) -> Self {
         let word = |at: usize| private.get(at..at + 2).map_or(0, |w| u32::from(u16::from_be_bytes([w[0], w[1]])));
         Self { clear: private.first() == Some(&1), size: (word(1), word(3)) }
@@ -30,7 +30,7 @@ impl Xsub {
         let colors = data.get(TIMES + 14..)?;
         let alpha = |n: usize| match self.clear {
             true => colors.get(12 + n).copied(),
-            // Den första är bakgrunden.
+            // The first one is the background.
             false => Some(if n == 0 { 0 } else { 255 }),
         };
         let palette: Vec<Rgba> =

@@ -1,5 +1,5 @@
-//! Text på alla språk, jämförd med HarfBuzz, FriBidi och FreeType om de finns
-//! på datorn. Prov som saknar verktyg eller typsnitt hoppas över.
+//! Text in all languages, compared with HarfBuzz, FriBidi and FreeType if they are on the computer.
+//! Tests that lack tools or fonts are skipped.
 use dopeplayer::draw::font::{Face, Font};
 use dopeplayer::draw::fonts::{Fonts, Part, Region};
 use dopeplayer::draw::layout::u32_at;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 #[path = "../common/tid.rs"]
 mod tid;
 
-/// Kör facit. Inget om Python eller biblioteket saknas.
+/// Runs the reference. Nothing if Python or the library is missing.
 fn facit(what: &str, input: String) -> Option<Vec<String>> {
     let command = Command::new("python3")
         .args(["-I", "-c", include_str!("facit.py"), what])
@@ -40,7 +40,7 @@ fn codes(text: &[char]) -> String {
     text.iter().map(|&c| format!("{:x}", c as u32)).collect::<Vec<_>>().join(" ")
 }
 
-/// Så lång tid får ett trasigt typsnitt ta.
+/// How long a broken font may take.
 const SLOWEST: Duration = Duration::from_millis(1500);
 
 struct Random(u32);
@@ -52,7 +52,7 @@ impl Random {
     }
 }
 
-/// Språk, skrift, typsnitt och hur stor del av texterna som får skilja.
+/// Language, script, font and how large a part of the texts may differ.
 const LANGUAGES: &[(&str, &str, &str, f32)] = &[
     ("sv", "", "noto/NotoSans-Regular.ttf", 0.0),
     ("vi", "", "noto/NotoSans-Regular.ttf", 0.0),
@@ -98,7 +98,7 @@ fn shaped(font: &Font, text: &[char], number: usize, rtl: bool) -> String {
     items.iter().map(|i| format!("{},{},{},{}", i.glyph, i.advance, i.x, i.y)).collect::<Vec<_>>().join(" ")
 }
 
-/// Riktiga texter ur programmens översättningar ska få samma former på samma plats.
+/// Real texts from the translations of programs must get the same glyphs in the same place.
 #[test]
 fn formerna_ar_de_samma_som_i_harfbuzz() {
     const EACH: usize = 1500;
@@ -114,7 +114,7 @@ fn formerna_ar_de_samma_som_i_harfbuzz() {
             let rtl = matches!(name, "Arabic" | "Hebrew");
             for text in texts.split('\t') {
                 let text: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
-                // En skrift i taget, som när raden delas upp.
+                // One script at a time, as when the line is split up.
                 let own = |&c: &char| script::script_of(c).is_none_or(|s| s == number) && c != '\u{640}' || dense;
                 let text: Vec<char> = text.into_iter().filter(own).collect();
                 let first = text.iter().find_map(|&c| script::script_of(c));
@@ -181,12 +181,12 @@ fn riktningen_ar_den_samma_som_i_fribidi() {
         }
     }
     println!("{wrong} av {} skiljer", texts.len());
-    // De fem har ett löst märke intill en parentes, som FriBidi då inte ser. ICU
-    // ger samma svar som vi (provat för hand).
+    // The five have a loose mark next to a bracket, which FriBidi then does not see. ICU gives the same
+    // answer as we do (tested by hand).
     assert!(wrong <= 5, "{wrong}");
 }
 
-/// Konturerna, ritade utan hintning i båda.
+/// The outlines, drawn without hinting in both.
 #[test]
 fn tecknen_ser_ut_som_i_freetype() {
     let files = [
@@ -248,8 +248,8 @@ fn tecknen_ser_ut_som_i_freetype() {
     println!("{count} former, störst skillnad {:.2} % av täckningen", worst * 100.0);
 }
 
-/// Ett eget litet typsnitt i CFF2, med tal för två varianter av varje form.
-/// Sådana finns inte på alla datorer.
+/// A small font of our own in CFF2, with numbers for two variants of each glyph. Such fonts are not on
+/// all computers.
 fn variable() -> Vec<u8> {
     let long = |n: usize| [&[29], &(n as u32).to_be_bytes()[..]].concat();
     let list = |parts: &[&[u8]]| {
@@ -262,7 +262,7 @@ fn variable() -> Vec<u8> {
     };
     let n = |v: i32| if v.abs() <= 107 { vec![(v + 139) as u8] } else { [&[28], &(v as i16).to_be_bytes()[..]].concat() };
     let code = |parts: &[(&[i32], u8)]| parts.iter().flat_map(|(v, op)| v.iter().flat_map(|&v| n(v)).chain([*op]).collect::<Vec<_>>()).collect::<Vec<u8>>();
-    // Startpunkt med skillnader, en båge, en bit som flera delar och ett rakt streck.
+    // Start point with differences, a curve, a piece as several parts and a straight line.
     let shape = code(&[
         (&[100, 50, 9, 80, -70, 30, 2], 16), (&[], 21), (&[300, 0, 40, 90, 1], 16), (&[], 6),
         (&[0, 200, 100, 200, -150, 100], 8), (&[-107], 10), (&[-150, -40, -30, -60], 5),
@@ -305,8 +305,8 @@ fn variable() -> Vec<u8> {
     out
 }
 
-/// Skadar tabellerna som styr allt, och låter resten vara. Inget får krascha,
-/// hänga eller ta mycket minne.
+/// Damages the tables that control everything, and leaves the rest alone. Nothing may crash, hang or
+/// take much memory.
 #[test]
 fn trasiga_typsnitt_kraschar_inte() {
     let files = [
@@ -322,7 +322,7 @@ fn trasiga_typsnitt_kraschar_inte() {
         ("variabelt", "AAA", 0),
         ("noto-cjk/NotoSansCJK-Regular.ttc", "国語、한글ab", 39),
     ];
-    // Fler varv vid behov: VARV=20000 cargo test --test skrift trasiga
+    // More rounds if needed: VARV=20000 cargo test --test skrift trasiga
     let times = std::env::var("VARV").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
     let rounds = move |file: &str| if file.contains("CJK") { times / 10 } else { times };
     let threads: Vec<_> = files.into_iter().map(|file| std::thread::spawn(move || damage(file, rounds(file.0)))).collect();
@@ -347,7 +347,7 @@ fn damage((file, text, script): (&str, &str, usize), times: usize) -> Duration {
         let mut data = whole.clone();
         for _ in 0..1 + random.next(if round % 2 == 0 { 8 } else { 200 }) {
             let (at, size) = if random.next(20) == 0 { (base, 12 + 16 * count) } else { table(random.next(count)) };
-            // Mest i början av tabellen, där allt annat pekas ut.
+            // Mostly in the beginning of the table, where everything else is pointed out.
             let at = at + if random.next(2) == 0 { random.next(size.min(300)) } else { random.next(size) };
             data[at] = [0, 1, 255, random.next(256) as u8][random.next(4)];
         }
@@ -366,8 +366,8 @@ fn damage((file, text, script): (&str, &str, usize), times: usize) -> Duration {
     slowest
 }
 
-/// Slumpade tecken ur alla skrifter: inget kraschar, och varje tecken hör till
-/// precis en grupp, i ordning.
+/// Random characters from all scripts: nothing crashes, and each character belongs to exactly one
+/// group, in order.
 #[test]
 fn varje_tecken_hamnar_i_en_grupp() {
     let mut fonts = Fonts::system().unwrap();
@@ -388,7 +388,7 @@ fn varje_tecken_hamnar_i_en_grupp() {
         let (_, clusters) = fonts.line(&text, &parts, None, &mut pieces);
         let mut at = 0;
         for c in &clusters {
-            // Bara tecken som aldrig syns får falla bort.
+            // Only characters that are never visible may drop out.
             let gone = text[at..c.text.start.max(at)].iter().all(|&c| unicode::hidden(c));
             assert!(gone && c.text.start >= at && c.text.end > c.text.start && c.advance.is_finite(), "{:?} {clusters:?}", text.iter().collect::<String>());
             at = c.text.end;
@@ -407,7 +407,7 @@ fn landet_syns_pa_sprak_och_text() {
         fonts.region()
     };
     assert_eq!(seen("今日は"), Region::Japan);
-    // En rad utan ledtråd ändrar inget.
+    // A line without a clue changes nothing.
     assert_eq!(seen("今日"), Region::Japan);
     assert_eq!(seen("안녕"), Region::Korea);
     assert_eq!(seen("让我们说话"), Region::China);

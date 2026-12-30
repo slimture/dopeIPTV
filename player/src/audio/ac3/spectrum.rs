@@ -1,11 +1,11 @@
-//! Spektral utökning (E.2.6): diskanten byggs av kopior av lägre frekvenser.
+//! Spectral extension (E.2.6): the treble is built from copies of lower frequencies.
 use super::bits::Bits;
 use super::frame::read_structure;
 use super::{Error, Noise};
 
 const DEFAULT: u32 = 1 << 8 | 1 << 10 | 1 << 12 | 1 << 14 | 1 << 16;
 
-/// Slår ihop delband till band; en etta hör till bandet före.
+/// Merges subbands into bands; a one belongs to the band before.
 pub fn bands(first: usize, last: usize, structure: u32, edge: impl Fn(usize) -> usize) -> Vec<(usize, usize)> {
     let mut list: Vec<(usize, usize)> = Vec::new();
     for sub in first..last {
@@ -25,7 +25,7 @@ pub struct Extension {
     pub on: bool,
     pub members: [bool; 5],
     pub first: [bool; 5],
-    /// Strömmens kod för var utökningen börjar, som även kopplingen använder.
+    /// The stream's code for where the extension starts, which the coupling uses too.
     pub code: u32,
     pub begin: usize,
     pub attenuation: [Option<u32>; 5],
@@ -33,7 +33,7 @@ pub struct Extension {
     end: usize,
     structure: u32,
     bands: Vec<(usize, usize)>,
-    /// Förstärkning, andel brus och andel kopia, per kanal och band.
+    /// Gain, share of noise and share of copy, per channel and band.
     gains: [[(f32, f32, f32); 17]; 5],
 }
 
@@ -62,7 +62,7 @@ impl Extension {
         let last = if code < 3 { code + 5 } else { code * 2 + 3 } as usize;
         (self.begin, self.end) = (edge(first), edge(last));
         if self.begin >= self.end || self.copy >= self.begin {
-            return Err(Error::Damaged("den spektrala utökningen har inga band"));
+            return Err(Error::Damaged("the spectral extension has no bands"));
         }
         if bits.flag() {
             self.structure = read_structure(bits, first + 1, last, self.structure);
@@ -78,7 +78,7 @@ impl Extension {
             let exponent = bits.take(4) as i32;
             let mantissa = bits.take(2) as f32;
             let value = if exponent == 15 { mantissa / 4.0 } else { (mantissa + 4.0) / 8.0 };
-            // Mer brus ju högre upp bandet ligger.
+            // More noise the higher up the band is.
             let noise = ((from + to) as f32 / 2.0 / self.end as f32 - blend).clamp(0.0, 1.0);
             *gain = (32.0 * value * 2f32.powi(-exponent - master), noise.sqrt(), (1.0 - noise).sqrt());
         }
@@ -105,7 +105,7 @@ impl Extension {
             levels[i] = (energy / (end - start) as f32).sqrt();
         }
         if let Some(code) = self.attenuation[ch] {
-            // Mjukar upp skarvarna. Standardens tabell E.2.12 är de här potenserna.
+            // Smooths the splices. The standard's table E.2.12 is these powers.
             let step = |n: i32| 2f32.powf(-(n * (code as i32 + 1)) as f32 / 15.0);
             for (i, &(start, _)) in self.bands.iter().enumerate() {
                 if i == 0 || wrapped[i] {

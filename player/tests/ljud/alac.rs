@@ -1,5 +1,5 @@
-//! ALAC mot FFmpeg, bit för bit. FFmpegs kodare använder bara en del av formatet;
-//! resten kommer från egna ramar.
+//! ALAC against FFmpeg, bit for bit. FFmpeg's encoder uses only a part of the format;
+//! the rest comes from frames of our own.
 use crate::common::{Temp, ffmpeg};
 use crate::tools::*;
 use dopeplayer::audio::alac::Decoder;
@@ -51,7 +51,7 @@ fn exakt_som_ffmpeg() {
     });
 }
 
-/// En fil med ett spår, så enkel den kan bli.
+/// A file with one track, as simple as it can be.
 fn matroska(cookie: &[u8], rate: u32, channels: u8, packets: &[Vec<u8>]) -> Vec<u8> {
     let el = |id: &[u8], body: &[u8]| [id, &(1u64 << 56 | body.len() as u64).to_be_bytes(), body].concat();
     let audio = [el(&[0xb5], &(rate as f32).to_be_bytes()), el(&[0x9f], &[channels])].concat();
@@ -73,7 +73,8 @@ struct Coder {
     longest: u32,
 }
 
-/// Hela gånger `step` som ettor, och resten med `size` bitar. Stora tal står som de är.
+/// Whole multiples of `step` as ones, and the rest with `size` bits. Large numbers are written as they
+/// are.
 fn number(w: &mut Writer, value: u32, size: u32, step: u32, width: u32) {
     let (ones, rest) = (value / step, value % step);
     if ones >= 9 {
@@ -90,7 +91,7 @@ impl Coder {
         let pace = self.pace * factor / 4;
         while at < count {
             let size = ((mean >> 9) + 3).ilog2().min(self.longest);
-            // Mest små tal, och efter nollor aldrig en nolla till.
+            // Mostly small numbers, and after zeros never another zero.
             let most = [1, 2, 8, width - 1, 5][random.next() % 5].min(width - 1);
             let value = (random.next() as u32 & ((1 << most) - 1)).max(odd);
             number(w, value - odd, size, (1 << size) - 1, width);
@@ -110,9 +111,9 @@ impl Coder {
     }
 
     fn element(&self, w: &mut Writer, random: &mut Random, kind: u64, channels: usize, count: usize) {
-        // FFmpeg vägrar två okodade kanaler om 32 bitar.
+        // FFmpeg refuses two uncoded channels of 32 bits.
         let plain = random.next() % 8 == 0 && (self.depth < 32 || channels == 1);
-        // Två kanaler behöver en bit till, och mer än 32 ryms inte.
+        // Two channels need one more bit, and more than 32 does not fit.
         let low = if self.depth == 32 { 1 + random.next() as u32 % 2 } else { random.next() as u32 % 2 };
         w.put(kind, 3);
         w.put(random.next() as u64, 4);
@@ -151,7 +152,7 @@ fn slumpade_ramar_som_ffmpeg() {
     for round in 0..60 {
         let coder = Coder {
             depth: [16, 24, 20, 32][round % 4], length: [4096, 512, 100][round % 3],
-            // Med noll räknar FFmpeg och Apple olika, och ingen kodare gör så.
+            // With zero FFmpeg and Apple compute differently, and no encoder does that.
             pace: 4 + random.next() as u32 % 60, start: 1 + random.next() as u32 % 100, longest: 10 + random.next() as u32 % 5,
         };
         let layout: &[(u64, usize)] = [&[(1, 2)][..], &[(0, 1)], &[(0, 1), (1, 2), (1, 2), (3, 1)], &[(0, 1), (1, 2), (1, 2), (1, 2), (3, 1)]][round % 5 % 4];

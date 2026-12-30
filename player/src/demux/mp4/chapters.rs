@@ -1,10 +1,10 @@
-//! Kapitel i MP4: Neros lista i huvudet, eller ett textspår som ett annat
-//! spår pekar på, som i QuickTime.
+//! Chapters in MP4: Nero's list in the header, or a text track that another track points to, as in
+//! QuickTime.
 use super::{NEAR, Stream};
 use crate::demux::chapters::{Chapter, MOST};
 use crate::text::to_text;
 
-/// `chpl`: tider i hundra nanosekunder och namn med längden först.
+/// `chpl`: times in hundreds of nanoseconds and names with the length first.
 pub fn listed(data: &[u8]) -> Vec<Chapter> {
     let head = if data.first() == Some(&0) { 4 } else { 8 };
     let Some((&count, mut rest)) = data.get(head..).and_then(<[u8]>::split_first) else { return Vec::new() };
@@ -19,8 +19,8 @@ pub fn listed(data: &[u8]) -> Vec<Chapter> {
     out
 }
 
-/// Tiderna i ett textspår, och om alla namnen ligger så nära varandra att de
-/// kan hämtas på en gång.
+/// The times in a text track, and whether all the names are close enough to each other to be fetched
+/// at once.
 pub fn tracked(stream: &Stream) -> (Vec<Chapter>, bool) {
     let mut out = Vec::new();
     let (mut from, mut to) = (u64::MAX, 0);
@@ -39,7 +39,7 @@ pub fn tracked(stream: &Stream) -> (Vec<Chapter>, bool) {
     (out, to.saturating_sub(from) <= NEAR)
 }
 
-/// Ett prov ur textspåret: längden på två bytes och sedan namnet.
+/// A sample from the text track: the length in two bytes and then the name.
 pub fn sample(data: &[u8]) -> Option<String> {
     let (size, rest) = data.split_first_chunk()?;
     title(&rest[..rest.len().min(u16::from_be_bytes(*size).into())])

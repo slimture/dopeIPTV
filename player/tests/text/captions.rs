@@ -1,4 +1,4 @@
-//! Dold textning i amerikansk tv, från en egen kodare. FFmpeg är facit för rad 21.
+//! Closed captions in American TV, from an encoder of our own. FFmpeg is the reference for line 21.
 use crate::cc::*;
 use crate::common::{Temp, ffmpeg};
 use crate::tools::{Random, peak};
@@ -6,7 +6,7 @@ use dopeplayer::demux::{Codec, Packet, PageKind, TextPage, Track};
 use dopeplayer::text::{Content, Decoder, SECOND, Text, Timeline, captions::Finder};
 use std::time::Instant;
 
-/// Bilder på en trettiondel, som i sändningarna.
+/// Pictures of one thirtieth, as in the broadcasts.
 const FRAME: i64 = 3000;
 
 fn page(language: Option<&str>, digital: bool, number: u8) -> TextPage {
@@ -18,7 +18,7 @@ fn decoder(digital: bool, number: u8) -> Decoder {
     Decoder::new(&Track { pages, ..Track::new(1, Codec::Cea608) }, 0).unwrap()
 }
 
-/// Varje gång det som syns ändras: vilken bild, och texten.
+/// Every time what is visible changes: which picture, and the text.
 fn changes(coder: &Coder, mut decoder: Decoder, frames: usize) -> Vec<(usize, Option<Text>)> {
     let (mut line, mut out) = (Timeline::new(), vec![]);
     let mut last = None;
@@ -29,7 +29,7 @@ fn changes(coder: &Coder, mut decoder: Decoder, frames: usize) -> Vec<(usize, Op
         assert!(seen.len() < 2);
         let now = seen.first().map(|c| match &c.content {
             Content::Text(t) => t.clone(),
-            Content::Bitmap(_) => panic!("en bild"),
+            Content::Bitmap(_) => panic!("a picture"),
         });
         if now != last {
             out.push((frame, now.clone()));
@@ -47,7 +47,7 @@ fn shown(coder: &Coder, number: u8, frames: usize) -> Vec<(usize, String)> {
     words(&changes(coder, decoder(false, number), frames))
 }
 
-/// Det som syns sist.
+/// What is visible last.
 fn last(coder: &Coder) -> Text {
     changes(coder, decoder(false, 1), 400).pop().unwrap().1.unwrap()
 }
@@ -62,7 +62,7 @@ fn texten_syns_nar_den_ar_klar_i_alla_fyra_kanalerna() {
     coder.pop(40, 1, &[(14, 0, "HELLO"), (15, 5, "THERE")]);
     coder.line(80, 1, &command(1, EDM));
     coder.pop(60, 3, &[(1, 9, "HOLA")]);
-    // Kanalerna i samma fält turas om.
+    // The channels in the same field take turns.
     coder.pop(140, 2, &[(15, 0, "TWO")]);
     coder.pop(190, 1, &[(15, 0, "ONE")]);
     coder.pop(160, 4, &[(15, 0, "FOUR")]);
@@ -71,7 +71,7 @@ fn texten_syns_nar_den_ar_klar_i_alla_fyra_kanalerna() {
     assert_eq!(shown(&coder, 3, 220), list(&[(60, "HOLA")]));
     assert_eq!(shown(&coder, 4, 220), list(&[(160, "FOUR")]));
     let first = changes(&coder, decoder(false, 1), 50).remove(0).1.unwrap();
-    // Rad 14 och 15 av 15 ligger långt ner bland 25, och 32 kolumner mitt i 40.
+    // Rows 14 and 15 of 15 lie far down among 25, and 32 columns in the middle of 40.
     assert_eq!([first.lines[0].cell, first.lines[1].cell], [Some((21, 4)), Some((22, 9))]);
     let mut finder = Finder::default();
     let found: Vec<_> = (0..220).flat_map(|n| finder.look(&coder.plain(n))).collect();
@@ -88,13 +88,13 @@ fn rullande_text() {
     let got = shown(&coder, 1, at);
     let ends: Vec<&str> = got.iter().map(|g| g.1.as_str()).filter(|t| t.len() == 3 || t.len() == 7).collect();
     assert_eq!(ends, ["ONE", "ONE", "ONE\nTWO", "TWO", "TWO\nSIX", "SIX", "SIX\nTEN"], "den första flyttar upp");
-    // Hela rutan flyttar med när raden byts, och färre rader tar bort den översta.
+    // The whole box moves along when the row is changed, and fewer rows remove the topmost.
     at = coder.line(at, 1, &place(1, 5, 0));
     let moved = changes(&coder, decoder(false, 1), at).pop().unwrap().1.unwrap();
     assert_eq!((moved.plain().as_str(), moved.lines[0].cell.unwrap().0, moved.lines[1].cell.unwrap().0), ("SIX\nTEN", 6, 8));
     at = coder.line(at, 1, &[command(1, RU3), command(1, CR), letters("AB"), command(1, RU2)].concat());
     assert_eq!(shown(&coder, 1, at + 1).pop().unwrap().1, "TEN\nAB");
-    // En färdig text tar bort den rullande.
+    // A finished text removes the rolling one.
     coder.pop(at + 40, 1, &[(1, 0, "NEW")]);
     assert_eq!(shown(&coder, 1, at + 50).pop().unwrap(), (at + 40, "NEW".into()));
 }
@@ -104,10 +104,10 @@ fn direkt_pa_skarmen_och_rattningar() {
     let mut coder = Coder::default();
     let at = coder.line(0, 1, &[command(1, RDC), place(1, 2, 0), letters("ABCD")].concat());
     assert_eq!(shown(&coder, 1, at), list(&[(4, "AB"), (5, "ABCD")]));
-    let at = coder.line(at, 1, &command(1, 0x21)); // Ett steg bakåt, en gång fast den sänds två.
+    let at = coder.line(at, 1, &command(1, 0x21)); // One step back, once although it is sent twice.
     let at = coder.line(at, 1, &[letters("XY"), place(1, 2, 0), control(1, 0x17, 0x22), command(1, 0x24)].concat());
     assert_eq!(shown(&coder, 1, at + 1).pop().unwrap().1, "AB");
-    // Efter kolumn 32 ersätts den sista bokstaven.
+    // After column 32 the last letter is replaced.
     let long = "abcdefghijklmnopqrstuvwxyz0123456789";
     coder.line(at, 1, &[place(1, 4, 0), letters(long)].concat());
     let text = last(&coder);
@@ -117,7 +117,7 @@ fn direkt_pa_skarmen_och_rattningar() {
 #[test]
 fn farger_och_stilar() {
     let mut coder = Coder::default();
-    let red = control(1, 0x14, 0x60 | 4 << 1 | 1); // Rad 15, röd och understruken.
+    let red = control(1, 0x14, 0x60 | 4 << 1 | 1); // Row 15, red and underlined.
     let pairs = [
         command(1, RDC), red, letters("AB"), control(1, 0x11, 0x2e), letters("CD"), control(1, 0x11, 0x22), letters("EF"),
         command(1, 0x28), letters("GH "), control(1, 0x10, 0x2a), letters("IJ"), control(1, 0x17, 0x2e), letters("KL"),
@@ -140,19 +140,19 @@ fn farger_och_stilar() {
 fn trasiga_bytes_och_det_som_inte_ar_textning() {
     let mut coder = Coder::default();
     let mut pairs = [command(1, RDC), place(1, 15, 0), letters("ABCDEF")].concat();
-    pairs[5][0] ^= 0x80; // C blir en ruta.
-    pairs[0][1] ^= 0x80; // Den första RDC går bort, men den andra räcker.
+    pairs[5][0] ^= 0x80; // C becomes a box.
+    pairs[0][1] ^= 0x80; // The first RDC is lost, but the second is enough.
     let at = coder.line(0, 1, &pairs);
     assert_eq!(last(&coder).plain(), "AB█DEF");
-    // En upprepning med fel i den första är ändå en upprepning.
+    // A repetition with an error in the first is still a repetition.
     let mut back = command(1, 0x21);
     back[1][0] ^= 0x80;
     let at = coder.line(at, 1, &back);
     assert_eq!(last(&coder).plain(), "AB█DE");
-    // I text-läget är det inte textning.
+    // In text mode it is not captions.
     let at = coder.line(at, 1, &[command(1, 0x2a), letters("TABLES"), command(1, RDC), letters("F")].concat());
     assert_eq!(last(&coder).plain(), "AB█DEF");
-    // Uppgifter om programmet i det andra fältet, mitt i en text.
+    // Data about the program in the other field, in the middle of a text.
     let xds: Vec<[u8; 2]> = [[1, 3], [b'N', b'A'], [b'M', b'E'], [0x0f, 0x1d]].iter().map(|p| [odd(p[0]), odd(p[1])]).collect();
     coder.line(at, 3, &[command(3, RDC), letters("HO"), xds, command(3, RDC), letters("LA")].concat());
     assert_eq!(shown(&coder, 3, 300).pop().unwrap().1, "HOLA");
@@ -162,24 +162,24 @@ fn trasiga_bytes_och_det_som_inte_ar_textning() {
 fn gammal_text_forsvinner() {
     let mut coder = Coder::default();
     coder.pop(40, 1, &[(15, 0, "STUCK")]);
-    // Utfyllnad räknas inte som att kanalen lever.
+    // Padding does not count as the channel being alive.
     (100..3000).for_each(|n| { coder.line(n, 1, &[[0x80, 0x80]]); });
     let got = shown(&coder, 1, 3000);
     assert_eq!((got.len(), &got[1].1[..]), (2, ""));
     assert!((40 + 16 * 30..=41 + 20 * 30).contains(&got[1].0), "{got:?}");
-    // Den syns så länge kanalen gör något, också när det är i det dolda.
+    // It shows as long as the channel does something, also when that is hidden.
     (60..3000).step_by(300).for_each(|n| { coder.line(n, 1, &command(1, RCL)); });
     assert_eq!(shown(&coder, 1, 3000), list(&[(40, "STUCK")]));
-    // Den digitala har också ett slut.
+    // The digital one has an end too.
     let mut coder = Coder::default();
     coder.service(5, 1, &[window(0, 1, 20), b"STUCK".to_vec()].concat());
     let got = words(&changes(&coder, decoder(true, 1), 3000));
     assert_eq!((got[0].clone(), got[1].1.as_str()), ((5, "STUCK".into()), ""));
 }
 
-/// Ett synligt fönster längst ner i mitten, med så många rader och kolumner.
+/// A visible window at the bottom center, with this many rows and columns.
 fn window(id: u8, rows: u8, columns: u8) -> Vec<u8> {
-    // Punkten längst ner i mitten, vid 74 av 75 och 105 av 210.
+    // The point at the bottom center, at 74 of 75 and 105 of 210.
     vec![0x98 | id, 0x20, 74, 105, 7 << 4 | (rows - 1), columns - 1, 1 << 3 | 1]
 }
 
@@ -187,9 +187,9 @@ fn window(id: u8, rows: u8, columns: u8) -> Vec<u8> {
 fn digitala_fonster_och_pennor() {
     let mut coder = Coder::default();
     coder.service(10, 1, &[window(0, 2, 32), b"One\rTwo".to_vec()].concat());
-    // Rullar, tar bort ett tecken och byter färg.
+    // Rolls, removes a character and changes color.
     coder.service(20, 1, b"\rThreX\x08e\x91\x30\x00\x00!\x90\x05\xc0?");
-    // Ett dolt fönster fylls på och visas sedan, i stället för det första.
+    // A hidden window is filled and then shown, instead of the first.
     let mut hidden = window(3, 1, 32);
     hidden[1] = 0;
     coder.service(30, 1, &[hidden, b"\x10\x34\x7f\xe9\x18\x20\xac\x10\x79".to_vec()].concat());
@@ -220,10 +220,10 @@ fn digital_radbrytning_justering_och_platser() {
     right[6] = 1 << 3 | 1;
     let set = |justify: u8| [&right[..], &[0x97, 0, 0, justify, 0], b"abcd"].concat();
     assert_eq!([0, 1, 2].map(|j| text(&[&set(j)]).lines[0].cell.unwrap()), [(22, 4), (22, 32), (22, 18)]);
-    // Procent i stället för rutnätet, och plats 2,4 för pennan.
+    // Percent instead of the grid, and place 2,4 for the pen.
     let top = [0x98, 0x20, 0x80, 0, 3, 31, 9, 0x92, 2, 4, b'x'];
     assert_eq!(text(&[&top]).lines[0].cell, Some((5, 4)));
-    // Två fönster samtidigt blir rader i samma text, uppifrån och ner.
+    // Two windows at the same time become lines in the same text, from top to bottom.
     let two = text(&[&[&window(0, 1, 32)[..], b"down"].concat(), &[0x99, 0x20, 0, 105, 1 << 4, 31, 9, b'u', b'p']]);
     assert_eq!(two.plain(), "up\ndown");
 }
@@ -233,9 +233,9 @@ fn digital_paus_och_tappade_paket() {
     let run = |coder: &Coder| words(&changes(coder, decoder(true, 1), 200));
     let mut coder = Coder::default();
     coder.service(10, 1, &[window(0, 1, 32), b"now".to_vec()].concat());
-    coder.service(20, 1, b"\x8d\x0a\x0clater"); // En sekund.
+    coder.service(20, 1, b"\x8d\x0a\x0clater"); // One second.
     coder.service(25, 1, b"!");
-    // Något händer i varje bild, men inte för tjänsten.
+    // Something happens in every picture, but not for the service.
     (0..200).for_each(|n| { coder.line(n, 1, &[[0x80, 0x80]]); });
     assert_eq!(run(&coder), list(&[(10, "now"), (50, "later!")]));
     let mut undone = coder.clone();
@@ -247,7 +247,7 @@ fn digital_paus_och_tappade_paket() {
     let mut reset = coder;
     reset.service(30, 1, &[0x8f]);
     assert_eq!(run(&reset), list(&[(10, "now"), (30, "")]));
-    // En kod delad mellan två block är hel, men inte om något däremellan försvann.
+    // A code split between two blocks is whole, but not if something in between was lost.
     let mut split = Coder::default();
     split.service(1, 1, &[window(0, 1, 32), b"a\x91\x30".to_vec()].concat());
     split.service(2, 2, b"other");
@@ -255,7 +255,7 @@ fn digital_paus_och_tappade_paket() {
     assert_eq!(run(&split).pop().unwrap().1, "ab");
     split.frames.remove(&2);
     assert_eq!(run(&split).pop().unwrap().1, "ab");
-    // Ett kortare paket än det säger: blocken som är hela gäller.
+    // A shorter packet than it says: the blocks that are whole apply.
     let mut short = Coder::default();
     let body = [&[1 << 5 | 9][..], &window(0, 1, 32), b"ok", &[1 << 5 | 20]].concat();
     short.packet(3, &body);
@@ -289,10 +289,10 @@ fn den_ena_sorten_tar_over_nar_den_andra_saknas() {
     digital.service(40, 1, &[window(0, 1, 32), b"new".to_vec()].concat());
     assert_eq!(run(&line, vec![page(None, true, 1)])[0], (40, "OLD".into()));
     assert_eq!(run(&digital, vec![page(None, false, 1)])[0], (40, "new".into()));
-    // Språken i tabellen skiljer: då är det inte samma textning.
+    // The languages in the table differ: then they are not the same captions.
     let apart = vec![page(Some("eng"), true, 1), page(Some("spa"), false, 1)];
     assert_eq!(run(&line, apart), []);
-    // Finns båda gäller den valda, även om den andra hinner före.
+    // If both exist the chosen one applies, even if the other gets there first.
     let mut both = line.clone();
     both.service(45, 1, &[window(0, 1, 32), b"new".to_vec()].concat());
     assert_eq!(run(&both, vec![page(None, true, 1)])[..2], list(&[(40, "OLD"), (45, "new")]));
@@ -316,7 +316,7 @@ fn slumpad_data() {
                 for _ in 0..r.below(31) {
                     let kind = r.below(4) as u8;
                     let pair = [r.next() as u8, r.next() as u8];
-                    // Oftast riktiga koder, annars kommer det sällan längre än till pariteten.
+                    // Usually real codes, otherwise it rarely gets further than the parity.
                     data.extend(match (kind, r.below(4)) {
                         (0 | 1, 0..=2) => [kind, odd(0x10 | pair[0] & 0xf), odd(0x20 | pair[1])],
                         (0 | 1, _) => [kind, odd(pair[0]), odd(pair[1])],
@@ -336,14 +336,14 @@ fn slumpad_data() {
                     line.extend(decoder.decode(&packet, Some(time)));
                 }
                 for cue in line.visible(time) {
-                    let Content::Text(text) = &cue.content else { panic!("en bild") };
+                    let Content::Text(text) = &cue.content else { panic!("a picture") };
                     assert!(cue.end.is_some_and(|e| e <= latest.saturating_add(40 * SECOND)));
                     assert!(text.lines.iter().all(|l| l.cell.is_some_and(|c| c.0 < 25 && c.1 < 40)));
                 }
             }
         });
         assert!(most < 30.0, "{most} MB i varv {round}");
-        // En hel text efteråt blir rätt, efter ett hopp.
+        // A whole text afterward comes out right, after a jump.
         let mut coder = Coder::default();
         coder.pop(40, 1, &[(15, 0, "CLEAN")]);
         decoders[0].reset();
@@ -353,7 +353,7 @@ fn slumpad_data() {
     println!("120 000 bilder med fyra avkodare på {:?}", start.elapsed());
 }
 
-/// Texterna som FFmpeg hittar i strömmen: början i hundradelar, och orden.
+/// The texts that FFmpeg finds in the stream: the start in hundredths, and the words.
 fn facit(ts: &[u8]) -> Vec<(i64, String)> {
     let file = Temp::unique("-cc.ts");
     std::fs::write(&file.0, ts).unwrap();
@@ -367,7 +367,7 @@ fn facit(ts: &[u8]) -> Vec<(i64, String)> {
     let lines = text.lines().filter_map(|l| l.strip_prefix("Dialogue: "));
     lines.map(|l| {
         let part: Vec<&str> = l.splitn(10, ',').collect();
-        // Klammern utan snedstreck är stil, och ett mellanslag på slutet syns inte.
+        // The brace without a backslash is style, and a space at the end is not visible.
         let (mut words, mut inside) = (String::new(), false);
         for c in part[9].replace("\\N", "\n").replace("\\h", " ").chars() {
             match c {
@@ -394,7 +394,7 @@ fn rad_21_som_ffmpeg() {
             let mut words = String::from("a");
             let mut before = Vec::new();
             for _ in 0..r.below(9) {
-                // Vanliga, särskilda och utökade tecken, och stilar mitt i.
+                // Ordinary, special and extended characters, and styles in the middle.
                 let code = match r.below(6) {
                     0 => control(1, 0x11, 0x30 + [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][r.below(15)]),
                     1 => control(1, 0x12 + r.below(2) as u8, 0x20 + r.below(32) as u8),
@@ -405,14 +405,14 @@ fn rad_21_som_ffmpeg() {
                         continue;
                     }
                 };
-                // Klamrar går inte att skilja från stilen i facit. Samma tecken två
-                // gånger i rad är fyra likadana koder: två tecken, men ett i FFmpeg.
+                // Braces cannot be told from the style in the reference. The same character twice in a row is four
+                // identical codes: two characters, but one in FFmpeg.
                 let brace = [0x29, 0x2a].iter().any(|b| code == control(1, 0x13, *b));
                 if brace || code == before {
                     continue;
                 }
                 if code[0][0] & 0x7f != 0x11 {
-                    words.push('x'); // Det som det utökade ersätter.
+                    words.push('x'); // What the extended one replaces.
                 }
                 pairs.extend(flush(&mut words, code.clone()));
                 before = code;
@@ -444,7 +444,7 @@ fn rad_21_som_ffmpeg() {
     let mut other = 0;
     for ((time, theirs), (at, ours)) in theirs.iter().zip(&right) {
         assert!((time * 3 - zero - at * 10).abs() <= 10, "bild {at}: {time}");
-        // Några tecken finns i flera former i Unicode, och där har de valt en annan.
+        // Some characters exist in several forms in Unicode, and there they have chosen another.
         let same = |c| match c {
             '—' => '-',
             '•' => '·',
@@ -462,7 +462,7 @@ fn rad_21_som_ffmpeg() {
     assert_eq!(other, 0);
 }
 
-/// Bokstäverna som väntar, och sedan koden.
+/// The letters that are waiting, and then the code.
 fn flush(words: &mut String, code: Vec<[u8; 2]>) -> Vec<[u8; 2]> {
     [letters(&std::mem::take(words)), code].concat()
 }

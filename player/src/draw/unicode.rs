@@ -1,30 +1,30 @@
-//! Det i Unicode som behövs för att skriva text åt rätt håll och med rätt form.
-//! Tabellerna är omräknade från Unicode Character Database 16 och 17: Bidi_Class,
+//! The parts of Unicode needed to write text in the right direction and with the right glyphs.
+//! The tables are converted from the Unicode Character Database 16 and 17: Bidi_Class,
 //! Canonical_Combining_Class, Joining_Type, Bidi_Paired_Bracket, Decomposition_Mapping,
-//! Indic_Syllabic_Category och Indic_Positional_Category.
+//! Indic_Syllabic_Category and Indic_Positional_Category.
 //! Copyright © 1991-2025 Unicode, Inc. Unicode License V3, https://www.unicode.org/license.txt
 
-/// Åt vilket håll ett tecken skrivs, med namnen i Unicodes bilaga 9.
+/// Which direction a character is written in, with the names in Unicode Annex 9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[rustfmt::skip]
 pub enum Bidi { L, R, AL, EN, ES, ET, AN, CS, NSM, BN, WS, ON, B, S, LRE, LRO, RLE, RLO, PDF, LRI, RLI, FSI, PDI }
 
-/// Hur en arabisk bokstav binder ihop sig med grannarna.
+/// How an Arabic letter connects to its neighbors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Joining {
     None,
-    /// Åt båda hållen, bara åt höger eller bara åt vänster.
+    /// In both directions, only to the right or only to the left.
     Dual,
     Right,
     Left,
-    /// Som strecket som drar ut ett ord.
+    /// Like the stroke that extends a word.
     Causing,
-    /// Märken, som inte påverkar bokstäverna runt om.
+    /// Marks, which do not affect the letters around them.
     Transparent,
 }
 
-/// Värdet för den sista början som inte ligger efter tecknet. Tabellerna har
-/// början åtta steg upp och värdet längst ner.
+/// The value for the last start that is not after the character. The tables have
+/// the start eight bits up and the value at the bottom.
 fn value(table: &[u32], c: char) -> u8 {
     let key = (c as u32) << 8 | 0xff;
     match table.partition_point(|&row| row <= key) {
@@ -57,32 +57,32 @@ pub fn joining(c: char) -> Joining {
     }
 }
 
-/// Ett märke som sitter på bokstaven före. Noll för allt annat, annars ordningen.
+/// A mark that sits on the letter before. Zero for everything else, otherwise the order.
 pub fn class(c: char) -> u8 {
     value(CLASS, c)
 }
 
-/// Tecken som styr men aldrig syns.
+/// Characters that control but are never visible.
 pub fn hidden(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
         | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// Den andra halvan av ett par, och om den här halvan öppnar.
+/// The other half of a pair, and whether this half opens.
 pub fn bracket(c: char) -> Option<(char, bool)> {
     let at = PAIRS.chars().position(|p| p == c)?;
     Some((PAIRS.chars().nth(at ^ 1)?, at & 1 == 0))
 }
 
-/// Så som tecknet ser ut från höger till vänster.
+/// What the character looks like from right to left.
 pub fn mirror(c: char) -> char {
     let at = MIRRORED.chars().position(|p| p == c);
     at.and_then(|at| MIRRORED.chars().nth(at ^ 1)).or(bracket(c).map(|b| b.0)).unwrap_or(c)
 }
 
-/// En bokstav och ett märke som finns som ett enda tecken.
+/// A letter and a mark that exist as a single character.
 pub fn compose(base: char, mark: char) -> Option<char> {
-    // Koreanska stavelser räknas ut i stället för att stå i en tabell.
+    // Korean syllables are computed instead of being in a table.
     let (b, m) = (base as u32, mark as u32);
     match (b, m) {
         (0x1100..=0x1112, 0x1161..=0x1175) => return char::from_u32(0xac00 + ((b - 0x1100) * 21 + m - 0x1161) * 28),
@@ -99,7 +99,7 @@ pub fn compose(base: char, mark: char) -> Option<char> {
     None
 }
 
-/// Tvärtom: tecknet som en bokstav och ett märke.
+/// The reverse: the character as a letter and a mark.
 pub fn decompose(c: char) -> Option<(char, char)> {
     COMPOSED.iter().find_map(|(mark, pairs)| {
         let mut pairs = pairs.chars();
@@ -112,7 +112,7 @@ pub fn decompose(c: char) -> Option<(char, char)> {
     })
 }
 
-/// Vad ett tecken är i de indiska skrifterna. Alla är byggda på samma sätt.
+/// What a character is in the Indic scripts. All are built the same way.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Indic {
     #[default]
@@ -120,21 +120,21 @@ pub enum Indic {
     Consonant,
     Ra,
     Vowel,
-    /// En punkt under, som gör en konsonant till en annan.
+    /// A dot below, which turns one consonant into another.
     Nukta,
-    /// Tar bort vokalen, så att konsonanten går ihop med nästa.
+    /// Removes the vowel, so that the consonant merges with the next one.
     Halant,
-    /// Vokaltecken till vänster, över, under eller till höger.
+    /// Vowel signs to the left, above, below or to the right.
     Left,
     Above,
     Below,
     Right,
-    /// Ett vokaltecken på två sidor.
+    /// A vowel sign on two sides.
     Split,
-    /// Märken sist i stavelsen.
+    /// The marks at the end of the syllable.
     Modifier,
     Accent,
-    /// Osynliga tecken som binder ihop eller håller isär.
+    /// Invisible characters that join or keep apart.
     Joiner,
     Divider,
 }
@@ -163,7 +163,7 @@ pub fn indic(c: char) -> Indic {
     }
 }
 
-/// Från U+0900, 128 tecken per skrift.
+/// From U+0900, 128 characters per script.
 const INDIC: [&str; 10] = [
     "mmmmVVVVVVVVVVVVVVVVVCCCCCCCCCCCCCCCCCCCCCCCCCCCRCCCCCCCCCtrNSrlrbbbbttttrrrrHlr.aa..tbbCCCCCCCCVVbb..............VVVVVVCCCCCCCC",
     "Vmmm.VVVVVVVV..VV..VVCCCCCCCCCCCCCCCCCCCC.CCCCCCR.C...CCCC..NSrlrbbbb..ll..ssHC........r....CC.CVVbb............RC..........m.m.",
@@ -187,10 +187,10 @@ const PAIRS: &str = "()[]{}\u{f3a}\u{f3b}\u{f3c}\u{f3d}\u{169b}\u{169c}\u{2045}\
     \u{3019}\u{301a}\u{301b}\u{fe59}\u{fe5a}\u{fe5b}\u{fe5c}\u{fe5d}\u{fe5e}\u{ff08}\u{ff09}\u{ff3b}\u{ff3d}\u{ff5b}\u{ff5d}\
     \u{ff5f}\u{ff60}\u{ff62}\u{ff63}";
 
-/// Andra tecken som vänds, men inte är par.
+/// Other characters that are mirrored, but are not pairs.
 const MIRRORED: &str = "<>«»‹›≤≥≪≫≮≯≰≱∈∋⊂⊃⊆⊇";
 
-/// Märket, och sedan bokstaven utan och med det.
+/// The mark, and then the letter without and with it.
 const COMPOSED: &[(char, &str)] = &[
     ('\u{300}', "AÀEÈIÌOÒUÙaàeèiìoòuùÜǛüǜNǸnǹЕЀИЍеѐиѝĒḔēḕŌṐōṑWẀwẁÂẦâầĂẰăằÊỀêềÔỒôồƠỜơờƯỪưừYỲyỳἀἂἁἃἈἊἉἋἐἒἑἓἘἚἙἛἠἢἡἣἨἪἩἫἰἲἱἳἸἺἹἻὀὂὁ\
       ὃὈὊὉὋὐὒὑὓὙὛὠὢὡὣὨὪὩὫαὰεὲηὴιὶοὸυὺωὼΑᾺΕῈΗῊ\u{1fbf}\u{1fcd}ϊῒΙῚ\u{1ffe}\u{1fdd}ϋῢΥῪ¨\u{1fed}ΟῸΩῺ"),

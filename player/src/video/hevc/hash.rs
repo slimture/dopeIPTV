@@ -1,9 +1,9 @@
-//! Bildens kontrollsumma (ITU-T H.265, D.3.20): MD5 (RFC 1321), CRC
-//! eller en enkel summa, räknad för varje färgplan för sig.
+//! The picture's checksum (ITU-T H.265, D.3.20): MD5 (RFC 1321), CRC
+//! or a simple sum, computed for each color plane separately.
 use super::frame::{Frame, FrameBuf, Samples};
 use super::sei::PictureHash;
 
-/// Tabellen i RFC 1321: heltalsdelen av 2^32 * abs( sin( i + 1 ) ).
+/// The table in RFC 1321: the integer part of 2^32 * abs( sin( i + 1 ) ).
 static SINES: [u32; 64] = [
     0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
     0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
@@ -95,8 +95,8 @@ impl Md5 {
 }
 
 impl FrameBuf {
-    /// Går igenom ett plan rad för rad som pictureData (D-22): en byte per
-    /// punkt, eller två med den låga först när planet har fler än åtta bitar.
+    /// Goes through a plane row by row like pictureData (D-22): one byte per
+    /// pixel, or two with the low one first when the plane has more than eight bits.
     fn plane_bytes(&self, index: usize, mut each: impl FnMut(&[u8])) {
         let plane = self.samples(index);
         let wide = if index == 0 { self.format.depth_luma } else { self.format.depth_chroma } > 8;
@@ -174,7 +174,7 @@ impl FrameBuf {
             .collect()
     }
 
-    /// Stämmer bilden med summan som strömmen skickade med?
+    /// Does the picture match the checksum that the stream sent along?
     pub(super) fn matches(&self, hash: &PictureHash) -> bool {
         match hash {
             PictureHash::Md5(sums) => *sums == self.md5(),
@@ -185,8 +185,8 @@ impl FrameBuf {
 }
 
 impl Frame {
-    /// MD5 för varje plan av hela den kodade bilden, som i bildens
-    /// kontrollsumma (D.3.20).
+    /// MD5 for each plane of the whole coded picture, as in the picture's
+    /// checksum (D.3.20).
     pub fn md5(&self) -> Vec<[u8; 16]> {
         self.buf().md5()
     }

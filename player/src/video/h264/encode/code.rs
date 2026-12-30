@@ -1,5 +1,5 @@
-//! Valen för varje makroblock: hur det förutsägs, vad som blir kvar, och hur
-//! avkodaren kommer att se det.
+//! The choices for each macroblock: how it is predicted, what remains, and how
+//! the decoder will see it.
 use super::intra::Edge;
 use super::lanes::{self, Look};
 use super::mb::{CHROMA_DC, Kind, LUMA_DC, Mb, Mv, RASTER, Rest, Shape, Slice, guess};
@@ -11,51 +11,51 @@ use crate::video::h264::decode::inter;
 use crate::video::h264::decode::intra;
 use crate::video::h264::decode::transform::{chroma_dc_420, luma_dc};
 
-/// En bild som kodas, delad mellan trådarna.
+/// A picture being encoded, shared between the threads.
 pub struct Job<'a> {
-    /// I makroblock.
+    /// In macroblocks.
     pub width: usize,
     pub height: usize,
     pub slice: Slice,
     pub input: &'a Input,
-    /// Bilden före, och i B-bilder den efter.
+    /// The picture before, and in B pictures the one after.
     pub from: [Option<Source<'a>>; 2],
     pub out: &'a Reference,
     pub mbs: &'a Shared<Mb>,
-    /// Några rader i taget: rad `y` ligger på plats `y % RING`.
+    /// A few rows at a time: row `y` is at position `y % RING`.
     pub rests: &'a Shared<Rest>,
     pub qps: &'a [u8],
-    /// Bara medelvärden får plats, se `Cost`.
+    /// There is only room for means, see `Cost`.
     pub bare: bool,
-    /// Blocken i bilden efter, för B-bilder.
+    /// The blocks in the picture after, for B pictures.
     pub later: Option<&'a [Mb]>,
-    /// Rörelsen från bilden före och efter vid en första titt, för varje
+    /// The motion from the picture before and after at a first look, for each
     /// block.
     pub hints: &'a [Vec<Mv>; 2],
-    /// Hur långt upp och ner rörelsen får gå, i bildpunkter.
+    /// How far up and down the motion may go, in pixels.
     pub vertical: i32,
 }
 
 impl Job<'_> {
-    /// Bilden före eller efter.
+    /// The picture before or after.
     fn source(&self, list: usize) -> &Source<'_> {
-        self.from[list].as_ref().expect("bilden som den här förutsägs från")
+        self.from[list].as_ref().expect("the picture that this one is predicted from")
     }
 }
 
-/// Så många rader får vara valda men inte skrivna.
+/// This many rows may be chosen but not written.
 pub const RING: usize = 16;
 
-/// Luma med grannarna runt om: 32 per rad, och blocket på (8, 1).
+/// Luma with the neighbors around it: 32 per row, and the block at (8, 1).
 const TILE: usize = 32;
 const LUMA: usize = TILE + 8;
-/// Kroma: 16 per rad, och blocket på (8, 1).
+/// Chroma: 16 per row, and the block at (8, 1).
 const SMALL: usize = 16;
 const CHROMA: usize = SMALL + 8;
 
 type Tile = [u8; TILE * 17];
 
-/// Ett sätt att koda luma i intra: hur det ser ut och vad som skrivs.
+/// A way to code luma in intra: what it looks like and what is written.
 #[derive(Clone)]
 struct Trial {
     tile: Tile,
@@ -64,25 +64,25 @@ struct Trial {
     coded: u32,
 }
 
-/// En tråds arbetsminne.
+/// The working memory of a thread.
 pub struct Coder {
-    /// Källan, 16 och 8 per rad.
+    /// The source, 16 and 8 per row.
     src: [u8; 256],
     colour: [[u8; 64]; 2],
     tile: Tile,
     chroma: [[u8; SMALL * 9]; 2],
-    /// Förutsägelsen från andra bilder, och från var och en när de är två.
+    /// The prediction from other pictures, and from each one when there are two.
     pred: [u8; 256],
     tint: [[u8; 64]; 2],
     both: [([u8; 256], [[u8; 64]; 2]); 2],
     trials: Box<[Trial; 2]>,
     rest: Box<Rest>,
     pub line: Vec<i16>,
-    /// Får transformen vara 8x8?
+    /// May the transform be 8x8?
     high: bool,
 }
 
-/// Grannarna: vänster, ovanför, ovanför till höger och till vänster.
+/// The neighbors: left, above, above right and above left.
 struct Near<'a> {
     all: [Option<&'a Mb>; 4],
 }
@@ -105,11 +105,11 @@ impl Coder {
         }
     }
 
-    /// Kodar blocket på (`x`, `y`).
+    /// Encodes the block at (`x`, `y`).
     ///
     /// # Safety
-    /// Grannarna ovanför, också till höger, ska vara klara, och ingen annan
-    /// får röra blocket.
+    /// The neighbors above, also to the right, must be done, and nobody else
+    /// may touch the block.
     pub unsafe fn code(&mut self, job: &Job, x: usize, y: usize) {
         let at = y * job.width + x;
         let mb = |there: bool, back: usize| there.then(|| unsafe { &job.mbs.read(at - back..at - back + 1)[0] });
@@ -135,7 +135,7 @@ impl Coder {
         }
     }
 
-    /// Hämtar källan, och grannarna ur bilden som byggs.
+    /// Fetches the source, and the neighbors from the picture being built.
     unsafe fn load(&mut self, job: &Job, x: usize, y: usize, right: bool) {
         let plane = &job.input.planes[0];
         let from = plane.at(16 * x as isize, 16 * y as isize);
@@ -179,16 +179,16 @@ impl Coder {
 
     // ----- Intra -----
 
-    /// Det bästa sättet inom bilden, om det kostar mindre än `limit`.
+    /// The best way within the picture, if it costs less than `limit`.
     fn intra(&mut self, mb: &mut Mb, near: &Near, cost: &Cost, limit: u32) -> bool {
         let there = [near.all[0].is_some(), near.all[1].is_some()];
         let (whole, mode) = self.whole_mode(there, cost);
-        // I andra bilder än I är det sällan värt mödan.
+        // In pictures other than I it is rarely worth the effort.
         if limit != u32::MAX && whole > limit.saturating_add(limit / 2) {
             return false;
         }
         let bound = whole.min(limit);
-        // Mindre block har fler lägen att skriva, utöver det som räknas in.
+        // Smaller blocks have more modes to write, beyond what is counted.
         let large = if self.high { self.parts(0, 8, near, cost, bound) } else { u32::MAX };
         let small = self.parts(1, 4, near, cost, bound.min(large)).saturating_add(4 * cost.price);
         if whole.min(large).min(small) >= limit {
@@ -216,7 +216,7 @@ impl Coder {
         true
     }
 
-    /// Bästa läget för hela blocket, och vad det kostar.
+    /// The best mode for the whole block, and what it costs.
     fn whole_mode(&mut self, [left, top]: [bool; 2], cost: &Cost) -> (u32, u8) {
         let mut best = (u32::MAX, 0);
         for mode in 0..4 {
@@ -265,8 +265,8 @@ impl Coder {
         }
     }
 
-    /// Provar block om `n` gånger `n`, ett i taget. Svaret är kostnaden, eller
-    /// `u32::MAX` när den når `limit`.
+    /// Tries blocks of `n` by `n`, one at a time. The answer is the cost, or
+    /// `u32::MAX` when it reaches `limit`.
     fn parts(&mut self, trial: usize, n: usize, near: &Near, cost: &Cost, limit: u32) -> u32 {
         let [left, up, right, _] = near.all;
         let step = cost.luma();
@@ -279,7 +279,7 @@ impl Coder {
             let block = usize::from(RASTER[z]);
             let (bx, by) = (block % 4, block / 4);
             let there = [bx > 0 || left.is_some(), by > 0 || up.is_some()];
-            // Till höger ovanför: i raden ovanför blocket, eller redan kodat.
+            // Above right: in the row above the block, or already encoded.
             let corner = match (by, bx + n / 4) {
                 (0, 4) => right.is_some(),
                 (0, _) => up.is_some(),
@@ -347,7 +347,7 @@ impl Coder {
         sum
     }
 
-    /// Färgen i intra: ett läge för båda planen.
+    /// The color in intra: one mode for both planes.
     fn tint_intra(&mut self, mb: &mut Mb, [left, top]: [bool; 2], cost: &Cost) {
         let mut best = (u32::MAX, 0);
         for mode in 0..4 {
@@ -368,9 +368,9 @@ impl Coder {
         self.tint(mb, cost.chroma());
     }
 
-    // ----- Resten -----
+    // ----- The residual -----
 
-    /// Kodar färgen ovanpå förutsägelsen i `tint`.
+    /// Encodes the color on top of the prediction in `tint`.
     fn tint(&mut self, mb: &mut Mb, step: &Step) {
         let mut coef = [[0i16; 64]; 2];
         let (mut ac, mut dc) = (0, 0);
@@ -387,7 +387,7 @@ impl Coder {
                 let filled = lanes::quantize(&coef[32 * pair..][..32], &mut self.rest.chroma[n][32 * pair..][..32], &step.small, step.down);
                 (0..2).filter(|&b| filled[b]).for_each(|b| own |= 1 << (2 * pair + b));
             }
-            // Några ensamma ettor syns inte men kostar.
+            // A few lone ones are not visible but cost.
             if own != 0 && !mb.kind.intra() && worth(&self.rest.chroma[n]) < 3 {
                 self.rest.chroma[n] = [0; 64];
                 own = 0;
@@ -412,8 +412,8 @@ impl Coder {
         }
     }
 
-    /// Kodar luma ovanpå förutsägelsen i `pred`, med den transform som ger
-    /// minst att skriva.
+    /// Encodes luma on top of the prediction in `pred`, with the transform that gives
+    /// the least to write.
     fn luma(&mut self, mb: &mut Mb, step: &Step) {
         let mut large = [0i16; 256];
         let mut small = [0i16; 256];
@@ -453,7 +453,7 @@ impl Coder {
         }
         mb.large = self.high && coded[1] != 0 && (sizes[1] <= sizes[0] || coded[0] == 0);
         let n = usize::from(mb.large);
-        // Också för hela blocket ska det vara värt att skriva något.
+        // For the whole block, too, it must be worth writing something.
         if sizes[n] < 4 {
             (coded[n], mb.large) = (0, false);
         }
@@ -480,11 +480,11 @@ impl Coder {
         }
     }
 
-    // ----- Från andra bilder -----
+    // ----- From other pictures -----
 
     fn inter(&mut self, job: &Job, place: (usize, usize), near: &Near, cost: &Cost) -> Mb {
         let around = Around::new(0, near.all);
-        // Liknar blocket grannarna så väl att inget behöver skrivas?
+        // Is the block so similar to the neighbors that nothing needs to be written?
         let skip = around.skip();
         let mut mb = Mb::new(Kind::Inter, cost.qp);
         (mb.refs[0], mb.mv[0]) = ([0; 4], [skip; 4]);
@@ -507,7 +507,7 @@ impl Coder {
         }
         let mut best = one.0;
         mb.mv[0] = [one.1; 4];
-        // Delningen är bara värd att prova när något är kvar.
+        // Splitting is only worth trying when something remains.
         if best > 16 * 20 * cost.price {
             let mut around = around;
             let mut four = [(0, [0; 2]); 4];
@@ -521,7 +521,7 @@ impl Coder {
             if sum < best {
                 (best, mb.shape, mb.mv[0]) = (sum, Shape::Four, four.map(|f| f.1));
             }
-            // Två hälfter, om rutorna antyder det.
+            // Two halves, if the squares suggest it.
             for (shape, parts, size) in [(Shape::Rows, [0, 2], (16, 8)), (Shape::Columns, [0, 1], (8, 16))] {
                 let beside = if shape == Shape::Rows { 1 } else { 2 };
                 let near = |a: Mv, b: Mv| (a[0] - b[0]).unsigned_abs() + (a[1] - b[1]).unsigned_abs() < 8;
@@ -559,7 +559,7 @@ impl Coder {
         mb
     }
 
-    /// Ett block i en B-bild: från bilden före, den efter eller båda.
+    /// A block in a B picture: from the picture before, the one after or both.
     fn between(&mut self, job: &Job, place: (usize, usize), near: &Near, cost: &Cost) -> Mb {
         let mut arounds = [0, 1].map(|list| Around::new(list, near.all));
         let src = self.src;
@@ -567,10 +567,10 @@ impl Coder {
         let at = before.at;
         let mut mb = Mb::new(Kind::Inter, cost.qp);
 
-        // Rörelsen som följer av grannarna kostar inget att skriva.
+        // The motion that follows from the neighbors costs nothing to write.
         let direct = direct(&arounds, job.later.map(|later| &later[place.1 * job.width + place.0]));
         let allowed = [&before, &after].iter().zip(&direct).all(|(search, (used, mvs))| *used < 0 || mvs.iter().all(|&mv| search.allows(mv)));
-        // Mer än något block kan kosta, men så att summan ryms.
+        // More than any block can cost, but so that the sum fits.
         let mut costs = [1 << 24; 4];
         if allowed {
             mb.direct = 15;
@@ -631,8 +631,8 @@ impl Coder {
         mb
     }
 
-    /// Billigast av bilden före, den efter och medel av dem. Svaret är
-    /// kostnaden, och vilka som används.
+    /// Cheapest of the picture before, the one after and the mean of them. The answer is
+    /// the cost, and which ones are used.
     fn pick(&mut self, searches: [&Search; 2], found: [Found; 2], cost: &Cost) -> (u32, [bool; 2]) {
         let size = searches[0].size;
         for (list, search) in searches.into_iter().enumerate() {
@@ -648,7 +648,7 @@ impl Coder {
         }
     }
 
-    /// Rörelsens skillnad mot den som grannarna tyder på, som skrivs.
+    /// The difference of the motion from what the neighbors suggest, which is written.
     fn deltas(&mut self, mb: &Mb, near: &Near) {
         self.rest.delta = [[[0; 2]; 4]; 2];
         let (parts, beside): (&[usize], &[usize]) = match mb.shape {
@@ -675,7 +675,7 @@ impl Coder {
         }
     }
 
-    /// Hämtar förutsägelsen till `pred` och `tint`.
+    /// Fetches the prediction to `pred` and `tint`.
     fn fetch(&mut self, job: &Job, at: (usize, usize), mb: &Mb) {
         let whole = mb.mv.iter().all(|mv| *mv == [mv[0]; 4]) && mb.refs.iter().all(|used| *used == [used[0]; 4]);
         for part in 0..if whole { 1 } else { 4 } {
@@ -709,14 +709,14 @@ impl Coder {
         }
     }
 
-    /// Lägger resten ovanpå förutsägelsen.
+    /// Adds the residual on top of the prediction.
     fn finish(&mut self, mb: &mut Mb, cost: &Cost) {
         self.luma(mb, cost.luma());
         self.tint(mb, cost.chroma());
     }
 }
 
-/// Sökandet efter hela blocket i en av bilderna, och var det kan börja.
+/// The search for the whole block in one of the pictures, and where it can start.
 fn search<'a>(job: &'a Job, list: usize, (x, y): (usize, usize), src: &'a [u8], around: &Around, cost: &Cost) -> (Search<'a>, [Mv; 6]) {
     let guess = around.guess(Shape::One, 0);
     let [a, b, c] = around.starts();
@@ -724,7 +724,7 @@ fn search<'a>(job: &'a Job, list: usize, (x, y): (usize, usize), src: &'a [u8], 
     (search, [guess, [0; 2], a, b, c, job.hints[list][y * job.width + x]])
 }
 
-/// Skriver in rörelsen för några rutor, från de bilder som används.
+/// Writes in the motion for some squares, from the pictures that are used.
 fn take(mb: &mut Mb, parts: &[usize], used: [bool; 2], found: [Found; 2]) {
     for (list, used) in used.into_iter().enumerate() {
         for &part in parts {
@@ -734,15 +734,15 @@ fn take(mb: &mut Mb, parts: &[usize], used: [bool; 2], found: [Found; 2]) {
     mb.direct &= !parts.iter().fold(0, |all, part| all | 1 << part);
 }
 
-/// Rörelsen som en B-bild får av grannarna (8.4.1.2.2): för varje lista om
-/// den används, och rörelsen i varje ruta. `later` är blocket på samma plats
-/// i bilden efter.
+/// The motion that a B picture gets from the neighbors (8.4.1.2.2): for each list whether
+/// it is used, and the motion in each square. `later` is the block at the same position
+/// in the picture after.
 fn direct(arounds: &[Around; 2], later: Option<&Mb>) -> [(i8, [Mv; 4]); 2] {
     let used = [0, 1].map(|list| arounds[list].used());
     if used == [false; 2] {
         return [(0, [[0; 2]; 4]); 2];
     }
-    // Det som står still i bilden efter antas stå still här.
+    // What stands still in the picture after is assumed to stand still here.
     let still = |part: usize| later.is_some_and(|mb| mb.refs[0][part] == 0 && mb.mv[0][part].iter().all(|v| (-1..=1).contains(v)));
     [0, 1].map(|list| {
         if !used[list] {
@@ -753,8 +753,8 @@ fn direct(arounds: &[Around; 2], later: Option<&Mb>) -> [(i8, [Mv; 4]); 2] {
     })
 }
 
-/// Ungefär vad nivåerna är värda att skriva: ensamma ettor lite, större tal
-/// mer.
+/// Roughly what the levels are worth writing: lone ones a little, larger numbers
+/// more.
 fn worth(levels: &[i16]) -> u32 {
     let (mut count, mut size) = (0u16, 0u16);
     for &level in levels {

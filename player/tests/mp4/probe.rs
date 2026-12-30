@@ -1,19 +1,19 @@
-//! Filer från FFmpeg, paket för paket mot ffprobe.
+//! Files from FFmpeg, packet by packet against ffprobe.
 use super::common::{Temp, ffmpeg, ffprobe, hash};
 use super::{film, read};
 use dopeplayer::demux::{Codec, Demuxer, Packet, mp4::Mp4Demuxer};
 use std::collections::HashMap;
 
-/// Ska paketet bara avkodas, inte synas eller höras?
+/// Is the packet only to be decoded, not seen or heard?
 fn hidden(p: &Packet) -> bool {
     (p.trim_start + p.trim_end) * 9 / 100_000 + 2 >= p.duration.unwrap() && p.trim_start + p.trim_end > 0
 }
 
-/// Alla paket i varje spår, med samma tid, längd, märkning och innehåll.
-/// `ordered`: och spåren om vartannat i samma ordning.
+/// All packets in each track, with the same time, length, marking and content.
+/// `ordered`: and the tracks interleaved in the same order.
 ///
-/// Utan klipplista flyttar FFmpeg bilden till den största förskjutningen under
-/// noll. Då skiljer det lika mycket överallt, `shift` sekunder.
+/// Without an edit list FFmpeg moves the picture to the largest offset below zero. Then the difference
+/// is the same everywhere, `shift` seconds.
 fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Vec<Packet>) {
     let (demuxer, ours) = read(&std::fs::read(path).unwrap(), 5000);
     assert_eq!((demuxer.losses, demuxer.error()), (0, None), "{name}");
@@ -23,7 +23,7 @@ fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Ve
     for (index, track) in demuxer.tracks().iter().enumerate() {
         let a: Vec<_> = ours.iter().filter(|p| p.track == track.id).collect();
         let b: Vec<_> = theirs.iter().filter(|p| p["stream_index"] == index.to_string()).collect();
-        // FFmpeg läser ibland mer ljud före början än vad som behövs.
+        // FFmpeg sometimes reads more sound before the start than is needed.
         let extra = b.len().checked_sub(a.len()).unwrap_or_else(|| panic!("{name} {index}: {} mot {}", a.len(), b.len()));
         let discarded = |p: &HashMap<String, String>| p["flags"].contains('D');
         assert!(b[..extra].iter().all(|p| discarded(p)) && (extra == 0 || track.audio.is_some()), "{name} {index}: {extra} saknas");
@@ -38,12 +38,13 @@ fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Ve
                 let ours = a.pts.unwrap() as f64 / 90_000.0 - a.trim_start as f64 / 1e9;
                 worst = worst.max((ours - number("pts_time").unwrap() + shift).abs());
             }
-            // För bild ger ffprobe tiden till nästa bild som syns. Filen säger tiden till nästa som avkodas.
+            // For video ffprobe gives the time to the next picture shown. The file gives the time to the next one
+            // decoded.
             let next = next_decode(&theirs, b).filter(|_| track.video.is_some()).zip(number("dts_time")).map(|(b, a)| b - a);
             let lengths = [number("duration_time"), next];
             let ours = a.duration.unwrap() as f64 / 90_000.0;
             let near = |l: &f64| (ours - l).abs() < 1.2e-5 || (ours - a.trim_end as f64 / 1e9 - l).abs() < 1.2e-5;
-            // En sista text utan längd får den av ffprobe.
+            // A last text without a length gets one from ffprobe.
             if a.trim_start == 0 && lengths[0].is_some() && a.duration != Some(0) {
                 assert!(lengths.iter().flatten().any(near), "{place} {lengths:?}");
             }
@@ -51,7 +52,8 @@ fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Ve
             let samples = |ns: u64| (ns * rate + 500_000_000) / 1_000_000_000;
             let skip = |key: &str| number(key).unwrap_or(0.0) as u64;
             if track.audio.is_some() && !hidden(a) {
-                // Börjar spåret med ett tomrum missar ffprobe slutet: 283 paket, 1024 före och 288000 som hörs.
+                // If the track starts with empty space ffprobe misses the end: 283 packets, 1024 before and 288000
+                // that are heard.
                 let theirs = if name == "sen.mp4" && n == 282 { 768 } else { skip("side_datum/skip_samples:discard_padding") };
                 assert_eq!(samples(a.trim_end), theirs, "{place}");
             }
@@ -59,7 +61,7 @@ fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Ve
     }
     assert!(worst < 1.2e-5, "{name}: {worst}");
     if ordered {
-        // I den ordning de ligger i filen. ffprobe avviker ibland med ett par paket.
+        // In the order they lie in the file. ffprobe sometimes deviates by a couple of packets.
         let mut places: Vec<(u64, &String)> = theirs.iter().map(|p| (p["pos"].parse().unwrap(), &p["data_hash"])).collect();
         places.sort();
         let theirs = places.into_iter().map(|p| p.1.clone());
@@ -69,7 +71,7 @@ fn compare(name: &str, path: &str, ordered: bool, shift: f64) -> (Mp4Demuxer, Ve
     (demuxer, ours)
 }
 
-/// När nästa paket i samma spår avkodas.
+/// When the next packet in the same track is decoded.
 fn next_decode(all: &[HashMap<String, String>], this: &HashMap<String, String>) -> Option<f64> {
     let place = all.iter().position(|p| std::ptr::eq(p, this))?;
     all[place + 1..].iter().find(|p| p["stream_index"] == this["stream_index"])?["dts_time"].parse().ok()
@@ -111,14 +113,14 @@ fn compare_streams(name: &str, path: &str, demuxer: &Mp4Demuxer) {
         assert_eq!(a.default, b["disposition:default"] == "1", "{name}");
         let private = match a.codec {
             Codec::Flac => &a.private[8..42],
-            // Vår egen beskrivning, för avkodaren.
+            // Our own description, for the decoder.
             Codec::Pcm { .. } => {
                 assert_eq!(dopeplayer::demux::AudioInfo::from_bytes(&a.private), a.audio, "{name}");
                 &[]
             }
             _ => &a.private[..],
         };
-        // Dolbys låda får följa med, fast FFmpeg inte visar den. MPEG-2 hämtar den ur bilden.
+        // Dolby's box may come along, although FFmpeg does not show it. MPEG-2 takes it from the picture.
         if !matches!(a.codec, Codec::Ac3 | Codec::Eac3 | Codec::Mpeg2Video | Codec::Dts | Codec::TrueHd) {
             assert_eq!(b.get("extradata_hash").cloned(), (!private.is_empty()).then(|| hash(private)), "{name} {:?}", a.codec);
         }
@@ -135,7 +137,8 @@ fn compare_streams(name: &str, path: &str, demuxer: &Mp4Demuxer) {
     let format = &ffprobe(&["-show_format"], path)[0];
     if let Some(duration) = demuxer.duration() {
         let theirs: f64 = format["duration"].parse().unwrap();
-        // ffprobe räknar ibland med ljudet som ska bort i början. I register räknas inte alltid början med.
+        // ffprobe sometimes includes the sound that is to be removed at the start. In indexes the start is not
+        // always included.
         let limit = if theirs > 0.0 && demuxer.fragments() { 0.1 } else { 0.022 };
         assert!((duration as f64 / 90_000.0 - theirs).abs() < limit, "{name}: {duration} {theirs}");
     }
@@ -189,7 +192,7 @@ fn samma_paket_som_ffprobe() {
     });
 }
 
-/// Klippta utan omkodning: början av filen ska avkodas men inte synas.
+/// Cut without transcoding: the beginning of the file is to be decoded but not shown.
 #[test]
 fn klippta_filer() {
     let film = film("oklippt.mp4", "-map 0 -map 1 -c:v libx264 -preset veryfast -g 30 -bf 2 -c:a aac");

@@ -1,4 +1,5 @@
-//! Inspelning av en fil som fortfarande skrivs: allt ska med, och en färdig film ska inte vänta.
+//! Recording of a file that is still being written: everything must be included, and a finished film
+//! must not wait.
 use super::common::Temp;
 use super::server::{Server, file, respond};
 use super::spelas::{over, play, player};
@@ -22,8 +23,8 @@ fn made(extra: &[&str]) -> Vec<u8> {
     film(SECONDS as usize, &args)
 }
 
-/// Spelar in allt, i spelaren eller med en egen förbindelse. Svarar också hur lång tid det tog, och
-/// med bilderna i det som blev.
+/// Records everything, in the player or with a connection of its own. Also returns how long it took, and
+/// the pictures in the result.
 fn recorded(name: &str, input: Source, own: bool) -> (Status, f64, Vec<String>) {
     let out = Temp::unique(".ts");
     let begun = Instant::now();
@@ -44,8 +45,8 @@ fn recorded(name: &str, input: Source, own: bool) -> (Status, f64, Vec<String>) 
     (player.recording().unwrap(), took, pictures(&out.0))
 }
 
-/// Alla bilder till och med den sista. I spelaren får de två första sekunderna saknas: ljudet
-/// är avkodat en bit i förväg när inspelningen börjar, och sedan väntar den på nästa nyckelbild.
+/// All pictures up to and including the last. In the player the first two seconds may be missing: the
+/// sound is decoded a bit ahead when the recording starts, and then it waits for the next key frame.
 fn check(name: &str, data: &[u8], own: bool, (status, took, ours): (Status, f64, Vec<String>), most: f64) {
     println!("{name}: {:.2} s inspelat på {took:.2} s, {} bilder", status.seconds, ours.len());
     assert_eq!((status.phase, status.dropped, &status.error), (Phase::Done, 0, &None), "{name}: {status:?}");
@@ -58,7 +59,7 @@ fn check(name: &str, data: &[u8], own: bool, (status, took, ours): (Status, f64,
     assert!(took < most, "{name}: tog {took:.2} s");
 }
 
-/// Sex sekunder finns, och resten skrivs i verklig takt.
+/// Six seconds exist, and the rest is written in real time.
 #[test]
 fn en_fil_som_vaxer_spelas_in_till_slutet() {
     std::thread::scope(|scope| {
@@ -101,7 +102,7 @@ fn en_fil_som_vaxer_spelas_in_till_slutet() {
     });
 }
 
-/// Ingen har skrivit i den på en timme, så det finns inget att vänta på.
+/// No one has written to it for an hour, so there is nothing to wait for.
 #[test]
 fn en_fardig_film_spelas_in_utan_att_vanta() {
     std::thread::scope(|scope| {

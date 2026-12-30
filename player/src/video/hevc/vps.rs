@@ -1,5 +1,5 @@
-//! Video parameter set (ITU-T H.265, 7.3.2.1). Inget i avkodningen av
-//! ett enda lager hänger på den, men den säger vad strömmen innehåller.
+//! Video parameter set (ITU-T H.265, 7.3.2.1). Nothing in the decoding of a single layer
+//! depends on it, but it says what the stream contains.
 use super::bits::{Bits, Fault, Res};
 use crate::video::Raw;
 use super::sps::{ProfileTierLevel, Timing};
@@ -14,16 +14,16 @@ pub struct Vps {
     pub temporal_id_nesting: bool,
     pub ptl: ProfileTierLevel,
     pub sub_layer_ordering_info_present: bool,
-    /// vps_max_dec_pic_buffering_minus1 + 1, vps_max_num_reorder_pics och
-    /// vps_max_latency_increase_plus1 för varje lager.
+    /// vps_max_dec_pic_buffering_minus1 + 1, vps_max_num_reorder_pics and
+    /// vps_max_latency_increase_plus1 for each layer.
     pub ordering: Vec<(u8, u8, u32)>,
     pub timing: Option<Timing>,
-    /// NAL-enheten som den lästes ur, för kretsar som vill ha den så.
+    /// The NAL unit it was read from, for chips that want it that way.
     pub raw: Raw,
 }
 
 impl Vps {
-    /// Tolkar en hel NAL-enhet av typ 32, med sitt huvud.
+    /// Parses a whole NAL unit of type 32, with its header.
     pub fn parse(nal: &[u8]) -> Res<Self> {
         let mut bits = Bits::new(nal.get(2..).ok_or(Fault::End)?);
         let b = &mut bits;

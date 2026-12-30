@@ -1,5 +1,5 @@
-//! Mäter farten när VPX_FART pekar ut filer, med kolon emellan. Kör i
-//! `--release`. VPX_TRADAR är antalen trådar att prova.
+//! Measures the speed when VPX_FART points out files, separated by colons. Run in `--release`.
+//! VPX_TRADAR is the numbers of threads to try.
 use crate::tools::{decode_any, demuxer, packets, run};
 use dopeplayer::demux::Codec;
 use dopeplayer::video::vp9::Simd;

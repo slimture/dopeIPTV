@@ -1,7 +1,7 @@
-//! Avkodaren: från paket till färdiga bilder i visningsordning.
+//! The decoder: from packets to finished pictures in display order.
 //!
-//! Med flera trådar avkodas flera bilder samtidigt. En bild som bygger på
-//! en annan väntar in raderna den behöver, se `frame.rs`.
+//! With several threads several pictures are decoded at the same time. A picture that builds on
+//! another waits for the rows it needs, see `frame.rs`.
 use std::any::Any;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -20,7 +20,7 @@ use crate::demux::Packet;
 use crate::video::budget::{Budget, Charge, TOO_MUCH};
 use crate::video::effort;
 
-/// En bild att avkoda, med bilderna den bygger på i samma ordning som
+/// A picture to decode, with the pictures it builds on in the same order as
 /// `Picture::refs`.
 struct Job {
     number: u64,
@@ -31,24 +31,24 @@ struct Job {
     coarse: bool,
 }
 
-/// Hur det gick. `hash` är om bildens kontrollsumma stämde, när den
-/// fanns och skulle jämföras.
+/// How it went. `hash` is whether the picture's checksum matched, when there was
+/// one and it was to be compared.
 struct Outcome {
     number: u64,
     hash: Option<bool>,
-    /// Avkodningen gick sönder, se `Decoder::survive`.
+    /// Decoding crashed, see `Decoder::survive`.
     panic: Option<Box<dyn Any + Send>>,
 }
 
-/// Arbetsminne som följer med från bild till bild.
+/// Working memory that carries over from picture to picture.
 #[derive(Default)]
 struct Bench {
     info: Info,
     cabac: Cabac,
 }
 
-/// Ser till att bilden blir färdig vad som än händer, så att ingen blir
-/// stående och väntar på den.
+/// Makes sure the picture is finished whatever happens, so that nobody is left
+/// waiting for it.
 struct Finish<'a>(&'a FrameBuf);
 
 impl Drop for Finish<'_> {
@@ -69,7 +69,7 @@ fn run(job: &Job, bench: &mut Bench) -> Outcome {
     } else {
         rows::decode::<u16>(picture, job.coarse, frame, &refs, &mut bench.info, &mut bench.cabac);
     }
-    // En bild är inte helare än dem den bygger på.
+    // A picture is no more whole than those it builds on.
     for reference in &refs[..picture.curr_refs().min(refs.len())] {
         reference.wait(usize::MAX);
         if reference.damaged() {
@@ -84,20 +84,20 @@ fn run(job: &Job, bench: &mut Bench) -> Outcome {
     Outcome { number: job.number, hash, panic: None }
 }
 
-/// Som `run`, men ett fel i avkodaren själv stannar här och följer med
-/// i svaret. Bilden är då skadad.
+/// Like `run`, but an error in the decoder itself stops here and comes along
+/// in the answer. The picture is then damaged.
 fn guarded(job: &Job, bench: &mut Bench) -> Outcome {
     catch_unwind(AssertUnwindSafe(|| run(job, bench))).unwrap_or_else(|panic| {
-        // Arbetsminnet går inte att lita på efter det.
+        // The working memory cannot be trusted after that.
         *bench = Bench::default();
         Outcome { number: job.number, hash: None, panic: Some(panic) }
     })
 }
 
-/// Anropas från en annan tråd när en bild har blivit färdig.
+/// Called from another thread when a picture has been finished.
 type Waker = Arc<dyn Fn() + Send + Sync>;
 
-/// Trådarna som avkodar. De tar bilderna i den ordning de kommer.
+/// The threads that decode. They take the pictures in the order they come.
 struct Pool {
     jobs: Option<Sender<Job>>,
     outcomes: Receiver<Outcome>,
@@ -139,7 +139,7 @@ impl Pool {
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        // Kön stängs, och trådarna gör klart det som ligger i den.
+        // The queue is closed, and the threads finish what is in it.
         self.jobs = None;
         for worker in self.workers.drain(..) {
             let _ = worker.join();
@@ -147,58 +147,58 @@ impl Drop for Pool {
     }
 }
 
-/// En bild som ska visas när den är färdig.
+/// A picture to be shown when it is finished.
 struct Pending {
     frame: Arc<FrameBuf>,
     info: FrameInfo,
 }
 
-/// Avkodar HEVC i programvara. Mata in med `push` (byteström, bilaga B)
-/// eller `configure` och `push_sample` (Matroska och MP4), och hämta
-/// bilderna med `next_frame`.
+/// Decodes HEVC in software. Feed it with `push` (byte stream, Annex B)
+/// or `configure` and `push_sample` (Matroska and MP4), and fetch
+/// the pictures with `next_frame`.
 pub struct Decoder {
     frontend: Frontend,
-    /// Händelser att ta före dem i förledet, se `resume`.
+    /// Events to take before those in the front end, see `resume`.
     early: VecDeque<Event>,
-    /// Stanna vid nästa startpunkt, och om det har hänt.
+    /// Stop at the next starting point, and whether that has happened.
     pause: bool,
     paused: bool,
-    /// Ytorna som bildminnet håller, efter nummer.
+    /// The surfaces that the decoded picture buffer holds, by number.
     surfaces: Vec<(u32, Arc<FrameBuf>)>,
     recycler: Arc<Recycler>,
     pub(in crate::video) budget: Budget,
-    /// Trådarnas arbetsminne för bilder av den formen.
+    /// The threads' working memory for pictures of that shape.
     benches: Option<(Format, Charge)>,
-    /// Grå bild att bygga på när den rätta saknas.
+    /// Gray picture to build on when the right one is missing.
     grey: Option<Arc<FrameBuf>>,
     bench: Bench,
     threads: usize,
     pool: Option<Pool>,
     waker: Arc<Mutex<Option<Waker>>>,
-    /// Bilderna som avkodas just nu.
+    /// The pictures being decoded right now.
     running: Vec<u64>,
     jobs: u64,
-    /// Bilder i visningsordning som väntar på att bli färdiga.
+    /// Pictures in display order that are waiting to be finished.
     pending: VecDeque<Pending>,
-    /// Strömmen är slut: vänta in allt.
+    /// The stream is over: wait for everything.
     flushing: bool,
-    /// Jämför varje bild med kontrollsumman i strömmen, när den finns.
-    /// En bild som inte stämmer räknas som skadad.
+    /// Compare each picture with the checksum in the stream, when there is one.
+    /// A picture that does not match counts as damaged.
     pub verify_hash: bool,
-    /// Bilder vars kontrollsumma stämde, och som inte stämde.
+    /// Pictures whose checksum matched, and that did not match.
     pub hash_matches: u64,
     pub hash_mismatches: u64,
-    /// Bilder som inte gick att avkoda för att strömmen använder något
-    /// vi inte stöder, och vad det senast var.
+    /// Pictures that could not be decoded because the stream uses something
+    /// we do not support, and what it was most recently.
     pub refused: u64,
-    /// Bilder som inte filtrerades, se `set_coarse`.
+    /// Pictures that were not filtered, see `set_coarse`.
     pub coarsened: u64,
     coarse: bool,
     pub unsupported: Option<&'static str>,
-    /// Ett fel i avkodaren själv (en panik) medan en bild avkodas går
-    /// vidare till den som anropar, i vilken tråd det än hände. Med
-    /// `survive` blir bilden i stället skadad och felet räknas i
-    /// `crashes`, så att resten av strömmen går att se.
+    /// An error in the decoder itself (a panic) while a picture is being decoded is passed
+    /// on to the caller, in whichever thread it happened. With
+    /// `survive` the picture becomes damaged instead and the error is counted in
+    /// `crashes`, so that the rest of the stream can be watched.
     pub survive: bool,
     pub crashes: u64,
 }
@@ -209,7 +209,7 @@ impl Default for Decoder {
     }
 }
 
-/// Bildens form enligt sekvensens parametrar.
+/// The shape of the picture according to the parameters of the sequence.
 pub(in crate::video) fn format(sps: &Sps) -> Format {
     Format {
         width: sps.width as usize,
@@ -252,9 +252,9 @@ impl Decoder {
         }
     }
 
-    /// Hur många trådar som avkodar. Med fler än en avkodas flera bilder
-    /// samtidigt, och bilderna kommer då ut senare: som mest en bild färre
-    /// än det finns trådar. Efter `finish` kommer allt ut.
+    /// How many threads decode. With more than one, several pictures are decoded
+    /// at the same time, and the pictures then come out later: at most one picture fewer
+    /// than there are threads. After `finish` everything comes out.
     pub fn set_threads(&mut self, threads: usize) {
         let threads = threads.clamp(1, 64);
         if threads != self.threads {
@@ -267,34 +267,34 @@ impl Decoder {
         }
     }
 
-    /// Från och med nästa bild som avkodas hoppas kantfiltret och SAO över i
-    /// bilder som inga andra bygger på. Det går fortare, och felet syns bara i
-    /// de bilderna.
+    /// From the next decoded picture on, the deblocking filter and SAO are skipped in
+    /// pictures that no others build on. It is faster, and the error only shows in
+    /// those pictures.
     pub fn set_coarse(&mut self, coarse: bool) {
         self.coarse = coarse;
     }
 
-    /// Tolken som avkodaren matar: där står vad som har hoppats över
-    /// och gått förlorat, och där ställs tålamodet in.
+    /// The parser that the decoder feeds: it tells what has been skipped
+    /// and lost, and there the patience is set.
     pub fn frontend(&mut self) -> &mut Frontend {
         &mut self.frontend
     }
 
-    /// Fortsätter där någon annan slutade, med dess förled och det som den
-    /// inte hann med.
+    /// Continues where another one stopped, with its front end and what it
+    /// did not get to.
     #[doc(hidden)]
     pub fn resume(&mut self, front: Frontend, events: VecDeque<Event>) {
         (self.frontend, self.pause, self.paused) = (front, false, false);
         self.early.extend(events);
     }
 
-    /// Stannar vid nästa bild som det går att börja på.
+    /// Stops at the next picture that it is possible to start on.
     pub(in crate::video) fn pause(&mut self) {
         self.pause = true;
     }
 
-    /// Lämnar ifrån sig strömmen, när avkodaren har stannat och allt före är
-    /// hämtat.
+    /// Hands over the stream, when the decoder has stopped and everything before has been
+    /// fetched.
     pub(in crate::video) fn release(&mut self) -> Option<(Frontend, VecDeque<Event>)> {
         if !self.paused || !self.pending.is_empty() {
             return None;
@@ -304,31 +304,31 @@ impl Decoder {
         Some((std::mem::take(&mut self.frontend), std::mem::take(&mut self.early)))
     }
 
-    /// Förledet har fått mer.
+    /// The front end has received more.
     pub(in crate::video) fn advance(&mut self) {
         self.flushing = false;
     }
 
-    /// Ett paket ur en byteström, till exempel från en transportström.
-    /// Hämta bilderna med `next_frame` efter varje paket: det är då
-    /// paketet avkodas.
+    /// A packet from a byte stream, for example from a transport stream.
+    /// Fetch the pictures with `next_frame` after each packet: that is when
+    /// the packet is decoded.
     pub fn push(&mut self, packet: &Packet) {
         self.flushing = false;
         self.frontend.push(packet);
     }
 
-    /// Spårets inställningar ur Matroska eller MP4 (hvcC).
+    /// The track's settings from Matroska or MP4 (hvcC).
     pub fn configure(&mut self, private: &[u8]) -> bool {
         self.frontend.configure(private)
     }
 
-    /// En hel åtkomstenhet där varje NAL-enhet har sin längd före sig.
+    /// A whole access unit where each NAL unit is preceded by its length.
     pub fn push_sample(&mut self, data: &[u8], pts: Option<u64>) {
         self.flushing = false;
         self.frontend.push_sample(data, pts);
     }
 
-    /// En NAL-enhet utan startkod.
+    /// A NAL unit without start code.
     pub fn push_nal(&mut self, nal: &[u8], pts: Option<u64>) {
         self.flushing = false;
         self.frontend.push_nal(nal, pts);
@@ -338,35 +338,35 @@ impl Decoder {
         self.frontend.end_of_access_unit();
     }
 
-    /// Något saknas före nästa inmatning.
+    /// Something is missing before the next input.
     pub fn discontinuity(&mut self) {
         self.frontend.discontinuity();
     }
 
-    /// Strömmen är slut: hämta det sista med `next_frame`.
+    /// The stream is over: fetch the last of it with `next_frame`.
     pub fn finish(&mut self) {
         self.frontend.finish();
         self.flushing = true;
     }
 
-    /// Anropas från en annan tråd varje gång en bild blir färdig, så att
-    /// den som väntar vet när det är värt att fråga `ready` igen.
+    /// Called from another thread each time a picture is finished, so that
+    /// whoever waits knows when it is worth asking `ready` again.
     pub fn set_waker(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(waker);
     }
 
-    /// Är nästa bild färdig att hämta med `next_frame`?
+    /// Is the next picture ready to be fetched with `next_frame`?
     pub fn ready(&self) -> bool {
         self.pending.front().is_some_and(|head| head.frame.finished())
     }
 
-    /// Nästa bild i visningsordning. `None` när det inte finns någon
-    /// färdig bild: mata in mer, eller säg `finish`.
+    /// The next picture in display order. `None` when there is no
+    /// finished picture: feed in more, or call `finish`.
     pub fn next_frame(&mut self) -> Option<Frame> {
         self.next(false)
     }
 
-    /// Som `next_frame`, men väntar på bilder som håller på att avkodas.
+    /// Like `next_frame`, but waits for pictures that are being decoded.
     pub fn wait_frame(&mut self) -> Option<Frame> {
         self.next(true)
     }
@@ -378,8 +378,8 @@ impl Decoder {
                 let head = self.pending.pop_front()?;
                 return Some(Frame::new(head.frame, head.info));
             }
-            // Fullt: en bild ska bli klar innan nästa tas in. Det gäller
-            // också när så många bilder väntar på den som ska visas först.
+            // Full: a picture must be done before the next is taken in. This also applies
+            // when this many pictures are waiting for the one to be shown first.
             if self.running.len() >= self.threads || self.pending.len() >= self.threads {
                 self.collect(true);
                 continue;
@@ -392,7 +392,7 @@ impl Decoder {
                 }
                 Some(Event::Decode(picture)) => {
                     if let Some(picture) = self.decode(picture) {
-                        // Bilderna före tar minnet. De ska ut först, och är färdiga.
+                        // The pictures before it use the memory. They must go out first, and are finished.
                         self.early.push_front(Event::Decode(picture));
                     }
                 }
@@ -404,15 +404,15 @@ impl Decoder {
         }
     }
 
-    /// Tar emot besked om bilder som är klara. Med `wait` väntar den på
-    /// minst ett.
+    /// Receives word of pictures that are done. With `wait` it waits for
+    /// at least one.
     fn collect(&mut self, mut wait: bool) {
         loop {
             let Some(pool) = &self.pool else { return };
             let outcome = if wait { pool.outcomes.recv().ok() } else { pool.outcomes.try_recv().ok() };
             let Some(outcome) = outcome else {
                 if wait {
-                    // Trådarna är borta: inget mer blir klart.
+                    // The threads are gone: nothing more will be done.
                     self.running.clear();
                 }
                 return;
@@ -441,7 +441,7 @@ impl Decoder {
         self.surfaces.iter().find(|(other, _)| *other == id).map(|(_, frame)| frame)
     }
 
-    /// Finns det minne till en bild till, och till en grå i stället för dem som saknas?
+    /// Is there memory for one more picture, and for a gray one in place of those that are missing?
     fn make_room(&mut self, format: Format) -> bool {
         if self.benches.as_ref().is_none_or(|(other, _)| *other != format) {
             self.benches = Some((format, self.budget.lent.charge(self.threads * Info::memory(&format))));
@@ -458,7 +458,7 @@ impl Decoder {
         budget.make_room(2 * format.memory(), fewer, |most| recycler.shrink(most)).is_ok()
     }
 
-    /// Ger tillbaka bilden när den ryms först sedan de som väntar har hämtats.
+    /// Returns the picture when it fits only after those waiting have been fetched.
     #[must_use]
     fn decode(&mut self, picture: Box<Picture>) -> Option<Box<Picture>> {
         let sps = &picture.sps;
@@ -479,7 +479,7 @@ impl Decoder {
             return None;
         }
         let frame = Arc::new(self.recycler.frame(format, &self.budget.lent));
-        // Bilder som saknas eller har en annan form ersätts med en grå.
+        // Pictures that are missing or have a different shape are replaced with a gray one.
         let mut refs = Vec::with_capacity(picture.refs.len());
         for reference in &picture.refs {
             let found = reference.id.and_then(|id| self.surface(id));
@@ -499,7 +499,7 @@ impl Decoder {
         self.surfaces.push((id, frame.clone()));
         let coarse = self.coarse && picture.is_alone();
         self.coarsened += u64::from(coarse);
-        // Summan gäller den filtrerade bilden.
+        // The checksum applies to the filtered picture.
         let job = Job { number: self.jobs, picture, frame, refs, verify: self.verify_hash && !coarse, coarse };
         if self.threads == 1 {
             let outcome = guarded(&job, &mut self.bench);
@@ -511,7 +511,7 @@ impl Decoder {
         if let Some(jobs) = &pool.jobs
             && let Err(refused) = jobs.send(job)
         {
-            // Ingen tråd tar emot: gör det här i stället.
+            // No thread accepts it: do it here instead.
             let outcome = guarded(&refused.0, &mut self.bench);
             self.record(outcome);
         }

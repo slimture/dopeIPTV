@@ -1,14 +1,14 @@
-//! MP4 (ISO 14496-12). Medan filen skrivs ligger den i bitar som var och en har sin
-//! egen tabell, så att den går att spela även om programmet dör. När allt är klart
-//! skrivs en vanlig tabell för hela filmen, och bitarna göms i en enda stor låda:
+//! MP4 (ISO 14496-12). While the file is being written it is in fragments that each have a
+//! table of their own, so that it can be played even if the program dies. When everything is finished
+//! an ordinary table for the whole film is written, and the fragments are hidden in one single large box:
 //!
 //! ```text
-//! ftyp free[........] moov (moof mdat) (moof mdat) ...        medan den skrivs
-//! ftyp free moov free mdat[..........................]        klar, när tabellen fick plats
-//! ftyp free mdat[....................................] moov   klar, annars
+//! ftyp free[........] moov (moof mdat) (moof mdat) ...        while it is being written
+//! ftyp free moov free mdat[..........................]        finished, when the table fit
+//! ftyp free mdat[....................................] moov   finished, otherwise
 //! ```
 //!
-//! Bytet är en enda skrivning av fyra bytes.
+//! The switch is one single write of four bytes.
 mod boxes;
 pub mod hls;
 
@@ -20,17 +20,17 @@ use super::timeline::SECOND;
 use crate::demux::Track;
 use boxes::{boxed, moof, moov};
 
-/// Så mycket går som mest förlorat när programmet dör.
+/// At most this much is lost when the program dies.
 const PIECE: i64 = SECOND / 2;
-/// Bytes per bild och ram i tabellen: storlek, längd och när den visas, med marginal.
+/// Bytes per picture and frame in the table: size, length and when it is shown, with a margin.
 const PER_PICTURE: f64 = 20.0;
 const PER_SOUND: f64 = 5.0;
-/// Så mycket reserveras som mest.
+/// At most this much is reserved.
 const MOST_ROOM: f64 = 64e6;
-/// Minst så mycket behövs för bytet: huvudet till en tom låda och till den stora.
+/// At least this much is needed for the switch: the header of an empty box and of the large one.
 const LEAST_ROOM: usize = 24;
 
-/// Lika värden i rad.
+/// Equal values in a row.
 type Runs<T> = Vec<(u32, T)>;
 
 fn push<T: PartialEq>(runs: &mut Runs<T>, value: T) {
@@ -53,47 +53,47 @@ struct Held {
     at: i64,
 }
 
-/// Ett spår: det som väntar på att skrivas, och tabellen över det som är skrivet.
+/// A track: what is waiting to be written, and the table of what is written.
 struct Line {
     media: Media,
     video: bool,
-    /// Steg i sekunden. Ljudet räknas i sina egna värden, så att inget avrundas.
+    /// Ticks per second. The sound is counted in its own samples, so that nothing is rounded.
     scale: i64,
-    /// Står det i huvudet som gäller medan filen skrivs?
+    /// Is it in the header that applies while the file is being written?
     listed: bool,
-    /// Så långt in börjar tiden noll, när tiderna ska gälla rakt av och huvudet inte
-    /// flyttar något. Då säger `now` vilken beskrivning som gäller.
+    /// Time zero starts this far in, when the times are to apply as they are and the header does not
+    /// move anything. Then `now` says which description applies.
     ahead: Option<i64>,
     now: usize,
-    /// Spårets tid noll, och när den första bilden visas, i 90 kHz från filmens början.
+    /// Time zero of the track, and when the first picture is shown, in 90 kHz from the start of the film.
     base: Option<(i64, i64)>,
     held: Option<Held>,
     ready: Vec<Entry>,
     data: Vec<u8>,
-    /// Tiden där nästa bit börjar, och det som är skrivet i allt.
+    /// The time where the next fragment starts, and what is written in total.
     begins: i64,
     end: i64,
-    /// När det sista har visats, i spårets tid.
+    /// When the last has been shown, in the track's time.
     until: i64,
     bytes: u64,
     sizes: Vec<u32>,
     lengths: Runs<u32>,
-    /// Bilder i sekunden i det första som blev klart, för listan i HLS.
+    /// Pictures per second in the first part that was finished, for the playlist in HLS.
     rate: Option<(u32, u32)>,
     shifts: Runs<i32>,
     keys: Vec<u32>,
-    /// Var varje rad av prov ligger, hur många de är och vilken beskrivning de har.
+    /// Where each run of samples is, how many they are and which description they have.
     chunks: Vec<(u64, u32, u32)>,
 }
 
 #[derive(Default)]
 pub struct Mp4File {
-    /// Bitarna får ligga som de är. Ingen kan ändra i dem efteråt.
+    /// The fragments may stay as they are. Nobody can change them afterwards.
     flowing: bool,
     lines: Vec<Line>,
-    /// Så mycket är lämnat vidare.
+    /// This much has been passed on.
     at: u64,
-    /// Var platsen för tabellen ligger, och hur stor den är.
+    /// Where the room for the table is, and how large it is.
     room: Option<(u64, usize)>,
     seconds: Option<f64>,
     begun: i64,
@@ -112,7 +112,7 @@ impl Line {
         &self.media.setups
     }
 
-    /// Så långt in i filmen spåret börjar, i 90 kHz.
+    /// The track starts this far into the film, in 90 kHz.
     fn late(&self) -> i64 {
         self.base.map_or(0, |b| b.1.max(0))
     }
@@ -122,7 +122,7 @@ impl Line {
         let Some(mut at) = at else { return };
         if let Some(held) = self.held.take() {
             let next = held.at + self.length(&held.piece);
-            // Små fel i tiderna är avrundning.
+            // Small errors in the times are rounding.
             if !self.video && (at - next).abs() <= self.scale / 500 {
                 at = next;
             }
@@ -132,7 +132,7 @@ impl Line {
         self.held = Some(Held { piece, at });
     }
 
-    /// När den ska avkodas, i spårets tid.
+    /// When it is to be decoded, in the track's time.
     fn place(&mut self, piece: &Piece) -> Option<i64> {
         let pts = piece.pts?;
         let (order, rate) = if self.video { (piece.order, SECOND) } else { (pts, self.rate(piece.setup)) };
@@ -150,7 +150,7 @@ impl Line {
         self.setups().get(setup).and_then(|s| s.audio).map_or(SECOND, |a| a.rate.max(1).into())
     }
 
-    /// Så länge borde den räcka.
+    /// It should last this long.
     fn length(&self, piece: &Piece) -> i64 {
         if self.video {
             return self.lengths.last().map_or(self.ready.last().map_or(3600, |r| r.length.into()), |l| l.1.into());
@@ -182,7 +182,7 @@ impl Line {
         }
     }
 
-    /// För in det som väntar i tabellen. Det hamnar vid `offset` i filen.
+    /// Enters what is waiting in the table. It ends up at `offset` in the file.
     fn settle(&mut self, mut offset: u64) {
         let mut before = None;
         for e in std::mem::take(&mut self.ready) {
@@ -214,7 +214,7 @@ impl Mp4File {
         Self { flowing, ..Self::default() }
     }
 
-    /// Skriver det som väntar som en bit.
+    /// Writes what is waiting as a fragment.
     fn flush(&mut self, out: &mut Vec<u8>) {
         if self.lines.iter().all(|l| l.ready.is_empty()) {
             return;
@@ -236,13 +236,13 @@ impl Mp4File {
         self.at += (out.len() - from) as u64;
     }
 
-    /// Filens början, med plats för tabellen om vi vet hur lång filmen blir.
+    /// The start of the file, with room for the table if we know how long the film will be.
     fn head(&mut self, out: &mut Vec<u8>) {
         boxed(out, b"ftyp", |out| out.extend(b"isom\0\0\x02\0isomiso2iso5iso6avc1mp41"));
         let need: f64 = self.lines.iter().map(|line| {
             let (count, time) = line.ready.iter().fold((0.0, 0.0), |(n, t), e| (n + 1.0, t + f64::from(e.length)));
             let each = if line.video { PER_PICTURE } else { PER_SOUND };
-            // Varje halv sekund är dessutom en rad i tabellen.
+            // Every half second is also a row in the table.
             count * each / (time / line.scale as f64).max(0.1) + 50.0
         }).sum();
         let room = self.seconds.map_or(0.0, |s| need * s + 8192.0);
@@ -283,11 +283,11 @@ impl Container for Mp4File {
 
     fn omitted(&self) -> Vec<String> {
         let silent = |l: &&Line| l.sizes.is_empty() && l.ready.is_empty() && l.held.is_none();
-        // Den som tar emot löpande har redan fått huvudet, och kan inte få veta om fler spår.
+        // Whoever receives continuously has already got the header, and cannot be told of more tracks.
         let late = |l: &&Line| self.flowing && !l.listed && !silent(l);
         let line = |l: &Line, why: &str| format!("{:?} {why}", l.media.track.codec);
-        let silent = self.lines.iter().filter(silent).map(|l| line(l, "hade inget som gick att spara i MP4"));
-        silent.chain(self.lines.iter().filter(late).map(|l| line(l, "kom efter filens huvud och är inte med i den löpande MP4-filen"))).collect()
+        let silent = self.lines.iter().filter(silent).map(|l| line(l, "had nothing that could be saved in MP4"));
+        silent.chain(self.lines.iter().filter(late).map(|l| line(l, "arrived after the file's header and is not included in the running MP4 file"))).collect()
     }
 
     fn finish(&mut self, out: &mut Vec<u8>) -> Vec<Patch> {
@@ -298,7 +298,7 @@ impl Container for Mp4File {
         moov(&self.lines.iter().collect::<Vec<_>>(), false, &mut table);
         let big = place + room as u64 - 16;
         let large = |end: u64| [&[0, 0, 0, 1][..], b"mdat", &(end - big).to_be_bytes()].concat();
-        // Huvudet till den tomma lådan före, tabellen, och huvudet till den stora.
+        // The header of the empty box before, the table, and the header of the large one.
         match room.checked_sub(LEAST_ROOM + table.len()) {
             Some(left) if left == 0 || left >= 8 => {
                 let mut patch = table;
@@ -309,7 +309,7 @@ impl Container for Mp4File {
                 vec![(place + 8, patch), (place, 8u32.to_be_bytes().to_vec())]
             }
             _ => {
-                // Göms i en tom låda tills bytet är gjort. Dess huvud hamnar sedan i den stora.
+                // Hidden in an empty box until the switch is made. Its header then ends up in the large one.
                 boxed(out, b"free", |out| out.extend(&table));
                 vec![(big, large(self.at + 8)), (place, (room as u32 - 16).to_be_bytes().to_vec())]
             }

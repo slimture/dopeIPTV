@@ -1,8 +1,8 @@
 #!/bin/bash
-# strommar.sh MAPP: små strömmar från tre kodare och dav1d:s bilder, till
-# provet alla_vagar_over_en_mapp. MAPP ska finnas och anges med hela sökvägen.
+# strommar.sh FOLDER: small streams from three encoders and dav1d's pictures, for
+# the test alla_vagar_over_en_mapp. FOLDER must exist and be given with its full path.
 out=$1; tmp=$(mktemp -d "$out/tmpXXXX"); cd "$out" || exit 1
-src() { # namn källa pixfmt bilder
+src() { # name source pixfmt pictures
   [ -s $tmp/$1.y4m ] || ffmpeg -v error -f lavfi -i "$2" -frames:v $4 -pix_fmt $3 -strict -1 -f yuv4mpegpipe -y $tmp/$1.y4m; }
 M="mandelbrot=size=322x242:rate=25:start_scale=0.6:end_scale=0.05:end_pts=20"
 N="testsrc2=size=322x242:rate=25,noise=alls=18:allf=t,rotate=0.02*n:c=gray"

@@ -1,5 +1,5 @@
-//! En liten kodare för dold textning, bara till proven: rad 21 (CEA-608) och den
-//! digitala (CEA-708), och den som lägger in dem i en färdig ström.
+//! A small encoder for closed captions, only for the tests: line 21 (CEA-608) and the
+//! digital one (CEA-708), and what puts them into a finished stream.
 use dopeplayer::demux::{Codec, Demuxer, ts::TsDemuxer, ts_write::{Head, TsWriter}};
 use std::collections::BTreeMap;
 
@@ -12,21 +12,21 @@ pub const RU2: u8 = 0x25;
 pub const RU3: u8 = 0x26;
 pub const RDC: u8 = 0x29;
 
-/// Med udda paritet, som allt på rad 21.
+/// With odd parity, as everything on line 21.
 pub fn odd(byte: u8) -> u8 {
     byte & 0x7f | if (byte & 0x7f).count_ones() % 2 == 0 { 0x80 } else { 0 }
 }
 
-/// Vad som ligger i varje bild, tre bytes i taget: sorten och två bytes.
+/// What is in each picture, three bytes at a time: the type and two bytes.
 #[derive(Default, Clone)]
 pub struct Coder {
     pub frames: BTreeMap<usize, Vec<[u8; 3]>>,
     number: u8,
 }
 
-/// En styrkod i en av kanalerna 1 till 4, två gånger.
+/// A control code in one of the channels 1 to 4, twice.
 pub fn control(channel: u8, a: u8, b: u8) -> Vec<[u8; 2]> {
-    // Det andra fältet har ett eget nummer för de vanliga koderna.
+    // The second field has a number of its own for the ordinary codes.
     let a = if a == 0x14 && b < 0x40 && channel > 2 { 0x15 } else { a };
     vec![[odd(a | (channel - 1 & 1) << 3), odd(b)]; 2]
 }
@@ -35,7 +35,7 @@ pub fn command(channel: u8, b: u8) -> Vec<[u8; 2]> {
     control(channel, 0x14, b)
 }
 
-/// Rad 1 till 15 och kolumn 0 till 31.
+/// Row 1 to 15 and column 0 to 31.
 pub fn place(channel: u8, row: u8, column: u8) -> Vec<[u8; 2]> {
     let (a, high) = [
         (0x11, 0), (0x11, 1), (0x12, 0), (0x12, 1), (0x15, 0), (0x15, 1), (0x16, 0), (0x16, 1), (0x17, 0), (0x17, 1), (0x10, 0),
@@ -52,7 +52,7 @@ pub fn letters(text: &str) -> Vec<[u8; 2]> {
     text.as_bytes().chunks(2).map(|c| [odd(c[0]), c.get(1).map_or(0x80, |b| odd(*b))]).collect()
 }
 
-/// En text som skrivs i det dolda.
+/// A text that is written in the hidden memory.
 pub fn hidden(channel: u8, rows: &[(u8, u8, &str)]) -> Vec<[u8; 2]> {
     let mut out = [command(channel, ENM), command(channel, RCL)].concat();
     for (row, column, text) in rows {
@@ -63,7 +63,7 @@ pub fn hidden(channel: u8, rows: &[(u8, u8, &str)]) -> Vec<[u8; 2]> {
 }
 
 impl Coder {
-    /// Ett par i varje bild från och med `frame`. Ger bilden efter det sista.
+    /// One pair in each picture from `frame` on. Returns the picture after the last one.
     pub fn line(&mut self, frame: usize, channel: u8, pairs: &[[u8; 2]]) -> usize {
         for (n, [a, b]) in pairs.iter().enumerate() {
             self.frames.entry(frame + n).or_default().push([u8::from(channel > 2), *a, *b]);
@@ -71,7 +71,7 @@ impl Coder {
         frame + pairs.len()
     }
 
-    /// Texten syns från och med `frame`, och är inläst precis innan.
+    /// The text shows from `frame` on, and is loaded just before.
     pub fn pop(&mut self, frame: usize, channel: u8, rows: &[(u8, u8, &str)]) {
         let pairs = hidden(channel, rows);
         let from = frame.checked_sub(pairs.len()).expect("texten hinner inte läsas in");
@@ -79,7 +79,7 @@ impl Coder {
         self.line(frame, channel, &command(channel, EOC));
     }
 
-    /// Ett block till en digital tjänst, i ett eget paket. Allt i samma bild.
+    /// A block for a digital service, in a packet of its own. Everything in the same picture.
     pub fn service(&mut self, frame: usize, service: u8, data: &[u8]) {
         assert!(data.len() < 32);
         let mut body = if service > 6 { vec![0xe0 | data.len() as u8, service] } else { vec![service << 5 | data.len() as u8] };
@@ -96,12 +96,12 @@ impl Coder {
         self.frames.entry(frame).or_default().extend(triplets);
     }
 
-    /// Så som spelaren får det.
+    /// As the player gets it.
     pub fn plain(&self, frame: usize) -> Vec<u8> {
         self.frames.get(&frame).map_or(Vec::new(), |f| f.concat())
     }
 
-    /// ATSC A/53: med utfyllnad på rad 21 när inget sägs, som i en sändning.
+    /// ATSC A/53: with padding on line 21 when nothing is said, as in a broadcast.
     pub fn user_data(&self, frame: usize) -> Vec<u8> {
         let mut all: Vec<[u8; 3]> = self.frames.get(&frame).cloned().unwrap_or_default();
         for field in [1, 0] {
@@ -109,18 +109,18 @@ impl Coder {
                 all.insert(0, [field, 0x80, 0x80]);
             }
         }
-        // Rad 21 först, och det första fältet före det andra.
+        // Line 21 first, and the first field before the second.
         all.sort_by_key(|t| t[0].min(2));
         let mut out = b"GA94\x03".to_vec();
         out.extend([0x40 | all.len() as u8 + 1, 0xff]);
         assert!(all.len() < 31);
         all.iter().for_each(|[kind, a, b]| out.extend([0xfc | kind, *a, *b]));
-        out.extend([0xfa, 0, 0, 0xff]); // En som inte gäller.
+        out.extend([0xfa, 0, 0, 0xff]); // One that is not valid.
         out
     }
 }
 
-/// Meddelandet i en egen enhet för H.264 eller HEVC, eller som MPEG-2 vill ha det.
+/// The message in a unit of its own for H.264 or HEVC, or as MPEG-2 wants it.
 fn unit(codec: Codec, user_data: &[u8]) -> Vec<u8> {
     let mut out = vec![0, 0, 1];
     if codec == Codec::Mpeg2Video {
@@ -142,7 +142,7 @@ fn unit(codec: Codec, user_data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Lägger textningen i en bild, före det första av själva bilden.
+/// Puts the captions into a picture, before the first of the picture itself.
 pub fn insert(codec: Codec, picture: &[u8], user_data: &[u8]) -> Vec<u8> {
     let slice = |head: u8| match codec {
         Codec::H264 => matches!(head & 0x1f, 1 | 5),
@@ -153,8 +153,8 @@ pub fn insert(codec: Codec, picture: &[u8], user_data: &[u8]) -> Vec<u8> {
     [&picture[..at], &unit(codec, user_data), &picture[at..]].concat()
 }
 
-/// Samma ström i TS, med textningen i den ordning bilderna visas. `about` är
-/// beskrivningen av bilden i tabellen. Bildernas tider går från noll.
+/// The same stream in TS, with the captions in the order the pictures are shown. `about` is
+/// the descriptor of the video in the table. The times of the pictures start from zero.
 pub fn with_captions(ts: &[u8], about: &[u8], coder: &Coder) -> Vec<u8> {
     let mut demuxer = TsDemuxer::new();
     demuxer.push(ts);
@@ -192,7 +192,7 @@ pub fn with_captions(ts: &[u8], about: &[u8], coder: &Coder) -> Vec<u8> {
 }
 
 #[allow(dead_code)]
-/// Beskrivningen i tabellen: språk, och digital med nummer eller vilket fält.
+/// The descriptor in the table: language, and digital with a number or which field.
 pub fn descriptor(services: &[(&str, bool, u8)]) -> Vec<u8> {
     let mut out = vec![0x86, 1 + 6 * services.len() as u8, 0xe0 | services.len() as u8];
     for (language, digital, number) in services {

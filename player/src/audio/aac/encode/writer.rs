@@ -1,9 +1,9 @@
-//! Skriver bitar och kodord.
+//! Writes bits and code words.
 use super::super::huffman::Canonical;
 use super::super::tables;
 use std::sync::OnceLock;
 
-/// De viktigaste bitarna först.
+/// The most significant bits first.
 #[derive(Default)]
 pub struct Writer {
     pub data: Vec<u8>,
@@ -12,7 +12,7 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Högst 32 bitar.
+    /// At most 32 bits.
     pub fn put(&mut self, value: u32, count: u32) {
         self.hold = self.hold << count | u64::from(value);
         self.held += count;
@@ -26,14 +26,14 @@ impl Writer {
         self.put(code, length.into());
     }
 
-    /// Fyller ut till en hel byte.
+    /// Pads to a whole byte.
     pub fn finish(mut self) -> Vec<u8> {
         self.put(0, (8 - self.held) % 8);
         self.data
     }
 }
 
-/// Längd och kodord, med värdet som plats.
+/// Length and code word, with the value as position.
 type Codes = Vec<(u8, u32)>;
 
 pub struct Books {

@@ -10,7 +10,7 @@ impl<'a> Bits<'a> {
         Self { data, at }
     }
 
-    /// Högst 32 bitar. Nollor efter slutet; `check` säger om det hände.
+    /// At most 32 bits. Zeros after the end; `check` says whether it happened.
     pub fn take(&mut self, count: usize) -> u32 {
         let byte = self.at / 8;
         let word = match self.data.get(byte..byte + 8) {
@@ -26,7 +26,7 @@ impl<'a> Bits<'a> {
         self.take(1) == 1
     }
 
-    /// Med tecken, i tvåkomplement.
+    /// Signed, in two's complement.
     pub fn signed(&mut self, count: usize) -> i32 {
         (self.take(count) << (32 - count)) as i32 >> (32 - count)
     }
@@ -36,6 +36,6 @@ impl<'a> Bits<'a> {
     }
 
     pub fn check(&self) -> Result<(), Error> {
-        if self.at > self.data.len() * 8 { Err(Error::Damaged("ramen tog slut")) } else { Ok(()) }
+        if self.at > self.data.len() * 8 { Err(Error::Damaged("the frame ran out")) } else { Ok(()) }
     }
 }

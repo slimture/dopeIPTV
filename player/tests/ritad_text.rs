@@ -1,4 +1,4 @@
-//! Undertexterna som de ritas: plats, radbrytning, färger, storlek och tid.
+//! The subtitles as they are drawn: place, line breaking, colors, size and time.
 use dopeplayer::demux::{Codec, Packet, PageKind, TextPage, Track};
 use dopeplayer::draw::font::Fonts;
 use dopeplayer::draw::subtitles::Subtitles;
@@ -40,7 +40,7 @@ fn teletext(rows: &[(u8, u8, &str, Rgba)], tall: bool) -> Cue {
     cue(Content::Text(Text { lines: rows.iter().map(line).collect(), ..Text::default() }))
 }
 
-/// Skriver bilder att titta på, om `BILDER` pekar ut en mapp.
+/// Writes pictures to look at, if `BILDER` points out a folder.
 #[test]
 fn bilder() {
     let Ok(folder) = std::env::var("BILDER") else { return };
@@ -100,7 +100,7 @@ fn bilder() {
     }
 }
 
-/// Vänster, överst, höger och nederst av det som syns, i delar av bilden.
+/// Left, top, right and bottom of what is visible, in parts of the picture.
 fn seen(s: &mut Subtitles, cues: &[&Cue], w: usize, h: usize) -> [f32; 4] {
     s.draw(cues, w, h);
     let mut found = [w, h, 0, 0];
@@ -149,9 +149,9 @@ fn langa_rader_delas_jamnt_och_allt_far_plats() {
     let long = "En rad som är alldeles för lång för att få plats på bredden i en vanlig bild, och som därför måste delas upp.";
     let [left, top, right, bottom] = seen(&mut s, &[&placed(long, Place::default())], 1280, 720);
     assert!(left > 0.02 && right < 0.98 && right - left < 0.85, "två jämna rader: {left} {right}");
-    // Två rader är 0,12 höga och tre är 0,18.
+    // Two lines are 0.12 high and three are 0.18.
     assert!((0.1..0.13).contains(&(bottom - top)), "{top} {bottom}");
-    // Ett ord utan mellanrum, och väldigt mycket text.
+    // A word without spaces, and very much text.
     for text in ["x".repeat(300), "många ord ".repeat(600), "\n".repeat(3000), "W".repeat(100_000)] {
         let start = Instant::now();
         s.draw(&[&placed(&text, Place::default())], 1280, 720);
@@ -168,7 +168,7 @@ fn tva_texter_samtidigt_tacker_inte_varandra() {
     let one = seen(&mut s, &[&a], 1280, 720);
     let both = seen(&mut s, &[&a, &b], 1280, 720);
     assert!(near(both[3], one[3], 0.001) && near(both[1], one[1] - 0.12, 0.01), "{one:?} {both:?}");
-    // Nästa ritning är tom igen.
+    // The next drawing is empty again.
     s.draw(&[], 1280, 720);
     assert!(s.canvas.painted.is_none() && s.canvas.pixels.iter().all(|&p| p == 0));
 }
@@ -188,7 +188,7 @@ fn texttv_far_farg_ruta_och_ratt_sida() {
     assert!(top[3] < 0.15, "{top:?}");
 }
 
-/// Mitten i sidled av allt med en viss färg, och den översta raden.
+/// The horizontal middle of everything with a certain color, and the topmost row.
 fn middle(s: &Subtitles, color: Rgba) -> (f32, usize) {
     let w = s.canvas.width;
     let all: Vec<usize> = s.canvas.pixels.chunks_exact(4).enumerate().filter(|(_, p)| *p == color).map(|(n, _)| n).collect();
@@ -196,7 +196,7 @@ fn middle(s: &Subtitles, color: Rgba) -> (f32, usize) {
     (all.iter().map(|n| (n % w) as f32).sum::<f32>() / all.len() as f32 / w as f32, all[0] / w)
 }
 
-/// Delar i olika färg, i läsordning.
+/// Parts in different colors, in reading order.
 fn colored(parts: &[(&str, Rgba)]) -> Cue {
     let span = |&(text, color): &(&str, Rgba)| Span { text: text.into(), style: Style { color: Some(color), ..Style::default() } };
     cue(Content::Text(Text { lines: vec![Line { spans: parts.iter().map(span).collect(), cell: None }], ..Text::default() }))
@@ -209,15 +209,15 @@ fn text_at_vanster_laggs_i_ratt_ordning() {
     for (first, last) in [("שלום ", "עולם"), ("مرحبا ", "بالعالم")] {
         s.draw(&[&colored(&[(first, RED), (last, YELLOW)])], 1280, 720);
         assert!(middle(&s, RED).0 > middle(&s, YELLOW).0 + 0.03, "{first}");
-        // Siffror och latin inuti går åt höger.
+        // Digits and Latin inside go to the right.
         s.draw(&[&colored(&[(first, WHITE), ("12", RED), ("34 ", YELLOW), (last, WHITE)])], 1280, 720);
         assert!(middle(&s, RED).0 < middle(&s, YELLOW).0, "{first} med siffror");
-        // Raden delas först och ordnas sedan: början av texten står överst.
+        // The line is split first and ordered afterward: the beginning of the text is at the top.
         let long = format!("{first}{last} ").repeat(12);
         s.draw(&[&colored(&[(first, RED), (&long, WHITE), (last, YELLOW)])], 1280, 720);
         assert!(middle(&s, RED).1 + 30 < middle(&s, YELLOW).1 && middle(&s, RED).0 > 0.7, "{first} på två rader");
     }
-    // Text-tv sänds i den ordning den ska synas.
+    // Teletext is sent in the order it is to be seen.
     s.draw(&[&teletext(&[(20, 5, "םולש םלוע", RED)], true)], 1280, 720);
     let sent = s.canvas.pixels.clone();
     s.draw(&[&teletext(&[(20, 5, "\u{202d}םולש םלוע", RED)], true)], 1280, 720);
@@ -251,15 +251,15 @@ fn bilder_hamnar_ratt_och_behaller_farg_och_tackning() {
         assert!(found.iter().zip([0.25, 0.75, 0.75, 0.875]).all(|(a, b)| near(*a, b, 0.002)), "{found:?}");
         assert_eq!(s.canvas.pixels[(h * 8 / 10 * w + w / 2) * 4..][..4], RED);
     }
-    // Halv täckning blir förmultiplicerad.
+    // Half coverage becomes premultiplied.
     let half = bitmap((720, 576), 0, 0, 720, 576, vec![2; 720 * 576]);
     s.draw(&[&half], 1280, 720);
     assert_eq!(s.canvas.pixels[..4], [0, 0, 128, 128]);
-    // En film som är skuren till 2,4:1. Texten låg i det svarta och flyttas in.
+    // A film that is cropped to 2.4:1. The text was in the black and is moved in.
     let pgs = bitmap((1920, 1080), 480, 1000, 960, 60, vec![1; 960 * 60]);
     let found = seen(&mut s, &[&pgs], 1920, 800);
     assert!(near(found[3], 1.0, 0.002) && near(found[1], 1.0 - 60.0 / 800.0, 0.002) && near(found[0], 0.25, 0.002), "{found:?}");
-    // Smala streck finns kvar när bilden förminskas mycket.
+    // Thin lines remain when the picture is scaled down a lot.
     let thin = bitmap((1920, 1080), 0, 0, 1920, 1080, (0..1920 * 1080).map(|n| u8::from(n % 1920 % 8 == 0)).collect());
     s.draw(&[&thin], 480, 270);
     let sum: u64 = s.canvas.pixels.chunks_exact(4).map(|p| u64::from(p[3])).sum();
@@ -288,7 +288,7 @@ fn konstiga_varden_kraschar_inte() {
     s.draw(&[&placed("Hej", Place::default())], 0, 0);
 }
 
-/// Körs för sig, för tiden: cargo test --release --test ritad_text -- --ignored --nocapture
+/// Run by itself, for the time: cargo test --release --test ritad_text -- --ignored --nocapture
 #[test]
 #[ignore]
 fn fart() {
@@ -340,7 +340,7 @@ fn tittaren_valjer_storlek_plats_och_farg() {
     let up = placed("Uppe", Place { vertical: Align::Start, ..Place::default() });
     assert_eq!(show(Look { position: 0.5, ..usual }, &[(&up, false)]), show(usual, &[(&up, false)]), "det som redan är uppe");
 
-    // Egen färg och egen bakgrund på det som inte har någon.
+    // A color of our own and a background of our own on what has none.
     let yellow = Look { color: Some(YELLOW), background: Some(RED), ..usual };
     let (_, letters, back) = show(yellow, &[(&hello, false)]);
     assert!(letters > 500 && back > 5000, "{letters} {back}");
@@ -350,7 +350,7 @@ fn tittaren_valjer_storlek_plats_och_farg() {
     let (new, ..) = show(Look { position: 0.6, scale: 1.5, ..usual }, &[(&low, false)]);
     assert!(near(at[3] - new[3], 0.38, 0.03) && new[3] - new[1] > 1.3 * (at[3] - at[1]), "{at:?} {new:?}");
 
-    // Två samtidigt: den andra ligger upptill, var den än låg förut.
+    // Two at the same time: the other one is at the top, wherever it was before.
     let part = |y| Part { x: 100, y, width: 20, height: 10, pixels: vec![0; 200], palette: vec![RED] };
     let picture = cue(Content::Bitmap(Bitmap { canvas: (720, 576), parts: vec![part(500), part(520)], forced: false }));
     for second in [&hello, &low, &picture] {
@@ -363,7 +363,7 @@ fn tittaren_valjer_storlek_plats_och_farg() {
     assert!(near(new[1], 500.0 / 576.0 - 0.5, 0.01) && near(new[3], 530.0 / 576.0 - 0.5, 0.01), "{new:?}");
 }
 
-/// Från koderna på rad 21 till det som syns, med tittarens storlek, plats och färg.
+/// From the codes on line 21 to what is visible, with the viewer's size, place and color.
 #[test]
 fn dold_textning_ritas_med_tittarens_stil() {
     let mut coder = cc::Coder::default();
@@ -393,7 +393,7 @@ fn dold_textning_ritas_med_tittarens_stil() {
     assert!(show(usual, &low, true).0[3] < 0.25 && show(usual, &high, false).0[3] < 0.2);
 }
 
-/// Riktningstecken i svensk text ritas som om de inte fanns, inte som rutor eller omkastat.
+/// Direction characters in Swedish text are drawn as if they did not exist, not as boxes or reordered.
 #[test]
 fn riktningstecken_syns_inte() {
     let mut s = painter();

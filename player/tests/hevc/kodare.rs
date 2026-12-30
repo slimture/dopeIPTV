@@ -1,8 +1,8 @@
-//! En kodare för proven: aritmetisk kodning (9.3.4 baklänges) och hela
-//! syntaxen under skivans huvud (7.3.8) med slumpade värden. Den räknar
-//! inte ut några bilder: vad strömmen betyder får FFmpeg och vår avkodare
-//! säga var för sig. Skriven efter standardens tabeller, inte efter vår
-//! avkodare, men sannolikheternas tabeller lånas därifrån.
+//! An encoder for the tests: arithmetic coding (9.3.4 backwards) and the whole
+//! syntax below the slice header (7.3.8) with random values. It does not
+//! compute any pictures: what the stream means FFmpeg and our decoder each
+//! get to say. Written from the tables of the standard, not from our
+//! decoder, but the probability tables are borrowed from there.
 use crate::tools::Random;
 use dopeplayer::video::hevc::cabac::{self, Contexts};
 
@@ -10,7 +10,7 @@ pub const B: u8 = 0;
 pub const P: u8 = 1;
 pub const I: u8 = 2;
 
-/// 9.3.4.4 i standarden (kodarens sida, som bara är upplysning där).
+/// 9.3.4.4 in the standard (the encoder's side, which is only informative there).
 pub struct Engine {
     out: Vec<u8>,
     used: u32,
@@ -89,8 +89,8 @@ impl Engine {
         }
     }
 
-    /// Symbolen före ett slut. Efter en etta töms kodaren, den sista
-    /// ettan blir stoppbiten, byten fylls med nollor och kodaren börjar om.
+    /// The symbol before an end. After a one the encoder is flushed, the last
+    /// one becomes the stop bit, the byte is padded with zeros and the encoder starts over.
     pub fn terminate(&mut self, bin: bool) {
         self.range -= 2;
         if !bin {
@@ -108,7 +108,7 @@ impl Engine {
         (self.low, self.range, self.outstanding, self.first) = (0, 510, 0, true);
     }
 
-    /// Bitar förbi kodaren (PCM), efter ett slut.
+    /// Bits past the encoder (PCM), after an end.
     pub fn raw(&mut self, value: u32, count: u32) {
         for bit in (0..count).rev() {
             self.write(value >> bit & 1 != 0);
@@ -129,7 +129,7 @@ pub struct Pcm {
     pub log2_max: u32,
 }
 
-/// Det i SPS som styr syntaxen under skivans huvud.
+/// What in the SPS controls the syntax below the slice header.
 #[derive(Clone, Default, Debug)]
 pub struct Seq {
     pub chroma: u32,
@@ -150,7 +150,7 @@ pub struct Seq {
     pub rice: bool,
 }
 
-/// Det i PPS som styr syntaxen under skivans huvud.
+/// What in the PPS controls the syntax below the slice header.
 #[derive(Clone, Default, Debug)]
 pub struct Pic {
     pub sign_hiding: bool,
@@ -160,16 +160,16 @@ pub struct Pic {
     pub transquant_bypass: bool,
     pub cross_component: bool,
     pub chroma_offset_depth: u32,
-    /// Längden på listan med färgsteg, noll utan lista.
+    /// The length of the list of chroma steps, zero without a list.
     pub chroma_offsets: u32,
-    /// Kaklens bredder och höjder i CTB.
+    /// The widths and heights of the tiles in CTBs.
     pub columns: Vec<u32>,
     pub rows: Vec<u32>,
     pub wpp: bool,
     pub dependent: bool,
 }
 
-/// Det i skivans huvud som styr syntaxen under det.
+/// What in the slice header controls the syntax below it.
 #[derive(Clone, Default, Debug)]
 pub struct Slice {
     pub kind: u8,
@@ -180,21 +180,21 @@ pub struct Slice {
     pub chroma_offset: bool,
     pub init: usize,
     pub qp: i32,
-    /// Det högsta QpY som enheter med koefficienter får.
+    /// The highest QpY that units with coefficients may have.
     pub qp_most: i32,
-    /// Resterna ska få plats i 16 bitar också när färgen lånar av ljuset.
+    /// The residuals must fit in 16 bits also when chroma borrows from luma.
     pub calm: bool,
     /// SliceAddrRs.
     pub address: u32,
 }
 
-/// 6.5.1: ordningen mellan CTB med kakel.
+/// 6.5.1: the order of the CTBs with tiles.
 pub struct Layout {
     pub w: usize,
     pub h: usize,
     pub rs_to_ts: Vec<usize>,
     pub ts_to_rs: Vec<usize>,
-    /// Kaklets nummer för varje CTB i kakelordning.
+    /// The number of the tile for each CTB in tile order.
     pub tile: Vec<usize>,
 }
 
@@ -235,7 +235,7 @@ impl Layout {
     }
 }
 
-/// 6.5.3–6.5.5: de tre läsordningarna för en kvadrat med sidan `size`.
+/// 6.5.3–6.5.5: the three scan orders for a square with side `size`.
 fn scans(size: usize) -> [Vec<(usize, usize)>; 3] {
     let mut diagonal = Vec::new();
     let (mut x, mut y) = (0i32, 0i32);
@@ -255,19 +255,19 @@ fn scans(size: usize) -> [Vec<(usize, usize)>; 3] {
     [diagonal, horizontal, vertical]
 }
 
-/// Tabell 9-50, med en plats till som aldrig kodas.
+/// Table 9-50, with one more place that is never coded.
 const CTX_IDX_MAP: [usize; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8];
 
-/// Tabell 8-3: färgens riktning i 4:2:2.
+/// Table 8-3: the direction of chroma in 4:2:2.
 const MODE_422: [u8; 35] =
     [0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 13, 15, 16, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31];
 
 const NOT_INTRA: u8 = 255;
 const NXN: u8 = 3;
-/// Den högsta nivån i block utan transform.
+/// The highest level in blocks without transform.
 const PLAIN: u32 = 1000;
 
-/// Hur mycket av varje slag som slumpas fram, i procent.
+/// How much of each kind is generated at random, in percent.
 #[derive(Clone, Debug)]
 pub struct Taste {
     pub split: u32,
@@ -311,20 +311,20 @@ pub struct Coder {
     saved_wpp: Option<Contexts>,
     saved_end: Option<Contexts>,
     scan: [[Vec<(usize, usize)>; 3]; 4],
-    // Per bild.
+    // Per picture.
     depth8: Vec<u8>,
     skip8: Vec<bool>,
     mode4: Vec<u8>,
     slice_of: Vec<u32>,
     qp8: Vec<i8>,
-    // Per skiva och kakel.
+    // Per slice and tile.
     slice: Slice,
     tile: usize,
-    // Per kvantiseringsgrupp: senaste enhetens QpY, det väntade och steget.
+    // Per quantization group: the latest unit's QpY, the expected one and the step.
     qp_last: i32,
     qp_expected: i32,
     qp_step: i32,
-    // Per kodenhet.
+    // Per coding unit.
     qp_coded: bool,
     offset_coded: bool,
     lossless: bool,
@@ -375,7 +375,7 @@ impl Coder {
         }
     }
 
-    /// Ny bild, med sitt PPS.
+    /// A new picture, with its PPS.
     pub fn picture(&mut self, pic: &Pic) {
         self.pic = pic.clone();
         self.layout = Layout::new(&self.seq, pic);
@@ -401,15 +401,15 @@ impl Coder {
         self.e.bypass(value);
     }
 
-    /// 9.3.3.5 utan kontext: de översta bitarna först.
+    /// 9.3.3.5 without context: the top bits first.
     fn bits(&mut self, value: u32, count: u32) {
         for bit in (0..count).rev() {
             self.e.bypass(value >> bit & 1 != 0);
         }
     }
 
-    /// 9.3.3.2 med cRiceParam noll. `ctx` ger kontexten för varje symbol,
-    /// eller ingen.
+    /// 9.3.3.2 with cRiceParam zero. `ctx` gives the context for each symbol,
+    /// or none.
     fn unary(&mut self, value: u32, max: u32, ctx: impl Fn(u32) -> Option<usize>) {
         for i in 0..value.min(max) + u32::from(value < max) {
             match ctx(i) {
@@ -435,7 +435,7 @@ impl Coder {
         }
     }
 
-    /// 6.4.1, för grannar till vänster och ovanför.
+    /// 6.4.1, for neighbors to the left and above.
     fn available(&self, x: i32, y: i32) -> bool {
         if x < 0 || y < 0 || x >= self.seq.width as i32 || y >= self.seq.height as i32 {
             return false;
@@ -452,8 +452,8 @@ impl Coder {
         (y >> 2) as usize * (self.seq.width as usize).div_ceil(4) + (x >> 2) as usize
     }
 
-    /// Ett skivsegment med CTB `first..last` i kakelordning. Ger
-    /// delströmmarna, en för varje ingång.
+    /// A slice segment with CTBs `first..last` in tile order. Returns
+    /// the substreams, one for each entry point.
     pub fn segment(&mut self, slice: &Slice, first: usize, last: usize, dependent: bool) -> Vec<Vec<u8>> {
         self.slice = slice.clone();
         let w = self.layout.w;
@@ -466,12 +466,12 @@ impl Coder {
             let row_start = |rs: usize, tile: usize, layout: &Layout| rs % w == 0 || tile != layout.tile[layout.rs_to_ts[rs - 1]];
             self.slice_of[rs] = slice.address;
             self.tile = tile;
-            // 8.6.1: här börjar räkningen om från skivans QP.
+            // 8.6.1: here the count starts over from the QP of the slice.
             let new_tile = ts == 0 || tile != self.layout.tile[ts - 1];
             if new_tile || (ts == first && !dependent) || (self.pic.wpp && row_start(rs, tile, &self.layout)) {
                 self.qp_last = slice.qp;
             }
-            // 9.3.1 och 9.3.2.1.
+            // 9.3.1 and 9.3.2.1.
             if ts == 0 || tile != self.layout.tile[ts - 1] {
                 self.ctx = fresh.clone();
             } else if self.pic.wpp && row_start(rs, tile, &self.layout) {
@@ -577,7 +577,7 @@ impl Coder {
         if self.pic.qp_delta_depth.is_some_and(|diff| log2 >= self.seq.log2_ctb - diff) {
             self.qp_coded = false;
             self.qp_step = 0;
-            // 8.6.1: grannarna räknas bara i samma CTB.
+            // 8.6.1: the neighbors count only in the same CTB.
             let inside = (1 << self.seq.log2_ctb) - 1;
             let left = if x0 & inside != 0 { i32::from(self.qp8[self.at8(x0 - 1, y0)]) } else { self.qp_last };
             let above = if y0 & inside != 0 { i32::from(self.qp8[self.at8(x0, y0 - 1)]) } else { self.qp_last };
@@ -695,7 +695,7 @@ impl Coder {
         }
     }
 
-    /// Tabell 9-45.
+    /// Table 9-45.
     fn part_mode(&mut self, log2: u32) {
         let part = self.part;
         if self.intra || part == 0 {
@@ -718,7 +718,7 @@ impl Coder {
         }
     }
 
-    /// 7.3.8.7, efter pcm_flag.
+    /// 7.3.8.7, after pcm_flag.
     fn pcm_samples(&mut self, pcm: &Pcm, log2: u32) {
         let luma = 1u32 << (log2 << 1);
         let chroma = match self.seq.chroma {
@@ -728,7 +728,7 @@ impl Coder {
             _ => luma * 2,
         };
         for (count, bits) in [(luma, pcm.bits[0]), (chroma, pcm.bits[1])] {
-            // Mest i mitten, så att grannarna får något att förutsäga från.
+            // Mostly in the middle, so that the neighbors have something to predict from.
             let (middle, spread) = (1u32 << (bits - 1), 1usize << bits.saturating_sub(self.r.below(3) as u32));
             for _ in 0..count {
                 let value = (middle + self.r.below(spread) as u32).wrapping_sub(spread as u32 / 2) & ((1 << bits) - 1);
@@ -737,7 +737,7 @@ impl Coder {
         }
     }
 
-    /// 8.4.2: en grannes riktning som kandidat.
+    /// 8.4.2: the direction of a neighbor as a candidate.
     fn candidate(&self, x: i32, y: i32, above_of: Option<i32>) -> u8 {
         if !self.available(x, y) {
             return 1;
@@ -750,8 +750,8 @@ impl Coder {
         mode
     }
 
-    /// Riktningarna i en kodenhet utan PCM: syntaxen i 7.3.8.5 och vad
-    /// den betyder enligt 8.4.2 och 8.4.3.
+    /// The directions in a coding unit without PCM: the syntax in 7.3.8.5 and what
+    /// it means according to 8.4.2 and 8.4.3.
     fn intra_modes(&mut self, x0: i32, y0: i32, size: i32) {
         let count = if self.part == NXN { 4 } else { 1 };
         let pb = if self.part == NXN { size / 2 } else { size };
@@ -820,14 +820,14 @@ impl Coder {
         }
     }
 
-    /// Vilken av kodenhetens delar som punkten ligger i.
+    /// Which of the coding unit's parts the point is in.
     fn part_at(&self, x: i32, y: i32) -> usize {
         let (x0, y0, log2) = self.cu;
         let half = 1 << (log2 - 1);
         if self.part == NXN { usize::from(y - y0 >= half) * 2 + usize::from(x - x0 >= half) } else { 0 }
     }
 
-    /// 7.3.8.6 och 7.3.8.9. Svarar om delen slogs ihop med en granne.
+    /// 7.3.8.6 and 7.3.8.9. Returns whether the part was merged with a neighbor.
     fn prediction_unit(&mut self, w: i32, h: i32, skip: bool, depth: u32) -> bool {
         let slice = self.slice.clone();
         let merge = skip || self.r.flag();
@@ -892,7 +892,7 @@ impl Coder {
         }
     }
 
-    /// 7.3.8.8. `parent` är föräldrens cbf_cb och cbf_cr, två av varje i 4:2:2.
+    /// 7.3.8.8. `parent` is the parent's cbf_cb and cbf_cr, two of each in 4:2:2.
     #[allow(clippy::too_many_arguments)]
     fn transform_tree(&mut self, x0: i32, y0: i32, xb: i32, yb: i32, log2: u32, depth: u32, block: u32, parent: [[bool; 2]; 2]) {
         let seq = &self.seq;
@@ -946,8 +946,8 @@ impl Coder {
                 if cross {
                     let mut scale = if self.chance(30) { 0 } else { 1 + self.r.below(4) as u32 };
                     if self.slice.calm {
-                        // FFmpeg räknar summan i 16 bitar, och ljusets rest
-                        // klipps dit: då får ingen av dem nå gränsen.
+                        // FFmpeg computes the sum in 16 bits, and the residual of luma
+                        // is clipped to that: then neither of them may reach the limit.
                         let own = if cbf[c][0] { self.most(log2, None) } else { 0 };
                         let lent = self.most(log2, Some(skipped));
                         while scale != 0 && (lent > 32767 || own + ((lent << (scale - 1)) >> 3) >= 32767) {
@@ -977,7 +977,7 @@ impl Coder {
         }
     }
 
-    /// 8.6.1: QpY för enheten som kodas nu.
+    /// 8.6.1: QpY for the unit being coded now.
     fn qp(&self) -> i32 {
         if self.pic.qp_delta_depth.is_none() {
             return self.slice.qp;
@@ -1000,7 +1000,7 @@ impl Coder {
             _ => self.r.range(i64::from(low), 25 + i64::from(offset)) as i32,
         };
         if self.qp() > self.slice.qp_most {
-            // Det enda steg som ger just det högsta tillåtna.
+            // The only step that gives exactly the highest allowed.
             self.qp_step = (self.slice.qp_most - self.qp_expected - low).rem_euclid(52 + 2 * offset) + low;
         }
         let value = self.qp_step;
@@ -1028,7 +1028,7 @@ impl Coder {
         }
     }
 
-    /// Hur stor en nivå får bli: slumpad, mest liten.
+    /// How large a level may be: random, mostly small.
     fn level(&mut self, limit: u32) -> u32 {
         let top = match self.r.below(100) as u32 {
             n if n < self.taste.big => limit,
@@ -1039,10 +1039,10 @@ impl Coder {
         1 + self.r.below(top as usize) as u32
     }
 
-    /// Det största en rest kan bli i ett block, 8.6.2–8.6.6: utan
-    /// transform, med transformhopp eller med transform, där första
-    /// ledet klipps till 16 bitar och kolumnerna i (8-319) summerar till
-    /// talen här. `skipped` är okänt innan blocket är kodat.
+    /// The largest a residual can be in a block, 8.6.2–8.6.6: without
+    /// transform, with transform skip or with transform, where the first
+    /// stage is clipped to 16 bits and the columns in (8-319) sum to
+    /// the numbers here. `skipped` is unknown before the block is coded.
     fn most(&self, log2: u32, skipped: Option<bool>) -> i64 {
         let run = if self.seq.implicit_rdpcm || self.seq.explicit_rdpcm { log2 } else { 0 };
         if self.lossless {
@@ -1058,9 +1058,9 @@ impl Coder {
         }
     }
 
-    /// 7.3.8.11, med kontexterna i 9.3.4.2.3–9.3.4.2.7 och
-    /// binäriseringen i 9.3.3.11. Svarar om blocket hoppar över
-    /// transformen.
+    /// 7.3.8.11, with the contexts in 9.3.4.2.3–9.3.4.2.7 and
+    /// the binarization in 9.3.3.11. Returns whether the block skips
+    /// the transform.
     fn residual(&mut self, x0: i32, y0: i32, log2: u32, c: usize) -> bool {
         let (seq, coloured) = (self.seq.clone(), usize::from(c > 0));
         let mut skipped = false;
@@ -1090,7 +1090,7 @@ impl Coder {
         let limit = if plain { PLAIN } else { 32767 };
         let blocks = self.scan[log2 as usize - 2][scan].clone();
         let places = self.scan[2][scan].clone();
-        // Sista koefficienten, mest nära början.
+        // The last coefficient, mostly near the start.
         let last_block = match self.r.below(4) {
             0 => self.r.below(blocks.len()),
             1 => self.r.below(blocks.len().min(4)),

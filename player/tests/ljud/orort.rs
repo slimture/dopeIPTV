@@ -1,4 +1,4 @@
-//! Ljud som skickas orört, mot FFmpegs egen förpackning för S/PDIF.
+//! Sound that is passed through untouched, against FFmpeg's own packing for S/PDIF.
 use crate::common::ffmpeg;
 use crate::dts::{encoded, frames, lossless, substream};
 use crate::tools::*;
@@ -9,7 +9,7 @@ use dopeplayer::demux::Codec;
 struct Packed {
     lines: Vec<Line>,
     data: Vec<u8>,
-    /// Var varje varv började i det som matades in, och hur långt det är.
+    /// Where each burst started in what was fed in, and how long it is.
     bursts: Vec<(u64, usize)>,
     raw: Vec<u8>,
 }
@@ -41,7 +41,7 @@ fn theirs(format: &str, data: &[u8], more: &str) -> Vec<u8> {
     ffmpeg(&[&["-f", format, "-i", "pipe:0", "-c", "copy", "-f", "spdif"], &more[..]].concat(), data)
 }
 
-/// Allt FFmpeg skriver ska vi också skriva. Vi skriver ibland ett varv till i slutet.
+/// Everything FFmpeg writes we must write too. We sometimes write one more burst at the end.
 fn same(name: &str, packed: &Packed, theirs: &[u8]) {
     let period = packed.bursts[0].1;
     let bursts = theirs.len() / period;
@@ -69,14 +69,14 @@ fn dolby_som_ffmpeg() {
             assert!(packed.raw == data);
         }
     }
-    // Så högt att kodaren gör ramar med färre än sex block.
+    // So high that the encoder makes frames with fewer than six blocks.
     for (rate, kbit) in [(48_000, 256), (48_000, 3000), (48_000, 6000), (44_100, 640)] {
         let data = encode(&source(rate, "5.1(side)", 1.0), &format!("-c:a eac3 -b:a {kbit}k -f eac3"));
         let packed = pack(Codec::Eac3, "ac3,eac3", &data, 777);
         println!("{} ramar per varv", (data.len() / packed.bursts.len()) / ((usize::from(data[2] & 7) << 8 | usize::from(data[3])) * 2 + 2));
         same(&format!("eac3 {rate} {kbit}"), &packed, &theirs("eac3", &data, ""));
         assert_eq!(packed.lines, line(Kind::Eac3, 4 * rate, 2));
-        // Det sista varvet kan sakna block, och då skickas det inte.
+        // The last burst may lack blocks, and then it is not sent.
         assert!(data.starts_with(&packed.raw) && data.len() - packed.raw.len() < 5 * data.len() / packed.bursts.len());
     }
 }
@@ -89,7 +89,7 @@ fn dts_som_ffmpeg() {
         same(&format!("dts {rate} {kbit}"), &packed, &theirs("dts", &data, ""));
         assert_eq!(packed.lines, line(Kind::Dts, rate, 2));
     }
-    // Med en tilläggsström: allt, eller bara kärnan.
+    // With an extension substream: everything, or only the core.
     let mut random = Random(9);
     let core = encoded(48_000, "5.1(side)", 1509, 1.0);
     for (name, mask, most, line_rate, channels) in [("MA", 0x200, 9000, 768_000, 8), ("HRA", 0x20, 1500, 192_000, 2)] {
@@ -105,13 +105,13 @@ fn dts_som_ffmpeg() {
         same(&format!("{name}, bara kärnan"), &packed, &theirs("dts", &data, ""));
         assert_eq!(packed.lines, line(Kind::Dts, 48_000, 2));
     }
-    // Äkta förlustfritt.
+    // Truly lossless.
     let (data, _) = lossless(&mut random, 1, true);
     let packed = pack(Codec::Dts, "dts-hd", &data, 5000);
     same("XLL", &packed, &theirs("dts", &data, "-dtshd_rate 768000"));
 }
 
-/// Ramarna i en ström med TrueHD.
+/// The frames in a stream with TrueHD.
 pub fn units(data: &[u8]) -> Vec<Vec<u8>> {
     let mut rest = data;
     std::iter::from_fn(|| {
@@ -135,7 +135,7 @@ fn truehd_som_ffmpeg() {
             assert_eq!(packed.lines, line(Kind::TrueHd, line_rate, 8));
             assert!(packed.raw == data);
         }
-        // Tiderna i en riktig ström är ojämna, för stora ramar skickas i förväg.
+        // The times in a real stream are uneven, since large frames are sent in advance.
         let mut random = Random(rate);
         let samples = 40 * (rate / 44_100) as u16;
         let mut early = 0;
@@ -144,7 +144,7 @@ fn truehd_som_ffmpeg() {
             let time = (n as u16).wrapping_mul(samples).wrapping_sub(early);
             let before = unit[..4].iter().fold(0, |p, b| p ^ b);
             unit[2..4].copy_from_slice(&time.to_be_bytes());
-            // Summan av alla halva byte ska bli densamma.
+            // The sum of all half bytes must be the same.
             let now = unit[..4].iter().fold(0, |p, b| p ^ b);
             let change = before ^ now;
             unit[0] ^= (change >> 4 ^ change & 15) << 4;
@@ -156,7 +156,7 @@ fn truehd_som_ffmpeg() {
     }
 }
 
-/// Bara det som är tillåtet skickas, och det som inte går lämnas tillbaka helt.
+/// Only what is allowed is sent, and what does not work is given back whole.
 #[test]
 fn det_som_inte_gar_lamnas_tillbaka() {
     assert_eq!(Kinds::parse("ac3,finns-inte"), None);
@@ -168,7 +168,7 @@ fn det_som_inte_gar_lamnas_tillbaka() {
     assert!(Packer::new(Codec::Aac, Kinds::parse("ac3").unwrap()).is_none());
 }
 
-/// Skadat data får aldrig krascha, hänga eller ge mer än det som kom in räcker till.
+/// Damaged data may never crash, hang or give more than what came in is enough for.
 #[test]
 fn skadat_orort_ljud() {
     let mut random = Random(17);
@@ -206,8 +206,8 @@ fn skadat_orort_ljud() {
     }
 }
 
-/// Hela vägen genom libasound, till ett låtsaskort som skriver ned det som kommer och
-/// vad det fick veta. Läses in ur miljön, så provet kör sig självt en gång till.
+/// All the way through libasound, to a fake device that writes down what comes and
+/// what it was told. It is read from the environment, so the test runs itself once more.
 #[cfg(target_os = "linux")]
 #[test]
 fn genom_alsa() {
@@ -252,7 +252,8 @@ fn genom_alsa() {
     checked.unwrap();
 }
 
-/// Riktigt ljud med Atmos ur mappen PROVA_ATMOS (.eac3 och .thd): märket syns, och allt går orört fram.
+/// Real sound with Atmos from the folder PROVA_ATMOS (.eac3 and .thd): the mark shows, and everything
+/// gets through untouched.
 #[test]
 fn atmos_ur_riktiga_filer() {
     let Ok(folder) = std::env::var("PROVA_ATMOS") else { return println!("PROVA_ATMOS är inte satt: inget provat") };
@@ -262,20 +263,20 @@ fn atmos_ur_riktiga_filer() {
         assert_eq!(dopeplayer::audio::atmos::seen(codec, &data[..data.len().min(8192)]), Some(true), "{path:?}");
         let packed = pack(codec, name, &data, 4096);
         same(&path.to_string_lossy(), &packed, &theirs(format, &data, ""));
-        // Varje byte som kom in finns på ledningen, utom ett sista varv som inte blev helt.
+        // Every byte that came in is on the wire, except a last burst that was not complete.
         println!("{} av {} byte", packed.raw.len(), data.len());
         assert!(data.starts_with(&packed.raw));
     }
 }
 
-/// Som på Blu-ray: en ram AC-3, och kanalerna utöver 5.1 i E-AC-3 efter den.
+/// As on Blu-ray: one AC-3 frame, and the channels beyond 5.1 in E-AC-3 after it.
 #[test]
 fn ac3_med_kanaler_i_eac3() {
     let noise = |codec: &str, rate: &str| ffmpeg(&["-f", "lavfi", "-i", "anoisesrc=d=0.5:r=48000,aformat=channel_layouts=stereo", "-c:a", codec, "-b:a", rate, "-f", codec], &[]);
     let (core, mut more) = (noise("ac3", "192k"), noise("eac3", "192k"));
     let size = |d: &[u8]| 2 * ((usize::from(d[2] & 7) << 8 | usize::from(d[3])) + 1);
     let each = size(&more);
-    // Sorten är de två första bitarna efter synken: 1 hör ihop med ramen före.
+    // The type is the first two bits after the sync: 1 belongs with the frame before.
     more.chunks_exact_mut(each).for_each(|frame| frame[2] = frame[2] & 0x3f | 0x40);
     let (parts, extra) = (core.chunks_exact(768), more.chunks_exact(each));
     let data: Vec<u8> = parts.clone().zip(extra).flat_map(|(a, b)| [a, b].concat()).collect();
@@ -283,12 +284,13 @@ fn ac3_med_kanaler_i_eac3() {
         let packed = pack(codec, "ac3,eac3", &data, 1000);
         assert_eq!(packed.lines, line(Kind::Eac3, 192_000, 2));
         assert!(data == packed.raw, "allt ska med");
-        // Jämförelsen med FFmpeg görs på riktiga filer ovan. Här: märket, sorten och längden, och sedan ljudet.
+        // The comparison with FFmpeg is done on real files above. Here: the mark, the type and the length, and
+        // then the sound.
         let (first, length) = (&data[..768 + each], (768 + each) as u16);
         let wanted = [&[0xf8, 0x72, 0x4e, 0x1f, 0, 0x15][..], &length.to_be_bytes(), first].concat();
         assert!(packed.data.chunks_exact(2).flat_map(|p| [p[1], p[0]]).take(wanted.len()).eq(wanted));
     }
-    // Den som bara tar AC-3 får den ramen hel, och inget annat.
+    // Whoever takes only AC-3 gets that frame whole, and nothing else.
     let packed = pack(Codec::Ac3, "ac3", &data, 1000);
     let alone: Vec<u8> = parts.take(data.len() / (768 + each)).flatten().copied().collect();
     assert_eq!(packed.lines, line(Kind::Ac3, 48_000, 2));

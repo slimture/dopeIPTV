@@ -75,11 +75,12 @@ def test_what_dyld_has_loaded_is_said(monkeypatch):
 
 
 @pytest.mark.parametrize("said, name", [
-    ("bilden avkodas på grafikkortet, VideoToolbox", "videotoolbox-copy"),
-    ("bilden avkodas på grafikkortet, NVIDIA", "vulkan-copy"),
-    ("bilden avkodas på grafikkortet, NVIDIA GeForce RTX 3060 (D3D11VA)", "d3d11va-copy"),
-    ("bilden avkodas på grafikkortet, Mesa Gallium driver (VA-API)", "vaapi-copy"),
-    ("bilden avkodas i programvara: grafikkortet är inte valt", "no")])
+    ("the picture is decoded on the GPU, VideoToolbox", "videotoolbox-copy"),
+    ("the picture is decoded on the GPU, NVIDIA", "vulkan-copy"),
+    ("the picture is decoded on the GPU, NVIDIA GeForce RTX 3060 (D3D11VA)", "d3d11va-copy"),
+    ("the picture is decoded on the GPU, Mesa Gallium driver (VA-API)", "vaapi-copy"),
+    ("the picture is decoded in software: the GPU is not chosen", "no"),
+    ("the picture is decoded in software: the format is never decoded on the GPU", "no")])
 def test_the_card_that_decodes_has_its_own_name(said, name):
     pytest.importorskip("dopeplayer")
     from types import SimpleNamespace

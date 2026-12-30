@@ -1,5 +1,5 @@
-//! Läser typsnitt (Apples och Microsofts öppna beskrivningar av TrueType och
-//! OpenType) och ritar tecken. Systemets egna används, så inget följer med oss.
+//! Reads fonts (Apple's and Microsoft's public specifications of TrueType and
+//! OpenType) and draws glyphs. The system's own fonts are used, so none ship with us.
 use super::cff::Cff;
 pub use super::fonts::Fonts;
 use super::layout::{Groups, i16_at, u16_at, u32_at};
@@ -12,11 +12,11 @@ use std::rc::Rc;
 
 const MAX_POINTS: usize = 20_000;
 const MAX_DEPTH: u32 = 6;
-/// Så många delar får ett tecken vara sammansatt av, i alla led.
+/// The most parts a glyph may be composed of, over all levels.
 const MAX_PARTS: u32 = 500;
 
-/// Var typsnittet finns. Ur en fil läses bara det som behövs, för de
-/// kinesiska och japanska är på 20 MB.
+/// Where the font is. Only what is needed is read from a file, since the
+/// Chinese and Japanese ones are 20 MB.
 pub enum Source {
     Whole(Vec<u8>),
     File(std::fs::File, usize),
@@ -46,23 +46,23 @@ impl Source {
 }
 
 enum Outlines {
-    /// TrueType: var tecknen börjar, och listan med avstånd dit.
+    /// TrueType: where the glyphs begin, and the list of offsets to them.
     Glyf { glyf: usize, loca: Vec<u8>, long: bool },
     Cff(Cff),
 }
 
 pub struct Font {
     source: Source,
-    /// Namn, plats och längd för alla tabeller.
+    /// Name, position and length of all tables.
     tables: Vec<Table>,
     outlines: Outlines,
     hmtx: Vec<u8>,
-    /// Tabellen från tecken till form, och dess sort.
+    /// The table from character to glyph, and its kind.
     cmap: (Vec<u8>, u16),
     pub units: f32,
     pub ascent: f32,
     metrics: u16,
-    /// Reglerna för skrifter läses först när de behövs.
+    /// The rules for scripts are not read until they are needed.
     gsub: OnceCell<Vec<u8>>,
     gpos: OnceCell<Vec<u8>>,
     kern: OnceCell<Vec<u8>>,
@@ -72,14 +72,14 @@ pub struct Font {
     parts: Cell<u32>,
 }
 
-/// Hur bokstäverna ser ut, utöver storleken.
+/// What the letters look like, apart from the size.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Face {
     pub bold: bool,
     pub italic: bool,
 }
 
-/// Ett färdigritat tecken: täckning per bildpunkt.
+/// A finished glyph: coverage per pixel.
 pub struct Glyph {
     pub left: i32,
     pub top: i32,
@@ -94,7 +94,7 @@ struct Point {
     on: bool,
 }
 
-/// Ritar konturer i typsnittets enheter, med avstånd från förra punkten.
+/// Draws outlines in the units of the font, with distances from the previous point.
 #[derive(Default)]
 pub struct Pen {
     shape: Shape,
@@ -110,7 +110,7 @@ impl Pen {
         ((x + y * self.lean) * self.scale + self.right, -y * self.scale)
     }
 
-    /// Börjar en ny kontur.
+    /// Starts a new contour.
     pub fn step(&mut self, dx: f32, dy: f32) {
         self.close();
         self.at = (self.at.0 + dx, self.at.1 + dy);
@@ -137,7 +137,7 @@ impl Pen {
         }
     }
 
-    /// Nästa kontur räknas från den sista punkten, inte från där den här började.
+    /// The next contour is counted from the last point, not from where this one began.
     pub fn close(&mut self) {
         if self.at != self.start {
             self.shape.line(self.place(self.at), self.place(self.start));
@@ -151,7 +151,7 @@ impl Font {
         Self::read(Source::Whole(data), 0)
     }
 
-    /// Typsnitt nummer `face` i en fil med ett eller flera.
+    /// Font number `face` in a file with one or more.
     pub fn open(path: &str, face: usize) -> Option<Self> {
         let file = std::fs::File::open(path).ok()?;
         let info = file.metadata().ok().filter(|m| m.is_file())?;
@@ -192,12 +192,12 @@ impl Font {
         cell.get_or_init(|| table(&self.source, &self.tables, name).unwrap_or_default())
     }
 
-    /// Reglerna för hur former byts ut.
+    /// The rules for how glyphs are substituted.
     pub fn gsub(&self) -> &[u8] {
         self.lazy(&self.gsub, b"GSUB")
     }
 
-    /// Reglerna för hur former flyttas.
+    /// The rules for how glyphs are moved.
     pub fn gpos(&self) -> &[u8] {
         self.lazy(&self.gpos, b"GPOS")
     }
@@ -215,11 +215,11 @@ impl Font {
         plan
     }
 
-    /// Hur mycket närmare två former ska stå, i den äldre tabellen för det.
+    /// How much closer two glyphs should be, in the older table for that.
     pub fn kern(&self, left: u16, right: u16) -> i32 {
         let d = self.lazy(&self.kern, b"kern");
         let find = || {
-            // Bara den vanliga sorten: en sorterad lista med par.
+            // Only the common kind: a sorted list of pairs.
             (u16_at(d, 0)? == 0 && u16_at(d, 8)? & 0xff07 == 1).then_some(())?;
             let key = usize::from(left) << 16 | usize::from(right);
             let (mut low, mut high) = (0, usize::from(u16_at(d, 10)?));
@@ -236,7 +236,7 @@ impl Font {
         find().unwrap_or(0)
     }
 
-    /// Vilka tecken en fil har, som början och slut. Läser inget annat ur den.
+    /// Which characters a file has, as start and end. Reads nothing else from it.
     pub fn ranges(path: &str) -> Option<Vec<(u32, u32)>> {
         let file = std::fs::File::open(path).ok()?;
         let size = file.metadata().ok()?.len() as usize;
@@ -306,7 +306,7 @@ impl Font {
         f32::from(u16_at(&self.hmtx, at).unwrap_or(0))
     }
 
-    /// Tecknets konturer. Ett tecken kan vara sammansatt av andra.
+    /// The contours of the glyph. A glyph can be composed of others.
     fn outline(&self, glyph: u16, out: &mut Vec<Vec<Point>>, depth: u32) -> Option<()> {
         let Outlines::Glyf { glyf, loca, long } = &self.outlines else { return None };
         let place = |n: usize| if *long { u32_at(loca, 4 * n) } else { Some(2 * usize::from(u16_at(loca, 2 * n)?)) };
@@ -342,7 +342,7 @@ impl Font {
             }
             flags.extend(std::iter::repeat_n(flag, times.min(count - flags.len())));
         }
-        // Först alla x, sedan alla y, som skillnader från förra punkten.
+        // First all x, then all y, as differences from the previous point.
         let mut axis = |short: u8, same: u8| {
             let mut value = 0i32;
             flags
@@ -381,7 +381,7 @@ impl Font {
                 at += 2;
                 (i16::from(*d.get(at - 2)? as i8), i16::from(*d.get(at - 1)? as i8))
             };
-            // Annars är talen punkter som ska mötas. Det är ovanligt.
+            // Otherwise the numbers are points that should meet. That is unusual.
             let (x, y) = if flags & 2 != 0 { (f32::from(x), f32::from(y)) } else { (0.0, 0.0) };
             let mut next = || {
                 at += 2;
@@ -412,7 +412,7 @@ impl Font {
         Some(())
     }
 
-    /// Ritar en form. `right` flyttar den en del av en bildpunkt åt höger.
+    /// Draws a glyph. `right` moves it a fraction of a pixel to the right.
     pub fn draw(&self, glyph: u16, size: f32, lean: f32, right: f32) -> Glyph {
         let scale = size / self.units;
         let mut pen = Pen { scale, lean, right, ..Pen::default() };
@@ -434,7 +434,7 @@ impl Font {
 
 type Table = ([u8; 4], usize, usize);
 
-/// Alla tabeller i typsnitt nummer `face`.
+/// All tables in font number `face`.
 fn tables(source: &Source, face: usize) -> Option<Vec<Table>> {
     let base = if source.read(0, 4)? == b"ttcf" {
         let count = u32_at(&source.read(8, 4)?, 0)?;
@@ -448,7 +448,7 @@ fn tables(source: &Source, face: usize) -> Option<Vec<Table>> {
     Some(rows.chunks_exact(16).filter_map(row).collect())
 }
 
-/// Tabellen från tecken till form, och dess sort.
+/// The table from character to glyph, and its kind.
 fn characters(source: &Source, tables: &[Table]) -> Option<(Vec<u8>, u16)> {
     let &(_, cmap, size) = tables.iter().find(|t| t.0 == *b"cmap")?;
     let rows = source.read(cmap, 4)?;
@@ -456,26 +456,26 @@ fn characters(source: &Source, tables: &[Table]) -> Option<(Vec<u8>, u16)> {
     let maps = rows.chunks_exact(8).filter_map(|row| {
         let from = u32_at(row, 4)?;
         let kind = u16_at(&source.read(cmap + from, 2)?, 0)?;
-        // Bara Unicode: plattform 0, eller 3 med 1 eller 10.
+        // Only Unicode: platform 0, or 3 with 1 or 10.
         let unicode = matches!((u16_at(row, 0)?, u16_at(row, 2)?), (0, _) | (3, 1 | 10));
         (unicode && matches!(kind, 4 | 12)).then_some((from, kind))
     });
     let (from, kind) = maps.max_by_key(|m| m.1)?;
     let head = source.read(cmap + from, 8)?;
-    // Längden i format 4 kan vara fel i stora typsnitt.
+    // The length in format 4 can be wrong in large fonts.
     let length = if kind == 12 { u32_at(&head, 4)? } else { usize::from(u16_at(&head, 2)?).max(0x1_0000) };
     let rest = size.checked_sub(from)?.min(source.len().checked_sub(cmap + from)?);
     Some((source.read(cmap + from, length.min(rest))?, kind))
 }
 
-/// En hel tabell.
+/// A whole table.
 fn table(source: &Source, tables: &[Table], name: &[u8; 4]) -> Option<Vec<u8>> {
     let &(_, at, size) = tables.iter().find(|t| t.0 == *name)?;
     source.read(at, size.min(source.len().checked_sub(at)?))
 }
 
 impl Glyph {
-    /// Tjockare åt alla håll: det mörkaste inom en cirkel runt varje punkt.
+    /// Thicker in all directions: the darkest within a circle around each pixel.
     pub fn grown(&self, by: f32) -> Self {
         if self.width == 0 {
             return Self { cover: Vec::new(), ..*self };
@@ -501,7 +501,7 @@ impl Glyph {
         for dy in 0..=2 * edge {
             let off = dy.abs_diff(edge) as f32;
             let half = (by * by - off * off).max(0.0).sqrt();
-            // Kanten blir mjuk av att den yttersta punkten bara tas med till en del.
+            // The edge is soft because the outermost pixel only counts in part.
             let whole = if off <= by { 1.0 } else { 1.0 - (off - by) };
             add(dy, half as usize, whole);
             if half as usize + 1 <= edge {
@@ -512,7 +512,7 @@ impl Glyph {
     }
 }
 
-/// Raka och böjda bitar. Mellan två böjpunkter ligger en osynlig punkt på linjen.
+/// Straight and curved pieces. Between two control points there is an implied point on the line.
 fn contour(points: &[Point], pen: &mut Pen) {
     let place = |p: &Point| ((p.x + p.y * pen.lean) * pen.scale + pen.right, -p.y * pen.scale);
     let shape = &mut pen.shape;
@@ -558,7 +558,7 @@ mod tests {
         let sum = |g: &Glyph| g.cover.iter().map(|&c| u32::from(c)).sum::<u32>();
         let (a, ring) = (fonts.glyph('A', 40.0), fonts.glyph('Å', 40.0));
         assert!(ring.top < a.top && sum(&ring) > sum(&a));
-        // Ett streck är fyllt, ett O har hål.
+        // A bar is filled, an O has a hole.
         let bar = fonts.glyph('|', 40.0);
         assert!(bar.cover.contains(&255));
         let o = fonts.glyph('O', 40.0);

@@ -1,27 +1,27 @@
-//! Vad låten heter, från det att den hörs och inte från det att den är läst.
+//! What the song is called, from when it is heard and not from when it is read.
 use super::{Player, SECOND};
 use crate::demux::Tags;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Så många byten kan vänta. Radio byter låt några gånger i timmen.
+/// This many changes can wait. Radio changes song a few times an hour.
 const MOST: usize = 100;
 
 #[derive(Default)]
 pub struct Songs {
-    /// Från vilken tid det gäller. Den första kan redan ha börjat.
+    /// From which time it applies. The first may already have started.
     list: VecDeque<(i64, Arc<Tags>)>,
-    /// Det som filen eller strömmen själv säger.
+    /// What the file or the stream itself says.
     own: Option<Arc<Tags>>,
     station: Option<String>,
 }
 
 impl Songs {
-    /// Från `time` gäller det här, eller genast om inget har kommit än.
+    /// This applies from `time`, or at once if nothing has come yet.
     fn add(&mut self, time: Option<i64>, tags: Arc<Tags>) {
         let time = time.filter(|_| !self.list.is_empty()).unwrap_or(i64::MIN);
-        // Efter en spolning bakåt är det som låg framför inte längre sant.
+        // After a seek backwards, what lay ahead is no longer true.
         self.list.retain(|l| l.0 < time);
         if self.list.len() >= MOST {
             self.list.pop_front();
@@ -29,7 +29,7 @@ impl Songs {
         self.list.push_back((time, tags));
     }
 
-    /// Det läsaren har just nu. Falskt när det inte är något nytt.
+    /// What the reader has right now. False when it is nothing new.
     pub fn read(&mut self, tags: Option<&Arc<Tags>>, time: Option<i64>) -> bool {
         let same = match (tags, &self.own) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -46,7 +46,7 @@ impl Songs {
         !same
     }
 
-    /// Radion säger vad som spelas.
+    /// The radio station says what is playing.
     pub fn title(&mut self, title: &str, time: Option<i64>) {
         let old = self.list.back().map(|l| l.1.clone()).unwrap_or_default();
         if old.get("title").unwrap_or("") != title {
@@ -64,14 +64,14 @@ impl Songs {
         }
     }
 
-    /// En ny låt läses från `time`. Ger det som gällde den förra.
+    /// A new song is read from `time`. Returns what applied to the previous one.
     pub fn next(&mut self, time: i64) -> Self {
         let old = Self { list: self.list.clone(), own: self.own.take(), station: self.station.take() };
         self.add(Some(time), Arc::default());
         old
     }
 
-    /// Tiderna räknas om, så att `base` blir noll.
+    /// The times are recalculated so that `base` becomes zero.
     pub fn shift(&mut self, base: i64) {
         self.list.iter_mut().for_each(|l| l.0 = l.0.saturating_sub(base));
     }
@@ -82,12 +82,12 @@ impl Songs {
 }
 
 impl Player {
-    /// Titel, artist, omslag och annat om det som hörs nu. Samma `Arc` så
-    /// länge inget ändras.
+    /// Title, artist, cover and more about what is heard now. The same `Arc` as
+    /// long as nothing changes.
     pub fn tags(&self) -> Option<Arc<Tags>> {
         let state = self.shared.lock();
         let time = state.time(Instant::now()).map_or(f64::MIN, |t| t + 0.1 * SECOND as f64);
-        // Allt om nästa låt byts samtidigt, när den hörs.
+        // Everything about the next song changes at the same time, when it is heard.
         let time = state.crossing().map_or(time, |to| time.min(to as f64 - 1.0));
         state.songs.at(time).filter(|t| !t.is_empty()).cloned()
     }

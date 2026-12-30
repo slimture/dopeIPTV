@@ -1,10 +1,10 @@
-//! Rörelse för hela bilden (GMC, ISO 14496-2, 7.8): upp till tre av bildens hörn
-//! säger vart de har flyttat sig, och varje punkt följer med.
+//! Motion for the whole picture (GMC, ISO 14496-2, 7.8): up to three of the picture's corners
+//! say where they have moved, and every pixel follows along.
 use super::motion::View;
 use super::tables::TABLES;
 use crate::video::mpeg2::bits::Bits;
 
-/// Hur mycket punkterna har flyttat sig, i halva bildpunkter.
+/// How much the points have moved, in half pixels.
 #[derive(Clone, Copy, Default)]
 pub struct Trajectory([[i32; 2]; 3]);
 
@@ -23,8 +23,8 @@ impl Trajectory {
     }
 }
 
-/// Var en punkt hämtas: `start`, och så mycket mer för varje steg åt höger och
-/// nedåt, allt förstorat med `1 << shift`.
+/// Where a pixel is fetched: `start`, and this much more for each step to the right and down,
+/// all scaled up by `1 << shift`.
 #[derive(Clone, Copy)]
 struct Plane {
     start: [i64; 2],
@@ -35,23 +35,23 @@ struct Plane {
 
 pub struct Warp {
     planes: [Plane; 2],
-    /// Log2 av delarna en bildpunkt räknas i.
+    /// Log2 of the parts a pixel is counted in.
     accuracy: u32,
 }
 
-/// Till närmaste heltal, och från noll när det är mitt emellan.
+/// To the nearest integer, and away from zero when halfway between.
 fn round_div(a: i64, b: i64) -> i64 {
     (a.abs() + b / 2) / b * a.signum()
 }
 
 impl Warp {
-    /// 7.8.4 och 7.8.5. Bilden börjar i noll, så de termerna är borta.
+    /// 7.8.4 and 7.8.5. The picture starts at zero, so those terms are gone.
     pub fn new(trajectory: &Trajectory, (points, accuracy): (usize, u32), (width, height): (usize, usize)) -> Self {
         let (w, h) = (width as i64, height as i64);
         let s = 1i64 << accuracy;
         let r = 16 / s;
         let d = trajectory.0.map(|p| p.map(i64::from));
-        // Hörnen i den förra bilden: uppe till vänster, uppe till höger, nere till vänster.
+        // The corners in the previous picture: top left, top right, bottom left.
         let corner = |x: i64, y: i64, more: usize| {
             let moved = |axis: usize| d[0][axis] + if more > 0 { d[more][axis] } else { 0 };
             [s / 2 * (2 * x + moved(0)), s / 2 * (2 * y + moved(1))]
@@ -62,7 +62,7 @@ impl Warp {
         if points < 2 {
             return Self { planes: flat, accuracy };
         }
-        // Hörnen flyttas ut till en bild vars sidor är tvåpotenser, i sextondelar.
+        // The corners are moved out to a picture whose sides are powers of two, in sixteenths.
         let (alpha, beta) = (width.next_power_of_two().ilog2(), height.next_power_of_two().ilog2());
         let (w2, h2) = (1i64 << alpha, 1i64 << beta);
         let one = corner(w, 0, 1);
@@ -75,7 +75,7 @@ impl Warp {
         let across = [right[0] - r * zero[0], right[1] - r * zero[1]];
         let rho = 4 - accuracy;
         let (across, down, shift) = if points == 2 {
-            // Bara vridning och storlek: nedåt är som åt höger, ett kvarts varv vridet.
+            // Only rotation and scale: down is like right, turned a quarter turn.
             (across, [-across[1], across[0]], alpha + rho)
         } else {
             let two = corner(0, h, 2);
@@ -85,14 +85,14 @@ impl Warp {
             (across.map(|v| v << (beta - least)), down, alpha + beta + rho - least)
         };
         let luma = Plane { start: zero.map(|z| (z << shift) + (1 << (shift - 1))), right: across, down, shift };
-        // Färgens punkter ligger mitt emellan ljusets, i dubbelt så stora steg.
+        // The chroma pixels are halfway between the luma ones, in steps twice as large.
         let whole = 1i64 << (shift - rho);
         let start = |n: usize| across[n] + down[n] + 2 * whole * r * zero[n] - 16 * whole + (1 << (shift + 1));
         let chroma = Plane { start: [start(0), start(1)], right: across.map(|v| 4 * v), down: down.map(|v| 4 * v), shift: shift + 2 };
         Self { planes: [luma, chroma], accuracy }
     }
 
-    /// Ett block på `size` punkter, i ljuset (0) eller i en av färgerna (1).
+    /// A block of `size` pixels, in luma (0) or in one of the chroma planes (1).
     pub fn fetch(&self, plane: usize, from: &View, (x, y): (usize, usize), size: usize, rounding: i32, out: &mut [u8]) {
         let p = &self.planes[plane];
         let s = 1i32 << self.accuracy;
@@ -115,7 +115,7 @@ impl Warp {
         }
     }
 
-    /// Blockets rörelse i genomsnitt, som grannarna förutsäger sina ur.
+    /// The block's motion on average, which the neighbors predict theirs from.
     pub fn average(&self, (x, y): (usize, usize), quarter: bool, f_code: u32) -> [i16; 2] {
         let p = &self.planes[0];
         let finer = u32::from(quarter);

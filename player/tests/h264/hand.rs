@@ -1,6 +1,6 @@
-//! Strömmar skrivna för hand efter standarden, för det som libx264
-//! aldrig gör. Vad som ska komma ut är härlett ur standarden och står
-//! som text i varje test; FFmpeg avkodar samma ström som kontroll.
+//! Streams written by hand from the standard, for what libx264
+//! never does. What must come out is derived from the standard and is
+//! written as text in each test; FFmpeg decodes the same stream as a check.
 use crate::probe::{self, Pic, Script};
 use crate::tools::{self, Output};
 use crate::writer::{self, Mb};
@@ -11,7 +11,7 @@ use dopeplayer::video::h264::{Picture, Structure, Trust};
 
 #[test]
 fn enkla_helbilder() {
-    // Två referenser: bild 1 faller bort när bild 4 är avkodad.
+    // Two references: picture 1 drops out when picture 4 is decoded.
     let pics = vec![Pic::idr(), Pic::p(1, 4, 1), Pic::b(2, 2, 1, 1), Pic::p(2, 8, 2), Pic::b(3, 6, 2, 2)];
     let (shown, _) = probe::run(&Script::new(probe::sps(false, 2, 1), pics));
     assert_eq!(shown, "1; 3 1 2; 2 1; 5 2 4 4 2; 4 2 1");
@@ -19,8 +19,8 @@ fn enkla_helbilder() {
 
 #[test]
 fn faltpar_med_p_falt() {
-    // Varje fält har sin plats i listan: först ett av samma slag som det
-    // som avkodas, sedan vartannat (8.2.4.2.5). Två helbilder ryms.
+    // Each field has its place in the list: first one of the same parity as the one
+    // being decoded, then alternating (8.2.4.2.5). Two frames fit.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -39,9 +39,9 @@ fn faltpar_med_p_falt() {
 
 #[test]
 fn faltpar_med_b_falt() {
-    // B-fält ordnar sina listor efter bildordning (8.2.4.2.4). Bild 9
-    // och 10 är ett B-par som själv är referens: det andra fältet har
-    // det första i sina listor.
+    // B fields order their lists by picture order (8.2.4.2.4). Pictures 9
+    // and 10 are a B pair that is itself a reference: the second field has
+    // the first in its lists.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -69,8 +69,8 @@ fn faltpar_med_b_falt() {
 
 #[test]
 fn helbilder_och_faltpar_om_vartannat() {
-    // En helbild hämtar varje rad ur fältet raden hör till, och ett fält
-    // ser en helbild som två fält.
+    // A frame fetches each row from the field the row belongs to, and a field
+    // sees a frame as two fields.
     let pics = vec![
         Pic::idr(),
         Pic::p(1, 2, 2).top(),
@@ -87,8 +87,8 @@ fn helbilder_och_faltpar_om_vartannat() {
 
 #[test]
 fn ensamt_falt_bland_faltpar() {
-    // Bild 3 är ett övre fält som aldrig får något nedre. Fälten efter
-    // det kan hämta från det som från vilket fält som helst.
+    // Picture 3 is a top field that never gets a bottom one. The fields after
+    // it can fetch from it as from any field.
     let pics =
         vec![Pic::idr().top(), Pic::p(0, 1, 1).bottom(), Pic::p(1, 2, 2).top(), Pic::p(2, 4, 3).top(), Pic::p(2, 5, 4).bottom()];
     let script = Script::new(probe::sps(true, 3, 0), pics);
@@ -96,7 +96,7 @@ fn ensamt_falt_bland_faltpar() {
     assert_eq!(probe::text(&ours), "1 / 2 1; 3 1 2 / -; 4 3 2 1 / 5 2 4 3 1");
     let lone = output.shown()[1];
     assert_eq!((lone.poc, lone.field_coded, lone.bottom_field_first()), ([Some(2), None], true, false));
-    // FFmpeg visar aldrig ett ensamt fält, men har det kvar som referens.
+    // FFmpeg never shows a lone field, but keeps it as a reference.
     let paired: Vec<_> = ours.into_iter().filter(|rows| rows.iter().all(Option::is_some)).collect();
     let theirs = probe::seen(&script, &script.stream());
     assert!(probe::same(&paired, &theirs), "FFmpeg: {}", probe::text(&theirs));
@@ -104,10 +104,10 @@ fn ensamt_falt_bland_faltpar() {
 
 #[test]
 fn ensamt_falt_fore_helbild() {
-    // Bild 5 är ett ensamt övre fält. Helbilder kan inte hämta från det
-    // (8.2.4.2.1), men det räknas i det glidande fönstret, och fält kan
-    // hämta från det. Här finns inget facit utöver standarden: FFmpeg
-    // ställer fältet i helbildernas lista och kallar det sedan saknat.
+    // Picture 5 is a lone top field. Frames cannot fetch from it
+    // (8.2.4.2.1), but it counts in the sliding window, and fields can
+    // fetch from it. Here there is no reference beyond the standard: FFmpeg
+    // puts the field in the list of the frames and then calls it missing.
     let pics = vec![
         Pic::idr(),
         Pic::p(1, 2, 2).top(),
@@ -125,21 +125,21 @@ fn ensamt_falt_fore_helbild() {
 
 #[test]
 fn langa_referenser_och_alla_operationer() {
-    // Bild 1 är lång referens från början. Sedan en operation i taget.
+    // Picture 1 is a long-term reference from the start. Then one operation at a time.
     let pics = vec![
         Pic { marking: Marking::Idr { no_output_of_prior_pics: false, long_term_reference: true }, ..Pic::idr() },
         Pic::p(1, 2, 1),
-        // 4: tre långa index. 3: bild 2 blir lång med index 1.
+        // 4: three long-term indices. 3: picture 2 becomes long-term with index 1.
         Pic::p(2, 4, 2).mmco(&[Mmco::MaxLongIndex(3), Mmco::ShortToLong(0, 1)]),
-        // 6: bilden själv blir lång med index 2.
+        // 6: the picture itself becomes long-term with index 2.
         Pic::p(3, 6, 3).mmco(&[Mmco::CurrentToLong(2)]),
-        // 2: långa bild 2 släpps. 1: korta bild 3 släpps.
+        // 2: long-term picture 2 is released. 1: short-term picture 3 is released.
         Pic::p(4, 8, 4).mmco(&[Mmco::ForgetLong(1), Mmco::ForgetShort(1)]),
-        // 4: bara index 0 får finnas kvar, så bild 4 släpps.
+        // 4: only index 0 may remain, so picture 4 is released.
         Pic::p(5, 10, 3).mmco(&[Mmco::MaxLongIndex(1)]),
-        // 3: bild 5 tar över index 0 från bild 1.
+        // 3: picture 5 takes over index 0 from picture 1.
         Pic::p(6, 12, 3).mmco(&[Mmco::ShortToLong(1, 0)]),
-        // 5: allt släpps, och bilden räknas som nummer 0 med bildordning 0.
+        // 5: everything is released, and the picture counts as number 0 with picture order 0.
         Pic::p(7, 14, 3).mmco(&[Mmco::Reset]),
         Pic::p(1, 2, 1),
     ];
@@ -150,21 +150,21 @@ fn langa_referenser_och_alla_operationer() {
 
 #[test]
 fn langa_referenser_i_falt() {
-    // Fält numreras 2n+1 för samma slag som det som avkodas och 2n för
-    // det andra slaget, både korta (PicNum) och långa (LongTermPicNum).
+    // Fields are numbered 2n+1 for the same parity as the one being decoded and 2n for
+    // the other parity, both short-term (PicNum) and long-term (LongTermPicNum).
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
-        // Båda fälten i första bilden blir långa med index 0.
+        // Both fields in the first picture become long-term with index 0.
         Pic::p(1, 2, 2).top().mmco(&[Mmco::MaxLongIndex(1), Mmco::ShortToLong(1, 0), Mmco::ShortToLong(2, 0)]),
-        // Det övre av dem släpps igen: det har nummer 0 sett från ett nedre fält.
+        // The top one of them is released again: it has number 0 seen from a bottom field.
         Pic::p(1, 3, 3).bottom().mmco(&[Mmco::ForgetLong(0)]),
         Pic::p(2, 4, 3).top(),
-        // Bilden med frame_num 1 blir lång med index 1.
+        // The picture with frame_num 1 becomes long-term with index 1.
         Pic::p(2, 5, 4).bottom().mmco(&[Mmco::MaxLongIndex(2), Mmco::ShortToLong(1, 1), Mmco::ShortToLong(2, 1)]),
-        // Fullt: den enda korta bilden faller ur fönstret efter bild 7.
+        // Full: the only short-term picture falls out of the window after picture 7.
         Pic::p(3, 6, 5).top(),
-        // Bara index 0 får finnas kvar.
+        // Only index 0 may remain.
         Pic::p(3, 7, 4).bottom().mmco(&[Mmco::MaxLongIndex(1)]),
         Pic::p(4, 8, 3).top(),
         Pic::p(4, 9, 4).bottom(),
@@ -177,9 +177,9 @@ fn langa_referenser_i_falt() {
 
 #[test]
 fn operationer_pa_bildens_egna_falt() {
-    // Andra fältet släpper sitt första fält (bild 6) eller ett fält i en
-    // annan bild (bild 8). En bild med bara ett fält kvar finns för fält
-    // men inte för helbilder.
+    // The second field releases its first field (picture 6) or a field in
+    // another picture (picture 8). A picture with only one field left exists for fields
+    // but not for frames.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -198,12 +198,12 @@ fn operationer_pa_bildens_egna_falt() {
 
 #[test]
 fn langt_faltpar_dar_andra_faltet_sager_det() {
-    // När första fältet i ett par är lång referens ska det andra säga
-    // samma sak med operation 6 (7.4.3.3), och då är båda fälten långa
-    // (8.2.5.4.6). Här finns inget facit utöver standarden: FFmpeg
-    // släpper det första fältet när det andra kommer med operation 6.
+    // When the first field in a pair is a long-term reference the second must say
+    // the same with operation 6 (7.4.3.3), and then both fields are long-term
+    // (8.2.5.4.6). Here there is no reference beyond the standard: FFmpeg
+    // releases the first field when the second comes with operation 6.
     let long = Marking::Idr { no_output_of_prior_pics: false, long_term_reference: true };
-    // Första bilden är lång från början.
+    // The first picture is long-term from the start.
     let pics = vec![
         Pic { marking: long, ..Pic::idr() }.top(),
         Pic::p(0, 1, 1).bottom().mmco(&[Mmco::CurrentToLong(0)]),
@@ -212,7 +212,7 @@ fn langt_faltpar_dar_andra_faltet_sager_det() {
     ];
     let (ours, _) = probe::ours(&Script::new(probe::sps(true, 4, 1), pics));
     assert_eq!(probe::text(&ours), "1 / 2 1; 3 1 2 / 4 3 2 1");
-    // Ett par blir långt när det avkodas (bild 5 och 6).
+    // A pair becomes long-term when it is decoded (pictures 5 and 6).
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -225,7 +225,7 @@ fn langt_faltpar_dar_andra_faltet_sager_det() {
     ];
     let (ours, _) = probe::ours(&Script::new(probe::sps(true, 3, 0), pics));
     assert_eq!(probe::text(&ours), "1 / 2 1; 3 1 2 / 4 3 2 1; 5 3 4 2 / 6 4 3 2 5; 7 3 4 5 2 6 / 8 7 2 5 6");
-    // Andra fältet gör först det första långt (operation 3) och sedan sig självt.
+    // The second field first makes the first one long-term (operation 3) and then itself.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -241,19 +241,19 @@ fn langt_faltpar_dar_andra_faltet_sager_det() {
 
 #[test]
 fn andrade_listor_over_nummergransen() {
-    // frame_num går runt efter 16 bilder, och ändringarna i listan
-    // räknar förbi gränsen åt båda håll (8.2.4.3.1).
+    // frame_num wraps after 16 pictures, and the changes in the list
+    // count past the limit in both directions (8.2.4.3.1).
     let mut pics = vec![Pic::idr()];
     let mut frames = vec!["1".to_string()];
     for n in 2..=16u32 {
         pics.push(Pic::p(n - 1, 2 * (n as i32 - 1), (n - 1).min(4) as u8));
         frames.push((n.saturating_sub(4).max(1)..=n).rev().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
     }
-    // Bild 17 har frame_num 0: 0 - 3 blir 13, sedan 14, sedan 12.
+    // Picture 17 has frame_num 0: 0 - 3 becomes 13, then 14, then 12.
     pics.push(Pic::p(0, 32, 4).change(0, &[Modification::Subtract(2), Modification::Add(0), Modification::Subtract(1)]));
     frames.push("17 14 15 13 16".into());
-    // Bild 18 har frame_num 1: 1 - 2 blir 15, och 15 + 16 blir 15 igen.
-    // Samma bild får då stå på två platser.
+    // Picture 18 has frame_num 1: 1 - 2 becomes 15, and 15 + 16 becomes 15 again.
+    // The same picture is then in two places.
     pics.push(Pic::p(1, 34, 4).change(0, &[Modification::Subtract(1), Modification::Add(15)]));
     frames.push("18 16 16 17 15".into());
     let (shown, _) = probe::run(&Script::new(probe::sps(false, 4, 0), pics));
@@ -269,8 +269,8 @@ fn b_falt_med_langa_referenser_och_andrade_listor() {
         Pic::p(1, 9, 3).bottom(),
         Pic::p(2, 16, 4).top(),
         Pic::p(2, 17, 5).bottom(),
-        // Långa nummer 1 är övre fältet i bild 1; korta nummer 7 - 5 = 2
-        // är nedre fältet i bilden med frame_num 1.
+        // Long-term number 1 is the top field in picture 1; short-term number 7 - 5 = 2
+        // is the bottom field in the picture with frame_num 1.
         Pic::b(3, 12, 6, 6).top().change(0, &[Modification::LongTerm(1)]).change(1, &[Modification::Subtract(4)]),
         Pic::b(3, 13, 2, 2).bottom(),
     ];
@@ -281,8 +281,8 @@ fn b_falt_med_langa_referenser_och_andrade_listor() {
 
 #[test]
 fn lika_listor_byter_plats_pa_de_tva_forsta() {
-    // När allt ligger före B-bilden blir lista 1 som lista 0, och då
-    // byter dess två första plats, före avkortningen (8.2.4.2.3).
+    // When everything is before the B picture, list 1 becomes the same as list 0, and then
+    // its first two places are swapped, before the truncation (8.2.4.2.3).
     let long = Marking::Idr { no_output_of_prior_pics: false, long_term_reference: true };
     let pics = vec![
         Pic { marking: long, ..Pic::idr() },
@@ -296,8 +296,8 @@ fn lika_listor_byter_plats_pa_de_tva_forsta() {
     assert_eq!(shown, "1; 2 1; 6 2 3 2; 3 2 1; 5 3 2 2; 4 3 2 1 2 3 1");
 }
 
-/// Bildordningen för varje avkodad bild: fältets egen, eller övre och
-/// nedre för en helbild.
+/// The picture order of each decoded picture: the field's own, or top and
+/// bottom for a frame.
 fn orders(output: &Output) -> Vec<Vec<i32>> {
     let own = |p: &Picture| match p.structure {
         Structure::Frame => p.poc.to_vec(),
@@ -309,8 +309,8 @@ fn orders(output: &Output) -> Vec<Vec<i32>> {
 
 #[test]
 fn bildordning_typ_1_i_helbilder() {
-    // Bildordningen räknas ur frame_num (8.2.1.2): referensbilderna går
-    // i en cykel om +4 och +8, och andra bilder ligger 2 före.
+    // The picture order is computed from frame_num (8.2.1.2): the reference pictures go
+    // in a cycle of +4 and +8, and other pictures are 2 before.
     let sps = Sps {
         pic_order_cnt_type: 1,
         offset_for_non_ref_pic: -2,
@@ -320,17 +320,17 @@ fn bildordning_typ_1_i_helbilder() {
     };
     let mut pics = vec![
         Pic::idr(),
-        // delta_pic_order_cnt[ 1 ] flyttar bara det nedre fältet: 4 + 1 + 2 = 7.
+        // delta_pic_order_cnt[ 1 ] moves only the bottom field: 4 + 1 + 2 = 7.
         Pic::p(1, 0, 1).delta(2),
         Pic::b(2, 0, 1, 1),
         Pic::p(2, 0, 2),
-        // delta_pic_order_cnt[ 0 ] flyttar bilden: 12 - 2 - 3 = 7. Här
-        // kommer det nedre fältet före det övre: 7 + 1 - 2 = 6.
+        // delta_pic_order_cnt[ 0 ] moves the picture: 12 - 2 - 3 = 7. Here
+        // the bottom field comes before the top one: 7 + 1 - 2 = 6.
         Pic::b(3, -3, 2, 2).delta(-2),
         Pic::b(3, 0, 2, 2),
         Pic::p(3, 2, 2),
     ];
-    // frame_num går runt, och FrameNumOffset håller räkningen.
+    // frame_num wraps, and FrameNumOffset keeps the count.
     pics.extend((4..18).map(|n| Pic::p(n % 16, 0, 2)));
     pics.extend([Pic::b(2, 0, 2, 2), Pic::p(2, 0, 2)]);
     let script = Script::new(sps, pics);
@@ -341,7 +341,7 @@ fn bildordning_typ_1_i_helbilder() {
     frames.extend(["22 20 21 21 20", "21 20 19", "23 21 20"].map(String::from));
     assert_eq!(shown, frames.join("; "));
     let mut tops = vec![0, 4, 2, 12, 7, 10, 18];
-    // absFrameNum 4 till 17: tolv per varv, och 4 eller 12 in i varvet.
+    // absFrameNum 4 to 17: twelve per cycle, and 4 or 12 into the cycle.
     tops.extend((4..18).map(|n| 12 * ((n - 1) / 2) + if n % 2 == 1 { 4 } else { 12 }));
     tops.extend([98, 108]);
     let mut expected: Vec<Vec<i32>> = tops.iter().map(|&top| vec![top, top + 1]).collect();
@@ -382,12 +382,12 @@ fn bildordning_typ_1_i_falt() {
 
 #[test]
 fn bildordning_typ_2_i_falt() {
-    // Bildordningen är avkodningsordningen: två gånger bildens nummer i
-    // referensernas räkning, och ett mindre för andra bilder (8.2.1.3).
+    // The picture order is the decoding order: twice the picture's number in
+    // the count of the references, and one less for other pictures (8.2.1.3).
     let mut pics = vec![Pic::idr().top(), Pic::p(0, 0, 1).bottom()];
     let mut frames = vec!["1 / 2 1".to_string()];
     let mut expected = vec![0, 0];
-    // Övre fältet i det senaste referensparet.
+    // The top field in the latest reference pair.
     let mut last = 1;
     for n in 1..=20u32 {
         let top = pics.len() + 1;
@@ -396,7 +396,7 @@ fn bildordning_typ_2_i_falt() {
         expected.extend([2 * n as i32; 2]);
         last = top;
         if n % 4 == 0 {
-            // Ett par som inte är referens har nästa referensbilds frame_num.
+            // A pair that is not a reference has the frame_num of the next reference picture.
             let top = pics.len() + 1;
             pics.extend([Pic::p((n + 1) % 16, 0, 2).top().unused(), Pic::p((n + 1) % 16, 0, 2).bottom().unused()]);
             frames.push(format!("{top} {last} {} / {} {} {last}", last + 1, top + 1, last + 1));
@@ -411,16 +411,16 @@ fn bildordning_typ_2_i_falt() {
 
 #[test]
 fn luckor_i_frame_num() {
-    // Strömmen får hoppa över nummer. Bilderna som saknas tar plats i
-    // fönstret (8.2.5.2) och står i P-listorna, men inte i B-listorna
-    // när bildordningen är av typ 0. Blocken hämtar bara från bilder
-    // som finns.
+    // The stream may skip numbers. The missing pictures take up places in
+    // the window (8.2.5.2) and are in the P lists, but not in the B lists
+    // when the picture order is of type 0. The blocks fetch only from pictures
+    // that exist.
     let pics = |b: Pic| {
         vec![
             Pic::idr(),
             Pic::p(1, 2, 1),
             Pic::p(2, 4, 2),
-            // Nummer 3 och 4 saknas: listan är [4, 3, bild 3].
+            // Numbers 3 and 4 are missing: the list is [4, 3, picture 3].
             Pic::p(5, 10, 3).only(&[2], &[]),
             Pic::p(6, 12, 3).only(&[0], &[]),
             b,
@@ -432,7 +432,7 @@ fn luckor_i_frame_num() {
     assert_eq!(probe::text(&ours), "1; 2 1; 3 2 1; 4 3; 6 4 5 5 4; 5 4; 7 5 4");
     let pictures = output.pictures();
     assert_eq!(pictures.iter().map(|p| p.gap).collect::<Vec<_>>(), [0, 0, 0, 2, 0, 0, 0]);
-    // Bilderna som saknas syns bland referenserna, utan yta.
+    // The missing pictures are visible among the references, without a surface.
     let missing = |n: usize| pictures[n].refs.iter().filter(|f| f.non_existing).map(|f| f.frame_num).collect::<Vec<_>>();
     assert_eq!([missing(3), missing(4), missing(5), missing(6)], [vec![3, 4], vec![3, 4], vec![4], vec![4]]);
     let numbers = |n: usize| -> Vec<_> {
@@ -442,16 +442,16 @@ fn luckor_i_frame_num() {
     assert_eq!(numbers(3), [Some(4), Some(3), Some(2)]);
     assert_eq!((output.frontend.losses, output.shown().len()), (0, 7));
     assert!(output.shown().iter().all(|s| s.trust == Trust::Safe));
-    // FFmpeg gör riktiga bilder av dem som saknas och ställer dem också
-    // i B-listorna. Utan blocket på den platsen är vi överens.
+    // FFmpeg makes real pictures of the missing ones and puts them
+    // in the B lists too. Without the block in that place we agree.
     let (shown, _) = probe::run(&Script::new(sps, pics(Pic::b(7, 11, 2, 2).only(&[0], &[0, 1]))));
     assert_eq!(shown, "1; 2 1; 3 2 1; 4 3; 6 4 5 4; 5 4; 7 5 4");
 }
 
 #[test]
 fn luckor_med_bildordning_typ_1() {
-    // Med bildordning av typ 1 får bilderna som saknas en bildordning,
-    // och står då också i B-listorna: [nr 4, nr 3, bild 4] och omvänt.
+    // With picture order of type 1 the missing pictures get a picture order,
+    // and are then in the B lists too: [no. 4, no. 3, picture 4] and reversed.
     let sps = Sps {
         pic_order_cnt_type: 1,
         offset_for_non_ref_pic: -2,
@@ -477,8 +477,8 @@ fn luckor_med_bildordning_typ_1() {
 
 #[test]
 fn bildordning_och_frame_num_gar_runt() {
-    // I P B P B ... med 16 som gräns för både pic_order_cnt_lsb och
-    // frame_num. P-bild k är bild 2k och B-bilden före den bild 2k+1.
+    // I P B P B ... with 16 as the limit for both pic_order_cnt_lsb and
+    // frame_num. P picture k is picture 2k and the B picture before it picture 2k+1.
     let mut pics = vec![Pic::idr()];
     let mut frames = vec!["1".to_string()];
     for k in 1..=40i32 {
@@ -500,7 +500,7 @@ fn bildordning_och_frame_num_gar_runt() {
 
 #[test]
 fn bild_fore_idr_bilden_i_visningsordning() {
-    // pic_order_cnt_lsb 62 av 64 strax efter 4 är två steg bakåt: -2.
+    // pic_order_cnt_lsb 62 of 64 right after 4 is two steps back: -2.
     let pics = vec![Pic::idr(), Pic::p(1, 4, 1), Pic::b(2, 62, 2, 2)];
     let (shown, output) = probe::run(&Script::new(probe::sps(false, 2, 2), pics));
     assert_eq!(shown, "3 1 2 2 1; 1; 2 1");
@@ -509,9 +509,9 @@ fn bild_fore_idr_bilden_i_visningsordning() {
 
 #[test]
 fn idr_bild_som_kastar_det_som_inte_visats() {
-    // no_output_of_prior_pics_flag: bild 2 och 3 väntar på att visas när
-    // bild 4 kommer, och ska då bort utan att visas (C.4.4). Här finns
-    // inget facit utöver standarden: FFmpeg visar dem ändå.
+    // no_output_of_prior_pics_flag: pictures 2 and 3 are waiting to be shown when
+    // picture 4 comes, and must then go without being shown (C.4.4). Here there is
+    // no reference beyond the standard: FFmpeg shows them anyway.
     let quiet = Marking::Idr { no_output_of_prior_pics: true, long_term_reference: false };
     let pics = vec![
         Pic::idr(),
@@ -527,8 +527,8 @@ fn idr_bild_som_kastar_det_som_inte_visats() {
 
 #[test]
 fn slut_pa_sekvensen_och_nollstallning() {
-    // Vid slutet på en sekvens (NAL-typ 10) visas allt som väntar, och
-    // likaså före en bild med operation 5, som sedan räknas från noll.
+    // At the end of a sequence (NAL type 10) everything waiting is shown, and
+    // likewise before a picture with operation 5, which then counts from zero.
     let pics = |last: Pic| {
         vec![
             Pic::idr(),
@@ -547,21 +547,21 @@ fn slut_pa_sekvensen_och_nollstallning() {
     assert_eq!(orders(&output).iter().map(|o| o[0]).collect::<Vec<_>>(), [0, 8, 4, 0, 8, 4, 12, 8, 12]);
     let new: Vec<bool> = output.pictures().iter().map(|p| p.new_sequence).collect();
     assert_eq!(new, [true, false, false, false, false, false, false, false, false]);
-    // En B-bild efter nollställningen ser bild 7 med bildordning 0, före
-    // sig själv (8.2.1, not 1). Här finns inget facit utöver standarden:
-    // FFmpeg ordnar listorna efter bildens gamla bildordning.
+    // A B picture after the reset sees picture 7 with picture order 0, before
+    // itself (8.2.1, note 1). Here there is no reference beyond the standard:
+    // FFmpeg orders the lists by the picture's old picture order.
     let (ours, _) = probe::ours(&Script::new(probe::sps(false, 2, 2), pics(Pic::b(2, 4, 1, 1))));
     assert_eq!(probe::text(&ours), "1; 3 1 2; 2 1; 4; 6 4 5; 5 4; 7 5 4; 9 7 8; 8 7");
 }
 
 #[test]
 fn falt_som_inte_bildar_par() {
-    // Två fält är ett par bara om båda är referenser eller ingen av dem
-    // är det (3.36, 3.37). Bild 3 är ett övre fält som inte är referens
-    // och bild 4 ett nedre som är det, med samma frame_num: de visas var
-    // för sig, och bild 4 står kvar som ett ensamt fält att hämta från.
-    // Här finns inget facit utöver standarden: FFmpeg tar inte emot
-    // referens och icke-referens i samma bild.
+    // Two fields are a pair only if both are references or neither of them
+    // is (3.36, 3.37). Picture 3 is a top field that is not a reference
+    // and picture 4 a bottom one that is, with the same frame_num: they are shown
+    // separately, and picture 4 remains as a lone field to fetch from.
+    // Here there is no reference beyond the standard: FFmpeg does not accept
+    // reference and non-reference in the same picture.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -574,7 +574,7 @@ fn falt_som_inte_bildar_par() {
     assert_eq!(probe::text(&ours), "1 / 2 1; 3 1 2 / -; - / 4 2 1; 5 1 4 2 / 6 4 5 2 1");
     assert_eq!(output.pictures().iter().map(|p| p.second_field).collect::<Vec<_>>(), [false, true, false, false, false, true]);
     assert_eq!(output.shown()[2].bottom_field_first(), true);
-    // Två övre fält i följd är inte heller något par.
+    // Two top fields in a row are not a pair either.
     let pics = vec![
         Pic::idr().top(),
         Pic::p(0, 1, 1).bottom(),
@@ -590,8 +590,8 @@ fn falt_som_inte_bildar_par() {
 
 #[test]
 fn extra_kopior_av_bilden_hoppas_over() {
-    // Bild 2 och 3 kommer en gång till som "redundant pictures", med
-    // annat innehåll och andra listor. Bara de första kopiorna gäller.
+    // Pictures 2 and 3 come once more as "redundant pictures", with
+    // other content and other lists. Only the first copies apply.
     let mut script = Script::new(probe::sps(false, 2, 0), vec![Pic::idr(), Pic::p(1, 2, 1), Pic::p(2, 4, 2), Pic::p(3, 6, 2)]);
     script.pps.redundant_pic_cnt_present = true;
     for number in [1, 2] {
@@ -604,8 +604,8 @@ fn extra_kopior_av_bilden_hoppas_over() {
     }
     let (ours, output) = probe::ours(&script);
     assert_eq!(probe::text(&ours), "1; 2 1; 3 2 1; 4 3 2");
-    // FFmpeg visar samma bilder. Kopiorna hamnar i egna paket hos den,
-    // och den klagar på att de paketen inte ger någon bild.
+    // FFmpeg shows the same pictures. The copies end up in packets of their own there,
+    // and it complains that those packets give no picture.
     let (theirs, complaints) = probe::seen_anyway(&script, &script.stream());
     assert!(probe::same(&ours, &theirs), "FFmpeg: {}", probe::text(&theirs));
     let known = ["no frame!", "Decoding error", "Last message repeated"];

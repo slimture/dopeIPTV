@@ -1,57 +1,56 @@
-//! SSE4.1 och AVX2. I AVX2 räknar de flesta instruktioner i två halvor om
-//! åtta tal var för sig. `couple` och `close` delar och packar likadant, så
-//! ordningen kommer tillbaka av sig själv.
+//! SSE4.1 and AVX2. In AVX2 most instructions compute in two halves of eight values separately.
+//! `couple` and `close` split and pack the same way, so the order comes back by itself.
 use super::{Bytes, Lanes, Reals, Work};
 use std::arch::asm;
 use std::arch::x86_64::*;
 
 /// # Safety
-/// Processorn ska ha SSSE3 och SSE4.1.
+/// The processor must have SSSE3 and SSE4.1.
 #[target_feature(enable = "ssse3,sse4.1")]
 pub unsafe fn run_sse41<W: Work>(work: W) -> W::Out {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe { work.run::<Sse<false>, Sse<false>>() }
 }
 
 /// # Safety
-/// Processorn ska ha AVX2, BMI1, BMI2 och LZCNT.
+/// The processor must have AVX2, BMI1, BMI2 and LZCNT.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 pub unsafe fn run_avx2<W: Work>(work: W) -> W::Out {
-    // SAFETY: lovat av den som anropar. Med AVX2 följer SSE4.1.
+    // SAFETY: guaranteed by the caller. SSE4.1 comes with AVX2.
     unsafe { work.run::<Avx, Sse<true>>() }
 }
 
-/// Som `run_sse41`, men byggs aldrig ihop med den som anropar.
+/// Like `run_sse41`, but never inlined into the caller.
 ///
 /// # Safety
-/// Processorn ska ha SSSE3 och SSE4.1.
+/// The processor must have SSSE3 and SSE4.1.
 #[inline(never)]
 #[target_feature(enable = "ssse3,sse4.1")]
 unsafe fn enter_sse41<W: Work>(work: W) -> W::Out {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe { work.run::<Sse<false>, Sse<false>>() }
 }
 
-/// Som `run_avx2`, men byggs aldrig ihop med den som anropar.
+/// Like `run_avx2`, but never inlined into the caller.
 ///
 /// # Safety
-/// Processorn ska ha AVX2, BMI1, BMI2 och LZCNT.
+/// The processor must have AVX2, BMI1, BMI2 and LZCNT.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 unsafe fn enter_avx2<W: Work>(work: W) -> W::Out {
-    // SAFETY: som i `run_avx2`.
+    // SAFETY: as in `run_avx2`.
     unsafe { work.run::<Avx, Sse<true>>() }
 }
 
-/// `VEX` är sant bland AVX2, där instruktionerna skrivs på ett annat sätt.
+/// `VEX` is true within AVX2, where the instructions are written in a different way.
 #[derive(Clone, Copy)]
 pub struct Sse<const VEX: bool>(__m128i);
 #[derive(Clone, Copy)]
 pub struct Avx(__m256i);
 
-// SAFETY i hela filen: `Lanes` anropas bara inifrån `Work::run`, alltså
-// genom funktionerna ovan, där processorn har instruktionerna. Pekarna
-// svarar den som anropar för.
+// SAFETY in the whole file: `Lanes` is only called from within `Work::run`, that is through
+// the functions above, where the processor has the instructions. The caller answers for the
+// pointers.
 macro_rules! both {
     ([$($head:tt)*] $me:ty, $vec:ty, $n:literal, $load:ident, $store:ident, $zero:ident, $set16:ident, $set32:ident,
      $add16:ident, $sub16:ident, $adds:ident, $subs:ident, $avg:ident, $mullo:ident, $mulhrs:ident, $min:ident, $max:ident, $gt:ident, $eq:ident,
@@ -70,12 +69,12 @@ macro_rules! both {
 
             #[inline(always)]
             unsafe fn read(from: *const i16) -> Self {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 Self(unsafe { $load(from.cast()) })
             }
             #[inline(always)]
             unsafe fn write(self, to: *mut i16) {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe { $store(to.cast(), self.0) }
             }
             #[inline(always)]
@@ -151,10 +150,10 @@ macro_rules! both {
             fn fall(self, count: u32) -> Self {
                 Self(unsafe { $srl16(self.0, _mm_cvtsi32_si128(count as i32)) })
             }
-            // Varje tal blir platsen för sina två byte i tabellen.
+            // Each value becomes the position of its two bytes in the table.
             #[inline(always)]
             fn pick(self, table: &[i16; 8]) -> Self {
-                // SAFETY: tabellen är 16 byte.
+                // SAFETY: the table is 16 bytes.
                 unsafe {
                     let places = $add16($mullo(self.0, $set16(0x0202)), $set16(0x0100));
                     Self($shufb(Self::twice(_mm_loadu_si128(table.as_ptr().cast())), places))
@@ -243,17 +242,17 @@ macro_rules! both {
             }
             #[inline(always)]
             unsafe fn factors_at(from: *const i16) -> Self::Factors {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe { $set32(from.cast::<i32>().read_unaligned()) }
             }
             #[inline(always)]
             fn gather(sum: Self::Long, rows: Self::Couple, by: Self::Factors) -> Self::Long {
                 unsafe { [$add32(sum[0], $madd(rows[0], by)), $add32(sum[1], $madd(rows[1], by))] }
             }
-            // Jämna och udda platser räknas var för sig, och flätas sedan ihop.
+            // Even and odd positions are computed separately, and then interleaved.
             #[inline(always)]
             unsafe fn slide(from: *const i16, by: &[Self::Factors]) -> Self::Long {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe {
                     let mut sum = [$zero(); 2];
                     for (k, &by) in by.iter().enumerate() {
@@ -270,7 +269,7 @@ macro_rules! both {
             }
             #[inline(always)]
             unsafe fn slide_bytes(from: *const u8, by: &[Self::Factors]) -> [Self; 2] {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe {
                     let mut sum = [$zero(); 2];
                     for (k, &by) in by.iter().enumerate() {
@@ -287,7 +286,7 @@ macro_rules! both {
             }
             #[inline(always)]
             unsafe fn drop_bytes(from: *const u8, stride: usize, by: &[Self::Factors]) -> [Self; 2] {
-                // SAFETY: lovat av den som anropar.
+                // SAFETY: guaranteed by the caller.
                 unsafe {
                     let mut sum = [$zero(); 2];
                     for (k, &by) in by.iter().enumerate() {
@@ -304,26 +303,26 @@ macro_rules! both {
     };
 }
 
-/// Som `Sse::pack`, för sexton tal.
+/// Like `Sse::pack`, for sixteen values.
 ///
 /// # Safety
-/// Processorn ska ha AVX2, BMI1, BMI2 och LZCNT.
+/// The processor must have AVX2, BMI1, BMI2 and LZCNT.
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 #[inline]
 unsafe fn pack_wide(a: __m256i, b: __m256i) -> __m256i {
     let out;
-    // SAFETY: instruktionen läser bara de två registren, och finns i AVX2.
+    // SAFETY: the instruction only reads the two registers, and exists in AVX2.
     unsafe { asm!("vpackssdw {}, {}, {}", out(ymm_reg) out, in(ymm_reg) a, in(ymm_reg) b, options(pure, nomem, nostack, preserves_flags)) };
     out
 }
 
-/// Fyra byte ur åtta rader, som kolumner: de två första och de två sista.
+/// Four bytes from eight rows, as columns: the first two and the last two.
 ///
 /// # Safety
-/// Processorn ska ha SSE4.1, och byten gå att läsa.
+/// The processor must have SSE4.1, and the bytes be readable.
 #[inline(always)]
 unsafe fn columns(from: *const u8, along: usize) -> [__m128i; 2] {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         let four = |first: usize| {
             let row = |i: usize| from.add((first + i) * along).cast::<i32>().read_unaligned();
@@ -336,13 +335,13 @@ unsafe fn columns(from: *const u8, along: usize) -> [__m128i; 2] {
     }
 }
 
-/// Åtta par av byte till var sin rad.
+/// Eight pairs of bytes, each to its own row.
 ///
 /// # Safety
-/// Processorn ska ha SSE4.1, och byten gå att skriva.
+/// The processor must have SSE4.1, and the bytes be writable.
 #[inline(always)]
 unsafe fn write_pairs(pairs: __m128i, to: *mut u8, along: usize) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: guaranteed by the caller.
     unsafe {
         macro_rules! put {
             ($($i:literal)*) => {
@@ -354,13 +353,13 @@ unsafe fn write_pairs(pairs: __m128i, to: *mut u8, along: usize) {
 }
 
 impl<const VEX: bool> Sse<VEX> {
-    /// Från 32 till 16 bitar, kapat. Skrivet som instruktion: ur Rusts egen
-    /// funktion gör kompilatorn (1.98) fem till, i de hetaste slingorna.
+    /// From 32 to 16 bits, clipped. Written as an instruction: from Rust's own function the
+    /// compiler (1.98) makes five more, in the hottest loops.
     #[inline(always)]
     fn pack(a: __m128i, b: __m128i) -> __m128i {
         let mut out = a;
-        // SAFETY: instruktionerna läser bara de två registren. Med `VEX`
-        // finns AVX2, annars räcker SSE2.
+        // SAFETY: the instructions only read the two registers. With `VEX` there is AVX2, otherwise
+        // SSE2 is enough.
         unsafe {
             if VEX {
                 asm!("vpackssdw {0}, {0}, {1}", inout(xmm_reg) out, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags));
@@ -371,11 +370,11 @@ impl<const VEX: bool> Sse<VEX> {
         out
     }
 
-    /// Från 16 bitar till byte, kapat till 0..=255.
+    /// From 16 bits to bytes, clipped to 0..=255.
     #[inline(always)]
     fn pack_bytes(a: __m128i, b: __m128i) -> __m128i {
         let mut out = a;
-        // SAFETY: som i `pack`.
+        // SAFETY: as in `pack`.
         unsafe {
             if VEX {
                 asm!("vpackuswb {0}, {0}, {1}", inout(xmm_reg) out, in(xmm_reg) b, options(pure, nomem, nostack, preserves_flags));
@@ -408,7 +407,7 @@ impl Avx {
         unsafe { _mm256_broadcastsi128_si256(value) }
     }
 
-    /// Från två halvor var till de första talen och de sista.
+    /// From two halves each to the first values and the last.
     #[inline(always)]
     fn order(low: __m256i, high: __m256i) -> [Self; 2] {
         unsafe { [Self(_mm256_permute2x128_si256::<0x20>(low, high)), Self(_mm256_permute2x128_si256::<0x31>(low, high))] }
@@ -423,12 +422,12 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
 {
     #[inline(always)]
     unsafe fn enter<W: Work>(work: W) -> W::Out {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if VEX { enter_avx2(work) } else { enter_sse41(work) } }
     }
     #[inline(always)]
     unsafe fn mix_bytes(a: *const u8, b: *const u8, by: Self::Factors) -> [Self; 2] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (a, b) = (_mm_loadu_si128(a.cast()), _mm_loadu_si128(b.cast()));
             [Self(_mm_maddubs_epi16(_mm_unpacklo_epi8(a, b), by)), Self(_mm_maddubs_epi16(_mm_unpackhi_epi8(a, b), by))]
@@ -436,12 +435,12 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn mix_half(a: *const u8, b: *const u8, by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self(_mm_maddubs_epi16(_mm_unpacklo_epi8(_mm_loadl_epi64(a.cast()), _mm_loadl_epi64(b.cast())), by)) }
     }
     #[inline(always)]
     unsafe fn beside_two(from: [*const u8; 2], by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let near = _mm_loadu_si128(from[0].cast());
             Self(_mm_maddubs_epi16(_mm_unpacklo_epi8(near, _mm_srli_si128::<1>(near)), by))
@@ -449,8 +448,8 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn six_beside(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar: byte 0 till 7, och 5 till 12 efter
-        // dem, så att inget läses utanför de tretton.
+        // SAFETY: guaranteed by the caller: bytes 0 to 7, and 5 to 12 after them, so that nothing is
+        // read outside the thirteen.
         unsafe {
             let near = _mm_castsi128_pd(_mm_loadl_epi64(from.cast()));
             let line = _mm_castpd_si128(_mm_loadh_pd(near, from.add(5).cast()));
@@ -463,7 +462,7 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn read_columns(from: [*const u8; 2], along: usize) -> [Self; 4] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let [near, far] = columns(from[0], along);
             [near, _mm_srli_si128::<8>(near), far, _mm_srli_si128::<8>(far)].map(|v| Self(_mm_cvtepu8_epi16(v)))
@@ -471,7 +470,7 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn write_columns(columns: [Self; 2], to: [*mut u8; 2], along: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let packed = Self::pack_bytes(columns[0].0, columns[1].0);
             write_pairs(_mm_unpacklo_epi8(packed, _mm_srli_si128::<8>(packed)), to[0], along);
@@ -479,26 +478,26 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn write_bytes(rows: [Self; 2], to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { _mm_storeu_si128(to.cast(), Self::pack_bytes(rows[0].0, rows[1].0)) }
     }
     #[inline(always)]
     unsafe fn read_dots<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 { Self(_mm_cvtepu8_epi16(_mm_loadl_epi64(from.cast()))) } else { Self(_mm_loadu_si128(from.cast())) }
         }
     }
     #[inline(always)]
     unsafe fn write_dots<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 { _mm_storel_epi64(to.cast(), Self::pack_bytes(self.0, self.0)) } else { _mm_storeu_si128(to.cast(), self.0) }
         }
     }
     #[inline(always)]
     unsafe fn write_four<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 to.cast::<i32>().write_unaligned(_mm_cvtsi128_si32(Self::pack_bytes(self.0, self.0)));
@@ -509,7 +508,7 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn read_four<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 Self(_mm_unpacklo_epi8(_mm_cvtsi32_si128(from.cast::<i32>().read_unaligned()), _mm_setzero_si128()))
@@ -520,17 +519,17 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn read_two<P: Copy>(from: [*const P; 2]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self::read_dots(from[0]) }
     }
     #[inline(always)]
     unsafe fn write_two<P: Copy>(self, to: [*mut P; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { self.write_dots(to[0]) }
     }
     #[inline(always)]
     unsafe fn write_means<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let one = _mm_avg_epu8(Self::pack_bytes(self.0, self.0), _mm_loadl_epi64(with.cast()));
@@ -542,7 +541,7 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn write_mean<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 _mm_storel_epi64(to.cast(), _mm_avg_epu8(Self::pack_bytes(self.0, self.0), _mm_loadl_epi64(with.cast())));
@@ -577,7 +576,7 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn slide_half(from: *const u8, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = [_mm_setzero_si128(); 2];
             for (k, &by) in by.iter().enumerate() {
@@ -590,12 +589,12 @@ both!([impl<const VEX: bool>] Sse<VEX>, __m128i, 8, _mm_loadu_si128, _mm_storeu_
     }
     #[inline(always)]
     unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self(_mm_unpacklo_epi8(_mm_loadl_epi64(a.cast()), _mm_loadl_epi64(b.cast()))) }
     }
     #[inline(always)]
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = _mm_setzero_si128();
             for (k, &by) in by.iter().enumerate() {
@@ -616,12 +615,12 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
 {
     #[inline(always)]
     unsafe fn enter<W: Work>(work: W) -> W::Out {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { enter_avx2(work) }
     }
     #[inline(always)]
     unsafe fn mix_bytes(a: *const u8, b: *const u8, by: Self::Factors) -> [Self; 2] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (a, b) = (_mm256_loadu_si256(a.cast()), _mm256_loadu_si256(b.cast()));
             Self::order(_mm256_maddubs_epi16(_mm256_unpacklo_epi8(a, b), by), _mm256_maddubs_epi16(_mm256_unpackhi_epi8(a, b), by))
@@ -629,7 +628,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn mix_half(a: *const u8, b: *const u8, by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let [low, high] = Sse::<true>::mix_bytes(a, b, _mm256_castsi256_si128(by));
             Self(_mm256_set_m128i(high.0, low.0))
@@ -637,7 +636,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn beside_two(from: [*const u8; 2], by: Self::Factors) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let both = _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(_mm_loadu_si128(from[0].cast())), _mm_loadu_si128(from[1].cast()));
             let pairs = _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8));
@@ -646,11 +645,11 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn six_beside(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar: byte 0 till 15 i den ena halvan och
-        // 5 till 20 i den andra, så att inget läses utanför de tjugoen.
+        // SAFETY: guaranteed by the caller: bytes 0 to 15 in one half and 5 to 20 in the other, so
+        // that nothing is read outside the twenty-one.
         unsafe {
             let line = _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(_mm_loadu_si128(from.cast())), _mm_loadu_si128(from.add(5).cast()));
-            // Den andra halvans summor börjar vid byte 8, som ligger på plats 3.
+            // The sums of the second half start at byte 8, which is at position 3.
             let pairs = _mm256_setr_epi8(
                 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11,
             );
@@ -666,7 +665,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn read_columns(from: [*const u8; 2], along: usize) -> [Self; 4] {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let ([a, b], [c, d]) = (columns(from[0], along), columns(from[1], along));
             [_mm_unpacklo_epi64(a, c), _mm_unpackhi_epi64(a, c), _mm_unpacklo_epi64(b, d), _mm_unpackhi_epi64(b, d)].map(|v| Self(_mm256_cvtepu8_epi16(v)))
@@ -674,7 +673,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_columns(columns: [Self; 2], to: [*mut u8; 2], along: usize) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let packed = _mm256_packus_epi16(columns[0].0, columns[1].0);
             let rows = _mm256_unpacklo_epi8(packed, _mm256_srli_si256::<8>(packed));
@@ -684,19 +683,19 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_bytes(rows: [Self; 2], to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { _mm256_storeu_si256(to.cast(), _mm256_permute4x64_epi64::<0b11_01_10_00>(_mm256_packus_epi16(rows[0].0, rows[1].0))) }
     }
     #[inline(always)]
     unsafe fn read_dots<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 { Self(_mm256_cvtepu8_epi16(_mm_loadu_si128(from.cast()))) } else { Self(_mm256_loadu_si256(from.cast())) }
         }
     }
     #[inline(always)]
     unsafe fn write_dots<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let packed = Sse::<true>::pack_bytes(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
@@ -708,17 +707,17 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_four<P: Copy>(self, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Sse::<true>(_mm256_castsi256_si128(self.0)).write_four(to) }
     }
     #[inline(always)]
     unsafe fn read_four<P: Copy>(from: *const P) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { Self(_mm256_zextsi128_si256(Sse::<true>::read_four(from).0)) }
     }
     #[inline(always)]
     unsafe fn read_two<P: Copy>(from: [*const P; 2]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let low = _mm_loadl_epi64(from[0].cast());
@@ -730,7 +729,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_two<P: Copy>(self, to: [*mut P; 2]) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (low, high) = (_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
             if size_of::<P>() == 1 {
@@ -745,7 +744,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_means<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let packed = Sse::<true>::pack_bytes(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
@@ -758,7 +757,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn write_mean<P: Copy>(self, with: *const P, to: *mut P) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             if size_of::<P>() == 1 {
                 let packed = Sse::<true>::pack_bytes(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
@@ -795,7 +794,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn slide_half(from: *const u8, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = [_mm_setzero_si128(); 2];
             for (k, &by) in by.iter().enumerate() {
@@ -809,7 +808,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn weave_half(a: *const u8, b: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let (a, b) = (_mm_loadu_si128(a.cast()), _mm_loadu_si128(b.cast()));
             Self(_mm256_set_m128i(_mm_unpackhi_epi8(a, b), _mm_unpacklo_epi8(a, b)))
@@ -817,7 +816,7 @@ both!([impl] Avx, __m256i, 16, _mm256_loadu_si256, _mm256_storeu_si256, _mm256_s
     }
     #[inline(always)]
     unsafe fn drop_half(from: *const u8, stride: usize, by: &[Self::Factors]) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let mut sum = [_mm_setzero_si128(); 2];
             for (k, &by) in by.iter().enumerate() {
@@ -838,7 +837,7 @@ impl Reals for [__m128; 2] {
     }
     #[inline(always)]
     fn read(from: &[f32; 8]) -> Self {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe { [_mm_loadu_ps(from.as_ptr()), _mm_loadu_ps(from.as_ptr().add(4))] }
     }
     #[inline(always)]
@@ -855,7 +854,7 @@ impl Reals for [__m128; 2] {
     }
     #[inline(always)]
     fn keep(self, to: &mut [f32; 8]) {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe {
             _mm_storeu_ps(to.as_mut_ptr(), self[0]);
             _mm_storeu_ps(to.as_mut_ptr().add(4), self[1]);
@@ -863,7 +862,7 @@ impl Reals for [__m128; 2] {
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let up = Self::all(1024.5);
             let [a, b] = self.plus(up);
@@ -880,7 +879,7 @@ impl Reals for __m256 {
     }
     #[inline(always)]
     fn read(from: &[f32; 8]) -> Self {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe { _mm256_loadu_ps(from.as_ptr()) }
     }
     #[inline(always)]
@@ -897,22 +896,22 @@ impl Reals for __m256 {
     }
     #[inline(always)]
     fn keep(self, to: &mut [f32; 8]) {
-        // SAFETY: fältet har åtta tal.
+        // SAFETY: the array has eight values.
         unsafe { _mm256_storeu_ps(to.as_mut_ptr(), self) }
     }
     #[inline(always)]
     unsafe fn lay_two(rows: [Self; 2], to: [*mut u8; 2], add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let [a, b] = rows.map(|r| _mm256_cvttps_epi32(r.plus(Self::all(1024.5))));
-            // Packningen flätar halvorna, och ordningen läggs rätt efteråt.
+            // The packing interleaves the halves, and the order is put right afterwards.
             let whole = Avx(_mm256_permute4x64_epi64::<0b11_01_10_00>(Avx::pack(a, b))).plus_full(Lanes::all(-1024));
             (if add { whole.plus_full(Lanes::read_two(to.map(|p| p.cast_const()))) } else { whole }).write_two(to);
         }
     }
     #[inline(always)]
     unsafe fn lay(self, to: *mut u8, add: bool) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe {
             let whole = _mm256_cvttps_epi32(self.plus(Self::all(1024.5)));
             let whole = Sse::<true>::pack(_mm256_castsi256_si128(whole), _mm256_extracti128_si256::<1>(whole));
@@ -929,12 +928,12 @@ impl Bytes for __m128i {
     }
     #[inline(always)]
     unsafe fn read<const HALF: bool>(from: *const u8) -> Self {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if HALF { _mm_loadl_epi64(from.cast()) } else { _mm_loadu_si128(from.cast()) } }
     }
     #[inline(always)]
     unsafe fn write<const HALF: bool>(self, to: *mut u8) {
-        // SAFETY: lovat av den som anropar.
+        // SAFETY: guaranteed by the caller.
         unsafe { if HALF { _mm_storel_epi64(to.cast(), self) } else { _mm_storeu_si128(to.cast(), self) } }
     }
     #[inline(always)]

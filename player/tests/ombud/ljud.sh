@@ -1,9 +1,9 @@
 #!/bin/sh
-# Kör ett kommando med ett eget låtsat ljudkort (PipeWire), som går i rätt takt
-# men inte hörs. Rör inte datorns vanliga ljud. Där finns också prov51 och prov71,
-# med sex och åtta kanaler. DOPE_SURROUND gör att tests/kort.rs provar dem.
+# Runs a command with a fake audio device of its own (PipeWire), which runs at the right pace
+# but is not heard. Does not touch the computer's normal audio. There are also prov51 and prov71,
+# with six and eight channels. DOPE_SURROUND makes tests/kort.rs test them.
 #
-#   tests/ombud/ljud.sh KOMMANDO...
+#   tests/ombud/ljud.sh COMMAND...
 dir=$(mktemp -d) || exit 1
 export XDG_RUNTIME_DIR="$dir" XDG_CONFIG_HOME="$dir" XDG_STATE_HOME="$dir" PULSE_SERVER="unix:$dir/pulse/native"
 unset PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS

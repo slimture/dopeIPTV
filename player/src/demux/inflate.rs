@@ -1,10 +1,10 @@
-//! Packar upp zlib (RFC 1950 och 1951).
+//! Unpacks zlib (RFC 1950 and 1951).
 
-/// Ger inget om datan är trasig eller blir större än `limit`.
+/// Gives None if the data is broken or becomes larger than `limit`.
 pub fn zlib(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     let [cmf, flags, rest @ ..] = data else { return None };
     let header = u32::from(*cmf) << 8 | u32::from(*flags);
-    // Metod 8 är den enda, och en förvald ordlista går inte att få tag på.
+    // Method 8 is the only one, and there is no way to get hold of a preset dictionary.
     if cmf & 0x0f != 8 || cmf >> 4 > 7 || header % 31 != 0 || flags & 0x20 != 0 {
         return None;
     }
@@ -13,7 +13,7 @@ pub fn zlib(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     (adler32(&out).to_be_bytes() == sum).then_some(out)
 }
 
-/// Det uppackade och hur många bytes som gick åt.
+/// The unpacked data and how many bytes were used.
 pub fn inflate(data: &[u8], limit: usize) -> Option<(Vec<u8>, usize)> {
     let mut bits = Bits { data, at: 0, held: 0, count: 0 };
     let mut out = Vec::new();
@@ -26,7 +26,7 @@ pub fn inflate(data: &[u8], limit: usize) -> Option<(Vec<u8>, usize)> {
                 if bits.take(16)? != length ^ 0xffff {
                     return None;
                 }
-                // Efter 16 + 16 bitar ligger inget kvar i förrådet.
+                // After 16 + 16 bits nothing is left in the bit buffer.
                 let part = data.get(bits.at..bits.at + length as usize)?;
                 if out.len() + part.len() > limit {
                     return None;
@@ -60,7 +60,7 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
-    /// Högst 16 bitar, lägsta biten först.
+    /// At most 16 bits, lowest bit first.
     fn take(&mut self, n: u32) -> Option<u32> {
         while self.count < n {
             self.held |= u32::from(*self.data.get(self.at)?) << self.count;
@@ -73,14 +73,14 @@ impl Bits<'_> {
         Some(value)
     }
 
-    /// Hoppar till nästa hela byte. Mer än en påbörjad byte hålls aldrig.
+    /// Skips to the next whole byte. More than one started byte is never held.
     fn align(&mut self) {
         self.held = 0;
         self.count = 0;
     }
 }
 
-/// Koderna i ordning, och hur många det finns av varje längd.
+/// The codes in order, and how many there are of each length.
 struct Huffman {
     counts: [u16; 16],
     symbols: Vec<u16>,
@@ -93,7 +93,7 @@ impl Huffman {
             counts[usize::from(length)] += 1;
         }
         counts[0] = 0;
-        // Fler koder än som får plats är fel. Färre är tillåtet för avstånd.
+        // More codes than fit is an error. Fewer is allowed for distances.
         let mut left = 1i32;
         for &count in &counts[1..] {
             left = (left << 1) - i32::from(count);
@@ -187,7 +187,7 @@ fn codes(bits: &mut Bits, literals: &Huffman, distances: &Huffman, out: &mut Vec
         if out.len() + length > limit {
             return None;
         }
-        // En bit i taget: källan får gå in i det som just skrivs.
+        // One byte at a time: the source may run into what is being written.
         for at in from..from + length {
             out.push(out[at]);
         }

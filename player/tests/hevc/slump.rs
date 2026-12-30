@@ -1,8 +1,8 @@
-//! Strömmar som proven bygger själva, för det som libx265 inte gör:
-//! PCM, kakel, beroende segment, långa referenser, ändrade listor,
-//! förutsagda bilduppsättningar, verktygen i format range extensions och
-//! alla storlekar på block. Varje ström slumpas fram ur ett frö, och
-//! våra bilder ska vara FFmpegs.
+//! Streams that the tests build themselves, for what libx265 does not do:
+//! PCM, tiles, dependent segments, long-term references, modified lists,
+//! predicted picture sets, the tools in the format range extensions and
+//! all block sizes. Each stream is generated at random from a seed, and
+//! our pictures must be FFmpeg's.
 use crate::kodare::{B, Coder, I, Layout, P, Pcm, Pic, Seq, Slice};
 use crate::skrivare::{Writer, escape, nal};
 use crate::tools::Random;
@@ -20,25 +20,25 @@ pub const IDR_W_RADL: u8 = 19;
 pub const IDR_N_LP: u8 = 20;
 pub const CRA: u8 = 21;
 
-/// Vad en ström får innehålla.
+/// What a stream may contain.
 #[derive(Clone, Copy, Debug)]
 pub struct Wish {
-    /// Bilder som bygger på andra.
+    /// Pictures that build on others.
     pub inter: bool,
-    /// Flera skivor, kakel och vågfronter.
+    /// Several slices, tiles and wavefronts.
     pub parts: bool,
-    /// Andra färgformat och djup, och verktygen i range extensions.
+    /// Other chroma formats and depths, and the tools in the range extensions.
     pub range: bool,
     pub pictures: usize,
-    /// Undvik det som FFmpeg avkodar fel (se `prov`).
+    /// Avoid what FFmpeg decodes wrong (see `prov`).
     pub safe: bool,
-    /// Stora bilder, som tar tid att avkoda: breda med få trädrader
-    /// eller höga med många.
+    /// Large pictures, which take time to decode: wide with few CTU rows
+    /// or tall with many.
     pub large: bool,
 }
 
-/// En kortvarig bilduppsättning: avstånd i bildordning och om bilden
-/// används, de närmaste först.
+/// A short-term picture set: distance in picture order and whether the picture
+/// is used, the closest first.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Rps {
     pub negative: Vec<(i32, bool)>,
@@ -58,11 +58,11 @@ impl Rps {
         self.negative.iter().chain(&self.positive).copied().collect()
     }
 
-    /// 7.3.7. `sets` är sekvensens uppsättningar före den här, och
-    /// `own` säger om den står i en skivas huvud.
+    /// 7.3.7. `sets` is the sequence's sets before this one, and
+    /// `own` says whether it is in the header of a slice.
     fn write(&self, w: &mut Writer, r: &mut Random, sets: &[Rps], own: bool, predict: bool) {
         if !sets.is_empty() {
-            // Förutsägelse från en annan uppsättning, när det går.
+            // Prediction from another set, when possible.
             let mut found = None;
             for _ in 0..if predict { 4 } else { 0 } {
                 let back = if own { r.below(sets.len()) } else { 0 };
@@ -113,16 +113,16 @@ pub struct Sps {
     pub id: u32,
     pub crop: Option<[u32; 4]>,
     pub log2_poc: u32,
-    /// sps_max_dec_pic_buffering_minus1, sps_max_num_reorder_pics och
+    /// sps_max_dec_pic_buffering_minus1, sps_max_num_reorder_pics and
     /// sps_max_latency_increase_plus1.
     pub buffering: [u32; 3],
-    /// 0 utan listor, 1 med standardens, 2 med egna.
+    /// 0 without lists, 1 with the standard's, 2 with its own.
     pub scaling: u32,
     pub sao: bool,
     pub pcm_loop_filter_disabled: bool,
     pub sets: Vec<Rps>,
     pub predict_sets: bool,
-    /// lt_ref_pic_poc_lsb_sps och used_by_curr_pic_lt_sps_flag.
+    /// lt_ref_pic_poc_lsb_sps and used_by_curr_pic_lt_sps_flag.
     pub long_term: Option<Vec<(u32, bool)>>,
     pub tmvp: bool,
     pub strong: bool,
@@ -130,9 +130,9 @@ pub struct Sps {
     pub rotation: bool,
     pub smoothing_disabled: bool,
     pub high_precision: bool,
-    /// Något PPS går utanför profilerna Main och Main 10: kakel som är
-    /// mindre än de tillåter (A.4.2) eller ett tillägg. Då står en annan
-    /// profil i strömmen.
+    /// Some PPS goes outside the profiles Main and Main 10: tiles that are
+    /// smaller than they allow (A.4.2) or an extension. Then another
+    /// profile is in the stream.
     pub beyond_main: bool,
     pub seed: u64,
 }
@@ -150,8 +150,8 @@ impl Sps {
         let rows = if tall { (8 * ctb / unit, (12 * ctb).min(512) / unit) } else { (1, (3 * ctb).min(136) / unit) };
         let width = unit * r.range(columns.0, columns.1);
         let height = unit * r.range(rows.0, rows.1);
-        // I 4:2:2 gissar FFmpeg färgens block fel ur grannarna när de
-        // minsta transformblocken är större än 4.
+        // In 4:2:2 FFmpeg predicts the chroma blocks wrong from the neighbors when the
+        // smallest transform blocks are larger than 4.
         let log2_min_tb = if wish.safe && chroma == 2 { 2 } else { r.range(2, (log2_min_cb - 1).min(5)) };
         let log2_max_tb = r.range(log2_min_tb, log2_ctb.min(5));
         let pcm = (r.below(5) < 2).then(|| {
@@ -178,7 +178,7 @@ impl Sps {
             explicit_rdpcm: tool(r),
             rice: tool(r),
         };
-        // Beskärningen räknas i färgens punkter.
+        // The cropping is counted in chroma samples.
         let (sx, sy) = (if chroma == 1 || chroma == 2 { 2 } else { 1 }, if chroma == 1 { 2 } else { 1 });
         let crop = (r.below(3) == 0).then(|| {
             let (across, down) = ((seq.width / sx - 4) / 2, (seq.height / sy - 4) / 2);
@@ -201,7 +201,7 @@ impl Sps {
             vui: r.below(3) == 0,
             rotation: tool(r),
             smoothing_disabled: tool(r),
-            // FFmpeg har inte high_precision_offsets_enabled_flag.
+            // FFmpeg does not have high_precision_offsets_enabled_flag.
             high_precision: tool(r) && !wish.safe,
             beyond_main: false,
             seed: r.next(),
@@ -235,7 +235,7 @@ impl Sps {
         w.flag("general_non_packed_constraint_flag", false);
         w.flag("general_frame_only_constraint_flag", true);
         if profile == 4 {
-            // Main 4:4:4 12, som rymmer alla format och verktyg här.
+            // Main 4:4:4 12, which holds all formats and tools here.
             w.flag("general_max_12bit_constraint_flag", true);
             w.flag("general_max_10bit_constraint_flag", false);
             w.flag("general_max_8bit_constraint_flag", false);
@@ -248,7 +248,7 @@ impl Sps {
             w.u("general_reserved_zero_34bits", 24, 0);
             w.u("general_reserved_zero_34bits", 10, 0);
         } else {
-            // Här står flaggor för andra profiler.
+            // Flags for other profiles are here.
             w.u("general_reserved_zero_7bits", 7, 0);
             w.flag("general_one_picture_only_constraint_flag", false);
             w.u("general_reserved_zero_35bits", 24, 0);
@@ -323,7 +323,7 @@ impl Sps {
         }
     }
 
-    /// E.2.1, utan HRD.
+    /// E.2.1, without HRD.
     fn vui_parameters(&self, w: &mut Writer, r: &mut Random) {
         let aspect = r.flag();
         w.flag("aspect_ratio_info_present_flag", aspect);
@@ -331,8 +331,8 @@ impl Sps {
             let idc = [1, 2, 14, 255][r.below(4)];
             w.u("aspect_ratio_idc", 8, idc);
             if idc == 255 {
-                // Inte smalare än en fjärdedel: FFmpeg klagar när en
-                // liten bild då blir noll punkter bred.
+                // Not narrower than a quarter: FFmpeg complains when a
+                // small picture then becomes zero pixels wide.
                 let across = r.range(1, 300);
                 w.u("sar_width", 16, across as u64);
                 w.u("sar_height", 16, r.range((across + 3) / 4, across * 4) as u64);
@@ -503,7 +503,7 @@ pub struct Pps {
     pub across_tiles: bool,
     pub across_slices: bool,
     /// deblocking_filter_override_enabled_flag,
-    /// pps_deblocking_filter_disabled_flag och de två stegen.
+    /// pps_deblocking_filter_disabled_flag and the two steps.
     pub deblocking: Option<(bool, bool, i32, i32)>,
     pub scaling: bool,
     pub lists_modification: bool,
@@ -518,7 +518,7 @@ impl Pps {
     fn random(r: &mut Random, wish: &Wish, sps: &Sps, id: u32) -> Self {
         let s = &sps.seq;
         let (w, h) = (s.width.div_ceil(1 << s.log2_ctb), s.height.div_ceil(1 << s.log2_ctb));
-        // Kakel, vågfronter eller båda. Med båda avkodar FFmpeg fel.
+        // Tiles, wavefronts or both. With both FFmpeg decodes wrong.
         let layout = if wish.parts { r.below(if wish.safe { 3 } else { 4 }) } else { 0 };
         let (mut columns, mut rows, mut uniform) = (vec![w], vec![h], false);
         if layout % 2 == 1 && w * h > 1 {
@@ -543,21 +543,21 @@ impl Pps {
                 break;
             }
         }
-        // FFmpeg räknar summorna i RDPCM i 16 bitar. Med hoppad transform
-        // håller sig summan över en rad där när 2 * log2 + djup <= 15.
+        // FFmpeg computes the sums in RDPCM in 16 bits. With skipped transform
+        // the sum over a row stays within them when 2 * log2 + depth <= 15.
         let narrow = wish.safe && (s.implicit_rdpcm || s.explicit_rdpcm);
         let transform_skip = r.flag() && !(narrow && s.depth > 11);
         let most = s.log2_max_tb.min(15 - s.depth).min(if narrow { (15 - s.depth) / 2 } else { 5 }).max(2);
-        // Listor med färgsteg har FFmpeg men säger själv att de är
-        // oprövade, och bilderna blir andra än standardens.
+        // FFmpeg has lists of chroma steps but says itself that they are
+        // untested, and the pictures differ from the standard's.
         let lists = wish.range && s.chroma != 0 && r.below(3) == 0 && !wish.safe;
         let pic = Pic {
             sign_hiding: r.flag(),
             transform_skip,
             log2_max_ts: if wish.range && r.flag() { r.range(2, i64::from(most)) as u32 } else { 2 },
             qp_delta_depth: r.flag().then(|| r.range(0, i64::from(s.log2_ctb - s.log2_min_cb)) as u32),
-            // I förlustfria block vänder FFmpeg inte på resten, och
-            // summerar den efter en riktning som inte gäller blocket.
+            // In lossless blocks FFmpeg does not rotate the residual, and
+            // sums it along a direction that does not apply to the block.
             transquant_bypass: r.below(3) == 0 && !(wish.safe && (sps.rotation || s.implicit_rdpcm)),
             cross_component: wish.range && s.chroma == 3 && r.flag(),
             chroma_offset_depth: if lists { r.range(0, i64::from(s.log2_ctb - s.log2_min_cb)) as u32 } else { 0 },
@@ -567,8 +567,8 @@ impl Pps {
             wpp: layout >= 2,
             dependent: wish.parts && r.flag(),
         };
-        // FFmpeg räknar fel på tC för färgens kanter när QpY och bildens
-        // steg tillsammans går över 57 (tabell 8-10 har ingen sådan gräns).
+        // FFmpeg computes tC wrong for the chroma edges when QpY and the picture's
+        // step together go above 57 (table 8-10 has no such limit).
         let limit = if wish.safe && s.chroma == 1 { 6 } else { 12 };
         let offset = |r: &mut Random| if r.below(3) == 0 { r.range(-12, 12).min(limit) as i32 } else { r.range(-2, 2) as i32 };
         let offset_list = (0..pic.chroma_offsets).map(|_| (r.range(-12, 12) as i32, r.range(-12, 12) as i32)).collect();
@@ -580,8 +580,8 @@ impl Pps {
             cabac_init: r.flag(),
             default_refs: [[1, 1, 2, 3, 6, 15][r.below(6)], [1, 1, 2, 3, 6, 15][r.below(6)]],
             init_qp: r.range(-(6 * (i64::from(s.depth) - 8)), 51) as i32,
-            // FFmpeg ser grannarna till vänster som oanvändbara när
-            // transformblocken är mindre än de minsta prediktionsblocken.
+            // FFmpeg sees the neighbors to the left as unusable when
+            // the transform blocks are smaller than the smallest prediction blocks.
             constrained_intra: r.below(3) == 0 && !(wish.safe && s.log2_min_tb + 1 < s.log2_min_cb),
             chroma_offset: [offset(r), offset(r)],
             slice_chroma_offsets: r.flag() && s.chroma != 0,
@@ -696,19 +696,19 @@ impl Pps {
     }
 }
 
-/// En bild i planen, i avkodningsordning.
+/// A picture in the plan, in decoding order.
 #[derive(Clone, Debug, Default)]
 pub struct Planned {
     pub kind: u8,
     pub poc: i32,
-    /// En enhet för sekvensens slut står före bilden.
+    /// A unit for the end of the sequence is before the picture.
     pub eos: bool,
-    /// Bilden nollställer bildordningen (NoRaslOutputFlag).
+    /// The picture resets the picture order (NoRaslOutputFlag).
     pub resets: bool,
-    /// Kortvariga och långvariga referenser: bildordning och om de används.
+    /// Short-term and long-term references: picture order and whether they are used.
     pub short: Vec<(i32, bool)>,
     pub long: Vec<(i32, bool)>,
-    /// En RASL-bild som avkodare hoppar över.
+    /// A RASL picture that decoders skip.
     pub skipped: bool,
 }
 
@@ -716,7 +716,7 @@ pub struct Planned {
 struct Held {
     poc: i32,
     long: bool,
-    /// Finns inte längre för avkodaren.
+    /// No longer exists for the decoder.
     phantom: bool,
     index: usize,
     kind: u8,
@@ -738,20 +738,20 @@ fn idr(kind: u8) -> bool {
     kind == IDR_W_RADL || kind == IDR_N_LP
 }
 
-/// Bilder som inte är referenser för andra i sitt lager.
+/// Pictures that are not references for others in their layer.
 fn disposable(kind: u8) -> bool {
     kind < 16 && kind % 2 == 0
 }
 
-/// Slumpar en följd av bilder som följer reglerna i 7.4.2.2 och 8.3.2.
+/// Generates a random series of pictures that follow the rules in 7.4.2.2 and 8.3.2.
 fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
     let most = 1 + r.below(5);
     let mut out: Vec<Planned> = Vec::new();
     let mut held: Vec<Held> = Vec::new();
     let mut top = 0;
-    // Den senaste bilden man kan börja vid, eller noll efter ett slut.
+    // The latest picture one can start at, or zero after an end.
     let mut entry = 0;
-    // Väljer vad bilden behåller och använder ur det som finns kvar.
+    // Chooses what the picture keeps and uses of what remains.
     let choose = |r: &mut Random, held: &mut Vec<Held>, poc: i32, keep: &dyn Fn(&Held) -> bool, usable: &dyn Fn(&Held) -> bool| {
         held.retain(|h| keep(h) && r.below(100) < 88);
         while held.len() > most {
@@ -779,8 +779,8 @@ fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
         let resets = first || eos || kind != CRA;
         let ahead = if kind == IDR_N_LP || kind == BLA_N_LP || !wish.inter { 0 } else { r.below(4) };
         let room = ahead as i32 * 2 + 1;
-        // FFmpeg tål inte att en ny sekvens som börjar med BLA eller CRA
-        // har samma bildordning som en bild i den förra.
+        // FFmpeg cannot take a new sequence that starts with BLA or CRA
+        // having the same picture order as a picture in the previous one.
         let poc = match kind {
             IDR_W_RADL | IDR_N_LP => 0,
             _ if resets && (first || !wish.safe) => room + r.below(6) as i32,
@@ -789,10 +789,10 @@ fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
         if idr(kind) {
             held.clear();
         } else if resets {
-            // Det som fanns är borta för avkodaren, men får stå kvar i
-            // bildens uppsättning, med en bildordning under de ledande.
-            // Standardens avkodare (HM) kräver att det som en senare
-            // bild nämner inte ligger före den förra ingången, också här.
+            // What existed is gone for the decoder, but may remain in the
+            // picture's set, with a picture order below the leading ones.
+            // The standard's decoder (HM) requires that what a later
+            // picture mentions is not before the previous entry point, here too.
             let gone = if first { r.below(3) } else { held.iter().filter(|h| !h.long).count() };
             let floor = if eos { 0 } else { entry };
             let gone = if poc > floor { gone.min((poc - room - floor).max(0) as usize) } else { gone };
@@ -803,7 +803,7 @@ fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
         entry = poc;
         out.push(Planned { kind, poc, eos, resets, short, long, skipped: false });
         held.push(Held { poc, long: false, phantom: false, index: start, kind });
-        // Ledande bilder: RASL före RADL i bildordning, valfri ordning i strömmen.
+        // Leading pictures: RASL before RADL in picture order, any order in the stream.
         let mut pocs: Vec<i32> = (poc - room + 1..poc).collect();
         while pocs.len() > ahead {
             pocs.remove(r.below(pocs.len()));
@@ -828,7 +828,7 @@ fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
             }
         }
         top = poc;
-        // Det som följer, i små grupper där den sista bilden kommer först.
+        // What follows, in small groups where the last picture comes first.
         'groups: for _ in 0..1 + r.below(4) {
             let size = if wish.inter { 1 + r.below(4) } else { 1 };
             let step = 1 + r.below(2) as i32;
@@ -855,51 +855,51 @@ fn plan(r: &mut Random, wish: &Wish, long_term: bool) -> Vec<Planned> {
     out
 }
 
-/// Vad proven vet om ett skivsegment utan att fråga en avkodare.
+/// What the tests know about a slice segment without asking a decoder.
 #[derive(Clone, Debug)]
 pub struct Truth {
-    /// Bildens plats i planen.
+    /// The picture's place in the plan.
     pub picture: usize,
     pub poc: i32,
     pub address: u32,
     pub dependent: bool,
     pub kind: u8,
     pub qp: i32,
-    /// Delströmmarnas längder i byte, alla utom den sista.
+    /// The lengths of the substreams in bytes, all except the last.
     pub entries: Vec<u32>,
-    /// Huvudets längd i bitar, utan NAL-enhetens huvud och skyddsbyte.
+    /// The length of the header in bits, without the NAL unit's header and emulation prevention bytes.
     pub header_bits: usize,
-    /// Var skivans data börjar i NAL-enheten, med huvud och skyddsbyte.
+    /// Where the slice data starts in the NAL unit, with header and emulation prevention bytes.
     pub data: usize,
 }
 
-/// Namn, värde och plats för varje fält i en NAL-enhet.
+/// Name, value and position of each field in a NAL unit.
 pub type Fields = Vec<(String, i64, usize)>;
 
 pub struct Generated {
     pub stream: Vec<u8>,
     pub summary: String,
-    /// Alla val i parametrarna, för felsökning.
+    /// All choices in the parameters, for debugging.
     pub details: String,
     pub plan: Vec<Planned>,
     pub slices: Vec<Truth>,
-    /// Fälten i varje NAL-enhet, i strömmens ordning.
+    /// The fields in each NAL unit, in the order of the stream.
     pub fields: Vec<(u8, Fields)>,
 }
 
-/// Det som är lika i alla skivor i en bild.
+/// What is the same in all slices in a picture.
 struct Shared {
     pps: usize,
     output: bool,
     no_output_of_prior: bool,
-    /// Kodad som index i sekvensen, eller i huvudet (med förutsägelse).
+    /// Coded as an index into the sequence, or in the header (with prediction).
     set: Result<usize, bool>,
-    /// lt_idx_sps eller ingen, bildordning, används, och antal varv när
-    /// delta_poc_msb_present_flag är satt.
+    /// lt_idx_sps or none, picture order, used, and number of cycles when
+    /// delta_poc_msb_present_flag is set.
     long: Vec<(Option<usize>, i32, bool, Option<u32>)>,
     tmvp: bool,
     collocated: Option<i32>,
-    /// slice_loop_filter_across_slices_enabled_flag när alla skivor ska ha samma.
+    /// slice_loop_filter_across_slices_enabled_flag when all slices must have the same.
     across: bool,
 }
 
@@ -909,9 +909,9 @@ struct Builder {
     sps: Sps,
     pps: Vec<Pps>,
     coder: Coder,
-    /// Bildordning för bilderna sedan den senaste nollställningen.
+    /// Picture order of the pictures since the latest reset.
     seen: Vec<i32>,
-    /// Ingen tidigare bild får ge rörelsevektorer åt senare bilder.
+    /// No earlier picture may give motion vectors to later pictures.
     barrier: usize,
     units: Vec<(Vec<u8>, Fields)>,
     slices: Vec<Truth>,
@@ -931,7 +931,7 @@ impl Builder {
         }
         self.seen.push(p.poc);
         let pps_index = self.r.below(self.pps.len());
-        // Långa referenser: ur sekvensens lista när de står där.
+        // Long-term references: from the sequence's list when they are there.
         let mut long: Vec<(Option<usize>, i32, bool, Option<u32>)> = Vec::new();
         for &(poc, used) in &p.long {
             let lsb = poc.rem_euclid(max_lsb);
@@ -941,7 +941,7 @@ impl Builder {
             assert!(cycles >= 0);
             long.push((listed.filter(|_| self.r.flag()), poc, used, (unclear || self.r.below(4) == 0).then_some(cycles as u32)));
         }
-        // Först de ur sekvensen, och i varje grupp med växande antal varv.
+        // First those from the sequence, and in each group with a growing number of cycles.
         long.sort_by_key(|l| (l.0.is_none(), l.3.unwrap_or(0)));
         let rps = Rps::new(p.poc, &p.short);
         let listed = self.sps.sets.iter().position(|set| *set == rps);
@@ -969,12 +969,12 @@ impl Builder {
         self.coder.picture(&pps.pic);
         let layout = Layout::new(&self.sps.seq, &pps.pic);
         let total = layout.w * layout.h;
-        // Delar bilden i segment, så som 6.3.1 och 7.4.7.1 tillåter.
+        // Splits the picture into segments, as 6.3.1 and 7.4.7.1 allow.
         let eager = [0, 0, 5, 20, 60][self.r.below(5)];
         let mut segments: Vec<(usize, usize, bool)> = Vec::new();
         let (mut begin, mut dependent) = (0, false);
-        // Om segmentet och skivan började först i ett kakel och på en
-        // rad, och om de har gått över en gräns mellan kakel.
+        // Whether the segment and the slice started first in a tile and on a
+        // row, and whether they have crossed a boundary between tiles.
         let (mut segment_start, mut slice_start) = ((true, true), (true, true));
         let (mut segment_crossed, mut slice_crossed) = (false, false);
         for ts in 0..total {
@@ -1078,14 +1078,14 @@ impl Builder {
         }
     }
 
-    /// Det som står i en skivas huvud efter adressen och före ingångarna,
-    /// och det av det som kodaren behöver.
+    /// What is in the header of a slice after the address and before the entry points,
+    /// and the part of it that the encoder needs.
     fn slice(&mut self, plan: &[Planned], n: usize, shared: &Shared, address: u32) -> (Slice, Writer) {
         let (p, sps, pps) = (&plan[n], &self.sps, &self.pps[shared.pps]);
         let (s, r) = (&sps.seq, &mut self.r);
         let mut w = Writer::new();
         let max_lsb = 1 << sps.log2_poc;
-        // RefPicSetStCurrBefore, RefPicSetStCurrAfter och RefPicSetLtCurr.
+        // RefPicSetStCurrBefore, RefPicSetStCurrAfter and RefPicSetLtCurr.
         let rps = Rps::new(p.poc, &p.short);
         let before: Vec<i32> = rps.negative.iter().filter(|s| s.1).map(|s| p.poc + s.0).collect();
         let after: Vec<i32> = rps.positive.iter().filter(|s| s.1).map(|s| p.poc + s.0).collect();
@@ -1109,7 +1109,7 @@ impl Builder {
             match shared.set {
                 Ok(index) if sps.sets.len() > 1 => w.u("short_term_ref_pic_set_idx", bits_for(sps.sets.len()), index as u64),
                 Ok(_) => {}
-                // Samma bitar i bildens alla skivor.
+                // The same bits in all the slices of the picture.
                 Err(predict) => rps.write(&mut w, &mut Random::round(sps.seed, 1000 + n as u64), &sps.sets, true, predict),
             }
             if let Some(listed) = &sps.long_term {
@@ -1149,7 +1149,7 @@ impl Builder {
             sao[0] = r.below(4) != 0;
             w.flag("slice_sao_luma_flag", sao[0]);
             if s.chroma != 0 {
-                // FFmpeg lägger SAO på färgen i block som ska lämnas orörda.
+                // FFmpeg applies SAO to the chroma in blocks that must be left untouched.
                 let untouched = pps.pic.transquant_bypass || (s.pcm.is_some() && sps.pcm_loop_filter_disabled);
                 sao[1] = r.below(4) != 0 && !(self.wish.safe && untouched && s.chroma != 3);
                 w.flag("slice_sao_chroma_flag", sao[1]);
@@ -1159,7 +1159,7 @@ impl Builder {
         let mut cabac_init = false;
         let (mut merge, mut mvd_l1_zero) = (5, false);
         if kind != I {
-            // Listorna, så som 8.3.4 bygger dem.
+            // The lists, as 8.3.4 builds them.
             refs = [pps.default_refs[0], if kind == B { pps.default_refs[1] } else { 0 }];
             let mut overridden = r.flag();
             if overridden {
@@ -1180,7 +1180,7 @@ impl Builder {
             let changeable = pps.lists_modification && total > 1;
             let mut changed = [changeable && r.flag(), changeable && kind == B && r.flag()];
             let mut lists = [build(r, 0, refs[0], changed[0]), build(r, 1, refs[1], changed[1])];
-            // Bilden som ger rörelsevektorer ska stå i en lista.
+            // The picture that gives motion vectors must be in a list.
             let mut collocated = None;
             if let Some(wanted) = shared.collocated {
                 if !lists[0].0.contains(&wanted) && !lists[1].0.contains(&wanted) {
@@ -1229,7 +1229,7 @@ impl Builder {
                 }
             }
             if (pps.weighted[0] && kind == P) || (pps.weighted[1] && kind == B) {
-                // 7.3.6.3. Högst 24 flaggor räknat som i 7.4.7.3.
+                // 7.3.6.3. At most 24 flags counted as in 7.4.7.3.
                 let mut budget = 24;
                 let luma_denom = r.below(8) as i32;
                 w.ue("luma_log2_weight_denom", luma_denom as u32);
@@ -1284,7 +1284,7 @@ impl Builder {
             0 => r.range(i64::from(low), 51) as i32,
             _ => r.range(18, 40) as i32,
         };
-        // FFmpeg räknar fel med QP 50 och 51 vid tolv bitar, i ljus och färg.
+        // FFmpeg computes wrong with QP 50 and 51 at twelve bits, in luma and chroma.
         let tight = self.wish.safe && s.depth == 12;
         let roof = if s.chroma == 1 { 55 } else { 49 };
         let mut sums = if s.chroma == 0 { [0; 2] } else { pps.chroma_offset };
@@ -1325,10 +1325,10 @@ impl Builder {
             }
         }
         if pps.across_slices && (sao[0] || sao[1] || !deblocking_off) {
-            // FFmpeg låter SAO gå efter den egna skivans flagga också mot
-            // en senare skiva, där den senares ska gälla. Då får alla
-            // skivor i bilden samma värde, och det som gäller när
-            // flaggan saknas om den kan saknas i någon skiva.
+            // FFmpeg lets SAO follow its own slice's flag also towards
+            // a later slice, where the later one's should apply. Then all
+            // slices in the picture get the same value, and what applies when
+            // the flag is missing if it can be missing in any slice.
             let across = r.flag();
             let certain = pps.deblocking.is_none_or(|d| !d.0 && !d.1);
             w.flag("slice_loop_filter_across_slices_enabled_flag", if self.wish.safe { shared.across || !certain } else { across });
@@ -1343,7 +1343,7 @@ impl Builder {
 }
 
 impl Writer {
-    /// Bitarna i hela byte och resten, för att läggas in i en annan skrivare.
+    /// The bits in whole bytes and the rest, to be put into another writer.
     fn pieces(&self) -> Vec<(u64, u32)> {
         let whole = self.len() / 8;
         let mut pieces: Vec<(u64, u32)> = self.bytes[..whole].iter().map(|&byte| (u64::from(byte), 8)).collect();
@@ -1355,13 +1355,13 @@ impl Writer {
     }
 }
 
-/// Bygger en ström ur fröet.
+/// Builds a stream from the seed.
 pub fn generate(seed: u64, wish: &Wish) -> Generated {
     let mut r = Random::round(seed, 0);
     let mut sps = Sps::random(&mut r, wish);
     let long_term = wish.inter && r.below(3) == 0;
     let plan = plan(&mut r, wish, long_term);
-    // Bildordningens bitar ska räcka för avstånden i planen (8.3.1 och C.4).
+    // The bits of the picture order must be enough for the distances in the plan (8.3.1 and C.4).
     let mut widest = 8;
     let (mut anchor, mut since) = (0, 0);
     for (n, p) in plan.iter().enumerate() {
@@ -1378,7 +1378,7 @@ pub fn generate(seed: u64, wish: &Wish) -> Generated {
     }
     sps.log2_poc = (bits_for(widest as usize + 1) + [0, 0, 1, 4][r.below(4)]).clamp(4, 16);
     let max_lsb = 1 << sps.log2_poc;
-    // Uppsättningar och långa referenser som planen behöver, några av dem.
+    // Sets and long-term references that the plan needs, some of them.
     let mut sets: Vec<Rps> = Vec::new();
     let mut long: Vec<(u32, bool)> = Vec::new();
     for p in &plan {
@@ -1398,7 +1398,7 @@ pub fn generate(seed: u64, wish: &Wish) -> Generated {
     }
     sps.sets = sets;
     sps.long_term = long_term.then_some(long);
-    // Hur många bilder som väntar på att visas, och hur många som hålls kvar.
+    // How many pictures are waiting to be shown, and how many are kept.
     let mut reorder = 0;
     let mut start = 0;
     for (n, p) in plan.iter().enumerate() {
@@ -1466,18 +1466,18 @@ mod prov {
     use crate::tools::{Field, bytes, decode, decode_with, differ, packet, parse, run, trace};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// FFmpegs bilder med en tråd, och det den klagar på.
+    /// FFmpeg's pictures with one thread, and what it complains about.
     fn reference(stream: &[u8]) -> (Vec<u8>, String) {
         let args = ["-hide_banner", "-loglevel", "warning", "-threads", "1", "-f", "hevc", "-i", "pipe:0"];
         run("ffmpeg", &[&args[..], &["-f", "rawvideo", "-fps_mode", "passthrough", "pipe:1"]].concat(), stream)
     }
 
-    /// Standardens egen avkodare (HM), när HEVC_HM pekar ut programmet.
-    /// Den finns inte i förrådet och används bara vid sidan av. Då
-    /// slumpas strömmarna utan hänsyn till FFmpeg, om inte HEVC_FORSIKTIG
-    /// är satt. HEVC_FRO väljer ett enda frö, HEVC_OMGANGAR antalet och
-    /// HEVC_SPARA en mapp för strömmarna och våra bilder. Med HEVC_STORA
-    /// blir bilderna stora.
+    /// The standard's own decoder (HM), when HEVC_HM points out the program.
+    /// It is not in the repo and is used only on the side. Then
+    /// the streams are randomized without regard to FFmpeg, unless HEVC_FORSIKTIG
+    /// is set. HEVC_FRO selects a single seed, HEVC_OMGANGAR the number and
+    /// HEVC_SPARA a folder for the streams and our pictures. With HEVC_STORA
+    /// the pictures are large.
     fn model(program: &str, stream: &[u8], seed: u64) -> Vec<u8> {
         let folder = std::env::var("HEVC_SPARA").map_or_else(|_| std::env::temp_dir(), std::path::PathBuf::from);
         let name = folder.join(format!("hevc-slump-{}-{seed}", std::process::id()));
@@ -1491,7 +1491,7 @@ mod prov {
 
     static DISPUTED: AtomicUsize = AtomicUsize::new(0);
 
-    /// Vad vi säger om strömmens parametrar, till hjälp när något går fel.
+    /// What we say about the stream's parameters, to help when something goes wrong.
     fn parameters(stream: &[u8]) -> String {
         use dopeplayer::video::hevc::{Pps, Sps};
         let mut said = Vec::new();
@@ -1513,9 +1513,9 @@ mod prov {
         said.join(", ")
     }
 
-    /// Bygger strömmen för ett frö och kräver att våra bilder är FFmpegs,
-    /// eller HM:s när den finns: då får strömmen också innehålla det som
-    /// FFmpeg gör fel.
+    /// Builds the stream for a seed and requires that our pictures are FFmpeg's,
+    /// or HM's when it is available: then the stream may also contain what
+    /// FFmpeg does wrong.
     fn round(seed: u64, wish: &Wish) -> usize {
         let hm = std::env::var("HEVC_HM").ok();
         let safe = hm.is_none() || std::env::var("HEVC_FORSIKTIG").is_ok();
@@ -1528,8 +1528,8 @@ mod prov {
             std::fs::write(format!("{folder}/{seed}.yuv"), ours.iter().flat_map(bytes).collect::<Vec<u8>>()).unwrap();
         }
         let (theirs, complaints) = reference(&made.stream);
-        // FFmpeg säger till när en bild nämner en som inte finns, och det
-        // får bilder göra efter en ny början och efter överhoppade bilder.
+        // FFmpeg says so when a picture mentions one that does not exist, and
+        // pictures may do that after a new start and after skipped pictures.
         let (mut present, mut missing) = (Vec::new(), false);
         for p in &made.plan {
             if p.resets {
@@ -1570,8 +1570,8 @@ mod prov {
     }
 
     fn rounds(first: u64, count: u64, wish: Wish) {
-        let only = std::env::var("HEVC_FRO").ok().map(|seed| seed.parse::<u64>().expect("ett tal"));
-        let count = std::env::var("HEVC_OMGANGAR").ok().map_or(count, |count| count.parse().expect("ett tal"));
+        let only = std::env::var("HEVC_FRO").ok().map(|seed| seed.parse::<u64>().expect("a number"));
+        let count = std::env::var("HEVC_OMGANGAR").ok().map_or(count, |count| count.parse().expect("a number"));
         let mut frames = 0;
         for seed in first..first + count {
             if only.is_none_or(|only| only == seed) {
@@ -1584,15 +1584,15 @@ mod prov {
         }
     }
 
-    /// FFmpeg läser samma fält med samma värden på samma platser som
-    /// strömmen skrevs med, i alla enheter utom skivornas data.
+    /// FFmpeg reads the same fields with the same values at the same positions as
+    /// the stream was written with, in all units except the slice data.
     fn fields(seed: u64, wish: &Wish) -> usize {
         let made = generate(seed, wish);
         let traced = trace(&made.stream, "hevc");
-        // Sekvensens slut skriver FFmpeg inte ut.
+        // FFmpeg does not print the end of the sequence.
         let units: Vec<&(u8, Fields)> = made.fields.iter().filter(|unit| unit.0 != 36).collect();
         assert_eq!(traced.len(), units.len(), "frö {seed}: antal enheter");
-        // FFmpeg har egna namn på några fält, och ett nummer på varje tal i en lista.
+        // FFmpeg has its own names for some fields, and a number on every value in a list.
         let plain = |name: &str| -> String {
             let name = name.replace("delta_chroma_offset_l", "chroma_offset_l").replace("matrix_coeffs", "matrix_coefficients");
             if name.starts_with("scaling_list_delta_coef") { "scaling_list_delta_coef".into() } else { name }
@@ -1611,9 +1611,9 @@ mod prov {
         count
     }
 
-    /// Det vår tolkning säger om varje skiva är det som skrevs: adress,
-    /// slag, kvantisering, ingångar, var datat börjar, och bildens
-    /// ordning och uppsättning av referenser.
+    /// What our parsing says about each slice is what was written: address,
+    /// type, quantization, entry points, where the data starts, and the picture's
+    /// order and set of references.
     fn headers(seed: u64, wish: &Wish) -> usize {
         let made = generate(seed, wish);
         let out = parse(&[packet(&made.stream)]);
@@ -1655,7 +1655,7 @@ mod prov {
     #[test]
     fn egna_strommars_falt_och_huvuden() {
         let (mut read, mut slices) = (0, 0);
-        for seed in 2000..2000 + std::env::var("HEVC_OMGANGAR").ok().map_or(40, |count| count.parse().expect("ett tal")) {
+        for seed in 2000..2000 + std::env::var("HEVC_OMGANGAR").ok().map_or(40, |count| count.parse().expect("a number")) {
             let wish = Wish { inter: true, parts: true, range: seed % 2 == 0, pictures: 6, safe: false, large: false };
             read += fields(seed, &wish);
             slices += headers(seed, &wish);
@@ -1684,13 +1684,13 @@ mod prov {
         rounds(5000, 30, Wish { inter: true, parts: true, range: true, pictures: 6, safe: true, large: false });
     }
 
-    /// Flera trådar ger samma bilder som en. Rörelsen pekar ofta långt
-    /// utanför bilden, och de flesta bilderna är så stora att nästa
-    /// börjar medan den förra avkodas. Avkodaren kontrollerar under
-    /// tiden att raderna den läser ur andra bilder är utlämnade.
+    /// Several threads give the same pictures as one. The motion often points far
+    /// outside the picture, and most of the pictures are so large that the next one
+    /// starts while the previous one is being decoded. The decoder checks along
+    /// the way that the rows it reads from other pictures have been released.
     #[test]
     fn egna_strommar_med_flera_tradar() {
-        let count = std::env::var("HEVC_OMGANGAR").ok().map_or(250, |count| count.parse().expect("ett tal"));
+        let count = std::env::var("HEVC_OMGANGAR").ok().map_or(250, |count| count.parse().expect("a number"));
         let told = |frames: &[dopeplayer::video::hevc::Frame]| -> Vec<(Vec<u8>, i32, bool)> {
             frames.iter().map(|frame| (bytes(frame), frame.poc, frame.damaged)).collect()
         };

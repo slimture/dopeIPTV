@@ -1,9 +1,9 @@
-//! JSON (RFC 8259), så mycket som en licens och en inställning behöver.
+//! JSON (RFC 8259), as much as a license and a setting need.
 const MOST_DEPTH: usize = 16;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
-    /// `null`, `true` och tal: inget av dem används.
+    /// `null`, `true` and numbers: none of them are used.
     Other,
     Text(String),
     List(Vec<Json>),
@@ -11,7 +11,7 @@ pub enum Json {
 }
 
 impl Json {
-    /// `None` när det inte är hel JSON och inget mer.
+    /// `None` when it is not whole JSON and nothing more.
     pub fn parse(text: &str) -> Option<Self> {
         let mut reader = Reader { rest: text.trim_start() };
         let value = reader.value(0)?;

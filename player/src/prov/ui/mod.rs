@@ -1,5 +1,5 @@
-//! Ett enkelt gränssnitt för att prova spelaren: startsida, kanallista och knapprad. Här finns inget
-//! som hör till en viss plattform. Fönstret ger händelser och visar ytan.
+//! A simple user interface for testing the player: start page, channel list and button row. Nothing here
+//! belongs to a certain platform. The window provides events and shows the surface.
 pub mod playlist;
 
 use crate::window::Input;
@@ -15,22 +15,22 @@ const WHITE: Color = [240, 242, 246, 255];
 const GREY: Color = [160, 166, 178, 255];
 const RED: Color = [255, 138, 128, 255];
 
-/// Så länge syns knapparna efter att musen har stannat.
+/// The buttons are shown this long after the mouse has stopped.
 const LINGER: Duration = Duration::from_secs(3);
 const ROW: f32 = 40.0;
 const TOP: f32 = 64.0;
 
-/// Det som programmet ska göra.
+/// What the program is to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
     OpenFile,
     Paste,
-    /// Kanalen med det numret i listan.
+    /// The channel with that number in the list.
     Play(usize),
     Pause,
-    /// Till en del av hela längden, från 0 till 1.
+    /// To a fraction of the whole length, from 0 to 1.
     SeekTo(f64),
-    /// Framåt eller bakåt, i sekunder.
+    /// Forward or backward, in seconds.
     Skip(f64),
     Volume(f32),
     Mute,
@@ -39,7 +39,7 @@ pub enum Action {
     Quit,
 }
 
-/// Det som går att klicka på.
+/// What can be clicked.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Target {
     Do(Action),
@@ -48,36 +48,36 @@ enum Target {
     Search,
     List,
     Info,
-    /// Fångar klicket så att det inte når bilden.
+    /// Catches the click so that it does not reach the picture.
     Nothing,
 }
 
-/// Det som ska visas, från spelaren.
+/// What is to be shown, from the player.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Status {
-    /// Något är öppnat.
+    /// Something is open.
     pub open: bool,
     pub paused: bool,
     pub title: String,
     pub position: Option<u64>,
     pub duration: Option<u64>,
     pub can_seek: bool,
-    /// Från nätet och utan slut.
+    /// From the network and without an end.
     pub live: bool,
     pub volume: f32,
     pub muted: bool,
-    /// Det som pågår, till exempel att en lista hämtas.
+    /// What is in progress, for example that a list is being fetched.
     pub note: Option<String>,
     pub error: Option<String>,
-    /// Raderna i inforutan.
+    /// The lines in the info box.
     pub facts: Vec<String>,
 }
 
 pub struct Ui {
     channels: Vec<Channel>,
-    /// Namn och grupp i små bokstäver, för sökningen.
+    /// Name and group in lower case, for the search.
     keys: Vec<String>,
-    /// Kanalerna som sökningen ger.
+    /// The channels the search gives.
     found: Vec<usize>,
     query: String,
     searching: bool,
@@ -85,7 +85,7 @@ pub struct Ui {
     info: bool,
     scroll: f32,
     playing: Option<usize>,
-    /// Raden som piltangenterna står på, i `found`.
+    /// The row the arrow keys are on, in `found`.
     chosen: usize,
     status: Status,
     mouse: Option<(f32, f32)>,
@@ -93,7 +93,7 @@ pub struct Ui {
     shown: bool,
     dirty: bool,
     targets: Vec<(Rect, Target)>,
-    /// Fönstrets storlek i punkter, som musen räknas i.
+    /// The size of the window in points, which the mouse is counted in.
     size: (f32, f32),
 }
 
@@ -147,7 +147,7 @@ impl Ui {
         self.dirty = true;
     }
 
-    /// Kanalen `step` steg bort i den lista som syns, runt hörnet.
+    /// The channel `step` steps away in the list shown, wrapping around.
     pub fn neighbour(&self, step: isize) -> Option<usize> {
         let count = self.found.len() as isize;
         let at = self.playing.and_then(|p| self.found.iter().position(|&f| f == p));
@@ -165,7 +165,7 @@ impl Ui {
         }
     }
 
-    /// Musen är stilla och inget behöver visas: då ska pekaren också bort.
+    /// The mouse is still and nothing needs to be shown: then the pointer is to go too.
     pub fn is_hidden(&self) -> bool {
         !self.shown
     }
@@ -176,7 +176,7 @@ impl Ui {
         self.shown = true;
     }
 
-    /// Behöver ytan ritas om?
+    /// Does the surface need to be redrawn?
     pub fn tick(&mut self, now: Instant) -> bool {
         let busy = !self.status.open || self.status.paused || self.searching || self.status.error.is_some();
         if self.shown && !busy && now - self.moved > LINGER {
@@ -195,7 +195,7 @@ impl Ui {
         self.dirty = true;
     }
 
-    /// Så många punkter höga är raderna som syns.
+    /// The rows shown are this many points high.
     fn view(&self) -> f32 {
         (self.size.1 - TOP - BAR).max(ROW)
     }
@@ -301,7 +301,7 @@ impl Ui {
                 self.searching = false;
                 return Some(Action::Play(self.found[self.chosen]));
             }
-            // Som på en fjärrkontroll: upp är nästa kanal.
+            // As on a remote control: up is the next channel.
             (UP | PAGE_UP, _) => return self.neighbour(1).map(Action::Play),
             (DOWN | PAGE_DOWN, _) => return self.neighbour(-1).map(Action::Play),
             (ESCAPE, _) if self.searching => {
@@ -330,8 +330,8 @@ impl Ui {
         None
     }
 
-    /// Ritar allt i en yta på `width` gånger `height` bildpunkter. `scale` är
-    /// hur många bildpunkter det går på en punkt.
+    /// Draws everything in a surface of `width` times `height` pixels. `scale` is
+    /// how many pixels there are to a point.
     pub fn draw(&mut self, canvas: &mut Canvas, width: usize, height: usize, scale: f32) {
         canvas.clear(width, height);
         self.size = (width as f32 / scale, height as f32 / scale);
@@ -388,7 +388,7 @@ fn clock(seconds: u64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
-/// Ritar i punkter, och minns var det går att klicka.
+/// Draws in points, and remembers where it can be clicked.
 struct Painter<'a> {
     canvas: &'a mut Canvas,
     scale: f32,
@@ -423,7 +423,7 @@ impl Painter<'_> {
         self.mouse.is_some_and(|(x, y)| r.holds(x, y))
     }
 
-    /// En yta som lyser upp under musen.
+    /// A surface that lights up under the mouse.
     fn button(&mut self, r: Rect, target: Target) {
         if self.is_over(r) {
             self.fill(r, 8.0, HOVER);
@@ -435,14 +435,14 @@ impl Painter<'_> {
         let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
         self.centered("dopeplayer", Rect::new(r.x, y - 120.0, r.w, 48.0), 36.0, WHITE);
         for (n, (text, action)) in
-            [("Öppna fil eller kanallista", Action::OpenFile), ("Klistra in adress", Action::Paste)].into_iter().enumerate()
+            [("Open a file or channel list", Action::OpenFile), ("Paste address", Action::Paste)].into_iter().enumerate()
         {
             let b = Rect::new(x - 140.0, y - 44.0 + 56.0 * n as f32, 280.0, 46.0);
             self.fill(b, 10.0, if n == 0 { BLUE } else { FIELD });
             self.button(b, Target::Do(action));
             self.centered(text, b, 16.0, WHITE);
         }
-        self.centered("Det går också att dra hit en fil", Rect::new(r.x, y + 76.0, r.w, 24.0), 14.0, GREY);
+        self.centered("You can also drag a file here", Rect::new(r.x, y + 76.0, r.w, 24.0), 14.0, GREY);
     }
 
     fn message(&mut self, s: &Status, r: Rect) {
@@ -472,7 +472,7 @@ impl Painter<'_> {
         self.targets.push((r, Target::Search));
         let inner = Rect::new(r.x + 12.0, r.y, r.w - 24.0, r.h);
         if query.is_empty() && !active {
-            self.label(&format!("Sök bland {count} kanaler"), inner, 14.0, GREY);
+            self.label(&format!("Search among {count} channels"), inner, 14.0, GREY);
         } else {
             self.label(&format!("{query}{}", if active { "|" } else { "" }), inner, 14.0, WHITE);
         }
@@ -484,7 +484,7 @@ impl Painter<'_> {
         } else if chosen {
             self.fill(r, 8.0, FIELD);
         }
-        // Raden kan sticka ut under sökrutan eller knapparna.
+        // The row may stick out under the search box or the buttons.
         let (top, bottom) = (r.y.max(rows.y), (r.y + r.h).min(rows.y + rows.h));
         if bottom > top {
             self.button(Rect::new(r.x, top, r.w, bottom - top), Target::Do(Action::Play(number)));
@@ -503,7 +503,7 @@ impl Painter<'_> {
         self.targets.push((r, Target::Nothing));
         let middle = r.y + r.h / 2.0;
         let square = |x: f32| Rect::new(x, middle - 20.0, 40.0, 40.0);
-        // Från vänster.
+        // From the left.
         let mut left = 12.0;
         let mut next = |width: f32| {
             left += width;
@@ -536,7 +536,7 @@ impl Painter<'_> {
         if !s.open {
             return;
         }
-        // Från höger.
+        // From the right.
         let mut right = r.w - 12.0;
         let mut back = |width: f32| {
             right -= width;
@@ -563,7 +563,7 @@ impl Painter<'_> {
         if s.muted {
             self.polygon(icon, &[(0.0, 0.04), (0.08, 0.0), (1.0, 0.96), (0.92, 1.0)], RED);
         }
-        // Däremellan: titeln och tiden.
+        // In between: the title and the time.
         let space = Rect::new(left, r.y, right - left - 12.0, r.h);
         let (upper, lower) = (Rect { h: 34.0, ..space }, Rect::new(space.x, r.y + 32.0, space.w, 22.0));
         let at = s.position.map(clock).unwrap_or_default();
@@ -580,7 +580,7 @@ impl Painter<'_> {
             }
             None => {
                 self.label(&s.title, upper, 15.0, WHITE);
-                self.label(if s.live { "Direkt" } else { &at }, lower, 12.0, GREY);
+                self.label(if s.live { "Live" } else { &at }, lower, 12.0, GREY);
             }
         }
     }

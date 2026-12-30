@@ -1,4 +1,4 @@
-//! Systemets typsnitt: vilket som har vilka tecken, och de som redan är ritade.
+//! The system's fonts: which one has which characters, and the glyphs already drawn.
 use super::bidi;
 use super::font::{Face, Font, Glyph};
 use super::script::{self, Flow, Kind, SCRIPTS, Script};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
 
-/// Provas i tur och ordning, för latin och allt som de andra saknar.
+/// Tried in turn, for Latin and everything the others lack.
 const FILES: &[&str] = &[
     "/usr/share/fonts/noto/NotoSans-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
@@ -29,13 +29,13 @@ const FILES: &[&str] = &[
     "/system/fonts/NotoSans-Regular.ttf",
     "/system/fonts/DroidSans.ttf",
 ];
-/// Där Noto-typsnitten brukar ligga.
+/// Where the Noto fonts usually are.
 const NOTO: &[&str] = &["/usr/share/fonts/noto/", "/usr/share/fonts/truetype/noto/", "/usr/share/fonts/google-noto/", "/system/fonts/"];
 const MAC: &str = "/System/Library/Fonts/";
 const WINDOWS: &str = "C:\\Windows\\Fonts\\";
 
-/// Skrift, och vad typsnittet heter på Mac och i Windows. Ur Apples och
-/// Microsofts listor, inte provat där.
+/// Script, and what the font is called on the Mac and in Windows. From Apple's and
+/// Microsoft's lists, not tested there.
 const OTHERS: &[(&str, &str, &str)] = &[
     ("Armenian", "NotoSansArmenian.ttc", "segoeui.ttf"),
     ("Hebrew", "SFHebrew.ttf", "segoeui.ttf"),
@@ -65,7 +65,7 @@ const OTHERS: &[(&str, &str, &str)] = &[
     ("CanadianAboriginal", "Supplemental/EuphemiaCAS.ttc", "gadugi.ttf"),
     ("Yi", "Supplemental/NotoSansYi-Regular.ttf", "msyi.ttf"),
 ];
-/// Musiknoter, pilar och annat som inte hör till en skrift.
+/// Musical notes, arrows and other things that do not belong to a script.
 const SYMBOLS: &[&str] = &[
     "/usr/share/fonts/noto/NotoSansSymbols-Regular.ttf",
     "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
@@ -78,18 +78,18 @@ const SYMBOLS: &[&str] = &[
     "C:\\Windows\\Fonts\\seguiemj.ttf",
 ];
 
-/// Samma kinesiska tecken ser olika ut i olika länder.
+/// The same Chinese character looks different in different countries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Region {
     Japan,
     Korea,
-    /// Förenklad kinesiska.
+    /// Simplified Chinese.
     China,
-    /// Traditionell kinesiska.
+    /// Traditional Chinese.
     Taiwan,
 }
 
-/// Noto har alla länder i en fil, i den här ordningen.
+/// Noto has all countries in one file, in this order.
 const DENSE: &[(&str, &str)] = &[
     ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc"),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
@@ -98,7 +98,7 @@ const DENSE: &[(&str, &str)] = &[
 ];
 
 impl Region {
-    /// Andra system har en fil per land: vanlig och fet.
+    /// Other systems have one file per country: regular and bold.
     fn files(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Japan => &[
@@ -124,20 +124,20 @@ impl Region {
         }
     }
 
-    /// Ur språkets namn, som `ja`, `zh-Hant` eller `chi`.
+    /// From the name of the language, such as `ja`, `zh-Hant` or `chi`.
     fn named(name: &str) -> Option<Self> {
         let has = |parts: &[&str]| parts.iter().any(|p| name.contains(p));
         match name.get(..2)? {
             "ja" | "jp" => Some(Self::Japan),
             "ko" => Some(Self::Korea),
             "zh" | "ch" | "yu" if has(&["hant", "tw", "hk", "mo"]) => Some(Self::Taiwan),
-            // Bara "kinesiska" säger inte vilken. Då avgör texten.
+            // Just "Chinese" does not say which one. Then the text decides.
             "zh" | "ch" if has(&["hans", "cn", "sg"]) => Some(Self::China),
             _ => None,
         }
     }
 
-    /// Ur texten: tecken som bara används på ett håll.
+    /// From the text: characters used in only one place.
     fn seen(text: &[char]) -> Option<Self> {
         const CHINA: &str = "这说们来时为对国会个过后发还没么样听见现让给谁吗吧东车长门问间关开爱话钱点儿应该认识觉头乐买卖书学写";
         const TAIWAN: &str = "這說們來時為對國會個過後發還沒麼樣聽見現讓給誰嗎東車長門問間關開愛話錢點兒應該認識覺頭樂買賣書學寫";
@@ -162,7 +162,7 @@ impl Region {
     }
 }
 
-/// Språk vars bokstäver ser annorlunda ut än i samma skrift på andra språk.
+/// Languages whose letters look different from the same script in other languages.
 const LANGUAGES: &[(&str, &str, [u8; 4])] = &[
     ("ur", "urd", *b"URD "), ("fa", "fas", *b"FAR "), ("fa", "per", *b"FAR "), ("sd", "snd", *b"SND "),
     ("sr", "srp", *b"SRB "), ("mk", "mkd", *b"MKD "), ("bg", "bul", *b"BGR "), ("ro", "ron", *b"ROM "),
@@ -170,11 +170,11 @@ const LANGUAGES: &[(&str, &str, [u8; 4])] = &[
     ("pl", "pol", *b"PLK "), ("ca", "cat", *b"CAT "), ("mr", "mar", *b"MAR "), ("ne", "nep", *b"NEP "),
 ];
 
-/// Fler ritade tecken än så här sparas inte.
+/// No more drawn glyphs than this are kept.
 const MOST_BYTES: usize = 24 << 20;
 const MOST_FILES: usize = 4000;
 
-/// En bit text med samma storlek och stil. Slutar före tecknet `end`.
+/// A piece of text with the same size and style. Ends before the character `end`.
 #[derive(Debug, Clone, Copy)]
 pub struct Part {
     pub end: usize,
@@ -182,27 +182,27 @@ pub struct Part {
     pub face: Face,
 }
 
-/// En form på sin plats i en grupp.
+/// A glyph at its position in a cluster.
 #[derive(Debug, Clone, Copy)]
 pub struct Piece {
     font: u16,
     glyph: u16,
-    /// Typsnittet saknar en fet variant.
+    /// The font has no bold variant.
     fake: bool,
-    /// Läggs på fjärdedels bildpunkt, för skrift där bokstäverna sitter ihop.
+    /// Placed to a quarter of a pixel, for scripts where the letters are connected.
     fine: bool,
     pub x: f32,
     pub y: f32,
 }
 
-/// Ett eller flera tecken som hör ihop och ritas tillsammans.
+/// One or more characters that belong together and are drawn together.
 #[derive(Debug, Clone)]
 pub struct Cluster {
-    /// Tecknen i raden, och formerna i listan från `line`.
+    /// The characters in the line, and the glyphs in the list from `line`.
     pub text: Range<usize>,
     pub pieces: (usize, usize),
     pub advance: f32,
-    /// Jämn från vänster till höger, udda åt andra hållet.
+    /// Even from left to right, odd the other way.
     pub level: u8,
 }
 
@@ -220,30 +220,30 @@ struct Key {
 struct Entry {
     path: PathBuf,
     face: usize,
-    /// Läses först när det behövs.
+    /// Not read until it is needed.
     font: Option<Option<Rc<Font>>>,
 }
 
-/// Systemets typsnitt, med de tecken som redan är ritade.
+/// The system's fonts, with the glyphs already drawn.
 pub struct Fonts {
     entries: Vec<Entry>,
-    /// Var i listan varje fil och typsnitt i den står.
+    /// Where in the list each file, and each font in it, is.
     places: HashMap<PathBuf, Vec<(usize, u16)>>,
     base: Vec<u16>,
     chosen: HashMap<(char, bool), (u16, bool)>,
     drawn: HashMap<Key, Rc<Glyph>>,
     bytes: usize,
     region: Region,
-    /// Språket är känt, så att texten inte behöver avgöra.
+    /// The language is known, so the text does not have to decide.
     settled: bool,
     language: Option<[u8; 4]>,
-    /// Alla filer på datorn och vilka tecken de har, om inget annat hjälpte.
+    /// All files on the computer and which characters they have, if nothing else helped.
     found: Option<Vec<(u16, Vec<(u32, u32)>)>>,
-    /// Tecken som inget typsnitt på datorn har.
+    /// Characters that no font on the computer has.
     absent: HashSet<char>,
 }
 
-/// Den feta varianten heter nästan likadant.
+/// The bold variant has almost the same name.
 fn bold_name(path: &str) -> Option<String> {
     let windows = path.strip_prefix(WINDOWS).and_then(|name| {
         Some(match name {
@@ -266,7 +266,7 @@ fn bold_name(path: &str) -> Option<String> {
     }
 }
 
-/// Var ett system har typsnitt, utöver de kända platserna.
+/// Where a system has fonts, besides the known places.
 fn folders() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let own = [".local/share/fonts", ".fonts", "Library/Fonts"].into_iter().filter_map(|p| Some(home.as_ref()?.join(p)));
@@ -275,7 +275,7 @@ fn folders() -> Vec<PathBuf> {
     own_folder().into_iter().chain(all.into_iter().map(place)).chain(own).chain(local).collect()
 }
 
-/// Windows ligger inte alltid på C.
+/// Windows is not always on C.
 fn place(path: &str) -> PathBuf {
     let root = if cfg!(windows) { std::env::var_os("SystemRoot") } else { None };
     match (path.strip_prefix("C:\\Windows\\"), root) {
@@ -284,14 +284,14 @@ fn place(path: &str) -> PathBuf {
     }
 }
 
-/// Programmets egna typsnitt, som går före systemets.
+/// The program's own fonts, which take precedence over the system's.
 static OWN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn own_folder() -> Option<PathBuf> {
     OWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Falskt om det inte finns något typsnitt där. Då ändras inget.
+/// False if there is no font there. Then nothing changes.
 pub fn use_folder(folder: Option<&str>) -> bool {
     let mut files = Vec::new();
     if let Some(folder) = folder {
@@ -304,7 +304,7 @@ pub fn use_folder(folder: Option<&str>) -> bool {
     true
 }
 
-/// Datorns språk, som avgör hur kinesiska tecken ser ut när texten inte gör det.
+/// The computer's language, which decides how Chinese characters look when the text does not.
 fn locale() -> Option<String> {
     let set = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()));
     #[cfg(windows)]
@@ -314,14 +314,14 @@ fn locale() -> Option<String> {
             fn GetUserDefaultLocaleName(out: *mut u16, size: i32) -> i32;
         }
         let mut name = [0; 85];
-        // SAFETY: bufferten är så lång som det sägs.
+        // SAFETY: the buffer is as long as stated.
         let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), 85) };
         String::from_utf16(&name[..(length - 1).max(0) as usize]).ok()
     });
     set
 }
 
-/// Filen med ett typsnitt som har tecknet, om systemet kan säga det.
+/// The file with a font that has the character, if the system can tell.
 fn asked(c: char) -> Option<PathBuf> {
     #[cfg(target_vendor = "apple")]
     let found = crate::apple::font_file(c);
@@ -347,7 +347,7 @@ fn walk(folder: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Vanliga raka bokstäver först.
+/// Regular upright letters first.
 fn rank(path: &Path) -> (bool, bool, bool) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
     let odd = ["bold", "italic", "oblique", "light", "thin", "black", "medium", "mono", "condensed"].iter().any(|w| name.contains(w));
@@ -355,7 +355,7 @@ fn rank(path: &Path) -> (bool, bool, bool) {
 }
 
 impl Fonts {
-    /// Utan typsnitt. Räcker till undertexter som är bilder, men inga bokstäver får ritas.
+    /// Without fonts. Enough for subtitles that are pictures, but no letters may be drawn.
     pub(crate) fn none() -> Self {
         let region = locale().and_then(|l| Region::named(&l.to_lowercase()));
         Self {
@@ -388,13 +388,13 @@ impl Fonts {
             fonts.base.extend(found);
         }
         if fonts.base.is_empty() {
-            return Err("Hittar inget typsnitt. Installera Noto Sans, DejaVu Sans eller Liberation Sans.".into());
+            return Err("No font found. Install Noto Sans, DejaVu Sans or Liberation Sans.".into());
         }
         Ok(fonts)
     }
 
-    /// Textens språk, som `sv`, `jpn` eller `zh-Hant`. Styr hur samma tecken ser
-    /// ut i olika länder. Är det okänt får texten avgöra.
+    /// The language of the text, such as `sv`, `jpn` or `zh-Hant`. Controls how the same characters
+    /// look in different countries. If it is unknown, the text decides.
     pub fn language(&mut self, name: Option<&str>) {
         let name = name.unwrap_or("").to_lowercase();
         let main = name.split(['-', '_']).next().unwrap_or("");
@@ -415,7 +415,7 @@ impl Fonts {
         }
     }
 
-    /// Typsnittets nummer, om filen finns och går att läsa.
+    /// The number of the font, if the file exists and can be read.
     fn open(&mut self, path: &Path, face: usize) -> Option<u16> {
         let id = self.entry(path, face);
         self.font(id).map(|_| id)
@@ -445,7 +445,7 @@ impl Fonts {
         self.open(&place(path), face).filter(|&id| self.has(id, text))
     }
 
-    /// Typsnittet som har tecknen, och om fetstilen måste göras för hand.
+    /// The font that has the characters, and whether bold has to be made by hand.
     fn pick(&mut self, text: &[char], script: usize, bold: bool) -> (u16, bool) {
         let key = (text[0], bold);
         if let Some(&found) = self.chosen.get(&key)
@@ -474,7 +474,7 @@ impl Fonts {
         }
         let base = self.base.clone();
         let in_base = |fonts: &mut Self| base.iter().copied().find(|&id| fonts.has(id, text));
-        // Latin, grekiska och kyrilliska har det vanliga typsnittet. De andra har egna.
+        // Latin, Greek and Cyrillic are in the regular font. The others have their own.
         if script < 3 && let Some(id) = in_base(self) {
             return Some(id);
         }
@@ -514,10 +514,10 @@ impl Fonts {
             .or_else(|| self.scan(text))
     }
 
-    /// Letar bland alla filer på datorn. Görs bara när inget känt typsnitt har tecknet.
+    /// Searches all files on the computer. Only done when no known font has the character.
     fn scan(&mut self, text: &[char]) -> Option<u16> {
         let c = text[0];
-        // Egna tecken och sådant som aldrig syns finns det inget att leta efter.
+        // For private characters and those that are never visible there is nothing to look for.
         if unicode::hidden(c) || matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..) {
             return None;
         }
@@ -547,7 +547,7 @@ impl Fonts {
         paths.sort_by_cached_key(|p| (rank(p), p.clone()));
         paths.dedup();
         paths.retain(|p| !rank(p).2);
-        // Flera åt gången, för texten ska inte behöva vänta.
+        // Several at a time, since the text should not have to wait.
         let each = paths.len().div_ceil(8).max(1);
         let read = |paths: &[PathBuf]| paths.iter().map(|p| Font::ranges(p.to_str()?)).collect::<Vec<_>>();
         let ranges: Vec<_> = std::thread::scope(|scope| {
@@ -558,7 +558,7 @@ impl Fonts {
         known.map(|(path, ranges)| (self.entry(&path, 0), ranges)).collect()
     }
 
-    /// Från överkanten till raden som bokstäverna står på.
+    /// From the top edge to the baseline that the letters stand on.
     pub fn ascent(&self, size: f32) -> f32 {
         let first = self.entries[usize::from(self.base[0])].font.as_ref().and_then(Option::as_ref);
         first.map_or(size, |f| f.ascent * size / f.units)
@@ -568,15 +568,15 @@ impl Fonts {
         self.styled(c, size, Face::default(), 0.0)
     }
 
-    /// Ett ensamt tecken med stil, utvidgat med `grow` bildpunkter åt alla håll.
+    /// A single character with style, expanded by `grow` pixels in all directions.
     pub fn styled(&mut self, c: char, size: f32, face: Face, grow: f32) -> Rc<Glyph> {
         let (font, fake) = self.pick(&[c], script::script_of(c).unwrap_or(0), face.bold);
         let glyph = self.font(font).and_then(|f| f.glyph(c).or_else(|| f.glyph(script::like(c)?))).unwrap_or(0);
         self.piece(&Piece { font, glyph, fake, fine: false, x: 0.0, y: 0.0 }, size, face, grow, 0.0).0
     }
 
-    /// Formen färdigritad, och hur många hela bildpunkter den ska flyttas när
-    /// pennan står på `at`.
+    /// The finished glyph, and how many whole pixels it should be moved when
+    /// the pen is at `at`.
     pub fn piece(&mut self, piece: &Piece, size: f32, face: Face, grow: f32, at: f32) -> (Rc<Glyph>, i32) {
         let at = at + piece.x;
         let quarters = if piece.fine { (at * 4.0).round() } else { at.round() * 4.0 };
@@ -609,9 +609,9 @@ impl Fonts {
         done
     }
 
-    /// Lägger ut en rad: rätt form på varje tecken, i läsordning. Formerna läggs
-    /// till i `pieces`. Med `order` står texten redan i den ordning den ska
-    /// synas, från vänster eller uppifrån. Ger också radens håll.
+    /// Lays out a line: the right glyph for each character, in reading order. The glyphs are
+    /// appended to `pieces`. With `order` the text is already in the order it should
+    /// appear, from the left or from the top. Also returns the direction of the line.
     pub fn line(&mut self, text: &[char], parts: &[Part], order: Option<Flow>, pieces: &mut Vec<Piece>) -> (u8, Vec<Cluster>) {
         if !self.settled {
             self.set_region(Region::seen(text));
@@ -619,9 +619,9 @@ impl Fonts {
         let (whole, levels) = if order.is_some() { (0, vec![0; text.len()]) } else { bidi::levels(text) };
         let forms = script::forms(text);
         let mut clusters = Vec::with_capacity(text.len());
-        // Skiljetecken och mellanrum hör till skriften före, eller den som kommer.
+        // Punctuation and spaces belong to the script before, or the one that follows.
         let mut script = text.iter().find_map(|&c| script::script_of(c)).unwrap_or(0);
-        // Början, stycke, nivå, skrift, typsnitt och låtsad fetstil.
+        // Start, part, level, script, font and synthetic bold.
         let mut run: Option<(usize, usize, u8, usize, (u16, bool))> = None;
         let (mut n, mut part) = (0, 0);
         while n < text.len() {
@@ -702,7 +702,7 @@ impl Fonts {
         self.line(&text, &[part], None, &mut Vec::new()).1.iter().map(|c| c.advance).sum()
     }
 
-    /// Kortar av med tre punkter om texten inte får plats.
+    /// Shortens with an ellipsis if the text does not fit.
     pub fn fit(&mut self, text: &str, size: f32, most: f32) -> String {
         let chars: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
         let part = Part { end: chars.len(), size, face: Face::default() };

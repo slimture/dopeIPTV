@@ -1,5 +1,5 @@
-//! VP9 och AV1 på ett kort. Deras avkodare i programvara tar emot strömmen som
-//! den är, så när den tar över får den bildernas data, och inte huvudena.
+//! VP9 and AV1 on a GPU. Their software decoders take the stream as it
+//! is, so when software takes over it gets the data of the pictures, and not the headers.
 use std::collections::VecDeque;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -13,16 +13,16 @@ use crate::demux::ColourInfo;
 use crate::video::budget::Budget;
 use crate::video::{Pixels, av1, vp9};
 
-/// En händelse ur förledet.
+/// An event from the front end.
 pub enum Event<P, S> {
     Decode(Arc<P>),
     Show(S),
     Free(u32),
-    /// Något saknas i strömmen här.
+    /// Something is missing in the stream here.
     Lost,
 }
 
-/// Avkodaren i programvara.
+/// The software decoder.
 pub trait Core: Default {
     type Frame;
     fn push(&mut self, data: &[u8], pts: Option<u64>);
@@ -35,7 +35,7 @@ pub trait Core: Default {
     fn budget(&mut self) -> &mut Budget;
 }
 
-/// En sorts ström: förledet, programvaran och vad de säger.
+/// A kind of stream: the front end, the software and what they say.
 pub trait Plain {
     const CODEC: Codec;
     type Front: Default;
@@ -46,19 +46,19 @@ pub trait Plain {
     fn next(front: &mut Self::Front) -> Option<Event<Self::Coded, Self::Shown>>;
     fn id(picture: &Self::Coded) -> u32;
     fn data(picture: &Self::Coded) -> (&[u8], Option<u64>);
-    /// Det går att börja på bilden.
+    /// It is possible to start at the picture.
     fn key(picture: &Self::Coded) -> bool;
-    /// Bilderna som den hämtar ur. `None` när bilden inte är hel.
+    /// The pictures it fetches from. `None` when the picture is not intact.
     fn refs(picture: &Self::Coded) -> Option<Vec<u32>>;
     fn submit(engine: &mut dyn Engine, picture: &Self::Coded, reply: Reply) -> Result<(), Fault>;
     fn shown(shown: &Self::Shown) -> u32;
-    /// Det som bad om en bild som redan är avkodad.
+    /// What asked for a picture that is already decoded.
     fn again(shown: &Self::Shown) -> Option<(&[u8], Option<u64>)>;
     fn out(shown: &Self::Shown, pixels: Option<Pixels>, broken: bool, file: Option<ColourInfo>) -> Out;
     fn frame(frame: <Self::Core as Core>::Frame, file: Option<ColourInfo>) -> Out;
 }
 
-/// En sådan ström, för `Hybrid`.
+/// Such a stream, for `Hybrid`.
 pub struct Whole<C>(PhantomData<C>);
 
 impl<C: Plain> Stream for Whole<C> {
@@ -151,18 +151,18 @@ impl<C: Plain> Stream for Whole<C> {
     }
 }
 
-/// Så många bilder får vänta på att hämtas.
+/// How many pictures may wait to be fetched.
 const WAITING: usize = 32;
 
 pub struct Soft<C: Plain> {
     front: C::Front,
     core: C::Core,
     waker: Option<Waker>,
-    /// Det som ska avkodas före det som förledet har.
+    /// What is to be decoded before what the front end has.
     events: VecDeque<Event<C::Coded, C::Shown>>,
-    /// Om bilderna som väntar ska visas: en som redan är visad kan avkodas igen.
+    /// Whether the waiting pictures are to be shown: one that is already shown can be decoded again.
     shown: VecDeque<bool>,
-    /// Den senaste bilden kom ut ur avkodaren.
+    /// The latest picture came out of the decoder.
     made: bool,
     pause: bool,
     stopped: bool,
@@ -363,7 +363,7 @@ pub struct Av1Core(av1::Decoder);
 impl Default for Av1Core {
     fn default() -> Self {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
-        // Med lager har förledet redan valt vilka som ska visas.
+        // With layers the front end has already chosen which ones are to be shown.
         Self(av1::Decoder::new(av1::Settings { threads, all_layers: true, ..Default::default() }))
     }
 }
@@ -424,7 +424,7 @@ impl Plain for Av1 {
     }
 
     fn key(picture: &Self::Coded) -> bool {
-        // En som visas senare byter inte ut alla referenser.
+        // One that is shown later does not replace all references.
         picture.header.frame_type == av1::consts::KEY_FRAME && picture.header.show_frame
     }
 

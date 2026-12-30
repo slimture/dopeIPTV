@@ -1,6 +1,6 @@
-//! Det som strömtolkningen har lämnat ut sedan den senaste bilden som går att
-//! börja om på. Slutar kortet fungera avkodar programvaran det igen, så att
-//! inga bilder fattas.
+//! What the stream parsing has handed out since the last picture that it is possible to
+//! start over from. If the GPU stops working, software decodes it again, so that
+//! no pictures are missing.
 use std::collections::VecDeque;
 
 pub struct Backlog<E> {
@@ -8,10 +8,10 @@ pub struct Backlog<E> {
     bytes: usize,
 }
 
-/// Vad en händelse betyder för minnet.
+/// What an event means for the memory.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// En bild: numret, storleken, och om det går att börja där.
+    /// A picture: the number, the size, and whether it is possible to start there.
     Decode(u32, usize, Start),
     Show(u32),
     Free,
@@ -20,12 +20,12 @@ pub enum Mark {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     No,
-    /// En I-bild som strömmen inte har lovat något om.
+    /// An I picture that the stream has not promised anything about.
     Perhaps,
     Yes,
 }
 
-/// Så mycket ström sparas som mest.
+/// How much of the stream is saved at most.
 const LIMIT: usize = 48 << 20;
 
 impl<E> Default for Backlog<E> {
@@ -41,7 +41,7 @@ impl<E> Backlog<E> {
         }
         self.events.push_back((event, mark));
         if self.bytes > LIMIT {
-            // Hellre en skarv än slut på minne.
+            // Better a splice than running out of memory.
             let last = self.events.iter().rposition(|(_, m)| matches!(m, Mark::Decode(_, _, start) if *start != Start::No));
             self.cut(last.filter(|&at| at > 0).unwrap_or(self.events.len() / 2));
         }
@@ -55,8 +55,8 @@ impl<E> Backlog<E> {
         }
     }
 
-    /// Bilden är utlämnad och ska inte visas igen. Går det att börja på den
-    /// behövs inget äldre: allt som visas före är då redan visat.
+    /// The picture is delivered and must not be shown again. If it is possible to start from it,
+    /// nothing older is needed: everything shown before it has then already been shown.
     pub fn delivered(&mut self, id: u32) {
         if let Some(at) = self.events.iter().position(|(_, m)| *m == Mark::Show(id)) {
             self.events.remove(at);
@@ -66,7 +66,7 @@ impl<E> Backlog<E> {
         }
     }
 
-    /// Allt, i ordning, för programvaran.
+    /// Everything, in order, for software.
     pub fn take(&mut self) -> VecDeque<E> {
         self.bytes = 0;
         std::mem::take(&mut self.events).into_iter().map(|(event, _)| event).collect()

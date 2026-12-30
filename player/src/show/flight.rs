@@ -1,28 +1,29 @@
-//! Ytorna som är på väg till skärmen, och de som hämtas. Utan något från Apple, så att reglerna går
-//! att prova överallt.
+//! The surfaces on their way to the display, and the ones being fetched. Without anything from Apple, so that
+//! the rules can be tested everywhere.
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Har systemet inte sagt något om en bild på så länge väntar inte ett nytt försök på den. Lagret får
-/// frågan i stället, och den hänger i en egen tråd tills det finns en yta. Med ett täckt fönster hör
-/// ingen av sig, och då kan den som väntar längre stå still sedan fönstret syns igen.
+/// If the system has said nothing about a picture for this long, a new attempt does not wait for it.
+/// The layer gets the question instead, and it hangs in a thread of its own until there is a surface.
+/// With a covered window no one answers, and whoever waits longer than this may stand still after the
+/// window is visible again.
 const SOON: Duration = Duration::from_millis(100);
-/// Fanns ingen yta frågar vi igen efter så lång tid, om inte programmet ber om det. Frågan hänger i
-/// en egen tråd, så det är bara till för att inte snurra om svaret kommer genast.
+/// If there was no surface we ask again after this long, unless the program asks for it. The question
+/// hangs in a thread of its own, so this is only there to avoid spinning if the answer comes at once.
 const REST: Duration = Duration::from_millis(50);
 
 pub(super) struct Flight {
     most: usize,
     out: usize,
-    /// Så många av dem har en begärd tid.
+    /// How many of them have a requested time.
     timed: usize,
-    /// Ökar när vi slutar räkna med dem som är på väg.
+    /// Increases when we stop counting the ones on their way.
     round: u64,
     last: Instant,
-    /// Tråden väntar på att någon ska synas.
+    /// The thread is waiting for one to be shown.
     waiting: bool,
     rest: Option<Instant>,
-    /// Programmet har bett om en bild som inte är lämnad än.
+    /// The program has asked for a picture that has not been handed over yet.
     asked: bool,
 }
 
@@ -35,10 +36,11 @@ impl Flight {
         (self.out, self.timed, self.round, self.waiting, self.rest) = (0, 0, self.round + 1, false, None);
     }
 
-    /// Får en bild lämnas nu? Annars hur länge det är värt att vänta, om ingen väcker före det.
+    /// May a picture be handed over now? Otherwise how long it is worth waiting, if no one wakes us before that.
     ///
-    /// En omritning väntar på bilderna som har en tid. Lämnas den medan de är på väg kan den synas
-    /// före dem. Går filmen kommer nästa bild först, och då är det nya redan med i den.
+    /// A redraw waits for the pictures that have a time. If it is handed over while they are on their way
+    /// it can be shown before them. If the film is playing the next picture comes first, and then the new
+    /// things are already in it.
     pub(super) fn allows(&mut self, asked: bool, fresh: bool, now: Instant) -> Result<(), Duration> {
         self.asked |= asked;
         if asked {
@@ -63,32 +65,32 @@ impl Flight {
         Ok(())
     }
 
-    /// Programmet bad om en bild medan något annat stod i vägen.
+    /// The program asked for a picture while something else was in the way.
     pub(super) fn hold(&mut self, asked: bool) {
         self.asked |= asked;
     }
 
-    /// Så länge är det värt att vänta på dem som är på väg, eller inget när alla är framme.
+    /// How long it is worth waiting for the ones on their way, or nothing when all have arrived.
     pub(super) fn flying(&mut self, now: Instant) -> Option<Duration> {
         let left = SOON.saturating_sub(now.saturating_duration_since(self.last));
         self.waiting = self.out > 0 && !left.is_zero();
         self.waiting.then_some(left)
     }
 
-    /// Som `allows`, och ingen fråga om en yta får hänga.
+    /// Like `allows`, and no question about a surface may be hanging.
     pub(super) fn ready<T: Send>(&mut self, fetch: Option<&Fetch<T>>, asked: bool, fresh: bool) -> Result<(), Duration> {
         self.allows(asked, fresh, Instant::now())?;
         if fetch.is_some_and(Fetch::is_busy) { Err(super::LONG) } else { Ok(()) }
     }
 
-    /// En bild är lämnad. Ger varvet som den hör till.
+    /// A picture is handed over. Gives the round it belongs to.
     pub(super) fn left(&mut self, timed: bool) -> u64 {
         (self.out, self.timed, self.last) = (self.out + 1, self.timed + usize::from(timed), Instant::now());
         self.asked = false;
         self.round
     }
 
-    /// En bild har synts, eller kommer aldrig att göra det. Sant när tråden ska väckas.
+    /// A picture has been shown, or never will be. True when the thread should be woken.
     pub(super) fn back(&mut self, round: u64, timed: bool) -> bool {
         if self.round != round {
             return false;
@@ -97,27 +99,28 @@ impl Flight {
         std::mem::take(&mut self.waiting)
     }
 
-    /// Det fanns ingen yta. Bad programmet om bilden medan frågan hängde frågar vi genast igen.
+    /// There was no surface. If the program asked for the picture while the question was hanging we ask
+    /// again at once.
     pub(super) fn none(&mut self) {
         self.rest = (!std::mem::take(&mut self.asked)).then(|| Instant::now() + REST);
     }
 }
 
-/// Vad det blev av frågan om en yta.
+/// What came of the question about a surface.
 pub(super) enum Got<T> {
     One(T),
-    /// Den är inte här än. Tråden väcks när den är det.
+    /// It is not here yet. The thread is woken when it is.
     Late,
     Nothing,
 }
 
-/// Ytans storlek, och hur många gånger lagret har ställts om.
+/// The size of the surface, and how many times the layer has been reconfigured.
 pub(super) type Kind = ([i32; 2], u64);
 
 struct Desk<T> {
     ask: Option<Kind>,
     busy: bool,
-    /// Frågan är besvarad, och svaret är inte hämtat.
+    /// The question is answered, and the answer has not been fetched.
     answer: Option<(Option<T>, Kind)>,
     wake: bool,
     quit: bool,
@@ -129,12 +132,13 @@ fn open<T>(desk: &Mutex<Desk<T>>) -> MutexGuard<'_, Desk<T>> {
     desk.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Hämtar ytor i en egen tråd, för systemet kan vänta en sekund med svaret när fönstret är dolt.
-/// Den som släpper `Fetch` väntar aldrig: tråden slutar själv när den får sitt svar.
+/// Fetches surfaces in a thread of its own, since the system can wait a second with the answer when the
+/// window is hidden. Whoever drops `Fetch` never waits: the thread ends by itself when it gets its
+/// answer.
 pub(super) struct Fetch<T: Send + 'static>(Shared<T>);
 
 impl<T: Send + 'static> Fetch<T> {
-    /// `get` hämtar en yta av en viss sort, och `wake` väcker den som ritar.
+    /// `get` fetches a surface of a certain kind, and `wake` wakes the one that draws.
     pub(super) fn new(mut get: impl FnMut(Kind) -> Option<T> + Send + 'static, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let desk = Arc::new((Mutex::new(Desk { ask: None, busy: false, answer: None, wake: false, quit: false }), Condvar::new()));
         let own = desk.clone();
@@ -160,30 +164,30 @@ impl<T: Send + 'static> Fetch<T> {
         Ok(Self(desk))
     }
 
-    /// Sant när en fråga inte är besvarad. Då väcks den som ritar när svaret kommer.
+    /// True when a question is unanswered. The one that draws is then woken when the answer comes.
     pub(super) fn is_busy(&self) -> bool {
         let mut desk = open(&self.0.0);
         desk.wake = desk.busy;
         desk.busy
     }
 
-    /// Väntar högst `most`.
+    /// Waits at most `most`.
     pub(super) fn take(&self, kind: Kind, most: Duration) -> Got<T> {
         let until = Instant::now() + most;
-        let mut old = Vec::new(); // Släpps efter låset.
+        let mut old = Vec::new(); // Dropped after the lock.
         let mut desk = open(&self.0.0);
         loop {
             match desk.answer.take() {
                 Some((Some(one), of)) if of == kind => return Got::One(one),
                 Some((None, _)) => return Got::Nothing,
-                // En yta av en gammal sort går tillbaka till lagret.
+                // A surface of an old kind goes back to the layer.
                 other => old.extend(other),
             }
             if !desk.busy {
                 (desk.ask, desk.busy) = (Some(kind), true);
                 self.0.1.notify_all();
             }
-            desk.wake = false; // Vi väntar själva.
+            desk.wake = false; // We wait ourselves.
             let left = until.saturating_duration_since(Instant::now());
             desk = self.0.1.wait_timeout_while(desk, left, |d| d.busy).unwrap_or_else(PoisonError::into_inner).0;
             if desk.busy {
@@ -216,7 +220,7 @@ mod tests {
         let now = Instant::now();
         assert!(flight.allows(false, true, now).is_ok());
         let round = flight.left(true);
-        // Både när programmet ber om det och annars.
+        // Both when the program asks for it and otherwise.
         for asked in [true, false] {
             assert!(flight.allows(asked, false, Instant::now()).is_err_and(|wait| wait <= SOON));
         }
@@ -227,7 +231,7 @@ mod tests {
         assert!(flight.allows(false, false, Instant::now()).is_err(), "en är kvar");
         assert!(flight.back(round, true));
         assert!(flight.allows(false, false, Instant::now()).is_ok());
-        // Utan tid kommer de i tur och ordning, som bilder till musik.
+        // Without a time they come in order, like pictures to music.
         flight.left(false);
         assert!(flight.allows(false, false, Instant::now()).is_ok());
     }
@@ -242,7 +246,7 @@ mod tests {
         assert_eq!(flight.flying(Instant::now()), None);
         flight.left(true);
         assert_eq!(flight.flying(Instant::now() + SOON), None, "systemet säger inget, som med ett täckt fönster");
-        // Det som programmet bad om under tiden glöms inte: när svaret blir nej frågas det genast igen.
+        // What the program asked for meanwhile is not forgotten: when the answer is no we ask again at once.
         flight.hold(true);
         flight.none();
         assert!(flight.allows(false, true, Instant::now()).is_ok());
@@ -258,13 +262,14 @@ mod tests {
         assert!(flight.allows(false, true, now).is_ok());
         flight.left(true);
         assert!(flight.allows(false, true, Instant::now()).is_err(), "alla är ute");
-        // Systemet säger inget, som när fönstret är täckt. Då frågas lagret, fast ingen har bett om det.
+        // The system says nothing, as when the window is covered. Then the layer is asked, though no one has
+        // asked for it.
         assert!(flight.allows(false, true, Instant::now() + SOON).is_ok());
         flight.left(true);
         assert!(!flight.back(round, true), "hör till ett gammalt varv");
         (0..3).for_each(|_| _ = flight.left(true));
         assert!(flight.allows(false, true, Instant::now() + SOON).is_ok());
-        // Lagret hade ingen.
+        // The layer had none.
         flight.none();
         assert!(flight.allows(false, true, Instant::now()).is_err_and(|wait| wait > REST / 2));
         assert!(flight.allows(true, true, Instant::now()).is_ok());
@@ -299,14 +304,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(matches!(fetch.take(([9, 1], 0), long), Got::Nothing), "svaret hämtas en gång");
-        // Storleken ändras medan ytan är på väg.
+        // The size changes while the surface is on its way.
         slow.store(false, SeqCst);
         assert!(matches!(fetch.take(([1, 1], 0), Duration::ZERO), Got::Late | Got::One(1)));
         assert!(matches!(fetch.take(([2, 1], 0), long), Got::One(2)));
         slow.store(true, SeqCst);
         std::thread::sleep(Duration::from_millis(50));
         let before = woken.load(SeqCst);
-        // Släpps mitt i en fråga.
+        // Dropped in the middle of a question.
         assert!(matches!(fetch.take(([9, 1], 0), Duration::from_millis(10)), Got::Late));
         let begun = Instant::now();
         drop(fetch);

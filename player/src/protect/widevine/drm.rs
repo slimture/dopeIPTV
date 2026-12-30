@@ -1,7 +1,7 @@
-//! Systemets Widevine: en tråd som har modulen, och sessionerna i den.
+//! The system's Widevine: a thread that has the module, and the sessions in it.
 //!
-//! Anropen kan ta flera sekunder på en långsam telefon, och ett som hänger får inte ta med sig den
-//! som läser strömmen. Därför görs allt på modulens tråd, och den som frågar väntar bara så länge.
+//! The calls can take several seconds on a slow phone, and one that hangs must not take down whoever
+//! reads the stream. So everything is done on the module's thread, and the caller waits only so long.
 use super::ndk::{self, Bytes, Drm, KeyStatus, Name, Ndk, Raw};
 use crate::protect::Id;
 use std::ffi::c_int;
@@ -9,20 +9,20 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Widevines nummer.
+/// The number of Widevine.
 pub const SYSTEM: Id = 0xedef8ba9_79d6_4ace_a3c8_27dcd51d21ed_u128.to_be_bytes();
-/// Så länge får ett anrop ta.
+/// A call may take this long.
 const TIME: Duration = Duration::from_secs(10);
 const STEP: Duration = Duration::from_millis(50);
-/// Fler nycklar än så har ingen licens.
+/// No license has more keys than this.
 const MOST_KEYS: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trouble {
     Cancelled,
-    /// Systemet svarade inte i tid.
+    /// The system did not answer in time.
     Silent,
-    /// Enheten har inget Widevine som går att använda.
+    /// The device has no usable Widevine.
     Missing,
     /// `media_status_t`.
     Code(i32),
@@ -35,7 +35,7 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Det systemet har sagt om en session.
+/// What the system has said about a session.
 #[derive(Default)]
 struct Status {
     keys: Vec<(Vec<u8>, i32)>,
@@ -45,14 +45,14 @@ struct Status {
 
 type Board = Mutex<Vec<(Vec<u8>, Arc<Mutex<Status>>)>>;
 
-/// Lyssnarna får bara veta vilken modul det gäller, så här står vems den är.
+/// The listeners are only told which module it concerns, so this says whose it is.
 static ALL: Mutex<Vec<(usize, Arc<Board>)>> = Mutex::new(Vec::new());
 
 /// # Safety
-/// `session` är noll eller som NDK:n lovar.
+/// `session` is null or as the NDK promises.
 unsafe fn tell(raw: Raw, session: *const Bytes, change: impl FnOnce(&mut Status)) {
     let Some(board) = lock(&ALL).iter().find(|a| a.0 == raw as usize).map(|a| a.1.clone()) else { return };
-    // SAFETY: enligt ovan.
+    // SAFETY: according to the above.
     let Some(id) = (unsafe { session.as_ref().map(|s| ndk::copy(s.data, s.size)) }) else { return };
     let status = lock(&board).iter().find(|s| s.0 == id).map(|s| s.1.clone());
     if let Some(status) = status {
@@ -61,7 +61,7 @@ unsafe fn tell(raw: Raw, session: *const Bytes, change: impl FnOnce(&mut Status)
 }
 
 unsafe extern "C" fn on_event(raw: Raw, session: *const Bytes, event: c_int, _: c_int, _: *const u8, _: usize) {
-    // SAFETY: systemet anropar enligt NDK:n.
+    // SAFETY: the system calls according to the NDK.
     unsafe {
         tell(raw, session, |s| match event {
             ndk::KEY_REQUIRED | ndk::KEY_EXPIRED => s.renew = true,
@@ -75,17 +75,17 @@ unsafe extern "C" fn on_keys(raw: Raw, session: *const Bytes, keys: *const KeySt
     if keys.is_null() || count > MOST_KEYS {
         return;
     }
-    // SAFETY: som ovan.
+    // SAFETY: as above.
     unsafe {
         let keys = std::slice::from_raw_parts(keys, count).iter().map(|k| (ndk::copy(k.id.data, k.id.size), k.status)).collect();
         tell(raw, session, |s| s.keys = keys);
     }
 }
 
-/// Widevine på enheten. Slutar när den sista sessionen är stängd.
+/// Widevine on the device. Ends when the last session is closed.
 pub struct Module {
     ndk: Arc<Ndk>,
-    /// "L1" när allt är skyddat ända till skärmen, "L3" när det bara är programvara.
+    /// "L1" when everything is protected all the way to the screen, "L3" when it is only software.
     level: String,
     board: Arc<Board>,
     jobs: Sender<Job>,
@@ -105,7 +105,7 @@ impl Module {
             let at = drm.raw as usize;
             lock(&ALL).push((at, own));
             drm.listen(on_event, on_keys);
-            // Går inte ens det här är modulen trasig, fast systemet sade att den fanns.
+            // If not even this works the module is broken, although the system said it existed.
             let level = drm.property(c"securityLevel").ok();
             let works = level.is_some();
             if tell.send(level).is_ok() && works {
@@ -133,7 +133,7 @@ impl Module {
         wait(&told, stop)?.map_err(Trouble::Code)
     }
 
-    /// Frågan om ett certifikat till enheten, och vart den ska.
+    /// The request for a certificate for the device, and where it is to go.
     pub fn provision(&self, stop: Stop) -> Result<(Vec<u8>, String), Trouble> {
         self.ask(stop, Drm::provision)
     }
@@ -156,11 +156,11 @@ fn wait<T>(told: &std::sync::mpsc::Receiver<T>, stop: Stop) -> Result<T, Trouble
     }
 }
 
-/// En session, med nycklarna i en licens. De kommer aldrig ut hit.
+/// A session, with the keys of a license. They never come out here.
 pub struct Session {
     module: Arc<Module>,
     name: Name,
-    /// Det som licensen gäller.
+    /// What the license covers.
     pub pssh: Vec<u8>,
     status: Arc<Mutex<Status>>,
 }
@@ -185,13 +185,13 @@ impl Session {
         Ok(Arc::new(Self { module: module.clone(), name, pssh, status }))
     }
 
-    /// Frågan till licensservern.
+    /// The request to the license server.
     pub fn request(&self, stop: Stop) -> Result<Vec<u8>, Trouble> {
         let (name, pssh) = (self.name.clone(), self.pssh.clone());
         self.module.ask(stop, move |drm| drm.request(&name, &pssh))
     }
 
-    /// Serverns svar.
+    /// The server's response.
     pub fn provide(&self, answer: Vec<u8>, stop: Stop) -> Result<(), Trouble> {
         lock(&self.status).renew = false;
         let name = self.name.clone();
@@ -206,23 +206,23 @@ impl Session {
         &self.name.id
     }
 
-    /// Systemet vill ha en ny licens.
+    /// The system wants a new license.
     pub fn is_due(&self) -> bool {
         lock(&self.status).renew
     }
 
-    /// Den går inte att använda mer.
+    /// It can no longer be used.
     pub fn lose(&self) {
         lock(&self.status).lost = true;
     }
 
-    /// Systemet har tagit tillbaka sessionen.
+    /// The system has taken back the session.
     pub fn is_lost(&self) -> bool {
         lock(&self.status).lost
     }
 
-    /// Vad systemet säger om nyckeln: `Some(None)` när licensen inte har den, och `None` när
-    /// systemet inte har sagt något alls (före Android 10).
+    /// What the system says about the key: `Some(None)` when the license does not have it, and `None` when
+    /// the system has not said anything at all (before Android 10).
     pub fn status(&self, id: &Id) -> Option<Option<i32>> {
         let status = lock(&self.status);
         (!status.keys.is_empty()).then(|| status.keys.iter().find(|k| k.0 == id).map(|k| k.1))

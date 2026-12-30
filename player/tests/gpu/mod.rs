@@ -1,7 +1,7 @@
-//! Hela vägen genom src/video/gpu, på en låtsasdrivrutin.
+//! All the way through src/video/gpu, on a mock driver.
 #![allow(dead_code)]
 pub mod drivrutin;
-// Direct3D och VA-API finns inte hos Apple.
+// Direct3D and VA-API do not exist at Apple.
 #[cfg(not(target_vendor = "apple"))]
 mod dxva;
 #[cfg(not(target_vendor = "apple"))]
@@ -31,7 +31,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Ett nytt kort för varje gång det öppnas, och alla som har öppnats.
+/// A new GPU for each time it is opened, and all that have been opened.
 pub struct Cards {
     pub choice: Choice,
     pub worlds: Arc<Mutex<Vec<Arc<World>>>>,
@@ -41,7 +41,7 @@ pub fn cards(retry: Duration, setup: impl Fn(usize) -> Setup + Send + Sync + 'st
     shown(retry, false, setup)
 }
 
-/// Med `direct` stannar bilderna på kortet när någon kan rita dem därifrån.
+/// With `direct` the pictures stay on the GPU when someone can draw them from there.
 pub fn shown(retry: Duration, direct: bool, setup: impl Fn(usize) -> Setup + Send + Sync + 'static) -> Cards {
     let worlds = Arc::new(Mutex::new(Vec::new()));
     let made = worlds.clone();
@@ -63,11 +63,11 @@ pub fn shown(retry: Duration, direct: bool, setup: impl Fn(usize) -> Setup + Sen
 }
 
 impl Cards {
-    /// Inget gjordes fel och inget är kvar. Ger antalet bilder på kortet.
+    /// Nothing was done wrong and nothing is left. Returns the number of pictures on the GPU.
     pub fn sound(&self, what: &str) -> usize {
         let mut decoded = 0;
         for world in self.worlds.lock().unwrap().iter() {
-            // Trådarna som levererar kan ha en stund kvar.
+            // The threads that deliver may have a while left.
             for _ in 0..15000 {
                 if world.instances.load(Ordering::Relaxed) == 0 {
                     break;
@@ -88,7 +88,7 @@ impl Cards {
 
 const LONG: Duration = Duration::from_secs(600);
 
-/// Alla sorters kort som skiljer sig så att vår kod gör olika.
+/// All kinds of GPUs that differ so that our code does different things.
 pub fn setups() -> Vec<Setup> {
     let first = Setup::default();
     vec![
@@ -100,7 +100,7 @@ pub fn setups() -> Vec<Setup> {
     ]
 }
 
-/// Spelar på ett kort hela vägen och jämför med programvaran.
+/// Plays on a GPU all the way and compares with the software.
 pub fn whole(codec: Codec, private: &[u8], packets: &[Packet], software: &[Seen], setup: Setup, what: &str) -> usize {
     let cards = cards(LONG, move |_| setup);
     let (pictures, routes) = play(codec, private, packets, &cards.choice, Duration::ZERO);
@@ -110,7 +110,7 @@ pub fn whole(codec: Codec, private: &[u8], packets: &[Packet], software: &[Seen]
     decoded
 }
 
-/// En ström på alla sorters kort, och på kort som går sönder överallt.
+/// A stream on all kinds of GPUs, and on GPUs that break everywhere.
 pub fn all(codec: Codec, private: &[u8], packets: &[Packet], what: &str) {
     let software = crate::common::alone(codec, private, packets);
     let mut counts = Vec::new();
@@ -127,7 +127,7 @@ pub fn all(codec: Codec, private: &[u8], packets: &[Packet], what: &str) {
     };
     let lost = |routes: &[Route]| routes.last().is_some_and(|r| r.card.is_none() && !r.why.is_empty());
     for setup in [Setup::default(), Setup { coincide: false, separate: false, copy_queue: false, ..Setup::default() }] {
-        // Vart och ett av allt som skapas när kortet öppnas går fel en gång.
+        // Each one of everything that is created when the GPU is opened fails once.
         for at in 0.. {
             let (cards, routes) = broken(Setup { fail: Some((Fail::Create, at)), ..setup });
             if cards.worlds.lock().unwrap()[0].times(Fail::Create) <= at {
@@ -148,7 +148,7 @@ pub fn all(codec: Codec, private: &[u8], packets: &[Packet], what: &str) {
     println!("{what}: {} bilder, {} på varje kort", software.len(), counts[0]);
 }
 
-/// Spelar en ström som kortet kanske inte klarar hela vägen.
+/// Plays a stream that the GPU may not handle all the way.
 pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, compare: impl FnOnce(&[Seen], &str)) -> usize {
     let cards = cards(LONG, move |_| setup);
     let (pictures, _) = play(codec, &[], packets, &cards.choice, Duration::ZERO);
@@ -157,7 +157,7 @@ pub fn either(codec: Codec, packets: &[Packet], setup: Setup, what: &str, compar
     decoded
 }
 
-/// Det provprogrammet skriver om ett kort.
+/// What the test program writes about a GPU.
 pub fn describe(setup: Setup) -> String {
     NEXT.set(Some(World::new(setup)));
     dopeplayer::video::gpu::describe_from(Ok(lager::entry())).unwrap()

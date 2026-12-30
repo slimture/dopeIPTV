@@ -1,19 +1,19 @@
-//! Vägen från en färdig bild i minnet till ytan, utan grafikkort. Ligger bilden i ytans eget
-//! format är det bara en kopia, men annars räknar OpenGL om varje punkt, och det finns inget
-//! sätt att fråga efter formatet. Därför provas vägarna på de första bilderna, och den som gick
-//! fortast gäller. Bilden blir densamma på alla.
+//! The way from a finished picture in memory to the surface, without a GPU. If the picture is in the
+//! surface's own format it is just a copy, but otherwise OpenGL converts every pixel, and there is no
+//! way to ask for the format. Therefore the ways are tried on the first pictures, and the one that was
+//! fastest is used. The picture is the same with all of them.
 use std::time::Duration;
 
-/// Så många gånger provas varje väg. Den snabbaste räknas.
+/// How many times each way is tried. The fastest counts.
 const TRIES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Way {
-    /// I vilken ordning färgerna skickas: BGRA eller RGBA.
+    /// The order in which the colors are sent: BGRA or RGBA.
     pub order: u32,
-    /// Så här ska texturen ligga.
+    /// How the texture should be stored.
     pub inside: i32,
-    /// Kopieras rakt av, i stället för att ritas.
+    /// Copied straight, instead of being drawn.
     pub copy: bool,
 }
 
@@ -26,7 +26,7 @@ impl Way {
     }
 }
 
-/// Ritas alltid rätt, vad ytan än är. Ligger sist.
+/// Always drawn correctly, whatever the surface is. Comes last.
 const DRAWN: Way = Way { order: BGRA, inside: RGBA as i32, copy: false };
 const PLAIN: [Way; 5] = [
     Way { copy: true, ..DRAWN },
@@ -35,15 +35,15 @@ const PLAIN: [Way; 5] = [
     Way { order: RGBA, inside: 0x8051, copy: true },
     DRAWN,
 ];
-/// OpenGL ES tar inte emot blått först utan tillägg.
+/// OpenGL ES does not accept blue first without extensions.
 const EMBEDDED: [Way; 2] = [Way { order: RGBA, inside: 0x8058, copy: true }, Way { order: RGBA, inside: 0x8058, copy: false }];
 
 #[derive(Debug)]
 pub struct Outlet {
-    /// Ytan som provet gäller.
+    /// The surface that the test applies to.
     framebuffer: u32,
     ways: Vec<(Way, Duration)>,
-    /// Så många bilder har provats.
+    /// How many pictures have been tried.
     tried: usize,
 }
 
@@ -53,7 +53,7 @@ impl Outlet {
         Self { framebuffer: 0, ways: ways.iter().map(|&way| (way, Duration::MAX)).collect(), tried: 0 }
     }
 
-    /// Vägen för nästa bild, och om den ska mätas.
+    /// The way for the next picture, and whether it should be measured.
     pub fn next(&mut self, framebuffer: u32) -> (Way, bool) {
         if self.framebuffer != framebuffer {
             (self.framebuffer, self.tried) = (framebuffer, 0);
@@ -62,10 +62,10 @@ impl Outlet {
         if self.tried < TRIES * self.ways.len() {
             return (self.ways[self.tried % self.ways.len()].0, true);
         }
-        (self.ways.iter().min_by_key(|w| w.1).expect("minst en").0, false)
+        (self.ways.iter().min_by_key(|w| w.1).expect("at least one").0, false)
     }
 
-    /// Så lång tid tog den som mättes. `None` när den inte gick alls.
+    /// How long the measured one took. `None` when it did not work at all.
     pub fn took(&mut self, time: Option<Duration>) {
         let at = self.tried % self.ways.len();
         self.tried += 1;
@@ -96,7 +96,7 @@ mod tests {
                     break;
                 }
                 seen.push(way);
-                // En upptagen dator gör en av gångerna långsam.
+                // A busy computer makes one of the times slow.
                 let slow = seen.len() <= PLAIN.len();
                 outlet.took(Some(Duration::from_millis(if way == PLAIN[1] && !slow { 1 } else { 9 })));
             }

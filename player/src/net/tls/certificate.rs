@@ -1,4 +1,4 @@
-//! Det lilla som behöver läsas ur certifikat där systemet inte gör det själv.
+//! The little that needs to be read from certificates where the system does not do it itself.
 #[cfg(any(windows, test))]
 use std::net::IpAddr;
 
@@ -25,7 +25,7 @@ fn base64(text: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Alla certifikat i en fil i formatet PEM, eller inget om något är trasigt.
+/// All certificates in a file in PEM format, or nothing if anything is broken.
 pub fn pem(text: &[u8]) -> Option<Vec<Vec<u8>>> {
     const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
     const END: &[u8] = b"-----END CERTIFICATE-----";
@@ -40,7 +40,7 @@ pub fn pem(text: &[u8]) -> Option<Vec<Vec<u8>>> {
     Some(all).filter(|a| !a.is_empty())
 }
 
-/// Nästa del i DER: sort, innehåll och resten.
+/// The next part in DER: kind, content and the rest.
 #[cfg(any(windows, test))]
 fn part(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&[kind, first], rest) = data.split_first_chunk()?;
@@ -56,8 +56,8 @@ fn part(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     Some((kind, inside, rest))
 }
 
-/// Finns adressen bland namnen, eller något datornamn när ingen adress ges?
-/// `names` är tillägget subjectAltName.
+/// Is the address among the names, or any host name when no address is given? `names` is the
+/// extension subjectAltName.
 #[cfg(any(windows, test))]
 pub fn names_match(names: &[u8], address: Option<IpAddr>) -> bool {
     const HOST: u8 = 0x82;
@@ -98,9 +98,9 @@ mod tests {
         let has = |names: &[u8], address: &str| names_match(names, Some(address.parse().unwrap()));
         assert!(has(&names, "127.0.0.1") && has(&names, "::1") && names_match(&names, None));
         assert!(!has(&names, "127.0.0.2"));
-        // Ett namn med samma bytes är ingen adress.
+        // A name with the same bytes is not an address.
         assert!(!has(&[0x30, 6, 0x82, 4, 127, 0, 0, 1], "127.0.0.1"));
-        // Och en adress är inget datornamn.
+        // And an address is not a host name.
         assert!(!names_match(&[0x30, 6, 0x87, 4, 127, 0, 0, 1], None));
         for end in 0..names.len() {
             has(&names[..end], "9.9.9.9");

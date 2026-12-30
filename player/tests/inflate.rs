@@ -1,10 +1,10 @@
-//! Jämför uppackningen med zlib, genom PNG-bilder som FFmpeg har packat.
+//! Compares the decompression with zlib, through PNG pictures that FFmpeg has compressed.
 use dopeplayer::demux::inflate::zlib;
 
 mod common;
 use common::ffmpeg;
 
-/// Bilden okomprimerad och samma sak packad. PNG lägger en byte före varje rad.
+/// The picture uncompressed and the same thing compressed. PNG puts one byte before each row.
 fn picture(source: &str, width: usize, level: &str) -> (Vec<u8>, Vec<u8>) {
     let from = ["-f", "lavfi", "-i", source, "-frames:v", "1", "-pix_fmt", "gray"];
     let raw = ffmpeg(&[&from[..], &["-f", "rawvideo"]].concat(), &[]);
@@ -39,6 +39,6 @@ fn packar_upp_som_zlib() {
             assert_eq!(zlib(&packed[..packed.len() - 1], raw.len()), None);
         }
     }
-    // Lagrat, fasta koder och egna koder: alla tre sätten är provade.
+    // Stored, fixed codes and dynamic codes: all three ways are tested.
     assert!(kinds.iter().all(|&k| k > 0), "{kinds:?}");
 }

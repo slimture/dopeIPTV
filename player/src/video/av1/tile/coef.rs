@@ -1,6 +1,6 @@
-//! Koefficienterna i ett transformblock: coeffs (5.11.39), transform_type
-//! (5.11.47), compute_tx_type (5.11.40) och get_tx_set (5.11.48), med
-//! kontexterna i 8.3.2. Koefficienterna lämnas omkvantiserade (7.12.3 steg 1).
+//! The coefficients of a transform block: coeffs (5.11.39), transform_type
+//! (5.11.47), compute_tx_type (5.11.40) and get_tx_set (5.11.48), with
+//! the contexts in 8.3.2. The coefficients are left dequantized (7.12.3 step 1).
 use super::super::consts::*;
 #[cfg(target_arch = "x86_64")]
 use super::super::cpu;
@@ -13,30 +13,30 @@ pub(super) use super::levels::Work;
 use super::{Block, SB4_MAX, Scan, TileParser, bsz, get_scan, txs};
 use std::sync::OnceLock;
 
-/// Så långt till höger om och nedanför en plats som kontexterna läser
+/// How far to the right of and below a position the contexts read
 /// (Sig_Ref_Diff_Offset).
 const PAD: usize = 4;
 
-/// Raden i `levels` är lika lång för alla transformblock, så att grannarna
-/// ligger på fasta avstånd.
+/// The row in `levels` is equally long for all transform blocks, so that the neighbors
+/// are at fixed distances.
 const STRIDE: usize = 32 + PAD;
 
-/// Quant under den första genomgången: högst 32 gånger 32 platser, med
-/// nollor till höger och nedanför så att grannarna alltid går att läsa.
-/// Varje plats har nivån i de låga åtta bitarna och Min( nivån, 3 ) i de
-/// höga, så att en summa av grannar ger båda kontexternas summor på en gång.
+/// Quant during the first pass: at most 32 by 32 positions, with
+/// zeros to the right and below so that the neighbors can always be read.
+/// Each position has the level in the low eight bits and Min( the level, 3 ) in the
+/// high ones, so that a sum of neighbors gives the sums of both contexts at once.
 ///
-/// Så stor att varje plats som ryms i `AT` går att läsa utan att prövas.
+/// So large that every position that fits in `AT` can be read without a check.
 pub(super) const LEVELS: usize = AT as usize + 1 + 4 * STRIDE + 1;
 
-/// Så många koefficienter har ett transformblock som mest.
+/// The largest number of coefficients a transform block has.
 pub(super) const FOUND: usize = 1024;
 
-/// Arbetsytan för ett transformblock.
+/// The work area for a transform block.
 #[cfg(not(target_arch = "x86_64"))]
 pub(super) struct Work {
     pub(super) levels: [u16; LEVELS],
-    /// Posterna i planen för de koefficienter som inte är noll, bakifrån.
+    /// The entries in the plan for the coefficients that are not zero, from the back.
     pub(super) found: [u32; FOUND],
 }
 
@@ -47,19 +47,19 @@ impl Work {
     }
 }
 
-/// NUM_BASE_LEVELS + COEFF_BASE_RANGE: över det här fortsätter nivån med en golombkod.
+/// NUM_BASE_LEVELS + COEFF_BASE_RANGE: above this the level continues with a Golomb code.
 const LEVEL_MAX: u32 = (NUM_BASE_LEVELS + COEFF_BASE_RANGE) as u32;
 
-/// Den längsta golombkoden strömmen får ha (6.10.34).
+/// The longest Golomb code the stream may have (6.10.34).
 const GOLOMB_MAX: u32 = 20;
 
-/// Det som är lika för alla koefficienter i ett transformblock.
+/// What is the same for all coefficients in a transform block.
 struct TxInfo {
     tx: usize,
     ptype: usize,
     tx_sz_ctx: usize,
     class: u8,
-    /// Antalet platser i Adjusted_Tx_Size.
+    /// The number of positions in Adjusted_Tx_Size.
     area: usize,
     dc_sign_ctx: usize,
     dc_q: u32,
@@ -79,7 +79,7 @@ fn get_tx_class(tx_type: u8) -> u8 {
     }
 }
 
-/// dqDenom i 7.12.3 som antal steg att skifta.
+/// dqDenom in 7.12.3 as the number of steps to shift.
 pub(super) fn dq_shift(tx_sz: u8) -> u32 {
     match tx_sz {
         TX_32X32 | TX_16X32 | TX_32X16 | TX_16X64 | TX_64X16 => 1,
@@ -88,14 +88,14 @@ pub(super) fn dq_shift(tx_sz: u8) -> u32 {
     }
 }
 
-/// q2 i 7.12.3 när en kvantiseringsmatris används.
+/// q2 in 7.12.3 when a quantizer matrix is used.
 #[inline(always)]
 pub(super) fn weigh(q: u32, weight: u8) -> u32 {
     (q * u32::from(weight) + 16) >> 5
 }
 
-/// Vikterna i Quantizer_Matrix för ett transformblock (7.12.3), eller None
-/// när ingen matris gäller: nivå 15, IDTX och transformerna åt ett håll.
+/// The weights in Quantizer_Matrix for a transform block (7.12.3), or None
+/// when no matrix applies: level 15, IDTX and the one-directional transforms.
 pub(super) fn qm_weights(qm_level: usize, ptype: usize, tx: usize, tx_type: u8) -> Option<&'static [u8]> {
     if qm_level >= 15 || tx_type >= IDTX {
         return None;
@@ -107,7 +107,7 @@ pub(super) fn qm_weights(qm_level: usize, ptype: usize, tx: usize, tx_type: u8) 
     QUANTIZER_MATRIX[qm_level][ptype.min(1)].get(from..from + area)
 }
 
-/// Dequant i 7.12.3 för en koefficient: `level` är beloppet av Quant.
+/// Dequant in 7.12.3 for one coefficient: `level` is the magnitude of Quant.
 #[inline(always)]
 pub(super) fn dequant(level: u32, negative: bool, q2: u32, shift: u32, max: i32) -> i32 {
     let dq = ((u64::from(level) * u64::from(q2)) & 0xFF_FFFF) >> shift;
@@ -115,9 +115,9 @@ pub(super) fn dequant(level: u32, negative: bool, q2: u32, shift: u32, max: i32)
     if negative { -dq.min(max + 1) } else { dq.min(max) }
 }
 
-/// Grannarna som kontexterna ser på för en klass av transformer, som avstånd
-/// i `levels`: de tre som coeff_br räknar med (Mag_Ref_Offset_With_Tx_Class)
-/// och de två som coeff_base räknar med därutöver (Sig_Ref_Diff_Offset).
+/// The neighbors that the contexts look at for a class of transforms, as distances
+/// in `levels`: the three that coeff_br uses (Mag_Ref_Offset_With_Tx_Class)
+/// and the two that coeff_base uses in addition (Sig_Ref_Diff_Offset).
 pub(super) const fn neighbours(class: usize) -> ([usize; 3], [usize; 2]) {
     let mut three = [0; 3];
     let mut i = 0;
@@ -132,7 +132,7 @@ pub(super) const fn neighbours(class: usize) -> ([usize; 3], [usize; 2]) {
         let d = SIG_REF_DIFF_OFFSET[class][i];
         let at = d[0] as usize * STRIDE + d[1] as usize;
         if at != three[0] && at != three[1] && at != three[2] {
-            // Bygget stannar här om tabellerna inte ligger i varandra.
+            // The build stops here if one table is not contained in the other.
             two[n] = at;
             n += 1;
         }
@@ -142,7 +142,7 @@ pub(super) const fn neighbours(class: usize) -> ([usize; 3], [usize; 2]) {
     (three, two)
 }
 
-/// Så långt från en plats som dess grannar ligger, plus ett.
+/// How far from a position its neighbors are, plus one.
 const fn reach(class: usize) -> usize {
     let (three, two) = neighbours(class);
     let mut most = 0;
@@ -157,51 +157,51 @@ const fn reach(class: usize) -> usize {
     most + 1
 }
 
-/// Grannarna för var och en av de tre klasserna, för den som inte vet
-/// klassen förrän vid körning.
+/// The neighbors for each of the three classes, for code that does not know the
+/// class until run time.
 const NEAR: [([usize; 3], [usize; 2]); 3] = [neighbours(0), neighbours(1), neighbours(2)];
 
-/// Platsen i `levels` ur en post i planen.
+/// The position in `levels` from an entry in the plan.
 const AT: u32 = 0x7ff;
 
-/// Platsen i transformblocket ur en post i planen.
+/// The position in the transform block from an entry in the plan.
 #[inline(always)]
 fn pos_of(e: u32) -> usize {
     (e >> 11 & 0x3ff) as usize
 }
 
-/// Tillägget till kontexten för coeff_base ur en post i planen.
+/// The addition to the context for coeff_base from an entry in the plan.
 #[inline(always)]
 fn base_of(e: u32) -> u32 {
     e >> 26
 }
 
-/// Tillägget till kontexten för coeff_br ur en post i planen.
+/// The addition to the context for coeff_br from an entry in the plan.
 #[inline(always)]
 fn br_of(e: u32) -> u32 {
     7 * (e >> 21 & 3)
 }
 
-/// Det som bara beror på var i transformblocket en koefficient ligger,
-/// uträknat en gång för varje transformstorlek och klass: en post för varje
-/// nummer i avsökningen, med platsen i `levels` i de låga bitarna (`AT`),
-/// sedan platsen i transformblocket och tilläggen till kontexterna för
-/// coeff_br och coeff_base (8.3.2).
+/// What depends only on where in the transform block a coefficient is,
+/// computed once for each transform size and class: one entry for each
+/// number in the scan, with the position in `levels` in the low bits (`AT`),
+/// then the position in the transform block and the additions to the contexts for
+/// coeff_br and coeff_base (8.3.2).
 struct Plans {
     all: Vec<u32>,
-    /// Var i `all` varje plan börjar, och hur lång den är.
+    /// Where in `all` each plan starts, and how long it is.
     at: [[(usize, usize); 3]; TX_SIZES_ALL],
 }
 
-/// En post i planen. Kärnan i levels.rs prövar inte posterna, så här nekas
-/// en plats vars grannar inte ryms i `levels`, och tillägg till kontexterna
-/// (`base` för coeff_base och `br` för coeff_br) som pekar utanför tabellerna.
+/// An entry in the plan. The kernel in levels.rs does not check the entries, so this rejects
+/// a position whose neighbors do not fit in `levels`, and additions to the contexts
+/// (`base` for coeff_base and `br` for coeff_br) that point outside the tables.
 fn entry(class: u8, at: usize, pos: usize, base: u8, br: usize) -> u32 {
     let reach = [reach(0), reach(1), reach(2)][usize::from(class)];
-    assert!(at <= AT as usize && at + reach <= LEVELS, "platsen ryms inte i levels");
-    assert!(pos < FOUND, "platsen ligger utanför transformblocket");
-    assert!(usize::from(base) + 4 < SIG_COEF_CONTEXTS, "tabellen för coeff_base finns inte");
-    assert!(7 * br + 6 < LEVEL_CONTEXTS, "tabellen för coeff_br finns inte");
+    assert!(at <= AT as usize && at + reach <= LEVELS, "the place does not fit in levels");
+    assert!(pos < FOUND, "the place is outside the transform block");
+    assert!(usize::from(base) + 4 < SIG_COEF_CONTEXTS, "the table for coeff_base does not exist");
+    assert!(7 * br + 6 < LEVEL_CONTEXTS, "the table for coeff_br does not exist");
     at as u32 | (pos as u32) << 11 | (br as u32) << 21 | u32::from(base) << 26
 }
 
@@ -212,7 +212,7 @@ impl Plans {
         let mut plans = Self { all: Vec::new(), at: [[(0, 0); 3]; TX_SIZES_ALL] };
         for tx in 0..TX_SIZES_ALL {
             let bwl = usize::from(TX_WIDTH_LOG2[txs(ADJUSTED_TX_SIZE[tx])]);
-            // En transformtyp ur varje klass: avsökningen är lika inom klassen.
+            // One transform type from each class: the scan is the same within the class.
             for (class, tx_type) in [(TX_CLASS_2D, DCT_DCT), (TX_CLASS_HORIZ, H_DCT), (TX_CLASS_VERT, V_DCT)] {
                 let from = plans.all.len();
                 let mut add = |pos: usize| {
@@ -248,15 +248,15 @@ impl Plans {
     }
 }
 
-/// Planen för en transformstorlek och en klass.
+/// The plan for a transform size and a class.
 fn plan(tx: usize, class: u8) -> &'static [u32] {
     let plans = PLANS.get_or_init(Plans::new);
     let (from, len) = plans.at[tx.min(TX_SIZES_ALL - 1)][usize::from(class).min(2)];
     &plans.all[from..from + len]
 }
 
-/// coeff_br: resten av en nivå som är över NUM_BASE_LEVELS. Högst fyra
-/// symboler: nivån börjar på tre och växer med högst tre i taget.
+/// coeff_br: the rest of a level that is above NUM_BASE_LEVELS. At most four
+/// symbols: the level starts at three and grows by at most three at a time.
 #[inline(always)]
 fn read_range(sym: &mut SymbolDecoder<'_>, cdf: &mut Cdf<4, 4>, mut level: usize) -> usize {
     loop {
@@ -268,10 +268,10 @@ fn read_range(sym: &mut SymbolDecoder<'_>, cdf: &mut Cdf<4, 4>, mut level: usize
     }
 }
 
-/// En koefficients nivå i den första genomgången, vilken koefficient som
-/// helst. `e` är dess post i planen, och `eob_ctx` kontexten när den är den
-/// sista före eob. Här läses den sista och den första (DC); de däremellan
-/// läses i `read_levels`, som gör samma sak fortare.
+/// The level of a coefficient in the first pass, any coefficient.
+/// `e` is its entry in the plan, and `eob_ctx` the context when it is the
+/// last one before eob. The last one and the first one (DC) are read here; those in between
+/// are read in `read_levels`, which does the same thing faster.
 fn read_level(
     sym: &mut SymbolDecoder<'_>,
     levels: &mut [u16; LEVELS],
@@ -293,13 +293,13 @@ fn read_level(
         None => {
             let sum5 = sum3 + near(two[0]) + near(two[1]);
             let mag = (((sum5 >> 8) + 1) >> 1).min(4);
-            // Platsen längst upp till vänster har sin egen kontext i klassen 2D.
+            // The top left position has its own context in the 2D class.
             let ctx = if at == 0 && class == TX_CLASS_2D { 0 } else { mag + base_of(e) };
             sym.symbol(&mut base_cdfs[ctx as usize])
         }
     };
     if level > NUM_BASE_LEVELS as usize {
-        // 8.3.2: coeff_br. Nivåerna är högst 15 här, så Min i standarden gör inget.
+        // 8.3.2: coeff_br. The levels are at most 15 here, so Min in the standard does nothing.
         let mag = (((sum3 & 0xff) + 1) >> 1).min(6);
         level = read_range(sym, &mut br_cdfs[(mag + br_of(e)) as usize], level);
     }
@@ -307,14 +307,14 @@ fn read_level(
     level
 }
 
-/// Den första genomgången i coeffs för koefficienterna mellan den första
-/// (DC) och den sista före eob, bakifrån. `plan` är deras poster. Lägger
-/// nivåerna i `levels` och posterna för dem som inte är noll efter de `count`
-/// som redan står i `found`, och svarar med hur många som står där sedan.
+/// The first pass in coeffs for the coefficients between the first one
+/// (DC) and the last one before eob, from the back. `plan` is their entries. Puts
+/// the levels in `levels` and the entries of those that are not zero after the `count`
+/// already in `found`, and returns how many are there afterwards.
 ///
-/// Slingan är avkodarens hetaste. Den ligger för sig, med en egen kopia av
-/// symbolavkodaren och klassen känd vid bygget, för att det som ändras för
-/// varje symbol ska få ligga i register.
+/// The loop is the hottest in the decoder. It is separate, with its own copy of
+/// the symbol decoder and the class known at build time, so that what changes for
+/// each symbol can stay in registers.
 #[inline(always)]
 fn levels_between<const CLASS: usize, const UPDATE: bool>(
     sym: &mut SymbolDecoder<'_>,
@@ -333,7 +333,7 @@ fn levels_between<const CLASS: usize, const UPDATE: bool>(
         let near = &mut levels[at..at + reach];
         let sum3 = u32::from(near[three[0]]) + u32::from(near[three[1]]) + u32::from(near[three[2]]);
         let sum5 = sum3 + u32::from(near[two[0]]) + u32::from(near[two[1]]);
-        // 8.3.2: coeff_base. Summan av Min( nivån, 3 ) står i de höga bitarna.
+        // 8.3.2: coeff_base. The sum of Min( the level, 3 ) is in the high bits.
         let ctx = ((sum5 + 0x100) >> 9).min(4) + base_of(e);
         let mut level = s.read::<4, 4, UPDATE>(&mut base_cdfs[ctx as usize]);
         near[0] = if level > NUM_BASE_LEVELS as usize {
@@ -360,7 +360,7 @@ fn levels_between<const CLASS: usize, const UPDATE: bool>(
 
 type LevelCdfs<'a> = (&'a mut [Cdf<4, 4>; SIG_COEF_CONTEXTS], &'a mut [Cdf<4, 4>; LEVEL_CONTEXTS]);
 
-/// `levels_between` byggd för alla processorer.
+/// `levels_between` built for all processors.
 #[inline(never)]
 fn read_levels<const CLASS: usize>(sym: &mut SymbolDecoder<'_>, work: &mut Work, count: usize, plan: &[u32], cdfs: LevelCdfs<'_>) -> usize {
     if sym.updates() {
@@ -370,33 +370,33 @@ fn read_levels<const CLASS: usize>(sym: &mut SymbolDecoder<'_>, work: &mut Work,
     }
 }
 
-/// `levels_between` för processorer med BMI2 och LZCNT: den handskrivna
-/// slingan när tabellerna anpassas, som de nästan alltid gör.
+/// `levels_between` for processors with BMI2 and LZCNT: the handwritten
+/// loop when the tables adapt, as they almost always do.
 #[cfg(target_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
 fn read_levels_fast<const CLASS: usize>(sym: &mut SymbolDecoder<'_>, work: &mut Work, count: usize, plan: &'static [u32], cdfs: LevelCdfs<'_>) -> usize {
     if sym.updates() {
-        // SAFETY: processorn har det som krävs, och posterna kommer ur `plan`.
+        // SAFETY: the processor has what is required, and the entries come from `plan`.
         unsafe { super::levels::levels::<CLASS>(sym, work, count, plan, cdfs.0, cdfs.1) }
     } else {
         levels_between::<CLASS, false>(sym, &mut work.levels, &mut work.found, count, plan, cdfs.0, cdfs.1)
     }
 }
 
-/// Väljer bygge efter processorn.
+/// Chooses the build by processor.
 #[inline(always)]
 fn levels_by_cpu<const CLASS: usize>(sym: &mut SymbolDecoder<'_>, work: &mut Work, count: usize, plan: &'static [u32], cdfs: LevelCdfs<'_>) -> usize {
     #[cfg(target_arch = "x86_64")]
     if cpu::level() == cpu::Level::Avx2 {
-        // SAFETY: cpu::level() har sett att processorn har det bygget kräver.
+        // SAFETY: cpu::level() has seen that the processor has what the build requires.
         return unsafe { read_levels_fast::<CLASS>(sym, work, count, plan, cdfs) };
     }
     read_levels::<CLASS>(sym, work, count, plan, cdfs)
 }
 
-/// Resten av en nivå som är över LEVEL_MAX: golombkoden i 5.11.39. Tar och
-/// ger avkodaren som värde, så att slingan i `signs` får ha den i register.
+/// The rest of a level that is above LEVEL_MAX: the Golomb code in 5.11.39. Takes and
+/// returns the decoder by value, so that the loop in `signs` can keep it in registers.
 #[cold]
 #[inline(never)]
 fn golomb(mut s: SymbolDecoder<'_>) -> (SymbolDecoder<'_>, Option<u32>) {
@@ -414,10 +414,10 @@ fn golomb(mut s: SymbolDecoder<'_>) -> (SymbolDecoder<'_>, Option<u32>) {
     (s, Some(level & 0xF_FFFF))
 }
 
-/// Den andra genomgången i coeffs: tecknen och resten av de stora nivåerna,
-/// framifrån, bara för dem som inte är noll. Lägger de omkvantiserade
-/// koefficienterna i `out`, lika lång som `found`, och nollar `levels` för nästa transformblock.
-/// Svarar med culLevel och dcCategory.
+/// The second pass in coeffs: the signs and the rest of the large levels,
+/// from the front, only for those that are not zero. Puts the dequantized
+/// coefficients in `out`, as long as `found`, and zeroes `levels` for the next transform block.
+/// Returns culLevel and dcCategory.
 #[inline(always)]
 fn signs(
     sym: &mut SymbolDecoder<'_>,
@@ -430,8 +430,8 @@ fn signs(
     let mut found = found;
     let mut out = out;
     let mut dc = (0, 0);
-    // DC står sist i `found` om den inte är noll, och har ett eget tecken och
-    // en egen kvantisering.
+    // DC is last in `found` if it is not zero, and has its own sign and
+    // its own quantization.
     if let (Some((&e, rest)), Some(first)) = (found.split_last(), out.first_mut())
         && pos_of(e) == 0
     {
@@ -461,16 +461,16 @@ fn signs(
     }
 }
 
-/// Felet för en golombkod som inte tar slut. Det som står kvar i `levels` får
-/// inte följa med till nästa block.
+/// The error for a Golomb code that does not end. What remains in `levels` must
+/// not follow along to the next block.
 #[cold]
 fn too_long(levels: &mut [u16; LEVELS]) -> Error {
     levels.fill(0);
-    Error::Invalid("för lång golombkod i en koefficient")
+    Error::Invalid("too long a golomb code in a coefficient")
 }
 
-/// `signs` för alla utom DC. Svarar med summan av nivåerna, eller None om en
-/// golombkod är för lång.
+/// `signs` for all but DC. Returns the sum of the levels, or None if a
+/// Golomb code is too long.
 #[inline(always)]
 fn ac_signs(
     sym: &mut SymbolDecoder<'_>,
@@ -493,7 +493,7 @@ fn ac_signs(
             level = more?;
         }
         cul_level += level;
-        // 7.12.3, steg 1
+        // 7.12.3, step 1
         *out = Coef::new(pos, dequant(level, negative, q2(pos), shift, max));
     }
     if let Some(last) = out.last_mut() {
@@ -503,7 +503,7 @@ fn ac_signs(
     Some(cul_level)
 }
 
-/// `signs` byggd för alla processorer.
+/// `signs` built for all processors.
 #[inline(never)]
 fn read_signs(
     sym: &mut SymbolDecoder<'_>,
@@ -516,7 +516,7 @@ fn read_signs(
     signs(sym, levels, found, t, dc_sign_cdf, out)
 }
 
-/// `signs` byggd för processorer med BMI2 och LZCNT.
+/// `signs` built for processors with BMI2 and LZCNT.
 #[cfg(target_arch = "x86_64")]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
@@ -531,8 +531,8 @@ fn read_signs_fast(
     signs(sym, levels, found, t, dc_sign_cdf, out)
 }
 
-/// Kontexterna längs en kant av ett transformblock: alla satta bitar, och
-/// antalet positiva DC minus antalet negativa.
+/// The contexts along an edge of a transform block: all bits set, and
+/// the number of positive DCs minus the number of negative ones.
 #[inline(always)]
 fn edge(cells: &[u8]) -> (u8, i32) {
     const ONES: u64 = 0x0101_0101_0101_0101;
@@ -542,7 +542,7 @@ fn edge(cells: &[u8]) -> (u8, i32) {
         let any = any | any >> 16;
         ((any | any >> 8) as u8, count(7) - count(6))
     };
-    // Kanten är 1, 2, 4, 8 eller 16 rutor, utom där bilden tar slut.
+    // The edge is 1, 2, 4, 8 or 16 cells, except where the picture ends.
     match *cells {
         [a] => word(a.into()),
         [a, b] => word(u16::from_le_bytes([a, b]).into()),
@@ -556,7 +556,7 @@ fn edge(cells: &[u8]) -> (u8, i32) {
     }
 }
 
-/// `fill` utan anrop för de längder som ett transformblock har.
+/// `fill` without a call for the lengths a transform block has.
 #[inline(always)]
 pub(super) fn put_all(cells: &mut [u8], value: u8) {
     #[inline(always)]
@@ -577,15 +577,15 @@ pub(super) fn put_all(cells: &mut [u8], value: u8) {
 }
 
 impl TileParser<'_> {
-    /// 5.11.39. `x4` och `y4` är startX / 4 och startY / 4. Svarar med eob och
-    /// PlaneTxType, och lägger koefficienterna sist i `coefs`.
+    /// 5.11.39. `x4` and `y4` are startX / 4 and startY / 4. Returns eob and
+    /// PlaneTxType, and appends the coefficients to `coefs`.
     pub(super) fn coeffs(&mut self, b: &Block, plane: usize, x4: usize, y4: usize, tx_sz: u8, coefs: &mut Vec<Coef>) -> Result<(usize, u8), Error> {
         let tx = txs(tx_sz);
         let (sx, sy) = if plane == 0 { (0, 0) } else { (self.sub_x, self.sub_y) };
         let (w, h) = (usize::from(TX_WIDTH[tx]), usize::from(TX_HEIGHT[tx]));
         let (w4, h4) = (w >> 2, h >> 2);
-        // Platserna i kontexterna ovanför och till vänster. Hela blocket
-        // skrivs, men bara det som ligger i bilden läses (8.3.2).
+        // The positions in the contexts above and to the left. The whole block
+        // is written, but only what lies in the picture is read (8.3.2).
         let len = self.above_coef[plane].len();
         let a0 = x4.saturating_sub(self.mi_col_start >> sx).min(len);
         let a1 = (a0 + w4).min(len);
@@ -605,8 +605,8 @@ impl TileParser<'_> {
                 if bw == w && bh == h {
                     0
                 } else {
-                    // Den största nivån är noll, högst tre eller mer: det syns
-                    // i bitarna som är satta i någon av dem.
+                    // The largest level is zero, at most three or more: that shows
+                    // in the bits that are set in any of them.
                     let size = |any: u8| usize::from(any & 0x3f != 0) + usize::from(any & 0x3c != 0);
                     [[1, 2, 3], [2, 4, 5], [3, 5, 6]][size(above.0)][size(left.0)]
                 }
@@ -667,7 +667,7 @@ impl TileParser<'_> {
         let adjusted = txs(ADJUSTED_TX_SIZE[tx]);
         let bwl = usize::from(TX_WIDTH_LOG2[adjusted]);
         let area = usize::from(TX_HEIGHT[adjusted]) << bwl;
-        // 7.12.3: matrisen gäller inte IDTX och de transformer som bara går åt ett håll.
+        // 7.12.3: the matrix does not apply to IDTX and the transforms that only go in one direction.
         let qm = qm_weights(usize::from(self.quant.qm_level[plane]), ptype, tx, tx_type);
         let info = TxInfo {
             tx,
@@ -687,9 +687,9 @@ impl TileParser<'_> {
         Ok((eob, tx_type))
     }
 
-    /// De två genomgångarna i coeffs: först nivåerna bakifrån, sedan tecknen
-    /// och resten av de stora nivåerna framifrån. Svarar med eob, culLevel
-    /// och dcCategory.
+    /// The two passes in coeffs: first the levels from the back, then the signs
+    /// and the rest of the large levels from the front. Returns eob, culLevel
+    /// and dcCategory.
     fn read_coefs(&mut self, eob: usize, t: &TxInfo, coefs: &mut Vec<Coef>) -> Result<(usize, u32, u8), Error> {
         let plan = plan(t.tx, t.class);
         let eob = eob.clamp(1, plan.len().min(t.area).min(FOUND));
@@ -701,7 +701,7 @@ impl TileParser<'_> {
         let br_cdfs = &mut cdfs.coeff_br[t.tx_sz_ctx.min(3)][t.ptype];
         let (sym, work) = (&mut self.sym, &mut *self.work);
 
-        // Den sista före eob är aldrig noll.
+        // The last one before eob is never zero.
         let eob_ctx = if last == 0 {
             0
         } else if last <= t.area / 8 {
@@ -736,7 +736,7 @@ impl TileParser<'_> {
         let out = &mut coefs[start..];
         #[cfg(target_arch = "x86_64")]
         if cpu::level() == cpu::Level::Avx2 {
-            // SAFETY: cpu::level() har sett att processorn har det bygget kräver.
+            // SAFETY: cpu::level() has seen that the processor has what the build requires.
             let (cul_level, dc_category) = unsafe { read_signs_fast(sym, levels, found, t, dc_sign_cdf, out) }?;
             return Ok((eob, cul_level, dc_category));
         }
@@ -744,8 +744,8 @@ impl TileParser<'_> {
         Ok((eob, cul_level, dc_category))
     }
 
-    /// AboveLevelContext, AboveDcContext, LeftLevelContext och LeftDcContext
-    /// efter ett transformblock. `at` är var blocket börjar och slutar i dem.
+    /// AboveLevelContext, AboveDcContext, LeftLevelContext and LeftDcContext
+    /// after a transform block. `at` is where the block starts and ends in them.
     fn set_coef_contexts(&mut self, plane: usize, at: [usize; 4], cul_level: u8, dc_category: u8) {
         let [a0, a1, l0, l1] = at;
         let value = cul_level | dc_category << 6;
@@ -753,7 +753,7 @@ impl TileParser<'_> {
         put_all(&mut self.left_coef[plane][l0..l1], value);
     }
 
-    /// TxTypes för ett transformblock i luma.
+    /// TxTypes for a luma transform block.
     fn set_tx_types(&mut self, x4: usize, y4: usize, w4: usize, h4: usize, tx_type: u8) {
         let x0 = x4 & (SB4_MAX - 1);
         let x1 = (x0 + w4).min(SB4_MAX);
@@ -772,7 +772,7 @@ impl TileParser<'_> {
             hdr.base_q_idx
         };
         let tx_type = if set > 0 && qindex > 0 {
-            // 8.3.2: tabellerna har en rad för varje Tx_Size_Sqr som kan ha uppsättningen.
+            // 8.3.2: the tables have one row for each Tx_Size_Sqr that can have the set.
             let sqr = usize::from(TX_SIZE_SQR[tx]);
             if b.is_inter {
                 match set {
@@ -852,7 +852,7 @@ impl TileParser<'_> {
 mod tests {
     use super::*;
 
-    /// Slumptal som blir lika varje gång.
+    /// Random numbers that are the same every time.
     fn next(seed: &mut u64) -> u64 {
         *seed ^= *seed << 13;
         *seed ^= *seed >> 7;
@@ -860,7 +860,7 @@ mod tests {
         *seed
     }
 
-    /// Tabeller där alla symboler är lika troliga från början.
+    /// Tables where all symbols are equally likely from the start.
     fn even<const N: usize, const L: usize, const K: usize>() -> [Cdf<N, L>; K] {
         let row: Vec<u16> = (1..=N).map(|i| (32768 * i / N) as u16).chain([0]).collect();
         [Cdf::new(&row); K]
@@ -868,8 +868,8 @@ mod tests {
 
     type Tables = ([Cdf<3, 4>; SIG_COEF_CONTEXTS_EOB], [Cdf<4, 4>; SIG_COEF_CONTEXTS], [Cdf<4, 4>; LEVEL_CONTEXTS]);
 
-    /// Koefficienterna mellan den första och den sista, en i taget med den
-    /// allmänna funktionen.
+    /// The coefficients between the first and the last, one at a time with the
+    /// general function.
     fn one_by_one(sym: &mut SymbolDecoder<'_>, levels: &mut [u16; LEVELS], found: &mut [u32; FOUND], plan: &[u32], class: u8, t: &mut Tables) -> usize {
         let mut count = 1;
         for c in (1..plan.len() - 1).rev() {
@@ -892,9 +892,9 @@ mod tests {
             if eob < 3 {
                 continue;
             }
-            // Mest nollor ibland och mest höga nivåer ibland: data med få ettor ger nollor.
+            // Sometimes mostly zeros and sometimes mostly high levels: data with few ones gives zeros.
             let thin = next(&mut seed) % 4;
-            // Varannan ruta tar slut mitt i, och då läses nollor.
+            // Every other tile ends in the middle, and zeros are then read.
             let len = if round % 2 == 0 { 4096 } else { next(&mut seed) % 200 };
             let data: Vec<u8> = (0..len).map(|_| (next(&mut seed) & next(&mut seed) >> (8 * thin)) as u8).collect();
             let update = round % 5 != 0;
@@ -915,7 +915,7 @@ mod tests {
                     let cdfs = (&mut t.1, &mut t.2);
                     #[cfg(target_arch = "x86_64")]
                     if fast {
-                        // SAFETY: bara när processorn har det bygget kräver.
+                        // SAFETY: only when the processor has what the build requires.
                         return unsafe {
                             match class {
                                 TX_CLASS_2D => read_levels_fast::<{ TX_CLASS_2D as usize }>(sym, work, 1, middle, cdfs),

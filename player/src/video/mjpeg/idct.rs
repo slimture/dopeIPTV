@@ -1,15 +1,15 @@
-//! Samma omvandling som `mpeg2::idct`, delad i jämna och udda vågor och med
-//! åtta kolumner åt gången, för JPEG har många fulla block.
+//! The same transform as `mpeg2::idct`, split into even and odd waves and with eight columns at
+//! a time, because JPEG has many full blocks.
 
 type Rows = [[f32; 8]; 8];
 
-/// En omgång på högkant, och sedan vänd på sidan.
+/// One pass upright, and then turned on its side.
 #[inline(always)]
 fn pass(r: &Rows) -> Rows {
     // cos(n * pi / 16) / 2
     const C: [f32; 8] = [0.353_553_4, 0.490_392_64, 0.461_939_77, 0.415_734_8, 0.353_553_4, 0.277_785_12, 0.191_341_72, 0.097_545_16];
     let mut out = [[0f32; 8]; 8];
-    // En kolumn är oberoende av de andra, så kompilatorn räknar flera samtidigt.
+    // A column is independent of the others, so the compiler computes several at once.
     for n in 0..8 {
         let (sum, gap) = (C[4] * (r[0][n] + r[4][n]), C[4] * (r[0][n] - r[4][n]));
         let (low, high) = (C[2] * r[2][n] + C[6] * r[6][n], C[6] * r[2][n] - C[2] * r[6][n]);
@@ -39,7 +39,7 @@ fn pass(r: &Rows) -> Rows {
     turned
 }
 
-/// Punkterna, avrundade och med 128 lagt till.
+/// The pixels, rounded and with 128 added.
 pub fn idct(input: &[i32; 64]) -> [[u8; 8]; 8] {
     let mut rows = [[0f32; 8]; 8];
     for (row, values) in rows.iter_mut().zip(input.chunks_exact(8)) {

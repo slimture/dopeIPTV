@@ -1,5 +1,5 @@
-//! Tråden som har kretsen. Den matar in bilderna, tar ut dem i den ordning kretsen lämnar
-//! dem, och svarar i den ordning de kom.
+//! The thread that has the chip. It feeds in the pictures, takes them out in the order the chip
+//! delivers them, and answers in the order they came.
 use super::ndk::{Codec as Decoder, END, Ndk, Output, P010, FLEXIBLE, READ, Reader, SAMPLED, Settings, TAKEN};
 use super::surface::{Shape, Surface, grey, hinder, most};
 use crate::video::card::{Codec, Fault, Reply, SILENT};
@@ -10,23 +10,23 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// En ny början.
+/// A new start.
 pub struct Begin {
     pub shape: Shape,
-    /// csd-0 och csd-1.
+    /// csd-0 and csd-1.
     pub private: [Vec<u8>; 2],
-    /// Bilderna ska kunna ritas som de är.
+    /// It should be possible to draw the pictures as they are.
     pub direct: bool,
-    /// Första bilden är inte en ren nyckelbild.
+    /// The first picture is not a clean key frame.
     pub open: bool,
 }
 
 pub enum Job {
     Begin(Begin),
     Picture { data: Vec<u8>, time: i64, direct: bool, reply: Reply },
-    /// Kretsen avkodar bilden men lämnar den aldrig.
+    /// The chip decodes the picture but never delivers it.
     Silent { data: Vec<u8>, time: i64, reply: Reply },
-    /// Bildens data ligger i nästa paket.
+    /// The picture's data is in the next packet.
     Hidden(Reply),
     End,
 }
@@ -45,23 +45,23 @@ enum Life {
     #[default]
     Runs,
     Over,
-    /// Ingen väntar på tråden längre.
+    /// Nobody is waiting for the thread any longer.
     Left,
 }
 
-/// Det tråden delar med den som matar den.
+/// What the thread shares with the one feeding it.
 #[derive(Default)]
 pub struct Shared {
     closed: AtomicBool,
     life: Mutex<Life>,
     changed: Condvar,
-    /// Varför den senaste bilden gick genom minnet, fast någon kunde rita den.
+    /// Why the latest picture went through memory, although someone could draw it.
     obstacle: AtomicU8,
-    /// Någon väntar på nästa bild.
+    /// Someone is waiting for the next picture.
     hungry: AtomicBool,
 }
 
-const OBSTACLES: [Option<&str>; 3] = [None, Some("kretsens bilder går inte att dela"), Some("för många bilder väntar på att ritas")];
+const OBSTACLES: [Option<&str>; 3] = [None, Some("the chip's pictures can't be shared"), Some("too many pictures are waiting to be drawn")];
 
 impl Shared {
     pub fn close(&self) {
@@ -80,7 +80,7 @@ impl Shared {
         self.life.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Väntar in att tråden slutar. Annars har den fastnat i kretsen, och lämnas.
+    /// Waits for the thread to end. Otherwise it is stuck in the chip, and is left behind.
     pub fn wait(&self, ndk: &Ndk, time: Duration) {
         let runs = |life: &mut Life| *life == Life::Runs;
         let (mut life, _) = self.changed.wait_timeout_while(self.life(), time, runs).unwrap_or_else(|e| e.into_inner());
@@ -91,7 +91,7 @@ impl Shared {
     }
 }
 
-/// Säger till när tråden är slut, hur den än tog slut.
+/// Reports when the thread is over, however it ended.
 struct Guard(Arc<Ndk>, Arc<Shared>);
 
 impl Drop for Guard {
@@ -105,7 +105,7 @@ impl Drop for Guard {
 }
 
 enum State {
-    /// Kretsen har den.
+    /// The chip has it.
     Waiting { time: i64, direct: bool },
     Hidden,
     Ready { time: i64, pixels: Pixels },
@@ -116,18 +116,18 @@ struct Entry {
     reply: Reply,
 }
 
-/// En avkodare i gång. Den släpps före sin läsare.
+/// A running decoder. It is dropped before its reader.
 struct Run {
     codec: Decoder,
     reader: Arc<Reader>,
     begin: Begin,
-    /// Bilderna går att rita som de är.
+    /// The pictures can be drawn as they are.
     shared: bool,
-    /// Bilder in och ut sedan början.
+    /// Pictures in and out since the start.
     given: usize,
     got: usize,
     since: Instant,
-    /// Kretsen vet att inget mer kommer, och har lämnat allt.
+    /// The chip knows that nothing more is coming, and has delivered everything.
     ended: bool,
     empty: bool,
 }
@@ -137,24 +137,24 @@ pub struct Worker {
     shared: Arc<Shared>,
     codec: Codec,
     run: Option<Run>,
-    /// Öppnad men inte i gång än.
+    /// Opened but not running yet.
     fresh: Option<Decoder>,
     jobs: VecDeque<Job>,
     entries: VecDeque<Entry>,
-    /// En färdig bild som väntar på en plats: dess nummer hos kretsen, tid, och sedan när.
+    /// A finished picture waiting for a slot: its number in the chip, time, and since when.
     held: Option<(usize, i64, Instant)>,
-    /// Den senaste bilden väntade förgäves på en plats. Tills en blir ledig gör ingen om det.
+    /// The latest picture waited in vain for a slot. Until one becomes free nobody tries again.
     tight: bool,
-    /// Bilder som någon har kvar och inte har ritat.
+    /// Pictures that someone still has and has not drawn.
     out: Arc<AtomicUsize>,
-    /// En tom bild, för dolda bilder.
+    /// An empty picture, for hidden pictures.
     blank: Option<(Shape, Pixels)>,
 }
 
-/// Så länge får en färdig bild dröja till läsaren.
+/// A finished picture may take this long to reach the reader.
 const ARRIVAL: Duration = Duration::from_secs(1);
-/// Så länge väntar en bild på att en plats blir ledig, när någon vill ha den, innan den
-/// kopieras i stället.
+/// A picture waits this long for a slot to become free, when someone wants it, before it is
+/// copied instead.
 const ROOM: Duration = Duration::from_millis(30);
 
 fn gone(why: &str) -> Fault {
@@ -162,7 +162,7 @@ fn gone(why: &str) -> Fault {
 }
 
 fn broke(code: i32) -> Fault {
-    Fault::Gone(format!("MediaCodec slutade fungera ({code})"))
+    Fault::Gone(format!("MediaCodec stopped working ({code})"))
 }
 
 fn mime(codec: Codec) -> &'static std::ffi::CStr {
@@ -175,11 +175,11 @@ fn mime(codec: Codec) -> &'static std::ffi::CStr {
 }
 
 fn first(ndk: &Arc<Ndk>, codec: Codec, any: bool) -> Result<(Decoder, String), Fault> {
-    let decoder = Decoder::new(ndk, mime(codec)).ok_or_else(|| Fault::Never("telefonen har ingen avkodare för formatet".into()))?;
+    let decoder = Decoder::new(ndk, mime(codec)).ok_or_else(|| Fault::Never("the phone has no decoder for the format".into()))?;
     let name = decoder.name();
-    // Googles egna i programvara. "c2.google." är däremot kretsar i deras telefoner.
+    // Google's own in software. "c2.google." on the other hand is chips in their phones.
     if !any && name.as_ref().is_some_and(|name| name.starts_with("OMX.google.") || name.starts_with("c2.android.")) {
-        return Err(Fault::Never("telefonen har bara en avkodare i programvara för formatet".into()));
+        return Err(Fault::Never("the phone only has a software decoder for the format".into()));
     }
     Ok((decoder, name.map_or("MediaCodec".into(), |name| format!("{name} (MediaCodec)"))))
 }
@@ -200,7 +200,7 @@ impl Worker {
         let (jobs, entries, out) = (VecDeque::new(), VecDeque::new(), Arc::default());
         let mut worker = Self { ndk, shared, codec, run: None, fresh: Some(decoder), jobs, entries, held: None, tight: false, out, blank: None };
         if let Some(fault) = worker.work(&queue) {
-            // Det första svaret säger felet. De andra släpps.
+            // The first reply states the error. The others are dropped.
             let replies = worker.entries.drain(..).map(|entry| entry.reply).chain(worker.jobs.drain(..).filter_map(Job::reply)).collect::<Vec<_>>();
             for reply in replies {
                 reply.fail(fault.clone());
@@ -210,7 +210,7 @@ impl Worker {
         }
     }
 
-    /// Tills ingen vill ha bilderna längre, eller något går fel.
+    /// Until nobody wants the pictures any longer, or something goes wrong.
     fn work(&mut self, queue: &Receiver<Job>) -> Option<Fault> {
         let mut quiet = 0u32;
         loop {
@@ -229,8 +229,8 @@ impl Worker {
                 Ok(false) => quiet += 1,
                 Err(fault) => return Some(fault),
             }
-            // Kretsen säger inte till, så den tillfrågas. Alltmer sällan när inget händer,
-            // som i paus.
+            // The chip does not notify, so it is polled. More and more rarely when nothing happens, as
+            // when paused.
             let next = if self.jobs.is_empty() && self.entries.is_empty() {
                 queue.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
@@ -245,14 +245,14 @@ impl Worker {
         }
     }
 
-    /// Ett varv. Falskt när inget hände.
+    /// One round. False when nothing happened.
     fn step(&mut self) -> Result<bool, Fault> {
         let given = self.input()?;
         let got = self.output()?;
         self.settle();
         if self.run.as_ref().is_some_and(|run| run.begin.open && run.got == 0 && run.given >= 20 && run.since.elapsed() > ARRIVAL) {
             self.ndk.no_open.fetch_or(1 << self.codec as u8, Relaxed);
-            return Err(gone("kretsen började inte på bilden"));
+            return Err(gone("the chip did not start on the picture"));
         }
         Ok(given || got)
     }
@@ -270,7 +270,7 @@ impl Worker {
         Ok(moved)
     }
 
-    /// Lämnar tillbaka jobbet när kretsen inte har plats än.
+    /// Returns the job when the chip has no room yet.
     fn job(&mut self, job: Job) -> Result<Option<Job>, Fault> {
         match job {
             Job::Hidden(reply) => self.entries.push_back(Entry { state: State::Hidden, reply }),
@@ -292,7 +292,7 @@ impl Worker {
                 }
             }
             Job::Begin(begin) => {
-                // Allt som är på väg ska ut först.
+                // Everything on its way must come out first.
                 if self.held.is_some() || self.entries.iter().any(|entry| matches!(entry.state, State::Waiting { .. })) {
                     self.end()?;
                     return Ok(Some(Job::Begin(begin)));
@@ -304,8 +304,8 @@ impl Worker {
     }
 
     fn give(&mut self, data: &[u8], time: i64) -> Result<bool, Fault> {
-        let run = self.run.as_mut().filter(|run| !run.ended).ok_or_else(|| gone("ingen avkodare"))?;
-        let given = run.codec.give(data, time as u64, 0).map_err(|code| if code == 0 { gone("bilden är större än kretsens plats") } else { broke(code) })?;
+        let run = self.run.as_mut().filter(|run| !run.ended).ok_or_else(|| gone("no decoder"))?;
+        let given = run.codec.give(data, time as u64, 0).map_err(|code| if code == 0 { gone("the picture is larger than the chip's room") } else { broke(code) })?;
         if given {
             if run.given == 0 {
                 run.since = Instant::now();
@@ -315,7 +315,7 @@ impl Worker {
         Ok(given)
     }
 
-    /// Säger att inget mer kommer, så att kretsen lämnar allt den har.
+    /// Says that nothing more is coming, so that the chip delivers everything it has.
     fn end(&mut self) -> Result<bool, Fault> {
         if let Some(run) = self.run.as_mut().filter(|run| !run.ended) {
             run.ended = run.codec.give(&[], 0, END).map_err(broke)?;
@@ -325,14 +325,14 @@ impl Worker {
     }
 
     fn begin(&mut self, begin: Begin) -> Result<(), Fault> {
-        // Samma form: då räcker det att kretsen glömmer det den har.
+        // The same shape: then it is enough that the chip forgets what it has.
         if let Some(run) = self.run.as_mut().filter(|run| run.begin.shape == begin.shape && run.begin.direct == begin.direct)
             && run.codec.flush().is_ok()
         {
             (run.begin, run.given, run.got, run.ended, run.empty) = (begin, 0, 0, false, false);
             return Ok(());
         }
-        // Den gamla ger tillbaka kretsen före den nya.
+        // The old one gives back the chip before the new one.
         self.run = None;
         let shape = begin.shape;
         let formats = if shape.deep { &[P010, FLEXIBLE][..] } else { &[FLEXIBLE] };
@@ -351,18 +351,18 @@ impl Worker {
                 }
             };
             let codec = self.fresh.take().or_else(|| Decoder::new(&self.ndk, mime(self.codec)));
-            let mut codec = codec.ok_or_else(|| gone("kretsen är upptagen"))?;
+            let mut codec = codec.ok_or_else(|| gone("the chip is busy"))?;
             match codec.start(&settings, window) {
                 Ok(()) => {
                     let shared = usage & SAMPLED != 0;
                     self.run = Some(Run { codec, reader, begin, shared, given: 0, got: 0, since: Instant::now(), ended: false, empty: false });
                     return Ok(());
                 }
-                Err(error) if TAKEN.contains(&error) => return Err(Fault::Gone(format!("kretsen är upptagen ({error})"))),
+                Err(error) if TAKEN.contains(&error) => return Err(Fault::Gone(format!("the chip is busy ({error})"))),
                 Err(error) => code = error,
             }
         }
-        Err(Fault::Never(format!("MediaCodec klarar inte strömmen ({code})")))
+        Err(Fault::Never(format!("MediaCodec can't handle the stream ({code})")))
     }
 
     fn output(&mut self) -> Result<bool, Fault> {
@@ -393,7 +393,7 @@ impl Worker {
         Ok(true)
     }
 
-    /// Hämtar bilden som väntar. Falskt när den får vänta på en plats.
+    /// Fetches the picture that is waiting. False when it has to wait for a slot.
     fn fetch(&mut self) -> Result<bool, Fault> {
         let (Some((at, time, since)), Some(run)) = (self.held, &mut self.run) else { return Ok(true) };
         let found = self.entries.iter_mut().find_map(|entry| match entry.state {
@@ -405,8 +405,8 @@ impl Worker {
         let most = most(&run.begin.shape);
         let full = self.out.load(Relaxed) >= most;
         if wanted && run.shared && full {
-            // I paus är det gott om tid. Annars släpper den som ritar snart en, men är det vi
-            // som har bilderna, för att de väntar på sin tur, kommer det ingen plats.
+            // When paused there is plenty of time. Otherwise the one drawing soon drops one, but if we are
+            // the ones who have the pictures, because they are waiting for their turn, no slot will come.
             let own = self.entries.iter().filter(|entry| matches!(entry.state, State::Ready { pixels: Pixels::Card { .. }, .. })).count();
             let patient = own + 3 < most && !self.tight && since.elapsed() < ROOM;
             if patient || !self.shared.hungry.load(Relaxed) {
@@ -420,10 +420,10 @@ impl Worker {
         let image = loop {
             match run.reader.next() {
                 Ok(Some(image)) => break image,
-                Ok(None) if self.shared.closed.load(Relaxed) => return Err(gone("strömmen är slut")),
+                Ok(None) if self.shared.closed.load(Relaxed) => return Err(gone("the stream has ended")),
                 Ok(None) if start.elapsed() > ARRIVAL => return Err(gone(SILENT)),
                 Ok(None) => std::thread::sleep(Duration::from_micros(300)),
-                Err(code) if run.got == 0 => return Err(Fault::Never(format!("kretsens bild går inte att hämta ({code})"))),
+                Err(code) if run.got == 0 => return Err(Fault::Never(format!("the chip's picture can't be fetched ({code})"))),
                 Err(code) => return Err(broke(code)),
             }
         };
@@ -448,20 +448,20 @@ impl Worker {
         Ok(true)
     }
 
-    /// Hoppade kretsen över en bild? Den lämnar dem i visningsordning, så när två senare
-    /// har kommit kommer den inte.
+    /// Did the chip skip a picture? It delivers them in display order, so when two later ones have
+    /// come, it is not coming.
     fn missing(&self, empty: bool) -> Result<(), Fault> {
         for entry in &self.entries {
             let State::Waiting { time, .. } = entry.state else { continue };
             let later = self.entries.iter().filter(|other| matches!(other.state, State::Ready { time: other, .. } if other > time)).count();
             if later >= 2 || empty {
-                return Err(gone("kretsen hoppade över en bild"));
+                return Err(gone("the chip skipped a picture"));
             }
         }
         Ok(())
     }
 
-    /// Svarar på allt som är klart, i den ordning bilderna kom.
+    /// Answers everything that is ready, in the order the pictures came.
     fn settle(&mut self) {
         while self.entries.front().is_some_and(|entry| !matches!(entry.state, State::Waiting { .. })) {
             let Some(entry) = self.entries.pop_front() else { return };
@@ -469,8 +469,8 @@ impl Worker {
                 State::Ready { pixels, .. } => pixels,
                 _ => self.blank(),
             };
-            // Kretsen säger inte om något i bilden var fel. Det syns bara på det som
-            // förledet vet.
+            // The chip does not say whether something in the picture was wrong. That only shows in what
+            // the front end knows.
             entry.reply.done(pixels, true);
         }
     }

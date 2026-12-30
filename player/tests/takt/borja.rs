@@ -1,4 +1,4 @@
-//! Börjar direkt på en plats i filmen, utan att visa eller hämta början först.
+//! Starts directly at a place in the film, without showing or fetching the beginning first.
 use super::dash::dash;
 use super::mp4::{FMP4, SECONDS, give, hls, whole};
 use super::nat::{alone, net, server::{Server, file}};
@@ -19,8 +19,8 @@ fn from(start: f64, input: Source, stop: Duration) -> (Seen, f64) {
     (seen, waited.unwrap_or(99.0))
 }
 
-/// Filmen är 12 s och blinkar bara i en bild varje sekund, så den första bilden som
-/// visas vid 7,0 är ljus bara om det är precis den.
+/// The film is 12 s and flashes in only one picture every second, so the first picture shown at 7.0 is
+/// bright only if it is exactly that one.
 fn right(name: &str, shown: u32, (seen, waited): (Seen, f64)) {
     println!("{name}: första bilden efter {waited:.3} s, {} bilder", seen.stats.shown);
     check(name, &seen, 5, 20.0); // 7, 8, 9, 10, 11
@@ -33,7 +33,7 @@ fn borjar_pa_platsen() {
     let files = [
         ("mp4", 125, film(12, &["-c:a", "aac", "-f", "mp4"])),
         ("mkv", 125, film(12, &["-c:a", "aac", "-f", "matroska"])),
-        // Här börjar ljudet 10 ms före bilden, så vid 7,0 syns fortfarande bilden innan.
+        // Here the sound starts 10 ms before the picture, so at 7.0 the picture before is still showing.
         ("ts", 126, film(12, &["-muxrate", "2M"])),
     ];
     let source = film(12, &[&SECONDS[..], &["-c:a", "aac", "-f", "matroska"]].concat());

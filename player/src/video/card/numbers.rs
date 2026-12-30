@@ -1,27 +1,27 @@
-//! Tal till grafikkortens drivrutiner, så som de ligger i minnet.
+//! Numbers for the GPU drivers, the way they are laid out in memory.
 
-/// Rena tal utan luft emellan, så att de kan läsas och skrivas som byte.
+/// Plain numbers without padding between them, so that they can be read and written as bytes.
 ///
 /// # Safety
-/// Typen får inte ha luft, och alla bitmönster ska vara giltiga.
+/// The type must not have padding, and all bit patterns must be valid.
 pub unsafe trait Plain: Copy {
     fn zero() -> Self {
-        // SAFETY: alla bitmönster är giltiga.
+        // SAFETY: all bit patterns are valid.
         unsafe { std::mem::zeroed() }
     }
 
     fn bytes(&self) -> &[u8] {
-        // SAFETY: ingen luft, så varje byte har ett värde.
+        // SAFETY: no padding, so every byte has a value.
         unsafe { std::slice::from_raw_parts((self as *const Self).cast(), size_of::<Self>()) }
     }
 
     fn read(data: &[u8]) -> Option<Self> {
-        // SAFETY: längden stämmer, och läget behöver inte vara jämnt.
+        // SAFETY: the length is right, and the position does not have to be aligned.
         (data.len() == size_of::<Self>()).then(|| unsafe { data.as_ptr().cast::<Self>().read_unaligned() })
     }
 }
 
-/// Lägger fälten efter varandra, det första lägst: värdet och hur många bitar.
+/// Puts the fields one after the other, the first one lowest: the value and how many bits.
 pub fn pack(fields: &[(u32, u32)]) -> u32 {
     let mut at = 0;
     fields.iter().fold(0, |all, &(value, bits)| {

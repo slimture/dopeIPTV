@@ -1,39 +1,39 @@
-//! Ytor som är utlånade till den som ritar, för korten i `surfaces.rs`.
+//! Surfaces that are lent to the one that draws, for the GPUs in `surfaces.rs`.
 //!
-//! Avkodaren får läsa en utlånad yta som referens, men den får ingen ny bild förrän lånet är
-//! släppt. Därför har sessionen lika många ytor till som det får vara lån, och avkodaren blir
-//! aldrig utan. Tar lånen slut går nästa bild genom datorns minne.
+//! The decoder may read a lent surface as a reference, but the surface gets no new picture until
+//! the loan is released. The session therefore has as many extra surfaces as there may be loans, and
+//! the decoder never runs out. If the loans run out the next picture goes through system memory.
 use std::sync::{Arc, Mutex};
 
 use super::pixels::black;
 use super::surfaces::{Mapped, Needs, Session, Shared, lock};
 use crate::video::{Card, Pixels};
 
-/// Så mycket av kortets minne får de utlånade ytorna ta, som i Vulkanvägen.
+/// How much of the GPU's memory the lent surfaces may take, as in the Vulkan path.
 const MEMORY: u64 = 640 << 20;
-/// Bilder som väntar på sin tur, avkodas eller ritas. Utöver dem håller strömmen kvar sina referenser.
+/// Pictures waiting for their turn, being decoded or drawn. On top of them the stream keeps its references.
 pub const OWN: u32 = 12;
-/// Så många till kan ligga färdiga i förväg.
+/// How many more can be finished in advance.
 const AHEAD: usize = 12;
 
-/// Så många ytor får vara utlånade på en gång.
+/// How many surfaces may be lent out at once.
 pub fn most(needs: &Needs, refs: u32) -> usize {
     let (width, height) = needs.room();
     let bytes = u64::from(width) * u64::from(height) * 3 / 2 * if needs.depth > 8 { 2 } else { 1 };
     ((MEMORY / bytes.max(1)) as usize).clamp(6, refs as usize + OWN as usize + AHEAD)
 }
 
-/// Hur det gick att lämna ut en yta.
+/// How it went to lend out a surface.
 pub enum Lend {
-    /// Kortet är inte klart med bilden än.
+    /// The GPU is not done with the picture yet.
     Later,
-    /// Bilden, när den har fått sitt lån.
+    /// The picture, once it has got its loan.
     Ready(Box<dyn FnOnce(Loan) -> Arc<dyn Card>>),
-    /// Den får gå genom datorns minne, och resten av strömmen med den.
+    /// It has to go through system memory, and the rest of the stream with it.
     Not(&'static str),
 }
 
-/// Ytorna som är utlånade just nu.
+/// The surfaces that are lent out right now.
 pub struct Lent {
     pub most: usize,
     refs: usize,
@@ -59,7 +59,7 @@ impl Lent {
     }
 }
 
-/// En session, sedd från den som har lånat en yta.
+/// A session, seen from the one that has borrowed a surface.
 trait Lender: Send + Sync {
     fn back(&self, surface: usize);
     fn pixels(&self, surface: usize) -> Pixels;
@@ -82,7 +82,7 @@ impl<T: Session> Lender for Shared<T> {
     }
 }
 
-/// En utlånad yta. Avkodaren får den tillbaka när lånet släpps.
+/// A lent surface. The decoder gets it back when the loan is dropped.
 pub struct Loan {
     lender: Arc<dyn Lender>,
     surface: usize,
@@ -101,18 +101,18 @@ impl Loan {
         }
         let mut out = lock(&shared.lent.out);
         if out.len() >= shared.lent.most {
-            return Err("minnet på kortet räckte inte till en bild");
+            return Err("the memory on the GPU was not enough for a picture");
         }
         out.push(surface);
         Ok(Self { lender: shared.clone(), surface })
     }
 
-    /// Hela den kodade bilden i datorns minne. Svart när kortet är borta och bilden med det.
+    /// The whole coded picture in system memory. Black when the GPU is gone and the picture with it.
     pub fn pixels(&self) -> Pixels {
         self.lender.pixels(self.surface)
     }
 
-    /// Så många färdiga bilder får vänta i förväg utan att lånen tar slut.
+    /// How many finished pictures may wait in advance without the loans running out.
     pub fn spare(&self) -> usize {
         self.lender.spare()
     }

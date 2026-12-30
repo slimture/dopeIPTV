@@ -44,7 +44,7 @@ what it would attach, with each file's SHA-256, and attaches nothing.
 | Path | What |
 |---|---|
 | `dopeiptv/` | The app (layers: `providers/ → core/ → media/ → services/ → ui/`) |
-| `player/` | dopeplayer, the app's own player: its source (`src/`, code comments in Swedish), its C interface (`include/dopeplayer.h`), its Python binding (`python/dopeplayer.py`) and its own tests |
+| `player/` | dopeplayer, the app's own player: its source (`src/`, code comments in English), its C interface (`include/dopeplayer.h`), its Python binding (`python/dopeplayer.py`) and its own tests |
 | `dopeiptv/i18n.py`, `dopeiptv/locale/*.json` | English source strings; the other 26 languages |
 | `tests/` | pytest suite (headless, `QT_QPA_PLATFORM=offscreen`) |
 | `tools/` | `release.sh`, translation status, diagnostics probes |

@@ -1,7 +1,8 @@
-//! Tar emot bilder från VideoToolbox på en Mac utan att de går genom processorn. Bildens
-//! IOSurface blir en textur, som kortet kopierar till en vanlig: OpenGL kan bara läsa ytan som
-//! en rektangel, och ritprogrammet är skrivet för vanliga texturer. Så ritas bilden precis som
-//! när den kommer genom minnet. Går det inte läser den som ritar punkterna ur minnet i stället.
+//! Receives pictures from VideoToolbox on a Mac without them going through the CPU. The picture's
+//! IOSurface becomes a texture, which the GPU copies to an ordinary one: OpenGL can only read the
+//! surface as a rectangle, and the shader is written for ordinary textures. This way the picture is
+//! drawn exactly as when it comes through memory. If it fails, whoever draws reads the pixels from
+//! memory instead.
 use crate::library::library;
 use crate::video::toolbox::system::Image;
 use crate::video::toolbox::{Buffer, Surface};
@@ -45,10 +46,10 @@ const RECTANGLE: u32 = 0x84f5;
 const READ: u32 = 0x8ca8;
 const DRAW: u32 = 0x8ca9;
 const COMPLETE: u32 = 0x8cd5;
-/// Så många bilder kan vara på väg till skärmen på en gång.
+/// How many pictures can be on their way to the screen at once.
 const SETS: usize = 3;
 
-/// Varför den som ritar inte kunde ta emot, senast det hände.
+/// Why whoever draws could not receive, the last time it happened.
 static REFUSED: Mutex<Option<&str>> = Mutex::new(None);
 
 fn say(why: Option<&'static str>) {
@@ -62,7 +63,7 @@ pub fn refused() -> Option<&'static str> {
 #[derive(Default)]
 struct Set {
     textures: [u32; 2],
-    /// Bredd, höjd och om det är sexton bitar.
+    /// Width, height and whether it is sixteen bits.
     made_for: (usize, usize, bool),
 }
 
@@ -73,11 +74,11 @@ pub struct Share {
     framebuffers: [u32; 2],
     sets: [Set; SETS],
     set: usize,
-    /// Bilder som kortet kan läsa ännu.
+    /// Pictures that the GPU may still read.
     leaving: Vec<(Arc<Picture>, *mut c_void)>,
 }
 
-// SAFETY: som för `Renderer`: allt sker där sammanhanget är aktivt.
+// SAFETY: as for `Renderer`: everything happens where the context is current.
 unsafe impl Send for Share {}
 
 fn surface(picture: &Picture) -> Option<(&Surface<Image>, (usize, usize))> {
@@ -86,28 +87,28 @@ fn surface(picture: &Picture) -> Option<(&Surface<Image>, (usize, usize))> {
 }
 
 impl Share {
-    /// Texturerna är vanliga, och får läsas som alla andra.
+    /// The textures are ordinary, and may be read like all others.
     pub fn plain(&self) -> bool {
         true
     }
 
-    /// Så stort värde har en punkt som är full i texturen.
+    /// The value of a pixel that is full in the texture.
     pub fn whole(&self, depth: u8) -> f32 {
-        // Tio bitar ligger överst i sexton.
+        // Ten bits are at the top of sixteen.
         if depth > 8 { 65535.0 / f32::from(1u16 << (16 - depth)) } else { 255.0 }
     }
 
-    /// `None` när OpenGL inte kan ta emot något.
+    /// `None` when OpenGL cannot receive anything.
     ///
     /// # Safety
-    /// Sammanhanget är aktivt, som för `Renderer`.
+    /// The context is current, as for `Renderer`.
     pub unsafe fn new(get: Get) -> Option<Self> {
         let Some(f) = Calls::load(get).filter(|_| load().is_ok()) else {
-            say(Some("OpenGL saknar det som behövs"));
+            say(Some("OpenGL lacks what is needed"));
             return None;
         };
         let mut new = Self { f, on: true, sources: [0; 2], framebuffers: [0; 2], sets: Default::default(), set: 0, leaving: Vec::new() };
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             (new.f.gen_textures)(2, new.sources.as_mut_ptr());
             (new.f.gen_framebuffers)(2, new.framebuffers.as_mut_ptr());
@@ -123,27 +124,28 @@ impl Share {
         self.on = on;
     }
 
-    /// Texturerna med bildens ljusstyrka och färger. Anropas en gång när bilden är ny.
+    /// The textures with the picture's luma and chroma. Called once when the picture is new.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn textures(&mut self, picture: &Picture) -> Option<[u32; 2]> {
         let (surface, at) = surface(picture).filter(|_| self.on)?;
         self.set = (self.set + 1) % SETS;
-        // SAFETY: enligt ovan. Det som var valt väljs igen, för den som ritar har redan ställt in sin yta.
+        // SAFETY: as stated above. What was bound is bound again, because whoever draws has already set up its
+        // surface.
         let copied = unsafe {
             let (mut read, mut draw) = (0, 0);
             (self.f.get_integer)(0x8caa, &mut read);
             (self.f.get_integer)(0x8ca6, &mut draw);
-            // Förminskad film lämnar mellanstorlekar efter sig, och med dem kvar i en annan storlek
-            // flyttar macOS om alla punkter vid varje ritning. Nya texturer har inga.
+            // Video that is shrunk leaves mipmaps behind, and with those left in another size
+            // macOS moves all the pixels around at every draw. New textures have none.
             let set = &mut self.sets[self.set];
             if set.made_for != Default::default() && set.made_for != (picture.format.width, picture.format.height, surface.shape.depth > 8) {
                 (self.f.delete_textures)(2, set.textures.as_ptr());
                 (self.f.gen_textures)(2, set.textures.as_mut_ptr());
                 set.made_for = Default::default();
             }
-            // Gamla fel är någon annans.
+            // Old errors are someone else's.
             (0..16).take_while(|_| (self.f.get_error)() != 0).for_each(drop);
             let copied = (0..2).all(|n| self.copy(picture, surface, at, n));
             (self.f.bind_texture)(RECTANGLE, 0);
@@ -152,9 +154,9 @@ impl Share {
             copied && (self.f.get_error)() == 0
         };
         if !copied {
-            // Resten går genom minnet.
+            // The rest go through memory.
             self.on = false;
-            say(Some("OpenGL tog inte emot ytan"));
+            say(Some("OpenGL did not accept the surface"));
             return None;
         }
         let set = &mut self.sets[self.set];
@@ -174,7 +176,7 @@ impl Share {
         let (w, h) = size(visible);
         let (x, y) = ((at.0.saturating_sub(surface.from.0) >> sx) as i32, (at.1.saturating_sub(surface.from.1) >> sy) as i32);
         let Some(io) = surface.buffer.surface().filter(|_| x + w <= whole.0 && y + h <= whole.1) else { return false };
-        // SAFETY: ytan lever så länge bilden gör det, och den hålls kvar tills kortet är klart.
+        // SAFETY: the surface lives as long as the picture does, and it is kept until the GPU has finished.
         unsafe {
             (f.bind_texture)(RECTANGLE, self.sources[n]);
             if CGLTexImageIOSurface2D(CGLGetCurrentContext(), RECTANGLE, inside, whole.0, whole.1, outside, kind, io, n as u32) != 0 {
@@ -203,46 +205,46 @@ impl Share {
         true
     }
 
-    /// Bilden ritas inte mer. Avkodaren får den när kortet är klart med den.
+    /// The picture is no longer drawn. The decoder gets it when the GPU has finished with it.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn leave(&mut self, picture: Arc<Picture>) {
         if surface(&picture).is_some() {
-            // SAFETY: enligt ovan.
+            // SAFETY: as stated above.
             let fence = unsafe { (self.f.fence)(0x9117, 0) };
             self.leaving.push((picture, fence));
         }
     }
 
-    /// Släpper det som kortet är klart med.
+    /// Releases what the GPU has finished with.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn sweep(&mut self) {
         while let Some(&(_, fence)) = self.leaving.first() {
-            // Klar redan, klar nu, eller ett fel som aldrig blir bättre.
-            // SAFETY: enligt ovan.
+            // Finished already, finished now, or an error that never gets better.
+            // SAFETY: as stated above.
             if !fence.is_null() && !unsafe { matches!((self.f.wait)(fence, 0, 0), 0x911a | 0x911c | 0x911d) } {
                 break;
             }
             let (_picture, fence) = self.leaving.remove(0);
             if !fence.is_null() {
-                // SAFETY: enligt ovan.
+                // SAFETY: as stated above.
                 unsafe { (self.f.delete_fence)(fence) };
             }
         }
     }
 
-    /// Lämnar alla bilder när inget mer ritas.
+    /// Hands over all pictures when nothing more is drawn.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn settle(&mut self) {
         if self.leaving.is_empty() {
             return;
         }
-        // SAFETY: enligt ovan. Efter `finish` är allt klart.
+        // SAFETY: as stated above. After `finish` everything has finished.
         unsafe {
             (self.f.finish)();
             for (_, fence) in std::mem::take(&mut self.leaving) {
@@ -253,12 +255,12 @@ impl Share {
         }
     }
 
-    /// När den som ritar släpps.
+    /// When whoever draws is dropped.
     ///
     /// # Safety
-    /// Som `new`.
+    /// As for `new`.
     pub unsafe fn end(&mut self) {
-        // SAFETY: enligt ovan.
+        // SAFETY: as stated above.
         unsafe {
             self.settle();
             (self.f.delete_textures)(2, self.sources.as_ptr());

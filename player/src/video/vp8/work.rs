@@ -1,7 +1,7 @@
-//! Arbetet med en bild, uppdelat för trådar. Tolkningen är en enda del,
-//! men flera bilder tolkas medan de förra räknas. Punkterna räknas i rader
-//! av makroblock, strängt i ordning och äldsta bilden först, så att en rad
-//! bara väntar på rader som delats ut före den.
+//! The work on a picture, divided for threads. The parsing is a single part,
+//! but several pictures are parsed while the previous ones are computed. The pixels are computed in
+//! rows of macroblocks, strictly in order and the oldest picture first, so that a row
+//! only waits for rows that were handed out before it.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -15,7 +15,7 @@ use crate::video::vp9::frame::{Format, FrameBuf, Progress, Raw};
 use crate::video::vp9::pool::Work;
 use crate::video::vp9::simd::{self, Engine, Kind, Portable, Simd};
 
-/// Segmentet för varje makroblock, som nästa bild kan ärva.
+/// The segment for each macroblock, which the next picture can inherit.
 #[derive(Clone, Default)]
 pub struct Map {
     segments: Vec<u8>,
@@ -34,13 +34,13 @@ pub struct Picture {
     header: Header,
     data: Vec<u8>,
     frame: Arc<FrameBuf>,
-    /// Förra bilden, golden och altref.
+    /// The previous picture, golden and altref.
     refs: [Option<Arc<FrameBuf>>; 3],
     simd: Simd,
     before: Slot,
     pub after: Slot,
     damaged: AtomicBool,
-    /// Referenser som användes, en bit var.
+    /// References that were used, one bit each.
     used: AtomicU8,
     rows: Vec<Mutex<Option<Row>>>,
     parsed: AtomicUsize,
@@ -48,7 +48,7 @@ pub struct Picture {
     recon: Vec<Progress>,
     filtered: Vec<Progress>,
     rows_left: AtomicUsize,
-    /// Det tolkade, så länge bilden finns.
+    /// The parsed data, as long as the picture exists.
     pub charge: Option<Charge>,
 }
 
@@ -56,24 +56,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Så ofta, i makroblock, berättar en rad hur långt den kommit.
+/// This often, in macroblocks, a row tells how far it has come.
 const STRIDE: usize = 4;
 
-/// Större rader än så sparas inte: hela förrådet är då högst 64 MB.
+/// Rows larger than this are not kept: the whole reserve is then at most 64 MB.
 const SPARE: usize = 256 << 10;
 
 impl Picture {
-    /// Så många byte tar det tolkade i en bild som mest, med `data` byte i strömmen. Ett
-    /// block är 32 byte här och minst en bit där: tecknet för sin enda koefficient.
+    /// The most bytes the parsed data of a picture takes, with `data` bytes in the stream. A
+    /// block is 32 bytes here and at least one bit there: the sign of its only coefficient.
     pub fn parsed(format: &Format, data: usize) -> usize {
         let blocks = format.width.div_ceil(16) * format.height.div_ceil(16);
         blocks * (size_of::<Macroblock>() + 1) + (blocks * 25 * 32).min(data.saturating_mul(256)) + data
     }
 
-    /// `damaged` när något före bilden saknas.
+    /// `damaged` when something before the picture is missing.
     pub fn new(header: Header, data: Vec<u8>, frame: Arc<FrameBuf>, refs: [Option<Arc<FrameBuf>>; 3], before: Slot, simd: Simd, damaged: bool) -> Self {
         let (columns, rows) = header.blocks();
-        // Kartan ligger kvar tills den byts ut, eller till nästa nyckelbild.
+        // The map stays until it is replaced, or until the next key frame.
         let after = match (header.segmentation.update_map, header.key) {
             (false, false) => before.clone(),
             (false, true) => Arc::new(OnceLock::from(Map::empty(columns * rows))),
@@ -99,7 +99,7 @@ impl Picture {
         }
     }
 
-    /// Behövs kartan från en tidigare bild?
+    /// Is the map from an earlier picture needed?
     fn inherits(&self) -> bool {
         let s = &self.header.segmentation;
         s.enabled && !s.update_map && !self.header.key
@@ -115,7 +115,7 @@ impl Picture {
         row_done();
     }
 
-    /// Säger hur kartan över segment blev.
+    /// Tells how the map of segments turned out.
     fn parse_all(&self, spare: &Mutex<Vec<Row>>, row_done: &dyn Fn()) -> Map {
         let h = &self.header;
         let (columns, rows) = h.blocks();
@@ -128,7 +128,7 @@ impl Picture {
         for (row, segments) in map.segments.chunks_exact_mut(columns).enumerate() {
             let recycled = lock(spare).pop().unwrap_or_default();
             let content = parser.row(row, segments, recycled);
-            // Före raden, så att ingen hinner bli färdig utan att veta.
+            // Before the row, so that no one manages to finish without knowing.
             if parser.overrun() {
                 self.damage();
             }
@@ -141,7 +141,7 @@ impl Picture {
     }
 
     /// # Safety
-    /// Varje rad räknas en gång, och processorn klarar `E`.
+    /// Each row is computed once, and the processor supports `E`.
     #[inline(always)]
     unsafe fn row_with<E: Engine<u8>>(&self, row: usize, around: &mut Around, spare: &Mutex<Vec<Row>>) {
         let h = &self.header;
@@ -155,8 +155,8 @@ impl Picture {
             if row > 0 {
                 self.recon[row - 1].wait((column + 2).min(columns));
             }
-            // SAFETY: raden ovanför har kommit förbi, och blocket till
-            // vänster gjordes just.
+            // SAFETY: the row above has come past, and the block to
+            // the left was just done.
             if !unsafe { recon.macroblock::<E>(row, column, mb, &mut coefs, around) } {
                 self.frame.set_damaged();
             }
@@ -170,7 +170,7 @@ impl Picture {
                 self.filtered[row - 1].wait((column + 2).min(columns));
             }
             if h.level > 0 {
-                // SAFETY: som ovan, för filtret.
+                // SAFETY: as above, for the filter.
                 unsafe { filter::macroblock::<E::Eight>(&planes, column, row, mb, h.sharpness, h.key, h.simple_filter, E::WIDE) };
             }
             if column % STRIDE == STRIDE - 1 {
@@ -178,7 +178,7 @@ impl Picture {
             }
         }
         self.filtered[row].reach(columns);
-        // Nästa rad filtrerar tre punkter in i den här, i färg sex rader.
+        // The next row filters three pixels into this one, in chroma six lines.
         self.frame.publish((row + 1) * 16 - if h.level > 0 { 8 } else { 0 });
         let mut spare = lock(spare);
         if spare.len() < 256 && content.coefs.capacity() * size_of::<[i16; 16]>() <= SPARE {
@@ -187,7 +187,7 @@ impl Picture {
     }
 }
 
-/// Planen i hela makroblock: det utanför bilden används av nästa bild.
+/// The planes in whole macroblocks: what is outside the picture is used by the next picture.
 fn whole(buf: &FrameBuf, columns: usize, rows: usize) -> [Raw<u8>; 3] {
     [0, 1, 2].map(|plane| {
         let size = if plane == 0 { 16 } else { 8 };
@@ -198,7 +198,7 @@ fn whole(buf: &FrameBuf, columns: usize, rows: usize) -> [Raw<u8>; 3] {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn row_avx2(picture: &Picture, row: usize, around: &mut Around, spare: &Mutex<Vec<Row>>) {
-    // SAFETY: lovat av den som anropar.
+    // SAFETY: promised by the caller.
     unsafe { picture.row_with::<crate::video::vp9::x86::Avx2>(row, around, spare) }
 }
 
@@ -238,8 +238,8 @@ impl Work for Picture {
 
     fn row(&self, row: usize, bench: &mut Around, spare: &Self::Spare) -> bool {
         let done = catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: raden delas ut en gång, och `Simd` ger bara det som
-            // processorn klarar.
+            // SAFETY: the row is handed out once, and `Simd` gives only what
+            // the processor supports.
             unsafe {
                 match self.simd.kind() {
                     Kind::Portable => self.row_with::<Portable>(row, bench, spare),
@@ -253,13 +253,13 @@ impl Work for Picture {
         if done.is_err() {
             self.frame.set_damaged();
         }
-        // Ingen får bli stående, vad som än hände.
+        // No one may be left waiting, whatever happened.
         self.recon[row].reach(usize::MAX);
         self.filtered[row].reach(usize::MAX);
         if self.rows_left.fetch_sub(1, Ordering::AcqRel) > 1 {
             return false;
         }
-        // En bild är inte helare än dem den bygger på.
+        // A picture is no more intact than those it refers to.
         let used = self.used.load(Ordering::Relaxed);
         for (_, reference) in self.refs.iter().enumerate().filter(|(i, _)| used >> i & 1 != 0) {
             let whole = reference.as_ref().is_some_and(|reference| {

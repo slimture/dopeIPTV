@@ -1,9 +1,9 @@
-//! Program för att prova spelaren. Själva spelaren är biblioteket.
+//! Program for testing the player. The player itself is the library.
 mod app;
 mod direkt;
 mod rapport;
 mod ui;
-// Testerna läser också av skärmen.
+// The tests also read back the screen.
 #[allow(dead_code)]
 mod window;
 
@@ -14,27 +14,31 @@ use dopeplayer::video;
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 
-const USAGE: &str = "dopeplayer [FIL...] [--device UTGÅNG] [--hwdec auto|direct|yes|no]\n\
-    dopeplayer FIL --wav UT.wav | --bild UT.y4m\n\
-    dopeplayer --grafikkort [FIL] provar grafikkortet mot programvaran\n\
-    dopeplayer --vaapi DEL GÅNGER provar en av strömmarna (från 1) eller en fil bara genom VA-API\n\
-    dopeplayer --utgangar visar vad --device kan vara\n\
-    FIL kan vara en adress (http, https, HLS) eller - för att läsa från ett rör. TS,\n\
-    MKV och MP4, eller en kanallista i M3U. Utan FIL väljer du i fönstret.\n\
-    Mellanslag pausar, vänster och höger spolar, upp och ner byter kanal, F ger\n\
-    helskärm, L visar listan, I visar information, M stänger av ljudet, Q avslutar.";
+const USAGE: &str = "dopeplayer [FILE...] [--device OUTPUT] [--hwdec auto|direct|yes|no]\n\
+    dopeplayer FILE --wav OUT.wav | --picture OUT.y4m\n\
+    dopeplayer --gpu [FILE] tests the GPU against the software\n\
+    dopeplayer --vaapi PART TIMES tests one of the streams (from 1) or a file only through VA-API\n\
+    dopeplayer --outputs shows what --device can be\n\
+    FILE can be an address (http, https, HLS) or - to read from a pipe. TS,\n\
+    MKV and MP4, or a channel list in M3U. Without FILE you choose in the window.\n\
+    Space pauses, left and right seek, up and down change channel, F gives\n\
+    full screen, L shows the list, I shows information, M mutes the sound, Q quits.";
 
 fn main() {
+    // As the player's own setting "message-language", from the language of the terminal.
+    let language = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()));
+    dopeplayer::swedish::choose(language.is_some_and(|l| l.starts_with("sv")));
     if let Err(error) = run() {
-        eprintln!("{error}");
+        eprintln!("{}", dopeplayer::swedish::say(&error));
         std::process::exit(1);
     }
 }
 
 fn run() -> Result<(), String> {
+    // The Swedish names of the flags came first, and still work.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let [path, flag, out] = &args[..]
-        && flag == "--bild"
+        && matches!(&flag[..], "--picture" | "--bild")
     {
         return write_pictures(path, out);
     }
@@ -45,12 +49,12 @@ fn run() -> Result<(), String> {
         args.drain(at..at + 2);
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--grafikkort"] => rapport::all(),
+        ["--gpu" | "--grafikkort"] => rapport::all(),
         ["--grafikkort-del", part] => rapport::part(part),
         ["--vaapi", part, times] => rapport::vaapi(part, times),
-        ["--grafikkort", path] => rapport::file(open(path)?),
+        ["--gpu" | "--grafikkort", path] => rapport::file(open(path)?),
         [path, "--wav", out] => write_sound(path, out),
-        ["--utgangar"] => {
+        ["--outputs" | "--utgangar"] => {
             output::devices().iter().for_each(|d| println!("{}\t{} ({} kanaler)", d.id, d.name, d.channels));
             Ok(())
         }
@@ -98,7 +102,7 @@ fn write_sound(path: &str, wav: &str) -> Result<(), String> {
             while let Some(sound) = decoder.next_frame(false) {
                 let sound = sound?;
                 if *format.get_or_insert(sound.format) != sound.format {
-                    return Err("Ljudets format byts mitt i, det går inte i en WAV-fil".into());
+                    return Err("The sound changes format midway, that does not work in a WAV file".into());
                 }
                 samples.extend(sound.pcm);
             }
@@ -113,17 +117,17 @@ fn write_sound(path: &str, wav: &str) -> Result<(), String> {
         samples.extend(sound.pcm);
     }
     let Some(format) = format else {
-        return Err(format!("Inget ljud vi kan spela. Spår: {:?}", demuxer.tracks()));
+        return Err(format!("No sound we can play. Tracks: {:?}", demuxer.tracks()));
     };
     write_wav(wav, format, &samples)?;
     let seconds = samples.len() as f64 / format.channels as f64 / f64::from(format.rate);
-    eprintln!("{seconds:.2} s ljud, {} avbrott i strömmen", demuxer.losses);
+    eprintln!("{seconds:.2} s of sound, {} interruptions in the stream", demuxer.losses);
     Ok(())
 }
 
-/// Skriver bilden okomprimerad, till exempel för att visa den i mpv.
-/// MPEG-2 och H.264, ur TS, MKV eller MP4. Av H.264 skrivs också bilder som
-/// är märkta som skadade när inget helt har kommit på länge.
+/// Writes the picture uncompressed, for example to show it in mpv.
+/// MPEG-2 and H.264, from TS, MKV or MP4. For H.264, pictures marked as
+/// damaged are also written when nothing whole has come for a long time.
 fn write_pictures(path: &str, out: &str) -> Result<(), String> {
     let mut input = open(path)?;
     let mut output = BufWriter::new(File::create(out).map_err(|e| format!("{out}: {e}"))?);
@@ -158,13 +162,13 @@ fn write_pictures(path: &str, out: &str) -> Result<(), String> {
             let f = picture.format;
             if format.is_none() {
                 format = Some(f);
-                // Bildens form anges som formen på en bildpunkt.
+                // The shape of the picture is given as the shape of a pixel.
                 let (w, h) = (f.aspect.0 as usize * f.height, f.aspect.1 as usize * f.width);
                 writeln!(output, "YUV4MPEG2 W{} H{} F{}:{} A{w}:{h} C420mpeg2", f.width, f.height, f.rate.0, f.rate.1)
                     .map_err(|e| e.to_string())?;
             }
             if format != Some(f) {
-                return Err("Bildens format byts mitt i, det går inte i en Y4M-fil".into());
+                return Err("The picture changes format midway, that does not work in a Y4M file".into());
             }
             output.write_all(b"FRAME\n").and_then(|()| picture.write(&mut output)).map_err(|e| format!("{out}: {e}"))?;
             count += 1;
@@ -173,10 +177,10 @@ fn write_pictures(path: &str, out: &str) -> Result<(), String> {
     }
     let Some(f) = format else {
         let tracks: Vec<Codec> = demuxer.tracks().iter().map(|t| t.codec).collect();
-        return Err(format!("Ingen bild vi kan avkoda hittades. Spår: {tracks:?}"));
+        return Err(format!("No picture we can decode was found. Tracks: {tracks:?}"));
     };
     output.flush().map_err(|e| format!("{out}: {e}"))?;
-    eprintln!("{count} bilder i {}x{}, {damaged} skadade", f.width, f.height);
+    eprintln!("{count} pictures of {}x{}, {damaged} damaged", f.width, f.height);
     Ok(())
 }
 
@@ -186,7 +190,7 @@ fn write_wav(path: &str, format: Format, samples: &[f32]) -> Result<(), String> 
     let mut data = Vec::with_capacity(44 + bytes as usize);
     data.extend_from_slice(b"RIFF");
     data.extend_from_slice(&(36 + bytes).to_le_bytes());
-    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x03\0"); // 3: flyttal
+    data.extend_from_slice(b"WAVEfmt \x10\0\0\0\x03\0"); // 3: floating point
     data.extend_from_slice(&(format.channels as u16).to_le_bytes());
     data.extend_from_slice(&format.rate.to_le_bytes());
     data.extend_from_slice(&(format.rate * frame).to_le_bytes());

@@ -1,7 +1,7 @@
-//! Det i EGL och OpenGL ES som öppnar en telefons buffertar, för den låtsade kretsen i
-//! `ndk.rs`. Resten är Mesas riktiga OpenGL ES. Ritprogrammet översätts så att det läser
-//! bufferten som en viss sorts drivrutin skulle göra, och kortet blir klart först när någon
-//! har frågat några gånger: den som släpper en bild dessförinnan märks.
+//! The part of EGL and OpenGL ES that opens a phone's buffers, for the mock chip in
+//! `ndk.rs`. The rest is Mesa's real OpenGL ES. The shader is translated so that it reads
+//! the buffer as a certain kind of driver would, and the GPU does not finish until someone
+//! has asked a few times: anyone who releases a picture before that is noticed.
 use super::ndk::{Buffer, opened};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -9,30 +9,30 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
-/// Var drivrutinen tror att färgens punkter ligger, när den lägger ut dem på alla punkter.
+/// Where the driver thinks that the chroma samples are, when it spreads them over all pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Place {
     #[default]
     Middle,
     Left,
     Corner,
-    /// Blandar aldrig.
+    /// Never blends.
     Nearest,
-    /// Blandar från närmaste punkt i ljusstyrkan, så att de egna värdena aldrig syns.
+    /// Blends from the nearest luma sample, so that the actual values never show.
     Blurs,
-    /// Räknar om till rött, grönt och blått fast den säger att den låter bli.
+    /// Converts to red, green and blue although it says that it does not.
     Converts,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Driver {
     pub place: Place,
-    /// Tio bitar läses som sexton.
+    /// Ten bits are read as sixteen.
     pub sixteen: bool,
-    /// Tilläggen finns inte.
+    /// The extensions do not exist.
     pub without: bool,
     pub no_egl: bool,
-    /// Den bilden går inte att öppna, eller inte att göra till en textur.
+    /// That picture cannot be opened, or cannot be made into a texture.
     pub refuse: Option<usize>,
     pub broken: Option<usize>,
 }
@@ -47,7 +47,7 @@ struct Here {
     count: usize,
     targets: usize,
     program: u32,
-    /// Buffertar som ritats ur sedan förra stängslet, och vad varje stängsel väntar på.
+    /// Buffers drawn from since the previous fence, and what each fence is waiting for.
     current: Vec<Arc<Buffer>>,
     fences: HashMap<usize, (Vec<Arc<Buffer>>, usize)>,
 }
@@ -57,7 +57,7 @@ thread_local! {
     static ERROR: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Bilder som har öppnats, och som är öppna.
+/// Pictures that have been opened, and that are open.
 pub fn count() -> (usize, usize) {
     HERE.with_borrow(|h| (h.count, h.images.len()))
 }
@@ -65,7 +65,7 @@ pub fn count() -> (usize, usize) {
 macro_rules! real {
     ($name:literal, $($arg:expr => $kind:ty),*) => {{
         let at = HERE.with_borrow(|h| h.get.as_ref().unwrap()($name));
-        // SAFETY: Mesas egen funktion, med rätt typer.
+        // SAFETY: Mesa's own function, with the right types.
         unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($kind),*) -> usize>(at)($($arg),*) }
     }};
 }
@@ -73,7 +73,7 @@ macro_rules! real {
 extern "C" fn get_integer(what: u32, out: *mut i32) {
     real!(c"glGetIntegerv", what => u32, out => *mut i32);
     if what == 0x821d {
-        // SAFETY: den som frågar äger platsen.
+        // SAFETY: the one that asks owns the place.
         unsafe { *out += 1 };
     }
 }
@@ -102,16 +102,16 @@ extern "C" fn client(buffer: *const c_void) -> *mut c_void {
 }
 
 extern "C" fn create(_: *mut c_void, context: *mut c_void, kind: u32, buffer: *mut c_void, wishes: *const i32) -> *mut c_void {
-    // SAFETY: listan slutar med EGL_NONE.
+    // SAFETY: the list ends with EGL_NONE.
     assert!(context.is_null() && kind == 0x3140 && unsafe { std::slice::from_raw_parts(wishes, 3) } == [0x30d2, 1, 0x3038]);
     HERE.with_borrow_mut(|h| {
         h.count += 1;
         if h.driver.refuse == Some(h.count - 1) {
             return std::ptr::null_mut();
         }
-        // SAFETY: bufferten kom från låtsasbiblioteket.
+        // SAFETY: the buffer came from the mock library.
         let Some(buffer) = (unsafe { opened(buffer, |_, buffer| buffer.clone()) }) else { return std::ptr::null_mut() };
-        // Öppen tills både bilden och allt som ritats ur den är borta.
+        // Open until both the picture and everything drawn from it are gone.
         buffer.reads.fetch_add(1, SeqCst);
         h.images.insert(h.count, buffer);
         h.count as *mut c_void
@@ -147,8 +147,8 @@ extern "C" fn tex_parameter(target: u32, what: u32, value: i32) {
     }
 }
 
-/// Bufferten som en textur: ljusstyrkan i rött, och färgens egna punkter i hörnet av grönt
-/// och blått.
+/// The buffer as a texture: the luma in red, and the actual chroma samples in the corner of green
+/// and blue.
 extern "C" fn target_texture(target: u32, image: *mut c_void) {
     assert_eq!(target, EXTERNAL);
     let (buffer, broken, sixteen) = HERE.with_borrow_mut(|h| {
@@ -187,7 +187,7 @@ extern "C" fn target_texture(target: u32, image: *mut c_void) {
 
 extern "C" fn shader_source(shader: u32, count: i32, texts: *const *const c_char, lengths: *const i32) {
     let one = |n: usize| {
-        // SAFETY: texten är så lång som ritaren säger, eller slutar med en nolla.
+        // SAFETY: the text is as long as the renderer says, or ends with a zero.
         let text = unsafe { if lengths.is_null() { CStr::from_ptr(*texts.add(n)).to_bytes() } else { std::slice::from_raw_parts((*texts.add(n)).cast(), *lengths.add(n) as usize) } };
         String::from_utf8(text.to_vec()).unwrap()
     };
@@ -234,7 +234,7 @@ extern "C" fn fence(_: u32, _: u32) -> *mut c_void {
     })
 }
 
-/// Så många gånger får någon fråga innan kortet är klart.
+/// This many times someone gets to ask before the GPU is done.
 const READY: usize = 3;
 
 fn done(buffers: &mut Vec<Arc<Buffer>>) {
@@ -266,7 +266,7 @@ extern "C" fn client_wait(fence: *mut c_void, _: u32, _: u64) -> u32 {
     })
 }
 
-/// Den som släpper stängslet i förväg får inte bufferten i förväg.
+/// Releasing the fence early does not give the buffer early.
 extern "C" fn delete_fence(fence: *mut c_void) {
     HERE.with_borrow_mut(|h| {
         let (mut buffers, _) = h.fences.remove(&(fence as usize)).expect("ett stängsel");
@@ -274,7 +274,7 @@ extern "C" fn delete_fence(fence: *mut c_void) {
     });
 }
 
-/// OpenGL ES på den här telefonen, ovanpå `get`.
+/// OpenGL ES on this phone, on top of `get`.
 pub fn over(get: Get, driver: Driver) -> impl Fn(&CStr) -> *const c_void {
     HERE.set(Here { get: Some(get), driver, ..Here::default() });
     |name| match name.to_bytes() {

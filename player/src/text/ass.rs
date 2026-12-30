@@ -1,9 +1,9 @@
-//! ASS och SSA. Formatet har ingen standard: fälten och koderna är som i
-//! Aegisubs beskrivning. Rörelser, klipp och ritade former hoppas över.
+//! ASS and SSA. The format has no standard: the fields and codes are as in
+//! Aegisub's description. Movements, clips and drawn shapes are skipped.
 use super::{Align, Content, Cue, Height, Line, Lines, Place, Rgba, Style, Text};
 use std::collections::HashMap;
 
-/// Ytan som mått räknas i när filen inte säger något.
+/// The area that measurements are counted in when the file says nothing.
 const DEFAULT_SIZE: (f32, f32) = (384.0, 288.0);
 const STYLE_FIELDS: &str = "Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, \
     Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, \
@@ -13,7 +13,7 @@ const OLD_STYLE_FIELDS: &str = "Name, Fontname, Fontsize, PrimaryColour, Seconda
 const EVENT_FIELDS: &str = "Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text";
 const PACKET_FIELDS: &str = "ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text";
 
-/// Det som gäller för alla texter i filen.
+/// What applies to all texts in the file.
 pub struct Header {
     size: (f32, f32),
     styles: HashMap<String, Named>,
@@ -22,7 +22,7 @@ pub struct Header {
 #[derive(Clone)]
 struct Named {
     style: Style,
-    /// Som på ett sifferbord: 1 är nere till vänster, 9 uppe till höger.
+    /// As on a numeric keypad: 1 is bottom left, 9 top right.
     align: u8,
     margins: (f32, f32, f32),
 }
@@ -108,7 +108,7 @@ impl Header {
         (get("MarginL", self.size.0), get("MarginR", self.size.0), get("MarginV", self.size.1))
     }
 
-    /// Så som de ligger i Matroska: utan tider, och med ett löpnummer först.
+    /// As they are stored in Matroska: without times, and with a serial number first.
     pub fn packet(&self, data: &str) -> Option<Text> {
         let fields = names(PACKET_FIELDS);
         let values: Vec<&str> = data.splitn(fields.len(), ',').collect();
@@ -160,8 +160,8 @@ pub fn file(text: &str) -> Vec<Cue> {
     cues
 }
 
-/// Filen uppdelad som i Matroska: allt utom texterna, och sedan start, slut och
-/// innehåll för var och en, på den form som `Header::packet` läser.
+/// The file divided as in Matroska: everything except the texts, and then start, end and
+/// content for each one, in the form that `Header::packet` reads.
 pub(super) fn parts(text: &str) -> (String, Vec<(i64, i64, String)>) {
     let is_event = |l: &&str| l.trim_start().starts_with("Dialogue:") || l.trim_start().starts_with("Comment:");
     let header = text.lines().filter(|l| !is_event(l)).flat_map(|l| [l, "\n"]).collect();
@@ -185,7 +185,7 @@ pub(super) fn parts(text: &str) -> (String, Vec<(i64, i64, String)>) {
     (header, parts)
 }
 
-/// Rader på formen `Nyckel: värde`, med avsnittet de står i.
+/// Lines of the form `Key: value`, with the section they are in.
 fn entries(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
     let mut section = "";
     text.lines().filter_map(move |line| {
@@ -227,7 +227,7 @@ fn time(text: &str) -> Option<i64> {
     Some(((h * 3600.0 + m * 60.0 + s) * 90_000.0).round() as i64)
 }
 
-/// `&HAABBGGRR`, eller ett vanligt tal i gamla filer. Täckningen är omvänd.
+/// `&HAABBGGRR`, or a plain number in old files. The opacity is inverted.
 fn color(text: &str) -> Option<Rgba> {
     let text = text.trim().trim_matches('&');
     let value = match text.strip_prefix(['H', 'h']) {
@@ -238,7 +238,7 @@ fn color(text: &str) -> Option<Rgba> {
     Some([r, g, b, 255 - a])
 }
 
-/// SSA räknar 1 till 3 nere, 5 till 7 uppe och 9 till 11 i mitten.
+/// SSA counts 1 to 3 at the bottom, 5 to 7 at the top and 9 to 11 in the middle.
 fn old_align(align: u8) -> u8 {
     match align {
         5..=7 => align + 2,
@@ -247,7 +247,7 @@ fn old_align(align: u8) -> u8 {
     }
 }
 
-/// Läser texten och koderna inuti den.
+/// Reads the text and the codes inside it.
 pub(super) struct Run<'a> {
     header: &'a Header,
     named: Named,
@@ -298,7 +298,7 @@ impl<'a> Run<'a> {
             rest = rest[at + 1..].trim_start();
             let end = rest.find(['\\', '(']).unwrap_or(rest.len());
             if rest[end..].starts_with('(') {
-                // Koder inuti en parentes hör till en rörelse.
+                // Codes inside parentheses belong to a movement.
                 let close = closing(&rest[end..]).map_or(rest.len(), |n| end + n);
                 let inside = &rest[end + 1..close.max(end + 1).min(rest.len())];
                 self.function(rest[..end].trim(), inside);
@@ -312,7 +312,7 @@ impl<'a> Run<'a> {
 
     fn function(&mut self, name: &str, inside: &str) {
         let mut values = inside.split(',').map(number);
-        // Av en rörelse blir det bara startplatsen.
+        // Only the starting position of a movement is kept.
         if matches!(name, "pos" | "move")
             && self.at.is_none()
             && let (Some(Some(x)), Some(Some(y))) = (values.next(), values.next())
@@ -324,7 +324,7 @@ impl<'a> Run<'a> {
     fn tag(&mut self, tag: &str) {
         let base = &self.named.style;
         let after = |name: &str| tag.strip_prefix(name).map(str::trim);
-        // Utan värde betyder koden: tillbaka till stilen.
+        // Without a value the code means: back to the style.
         let switch = |value: &str, base: bool| match value {
             "" => Some(base),
             v => number(v).map(|n| n == 1.0 || n >= 600.0),
@@ -383,7 +383,7 @@ impl<'a> Run<'a> {
     }
 }
 
-/// Färgen byts men täckningen är kvar.
+/// The color changes but the opacity stays.
 fn tinted(value: &str, now: Option<Rgba>, base: Option<Rgba>) -> Option<Rgba> {
     let new = if value.is_empty() { base } else { color(value).or(now) };
     new.map(|[r, g, b, _]| [r, g, b, now.map_or(255, |c| c[3])])
@@ -404,7 +404,7 @@ fn closing(text: &str) -> Option<usize> {
     None
 }
 
-/// Koder i klamrar som en SRT-fil kan låna från ASS.
+/// Codes in braces that an SRT file can borrow from ASS.
 pub(super) struct Borrowed {
     header: Header,
 }
@@ -414,7 +414,7 @@ impl Borrowed {
         Self { header: Header::default() }
     }
 
-    /// Ger placeringen vidare och ändrar stilen.
+    /// Passes the placement on and changes the style.
     pub fn apply(&self, tags: &str, style: &mut Style, place: &mut Place) {
         let mut run = Run::new(&self.header, Named::default());
         run.style = style.clone();

@@ -1,61 +1,61 @@
-//! När klockan i en TS-fil börjar om eller hoppar: varje stycke får sin egen början, så
-//! att tiden ändå går jämnt. Ett hopp räknas först när flera paket i rad följer den nya
-//! klockan, för en enstaka tokig tid är bara trasig.
+//! When the clock in a TS file starts over or jumps: each part gets its own start, so that the time
+//! still runs evenly. A jump only counts when several packets in a row follow the new clock, because
+//! a single crazy time is just broken.
 use super::Packet;
 use super::ts_file::{SECOND, SLACK, WRAP};
 use std::collections::VecDeque;
 
 const S: i64 = SECOND as i64;
-/// Så långt bakåt är en ny klocka, och inte bara bildernas ordning.
+/// This far back is a new clock, and not just the order of the pictures.
 pub(super) const BACK: i64 = S;
-/// Så långt framåt är en ny klocka, om inget annat spår har fyllt tiden.
+/// This far ahead is a new clock, if no other track has filled the time.
 pub(super) const LEAP: i64 = 10 * S;
-/// Så många paket ska följa den nya klockan, med högst så här långt emellan.
+/// This many packets must follow the new clock, with at most this far between them.
 const SURE: u32 = 4;
 const CLOSE: i64 = 5 * S / 2;
-/// Så långt får ett spår gå vidare i den gamla. Sedan har det andra hoppat ensamt.
+/// A track may go on this far in the old one. After that, the other one has jumped alone.
 const ALONE: i64 = 3 * S;
-/// Längre isär än så är det två hopp, om de så går till samma tid.
+/// Further apart than this they are two jumps, even if they go to the same time.
 const SPAN: u64 = 2 << 20;
-/// Så många tider räcker för att se hur långt det är mellan två bilder.
+/// This many times are enough to see how far it is between two pictures.
 const RECENT: usize = 8;
-/// Ljudet kan ligga så här långt efter bilden i filen.
+/// The audio can be this far after the picture in the file.
 const LAG: u64 = 256 << 10;
-/// Så mycket får vänta på besked.
+/// This much may wait for a decision.
 const MOST_HELD: usize = 8 << 20;
 const MOST_WAITING: usize = 2000;
 
-/// Ett stycke med egen klocka.
+/// A part with its own clock.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Part {
-    /// Här har den nya klockan säkert börjat, och före `early` säkert inte.
+    /// Here the new clock has certainly started, and before `early` it certainly has not.
     pub at: u64,
     pub early: u64,
-    /// Tiden där den gamla klockan skulle ha fortsatt, och vad den nya säger där.
+    /// The time where the old clock would have continued, and what the new one says there.
     pub from: u64,
     pub to: u64,
-    /// Samma ställe räknat från filens början.
+    /// The same place counted from the start of the file.
     pub start: i64,
-    /// Platsen är räknad efter storleken, för hoppet är inte hittat.
+    /// The position is computed from the size, because the jump has not been found.
     pub guess: bool,
 }
 
-/// Filens klockor. Den första räknas från `zero`.
+/// The clocks of the file. The first is counted from `zero`.
 #[derive(Default)]
 pub(super) struct Parts {
     pub zero: Option<u64>,
-    /// Alla stycken utom det första. Oftast inga.
+    /// All parts except the first. Usually none.
     pub list: Vec<Part>,
 }
 
-/// Skillnaden mellan två tider, som är minus bara när den är liten.
+/// The difference between two times, which is negative only when it is small.
 fn since(pts: u64, from: u64) -> i64 {
     let time = pts.wrapping_sub(from) % WRAP;
     if time >= WRAP - SLACK { time as i64 - WRAP as i64 } else { time as i64 }
 }
 
 impl Parts {
-    /// Tiden från filens början, enligt klockan i det stycket.
+    /// The time from the start of the file, according to the clock in that part.
     pub fn time(&self, part: usize, pts: u64) -> i64 {
         match part.checked_sub(1).and_then(|n| self.list.get(n)) {
             Some(part) => part.start + since(pts, part.to),
@@ -67,12 +67,12 @@ impl Parts {
         self.list.len()
     }
 
-    /// Stycket som börjar senast vid `offset`.
+    /// The part that starts at `offset` at the latest.
     pub fn at(&self, offset: u64) -> usize {
         self.list.partition_point(|p| p.at <= offset)
     }
 
-    /// Stycket för en tid som lästes strax efter `offset`. Alldeles vid ett hopp avgör tiden.
+    /// The part for a time that was read just after `offset`. Right at a jump the time decides.
     pub fn find(&self, offset: u64, pts: u64) -> usize {
         let part = self.at(offset);
         match self.list.get(part) {
@@ -81,15 +81,15 @@ impl Parts {
         }
     }
 
-    /// Hör tiden till det förra stycket, fast den ligger strax efter hoppet? Ljudet ligger ofta
-    /// lite efter bilden i filen.
+    /// Does the time belong to the previous part, although it is just after the jump? The audio is often
+    /// a little after the picture in the file.
     pub fn lags(&self, part: usize, offset: u64, pts: u64) -> bool {
         let Some(new) = part.checked_sub(1).map(|n| self.list[n]).filter(|p| offset < p.at + 2 * (p.at - p.early) + LAG) else { return false };
         let old = self.time(part - 1, pts) - new.start;
         (-S..2 * S).contains(&old) && old.abs() < (self.time(part, pts) - new.start).abs()
     }
 
-    /// Ett hopp efter `part`. Falskt när det redan var känt.
+    /// A jump after `part`. False when it was already known.
     fn add(&mut self, part: usize, new: Part) -> bool {
         if let Some(next) = self.list.get(part) {
             let here = next.early.saturating_sub(SPAN)..next.at + SPAN;
@@ -107,10 +107,10 @@ impl Parts {
         true
     }
 
-    /// Ett hopp som inte går att hitta, någonstans mellan två platser.
+    /// A jump that cannot be found, somewhere between two positions.
     pub fn suppose(&mut self, from: (u64, i64), to: (u64, u64), start: i64) {
         let part = self.at(from.0);
-        // Den gamla klockan vid `start`.
+        // The old clock at `start`.
         let base = part.checked_sub(1).map_or((self.zero.unwrap_or(0), 0), |n| (self.list[n].to, self.list[n].start));
         let old = (base.0 as i64 + start - base.1).rem_euclid(WRAP as i64) as u64;
         self.add(part, Part { at: to.0, early: from.0, from: old, to: to.1, start, guess: true });
@@ -119,10 +119,10 @@ impl Parts {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    /// Spåret som styr: bilden, eller ljudet när det inte finns någon.
+    /// The track that leads: the picture, or the audio when there is none.
     Lead,
     Other,
-    /// Text och annat, som aldrig får bestämma.
+    /// Text and other things, which may never decide.
     Sparse,
 }
 
@@ -132,11 +132,11 @@ struct Line {
     part: usize,
     raw: u64,
     last: i64,
-    /// De senaste tiderna, i den ordning de kom.
+    /// The latest times, in the order they came.
     recent: VecDeque<i64>,
-    /// Så långt var det mellan de två senaste. Ett bildspel går alltid i stora steg.
+    /// This is how far it was between the two latest. A slide show always goes in large steps.
     gap: i64,
-    /// Härifrån har tiden gått utan avbrott.
+    /// From here the time has run without interruption.
     since: i64,
 }
 
@@ -145,8 +145,8 @@ impl Line {
         Self { track, part, raw, last: time, recent: VecDeque::from([time]), gap: 0, since: time }
     }
 
-    /// Så länge räcker ett paket. Bilder kommer i oordning, så det är det minsta avståndet
-    /// mellan två som gäller.
+    /// How long a packet lasts. Pictures come out of order, so the smallest distance between two is what
+    /// counts.
     fn step(&self) -> i64 {
         let mut recent: Vec<i64> = self.recent.iter().copied().collect();
         recent.sort_unstable();
@@ -162,7 +162,7 @@ impl Line {
         if self.recent.len() > RECENT {
             self.recent.pop_front();
         }
-        // Bilder kommer inte i den ordning de visas.
+        // Pictures do not come in the order they are shown.
         if time > self.last || self.last - time > BACK {
             if !self.fits(time) {
                 self.since = time;
@@ -174,59 +174,59 @@ impl Line {
     }
 }
 
-/// Paket i rad som följer en annan klocka.
+/// Packets in a row that follow another clock.
 struct Run {
     track: u32,
     lead: bool,
     count: u32,
     first: u64,
     newest: u64,
-    /// Var i filen den började.
+    /// Where in the file it started.
     early: u64,
     at: u64,
-    /// Så många har fortsatt i den gamla sedan dess.
+    /// This many have continued in the old one since then.
     old: u32,
 }
 
-/// Paketen väntar tills det är klart om klockan har hoppat.
+/// The packets wait until it is clear whether the clock has jumped.
 struct Doubt {
     held: Vec<(Packet, Kind)>,
     bytes: usize,
     lines: Vec<Line>,
     runs: Vec<Run>,
-    /// Spår som går i stora steg från början, och om det visade sig vara en trasig tid.
+    /// Tracks that go in large steps from the start, and whether it turned out to be a broken time.
     slides: Vec<u32>,
     broken: bool,
 }
 
-/// Ett paket med sin plats räknad från filens början.
+/// A packet with its position counted from the start of the file.
 pub(super) struct Placed {
     pub packet: Packet,
     pub time: Option<i64>,
     pub part: usize,
 }
 
-/// Följer spåren genom filen, i den ordning paketen ligger.
+/// Follows the tracks through the file, in the order the packets are stored.
 #[derive(Default)]
 pub(super) struct Flow {
-    /// Stycket som det styrande spåret är i.
+    /// The part that the leading track is in.
     part: usize,
-    /// Var vi är, tills något spår har visat det.
+    /// Where we are, until some track has shown it.
     near: Option<i64>,
     lines: Vec<Line>,
     doubt: Option<Doubt>,
     out: VecDeque<Placed>,
-    /// Hoppen räknas inte alls.
+    /// The jumps are not counted at all.
     still: bool,
 }
 
 impl Flow {
-    /// `leaps` är falskt för filer där klockan alltid är en och samma.
+    /// `leaps` is false for files where the clock is always one and the same.
     pub fn new(leaps: bool) -> Self {
         Self { still: !leaps, ..Self::default() }
     }
 
-    /// Börjar om på en annan plats, i det stycket.
+    /// Starts over at another position, in that part.
     pub fn start(&mut self, part: usize, near: Option<i64>) {
         *self = Self { part, near, still: self.still, ..Self::default() };
     }
@@ -235,7 +235,7 @@ impl Flow {
         self.doubt.is_some()
     }
 
-    /// Så långt har det gått utan tvekan.
+    /// It has come this far without doubt.
     pub fn front(&self) -> Option<i64> {
         self.lines.iter().filter(|l| l.part == self.part).map(|l| l.last).max()
     }
@@ -244,7 +244,7 @@ impl Flow {
         self.out.pop_front()
     }
 
-    /// `place` är var i filen paketet kan ha börjat, och var det blev färdigt.
+    /// `place` is where in the file the packet may have started, and where it was completed.
     pub fn take(&mut self, packet: Packet, kind: Kind, place: (u64, u64), parts: &mut Parts) {
         if self.still {
             let time = packet.pts.map(|pts| parts.time(0, pts));
@@ -260,31 +260,31 @@ impl Flow {
         self.give(packet, kind, place.1, parts);
     }
 
-    /// Passar tiden inte i någon klocka som gäller nu?
+    /// Does the time not fit any clock that applies now?
     fn leaps(&self, track: u32, pts: u64, offset: u64, parts: &Parts) -> bool {
         let Some(line) = self.lines.iter().find(|l| l.track == track) else {
-            // Ett nytt spår jämförs med de andra.
+            // A new track is compared with the others.
             let time = parts.time(self.pick(pts, offset, parts), pts);
             return self.front().is_some_and(|front| (time - front).abs() > LEAP);
         };
         if (line.part..=self.part).any(|part| line.fits(parts.time(part, pts))) {
             return false;
         }
-        // Har ett annat spår gått hela vägen dit är det bara ett hål i det här.
+        // If another track has gone all the way there it is only a gap in this one.
         let time = parts.time(line.part, pts);
         let ahead = time - line.last;
         ahead < 0 || !self.lines.iter().any(|l| l.track != track && l.part == line.part && l.since <= line.last + S && l.last > time - ahead / 2)
     }
 
-    /// Stycket för ett spår som inte har synts förut, eller för text.
+    /// The part for a track that has not been seen before, or for text.
     fn pick(&self, pts: u64, offset: u64, parts: &Parts) -> usize {
         let Some(front) = self.front().or(self.near) else { return if parts.lags(self.part, offset, pts) { self.part - 1 } else { self.part } };
         let near = self.part.saturating_sub(1)..=(self.part + 1).min(parts.at(offset).max(self.part));
-        // Lika nära: det som gäller nu.
+        // Equally close: the one that applies now.
         near.min_by_key(|part| ((parts.time(*part, pts) - front).abs(), part.abs_diff(self.part))).unwrap_or(self.part)
     }
 
-    /// Lämnar ut paketet i det stycke där det passar bäst.
+    /// Hands out the packet in the part where it fits best.
     fn give(&mut self, packet: Packet, kind: Kind, offset: u64, parts: &Parts) {
         let Some(pts) = packet.pts else {
             return self.out.push_back(Placed { packet, time: None, part: self.part });
@@ -330,7 +330,7 @@ impl Flow {
                 }
                 _ if known.is_some() => {}
                 Some(run) => {
-                    // En annan tid igen, så det förra var ingen klocka.
+                    // Yet another time, so the previous one was not a clock.
                     doubt.broken = true;
                     let new = doubt.lines.iter().any(|l| l.track == packet.track && l.recent.len() < SURE as usize);
                     if new && since(pts, run.newest) < WRAP as i64 / 2 {
@@ -355,11 +355,11 @@ impl Flow {
         }
     }
 
-    /// Klockan har hoppat, om det finns något som visar det.
+    /// The clock has jumped, if there is something that shows it.
     pub fn settle(&mut self, parts: &mut Parts) {
         let Some(doubt) = &self.doubt else { return };
         if let Some(run) = doubt.runs.iter().filter(|r| r.count >= SURE).max_by_key(|r| (r.lead, r.count)) {
-            // Byter spåret nummer samtidigt fortsätter det där de andra slutade.
+            // If the track changes number at the same time it continues where the others ended.
             let line = doubt.lines.iter().find(|l| l.track == run.track).or(doubt.lines.iter().max_by_key(|l| l.last));
             if let Some(line) = line {
                 let from = (line.raw + line.step() as u64) % WRAP;
@@ -370,7 +370,7 @@ impl Flow {
         self.release(parts);
     }
 
-    /// Det som väntade lämnas ut som det är.
+    /// What was waiting is handed out as it is.
     pub fn release(&mut self, parts: &Parts) {
         let Some(doubt) = self.doubt.take() else { return };
         let odd: Vec<u32> = doubt.runs.iter().filter(|r| r.count >= SURE).map(|r| r.track).chain(doubt.slides).collect();
@@ -378,7 +378,7 @@ impl Flow {
             let track = packet.track;
             let before = self.lines.iter().find(|l| l.track == track).cloned();
             self.give(packet, kind, u64::MAX, parts);
-            // En enstaka tokig tid ändrar inte var spåret är.
+            // A single crazy time does not change where the track is.
             if let Some(before) = before.filter(|_| !odd.contains(&track))
                 && let Some(line) = self.lines.iter_mut().find(|l| l.track == track)
                 && line.part == before.part && !before.fits(line.last)
@@ -397,7 +397,7 @@ mod tests {
     const AUDIO: u32 = 2;
     const TEXT: u32 = 3;
 
-    /// Skickar paketen genom klockorna och ger spår, tid och klocka för var och en.
+    /// Sends the packets through the clocks and gives track, time and clock for each.
     fn run(packets: &[(u32, u64)]) -> (Vec<(u32, i64, u64)>, Parts) {
         let mut parts = Parts { zero: Some(packets[0].1), ..Parts::default() };
         let mut flow = Flow::new(true);
@@ -411,7 +411,7 @@ mod tests {
         (out, parts)
     }
 
-    /// Bild i 25 per sekund, ljud en halv sekund efter i filen, och en text i sekunden.
+    /// Picture at 25 per second, audio half a second later in the file, and one text per second.
     fn film(seconds: std::ops::Range<u64>, clock: impl Fn(u32, u64) -> Option<u64>) -> Vec<(u32, u64)> {
         let mut out = Vec::new();
         for n in seconds.start * 25..seconds.end * 25 {
@@ -434,7 +434,7 @@ mod tests {
             let (out, parts) = run(&hopped);
             assert_eq!((parts.last(), out.len()), (1, real.len()), "{to}");
             assert!(out.iter().zip(&real).all(|(a, b)| a.0 == b.0 && a.1 == b.1 as i64), "{to}");
-            // En plats en bit före hoppet, precis vid det, och efter.
+            // A position some way before the jump, right at it, and after.
             let part = parts.list[0];
             assert!(part.early < part.at && parts.find(0, 1000 * SECOND) == 0 && parts.find(part.at, to) == 1);
             assert!(parts.lags(1, part.at, 1020 * SECOND + 9000) && !parts.lags(1, part.at, to + 9000), "{to}");
@@ -451,7 +451,7 @@ mod tests {
             assert!(out.iter().zip(&packets).all(|(a, b)| (a.0, a.2) == (b.0, b.1 % WRAP) && a.1 == since(b.1, 0)), "{name}");
         };
         check("som det ska", &|_, t| Some(t));
-        // Några enstaka, var för sig och i rad, i varje spår.
+        // A few single ones, separately and in a row, in each track.
         for track in [VIDEO, AUDIO] {
             check("tokiga tider", &|t, time| Some(if t == track && time % (7 * SECOND) < 7200 { time * 977 % WRAP } else { time }));
             check("hål", &|t, time| (t != track || !(15 * SECOND..40 * SECOND).contains(&time)).then_some(time));
@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn hopp_hittas_i_vilken_ordning_som_helst() {
-        // Tre stycken om 100 s som alla börjar på noll. Det sista hoppet hittas först.
+        // Three parts of 100 s that all start at zero. The last jump is found first.
         let mut parts = Parts { zero: Some(0), ..Parts::default() };
         let part = |at: u64| Part { at, early: at - 1000, from: 100 * SECOND, to: 0, start: 0, guess: false };
         assert!(parts.add(0, part(20_000_000)));
@@ -473,7 +473,7 @@ mod tests {
         assert!(parts.add(0, part(10_000_000)), "samma tid, men på en annan plats");
         assert!(!parts.add(0, part(10_500_000)), "det är redan känt");
         assert_eq!([0, 1, 2].map(|n| parts.time(n, 50 * SECOND)), [50 * S, 150 * S, 250 * S]);
-        // En gissning ger vika när det riktiga hoppet hittas.
+        // A guess gives way when the real jump is found.
         let mut parts = Parts { zero: Some(0), ..Parts::default() };
         parts.suppose((5_000_000, 50 * S), (15_000_000, 50 * SECOND), 150 * S);
         assert_eq!((parts.at(12_000_000), parts.time(1, 60 * SECOND)), (0, 160 * S));

@@ -1,8 +1,8 @@
-//! En bild på väg genom avkodningen, uppdelad i steg för trådarna: först det
-//! som ska hämtas från tidigare bilder, sedan för varje ruta (tile) en rad
-//! av superblock i taget, tolkad och därefter återskapad, och efter dem
-//! filtren. Tolkningen av en ruta får gå före återskapandet så långt den
-//! vill, så att nästa bild kan börja tolkas medan den här räknas färdig.
+//! A picture on its way through decoding, divided into steps for the threads: first what
+//! is to be fetched from earlier pictures, then for every tile one row
+//! of superblocks at a time, parsed and then reconstructed, and after them
+//! the filters. The parsing of a tile may run ahead of the reconstruction as far as it
+//! likes, so that the next picture can start being parsed while this one is being finished.
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -30,7 +30,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Filter som går att stänga av vid felsökning.
+/// Filters that can be turned off when debugging.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Switches {
     pub deblock: bool,
@@ -38,7 +38,7 @@ pub(super) struct Switches {
     pub restoration: bool,
 }
 
-/// Vilka steg efter återskapandet som bilden går igenom.
+/// Which steps after the reconstruction the picture goes through.
 #[derive(Clone, Copy, Debug)]
 struct Stages {
     lf: bool,
@@ -50,7 +50,7 @@ struct Stages {
 impl Stages {
     fn of(hdr: &FrameHeader, switches: &Switches) -> Self {
         let lf = switches.deblock && (hdr.loop_filter_level[0] != 0 || hdr.loop_filter_level[1] != 0);
-        // Med styrkan noll överallt ändrar CDEF ingenting.
+        // With strength zero everywhere CDEF changes nothing.
         let colour = !hdr.seq.mono_chrome;
         let any_strength = (0..1usize << hdr.cdef_bits.min(3)).any(|i| {
             hdr.cdef_y_pri_strength[i] != 0
@@ -63,19 +63,19 @@ impl Stages {
     }
 }
 
-/// Så mycket minne får ligga och vänta på att användas igen.
+/// This much memory may lie waiting to be used again.
 const POOL_BYTES: usize = 64 << 20;
 
-/// Begagnade led mellan tolkning och återskapande, och hur mycket minne de
-/// håller. En ström med mycket data per rad ska inte få oss att spara på
-/// hundratals megabyte.
+/// Used intermediates between parsing and reconstruction, and how much memory they
+/// hold. A stream with a lot of data per row must not make us keep
+/// hundreds of megabytes.
 pub(super) struct RecPool {
     free: Mutex<(Vec<RowRec>, usize)>,
-    /// Leden som väntar på att återskapas.
+    /// The intermediates that are waiting to be reconstructed.
     waiting: Ledger,
 }
 
-/// Väntar mer än så här får tolkningen inte längre gå hur långt före den vill.
+/// If more than this is waiting, the parsing may no longer run ahead as far as it likes.
 const WAITING_BYTES: usize = 256 << 20;
 
 impl RecPool {
@@ -101,30 +101,30 @@ impl RecPool {
     }
 }
 
-/// En tolkad rad av superblock som väntar på att återskapas.
+/// A parsed row of superblocks that is waiting to be reconstructed.
 struct Rec {
     row: RowRec,
-    /// Raden gick inte att tolka: den fylls i efter bästa förmåga.
+    /// The row could not be parsed: it is filled in as well as possible.
     damaged: bool,
-    /// Lumarader som ska vara färdiga i referenserna, och sist i bilden som
-    /// lagningen hämtar ifrån.
+    /// Luma rows that must be finished in the references, and last in the picture that
+    /// the repair takes from.
     need: [usize; REFS_PER_FRAME + 1],
-    /// Ledens minne, från att raden är tolkad.
+    /// The memory of the intermediates, from when the row is parsed.
     charge: Option<Charge>,
 }
 
 struct TileWork {
-    /// Tolken, från att bilden är förberedd tills rutan är slut eller trasig.
+    /// The parser, from when the picture is prepared until the tile is finished or broken.
     parser: Mutex<Option<TileParser<'static>>>,
     recs: Vec<Mutex<Option<Rec>>>,
-    /// Rutans tabeller när den är färdigtolkad, om bilden ska spara dem.
+    /// The tile's tables when it is fully parsed, if the picture is to save them.
     final_cdfs: Mutex<Option<Box<Cdfs>>>,
     data: Range<usize>,
     row: usize,
     col: usize,
     area: TileArea,
     sb_rows: usize,
-    /// Rutans första rad av superblock, räknat i hela bilden.
+    /// The tile's first row of superblocks, counted in the whole picture.
     sb0: usize,
 }
 
@@ -145,49 +145,49 @@ struct Lanes {
     wrap: u8,
     tiles: Vec<TileLane>,
     filtering: bool,
-    /// Så många rader av superblock hade filtren att gå på senast.
+    /// This many rows of superblocks were available to the filters last time.
     filtered: usize,
     running: usize,
     aborted: bool,
     finished: bool,
 }
 
-/// Det som hämtas från tidigare bilder innan rutorna kan tolkas.
+/// What is fetched from earlier pictures before the tiles can be parsed.
 struct Start {
     cdfs: Box<Cdfs>,
-    /// PrevSegmentIds. `None` är bara nollor.
+    /// PrevSegmentIds. `None` is all zeros.
     prev_segment_ids: Option<Arc<Vec<u8>>>,
 }
 
 pub(super) struct FrameJob<P: Depth> {
-    // Tolkarna pekar in i fälten efter dem, så de ska stå först och släppas först.
+    // The parsers point into the fields after them, so they must come first and be dropped first.
     tiles: Vec<TileWork>,
     hdr: Arc<FrameHeader>,
     layout: Layout,
     stages: Stages,
     data: Vec<u8>,
-    /// LAST_FRAME till ALTREF_FRAME.
+    /// LAST_FRAME to ALTREF_FRAME.
     refs: [Option<Arc<Decoded<P>>>; REFS_PER_FRAME],
-    /// Bilden som trasiga delar lagas ur.
+    /// The picture that broken parts are repaired from.
     patch: Option<Arc<Decoded<P>>>,
     out: Arc<Decoded<P>>,
     bufs: Buffers<P>,
-    /// För varje ruta den senaste återskapade punktraden, som den var före
-    /// filtren (se `keep_last_row`).
+    /// For every tile the latest reconstructed pixel row, as it was before the
+    /// filters (see `keep_last_row`).
     over: Vec<Mutex<[Vec<P>; 3]>>,
     grids: Grids,
-    /// MotionFieldMvs: `mi_rows >> 1` gånger `mi_cols >> 1`, eller tomt.
+    /// MotionFieldMvs: `mi_rows >> 1` by `mi_cols >> 1`, or empty.
     motion_field: Grid<MfMv>,
     start: OnceLock<Start>,
     post: Mutex<PostState<P>>,
     lanes: Mutex<Lanes>,
     recs: Arc<RecPool>,
-    /// Det som blir `Parsed::saved_mvs`: tolkningen fyller det rad för rad.
+    /// What becomes `Parsed::saved_mvs`: the parsing fills it row by row.
     saved_mvs: Arc<Grid<SavedMv>>,
     _charge: Charge,
 }
 
-/// Måtten på bilden som huvudet beskriver.
+/// The dimensions of the picture that the header describes.
 fn layout_of(hdr: &FrameHeader) -> Layout {
     let seq = &hdr.seq;
     Layout {
@@ -203,8 +203,8 @@ fn layout_of(hdr: &FrameHeader) -> Layout {
     }
 }
 
-/// Så många byte tar bilden medan den avkodas, med kornet om `grain`: det som
-/// `FrameJob::new` och `GrainJob::new` bokför.
+/// This many bytes the picture takes while it is being decoded, with the grain if `grain`: what
+/// `FrameJob::new` and `GrainJob::new` account for.
 pub(super) fn bytes_needed(hdr: &FrameHeader, switches: &Switches, grain: bool, data: usize) -> usize {
     let (layout, stages) = (layout_of(hdr), Stages::of(hdr, switches));
     let last = usize::from(stages.superres) + usize::from(grain);
@@ -216,8 +216,8 @@ pub(super) fn bytes_needed(hdr: &FrameHeader, switches: &Switches, grain: bool, 
 }
 
 impl<P: Depth> FrameJob<P> {
-    /// `tile_data` är var varje rutas data ligger i `data`, tomt för en ruta
-    /// som saknas. Bilden som kommer tillbaka går att peka på genast.
+    /// `tile_data` is where each tile's data lies in `data`, empty for a tile
+    /// that is missing. The picture that is returned can be referred to at once.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         hdr: Arc<FrameHeader>,
@@ -239,7 +239,7 @@ impl<P: Depth> FrameJob<P> {
         let bufs = Buffers { cur, done };
 
         let lr_units = std::array::from_fn(|plane| {
-            // Också när filtret är avstängt här läser tolkningen enheterna.
+            // Even when the filter is turned off here, the parsing reads the units.
             if plane >= layout.planes() || hdr.frame_restoration_type[plane] == RESTORE_NONE {
                 return (0, 0);
             }
@@ -254,7 +254,7 @@ impl<P: Depth> FrameJob<P> {
             Grid::new(0, 0, MfMv::default())
         };
 
-        // Bilder utan rörelsevektorer har inget att spara.
+        // Pictures without motion vectors have nothing to save.
         let saved_mvs = if hdr.frame_is_intra {
             Grid::new(0, 0, SavedMv::default())
         } else {
@@ -331,8 +331,8 @@ impl<P: Depth> FrameJob<P> {
     }
 
     fn mi(&self) -> MiView<'_> {
-        // SAFETY: stegen läser bara rader som är färdigtolkade, och tolkningen
-        // skriver bara i rader som ingen läser än (se `pick`).
+        // SAFETY: the steps read only rows that are fully parsed, and the parsing
+        // writes only to rows that nobody reads yet (see `pick`).
         unsafe { self.grids.mi() }
     }
 
@@ -341,8 +341,8 @@ impl<P: Depth> FrameJob<P> {
         let layout = self.layout;
         let refs = std::array::from_fn(|i| {
             self.refs[i].as_ref().map(|decoded| InterRef {
-                // SAFETY: bara rader som är färdiga i referensen läses: steget
-                // körs först när `refs_ready` säger det.
+                // SAFETY: only rows that are finished in the reference are read: the step
+                // runs only when `refs_ready` says so.
                 planes: unsafe { decoded.pic.views() },
                 upscaled_width: decoded.layout.upscaled_width,
                 frame_height: decoded.layout.frame_height,
@@ -378,7 +378,7 @@ impl<P: Depth> FrameJob<P> {
         let layout = self.layout;
         let planes = layout.planes();
         let small = |v: i32| v.clamp(0, 255) as u8;
-        // SAFETY: som `mi`: filtren läser bara rader som är färdiga.
+        // SAFETY: like `mi`: the filters read only rows that are finished.
         let (cells, cdef_idx) = unsafe {
             ([self.grids.lf_cells[0].view(), self.grids.lf_cells[1].view(), self.grids.lf_cells[2].view()], self.grids.cdef_idx.view())
         };
@@ -433,7 +433,7 @@ impl<P: Depth> FrameJob<P> {
                 LrPlane {
                     frame_restoration_type: hdr.frame_restoration_type[plane],
                     loop_restoration_size: hdr.loop_restoration_size[plane],
-                    // SAFETY: enheterna är skrivna när raderna de gäller är tolkade.
+                    // SAFETY: the units are written when the rows they apply to are parsed.
                     units: unsafe { self.grids.lr_units[plane].view() },
                 }
             }),
@@ -441,13 +441,13 @@ impl<P: Depth> FrameJob<P> {
         PostFrame { layout, lf, cdef, superres, lr }
     }
 
-    /// Bilden som pekas ut som primary_ref_frame, om den finns.
+    /// The picture pointed out as primary_ref_frame, if it exists.
     fn primary(&self) -> Option<&Arc<Decoded<P>>> {
         self.refs.get(self.hdr.primary_ref_frame)?.as_ref()
     }
 
-    /// Det som 5.9.2 hämtar från tidigare bilder (load_cdfs,
-    /// load_previous_segment_ids), rörelsefältet (7.9) och en tolk per ruta.
+    /// What 5.9.2 fetches from earlier pictures (load_cdfs,
+    /// load_previous_segment_ids), the motion field (7.9) and one parser per tile.
     fn setup(&self) {
         let hdr = &*self.hdr;
         let layout = &self.layout;
@@ -456,7 +456,7 @@ impl<P: Depth> FrameJob<P> {
         }
         let primary = self.primary().and_then(|decoded| Some((decoded, decoded.parsed.get()?)));
         if hdr.primary_ref_frame < REFS_PER_FRAME && primary.is_none() {
-            self.out.fail("bilden att ärva tabellerna från saknas");
+            self.out.fail("the picture to inherit the tables from is missing");
         }
         let start = self.start.get_or_init(|| {
             let cdfs = match primary {
@@ -486,7 +486,7 @@ impl<P: Depth> FrameJob<P> {
                 let slot = &hdr.refs[hdr.ref_frame_idx[index]];
                 let parsed = self.refs[index].as_ref()?.parsed.get()?;
                 Some(MfRef {
-                    // SAFETY: fältet skrevs innan `parsed` sattes och ändras inte mer.
+                    // SAFETY: the field was written before `parsed` was set and does not change any more.
                     saved: unsafe { parsed.saved_mvs.view() },
                     first_row8: 0,
                     mi_rows: slot.ref_mi_rows,
@@ -496,18 +496,18 @@ impl<P: Depth> FrameJob<P> {
                 })
             });
             let field = MfFrame { order: self.order(), mi_rows: layout.mi_rows, mi_cols: layout.mi_cols, refs };
-            // SAFETY: ingen annan rör fältet förrän det här steget är klart.
+            // SAFETY: nobody else touches the field until this step is finished.
             motion_field_estimation(&field, 0..layout.mi_rows >> 1, unsafe { self.motion_field.as_mut_slice() });
         }
 
         for tile in &self.tiles {
             let data = self.data.get(tile.data.clone()).unwrap_or(&[]);
             if data.is_empty() {
-                self.out.fail("en ruta saknas");
+                self.out.fail("a tile is missing");
                 continue;
             }
-            // SAFETY: varje tolk skriver bara i sin egen rutas del av näten, och
-            // det som läses där av andra är rader som tolken har lämnat (se `pick`).
+            // SAFETY: every parser writes only to its own tile's part of the grids, and
+            // what is read there by others is rows that the parser has left (see `pick`).
             let setup = unsafe {
                 TileSetup {
                     hdr,
@@ -527,23 +527,23 @@ impl<P: Depth> FrameJob<P> {
                 }
             };
             let parser = TileParser::new(setup);
-            // SAFETY: tolken pekar på bildhuvudet, datat, tabellerna och näten,
-            // som alla ligger på högen och ägs av `self`. De flyttas eller
-            // ändras inte så länge `self` lever, och `tiles` släpps först.
+            // SAFETY: the parser points to the frame header, the data, the tables and the grids,
+            // which are all on the heap and owned by `self`. They are not moved or
+            // changed as long as `self` lives, and `tiles` is dropped first.
             let parser = unsafe { std::mem::transmute::<TileParser<'_>, TileParser<'static>>(parser) };
             *lock(&tile.parser) = Some(parser);
         }
     }
 
-    /// Resten av rutan från raden `row` går inte att tolka: allt där blir som
-    /// i en bild utan innehåll, så att inget gammalt läses.
+    /// The rest of the tile from row `row` cannot be parsed: everything there becomes as
+    /// in a picture without content, so that nothing old is read.
     fn blank(&self, tile: &TileWork, row: usize) {
         let layout = &self.layout;
         let area = &tile.area;
         let mi_row = area.mi_row_start + row * layout.sb4;
         let (rows, cols) = (area.mi_row_end.saturating_sub(mi_row), area.mi_col_end.saturating_sub(area.mi_col_start));
-        // SAFETY: bara den här rutans tolkning skriver här, och ingen läser
-        // raderna förrän steget är klart.
+        // SAFETY: only the parsing of this tile writes here, and nobody reads
+        // the rows until the step is finished.
         unsafe {
             self.grids.mi_mut().blank(mi_row, area.mi_col_start, rows, cols);
             for plane in 0..layout.planes() {
@@ -576,7 +576,7 @@ impl<P: Depth> FrameJob<P> {
             {
                 let (cdfs, clean) = parser.finish();
                 if !clean {
-                    self.out.fail("rutans data tog inte slut där den skulle");
+                    self.out.fail("the tile's data did not end where it should");
                 }
                 if !self.hdr.disable_frame_end_update_cdf && index == self.hdr.context_update_tile_id {
                     *lock(&tile.final_cdfs) = Some(cdfs);
@@ -596,16 +596,16 @@ impl<P: Depth> FrameJob<P> {
         }
         drop(parser);
         self.save_mvs(tile, row);
-        // Lagningen läser samma rader i sin bild, också om raden visar sig
-        // vara trasig först när den återskapas.
+        // The repair reads the same rows in its picture, also if the row turns out
+        // to be broken only when it is reconstructed.
         let bottom = (tile.area.mi_row_start + (row + 1) * self.layout.sb4).min(tile.area.mi_row_end) * MI_SIZE;
         rec.need[REFS_PER_FRAME] = bottom;
         rec.charge = Some(self.recs.waiting.charge(rec.row.bytes()));
         *lock(slot) = Some(rec);
     }
 
-    /// 7.19 för rutans del av en rad av superblock som just tolkades, medan
-    /// rutorna ligger kvar nära.
+    /// 7.19 for the tile's part of a row of superblocks that was just parsed, while
+    /// the blocks are still close in memory.
     fn save_mvs(&self, tile: &TileWork, row: usize) {
         if self.saved_mvs.rows == 0 {
             return;
@@ -614,8 +614,8 @@ impl<P: Depth> FrameJob<P> {
         let first = area.mi_row_start + row * self.layout.sb4;
         let last = (first + self.layout.sb4).min(area.mi_row_end).min(self.layout.mi_rows);
         let (left, right) = (area.mi_col_start, area.mi_col_end.min(self.layout.mi_cols));
-        // SAFETY: varje rutas tolkning skriver bara platserna i sin egen del,
-        // och de läses först när hela bilden är tolkad (`parsed`).
+        // SAFETY: the parsing of each tile writes only the positions in its own part,
+        // and they are read only when the whole picture is parsed (`parsed`).
         let mut saved = unsafe { self.saved_mvs.view_mut() };
         let (mi, past) = (self.mi(), past_refs(&self.order()));
         for y8 in first >> 1..last >> 1 {
@@ -627,9 +627,9 @@ impl<P: Depth> FrameJob<P> {
     fn recon(&self, index: usize, row: usize, scratch: &mut Scratch) {
         let tile = &self.tiles[index];
         let Some(rec) = tile.recs.get(row).and_then(|slot| lock(slot).take()) else { return };
-        // SAFETY: steget skriver bara i sin egen rad av superblock i sin egen
-        // ruta, och läser ovanför den bara det som samma ruta redan har
-        // återskapat. Filtren rör inte raden förrän steget är klart.
+        // SAFETY: the step writes only to its own row of superblocks in its own
+        // tile, and above it reads only what the same tile has already
+        // reconstructed. The filters do not touch the row until the step is finished.
         let mut cur = unsafe { self.bufs.cur.views_mut() };
         let mut over = lock(&self.over[index]);
         let whole = !rec.damaged
@@ -649,7 +649,7 @@ impl<P: Depth> FrameJob<P> {
                     && from.layout.mono == self.layout.mono
                     && from.layout.bit_depth == self.layout.bit_depth
             };
-            // SAFETY: raderna är färdiga i den bilden (se `refs_ready`).
+            // SAFETY: the rows are finished in that picture (see `refs_ready`).
             let from = self.patch.as_ref().filter(fits).map(|from| unsafe { from.pic.views() });
             conceal(&self.layout, &tile.area, row, &mut cur, from.as_ref());
         }
@@ -662,16 +662,16 @@ impl<P: Depth> FrameJob<P> {
     fn filter(&self, recon_sb: usize, scratch: &mut Scratch) {
         let mut post = lock(&self.post);
         let frame = self.post_frame();
-        // SAFETY: bara ett filtersteg i taget körs för bilden, och raderna i
-        // de `recon_sb` första raderna av superblock rör återskapandet inte mer.
+        // SAFETY: only one filter step at a time runs for the picture, and the rows in
+        // the first `recon_sb` rows of superblocks are no longer touched by the reconstruction.
         let rows = unsafe { post.advance(&frame, &self.bufs, recon_sb, &mut scratch.lr) };
         if rows != ALL_ROWS {
             self.out.rows_done.fetch_max(rows, Ordering::AcqRel);
         }
     }
 
-    /// 7.20 för det som inte är bildpunkter: tabellerna, rörelsevektorerna
-    /// (7.19) och segmenten.
+    /// 7.20 for what is not pixels: the tables, the motion vectors
+    /// (7.19) and the segments.
     fn wrap(&self) {
         let hdr = &*self.hdr;
         let layout = &self.layout;
@@ -682,7 +682,7 @@ impl<P: Depth> FrameJob<P> {
         let segment_ids = if !hdr.segmentation_enabled {
             None
         } else if !hdr.segmentation_update_map {
-            // 7.4, steg 7.
+            // 7.4, step 7.
             start.prev_segment_ids.clone()
         } else {
             let mi = self.mi();
@@ -695,9 +695,9 @@ impl<P: Depth> FrameJob<P> {
         let _ = self.out.parsed.set(Parsed { cdfs, saved_mvs, segment_ids });
     }
 
-    /// Bilden blir inte bättre än så här: det som väntar på den släpps.
+    /// The picture will not get better than this: whatever is waiting for it is released.
     fn give_up(&self) {
-        self.out.fail("avkodningen av bilden avbröts");
+        self.out.fail("the decoding of the picture was cancelled");
         self.out.parsed.get_or_init(|| Parsed {
             cdfs: match self.start.get() {
                 Some(start) => start.cdfs.clone(),
@@ -709,8 +709,8 @@ impl<P: Depth> FrameJob<P> {
         self.out.rows_done.store(ALL_ROWS, Ordering::Release);
     }
 
-    /// Första raden av superblock, räknat i hela bilden, som någon ruta inte
-    /// har återskapat än.
+    /// The first row of superblocks, counted in the whole picture, that some tile has
+    /// not reconstructed yet.
     fn recon_sb(&self, lanes: &Lanes) -> usize {
         let total = self.layout.sb_rows();
         let mut first = total;
@@ -722,7 +722,7 @@ impl<P: Depth> FrameJob<P> {
         first
     }
 
-    /// Är raderna som `row` i rutan läser färdiga i de andra bilderna?
+    /// Are the rows that `row` in the tile reads finished in the other pictures?
     fn refs_ready(&self, tile: &TileWork, row: usize) -> bool {
         let Some(slot) = tile.recs.get(row) else { return true };
         let slot = lock(slot);
@@ -736,16 +736,16 @@ impl<P: Depth> FrameJob<P> {
 }
 
 impl<P: Depth> FrameJob<P> {
-    /// Förberedelsen, om den är nästa steg. `Err` när inget annat kan göras
-    /// före den.
+    /// The preparation, if it is the next step. `Err` when nothing else can be done
+    /// before it.
     fn pick_setup(&self, lanes: &mut Lanes) -> Result<Option<Step>, ()> {
         if lanes.aborted || lanes.finished {
             return Err(());
         }
         match lanes.setup {
             WAITING => {
-                // Tabellerna, segmenten och rörelsevektorerna hämtas ur
-                // färdigtolkade bilder.
+                // The tables, the segments and the motion vectors are fetched from
+                // fully parsed pictures.
                 if !self.refs.iter().flatten().all(|decoded| decoded.parsed.get().is_some()) {
                     return Err(());
                 }
@@ -758,8 +758,8 @@ impl<P: Depth> FrameJob<P> {
         }
     }
 
-    /// Tolkningen av nästa rad i någon ruta. Den får gå `ahead` rader före
-    /// återskapandet.
+    /// The parsing of the next row in some tile. It may run `ahead` rows ahead of
+    /// the reconstruction.
     fn pick_parse(&self, lanes: &mut Lanes, ahead: usize) -> Option<Step> {
         for (index, tile) in self.tiles.iter().enumerate() {
             let lane = lanes.tiles[index];
@@ -783,15 +783,15 @@ impl<P: Depth> FrameJob<P> {
 }
 
 impl<P: Depth> Task for FrameJob<P> {
-    /// Tolkningen är en enda lång kedja genom alla bilder: nästa bild kan
-    /// börja först när den här är färdigtolkad. Den får inte vänta i onödan.
+    /// The parsing is one long chain through all pictures: the next picture can
+    /// start only when this one is fully parsed. It must not wait unnecessarily.
     fn pick_urgent(&self) -> Option<Step> {
         let mut lanes = lock(&self.lanes);
         match self.pick_setup(&mut lanes) {
             Err(()) => None,
             Ok(Some(step)) => Some(step),
-            // Är det för mycket som väntar tas raderna i stället i `pick`, en i
-            // taget. Det kan inte låsa sig: så arbetar en ensam tråd alltid.
+            // If too much is waiting, the rows are taken in `pick` instead, one at
+            // a time. That cannot deadlock: a single thread always works that way.
             Ok(None) => {
                 let ahead = if self.recs.waiting.bytes() > WAITING_BYTES { 1 } else { usize::MAX };
                 self.pick_wrap(&mut lanes).or_else(|| self.pick_parse(&mut lanes, ahead))
@@ -799,8 +799,8 @@ impl<P: Depth> Task for FrameJob<P> {
         }
     }
 
-    /// Ordningen för en ensam tråd: en rad tolkas, återskapas och filtreras
-    /// innan nästa börjar, så att det som räknas på ligger kvar nära.
+    /// The order for a single thread: a row is parsed, reconstructed and filtered
+    /// before the next one starts, so that what is being computed stays close in memory.
     fn pick(&self) -> Option<Step> {
         let mut lanes = lock(&self.lanes);
         match self.pick_setup(&mut lanes) {
@@ -870,9 +870,9 @@ impl<P: Depth> Task for FrameJob<P> {
             Step::Grain => {}
         }
         if lanes.wrap == DONE && lanes.filtered >= self.layout.sb_rows() {
-            // En referens kan ha visat sig vara skadad först när den räknades
-            // färdig, efter `setup`. Raderna som lästes var klara då, så det
-            // som gick fel i dem syns här.
+            // A reference can have turned out to be damaged only when it was
+            // finished, after `setup`. The rows that were read were done by then, so what
+            // went wrong in them shows here.
             if self.refs.iter().flatten().any(|decoded| decoded.is_damaged()) {
                 self.out.damaged.store(true, Ordering::Relaxed);
             }
@@ -891,8 +891,8 @@ impl<P: Depth> Task for FrameJob<P> {
     }
 }
 
-/// Filmkornet till en bild som ska visas (7.18.3). Bilden som sparas som
-/// referens är utan korn, så resultatet får eget minne.
+/// The film grain for a picture that is to be shown (7.18.3). The picture that is saved as
+/// a reference is without grain, so the result gets its own memory.
 pub(super) struct GrainJob<P: Depth> {
     source: Arc<Decoded<P>>,
     picture: Arc<Picture<P>>,
@@ -930,8 +930,8 @@ impl<P: Depth> Task for GrainJob<P> {
 
     fn run(&self, _step: Step, scratch: &mut Scratch) {
         let layout = &self.source.layout;
-        // SAFETY: källan är färdig och ändras inte mer, och ingen annan har
-        // bilden som skrivs förrän steget är klart.
+        // SAFETY: the source is finished and does not change any more, and nobody else has
+        // the picture being written until the step is finished.
         let (src, mut dst) = unsafe { (self.source.pic.views(), self.picture.views_mut()) };
         apply_film_grain(
             &self.params,

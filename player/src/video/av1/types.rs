@@ -1,14 +1,14 @@
-//! Det som flera delar av avkodaren delar: vad som är känt om varje ruta om
-//! 4x4 bildpunkter, och filmkornets inställningar.
+//! What several parts of the decoder share: what is known about each 4x4 pixel
+//! cell, and the film grain settings.
 use std::marker::PhantomData;
 
-/// En rörelsevektor som i standarden: först lodrätt, sedan vågrätt, i
-/// åttondels bildpunkter.
+/// A motion vector as in the standard: first vertical, then horizontal, in
+/// eighths of a pixel.
 pub type Mv = [i16; 2];
 
-/// Blocket har inga koefficienter (Skips).
+/// The block has no coefficients (Skips).
 pub const MI_SKIP: u8 = 1;
-/// Blocket hämtar från en annan bild, eller från samma med intrabc (IsInters).
+/// The block predicts from another picture, or from the same one with intrabc (IsInters).
 pub const MI_INTER: u8 = 2;
 /// SkipModes.
 pub const MI_SKIP_MODE: u8 = 4;
@@ -17,32 +17,32 @@ pub const MI_COMP_GROUP_IDX: u8 = 8;
 /// CompoundIdxs.
 pub const MI_COMPOUND_IDX: u8 = 16;
 
-/// Så många steg upp i `Mi::flags` ligger SegmentIds.
+/// How many bits up in `Mi::flags` SegmentIds is.
 pub const MI_SEGMENT: u32 = 5;
 
-/// Det standarden sparar för varje ruta om 4x4 lumapunkter (MiRow, MiCol).
-/// Namnen följer standardens fält: MiSizes, YModes, RefFrames, Mvs och så vidare.
+/// What the standard saves for each cell of 4x4 luma pixels (MiRow, MiCol).
+/// The names follow the arrays in the standard: MiSizes, YModes, RefFrames, Mvs and so on.
 ///
-/// Det som bara blocket självt behöver (TxSizes, DeltaLFs) ligger inte här.
+/// What only the block itself needs (TxSizes, DeltaLFs) is not here.
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mi {
-    /// Mvs[row][col][lista].
+    /// Mvs[row][col][list].
     pub mv: [Mv; 2],
-    /// RefFrames: INTRA_FRAME (0) till ALTREF_FRAME (7), eller NONE (-1).
+    /// RefFrames: INTRA_FRAME (0) to ALTREF_FRAME (7), or NONE (-1).
     pub ref_frame: [i8; 2],
-    /// YModes: läget inom bilden, eller NEARESTMV och uppåt.
+    /// YModes: the intra mode, or NEARESTMV and up.
     pub y_mode: u8,
     /// UVModes.
     pub uv_mode: u8,
-    /// MiSizes: blockets storlek, BLOCK_4X4 och uppåt.
+    /// MiSizes: the size of the block, BLOCK_4X4 and up.
     pub mi_size: u8,
     /// InterTxSizes.
     pub inter_tx_size: u8,
-    /// MI_SKIP, MI_INTER och de andra, och SegmentIds från `MI_SEGMENT`.
+    /// MI_SKIP, MI_INTER and the others, and SegmentIds from `MI_SEGMENT`.
     pub flags: u8,
-    /// Två tal om fyra bitar (`pair`). Med MI_INTER är det InterpFilters,
-    /// annars PaletteSizes: ett block har aldrig båda.
+    /// Two four-bit numbers (`pair`). With MI_INTER it is InterpFilters,
+    /// otherwise PaletteSizes: a block never has both.
     pub either: u8,
 }
 
@@ -54,7 +54,7 @@ impl Default for Mi {
     }
 }
 
-/// Två tal under 16 i en byte, det första nederst.
+/// Two numbers below 16 in one byte, the first one lowest.
 #[inline(always)]
 pub const fn pair(two: [u8; 2]) -> u8 {
     two[0] & 15 | two[1] << 4
@@ -77,24 +77,24 @@ impl Mi {
         self.flags >> MI_SEGMENT
     }
 
-    /// PaletteSizes för luma (0) eller krominans (1).
+    /// PaletteSizes for luma (0) or chroma (1).
     #[inline(always)]
     pub fn palette_size(&self, plane: usize) -> u8 {
         if self.is_inter() { 0 } else { self.either >> (4 * plane) & 15 }
     }
 
-    /// InterpFilters, lodrätt och vågrätt som i standarden. Bara för block
-    /// med MI_INTER.
+    /// InterpFilters, vertical and horizontal as in the standard. Only for blocks
+    /// with MI_INTER.
     #[inline(always)]
     pub fn interp_filter(&self) -> [u8; 2] {
         [self.either & 15, self.either >> 4]
     }
 
-    /// Mvs för båda listorna i ett tal, lista 0 nederst och raden före
-    /// kolumnen.
+    /// Mvs for both lists in one number, list 0 lowest and the row before
+    /// the column.
     #[inline(always)]
     pub fn mvs(&self) -> u64 {
-        // SAFETY: fyra tal om 16 bitar är åtta byte utan luckor.
+        // SAFETY: four 16-bit numbers are eight bytes without gaps.
         u64::from_le(unsafe { std::mem::transmute::<[Mv; 2], u64>(self.mv) })
     }
 
@@ -104,8 +104,8 @@ impl Mi {
     }
 }
 
-/// Ett rutnät att läsa, rad för rad: `rows` gånger `cols`. Läser man utanför
-/// blir det panik.
+/// A grid for reading, row by row: `rows` by `cols`. Reading outside it
+/// panics.
 #[derive(Clone, Copy)]
 pub struct GridRef<'a, T> {
     data: *const T,
@@ -115,12 +115,12 @@ pub struct GridRef<'a, T> {
     life: PhantomData<&'a [T]>,
 }
 
-/// Bildens rutor om 4x4 lumapunkter: `at(MiRow, MiCol)`.
+/// The cells of the picture, 4x4 luma pixels each: `at(MiRow, MiCol)`.
 ///
-/// Rutnätet har bara numret på blocket som täcker rutan, och blocken ligger
-/// för sig i den ordning de tolkades. Ett block skriver alla sina rutor, och
-/// en bild i 4K har en halv miljon: med numren blir det en fjärdedel så
-/// mycket minne, och det som sedan läses ligger tätt.
+/// The grid only has the number of the block that covers the cell, and the blocks are
+/// stored separately in the order they were parsed. A block writes all its cells, and
+/// a 4K picture has half a million: with the numbers it is a quarter as
+/// much memory, and what is then read is close together.
 #[derive(Clone, Copy)]
 pub struct MiView<'a> {
     ids: GridRef<'a, u32>,
@@ -128,19 +128,19 @@ pub struct MiView<'a> {
     len: usize,
 }
 
-// SAFETY: som `GridRef`.
+// SAFETY: like `GridRef`.
 unsafe impl Send for MiView<'_> {}
 unsafe impl Sync for MiView<'_> {}
 
 impl<'a> MiView<'a> {
     /// # Safety
-    /// `blocks` ska vara `len` giltiga block som lever under `'a`, och ingen
-    /// får skriva i dem som numren i de rutor som läses pekar ut.
+    /// `blocks` must be `len` valid blocks that live for `'a`, and nobody
+    /// may write in those that the numbers in the cells being read point to.
     pub unsafe fn new(ids: GridRef<'a, u32>, blocks: *const Mi, len: usize) -> Self {
         Self { ids, blocks, len }
     }
 
-    /// En vy där varje ruta är sitt eget block, för proven.
+    /// A view where each cell is its own block, for the tests.
     #[cfg(test)]
     pub fn from_slice(data: &'a [Mi], stride: usize, rows: usize, cols: usize) -> Self {
         static EACH: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| (0..1 << 20).collect());
@@ -163,7 +163,7 @@ impl<'a> MiView<'a> {
         self.block(*self.ids.at(row, col))
     }
 
-    /// Numren på blocken i en del av en rad. Samma nummer är samma block.
+    /// The numbers of the blocks in a part of a row. The same number is the same block.
     #[inline(always)]
     pub fn ids(&self, row: usize, col: usize, len: usize) -> &'a [u32] {
         self.ids.row(row, col, len)
@@ -172,45 +172,45 @@ impl<'a> MiView<'a> {
     #[inline(always)]
     pub fn block(&self, id: u32) -> &'a Mi {
         assert!((id as usize) < self.len);
-        // SAFETY: numret är under `len`, och resten lovades i `new`.
+        // SAFETY: the number is below `len`, and the rest was promised in `new`.
         unsafe { &*self.blocks.add(id as usize) }
     }
 }
 
-/// Block noll finns från början och är en ruta utan innehåll.
+/// Block zero exists from the start and is a cell without content.
 pub const BLANK: u32 = 0;
 
-/// Så många block behöver nätet plats för: högst ett per ruta, och `BLANK`.
+/// The number of blocks the grid needs room for: at most one per cell, and `BLANK`.
 pub const fn blocks_in(rows: usize, cols: usize) -> usize {
     rows * cols + 1
 }
 
-/// Bildens rutor att skriva i, för en ruta (tile). Varje ruta har sin egen
-/// del av blocken.
+/// The cells of the picture for writing, for one tile. Each tile has its own
+/// part of the blocks.
 pub struct MiMut<'a> {
     ids: GridMut<'a, u32>,
     blocks: *mut Mi,
     len: usize,
-    /// Platsen för nästa block, och slutet på den egna delen.
+    /// The place for the next block, and the end of the tile's own part.
     next: usize,
     end: usize,
 }
 
-// SAFETY: som `GridMut`.
+// SAFETY: like `GridMut`.
 unsafe impl Send for MiMut<'_> {}
 
 impl<'a> MiMut<'a> {
     /// # Safety
-    /// `blocks` ska vara `len` giltiga block som lever under `'a`. Som för
-    /// `GridMut::new`, och ingen annan får skriva i blocken som `area` ger.
+    /// `blocks` must be `len` valid blocks that live for `'a`. As for
+    /// `GridMut::new`, and nobody else may write in the blocks that `area` gives.
     pub unsafe fn new(ids: GridMut<'a, u32>, blocks: *mut Mi, len: usize) -> Self {
         Self { ids, blocks, len, next: 0, end: 0 }
     }
 
-    /// Den egna delen av blocken: rutorna i raderna och kolumnerna. Delar som
-    /// inte går in i varandra i bilden gör det inte bland blocken heller.
+    /// The tile's own part of the blocks: the cells in the rows and the columns. Parts that
+    /// do not overlap in the picture do not overlap among the blocks either.
     pub fn area(&mut self, rows: std::ops::Range<usize>, cols: std::ops::Range<usize>) {
-        // Radernas block först, och i dem kolumnernas.
+        // The blocks of the rows first, and within them those of the columns.
         let first = 1 + rows.start * self.ids.cols() + cols.start * rows.len();
         self.next = first.min(self.len);
         self.end = (first + rows.len() * cols.len()).min(self.len);
@@ -226,7 +226,7 @@ impl<'a> MiMut<'a> {
         self.ids.cols()
     }
 
-    /// Samma nät att läsa.
+    /// The same grid for reading.
     #[inline(always)]
     pub fn as_ref(&self) -> MiView<'a> {
         MiView { ids: self.ids.as_ref(), blocks: self.blocks, len: self.len }
@@ -237,30 +237,30 @@ impl<'a> MiMut<'a> {
         self.as_ref().at(row, col)
     }
 
-    /// Ett block över `h` rader och `w` kolumner från (row, col). Det som
-    /// hamnar utanför nätet hoppas över.
+    /// A block over `h` rows and `w` columns from (row, col). What
+    /// ends up outside the grid is skipped.
     #[inline]
     pub fn put(&mut self, row: usize, col: usize, h: usize, w: usize, value: Mi) {
-        // Varje block har minst en egen ruta i den egna delen, så det finns
-        // alltid plats.
+        // Each block has at least one cell of its own in the tile's own part, so there is
+        // always room.
         if self.next >= self.end {
-            debug_assert!(false, "fler block än rutor");
+            debug_assert!(false, "more blocks than cells");
             return;
         }
-        // SAFETY: platsen ligger i den egna delen, och inget nummer som
-        // någon läser pekar på den än.
+        // SAFETY: the place lies in the tile's own part, and no number that
+        // anyone reads points to it yet.
         unsafe { self.blocks.add(self.next).write(value) };
         self.ids.fill(row, col, h, w, self.next as u32);
         self.next += 1;
     }
 
-    /// Rutor utan innehåll.
+    /// Cells without content.
     pub fn blank(&mut self, row: usize, col: usize, h: usize, w: usize) {
         self.ids.fill(row, col, h, w, BLANK);
     }
 }
 
-/// Ett eget rutnät, för den som tolkar rutor utan hela avkodaren.
+/// A grid of one's own, for code that parses tiles without the whole decoder.
 pub struct MiGrid {
     ids: Vec<u32>,
     blocks: Vec<Mi>,
@@ -269,7 +269,7 @@ pub struct MiGrid {
 }
 
 impl MiGrid {
-    /// Alla rutor är `value`.
+    /// All cells are `value`.
     pub fn new(rows: usize, cols: usize, value: Mi) -> Self {
         Self { ids: vec![BLANK; rows * cols], blocks: vec![value; blocks_in(rows, cols)], rows, cols }
     }
@@ -284,14 +284,14 @@ impl MiGrid {
     }
 }
 
-// SAFETY: vyn är en pekare med mått; se `new`.
+// SAFETY: the view is a pointer with dimensions; see `new`.
 unsafe impl<T: Sync> Send for GridRef<'_, T> {}
 unsafe impl<T: Sync> Sync for GridRef<'_, T> {}
 
 impl<'a, T> GridRef<'a, T> {
     /// # Safety
-    /// `data` ska räcka till `stride * (rows - 1) + cols` rutor och leva under
-    /// `'a`, och ingen får skriva i de rutor som läses genom vyn.
+    /// `data` must cover `stride * (rows - 1) + cols` cells and live for
+    /// `'a`, and nobody may write in the cells that are read through the view.
     pub unsafe fn new(data: *const T, stride: usize, rows: usize, cols: usize) -> Self {
         assert!(cols <= stride || rows <= 1);
         Self { data, stride, rows, cols, life: PhantomData }
@@ -315,22 +315,22 @@ impl<'a, T> GridRef<'a, T> {
     #[inline(always)]
     pub fn at(&self, row: usize, col: usize) -> &'a T {
         assert!(row < self.rows && col < self.cols);
-        // SAFETY: rutan ligger inom det som lovades i `new`.
+        // SAFETY: the cell lies within what was promised in `new`.
         unsafe { &*self.data.add(row * self.stride + col) }
     }
 
-    /// En del av en rad: `len` rutor från `col`.
+    /// A part of a row: `len` cells from `col`.
     #[inline(always)]
     pub fn row(&self, row: usize, col: usize, len: usize) -> &'a [T] {
         assert!(row < self.rows && col <= self.cols && len <= self.cols - col);
-        // SAFETY: biten ligger inom det som lovades i `new`.
+        // SAFETY: the piece lies within what was promised in `new`.
         unsafe { std::slice::from_raw_parts(self.data.add(row * self.stride + col), len) }
     }
 }
 
-/// Ett rutnät att skriva i. Flera trådar kan ha var sin vy över samma nät så
-/// länge de håller sig till var sin del; den som skapar vyn lovar det. Läser
-/// eller skriver man utanför blir det panik.
+/// A grid for writing. Several threads can each have a view of the same grid as
+/// long as they keep to their own parts; whoever creates the view promises that. Reading
+/// or writing outside it panics.
 #[derive(Clone, Copy)]
 pub struct GridMut<'a, T> {
     data: *mut T,
@@ -340,15 +340,15 @@ pub struct GridMut<'a, T> {
     life: PhantomData<&'a mut [T]>,
 }
 
-// SAFETY: vyn är en pekare med mått; se `new`.
+// SAFETY: the view is a pointer with dimensions; see `new`.
 unsafe impl<T: Send + Sync> Send for GridMut<'_, T> {}
 unsafe impl<T: Send + Sync> Sync for GridMut<'_, T> {}
 
 impl<'a, T> GridMut<'a, T> {
     /// # Safety
-    /// `data` ska räcka till `stride * (rows - 1) + cols` rutor och leva under
-    /// `'a`. Ingen annan får samtidigt läsa det som skrivs genom vyn eller
-    /// skriva det som läses genom den.
+    /// `data` must cover `stride * (rows - 1) + cols` cells and live for
+    /// `'a`. Nobody else may at the same time read what is written through the view or
+    /// write what is read through it.
     pub unsafe fn new(data: *mut T, stride: usize, rows: usize, cols: usize) -> Self {
         assert!(cols <= stride || rows <= 1);
         Self { data, stride, rows, cols, life: PhantomData }
@@ -369,7 +369,7 @@ impl<'a, T> GridMut<'a, T> {
         self.cols
     }
 
-    /// Samma nät att läsa.
+    /// The same grid for reading.
     #[inline(always)]
     pub fn as_ref(&self) -> GridRef<'a, T> {
         GridRef { data: self.data, stride: self.stride, rows: self.rows, cols: self.cols, life: PhantomData }
@@ -378,36 +378,36 @@ impl<'a, T> GridMut<'a, T> {
     #[inline(always)]
     pub fn at(&self, row: usize, col: usize) -> &T {
         assert!(row < self.rows && col < self.cols);
-        // SAFETY: rutan ligger inom det som lovades i `new`.
+        // SAFETY: the cell lies within what was promised in `new`.
         unsafe { &*self.data.add(row * self.stride + col) }
     }
 
     #[inline(always)]
     pub fn at_mut(&mut self, row: usize, col: usize) -> &mut T {
         assert!(row < self.rows && col < self.cols);
-        // SAFETY: rutan ligger inom det som lovades i `new`.
+        // SAFETY: the cell lies within what was promised in `new`.
         unsafe { &mut *self.data.add(row * self.stride + col) }
     }
 
-    /// En del av en rad: `len` rutor från `col`.
+    /// A part of a row: `len` cells from `col`.
     #[inline(always)]
     pub fn row_mut(&mut self, row: usize, col: usize, len: usize) -> &mut [T] {
         assert!(row < self.rows && col <= self.cols && len <= self.cols - col);
-        // SAFETY: rutorna ligger inom det som lovades i `new`.
+        // SAFETY: the cells lie within what was promised in `new`.
         unsafe { std::slice::from_raw_parts_mut(self.data.add(row * self.stride + col), len) }
     }
 }
 
 impl<T: Copy> GridMut<'_, T> {
-    /// Fyller `h` rader och `w` kolumner från (row, col). Det som hamnar
-    /// utanför nätet hoppas över.
+    /// Fills `h` rows and `w` columns from (row, col). What ends up
+    /// outside the grid is skipped.
     #[inline]
     pub fn fill(&mut self, row: usize, col: usize, h: usize, w: usize, value: T) {
         if col >= self.cols {
             return;
         }
         let w = w.min(self.cols - col);
-        // Blockens bredder har var sin slinga, så att en rad är en skrivning.
+        // The block widths each have their own loop, so that a row is one store.
         match w {
             1 => self.fill_rows::<1>(row, col, h, value),
             2 => self.fill_rows::<2>(row, col, h, value),
@@ -432,7 +432,7 @@ impl<T: Copy> GridMut<'_, T> {
     }
 }
 
-/// film_grain_params, med standardens namn.
+/// film_grain_params, with the names of the standard.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FilmGrainParams {
     pub apply_grain: bool,

@@ -1,4 +1,4 @@
-//! MPEG-TS: tabellerna, klockan och paketen.
+//! MPEG-TS: the tables, the clock and the packets.
 use super::Unit;
 use super::container::{Container, Format};
 use super::shape::Shape;
@@ -6,16 +6,16 @@ use super::timeline::{SECOND, WRAP};
 use crate::audio::decoder::can_play;
 use crate::demux::{Track, ts_write::{Head, TsWriter}};
 
-/// Den första bilden får den här tiden i filen, så att klockan ryms före.
+/// The first picture gets this time in the file, so that the clock fits before it.
 const BASE: i64 = SECOND * 7 / 5;
-/// Så långt före det som ska avkodas ligger klockan.
+/// The clock lies this far before what is to be decoded.
 const CLOCK: i64 = SECOND * 7 / 10;
-/// Tabellerna kommer minst så ofta, för den som börjar läsa mitt i.
+/// The tables come at least this often, for whoever starts reading in the middle.
 const TABLES: i64 = SECOND / 2;
 
 pub struct TsFile {
     writer: TsWriter,
-    /// Är det bild, är det text, och finns spåret kvar?
+    /// Is it picture, is it text, and does the track remain?
     streams: Vec<(bool, bool, bool)>,
     tables: Option<i64>,
     clock: i64,
@@ -38,7 +38,7 @@ impl Container for TsFile {
         at
     }
 
-    /// Spåret behåller sitt nummer, så att den som spelar det fortsätter.
+    /// The track keeps its number, so that whoever plays it continues.
     fn describe(&mut self, stream: usize, track: &Track) {
         let sound = can_play(track.codec);
         if (sound || track.codec.is_video()) && let Ok(shape) = Shape::new(track, Format::Ts) {

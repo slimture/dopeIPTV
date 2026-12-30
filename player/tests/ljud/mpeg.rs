@@ -1,5 +1,5 @@
-//! MP3, och det i lager 1 och 2 som FFmpegs kodare inte kan skriva: då slumpas
-//! giltiga ramar fram, och FFmpegs avkodare är facit ändå.
+//! MP3, and what in layers 1 and 2 FFmpeg's encoder cannot write: then valid
+//! frames are generated at random, and FFmpeg's decoder is the reference anyway.
 use crate::common::{Temp, ffmpeg};
 use crate::tools::*;
 use dopeplayer::audio::mp2::{Decoder, Format};
@@ -49,7 +49,7 @@ fn mp3_som_ffmpeg() {
                 assert_eq!(ours.pcm.len(), theirs.len(), "{rate} {layout} {args}");
                 let off = worst(&ours.pcm, &theirs);
                 println!("MP3 {rate} {layout} {args}: störst skillnad {off:e}");
-                // Ett halvt steg i 16-bitars ljud.
+                // Half a step in 16-bit sound.
                 assert!(off < 1.0 / 65536.0, "{rate} {layout} {args}: {off}");
                 assert!(theirs.iter().any(|v| v.abs() > 0.2));
             });
@@ -57,8 +57,8 @@ fn mp3_som_ffmpeg() {
     });
 }
 
-/// Slumpade men giltiga ramar: alla tabeller, blocksorter, blandade block,
-/// skalfaktorer, mitt och sida, och en kanal med en plats.
+/// Random but valid frames: all tables, block types, mixed blocks,
+/// scale factors, mid and side, and a channel with a position.
 fn random_mp3(seed: u32, half: bool, rate: u8, mode: u8) -> Vec<u8> {
     let mut random = Random(seed);
     let channels = if mode == 3 { 1 } else { 2 };
@@ -84,7 +84,7 @@ fn random_mp3(seed: u32, half: bool, rate: u8, mode: u8) -> Vec<u8> {
         let back = if half && mode == 1 { 0 } else { random.next() % (kept + 1) };
         w.put(back as u64, if half { 8 } else { 9 });
         w.put(0, if half { channels } else if channels == 1 { 5 } else { 3 });
-        // Långa och korta block får bara följa varandra i en viss ordning.
+        // Long and short blocks may follow each other only in a certain order.
         let kinds: Vec<u64> = (0..2 * parts)
             .map(|n| {
                 let last = &mut last[n % 2];
@@ -94,7 +94,7 @@ fn random_mp3(seed: u32, half: bool, rate: u8, mode: u8) -> Vec<u8> {
             .collect();
         if !half {
             for ch in 0..channels {
-                // Bara mellan långa block kan skalfaktorer gälla igen.
+                // Only between long blocks can scale factors apply again.
                 let long = kinds[ch] != 2 && kinds[2 + ch] != 2;
                 w.put(if long { random.next() as u64 & 15 } else { 0 }, 4);
             }
@@ -105,7 +105,7 @@ fn random_mp3(seed: u32, half: bool, rate: u8, mode: u8) -> Vec<u8> {
         for part in 0..parts {
             for ch in 0..channels {
                 let kind = kinds[2 * part + ch];
-                // Höger kanal tar slut tidigare, så att resten är en plats.
+                // The right channel ends earlier, so that the rest is a position.
                 let most = if ch == 1 && mode == 1 { 600 + random.next() % 500 } else { most };
                 let bits = most - random.next() % 400;
                 fix = (half && mode == 1 && ch == 1).then_some((used, 0));
@@ -139,7 +139,7 @@ fn random_mp3(seed: u32, half: bool, rate: u8, mode: u8) -> Vec<u8> {
         assert_eq!(w.bits, 8 * (4 + side));
         w.data.resize_with(size, || (random.next() >> 5) as u8);
         if let Some((from, compress)) = fix {
-            // Bara ettor betyder ingen plats, och där gör FFmpeg inte som standarden.
+            // Only ones means no position, and there FFmpeg does not do as the standard.
             let c = compress / 2;
             let mut at = from;
             let counts = [[7, 7, 7], [12, 12, 12], [6, 15, 12]]
@@ -180,7 +180,7 @@ fn slumpade_mp3_ramar_som_ffmpeg() {
     println!("Slumpade MP3-ramar: störst skillnad {largest:e} av toppnivån");
 }
 
-/// Slumpade ramar i lager 2 med kanaler som delar värden, vilket FFmpegs kodare aldrig skriver.
+/// Random frames in layer 2 with channels that share values, which FFmpeg's encoder never writes.
 fn random_mp2(seed: u32, mode: u64) -> Vec<u8> {
     let mut random = Random(seed);
     let mut data = Vec::new();
@@ -194,7 +194,7 @@ fn random_mp2(seed: u32, mode: u64) -> Vec<u8> {
         w.put(mode, 2);
         w.put(extension as u64, 2);
         w.put(0, 4);
-        // Antal steg för de minsta valen, i takten 44,1 kHz.
+        // Number of steps for the smallest choices, at the sample rate 44.1 kHz.
         let choices = |band: usize| -> (&[u64], usize) {
             match band {
                 0..=2 => (&[0, 3, 7, 15, 31, 63, 127, 255, 511], 4),
@@ -323,7 +323,7 @@ fn borjar_mitt_i_och_fortsatter_efter_ett_hal() {
     let cut = decode(&[&data[..data.len() / 2], &data[data.len() / 2 + 700..]].concat(), 1000);
     for played in [late, cut] {
         assert!(played.decoder.damaged <= 3, "{}", played.decoder.damaged);
-        // Så fort bitarna från tidigare ramar är med är ljudet exakt detsamma.
+        // As soon as the bits from earlier frames are there the sound is exactly the same.
         let tail = whole.pcm.len() / 2 - 6 * 1152 * 2;
         assert_eq!(played.pcm[played.pcm.len() - tail..], whole.pcm[whole.pcm.len() - tail..]);
     }
@@ -336,7 +336,7 @@ fn kodarens_anteckning_ar_inget_ljud() {
     let file = Temp::new("anteckning.mp3");
     encode(&sound, &format!("-c:a libmp3lame -b:a 128k -id3v2_version 0 -y {} -f null", file.0));
     let ours = decode(&file.read(), 1000);
-    // En sekund, och resten är tystnad runt omkring.
+    // One second, and the rest is silence around it.
     let padding = ours.decoder.padding().unwrap();
     assert_eq!((padding.start, ours.pcm.len() / 2 - padding.start - padding.end), (576, 44_100));
     assert_eq!(ours.pcm, decode(&plain, 1000).pcm);

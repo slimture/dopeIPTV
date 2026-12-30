@@ -1,4 +1,4 @@
-//! H.264 på ett låtsaskort: samma bilder som i programvara, vad som än händer.
+//! H.264 on a fake GPU: the same pictures as in software, whatever happens.
 use crate::common::{all, alone, choice, play, same, sound, whole_same, Log};
 use crate::tools::{self, Random};
 use crate::{corrupt, holes, invented, writer};
@@ -61,7 +61,7 @@ fn trasiga_strommar_pa_kortet() {
     assert!(differ < 5);
 }
 
-/// Samma strömmar genom Vulkan, på låtsasdrivrutinen.
+/// The same streams through Vulkan, on the fake driver.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn vulkan_helbilder() {
@@ -98,7 +98,7 @@ fn vulkan_trasiga_strommar() {
         let packets: Vec<Packet> =
             nals.iter().enumerate().map(|(at, nal)| Packet { data: writer::stream([nal]), pts: Some(at as u64 * 3600), ..Packet::default() }).collect();
         let software = alone(Codec::H264, &[], &packets);
-        // Bara ett kort som säger hur det gick kan visa samma bilder.
+        // Only a GPU that says how it went can show the same pictures.
         let setups: Vec<_> = crate::gpu::setups().into_iter().filter(|s| s.status).collect();
         used += crate::gpu::either(Codec::H264, &packets, setups[n as usize % setups.len()], &format!("omgång {n}"), |card, what| differ += usize::from(whole_same(card, &software, what)));
     }
@@ -106,7 +106,7 @@ fn vulkan_trasiga_strommar() {
     assert!(used > 500 && differ < 5);
 }
 
-/// Samma strömmar genom Direct3D 11, på ett låtsat Windows.
+/// The same streams through Direct3D 11, on a fake Windows.
 #[cfg(not(target_vendor = "apple"))]
 #[cfg(not(target_vendor = "apple"))]
 #[test]
@@ -159,7 +159,7 @@ fn ytor_trasiga_strommar() {
     assert!(compared > 70 && used > 500);
 }
 
-/// Provprogrammets rapport, när kortet gör rätt och när det går sönder.
+/// The test program's report, when the GPU does right and when it breaks.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn rapporten_sager_hur_det_gick() {
@@ -175,14 +175,14 @@ fn rapporten_sager_hur_det_gick() {
     };
     let (good, text) = report(None);
     println!("{text}");
-    assert!(good && text.contains("60 av 60 bilder är exakt lika") && text.contains("låtsaskort"), "{text}");
+    assert!(good && text.contains("60 of 60 pictures are exactly equal") && text.contains("låtsaskort"), "{text}");
     let (good, text) = report(Some((Fail::Submit, 30)));
-    assert!(!good && text.contains("i programvara") && text.contains("kortet tappades"), "{text}");
+    assert!(!good && text.contains("in software") && text.contains("the GPU was lost"), "{text}");
 }
 
-/// Provprogrammets egna strömmar går hela vägen på ett kort som duger. Låtsaskortet räknar
-/// i programvara, och är datorn full hinner det inte alltid en bild i 4K på de två sekunder
-/// ett kort får. Då görs strömmen om, men bilderna ska vara rätt ändå.
+/// The test program's own streams go all the way on a GPU that is good enough. The fake GPU computes in
+/// software, and if the computer is fully loaded it does not always finish a 4K picture in the two
+/// seconds a GPU gets. Then the stream is redone, but the pictures must be right anyway.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn provstrommarna_blir_ratt() {
@@ -193,17 +193,17 @@ fn provstrommarna_blir_ratt() {
             let good = sample.compare(&cards.choice, false, &mut out).unwrap();
             let text = String::from_utf8_lossy(&out);
             println!("{}\n{text}", sample.name);
-            let whole = text.lines().filter_map(|l| l.split_once(" bilder är exakt lika")).any(|(n, rest)| rest.is_empty() && n.split_once(" av ").is_some_and(|(a, b)| a == b));
+            let whole = text.lines().filter_map(|l| l.split_once(" pictures are exactly equal")).any(|(n, rest)| rest.is_empty() && n.split_once(" of ").is_some_and(|(a, b)| a == b));
             assert!(whole, "{}", sample.name);
             if good {
                 cards.sound(sample.name);
                 break;
             }
-            // Ett kort som inte svarar lämnas med flit, och är alltså inte rivet.
+            // A GPU that does not answer is left on purpose, and is therefore not torn down.
             for world in cards.worlds.lock().unwrap().iter() {
                 assert_eq!(*world.wrong.lock().unwrap(), Vec::<String>::new(), "{}", sample.name);
             }
-            let slow = ["kortet svarar inte", "kortet lämnar inte tillbaka sina buffertar"].iter().any(|why| text.contains(why));
+            let slow = ["the GPU does not answer", "the GPU does not give back its buffers"].iter().any(|why| text.contains(why));
             assert!(left > 0 && slow, "{}", sample.name);
             println!("mäts om: {}, låtsaskortet hann inte", sample.name);
         }
@@ -211,7 +211,7 @@ fn provstrommarna_blir_ratt() {
     println!("{}", crate::gpu::describe(Default::default()));
 }
 
-/// Bildens storlek byts mitt i, och tittaren byter kanal om och om igen.
+/// The size of the picture changes midway, and the viewer changes channel over and over.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn vulkan_storleksbyten_och_kanalbyten() {
@@ -223,7 +223,7 @@ fn vulkan_storleksbyten_och_kanalbyten() {
         let count = crate::gpu::whole(Codec::H264, &[], &packets, &software, setup, "storleksbyten");
         assert_eq!(count, 200);
     }
-    // Kanalen byts mitt i en bildgrupp, medan kortet arbetar.
+    // The channel is changed in the middle of a group of pictures, while the GPU works.
     let cards = crate::gpu::cards(Duration::from_secs(600), |n| crate::gpu::setups()[n % 5]);
     for n in 0..300 {
         let start = n % 7;
@@ -232,8 +232,8 @@ fn vulkan_storleksbyten_och_kanalbyten() {
     assert!(cards.sound("kanalbyten") > 500);
 }
 
-/// Skriver src/prov/strommar/h264_udda.264: strömmar som ett kort ska klara helt, med
-/// fält var för sig, MBAFF, långa referenser och vikter, i flera storlekar.
+/// Writes src/prov/strommar/h264_udda.264: streams that a GPU must handle completely, with
+/// separate fields, MBAFF, long-term references and weights, in several sizes.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 #[ignore = "skriver provprogrammets ström"]
@@ -249,7 +249,7 @@ fn skriver_udda() {
     for n in 0..200 {
         let packets = [Packet { data: writer::stream(&invented::made(n)), ..Packet::default() }];
         let software = alone(Codec::H264, &[], &packets);
-        // Riktiga kort tar inget smalare än 48 punkter.
+        // Real GPUs take nothing narrower than 48 pixels.
         if software.iter().any(|p| p.size.0 < 48 || p.damaged) {
             continue;
         }
@@ -264,7 +264,7 @@ fn skriver_udda() {
     std::fs::write("src/prov/strommar/h264_udda.264", out).unwrap();
 }
 
-/// Samma strömmar genom MediaCodec, på en låtsad telefon.
+/// The same streams through MediaCodec, on a fake phone.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon() {
@@ -274,7 +274,7 @@ fn telefon() {
     ndk::all(Codec::H264, &holes::broadcast(), "fältpar");
     ndk::back(Codec::H264, &closed, "slutna grupper");
     ndk::pause(Codec::H264, &[&closed[..20], &closed, &closed[..7]], "uppehåll");
-    ndk::refused(Codec::H264, &closed, Setup { software: true, ..Setup::default() }, "bara en avkodare i programvara");
+    ndk::refused(Codec::H264, &closed, Setup { software: true, ..Setup::default() }, "only has a software decoder");
 }
 
 #[cfg(not(target_vendor = "apple"))]
@@ -297,8 +297,8 @@ fn telefon_sorters_strommar() {
     }
 }
 
-/// Tittaren kommer in mitt i en ström vars nyckelbilder är öppna. En krets som inte börjar
-/// på en sådan får inte en till.
+/// The viewer comes in the middle of a stream whose key frames are open. A decoder chip that does not
+/// start on such a one does not get another.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon_borjar_pa_en_oppen_nyckelbild() {
@@ -308,7 +308,7 @@ fn telefon_borjar_pa_en_oppen_nyckelbild() {
     let software = alone(Codec::H264, &[], late);
     ndk::whole(Codec::H264, late, &software, ndk::setups()[1], "mitt i");
     let phone = ndk::phone(Setup { only_idr: true, ..ndk::setups()[1] }, false, ndk::LONG);
-    for (time, why) in ["kretsen började inte på bilden", "kretsen börjar bara på hela nyckelbilder"].into_iter().enumerate() {
+    for (time, why) in ["the chip did not start on the picture", "the chip only starts on whole key frames"].into_iter().enumerate() {
         let begun = std::time::Instant::now();
         let (pictures, routes) = phone.play(Codec::H264, late);
         same(&pictures, &software, why);
@@ -339,7 +339,7 @@ fn telefon_pahittade_och_trasiga_strommar() {
     assert!(held > 10 && compared > 500);
 }
 
-/// Tittaren byter kanal om och om igen, medan kretsen arbetar.
+/// The viewer changes channel over and over, while the decoder chip works.
 #[cfg(not(target_vendor = "apple"))]
 #[test]
 fn telefon_kanalbyten() {

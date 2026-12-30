@@ -1,9 +1,9 @@
-//! En egen spelare: läsare, avkodare, takt och ljud ut. Från systemet
-//! används bara ljudet och krypteringen, se `docs/plattformar.md`.
+//! A player of our own: demuxers, decoders, pace and audio output. From the system
+//! only the audio and the encryption are used, see `docs/plattformar.md`.
 #[cfg(target_vendor = "apple")]
 mod apple;
 pub mod audio;
-// Provens hjälpare säger `dopeplayer`, också när de används härinne.
+// The tests' helpers say `dopeplayer`, also when they are used in here.
 #[cfg(test)]
 extern crate self as dopeplayer;
 #[cfg(any(target_vendor = "apple", test))]
@@ -28,5 +28,6 @@ pub mod protect;
 pub mod record;
 #[doc(hidden)]
 pub mod show;
+pub mod swedish;
 pub mod text;
 pub mod video;

@@ -1,33 +1,33 @@
-//! Avflätningens rader med processorns breda register. Svaren är desamma som
-//! den enkla kodens i `deinterlace.rs`, men allt räknas för några punkter i
-//! taget. Då syns det direkt när resten inte behövs: står bilden still
-//! spelar gissningen ingen roll, och är det jämnt rakt lodrätt kan ingen
-//! lutning vinna.
+//! The rows of the deinterlacing with the processor's wide registers. The answers are the same as
+//! those of the plain code in `deinterlace.rs`, but everything is computed for a few pixels at a
+//! time. Then it shows directly when the rest is not needed: if the picture stands still
+//! the guess does not matter, and if it is even straight vertically no
+//! slant can win.
 use super::{DOUBT, PAD, PENALTY, REACH, SHARE, WIDE};
 use crate::video::lanes::{Lanes, Path, Work};
 
-/// En rad som saknas, och det den räknas ur. `T` är en eller två byte, och
-/// värdena har högst tolv bitar.
+/// A row that is missing, and what it is computed from. `T` is one or two bytes, and
+/// the values have at most twelve bits.
 pub struct Row<'a, T> {
     pub out: &'a mut [T],
-    /// Raderna intill i den egna halvbilden, med `PAD` punkter extra i var ände.
+    /// The adjacent rows in the field itself, with `PAD` extra pixels at each end.
     pub padded: [&'a [T]; 2],
-    /// Nästa rad utåt på var sida.
+    /// The next row outward on each side.
     pub far: [&'a [T]; 2],
-    /// Samma rad i halvbilderna före och efter.
+    /// The same row in the fields before and after.
     pub times: [&'a [T]; 2],
-    /// Raderna intill, i bilden före och bilden efter.
+    /// The adjacent rows, in the picture before and the picture after.
     pub before: [&'a [T]; 2],
     pub after: [&'a [T]; 2],
-    /// Rutor som inte behövs, och hur breda de är: 16 eller 32.
+    /// Blocks that are not needed, and how wide they are: 16 or 32.
     pub whole: &'a [bool],
     pub block: usize,
-    /// Bitar utöver åtta.
+    /// Bits beyond eight.
     pub extra: u32,
 }
 
 impl<T: Copy> Row<'_, T> {
-    /// Räknar raden, eller säger nej när den enkla koden behövs.
+    /// Computes the row, or says no when the plain code is needed.
     pub fn run(self, path: Path) -> bool {
         let n = self.out.len();
         if path == Path::PLAIN || n < 16 || self.extra > 4 || !matches!(self.block, 16 | 32) {
@@ -44,15 +44,15 @@ impl<T: Copy> Row<'_, T> {
 impl<T: Copy> Work for Row<'_, T> {
     type Out = ();
     fn plain(self) {
-        unreachable!("den enkla vägen har egen kod");
+        unreachable!("the plain path has its own code");
     }
 
     #[inline(always)]
     unsafe fn run<V: Lanes, H: Lanes>(self) {
-        // SAFETY i hela metoden: `run` ovan har kontrollerat att alla rader är
-        // `n` långa och att `n` är minst 16, som är det mesta `V` tar. `x` är
-        // högst `n - V::N`. Från de längre raderna läses högst REACH + 1 = PAD
-        // punkter åt var sida.
+        // SAFETY in the whole method: `run` above has checked that all rows are
+        // `n` long and that `n` is at least 16, which is the most `V` takes. `x` is
+        // at most `n - V::N`. From the longer rows at most REACH + 1 = PAD
+        // pixels are read to each side.
         let n = self.out.len();
         let [above, below] = self.padded.map(|r| unsafe { r.as_ptr().add(PAD) });
         let [far_above, far_below] = self.far.map(<[T]>::as_ptr);
@@ -66,7 +66,7 @@ impl<T: Copy> Work for Row<'_, T> {
         let steps: [i16; REACH] = std::array::from_fn(|i| (PENALTY * (2 + i as i16)) << self.extra);
         let mut x = 0;
         while x < n {
-            // Det sista steget tar om några punkter för att gå jämnt ut.
+            // The last step redoes a few pixels to come out even.
             if self.whole[x / self.block] {
                 x += V::N;
                 continue;
@@ -84,8 +84,8 @@ impl<T: Copy> Work for Row<'_, T> {
                     still.write_dots(out.add(at));
                     continue;
                 }
-                // ( 9 * ( a + b ) - far + 8 ) >> 4, med hälften av summan för sig
-                // så att tolv bitar ryms.
+                // ( 9 * ( a + b ) - far + 8 ) >> 4, with half of the sum separately
+                // so that twelve bits fit.
                 let sum = a.plus(b);
                 let far = V::read_dots(far_above.add(at)).plus(V::read_dots(far_below.add(at)));
                 let rest = sum.and(one).times(V::all(8)).plus(sum.minus(far)).plus(V::all(8));
@@ -94,7 +94,7 @@ impl<T: Copy> Work for Row<'_, T> {
                 let left = V::read_dots(above.add(at).sub(1)).apart(V::read_dots(below.add(at).sub(1)));
                 let right = V::read_dots(above.add(at + 1)).apart(V::read_dots(below.add(at + 1)));
                 let mut cost = left.plus(a.apart(b)).plus(right).down::<{ SHARE as i32 }>().minus(doubt);
-                // En lutning kostar minst sitt första steg.
+                // A slant costs at least its first step.
                 if cost.above(V::all(steps[0])).any() {
                     for (i, &step) in steps.iter().enumerate() {
                         for lean in [-1 - i as isize, 1 + i as isize] {
@@ -116,22 +116,22 @@ impl<T: Copy> Work for Row<'_, T> {
     }
 }
 
-/// Hur mycket en rad sticker ut från sina grannar, och har ändrats, i varje
-/// ruta längs raden. Raderna kommer uppifrån, och alla är lika långa.
+/// How much a row sticks out from its neighbors, and has changed, in every
+/// block along the row. The rows come from the top, and all are equally long.
 pub struct Measure<'a, T> {
-    /// Den egna bilden: raden ovanför, raden själv och raden under.
+    /// The picture itself: the row above, the row itself and the row below.
     pub this: [&'a [T]; 3],
     pub before: [&'a [T]; 3],
-    /// Raden ovanför och raden själv.
+    /// The row above and the row itself.
     pub after: [&'a [T]; 2],
-    /// Mot den egna bilden, mot den före, och bilden efter mot den egna.
+    /// Against the picture itself, against the one before, and the picture after against the picture itself.
     pub combs: &'a mut [[u32; 3]],
-    /// Mot bilden före och efter.
+    /// Against the picture before and after.
     pub changes: &'a mut [[u32; 2]],
 }
 
 impl<T: Copy> Measure<'_, T> {
-    /// Räknar alla hela rutor, och svarar hur många de är.
+    /// Computes all complete blocks, and answers how many they are.
     pub fn run(self, path: Path, extra: u32) -> usize {
         let n = self.this[0].len();
         if path == Path::PLAIN || extra > 4 {
@@ -148,7 +148,7 @@ impl<T: Copy> Measure<'_, T> {
 impl<T: Copy> Work for Measure<'_, T> {
     type Out = ();
     fn plain(self) {
-        unreachable!("den enkla vägen har egen kod");
+        unreachable!("the plain path has its own code");
     }
 
     #[inline(always)]
@@ -159,12 +159,12 @@ impl<T: Copy> Work for Measure<'_, T> {
         let [b0, b1, b2] = self.before.map(<[T]>::as_ptr);
         let [a0, a1] = self.after.map(<[T]>::as_ptr);
         for (block, (combs, changes)) in self.combs.iter_mut().zip(self.changes.iter_mut()).enumerate().take(n / WIDE) {
-            // Högst fyra varv, och tolv bitar, så summorna ryms i sexton.
+            // At most four rounds, and twelve bits, so the sums fit in sixteen.
             let (mut comb, mut change) = ([zero; 3], [zero; 2]);
             let mut at = block * WIDE;
             while at < (block + 1) * WIDE {
-                // SAFETY: `run` ovan har kontrollerat att alla rader är `n`
-                // långa, och hela rutan ligger före `n`.
+                // SAFETY: `run` above has checked that all rows are `n`
+                // long, and the whole block is before `n`.
                 let [t0, t1, t2, b0, b1, b2, a0, a1] = [t0, t1, t2, b0, b1, b2, a0, a1].map(|p| unsafe { p.add(at) });
                 let (t0, t1, t2) = unsafe { (V::read_dots(t0), V::read_dots(t1), V::read_dots(t2)) };
                 let (b0, b1, b2) = unsafe { (V::read_dots(b0), V::read_dots(b1), V::read_dots(b2)) };
@@ -186,7 +186,7 @@ impl<T: Copy> Work for Measure<'_, T> {
     }
 }
 
-/// Det minsta av två avstånd när de pekar åt samma håll, annars noll.
+/// The smaller of two distances when they point the same way, otherwise zero.
 #[inline(always)]
 fn sticks_out<V: Lanes>(a: V, b: V) -> V {
     let zero = V::all(0);

@@ -1,5 +1,5 @@
-//! PS: stereo ur en enda kanal, med en liten beskrivning av hur sidorna
-//! skiljer sig åt. Det är det som gör HE-AAC till HE-AACv2.
+//! PS: stereo from a single channel, with a small description of how the sides
+//! differ. It is what makes HE-AAC into HE-AACv2.
 use super::channel::Broken;
 use super::huffman::{Bits, Book};
 use super::ps_tables as tables;
@@ -9,32 +9,32 @@ use std::f64::consts::PI;
 use std::sync::OnceLock;
 
 const SLOTS: usize = 32;
-/// Så långt fram i tiden de lägsta banden behövs.
+/// The lowest bands are needed this far ahead in time.
 pub const AHEAD: usize = 6;
-/// De band från QMF som delas upp mer, som mest.
+/// The bands from QMF that are split further, at most.
 const SPLIT: usize = 5;
-/// Band efter uppdelningen, som mest.
+/// Bands after the splitting, at most.
 const MOST: usize = 91;
-/// Så många steg minns fördröjningarna.
+/// The delays remember this many steps.
 const RING: usize = 16;
 
-/// Uppdelningen är antingen grov (20 grupper) eller fin (34).
+/// The splitting is either coarse (20 groups) or fine (34).
 struct Layout {
-    /// Filter för vart och ett av de lägsta banden från QMF.
+    /// Filters for each of the lowest bands from QMF.
     filters: Vec<Vec<[Complex; 13]>>,
-    /// Första bandet efter uppdelningen som är ett helt QMF-band.
+    /// The first band after the splitting that is a whole QMF band.
     whole: usize,
     bands: usize,
-    /// Vilken grupp varje band hör till.
+    /// Which group each band belongs to.
     groups: &'static [u8],
     count: usize,
-    /// Band där frekvensen egentligen är negativ, så att fasen byter tecken.
+    /// Bands where the frequency is really negative, so that the phase changes sign.
     mirrored: std::ops::Range<usize>,
-    /// Band som får efterklang, och de som får den längre fördröjningen.
+    /// Bands that get reverberation, and those that get the longer delay.
     echoing: usize,
     delayed: usize,
     turn: Vec<Complex>,
-    /// Vridning och dämpning för de tre länkarna.
+    /// Rotation and attenuation for the three links.
     links: Vec<[(Complex, f32); 3]>,
 }
 
@@ -63,7 +63,7 @@ fn shared() -> &'static Shared {
     })
 }
 
-/// Filter som delar ett band i `count` delar. `half` är vikterna fram till mitten.
+/// Filters that split a band into `count` parts. `half` is the weights up to the middle.
 fn split(half: &[f64; 7], count: usize) -> Vec<[Complex; 13]> {
     let filter = |q: usize| {
         std::array::from_fn(|n| {
@@ -75,7 +75,7 @@ fn split(half: &[f64; 7], count: usize) -> Vec<[Complex; 13]> {
     (0..count).map(filter).collect()
 }
 
-/// Delar i två, utan vridning.
+/// Splits in two, without rotation.
 fn halve() -> Vec<[Complex; 13]> {
     let filter = |sign: f64| {
         std::array::from_fn(|n| {
@@ -94,13 +94,13 @@ fn layout(fine: bool) -> Layout {
     } else {
         let eight = split(&tables::EIGHTH, 8);
         let sum = |a: usize, b: usize| std::array::from_fn(|n| (eight[a][n].0 + eight[b][n].0, eight[a][n].1 + eight[b][n].1));
-        // De yttersta delarna slås ihop två och två. Bandet ovanför är spegelvänt.
+        // The outermost parts are merged in pairs. The band above is mirrored.
         let low = vec![eight[6], eight[7], eight[0], eight[1], sum(2, 5), sum(3, 4)];
         let mut next = halve();
         next.reverse();
         (vec![low, next, halve()], 10, 71, 30, 42, 10)
     };
-    // Mitten av varje band, räknat i QMF-band.
+    // The center of each band, counted in QMF bands.
     let centre = |k: usize| match (fine, k) {
         (true, 0..32) => f64::from(tables::CENTRES_FINE[k]) / 24.0,
         (true, _) => k as f64 - 26.5,
@@ -127,10 +127,10 @@ fn layout(fine: bool) -> Layout {
     }
 }
 
-/// Skillnaden mellan sidorna för varje grupp, som heltal.
+/// The difference between the sides for each group, as integers.
 #[derive(Clone, Copy)]
 struct Sides {
-    /// Styrka, likhet och två faser. Ordningen är den de sänds i.
+    /// Strength, similarity and two phases. The order is the one they are sent in.
     levels: [i32; 34],
     likeness: [i32; 34],
     phases: [[i32; 17]; 2],
@@ -138,19 +138,19 @@ struct Sides {
 
 const EQUAL: Sides = Sides { levels: [0; 34], likeness: [0; 34], phases: [[0; 17]; 2] };
 
-/// Blandningen av ljudet och dess efterklang till vänster och höger.
+/// The mix of the audio and its reverberation to left and right.
 type Mix = [Complex; 4];
 const SILENT: Mix = [(0.0, 0.0); 4];
 
 pub struct Ps {
-    /// (antal grupper, fin skala) för styrkan, och (antal grupper, sätt B) för likheten.
+    /// (number of groups, fine scale) for the strength, and (number of groups, mode B) for the similarity.
     levels: Option<(usize, bool)>,
     likeness: Option<(usize, bool)>,
     extended: bool,
     phases: bool,
     started: bool,
     last: Sides,
-    /// Sista tidssteget för varje del av ramen, och vad som gäller där.
+    /// The last time step for each part of the frame, and what applies there.
     parts: Vec<(usize, Sides)>,
 
     fine: bool,
@@ -162,7 +162,7 @@ pub struct Ps {
     smooth: [f32; 34],
     drop: [f32; 34],
     mix: [Mix; 34],
-    /// De två förra vridningarna för varje grupp och fas.
+    /// The two previous rotations for each group and phase.
     turns: [[[Complex; 17]; 2]; 2],
 }
 
@@ -189,7 +189,7 @@ impl Ps {
         }
     }
 
-    /// Har det kommit någon beskrivning att gå efter?
+    /// Has any description arrived to go by?
     pub fn started(&self) -> bool {
         self.started
     }
@@ -213,7 +213,7 @@ impl Ps {
             };
             let levels = mode(bits)?;
             if levels.map(|m| m.1) != self.levels.map(|m| m.1) {
-                // De gamla talen betyder något annat i en ny skala.
+                // The old numbers mean something else in a new scale.
                 self.last.levels = [0; 34];
             }
             self.levels = levels;
@@ -232,7 +232,7 @@ impl Ps {
         }
         let s = shared();
         let mut sides = vec![EQUAL; count];
-        // Det förra gäller tills något annat sägs.
+        // The previous one applies until something else is said.
         let mut last = self.last;
         if let Some((groups, fine)) = self.levels {
             let (middle, most) = if fine { (30, 15) } else { (14, 7) };
@@ -263,7 +263,7 @@ impl Ps {
             }
             let part = bits.copy(8 * size);
             let mut bits = Bits::new(&part);
-            // Bara en sorts tillägg finns, och den kommer först.
+            // Only one kind of extension exists, and it comes first.
             if size > 0 && bits.take(2) == 0 {
                 self.phases = bits.flag();
                 if self.phases {
@@ -308,8 +308,8 @@ impl Ps {
         }
     }
 
-    /// Från en kanals band till två. `input` har `AHEAD` steg mer än ramen, men
-    /// där behövs bara de lägsta banden.
+    /// From one channel's bands to two. `input` has `AHEAD` more steps than the frame, but
+    /// only the lowest bands are needed there.
     pub fn run(&mut self, input: &[Slot], left: &mut [Slot], right: &mut [Slot]) {
         let mut parts = std::mem::take(&mut self.parts);
         if parts.last().is_none_or(|p| p.0 < SLOTS - 1) {
@@ -317,7 +317,7 @@ impl Ps {
         }
         let sent = [self.levels, self.likeness];
         let fine = sent.iter().flatten().any(|m| m.0 == 34);
-        // Sänds inget av dem finns inget skäl att byta.
+        // If none of them is sent there is no reason to change.
         if fine != self.fine && sent.iter().any(Option::is_some) {
             self.change(fine);
         }
@@ -349,7 +349,7 @@ impl Ps {
         }
     }
 
-    /// Byter mellan grov och fin uppdelning.
+    /// Changes between coarse and fine splitting.
     fn change(&mut self, fine: bool) {
         self.fine = fine;
         for i in 0..4 {
@@ -370,7 +370,7 @@ impl Ps {
         self.drop = [0.0; _];
     }
 
-    /// Vilken blandning en del av ramen ska sluta med.
+    /// Which mix a part of the frame is to end with.
     fn goals(&mut self, sides: &Sides, layout: &Layout) -> [Mix; 34] {
         let spread = |row: &[i32], groups: usize| {
             let mut out = [0; 34];
@@ -432,14 +432,14 @@ impl Ps {
     }
 
     fn slot(&mut self, input: &[Slot], at: usize, layout: &Layout, left: &mut Slot, right: &mut Slot) {
-        // De lägsta banden delas upp mer; resten är som de är.
+        // The lowest bands are split further; the rest are as they are.
         let mut bands = [(0.0, 0.0); MOST];
         let mut k = 0;
         for (q, filters) in layout.filters.iter().enumerate() {
             let recent: [Complex; 13] =
                 std::array::from_fn(|n| if at + n < AHEAD { self.before[q][at + n] } else { input[at + n - AHEAD][q] });
             for filter in filters {
-                // Filtret går bakåt i tiden.
+                // The filter runs backwards in time.
                 bands[k] = filter.iter().zip(recent.iter().rev()).fold((0.0, 0.0), |sum, (&a, &b)| {
                     let value = multiply(a, b);
                     (sum.0 + value.0, sum.1 + value.1)
@@ -450,7 +450,7 @@ impl Ps {
         let split = layout.filters.len();
         bands[layout.whole..layout.bands].copy_from_slice(&input[at][split..]);
 
-        // Efterklangen dämpas när något plötsligt händer.
+        // The reverberation is attenuated when something suddenly happens.
         let mut power = [0.0; 34];
         for (&band, &g) in bands[..layout.bands].iter().zip(layout.groups) {
             power[usize::from(g)] += band.0 * band.0 + band.1 * band.1;
@@ -516,7 +516,7 @@ fn read_row(bits: &mut Bits, books: &[Book; 2], middle: i32, by_time: bool, row:
     }
 }
 
-/// Ordningen är ljud till vänster och höger, efterklang till vänster och höger.
+/// The order is audio to left and right, reverberation to left and right.
 fn mix_a(ratio: f64, like: f64) -> [f64; 4] {
     let right = (2.0 / (1.0 + ratio * ratio)).sqrt();
     let left = ratio * right;

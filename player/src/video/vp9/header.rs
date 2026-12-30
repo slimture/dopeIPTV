@@ -1,25 +1,25 @@
-//! Det okomprimerade huvudet (6.2 och 7.2).
+//! The uncompressed header (6.2 and 7.2).
 use crate::video::budget::MAX_AREA;
 use super::bits::Bits;
 use super::frame::Format;
 
-/// `Header::filter` när filtret står vid varje block.
+/// `Header::filter` when the filter is given at each block.
 pub const SWITCHABLE: u8 = 4;
 
-/// Största bilden vi tar emot, i bildpunkter: nivå 6.2 i standarden.
+/// The largest picture we accept, in pixels: level 6.2 in the standard.
 const MAX_SIDE: usize = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
-    /// Inte en bild, eller en trasig.
+    /// Not a picture, or a broken one.
     Broken,
-    /// Rätt skriven, men något vi inte tar emot.
+    /// Correctly written, but something we do not accept.
     Unsupported(&'static str),
-    /// Bygger på en bild som aldrig har kommit.
+    /// Refers to a picture that has never come.
     MissingReference,
 }
 
-/// color_space i standarden.
+/// color_space in the standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ColourSpace {
     #[default]
@@ -34,7 +34,7 @@ pub enum ColourSpace {
 }
 
 impl ColourSpace {
-    /// Matrisen med talen i ITU-T H.273, eller 2 när den är okänd.
+    /// The matrix with the numbers in ITU-T H.273, or 2 when it is unknown.
     pub fn matrix(self) -> u8 {
         match self {
             Self::Unknown | Self::Reserved => 2,
@@ -48,7 +48,7 @@ impl ColourSpace {
     }
 }
 
-/// Egenskaper för en del av bilden (6.2.11).
+/// Properties for a segment of the picture (6.2.11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Segment {
     pub quant: Option<i16>,
@@ -64,9 +64,9 @@ pub struct Segmentation {
     pub temporal: bool,
     pub tree: [u8; 7],
     pub predicted: [u8; 3],
-    /// Värdena gäller som de är, och är inte skillnader.
+    /// The values apply as they are, and are not differences.
     pub absolute: bool,
-    /// Värdena kom i den här bilden.
+    /// The values came in this picture.
     pub new_values: bool,
     pub segments: [Segment; 8],
 }
@@ -78,12 +78,12 @@ pub struct LoopFilter {
     pub deltas: bool,
     pub reference: [i8; 4],
     pub mode: [i8; 2],
-    /// Vilka av skillnaderna som kom i den här bilden: fyra bitar och två.
-    /// `None` när ingen fick komma.
+    /// Which of the differences came in this picture: four bits and two.
+    /// `None` when none could come.
     pub changed: Option<(u8, u8)>,
 }
 
-/// Referenserna när ett block får ha två: den fasta och de två att välja på.
+/// The references when a block may have two: the fixed one and the two to choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Compound {
     pub fixed: u8,
@@ -96,17 +96,17 @@ pub struct Header {
     pub key: bool,
     pub show: bool,
     pub error_resilient: bool,
-    /// Bara block som inte bygger på andra bilder.
+    /// Only blocks that do not refer to other pictures.
     pub intra: bool,
     pub format: Format,
     pub colour: ColourSpace,
     pub full_range: bool,
-    /// Storleken bilden är tänkt att visas i.
+    /// The size the picture is meant to be shown at.
     pub render: (u32, u32),
-    /// Platserna som ska få den här bilden, en bit var.
+    /// The slots that are to get this picture, one bit each.
     pub refresh: u8,
     pub refs: [u8; 3],
-    /// Efter referens, 0 är ingen.
+    /// By reference, 0 is none.
     pub sign_bias: [bool; 4],
     pub compound: Option<Compound>,
     pub high_precision: bool,
@@ -114,9 +114,9 @@ pub struct Header {
     pub refresh_context: bool,
     pub parallel: bool,
     pub context: u8,
-    /// reset_frame_context som det står i strömmen.
+    /// reset_frame_context as it is written in the stream.
     pub reset_code: u8,
-    /// Alla sammanhang (3) eller bara det valda (2) ska nollställas.
+    /// All contexts (3) or only the chosen one (2) are to be reset.
     pub reset_contexts: u8,
     pub loop_filter: LoopFilter,
     pub base_quant: u8,
@@ -125,25 +125,25 @@ pub struct Header {
     pub uv_ac: i8,
     pub lossless: bool,
     pub segmentation: Segmentation,
-    /// Log2 av antalet kolumner och rader av tiles.
+    /// Log2 of the number of columns and rows of tiles.
     pub tiles: (u8, u8),
-    /// Var det komprimerade huvudet börjar, och var resten börjar.
+    /// Where the compressed header begins, and where the rest begins.
     pub compressed: usize,
     pub payload: usize,
 }
 
 impl Header {
-    /// Oberoende av allt före (setup_past_independence).
+    /// Independent of everything before (setup_past_independence).
     pub fn independent(&self) -> bool {
         self.intra || self.error_resilient
     }
 
-    /// Bilden i rutor om 8x8, bredd och höjd.
+    /// The picture in 8x8 units, width and height.
     pub fn mi(&self) -> (usize, usize) {
         (self.format.width.div_ceil(8), self.format.height.div_ceil(8))
     }
 
-    /// get_qindex för ett segment (8.6.1).
+    /// get_qindex for a segment (8.6.1).
     pub fn quant_index(&self, segment: usize) -> i32 {
         let base = i32::from(self.base_quant);
         match self.segmentation.segments[segment].quant.filter(|_| self.segmentation.enabled) {
@@ -156,22 +156,22 @@ impl Header {
 
 pub enum Parsed {
     Frame(Box<Header>),
-    /// En bild som redan finns ska visas.
+    /// A picture that already exists is to be shown.
     Existing(u8),
 }
 
-/// Det som lever kvar från bild till bild.
+/// What lives on from picture to picture.
 #[derive(Default)]
 pub struct State {
     loop_filter: LoopFilter,
     segmentation: Segmentation,
     colour: (ColourSpace, bool),
-    /// Bitdjup och nedskalning från den senaste fristående bilden.
+    /// Bit depth and subsampling from the latest independent picture.
     sampling: Option<(u8, bool, bool)>,
 }
 
 impl State {
-    /// `slots` är formen på bilderna som finns att bygga på.
+    /// `slots` is the shape of the pictures available as references.
     pub fn parse(&mut self, data: &[u8], slots: &[Option<Format>; 8]) -> Result<Parsed, Fault> {
         let r = &mut Bits::new(data);
         if r.read(2) != 2 {
@@ -179,7 +179,7 @@ impl State {
         }
         let profile = r.read(1) | r.read(1) << 1;
         if profile == 3 && r.bit() {
-            return Err(Fault::Unsupported("okänd profil"));
+            return Err(Fault::Unsupported("unknown profile"));
         }
         if r.bit() {
             let slot = r.read(3) as u8;
@@ -238,7 +238,7 @@ impl State {
         let mut context = r.read(2) as u8;
         if intra || error_resilient {
             self.segmentation = Segmentation::default();
-            // Då finns heller inga block med två referenser.
+            // Then there are no blocks with two references either.
             sign_bias = [false; 4];
             self.loop_filter = LoopFilter { deltas: true, reference: [1, 0, -1, -1], ..LoopFilter::default() };
         }
@@ -252,7 +252,7 @@ impl State {
         let (y_dc, uv_dc, uv_ac) = (delta(), delta(), delta());
         self.segmentation(r);
         if width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_AREA {
-            return Err(Fault::Unsupported("för stor bild"));
+            return Err(Fault::Unsupported("too large a picture"));
         }
         let columns = width.div_ceil(64);
         let mut tile_columns = 0;
@@ -272,7 +272,7 @@ impl State {
         let (depth, sx, sy) = self.sampling.ok_or(Fault::MissingReference)?;
         let format = Format { width, height, depth, sx: sx.into(), sy: sy.into() };
         if !intra {
-            // Alla tre ska finnas och ha samma sorts bildpunkter (7.2).
+            // All three must exist and have the same kind of pixels (7.2).
             for slot in refs {
                 let reference = slots[usize::from(slot)].ok_or(Fault::MissingReference)?;
                 if (reference.depth, reference.sx, reference.sy) != (format.depth, format.sx, format.sy) {
@@ -345,7 +345,7 @@ impl State {
             return Err(Fault::Broken);
         }
         if odd && r.bit() {
-            return Err(Fault::Unsupported("reserverad bit"));
+            return Err(Fault::Unsupported("reserved bit"));
         }
         self.colour = (space, range);
         self.sampling = Some((depth, sx, sy));

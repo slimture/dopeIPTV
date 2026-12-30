@@ -1,33 +1,31 @@
-//! De SEI-meddelanden spelaren behöver (ITU-T H.265, bilaga D):
-//! återhämtningspunkt, bildens tidsuppgifter, bildens kontrollsumma och
-//! det som beskriver HDR.
+//! The SEI messages the player needs (ITU-T H.265, annex D): recovery point, the picture's
+//! timing information, the picture's checksum and what describes HDR.
 use super::bits::{Bits, Res, unescape};
 use super::sps::Sps;
 
-/// Recovery point (D.2.8): här går det att börja titta.
+/// Recovery point (D.2.8): it is possible to start watching here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryPoint {
-    /// Så många steg i bildordningen dröjer det tills bilderna blir rätt.
+    /// It takes this many steps in picture order until the pictures are right.
     pub recovery_poc_cnt: i32,
     pub exact_match: bool,
-    /// Strömmen är hopklippt här: äldre bilder hör inte hit.
+    /// The stream is spliced here: older pictures do not belong here.
     pub broken_link: bool,
 }
 
-/// Picture timing (D.2.3), den del som säger hur bilden ska visas.
+/// Picture timing (D.2.3), the part that says how the picture is to be shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PicTiming {
-    /// 0 helbild, 1 övre fält, 2 nedre, 3 övre sedan nedre, 4 nedre sedan
-    /// övre, 5 och 6 med det första fältet upprepat, 7 bilden två gånger,
-    /// 8 tre gånger, 9 till 12 ett fält som hör ihop med ett grannfält
-    /// (tabell D.2).
+    /// 0 frame, 1 top field, 2 bottom, 3 top then bottom, 4 bottom then top, 5 and 6 with the first
+    /// field repeated, 7 the frame twice, 8 three times, 9 to 12 a field that belongs with a
+    /// neighboring field (table D.2).
     pub pic_struct: u8,
-    /// 0 radsprång, 1 hela bilder, 2 okänt.
+    /// 0 interlaced, 1 progressive, 2 unknown.
     pub source_scan_type: u8,
     pub duplicate: bool,
 }
 
-/// Decoded picture hash (D.2.19): en summa för varje färgplan.
+/// Decoded picture hash (D.2.19): a checksum for each color plane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PictureHash {
     Md5(Vec<[u8; 16]>),
@@ -35,8 +33,8 @@ pub enum PictureHash {
     Checksum(Vec<u32>),
 }
 
-/// Mastering display colour volume (D.2.28). Färgerna står i ordningen
-/// grön, blå, röd i HDR10, i steg om 0,00002; ljuset i 0,0001 cd/m².
+/// Mastering display colour volume (D.2.28). The colors are in the order green, blue, red in
+/// HDR10, in steps of 0.00002; the light in 0.0001 cd/m².
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MasteringDisplay {
     pub primaries: [(u16, u16); 3],
@@ -45,15 +43,15 @@ pub struct MasteringDisplay {
     pub min_luminance: u32,
 }
 
-/// Content light level (D.2.35), i cd/m².
+/// Content light level (D.2.35), in cd/m².
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContentLight {
     pub max_content_light_level: u16,
     pub max_pic_average_light_level: u16,
 }
 
-/// Det vi plockar ur SEI-enheterna kring en bild. Tidsuppgifterna går
-/// inte att tolka förrän bildens sekvens är känd.
+/// What we pick from the SEI units around a picture. The timing information cannot be parsed
+/// until the picture's sequence is known.
 #[derive(Debug, Default)]
 pub(super) struct Sei {
     pub recovery_point: Option<RecoveryPoint>,
@@ -65,17 +63,17 @@ pub(super) struct Sei {
     pub hash: Option<PictureHash>,
 }
 
-/// Störst antal byte vi sparar av pic_timing.
+/// The largest number of bytes we save of pic_timing.
 const MAX_TIMING: usize = 64;
 
 impl Sei {
-    /// Går igenom en NAL-enhet av typ 39 eller 40.
+    /// Goes through a NAL unit of type 39 or 40.
     pub fn parse(nal: &[u8], sei: &mut Sei) {
         let mut rbsp = Vec::new();
         unescape(nal.get(2..).unwrap_or(&[]), &mut rbsp, None);
         let suffix = nal.first().is_some_and(|head| head >> 1 & 63 == 40);
         let mut rest = &rbsp[..];
-        // Det sista som står kvar är avslutningen, en etta och nollor.
+        // The last thing remaining is the ending, a one and zeros.
         while rest.len() > 2 {
             let (Some(kind), Some(size)) = (number(&mut rest), number(&mut rest)) else { return };
             let Some(payload) = rest.get(..size) else { return };
@@ -93,7 +91,7 @@ impl Sei {
     }
 }
 
-/// payloadType och payloadSize: 0xFF betyder 255 till.
+/// payloadType and payloadSize: 0xFF means 255 more.
 fn number(rest: &mut &[u8]) -> Option<usize> {
     let mut value = 0;
     loop {
@@ -114,7 +112,7 @@ impl RecoveryPoint {
 }
 
 impl PicTiming {
-    /// frame_field_info_present_flag, också när den inte står i strömmen (E.3.1).
+    /// frame_field_info_present_flag, also when it is not in the stream (E.3.1).
     fn present(sps: &Sps) -> bool {
         match &sps.vui {
             Some(vui) => vui.frame_field_info_present,
@@ -140,7 +138,7 @@ impl PictureHash {
             2 => 4,
             _ => return None,
         };
-        // En summa för svartvitt, annars tre.
+        // One checksum for monochrome, otherwise three.
         if sums.len() != size && sums.len() != 3 * size {
             return None;
         }
@@ -176,11 +174,11 @@ mod tests {
 
     #[test]
     fn plockar_ut_meddelandena() {
-        // Återhämtningspunkt med recovery_poc_cnt −1 (011), exakt och inte klippt.
+        // Recovery point with recovery_poc_cnt −1 (011), exact and not cut.
         let mut nal = vec![39 << 1, 1, 6, 1, 0b0111_0000];
-        // Ljusnivåer: 1000 och 400.
+        // Light levels: 1000 and 400.
         nal.extend([144, 4, 0x03, 0xe8, 0x01, 0x90]);
-        // Ett okänt meddelande med lång typ: 255 + 5.
+        // An unknown message with a long type: 255 + 5.
         nal.extend([255, 5, 2, 0xaa, 0xbb]);
         nal.extend([147, 1, 18, 0x80]);
         let mut sei = Sei::default();
@@ -196,7 +194,7 @@ mod tests {
         let mut payload = vec![132, 13, 2];
         payload.extend([0, 0, 1, 2, 0, 0, 3, 4, 0, 0, 5, 6]);
         payload.push(0x80);
-        // Skyddsbyte där två nollor följs av något litet.
+        // Emulation prevention bytes where two zeros are followed by something small.
         let mut body = Vec::new();
         let mut zeros = 0;
         for byte in payload {

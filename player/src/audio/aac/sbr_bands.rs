@@ -1,4 +1,4 @@
-//! Hur SBR delar in de höga frekvenserna, uträknat ur huvudet i strömmen.
+//! How SBR divides the high frequencies, computed from the header in the stream.
 use super::Broken;
 use super::huffman::Bits;
 
@@ -29,14 +29,14 @@ impl Header {
         Self { coarse, start, stop, cross, scale, alter, noise, limiter_bands, limiter_gain, interpolate, smooth: !sharp }
     }
 
-    /// Det som ger en annan indelning, så att allt börjar om.
+    /// What gives another division, so that everything starts over.
     pub fn same_bands(&self, other: &Self) -> bool {
         let key = |h: &Self| (h.start, h.stop, h.cross, h.scale, h.alter, h.noise);
         key(self) == key(other)
     }
 }
 
-/// En bit av de låga frekvenserna som kopieras upp.
+/// A piece of the low frequencies that is copied up.
 #[derive(Debug, Clone, Copy)]
 pub struct Patch {
     pub from: usize,
@@ -45,11 +45,11 @@ pub struct Patch {
 
 #[derive(Debug, Clone)]
 pub struct Bands {
-    /// Gränserna för grova och fina band.
+    /// The borders of coarse and fine bands.
     pub edges: [Vec<usize>; 2],
     pub noise: Vec<usize>,
     pub patches: Vec<Patch>,
-    /// Räknat från det första bandet.
+    /// Counted from the first band.
     pub limiter: Vec<usize>,
 }
 
@@ -57,7 +57,7 @@ fn round(value: f64) -> usize {
     (value + 0.5) as usize
 }
 
-/// Delar upp från `low` till `high` i `count` steg med samma förhållande.
+/// Divides from `low` to `high` in `count` steps with the same ratio.
 fn steps(low: usize, high: usize, count: usize) -> Vec<usize> {
     let edge = |k: usize| round(low as f64 * (high as f64 / low as f64).powf(k as f64 / count as f64));
     let mut steps: Vec<usize> = (0..count).map(|k| edge(k + 1).saturating_sub(edge(k))).collect();
@@ -76,7 +76,7 @@ fn master(h: &Header, k0: usize, k2: usize) -> Result<Vec<usize>, Broken> {
         }
         sizes = vec![step; count];
         let mut rest = k2 as i32 - (k0 + count * step) as i32;
-        // Det som inte går jämnt ut tas från början eller läggs på slutet.
+        // What does not divide evenly is taken from the start or added at the end.
         let mut at = if rest < 0 { 0 } else { count - 1 };
         while rest != 0 {
             if rest < 0 {
@@ -135,7 +135,7 @@ fn master(h: &Header, k0: usize, k2: usize) -> Result<Vec<usize>, Broken> {
 }
 
 impl Bands {
-    /// `rate` är takten ut.
+    /// `rate` is the output rate.
     pub fn new(h: &Header, rate: u32) -> Result<Self, Broken> {
         let grid = |hz: f64| round(hz * 128.0 / f64::from(rate));
         let offsets: [i32; 16] = match rate {
@@ -235,7 +235,7 @@ fn patches(master: &[usize], k0: usize, first: usize, last: usize, rate: u32) ->
         if sb == last {
             break;
         }
-        // Kommer den inte vidare med hela tabellen så går det aldrig.
+        // If it gets no further with the whole table it never will.
         if count == 0 && k == end && msb == usb {
             return Err(Broken);
         }

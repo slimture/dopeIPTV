@@ -1,5 +1,5 @@
-//! Nycklar som användaren själv har fått och anger, eller vem som ska frågas efter dem:
-//! ClearKey. De skrivs aldrig ut, inte ens i felsökning.
+//! Keys that the user has been given and enters, or whom to ask for them: ClearKey. They are never
+//! printed, not even when debugging.
 use crate::net::url::decode;
 use crate::protect::vault::Device;
 use crate::protect::widevine::{Maker, Session};
@@ -12,15 +12,15 @@ type Key = [u8; 16];
 #[derive(Clone, Default)]
 pub struct Keys {
     given: Vec<(Option<Key>, Key)>,
-    /// Licensservern, när en är angiven.
+    /// The license server, when one is given.
     line: Option<Result<License, Unreadable>>,
-    /// Widevine, där systemet har nycklarna.
+    /// Widevine, where the system has the keys.
     device: Device,
-    /// Det som är känt om strömmens skydd. Delas av alla som läser den.
+    /// What is known about the protection of the stream. Shared by everyone who reads it.
     vault: Vault,
 }
 
-/// Bara det givna räknas.
+/// Only what was given counts.
 impl PartialEq for Keys {
     fn eq(&self, other: &Self) -> bool {
         (&self.given, &self.line, &self.device.line) == (&other.given, &other.line, &other.device.line)
@@ -39,7 +39,7 @@ impl fmt::Debug for Keys {
     }
 }
 
-/// Nyckeln till biten som läses, och det upplåsningen börjar från (HLS, SAMPLE-AES).
+/// The key to the segment being read, and what the decryption starts from (HLS, SAMPLE-AES).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Secret {
     pub key: Key,
@@ -53,15 +53,14 @@ impl fmt::Debug for Secret {
 }
 
 impl Keys {
-    /// Känner igen det som spellistor brukar ha: `kid:nyckel` med hexsiffror,
-    /// flera med komma mellan, en ensam nyckel, och JSON som i W3C:s ClearKey
-    /// eller `{"kid":"nyckel"}`. `KODIPROP` kan ha systemets namn först.
-    /// Är det en adress är det licensservern som har nycklarna, se `License`.
+    /// Recognizes what playlists usually have: `kid:key` with hex digits, several separated by commas, a
+    /// single key, and JSON as in W3C's ClearKey or `{"kid":"key"}`. `KODIPROP` can have the name of the
+    /// system first. If it is an address, the license server has the keys, see `License`.
     pub fn parse(text: &str) -> Option<Self> {
         const MOST: usize = 1000;
         let text = text.trim();
         let kodi = text.starts_with('{').then(|| Json::parse(text)).flatten().and_then(|json| named(&json));
-        // Ett annat systems rad hör inte hemma här.
+        // A line for another system does not belong here.
         let line = License::parse(Some(System::ClearKey).filter(|_| text.starts_with('{')), text);
         if line.as_ref().is_some_and(|l| l.as_ref().is_ok_and(|l| l.system != System::ClearKey)) {
             return None;
@@ -86,19 +85,19 @@ impl Keys {
         keys.filter(|k| (1..=MOST).contains(&k.len())).map(Self::from)
     }
 
-    /// Låter systemet låsa upp Widevine. `line` är licensraden, och tom när strömmens egen adress
-    /// ska gälla.
+    /// Lets the system unlock Widevine. `line` is the license line, and empty when the stream's own
+    /// address applies.
     pub fn with_widevine(mut self, line: Option<Result<License, Unreadable>>, system: Option<Maker>) -> Self {
         self.device = Device { line, system };
         self
     }
 
-    /// Utan systemets nycklar: det som bara de kan öppna får inte sparas.
+    /// Without the system's keys: what only they can open must not be saved.
     pub fn own_only(&self) -> Self {
         Self { device: Device::default(), ..self.clone() }
     }
 
-    /// Samma nycklar, för strömmen som `vault` hör till.
+    /// The same keys, for the stream that `vault` belongs to.
     pub fn within(&self, vault: &Vault) -> Self {
         vault.equip(&self.given, self.line.clone());
         if self.device.system.is_some() {
@@ -111,7 +110,7 @@ impl Keys {
         &self.vault
     }
 
-    /// Samma ström, men med en nyckel som gäller vad som än står i filen.
+    /// The same stream, but with a key that applies whatever the file says.
     pub fn listed(&self, key: Key) -> Self {
         Self { given: vec![(None, key)], vault: self.vault.clone(), ..Self::default() }
     }
@@ -120,19 +119,19 @@ impl Keys {
         self.given.is_empty()
     }
 
-    /// Sessionen som har nyckeln, när det är systemet som låser upp.
+    /// The session that has the key, when it is the system that decrypts.
     pub fn session(&self, id: &Key) -> Option<Arc<Session>> {
         self.device.system.as_ref().and_then(|_| self.vault.session(id))
     }
 
-    /// En given nyckel går före en från licensservern.
+    /// A given key goes before one from the license server.
     pub fn get(&self, id: &Key) -> Option<Key> {
         let exact = self.given.iter().find(|k| k.0.as_ref() == Some(id));
         exact.or_else(|| self.given.iter().find(|k| k.0.is_none())).map(|k| k.1).or_else(|| self.vault.key(id))
     }
 }
 
-/// Sexton bytes som hexsiffror, med eller utan streck, eller som base64.
+/// Sixteen bytes as hex digits, with or without dashes, or as base64.
 pub(crate) fn number(text: &str) -> Option<Key> {
     let text = text.trim().trim_matches('"');
     let digits: Vec<u8> = text.bytes().filter(|&b| b != b'-').collect();
@@ -147,14 +146,14 @@ pub(crate) fn number(text: &str) -> Option<Key> {
     decode(text)?.try_into().ok()
 }
 
-/// Nycklarna i Kodis `drm`: `{"org.w3.clearkey":{"license":{"keyids":{"kid":"nyckel"}}}}`.
+/// The keys in Kodi's `drm`: `{"org.w3.clearkey":{"license":{"keyids":{"kid":"key"}}}}`.
 fn named(json: &Json) -> Option<Vec<(Option<Key>, Key)>> {
     let ours = json.pairs().iter().find(|(name, _)| System::named(name) == Some(System::ClearKey))?;
     let keys = ours.1.get("license")?.get("keyids")?.pairs().iter();
     keys.map(|(id, key)| Some((Some(number(id)?), number(key.text()?)?))).collect::<Option<Vec<_>>>().filter(|k| !k.is_empty())
 }
 
-/// Räcker för en platt lista: strängarna i tur och ordning, inte hela JSON.
+/// Enough for a flat list: the strings in turn, not all of JSON.
 fn json(text: &str) -> Option<Vec<(Option<Key>, Key)>> {
     let mut parts = text.split('"');
     let mut words = Vec::new();

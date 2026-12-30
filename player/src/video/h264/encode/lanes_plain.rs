@@ -1,20 +1,20 @@
-//! Samma åtta tal åt gången, i vanlig Rust: för andra processorer, och som
-//! facit för de två andra i proven.
+//! The same eight numbers at a time, in plain Rust: for other processors, and as
+//! the reference for the other two in the tests.
 use std::ops::{Add, BitAnd, Sub};
 
-/// Åtta byte.
+/// Eight bytes.
 #[derive(Clone, Copy)]
 pub struct Bytes([u8; 8]);
 
-/// Åtta tal om sexton bitar.
+/// Eight numbers of sixteen bits.
 #[derive(Clone, Copy)]
 pub struct Wide([i16; 8]);
 
-/// Sexton byte.
+/// Sixteen bytes.
 #[derive(Clone, Copy)]
 pub struct Row([u8; 16]);
 
-/// Summan av skillnader.
+/// The sum of differences.
 #[derive(Clone, Copy)]
 pub struct Sum(u32);
 
@@ -174,7 +174,7 @@ impl BitAnd for Wide {
     }
 }
 
-/// j ur sex rader b1 (8-245 och 8-247).
+/// j from six rows of b1 (8-245 and 8-247).
 pub fn centre(r: [Wide; 6]) -> Bytes {
     Bytes(std::array::from_fn(|i| {
         let [a, b, c, d, e, f] = r.map(|r| i32::from(r.0[i]));

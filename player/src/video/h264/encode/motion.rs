@@ -1,20 +1,20 @@
-//! Rörelsen: vad grannarna tyder på (ITU-T H.264, 8.4.1), och sökandet
-//! efter ett block som liknar källan.
+//! The motion: what the neighbors suggest (ITU-T H.264, 8.4.1), and the search
+//! for a block that resembles the source.
 use super::code::Job;
 use super::lanes;
 use super::mb::{Mb, Mv, Shape};
 use super::planes::Source;
 
-/// Rutorna om 8x8 i blocket och runt det, för en lista. Rad och kolumn räknas
-/// från -1.
+/// The 8x8 squares in the block and around it, for one list. Row and column are counted
+/// from -1.
 #[derive(Clone, Copy)]
 pub struct Around([(i8, Mv); 12]);
 
-/// Rutan finns inte, eller är inte kodad än.
+/// The square does not exist, or is not encoded yet.
 const MISSING: i8 = -2;
 
 impl Around {
-    /// Grannarna till vänster, ovanför, och ovanför till höger och vänster.
+    /// The neighbors to the left, above, and above right and above left.
     pub fn new(list: usize, [left, up, right, corner]: [Option<&Mb>; 4]) -> Self {
         let mut all = [(MISSING, [0; 2]); 12];
         let part = |mb: Option<&Mb>, part: usize| mb.map_or((MISSING, [0; 2]), |mb| (mb.refs[list][part], mb.mv[list][part]));
@@ -33,7 +33,7 @@ impl Around {
         self.0[row * 4 + column]
     }
 
-    /// Rörelsen som förutsägs för en del som börjar i rutan `part`.
+    /// The motion predicted for a part that starts in the square `part`.
     pub fn guess(&self, shape: Shape, part: usize) -> Mv {
         let (row, column) = (1 + part / 2, 1 + part % 2);
         let wide = if matches!(shape, Shape::One | Shape::Rows) { 2 } else { 1 };
@@ -42,7 +42,7 @@ impl Around {
             (MISSING, _) => self.get(row - 1, column - 1),
             c => c,
         };
-        // Hälfterna tar helst en viss granne (8.4.1.3).
+        // The halves prefer a certain neighbor (8.4.1.3).
         let first = match (shape, part) {
             (Shape::Rows, 0) => b,
             (Shape::Rows, _) | (Shape::Columns, 0) => a,
@@ -55,20 +55,20 @@ impl Around {
         median(a, b, c)
     }
 
-    /// Rörelsen i ett P_Skip (8.4.1.1).
+    /// The motion in a P_Skip (8.4.1.1).
     pub fn skip(&self) -> Mv {
         let (a, b) = (self.get(1, 0), self.get(0, 1));
         let still = |n: (i8, Mv)| n.0 == MISSING || n == (0, [0; 2]);
         if still(a) || still(b) { [0; 2] } else { self.guess(Shape::One, 0) }
     }
 
-    /// Används listan av någon granne? (8.4.1.2.2)
+    /// Is the list used by any neighbor? (8.4.1.2.2)
     pub fn used(&self) -> bool {
         let c = if self.get(0, 3).0 == MISSING { self.get(0, 0) } else { self.get(0, 3) };
         [self.get(1, 0), self.get(0, 1), c].iter().any(|n| n.0 == 0)
     }
 
-    /// Grannarnas rörelser, att börja söka från.
+    /// The neighbors' motions, to start searching from.
     pub fn starts(&self) -> [Mv; 3] {
         [self.get(1, 0).1, self.get(0, 1).1, self.get(0, 3).1]
     }
@@ -88,28 +88,28 @@ fn median(a: (i8, Mv), b: (i8, Mv), c: (i8, Mv)) -> Mv {
     })
 }
 
-/// Ungefär så många bitar tar en komponent av skillnaden.
+/// A component of the difference takes roughly this many bits.
 #[inline(always)]
 pub fn bits(delta: i32) -> u32 {
     let size = delta.unsigned_abs();
     if size == 0 { 1 } else { 2 * (32 - size.leading_zeros()) + 1 }
 }
 
-/// Ett block att leta upp i en annan bild.
+/// A block to find in another picture.
 pub struct Search<'a> {
     pub src: &'a [u8],
     pub source: &'a Source<'a>,
     pub at: (usize, usize),
     pub size: (usize, usize),
     pub guess: Mv,
-    /// Vad en bit är värd, i sextondelar.
+    /// What a bit is worth, in sixteenths.
     pub price: u32,
-    /// Hur långt det får gå, i hela bildpunkter.
+    /// How far it may go, in whole pixels.
     pub x: (i32, i32),
     pub y: (i32, i32),
 }
 
-/// Kostnaden för en rörelse: sexton gånger felet plus bitarna.
+/// The cost of a motion: sixteen times the error plus the bits.
 pub type Found = (u32, Mv);
 
 impl<'a> Search<'a> {
@@ -119,13 +119,13 @@ impl<'a> Search<'a> {
         Self { src, source, at, size, guess, price, x: Source::reach(at.0, size.0, 16 * job.width), y }
     }
 
-    /// Samma sökande efter en del av blocket.
+    /// The same search for a part of the block.
     pub fn part(&self, part: usize, size: (usize, usize), guess: Mv, job: &Job) -> Self {
         let (x, y) = (part % 2 * 8, part / 2 * 8);
         Self::new(&self.src[16 * y + x..], self.source, (self.at.0 + x, self.at.1 + y), size, guess, self.price, job)
     }
 
-    /// Det bästa från någon av platserna i `starts`.
+    /// The best from any of the positions in `starts`.
     pub fn best(&self, starts: &[Mv], steps: u32, rounds: [u32; 2]) -> Found {
         self.fine(self.coarse(starts, steps), rounds)
     }
@@ -144,18 +144,18 @@ impl<'a> Search<'a> {
         16 * lanes::satd(self.src, 16, self.size, self.source.luma(self.at, mv)) + self.price(mv)
     }
 
-    /// Närmaste tillåtna rörelse i hela bildpunkter.
+    /// The nearest allowed motion in whole pixels.
     fn whole(&self, mv: Mv) -> (i32, i32) {
         ((i32::from(mv[0]) + 2 >> 2).clamp(self.x.0, self.x.1), (i32::from(mv[1]) + 2 >> 2).clamp(self.y.0, self.y.1))
     }
 
-    /// Är rörelsen tillåten?
+    /// Is the motion allowed?
     pub fn allows(&self, mv: Mv) -> bool {
         let inside = |v: i16, (low, high): (i32, i32)| (4 * low..=4 * high).contains(&i32::from(v));
         inside(mv[0], self.x) && inside(mv[1], self.y)
     }
 
-    /// Hela bildpunkter: det bästa av förslagen, och därifrån nerför backen.
+    /// Whole pixels: the best of the suggestions, and downhill from there.
     fn coarse(&self, starts: &[Mv], steps: u32) -> Mv {
         let mut tried = [(i32::MAX, 0); 12];
         let mut best = (u32::MAX, 0, 0);
@@ -167,14 +167,14 @@ impl<'a> Search<'a> {
             tried[i] = (x, y);
         }
         let inside = |x: i32, y: i32| (self.x.0..=self.x.1).contains(&x) && (self.y.0..=self.y.1).contains(&y);
-        // En sexhörning så länge det blir bättre, och sist de åtta närmaste.
+        // A hexagon as long as it gets better, and last the eight nearest.
         const RING: [(i32, i32); 6] = [(-2, 0), (-1, 2), (1, 2), (2, 0), (1, -2), (-1, -2)];
         let mut from = None;
         for _ in 0..steps {
             let (_, x, y) = best;
             let mut next = None;
             for (n, (dx, dy)) in RING.into_iter().enumerate() {
-                // Bara de tre som inte provades från förra platsen.
+                // Only the three that were not tried from the previous position.
                 if from.is_some_and(|from: usize| (n + 6 - from + 1) % 6 > 2) || !inside(x + dx, y + dy) {
                     continue;
                 }
@@ -198,7 +198,7 @@ impl<'a> Search<'a> {
         [(4 * best.1) as i16, (4 * best.2) as i16]
     }
 
-    /// Halva och sedan fjärdedels bildpunkter.
+    /// Half and then quarter pixels.
     fn fine(&self, start: Mv, rounds: [u32; 2]) -> Found {
         let mut best = (self.satd(start), start);
         for (step, rounds) in [2, 1].into_iter().zip(rounds) {
@@ -208,7 +208,7 @@ impl<'a> Search<'a> {
                 let mut next = from;
                 for way in [[0, -step], [-step, 0], [step, 0], [0, step]] {
                     let mv = [centre[0] + way[0], centre[1] + way[1]];
-                    // Inte tillbaka dit den kom ifrån.
+                    // Not back to where it came from.
                     if way == [-from[0], -from[1]] || !self.allows(mv) {
                         continue;
                     }

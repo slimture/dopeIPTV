@@ -1,12 +1,12 @@
-//! Det tolkningen av en ruta (tile) lämnar till den som återskapar bilden.
-//! Tolkningen behöver aldrig bildpunkter, och återskapandet behöver aldrig
-//! strömmen, så de kan gå i var sin tråd med en rad av superblock emellan.
+//! What the parsing of a tile leaves for the one that reconstructs the picture.
+//! The parsing never needs pixels, and the reconstruction never needs
+//! the stream, so they can run in separate threads with a row of superblocks between them.
 //!
-//! Allt som gäller en ruta om 4x4 bildpunkter i hela bilden (läge, referens,
-//! rörelsevektor, filter) ligger i `Mi`. Här ligger det som bara blocket
-//! självt behöver när det återskapas.
+//! Everything that applies to a 4x4 pixel block in the whole picture (mode, reference,
+//! motion vector, filter) is in `Mi`. Here is what only the block
+//! itself needs when it is reconstructed.
 
-/// is_inter. Gäller även intrabc.
+/// is_inter. Also set for intrabc.
 pub const B_INTER: u16 = 1;
 /// skip.
 pub const B_SKIP: u16 = 1 << 1;
@@ -14,46 +14,46 @@ pub const B_SKIP: u16 = 1 << 1;
 pub const B_HAS_CHROMA: u16 = 1 << 2;
 /// use_intrabc.
 pub const B_INTRABC: u16 = 1 << 3;
-/// Lossless för blockets segment.
+/// Lossless for the segment of the block.
 pub const B_LOSSLESS: u16 = 1 << 4;
 /// use_filter_intra.
 pub const B_FILTER_INTRA: u16 = 1 << 5;
-/// interintra, IsInterIntra i standarden.
+/// interintra, IsInterIntra in the standard.
 pub const B_INTER_INTRA: u16 = 1 << 6;
 /// wedge_interintra.
 pub const B_WEDGE_INTER_INTRA: u16 = 1 << 7;
 
-/// Ett block, i den ordning strömmen har dem.
+/// A block, in the order the stream has them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BlockRec {
     pub mi_row: u16,
     pub mi_col: u16,
     pub mi_size: u8,
-    /// B_INTER och de andra.
+    /// B_INTER and the others.
     pub flags: u16,
-    /// YMode: läget inom bilden, eller NEARESTMV och uppåt.
+    /// YMode: the intra mode, or NEARESTMV and up.
     pub y_mode: u8,
     /// UVMode.
     pub uv_mode: u8,
-    /// AngleDeltaY och AngleDeltaUV.
+    /// AngleDeltaY and AngleDeltaUV.
     pub angle_delta: [i8; 2],
     pub filter_intra_mode: u8,
-    /// CflAlphaU och CflAlphaV.
+    /// CflAlphaU and CflAlphaV.
     pub cfl_alpha: [i8; 2],
-    /// PaletteSizeY och PaletteSizeUV. Färger och kartor ligger i `RowRec`.
+    /// PaletteSizeY and PaletteSizeUV. Colors and maps are in `RowRec`.
     pub palette_size: [u8; 2],
     pub interintra_mode: u8,
     pub wedge_index: u8,
     pub wedge_sign: u8,
     pub mask_type: u8,
     /// COMPOUND_WEDGE, COMPOUND_DIFFWTD, COMPOUND_AVERAGE, COMPOUND_INTRA
-    /// eller COMPOUND_DISTANCE.
+    /// or COMPOUND_DISTANCE.
     pub compound_type: u8,
-    /// SIMPLE, OBMC eller LOCALWARP.
+    /// SIMPLE, OBMC or LOCALWARP.
     pub motion_mode: u8,
-    /// NumSamples. Med LOCALWARP ligger lika många rader i `RowRec::warp`.
+    /// NumSamples. With LOCALWARP there are as many rows in `RowRec::warp`.
     pub num_samples: u8,
-    /// Antal transformblock som hör till blocket i `RowRec::txs`.
+    /// Number of transform blocks in `RowRec::txs` that belong to the block.
     pub tx_count: u16,
 }
 
@@ -64,18 +64,18 @@ impl BlockRec {
     }
 }
 
-/// Ett transformblock som residual() besökte, också när det saknar
-/// koefficienter: de inom bilden förutsägs ett i taget, och alla märks som
-/// avkodade (BlockDecoded). De som börjar utanför bilden finns inte med.
+/// A transform block that residual() visited, also when it has no
+/// coefficients: the intra ones are predicted one at a time, and all are marked as
+/// decoded (BlockDecoded). Those that start outside the picture are not included.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TxRec {
-    /// startX / 4 och startY / 4, i planets egna bildpunkter.
+    /// startX / 4 and startY / 4, in the plane's own pixels.
     pub x4: u16,
     pub y4: u16,
-    /// eob: noll om blocket saknar koefficienter i `RowRec::coefs`.
+    /// eob: zero if the block has no coefficients in `RowRec::coefs`.
     pub eob: u16,
     pub tx_size: u8,
-    /// Planet i de två lägsta bitarna, PlaneTxType i resten.
+    /// The plane in the two lowest bits, PlaneTxType in the rest.
     packed: u8,
 }
 
@@ -96,23 +96,23 @@ impl TxRec {
     }
 }
 
-/// En koefficient efter kvantiseringen (Dequant) som strömmen gav en nivå:
-/// värdet, platsen i transformblocket och om den är blockets sista, i ett ord.
+/// A coefficient after quantization (Dequant) that the stream gave a level:
+/// the value, the position in the transform block and whether it is the block's last, in one word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Coef(u32);
 
 impl Coef {
     const LAST: u32 = 1 << 10;
 
-    /// `pos` är under 1024, och värdet ryms i 20 bitar med tecken: så stort
-    /// blir det som mest med 12 bitar (7.12.3).
+    /// `pos` is below 1024, and the value fits in 20 bits with sign: that is the largest
+    /// it gets with 12 bits (7.12.3).
     #[inline(always)]
     pub fn new(pos: usize, value: i32) -> Self {
         debug_assert!(pos < 1024 && (-(1 << 19)..1 << 19).contains(&value));
         Self((value as u32) << 12 | pos as u32 & 1023)
     }
 
-    /// Samma koefficient, märkt som blockets sista.
+    /// The same coefficient, marked as the last of the block.
     #[inline(always)]
     pub fn ending(self) -> Self {
         Self(self.0 | Self::LAST)
@@ -134,27 +134,27 @@ impl Coef {
     }
 }
 
-/// En rad av superblock i en ruta, färdig att återskapa. Allt ligger i den
-/// ordning blocken kom, och den som läser går igenom leden från början.
+/// A row of superblocks in a tile, ready to reconstruct. Everything is in the
+/// order the blocks came, and the reader goes through the lists from the start.
 #[derive(Default)]
 pub struct RowRec {
     pub blocks: Vec<BlockRec>,
     pub txs: Vec<TxRec>,
-    /// Koefficienterna som inte är noll, i avsökningens ordning. Varje
-    /// transformblock med `eob` över noll har minst en, och den sista är märkt.
+    /// The coefficients that are not zero, in scan order. Every
+    /// transform block with `eob` above zero has at least one, and the last is marked.
     pub coefs: Vec<Coef>,
-    /// För block med palett: först palette_colors_y, sedan palette_colors_u
-    /// och palette_colors_v, så många som `palette_size` säger.
+    /// For blocks with a palette: first palette_colors_y, then palette_colors_u
+    /// and palette_colors_v, as many as `palette_size` says.
     pub palette_colors: Vec<u16>,
-    /// För block med palett: ColorMapY rad för rad, hela blockets bredd och
-    /// höjd, och sedan ColorMapUV på samma sätt med krominansens mått.
+    /// For blocks with a palette: ColorMapY row by row, the full width and
+    /// height of the block, and then ColorMapUV in the same way with the chroma dimensions.
     pub color_maps: Vec<u8>,
-    /// För block med LOCALWARP: CandList, `num_samples` rader.
+    /// For blocks with LOCALWARP: CandList, `num_samples` rows.
     pub warp: Vec<[i32; 4]>,
 }
 
 impl RowRec {
-    /// Minnet som leden håller, också det som står tomt.
+    /// The memory that the lists hold, including what is empty.
     pub fn bytes(&self) -> usize {
         use std::mem::size_of;
         self.blocks.capacity() * size_of::<BlockRec>()

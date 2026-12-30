@@ -1,8 +1,8 @@
-//! Förutsägelse inom bilden (ITU-T H.264, 8.3). Grannarna läses ur
-//! bilden själv: raden ovanför och kolumnen till vänster om blocket.
+//! Intra prediction (ITU-T H.264, 8.3). The neighbors are read from
+//! the picture itself: the row above and the column to the left of the block.
 use super::pixel::Pixel;
 
-/// Vilka grannar ett block får använda.
+/// Which neighbors a block may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Avail {
     pub left: bool,
@@ -11,7 +11,7 @@ pub struct Avail {
     pub top_right: bool,
 }
 
-/// Om ett läge för 4x4 eller 8x8 går att använda med de grannarna.
+/// Whether a mode for 4x4 or 8x8 can be used with those neighbors.
 pub fn mode_allowed(mode: u8, a: Avail) -> bool {
     match mode {
         0 | 3 | 7 => a.top,
@@ -22,8 +22,8 @@ pub fn mode_allowed(mode: u8, a: Avail) -> bool {
     }
 }
 
-/// Samma för 16x16 (`chroma` falskt) och för kroma, där 0 och 2 har
-/// bytt plats.
+/// The same for 16x16 (`chroma` false) and for chroma, where 0 and 2 have
+/// switched places.
 pub fn large_mode_allowed(mode: u8, chroma: bool, left: bool, top: bool, top_left: bool) -> bool {
     match (mode, chroma) {
         (0, false) | (2, true) => top,
@@ -34,17 +34,17 @@ pub fn large_mode_allowed(mode: u8, chroma: bool, left: bool, top: bool, top_lef
     }
 }
 
-/// Var hörnet snett upp till vänster står i `Line`.
+/// Where the corner diagonally up to the left is in `Line`.
 const CORNER: usize = 9;
 
-/// Grannarna till ett block i en enda följd: kolumnen till vänster nerifrån
-/// och upp, hörnet, och raden ovanför från vänster till höger. I båda ändar
-/// upprepas det sista provet, som standardens formler gör. Så blir varje
-/// riktning ett utsnitt ur följden, eller ur den filtrerad med två eller tre
-/// steg. 14 bitar gånger fyra ryms i u16.
+/// The neighbors of a block in a single sequence: the column to the left from the bottom
+/// up, the corner, and the row above from left to right. At both ends
+/// the last sample is repeated, as the formulas of the standard do. Every
+/// direction then becomes a section of the sequence, or of it filtered with two or three
+/// taps. 14 bits times four fit in u16.
 type Line = [u16; 32];
 
-/// ( a + b + 1 ) >> 1 för varje prov och nästa.
+/// ( a + b + 1 ) >> 1 for each sample and the next.
 #[inline(always)]
 fn halves(e: &Line) -> Line {
     let mut out = [0; 32];
@@ -54,7 +54,7 @@ fn halves(e: &Line) -> Line {
     out
 }
 
-/// ( a + 2b + c + 2 ) >> 2 runt varje prov.
+/// ( a + 2b + c + 2 ) >> 2 around each sample.
 #[inline(always)]
 fn thirds(e: &Line) -> Line {
     let mut out = [0; 32];
@@ -76,7 +76,7 @@ fn gather<P: Pixel, const N: usize>(plane: &[P], at: usize, stride: usize, a: Av
         for (x, p) in row.iter().enumerate() {
             e[CORNER + 1 + x] = p.get() as u16;
         }
-        // Utan grannen snett upp till höger upprepas den sista.
+        // Without the neighbor diagonally up to the right the last one is repeated.
         let last = e[CORNER + count];
         e[CORNER + 1 + count..].fill(last);
     }
@@ -89,11 +89,11 @@ fn gather<P: Pixel, const N: usize>(plane: &[P], at: usize, stride: usize, a: Av
     e
 }
 
-/// 8.3.2.2.1: grannarna jämnas ut innan ett 8x8-block förutsägs.
+/// 8.3.2.2.1: the neighbors are smoothed before an 8x8 block is predicted.
 fn smooth(e: &Line, a: Avail) -> Line {
     let mut out = thirds(e);
-    // Vid hörnet saknas en granne ibland, och då räknas det sista provet
-    // två gånger till.
+    // At the corner a neighbor is sometimes missing, and then the last sample is counted
+    // two more times.
     let end = |last: u16, next: u16| (3 * last + next + 2) >> 2;
     let (corner, above, beside) = (e[CORNER], e[CORNER + 1], e[CORNER - 1]);
     if !a.top_left {
@@ -107,7 +107,7 @@ fn smooth(e: &Line, a: Avail) -> Line {
         (false, true) => end(corner, beside),
         (false, false) => corner,
     };
-    // Det som inte finns är noll, och ändarna upprepas igen.
+    // What does not exist is zero, and the ends are repeated again.
     if a.top {
         let last = out[CORNER + 16];
         out[CORNER + 17..].fill(last);
@@ -122,12 +122,12 @@ fn smooth(e: &Line, a: Avail) -> Line {
     out
 }
 
-/// Lägena 0 till 8 för ett block om `N` gånger `N` (8.3.1.2 och 8.3.2.2).
+/// Modes 0 to 8 for a block of `N` by `N` (8.3.1.2 and 8.3.2.2).
 #[inline(always)]
 fn fill<P: Pixel, const N: usize>(plane: &mut [P], at: usize, stride: usize, mode: u8, a: Avail, e: &Line, depth: u8) {
     const C: usize = CORNER;
     let rows = plane[at..].chunks_mut(stride).take(N);
-    // Rad `y` är `N` prov ur en följd från en viss plats.
+    // Row `y` is `N` samples from a sequence starting at a certain position.
     let put = |row: &mut [P], from: &Line, start: usize| {
         let from: &[u16; N] = from[start..].first_chunk().unwrap();
         let row: &mut [P; N] = row.first_chunk_mut().unwrap();
@@ -159,8 +159,8 @@ fn fill<P: Pixel, const N: usize>(plane: &mut [P], at: usize, stride: usize, mod
             rows.enumerate().for_each(|(y, row)| put(row, &three, C - y));
         }
         5 => {
-            // Varannan rad ur var sin följd, som får ett nytt prov från
-            // vänster för varje steg neråt.
+            // Alternate rows from a sequence each, which gets a new sample from
+            // the left for every step down.
             let (two, three) = (halves(e), thirds(e));
             let mut lines = [[0; 32]; 2];
             for m in 1..N / 2 {
@@ -172,8 +172,8 @@ fn fill<P: Pixel, const N: usize>(plane: &mut [P], at: usize, stride: usize, mod
             rows.enumerate().for_each(|(y, row)| put(row, &lines[y % 2], C - y / 2));
         }
         6 => {
-            // Från vänster nerifrån: medel av två och av tre om vartannat
-            // upp till hörnet, och sedan raden ovanför.
+            // From the left and the bottom: averages of two and of three alternating
+            // up to the corner, and then the row above.
             let (two, three) = (halves(e), thirds(e));
             let mut line = [0; 32];
             let zero = 2 * (N - 1);
@@ -203,7 +203,7 @@ fn fill<P: Pixel, const N: usize>(plane: &mut [P], at: usize, stride: usize, mod
     }
 }
 
-/// Intra_4x4 för blocket som börjar vid `at`.
+/// Intra_4x4 for the block that starts at `at`.
 pub fn luma4<P: Pixel>(plane: &mut [P], at: usize, stride: usize, mode: u8, a: Avail, depth: u8) {
     let edge = gather::<P, 4>(plane, at, stride, a);
     fill::<P, 4>(plane, at, stride, mode, a, &edge, depth);
@@ -215,7 +215,7 @@ pub fn luma8<P: Pixel>(plane: &mut [P], at: usize, stride: usize, mode: u8, a: A
     fill::<P, 8>(plane, at, stride, mode, a, &edge, depth);
 }
 
-/// Planläget för 16x16 och för kroma (8.3.3.4 och 8.3.4.4).
+/// The plane mode for 16x16 and for chroma (8.3.3.4 and 8.3.4.4).
 fn plane_mode<P: Pixel>(plane: &mut [P], at: usize, stride: usize, w: usize, h: usize, depth: u8) {
     let top = |x: i32| plane[(at as i32 - stride as i32 + x) as usize].get();
     let left = |y: i32| plane[(at as i32 + y * stride as i32 - 1) as usize].get();
@@ -228,7 +228,7 @@ fn plane_mode<P: Pixel>(plane: &mut [P], at: usize, stride: usize, w: usize, h: 
     for y in 0..half_h {
         sum_v += (y + 1) * (left(half_h + y) - left(half_h - 2 - y));
     }
-    // 5 för 16 prov, 34 för 8 och 29 för 4 hade det varit.
+    // 5 for 16 samples, 34 for 8 and it would have been 29 for 4.
     let factor = |size: usize| if size == 16 { 5 } else { 34 };
     let a = 16 * (left(h as i32 - 1) + top(w as i32 - 1));
     let b = (factor(w) * sum_h + 32) >> 6;
@@ -257,7 +257,7 @@ fn copy_left<P: Pixel>(plane: &mut [P], at: usize, stride: usize, w: usize, h: u
     }
 }
 
-/// Intra_16x16. `left` gäller hela kolumnen.
+/// Intra_16x16. `left` applies to the whole column.
 pub fn luma16<P: Pixel>(plane: &mut [P], at: usize, stride: usize, mode: u8, left: bool, top: bool, depth: u8) {
     match mode {
         0 => copy_top(plane, at, stride, 16, 16),
@@ -279,10 +279,10 @@ pub fn luma16<P: Pixel>(plane: &mut [P], at: usize, stride: usize, mode: u8, lef
     }
 }
 
-/// Kroma för ett makroblock som är åtta brett och `h` högt (8 eller 16).
-/// `left` säger om kolumnen till vänster finns, för den övre och den
-/// undre halvan var för sig: i en bild med både fält och helbilder kan
-/// halvorna ha olika grannar.
+/// Chroma for a macroblock that is eight wide and `h` high (8 or 16).
+/// `left` says whether the column to the left exists, for the upper and the
+/// lower half separately: in a picture with both fields and frames the
+/// halves can have different neighbors.
 pub fn chroma<P: Pixel>(plane: &mut [P], at: usize, stride: usize, h: usize, mode: u8, left: [bool; 2], top: bool, depth: u8) {
     match mode {
         0 => {
@@ -292,7 +292,7 @@ pub fn chroma<P: Pixel>(plane: &mut [P], at: usize, stride: usize, h: usize, mod
                 let left = left[usize::from(y0 >= h / 2)];
                 let above: i32 = if top { plane[at - stride + x0..][..4].iter().map(|p| p.get()).sum() } else { 0 };
                 let beside: i32 = if left { (0..4).map(|y| plane[start - x0 + y * stride - 1].get()).sum() } else { 0 };
-                // Blocken längs kanterna tar helst bara sin egen kant.
+                // The blocks along the edges preferably take only their own edge.
                 let (use_top, use_left) = match (x0 > 0, y0 > 0) {
                     (true, false) if top => (true, false),
                     (false, true) if left => (false, true),
@@ -321,7 +321,7 @@ mod tests {
 
     const ALL: Avail = Avail { left: true, top: true, top_left: true, top_right: true };
 
-    /// En bild där varje prov är känt, med blocket på (8, 8).
+    /// A picture where every sample is known, with the block at (8, 8).
     fn picture() -> (Vec<u8>, usize, usize) {
         let stride = 32;
         let plane = (0..stride * 32).map(|i| ((i % stride) * 7 + (i / stride) * 13) as u8).collect();
@@ -346,9 +346,9 @@ mod tests {
         }
     }
 
-    /// Rakt ner i kroma tar raden ovanför och inget annat (8.3.4.3),
-    /// också när bara halva kolumnen till vänster får användas. FFmpeg
-    /// räknar medelvärde där.
+    /// Vertical in chroma takes the row above and nothing else (8.3.4.3),
+    /// also when only half of the column to the left may be used. FFmpeg
+    /// computes an average there.
     #[test]
     fn rakt_ner_i_kroma_ser_inte_at_vanster() {
         let (original, at, stride) = picture();
@@ -372,8 +372,8 @@ mod tests {
         let mut plane = original.clone();
         luma4(&mut plane, at, stride, 2, Avail { left: false, ..ALL }, 8);
         assert_eq!(u32::from(plane[at + 3 * stride + 3]), (top + 2) >> 2);
-        // Kroma: blocket uppe till höger tar bara raden ovanför, det
-        // nere till vänster bara kolumnen bredvid.
+        // Chroma: the block at the top right takes only the row above, the one
+        // at the bottom left only the column beside it.
         let mut plane = original.clone();
         chroma(&mut plane, at, stride, 8, 0, [true, true], true, 8);
         let above: u32 = original[at - stride + 4..][..4].iter().map(|&p| u32::from(p)).sum();
@@ -381,7 +381,7 @@ mod tests {
         let beside: u32 = (4..8).map(|y| u32::from(original[at + y * stride - 1])).sum();
         assert_eq!(u32::from(plane[at + 4 * stride]), (beside + 2) >> 2);
         assert_eq!(u32::from(plane[at + 4 * stride + 4]), (above + beside + 4) >> 3);
-        // Utan den undre halvans vänsterkant tar blocket där raden ovanför.
+        // Without the left edge of the lower half the block there takes the row above.
         let mut plane = original.clone();
         chroma(&mut plane, at, stride, 8, 0, [true, false], true, 8);
         let first: u32 = original[at - stride..][..4].iter().map(|&p| u32::from(p)).sum();
@@ -389,9 +389,9 @@ mod tests {
         assert_eq!(u32::from(plane[at + 4 * stride + 4]), (above + 2) >> 2);
     }
 
-    /// Medelvärdet i 4:2:2 när bara den övre halvan av kolumnen till
-    /// vänster får användas: ett fält bredvid ett par helbilder där det
-    /// undre är inter (tabell 6-4 och 8.3.4). FFmpeg delar på fel rad.
+    /// The average in 4:2:2 when only the upper half of the column to the
+    /// left may be used: a field next to a pair of frames where the
+    /// lower one is inter (table 6-4 and 8.3.4). FFmpeg splits at the wrong row.
     #[test]
     fn halva_vansterkanten_i_422() {
         let (original, at, stride) = picture();
@@ -402,7 +402,7 @@ mod tests {
             assert!((0..4).all(|row| plane[at + (y + row) * stride + x..][..4].iter().all(|&p| p == first)), "blocket vid ({x}, {y})");
             u32::from(first)
         };
-        // Utan raden ovanför: kolumnen där den finns, annars mitten.
+        // Without the row above: the column where it exists, otherwise the middle value.
         let mut plane = original.clone();
         chroma(&mut plane, at, stride, 16, 0, [true, false], false, 8);
         for y in [0, 4] {
@@ -411,7 +411,7 @@ mod tests {
         for y in [8, 12] {
             assert_eq!([block(&plane, 0, y), block(&plane, 4, y)], [128; 2], "rad {y}");
         }
-        // Med raden ovanför tar den undre halvan bara den.
+        // With the row above the lower half takes only that.
         let mut plane = original.clone();
         chroma(&mut plane, at, stride, 16, 0, [true, false], true, 8);
         assert_eq!(block(&plane, 0, 0), (above(0) + beside(0) + 4) >> 3);
@@ -425,13 +425,13 @@ mod tests {
 
     #[test]
     fn sneda_lagen_pa_en_jamn_lutning() {
-        // På en bild som lutar jämnt åt ett håll ger alla lägen som läser
-        // längs lutningen samma värden som bilden själv har.
+        // On a picture that slopes evenly in one direction all modes that read
+        // along the slope give the same values as the picture itself has.
         let stride = 32;
         let flat: Vec<u16> = (0..stride * 32).map(|i| 100 + (i % stride) as u16 + (i / stride) as u16).collect();
         let at = 8 * stride + 8;
-        // Diagonalt ner åt vänster följer linjerna där x + y är lika:
-        // provet är det som står på raden ovanför, x + y + 1 steg bort.
+        // Diagonal down left follows the lines where x + y is equal:
+        // the sample is the one on the row above, x + y + 1 steps away.
         let mut plane = flat.clone();
         luma4(&mut plane, at, stride, 3, ALL, 10);
         for y in 0..4 {
@@ -439,9 +439,9 @@ mod tests {
                 assert_eq!(plane[at + y * stride + x], flat[at - stride + x + y + 1], "{x} {y}");
             }
         }
-        // Diagonalt ner åt höger: p[x, y] = p[x - 1, y - 1], och på en
-        // jämn lutning är trepunktsmedlet värdet i mitten. Hörnet har
-        // två grannar som båda är ett större, så diagonalen blir det.
+        // Diagonal down right: p[x, y] = p[x - 1, y - 1], and on an
+        // even slope the three-point average is the value in the middle. The corner has
+        // two neighbors that are both one larger, so the diagonal becomes that.
         let mut plane = flat.clone();
         luma8(&mut plane, at, stride, 4, ALL, 10);
         let source = |x: i32, y: i32| i32::from(flat[(at as i32 + y * stride as i32 + x) as usize]);
@@ -452,7 +452,7 @@ mod tests {
                 assert_eq!(i32::from(plane[at + y as usize * stride + x as usize]), want, "{x} {y}");
             }
         }
-        // Planläget återger en jämn lutning exakt.
+        // The plane mode reproduces an even slope exactly.
         let mut plane = flat.clone();
         luma16(&mut plane, at, stride, 3, true, true, 10);
         let mut chroma_plane = flat.clone();
@@ -473,10 +473,10 @@ mod tests {
         assert!(!large_mode_allowed(3, true, true, true, false) && !large_mode_allowed(2, true, true, false, true));
     }
 
-    /// Den enkla koden, rakt efter formlerna: facit.
+    /// The plain code, straight from the formulas: the reference.
     ///
-    /// Grannarna till ett block om `n` gånger `n`: hörnet och sedan raden
-    /// ovanför i `top`, hörnet och sedan kolumnen till vänster i `left`.
+    /// The neighbors of a block of `n` by `n`: the corner and then the row
+    /// above in `top`, the corner and then the column to the left in `left`.
     struct Edge {
         top: [i32; 17],
         left: [i32; 9],
@@ -494,7 +494,7 @@ mod tests {
                 edge.top[1 + x] = row[x].get();
             }
             for x in n..2 * n {
-                // Utan grannen snett upp till höger upprepas den sista.
+                // Without the neighbor diagonally up to the right the last one is repeated.
                 edge.top[1 + x] = if a.top_right { row[x].get() } else { edge.top[n] };
             }
         }
@@ -506,7 +506,7 @@ mod tests {
         edge
     }
 
-    /// 8.3.2.2.1: grannarna jämnas ut innan ett 8x8-block förutsägs.
+    /// 8.3.2.2.1: the neighbors are smoothed before an 8x8 block is predicted.
     fn smooth_plain(edge: &Edge, a: Avail) -> Edge {
         let (t, l) = (&edge.top, &edge.left);
         let mut out = Edge { top: *t, left: *l };
@@ -536,14 +536,14 @@ mod tests {
         out
     }
 
-    /// Lägena 0 till 8 för ett block om `n` gånger `n` (8.3.1.2 och 8.3.2.2).
+    /// Modes 0 to 8 for a block of `n` by `n` (8.3.1.2 and 8.3.2.2).
     fn fill_plain<P: Pixel>(plane: &mut [P], at: usize, stride: usize, n: usize, mode: u8, a: Avail, edge: &Edge, depth: u8) {
         let (t, l) = (&edge.top, &edge.left);
         let avg2 = |a: i32, b: i32| (a + b + 1) >> 1;
         let avg3 = |a: i32, b: i32, c: i32| (a + 2 * b + c + 2) >> 2;
         let ni = n as i32;
         let value = |x: i32, y: i32| -> i32 {
-            // t[1 + x] är p[x, -1] och l[1 + y] är p[-1, y].
+            // t[1 + x] is p[x, -1] and l[1 + y] is p[-1, y].
             let (tx, ly) = (|x: i32| t[(1 + x) as usize], |y: i32| l[(1 + y) as usize]);
             match mode {
                 0 => tx(x),

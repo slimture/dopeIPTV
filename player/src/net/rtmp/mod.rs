@@ -1,6 +1,6 @@
-//! RTMP och RTMPS, för att titta. Skrivet efter Adobes öppna beskrivning (1.0) och
-//! utökningen "Enhanced RTMP", ingen kod kopierad. Ljudet och bilden är desamma
-//! som i en FLV-fil, så de lämnas vidare som en sådan.
+//! RTMP and RTMPS, for watching. Written from Adobe's open specification (1.0) and the extension
+//! "Enhanced RTMP", no code copied. The sound and the picture are the same as in an FLV file, so they
+//! are passed on as one.
 use super::error::{Cause, Error, Kind};
 use super::http::{Client, tunnel};
 use super::line::{self, Direct, Line};
@@ -14,33 +14,33 @@ mod amf;
 mod chunks;
 
 const HANDSHAKE: usize = 1536;
-/// Så mycket får servern skicka innan den vill höra av oss.
+/// This much the server may send before it wants to hear from us.
 const WINDOW: u32 = 2_500_000;
 const MAX_REDIRECTS: usize = 5;
-/// Sändningen, eller filmen om det inte är en.
+/// The live stream, or the film if it is not one.
 const LIVE_OR_FILM: f64 = -2000.0;
-/// Så vill vi att servern håller i förråd åt oss, i millisekunder.
+/// This much we want the server to keep buffered for us, in milliseconds.
 const AHEAD: u32 = 3000;
-/// Varje ljud och bild i FLV har så mycket före sig, och filen så här.
+/// Each sound and picture in FLV has this much before it, and the file this.
 const TAG: usize = 11;
 const FLV: [u8; 13] = [b'F', b'L', b'V', 1, 5, 0, 0, 0, 9, 0, 0, 0, 0];
 
 #[derive(Clone)]
 pub struct Address {
-    /// Datorn och porten. `https` är RTMPS.
+    /// The host and the port. `https` is RTMPS.
     url: Url,
     app: String,
     stream: String,
-    /// Vad servern får höra om adressen, och egna rader som `swfUrl`.
+    /// What the server is told about the address, and our own lines such as `swfUrl`.
     own: Vec<(&'static str, String)>,
 }
 
 impl Address {
-    /// `rtmp://dator/app/ström`, och sedan kanske `namn=värde` med mellanslag emellan.
+    /// `rtmp://host/app/stream`, and then perhaps `name=value` with spaces between.
     fn parse(text: &str) -> Result<Self, Error> {
         let bad = |why| Error::from(Kind::Address(why));
         let mut words = text.split_whitespace();
-        let (scheme, rest) = words.next().and_then(|w| w.split_once("://")).ok_or(bad("protokollet saknas"))?;
+        let (scheme, rest) = words.next().and_then(|w| w.split_once("://")).ok_or(bad("the protocol is missing"))?;
         let secure = scheme.eq_ignore_ascii_case("rtmps");
         let (place, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
         let mut url = Url::parse(&format!("http{}://{place}/", if secure { "s" } else { "" }))?;
@@ -50,7 +50,7 @@ impl Address {
         }
         url.auth = None;
         let path = path.strip_prefix('/').unwrap_or(path);
-        // Appen är en eller två delar: `app/ström` eller `app/plats/ström`.
+        // The app is one or two parts: `app/stream` or `app/place/stream`.
         let plain = path.split('?').next().unwrap_or("");
         let slashes: Vec<usize> = plain.match_indices('/').map(|m| m.0).collect();
         let cut = match slashes[..] {
@@ -72,12 +72,12 @@ impl Address {
             }
         }
         if [&this.app, &this.stream].iter().any(|t| t.len() > 4096) {
-            return Err(bad("för lång"));
+            return Err(bad("too long"));
         }
         Ok(this)
     }
 
-    /// Det som servern känner igen platsen på.
+    /// What the server recognizes the place by.
     fn place(&self) -> String {
         if let Some((_, own)) = self.own.iter().find(|o| o.0 == "tcUrl") {
             return own.clone();
@@ -88,7 +88,7 @@ impl Address {
     }
 }
 
-/// Filmer heter något annat för servern än i adressen.
+/// Films have another name for the server than in the address.
 fn named(stream: &str) -> String {
     let (name, query) = stream.split_at(stream.find('?').unwrap_or(stream.len()));
     match name.rsplit_once('.').map(|(before, end)| (before, end.to_ascii_lowercase())) {
@@ -103,23 +103,23 @@ struct Session {
     reader: Reader,
     input: Vec<u8>,
     at: usize,
-    /// Så mycket har kommit, så mycket har vi berättat om, och så ofta vill servern veta.
+    /// How much has arrived, how much we have reported, and how often the server wants to know.
     taken: u32,
     told: u32,
     window: u32,
-    /// Ljud, bild och texter, som i en FLV-fil.
+    /// Sound, pictures and texts, as in an FLV file.
     ready: Vec<u8>,
     given: usize,
-    /// Så länge har det varit tyst medan vi väntat, och om något har kommit än.
+    /// How long it has been silent while we waited, and whether anything has arrived yet.
     quiet: Duration,
     begun: bool,
-    /// Det är en film med en längd, och så här långt har vi kommit, i millisekunder.
+    /// It is a film with a length, and how far we have come, in milliseconds.
     film: bool,
     latest: u32,
     over: bool,
 }
 
-/// Vad servern tyckte om ett kommando.
+/// What the server thought of a command.
 struct Reply {
     values: Vec<Value>,
 }
@@ -137,7 +137,7 @@ impl Reply {
         self.info().get("code").and_then(Value::str).unwrap_or("")
     }
 
-    /// Felet, med det servern själv säger om det.
+    /// The error, with what the server itself says about it.
     fn error(&self) -> Error {
         let about = self.info().get("description").and_then(Value::str).unwrap_or("");
         let status = match self.code().rsplit('.').next().unwrap_or("") {
@@ -164,7 +164,7 @@ impl line::Session for Session {
             let Some(to) = session.begin(client, &address, from)? else { return Ok(session) };
             let own = std::mem::take(&mut address.own);
             let new = Address::parse(&to)?;
-            // Säger den bara vilken app det är gäller samma ström.
+            // If it only says which app it is, the same stream applies.
             let stream = if new.stream.is_empty() { address.stream } else { new.stream };
             address = Address { stream, own: own.into_iter().filter(|o| o.0 != "tcUrl").collect(), ..new };
         }
@@ -197,7 +197,7 @@ impl line::Session for Session {
                         self.status(&reply)?;
                     }
                 }
-                // Några servrar stänger bara när filmen är slut.
+                // Some servers just close when the film is over.
                 Err(error) if error.kind == Kind::Closed && self.film => self.over = true,
                 Err(error) => return Err(error),
             }
@@ -226,7 +226,7 @@ impl Session {
             stream, reader: Reader::new(), input: Vec::new(), at: 0, taken: 0, told: 0, window: WINDOW, ready: FLV.to_vec(), given: 0,
             quiet: Duration::ZERO, begun: false, film: false, latest: 0, over: false,
         };
-        // Version 3, tiden noll och något som ser slumpat ut. Servern skickar tillbaka det.
+        // Version 3, time zero and something that looks random. The server sends it back.
         let mut hello = vec![0; 1 + HANDSHAKE];
         hello[0] = 3;
         hello.iter_mut().enumerate().skip(9).for_each(|(n, b)| *b = (n * 167 >> 3) as u8);
@@ -235,7 +235,7 @@ impl Session {
             this.fill(deadline)?;
         }
         if this.input[0] != 3 {
-            return Err(Kind::Malformed("inte RTMP").into());
+            return Err(Kind::Malformed("not RTMP").into());
         }
         let theirs = this.input[1..=HANDSHAKE].to_vec();
         this.stream.write_all(&theirs, deadline)?;
@@ -258,7 +258,7 @@ impl Session {
         if result? == 0 { Err(Kind::Closed.into()) } else { Ok(()) }
     }
 
-    /// Nästa hela meddelande.
+    /// The next complete message.
     fn message(&mut self, deadline: Instant) -> Result<Message, Error> {
         loop {
             match self.reader.next(&self.input[self.at..])? {
@@ -283,7 +283,7 @@ impl Session {
         self.send(if stream > 0 { 8 } else { 3 }, chunks::COMMAND, stream, data, deadline)
     }
 
-    /// Ansluter till appen och startar strömmen. Kan i stället ge en ny adress.
+    /// Connects to the app and starts the stream. Can give a new address instead.
     fn begin(&mut self, client: &Client, address: &Address, from: f64) -> Result<Option<String>, Error> {
         let deadline = Instant::now() + client.options.response_timeout;
         let text = |name: &str, value: &str| (name.to_owned(), Value::text(value));
@@ -311,7 +311,7 @@ impl Session {
         let start = if from > 0.0 { from * 1000.0 } else { LIVE_OR_FILM };
         self.command(stream, &[Value::text("play"), Value::Number(3.0), Value::Null, Value::text(&address.stream), Value::Number(start)], deadline)?;
         self.send(2, chunks::EVENT, 0, [&[0, 3][..], &stream.to_be_bytes(), &AHEAD.to_be_bytes()].concat(), deadline)?;
-        // Först när det börjar vet vi om den finns. Några säger inget utan sänder bara.
+        // Only when it starts do we know whether it exists. Some say nothing and just send.
         while !self.over {
             in_time(deadline)?;
             let message = self.message(deadline)?;
@@ -327,7 +327,7 @@ impl Session {
         Ok(None)
     }
 
-    /// Svaret på kommandot med det numret. Det som kommer emellan tas om hand.
+    /// The answer to the command with that number. What comes in between is handled.
     fn answer(&mut self, number: f64, deadline: Instant) -> Result<Reply, Error> {
         loop {
             in_time(deadline)?;
@@ -341,7 +341,7 @@ impl Session {
         }
     }
 
-    /// Ett besked om strömmen.
+    /// A notice about the stream.
     fn status(&mut self, reply: &Reply) -> Result<(), Error> {
         match reply.code() {
             "NetStream.Play.Stop" | "NetStream.Play.Complete" | "NetStream.Play.UnpublishNotify" => self.over = true,
@@ -354,7 +354,7 @@ impl Session {
         Ok(())
     }
 
-    /// Tar hand om ett meddelande. Ett svar eller besked lämnas tillbaka.
+    /// Handles a message. An answer or notice is returned.
     fn take(&mut self, message: Message, deadline: Instant) -> Result<Option<Reply>, Error> {
         if self.taken.wrapping_sub(self.told) >= self.window / 2 {
             self.told = self.taken;
@@ -363,7 +363,7 @@ impl Session {
         let Message { kind, time, data, .. } = message;
         match (kind, &data[..]) {
             (chunks::WINDOW, [a, b, c, d, ..]) => self.window = u32::from_be_bytes([*a, *b, *c, *d]).max(1000),
-            // Är vi kvar?
+            // Are we still here?
             (chunks::EVENT, [0, 6, rest @ ..]) => self.send(2, chunks::EVENT, 0, [&[0, 7], rest].concat(), deadline)?,
             (chunks::EVENT, [0, 1, ..]) if self.film => self.over = true,
             (chunks::SOUND | chunks::PICTURE, [_, ..]) => self.tag(kind, time, &data),
@@ -388,7 +388,7 @@ impl Session {
                     self.film |= length.is_some_and(|l| l > 1.0);
                     self.tag(chunks::DATA, time, data);
                 } else if values.first().and_then(Value::str) == Some("onStatus") {
-                    // Slutet på en film sägs så.
+                    // This is how the end of a film is announced.
                     return Ok(Some(Reply { values: vec![Value::text("onStatus"), Value::Null, Value::Null, values.into_iter().nth(1).unwrap_or(Value::Null)] }));
                 }
             }
@@ -401,7 +401,7 @@ impl Session {
         Ok(None)
     }
 
-    /// Som i en fil: sorten, längden, tiden, innehållet och längden en gång till.
+    /// As in a file: the kind, the length, the time, the content and the length once more.
     fn tag(&mut self, kind: u8, time: u32, data: &[u8]) {
         let [far, high, middle, low] = time.to_be_bytes();
         let size = data.len() as u32;
@@ -414,12 +414,12 @@ impl Session {
     }
 }
 
-/// Annat än svaret kan komma hur länge som helst, och då väntar läsningen aldrig.
+/// Things other than the answer can keep coming forever, and then the read never waits.
 fn in_time(deadline: Instant) -> Result<(), Error> {
     if Instant::now() >= deadline { Err(Kind::Timeout.into()) } else { Ok(()) }
 }
 
-/// Är det en sådan adress?
+/// Is it such an address?
 pub fn is_rtmp(address: &str) -> bool {
     address.trim_start().split_once("://").is_some_and(|(s, _)| s.eq_ignore_ascii_case("rtmp") || s.eq_ignore_ascii_case("rtmps"))
 }

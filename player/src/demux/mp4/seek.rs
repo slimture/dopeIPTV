@@ -1,8 +1,8 @@
-//! Hopp i en fil. Vi räknar ut var det ska läsas, anroparen läser.
+//! Seeking in a file. We work out where to read, the caller reads.
 //!
-//! En vanlig fil har allt som behövs i `moov`. I en fil i bitar används ett
-//! register (`sidx` först eller `mfra` sist), annars halveras filen tills rätt
-//! bit är hittad. Därifrån läses bara huvudena tills rätt nyckelbild är funnen.
+//! An ordinary file has everything needed in `moov`. In a fragmented file an index is used (`sidx`
+//! first or `mfra` last), otherwise the file is halved until the right fragment is found. From there
+//! only the headers are read until the right key frame is found.
 use super::boxes::Fields;
 use super::codec::Medium;
 use super::fragment::{self, Part};
@@ -11,21 +11,21 @@ use super::{Mode, Mp4Demuxer, NEAR, Stream, TICKS};
 
 const FIRST_STEP_BACK: u64 = 4 << 20;
 const MOST_PROBED: u64 = 4 << 20;
-/// Så många bitar kommer vi ihåg var de ligger.
+/// We remember the positions of this many fragments.
 const MAX_MARKS: usize = 1 << 16;
 const MAX_SOUNDS: usize = 64;
-/// Så långt före bilden börjar ljudet.
+/// The audio starts this long before the picture.
 const SOUND_BEFORE: i64 = TICKS / 10;
 
-/// En bit vi vet var den ligger.
+/// A fragment whose position we know.
 struct Mark {
     offset: u64,
     time: i64,
-    /// Från ett register: ingen bit ligger mellan den här och nästa.
+    /// From an index: no fragment lies between this one and the next.
     exact: bool,
 }
 
-/// En bit att landa på, och spårens klockor där.
+/// A fragment to land on, and the clocks of the tracks there.
 #[derive(Clone)]
 pub(super) struct Spot {
     offset: u64,
@@ -34,21 +34,21 @@ pub(super) struct Spot {
 
 #[derive(Default)]
 pub struct Seeking {
-    /// Hit ska anroparen gå.
+    /// The caller should go here.
     pub jump: Option<u64>,
     pub(super) step: Step,
-    /// I 90 kHz.
+    /// In 90 kHz.
     target: i64,
-    /// Filens längd, när anroparen vet den.
+    /// The length of the file, when the caller knows it.
     length: Option<u64>,
     marks: Vec<Mark>,
     first: Option<u64>,
     index_done: bool,
-    /// Bitarna säger inte när de börjar, så alla måste gås igenom.
+    /// The fragments do not say when they start, so all of them must be gone through.
     untimed: bool,
-    /// Bild och ljud ligger i skilda bitar.
+    /// Picture and audio are in separate fragments.
     pub(super) split: bool,
-    /// Ljudet ska börja där bilden börjar, inte först vid målet.
+    /// The audio must start where the picture starts, not only at the target.
     whole: bool,
 }
 
@@ -56,23 +56,23 @@ pub struct Seeking {
 pub(super) enum Step {
     #[default]
     Idle,
-    /// Filens huvud är inte läst än.
+    /// The header of the file has not been read yet.
     Header,
-    /// Sista lådan, som säger var registret börjar.
+    /// The last box, which says where the index starts.
     Tail { length: u64 },
     Index,
     Probe { low: u64, high: u64, at: u64 },
-    /// Letar nyckelbilden och ljudet, från en bit och framåt.
+    /// Searching for the key frame and the audio, from a fragment and onward.
     Scan { from: u64, key: Option<(Spot, i64)>, sounds: Vec<(Spot, i64)>, back: u64 },
-    /// Hittades inte från `before`: gå längre tillbaka.
+    /// Not found from `before`: go further back.
     Back { before: u64, back: u64 },
     Land { gate: Option<i64>, clocks: Vec<i64> },
-    /// Inget hopp, utan en titt på slutet för längdens skull.
+    /// Not a seek, but a look at the end to find the length.
     Length(super::length::Look),
 }
 
 impl Seeking {
-    /// Pågår ett hopp? Då lämnas inga paket ut.
+    /// Is a seek in progress? Then no packets are handed out.
     pub fn active(&self) -> bool {
         !matches!(self.step, Step::Idle | Step::Header)
     }
@@ -94,7 +94,7 @@ impl Mp4Demuxer {
         self.plan();
     }
 
-    /// Ligger tiden i `moov`, och inte i en bit?
+    /// Is the time in `moov`, and not in a fragment?
     fn in_tables(&self) -> bool {
         let Some(main) = self.main() else { return !self.fragmented };
         let stream = &self.streams[main];
@@ -102,7 +102,7 @@ impl Mp4Demuxer {
         !self.fragmented || stream.table.count > 0 && self.seeking.target < stream.ticks(end, &stream.edits[0])
     }
 
-    /// `moov` är läst. Har någon redan bett om ett hopp?
+    /// `moov` has been read. Has someone already asked for a seek?
     pub(super) fn movie_found(&mut self) {
         if matches!(self.seeking.step, Step::Header) && self.in_tables() {
             self.plan();
@@ -115,7 +115,7 @@ impl Mp4Demuxer {
         self.seeking = Seeking { step, target, length, whole, ..Seeking::default() };
     }
 
-    /// Spåret som hoppen rättar sig efter: helst bilden.
+    /// The track that seeking goes by: preferably the picture.
     pub(super) fn main(&self) -> Option<usize> {
         self.pick(Medium::Video).or_else(|| self.pick(Medium::Audio))
     }
@@ -139,7 +139,7 @@ impl Mp4Demuxer {
             self.seeking.step = Step::Idle;
             return self.plan_tables();
         }
-        // Proven i `moov` ligger alla före.
+        // The samples in `moov` are all before.
         self.streams.iter_mut().for_each(|s| s.edit = s.edits.len());
         (self.mode, self.resume) = (Mode::Walk, None);
         let first = self.seeking.first.unwrap_or(0);
@@ -170,12 +170,12 @@ impl Mp4Demuxer {
         let named = self.chapters.last().is_none_or(|c| c.title.is_some());
         if let Some(main) = main.filter(|&m| self.streams[m].medium == Medium::Video) {
             let (key, shown) = self.streams[main].go_to(target).unwrap_or((target, None));
-            // Är det långt mellan bilderna ska ljudet ändå finnas från den första.
+            // If the pictures are far apart there must still be audio from the first one.
             target = target.min(if self.seeking.whole { key } else { shown.unwrap_or(target).max(target - 10 * TICKS) });
         }
         for (at, (stream, track)) in self.streams.iter_mut().zip(&self.tracks).enumerate() {
             if stream.titles.is_some() {
-                // Hann namnen inte läsas görs det nu, om de ligger samlade.
+                // If there was no time to read the names it is done now, if they are stored together.
                 stream.edit = if stream.titles == Some(true) && !named { 0 } else { stream.edits.len() };
                 stream.place = stream.table.find(stream.edits.first().map_or(0, |e| e.first));
                 continue;
@@ -195,7 +195,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Hoppar som en del av letandet.
+    /// Jumps as part of the search.
     fn leave(&mut self, offset: u64, step: Step) {
         self.go(offset);
         self.searching = matches!(step, Step::Probe { .. } | Step::Back { .. });
@@ -224,7 +224,7 @@ impl Mp4Demuxer {
         if at <= first { self.scan(first, back) } else { self.leave(at, Step::Back { before, back }) }
     }
 
-    /// Vi har sett tillräckligt: landa, eller leta tidigare i filen.
+    /// We have seen enough: land, or search earlier in the file.
     fn scanned(&mut self) {
         let Step::Scan { from, key, sounds, back } = std::mem::take(&mut self.seeking.step) else { return };
         let begins = key.as_ref().map(|k| k.1).filter(|_| self.seeking.whole).unwrap_or(self.seeking.target);
@@ -233,7 +233,7 @@ impl Mp4Demuxer {
         if (key.is_none() || silent) && self.seeking.first.is_some_and(|f| from > f) {
             return self.step_back(from, back);
         }
-        // Bilden före den första biten kan ligga i `moov`.
+        // The picture before the first fragment can be in `moov`.
         if key.is_none() && self.main().is_some_and(|m| self.streams[m].table.count > 0) {
             return self.plan_tables();
         }
@@ -248,7 +248,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Ett huvud för en bit. Sant när det bara lästes för att leta.
+    /// A header for a fragment. True when it was only read for the search.
     pub(super) fn fragment_seen(&mut self, offset: u64, parts: &[Part]) -> bool {
         self.seeking.first.get_or_insert(offset);
         if matches!(self.seeking.step, Step::Header) {
@@ -281,7 +281,7 @@ impl Mp4Demuxer {
             &mut Step::Probe { low, high, at } => {
                 match time {
                     _ if offset >= high => self.narrow(low, at),
-                    // Biten har bara annat: titta på nästa.
+                    // The fragment only has other things: look at the next one.
                     None => {}
                     Some((false, _)) => {
                         self.seeking.untimed = true;
@@ -301,7 +301,7 @@ impl Mp4Demuxer {
             Step::Scan { key, sounds, .. } => {
                 let spot = || Spot { offset, clocks: self.streams.iter().map(|s| s.clock).collect() };
                 if let Some((_, time)) = heard.filter(|h| h.1 <= target - SOUND_BEFORE) {
-                    // Bara den sista före varje nyckelbild kan behövas.
+                    // Only the last one before each key frame can be needed.
                     if sounds.len() > 1 && (sounds.len() > MAX_SOUNDS || key.as_ref().is_some_and(|k| sounds[1].1 <= k.1 - SOUND_BEFORE)) {
                         sounds.remove(0);
                     }
@@ -330,7 +330,8 @@ impl Mp4Demuxer {
                     stream.lost = true;
                     stream.gate = gate.filter(|_| stream.medium == Medium::Video || Some(at) == main);
                 }
-                // Utan egna tider räknas de från klockorna, och då måste huvudet läsas om.
+                // Without times of their own they are counted from the clocks, and then the header must be read
+                // again.
                 if parts.iter().any(|p| !p.timed) && self.streams.iter().zip(&clocks).any(|(s, c)| s.clock != *c) {
                     self.streams.iter_mut().zip(&clocks).for_each(|(s, c)| s.clock = *c);
                     self.leave(offset, Step::Land { gate, clocks });
@@ -348,7 +349,7 @@ impl Mp4Demuxer {
             known.exact |= exact;
             return;
         }
-        // Tider som går baklänges skulle göra listan oanvändbar.
+        // Times that go backward would make the list useless.
         let fits = (at == 0 || marks[at - 1].time <= time) && marks.get(at).is_none_or(|m| m.time >= time);
         if fits {
             marks.insert(at, Mark { offset, time, exact });
@@ -376,7 +377,7 @@ impl Mp4Demuxer {
         };
         let end = ticks(found.end);
         let marks: Vec<_> = found.entries.iter().map(|&(time, offset)| (ticks(time), offset)).collect();
-        // Ett register med en enda bit ligger framför varje bit, och säger inget om resten.
+        // An index with a single fragment comes before each fragment, and says nothing about the rest.
         let whole = marks.len() > 1;
         if whole && self.fragmented && end > 0 {
             self.stated = self.stated.max(Some(end as u64));
@@ -393,7 +394,7 @@ impl Mp4Demuxer {
     }
 
     pub(super) fn random_access(&mut self, data: &[u8]) {
-        self.length.open = false; // Registret skrivs sist, så filen är färdig.
+        self.length.open = false; // The index is written last, so the file is finished.
         if self.looks_at_end() {
             return self.end_index(data);
         }
@@ -413,7 +414,7 @@ impl Mp4Demuxer {
         self.plan();
     }
 
-    /// `mfro`: hur långt registret är.
+    /// `mfro`: how long the index is.
     pub(super) fn tail(&mut self, data: &[u8]) {
         let Step::Tail { length } = self.seeking.step else { return };
         let size = Fields::full(data).and_then(|(_, _, mut f)| f.u32()).map(u64::from);
@@ -423,7 +424,7 @@ impl Mp4Demuxer {
         }
     }
 
-    /// Låg det något annat än väntat dit vi hoppade?
+    /// Was there something other than expected where we jumped?
     pub(super) fn wrong_landing(&mut self, kind: &[u8]) -> bool {
         let wrong = match self.seeking.step {
             Step::Tail { .. } => kind != b"mfro",
@@ -436,8 +437,8 @@ impl Mp4Demuxer {
         wrong
     }
 
-    /// Bitarna kan vara stora. Hellre prova tidigare än läsa länge: från den
-    /// biten letas det ändå framåt.
+    /// The fragments can be large. Better to try earlier than to read for long: from that fragment the
+    /// search goes forward anyway.
     pub(super) fn far_from_probe(&mut self) -> bool {
         let far = match &self.seeking.step {
             Step::Probe { at, .. } => self.position > at.saturating_add(MOST_PROBED),
@@ -447,7 +448,7 @@ impl Mp4Demuxer {
         far && self.end_reached()
     }
 
-    /// Slut på data. Under ett hopp är det också ett svar.
+    /// End of data. During a seek that is also an answer.
     pub(super) fn end_reached(&mut self) -> bool {
         match self.seeking.step {
             Step::Idle | Step::Header => return false,
@@ -466,8 +467,8 @@ impl Mp4Demuxer {
 }
 
 impl Stream {
-    /// Ställer tabellen vid en tid i filmen: på nyckelbilden före för bild.
-    /// Ger tiden för den och för bilden som visas vid `target`.
+    /// Sets the table to a time in the film: at the key frame before for picture. Gives the time of that
+    /// one and of the picture shown at `target`.
     fn go_to(&mut self, target: i64) -> Option<(i64, Option<i64>)> {
         self.gate = None;
         let after = self.edits.partition_point(|e| self.ticks(e.media, e) <= target);
@@ -481,11 +482,11 @@ impl Stream {
         let (sample, shown) = if self.medium == Medium::Video {
             let key = key_shown_by(&self.table, time, edit.first).min(last);
             let near = self.table.at(time.saturating_sub(self.table.least_shift.into())).min(last);
-            // Det räcker att titta på de senaste: bilder byter inte plats längre än så.
+            // It is enough to look at the latest ones: pictures do not change places further than that.
             let shown = (near.saturating_sub(64).max(key)..=near).map(|s| self.table.show(s)).filter(|&s| s <= time).max();
             (key, shown.map(|s| self.ticks(s, &edit)))
         } else {
-            // TrueHD har också nyckelramar.
+            // TrueHD also has key frames.
             let near = self.table.at(time);
             (self.table.aligned(self.table.key_before(near).unwrap_or(0)).clamp(edit.first, last), None)
         };
@@ -493,7 +494,7 @@ impl Stream {
         Some((self.ticks(self.table.show(sample), &edit), shown))
     }
 
-    /// Den sista nyckelbilden i en bit som visas vid eller före `target`.
+    /// The last key frame in a fragment shown at or before `target`.
     fn key_in(&self, run: &fragment::Run, target: i64) -> Option<i64> {
         let mut run = run.clone();
         let mut best = None;

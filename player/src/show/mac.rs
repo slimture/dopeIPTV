@@ -1,5 +1,5 @@
-//! Visningen på en Mac, i ett NSOpenGLContext som programmet har satt på sin vy. Vyn,
-//! storleken och `update` hör till fönstrets tråd och görs av programmet.
+//! Display on a Mac, in an NSOpenGLContext that the program has set on its view. The view, the size
+//! and `update` belong to the window's thread and are handled by the program.
 use super::Screen;
 use crate::apple::objc::{Own, Pool, Raw, class, send};
 use crate::library::{self, library};
@@ -27,15 +27,15 @@ unsafe extern "C" {
     fn mach_timebase_info(out: *mut Timebase) -> i32;
 }
 
-/// Tråden väcks på den tid den har bett om. Går det inte är den som förut.
+/// The thread is woken at the time it has asked for. If that does not work it stays as before.
 pub(super) fn punctual() {
     const TIME_CONSTRAINT: u32 = 2;
     let mut base = Timebase { up: 1, down: 1 };
-    // SAFETY: gäller bara trådens egen turordning, och pekarna gäller under anropen.
+    // SAFETY: affects only the thread's own scheduling, and the pointers are valid during the calls.
     unsafe {
         mach_timebase_info(&mut base);
         let ticks = |us: u64| (us * 1000 * u64::from(base.down) / u64::from(base.up.max(1))) as u32;
-        // Hur ofta, hur mycket arbete, hur fort det ska vara klart, och att andra får avbryta.
+        // How often, how much work, how soon it must be done, and that others may interrupt.
         thread_policy_set(mach_thread_self(), TIME_CONSTRAINT, [ticks(8000), ticks(2000), ticks(6000), 1].as_ptr(), 4);
     }
 }
@@ -44,26 +44,26 @@ pub struct Mac {
     context: Own,
     cgl: *const c_void,
     library: *mut c_void,
-    /// Bildens egen andel av det som systemet släpper av sig självt.
+    /// The picture's own share of what the system releases by itself.
     pool: Option<Pool>,
 }
 
-// SAFETY: sammanhanget används bara med sitt lås taget, så som Apple beskriver för
-// OpenGL på flera trådar. `pool` är tom när den flyttas.
+// SAFETY: the context is used only with its lock held, as Apple describes for
+// OpenGL on several threads. `pool` is empty when it moves.
 unsafe impl Send for Mac {}
 
 impl Mac {
     /// # Safety
-    /// `context` är noll eller ett levande NSOpenGLContext.
+    /// `context` is null or a live NSOpenGLContext.
     pub unsafe fn new(context: Raw) -> Result<Self, String> {
         load()?;
-        let library = library::open(&[FRAMEWORK]).ok_or("OpenGL finns inte på datorn")?;
-        // SAFETY: enligt ovan.
+        let library = library::open(&[FRAMEWORK]).ok_or("OpenGL is not on this computer")?;
+        // SAFETY: as stated above.
         unsafe {
-            let context = Own::shared(context).ok_or("sammanhanget saknas")?;
+            let context = Own::shared(context).ok_or("the context is missing")?;
             let cgl = send!(context.raw(), c"CGLContextObj"; Raw);
             if cgl.is_null() {
-                return Err("sammanhanget är tomt".into());
+                return Err("the context is empty".into());
             }
             Ok(Self { context, cgl, library, pool: None })
         }
@@ -71,26 +71,26 @@ impl Mac {
 }
 
 impl Screen for Mac {
-    /// Systemet samlar annars ihop väckningar, och då kommer bilden upp till fyra ms fel.
+    /// The system otherwise coalesces wakeups, and then the picture comes up to four ms off.
     fn raise(&self) {
         crate::audio::urgent::raise();
         punctual();
     }
 
     fn address(&self, name: &CStr) -> *const c_void {
-        // SAFETY: biblioteket är öppet.
+        // SAFETY: the library is open.
         unsafe { library::find(self.library, name) }.map_or(std::ptr::null(), |found| found.cast_const())
     }
 
     fn begin(&mut self) -> bool {
-        // SAFETY: sammanhanget lever så länge vi har en andel i det.
+        // SAFETY: the context lives as long as we hold a share in it.
         unsafe {
             if CGLLockContext(self.cgl) != 0 {
                 return false;
             }
             self.pool = Some(Pool::new());
             send!(self.context.raw(), c"makeCurrentContext");
-            // Bytet väntar inte på skärmen: det hålls ett lås som alla fönster delar.
+            // The swap does not wait for the display: a lock that all windows share is held during it.
             CGLSetParameter(self.cgl, SWAP_INTERVAL, &0);
         }
         true
@@ -98,7 +98,7 @@ impl Screen for Mac {
 
     fn swap(&mut self) -> bool {
         super::lock(None);
-        // SAFETY: som ovan.
+        // SAFETY: as above.
         unsafe { send!(self.context.raw(), c"flushBuffer") };
         super::unlock();
         true
@@ -106,13 +106,13 @@ impl Screen for Mac {
 
     fn end(&mut self) {
         self.pool = None;
-        // SAFETY: låset togs i `begin`, i samma tråd.
+        // SAFETY: the lock was taken in `begin`, in the same thread.
         unsafe { CGLUnlockContext(self.cgl) };
     }
 
     fn leave(&mut self) {
         let _pool = Pool::new();
-        // SAFETY: klassen finns när ett sammanhang gör det.
+        // SAFETY: the class exists when a context does.
         unsafe { send!(class(c"NSOpenGLContext"), c"clearCurrentContext") };
     }
 }

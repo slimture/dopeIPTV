@@ -1,4 +1,4 @@
-//! Det lilla ur CoreFoundation och CoreText som behövs på macOS, iOS och tvOS.
+//! The small part of CoreFoundation and CoreText that is needed on macOS, iOS and tvOS.
 pub mod objc;
 pub mod pixels;
 
@@ -30,47 +30,47 @@ unsafe extern "C" {
 
 const UTF8: u32 = 0x0800_0100;
 
-/// Ett objekt i CoreFoundation som är vårt att släppa.
+/// A CoreFoundation object that is ours to release.
 pub struct Object(pub *const c_void);
 
-// SAFETY: objekten är oföränderliga och räknar sina ägare trådsäkert.
+// SAFETY: the objects are immutable and their reference counts are thread-safe.
 unsafe impl Send for Object {}
 unsafe impl Sync for Object {}
 
 impl Object {
-    /// Inget om svaret är noll.
+    /// Nothing if the answer is null.
     pub fn new(raw: *const c_void) -> Option<Self> {
-        // `then_some` skulle skapa objektet ändå, och släppa noll: då kraschar det.
+        // `then_some` would create the object anyway, and release null: then it crashes.
         (!raw.is_null()).then(|| Self(raw))
     }
 }
 
 impl Drop for Object {
     fn drop(&mut self) {
-        // SAFETY: släpps en gång.
+        // SAFETY: released once.
         unsafe { CFRelease(self.0) };
     }
 }
 
 pub fn text(text: &str) -> Option<Object> {
-    // SAFETY: texten gäller under anropet, och kopieras.
+    // SAFETY: the text is valid during the call, and is copied.
     Object::new(unsafe { CFStringCreateWithBytes(null(), text.as_ptr(), text.len() as c_long, UTF8, 0) })
 }
 
 pub fn read(text: &Object) -> Option<String> {
     let mut out = [0; 400];
-    // SAFETY: bufferten är så lång som det sägs, och avslutas med en nolla.
+    // SAFETY: the buffer is as long as stated, and ends with a zero.
     unsafe {
         let done = CFStringGetCString(text.0, out.as_mut_ptr(), out.len() as c_long, UTF8);
         (done != 0).then(|| CStr::from_ptr(out.as_ptr()).to_string_lossy().into_owned())
     }
 }
 
-/// Filen med ett typsnitt som har tecknet, enligt systemet. På iOS och tvOS
-/// ligger de på olika ställen i olika versioner.
+/// The file with a font that has the character, according to the system. On iOS and tvOS
+/// they are in different places in different versions.
 pub fn font_file(c: char) -> Option<PathBuf> {
     let (name, wanted) = (text("Helvetica Neue")?, text(c.encode_utf8(&mut [0; 4]))?);
-    // SAFETY: alla objekt lever under anropen, och bufferten är så lång som det sägs.
+    // SAFETY: all objects live during the calls, and the buffer is as long as stated.
     unsafe {
         let base = Object::new(CTFontCreateWithName(name.0, 12.0, null()))?;
         let range = Range { start: 0, length: c.len_utf16() as c_long };

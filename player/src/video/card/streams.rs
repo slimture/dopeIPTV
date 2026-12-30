@@ -1,4 +1,4 @@
-//! Det som skiljer H.264 och HEVC åt för den som använder ett kort.
+//! What differs between H.264 and HEVC for the one using a GPU.
 use std::collections::VecDeque;
 
 use super::backlog::Start;
@@ -8,12 +8,12 @@ use super::{Codec, Engine, Fault};
 use crate::demux::ColourInfo;
 use crate::video::{Pixels, h264, hevc};
 
-/// En händelse ur förledet.
+/// An event from the front end.
 pub enum Step<'a, C: Stream> {
     Decode(&'a C::Picture),
     Show(&'a C::Shown),
     Free(u32),
-    /// Bara för programvaran.
+    /// Only for software.
     Nothing,
 }
 
@@ -30,40 +30,40 @@ pub trait Stream: Sized {
     fn number(picture: &Self::Picture) -> u32;
     fn size(picture: &Self::Picture) -> usize;
     fn start(picture: &Self::Picture) -> Start;
-    /// Bilden är ett fält, och det första eller andra i sin bild.
+    /// The picture is a field, and the first or second in its frame.
     fn first(_: &Self::Picture) -> bool {
         false
     }
     fn second(_: &Self::Picture) -> bool {
         false
     }
-    /// Bilderna som den hämtar ur. `None` när bilden inte är hel.
+    /// The pictures it fetches from. `None` when the picture is not intact.
     fn refs(picture: &Self::Picture) -> Option<Vec<u32>>;
-    /// Saknas något i bilden, eller bygger den på något skadat?
+    /// Is something missing in the picture, or does it build on something damaged?
     fn damaged(_picture: &Self::Picture) -> bool {
         false
     }
     fn submit(engine: &mut dyn Engine, fields: &[&Self::Picture], reply: Reply) -> Result<(), Fault>;
     fn id(shown: &Self::Shown) -> u32;
-    /// Det i strömmen som bad om en bild som redan är avkodad.
+    /// What in the stream asked for a picture that is already decoded.
     fn again(_shown: &Self::Shown) -> Option<&[u8]> {
         None
     }
     fn out(shown: &Self::Shown, pixels: Option<Pixels>, broken: bool, file: Option<ColourInfo>) -> Out;
 
-    // Programvaran.
+    // The software.
     fn front(soft: &mut Self::Soft) -> &mut Self::Front;
-    /// Förledet i programvaran har fått mer.
+    /// The front end in the software has been given more.
     fn fed(soft: &mut Self::Soft);
     fn finish(soft: &mut Self::Soft);
     fn set_waker(soft: &mut Self::Soft, waker: Waker);
     fn ready(soft: &Self::Soft) -> bool;
     fn soft_next(soft: &mut Self::Soft, wait: bool, file: Option<ColourInfo>) -> Option<Out>;
     fn resume(soft: &mut Self::Soft, front: Self::Front, events: VecDeque<Self::Event>);
-    /// Stanna vid nästa bild som det går att börja på.
+    /// Stop at the next picture that it is possible to start at.
     fn pause(soft: &mut Self::Soft);
-    /// Förledet och det som är kvar, när programvaran har stannat och allt
-    /// före är hämtat.
+    /// The front end and what is left, when the software has stopped and everything
+    /// before is fetched.
     fn release(soft: &mut Self::Soft) -> Option<(Self::Front, VecDeque<Self::Event>)>;
 }
 
@@ -116,8 +116,8 @@ impl Stream for H264 {
     }
 
     fn refs(picture: &Self::Picture) -> Option<Vec<u32>> {
-        // En skadad bild går också, bara den börjar från början och allt den
-        // pekar på finns: kortet fyller själv i det som fattas i den.
+        // A damaged picture works too, as long as it starts from the beginning and everything it
+        // points at exists: the GPU itself fills in what is missing in it.
         let there = |r: &Option<h264::RefPic>| r.is_some_and(|r| !picture.refs[usize::from(r.index)].non_existing);
         let begins = picture.slices.first()?.header.first_mb_in_slice == 0;
         let whole = picture.trust != h264::Trust::Broken || begins && picture.slices.iter().all(|s| s.ref_lists.iter().flatten().all(there));
@@ -165,7 +165,7 @@ impl Stream for H264 {
     fn soft_next(soft: &mut Self::Soft, wait: bool, file: Option<ColourInfo>) -> Option<Out> {
         let output = if wait { soft.next() } else { soft.poll() }?;
         let mut picture = output.described(file);
-        // En bild som bygger på fel bild är skadad, också när allt gick att avkoda.
+        // A picture that builds on the wrong picture is damaged, also when everything could be decoded.
         picture.damaged = output.damaged || output.trust == h264::Trust::Broken;
         Some(Out { time: picture.pts, rate: picture.format.rate, broken: picture.damaged, torn: output.torn, picture: Some(picture), field: None })
     }
@@ -224,11 +224,11 @@ impl Stream for Hevc {
     }
 
     fn refs(picture: &Self::Picture) -> Option<Vec<u32>> {
-        // Som i H.264: en skadad bild går, om den börjar från början.
+        // As in H.264: a damaged picture works, if it starts from the beginning.
         if !picture.slices.first()?.header.first_slice_segment_in_pic {
             return None;
         }
-        // Kortet får hela uppsättningen, så allt i den måste finnas.
+        // The GPU gets the whole set, so everything in it must exist.
         let lists = [&picture.st_curr_before, &picture.st_curr_after, &picture.lt_curr];
         lists.into_iter().flatten().map(|&index| picture.refs[usize::from(index)].id).collect()
     }

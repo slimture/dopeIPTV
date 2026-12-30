@@ -1,4 +1,4 @@
-//! Ett makroblock så som det blev, och hur det skrivs med CABAC (7.3.5 och
+//! A macroblock as it turned out, and how it is written with CABAC (7.3.5 and
 //! 9.3).
 use super::bits::Cabac;
 use crate::video::h264::decode::cabac::{LAST_FRAME, LEVEL, SIG_FRAME};
@@ -6,10 +6,10 @@ use crate::video::h264::decode::tables::{LAST_8X8, SCAN_4X4, SCAN_8X8, SIG_8X8_F
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Inget mer än att det liknar grannarna: P_Skip eller B_Skip.
+    /// Nothing more than that it resembles the neighbors: P_Skip or B_Skip.
     Skip,
     Inter,
-    /// Intra i block om 4x4, 8x8 eller hela.
+    /// Intra in blocks of 4x4, 8x8 or the whole.
     Small,
     Large,
     Whole,
@@ -21,41 +21,41 @@ impl Kind {
     }
 }
 
-/// Hur rörelsen är delad.
+/// How the motion is split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     One,
-    /// Två hälfter ovanpå varandra.
+    /// Two halves on top of each other.
     Rows,
-    /// Två hälfter bredvid varandra.
+    /// Two halves next to each other.
     Columns,
     Four,
 }
 
 pub type Mv = [i16; 2];
 
-/// Det som grannarna och kantfiltret behöver veta. Rutorna om 8x8 är
-/// numrerade 0 till 3 rad för rad, och blocken om 4x4 0 till 15.
+/// What the neighbors and the deblocking filter need to know. The 8x8 squares are
+/// numbered 0 to 3 row by row, and the 4x4 blocks 0 to 15.
 #[derive(Debug, Clone, Copy)]
 pub struct Mb {
     pub kind: Kind,
     pub shape: Shape,
-    /// B: rutor där rörelsen inte skrivs, en bit var.
+    /// B: squares where the motion is not written, one bit each.
     pub direct: u8,
-    /// Transformen är 8x8.
+    /// The transform is 8x8.
     pub large: bool,
-    /// coded_block_pattern: fyra bitar för luma och två för kroma.
+    /// coded_block_pattern: four bits for luma and two for chroma.
     pub cbp: u8,
     pub qp: u8,
-    /// intra_chroma_pred_mode och läget för hela blocket.
+    /// intra_chroma_pred_mode and the mode for the whole block.
     pub chroma_mode: u8,
     pub mode: u8,
-    /// Läget för varje 4x4-block, 2 när det inte har något.
+    /// The mode for each 4x4 block, 2 when it has none.
     pub modes: [u8; 16],
-    /// Block med koefficienter: luma, fyra bitar Cb från 16 och Cr från 20,
-    /// och DC för de tre från 24.
+    /// Blocks with coefficients: luma, four bits Cb from 16 and Cr from 20,
+    /// and DC for the three from 24.
     pub coded: u32,
-    /// Om listorna används, för varje ruta: 0 eller -1.
+    /// Whether the lists are used, for each square: 0 or -1.
     pub refs: [[i8; 4]; 2],
     pub mv: [[Mv; 4]; 2],
 }
@@ -82,11 +82,11 @@ impl Mb {
     }
 }
 
-/// Det som bara skrivs en gång: nivåerna, kolumn för kolumn som i
-/// `kernels.rs`, och rörelsens skillnad mot den förutsagda.
+/// What is only written once: the levels, column by column as in
+/// `kernels.rs`, and the difference of the motion from the predicted one.
 #[derive(Clone)]
 pub struct Rest {
-    /// Fyra rutor om 64: ett block om 8x8, eller två par av 4x4.
+    /// Four squares of 64: one 8x8 block, or two pairs of 4x4.
     pub luma: [i16; 256],
     pub luma_dc: [i16; 16],
     pub chroma: [[i16; 64]; 2],
@@ -100,8 +100,8 @@ impl Rest {
     }
 }
 
-/// Sicksack för nivåer som ligger kolumn för kolumn: vänster och höger block
-/// i ett par, och 8x8.
+/// Zigzag for levels stored column by column: left and right block
+/// in a pair, and 8x8.
 pub static SCAN: [[u8; 16]; 2] = {
     let mut out = [[0; 16]; 2];
     let mut i = 0;
@@ -122,7 +122,7 @@ pub static SCAN_LARGE: [u8; 64] = {
     out
 };
 
-/// Vilket 4x4-block, rad för rad, som är nummer n i ordningen de skrivs.
+/// Which 4x4 block, row by row, is number n in the order they are written.
 pub const RASTER: [u8; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,16 +132,16 @@ pub enum Slice {
     I,
 }
 
-/// Skriver makroblocken i en skiva i ordning.
+/// Writes the macroblocks of a slice in order.
 pub struct Scribe {
     pub cabac: Cabac,
     slice: Slice,
-    /// Skrivs det om transformen är 8x8?
+    /// Is it written whether the transform is 8x8?
     high: bool,
-    /// QP som det förra blocket lämnade efter sig, och om det ändrade det.
+    /// The QP that the previous block left behind, and whether it changed it.
     qp: u8,
     changed: bool,
-    /// Rörelsens skillnad, för raden ovanför och blocket till vänster.
+    /// The difference of the motion, for the row above and the block to the left.
     above: Vec<[[[u8; 2]; 4]; 2]>,
     before: [[[u8; 2]; 4]; 2],
 }
@@ -151,8 +151,8 @@ impl Scribe {
         Self { cabac, slice, high, qp, changed: false, above: vec![[[[0; 2]; 4]; 2]; width], before: Default::default() }
     }
 
-    /// Skriver blocket i kolumn `x`. Svaret är det QP som kantfiltret ska
-    /// räkna med: utan rest gäller det förra blockets.
+    /// Writes the block in column `x`. The answer is the QP that the deblocking filter must
+    /// use: without a residual, that of the previous block applies.
     pub fn write(&mut self, x: usize, mb: &Mb, rest: &Rest, left: Option<&Mb>, up: Option<&Mb>) -> u8 {
         if x == 0 {
             self.before = Default::default();
@@ -184,7 +184,7 @@ impl Scribe {
         self.above[x] = deltas;
         if mb.cbp != 0 || mb.kind == Kind::Whole {
             let delta = i32::from(mb.qp) - i32::from(self.qp);
-            // Åt det kortaste hållet runt de 52 stegen (7-37).
+            // The shortest way around the 52 steps (7-37).
             let delta = (delta + 26).rem_euclid(52) - 26;
             let code = if delta > 0 { 2 * delta - 1 } else { -2 * delta } as u32;
             self.cabac.unary([60 + usize::from(self.changed), 62, 63], code, u32::MAX);
@@ -196,12 +196,12 @@ impl Scribe {
         self.qp
     }
 
-    /// Efter varje makroblock: var det skivans sista?
+    /// After each macroblock: was it the last in the slice?
     pub fn end(&mut self, last: bool) {
         self.cabac.terminate(last);
     }
 
-    /// mb_type (9.3.2.5), och transform_size_8x8_flag för intra.
+    /// mb_type (9.3.2.5), and transform_size_8x8_flag for intra.
     fn kind(&mut self, mb: &Mb, plain: usize, other: usize) {
         if mb.kind == Kind::Inter {
             return if self.slice == Slice::P { self.kind_p(mb.shape) } else { self.kind_b(mb, other) };
@@ -239,13 +239,13 @@ impl Scribe {
         self.cabac.decide(15, halves);
         self.cabac.decide(if halves { 17 } else { 16 }, matches!(shape, Shape::Rows | Shape::Four));
         if shape == Shape::Four {
-            // Varje ruta är hel.
+            // Each square is whole.
             (0..4).for_each(|_| self.cabac.decide(21, true));
         }
     }
 
     fn kind_b(&mut self, mb: &Mb, other: usize) {
-        // Vilka listor en ruta använder: 0 den första, 1 den andra, 2 båda.
+        // Which lists a square uses: 0 the first, 1 the second, 2 both.
         let lists = |part: usize| match [mb.refs[0][part], mb.refs[1][part]] {
             [0, -1] => 0,
             [-1, 0] => 1,
@@ -256,7 +256,7 @@ impl Scribe {
             Shape::One => 1 + lists(0),
             Shape::Four => 22,
             _ => {
-                // Tabell 7-14, sorterad efter vad de två hälfterna använder.
+                // Table 7-14, sorted by what the two halves use.
                 let second = lists(if mb.shape == Shape::Rows { 2 } else { 1 });
                 [[4, 8, 12], [10, 6, 14], [16, 18, 20]][lists(0)][second] + usize::from(mb.shape == Shape::Columns)
             }
@@ -308,11 +308,11 @@ impl Scribe {
         }
     }
 
-    /// mvd_l0 och mvd_l1. Varje bild har en enda referens i varje lista, så
-    /// numret på den skrivs aldrig.
+    /// mvd_l0 and mvd_l1. Each picture has a single reference in each list, so
+    /// its number is never written.
     fn motion(&mut self, x: usize, mb: &Mb, rest: &Rest) -> [[[u8; 2]; 4]; 2] {
         let mut own = [[[0u8; 2]; 4]; 2];
-        // Första rutan i varje del, och hur många den är bred och hög.
+        // The first square of each part, and how many squares it is wide and high.
         let parts: &[usize] = match mb.shape {
             Shape::One => &[0],
             Shape::Rows => &[0, 2],
@@ -375,7 +375,7 @@ impl Scribe {
     }
 
     fn residual(&mut self, mb: &Mb, rest: &Rest, left: Option<&Mb>, up: Option<&Mb>) {
-        // En granne som saknas räknas som full i intra och tom i inter.
+        // A missing neighbor counts as full in intra and empty in inter.
         let missing = mb.kind.intra();
         let bit = |n: Option<&Mb>, bit: u32| n.map_or(missing, |n| n.coded >> bit & 1 != 0);
         let own = |bit: u32| mb.coded >> bit & 1 != 0;
@@ -421,7 +421,7 @@ impl Scribe {
         }
     }
 
-    /// coded_block_flag och nivåerna.
+    /// coded_block_flag and the levels.
     fn block(&mut self, cat: usize, ctx: usize, coded: bool, count: usize, level: impl Fn(usize) -> i16) {
         self.cabac.decide(85 + 4 * cat + ctx, coded);
         if coded {
@@ -429,7 +429,7 @@ impl Scribe {
         }
     }
 
-    /// Nivåerna i ett block som har några (7.3.5.3.3).
+    /// The levels in a block that has any (7.3.5.3.3).
     #[inline(always)]
     fn levels(&mut self, cat: usize, count: usize, level: impl Fn(usize) -> i16) {
         let mut found = [0i16; 64];
@@ -474,7 +474,7 @@ impl Scribe {
     }
 }
 
-/// Läget som grannarna tyder på för ett block (8.3.1.1).
+/// The mode that the neighbors suggest for a block (8.3.1.1).
 pub fn guess(mb: &Mb, left: Option<&Mb>, up: Option<&Mb>, block: usize) -> u8 {
     let a = if block & 3 == 0 { left.map(|n| n.modes[block + 3]) } else { Some(mb.modes[block - 1]) };
     let b = if block < 4 { up.map(|n| n.modes[block + 12]) } else { Some(mb.modes[block - 4]) };

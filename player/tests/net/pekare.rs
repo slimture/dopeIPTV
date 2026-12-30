@@ -1,4 +1,4 @@
-//! Listor som bara pekar på strömmen: M3U med och utan huvud, PLS och ASX.
+//! Lists that only point to the stream: M3U with and without a header, PLS and ASX.
 use super::rtmp::{How, Rtmp, USUAL, film};
 use super::server::{Request, Server, respond};
 use super::{hasty, packets};
@@ -15,7 +15,7 @@ fn host(r: &Request) -> &str {
     r.head.lines().find_map(|l| l.strip_prefix("Host: ")).unwrap()
 }
 
-/// Läser tills `enough` bytes har kommit, eller tills det blir fel.
+/// Reads until `enough` bytes have come, or until there is an error.
 pub fn some(feed: &mut Feed, enough: usize) -> Result<Vec<u8>, Error> {
     let (mut data, mut part) = (Vec::new(), vec![0; 64 << 10]);
     while data.len() < enough {
@@ -28,7 +28,7 @@ pub fn some(feed: &mut Feed, enough: usize) -> Result<Vec<u8>, Error> {
     Ok(data)
 }
 
-/// En sändning som aldrig tar slut av sig själv.
+/// A live stream that never ends by itself.
 fn channel(s: &mut TcpStream) -> bool {
     let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n\r\n");
     let data = packets(100);
@@ -82,7 +82,7 @@ fn foljer_listan_till_strommen() {
 #[test]
 fn fel_i_listan_sags_i_tid() {
     let server = Server::single(answer);
-    for (path, cause, words, most) in [("/runt", Cause::Format, "listor", 12), ("/borta-alla", Cause::Missing, "404", 2), ("/fil", Cause::Denied, "får inte följas", 1)] {
+    for (path, cause, words, most) in [("/runt", Cause::Format, "playlists", 12), ("/borta-alla", Cause::Missing, "404", 2), ("/fil", Cause::Denied, "must not be followed", 1)] {
         let (before, begun) = (server.requests().len(), Instant::now());
         let error = some(&mut Feed::new(&server.url(path), options()).unwrap(), 1).unwrap_err();
         println!("{path}: {error}, {} frågor, {:?}", server.requests().len() - before, begun.elapsed());
@@ -99,7 +99,7 @@ fn andra_protokoll_foljs_bara_nar_appen_tillater_det() {
         let (before, begun) = (server.requests().len(), Instant::now());
         let error = some(&mut Feed::new(&server.url(&format!("/proto-{name}")), options()).unwrap(), 1).unwrap_err();
         assert!(error.cause() == Cause::Denied && begun.elapsed() < Duration::from_millis(500), "{name}: {error}");
-        assert!(error.to_string().contains("får inte följas") && !error.to_string().contains("hemlis"), "{error}");
+        assert!(error.to_string().contains("must not be followed") && !error.to_string().contains("hemlis"), "{error}");
         assert_eq!(server.requests().len() - before, 1, "{name}");
     }
     let rtmp = Rtmp::new(&film(USUAL), How { speed: 1.0, ..How::default() });
@@ -111,11 +111,11 @@ fn andra_protokoll_foljs_bara_nar_appen_tillater_det() {
     assert_eq!((list.requests().len(), list.open_now(), feed.list()), (1, 0, Some("RTMP")));
 }
 
-/// Går en post inte att öppna, eller ger den inget, provas nästa. Det gäller alla protokoll.
+/// If an entry cannot be opened, or gives nothing, the next is tried. This applies to all protocols.
 #[test]
 fn nasta_provas_vad_det_an_ar_for_protokoll() {
     let closed = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // Tar emot men svarar aldrig.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); // Accepts but never answers.
     let hush = silent.local_addr().unwrap().port();
     let rtmp = Rtmp::new(&film(USUAL), How { speed: 1.0, ..How::default() });
     let follow: Vec<String> = ["http", "rtsp", "rtmp", "srt", "udp"].map(String::from).into();
@@ -139,7 +139,7 @@ fn nasta_provas_vad_det_an_ar_for_protokoll() {
             assert_eq!((server.most_open(), server.refused()), (1, 0));
         }
     }
-    // Går ingen av dem sägs det, efter lika många varv som för http.
+    // If none of them works that is reported, after as many rounds as for http.
     let text = format!("{}\n{}\n", bad[0], bad[2]);
     let server = Server::single(move |_, s| respond(s, "200 OK", "", text.as_bytes()));
     let begun = Instant::now();
@@ -148,7 +148,7 @@ fn nasta_provas_vad_det_an_ar_for_protokoll() {
     assert!(error.cause() == Cause::Down && server.requests().len() == 5 && begun.elapsed() < Duration::from_secs(3), "{error}");
 }
 
-/// Adressen i listan slutar gälla mitt i. Då läses listan en gång till.
+/// The address in the list stops being valid midway. Then the list is read once more.
 #[test]
 fn listan_lases_om_nar_adressen_har_gatt_ut() {
     let server = Server::single(|r, s| match &r.path[..] {

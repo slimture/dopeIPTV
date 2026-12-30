@@ -211,7 +211,7 @@ def test_a_sound_that_is_listed_and_never_sent_is_no_loss(tmp_path, own, monkeyp
     _holds(monkeypatch, 60.0, 48000, 48000)         # both have sound: one is lost
     assert not rec_mp4.remux(src, free=_room).ok
     _holds(monkeypatch, 60.0, 48000, 0)
-    own(said=empty + ", Dts kan inte sparas i MP4")
+    own(said=empty + ", Dts can't be saved in MP4")
     assert not rec_mp4.remux(src, free=_room).ok
     own(said=empty)
     assert rec_mp4.remux(src, free=_room).ok

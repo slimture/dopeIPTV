@@ -1,5 +1,5 @@
-//! CELT-delen av Opus (RFC 6716, avsnitt 4.3): energi och form per band, och
-//! tillbaka till ljud med ett kort överlapp.
+//! The CELT part of Opus (RFC 6716, section 4.3): energy and shape per band, and
+//! back to audio with a short overlap.
 use super::allocation;
 use super::celt_tables::*;
 use super::range::Range;
@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 
 const BANDS: usize = 21;
 const OVERLAP: usize = 120;
-/// Så mycket äldre ljud som efterfiltret och ersättningsljudet kan behöva.
+/// The postfilter and the concealment audio can need audio this much older.
 const HISTORY: usize = 2048;
 const LONGEST: usize = 960;
 const SILENT: f32 = -28.0;
@@ -35,21 +35,21 @@ impl Comb {
 }
 
 struct Channel {
-    /// Filtrerat ljud, och efter det överlappet som väntar på nästa ram.
+    /// Filtered audio, and after it the overlap that is waiting for the next frame.
     sound: Vec<f32>,
     emphasis: f32,
 }
 
-/// Alltid för två kanaler, för nästa ram kan ha två även om utljudet har en.
+/// Always for two channels, since the next frame can have two even if the output has one.
 type Energy = [[f32; BANDS]; 2];
 
 pub struct Celt {
     channels: Vec<Channel>,
     energy: Energy,
-    /// Energin de två senaste ramarna, för att laga block som blev tomma.
+    /// The energy of the two latest frames, to repair blocks that became empty.
     before: Energy,
     earlier: Energy,
-    /// Efterfiltret i ramen före den senaste, och i den senaste.
+    /// The postfilter in the frame before the latest, and in the latest.
     combs: [Comb; 2],
     seed: u32,
     window: [f32; OVERLAP],
@@ -93,13 +93,13 @@ impl Celt {
         self.lost = 0;
     }
 
-    /// Fönstret som två ljud tonas ihop med. Kvadraterna blir alltid ett.
+    /// The window that two sounds are cross-faded with. The squares always add up to one.
     pub fn window(&self) -> &[f32; OVERLAP] {
         &self.window
     }
 
-    /// Lägger en ram på 2,5 ms gånger 2^`log` till `out`. `coded` är antalet
-    /// kanaler i ramen, och band utanför `bands` lämnas tomma.
+    /// Adds a frame of 2.5 ms times 2^`log` to `out`. `coded` is the number of
+    /// channels in the frame, and bands outside `bands` are left empty.
     pub fn decode(&mut self, range: &mut Range, coded: usize, log: usize, bands: std::ops::Range<usize>, out: &mut [f32]) {
         let (start, end) = (bands.start, bands.end);
         let size = OVERLAP << log;
@@ -146,7 +146,7 @@ impl Celt {
         self.seed = reader.seed;
         let repair = repair && range.raw(1) == 1;
 
-        // Överblivna bitar gör energin lite finare.
+        // Left-over bits make the energy slightly finer.
         let mut left = total - range.used();
         for later in [false, true] {
             for band in start..end {
@@ -213,7 +213,7 @@ impl Celt {
         self.output(size, out);
     }
 
-    /// Rätar ut diskanten och lägger ramen till `out`.
+    /// Evens out the treble and adds the frame to `out`.
     fn output(&mut self, size: usize, out: &mut [f32]) {
         let count = self.channels.len();
         for (c, channel) in self.channels.iter_mut().enumerate() {
@@ -227,7 +227,7 @@ impl Celt {
         }
     }
 
-    /// Block som inte fick några pulser fylls med svagt brus, annars hörs hålen.
+    /// Blocks that did not get any pulses are filled with weak noise, otherwise the gaps are heard.
     #[allow(clippy::too_many_arguments)]
     fn refill(
         &mut self, shapes: &mut [[f32; LONGEST]; 2], filled: &[[u32; BANDS]; 2], energy: &Energy,
@@ -262,8 +262,8 @@ impl Celt {
         }
     }
 
-    /// Lägger ersättningsljud för en förlorad ram till `out`: den senaste
-    /// perioden upprepas och tonar bort.
+    /// Adds concealment audio for a lost frame to `out`: the latest
+    /// period is repeated and fades away.
     pub fn conceal(&mut self, size: usize, out: &mut [f32]) {
         let fade = [0.9f32, 0.7, 0.4, 0.15, 0.0][self.lost.min(4)];
         self.lost += 1;
@@ -281,7 +281,7 @@ impl Celt {
                 let from = at - period * ((at - HISTORY) / period + 1);
                 sound[at] = sound[from] * level;
             }
-            // Överlappet ska se ut som om en vanlig ram hade lämnat det.
+            // The overlap must look as if an ordinary frame had left it.
             let tail: [f32; OVERLAP] = std::array::from_fn(|i| sound[HISTORY + size + i]);
             for i in 0..OVERLAP {
                 let (down, up) = (self.window[OVERLAP - 1 - i], self.window[i]);
@@ -293,7 +293,7 @@ impl Celt {
     }
 }
 
-/// Den förskjutning mellan 2 och 15 ms där ljudet liknar sig självt mest.
+/// The shift between 2 and 15 ms where the audio resembles itself the most.
 fn period(sound: &[f32]) -> usize {
     const SHORT: usize = 100;
     const LONG: usize = 720;
@@ -339,7 +339,7 @@ impl Channel {
         }
     }
 
-    /// Förstärker tonhöjden. `combs` är för de två förra ramarna och den här.
+    /// Reinforces the pitch. `combs` is for the two previous frames and this one.
     fn filter(&mut self, size: usize, combs: &[Comb; 3], window: &[f32; OVERLAP]) {
         for (at, pair) in [(0, &combs[..2]), (OVERLAP, &combs[1..])] {
             let end = if at == 0 { OVERLAP } else { size };
@@ -364,9 +364,9 @@ impl Channel {
     }
 }
 
-/// Ett heltal där små är troligast. `zero` är sannolikheten för noll, av 32768.
+/// An integer where small ones are the most likely. `zero` is the probability of zero, out of 32768.
 fn laplace(range: &mut Range, zero: u32, decay: u32) -> i32 {
-    // Långt ut har varje tal och tecken alltid minst 1 av 32768.
+    // Far out every number and sign always has at least 1 of 32768.
     const RESERVED: u32 = 32;
     let at = range.find(32768);
     let (mut low, mut width, mut value) = (0, zero, 0);
@@ -420,9 +420,9 @@ fn coarse_energy(range: &mut Range, energy: &mut [[f32; BANDS]], bands: std::ops
     }
 }
 
-/// Per band: steg mot bättre upplösning i frekvens, eller i tid när negativt.
+/// Per band: steps towards better resolution in frequency, or in time when negative.
 fn resolution(range: &mut Range, bands: std::ops::Range<usize>, log: usize, short: bool) -> [i32; BANDS] {
-    // Tabell 60 till 63, och valet mellan två tabeller.
+    // Tables 60 to 63, and the choice between two tables.
     const LONG: [[[i32; 2]; 2]; 4] = [[[0, -1], [0, -1]], [[0, -1], [0, -2]], [[0, -2], [0, -3]], [[0, -2], [0, -3]]];
     const SHORT: [[[i32; 2]; 2]; 4] = [[[0, -1], [0, -1]], [[1, 0], [1, -1]], [[2, 0], [1, -1]], [[3, 0], [1, -1]]];
     let tables = if short { &SHORT[log] } else { &LONG[log] };
@@ -453,7 +453,7 @@ fn read_shapes(
     let start = bands.start;
     let edge = |band: usize| EDGES[band] << log;
     let all = (1u32 << blocks) - 1;
-    // Banden i hel storlek, som högre band kan härma.
+    // The bands at full size, which higher bands can imitate.
     let mut source = [[0.0f32; LONGEST]; 2];
     let (mut from, mut move_on) = (0, true);
     let mut balance = shares.balance;
@@ -477,7 +477,7 @@ fn read_shapes(
             from = band;
         }
         if band == start + 1 {
-            // Första bandet kan vara för smalt, och då upprepas slutet av det.
+            // The first band can be too narrow, and then the end of it is repeated.
             let first = low - edge(start);
             if n > first {
                 for source in &mut source {

@@ -1,4 +1,4 @@
-//! Gemensamt för de äldre bildformaten: avkoda, jämför med FFmpeg och skada.
+//! Shared by the older video formats: decode, compare with FFmpeg and damage.
 use super::common::{Temp, ffmpeg};
 use super::{Drive, random, tid};
 use dopeplayer::demux::{Codec, Demuxer, Packet};
@@ -6,7 +6,7 @@ use dopeplayer::video::{Decoder, Picture, Samples};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// En rörlig, brusig bild med ett par sekunders ljud, i den fil `name` säger.
+/// A moving, noisy picture with a couple of seconds of audio, in the file that `name` says.
 pub fn film(name: &str, size: &str, options: &str) -> Temp {
     let file = Temp::new(name);
     let source = format!("testsrc2=s={size}:r=25:d=2,noise=alls=10:allf=t,rotate=0.05*sin(3*t):bilinear=1");
@@ -27,13 +27,13 @@ pub fn decode(codec: Codec, packets: &[Packet], private: &[u8]) -> Vec<Arc<Pictu
     out
 }
 
-/// Bildspåret i en fil, avkodat.
+/// The video track of a file, decoded.
 pub fn play(data: &[u8]) -> Option<(Codec, Vec<Arc<Picture>>)> {
     let (codec, packets, private) = packets(data)?;
     Some((codec, decode(codec, &packets, &private)))
 }
 
-/// Bildens paket i en film.
+/// The video packets of a film.
 pub fn packets(data: &[u8]) -> Option<(Codec, Vec<Packet>, Vec<u8>)> {
     let mut drive = Drive::new(data);
     let packets = drive.rest();
@@ -43,7 +43,7 @@ pub fn packets(data: &[u8]) -> Option<(Codec, Vec<Packet>, Vec<u8>)> {
     Some((track.codec, packets, track.private.clone()))
 }
 
-/// Alla synliga punkter, så som avkodaren gjorde dem.
+/// All visible pixels, as the decoder made them.
 pub fn visible(p: &Picture) -> Vec<u8> {
     let mut out = Vec::new();
     for n in 0..3 {
@@ -54,12 +54,12 @@ pub fn visible(p: &Picture) -> Vec<u8> {
     out
 }
 
-/// Största skillnaden i en punkt, och hur stor del av dem som skiljer.
+/// The largest difference in a pixel, and how large a share of them differ.
 pub fn compare(name: &str, path: &str, ours: &[Arc<Picture>], pixels: &str) -> (u8, f64) {
     compare_by("faani", name, path, ours, pixels)
 }
 
-/// Med en viss transform hos FFmpeg. "auto" är formatets egen.
+/// With a certain transform in FFmpeg. "auto" is the format's own.
 pub fn compare_by(transform: &str, name: &str, path: &str, ours: &[Arc<Picture>], pixels: &str) -> (u8, f64) {
     let raw = ffmpeg(
         &["-threads", "1", "-flags", "+bitexact", "-idct", transform, "-i", path, "-map", "0:v", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pixels],
@@ -78,8 +78,8 @@ pub fn compare_by(transform: &str, name: &str, path: &str, ours: &[Arc<Picture>]
     (worst, share)
 }
 
-/// Klipper av, byter bytes och fyller med skräp. Ger bilderna och den längsta
-/// räknetiden för ett varv, delad på paketen.
+/// Cuts off, swaps bytes and fills with junk. Returns the pictures and the longest
+/// computation time for a round, divided by the packets.
 pub fn damage(codec: Codec, packets: &[Packet], private: &[u8], rounds: usize) -> (usize, usize, Duration) {
     let mut random = random(7);
     let (mut slowest, mut pictures, mut damaged) = (Duration::ZERO, 0, 0);
@@ -104,7 +104,7 @@ pub fn damage(codec: Codec, packets: &[Packet], private: &[u8], rounds: usize) -
             private[at] = random(256) as u8;
         }
         if Decoder::new(codec, &private).is_none() {
-            continue; // Beskrivningen går inte att använda alls.
+            continue; // The description cannot be used at all.
         }
         let start = tid::busy();
         let out = decode(codec, &packets, &private);
@@ -115,12 +115,12 @@ pub fn damage(codec: Codec, packets: &[Packet], private: &[u8], rounds: usize) -
     (pictures, damaged, slowest)
 }
 
-/// Bytes i ett EBML-element med åtta bytes längd.
+/// Bytes in an EBML element with a length of eight bytes.
 pub fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &(1u64 << 56 | body.len() as u64).to_be_bytes(), body].concat()
 }
 
-/// Som mkvmerge gör av en AVI: paketen som de är, med tiden de avkodas.
+/// As mkvmerge does with an AVI: the packets as they are, with the time they are decoded.
 pub fn windows(chunks: &[Vec<u8>], name: &[u8; 4], (width, height): (u16, u16), private: &[u8]) -> Vec<u8> {
     let long = |n: u16| u32::from(n).to_le_bytes();
     let picture = [&40u32.to_le_bytes()[..], &long(width), &long(height), &[1, 0, 24, 0], name, &[0; 20], private].concat();
@@ -139,8 +139,8 @@ pub fn windows(chunks: &[Vec<u8>], name: &[u8; 4], (width, height): (u16, u16), 
     [head, element(&[0x18, 0x53, 0x80, 0x67], &segment)].concat()
 }
 
-/// Största skillnaden i en punkt, hur stor del av dem som skiljer, och den
-/// första bilden som skiljer mer än avrundningen kan ge.
+/// The largest difference in a pixel, how large a share of them differ, and the
+/// first picture that differs more than the rounding can give.
 pub fn share(ours: &[Arc<Picture>], raw: &[u8]) -> (u8, f64, Option<usize>) {
     let (mut worst, mut different, mut total, mut wrong) = (0, 0u64, 0, None);
     let mut rest = raw;
