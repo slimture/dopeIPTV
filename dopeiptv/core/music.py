@@ -526,6 +526,7 @@ class Scan:
         self._probe = probe
         self._clock = clock
         self._stack: list[str] = list(reversed(self.roots))
+        self._files: list[os.DirEntry[str]] = []
         self._seen: set[str] = set()
         self.tracks: list[Track] = []
         self.covers: dict[str, str] = {}
@@ -535,6 +536,8 @@ class Scan:
         self.done = False
         self.cut = False
         self._cancel = threading.Event()
+        self._shown: set[str] = set()
+        self._shown_covers: dict[str, str] = {}
 
     def remember(self, tracks: Iterable[Track]) -> None:
         """More of what was read before - the songs that were away
@@ -550,15 +553,30 @@ class Scan:
     def cancelled(self) -> bool:
         return self._cancel.is_set()
 
+    def so_far(self) -> tuple[list[Track], dict[str, str]]:
+        """The index while the walk goes on: what it found, and what is
+        known from before that it has not come to. On its worker."""
+        rest = [t for p, t in self._known.items() if p in self._shown and p not in self._seen]
+        return self.tracks + rest, {**self._shown_covers, **self.covers}
+
+    def showing(self, tracks: Iterable[Track], covers: dict[str, str]) -> None:
+        """What the place shows as the walk starts (``so_far`` keeps it)."""
+        self._shown = {t.path for t in tracks}
+        self._shown_covers = dict(covers)
+
     def step(self, seconds: float = 0.5) -> bool:
         """Walk on for *seconds*; True once finished (or cancelled)."""
         t0 = self._clock()
-        while self._stack and not self._cancel.is_set():
+        while (self._files or self._stack) and not self._cancel.is_set():
             if self._clock() - t0 >= seconds:
                 return False
+            if self._files and len(self.tracks) < TRACKS_MAX:
+                self._file(self._files.pop())       # one at a time: a folder may hold thousands
+                continue
             if self.dirs >= DIRS_MAX or len(self.tracks) >= TRACKS_MAX:
                 self.cut = True
                 self._stack.clear()
+                self._files.clear()
                 break
             self._folder(self._stack.pop())
         self.done = True
@@ -597,24 +615,24 @@ class Scan:
             found = self._pics.get(home) or self._pics.get(d)
             if found and home not in self.covers:
                 self.covers[home] = found
-        for e in sorted(files, key=lambda x: x.name.lower()):
-            if len(self.tracks) >= TRACKS_MAX or self._cancel.is_set():
-                break
-            path = os.path.normpath(e.path)
-            if path in self._seen:
-                continue
-            self._seen.add(path)
-            try:
-                st = e.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            size, mtime = int(st.st_size), int(st.st_mtime)
-            old = self._known.get(path)
-            if old is not None and old.size == size and old.mtime == mtime:
-                self.tracks.append(old)
-                continue
-            got = self._probe(path)
-            self.read += 1
-            self.tracks.append(track_of(path, got.tags, got.length, size, mtime))
+        self._files = sorted(files, key=lambda x: x.name.lower(), reverse=True)
         for s in sorted(subs, key=str.lower, reverse=True):
             self._stack.append(s)
+
+    def _file(self, e: os.DirEntry[str]) -> None:
+        path = os.path.normpath(e.path)
+        if path in self._seen:
+            return
+        self._seen.add(path)
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            return
+        size, mtime = int(st.st_size), int(st.st_mtime)
+        old = self._known.get(path)
+        if old is not None and old.size == size and old.mtime == mtime:
+            self.tracks.append(old)
+            return
+        got = self._probe(path)
+        self.read += 1
+        self.tracks.append(track_of(path, got.tags, got.length, size, mtime))

@@ -404,3 +404,21 @@ def test_a_scan_stops_when_cancelled_and_at_its_limits(tmp_path, monkeypatch):
     stop = music.Scan([str(tmp_path)], probe=lambda p: audiotags.Probe({}))
     stop.cancel()
     assert stop.step(1.0) and stop.tracks == []
+
+
+def test_a_walk_under_way_shows_what_it_has_and_keeps_what_was_shown(tmp_path):
+    for name in ("a", "b", "c"):
+        (tmp_path / f"{name}.mp3").write_bytes(b"x")
+    was = music.track_of(str(tmp_path / "c.mp3"), {"title": "Old"}, None, 1, 1)
+    away = music.track_of(str(tmp_path / "away.mp3"), {"title": "Away"}, None, 1, 1)
+    ticks = iter(range(100))
+    scan = music.Scan([str(tmp_path)], known=[was], clock=lambda: next(ticks))
+    scan.showing([was], {"k": "cover"})
+    scan.remember([away])
+    assert not scan.step(3), "one folder of many songs does not hold the slice"
+    tracks, covers = scan.so_far()
+    assert [os.path.basename(t.path) for t in tracks] == ["a.mp3", "c.mp3"]
+    assert covers == {"k": "cover"}
+    while not scan.step(3):
+        pass
+    assert [os.path.basename(t.path) for t in scan.tracks] == ["a.mp3", "b.mp3", "c.mp3"]

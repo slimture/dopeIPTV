@@ -69,6 +69,45 @@ def test_the_first_walk_s_words_count_on_and_stop_with_it(monkeypatch):
     assert len(said) == 1 and stopped
 
 
+def test_a_long_first_walk_shows_and_keeps_its_songs_as_they_come(tmp_path, monkeypatch):
+    """A large share: nothing showed until the whole of it was read, and an
+    app closed before that began from nothing."""
+    from dopeiptv.core import music
+    from dopeiptv.ui import mw_music
+
+    for name in ("one", "two", "three"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / f"{name}.mp3").write_bytes(b"sample")
+    index = str(tmp_path / "music_index.json")
+    monkeypatch.setattr(mw_music, "PART_S", 0.0)
+    monkeypatch.setattr(mw_music, "SLICE_S", 2)
+    real = music.Scan
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(music, "Scan", lambda *a, **k: real(*a, **k, clock=lambda: next(ticks)))
+    tasks, drawn = [], []
+
+    def later(_pool, work, done, _failed=None):
+        tasks.append((work, done))
+
+    monkeypatch.setattr(mw_music, "run_async", later)
+    window = mw_music._MusicMixin()
+    window._mu_init()
+    window.pool = None
+    window._mu_index_path = lambda: index
+    window._mu_away_path = lambda: str(tmp_path / "away.json")
+    window._mu_roots = lambda: [str(tmp_path)]
+    window._mu_render = lambda: drawn.append((len(window._mu_tracks), window._mu_scan and window._mu_scan.done))
+    window._mu_look()
+    kept = []
+    while tasks:
+        work, done = tasks.pop(0)
+        done(work())
+        kept.append(len(music.load(index)[0]))
+    assert (1, False) in drawn and drawn[-1] == (3, True), drawn
+    assert 1 in kept and kept[-1] == 3
+    assert not window._mu_away, "nothing on its way was taken for gone"
+
+
 def test_the_songs_are_sorted_out_where_they_are_read_never_on_the_window_s_thread(
         tmp_path, monkeypatch):
     """A hundred thousand songs held the window for seconds as the index

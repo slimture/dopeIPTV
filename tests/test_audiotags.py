@@ -93,3 +93,47 @@ def test_id3_cover_after_a_utf16_description(tmp_path):
         _mp3_with_cover(f, enc, desc)
         assert read_tags(str(f), want_cover=True)[1] == b"JPEGDATA", (enc,
                                                                     desc)
+
+
+def test_a_song_s_cover_is_not_read_where_only_its_words_are_asked(tmp_path, monkeypatch):
+    from dopeiptv.core import audiotags
+
+    def frame(fid, body, major):
+        n = len(body)
+        size = (bytes((n >> s) & 0x7F for s in (21, 14, 7, 0)) if major == 4 else n.to_bytes(4, "big"))
+        return fid + size + b"\0\0" + body
+
+    for major in (3, 4):
+        art = frame(b"APIC", b"\0image/jpeg\0\3\0" + b"\xff\xd8" + b"J" * 900_000, major)
+        tag = frame(b"TIT2", b"\3Song", major) + art + frame(b"TPE1", b"\3Artist", major) + b"\0" * 64
+        size = bytes((len(tag) >> s) & 0x7F for s in (21, 14, 7, 0))
+        f = tmp_path / f"{major}.mp3"
+        f.write_bytes(b"ID3" + bytes((major, 0, 0)) + size + tag + b"\xff\xfb\x90\x00" + b"\0" * 9000)
+        whole = audiotags.probe(str(f), want_cover=True)
+        read, real = [], open
+
+        def counted(path, mode="r", _real=real, _read=read, **kw):
+            fh = _real(path, mode, **kw)
+            inner = fh.read
+
+            class Fh:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_a):
+                    fh.close()
+
+                def __getattr__(self, name):
+                    return getattr(fh, name)
+
+                def read(self, n=-1):
+                    got = inner(n)
+                    _read.append(len(got))
+                    return got
+            return Fh()
+        monkeypatch.setattr(audiotags, "open", counted, raising=False)
+        words = audiotags.probe(str(f))
+        monkeypatch.undo()
+        assert whole.cover and len(whole.cover) > 900_000
+        assert words.tags == whole.tags == {"title": "Song", "artist": "Artist"}
+        assert words.length == whole.length and sum(read) < 100_000

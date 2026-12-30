@@ -11,6 +11,10 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - While a folder is read for the first time, Music and Settings > Home server count the
   folders and songs found so far. The words stood still, for minutes on a large share.
+- Music shows a folder's songs while it is still being read, and keeps what it has read
+  for the next start. A large share showed nothing until all of it was read, and began
+  from nothing if the app was closed before. An MP3's cover is no longer fetched only to
+  read its title.
 - *Watch only here* while the home server's computer holds the only connection has a
   third answer: play it on the server computer, and follow it here.
 - **The app has a player of its own.** Playing, recording, downloading,

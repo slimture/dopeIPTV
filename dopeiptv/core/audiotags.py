@@ -32,6 +32,9 @@ _FIELDS = ("artist", "album", "title", "track", "date", "albumartist", "disc",
 #: The most text a tag's field keeps, and the lyrics.
 FIELD_MAX = 400
 LYRICS_MAX = 64 * 1024
+#: Read ahead at a time. Python's own (128 kB and more, by the disk) fetched
+#: hundreds of kB of a song on a share for a few hundred bytes of words.
+READ_AHEAD = 16 * 1024
 #: How much of an MP3's start is looked through for its first frame.
 _SYNC_SPAN = 64 * 1024
 #: How much of an Ogg file's end is read for its last page.
@@ -211,6 +214,37 @@ def _id3_lyrics(body: bytes) -> str:
         return ""
 
 
+def _id3_frame_size(head: bytes, major: int) -> int:
+    if major == 2:
+        return int.from_bytes(head[3:6], "big")
+    if major == 4:
+        size = 0
+        for b in head[4:8]:
+            size = (size << 7) | (b & 0x7F)
+        return size
+    return int.from_bytes(head[4:8], "big")
+
+
+def _id3_no_pictures(fh: BinaryIO, left: int, major: int) -> bytes:
+    """The tag's next *left* bytes without its pictures, which are stepped
+    over unread: from a share a cover is most of what a song costs."""
+    out = bytearray()
+    fid_len, head_len = (3, 6) if major == 2 else (4, 10)
+    while left >= head_len:
+        head = fh.read(head_len)
+        if len(head) < head_len or not head[:fid_len].strip(b"\x00"):
+            break
+        left -= head_len
+        size = min(_id3_frame_size(head, major), left)
+        left -= size
+        if head[:fid_len] in (b"APIC", b"PIC"):
+            fh.seek(size, os.SEEK_CUR)
+            continue
+        out += head
+        out += fh.read(size)
+    return bytes(out)
+
+
 def _id3(fh: BinaryIO, info: _Info, want_cover: bool = True,
          mpeg: bool = True) -> tuple[dict, bytes | None]:
     """An ID3v2 tag's fields - and, for an MPEG audio file (*mpeg*), its
@@ -225,7 +259,8 @@ def _id3(fh: BinaryIO, info: _Info, want_cover: bool = True,
     size = 0
     for b in head[6:10]:                     # syncsafe
         size = (size << 7) | (b & 0x7F)
-    blob = fh.read(min(size, 4 * 1024 * 1024))
+    most = min(size, 4 * 1024 * 1024)
+    blob = fh.read(most) if want_cover else _id3_no_pictures(fh, most, major)
     tags: dict[str, str] = {}
     cover: bytes | None = None
     p = 0
@@ -234,14 +269,7 @@ def _id3(fh: BinaryIO, info: _Info, want_cover: bool = True,
         fid = blob[p:p + fid_len]
         if not fid.strip(b"\x00"):
             break
-        if major == 2:
-            fsize = int.from_bytes(blob[p + 3:p + 6], "big")
-        elif major == 4:
-            fsize = 0
-            for b in blob[p + 4:p + 8]:
-                fsize = (fsize << 7) | (b & 0x7F)
-        else:
-            fsize = int.from_bytes(blob[p + 4:p + 8], "big")
+        fsize = _id3_frame_size(blob[p:p + head_len], major)
         p += head_len
         body = blob[p:p + fsize]
         p += fsize
@@ -538,7 +566,7 @@ def probe(path: str, want_cover: bool = False) -> Probe:
     understand, or cannot read, answers empty tags."""
     info = _Info()
     try:
-        with open(path, "rb") as fh:
+        with open(path, "rb", buffering=READ_AHEAD) as fh:
             ext = os.path.splitext(path)[1].lower()
             if ext == ".flac":
                 tags, cover = _flac(fh, info, want_cover)

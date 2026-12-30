@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -20,6 +21,8 @@ SORTS = {"artists": ("name", "name_desc"), "playlists": ("name", "name_desc"),
          "albums": ("artist", "name", "name_desc", "newest", "oldest"),
          "tracks": ("artist", "name", "name_desc", "newest", "oldest", "album", "longest", "track")}
 Row = dict[str, Any]
+#: The tags a share's reading has come to are kept this often.
+KEEP_S = 60.0
 
 
 def enabled(api: Any) -> bool:
@@ -41,10 +44,18 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
     cache = os.path.join(base, "meta", f"music_{folder.fid}.json") if base else ""
     previous = music.load(cache, limit=sl.MAX_LIMITS[sl.K_TRACK_LIMIT])[0] if cache else []
     known = {t.path: t for t in previous}
-    found = []
+    found: list[tuple[music.Track, sl.Item]] = []
     total = len(state["audio_paths"])
+    kept_at = time.monotonic()
     for read, path in enumerate(state["audio_paths"]):
         shelf.music_step(read, total)
+        if cache and time.monotonic() - kept_at > KEEP_S:
+            # What a large share's first reading has come to, for the next
+            # start: tags alone, checked against the files again there.
+            read_now = {song.path for song, _ in found}
+            music.save(cache, [song for song, _ in found]
+                       + [t for t in previous if t.path not in read_now])
+            kept_at = time.monotonic()
         if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
             return []
         if not _inside(folder.path, path):

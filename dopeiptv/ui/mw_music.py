@@ -69,6 +69,9 @@ VIEW_KEY = "music_view"
 RESCAN_S = 10 * 60
 #: How often the first walk's words count on while nothing shows yet.
 COUNT_MS = 1000
+#: New songs of a walk under way are shown and kept after this long, then
+#: twice as long each time, at most the last: a large share takes minutes.
+PART_S, PART_MAX_S = 3.0, 60.0
 #: How long one slice of a walk runs on the pool.
 SLICE_S = 0.4
 #: How long Now playing's way into Music waits for the song's library while
@@ -674,13 +677,27 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         self._mu_render()
         away, away_path, today = self._mu_away, self._mu_away_path(), _today()
         shown, shown_covers = own.tracks, own.covers
+        scan.showing(shown, shown_covers)
+        wait, had = PART_S, 0
+
+        def part():
+            """On until the walk ends, or has read new songs for a while."""
+            until = time.monotonic() + wait
+            while not scan.step(SLICE_S):
+                if scan.read > had and time.monotonic() >= until:
+                    return Sorted(*scan.so_far())
+            return None
 
         def work():
             # A share that was away, back: its songs are known from before.
             read = music.load_away(away_path, today) if away is None else None
             scan.remember(t for t, _day in (read if away is None else away).values())
-            while not scan.step(SLICE_S):
-                pass
+            return go_on(read)
+
+        def go_on(read=None):
+            some = part()
+            if some is not None:
+                return scan, read, some
             changed = not scan.cancelled and (
                 {(t.path, t.size, t.mtime) for t in scan.tracks}
                 != {(t.path, t.size, t.mtime) for t in shown}
@@ -688,6 +705,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
             return scan, read, Sorted(scan.tracks, scan.covers) if changed else None
 
         def done(got) -> None:
+            nonlocal shown, shown_covers, wait, had
             s, read, fresh = got
             if read is not None and self._mu_away is None:
                 self._mu_away = read
@@ -695,6 +713,13 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                 return
             if roots != self._mu_roots():
                 self._mu_walk()          # the folders changed during this walk
+                return
+            if not s.done:
+                shown, shown_covers = fresh.tracks, fresh.covers
+                wait, had = min(wait * 2, PART_MAX_S), s.read
+                self._mu_take(fresh)
+                self._mu_save()
+                run_async(self.pool, go_on, done, failed)
                 return
             if s.cut:
                 log.info("music: the walk stopped at its limit (%d tracks, %d folders)",
