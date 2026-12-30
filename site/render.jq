@@ -1486,7 +1486,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          steps: ([range(1; 4) as $i
            | "          <li><span class=\"aps-n\" aria-hidden=\"true\">\(fmt_count($i))</span><p>\(aps_words("aps_step\($i)"))</p></li>\n"] | add),
          more: aps_words("aps_start_more"),
-         faq: ([range(1; 5) as $i
+         faq: ([range(1; 6) as $i
            | "        <details class=\"help-item\" id=\"q\($i)\">\n"
              + "          <summary><h3>\(t("aps_q\($i)") | h)</h3></summary>\n"
              + "          <div class=\"help-a\"><p>\(aps_words("aps_a\($i)"))</p></div>\n"

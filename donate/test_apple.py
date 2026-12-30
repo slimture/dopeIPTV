@@ -35,7 +35,7 @@ KEYS = ["apple_h", "apple_short",
         "apple_support_link", "apple_computer_q", "apple_computer_a", "apple_store_btn",
         "aps_meta_title", "aps_desc", "aps_h", "aps_lede", "aps_start_h", "aps_step1", "aps_step2",
         "aps_step3", "aps_start_more", "aps_faq_h", "aps_q1", "aps_a1", "aps_q2", "aps_a2",
-        "aps_q3", "aps_a3", "aps_q4", "aps_a4", "aps_report_h", "aps_report_p",
+        "aps_q3", "aps_a3", "aps_q4", "aps_a4", "aps_q5", "aps_a5", "aps_report_h", "aps_report_p",
         "aps_contact_h", "aps_contact_p"]
 #: What the pages no longer say (the waiting list's "Coming soon" days).
 GONE = ["apple_beta", "apple_soon", "apple_until_h", "apple_until_p", "apple_until_btn", "apple_store_note"]
@@ -313,7 +313,7 @@ def test_its_support_page(release, tmp_path):
     assert page.count('<span class="aps-n" aria-hidden="true">') == 3
     shown = re.sub(r"<!--.*?-->", "", page.split("<main")[1].split("</main>")[0], flags=re.S)
     assert "<b>Get started</b>" in page and "<b>Playlist link</b>" in page and "*" not in shown
-    assert page.count('<details class="help-item"') == 4
+    assert page.count('<details class="help-item"') == 5
     assert '<a href="mailto:support@dopeiptv.org">support@dopeiptv.org</a>' in page
     assert 'href="/apple/privacy/"' in page and 'href="/apple/">' in page
     sv = _render(release, "apple-support", lang="sv", tmp=str(tmp_path))
@@ -457,3 +457,13 @@ def test_the_three_screens_stand_under_the_headline(release, tmp_path):
     assert all(os.path.isfile(os.path.join(ROOT, "public", src.lstrip("/"))) for src, _ in pics)
     for name, key in (("Apple TV", "apple_tv_p"), ("iPad", "apple_ipad_p"), ("iPhone", "apple_iphone_p")):
         assert f'<h3 class="ap-group-h">{name} <span>{sv[key]}</span></h3>' in page
+
+
+def test_the_app_syncs_and_says_what_reaches_us():
+    # From 1.1: sync through dopeiptv.org (off until turned on) and Stalker portals.
+    for f in sorted(os.listdir(os.path.join(SITE, "lang"))):
+        with open(os.path.join(SITE, "lang", f), encoding="utf-8") as fh:
+            words = json.load(fh)
+        assert "Stalker" in words["apple_intro"] and "Stalker" in words["aps_step2"], f
+        assert "2.0.4" in words["aps_a5"] and words["aps_a5"].count("*") == 10, f
+        assert "dopeIPTV" in words["apple_does_icloud"], f
