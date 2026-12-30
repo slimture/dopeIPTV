@@ -110,6 +110,7 @@ with lyrics. Your own folders and network shares, beside your TV service.
 - **Windows** – Installer for x64 and ARM64, or a portable .zip. Only the installed app updates itself.
 - **Docker** – The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md)
 - **iPhone, iPad, Apple TV** – dopeIPTV for Apple devices, [on the App Store](https://dopeiptv.org/apple/?ref=github)
+- **Android phone, tablet and TV** – dopeIPTV for Android, in beta: [join the test](https://dopeiptv.org/android/?ref=github)
 
 <a href="https://dopeiptv.org/?ref=github#download"><img src="docs/screenshots/download.png" width="260" alt="Download at dopeiptv.org"></a>
 
