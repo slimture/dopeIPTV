@@ -167,3 +167,21 @@ def test_a_picture_being_dragged_never_waits_for_the_stats(app, monkeypatch):
     QTest.qWait(SETTLE_MS + 100)
     assert len(asked) == 1 and label.columns == 2    # still: fitted once
     p.close()
+
+
+def test_the_tooltip_is_not_drawn_as_the_box(label, app):
+    """A style without a name went on to the tooltip: half transparent and
+    rounded in a window that is neither, black in its corners (#86)."""
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtWidgets import QToolTip
+    label.lay_out([STREAM], 1904, 1064)
+    label.window().show()
+    QToolTip.showText(label.mapToGlobal(QPoint(5, 5)), label.toolTip(), label)
+    try:
+        tip = next(w for w in app.allWidgets() if w.objectName() == "qtooltip_label" and w.isVisible())
+        picture = tip.grab().toImage()
+        middle = picture.pixelColor(picture.width() // 2, 3)
+        assert middle.alpha() == 255 and middle.getRgb() != (0, 0, 0, 255)
+    finally:
+        QToolTip.hideText()
+        label.window().hide()

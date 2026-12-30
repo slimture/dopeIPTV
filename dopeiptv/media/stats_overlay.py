@@ -75,6 +75,7 @@ class _StatsLabel(QLabel):
 
     def __init__(self, parent) -> None:
         super().__init__("", parent)
+        self.setObjectName("StatsOverlay")
         self.compact = False
         self.columns = 1
         self.font_px = 11
@@ -116,9 +117,11 @@ class _StatsLabel(QLabel):
         if px == self._styled_px:
             return
         self._styled_px = px
+        # Named: without a name the tooltip took the style too, half
+        # transparent in a window that is not - black corners on Windows.
         self.setStyleSheet(
-            "background: rgba(0,0,0,185); border-radius: 8px;"
-            f"padding: {max(6, px // 2 + 2)}px {max(8, px - 1)}px; font-size: {px}px;")
+            "QLabel#StatsOverlay { background: rgba(0,0,0,185); border-radius: 8px;"
+            f"padding: {max(6, px // 2 + 2)}px {max(8, px - 1)}px; font-size: {px}px; }}")
 
     def crop(self, max_w: int, max_h: int) -> None:
         """As it was last laid out, cut off at *max_w* x *max_h*: for each
