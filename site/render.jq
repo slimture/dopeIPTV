@@ -669,7 +669,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       if $store == "" then "" else
         "      <div class=\"dl-phone dl-app\" data-app=\"\($os)\" hidden>\n"
         + "        <span class=\"dl-phone-ico\">\(apple_svg($icon; "dl-app-ico"))</span>\n"
-        + "        <h3>\(t($head) | h)</h3>\n"
+        + "        <h3>\(t($head) | rtrimstr(".") | h)</h3>\n"
         + "        <p>\(t($words) | h)</p>\n"
         + "        <div class=\"dl-phone-act\"><a class=\"btn primary\" href=\"\($store | h)\" rel=\"noopener\">\(t($btn) | h)</a></div>\n"
         + "      </div>\n" end;
