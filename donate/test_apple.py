@@ -24,7 +24,7 @@ SITE = os.path.join(ROOT, "site")
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="no jq")
 
 KEYS = ["apple_h", "apple_short",
-        "apple_meta_title", "apple_desc", "apple_lede", "apple_intro", "apple_iphone_p", "apple_ipad_p",
+        "apple_meta_title", "apple_desc", "apple_slogan", "apple_slogan_p", "apple_intro", "apple_iphone_p", "apple_ipad_p",
         "apple_tv_p", "apple_news_tag", "apple_news_go", "apple_privacy_link",
         "apple_shots_h", "apple_shots_soon", "apple_shot_alt", "apple_shot_prev", "apple_shot_next",
         "apple_does_h", "apple_does_live", "apple_does_guide", "apple_does_library",
@@ -193,7 +193,8 @@ def test_its_page_in_every_language_of_the_site_and_in_the_sitemap(release, tmp_
     for code in ("sv", "ar"):
         page = _render(release, "apple", lang=code, tmp=str(tmp_path))
         words = json.load(open(_f("lang", f"{code}.json"), encoding="utf-8"))
-        assert words["apple_lede"] in page
+        assert words["apple_slogan"] in page and words["apple_slogan_p"] in page
+        assert words["apple_lede"] not in page          # the Android page's alone
     assert 'dir="rtl"' in _render(release, "apple", lang="ar", tmp=str(tmp_path))
     sitemap = _render(release, "sitemap", tmp=str(tmp_path))
     for code in ("en", "sv", "ar"):

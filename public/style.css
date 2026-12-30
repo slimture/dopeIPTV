@@ -3115,6 +3115,9 @@ main:not(:has(> .legal-tabbar)) > :is(.legal-main, .legal-top) { --tabbar-h: 0px
 .ap-hero { position: relative; overflow: hidden; padding: 84px 0 0; text-align: center; }
 .ap-hero h1 { max-width: 15ch; margin: 0 auto; font-size: clamp(2.3rem, 6vw, 4.4rem);
   font-weight: 700; letter-spacing: -.04em; line-height: 1.03; text-wrap: balance; }
+.ap-slogan { margin: 14px auto 0; color: #fff; font-size: clamp(1.4rem, 3.4vw, 2rem); font-weight: 650;
+  line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; }
+.ap-hero .ap-slogan + .lede { margin-top: 10px; }
 .ap-hero .lede { max-width: 34em; color: #fff; font-weight: 550; }
 .ap-intro { max-width: 38em; margin: 14px auto 0; color: rgba(255, 255, 255, .84); font-size: 17px; line-height: 1.6;
   text-wrap: pretty; }
