@@ -118,6 +118,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   moment before the one left was closed at the provider: two connections at once.
 - A YouTube video whose address opens a few seconds after it was given plays: the
   app waits for it instead of asking too early and being refused (#86).
+- With the stats shown on Windows, a tooltip over them had dark corners: it was drawn
+  as the stats' own half transparent box (#86).
 - A window closed in the very moment the app started left the app running
   without one. The Windows installer also asks an open dopeIPTV to close again
   where the first asking did not reach its window.

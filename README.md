@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://dopeiptv.org/features/?ref=github">Features</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/server/?ref=github">Home server</a> &nbsp;·&nbsp;
-  <a href="https://dopeiptv.org/apple/?ref=github">iPhone &amp; Apple TV (beta)</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/apple/?ref=github">iPhone &amp; Apple TV</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/help/?ref=github">Help</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/transparency/?ref=github">Audit us</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/support/?ref=github">♥ Leave a tip</a>
@@ -57,7 +57,7 @@ Pick more sources under **Sources served**. SAT>IP sharing needs HTTP.
 Stalker portals share live TV only.
 
 - **Every screen at home** – best with dopeIPTV for iPhone, iPad and Apple TV
-  ([in beta](https://dopeiptv.org/apple/?ref=github)), made for the home
+  ([on the App Store](https://dopeiptv.org/apple/?ref=github)), made for the home
   server. Other phones and computers watch too, and two people watching the
   same channel from the same source share one provider connection. Allow
   for other viewing and recordings when setting connection limits.
@@ -109,7 +109,7 @@ with lyrics. Your own folders and network shares, beside your TV service.
 - **macOS** – .dmg for Apple Silicon and Intel, signed and notarized by Apple. Drag to Applications – updates itself.
 - **Windows** – Installer for x64 and ARM64, or a portable .zip. Only the installed app updates itself.
 - **Docker** – The home server without a window – for a NAS or an always-on computer. [The Docker guide](docs/DOCKER.md)
-- **iPhone, iPad, Apple TV** – dopeIPTV for Apple devices – in beta, [join the test](https://dopeiptv.org/apple/?ref=github)
+- **iPhone, iPad, Apple TV** – dopeIPTV for Apple devices, [on the App Store](https://dopeiptv.org/apple/?ref=github)
 
 <a href="https://dopeiptv.org/?ref=github#download"><img src="docs/screenshots/download.png" width="260" alt="Download at dopeiptv.org"></a>
 

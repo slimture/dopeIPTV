@@ -51,4 +51,4 @@
 
 ### Thanks
 
-- ruddur for the idea to show what is on in the grid (#85), and @lmerega for Download in more places (#84).
+- @ruddur for the idea to show what is on in the grid (#85), @lmerega for Download in more places (#84), and @donchi40 for trying the test builds on Windows (#86).
