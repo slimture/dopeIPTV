@@ -29,7 +29,6 @@ website/
 │   ├── screenshots/        the app's pictures, <lang>/<name>.webp (from the app's tools/site_screenshots.py):
 │   │                       hero-1 (the first view), hero-3 (the home server), feat-<key> (the other views,
 │   │                       the three tiles and /features/)
-│   ├── test/               the player's pages to try before they are live (en, and sv/): linked from nowhere, noindex
 │   ├── android/privacy/    the Android app's privacy page (en), the address Google Play and the app open
 │   ├── android/test/       open.txt alone: the test build's last day, asked for by the test apps already installed at
 │   │                       start and every hour: without the line or the file every one of them closes

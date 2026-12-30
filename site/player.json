@@ -1,6 +1,6 @@
 {
  "_": "/player/ (templates/player.html, render.jq page_player, public/player.js): its words in every language, what the numbers come from (about) and the formats (p the computer's player, a the Apple apps'). Only what was measured is a number here. dots: one a hundred tests, per part. tech: /player/tech/ (page_player_tech; its words site/player/<lang>.html, a chart where they say <!--pl:chart ID-->, each with how it was measured).",
- "updated": "2026-12-28",
+ "updated": "2026-12-30",
  "dots": [
   91,
   18,
