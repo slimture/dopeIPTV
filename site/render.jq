@@ -1785,6 +1785,17 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
             | def runs: "<b>\(.fps | pl_num($bl))</b> (\(.runs | min | pl_num($bl))–\(.runs | max | pl_num($bl)))";
               "<tr><th scope=\"row\">\(.format | h)</th><td>\($w["c_v" + .view] | h)</td><td>\(.ours | runs)</td><td>\(.ffmpeg | runs)</td><td>\(.ours.cpu | pl_num($bl)) s</td><td>\(.ffmpeg.cpu | pl_num($bl)) s</td></tr>\n"] | add)
         + "</tbody></table></div></details>\n"] | add;
+  # Beside mpv and VLC: four cards of what the tech page's charts measured,
+  # the same numbers (tech.charts beside_*), in this language's own figures.
+  def pl_beside($P; $w; $bl):
+    ($F.formats[$bl] // {group: ",", digits: "0123456789"}) as $f
+    | (if $f.group == "," then "." elif $f.group == "\u066c" then "\u066b" else "," end) as $dot
+    | [["uhd", "uhd"], ["cores", "hd"], ["start", "st"], ["away", "aw"]
+        | . as [$c, $k] | $P.tech.charts["beside_" + $c] as $x
+        | "        <li><h3>\($w["m_" + $k] | h)</h3><p>\($w["m_" + $k + "_s"] | h)</p>\n"
+          + ([$x.rows | to_entries[] | .key as $i | .value
+              | "          <span class=\"pv-cr\"><span class=\"pv-cn\">\(.en[0] | h)</span><svg class=\"pv-cb\(if $i > 0 then " is-ff" else "" end)\" aria-hidden=\"true\" focusable=\"false\"><rect width=\"\(.value / ([$x.rows[].value] | max) * 10000 | round / 100)%\" height=\"16\" y=\"2\" rx=\"4\"/></svg><span class=\"pv-cv\"><b>\(.en[1] | sub("\\."; $dot) | localdigits($f.digits))</b></span></span>\n"] | add)
+          + "        </li>\n"] | add;
   def page_player:
     ($ARGS.named.plfile[0] // error("render.jq: no player.json")) as $P
     | (if $P.text[$lang] then $lang else "en" end) as $bl
@@ -1801,6 +1812,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          note: (if $bl == $lang then "" else "      <p class=\"legal-note\">\(t("tp_only_en") | h)</p>\n" end),
          formats: pl_cards($P; $w; $bl),
          compare: pl_compare($P; $w; $bl),
+         beside: pl_beside($P; $w; $bl),
          dots: ([$P.dots | to_entries[] | . as $g | range($g.value) | "<i class=\"g\($g.key + 1)\"></i>"] | add),
          about: ("        <ul>\n" + ([$P.about[$bl][] | "          <li>\(h)</li>\n"] | add) + "        </ul>\n")});
 

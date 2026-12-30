@@ -135,6 +135,9 @@ def test_they_promise_nothing_the_apple_app_does_not_do():
 def test_other_players_are_named_only_where_they_were_measured():
     d = _data()
     beside = {k: d["tech"]["charts"].pop(k) for k in list(d["tech"]["charts"]) if k.startswith("beside_")}
+    for lang, words in d["text"].items():
+        own = {k: words.pop(k) for k in list(words) if k.startswith("m_")}
+        assert "0.42.0" in own["m_fine"] and "3.0.24" in own["m_fine"], lang
     assert not re.search(r"\bmpv\b|\bvlc\b", json.dumps(d), re.I)
     for lang in ("en", "sv"):
         before, own = _read("player", f"{lang}.html").split('<h2 id="beside">')
@@ -144,6 +147,21 @@ def test_other_players_are_named_only_where_they_were_measured():
         for c in beside.values():
             assert "0.42.0" in c[lang]["how"] and "3.0.24" in c[lang]["how"] and "standard" in c[lang]["how"]
             assert [r[lang][0] for r in c["rows"]] == ["dopeplayer", "mpv", "VLC"]
+
+
+@needs_jq
+@pytest.mark.parametrize("lang", ["en", "sv", "de", "ar", "fa"])
+def test_the_cards_beside_mpv_and_vlc_say_the_charts_numbers(tmp_path, lang):
+    html = _render(tmp_path, "player", lang)
+    part = html[html.index('id="pv-beside"'):html.index('id="pv-plays"')]
+    rows = [r for n in ("uhd", "cores", "start", "away") for r in _data()["tech"]["charts"]["beside_" + n]["rows"]]
+    said = re.findall(r'<span class="pv-cv"><b>([^<]+)</b>', part)
+    digits = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫,", "01234567890123456789..")
+    assert [s.translate(digits) for s in said] == [r["en"][1] for r in rows]
+    assert re.findall(r'<span class="pv-cn">([^<]+)<', part) == [r["en"][0] for r in rows]
+    if lang == "sv":
+        assert said == [r["sv"][1] for r in rows]
+    assert 'href="/player/tech/#beside"' in part
 
 
 def test_the_formats_are_ticks_and_dashes():

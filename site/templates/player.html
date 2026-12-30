@@ -25,7 +25,7 @@
 {{b:nav}}
 <main id="top" class="pv" lang="{{v:blang}}" dir="{{v:bdir}}" data-dev="pc">
   <!-- The player: what a person gets from it first, then how fast it is, how it
-       does beside FFmpeg and what it plays (render.jq page_player; its words
+       does beside FFmpeg, mpv and VLC, and what it plays (render.jq page_player; its words
        and numbers site/player.json). -->
   <section class="pv-hero">
     <div class="wrap">
@@ -86,6 +86,17 @@
 {{b:compare}}      </div>
       <p class="pv-more"><a href="/player/tech/#ffmpeg">{{v:p_c_more}}</a></p>
       <p class="pv-fine">{{v:p_c_fine}}</p>
+    </div>
+  </section>
+
+  <section class="pv-sec" id="pv-beside">
+    <div class="wrap">
+      <h2>{{v:p_m_h}}</h2>
+      <p class="pv-lede">{{v:p_m_p}}</p>
+      <ul class="pv-besides">
+{{b:beside}}      </ul>
+      <p class="pv-more"><a href="/player/tech/#beside">{{v:p_m_more}}</a></p>
+      <p class="pv-fine">{{v:p_m_fine}}</p>
     </div>
   </section>
 

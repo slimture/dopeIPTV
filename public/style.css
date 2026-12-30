@@ -323,9 +323,13 @@ h1 .h1-brand { position: absolute; width: 1px; height: 1px; overflow: hidden;
   background: linear-gradient(120deg, var(--warm-1), var(--warm-2) 55%, var(--warm-3));
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .front #features { background: var(--bg); }
-#features .fl-more .btn.ghost { border-color: transparent; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent); }
-#features .fl-more .btn.ghost:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+/* Every link onward on the front page looks the same: a soft pill in its
+   section's own colour. */
+.front main .textlink, .front main .btn.ghost { padding: 10px 22px; border: 1px solid transparent; border-radius: 999px; font-size: 15px; font-weight: 600;
+  text-decoration: none; background: color-mix(in srgb, currentColor 14%, transparent); transition: background .2s ease; }
+.front main .btn.ghost { color: var(--accent); }
+@media (max-width: 760px) { .front .hero .cta-row { flex-wrap: wrap; } .front .hero .cta-row .btn.primary, .front .hero .cta-row .textlink { flex: 0 0 auto; max-width: 100%; } }
+.front main .textlink:hover, .front main .btn.ghost:hover { text-decoration: none; background: color-mix(in srgb, currentColor 24%, transparent); }
 .front #download { background: radial-gradient(ellipse at 50% 0%, var(--dl-1), var(--band-dl) 68%); }
 
 /* A tip: a card across the middle of the page, as the band was - why on
@@ -3692,8 +3696,15 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .pv-cn { color: var(--muted); }
 .pv-cv { text-align: end; font-variant-numeric: tabular-nums; }
 .pv-cb { display: block; width: 100%; height: 20px; overflow: visible; }
+[dir="rtl"] .pv-cb { transform: scaleX(-1); }
 .pv-cb rect { fill: var(--accent); }
 .pv-cb.is-ff rect { fill: var(--faint); }
+.pv-besides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1000px; margin: 40px auto 0; padding: 0; list-style: none; text-align: start; }
+.pv-besides li { padding: 26px 28px 24px; border-radius: 28px; background: var(--surface); }
+.pv-besides h3 { margin: 0; font-size: 21px; line-height: 1.25; letter-spacing: -.015em; }
+.pv-besides p { margin: 4px 0 18px; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.pv-besides .pv-cr + .pv-cr { margin-top: 6px; }
+@media (max-width: 760px) { .pv-besides { grid-template-columns: 1fr; gap: 12px; } .pv-besides li { padding: 22px 20px 20px; } }
 .pl-wide { overflow-x: auto; margin: 8px 0 20px; }
 .legal .pl-wide table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .legal .pl-wide th, .legal .pl-wide td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
