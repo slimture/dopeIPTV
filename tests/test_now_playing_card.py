@@ -240,7 +240,7 @@ def test_the_queues_words_stand_in_the_middle_beside_their_arrow():
                 c = SongControls(host, None)
                 np = NowPlaying("Song", ["Artist", "Album"], coming="Next", following=("More",),
                                 music=True, song_key="k", words=words)
-                card = SimpleNamespace(geometry=lambda: QRect(0, 0, wide, 800), showing=np, full_song=lambda: True)
+                card = SimpleNamespace(geometry=host.rect, showing=np, full_song=lambda: True)
                 c.place(card, QRect(40, 480, wide - 80, 300), P)
                 tabs = c.upcoming.geometry().united(c.lyrics.geometry() if words else QRect())
                 pause = c.pause.geometry()
