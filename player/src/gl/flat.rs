@@ -5,6 +5,7 @@
 //! is written so that the compiler vectorizes it, and the results are the same on all CPUs.
 use super::curves::Curves;
 use crate::draw::view::{Place, Tone};
+use crate::video::budget;
 use crate::video::lanes::{Lanes, Path, Work};
 use crate::video::light::{Placing, Recipe};
 use crate::video::{Picture, Samples};
@@ -510,6 +511,10 @@ pub struct Flat {
     planes: [Scaled; 3],
     lines: Vec<[Lines; 3]>,
     pixels: Vec<[u8; 4]>,
+    /// The few rows that are being finished, when the picture comes in bands.
+    band: Vec<[u8; 4]>,
+    /// The latest picture came in bands, and the memory of `pixels` has been given back.
+    banded: bool,
     /// The latest conversion that needed one.
     curves: Option<Curves>,
     /// Another path than the best one, and this many threads. For the tests.
@@ -521,7 +526,12 @@ impl Flat {
     /// The picture in the size of the surface, with the first row last when `upwards`. `None` when
     /// OpenGL is needed: a rotated picture and Dolby Vision profile 5. The other profiles are shown without
     /// their curves here, because the CPU does not have time for them.
-    pub fn paint(&mut self, picture: &Picture, recipe: &Recipe, tone: Option<Tone>, place: &Place, placing: &Placing, upwards: bool, blue_first: bool) -> Option<&[[u8; 4]]> {
+    ///
+    /// The pixels are given to `put`, with the number of their first row. With `bands` they may come a few
+    /// rows at a time, from the first to the last, and then the whole picture is never in memory here.
+    /// Nothing is given before it is clear that all of it can be.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&mut self, picture: &Picture, recipe: &Recipe, tone: Option<Tone>, place: &Place, placing: &Placing, upwards: bool, blue_first: bool, bands: bool, put: &mut dyn FnMut(usize, &[[u8; 4]])) -> Option<()> {
         let format = &picture.format;
         let bits = [0, 1, 2].map(|n| format.bits(n).max(8));
         let map = place.map;
@@ -547,6 +557,7 @@ impl Flat {
             });
             // Old contents are never visible, because every row is rewritten.
             self.pixels.resize(w * h, [0; 4]);
+            self.banded = false;
             self.shape = Some(shape);
         }
         let threads = self.threads.unwrap_or_else(|| {
@@ -573,10 +584,8 @@ impl Flat {
             blue_first,
         };
         let path = self.path.unwrap_or_else(Path::chosen);
-        let parts = self.pixels.chunks_mut((rows * w).max(1)).zip(&mut self.lines).enumerate();
         let samples = views.map(|v| v.samples);
-        let one = |(n, (pixels, lines)): (usize, (&mut [[u8; 4]], &mut [Lines; 3]))| {
-            let first = n * rows;
+        let one = |(first, (pixels, lines)): (usize, (&mut [[u8; 4]], &mut [Lines; 3]))| {
             match samples {
                 [Samples::U8(y), Samples::U8(u), Samples::U8(v)] => path.run(Part { same: &same, lines, pixels, first, data: [y, u, v] }),
                 [Samples::U16(y), Samples::U16(u), Samples::U16(v)] => path.run(Part { same: &same, lines, pixels, first, data: [y, u, v] }),
@@ -584,6 +593,28 @@ impl Flat {
             }
             true
         };
+        if bands && threads == 1 && w > 0 {
+            if !self.banded {
+                let bytes = size_of_val(&self.pixels[..]);
+                // SAFETY: the memory is our own, zeros are valid pixels, and every one is written before
+                // it is read.
+                unsafe { budget::empty(self.pixels.as_mut_ptr().cast(), bytes) };
+                self.banded = true;
+            }
+            self.band.resize(BAND.min(h) * w, [0; 4]);
+            let lines = &mut self.lines[0];
+            for first in (0..h).step_by(BAND) {
+                let pixels = &mut self.band[..BAND.min(h - first) * w];
+                // Only the first can fail, because the planes are the same.
+                if !one((first, (pixels, lines))) {
+                    return None;
+                }
+                put(first, pixels);
+            }
+            return Some(());
+        }
+        self.banded = false;
+        let parts = self.pixels.chunks_mut((rows * w).max(1)).zip(&mut self.lines).enumerate().map(|(n, part)| (n * rows, part));
         let done = std::thread::scope(|scope| {
             let (mut own, mut others, mut started) = (None, Vec::new(), true);
             for part in parts {
@@ -600,10 +631,15 @@ impl Flat {
             let own = own.is_none_or(one);
             others.into_iter().fold(own && started, |all, thread| thread.join().unwrap_or(false) && all)
         });
-        done.then_some(&self.pixels[..])
+        if done {
+            put(0, &self.pixels);
+        }
+        done.then_some(())
     }
 }
 
+/// How many rows are finished at a time. They stay in the processor's own cache until they are copied.
+const BAND: usize = 32;
 /// The maximum number of threads. More helps little, and the picture is being decoded at the same time.
 const MOST: usize = 4;
 /// What a pixel costs, in tenths of a nanosecond, measured on a Ryzen.
@@ -703,9 +739,19 @@ mod tests {
                 let placing = Placing::new(&format, &place);
                 let shared = |path: Path, threads: usize, upwards: bool, blue_first: bool| {
                     let mut flat = Flat { path: Some(path), threads: Some(threads), ..Flat::default() };
-                    // Twice, so that what is saved from the previous picture does not interfere.
-                    flat.paint(&picture, &recipe, None, &place, &placing, upwards, blue_first).unwrap();
-                    flat.paint(&picture, &recipe, None, &place, &placing, upwards, blue_first).unwrap().to_vec()
+                    // Several times, so that what is saved from the previous picture does not interfere.
+                    let drawn = [false, false, true, true, false].map(|bands| {
+                        let mut all = Vec::new();
+                        let mut put = |first: usize, pixels: &[[u8; 4]]| {
+                            assert_eq!(first * place.area[2] as usize, all.len(), "raderna kommer i ordning");
+                            all.extend_from_slice(pixels);
+                        };
+                        flat.paint(&picture, &recipe, None, &place, &placing, upwards, blue_first, bands, &mut put).unwrap();
+                        all
+                    });
+                    assert!(drawn.iter().all(|d| *d == drawn[0]), "band ger samma bild, {path:?}, {threads} trådar, {w}x{h}");
+                    let [first, ..] = drawn;
+                    first
                 };
                 let drawn = |path: Path, upwards: bool, blue_first: bool| shared(path, 1, upwards, blue_first);
                 let right = drawn(Path::PLAIN, false, false);

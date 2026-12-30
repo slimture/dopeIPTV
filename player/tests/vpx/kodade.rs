@@ -31,7 +31,15 @@ fn against(name: &str, file: &[u8], frames: usize, decoders: [&str; 2]) {
         assert!(ours.len() >= frames, "{name}: {} bilder", ours.len());
         assert!(ours.iter().all(|f| !f.damaged), "{name}: märkt som skadad");
         if let Err(error) = compare(&ours, &truth) {
-            panic!("{name} mot {decoder}: {error}");
+            // The encoder goes by the clock, so the same stream may never come again. Keep it, and tell
+            // which of the two changed its mind.
+            let kept = std::env::temp_dir().join(format!("vpx-{}-{threads}.webm", std::process::id()));
+            let _ = std::fs::write(&kept, file);
+            let again = decode_any(file, &packets, threads, Simd::default());
+            let alone = decode_any(file, &packets, 1, Simd::default());
+            let theirs = run("ffmpeg", &["-v", "error", "-c:v", decoder, "-i", "-", "-f", "rawvideo", "-"], file);
+            let [again, alone] = [again, alone].map(|f| compare(&f, &truth).err());
+            panic!("{name} mot {decoder}: {error}\nen gång till: {again:?}\nmed en tråd: {alone:?}\nfacit lika en gång till: {}\nströmmen: {kept:?}", theirs == truth);
         }
     }
 }

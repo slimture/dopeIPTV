@@ -79,6 +79,7 @@ functions! {
     clear = c"glClear"(u32);
     color_mask = c"glColorMask"(u8, u8, u8, u8);
     pixel_store = c"glPixelStorei"(u32, i32);
+    get_integer = c"glGetIntegerv"(u32, *mut i32);
     active_texture = c"glActiveTexture"(u32);
     gen_textures = c"glGenTextures"(i32, *mut u32);
     delete_textures = c"glDeleteTextures"(i32, *const u32);
@@ -94,7 +95,6 @@ functions! {
     framebuffer_texture = c"glFramebufferTexture2D"(u32, u32, u32, u32, i32);
     blit_framebuffer = c"glBlitFramebuffer"(i32, i32, i32, i32, i32, i32, i32, i32, u32, u32);
     get_error = c"glGetError"() -> u32;
-    finish = c"glFinish"();
     gen_arrays = c"glGenVertexArrays"(i32, *mut u32);
     delete_arrays = c"glDeleteVertexArrays"(i32, *const u32);
     bind_array = c"glBindVertexArray"(u32);
@@ -1028,28 +1028,43 @@ impl Renderer {
         let area = [x, if turned { height - top - h } else { top }, w, h];
         let tone = view.tone(recipe.weights[0], recipe.weights[1]);
         let same = |(old, at, seen, up): &(Arc<Picture>, Place, View, bool)| Arc::ptr_eq(old, picture) && *at == place && seen == view && *up == turned;
-        let (way, measured) = self.outlet.next(framebuffer);
-        let kept = self.flat_kept == Some(([w, h], way));
         let gl = &self.gl;
-        let mut begun = Instant::now();
+        // SAFETY: the context is current, and each question has one answer.
+        let ask = || unsafe {
+            let mut answer = [0; 2];
+            (gl.get_integer)(0x8b9b, &mut answer[0]);
+            (gl.get_integer)(0x8b9a, &mut answer[1]);
+            // Before 4.1 OpenGL may not know the question.
+            while (gl.get_error)() != 0 {}
+            (answer[0] as u32, answer[1] as u32)
+        };
+        let way = self.outlet.next(framebuffer, [width, height], ask);
+        let untested = self.outlet.untested();
+        let kept = self.flat_kept == Some(([w, h], way));
         // SAFETY: the context is current, and `pixels` holds the surface.
         unsafe {
             if !kept || !self.flat_shown.as_ref().is_some_and(same) {
-                let pixels = self.flat.paint(picture, recipe, tone, &place, &Placing::new(format, &place), turned, way.blue_first())?;
-                if measured {
-                    (gl.finish)();
-                    while (gl.get_error)() != 0 {} // Someone else's.
-                    begun = Instant::now();
-                }
-                (gl.bind_buffer)(UNPACK, 0);
-                (gl.bind_texture)(TEXTURE, self.textures[FLAT]);
-                for (what, value) in [(0x0cf5, 4), (0x0cf2, 0), (0x0cf3, 0), (0x0cf4, 0)] {
-                    (gl.pixel_store)(what, value);
-                }
-                if kept {
-                    (gl.tex_sub_image)(TEXTURE, 0, 0, 0, w, h, way.order, BYTE, pixels.as_ptr().cast());
-                } else {
-                    (gl.tex_image)(TEXTURE, 0, way.inside, w, h, 0, way.order, BYTE, pixels.as_ptr().cast());
+                let texture = self.textures[FLAT];
+                let mut put = |first: usize, pixels: &[[u8; 4]]| {
+                    if first == 0 {
+                        if untested {
+                            while (gl.get_error)() != 0 {} // Someone else's.
+                        }
+                        (gl.bind_buffer)(UNPACK, 0);
+                        (gl.bind_texture)(TEXTURE, texture);
+                        for (what, value) in [(0x0cf5, 4), (0x0cf2, 0), (0x0cf3, 0), (0x0cf4, 0)] {
+                            (gl.pixel_store)(what, value);
+                        }
+                    }
+                    if kept {
+                        let rows = pixels.len() / w as usize;
+                        (gl.tex_sub_image)(TEXTURE, 0, 0, first as i32, w, rows as i32, way.order, BYTE, pixels.as_ptr().cast());
+                    } else {
+                        (gl.tex_image)(TEXTURE, 0, way.inside, w, h, 0, way.order, BYTE, pixels.as_ptr().cast());
+                    }
+                };
+                self.flat.paint(picture, recipe, tone, &place, &Placing::new(format, &place), turned, way.blue_first(), kept, &mut put)?;
+                if !kept {
                     for (what, value) in [(0x2800, NEAREST), (0x2801, NEAREST), (0x2802, CLAMP), (0x2803, CLAMP)] {
                         (gl.tex_parameter)(TEXTURE, what, value);
                     }
@@ -1081,12 +1096,11 @@ impl Renderer {
                 (gl.bind_array)(self.array);
                 (gl.draw_arrays)(5, 0, 4);
             }
-            if measured {
-                (gl.finish)();
-                // If it did not work at all, the next way is tried with the same picture.
+            if untested {
+                // If it did not work at all, the same picture is drawn instead.
                 let good = (gl.get_error)() == 0;
-                self.outlet.took(good.then(|| begun.elapsed()));
-                if !good && way.copy {
+                self.outlet.went(good);
+                if !good {
                     return self.finish(picture, framebuffer, width, height, turned);
                 }
             }

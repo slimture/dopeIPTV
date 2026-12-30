@@ -107,7 +107,9 @@ fn rtsp() {
     // The pictures are the same after decoding. The reference is ffmpeg on the original.
     let pictures = |input: &[u8]| ffmpeg(&["-i", "pipe:0", "-map", "0:v", "-f", "rawvideo", "-pix_fmt", "yuv420p"], input);
     let (ours, right) = (pictures(&to.read()), pictures(&film));
-    assert!(ours.len() >= 160 * 320 * 240 * 3 / 2 && right.starts_with(&ours), "{} av {}", ours.len(), right.len());
+    let size = 320 * 240 * 3 / 2;
+    let wrong: Vec<usize> = ours.chunks(size).zip(right.chunks(size)).enumerate().filter(|(_, (a, b))| a != b).map(|(n, _)| n).collect();
+    assert!((160 * size..=right.len()).contains(&ours.len()) && wrong.is_empty(), "{} av {} bilder, fel i {wrong:?}, {status:?}", ours.len() / size, right.len() / size);
     assert_eq!(about(&lines(&to.0)), [("h264", None), ("aac", None)]);
     assert_eq!((server.most_open(), server.connections()), (1, 1));
 }

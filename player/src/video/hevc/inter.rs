@@ -94,7 +94,7 @@ impl<P: Pixel> Dec<'_, P> {
 
     #[inline]
     fn motion_at(&self, x: usize, y: usize) -> MvField {
-        self.info.mvf[(y >> 2) * self.info.w4 + (x >> 2)]
+        self.info.mvf[self.info.motion_row(y >> 2) + (x >> 2)]
     }
 
     /// 6.4.2: can motion be fetched from the neighbor at ( xn, yn )?
@@ -346,13 +346,16 @@ impl<P: Pixel> Dec<'_, P> {
             }
             motion
         };
-        Self::fill_motion(&mut self.info.mvf, self.info.w4, x, y, w, h, motion);
+        let first = self.info.motion_row(y >> 2) + (x >> 2);
+        Self::fill_motion(&mut self.info.mvf, self.info.w4, first, w, h, motion);
         self.predict(x, y, w, h, &motion);
         Ok(())
     }
 
-    fn fill_motion(field: &mut [MvField], stride: usize, x: usize, y: usize, w: usize, h: usize, value: MvField) {
-        let (first, count) = ((y >> 2) * stride + (x >> 2), w >> 2);
+    /// `first` is the top left square. A coding block never goes past its CTU row, so the rows below
+    /// follow in `field`.
+    fn fill_motion(field: &mut [MvField], stride: usize, first: usize, w: usize, h: usize, value: MvField) {
+        let count = w >> 2;
         field[first..first + count].fill(value);
         for row in 1..h >> 2 {
             let at = first + row * stride;

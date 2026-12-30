@@ -95,7 +95,11 @@ pub(super) struct Info {
     pub hcb: usize,
     pub wctb: usize,
     pub hctb: usize,
+    /// The motion of each 4x4 square. Usually only of two CTU rows, the one being decoded and the one
+    /// above it, which take turns. See `motion_row`.
     pub mvf: Vec<MvField>,
+    /// The number of rows in `mvf` minus one, or all ones when the whole picture has room.
+    mvf_mask: usize,
     /// IntraPredModeY, and DC where there is none.
     pub intra_mode: Vec<u8>,
     pub flags: Vec<u8>,
@@ -129,6 +133,30 @@ impl Info {
         format.width.div_ceil(4) * format.height.div_ceil(4) * (size_of::<MvField>() + 3)
     }
 
+    /// Where in `mvf` row `y` of 4x4 squares starts.
+    #[inline(always)]
+    pub fn motion_row(&self, y: usize) -> usize {
+        (y & self.mvf_mask) * self.w4
+    }
+
+    /// Gives the whole picture room in `mvf`. It is needed when a row begins before all those above it
+    /// have been filtered: with tiles side by side, and when something is missing.
+    #[cold]
+    pub fn widen(&mut self) {
+        if self.mvf_mask == usize::MAX {
+            return;
+        }
+        let rows = self.mvf_mask + 1;
+        self.mvf_mask = usize::MAX;
+        self.mvf.resize(self.mvf.len().max(self.w4 * self.h4), MvField::default());
+        // Nothing below the first unfiltered CTU row has begun, and the one above it is still here.
+        let row = self.rows_filtered * (rows / 2);
+        for y in (row.max(rows / 2) - rows / 2..(row + rows / 2).min(self.h4)).filter(|&y| y >= rows) {
+            let from = (y & (rows - 1)) * self.w4;
+            self.mvf.copy_within(from..from + self.w4, y * self.w4);
+        }
+    }
+
     pub fn reset(&mut self, sps: &Sps) {
         let (width, height) = (sps.width as usize, sps.height as usize);
         let cb = 1usize << sps.log2_min_cb;
@@ -137,7 +165,12 @@ impl Info {
         let (wctb, hctb) = sps.ctb_size();
         (self.wctb, self.hctb) = (wctb as usize, hctb as usize);
         let units = self.w4 * self.h4;
-        self.mvf.resize(units, MvField::default());
+        let rows = 2usize << (usize::from(sps.log2_ctb) - 2);
+        self.mvf_mask = if rows < self.h4 { rows - 1 } else { usize::MAX };
+        let motion = rows.min(self.h4) * self.w4;
+        if self.mvf.len() < motion {
+            self.mvf.resize(motion, MvField::default());
+        }
         self.intra_mode.resize(units, 1);
         self.flags.clear();
         self.flags.resize(units, 0);
@@ -450,6 +483,9 @@ impl<'a, P: Pixel> Dec<'a, P> {
             self.ctb_rs = rs;
             (self.ctb_x, self.ctb_y) = (rs % wctb, rs / wctb);
             self.tile = tile;
+            if self.ctb_y > self.info.rows_filtered {
+                self.info.widen();
+            }
             self.info.ctb_slice[rs] = slice_addr;
             self.info.ctb_segment[rs] = segment as u16;
             let (x, y) = (self.ctb_x, self.ctb_y);
@@ -1137,3 +1173,30 @@ pub(super) static CHROMA_422_MODE: [u8; 35] = [
     0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30,
     31,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two CTU rows of motion take turns, and when more room is needed those that are still to be read
+    /// come along.
+    #[test]
+    fn rorelsen_foljer_med_nar_hela_bilden_far_plats() {
+        let (w4, h4, ctb) = (5usize, 75usize, 16usize);
+        let value = |y: usize, x: usize| MvField { mv: [[y as i16, x as i16]; 2], ..MvField::default() };
+        for begun in 0..h4.div_ceil(ctb) {
+            let mut info = Info { w4, h4, mvf: vec![MvField::default(); 2 * ctb * w4], mvf_mask: 2 * ctb - 1, rows_filtered: begun, ..Info::default() };
+            for y in 0..((begun + 1) * ctb).min(h4) {
+                let at = info.motion_row(y);
+                (0..w4).for_each(|x| info.mvf[at + x] = value(y, x));
+            }
+            info.widen();
+            info.widen();
+            assert_eq!(info.mvf.len(), w4 * h4);
+            for y in begun.saturating_sub(1) * ctb..((begun + 1) * ctb).min(h4) {
+                assert_eq!(info.motion_row(y), y * w4);
+                assert!((0..w4).all(|x| info.mvf[y * w4 + x] == value(y, x)), "rad {y} när {begun} är filtrerade");
+            }
+        }
+    }
+}

@@ -386,10 +386,16 @@ impl Layout {
     }
 }
 
+/// The room for one `Mi`. There is room for one block per cell but most pictures have far fewer, and
+/// memory that starts as zeros takes nothing until it is written. Zeros are a valid `Mi`.
+type MiBytes = [u64; 2];
+
+const _: () = assert!(size_of::<Mi>() == size_of::<MiBytes>());
+
 /// What parsing writes about the picture's cells and the filters then read.
 pub(super) struct Grids {
     mi_ids: Grid<u32>,
-    mi_blocks: Grid<Mi>,
+    mi_blocks: Grid<MiBytes>,
     /// What the deblocking filter reads per plane, in the plane's own 4x4 cells.
     pub lf_cells: [Grid<Cell>; 3],
     /// cdef_idx per 64x64 luma pixels.
@@ -414,8 +420,12 @@ impl Grids {
             Grid::used(&pools.cells, rows >> sy, cols >> sx)
         };
         let blocks = Grid::used(&pools.mi, 1, blocks_in(rows, cols));
-        // SAFETY: the grid is still only ours. The rest are valid but old blocks.
-        unsafe { *blocks.view_mut().at_mut(0, BLANK as usize) = Mi::default() };
+        let first = blocks.buf().ptr().cast::<Mi>();
+        // `RawBuf` starts at an even cache line, also where a `u64` needs less than a `Mi`.
+        assert!(first.is_aligned());
+        // SAFETY: the grid is still only ours, and `BLANK` is one of its places. The rest are valid but
+        // old blocks.
+        unsafe { first.add(BLANK as usize).write(Mi::default()) };
         let units = |plane: usize| Grid::new(lr[plane].0, lr[plane].1, LrUnit::default());
         Self {
             mi_ids: Grid::used(&pools.ids, rows, cols),
@@ -433,7 +443,7 @@ impl Grids {
     pub unsafe fn mi(&self) -> MiView<'_> {
         let blocks = self.mi_blocks.buf();
         // SAFETY: the caller's promise. A block is written before its number.
-        unsafe { MiView::new(self.mi_ids.view(), blocks.ptr(), blocks.len()) }
+        unsafe { MiView::new(self.mi_ids.view(), blocks.ptr().cast(), blocks.len()) }
     }
 
     /// # Safety
@@ -442,7 +452,7 @@ impl Grids {
     pub unsafe fn mi_mut(&self) -> MiMut<'_> {
         let blocks = self.mi_blocks.buf();
         // SAFETY: the caller's promise.
-        unsafe { MiMut::new(self.mi_ids.view_mut(), blocks.ptr(), blocks.len()) }
+        unsafe { MiMut::new(self.mi_ids.view_mut(), blocks.ptr().cast(), blocks.len()) }
     }
 }
 
@@ -549,7 +559,7 @@ pub(super) struct Pools {
     pub u16: Arc<Pool<u16>>,
     /// For the grids.
     pub ids: Arc<Pool<u32>>,
-    pub mi: Arc<Pool<Mi>>,
+    pub mi: Arc<Pool<MiBytes>>,
     pub cells: Arc<Pool<Cell>>,
     pub field: Arc<Pool<MfMv>>,
     pub saved: Arc<Pool<SavedMv>>,

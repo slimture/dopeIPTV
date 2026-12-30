@@ -266,6 +266,63 @@ fn processorns_snabba_vag_ger_samma_bild() {
     }
 }
 
+/// Without a GPU the first picture on a surface decides whether it can be copied. Nobody may see it: every
+/// picture is exactly the same, also when the picture does not fill the surface.
+#[test]
+fn bilden_ar_densamma_fran_den_forsta() {
+    let two = [(0, 0), (64, 32)].map(|bars| colourful(format(320, 180, bars)));
+    for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
+        let _context = Context::new(api, version, core);
+        for (w, h, turned) in [(320, 180, true), (320, 180, false), (400, 180, true), (320, 260, false)] {
+            // SAFETY: the context is current.
+            let mut renderer = unsafe { Renderer::new(&address) }.unwrap();
+            let mut first: [Option<Vec<[u8; 3]>>; 2] = [None, None];
+            // Eight bits, without opacity, ten bits and floating point: only some of them can be copied.
+            let kinds: &[u32] = if api == ES { &[0x8058] } else { &[0x8058, 0x8051, 0x8059, 0x881a] };
+            for &kind in kinds {
+                let target = Target::with(w, h, kind);
+                for n in 0..6 {
+                    renderer.draw(Some(&two[n % 2]), None, target.framebuffer, w, h, turned);
+                    let seen = target.read();
+                    assert!(seen.iter().any(|p| *p != [0; 3]), "bild {n} är svart");
+                    let right = first[n % 2].get_or_insert_with(|| seen.clone());
+                    // More bits are rounded back to eight when they are read.
+                    let far = right.iter().flatten().zip(seen.iter().flatten()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                    assert!(far <= u8::from(kind == 0x8059 || kind == 0x881a), "{version:?} {kind:x} {w}x{h} {turned}: bild {n} skiljer {far}");
+                }
+            }
+        }
+    }
+}
+
+/// The first picture goes out whole, and then a few rows at a time. The pixels are the same all along,
+/// also when the size and the picture change.
+#[test]
+fn nagra_rader_at_gangen_ger_samma_bild() {
+    let pictures: Vec<_> = cases().into_iter().map(|(_, format)| colourful(format)).collect();
+    for (api, version, core) in [(GL, (3, 0), false), (GL, (4, 1), true), (ES, (3, 0), false)] {
+        let _context = Context::new(api, version, core);
+        // SAFETY: the context is current.
+        let mut long = unsafe { Renderer::new(&address).unwrap() };
+        for (w, h) in [(320, 180), (201, 113), (640, 360), (320, 20)] {
+            let target = Target::new(w, h);
+            for upwards in [true, false] {
+                for turn in 0..16 {
+                    let picture = Arc::new((*pictures[turn % pictures.len()]).clone());
+                    // SAFETY: as above. This one only ever draws its first picture.
+                    let mut fresh = unsafe { Renderer::new(&address).unwrap() };
+                    let drawn = |renderer: &mut Renderer| {
+                        renderer.draw(Some(&picture), None, target.framebuffer, w, h, upwards);
+                        target.read()
+                    };
+                    assert!(drawn(&mut long) == drawn(&mut fresh), "{version:?}, bild {turn}, {w}x{h}, {upwards}");
+                }
+            }
+        }
+        assert_eq!(gl!(c"glGetError",), 0);
+    }
+}
+
 /// Through the buffer the GPU must get exactly the same pixels as straight from memory, also when the
 /// format changes between the pictures and when the texture already exists.
 #[test]

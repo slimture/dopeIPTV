@@ -487,19 +487,20 @@ impl<P: Pixel> Dec<'_, P> {
             let x1 = (x0 + ctb).min(width);
             let (first, last) = (x0 >> 2, x1 >> 2);
             let (flags, mvf) = (&self.info.flags[..], &self.info.mvf[..]);
-            // The squares where the motion decides, one at a time. `other` is how far
-            // away the square on the other side of the edge lies.
+            // The squares where the motion decides, one at a time. The first is at `at` in `mvf`, and
+            // the one on the other side of its edge at `other`.
             let moved = |mut bs: u64, mut rest: u64, at: usize, other: usize| {
                 while rest != 0 {
                     let bit = rest.trailing_zeros();
-                    let unit = at + bit as usize / 8;
-                    bs |= u64::from(motion_differs(&mvf[unit - other], &mvf[unit])) << bit;
+                    let unit = bit as usize / 8;
+                    bs |= u64::from(motion_differs(&mvf[other.wrapping_add(unit)], &mvf[at + unit])) << bit;
                     rest &= rest - 1;
                 }
                 bs
             };
             for j in 0..rows4 {
                 let line = ((y0 >> 2) + j) * w4;
+                let motion = self.info.motion_row((y0 >> 2) + j);
                 for part in (first..last).step_by(8) {
                     let q = marked(&flags[line + part..line + last]);
                     // Every other square can have an edge to the left that is to be filtered.
@@ -509,7 +510,8 @@ impl<P: Pixel> Dec<'_, P> {
                         (q << 8, 0x0001_0001_0001_0000)
                     };
                     let (bs, rest) = strengths(p, q, open, [TU_LEFT, PU_LEFT]);
-                    let bs = moved(bs, rest, line + part, 1);
+                    // The picture's first column has no edge, so `rest` is empty there.
+                    let bs = moved(bs, rest, motion + part, (motion + part).wrapping_sub(1));
                     if bs != 0 {
                         any = true;
                         for (i, to) in vertical[j * w8 + part / 2..][..((last - part) / 2).min(4)].iter_mut().enumerate() {
@@ -520,10 +522,12 @@ impl<P: Pixel> Dec<'_, P> {
             }
             for j in usize::from(!top_open)..rows8 {
                 let line = ((y0 >> 2) + 2 * j) * w4;
+                let motion = self.info.motion_row((y0 >> 2) + 2 * j);
+                let motion_above = self.info.motion_row((y0 >> 2) + 2 * j - 1);
                 for part in (first..last).step_by(8) {
                     let (above, q) = (line - w4, marked(&flags[line + part..line + last]));
                     let (bs, rest) = strengths(marked(&flags[above + part..above + last]), q, 0x0101_0101_0101_0101, [TU_TOP, PU_TOP]);
-                    let bs = moved(bs, rest, line + part, w4);
+                    let bs = moved(bs, rest, motion + part, motion_above + part);
                     if bs != 0 {
                         any = true;
                         let count = (last - part).min(8);

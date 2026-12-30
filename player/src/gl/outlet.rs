@@ -1,11 +1,9 @@
 //! The way from a finished picture in memory to the surface, without a GPU. If the picture is in the
-//! surface's own format it is just a copy, but otherwise OpenGL converts every pixel, and there is no
-//! way to ask for the format. Therefore the ways are tried on the first pictures, and the one that was
-//! fastest is used. The picture is the same with all of them.
-use std::time::Duration;
-
-/// How many times each way is tried. The fastest counts.
-const TRIES: usize = 2;
+//! surface's own format it is just a copy, which costs a third of drawing it. But if it has to be
+//! converted, or turned upside down as in a window, a copy costs more than the drawing.
+//!
+//! Nothing is tried out: a test costs pictures that come late, and the clock does not even tell what is
+//! cheapest, since Mesa spreads the work over every core. The picture is the same with all the ways.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Way {
@@ -19,6 +17,7 @@ pub struct Way {
 
 const BGRA: u32 = 0x80e1;
 const RGBA: u32 = 0x1908;
+const BYTE: u32 = 0x1401;
 
 impl Way {
     pub fn blue_first(self) -> bool {
@@ -26,56 +25,53 @@ impl Way {
     }
 }
 
-/// Always drawn correctly, whatever the surface is. Comes last.
+/// Always drawn correctly, whatever the surface is.
 const DRAWN: Way = Way { order: BGRA, inside: RGBA as i32, copy: false };
-const PLAIN: [Way; 5] = [
-    Way { copy: true, ..DRAWN },
-    Way { order: RGBA, inside: 0x8058, copy: true },
-    Way { order: BGRA, inside: 0x1907, copy: true },
-    Way { order: RGBA, inside: 0x8051, copy: true },
-    DRAWN,
-];
 /// OpenGL ES does not accept blue first without extensions.
-const EMBEDDED: [Way; 2] = [Way { order: RGBA, inside: 0x8058, copy: true }, Way { order: RGBA, inside: 0x8058, copy: false }];
+const EMBEDDED: Way = Way { order: RGBA, inside: 0x8058, copy: false };
 
 #[derive(Debug)]
 pub struct Outlet {
-    /// The surface that the test applies to.
-    framebuffer: u32,
-    ways: Vec<(Way, Duration)>,
-    /// How many pictures have been tried.
-    tried: usize,
+    es: bool,
+    /// The surface that the way applies to: the framebuffer and its size.
+    surface: Option<(u32, [i32; 2])>,
+    way: Way,
+    /// The way has worked, or cannot fail.
+    proven: bool,
 }
 
 impl Outlet {
     pub fn new(es: bool) -> Self {
-        let ways = if es { &EMBEDDED[..] } else { &PLAIN };
-        Self { framebuffer: 0, ways: ways.iter().map(|&way| (way, Duration::MAX)).collect(), tried: 0 }
+        Self { es, surface: None, way: if es { EMBEDDED } else { DRAWN }, proven: true }
     }
 
-    /// The way for the next picture, and whether it should be measured.
-    pub fn next(&mut self, framebuffer: u32) -> (Way, bool) {
-        if self.framebuffer != framebuffer {
-            (self.framebuffer, self.tried) = (framebuffer, 0);
-            self.ways.iter_mut().for_each(|w| w.1 = Duration::MAX);
+    /// The way for the next picture. `ask` tells in which order and in which type OpenGL would rather
+    /// hand out the pixels of the surface, and that is how they are stored.
+    pub fn next(&mut self, framebuffer: u32, size: [i32; 2], ask: impl FnOnce() -> (u32, u32)) -> Way {
+        if self.surface != Some((framebuffer, size)) {
+            self.surface = Some((framebuffer, size));
+            let drawn = if self.es { EMBEDDED } else { DRAWN };
+            // Framebuffer zero is the window, and there the rows are the other way around.
+            self.way = match if framebuffer == 0 { (0, 0) } else { ask() } {
+                (RGBA, BYTE) => Way { order: RGBA, inside: 0x8058, copy: true },
+                (BGRA, BYTE) if !self.es => Way { copy: true, ..DRAWN },
+                _ => drawn,
+            };
+            self.proven = !self.way.copy;
         }
-        if self.tried < TRIES * self.ways.len() {
-            return (self.ways[self.tried % self.ways.len()].0, true);
-        }
-        (self.ways.iter().min_by_key(|w| w.1).expect("at least one").0, false)
+        self.way
     }
 
-    /// How long the measured one took. `None` when it did not work at all.
-    pub fn took(&mut self, time: Option<Duration>) {
-        let at = self.tried % self.ways.len();
-        self.tried += 1;
-        match time {
-            Some(time) => self.ways[at].1 = self.ways[at].1.min(time),
-            None if self.ways.len() > 1 => {
-                self.ways.remove(at);
-                self.tried = 0;
-            }
-            None => {}
+    /// Whether the way has never been used on this surface. Then `went` wants to know how it went.
+    pub fn untested(&self) -> bool {
+        !self.proven
+    }
+
+    /// If the copy did not work, everything on this surface is drawn instead.
+    pub fn went(&mut self, good: bool) {
+        self.proven = true;
+        if !good {
+            self.way = if self.es { EMBEDDED } else { DRAWN };
         }
     }
 }
@@ -85,31 +81,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn den_snabbaste_vagen_galler() {
-        let mut outlet = Outlet::new(false);
-        for framebuffer in [3, 4] {
-            let mut seen = Vec::new();
-            loop {
-                let (way, measured) = outlet.next(framebuffer);
-                if !measured {
-                    assert_eq!(way, PLAIN[1]);
-                    break;
-                }
-                seen.push(way);
-                // A busy computer makes one of the times slow.
-                let slow = seen.len() <= PLAIN.len();
-                outlet.took(Some(Duration::from_millis(if way == PLAIN[1] && !slow { 1 } else { 9 })));
+    fn kopia_bara_i_ytans_eget_format() {
+        let size = [1920, 1080];
+        for (es, drawn) in [(false, DRAWN), (true, EMBEDDED)] {
+            let mut outlet = Outlet::new(es);
+            assert_eq!(outlet.next(0, size, || unreachable!("fönstret behöver inte frågas")), drawn);
+            assert!(!outlet.untested());
+            let way = outlet.next(3, size, || (RGBA, BYTE));
+            assert!(way.copy && !way.blue_first() && outlet.untested());
+            // Asked once for each surface and size.
+            assert_eq!(outlet.next(3, size, || unreachable!()), way);
+            let way = outlet.next(3, [640, 360], || (BGRA, BYTE));
+            assert_eq!((way.copy, way.blue_first()), (!es, !es));
+            // Ten bits, floating point, or no answer at all.
+            for (n, answer) in [(RGBA, 0x8368), (RGBA, 0x1406), (0, 0)].into_iter().enumerate() {
+                assert_eq!(outlet.next(10 + n as u32, size, || answer), drawn);
             }
-            assert!(PLAIN.iter().all(|way| seen.iter().filter(|s| *s == way).count() == TRIES));
         }
     }
 
     #[test]
-    fn en_vag_som_inte_gar_provas_inte_igen() {
-        let mut outlet = Outlet::new(true);
-        while let (way, true) = outlet.next(1) {
-            outlet.took((!way.copy).then_some(Duration::from_millis(5)));
-        }
-        assert_eq!(outlet.next(1), (EMBEDDED[1], false));
+    fn en_kopia_som_inte_gar_provas_inte_igen() {
+        let mut outlet = Outlet::new(false);
+        assert!(outlet.next(1, [2, 2], || (RGBA, BYTE)).copy);
+        outlet.went(false);
+        assert_eq!((outlet.next(1, [2, 2], || unreachable!()), outlet.untested()), (DRAWN, false));
     }
 }

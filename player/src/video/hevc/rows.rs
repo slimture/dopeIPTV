@@ -1,7 +1,7 @@
 //! The picture row by row: when a CTU row is decoded it is filtered and handed out to those
 //! that build on the picture.
 use super::cabac::Cabac;
-use super::ctu::{CU_INTRA, Dec, Info, Reference};
+use super::ctu::{CU_INTRA, Dec, Info, MvField, Reference};
 use super::frame::{ColMv, FrameBuf, Pixel};
 use super::picture::Picture;
 use super::step::{self, Step};
@@ -38,7 +38,7 @@ impl<P: Pixel> Dec<'_, P> {
             for x in (x0..(x0 + size).min(self.width)).step_by(16) {
                 let mut col = ColMv::default();
                 if self.cu_at(x, y) & CU_INTRA == 0 {
-                    let mvf = self.info.mvf[(y >> 2) * self.info.w4 + (x >> 2)];
+                    let mvf = self.info.mvf[self.info.motion_row(y >> 2) + (x >> 2)];
                     col.mv = mvf.mv;
                     for list in 0..2 {
                         if mvf.ref_idx[list] < 0 {
@@ -78,6 +78,7 @@ impl<P: Pixel> Dec<'_, P> {
 
     /// Fills in CTUs that never came, from the nearest picture or with gray.
     fn conceal(&mut self) {
+        self.info.widen();
         let size = 1usize << self.log2_ctb;
         let nearest = self.pic.refs.iter().zip(&self.refs).filter(|(r, _)| r.id.is_some()).min_by_key(|(r, _)| r.poc.abs_diff(self.pic.poc));
         let source = nearest.map(|(_, reference)| (reference.frame, reference.planes));
@@ -87,7 +88,12 @@ impl<P: Pixel> Dec<'_, P> {
             }
             self.damaged = true;
             let (x0, y0) = ((rs % self.info.wctb) << self.log2_ctb, (rs / self.info.wctb) << self.log2_ctb);
-            // No motion to inherit from here.
+            // No motion to inherit from here, and none left from another picture for the deblocking
+            // of the neighbors.
+            for y in (y0..(y0 + size).min(self.height)).step_by(4) {
+                let at = self.info.motion_row(y >> 2);
+                self.info.mvf[at + (x0 >> 2)..at + (x0 + size).min(self.width).div_ceil(4)].fill(MvField::default());
+            }
             for y in (y0..(y0 + size).min(self.height)).step_by(16) {
                 for x in (x0..(x0 + size).min(self.width)).step_by(16) {
                     self.frame.set_col((y >> 4) * self.frame.col_width + (x >> 4), ColMv::default());

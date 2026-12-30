@@ -248,7 +248,6 @@ static ROWS: &[(&str, &str)] = &[
     ("the chip's pictures can't be shared", "kretsens bilder går inte att dela"),
     ("OpenGL does not give the picture's own colors", "OpenGL ger inte bildens egna färger"),
     ("OpenGL can't make textures for the chip's picture", "OpenGL kan inte göra texturer för kretsens bild"),
-    ("at least one", "minst en"),
     ("OpenGL draws on several GPUs", "OpenGL ritar på flera kort"),
     ("{} is missing", "{} saknas"),
     (" is not on this computer", " finns inte på datorn"),
