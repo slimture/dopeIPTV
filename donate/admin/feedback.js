@@ -76,7 +76,7 @@
   // What the list is narrowed to (Filter), and its order: messages the
   // latest first (a reply brings its report up), problems by how many they
   // hit.
-  let kind = "", topic = "", build = "", version = "", who = "", only = "open";
+  let kind = "", topic = "", build = "", version = "", who = "", only = "all";
   const WORD_SORTS = [["recent", "Latest first"], ["oldest", "Oldest first"], ["unread", "Unread first"]];
   const SORTS = [["count", "Most reported"], ["recent", "Most recent"], ["versions", "Most versions"],
                  ["new", "Newest problem"]];
@@ -92,6 +92,37 @@
                  fixed: "This is fixed in version {v} - update dopeIPTV to get it.",
                  needinfo: "More details would help: when it happens again, send feedback with the log attached and say what you did just before.", note: "" };
   const NEXT = "This is fixed in the next version.";
+  // The same sentence as the app has it in each of its languages
+  // (dopeiptv/locale: fbr_fixed, fbr_fixed_next), to look at before it goes.
+  const FIXED_IN = {
+    "en": ["This is fixed in version {v} - update dopeIPTV to get it.", "This is fixed in the next version."],
+    "ar": ["تم إصلاح هذا في الإصدار {v} - حدّث dopeIPTV للحصول عليه.", "تم إصلاح هذا في الإصدار القادم."],
+    "de": ["Das ist in Version {v} behoben - aktualisiere dopeIPTV, um es zu bekommen.", "Das ist in der nächsten Version behoben."],
+    "el": ["Αυτό διορθώθηκε στην έκδοση {v} - ενημερώστε το dopeIPTV για να το αποκτήσετε.", "Αυτό διορθώνεται στην επόμενη έκδοση."],
+    "es": ["Esto está corregido en la versión {v}: actualiza dopeIPTV para tenerlo.", "Esto está corregido en la próxima versión."],
+    "fa": ["این در نسخهٔ {v} برطرف شده است - برای دریافتش dopeIPTV را به‌روز کنید.", "این در نسخهٔ بعدی برطرف شده است."],
+    "fr": ["C'est corrigé dans la version {v} - mettez dopeIPTV à jour pour en profiter.", "C'est corrigé dans la prochaine version."],
+    "he": ["זה תוקן בגרסה {v} - עדכן את dopeIPTV כדי לקבל את התיקון.", "זה תוקן בגרסה הבאה."],
+    "hi": ["यह संस्करण {v} में ठीक कर दिया गया है - इसे पाने के लिए dopeIPTV अपडेट करें।", "यह अगले संस्करण में ठीक कर दिया गया है।"],
+    "hr": ["Ovo je ispravljeno u verziji {v} - ažuriraj dopeIPTV da ga dobiješ.", "Ovo je ispravljeno u sljedećoj verziji."],
+    "id": ["Ini sudah diperbaiki di versi {v} - perbarui dopeIPTV untuk mendapatkannya.", "Ini sudah diperbaiki di versi berikutnya."],
+    "it": ["È stato corretto nella versione {v}: aggiorna dopeIPTV per averlo.", "È stato corretto nella prossima versione."],
+    "ja": ["これはバージョン {v} で修正されています。dopeIPTV を更新してください。", "これは次のバージョンで修正されます。"],
+    "ko": ["버전 {v}에서 수정되었습니다. dopeIPTV를 업데이트하세요.", "다음 버전에서 수정됩니다."],
+    "nl": ["Dit is opgelost in versie {v} - werk dopeIPTV bij om het te krijgen.", "Dit is opgelost in de volgende versie."],
+    "pl": ["Naprawiono to w wersji {v} - zaktualizuj dopeIPTV, aby to mieć.", "Naprawiono to w następnej wersji."],
+    "pt": ["Isso foi corrigido na versão {v} - atualize o dopeIPTV para receber.", "Isso foi corrigido na próxima versão."],
+    "ru": ["Это исправлено в версии {v} - обновите dopeIPTV, чтобы получить исправление.", "Это исправлено в следующей версии."],
+    "sr": ["Ovo je ispravljeno u verziji {v} - ažuriraj dopeIPTV da ga dobiješ.", "Ovo je ispravljeno u sledećoj verziji."],
+    "sv": ["Det här är åtgärdat i version {v} – uppdatera dopeIPTV för att få det.", "Det här är åtgärdat i nästa version."],
+    "sw": ["Hili limerekebishwa katika toleo {v} - sasisha dopeIPTV kulipata.", "Hili limerekebishwa katika toleo lijalo."],
+    "th": ["แก้ไขแล้วในเวอร์ชัน {v} อัปเดต dopeIPTV เพื่อรับการแก้ไขนี้", "แก้ไขแล้วในเวอร์ชันถัดไป"],
+    "tr": ["Bu, {v} sürümünde düzeltildi - almak için dopeIPTV'yi güncelleyin.", "Bu, bir sonraki sürümde düzeltildi."],
+    "uk": ["Це виправлено у версії {v} - оновіть dopeIPTV, щоб отримати виправлення.", "Це виправлено в наступній версії."],
+    "ur": ["یہ ورژن {v} میں ٹھیک کر دیا گیا ہے - اسے پانے کے لیے dopeIPTV اپ ڈیٹ کریں۔", "یہ اگلے ورژن میں ٹھیک کر دیا گیا ہے۔"],
+    "vi": ["Lỗi này đã được sửa trong phiên bản {v} - hãy cập nhật dopeIPTV.", "Lỗi này đã được sửa trong phiên bản tiếp theo."],
+    "zh": ["此问题已在 {v} 版本中修复——更新 dopeIPTV 即可获得。", "此问题已在下一个版本中修复。"],
+  };
   const WORDS_MOST = 1500, HOLD = 6000;
   let res = null, loading = false, again = false;
   // The one open: {rk, id, key, group, r (as loaded), form, el}; rk is "i:" and a
@@ -285,6 +316,7 @@
     if (c.after === "list" || c.after === "stay") { after = c.after; }
   }());
   const remember = () => store.set("admin-inbox", { wordSort: wordSort, sort: sort, after: after });
+  let seeIn = FIXED_IN[store.get("admin-see-in")] ? store.get("admin-see-in") : "en";
   const DRAFT = "admin-draft:";
   const draftOf = (rk) => store.get(DRAFT + rk);
   function keepDraft(rk, f) {
@@ -523,14 +555,16 @@
   const answeredBy = (a) => (a.by ? nameOf(a.by) + " answered" : "Answered");
   // Others who wrote of the same thing (feedback.py alike()), still kept.
   const likeOf = (x) => (x.like || []).map((id) => rowOf("i:" + id)).filter(Boolean);
+  // Where a problem stands: the three parts of Problems, all of them shown.
+  const PARTS = [["open", "Not fixed"], ["fixed", "Fixed"], ["archived", "Archived"]];
+  const standing = (g) => (g.archived ? "archived" : g.state === "fixed" ? "fixed" : "open");
   // The rows a place holds, before the search and Filter.
   function inView(v) {
     const items = res.items || [], groups = res.groups || [];
     if (v === "todo") { return [items.filter((i) => waitsForMe(i)), groups.filter(newProblem)]; }
     if (v === "waiting") { return [items.filter(waitsForThem), []]; }
     if (v === "done") { return [items.filter(isDone), []]; }
-    return [[], groups.filter((g) => (only === "archived") === !!g.archived &&
-      (only === "all" || only === "archived" || (g.state === "fixed") === (only === "fixed")))];
+    return [[], groups.filter((g) => only === "all" || standing(g) === only)];
   }
   // The places over the page: how many wait in the two that hold work.
   function filtersBar() {
@@ -568,7 +602,7 @@
     $("ib-rows").scrollTop = 0;
   }
   function narrowedBy() {
-    return [kind && view === "problems", topic && view !== "problems", build, version, who, span, view === "problems" && only !== "open"].filter(Boolean).length;
+    return [kind && view === "problems", topic && view !== "problems", build, version, who, span, view === "problems" && only !== "all"].filter(Boolean).length;
   }
   // The search, Filter and Select over the list. The field stays the same
   // one while the lists are drawn again.
@@ -625,7 +659,7 @@
       panel.append(l);
     };
     if (problems) {
-      row("Which", [["open", "Not fixed"], ["fixed", "Fixed"], ["archived", "Archived"], ["all", "All but archived"]], only, (v) => { only = v; });
+      row("Which", [["all", "All of them"]].concat(PARTS), only, (v) => { only = v; });
       row("Kind", [["", "Errors and crashes"], ["error", "Errors"], ["crash", "Crashes"]], kind, (v) => { kind = v; });
     } else {
       row("About", [["", "Everything"]].concat(Object.keys(TOPIC).map((k) => [k, TOPIC[k]])), topic, (v) => { topic = v; });
@@ -640,7 +674,7 @@
     if (n) {
       panel.append(button("Clear the filter", "link", () => {
         const far = span;
-        kind = topic = build = version = who = ""; only = "open"; span = 0;
+        kind = topic = build = version = who = ""; only = "all"; span = 0;
         lists();
         if (far) { show(); }
       }));
@@ -661,9 +695,11 @@
     const unread = (i) => (i.state === "new" ? 1 : 0);
     items.sort({ recent: (a, b) => b.last - a.last, oldest: (a, b) => a.last - b.last,
                  unread: (a, b) => unread(b) - unread(a) || b.last - a.last }[wordSort]);
+    const part = (g) => (found || view !== "problems" ? 0 : PARTS.findIndex(([v]) => v === standing(g)));
     groups.sort({ count: (a, b) => b.count - a.count || b.last - a.last, recent: (a, b) => b.last - a.last,
                   versions: (a, b) => b.versions.length - a.versions.length || b.count - a.count,
                   new: (a, b) => b.first - a.first }[sort]);
+    groups.sort((a, b) => part(a) - part(b));
     return [items, groups];
   }
   function lists() { if (res) { keepFocus(drawLists); } }
@@ -681,9 +717,12 @@
       if (found.alike) { p.append(button("Show all", "link", () => { clearSearch(); lists(); })); }
       parts.push(p);
     }
-    [[items, "Messages"], [groups, found ? "Problems" : view === "problems" ? "Problems" : "New problems"]].forEach(([list, title]) => {
+    const parted = !found && view === "problems";
+    const sections = parted ? PARTS.map(([v, name]) => [groups.filter((g) => standing(g) === v), name])
+      : [[items, "Messages"], [groups, found ? "Problems" : "New problems"]];
+    sections.forEach(([list, title]) => {
       if (!list.length) { return; }
-      if (both) {
+      if (both || parted) {
         const h = mk("h3", "", title);
         h.append(mk("span", "c", num.format(list.length)));
         parts.push(h);
@@ -706,7 +745,7 @@
       : view === "todo" ? ["All done", "Nothing waits for you."]
       : view === "waiting" ? ["Nobody to wait for", "Answers that let the person reply wait here until they do."]
       : view === "done" ? ["Nothing done yet", "What you answer or mark as done ends up here."]
-      : ["No problems", "No errors or crashes that are not fixed."];
+      : ["No problems", "No errors or crashes have come in the last year."];
     p.append(mk("strong", "", title), mk("span", "", line));
     return p;
   }
@@ -1242,7 +1281,10 @@
       more.firstChild.disabled = met() || odd;
       fixedBox.hidden = !f.fixed;
       addFixed.hidden = !!f.fixed;
-      sentence.textContent = odd ? "A version has only letters, digits, dots and dashes." : saidText({ code: "fixed", version: f.version });
+      const [withV, next] = FIXED_IN[seeIn] || FIXED_IN.en;
+      sentence.textContent = odd ? "A version has only letters, digits, dots and dashes." : f.version ? withV.replace("{v}", f.version) : next;
+      sentence.lang = odd ? "en" : seeIn;
+      sentence.dir = "auto";
       words.placeholder = f.fixed ? "Your own words after it, if you like - sent as they stand" : "Write an answer - they read exactly what stands here";
     }
     // Words in: from the first letter it is known what it answers.
@@ -1259,12 +1301,17 @@
     Object.assign(ver, { value: f.version, maxLength: 40, placeholder: "the next one", autocomplete: "off", spellcheck: false });
     ver.setAttribute("aria-label", "The version it is fixed in - empty for the next one");
     ver.addEventListener("input", () => { f.version = ver.value.trim(); wrote(); });
+    // Their app picks the language, which nobody here is told: any of them to look at.
+    const look = mk("div", "ib-look");
+    look.append(mk("span", "muted", "Their app shows this in the language it is set to. See it in"),
+      select("Language to see it in", Object.keys(FIXED_IN).map((k) => [k, langName(k) || k]).sort((a, b) => a[1].localeCompare(b[1])), seeIn,
+        (v) => { seeIn = v; store.set("admin-see-in", v); byItself(); }));
     const verLine = mk("label", "ib-ver");
     verLine.append(mk("span", "", "Fixed in version"), ver);
     fixedBox.append(verLine, button("Remove", "link", () => {
       f.fixed = false; f.version = ver.value = "";
       wrote(); words.focus();
-    }), mk("span", "muted", "They read this first, in their own language:"), sentence);
+    }), look, sentence);
     words.addEventListener("focus", () => box.classList.add("on"));
 
     function savedRows() {
@@ -1491,7 +1538,7 @@
     }
     wanted = "";
     const v = [view, "todo", "waiting", "done", "problems"].find((p) => inView(p).some((l) => l.indexOf(x) >= 0));
-    if (v) { view = v; } else if (isGroup(x)) { view = "problems"; only = x.archived ? "archived" : "all"; }
+    if (v) { view = v; } else if (isGroup(x)) { view = "problems"; only = "all"; }
     clearSearch();
     lists();
     openRow(rk, true);

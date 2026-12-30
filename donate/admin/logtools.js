@@ -300,7 +300,7 @@
     (s || "").split(",").forEach((p) => {
       const i = p.indexOf("=");
       if (i < 1) { return; }
-      const k = p.slice(0, i), v = decodeURIComponent(p.slice(i + 1));
+      const k = p.slice(0, i), v = K.decoded(p.slice(i + 1));
       if (SELECTS.some((x) => x[0] === k)) { st.sel[k] = v; }
       if (FLAGS.some((x) => x[0] === k) && (v === "1" || v === "0")) { st.flags[k] = v === "1"; }
     });
@@ -311,6 +311,9 @@
     bar: bar,
     rows: rows,
     reset: () => { st.shown = PAGE; st.folded = {}; },
+    // For a group picked elsewhere: all of it, not what a filter left on
+    // from before lets through.
+    clear: () => { st.shown = PAGE; st.folded = {}; st.sel = {}; st.flags = {}; },
     toHash: toHash,
     fromHash: fromHash,
     // One on/off filter from outside (admin.js: Hide app updates): true

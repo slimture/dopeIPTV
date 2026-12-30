@@ -57,6 +57,27 @@ def test_every_page_the_site_renders_is_counted():
         assert path in sc.PAGES
 
 
+def test_a_page_made_by_hand_is_counted_too_and_the_admin_has_a_name_for_every_page():
+    """/android/privacy/ is a file of its own that no template renders: it
+    went without nav.js, and so without a single view, until December 2026."""
+    sc, _root = base._module()
+    public = os.path.join(ROOT, "public")
+    found = 0
+    for here, _dirs, files in os.walk(public):
+        path = "/" + os.path.relpath(here, public).replace(os.sep, "/") + "/"
+        if "index.html" not in files or "/test/" in path:              # the previews are never counted
+            continue
+        found += 1
+        with open(os.path.join(here, "index.html"), encoding="utf-8") as fh:
+            assert '<script src="/nav.js' in fh.read(), f"{path} never says it was shown"
+        assert path in sc.PAGES, f"{path} is not counted"
+    assert found
+    with open(os.path.join(HERE, "admin", "admin.js"), encoding="utf-8") as fh:
+        names = fh.read().split("const PAGE_NAMES = {")[1].split("};")[0]
+    missing = [p for p in sc.PAGES if f'"{p}":' not in names]
+    assert not missing, f"no name on the admin page: {missing}"
+
+
 def test_the_page_for_an_address_that_is_none_counts_as_one_page():
     sc, _root = base._module()
     with open(os.path.join(ROOT, "site", "templates", "404.html"), encoding="utf-8") as fh:

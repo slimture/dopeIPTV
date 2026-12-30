@@ -19,9 +19,8 @@ much was left out.
 Some robots do run pages, in a real browser engine. Each visit is judged,
 cautiously - a person must never be counted away:
   person   moved the pointer, touched, scrolled or typed (nav.js says once
-           that it happened, nothing more); or, with no robot sign, looked
-           5 s or more, read more than one page, downloaded after a page or
-           came back on another day
+           that it happened, nothing more), in this visit or another of
+           the same month; or, with no robot sign, downloaded after a page
   robot    a file fetched by a visitor that had no page that day (the
            site's download links are on its pages, which all say when they
            are shown, and robots.txt asks robots not to fetch /dl.php), or
@@ -31,11 +30,17 @@ cautiously - a person must never be counted away:
            fixed, never-updated browser name is what scrapers send. Never on
            a system that cannot run the newest (Windows 7 and 8, macOS before
            10.15, Android before 10, iPhones, Chromebooks, TVs), and never
-           Safari, which follows the system.
-  unknown  everything else: a short visit without a move. Counted.
+           Safari, which follows the system. Or, always without a move: a
+           screen only a program's browser has (automatic_screen), an
+           address in a data centre (hosting), or here on DAILY earlier
+           days and never a move on any
+  unknown  everything else, said as not sure: it may have stayed 5 s, read
+           two pages or come back, which a robot can too. Counted.
 A visit judged a robot is kept, marked, and kept apart from the counts
 (stats.json's "robots" per day, which the admin page leaves out); nothing is
-deleted. No address lookups, no fingerprints.
+deleted. An address is looked up in lists kept here (its country, whether
+its network rents out servers) and nowhere else; of the second a visit keeps
+only that it was so ("dc"). No fingerprints.
 
 Per day:
   views      pages shown (/hit)
@@ -70,8 +75,8 @@ which only this service can open while the key is in its memory - so that
 a visit can go on after a restart. A payment is never on a visit, only in
 the day's count: the visit's time, country and browser beside the payment
 service's record of who paid would tie the two together. A visit ends after
-30 minutes without a page. After STATS_VISITS_DAYS days (30, and never
-more: VISITS_DAYS_MAX) a day's visits are deleted, every one: no row of a
+30 minutes without a page. After STATS_VISITS_DAYS days (365, and
+never more: VISITS_DAYS_MAX; 30 for a day before LONGER_FROM) a day's visits are deleted, every one: no row of a
 visit is kept past them, in detail or made anonymous. Every run then looks
 for what should be gone (left_behind) and deletes it again; what cannot be
 deleted is said in the log and on the admin page until it is gone
@@ -79,8 +84,9 @@ deleted is said in the log and on the admin page until it is gone
 What stays of them for good is counts: the day's totals and lists, and per
 way in (search, social...) how many visits read more than one page, how
 long they looked, downloaded, opened the support dialog (funnel_of, the
-day's "funnel"). Countries and languages are kept by name. The day's other
-lists of who came (browser and system versions, sites, tags) keep, once
+day's "funnel"). Countries, languages and, from LONGER_FROM, the linking
+sites and tags are kept by name. The day's other
+lists of who came (browser and system versions) keep, once
 the day's visits are gone and its month has ended, no name that fewer than
 K_DAY (5) different visitors brought in that month - or that day - the rest
 is "other" (fold_day; the month's names noted while its visits are kept,
@@ -150,6 +156,7 @@ Where the lines come from:
                 the content server's nginx file, a datagram a line
   STATS_DIR     <site>/stats, beside public/ - outside the web root
   GEO_DB        STATS_DIR/dbip-country-lite.mmdb
+  NET_DB        STATS_DIR/dbip-asn-lite.mmdb
   STATS_LOG, DL_LOG  the log files of before; until they are deleted
                 (the server's runbook) what is left of them is read once, from where
                 the last run stopped - and, since they hold addresses, while one
@@ -214,6 +221,10 @@ SITE_HOSTS = {h.strip().lower() for h in CONF.get(
     "SITE_HOST", "dopeiptv.org,www.dopeiptv.org,iptv.dope.rs").split(",") if h.strip()}
 GEO_DB = CONF.get("GEO_DB", os.path.join(STATS_DIR, "dbip-country-lite.mmdb"))
 GEO_URL = "https://download.db-ip.com/free/dbip-country-lite-{month}.mmdb.gz"
+#: DB-IP's free list of which network an address is on: only whether that is
+#: one that rents out servers is kept, a yes on the visit (hosting()).
+NET_DB = CONF.get("NET_DB", os.path.join(STATS_DIR, "dbip-asn-lite.mmdb"))
+NET_URL = "https://download.db-ip.com/free/dbip-asn-lite-{month}.mmdb.gz"
 GEO_MAX = 256 << 20       # the database is a few megabytes; nothing larger is taken for it
 KEEP_PER_DAY = 40         # a day's longest lists (sites, files): the top 40, the rest summed
 VISITS_DIR = os.path.join(STATS_DIR, "visits")
@@ -222,11 +233,15 @@ VISITS_DIR = os.path.join(STATS_DIR, "visits")
 ANON_DIR = os.path.join(STATS_DIR, "visits-anon")
 UPDATES_DIR = os.path.join(STATS_DIR, "updates")
 #: A day's visits in detail are kept this many days at most, whatever
-#: STATS_VISITS_DAYS says: the privacy policy promises 30, so a larger value
+#: STATS_VISITS_DAYS says: the privacy policy promises a year, so a larger value
 #: is cut to it (said at the start, donate.start_statistics).
-VISITS_DAYS_MAX = 30
+VISITS_DAYS_MAX = 365
+#: The first day whose visits are kept so long. A visit of a day before was
+#: promised to be gone after 30 days, and is.
+LONGER_FROM = "2027-01-01"
+BEFORE_DAYS = 30
 try:
-    VISITS_DAYS = min(VISITS_DAYS_MAX, max(1, int(CONF.get("STATS_VISITS_DAYS", "30"))))
+    VISITS_DAYS = min(VISITS_DAYS_MAX, max(1, int(CONF.get("STATS_VISITS_DAYS", "365"))))
 except ValueError:
     VISITS_DAYS = VISITS_DAYS_MAX
 #: The app's updates one by one, each at its hour, for the visitor log; the
@@ -295,7 +310,8 @@ MAX_VISIT_DOWNLOADS = 200
 #: tip paid count there as on the front page (SUPPORT_EVENTS).
 PAGES = {p: p for p in ("/", "/help/", "/features/", "/server/", "/support/", "/transparency/", "/apple/",
                         "/apple/support/", "/apple/privacy/", "/apple/source/", "/apple/waitlist",
-                        "/apple/leave", "/android/", "/android/waitlist", "/android/leave", "/privacy/", "/terms/", "/payments/", "/about/", "/player/",
+                        "/apple/leave", "/android/", "/android/privacy/", "/android/waitlist",
+                        "/android/leave", "/privacy/", "/terms/", "/payments/", "/about/", "/player/",
                         "/player/tech/", "/404/")}
 BOTS = re.compile(r"bot|crawl|spider|slurp|curl|wget|python|httpclient|go-http|java/|okhttp|"
                   r"facebookexternalhit|embedly|preview|monitor|uptime|headless|scrapy|"
@@ -1233,36 +1249,74 @@ def _day(stats: dict, day: str) -> dict:
 _GEO: dict = {"mtime": None, "reader": None}
 
 
-def geo():
-    """The country database, read again when it changes; None without one."""
+def _database(path: str, held: dict):
+    """A database read again when its file changes; None without one."""
     try:
-        mtime = os.stat(GEO_DB).st_mtime
+        mtime = os.stat(path).st_mtime
     except OSError:
         return None
-    if _GEO["mtime"] != mtime:
+    if held["mtime"] != mtime:
         try:
             from mmdb import Reader
-            _GEO.update(mtime=mtime, reader=Reader(GEO_DB))
+            held.update(mtime=mtime, reader=Reader(path))
         except (OSError, ValueError) as e:
-            print(f"[stats] {GEO_DB}: {e}", flush=True)
-            _GEO.update(mtime=mtime, reader=None)
-    return _GEO["reader"]
+            print(f"[stats] {path}: {e}", flush=True)
+            held.update(mtime=mtime, reader=None)
+    return held["reader"]
+
+
+def geo():
+    """The country database; None without one."""
+    return _database(GEO_DB, _GEO)
+
+
+_NETS: dict = {"mtime": None, "reader": None}
+#: Networks that rent out servers, by number: Amazon, Google, Microsoft, OVH,
+#: Hetzner, DigitalOcean, Akamai's Linode, Vultr, Alibaba, Tencent, Oracle,
+#: IBM, Leaseweb, Contabo, Scaleway, Huawei, DataCamp, GoDaddy, IONOS,
+#: Rackspace, and the crawlers of ByteDance, Meta, Yandex and Baidu. Not
+#: Cloudflare, Fastly, Akamai or Apple: people reach the web through those
+#: (iCloud Private Relay, WARP).
+HOSTING = frozenset((16509, 14618, 8987, 15169, 396982, 8075, 16276, 24940, 213230, 212317, 14061, 63949, 20473,
+                     45102, 37963, 132203, 45090, 31898, 36351, 60781, 28753, 30633, 7203, 395954, 51167, 40021,
+                     141995, 12876, 136907, 60068, 212238, 26496, 8560, 33070, 19994, 396986, 138699, 32934,
+                     13238, 208722, 55967, 38365))
+HOSTING_NAME = re.compile(r"\b(?:hosting|hoster|data ?cent(?:er|re)s?|vps|dedicated servers?|cloud|servers|"
+                          r"colocation|colocrossing)\b", re.I)
+
+
+def hosting(ip: str) -> bool:
+    """Whether an address is a server's in a data centre, not somebody's own
+    line. Looked up in memory, in the list kept here; the network itself is
+    never kept."""
+    nets = _database(NET_DB, _NETS)
+    got = nets.lookup(ip) if nets is not None else None
+    if not isinstance(got, dict):
+        return False
+    return (got.get("autonomous_system_number") in HOSTING
+            or bool(HOSTING_NAME.search(str(got.get("autonomous_system_organization") or "")[:200])))
 
 
 def fetch_geo(state: dict) -> None:
-    """DB-IP's free country database, this month's (or last month's, early
-    in a month), when there is none or it is a month old; tried once a day."""
+    """DB-IP's free lists: the countries and the networks."""
+    _fetch_database(state, "geo_tried", GEO_DB, GEO_URL, "country database")
+    _fetch_database(state, "net_tried", NET_DB, NET_URL, "network list")
+
+
+def _fetch_database(state: dict, tried: str, path: str, link: str, what: str) -> None:
+    """This month's (or last month's, early in a month), when there is none
+    or it is a month old; tried once a day."""
     try:
-        if time.time() - os.stat(GEO_DB).st_mtime < 32 * 86400:
+        if time.time() - os.stat(path).st_mtime < 32 * 86400:
             return
     except OSError:
         pass
     today = datetime.now(timezone.utc).date()
-    if state.get("geo_tried") == today.isoformat():
+    if state.get(tried) == today.isoformat():
         return
-    state["geo_tried"] = today.isoformat()
+    state[tried] = today.isoformat()
     for month in (today.strftime("%Y-%m"), (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")):
-        url = GEO_URL.format(month=month)
+        url = link.format(month=month)
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "dopeiptv.org-stats"})
             with urllib.request.urlopen(req, timeout=120) as resp:
@@ -1271,15 +1325,15 @@ def fetch_geo(state: dict) -> None:
             # whatever answers in its place cannot fill the memory or the disk.
             data = gzip.GzipFile(fileobj=io.BytesIO(packed)).read(GEO_MAX + 1) if len(packed) <= GEO_MAX else b""
             if not data or len(data) > GEO_MAX:
-                raise ValueError("not the size of a country database")
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(GEO_DB), prefix=".tmp-")
+                raise ValueError("not the size of a " + what)
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
             from mmdb import Reader
             Reader(tmp)                         # a whole, readable file before it replaces the old
             os.chmod(tmp, 0o600)
-            os.replace(tmp, GEO_DB)
-            print(f"[stats] country database from {url}", flush=True)
+            os.replace(tmp, path)
+            print(f"[stats] {what} from {url}", flush=True)
             return
         except (OSError, ValueError, EOFError) as e:
             print(f"[stats] {url}: {e}", flush=True)
@@ -1405,7 +1459,8 @@ def at_rest(v: dict, day: str, state: dict) -> dict:
            "events": [[t(e[0]), *e[1:]] for e in v.get("events") or () if isinstance(e, list) and e]}
     if v.get("acts"):
         out["acts"] = [[t(a[0]), *a[1:]] for a in v["acts"] if isinstance(a, list) and a]
-    for k in ("channel", "lang", "hl", "acted", "kind", "why", "set", "behind", "w", "e"):
+    for k in ("channel", "lang", "hl", "acted", "kind", "why", "set", "behind", "dc", "auto", "known", "daily",
+              "w", "e"):
         if k in v:
             out[k] = v[k]
     if "channel" in v:
@@ -1572,6 +1627,8 @@ def _new_visit(visits: Visits, day: str, vid: str, t: int, ip: str, ua: str, db,
          "country": (db.country(ip) if db is not None else "") or "",
          "returning": visits.before(day, vid, earlier), "pages": [], "time": 0,
          "downloads": [], "events": []}
+    if hosting(ip):
+        v["dc"] = 1
     visits.add(day, v)
     return v
 
@@ -1668,6 +1725,9 @@ def _page_line(stats: dict, state: dict, r: dict, db, visits: Visits) -> None:
         if ref_page:
             visit["ref_page"] = ref_page        # kept with the visit (at_rest), never in the day's lists
         visit["screen"] = screen_of(q.get("w", ""), q.get("h", ""))[1]
+        with contextlib.suppress(ValueError):
+            if "w" in q and automatic_screen(int(q["w"][:6]), int(q.get("h", "0")[:6]), visit["os"], visit["device"]):
+                visit["auto"] = 1
         _bump(d.setdefault("visit_channels", {}), visit["channel"])
         if visit["screen"]:
             _bump(d.setdefault("screens", {}), visit["screen"])
@@ -1785,25 +1845,67 @@ def judge(v: dict, newest: dict) -> tuple:
         # HTML by something that never ran it - whatever browser it names
         # (often a phone of years ago fetching a desktop file).
         return "robot", "no-page"
-    if v.get("downloads") and not v.get("pages") and not v.get("hl") and not stale(v, newest):
+    if v.get("downloads") and not v.get("pages") and not v.get("hl") and not v.get("dc") and not stale(v, newest):
         return "person", "download"             # a file after a page that day, in a visit of its own
     if v.get("hl"):
         return "robot", "headless"
     if v.get("acted"):
         return "person", "acted"
+    if v.get("known"):
+        return "person", "known"                # the same visitor moved or touched in another visit
+    if v.get("auto"):
+        return "robot", "screen"
+    if v.get("dc"):
+        return "robot", "dc"
     if stale(v, newest):
         family = FAMILY.get(v.get("browser") or "")
         v["behind"] = max(0, newest.get(family, 0) - _major(v)) if family else 0
         return "robot", "old"
-    if len(v.get("pages") or ()) > 1:
-        return "person", "pages"
-    if (v.get("time") or 0) >= 5:
-        return "person", "time"
+    if v.get("daily"):
+        return "robot", "daily"
     if v.get("pages") and v.get("downloads"):
         return "person", "download"
+    # Signs a robot can give as well: said, but no proof of anyone.
+    if len(v.get("pages") or ()) > 1:
+        return "unknown", "pages"
+    if (v.get("time") or 0) >= 5:
+        return "unknown", "time"
     if v.get("returning"):
-        return "person", "returning"
+        return "unknown", "returning"
     return "unknown", ""
+
+
+#: On this many earlier days without a move, a touch or a key on any: a robot.
+DAILY = 5
+
+
+def automatic_screen(w: int, h: int, system: str, device: str) -> bool:
+    """A screen only a browser run by a program has: none at all, the
+    800 × 600 such browsers begin with on a computer, or an iPhone wider
+    than any is."""
+    if w <= 0 or h <= 0:
+        return True
+    if device == "Mobile" and system.startswith("iOS"):
+        return min(w, h) > 500
+    return device not in ("Mobile", "Tablet", "TV") and (w, h) == (800, 600)
+
+
+def _by_the_visitor(lst: list, day: str, visits: Visits) -> None:
+    """What a visit's visitor showed in others: a move or a touch that day,
+    or on a day before in the month ("known") - or came on DAILY days and
+    more with none on any ("daily")."""
+    moved = {v["id"] for v in lst if v.get("acted")}
+    before = [d for d in visits.sketches if _month(d) == _month(day) and d < day]
+    for v in lst:
+        if v.get("acted") or v.get("_lost") or not v.get("pages"):
+            continue
+        if not v.get("known") and (v["id"] in moved or (v.get("returning") and any(
+                sketch.has(visits.field(d, "p"), v["id"]) for d in before))):
+            v["known"] = 1
+        if v.get("known"):
+            v.pop("daily", None)
+        elif (v.get("returning") or 0) >= DAILY:
+            v["daily"] = 1
 
 
 def _os_family(system: str) -> str:
@@ -1880,6 +1982,7 @@ def _visit_totals(stats: dict, visits: Visits, newest: dict, rebuild=()) -> None
     where every visitor of the day is known by its mark."""
     for day, lst in visits.days.items():
         paged = {v.get("id") for v in lst if v.get("pages")}
+        _by_the_visitor(lst, day, visits)
         for v in lst:
             v["_page_today"] = v.get("id") in paged
             v["kind"], v["why"] = judge(v, newest)
@@ -1903,6 +2006,18 @@ def _visit_totals(stats: dict, visits: Visits, newest: dict, rebuild=()) -> None
         d["bounces"] = sum(1 for v in timed if len(v["pages"]) == 1 and v["time"] < 10)
         d["engaged"] = sum(v["time"] for v in timed)
         d["people"] = len(people)
+        # Kept for good as the other counts are: the page a visit began on,
+        # and where the downloads were made - robots never in them.
+        entries: dict = {}
+        dl_countries: dict = {}
+        for v in lst:
+            if v["kind"] == "robot":
+                continue
+            if v["pages"]:
+                _bump(entries, v["pages"][0][1])
+            if v["downloads"]:
+                _bump(dl_countries, v.get("country") or "unknown", len(v["downloads"]))
+        d["entries"], d["dl_countries"] = entries, dl_countries
         if rb["visits"] or rb["lists"]:
             d["robots"] = rb
         else:
@@ -1972,13 +2087,18 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
         _migrate(state, sketches)
         _old_rows_off(stats)
         visits = Visits(sketches, state)
-        if state.get("rules") != 2:
-            # Once: every visit kept judged again by today's rules (a file
-            # fetched with no page that day: a robot, since December 2026).
-            for f in glob.glob(os.path.join(VISITS_DIR, "*.json")):
+        anew: set = set()
+        if state.get("rules") != 3:
+            # Once: every visit kept judged again by today's rules (only a
+            # move, a touch or a download is a person; data centres,
+            # automatic screens and daily visits without one: robots -
+            # since January 2027). In order: a day asks those before it.
+            for f in sorted(glob.glob(os.path.join(VISITS_DIR, "*.json"))):
                 if _is_day(os.path.basename(f)[:10]):
                     visits.day(os.path.basename(f)[:10])
-            state["rules"] = 2
+                    anew.add(os.path.basename(f)[:10])
+            state["rules"] = 3
+            stats["rules_since"] = min(anew, default=today.isoformat())
         if state.get("month_ids") != 1:
             # Once: every visit kept written again under its month's name
             # for its visitor (month_id), where its seal still opens.
@@ -2038,11 +2158,12 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
         # Days kept from before visits were judged are judged once, too.
         for f in glob.glob(os.path.join(VISITS_DIR, "*.json")):
             day = os.path.basename(f)[:10]
-            if "p" not in (sketches.get(day) or {}):
+            # Not a month whose sketches have gone: its visits outlive them.
+            if "p" not in (sketches.get(day) or {}) and day[:7] >= _month_before(today.strftime("%Y-%m")):
                 visits.day(day)
         newest = state.setdefault("newest", {})
         learn_newest(newest, visits)
-        _visit_totals(stats, visits, newest)
+        _visit_totals(stats, visits, newest, rebuild=anew)
 
         for old in sorted(_SEEN_DL)[:-2]:       # a download's day can only still get lines for a day
             _SEEN_DL.pop(old, None)
@@ -2061,7 +2182,7 @@ def collect(with_fetch: bool = False, lines: list | None = None) -> None:
             # Languages, systems, browser and app versions and countries are
             # few in the world; only made-up ones could make these long.
             for k in ("langs", "os_versions", "browser_versions", "app_versions", "app_countries",
-                      "apps_new_countries", "countries"):
+                      "apps_new_countries", "countries", "dl_countries"):
                 _keep_top(d, k, KEEP_WIDE)
         stats["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         stats["geo"] = db is not None
@@ -2092,7 +2213,7 @@ def set_judgement(day: str, who: str, start: int, kind: str) -> bool:
         return False
     with _RUN, _locked():
         today = datetime.now().astimezone().date()
-        if day <= (today - timedelta(days=VISITS_DAYS)).isoformat() or day > today.isoformat():
+        if visits_over(day, today) or day > today.isoformat():
             return False
         stats_path = os.path.join(STATS_DIR, "stats.json")
         state_path = os.path.join(STATS_DIR, "state.json")
@@ -2227,9 +2348,10 @@ def funnel_of(visits: list) -> dict:
     """A day's visits as counts per way in ({channel: FUNNEL}) - what the
     admin page's "by way in" reads of a day whose visits are gone. Likely
     robots left out, as everywhere."""
+    from analysis import whole
     out: dict = {}
-    for v in visits:
-        if not isinstance(v, dict) or not v.get("pages") or v.get("kind") == "robot":
+    for v in whole(visits):
+        if not v.get("pages") or v.get("kind") == "robot":
             continue
         secs = v.get("time") or 0
         _funnel_add(out, v.get("channel") or "", len(v["pages"]), secs, secs > 0,
@@ -2338,6 +2460,14 @@ def freeze_months(sketches: dict, frozen: dict, today: date) -> int:
 #: the month has ended - the rest is "other" (fold_day). Countries and
 #: languages are kept by name (since December 2026).
 FOLD = ("os_versions", "browser_versions", "refs", "sources")
+#: From LONGER_FROM the linking sites (by the name their owner registered) and
+#: the tags (our own, or a site everybody knows) keep their names as countries
+#: do: neither says who came. A day before was promised otherwise.
+NAMED = ("refs", "sources")
+
+
+def _folds(day: str) -> tuple:
+    return tuple(k for k in FOLD if day < LONGER_FROM or k not in NAMED)
 
 
 def _visit_names(v: dict) -> dict:
@@ -2392,7 +2522,7 @@ def fold_day(stats: dict, day: str, kept: dict | None = None) -> None:
         return
     kept = kept if kept is not None else (stats.get("month_names") or {}).get(day[:7]) or {}
     robot_lists = (d.get("robots") or {}).get("lists") or {}
-    for k in FOLD:
+    for k in _folds(day):
         if k not in d and k not in robot_lists:
             continue
         lst = dict(d.get(k) or {})
@@ -2417,20 +2547,26 @@ def fold_day(stats: dict, day: str, kept: dict | None = None) -> None:
     d["folded"] = 1
 
 
+def visits_over(day: str, today: date) -> bool:
+    """Whether a day's visits are past the time they are kept in detail:
+    VISITS_DAYS, and BEFORE_DAYS for a day that was promised that."""
+    days = VISITS_DAYS if day >= LONGER_FROM else min(VISITS_DAYS, BEFORE_DAYS)
+    return day <= (today - timedelta(days=days)).isoformat()
+
+
 def _forget_old(stats: dict | None = None, today: date | None = None) -> None:
     """Visits of STATS_VISITS_DAYS days ago and older: the month's names
     noted while the rest of its visits are kept (_note_month_names), their
     day's counts per way in kept (funnel_of), then the day's file deleted -
-    no row of a visit stays. Today and the 29 days before it are the 30
-    kept, so a visit is gone 30 days after its day began, at the first run
+    no row of a visit stays. Today and the 364 days before it are the 365
+    kept, so a visit is gone 365 days after its day began, at the first run
     then. A day whose visits are gone is folded once its month has ended
     (fold_day), its month's noted names then let go."""
     today = today or datetime.now(timezone.utc).date()
-    cutoff = (today - timedelta(days=VISITS_DAYS)).isoformat()
     noted: set = set()
     for f in sorted(glob.glob(os.path.join(VISITS_DIR, "*.json"))):
         day = os.path.basename(f)[:10]
-        if day > cutoff:
+        if _is_day(day) and not visits_over(day, today):
             continue
         if stats is not None and _is_day(day):
             if day[:7] not in noted:
@@ -2442,7 +2578,7 @@ def _forget_old(stats: dict | None = None, today: date | None = None) -> None:
     if stats is not None:
         this_month = today.strftime("%Y-%m")
         for day in sorted(stats.get("days") or {}):
-            if day <= cutoff and day[:7] < this_month:
+            if visits_over(day, today) and day[:7] < this_month:
                 fold_day(stats, day)
         names = stats.get("month_names") or {}
         for month in [m for m in names if m < this_month and not any(
@@ -2494,7 +2630,7 @@ def left_behind(today: date | None = None) -> list:
     """Every file that should no longer exist and still does: the keys,
     marks and sketches kept on the disk before (visitor-keys.json,
     uniques.json, kinds.json, sketches.json), the anonymous visits of before
-    (visits-anon), a day's visits past VISITS_DAYS and an update past
+    (visits-anon), a day's visits past their days (visits_over) and an update past
     UPDATES_DAYS, what a write cut short left (TMP_OLD) and counts set aside
     (_kept) past VISITS_DAYS. Asked after every run, never assumed."""
     today = today or datetime.now(timezone.utc).date()
@@ -2502,9 +2638,8 @@ def left_behind(today: date | None = None) -> list:
                        ("visitor-keys.json", "uniques.json", "kinds.json", "sketches.json"))
            if os.path.lexists(p)]
     out += sorted(glob.glob(os.path.join(ANON_DIR, "*")))
-    cutoff = (today - timedelta(days=VISITS_DAYS)).isoformat()
     out += [f for f in sorted(glob.glob(os.path.join(VISITS_DIR, "*.json")))
-            if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= cutoff]
+            if _is_day(os.path.basename(f)[:10]) and visits_over(os.path.basename(f)[:10], today)]
     updates = (today - timedelta(days=UPDATES_DAYS)).isoformat()
     out += [f for f in sorted(glob.glob(os.path.join(UPDATES_DIR, "*.json")))
             if _is_day(os.path.basename(f)[:10]) and os.path.basename(f)[:10] <= updates]

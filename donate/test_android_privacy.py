@@ -29,8 +29,8 @@ def test_its_days_are_the_services_own():
 def test_it_is_open_to_anyone_and_holds_nothing_a_csp_stops():
     page = _read("public", "android", "privacy", "index.html")
     assert 'content="index,follow"' in page
-    # The one script: whose part of the site its visitor keeps to.
-    assert re.findall(r"<script[^>]*>", page) == ['<script src="/apple-way.js?v=2">']
+    # Whose part of the site its visitor keeps to, and the view counted as on every page.
+    assert re.findall(r"<script[^>]*>", page) == ['<script src="/apple-way.js?v=2">', '<script src="/nav.js?v=1" defer>']
     assert "<style" not in page and " style=" not in page
     for part in re.findall(r'href="#([^"]+)"', page):
         assert f'id="{part}"' in page

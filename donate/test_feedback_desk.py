@@ -55,6 +55,37 @@ def test_who_has_it_the_notes_and_the_way_back_to_do():
     assert feedback.archive(d, rid, True) and (_one(d, rid)["archived"], _one(d, rid)["todo"]) == (True, False)
 
 
+def test_a_fixed_problem_that_comes_again_is_new_again():
+    d = _fresh()
+
+    def send(version, text):
+        feedback._seen.clear() if hasattr(feedback, "_seen") else None
+        assert feedback.accept(d, {"kind": "crash", "version": version, "os": "Linux", "text": text}, "official")[0] == 200
+
+    def stands(key):
+        g = next(g for g in feedback.summary(d, 0)["groups"] if g["key"] == key)
+        return g["state"], g["archived"]
+    frame = "Fatal Python error: Bus error\n\nCurrent thread 0x1:\n  File \"/x/window.py\", line 9 in close\n"
+    send("2.0.3", frame)
+    key = feedback.summary(d, 0)["groups"][0]["key"]
+    for put_away in (lambda: feedback.mark(d, key, "fixed"), lambda: feedback.archive(d, key, True)):
+        assert put_away()
+        was = stands(key)
+        assert was != ("new", False)
+        send("2.0.3", frame + f"again {was}")
+        send("2.0.2", frame + f"older {was}")
+        assert stands(key) == was, "a version that had it: somebody has not updated"
+        send("2.0.10" if was[0] == "fixed" else "2.1.0.625", frame + f"newer {was}")
+        assert stands(key) == ("new", False), "a newer version has it"
+    # Crashes outside Python share a row: the next one can be another crash.
+    outside = "Fatal Python error: Segmentation fault\n\nThread 0x2 (most recent call first):\n  File \"/x/a.py\", line 1 in b\n"
+    send("2.0.3", outside)
+    other = next(g["key"] for g in feedback.summary(d, 0)["groups"] if g["key"] != key)
+    assert feedback.mark(d, other, "fixed")
+    send("2.0.3", outside + "another")
+    assert stands(other) == ("new", False)
+
+
 def test_an_answer_takes_it_in_hand_says_who_wrote_it_and_never_goes_twice():
     d = _fresh()
     rid = _report(d)

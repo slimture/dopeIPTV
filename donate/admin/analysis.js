@@ -81,7 +81,7 @@
     visits: { label: "Visits", calc: (g) => g.length, fmt: (x) => num.format(x) },
     visitors: { label: "Visitors", calc: (g) => new Set(g.map((r) => r.id)).size, fmt: (x) => num.format(x) },
     dlrate: { label: "Share that downloaded", calc: (g) => share(g, (r) => r.dl.length), fmt: pct, rate: true },
-    downloads: { label: "Downloads", calc: (g) => g.reduce((s, r) => s + r.dl.length, 0), fmt: (x) => num.format(x) },
+    downloads: { label: "Downloads", calc: (g) => g.reduce((s, r) => s + r.dls, 0), fmt: (x) => num.format(x) },
     pagesavg: { label: "Pages per visit", calc: (g) => avg(read(g), (r) => r.pages), fmt: (x) => (x === null ? "–" : x.toFixed(1)), rate: true },
     timeavg: { label: "Time per visit", calc: (g) => avg(g.filter((r) => r.time > 0), (r) => r.time),
                fmt: (x) => (x === null ? "–" : K.duration(x)), rate: true },
@@ -191,7 +191,7 @@
   // thousand at most (analysis.py PICK_MAX).
   function openVisits(rows, label) {
     const keys = rows.slice().sort((a, b) => b.start - a.start).slice(0, 1000).map((r) => [r.day, r.start, r.id]);
-    K.showGroup(label + (rows.length > 1000 ? " \u00b7 the newest 1,000" : ""), keys);
+    K.showGroup(label + (rows.length > 1000 ? " \u00b7 the newest 1,000" : ""), keys, robots);
   }
   function filterLabel() {
     return filters.length ? filters.map((f) => DIMS[f.dim].label + ": " + nameOf(f.dim, f.value)).join(" \u00b7 ") : "All visits analysed";
@@ -211,13 +211,13 @@
       c.type = "button";
       c.append(mk("span", "", DIMS[f.dim].label + ": " + nameOf(f.dim, f.value)), mk("span", "x", "×"));
       c.title = "Remove this filter";
-      c.addEventListener("click", () => { filters.splice(i, 1); draw(); });
+      c.addEventListener("click", () => { K.step(); filters.splice(i, 1); draw(); });
       chips.append(c);
     });
     if (filters.length > 1) {
       const clear = mk("button", "link", "Clear all");
       clear.type = "button";
-      clear.addEventListener("click", () => { filters = []; draw(); });
+      clear.addEventListener("click", () => { K.step(); filters = []; draw(); });
       chips.append(clear);
     }
     if (!filters.length) { chips.append(mk("span", "muted", "Click any row below to narrow everything to that group.")); }
@@ -303,14 +303,14 @@
     const phones = cur.filter((r) => r.device === "Mobile" || r.device === "Tablet");
     kpi("Phones and tablets", pct(phones.length / cur.length),
         phones.length >= MIN ? pct(MEASURES.dlrate.calc(phones)) + " downloaded - the app is not for phones" : "of the visits",
-        phones.length / cur.length, "", phones.length ? "device" : "", "Mobile");
+        phones.length / cur.length);
     box.append(kpis);
 
     const grid = mk("div", "pat-grid");
     // The largest countries: their visits, and the share that downloaded.
     const big = countries.filter((c) => c[1].length >= MIN && c[0] !== "unknown").slice(0, 6);
     if (big.length) {
-      const top3 = countries.slice(0, 3).reduce((n, c) => n + c[1].length, 0);
+      const top3 = countries.filter((c) => c[0] !== "unknown").slice(0, 3).reduce((n, c) => n + c[1].length, 0);
       const panel = patPanel("Where they come from", mk("span", "pat-note", "top 3: " + pct(top3 / cur.length) + " of visits"));
       const head = mk("div", "pat-cols");
       head.append(mk("span", "", ""), mk("span", "", ""), mk("span", "", "Visits"), mk("span", "", "Downloaded"));
@@ -391,11 +391,11 @@
     const box = card("an-explore", "Explore", "click a row to narrow everything to it");
     const dims = Object.keys(DIMS).map((k) => [k, DIMS[k].label]);
     const ctl = mk("div", "an-ctls");
-    ctl.append(select("an-by", "Break down by", dims, ex.by, (v) => { ex.by = v; drawExplore(current()); }),
+    ctl.append(select("an-by", "Break down by", dims, ex.by, (v) => { ex.by = v; if (ex.split === v) { ex.split = ""; } drawExplore(current()); K.writeHash(); }),
                select("an-split", "Split by", [["", "Nothing"]].concat(dims.filter((d) => d[0] !== ex.by)), ex.split,
-                      (v) => { ex.split = v; drawExplore(current()); }),
+                      (v) => { ex.split = v; drawExplore(current()); K.writeHash(); }),
                select("an-measure", "Measure", Object.keys(MEASURES).map((k) => [k, MEASURES[k].label]), ex.measure,
-                      (v) => { ex.measure = v; drawExplore(current()); }));
+                      (v) => { ex.measure = v; drawExplore(current()); K.writeHash(); }));
     box.append(ctl);
     if (!cur.length) { box.append(mk("p", "empty", "No visits to break down.")); return; }
     const m = MEASURES[ex.measure], baseVal = m.calc(cur);
@@ -700,7 +700,10 @@
     $("an-bar").replaceChildren(mk("p", "muted", "Loading…"));
     fetch("/admin/rows?days=" + days, { credentials: "same-origin", cache: "no-store" })
       .then((r) => { if (!r.ok) { throw new Error("the service answered " + r.status); } return r.json(); })
-      .then((res) => { all = rowsOf(res); loadedFor = days; span = { first: res.first, last: res.last }; draw(); })
+      .then((res) => {
+        if (K.days() !== days) { return; }           // another period chosen meanwhile: its own answer draws
+        all = rowsOf(res); loadedFor = days; span = { first: res.first, last: res.last }; draw();
+      })
       .catch((e) => $("an-bar").replaceChildren(mk("p", "error", "Could not load the visits: " + e.message + ".")));
   }
   // The address: "?by=os&split=&m=dlrate&f=country=SE,dl=Linux&robots=1".
@@ -716,15 +719,15 @@
   }
   function fromHash(h) {
     const p = new URLSearchParams((h || "").replace(/^\?/, ""));
-    if (DIMS[p.get("by")]) { ex.by = p.get("by"); }
-    ex.split = DIMS[p.get("split")] ? p.get("split") : "";
-    if (MEASURES[p.get("m")]) { ex.measure = p.get("m"); }
+    ex.by = DIMS[p.get("by")] ? p.get("by") : "country";
+    ex.split = DIMS[p.get("split")] && p.get("split") !== ex.by ? p.get("split") : "";
+    ex.measure = MEASURES[p.get("m")] ? p.get("m") : "visits";
     robots = p.get("robots") === "1";
     filters = [];
     (p.get("f") || "").split(",").forEach((x) => {
       const i = x.indexOf("=");
       if (i < 1 || !DIMS[x.slice(0, i)]) { return; }
-      const dim = x.slice(0, i), raw = decodeURIComponent(x.slice(i + 1));
+      const dim = x.slice(0, i), raw = K.decoded(x.slice(i + 1));
       // Numbers stay numbers (hour, weekday), as the rows hold them.
       filters.push({ dim: dim, value: (dim === "hour" || dim === "wd") ? Number(raw) : raw });
     });
@@ -737,6 +740,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
         if (!res || K.days() !== days) { return; }
+        if (!$("tab-analysis").hidden && K.busy()) { loadedFor = null; return; }     // at the next change, or when shown
         all = rowsOf(res); loadedFor = days; span = { first: res.first, last: res.last };
         if (!$("tab-analysis").hidden) { draw(); }
       })

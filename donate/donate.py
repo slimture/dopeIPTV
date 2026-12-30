@@ -1408,12 +1408,12 @@ DOWNLOADS_ONCE = DownloadsOnce()
 
 # What /admin/ answers: the page's own files (admin.py STATIC) and its data.
 # One list, so a new path cannot be served by one check and refused by another.
-ADMIN_DATA = ("/admin/data", "/admin/visits", "/admin/visitor", "/admin/find", "/admin/rows", "/admin/account",
+ADMIN_DATA = ("/admin/data", "/admin/visits", "/admin/visitor", "/admin/find", "/admin/rows", "/admin/trends", "/admin/account",
               "/admin/live", "/admin/builds")
 ADMIN_FEEDBACK = ("/admin/feedback", "/admin/feedback-item", "/admin/feedback-copy")
 ADMIN_REVIEWS = "/admin/reviews"
 ADMIN_WAITLIST = "/admin/waitlist"
-ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/logtools.js", "/admin/account.js",
+ADMIN_GET = ("/admin/admin.js", "/admin/analysis.js", "/admin/trends.js", "/admin/logtools.js", "/admin/account.js",
              "/admin/builds.js", "/admin/feedback.js", "/admin/waitlist.js", *ADMIN_DATA, *ADMIN_FEEDBACK,
              ADMIN_WAITLIST, ADMIN_REVIEWS)
 ADMIN_POST = ("/admin/notify-test", "/admin/push-subscribe", "/admin/push-unsubscribe", "/admin/pick",
@@ -1795,15 +1795,18 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/admin/rows":
                 import analysis
                 return self._send(200, analysis.rows(stats_dir, days))
+            if path == "/admin/trends":
+                import trends
+                return self._send(200, trends.view(stats_dir, days, query.get("by", "")))
             if path == "/admin/find":
                 return self._send(200, admin.find(stats_dir, query.get("by", ""), query.get("value", "")[:200], days))
             body = admin.data(days, stats_dir, downloads_json, _secret(), API_VERSION)
             body["dl"] = admin.download_counts(stats_dir, downloads_json)
             try:
                 import stats_collect
-                body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 30))
+                body["visits_days"] = int(getattr(stats_collect, "VISITS_DAYS", 365))
             except ImportError:
-                body["visits_days"] = 30
+                body["visits_days"] = 365
             try:
                 import analysis
                 body["help"] = analysis.help_questions(admin.SITE)
@@ -3094,7 +3097,7 @@ def start_statistics() -> str:
     swap_said = {"none": "no swap", "encrypted": "swap encrypted",
                  "plain": "SWAP NOT ENCRYPTED (" + ", ".join(swap["plain"]) + ") - see the server's runbook",
                  "unknown": "swap could not be asked"}[swap["state"]]
-    asked = CONF.get("STATS_VISITS_DAYS", "30")
+    asked = CONF.get("STATS_VISITS_DAYS", "365")
     cut = f" (STATS_VISITS_DAYS {asked} cut to {stats_collect.VISITS_DAYS_MAX})" \
         if asked.strip().isdigit() and int(asked) > stats_collect.VISITS_DAYS_MAX else ""
     print(f"[donate] statistics: lines from nginx at {path} ({how}), counted every {STATS_EVERY} s, "

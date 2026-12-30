@@ -476,8 +476,8 @@ def test_no_row_of_a_visit_is_kept_past_its_days():
     the support dialog."""
     from datetime import date, timedelta
     sc, stats = _module()
-    assert sc.VISITS_DAYS == 30
-    old = (date.today() - timedelta(days=33)).isoformat()
+    assert sc.VISITS_DAYS == 365
+    old = (date.today() - timedelta(days=sc.VISITS_DAYS + 3)).isoformat()
     recent = (date.today() - timedelta(days=2)).isoformat()
     os.makedirs(sc.VISITS_DIR)
     rows = [{"id": "a", "start": 0, "pages": [[0, "/", 20], [30, "/help/", 40]], "time": 60,
