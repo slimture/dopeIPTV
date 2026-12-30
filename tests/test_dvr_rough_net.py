@@ -83,6 +83,7 @@ def test_a_dead_connection_is_left_and_no_network_is_no_failure(tmp_path):
     assert len(asked) == 10 and asked[1] - asked[0] < 3.0
     assert len(store.runs()) == 1, "the same run all through"
     assert not ing.contested
+    assert ing.cuts == 0 and ing.silences >= 1      # no sign of another device either
     ing.stop(wait=5)
 
 

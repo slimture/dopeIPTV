@@ -2,6 +2,8 @@
 each row of what is enough to say it, and of what is not."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from dopeiptv.core.account_use import ELSEWHERE, OWN, AccountUse, Answer, Verdict
@@ -149,6 +151,25 @@ def test_three_drops_without_the_accounts_word_give_no_figures(au, answer):
     assert au.verdict(0, True, 1) == Verdict(ELSEWHERE)
 
 
+def test_three_drops_with_room_on_the_account_are_the_providers_own(au):
+    """It hangs up by itself, and says there is room - believed only of a
+    provider that has been seen to count: many say 0 whatever plays."""
+    au.answered(Answer(1, 2))
+    for _ in range(3):
+        au.cut()
+    assert au.verdict(0, True, 2) is None
+    au.answered(Answer(0, 2))
+    assert au.verdict(0, True, 2) is None
+    au.answered(Answer(2, 2))                           # taken after all
+    au.cut()
+    assert au.verdict(0, False, 2) == Verdict(ELSEWHERE, 2)
+    au.begin("p2")                                      # one that never counted
+    for _ in range(3):
+        au.cut()
+    au.answered(Answer(0, 1))
+    assert au.verdict(0, True, 1) == Verdict(ELSEWHERE)
+
+
 @pytest.mark.parametrize("info", [
     {"status": "Expired", "active_cons": "1", "max_connections": "1"},
     {"status": "Active", "exp_date": "100", "active_cons": "1", "max_connections": "1"}])
@@ -214,3 +235,19 @@ def test_twenty_seconds_of_steady_picture_end_it(au):
 def test_an_odd_answer_is_no_word(info):
     a = Answer.of(info)
     assert a is None or a == Answer()
+
+
+@pytest.mark.parametrize("read, cuts, stalled", [((1, 3, 0, 0), 3, False), ((1, 0, 0, 3), 0, True)])
+def test_a_buffer_whose_network_went_quiet_saw_no_drop(au, read, cuts, stalled):
+    from dopeiptv.ui.mw_account_use import _AccountUseMixin
+
+    class Win(_AccountUseMixin):
+        player = SimpleNamespace(_dvr=SimpleNamespace(interruptions=read, refused=None))
+
+        def _acct(self):
+            return au
+
+    w = Win()
+    assert w._acct_read_buffer() and not w._acct_read_buffer()
+    assert len(au._cuts) == cuts and (au._stalled > 0) is stalled
+    assert (au.verdict(0, True, 1) is not None) is bool(cuts)

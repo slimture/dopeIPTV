@@ -90,7 +90,7 @@ class _AccountUseMixin:
     _au_moves = 0
     _au_still = 0
     _au_steady = 0
-    _au_buffer: tuple[int, int, int] = (0, 0, 0)
+    _au_buffer: tuple[int, int, int, int] = (0, 0, 0, 0)
 
     def _acct(self) -> AccountUse:
         if self._au is None:
@@ -245,16 +245,18 @@ class _AccountUseMixin:
         dvr = getattr(self.player, "_dvr", None)
         now = getattr(dvr, "interruptions", None) if dvr is not None else None
         if now is None:
-            self._au_buffer = (0, 0, 0)
+            self._au_buffer = (0, 0, 0, 0)
             return False
-        was = self._au_buffer if self._au_buffer[0] == now[0] else (now[0], 0, 0)
+        was = self._au_buffer if self._au_buffer[0] == now[0] else (now[0], 0, 0, 0)
         self._au_buffer = now
-        cuts, fails = now[1] - was[1], now[2] - was[2]
+        cuts, fails, quiet = now[1] - was[1], now[2] - was[2], now[3] - was[3]
         for _ in range(cuts):
             self._acct().cut()
         for _ in range(fails):
             self._acct().failed(bool(getattr(dvr, "refused", None)))
-        return cuts + fails > 0
+        if quiet:                   # a lost network, as likely: a stall, no cut
+            self._acct().stall()
+        return cuts + fails + quiet > 0
 
     def _acct_judge(self) -> None:
         if self._au_away:

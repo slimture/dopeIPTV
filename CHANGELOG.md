@@ -5,6 +5,14 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- *Your account seems to be playing on another device* no longer shows when the provider
+  says there is room on the account and hangs up by itself, nor for an unsteady network
+  while the rewind buffer is on.
+
 ## [2.1.0]
 
 ### Changed

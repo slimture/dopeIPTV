@@ -472,6 +472,7 @@ class Ingest:
         #: Told, never gone by here (ui/mw_account_use.py): streams that
         #: were cut off, and tries that failed.
         self.cuts = 0
+        self.silences = 0           # streams that went quiet: the network, as likely
         self.failed_tries = 0
         self.renumbered = 0         # ... of them found without the counters
         self._tail = b""            # the current run's last bytes
@@ -839,7 +840,9 @@ class Ingest:
                 self._drops = [*self._drops[-9:], lost]
                 if self._trouble not in (stream_trouble.SILENT, stream_trouble.UNREACHABLE):
                     self._taken = [*self._taken[-9:], lost]
-                self.cuts += 1
+                    self.cuts += 1
+                else:
+                    self.silences += 1
             elif (interrupted and not got and answered is None and lost
                     and time.monotonic() - lost < self.NO_NETWORK
                     and self._trouble in (stream_trouble.SILENT, stream_trouble.UNREACHABLE)):

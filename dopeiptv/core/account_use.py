@@ -77,6 +77,7 @@ class AccountUse:
         self._login: dict[str, float] = {}      # full at login, none of it ours
         self._asked: dict[str, float] = {}
         self._answers: dict[str, tuple[float, Answer | None]] = {}
+        self._counts: set[str] = set()          # has said more than 0 in use
         self._held = -1e9                       # when the app last held one
         self.begin("")
 
@@ -84,6 +85,7 @@ class AccountUse:
 
     def login(self, account: str, answer: Answer | None, own: int) -> None:
         """*account* logged in while the app held *own* of its connections."""
+        self._note_counts(account, answer)
         full = (answer is not None and not answer.ended and answer.limit is not None
                 and (answer.active or 0) >= answer.limit)
         if full and not own and self.idle():
@@ -143,9 +145,16 @@ class AccountUse:
 
     def answered(self, answer: Answer | None) -> None:
         self._answers[self.account] = (self._clock(), answer)
+        self._note_counts(self.account, answer)
         if (answer is not None and answer.limit and answer.active is not None
                 and answer.active < answer.limit):
             self._login.pop(self.account, None)     # it was let go there
+
+    def _note_counts(self, account: str, answer: Answer | None) -> None:
+        """A provider that has said more than 0 keeps count: its 0 is a
+        word too. Many say 0 whatever plays."""
+        if answer is not None and answer.active:
+            self._counts.add(account)
 
     # -- the judgement --------------------------------------------------------------------
 
@@ -189,4 +198,7 @@ class AccountUse:
                 return here
             if cuts + fails >= 2:
                 return here
-        return Verdict(ELSEWHERE) if cuts >= DROPS and not full else None
+        # The provider keeps count and has room: it hangs up by itself.
+        room = (cap is not None and active is not None and active < cap
+                and self.account in self._counts)
+        return Verdict(ELSEWHERE) if cuts >= DROPS and not full and not room else None
