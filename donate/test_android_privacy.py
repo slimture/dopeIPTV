@@ -26,6 +26,10 @@ def test_its_days_are_the_services_own():
     assert _number("TTL", _read("donate", "sync_pair.py")) == 600 and "at most ten minutes" in page
 
 
+def test_the_sitemap_lists_it():
+    assert "<loc>\\($SITE)/android/privacy/</loc>" in _read("site", "render.jq")
+
+
 def test_it_is_open_to_anyone_and_holds_nothing_a_csp_stops():
     page = _read("public", "android", "privacy", "index.html")
     assert 'content="index,follow"' in page

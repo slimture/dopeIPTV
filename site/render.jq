@@ -1878,6 +1878,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
       + (if ($APPLE_SOURCES | length) == 0 then "" else
           "  <url>\n    <loc>\(url("/apple/source/"; "en") | h)</loc>\n"
           + "    <lastmod>\($APPLE_SOURCES[0].added | h)</lastmod>\n  </url>\n" end)
+      # The Android app's privacy policy, a page of its own in English.
+      + "  <url>\n    <loc>\($SITE)/android/privacy/</loc>\n  </url>\n"
       # The legal pages, in the languages they are written in.
       + ([($L.pages + ($L.apps // []))[] as $p | legal_langs[] as $code
           | legal_path($p) as $path

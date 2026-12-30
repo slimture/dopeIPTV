@@ -24,7 +24,7 @@ Key facts:
 
 - [Home / overview](https://dopeiptv.org/): features, the home server, screenshots and downloads.
 - [Home server](https://dopeiptv.org/server/): dopeIPTV as the home's TV server - the screens and apps it reaches, why a server, how to set it up in three steps, watching away from home, running it on a NAS or a Raspberry Pi, and common questions.
-- [dopeplayer](https://dopeiptv.org/player/): dopeIPTV's own player - what it plays, how fast it is and how it is tested ([more](https://dopeiptv.org/player/tech/)).
+- [dopeplayer](https://dopeiptv.org/player/): dopeIPTV's own player, open source and written in Rust - what it plays, how fast it is and how it is tested. Since version 2.1.0 it plays, records and converts everything in the desktop app, in place of mpv and FFmpeg, which the app no longer uses ([more](https://dopeiptv.org/player/tech/)).
 - [Everything dopeIPTV does](https://dopeiptv.org/features/): the full list of features - watching, the guide and recording, sources and boxes, casting, your own files, profiles, privacy and the advanced (Nerd) settings.
 - [Features on the front page](https://dopeiptv.org/#features): EPG, timeshift & catch-up, pause live TV, recording, multiview, multi-provider, playback, local files, casting to TVs, subtitles, media keys, following a series.
 - [Download](https://dopeiptv.org/#download): latest builds for Linux, macOS and Windows, generated from the GitHub releases.

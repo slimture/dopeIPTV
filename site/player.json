@@ -63,7 +63,7 @@
  "text": {
   "en": {
    "title": "dopeplayer, our own player",
-   "desc": "dopeplayer keeps the picture going on one connection.",
+   "desc": "The player built into dopeIPTV: open source and written in Rust. It plays live TV, films and series on one connection, on Linux, macOS and Windows.",
    "tag": "Our own player.",
    "lede": "It works in the background.",
    "w1": "It fetches the channel.",
@@ -174,7 +174,7 @@
   },
   "ar": {
    "title": "dopeplayer، مشغّلنا الخاص",
-   "desc": "يُبقي dopeplayer الصورة مستمرة باتصال واحد.",
+   "desc": "المشغّل المدمج في dopeIPTV: مفتوح المصدر ومكتوب بلغة Rust. يشغّل البث المباشر والأفلام والمسلسلات باتصال واحد، على Linux وmacOS وWindows.",
    "tag": "مشغّلنا الخاص.",
    "lede": "يعمل في الخلفية.",
    "w1": "يجلب القناة.",
@@ -285,7 +285,7 @@
   },
   "zh": {
    "title": "dopeplayer，我们自己的播放器",
-   "desc": "dopeplayer 用一条连接让画面持续播放。",
+   "desc": "dopeIPTV 内置的播放器：开源，用 Rust 编写。只用一条连接播放直播电视、电影和剧集，支持 Linux、macOS 和 Windows。",
    "tag": "我们自己的播放器。",
    "lede": "它在后台工作。",
    "w1": "它接收频道。",
@@ -396,7 +396,7 @@
   },
   "hr": {
    "title": "dopeplayer, naš vlastiti player",
-   "desc": "dopeplayer održava sliku na jednoj vezi.",
+   "desc": "Player ugrađen u dopeIPTV: otvorenog koda i napisan u Rustu. Reproducira TV uživo, filmove i serije na jednoj vezi, na Linuxu, macOS-u i Windowsima.",
    "tag": "Naš vlastiti player.",
    "lede": "Radi u pozadini.",
    "w1": "Dohvaća kanal.",
@@ -507,7 +507,7 @@
   },
   "nl": {
    "title": "dopeplayer, onze eigen speler",
-   "desc": "dopeplayer houdt het beeld gaande op één verbinding.",
+   "desc": "De speler die in dopeIPTV is ingebouwd: open source en geschreven in Rust. Hij speelt live-tv, films en series af op één verbinding, op Linux, macOS en Windows.",
    "tag": "Onze eigen speler.",
    "lede": "Hij werkt op de achtergrond.",
    "w1": "Hij haalt de zender op.",
@@ -618,7 +618,7 @@
   },
   "fr": {
    "title": "dopeplayer, notre propre lecteur",
-   "desc": "dopeplayer maintient l'image avec une seule connexion.",
+   "desc": "Le lecteur intégré à dopeIPTV : open source et écrit en Rust. Il lit la TV en direct, les films et les séries avec une seule connexion, sous Linux, macOS et Windows.",
    "tag": "Notre propre lecteur.",
    "lede": "Il travaille en arrière-plan.",
    "w1": "Il va chercher la chaîne.",
@@ -729,7 +729,7 @@
   },
   "de": {
    "title": "dopeplayer, unser eigener Player",
-   "desc": "dopeplayer hält das Bild mit einer einzigen Verbindung am Laufen.",
+   "desc": "Der in dopeIPTV eingebaute Player: quelloffen und in Rust geschrieben. Er spielt Live-TV, Filme und Serien über eine einzige Verbindung, unter Linux, macOS und Windows.",
    "tag": "Unser eigener Player.",
    "lede": "Er arbeitet im Hintergrund.",
    "w1": "Er holt den Sender.",
@@ -840,7 +840,7 @@
   },
   "el": {
    "title": "dopeplayer, ο δικός μας αναπαραγωγέας",
-   "desc": "Το dopeplayer κρατά την εικόνα σε ροή με μία σύνδεση.",
+   "desc": "Ο αναπαραγωγέας που είναι ενσωματωμένος στο dopeIPTV: ανοιχτού κώδικα, γραμμένος σε Rust. Παίζει ζωντανή TV, ταινίες και σειρές με μία σύνδεση, σε Linux, macOS και Windows.",
    "tag": "Ο δικός μας αναπαραγωγέας.",
    "lede": "Δουλεύει στο παρασκήνιο.",
    "w1": "Φέρνει το κανάλι.",
@@ -951,7 +951,7 @@
   },
   "he": {
    "title": "dopeplayer, הנגן שלנו",
-   "desc": "dopeplayer שומר על תמונה רציפה בחיבור אחד.",
+   "desc": "הנגן המובנה ב-dopeIPTV: קוד פתוח, כתוב ב-Rust. הוא מנגן שידורים חיים, סרטים וסדרות בחיבור אחד, ב-Linux, ב-macOS וב-Windows.",
    "tag": "הנגן שלנו.",
    "lede": "הוא עובד ברקע.",
    "w1": "הוא מביא את הערוץ.",
@@ -1062,7 +1062,7 @@
   },
   "hi": {
    "title": "dopeplayer, हमारा अपना प्लेयर",
-   "desc": "dopeplayer एक ही कनेक्शन पर तस्वीर को चलता रखता है।",
+   "desc": "dopeIPTV में बना हुआ प्लेयर: ओपन सोर्स, Rust में लिखा गया। यह एक ही कनेक्शन पर लाइव टीवी, फ़िल्में और सीरीज़ चलाता है, Linux, macOS और Windows पर।",
    "tag": "हमारा अपना प्लेयर।",
    "lede": "यह बैकग्राउंड में काम करता है।",
    "w1": "यह चैनल लाता है।",
@@ -1173,7 +1173,7 @@
   },
   "id": {
    "title": "dopeplayer, pemutar kami sendiri",
-   "desc": "dopeplayer menjaga gambar tetap berjalan dengan satu koneksi.",
+   "desc": "Pemutar bawaan dopeIPTV: sumber terbuka dan ditulis dalam Rust. Memutar TV langsung, film, dan serial dengan satu koneksi, di Linux, macOS, dan Windows.",
    "tag": "Pemutar kami sendiri.",
    "lede": "Ia bekerja di latar belakang.",
    "w1": "Ia mengambil saluran.",
@@ -1284,7 +1284,7 @@
   },
   "it": {
    "title": "dopeplayer, il nostro lettore",
-   "desc": "dopeplayer tiene viva l'immagine con una sola connessione.",
+   "desc": "Il lettore integrato in dopeIPTV: open source e scritto in Rust. Riproduce TV in diretta, film e serie con una sola connessione, su Linux, macOS e Windows.",
    "tag": "Il nostro lettore.",
    "lede": "Lavora in sottofondo.",
    "w1": "Va a prendere il canale.",
@@ -1395,7 +1395,7 @@
   },
   "ja": {
    "title": "dopeplayer、独自開発のプレーヤー",
-   "desc": "dopeplayer は一本の接続で映像を流し続けます。",
+   "desc": "dopeIPTV に内蔵のプレーヤー。オープンソースで、Rust で書かれています。一本の接続でライブテレビ、映画、シリーズを再生。Linux、macOS、Windows に対応。",
    "tag": "独自開発のプレーヤー。",
    "lede": "裏側で働きます。",
    "w1": "チャンネルを受け取る。",
@@ -1506,7 +1506,7 @@
   },
   "ko": {
    "title": "dopeplayer, 직접 만든 플레이어",
-   "desc": "dopeplayer는 연결 하나로 화면을 계속 이어 갑니다.",
+   "desc": "dopeIPTV에 내장된 플레이어: 오픈 소스이며 Rust로 작성되었습니다. 연결 하나로 실시간 TV, 영화, 시리즈를 재생하며 Linux, macOS, Windows에서 작동합니다.",
    "tag": "직접 만든 플레이어.",
    "lede": "뒤에서 일합니다.",
    "w1": "채널을 가져옵니다.",
@@ -1617,7 +1617,7 @@
   },
   "fa": {
    "title": "dopeplayer، پخش‌کنندهٔ خودمان",
-   "desc": "dopeplayer تصویر را با یک اتصال در جریان نگه می‌دارد.",
+   "desc": "پخش‌کنندهٔ درون dopeIPTV: متن‌باز و نوشته‌شده با Rust. پخش زنده، فیلم‌ها و سریال‌ها را با یک اتصال پخش می‌کند، روی Linux، macOS و Windows.",
    "tag": "پخش‌کنندهٔ خودمان.",
    "lede": "در پس‌زمینه کار می‌کند.",
    "w1": "کانال را می‌گیرد.",
@@ -1728,7 +1728,7 @@
   },
   "pl": {
    "title": "dopeplayer, nasz własny odtwarzacz",
-   "desc": "dopeplayer utrzymuje obraz na jednym połączeniu.",
+   "desc": "Odtwarzacz wbudowany w dopeIPTV: otwartoźródłowy, napisany w Ruście. Odtwarza telewizję na żywo, filmy i seriale na jednym połączeniu, w systemach Linux, macOS i Windows.",
    "tag": "Nasz własny odtwarzacz.",
    "lede": "Pracuje w tle.",
    "w1": "Pobiera kanał.",
@@ -1839,7 +1839,7 @@
   },
   "pt": {
    "title": "dopeplayer, nosso próprio player",
-   "desc": "O dopeplayer mantém a imagem com uma única conexão.",
+   "desc": "O player integrado ao dopeIPTV: código aberto e escrito em Rust. Reproduz TV ao vivo, filmes e séries com uma única conexão, no Linux, macOS e Windows.",
    "tag": "Nosso próprio player.",
    "lede": "Ele trabalha em segundo plano.",
    "w1": "Ele busca o canal.",
@@ -1950,7 +1950,7 @@
   },
   "ru": {
    "title": "dopeplayer, наш собственный плеер",
-   "desc": "dopeplayer держит картинку без остановок на одном подключении.",
+   "desc": "Плеер, встроенный в dopeIPTV: с открытым кодом, написан на Rust. Воспроизводит прямой эфир, фильмы и сериалы на одном подключении в Linux, macOS и Windows.",
    "tag": "Наш собственный плеер.",
    "lede": "Он работает в фоне.",
    "w1": "Он получает канал.",
@@ -2061,7 +2061,7 @@
   },
   "sr": {
    "title": "dopeplayer, naš sopstveni plejer",
-   "desc": "dopeplayer održava sliku na jednoj vezi.",
+   "desc": "Plejer ugrađen u dopeIPTV: otvorenog koda i napisan u Rust-u. Pušta TV uživo, filmove i serije na jednoj vezi, na Linux-u, macOS-u i Windows-u.",
    "tag": "Naš sopstveni plejer.",
    "lede": "Radi u pozadini.",
    "w1": "Preuzima kanal.",
@@ -2172,7 +2172,7 @@
   },
   "es": {
    "title": "dopeplayer, nuestro propio reproductor",
-   "desc": "dopeplayer mantiene la imagen en marcha con una sola conexión.",
+   "desc": "El reproductor integrado en dopeIPTV: de código abierto y escrito en Rust. Reproduce TV en directo, películas y series con una sola conexión, en Linux, macOS y Windows.",
    "tag": "Nuestro propio reproductor.",
    "lede": "Trabaja en segundo plano.",
    "w1": "Trae el canal.",
@@ -2283,7 +2283,7 @@
   },
   "sw": {
    "title": "dopeplayer, kicheza chetu wenyewe",
-   "desc": "dopeplayer huendeleza picha kwa muunganisho mmoja.",
+   "desc": "Kicheza kilichojengwa ndani ya dopeIPTV: chanzo huria, kimeandikwa kwa Rust. Hucheza TV ya moja kwa moja, filamu na mfululizo kwa muunganisho mmoja, kwenye Linux, macOS na Windows.",
    "tag": "Kicheza chetu wenyewe.",
    "lede": "Hufanya kazi nyuma ya pazia.",
    "w1": "Huleta chaneli.",
@@ -2394,7 +2394,7 @@
   },
   "sv": {
    "title": "dopeplayer, vår egen spelare",
-   "desc": "dopeplayer håller bilden i gång på en enda anslutning.",
+   "desc": "Spelaren som är inbyggd i dopeIPTV: öppen källkod, skriven i Rust. Den spelar live-tv, filmer och serier på en enda anslutning, på Linux, macOS och Windows.",
    "tag": "Vår egen spelare.",
    "lede": "Den arbetar i bakgrunden.",
    "w1": "Den hämtar kanalen.",
@@ -2505,7 +2505,7 @@
   },
   "th": {
    "title": "dopeplayer เครื่องเล่นของเราเอง",
-   "desc": "dopeplayer ให้ภาพเล่นต่อเนื่องด้วยการเชื่อมต่อเดียว",
+   "desc": "เครื่องเล่นที่มีอยู่ใน dopeIPTV: โอเพนซอร์ส เขียนด้วย Rust เล่นทีวีสด ภาพยนตร์ และซีรีส์ด้วยการเชื่อมต่อเดียว บน Linux, macOS และ Windows",
    "tag": "เครื่องเล่นของเราเอง",
    "lede": "ทำงานอยู่เบื้องหลัง",
    "w1": "รับช่องเข้ามา",
@@ -2616,7 +2616,7 @@
   },
   "tr": {
    "title": "dopeplayer, kendi oynatıcımız",
-   "desc": "dopeplayer görüntüyü tek bağlantıyla kesintisiz sürdürür.",
+   "desc": "dopeIPTV'nin içindeki oynatıcı: açık kaynaklı ve Rust ile yazıldı. Canlı TV'yi, filmleri ve dizileri tek bağlantıyla Linux, macOS ve Windows'ta oynatır.",
    "tag": "Kendi oynatıcımız.",
    "lede": "Arka planda çalışır.",
    "w1": "Kanalı alır.",
@@ -2727,7 +2727,7 @@
   },
   "uk": {
    "title": "dopeplayer, наш власний плеєр",
-   "desc": "dopeplayer тримає картинку без зупинок на одному підключенні.",
+   "desc": "Плеєр, вбудований у dopeIPTV: з відкритим кодом, написаний на Rust. Відтворює прямий ефір, фільми й серіали на одному підключенні в Linux, macOS і Windows.",
    "tag": "Наш власний плеєр.",
    "lede": "Він працює у фоні.",
    "w1": "Він отримує канал.",
@@ -2838,7 +2838,7 @@
   },
   "ur": {
    "title": "dopeplayer، ہمارا اپنا پلیئر",
-   "desc": "dopeplayer ایک ہی کنکشن پر تصویر کو چلتا رکھتا ہے۔",
+   "desc": "dopeIPTV میں شامل پلیئر: اوپن سورس اور Rust میں لکھا گیا۔ یہ ایک ہی کنکشن پر لائیو ٹی وی، فلمیں اور سیریز چلاتا ہے، Linux، macOS اور Windows پر۔",
    "tag": "ہمارا اپنا پلیئر۔",
    "lede": "یہ پس منظر میں کام کرتا ہے۔",
    "w1": "یہ چینل لاتا ہے۔",
@@ -2949,7 +2949,7 @@
   },
   "vi": {
    "title": "dopeplayer, trình phát của riêng chúng tôi",
-   "desc": "dopeplayer giữ hình chạy liên tục chỉ với một kết nối.",
+   "desc": "Trình phát tích hợp trong dopeIPTV: mã nguồn mở, viết bằng Rust. Phát TV trực tiếp, phim lẻ và phim bộ chỉ với một kết nối, trên Linux, macOS và Windows.",
    "tag": "Trình phát của riêng chúng tôi.",
    "lede": "Nó chạy ngầm.",
    "w1": "Nó lấy kênh về.",
