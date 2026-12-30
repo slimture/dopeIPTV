@@ -23,7 +23,7 @@
 - **Download from more places:** films, episodes and series in Search and on Home, also from your other sources, and in TV mode with the red key.
 - **Casting in one click:** the cast button lists your TVs, the last one used first.
 - **Apple TV, from a Mac:** subtitles go with the picture, and you can change them while you watch.
-- **More plays:** Dolby Vision films of profile 7 and 8 (shown as HDR10), older Windows video and sound formats, TTML subtitles, and encrypted channels that say themselves where their key is.
+- **More plays:** Dolby Vision films of profile 7 and 8 (HDR is shown as an ordinary picture for now), older Windows video and sound formats, TTML subtitles, and encrypted channels that say themselves where their key is.
 - **Multiview** has a volume control of its own.
 - **Player settings and scripts** (Settings > Nerd): your own values for a source, a channel or a kind of video, and small rules for what should happen when.
 - **Slow computers** show a coarser picture for a while instead of stuttering.

@@ -127,7 +127,8 @@ Useful context for researchers; the threat model says what protects each.
   M3U playlist or a Stalker / Ministra portal) and its logos, XMLTV guide
   addresses, the receivers and TV servers at home (Enigma2, Tvheadend,
   HDHomeRun, SAT>IP, VDR, DVBViewer, NextPVR, MythTV), Jellyfin, Emby and
-  Plex servers, and - in Nerd, off by default - a proxy, backup addresses,
+  Plex servers, the ClearKey key server a playlist or a stream names (asked
+  for that stream's keys as it is opened), and - in Nerd, off by default - a proxy, backup addresses,
   udpxy, webhooks and an MQTT broker.
 - **dopeiptv.org**, the project's own site (`core/updates.py`,
   `core/report.py`, `core/sync.py`, `core/together.py`):
@@ -185,9 +186,10 @@ Useful context for researchers; the threat model says what protects each.
   (VLANs)).
 - **Servers the app runs itself** (`core/exclusive_bind.py`):
   - on 127.0.0.1 only: the app's own rewind buffer for the embedded player
-    (random token, `core/dvr_server.py`); the loopback bridge every program
-    the app starts on a stream - and the player, for a source on the
-    internet - reads it through, which judges where each connection lands
+    (random token, `core/dvr_server.py`); the loopback bridge the app's
+    own player reads an internet source's streams through - playing,
+    recording and converting for a cast -, which judges where each
+    connection lands
     (a 192-bit key per bridge, `core/net_bridge.py`); the relay that plays a
     paired home server's recordings, files and channels over its pinned TLS
     (a key in every path, `core/server_relay.py`); the Trakt sign-in's

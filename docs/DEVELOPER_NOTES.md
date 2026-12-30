@@ -256,7 +256,8 @@ annotations), or skipped (exit 3) where the runner cannot try.
 
 Hardware decoding is off by default (`hwdec_mode`, `core/hwdec.py`): Vulkan
 Video on Linux with VA-API behind it, Direct3D 11 on Windows with Vulkan Video
-behind it (H.264, HEVC, VP9, AV1), VideoToolbox on macOS (H.264, HEVC). Direct,
+behind it (H.264, HEVC, VP9, AV1), VideoToolbox on macOS (H.264, HEVC,
+and VP9 and AV1 where the Mac can). Direct,
 with no copy, is written for them all; it is tried on NVIDIA with Linux and on a
 Mac, not yet on AMD, Intel or Windows. The processor takes over whenever the card cannot.
 

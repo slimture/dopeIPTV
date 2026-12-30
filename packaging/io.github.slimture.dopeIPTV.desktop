@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=dopeIPTV
-Comment=IPTV client with Xtream Codes and EPG
+Comment=IPTV player for providers, TV boxes and media servers
 Exec=dopeiptv %u
 Icon=io.github.slimture.dopeIPTV
 Terminal=false

@@ -248,8 +248,9 @@ What it cannot, and why:
 - **Server mode itself** - in a container the server is the container: it
   runs while the container runs. (On a desktop, the switch is that
   computer's own: Settings > Home server > This computer as the server.)
-- **The server's name** - `dopeIPTV`, the name its HDHomeRun discovery
-  gives every device already, never the machine's own.
+- **The server's name** - `dopeIPTV` until the server's own page gives it
+  another; a paired device never renames it, and it is never the machine's
+  own.
 - **The API's port** (3676) - a device changing it would cut its own way
   in; in a container `--api-port` sets it ("The network" above).
 - **The other networks counted as home** (a VPN's, Tailscale's) - a device

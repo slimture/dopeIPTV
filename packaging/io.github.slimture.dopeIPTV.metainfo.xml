@@ -82,7 +82,7 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="2.1.0" date="2026-12-27">
+    <release version="2.1.0" date="2026-12-30">
       <description>
         <p>dopeIPTV has a player of its own: it plays, records, downloads and casts, and mpv and FFmpeg are gone from the app. The downloads are smaller, a picture can go on in a window of its own when the app is closed, and casting starts with one click.</p>
         <p>Also new: what is on now in the grid, downloads from Search, Home and TV mode, and player settings and scripts under Nerd, where old mpv options can be translated. Good to know: hardware decoding on Linux needs a graphics driver with Vulkan Video or VA-API, and a few rare formats no longer play.</p>

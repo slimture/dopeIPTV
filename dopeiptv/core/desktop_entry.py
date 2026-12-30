@@ -304,7 +304,7 @@ def install() -> bool:
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={APP_NAME}\n"
-        "Comment=IPTV client with Xtream Codes and EPG\n"
+        "Comment=IPTV player for providers, TV boxes and media servers\n"
         # %u and the scheme: a dopeiptv:// link opens here (core/commands.py),
         # as with the entry the packages ship - two entries for the same app
         # that disagree about what it accepts is how they start drifting.
