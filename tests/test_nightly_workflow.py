@@ -111,19 +111,23 @@ def test_nightly_preflight_requires_a_fresh_number_and_a_successful_lookup(tmp_p
     block = _jobs(NIGHTLY)["version"].split("run: |", 1)[1]
     script = textwrap.dedent(block)
     (tmp_path / "dopeiptv").mkdir()
-    (tmp_path / "dopeiptv/__init__.py").write_text('__version__ = "2.0.2"\n')
+    # The code's number is raised before its release: never the build's.
+    (tmp_path / "dopeiptv/__init__.py").write_text('__version__ = "2.0.3"\n')
     env = dict(os.environ, GITHUB_REF="refs/heads/testing", GITHUB_RUN_NUMBER="567",
                GITHUB_OUTPUT="outputs", GITHUB_REPOSITORY="owner/repo", GITHUB_SHA="abcdef0")
 
-    def preflight(attempt, lookup):
+    def preflight(attempt, lookup, latest="echo 2.0.2"):
         # A shell function stands in for gh, so no repository is contacted.
-        return subprocess.run(["bash", "-e", "-c", "gh() { " + lookup + "; }\n" + script],
+        gh = 'gh() { case "$2" in */releases/latest) ' + latest + ";; *) " + lookup + ";; esac; }\n"
+        return subprocess.run(["bash", "-e", "-c", gh + script],
                               env=dict(env, GITHUB_RUN_ATTEMPT=attempt), cwd=tmp_path,
                               capture_output=True).returncode
 
     assert preflight("2", "true") != 0
     assert preflight("1", "exit 1") != 0
     assert preflight("1", "echo refs/tags/nightly-2.0.2.567") != 0
+    for latest in ("exit 1", "echo", "echo null", "echo 2.0.2.566"):
+        assert preflight("1", "true", latest) != 0, latest
     assert not (tmp_path / "outputs").exists()
     assert preflight("1", "echo refs/tags/nightly-2.0.2.5670") == 0
     assert (tmp_path / "outputs").read_text().strip() == "version=2.0.2.567"

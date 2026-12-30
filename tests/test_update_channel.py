@@ -101,6 +101,8 @@ def test_a_nightly_slots_between_releases():
     assert is_newer("v1.4.0.123", "1.4.0")
     assert is_newer("v1.4.0.124", "1.4.0.123")
     assert is_newer("v1.4.1", "1.4.0.123")
+    # Why a test build takes the newest release's number (nightly.yml): one
+    # made before 1.4.0 but called 1.4.0.123 would be offered over it.
     assert not is_newer("v1.4.0", "1.4.0.123")
 
 

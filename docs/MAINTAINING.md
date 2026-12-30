@@ -130,7 +130,9 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   100 kB/s - nine minutes of a release build.
 - **`nightly.yml`** - every push to `testing`: builds every package the way
   a release does (it calls `release.yml` with `nightly_version`) and
-  publishes them as a **pre-release** `nightly-<version>.<run>`. Users on
+  publishes them as a **pre-release** `nightly-<version>.<run>`, where the
+  version is the newest *release's*, not the code's: raised to 2.1.0 before
+  that release, a test build is still 2.0.4.x, so 2.1.0 is newer. Users on
   Settings → General → Update channel → Test builds get these. Only the
   newest three are kept; pre-releases never count as "latest", so the
   website and the Releases channel never see them.
