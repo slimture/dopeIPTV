@@ -64,6 +64,16 @@ def test_the_first_walk_s_words_count_on_and_stop_with_it(monkeypatch):
     scan.dirs = 1500
     window._mu_count_walk()
     assert said[-1].endswith("1500 folders") and not stopped
+    # Its first songs show: the header says how far it has come instead.
+    shelf, head = window._mu_shelf(mw_music.OWN), []
+    window._mu_page.header = SimpleNamespace(set_count=head.append)
+    window._mu_head_words = "2 albums"
+    shelf.tracks = scan.tracks = [music.track_of("/x/a.mp3", {})] * 7
+    window._mu_count_walk()
+    assert not head, "a walk that reads nothing new says nothing"
+    scan.read = 7
+    window._mu_count_walk()
+    assert head == ["2 albums · " + i18n.tr("local_scanning_n", files=7, folders=1500)]
     scan.done = True
     window._mu_count_walk()
     assert len(said) == 1 and stopped

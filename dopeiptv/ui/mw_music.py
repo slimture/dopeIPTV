@@ -157,6 +157,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         #: Now playing's way in, waiting for its library (path, queue_at, since).
         self._mu_jump_wait: tuple[str, int | None, float] | None = None
         self._mu_scan: music.Scan | None = None
+        self._mu_head_words = ""
         # The songs a walk did not find, remembered a while (core/music.py's
         # away_after); None until a walk has read them from the cache.
         self._mu_away: music.Away | None = None
@@ -932,7 +933,9 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         page.view.set_favorites(self._mu_stars())
         page.view.set_items(cards)
         page.header.set_title(title)
-        page.header.set_count(self._mu_srv_header(page, count))
+        self._mu_head_words = self._mu_srv_header(page, count)
+        reading = self._mu_walk_line()
+        page.header.set_count(line_of([self._mu_head_words, reading]))
         back = {"albums": "music_back_albums", "artists": "music_back_artists",
                 "lists": "menu_playlists",
                 "songs": "music_back_songs"}.get(self._mu_section(), "music_back_albums")
@@ -947,6 +950,8 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         self._mu_render_head()
         self._mu_count_timer.stop()
         page.set_note_kind("folder")
+        if reading:
+            self._mu_count_timer.start()
         if cards:
             page.set_note("")
         elif self._mu_who_note(page):
@@ -976,7 +981,21 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         if page is None or sip.isdeleted(page) or scan is None or scan.done:
             self._mu_count_timer.stop()
         elif page.isVisible():
-            page.set_note(walk_words(scan))
+            reading = self._mu_walk_line()
+            if reading:
+                page.header.set_count(line_of([self._mu_head_words, reading]))
+            elif not self._mu_tracks:
+                page.set_note(walk_words(scan))
+
+    def _mu_walk_line(self) -> str:
+        """How far the reading under way has come, beside the count while
+        the first songs already show - as Local files' library says it.
+        Nothing of a walk that finds only what is known."""
+        scan = self._mu_scan
+        if (self._mu_at != OWN or scan is None or scan.done or not scan.read
+                or not self._mu_tracks):
+            return ""
+        return tr("local_scanning_n", files=len(scan.tracks), folders=scan.dirs)
 
     def _mu_render_head(self) -> None:
         page = self._mu_page
