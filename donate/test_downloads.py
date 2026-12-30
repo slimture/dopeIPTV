@@ -47,7 +47,7 @@ def release(tmp_path_factory):
     return str(path)
 
 
-def _index(release: str, lang: str = "en") -> str:
+def _index(release: str, lang: str = "en", stores: str = "") -> str:
     def f(*p):
         return os.path.join(SITE, *p)
     args = ["jq", "-n", "-j", "-f", f("render.jq"),
@@ -66,6 +66,8 @@ def _index(release: str, lang: str = "en") -> str:
             "--rawfile", "tpl", f("templates", "index.html"),
             "--rawfile", "navtpl", f("templates", "nav.html"),
             "--rawfile", "body", os.devnull]
+    for app in ("apple", "android") if stores else ():
+        args += ["--slurpfile", app, os.path.join(stores, app + ".json")]
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
 
 
@@ -228,3 +230,20 @@ def test_the_structured_data_cannot_end_its_script_element(tmp_path):
     data = json.loads(block)
     graph = data.get("@graph", [data])
     assert any(g.get("softwareVersion") == evil for g in graph)
+
+
+def test_a_phone_is_shown_its_own_app_once_it_is_in_its_store(release, tmp_path):
+    def page(app_store, play_store):
+        for name, key, value in (("apple", "app_store", app_store), ("android", "play_store", play_store)):
+            with open(os.path.join(SITE, name + ".json"), encoding="utf-8") as fh:
+                conf = {**json.load(fh), key: value}
+            (tmp_path / (name + ".json")).write_text(json.dumps(conf), encoding="utf-8")
+        return _index(release, stores=str(tmp_path))
+    ours, theirs = "https://apps.apple.com/app/id1", "https://play.google.com/store/apps/details?id=org.x"
+    cards = re.compile(r'<div class="dl-phone dl-app" data-app="(\w+)" hidden>.*?href="([^"]+)"', re.S)
+    assert cards.findall(page("", "")) == []
+    assert cards.findall(page(ours, "")) == [("ios", ours)]
+    assert cards.findall(page(ours, theirs)) == [("ios", ours), ("android", theirs)]
+    with open(os.path.join(PUBLIC, "app.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    assert '.dl-app[data-app="' in js and "app.hidden = false;" in js

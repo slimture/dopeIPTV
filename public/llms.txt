@@ -1,6 +1,6 @@
 # dopeIPTV
 
-> dopeIPTV is a free, open-source desktop IPTV player for Xtream Codes, M3U playlists and Stalker / Ministra portals, and for the receivers, TV servers and media servers at home (Enigma2, Tvheadend, HDHomeRun, SAT>IP, Jellyfin, Emby, Plex and more). It has a full EPG (XMLTV) guide, pause and rewind on every live channel, catch-up TV, one-click recording, and multiview for up to nine channels at once — all in one native app built on the mpv engine. It is made for Linux and also runs on macOS and Windows.
+> dopeIPTV is a free, open-source desktop IPTV player for Xtream Codes, M3U playlists and Stalker / Ministra portals, and for the receivers, TV servers and media servers at home (Enigma2, Tvheadend, HDHomeRun, SAT>IP, Jellyfin, Emby, Plex and more). It has a full EPG (XMLTV) guide, pause and rewind on every live channel, catch-up TV, one-click recording, and multiview for up to nine channels at once — all in one native app with a player of its own, dopeplayer. It is made for Linux and also runs on macOS and Windows.
 
 Key facts:
 
@@ -24,6 +24,7 @@ Key facts:
 
 - [Home / overview](https://dopeiptv.org/): features, the home server, screenshots and downloads.
 - [Home server](https://dopeiptv.org/server/): dopeIPTV as the home's TV server - the screens and apps it reaches, why a server, how to set it up in three steps, watching away from home, running it on a NAS or a Raspberry Pi, and common questions.
+- [dopeplayer](https://dopeiptv.org/player/): dopeIPTV's own player - what it plays, how fast it is and how it is tested ([more](https://dopeiptv.org/player/tech/)).
 - [Everything dopeIPTV does](https://dopeiptv.org/features/): the full list of features - watching, the guide and recording, sources and boxes, casting, your own files, profiles, privacy and the advanced (Nerd) settings.
 - [Features on the front page](https://dopeiptv.org/#features): EPG, timeshift & catch-up, pause live TV, recording, multiview, multi-provider, playback, local files, casting to TVs, subtitles, media keys, following a series.
 - [Download](https://dopeiptv.org/#download): latest builds for Linux, macOS and Windows, generated from the GitHub releases.

@@ -661,6 +661,20 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   # to each system's card, Docker's too. Without script the cards all show
   # and a link goes down to its own; app.js shows the one picked alone -
   # the visitor's own system first.
+  # The download section on a phone or a tablet: its own app first, once it is
+  # in its store (app.js shows the one for the visitor's device; never while
+  # the app is in beta, when the sections above have the way to its test).
+  def dl_apps:
+    def card($os; $icon; $head; $words; $store; $btn):
+      if $store == "" then "" else
+        "      <div class=\"dl-phone dl-app\" data-app=\"\($os)\" hidden>\n"
+        + "        <span class=\"dl-phone-ico\">\(apple_svg($icon; "dl-app-ico"))</span>\n"
+        + "        <h3>\(t($head) | h)</h3>\n"
+        + "        <p>\(t($words) | h)</p>\n"
+        + "        <div class=\"dl-phone-act\"><a class=\"btn primary\" href=\"\($store | h)\" rel=\"noopener\">\(t($btn) | h)</a></div>\n"
+        + "      </div>\n" end;
+    card("ios"; "phone"; "apple_sec_h"; "apple_does_home"; $APPLE_STORE; "apple_store_btn")
+    + card("android"; "phone"; "android_sec_h"; "android_sec_p"; $PLAY_STORE; "android_play_btn");
   def dl_oses:
     ($R.assets // []) as $assets
     | [("Linux", "macOS", "Windows") as $os
@@ -1044,7 +1058,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
          release_tag: ((if ($reldate | truthy) then " · " + ($reldate | h) else " · " + (t("dl_latest") | h) end)
            + (if $notes == "" then "" else
                 " · <a class=\"wn-link\" href=\"\($REPO | h)/releases/tag/v\($version | h)\" rel=\"nofollow\" data-wn>\(t("wn_h2") | h)</a>" end)),
-         downloads: downloads($version; $reldate), dl_oses: dl_oses,
+         downloads: downloads($version; $reldate), dl_oses: dl_oses, dl_apps: dl_apps,
          apps_sec: apps_section, reviews: reviews_section,
          support: (if $SUPPORT_ON then support_band else "" end),
          verify: (if $sums == "1" then "      <p class=\"autonote\">\(t("note_verify"))</p>\n" else "" end),

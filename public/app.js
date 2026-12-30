@@ -106,7 +106,14 @@
       var row = document.getElementById("android");
       if (!ios && row) { row.parentNode.insertBefore(row, row.parentNode.firstChild); }
     }
+    // Its own app in the downloads too, once it is in its store: then the
+    // computer's is the other way, not the first.
+    var app = document.querySelector('.dl-app[data-app="' + (ios ? "ios" : /Android/.test(ua) ? "android" : "") + '"]');
     var share = document.getElementById("dlShare");
+    if (app) {
+      app.hidden = false;
+      if (share) { share.classList.remove("primary"); share.classList.add("ghost"); }
+    }
     var show = document.getElementById("dlShow");
     var sec = document.getElementById("download");
     if (show && sec) {

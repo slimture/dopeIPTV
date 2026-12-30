@@ -2005,7 +2005,7 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
 .dl-phone p { margin: 0 auto; max-width: 34ch; color: var(--muted); font-size: 15px; line-height: 1.55; }
 .dl-phone-act { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 .dl-phone-act .btn { justify-content: center; }
-.dl-phone-act .btn[hidden] { display: none; }
+.dl-phone-act .btn[hidden], .dl-phone.dl-app[hidden] { display: none; }
 @media (max-width: 720px) {
   .wrap { padding: 0 18px; }
   section { padding: 56px 0; }
