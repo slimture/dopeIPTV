@@ -411,6 +411,23 @@ fn valet_av_variant() {
     assert_eq!((server.most_open(), server.refused()), (1, 0));
 }
 
+/// The log tells a playlist that is missing from one whose pieces are missing.
+#[test]
+fn felet_sager_om_det_var_listan_eller_en_bit() {
+    let server = Server::single(move |r, s| match r.path.as_str() {
+        "/bitar" => respond(s, "200 OK", "", list(1..4, "#EXT-X-ENDLIST\n").as_bytes()),
+        _ => respond(s, "404 Not Found", "", b""),
+    });
+    let error = |path| match Feed::new(&server.url(path), hasty()) {
+        Ok(mut feed) => everything(&mut feed).unwrap_err(),
+        Err(error) => error,
+    };
+    let (none, pieces) = (error("/ingen"), error("/bitar"));
+    assert!(none.to_string().ends_with(": the server answered 404"), "{none}");
+    assert!(pieces.to_string().ends_with(": the server answered 404 for a piece of the stream"), "{pieces}");
+    assert_eq!(none.cause(), pieces.cause());
+}
+
 #[test]
 fn tar_en_lattare_variant_nar_natet_ar_langsamt() {
     let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\n/tung/l\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n/latt/l\n";

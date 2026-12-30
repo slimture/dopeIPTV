@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use super::picture::{Colour, Kind, Shown, Trust};
 use super::sei::PicTiming;
 use crate::demux::{ColourInfo, Mastering};
-use crate::video::budget::{self, Charge, Ledger};
+use crate::video::budget::{self, Charge, Ledger, Shelf};
 use crate::video::{self as shared, Memory as Owner, Pixels, Sampling};
 
 pub use crate::video::{Samples, View as Plane};
@@ -207,8 +207,11 @@ impl Block {
 
 impl Drop for Block {
     fn drop(&mut self) {
-        // SAFETY: the same pointer and layout as at the allocation.
-        unsafe { dealloc(self.data, self.layout) }
+        // SAFETY: the same pointer and layout as at the allocation, and nobody uses it any longer.
+        unsafe {
+            budget::empty(self.data, self.layout.size());
+            dealloc(self.data, self.layout);
+        }
     }
 }
 
@@ -245,27 +248,21 @@ impl Memory {
 /// memory when the last holder lets go of it.
 #[derive(Default)]
 pub(super) struct Recycler {
-    spare: Mutex<Vec<Memory>>,
+    spare: Mutex<Shelf<Memory>>,
 }
-
-/// At most this many free memories are kept.
-const SPARE: usize = 8;
 
 impl Recycler {
     /// A picture to decode into. The pixels in it are arbitrary.
     pub fn frame(self: &Arc<Self>, format: Format, lent: &Ledger) -> FrameBuf {
-        let memory = {
-            let mut spare = self.spare.lock().unwrap_or_else(|e| e.into_inner());
-            // After a change of format the old memories are of no use.
-            spare.retain(|memory| memory.format == format);
-            spare.pop()
-        };
+        // After a change of format the old memories are of no use.
+        let (memory, idle) = self.spare.lock().unwrap_or_else(|e| e.into_inner()).take(|memory| memory.format == format);
+        drop(idle);
         FrameBuf::with(memory.unwrap_or_else(|| Memory::new(format)), Arc::downgrade(self), lent)
     }
 
     /// At most `most` bytes are kept free.
     pub fn shrink(&self, most: usize) {
-        budget::shrink(&mut self.spare.lock().unwrap_or_else(|e| e.into_inner()), most, |memory| memory.format.memory());
+        budget::shrink(&mut self.spare.lock().unwrap_or_else(|e| e.into_inner()).free, most, |memory| memory.format.memory());
     }
 }
 
@@ -293,10 +290,9 @@ impl Drop for FrameBuf {
         // SAFETY: the memory is only taken here, and nobody uses the picture afterwards.
         let memory = unsafe { ManuallyDrop::take(&mut self.memory) };
         if let Some(home) = self.home.upgrade() {
-            let mut spare = home.spare.lock().unwrap_or_else(|e| e.into_inner());
-            if spare.len() < SPARE {
-                spare.push(memory);
-            }
+            // Whatever does not fit is released once the lock is.
+            let left = home.spare.lock().unwrap_or_else(|e| e.into_inner()).give(memory);
+            drop(left);
         }
     }
 }

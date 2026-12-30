@@ -1062,6 +1062,11 @@ impl Player {
         chapters::complete(chapters, duration.map(|d| d as u64))
     }
 
+    /// The picture that is next in turn. It is not certain that it will be shown.
+    pub fn upcoming(&self) -> Option<Arc<Picture>> {
+        self.shared.lock().pictures.front().map(|(_, picture)| picture.clone())
+    }
+
     /// How many quarter turns clockwise the file says that the picture should be rotated.
     pub fn turn(&self) -> u8 {
         let s = self.shared.lock();
@@ -1974,14 +1979,20 @@ fn show(shared: &Shared, epoch: u64, arrival: &mut Arrival, shots: &mut Vec<Shot
             }
         }
         // The one before is no longer needed. One that is in the chip otherwise keeps its decoder alive.
-        (arrival.before, arrival.arrived) = (None, true);
-        if state.leaps_over(shot.time + shot.length, Instant::now()) {
-            continue;
+        arrival.before = None;
+        let first = !std::mem::replace(&mut arrival.arrived, true);
+        let leaps = state.leaps_over(shot.time + shot.length, Instant::now());
+        if !leaps {
+            state.said_rate = Some(shot.picture.format.rate);
+            state.pictures.push_back((shot.time, shot.picture));
         }
-        state.said_rate = Some(shot.picture.format.rate);
-        state.pictures.push_back((shot.time, shot.picture));
         drop(state);
-        shared.changed.notify_all();
+        if !leaps {
+            shared.changed.notify_all();
+        }
+        if first {
+            tidy::picture();
+        }
     }
     true
 }

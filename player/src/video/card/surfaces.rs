@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::pixels::planes;
+use super::pixels::Shelves;
 use super::{Codec, Engine, Fault, Reply, SILENT, lists};
 use super::loan::{Lend, Lent, Loan, OWN, most};
 use crate::video::gpu::{INTERLACED, params};
@@ -162,6 +162,8 @@ pub(super) struct Shared<T> {
     pub lent: Lent,
     /// Nobody wants the pictures any more.
     closed: AtomicBool,
+    /// Memory for what is fetched.
+    shelves: Shelves,
 }
 
 impl<T: Session> Shared<T> {
@@ -225,7 +227,7 @@ impl<T: Session> Shared<T> {
 impl<T> Shared<T> {
     pub fn planes(&self, m: Mapped) -> Pixels {
         let needs = &self.needs;
-        planes(m.luma, m.chroma, m.pitch, needs.width as usize, needs.height as usize, needs.depth > 8)
+        self.shelves.planes(m.luma, m.chroma, m.pitch, needs.width as usize, needs.height as usize, needs.depth > 8)
     }
 }
 
@@ -242,7 +244,7 @@ impl<T: Session> Current<T> {
     /// `needs` is without the `lent` surfaces that may be lent out.
     fn new(session: T, needs: Needs, lent: Lent) -> Res<Self> {
         let count = needs.surfaces as usize + lent.most;
-        let shared = Arc::new(Shared { session, needs, lent, free: Mutex::new((0..STAGES).collect()), unread: Mutex::default(), closed: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { session, needs, lent, free: Mutex::new((0..STAGES).collect()), unread: Mutex::default(), closed: AtomicBool::new(false), shelves: Shelves::default() });
         let (asks, queue) = channel();
         let thread = shared.clone();
         let reader = std::thread::Builder::new().name("gpu".into()).spawn(move || thread.serve(queue));

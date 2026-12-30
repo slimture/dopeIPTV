@@ -644,7 +644,9 @@ impl Device {
         };
         // A driver that computes on the CPU is not a GPU.
         let none = if cards.iter().any(real) { Fault::Never(why) } else { Fault::Missing(why) };
-        instance.open(cards.into_iter().find(fits).ok_or(none)?).map(Arc::new)
+        let device = instance.open(cards.into_iter().find(fits).ok_or(none)?).map(Arc::new)?;
+        super::leave::guard();
+        Ok(device)
     }
 
     /// The first real GPU, whatever it decodes.

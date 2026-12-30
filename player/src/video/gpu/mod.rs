@@ -8,6 +8,7 @@
 //! tests/gpu and Khronos' validation layer. AMD and Intel are untested.
 mod describe;
 mod device;
+mod leave;
 pub(super) mod params;
 mod session;
 mod share;

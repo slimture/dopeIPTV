@@ -731,6 +731,10 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
         // SAFETY: as above.
         unsafe { c::swapped(player.0) };
         let shown = Instant::now();
+        // SAFETY: as above.
+        if fine && !hidden && let Some(next) = unsafe { c::upcoming(player.0) } {
+            renderer.prepare(&next);
+        }
         screen.end();
         if !fine {
             if failed() {

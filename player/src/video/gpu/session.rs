@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use super::super::card::SILENT;
 use super::device::{Caps, Device, Profile, Res, USAGE_BOTH, USAGE_DPB, USAGE_OUT, lock};
+use super::leave::LEAVING;
 use super::params::{Av1Info, Chain, Kept, Vp9Info};
 use super::share::{Loader, Pool, Surface};
 use super::vk::*;
 use crate::video::Pixels;
-use crate::video::card::pixels::planes;
+use crate::video::card::pixels::Shelves;
 use crate::video::card::{Codec, Fault, Reply};
 
 /// How long the GPU may work on a picture before we give up on it.
@@ -103,6 +104,8 @@ pub(super) struct Shared {
     trouble: Trouble,
     /// The GPU never finished: leave everything alone rather than tear it down.
     stuck: AtomicBool,
+    /// Memory for the pictures that are fetched.
+    shelves: Shelves,
 }
 
 impl Shared {
@@ -145,7 +148,7 @@ impl Shared {
         let (width, height) = (self.width as usize, self.height as usize);
         let pitch = width * if self.deep { 2 } else { 1 };
         let (luma, chroma) = data.split_at(pitch * height);
-        Ok(planes(luma, chroma, pitch, width, height, self.deep))
+        Ok(self.shelves.planes(luma, chroma, pitch, width, height, self.deep))
     }
 
     /// Receives what the GPU finishes.
@@ -499,6 +502,13 @@ pub struct Session {
     pub copies: Option<&'static str>,
 }
 
+impl Drop for Session {
+    /// The thread ends when `tasks` is dropped, right after this.
+    fn drop(&mut self) {
+        LEAVING.begin();
+    }
+}
+
 impl Session {
     pub fn new(device: &Arc<Device>, needs: Needs) -> Res<Self> {
         let profile = &needs.profile;
@@ -544,6 +554,7 @@ impl Session {
             loader: Mutex::default(),
             trouble: Trouble::default(),
             stuck: AtomicBool::new(false),
+            shelves: Shelves::default(),
         };
         // SAFETY: the calls follow the specification. What gets created before
         // an error is removed when `shared` is dropped.
@@ -627,7 +638,12 @@ impl Session {
         let shared = Arc::new(shared);
         let (tasks, queue) = channel();
         let thread = shared.clone();
-        std::thread::Builder::new().name("gpu".into()).spawn(move || thread.serve(queue)).map_err(|e| Fault::Gone(format!("the thread could not be started: {e}")))?;
+        let serve = move || {
+            thread.serve(queue);
+            drop(thread);
+            LEAVING.done();
+        };
+        std::thread::Builder::new().name("gpu".into()).spawn(serve).map_err(|e| Fault::Gone(format!("the thread could not be started: {e}")))?;
         Ok(Self { shared, needs, caps, max_active, extent, slots, outputs, turn: 0, open: None, started: false, decoded: 0, copied: 0, used: Vec::new(), tasks, copies: None })
     }
 

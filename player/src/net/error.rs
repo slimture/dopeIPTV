@@ -107,11 +107,13 @@ pub struct Error {
     hint: Option<Cause>,
     /// Protocol and host, nothing more.
     place: Option<String>,
+    /// The playlist came, but not what it lists.
+    piece: bool,
 }
 
 impl From<Kind> for Error {
     fn from(kind: Kind) -> Self {
-        Self { kind, hint: None, place: None }
+        Self { kind, hint: None, place: None, piece: false }
     }
 }
 
@@ -119,6 +121,11 @@ impl Error {
     pub fn at(mut self, url: &super::url::Url) -> Self {
         self.place.get_or_insert_with(|| url.to_string());
         self
+    }
+
+    /// The same error, about something that the playlist lists and not the playlist itself.
+    pub(super) fn in_piece(self) -> Self {
+        Self { piece: true, ..self }
     }
 
     /// The same error, without saying where.
@@ -194,7 +201,10 @@ impl fmt::Display for Error {
         if let Some(place) = &self.place {
             write!(f, "{place}: ")?;
         }
-        self.kind.fmt(f)
+        match &self.kind {
+            Kind::Status { code, .. } if self.piece => write!(f, "the server answered {code} for a piece of the stream"),
+            kind => kind.fmt(f),
+        }
     }
 }
 

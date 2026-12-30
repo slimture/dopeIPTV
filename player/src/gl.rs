@@ -687,6 +687,16 @@ impl Renderer {
         self.upload_time = begun.elapsed();
     }
 
+    /// The picture that comes next, right after the previous one was shown. Only what may have to wait for
+    /// the GPU is fetched now: in Windows.
+    pub fn prepare(&mut self, _picture: &Arc<Picture>) {
+        #[cfg(not(target_vendor = "apple"))]
+        if let Some(dx) = &mut self.dx {
+            // SAFETY: the context is current.
+            unsafe { dx.prepare(_picture) };
+        }
+    }
+
     /// How long it took to hand the picture to the GPU, if that was done since the last time this was
     /// asked.
     pub fn take_upload_time(&mut self) -> Duration {
@@ -776,6 +786,7 @@ impl Renderer {
         #[cfg(not(target_vendor = "apple"))]
         if let Some(dx) = &mut self.dx {
             self.loaded.take_if(|picture| matches!(&picture.pixels, Pixels::Card { owner, .. } if dx::takes(&**owner)));
+            dx.forget();
             // SAFETY: the context is current.
             unsafe { dx.sweep() };
         }

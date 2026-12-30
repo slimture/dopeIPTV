@@ -111,7 +111,16 @@ pub struct Share {
     device: Option<Device>,
     opened: Vec<Opened>,
     framebuffers: [u32; 2],
-    /// Our own textures, and what they are made for.
+    /// The one being drawn.
+    now: Own,
+    /// A picture that is fetched before it is to be shown.
+    next: Own,
+    ahead: Option<Arc<Picture>>,
+}
+
+/// Our own textures, and what they are made for.
+#[derive(Default)]
+struct Own {
     textures: [u32; 2],
     made_for: Option<((u32, u32), bool)>,
 }
@@ -174,10 +183,12 @@ impl Share {
                 (card.get_bytes)(LUID, luid.as_mut_ptr());
                 ((f.get_error)() == 0 && luid != [0; 8]).then_some(luid)
             });
-            let mut new = Self { f, interop, objects, way: None, luid, viewer: None, device: None, opened: Vec::new(), framebuffers: [0; 2], textures: [0; 2], made_for: None };
+            let mut new = Self { f, interop, objects, way: None, luid, viewer: None, device: None, opened: Vec::new(), framebuffers: [0; 2], now: Own::default(), next: Own::default(), ahead: None };
             new.way = if new.interop.is_some() { Some(Way::Interop) } else { Some(Way::Mutex) };
             (new.f.gen_framebuffers)(2, new.framebuffers.as_mut_ptr());
-            (new.f.gen_textures)(2, new.textures.as_mut_ptr());
+            for own in [&mut new.now, &mut new.next] {
+                (new.f.gen_textures)(2, own.textures.as_mut_ptr());
+            }
             new.enable(true);
             Some(new)
         }
@@ -194,12 +205,35 @@ impl Share {
         self.viewer = self.way.filter(|_| on).map(|way| Viewer::new(self.luid, way));
     }
 
+    /// Fetches the picture that comes next, while nothing is to be drawn. Some drivers let the lock
+    /// wait for what the GPU decodes at the same time, for longer than there is time for when the picture is due.
+    ///
+    /// # Safety
+    /// As for `new`.
+    pub unsafe fn prepare(&mut self, picture: &Arc<Picture>) {
+        if self.ahead.as_ref().is_some_and(|ahead| Arc::ptr_eq(ahead, picture)) {
+            return;
+        }
+        self.ahead = None;
+        let Some(surface) = surface(picture).filter(|s| self.viewer.is_some() && Some(s.image.way) == self.way) else { return };
+        // If it does not work, `textures` finds that out when it is time, and chooses another way.
+        // SAFETY: as stated above.
+        if unsafe { self.copy(&surface.image, true) } {
+            self.ahead = Some(picture.clone());
+        }
+    }
+
     /// The textures with the picture's luma and chroma, if it can be drawn from the GPU.
     /// Called once when the picture is new.
     ///
     /// # Safety
     /// As for `new`.
-    pub unsafe fn textures(&mut self, picture: &Picture) -> Option<[u32; 2]> {
+    pub unsafe fn textures(&mut self, picture: &Arc<Picture>) -> Option<[u32; 2]> {
+        // One that was fetched but not shown was skipped, or belonged to another stream.
+        if self.ahead.take().is_some_and(|ahead| Arc::ptr_eq(&ahead, picture)) {
+            std::mem::swap(&mut self.now, &mut self.next);
+            return Some(self.now.textures);
+        }
         // SAFETY: as stated above.
         unsafe { self.sweep() };
         self.viewer.as_ref()?;
@@ -209,8 +243,8 @@ impl Share {
             return None;
         }
         // SAFETY: as stated above.
-        if unsafe { self.copy(image) } {
-            return Some(self.textures);
+        if unsafe { self.copy(image, false) } {
+            return Some(self.now.textures);
         }
         // The other way, if it exists, and otherwise memory for the rest.
         // SAFETY: as stated above.
@@ -225,7 +259,7 @@ impl Share {
 
     /// Copies the picture to our own textures. What was bound is bound again, because whoever
     /// draws has already set up its surface.
-    unsafe fn copy(&mut self, image: &Arc<Image>) -> bool {
+    unsafe fn copy(&mut self, image: &Arc<Image>, ahead: bool) -> bool {
         let _held = image.hold();
         // SAFETY: the context is current.
         unsafe {
@@ -244,18 +278,20 @@ impl Share {
             let (mut read, mut draw) = (0, 0);
             (self.f.get_integer)(0x8caa, &mut read);
             (self.f.get_integer)(0x8ca6, &mut draw);
-            let fresh = self.made_for != Some((image.size, image.deep));
-            let copied = (0..2).all(|n| self.copy_sheet(self.opened[at].textures[n], n, image, fresh));
+            let own = if ahead { &self.next } else { &self.now };
+            let fresh = own.made_for != Some((image.size, image.deep));
+            let copied = (0..2).all(|n| self.copy_sheet(self.opened[at].textures[n], own.textures[n], n, image, fresh));
             (self.f.framebuffer_texture)(READ, 0x8ce0, TEXTURE, 0, 0);
             (self.f.bind_framebuffer)(READ, read as u32);
             (self.f.bind_framebuffer)(DRAW, draw as u32);
             let good = self.unlock(&self.opened[at], image.way) && copied && (self.f.get_error)() == 0;
-            self.made_for = good.then_some((image.size, image.deep));
+            let own = if ahead { &mut self.next } else { &mut self.now };
+            own.made_for = good.then_some((image.size, image.deep));
             good
         }
     }
 
-    unsafe fn copy_sheet(&self, from: u32, n: usize, image: &Image, fresh: bool) -> bool {
+    unsafe fn copy_sheet(&self, from: u32, to: u32, n: usize, image: &Image, fresh: bool) -> bool {
         let f = &self.f;
         let (w, h) = ((image.size.0 >> n) as i32, (image.size.1 >> n) as i32);
         // SAFETY: the context is current, and the textures are locked for OpenGL.
@@ -263,7 +299,7 @@ impl Share {
             if fresh {
                 let channels = [0x1903, 0x8227][n];
                 let kind = if image.deep { 0x1403 } else { 0x1401 };
-                (f.bind_texture)(TEXTURE, self.textures[n]);
+                (f.bind_texture)(TEXTURE, to);
                 (f.tex_image)(TEXTURE, 0, format(n, image.deep) as i32, w, h, 0, channels, kind, null());
                 for (what, value) in [(0x2800, 0x2601), (0x2801, 0x2601), (0x2802, 0x812f), (0x2803, 0x812f)] {
                     (f.tex_parameter)(TEXTURE, what, value);
@@ -272,7 +308,7 @@ impl Share {
             (f.bind_framebuffer)(READ, self.framebuffers[0]);
             (f.framebuffer_texture)(READ, 0x8ce0, TEXTURE, from, 0);
             (f.bind_framebuffer)(DRAW, self.framebuffers[1]);
-            (f.framebuffer_texture)(DRAW, 0x8ce0, TEXTURE, self.textures[n], 0);
+            (f.framebuffer_texture)(DRAW, 0x8ce0, TEXTURE, to, 0);
             if fresh && [READ, DRAW].iter().any(|&which| (f.check)(which) != COMPLETE) {
                 return false;
             }
@@ -385,6 +421,11 @@ impl Share {
         }
     }
 
+    /// The picture that was fetched ahead will not be shown.
+    pub fn forget(&mut self) {
+        self.ahead = None;
+    }
+
     /// Releases what no one uses any more.
     ///
     /// # Safety
@@ -402,10 +443,13 @@ impl Share {
     /// As for `new`.
     pub unsafe fn end(&mut self) {
         self.viewer = None;
+        self.ahead = None;
         // SAFETY: as stated above.
         unsafe {
             self.close(true);
-            (self.f.delete_textures)(2, self.textures.as_ptr());
+            for own in [&self.now, &self.next] {
+                (self.f.delete_textures)(2, own.textures.as_ptr());
+            }
             (self.f.delete_framebuffers)(2, self.framebuffers.as_ptr());
         }
     }

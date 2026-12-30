@@ -1697,6 +1697,15 @@ pub(crate) unsafe fn swapped(handle: *const Handle) {
     };
 }
 
+/// The picture that is next in turn, if it is already decoded.
+///
+/// # Safety
+/// As `with`.
+pub(crate) unsafe fn upcoming(handle: *const Handle) -> Option<Arc<Picture>> {
+    // SAFETY: as above.
+    unsafe { with(handle, None, |p| p.player.as_ref()?.upcoming()) }.flatten()
+}
+
 /// # Safety
 /// As `dope_gl_draw`.
 #[unsafe(no_mangle)]

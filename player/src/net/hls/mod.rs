@@ -1792,7 +1792,7 @@ fn is_over(options: &super::http::Options, v: &Variant) -> bool {
 
 /// Asks for a file, or exactly a part of it.
 pub(super) fn ask(client: &mut Client, url: &Url, range: Option<(u64, u64)>) -> Result<(Head, Url), Error> {
-    let (head, found) = client.get(url, range.map(|(from, to)| (from, Some(to))))?;
+    let (head, found) = client.get(url, range.map(|(from, to)| (from, Some(to)))).map_err(Error::in_piece)?;
     if let Some((from, to)) = range {
         let right = head.status == 206 && head.range.is_some_and(|r| r.0 == from) && head.length.is_none_or(|l| l == to - from);
         if !right {

@@ -32,6 +32,12 @@ fn whole(text: &str, deep: u32) -> Option<String> {
     if let Some((_, swedish)) = ROWS.iter().find(|(english, _)| *english == text) {
         return Some((*swedish).to_owned());
     }
+    // A message with its cause after it. A number in the message would otherwise take the cause with it.
+    if let Some((what, cause)) = text.strip_suffix(')').and_then(|text| text.rsplit_once(" ("))
+        && let Some((_, cause)) = ROWS.iter().find(|(english, _)| *english == cause)
+    {
+        return Some(format!("{} ({cause})", whole(what, deep + 1).unwrap_or_else(|| what.to_owned())));
+    }
     // The row that says the most about the text wins, and then one that is followed by another.
     let (mut best, mut most) = (None, 2);
     for (english, swedish) in ROWS {
@@ -276,6 +282,7 @@ static ROWS: &[(&str, &str)] = &[
     ("the network: {kind}", "nätet: {kind}"),
     ("no answer in time", "inget svar i tid"),
     ("a secure connection failed: {why}", "säker anslutning gick inte: {why}"),
+    ("the server answered {code} for a piece of the stream", "servern svarade {code} på en bit av strömmen"),
     ("the server answered {code}", "servern svarade {code}"),
     ("the server closed too early", "servern stängde för tidigt"),
     ("not supported yet: {what}", "stöds inte än: {what}"),
@@ -1103,6 +1110,8 @@ mod tests {
         for (english, swedish) in [
             ("silent for 3.0 s, so we reconnect with 1.5 s left", "tyst i 3.0 s, så vi kopplar om med 1.5 s kvar"),
             ("trying again: the server answered 503", "försöker igen: servern svarade 503"),
+            ("trying again: http://a.b: the server answered 404 (the channel is not broadcasting)", "försöker igen: http://a.b: servern svarade 404 (kanalen sänder inte)"),
+            ("gives up: http://a.b: the server answered 404 for a piece of the stream (the channel is not broadcasting)", "ger upp: http://a.b: servern svarade 404 på en bit av strömmen (kanalen sänder inte)"),
             ("the buffer fell from 4.5 to 2.4 s in 3.0 s: nothing arrived for 3.0 s", "förrådet sjönk från 4.5 till 2.4 s på 3.0 s: inget kom på 3.0 s"),
             ("the sound is encrypted and the key is missing", "ljudet är krypterat och nyckeln saknas"),
             ("the picture is encrypted and the license server refused (403)", "bilden är krypterad och licensservern nekade (403)"),

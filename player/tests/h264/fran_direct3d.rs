@@ -286,6 +286,64 @@ fn bilder_lever_langre_an_kortet() {
     }
 }
 
+/// The next picture is fetched while the previous one is seen. What is seen stays as it is, also when
+/// it is drawn again, when the next one is skipped, and when the size changes.
+#[test]
+fn nasta_bild_hamtas_i_forvag() {
+    let _turn = Turn::take();
+    let packets = [film("160x96", 15, &[]), film("96x64", 15, &[])].concat();
+    let decode = |choice: &Choice| -> Vec<Arc<Picture>> {
+        let mut decoder = Decoder::new(Codec::H264, &[]).unwrap();
+        decoder.use_card(choice);
+        packets.iter().for_each(|p| decoder.push(p));
+        decoder.finish();
+        std::iter::from_fn(|| decoder.next_picture(true)).collect()
+    };
+    let software = decode(&Choice::No);
+    for driver_locks_both in [true, false] {
+        let (mut renderer, mut screen) = screen(if driver_locks_both { interop() } else { objects() });
+        // SAFETY: the context is active until `screen` is dropped, and the renderer is dropped first.
+        let mut plain = unsafe { Renderer::new(&screen.get()) }.unwrap();
+        plain.set_software(false);
+        screen.resize(160, 96).unwrap();
+        let (choice, worlds) = shown(Setup::default());
+        let held = decode(&choice);
+        assert_eq!((held.len(), software.len()), (30, 30));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let mut compare = |renderer: &mut Renderer, n: usize, locks: usize| {
+            let before = dxgl::locks();
+            renderer.draw(Some(&held[n]), None, screen.framebuffer, 160, 96, true);
+            assert!(renderer.direct(), "bild {n}");
+            assert_eq!(dxgl::locks() - before, locks, "bild {n} låstes när den skulle ritas");
+            screen.read(&mut a);
+            // Drawn by another one, so that this one keeps its picture.
+            plain.draw(Some(&software[n]), None, screen.framebuffer, 160, 96, true);
+            screen.read(&mut b);
+            assert!(a == b, "bild {n}");
+        };
+        // The one way locks both textures at once, and the other one each by itself.
+        let once = if driver_locks_both { 1 } else { 2 };
+        compare(&mut renderer, 0, once);
+        for n in 1..30 {
+            renderer.prepare(&held[n]);
+            renderer.prepare(&held[n]);
+            compare(&mut renderer, n - 1, 0); // The one that is seen.
+            if n % 7 == 3 {
+                renderer.prepare(&held[(n + 5) % 30]); // It was another one after all.
+                compare(&mut renderer, n, once);
+            } else {
+                compare(&mut renderer, n, 0);
+            }
+        }
+        renderer.prepare(&held[3]);
+        drop(held);
+        renderer.draw(None, None, screen.framebuffer, 160, 96, true);
+        sound(&worlds, "i förväg");
+        drop((renderer, plain));
+        assert_eq!((dxgl::left(), screen.error()), (0, 0));
+    }
+}
+
 /// The GPU is gone when someone wants to read: the picture turns black, and nothing crashes.
 #[test]
 fn bilden_som_inte_gar_att_hamta_blir_svart() {

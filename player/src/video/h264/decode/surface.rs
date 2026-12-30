@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use super::pixel::Pixel;
-use crate::video::budget::{self, Charge, Ledger};
+use crate::video::budget::{self, Charge, Ledger, Shelf};
 use crate::video::{Memory, View};
 
 /// A part of the surface memory with a finished beginning that everyone may read and a
@@ -188,33 +188,35 @@ pub struct Surface<P: Pixel> {
 
 /// Memory blocks to use again, so that each picture need not request new ones.
 pub struct Pool<P> {
-    free: Mutex<Vec<(Geometry, Block)>>,
+    free: Mutex<Shelf<(Geometry, Block)>>,
     lent: Ledger,
     _samples: PhantomData<P>,
 }
 
 impl<P: Pixel> Pool<P> {
     pub fn new(lent: Ledger) -> Arc<Self> {
-        Arc::new(Self { free: Mutex::new(Vec::new()), lent, _samples: PhantomData })
+        Arc::new(Self { free: Mutex::default(), lent, _samples: PhantomData })
     }
 
     /// At most `most` bytes are kept free. Returns how many are left.
     pub fn shrink(&self, most: usize) -> usize {
-        budget::shrink(&mut self.free.lock().unwrap_or_else(|e| e.into_inner()), most, |(g, _)| g.memory::<P>())
+        budget::shrink(&mut self.free.lock().unwrap_or_else(|e| e.into_inner()).free, most, |(g, _)| g.memory::<P>())
     }
 }
 
-/// No more than this are kept.
-const POOLED: usize = 24;
+/// Releases a block that is no longer needed, so that the system gets the memory back.
+fn release(block: Option<(Geometry, Block)>) {
+    if let Some((_, mut block)) = block {
+        // SAFETY: the block is ours and is dropped here. Zeros are valid numbers.
+        unsafe { budget::empty(block.as_mut_ptr().cast(), size_of_val(&block[..])) };
+    }
+}
 
 impl<P: Pixel> Surface<P> {
     /// A new surface and the only one that may write to it.
     pub fn new(geometry: Geometry, pool: &Arc<Pool<P>>) -> Writer<P> {
-        let recycled = {
-            let mut free = pool.free.lock().unwrap_or_else(|e| e.into_inner());
-            free.retain(|(g, _)| *g == geometry);
-            free.pop()
-        };
+        let (recycled, idle) = pool.free.lock().unwrap_or_else(|e| e.into_inner()).take(|(g, _)| *g == geometry);
+        release(idle);
         let sizes = [0, 1, 2].map(|i| geometry.stride(i) * geometry.rows(i));
         let mbs = geometry.mbw * geometry.mbh;
         let fresh = recycled.is_none();
@@ -311,10 +313,9 @@ impl<P: Pixel> Drop for Surface<P> {
         // SAFETY: the surface is being released, so nobody else reaches the parts, and the block
         // is only taken here.
         let block = unsafe { ManuallyDrop::take(&mut self.block) };
-        let mut free = self.pool.free.lock().unwrap_or_else(|e| e.into_inner());
-        if free.len() < POOLED {
-            free.push((self.geometry, block));
-        }
+        // Whatever does not fit is released once the lock is.
+        let left = self.pool.free.lock().unwrap_or_else(|e| e.into_inner()).give((self.geometry, block));
+        release(left);
     }
 }
 
@@ -491,9 +492,9 @@ mod tests {
         let progress = reader.join().unwrap();
         assert!(progress.done && progress.damaged && progress.taint.is_some());
         // The memory comes back when the last owner releases the surface.
-        assert_eq!(pool.free.lock().unwrap().len(), 1);
+        assert_eq!(pool.free.lock().unwrap().free.len(), 1);
         let again = Surface::new(SMALL, &pool);
-        assert_eq!(pool.free.lock().unwrap().len(), 0);
+        assert_eq!(pool.free.lock().unwrap().free.len(), 0);
         assert!(!again.surface().progress().done);
     }
 }

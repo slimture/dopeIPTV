@@ -10,7 +10,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use crate::video::card::pixels::{black, planes};
+use crate::video::card::pixels::{Shelves, black};
 use crate::video::card::surfaces::{Needs, Res, Shown, Visible, lock};
 use crate::video::gpu::{OWN, most};
 use crate::video::{Card, Memory, Pixels, View};
@@ -189,7 +189,7 @@ impl Surface {
                 }
             })?;
         }
-        Ok(planes(&data[0], &data[1], row, width, height, self.image.deep))
+        Ok(Shelves::default().planes(&data[0], &data[1], row, width, height, self.image.deep))
     }
 }
 
