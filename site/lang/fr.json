@@ -30,7 +30,7 @@
     "music_h2": "Votre musique. <span class='hl'>Votre file.</span>",
     "music_link": "Comment ajouter votre musique",
     "own_tag": "Notre propre lecteur.",
-    "own_p": "Il travaille en arrière-plan pendant que vous regardez. Il peut traiter bien plus d'images qu'une chaîne n'en envoie : il reste donc beaucoup de marge.",
+    "own_p": "Il travaille en arrière-plan pendant que vous regardez. Il peut traiter bien plus d'images qu'une chaîne n'en envoie : il reste donc beaucoup de marge. Le risque de saccades est ainsi plus faible quand l'ordinateur est occupé.",
     "own_f1": "connexion suffit",
     "own_f2": "image perdue dans notre test",
     "own_f3n": "0,1 s",

@@ -30,7 +30,7 @@
     "music_h2": "Sua música. <span class='hl'>Sua fila.</span>",
     "music_link": "Como adicionar sua música",
     "own_tag": "Nosso próprio player.",
-    "own_p": "Ele trabalha em segundo plano enquanto você assiste. Dá conta de muito mais imagens do que um canal envia, então sobra bastante folga.",
+    "own_p": "Ele trabalha em segundo plano enquanto você assiste. Dá conta de muito mais imagens do que um canal envia, então sobra bastante folga. Isso reduz o risco de travadas quando o computador está ocupado.",
     "own_f1": "conexão basta",
     "own_f2": "imagens perdidas no nosso teste",
     "own_f3n": "0,1 s",

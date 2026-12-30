@@ -30,7 +30,7 @@
     "music_h2": "Twoja muzyka. <span class='hl'>Twoja kolejka.</span>",
     "music_link": "Jak dodać swoją muzykę",
     "own_tag": "Nasz własny odtwarzacz.",
-    "own_p": "Pracuje w tle, gdy oglądasz. Radzi sobie z dużo większą liczbą klatek, niż wysyła kanał, więc zapas jest spory.",
+    "own_p": "Pracuje w tle, gdy oglądasz. Radzi sobie z dużo większą liczbą klatek, niż wysyła kanał, więc zapas jest spory. To mniejsze ryzyko przycięć, gdy komputer jest zajęty.",
     "own_f1": "połączenie wystarczy",
     "own_f2": "zgubionych klatek w naszym teście",
     "own_f3n": "0,1 s",
