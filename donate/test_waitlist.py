@@ -359,11 +359,24 @@ def _have_jq() -> bool:
 
 
 def _site(langs=("en", "sv", "ar"), apple=None, app="apple") -> str:
-    """A site root as the service sees it: site/ (the checkout's) and the
-    Apple page rendered into public/i18n/<lang>/apple/."""
+    """A site root as the service sees it: site/ (the checkout's, before the
+    stores) and the Apple page rendered into public/i18n/<lang>/apple/."""
     import test_apple
     root = tempfile.mkdtemp()
-    os.symlink(os.path.join(ROOT, "site"), os.path.join(root, "site"))
+    # The lists as they are while they are open, whatever is out by now.
+    os.mkdir(os.path.join(root, "site"))
+    for name in os.listdir(os.path.join(ROOT, "site")):
+        here, there = os.path.join(ROOT, "site", name), os.path.join(root, "site", name)
+        key = {"apple.json": "app_store", "android.json": "play_store"}.get(name)
+        if key is None:
+            os.symlink(here, there)
+            continue
+        with open(here, encoding="utf-8") as fh:
+            conf = {**json.load(fh), key: "", "app_id": ""}
+        with open(there, "w", encoding="utf-8") as fh:
+            json.dump(conf, fh)
+        if apple is None and name == app + ".json":
+            apple = conf
     rel = os.path.join(root, "rel.json")
     with open(rel, "w") as fh:
         json.dump({"version": "1.7.0", "published_at": "2026-11-24T22:34:54Z", "notes": "",

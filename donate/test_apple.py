@@ -101,9 +101,9 @@ def test_every_language_has_the_apple_words():
         assert "%DEVICE%" in words["apple_shot_alt"] and "%N%" in words["apple_shot_alt"], code
 
 
-def test_the_settings_file_says_in_beta():
+def test_the_settings_file_leads_to_the_app_store():
     conf = json.load(open(_f("apple.json"), encoding="utf-8"))
-    assert conf["app_store"] == "" and conf["app_id"] == ""
+    assert conf["app_store"] == "https://apps.apple.com/app/id6833891587" and conf["app_id"] == "6833891587"
     assert set(conf["shots"]) == {"tv", "ipad", "iphone"}
 
 
