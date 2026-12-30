@@ -50,6 +50,7 @@ NOT_HERE: dict[str, str] = {
     "user-agent": _NET, "proxy": _NET, "tls-verify": _NET, "tls-ca-file": _NET, "header:": _NET,
     "clearkey": _KEYS, "license": _KEYS, "widevine": _KEYS, "memory": _APP, "relay": _APP, "relay-reason": _APP,
     "audio-address": _APP, "timeshift-folder": _APP, "start": _APP, "follow-schemes": _NET,
+    "message-language": _APP,        # the app knows its messages by the English words
     "simulate": "own_no_simulate", "reconnect": "own_no_reconnect",
 }
 
