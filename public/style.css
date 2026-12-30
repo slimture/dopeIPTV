@@ -3237,18 +3237,21 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
 .ap-view-next { top: 50%; inset-inline-end: 10px; margin-top: -22px; }
 [dir="rtl"] .ap-view-prev svg, [dir="rtl"] .ap-view-next svg { transform: scaleX(-1); }
 
-/* What it does: ten cards, two of them wide, their icons going from the
-   headline's blue to its violet. */
+/* What it does: a card each - the icon, its name and a sentence under it.
+   The two that say the most are wide, and an odd last card takes the row's
+   end; the icons go from the headline's blue to its violet. */
 .ap-what { padding: 72px 0 8px; }
 .ap-does-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
   margin: 32px 0 0; padding: 0; list-style: none; }
-.ap-does-list li { --ap-t: 0%; display: flex; flex-direction: column; justify-content: space-between; gap: 26px;
-  min-height: 168px; padding: 22px; border-radius: 22px; background: var(--surface); font-size: 16.5px;
-  font-weight: 550; letter-spacing: -.01em; line-height: 1.4; }
-.ap-does-list li:nth-child(3), .ap-does-list li:nth-child(5) { grid-column: span 2; font-size: 19px;
+.ap-does-list li { --ap-t: 0%; padding: 22px 22px 24px; border-radius: 22px; background: var(--surface); }
+.ap-does-list li:nth-child(3), .ap-does-list li:nth-child(6) { grid-column: span 2;
   background: linear-gradient(135deg, color-mix(in srgb, #2f6bf0 16%, var(--surface)), color-mix(in srgb, #9a40d0 18%, var(--surface))); }
+@media (min-width: 721px) { .ap-does-list li:nth-child(9):last-child { grid-column: span 2; } }
 .ap-does-list li:nth-child(4n+2) { --ap-t: 33%; } .ap-does-list li:nth-child(4n+3) { --ap-t: 66%; }
 .ap-does-list li:nth-child(4n) { --ap-t: 100%; }
+.ap-does-list h3 { margin: 16px 0 6px; font-size: 19px; font-weight: 700; letter-spacing: -.015em; line-height: 1.25;
+  overflow-wrap: break-word; }
+.ap-does-list p { max-width: 46ch; margin: 0; color: var(--muted); font-size: 16px; line-height: 1.45; }
 .ap-does-list .ap-ic { width: 46px; height: 46px; margin: 0; flex: none; border-radius: 13px; color: #fff;
   background: linear-gradient(145deg, color-mix(in srgb, #8a3ccb var(--ap-t), #1c74ec), color-mix(in srgb, #6a2fb8 var(--ap-t), #1450c8)); }
 .ap-does-list .ap-ic svg { width: 24px; height: 24px; }
@@ -3442,9 +3445,11 @@ dialog.ap-view::backdrop { background: rgba(8, 8, 10, .95); }
   .ap-row { margin: 0 -18px; padding: 4px 18px 14px; scroll-padding-inline: 18px; }
   .ap-does-list, .ap-facts, .ap-links { grid-template-columns: minmax(0, 1fr); }
   .ap-does-list { gap: 10px; margin-top: 22px; }
-  .ap-does-list li, .ap-does-list li:nth-child(3), .ap-does-list li:nth-child(5) { grid-column: auto;
-    flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; min-height: 0;
-    padding: 14px 16px 14px 14px; font-size: 16px; }
+  .ap-does-list li, .ap-does-list li:nth-child(n) { display: grid; grid-template-columns: 46px minmax(0, 1fr);
+    grid-column: auto; column-gap: 14px; padding: 16px 16px 17px 14px; }
+  .ap-does-list .ap-ic { grid-row: 1 / 3; }
+  .ap-does-list h3 { margin: 0 0 3px; font-size: 17.5px; }
+  .ap-does-list p { font-size: 15.5px; }
   .ap-fact { padding: 20px 20px 18px; }
   .ap-more { padding: 52px 0 64px; }
   .ap-links { margin-top: 44px; }

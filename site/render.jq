@@ -1283,8 +1283,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     + pic("iPad"; "ap-st-ipad"; "ipad-guide"; "apple_alt_guide"; 1376; 1032)
     + pic("iPhone"; "ap-st-phone"; "iphone-player"; "apple_alt_player"; 660; 1428)
     + "      </div>\n";
-  # What it does, in the app's own words for the App Store - each with an
-  # icon drawn as the menu's are (README, "One look everywhere").
+  # What it does: a card each, with its name in everyday words, a sentence
+  # and an icon drawn as the menu's are (README, "One look everywhere").
   def apple_does_icons:
     {live: apple_icon("tv"),
      guide: "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M3 9.5h18M8.5 9.5V20M14.5 9.5V20\"/>",
@@ -1300,8 +1300,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def apple_does:
     apple_does_icons as $IC
     | "      <ul class=\"ap-does-list\">\n"
-      + ([["live", "guide", "library", "catchup", "home", "music", "icloud", "search", "providers", "langs"][]
-          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t("apple_does_" + .) | h)</span></li>\n"]
+      + ([["live", "guide", "library", "catchup", "icloud", "home", "music", "search", "providers", "langs"][]
+          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><h3>\(t("apple_does_" + (if . == "icloud" then "favs" else . end) + "_h") | h)</h3><p>\(t("apple_does_" + .) | h)</p></li>\n"]
          | add)
       + "      </ul>\n";
   # Private, and what you need: two short cards side by side.
@@ -1366,7 +1366,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def apple_waitlist:
     if $APPLE_STORE != "" then
       "      <div class=\"ap-end\">\n"
-      + "        <h2>\(t("apple_sec_h") | h)</h2>\n"
+      + "        <h2 id=\"ap-end-h\">\(t("apple_sec_h") | h)</h2>\n"
       + "        <a class=\"btn primary\" href=\"\($APPLE_STORE | h)\" rel=\"noopener\">\(t("apple_store_btn") | h)</a>\n"
       + "      </div>\n"
     else
@@ -1441,7 +1441,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
     apple_does_icons as $IC
     | "      <ul class=\"ap-does-list\">\n"
       + ([($ANDROID.does // [])[] | select(type == "string" and ($IC[.] != null))
-          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><span>\(t((if IN("guide", "home", "favs") then "android_does_" else "apple_does_" end) + .) | h)</span></li>\n"]
+          | "        <li><span class=\"ap-ic\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" focusable=\"false\">\($IC[.])</svg></span><h3>\(t("apple_does_" + . + "_h") | h)</h3><p>\(t((if IN("home", "favs") then "android_does_" else "apple_does_" end) + .) | h)</p></li>\n"]
          | add // "")
       + "      </ul>\n";
   # The Apple page's form (apple_waitlist), its own list and devices: the
@@ -1449,7 +1449,7 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
   def android_waitlist:
     if $PLAY_STORE != "" then
       "      <div class=\"ap-end\">\n"
-      + "        <h2>\(t("android_h") | h)</h2>\n"
+      + "        <h2 id=\"ap-end-h\">\(t("android_h") | h)</h2>\n"
       + "        <a class=\"btn primary\" href=\"\($PLAY_STORE | h)\" rel=\"noopener\">\(t("android_play_btn") | h)</a>\n"
       + "      </div>\n"
     else

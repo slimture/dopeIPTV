@@ -1,17 +1,7 @@
 {
   "_": "dopeIPTV for Android, an app of its own (render.jq, page_android; /android/). While play_store is empty the page says it is in beta and has its waiting list; the address on Google Play (https://play.google.com/store/apps/details?id=...) turns both into the way there, and the front page's section and the footer of the app's pages with them. The texts drop their beta words by themselves ([beta]...[/beta] in the android_* texts of site/lang/, render.jq t) - only public/llms.txt, written by hand, has two lines to change (a test says so, donate/test_android_store.py). The waiting list closes then: its form gives way to the store, and the service (donate/waitlist.py) notes the day it first sees the address and deletes that whole list 183 days later. Fill it in when the app is out there for everyone, never before: a page that is not public yet is an error to who follows it. does: what the app does, by the keys android_does_* - only what it does today.",
   "play_store": "",
-  "does": [
-    "live",
-    "guide",
-    "library",
-    "catchup",
-    "home",
-    "favs",
-    "search",
-    "providers",
-    "langs"
-  ],
+  "does": ["live", "guide", "library", "catchup", "favs", "home", "search", "providers", "langs"],
   "shots": {
     "tv": [
       {
