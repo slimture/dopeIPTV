@@ -260,3 +260,12 @@ def test_the_cards_count_what_each_device_plays(tmp_path, lang):
     assert counts == [(len(f), sum(x[1] == "pa" for x in f)) for f in short]
     assert all("p" in x[1] for f in short for x in f)      # the computer plays every one shown
     assert html.count('class="not-ap"') + html.count('class="part-ap"') == sum(a - b for a, b in counts)
+
+
+def test_no_gap_is_kept_for_tabs_the_page_does_not_have():
+    with open(os.path.join(SITE, "templates", "player-tech.html"), encoding="utf-8") as f:
+        assert "legal-tabbar" not in f.read()
+    with open(os.path.join(SITE, "..", "public", "style.css"), encoding="utf-8") as f:
+        css = f.read()
+    rule = "main:not(:has(> .legal-tabbar)) > :is(.legal-main, .legal-top) { --tabbar-h: 0px; }"
+    assert css.index(rule) > css.index("--tabbar-h: 50px")
