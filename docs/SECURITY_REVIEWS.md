@@ -2687,3 +2687,20 @@ the limits on what the Chromecast and mDNS readers take, `net_bridge`,
 secrets, and the logging of the new recorder and downloads. Not read this
 time: long runs, and the parts for Windows, which are untried on a real
 computer.
+
+## December 2026 - a test build's Apple Silicon .dmg added after it is out (testing)
+
+GitHub often has no free Mac, so nightly.yml goes on trying once the test
+build is published, and `add-mac` adds the file. That is a second place
+where the update key signs, and the first that changes a test build people
+can already have:
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| Signing | A list changed on GitHub meanwhile would be signed as ours | medium | `tools/nightly_add.py` first asks for dopeIPTV's own signature on it, that it names nothing but this version, and that the release is this very commit's; else nothing is signed |
+| Signing | The key beside a token or a build's program | medium | One step has the key, runs `sign_sums.py` alone and has no token; the job builds and installs nothing |
+| Updates | A run cut off between the list and its signature | low | The app refuses such a pair, so nothing wrong is installed; the step runs again even in a cancelled run, until what is there is what was signed |
+
+The same steps, environment and rights build the .dmg as before; releases
+are not touched (`tests/test_nightly_workflow.py`). No new host, secret or
+dependency.

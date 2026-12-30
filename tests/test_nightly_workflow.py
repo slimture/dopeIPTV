@@ -99,8 +99,13 @@ def test_nightly_never_mixes_attempts_or_replaces_an_existing_release():
     for name in ("docker-publish", "snap-store"):
         assert "github.run_attempt == '1'" in _jobs(RELEASE)[name].split("runs-on:")[0]
     assert "github.run_attempt == '1'" in NIGHTLY.split("\njobs:")[0]
-    assert "gh release upload" not in NIGHTLY and "--clobber" not in NIGHTLY
-    assert "gh release edit" not in NIGHTLY
+    # The late Apple Silicon .dmg's job alone adds to a build that is out:
+    # that file, the list signed with it on, and the notes.
+    for name, body in jobs.items():
+        if name != "add-mac":
+            assert "gh release upload" not in body and "--clobber" not in body and "gh release edit" not in body, name
+    for name in ("late-mac", "add-mac", "attest-mac"):
+        assert "github.run_attempt == '1'" in jobs[name].split("runs-on:")[0].split("uses:")[0]
     assert "needs.publish.result == 'success'" in jobs["attest"]
     assert 'gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs"' in jobs["publish"]
     assert "--verify-tag" in jobs["publish"]
@@ -200,9 +205,9 @@ def test_a_test_build_publishes_what_built_and_a_release_fails_loud():
     # Every job of release.yml may fail without failing a test build (a
     # download that times out sends no failure mail) - never a release.
     expr = "(inputs.nightly_version || '') != ''"
-    # With the Docker image's, the Snap's and its upload's, and the Mac's
-    # second go.
-    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 8
+    # With the Docker image's, the Snap's and its upload's, the Mac's
+    # second go and its six late ones.
+    assert RELEASE.count(f"continue-on-error: ${{{{ {expr} }}}}") == 14
     assert f"continue-on-error: ${{{{ matrix.experimental || {expr} }}}}" \
         in RELEASE
     # What did not build is named in the notes; no AppImage, no nightly.
@@ -292,12 +297,14 @@ BUILDS = ("python-dist", "linux-bundle", "macos-dmg", "windows-zip", "flatpak")
 
 
 def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: str = "",
-          ref: str = "refs/tags/v1.2.3", handed: str | None = None) -> bool:
+          ref: str = "refs/tags/v1.2.3", handed: str | None = None, late: str = "",
+          skipped: tuple[str, ...] = (), gave: str = "") -> bool:
     """Whether *job* of release.yml runs once *failed* did not succeed and
     the rest did: its own if:, read as GitHub reads it - without a status
     function in it a job is skipped when anything before it, however far,
     did not succeed. *handed*: what the macOS job says it handed on, else
-    as it ended."""
+    as it ended. *late*: late_macos_dmg; *skipped*: jobs that did not run;
+    *gave*: the late job that handed the file on."""
     jobs = _jobs(RELEASE)
 
     def needs(name: str) -> list[str]:
@@ -306,9 +313,10 @@ def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: st
 
     def before(name: str) -> set[str]:
         return {n for d in needs(name) for n in {d, *before(d)}}
-    ends = {n: "failure" if n in failed else "success" for n in jobs}
+    ends = {n: "failure" if n in failed else "skipped" if n in skipped else "success" for n in jobs}
     head = jobs[job].split("    runs-on:", 1)[0].split("    permissions:", 1)[0]
-    said = re.search(r"^    if: (?:>-)?\s*\$\{\{(.+?)\}\}$", head, re.M | re.S).group(1)
+    asks = re.search(r"^    if: (?:>-)?\s*\$\{\{(.+?)\}\}$", head, re.M | re.S)
+    said = asks.group(1) if asks else "True"
     named = set(re.findall(r"needs\.([\w-]+)", said))
     assert named <= set(needs(job)), named        # another job's result reads as empty
     if "cancelled()" not in said and any(ends[n] != "success" for n in before(job)):
@@ -316,13 +324,16 @@ def _runs(job: str, failed: tuple[str, ...] = (), nightly: str = "", replace: st
     if handed is None:
         handed = "" if "macos-dmg" in failed else "yes"
     said = said.replace("needs.macos-dmg.outputs.handed_arm64", "handed")
+    said = re.sub(r"needs\.(macos-late-\d)\.outputs\.handed_arm64", r"('yes' if gave == '\1' else '')", said)
     for was, now in ((r"needs\.([\w-]+)\.result", r"ends['\1']"), (r"startsWith\((.+?), ('.+?')\)", r"\1.startswith(\2)"),
                      (r"inputs\.nightly_version", "nightly"), (r"inputs\.replace_macos_dmg", "replace"),
+                     (r"inputs\.late_macos_dmg", "late"),
                      (r"github\.ref", "ref"), (r"github\.run_attempt", "'1'"),
                      (r"github\.event_name", "'push'"),
                      (r"!cancelled\(\)", "True"), ("&&", " and "), (r"\|\|", " or "), (r"\s+", " ")):
         said = re.sub(was, now, said)
-    return bool(eval(said.strip(), {}, {"ends": ends, "handed": handed, "nightly": nightly, "replace": replace, "ref": ref}))
+    return bool(eval(said.strip(), {}, {"ends": ends, "handed": handed, "nightly": nightly, "replace": replace,
+                                           "ref": ref, "late": late, "gave": gave}))
 
 
 def test_a_test_build_without_wireguard_still_has_its_docker_image_and_snap():
@@ -361,6 +372,62 @@ def test_a_nightlys_apple_silicon_dmg_gets_a_second_go():
     assert not any("macos-dmg-again" in b.split("    steps:")[0] for n, b in jobs.items() if n != "macos-dmg-again")
 
 
+LATE = tuple(f"macos-late-{n}" for n in range(1, 7))
+
+
+def test_the_late_tries_run_alone_and_only_for_a_test_build():
+    # Half the test builds after 29 December had no Apple Silicon .dmg: no
+    # free Mac in two goes of 15 minutes. The rest is out by then, so the
+    # tries after it hold nothing up - and build, publish and sign nothing
+    # else a second time.
+    testing = {"nightly": "1.2.3.45", "ref": "refs/heads/testing"}
+    jobs = _jobs(RELEASE)
+    ran: list[str] = []
+    for job in jobs:                                    # in their order: each after what it needs
+        if _runs(job, late="yes", skipped=tuple(n for n in jobs if n not in ran), **testing):
+            ran.append(job)
+    assert tuple(ran) == LATE
+    for job in LATE:
+        assert not _runs(job), job                      # never a release's
+        assert not _runs(job, late="yes"), job
+        assert not _runs(job, **testing), job           # nor a test build's first call
+        assert not _runs(job, replace="v1.2.3", ref="refs/heads/main"), job
+    # A go that found no Mac leads to the next; the one that did ends them.
+    for n, job in enumerate(LATE):
+        assert _runs(job, LATE[:n], late="yes", **testing), job
+        for gave in LATE[:n]:
+            assert not _runs(job, late="yes", gave=gave, **testing), (job, gave)
+    # As before without it: every job of a release that ran still does.
+    for job in ("ytdlp-pin", "wireguard", "player", "audit", *BUILDS, "docker", "docker-publish", "snap",
+                "snap-store", "publish", "checksums", "attest"):
+        assert _runs(job), job
+
+
+def test_the_late_dmg_is_the_very_same_build_and_added_by_a_job_of_its_own():
+    jobs, nightly = _jobs(RELEASE), _jobs(NIGHTLY)
+    for job in LATE:
+        body = jobs[job]
+        assert "    steps: *macos_steps\n" in body and "- *macos_arm64\n" in body
+        assert "- uses:" not in body and "run: " not in body
+        assert f"jobs.{job}.outputs.handed_arm64" in RELEASE.split("\npermissions:", 1)[0]
+        assert not any(job in b.split("    steps:")[0] for n, b in jobs.items() if n not in LATE)
+    late, add = nightly["late-mac"], nightly["add-mac"]
+    assert 'late_macos_dmg: "yes"' in late and "late_macos_dmg" not in nightly["build"]
+    assert "needs.publish.outputs.mac_arm64 != 'yes'" in late
+    assert "needs.late-mac.outputs.late_handed == 'yes'" in add
+    assert "environment: nightly-signing" in add
+    # The key in one step, which has no token and runs the signing alone,
+    # after the list was found signed.
+    assert add.count("secrets.") == 1
+    sign = add.split("- name: Sign the checksums again\n", 1)[1].split("      - &add_file", 1)[0]
+    assert "secrets.DOPEIPTV_UPDATE_KEY" in sign and "GH_TOKEN" not in sign
+    assert sign.rstrip().endswith("run: python3 -I -S tools/sign_sums.py add/SHA256SUMS")
+    assert add.index("tools/nightly_add.py sums") < add.index("tools/sign_sums.py")
+    assert '[ "$SHA" = "$GITHUB_SHA" ]' in add
+    for ran in ("pip install", "npm ", "apt-get", "python3 -m"):
+        assert ran not in add, ran
+
+
 def test_a_release_is_never_signed_with_something_missing():
     assert _runs("checksums") and _runs("docker") and _runs("snap")
     for gone in (*BUILDS, "wireguard", "audit", "publish"):
@@ -387,7 +454,7 @@ def test_the_apple_secrets_reach_the_macos_job_alone_in_its_own_environment():
     assert "environment: macos-signing" in again and "    steps: *macos_steps\n" in again
     assert "steps: &macos_steps\n" in jobs["macos-dmg"] and "- uses:" not in again and "run: " not in again
     assert re.search(r"permissions:\n      contents: read .*\n    runs-on", again)
-    assert [n for n, b in jobs.items() if "environment: macos-signing" in b] == ["macos-dmg", "macos-dmg-again"]
+    assert [n for n, b in jobs.items() if "environment: macos-signing" in b] == ["macos-dmg", "macos-dmg-again", *LATE]
     for name, block in jobs.items():
         named = [s for s in apple if f"secrets.{s}" in block]
         assert not named or name == "macos-dmg", (name, named)

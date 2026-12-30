@@ -150,7 +150,12 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   free Mac within 15 minutes - `macos-dmg-again` builds it once more, with
   the same steps, before the test build is published; the test build waits
   for it then (one long queue and a build more), and goes out without the
-  .dmg if that fails too.
+  .dmg if that fails too. After it is out, `late-mac` goes on trying: up to
+  six more goes one after another (`macos-late-1` to `-6`, about an hour
+  and a half when no Mac is free at all), and `add-mac` puts the .dmg into
+  the same test build, signs its list with it on and takes it out of "Not
+  in this build". The run shows as in progress meanwhile; a newer push ends
+  the tries. Still missing after that: start a new run at another hour.
   Older runs still use their original workflow on retry.
 - **`codeql.yml`** - GitHub's code scanning on `main`, pull requests to it
   and once a week, never on `testing`: Python and the workflows, with the
@@ -213,7 +218,9 @@ Every workflow is read-only unless a job says otherwise (`permissions:`),
 names each action by its commit (the version in a comment beside it), and
 leaves no token in its clone (`persist-credentials: false`). The update key
 is handed to one step in each of `release.yml` (the `checksums` job) and
-`nightly.yml` (`publish`): jobs that build and install nothing, where the
+`nightly.yml` (`publish`, and `add-mac`, which signs a list again only when
+it carries that key's signature already - `tools/nightly_add.py`): jobs that
+build and install nothing, where the
 step runs `python3 -I -S tools/sign_sums.py` and nothing else. After a
 release or test build is published, an `attest` job records where its files
 were made (GitHub's artifact attestations: `gh attestation verify <file>
@@ -405,8 +412,8 @@ or a checksum changed beside the file, gets nothing installed.
   carry, so a wrong secret stops the build instead of shipping a release
   no app will install.
 - **Who lets a signature happen (since 1.6.9).** release.yml's `checksums`
-  job runs in the environment `release-signing`, nightly.yml's `publish` in
-  `nightly-signing`. Set them up once, in the repository's Settings >
+  job runs in the environment `release-signing`, nightly.yml's `publish` and
+  `add-mac` in `nightly-signing`. Set them up once, in the repository's Settings >
   Environments: `release-signing` with yourself as a required reviewer and
   deployment branches and tags limited to `main` and `v*`; `nightly-signing`
   limited to `testing`. Put `DOPEIPTV_UPDATE_KEY` in each environment's own

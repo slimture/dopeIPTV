@@ -36,6 +36,19 @@ on:
         type: string
         required: false
         default: ""
+      # "yes": nightly.yml's second call, once the test build is out without
+      # its Apple Silicon .dmg - the macos-late jobs alone run.
+      late_macos_dmg:
+        type: string
+        required: false
+        default: ""
+    outputs:
+      late_handed:
+        description: '"yes" once a macos-late job handed the Apple Silicon .dmg on.'
+        value: >-
+          ${{ jobs.macos-late-1.outputs.handed_arm64 || jobs.macos-late-2.outputs.handed_arm64
+          || jobs.macos-late-3.outputs.handed_arm64 || jobs.macos-late-4.outputs.handed_arm64
+          || jobs.macos-late-5.outputs.handed_arm64 || jobs.macos-late-6.outputs.handed_arm64 }}
 
 # Read-only unless a job says otherwise. No job that builds, installs a build
 # tool or starts the app may write to the release: they hand their files on.
@@ -57,6 +70,7 @@ jobs:
   # and says so; it never stops a release.
   ytdlp-pin:
     name: yt-dlp release, by its signature
+    if: ${{ (inputs.late_macos_dmg || '') == '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -89,6 +103,7 @@ jobs:
   # failure here never stops a package: each is then built without it.
   wireguard:
     name: dopeiptv-wg, every platform
+    if: ${{ (inputs.late_macos_dmg || '') == '' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read       # hands its files on to the package jobs
@@ -167,6 +182,7 @@ jobs:
   # there, one missing computer left both Macs without a package.
   player:
     name: dopeplayer (${{ matrix.system }})
+    if: ${{ (inputs.late_macos_dmg || '') == '' }}
     permissions:
       contents: read       # hands its files on to the package jobs
     strategy:
@@ -1683,6 +1699,111 @@ jobs:
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     steps: *macos_steps
 
+  # The same .dmg after the test build is out (nightly.yml's late-mac): up
+  # to six goes one after another, each GitHub's 15 minutes in the queue for
+  # a Mac, until one handed the file on. Nothing waits for them, and a newer
+  # build ends them. The very same steps, rights and environment again.
+  macos-late-1:
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 1)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
+  macos-late-2:
+    needs: [macos-late-1]
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' && needs.macos-late-1.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 2)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
+  macos-late-3:
+    needs: [macos-late-1, macos-late-2]
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' && needs.macos-late-1.outputs.handed_arm64 != 'yes' && needs.macos-late-2.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 3)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
+  macos-late-4:
+    needs: [macos-late-1, macos-late-2, macos-late-3]
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' && needs.macos-late-1.outputs.handed_arm64 != 'yes' && needs.macos-late-2.outputs.handed_arm64 != 'yes' && needs.macos-late-3.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 4)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
+  macos-late-5:
+    needs: [macos-late-1, macos-late-2, macos-late-3, macos-late-4]
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' && needs.macos-late-1.outputs.handed_arm64 != 'yes' && needs.macos-late-2.outputs.handed_arm64 != 'yes' && needs.macos-late-3.outputs.handed_arm64 != 'yes' && needs.macos-late-4.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 5)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
+  macos-late-6:
+    needs: [macos-late-1, macos-late-2, macos-late-3, macos-late-4, macos-late-5]
+    if: ${{ !cancelled() && inputs.late_macos_dmg == 'yes' && (inputs.nightly_version || '') != '' && needs.macos-late-1.outputs.handed_arm64 != 'yes' && needs.macos-late-2.outputs.handed_arm64 != 'yes' && needs.macos-late-3.outputs.handed_arm64 != 'yes' && needs.macos-late-4.outputs.handed_arm64 != 'yes' && needs.macos-late-5.outputs.handed_arm64 != 'yes' }}
+    name: macOS .dmg (${{ matrix.arch }}, late go 6)
+    environment: macos-signing
+    permissions:
+      contents: read       # hands its files on, as the job above
+    outputs:
+      handed_arm64: ${{ steps.handed.outputs.handed_arm64 }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - *macos_arm64
+    continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
+    steps: *macos_steps
+
   # --------------------------------------------------------------- Windows ---
   # Produces a portable zip (unzip -> run dopeiptv.exe). A failure now marks the
   # release run red (no more silently shipping without the Windows zip, as
@@ -2511,7 +2632,7 @@ jobs:
   docker-publish:
     name: Publish the Docker image
     needs: docker
-    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && (startsWith(github.ref, 'refs/tags/') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
+    if: ${{ !cancelled() && (inputs.late_macos_dmg || '') == '' && (inputs.replace_macos_dmg || '') == '' && (startsWith(github.ref, 'refs/tags/') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -2694,7 +2815,7 @@ jobs:
   snap-store:
     name: Upload the Snap
     needs: [snap, checksums]
-    if: ${{ !cancelled() && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
+    if: ${{ !cancelled() && (inputs.late_macos_dmg || '') == '' && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.checksums.result == 'success') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
     runs-on: ubuntu-24.04
     environment: snap-store
     # A store that refuses a test build's snap never marks the test build red.
@@ -2838,6 +2959,7 @@ jobs:
   # signing job below from running at all.
   audit:
     name: Known vulnerabilities in what is shipped
+    if: ${{ (inputs.late_macos_dmg || '') == '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
