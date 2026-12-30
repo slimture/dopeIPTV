@@ -127,7 +127,7 @@ def test_music_progress_and_totals_on_the_server_computer(app, tmp_path):
     scan = {"walking": True, "folder": 2, "folders": 3, "read": 25, "total": 100}
     rescans = []
     shelf = SimpleNamespace(summary=lambda: {"on": True, "walking": scan["walking"], "music": scan},
-                            look=lambda: rescans.append(True))
+                            look=lambda: rescans.append(True), walk_step=lambda: (40, 100))
     home = SimpleNamespace(api=SimpleNamespace(library=shelf, router_state=lambda: None))
     page, commit, _, shell = _card(settings, win_extra={"_home": home})
     shell.show()
@@ -177,3 +177,24 @@ def test_what_the_server_found_in_plain_words():
     assert state_text(found, 2) == i18n.tr("srv_lib_found", films=4, series=2, videos=1)
     assert state_text({**found, "walking": True}, 2) == \
         i18n.tr("srv_lib_walking", films=4, series=2, videos=1)
+
+
+def test_a_walk_under_way_counts_its_folders_and_songs(tmp_path):
+    from dopeiptv.core import music
+    from dopeiptv.ui.mw_music import walk_words
+    from dopeiptv.ui.set_library import music_text, state_text
+    i18n.set_language("en")
+    st = {"on": True, "walking": True, "films": 0, "series": 0, "videos": 0}
+    assert "1500 folders" in state_text({**st, "step": (1500, 7)}, 1)
+    scan = {"walking": True, "folders": 1, "folder": 1, "read": 0, "total": 0}
+    assert music_text(scan) == i18n.tr("music_walking")
+    assert music_text(scan, (1500, 7)).endswith("1500 folders · 7 songs")
+    assert music_text({**scan, "read": 3, "total": 9}, (1500, 9)).endswith("3/9")
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "one.flac").write_bytes(b"sample")
+    walk = music.Scan([str(tmp_path)])
+    assert walk_words(walk) == i18n.tr("music_walking")
+    while not walk.step():
+        pass
+    assert walk_words(walk).endswith("3 folders · 2 songs")

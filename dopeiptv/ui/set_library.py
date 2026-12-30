@@ -42,7 +42,7 @@ def state_text(st: dict[str, Any] | None, shared: int) -> str:
         return tr("srv_lib_starting")
     counts = {k: int(st.get(k) or 0) for k in ("films", "series", "videos")}
     if st.get("walking"):
-        return tr("srv_lib_walking", **counts)
+        return " · ".join([tr("srv_lib_walking", **counts), *walked_words(st)])
     text = tr("srv_lib_found", **counts)
     return text + ("\n" + tr("srv_video_limited") if st.get("video_limited") else "")
 
@@ -63,9 +63,20 @@ def dlna_text(settings: Any) -> str:
     return tr("srv_dlna_hint") + "\n" + door
 
 
-def music_text(scan: dict[str, Any]) -> str:
+def walked_words(st: dict[str, Any]) -> list[str]:
+    """The folders the walk has looked in, once there are some: a large
+    share takes minutes, and a line that stands still looks stuck."""
+    dirs = (st.get("step") or (0, 0))[0]
+    return [tr("local_n_folders", n=dirs)] if dirs > 1 else []
+
+
+def music_text(scan: dict[str, Any], step: tuple[int, int] = (0, 0)) -> str:
     if scan["walking"]:
         steps = [tr("music_walking")]
+        if not scan["total"]:
+            steps += walked_words({"step": step})
+            if step[1]:
+                steps.append(tr("music_count_songs_one" if step[1] == 1 else "music_count_songs", n=step[1]))
         if scan["folders"] > 1:
             steps.append(f"{tr('set_card_folder')} {scan['folder']}/{scan['folders']}")
         if scan["total"]:
@@ -277,7 +288,7 @@ def card(ctx: SettingsContext, page: Any,
             api = api_of()
             shelf = getattr(api, "library", None)
             try:
-                st = shelf.summary() if shelf is not None else None
+                st = {**shelf.summary(), "step": shelf.walk_step()} if shelf is not None else None
             except Exception:  # noqa: BLE001 - said as starting
                 st = None
             stored = sl.shared_of(settings)
@@ -287,7 +298,7 @@ def card(ctx: SettingsContext, page: Any,
             text = state_text(st, len(rows.folders))
             if st and music.isChecked():
                 scan = st.get("music")
-        words = music_text(scan) if scan else ""
+        words = music_text(scan, st["step"]) if scan and st else ""
         if scan and scan["walking"] and scan["total"]:
             progress.setRange(0, scan["total"])
             progress.setValue(scan["read"])

@@ -67,6 +67,8 @@ SECTION_KEY = "music_section"
 VIEW_KEY = "music_view"
 #: The folders walked again when the place is shown this long after the last walk.
 RESCAN_S = 10 * 60
+#: How often the first walk's words count on while nothing shows yet.
+COUNT_MS = 1000
 #: How long one slice of a walk runs on the pool.
 SLICE_S = 0.4
 #: How long Now playing's way into Music waits for the song's library while
@@ -103,6 +105,16 @@ def total_text(seconds: float) -> str:
 def count(key: str, n: int) -> str:
     """*key*'s words for *n*: its own `_one` for a single one."""
     return tr(f"{key}_one" if n == 1 else key, n=n)
+
+
+def walk_words(scan: music.Scan) -> str:
+    """The walk's words, with the folders and songs it has come to."""
+    words, songs = [tr("music_walking")], len(scan.tracks)
+    if scan.dirs > 1:
+        words.append(tr("local_n_folders", n=scan.dirs))
+    if songs:
+        words.append(count("music_count_songs", songs))
+    return " · ".join(words)
 
 
 def track_row(t: music.Track, cover: str = "", key: str = "") -> dict:
@@ -215,6 +227,9 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         self._mu_list_timer = QTimer(page)
         self._mu_list_timer.timeout.connect(self._mu_reload_lists)
         self._mu_list_timer.setInterval(2000)
+        self._mu_count_timer = QTimer(page)
+        self._mu_count_timer.setInterval(COUNT_MS)
+        self._mu_count_timer.timeout.connect(self._mu_count_walk)
         page.layout_changed.connect(self._mu_layout_picked)
         page.head.play.connect(lambda: self._mu_play_open(False))
         page.head.shuffle.connect(lambda: self._mu_play_open(True))
@@ -905,6 +920,7 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
                                                    and self._mu_section() == "songs"),
                                 self._mu_layout())
         self._mu_render_head()
+        self._mu_count_timer.stop()
         page.set_note_kind("folder")
         if cards:
             page.set_note("")
@@ -919,11 +935,23 @@ class _MusicMixin(MusicLists, MusicViewer, MusicServer):
         elif not self._mu_roots():
             page.set_note(tr("music_no_folder"), action=True)
         elif self._mu_scan is not None and not self._mu_scan.done and not self._mu_tracks:
-            page.set_note(tr("music_walking"))
+            page.set_note(walk_words(self._mu_scan))
+            self._mu_count_timer.start()
         elif self._mu_tracks and page.filter.text().strip():
             page.set_note(tr("music_no_match"))
         else:
             page.set_note(tr("music_none"))
+
+    def _mu_count_walk(self) -> None:
+        """The first walk's words with how far it has come, each second: a
+        large share takes minutes, and words that stand still look stuck.
+        The words alone, only where they stand; whatever else is shown
+        since drew the place, which stopped this."""
+        page, scan = self._mu_page, self._mu_scan
+        if page is None or sip.isdeleted(page) or scan is None or scan.done:
+            self._mu_count_timer.stop()
+        elif page.isVisible():
+            page.set_note(walk_words(scan))
 
     def _mu_render_head(self) -> None:
         page = self._mu_page

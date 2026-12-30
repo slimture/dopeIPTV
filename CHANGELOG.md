@@ -9,6 +9,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Changed
 
+- While a folder is read for the first time, Music and Settings > Home server count the
+  folders and songs found so far. The words stood still, for minutes on a large share.
 - *Watch only here* while the home server's computer holds the only connection has a
   third answer: play it on the server computer, and follow it here.
 - **The app has a player of its own.** Playing, recording, downloading,

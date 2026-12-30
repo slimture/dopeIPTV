@@ -455,6 +455,7 @@ class Shelf:
         # A scan can spend minutes inside one folder. Readers get counters
         # without touching the disk or waiting on the indexing thread.
         self._music_step = (0, 0, 0, 0)
+        self._state: dict[str, Any] | None = None
         self._unreadable: set[str] = set()
         self._limited: set[str] = set()
         self._video_limited: set[str] = set()
@@ -521,6 +522,12 @@ class Shelf:
                 "folder": folder, "folders": folders, "read": read, "total": total,
                 "tracks": len(rows.get("tracks", ())), "artists": len(rows.get("artists", ())),
                 "albums": len(rows.get("albums", ()))}
+
+    def walk_step(self) -> tuple[int, int]:
+        """How far the walk under way has come: the folders looked in and
+        the songs found (Settings, while a large share is read)."""
+        state = self._state
+        return (0, 0) if state is None else (int(state["dirs"]), len(state.get("audio_paths", ())))
 
     def music_step(self, read: int, total: int) -> None:
         folder, folders, _, _ = self._music_step
@@ -608,6 +615,7 @@ class Shelf:
                 self._walked[f.fid] = (self._clock(), *got)
             self._publish(folders, walking=f is not due[-1])
         self._music_step = (0, 0, 0, 0)
+        self._state = None
         if due:
             log.info("server: the library walked - %d folder(s), %d film(s), %d series, "
                      "%d video(s)", len(folders), len(self._snap.films),
@@ -621,7 +629,7 @@ class Shelf:
         if not os.path.isdir(folder.path):
             self._unreadable.add(folder.fid)
             return [], [], []
-        state = library.new_walk(folder.path)
+        state = self._state = library.new_walk(folder.path)
         if self._share_music:
             state["audio_paths"] = []
             state["walker"] = os.walk(folder.path, onerror=lambda _e: self._unreadable.add(folder.fid))

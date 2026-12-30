@@ -46,6 +46,29 @@ def test_reopening_music_while_index_loads_does_not_reread_tags(tmp_path, monkey
     assert window._mu_scan.read == 0
 
 
+def test_the_first_walk_s_words_count_on_and_stop_with_it(monkeypatch):
+    from types import SimpleNamespace
+
+    from dopeiptv import i18n
+    from dopeiptv.core import music
+    from dopeiptv.ui import mw_music
+
+    i18n.set_language("en")
+    said, stopped = [], []
+    monkeypatch.setattr(mw_music.sip, "isdeleted", lambda _p: False)
+    window = mw_music._MusicMixin()
+    window._mu_init()
+    window._mu_page = SimpleNamespace(isVisible=lambda: True, set_note=said.append)
+    window._mu_count_timer = SimpleNamespace(stop=lambda: stopped.append(True))
+    scan = window._mu_scan = music.Scan(["/x"])
+    scan.dirs = 1500
+    window._mu_count_walk()
+    assert said[-1].endswith("1500 folders") and not stopped
+    scan.done = True
+    window._mu_count_walk()
+    assert len(said) == 1 and stopped
+
+
 def test_the_songs_are_sorted_out_where_they_are_read_never_on_the_window_s_thread(
         tmp_path, monkeypatch):
     """A hundred thousand songs held the window for seconds as the index
