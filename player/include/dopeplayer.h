@@ -981,7 +981,9 @@ typedef struct {
     double swap_ms;    /* including the wait for dope_show_lock, or for a free surface with dope_show_metal */
     double upload_ms;  /* the part of draw_ms that put the picture on the GPU. 0 when nothing had to be put there */
     int32_t running;   /* 0 when the thread has ended because of an error, or when nothing could be shown for 5 s */
-    int32_t reserved;
+    int32_t hdr;       /* 1 when the picture on the screen now was handed to the system as HDR. 0 when the film is not
+                        * in HDR, when it is converted to a normal picture, and for copy-protected pictures that the
+                        * system itself shows. The system can still make it darker than the film wants */
 } dope_show_numbers;
 /* size is sizeof(dope_show_numbers). */
 void dope_show_get(dope_show *show, dope_show_numbers *numbers, size_t size);

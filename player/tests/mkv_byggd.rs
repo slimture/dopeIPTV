@@ -392,6 +392,7 @@ fn hoppar_utan_register_i_en_stor_fil() {
         assert_eq!((first.pts, first.data.len() as u64), (Some(want * 500 * 90), 200_000 + want), "{target}");
         (most, most_read) = (most.max(jumps), most_read.max(fed));
     }
+    assert!(most <= 12 && most_read < 14 << 20, "{most} hopp och {most_read} byte");
     println!("{} MB: som mest {most} hopp och {} MB läst", data.len() >> 20, most_read >> 20);
 }
 

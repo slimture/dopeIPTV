@@ -125,14 +125,14 @@ fn en_film_i_hdr_gar_vidare_nar_skarmen_inte_kan() {
         dope_show_size(show, 0, 320, 180, 1);
         dope_show_player(show, player);
         assert_eq!(dope_open(player, address.as_ptr()), 0);
-        wait("påslagen", show, 25);
+        assert_eq!(wait("påslagen", show, 25).hdr, 0, "omräknad");
         dope_show_hdr(show, 0);
         wait("avslagen", show, 25);
         dope_show_hdr(show, 1);
         assert_eq!(dope_show_window(show, two as u64, 5000), 1);
         DestroyWindow(one);
         dope_show_size(show, 0, 200, 120, 1);
-        wait("nytt fönster", show, 25);
+        assert_eq!(wait("nytt fönster", show, 25).hdr, 0, "omräknad");
         dope_show_free(show);
         dope_free(player);
         DestroyWindow(two);

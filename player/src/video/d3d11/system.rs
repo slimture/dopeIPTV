@@ -540,6 +540,10 @@ impl surfaces::Session for Session {
         Ok(shown)
     }
 
+    fn note(&self) -> Option<&'static str> {
+        super::direct::note(self.device.luid)
+    }
+
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool> {
         let stage = lock(&self.stages[stage]);
         self.device.read(stage.as_ref().ok_or("no picture to read")?, &self.needs, take)

@@ -53,7 +53,7 @@ mod tests {
             Arc::new(picture)
         };
         let (whole, broken) = (picture(false), picture(true));
-        let hop = |before: Option<&Hop>, now| Hop { to: 0, since: now, waited: Duration::ZERO, unseen: 0, still: Hop::after(before, now), glimpsed: false };
+        let hop = |before: Option<&Hop>, now| Hop { to: 0, since: now, waited: Duration::ZERO, unseen: 0, still: Hop::after(before, now), glimpsed: false, haul: Default::default() };
         let state = || State { from: Some(5 * SECOND), hop: Some(hop(None, start)), ..State::default() };
         let at = |ms| start + Duration::from_millis(ms);
 

@@ -70,6 +70,8 @@ struct Seen {
     busy: AtomicBool,
     /// The swap does not work.
     dead: AtomicBool,
+    /// The surface accepts HDR.
+    wide: AtomicBool,
     inside: AtomicBool,
     left: AtomicBool,
     dropped: AtomicBool,
@@ -145,6 +147,10 @@ impl Screen for Offscreen {
     fn address(&self, name: &CStr) -> *const c_void {
         // SAFETY: the name ends with a zero.
         if self.broken { null() } else { unsafe { eglGetProcAddress(name.as_ptr()) } }
+    }
+
+    fn wide(&self) -> bool {
+        self.seen.wide.load(SeqCst)
     }
 
     fn begin(&mut self) -> bool {
@@ -287,6 +293,51 @@ fn spelar_pausar_och_byter() {
         dope_show_free(show);
     }
     assert!(seen.dropped.load(SeqCst), "sammanhanget släpps, efter att tråden har lämnat det");
+}
+
+/// Only a film in HDR on a surface in HDR is shown as HDR, and that is what the program is told.
+#[test]
+fn sager_om_bilden_visas_i_hdr() {
+    let tags = "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error";
+    let source = "color=red:s=320x180:r=25,format=yuv420p10le";
+    let film_hdr = Temp::with("visning-hdr.ts", &ffmpeg(&["-f", "lavfi", "-i", source, "-t", "20", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", tags, "-f", "mpegts"], &[]));
+    let (bright, (_plain, plain)) = (CString::new(film_hdr.0.clone()).unwrap(), film("green", 20));
+    let seen = Arc::new(Seen::default());
+    let show = start(&seen);
+    let told = |what: &str, right: i32| {
+        // The first pictures may be of what was before.
+        seen.wait(what, |_| numbers(show).hdr == right);
+        let count = seen.count();
+        seen.wait(what, |s| s.count() > count + 3);
+        assert_eq!(numbers(show).hdr, right, "{what}");
+        assert_eq!(numbers(show).hdr, right, "{what}: att fråga ändrar inget");
+    };
+    // SAFETY: according to the header file, and everything is released last.
+    unsafe {
+        let player = dope_new(c"finnsinte".as_ptr());
+        assert_eq!(dope_open(player, bright.as_ptr()), 0);
+        dope_show_player(show, player);
+        told("HDR på en vanlig yta", 0);
+        seen.wide.store(true, SeqCst);
+        told("HDR på en yta i HDR", 1);
+        dope_show_black(show, 1);
+        seen.wait("svart", |_| numbers(show).hdr == 0);
+        dope_show_black(show, 0);
+        told("bilden igen", 1);
+        // A picture that stands still is still in HDR.
+        dope_pause(player, 1);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(numbers(show).hdr, 1);
+        dope_pause(player, 0);
+        assert_eq!(dope_open(player, plain.as_ptr()), 0);
+        told("en vanlig film på samma yta", 0);
+        assert_eq!(dope_open(player, bright.as_ptr()), 0);
+        told("tillbaka", 1);
+        dope_show_player(show, null_mut());
+        seen.wait("ingen spelare", |_| numbers(show).hdr == 0);
+        dope_show_free(show);
+        dope_free(player);
+    }
 }
 
 /// If nothing can be shown the thread ends and says so, instead of staying with a still picture.

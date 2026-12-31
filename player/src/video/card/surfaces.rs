@@ -109,6 +109,10 @@ pub trait Session: Send + Sync + 'static {
     fn show(&self, _surface: usize, _visible: Visible) -> Result<Arc<dyn Shown>, &'static str> {
         Err("the GPU can't hand out its memory")
     }
+    /// What the log should say about the pictures shown directly, when it is out of the ordinary.
+    fn note(&self) -> Option<&'static str> {
+        None
+    }
     /// Hands the picture to `take`, or gives false when the GPU is not done yet.
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Res<bool>;
 
@@ -411,8 +415,9 @@ impl<S: System> Engine for Card<S> {
     }
 
     fn path(&self) -> Option<String> {
-        self.current.as_ref().filter(|_| self.direct)?;
-        Some(self.hinder.map_or("the picture is shown straight from the GPU".into(), |why| format!("the picture goes through the computer's memory: {why}")))
+        let current = self.current.as_ref().filter(|_| self.direct)?;
+        let fine = || current.shared.session.note().unwrap_or("the picture is shown straight from the GPU").into();
+        Some(self.hinder.map_or_else(fine, |why| format!("the picture goes through the computer's memory: {why}")))
     }
 
     fn waiting(&self) -> usize {

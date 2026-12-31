@@ -404,6 +404,53 @@ fn en_bild_pa_vagen_nar_servern_ar_langsam() {
     });
 }
 
+/// A file on a disk that is far away.
+struct Far {
+    file: std::io::Cursor<Vec<u8>>,
+    slow: Arc<AtomicBool>,
+}
+
+impl std::io::Read for Far {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.slow.swap(false, Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1300));
+        }
+        self.file.read(out)
+    }
+}
+
+impl std::io::Seek for Far {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// The log says what a slow seek in a file went to, and nothing extra about a quick one.
+#[test]
+fn langsam_spolning_i_fil_forklaras() {
+    let mkv = film(16, &["-g", "50", "-f", "matroska"]);
+    for sluggish in [true, false] {
+        let slow = Arc::new(AtomicBool::new(false));
+        let far = Far { file: std::io::Cursor::new(mkv.clone()), slow: slow.clone() };
+        let (mut asked, mut log, mut last) = (false, Vec::new(), 0);
+        watch_until(Source::File(Box::new(far)), 1.0, seconds(4.0), |player, time| {
+            if !asked && time > seconds(1.0) {
+                slow.store(sluggish, Ordering::SeqCst);
+                assert!(player.seek(11.0));
+                asked = true;
+            }
+            while let Some((number, _, event)) = player.event(last) {
+                last = number;
+                log.extend(Some(event.to_string()).filter(|e| e.starts_with("seek to")));
+            }
+        });
+        println!("{log:?}");
+        assert_eq!(log.len(), 1);
+        let told = log[0].contains(". It read ") && log[0].contains("the slowest read took 1.3") && log[0].contains("the first packet with picture came after 1.3");
+        assert_eq!((told, log[0].contains("It read")), (sluggish, sluggish), "{log:?}");
+    }
+}
+
 #[test]
 fn hls_film_gar_att_spola() {
     let options = ["-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", "900"];

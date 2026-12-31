@@ -1,6 +1,6 @@
 //! What is set during playback: offset of sound and text, seeking, one picture at a time and
 //! repeating between two times.
-use super::{EARLY, Event, Factor, Hop, Player, Poll, SECOND, State, ticks};
+use super::{EARLY, Event, Factor, Haul, Hop, Player, Poll, SECOND, State, ticks};
 use crate::audio::stretch::{FASTEST, SLOWEST};
 use std::time::{Duration, Instant};
 
@@ -206,7 +206,7 @@ impl Player {
         if done && state.stats.first_picture.is_some() && state.has_video {
             let unseen = state.hop.map_or(0, |hop| hop.unseen + 1);
             let (now, before) = (Instant::now(), state.hop);
-            state.hop = state.seek.map(|to| Hop { to, since: now, waited: state.waited, unseen, still: Hop::after(before.as_ref(), now), glimpsed: false });
+            state.hop = state.seek.map(|to| Hop { to, since: now, waited: state.waited, unseen, still: Hop::after(before.as_ref(), now), glimpsed: false, haul: Haul::default() });
         }
         drop(state);
         self.shared.changed.notify_all();

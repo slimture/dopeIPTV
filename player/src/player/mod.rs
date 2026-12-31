@@ -296,6 +296,28 @@ struct Hop {
     /// Since when the picture has stood still, and whether one on the way has been shown.
     still: Instant,
     glimpsed: bool,
+    haul: Haul,
+}
+
+/// What was read for a seek until its first packet with picture came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Haul {
+    pub bytes: u64,
+    pub jumps: u32,
+    /// The longest that one read took. It may have started before the seek.
+    pub slowest: Duration,
+    /// How long after the seek the packet came.
+    pub landed: Option<Duration>,
+}
+
+impl Haul {
+    fn read(&mut self, bytes: u64, jumps: u32, took: Duration) {
+        if self.landed.is_none() {
+            self.bytes += bytes;
+            self.jumps += jumps;
+            self.slowest = self.slowest.max(took);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1172,7 +1194,7 @@ impl Player {
             if let Some(hop) = s.hop.take() {
                 let took = now.saturating_duration_since(hop.since);
                 let server = s.waited.saturating_sub(hop.waited).min(took);
-                s.journal.add(Event::Jumped { to: hop.to as f64 / SECOND as f64, took, server, unseen: hop.unseen }, now);
+                s.journal.add(Event::Jumped { to: hop.to as f64 / SECOND as f64, took, server, unseen: hop.unseen, haul: hop.haul }, now);
             }
         }
         s.cross(now);
@@ -1466,8 +1488,10 @@ fn read(shared: &Shared, input: Source, number: u64) {
 
         let mut plain = None;
         let mut rests = false;
+        let (begun, mut jumps) = (Instant::now(), 0);
         let mut read = |demuxer: &mut Option<Auto>| -> Result<Chunk, String> {
             while let Some(jump) = demuxer.as_mut().and_then(Auto::next_jump) {
+                jumps += 1;
                 input.go(jump)?;
             }
             if let (Source::Net(feed), Some(demuxer)) = (&mut *input, &*demuxer) {
@@ -1526,6 +1550,7 @@ fn read(shared: &Shared, input: Source, number: u64) {
                     demuxer.finish();
                     // The end can be an answer on the way to the right place.
                     if let Some(jump) = demuxer.next_jump() {
+                        jumps += 1;
                         input.go(jump)?;
                         return Ok(Chunk::Data(0));
                     }
@@ -1548,7 +1573,11 @@ fn read(shared: &Shared, input: Source, number: u64) {
             _ => {}
         }
 
+        let took = begun.elapsed();
         let mut state = shared.lock();
+        if let Some(hop) = &mut state.hop {
+            hop.haul.read(if let Ok(Chunk::Data(size)) = result { size as u64 } else { 0 }, jumps, took);
+        }
         if state.epoch != epoch || state.queue.undo {
             continue; // Someone seeked or changed while we were reading.
         }
@@ -1753,6 +1782,9 @@ fn read(shared: &Shared, input: Source, number: u64) {
                         state.begins = time;
                     }
                     state.video.push_back(Timed { time, fresh, begins: false, item: packet, format });
+                    if let Some(hop) = &mut state.hop {
+                        hop.haul.landed.get_or_insert(hop.since.elapsed());
+                    }
                 } else {
                     state.sound_begun = true;
                     if let Some(base) = seam.known() {

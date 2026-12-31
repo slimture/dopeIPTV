@@ -197,6 +197,11 @@ impl Screen for Metal {
         self.hdr = on;
     }
 
+    // The layer is changed only when nothing is being drawn, so this is also how the latest picture was drawn.
+    fn wide(&self) -> bool {
+        self.order.as_ref().is_some_and(|order| order.dress.wide())
+    }
+
     fn size(&mut self, size: [i32; 2]) {
         self.size = size;
     }

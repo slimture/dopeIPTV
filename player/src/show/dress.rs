@@ -65,6 +65,11 @@ impl Dress {
         self.open().round
     }
 
+    /// Is the layer set for HDR?
+    pub(super) fn wide(&self) -> bool {
+        self.open().have.is_some()
+    }
+
     /// The next picture wants to be shown like this. True when the main thread is to run `visit`.
     pub(super) fn wish(&self, want: Look, now: Instant) -> bool {
         let mut s = self.open();
@@ -155,6 +160,7 @@ mod tests {
         let mut seen = None;
         assert!(dress.visit(|look| seen = look));
         assert_eq!((seen, dress.round()), (HDR, 1));
+        assert!(dress.wide());
         assert_eq!(dress.step(none, now), Step::Draw);
         // And back, at once.
         assert!(dress.wish(None, now));

@@ -1,8 +1,8 @@
 //! Seeking in a file. We work out where to read, the caller reads.
 //!
-//! If there is an index (Cues) it is used, even if it is at the end of the file. Otherwise the file
-//! is halved until the right cluster is found, and from there the last key frame before the time is
-//! searched for.
+//! If there is an index (Cues) it is used, even if it is at the end of the file. Otherwise we guess
+//! where the right cluster is from the times we know, closer every time, and from there the last key
+//! frame before the time is searched for.
 use super::{CLUSTER, CUES, MkvDemuxer, SEEK_HEAD, clamp, ebml, header, to_ticks};
 
 /// Closer than this we would rather read straight ahead than jump.
@@ -39,8 +39,10 @@ pub struct Seeking {
     heads: Vec<u64>,
     heads_read: usize,
     first_cluster: Option<u64>,
-    /// Position and time for the clusters we have read.
-    seen: Vec<(u64, i64)>,
+    /// Position, time and end for the clusters we have read. The end is zero when it is unknown.
+    seen: Vec<(u64, i64, u64)>,
+    /// Probes in this seek.
+    probes: u32,
     wrong: u32,
 }
 
@@ -89,6 +91,7 @@ impl MkvDemuxer {
         self.out.clear();
         self.streams.iter_mut().filter_map(|s| s.order.as_mut()).for_each(|o| o.reset());
         self.seeking.wrong = 0;
+        self.seeking.probes = 0;
         self.seeking.length = length;
         self.seeking.target = i64::try_from(time).unwrap_or(i64::MAX);
         if self.seeking.first_cluster.is_none() {
@@ -160,11 +163,33 @@ impl MkvDemuxer {
     }
 
     fn narrow(&mut self, low: u64, high: u64) {
-        if high <= low.saturating_add(SPAN) {
+        // No cluster starts inside the one at `low`, so there is nothing to look for there.
+        let next = self.seeking.seen.binary_search_by_key(&low, |c| c.0).map_or(low, |at| self.seeking.seen[at].2.max(low));
+        if high <= next.max(low.saturating_add(SPAN)) {
             return self.scan(low, u64::MAX, FIRST_STEP_BACK);
         }
-        let at = low + (high - low) / 2;
+        self.seeking.probes += 1;
+        // Every fourth halves, so that it ends soon also when the bit rate varies a lot.
+        let guess = if self.seeking.probes % 4 == 0 { None } else { self.guess(low, high, next) };
+        let at = guess.unwrap_or(low + (high - low) / 2).max(next);
         self.go(at, Step::Probe { low, high, at });
+    }
+
+    /// Where the cluster with the wanted time should start, if the bit rate is even between the times
+    /// that we know. Rather too early: from there the next cluster is one short read away.
+    fn guess(&self, low: u64, high: u64, next: u64) -> Option<u64> {
+        let seen = &self.seeking.seen;
+        let from = seen.binary_search_by_key(&low, |c| c.0).ok().map(|at| seen[at].1)?;
+        let (end, until) = match seen.get(seen.partition_point(|c| c.0 < high)) {
+            Some(after) => (after.0, after.1),
+            None => (self.segment_end.into_iter().chain(self.seeking.length).min()?, i64::try_from(self.duration?).ok()?),
+        };
+        let (part, whole) = (self.raw_target().checked_sub(from)?, until.checked_sub(from)?);
+        if part < 0 || part >= whole {
+            return None;
+        }
+        let ahead = (u128::from(end.saturating_sub(low)) * part as u128 / whole as u128) as u64;
+        Some(low + ahead.saturating_sub(next - low)).filter(|at| *at < high)
     }
 
     fn scan(&mut self, from: u64, until: u64, back: u64) {
@@ -215,14 +240,14 @@ impl MkvDemuxer {
     pub(super) fn cluster_time(&mut self, time: u64) {
         let Some(cluster) = &mut self.cluster else { return };
         cluster.time = Some(time);
-        let offset = cluster.offset;
+        let (offset, end) = (cluster.offset, cluster.end.unwrap_or(0));
         let ticks = to_ticks(clamp(i128::from(time) * i128::from(self.scale)));
         let seen = &mut self.seeking.seen;
         let at = seen.partition_point(|c| c.0 < offset);
         // Times that go backward would make the list useless.
         let fits = (at == 0 || seen[at - 1].1 <= ticks) && seen.get(at).is_none_or(|c| c.0 != offset && c.1 >= ticks);
         if fits {
-            seen.insert(at, (offset, ticks));
+            seen.insert(at, (offset, ticks, end));
         }
         if seen.len() > MAX_SEEN {
             let mut keep = false;

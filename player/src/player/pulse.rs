@@ -1,5 +1,6 @@
 //! Takes the pulse of the channel: how evenly data arrives, how large a reserve is needed for it not
 //! to stutter, and what has happened.
+use super::Haul;
 use super::unplayable::Role;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +39,7 @@ pub enum Event {
     /// Someone seeked here, in seconds, and this is how long it took until the first picture. Of that we
     /// waited this long for the server, and this many seeks before this one did not have time to show
     /// anything.
-    Jumped { to: f64, took: Duration, server: Duration, unseen: usize },
+    Jumped { to: f64, took: Duration, server: Duration, unseen: usize, haul: Haul },
     /// Data ran out.
     Stalled,
     /// It went on after this long, with this many seconds in reserve.
@@ -87,6 +88,9 @@ pub enum Event {
     OnlySound,
 }
 
+/// Seconds for a seek, from which the log says what they went to.
+const SLOW_SEEK: f64 = 1.0;
+
 impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
@@ -100,15 +104,19 @@ impl std::fmt::Display for Event {
                 if memory.behind > 0.0 { write!(f, ", is {:.1} s behind", memory.behind) } else { Ok(()) }
             }
             Self::FirstPicture(time) => write!(f, "first picture after {} ms", time.as_millis()),
-            Self::Jumped { to, took, server, unseen } => {
+            Self::Jumped { to, took, server, unseen, haul } => {
                 let (at, took, server) = (*to as u64, took.as_secs_f64(), server.as_secs_f64());
                 write!(f, "seek to {}:{:02}:{:02}: first picture after {took:.2} s", at / 3600, at / 60 % 60, at % 60)?;
                 write!(f, ", of which {server:.2} s waiting for the server and {:.2} s reading", (took - server).max(0.0))?;
                 match unseen {
-                    0 => Ok(()),
-                    1 => write!(f, ". One seek before it did not have time to show anything"),
-                    more => write!(f, ". {more} seeks before it did not have time to show anything"),
+                    0 => {}
+                    1 => write!(f, ". One seek before it did not have time to show anything")?,
+                    more => write!(f, ". {more} seeks before it did not have time to show anything")?,
                 }
+                // Where the time went is only interesting when there was a lot of it.
+                let (Haul { bytes, jumps, slowest, landed }, true) = (haul, took >= SLOW_SEEK) else { return Ok(()) };
+                write!(f, ". It read {:.1} MB in {jumps} jumps, the slowest read took {:.2} s", *bytes as f64 / 1e6, slowest.as_secs_f64())?;
+                landed.map_or(Ok(()), |landed| write!(f, " and the first packet with picture came after {:.2} s", landed.as_secs_f64()))
             }
             Self::Stalled => write!(f, "data ran out, waiting"),
             Self::Resumed { after, reserve } => {

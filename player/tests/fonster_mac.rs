@@ -86,7 +86,7 @@ mod mac {
         drawn: u64,
         times: [f64; 7],
         running: i32,
-        reserved: i32,
+        hdr: i32,
     }
     #[repr(C)]
     #[derive(Default)]
@@ -703,7 +703,9 @@ mod mac {
                 let longest = seen.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1e3).fold(0.0, f64::max);
                 let first = seen.first().map_or(-1.0, |t| t.saturating_duration_since(begun).as_secs_f64() * 1e3);
                 let wants = send!(i8; layer, c"wantsExtendedDynamicRangeContent") != 0;
-                let fine = is() == wide && wants == wide && seen.len() > 100;
+                let mut told = Numbers::default();
+                dope_show_get(show, &mut told, size_of::<Numbers>());
+                let fine = is() == wide && wants == wide && (told.hdr != 0) == wide && seen.len() > 100;
                 good &= fine;
                 println!(
                     "MÄTT HDR {}{name}: lagret {}, omställt efter {}, {} bilder syntes, första efter {first:.0} ms, längsta uppehåll {longest:.0} ms, skärmen visar nu {:.2} gånger vitt",

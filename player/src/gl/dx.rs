@@ -6,14 +6,18 @@
 //! OpenGL only has the textures while it copies them to its own. This way the decoder can get
 //! them right away, whoever wants to read the pixels never has to wait for the next picture, and
 //! the rest is drawn exactly as when the picture came through memory.
+//!
+//! In the first way some drivers let the lock wait for everything that the decoder has given the GPU.
+//! If that takes a large part of the time, the pictures that come after are handed over in the second way.
 use super::share::{functions, has};
-use crate::video::d3d11::direct::{Image, Luid, Sheets, Surface, Viewer, Way, refuse};
+use crate::video::d3d11::direct::{Image, Luid, Sheets, Surface, Viewer, Way, refuse, unfit};
 use crate::video::{self, Picture, Pixels};
 use std::any::Any;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 type Get<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 type Handle = *mut c_void;
@@ -77,6 +81,40 @@ const D3D11_IMAGE_KMT: u32 = 0x958c;
 const KEY: u64 = 0;
 /// How many milliseconds we wait for the lock. It is free when the picture gets here.
 const PATIENCE: u32 = 100;
+/// The fetching is judged after this long and this many pictures, and is slow when it takes more than
+/// one part in `SHARE` of the time.
+const JUDGE: Duration = Duration::from_secs(1);
+const FEWEST: u32 = 20;
+const SHARE: u32 = 3;
+
+pub const OTHER_WAY: &str = "the picture is shown straight from the GPU, in the other way because OpenGL waited too long for each one";
+pub const NO_OTHER: &str = "the picture is shown straight from the GPU, but OpenGL waits long for each one and has no other way";
+pub const BACK: &str = "the picture is shown straight from the GPU, in the first way again because the other one was no better";
+
+/// How long the fetching takes.
+struct Pace {
+    since: Instant,
+    spent: Duration,
+    count: u32,
+}
+
+impl Pace {
+    fn new() -> Self {
+        Self { since: Instant::now(), spent: Duration::ZERO, count: 0 }
+    }
+
+    /// The time for a picture, when it has been measured long enough and is too much.
+    fn add(&mut self, took: Duration) -> Option<Duration> {
+        self.spent += took;
+        self.count += 1;
+        let whole = self.since.elapsed();
+        if whole < JUDGE || self.count < FEWEST {
+            return None;
+        }
+        let done = std::mem::replace(self, Self::new());
+        (done.spent * SHARE > whole).then(|| done.spent / done.count)
+    }
+}
 
 /// A picture from the GPU that is opened here.
 struct Opened {
@@ -116,6 +154,15 @@ pub struct Share {
     /// A picture that is fetched before it is to be shown.
     next: Own,
     ahead: Option<Arc<Picture>>,
+    pace: Pace,
+    /// The way was changed because it was slow. Pictures made for either are then accepted, except
+    /// for a way that has failed.
+    turned: bool,
+    failed: Option<Way>,
+    /// What a picture took in the first way, until the other one has been compared with it.
+    before: Option<Duration>,
+    /// What the log should say about it.
+    note: Option<&'static str>,
 }
 
 /// Our own textures, and what they are made for.
@@ -183,7 +230,7 @@ impl Share {
                 (card.get_bytes)(LUID, luid.as_mut_ptr());
                 ((f.get_error)() == 0 && luid != [0; 8]).then_some(luid)
             });
-            let mut new = Self { f, interop, objects, way: None, luid, viewer: None, device: None, opened: Vec::new(), framebuffers: [0; 2], now: Own::default(), next: Own::default(), ahead: None };
+            let mut new = Self { f, interop, objects, way: None, luid, viewer: None, device: None, opened: Vec::new(), framebuffers: [0; 2], now: Own::default(), next: Own::default(), ahead: None, pace: Pace::new(), turned: false, failed: None, before: None, note: None };
             new.way = if new.interop.is_some() { Some(Way::Interop) } else { Some(Way::Mutex) };
             (new.f.gen_framebuffers)(2, new.framebuffers.as_mut_ptr());
             for own in [&mut new.now, &mut new.next] {
@@ -202,7 +249,35 @@ impl Share {
 
     /// Receives pictures from the GPU, or lets them go through memory.
     pub fn enable(&mut self, on: bool) {
-        self.viewer = self.way.filter(|_| on).map(|way| Viewer::new(self.luid, way));
+        self.viewer = self.way.filter(|_| on).map(|way| Viewer::new(self.luid, way, self.note));
+    }
+
+    fn accepts(&self, way: Way) -> bool {
+        self.viewer.is_some() && (self.way == Some(way) || self.turned && self.failed != Some(way))
+    }
+
+    /// Chooses another way for the pictures to come, when the one that is used takes too much time.
+    fn judge(&mut self, took: Duration) {
+        let Some(each) = self.pace.add(took) else { return };
+        match (self.way, self.before) {
+            (Some(Way::Interop), _) if self.note.is_none() => {
+                (self.turned, self.note) = if self.objects.is_some() { (true, Some(OTHER_WAY)) } else { (false, Some(NO_OTHER)) };
+                if self.turned {
+                    (self.way, self.before) = (Some(Way::Mutex), Some(each));
+                }
+            }
+            (Some(Way::Mutex), Some(before)) if each >= before => {
+                (self.way, self.before, self.note) = (Some(Way::Interop), None, Some(BACK));
+            }
+            _ => return,
+        }
+        self.enable(true);
+    }
+
+    /// The other way does not work here after all.
+    fn turn_back(&mut self) {
+        (self.failed, self.way, self.before, self.note) = (Some(Way::Mutex), Some(Way::Interop), None, Some(BACK));
+        self.enable(true);
     }
 
     /// Fetches the picture that comes next, while nothing is to be drawn. Some drivers let the lock
@@ -215,7 +290,7 @@ impl Share {
             return;
         }
         self.ahead = None;
-        let Some(surface) = surface(picture).filter(|s| self.viewer.is_some() && Some(s.image.way) == self.way) else { return };
+        let Some(surface) = surface(picture).filter(|s| self.accepts(s.image.way)) else { return };
         // If it does not work, `textures` finds that out when it is time, and chooses another way.
         // SAFETY: as stated above.
         if unsafe { self.copy(&surface.image, true) } {
@@ -237,19 +312,30 @@ impl Share {
         // SAFETY: as stated above.
         unsafe { self.sweep() };
         self.viewer.as_ref()?;
+        if self.turned && self.way == Some(Way::Mutex) && unfit() {
+            self.turn_back();
+        }
         let image = &surface(picture)?.image;
         // A picture that was made for the other way, or for another GPU, goes through memory.
-        if Some(image.way) != self.way {
+        if !self.accepts(image.way) {
             return None;
         }
         // SAFETY: as stated above.
         if unsafe { self.copy(image, false) } {
             return Some(self.now.textures);
         }
+        // One left over from before the way was changed.
+        if Some(image.way) != self.way {
+            return None;
+        }
         // The other way, if it exists, and otherwise memory for the rest.
         // SAFETY: as stated above.
         unsafe { self.close(true) };
-        self.way = self.way.filter(|way| *way == Way::Interop && self.objects.is_some()).map(|_| Way::Mutex);
+        if self.turned && self.way == Some(Way::Mutex) {
+            self.turn_back();
+            return None;
+        }
+        self.way = self.way.filter(|way| *way == Way::Interop && self.objects.is_some() && !self.turned).map(|_| Way::Mutex);
         if self.way.is_none() {
             refuse("OpenGL did not accept the GPU's memory");
         }
@@ -260,6 +346,18 @@ impl Share {
     /// Copies the picture to our own textures. What was bound is bound again, because whoever
     /// draws has already set up its surface.
     unsafe fn copy(&mut self, image: &Arc<Image>, ahead: bool) -> bool {
+        // Opening one takes time, but only once.
+        let known = self.opened.iter().any(|o| o.id == image.id);
+        let begun = Instant::now();
+        // SAFETY: as stated above.
+        let good = unsafe { self.fetch(image, ahead) };
+        if good && known {
+            self.judge(begun.elapsed());
+        }
+        good
+    }
+
+    unsafe fn fetch(&mut self, image: &Arc<Image>, ahead: bool) -> bool {
         let _held = image.hold();
         // SAFETY: the context is current.
         unsafe {

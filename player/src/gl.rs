@@ -852,6 +852,11 @@ impl Renderer {
         self.wide = wide;
     }
 
+    /// What `set_hdr` was told last.
+    pub(crate) fn hdr(&self) -> bool {
+        self.wide
+    }
+
     /// The viewer's colors, shape, zoom, crop and rotation, from the next `draw`.
     /// `own` is the file's rotation in quarter turns clockwise.
     pub fn set_view(&mut self, view: View, own: u8) {

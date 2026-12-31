@@ -121,7 +121,7 @@ class ShowNumbers(c.Structure):
     """See dope_show_numbers."""
     _fields_ = [("shown", c.c_uint64), ("drawn", c.c_uint64)] + [
         (name, c.c_double) for name in ("waiting_ms", "longest_ms", "late_ms", "lock_ms", "draw_ms", "swap_ms", "upload_ms")] + [
-        ("running", c.c_int32), ("reserved", c.c_int32)]
+        ("running", c.c_int32), ("hdr", c.c_int32)]
 
 
 WRITE = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_char_p, c.c_void_p, c.c_size_t)

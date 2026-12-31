@@ -188,6 +188,8 @@ pub struct Driver {
     /// Draws on another GPU.
     pub elsewhere: bool,
     pub refuse: Vec<Refuse>,
+    /// How many milliseconds the lock waits for the GPU, in each way.
+    pub slow: [u64; 2],
 }
 
 type Get = Box<dyn Fn(&CStr) -> *const c_void>;
@@ -343,10 +345,15 @@ fn objects(count: i32, list: *const *mut c_void) -> Vec<(u32, Arc<Texture>)> {
     HERE.with_borrow(|h| list.iter().map(|&o| h.objects.get(&(o as usize)).map(|o| (o.name, o.texture.clone())).expect("en öppnad textur")).collect())
 }
 
+fn wait(way: usize) {
+    std::thread::sleep(std::time::Duration::from_millis(HERE.with_borrow(|h| h.driver.slow[way])));
+}
+
 extern "C" fn lock(_: *mut c_void, count: i32, list: *const *mut c_void) -> i32 {
     if fails(1, Refuse::Lock) {
         return 0;
     }
+    wait(0);
     objects(count, list).iter().for_each(|(name, texture)| arrive(*name, texture));
     HERE.with_borrow_mut(|h| h.locks += 1);
     1
@@ -413,6 +420,7 @@ extern "C" fn acquire(memory: u32, key: u64, _: u32) -> u8 {
     if fails(5, Refuse::Acquire) {
         return 0;
     }
+    wait(1);
     let (name, texture) = behind(memory);
     arrive(name, &texture);
     HERE.with_borrow_mut(|h| h.locks += 1);

@@ -35,7 +35,7 @@ use crate::c::{self, Handle, Showing};
 use sight::Sight;
 use crate::gl::Renderer;
 use crate::protect::widevine::Stage;
-use crate::video::Picture;
+use crate::video::{Picture, Transfer};
 use std::ffi::{CStr, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{NonNull, null_mut};
@@ -62,7 +62,8 @@ pub trait Screen: Send {
     fn hdr(&mut self, _on: bool) {}
     /// The picture to be drawn next, or nothing. Called after `size`.
     fn picture(&mut self, _picture: Option<&Picture>) {}
-    /// True when the surface accepts PQ in BT.2020, as in `dope_gl_hdr`. Asked after `begin`.
+    /// True when the surface accepts PQ in BT.2020, as in `dope_gl_hdr`. Asked after `begin`, and after
+    /// `paint` about what was drawn there.
     fn wide(&self) -> bool {
         false
     }
@@ -164,7 +165,8 @@ pub struct Numbers {
     pub swap_ms: f64,
     pub upload_ms: f64,
     pub running: i32,
-    pub reserved: i32,
+    /// The latest picture went to the screen as HDR.
+    pub hdr: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -332,6 +334,7 @@ impl Show {
             // If something breaks the program is to be told, and not wait forever.
             let whole = catch_unwind(AssertUnwindSafe(|| serve(&own, &mut *screen, &tell)));
             let mut state = own.state();
+            state.numbers.hdr = 0;
             (state.numbers.running, state.since, state.attached, state.lent) = (0, None, (0, u64::MAX), false);
             own.settle(&mut state);
             drop(state);
@@ -442,7 +445,7 @@ impl Show {
         let waiting_ms = state.since.map_or(0.0, |since| ms(since.elapsed()));
         let n = &mut state.numbers;
         let now = Numbers { waiting_ms, ..*n };
-        *n = Numbers { shown: n.shown, drawn: n.drawn, running: n.running, ..Numbers::default() };
+        *n = Numbers { shown: n.shown, drawn: n.drawn, running: n.running, hdr: n.hdr, ..Numbers::default() };
         now
     }
 }
@@ -468,7 +471,10 @@ fn attach(shared: &Shared, screen: &mut dyn Screen) {
     drop(state);
     if window != attached {
         screen.window(window.0);
-        shared.state().attached = window;
+        let mut state = shared.state();
+        // Nothing has been drawn in the new one yet.
+        (state.attached, state.numbers.hdr) = (window, 0);
+        drop(state);
         shared.settled.notify_all();
     }
 }
@@ -611,8 +617,8 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
             Some(Err(_)) | None => {}
         }
         if loan.is_some() {
-            // The system has already shown the picture. We only count it.
-            state.redraw = false;
+            // The system has already shown the picture. We only count it, and do not know how it looks.
+            (state.redraw, state.numbers.hdr) = (false, 0);
             if let Some(since) = state.since.take() {
                 let zero = Duration::ZERO;
                 let mark = Mark { wanted: aim.take().unwrap_or(since), late, begun: now, lock: zero, draw: zero, swap: zero, upload: zero, handed: now, seen: None, era: state.era };
@@ -665,6 +671,7 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
         screen.hdr(hdr);
         screen.size(target.size);
         screen.picture(picture.picture());
+        let bright = picture.picture().is_some_and(|p| p.format.colours().transfer != Transfer::Sdr);
         // True when it is time to give up.
         let mut failed = || {
             let mut state = shared.state();
@@ -706,6 +713,7 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
             }
             stuck = None;
             state.numbers.drawn += 1;
+            state.numbers.hdr = (bright && screen.wide()).into();
             if since.is_some() {
                 state.since = None;
                 if hidden {
@@ -726,6 +734,7 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
         // SAFETY: the context is current, and the player is alive.
         unsafe { c::paint(renderer, if hidden { null_mut() } else { player.0 }, picture, framebuffer, target.size, turned) };
         let drawn = Instant::now();
+        let wide = bright && renderer.hdr();
         let upload = renderer.take_upload_time();
         let fine = screen.swap();
         // SAFETY: as above.
@@ -746,6 +755,7 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
 
         let mut state = shared.state();
         state.numbers.drawn += 1;
+        state.numbers.hdr = wide.into();
         if since.is_some() && hidden {
             state.since = None;
             state.forget();

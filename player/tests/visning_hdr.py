@@ -44,7 +44,7 @@ def step(what, seconds=1.5):
     pump(seconds)
     n = show.numbers
     print(f"{what}: {(n.shown - before.shown) / (time.monotonic() - begun):.1f} bilder/s, ritat {n.drawn - before.drawn}, "
-          f"längst {n.longest_ms:.0f} ms, sen {n.late_ms:.1f}, rita {n.draw_ms:.1f}, byte {n.swap_ms:.1f}, i gång {n.running}", flush=True)
+          f"längst {n.longest_ms:.0f} ms, sen {n.late_ms:.1f}, rita {n.draw_ms:.1f}, byte {n.swap_ms:.1f}, i gång {n.running}, HDR {n.hdr}", flush=True)
 
 
 pump(0.5)

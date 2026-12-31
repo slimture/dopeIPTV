@@ -7,7 +7,7 @@
 use std::any::Any;
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::video::card::pixels::{Shelves, black};
@@ -27,16 +27,19 @@ pub enum Way {
     Mutex,
 }
 
-/// Those drawing right now: on which GPU, if they know it, and how they reach the textures.
-static VIEWERS: Mutex<Vec<(Option<Luid>, Way)>> = Mutex::new(Vec::new());
+/// Someone drawing: on which GPU, if they know it, how they reach the textures, and what the log should
+/// say about it when it is out of the ordinary.
+type Drawing = (Option<Luid>, Way, Option<&'static str>);
+
+static VIEWERS: Mutex<Vec<Drawing>> = Mutex::new(Vec::new());
 
 /// Someone who can draw directly, as long as this exists.
-pub struct Viewer((Option<Luid>, Way));
+pub struct Viewer(Drawing);
 
 impl Viewer {
-    pub fn new(luid: Option<Luid>, way: Way) -> Self {
-        lock(&VIEWERS).push((luid, way));
-        Self((luid, way))
+    pub fn new(luid: Option<Luid>, way: Way, note: Option<&'static str>) -> Self {
+        lock(&VIEWERS).push((luid, way, note));
+        Self((luid, way, note))
     }
 }
 
@@ -56,12 +59,29 @@ pub fn refuse(why: &'static str) {
     *lock(&REFUSED) = Some(why);
 }
 
+/// No texture could be made for `Way::Mutex`.
+static UNFIT: AtomicBool = AtomicBool::new(false);
+
+/// Has that happened since the last time someone asked?
+pub fn unfit() -> bool {
+    UNFIT.swap(false, Ordering::Relaxed)
+}
+
+fn viewer(viewers: &[Drawing], luid: Luid) -> Option<&Drawing> {
+    // The one that does not know its GPU gets to try: if it does not work it says so at the first picture.
+    viewers.iter().find(|(own, ..)| own.is_none_or(|own| own == luid))
+}
+
+/// What the log should say about how the pictures are drawn, when it is out of the ordinary.
+pub fn note(luid: Luid) -> Option<&'static str> {
+    viewer(&lock(&VIEWERS), luid)?.2
+}
+
 /// How the pictures from the GPU are to be handed out right now, or why they cannot be drawn from there.
 fn way(luid: Luid) -> Result<Way, &'static str> {
     let viewers = lock(&VIEWERS);
-    // The one that does not know its GPU gets to try: if it does not work it says so at the first picture.
-    match viewers.iter().find(|(own, _)| own.is_none_or(|own| own == luid)) {
-        Some(&(_, way)) => Ok(way),
+    match viewer(&viewers, luid) {
+        Some(&(_, way, _)) => Ok(way),
         None if viewers.is_empty() => Err(lock(&REFUSED).unwrap_or("OpenGL has not started drawing")),
         None => Err("OpenGL draws on another GPU"),
     }
@@ -138,6 +158,9 @@ impl Pool {
             None if shelf.full || shelf.made >= most(width, height, deep) => return Err(FULL),
             None => {
                 let Ok(sheets) = make(way) else {
+                    if way == Way::Mutex && shelf.made == 0 {
+                        UNFIT.store(true, Ordering::Relaxed);
+                    }
                     shelf.full = true;
                     return Err(FULL);
                 };

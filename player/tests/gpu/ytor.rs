@@ -33,6 +33,8 @@ pub enum Fail {
     Export,
     /// The GPU has no room for a picture for OpenGL.
     Room,
+    /// No texture can be made for the other way.
+    Locked,
     /// The GPU does not split the picture.
     Split,
     /// The GPU disappears while the picture is being split.
@@ -289,6 +291,9 @@ impl<L: Language> Session for FakeSession<L> {
         }
         let world = &self.world;
         let shown = self.pool.take(dxgl::LUID, &self.needs, visible, |way| {
+            if way == dopeplayer::video::d3d11::direct::Way::Mutex {
+                world.fails(Fail::Locked, 0)?;
+            }
             world.fails(Fail::Room, world.rooms.fetch_add(1, Ordering::Relaxed))?;
             Ok(Arc::new(FakeSheets::new(world, way, self.needs.depth > 8, (visible.2, visible.3))))
         })?;
@@ -297,6 +302,10 @@ impl<L: Language> Session for FakeSession<L> {
         let sheets = (&*shown.image.sheets as &dyn std::any::Any).downcast_ref::<FakeSheets>().unwrap();
         sheets.fill(&picture, visible, world.setup.late);
         Ok(shown)
+    }
+
+    fn note(&self) -> Option<&'static str> {
+        dopeplayer::video::d3d11::direct::note(dxgl::LUID)
     }
 
     fn read(&self, stage: usize, take: &mut dyn FnMut(Mapped)) -> Result<bool, Fault> {

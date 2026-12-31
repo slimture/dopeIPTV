@@ -174,6 +174,34 @@ fn opengl_sager_nej() {
     }
 }
 
+/// The lock waits long for every picture: the other way is taken without any picture being wrong or
+/// going through memory. If that one is no better, or does not work, the first one is used again.
+#[test]
+fn langsamt_las_byter_satt() {
+    let _turn = Turn::take();
+    let packets = film("160x96", 200, &[]);
+    let slow = |slow: [u64; 2]| Driver { slow, ..both() };
+    let cases = [
+        (slow([25, 0]), None, 200, vec![dx::OTHER_WAY], vec![dx::BACK, dx::NO_OTHER]),
+        (slow([25, 20]), None, 200, vec![dx::OTHER_WAY, dx::BACK], vec![dx::NO_OTHER]),
+        (Driver { objects: false, ..slow([25, 0]) }, None, 200, vec![dx::NO_OTHER], vec![dx::OTHER_WAY]),
+        (Driver { refuse: vec![Refuse::Import(0)], ..slow([25, 0]) }, None, 150, vec![dx::OTHER_WAY, dx::BACK], vec![]),
+        (Driver { refuse: vec![Refuse::Acquire(9)], ..slow([25, 0]) }, None, 150, vec![dx::OTHER_WAY, dx::BACK], vec![]),
+        (slow([25, 0]), Some((Fail::Locked, 0)), 150, vec!["the memory on the GPU was not enough for a picture", dx::BACK], vec![dx::OTHER_WAY]),
+        (slow([0, 0]), None, 200, vec![DIRECT], vec![dx::OTHER_WAY, dx::BACK, dx::NO_OTHER]),
+    ];
+    for (driver, fail, least, said, unsaid) in cases {
+        let what = format!("{driver:?}");
+        let (mut renderer, mut screen) = screen(driver);
+        let (_, out) = draw(Codec::H264, &packets, Setup { fail, ..Setup::default() }, &mut renderer, &mut screen, &what);
+        let direct: usize = out.lines().find_map(|l| l.split_once(" of 200 pictures were drawn straight")).unwrap().0.trim().parse().unwrap();
+        assert!(direct >= least, "{what}: {out}");
+        assert!(said.iter().all(|text| out.contains(text)) && !unsaid.iter().any(|text| out.contains(text)), "{what}: {out}");
+        drop(renderer);
+        assert_eq!(dxgl::left(), 0, "{what}");
+    }
+}
+
 /// Every step on the GPU fails.
 #[test]
 fn kortet_sager_nej() {

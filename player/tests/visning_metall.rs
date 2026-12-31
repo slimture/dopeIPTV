@@ -64,7 +64,7 @@ struct Numbers {
     drawn: u64,
     times: [f64; 7],
     running: i32,
-    reserved: i32,
+    hdr: i32,
 }
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -508,6 +508,7 @@ fn bilden_ar_den_som_metalritaren_ger() {
                 wait(name, show, || shown(player) > 20);
                 let (w, h, seen) = still(show, &layer);
                 assert_eq!((w, h), (700, 500));
+                assert_eq!(numbers(show).hdr, 0, "{name}: lagret ställdes aldrig om");
                 dope_show_player(show, null_mut());
                 assert_eq!(dope_metal_draw(metal, player, other.0, 700, 500), 1);
                 let (.., right) = other.read();
@@ -708,11 +709,14 @@ fn byter_pausar_och_andrar_storlek() {
 
         // Another layer, and the size goes along to it.
         assert_eq!(dope_show_window(show, other.0 as u64, 5000), 1);
+        // A question to the old one may still be on its way in its own thread, as before the pause.
+        std::thread::sleep(Duration::from_millis(100));
         let asked = layer.asked();
         wait("det nya lagret", show, || blue(colour(show, &other)));
         assert_eq!((layer.asked(), still(show, &other).0), (asked, 128));
         assert!(layer.vanishes(), "visningen har kvar det gamla lagret");
         assert_eq!(dope_show_window(show, 0, 5000), 1);
+        std::thread::sleep(Duration::from_millis(100));
         let asked = other.asked();
         dope_show_redraw(show);
         std::thread::sleep(Duration::from_millis(200));
