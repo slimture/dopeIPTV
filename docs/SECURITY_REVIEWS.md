@@ -2704,3 +2704,20 @@ can already have:
 The same steps, environment and rights build the .dmg as before; releases
 are not touched (`tests/test_nightly_workflow.py`). No new host, secret or
 dependency.
+
+## December 2026 - recording on the server, look-alike channels, and three wishes (testing)
+
+What a paired device may record, *Review channels*' proposals, With catch-up
+among TV's categories, a download from the player's menu, and the highest
+picture quality of YouTube and the like:
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| Home server | A device that may record can start work on the owner's computer and account | medium | Off for every device until the owner turns it on, on the server or as its admin; never for a kids device, a browser or a player's login; turned off, its open event streams end (`tests/test_server_api_rec.py`) |
+| Look-alike channels | A provider's names could be made to join two stations, or to run away | low | A proposal is never applied by itself; names are cut to `TEXT_MAX`, a group to `PROPOSAL_MAX`; only digests and stream ids are kept, as before |
+| Locks | With catch-up reads the whole list | low | Hidden and locked categories are left out as in All (`tests/test_catchup_row.py`) |
+| One connection | A download asked for while its film plays needs a second connection | medium | The same question as everywhere: it waits until the account is free unless the person says otherwise (`tests/test_downloads_window.py`) |
+| yt-dlp | A chosen quality goes into its arguments | info | One of four numbers of the app's own (`HEIGHTS`), anything else read as 1080 |
+| Private viewing | The menu could offer to keep what is watched privately | low | It offers nothing then |
+
+No new host, secret or dependency.
