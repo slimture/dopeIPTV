@@ -199,6 +199,8 @@
   "update_status": "Update verfügbar ({version})",
   "setting_deinterlace": "Deinterlacing",
   "setting_sharpen": "Schärfen",
+  "setting_hdr_screen": "HDR auf HDR-Bildschirmen",
+  "setting_hdr_screen_hint": "Filme und Sender in HDR werden in HDR gezeigt, wenn der Bildschirm es kann. Sonst werden sie in ein gewöhnliches Bild umgerechnet. Das ist neu: Schalte es aus, wenn Farben oder Helligkeit falsch aussehen. Linux braucht Wayland, ein Mac die Wahl Metal.",
   "setting_tonemapping": "HDR-Tonemapping",
   "setting_hwdec": "Hardware-Dekodierung",
   "setting_hwdec_hint": "Bei Aus dekodiert der Prozessor: Das funktioniert überall, aber 4K kann für einen älteren Computer zu viel sein. Bei An - sicher dekodiert die Grafikkarte und kopiert jedes Bild zurück; An - direkt lässt das Bild den ganzen Weg auf der Grafikkarte, mit der wenigsten Arbeit. Wird das Bild dann schwarz oder fehlerhaft, wieder Aus wählen.",

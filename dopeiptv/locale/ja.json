@@ -199,6 +199,8 @@
   "update_status": "アップデートが利用可能です（{version}）",
   "setting_deinterlace": "インターレース解除",
   "setting_sharpen": "シャープ化",
+  "setting_hdr_screen": "HDR 画面で HDR 表示",
+  "setting_hdr_screen_hint": "HDR の映画やチャンネルを、画面が対応していれば HDR で表示します。対応していなければ通常の映像に変換します。新しい機能です。色や明るさがおかしいときはオフにしてください。Linux では Wayland、Mac では Metal の選択が必要です。",
   "setting_tonemapping": "HDRトーンマッピング",
   "setting_hwdec": "ハードウェアデコード",
   "setting_hwdec_hint": "オフではプロセッサーがデコードします。どこでも動きますが、古いコンピューターでは4Kが重すぎることがあります。オン — 安全ではグラフィックカードがデコードし、各フレームをメモリに戻します。オン — ダイレクトでは映像が最後までグラフィックカード上に残り、負荷が最も小さくなります。映像が黒くなったり乱れたりしたら、オフに戻してください。",

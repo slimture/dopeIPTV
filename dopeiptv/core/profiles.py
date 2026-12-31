@@ -160,7 +160,7 @@ OWN_STORES = {
 SHARED_EXAMPLES = ("playlists", "active_playlist", "recording_jobs", "recordings_dir",
                    "series_rules_abc", "category_overrides_abc", "channel_overrides_abc",
                    "cast_devices", "kodi_devices", "nerd_enabled", "nerd_proxy",
-                   "stream_format", "hwdec_mode", "mac_picture", "volume",
+                   "stream_format", "hwdec_mode", "mac_picture", "hdr_screen", "volume",
                    "volume_music", "volume_radio", "sound_beside_video",
                    "window_geometry", "splitter_state", "language",
                    "parental_pin_hash", "parental_salt", "epg_delay_min",

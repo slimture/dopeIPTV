@@ -199,6 +199,8 @@
   "update_status": "Aggiornamento disponibile ({version})",
   "setting_deinterlace": "Deinterlaccia",
   "setting_sharpen": "Nitidezza",
+  "setting_hdr_screen": "HDR sugli schermi HDR",
+  "setting_hdr_screen_hint": "Film e canali in HDR si vedono in HDR se lo schermo può. Altrimenti vengono convertiti in un’immagine normale. È una novità: disattivalo se colori o luminosità sembrano sbagliati. Linux richiede Wayland, un Mac la scelta Metal.",
   "setting_tonemapping": "Tone mapping HDR",
   "setting_hwdec": "Decodifica hardware",
   "setting_hwdec_hint": "Con Off decodifica il processore: funziona ovunque, ma il 4K può essere troppo per un computer datato. On — sicura fa decodificare la scheda grafica e ricopia ogni immagine; On — diretta tiene l'immagine sulla scheda grafica fino in fondo, con il minimo lavoro. Se poi l'immagine diventa nera o ha difetti, torna su Off.",

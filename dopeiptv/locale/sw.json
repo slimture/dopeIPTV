@@ -199,6 +199,8 @@
   "update_status": "Sasisho linapatikana ({version})",
   "setting_deinterlace": "Deinterlace",
   "setting_sharpen": "Ng'arisha",
+  "setting_hdr_screen": "HDR kwenye skrini za HDR",
+  "setting_hdr_screen_hint": "Filamu na chaneli za HDR huonyeshwa kwa HDR ikiwa skrini inaweza. Vinginevyo hubadilishwa kuwa picha ya kawaida. Hii ni mpya: izime ikiwa rangi au mwangaza unaonekana vibaya. Linux inahitaji Wayland, na Mac inahitaji chaguo la Metal.",
   "setting_tonemapping": "Uchoraji-toni wa HDR",
   "setting_hwdec": "Usimbuaji wa maunzi",
   "setting_hwdec_hint": "Ikiwa Imezimwa, kichakataji husimbua: hufanya kazi kila mahali, lakini 4K inaweza kuwa nzito kwa kompyuta ya zamani. Imewashwa — salama: kadi ya michoro husimbua na kila picha hunakiliwa kurudi; Imewashwa — moja kwa moja: picha hubaki kwenye kadi ya michoro njia nzima, kazi ndogo zaidi. Picha ikiwa nyeusi au ikiharibika, chagua Imezimwa tena.",

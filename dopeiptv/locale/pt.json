@@ -199,6 +199,8 @@
   "update_status": "Atualização disponível ({version})",
   "setting_deinterlace": "Desentrelaçar",
   "setting_sharpen": "Nitidez",
+  "setting_hdr_screen": "HDR em telas HDR",
+  "setting_hdr_screen_hint": "Filmes e canais em HDR aparecem em HDR se a tela puder. Caso contrário, são convertidos em imagem comum. É novo: desative se as cores ou o brilho parecerem errados. O Linux precisa do Wayland, e um Mac, da opção Metal.",
   "setting_tonemapping": "Mapeamento de tons HDR",
   "setting_hwdec": "Decodificação por hardware",
   "setting_hwdec_hint": "Desligado: o processador decodifica. Funciona em qualquer lugar, mas o 4K pode ser demais para um computador mais antigo. Ligado — seguro: a placa de vídeo decodifica e copia cada imagem de volta; Ligado — direto: a imagem fica na placa de vídeo o caminho todo, com o menor trabalho. Se a imagem ficar preta ou com falhas, volte para Desligado.",

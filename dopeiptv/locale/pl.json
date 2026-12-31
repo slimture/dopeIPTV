@@ -199,6 +199,8 @@
   "update_status": "Dostępna aktualizacja ({version})",
   "setting_deinterlace": "Usuwanie przeplotu",
   "setting_sharpen": "Wyostrzanie",
+  "setting_hdr_screen": "HDR na ekranach HDR",
+  "setting_hdr_screen_hint": "Filmy i kanały w HDR są pokazywane w HDR, jeśli ekran to potrafi. W przeciwnym razie są przeliczane na zwykły obraz. To nowość: wyłącz, jeśli kolory lub jasność wyglądają źle. Linux wymaga Wayland, a Mac wyboru Metal.",
   "setting_tonemapping": "Mapowanie tonów HDR",
   "setting_hwdec": "Dekodowanie sprzętowe",
   "setting_hwdec_hint": "Przy Wyłączone dekoduje procesor: działa wszędzie, ale 4K może być za ciężkie dla starszego komputera. Włączone — bezpieczne: dekoduje karta graficzna, a każda klatka jest kopiowana z powrotem; Włączone — bezpośrednie: obraz zostaje na karcie graficznej przez całą drogę, najmniej pracy. Jeśli obraz zrobi się czarny lub zacznie się psuć, wybierz znowu Wyłączone.",

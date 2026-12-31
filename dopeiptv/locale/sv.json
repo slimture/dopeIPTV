@@ -199,6 +199,8 @@
   "update_status": "Uppdatering tillgänglig ({version})",
   "setting_deinterlace": "Avfläta",
   "setting_sharpen": "Skärpa",
+  "setting_hdr_screen": "HDR på HDR-skärmar",
+  "setting_hdr_screen_hint": "Filmer och kanaler i HDR visas i HDR om skärmen klarar det. Annars räknas de om till vanlig bild. Det här är nytt: stäng av om färger eller ljusstyrka ser fel ut. Linux behöver Wayland, och en Mac behöver valet Metal.",
   "setting_tonemapping": "HDR-tonemappning",
   "setting_hwdec": "Hårdvaruavkodning",
   "setting_hwdec_hint": "Av låter processorn avkoda: det fungerar överallt, men 4K kan bli för tungt för en äldre dator. På - säker låter grafikkortet avkoda och kopierar tillbaka varje bild; På - direkt behåller bilden på grafikkortet hela vägen, minst arbete. Blir bilden då svart eller hackar, välj Av igen.",

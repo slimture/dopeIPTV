@@ -398,6 +398,10 @@ def build_audio(ctx: SettingsContext) -> None:
     c.row(tr("setting_deinterlace"), deint_box, tr("setting_deinterlace_hint"),
           search="deinterlace interlaced 1080i 576i combing grainy lines")
     c.row(tr("setting_sharpen"), sharpen_box)
+    def hdr_stored() -> bool:
+        return video_mode.is_hdr(win.settings.value(video_mode.HDR_KEY, ""))
+    hdr_box = c.toggle(tr("setting_hdr_screen"), hdr_stored(), tr("setting_hdr_screen_hint"))
+    ctx.shown.add(hdr_box, hdr_stored, video_mode.HDR_KEY)
     c.row(tr("setting_tonemapping"), tonemap_box)
     nerd_link(c, "set_link_picture",
               [tr("nerd_spdif"), tr("nerd_sync"), tr("nerd_interpolation"),
@@ -480,6 +484,11 @@ def build_audio(ctx: SettingsContext) -> None:
             if video_mode.choose_mac_way(mac_box.currentData()):
                 from ..media.video_thread import mac_way_chosen
                 mac_way_chosen()
+        if hdr_box.isChecked() != video_mode.is_hdr(win.settings.value(video_mode.HDR_KEY, "")):
+            put(video_mode.HDR_KEY, "true" if hdr_box.isChecked() else "false")
+            video_mode.choose_hdr(hdr_box.isChecked())
+            from ..media.show_thread import hdr_chosen
+            hdr_chosen()
         # Written only once changed: never written reads as the default, Off.
         if deint_box.currentData() != deinterlace.mode(win.settings.value(deinterlace.KEY)):
             put(deinterlace.KEY, deinterlace.stored(deint_box.currentData()))

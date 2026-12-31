@@ -702,6 +702,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "update_status": {"en": "Update available ({version})"},
     "setting_deinterlace": {"en": "Deinterlace"},
     "setting_sharpen": {"en": "Sharpen"},
+    "setting_hdr_screen": {"en": "HDR on HDR screens"},
+    "setting_hdr_screen_hint": {"en": "Films and channels in HDR are shown in HDR where the screen can. Otherwise they are made over to an ordinary picture. This is new: turn it off if the colours or the brightness look wrong. Linux needs Wayland, and a Mac needs the choice Metal."},
     "setting_tonemapping": {"en": "HDR tone-mapping"},
     "setting_hwdec": {"en": "Hardware decoding"},
     "setting_hwdec_hint": {"en": "Off lets the processor decode: it works everywhere, but 4K can be too much for an older computer. On - safe lets the graphics card decode and copies each picture back; On - direct keeps the picture on the graphics card all the way, the least work. If the picture then goes black or glitches, choose Off again."},

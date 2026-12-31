@@ -199,6 +199,8 @@
   "update_status": "Có bản cập nhật ({version})",
   "setting_deinterlace": "Khử xen kẽ",
   "setting_sharpen": "Làm sắc nét",
+  "setting_hdr_screen": "HDR trên màn hình HDR",
+  "setting_hdr_screen_hint": "Phim và kênh HDR được hiển thị bằng HDR nếu màn hình hỗ trợ. Nếu không, chúng được chuyển thành hình ảnh thường. Đây là tính năng mới: hãy tắt nếu màu sắc hoặc độ sáng trông sai. Linux cần Wayland, còn Mac cần chọn Metal.",
   "setting_tonemapping": "Ánh xạ tông màu HDR",
   "setting_hwdec": "Giải mã phần cứng",
   "setting_hwdec_hint": "Khi Tắt, bộ xử lý giải mã: chạy được ở mọi nơi, nhưng 4K có thể quá nặng với máy tính cũ. Bật — an toàn: card đồ họa giải mã và mỗi khung hình được sao chép ngược lại; Bật — trực tiếp: hình ảnh ở lại trên card đồ họa suốt đường đi, ít việc nhất. Nếu hình bị đen hoặc lỗi, hãy chọn lại Tắt.",

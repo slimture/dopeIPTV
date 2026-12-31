@@ -199,6 +199,8 @@
   "update_status": "有可用更新 ({version})",
   "setting_deinterlace": "去隔行",
   "setting_sharpen": "锐化",
+  "setting_hdr_screen": "在 HDR 屏幕上显示 HDR",
+  "setting_hdr_screen_hint": "屏幕支持时，HDR 影片和频道以 HDR 显示；否则转换为普通画面。这是新功能：如果颜色或亮度不对，请关闭。Linux 需要 Wayland，Mac 需要选择 Metal。",
   "setting_tonemapping": "HDR 色调映射",
   "setting_hwdec": "硬件解码",
   "setting_hwdec_hint": "关闭时由处理器解码：处处可用，但对较旧的电脑来说 4K 可能太吃力。开启 - 安全：由显卡解码，每帧再复制回内存；开启 - 直通：画面始终留在显卡上，开销最小。若画面变黑或出现故障，请重新选择关闭。",

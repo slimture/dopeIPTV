@@ -191,9 +191,11 @@ its place with the core and its stream left alone; the setting `mac_picture`
 goes the same way, and `DOPEIPTV_VIDEO_METAL=0` switches it off. What follows
 is that OpenGL.
 
-HDR is made over to an ordinary picture everywhere. `DOPEIPTV_HDR=1` hands it to
-the screen as it is (`show_thread._hdr`), to be tried on Metal, Wayland and
-Windows; it is off until it has been seen on an HDR screen.
+HDR is made over to an ordinary picture until Settings > Picture and sound > HDR
+on HDR screens is on (`hdr_screen`; `DOPEIPTV_HDR=1` or `0` goes before it). Then it
+goes to the screen as it is on Metal, Wayland and Windows (`show_thread.sync_hdr`).
+Off by default until it has been seen on real HDR screens. On a Mac the layer says
+whether it is in HDR (Stats for nerds, On screen); elsewhere the player does not.
 
 macOS: Qt's own context cannot be used on the render thread there - its
 `makeCurrent` puts the context on the window's view

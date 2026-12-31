@@ -13,6 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PyQt6.QtWidgets import QApplication
 
+from dopeiptv.core import video_mode
 from dopeiptv.media import show_thread, video_macos as vm, video_thread as vt
 from dopeiptv.media.video_thread import _Target
 from tests.test_video_macos import _make as mac_context, _QWindow
@@ -351,20 +352,100 @@ def test_how_long_the_app_held_the_lock_is_told_once(monkeypatch):
     assert not lock.acquire(0.5) and lock.longest_ms() == 0.0
 
 
-def test_hdr_is_left_alone_until_it_is_asked_for(monkeypatch):
-    monkeypatch.delenv(show_thread.HDR_ENV, raising=False)
-    assert not show_thread.hdr_wanted()
-    monkeypatch.setenv(show_thread.HDR_ENV, "1")
-    assert show_thread.hdr_wanted()
-    show = Show()
-    monkeypatch.setattr(show_thread.sys, "platform", "linux")
-    show_thread.ShowRenderer._hdr(show, None)
-    assert show.told == [("hdr", True)]
-    # A Mac drawn with OpenGL, or with no screen that shows it, is never told.
-    show = Show()
+@pytest.fixture
+def hdr(monkeypatch):
+    """HDR chosen or not, as the settings say it; as it was afterwards."""
+    monkeypatch.delenv(video_mode.HDR_ENV, raising=False)
+    monkeypatch.setitem(video_mode._state, "hdr", "")
+    monkeypatch.setattr(show_thread, "_LIVE", show_thread.weakref.WeakSet())
+    return monkeypatch
+
+
+def _screens(monkeypatch, *rooms):
+    def screen(room):
+        return NS(maximumPotentialExtendedDynamicRangeColorComponentValue=lambda: room)
     monkeypatch.setattr(show_thread.sys, "platform", "darwin")
-    show_thread.ShowRenderer._hdr(show, NS(metal=False))
-    monkeypatch.setitem(show_thread.sys.modules, "AppKit", NS(NSScreen=NS(screens=lambda: [
-        NS(maximumPotentialExtendedDynamicRangeColorComponentValue=lambda: 1.0)])))
-    show_thread.ShowRenderer._hdr(show, NS(metal=True))
-    assert show.told == []
+    monkeypatch.setitem(show_thread.sys.modules, "AppKit", NS(NSScreen=NS(screens=lambda: [screen(x) for x in rooms])))
+    return screen
+
+
+def _told_hdr(show):
+    return [each[1] for each in show.told if each[0] == "hdr"]
+
+
+def test_hdr_is_off_until_chosen_and_the_environment_goes_first(hdr):
+    assert not video_mode.hdr()
+    for value, on in (("true", True), ("false", False), ("", False), (None, False), (True, True), ("nonsense", False)):
+        video_mode.choose_hdr(value)
+        assert video_mode.hdr() is on
+    hdr.setenv(video_mode.HDR_ENV, "1")
+    assert video_mode.hdr()
+    video_mode.choose_hdr("true")
+    hdr.setenv(video_mode.HDR_ENV, "0")
+    assert not video_mode.hdr()
+
+
+def test_hdr_goes_on_and_off_at_once_with_the_picture_left_playing(hdr, made):
+    r, show, _core = made
+    hdr.setattr(show_thread.sys, "platform", "linux")
+    hdr.setattr(show_thread.QGuiApplication, "platformName", staticmethod(lambda: "wayland"))
+    show_thread._LIVE.add(r)
+    show_thread.hdr_chosen()
+    assert not show.told and r.hdr_shown() is False
+    video_mode.choose_hdr("true")
+    show_thread.hdr_chosen()
+    show_thread.hdr_chosen()
+    assert show.told == [("hdr", True), ("redraw",)]
+    assert r.hdr_shown() is None                    # the player does not say how the screen is
+    video_mode.choose_hdr("false")
+    show_thread.hdr_chosen()
+    assert _told_hdr(show) == [True, False] and r.hdr_shown() is False
+
+
+def test_hdr_is_never_told_on_x11_nor_with_a_macs_opengl(hdr, made):
+    r, show, _core = made
+    video_mode.choose_hdr("true")
+    hdr.setattr(show_thread.sys, "platform", "linux")
+    hdr.setattr(show_thread.QGuiApplication, "platformName", staticmethod(lambda: "xcb"))
+    r.sync_hdr()
+    _screens(hdr, 16.0)
+    r._gl = NS(metal=False, lock_held_ms=lambda: 0.0, shown_by=lambda s: None)
+    r.sync_hdr()
+    assert not show.told
+
+
+def test_hdr_on_a_mac_follows_the_screen_the_picture_is_on(hdr, made):
+    r, show, _core = made
+    screen, in_hdr = _screens(hdr, 1.0, 1.0), [False]
+    r._gl = NS(metal=True, in_hdr=lambda: in_hdr[0], lock_held_ms=lambda: 0.0, shown_by=lambda s: None)
+    video_mode.choose_hdr("true")
+    r.sync_hdr()
+    assert not show.told                            # no screen here shows it
+    on = [screen(16.0)]
+    window = NS(nsview=NS(window=lambda: NS(screen=lambda: on[0])))
+    r._window = window
+    r._look()                                       # looked at every two seconds
+    assert _told_hdr(show) == [True] and r.hdr_shown() is False     # an ordinary film
+    in_hdr[0] = True
+    assert r.hdr_shown() is True
+    on[0] = screen(1.0)                             # dragged to an ordinary screen
+    r._look()
+    assert _told_hdr(show) == [True, False] and r.hdr_shown() is False
+    # AppKit that does not answer is an ordinary screen.
+    hdr.setitem(show_thread.sys.modules, "AppKit", None)
+    r.sync_hdr()
+    assert _told_hdr(show) == [True, False]
+    r._window = None
+
+
+def test_a_new_picture_is_told_of_hdr_as_it_is_made(hdr):
+    hdr.setattr(show_thread.sys, "platform", "win32")
+    video_mode.choose_hdr("true")
+    show = Show()
+    hdr.setattr(show_thread.ShowRenderer, "_make", staticmethod(lambda gl, fmt: show))
+    r = show_thread.ShowRenderer(Core(), "test", vt._Told())
+    r._timer.stop()
+    assert _told_hdr(show) == [True] and r in show_thread._LIVE
+    assert r.finish() and r.hdr_shown() is False
+    show_thread.hdr_chosen()                        # one that ended is told nothing
+    assert _told_hdr(show) == [True]

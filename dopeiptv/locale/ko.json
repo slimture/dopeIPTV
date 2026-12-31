@@ -199,6 +199,8 @@
   "update_status": "업데이트 사용 가능 ({version})",
   "setting_deinterlace": "디인터레이스",
   "setting_sharpen": "선명하게",
+  "setting_hdr_screen": "HDR 화면에서 HDR 표시",
+  "setting_hdr_screen_hint": "화면이 지원하면 HDR 영화와 채널을 HDR로 보여 줍니다. 지원하지 않으면 일반 화면으로 변환합니다. 새 기능이므로 색이나 밝기가 이상하면 끄세요. Linux에서는 Wayland, Mac에서는 Metal 선택이 필요합니다.",
   "setting_tonemapping": "HDR 톤 매핑",
   "setting_hwdec": "하드웨어 디코딩",
   "setting_hwdec_hint": "끄기는 프로세서가 디코딩합니다. 어디서나 작동하지만 오래된 컴퓨터에서는 4K가 무거울 수 있습니다. 켜기 — 안전은 그래픽 카드가 디코딩하고 각 화면을 다시 복사해 옵니다. 켜기 — 직접은 화면이 끝까지 그래픽 카드에 머물러 작업이 가장 적습니다. 화면이 검게 되거나 깨지면 다시 끄기를 선택하세요.",

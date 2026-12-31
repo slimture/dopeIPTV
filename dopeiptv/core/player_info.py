@@ -11,7 +11,8 @@ and the error report's versions (core/report.system_lines).
   it adds grain to compressed TV, so a report of a grainy picture says it;
 - ``pixels`` and ``colour`` - how the picture's points and colours are kept,
   as the app's own player says it (its ``figures``): bits and 4:2:0, SDR or
-  HDR, Dolby Vision's profile, the matrix and the range; ``sound`` - its
+  HDR, Dolby Vision's profile, the matrix and the range; ``on_screen`` - what
+  the screen gets of it, HDR or an ordinary picture; ``sound`` - its
   codec, and Atmos;
 - ``lines`` - all of it as Diagnostics and the report say them, of the
   docked player's core: the player is handed in as it is made (``watch``),
@@ -124,6 +125,18 @@ def colour(own: dict) -> str:
     said = [f"Dolby Vision {dolby}" if dolby else None, _HDR.get(own["hdr"]), matrix, None if same or not primaries else f"primaries {primaries}",
             _RANGE.get(own.get("range"))]
     return " · ".join(x for x in said if x) or "—"
+
+
+def on_screen(own: dict, in_hdr: bool | None) -> str:
+    """What the screen gets of it: HDR as it is, or made over to an ordinary
+    picture. *in_hdr* None: handed over as HDR, and whether the screen is in
+    HDR nobody says."""
+    kind = _HDR.get(own["hdr"]) if own["hdr"] else None
+    if kind is None:
+        return "SDR"
+    if in_hdr is None:
+        return "HDR if the screen is in HDR, else SDR"
+    return "HDR" if in_hdr else f"SDR (made from {kind.split(' (')[0]})"
 
 
 def sound(own: dict, codec: str) -> str:

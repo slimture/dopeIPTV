@@ -847,6 +847,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # here (media/video_thread.py); else the window-thread surface.
         if settings is not None:            # macOS: Metal or OpenGL, before the first picture
             video_mode.choose_mac_way(settings.value(video_mode.MAC_KEY, ""))
+            video_mode.choose_hdr(settings.value(video_mode.HDR_KEY, ""))
         self.video = make_video_surface(self)
         # Hardware-decode preference from Settings, staged on the widget before
         # its lazy GL init builds the player's core (env DOPEIPTV_HWDEC still wins).

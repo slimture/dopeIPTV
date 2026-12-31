@@ -25,13 +25,18 @@ METAL_ENV = "DOPEIPTV_VIDEO_METAL"
 #: The Mac's choice: OPENGL, or anything else for METAL. This computer's.
 MAC_KEY = "mac_picture"
 METAL, OPENGL = "metal", "opengl"
+#: HDR to a screen that shows it, instead of made over to an ordinary picture
+#: (Settings > Picture and sound). Off until turned on. This computer's.
+HDR_KEY = "hdr_screen"
+HDR_ENV = "DOPEIPTV_HDR"
 
 THREAD = "thread"
 WINDOW = "window"
 
 _OFF = frozenset({"0", "no", "off", "false"})
+_ON = frozenset({"1", "yes", "on", "true"})
 
-_state: dict[str, str] = {"mode": "", "why": "", "failed": "", "chosen": "", "mac": "", "no_metal": "", "with": ""}
+_state: dict[str, str] = {"mode": "", "why": "", "failed": "", "chosen": "", "mac": "", "no_metal": "", "with": "", "hdr": ""}
 
 
 def wanted() -> tuple[bool, str]:
@@ -55,6 +60,23 @@ def choose_mac_way(value: object) -> bool:
     if changed:
         _state["no_metal"] = ""
     return changed
+
+
+def is_hdr(value: object) -> bool:
+    """The stored choice of HDR_KEY."""
+    return str(value or "").strip().lower() in _ON
+
+
+def choose_hdr(value: object) -> None:
+    """HDR to the screen or not, as the settings hold it."""
+    _state["hdr"] = "1" if is_hdr(value) else ""
+
+
+def hdr() -> bool:
+    """HDR goes to a screen that shows it. DOPEIPTV_HDR=1 or 0 goes before
+    the setting."""
+    said = os.environ.get(HDR_ENV, "").strip().lower()
+    return said in _ON if said in _ON | _OFF else bool(_state["hdr"])
 
 
 def metal() -> tuple[bool, str]:

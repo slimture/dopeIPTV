@@ -95,6 +95,14 @@ class MacMetal:
         except Exception as e:
             log.debug("video thread: the graphics card's name: %s", e)
 
+    def in_hdr(self) -> bool:
+        """The player has the layer in HDR now (it goes over by itself with
+        the film)."""
+        try:
+            return bool(self._layer.wantsExtendedDynamicRangeContent())
+        except Exception:
+            return False
+
     @staticmethod
     def lock_held_ms() -> float:
         return 0.0

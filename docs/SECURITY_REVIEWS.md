@@ -2721,3 +2721,12 @@ picture quality of YouTube and the like:
 | Private viewing | The menu could offer to keep what is watched privately | low | It offers nothing then |
 
 No new host, secret or dependency.
+
+## December 2026 - HDR on HDR screens (testing)
+
+A switch that hands a film in HDR to a screen that shows it as it is, and
+what the screen gets said in Stats for nerds. No new host, secret, data kept
+or sent, connection or dependency: the player is told on or off, and on a Mac
+the system is asked how bright the screen can go. The choice is this
+computer's, never synced or backed up (`tests/test_show_thread.py`). The test
+runs' crash notes (`DOPEIPTV_SHARD_CRASH`) hold test names and code lines alone.

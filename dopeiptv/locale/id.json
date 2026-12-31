@@ -199,6 +199,8 @@
   "update_status": "Pembaruan tersedia ({version})",
   "setting_deinterlace": "Deinterlace",
   "setting_sharpen": "Pertajam",
+  "setting_hdr_screen": "HDR di layar HDR",
+  "setting_hdr_screen_hint": "Film dan saluran HDR ditampilkan dalam HDR jika layarnya bisa. Jika tidak, gambarnya diubah menjadi gambar biasa. Ini baru: matikan jika warna atau kecerahan terlihat salah. Linux perlu Wayland, Mac perlu pilihan Metal.",
   "setting_tonemapping": "Pemetaan nada HDR",
   "setting_hwdec": "Dekode perangkat keras",
   "setting_hwdec_hint": "Dengan Mati, prosesor yang mendekode: berjalan di mana saja, tetapi 4K bisa terlalu berat untuk komputer lama. Dengan Nyala — aman, kartu grafis yang mendekode dan setiap gambar disalin kembali; dengan Nyala — langsung, gambar tetap di kartu grafis sepanjang jalan, paling sedikit kerja. Jika gambar menjadi hitam atau bermasalah, pilih Mati lagi.",

@@ -195,3 +195,13 @@ def test_dolby_vision_and_atmos_are_said_where_they_are():
     assert player_info.colour({**own, "matrix": 2, "dolby_vision": 5}).count("Dolby") == 1
     assert player_info.sound(own, "eac3") == "eac3 · Atmos"
     assert player_info.sound(own, "—") == "—" and player_info.sound({}, "eac3") == "eac3"
+
+
+def test_what_the_screen_gets_is_said_beside_what_the_film_is():
+    film = {"hdr": 1}
+    assert player_info.on_screen(film, False) == "SDR (made from HDR10)"
+    assert player_info.on_screen({"hdr": 2}, False) == "SDR (made from HLG)"
+    assert player_info.on_screen(film, True) == "HDR"
+    assert player_info.on_screen(film, None).startswith("HDR if the screen")
+    for shown in (True, False, None):
+        assert player_info.on_screen({"hdr": 0}, shown) == "SDR"

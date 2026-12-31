@@ -199,6 +199,8 @@
   "update_status": "Update beschikbaar ({version})",
   "setting_deinterlace": "Deïnterlacen",
   "setting_sharpen": "Verscherpen",
+  "setting_hdr_screen": "HDR op HDR-schermen",
+  "setting_hdr_screen_hint": "Films en zenders in HDR worden in HDR getoond als het scherm het kan. Anders worden ze omgezet naar een gewoon beeld. Dit is nieuw: zet het uit als kleuren of helderheid er verkeerd uitzien. Linux heeft Wayland nodig, een Mac de keuze Metal.",
   "setting_tonemapping": "HDR-tonemapping",
   "setting_hwdec": "Hardwaredecodering",
   "setting_hwdec_hint": "Bij Uit decodeert de processor: dat werkt overal, maar 4K kan te zwaar zijn voor een oudere computer. Aan — veilig laat de videokaart decoderen en kopieert elk beeld terug; Aan — direct houdt het beeld de hele weg op de videokaart, met het minste werk. Wordt het beeld dan zwart of hapert het, kies dan weer Uit.",

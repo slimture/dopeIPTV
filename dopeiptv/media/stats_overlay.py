@@ -277,6 +277,11 @@ class StatsOverlayMixin:
         self._stats_ver = (id(m), text)
         return text
 
+    def _hdr_shown(self) -> bool | None:
+        """Only the player's own thread shows HDR (media/show_thread.py)."""
+        shown = getattr(getattr(self.video, "_renderer", None), "hdr_shown", None)
+        return shown() if callable(shown) else False
+
     def _nerd_stats(self, prop) -> list[str]:
         """More for a nerd, with Nerd on: the picture's colour and scan,
         what the audio goes out as, the source and what the network says
@@ -296,6 +301,7 @@ class StatsOverlayMixin:
         shape = f"{vp('w')}×{vp('h')} · {aspect_name(vp('aspect'))}"
         out = [] if own is None else [
             ("Colour", player_info.colour(own) if vp('w') != "—" else "—"),
+            ("On screen", player_info.on_screen(own, self._hdr_shown()) if vp('w') != "—" else "—"),
             ("Pixels", " · ".join(x for x in (player_info.pixels(own), shape, 'interlaced' if own['interlaced'] else 'progressive')
                                   if x) if vp('w') != "—" else "—"),
         ]

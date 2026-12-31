@@ -1094,7 +1094,7 @@ change between versions; this is them in 1.7.3.
 
 **Denied names:** `active_playlist`, `cast_devices`, `cast_last_device`,
 `cast_pause_gb`, `desktop_entry`, `docked_video_height`,
-`feedback_tickets`, `force_x11`, `hwdec_mode`, `hwdec_suggested`,
+`feedback_tickets`, `force_x11`, `hdr_screen`, `hwdec_mode`, `hwdec_suggested`,
 `live_rewind_space_gb`, `local_dirs`, `local_open_dir`,
 `mitt_folder_order`, `mpris`, `mv_geometry`, `os_api_key`, `os_password`,
 `os_username`, `parental_pin_hash`, `parental_salt`, `password`,

@@ -199,6 +199,8 @@
   "update_status": "Dostupno ažuriranje ({version})",
   "setting_deinterlace": "Uklanjanje isprepletenosti",
   "setting_sharpen": "Izoštravanje",
+  "setting_hdr_screen": "HDR na HDR zaslonima",
+  "setting_hdr_screen_hint": "Filmovi i kanali u HDR-u prikazuju se u HDR-u ako zaslon to može. Inače se pretvaraju u običnu sliku. Ovo je novo: isključite ako boje ili svjetlina izgledaju pogrešno. Linux treba Wayland, a Mac odabir Metal.",
   "setting_tonemapping": "HDR mapiranje tonova",
   "setting_hwdec": "Hardversko dekodiranje",
   "setting_hwdec_hint": "Kod Isključeno dekodira procesor: radi svugdje, ali 4K može biti previše za starije računalo. Uključeno — sigurno: dekodira grafička kartica i svaka se slika kopira natrag; Uključeno — izravno: slika ostaje na grafičkoj kartici cijelim putem, najmanje posla. Ako slika postane crna ili se kvari, ponovno odaberi Isključeno.",

@@ -14,8 +14,10 @@ answers to the same calls, all from the window's thread. Where the player
 cannot do it (`OSError`: no EGL, a Wayland older than 1.23...) that one draws
 as before; `DOPEIPTV_VIDEO_SHOW=0` asks for it.
 
-HDR is made over to an ordinary picture. `DOPEIPTV_HDR=1` sends it to an HDR
-screen as it is, to be tried: nobody has seen it on one yet, so it is off.
+HDR is made over to an ordinary picture until Settings > Picture and sound >
+HDR on HDR screens is on (core/video_mode.hdr): then a film in HDR goes to a
+screen that shows it as it is. The player goes over between films by itself,
+and makes it over as before where the screen or the system cannot.
 """
 from __future__ import annotations
 
@@ -23,15 +25,16 @@ import os
 import sys
 import threading
 import time
+import weakref
 from typing import Any
 
 from PyQt6.QtCore import QObject, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication, QSurface, QSurfaceFormat, QWindow
 
+from ..core import video_mode
 from ..core.log import log
 
 ENV = "DOPEIPTV_VIDEO_SHOW"
-HDR_ENV = "DOPEIPTV_HDR"
 #: How long a window that is going waits for the frame being drawn into it.
 LET_GO_MS = 1000
 #: How long the end waits for a frame that does not end.
@@ -43,14 +46,30 @@ FIRST_LOOK_MS, LOOK_MS = 100, 2000
 LATE_TIMES, LATE_MS, STOP_MS = 1.5, 12.0, 2000.0
 #: The first picture in a window seen again is waited for this long, to say so.
 BACK_S = 10.0
+#: Every picture shown this way now, told as the choice of HDR changes.
+_LIVE: weakref.WeakSet[ShowRenderer] = weakref.WeakSet()
 
 
 def wanted() -> bool:
     return os.environ.get(ENV, "").strip().lower() not in ("0", "no", "off", "false")
 
 
-def hdr_wanted() -> bool:
-    return os.environ.get(HDR_ENV, "").strip().lower() in ("1", "yes", "on", "true")
+def hdr_chosen() -> None:
+    """HDR was turned on or off: every picture at once, no stream touched."""
+    for r in list(_LIVE):
+        r.sync_hdr()
+
+
+def _mac_room(window: Any) -> float:
+    """How many times brighter than white the screen *window* (the picture's
+    own, with its NSView) is on can go; any screen's before it is on one.
+    1.0: an ordinary screen."""
+    from AppKit import NSScreen
+    view = getattr(window, "nsview", None)
+    nswin = view.window() if view is not None else None
+    screen = nswin.screen() if nswin is not None else None
+    screens = [screen] if screen is not None else list(NSScreen.screens())
+    return max((float(s.maximumPotentialExtendedDynamicRangeColorComponentValue()) for s in screens), default=1.0)
 
 
 class ShowRenderer(QObject):
@@ -71,8 +90,9 @@ class ShowRenderer(QObject):
         self._first = self._failed = self._stopping = False
         self._entry: Any = None
         self._show: Any = self._make(gl, fmt)
-        if hdr_wanted():
-            self._hdr(self._show, gl)
+        self._hdr = False               # the player was told it may show HDR
+        self._hdr_said = ""
+        self.sync_hdr()
         if gl is not None:
             gl.shown_by(self._show)
         core.picture_to(self._show)
@@ -81,26 +101,52 @@ class ShowRenderer(QObject):
         self._timer.timeout.connect(self._look)
         self._timer.start()
         self.ready.set()
+        _LIVE.add(self)
 
-    @staticmethod
-    def _hdr(show: Any, gl: Any) -> None:
-        """HDR to the screen as it is. On Wayland and Windows the player sees
-        for itself whether the screen is in HDR; on a Mac it is told."""
-        room = 0.0
-        if sys.platform == "darwin":
-            if not getattr(gl, "metal", False):
-                return
-            try:
-                from AppKit import NSScreen
-                room = max(float(s.maximumPotentialExtendedDynamicRangeColorComponentValue())
-                           for s in NSScreen.screens())
-            except Exception as e:
-                log.info("HDR: the screens were not asked (%s)", type(e).__name__)
-            if room <= 1.0:
-                log.info("HDR: no screen here shows it")
-                return
-        show.hdr(True)
-        log.info("HDR: on, to be tried%s", f" (the screen goes to {room:.1f} times white)" if room else "")
+    # -- HDR --------------------------------------------------------------------------
+    def _hdr_can(self) -> tuple[bool, str]:
+        """(HDR may be handed to the screen, what the log says). On Wayland
+        and Windows the player sees for itself whether the screen is in HDR;
+        on a Mac it is told, of the screen the picture is on now."""
+        if not video_mode.hdr():
+            return False, "off"
+        if sys.platform != "darwin":
+            if QGuiApplication.platformName() == "xcb":
+                return False, "not on X11"
+            return True, "on, where the screen is in HDR"
+        if not getattr(self._gl, "metal", False):
+            return False, "only with Metal"
+        try:
+            room = _mac_room(self._window)
+        except Exception as e:
+            return False, f"the screen was not asked ({type(e).__name__})"
+        if room <= 1.0:
+            return False, "this screen does not show it"
+        return True, f"on (the screen goes to {room:.1f} times white)"
+
+    def sync_hdr(self) -> None:
+        """The player told anew where the choice or the screen is another."""
+        if self._show is None:
+            return
+        can, said = self._hdr_can()
+        if can != self._hdr:
+            self._hdr = can
+            self._show.hdr(can)
+            self._show.redraw()
+        if said != self._hdr_said:
+            if self._hdr_said or video_mode.hdr():
+                log.info("HDR: %s (%s)", said, self.objectName())
+            self._hdr_said = said
+
+    def hdr_shown(self) -> bool | None:
+        """A film in HDR is shown in HDR now; None: the player was told it
+        may, and does not say whether this screen is in HDR."""
+        if self._show is None or not self._hdr:
+            return False
+        if sys.platform != "darwin":
+            return None
+        seen = getattr(self._gl, "in_hdr", None)
+        return bool(seen()) if callable(seen) else None
 
     @staticmethod
     def _make(gl: Any, fmt: QSurfaceFormat | None) -> Any:
@@ -273,6 +319,7 @@ class ShowRenderer(QObject):
     def _look(self) -> None:
         if self._show is None:
             return
+        self.sync_hdr()                 # the window may be on another screen
         n = self._numbers()
         worst, self._worst = self._worst, None
         held = self._gl.lock_held_ms() if self._gl is not None else 0.0

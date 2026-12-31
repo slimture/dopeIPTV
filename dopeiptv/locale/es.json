@@ -199,6 +199,8 @@
   "update_status": "Actualización disponible ({version})",
   "setting_deinterlace": "Desentrelazar",
   "setting_sharpen": "Nitidez",
+  "setting_hdr_screen": "HDR en pantallas HDR",
+  "setting_hdr_screen_hint": "Las películas y los canales en HDR se muestran en HDR si la pantalla puede. Si no, se convierten en una imagen normal. Es nuevo: desactívalo si los colores o el brillo se ven mal. Linux necesita Wayland y un Mac, la opción Metal.",
   "setting_tonemapping": "Mapeo de tonos HDR",
   "setting_hwdec": "Decodificación por hardware",
   "setting_hwdec_hint": "Desactivada: decodifica el procesador. Funciona en todas partes, pero el 4K puede ser demasiado para un ordenador antiguo. Activada - segura: decodifica la tarjeta gráfica y copia de vuelta cada imagen; Activada - directa: la imagen se queda en la tarjeta gráfica todo el camino, con el menor trabajo. Si la imagen se pone negra o falla, vuelve a Desactivada.",

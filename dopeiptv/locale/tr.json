@@ -199,6 +199,8 @@
   "update_status": "Güncelleme mevcut ({version})",
   "setting_deinterlace": "Deinterlace",
   "setting_sharpen": "Keskinleştir",
+  "setting_hdr_screen": "HDR ekranlarda HDR",
+  "setting_hdr_screen_hint": "HDR filmler ve kanallar, ekran destekliyorsa HDR olarak gösterilir. Desteklemiyorsa normal görüntüye çevrilir. Bu yeni: renkler veya parlaklık yanlış görünürse kapatın. Linux için Wayland, Mac için Metal seçimi gerekir.",
   "setting_tonemapping": "HDR ton eşleme",
   "setting_hwdec": "Donanım kod çözme",
   "setting_hwdec_hint": "Kapalı'da işlemci kod çözer: her yerde çalışır ama 4K eski bir bilgisayar için fazla gelebilir. Açık — güvenli'de ekran kartı kod çözer ve her kare geri kopyalanır; Açık — doğrudan'da görüntü baştan sona ekran kartında kalır, en az iş. Görüntü kararır veya bozulursa yeniden Kapalı'yı seçin.",

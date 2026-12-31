@@ -445,7 +445,7 @@ SETTINGS_DENY = frozenset({
     "window_geometry", "splitter_state", "docked_video_height",
     "mv_geometry", "popout_geometry", "recordings_dir", "local_dirs",
     "local_open_dir", "music_lists", "music_stars", "playlists", "active_playlist", "server", "username",
-    "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "mac_picture", "volume",
+    "password", "parental_pin_hash", "parental_salt", "hwdec_mode", "hwdec_suggested", "mac_picture", "hdr_screen", "volume",
     "volume_music", "volume_radio",
     "live_rewind_space_gb", "cast_pause_gb", "recording_jobs", "cast_devices",
     "cast_speakers",
