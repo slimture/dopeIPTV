@@ -83,7 +83,7 @@ impl Run {
     }
 
     /// Where and when the run ends.
-    fn end(&self) -> (u64, i64) {
+    pub(super) fn end(&self) -> (u64, i64) {
         if self.width == 0 {
             let count = self.count - self.at;
             let size = u64::from(self.defaults.size) * u64::from(count);

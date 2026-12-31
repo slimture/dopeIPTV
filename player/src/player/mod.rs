@@ -12,6 +12,7 @@ pub mod fault;
 mod feed;
 pub(crate) mod fields;
 mod gapless;
+mod glimpse;
 mod growth;
 pub(crate) mod join;
 mod leap;
@@ -292,6 +293,9 @@ struct Hop {
     waited: Duration,
     /// How many seeks before this one did not have time to show anything.
     unseen: usize,
+    /// Since when the picture has stood still, and whether one on the way has been shown.
+    still: Instant,
+    glimpsed: bool,
 }
 
 #[derive(Default)]
@@ -412,6 +416,8 @@ struct State {
     waited: Duration,
     /// Someone has seeked, and the picture from there has not been shown yet.
     hop: Option<Hop>,
+    /// The latest picture on the way there.
+    glimpse: Option<Arc<Picture>>,
     /// There have been no pictures to show since then.
     hungry: Option<Instant>,
     /// How far the decoder has taken pictures from the queue.
@@ -1141,6 +1147,13 @@ impl Player {
     pub fn poll(&self, now: Instant) -> Poll {
         let mut state = self.shared.lock();
         let s = &mut *state;
+        if let Some(picture) = s.glimpses(now) {
+            drop(state);
+            if let Pixels::Card { owner, .. } = &picture.pixels {
+                owner.present();
+            }
+            return Poll::Show(picture);
+        }
         // The picture at B does not belong to the lap, so this is checked first.
         let mut again = s.again(now, false);
         let mut result = if again { Poll::Wait(Duration::ZERO) } else { choose(s, now) };
@@ -1155,6 +1168,7 @@ impl Player {
                 s.stats.first_picture = Some(now - started);
                 s.journal.add(Event::FirstPicture(now - started), now);
             }
+            s.glimpse = None;
             if let Some(hop) = s.hop.take() {
                 let took = now.saturating_duration_since(hop.since);
                 let server = s.waited.saturating_sub(hop.waited).min(took);
@@ -1971,6 +1985,7 @@ fn show(shared: &Shared, epoch: u64, arrival: &mut Arrival, shots: &mut Vec<Shot
         }
         if let Some(from) = state.from.filter(|_| !arrival.arrived) {
             if shot.time + shot.length <= from {
+                state.passes(shot.time, &shot.picture);
                 arrival.before = Some(shot);
                 continue;
             }

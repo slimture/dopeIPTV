@@ -86,6 +86,29 @@ fn hoppar_till_ratt_nyckelbild() {
     });
 }
 
+/// Picture and sound in files of their own with the index first, as on the web. The index says enough: every
+/// seek goes straight to the right fragment, and nothing is fetched twice.
+#[test]
+fn ett_hopp_racker_med_index() {
+    let bits = "-movflags empty_moov+default_base_moof+dash+global_sidx";
+    for (name, args) in [
+        ("ett-bild.mp4", format!("-map 0 -c:v libx264 -preset veryfast -bf 2 -g 25 -keyint_min 25 -b:v 6M {bits}+frag_keyframe")),
+        ("ett-ljud.m4a", format!("-map 1 -c:a aac {bits} -frag_duration 1000000")),
+        ("ett-bada.mp4", format!("-map 0 -map 1 -c:v libx264 -preset veryfast -bf 2 -g 25 -keyint_min 25 -c:a aac {bits}+frag_keyframe")),
+    ] {
+        let file = film(name, &args);
+        let data = file.read();
+        check(name, &file.0, &data, Some(data.len() as u64));
+        let mut demuxer = read(&data, 65_536).0;
+        let jumps: Vec<usize> = [4.5, 1.2, 3.02, 0.5, 5.0].iter().map(|time| {
+            demuxer.seek((time * 90_000.0) as u64, Some(data.len() as u64));
+            play(&mut demuxer, &data, 4096).jumps
+        }).collect();
+        println!("{name}: {jumps:?}");
+        assert!(jumps.iter().all(|&n| n == 1), "{name}: {jumps:?}");
+    }
+}
+
 /// The length is looked up at the end of a file in fragments, and what is playing notices nothing.
 #[test]
 fn langden_pa_en_fil_i_bitar() {

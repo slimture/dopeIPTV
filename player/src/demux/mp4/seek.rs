@@ -224,28 +224,61 @@ impl Mp4Demuxer {
         if at <= first { self.scan(first, back) } else { self.leave(at, Step::Back { before, back }) }
     }
 
-    /// We have seen enough: land, or search earlier in the file.
-    fn scanned(&mut self) {
-        let Step::Scan { from, key, sounds, back } = std::mem::take(&mut self.seeking.step) else { return };
+    /// Is everything after this fragment later than what we are looking for, according to the index? Only
+    /// when the next entry in it follows right after this one, so that nothing unknown lies between.
+    fn next_is_later(&self, offset: u64, parts: &[Part]) -> bool {
+        /// Room for the small boxes there can be between two fragments.
+        const BETWEEN: u64 = 1 << 10;
+        if self.seeking.split {
+            return false;
+        }
+        let Some(end) = parts.iter().flat_map(|p| &p.runs).map(|r| r.end().0).max() else { return false };
+        let marks = &self.seeking.marks;
+        let next = marks.get(marks.partition_point(|m| m.offset <= offset));
+        next.is_some_and(|m| m.exact && m.time > self.seeking.target && m.offset >= end && m.offset - end < BETWEEN)
+    }
+
+    /// The fragment to start from is here.
+    fn land(&mut self, gate: Option<i64>) {
+        self.seeking.step = Step::Idle;
+        let main = self.main();
+        for (at, stream) in self.streams.iter_mut().enumerate() {
+            stream.lost = true;
+            stream.gate = gate.filter(|_| stream.medium == Medium::Video || Some(at) == main);
+        }
+    }
+
+    /// We have seen enough: land, or search earlier in the file. `here` is the fragment whose header was
+    /// just read, if it can be used right away. True when it is the one to start from.
+    fn scanned(&mut self, here: Option<u64>) -> bool {
+        let Step::Scan { from, key, sounds, back } = std::mem::take(&mut self.seeking.step) else { return false };
         let begins = key.as_ref().map(|k| k.1).filter(|_| self.seeking.whole).unwrap_or(self.seeking.target);
         let sound = sounds.into_iter().rev().find(|s| s.1 <= begins - SOUND_BEFORE).map(|s| s.0);
         let silent = sound.is_none() && self.seeking.split && self.pick(Medium::Audio).is_some();
         if (key.is_none() || silent) && self.seeking.first.is_some_and(|f| from > f) {
-            return self.step_back(from, back);
+            self.step_back(from, back);
+            return false;
         }
         // The picture before the first fragment can be in `moov`.
         if key.is_none() && self.main().is_some_and(|m| self.streams[m].table.count > 0) {
-            return self.plan_tables();
+            self.plan_tables();
+            return false;
         }
         let gate = key.as_ref().map(|k| k.1);
         let spots = key.map(|k| k.0).into_iter().chain(sound);
         match spots.min_by_key(|s| s.offset) {
+            Some(spot) if here == Some(spot.offset) => {
+                self.streams.iter_mut().zip(spot.clocks).for_each(|(s, clock)| s.clock = clock);
+                self.land(gate);
+                return true;
+            }
             Some(spot) => self.leave(spot.offset, Step::Land { gate, clocks: spot.clocks }),
             None => {
                 let clocks = self.streams.iter().map(|s| s.table.time(s.table.count)).collect();
                 self.leave(from, Step::Land { gate, clocks });
             }
         }
+        false
     }
 
     /// A header for a fragment. True when it was only read for the search.
@@ -319,17 +352,18 @@ impl Mp4Demuxer {
                     }
                 }
                 if time.is_some_and(|(_, time)| time > target) || main.is_none() {
-                    self.scanned();
+                    self.scanned(None);
+                    return true;
+                }
+                // With an index there is no need to fetch the next one to see that it is later.
+                if self.next_is_later(offset, parts) {
+                    return !self.scanned(Some(offset));
                 }
                 true
             }
             Step::Land { gate, clocks } => {
                 let (gate, clocks) = (*gate, std::mem::take(clocks));
-                self.seeking.step = Step::Idle;
-                for (at, stream) in self.streams.iter_mut().enumerate() {
-                    stream.lost = true;
-                    stream.gate = gate.filter(|_| stream.medium == Medium::Video || Some(at) == main);
-                }
+                self.land(gate);
                 // Without times of their own they are counted from the clocks, and then the header must be read
                 // again.
                 if parts.iter().any(|p| !p.timed) && self.streams.iter().zip(&clocks).any(|(s, c)| s.clock != *c) {
@@ -455,7 +489,7 @@ impl Mp4Demuxer {
             Step::Length(_) => return self.end_seen(),
             Step::Tail { .. } | Step::Index => self.plan(),
             Step::Probe { low, at, .. } => self.narrow(low, at),
-            Step::Scan { .. } => self.scanned(),
+            Step::Scan { .. } => drop(self.scanned(None)),
             Step::Back { before, back } => self.step_back(before, back),
             Step::Land { .. } => {
                 self.seeking.step = Step::Idle;

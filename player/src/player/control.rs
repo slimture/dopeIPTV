@@ -73,6 +73,7 @@ impl State {
         self.distance.rest();
         self.fronts = [None; 2];
         self.reel.clear();
+        self.glimpse = None;
         (self.stalled, self.filling, self.taken) = (None, None, None);
         (self.total, self.first) = (0, None);
         // Until the first picture is shown this is where we are.
@@ -204,7 +205,8 @@ impl Player {
         // Before the first picture `FirstPicture` says how long it took.
         if done && state.stats.first_picture.is_some() && state.has_video {
             let unseen = state.hop.map_or(0, |hop| hop.unseen + 1);
-            state.hop = state.seek.map(|to| Hop { to, since: Instant::now(), waited: state.waited, unseen });
+            let (now, before) = (Instant::now(), state.hop);
+            state.hop = state.seek.map(|to| Hop { to, since: now, waited: state.waited, unseen, still: Hop::after(before.as_ref(), now), glimpsed: false });
         }
         drop(state);
         self.shared.changed.notify_all();

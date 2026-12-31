@@ -338,6 +338,72 @@ fn spolar_i_mkv_genom_natet() {
     alone(&server);
 }
 
+/// The server gives five seconds of film in one and a half when we seek. Meanwhile one picture on the way
+/// is shown, and it changes neither the place, the numbers nor when the sound starts.
+#[test]
+fn en_bild_pa_vagen_nar_servern_ar_langsam() {
+    let mkv = Arc::new(film(16, &["-g", "150", "-f", "matroska"]));
+    std::thread::scope(|scope| {
+        for (paused, sluggish) in [(false, true), (true, true), (false, false)] {
+            let mkv = mkv.clone();
+            scope.spawn(move || {
+                let slow = Arc::new(AtomicBool::new(false));
+                let late = slow.clone();
+                let second = mkv.len() / 16;
+                let server = Server::single(move |r, s| {
+                    let from = r.range.map_or(0, |(from, _)| from);
+                    if !late.load(Ordering::SeqCst) || from < second {
+                        return file(r, s, &mkv);
+                    }
+                    let head = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\n\r\n",
+                        mkv.len() - from, mkv.len() - 1, mkv.len()
+                    );
+                    let (first, rest) = mkv[from..].split_at((5 * second).min(mkv.len() - from));
+                    s.write_all(head.as_bytes()).is_ok()
+                        && first.chunks(second / 10).all(|part| {
+                            std::thread::sleep(Duration::from_millis(30));
+                            s.write_all(part).is_ok()
+                        })
+                        && s.write_all(rest).is_ok()
+                });
+                let (mut asked, mut log, mut last) = (None, Vec::new(), 0);
+                let seen = watch_until(net(&server.url("/film.mkv")), 1.0, seconds(6.0), |player, time| {
+                    if asked.is_none() && time > seconds(1.5) {
+                        slow.store(sluggish, Ordering::SeqCst);
+                        player.pause(paused);
+                        assert!(player.seek(11.0));
+                        asked = Some(Instant::now());
+                    }
+                    while let Some((number, _, event)) = player.event(last) {
+                        last = number;
+                        log.extend(Some(event.to_string()).filter(|e| e.starts_with("seek to")));
+                    }
+                    if asked.is_some() && log.is_empty() {
+                        assert!(player.position().is_some_and(|p| (p - 11.0).abs() < 0.05), "{:?}", player.position());
+                    }
+                });
+                let asked = asked.unwrap();
+                let after: Vec<(f64, f64)> = seen.pts.iter().zip(&seen.shown).filter(|(_, at)| **at > asked)
+                    .map(|(pts, at)| (*pts as f64 / 90_000.0, (*at - asked).as_secs_f64())).collect();
+                println!("pausad {paused}, långsam {sluggish}: {:.2?} {log:?}", &after[..after.len().min(3)]);
+                assert_eq!((seen.pts.len(), log.len(), seen.error), (seen.shown.len(), 1, None));
+                let right = usize::from(sluggish);
+                assert_eq!(seen.stats.shown as usize + right, seen.shown.len());
+                if sluggish {
+                    assert!((5.9..10.71).contains(&after[0].0) && (0.5..1.0).contains(&after[0].1), "{:?}", after[0]);
+                }
+                assert!((after[right].0 - 11.0).abs() < 0.05, "{:?}", after[right]);
+                assert!(after[right..].windows(2).all(|w| w[1].0 > w[0].0));
+                assert!(!paused || after.len() == right + 1, "{after:?}");
+                // No sound before the right picture.
+                let begins = asked + seconds(after[right].1);
+                assert!(seen.beeps.iter().all(|b| *b < asked || *b + seconds(0.03) > begins), "ljud för tidigt");
+            });
+        }
+    });
+}
+
 #[test]
 fn hls_film_gar_att_spola() {
     let options = ["-force_key_frames", "expr:gte(t,n_forced)", "-output_ts_offset", "900"];
