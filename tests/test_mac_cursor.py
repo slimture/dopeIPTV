@@ -129,3 +129,62 @@ def test_a_hidden_pointer_that_moves_is_seen_though_macos_never_says_so(appkit, 
     player._fs_ui = False
     f._cursor_look()
     assert not f._cursor_watch.isActive()
+
+
+def test_after_full_screen_a_divider_is_felt_though_macos_sends_no_moves(monkeypatch, request):
+    """The window's frame back, macOS sent no moves until a click: a divider
+    between the lists had to be pressed before it could be seen."""
+    from PyQt6.QtCore import QObject
+    from PyQt6.QtWidgets import QSplitter, QWidget
+    from dopeiptv.media import embedded
+
+    split = QSplitter(Qt.Orientation.Horizontal)
+    split.setHandleWidth(6)
+    for _ in range(2):
+        split.addWidget(QWidget())
+    split.resize(400, 200)
+    split.setSizes([200, 194])
+    split.show()
+    _APP.processEvents()
+    handle = split.handle(1)
+    on_it = handle.mapToGlobal(handle.rect().center())
+    at = [split.mapToGlobal(QPoint(50, 50))]
+    monkeypatch.setattr(embedded, "QCursor", types.SimpleNamespace(pos=lambda: at[0]))
+    monkeypatch.setattr(embedded._MacInputFilter, "_IS_MAC", True)
+    monkeypatch.setattr(QApplication, "topLevelAt", staticmethod(lambda *_a: split))
+    player = QObject()
+    player._fs_ui, player.video = False, None
+    f = embedded._MacInputFilter(player)
+
+    def ended():
+        f._cursor_timer.stop()
+        f._cursor_watch.stop()
+        QApplication.instance().removeEventFilter(f)
+        split.close()
+    request.addfinalizer(ended)
+    monkeypatch.setattr(f, "_over_video", lambda: False)
+    monkeypatch.setattr(f, "_app_in_front", lambda: True)
+    f.moves_may_be_lost()
+    f._cursor_look()
+    assert f._cursor_watch.isActive() and not handle.underMouse()
+    at[0] = on_it
+    f._cursor_look()
+    assert handle.underMouse(), "entered: its cursor shows and it can be dragged"
+    at[0] = split.mapToGlobal(QPoint(300, 50))
+    f._cursor_look()
+    assert not handle.underMouse()
+    # Its own moves come again: three, and it is left to macOS.
+    assert f._real_wanted == f._REAL_MOVES, "one handed over is not one of macOS's"
+
+    class Real(QMouseEvent):
+        def spontaneous(self):
+            return True
+    for x in (10, 20, 30):
+        pos = QPointF(split.mapToGlobal(QPoint(x, 50)))
+        ev = Real(QEvent.Type.MouseMove, pos, pos, Qt.MouseButton.NoButton,
+                  Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
+        f.eventFilter(split, ev)
+        f.eventFilter(handle, ev)               # the same move, at the next widget
+    at[0] = split.mapToGlobal(QPoint(30, 50))
+    f._cursor_look()
+    assert not f._cursor_watch.isActive()

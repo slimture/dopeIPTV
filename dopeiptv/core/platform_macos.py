@@ -366,6 +366,28 @@ def _framed(view: int, mask: int | None, bridge: Any) -> int | None:
         return None
 
 
+def follow_pointer(view: int, bridge: Any = None) -> None:
+    """The pointer's moves over the window of the NSView *view* asked for
+    anew, once its new size is in place: a change of its style can leave the
+    view's tracking areas there but silent, so each is taken off and put
+    back, and the cursor's shape is asked for again."""
+    try:
+        if bridge is None:
+            import objc
+            bridge = objc
+        window = bridge.objc_object(c_void_p=view).window()
+        window.setAcceptsMouseMovedEvents_(True)
+        inside = window.contentView()
+        for area in list(inside.trackingAreas()):
+            inside.removeTrackingArea_(area)
+            inside.addTrackingArea_(area)
+        window.enableCursorRects()
+        window.invalidateCursorRectsForView_(inside)
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: the pointer not followed anew: %s", e)
+
+
 def frame_away(view: int, bridge: Any = None) -> int | None:
     """The title bar and the edges of the window of the NSView *view* taken
     away, the window itself the same: what `frame_back` puts back, None

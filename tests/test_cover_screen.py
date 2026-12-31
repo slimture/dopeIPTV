@@ -175,6 +175,23 @@ def test_the_title_bar_goes_and_comes_back_with_title_keys_and_focus():
     assert mac.frame_away(7, SimpleNamespace()) is None
 
 
+def test_the_pointer_is_asked_for_anew_once_the_frame_changed():
+    from dopeiptv.core import platform_macos as mac
+
+    did = []
+    inside = SimpleNamespace(trackingAreas=lambda: ("a", "b"),
+                             removeTrackingArea_=lambda a: did.append("-" + a),
+                             addTrackingArea_=lambda a: did.append("+" + a))
+    window = SimpleNamespace(setAcceptsMouseMovedEvents_=lambda on: did.append(on),
+                             contentView=lambda: inside,
+                             enableCursorRects=lambda: did.append("rects"),
+                             invalidateCursorRectsForView_=lambda v: did.append(v is inside))
+    bridge = SimpleNamespace(objc_object=lambda c_void_p: SimpleNamespace(window=lambda: window))
+    mac.follow_pointer(7, bridge)
+    assert did == [True, "-a", "+a", "-b", "+b", "rects", True]
+    mac.follow_pointer(7, SimpleNamespace())            # never in the way
+
+
 def test_the_windows_shadow_is_taken_away_and_what_it_was_is_told():
     from dopeiptv.core import platform_macos as mac
     has = [True]

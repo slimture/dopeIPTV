@@ -10,7 +10,7 @@ import time
 import weakref
 
 from PyQt6.QtCore import (
-    QEvent, QObject, QPoint, QRect, QSize,
+    QEvent, QObject, QPoint, QPointF, QRect, QSize,
     Qt, QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import QColor, QCursor, QKeyEvent, QMouseEvent, QWheelEvent
@@ -186,7 +186,9 @@ class _MacInputFilter(QObject):
         sent does what a sent one does."""
         from ..core import platform_macos as mac
         at, hidden = QCursor.pos(), mac.cursor_is_hidden()
-        if not hidden and not getattr(self._player, "_fs_ui", False):
+        full = getattr(self._player, "_fs_ui", False)
+        lost = self.__dict__.get("_real_wanted", 0) > 0
+        if not hidden and not full and not lost:
             self._cursor_watch.stop()
             return
         last = self.__dict__.get("_last_at")
@@ -199,9 +201,51 @@ class _MacInputFilter(QObject):
             mac.set_cursor_hidden(False)
         if self._app_in_front():
             self._cursor_timer.start()
+            if lost and not full:
+                self._hand_over(at)
             self._pointer_moved(at)
         else:
             self._last_at = at
+
+    #: So many moves macOS sends itself, and it is trusted to go on.
+    _REAL_MOVES = 3
+
+    def moves_may_be_lost(self) -> None:
+        """Full screen was left: the window's frame came back, and macOS may
+        send it no moves until a click - the dividers between the lists were
+        not seen under the pointer, nor anything else that answers to it.
+        Until moves come by themselves, those seen are handed over."""
+        self._real_wanted = self._REAL_MOVES
+        self._last_at = QCursor.pos()
+        self._cursor_watch.start()
+
+    def _hand_over(self, at) -> None:
+        """The move to *at* macOS did not send, given to the window there as
+        it would have come: what is under the pointer is entered, with its
+        cursor. Never while a button is held: a drag's moves always come."""
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        top = QApplication.topLevelAt(at)
+        handle = top.windowHandle() if top is not None else None
+        if handle is None:
+            return
+        if not self.__dict__.get("_said_lost"):
+            self._said_lost = True
+            log.info("video: macOS sends no pointer moves after full screen - handed over")
+        here = QPointF(handle.mapFromGlobal(at))
+        QApplication.sendEvent(handle, QMouseEvent(
+            QEvent.Type.MouseMove, here, here, QPointF(at), Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton, QApplication.keyboardModifiers()))
+
+    def _count_real(self, event) -> None:
+        """A move macOS sent itself, or a click: after it they come again."""
+        if event.type() == QEvent.Type.MouseButtonPress:
+            self._real_wanted = 0
+        elif event.type() == QEvent.Type.MouseMove and event.spontaneous():
+            last = self.__dict__.get("_last_at")
+            at = event.globalPosition().toPoint()
+            if last is None or (at - last).manhattanLength() > 2:
+                self._real_wanted -= 1
 
     # Application-level filter = called for EVERY event in the app, so the
     # dispatch must be as close to free as possible. Module-level frozensets
@@ -226,7 +270,7 @@ class _MacInputFilter(QObject):
         elif isinstance(event, QWheelEvent):
             return self._wheel(obj, event)
         elif isinstance(event, QMouseEvent) and self._mouse_event(event):
-            return False
+            return False        # everywhere but macOS
         elif (self._IS_MAC and isinstance(event, QMouseEvent)
               and event.type() in self._MOUSE_EVS):
             # Any mouse activity un-hides - including the click that opens
@@ -331,6 +375,8 @@ class _MacInputFilter(QObject):
         """A move seen for every system (a real one over the picture tells
         the player); True when there is nothing more to do with *event*
         here - everywhere but macOS, whose cursor wants it too."""
+        if self.__dict__.get("_real_wanted", 0) > 0:
+            self._count_real(event)
         if event.type() == QEvent.Type.MouseMove:
             self._pointer_moved(event.globalPosition().toPoint())
         return not self._IS_MAC
@@ -1652,6 +1698,13 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if sys.platform == "darwin":
             from ..core.platform_macos import set_cursor_hidden
             set_cursor_hidden(False)
+
+    def _mac_follow_pointer(self) -> None:
+        """Full screen left on macOS: the pointer's moves seen to until they
+        come by themselves (_MacInputFilter.moves_may_be_lost)."""
+        mine = getattr(self, "_mac_input_filter", None)
+        if sys.platform == "darwin" and mine is not None:
+            mine.moves_may_be_lost()
 
     def _on_seek_key_press(self, event) -> None:
         # Up/Down = volume, and it works on live too (no seeking needed).
