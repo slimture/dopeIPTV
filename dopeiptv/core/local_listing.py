@@ -267,7 +267,7 @@ def roots_in_order(added: Iterable[str],
             continue
         seen.add(path)
         out.append((label or os.path.basename(path.rstrip(os.sep)) or path, path))
-    out.sort(key=lambda lp: (natural(lp[0]), lp[1]))
+    out.sort(key=lambda lp: (natural(lp[0])[0], lp[1]))
     return out
 
 
