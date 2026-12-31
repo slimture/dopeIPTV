@@ -15,6 +15,7 @@ pytest.importorskip("PyQt6.QtWidgets")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PyQt6.QtGui import QCursor, QMouseEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from dopeiptv.core import platform_macos  # noqa: E402
@@ -138,6 +139,14 @@ def test_after_full_screen_a_divider_is_felt_though_macos_sends_no_moves(monkeyp
     from PyQt6.QtWidgets import QSplitter, QWidget
     from dopeiptv.media import embedded
 
+    held = [0]
+    monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(
+        NSEvent=types.SimpleNamespace(pressedMouseButtons=lambda: held[0])))
+    # The release of the double click that left full screen was lost: Qt
+    # still thinks the button is down.
+    lost = QWidget()
+    lost.show()
+    QTest.mousePress(lost, Qt.MouseButton.LeftButton)
     split = QSplitter(Qt.Orientation.Horizontal)
     split.setHandleWidth(6)
     for _ in range(2):
@@ -161,12 +170,21 @@ def test_after_full_screen_a_divider_is_felt_though_macos_sends_no_moves(monkeyp
         f._cursor_watch.stop()
         QApplication.instance().removeEventFilter(f)
         split.close()
+        QTest.mouseRelease(lost, Qt.MouseButton.LeftButton)
+        lost.close()
     request.addfinalizer(ended)
     monkeypatch.setattr(f, "_over_video", lambda: False)
     monkeypatch.setattr(f, "_app_in_front", lambda: True)
     f.moves_may_be_lost()
     f._cursor_look()
     assert f._cursor_watch.isActive() and not handle.underMouse()
+    held[0] = 1
+    at[0] = on_it
+    f._cursor_look()
+    assert not handle.underMouse(), "a drag's own moves always come"
+    held[0] = 0
+    at[0] = on_it - QPoint(20, 0)
+    f._cursor_look()
     at[0] = on_it
     f._cursor_look()
     assert handle.underMouse(), "entered: its cursor shows and it can be dragged"

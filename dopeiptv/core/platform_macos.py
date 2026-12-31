@@ -104,6 +104,19 @@ def cursor_moved(x: int, y: int) -> bool:
     return not _cursor_hidden or _hidden_at != (x, y)
 
 
+def button_held() -> bool:
+    """Whether a mouse button is down now, asked of macOS: Qt goes on
+    thinking so when the release was lost as the window's frame changed (the
+    second click of the double click that left full screen)."""
+    try:
+        import AppKit
+        return bool(AppKit.NSEvent.pressedMouseButtons())
+    except Exception:  # no PyObjC
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        return QApplication.mouseButtons() != Qt.MouseButton.NoButton
+
+
 def _appkit_hidden(hidden: bool) -> None:
     try:
         import AppKit

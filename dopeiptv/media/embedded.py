@@ -223,7 +223,8 @@ class _MacInputFilter(QObject):
         """The move to *at* macOS did not send, given to the window there as
         it would have come: what is under the pointer is entered, with its
         cursor. Never while a button is held: a drag's moves always come."""
-        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+        from ..core.platform_macos import button_held
+        if button_held():
             return
         top = QApplication.topLevelAt(at)
         handle = top.windowHandle() if top is not None else None
