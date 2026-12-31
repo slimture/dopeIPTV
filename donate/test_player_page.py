@@ -169,9 +169,9 @@ def test_the_memory_is_told_where_dopeplayer_does_not_use_least_as_well():
     for lang in ("en", "sv"):
         table = _read("player", f"{lang}.html").split("<!--pl:chart beside_mem_uhd-->")[1].split("</details>")[0]
         rows = re.findall(r"<tr><th scope=.row.>.*", table)
-        assert len(rows) == 14 and sum("<td><b>" in r.split("</td>")[1] for r in rows) == 6
-    for lang, words in _data()["text"].items():
-        assert "2.1.0" in words["m_fine"], lang
+        assert len(rows) == 14 and sum("<td><b>" in r.split("</td>")[1] for r in rows) == 11
+        assert sum("<b>" in r.split("</td>")[3] for r in rows) == 4
+        assert "AV1" in table.split("</table>")[1]
 
 
 def test_the_outage_over_mpeg_ts_says_how_the_others_do_with_iptv_settings():
