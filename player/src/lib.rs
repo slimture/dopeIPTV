@@ -12,6 +12,8 @@ extern crate self as dopeplayer;
 mod block;
 mod c;
 pub mod demux;
+#[cfg(windows)]
+pub mod direct3d;
 pub mod draw;
 pub mod gl;
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]

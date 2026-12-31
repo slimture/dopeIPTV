@@ -305,6 +305,14 @@ impl MkvDemuxer {
         self.streams.iter_mut().for_each(|s| s.lost = true);
     }
 
+    /// Hands out the pictures that waited for a later one.
+    fn flush_order(&mut self) {
+        for order in self.streams.iter_mut().filter_map(|s| s.order.as_mut()) {
+            order.finish();
+            self.out.extend(std::iter::from_fn(|| order.next()));
+        }
+    }
+
     fn start_search(&mut self) {
         self.cluster = None;
         self.searching = true;
@@ -513,12 +521,31 @@ impl Demuxer for MkvDemuxer {
     fn finish(&mut self) {
         if self.seeking.jump.is_none() {
             self.process();
-            for order in self.streams.iter_mut().filter_map(|s| s.order.as_mut()) {
-                order.finish();
-                self.out.extend(std::iter::from_fn(|| order.next()));
-            }
+            self.flush_order();
             self.end_reached();
         }
+    }
+
+    /// What comes now may be a new file, or only clusters when the head came by itself. An element that is half
+    /// read must not swallow the beginning of it, and get the time of the old cluster.
+    fn discontinuity(&mut self) {
+        self.flush_order();
+        self.buffer.clear();
+        (self.start, self.skip) = (0, 0);
+        // The positions are no longer those of the old file.
+        self.segment_end = None;
+        self.start_search();
+        self.lose_all();
+    }
+
+    fn boundary(&mut self) {
+        // The previous one ended too early.
+        if !self.data().is_empty() || self.skip > 0 {
+            self.losses += 1;
+            self.discontinuity();
+        }
+        // The length of the previous file says nothing about the next segment.
+        self.segment_end = None;
     }
 
     fn next_packet(&mut self) -> Option<Packet> {

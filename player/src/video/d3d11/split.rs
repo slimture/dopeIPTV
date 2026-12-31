@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::direct::{Sheets, Way};
-use super::system::{Com, Device, Guid, Hresult, MappedResource, S_OK, TextureDesc, made};
+use super::system::{Com, Device, Guid, Hresult, MappedResource, S_OK, SourceDesc, TextureDesc, made};
 use crate::video::card::Fault;
 use crate::video::card::surfaces::{Res, Visible, lock};
 
@@ -38,15 +38,6 @@ float4 same(float4 at : SV_Position) : SV_Target {
 }";
 
 #[repr(C)]
-struct SourceDesc {
-    format: u32,
-    dimension: u32,
-    first_mip: u32,
-    mips: u32,
-    unused: [u32; 2],
-}
-
-#[repr(C)]
 struct Region {
     from: [u32; 3],
     to: [u32; 3],
@@ -70,16 +61,24 @@ type Compile = unsafe extern "system" fn(
 ) -> Hresult;
 type Unbound = unsafe extern "system" fn(*mut c_void, u32, u32, *const *mut c_void);
 
-fn compile(entry: &CStr, target: &CStr) -> Res<Com> {
+/// Compiles a part of a drawing program. The error is what the compiler said.
+pub(crate) fn compile(program: &str, entry: &CStr, target: &CStr) -> Result<Com, String> {
     let found = crate::library::system32("d3dcompiler_47.dll", c"D3DCompile").ok_or("Windows lacks d3dcompiler_47.dll")?;
     // SAFETY: the function has that type.
     let compile = unsafe { std::mem::transmute::<*mut c_void, Compile>(found) };
     let (mut code, mut said) = (null_mut(), null_mut());
     // SAFETY: the text is alive, and the rest may be empty.
-    let result = unsafe { compile(PROGRAM.as_ptr().cast(), PROGRAM.len(), null(), null(), null_mut(), entry.as_ptr(), target.as_ptr(), 0, 0, &mut code, &mut said) };
-    // Warnings are dropped.
-    drop(made(S_OK, said));
-    made(result, code).map_err(|code| Fault::Never(format!("the drawing program was rejected ({code:#010x})")))
+    let result = unsafe { compile(program.as_ptr().cast(), program.len(), null(), null(), null_mut(), entry.as_ptr(), target.as_ptr(), 0, 0, &mut code, &mut said) };
+    let said = made(S_OK, said).ok();
+    made(result, code).map_err(|code| {
+        // SAFETY: ID3DBlob: the pointer is 3 and the length 4.
+        let text = said.map(|said| unsafe {
+            let data = said.method::<unsafe extern "system" fn(*mut c_void) -> *const u8>(3)(said.0);
+            let size = said.method::<unsafe extern "system" fn(*mut c_void) -> usize>(4)(said.0);
+            String::from_utf8_lossy(std::slice::from_raw_parts(data, size)).trim_matches(['\0', '\n']).to_string()
+        });
+        format!("the drawing program was rejected ({code:#010x}) {}", text.unwrap_or_default())
+    })
 }
 
 impl Splitter {
@@ -98,7 +97,7 @@ impl Splitter {
         let planes = [view(light)?, view(tint)?];
         type Shader = unsafe extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> Hresult;
         let shader = |slot: usize, entry: &CStr, target: &CStr| {
-            let code = compile(entry, target)?;
+            let code = compile(PROGRAM, entry, target).map_err(Fault::Never)?;
             let mut out = null_mut();
             // SAFETY: CreateVertexShader or CreatePixelShader, with ID3DBlob: the pointer is 3 and the length 4.
             let result = unsafe {

@@ -3,14 +3,14 @@
 //! A surface from VideoToolbox is drawn as it is, without being copied.
 use crate::apple::objc::{Own, Pool, Raw, class, selector, send};
 use crate::apple::{Object, text as string};
-use crate::draw::view::{SHARPEST, Subject, View};
-use crate::draw::{figure::{Figure, SHADER}, font::Fonts, subtitles::Subtitles};
+use crate::draw::view::View;
+use crate::draw::{figure::{Figure, SHADER}, font::Fonts, signs::Signs, subtitles::Subtitles, values::{Layout, Values}};
 use crate::gl::{SHARPEN, SHARP_ROOM, TO_PQ};
 use crate::text::Cue;
 use crate::video::dolby::Dolby;
-use crate::video::light::{self, Grid, Placing, Recipe};
+use crate::video::light::{self, Recipe};
 use crate::video::toolbox::{Surface, system::Image};
-use crate::video::{Matrix, Picture, Pixels, Primaries, Samples, Sampling, Transfer, VideoFormat};
+use crate::video::{Picture, Pixels, Samples, Transfer, VideoFormat};
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null;
 use std::sync::Arc;
@@ -77,39 +77,6 @@ struct Size(f64, f64);
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Clear(f64, f64, f64, f64);
-
-/// What the shader gets to know. Only groups of four, so that the layout is the same in both languages.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Values {
-    across: [f32; 4],
-    down: [f32; 4],
-    /// The size of the picture in luma and chroma samples.
-    size: [f32; 4],
-    /// The offset of the chroma, and where the visible picture starts in the surface.
-    shift: [f32; 4],
-    step: [f32; 4],
-    /// The last visible sample in luma and in chroma.
-    last: [f32; 4],
-    /// What the texture's values times this give: the picture's own numbers. Then whether it is Dolby
-    /// Vision.
-    pack: [f32; 4],
-    scale: [f32; 4],
-    black: [f32; 4],
-    matrix: [[f32; 4]; 3],
-    gamut: [[f32; 4]; 3],
-    /// And the dithering last.
-    soft: [f32; 4],
-    tone: [[f32; 4]; 3],
-    /// Offset, power.
-    after: [f32; 4],
-    /// Larger, both chroma components in the same texture, convert the light, light in front of the camera.
-    how: [f32; 4],
-    /// HDR out, the viewer's colors, sharpness, and whether it applies to all three planes.
-    what: [f32; 4],
-    /// From the three colors of the eye, in Dolby Vision.
-    linear: [[f32; 4]; 3],
-}
 
 const PROGRAM: &str = "
 struct Values {
@@ -368,8 +335,7 @@ struct Slot {
     picture: Option<Arc<Picture>>,
     /// The latest that was drawn from here.
     work: Option<Own>,
-    /// Both chroma components in the same texture, where the picture starts, and `Values::pack`.
-    layout: (bool, [usize; 2], [f32; 2]),
+    layout: Layout,
 }
 
 /// Where it is drawn to.
@@ -401,7 +367,7 @@ pub struct Renderer {
     view: (View, u8),
     painter: Option<Result<Subtitles, String>>,
     written: Option<Text>,
-    signs: overlays::Signs,
+    signs: Signs<Own>,
     /// The music as a figure.
     figure: Option<Arc<Figure>>,
     /// How the layer is set up now, and which layer.
@@ -634,14 +600,14 @@ impl Renderer {
                     self.dolby = Some((own.clone(), buffer(&self.device, &own.table())?));
                 }
             }
-            let (mut values, area) = match (picture, &self.recipe) {
-                (Some(picture), Some(recipe)) => self.slots[self.slot].values(picture, recipe, &self.view, target, wide),
+            let (values, area) = match (picture, &self.recipe) {
+                (Some(picture), Some(recipe)) => Values::picture(picture, picture.dolby.as_deref(), recipe, &self.view, self.slots[self.slot].layout, [target.width, target.height], wide),
                 _ => (Values::default(), [0; 4]),
             };
             if let Some(text) = text.filter(|_| picture.is_some()) {
                 self.write(text, area[2], area[3])?;
             }
-            let signs = self.signs.ready(&self.device, target, wide)?;
+            let signs = self.signs.ready(overlays::most(&self.device), [target.width, target.height], wide, |pixels, size| overlays::texture(&self.device, pixels, size))?;
             let figure = match self.figure.as_ref().filter(|_| picture.is_none()) {
                 Some(figure) => Some(play(&self.device, figure, target, wide)?),
                 None => None,
@@ -690,10 +656,7 @@ impl Renderer {
                     && Arc::ptr_eq(text, written)
                 {
                     let [left, top, w, h] = *place;
-                    values.across = [1.0, 0.0, 0.0, 0.0];
-                    values.down = [0.0, 1.0, 0.0, 0.0];
-                    values.size = [w as f32, h as f32, 0.0, 0.0];
-                    values.gamut = rows(light::between(Primaries::Bt709, Primaries::Bt2020));
+                    let values = Values::flat([w, h], wide);
                     send!(draw, c"setFragmentTexture:atIndex:", texture.raw() => Raw, 0 => usize);
                     rectangle([area[0] + left, area[1] + top, w, h], over, &values);
                 }
@@ -823,63 +786,11 @@ impl Slot {
         self.layout = (false, [0; 2], pack);
         Ok(())
     }
-
-    /// What the shader is to know, and where on the surface the picture ends up.
-    fn values(&self, picture: &Picture, recipe: &Recipe, (view, own): &(View, u8), target: &Target, wide: bool) -> (Values, [i32; 4]) {
-        let format = &picture.format;
-        let subject = Subject { size: (format.width, format.height), aspect: format.aspect, turn: *own };
-        let place = view.place(subject, target.width as i32, target.height as i32);
-        let placing = Placing::new(format, &place);
-        let tone = view.tone(recipe.weights[0], recipe.weights[1]);
-        let (paired, from, pack) = self.layout;
-        let (sx, sy) = format.sampling.shift();
-        let tint = if format.sampling == Sampling::Mono { (1, 1) } else { format.plane(1) };
-        let map = place.map;
-        let flag = |on: bool| f32::from(u8::from(on));
-        let four = |a: [f32; 2], b: [f32; 2]| [a[0], a[1], b[0], b[1]];
-        let three = |a: [f32; 3], b: f32| [a[0], a[1], a[2], b];
-        let mut values = Values {
-            across: [map[0], map[1], map[2], 0.0],
-            down: [map[3], map[4], map[5], 0.0],
-            size: four(placing.size0, placing.size1),
-            shift: four(placing.shift1, from.map(|v| v as f32)),
-            step: four(placing.step0, placing.step1),
-            last: [format.width - 1, format.height - 1, tint.0 - 1, tint.1 - 1].map(|v| v as f32),
-            pack: four(pack, [0.0; 2]),
-            scale: three(recipe.scale, 0.0),
-            black: three(recipe.black, 0.0),
-            matrix: rows(recipe.matrix),
-            // Changed colors end up between the steps, even with eight bits.
-            soft: [0.0, 0.0, 0.0, if tone.is_some() { recipe.step } else { recipe.dither }],
-            after: [0.0, 1.0, (from[0] >> sx) as f32, (from[1] >> sy) as f32],
-            how: [flag(!placing.smaller), flag(paired), flag(recipe.plan.is_some()), 0.0],
-            // In red, green and blue only green is in the first plane, but all should be changed equally.
-            what: [flag(wide), flag(tone.is_some()), view.sharpness.clamp(0.0, SHARPEST), flag(format.colours().matrix == Matrix::Rgb)],
-            ..Values::default()
-        };
-        if let Some(own) = &picture.dolby {
-            values.pack[2] = 1.0;
-            values.scale = three([1.0 / f32::from(1u16 << format.depth.0); 3], 0.0);
-            values.black = three(own.offset.map(|v| v as f32), 0.0);
-            values.matrix = rows(own.matrix);
-            values.linear = rows(own.linear);
-        }
-        if let Some(plan) = &recipe.plan {
-            values.how[3] = flag(plan.scene);
-            values.soft = three(plan.soft.map(|v| v as f32), values.soft[3]);
-            values.gamut = rows(plan.gamut);
-        }
-        if let Some(tone) = &tone {
-            values.tone = [0, 1, 2].map(|n| [tone.matrix[n], tone.matrix[n + 3], tone.matrix[n + 6], 0.0]);
-            (values.after[0], values.after[1]) = (tone.offset, tone.power);
-        }
-        (values, place.area)
-    }
 }
 
 /// The figure as a texture, where it lies and what the shader is to know.
 fn play(device: &Own, figure: &Figure, target: &Target, wide: bool) -> Result<([i32; 4], Own, Values), String> {
-    let area = figure.kind.area(target.width as i32, target.height as i32);
+    let (area, values) = Values::figure(figure, [target.width, target.height], wide);
     let (format, bytes) = if figure.is_columns() { (RG8, 2) } else { (R8, 1) };
     let (w, h) = (figure.width, figure.height);
     if figure.data.len() < w * h * bytes {
@@ -892,22 +803,7 @@ fn play(device: &Own, figure: &Figure, target: &Target, wide: bool) -> Result<([
         fill(&made, w, h, figure.data.as_ptr().cast(), w * bytes);
         made
     };
-    let [r, g, b, _] = figure.color.map(|c| f32::from(c) / 255.0);
-    let [sort, count, pixel] = figure.shape(area[3]);
-    let values = Values {
-        across: [1.0, 0.0, 0.0, 0.0],
-        down: [0.0, 1.0, 0.0, 0.0],
-        size: [sort, count, pixel, 0.0],
-        scale: [r, g, b, 0.0],
-        gamut: rows(light::between(Primaries::Bt709, Primaries::Bt2020)),
-        what: [f32::from(u8::from(wide)), 0.0, 0.0, 0.0],
-        ..Values::default()
-    };
     Ok((area, texture, values))
-}
-
-fn rows(grid: Grid) -> [[f32; 4]; 3] {
-    grid.map(|row| [row[0] as f32, row[1] as f32, row[2] as f32, 0.0])
 }
 
 /// # Safety

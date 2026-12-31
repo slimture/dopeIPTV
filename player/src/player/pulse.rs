@@ -68,6 +68,8 @@ pub enum Event {
     Disk(String),
     /// The GPU cannot keep up with the accurate drawing, or is to try it again.
     Drawn { simply: bool },
+    /// What draws the picture.
+    Screen(String),
     /// Who decodes the picture, and why.
     Decoder(Route),
     /// The GPU is being tested on what is playing, or how it went.
@@ -124,6 +126,7 @@ impl std::fmt::Display for Event {
             }
             Self::Reconnected => write!(f, "the connection was lost and is back"),
             Self::Drawn { simply: true } => write!(f, "the GPU can't draw all pictures in time, so the picture is enlarged in a simpler way"),
+            Self::Screen(way) => write!(f, "{way}"),
             Self::Drawn { simply: false } => write!(f, "the picture is drawn the careful way again"),
             Self::Uneven(time) => write!(f, "data arrives unevenly, up to {time:.1} s late"),
             Self::Distance(time) => write!(f, "slowly moves to {time:.1} s behind the broadcast, to avoid stalls"),

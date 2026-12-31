@@ -3,7 +3,10 @@
 use super::common::{Temp, ffmpeg};
 use super::mp4::{APART, FMP4, Files, SECONDS, give, hls, seeks};
 use super::nat::{alone, net, server::{Server, respond}};
-use super::{check, film, watch, watch_until};
+use super::{check, common::fair, film, watch, watch_until};
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A film made by ffmpeg, with the description in `/m`.
@@ -244,4 +247,149 @@ fn dash_direkt_genom_tva_perioder() {
             alone(&server);
         });
     });
+}
+
+/// What happens in the middle of a segment with the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Halfway {
+    Seek,
+    /// The connection breaks, and the rest comes on a new one.
+    Breaks,
+    /// The connection breaks, and then the segment no longer exists.
+    Gone,
+}
+
+/// Segments of two seconds without an init segment: the picture is whole files in WebM or MP4, and the server takes most
+/// of the time the segment lasts to send it. `aborted` counts what the player stopped fetching.
+fn slowly(files: Files, live: bool, halfway: Halfway, sending: Arc<AtomicBool>, aborted: Arc<AtomicUsize>) -> Server {
+    const PARTS: usize = 30;
+    // Long enough ago that it is possible to seek.
+    const AGE: u64 = 45;
+    let begun = Instant::now() - Duration::from_secs(AGE);
+    let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs_f64();
+    let kind = if live { format!("type=\"dynamic\" availabilityStartTime=\"{}\" timeShiftBufferDepth=\"PT90S\" minimumUpdatePeriod=\"PT30S\"", stamp(now() - AGE as f64)) } else { "type=\"static\" mediaPresentationDuration=\"PT64S\"".into() };
+    let set = |what: &str, codecs: &str, init: &str| {
+        format!("<AdaptationSet mimeType=\"{what}\" codecs=\"{codecs}\"><SegmentTemplate duration=\"2\" startNumber=\"0\" media=\"$RepresentationID$/$Number$\"{init}/>\
+            <Representation id=\"{}\" bandwidth=\"900000\"/></AdaptationSet>", if what.starts_with("video") { "bild" } else { "ljud" })
+    };
+    let text = format!("{HEAD} {kind}><Period start=\"PT0S\">{}{}</Period></MPD>", set("video/webm", "vp9", ""), set("audio/mp4", "mp4a.40.2", " initialization=\"ljud/i\""));
+    let broken = Mutex::new(None);
+    Server::single(move |r, s| {
+        if r.path == "/m" {
+            return respond(s, "200 OK", "", text.as_bytes());
+        }
+        let number = r.path.rsplit('/').next().unwrap().parse::<f64>();
+        let early = live && number.as_ref().is_ok_and(|n| 2.0 * n + 2.0 > begun.elapsed().as_secs_f64() + 0.3);
+        let Some(data) = files.get(&r.path[1..]).filter(|_| !early) else { return respond(s, "404 Not Found", "", b"") };
+        if !r.path.starts_with("/bild") {
+            return respond(s, "200 OK", "", data);
+        }
+        // The fourth one breaks, when the player has something in reserve.
+        let mut broken = broken.lock().unwrap();
+        let breaks = halfway != Halfway::Seek && broken.is_none() && aborted.fetch_add(1, Ordering::SeqCst) == 3;
+        if breaks {
+            *broken = Some(r.path.clone());
+        } else if halfway == Halfway::Gone && *broken == Some(r.path.clone()) {
+            return respond(s, "404 Not Found", "", b"");
+        }
+        drop(broken);
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", data.len());
+        if s.write_all(head.as_bytes()).is_err() {
+            return false;
+        }
+        for (n, part) in data.chunks(data.len().div_ceil(PARTS)).enumerate() {
+            sending.store((PARTS / 3..PARTS / 2).contains(&n), Ordering::SeqCst);
+            if breaks && n == PARTS / 2 {
+                return false;
+            }
+            if s.write_all(part).is_err() {
+                if halfway == Halfway::Seek {
+                    aborted.fetch_add(1, Ordering::SeqCst);
+                }
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(1300 / PARTS as u64));
+        }
+        true
+    })
+}
+
+/// The picture as whole files, `bild/0` and on, and the sound with its init segment.
+fn whole_files(webm: bool) -> Files {
+    // The noise makes each picture so large that the cut is almost always in the middle of one.
+    let picture = "drawbox=color=white:t=fill:enable=lt(mod(t\\,1)\\,0.04),noise=alls=40:allf=t";
+    let vp9 = ["-vf", picture, "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", "-g", "50", "-c:a", "aac", "-f", "matroska"];
+    let film = film(64, &[&SECONDS[..], &vp9].concat());
+    let made = hls(&format!("hela-filer-{webm}"), &film, &[&APART[..], &FMP4, &["-hls_time", "2"]].concat());
+    let mut files = Files::new();
+    for lane in ["bild", "ljud"] {
+        let text = String::from_utf8(made[&format!("/{lane}.m3u8")].clone()).unwrap();
+        let map = text.lines().find_map(|l| l.strip_prefix("#EXT-X-MAP:URI=\"")).unwrap().trim_end_matches('"');
+        let init = &made[&format!("/{map}")];
+        files.insert(format!("{lane}/i"), init.clone());
+        for (n, line) in text.lines().filter(|l| !l.starts_with('#')).enumerate() {
+            let data = &made[&format!("/{line}")];
+            files.insert(format!("{lane}/{n}"), if lane == "bild" { [&init[..], data].concat() } else { data.clone() });
+        }
+    }
+    if webm {
+        let folder = Temp::unique("webm-bitar");
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let names = format!("{}/%d", folder.0);
+        ffmpeg(&["-i", "pipe:0", "-map", "0:v", "-c", "copy", "-f", "segment", "-segment_time", "2", "-segment_format", "webm", &names, "-map", "0:a", "-t", "0.1", "-f", "null"], &film);
+        for n in 0..32 {
+            files.insert(format!("bild/{n}"), std::fs::read(format!("{}/{n}", folder.0)).unwrap());
+        }
+        std::fs::remove_dir_all(&folder.0).unwrap();
+    }
+    files
+}
+
+#[test]
+fn en_bit_som_avbryts_stor_inte_nasta() {
+    let (webm, mp4) = (whole_files(true), whole_files(false));
+    fair(|| {
+        std::thread::scope(|scope| {
+            for (kind, files) in [("webm", &webm), ("mp4", &mp4)] {
+                for (live, halfway) in [(true, Halfway::Seek), (true, Halfway::Breaks), (true, Halfway::Gone), (false, Halfway::Seek), (false, Halfway::Breaks)] {
+                    scope.spawn(move || cut_halfway(kind, files.clone(), live, halfway));
+                }
+            }
+        });
+    });
+}
+
+fn cut_halfway(kind: &str, files: Files, live: bool, halfway: Halfway) {
+    let name = format!("{kind}, direkt: {live}, {halfway:?}");
+    let (sending, aborted) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let server = slowly(files, live, halfway, sending.clone(), aborted.clone());
+    let (mut back, mut syncs) = (None, Vec::new());
+    let seen = watch_until(net(&server.url("/m")), 1.0, Duration::from_secs(13), |player, time| {
+        let Some(at) = player.position() else { return };
+        if halfway == Halfway::Seek && back.is_none() && time.as_secs_f64() > 5.0 && sending.load(Ordering::SeqCst) {
+            assert!(player.seek((at - 6.0).max(0.0)));
+            back = Some((Instant::now(), time.as_secs_f64()));
+        }
+        if time.as_secs_f64() > 2.0 && back.is_none_or(|b| b.0.elapsed().as_secs_f64() > 2.0) {
+            syncs.extend(player.info().sync.map(|s| s.abs()));
+        }
+    });
+    let worst = syncs.iter().copied().fold(0.0, f64::max);
+    let after = seen.shown.iter().filter(|s| back.is_some_and(|b| **s > b.0 + Duration::from_secs(2))).count();
+    println!("{name}: som mest {worst:.3} s mellan bild och ljud, {} bilder, {after} från två sekunder efter spolningen", seen.pts.len());
+    if let Some(back) = back {
+        assert_eq!(aborted.load(Ordering::SeqCst), 1, "{name}: ingen bit avbröts");
+        // Everything from two seconds after the seek until the end, but half a second.
+        let whole = 25.0 * (seen.length.as_secs_f64() - 3.0 - back.1);
+        assert!(after as f64 > whole, "{name}: {after} bilder av {whole:.0}");
+    } else {
+        assert!(aborted.load(Ordering::SeqCst) > 3, "{name}: inget avbrott");
+    }
+    assert!(worst < 0.1, "{name}: {worst:.3} s mellan bild och ljud");
+    // In WebM the picture is 21 ms before the sound here: FFmpeg moves the times in MP4 but not in WebM.
+    check(&name, &seen, seen.flashes.len(), 60.0);
+    // What was cut off when the segment disappeared is the only thing that may be broken.
+    let broken = u64::from(halfway == Halfway::Gone);
+    assert!(seen.stats.dropped <= 10 && seen.stats.damaged <= broken && seen.stats.stalls == 0, "{name}: {:?}", seen.stats);
+    alone(&server);
 }

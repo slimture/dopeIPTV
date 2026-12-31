@@ -1,9 +1,11 @@
 //! The display on its own thread in a real window in Windows. Wine needs a screen for it, so there
 //! nothing is tested without DISPLAY.
 #![cfg(windows)]
-use dopeplayer::show::{Numbers, Show};
+use dopeplayer::show::{Numbers, Show, direct3d};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 mod common;
@@ -18,8 +20,26 @@ unsafe extern "system" {
         data: *const c_void,
     ) -> Handle;
     fn DestroyWindow(window: Handle) -> i32;
+    fn GetDC(window: Handle) -> Handle;
+    fn ReleaseDC(window: Handle, dc: Handle) -> i32;
     fn PeekMessageW(message: *mut [usize; 8], window: Handle, first: u32, last: u32, remove: u32) -> i32;
     fn DispatchMessageW(message: *const [usize; 8]) -> isize;
+}
+
+#[link(name = "gdi32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetPixel(dc: Handle, x: i32, y: i32) -> u32;
+}
+
+/// The red film is really on the screen there. The window's own surface is black under it.
+fn red(x: i32) {
+    // SAFETY: null is the whole screen.
+    unsafe {
+        let dc = GetDC(null_mut());
+        let [red, green, blue, _] = GetPixel(dc, x, 90).to_le_bytes();
+        ReleaseDC(null_mut(), dc);
+        assert!(red > 200 && green < 40 && blue < 40, "{red} {green} {blue}");
+    }
 }
 
 #[allow(improper_ctypes)]
@@ -34,6 +54,16 @@ unsafe extern "C" {
     fn dope_show_hdr(show: *mut Show, on: i32);
     fn dope_show_get(show: *mut Show, out: *mut Numbers, size: usize);
     fn dope_show_free(show: *mut Show);
+}
+
+/// Which way the program draws applies to all of it, so one test at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn drawn_by(direct: bool) -> MutexGuard<'static, ()> {
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    direct3d::choose(!direct);
+    direct3d::BREAK.store(0, Relaxed);
+    one
 }
 
 fn window(x: i32) -> Handle {
@@ -72,6 +102,26 @@ fn wait(what: &str, show: *mut Show, count: u64) -> Numbers {
 
 #[test]
 fn spelar_i_ett_fonster_som_byts_och_slapps() {
+    let _one = drawn_by(false);
+    change_and_release();
+    assert!(no_screen() || direct3d::opengl());
+}
+
+#[test]
+fn direct3d_i_ett_fonster_som_byts_och_slapps() {
+    let _one = drawn_by(true);
+    let before = direct3d::DRAWN.load(Relaxed);
+    change_and_release();
+    let drawn = direct3d::DRAWN.load(Relaxed) - before;
+    println!("{drawn} bilder med Direct3D");
+    assert!(no_screen() || drawn >= 75 && !direct3d::opengl());
+}
+
+fn no_screen() -> bool {
+    std::env::var_os("PROVA_MED").is_some() && std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty())
+}
+
+fn change_and_release() {
     if std::env::var_os("PROVA_MED").is_some() && std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) {
         println!("ingen skärm, så inget provades");
         return;
@@ -88,14 +138,17 @@ fn spelar_i_ett_fonster_som_byts_och_slapps() {
         dope_show_player(show, player);
         assert_eq!(dope_open(player, address.as_ptr()), 0);
         wait("första", show, 25);
+        red(160);
         assert_eq!(dope_show_window(show, two as u64, 5000), 1);
         DestroyWindow(one);
         wait("andra", show, 25);
+        red(490);
         assert_eq!(dope_show_window(show, 0, 5000), 1);
         DestroyWindow(two);
         let three = window(100);
         assert_eq!(dope_show_window(show, three as u64, 5000), 1);
         wait("tredje", show, 25);
+        red(260);
         assert_eq!(dope_show_window(show, 0, 5000), 1);
         dope_show_free(show);
         dope_free(player);
@@ -108,6 +161,57 @@ fn spelar_i_ett_fonster_som_byts_och_slapps() {
 /// must run exactly as before, however often the program says so and the window is changed.
 #[test]
 fn en_film_i_hdr_gar_vidare_nar_skarmen_inte_kan() {
+    let _one = drawn_by(false);
+    hdr_film();
+}
+
+#[test]
+fn direct3d_med_en_film_i_hdr_nar_skarmen_inte_kan() {
+    let _one = drawn_by(true);
+    hdr_film();
+    assert!(no_screen() || !direct3d::opengl());
+}
+
+/// A few failures are made good, and when it never works OpenGL goes on with the same film in the same
+/// window, without the program having to do anything.
+#[test]
+fn opengl_tar_over_nar_direct3d_inte_gar() {
+    if no_screen() {
+        println!("ingen skärm, så inget provades");
+        return;
+    }
+    let _one = drawn_by(true);
+    let film = Temp::with("visning-w-byte.ts", &ffmpeg(&["-f", "lavfi", "-i", "color=red:s=320x180:r=25,format=yuv420p", "-t", "20", "-c:v", "mpeg2video", "-f", "mpegts"], &[]));
+    let address = CString::new(film.0.clone()).unwrap();
+    let (one, two, mut text) = (window(0), window(330), [0 as c_char; 200]);
+    // SAFETY: as above.
+    unsafe {
+        let show = dope_show_windows(one, text.as_mut_ptr(), text.len());
+        assert!(!show.is_null(), "{}", CStr::from_ptr(text.as_ptr()).to_string_lossy());
+        let player = dope_new(c"finnsinte".as_ptr());
+        dope_show_size(show, 0, 320, 180, 1);
+        dope_show_player(show, player);
+        assert_eq!(dope_open(player, address.as_ptr()), 0);
+        wait("med Direct3D", show, 15);
+        red(160);
+        direct3d::BREAK.store(2, Relaxed);
+        wait("efter två fel", show, 15);
+        assert!(!direct3d::opengl());
+        direct3d::BREAK.store(u32::MAX, Relaxed);
+        wait("med OpenGL", show, 15);
+        red(160);
+        assert!(direct3d::opengl());
+        assert_eq!(dope_show_window(show, two as u64, 5000), 1);
+        DestroyWindow(one);
+        wait("med OpenGL i nästa fönster", show, 15);
+        red(490);
+        dope_show_free(show);
+        dope_free(player);
+        DestroyWindow(two);
+    }
+}
+
+fn hdr_film() {
     if std::env::var_os("PROVA_MED").is_some() && std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()) {
         println!("ingen skärm, så inget provades");
         return;

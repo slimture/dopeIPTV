@@ -21,7 +21,9 @@ pub mod mac;
 #[cfg(target_os = "macos")]
 pub mod metal;
 #[cfg(windows)]
-mod dxgi;
+pub(crate) mod dxgi;
+#[cfg(windows)]
+pub mod direct3d;
 #[cfg(windows)]
 pub mod wgl;
 #[cfg(any(test, windows))]
@@ -102,6 +104,14 @@ pub trait Screen: Send {
     /// `fresh`: it is a new picture from the film. Must not wait.
     fn ready(&mut self, _asked: bool, _fresh: bool) -> Result<(), Duration> {
         Ok(())
+    }
+    /// A screen that draws by itself: does it draw more simply, because the GPU does not keep up?
+    fn eased(&self) -> bool {
+        false
+    }
+    /// What the log should say about how it draws.
+    fn way(&self) -> Option<String> {
+        None
     }
     /// Can the window be lent to the system's decoder, for what is copy-protected?
     fn lends(&self) -> bool {
@@ -514,8 +524,11 @@ fn serve(shared: &Arc<Shared>, screen: &mut dyn Screen, tell: &mpsc::Sender<Resu
     if screen.paints() {
         let _ = tell.send(Ok(()));
         draw_all(shared, screen, None);
-        screen.leave();
-        return;
+        // It may have handed over to OpenGL.
+        if screen.paints() || shared.state().quit {
+            screen.leave();
+            return;
+        }
     }
     let made = if screen.begin() {
         // SAFETY: the context is current.
@@ -560,6 +573,8 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
     let mut loan: Option<Loan> = None;
     // Since then a new picture has been waiting for the screen to accept it.
     let mut stuck: Option<Instant> = None;
+    // As `Screen::eased` said last, and the player that has been told how it is drawn.
+    let (mut eased, mut told) = (false, None);
     loop {
         let mut state = shared.state();
         let over = |l: &mut Loan| state.quit || state.black || state.pauses > 0 || state.window != state.attached || state.player != l.player || !l.stage.wants();
@@ -600,6 +615,13 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
             }
         }
 
+        if told != Some(player)
+            && let Some(way) = screen.way()
+            // SAFETY: as below.
+            && unsafe { c::drawn_with(player.0, way) }
+        {
+            told = Some(player);
+        }
         // SAFETY: `held` makes whoever changes player wait.
         let due = unsafe { c::due(player.0, Some(&shared.sight)) };
         let now = Instant::now();
@@ -688,12 +710,17 @@ fn draw_all(shared: &Arc<Shared>, screen: &mut dyn Screen, mut renderer: Option<
             let mark = Mark { wanted: wanted_at, late, begun, lock: zero, draw: zero, swap: waited, upload: zero, handed: begun, seen: None, era };
             let painted = screen.paint(picture, mark, since.is_some() && !hidden);
             if painted == Painted::Failed {
-                if failed() {
+                if failed() || !screen.paints() {
                     return;
                 }
                 continue;
             }
             failing = None;
+            if screen.eased() != eased {
+                eased = !eased;
+                // SAFETY: the player is alive, because it is `held`.
+                unsafe { c::drawn_simply(player.0, eased) };
+            }
             if painted == Painted::Done {
                 // SAFETY: the player is alive, because it is `held`.
                 unsafe { c::handed(player.0) };

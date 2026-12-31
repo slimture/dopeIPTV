@@ -3,9 +3,10 @@
 The thread that waits for a picture, draws it and swaps is the player's:
 nothing on it is Python, so nothing the app does - a window being resized, a
 list being painted, a garbage collection - can make a picture late by holding
-Python's lock. The same on Linux, macOS and Windows; only the GL context
-differs. Linux and Windows: the player makes one of its own on the picture's
-native window. macOS: Metal, in the app's layer (media/video_metal.MacMetal), or
+Python's lock. The same on Linux, macOS and Windows; only what draws
+differs. Linux: a GL context the player makes on the picture's native window.
+Windows: Direct3D 11 in that window, and OpenGL by itself where that does not
+work or DOPE_OPENGL is set (the log says which). macOS: Metal, in the app's layer (media/video_metal.MacMetal), or
 the app's NSOpenGLContext (media/video_macos.MacGL), which the window's thread
 puts on its view while the thread is held still.
 

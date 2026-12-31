@@ -14,7 +14,7 @@ use crate::gl::Renderer;
 use crate::gl::onto::{self, Onto};
 use crate::library::system32;
 use crate::video::d3d11::direct::Luid;
-use crate::video::d3d11::system::{AdapterDesc, Com, CreateDevice, DXGI_DEVICE, Guid, Hresult, MULTITHREAD, TextureDesc, made};
+use crate::video::d3d11::system::{AdapterDesc, Com, CreateDevice, DXGI_DEVICE, Guid, Hresult, MULTITHREAD, TEXTURE2D, TextureDesc, call, made, make};
 use crate::video::{Colour, Picture, Transfer};
 use std::ffi::{CStr, c_void};
 use std::ptr::{null, null_mut};
@@ -28,14 +28,13 @@ type Get<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 const FACTORY2: Guid = Guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]);
 const OUTPUT6: Guid = Guid(0x068346e8, 0xaaec, 0x4b84, [0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1]);
 const CHAIN4: Guid = Guid(0x3d585d5a, 0xbd4a, 0x489e, [0xb1, 0xf4, 0x3d, 0xbc, 0xb6, 0x45, 0x2f, 0xfb]);
-const TEXTURE2D: Guid = Guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
 const COMPOSITION: Guid = Guid(0xc37ea93a, 0xe7aa, 0x450d, [0xb1, 0x6f, 0x97, 0x46, 0xcb, 0x04, 0x07, 0xf3]);
 
 /// DXGI_FORMAT_R10G10B10A2_UNORM.
-const TEN: u32 = 24;
+pub(super) const TEN: u32 = 24;
 /// DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020: PQ in BT.2020 with the full range. That is also the name of
 /// a screen that is in HDR mode.
-const PQ: u32 = 12;
+pub(super) const PQ: u32 = 12;
 /// We check this often whether the window has changed screen or the screen has changed mode.
 const LOOK: Duration = Duration::from_millis(500);
 /// After this many pictures the chain is certainly on top, and the window underneath can turn black.
@@ -62,39 +61,22 @@ struct OutputDesc {
 
 /// DXGI_SWAP_CHAIN_DESC1.
 #[repr(C)]
-struct ChainDesc {
-    size: [u32; 2],
-    format: u32,
-    stereo: i32,
-    samples: [u32; 2],
-    usage: u32,
-    count: u32,
-    scaling: u32,
-    effect: u32,
-    alpha: u32,
-    flags: u32,
+pub(super) struct ChainDesc {
+    pub size: [u32; 2],
+    pub format: u32,
+    pub stereo: i32,
+    pub samples: [u32; 2],
+    pub usage: u32,
+    pub count: u32,
+    pub scaling: u32,
+    pub effect: u32,
+    pub alpha: u32,
+    pub flags: u32,
 }
 
 const _: () = assert!(size_of::<ChainDesc>() == 48);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<OutputDesc>() == 152);
-
-/// Runs the function at a slot in the table of an interface. The answer is an Hresult.
-macro_rules! call {
-    ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
-        let com: &Com = $com;
-        com.method::<unsafe extern "system" fn(Handle $(, $kind)*) -> Hresult>($slot)(com.0 $(, $arg)*)
-    }};
-}
-
-/// Runs a function that creates something and puts it in its last argument.
-macro_rules! make {
-    ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
-        let mut out = null_mut();
-        let code = call!($com, $slot $(, $arg => $kind)*, &mut out => *mut Handle);
-        made(code, out)
-    }};
-}
 
 fn factory() -> Option<Com> {
     let found = system32("dxgi.dll", c"CreateDXGIFactory1")?;
@@ -134,12 +116,12 @@ const MISSING: Hresult = 0x8000_4002_u32 as i32;
 
 /// Three pictures that are swapped without waiting, stretched if the size does not match, and without
 /// transparency.
-fn chain_of(size: [u32; 2]) -> ChainDesc {
-    ChainDesc { size, format: TEN, stereo: 0, samples: [1, 0], usage: 0x20, count: 3, scaling: 0, effect: 4, alpha: 3, flags: 0 }
+pub(super) fn chain_of(size: [u32; 2], format: u32) -> ChainDesc {
+    ChainDesc { size, format, stereo: 0, samples: [1, 0], usage: 0x20, count: 3, scaling: 0, effect: 4, alpha: 3, flags: 0 }
 }
 
 /// The GPU, its context, the same thing for DXGI, and the factory it came from.
-fn card(luid: Option<Luid>) -> Result<[Com; 4], Hresult> {
+pub(crate) fn card(luid: Option<Luid>) -> Result<[Com; 4], Hresult> {
     let factory = factory().ok_or(MISSING)?;
     let same = |adapter: &Com| {
         let mut desc = AdapterDesc { description: [0; 128], ids: [0; 4], memory: [0; 3], luid: [0; 2] };
@@ -172,22 +154,74 @@ fn card(luid: Option<Luid>) -> Result<[Com; 4], Hresult> {
     }
 }
 
+/// DirectComposition, for the GPU that DXGI knows.
+pub(super) fn composer(dxgi: &Com) -> Result<Com, Hresult> {
+    let compose = system32("dcomp.dll", c"DCompositionCreateDevice").ok_or(MISSING)?;
+    let mut out = null_mut();
+    // SAFETY: the function has that type.
+    unsafe {
+        let compose = std::mem::transmute::<Handle, unsafe extern "system" fn(Handle, *const Guid, *mut Handle) -> Hresult>(compose);
+        made(compose(dxgi.0, &COMPOSITION, &mut out), out)
+    }
+}
+
+/// Puts a chain on top of the window's own surface, behind its children.
+pub(super) fn put(composer: &Com, window: Handle, chain: &Com) -> Result<[Com; 2], Hresult> {
+    // SAFETY: CreateTargetForHwnd, CreateVisual, SetContent, SetRoot and Commit.
+    unsafe {
+        let target = make!(composer, 6, window => Handle, 0 => i32)?;
+        let visual = make!(composer, 7)?;
+        let codes = [call!(&visual, 15, chain.0 => Handle), call!(&target, 3, visual.0 => Handle), call!(composer, 3)];
+        codes.into_iter().find(|&code| code < 0).map_or(Ok([target, visual]), Err)
+    }
+}
+
+/// Takes it away again, and does not touch the window any more.
+pub(super) fn remove(composer: &Com, [target, visual]: [Com; 2]) {
+    // SAFETY: SetRoot with nothing, and Commit.
+    unsafe {
+        call!(&target, 3, null_mut() => Handle);
+        drop((visual, target));
+        call!(composer, 3);
+    }
+}
+
+/// Can the chain be in HDR? Not in an old Windows.
+pub(super) fn takes_hdr(chain: &Com) -> bool {
+    let mut can = 0u32;
+    // SAFETY: IDXGISwapChain3::CheckColorSpaceSupport.
+    chain.query(&CHAIN4).is_some_and(|chain| unsafe { call!(&chain, 37, PQ => u32, &mut can => *mut u32) } >= 0 && can & 1 != 0)
+}
+
+/// How the colors in the chain are to be understood.
+pub(super) fn colour(chain: &Com, space: u32) -> Result<(), Hresult> {
+    let chain = chain.query(&CHAIN4).ok_or(MISSING)?;
+    // SAFETY: IDXGISwapChain3::SetColorSpace1.
+    let code = unsafe { call!(&chain, 38, space => u32) };
+    if code < 0 { Err(code) } else { Ok(()) }
+}
+
+/// Tells the screen about the film. Only advice, so a no does no harm.
+pub(super) fn describe(chain: &Com, light: &Light) {
+    if let Some(chain) = chain.query(&CHAIN4) {
+        // SAFETY: IDXGISwapChain4::SetHDRMetaData.
+        unsafe { call!(&chain, 40, 1 => u32, size_of::<Light>() as u32 => u32, light => *const Light) };
+    }
+}
+
 impl Built {
     fn new(luid: Option<Luid>, size: [u32; 2]) -> Result<Self, Hresult> {
-        let compose = system32("dcomp.dll", c"DCompositionCreateDevice").ok_or(MISSING)?;
         let [device, context, dxgi, factory] = card(luid)?;
-        let mut out = null_mut();
-        // SAFETY: CreateSwapChainForComposition, CheckColorSpaceSupport, and `compose` has that type.
+        // SAFETY: CreateSwapChainForComposition and CheckColorSpaceSupport.
         unsafe {
-            let chain = make!(&factory, 24, device.0 => Handle, &chain_of(size) => *const ChainDesc, null_mut() => Handle)?;
+            let chain = make!(&factory, 24, device.0 => Handle, &chain_of(size, TEN) => *const ChainDesc, null_mut() => Handle)?;
             let chain = chain.query(&CHAIN4).ok_or(MISSING)?;
             let mut can = 0u32;
             let code = call!(&chain, 37, PQ => u32, &mut can => *mut u32);
             if code < 0 || can & 1 == 0 {
                 return Err(if code < 0 { code } else { MISSING });
             }
-            let compose = std::mem::transmute::<Handle, unsafe extern "system" fn(Handle, *const Guid, *mut Handle) -> Hresult>(compose);
-            let composition = made(compose(dxgi.0, &COMPOSITION, &mut out), out)?;
+            let composition = composer(&dxgi)?;
             let built = Self { device, context, chain, composition, size };
             built.colour()?;
             Ok(built)
@@ -195,9 +229,7 @@ impl Built {
     }
 
     fn colour(&self) -> Result<(), Hresult> {
-        // SAFETY: IDXGISwapChain3::SetColorSpace1.
-        let code = unsafe { call!(&self.chain, 38, PQ => u32) };
-        if code < 0 { Err(code) } else { Ok(()) }
+        colour(&self.chain, PQ)
     }
 
     /// The texture to draw in. The chain's own change places after each picture, and then it is uncertain
@@ -301,29 +333,14 @@ impl Stage {
     /// Puts the chain on top of the window's surface. Until the picture in it is ready, what lies underneath
     /// is seen.
     fn put(&mut self) -> Result<(), Hresult> {
-        let all = &self.built.composition;
-        // SAFETY: CreateTargetForHwnd behind the window's children, CreateVisual, SetContent, SetRoot and Commit.
-        unsafe {
-            let target = make!(all, 6, self.window => Handle, 0 => i32)?;
-            let visual = make!(all, 7)?;
-            let codes = [call!(&visual, 15, self.built.chain.0 => Handle), call!(&target, 3, visual.0 => Handle), call!(all, 3)];
-            if let Some(&code) = codes.iter().find(|&&code| code < 0) {
-                return Err(code);
-            }
-            self.place = Some([target, visual]);
-        }
+        self.place = Some(put(&self.built.composition, self.window, &self.built.chain)?);
         Ok(())
     }
 
     /// Removes the chain from the window, which is not touched any more. Someone else has to release the rest.
     fn close(mut self, current: bool) -> (Built, Com) {
-        if let Some([target, visual]) = self.place.take() {
-            // SAFETY: SetRoot with nothing, and Commit.
-            unsafe {
-                call!(&target, 3, null_mut() => Handle);
-                drop((visual, target));
-                call!(&self.built.composition, 3);
-            }
+        if let Some(place) = self.place.take() {
+            remove(&self.built.composition, place);
         }
         if current {
             self.onto.close();
@@ -426,6 +443,25 @@ impl Drop for Worker {
     fn drop(&mut self) {
         self.desk.change(|s| s.quit = true);
         drop(self.thread.take().map(JoinHandle::join));
+    }
+}
+
+/// Whether the window's screen is in HDR mode, for `direct3d.rs`.
+pub(super) struct Watcher(Worker);
+
+impl Watcher {
+    /// Whoever draws is woken when it changes.
+    pub(super) fn new(shared: Option<Arc<Shared>>) -> Option<Self> {
+        Worker::new(shared).map(Self)
+    }
+
+    /// The window to follow from now on, or zero for none.
+    pub(super) fn window(&self, window: usize) {
+        self.0.desk.change(|s| (s.window, s.screen) = (window, false));
+    }
+
+    pub(super) fn screen(&self) -> bool {
+        self.0.desk.open().screen
     }
 }
 
@@ -795,7 +831,7 @@ mod tests {
         unsafe {
             let window = CreateWindowExW(0, class.as_ptr(), null(), 0x9000_0000, 0, 0, 320, 180, null_mut(), null_mut(), null_mut(), null());
             let [device, context, dxgi, factory] = card(None).unwrap();
-            let desc = ChainDesc { alpha: 0, ..chain_of([320, 180]) };
+            let desc = ChainDesc { alpha: 0, ..chain_of([320, 180], TEN) };
             let chain = make!(&factory, 15, device.0 => Handle, window => Handle, &desc => *const ChainDesc, null_mut() => Handle, null_mut() => Handle).unwrap();
             let chain = chain.query(&CHAIN4).unwrap();
             let mut can = 0u32;

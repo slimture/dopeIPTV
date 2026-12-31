@@ -178,6 +178,11 @@ impl Player {
         self.shared.lock().journal.add(Event::Drawn { simply }, Instant::now());
     }
 
+    /// What draws the picture, for the log.
+    pub fn drawn_with(&self, way: String) {
+        self.shared.lock().journal.add(Event::Screen(way), Instant::now());
+    }
+
     /// How fast it should go, with the same pitch. 1 is as usual.
     pub fn set_speed(&self, speed: f64) {
         self.shared.lock().speed = Factor(if speed.is_finite() { speed.clamp(SLOWEST, FASTEST) } else { 1.0 });

@@ -1,5 +1,5 @@
 //! Files that FFmpeg cannot write, built by hand. ffprobe reads them as the reference.
-use dopeplayer::demux::{Codec, Demuxer, Packet, mkv::MkvDemuxer};
+use dopeplayer::demux::{Codec, Demuxer, Packet, auto::Auto, mkv::MkvDemuxer};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -106,6 +106,60 @@ fn read(data: &[u8], chunk: usize) -> (MkvDemuxer, Vec<Packet>) {
     demuxer.finish();
     packets.extend(std::iter::from_fn(|| demuxer.next_packet()));
     (demuxer, packets)
+}
+
+/// A segment that is a whole file of its own, as in DASH without an init segment. Its times go on from `from`, in
+/// milliseconds. In some streams the lengths are not stated.
+fn segment(from: u64, live: bool) -> Vec<u8> {
+    let clusters: Vec<Vec<u8>> = (0..3)
+        .map(|n| {
+            let blocks: Vec<u8> = (0..4).flat_map(|k| simple(1, k * 10, 0, &noise(40 + 2 * (from as usize / 10 + n * 4 + k as usize)))).collect();
+            let body = [num(0xe7, from + 40 * n as u64), blocks].concat();
+            if live { unknown(0x1f43b675, &body) } else { el(0x1f43b675, &body) }
+        })
+        .collect();
+    let body = [head(1_000_000, &[sound(1, &[])]), clusters.concat()].concat();
+    [ebml(), if live { unknown(0x18538067, &body) } else { el(0x18538067, &body) }].concat()
+}
+
+/// A segment is cut off anywhere, and then comes another: after a seek, after an interruption, or because the server
+/// ended it too early. Nothing of the first may end up in the other, and the other must be complete.
+#[test]
+fn en_avbruten_bit_stor_inte_nasta() {
+    type Cut = fn(&mut Auto);
+    let cuts: [(&str, Cut); 3] = [("spolning", Auto::restart), ("avbrott", |d| d.discontinuity()), ("för kort bit", |d| d.boundary())];
+    let drain = |d: &mut Auto| std::iter::from_fn(|| d.next_packet()).collect::<Vec<_>>();
+    for live in [false, true] {
+        let (old, new) = (segment(5000, live), segment(1000, live));
+        let clusters = new.windows(4).position(|w| w == [0x1f, 0x43, 0xb6, 0x75]).unwrap();
+        let (before, wanted) = (read(&old, old.len()).1, read(&new, new.len()).1);
+        assert_eq!((before.len(), wanted.len()), (12, 12));
+        for (name, cut) in cuts {
+            let mut wrong = Vec::new();
+            // The other one can also lack a head, when that is in an init segment.
+            for (part, headless) in [(&new[..], false), (&new[clusters..], true)] {
+                for at in 0..=old.len() {
+                    // With one to three bytes nobody can tell what it is, and then it counts as TS, whatever it was.
+                    if headless && at < clusters || (1..4).contains(&at) && name != "spolning" {
+                        continue;
+                    }
+                    let mut demuxer = Auto::new(None, Default::default());
+                    demuxer.push(&old[..at]);
+                    let mut first = drain(&mut demuxer);
+                    cut(&mut demuxer);
+                    first.extend(drain(&mut demuxer));
+                    part.chunks(7).for_each(|part| demuxer.push(part));
+                    demuxer.finish();
+                    let after: Vec<Packet> = drain(&mut demuxer).into_iter().map(|p| Packet { discontinuity: false, ..p }).collect();
+                    if first != before[..first.len()] || after != wanted {
+                        wrong.push(at);
+                    }
+                }
+            }
+            println!("{name}, längder saknas: {live}, fel vid {} av {} ställen", wrong.len(), 2 * old.len() + 2 - clusters);
+            assert!(wrong.is_empty(), "{name} {live}: {:?}", &wrong[..wrong.len().min(20)]);
+        }
+    }
 }
 
 /// Reads the file in pieces of different sizes, and checks that ffprobe gets the same content.

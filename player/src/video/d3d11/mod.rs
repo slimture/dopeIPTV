@@ -5,4 +5,6 @@ pub mod dxva;
 #[cfg(windows)]
 mod split;
 #[cfg(windows)]
+pub(crate) use split::compile;
+#[cfg(windows)]
 pub mod system;

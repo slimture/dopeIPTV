@@ -879,8 +879,10 @@ int32_t dope_protected_window(dope_player *player, void *window);
  * come from any thread. Whoever holds the context's own lock (CGLLockContext) must not
  * call dope_show_player, dope_show_pause or dope_show_free, which wait for the drawing. */
 typedef struct dope_show dope_show;
-/* Linux and Windows: the player makes its own OpenGL context on the program's window, which nothing
- * else may draw in. It gives NULL if it fails, and the reason is written in error, unless it is NULL.
+/* Linux and Windows: the player draws in the program's window, which nothing else may draw in. On Linux
+ * it is with OpenGL. On Windows it is with Direct3D 11, and with OpenGL if that does not work: the player
+ * changes by itself, and dope_event says which one it is. The environment variable DOPE_OPENGL makes it
+ * draw with OpenGL from the start. It gives NULL if it fails, and the reason is written in error, unless it is NULL.
  * window is a window in X11. display is the name of the display, or NULL for the default: the player
  * has its own connection to it. surface is a wl_surface of display, a wl_display that lives longer
  * than dope_show, or NULL when the player should find it out itself (requires Wayland 1.23). hwnd is an
@@ -956,7 +958,8 @@ void dope_show_redraw(dope_show *show);
  * - dope_show_windows: can always be 1. The player itself sees whether the window's screen is in HDR mode,
  *   and follows when it changes or the window is moved. The picture is placed with DirectComposition on
  *   top of the window's own surface and behind its child windows, so the program must not have anything
- *   of its own there. Requires Windows 10 1709 and WGL_NV_DX_interop2. If it fails the picture is
+ *   of its own there. Requires Windows 10 1709, and WGL_NV_DX_interop2 when
+ *   the player draws with OpenGL. If it fails the picture is
  *   converted as before.
  * - dope_show_android: 1 when Display.getHdrCapabilities() has HDR10. Requires Android 9.
  * - Makes no difference with dope_show_x11, because X11 has no HDR, nor with dope_show_mac. */

@@ -13,7 +13,7 @@ use crate::video::card::{Codec, Fault};
 
 pub(crate) type Hresult = i32;
 
-pub(super) const S_OK: Hresult = 0;
+pub(crate) const S_OK: Hresult = 0;
 const OUT_OF_MEMORY: Hresult = 0x8007_000e_u32 as i32;
 /// The GPU is not done yet, said in two ways.
 const PENDING: Hresult = 0x8000_000a_u32 as i32;
@@ -26,6 +26,7 @@ pub(crate) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 const VIDEO_DEVICE: Guid = Guid(0x10ec4d5b, 0x975a, 0x4689, [0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33]);
 const VIDEO_CONTEXT: Guid = Guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 0x10, 0x0d, 0x9a, 0xd5, 0xe4]);
 pub(crate) const MULTITHREAD: Guid = Guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
+pub(crate) const TEXTURE2D: Guid = Guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
 pub(crate) const DXGI_DEVICE: Guid = Guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]);
 
 /// What starts with 1b81be and ends the same way: the older decoders in DXVA.
@@ -88,6 +89,16 @@ pub(crate) struct TextureDesc {
     pub misc: u32,
 }
 
+/// D3D11_SHADER_RESOURCE_VIEW_DESC.
+#[repr(C)]
+pub(crate) struct SourceDesc {
+    pub format: u32,
+    pub dimension: u32,
+    pub first_mip: u32,
+    pub mips: u32,
+    pub unused: [u32; 2],
+}
+
 #[repr(C)]
 struct ViewDesc {
     profile: Guid,
@@ -114,7 +125,7 @@ struct BufferDesc {
 }
 
 #[repr(C)]
-pub(super) struct MappedResource {
+pub(crate) struct MappedResource {
     pub data: *mut u8,
     pub row_pitch: u32,
     pub depth_pitch: u32,
@@ -131,6 +142,34 @@ pub(crate) struct AdapterDesc {
 const _: () = assert!(size_of::<DecoderDesc>() == 28 && size_of::<DecoderConfig>() == 100 && size_of::<TextureDesc>() == 44 && size_of::<ViewDesc>() == 24);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<BufferDesc>() == 72 && size_of::<MappedResource>() == 16 && size_of::<AdapterDesc>() == 304);
+
+/// Runs the function at a slot in the table of an interface. The answer is an Hresult.
+macro_rules! call {
+    ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
+        let com: &$crate::video::d3d11::system::Com = $com;
+        com.method::<unsafe extern "system" fn(*mut std::ffi::c_void $(, $kind)*) -> $crate::video::d3d11::system::Hresult>($slot)(com.0 $(, $arg)*)
+    }};
+}
+pub(crate) use call;
+
+/// Runs a function that creates something and puts it in its last argument.
+macro_rules! make {
+    ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
+        let mut out = std::ptr::null_mut();
+        let code = $crate::video::d3d11::system::call!($com, $slot $(, $arg => $kind)*, &mut out => *mut *mut std::ffi::c_void);
+        $crate::video::d3d11::system::made(code, out)
+    }};
+}
+pub(crate) use make;
+
+/// Runs a function that answers nothing.
+macro_rules! run {
+    ($com:expr, $slot:literal $(, $arg:expr => $kind:ty)*) => {{
+        let com: &$crate::video::d3d11::system::Com = $com;
+        com.method::<unsafe extern "system" fn(*mut std::ffi::c_void $(, $kind)*)>($slot)(com.0 $(, $arg)*)
+    }};
+}
+pub(crate) use run;
 
 /// An interface in COM, which is released when it is no longer needed.
 pub(crate) struct Com(pub *mut c_void);

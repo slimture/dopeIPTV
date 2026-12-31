@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 mod buffer;
-mod ease;
+pub(crate) mod ease;
 mod figure;
 mod curves;
 mod flat;

@@ -34,13 +34,13 @@ impl Overlay {
         Some(Self { at, size, pixels })
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", windows))]
     pub(crate) fn size(&self) -> [i32; 2] {
         self.size
     }
 
     /// The rows tightly packed. The same `Arc` is the same contents.
-    #[cfg(target_vendor = "apple")]
+    #[cfg(any(target_vendor = "apple", windows))]
     pub(crate) fn pixels(&self) -> &Arc<[u8]> {
         &self.pixels
     }

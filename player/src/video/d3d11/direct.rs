@@ -87,6 +87,12 @@ fn way(luid: Luid) -> Result<Way, &'static str> {
     }
 }
 
+/// Is somebody drawing straight from that GPU?
+#[cfg(all(test, windows))]
+pub(crate) fn way_is_known(luid: Luid) -> bool {
+    way(luid).is_ok()
+}
+
 /// The two textures of a picture, the way the system has them.
 pub trait Sheets: Any + Send + Sync {
     /// The GPU, as ID3D11Device.

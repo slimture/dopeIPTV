@@ -82,7 +82,7 @@ pub unsafe extern "C" fn dope_show_android(window: *mut c_void, out: *mut c_char
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dope_show_windows(window: *mut c_void, out: *mut c_char, size: usize) -> *mut Show {
     // SAFETY: according to the header.
-    let made = guard(Err("internal error".into()), || unsafe { show::wgl::Wgl::new(window) }.and_then(|screen| Show::on(Box::new(screen), window as usize)));
+    let made = guard(Err("internal error".into()), || unsafe { show::direct3d::Windows::new(window) }.and_then(|screen| Show::on(Box::new(screen), window as usize)));
     // SAFETY: as above.
     unsafe { give(made, out, size) }
 }
@@ -94,10 +94,12 @@ pub unsafe extern "C" fn dope_show_window(show: *mut Show, window: u64, timeout_
     guard(0, || {
         // SAFETY: according to the header.
         let Some(show) = (unsafe { show::of(show) }) else { return 0 };
-        // Windows wants the window's own thread to set it up.
+        // OpenGL in Windows wants the window's own thread to set it up.
         #[cfg(windows)]
-        // SAFETY: as above.
-        unsafe { show::wgl::prepare(window as usize as *mut c_void) };
+        if show::direct3d::opengl() {
+            // SAFETY: as above.
+            unsafe { show::wgl::prepare(window as usize as *mut c_void) };
+        }
         // A new layer is set up here, because it belongs to the window's thread.
         #[cfg(target_os = "macos")]
         if let Some(card) = show.card.as_ref().filter(|_| window != 0)

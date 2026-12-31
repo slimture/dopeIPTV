@@ -100,6 +100,31 @@ unsafe fn set(dc: Handle) -> bool {
     }
 }
 
+/// Otherwise threads wake only every fifteenth millisecond. As long as this exists.
+pub(super) struct Punctual;
+
+impl Punctual {
+    pub(super) fn new() -> Self {
+        // SAFETY: affects only how often Windows wakes the program.
+        unsafe { timeBeginPeriod(1) };
+        Self
+    }
+}
+
+impl Drop for Punctual {
+    fn drop(&mut self) {
+        // SAFETY: as many times as `timeBeginPeriod`.
+        unsafe { timeEndPeriod(1) };
+    }
+}
+
+/// The thread may go before others. Not like the audio: a heavy picture on a weak computer must never get
+/// in its way.
+pub(super) fn raise() {
+    // SAFETY: affects only the thread itself. 2 is THREAD_PRIORITY_HIGHEST.
+    unsafe { SetThreadPriority(GetCurrentThread(), 2) };
+}
+
 pub struct Wgl {
     context: Handle,
     window: Handle,
@@ -110,6 +135,7 @@ pub struct Wgl {
     size: [i32; 2],
     /// Shows HDR on top of the window, when the program says it can.
     wide: Wide,
+    _punctual: Punctual,
 }
 
 // SAFETY: everything is used in one thread at a time, and the context is not current when it moves.
@@ -130,9 +156,7 @@ impl Wgl {
             if context.is_null() {
                 return Err("Windows gave no context for OpenGL".into());
             }
-            // Otherwise threads wake only every fifteenth millisecond.
-            timeBeginPeriod(1);
-            Ok(Self { context, window: null_mut(), dc: null_mut(), current: false, last: null_mut(), size: [0; 2], wide: Wide::default() })
+            Ok(Self { context, window: null_mut(), dc: null_mut(), current: false, last: null_mut(), size: [0; 2], wide: Wide::default(), _punctual: Punctual::new() })
         }
     }
 
@@ -197,9 +221,7 @@ impl Screen for Wgl {
     }
 
     fn raise(&self) {
-        // Not like the audio: a heavy picture on a weak computer must never get in its way.
-        // SAFETY: affects only the thread itself. 2 is THREAD_PRIORITY_HIGHEST.
-        unsafe { SetThreadPriority(GetCurrentThread(), 2) };
+        raise();
     }
 
     fn address(&self, name: &CStr) -> *const c_void {
@@ -255,9 +277,6 @@ impl Screen for Wgl {
 impl Drop for Wgl {
     fn drop(&mut self) {
         // SAFETY: created in `new`, and not current after `leave`.
-        unsafe {
-            wglDeleteContext(self.context);
-            timeEndPeriod(1);
-        }
+        unsafe { wglDeleteContext(self.context) };
     }
 }

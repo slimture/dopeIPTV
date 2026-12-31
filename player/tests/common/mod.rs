@@ -1,6 +1,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[allow(dead_code)]
 pub fn ffmpeg(args: &[&str], input: &[u8]) -> Vec<u8> {
     // The encoders take all cores, and must not disturb what is measured in real time meanwhile.
     let mut child = if cfg!(unix) { Command::new("nice") } else { Command::new("ffmpeg") };

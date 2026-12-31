@@ -1768,6 +1768,36 @@ impl Showing {
         metal.set_figure(self.figure);
         (self.picture, self.text)
     }
+
+    /// Sets up the renderer, and gives the picture and the subtitle.
+    #[cfg(windows)]
+    pub(crate) fn set_up(self, renderer: &mut crate::direct3d::Renderer) -> (Option<Arc<Picture>>, Option<Arc<Vec<Cue>>>) {
+        renderer.set_view(self.view.0, self.view.1);
+        renderer.set_overlays(self.overlays);
+        renderer.set_figure(self.figure);
+        if let Some((count, apart)) = self.missed {
+            renderer.missed(count, apart);
+        }
+        (self.picture, self.text)
+    }
+}
+
+/// The GPU cannot keep up with the accurate drawing, or draws that way again.
+///
+/// # Safety
+/// As `with`.
+pub(crate) unsafe fn drawn_simply(handle: *const Handle, simply: bool) {
+    // SAFETY: as above.
+    unsafe { with(handle, (), |p| p.player.iter().for_each(|player| player.drawn_simply(simply))) };
+}
+
+/// Tells the log what draws the picture. False when nothing is open.
+///
+/// # Safety
+/// As `with`.
+pub(crate) unsafe fn drawn_with(handle: *const Handle, way: String) -> bool {
+    // SAFETY: as above.
+    unsafe { with(handle, false, |p| p.player.iter().map(|player| player.drawn_with(way.clone())).count() > 0) }.unwrap_or(false)
 }
 
 /// What `showing` gave has been handed to the screen.

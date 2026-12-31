@@ -70,6 +70,17 @@ windows)
         -C target-feature=+crt-static -O tests/ombud/ombud.rs -o "$tools/ombud/ffmpeg.exe"
     for name in ffprobe openssl python3 cc vpxdec aomenc aomdec dav1d rav1e SvtAv1EncApp kor; do ln -f "$tools/ombud/ffmpeg.exe" "$tools/ombud/$name.exe"; done
     export WINEPATH="Z:$tools/ombud"
+    # Direct3D and the windows need a screen: one of our own that is not seen, drawn by the processor.
+    if command -v Xvnc >/dev/null; then
+        export __GLX_VENDOR_LIBRARY_NAME=mesa __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1
+        export DISPLAY=:$((RANDOM % 200 + 100))
+        Xvnc "$DISPLAY" -SecurityTypes None -localhost -rfbport $((RANDOM % 2000 + 20000)) -geometry 1280x720 -depth 24 >/dev/null 2>&1 &
+        screen=$!
+        trap 'kill $screen' EXIT
+        sleep 1
+    else
+        echo "Xvnc saknas: proven av Direct3D faller"
+    fi
     PROVA_TRADAR=4 PROVA_MED=wine PROVA_FLAGGOR="--no-default-features --target x86_64-pc-windows-gnullvm" \
         python3 tests/ombud/ombud.py ./prova.sh "$2"
     ;;
