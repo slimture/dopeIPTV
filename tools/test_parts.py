@@ -18,6 +18,8 @@ that silently ran nothing would look green. Each part notes what it
 collected (DOPEIPTV_SHARD_NOTE, conftest.py): parts that saw different
 suites - a file changed while they ran - split them differently, and that
 fails too; a run of every part checks that each test ran exactly once.
+A part that dies on a signal says in which test and where each thread was
+(DOPEIPTV_SHARD_CRASH, conftest.py).
 --junit DIR writes each part's junit file there, for tools/shard_times.py.
 What follows -- goes to pytest.
 """
@@ -83,6 +85,18 @@ def _read_note(path: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _crash(folder: str, code: int) -> str:
+    """What a part that died on a signal left behind; empty for any other."""
+    if code >= 0:
+        return ""
+    try:
+        with open(os.path.join(folder, "crash.txt"), encoding="utf-8", errors="replace") as f:
+            said = f.read().strip()
+    except OSError:
+        said = ""
+    return f"died on signal {-code}, {said or 'before its first test'}"
+
+
 def _short_base() -> str:
     """Where the parts' folders go: /tmp where it can be written, the
     system's temporary folder otherwise (whatever TMPDIR says - it may be
@@ -116,7 +130,8 @@ def run(parts: list[int], total: int, pytest_args: list[str], junit: str | None)
         for part in parts:
             folder = tempfile.mkdtemp(prefix=f"p{part}-", dir=base)
             env = dict(os.environ, TMPDIR=folder, DOPEIPTV_SHARD=f"{part}/{total}",
-                       DOPEIPTV_SHARD_NOTE=os.path.join(folder, "note.json"))
+                       DOPEIPTV_SHARD_NOTE=os.path.join(folder, "note.json"),
+                       DOPEIPTV_SHARD_CRASH=os.path.join(folder, "crash.txt"))
             args = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *pytest_args]
             if junit:
                 args.append(f"--junitxml={os.path.join(os.path.abspath(junit), f'part-{part}.xml')}")
@@ -154,6 +169,9 @@ def run(parts: list[int], total: int, pytest_args: list[str], junit: str | None)
                 sys.stdout.write(f.read())
         except OSError as e:
             print(f"(its output could not be read: {e})")
+        crash = _crash(folder, code)
+        if crash:
+            print(f"\n{crash}", flush=True)
         if fold:
             print("::endgroup::")
         shutil.rmtree(folder, ignore_errors=True)

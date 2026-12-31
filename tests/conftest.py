@@ -3,6 +3,7 @@ tests - what the app does with dopeiptv/core/gcguard.py. Left automatic, a
 collection triggered on a pool or cast thread tore Qt objects down off the
 main thread, and the suite segfaulted under load in a QTimer's lambda."""
 import collections
+import faulthandler
 import gc
 import hashlib
 import json
@@ -83,6 +84,26 @@ def pytest_collection_modifyitems(config, items):
     if drop:
         config.hook.pytest_deselected(items=drop)
     items[:] = keep
+
+
+_crash_note = None
+if os.environ.get("DOPEIPTV_SHARD_CRASH"):
+    _crash_note = open(os.environ["DOPEIPTV_SHARD_CRASH"], "w", encoding="utf-8")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    """A part that dies says in which test and where (tools/test_parts.py
+    prints it). Set anew before each test: one that starts the app in this
+    process points faulthandler at a file of its own (app.py), and the next
+    crash was written there and lost."""
+    if _crash_note is None:
+        return
+    _crash_note.seek(0)
+    _crash_note.truncate()
+    _crash_note.write(f"in or after {item.nodeid}\n")
+    _crash_note.flush()
+    faulthandler.enable(file=_crash_note, all_threads=True)
 
 
 @pytest.fixture(autouse=True, scope="session")

@@ -246,7 +246,9 @@ jobs:
           # A crash in the interpreter says where it was (the 3.15 report):
           # every part's Python starts with it on.
           PYTHONFAULTHANDLER: "1"
-        run: python -X faulthandler tools/test_parts.py --each 4 -- --durations=10
+        # What Qt or the C library says as it aborts goes to the process's own
+        # stderr: pytest's capture of that (its default) dies with the process.
+        run: python -X faulthandler tools/test_parts.py --each 4 -- --durations=10 --capture=sys
 
   audit:
     # Known vulnerabilities in the Python packages the builds ship: the exact

@@ -167,7 +167,7 @@ def test_the_title_is_cut_to_leave_room_for_an_icon_mark(app):
     assert tv_place._mark_w(narrow, tv_place.STAR, look) == 16
     assert tv_place._mark_w(narrow, tv_place.STAR, Look("", "blue")) == 5
     assert tv_place._mark_w(narrow, tv_place.STAR) == 5
-    assert tv_place._mark_w(narrow, tv_place.ARCHIVE, look) == 5
+    assert tv_place._mark_w(narrow, tv_place.ARCHIVE, look) == tv_place.ARCHIVE_W
 
 
 def test_a_card_in_a_view_paints_its_marks_look(app):

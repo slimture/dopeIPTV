@@ -95,7 +95,7 @@ def test_a_private_film_larger_than_its_room_is_seen_to_its_end(player, private,
     folder = private(8 * MB)
     player.make = [_film(40, size, sound)]
     b, most = CastBridge(), [0]
-    b.HLS_WAIT = 1.0
+    b.HLS_WAIT = 10.0  # a busy runner took over a second; a segment that never comes still fails
     try:
         url = b.start("http://p/movie/u/pw/5.mkv", audio={"index": 1, "number": 0, "lang": "swe"}, subs=SWE)
         done = threading.Event()

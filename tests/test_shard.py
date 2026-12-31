@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -134,3 +135,23 @@ def test_every_part_notes_what_it_collected(tmp_path):
         notes.append(json.loads(note.read_text(encoding="utf-8")))
     assert sorted(n["kept"] for n in notes) == [1, 2], notes
     assert _parts_tool().judge(notes, whole=True) == (None, "3 tests, each in one part"), notes
+
+
+def test_a_part_that_dies_says_in_which_test_and_where(tmp_path):
+    """Though a test before it pointed faulthandler somewhere else, as the
+    app's own start does."""
+    shutil.copy(os.path.join(ROOT, "tests", "conftest.py"), tmp_path / "conftest.py")
+    (tmp_path / "test_a.py").write_text(
+        "import faulthandler, os\n\n\ndef test_first(tmp_path):\n"
+        "    faulthandler.enable(file=open(tmp_path / 'own.txt', 'w'))\n\n\n"
+        "def test_dies():\n    os.abort()\n")
+    env = dict(os.environ, DOPEIPTV_SHARD="", DOPEIPTV_SHARD_CRASH=str(tmp_path / "crash.txt"),
+               PYTHONPATH=os.pathsep.join((str(ROOT), os.environ.get("PYTHONPATH", ""))))
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    tool = _parts_tool()
+    if os.name == "posix":
+        assert done.returncode < 0
+        said = tool._crash(str(tmp_path), done.returncode)
+        assert "test_a.py::test_dies" in said and "in test_dies" in said, said
+    assert tool._crash(str(tmp_path), 1) == "" and "before its first test" in tool._crash(str(tmp_path / "no"), -6)
