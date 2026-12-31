@@ -363,6 +363,7 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         self._local_scan_done = {}
         self._local_series_index = {}
         self._local_collection_index = {}
+        self._local_extras_index = {}
         self._local_movies_rows = []
         self._local_shelf_art = {}
 
@@ -1187,10 +1188,10 @@ class _LocalFilesMixin(_LocalLibraryMixin):
         for at, (dirpath, dirnames, names) in enumerate(os.walk(path, onerror=skipped)):
             if stop.is_set() or at >= library.DIRS_MAX:
                 return out, True
-            dirnames[:] = sorted(d for d in dirnames
-                                 if not d.startswith(".") and d.lower() not in self._SCAN_JUNK)
+            dirnames[:] = sorted((d for d in dirnames if not d.startswith(".")
+                                  and d.lower() not in self._SCAN_JUNK), key=local_order.natural)
             cover = None
-            for n in sorted(names, key=str.lower):
+            for n in sorted(names, key=local_order.natural):
                 if stop.is_set():
                     return out, True
                 if n.startswith(".") or not n.lower().endswith(

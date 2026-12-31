@@ -177,6 +177,24 @@ def read(path: str, limit: int = LOCAL_PICTURE_MAX) -> bytes | None:
     return read_file(real, limit, False)
 
 
+def why_not(path: str) -> str:
+    """Why ``read`` gave nothing for *path*, for the log: a cover that does
+    not show is told apart by it (#93)."""
+    if not trusted(path):
+        return "in none of the app's picture folders"
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return "not there"
+    except (OSError, ValueError) as e:
+        return f"cannot be read ({type(e).__name__})"
+    if not stat.S_ISREG(st.st_mode):
+        return "no plain file"
+    if st.st_size > LOCAL_PICTURE_MAX:
+        return "too large"
+    return "leads out of its folder" if _resolved_inside(path) is None else "cannot be opened"
+
+
 def stamp(path: str) -> tuple[int, int] | None:
     """(modified time in ns, size) of the picture file *path*, when it is one
     in the trusted folders and a plain file - what a small copy of it is kept

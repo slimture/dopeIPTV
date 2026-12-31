@@ -16,6 +16,11 @@ way of sorting.
   holds the tracks -, a file with an episode tag in its show's series, one
   with a year or a release tag a film, the rest a collection under its top
   folder, or a film of the folder itself.
+* **A show's folder** (``_show_of``: core/local_art's ``Names.is_show``, or a
+  folder named as the show its episodes are of): what else lies in it is the
+  show's. A video with no episode tag is one of its extras (``extras``, by
+  the show's name; a collection where no episode was found), and its music -
+  the theme tune - makes no album (#92, #93).
 """
 from __future__ import annotations
 
@@ -50,7 +55,7 @@ SCAN_JUNK = frozenset({"@eadir", "#recycle", "$recycle.bin", "lost+found",
                        "system volume information", "@__thumb", ".appledouble"})
 #: A walk stops after so many folders or files (``cut``).
 DIRS_MAX = 50_000
-FILES_MAX = 20_000
+FILES_MAX = 60_000
 #: A slice of the walk, in seconds.
 SLICE_S = 4.0
 
@@ -91,8 +96,10 @@ def tidied(text: str, years: bool = True) -> str:
     return t.rstrip(" -–._([{")
 
 
-# S01E02 / 1x02 style episode tags.
-EP = re.compile(r"(?i)\b[sS](\d{1,2})[eE](\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b")
+# S01E02 / S01.E02 / 1x02 style episode tags; a file of several episodes
+# ("S01E01E02", "S01E01-E02") by its first.
+EP = re.compile(r"(?i)\bs(\d{1,2})[ ._-]?e(\d{1,3})(?:-?e\d{1,3}){0,9}\b"
+                r"|\b(\d{1,2})x(\d{2,3})\b")
 
 
 def episode_info(stem: str) -> tuple[int, int, int, int] | None:
@@ -168,7 +175,90 @@ def new_walk(root: str) -> dict[str, Any]:
     return {"walker": os.walk(root), "series": {}, "collections": {},
             "movies": [], "albums": {}, "dirs": 0, "files": 0,
             "root": os.path.normpath(root), "t0": time.monotonic(),
-            "dirlist": []}
+            "dirlist": [], "showdirs": {}, "shownames": {}, "extras": {},
+            "extras_wait": {}, "albums_wait": {}}
+
+
+def top_folder(path: str, base: str) -> str | None:
+    """The first folder of *path* under *base* (normalised; "" for *base*
+    itself), None for a path outside it: what os.path.relpath's first part
+    says, without its abspath and common prefix per row - a library's
+    thousands of rows at every render."""
+    if not base or not path:
+        return None
+    p = os.path.normpath(path)
+    if p == base:
+        return ""
+    head = base if base.endswith(os.sep) else base + os.sep
+    if not p.startswith(head):
+        return None
+    return p[len(head):].split(os.sep, 1)[0]
+
+
+def _covers(state: dict[str, Any]) -> dict[str, str]:
+    """Each collection's picture: its own folder's before one from a folder
+    inside it. By the folder's first part, not by how the path begins: on
+    Windows the walk writes "T:/Show" where the root says "T:\\" (#93), and
+    "Show" is not "Show 2"."""
+    out: dict[str, str] = {}
+    dirs = state.get("dircover") or {}
+    for d in sorted(dirs, key=lambda d: (len(os.path.normpath(d).split(os.sep)), d)):
+        top = top_folder(d, state["root"])
+        if top and top in state["collections"]:
+            out.setdefault(top, dirs[d])
+    return out
+
+
+def _settle(state: dict[str, Any]) -> None:
+    """The walk's end: a show folder's other videos with no episode found to
+    say which show are a collection, as any folder's; then the covers."""
+    for waiting in state["extras_wait"].values():
+        for p in waiting:
+            top = top_folder(p, state["root"]) or ""
+            state["collections"].setdefault(top, []).append(p)
+    state["extras_wait"] = {}
+    for tracks in state["albums_wait"].values():
+        for d in tracks:
+            _shelve(state, d)          # a podcast's "Season 1": no video there
+    state["albums_wait"] = {}
+    state["dircover_map"] = dict(state.get("dircover", {}))
+    state["covers"] = _covers(state)
+
+
+def _shelve(state: dict[str, Any], d: str) -> None:
+    """A track more on folder *d*'s album."""
+    a = state.setdefault("albums", {}).setdefault(d, {"n": 0, "root": False})
+    a["n"] += 1
+    a["root"] = (os.path.normpath(d) == state["root"])
+
+
+def _letters(name: str) -> str:
+    return "".join(c for c in name.casefold() if c.isalnum())
+
+
+def _show_of(state: dict[str, Any], dirpath: str, dirnames: list[str],
+             here_names: list[str], here: local_art.Names,
+             video_exts: tuple[str, ...]) -> str:
+    """The show's folder *dirpath* is, or is inside; "" for none. The walked
+    root is none: a person's whole library may lie loose in it."""
+    if os.path.normpath(dirpath) == state["root"]:
+        return ""
+    above = state["showdirs"].get(os.path.dirname(dirpath), "")
+    if above:
+        return above
+    if here.is_show() or local_art.Names(dirnames).is_show():
+        return dirpath
+    # Its episodes loose in it ("30 Rock/30.Rock.S01E01.mkv"): the show's
+    # when it is named so, and every episode in it is of that one show.
+    own = _letters(clean_title(os.path.basename(dirpath))[0])
+    shows = set()
+    for n in here_names:
+        if n.lower().endswith(video_exts) and not n.startswith("."):
+            stem = os.path.splitext(n)[0]
+            se = episode_info(stem)
+            if se:
+                shows.add(_letters(clean_title(stem[:se[2]])[0]) or own)
+    return dirpath if own and shows == {own} else ""
 
 
 def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
@@ -184,15 +274,12 @@ def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
     walker = state["walker"]
     while clock() - t0 < seconds:
         if state["dirs"] >= DIRS_MAX or (server_limits is None and state["files"] >= FILES_MAX):
+            _settle(state)
             return True, True          # done, and cut short
         try:
             dirpath, dirnames, names = next(walker)
         except StopIteration:
-            state["dircover_map"] = dict(state.get("dircover", {}))
-            state["covers"] = {
-                name: cov for name in state["collections"]
-                for d, cov in state.get("dircover", {}).items()
-                if d.startswith(os.path.join(state["root"], name))}
+            _settle(state)
             return True, False
         state["dirs"] += 1
         state["at"] = dirpath
@@ -209,6 +296,9 @@ def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
         show_nfo = here.show_nfo()
         if show_nfo:
             state.setdefault("dirnfo", {})[dirpath] = os.path.join(dirpath, show_nfo)
+        show = _show_of(state, dirpath, dirnames, names, here, video_exts)
+        if show:
+            state["showdirs"][dirpath] = show
         for n in sorted(names, key=str.lower):
             if n.startswith(".") or not n.lower().endswith(media_exts):
                 continue
@@ -230,6 +320,21 @@ def walk_slice(state: dict[str, Any], seconds: float = SLICE_S,
     return False, False                # slice over, more to walk
 
 
+#: Jellyfin's folder of a show's theme tunes.
+THEME_DIRS = frozenset({"theme-music", "theme music"})
+
+
+def theme_tune(p: str, here: local_art.Names | None = None,
+               video_exts: tuple[str, ...] = VIDEO_EXTS) -> bool:
+    """Is the music file *p* what a media manager put beside a film: in a
+    folder of theme tunes, or `theme.mp3` beside a video or its NFO."""
+    d, name = os.path.split(p)
+    if os.path.basename(d).lower() in THEME_DIRS:
+        return True
+    return (os.path.splitext(name)[0].lower() == "theme" and here is not None
+            and (here.is_video_folder() or here.has_video(video_exts)))
+
+
 def classify(state: dict[str, Any], p: str, here: local_art.Names | None = None,
              video_exts: tuple[str, ...] = VIDEO_EXTS,
              audio_exts: tuple[str, ...] = AUDIO_EXTS) -> None:
@@ -240,15 +345,23 @@ def classify(state: dict[str, Any], p: str, here: local_art.Names | None = None,
     if p.lower().endswith(audio_exts):
         if "audio_paths" in state:
             state["audio_paths"].append(p)
+        d = os.path.dirname(p)
+        if theme_tune(p, here, video_exts):
+            return                     # a show's or a film's own: no album
+        show = state.get("showdirs", {}).get(d)
+        if show:
+            # A show's soundtrack is no shelf of music: known for one once
+            # an episode is found there.
+            if show not in state["shownames"]:
+                state["albums_wait"].setdefault(show, []).append(d)
+            return
         # Music is shelved by ALBUM - the folder that directly holds the
         # tracks - not as thousands of loose files.
-        d = os.path.dirname(p)
-        a = state.setdefault("albums", {}).setdefault(d, {"n": 0, "root": False})
-        a["n"] += 1
-        a["root"] = (os.path.normpath(d) == state["root"])
+        _shelve(state, d)
         return
     stem = os.path.splitext(os.path.basename(p))[0]
     se = episode_info(stem)
+    show_dir = state.get("showdirs", {}).get(os.path.dirname(p), "")
     pic = nfo_at = ""
     if here is not None:
         name = here.for_video(os.path.basename(p), bool(se), video_exts)
@@ -261,6 +374,13 @@ def classify(state: dict[str, Any], p: str, here: local_art.Names | None = None,
         if not sname:
             sname = os.path.basename(os.path.dirname(p))
         state["series"].setdefault(sname, []).append([se[0], se[1], p, stem])
+        if show_dir and show_dir not in state["shownames"]:
+            # What lay in the show's folder waited for its name.
+            state["shownames"][show_dir] = sname
+            state["albums_wait"].pop(show_dir, None)
+            waiting = state["extras_wait"].pop(show_dir, None)
+            if waiting:
+                state["extras"].setdefault(sname, []).extend(waiting)
         if pic:
             state.setdefault("fileart", {})[p] = pic
         if nfo_at:
@@ -277,9 +397,22 @@ def classify(state: dict[str, Any], p: str, here: local_art.Names | None = None,
             if found:
                 show_nfos[sname] = found
         return
+    row = video_row(p, stem)
+    if show_dir and (not row.get("_year") or _letters(row["_clean_title"]) == _letters(
+            clean_title(os.path.basename(show_dir))[0])):
+        # A film of its own in a show's folder stays a film.
+        sname = state["shownames"].get(show_dir)
+        if sname:
+            state["extras"].setdefault(sname, []).append(p)
+        else:
+            state["extras_wait"].setdefault(show_dir, []).append(p)
+        if pic:
+            state.setdefault("fileart", {})[p] = pic
+        if nfo_at:
+            state.setdefault("filenfo", {})[p] = nfo_at
+        return
     rel = os.path.relpath(os.path.normpath(p), state["root"])
     parts = rel.split(os.sep)
-    row = video_row(p, stem)
     if pic:
         row["stream_icon"] = pic
     if nfo_at:

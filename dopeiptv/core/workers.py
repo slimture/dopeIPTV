@@ -1034,7 +1034,7 @@ class LogoLoader(QObject):
                         return u, img
                 data = picture_files.read(local)
                 if data is None:
-                    _img_dbg(f"not a picture file the app reads {u}")
+                    _img_dbg(f"not a picture file the app reads ({picture_files.why_not(local)}) {u}")
                     return u, None
                 img = decode_image(data, fit, own=picture_files.in_group("picons", local),
                                    sized=False)

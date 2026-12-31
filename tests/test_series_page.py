@@ -863,6 +863,13 @@ w._open_local_series_page("Show Name", {"name": "Show Name", "_kind": "localseri
 assert w._series_page_showing()
 page = w._series_page
 assert [s.number for s in w._sp_seasons] == [1, 2] and page.model.rowCount() == 2
+# Its other videos (#92) under Specials, by their own names; none of them in what plays on.
+w._leave_series_page()
+gag = [os.path.join(lib, n) for n in ("Show Name - Gag 10.mkv", "Show Name - Gag 2.mkv")]
+w._local_extras_index = {"Show Name": gag}
+w._open_local_series_page("Show Name", {"name": "Show Name", "_kind": "localseries"})
+assert [s.number for s in w._sp_seasons] == [1, 2, 0]
+assert [e["_sp_label"] for e in w._sp_seasons[2].episodes] == ["Gag 2", "Gag 10"], w._sp_seasons[2]
 assert page.header.fav_btn.isHidden() and page.header.title.text() == "Show Name"
 assert page.header.play_btn.text().strip() == tr("sp_play", episode=tr("sp_se", s=1, e=1))
 page.header.play_btn.click()

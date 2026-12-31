@@ -23,6 +23,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from .local_listing import natural
+
 HERE = "here"
 SERVER = "server"
 
@@ -146,8 +148,10 @@ def from_entry(entry: Any, root: str) -> Videos:
                              stem or os.path.splitext(os.path.basename(ep[2]))[0]))
         if kept:
             out.series[name] = kept
-    collections = entry.get("collections")
-    for files in (collections.values() if isinstance(collections, dict) else ()):
+    # A show's extras among the other videos: TV mode's page of a show holds
+    # its episodes alone.
+    grouped = [g for g in (entry.get("collections"), entry.get("extras")) if isinstance(g, dict)]
+    for files in (f for g in grouped for f in g.values()):
         for p in files if isinstance(files, list) else ():
             if _under(_text(p), root):
                 out.videos.append(_library().video_row(p, os.path.splitext(os.path.basename(p))[0]))
@@ -172,7 +176,7 @@ def walk(root: str, stop: Callable[[], bool] = lambda: False) -> dict[str, Any]:
         if finished:
             break
     return {"movies": state.get("movies") or [], "series": state.get("series") or {},
-            "collections": state.get("collections") or {},
+            "collections": state.get("collections") or {}, "extras": state.get("extras") or {},
             "art": {"files": state.get("fileart") or {}, "shows": state.get("showart") or {}}}
 
 
@@ -196,8 +200,8 @@ def merged(parts: list[Videos]) -> Videos:
             have.extend(e for e in eps if e[2] not in known)
         out.show_art.update(part.show_art)
         out.file_art.update(part.file_art)
-    out.films.sort(key=lambda r: str(r.get("name") or "").casefold())
-    out.videos.sort(key=lambda r: str(r.get("name") or "").casefold())
+    out.films.sort(key=lambda r: natural(str(r.get("name") or "")))
+    out.videos.sort(key=lambda r: natural(str(r.get("name") or "")))
     out.films = out.films[:ROWS_MAX]
     out.videos = out.videos[:ROWS_MAX]
     return out
@@ -206,7 +210,7 @@ def merged(parts: list[Videos]) -> Videos:
 def series_rows(videos: Videos) -> list[dict]:
     """The series as rows, by name: how many seasons and episodes each."""
     rows = []
-    for name in sorted(videos.series, key=str.casefold)[:ROWS_MAX]:
+    for name in sorted(videos.series, key=natural)[:ROWS_MAX]:
         eps = videos.series[name]
         seasons = len({e[0] for e in eps})
         rows.append({"name": name, "_series_title": name, "_kind": "localseries",
