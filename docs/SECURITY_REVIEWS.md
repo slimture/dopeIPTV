@@ -2777,3 +2777,11 @@ No new secret, data kept or dependency.
 
 CC1 without a language counts as English where English is asked for (#94).
 A choice among the tracks the player lists; nothing new read, sent or kept.
+
+## December 2026 - the player draws with Direct3D 11 on Windows (testing)
+
+The picture's own window, the graphics card's own interface instead of OpenGL,
+which takes over by itself; `DOPE_OPENGL` is read from the environment of the
+person who starts the app. The WebM reader lets go of a half-read piece at a
+seek, so bytes of the next are never read as the last one's. No new host,
+secret, data kept or sent, or dependency (no crate).
