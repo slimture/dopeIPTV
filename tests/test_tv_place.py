@@ -301,10 +301,15 @@ def test_right_to_left_is_mirrored(app):
     assert rtl["num"].left() > rtl["logo"].left() > rtl["name"].left() > rtl["now"].left()
 
 
-def test_marks_beside_the_name(app):
+def test_marks_beside_the_name(app, monkeypatch):
     from PyQt6.QtCore import QRect
-    from dopeiptv.ui.tv_place import ARCHIVE, STAR, paint_tv_row
+    from dopeiptv.ui import tv_place
+    from dopeiptv.ui.tv_place import STAR, paint_tv_row
     rec = Recorder(900, 56)
+    marks = []
+    real = tv_place.paint_archive
+    monkeypatch.setattr(tv_place, "paint_archive",
+                        lambda p, box, ink: (marks.append((QRect(box), ink.name())), real(p, box, ink)))
     try:
         parts = paint_tv_row(rec.painter, QRect(0, 0, 900, 56), 1, 3,
                              _row(favourite=True, archive=True, health="#5FCB8A", tuner=True),
@@ -312,7 +317,10 @@ def test_marks_beside_the_name(app):
     finally:
         rec.end()
     name = parts["name_text"]
-    star, arch = rec.at(STAR), rec.at(ARCHIVE)
+    star = rec.at(STAR)
+    (arch, ink), = marks
+    assert ink == tv_place.colour("muted").name()       # most of a list has it: quiet
+    assert arch.width() <= 10
     assert name.left() > parts["name"].left()            # the dot and the ring before it
     assert star.left() >= name.right() and arch.left() > star.left()
     assert star.right() <= parts["name"].right() + 1

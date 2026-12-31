@@ -30,6 +30,8 @@ from .media_cards import (
     shared_pictures, then_text,
 )
 from .tv_place import (
+    ARCHIVE_W,
+    paint_archive,
     DENSITIES as TV_DENSITIES, TvRow, guide_now, guide_now_next, heading_of, name_need, paint_tv_row,
     tv_row_height,
 )
@@ -938,7 +940,6 @@ class ChannelListModel(QAbstractListModel):
 class ChannelDelegate(QStyledItemDelegate):
     """Custom-painted delegate for list and grid modes at three densities."""
 
-    TIMESHIFT_COLOR = "#F2B01E"   # amber: catch-up / timeshift marker
 
     DENSITIES = {
         "compact": (50, 32, 10, 8),
@@ -1794,15 +1795,13 @@ class ChannelDelegate(QStyledItemDelegate):
             va_right = (Qt.AlignmentFlag.AlignVCenter
                         | Qt.AlignmentFlag.AlignRight)
             if has_archive:
-                # Amber ⏪ flags a catch-up/timeshift channel; the number stays
-                # muted so only the timeshift marker draws the eye.
+                # Catch-up's small, quiet mark, as TV's rows and the guide
+                # have it: most of a list may carry it.
                 fm = painter.fontMetrics()
                 num_str_w = fm.horizontalAdvance(num_str)
-                arch_rect = QRect(num_rect.left(), num_rect.top(),
-                                  num_rect.width() - num_str_w - 4,
-                                  num_rect.height())
-                painter.setPen(QColor(self.TIMESHIFT_COLOR))
-                painter.drawText(arch_rect, va_right, "◀◀")
+                right = num_rect.right() - num_str_w - (6 if num_str else 0)
+                paint_archive(painter, QRect(right - ARCHIVE_W, num_rect.top(), ARCHIVE_W,
+                                             num_rect.height()), QColor(P["muted"]))
             painter.setPen(QColor(P["muted3"]))
             painter.drawText(num_rect, va_right, num_str)
             if is_fav:

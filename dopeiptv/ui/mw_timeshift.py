@@ -131,7 +131,7 @@ class _TimeshiftMixin:
             self._ts_broken_map()[key] = time.time()
             self._save_ts_broken()
         if key:
-            # Redraw so the amber ◀◀ marker drops immediately.
+            # Redraw so the ◀◀ marker drops immediately.
             self.listw.viewport().update()
             # If this is the channel on screen, drop the in-player timeshift
             # affordance too: _sync_player_buttons re-reads _timeshift_days

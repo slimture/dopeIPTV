@@ -260,7 +260,10 @@ NARROW_FROM = 440
 
 #: The marks after a name: the favourite's star (media_cards' ``STAR``, or
 #: its folder's icon), catch-up's rewind.
-ARCHIVE = "◀◀"
+ARCHIVE = "archive"
+#: Catch-up's mark, drawn: its size. Most of a list may have it, so it is
+#: small and quiet, as in the guide.
+ARCHIVE_W, ARCHIVE_H = 9, 7
 #: Pixels kept free after a name before it is cut with "…": a scaled
 #: screen draws text a little wider than it measures.
 NAME_SLACK = 3
@@ -297,6 +300,26 @@ def paint_lock(p: QPainter, box: QRect, ink: QColor) -> None:
     p.restore()
 
 
+def paint_archive(p: QPainter, box: QRect, ink: QColor) -> None:
+    """Catch-up's two small triangles pointing back in the middle of *box*,
+    drawn so every font and system has them alike."""
+    x = box.x() + (box.width() - ARCHIVE_W) / 2
+    cy = box.y() + box.height() / 2
+    w = ARCHIVE_W / 2
+    path = QPainterPath()
+    for left in (x, x + w):
+        path.moveTo(left + w, cy - ARCHIVE_H / 2)
+        path.lineTo(left, cy)
+        path.lineTo(left + w, cy + ARCHIVE_H / 2)
+        path.closeSubpath()
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(ink)
+    p.drawPath(path)
+    p.restore()
+
+
 def _marks_after(r: TvRow) -> list[str]:
     return [m for m, on in ((STAR, r.favourite), (ARCHIVE, r.archive)) if on]
 
@@ -310,7 +333,7 @@ def _mark_w(mfm: QFontMetrics, m: str, look: Any = None) -> int:
     """The width mark *m* takes after a name - the star's place as wide as
     a folder's icon needs when its look has one (media_cards.fav_mark_width,
     the cards' rule too)."""
-    return fav_mark_width(mfm, look) if m == STAR else mfm.horizontalAdvance(m)
+    return fav_mark_width(mfm, look) if m == STAR else ARCHIVE_W
 
 
 def _paint_mark(p: QPainter, box: QRect, m: str, look: Any, font: QFont,
@@ -319,13 +342,12 @@ def _paint_mark(p: QPainter, box: QRect, m: str, look: Any, font: QFont,
     (media_cards.paint_fav_mark: its folder's icon in its colour where its
     look has one, else the star - in the folder's colour, else the warm
     one - made to read on *ground*, the row's colour) and catch-up's rewind
-    in the warm ink as ever."""
+    small and quiet."""
     p.setFont(font)
     if m == STAR:
         paint_fav_mark(p, box, look, mfm, ground)
         return
-    p.setPen(colour("warn"))
-    p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), m)
+    paint_archive(p, box, colour("muted"))
 
 
 #: The most of a name's line a source's name after it may take.
@@ -344,7 +366,7 @@ def name_need(names: Iterable[str], marks: bool = True,
     if widest <= 0:
         return 0
     mfm = QFontMetrics(_font(SMALL_PX, BOLD))
-    after = (mfm.horizontalAdvance(ARCHIVE) + max(mfm.horizontalAdvance(STAR), _icon_side(mfm))
+    after = (ARCHIVE_W + max(mfm.horizontalAdvance(STAR), _icon_side(mfm))
              + 2 * MARK_GAP + LOCK_W + MARK_GAP) if marks else 0
     sfm = QFontMetrics(_font(SMALL_PX))
     src = max((sfm.horizontalAdvance(t) for t in sources if t), default=0)
