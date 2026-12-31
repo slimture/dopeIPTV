@@ -150,9 +150,17 @@ def _resolved_inside(path: str) -> str | None:
     a share - or cannot be read."""
     try:
         real = os.path.realpath(path)
-        roots = [os.path.realpath(r) for r in trusted_folders()]
-        if _inside(real, roots):
-            return real
+        # The folder it lies in by its name first, alone: each of the others
+        # may be a share, and one that did not answer took every picture with
+        # it on Windows, the app's own thumbnails too (#93).
+        folders = trusted_folders()
+        folders.sort(key=lambda r: not _inside(path, [r]))
+        for folder in folders:
+            try:
+                if _inside(real, [os.path.realpath(folder)]):
+                    return real
+            except (OSError, ValueError):
+                continue
         # A link the person made in their own folder, to a file of their
         # own elsewhere (a music folder's cover kept with the album): theirs.
         getuid = getattr(os, "getuid", None)

@@ -2755,3 +2755,8 @@ kept copy of the library is still checked field by field in TV mode. The
 quality asked of yt-dlp is still a text of the app's own. The walk stops at
 60,000 files instead of 20,000. No new host, secret, data kept or sent,
 connection or dependency.
+
+A picture's folder is resolved by itself, the others only for one whose links
+lead elsewhere: a share that did not answer refused every picture on Windows.
+What may be read is the same (`tests/test_library_shows.py`,
+`tests/test_picture_safety.py`).

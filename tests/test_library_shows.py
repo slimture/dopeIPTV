@@ -149,6 +149,28 @@ def test_a_frame_that_is_gone_is_let_go_of(tmp_path, monkeypatch):
         assert look({"stream_icon": kept})["stream_icon"] == kept
 
 
+def test_a_share_that_does_not_answer_leaves_the_other_pictures(tmp_path, monkeypatch):
+    """#93: on Windows asking a share that is away raises; every picture was
+    refused with it, the app's own thumbnails too. The folder a picture lies in
+    is asked first and the share not at all."""
+    from dopeiptv.core import picture_files
+    _put(tmp_path, "cache/a.jpg", "elsewhere/b.jpg")
+    share, asked, real = str(tmp_path / "share"), [], os.path.realpath
+    monkeypatch.setattr(picture_files, "_roots", {"local": (share,), "cache": (str(tmp_path / "cache"),)})
+
+    def realpath(p, **kw):
+        asked.append(str(p))
+        if str(p).startswith(share):
+            raise OSError(1326, "the share is away")
+        return real(p, **kw)
+    monkeypatch.setattr(picture_files.os.path, "realpath", realpath)
+    assert picture_files.read(str(tmp_path / "cache" / "a.jpg")) == b"x"
+    assert share not in asked
+    (tmp_path / "cache" / "out.jpg").symlink_to(tmp_path / "elsewhere" / "b.jpg")
+    monkeypatch.setattr(picture_files.os, "getuid", lambda: -1)     # not the person's own link
+    assert picture_files.read(str(tmp_path / "cache" / "out.jpg")) is None and share in asked
+
+
 def test_the_log_says_why_a_picture_was_not_read(tmp_path, monkeypatch):
     from dopeiptv.core import picture_files
     monkeypatch.setattr(picture_files, "_roots", {"t": (str(tmp_path),)})
