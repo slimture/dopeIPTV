@@ -57,7 +57,8 @@ TV** has the rewind limits and storage location.
   is turned off. See [matching rules and limits](FEATURES.md#switch-source-if-live-tv-stops).
 - Stream and buffer: `stream_format`; link → Nerd › Player
   (HLS, low latency)
-- YouTube, Twitch and similar sites: `ytdlp_managed`; which yt-dlp is used,
+- YouTube, Twitch and similar sites: Highest picture quality
+  (`ytdlp_height`: 720, 1080 - the default -, 1440 or 2160); `ytdlp_managed`; which yt-dlp is used,
   Download / Update now (`ytdlp_checked`: the last look for a newer one)
 - Rewind live TV: `live_rewind_minutes`, `live_rewind_space_gb`; where the
   buffer is (Open folder) - dopeIPTV's own buffer on disk is everyone's (its

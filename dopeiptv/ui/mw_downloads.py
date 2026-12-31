@@ -1380,6 +1380,69 @@ class _DownloadsMixin:
             self._ep_queue_override = None
             self._ep_index_override = -1
 
+    # -- the player's own menu (#87) ---------------------------------------------------------------
+
+    def _dl_plays(self) -> tuple[str, dict, dict | None] | None:
+        """The film or the episode of the source in use that plays here, as
+        its own menu knows it: (kind, row, series) - None for anything else,
+        or while it is watched privately."""
+        lp = getattr(self, "_last_playback", None) or {}
+        row = lp.get("item")
+        if (not getattr(getattr(self, "player", None), "current_url", None) or lp.get("catchup")
+                or getattr(self, "_playing_src", None) is not None or privacy.playing_private()
+                or not isinstance(row, dict) or _srv(row)):
+            return None
+        kind = {"vod": "movie", "movie": "movie", "episode": "episode"}.get(str(lp.get("kind")), "")
+        if not kind or not self._dl_stream_id(kind, row) or not self._dl_active():
+            return None
+        series = lp.get("series_ctx") or row.get("_series_ctx")
+        series = series if isinstance(series, dict) else None
+        return (kind, row, series) if self._dl_allowed(kind, row, series) else None
+
+    def _dl_player_step(self) -> tuple[str, Any]:
+        """What the player's menu offers of it now: Download, Pause, Resume
+        or Retry, Delete download - its words and what they do."""
+        plays = self._dl_plays()
+        if plays is None:
+            return "", None
+        kind, row, series = plays
+        hit = self._dl_find(kind, row)
+        if hit is not None:
+            return "dl_delete", partial(self._dl_delete_asked, hit)
+        job = self._dl_job_for(kind, row)
+        if job is None:
+            if privacy.private():
+                return "", None
+            return "dl_download", partial(self._dl_title, kind, dict(row),
+                                          dict(series) if series else None)
+        if job.state in (dl.PAUSED, dl.FAILED):
+            return ("dl_resume" if job.state == dl.PAUSED else "dl_retry",
+                    partial(self._dl_resume, job.id))
+        return "dl_pause", partial(self.downloads.pause, job.id)
+
+    def _dl_player_text(self) -> str:
+        key, _do = self._dl_player_step()
+        return tr(key) if key else ""
+
+    def _dl_player_do(self) -> None:
+        _key, do = self._dl_player_step()
+        if do is not None:
+            do()
+
+    def _dl_player_job(self) -> dl.Job | None:
+        plays = self._dl_plays()
+        if plays is None or self._dl_find(plays[0], plays[1]) is not None:
+            return None
+        return self._dl_job_for(plays[0], plays[1])
+
+    def _dl_player_cancel_text(self) -> str:
+        return tr("dl_cancel") if self._dl_player_job() is not None else ""
+
+    def _dl_player_cancel(self) -> None:
+        job = self._dl_player_job()
+        if job is not None:
+            self._dl_cancel(job.id)
+
     # -- the column under the video ----------------------------------------------------------------
 
     def _dl_detail_show(self, row: Any = None, kind: str = "", series: Any = None,

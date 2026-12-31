@@ -30,6 +30,7 @@ from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QLabel,
@@ -57,12 +58,14 @@ _ERR_TEXT = {"platform": "ytdlp_err_platform", "pin": "ytdlp_err_pin", "release"
              "offline": "offline_needs_network"}
 
 
-def _resolve_page(path: str, url: str):
+def _resolve_page(path: str, url: str, height: int = ytdlp.HEIGHT):
     """(worker) yt-dlp asked for the page (core/ytdlp.resolve): its answer,
     or the YtdlpError it raised handed back whole - a worker's failure is
     only its words, and whether yt-dlp said it lacks a JavaScript runtime
     would be lost with the rest."""
     try:
+        if height != ytdlp.HEIGHT:
+            return ytdlp.resolve(path, url, height=height)
         return ytdlp.resolve(path, url)
     except ytdlp.YtdlpError as e:
         return e
@@ -204,7 +207,8 @@ class _WebStreamsMixin:
         else:
             self._web_gen += 1
         self._show_busy(tr("web_opening"))
-        run_async(self.pool, partial(_resolve_page, found.path, url),
+        height = ytdlp.height_of(self.settings.value(ytdlp.SETTING_HEIGHT, ytdlp.HEIGHT))
+        run_async(self.pool, partial(_resolve_page, found.path, url, height),
                   partial(self._web_resolved, self._web_gen, url, name, item, found,
                           external=external),
                   partial(self._web_resolve_failed, self._web_gen))
@@ -487,6 +491,15 @@ class _WebStreamsMixin:
 
     def _build_ytdlp_card(self, page, dlg) -> None:
         c = page.card(tr("ytdlp_card"), section=2)
+        height = QComboBox()
+        for lines in ytdlp.HEIGHTS:
+            height.addItem("4K (2160p)" if lines == 2160 else f"{lines}p", lines)
+        height.setCurrentIndex(height.findData(ytdlp.height_of(
+            self.settings.value(ytdlp.SETTING_HEIGHT, ytdlp.HEIGHT))))
+        height.currentIndexChanged.connect(
+            lambda _i: self.settings.setValue(ytdlp.SETTING_HEIGHT, height.currentData()))
+        c.row(tr("ytdlp_height"), height, tr("ytdlp_height_hint"),
+              search="youtube twitch 4k 1440p 1080p 720p")
         box = c.toggle(tr("ytdlp_managed"), self._ytdlp_managed_on(),
                        tr("ytdlp_managed_hint"))
         state = QLabel(tr("ytdlp_looking"))

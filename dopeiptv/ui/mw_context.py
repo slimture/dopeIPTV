@@ -756,7 +756,8 @@ class _ContextMenuMixin:
             return
         # Every source is no category of the source's: nothing to rename,
         # hide or lock (its guide and the source's own entries stay).
-        if data is not None and data != XS_CATEGORY:
+        # Nor is With catch-up.
+        if data is not None and data not in (XS_CATEGORY, "__catchup__"):
             cid = data
             m.addAction(tr("ctx_rename_category"),
                         lambda: self._rename_category(cid))

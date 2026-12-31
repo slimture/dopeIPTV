@@ -216,7 +216,10 @@ class _BuildDetailMixin:
                 # Multiview from the options button too, as from the right
                 # click - not from the pop-out, whose picture it is.
                 (lambda: "" if getattr(self, "_popout_win", None) is not None
-                 or self._playing_group == "virtual" else tr("mv_add"), self._send_docked_to_multiview)]
+                 or self._playing_group == "virtual" else tr("mv_add"), self._send_docked_to_multiview),
+                # The film's or the episode's download, as its own menu has it.
+                (self._dl_player_text, self._dl_player_do),
+                (self._dl_player_cancel_text, self._dl_player_cancel)]
             # Nerd: the stream analysis of what plays (only while Nerd is
             # on - an empty label leaves the entry out).
             self.player.extra_options.append(

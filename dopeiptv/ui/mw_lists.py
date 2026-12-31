@@ -55,6 +55,9 @@ _COUNT_KEYS = {
 # The kinds whose count has a word of its own for one (`<key>_one`).
 _ONE_KEYS = frozenset({"live", "vod", "series", "rec"})
 
+#: TV's own row of the channels with catch-up (#88), no category of the source's.
+CATCHUP = "__catchup__"
+
 
 class _ListsMixin(_SmartFoldersMixin):
 
@@ -477,6 +480,10 @@ class _ListsMixin(_SmartFoldersMixin):
             if self.mode in ("vod", "series", "live") \
                     and getattr(self.client, "lists_recent", True):
                 self.cat_list.addItem(self._own_row(tr("cat_recent"), "__recent__", "sparkle"))
+            # The channels whose provider keeps an archive (#88), once a list
+            # read here had one.
+            if self.mode == "live" and self.overrides.get("live", CATCHUP).get("seen"):
+                self.cat_list.addItem(self._own_row(tr("cat_catchup"), CATCHUP, "replay"))
             # The series followed (mw_follow), with their news first.
             if self.mode == "series" and self.followed.ids():
                 self.cat_list.addItem(self._own_row(tr("cat_following"), "__followed__", "bell"))
@@ -606,6 +613,34 @@ class _ListsMixin(_SmartFoldersMixin):
             self.overrides.update(mode, none, seen=found)
         if found and self.mode == mode:
             self._no_category_show()
+
+    def _catchup_note(self, rows: list, whole: bool) -> None:
+        """Whether the source in use has channels with catch-up, as a list
+        just read of it says, kept with its category settings (``seen``) as
+        Uncategorized is: With catch-up is a row of its own from then on and
+        put there now. Only the *whole* list says there is none."""
+        found = any(self._ts_provider_flagged(r) for r in rows if isinstance(r, dict))
+        if not (found or whole):
+            return
+        if bool(self.overrides.get("live", CATCHUP).get("seen")) != found:
+            self.overrides.update("live", CATCHUP, seen=found)
+        if not found or self.mode != "live" or getattr(self, "_raw_categories", None) is None or (
+                getattr(self, "cat_search", None) is not None
+                and self.cat_search.isVisible() and self.cat_search.text().strip()):
+            return
+        cl = self.cat_list
+        if any(cl.item(i).data(Qt.ItemDataRole.UserRole) == CATCHUP for i in range(cl.count())):
+            return
+        at = next((i for i in range(cl.count()) if cl.item(i).data(
+            Qt.ItemDataRole.UserRole) not in (None, XS_CATEGORY, "__recent__")), cl.count())
+        if not at:
+            return              # a column not filled yet: it comes with the rest
+        cl.blockSignals(True)
+        try:
+            cl.insertItem(at, self._own_row(tr("cat_catchup"), CATCHUP, "replay"))
+        finally:
+            cl.blockSignals(False)
+        self._apply_cat_solo()
 
     def _no_category_show(self) -> None:
         """Uncategorized put at the end of the column of categories shown,
@@ -1037,7 +1072,7 @@ class _ListsMixin(_SmartFoldersMixin):
                 return
             self._hide_busy()
             items = items or []
-            if category_id is None:
+            if category_id in (None, CATCHUP):
                 excluded = self.overrides.excluded_ids(
                     mode,
                     include_locked=not self.parental.session_unlocked)
@@ -1047,6 +1082,9 @@ class _ListsMixin(_SmartFoldersMixin):
             if mode == "live":
                 if request != origin(self):
                     return
+                self._catchup_note(items, category_id in (None, CATCHUP))
+                if category_id == CATCHUP:
+                    items = [it for it in items if self._ts_provider_flagged(it)]
                 self._variant_origin = (request, id(items))
             else:
                 self._smart_origin = (folders, id(items))
@@ -1064,7 +1102,8 @@ class _ListsMixin(_SmartFoldersMixin):
                 return
             self._error(msg)
 
-        run_async(self.pool, lambda: fn(category_id), done, fail)
+        # With catch-up is picked out of the whole list.
+        run_async(self.pool, lambda: fn(None if category_id == CATCHUP else category_id), done, fail)
 
     def _stale_items(self, igen: int) -> bool:
         """Whether the list loaded for pick *igen* came after another pick

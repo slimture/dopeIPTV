@@ -57,6 +57,7 @@ SUMS = "SHA2-256SUMS"
 #: Settings: the app-managed copy on (the default), and when it was last
 #: compared with the newest release (seconds since the epoch).
 SETTING_MANAGED = "ytdlp_managed"
+SETTING_HEIGHT = "ytdlp_height"
 SETTING_CHECKED = "ytdlp_checked"
 CHECK_EVERY = 24 * 3600
 #: A release binary is 15-40 MB; past this it is not one.
@@ -84,6 +85,10 @@ FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
           "/best[vcodec!=none][acodec!=none][height<=1080]"
           f"/bestvideo{_WHOLE}+bestaudio{_WHOLE}"
           "/best")
+#: The highest picture asked for, chosen by the person (``SETTING_HEIGHT``):
+#: ``FORMAT``'s 1080p unless changed.
+HEIGHTS = (720, 1080, 1440, 2160)
+HEIGHT = 1080
 #: The longest stream address taken from yt-dlp's answer: a googlevideo
 #: address is a few kilobytes; past this it is not one.
 ADDRESS_MAX = 16 * 1024
@@ -468,10 +473,32 @@ def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
     return subprocess.CompletedProcess(cmd, proc.returncode, bytes(out), bytes(err))
 
 
+def height_of(value: Any) -> int:
+    """The highest picture as stored, 1080 for anything not offered."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return HEIGHT
+    return n if n in HEIGHTS else HEIGHT
+
+
+def format_for(height: int) -> str:
+    """What yt-dlp is asked for, up to *height* lines. Above 1080 a picture
+    larger than that first - one stream with its sound, else the two apart -
+    and where the page has none, exactly what is asked for at 1080."""
+    if height == HEIGHT or height not in HEIGHTS:
+        return FORMAT
+    if height < HEIGHT:
+        return FORMAT.replace(f"[height<={HEIGHT}]", f"[height<={height}]")
+    larger = f"[height>{HEIGHT}][height<={height}]"
+    return (f"best[vcodec!=none][acodec!=none]{larger}"
+            f"/bestvideo{larger}{_WHOLE}+bestaudio{_WHOLE}/{FORMAT}")
+
+
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
             timeout: float = 60.0, sleep: Callable[[float], Any] = time.sleep,
-            ) -> dict[str, Any]:
-    """Ask yt-dlp for the stream behind *url* (``FORMAT``): {"url", "audio",
+            height: int = HEIGHT) -> dict[str, Any]:
+    """Ask yt-dlp for the stream behind *url* (``format_for`` *height*): {"url", "audio",
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
     address where yt-dlp picked the two apart, else "" (``read_answer``).
@@ -489,7 +516,7 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         raise YtdlpError("offline", "offline mode")
     if not _may_run(path):
         raise YtdlpError("checksum", "the app's copy changed since it was checked")
-    cmd = [path, "-J", "--no-playlist", "-f", FORMAT, "--", url]
+    cmd = [path, "-J", "--no-playlist", "-f", format_for(height), "--", url]
     try:
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:

@@ -564,7 +564,7 @@ class _FavFoldersMixin:
         if cl.count() == 0:
             return -1
         from ..core import every_source
-        views = {every_source.CATEGORY, "__continue__", "__recent__", "__followed__"}
+        views = {every_source.CATEGORY, "__continue__", "__recent__", "__catchup__", "__followed__"}
         at = 1
         while at < cl.count() and cl.item(at).data(Qt.ItemDataRole.UserRole) in views:
             at += 1

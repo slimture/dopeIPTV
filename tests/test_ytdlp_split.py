@@ -95,6 +95,24 @@ def test_the_format_takes_a_picture_and_its_sound_apart_when_there_is_no_one_str
     assert "--no-warnings" not in cmd and cmd[-2:] == ["--", PAGE] and "-J" in cmd
 
 
+def test_a_higher_picture_is_asked_for_only_when_chosen_and_falls_back_to_the_usual():
+    assert ytdlp.format_for(1080) == ytdlp.FORMAT == ytdlp.format_for(99999)
+    assert [ytdlp.height_of(v) for v in (None, "", "2160", 1440, "x", float("inf"), 5000, "720")] == [
+        1080, 1080, 2160, 1440, 1080, 1080, 1080, 720]
+    small = ytdlp.format_for(720)
+    assert "1080" not in small and small.count("[height<=720]") == 3
+    sound = {"format_id": "a", "vcodec": "none", "acodec": "opus", "protocol": "https"}
+    pictures = [{"format_id": str(h), "vcodec": "vp9", "acodec": "none", "height": h, "protocol": "https"}
+                for h in (360, 720, 1080, 1440, 2160)]
+    for height, want in ((720, "720"), (1080, "1080"), (1440, "1440"), (2160, "2160")):
+        assert _chosen(ytdlp.format_for(height), [sound, *pictures]) == [want, "a"]
+    # None that large: as at 1080.
+    assert _chosen(ytdlp.format_for(2160), [sound, *pictures[:3]]) == ["1080", "a"]
+    asked: list = []
+    ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(SPLIT), asked=asked), height=2160)
+    assert asked[0][asked[0].index("-f") + 1] == ytdlp.format_for(2160)
+
+
 def _chosen(selector: str, formats: list) -> list | None:
     """The formats *selector* takes, as yt-dlp's documentation says it
     picks (formats listed worst first, as yt-dlp sorts them): the first of
@@ -362,6 +380,7 @@ def _window():
             self.armed: list = []
             self.refused: list = []
             self.player = SimpleNamespace(set_web_file=lambda a, h: self.armed.append((a, h)))
+            self.settings = SimpleNamespace(value=lambda key, default=None: default)
 
         def _hide_busy(self):
             pass

@@ -139,6 +139,49 @@ w.wake.acquire = lambda *a, **k: None
 
 film = {"name": "Hemma", "stream_id": 9001, "container_extension": "mp4", "category_id": "3",
         "year": "2021"}
+# -- the player's own menu, while a film or an episode plays (#87) ------------------
+def in_player():
+    return [t for t, _do in w.player.extras_by_group()["elsewhere"] if "ownload" in t]
+
+
+def in_player_do(text):
+    next(do for t, do in w.player.extras_by_group()["elsewhere"] if t == text)()
+
+
+out["player"] = {"nothing": in_player()}
+w.player.current_url = "http://192.0.2.1/movie/kund/hemligt/9002.mp4"
+other = {"name": "Borta", "stream_id": 9002, "container_extension": "mp4", "category_id": "3"}
+w._last_playback = {"url": w.player.current_url, "kind": "movie", "key": 9002, "item": other}
+out["player"]["film"] = in_player()
+slow.clear()
+real_tick = w._dl_tick
+w._dl_tick = lambda: None
+answers[:] = [1]            # what plays holds the account: once it is free
+in_player_do("Download")
+out["player"]["queued"] = [(j.title, j.kind) for j in w.downloads.jobs()]
+out["player"]["waiting"] = in_player()
+in_player_do("Pause download")
+out["player"]["paused"] = in_player()
+in_player_do("Cancel download")
+out["player"]["cancelled"] = [in_player(), len(w.downloads.jobs())]
+w._last_playback = {"url": w.player.current_url, "kind": "episode", "key": 7,
+                    "item": {"id": "700", "title": "Avsnitt", "container_extension": "mkv"},
+                    "series_ctx": {"series_id": 70, "name": "Serien", "category_id": "7"}}
+answers[:] = [1]            # what plays holds the account: once it is free
+in_player_do("Download")
+out["player"]["episode"] = [(j.kind, j.stream_id) for j in w.downloads.jobs()]
+in_player_do("Cancel download")
+w._playing_src = ("another", "Annan")
+out["player"]["other_source"] = in_player()
+w._playing_src = None
+w._last_playback["kind"] = "live"
+out["player"]["live"] = in_player()
+out["player"]["asked"] = len(asked)
+w._dl_tick = real_tick
+slow.set()
+asked.clear()
+w.player.current_url = None
+w._last_playback = None
 # -- a film downloaded from its menu ------------------------------------------------
 from PyQt6.QtWidgets import QMenu
 m = QMenu()
@@ -395,6 +438,18 @@ def test_a_film_downloaded_from_its_menu_is_marked_everywhere(seen):
     shown, words, button, kind = seen["detail"]
     assert shown and words.startswith("Downloaded · ") and button == "Delete download"
     assert kind == "check"                          # drawn as downloaded
+
+
+def test_the_players_menu_has_the_entries_of_the_title_that_plays(seen):
+    got = seen["player"]
+    assert got["nothing"] == [] and got["film"] == ["Download"]
+    assert got["queued"] == [["Borta", "movie"]]
+    assert got["waiting"] == ["Pause download", "Cancel download"]
+    assert got["paused"] == ["Resume download", "Cancel download"]
+    assert got["cancelled"] == [["Download"], 0]
+    assert got["episode"] == [["episode", "700"]]
+    assert got["asked"] == 2                            # never beside what plays unasked
+    assert got["other_source"] == [] and got["live"] == []
 
 
 def test_the_downloaded_place(seen):
