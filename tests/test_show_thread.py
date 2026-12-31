@@ -26,7 +26,7 @@ class Show:
 
     def __init__(self):
         self.told, self.busy, self.running = [], False, 1
-        self.count, self.gap, self.waits = 0, 0.0, 0.0
+        self.count, self.gap, self.waits, self.in_hdr = 0, 0.0, 0.0, 0
 
     def __getattr__(self, name):
         if name.startswith("_"):
@@ -46,7 +46,7 @@ class Show:
     def numbers(self):
         gap, self.gap = self.gap, 0.0
         return NS(shown=self.count, waiting_ms=self.waits, longest_ms=gap, late_ms=1.0, lock_ms=2.0,
-                  draw_ms=3.0, upload_ms=2.0, swap_ms=4.0, running=self.running)
+                  draw_ms=3.0, upload_ms=2.0, swap_ms=4.0, running=self.running, hdr=self.in_hdr)
 
     def names(self):
         return [each[0] for each in self.told]
@@ -396,7 +396,9 @@ def test_hdr_goes_on_and_off_at_once_with_the_picture_left_playing(hdr, made):
     show_thread.hdr_chosen()
     show_thread.hdr_chosen()
     assert show.told == [("hdr", True), ("redraw",)]
-    assert r.hdr_shown() is None                    # the player does not say how the screen is
+    assert r.hdr_shown() is False                   # an ordinary screen, or film
+    show.in_hdr = 1
+    assert r.hdr_shown() is True                    # the player's own word
     video_mode.choose_hdr("false")
     show_thread.hdr_chosen()
     assert _told_hdr(show) == [True, False] and r.hdr_shown() is False

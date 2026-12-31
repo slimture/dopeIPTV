@@ -139,12 +139,12 @@ class ShowRenderer(QObject):
             self._hdr_said = said
 
     def hdr_shown(self) -> bool | None:
-        """A film in HDR is shown in HDR now; None: the player was told it
-        may, and does not say whether this screen is in HDR."""
+        """A film in HDR is shown in HDR now, as the player says of the last
+        picture (on a Mac its own layer does)."""
         if self._show is None or not self._hdr:
             return False
         if sys.platform != "darwin":
-            return None
+            return bool(self._numbers().hdr)
         seen = getattr(self._gl, "in_hdr", None)
         return bool(seen()) if callable(seen) else None
 
