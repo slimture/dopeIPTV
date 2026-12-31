@@ -31,6 +31,7 @@ from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .local_listing import natural
 from .log import log
 from .palette_match import fold, words
 
@@ -130,7 +131,7 @@ class TreeSearch:
     def _walk(self, path: str, depth: int) -> None:
         try:
             with os.scandir(path) as it:
-                entries = sorted(it, key=lambda e: e.name.lower())
+                entries = sorted(it, key=lambda e: natural(e.name))
         except OSError as err:
             log.debug("local search: a folder could not be read: %s", err)
             return

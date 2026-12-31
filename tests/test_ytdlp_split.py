@@ -91,15 +91,15 @@ def test_the_format_takes_a_picture_and_its_sound_apart_when_there_is_no_one_str
     asked: list = []
     ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(SPLIT), asked=asked))
     cmd = asked[0]
-    assert cmd[cmd.index("-f") + 1] == ytdlp.FORMAT
+    assert cmd[cmd.index("-f") + 1] == ytdlp.format_for(ytdlp.HEIGHT)
     assert "--no-warnings" not in cmd and cmd[-2:] == ["--", PAGE] and "-J" in cmd
 
 
 def test_a_higher_picture_is_asked_for_only_when_chosen_and_falls_back_to_the_usual():
-    assert ytdlp.format_for(1080) == ytdlp.FORMAT == ytdlp.format_for(99999)
+    assert ytdlp.format_for(1080, hdr=True) == ytdlp.FORMAT == ytdlp.format_for(99999, hdr=True)
     assert [ytdlp.height_of(v) for v in (None, "", "2160", 1440, "x", float("inf"), 5000, "720")] == [
         1080, 1080, 2160, 1440, 1080, 1080, 1080, 720]
-    small = ytdlp.format_for(720)
+    small = ytdlp.format_for(720, hdr=True)
     assert "1080" not in small and small.count("[height<=720]") == 3
     sound = {"format_id": "a", "vcodec": "none", "acodec": "opus", "protocol": "https"}
     pictures = [{"format_id": str(h), "vcodec": "vp9", "acodec": "none", "height": h, "protocol": "https"}
@@ -111,6 +111,22 @@ def test_a_higher_picture_is_asked_for_only_when_chosen_and_falls_back_to_the_us
     asked: list = []
     ytdlp.resolve("/usr/bin/yt-dlp", PAGE, run=answering(json.dumps(SPLIT), asked=asked), height=2160)
     assert asked[0][asked[0].index("-f") + 1] == ytdlp.format_for(2160)
+
+
+def test_hdr_is_asked_for_only_when_the_screen_is_given_it():
+    """#89: YouTube's largest is HDR, ten bits decoded for a picture shown in
+    SDR. Its SDR one of the same size instead - HDR where there is nothing else."""
+    sound = {"format_id": "a", "vcodec": "none", "acodec": "opus", "protocol": "https"}
+
+    def picture(name, height, light):
+        return {"format_id": name, "vcodec": "vp9", "acodec": "none", "height": height,
+                "protocol": "https", "dynamic_range": light}
+    both = [sound, picture("s1080", 1080, "SDR"), picture("h1080", 1080, "HDR10"),
+            picture("s1440", 1440, "SDR"), picture("h1440", 1440, "HLG")]
+    for height, want in ((1080, "1080"), (1440, "1440"), (2160, "1440")):
+        assert _chosen(ytdlp.format_for(height), both) == ["s" + want, "a"]
+        assert _chosen(ytdlp.format_for(height, hdr=True), both) == ["h" + want, "a"]
+    assert _chosen(ytdlp.format_for(1440), [sound, both[4]]) == ["h1440", "a"]
 
 
 def _chosen(selector: str, formats: list) -> list | None:
@@ -129,7 +145,7 @@ def _chosen(selector: str, formats: list) -> list | None:
 
 def _one_format(spec: str, formats: list):
     name = spec.split("[", 1)[0]
-    filters = re.findall(r"\[(\w+)(!=|>=|<=)(\w+)\]", spec)
+    filters = re.findall(r"\[(\w+)(!=|>=|<=|=)(\w+)\]", spec)
 
     def of_kind(f):
         picture, sound = f.get("vcodec"), f.get("acodec")
@@ -140,7 +156,7 @@ def _one_format(spec: str, formats: list):
     def passes(f):
         for key, op, want in filters:
             have = f.get(key)
-            if have is None or (op == "!=" and have == want):
+            if have is None or (op == "!=" and have == want) or (op == "=" and have != want):
                 return False
             if (op == ">=" and have < int(want)) or (op == "<=" and have > int(want)):
                 return False

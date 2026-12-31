@@ -154,8 +154,9 @@ class _LocalWatchMixin:
             paths += [str(e[2]) for e in eps if len(e) > 2]
         paths += [str(r.get("_path") or "") for r in
                   (getattr(self, "_local_movies_rows", None) or [])]
-        for files in (getattr(self, "_local_collection_index", None) or {}).values():
-            paths += [str(p) for p in files]
+        for index in ("_local_collection_index", "_local_extras_index"):
+            for files in (getattr(self, index, None) or {}).values():
+                paths += [str(p) for p in files]
         paths += [os.path.join(str(d), "x") for d in
                   (getattr(self, "_local_album_index", None) or {})]
         return lw.library_dirs(root, paths)

@@ -2743,3 +2743,15 @@ left, over the home server's API:
 | Paths and privacy | A job could name a file | low | Only an id, only of a recording the device sees; none for what plays privately, and subtitles only from the recording's own folder |
 
 No new host, secret, data kept or sent, or dependency.
+
+## December 2026 - Local files' library and its order (testing)
+
+A show's extras with the show, no shelf made of a theme tune, covers found on
+Windows, names in natural order, YouTube's SDR picture asked for while HDR is
+off (#89, #91-#93). File names are read as from outside: a number in a name is
+compared as text, never made an int (a name of 9,000 digits sorts at once),
+and the episode tag's repeats are bounded (`tests/test_library_shows.py`). The
+kept copy of the library is still checked field by field in TV mode. The
+quality asked of yt-dlp is still a text of the app's own. The walk stops at
+60,000 files instead of 20,000. No new host, secret, data kept or sent,
+connection or dependency.

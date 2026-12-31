@@ -28,6 +28,7 @@ nothing is kept - not even the season picked.
 
 from __future__ import annotations
 
+import os
 import time
 from functools import partial
 from typing import Any
@@ -39,6 +40,7 @@ from PyQt6.QtWidgets import QApplication, QMenu
 
 from ..core import privacy
 from ..core import series_view as sv
+from ..core.local_listing import natural
 from ..core.log import log
 from ..core.profiles import adult_item
 from ..core.workers import LogoLoader, run_async, tmdb_url_from_provider
@@ -405,7 +407,12 @@ class _SeriesPageMixin:
         # name's; one never read yet read now and put on its card as it comes.
         file_nfo = getattr(self, "_local_file_nfo", None) or {}
         unread: dict[str, str] = {}
-        for s_no, e_no, p, stem in sorted(eps):
+        # Its other videos - a featurette, the bloopers - last, among its
+        # Specials: they have a name of their own and no number (#92).
+        extras = [(sv.SPECIALS, None, p, os.path.splitext(os.path.basename(p))[0])
+                  for p in sorted((getattr(self, "_local_extras_index", None) or {}).get(title)
+                                  or [], key=natural)]
+        for s_no, e_no, p, stem in [*sorted(eps), *extras]:
             r = self._local_file_row(p, stem, stat=False)
             if not r:
                 continue
@@ -413,7 +420,11 @@ class _SeriesPageMixin:
                 r["stream_icon"] = file_art[p]
             se = episode_info(stem)
             label = clean_title(stem[se[3]:])[0] if se else ""
-            r["name"] = f"E{e_no:02d}" + (f" · {label}" if label else "")
+            if e_no is None:
+                label = clean_title(stem)[0]
+                r["name"] = label
+            else:
+                r["name"] = f"E{e_no:02d}" + (f" · {label}" if label else "")
             r["title"] = label
             r["season"], r["episode_num"] = s_no, e_no
             # An episode must not scrobble as a movie under the show's name.

@@ -80,6 +80,8 @@ _TAG_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
 #: (media/embedded.web_file_options). A part of a pair is never DASH's fragments: their address
 #: is the manifest's, no stream of that part alone.
 _WHOLE = "[protocol!=http_dash_segments]"
+#: yt-dlp calls a picture that does not say otherwise SDR.
+_SDR = "[dynamic_range=SDR]"
 FORMAT = ("best[vcodec!=none][acodec!=none][height>=720][height<=1080]"
           f"/bestvideo[height<=1080]{_WHOLE}+bestaudio{_WHOLE}"
           "/best[vcodec!=none][acodec!=none][height<=1080]"
@@ -482,10 +484,25 @@ def height_of(value: Any) -> int:
     return n if n in HEIGHTS else HEIGHT
 
 
-def format_for(height: int) -> str:
+def format_for(height: int, hdr: bool = False) -> str:
     """What yt-dlp is asked for, up to *height* lines. Above 1080 a picture
     larger than that first - one stream with its sound, else the two apart -
-    and where the page has none, exactly what is asked for at 1080."""
+    and where the page has none, exactly what is asked for at 1080. A picture
+    the screen is not given HDR for (*hdr* False) is asked for without it:
+    turned into SDR here it is ten bits decoded for nothing seen (#89). A page
+    that has it in HDR alone gives that."""
+    asked = _asked_for(height)
+    if hdr:
+        return asked
+    out = []
+    for part in asked.split("/"):
+        if part.startswith("bestvideo"):      # a stream with its sound is not HDR
+            out.append(part.replace("bestvideo", f"bestvideo{_SDR}", 1))
+        out.append(part)
+    return "/".join(out)
+
+
+def _asked_for(height: int) -> str:
     if height == HEIGHT or height not in HEIGHTS:
         return FORMAT
     if height < HEIGHT:
@@ -497,7 +514,7 @@ def format_for(height: int) -> str:
 
 def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
             timeout: float = 60.0, sleep: Callable[[float], Any] = time.sleep,
-            height: int = HEIGHT) -> dict[str, Any]:
+            height: int = HEIGHT, hdr: bool = False) -> dict[str, Any]:
     """Ask yt-dlp for the stream behind *url* (``format_for`` *height*): {"url", "audio",
     "title", "live", "headers"} - "url" the picture's address (or the one
     stream with picture and sound, or sound alone), "audio" the sound's own
@@ -516,7 +533,7 @@ def resolve(path: str, url: str, run: Callable[..., Any] = capped_run,
         raise YtdlpError("offline", "offline mode")
     if not _may_run(path):
         raise YtdlpError("checksum", "the app's copy changed since it was checked")
-    cmd = [path, "-J", "--no-playlist", "-f", format_for(height), "--", url]
+    cmd = [path, "-J", "--no-playlist", "-f", format_for(height, hdr), "--", url]
     try:
         done = run(cmd, timeout=timeout, **_run_kwargs())
     except subprocess.TimeoutExpired as e:

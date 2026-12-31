@@ -30,6 +30,7 @@ from typing import Any
 
 from .num import digits, number
 from . import safe_json
+from .local_listing import natural
 
 #: The season number providers give their specials.
 SPECIALS = 0
@@ -97,9 +98,9 @@ def _season_order(number: int | None) -> tuple[int, int]:
     return (0, number)
 
 
-def _episode_order(ep: dict) -> tuple[int, str]:
+def _episode_order(ep: dict) -> tuple[int, tuple]:
     n = episode_number(ep)
-    return (n if n is not None else 10 ** 6, str(ep.get("title") or "").lower())
+    return (n if n is not None else 10 ** 6, natural(str(ep.get("title") or "")))
 
 
 def seasons(episodes: Any) -> list[Season]:

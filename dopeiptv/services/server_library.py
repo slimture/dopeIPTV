@@ -393,7 +393,13 @@ def found_in(folder: Folder, state: dict[str, Any], ids: LibIds) -> tuple[
                   _year(str(row.get("_year") or "")), picture=str(row.get("stream_icon") or ""),
                   nfo=str(row.get("_nfo") or ""))
         (videos if kind == VIDEO else films).append(it)
-    for name, paths in (state.get("collections") or {}).items():
+    # A show's extras stay among the videos, under its top folder: an app's
+    # page of a show knows episodes with a number alone.
+    grouped = {k: list(v) for k, v in (state.get("collections") or {}).items()}
+    for paths in (state.get("extras") or {}).values():
+        for p in paths:
+            grouped.setdefault(library.top_folder(p, os.path.normpath(root)) or "", []).append(p)
+    for name, paths in grouped.items():
         for p in paths:
             stem = os.path.splitext(os.path.basename(p))[0]
             videos.append(Item(ids.of("l_", folder.fid + "\0" + rel(p)), p, folder.fid, VIDEO,

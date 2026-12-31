@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import offline, ytdlp
+from ..core import offline, video_mode, ytdlp
 from ..core.commands import stream_url_ok
 from ..core.log import log, note_web
 from ..core.privacy import for_log, url_for_log
@@ -58,14 +58,14 @@ _ERR_TEXT = {"platform": "ytdlp_err_platform", "pin": "ytdlp_err_pin", "release"
              "offline": "offline_needs_network"}
 
 
-def _resolve_page(path: str, url: str, height: int = ytdlp.HEIGHT):
+def _resolve_page(path: str, url: str, height: int = ytdlp.HEIGHT, hdr: bool = False):
     """(worker) yt-dlp asked for the page (core/ytdlp.resolve): its answer,
     or the YtdlpError it raised handed back whole - a worker's failure is
     only its words, and whether yt-dlp said it lacks a JavaScript runtime
     would be lost with the rest."""
     try:
-        if height != ytdlp.HEIGHT:
-            return ytdlp.resolve(path, url, height=height)
+        if height != ytdlp.HEIGHT or hdr:
+            return ytdlp.resolve(path, url, height=height, hdr=hdr)
         return ytdlp.resolve(path, url)
     except ytdlp.YtdlpError as e:
         return e
@@ -208,7 +208,7 @@ class _WebStreamsMixin:
             self._web_gen += 1
         self._show_busy(tr("web_opening"))
         height = ytdlp.height_of(self.settings.value(ytdlp.SETTING_HEIGHT, ytdlp.HEIGHT))
-        run_async(self.pool, partial(_resolve_page, found.path, url, height),
+        run_async(self.pool, partial(_resolve_page, found.path, url, height, video_mode.hdr()),
                   partial(self._web_resolved, self._web_gen, url, name, item, found,
                           external=external),
                   partial(self._web_resolve_failed, self._web_gen))

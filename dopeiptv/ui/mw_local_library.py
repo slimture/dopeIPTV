@@ -42,9 +42,9 @@ episode_words = library.episode_words
 
 #: What the media managers (Kodi, Sonarr, Radarr, Jellyfin) put in a show's
 #: or a film's folder: a folder holding one is a video's.
+_top_folder = library.top_folder
 _VIDEO_NFO = frozenset({"tvshow.nfo", "movie.nfo", "season.nfo"})
-#: Jellyfin's folder of a show's theme tunes.
-_THEME_DIRS = frozenset({"theme-music", "theme music"})
+_THEME_DIRS = library.THEME_DIRS
 
 
 def _theme_tune(name: str) -> bool:
@@ -111,22 +111,6 @@ def _is_dir(entry) -> bool:
         return False
 
 
-def _top_folder(path: str, base: str) -> str | None:
-    """The first folder of *path* under *base* (normalised; "" for *base*
-    itself), None for a path outside it: what os.path.relpath's first part
-    says, without its abspath and common prefix per row - a library's
-    thousands of rows at every render."""
-    if not base or not path:
-        return None
-    p = os.path.normpath(path)
-    if p == base:
-        return ""
-    head = base if base.endswith(os.sep) else base + os.sep
-    if not p.startswith(head):
-        return None
-    return p[len(head):].split(os.sep, 1)[0]
-
-
 class _LocalLibraryMixin(_LocalNfoMixin):
     """MainWindow mixin: the Local files library and its pictures; its NFO
     files are its base's (ui/mw_local_nfo.py)."""
@@ -179,6 +163,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             self._local_scan_state = None
             self._local_series_index = {}
             self._local_collection_index = {}
+            self._local_extras_index = {}
             self._local_movies_rows = []
             self._local_album_index = {}
             self._local_cover_index = {}
@@ -196,9 +181,11 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             # Rows of its own: what is shown gets posters and art written
             # into it, and the cache kept in memory must stay as walked.
             cached = dict(cached)
-            cached["movies"] = [from_cache_row(self._without_album_cover(dict(r)))
+            gone = self._frame_gone()
+            cached["movies"] = [from_cache_row(gone(self._without_album_cover(dict(r))))
                                 for r in cached.get("movies") or []
                                 if isinstance(r, dict)]
+        self._local_tile = None     # the folder glyph's file looked for anew
         # The pictures beside its videos as the last walk found them (#67):
         # an episode's or a collection's file by its path, a series' by name;
         # their NFO files the same way (ui/mw_local_nfo.py).
@@ -209,6 +196,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         self._local_file_nfo = nfo_map(art.get("nfo"), beside=True)
         self._local_show_nfo = nfo_map(art.get("shownfo"), under=root)
         if cached is not None:
+            self._local_extras_index = cached.get("extras") or {}
             self._local_album_index = cached.get("albums") or {}
             self._local_cover_index = cached.get("covers") or {}
             if show_cache and not getattr(self, "_local_series", None):
@@ -274,6 +262,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                        or getattr(self, "_current_cat", None) != root)
             collections = state["collections"]
             movies = state["movies"]
+            extras = state["extras"]
             if not finished:
                 # Mid-walk: render the UNION of the cached view and what the
                 # walk has found so far. Rows the walk hasn't re-reached yet
@@ -294,6 +283,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     for name, paths in collections.items():
                         mc[name] = _merged(mc.get(name) or [], paths,
                                            lambda p: p)
+                    mx = dict(cached.get("extras") or {})
+                    for name, paths in extras.items():
+                        mx[name] = _merged(mx.get(name) or [], paths, lambda p: p)
                     mm = _merged(cached.get("movies") or [], movies,
                                  lambda r: r.get("_key"))
                     ma = dict(cached.get("albums") or {})
@@ -308,7 +300,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     fn = nfo_map(art.get("nfo"), beside=True)
                     sn = nfo_map(art.get("shownfo"), under=root)
                 else:
-                    ms, mc, mm = series, collections, movies
+                    ms, mc, mm, mx = series, collections, movies, extras
                     ma = state.get("albums", {})
                     fa, sa, fn, sn = {}, {}, {}, {}
                 fa.update(state.get("fileart", {}))
@@ -319,6 +311,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 self._local_file_nfo, self._local_show_nfo = fn, sn
                 self._local_series_index = ms
                 self._local_collection_index = mc
+                self._local_extras_index = mx
                 self._local_movies_rows = mm
                 self._local_album_index = ma
                 self._local_scan_state = state
@@ -339,7 +332,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                 if now - getattr(self, "_local_cache_saved", 0.0) > 15.0:
                     self._local_cache_saved = now
                     self._save_library_cache(root, series, movies,
-                                             collections)
+                                             collections, extras)
                 self._local_scan_step(root, state, token, cached)
                 return
             self._local_pulse_stop()
@@ -363,9 +356,10 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             self._local_show_art = state.get("showart", {})
             self._local_file_nfo = state.get("filenfo", {})
             self._local_show_nfo = state.get("shownfo", {})
-            self._save_library_cache(root, series, movies, collections)
+            self._save_library_cache(root, series, movies, collections, extras)
             self._local_series_index = series
             self._local_collection_index = collections
+            self._local_extras_index = extras
             # What is watched on disk: the folders this walk went through.
             walked = getattr(self, "_local_walk_done", None)
             if callable(walked):
@@ -377,6 +371,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                     and cached.get("series") == series \
                     and cached.get("collections") == collections \
                     and cached.get("movies") == movies \
+                    and (cached.get("extras") or {}) == extras \
                     and (cached.get("albums") or {}) == self._local_album_index \
                     and (cached.get("covers") or {}) == self._local_cover_index \
                     and _str_map(had_art.get("shows")) == self._local_show_art \
@@ -427,6 +422,12 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         for name, paths in (getattr(self, "_local_collection_index", {})
                             or {}).items():
             vids[name] = vids.get(name, 0) + len(paths)
+        # A show's folder is not music, whatever its soundtrack holds.
+        for eps in (getattr(self, "_local_series_index", {}) or {}).values():
+            for e in eps:
+                top = _top_folder(str(e[2]) if len(e) > 2 else "", base)
+                if top:
+                    vids[top] = vids.get(top, 0) + 1
 
         rows: list[dict] = []
         music_tops = []
@@ -438,7 +439,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                    for r in (getattr(self, "all_items", None) or [])
                    if r.get("_kind") == "localalbum"}
         pending: list[str] = []
-        for top in sorted(shelves, key=str.lower):
+        for top in sorted(shelves, key=local_order.natural):
             if not top:
                 continue        # loose tracks in the root: not a shelf
             tracks = shelves[top]
@@ -450,7 +451,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             row = {"name": top, "_kind": "localalbum", "_path": path,
                    "_key": f"localmusic::{top}",
                    "stream_icon": icon or tile,
-                   "_desc": tr("local_tracks", n=tracks)}
+                   "_desc": tr("music_count_songs_one" if tracks == 1 else "local_tracks",
+                                n=tracks)}
             if path not in known:
                 # Its cover is still being looked for: not one to ask
                 # iTunes about meanwhile (_local_fetch_album_art).
@@ -528,8 +530,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             albums = list(getattr(self, "_local_album_index", {}) or {})
         if dircover is None:
             dircover = getattr(self, "_local_dircover", {}) or {}
-        for d in sorted(albums, key=str.lower):
-            if not os.path.normpath(d).startswith(os.path.normpath(top_path)):
+        for d in sorted(albums, key=local_order.natural):
+            if _top_folder(d, os.path.normpath(top_path)) is None:
                 continue
             cov = dircover.get(d) or self._cover_in(d)
             if cov:
@@ -682,7 +684,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             # (#67): TMDB is asked only about a series with none.
             shows = getattr(self, "_local_show_art", None) or {}
             show_nfos = getattr(self, "_local_show_nfo", None) or {}
-            for name in sorted(series, key=str.lower):
+            for name in sorted(series, key=local_order.natural):
                 eps = series[name]
                 seasons = {e[0] for e in eps}
                 row = {"name": name, "_kind": "localseries",
@@ -706,7 +708,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                        if k not in music_tops}
         if collections:
             head.append({"_header": tr("local_collections")})
-            for name in sorted(collections, key=str.lower):
+            for name in sorted(collections, key=local_order.natural):
                 head.append({"name": name,
                              "_kind": "localcollection",
                              "_series_title": name,
@@ -829,7 +831,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
             name = os.path.basename(d.rstrip(os.sep))
             if q in name.lower() or q in d.lower():
                 dirs_seen[d] = name
-        for paths in (collections or {}).values():
+        extras = getattr(self, "_local_extras_index", None) or {}
+        for paths in (*(collections or {}).values(), *extras.values()):
             for p in paths:
                 d = os.path.dirname(p)
                 name = os.path.basename(d)
@@ -845,7 +848,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         dir_rows = [{"name": n, "_kind": "localdir", "_path": d,
                      "_key": d, "stream_icon": self._folder_tile()}
                     for d, n in sorted(dirs_seen.items(),
-                                       key=lambda kv: kv[1].lower())[:100]]
+                                       key=lambda kv: local_order.natural(kv[1]))[:100]]
         return dir_rows + files
 
     def _library_cache_path(self) -> str:
@@ -854,9 +857,9 @@ class _LocalLibraryMixin(_LocalNfoMixin):
 
     # Bumped whenever classification changes shape (collections went from
     # full paths to top-level shelves, movies stopped swallowing home
-    # videos, ...) - an old cache would re-import rows filed under the old
+    # videos, a show's extras its own...) - an old cache would re-import rows filed under the old
     # rules forever, so it is discarded once instead.
-    _LIB_CACHE_VER = 3
+    _LIB_CACHE_VER = 4
 
     def _library_cache(self) -> dict:
         """The cached libraries by folder. Read from the file once a
@@ -883,7 +886,8 @@ class _LocalLibraryMixin(_LocalNfoMixin):
 
     def _save_library_cache(self, root: str, series: dict,
                             movies: list[dict],
-                            collections: dict | None = None) -> None:
+                            collections: dict | None = None,
+                            extras: dict | None = None) -> None:
         """The library as walked, kept for the next visit. Copied here -
         the walk's next slice goes on adding to the same lists - and written
         on the pool: read back, merged and dumped, a library of 20,000 files
@@ -894,6 +898,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
                  "movies": list(movies or []),
                  "collections": {k: list(v)
                                  for k, v in (collections or {}).items()},
+                 "extras": {k: list(v) for k, v in (extras or {}).items()},
                  "albums": {k: dict(v) if isinstance(v, dict) else v
                             for k, v in (getattr(self, "_local_album_index",
                                                  {}) or {}).items()},
@@ -968,7 +973,7 @@ class _LocalLibraryMixin(_LocalNfoMixin):
         file_nfo = getattr(self, "_local_file_nfo", None) or {}
         if coll is not None:
             rows = []
-            for p in sorted(coll, key=str.lower):
+            for p in sorted(coll, key=local_order.natural):
                 row = self._local_file_row(p, stat=False)
                 if row:
                     if file_art.get(p) and not row.get("stream_icon"):
@@ -1787,6 +1792,27 @@ class _LocalLibraryMixin(_LocalNfoMixin):
     # read for a track - a share answers each in a round trip.
     _TRACK_LOOK = 40
     _DISC_LOOK = 4
+
+    @staticmethod
+    def _frame_gone():
+        """A cached row's picture let go of where it is a frame of the app's
+        own that is no longer there: it stood blank, never made again. The
+        frames' folder is listed once, not asked for each row."""
+        from ..core.workers import default_image_cache_dir
+        folder = os.path.normcase(str(default_image_cache_dir("thumbs")))
+        try:
+            there = {os.path.normcase(n) for n in os.listdir(folder)}
+        except OSError:
+            there = set()
+
+        def look(row: dict) -> dict:
+            icon = row.get("stream_icon")
+            if isinstance(icon, str) and icon:
+                at, name = os.path.split(os.path.normcase(icon))
+                if at == folder and name not in there:
+                    row["stream_icon"] = ""
+            return row
+        return look
 
     def _without_album_cover(self, row: dict) -> dict:
         """*row* without an album cover it should never have had: a video

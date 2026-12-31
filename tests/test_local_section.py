@@ -105,9 +105,9 @@ class _Stub(_LocalFilesMixin):
     def _library_cache(self):
         return getattr(self, "_libcache", {})
 
-    def _save_library_cache(self, root, series, movies, collections=None):
+    def _save_library_cache(self, root, series, movies, collections=None, extras=None):
         self._libcache = {root: {"series": series, "movies": movies,
-                                 "collections": collections or {}}}
+                                 "collections": collections or {}, "extras": extras or {}}}
 
     def _hide_busy(self):
         pass
@@ -392,14 +392,14 @@ def test_scan_stops_at_the_file_cap(tmp_path, monkeypatch):
     w.settings.setValue("local_view", "series")
     w._current_cat = str(root)
 
-    state = {"walker": __import__("os").walk(str(root)), "series": {},
-             "collections": {}, "movies": [], "dirs": 0, "files": 25,
-             "root": str(root)}
+    from dopeiptv.core import library
+    state = library.new_walk(str(root))
+    state["files"] = 25
     w._local_scan_step(str(root), state, w._local_scan_token
                        if hasattr(w, "_local_scan_token") else 0, None)
-    # 25 pre-counted + walked up to the 20000 cap: all 30 dirs fit, but the
+    # 25 pre-counted + walked up to the cap: all 30 dirs fit, but the
     # cap logic must be reachable - drive it directly with a tiny ceiling.
-    assert state["files"] >= 25
+    assert state["files"] == 55
 
     # Junk dirs are pruned without being entered.
     junk = root / "#recycle"

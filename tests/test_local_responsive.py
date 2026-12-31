@@ -157,10 +157,10 @@ class _Window(_Stub):
     def _count_text(self, _kind, n):
         return f"{n} rows"
 
-    def _save_library_cache(self, root, series, movies, collections=None):
+    def _save_library_cache(self, root, series, movies, collections=None, extras=None):
         self._libcache = {root: {
             "series": series, "movies": movies,
-            "collections": collections or {},
+            "collections": collections or {}, "extras": extras or {},
             "albums": dict(getattr(self, "_local_album_index", {}) or {})}}
 
 

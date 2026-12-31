@@ -1,8 +1,8 @@
 """One folder of Local files read in slices, pure.
 
 ``FolderListing`` reads a folder the way its listing shows it - its
-folders first, then its media files, each group by name without regard to
-case, a name with a leading dot left out - in slices (``step``), so a pool
+folders first, then its media files, each group by name (``natural``: case
+does not count, 2 comes before 10), a name with a leading dot left out - in slices (``step``), so a pool
 job never holds a thread for long on a network share and the rows can show
 as they are read; ``cancel`` from any thread stops it at the next entry.
 
@@ -28,12 +28,27 @@ by name; between headings each part on its own.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .log import log
+
+
+_DIGITS = re.compile(r"([0-9]+)")
+
+
+def natural(name: str) -> tuple:
+    """A name as a person sorts it: without regard to case, the numbers in
+    it by their size - 1, 2, 10, not 1, 10, 2 (#91). A number is compared by
+    its length and digits, never made an int: a name can be all digits."""
+    parts: list = _DIGITS.split(name.casefold())
+    for i in range(1, len(parts), 2):
+        digits = parts[i].lstrip("0")
+        parts[i] = (len(digits), digits)
+    return tuple(parts), name
 
 
 @dataclass
@@ -135,7 +150,7 @@ class FolderListing:
     def _read(self) -> list[os.DirEntry]:
         try:
             with os.scandir(self.base) as it:
-                return sorted(it, key=lambda e: e.name.lower())
+                return sorted(it, key=lambda e: natural(e.name))
         except (FileNotFoundError, NotADirectoryError):
             self.missing = True
             return []                     # gone, or not a folder: nothing
@@ -191,8 +206,8 @@ def _num(v) -> float:
         return 0.0
 
 
-def _name(row: dict) -> str:
-    return str(row.get("name") or os.path.basename(str(row.get("_path") or ""))).casefold()
+def _name(row: dict) -> tuple:
+    return natural(str(row.get("name") or os.path.basename(str(row.get("_path") or ""))))
 
 
 def _ext(row: dict) -> str:
@@ -252,7 +267,7 @@ def roots_in_order(added: Iterable[str],
             continue
         seen.add(path)
         out.append((label or os.path.basename(path.rstrip(os.sep)) or path, path))
-    out.sort(key=lambda lp: (lp[0].casefold(), lp[1]))
+    out.sort(key=lambda lp: (natural(lp[0]), lp[1]))
     return out
 
 

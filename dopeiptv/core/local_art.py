@@ -152,6 +152,9 @@ class Names:
         album's folder, whatever music it holds (its theme tune)."""
         return any(n in self._by for n in (SHOW_NFO, "movie.nfo", "season.nfo"))
 
+    def has_video(self, video_exts: tuple[str, ...]) -> bool:
+        return any(low.endswith(video_exts) for low in self._by)
+
     def _mains(self, video_exts: tuple[str, ...]) -> list[str]:
         """The films in the folder by their names' stems - its videos but
         their extras - counted once."""
