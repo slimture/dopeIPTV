@@ -2760,3 +2760,8 @@ A picture's folder is resolved by itself, the others only for one whose links
 lead elsewhere: a share that did not answer refused every picture on Windows.
 What may be read is the same (`tests/test_library_shows.py`,
 `tests/test_picture_safety.py`).
+
+## December 2026 - an American channel's captions shown by the setting (testing)
+
+CC1 without a language counts as English where English is asked for (#94).
+A choice among the tracks the player lists; nothing new read, sent or kept.
