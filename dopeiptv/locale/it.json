@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Guarda e registra",
   "hs_dev_may_admin": "Guarda, registra e gestisce il server",
   "hs_dev_may_control": "Può controllare il computer server",
+  "hs_dev_record": "Può registrare sul server",
+  "hs_dev_record_hint": "Il dispositivo può programmare, fermare e annullare registrazioni. Sono conservate sul server, e ognuna può usare una delle connessioni del tuo fornitore.",
   "hs_dev_kids": "Per un bambino",
   "hs_dev_used_today": "Usato oggi",
   "hs_dev_used_yesterday": "Usato ieri",

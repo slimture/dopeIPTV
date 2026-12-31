@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Ogląda i nagrywa",
   "hs_dev_may_admin": "Ogląda, nagrywa i zarządza serwerem",
   "hs_dev_may_control": "Może sterować komputerem serwera",
+  "hs_dev_record": "Może nagrywać na serwerze",
+  "hs_dev_record_hint": "Urządzenie może planować, zatrzymywać i anulować nagrania. Są przechowywane na serwerze, a każde może zająć jedno z połączeń dostawcy.",
   "hs_dev_kids": "Dla dziecka",
   "hs_dev_used_today": "Używane dziś",
   "hs_dev_used_yesterday": "Używane wczoraj",

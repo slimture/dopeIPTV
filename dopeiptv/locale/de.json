@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Schaut und nimmt auf",
   "hs_dev_may_admin": "Schaut, nimmt auf und verwaltet den Server",
   "hs_dev_may_control": "Darf den Servercomputer steuern",
+  "hs_dev_record": "Darf auf dem Server aufnehmen",
+  "hs_dev_record_hint": "Das Gerät kann Aufnahmen planen, stoppen und abbrechen. Sie liegen auf dem Server, und jede kann eine Verbindung deines Anbieters belegen.",
   "hs_dev_kids": "Für ein Kind",
   "hs_dev_used_today": "Heute genutzt",
   "hs_dev_used_yesterday": "Gestern genutzt",

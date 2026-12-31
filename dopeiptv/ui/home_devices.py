@@ -4,10 +4,11 @@ is in plain words (``kind_words``: the dopeIPTV app on a phone, a web
 browser, an IPTV app's login...), what it may do (``may_words``), a
 child's, and when it was last used (``used_words``, from the day the
 server keeps) -, Remove… at its end (never on this computer's own), and
-under one that watches and is no child's (server_admin.may_get_control)
-a switch, "May control what plays on the server computer". Drawn again
-only when the devices changed - control left out of that, its switch set
-where it stands - so a button under the keyboard stays where it is.
+under one that watches and is no child's two switches: "May record on
+the server" (server_devices.may_get_record) and "May control what plays on
+the server computer" (server_admin.may_get_control). Drawn again only when
+the devices changed - what a switch says left out of that, each set where
+it stands - so a button under the keyboard stays where it is.
 
 Two backends feed it the same way: a computer paired as the server's
 admin over the pinned link (ui/mw_home_admin.py), and the server computer
@@ -75,13 +76,16 @@ def used_words(day: str, today: str) -> str:
     return tr("hs_dev_used_on", date=when)
 
 
-def facts(dev: Any, today: str, switch: bool = False, own: bool = False) -> str:
+def facts(dev: Any, today: str, switch: bool = False, own: bool = False,
+          rec_switch: bool = False) -> str:
     """The line under a device's name - changing what plays on the server
-    computer said only where no switch under it says so (*switch*)."""
+    computer said only where no switch under it says so (*switch*), nor
+    recording there (*rec_switch*)."""
     from .widgets import parts_line
     scopes = tuple(getattr(dev, "scopes", ()) or ())
     control = "control" in scopes and "admin" not in scopes and not switch
-    return parts_line([kind_words(str(getattr(dev, "kind", ""))), may_words(dev),
+    return parts_line([kind_words(str(getattr(dev, "kind", ""))),
+                       tr("hs_dev_may_watch") if rec_switch else may_words(dev),
                        tr("hs_dev_may_control") if control else "",
                        tr("hs_dev_kids") if getattr(dev, "kids", False) else "",
                        tr("hs_this_computer") if own else
@@ -119,23 +123,25 @@ def _today() -> str:
 
 class DeviceRows(QWidget):
     """The devices, a row each, under a line of what happened (``says``).
-    *remove* (device) and *control* (device, wanted, its switch) are the
-    backend's; *may_control* whether a device has the switch (by default
+    *remove* (device), *control* and *record* (device, wanted, its switch)
+    are the backend's; *may_control* whether a device has the switch (by default
     server_admin.may_get_control); *on_shown* is called as it comes into
     sight."""
 
     def __init__(self, remove: Callable[[Any], None],
                  control: Callable[[Any, bool, Any], None],
+                 record: Callable[[Any, bool, Any], None],
                  may_control: Callable[[Any], bool] | None = None,
                  today: Callable[[], str] = _today, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._remove, self._control = remove, control
+        self._remove, self._control, self._record = remove, control, record
         self._may_control = may_control
         self._today = today
         self.on_shown: Callable[[], None] | None = None
         self._key: tuple = ()
-        #: Each device's control switch, by its id.
+        #: Each device's control switch, by its id, and its recording one.
         self.switches: dict[str, Any] = {}
+        self.rec_switches: dict[str, Any] = {}
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(0)
@@ -165,24 +171,31 @@ class DeviceRows(QWidget):
         from ..core.server_admin import may_get_control
         return may_get_control(dev)
 
+    @staticmethod
+    def may_record(dev: Any) -> bool:
+        from ..core.server_devices import may_get_record
+        return may_get_record(dev)
+
     def show_devices(self, devs: list, own: str = "") -> bool:
         """The devices as last asked - *own* this computer's, without
         Remove or a switch. True when they were drawn again."""
         if sip.isdeleted(self):
             return False
         today = self._today()
-        key = tuple((x.id, x.name, x.kind, tuple(s for s in x.scopes if s != "control"),
+        key = tuple((x.id, x.name, x.kind, self.may_record(x) or tuple(
+                         s for s in x.scopes if s != "control"),
                      bool(x.kids), x.seen) for x in devs) + (own, today)
         if key == self._key:
             for x in devs:
-                sw = self.switches.get(x.id)
-                if sw is not None and not sip.isdeleted(sw) and sw.isEnabled():
-                    sw.blockSignals(True)
-                    sw.setChecked("control" in x.scopes)
-                    sw.blockSignals(False)
+                for held, scope in ((self.switches, "control"), (self.rec_switches, "record")):
+                    sw = held.get(x.id)
+                    if sw is not None and not sip.isdeleted(sw) and sw.isEnabled():
+                        sw.blockSignals(True)
+                        sw.setChecked(scope in x.scopes)
+                        sw.blockSignals(False)
             return False
         self._key = key
-        self.switches = {}
+        self.switches, self.rec_switches = {}, {}
         while self.lay.count() > 1:
             item = self.lay.takeAt(1)
             w = item.widget() if item is not None else None
@@ -205,6 +218,7 @@ class DeviceRows(QWidget):
     def _row(self, dev: Any, own: str, today: str) -> QWidget:
         mine = bool(own) and dev.id == own
         switch = not mine and self.may_control(dev)
+        rec = not mine and self.may_record(dev)
         row = QWidget()
         col = QVBoxLayout(row)
         col.setContentsMargins(0, ROW_PAD, 0, ROW_PAD)
@@ -215,7 +229,7 @@ class DeviceRows(QWidget):
         text = QVBoxLayout()
         text.setSpacing(2)
         text.addWidget(_plain(dev.name, "SettingsLabel"))
-        line = _plain(facts(dev, today, switch, mine), "SettingsHint")
+        line = _plain(facts(dev, today, switch, mine, rec), "SettingsHint")
         line.setStyleSheet("font-size:12px;")
         text.addWidget(line)
         h.addLayout(text, 1)
@@ -225,34 +239,41 @@ class DeviceRows(QWidget):
             btn.clicked.connect(lambda _c=False, d=dev: self._remove(d))
             h.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
         col.addLayout(h)
+        if rec:
+            ctl, self.rec_switches[dev.id] = self._switch_line(
+                dev, "hs_dev_record", "record", self._record)
+            col.addLayout(ctl)
         if switch:
-            ctl, self.switches[dev.id] = self._control_line(dev)
+            ctl, self.switches[dev.id] = self._switch_line(
+                dev, "srv_pair_control", "control", self._control)
             col.addLayout(ctl)
         return row
 
-    def _control_line(self, dev: Any) -> tuple[QHBoxLayout, Any]:
-        """"May control what plays on the server computer", changed for
-        *dev* after pairing - the pairing form's words and hint."""
+    def _switch_line(self, dev: Any, key: str, scope: str,
+                     change: Callable[[Any, bool, Any], None]) -> tuple[QHBoxLayout, Any]:
+        """What *dev* may (*scope*), changed after pairing: the words *key*
+        and their hint, and the switch."""
         from .settings_ui import ToggleSwitch
         from .theme import P
         line = QHBoxLayout()
         # Set in under its device, in the muted ink: it is the device's.
         line.setContentsMargins(CONTROL_INDENT, 0, 0, 0)
-        words = _plain(tr("srv_pair_control"))
-        words.setToolTip(tr("srv_pair_control_hint"))
+        hint = tr(f"{key}_hint")
+        words = _plain(tr(key))
+        words.setToolTip(hint)
         words.setStyleSheet(f"font-size:12px; color:{P['text2']};")
-        on = ToggleSwitch("control" in dev.scopes)
-        on.setAccessibleName(f"{tr('srv_pair_control')} {dev.name}")
-        on.setAccessibleDescription(tr("srv_pair_control_hint"))
-        on.setToolTip(tr("srv_pair_control_hint"))
-        on.toggled.connect(lambda want, d=dev, sw=on: self._control(d, want, sw))
+        on = ToggleSwitch(scope in dev.scopes)
+        on.setAccessibleName(f"{tr(key)} {dev.name}")
+        on.setAccessibleDescription(hint)
+        on.setToolTip(hint)
+        on.toggled.connect(lambda want, d=dev, sw=on: change(d, want, sw))
         line.addWidget(words, 1)
         line.addWidget(on, 0)
         return line, on
 
     @staticmethod
     def settle(switch: Any, want: bool, ok: bool) -> None:
-        """A control switch let go once the server answered: put back where
+        """A switch let go once the server answered: put back where
         it was where the server refused."""
         if sip.isdeleted(switch):
             return

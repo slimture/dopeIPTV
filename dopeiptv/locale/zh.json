@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "观看和录制",
   "hs_dev_may_admin": "观看、录制和管理服务器",
   "hs_dev_may_control": "可以控制服务器电脑",
+  "hs_dev_record": "可以在服务器上录制",
+  "hs_dev_record_hint": "该设备可以预约、停止和取消录制。录制内容保存在服务器上，每个录制可能占用提供商的一个连接。",
   "hs_dev_kids": "儿童使用",
   "hs_dev_used_today": "今天使用过",
   "hs_dev_used_yesterday": "昨天使用过",

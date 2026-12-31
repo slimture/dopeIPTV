@@ -10,10 +10,10 @@ Remove… - asked first, No the default (home_devices.ask_remove, *danger*) -
 never this computer's own: Forget is the way to leave. Removed, what that
 device watches or follows on the server ends within seconds
 (services/server_api.ApiServer.revoke). One that watches and is no child's
-(server_admin.may_get_control) has a switch of its own under it, "May
-control what plays on the server computer" as pairing asked it: given or
-taken away at once (server_admin.set_control), put back where the server
-refused.
+(server_admin.may_get_control) has two switches of its own under it, "May
+record on the server" and "May control what plays on the server computer":
+given or taken away at once (server_admin.set_record, set_control), put
+back where the server refused.
 
 **Browsers asking to watch** in the server's web player (services/
 web_asks.py), over the devices: each by the code it shows, its address and
@@ -131,7 +131,7 @@ class AdminCards:
 
         # -- the devices, each with Remove… (ui/home_devices.py draws them)
         from .home_devices import DeviceRows
-        self.dev_box = DeviceRows(self.do_revoke, self.do_control)
+        self.dev_box = DeviceRows(self.do_revoke, self.do_control, self.do_record)
         self.dev_says = self.dev_box.says
         self.dev_row = devices_card.widget(self.dev_box, search="devices paired revoke remove")
         devices_card.shown_if(self.dev_row, lambda: self._is_admin() and self.devices_seen)
@@ -332,8 +332,14 @@ class AdminCards:
                   done, lambda _m: done(("err", "bad_answer")))
 
     def do_control(self, dev: Any, want: bool, switch: Any) -> None:
-        """Control given or taken away on the server: the switch held while
-        the server answers, put back where it was refused."""
+        self._do_right("control", dev, want, switch)
+
+    def do_record(self, dev: Any, want: bool, switch: Any) -> None:
+        self._do_right("record", dev, want, switch)
+
+    def _do_right(self, right: str, dev: Any, want: bool, switch: Any) -> None:
+        """*right* (control, record) given or taken away on the server: the
+        switch held while the server answers, put back where it was refused."""
         p = self.paired_now()
         if p is None or dev.id == p.device:
             return
@@ -348,11 +354,12 @@ class AdminCards:
                 from .mw_home_server import error_words
                 self.dev_box.say(error_words(got[1]))
                 return
-            log.info("home server: a device's control %s from this computer",
+            log.info("home server: a device's %s %s from this computer", right,
                      "given" if want else "taken away")
             self.dev_box.say("")
             self.ask_now()
-        run_async(self.win.pool, self._try(lambda: sa.set_control(p, dev.id, want)), done,
+        run_async(self.win.pool, self._try(
+            lambda: getattr(sa, f"set_{right}")(p, dev.id, want)), done,
                   lambda _m: done(("err", "bad_answer")))
 
     def do_revoke(self, dev: Any) -> None:

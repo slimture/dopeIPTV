@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Kijkt en neemt op",
   "hs_dev_may_admin": "Kijkt, neemt op en beheert de server",
   "hs_dev_may_control": "Mag de servercomputer bedienen",
+  "hs_dev_record": "Mag op de server opnemen",
+  "hs_dev_record_hint": "Het apparaat kan opnames plannen, stoppen en annuleren. Ze worden op de server bewaard, en elke opname kan een verbinding van je provider gebruiken.",
   "hs_dev_kids": "Voor een kind",
   "hs_dev_used_today": "Vandaag gebruikt",
   "hs_dev_used_yesterday": "Gisteren gebruikt",

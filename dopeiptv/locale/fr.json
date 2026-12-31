@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Regarde et enregistre",
   "hs_dev_may_admin": "Regarde, enregistre et gère le serveur",
   "hs_dev_may_control": "Peut piloter l'ordinateur serveur",
+  "hs_dev_record": "Peut enregistrer sur le serveur",
+  "hs_dev_record_hint": "L’appareil peut programmer, arrêter et annuler des enregistrements. Ils sont conservés sur le serveur, et chacun peut utiliser une des connexions de votre fournisseur.",
   "hs_dev_kids": "Pour un enfant",
   "hs_dev_used_today": "Utilisé aujourd'hui",
   "hs_dev_used_yesterday": "Utilisé hier",

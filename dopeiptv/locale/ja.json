@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "視聴と録画",
   "hs_dev_may_admin": "視聴、録画、サーバーの管理",
   "hs_dev_may_control": "サーバー側のコンピューターを操作できる",
+  "hs_dev_record": "サーバーで録画できる",
+  "hs_dev_record_hint": "このデバイスは録画の予約、停止、取り消しができます。録画はサーバーに保存され、それぞれがプロバイダーの接続を 1 つ使うことがあります。",
   "hs_dev_kids": "子ども用",
   "hs_dev_used_today": "今日使用",
   "hs_dev_used_yesterday": "昨日使用",

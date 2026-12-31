@@ -1654,6 +1654,23 @@ class ApiServer:
                  "" if on else "not ", by.name)
         return got
 
+    def set_record(self, did: str, on: bool, by: sd.Device) -> sd.Device:
+        """Whether device *did* may schedule recordings on the server, as
+        the admin *by* chose: its record now. 404 for no such device, 422
+        for one that cannot hold it. Its event streams end - they hear what
+        its rights were as they began -, and its app opens them again; what
+        it scheduled stays."""
+        try:
+            got = self.store.set_record(did, on)
+        except ValueError as e:
+            raise ApiError(422, "invalid", str(e), field="record") from e
+        if got is None:
+            raise ApiError(404, "not_found", "no such device")
+        self.events.end_device(did, "its rights were changed")
+        log.info("server: %s may %sschedule recordings here now (by %s)", got.name,
+                 "" if on else "not ", by.name)
+        return got
+
     # -- logins made, not paired (sections 11.3 and 12.1) ------------------------------------
     def new_credential(self, kind: Any, name: Any, kids: Any = False, profile: Any = "",
                        by: str = "") -> dict[str, Any]:
@@ -2440,13 +2457,16 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             did = route[len("devices/"):]
             self._only(method, "DELETE", "PATCH")
             if method == "PATCH":
-                # "May control what plays on the server computer", changed after pairing
-                # by the admin (never a device on its own behalf).
+                # "May control what plays on the server computer" or "May record on
+                # the server", one at a time, changed after pairing by the admin
+                # (never a device on its own behalf).
                 self._need(dev, "admin")
                 body = self._read_body() or {}
-                if not isinstance(body.get("control"), bool) or set(body) != {"control"}:
-                    raise ApiError(422, "invalid", "control is true or false", field="control")
-                self._send(200, _device_view(api.set_control(did, body["control"], dev)))
+                what = "record" if "record" in body else "control"
+                if not isinstance(body.get(what), bool) or set(body) != {what}:
+                    raise ApiError(422, "invalid", f"{what} is true or false", field=what)
+                change = api.set_record if what == "record" else api.set_control
+                self._send(200, _device_view(change(did, body[what], dev)))
                 return
             if did != dev.id:
                 self._need(dev, "admin")

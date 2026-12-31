@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Assiste e grava",
   "hs_dev_may_admin": "Assiste, grava e gerencia o servidor",
   "hs_dev_may_control": "Pode controlar o computador servidor",
+  "hs_dev_record": "Pode gravar no servidor",
+  "hs_dev_record_hint": "O dispositivo pode agendar, parar e cancelar gravações. Elas ficam no servidor, e cada uma pode usar uma das conexões do seu provedor.",
   "hs_dev_kids": "Para uma criança",
   "hs_dev_used_today": "Usado hoje",
   "hs_dev_used_yesterday": "Usado ontem",

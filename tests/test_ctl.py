@@ -206,6 +206,10 @@ def test_devices_are_listed_and_revoked(served):  # noqa: F811
     assert token not in out
     code, out, _e = _run(api, "--json", "devices", "list")
     assert [d["id"] for d in json.loads(out)["items"]] == [did]
+    code, out, _e = _run(api, "devices", "record", did, "on")
+    assert code == 0 and "may record on the server" in out
+    assert api.store.get(did).scopes == ("record",)
+    assert _run(api, "devices", "record", did)[0] == 2
     code, out, _e = _run(api, "devices", "revoke", did)
     assert code == 0 and "Revoked" in out and api.store.get(did) is None
     code, _o, err = _run(api, "devices", "revoke", did)

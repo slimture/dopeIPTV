@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Ve y graba",
   "hs_dev_may_admin": "Ve, graba y gestiona el servidor",
   "hs_dev_may_control": "Puede controlar el equipo servidor",
+  "hs_dev_record": "Puede grabar en el servidor",
+  "hs_dev_record_hint": "El dispositivo puede programar, detener y cancelar grabaciones. Se guardan en el servidor, y cada una puede usar una de las conexiones de tu proveedor.",
   "hs_dev_kids": "Para un niño",
   "hs_dev_used_today": "Usado hoy",
   "hs_dev_used_yesterday": "Usado ayer",

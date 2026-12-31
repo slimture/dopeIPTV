@@ -322,11 +322,21 @@ def set_control(paired: sl.Paired, device: str, on: bool) -> sl.Device:
     server keeps it now. Never this computer's own (LinkError SCOPE: an
     admin holds it anyway); the server says INVALID for one that cannot
     hold it - a kids device, an Xtream login, a metrics token."""
+    return _set(paired, device, {"control": bool(on)})
+
+
+def set_record(paired: sl.Paired, device: str, on: bool) -> sl.Device:
+    """Whether device *device* may schedule recordings on the server
+    (``record``), as ``set_control``. An older server answers INVALID."""
+    return _set(paired, device, {"record": bool(on)})
+
+
+def _set(paired: sl.Paired, device: str, change: dict[str, bool]) -> sl.Device:
     if device == paired.device:
         raise sl.LinkError(sl.SCOPE)
     if not sl._DEV.fullmatch(device or ""):
         raise sl.LinkError(sl.NOT_FOUND)
-    got = sl.request(paired, "PATCH", f"/api/v1/devices/{device}", {"control": bool(on)})
+    got = sl.request(paired, "PATCH", f"/api/v1/devices/{device}", change)
     devs, _next = sl.read_devices({"items": [got]})
     if len(devs) != 1 or devs[0].id != device:
         raise sl.LinkError(sl.BAD_ANSWER)

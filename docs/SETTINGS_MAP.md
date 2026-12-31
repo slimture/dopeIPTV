@@ -415,8 +415,9 @@ and client-only view stay on one page.
   server), each in words - what it is, what it may, a child's, when it was
   last used - with Remove… (an action: asked first, No the default; never
   this computer's own device - Forget is the way to leave; ui/mw_home_admin.py,
-  step 5, drawn by ui/home_devices.py); under a device that watches and is no child's, May control what
-  plays on the server computer - a switch, the server's own record of that
+  step 5, drawn by ui/home_devices.py); under a device that watches and is no child's, May record on the
+  server and May control what
+  plays on the server computer - a switch each, the server's own record of that
   device (`PATCH /api/v1/devices/<id>`), nothing kept on this computer
 - Browsers asking to watch (only for a pairing that may run the server,
   while a browser asks in the web player; under Paired devices): each by
@@ -484,8 +485,8 @@ and client-only view stay on one page.
   Prometheus -, each in words: what it is, what it may, a child's, when it
   was last used; Remove… (an action: asked first, No the default; what it
   watches or follows on the server ends within seconds); under one that
-  watches and is no child's, May control what plays on the server computer
-  - a switch, the server's own record of that device. Nothing stored here
+  watches and is no child's, May record on the server and May control what
+  plays on the server computer - a switch each, the server's own record of that device. Nothing stored here
   but the server's devices themselves
 - Away from home (shown while server mode is on): Watch on your phone away
   from home (Set up…, wherever `dopeiptv-wg` is part of the build - the

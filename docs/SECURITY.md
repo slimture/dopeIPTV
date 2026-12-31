@@ -1202,7 +1202,10 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   `control` ("May control what plays on the server computer"): ticked by default where
   a code is made for watch, record or admin, never given to a kids device
   nor to this computer's own login, and changed after pairing by an admin
-  (`PATCH devices/<id>`, `dopeiptvctl devices control`). A channel is
+  (`PATCH devices/<id>`, `dopeiptvctl devices control`). `record` is given
+  and taken the same way (`dopeiptvctl devices record`): off for a device
+  paired to watch, never for a child's, a browser or a login, and never by a
+  device on its own behalf. A channel is
   played through the window's own path, as the phone remote plays one - the
   lists' hidden and locked categories, a kids profile's door, the
   account's connections, the source the lists show alone - and any question

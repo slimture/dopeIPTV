@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Gleda i snima",
   "hs_dev_may_admin": "Gleda, snima i upravlja serverom",
   "hs_dev_may_control": "Sme da upravlja serverskim računarom",
+  "hs_dev_record": "Sme da snima na serveru",
+  "hs_dev_record_hint": "Uređaj može da zakaže, zaustavi i otkaže snimanja. Čuvaju se na serveru, a svako može da koristi jednu od veza vašeg provajdera.",
   "hs_dev_kids": "Za dete",
   "hs_dev_used_today": "Korišćeno danas",
   "hs_dev_used_yesterday": "Korišćeno juče",

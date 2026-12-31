@@ -311,8 +311,10 @@ def test_control_has_a_switch_on_a_device_that_watches_and_is_no_child_s(monkeyp
     cards.devices_in([me, watch, record, *others], paired)
     switches = cards.dev_box.findChildren(ToggleSwitch)
     assert sorted(s.accessibleName() for s in switches) == [
-        f"{tr('srv_pair_control')} Phone", f"{tr('srv_pair_control')} Tablet"]
-    by = {s.accessibleName().rsplit(" ", 1)[1]: s for s in switches}
+        f"{tr('srv_pair_control')} Phone", f"{tr('srv_pair_control')} Tablet",
+        f"{tr('hs_dev_record')} Phone", f"{tr('hs_dev_record')} Tablet"]
+    by = {s.accessibleName().rsplit(" ", 1)[1]: s for s in switches
+          if s.accessibleName().startswith(tr("srv_pair_control"))}
     assert by["Phone"].isChecked() and not by["Tablet"].isChecked()
     # Given: the switch held while the server answers; a refusal puts it back.
     asked: list[tuple] = []
@@ -336,6 +338,14 @@ def test_control_has_a_switch_on_a_device_that_watches_and_is_no_child_s(monkeyp
                       _dev("2", ("record", "control"), name="Tablet", kind="tablet"),
                       *others], paired)
     assert not by["Phone"].isChecked()
+    # Recording: as the server keeps it, given with a word of its own.
+    rec = cards.dev_box.rec_switches
+    assert not rec[watch.id].isChecked() and rec[record.id].isChecked()
+    gave: list[tuple] = []
+    monkeypatch.setattr(sa, "set_record", lambda p, did, on: gave.append((did, on)))
+    rec[watch.id].setChecked(True)
+    pending.pop()(("err", "invalid"))
+    assert not rec[watch.id].isChecked() and rec[watch.id].isEnabled()
 
 
 def test_set_control_asks_the_server_and_never_for_this_computer(monkeypatch):
@@ -356,6 +366,8 @@ def test_set_control_asks_the_server_and_never_for_this_computer(monkeypatch):
     got = sa.set_control(paired, other, True)
     assert sent == [("PATCH", f"/api/v1/devices/{other}", {"control": True})]
     assert got.scopes == ("watch", "control")
+    sa.set_record(paired, other, True)
+    assert sent.pop() == ("PATCH", f"/api/v1/devices/{other}", {"record": True})
     with pytest.raises(sl.LinkError) as e:
         sa.set_control(paired, paired.device, False)
     assert e.value.code == sl.SCOPE

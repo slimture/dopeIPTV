@@ -377,11 +377,14 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
     dev = sub.add_parser("devices", help="the paired devices; revoke one, or say whether it "
-                                         "may change this computer's channel")
-    dev.add_argument("action", nargs="?", choices=("list", "revoke", "control"), default="list")
-    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control for")
+                                         "may change this computer's channel or "
+                                         "record on the server")
+    dev.add_argument("action", nargs="?", choices=("list", "revoke", "control", "record"),
+                     default="list")
+    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control or record for")
     dev.add_argument("onoff", nargs="?", choices=("on", "off"),
-                     help="control: whether it may change this computer's channel")
+                     help="control: whether it may change this computer's channel; "
+                          "record: whether it may schedule recordings on the server")
     pair = sub.add_parser("pair", help="a code to pair a device with")
     pair.add_argument("action", choices=("new",))
     pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
@@ -441,17 +444,18 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             out.write(json.dumps(st, indent=2) + "\n")
         else:
             show_status(st, out)
-    elif args.command == "devices" and args.action == "control":
+    elif args.command == "devices" and args.action in ("control", "record"):
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id) or not args.onoff:
             raise CtlError("Name the device by its ID and say on or off: "
-                           "dopeiptvctl devices control <ID> on")
+                           f"dopeiptvctl devices {args.action} <ID> on")
         on = args.onoff == "on"
-        got = _ok(*call(cred, "PATCH", f"/api/v1/devices/{args.id}", {"control": on}), 200)
+        got = _ok(*call(cred, "PATCH", f"/api/v1/devices/{args.id}", {args.action: on}), 200)
         if args.json:
             out.write(json.dumps(got, indent=2) + "\n")
         else:
-            out.write(f"{args.id} {'may' if on else 'may not'} change this computer's channel "
-                      "now.\n")
+            out.write(f"{args.id} {'may' if on else 'may not'} "
+                      + ("record on the server" if args.action == "record" else
+                         "change this computer's channel") + " now.\n")
     elif args.command == "devices" and args.action == "revoke":
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id):
             raise CtlError("Name the device to revoke by its ID (dopeiptvctl devices).")

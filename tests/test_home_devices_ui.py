@@ -86,13 +86,16 @@ def test_the_server_computer_lists_its_devices_and_removes_one_after_asking(
     assert _names(rows) == ["Living room TV", "Phone", "Laptop <b>browser</b>", "Kodi"]
     facts = _facts(rows)
     assert facts[0].startswith(tr("hs_dev_app_apple_tv")) and tr("hs_dev_may_watch") in facts[0]
-    assert tr("hs_dev_may_record") in facts[1] and tr("hs_dev_used_today") in facts[1]
+    assert tr("hs_dev_may_record") not in facts[1], "its switch says it"
+    assert tr("hs_dev_may_watch") in facts[1] and tr("hs_dev_used_today") in facts[1]
     assert facts[2].startswith(tr("srv_login_browser"))
     assert facts[3].startswith(tr("srv_login_xtream"))
-    # The switch only on an app that watches: never a browser or a login.
+    # The switches only on an app that watches: never a browser or a login.
     switches = rows.findChildren(ToggleSwitch)
     assert sorted(s.accessibleName() for s in switches) == [
-        f"{tr('srv_pair_control')} Living room TV", f"{tr('srv_pair_control')} Phone"]
+        f"{tr('srv_pair_control')} Living room TV", f"{tr('srv_pair_control')} Phone",
+        f"{tr('hs_dev_record')} Living room TV", f"{tr('hs_dev_record')} Phone"]
+    assert not rows.rec_switches[tv].isChecked() and rows.rec_switches[phone].isChecked()
     assert a11y.unnamed(rows) == []
     # Remove… asks first: No sends nothing.
     by: list = []
@@ -110,11 +113,17 @@ def test_the_server_computer_lists_its_devices_and_removes_one_after_asking(
     assert _names(rows) == ["Phone", "Laptop <b>browser</b>", "Kodi"]
     assert api.store.get(phone) is not None and api.store.get(laptop.id) is not None
     # Control given from here: the server keeps it.
-    sw = next(s for s in rows.findChildren(ToggleSwitch) if s.accessibleName().endswith("Phone"))
+    sw = next(s for s in rows.findChildren(ToggleSwitch) if s.accessibleName() == f"{tr('srv_pair_control')} Phone")
     sw.setChecked(True)
     assert "control" in api.store.get(phone).scopes and sw.isEnabled()
     sw.setChecked(False)
     assert "control" not in api.store.get(phone).scopes
+    # Recording taken away and given back: the same switch, not drawn again.
+    rec = rows.rec_switches[phone]
+    rec.setChecked(False)
+    assert api.store.get(phone).scopes == ("watch",) and rec.isEnabled()
+    rec.setChecked(True)
+    assert api.store.get(phone).scopes == ("record",) and rows.rec_switches[phone] is rec
 
 
 def test_nothing_is_read_while_the_server_does_not_run(monkeypatch):

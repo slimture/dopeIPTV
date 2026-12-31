@@ -3,8 +3,8 @@
 device of the window's own server - the dopeIPTV apps, the web browsers
 and the logins it made - as ui/home_devices.DeviceRows draws them for a
 paired admin too, each with Remove… (asked first, No the default) and,
-under one that watches and is no child's, "May control what plays on the
-server computer". Shown only while server mode runs here (the window's
+under one that watches and is no child's, "May record on the server" and
+"May control what plays on the server computer". Shown only while server mode runs here (the window's
 ``_home`` with its API).
 
 The window's server answers on the API's own settings and lock (ui/
@@ -18,6 +18,7 @@ follows within seconds."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from PyQt6 import sip
@@ -71,6 +72,10 @@ def set_control(api: Any, did: str, want: bool) -> None:
     api.set_control(did, want, window_device())
 
 
+def set_record(api: Any, did: str, want: bool) -> None:
+    api.set_record(did, want, window_device())
+
+
 def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> DeviceRows:
     """The section on *page*, shown while *on* (server mode's switch) is
     and the window's server runs: its rows."""
@@ -117,7 +122,7 @@ def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> Devic
                 rows.say(tr("hs_err_other"))
         run_async(win.pool, remove, done, failed, api, dev.id)
 
-    def controlling(dev: Any, want: bool, switch: Any) -> None:
+    def changing(change: Any, dev: Any, want: bool, switch: Any) -> None:
         api = api_of(win)
         if api is None:
             DeviceRows.settle(switch, want, False)
@@ -131,16 +136,17 @@ def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> Devic
                 ask()
 
         def failed(why: str) -> None:
-            log.info("server: a device's control not changed from Settings: %s", why)
+            log.info("server: what a device may not changed from Settings: %s", why)
             DeviceRows.settle(switch, want, False)
             if not sip.isdeleted(rows):
                 rows.say(tr("hs_err_other"))
-        run_async(win.pool, set_control, done, failed, api, dev.id, want)
+        run_async(win.pool, change, done, failed, api, dev.id, want)
 
-    rows = DeviceRows(removing, controlling)
+    rows = DeviceRows(removing, partial(changing, set_control), partial(changing, set_record))
     rows.on_shown = ask
     row = c.widget(rows, search=" ".join((
-        tr("hs_card_devices"), tr("hs_dev_hint"), tr("srv_pair_control"),
+        tr("hs_card_devices"), tr("hs_dev_hint"), tr("hs_dev_record"),
+        tr("srv_pair_control"),
         "devices paired phone tablet TV computer browser web player login Xtream Prometheus "
         "Subsonic remove revoke control")))
     c.shown_if(hint.parentWidget(), running)

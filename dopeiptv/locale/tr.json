@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "İzler ve kaydeder",
   "hs_dev_may_admin": "İzler, kaydeder ve sunucuyu yönetir",
   "hs_dev_may_control": "Sunucu bilgisayarını kontrol edebilir",
+  "hs_dev_record": "Sunucuda kayıt yapabilir",
+  "hs_dev_record_hint": "Cihaz kayıt zamanlayabilir, durdurabilir ve iptal edebilir. Kayıtlar sunucuda saklanır ve her biri sağlayıcının bağlantılarından birini kullanabilir.",
   "hs_dev_kids": "Bir çocuk için",
   "hs_dev_used_today": "Bugün kullanıldı",
   "hs_dev_used_yesterday": "Dün kullanıldı",

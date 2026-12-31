@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Xem và ghi",
   "hs_dev_may_admin": "Xem, ghi và quản lý máy chủ",
   "hs_dev_may_control": "Được điều khiển máy chủ",
+  "hs_dev_record": "Được ghi hình trên máy chủ",
+  "hs_dev_record_hint": "Thiết bị có thể lên lịch, dừng và hủy bản ghi. Chúng được lưu trên máy chủ, và mỗi bản ghi có thể dùng một kết nối của nhà cung cấp.",
   "hs_dev_kids": "Dành cho trẻ em",
   "hs_dev_used_today": "Dùng hôm nay",
   "hs_dev_used_yesterday": "Dùng hôm qua",

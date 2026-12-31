@@ -284,6 +284,15 @@ def allows(scopes: Any, need: str) -> bool:
     return need in have
 
 
+def may_get_record(dev: Any) -> bool:
+    """Whether the admin may give device *dev* ``record`` or take it away
+    after pairing: one that watches and is no child's, no web browser (it
+    signs its requests, and watches alone), no login, no admin (it records
+    anyway)."""
+    return not dev.kids and dev.kind != BROWSER and "admin" not in dev.scopes and \
+        any(s in ("watch", "record") for s in dev.scopes)
+
+
 def today(clock: Callable[[], float] = time.time) -> str:
     """The day as ``seen`` keeps it (UTC)."""
     return datetime.fromtimestamp(clock(), timezone.utc).strftime("%Y-%m-%d")
@@ -572,6 +581,26 @@ class DeviceStore:
                 rest = tuple(s for s in d.scopes if s != CONTROL)
                 have[i] = replace(d, scopes=clean_scopes([*rest, CONTROL]) if on else rest)
                 self._write(have)
+                return have[i]
+        return None
+
+    def set_record(self, did: str, on: bool) -> Device | None:
+        """Whether the device may schedule recordings on the server
+        (``record`` in place of ``watch``), as the admin chose after
+        pairing: its record now, or None for no such device. ValueError for
+        one that cannot hold it - a kids device, a web browser, a login - or
+        that runs the server and so records anyway."""
+        with self.lock:
+            have = self.devices()
+            for i, d in enumerate(have):
+                if d.id != did:
+                    continue
+                if not may_get_record(d):
+                    raise ValueError("only a device that watches, and is no child's, may")
+                rest = [s for s in d.scopes if s not in LADDER]
+                have[i] = replace(d, scopes=clean_scopes(["record" if on else "watch", *rest]))
+                if have[i] != d:
+                    self._write(have)
                 return have[i]
         return None
 

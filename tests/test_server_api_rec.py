@@ -198,6 +198,45 @@ def test_deleting_a_recording_needs_admin(rec, tmp_path):
     assert Client(api, admin).call("DELETE", f"/api/v1/recordings/{rid}")[0] == 404
 
 
+def test_the_admin_says_after_pairing_who_may_record(rec):
+    _home, api, _rec, _planned = rec
+    admin, _a = _pair(api, "admin", kind="desktop")
+    watch, did = _pair(api, "watch")
+    _k, kid = _pair(api, "watch", kids=True)
+    browser = api.store.add_browser("Laptop", False, "", "ab" * 32)
+    login = api.store.add_login("Kodi")[0]
+    c, w = Client(api, admin), Client(api, watch)
+    job = {"source": "p1", "stream": "1", "start": int(time.time()) + 600,
+           "stop": int(time.time()) + 1200}
+    assert w.call("POST", "/api/v1/jobs", job)[0] == 403
+    # Never by the device itself; one right at a time, true or false alone.
+    path = f"/api/v1/devices/{did}"
+    assert w.call("PATCH", path, {"record": True})[0] == 403
+    for bad in ({"record": "yes"}, {"record": 1}, {"record": True, "control": True},
+                {"record": True, "scopes": ["admin"]}, {}):
+        assert c.call("PATCH", path, bad)[0] == 422, bad
+    api.store.set_control(did, True)
+    sub = api.events.subscribe(did, False, record=False)
+    status, _h, got = c.call("PATCH", path, {"record": True})
+    assert status == 200 and got["scopes"] == ["record", "control"]
+    assert sub.ended, "it hears the recordings once it follows again"
+    info = w.call("GET", "/api/v1/info")[2]
+    assert info["device"]["scopes"] == ["record", "control"]
+    assert "recordings" in info["capabilities"]
+    status, _h, made = w.call("POST", "/api/v1/jobs", job)
+    assert status == 201
+    # Taken away: at once, and what it scheduled stays.
+    assert c.call("PATCH", path, {"record": False})[2]["scopes"] == ["watch", "control"]
+    assert w.call("DELETE", f"/api/v1/jobs/{made['id']}")[0] == 403
+    assert "recordings" not in w.call("GET", "/api/v1/info")[2]["capabilities"]
+    assert [j["id"] for j in c.call("GET", "/api/v1/jobs")[2]["items"]] == [made["id"]]
+    # A child's, a browser's, a login and an admin's own: never.
+    for other in (kid, browser.id, login.id, _a):
+        assert c.call("PATCH", f"/api/v1/devices/{other}", {"record": True})[0] == 422
+        assert c.call("PATCH", f"/api/v1/devices/{other}", {"record": False})[0] == 422
+    assert c.call("PATCH", "/api/v1/devices/d_0000000000000000", {"record": True})[0] == 404
+
+
 def test_a_kids_device_gets_no_recordings_jobs_or_rules(rec, tmp_path):
     _home, api, _fake, _p = rec
     _old(tmp_path / "recordings" / "a.mp4")

@@ -5443,6 +5443,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_dev_may_record": {"en": "Watches and records"},
     "hs_dev_may_admin": {"en": "Watches, records and runs the server"},
     "hs_dev_may_control": {"en": "May control the server computer"},
+    "hs_dev_record": {"en": "May record on the server"},
+    "hs_dev_record_hint": {"en": "The device can schedule, stop and cancel recordings. They are kept on the server, and each may use one of your provider's connections."},
     "hs_dev_kids": {"en": "For a child"},
     "hs_dev_used_today": {"en": "Used today"},
     "hs_dev_used_yesterday": {"en": "Used yesterday"},

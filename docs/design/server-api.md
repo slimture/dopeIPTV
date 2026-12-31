@@ -334,6 +334,14 @@ synced: sync denies `nerd_`; never in a backup):
 | `xtream` | the Xtream output alone (section 12) |
 | `control` | beside one of the first three: changing the channel the server's own window plays (9.4) - "May control what plays on the server computer", ticked by default where a code is made, never a child's device |
 
+"May record on the server" is changed for each device after pairing by an
+admin (`PATCH /api/v1/devices/<id>` `{"record": true|false}`, the device list
+in Settings, `dopeiptvctl devices record <ID> on|off`): `record` in place of
+`watch`, or back. `422` for a kids device, a web browser, a login or an
+admin. The device reads it from `GET /api/v1/info`'s `device.scopes`,
+without pairing again; its event streams end, to be opened anew. What it
+scheduled stays when the right is taken away.
+
 `watch` ⊂ `record` ⊂ `admin`; `admin` holds `control` too; `metrics` and
 `xtream` open nothing else.
 A device marked **kids** gets what a TV in a child's room gets today and
@@ -833,6 +841,7 @@ next `info` (the desktop: `core/server_link.learn`).
 | `GET /api/v1/devices` | `admin` | a page of devices (6.1, without `token_sha256`) |
 | `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
+| `PATCH /api/v1/devices/<id>` `{"record": true}` | `admin` | `200` the device: whether it may schedule recordings on the server (6.3) |
 | `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may control what the server's window plays (9.4); `422` for a kids device or a login |
 | `GET /api/v1/devices/self` | any | this device |
 | `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
@@ -1761,7 +1770,7 @@ the other kind go before it asks, so one TV never holds two connections.
 
 ## 10. Recordings and series rules
 
-*Proposed.*
+*Implemented.*
 
 ### 10.1 Jobs
 
@@ -2854,7 +2863,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
      keeps what was changed after it was sent. Two admins editing at once:
      the last Save wins for the keys it sends, nothing else is touched.
    - *Not built:* `PATCH /api/v1/devices/<id>` (renaming a device, changing
-     its scopes) and `dopeiptvctl settings` (13.2) - the devices are listed
+     its scopes otherwise than `record` and `control`) and `dopeiptvctl settings` (13.2) - the devices are listed
      and revoked, the settings changed from the desktop and the server's
      page.
 6. **Automation.** The event stream, `/metrics`.

@@ -4596,6 +4596,8 @@
   "hs_dev_may_record": "Tittar och spelar in",
   "hs_dev_may_admin": "Tittar, spelar in och sköter servern",
   "hs_dev_may_control": "Får styra serverdatorn",
+  "hs_dev_record": "Får spela in på servern",
+  "hs_dev_record_hint": "Enheten kan schemalägga, stoppa och avbryta inspelningar. De sparas på servern, och var och en kan ta en av din leverantörs anslutningar.",
   "hs_dev_kids": "För ett barn",
   "hs_dev_used_today": "Använd i dag",
   "hs_dev_used_yesterday": "Använd i går",

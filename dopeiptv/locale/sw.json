@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Hutazama na kurekodi",
   "hs_dev_may_admin": "Hutazama, hurekodi na kuendesha seva",
   "hs_dev_may_control": "Kinaweza kudhibiti kompyuta ya seva",
+  "hs_dev_record": "Kinaweza kurekodi kwenye seva",
+  "hs_dev_record_hint": "Kifaa kinaweza kuratibu, kusimamisha na kughairi rekodi. Huhifadhiwa kwenye seva, na kila moja inaweza kutumia muunganisho mmoja wa mtoa huduma wako.",
   "hs_dev_kids": "Kwa mtoto",
   "hs_dev_used_today": "Kilitumika leo",
   "hs_dev_used_yesterday": "Kilitumika jana",

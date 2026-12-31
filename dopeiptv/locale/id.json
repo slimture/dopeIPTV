@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "Menonton dan merekam",
   "hs_dev_may_admin": "Menonton, merekam, dan mengelola server",
   "hs_dev_may_control": "Boleh mengendalikan komputer server",
+  "hs_dev_record": "Boleh merekam di server",
+  "hs_dev_record_hint": "Perangkat dapat menjadwalkan, menghentikan, dan membatalkan rekaman. Rekaman disimpan di server, dan masing-masing dapat memakai satu koneksi penyedia Anda.",
   "hs_dev_kids": "Untuk anak",
   "hs_dev_used_today": "Dipakai hari ini",
   "hs_dev_used_yesterday": "Dipakai kemarin",

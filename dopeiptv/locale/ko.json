@@ -4584,6 +4584,8 @@
   "hs_dev_may_record": "시청 및 녹화",
   "hs_dev_may_admin": "시청, 녹화, 서버 관리",
   "hs_dev_may_control": "서버 컴퓨터를 제어할 수 있음",
+  "hs_dev_record": "서버에 녹화할 수 있음",
+  "hs_dev_record_hint": "이 기기에서 녹화를 예약, 중지, 취소할 수 있습니다. 녹화는 서버에 저장되며, 각각 공급자의 연결을 하나씩 사용할 수 있습니다.",
   "hs_dev_kids": "어린이용",
   "hs_dev_used_today": "오늘 사용",
   "hs_dev_used_yesterday": "어제 사용",
