@@ -86,6 +86,7 @@ class CoversScreen(WindowChanges):
             self._shadow = mac.window_shadow(view, False)
             mac.screen_to_itself(True)
             self.setGeometry(screen.geometry())
+        mac.follow_pointer(view)
         if self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint:
             # Above the others and the whole screen, no other app could be
             # brought up over it.
@@ -134,6 +135,7 @@ class CoversScreen(WindowChanges):
                 if self._shadow:
                     mac.window_shadow(int(self.winId()), True)
                 self.setGeometry(geometry)
+            mac.follow_pointer(int(self.winId()))
             if self._level is not None:
                 mac.set_window_level(int(self.winId()), self._level)
         self._level = self._frame = self._shadow = None

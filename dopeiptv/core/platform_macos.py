@@ -104,6 +104,19 @@ def cursor_moved(x: int, y: int) -> bool:
     return not _cursor_hidden or _hidden_at != (x, y)
 
 
+def button_held() -> bool:
+    """Whether a mouse button is down now, asked of macOS: Qt goes on
+    thinking so when the release was lost as the window's frame changed (the
+    second click of the double click that left full screen)."""
+    try:
+        import AppKit
+        return bool(AppKit.NSEvent.pressedMouseButtons())
+    except Exception:  # no PyObjC
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        return QApplication.mouseButtons() != Qt.MouseButton.NoButton
+
+
 def _appkit_hidden(hidden: bool) -> None:
     try:
         import AppKit
@@ -364,6 +377,28 @@ def _framed(view: int, mask: int | None, bridge: Any) -> int | None:
         from .log import log
         log.info("macOS: the window's title bar as it was: %s", e)
         return None
+
+
+def follow_pointer(view: int, bridge: Any = None) -> None:
+    """The pointer's moves over the window of the NSView *view* asked for
+    anew, once its new size is in place: a change of its style can leave the
+    view's tracking areas there but silent, so each is taken off and put
+    back, and the cursor's shape is asked for again."""
+    try:
+        if bridge is None:
+            import objc
+            bridge = objc
+        window = bridge.objc_object(c_void_p=view).window()
+        window.setAcceptsMouseMovedEvents_(True)
+        inside = window.contentView()
+        for area in list(inside.trackingAreas()):
+            inside.removeTrackingArea_(area)
+            inside.addTrackingArea_(area)
+        window.enableCursorRects()
+        window.invalidateCursorRectsForView_(inside)
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: the pointer not followed anew: %s", e)
 
 
 def frame_away(view: int, bridge: Any = None) -> int | None:

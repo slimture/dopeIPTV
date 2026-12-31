@@ -380,6 +380,7 @@ class PlayerOverlaysMixin:
             for w in self._cursor_surfaces():
                 w.unsetCursor()
             self._mac_show_cursor()
+            self._mac_follow_pointer()
             # The docked height is now a constant, not derived from
             # self.height(), so restoring it doesn't depend on the window
             # having finished its async resize back from fullscreen - it
