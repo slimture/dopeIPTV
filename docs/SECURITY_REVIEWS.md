@@ -2760,3 +2760,15 @@ A picture's folder is resolved by itself, the others only for one whose links
 lead elsewhere: a share that did not answer refused every picture on Windows.
 What may be read is the same (`tests/test_library_shows.py`,
 `tests/test_picture_safety.py`).
+
+## December 2026 - YouTube's live streams above 1080p (testing)
+
+The app writes the list of a live stream's pieces itself (`core/live_dash.py`):
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| Outbound | New requests of the app's own | low | Only for a live YouTube page the person opened with a quality above 1080p chosen: yt-dlp once more, then the first 8 KB of three pieces, to googlevideo.com over https, which the player reads anyway; through the app's guarded requests, none while offline |
+| From outside | yt-dlp's formats and a piece's bytes | medium | Hosts, codecs and sizes held to what is known, addresses escaped in the list, numbers range-checked, every fault the 1080p stream; damaged samples tried (`tests/test_live_dash.py`) |
+| Loopback server | Another account or a web page reading the list | low | A 192-bit key compared in constant time, Host checked, Origin and Sec-Fetch-Site refused, at most 16 connections, four lists kept in memory alone |
+
+No new secret, data kept or dependency.

@@ -23,6 +23,7 @@ from ..core import (
     channel_prefs, deinterlace, hwdec, night_mode, player_info, stream_address,
     stream_extras, video_mode,
 )
+from ..core import live_dash
 from ..core.log import log, note_web
 from ..core.nerd import CertificateUnchecked
 from ..core.privacy import for_log, url_for_log
@@ -2656,7 +2657,12 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         if local_opts:
             file_options = local_opts
         elif web:
-            opened, file_options = url, web_file_options(self._web_file)
+            # A live stream above 1080p: by the list written for it here, which
+            # names its sound too (core/live_dash.py).
+            opened, web_file = live_dash.opened_for(url), self._web_file
+            if opened != url:
+                web_file = ("", web_file[1] if web_file else {})
+            file_options = web_file_options(web_file)
         elif (live and not source and url.lower().startswith(("http://", "https://"))
               and self._settings is not None
               and self._settings.value("auto_reconnect_live", "true") != "true"):

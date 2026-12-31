@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import offline, ytdlp
+from ..core import live_dash, offline, ytdlp
 from ..core.commands import stream_url_ok
 from ..core.log import log, note_web
 from ..core.privacy import for_log, url_for_log
@@ -66,7 +66,9 @@ def _resolve_page(path: str, url: str, height: int = ytdlp.HEIGHT, hdr: bool = F
     would be lost with the rest."""
     try:
         if height != ytdlp.HEIGHT or hdr:
-            return ytdlp.resolve(path, url, height=height, hdr=hdr)
+            info = ytdlp.resolve(path, url, height=height, hdr=hdr)
+            live_dash.sharper(path, url, info, height, hdr)
+            return info
         return ytdlp.resolve(path, url)
     except ytdlp.YtdlpError as e:
         return e

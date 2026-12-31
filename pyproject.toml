@@ -152,6 +152,7 @@ files = [
     "dopeiptv/core/home_net.py",
     "dopeiptv/providers/radio_browser.py",
     "dopeiptv/core/ytdlp.py",
+    "dopeiptv/core/live_dash.py",
     "dopeiptv/core/ytdlp_pin.py",
     "dopeiptv/core/whisper.py",
     "dopeiptv/core/dest_guard.py",
