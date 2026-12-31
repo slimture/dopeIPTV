@@ -2916,6 +2916,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "variants_split": {"en": "Show separately"},
     "variants_count": {"en": "{count} variants"},
     "variants_manual": {"en": "No guide ID. Check that the channels belong together."},
+    "variants_loose": {"en": "These names look alike, but something differs: spelling, category or guide ID. Check that the channels belong together."},
     "variants_limit": {"en": "You can save up to {count} groups per source."},
     "nerd_src_catchup_mode": {"en": "Catch-up mode"},
     "nerd_src_catchup": {"en": "Catch-up address"},

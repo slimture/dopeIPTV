@@ -1948,6 +1948,7 @@
   "variants_split": "개별 표시",
   "variants_count": "버전 {count}개",
   "variants_manual": "편성표 ID가 없습니다. 같은 그룹으로 묶어도 되는 채널인지 확인하세요.",
+  "variants_loose": "이름은 비슷하지만 표기, 카테고리 또는 편성표 ID가 다릅니다. 같은 그룹으로 묶어도 되는 채널인지 확인하세요.",
   "variants_limit": "소스마다 최대 {count}개 그룹을 저장할 수 있습니다.",
   "nerd_src_catchup_mode": "다시보기 모드",
   "nerd_src_catchup": "다시보기 주소",

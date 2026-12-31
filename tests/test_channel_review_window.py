@@ -199,6 +199,36 @@ assert variants.load_mode(s, "a") == variants.PICTURE
 variants.save_mode(s, "a", variants.MANUAL)
 variants.save(s, "a", {})
 w._apply_filter()
+# Names alike in two categories are a suggestion: ticked, they are one row
+# here and after a refresh, and a hidden category takes the group with it.
+two = next(r for r in w.all_items if r["stream_id"] == 2)
+before = dict(two)
+two.update(name="FHD News (SE)", category_id="2")
+w._raw_categories = [*w._raw_categories, {"category_id": "2", "category_name": "Extra"}]
+w._apply_filter()
+def approve(d):
+    group, = d._groups
+    assert group.loose and [r["stream_id"] for r in group.rows] == [1, 2]
+    assert d._members.index(1).data() == "FHD News (SE) · #2 · Extra"
+    d._matches.setData(d._matches.index(0), Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+    d.members.setCurrentIndex(d._members.index(1))
+    d.accept()
+    return 1
+ChannelReview.exec = approve
+action().trigger()
+assert ids() == [2, 3] and not opened, ids()
+w._apply_filter()
+assert ids() == [2, 3]
+excluded_ids = w.overrides.excluded_ids
+w.overrides.excluded_ids = lambda *a, **k: {"2"}
+w._apply_filter()
+assert not model.variants and 1 in ids(), ids()
+w.overrides.excluded_ids = excluded_ids
+two.clear()
+two.update(before)
+variants.save(s, "a", {})
+w._apply_filter()
+assert ids() == [1, 2, 3]
 # The modal review closes even when a profile is locked from outside
 # the desktop's event loop without a new list having arrived yet.
 del ChannelReview.exec

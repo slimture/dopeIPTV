@@ -1948,6 +1948,7 @@
   "variants_split": "個別に表示",
   "variants_count": "{count} 種類",
   "variants_manual": "番組表IDがありません。同じグループにまとめてよいチャンネルか確認してください。",
+  "variants_loose": "名前は似ていますが、表記、カテゴリ、番組表IDのいずれかが異なります。同じグループにまとめてよいチャンネルか確認してください。",
   "variants_limit": "ソースごとに最大 {count} グループまで保存できます。",
   "nerd_src_catchup_mode": "キャッチアップのモード",
   "nerd_src_catchup": "キャッチアップのアドレス",

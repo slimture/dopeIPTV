@@ -50,6 +50,7 @@ class _Rows(QAbstractListModel):
         self.choices = choices
         self.evidence = evidence
         self.mode = variants.MANUAL
+        self.categories: dict[str, str] = {}
         view.setModel(self)
 
     def replace(self, items: Sequence[Group | dict]) -> None:
@@ -75,6 +76,10 @@ class _Rows(QAbstractListModel):
             return None
         text = (f"{_name(item.name)}  ({len(item.rows)})" if isinstance(item, Group)
                 else _channel(item))
+        if self.categories and isinstance(item, dict):
+            place = item.get("category_name") or self.categories.get(str(item.get("category_id")))
+            if place:
+                text += " · " + _name(place)
         if self.evidence is not None and isinstance(item, dict):
             seen = self.evidence.for_row(item)
             if seen.height:
@@ -135,11 +140,13 @@ class ChannelReview(QDialog):
     def __init__(self, parent: QWidget | None, rows: list[dict], groups: list[Group],
                  choices: dict[str, str], missing: list[dict] | None, source_name: str, *,
                  mode: str = variants.MANUAL, evidence: variants.Evidence | None = None,
-                 findings: dict[str, list[dict]] | None = None, compare: bool = False) -> None:
+                 findings: dict[str, list[dict]] | None = None, compare: bool = False,
+                 categories: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("variants_compare" if compare else "variants_review").rstrip("…."))
         self.resize(820, 580)
         self.compare = compare
+        self._categories = categories or {}
         self.mode = mode
         self.picked: dict | None = None
         self._evidence = evidence or variants.Evidence()
@@ -313,7 +320,11 @@ class ChannelReview(QDialog):
             return
         group = self._matches.items[index.row()]
         self._group = group
+        self.warning.setText(tr("variants_loose" if group.loose else "variants_manual"))
         self.warning.setVisible(group.manual_only)
+        # Where each one is, when that is what tells them apart.
+        self._members.categories = (self._categories if group.loose and len(
+            {str(r.get("category_id")) for r in group.rows}) > 1 else {})
         self._members.replace(group.rows)
         target = self._preferred.get(group.key)
         if target in (None, variants.SEPARATE) and variants.automatic(group, self._matches.mode):

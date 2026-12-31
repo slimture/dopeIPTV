@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -283,3 +284,83 @@ def test_compare_matches_across_local_ids_returns_only_real_visible_objects():
     for fields in ({"tvg_shift": 3600}, {"language": "en"}, {"region": "south"},
                    {"epg_channel_id": ""}, {"name": "SVT1 +1 HD"}, {"_epg_own": "another"}):
         assert not compare(dict(b, **fields))[0]
+
+
+def proposed(*rows, categories=None):
+    rows = list(rows)
+    return variants.proposals(rows, variants.candidates(rows), categories)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Canal 1080", "Canal 720"), ("Canal FHD 1", "Canal HD 1"), ("FHD Canal Uno", "Canal Uno HD"),
+    ("Canal Uno FHD (Repuesto)", "Canal Uno HD"), ("Canal_Uno_FHD*", "Canal Uno HD"),
+    ("Canal Uno ᶠᴴᴰ", "Canal Uno HD"), ("LA1ᴴᴰ", "LA 1"), ("SE: SVT1 HD", "SVT1 SE"),
+    ("ES: Uno HD", "Uno HD"), ("Uno [MULTI]", "Uno"), ("🇪🇸 La 1", "ES: La 1"),
+    ("TV 4 (FHD) (PROV)", "TV 4 (HD) (PROV)"), ("Göteborg TV", "Goteborg TV HD"),
+    ("Первый канал", "Первый Канал FHD (reserve)"), ("X Full HD Y", "X Y"), ("TV-1", "TV 1"),
+])
+def test_names_alike_are_proposed_and_never_grouped_by_themselves(a, b):
+    rows = [channel(1, a, epg_channel_id="uno"), channel(2, b, epg_channel_id="uno")]
+    assert not variants.candidates(rows)
+    group, = proposed(*rows)
+    assert group.loose and group.manual_only and group.rows == tuple(rows)
+    for mode in variants.MODES:
+        assert variants.collapse(rows, {}, groups=[group], mode=mode) == rows
+    assert variants.collapse(rows, {group.key: "2"}, groups=[group]) == [rows[1]]
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Sport+1 HD", "Sport1 FHD"), ("Sport+ HD", "Sport HD"), ("Sport +1 HD", "Sport 1 HD"),
+    ("Sport UK HD", "Sport SE HD"), ("TV -1 HD", "TV 1 HD"), ("TV 1 HD", "TV 2 HD"),
+    ("TV 1 2", "TV 12"), ("ES: Uno", "FR: Uno HD"), ("Radio 101.5", "Radio 1015"),
+    ("La 1 (Cataluña)", "La 1"), ("Первый", "Второй"), ("ガ TV", "カ TV"), ("HD", "FHD"),
+    ("UK: 5", "SE: 5"), ("TV-4", "4"), ("--- Sport ---", "--- Sport ---"), ("", ""),
+])
+def test_other_stations_are_not_even_proposed(a, b):
+    assert not proposed(channel(1, a, epg_channel_id=""), channel(2, b, epg_channel_id=""))
+
+
+def test_proposals_cross_categories_and_guide_ids_but_not_countries_shifts_or_sources():
+    one = channel(1, "Uno HD", epg_channel_id="uno")
+    for change in ({"category_id": 2}, {"category_name": "Kids"}, {"epg_channel_id": ""},
+                   {"epg_channel_id": "unohd"}, {"_epg_own": "another"}):
+        assert len(proposed(one, dict(one, stream_id=2, **change))) == 1
+    for change in ({"tvg_shift": 3600}, {"tvg_shift": "bad"}, {"language": "sv"}, {"region": "south"},
+                   {"_xs": "another"}, {"source_id": "another"}, {"_header": True},
+                   {"stream_type": "movie"}, {"stream_id": 1}, {"name": []}):
+        assert not proposed(one, {**one, "stream_id": 2, **change})
+    other = dict(one, stream_id=2, category_id=2)
+    assert not proposed(one, other, categories={"1": "ES| Cine", "2": "UK| Movies"})
+    assert not proposed(dict(one, epg_channel_id="uno.es"), dict(other, epg_channel_id="uno.fr"))
+    # Without a country it could be either of the two.
+    rows = [channel(i, n, epg_channel_id="") for i, n in enumerate(
+        ("Uno", "ES: Uno", "FR: Uno", "ES: Uno HD 1".replace(" 1", " 4K")), 1)]
+    assert [g.rows for g in proposed(*rows)] == []
+    assert [g.rows for g in proposed(*rows, channel(9, "Uno (ES)"))] == [(rows[1], rows[3], channel(9, "Uno (ES)"))]
+
+
+def test_approved_proposal_goes_before_the_strict_group_inside_it():
+    rows = [channel(1, "Uno HD"), channel(2, "Uno FHD"), channel(3, "Uno HD (Repuesto) TV".replace(" TV", "")),
+            channel(4, "Dos HD")]
+    strict, = variants.candidates(rows)
+    loose, = proposed(*rows)
+    assert strict.rows == tuple(rows[:2]) and loose.rows == tuple(rows[:3])
+    groups = [strict, loose]
+    choices = {strict.key: "2", loose.key: "3"}
+    used = {}
+    assert variants.collapse(rows, choices, used, groups=groups) == [rows[2], rows[3]]
+    assert used == {"3": loose}
+    # Undone, the first choice is there as before.
+    del choices[loose.key]
+    assert variants.collapse(rows, choices, groups=groups) == [rows[1], *rows[2:]]
+    assert variants.collapse(rows, {}, groups=groups, mode=variants.PICTURE) == [rows[1], *rows[2:]]
+    moved = [dict(r, category_id=7) for r in rows]
+    assert variants.proposals(moved, variants.candidates(moved))[0].key != loose.key
+
+
+def test_placeholders_and_a_large_list_are_bounded():
+    many = [channel(i, f"Event {q}") for i, q in enumerate(["HD", "FHD (1080)"] * 30)]
+    assert not proposed(*many)
+    start = time.monotonic()
+    assert not proposed(*(channel(i, "(" * 190 + "es" + str(i)) for i in range(5000)))
+    assert time.monotonic() - start < 10

@@ -1948,6 +1948,7 @@
   "variants_split": "Pokaż osobno",
   "variants_count": "Warianty ({count})",
   "variants_manual": "Brak identyfikatora przewodnika. Sprawdź, czy kanały należą do tej samej grupy.",
+  "variants_loose": "Nazwy są podobne, ale różni się pisownia, kategoria lub identyfikator przewodnika. Sprawdź, czy kanały należą do tej samej grupy.",
   "variants_limit": "Możesz zapisać maksymalnie {count} grup na źródło.",
   "nerd_src_catchup_mode": "Tryb catch-up",
   "nerd_src_catchup": "Adres catch-up",

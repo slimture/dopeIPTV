@@ -1955,6 +1955,7 @@
   "variants_split": "Visa separat",
   "variants_count": "{count} varianter",
   "variants_manual": "Guide-id saknas. Kontrollera att kanalerna hör ihop.",
+  "variants_loose": "Namnen liknar varandra, men stavning, kategori eller guide-id skiljer sig. Kontrollera att kanalerna hör ihop.",
   "variants_limit": "Du kan spara upp till {count} grupper per källa.",
   "nerd_src_catchup_mode": "Catch-up-läge",
   "nerd_src_catchup": "Catch-up-adress",

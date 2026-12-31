@@ -1948,6 +1948,7 @@
   "variants_split": "Ayrı göster",
   "variants_count": "{count} sürüm",
   "variants_manual": "Rehber kimliği yok. Kanalların aynı gruba ait olduğunu kontrol edin.",
+  "variants_loose": "Adlar benziyor ama yazım, kategori veya rehber kimliği farklı. Kanalların aynı gruba ait olduğunu kontrol edin.",
   "variants_limit": "Her kaynak için en fazla {count} grup kaydedebilirsiniz.",
   "nerd_src_catchup_mode": "Tekrar izleme modu",
   "nerd_src_catchup": "Tekrar izleme adresi",

@@ -1948,6 +1948,7 @@
   "variants_split": "Onyesha kando",
   "variants_count": "Matoleo {count}",
   "variants_manual": "Hakuna kitambulisho cha mwongozo. Hakikisha chaneli hizi zinafaa kuwa katika kundi moja.",
+  "variants_loose": "Majina yanafanana, lakini tahajia, kategoria au kitambulisho cha mwongozo ni tofauti. Hakikisha chaneli hizi zinafaa kuwa katika kundi moja.",
   "variants_limit": "Unaweza kuhifadhi hadi makundi {count} kwa kila chanzo.",
   "nerd_src_catchup_mode": "Hali ya kuangalia baadaye",
   "nerd_src_catchup": "Anwani ya kuangalia baadaye",

@@ -1948,6 +1948,7 @@
   "variants_split": "Mostra separatamente",
   "variants_count": "{count} varianti",
   "variants_manual": "Manca l’ID della guida. Verifica che i canali vadano raggruppati.",
+  "variants_loose": "I nomi si somigliano, ma cambia la grafia, la categoria o l’ID della guida. Verifica che i canali vadano raggruppati.",
   "variants_limit": "Puoi salvare fino a {count} gruppi per sorgente.",
   "nerd_src_catchup_mode": "Modalità catch-up",
   "nerd_src_catchup": "Indirizzo catch-up",

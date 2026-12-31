@@ -1948,6 +1948,7 @@
   "variants_split": "Hiển thị riêng",
   "variants_count": "{count} phiên bản",
   "variants_manual": "Không có ID lịch phát. Hãy kiểm tra xem các kênh này có nên xếp chung nhóm không.",
+  "variants_loose": "Tên giống nhau nhưng cách viết, danh mục hoặc ID lịch phát khác nhau. Hãy kiểm tra xem các kênh này có nên xếp chung nhóm không.",
   "variants_limit": "Bạn có thể lưu tối đa {count} nhóm cho mỗi nguồn.",
   "nerd_src_catchup_mode": "Chế độ xem lại",
   "nerd_src_catchup": "Địa chỉ xem lại",

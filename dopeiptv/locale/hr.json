@@ -1948,6 +1948,7 @@
   "variants_split": "Prikaži zasebno",
   "variants_count": "Inačice ({count})",
   "variants_manual": "Nema ID-a vodiča. Provjeri pripadaju li kanali istoj grupi.",
+  "variants_loose": "Nazivi su slični, ali se razlikuje pisanje, kategorija ili ID vodiča. Provjeri pripadaju li kanali istoj grupi.",
   "variants_limit": "Možeš spremiti do {count} grupa po izvoru.",
   "nerd_src_catchup_mode": "Način catch-upa",
   "nerd_src_catchup": "Catch-up adresa",

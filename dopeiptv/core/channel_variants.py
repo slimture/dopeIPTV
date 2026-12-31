@@ -2,6 +2,8 @@
 
 Manual by default. Automatic choices are recalculated from local evidence
 when the list is built. Only manual choices and exceptions are saved.
+``candidates`` is strict and may group by itself. ``proposals`` looks further
+and only ever suggests.
 The list still contains real provider rows, without added fields. No Qt,
 stream lookups, health checks or changes to playback and failover.
 """
@@ -10,13 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import safe_json
-from .guide_match import COUNTRIES, QUALITY, TEXT_MAX
+from .guide_match import COUNTRIES, QUALITY, TEXT_MAX, country_of
 from .guide_rows import section_heading
 
 MAX_CHOICES = 2000
@@ -32,16 +35,37 @@ _SUFFIXES = (QUALITY - {"720", "1080"}) | {"backup", "h.264", "h.265", "2160p"}
 _LINES = {"8k": 4320, "4k": 2160, "uhd": 2160, "2160p": 2160,
           "fullhd": 1080, "fhd": 1080, "1080i": 1080, "1080p": 1080,
           "hd": 720, "720p": 720, "sd": 576, "576p": 576, "576i": 576}
+# Words a proposal looks past wherever they stand in a name.
+_ASIDE = QUALITY | {"2160p", "1440p", "480p", "360p", "backup", "bkp", "repuesto", "respaldo",
+                    "reserva", "reserve", "rezerva", "secours", "yedek"}
+# A name shared by more rows than this is a placeholder, not a station.
+PROPOSAL_MAX = 40
+_RAISED = re.compile("[\u00b2\u00b3\u00b9\u02b0-\u02b8\u1d2c-\u1d6a\u1d9b-\u1dbf\u2070-\u207f\u2c7d]+")
+_FLAG = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
+_SPLIT_WORDS = ((re.compile(r"\bfull[ _-]?hd\b"), "fhd"), (re.compile(r"\bultra[ _-]?hd\b"), "uhd"),
+                (re.compile(r"\bh\.26([45])\b"), r"h26\1"))
+_LEAD = re.compile(r"\W{0,3}\b([a-z]{2,5})\s{0,3}[\])|:\-\u2013\u2022]")
+_BRACKETED = re.compile(r"[\[(|]\s{0,3}([a-z]{2,5})\s{0,3}(?:[\])|]|\Z)")
+_MULTI = re.compile(r"[\[(]\s{0,3}multi(?:[ -]?(?:audio|sub))?\s{0,3}[\])]")
+_SHIFTED = re.compile(r"([+-])\s{0,2}(?=\d{1,2}(?!\d))")
+_ALIKE = {"uk": "gb", "usa": "us", "can": "ca", "aus": "au", "ger": "de", "deu": "de", "fra": "fr",
+          "ita": "it", "esp": "es", "por": "pt", "bra": "br", "mex": "mx", "arg": "ar", "nor": "no",
+          "swe": "se", "den": "dk", "dnk": "dk", "fin": "fi", "pol": "pl", "tur": "tr", "ind": "in",
+          "pak": "pk", "arb": "ara"}
 
 
 @dataclass(frozen=True)
 class Group:
-    """A proposal in list order. Without a provider guide the name alone matched."""
+    """A proposal in list order. Without a provider guide the name alone matched.
+
+    ``loose``: found by ``proposals`` - alike, and for a person to judge.
+    """
 
     key: str
     name: str
     rows: tuple[dict, ...]
     manual_only: bool
+    loose: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,6 +244,138 @@ def candidates(rows: list[dict]) -> list[Group]:
     return result
 
 
+def _country(code: str) -> str:
+    # Tuvalu's code is a word in every other station's name.
+    return _ALIKE.get(code, code) if code in COUNTRIES and code != "tv" else ""
+
+
+def _loose(name: str) -> tuple[str, str]:
+    """A station's name as a person reads it, and the country it says.
+
+    Case, accents, spaces, decoration, and the words for quality and backup
+    are looked past wherever they stand. Every other word and number, "+1"
+    and an unknown mark in brackets stay: they may be another station.
+    """
+    text = _RAISED.sub(lambda m: f" {m.group()} ", name)
+    text = unicodedata.normalize("NFKC", text)[:2 * TEXT_MAX]
+    text = _FLAG.sub(lambda m: "[" + "".join(chr(ord(c) - 0x1F1E6 + 97) for c in m.groups()) + "] ", text)
+    shouted = {w.casefold() for w in re.findall(r"[A-Z]{2,5}", text.rstrip(" ])|*")[-5:])}
+    # An accent on a Latin letter only: elsewhere a mark is its own letter.
+    out: list[str] = []
+    for c in unicodedata.normalize("NFKD", text.casefold()):
+        if not ("\u0300" <= c <= "\u036f" and out and out[-1].isascii()):
+            out.append(c)
+    text = "".join(out)
+    for pattern, word in _SPLIT_WORDS:
+        text = pattern.sub(word, text)
+    text = _MULTI.sub(" ", text)
+
+    country = ""
+    lead = _LEAD.match(text)
+    if lead and _country(lead.group(1)) and any(c.isalpha() for c in text[lead.end():]):
+        country, text = _country(lead.group(1)), text[lead.end():]
+    for found in _BRACKETED.finditer(text):
+        code = _country(found.group(1))
+        if code and found.start() and (not country or code == country):
+            country, text = code, text[:found.start()] + " " + text[found.end():]
+            break
+
+    # "TV -1" is an hour behind "TV 1", "TV-1" is that station.
+    text = _SHIFTED.sub(lambda m: " plus" if m.group(1) == "+" else (
+        " minus" if m.start() and text[m.start() - 1].isspace() and not m.group().endswith(" ") else " "),
+        text).replace("+", " plus ").replace("&", " and ")
+    words = []
+    word = ""
+    for i, c in enumerate(text):
+        if c.isalnum() or unicodedata.category(c) in ("Mn", "Mc"):
+            word += c
+        elif c in "./" and word[-1:].isdigit() and text[i + 1:i + 2].isdigit():
+            word += c
+        elif word:
+            words.append(word)
+            word = ""
+    if word:
+        words.append(word)
+    words = [w for w in words if w not in _ASIDE]
+    if len(words) > 1 and not country and words[-1] in shouted and _country(words[-1]):
+        country = _country(words.pop())
+    # "TV 1 2" is not "TV 12".
+    key = ""
+    for word in words:
+        key += ("_" if key[-1:].isdigit() and word[0].isdigit() else "") + word
+    return key, country
+
+
+def proposals(rows: list[dict], groups: list[Group],
+              categories: Mapping[str, str] | None = None) -> list[Group]:
+    """Further groups for a person to judge, never applied by themselves.
+
+    ``groups`` is what ``candidates`` found in these rows. A proposal may
+    hold one of those and more: names spelt another way, another category,
+    another guide id. What contradicts itself is never proposed: two
+    countries, time shifts, languages or regions. ``categories`` names the
+    source's categories by id, where the rows do not.
+    """
+    categories = categories or {}
+    counts = Counter(str(row.get("stream_id")) for row in rows if isinstance(row, dict))
+    named: dict[str, list[tuple[str, str, str, dict]]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            sid = _text(row.get("stream_id"))
+            if (not _STREAM.fullmatch(sid) or sid != str(row["stream_id"]) or counts[sid] != 1
+                    or row.get("_header") or row.get("stream_type") not in (None, "", "live")
+                    or not isinstance(row.get("name"), str)):
+                continue
+            name = " ".join(_text(row["name"]).split())
+            if not name or "://" in name:
+                continue
+            key, country = _loose(name)
+        except ValueError:
+            continue
+        if key:
+            named.setdefault(key, []).append((sid, name, country, row))
+
+    within = {id(row): group.key for group in groups for row in group.rows}
+    result = []
+    for key, members in named.items():
+        if not 1 < len(members) <= PROPOSAL_MAX:
+            continue
+        kinds: dict[tuple, dict[str, list[tuple[str, str, dict]]]] = {}
+        for sid, name, country, row in members:
+            if section_heading(name) is not None:
+                continue
+            try:
+                identity = _identity(row, key)
+                if not country:
+                    raw = _text(row.get("category_name")) or categories.get(str(row.get("category_id")), "")
+                    country = _country(country_of(raw)) or _country(country_of(name))
+                if not country:
+                    country = _country(identity[1].casefold().rpartition(".")[2]) if "." in identity[1] else ""
+            except ValueError:
+                continue
+            # The source, the time shift and the marked language and region.
+            kind = (identity[3], identity[4][:4], identity[4][6:])
+            kinds.setdefault(kind, {}).setdefault(country, []).append((sid, name, row))
+        for kind, countries in kinds.items():
+            # A name without a country joins the only one there is.
+            if len(countries) == 2 and "" in countries:
+                countries = {"": [m for part in countries.values() for m in part]}
+            for part in countries.values():
+                units = {within.get(id(row), sid) for sid, _, row in part}
+                if len(units) < 2:
+                    continue
+                if len(countries) == 1:
+                    place = {id(m[3]): i for i, m in enumerate(members)}
+                    part = sorted(part, key=lambda m: place[id(m[2])])
+                lineup = sorted((sid, name.casefold(), *(str(row.get(k)) for k in (
+                    "category_id", "category_name", "epg_channel_id"))) for sid, name, row in part)
+                result.append(Group(_digest(("loose", kind, lineup)), _parts(part[0][1])[0] or part[0][1],
+                                    tuple(row for _, _, row in part), manual_only=True, loose=True))
+    return result
+
+
 def automatic(group: Group, mode: str) -> bool:
     return mode in (PICTURE, STABLE, ORDER) and not group.manual_only
 
@@ -369,7 +525,8 @@ def collapse(rows: list[dict], choices: dict[str, str],
     # Never reintroduce a filtered channel through an earlier review.
     visible = {id(row) for row in rows} if groups is not None else None
     replacements: dict[int, dict | None] = {}
-    for group in candidates(rows) if groups is None else groups:
+    # An approved proposal holds the strict group it grew from: it goes first.
+    for group in sorted(candidates(rows) if groups is None else groups, key=lambda g: not g.loose):
         sid = choices.get(group.key)
         if sid is None and automatic(group, mode):
             sid = recommend(group, mode, evidence)
@@ -378,7 +535,7 @@ def collapse(rows: list[dict], choices: dict[str, str],
         if visible is not None and any(id(r) not in visible for r in group.rows):
             continue
         chosen = next((r for r in group.rows if str(r["stream_id"]) == sid), None)
-        if chosen is None:
+        if chosen is None or any(id(r) in replacements for r in group.rows):
             continue
         replacements[id(group.rows[0])] = chosen
         for row in group.rows[1:]:

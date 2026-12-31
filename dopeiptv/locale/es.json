@@ -1948,6 +1948,7 @@
   "variants_split": "Mostrar por separado",
   "variants_count": "{count} variantes",
   "variants_manual": "Falta el ID de la guía. Comprueba que los canales deban ir juntos.",
+  "variants_loose": "Los nombres se parecen, pero cambia la escritura, la categoría o el ID de la guía. Comprueba que los canales deban ir juntos.",
   "variants_limit": "Puedes guardar hasta {count} grupos por fuente.",
   "nerd_src_catchup_mode": "Modo de repetición",
   "nerd_src_catchup": "Dirección de repetición",

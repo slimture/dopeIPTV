@@ -1948,6 +1948,7 @@
   "variants_split": "Tampilkan terpisah",
   "variants_count": "{count} varian",
   "variants_manual": "Tidak ada ID panduan. Pastikan saluran ini memang satu grup.",
+  "variants_loose": "Namanya mirip, tetapi ejaan, kategori, atau ID panduannya berbeda. Pastikan saluran ini memang satu grup.",
   "variants_limit": "Anda dapat menyimpan hingga {count} grup per sumber.",
   "nerd_src_catchup_mode": "Mode tayang ulang",
   "nerd_src_catchup": "Alamat tayang ulang",

@@ -1948,6 +1948,7 @@
   "variants_split": "Afficher séparément",
   "variants_count": "{count} variantes",
   "variants_manual": "Aucun identifiant de guide. Vérifiez que ces chaînes vont bien ensemble.",
+  "variants_loose": "Les noms se ressemblent, mais l’écriture, la catégorie ou l’identifiant du guide diffère. Vérifiez que ces chaînes vont bien ensemble.",
   "variants_limit": "Vous pouvez enregistrer jusqu’à {count} groupes par source.",
   "nerd_src_catchup_mode": "Mode de rattrapage",
   "nerd_src_catchup": "Adresse de rattrapage",

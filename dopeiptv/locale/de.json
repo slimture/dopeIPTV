@@ -1948,6 +1948,7 @@
   "variants_split": "Einzeln anzeigen",
   "variants_count": "{count} Varianten",
   "variants_manual": "Keine Guide-ID. Prüfe, ob die Sender zusammengehören.",
+  "variants_loose": "Die Namen ähneln sich, aber Schreibweise, Kategorie oder Guide-ID weichen ab. Prüfe, ob die Sender zusammengehören.",
   "variants_limit": "Du kannst bis zu {count} Gruppen pro Quelle speichern.",
   "nerd_src_catchup_mode": "Catch-up-Modus",
   "nerd_src_catchup": "Catch-up-Adresse",

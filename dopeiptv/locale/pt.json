@@ -1948,6 +1948,7 @@
   "variants_split": "Mostrar separadamente",
   "variants_count": "{count} variantes",
   "variants_manual": "Sem ID do guia. Verifique se os canais devem ficar juntos.",
+  "variants_loose": "Os nomes são parecidos, mas a escrita, a categoria ou o ID do guia é diferente. Verifique se os canais devem ficar juntos.",
   "variants_limit": "Você pode salvar até {count} grupos por fonte.",
   "nerd_src_catchup_mode": "Modo de catch-up",
   "nerd_src_catchup": "Endereço de catch-up",

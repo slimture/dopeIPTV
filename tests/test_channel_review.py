@@ -379,3 +379,23 @@ def test_comparison_ignores_category_aliases_and_discards_late_results(monkeypat
         done(work())
     assert opened == [[], ["Sports"]]
     w.close()
+
+
+def test_a_proposal_says_what_to_check_and_where_each_channel_is():
+    from dopeiptv.core.channel_variants import proposals
+
+    rows = [{"name": "Uno HD", "stream_id": 1, "category_id": "1"},
+            {"name": "FHD Uno", "stream_id": 2, "category_id": "2"}]
+    groups = proposals(rows, [])
+    d = ChannelReview(None, rows, groups, {}, None, "Station", mode="picture",
+                      categories={"1": "Sweden", "2": "<b>Kids</b>"})
+    d.show()
+    app.processEvents()
+    assert d.warning.isVisible() and d.warning.text() == tr("variants_loose")
+    assert [d.members.model().index(i).data() for i in range(2)] == [
+        "Uno HD · #1 · Sweden", "FHD Uno · #2 · <b>Kids</b>"]
+    check = Qt.ItemDataRole.CheckStateRole
+    assert d.groups.currentIndex().data(check) == Qt.CheckState.Unchecked
+    QTest.keyClick(d.groups, Qt.Key.Key_Space)
+    d.accept()
+    assert d.choices == {groups[0].key: "1"}

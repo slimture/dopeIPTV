@@ -1948,6 +1948,7 @@
   "variants_split": "单独显示",
   "variants_count": "{count} 个版本",
   "variants_manual": "缺少节目指南 ID。请确认这些频道适合分在同一组。",
+  "variants_loose": "名称相似，但写法、分类或节目指南 ID 有所不同。请确认这些频道适合分在同一组。",
   "variants_limit": "每个来源最多可保存 {count} 个组。",
   "nerd_src_catchup_mode": "回看模式",
   "nerd_src_catchup": "回看地址",

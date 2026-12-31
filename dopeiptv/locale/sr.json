@@ -1948,6 +1948,7 @@
   "variants_split": "Prikaži odvojeno",
   "variants_count": "Varijante ({count})",
   "variants_manual": "Nema ID-a vodiča. Proveri da li kanali pripadaju istoj grupi.",
+  "variants_loose": "Nazivi su slični, ali se razlikuje pisanje, kategorija ili ID vodiča. Proveri da li kanali pripadaju istoj grupi.",
   "variants_limit": "Možeš da sačuvaš do {count} grupa po izvoru.",
   "nerd_src_catchup_mode": "Režim naknadnog gledanja",
   "nerd_src_catchup": "Adresa naknadnog gledanja",

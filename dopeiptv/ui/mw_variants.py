@@ -97,6 +97,16 @@ def _observations(w: Any, source: str) -> variants.Evidence:
     return result
 
 
+def _category_names(w: Any) -> dict[str, str]:
+    """The provider's own names of the loaded categories. Never fetched."""
+    result = {}
+    for cat in getattr(w, "_raw_categories", None) or ():
+        name = cat.get("category_name")
+        if isinstance(name, str) and "://" not in name:
+            result[str(cat.get("category_id"))] = name[:200]
+    return result
+
+
 def display(w: Any, rows: list[dict], done: Callable) -> None:
     """Finish filtering with the user's choices. A late result cannot
     replace another list, a new sort or the results of a typed filter."""
@@ -111,6 +121,13 @@ def display(w: Any, rows: list[dict], done: Callable) -> None:
         if excluded:
             groups = [group for group in groups
                       if str(group.rows[0].get("category_id")) not in excluded]
+        # Looked for only when a choice is not of a strict group.
+        if any(sid != variants.SEPARATE for sid in choices.values()) and (
+                not {k for k, sid in choices.items() if sid != variants.SEPARATE}
+                <= {group.key for group in groups}):
+            open_rows = ([r for r in rows if str(r.get("category_id")) not in excluded]
+                         if excluded else rows)
+            groups += variants.proposals(open_rows, groups, categories)
         shown = variants.collapse(rows, choices, grouped, groups=groups, mode=mode, evidence=evidence)
         return shown, grouped
 
@@ -127,6 +144,7 @@ def display(w: Any, rows: list[dict], done: Callable) -> None:
         done(rows, "live", scope, {})
         return
     excluded = w.overrides.excluded_ids("live", include_locked=not scope.unlocked)
+    categories = _category_names(w)
     evidence = (_observations(w, scope.source) if mode in (variants.PICTURE, variants.STABLE)
                 else variants.Evidence())
     if len(rows) <= _INLINE:
@@ -271,6 +289,7 @@ def review(w: Any) -> None:
     # catalogue lookup on the worker (it may fetch categories).
     excluded = w.overrides.excluded_ids("live", include_locked=not scope.unlocked)
     rows = tuple(model.items())
+    categories = _category_names(w)
     applied = model.variants
     guide = w.xmltv
     tables = guide.tables() if guide and guide.is_loaded() else None
@@ -298,6 +317,7 @@ def review(w: Any) -> None:
             ids = Counter(str(r.get("stream_id")) for r in channels)
             evidence.observations = {k: v for k, v in evidence.observations.items() if ids[k] == 1}
         groups = variants.candidates(channels)
+        groups += variants.proposals(channels, groups, categories)
         return channels, groups, _missing(channels, tables), variants.checks(channels, groups, evidence)
 
     def show(result):
@@ -310,7 +330,9 @@ def review(w: Any) -> None:
         if not isinstance(name, str) or "://" in name or not name:
             name = tr("nav_tv")
         dialog = ChannelReview(w, channels, groups, dict(choices), missing, name,
-                               mode=mode, evidence=evidence, findings=findings)
+                               mode=mode, evidence=evidence, findings=findings,
+                               categories={cid: w.overrides.display_name("live", cid, name)
+                                           for cid, name in categories.items()})
         if _run(dialog, model, current) and (dialog.choices != choices or dialog.mode != mode):
             if dialog.choices != choices:
                 variants.save(w.settings, scope.source, dialog.choices)

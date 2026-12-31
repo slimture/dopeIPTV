@@ -1948,6 +1948,7 @@
   "variants_split": "Afzonderlijk weergeven",
   "variants_count": "{count} varianten",
   "variants_manual": "Geen gids-ID. Controleer of de zenders bij elkaar horen.",
+  "variants_loose": "De namen lijken op elkaar, maar de schrijfwijze, categorie of gids-ID verschilt. Controleer of de zenders bij elkaar horen.",
   "variants_limit": "Je kunt per bron maximaal {count} groepen opslaan.",
   "nerd_src_catchup_mode": "Catch-up-modus",
   "nerd_src_catchup": "Catch-up-adres",
