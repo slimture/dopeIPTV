@@ -89,7 +89,7 @@ def test_the_filter_brings_it_back_only_for_a_real_move_or_a_click(appkit, monke
     assert not platform_macos._cursor_hidden
 
 
-def test_a_hidden_pointer_that_moves_is_seen_though_macos_never_says_so(appkit, monkeypatch):
+def test_a_hidden_pointer_that_moves_is_seen_though_macos_never_says_so(appkit, monkeypatch, request):
     """Full screen on a Mac: the pointer went and only a click brought it
     back, since the window was sent no moves."""
     from PyQt6.QtCore import QObject
@@ -100,6 +100,14 @@ def test_a_hidden_pointer_that_moves_is_seen_though_macos_never_says_so(appkit, 
     player = QObject()
     player._fs_ui = True
     f = embedded._MacInputFilter(player)
+
+    def ended():
+        """Its timer went off in a later test, on a player that is none: an
+        exception in a slot, which ends the process under PyQt."""
+        f._cursor_timer.stop()
+        f._cursor_watch.stop()
+        QApplication.instance().removeEventFilter(f)
+    request.addfinalizer(ended)
     monkeypatch.setattr(f, "_over_video", lambda: True)
     front = [False]
     monkeypatch.setattr(f, "_app_in_front", lambda: front[0])
