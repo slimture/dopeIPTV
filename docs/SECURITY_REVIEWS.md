@@ -2772,3 +2772,8 @@ The app writes the list of a live stream's pieces itself (`core/live_dash.py`):
 | Loopback server | Another account or a web page reading the list | low | A 192-bit key compared in constant time, Host checked, Origin and Sec-Fetch-Site refused, at most 16 connections, four lists kept in memory alone |
 
 No new secret, data kept or dependency.
+
+## December 2026 - an American channel's captions shown by the setting (testing)
+
+CC1 without a language counts as English where English is asked for (#94).
+A choice among the tracks the player lists; nothing new read, sent or kept.

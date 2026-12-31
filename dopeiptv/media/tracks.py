@@ -53,6 +53,20 @@ def _in_language(track: dict, langs) -> bool:
     return channel_prefs.same_language(track.get("title"), langs)
 
 
+def _main_captions(subs: list[dict], mode: str, langs) -> dict | None:
+    """The captions in the picture (CC1, else the digital Service 1) where
+    English is asked for, or "Preferred language" with none chosen: the
+    language spoken, in the American channels that have them, and mostly
+    sent without a language (#94). Those that name one go by it."""
+    if not (channel_prefs.same_language("eng", langs) if langs else mode == "lang"):
+        return None
+    for codec, title in (("eia_608", "CC1"), ("eia_708", "Service 1")):
+        for t in subs:
+            if t.get("codec") == codec and t.get("title") == title and not t.get("lang"):
+                return t
+    return None
+
+
 def _show_track(player, m, sel: dict | None, pick: dict | None) -> None:
     """*pick* shown - chosen first when another (*sel*) is."""
     if pick is None:
@@ -190,10 +204,12 @@ class TracksMixin:
             # English film in the language chosen, not in the film's own.
             set_opt("slang", ",".join(channel_prefs.all_spellings(langs)))
             _set_forced_only(m, mode == "forced")
-            if mode in ("lang", "auto") and langs:
+            if mode == "lang" or (mode == "auto" and langs):
                 # A track tagged by its name alone ("swe" as its title, no
                 # language) the player's slang never finds: the rule does.
-                self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)))
+                # Captions come with the first words said, after any silence.
+                self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)),
+                                   self.CAPTIONS_WAIT_S)
             return
         set_opt("sid", "auto")
         # The track picked is the one most likely to be turned on: the
@@ -210,10 +226,12 @@ class TracksMixin:
     #: own (an HLS rendition, a TS's DVB or teletext subtitles) often come
     #: after its picture and sound, and the rule decided on the first look.
     SUB_RULE_WAIT_S = 20.0
+    #: And on a live channel, whose captions are found once they are sent.
+    CAPTIONS_WAIT_S = 120.0
 
-    def _arm_sub_rule(self, rule: tuple | None) -> None:
+    def _arm_sub_rule(self, rule: tuple | None, wait: float = SUB_RULE_WAIT_S) -> None:
         self._sub_rule = rule
-        self._sub_rule_until = time.monotonic() + self.SUB_RULE_WAIT_S
+        self._sub_rule_until = time.monotonic() + wait
 
     def _own_subtitles(self, own: dict, live: bool, set_opt) -> None:
         """Nerd: a channel's own subtitle choice, over what _sub_defaults
@@ -277,6 +295,8 @@ class TracksMixin:
         subs = second_subtitles.primary_only(m, subs)
         sel = next((t for t in subs if t.get("selected")), None)
         wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
+        if wanted is None:
+            wanted = _main_captions(subs, mode, langs)
         flagged = (next((t for t in subs if t.get("default")), None)
                    or next((t for t in subs if t.get("forced")), None))
         if mode == "auto":
