@@ -194,8 +194,9 @@ is that OpenGL.
 HDR is made over to an ordinary picture until Settings > Picture and sound > HDR
 on HDR screens is on (`hdr_screen`; `DOPEIPTV_HDR=1` or `0` goes before it). Then it
 goes to the screen as it is on Metal, Wayland and Windows (`show_thread.sync_hdr`).
-Off by default until it has been seen on real HDR screens. On a Mac the layer says
-whether it is in HDR (Stats for nerds, On screen); elsewhere the player does not.
+On by default on a Mac, where it was seen on a real HDR screen; off elsewhere until
+it has been. Stats for nerds (On screen) says whether it is shown so: on a Mac the
+layer's word, elsewhere the player's.
 
 macOS: Qt's own context cannot be used on the render thread there - its
 `makeCurrent` puts the context on the window's view

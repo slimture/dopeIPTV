@@ -39,13 +39,14 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import offline, video_mode, ytdlp
+from ..core import offline, ytdlp
 from ..core.commands import stream_url_ok
 from ..core.log import log, note_web
 from ..core.privacy import for_log, url_for_log
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..core.workers import run_async
 from ..i18n import tr
+from ..media.show_thread import hdr_here
 from . import message_box
 from .notices import hub_of
 from .theme import P
@@ -208,7 +209,7 @@ class _WebStreamsMixin:
             self._web_gen += 1
         self._show_busy(tr("web_opening"))
         height = ytdlp.height_of(self.settings.value(ytdlp.SETTING_HEIGHT, ytdlp.HEIGHT))
-        run_async(self.pool, partial(_resolve_page, found.path, url, height, video_mode.hdr()),
+        run_async(self.pool, partial(_resolve_page, found.path, url, height, hdr_here()),
                   partial(self._web_resolved, self._web_gen, url, name, item, found,
                           external=external),
                   partial(self._web_resolve_failed, self._web_gen))

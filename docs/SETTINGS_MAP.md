@@ -111,7 +111,7 @@ The tabs are **Subtitles** (languages, appearance and transcription),
   default -, Always, Off; written "auto", "true", "false" - the old switch's
   "true" reads as Always, "false" as Off; also in the player's Video menu,
   and a channel's own in Nerd's Channel settings), `video_sharpen`,
-  `hdr_screen` (HDR on HDR screens: off by default, taken at once;
+  `hdr_screen` (HDR on HDR screens: on by default on a Mac, off elsewhere, taken at once;
   core/video_mode.py; this computer's, never synced or backed up),
   `video_tonemapping`;
   link → Nerd › Player (passthrough, video sync, interpolation, audio delay

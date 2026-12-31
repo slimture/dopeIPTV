@@ -373,7 +373,31 @@ def _told_hdr(show):
     return [each[1] for each in show.told if each[0] == "hdr"]
 
 
+def test_hdr_is_on_from_the_start_on_a_mac_alone(hdr):
+    for system, on in (("darwin", True), ("win32", False), ("linux", False)):
+        hdr.setattr(video_mode.sys, "platform", system)
+        assert video_mode.is_hdr("") is on and video_mode.is_hdr(None) is on
+        assert video_mode.is_hdr("true") and not video_mode.is_hdr("false")     # what was chosen stays
+
+
+def test_a_sites_hdr_picture_is_asked_for_only_where_a_screen_shows_it(hdr):
+    video_mode.choose_hdr("true")
+    hdr.setitem(video_mode._state, "mac", "")
+    hdr.setitem(video_mode._state, "no_metal", "")
+    hdr.delenv(video_mode.METAL_ENV, raising=False)
+    for rooms, shows in (((1.0,), False), ((1.0, 16.0), True)):
+        _screens(hdr, *rooms)
+        assert show_thread.hdr_here() is shows
+    hdr.setitem(video_mode._state, "mac", video_mode.OPENGL)
+    assert not show_thread.hdr_here()
+    hdr.setattr(show_thread.sys, "platform", "linux")
+    assert show_thread.hdr_here()
+    video_mode.choose_hdr("false")
+    assert not show_thread.hdr_here()
+
+
 def test_hdr_is_off_until_chosen_and_the_environment_goes_first(hdr):
+    hdr.setattr(video_mode.sys, "platform", "linux")
     assert not video_mode.hdr()
     for value, on in (("true", True), ("false", False), ("", False), (None, False), (True, True), ("nonsense", False)):
         video_mode.choose_hdr(value)

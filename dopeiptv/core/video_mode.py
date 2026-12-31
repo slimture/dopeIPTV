@@ -19,6 +19,7 @@ No Qt here: the player's side tells this module what it did.
 from __future__ import annotations
 
 import os
+import sys
 
 ENV = "DOPEIPTV_VIDEO_THREAD"
 METAL_ENV = "DOPEIPTV_VIDEO_METAL"
@@ -26,7 +27,8 @@ METAL_ENV = "DOPEIPTV_VIDEO_METAL"
 MAC_KEY = "mac_picture"
 METAL, OPENGL = "metal", "opengl"
 #: HDR to a screen that shows it, instead of made over to an ordinary picture
-#: (Settings > Picture and sound). Off until turned on. This computer's.
+#: (Settings > Picture and sound). Never chosen, it is on on a Mac, where it was
+#: seen on a real HDR screen, and off elsewhere. This computer's.
 HDR_KEY = "hdr_screen"
 HDR_ENV = "DOPEIPTV_HDR"
 
@@ -63,8 +65,9 @@ def choose_mac_way(value: object) -> bool:
 
 
 def is_hdr(value: object) -> bool:
-    """The stored choice of HDR_KEY."""
-    return str(value or "").strip().lower() in _ON
+    """The stored choice of HDR_KEY; never chosen, the system's own."""
+    text = str(value if value is not None else "").strip().lower()
+    return text in _ON if text else sys.platform == "darwin"
 
 
 def choose_hdr(value: object) -> None:

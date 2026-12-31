@@ -72,6 +72,18 @@ def _mac_room(window: Any) -> float:
     return max((float(s.maximumPotentialExtendedDynamicRangeColorComponentValue()) for s in screens), default=1.0)
 
 
+def hdr_here() -> bool:
+    """HDR is chosen and may reach a screen here: what a site is asked for its
+    HDR picture by. On a Mac it is on without being chosen, so its screens are
+    asked; elsewhere the person's choice is enough."""
+    if not video_mode.hdr() or sys.platform != "darwin":
+        return video_mode.hdr()
+    try:
+        return video_mode.metal()[0] and _mac_room(None) > 1.0
+    except Exception:
+        return False
+
+
 class ShowRenderer(QObject):
     """The player's thread for one surface. OSError when it cannot be."""
 
