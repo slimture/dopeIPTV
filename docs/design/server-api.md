@@ -1783,7 +1783,8 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 201 {"id": "a1b2c3d4e5", "title": "News at Nine", "channel": "Channel One HD",
      "source": "a1b2c3d4", "stream": "12345",
      "start": 1767297420, "stop": 1767301500,
-     "state": "scheduled", "by": "server", "rule": null, "error": ""}
+     "state": "scheduled", "by": "server", "rule": null, "private": false,
+     "error": "", "recording": null}
 ```
 
 - With `programme`, the server pads it as Settings > Recording says; `start`
@@ -1795,6 +1796,10 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 - `state`: `scheduled`, `held` (waiting for room), `recording`, `done`,
   `failed`, `cancelled`; `by`: `server` or `window` (the server's own
   recorder or a window sharing the settings folder: `core/rec_claims.py`).
+- `recording`: in `GET /jobs`, the id (10.2) of the recording a job that is
+  over left, once it is listed there - some ten to thirty seconds after the
+  end, later where it is saved as MP4 first; `null` until then, where there is
+  none, where the device does not see it and for what plays privately.
 - A job becomes the household's list (`recording_jobs`), recorded by the
   server's recorder (2.4) - one connection, claimed once, `NO_ROOM` when no
   room came.
@@ -1808,18 +1813,32 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 ```json
 {"items": [{"id": "r_5e1f09c2ab", "title": "News at Nine", "channel": "Channel One HD",
             "start": 1767297420, "length": 4080, "size": 1288490188, "format": "mp4",
-            "folder": "", "watched": false}],
- "next": null}
+            "folder": ""}],
+ "next": null, "total": 1}
 ```
 
 - `id` names a file without saying its path: the server lists the
   recordings folder and keeps a map of ids to files (a hash of the relative
   path with a key of the server's). A client never sends a path, and an id
   never reaches a file outside the folder (AGENTS.md rule 5).
-- The file is served with `Range`, finished ones only in step 2 of the build
-  order; one still recording later.
-- `watched` is the household's mark (`rec_watched` is a profile's today:
-  open question 10).
+- `length` is in whole seconds, as the player reads it from the file. The
+  server looks into each file once, in the background: `null` where it has not
+  yet, or cannot tell. A listing waits for its page's lengths a second at
+  most, so asking again fills in the rest.
+- The file (`GET`, `HEAD` `…/recordings/<id>/file`) is served with `Range`,
+  finished ones only.
+- `POST /api/v1/recordings/<id>/play` (scope `watch`; `info` names
+  `recordings_play`) is for a device that plays only some formats: the body,
+  the answer, the limits and the `library/play/…` addresses are those of a
+  library file's play (19.3), and it works with the library off. Most
+  recordings are `.ts`, which an Apple TV or an iPhone cannot open as it is.
+  The answer has `length` too (as in the list), so that a time bar is right
+  while the HLS still grows; `resume` is always `null` and
+  `PUT library/play/<play>/position` answers `{"kept": false}`: a
+  recording's resume point is kept on the device alone.
+- There is no `watched` yet (`rec_watched` is a profile's today: open
+  question 10).
+- `DELETE /api/v1/recordings/<id>` needs `admin`.
 - The desktop shows them in Recordings as a library of their own beside
   its own (LIBRARY: This computer, Home server · its name), as Music shows
   the server's music, and plays them from it, with its resume points as for

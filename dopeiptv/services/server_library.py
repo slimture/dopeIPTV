@@ -60,6 +60,7 @@ Routes, scope ``watch`` (a kids device as above):
   server_transcode.py); ``GET`` / ``DELETE library/play/<play>`` renews or
   ends the device's own; ``library/play/<play>/<key>/<name>`` its file or
   its HLS, by the key in its path alone (``by_key``, before the token).
+  A recording's play (services/server_rec.py) is read and ended the same way.
 
 **Where a file got to** (section 19.5). The profile a device watches as
 (services/server_continue.viewer) has a resume point for each file, the
@@ -984,9 +985,18 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
     """``POST library/items/<id>/play`` ``{"can": [...], "start": s,
     "max_height", "max_bitrate", "burn"}``: the file as it is or HLS made of
     it, as the device plays and asks (201)."""
+    _shelf, it = _item(h.api, dev, iid)
+    out = start_play(h, dev, it.iid, it.path)
+    out["resume"] = file_points(h.api, dev, [it]).get(it.iid)
+    h._send(201, out)
+
+
+def start_play(h: Any, dev: Any, iid: str, path: str) -> dict[str, Any]:
+    """The play the body of *h* asks for of the file at *path*, which *dev*
+    was seen to be allowed, begun: the answer, with its address. A
+    recording's (services/server_rec.py) too."""
     from ..core.num import number
     from . import server_transcode as st
-    _shelf, it = _item(h.api, dev, iid)
     body = h._read_body()
     if body is None:
         body = {}
@@ -999,7 +1009,7 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
     if start is None:
         start = 0.0
     plays = st.plays_of(h.api)
-    play, key = plays.begin(dev, it.iid, it.path, st.can_of(raw_can or []), float(start), wish=st.wish_of(body))
+    play, key = plays.begin(dev, iid, path, st.can_of(raw_can or []), float(start), wish=st.wish_of(body))
     from . import server_subtitles as ss
     from .server_api import PREFIX
     out = st.view(play)
@@ -1010,8 +1020,24 @@ def begin_play(h: Any, dev: Any, iid: str) -> None:
     else:
         tail = ss.MASTER if play.master else "index.m3u8"
     out["url"] = here + tail
-    out["resume"] = file_points(h.api, dev, [it]).get(it.iid)
-    h._send(201, out)
+    return out
+
+
+def _is_recording(play: Any) -> bool:
+    return str(play.iid).startswith("r_")
+
+
+def _read_on(h: Any, plays: Any, play: Any) -> Callable[[], bool]:
+    """Whether a recording's play may still be read: not ended, its device
+    paired; the play renewed as it is read."""
+    api = h.api
+
+    def alive() -> bool:
+        if play.ended or api.store.get(play.device_id) is None:
+            return False
+        plays.touch(play)
+        return True
+    return alive
 
 
 def play_route(h: Any, dev: Any, method: str, pid: str) -> None:
@@ -1063,10 +1089,14 @@ def by_key(h: Any, route: str, method: str) -> bool:
         time.sleep(0.25)
         raise _api_error(401, "unauthorized", "this key opens nothing")
     owner = api.store.get(play.device_id)
+    it: Any
     try:
         if play.iid.startswith("t_"):
             from . import server_music
             it = server_music.item(api, owner, play.iid)
+        elif _is_recording(play):
+            from . import server_rec
+            it = server_rec.seen_recording(api, owner, play.iid)
         else:
             _shelf, it = _item(api, owner, play.iid)
     except Exception:
@@ -1075,7 +1105,11 @@ def by_key(h: Any, route: str, method: str) -> bool:
     plays.touch(play)
     head = method == "HEAD"
     if play.how == st.FILE:
-        if name == "file":
+        if name == "file" and _is_recording(play):
+            from . import server_rec
+            with api.home.media_traffic.reading(h, owner, "recording"):
+                server_rec.serve_file(h, it, head, alive=_read_on(h, plays, play))
+        elif name == "file":
             with api.home.media_traffic.reading(h, owner, "library"):
                 serve(h, it, head)
         else:
@@ -1094,7 +1128,8 @@ def by_key(h: Any, route: str, method: str) -> bool:
                              headers={"Retry-After": str(st.STARTING_RETRY_S)})
         raise _api_error(404, "not_found", "not made yet")
     from . import server_rec
-    with api.home.media_traffic.reading(h, owner, "library"):
+    with api.home.media_traffic.reading(h, owner,
+                                        "recording" if _is_recording(play) else "library"):
         server_rec.serve_file(h, _HlsFile(path), head,
                               ctype=st.type_of(name))
     return True
@@ -1121,16 +1156,21 @@ def serve_text(h: Any, text: str, head: bool, ctype: str) -> None:
 
 def _beside_cues(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
     """The cues of the file beside a play's file, read once: inside its
-    shared folder by every spelling, never through a link."""
+    shared folder - a recording's in the recording's own - by every
+    spelling, never through a link."""
     from ..core.recording import _inside
     from . import server_subtitles as ss
     if t.cues is not None:
         return t.cues
-    shelf = shelf_of(api)
-    owner = api.store.get(play.device_id)
-    _s, it = _item(api, owner, play.iid)
-    folder = shelf.snapshot().folder(it.fid) if shelf is not None else None
-    if folder is None or not _inside(folder.path, t.path):
+    if _is_recording(play):
+        root = os.path.dirname(play.path)
+    else:
+        shelf = shelf_of(api)
+        owner = api.store.get(play.device_id)
+        _s, it = _item(api, owner, play.iid)
+        folder = shelf.snapshot().folder(it.fid) if shelf is not None else None
+        root = folder.path if folder is not None else ""
+    if not root or not _inside(root, t.path):
         raise _api_error(404, "not_found", "no such subtitles")
     data = ss.read_file(t.path)
     if data is None:
@@ -1296,6 +1336,10 @@ def report_position(h: Any, dev: Any, pid: str) -> None:
     if play is None or play.device_id != dev.id:
         raise _api_error(404, "not_found", "no such play")
     pos, length = sc.position_of(h._read_body())
+    if _is_recording(play):             # none is kept here for a recording
+        plays.touch(play)
+        h._send(200, {"kept": False})
+        return
     _shelf, it = _item(h.api, dev, play.iid)
     p = sc._must_viewer(h.api, dev)
     plays.touch(play)

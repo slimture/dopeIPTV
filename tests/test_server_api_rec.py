@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import time
 
@@ -20,6 +21,7 @@ from dopeiptv.core.series_rules import SeriesRuleStore
 from dopeiptv.services import server_api as sa
 from dopeiptv.services import server_rec as sr
 from tests import test_server_api as base
+from tests.own_player import needs_player
 from tests.test_server_api import Client, _pair
 
 #: The API with its tuner and a fake host (tests/test_server_api.py's).
@@ -627,3 +629,165 @@ def test_a_recording_s_read_ends_once_the_device_is_revoked(rec, tmp_path, monke
     finally:
         conn.close()
     assert got < 64 * 1024 * 1024, "the read ended with the pairing, not at the file's end"
+
+
+# -- played in what a device plays (19.3's plays), and how long each is ---------------------------
+
+def _raw(api, method, path, headers=None):
+    from tests.test_server_api import _Conn
+    c = Client(api)
+    conn = _Conn(api.port, c.ctx, c.name)
+    try:
+        conn.request(method, path, headers=headers or {})
+        r = conn.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+    finally:
+        conn.close()
+
+
+def _lengths(api, look):
+    api._rec_lengths = sr.Lengths(look)
+    return api._rec_lengths
+
+
+def test_a_recording_s_play_is_opened_by_its_key_and_ends_with_the_right_to_it(rec, tmp_path):
+    from dopeiptv.services import server_transcode as st
+    _home, api, _fake, _p = rec
+    root = tmp_path / "recordings"
+    data = bytes(range(256)) * 40
+    _old(root / "a.ts", data)
+    (root / "a.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+    _lengths(api, lambda path: 61.6)
+    api.library_plays = st.Plays(api, base=str(tmp_path / "cache"))
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    rid = c.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    status, _h, play = c.call("POST", f"/api/v1/recordings/{rid}/play", {})
+    assert status == 201 and play["how"] == "file", play
+    assert play["length"] == 62 and play["resume"] is None
+    assert play["url"].startswith("/api/v1/library/play/") and str(root) not in json.dumps(play)
+    status, headers, got = _raw(api, "GET", play["url"], {"Range": "bytes=5-14"})
+    assert status == 206 and got == data[5:15] and headers["Content-Type"] == "video/mp2t"
+    assert _raw(api, "GET", play["url"].replace(play["url"].split("/")[-2], "A" * 22))[0] == 401
+    status, _h, text = _raw(api, "GET", play["subtitles"][0]["url"])
+    assert status == 200 and b"Hello" in text
+    here = f"/api/v1/library/play/{play['play']}"
+    assert c.call("GET", here)[0] == 200
+    assert c.call("PUT", here + "/position", {"position": 600, "length": 3600})[2] == {"kept": False}
+    # The recording is gone: the play with it.
+    os.remove(root / "a.ts")
+    sr.forget_listing(api)
+    assert _raw(api, "GET", play["url"])[0] == 404
+    assert c.call("GET", here)[0] == 404
+
+
+def test_only_who_may_see_a_recording_plays_it(rec, tmp_path, monkeypatch):
+    _home, api, _fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.ts", info={"title": "A", "channel": "Not in the lineup"})
+    _lengths(api, lambda path: None)
+    admin, _d = _pair(api, "admin")
+    rid = Client(api, admin).call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    path = f"/api/v1/recordings/{rid}/play"
+    assert Client(api, admin).call("POST", path, {})[0] == 201
+    assert Client(api, admin).call("GET", path)[0] == 405
+    assert Client(api, admin).call("POST", path, {"can": "mp4"})[0] == 422
+    watch, _d = _pair(api, "watch")
+    assert Client(api, watch).call("POST", path, {})[0] == 404, "outside its lineup"
+    assert Client(api, watch).call("POST", f"/api/v1/recordings/r_{'0' * 20}/play", {})[0] == 404
+    assert Client(api).call("POST", path, {})[0] == 401
+    caps = Client(api, admin).call("GET", "/api/v1/info")[2]["capabilities"]
+    assert "recordings_play" in caps
+
+
+def test_a_listing_tells_lengths_as_they_are_found_and_looks_once(rec, tmp_path, monkeypatch):
+    import threading
+    _home, api, _fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.ts")
+    _old(root / "b.ts")
+    looked, go = [], threading.Event()
+
+    def look(path):
+        looked.append(os.path.basename(path))
+        go.wait(20)
+        return 3600.4 if path.endswith("a.ts") else None
+    _lengths(api, look)
+    monkeypatch.setattr(sr.Lengths.of, "__defaults__", (0.05,))
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    page = c.call("GET", "/api/v1/recordings")[2]
+    assert [r["length"] for r in page["items"]] == [None, None], "never waited for long"
+    go.set()
+    until = time.monotonic() + 20
+    while len(looked) < 2 or api._rec_lengths._running:
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    page = c.call("GET", "/api/v1/recordings")[2]
+    assert {r["title"]: r["length"] for r in page["items"]} == {"a": 3600, "b": None}
+    assert sorted(looked) == ["a.ts", "b.ts"], "each once, the one that could not be told too"
+
+
+def test_a_look_that_fails_ends_nothing_and_a_changed_file_is_looked_into_again():
+    calls = []
+
+    def look(path):
+        calls.append(path)
+        if path == "bad":
+            raise OSError("no")
+        return 10.0 * len(calls)
+
+    def r(path, size):
+        return sr.Recording("r_1", path, path, "", "", 0, size, ".ts", 5)
+    now = [0.0]
+    lengths = sr.Lengths(look, clock=lambda: now[0])
+    assert lengths.of([r("bad", 1), r("x", 1)], wait=20) == [None, 20]
+    assert lengths.of([r("x", 2)], wait=20) == [30]
+    assert lengths.of([r("bad", 1)], wait=20) == [None] and len(calls) == 3
+    now[0] = sr.LENGTH_AGAIN_S
+    assert lengths.of([r("bad", 1)], wait=20) == [None] and len(calls) == 4
+
+
+def test_a_job_that_is_over_names_its_recording(rec, tmp_path):
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    a, b, c_ = _old(root / "a.ts"), _old(root / "b.ts"), _old(root / "c.ts")
+    outside = _old(tmp_path / "o.ts")
+    for jid, status, path, more in (("a", "done", a, {}), ("b", "done", b, {"_private": True}),
+                                    ("c", "recording", c_, {}), ("d", "done", outside, {}),
+                                    ("e", "scheduled", "", {}), ("f", "cancelled", root / "no.ts", {})):
+        fake.jobs.append({"id": jid, "status": status, "path": str(path), "title": jid,
+                          "start": 1, "stop": 2, **more})
+    _lengths(api, lambda path: None)
+    token, _d = _pair(api, "admin")
+    c = Client(api, token)
+    ids = {r["title"]: r["id"] for r in c.call("GET", "/api/v1/recordings")[2]["items"]}
+    status, _h, page = c.call("GET", "/api/v1/jobs")
+    assert status == 200
+    assert {j["id"]: j["recording"] for j in page["items"]} == {
+        "a": ids["a"], "b": None, "c": None, "d": None, "e": None, "f": None}
+    assert str(root) not in json.dumps(page)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg here")
+@needs_player
+def test_a_ts_recording_becomes_hls_for_a_device_that_plays_no_ts(rec, tmp_path):
+    from dopeiptv.services import server_transcode as st
+    from tests import test_server_transcode as tr
+    _home, api, _fake, _p = rec
+    clip = tmp_path / "recordings" / "a.ts"
+    tr._clip(clip, acodec="aac")
+    t = time.time() - 3600
+    os.utime(clip, (t, t))
+    api.library_plays = st.Plays(api, base=str(tmp_path / "cache"))
+    token, _d = _pair(api, "watch")
+    c = Client(api, token)
+    item = c.call("GET", "/api/v1/recordings")[2]["items"][0]
+    status, _h, play = c.call("POST", f"/api/v1/recordings/{item['id']}/play",
+                              {"can": ["mp4", "h264", "aac"]})
+    assert status == 201 and play["how"] == "hls" and play["work"] == "remux", play
+    assert play["length"] == 8 == item["length"]
+    status, headers, text = _raw(api, "GET", play["url"])
+    assert status == 200 and headers["Content-Type"] == "application/vnd.apple.mpegurl", text
+    status, _h, init = _raw(api, "GET", play["url"].rsplit("/", 1)[0] + "/init.mp4")
+    assert status == 200 and init[4:8] == b"ftyp"

@@ -35,7 +35,14 @@ path - ``r_`` and an HMAC-SHA256 of its path inside the folder under a key
 of the server's (``RecIds``: from its TLS key, so the ids stay the same from
 run to run, never in a backup) - found again only among those listed: a
 client never sends a path, and an id never reaches a file outside the
-folder (a link, a file outside it by any spelling, is not listed). The
+folder (a link, a file outside it by any spelling, is not listed). ``POST
+recordings/<id>/play`` is the library's play (services/server_library.py,
+section 19.3) of a recording: as it is, or HLS of what the device plays,
+read and ended over the library's own ``library/play`` routes; what a
+device may see is asked again for each piece, and no resume point is kept.
+A listing says how long each is (``length``) once the player has looked
+(``Lengths``, on a thread of its own), null until then or when it does not
+know. The
 folder is walked off the host's thread, bounded (``WALK_MAX`` files,
 ``DEPTH_MAX`` folders deep), and kept ``LIST_KEEP_S``. A file is served
 with ``Range`` (one range; a 416 for one past its end), opened without
@@ -68,6 +75,7 @@ import stat
 import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -77,12 +85,18 @@ from ..core.privacy import for_log
 from ..core.restream import write_media
 
 #: What info's capabilities gain with this.
-CAPABILITIES = ("recordings", "rules")
+CAPABILITIES = ("recordings", "recordings_play", "rules")
+#: A listing waits this long at most for the lengths of its page; the rest
+#: are there the next time it is asked for.
+LENGTH_WAIT_S = 1.0
+#: A file whose length was not found is looked into again after this long.
+LENGTH_AGAIN_S = 600.0
 #: A file written within this many seconds is not finished yet.
 SETTLE_S = 10.0
 #: The folder walked no further than this.
 WALK_MAX = 10_000
 DEPTH_MAX = 8
+LENGTHS_KEPT = 2 * WALK_MAX
 #: A listing kept this long (a player asks for a file range after range).
 LIST_KEEP_S = 15.0
 #: A job: never longer than this, nor starting further ahead.
@@ -202,11 +216,12 @@ class Recording:
     start: int
     size: int
     ext: str
+    changed: int = 0
 
-    def view(self) -> dict[str, Any]:
+    def view(self, length: float | None = None) -> dict[str, Any]:
         folder = os.path.dirname(self.rel).replace(os.sep, "/")
         return {"id": self.rid, "title": self.title, "channel": self.channel,
-                "start": self.start, "length": None, "size": self.size,
+                "start": self.start, "length": length, "size": self.size,
                 "format": self.ext.lstrip("."), "folder": folder}
 
 
@@ -254,7 +269,8 @@ def finished(root: str, busy: set[str], ids: RecIds, now: float | None = None,
             start = int(info.get("start") or st.st_mtime)
             out.append(Recording(ids.of(rel), p, rel,
                                  str(info.get("title") or os.path.splitext(n)[0])[:TITLE_MAX],
-                                 str(info.get("channel") or ""), start, int(st.st_size), ext))
+                                 str(info.get("channel") or ""), start, int(st.st_size), ext,
+                                 int(st.st_mtime)))
     return sorted(out, key=lambda r: r.start, reverse=True)
 
 
@@ -280,6 +296,92 @@ def listing(api: Any, fresh: bool = False) -> list[Recording]:
     with keep.lock:
         keep.at, keep.root, keep.items = time.monotonic(), root, items
     return list(items)
+
+
+class Lengths:
+    """How long recordings are, in seconds, as the player says it: looked
+    into once per path, size and time, one file after another on a thread
+    that ends when there are none left - never on the host's."""
+
+    def __init__(self, look: Callable[[str], float | None] | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        from ..core import own_convert
+        self._look = look or own_convert.duration
+        self._clock = clock
+        self._changed = threading.Condition()
+        self._known: OrderedDict[tuple[str, int, int], tuple[float | None, float]] = OrderedDict()
+        self._wanted: OrderedDict[tuple[str, int, int], None] = OrderedDict()
+        self._running = False
+
+    @staticmethod
+    def _key(r: Recording) -> tuple[str, int, int]:
+        return r.path, r.size, r.changed
+
+    def _missing(self, key: tuple[str, int, int]) -> bool:
+        got = self._known.get(key)
+        return got is None or (got[0] is None and self._clock() - got[1] >= LENGTH_AGAIN_S)
+
+    def of(self, items: list[Recording], wait: float = LENGTH_WAIT_S) -> list[int | None]:
+        """The length of each of *items*, None where it is not known yet;
+        those looked for now, waited for *wait* seconds at most."""
+        keys = [self._key(r) for r in items]
+        until = time.monotonic() + wait
+        with self._changed:
+            missing = [k for k in keys if self._missing(k)]
+            for k in reversed(missing):         # the page asked for last goes first
+                self._wanted[k] = None
+                self._wanted.move_to_end(k, last=False)
+            while len(self._wanted) > LENGTHS_KEPT:
+                self._wanted.popitem()
+            if self._wanted and not self._running:
+                self._running = True
+                try:
+                    threading.Thread(target=self._run, daemon=True, name="rec-lengths").start()
+                except RuntimeError:
+                    self._running = False       # no thread to be had: asked for again
+            while self._running and any(self._missing(k) for k in missing):
+                left = until - time.monotonic()
+                if left <= 0:
+                    break
+                self._changed.wait(left)
+            found = [self._known.get(k, (None, 0.0))[0] for k in keys]
+        return [None if s is None else round(s) for s in found]
+
+    def _run(self) -> None:
+        while True:
+            with self._changed:
+                if not self._wanted:
+                    self._running = False
+                    self._changed.notify_all()
+                    return
+                key, _none = self._wanted.popitem(last=False)
+            try:
+                got = self._look(key[0])
+            except Exception as e:  # noqa: BLE001 - a length that is not known
+                log.debug("server: a recording's length not found (%s)", type(e).__name__)
+                got = None
+            with self._changed:
+                self._known[key] = (got if got and got > 0 else None, self._clock())
+                self._known.move_to_end(key)
+                while len(self._known) > LENGTHS_KEPT:
+                    self._known.popitem(last=False)
+                self._changed.notify_all()
+
+
+def lengths_of(api: Any) -> Lengths:
+    return api.__dict__.setdefault("_rec_lengths", Lengths())
+
+
+def seen_recording(api: Any, dev: Any, rid: str) -> Recording:
+    """The finished recording *rid* as *dev* sees it, else a 404 (a 403 for
+    a kids device)."""
+    _no_kids(dev)
+    item = next((r for r in listing(api) if r.rid == rid), None)
+    if item is None:
+        item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+    if item is None or not Seen(api, dev).recording(item):
+        raise _api_error(404, "not_found", "no such recording")
+    return item
 
 
 def forget_listing(api: Any) -> None:
@@ -420,7 +522,8 @@ def job_state(j: dict) -> str:
 
 
 def job_view(j: dict, who: str = "server") -> dict[str, Any]:
-    """A job as a client is told it - what plays privately named to nobody."""
+    """A job as a client is told it - what plays privately named to nobody.
+    ``recording`` is filled in where the jobs are listed (``jobs_answer``)."""
     el = j.get("_elsewhere") or {}
     private = bool(el.get("private") or j.get("_private"))
     later = j.get("url_later") or {}
@@ -435,7 +538,7 @@ def job_view(j: dict, who: str = "server") -> dict[str, Any]:
             "stop": int(num.number(stop, 0.0, lo=0, hi=1e11)) if stop else None,
             "state": job_state(j), "by": str(el.get("who") or who),
             "rule": str(j.get("rule") or "") or None, "private": private,
-            "error": "" if private else str(j.get("error") or "")}
+            "error": "" if private else str(j.get("error") or ""), "recording": None}
 
 
 class Seen:
@@ -477,10 +580,38 @@ def recording_visible(channel: str, admin: bool, names: set[str]) -> bool:
     return admin or not channel or channel.casefold() in names
 
 
-def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[dict[str, Any]]:
-    return sorted((job_view(j, ctx.who) for j in list(ctx.rec.jobs)
-                   if seen is None or seen.job(j)),
-                  key=lambda v: (v["start"], v["id"]))
+#: A job over, whose file may be among the recordings.
+OVER = ("done", "failed", "cancelled")
+
+
+def _same(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[tuple[dict[str, Any], str]]:
+    """The jobs *seen* sees, each with the file it left ("" for none, or
+    one that plays privately)."""
+    out = []
+    for j in list(ctx.rec.jobs):
+        if seen is not None and not seen.job(j):
+            continue
+        view = job_view(j, ctx.who)
+        path = str(j.get("path") or "") if view["state"] in OVER and not view["private"] else ""
+        out.append((view, path))
+    return sorted(out, key=lambda x: (x[0]["start"], x[0]["id"]))
+
+
+def jobs_answer(api: Any, dev: Any) -> list[dict[str, Any]]:
+    """``GET jobs``: each that is over with the id of its recording, once
+    that is listed and *dev* sees it."""
+    seen = Seen(api, dev)
+    rows = call(api, lambda ctx: _jobs(ctx, seen))
+    if any(path for _v, path in rows):
+        rids = {_same(r.path): r.rid for r in listing(api) if seen.recording(r)}
+        for view, path in rows:
+            if path:
+                view["recording"] = rids.get(_same(path))
+    return [view for view, _path in rows]
 
 
 def _job_of(ctx: RecCtx, jid: str, seen: Seen | None = None) -> dict:
@@ -770,41 +901,49 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             folder = q.get("folder")
             if folder is not None:
                 items = [r for r in items if r.view()["folder"] == folder]
-            h._send(200, paged([r.view() for r in items], [f"{r.rid}\t{r.size}" for r in items],
-                               q))
+            page = paged(items, [f"{r.rid}\t{r.size}" for r in items], q)
+            part = page["items"]
+            page["items"] = [r.view(s) for r, s in zip(part, lengths_of(api).of(part),
+                                                           strict=True)]
+            h._send(200, page)
             return True
         rid, _, what = rest.partition("/")
-        if not _RID.fullmatch(rid) or what not in ("", "file"):
+        if not _RID.fullmatch(rid) or what not in ("", "file", "play"):
             raise _api_error(404, "not_found", "no such thing")
         if what == "file":
             h._only(method, "GET", "HEAD")
             h._need(dev, "watch")
-            _no_kids(dev)
-            item = next((r for r in listing(api) if r.rid == rid), None)
-            if item is None:
-                item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
-            if item is None or not Seen(api, dev).recording(item):
-                raise _api_error(404, "not_found", "no such recording")
+            item = seen_recording(api, dev, rid)
             with api.home.media_traffic.reading(h, dev, "recording"):
                 serve_file(h, item, head=method == "HEAD", alive=_still_yours(h, dev))
+            return True
+        if what == "play":
+            h._only(method, "POST")
+            h._need(dev, "watch")
+            item = seen_recording(api, dev, rid)
+            from . import server_library
+            out = server_library.start_play(h, dev, item.rid, item.path)
+            length = out["duration"] or lengths_of(api).of([item])[0]
+            h._send(201, {**out, "length": None if length is None else round(length),
+                          "resume": None})
             return True
         h._only(method, "DELETE")
         h._need(dev, "admin")
         _no_kids(dev)
-        item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
-        if item is None:
+        gone = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+        if gone is None:
             raise _api_error(404, "not_found", "no such recording")
 
         def delete(ctx: RecCtx) -> None:
-            if os.path.normcase(os.path.abspath(item.path)) in busy_paths(ctx.rec):
+            if _same(gone.path) in busy_paths(ctx.rec):
                 raise _api_error(409, "conflict", "it is being written")
             try:
-                ctx.rec.delete_recording(item.path)
+                ctx.rec.delete_recording(gone.path)
             except OSError as e:
                 raise _api_error(409, "conflict", "it could not be deleted") from e
         call(api, delete)
         forget_listing(api)
-        log.info("server: a recording deleted by %s - %s", dev.name, for_log(item.title))
+        log.info("server: a recording deleted by %s - %s", dev.name, for_log(gone.title))
         h._send(204, None)
         return True
     if first == "jobs":
@@ -813,8 +952,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             if method == "GET":
                 h._need(dev, "watch")
                 _no_kids(dev)
-                seen = Seen(api, dev)
-                h._send(200, {"items": call(api, lambda ctx: _jobs(ctx, seen))})
+                h._send(200, {"items": jobs_answer(api, dev)})
                 return True
             h._need(dev, "record")
             _no_kids(dev)

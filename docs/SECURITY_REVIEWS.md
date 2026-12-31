@@ -2730,3 +2730,16 @@ or sent, connection or dependency: the player is told on or off, and on a Mac
 the system is asked how bright the screen can go. The choice is this
 computer's, never synced or backed up (`tests/test_show_thread.py`). The test
 runs' crash notes (`DOPEIPTV_SHARD_CRASH`) hold test names and code lines alone.
+
+## December 2026 - a recording played in what a device plays (testing)
+
+`POST recordings/<id>/play`, each recording's length and the recording a job
+left, over the home server's API:
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| Home server | A play's address opens a recording without the token | medium | As a library file's: a key of 128 bits of its own, a wrong one counted as a wrong token; whether the device still sees the recording is asked again for each piece, and the play ends with the pairing, the recording or a new token; never a kids device (`tests/test_server_api_rec.py`) |
+| Home server | Work a paired device can start | low | The library's own limits: one play a device, as many conversions as are allowed, none on a full disk; lengths are read one file at a time, once each |
+| Paths and privacy | A job could name a file | low | Only an id, only of a recording the device sees; none for what plays privately, and subtitles only from the recording's own folder |
+
+No new host, secret, data kept or sent, or dependency.
