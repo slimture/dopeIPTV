@@ -120,7 +120,6 @@ from ..core import server_devices as sd
 from ..core.log import log
 from ..core.remote_api import lan_addresses
 from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable, write_media
-from ..core.start_times import StartTimes
 
 #: Seconds a session's stream may go unread before the session ends.
 SESSION_IDLE_S = 30.0
@@ -1561,6 +1560,7 @@ class Sessions:
         longer opens it), or the reader goes. *start_at*: the byte of the
         session's stream to go on from (``?from=``) - from live where the
         buffer no longer has it."""
+        from ..core.start_times import StartTimes
         from .server_api import SAFE_HEADERS
         if s.direct or s.viewer is None or s.ended:
             raise _api_error(404, "not_found", "no such session")
