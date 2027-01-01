@@ -465,6 +465,11 @@ class Ingest:
         self.refused: str | None = None
         self.hls_hint = False
         self.connections = 0
+        #: When its last connection was asked for, answered and brought its
+        #: first bytes (core/start_times.py).
+        self.asked_at: float | None = None
+        self.answered_at: float | None = None
+        self.first_at: float | None = None
         #: Watched privately (DvrSession.mark_private): what ended a
         #: connection is logged without its words, which may name the address.
         self.private = False
@@ -684,6 +689,7 @@ class Ingest:
             began = time.monotonic()
             try:
                 self.connections += 1
+                self.asked_at, self.answered_at, self.first_at = began, None, None
                 self._own_extras()
                 with self._opening:
                     resp = simulate.through(self._open, self._stop, url=self.url, stream=True,
@@ -698,7 +704,7 @@ class Ingest:
                     self._resp = resp
                 again = self._agent_said(resp)
                 resp.raise_for_status()
-                answered = time.monotonic()
+                answered = self.answered_at = time.monotonic()
                 self.state = "streaming"
                 if resume:
                     head = bytearray()
@@ -713,6 +719,7 @@ class Ingest:
                         continue
                     got += len(chunk)
                     now = time.monotonic()
+                    self.first_at = self.first_at or now
                     if steady:
                         longest = max(longest, now - heard)
                     steady, heard = steady or now, now

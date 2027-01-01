@@ -2882,3 +2882,10 @@ server's page, which go on saying only that a file is read. The rules of the
 channels hold: private has neither name nor device, and nothing is named to a
 kids profile or behind a shut parental lock. What a device plays of its own
 files is not known, and not asked for. No new host, secret or dependency.
+
+## January 2027 - how a channel's start through the server went, in the log (testing)
+
+One line a session (`core/start_times.py`): milliseconds and megabytes, so a
+slow change of channel says whether the provider, this computer, the network
+or the device took the time. No channel, device or address, and no line for a
+private stream. Nothing is sent anywhere. No new host, secret or dependency.

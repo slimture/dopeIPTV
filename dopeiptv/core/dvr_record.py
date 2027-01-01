@@ -102,6 +102,11 @@ class KeyframeStart:
         self._video: set[int] = set()
         self._scanned = 0
         self.skipped = 0
+        self.found = False          # a start was seen, *skipped* bytes in
+
+    @property
+    def done(self) -> bool:
+        return self._done
 
     def feed(self, data: bytes) -> bytes:
         if self._done:
@@ -130,7 +135,7 @@ class KeyframeStart:
                 continue
             head = (self._pat or b"") + b"".join(self._pmts.values())
             rest = bytes(self._buf[off:])
-            self.skipped = off
+            self.skipped, self.found = off, True
             self._buf = bytearray()
             self._done = True
             return head + rest

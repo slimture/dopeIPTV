@@ -120,6 +120,7 @@ from ..core import server_devices as sd
 from ..core.log import log
 from ..core.remote_api import lan_addresses
 from ..core.restream import BOX, NO_DATA, STOPPING, VPN, Busy, PrivateUnavailable, write_media
+from ..core.start_times import StartTimes
 
 #: Seconds a session's stream may go unread before the session ends.
 SESSION_IDLE_S = 30.0
@@ -230,6 +231,9 @@ class Session:
     end: int = 0
     flow_gen: int = 0
     flowing: float = 0.0
+    #: When its device asked for it, on the clock that never turns back -
+    #: until its first read has told how the start went (core/start_times.py).
+    asked_at: float | None = None
     #: A file session's title (services/server_vod.Title): a film or an
     #: episode read from the provider, one read at a time (``file_gen``
     #: the newest read asked for, ``file_live`` the one that may stream -
@@ -966,6 +970,7 @@ class Sessions:
                       who: str, host: str, follow: str = "", attempt: tuple = (),
                       zap: _Zap | None = None) -> tuple[int, dict[str, Any]]:
         home = self.api.home
+        asked_at = time.monotonic()
         url = home.stream_url(ch)
         if not url:
             raise _api_error(502, "no_address", "the source gave no address for this channel")
@@ -1022,7 +1027,7 @@ class Sessions:
         now = self._clock()
         s = Session("s_" + secrets.token_hex(10), dev.id, dev.name, ch.source, ch.stream,
                     asked.private, key=key_digest(key), viewer=v, created=now, seen=now,
-                    join_attempt=attempt, home_only=group)
+                    join_attempt=attempt, home_only=group, asked_at=asked_at)
         cast = self._cast_on(s, asked, who, "ts")
         try:
             self._publish(s, dev, asked)
@@ -1617,6 +1622,9 @@ class Sessions:
                 return not alive()
             return False
         chunks = r.stream(s.viewer, stop=stop, at=resume, on_segment=tell)
+        with self._lock:
+            asked, s.asked_at = s.asked_at, None
+        start = None if asked is None or s.private or s.viewer.channel.private else StartTimes(asked, s.viewer.channel.session)
         try:
             h._idle_limit(WRITE_S)
             h.close_connection = True
@@ -1638,10 +1646,15 @@ class Sessions:
                             if s.flow_gen != gen:
                                 s.flow_gen, s.flowing = gen, time.monotonic()
                     write_media(h, chunk)
+                    if start is not None and start.sent(chunk):
+                        log.info("server: a channel's start: %s", start.line())
+                        start = None
         except (OSError, TimeoutError):
             pass                        # the reader went away
         finally:
             chunks.close()
+            if start is not None:
+                log.info("server: a channel's start, left early: %s", start.line())
             if resume is not None:
                 resume.release()        # a stream never begun keeps nothing
             with self._lock:

@@ -422,6 +422,11 @@ class SegmentStore:
                     return s
             return None
 
+    @property
+    def run_bytes(self) -> int:
+        """The bytes of the run written now."""
+        return self._run_bytes
+
     def newest(self) -> Segment | None:
         with self._cond:
             return self._segs[-1] if self._segs else None
