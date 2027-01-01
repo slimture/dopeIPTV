@@ -21,13 +21,12 @@ import hashlib
 import os
 import re
 import time
-
+from typing import Any
 
 from ..core import channel_prefs
 from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import current_language, tr
-from . import beside
 from .subtitle_text import fixed_bytes
 
 
@@ -168,7 +167,7 @@ def _delay_key(channel: str) -> str:
 
 class TracksMixin:
     _second_sid: int | None = None
-    _beside: beside.Beside | None = None    # the subtitle files beside what plays
+    _beside: Any = None         # the subtitle files beside what plays (beside.Beside)
     _subs_folder = ""                       # where one was last picked
 
     def _sub_defaults(self, mode: str, live: bool, set_opt) -> None:
@@ -426,6 +425,7 @@ class TracksMixin:
 
     def _load_subtitle_file(self) -> None:
         from ..ui import file_pick
+        from . import beside
         # The film's own folder; for a stream where the last one was picked.
         if beside.is_here(self.current_url):
             start = os.path.dirname(str(self.current_url))

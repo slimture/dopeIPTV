@@ -35,7 +35,7 @@ from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
-from . import beside, transport
+from . import transport
 from .dvr_player import DvrPlayerMixin, LiveHookRefused, TunerRefused
 from .gapless import GaplessMixin
 from .now_playing import NowPlayingMixin
@@ -2604,6 +2604,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception as e:
             log.debug("sub-files %r failed: %s", for_log(sub_files), e)
         # Those beside a video of this computer's, looked for meanwhile.
+        from . import beside
         self._beside = beside.for_play("" if live else url, sub_files)
 
     def _play_sound(self, m) -> None:
