@@ -1689,7 +1689,7 @@
   "nerd_adelay": "Recordar el retardo de audio por canal",
   "nerd_adelay_hint": "El ajuste de sincronía labial que hagas en el reproductor se guarda para ese canal.",
   "nerd_rewind_player": "Retroceder en la memoria del reproductor",
-  "nerd_rewind_player_hint": "Usa la memoria del reproductor para los canales en directo (hasta 600 MiB para retroceder; la duración varía con la tasa de bits). El teletexto, el análisis del flujo, retroceder mientras envías a la TV y grabar durante una pausa necesitan el búfer en disco de dopeIPTV. Se aplica desde el próximo canal.",
+  "nerd_rewind_player_hint": "Usa la memoria del reproductor para los canales en directo (hasta 600 MiB para retroceder; la duración varía con la tasa de bits). El teletexto, el análisis del flujo y retroceder mientras envías a la TV necesitan el búfer en disco de dopeIPTV. Se aplica desde el próximo canal.",
   "nerd_epg_multi": "Varias guías para una fuente: pon sus direcciones en su campo de guía, separadas por comas.",
   "nerd_src_epg_shift": "Desfase de la guía",
   "nerd_src_rewrite": "Reescritura de direcciones",

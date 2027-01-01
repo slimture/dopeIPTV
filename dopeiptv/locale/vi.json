@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Nhớ độ trễ âm thanh theo kênh",
   "nerd_adelay_hint": "Chỉnh khớp khẩu hình bạn đặt trong trình phát được giữ cho kênh đó.",
   "nerd_rewind_player": "Tua lại trong bộ nhớ của trình phát",
-  "nerd_rewind_player_hint": "Dùng bộ nhớ của trình phát cho kênh trực tiếp (tối đa 600 MiB để tua lại, thời lượng tùy thuộc tốc độ bit). Teletext, phân tích luồng, tua lại khi đang truyền và ghi tiếp trong lúc tạm dừng cần bộ đệm trên đĩa của dopeIPTV. Áp dụng từ kênh tiếp theo.",
+  "nerd_rewind_player_hint": "Dùng bộ nhớ của trình phát cho kênh trực tiếp (tối đa 600 MiB để tua lại, thời lượng tùy thuộc tốc độ bit). Teletext, phân tích luồng và tua lại khi đang truyền cần bộ đệm trên đĩa của dopeIPTV. Áp dụng từ kênh tiếp theo.",
   "nerd_epg_multi": "Nhiều lịch cho một nguồn: điền các địa chỉ vào ô lịch của nguồn, cách nhau bằng dấu phẩy.",
   "nerd_src_epg_shift": "Dịch lịch phát",
   "nerd_src_rewrite": "Viết lại địa chỉ",

@@ -1062,7 +1062,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "nerd_adelay": {"en": "Remember audio delay per channel"},
     "nerd_adelay_hint": {"en": "The lip-sync fix you set in the player is kept for that channel."},
     "nerd_rewind_player": {"en": "Rewind in the player's memory"},
-    "nerd_rewind_player_hint": {"en": "Use the player's memory for live channels (up to 600 MiB for rewind, duration varies with bitrate). Teletext, stream analysis, rewinding while casting and recording through a pause need dopeIPTV's disk buffer. Applies from the next channel."},
+    "nerd_rewind_player_hint": {"en": "Use the player's memory for live channels (up to 600 MiB for rewind, duration varies with bitrate). Teletext, stream analysis and rewinding while casting need dopeIPTV's disk buffer. Applies from the next channel."},
     "nerd_epg_multi": {"en": "Several guides for one source: put their addresses in its guide field, separated by commas."},
     "nerd_src_epg_shift": {"en": "Guide shift"},
     "nerd_src_rewrite": {"en": "Address rewrite"},

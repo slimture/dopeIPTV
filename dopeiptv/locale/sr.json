@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Zapamti kašnjenje zvuka po kanalu",
   "nerd_adelay_hint": "Sinhronizacija usana podešena u plejeru ostaje za taj kanal.",
   "nerd_rewind_player": "Premotavanje u memoriji plejera",
-  "nerd_rewind_player_hint": "Koristi memoriju plejera za kanale uživo (do 600 MiB za premotavanje, trajanje zavisi od brzine prenosa). Teletekst, analiza prenosa, premotavanje tokom prebacivanja na TV i snimanje kroz pauzu traže dopeIPTV-ov bafer na disku. Važi od sledećeg kanala.",
+  "nerd_rewind_player_hint": "Koristi memoriju plejera za kanale uživo (do 600 MiB za premotavanje, trajanje zavisi od brzine prenosa). Teletekst, analiza prenosa i premotavanje tokom prebacivanja na TV traže dopeIPTV-ov bafer na disku. Važi od sledećeg kanala.",
   "nerd_epg_multi": "Više vodiča za jedan izvor: upiši njihove adrese u polje vodiča izvora, razdvojene zarezima.",
   "nerd_src_epg_shift": "Pomak vodiča",
   "nerd_src_rewrite": "Prepisivanje adresa",

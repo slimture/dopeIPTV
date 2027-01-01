@@ -1708,7 +1708,7 @@
   "nerd_adelay": "Kom ihåg ljudfördröjning per kanal",
   "nerd_adelay_hint": "Läppsynken du ställer in i spelaren sparas för den kanalen.",
   "nerd_rewind_player": "Spola tillbaka i spelarens minne",
-  "nerd_rewind_player_hint": "Använd spelarens minne för livekanaler. Upp till 600 MiB används för tillbakaspolning. Tiden beror på bithastigheten. Text-TV, strömanalys, tillbakaspolning när du castar och inspelning under paus kräver dopeIPTV:s egen diskbuffert. Gäller från nästa kanal.",
+  "nerd_rewind_player_hint": "Använd spelarens minne för livekanaler. Upp till 600 MiB används för tillbakaspolning. Tiden beror på bithastigheten. Text-TV, strömanalys och tillbakaspolning när du castar kräver dopeIPTV:s egen diskbuffert. Gäller från nästa kanal.",
   "nerd_epg_multi": "Flera guider för en källa: skriv deras adresser i källans guidefält, åtskilda med komma.",
   "nerd_src_epg_shift": "Guideförskjutning",
   "nerd_src_rewrite": "Skriv om adresser",

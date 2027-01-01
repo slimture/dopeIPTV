@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Zapamti kašnjenje zvuka po kanalu",
   "nerd_adelay_hint": "Sinkronizacija usana namještena u playeru ostaje za taj kanal.",
   "nerd_rewind_player": "Premotavanje u memoriji playera",
-  "nerd_rewind_player_hint": "Za kanale uživo koristi memoriju playera (do 600 MiB za premotavanje, trajanje ovisi o brzini prijenosa). Teletekst, analiza prijenosa, premotavanje tijekom emitiranja na TV i snimanje tijekom pauze trebaju međuspremnik dopeIPTV-a na disku. Vrijedi od sljedećeg kanala.",
+  "nerd_rewind_player_hint": "Za kanale uživo koristi memoriju playera (do 600 MiB za premotavanje, trajanje ovisi o brzini prijenosa). Teletekst, analiza prijenosa i premotavanje tijekom emitiranja na TV trebaju međuspremnik dopeIPTV-a na disku. Vrijedi od sljedećeg kanala.",
   "nerd_epg_multi": "Više vodiča za jedan izvor: upiši njihove adrese u polje vodiča izvora, odvojene zarezima.",
   "nerd_src_epg_shift": "Pomak vodiča",
   "nerd_src_rewrite": "Prepisivanje adresa",

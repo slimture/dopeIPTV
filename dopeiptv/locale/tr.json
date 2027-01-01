@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Ses gecikmesini kanal başına hatırla",
   "nerd_adelay_hint": "Oynatıcıda ayarladığınız dudak senkronu o kanal için saklanır.",
   "nerd_rewind_player": "Oynatıcının belleğinde geri sar",
-  "nerd_rewind_player_hint": "Canlı kanallar için oynatıcının belleğini kullanır (geri sarma için en fazla 600 MiB, süre bit hızına göre değişir). Teletekst, yayın analizi, TV'ye yayınlarken geri sarma ve duraklatma boyunca kayıt için dopeIPTV'nin disk arabelleği gerekir. Bir sonraki kanaldan itibaren geçerlidir.",
+  "nerd_rewind_player_hint": "Canlı kanallar için oynatıcının belleğini kullanır (geri sarma için en fazla 600 MiB, süre bit hızına göre değişir). Teletekst, yayın analizi ve TV'ye yayınlarken geri sarma için dopeIPTV'nin disk arabelleği gerekir. Bir sonraki kanaldan itibaren geçerlidir.",
   "nerd_epg_multi": "Bir kaynak için birkaç rehber: adreslerini kaynağın rehber alanına virgülle ayırarak yazın.",
   "nerd_src_epg_shift": "Rehber kaydırma",
   "nerd_src_rewrite": "Adres yeniden yazma",

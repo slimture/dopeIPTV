@@ -1689,7 +1689,7 @@
   "nerd_adelay": "Audioverzögerung pro Sender merken",
   "nerd_adelay_hint": "Die im Player eingestellte Lippensynchronität bleibt für diesen Sender erhalten.",
   "nerd_rewind_player": "Im Speicher des Players zurückspulen",
-  "nerd_rewind_player_hint": "Nutzt für Live-Sender den Speicher des Players (bis zu 600 MiB zum Zurückspulen, die Dauer hängt von der Bitrate ab). Videotext, Stream-Analyse, Zurückspulen beim Streamen auf den Fernseher und Aufnehmen durch eine Pause brauchen dopeIPTVs Festplattenpuffer. Gilt ab dem nächsten Sender.",
+  "nerd_rewind_player_hint": "Nutzt für Live-Sender den Speicher des Players (bis zu 600 MiB zum Zurückspulen, die Dauer hängt von der Bitrate ab). Videotext, Stream-Analyse und Zurückspulen beim Streamen auf den Fernseher brauchen dopeIPTVs Festplattenpuffer. Gilt ab dem nächsten Sender.",
   "nerd_epg_multi": "Mehrere TV-Guides für eine Quelle: ihre Adressen ins Guide-Feld der Quelle, durch Kommas getrennt.",
   "nerd_src_epg_shift": "Guide-Verschiebung",
   "nerd_src_rewrite": "Adressen umschreiben",

@@ -1689,7 +1689,7 @@
   "nerd_adelay": "Mémoriser le décalage audio par chaîne",
   "nerd_adelay_hint": "Le réglage de synchro labiale fait dans le lecteur est gardé pour cette chaîne.",
   "nerd_rewind_player": "Revenir en arrière dans la mémoire du lecteur",
-  "nerd_rewind_player_hint": "Utiliser la mémoire du lecteur pour les chaînes en direct (jusqu'à 600 MiB pour revenir en arrière ; la durée varie avec le débit). Le télétexte, l'analyse du flux, le retour en arrière pendant une diffusion et l'enregistrement pendant une pause ont besoin de la mémoire tampon de dopeIPTV sur le disque. S'applique à partir de la prochaine chaîne.",
+  "nerd_rewind_player_hint": "Utiliser la mémoire du lecteur pour les chaînes en direct (jusqu'à 600 MiB pour revenir en arrière ; la durée varie avec le débit). Le télétexte, l'analyse du flux et le retour en arrière pendant une diffusion ont besoin de la mémoire tampon de dopeIPTV sur le disque. S'applique à partir de la prochaine chaîne.",
   "nerd_epg_multi": "Plusieurs guides pour une source : mettez leurs adresses dans son champ guide, séparées par des virgules.",
   "nerd_src_epg_shift": "Décalage du guide",
   "nerd_src_rewrite": "Réécriture d'adresses",

@@ -1689,7 +1689,7 @@
   "nerd_adelay": "按频道记住音频延迟",
   "nerd_adelay_hint": "你在播放器中设置的口型同步会为该频道保留。",
   "nerd_rewind_player": "在播放器内存中回退",
-  "nerd_rewind_player_hint": "让直播频道使用播放器的内存（回退最多 600 MiB，时长随码率变化）。图文电视、流分析、投放时回退以及暂停期间继续录制需要 dopeIPTV 的磁盘缓冲。从下一个频道起生效。",
+  "nerd_rewind_player_hint": "让直播频道使用播放器的内存（回退最多 600 MiB，时长随码率变化）。图文电视、流分析和投放时回退需要 dopeIPTV 的磁盘缓冲。从下一个频道起生效。",
   "nerd_epg_multi": "一个来源的多个节目指南：在其节目指南字段中填入地址，用逗号分隔。",
   "nerd_src_epg_shift": "节目指南偏移",
   "nerd_src_rewrite": "地址改写",

@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Audiovertraging per zender onthouden",
   "nerd_adelay_hint": "De lipsynchronisatie die je in de speler instelt, blijft voor die zender bewaard.",
   "nerd_rewind_player": "Terugspoelen in het geheugen van de speler",
-  "nerd_rewind_player_hint": "Gebruikt het geheugen van de speler voor livezenders (tot 600 MiB om terug te spoelen, de duur hangt af van de bitrate). Teletekst, streamanalyse, terugspoelen tijdens casten en opnemen door een pauze heen hebben de schijfbuffer van dopeIPTV nodig. Geldt vanaf de volgende zender.",
+  "nerd_rewind_player_hint": "Gebruikt het geheugen van de speler voor livezenders (tot 600 MiB om terug te spoelen, de duur hangt af van de bitrate). Teletekst, streamanalyse en terugspoelen tijdens casten hebben de schijfbuffer van dopeIPTV nodig. Geldt vanaf de volgende zender.",
   "nerd_epg_multi": "Meerdere gidsen voor één bron: zet hun adressen in het gidsveld van de bron, gescheiden door komma's.",
   "nerd_src_epg_shift": "Gidsverschuiving",
   "nerd_src_rewrite": "Adressen herschrijven",

@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Zapamiętaj opóźnienie dźwięku dla kanału",
   "nerd_adelay_hint": "Synchronizacja ust ustawiona w odtwarzaczu zostaje dla tego kanału.",
   "nerd_rewind_player": "Przewijaj w pamięci odtwarzacza",
-  "nerd_rewind_player_hint": "Przewijaj kanały na żywo w pamięci odtwarzacza (najwyżej 600 MiB na przewijanie, czas zależy od przepływności). Telegazeta, analiza strumienia, cofanie podczas przesyłania na telewizor i nagrywanie podczas pauzy wymagają bufora dopeIPTV na dysku. Obowiązuje od następnego kanału.",
+  "nerd_rewind_player_hint": "Przewijaj kanały na żywo w pamięci odtwarzacza (najwyżej 600 MiB na przewijanie, czas zależy od przepływności). Telegazeta, analiza strumienia i cofanie podczas przesyłania na telewizor wymagają bufora dopeIPTV na dysku. Obowiązuje od następnego kanału.",
   "nerd_epg_multi": "Kilka przewodników dla jednego źródła: wpisz ich adresy w polu przewodnika, oddzielone przecinkami.",
   "nerd_src_epg_shift": "Przesunięcie przewodnika",
   "nerd_src_rewrite": "Przepisywanie adresów",

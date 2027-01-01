@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Ingat jeda audio per saluran",
   "nerd_adelay_hint": "Penyetelan sinkron bibir yang Anda atur di pemutar disimpan untuk saluran itu.",
   "nerd_rewind_player": "Putar mundur di memori pemutar",
-  "nerd_rewind_player_hint": "Gunakan memori pemutar untuk saluran langsung (hingga 600 MiB untuk putar mundur, durasinya bergantung pada bitrate). Teleteks, analisis siaran, putar mundur saat mengirim ke TV, dan merekam saat dijeda memerlukan buffer disk milik dopeIPTV. Berlaku mulai saluran berikutnya.",
+  "nerd_rewind_player_hint": "Gunakan memori pemutar untuk saluran langsung (hingga 600 MiB untuk putar mundur, durasinya bergantung pada bitrate). Teleteks, analisis siaran, dan putar mundur saat mengirim ke TV memerlukan buffer disk milik dopeIPTV. Berlaku mulai saluran berikutnya.",
   "nerd_epg_multi": "Beberapa panduan untuk satu sumber: isi alamatnya di kolom panduan sumber, pisahkan dengan koma.",
   "nerd_src_epg_shift": "Geser panduan",
   "nerd_src_rewrite": "Tulis ulang alamat",

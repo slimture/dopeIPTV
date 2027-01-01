@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Ricorda il ritardo audio per canale",
   "nerd_adelay_hint": "La sincronia labiale impostata nel lettore resta per quel canale.",
   "nerd_rewind_player": "Torna indietro nella memoria del lettore",
-  "nerd_rewind_player_hint": "Usa la memoria del lettore per i canali live (fino a 600 MiB per tornare indietro, la durata varia con il bitrate). Televideo, analisi del flusso, tornare indietro durante la trasmissione alla TV e registrare durante una pausa richiedono il buffer su disco di dopeIPTV. Vale dal prossimo canale.",
+  "nerd_rewind_player_hint": "Usa la memoria del lettore per i canali live (fino a 600 MiB per tornare indietro, la durata varia con il bitrate). Televideo, analisi del flusso e tornare indietro durante la trasmissione alla TV richiedono il buffer su disco di dopeIPTV. Vale dal prossimo canale.",
   "nerd_epg_multi": "Più guide per una sorgente: metti i loro indirizzi nel suo campo guida, separati da virgole.",
   "nerd_src_epg_shift": "Spostamento della guida",
   "nerd_src_rewrite": "Riscrittura degli indirizzi",

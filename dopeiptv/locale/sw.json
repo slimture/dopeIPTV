@@ -1363,7 +1363,7 @@
   "nerd_adelay": "Kumbuka ucheleweshaji wa sauti kwa kila chaneli",
   "nerd_adelay_hint": "Marekebisho ya ulinganifu wa midomo uliyoweka kwenye kicheza yanahifadhiwa kwa chaneli hiyo.",
   "nerd_rewind_player": "Rudisha nyuma kwenye kumbukumbu ya kicheza",
-  "nerd_rewind_player_hint": "Tumia kumbukumbu ya kicheza kwa chaneli za moja kwa moja (hadi MiB 600 za kurudisha nyuma; muda hutegemea kasi ya biti). Teletext, uchambuzi wa mtiririko, kurudisha nyuma wakati wa kutuma kwenye TV na kurekodi wakati wa kusitisha vinahitaji bafa ya dopeIPTV kwenye diski. Hutumika kuanzia chaneli inayofuata.",
+  "nerd_rewind_player_hint": "Tumia kumbukumbu ya kicheza kwa chaneli za moja kwa moja (hadi MiB 600 za kurudisha nyuma; muda hutegemea kasi ya biti). Teletext, uchambuzi wa mtiririko na kurudisha nyuma wakati wa kutuma kwenye TV vinahitaji bafa ya dopeIPTV kwenye diski. Hutumika kuanzia chaneli inayofuata.",
   "nerd_epg_multi": "Miongozo kadhaa kwa chanzo kimoja: andika anwani zao kwenye sehemu ya mwongozo, zikitenganishwa kwa koma.",
   "nerd_src_epg_shift": "Kusogeza mwongozo",
   "nerd_src_rewrite": "Kuandika upya anwani",
