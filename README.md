@@ -4,7 +4,7 @@
 
 <h1 align="center">dopeIPTV</h1>
 
-<p align="center">A free IPTV player for Linux, macOS and Windows.</p>
+<p align="center">A free IPTV player and home TV server for Linux, macOS and Windows.</p>
 
 <p align="center">
   <a href="https://dopeiptv.org/?ref=github#download"><b>Download</b></a> &nbsp;&nbsp;
@@ -20,9 +20,19 @@
 
 Watch live TV, films and series from the service you already have. It works with Xtream Codes, M3U and Stalker, and with receivers and media servers at home.
 
-There is a full guide, recording, catch-up and multiview, and you can share your channels with the other screens in the house.
+There is a full guide, recording, catch-up and multiview.
 
 No channels are included. Try the demo if you just want to look around.
+
+## One computer, every screen
+
+Turn on the home server and your computer shares its channels, recordings and your own films with the rest of the house. Watch on a phone, an Apple TV, another computer or in a web browser. Other IPTV apps can sign in to it, and Plex, Jellyfin and Emby see it as a TV tuner.
+
+Two people watching the same channel share one connection to your provider. The server also runs without a window, or in Docker on a NAS. [More about the home server](https://dopeiptv.org/server/?ref=github)
+
+## Its own player
+
+Most IPTV apps are built on mpv, VLC or FFmpeg. dopeIPTV has a player written for it from scratch, in Rust. It learns how much buffer each channel needs, and picks up again by itself when a connection drops. [More about dopeplayer](https://dopeiptv.org/player/?ref=github)
 
 ## Install
 
