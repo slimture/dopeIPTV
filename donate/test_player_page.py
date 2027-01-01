@@ -153,7 +153,7 @@ def test_other_players_are_named_only_where_they_were_measured():
 @pytest.mark.parametrize("lang", ["en", "sv", "de", "ar", "fa"])
 def test_the_cards_beside_mpv_and_vlc_say_the_charts_numbers(tmp_path, lang):
     html = _render(tmp_path, "player", lang)
-    part = html[html.index('id="pv-beside"'):html.index('id="pv-plays"')]
+    part = html[html.index('id="pv-beside"'):html.index('id="pv-fast"')]
     rows = [r for n in ("uhd", "cores", "mem_hd", "mem_uhd", "start", "away") for r in _data()["tech"]["charts"]["beside_" + n]["rows"]]
     said = re.findall(r'<span class="pv-cv"><b>([^<]+)</b>', part)
     digits = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫,", "01234567890123456789..")
@@ -226,9 +226,9 @@ def test_the_front_pages_numbers_are_the_measured_ones():
                         round(work["mpv"], 1)], lang
 
 
-def test_what_the_player_page_says_of_pictures_a_second_comes_late():
+def test_the_player_pages_measurements_stand_together_and_pictures_a_second_late():
     page = _read("templates", "player.html")
-    at = [page.index(f'id="pv-{s}"') for s in ("numbers", "beside", "plays", "how", "fast", "cmp", "tests")]
+    at = [page.index(f'id="pv-{s}"') for s in ("plays", "how", "numbers", "beside", "fast", "cmp", "tests")]
     assert at == sorted(at)
 
 
