@@ -1,5 +1,8 @@
 <p align="center">
-  <a href="https://dopeiptv.org/?ref=github"><img src="docs/screenshots/hero.png" width="100%" alt="dopeIPTV. Your TV, on every screen at home. The app with a channel playing, the channel list and what is on next."></a>
+  <a href="https://dopeiptv.org/?ref=github"><picture>
+    <source media="(max-width: 600px)" srcset="docs/screenshots/hero-phone.png">
+    <img src="docs/screenshots/hero.png" width="100%" alt="dopeIPTV. Your TV, on every screen at home. The app with a channel playing, the channel list and what is on next.">
+  </picture></a>
 </p>
 
 <p align="center">A free IPTV player and home TV server for Linux, macOS and Windows.</p>
@@ -73,7 +76,7 @@ docker run -d --name dopeiptv --network host --restart unless-stopped \
 
 <p align="center">
   <a href="https://dopeiptv.org/apple/?ref=github">iPhone and Apple TV</a> &nbsp;·&nbsp;
-  <a href="https://dopeiptv.org/android/?ref=github">Android (beta)</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/android/?ref=github">Android (beta)</a><br>
   <a href="docs/USING.md">Guide</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/transparency/?ref=github">Privacy</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contributing</a>
