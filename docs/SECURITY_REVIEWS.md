@@ -2847,7 +2847,8 @@ Read for the rules above: the window's frame is changed only once the mouse
 button is up, and the pointer's moves are handed over inside the app until
 macOS sends them. Nothing is sent, kept or read from outside; the log's new
 line names a kind of widget and counts moves, never a title or an address.
-No findings. Not tried on a real Mac when this was written.
+No findings. Tried on a real Mac: the dividers can be dragged; macOS sent no
+moves of its own there, so it is the handing over that does it.
 
 ## January 2027 - the shared folders' lists kept over a restart (testing)
 

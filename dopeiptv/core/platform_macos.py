@@ -126,8 +126,9 @@ _HELD_LOOK_MS, _HELD_LATE_LOOKS = 10, 20
 def after_release(then: Callable[[], None]) -> bool:
     """On a Mac, *then* once no mouse button is down: True while one is, and
     *then* is called later. A window whose frame is changed in the middle of a
-    click - a double click is told as its second press comes - never gets the
-    release, and macOS sends it no moves of the pointer afterwards."""
+    click - a double click is told as its second press comes - can lose the
+    release. (That macOS sends no moves after full screen is another matter:
+    it does so either way, media/embedded._MacInputFilter.)"""
     from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtWidgets import QApplication
 

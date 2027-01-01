@@ -105,7 +105,7 @@ for leave in (toggle, w._on_escape):
     assert w.contentsMargins().top() == 0 and w._side.isVisible() and not own
 
 # A double click is told as its second press comes: the window's frame is left
-# alone until the button is up, both ways, or macOS sends no moves afterwards.
+# alone until the button is up, both ways, or the release can be lost.
 down = [False]
 setattr(mac, "button_held", lambda: down[0])
 for now_full in (True, False):

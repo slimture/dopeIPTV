@@ -240,8 +240,7 @@ def test_moves_over_the_picture_alone_are_not_trusted(monkeypatch, request):
 
 
 def test_what_a_double_click_asks_for_waits_until_the_button_is_up(monkeypatch):
-    """A Mac's window changed in the middle of a click never got its release,
-    and no moves of the pointer after it."""
+    """A Mac's window changed in the middle of a click can lose its release."""
     from PyQt6.QtWidgets import QWidget
     held, did = [True], []
     monkeypatch.setattr(platform_macos, "button_held", lambda: held[0])
