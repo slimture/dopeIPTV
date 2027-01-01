@@ -90,8 +90,13 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
                                     picture=picture)))
     readers.shutdown(wait=False)
     shelf.music_step(total, total)
-    if cache and folder.fid not in shelf._unreadable and not shelf._stop.is_set():
+    if cache and not shelf._stop.is_set():
         tracks = [t for t, _ in found]
+        if shelf._unseen.get(folder.fid):
+            # Songs in a folder that did not answer keep their tags.
+            read_now = {t.path for t in tracks}
+            tracks += [t for t in previous if t.path not in read_now
+                       and shelf._unseen_in(folder.fid, t.path)]
         if tracks != previous:
             music.save(cache, tracks)
     return found

@@ -3497,7 +3497,10 @@ redirects to fetch a cover or sound. Never log playback URLs.
   once, and a later reading behind them says `refreshing: true`, whose
   results come with the next load. `left_out` counts folders inside the
   shared ones that could not be opened; the rest is whole and `ready` is
-  true. A server before these two fields sends neither. A complete empty catalogue
+  true - unless no song was found at all, which is `failed`. A folder that
+  did not answer keeps the songs known in it on the list, and the server
+  reads the share again by itself within minutes. A server before these two
+  fields sends neither. A complete empty catalogue
   has `ready: true` and `tracks: 0`. On older servers without `scan` use
   the page's `walking` flag. For a 503 with code `starting`, respect
   `Retry-After` and retry the request while the screen remains visible.

@@ -103,7 +103,7 @@ import stat
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable
 
 from ..core import library, library_kept, nfo
@@ -116,6 +116,13 @@ from . import server_art
 #: not all there is.
 _LEFT_OUT = frozenset({errno.EACCES, errno.EPERM, errno.ENOENT, errno.ENOTDIR,
                        errno.EINVAL, errno.ENAMETOOLONG, errno.ELOOP})
+
+#: A folder that could not be opened is tried again in the same reading after
+#: so many seconds each (a network drive under load, too many files open);
+#: one of ``_LEFT_OUT`` once.
+_AGAIN_S = (1.0, 3.0, 10.0)
+#: A share not read to its end is read again after so long, not at REWALK_S.
+_SOON_S = (120.0, 300.0, 900.0)
 
 K_ON = "nerd_server_library"
 K_FOLDERS = "nerd_server_library_folders"
@@ -489,6 +496,11 @@ class Shelf:
         self._gone: set[str] = set()
         #: The folders inside each shared one that could not be opened.
         self._left_out: dict[str, list[str]] = {}
+        #: The folders this reading has not seen though they may be there:
+        #: what was found in them before stays listed (``_with_old``).
+        self._unseen: dict[str, list[str]] = {}
+        #: How many times in a row a share was not read to its end.
+        self._short: dict[str, int] = {}
         self._limited: set[str] = set()
         self._video_limited: set[str] = set()
         self._limits = (DEFAULT_LIMITS[K_VIDEO_LIMIT], DEFAULT_LIMITS[K_TRACK_LIMIT])
@@ -553,6 +565,8 @@ class Shelf:
         limited = bool(self._limited)
         failed = self._walk_failed or bool(self._unreadable) or limited
         rows = snap.music.rows if snap.music is not None else {}
+        if any(self._left_out.values()) and not rows.get("tracks"):
+            failed = True                   # the music may be in what was left out
         return {"walking": walking, "ready": not walking and not failed, "failed": failed,
                 "limited": limited, "refreshing": reading and whole,
                 "left_out": sum(len(x) for x in self._left_out.values()),
@@ -637,8 +651,9 @@ class Shelf:
         self._unreadable.intersection_update(keep)
         self._limited.intersection_update(keep)
         self._video_limited.intersection_update(keep)
-        for fid in [k for k in self._left_out if k not in keep]:
-            del self._left_out[fid]
+        for by_folder in (self._left_out, self._unseen, self._short):
+            for fid in [k for k in by_folder if k not in keep]:
+                del by_folder[fid]  # type: ignore[attr-defined]
         for fid in [k for k in self._walked if k not in keep]:
             del self._walked[fid]
             self._songs.pop(fid, None)
@@ -659,7 +674,7 @@ class Shelf:
         now = self._clock()
         due = [f for f in folders
                if rescan or f.fid not in self._walked
-               or now - self._walked[f.fid][0] > REWALK_S]
+               or now - self._walked[f.fid][0] > self._again_after(f.fid)]
         self._walk_failed = False
         self._music_step = (1 if due else 0, len(due), 0, 0)
         # Also announce a refresh of unchanged folders (e.g. enabling Music
@@ -705,10 +720,67 @@ class Shelf:
             self._songs[folder.fid] = songs
         self._songs_read += 1
 
+    def _again_after(self, fid: str) -> float:
+        n = self._short.get(fid, 0)
+        return _SOON_S[min(n, len(_SOON_S)) - 1] if n else REWALK_S
+
+    def _walker(self, folder: Folder) -> Any:
+        """os.walk of *folder*, what could not be opened tried again at its
+        end and only then told (``_not_opened``)."""
+        failed: list[OSError] = []
+        yield from os.walk(folder.path, onerror=failed.append)
+        for n, wait in enumerate(_AGAIN_S):
+            again = [e for e in failed if e.filename and (n == 0 or e.errno not in _LEFT_OUT)]
+            if not again:
+                break
+            if self._stop.wait(wait):
+                return
+            failed = [e for e in failed if e not in again]
+            for e in again:
+                yield from os.walk(e.filename, onerror=failed.append)
+        for e in failed:
+            self._not_opened(folder, e)
+
+    def _unseen_in(self, fid: str, path: str) -> bool:
+        key = path_key(path)
+        return any(key == d or key.startswith(d.rstrip(os.sep) + os.sep)
+                   for d in self._unseen.get(fid, ()))
+
+    def _with_old(self, folder: Folder, got: _Found) -> _Found:
+        """*got* and what was known before in the folders that could not be
+        opened now: a drive that did not answer for a moment takes nothing
+        off a device's list. A file is still opened only if it is there."""
+        was = self._walked.get(folder.fid)
+        if was is None or not self._unseen.get(folder.fid):
+            return got
+        films, shows, videos = got
+
+        def more(old: list[Item], new: list[Item]) -> list[Item]:
+            have = {it.iid for it in new}
+            return [it for it in old if it.iid not in have and self._unseen_in(folder.fid, it.path)]
+        films = films + more(was[1], films)
+        videos = videos + more(was[3], videos)
+        by_sid = {s.sid: s for s in shows}
+        for s in was[2]:
+            now = by_sid.get(s.sid)
+            kept = more(s.episodes, now.episodes if now is not None else [])
+            if kept and now is None:
+                shows = [*shows, replace(s, episodes=kept)]
+            elif kept and now is not None:
+                now.episodes = sorted(now.episodes + kept, key=lambda e: (e.season, e.episode, e.path))
+        return films, shows, videos
+
+    def _songs_with_old(self, folder: Folder, songs: list[Any]) -> list[Any]:
+        if not self._unseen.get(folder.fid):
+            return songs
+        have = {it.iid for _t, it in songs}
+        return songs + [row for row in self._songs.get(folder.fid, [])
+                        if row[1].iid not in have and self._unseen_in(folder.fid, row[1].path)]
+
     def _keep(self, folder: Folder, got: _Found) -> None:
         """What was found in *folder*, for the next start."""
         songs = self._songs.get(folder.fid)
-        if self._stop.is_set() or folder.fid in self._unreadable:
+        if self._stop.is_set():
             return
         films, shows, videos = got
         library_kept.save(folder.fid, {
@@ -722,6 +794,8 @@ class Shelf:
         told, and only the share itself gone makes its list unfinished."""
         where = str(e.filename or "")
         root = not where or path_key(where) == path_key(folder.path)
+        if e.errno not in (errno.ENOENT, errno.ENOTDIR):
+            self._unseen.setdefault(folder.fid, []).append(path_key(where or folder.path))
         if root or e.errno not in _LEFT_OUT:
             if folder.fid not in self._unreadable:
                 log.warning("server: a shared folder was not read to its end (%s)",
@@ -740,6 +814,7 @@ class Shelf:
         self._limited.discard(folder.fid)
         self._video_limited.discard(folder.fid)
         self._left_out.pop(folder.fid, None)
+        self._unseen.pop(folder.fid, None)
         if not os.path.isdir(folder.path):
             self._unreadable.add(folder.fid)
             self._gone.add(folder.fid)
@@ -748,7 +823,7 @@ class Shelf:
         state = self._state = library.new_walk(folder.path)
         if self._share_music:
             state["audio_paths"] = []
-        state["walker"] = os.walk(folder.path, onerror=lambda e: self._not_opened(folder, e))
+        state["walker"] = self._walker(folder)
         audio = library.AUDIO_EXTS if self._share_music else ()
         while not self._stop.is_set():
             finished, cut = library.walk_slice(state, seconds=1.0,
@@ -765,13 +840,17 @@ class Shelf:
         films, shows, videos = found_in(folder, state, self.ids)
         for show in shows:
             show.episodes = _plain(show.episodes)
-        got = _plain(films), [x for x in shows if x.episodes], _plain(videos)
+        got = self._with_old(folder, (_plain(films), [x for x in shows if x.episodes], _plain(videos)))
+        if folder.fid in self._unreadable:
+            self._short[folder.fid] = self._short.get(folder.fid, 0) + 1
+        else:
+            self._short.pop(folder.fid, None)
         if self._share_music:
             # The songs may take minutes more: the films do not wait for them.
             self._walked[folder.fid] = (self._clock(), *got)
             self._publish(folders, walking=True)
             from . import server_music
-            self._set_songs(folder, server_music.scan(self, folder, state))
+            self._set_songs(folder, self._songs_with_old(folder, server_music.scan(self, folder, state)))
         self._keep(folder, got)
         return got
 

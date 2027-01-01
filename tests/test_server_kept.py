@@ -126,6 +126,8 @@ def test_one_folder_that_cannot_be_opened_is_left_out_and_the_rest_is_whole(hous
     monkeypatch.setattr(os, "scandir", opened)
     shelf = api.library
 
+    monkeypatch.setattr(sl, "_AGAIN_S", (0.0, 0.0))
+
     def again():
         before = shelf.snapshot().version
         _walked(api, lambda s: s.version != before)
@@ -143,6 +145,50 @@ def test_one_folder_that_cannot_be_opened_is_left_out_and_the_rest_is_whole(hous
     os.rmdir(closed)
     scan = again()
     assert scan["ready"] and not scan["left_out"] and not shelf.left_out()
+
+
+def test_the_music_folder_silent_for_a_moment_takes_no_music_away(house, monkeypatch):
+    """The films were read, the folder with the music did not answer: the
+    phone had no music at all for half an hour."""
+    api, _settings, root = house
+    band, silent = str(root / "Band"), [0]
+    scandir = os.scandir
+
+    def opened(path="."):
+        if str(path) == band and silent[0]:
+            silent[0] -= 1
+            raise OSError(errno.ETIMEDOUT, "no answer", band)
+        return scandir(path)
+    monkeypatch.setattr(os, "scandir", opened)
+    monkeypatch.setattr(sl, "_AGAIN_S", (0.0, 0.0))
+    monkeypatch.setattr(sl, "LOOK_S", 0.05)
+    shelf = api.library
+
+    def again():
+        before = shelf.snapshot().version
+        _walked(api, lambda s: s.version != before)
+        return shelf.music_status(shelf.snapshot())
+    silent[0] = 2                               # it answers the third time
+    scan = again()
+    assert scan["ready"] and scan["tracks"] == 2
+    monkeypatch.setattr(sl, "_SOON_S", (1.0,))
+    silent[0] = 3                               # not in this reading at all
+    scan = again()
+    assert scan["failed"] and scan["tracks"] == 2, "the songs known before went"
+    phone = Client(api, _pair(api)[0])
+    assert phone.call("GET", MUSIC + "tracks")[2]["total"] == 2
+    # Read again soon, by itself.
+    _until(lambda: shelf.music_status(shelf.snapshot())["ready"], "not tried again")
+    # Never read before: what was left out may be all the music there is.
+    shelf.stop(10)
+    library_kept.forget_all()
+    silent[0] = 3
+    monkeypatch.setattr(sl, "_SOON_S", (600.0,))
+    api.library = shelf = sl.Shelf(api, shelf.ids)
+    shelf.start()
+    _until(lambda: shelf.snapshot().films and not shelf.snapshot().walking, "never read")
+    scan = shelf.music_status(shelf.snapshot())
+    assert scan["failed"] and not scan["ready"] and not scan["tracks"]
 
 
 def test_a_drive_that_comes_back_has_its_list_at_once(house, monkeypatch):
