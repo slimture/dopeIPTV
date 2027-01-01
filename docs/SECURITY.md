@@ -183,7 +183,7 @@ requests they send it.
 | Sending the desktop's requests to the server somewhere else - the internet, this computer by a name, a redirect | `core/server_link.parse_address`: an address at home or a home name alone; `_connect`: the connection judged where it landed - at home, core/dest_guard.peer_refusal, offline mode's peer_refusal - before a byte is sent; no redirect followed (a 3xx does not read); the client never fetches an address the server names: a recording by its id, from the pinned server, through the relay |
 | The desktop's token at the home server leaving the computer | `core/server_link.py`: in the settings file alone (0600 in a 0700 folder), registered with the log's mask as it is read, never synced (`core/sync.SETTINGS_DENY`), never in a backup (`core/backup._LEFT_OUT`), never to dopeiptv.org (`core/backup.LOGIN_SETTINGS`, `core/site_out.account_logins`); sent only as `Authorization: Bearer` to the pinned server; never in the address the player opens (`core/server_relay.py`: a key of its own, loopback alone) |
 | Using the relay that plays the server's recordings from another program, account or web page | `core/server_relay.py`: loopback alone, a 192-bit key in every path compared in constant time and masked in the log, a Host not this computer's or a web page's request refused, GET and HEAD with one Range of its own form alone handed on, nothing of the player's headers to the server; it ends itself once nothing has played from it for ten minutes, held only while the in-app player has one of its addresses loaded and closed as that playback ends; a live channel watched through the server read by the rewind buffer under an alias of the relay's own (80 bits from `secrets`, behind the same key), never the server's session id or the token - the session's stream opened with the token from the pinned server (the desktop keeps no stream key), its status alone handed on, the alias forgotten as the channel ends; a file of the server's library and a song of its music the same way, by an id of its own form and a format the app plays alone |
-| The paired home server making this computer open a connection of its own beside the server's, or play something else | `ui/mw_home_watch.py`: a served source's live channel plays through the server's session alone - the player's one way to it the live hook's address of the app's own (its buffer read from the relay, else the relay), and anything that fails there `LiveHookRefused` or the player's `refusal`, said on the video: never its own rewind buffer or the provider's address in its place, the player's own replay of the channel given the same session again (media/embedded.py `_play_source`, `_hook_one_way`; `_live_hook_any`, `_hsw_again`; tests/test_home_watch.py) - a core that cannot start at all hands the stream to the external player as any play, its session ended there and the external play told and asked about as one more connection (`_hsw_core_failed`, `_hsw_external`); a refused channel change leaves the old one playing (`replaces`), never "play anyway" over a full account, nothing asked on the app's reconnect - held and tried again once there is room; the stream switch's own questions asked before the server; Join only a channel the person's lists show, played through their own path (`_chno_rows`, `play_live_channel`), never an address the server names; Stop it on another device only for a computer that may run the server, asked first, never for a kids profile or a channel the lists do not show - those hear only that a device at home holds it; what the server says of a full account read as from outside (core/server_watch.read_holders: bounded, plain text, ids of their own form, a private one by device alone) and shown as words (ui/message_box.py); its counts only decide whether to ask - none fresh, or a limit not known, is asked about; Stop, another profile or another source while the server is asked plays nothing (`_hsw_same`) |
+| The paired home server making this computer open a connection of its own beside the server's, or play something else | `ui/mw_home_watch.py`: a served source's live channel plays through the server's session alone - the player's one way to it the live hook's address of the app's own (its buffer read from the relay, else the relay), and anything that fails there `LiveHookRefused` or the player's `refusal`, said on the video: never its own rewind buffer or the provider's address in its place, the player's own replay of the channel given the same session again (media/embedded.py `_play_source`, `_hook_one_way`; `_live_hook_any`, `_hsw_again`; tests/test_home_watch.py) - a core that cannot start at all says so on the video, its session ended there (`_hsw_core_failed`), and a play in a window of its own is told and asked about as one more connection (`_hsw_external`); a refused channel change leaves the old one playing (`replaces`), never "play anyway" over a full account, nothing asked on the app's reconnect - held and tried again once there is room; the stream switch's own questions asked before the server; Join only a channel the person's lists show, played through their own path (`_chno_rows`, `play_live_channel`), never an address the server names; Stop it on another device only for a computer that may run the server, asked first, never for a kids profile or a channel the lists do not show - those hear only that a device at home holds it; what the server says of a full account read as from outside (core/server_watch.read_holders: bounded, plain text, ids of their own form, a private one by device alone) and shown as words (ui/message_box.py); its counts only decide whether to ask - none fresh, or a limit not known, is asked about; Stop, another profile or another source while the server is asked plays nothing (`_hsw_same`) |
 | A paired device changing what the computer plays, or learning what it plays | `services/server_host.py`: `GET host` and `host.changed` only as that device's lineup names a channel - a private one named to nobody, a channel outside its lineup not at all, a change it may not see not sent (`view`, `told_now`, services/server_events `serve`'s *personal*); `host/play` and `host/stop` only with `control` - never a kids device's (`core/server_devices.shaped`, `set_control`), never this computer's login -, a channel of the device's own lineup through the window's own path, its questions the app's (`409 question`), never left on the screen (ui/mw_server `host_play` through `_phone_do`); the window's answer read as from outside (`clean`); nothing logged of which channel (tests/test_server_host.py) |
 | A paired device changing the home server's settings, or opening its tuner to more devices unseen | `services/server_settings.py` (step 5): `GET`/`PATCH /api/v1/settings` for an `admin` device alone (any other a 403); a PATCH read as from outside and checked as the server's own page checks it - the port 1024-65535 and never the API's own or another of the app's servers' (so the next start never finds the API's port taken and every paired device cut off), tuners 0-64, the padding as recordings bound it, only sources the server has, each once and one served at least, `open` one of its three, at most 32 open hosts and home addresses or this computer's alone, one address an element, at most 32 keys, nothing half taken (`read_changes`, `Invalid`: a 422 naming the key) -, a port in use on the server's computer a 409 before anything is stored (`home_server.bindable`), read-only rows refused (`name`, `api_port`, `vpn_networks`), stored through the host's own save only where it changed, the API's own port never moved, the port row where the server really listens; a wider door, channels for adults, the Xtream output or `/metrics` turned on said back in plain words (`warnings`) and each asked about first on the desktop, No the default (`core/server_admin.widens`, ui/mw_home_admin.py) - the doors core/backup.py keeps apart too (`_SERVER_DOORS`); a widening by a device makes the window on the server's computer say it again on its card, naming the device (`K_OPEN_TOLD` cleared, `K_OPEN_BY`; ui/mw_server._server_open_changed), never marked told by a device, a narrowing closing a card already up; who opened it neither synced (`core/sync.SETTINGS_DENY`) nor in a backup (`core/backup._LEFT_OUT`, the told mark with it); the join's round lock let go by a join that fails before its round, sync looked at again under it; only the changed keys logged, never a value (tests/test_server_settings.py) |
 | The household's sync code leaving the desktop, or the server joining a sync it should not | `POST /api/v1/sync/join` for an `admin` device alone: the code in the body of a request over the pinned TLS alone, never in an address (`core/server_admin.join`), read from this computer's settings - never typed or shown (ui/mw_home_admin.py `do_sync`, asked first); the server takes only the long sync code (the short pair code its own refusal, `pair_code`), keeps it secret at once (`core/sync.keep_secret`: the log's mask, and never itself sent to dopeiptv.org - sync sends only what HKDF makes of it) and logs only that it joined; refused where the server is not the one to sync - the window as host, a standby run, the demo, offline mode, sync already on, a window running on its computer - each with its own code (`join_refusal`); one round at a time with its own sync (`services/server_sync.ROUND`: a second is `busy`); a copy saved long ago only when the person says so (`sync_stale`, `stale_ok`); the round bounded to 120 s, the desktop's wait longer (`JOIN_S`, `JOIN_TIMEOUT`) |
@@ -226,7 +226,8 @@ requests they send it.
   A server plex.tv lists only over plain http (its secure connections off)
   is still asked so: that is its owner's setting.
 - The app's servers speak plain http: [below](#the-home-networks-servers-speak-plain-http).
-- Server mode's tuner endpoints take no token: [below](#the-tuner-endpoints-of-server-mode-take-no-token).
+- Server mode's tuner takes no token from a device the person lets in
+  without it: [below](#the-tuner-without-its-token-when-the-person-lets-a-device-in).
 - "Home" is any private address: [below](#home-means-any-private-address).
 - The web player is plain http, and a browser keeps its key: [below](#the-web-player-a-browser-on-plain-http).
 - Wake the server's magic packet is plain by its nature: it names the
@@ -478,7 +479,7 @@ GitHub Action, a build runner, GitHub itself - or the release key.
 **What is left.**
 
 - [Builds are not yet reproducible](#builds-are-not-yet-reproducible).
-- [The Windows and Linux packages carry no code signature](#the-windows-and-linux-packages-carry-no-code-signature).
+- [The Linux packages carry no code signature](#the-linux-packages-carry-no-code-signature).
 - [The build key signs in jobs that run other people's code](#the-build-key-signs-in-jobs-that-run-other-peoples-code).
 - [Test builds carry every push](#test-builds-carry-every-push).
 - [yt-dlp is trusted by its own signature](#yt-dlp-is-trusted-by-its-own-signature).
@@ -1089,7 +1090,7 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
 - **Watching through the server tells it what this computer plays.** The
   server learns which of its channels this computer watches, and of what
   this computer plays of a served source by itself - a film, an episode,
-  catch-up, an external player - that it plays and its title (at most 120
+  catch-up, a window of its own - that it plays and its title (at most 120
   characters, for the devices that may run the server), so its other
   devices hear the connection is taken: no title while viewing privately
   or in a kids profile, and a private channel is asked for in the server's
@@ -1102,11 +1103,11 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   is played then plays here at once where the last counts showed room -
   said in the status line when those counts are over a minute old - else
   the person is asked, and their Play here holds until the server answers
-  again. An external player opens at once, judged by the counts already
+  again. A window of its own opens at once, judged by the counts already
   at hand beside the player here, and its direct hold reaches the server
   a moment after its own connection to the provider: in that moment
   another device may still be let onto a full account. That hold ends
-  with the external player's process; the player's own ends with its
+  with that window's process; the player's own ends with its
   play. A multiview cell, a cast, a recording over its own connection and
   a download are not told to the server: before they are asked about, its
   counts are asked again when they are over a minute old (0.4 s at most,
@@ -1282,7 +1283,7 @@ While *Reach from away* is on, the API's port is open to the internet:
   not one byte more, and the site says reached or not reached. On the
   site's host its jail may then connect out to a port above 1023 on the
   internet, never to an address of a home or the host's own
-  (dopeiptv-server's `deploy/meet-check.sh`); the check's own rate limit
+  (the site's own `deploy/meet-check.sh`); the check's own rate limit
   keeps it from being anyone's scanner.
 
 ### Sharing one TV schedule with paired devices
@@ -2540,9 +2541,9 @@ person's choice, not a rule - and an old PIN of four goes on working.
 A kids profile plays only what its lists show - never a file on this
 computer, a recording, an address opened by hand, or a row of a category
 the source does not list - however it is asked (`_start_playback`'s one
-door, `ui/mw_profiles._kids_may_play`; since 1.7.4 every external player
-the app starts asks it too, with the kind it plays - the lists' Open
-externally, a recording, a file, a station, Home's titles, a series page's
+door, `ui/mw_profiles._kids_may_play`; since 1.7.4 every window of its
+own the app starts asks it too, with the kind it plays - the lists' Open in
+its own window, a recording, a file, a station, Home's titles, a series page's
 episodes, a web page, before yt-dlp's offer -, held by
 tests/test_kids_external.py), and is left for a grown-up's
 profile and opens Settings only with a grown-up's PIN. A new one made
@@ -2838,7 +2839,8 @@ is a young player, new after 2.0.4, and no one outside the project has gone
 through it. A bug in it is ours to fix: report it
 ([`SECURITY.md`](../SECURITY.md)). With hardware decoding on - it is off by
 default - the video's bytes go to the graphics card's driver (Vulkan or
-VA-API on Linux, Direct3D 11 on Windows) or to macOS (VideoToolbox), whose bugs are theirs.
+VA-API on Linux, Direct3D 11 or Vulkan on Windows) or to macOS (VideoToolbox),
+whose bugs are theirs.
 
 *Why:* a player cannot avoid a decoder.
 
@@ -2879,7 +2881,7 @@ recorded there yet.
 - **The rules.** The security and privacy rules in
   [`AGENTS.md`](../AGENTS.md#security-and-privacy-rules) hold for every
   change, however small; a change that cannot follow one stops and asks.
-  Each rule names where it is already done right. The module table there
+  Each rule names where it is already done right. [`MODULES.md`](MODULES.md)
   says what each module owns.
 - **The tests.** `tests/test_security_rules.py` holds the rules that read
   the whole code base, each exception listed beside it with its reason.

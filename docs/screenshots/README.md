@@ -1,12 +1,14 @@
 # Screenshots
 
-The README's pictures, and the app catalogs' through the AppStream metadata
+The README's top picture, and the app catalogs' pictures through the
+AppStream metadata
 (`packaging/io.github.slimture.dopeIPTV.metainfo.xml`). Keep the file names:
 the metainfo of every release already out points at them on `main`.
 
 | File | What it shows | Where it comes from |
 |---|---|---|
-| `live.png` | **The hero.** The TV place: the channel list with what is on, a channel playing, its programmes later today | `hero-1` |
+| `hero.png`, `hero-phone.png` | The README's top picture, and the one a phone gets in its place | 2000×1280 and 1200×1410 |
+| `live.png` | The TV place: the channel list with what is on, a channel playing, its programmes later today | `hero-1` |
 | `movies.png` | The Movies place: posters, Continue, a film picked with its story and cast | `movies` |
 | `tv-mode.png` | TV mode, with the phone remote beside it | `feat-tv` |
 | `music.png` | Music: an album, and the song playing | `feat-music` |
@@ -14,7 +16,7 @@ the metainfo of every release already out points at them on `main`.
 | `epg-grid.png` | The guide following a category | `feat-c3` |
 | `player.png` | A live channel rewound, the timeshift timeline over it | `feat-c1` |
 | `themes.png` | Settings → Appearance: the themes, the accent colours and the app icons | see below |
-| `download.png` | The README's "Download at dopeiptv.org" button | drawn, see below |
+| `download.png` | A "Download at dopeiptv.org" button, not in the README now | drawn, see below |
 
 The pictures named after a scene are the website's English pictures, made by
 `tools/site_screenshots.py` (see `docs/MAINTAINING.md`) from this release's

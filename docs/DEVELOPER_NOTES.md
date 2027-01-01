@@ -83,8 +83,8 @@ been tried yet.
 ## Embedded player
 
 The embedded player is dopeplayer, the app's own (`player/`): it opens the
-stream, decodes it, plays the sound and draws the picture with OpenGL, or
-Metal on a Mac.
+stream, decodes it, plays the sound and draws the picture with OpenGL, with
+Direct3D 11 on Windows (OpenGL in reserve) or with Metal on a Mac.
 `media/dope_core.py` is the app's side of it: a class `MPV` with properties,
 commands and events, and `MpvRenderContext`. The names are from the player the
 app used until 2.0.4, and so are `_MpvGLWidget`, `mpv` and `_libmpv` elsewhere
@@ -165,9 +165,9 @@ Windows") say a GL window in a window container has no such problem; on
 that driver it had. A pixel larger than the screen is the workaround
 other Qt players found for the same driver behaviour (a
 borderless window of the screen's size plus one pixel). The lasting fix
-would be to present through Direct3D 11 (DXGI's flip model), where this
-cannot happen - which dopeplayer has for HDR alone (`player/src/show/dxgi.rs`):
-all else is drawn with OpenGL.
+is to present through Direct3D 11, which dopeplayer does since 2.1.1
+(`player/src/show/direct3d.rs`), with OpenGL in reserve. The extra row is kept
+whichever of them draws.
 
 Switched off with `DOPEIPTV_VIDEO_THREAD=0` (to find a fault: there is no
 setting, `core/video_mode.py`), or

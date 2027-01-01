@@ -369,7 +369,7 @@ enabled, and the other server if paired to one. The initial role choice
 and client-only view stay on one page.
 - The way in (`set_home_run.choice_card`; shown while this computer is
   neither paired with a server nor one itself): two tiles - Make this
-  computer the server (Start the server: `nerd_server`, asked first as its
+  computer the server (Turn on…: `nerd_server`, asked first as its
   switch is; never for a kids profile) and Use a server you already have
   (Connect…: the pairing form in a window of its own). Each offered again
   in one line at the page's end once the other is set up

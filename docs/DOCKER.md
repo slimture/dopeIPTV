@@ -322,10 +322,12 @@ Both are plain http on 3675, as the tuner: a login or token is readable by
 whoever reads your home network's traffic, and opens only what it is for.
 No new port; on the bridge network the two ports above are all.
 
-Never forward the server's port from the internet. To watch away from home,
-reach the home network over a VPN - WireGuard on the router or Tailscale -
-and list its addresses under the server's other networks (in a container
-with `--other-networks`: "The network" above).
+Never forward the server's port from the internet (3675). To watch away
+from home with a paired device, use `--remote` ("The network" above), which
+opens the API's port alone. For anything else, reach the home network over
+a VPN - WireGuard on the router or Tailscale - and list its addresses under
+the server's other networks (in a container with `--other-networks`: "The
+network" above).
 
 ## Updates and versions
 

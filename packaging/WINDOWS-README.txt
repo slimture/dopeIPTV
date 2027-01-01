@@ -17,7 +17,7 @@ IF SMARTSCREEN OR DEFENDER WARNS YOU
 NO VIDEO INSIDE THE APP
   The built-in player is dopeplayer (dopeplayer.dll in the _internal
   folder). When Windows cannot load it, the app says why under
-  Settings -> Playback ("Embedded playback unavailable: ...").
+  Settings -> Playback ("Nothing can be played here: ...").
   The usual causes:
     - An antivirus quarantined dopeplayer.dll. Follow the warning steps
       above.

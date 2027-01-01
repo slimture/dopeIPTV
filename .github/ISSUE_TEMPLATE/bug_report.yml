@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: dopeIPTV version
-      description: Shown in Help → About dopeIPTV (on a Mac, in the dopeIPTV menu) and at the foot of Settings → General (e.g. 2.1.0).
-      placeholder: "2.1.0"
+      description: Shown in Help → About dopeIPTV (on a Mac, in the dopeIPTV menu) and at the foot of Settings → General (e.g. 2.1.1).
+      placeholder: "2.1.1"
     validations:
       required: true
   - type: dropdown

@@ -1,15 +1,14 @@
 # dopeIPTV's server as the household's hub - design and API
 
 **Status: approved by the maintainer on 6 December 2026, with the
-decisions in section 18; built in the steps of section 17. Steps 1, 2, 3,
-6 and 7 are built, and of step 8 the pairing QR and DNS-SD (section 17
-says where each went its own way); nothing else marked *Proposed* is built
-yet.** This document is dedicated to the public domain
+decisions in section 18; built in the steps of section 17. Steps 1 to
+4, 6 and 7 are built, step 5 but for a few parts it names, and of step 8
+the pairing QR and DNS-SD (section 17 says where each went its own way);
+nothing else marked *Proposed* is built yet.** This document is dedicated to the public domain
 (CC0 1.0): anyone may implement the API from it; dopeIPTV's code stays
 GPL. Sections marked *Today* describe dopeIPTV 1.7.3 and
-the Docker image of server mode (`docs/DOCKER.md`, in the commit that adds
-the image; not yet released). Where a *Today* sentence and the code
-disagree, the code is what runs.
+the Docker image of server mode (`docs/DOCKER.md`).
+Where a *Today* sentence and the code disagree, the code is what runs.
 
 The API this document proposes is meant to be **open from its first
 release**: anyone - the Apple apps (closed source, Swift), an Android TV

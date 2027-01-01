@@ -1,14 +1,15 @@
 # Remote access: the home server from away - a design
 
-Status: **decided 8 December 2026 (section 11); way A being built** -
-its first step is in: the switch, the hidden name, the outside budgets,
-`/info`'s `remote` (section 12).
+Status: **decided 8 December 2026 (section 11); way A and way B
+(WireGuard in the server) are built** - section 12 says what is in and what
+is left. Way C is a later decision (section 9).
 License: CC0, as `docs/design/server-api.md`.
 
 The home server (`docs/design/server-api.md`) answers the home network
-alone today: security rule 7, and `core/home_gate.py` refuses every public
-address. This design opens one door to the internet - the API's port, for
-devices paired at home - and keeps every other door shut. It builds on the
+alone unless *Reach from away* is on: security rule 7, and
+`core/home_gate.py` refuses every public address. This design opens one
+door to the internet - the API's port, for devices paired at home - and
+keeps every other door shut. It builds on the
 maintainer's decisions of 7 December 2026 and on what the Apple apps
 session asked for (both quoted where they decide something).
 
@@ -115,7 +116,7 @@ It introduces; it never carries a stream and never learns who anyone is.
 
 ### 5.1 What it is
 
-A small service beside sync on dopeiptv.org (dopeiptv-server work; the
+A small service beside sync on dopeiptv.org (the site's own work; the
 maintainer deploys): `PUT`, `GET` and `DELETE` of a sealed blob of at most
 2 KiB in a slot, a slot kept 14 days after its last write and refreshed by
 the server every 6 hours or on a change; `whoami` (the address a request
@@ -340,7 +341,7 @@ back on: such a case is said plainly. Decided again after A.
    the person's yes; removed when the switch is turned off.
 3. **The hidden name**: yes.
 4. **The meeting point's host names**: two of their own, one for IPv4 and
-   one for IPv6; the maintainer sets up DNS, dopeiptv-server builds the
+   one for IPv6; the maintainer sets up DNS, the site's side builds the
    service.
 5. **Inside a tunnel**, 3675's plain-http parts reachable as at home: a
    choice, off by default (with WireGuard) - changed 8 December 2026 to
@@ -445,12 +446,12 @@ later; 3675 inside a tunnel.
 
 **The meeting point** (testing, December 2026):
 
-- On dopeiptv.org (dopeiptv-server's `donate/meet.py`, deployed): `whoami`,
+- On dopeiptv.org (the site's `donate/meet.py`, deployed): `whoami`,
   a slot's `GET`, `PUT` and `DELETE`, and the check, as 5.1 and section 6
   say. `whoami` answers over IPv4 alone today - the site has no IPv6 of its
   own yet, so the second host name waits for it. The check is on only where
   the site's host lets its jail connect out to a port on the internet
-  (dopeiptv-server's `deploy/meet-check.sh`, turned on and off from the
+  (the site's own `deploy/meet-check.sh`, turned on and off from the
   host's console), never to an address of a home or this host's own.
 - `core/meet.py`: the slot, the seal key and the write credential by
   HKDF-SHA256 from the find secret and the find master; the blob
