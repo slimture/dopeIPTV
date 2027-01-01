@@ -237,8 +237,9 @@ Platform notes that are easy to forget:
   GitHub keeps the Intel runner until about August 2027, and Apple has
   said macOS 26 is the last for Intel - plan to drop the Intel build then.
 - macOS builds are signed with Solecraft AB's Developer ID and notarised
-  ("macOS signing" below). Windows builds are unsigned (SmartScreen "Run
-  anyway"); the help page and README explain it.
+  ("macOS signing" below). Windows builds are signed in the same company's
+  name ("Windows signing" below); SmartScreen may still ask about a file few
+  have downloaded, and the help page and README explain it.
 - Windows comes two ways: an installer (NSIS, zlib licence -
   `packaging/windows/dopeiptv.nsi`), per user in
   `%LOCALAPPDATA%\Programs\dopeIPTV` without administrator rights, with a
@@ -381,6 +382,7 @@ Only names here - the values are with the owner.
 | Apple Developer Program (Solecraft AB, team `6QR76TBT4J`) | the macOS builds' signature and notarisation - see "macOS signing" below | the .dmg is signed ad hoc and users allow the first start under Privacy & Security |
 | GitHub Actions secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD` | the Developer ID Application certificate with its private key (base64 of the exported .p12) and the export password | as above |
 | GitHub Actions secrets `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | an App Store Connect API team key (Developer access) for `notarytool` | a release fails at notarising - the certificate alone signs but is not enough |
+| Microsoft Artifact Signing (Azure, Solecraft AB: account `solecraft`, certificate profile `solecraft-public`) and the GitHub environment `windows-signing` | the Windows builds' signature - see "Windows signing" below; a monthly fee, no secret kept anywhere | a Windows build stops at signing; files already signed stay valid |
 | GitHub Actions secret `DOPEIPTV_UPDATE_KEY` | dopeIPTV's release signing key (Ed25519, base64): release.yml's `checksums` job and nightly.yml sign each release's `SHA256SUMS` with it (`tools/sign_sums.py`) - only there, never in a build job; its public half is in `dopeiptv/core/update_keys.py` (`UPDATE_KEYS`). Made once with `tools/make_update_key.py`; the only backup is the owner's password manager - see "The release key" below | a release fails at signing; a test build goes out unsigned and the app will not install it |
 | Snap Store account (Ubuntu One, the publisher's) and the name `dopeiptv` | the Snap: registered once at snapcraft.io/register-snap; the store's own dashboard shows its installs (a Snap makes no update check, so dopeiptv.org does not count it) | no Snap in the store; every other package is unaffected |
 | Environment secret `SNAPCRAFT_STORE_CREDENTIALS` (environment `snap-store`) | release.yml's **snap-store** job alone: a login made with `snapcraft export-login --snaps=dopeiptv --channels=edge,stable --acls=package_access,package_push,package_update,package_release` (a year at most, `--expires`), its file's whole text as the secret, the file deleted after. Environment `snap-store`: deployment branches `main` and `testing` and the tag pattern `v*`, no required reviewer (every test build uploads to edge) | nothing uploaded; the run says so |
@@ -635,6 +637,37 @@ or added file, a list copied from an official build, a bundle rebuilt from
 a fork. A fork that takes the check out of the code, or sends "official"
 itself, cannot be stopped by anything in the app - the code is open. And a
 pip install of a fork is "source", like any checkout.
+
+### Windows signing
+
+The `windows-zip` job signs, through Microsoft Artifact Signing, what this
+project builds - `dopeiptv.exe`, `dopeplayer.dll`, `dopeiptv-wg.exe`,
+whisper.cpp's files - before the build manifest lists them, then the
+uninstaller (as NSIS makes it) and the installer: about 20 files a package,
+of the 5,000 a month the fee covers. Test builds are signed like releases.
+
+- **No secret.** The job proves who it is with GitHub's identity token, and
+  Microsoft trusts one subject only:
+  `repo:slimture@155379323/dopeIPTV@1289812729:environment:windows-signing`
+  (the app registration `dopeiptv-github-signing`, role *Artifact Signing
+  Certificate Profile Signer* on the account). The repository's OIDC subject
+  must stay in that form, with the ids
+  (`gh api repos/slimture/dopeIPTV/actions/oidc/customization/sub`:
+  `use_immutable_subject`). The environment lets in `testing` and the tags
+  `v*`. Any other ref, and every fork, builds unsigned packages and says so.
+- **`tools/win_sign.py`** exchanges that token and runs jsign, a build input
+  pinned by its SHA-256 (Microsoft's own action runs on x64 alone and cannot
+  sign the uninstaller inside NSIS). Its settings are at the top of the file.
+- **A timestamp on every file:** the certificates live a few days, the
+  timestamp keeps the signature valid after that, also if the service is
+  given up. `packaging/windows/check_signed.ps1` has Windows itself confirm
+  state, name and timestamp; anything missing ends the build.
+- **SmartScreen** judges each file by how known it is: a signature helps, it
+  does not promise silence. A false alarm is reported at
+  microsoft.com/wdsi/filesubmission.
+- **If a build signed something it should not:** revoke the certificate in
+  the profile's list in Azure, and remove the role assignment to stop all
+  signing at once.
 
 ### macOS signing
 

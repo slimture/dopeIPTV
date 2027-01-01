@@ -2785,3 +2785,14 @@ which takes over by itself; `DOPE_OPENGL` is read from the environment of the
 person who starts the app. The WebM reader lets go of a half-read piece at a
 seek, so bytes of the next are never read as the last one's. No new host,
 secret, data kept or sent, or dependency (no crate).
+
+## January 2027 - the Windows packages are signed (testing)
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| Who may sign | Another branch, a fork or a stolen secret signing in the company's name | high | No secret exists: GitHub's short-lived identity token, one trusted subject (the repository's and the owner's ids, environment `windows-signing`), let in from `testing` and `v*` alone |
+| The build job | PyInstaller and pip's packages run where the identity can be asked for | medium | Left, as for the Mac: packages are pinned by SHA-256, and what signs updates is not in that job; said in `docs/SECURITY.md` |
+| The signing tool | A program from the internet that signs | medium | jsign pinned by its SHA-256 (`build-inputs.json`), given an access token through its environment alone, never as an argument or in a log; not the build key nor the job's identity |
+| Half done | An unsigned or soon invalid file shipped | medium | Windows itself checks state, name and timestamp of every file, the installed uninstaller too; anything else ends the build (`tests/test_win_sign.py`) |
+
+Nothing in the app changed: no new host, data kept or sent by it, or dependency.

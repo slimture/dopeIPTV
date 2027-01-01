@@ -1812,8 +1812,17 @@ jobs:
   windows-zip:
     needs: [ytdlp-pin, wireguard, player]
     name: Windows (${{ matrix.arch }})
+    # Signed in Solecraft AB's name (docs/MAINTAINING.md, "Windows signing"):
+    # the signing service lets in this repository's environment
+    # windows-signing and nothing else, and GitHub lets only testing and the
+    # version tags into it. Anywhere else - a fork, main built by hand - no
+    # environment, and the packages are unsigned.
+    environment: ${{ (github.repository == 'slimture/dopeIPTV' && (github.ref == 'refs/heads/testing' || startsWith(github.ref, 'refs/tags/v'))) && 'windows-signing' || '' }}
     permissions:
       contents: read       # hands its files on; the publish job attaches them
+      id-token: write      # the job's identity, for the signing service
+    env:
+      WIN_SIGN: ${{ (github.repository == 'slimture/dopeIPTV' && (github.ref == 'refs/heads/testing' || startsWith(github.ref, 'refs/tags/v'))) && 'yes' || '' }}
     # Whatever became of the wireguard job: without it, no WireGuard.
     if: ${{ !cancelled() && needs.ytdlp-pin.result == 'success' && (inputs.replace_macos_dmg || '') == '' }}
     runs-on: ${{ matrix.runner }}
@@ -1995,6 +2004,22 @@ jobs:
           find dist/dopeiptv -name whisper-cli.exe -type f | grep . \
             || { echo "::warning::whisper-cli.exe is not in the bundle: subtitles from the sound will not be offered"
                  echo "### ⚠️ whisper-cli.exe is not in the bundle: subtitles from the sound will not be offered (\`packaging/whisper/build.sh\` failed - see its step)" >> "$GITHUB_STEP_SUMMARY"; }
+      - name: jsign, for the Windows signature
+        if: env.WIN_SIGN == 'yes'
+        shell: bash
+        run: |
+          python tools/build_inputs.py fetch jsign "$RUNNER_TEMP/jsign.jar"
+          echo "JSIGN_JAR=$RUNNER_TEMP/jsign.jar" >> "$GITHUB_ENV"
+      - name: Sign the app's own files (Solecraft AB)
+        # Before the manifest, which lists files as they ship. A file that is
+        # not signed, or that Windows does not accept, ends the build.
+        if: env.WIN_SIGN == 'yes'
+        shell: bash
+        run: python -I -S tools/win_sign.py bundle dist/dopeiptv
+      - name: Said - these packages are not signed
+        if: env.WIN_SIGN != 'yes'
+        shell: bash
+        run: echo "::warning::not testing nor a version tag of slimture/dopeIPTV - the Windows packages are unsigned"
       - name: Build manifest - the bundle's own files, signed
         # As on Linux (dopeiptv/core/build_check.py): before the installer
         # and the zip are made of dist/dopeiptv.
@@ -2098,9 +2123,18 @@ jobs:
           [ -n "$MAKENSIS" ] || { echo "::error::makensis not found (Chocolatey did not answer)"; exit 1; }
           "$MAKENSIS" -VERSION
           V4=$(python -c "import sys; p = sys.argv[1].split('.'); print('.'.join((p + ['0'] * 4)[:4]))" "$V")
+          # The uninstaller is made inside the installer: NSIS hands it to
+          # the signing tool before it packs it.
+          SIGN=()
+          if [ "$WIN_SIGN" = yes ]; then
+            SIGN=("-DSIGN=$(cygpath -w "$PWD/tools/win_sign.py")")
+          fi
           "$MAKENSIS" -V3 -DVERSION="$V" -DVERSION4="$V4" -DARCH="$A" \
             -DSRC="$(cygpath -w "$PWD/dist/dopeiptv")" -DICON="$(cygpath -w "$PWD/packaging/dopeIPTV.ico")" \
-            -DOUT="$(cygpath -w "$PWD/dopeIPTV-${V}-windows-${A}-setup.exe")" packaging/windows/dopeiptv.nsi
+            -DOUT="$(cygpath -w "$PWD/dopeIPTV-${V}-windows-${A}-setup.exe")" "${SIGN[@]}" packaging/windows/dopeiptv.nsi
+          if [ "$WIN_SIGN" = yes ]; then
+            python -I -S tools/win_sign.py file "dopeIPTV-${V}-windows-${A}-setup.exe"
+          fi
           ls -la ./*-setup.exe
       - name: Smoke test - install, update over it, start, and remove
         shell: pwsh
@@ -2250,6 +2284,11 @@ jobs:
           if (-not (Test-Path $lnk)) { Write-Error "no Start menu entry"; exit 1 }
           $p = Start-Process -FilePath "$dir\dopeiptv.exe" -ArgumentList "--self-check" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Error "self-check of the installed app failed (exit $($p.ExitCode))"; exit 1 }
+          if ($env:WIN_SIGN -eq "yes") {
+            # As installed: the program and the uninstaller NSIS made.
+            & pwsh -NoProfile -File packaging\windows\check_signed.ps1 $setup "$dir\dopeiptv.exe" "$dir\uninstall.exe"
+            if ($LASTEXITCODE -ne 0) { Write-Error "an installed file is not signed as it should be"; exit 1 }
+          }
           # What the app keeps for the user goes on uninstalling too.
           New-Item -Path "HKCU:\Software\dopeiptv\dopeiptv" -Force | Out-Null
           New-Item -ItemType File -Path "$env:LOCALAPPDATA\dopeiptv\dopeIPTV\cache\marker" -Force | Out-Null

@@ -30,6 +30,8 @@ porting plan; that is in this file's history.)
   whisper-cli and `dopeiptv-wg` beside the app.
 - `packaging/windows/`: the installer. `core/winupdate.py`: the update of an
   installed app.
-- The builds are unsigned: SmartScreen asks the first time.
+- The app's own files, the installer and the uninstaller are signed in
+  Solecraft AB's name (`tools/win_sign.py`); SmartScreen may still ask about a
+  file few have downloaded.
 - A new Windows branch goes behind `sys.platform == "win32"` and does nothing
   elsewhere (`CONTRIBUTING.md`).

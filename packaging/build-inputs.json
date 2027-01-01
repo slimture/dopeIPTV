@@ -22,6 +22,13 @@
         {"url": "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage"}
       ]
     },
+    "jsign": {
+      "what": "jsign 7.7: has Microsoft Artifact Signing sign the Windows files (tools/win_sign.py; a build tool, not shipped). Apache-2.0, from Maven Central, where a published version never changes.",
+      "sha256": "61045bff112a523422fc0a8aa90b45c3606666608ad07b180809adc25dea4db1",
+      "sources": [
+        {"url": "https://repo1.maven.org/maven2/net/jsign/jsign/7.7/jsign-7.7.jar"}
+      ]
+    },
     "appimage-runtime-x86_64": {
       "what": "The static type2 runtime every AppImage starts with (shipped: it is what runs first). AppImage/type2-runtime at fedfad5 (2026-10-19), the one in dopeIPTV 1.6.8.",
       "sha256": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",

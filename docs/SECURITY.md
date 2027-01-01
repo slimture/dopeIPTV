@@ -2762,15 +2762,20 @@ own output.
 
 *Why:* not done yet.
 
-### The Windows and Linux packages carry no code signature
+### The Linux packages carry no code signature
 
-The Windows installer and zip are unsigned (SmartScreen asks), and the
-AppImage, the .deb and the Flatpak carry no signature of their own. The
+The AppImage, the .deb and the Flatpak carry no signature of their own. The
 Mac builds are signed with Solecraft AB's Developer ID, and releases are
-notarised by Apple (test builds are not). The app's own update checks the
-signed checksum list on every system.
+notarised by Apple (test builds are not). On Windows the installer, its
+uninstaller and the files this project builds are signed in Solecraft AB's
+name; Python, Qt and the other libraries in the package keep their makers'
+signatures, or their lack of one. The app's own update checks the signed
+checksum list on every system.
 
-*Why:* Windows code signing is open work (`docs/MAINTAINING.md`).
+*Why:* Linux has no signature its desktops ask for; the signed checksum list
+is there for who wants to check. A signature says who made a file, not that
+it is sound: the Windows one is made in the job that builds the package,
+which has run PyInstaller and pip's packages (next).
 
 ### The build key signs in jobs that run other people's code
 

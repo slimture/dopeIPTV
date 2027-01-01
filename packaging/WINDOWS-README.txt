@@ -9,9 +9,10 @@ IF SMARTSCREEN OR DEFENDER WARNS YOU
   Stop. Keep protection enabled and leave quarantined files in quarantine.
   Check the download against the latest release on https://dopeiptv.org/
   or https://github.com/slimture/dopeIPTV/releases. Compare the ZIP's
-  SHA-256 checksum with the published one. Check the publisher for signed
-  files. If the warning persists, send the version, filename and warning
-  text to support.
+  SHA-256 checksum with the published one. The publisher of dopeiptv.exe
+  and the installer is Solecraft AB (right-click the file -> Properties ->
+  Digital Signatures). If the warning persists, send the version, filename
+  and warning text to support.
 
 NO VIDEO INSIDE THE APP
   The built-in player is dopeplayer (dopeplayer.dll in the _internal

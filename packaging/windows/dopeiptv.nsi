@@ -28,6 +28,13 @@ RequestExecutionLevel user
 !define EXE "dopeiptv.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\dopeIPTV"
 
+; SIGN (tools\win_sign.py, given by release.yml where it may sign): the
+; uninstaller is signed as it is made, before it is packed in here. A
+; signature that fails stops the installer's build.
+!ifdef SIGN
+  !uninstfinalize 'python -I -S "${SIGN}" file "%1"' = 0
+!endif
+
 Name "${APP}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\dopeIPTV"
