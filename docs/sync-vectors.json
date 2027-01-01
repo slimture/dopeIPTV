@@ -48,6 +48,29 @@
       "tls_unchecked",
       "udpxy"
     ],
+    "devices_category": "devices",
+    "devices_again": 86400,
+    "devices_recent": 172800,
+    "devices_name_max": 40,
+    "devices_version_max": 20,
+    "devices_shown": 50,
+    "devices_kinds": [
+      "phone",
+      "tablet",
+      "tv",
+      "computer",
+      "server"
+    ],
+    "devices_platforms": [
+      "ios",
+      "ipados",
+      "tvos",
+      "android",
+      "androidtv",
+      "linux",
+      "macos",
+      "windows"
+    ],
     "pair_salt": "dopeIPTV sync pair v1",
     "pair_aad": "dopeIPTV sync pair v1",
     "pair_format": 1,
@@ -1410,6 +1433,630 @@
           1276066243,
           1138790483,
           2064124245
+        ]
+      }
+    }
+  ],
+  "devices_write": [
+    {
+      "about": "missing: the time now",
+      "in": {
+        "entries": {},
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {
+          "00112233aabbccdd": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "another device's is left alone",
+      "in": {
+        "entries": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {
+          "00112233aabbccdd": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "one second short of a day old: nothing",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798675201,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {}
+      }
+    },
+    {
+      "about": "a day old: written again",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798675200,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {
+          "00112233aabbccdd": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "another value: written at once",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798761595,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.1"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {
+          "00112233aabbccdd": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "taken off by another device, whose clock is a little ahead: back again",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798761660,
+            "d": 1
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {
+          "00112233aabbccdd": {
+            "t": 1798761661,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "exactly a day ahead: still its own, nothing",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798848000,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "00112233aabbccdd",
+        "put": {}
+      }
+    },
+    {
+      "about": "more than a day ahead: a new id, the old one removed",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798848001,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "0123456789abcdef",
+        "put": {
+          "0123456789abcdef": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          },
+          "00112233aabbccdd": {
+            "t": 1798848002,
+            "d": 1
+          }
+        }
+      }
+    },
+    {
+      "about": "removed more than a day ahead: a new id, the old one as it is",
+      "in": {
+        "entries": {
+          "00112233aabbccdd": {
+            "t": 1798848001,
+            "d": 1
+          }
+        },
+        "id": "00112233aabbccdd",
+        "value": {
+          "n": "Living room",
+          "k": "tv",
+          "p": "tvos",
+          "a": "1.2"
+        },
+        "now": 1798761600,
+        "fresh_id": "0123456789abcdef"
+      },
+      "out": {
+        "id": "0123456789abcdef",
+        "put": {
+          "0123456789abcdef": {
+            "t": 1798761600,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "devices_leave": [
+    {
+      "about": "a value",
+      "in": {
+        "entries": {
+          "ffeeddccbbaa0099": {
+            "t": 1797984000,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "ffeeddccbbaa0099",
+        "now": 1798761600
+      },
+      "out": {
+        "put": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761600,
+            "d": 1
+          }
+        }
+      }
+    },
+    {
+      "about": "one ahead of now: a second later than it",
+      "in": {
+        "entries": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761660,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          }
+        },
+        "id": "ffeeddccbbaa0099",
+        "now": 1798761600
+      },
+      "out": {
+        "put": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761661,
+            "d": 1
+          }
+        }
+      }
+    },
+    {
+      "about": "removed already: nothing",
+      "in": {
+        "entries": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761595,
+            "d": 1
+          }
+        },
+        "id": "ffeeddccbbaa0099",
+        "now": 1798761600
+      },
+      "out": {
+        "put": {}
+      }
+    },
+    {
+      "about": "not there: nothing",
+      "in": {
+        "entries": {},
+        "id": "ffeeddccbbaa0099",
+        "now": 1798761600
+      },
+      "out": {
+        "put": {}
+      }
+    }
+  ],
+  "devices_read": [
+    {
+      "about": "this one first, then by time, then by id; a time ahead counts as now; 48 hours is two days",
+      "in": {
+        "own": "00112233aabbccdd",
+        "now": 1798761600,
+        "entries": {
+          "ffeeddccbbaa0099": {
+            "t": 1798761590,
+            "v": {
+              "n": "Phone",
+              "k": "phone",
+              "p": "android",
+              "a": "1.1"
+            }
+          },
+          "00112233aabbccdd": {
+            "t": 1798502400,
+            "v": {
+              "n": "Living room",
+              "k": "tv",
+              "p": "tvos",
+              "a": "1.2"
+            }
+          },
+          "aaaaaaaaaaaaaaaa": {
+            "t": 1898761599,
+            "v": {
+              "n": "Server",
+              "k": "server",
+              "p": "linux",
+              "a": "2.2.0"
+            }
+          },
+          "cccccccccccccccc": {
+            "t": 1798588800,
+            "v": {
+              "n": "B",
+              "k": "tablet",
+              "p": "ipados",
+              "a": "1.2"
+            }
+          },
+          "bbbbbbbbbbbbbbbb": {
+            "t": 1798588800,
+            "v": {
+              "n": "A",
+              "k": "computer",
+              "p": "macos",
+              "a": "2.2.0"
+            }
+          },
+          "dddddddddddddddd": {
+            "t": 1798588801,
+            "v": {
+              "n": "C",
+              "k": "computer",
+              "p": "windows",
+              "a": "2.2.0"
+            }
+          },
+          "eeeeeeeeeeeeeeee": {
+            "t": 1764201600,
+            "v": {
+              "n": "Old",
+              "k": "computer",
+              "p": "linux",
+              "a": "2.2.0"
+            }
+          },
+          "9999999999999999": {
+            "t": 1798761600,
+            "d": 1
+          }
+        }
+      },
+      "out": {
+        "devices": [
+          {
+            "id": "00112233aabbccdd",
+            "n": "Living room",
+            "k": "tv",
+            "p": "tvos",
+            "a": "1.2",
+            "days": 3,
+            "own": true
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaa",
+            "n": "Server",
+            "k": "server",
+            "p": "linux",
+            "a": "2.2.0",
+            "days": null,
+            "own": false
+          },
+          {
+            "id": "ffeeddccbbaa0099",
+            "n": "Phone",
+            "k": "phone",
+            "p": "android",
+            "a": "1.1",
+            "days": null,
+            "own": false
+          },
+          {
+            "id": "dddddddddddddddd",
+            "n": "C",
+            "k": "computer",
+            "p": "windows",
+            "a": "2.2.0",
+            "days": null,
+            "own": false
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbb",
+            "n": "A",
+            "k": "computer",
+            "p": "macos",
+            "a": "2.2.0",
+            "days": 2,
+            "own": false
+          },
+          {
+            "id": "cccccccccccccccc",
+            "n": "B",
+            "k": "tablet",
+            "p": "ipados",
+            "a": "1.2",
+            "days": 2,
+            "own": false
+          },
+          {
+            "id": "eeeeeeeeeeeeeeee",
+            "n": "Old",
+            "k": "computer",
+            "p": "linux",
+            "a": "2.2.0",
+            "days": 400,
+            "own": false
+          }
+        ]
+      }
+    },
+    {
+      "about": "read as from outside: ids of another form and values that are no object passed over, words cleaned and cut, what is not known is none",
+      "in": {
+        "own": "00112233aabbccdd",
+        "now": 1798761600,
+        "entries": {
+          "AAAAAAAAAAAAAAAA": {
+            "t": 1798761600,
+            "v": {
+              "n": "upper case"
+            }
+          },
+          "abc": {
+            "t": 1798761600,
+            "v": {
+              "n": "short"
+            }
+          },
+          "1111111111111111": {
+            "t": 1798761600,
+            "v": "text"
+          },
+          "2222222222222222": {
+            "t": 1798761599,
+            "v": {
+              "n": "  a‮b\u0007   c\n ",
+              "k": "fridge",
+              "p": 7,
+              "a": [
+                "1"
+              ],
+              "x": "later"
+            }
+          },
+          "3333333333333333": {
+            "t": 1798761598,
+            "v": {
+              "n": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+              "k": "phone",
+              "p": "ios",
+              "a": "111111111111111111111"
+            }
+          },
+          "4444444444444444": {
+            "t": 1798761597,
+            "v": {}
+          }
+        }
+      },
+      "out": {
+        "devices": [
+          {
+            "id": "2222222222222222",
+            "n": "ab c",
+            "k": "",
+            "p": "",
+            "a": "",
+            "days": null,
+            "own": false
+          },
+          {
+            "id": "3333333333333333",
+            "n": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "k": "phone",
+            "p": "ios",
+            "a": "11111111111111111111",
+            "days": null,
+            "own": false
+          },
+          {
+            "id": "4444444444444444",
+            "n": "",
+            "k": "",
+            "p": "",
+            "a": "",
+            "days": null,
+            "own": false
+          }
         ]
       }
     }

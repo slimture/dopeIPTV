@@ -11,6 +11,7 @@ under the GPL; nothing here needs it.
 app (`dopeiptv/core/sync.py`, `dopeiptv/core/sync_pair.py`,
 `dopeiptv/ui/mw_sync.py`) and the service at dopeiptv.org (`donate/sync.py`,
 `donate/sync_pair.py` and `donate/donate.py` on the `website` branch).
+Section 7.8 is agreed on (1 January 2027) and in no released version yet.
 Section 14 is a **proposal** for a second implementation, marked as such;
 section 15 lists the questions it leaves open. Where this text and the code
 disagree, the code is what runs and the text is a bug.
@@ -489,6 +490,67 @@ The playlists' logins are here: this category is off unless the person
 turns it on. Some of a playlist's `options` are never taken unasked
 (section 11).
 
+### 7.8 `devices`
+
+The devices that sync with this code, for the person to see. Agreed on 1
+January 2027; versions up to 2.1.1 do not know the category and keep it as
+any other they do not know. It goes along whenever sync is on, and is not
+among the categories a person chooses.
+
+| Entry id | Value |
+|---|---|
+| 16 lowercase hex characters | `{"n": name, "k": kind, "p": platform, "a": the app's version}`, all text |
+
+- **The id** is 8 bytes from a secure random generator, made when the device
+  starts or joins, and a new one with a new code. It is kept on the device
+  alone - in no backup, in no other kind of sync, but kept when a backup is
+  put back on the same device - so that two devices never have one. Never
+  anything of the hardware's, the system's or a store's.
+- **`n`**: at most 40 Unicode code points. Until the person writes one: the
+  kind or the model, never the computer's host name nor the name the system
+  has for the device, which often hold a person's name.
+- **`k`**: `phone`, `tablet`, `tv`, `computer`, or `server` for a home server
+  without a window.
+- **`p`**: `ios`, `ipados`, `tvos`, `android`, `androidtv`, `linux`, `macos`
+  or `windows`.
+- **`a`**: at most 20 code points.
+
+**Writing.** A device writes its own entry, in a round that runs anyway and
+never for its own sake, by the first of these that fits the merged copy:
+
+1. Its entry is missing: written with the time now - never 0, for a device
+   that just joined too.
+2. Its entry, a value or a tombstone, is more than 86 400 s ahead of now (a
+   clock was wrong): the device takes a new id and writes that one with the
+   time now; the old entry, when it is a value, gets a tombstone with its
+   time + 1.
+3. Its entry is a tombstone, has another value, or is 86 400 s old or more:
+   written with the time `max(now, old time + 1)`.
+4. Otherwise nothing is written, so that the list alone never makes devices
+   send and fetch the copy.
+
+**Taking one off.** The person can take another device off the list: a
+tombstone with the time `max(now, old time + 1)`. It shuts nobody out - the
+device has the code and writes itself in again at its next round (3) -, and
+the app says so; a new code does (8.4). A device that stops syncing writes its
+own entry so in a last round. That round failing never keeps anyone from
+stopping.
+
+**Reading.** The entries are another device's words. An id of another form,
+or a value that is no object, is passed over. `n` and `a` are plain text:
+characters of the categories Cc, Cf, Cs, Co, Zl and Zp are taken out, every
+run of spaces is one space, none at the ends, then cut to their length; what
+is no text is empty. A `k` or `p` that is not known is none. Members not
+known are left as they are in the copy. A time ahead counts as now.
+
+This device is shown first, then the one seen last first (at the same time by
+id), at most 50. Under 48 hours is "Recently", for the time can be a day old;
+after that the whole days since, or the date. One not seen for long is still
+shown: it has the code. The app says that devices with an older version are
+not in the list.
+
+Vectors: `devices_write`, `devices_leave`, `devices_read`.
+
 ## 8. A round
 
 ### 8.1 The steps
@@ -881,6 +943,7 @@ app's code makes of it:
 | `settings_entries`, `setting_of` | settings ids per system, and what a computer leaves alone |
 | `seal`, `unseal_refusals` | a copy byte for byte, and what is refused and why |
 | `merge`, `freshness` | the merge and the counter, saved time and staleness |
+| `devices_write`, `devices_leave`, `devices_read` | what a device writes of itself, one taken off, and the list as it is shown (`days` null: "Recently") |
 | `pair_code`, `pair_code_parsing`, `pair_package` | the pair code's values and its package byte for byte |
 | `m3u_channel_ids` | the M3U channel ids of section 14 (computed by the desktop today) |
 

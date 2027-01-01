@@ -2802,3 +2802,10 @@ Nothing in the app changed: no new host, data kept or sent by it, or dependency.
 The rewind row over what the stream's own list names since it was opened: the
 player asks the same host for the same pieces again. No buffer on disk, no new
 host, second connection, secret, data kept or sent, or dependency.
+
+## January 2027 - the format of the list of synced devices (testing)
+
+The format and its rules alone, nothing in the app uses them yet. In the sealed
+copy, so dopeiptv.org reads none of it. A random id, no hardware's; no host
+name, which often holds a person's. Names from other devices are cleaned, cut
+and shown as plain text. No new host, secret or dependency.

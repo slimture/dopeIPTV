@@ -196,6 +196,8 @@ dopeiptv/
                        sent only on Send; the answers to feedback
     sync.py            Settings sync: the sync code, what syncs, merging, the
                        round trip to dopeiptv.org (end-to-end encrypted)
+    sync_devices.py    The devices that sync with each other: what each writes
+                       of itself in the synced copy, and the list read of them
     sync_pair.py       Add another computer: a short one-time code that hands
                        the sync code over, sealed, through dopeiptv.org's
                        memory for ten minutes at most

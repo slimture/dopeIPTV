@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 
 from dopeiptv.core import chacha20poly1305 as aead
-from dopeiptv.core import m3u_ids, sync, sync_pair
+from dopeiptv.core import m3u_ids, sync, sync_devices, sync_pair
 
 ROOT = Path(__file__).resolve().parent.parent
 VECTORS = ROOT / "docs" / "sync-vectors.json"
@@ -60,6 +60,10 @@ def constants() -> dict[str, Any]:
         "meta_category": sync._META, "counter_entry": sync._COUNTER, "saved_entry": sync._SAVED,
         "global_fp": sync.GLOBAL_FP, "profile_entry": sync.PROFILE_ENTRY,
         "held_keys": sorted(sync.HELD_KEYS),
+        "devices_category": sync_devices.CATEGORY, "devices_again": sync_devices.AGAIN_S,
+        "devices_recent": sync_devices.RECENT_S, "devices_name_max": sync_devices.NAME_MAX,
+        "devices_version_max": sync_devices.VERSION_MAX, "devices_shown": sync_devices.SHOWN_MAX,
+        "devices_kinds": list(sync_devices.KINDS), "devices_platforms": list(sync_devices.PLATFORMS),
         "pair_salt": sync_pair._SALT.decode(), "pair_aad": sync_pair._AAD.decode(),
         "pair_format": sync_pair.FORMAT, "pair_blob_len": sync_pair.BLOB_LEN,
         "pair_ttl": sync_pair.TTL, "pair_alphabet": sync_pair.ALPHABET,
@@ -174,6 +178,21 @@ def m3u(v: dict) -> dict:
     return {"keys": keys, "ids": m3u_ids.stable_ids(keys)}
 
 
+def devices_write(v: dict) -> dict:
+    ident, put = sync_devices.write(v["entries"], v["id"], v["value"], v["now"], v["fresh_id"])
+    return {"id": ident, "put": put}
+
+
+def devices_leave(v: dict) -> dict:
+    return {"put": sync_devices.leave(v["entries"], v["id"], v["now"])}
+
+
+def devices_read(v: dict) -> dict:
+    return {"devices": [{"id": d.ident, "n": d.name, "k": d.kind, "p": d.platform,
+                         "a": d.version, "days": d.days, "own": d.own}
+                        for d in sync_devices.read(v["entries"], v["own"], v["now"])]}
+
+
 #: Each section of the file and how its outputs are made from its inputs.
 SECTIONS = {
     "sync_code": sync_code, "sync_code_parsing": parsed_sync, "hkdf_sha256": hkdf,
@@ -181,7 +200,8 @@ SECTIONS = {
     "source_fp": source_fp, "settings_entries": settings_entry, "setting_of": setting_of,
     "seal": sealed, "unseal_refusals": refused, "merge": merged, "freshness": fresh,
     "pair_code": pair_code, "pair_code_parsing": parsed_pair, "pair_package": package,
-    "m3u_channel_ids": m3u,
+    "m3u_channel_ids": m3u, "devices_write": devices_write, "devices_leave": devices_leave,
+    "devices_read": devices_read,
 }
 
 
@@ -234,6 +254,23 @@ def test_seal_byte_for_byte(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_merge_is_the_same_either_way() -> None:
     for v in _load()["merge"]:
         assert sync.merge(v["in"]["b"], v["in"]["a"]) == v["out"]["merged"], v.get("about")
+
+
+def test_what_a_device_writes_wins_the_merge() -> None:
+    """Every write beats the entry it replaces, here and after a merge."""
+    for section in ("devices_write", "devices_leave"):
+        for v in _load()[section]:
+            old = {"v": 1, "c": {"devices": v["in"]["entries"]}}
+            new = {"v": 1, "c": {"devices": v["out"]["put"]}}
+            both = sync.merge(old, new)["c"]["devices"]
+            assert both == {**v["in"]["entries"], **v["out"]["put"]}, v["about"]
+
+
+def test_at_most_fifty_devices_are_shown() -> None:
+    entries = {f"{i:016x}": {"t": 1000 + i, "v": {}} for i in range(80)}
+    shown = sync_devices.read(entries, f"{0:016x}", 5000)
+    assert len(shown) == sync_devices.SHOWN_MAX and shown[0].own
+    assert shown[1].ident == f"{79:016x}"
 
 
 def test_the_package_opens() -> None:
