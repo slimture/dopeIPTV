@@ -9,7 +9,11 @@ original title, an episode's show, the year (``<year>``, else the year of
 ``<premiered>`` or ``<aired>``), the plot (``<plot>``, else ``<outline>``),
 an episode's season and number, and the ids - ``<uniqueid type="tmdb|imdb|
 tvdb">``, ``<tmdbid>``, ``<imdbid>``, ``<id>`` (an IMDb id, or a show's
-TVDB number). Kodi's "URL NFO" too: a file of one line, a TMDB or IMDb
+TVDB number). For a title's page (the home server's answers) what a card does
+not show too: genres, directors, the first ``CAST_MAX`` of the cast, a rating
+out of ten and the length (``genre``, ``director``, ``cast``, ``rating``,
+``minutes``) - not kept between runs, nor a reason to draw a row again.
+Kodi's "URL NFO" too: a file of one line, a TMDB or IMDb
 address (``https://www.themoviedb.org/movie/603``,
 ``https://www.imdb.com/title/tt0133093/``) - after an XML one's end as well
 - whose id is taken by a strict pattern; nothing in it is ever fetched, nor
@@ -24,8 +28,8 @@ it on the pool (``load``). An NFO is somebody else's file (AGENTS.md rule 5):
   a link (``read``: core/picture_files.read_file without following one);
 - XML through expat with no DTD of its own and its declared encoding judged
   first (core/safe_xml.refuse_dtd), at most ``MAX_DEPTH`` levels and
-  ``MAX_ELEMENTS`` elements, only the root's own children read, an
-  element's text kept to ``TEXT_KEPT`` characters while it is read;
+  ``MAX_ELEMENTS`` elements, only the root's own children read (and the
+  names, ratings and length of ``_DEEPER``), an element's text kept to ``TEXT_KEPT`` characters while it is read;
 - numbers through core/num.py and in range (a year ``YEAR_MIN``..
   ``YEAR_MAX``, a season up to ``SEASON_MAX``, an episode up to
   ``EPISODE_MAX``), ids by strict patterns (TMDB's and TVDB's digits, at
@@ -60,7 +64,8 @@ import os
 import re
 import stat
 from collections import OrderedDict
-from dataclasses import dataclass, replace
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from typing import Any
 from xml.parsers import expat
 
@@ -85,6 +90,12 @@ EPISODE_MAX = 9999
 LINES_MAX = 32
 LINE_MAX = 2048
 
+#: The genres, directors and people of the cast taken, a name's most
+#: characters, and the longest a title may last.
+GENRES_MAX, DIRECTORS_MAX, CAST_MAX = 8, 5, 12
+NAME_MAX = 80
+MINUTES_MAX = 1440
+
 MOVIE, SHOW, EPISODE = "movie", "tvshow", "episode"
 KINDS = (MOVIE, SHOW, EPISODE)
 _ROOTS = {"movie": MOVIE, "tvshow": SHOW, "episodedetails": EPISODE}
@@ -92,10 +103,18 @@ _ROOTS = {"movie": MOVIE, "tvshow": SHOW, "episodedetails": EPISODE}
 #: The fields an XML NFO's root has that are read; the rest is passed over.
 _FIELDS = frozenset({"title", "originaltitle", "showtitle", "year", "premiered",
                      "aired", "plot", "outline", "season", "episode", "uniqueid",
-                     "tmdbid", "imdbid", "id"})
+                     "tmdbid", "imdbid", "id", "rating", "runtime"})
+#: The fields there may be several of, and how many are read.
+_SEVERAL = {"genre": GENRES_MAX, "director": DIRECTORS_MAX}
+#: What is read below the root's own children, by its way there.
+_ACTOR = ("actor", "name")
+_RATING = ("ratings", "rating", "value")
+_SECONDS = ("fileinfo", "streamdetails", "video", "durationinseconds")
+_DEEPER = {_ACTOR: CAST_MAX, _RATING: 8, _SECONDS: 1}
 
 _TMDB = re.compile(r"[0-9]{1,10}")
 _IMDB = re.compile(r"tt[0-9]{7,10}")
+_RUNTIME = re.compile(r"\s*([0-9]{1,4})(?:\s*min\.?)?\s*", re.IGNORECASE)
 _DATE = re.compile(r"\s*([0-9]{4})-([0-9]{2})-([0-9]{2})")
 #: Kodi's URL NFO: one address alone on its line, nothing to run away on.
 _TMDB_URL = re.compile(
@@ -131,6 +150,12 @@ class Nfo:
     tmdb: int | None = None         # the title's own: an episode's is the episode's
     imdb: str = ""
     tvdb: int | None = None
+    # For a title's page alone: not in the cache, nor part of what differs.
+    genre: str = field(default="", compare=False)
+    director: str = field(default="", compare=False)
+    cast: str = field(default="", compare=False)
+    rating: float | None = field(default=None, compare=False)
+    minutes: int | None = field(default=None, compare=False)
 
     def says_anything(self) -> bool:
         return bool(self.title or self.original_title or self.show or self.plot
@@ -181,6 +206,38 @@ def _date_year(value: Any) -> int | None:
 def _count(value: Any, most: int) -> int | None:
     n = num.digits(str(value).strip() if isinstance(value, str) else value, 4)
     return n if n is not None and 0 <= n <= most else None
+
+
+def names_line(values: Iterable[Any], most: int) -> str:
+    """The first *most* names of *values* as one line, ", " between them:
+    each a plain line of at most ``NAME_MAX``, one named twice once."""
+    out: list[str] = []
+    for value in values:
+        name = clean_line(value, NAME_MAX).strip(" ,")
+        if name and name not in out:
+            out.append(name)
+            if len(out) >= most:
+                break
+    return ", ".join(out)
+
+
+def rating_of(value: Any, best: Any = None) -> float | None:
+    """A rating out of ten with one decimal, of one out of *best* (10 when
+    it does not say); None for none - 0 is nobody's vote yet."""
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".")
+    top = num.number(best.strip() if isinstance(best, str) else best, 10.0, lo=1, hi=1000) or 10.0
+    n = num.number(value, lo=0, hi=top)
+    return round(n * 10 / top, 1) or None if n else None
+
+
+def minutes_of(value: Any) -> int | None:
+    """A length in whole minutes ("136", "136 min"), 1 to ``MINUTES_MAX``."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    m = _RUNTIME.fullmatch(str(value)[:32]) if isinstance(value, str) else None
+    n = int(m.group(1)) if m else value if isinstance(value, int) else 0
+    return n if 0 < n <= MINUTES_MAX else None
 
 
 def tmdb_id(value: Any) -> int | None:
@@ -338,12 +395,24 @@ def _parse_xml(data: bytes) -> tuple[Nfo | None, bytes]:
     field: list[Any] = [None, None, [], 0]  # its name, its uniqueid type, its text, its length
     found: dict[str, str] = {}
     uniqueids: list[tuple[str, str]] = []
+    several: dict[str, list[str]] = {}
+    way: list[str] = []                     # the names below the root, down to here
+    deep: list[Any] = [None, [], 0]         # the way read below a field, its text, its length
+    votes: list[dict[str, str]] = []        # the attributes of the <ratings> seen
+    deeper: dict[tuple[str, ...], list[Any]] = {}
 
     def start(name: str, attrs: dict[str, str]) -> None:
         count[0] += 1
         depth[0] += 1
         if depth[0] > MAX_DEPTH or count[0] > MAX_ELEMENTS:
             raise _Stop("too deep")
+        if depth[0] > 1:
+            way.append(name.lower())
+            here = tuple(way)
+            if here == _RATING[:2]:
+                votes[:] = [attrs]
+            elif here in _DEEPER and deep[0] is None:
+                deep[0], deep[1], deep[2] = here, [], 0
         if depth[0] == 1:
             kind = _ROOTS.get(name.lower())
             if kind is None:
@@ -351,20 +420,30 @@ def _parse_xml(data: bytes) -> tuple[Nfo | None, bytes]:
             root.append(kind)
         elif depth[0] == 2:
             low = name.lower()
-            if low in _FIELDS:
+            if low in _FIELDS or low in _SEVERAL:
                 kind_attr = attrs.get("type") if low == "uniqueid" else None
                 field[0], field[1], field[2], field[3] = low, kind_attr, [], 0
 
     def end(_name: str) -> None:
+        if deep[0] is not None and tuple(way) == deep[0]:
+            kept = deeper.setdefault(deep[0], [])
+            if len(kept) < _DEEPER[deep[0]]:
+                kept.append(("".join(deep[1]), votes[0] if votes else {}))
+            deep[0] = None
         if depth[0] == 2 and field[0] is not None:
             text = "".join(field[2])
             if field[0] == "uniqueid":
                 if isinstance(field[1], str) and len(uniqueids) < 32:
                     uniqueids.append((field[1].strip().lower(), text))
+            elif field[0] in _SEVERAL:
+                if len(several.setdefault(field[0], [])) < _SEVERAL[field[0]]:
+                    several[field[0]].append(text)
             elif text.strip() and field[0] not in found:
                 found[field[0]] = text
             field[0], field[1], field[2], field[3] = None, None, [], 0
         depth[0] -= 1
+        if way:
+            way.pop()
         if depth[0] == 0:
             end_at[0] = parser.CurrentByteIndex
             raise _Stop("done")
@@ -374,6 +453,10 @@ def _parse_xml(data: bytes) -> tuple[Nfo | None, bytes]:
             piece = data_[:TEXT_KEPT - field[3]]
             field[2].append(piece)
             field[3] += len(piece)
+        elif deep[0] is not None and deep[2] < TEXT_KEPT:
+            piece = data_[:TEXT_KEPT - deep[2]]
+            deep[1].append(piece)
+            deep[2] += len(piece)
 
     parser.buffer_text = True
     parser.StartElementHandler = start
@@ -391,7 +474,24 @@ def _parse_xml(data: bytes) -> tuple[Nfo | None, bytes]:
     rest = data[end_at[0]:]
     close = rest.find(b">")
     rest = rest[close + 1:] if close >= 0 else b""
-    return _fields(kind, found, uniqueids), rest
+    return replace(_fields(kind, found, uniqueids), **_more(found, several, deeper)), rest
+
+
+def _more(found: dict[str, str], several: dict[str, list[str]],
+          deeper: dict[tuple[str, ...], list[Any]]) -> dict[str, Any]:
+    """What a title's page shows beside its plot."""
+    ratings = [(rating_of(text, attrs.get("max")), attrs.get("default", "").lower() == "true")
+               for text, attrs in deeper.get(_RATING, ())]
+    rating = next((n for n, first in ratings if n and first), None) \
+        or next((n for n, _first in ratings if n), None) or rating_of(found.get("rating"))
+    seconds = next((num.digits(t.strip(), 6) for t, _a in deeper.get(_SECONDS, ())), None)
+    return {"genre": names_line((g for text in several.get("genre", ())
+                                 for g in text[:TEXT_KEPT].split(" / ")), GENRES_MAX),
+            "director": names_line(several.get("director", ()), DIRECTORS_MAX),
+            "cast": names_line((t for t, _a in deeper.get(_ACTOR, ())), CAST_MAX),
+            "rating": rating,
+            "minutes": minutes_of(found.get("runtime"))
+            or (minutes_of(max(1, round(seconds / 60))) if seconds else None)}
 
 
 def _fields(kind: str, found: dict[str, str], uniqueids: list[tuple[str, str]]) -> Nfo:

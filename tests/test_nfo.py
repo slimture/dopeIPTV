@@ -499,3 +499,34 @@ def test_what_is_no_nfo_any_more_and_what_cannot_be_reached_are_told_apart(tmp_p
     fifo = tmp_path / "e.nfo"
     os.mkfifo(fifo)
     assert nfo.look(str(fifo)) == (nfo.NOTHING, None)          # never waited on
+
+
+MORE = b"""<movie><title>Heat</title><genre>Crime / Drama</genre><genre>Crime</genre>
+<director>Michael Mann</director><rating>1.0</rating>
+<ratings><rating name="imdb" max="10"><value>8.3</value></rating>
+<rating name="other" max="100" default="true"><value>79</value></rating></ratings>
+<fileinfo><streamdetails><video><durationinseconds>10200</durationinseconds></video></streamdetails></fileinfo>
+<actor><name>Al <b>Pacino</b></name><role>Hanna</role></actor><actor><name>Robert\nDe Niro</name></actor></movie>"""
+
+
+def test_what_a_titles_page_shows():
+    got = nfo.parse(MORE)
+    assert (got.genre, got.director, got.cast) == (
+        "Crime, Drama", "Michael Mann", "Al Pacino, Robert De Niro")
+    assert (got.rating, got.minutes) == (7.9, 170)
+    assert nfo.parse(b"<movie><title>A</title><runtime>136 min</runtime>"
+                     b"<rating>7,4</rating></movie>").minutes == 136
+    assert nfo.parse(b"<movie><title>A</title><rating>7,4</rating></movie>").rating == 7.4
+
+
+def test_what_a_titles_page_shows_is_bounded():
+    many = b"".join(b"<actor><name>N%d %s</name></actor>" % (i, b"x" * 300) for i in range(400))
+    got = nfo.parse(b"<movie><title>A</title>" + many + b"<rating>1e9</rating><runtime>99999</runtime></movie>")
+    assert got.cast.count(",") == nfo.CAST_MAX - 1
+    assert all(len(n) <= nfo.NAME_MAX for n in got.cast.split(", "))
+    assert got.rating is None and got.minutes is None
+
+
+def test_a_rating_or_a_cast_is_no_reason_to_draw_a_row_again():
+    plain = nfo.Nfo(kind=nfo.MOVIE, title="Heat")
+    assert nfo.parse(MORE) == plain and nfo.from_dict(nfo.to_dict(nfo.parse(MORE))) == plain

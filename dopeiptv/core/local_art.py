@@ -8,6 +8,10 @@ the pool; on a share each listing is a round trip) and hands the names in
 - A folder's own picture (``Names.folder``): cover, folder, poster, front or
   album (.jpg, .jpeg, .png), the first of them in that order - an album's
   cover as before, a show's or a film's poster.
+- A wide picture behind a title's page (``Names.wide``): a film's
+  ``<file>-fanart.jpg`` or ``-backdrop.jpg``; a show's folder's, and a
+  film's alone in its folder, ``fanart.jpg``, ``backdrop.jpg`` or
+  ``background.jpg``.
 - A season's folder ("Season 1", "S01", "Staffel 2", "Specials" -
   ``season_number``): its own picture, else in the show's folder Kodi's
   ``season01-poster.jpg`` (``season-specials-poster.jpg`` for Specials),
@@ -43,6 +47,8 @@ PICTURE_EXTS = (".jpg", ".jpeg", ".png")
 #: A folder's own picture, the first found in this order: an album's cover
 #: (what was looked for before #67), then a show's or a film's poster.
 FOLDER_PICTURES = ("cover", "folder", "poster", "front", "album")
+#: A folder's wide picture: Kodi's name, Jellyfin's, Plex's.
+WIDE_PICTURES = ("fanart", "backdrop", "background")
 #: What a show's folder holds and a film's does not.
 SHOW_NFO = "tvshow.nfo"
 #: A film's own NFO when it is alone in its folder (core/nfo.py reads it).
@@ -186,6 +192,17 @@ class Names:
         if mains == [stem] or (len(mains) == 1 and _EXTRA.search(stem)):
             return self.folder()
         return None
+
+    def wide(self, filename: str = "", video_exts: tuple[str, ...] = ()) -> str | None:
+        """The wide picture of the film *filename*, the folder's own where it
+        is alone in it; without one the folder's (a show's)."""
+        if not filename:
+            return self._first(WIDE_PICTURES)
+        stem = os.path.splitext(os.path.basename(filename))[0].lower()
+        hit = self._first((f"{stem}-fanart", f"{stem}-backdrop"))
+        if hit is None and self._mains(tuple(e.lower() for e in video_exts)) == [stem]:
+            hit = self._first(WIDE_PICTURES)
+        return hit
 
     def nfo_for(self, filename: str, episode: bool,
                 video_exts: tuple[str, ...] = ()) -> str | None:

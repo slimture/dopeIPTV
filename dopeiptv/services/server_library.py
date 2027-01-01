@@ -52,6 +52,8 @@ Routes, scope ``watch`` (a kids device as above):
   details (the NFO's plot where there is one).
 - ``GET library/items/<id>/file`` (``HEAD`` too): the file itself, whole
   or the one ``Range`` asked (services/server_rec.serve_file's way).
+- ``GET library/items/<id>/backdrop``, ``GET library/series/<id>/backdrop``:
+  the wide picture behind a title's page;
 - ``GET library/items/<id>/poster``, ``GET library/series/<id>/poster``
   (``HEAD`` too): the picture beside it as a JPEG, at most ``POSTER_SIDE``
   a side, made from at most ``POSTER_READ_MAX`` bytes, kept in memory
@@ -106,7 +108,7 @@ from collections import OrderedDict
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable
 
-from ..core import library, library_kept, nfo
+from ..core import library, library_kept, local_art, nfo, num
 from ..core.file_watch import Played
 from ..core.log import log
 from . import server_art
@@ -158,6 +160,16 @@ EPISODES_MAX = 5000
 POSTER_READ_MAX = 16 * 1024 * 1024
 POSTER_SIDE = 600
 POSTERS_KEPT = 200
+#: A wide picture behind a title's page: made at most a side, kept in memory,
+#: and how long the one beside a title is taken as it was found.
+WIDE_SIDE = 1280
+WIDES_KEPT = 40
+WIDE_S = 300.0
+#: How long a series' answer reads its episodes' NFO files: what is left is
+#: read for the next one.
+EPISODE_NFO_S = 1.5
+#: How long the player is given to say how long a video is.
+LENGTH_S = 2.0
 #: NFO files' words kept in memory at most.
 NFO_KEPT = 2000
 SORTS = ("", "name", "added")
@@ -522,6 +534,9 @@ class Shelf:
         self.on = False
         self.posters: OrderedDict[str, bytes] = OrderedDict()
         self.nfos: OrderedDict[str, nfo.Nfo] = OrderedDict()
+        self.wides: OrderedDict[str, bytes] = OrderedDict()
+        self.wide_at: OrderedDict[str, tuple[float, str]] = OrderedDict()
+        self.lengths: OrderedDict[str, int] = OrderedDict()
         self.art = server_art.Artwork()
         self.lock = threading.Lock()
 
@@ -964,6 +979,10 @@ def _need(api: Any, dev: Any) -> tuple[Shelf, Snapshot, set[str]]:
     return shelf, snap, _visible(snap, dev)
 
 
+def backdrop_path(kind: str, ident: str) -> str:
+    return f"/api/v1/library/{kind}/{ident}/backdrop"
+
+
 def poster_path(kind: str, ident: str) -> str:
     return f"/api/v1/library/{kind}/{ident}/poster"
 
@@ -1162,7 +1181,8 @@ def _series(api: Any, dev: Any, sid: str) -> tuple[Shelf, Series]:
     return shelf, s
 
 
-def _nfo(shelf: Shelf, path: str, role: str) -> nfo.Nfo:
+def _nfo(shelf: Shelf, path: str, role: str, until: float = 0.0) -> nfo.Nfo:
+    """What the NFO at *path* says; past *until* only one read already."""
     from ..core.recording import _inside
     if not path or not any(_inside(f.path, path) for f in shelf.snapshot().folders):
         return nfo.Nfo()
@@ -1171,6 +1191,8 @@ def _nfo(shelf: Shelf, path: str, role: str) -> nfo.Nfo:
         if got is not None:
             shelf.nfos.move_to_end(path)
             return got
+    if until and time.monotonic() >= until:
+        return nfo.Nfo()
     out = nfo.load(path, role) or nfo.Nfo()
     with shelf.lock:
         shelf.nfos[path] = out
@@ -1195,6 +1217,103 @@ def _artwork(shelf: Shelf, src: server_art.Source, entry: Item | Series,
     return "", None
 
 
+def _about(shelf: Shelf, src: server_art.Source, entry: Item | Series,
+           ask: bool = True) -> server_art.About:
+    """What TMDB says of a film or a show; nothing of any other file."""
+    if isinstance(entry, Series):
+        return shelf.art.about(src, "tv", entry.title, "", _nfo(shelf, entry.nfo, nfo.SHOW),
+                               entry.sid, ask)
+    if entry.kind == FILM:
+        return shelf.art.about(src, "vod", entry.title, entry.year,
+                               _nfo(shelf, entry.nfo, nfo.MOVIE), entry.path, ask)
+    return server_art.About()
+
+
+def _wide_file(shelf: Shelf, entry: Item | Series) -> str:
+    """The wide picture beside a film or in a show's folder ("" for none),
+    its folder listed once in ``WIDE_S``."""
+    folder = shelf.snapshot().folder(entry.fid)
+    if isinstance(entry, Series):
+        ident, name = entry.sid, ""
+        where = os.path.dirname(entry.nfo) if entry.nfo else \
+            local_art.show_folder(entry.episodes[0].path) if entry.episodes else ""
+        if folder is not None and not entry.nfo and path_key(where) == path_key(folder.path):
+            return ""                   # loose episodes: the shared folder's own picture
+    else:
+        ident, name, where = entry.iid, os.path.basename(entry.path), os.path.dirname(entry.path)
+        if entry.kind != FILM:
+            return ""
+    if folder is None or not where:
+        return ""
+    now = time.monotonic()
+    with shelf.lock:
+        at, got = shelf.wide_at.get(ident, (0.0, ""))
+        if at and now - at < WIDE_S:
+            return got
+    try:
+        hit = local_art.Names(os.listdir(where)).wide(name, library.VIDEO_EXTS)
+    except OSError:
+        return ""
+    got = os.path.join(where, hit) if hit else ""
+    if got and not _picture_ok(folder, got):
+        got = ""
+    with shelf.lock:
+        shelf.wide_at[ident] = (now, got)
+        shelf.wide_at.move_to_end(ident)
+        while len(shelf.wide_at) > NFO_KEPT:
+            shelf.wide_at.popitem(last=False)
+    return got
+
+
+def _length(api: Any, shelf: Shelf, it: Item) -> int | None:
+    """A video's length in whole minutes as its file says, asked of the
+    player once; None when it does not say within ``LENGTH_S``."""
+    with shelf.lock:
+        got = shelf.lengths.get(it.iid)
+    if got is not None:
+        return got or None
+    folder = shelf.snapshot().folder(it.fid)
+    try:
+        from ..core import own_convert
+        from ..core.recording import _inside
+        if folder is None or not _inside(folder.path, it.path) or not own_convert.available():
+            return None
+        found = own_convert.look(it.path, LENGTH_S)
+    except Exception as e:  # noqa: BLE001 - the answer without it
+        log.debug("server: a file's length not read (%s)", type(e).__name__)
+        return None
+    if found is None:
+        return None                     # a slow disk, or too much at once: asked again
+    seconds = num.number(found[0].seconds, 0.0, lo=0, hi=1e6)
+    minutes = max(1, round(seconds / 60)) if seconds else 0
+    with shelf.lock:
+        shelf.lengths[it.iid] = minutes
+        while len(shelf.lengths) > NFO_KEPT:
+            shelf.lengths.popitem(last=False)
+    return minutes or None
+
+
+def _tell(shelf: Shelf, art: server_art.Source, entry: Item | Series, info: nfo.Nfo,
+          out: dict[str, Any], plot: str) -> None:
+    """A title's page put in *out*: the NFO's words, TMDB's for what it
+    leaves out - asked only when the plot, or both the genre and the cast,
+    are missing."""
+    need = not plot or not (info.genre or info.cast)
+    more = _about(shelf, art, entry, ask=need)
+    out["plot"] = plot or more.plot[:PLOT_MAX] or None
+    if not out["plot"]:
+        out["plot"] = _artwork(shelf, art, entry)[0][:PLOT_MAX] or None
+    out["genre"] = info.genre or more.genre or None
+    out["director"] = info.director or more.director or None
+    out["cast"] = info.cast or more.cast or None
+    out["rating"] = info.rating or more.rating
+    out["minutes"] = info.minutes or more.minutes
+    series = isinstance(entry, Series)
+    ident = entry.sid if isinstance(entry, Series) else entry.iid
+    out["backdrop"] = backdrop_path("series" if series else "items", ident) \
+        if _wide_file(shelf, entry) or more.wide else None
+
+
 def _episode_poster(snap: Snapshot, it: Item, art: server_art.Source) -> str | None:
     show = snap.series.get(it.sid)
     if show and show.fid == it.fid and not it.picture:
@@ -1213,7 +1332,14 @@ def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
         out["name"] = title
     if year and not out.get("year"):
         out["year"] = year
-    out["plot"] = it.plot or plot or _artwork(shelf, art, it)[0][:PLOT_MAX] or None
+    _tell(shelf, art, it, _nfo(shelf, it.nfo, role), out, it.plot or plot)
+    if it.kind == EPISODE:
+        show = shelf.snapshot().series.get(it.sid)
+        if show and show.fid == it.fid and (
+                _wide_file(shelf, show) or _about(shelf, art, show, ask=False).wide):
+            out["backdrop"] = backdrop_path("series", show.sid)
+    if not out["minutes"]:
+        out["minutes"] = _length(api, shelf, it)
     out["resume"] = file_points(api, dev, [it]).get(it.iid)
     return out
 
@@ -1227,12 +1353,16 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
     if title:
         out["name"] = title
     out["year"] = s.year or year or None
-    out["plot"] = s.plot or plot or _artwork(shelf, art, s)[0][:PLOT_MAX] or None
+    _tell(shelf, art, s, _nfo(shelf, s.nfo, nfo.SHOW), out, s.plot or plot)
     seasons: dict[int, list[dict[str, Any]]] = {}
     shown = s.episodes[:EPISODES_MAX]
     where = file_points(api, dev, shown)
+    until = time.monotonic() + EPISODE_NFO_S
     for e in shown:
         view = item_view(e, series_poster=out["poster"])
+        info = _nfo(shelf, e.nfo, nfo.EPISODE, until) if e.nfo else None
+        view["plot"] = e.plot or (info.plot[:PLOT_MAX] if info else "") or None
+        view["minutes"] = info.minutes if info else None
         view["resume"] = where.get(e.iid)
         seasons.setdefault(e.season, []).append(view)
     out["seasons_list"] = [{"season": n, "episodes": eps} for n, eps in sorted(seasons.items())]
@@ -1290,24 +1420,28 @@ def _picture_ok(folder: Folder | None, path: str) -> bool:
     return _inside(folder.path, path)
 
 
-def poster_bytes(shelf: Shelf, folder: Folder | None, path: str) -> bytes | None:
-    """The picture at *path* as a JPEG at most POSTER_SIDE, kept POSTERS_KEPT."""
+def poster_bytes(shelf: Shelf, folder: Folder | None, path: str,
+                 wide: bool = False) -> bytes | None:
+    """The picture at *path* as a JPEG at most POSTER_SIDE, kept POSTERS_KEPT;
+    a *wide* one at most WIDE_SIDE, kept WIDES_KEPT."""
+    kept, most, side = (shelf.wides, WIDES_KEPT, WIDE_SIDE) if wide \
+        else (shelf.posters, POSTERS_KEPT, POSTER_SIDE)
     with shelf.lock:
-        if path in shelf.posters:
-            shelf.posters.move_to_end(path)
-            return shelf.posters[path]
+        if path in kept:
+            kept.move_to_end(path)
+            return kept[path]
     data: bytes | None = None
     if _picture_ok(folder, path):
         from ..core import picture_files
         from . import server_lineup
         raw = picture_files.read_file(path, POSTER_READ_MAX, follow=False)
-        data = server_lineup.to_picture(raw, POSTER_SIDE, "JPEG") if raw else None
+        data = server_lineup.to_picture(raw, side, "JPEG") if raw else None
     if data is None:
         return None                     # a folder asleep has it again in a moment
     with shelf.lock:
-        shelf.posters[path] = data
-        while len(shelf.posters) > POSTERS_KEPT:
-            shelf.posters.popitem(last=False)
+        kept[path] = data
+        while len(kept) > most:
+            kept.popitem(last=False)
     return data
 
 
@@ -1336,6 +1470,36 @@ def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
             raise _picture_busy() from None
     if data is None and entry.picture and folder is not None and not os.path.isdir(folder.path):
         raise _picture_busy()           # its folder does not answer now
+    if data is None:
+        raise _api_error(404, "not_found", "no such picture")
+    server_lineup.serve_png(h, data, method, "image/jpeg")
+
+
+def backdrop(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
+    """``GET library/<items|series>/<id>/backdrop``: the wide picture beside
+    a film or in a show's folder, else TMDB's; an episode's is its show's."""
+    from . import server_lineup
+    entry: Item | Series
+    if kind == "items":
+        shelf, entry = _item(h.api, dev, ident)
+        if entry.kind == EPISODE:
+            show = shelf.snapshot().series.get(entry.sid)
+            if show and show.fid == entry.fid:
+                entry = show
+    else:
+        shelf, entry = _series(h.api, dev, ident)
+    folder = shelf.snapshot().folder(entry.fid)
+    path = _wide_file(shelf, entry)
+    data = poster_bytes(shelf, folder, path, wide=True) if path else None
+    if data is None and folder is not None:
+        url = _about(shelf, shelf.art.source(h.api), entry).wide
+        where = entry.sid if isinstance(entry, Series) else entry.path
+        try:
+            data = shelf.art.wide(url, where, entry.title, WIDE_SIDE) if url else None
+        except server_art.NotNow:
+            raise _picture_busy() from None
+    if data is None and path and folder is not None and not os.path.isdir(folder.path):
+        raise _picture_busy()
     if data is None:
         raise _api_error(404, "not_found", "no such picture")
     server_lineup.serve_png(h, data, method, "image/jpeg")
@@ -1821,6 +1985,9 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         _shelf, it = _item(api, dev, bits[1])
         with api.home.media_traffic.reading(h, dev, "library", played(api, it)):
             serve(h, it, method == "HEAD", alive=still_yours(h, dev, it.iid))
+    elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "backdrop":
+        h._only(method, "GET", "HEAD")
+        backdrop(h, bits[0], bits[1], method, dev)
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
         h._only(method, "GET", "HEAD")
         poster(h, bits[0], bits[1], method, dev)

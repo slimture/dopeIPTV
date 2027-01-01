@@ -34,10 +34,11 @@ def _missed(known: Any) -> bool:
     return type(known) is int and 0 <= int(time.time() // 86400) - known < 30
 
 
-def _poster(url: Any) -> str:
+def _poster(url: Any, wide: bool = False) -> str:
     from ..providers.metadata import TmdbClient
-    if isinstance(url, str) and url.startswith(TmdbClient.IMG_BASE) and re.fullmatch(
-            r"/[a-zA-Z0-9_-]{1,160}\.(?:jpg|jpeg|png|webp)", url[len(TmdbClient.IMG_BASE):]):
+    base = TmdbClient.BACKDROP_IMG_BASE if wide else TmdbClient.IMG_BASE
+    if isinstance(url, str) and url.startswith(base) and re.fullmatch(
+            r"/[a-zA-Z0-9_-]{1,160}\.(?:jpg|jpeg|png|webp)", url[len(base):]):
         return url
     return ""
 
@@ -57,6 +58,70 @@ class Source:
 class Match:
     url: str = ""
     plot: str = ""
+    tmdb: int | None = None
+
+
+@dataclass(frozen=True)
+class About:
+    """What TMDB says of a title, as its page shows it; *wide* the address
+    of its wide picture."""
+    plot: str = ""
+    genre: str = ""
+    director: str = ""
+    cast: str = ""
+    rating: float | None = None
+    minutes: int | None = None
+    wide: str = ""
+
+
+def _rows(value: Any) -> list[dict]:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def about_of(data: dict) -> About:
+    """TMDB's record of a title with its credits, read as from outside."""
+    from ..providers.metadata import TmdbClient
+    people = data.get("credits")
+    people = people if isinstance(people, dict) else {}
+    lasts = data.get("runtime") or data.get("episode_run_time")
+    if isinstance(lasts, list):
+        lasts = lasts[0] if lasts else None
+    return About(
+        nfo.clean_plot(data.get("overview")),
+        nfo.names_line((g.get("name") for g in _rows(data.get("genres"))), nfo.GENRES_MAX),
+        nfo.names_line((c.get("name") for c in _rows(people.get("crew"))
+                        if c.get("job") == "Director"), nfo.DIRECTORS_MAX),
+        nfo.names_line((c.get("name") for c in _rows(people.get("cast"))), nfo.CAST_MAX),
+        nfo.rating_of(data.get("vote_average")), nfo.minutes_of(lasts),
+        _poster(f"{TmdbClient.BACKDROP_IMG_BASE}{data.get('backdrop_path')}", wide=True))
+
+
+def _id_of(hit: dict, kind: str) -> int | None:
+    """A match's own id; none where /find gave a title of the other kind."""
+    says = hit.get("media_type")
+    if says in ("movie", "tv") and says != ("movie" if kind == "vod" else "tv"):
+        return None
+    return nfo.tmdb_id(hit.get("id"))
+
+
+def _search_key(kind: str, name: str, year: str, info: nfo.Nfo | None) -> tuple[str, str, str]:
+    """(what a lookup is known by, the title, the year): the NFO's id wins
+    over its title, its title over the file's; "" for what is not asked."""
+    title = (info.title or info.original_title if info else "") or name
+    if info and info.year:
+        year = str(info.year)
+    if info and info.tmdb:
+        return f"tmdb={kind}:{info.tmdb}", title, year
+    if info and info.imdb:
+        return f"imdb={kind}:{info.imdb}", title, year
+    if re.search(r"[^\W\d_]", title) and not re.search(r"[/\\]|://", title):
+        return f"{kind}:{title}|{year}", title, year
+    return "", title, year
+
+
+def _may_ask(path: str, *titles: str) -> bool:
+    return not offline.on() and not privacy.private_key(path) \
+        and not any(privacy.title_private(t) for t in titles)
 
 
 def _jpeg(url: str, side: int, online: bool) -> bytes | None:
@@ -97,6 +162,7 @@ class Artwork:
         self._local: dict = {}
         self._read_after = 0.0
         self._matches: OrderedDict[str, tuple[float, Match]] = OrderedDict()
+        self._abouts: OrderedDict[str, tuple[float, About]] = OrderedDict()
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._busy: dict[str, threading.Event] = {}
         self._passing: dict[str, tuple[int, float]] = {}
@@ -157,6 +223,124 @@ class Artwork:
             log.debug("server: artwork settings unavailable (%s)", type(e).__name__)
             return Source()
 
+    def _begin(self, key: str) -> bool:
+        """A place for the work named *key*, one at a time and six in all;
+        False when none came free in time. ``_end`` gives it back."""
+        deadline = time.monotonic() + 4
+        while True:
+            with self._lock:
+                pending = self._busy.get(key)
+                if pending is None and len(self._busy) < 6:
+                    self._busy[key] = threading.Event()
+                    return True
+                if pending is None:
+                    pending = next(iter(self._busy.values()))
+            if not pending.wait(max(0, deadline - time.monotonic())):
+                return False
+
+    def _end(self, key: str) -> None:
+        with self._lock:
+            self._busy.pop(key).set()
+
+    def about(self, src: Source, kind: str, name: str, year: str, info: nfo.Nfo | None,
+              path: str, ask: bool = True) -> About:
+        """What TMDB says of a title beside its poster, by the id its NFO or
+        the lookup of its poster gave; what is known already without *ask*.
+        An hour kept, a minute where TMDB did not answer."""
+        key, title, year = _search_key(kind, name, year, info)
+        if not key or not src.key or (info and info.kind == nfo.EPISODE) \
+                or _missed(src.cache.get(key)) or not _may_ask(path, name, title):
+            return About()
+
+        def known() -> About | None:
+            with self._lock:
+                until, got = self._abouts.get(key, (0.0, About()))
+            return got if until > time.monotonic() else None
+        got = known()
+        if got is not None or not ask:
+            return got or About()
+        plot = ""
+        tid = info.tmdb if info else None
+        if not tid:
+            plot, _ = self.resolve(src, kind, name, year, info, path)
+            with self._lock:
+                tid = self._matches.get(key, (0.0, Match()))[1].tmdb
+        if not tid:
+            return About(plot)
+        work = "about " + key
+        if not self._begin(work):
+            return About(plot)
+        try:
+            got = known()
+            if got is not None:
+                return got
+            if not _may_ask(path, name, title):
+                return About()
+            keep = 3600
+            try:
+                from ..providers.metadata import TmdbClient
+                got = about_of(TmdbClient(src.key, poster_timeout=2).title_record(tid, kind))
+            except Exception as e:  # noqa: BLE001 - never include the query or the key
+                log.debug("server: a title's details unavailable (%s)", type(e).__name__)
+                got, keep = About(plot), 60
+            if not _may_ask(path, name, title):
+                return About()
+            with self._lock:
+                self._abouts[key] = (time.monotonic() + keep, got)
+                self._abouts.move_to_end(key)
+                if len(self._abouts) > MATCHES:
+                    self._abouts.popitem(last=False)
+            return got
+        finally:
+            self._end(work)
+
+    def wide(self, url: str, path: str, title: str, side: int) -> bytes | None:
+        """The wide picture at TMDB's *url* (``about``). NotNow as ``resolve``."""
+        if not _poster(url, wide=True):
+            return None
+        work = "wide " + url
+        if not self._begin(work):
+            raise NotNow
+        try:
+            return self._picture(url, side, _may_ask(path, title))
+        except NotNow:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.debug("server: a wide picture unavailable (%s)", type(e).__name__)
+            return None
+        finally:
+            self._end(work)
+
+    def _picture(self, url: str, side: int, online: bool) -> bytes | None:
+        """The picture at *url*, kept; None for none, or for one whose host
+        has not answered ``PASSING_TRIES`` times - before that NotNow."""
+        with self._lock:
+            if url in self._pictures:
+                self._pictures.move_to_end(url)
+                return self._pictures[url]
+        # Its address is known: no key is needed for the picture itself.
+        try:
+            image = _jpeg(url, side, online)
+        except NotNow:
+            with self._lock:
+                now = time.monotonic()
+                times, since = self._passing.get(url, (0, now))
+                if now - since >= PASSING_S:
+                    times, since = 0, now
+                if len(self._passing) > MATCHES:
+                    self._passing.clear()
+                self._passing[url] = (times + 1, since)
+            if times + 1 < PASSING_TRIES:
+                raise
+            return None
+        if image:
+            with self._lock:
+                self._passing.pop(url, None)
+                self._pictures[url] = image
+                if len(self._pictures) > PICTURES:
+                    self._pictures.popitem(last=False)
+        return image
+
     def resolve(self, src: Source, kind: str, name: str, year: str, info: nfo.Nfo | None,
                 path: str, side: int = 0) -> tuple[str, bytes | None]:
         """Get the plot, or the picture at *side*. The NFO's id wins over a
@@ -164,34 +348,16 @@ class Artwork:
         by its own name. NotNow for a picture that may be had in a moment."""
         if not (src.key or src.cache) or (info and info.kind == nfo.EPISODE):
             return "", None
-        title = (info.title or info.original_title if info else "") or name
-        if info and info.year:
-            year = str(info.year)
-        if info and info.tmdb:
-            key = f"tmdb={kind}:{info.tmdb}"
-        elif info and info.imdb:
-            key = f"imdb={kind}:{info.imdb}"
-        elif re.search(r"[^\W\d_]", title) and not re.search(r"[/\\]|://", title):
-            key = f"{kind}:{title}|{year}"
-        else:
+        key, title, year = _search_key(kind, name, year, info)
+        if not key:
             return "", None
-        deadline = time.monotonic() + 4
-        while True:
-            with self._lock:
-                pending = self._busy.get(key)
-                if pending is None and len(self._busy) < 6:
-                    self._busy[key] = threading.Event()
-                    break
-                if pending is None:
-                    pending = next(iter(self._busy.values()))
-            if not pending.wait(max(0, deadline - time.monotonic())):
-                if side:
-                    raise NotNow
-                return "", None
+        if not self._begin(key):
+            if side:
+                raise NotNow
+            return "", None
         try:
             def open_() -> bool:
-                return bool(not offline.on() and not privacy.private_key(path)
-                            and not privacy.title_private(name) and not privacy.title_private(title))
+                return _may_ask(path, name, title)
 
             def allowed() -> bool:
                 return bool(src.key) and open_()
@@ -215,7 +381,8 @@ class Artwork:
                     if not allowed():
                         return "", None
                     hit = Match(_poster(client._poster_url(result.get("poster_path"))),
-                                nfo.clean_plot(result.get("overview")))
+                                nfo.clean_plot(result.get("overview")),
+                                _id_of(result, kind))
                     with self._lock:
                         self._matches[key] = (time.monotonic() + (3600 if hit.url else 300), hit)
                         self._matches.move_to_end(key)
@@ -224,37 +391,11 @@ class Artwork:
             url = url or hit.url
             if not side or not url:
                 return hit.plot, None
-            with self._lock:
-                if url in self._pictures:
-                    self._pictures.move_to_end(url)
-                    return hit.plot, self._pictures[url]
-            # Its address is known: no key is needed for the picture itself.
-            try:
-                image = _jpeg(url, side, open_())
-            except NotNow:
-                with self._lock:
-                    now = time.monotonic()
-                    times, since = self._passing.get(url, (0, now))
-                    if now - since >= PASSING_S:
-                        times, since = 0, now
-                    if len(self._passing) > MATCHES:
-                        self._passing.clear()
-                    self._passing[url] = (times + 1, since)
-                if times + 1 < PASSING_TRIES:
-                    raise
-                return hit.plot, None
-            if image:
-                with self._lock:
-                    self._passing.pop(url, None)
-                    self._pictures[url] = image
-                    if len(self._pictures) > PICTURES:
-                        self._pictures.popitem(last=False)
-            return hit.plot, image
+            return hit.plot, self._picture(url, side, open_())
         except NotNow:
             raise
         except Exception as e:  # noqa: BLE001 - never include the query or the key
             log.debug("server: library artwork unavailable (%s)", type(e).__name__)
             return "", None
         finally:
-            with self._lock:
-                self._busy.pop(key).set()
+            self._end(key)

@@ -29,6 +29,9 @@ MOVIE = """<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
   <thumb aspect="poster">https://image.tmdb.org/t/p/original/poster.jpg</thumb>
   <fanart><thumb>https://image.tmdb.org/t/p/original/fanart.jpg</thumb></fanart>
   <actor><name>Sigourney Weaver</name><role>Ripley</role></actor>
+  <genre>Horror / Science Fiction</genre><director>Ridley Scott</director><runtime>117</runtime>
+  <ratings><rating name="imdb" max="10" default="true"><value>8.5</value></rating></ratings>
+  <fileinfo><streamdetails><video><durationinseconds>7020</durationinseconds></video></streamdetails></fileinfo>
 </movie>
 https://www.themoviedb.org/movie/348-alien
 """
@@ -55,7 +58,8 @@ URLS = ("https://www.themoviedb.org/movie/603-the-matrix\n",
         "http://m.imdb.com/title/tt0133093/?ref_=x\nhttps://www.themoviedb.org/tv/1399\n")
 VOCAB = ("movie", "tvshow", "episodedetails", "title", "originaltitle", "showtitle", "year",
          "premiered", "aired", "plot", "outline", "season", "episode", "uniqueid", "tmdbid",
-         "imdbid", "id", "type", "tmdb", "imdb", "tvdb", "thumb", "fanart", "tt0133093", "603")
+         "imdbid", "id", "genre", "director", "runtime", "actor", "name", "ratings", "rating",
+         "value", "max", "type", "tmdb", "imdb", "tvdb", "thumb", "fanart", "tt0133093", "603")
 
 
 def _held(info: object) -> str | None:
@@ -76,6 +80,17 @@ def _held(info: object) -> str | None:
             return f"{name} not one plain line: {v!r}"
     if not isinstance(info.plot, str) or len(info.plot) > nfo.PLOT_MAX or "\x00" in info.plot:
         return f"plot {info.plot!r}"[:300]
+    for name, people in (("genre", nfo.GENRES_MAX), ("director", nfo.DIRECTORS_MAX),
+                         ("cast", nfo.CAST_MAX)):
+        v = getattr(info, name)
+        if not isinstance(v, str) or len(v) > people * (nfo.NAME_MAX + 2) \
+                or any(ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f for c in v):
+            return f"{name} {v!r}"[:300]
+    if info.rating is not None and not (type(info.rating) is float and 0 < info.rating <= 10):
+        return f"rating {info.rating!r}"
+    if info.minutes is not None and not (type(info.minutes) is int
+                                         and 0 < info.minutes <= nfo.MINUTES_MAX):
+        return f"minutes {info.minutes!r}"
     if info.year is not None and not (type(info.year) is int and nfo.YEAR_MIN <= info.year <= nfo.YEAR_MAX):
         return f"year {info.year!r}"
     for name, most in (("season", nfo.SEASON_MAX), ("episode", nfo.EPISODE_MAX)):

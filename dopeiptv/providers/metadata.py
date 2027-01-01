@@ -146,6 +146,10 @@ def picture_urls(details: Any) -> list[str]:
         urls += [c.get("profile_url") for c in cast if isinstance(c, dict)]
     return [u for u in urls if isinstance(u, str) and u]
 
+#: The most of a title's record with its credits that is read.
+RECORD_MAX = 4 * 1024 * 1024
+
+
 class TmdbClient:
     """Thin wrapper around the TMDB v3 search/details endpoints."""
 
@@ -222,6 +226,25 @@ class TmdbClient:
             return {}
         r.raise_for_status()
         data = r.json()
+        return data if isinstance(data, dict) else {}
+
+    def title_record(self, tmdb_id: object, kind: str) -> dict:
+        """TMDB's own record of title *tmdb_id* with its credits, in one
+        request with the key and the id alone ({} for none): what a shared
+        title's page shows that its files do not say."""
+        from ..core import safe_json
+        from .epg import read_capped
+        tid = nfo.tmdb_id(tmdb_id)
+        if tid is None:
+            return {}
+        endpoint = "movie" if kind == "vod" else "tv"
+        with requests.get(f"{self.BASE}/{endpoint}/{tid}",
+                          params={"api_key": self.api_key, "append_to_response": "credits"},
+                          timeout=self.poster_timeout, allow_redirects=False, stream=True) as r:
+            if r.status_code == 404:
+                return {}
+            r.raise_for_status()
+            data = safe_json.loads(read_capped(r, limit=RECORD_MAX))
         return data if isinstance(data, dict) else {}
 
     def poster_by_imdb(self, imdb_id: object, kind: str) -> str:

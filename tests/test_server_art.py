@@ -120,7 +120,8 @@ def test_local_poster_and_plot_win_and_home_videos_never_leave(home):
         path = "/api/v1/library/items/" + video["id"]
         assert lib._get(api, token, path + "/poster")[0] == 404
         assert c.call("GET", path)[2]["plot"] is None
-    assert not calls
+    # The film's NFO names no cast: its title alone is asked about.
+    assert [kw["params"]["query"] for _, kw in calls] == ["Heat"]
 
 
 def test_movie_id_and_strict_year_search_and_concurrent_reads(home, monkeypatch):

@@ -2905,3 +2905,14 @@ folder or the picture's host does not answer, no longer that there is none. A
 picture whose TMDB address this computer already knows is fetched without a
 key, from the same host the transparency page lists, never offline, for what
 plays privately or with artwork off. No new host, secret or dependency.
+
+## January 2027 - genre, cast, rating and a wide picture for shared files (testing)
+
+The page of a shared film or show carries what its NFO says of them, read by
+the bounded reader there was, as plain text cut to length. What the NFO lacks
+is asked of TMDB, which already was asked for its plot and poster: by the
+title's id alone, its answer held to 4 MB and read as from outside, only with
+TMDB on, never offline, for what plays privately, or for a video of one's own.
+A wide picture is opened only inside the shared folder, never through a link,
+and leaves as a picture made again. A device sees it of what it may see
+alone. No new host, secret or dependency.
