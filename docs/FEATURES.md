@@ -262,3 +262,28 @@
 - **Country flags** beside category names (flag emoji, "SE | …" style prefixes and a country's name), drawn from bundled SVGs so they look the same on every system; Settings → Appearance → Lists → **Show flags in the categories** turns them off, and each category is then named exactly as the provider writes it
 
 - **Server page**. The first approval after opening the page locally has its own dialog so the browser can regain focus. Watching now shows the device name and type where available, address, time and data per active stream or file response. The total is media sent to clients since the server started, in decimal MB, GB or TB. It includes completed transfers. The server keeps no traffic history.
+
+## What dopeIPTV will not do
+
+Written down so nobody has to ask:
+
+- **No channels.** dopeIPTV plays what you bring - your provider, your
+  boxes, your files. It ships no channel lists and recommends no provider;
+  the demo plays a few free, legal test streams and nothing else.
+- **No breaking of encryption.** No card sharing or softcam, and no way
+  around Widevine, PlayReady or FairPlay: a channel protected that way is
+  recognised and not played. ClearKey keys that your own source hands over
+  are used as the source means them to be - that is no circumvention.
+- **No plugins inside the app.** Code from elsewhere running in the app
+  could do anything the app can. Automation is done from outside - webhooks,
+  MQTT and Home Assistant, the remote API - and the server's API and event
+  stream are made for that.
+- **No server open to the internet.** dopeIPTV's servers answer the home
+  network. Away from home your devices come in through the home server's
+  own WireGuard tunnel - one UDP port that answers nothing but the devices
+  you let in - or, with Reach from away, to its API alone, which answers
+  nothing without a paired device's hidden name. Both are off until you
+  turn them on.
+- **No tracking.** No account, no ads, no analytics of what you watch -
+  [SECURITY.md](SECURITY.md) and the site's "Audit us" page say exactly what does
+  leave your computer, and why.
