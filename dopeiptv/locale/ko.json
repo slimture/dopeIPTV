@@ -3257,6 +3257,7 @@
   "srv_page_title": "dopeIPTV 서버",
   "srv_in_use": "튜너 {total}개 중 {n}개 사용 중",
   "srv_watching": "지금 시청 중",
+  "srv_through_here": "이 컴퓨터를 통해 시청 중",
   "srv_traffic": "서버 시작 이후 전송량",
   "srv_desktop": "컴퓨터",
   "srv_phone": "휴대폰",

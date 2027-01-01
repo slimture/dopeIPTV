@@ -2561,6 +2561,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_page_title": {"en": "dopeIPTV server"},
     "srv_in_use": {"en": "{n} of {total} tuners in use"},
     "srv_watching": {"en": "Watching now"},
+    "srv_through_here": {"en": "Watching through this computer"},
     "srv_traffic": {"en": "Sent since server start"},
     "srv_desktop": {"en": "Desktop"},
     "srv_phone": {"en": "Phone"},

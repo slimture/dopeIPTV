@@ -3257,6 +3257,7 @@
   "srv_page_title": "Servidor dopeIPTV",
   "srv_in_use": "{n} de {total} sintonizadores em uso",
   "srv_watching": "Assistindo agora",
+  "srv_through_here": "Assistindo por este computador",
   "srv_traffic": "Enviado desde o início do servidor",
   "srv_desktop": "Computador",
   "srv_phone": "Celular",

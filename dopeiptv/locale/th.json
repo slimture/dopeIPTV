@@ -3257,6 +3257,7 @@
   "srv_page_title": "เซิร์ฟเวอร์ dopeIPTV",
   "srv_in_use": "ใช้จูนเนอร์ {n} จาก {total}",
   "srv_watching": "กำลังดูอยู่",
+  "srv_through_here": "กำลังดูผ่านคอมพิวเตอร์เครื่องนี้",
   "srv_traffic": "ส่งตั้งแต่เริ่มเซิร์ฟเวอร์",
   "srv_desktop": "คอมพิวเตอร์",
   "srv_phone": "โทรศัพท์",

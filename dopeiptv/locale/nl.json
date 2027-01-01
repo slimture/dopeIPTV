@@ -3257,6 +3257,7 @@
   "srv_page_title": "dopeIPTV-server",
   "srv_in_use": "{n} van {total} tuners in gebruik",
   "srv_watching": "Nu aan het kijken",
+  "srv_through_here": "Kijkt via deze computer",
   "srv_traffic": "Verzonden sinds de serverstart",
   "srv_desktop": "Computer",
   "srv_phone": "Telefoon",

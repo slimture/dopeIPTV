@@ -447,6 +447,9 @@ class Restreamer:
         self._stop = threading.Event()
         #: Told what happens (``_tell``): (kind, what) - None, nothing told.
         self.on_event: Callable[[str, dict[str, Any]], None] | None = None
+        #: Told that who watches may have changed, under the lock: it only
+        #: notes it, and asks ``status`` later (ui/mw_serving.py).
+        self.on_watch: Callable[[], None] | None = None
         self._thread = threading.Thread(target=self._tick, name="restream", daemon=True)
         self._thread.start()
 
@@ -457,6 +460,12 @@ class Restreamer:
         its viewers and the connections in use - the tuners in all only with
         ``tuners.changed`` (``total`` is the host's to work out: not asked
         on every join and leave). Never raises."""
+        watch = self.on_watch
+        if watch is not None:
+            try:
+                watch()
+            except Exception as e:  # noqa: BLE001 - never in a stream's way
+                log.debug("restream: a change not told: %s", e)
         hook = self.on_event
         if hook is None:
             return

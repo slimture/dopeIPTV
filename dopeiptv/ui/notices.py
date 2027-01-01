@@ -475,15 +475,16 @@ class NoticeHub(QObject):
         return msg.id
 
     def note(self, text: str, *, ms: int | None = None, key: str | None = None,
-             level: str = "info") -> None:
+             level: str = "info", keep: bool = True) -> None:
         """Passing words: the line says them for *ms*, then they are gone
-        (the history keeps them). A note while the video fills the screen is
+        (the history keeps them - not with *keep* False). A note while the video fills the screen is
         no news later on the line: dropped there."""
         text = for_people(str(text or "")).strip()
         if not text:
             return
-        self._say(text)
-        self._record(level if level in LEVELS else "info", text)
+        if keep:
+            self._say(text)
+            self._record(level if level in LEVELS else "info", text)
         if self._held:
             return
         self._note = (text, key)

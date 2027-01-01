@@ -72,6 +72,31 @@ def _close(r, pool) -> None:
     pool.close_all(wait=2.0)
 
 
+def test_on_watch_hears_who_comes_and_goes(tmp_path):
+    """The window's line (ui/mw_serving.py) is told without the API's hook,
+    and one that fails is never in a stream's way."""
+    r, pool, _told = _restream(tmp_path, None)
+    heard: list[int] = []
+    r.on_event = None
+    r.on_watch = lambda: heard.append(len(heard))
+    try:
+        v = r.watch("p1", "7", URL.format(7), "192.168.1.30", "News", device="Phone",
+                    device_id="d_1")
+        assert heard, "a device came"
+        assert r.status()["channels"][0]["viewers"][0]["device"] == "Phone"
+        n = len(heard)
+        r.leave(v)
+        assert len(heard) > n, "it went"
+
+        def broken() -> None:
+            raise RuntimeError("no window")
+        r.on_watch = broken
+        assert r.watch("p1", "8", URL.format(8), "192.168.1.30", "Sport", device="Phone",
+                       device_id="d_1")
+    finally:
+        _close(r, pool)
+
+
 def test_a_private_session_is_named_nowhere_and_never_on_the_disk(tmp_path, memory, caplog):
     r, pool, told = _restream(tmp_path, memory)
     caplog.set_level(logging.INFO)

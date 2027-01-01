@@ -319,6 +319,8 @@ class _BusyMixin:
             self._activity_line.update()
             self._activity_float.update()
             self._notice_bell.update()
+        if getattr(self, "_serving", None) is not None:
+            self._serving.update()
 
     # -- the list's work ----------------------------------------------------------
 

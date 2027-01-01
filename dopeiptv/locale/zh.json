@@ -3257,6 +3257,7 @@
   "srv_page_title": "dopeIPTV 服务器",
   "srv_in_use": "已占用 {n}/{total} 个调谐器",
   "srv_watching": "正在观看",
+  "srv_through_here": "正在通过这台电脑观看",
   "srv_traffic": "服务器启动以来已发送",
   "srv_desktop": "电脑",
   "srv_phone": "手机",

@@ -3257,6 +3257,7 @@
   "srv_page_title": "خادم dopeIPTV",
   "srv_in_use": "{n} من {total} موالفات قيد الاستخدام",
   "srv_watching": "يُشاهَد الآن",
+  "srv_through_here": "يُشاهَد عبر هذا الحاسوب",
   "srv_traffic": "البيانات المرسلة منذ بدء الخادم",
   "srv_desktop": "حاسوب",
   "srv_phone": "هاتف",

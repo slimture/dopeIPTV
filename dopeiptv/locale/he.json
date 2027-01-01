@@ -3257,6 +3257,7 @@
   "srv_page_title": "שרת dopeIPTV",
   "srv_in_use": "{n} מתוך {total} טיונרים בשימוש",
   "srv_watching": "צופים עכשיו",
+  "srv_through_here": "צפייה דרך המחשב הזה",
   "srv_traffic": "נשלח מאז הפעלת השרת",
   "srv_desktop": "מחשב",
   "srv_phone": "טלפון",

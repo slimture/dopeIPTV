@@ -3257,6 +3257,7 @@
   "srv_page_title": "dopeIPTV sunucusu",
   "srv_in_use": "{total} tuner'dan {n} tanesi kullanımda",
   "srv_watching": "Şu an izlenenler",
+  "srv_through_here": "Bu bilgisayar üzerinden izleniyor",
   "srv_traffic": "Sunucu başladığından beri gönderilen",
   "srv_desktop": "Bilgisayar",
   "srv_phone": "Telefon",

@@ -3257,6 +3257,7 @@
   "srv_page_title": "Máy chủ dopeIPTV",
   "srv_in_use": "{n}/{total} bộ thu đang dùng",
   "srv_watching": "Đang xem",
+  "srv_through_here": "Đang xem qua máy tính này",
   "srv_traffic": "Đã gửi từ khi máy chủ khởi động",
   "srv_desktop": "Máy tính",
   "srv_phone": "Điện thoại",

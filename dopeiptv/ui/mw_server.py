@@ -56,6 +56,7 @@ from ..core.privacy import for_log
 from ..core.restream import channel_key
 from ..i18n import tr
 from .mw_remote import _Bridge, _Job
+from .mw_serving import _ServingMixin
 
 #: Seconds of history a server-only buffer keeps in the player's pool.
 SERVER_KEEP_S = 120.0
@@ -301,7 +302,7 @@ def server_wanted(settings: Any) -> bool:
     return switched_on(settings)
 
 
-class _ServerMixin:
+class _ServerMixin(_ServingMixin):
     _server_movie: Any = None
     _home: Any = None
     _home_host: _WindowHost | None = None
@@ -461,6 +462,7 @@ class _ServerMixin:
         srv.on_web_ask = self._server_web_heard
         srv.on_tuner_ask = self._server_tuner_heard
         self._server_host_listen()
+        self._serving_listen(srv)
         self._server_api_start(srv)
         if p is not None and callable(shared):
             self._server_hook_sync(p, True)
@@ -699,6 +701,7 @@ class _ServerMixin:
         self._home_start_since = 0.0
         srv, self._home = self._home, None
         self._home_taken = self._home_offer = 0
+        self._serving_end(srv)
         if self.__dict__.get("_open_card_up"):
             # Server mode off: the card goes too, unanswered - said again
             # when it next runs so.

@@ -2809,3 +2809,12 @@ The format and its rules alone, nothing in the app uses them yet. In the sealed
 copy, so dopeiptv.org reads none of it. A random id, no hardware's; no host
 name, which often holds a person's. Names from other devices are cleaned, cut
 and shown as plain text. No new host, secret or dependency.
+
+## January 2027 - who watches through this computer, in its window (testing)
+
+Shown in the server's own window alone; nothing is sent, kept or logged - the
+passing note of a device that comes is in no history either. What is
+watched privately has neither name nor device, and nothing is named to a kids
+profile, nor while the parental lock is shut or a profile is to be picked (looked
+at again every two seconds). Device and channel names are painted as plain text.
+No new host, secret or dependency.

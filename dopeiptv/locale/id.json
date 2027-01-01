@@ -3257,6 +3257,7 @@
   "srv_page_title": "Server dopeIPTV",
   "srv_in_use": "{n} dari {total} tuner dipakai",
   "srv_watching": "Sedang ditonton",
+  "srv_through_here": "Ditonton lewat komputer ini",
   "srv_traffic": "Terkirim sejak server dimulai",
   "srv_desktop": "Komputer",
   "srv_phone": "Ponsel",

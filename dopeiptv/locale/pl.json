@@ -3257,6 +3257,7 @@
   "srv_page_title": "Serwer dopeIPTV",
   "srv_in_use": "Zajęte tunery: {n} z {total}",
   "srv_watching": "Teraz oglądane",
+  "srv_through_here": "Oglądane przez ten komputer",
   "srv_traffic": "Wysłano od uruchomienia serwera",
   "srv_desktop": "Komputer",
   "srv_phone": "Telefon",

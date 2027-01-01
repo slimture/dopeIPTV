@@ -3264,6 +3264,7 @@
   "srv_page_title": "dopeIPTV-server",
   "srv_in_use": "{n} av {total} tuners används",
   "srv_watching": "Tittar nu",
+  "srv_through_here": "Tittar via den här datorn",
   "srv_traffic": "Skickat sedan serverstart",
   "srv_desktop": "Dator",
   "srv_phone": "Telefon",

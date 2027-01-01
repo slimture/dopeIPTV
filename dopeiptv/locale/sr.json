@@ -3257,6 +3257,7 @@
   "srv_page_title": "dopeIPTV server",
   "srv_in_use": "U upotrebi {n} od {total} tjunera",
   "srv_watching": "Sada se gleda",
+  "srv_through_here": "Gleda se preko ovog računara",
   "srv_traffic": "Poslato od pokretanja servera",
   "srv_desktop": "Računar",
   "srv_phone": "Telefon",
