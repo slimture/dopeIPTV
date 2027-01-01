@@ -1,0 +1,154 @@
+"""A video of this computer's has the subtitle files beside it among its
+tracks (#95), and Load subtitle file opens in the video's own folder."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from dopeiptv.core import subtitle_files
+from dopeiptv.media import beside
+from tests.own_player import CLIP, needs_player, playing_core, until
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRT = "1\n00:00:00,000 --> 00:00:03,000\nHello\n"
+
+
+def _film(tmp_path, *subs, name="Taxing Love (2018) - Bluray-1080p - x264 AAC"):
+    film = tmp_path / f"{name}.ts"
+    shutil.copy(CLIP, film)
+    for s in subs:
+        (tmp_path / f"{name}{s}").write_text(SRT)
+    return str(film)
+
+
+def _looked(b):
+    assert b._looked.wait(5)
+    return b
+
+
+def test_the_files_are_named_by_their_language_or_their_name(tmp_path):
+    film = _film(tmp_path, ".srt", ".en.sdh.srt", ".th.ssa")
+    (tmp_path / "Other film.srt").write_text(SRT)
+    (tmp_path / "Taxing Love (2018) - Bluray-1080p - x264 AAC.sv.srt").write_text("<html>")
+    (tmp_path / "Taxing Love (2018) - Bluray-1080p - x264 AAC.th.ssa").write_text(
+        "[Events]\nDialogue: 0,0:00:00.00,0:00:02.00,D,,0,0,0,,Hi\n")
+    got = {(f.lang, f.title, f.plain) for f in _looked(beside.for_play(film, []))._files}
+    assert got == {("", os.path.basename(film)[:-3] + ".srt", True),
+                   ("en", "English SDH", False), ("th", "Thai", False)}
+
+
+def test_one_the_title_came_with_is_not_added_twice(tmp_path):
+    film = _film(tmp_path, ".srt", ".sv.srt")
+    have = film[:-3] + ".srt"
+    assert [f.lang for f in _looked(beside.for_play(film, [have]))._files] == ["sv"]
+
+
+def test_only_a_video_file_here_is_looked_beside(tmp_path):
+    for url in ("", "http://x.example/a.mkv", "file:///a/b.mkv", "b.mkv", str(tmp_path / "a.mp3")):
+        assert beside.for_play(url, []) is None
+
+
+def test_a_player_between_two_files_is_asked_again(tmp_path):
+    b = _looked(beside.for_play(_film(tmp_path, ".srt"), []))
+
+    class M:
+        track_list = [{"id": 1, "type": "video"}]
+        asked: list = []
+
+        def command(self, *a):
+            self.asked.append(a)
+            if len(self.asked) == 1:
+                raise RuntimeError("nothing plays")
+    m = M()
+    b.poll(m)
+    assert b._added is None and b.awaited([])
+    b.poll(m)
+    b.poll(m)
+    assert len(m.asked) == 2 and m.asked[1][0::2][:2] == ("sub-add", "cached")
+    there = [{"id": 4, "external-filename": b._files[0].path}]
+    assert b.awaited([]) and not b.awaited(there)
+    assert b.best(there) is there[0] and b.best([{"id": 1}]) is None
+
+
+@needs_player
+def test_the_player_lists_them_and_picks_none_by_itself(tmp_path):
+    film = _film(tmp_path, ".srt", ".sv.srt")
+    core = playing_core()
+    try:
+        core["sub-visibility"] = True
+        core["sid"] = "auto"
+        core.play(film)
+        assert until(lambda: core.track_list)
+        b = _looked(beside.for_play(film, []))
+        b.poll(core)
+
+        def subs():
+            return [t for t in core.track_list if t["type"] == "sub"]
+        assert until(lambda: len(subs()) == 2)
+        assert not b.awaited(subs())
+        assert all(t["external"] for t in subs())
+        assert b.best(subs())["external-filename"].endswith("AAC.srt")
+        core["sid"] = b.best(subs())["id"]
+        assert until(lambda: b.best(subs())["selected"])
+    finally:
+        core.terminate()
+
+
+_CHILD = r"""
+import os, sys, time
+from PyQt6.QtCore import QSettings
+from PyQt6.QtWidgets import QApplication
+from dopeiptv.media.embedded import EmbeddedPlayer
+from dopeiptv.ui import file_pick
+film, mode = sys.argv[1:3]
+app = QApplication([])
+s = QSettings(os.path.join(os.path.dirname(film), "s.ini"), QSettings.Format.IniFormat)
+s.setValue("sub_mode", mode)
+p = EmbeddedPlayer(settings=s)
+class M(dict):
+    pause = False
+    track_list = []
+    duration = playback_time = None
+    def command(self, *a):
+        if a[0] == "sub-add":
+            self.track_list = self.track_list + [{"id": len(self.track_list), "type": "sub",
+                "external": True, "external-filename": a[1], "title": a[3], "lang": a[4], "selected": False}]
+    def play(self, url):
+        self.track_list = [{"id": 1, "type": "video"}]
+    def __getattr__(self, n):
+        return None
+m = p.video.mpv = M()
+assert p.play(film, "Film")
+end = time.monotonic() + 5
+while (p._beside._added is None or p._sub_rule) and time.monotonic() < end:
+    p._poll_position()
+    time.sleep(0.02)
+print("SUBS", len(m.track_list) - 1, "SHOWN", m.get("sub-visibility"), "SID", m.get("sid"))
+asked = []
+file_pick.open_file = lambda parent, title, start="", filters="", details=True: asked.append(start) or ""
+p._load_subtitle_file()
+assert asked == [os.path.dirname(film)], asked
+file_pick.open_file = lambda *a, **k: asked.append(a[2]) or os.path.join(os.path.dirname(film), "no.srt")
+p.current_url = "http://x.example/a.mkv"
+p._load_subtitle_file()
+p._load_subtitle_file()
+assert asked[1:] == [os.path.expanduser("~"), os.path.dirname(film)], asked
+print("FOLDER_OK")
+"""
+
+
+@pytest.mark.parametrize("mode, shown", [("auto", True), ("off", False)])
+def test_the_window_s_player_shows_it_as_the_setting_says(tmp_path, mode, shown):
+    film = _film(tmp_path, ".srt")
+    r = subprocess.run([sys.executable, "-c", _CHILD, film, mode], capture_output=True, text=True,
+                       cwd=ROOT, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    assert f"SUBS 1 SHOWN {shown}" in r.stdout and "FOLDER_OK" in r.stdout, r.stdout + r.stderr[-2500:]
+
+
+def test_the_home_server_and_the_player_go_by_the_same_rules():
+    from dopeiptv.services import server_subtitles
+    assert server_subtitles.beside is subtitle_files.beside

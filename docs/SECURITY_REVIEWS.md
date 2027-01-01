@@ -2889,3 +2889,11 @@ One line a session (`core/start_times.py`): milliseconds and megabytes, so a
 slow change of channel says whether the provider, this computer, the network
 or the device took the time. No channel, device or address, and no line for a
 private stream. Nothing is sent anywhere. No new host, secret or dependency.
+
+## January 2027 - subtitle files beside a video of this computer's (testing)
+
+A video file's own folder is looked in for subtitle files named as it is, by
+the rules the home server had (`core/subtitle_files.py`): plain files alone,
+never through a link, 4 MB at most, 30 a video. They are read by the player
+as one picked by hand is. Nothing of it is kept, and a private playback makes
+no copy in the cache. No new host, secret or dependency.

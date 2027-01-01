@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from dopeiptv.core import subtitle_files
 from dopeiptv.services import server_subtitles as ss
 from dopeiptv.services import server_transcode as st
 from tests.test_server_api import Client, _pair
@@ -93,13 +94,13 @@ def test_a_file_beside_is_read_only_as_a_plain_file_and_never_too_big(tmp_path):
 # -- which files -------------------------------------------------------------------------------
 
 def test_a_subtitle_file_s_words_say_its_language_and_kind():
-    assert ss.words_of(["sv"]) == ss.Words("sv")
-    assert ss.words_of(["swe", "forced"]) == ss.Words("sv", forced=True)
-    assert ss.words_of(["English", "sdh"]) == ss.Words("en", sdh=True)
-    assert ss.words_of(["en", "hi"]) == ss.Words("en", sdh=True)
-    assert ss.words_of(["hi"]) == ss.Words("hi"), "alone it is Hindi"
-    assert ss.words_of(["pt-BR"]).lang == "pt-BR"
-    assert ss.words_of(["Director", "comments"]) == ss.Words(title="Director comments")
+    assert subtitle_files.words_of(["sv"]) == subtitle_files.Words("sv")
+    assert subtitle_files.words_of(["swe", "forced"]) == subtitle_files.Words("sv", forced=True)
+    assert subtitle_files.words_of(["English", "sdh"]) == subtitle_files.Words("en", sdh=True)
+    assert subtitle_files.words_of(["en", "hi"]) == subtitle_files.Words("en", sdh=True)
+    assert subtitle_files.words_of(["hi"]) == subtitle_files.Words("hi"), "alone it is Hindi"
+    assert subtitle_files.words_of(["pt-BR"]).lang == "pt-BR"
+    assert subtitle_files.words_of(["Director", "comments"]) == subtitle_files.Words(title="Director comments")
     assert ss.lang_of("xx") == "" and ss.lang_of("dvd") == ""
     assert ss.name_of("pt-BR") == "Portuguese (BR)" and ss.name_of("sv") == "Swedish"
 

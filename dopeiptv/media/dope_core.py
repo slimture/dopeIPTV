@@ -328,6 +328,7 @@ class MPV:
         self._headers: set[str] = set()
         self._for_file: dict[str, tuple[Any, Any]] = {}
         self._files: dict[int, str] = {}        # the subtitle files added to what plays, by their id
+        self._listed: set[int] = set()          # ... those only listed, none chosen by itself
         self._listeners: list[tuple[Callable, frozenset[str]]] = []
         self._observers: list[list] = []        # [name, handler, last value]
         self._drawers: list[MpvRenderContext] = []
@@ -637,6 +638,7 @@ class MPV:
         self._zero, self._start, self._seeking = None, 0.0, None
         with self._signs:
             self._numbers, self._files, self._tracks = {}, {}, []
+            self._listed = set()
         self._diary.opened(url)
         self._tell("start-file", playlist_entry_id=entry)
 
@@ -698,7 +700,11 @@ class MPV:
         with self._signs:
             if self._player is None or self._opened != self._entry:
                 raise RuntimeError("nothing plays")
-            own = self._add_text(self._player, path, title, language or (named and named[1]) or "")
+            # "cached": listed, never taken for the title's own by itself (media/beside.py).
+            own = self._add_text(self._player, path, title,
+                                 language or (how != "cached" and named and named[1]) or "")
+            if how == "cached":
+                self._listed.add(own)
         if how == "select":
             self["sid"] = self._number_of(dopeplayer.TEXT, own)
 
@@ -1073,6 +1079,7 @@ class MPV:
         self._sound_from, self._unseen = None, False
         self._zero = None               # a channel's time at its first picture
         self._numbers, self._files, self._tracks, self._seeking = {}, {}, [], None
+        self._listed = set()
         self._locked, self._misfit = bool(_keys(options["demuxer-lavf-o"])), False
         self._start = max(0.0, _number(options.get("start")))
         if self._player is not None:
@@ -1376,7 +1383,7 @@ class MPV:
                     player.choose(kind, dopeplayer.OFF)
                 continue
             # A file of subtitles added for the title comes before the title's own.
-            mine = next(iter(self._files), None) if kind == dopeplayer.TEXT and want == "auto" else None
+            mine = next((i for i in self._files if i not in self._listed), None) if kind == dopeplayer.TEXT and want == "auto" else None
             chosen = mine if mine is not None else dopeplayer.AUTO if want == "auto" else self._own_id(kind, want)
             if chosen is not None:
                 player.choose(kind, chosen)

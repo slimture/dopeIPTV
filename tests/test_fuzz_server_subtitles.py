@@ -15,6 +15,7 @@ import random
 import re
 import unicodedata
 
+from dopeiptv.core import subtitle_files
 from dopeiptv.services import server_subtitles as ss
 from tests import fuzz_util as fz
 from tests.own_player import track
@@ -106,7 +107,7 @@ def test_fuzz_a_subtitle_file():
 
 def test_fuzz_a_subtitle_file_s_name():
     def target(words: object) -> object:
-        got = ss.words_of(words if isinstance(words, list) else [])
+        got = subtitle_files.words_of(words if isinstance(words, list) else [])
         assert got.lang == "" or _LANG.fullmatch(got.lang)
         assert len(got.title) <= ss.NAME_MAX and "\n" not in got.title
         tracks = ss.tracks_for("/nowhere/x.mkv", tuple(

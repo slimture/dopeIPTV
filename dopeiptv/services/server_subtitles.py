@@ -2,11 +2,7 @@
 server's library (services/server_library.py, services/server_transcode.py;
 docs/design/server-api.md, section 19.6). No Qt.
 
-**Which.** The subtitle files beside the video (``beside``: in its folder,
-named as it is, then words - its language and kind, ``words_of`` - then one
-of ``SUB_EXTS``; in a folder of that one video a ``Subs`` or ``Subtitles``
-folder's, for an episode ``Subs/<its name>/``), each a plain file, never
-through a link, at most ``FILE_MAX``; and in HLS the text tracks inside it
+**Which.** The subtitle files beside the video (core/subtitle_files.py); and in HLS the text tracks inside it
 (``inside_of``: those the player makes text of - picture subtitles are not
 carried). At most ``TRACKS_MAX`` a play, those beside it first
 (``tracks_for``).
@@ -39,19 +35,14 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..core import library
-from ..core.channel_prefs import LANGUAGES
+from ..core.subtitle_files import (_CONTROL, _OWN, FILE_MAX, NAME_MAX, _one_line, beside,
+                                   lang_of, name_of)
 
-SUB_EXTS = (".srt", ".vtt", ".ass", ".ssa")
-FILE_MAX = 4 * 1024 * 1024
 TRACKS_MAX = 30
 CUES_MAX = 20_000
 TEXT_MAX = 500
-#: Entries of a folder looked at for subtitle files.
-LISTING_MAX = 5000
 #: The latest a cue may be, in seconds (a file's own time).
 TIME_MAX = 100 * 3600.0
-SUBS_FOLDERS = ("subs", "subtitles")
 BESIDE, INSIDE = "beside", "inside"
 #: The play's time 0 is the player's second 1 (dopeplayer's HLS begins there,
 #: so that a picture decoded before the first one shown has a time too).
@@ -60,7 +51,6 @@ GROUP = "subs"
 #: Apple's characteristics of a track for the deaf and hard of hearing.
 SDH_CHARACTERISTICS = ("public.accessibility.transcribes-spoken-dialog,"
                        "public.accessibility.describes-music-and-sound")
-NAME_MAX = 60
 #: The names a device may ask a play's subtitles by.
 FILE_NAME = re.compile(r"s(\d{1,2})\.vtt")
 TRACK_NAME = re.compile(r"s(\d{1,2})\.m3u8")
@@ -68,144 +58,6 @@ SEGMENT_NAME = re.compile(r"s(\d{1,2})-(\d{5})\.vtt")
 MASTER = "master.m3u8"
 PLAYLIST_TYPE = "application/vnd.apple.mpegurl"
 VTT_TYPE = "text/vtt; charset=utf-8"
-
-# -- languages ---------------------------------------------------------------------------------
-
-_TWO = frozenset((
-    "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv "
-    "cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr "
-    "ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw "
-    "ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv "
-    "ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr "
-    "ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi "
-    "yo za zh zu").split())
-
-
-def _three_to_two() -> dict[str, str]:
-    out: dict[str, str] = {}
-    for main, others in LANGUAGES.items():
-        two = next((o for o in others if len(o) == 2), "")
-        if not two:
-            continue
-        out[main] = two
-        for o in others:
-            if len(o) == 3:
-                out[o] = two
-    out.update(nob="nb", nno="nn", lat="la", cat="ca", glg="gl", baq="eu", eus="eu",
-               wel="cy", cym="cy", gle="ga", tgl="tl", fil="tl", afr="af", amh="am",
-               aze="az", bel="be", geo="ka", kat="ka", arm="hy", hye="hy", kaz="kk",
-               khm="km", lao="lo", mon="mn", nep="ne", sin="si", som="so", tel="te",
-               mar="mr", guj="gu", kan="kn", mal="ml", bur="my", mya="my", uzb="uz",
-               yor="yo", zul="zu", xho="xh", epo="eo", ltz="lb", fao="fo", mlt="mt",
-               tib="bo", bod="bo", yid="yi", tat="tt", sun="su", jav="jv")
-    return out
-
-
-_THREE = _three_to_two()
-
-#: Languages' names in English, as a track without a title is named.
-NAMES = {
-    "sv": "Swedish", "en": "English", "no": "Norwegian", "nb": "Norwegian Bokmål",
-    "nn": "Norwegian Nynorsk", "da": "Danish", "fi": "Finnish", "de": "German", "fr": "French",
-    "es": "Spanish", "it": "Italian", "pt": "Portuguese", "pl": "Polish", "ar": "Arabic",
-    "tr": "Turkish", "nl": "Dutch", "ru": "Russian", "uk": "Ukrainian", "el": "Greek",
-    "he": "Hebrew", "fa": "Persian", "ur": "Urdu", "hi": "Hindi", "bn": "Bengali",
-    "pa": "Punjabi", "ta": "Tamil", "zh": "Chinese", "ja": "Japanese", "ko": "Korean",
-    "th": "Thai", "vi": "Vietnamese", "id": "Indonesian", "ms": "Malay", "sw": "Swahili",
-    "hr": "Croatian", "sr": "Serbian", "bs": "Bosnian", "sl": "Slovenian", "mk": "Macedonian",
-    "sq": "Albanian", "ro": "Romanian", "hu": "Hungarian", "cs": "Czech", "sk": "Slovak",
-    "bg": "Bulgarian", "et": "Estonian", "lv": "Latvian", "lt": "Lithuanian", "is": "Icelandic",
-    "ku": "Kurdish", "la": "Latin", "ca": "Catalan", "eu": "Basque", "gl": "Galician",
-    "cy": "Welsh", "ga": "Irish", "tl": "Filipino", "af": "Afrikaans", "ka": "Georgian",
-    "hy": "Armenian", "fo": "Faroese", "se": "Northern Sami",
-}
-#: A language's name as a subtitle file's words may give it: English, and
-#: a few as their own speakers write them.
-_NAMED = {v.lower(): k for k, v in NAMES.items()}
-_NAMED.update({
-    "svenska": "sv", "norsk": "no", "dansk": "da", "suomi": "fi", "deutsch": "de",
-    "francais": "fr", "français": "fr", "espanol": "es", "español": "es", "italiano": "it",
-    "portugues": "pt", "português": "pt", "polski": "pl", "nederlands": "nl", "brazilian": "pt-BR",
-    "castilian": "es", "farsi": "fa", "chinese simplified": "zh-Hans",
-    "chinese traditional": "zh-Hant", "norwegian bokmal": "nb",
-})
-_FORCED = frozenset(("forced", "foreign"))
-_SDH = frozenset(("sdh", "hi", "cc", "hoh"))
-_DEFAULT = frozenset(("default",))
-_REGION = re.compile(r"([A-Za-z]{2,3})[-_]([A-Za-z]{2}|[A-Za-z]{4}|\d{3})")
-
-
-def lang_of(word: str) -> str:
-    """*word* as a language code a device reads (BCP 47's short form: "sv",
-    "pt-BR"), else "": a two-letter code, a three-letter one of the
-    app's languages, or a language's name."""
-    w = (word or "").strip()
-    if not w or len(w) > 40:
-        return ""
-    low = w.lower()
-    if low in _NAMED:
-        return _NAMED[low]
-    m = _REGION.fullmatch(w)
-    if m:
-        base = lang_of(m.group(1))
-        if base and "-" not in base:
-            tail = m.group(2)
-            tail = tail.title() if len(tail) == 4 else tail.upper()
-            return f"{base}-{tail}"
-        return ""
-    if len(low) == 2 and low in _TWO:
-        return low
-    if len(low) == 3 and low in _THREE:
-        return _THREE[low]
-    return ""
-
-
-def name_of(lang: str) -> str:
-    """A language's name in English for *lang* ("pt-BR": "Portuguese
-    (BR)"), else ""."""
-    if not lang:
-        return ""
-    base, _, tail = lang.partition("-")
-    name = NAMES.get(base, "")
-    if name and tail:
-        return f"{name} ({tail})"
-    return name
-
-
-@dataclass(frozen=True)
-class Words:
-    """What a subtitle file's name says beyond the video's: its language,
-    kind and any other words (a title)."""
-    lang: str = ""
-    forced: bool = False
-    sdh: bool = False
-    default: bool = False
-    title: str = ""
-
-
-def words_of(words: list[str]) -> Words:
-    """The words between a video's name and a subtitle file's extension
-    ("sv", "en.forced", "English.sdh") read: a language, its kind, the rest
-    a title. "hi" is the hearing impaired where another word gives the
-    language, else Hindi."""
-    lang = ""
-    forced = sdh = default = False
-    rest: list[str] = []
-    flags = [w.lower() for w in words]
-    for w, low in zip(words, flags, strict=True):
-        if low in _FORCED:
-            forced = True
-        elif low in _DEFAULT:
-            default = True
-        elif low in _SDH and not (low == "hi" and len(words) == 1):
-            sdh = True
-        elif not lang and lang_of(w):
-            lang = lang_of(w)
-        elif w.strip():
-            rest.append(w.strip())
-    title = _one_line(" ".join(rest))[:NAME_MAX]
-    return Words(lang, forced, sdh, default, title)
-
 
 # -- the tracks --------------------------------------------------------------------------------
 
@@ -278,121 +130,6 @@ def drawn_of(tracks: list[Any]) -> tuple[Inside, ...]:
                           _one_line(t.name.decode("utf-8", "replace"))[:NAME_MAX],
                           bool(t.is_default), bool(t.forced), bool(t.hearing_impaired)))
     return tuple(out)
-
-
-@dataclass(frozen=True)
-class _Found:
-    path: str
-    kind: str
-    words: Words
-    key: str
-
-
-def _subtitle_kind(name: str) -> str:
-    low = name.lower()
-    for ext in SUB_EXTS:
-        if low.endswith(ext):
-            return "ass" if ext == ".ssa" else ext[1:]
-    return ""
-
-
-def _entries(folder: str) -> list[os.DirEntry[str]]:
-    """A folder's first LISTING_MAX entries, [] when it cannot be read."""
-    out: list[os.DirEntry[str]] = []
-    try:
-        with os.scandir(folder) as it:
-            for entry in it:
-                out.append(entry)
-                if len(out) >= LISTING_MAX:
-                    break
-    except OSError:
-        return []
-    return out
-
-
-def _plain_file(entry: os.DirEntry[str]) -> bool:
-    try:
-        if not entry.is_file(follow_symlinks=False):
-            return False
-        size = entry.stat(follow_symlinks=False).st_size
-    except OSError:
-        return False
-    return 0 < size <= FILE_MAX
-
-
-def _folder(entry: os.DirEntry[str]) -> bool:
-    try:
-        return entry.is_dir(follow_symlinks=False)
-    except OSError:
-        return False
-
-
-_RELEASE_NUMBER = re.compile(r"\d{1,3}_")
-
-
-def _in_subs(folder: str) -> list[_Found]:
-    """The subtitle files of a Subs folder: their names' words, a release's
-    number in front ("2_English") left out."""
-    out: list[_Found] = []
-    for entry in _entries(folder):
-        kind = _subtitle_kind(entry.name)
-        if not kind or not _plain_file(entry):
-            continue
-        base = entry.name[:-len(os.path.splitext(entry.name)[1])]
-        m = _RELEASE_NUMBER.match(base)
-        if m is not None:
-            base = base[m.end():]
-        words = [w for w in re.split(r"[._ ]", base) if w][:12]
-        out.append(_Found(entry.path, kind, words_of(words), entry.name.casefold()))
-    return out
-
-
-def beside(video: str) -> list[_Found]:
-    """The subtitle files beside *video* (the module's docstring), by name;
-    [] when its folder cannot be read."""
-    folder, name = os.path.split(video)
-    stem = os.path.splitext(name)[0]
-    if not stem:
-        return []
-    low_stem = stem.casefold()
-    found: list[_Found] = []
-    subs: list[os.DirEntry[str]] = []
-    videos = 0
-    for entry in _entries(folder):
-        low = entry.name.lower()
-        if low.endswith(library.VIDEO_EXTS):
-            try:
-                if entry.is_file(follow_symlinks=False):
-                    videos += 1
-            except OSError:
-                pass
-            continue
-        if low in SUBS_FOLDERS:
-            if _folder(entry):
-                subs.append(entry)
-            continue
-        kind = _subtitle_kind(entry.name)
-        if not kind or not entry.name.casefold().startswith(low_stem):
-            continue
-        rest = entry.name[len(stem):-len(os.path.splitext(entry.name)[1])]
-        if rest and not rest.startswith("."):
-            continue
-        if not _plain_file(entry):
-            continue
-        words = [w for w in rest.split(".") if w][:12]
-        found.append(_Found(entry.path, kind, words_of(words), entry.name.casefold()))
-    found.sort(key=lambda f: f.key)
-    for sub in subs:
-        extra: list[_Found] = []
-        if videos == 1:
-            extra += _in_subs(sub.path)
-        for entry in _entries(sub.path):
-            if entry.name.casefold() == low_stem and _folder(entry):
-                extra += _in_subs(entry.path)
-                break
-        extra.sort(key=lambda f: f.key)
-        found += extra
-    return found
 
 
 def tracks_for(video: str, inside: tuple[Inside, ...] = ()) -> list[Track]:
@@ -496,18 +233,12 @@ _OPEN = {t: chr(0xE000 + i) for i, t in enumerate(_TAGS)}
 _CLOSE = {t: chr(0xE003 + i) for i, t in enumerate(_TAGS)}
 _MARKS = {**{v: f"<{k}>" for k, v in _OPEN.items()}, **{v: f"</{k}>" for k, v in _CLOSE.items()}}
 _MARK_OF = {v: k for k, v in _OPEN.items()} | {v: k for k, v in _CLOSE.items()}
-_OWN = re.compile("[\ue000-\ue005]")
 _TAG = re.compile(r"</?[A-Za-z0-9][^<>\n]{0,200}>")
 _OVERRIDE = re.compile(r"\{[^{}\n]{0,500}\}")
 _ASS_FLAG = re.compile(r"\\([ibu])([01])(?![0-9])")
 _ASS_DRAWING = re.compile(r"\\p[1-9]")
-_CONTROL = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 _ENTITIES = (("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", "\u00a0"), ("&lrm;", "\u200e"),
              ("&rlm;", "\u200f"), ("&amp;", "&"))
-
-
-def _one_line(text: str) -> str:
-    return " ".join(_CONTROL.sub(" ", _OWN.sub("", text or "")).split())
 
 
 def _clean_name(text: str) -> str:

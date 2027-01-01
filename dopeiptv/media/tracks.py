@@ -27,6 +27,7 @@ from ..core import channel_prefs
 from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import current_language, tr
+from . import beside
 from .subtitle_text import fixed_bytes
 
 
@@ -167,6 +168,8 @@ def _delay_key(channel: str) -> str:
 
 class TracksMixin:
     _second_sid: int | None = None
+    _beside: beside.Beside | None = None    # the subtitle files beside what plays
+    _subs_folder = ""                       # where one was last picked
 
     def _sub_defaults(self, mode: str, live: bool, set_opt) -> None:
         """The subtitle track a stream opens with, and whether it shows.
@@ -290,6 +293,9 @@ class TracksMixin:
         subs = [t for t in tracks if t.get("type") == "sub"]
         if not subs and time.monotonic() < getattr(self, "_sub_rule_until", 0.0):
             return                        # its subtitles may come later
+        near = self._beside
+        if near is not None and near.awaited(subs):
+            return                        # the files beside it: a moment more
         self._sub_rule = None
         from . import second_subtitles
         subs = second_subtitles.primary_only(m, subs)
@@ -302,6 +308,8 @@ class TracksMixin:
         if mode == "auto":
             if wanted is not None and sel is not None and _in_language(sel, langs):
                 wanted = sel              # the one chosen is in the language already
+            if wanted is None and near is not None:
+                wanted = near.best(subs)
             _show_track(self, m, sel, wanted or flagged)
             return
         if mode == "lang" and wanted is not None and not (sel is not None
@@ -418,9 +426,16 @@ class TracksMixin:
 
     def _load_subtitle_file(self) -> None:
         from ..ui import file_pick
+        # The film's own folder; for a stream where the last one was picked.
+        if beside.is_here(self.current_url):
+            start = os.path.dirname(str(self.current_url))
+        else:
+            start = self._subs_folder or os.path.expanduser("~")
         path = file_pick.open_file(
-            self.window(), tr("subs_pick_title"), "",
+            self.window(), tr("subs_pick_title"), start,
             tr("opt_subtitles") + " (*.srt *.ass *.ssa *.vtt *.ttml *.dfxp)")
+        if path:
+            self._subs_folder = os.path.dirname(path)
         if path and not self.add_subtitle(path):
             self.set_overlay_info(tr("subs_file_failed"))
 

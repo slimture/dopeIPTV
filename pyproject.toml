@@ -331,6 +331,7 @@ files = [
     "dopeiptv/core/dvr_pool.py",
     "dopeiptv/core/dvr_record.py",
     "dopeiptv/core/start_times.py",
+    "dopeiptv/core/subtitle_files.py",
     "dopeiptv/core/updates.py",
     "dopeiptv/core/usage_count.py",
     "dopeiptv/core/selfupdate.py",

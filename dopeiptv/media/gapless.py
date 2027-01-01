@@ -141,6 +141,7 @@ class GaplessMixin:
         self._ld_take_armed()
         self._pref_aid = self._pref_sid = None
         self._pref_sub_files = []
+        self._beside = None
         self.current_url = url
         self._ao_path = url
         self._eof_seen = False

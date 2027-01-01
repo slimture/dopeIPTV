@@ -35,7 +35,7 @@ from .audio_only import AudioOnlyMixin
 from .chapters import ChaptersMixin
 from .clip import ClipMixin
 from .control_icons import _control_icon
-from . import transport
+from . import beside, transport
 from .dvr_player import DvrPlayerMixin, LiveHookRefused, TunerRefused
 from .gapless import GaplessMixin
 from .now_playing import NowPlayingMixin
@@ -2265,7 +2265,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # is written while it is off and always was).
             self._sync_night()
             self._play_nerd(m, url, source, chan, buffer_key, live, web, outside)
-            self._play_tracks(m, live)
+            self._play_tracks(m, live, url)
             self._play_sound(m)
             self._play_load(m, url, title, start, source, web, loading_art,
                             live=live, clock_start=clock_start)
@@ -2558,7 +2558,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         except Exception as e:
             log.debug("nerd stream options: %s", e)
 
-    def _play_tracks(self, m, live: bool) -> None:
+    def _play_tracks(self, m, live: bool, url: str = "") -> None:
         """The tracks and subtitles kept for this title (one-shot)."""
         # Remembered per-title track choices (resume): set before load,
         # exactly like the multiview cells do - the player keeps a sid/aid set
@@ -2603,6 +2603,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
                 m["sub-visibility"] = True
         except Exception as e:
             log.debug("sub-files %r failed: %s", for_log(sub_files), e)
+        # Those beside a video of this computer's, looked for meanwhile.
+        self._beside = beside.for_play("" if live else url, sub_files)
 
     def _play_sound(self, m) -> None:
         """The volume - a channel's own level where it has one, the real
@@ -3383,6 +3385,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         # words sung now, where Now playing shows them (media/now_playing.py).
         self._gl_poll(m)
         self._np_tick(pos, dur)
+        if self._beside is not None:
+            self._beside.poll(m)
         if getattr(self, "_sub_rule", None) is not None:
             self._apply_sub_rule(m)
         if self._ttx_pending:
