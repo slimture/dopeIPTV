@@ -1143,6 +1143,10 @@ QCheckBox::indicator:checked {{
 QCheckBox::indicator:disabled {{
     border-color: {p['border_in']}; background: {p['pane']};
 }}
+QCheckBox::indicator:checked:disabled {{
+    border-color: {p['muted']}; background: {p['muted']};
+}}
+QCheckBox:disabled {{ color: {p['muted']}; }}
 
 QSpinBox, QDoubleSpinBox {{
     background: {field}; color: {p['text']};

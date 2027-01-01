@@ -412,7 +412,7 @@ and client-only view stay on one page.
   while the page is open. The idle video area shows current broadcasts,
   also available from Home → Home server. Join shares a
   visible channel of the active source and follows changes on that broadcast.
-  May control what plays on the server computer grants remote control of the
+  May change the channel on the computer grants remote control of the
   hosting window when creating a pairing code. Admin includes this permission.
 - Paired devices: the server's devices (only for a pairing that may run the
   server), each in words - what it is, what it may, a child's, when it was
@@ -488,8 +488,9 @@ and client-only view stay on one page.
   Prometheus -, each in words: what it is, what it may, a child's, when it
   was last used; Remove… (an action: asked first, No the default; what it
   watches or follows on the server ends within seconds); under one that
-  watches and is no child's, May record on the server and May control what
-  plays on the server computer - a switch each, the server's own record of that device. Nothing stored here
+  watches and is no child's, May record on the server, May see recordings
+  (on and held where it records) and May change the channel on the computer
+  - a switch each, the server's own record of that device. Nothing stored here
   but the server's devices themselves
 - Away from home (shown while server mode is on): Watch on your phone away
   from home (Set up…, wherever `dopeiptv-wg` is part of the build - the

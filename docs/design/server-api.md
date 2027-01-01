@@ -326,9 +326,10 @@ synced: sync denies `nerd_`; never in a backup):
 
 | Scope | Opens |
 |---|---|
-| `watch` | the server's info; sources (names and kinds), categories, channels, guide; watching (its own sessions); the recordings' list and playing them; status including current live channels for adult pairings |
-| `record` | `watch`, and scheduled recordings and series rules (make, change, cancel), deleting recordings, the event stream |
-| `admin` | `record`, and the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
+| `watch` | the server's info; sources (names and kinds), categories, channels, guide; watching (its own sessions); status including current live channels for adult pairings |
+| `recordings` | beside `watch`: the recordings' list and playing them, the jobs and the series rules read - "May see recordings", off where a code is made, never a child's device |
+| `record` | `watch` and `recordings`, and scheduled recordings and series rules (make, change, cancel), the event stream |
+| `admin` | `record`, and deleting and hiding recordings, the server's settings, devices and pairing codes, everyone's sessions (and stopping one), the full status with the devices' names |
 | `metrics` | `/metrics` alone |
 | `xtream` | the Xtream output alone (section 12) |
 | `control` | beside one of the first three: changing the channel the server's own window plays (9.4) - "May control what plays on the server computer", ticked by default where a code is made, never a child's device |
@@ -340,6 +341,16 @@ in Settings, `dopeiptvctl devices record <ID> on|off`): `record` in place of
 admin. The device reads it from `GET /api/v1/info`'s `device.scopes`,
 without pairing again; its event streams end, to be opened anew. What it
 scheduled stays when the right is taken away.
+
+"May see recordings" is changed the same way (`{"recordings": true|false}`,
+`dopeiptvctl devices recordings <ID> on|off`), at once, without pairing
+again. `422` for a kids device, a login, and a device with `record` or
+`admin`, which sees them anyway; a web browser may have it. `recordings` is
+told in `scopes` beside `watch` alone - never beside `record` or `admin`. A
+device whose `record` is taken away keeps seeing the recordings where it did
+before. Each adult device paired before this right existed was given it once,
+as the server first ran with it. A client shows the recordings where
+`capabilities` names `recordings`, and reads `info` again on a `403 scope`.
 
 `watch` ⊂ `record` ⊂ `admin`; `admin` holds `control` too; `metrics` and
 `xtream` open nothing else.
@@ -807,7 +818,7 @@ Each with the least scope it needs.
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/info` | none | `{"server": {"id", "name"}, "api": ["v1"], "pairing": {"code": true, "request": false}}` |
-| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`events`, `recordings` and `rules` named only to a device with `record`), `device` (this device's record without its token hash), `remote` for a device that finds the server from away - `on`, its `find` secret, the hidden `name` it asks for in TLS from outside, `t`, `addresses` - `home`, `ipv6` while on, and `ipv4` - the router's outside address and the port it forwards, only where that address is on the internet, while the router was asked; and the address dopeiptv.org's `whoami` sees this network come from, at the same port, where the router names none or another and the network is not behind carrier NAT. The same list, sealed for the device alone, at its slot on the meeting point (`core/meet.py`: its slot and seal key from `find`, the plain text `{"v": 1, "t", "addresses"}`, a blob newer than `t` taken; `docs/design/remote-access.md`, sections 5 and 12) |
+| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`recordings` and `recordings_play` named to a device that may see the recordings, `rules` and `events` to one with `record`, `recordings_hide` to an `admin`), `device` (this device's record without its token hash), `remote` for a device that finds the server from away - `on`, its `find` secret, the hidden `name` it asks for in TLS from outside, `t`, `addresses` - `home`, `ipv6` while on, and `ipv4` - the router's outside address and the port it forwards, only where that address is on the internet, while the router was asked; and the address dopeiptv.org's `whoami` sees this network come from, at the same port, where the router names none or another and the network is not behind carrier NAT. The same list, sealed for the device alone, at its slot on the meeting point (`core/meet.py`: its slot and seal key from `find`, the plain text `{"v": 1, "t", "addresses"}`, a blob newer than `t` taken; `docs/design/remote-access.md`, sections 5 and 12) |
 
 ```json
 {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",
@@ -831,7 +842,7 @@ next `info` (the desktop: `core/server_link.learn`).
 
 | Request | Scope | Answer |
 |---|---|---|
-| `POST /api/v1/pairings` `{"scopes": ["watch", "control"?], "kids": false, "away"?: false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "away": false, "qr": "dopeiptv-server:…"}`; one of watch, record, admin, and `control` beside it to change this computer's channel (9.4; never a kids device's); `"away": true` (only from `dopeiptvctl` on the server's computer, else `422`) turns reaching from away on once the device pairs |
+| `POST /api/v1/pairings` `{"scopes": ["watch", "control"?, "recordings"?], "kids": false, "away"?: false}` | `admin` | `201 {"code": "K7PQM-2XDH9", "expires": 1767226200, "away": false, "qr": "dopeiptv-server:…"}`; one of watch, record, admin, and `control` beside it to change this computer's channel (9.4; never a kids device's) and `recordings` to see them (6.3); `"away": true` (only from `dopeiptvctl` on the server's computer, else `422`) turns reaching from away on once the device pairs |
 | `DELETE /api/v1/pairings` | `admin` | `204`: the live code ended |
 | `POST /api/v1/pair` | none (the proof) | 7.2 |
 | `POST /api/v1/pair/requests`, `…/<id>/reveal`, `GET …/<id>` | none | 7.4 |
@@ -841,6 +852,7 @@ next `info` (the desktop: `core/server_link.learn`).
 | `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
 | `PATCH /api/v1/devices/<id>` `{"record": true}` | `admin` | `200` the device: whether it may schedule recordings on the server (6.3) |
+| `PATCH /api/v1/devices/<id>` `{"recordings": true}` | `admin` | `200` the device: whether it may see and play the recordings (6.3) |
 | `PATCH /api/v1/devices/<id>` `{"control": true}` | `admin` | `200` the device: whether it may control what the server's window plays (9.4); `422` for a kids device or a login |
 | `GET /api/v1/devices/self` | any | this device |
 | `POST /api/v1/devices/self/token` | any | `{"token": "dpt1_…"}`: the old one stops |
@@ -984,15 +996,16 @@ looked at. (`logo` is `null` when there is none.)
 
 | Request | Scope | Answer |
 |---|---|---|
-| `GET /api/v1/recordings?folder=` | `watch` | a page of recordings |
-| `GET /api/v1/recordings/<id>/file` | `watch` | the file, with `Range` |
-| `GET /api/v1/recordings/<id>/thumbnail` | `watch` | a JPEG frame |
-| `DELETE /api/v1/recordings/<id>` | `record` | `204` |
-| `GET /api/v1/jobs` | `watch` | what records, waits and is to come |
+| `GET /api/v1/recordings?folder=` | `recordings` | a page of recordings, each with `hidden` for an `admin` alone |
+| `GET /api/v1/recordings/<id>/file` | `recordings` | the file, with `Range` |
+| `GET /api/v1/recordings/<id>/thumbnail` | `recordings` | a JPEG frame |
+| `PATCH /api/v1/recordings/<id>` `{"hidden": true}` | `admin` | `200` the recording: hidden from every device but an admin's, or shown again (10.2) |
+| `DELETE /api/v1/recordings/<id>` | `admin` | `204` |
+| `GET /api/v1/jobs` | `recordings` | what records, waits and is to come |
 | `POST /api/v1/jobs` | `record` | `201` a job |
 | `PATCH /api/v1/jobs/<id>` `{"start", "stop"}` | `record` | a scheduled job's times |
 | `DELETE /api/v1/jobs/<id>` | `record` | cancelled, or a running one stopped |
-| `GET /api/v1/rules?source=` | `watch` | the series rules |
+| `GET /api/v1/rules?source=` | `recordings` | the series rules |
 | `POST /api/v1/rules` | `record` | `201` a rule |
 | `DELETE /api/v1/rules/<id>` | `record` | `204` |
 
@@ -1826,7 +1839,7 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
   most, so asking again fills in the rest.
 - The file (`GET`, `HEAD` `…/recordings/<id>/file`) is served with `Range`,
   finished ones only.
-- `POST /api/v1/recordings/<id>/play` (scope `watch`; `info` names
+- `POST /api/v1/recordings/<id>/play` (scope `recordings`; `info` names
   `recordings_play`) is for a device that plays only some formats: the body,
   the answer, the limits and the `library/play/…` addresses are those of a
   library file's play (19.3), and it works with the library off. Most
@@ -1838,6 +1851,17 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
 - There is no `watched` yet (`rec_watched` is a profile's today: open
   question 10).
 - `DELETE /api/v1/recordings/<id>` needs `admin`.
+- **Hidden.** An admin hides a recording (`PATCH …/recordings/<id>`
+  `{"hidden": true}`, `capabilities` `recordings_hide`; on the server's
+  computer, its menu in Recordings). Every other device, one with `record`
+  too, is never told of it: not listed, the finished job that made it left
+  out of `GET jobs`, no part of a virtual channel, a shared folder or the web
+  player. The flag is in the recording's sidecar and follows the file.
+- A `404` for a recording carries the code `recording_gone` on `…/file`,
+  `…/play` and a play's own addresses, the same for one deleted, hidden or
+  never seen by the device. Take it off the list; do not ask again. An
+  ordinary `not_found` in a play may mean a piece not made yet. A read under
+  way ends within about a second, with no code: the next request has it.
 - The desktop shows them in Recordings as a library of their own beside
   its own (LIBRARY: This computer, Home server · its name), as Music shows
   the server's music, and plays them from it, with its resume points as for
@@ -3807,8 +3831,8 @@ digits) in its localStorage, the server in the device's `token_sha256`.
 A proof made over `F_WEB` is no proof over a certificate's `F` and the
 reverse, so neither way's pairing opens the other.
 
-The device is kind `browser` with scope `watch` alone, whatever the code
-offered; a kids device of the code's kids profile as any other. Web pairing
+The device is kind `browser` with scope `watch` - and `recordings`, where
+the code let it see them - whatever more the code offered; a kids device of the code's kids profile as any other. Web pairing
 never turns reach from away on, and the API cannot make a browser (a device
 naming the kind is kept as `other`); a browser cannot be given `control`.
 Browsers are listed and removed where the server's devices are: removed,
@@ -3837,7 +3861,7 @@ signed until a quarter of an hour on.
 | `GET /web/api/channels`, `now` | the device's lineup a page at a time, what is on (a kids device its kids profile's) |
 | `GET /web/api/sources`, `films`, `series`, `films/<source>/<id>`, `series/<source>/<id>` | the served sources' films and series (9.5) |
 | `GET /web/api/files`, `files/item/<id>`, `files/series/<id>` | the shared folders (19; a kids device the folders for kids) |
-| `GET /web/api/recordings` | the recordings (never a kids device's) |
+| `GET /web/api/recordings` | the recordings (a browser that may see them, 6.3; never a kids device's) |
 | `GET /web/api/viewers`, `POST /web/api/viewer` | who is watching (9.6) |
 | `POST /web/api/play`, `keep`, `stop` | a play begun, kept, ended (22.5) |
 | `POST /web/api/forget` | the browser's own device removed |

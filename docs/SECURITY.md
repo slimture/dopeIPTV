@@ -1207,7 +1207,13 @@ only as its hash, revoked alone (`core/server_devices.py`). What is left:
   (`PATCH devices/<id>`, `dopeiptvctl devices control`). `record` is given
   and taken the same way (`dopeiptvctl devices record`): off for a device
   paired to watch, never for a child's, a browser or a login, and never by a
-  device on its own behalf. A channel is
+  device on its own behalf. Seeing the recordings is a right of its own
+  (`recordings`, `dopeiptvctl devices recordings`), off for a device paired
+  now; the adult devices paired before it existed kept it. A recording the
+  person hides is named to no device but an admin's, by any way the server
+  has, and a request for it is answered as one for a recording that never
+  was. What a shared folder holds is not under this right: a recordings
+  folder shared there on purpose shows its files, but for the hidden ones. A channel is
   played through the window's own path, as the phone remote plays one - the
   lists' hidden and locked categories, a kids profile's door, the
   account's connections, the source the lists show alone - and any question

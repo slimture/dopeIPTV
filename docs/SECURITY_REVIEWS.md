@@ -2818,3 +2818,15 @@ watched privately has neither name nor device, and nothing is named to a kids
 profile, nor while the parental lock is shut or a profile is to be picked (looked
 at again every two seconds). Device and channel names are painted as plain text.
 No new host, secret or dependency.
+
+## January 2027 - who may see the home server's recordings, and hidden ones (testing)
+
+| Area | Question | Severity | Done |
+|------|----------|----------|------|
+| A right of its own | Any paired adult device could list and play every recording its lineup allowed | medium | `recordings` beside `watch`, off for a device paired now, asked on every route - the API, the web player, virtual channels - and each second of a read under way; never for a child's device or a login |
+| Devices paired before | A right taken away given back by a restart | medium | Given once, marked in the settings; neither the mark nor the list is in a backup or synced |
+| A hidden recording | Its title told by the job that made it, a shared folder, a kept listing or a different answer | medium | The job is left out, the library leaves it out and asks the file, and 404 says the same for deleted, hidden and never seen |
+| Hidden, then edited or moved | The file there for a moment without the mark | low | The sidecar is replaced in one step, and put where the file goes first |
+
+Left and said in `docs/SECURITY.md`: a recordings folder shared as a library
+folder shows its files that are not hidden. No new host, secret or dependency.
