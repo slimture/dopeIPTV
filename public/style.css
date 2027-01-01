@@ -3711,7 +3711,7 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .pv-cb rect { fill: var(--accent); }
 .pv-cb.is-ff rect { fill: var(--faint); }
 .pv-besides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 1000px; margin: 40px auto 0; padding: 0; list-style: none; text-align: start; }
-.pv-besides li { padding: 26px 28px 24px; border-radius: 28px; background: var(--surface); }
+.pv-besides li { padding: 26px 28px 24px; border-radius: 28px; background: var(--bg); }
 .pv-besides h3 { margin: 0; font-size: 21px; line-height: 1.25; letter-spacing: -.015em; }
 .pv-besides p { margin: 4px 0 18px; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .pv-besides .pv-cr + .pv-cr { margin-top: 6px; }
@@ -3807,7 +3807,7 @@ body.help-js .help-sec-p { margin: 10px 0 8px; }
 .pf svg { display: block; width: 24px; height: 24px; margin: 0 auto; fill: none; stroke: var(--faint); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .pf .is-part { color: var(--accent); font-size: 15px; font-weight: 600; }
 .pf .is-yes svg { stroke: var(--accent); }
-#pv-fast .own-fast { max-width: 760px; margin: 48px auto 0; background: var(--bg); text-align: start; }
+#pv-fast .own-fast { max-width: 760px; margin: 48px auto 0; text-align: start; }
 #pv-fast .own-big { justify-content: center; }
 .own-fine { margin: 24px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 @media (prefers-reduced-motion: no-preference) {

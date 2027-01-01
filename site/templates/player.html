@@ -49,23 +49,6 @@
     </div>
   </section>
 
-  <section class="pv-sec pv-alt" id="pv-fast">
-    <div class="wrap">
-      <h2>{{v:p_f_h}}</h2>
-      <p class="pv-lede">{{v:p_f_p}}</p>
-      <div class="own-fast">
-        <p class="own-big"><b class="pv-grad">{{v:p_f_xn}}</b><span>{{v:p_f_x}}</span></p>
-        <p class="own-unit">{{v:p_f_unit}}</p>
-        <ul class="own-rows">
-          <li><span>{{v:p_f_tv}}</span><b>{{v:p_f_tvn}}</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="2.64%" height="100%" rx="9"/></svg></li>
-          <li><span>{{v:p_f_hd}}</span><b>{{v:p_f_hdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
-          <li><span>{{v:p_f_uhd}}</span><b>{{v:p_f_uhdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="26.82%" height="100%" rx="9"/></svg></li>
-        </ul>
-      </div>
-      <p class="pv-fine">{{v:p_f_fine}}</p>
-    </div>
-  </section>
-
   <section class="pv-sec" id="pv-numbers">
     <div class="wrap pv-bento">
       <div class="pv-tile pv-wide"><b class="pv-num">{{v:p_st50n}}</b><span>{{v:p_st50}}</span><span class="pv-fps" aria-hidden="true"><i></i></span></div>
@@ -74,22 +57,7 @@
     </div>
   </section>
 
-  <section class="pv-sec pv-alt" id="pv-cmp" data-on="pc" data-view="all">
-    <div class="wrap">
-      <h2>{{v:p_c_h}}</h2>
-      <p class="pv-lede">{{v:p_c_p}}</p>
-      <div class="pv-cpick">
-        <div class="pv-seg" role="group" aria-label="{{v:p_c_mach}}"><button type="button" data-set="on" data-to="pc" aria-pressed="true">{{v:p_c_pc}}</button><button type="button" data-set="on" data-to="mac" aria-pressed="false">{{v:p_c_mac}}</button></div>
-        <div class="pv-seg" role="group" aria-label="{{v:p_c_cores}}"><span class="pv-k" aria-hidden="true">{{v:p_c_cores}}</span><button type="button" data-set="view" data-to="1" aria-pressed="false">{{v:p_c_v1}}</button><button type="button" data-set="view" data-to="2" aria-pressed="false">{{v:p_c_v2}}</button><button type="button" data-set="view" data-to="all" aria-pressed="true">{{v:p_c_vall}}</button><button type="button" data-set="view" data-to="4k" aria-pressed="false">{{v:p_c_v4k}}</button></div>
-      </div>
-      <div class="pv-cmp">
-{{b:compare}}      </div>
-      <p class="pv-more"><a href="/player/tech/#ffmpeg">{{v:p_c_more}}</a></p>
-      <p class="pv-fine">{{v:p_c_fine}}</p>
-    </div>
-  </section>
-
-  <section class="pv-sec" id="pv-beside">
+  <section class="pv-sec pv-alt" id="pv-beside">
     <div class="wrap">
       <h2>{{v:p_m_h}}</h2>
       <p class="pv-lede">{{v:p_m_p}}</p>
@@ -119,6 +87,38 @@
         <li><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6M10.5 8.8v4.4l3.6-2.2z"/></svg><b>{{v:p_s3}}</b><span class="for-pc">{{v:p_pc3}}</span><span class="for-apple">{{v:p_ap3}}</span></li>
       </ol>
       <p class="pv-more"><a href="/player/tech/">{{v:p_more}}</a></p>
+    </div>
+  </section>
+
+  <section class="pv-sec" id="pv-fast">
+    <div class="wrap">
+      <h2>{{v:p_f_h}}</h2>
+      <p class="pv-lede">{{v:p_f_p}}</p>
+      <div class="own-fast">
+        <p class="own-big"><b class="pv-grad">{{v:p_f_xn}}</b><span>{{v:p_f_x}}</span></p>
+        <p class="own-unit">{{v:p_f_unit}}</p>
+        <ul class="own-rows">
+          <li><span>{{v:p_f_tv}}</span><b>{{v:p_f_tvn}}</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="2.64%" height="100%" rx="9"/></svg></li>
+          <li><span>{{v:p_f_hd}}</span><b>{{v:p_f_hdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
+          <li><span>{{v:p_f_uhd}}</span><b>{{v:p_f_uhdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="26.82%" height="100%" rx="9"/></svg></li>
+        </ul>
+      </div>
+      <p class="pv-fine">{{v:p_f_fine}}</p>
+    </div>
+  </section>
+
+  <section class="pv-sec pv-alt" id="pv-cmp" data-on="pc" data-view="all">
+    <div class="wrap">
+      <h2>{{v:p_c_h}}</h2>
+      <p class="pv-lede">{{v:p_c_p}}</p>
+      <div class="pv-cpick">
+        <div class="pv-seg" role="group" aria-label="{{v:p_c_mach}}"><button type="button" data-set="on" data-to="pc" aria-pressed="true">{{v:p_c_pc}}</button><button type="button" data-set="on" data-to="mac" aria-pressed="false">{{v:p_c_mac}}</button></div>
+        <div class="pv-seg" role="group" aria-label="{{v:p_c_cores}}"><span class="pv-k" aria-hidden="true">{{v:p_c_cores}}</span><button type="button" data-set="view" data-to="1" aria-pressed="false">{{v:p_c_v1}}</button><button type="button" data-set="view" data-to="2" aria-pressed="false">{{v:p_c_v2}}</button><button type="button" data-set="view" data-to="all" aria-pressed="true">{{v:p_c_vall}}</button><button type="button" data-set="view" data-to="4k" aria-pressed="false">{{v:p_c_v4k}}</button></div>
+      </div>
+      <div class="pv-cmp">
+{{b:compare}}      </div>
+      <p class="pv-more"><a href="/player/tech/#ffmpeg">{{v:p_c_more}}</a></p>
+      <p class="pv-fine">{{v:p_c_fine}}</p>
     </div>
   </section>
 

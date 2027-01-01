@@ -203,22 +203,33 @@ def test_the_front_page_leads_to_the_player():
         assert f'"{key}"' in said, key
 
 
-def test_the_front_pages_speed_is_the_measured_one():
+def test_the_front_pages_numbers_are_the_measured_ones():
+    """Less work and less memory than the better of the other two, and the bars as long as the measured work."""
     root = Path(__file__).resolve().parent.parent
-    cases = json.loads((root / "site/player.json").read_text(encoding="utf-8"))["compare"]["cases"]
-    fps = {c["view"]: c["ours"]["fps"] for c in cases if c["on"] == "pc" and c["format"] == "H.264"}
+    charts = json.loads((root / "site/player.json").read_text(encoding="utf-8"))["tech"]["charts"]
+    work, memory = ({r["en"][0]: r["value"] for r in charts[c]["rows"]} for c in ("beside_cores", "beside_mem_uhd"))
     page = (root / "site/templates/index.html").read_text(encoding="utf-8")
     own = page.split('<section id="own"', 1)[1].split("</section>", 1)[0]
     widths = [float(x) for x in re.findall(r'<rect width="([\d.]+)%"', own)]
-    for shown, real in zip(widths, (50, fps["all"], fps["4k"]), strict=True):
-        assert abs(shown - real / fps["all"] * 100) < 0.05
+    for shown, who in zip(widths, ("dopeplayer", "VLC", "mpv"), strict=True):
+        assert abs(shown - work[who] / max(work.values()) * 100) < 0.05
+
+    def less(x):
+        return round((1 - x["dopeplayer"] / min(x["mpv"], x["VLC"])) * 100)
+
+    digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٫,", "0123456789..")
     for lang in sorted(LANGS):
         t = json.loads((root / f"site/lang/{lang}.json").read_text(encoding="utf-8"))
-        words = json.dumps(t, ensure_ascii=False)
-        said = {k: int(re.sub(r"\D", "", re.search(rf'"{k}": "([^"]*)"', words)[1]))
-                for k in ("own_tvn", "own_hdn", "own_uhdn", "own_xn")}
-        assert lang and said == {"own_tvn": 50, "own_hdn": round(fps["all"]), "own_uhdn": round(fps["4k"]),
-                        "own_xn": round(fps["all"] / 50)}
+        said = [float(re.sub(r"[^\d.]", "", t[k].translate(digits)))
+                for k in ("own_xn", "own_f2n", "own_c1", "own_c2", "own_c3")]
+        assert said == [less(work), less(memory), round(work["dopeplayer"], 1), round(work["VLC"], 1),
+                        round(work["mpv"], 1)], lang
+
+
+def test_what_the_player_page_says_of_pictures_a_second_comes_late():
+    page = _read("templates", "player.html")
+    at = [page.index(f'id="pv-{s}"') for s in ("numbers", "beside", "plays", "how", "fast", "cmp", "tests")]
+    assert at == sorted(at)
 
 
 def test_the_comparison_shows_every_case_with_its_runs():

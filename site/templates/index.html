@@ -73,8 +73,9 @@
     </div>
   </section>
 
-  <!-- The app's own player: how fast it is, beside what a channel needs (the
-       numbers are site/player.json's, compare); the whole story is /player/. -->
+  <!-- The app's own player: how little work it is for the computer, beside mpv
+       and VLC (the numbers are site/player.json's, tech.charts beside_cores and
+       beside_mem_uhd); the whole story is /player/. -->
   <section id="own" class="own">
     <div class="wrap split split-flip">
       <div class="split-text">
@@ -83,7 +84,7 @@
         <p class="split-lede">{{h:own_p}}</p>
         <ul class="own-facts">
           <li><b>{{h:own_f3n}}</b><span>{{h:own_f3}}</span></li>
-          <li><b>{{v:n0}}</b><span>{{h:own_f2}}</span></li>
+          <li><b>{{h:own_f2n}}</b><span>{{h:own_f2}}</span></li>
           <li><b>{{v:n1}}</b><span>{{h:own_f1}}</span></li>
         </ul>
         <p class="split-more"><a class="textlink" href="/player/">{{h:own_link}}<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
@@ -92,9 +93,9 @@
         <p class="own-big"><b class="pv-grad">{{h:own_xn}}</b><span>{{h:own_x}}</span></p>
         <p class="own-unit">{{h:own_unit}}</p>
         <ul class="own-rows">
-          <li><span>{{h:own_tv}}</span><b>{{h:own_tvn}}</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="2.64%" height="100%" rx="9"/></svg></li>
-          <li><span>{{h:own_hd}}</span><b>{{h:own_hdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
-          <li><span>{{h:own_uhd}}</span><b>{{h:own_uhdn}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="26.82%" height="100%" rx="9"/></svg></li>
+          <li><span lang="en" translate="no">dopeplayer</span><b>{{h:own_c1}}</b><svg class="own-bar" aria-hidden="true" focusable="false"><rect width="44.94%" height="100%" rx="9"/></svg></li>
+          <li><span lang="en" translate="no">VLC</span><b>{{h:own_c2}}</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="95.55%" height="100%" rx="9"/></svg></li>
+          <li><span lang="en" translate="no">mpv</span><b>{{h:own_c3}}</b><svg class="own-bar is-need" aria-hidden="true" focusable="false"><rect width="100%" height="100%" rx="9"/></svg></li>
         </ul>
         <p class="own-fine">{{h:own_fine}}</p>
       </div>

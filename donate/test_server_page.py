@@ -119,13 +119,13 @@ def test_it_names_no_other_iptv_player():
 
 def test_no_word_of_the_site_names_one_either():
     """The front page, the features and the help say "other IPTV apps"
-    or "other players"; Kodi only as a receiver to cast to, vlc only as
-    the package "Open externally" starts."""
+    or "other players"; Kodi only as a receiver to cast to, VLC only where
+    the player was measured beside it."""
     for code in _codes():
         for key, text in _words(code).items():
             if not isinstance(text, str):
                 continue
-            allowed = ("Kodi",) if key in CASTING else ()
+            allowed = ("Kodi",) if key in CASTING else ("VLC",) if key == "own_f2" else ()
             found = [n for n in _names(text, OTHERS) if n not in allowed]
             assert not found, (code, key, found)
     with open(_f("templates", "server.html"), encoding="utf-8") as fh:
