@@ -1,55 +1,76 @@
 <p align="center">
-  <img src="packaging/icons/io.github.slimture.dopeIPTV-128.png" width="80" height="80" alt="">
+  <a href="https://dopeiptv.org/?ref=github"><img src="docs/screenshots/hero.png" width="100%" alt="dopeIPTV. Your TV, on every screen at home. The app with a channel playing, the channel list and what is on next."></a>
 </p>
 
-<h1 align="center">dopeIPTV</h1>
-
-<p align="center">A free IPTV player and home TV server for Linux, macOS and Windows.</p>
-
 <p align="center">
-  <a href="https://dopeiptv.org/?ref=github#download"><b>Download</b></a> &nbsp;&nbsp;
-  <a href="https://dopeiptv.org/features/?ref=github">Features</a> &nbsp;&nbsp;
+  <a href="https://dopeiptv.org/?ref=github#download"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/features/?ref=github">Features</a> &nbsp;·&nbsp;
   <a href="https://dopeiptv.org/help/?ref=github">Help</a>
 </p>
 
-<br>
+<p align="center">
+  A free IPTV player and home TV server for Linux, macOS and Windows.<br>
+  Xtream Codes, M3U, Stalker, Enigma2, Tvheadend, HDHomeRun, Plex, Jellyfin and Emby.
+</p>
 
-<img src="docs/screenshots/live.png" alt="The channel list with what is on now, a channel playing and its programmes later today" width="100%">
+<table>
+<tr>
+<td width="50%" valign="top">
 
-<br>
+### One computer, every screen
 
-Live TV, films and series in one app, with a full guide, recording, catch-up and multiview.
+Turn on the [home server](https://dopeiptv.org/server/?ref=github) and your channels, recordings and films reach every phone, Apple TV, computer and web browser in the house.
 
-Works with Xtream Codes, M3U, Stalker, Enigma2, Tvheadend, HDHomeRun, Plex, Jellyfin and Emby. No channels are included, but there is a demo to try.
+Two people on the same channel share one connection to your provider.
 
-## One computer, every screen
+</td>
+<td width="50%" valign="top">
 
-Turn on the home server and your computer shares its channels, recordings and your own films with the rest of the house. Watch on a phone, an Apple TV, another computer or in a web browser. Other IPTV apps can sign in to it, and Plex, Jellyfin and Emby see it as a TV tuner.
+### A player made for live TV
 
-Two people watching the same channel share one connection to your provider. The server also runs without a window, or in Docker on a NAS. [More about the home server](https://dopeiptv.org/server/?ref=github)
+[dopeplayer](https://dopeiptv.org/player/?ref=github) is written from scratch for this app, for streams that stutter and connections that drop.
 
-## A player made for TV
+In [our tests](https://dopeiptv.org/player/tech/?ref=github) it needs less processor power than FFmpeg for H.264, HEVC and MPEG-2, the formats most TV is sent in.
 
-dopeIPTV does not use mpv, VLC or FFmpeg. It has its own player, dopeplayer, written from scratch for this app and for live TV: streams that arrive unevenly, connections that drop, and accounts that allow only one connection.
+</td>
+</tr>
+</table>
 
-In our tests it needs less processor power than FFmpeg for H.264, HEVC and MPEG-2, the formats most TV is sent in. When the server was gone for five seconds, an HLS channel played on in dopeplayer. In mpv the picture stood still for 14 seconds.
+### Install
 
-[More about dopeplayer](https://dopeiptv.org/player/?ref=github) and [how we measured](https://dopeiptv.org/player/tech/?ref=github)
+[Download it](https://dopeiptv.org/?ref=github#download) for Linux, macOS or Windows.
 
-## Install
+Or build it from source on Linux:
 
-Get it from [dopeiptv.org](https://dopeiptv.org/?ref=github#download) or the [latest release](https://github.com/slimture/dopeIPTV/releases/latest). It also runs [in Docker](docs/DOCKER.md) and [from source](docs/INSTALL.md#install-from-source-with-pipx).
+```bash
+git clone https://github.com/slimture/dopeIPTV.git
+cd dopeIPTV
+./install.sh
+```
 
-There are apps for [iPhone, iPad and Apple TV](https://dopeiptv.org/apple/?ref=github), and a [beta for Android](https://dopeiptv.org/android/?ref=github).
+Or run just the home server [in Docker](docs/DOCKER.md):
 
-## Documentation
+```bash
+docker run -d --name dopeiptv --network host --restart unless-stopped \
+  -v /srv/dopeiptv/config:/config \
+  -v /srv/dopeiptv/cache:/cache \
+  -v /srv/dopeiptv/recordings:/recordings \
+  ghcr.io/slimture/dopeiptv:latest
+```
 
-- [Using dopeIPTV](docs/USING.md)
-- [All features](docs/FEATURES.md)
-- [Installing and updating](docs/INSTALL.md)
-- [Privacy and security](https://dopeiptv.org/transparency/?ref=github)
-- [Contributing](CONTRIBUTING.md)
+<p align="center">
+  Also for <a href="https://dopeiptv.org/apple/?ref=github">iPhone, iPad and Apple TV</a> and <a href="https://dopeiptv.org/android/?ref=github">Android (beta)</a>.<br>
+  No channels are included, but there is a demo to try.
+</p>
 
-## License
+<p align="center">
+  <a href="docs/USING.md">Using it</a> &nbsp;·&nbsp;
+  <a href="docs/FEATURES.md">All features</a> &nbsp;·&nbsp;
+  <a href="docs/INSTALL.md">Installing</a> &nbsp;·&nbsp;
+  <a href="https://dopeiptv.org/transparency/?ref=github">Privacy and security</a> &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-[GPL-3.0-or-later](LICENSE). [Third-party licenses](docs/THIRD-PARTY-LICENSES.md). This product uses the TMDB API but is not endorsed or certified by TMDB.
+<p align="center">
+  <sub><a href="LICENSE">GPL-3.0-or-later</a> · <a href="docs/THIRD-PARTY-LICENSES.md">Third-party licenses</a> · This product uses the TMDB API but is not endorsed or certified by TMDB.</sub>
+</p>
