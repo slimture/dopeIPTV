@@ -400,6 +400,7 @@ files = [
     "dopeiptv/services/server_subsonic.py",
     "dopeiptv/services/server_rec.py",
     "dopeiptv/services/server_rec_pictures.py",
+    "dopeiptv/services/server_downloads.py",
     "dopeiptv/core/library_kept.py",
     "dopeiptv/services/server_sessions.py",
     "dopeiptv/services/server_host.py",

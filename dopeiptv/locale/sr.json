@@ -4739,6 +4739,8 @@
   "srv_lib": "Deli moje datoteke",
   "srv_lib_hint": "Upareni uređaji i IPTV aplikacije s jednom od njegovih prijava puštaju video zapise iz fascikli koje izabereš.",
   "srv_lib_ask": "Uređaji upareni sa ovim serverom i IPTV aplikacije s jednom od njegovih prijava tada mogu da puste svaki video u fasciklama koje izabereš – ništa drugo na ovom računaru. Dečji uređaj ili dečja prijava vidi samo fascikle koje označiš za decu.\n\nDeliti tvoje datoteke?",
+  "srv_dl": "Podeli ono što je preuzeto",
+  "srv_dl_hint": "Filmovi i serije pod „Preuzeto“, sa posterom i radnjom. Ništa iz kategorija za odrasle ni iz zaključanih kategorija se ne deli.",
   "srv_lib_folders": "Deljene fascikle",
   "srv_lib_add": "Dodaj fasciklu…",
   "srv_lib_add_title": "Deli fasciklu",

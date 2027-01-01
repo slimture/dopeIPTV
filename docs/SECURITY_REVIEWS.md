@@ -2859,3 +2859,14 @@ No findings. Not tried on a real Mac when this was written.
 | A folder that cannot be opened | Its path told to a device | low | Devices and the server's page get a number; the paths are in this computer's own window alone, and the log has the kind of error |
 
 No new host, secret or dependency.
+
+## January 2027 - what is downloaded shared by the home server (testing)
+
+| Looked at | What could go wrong | Severity | Done |
+|-----------|---------------------|----------|------|
+| Turned on by itself | Downloads seen by every paired device after an update | medium | Off until the person turns it on, kids apart and off; never synced or in a backup |
+| The parental lock | A device has no PIN to give, and would play a locked category's title | medium | Nothing of a locked category or one for adults is listed, whether the lock is open or not, nor through a folder shared around the downloads; read again as a category is locked |
+| The sidecars | Words, numbers and file names somebody changed | low | Read by the downloads' own bounded reader, words cleaned and cut, pictures and files opened only inside the folder, no link |
+| DLNA and the Xtream output | They show it too where they are on | info | As any shared folder: the same devices, said in the settings' words |
+
+No new host, secret or dependency.

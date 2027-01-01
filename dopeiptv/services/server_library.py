@@ -133,7 +133,8 @@ DEFAULT_LIMITS = {K_TRACK_LIMIT: 100_000, K_VIDEO_LIMIT: 20_000}
 MAX_LIMITS = {K_TRACK_LIMIT: 200_000, K_VIDEO_LIMIT: 100_000}
 #: Every key of it: this computer's alone - never synced (core/sync.py),
 #: never in a backup (core/backup.py).
-KEYS = (K_ON, K_FOLDERS, K_MUSIC, K_TRACK_LIMIT, K_VIDEO_LIMIT)
+KEYS = (K_ON, K_FOLDERS, K_MUSIC, K_TRACK_LIMIT, K_VIDEO_LIMIT,
+        "nerd_server_library_downloads", "nerd_server_library_downloads_kids")
 CAPABILITY = "library"
 #: ``info`` says resume points of files are kept (section 19.5).
 CAPABILITY_RESUME = "library_resume"
@@ -185,6 +186,8 @@ class Shared:
     """A folder the person shares: its path and whether a kids device sees it."""
     path: str
     kids: bool = False
+    #: "downloads" for the app's own downloads (services/server_downloads.py).
+    kind: str = ""
 
 
 def is_on(settings: Any) -> bool:
@@ -322,6 +325,7 @@ class Item:
     collection: str = ""
     size: int = 0
     added: int = 0
+    plot: str = ""
 
     @property
     def ext(self) -> str:
@@ -336,6 +340,8 @@ class Series:
     title: str
     picture: str = ""
     nfo: str = ""
+    plot: str = ""
+    year: str = ""
     episodes: list[Item] = field(default_factory=list)
 
     @property
@@ -354,6 +360,7 @@ class Folder:
     series: int = 0
     videos: int = 0
     walked: float = 0.0
+    kind: str = ""
 
 
 @dataclass
@@ -501,6 +508,11 @@ class Shelf:
         self._unseen: dict[str, list[str]] = {}
         #: How many times in a row a share was not read to its end.
         self._short: dict[str, int] = {}
+        #: The downloads' folder while it is shared, what it was when it was
+        #: read, and the sources its titles are from.
+        self._dl_root = ""
+        self._dl_was: tuple[Any, ...] = ()
+        self._dl_sources: set[str] = set()
         self._limited: set[str] = set()
         self._video_limited: set[str] = set()
         self._limits = (DEFAULT_LIMITS[K_VIDEO_LIMIT], DEFAULT_LIMITS[K_TRACK_LIMIT])
@@ -602,7 +614,12 @@ class Shelf:
                 except Exception:  # noqa: BLE001 - a test's store has none
                     pass
                 if is_on(store.settings):
+                    from . import server_downloads
                     out = shared_of(store.settings)
+                    mine = server_downloads.shared(store.settings)
+                    if mine is not None:
+                        # First: read in a moment, and never twice.
+                        out = [mine] + [f for f in out if path_key(f.path) != path_key(mine.path)]
         seen = {os.path.normcase(f.path) for f in out}
         for f in self.extra:
             if os.path.normcase(f.path) not in seen:
@@ -622,6 +639,10 @@ class Shelf:
             self._wake.clear()
 
     def _folder_of(self, sh: Shared) -> Folder:
+        if sh.kind:
+            from ..i18n import tr
+            return Folder(self.ids.of("f_", sh.kind + "\0" + os.path.normcase(sh.path)), sh.path,
+                          tr("nav_downloads"), sh.kids, kind=sh.kind)
         fid = self.ids.of("f_", os.path.normcase(sh.path))
         name = _words(os.path.basename(sh.path.rstrip("/\\")) or sh.path)
         return Folder(fid, sh.path, name, sh.kids)
@@ -663,6 +684,10 @@ class Shelf:
             self._tried = {t for t in self._tried if t[0] in keep}
             library_kept.tidy(keep)
         self._gone.intersection_update(keep)
+        root = next((f.path for f in folders if f.kind), "")
+        if root != self._dl_root:
+            self._dl_root = root
+            rescan = True               # a folder around it lists them, or no longer
         for f in folders:
             if f.fid in self._gone and os.path.isdir(f.path):
                 # A network drive connected again: its list back at once, and
@@ -670,10 +695,11 @@ class Shelf:
                 self._gone.discard(f.fid)
                 self._walked.pop(f.fid, None)
                 self._tried -= {(f.fid, True), (f.fid, False)}
-            self._take_kept(f)
+            if not f.kind:
+                self._take_kept(f)
         now = self._clock()
         due = [f for f in folders
-               if rescan or f.fid not in self._walked
+               if rescan or f.fid not in self._walked or f.kind and self._dl_now(f) != self._dl_was
                or now - self._walked[f.fid][0] > self._again_after(f.fid)]
         self._walk_failed = False
         self._music_step = (1 if due else 0, len(due), 0, 0)
@@ -740,6 +766,12 @@ class Shelf:
                 yield from os.walk(e.filename, onerror=failed.append)
         for e in failed:
             self._not_opened(folder, e)
+
+    def _less_downloads(self, items: list[Item]) -> list[Item]:
+        """Shared as the downloads they are: not by their file names too,
+        nor those kept back there by the way of a folder around them."""
+        inside = path_key(self._dl_root).rstrip(os.sep) + os.sep
+        return [it for it in items if not path_key(it.path).startswith(inside)]
 
     def _unseen_in(self, fid: str, path: str) -> bool:
         key = path_key(path)
@@ -809,7 +841,27 @@ class Shelf:
             log.info("server: a folder inside a shared one could not be opened (%s), and is left out",
                      errno.errorcode.get(e.errno or 0, "?"))
 
+    def _dl_locks(self, source: str) -> dict[str, Any]:
+        from . import server_downloads
+        with self.api.store.lock:
+            return server_downloads.locked(self.api.store.settings, source)
+
+    def _dl_now(self, folder: Folder) -> tuple[Any, ...]:
+        from . import server_downloads
+        return server_downloads.signature(
+            folder.path, [self._dl_locks(s) for s in sorted(self._dl_sources)])
+
+    def _downloaded(self, folder: Folder) -> _Found:
+        from . import server_downloads
+        films, shows, videos, self._dl_sources = server_downloads.found(
+            folder, self._dl_locks, self.ids)
+        self._dl_was = self._dl_now(folder)
+        self._set_songs(folder, [])
+        return films, shows, videos
+
     def _walk(self, folder: Folder, folders: list[Folder]) -> _Found | None:
+        if folder.kind:
+            return self._downloaded(folder)
         self._unreadable.discard(folder.fid)
         self._limited.discard(folder.fid)
         self._video_limited.discard(folder.fid)
@@ -840,6 +892,10 @@ class Shelf:
         films, shows, videos = found_in(folder, state, self.ids)
         for show in shows:
             show.episodes = _plain(show.episodes)
+        if self._dl_root:
+            films, videos = self._less_downloads(films), self._less_downloads(videos)
+            for show in shows:
+                show.episodes = self._less_downloads(show.episodes)
         got = self._with_old(folder, (_plain(films), [x for x in shows if x.episodes], _plain(videos)))
         if folder.fid in self._unreadable:
             self._short[folder.fid] = self._short.get(folder.fid, 0) + 1
@@ -944,7 +1000,8 @@ def overview(api: Any, dev: Any) -> dict[str, Any]:
     seen = _visible(snap, dev)
     return {"on": True, "walking": snap.walking,
             "folders": [{"id": f.fid, "name": f.name, "films": f.films, "series": f.series,
-                         "videos": f.videos} for f in snap.folders if f.fid in seen]}
+                         "videos": f.videos, **({"kind": f.kind} if f.kind else {})}
+                        for f in snap.folders if f.fid in seen]}
 
 
 def _fold(snap: Snapshot, key: str, name: str) -> str:
@@ -1144,7 +1201,7 @@ def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
         out["name"] = title
     if year and not out.get("year"):
         out["year"] = year
-    out["plot"] = plot or _artwork(shelf, art, it)[0][:PLOT_MAX] or None
+    out["plot"] = it.plot or plot or _artwork(shelf, art, it)[0][:PLOT_MAX] or None
     out["resume"] = file_points(api, dev, [it]).get(it.iid)
     return out
 
@@ -1157,8 +1214,8 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
     title, year, plot = _nfo_words(shelf, s.nfo, nfo.SHOW)
     if title:
         out["name"] = title
-    out["year"] = year or None
-    out["plot"] = plot or _artwork(shelf, art, s)[0][:PLOT_MAX] or None
+    out["year"] = s.year or year or None
+    out["plot"] = s.plot or plot or _artwork(shelf, art, s)[0][:PLOT_MAX] or None
     seasons: dict[int, list[dict[str, Any]]] = {}
     shown = s.episodes[:EPISODES_MAX]
     where = file_points(api, dev, shown)

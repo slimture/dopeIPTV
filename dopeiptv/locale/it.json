@@ -4739,6 +4739,8 @@
   "srv_lib": "Condividi i miei file",
   "srv_lib_hint": "I dispositivi associati e le app IPTV con uno dei suoi accessi riproducono i video nelle cartelle che scegli.",
   "srv_lib_ask": "I dispositivi associati a questo server e le app IPTV con uno dei suoi accessi potranno allora riprodurre ogni video nelle cartelle che scegli – nient’altro su questo computer. Un dispositivo o un accesso per bambini vede solo le cartelle che segni per i bambini.\n\nCondividere i tuoi file?",
+  "srv_dl": "Condividi ciò che hai scaricato",
+  "srv_dl_hint": "Film e serie in «Scaricati», con locandina e trama. Nulla delle categorie per adulti o bloccate viene condiviso.",
   "srv_lib_folders": "Cartelle condivise",
   "srv_lib_add": "Aggiungi cartella…",
   "srv_lib_add_title": "Condividi una cartella",

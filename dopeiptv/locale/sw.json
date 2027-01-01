@@ -4739,6 +4739,8 @@
   "srv_lib": "Shiriki faili zangu",
   "srv_lib_hint": "Vifaa vilivyooanishwa na programu za IPTV zenye mojawapo ya kuingia kwake hucheza video zilizo kwenye folda unazochagua.",
   "srv_lib_ask": "Vifaa vilivyooanishwa na seva hii na programu za IPTV zenye mojawapo ya kuingia kwake vitaweza kucheza kila video kwenye folda unazochagua - hakuna kingine kwenye kompyuta hii. Kifaa au kuingia kwa mtoto huona tu folda unazoweka alama kwa ajili ya watoto.\n\nShiriki faili zako?",
+  "srv_dl": "Shiriki ulichopakua",
+  "srv_dl_hint": "Filamu na mfululizo chini ya “Vilivyopakuliwa”, pamoja na bango na muhtasari. Hakuna kinachoshirikiwa kutoka kategoria za watu wazima au zilizofungwa.",
   "srv_lib_folders": "Folda zinazoshirikiwa",
   "srv_lib_add": "Ongeza folda…",
   "srv_lib_add_title": "Shiriki folda",

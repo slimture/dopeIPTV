@@ -2463,6 +2463,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_lib": {"en": "Share my files"},
     "srv_lib_hint": {"en": "Paired devices and IPTV apps with one of its logins play the videos in the folders you choose."},
     "srv_lib_ask": {"en": "Devices paired with this server, and IPTV apps with one of its logins, can then play every video in the folders you choose - nothing else on this computer. A kids device or login sees only the folders you mark for kids.\n\nShare your files?"},
+    "srv_dl": {"en": "Share what you have downloaded"},
+    "srv_dl_hint": {"en": "Films and series under Downloaded, with their posters and plots. Nothing from adult or locked categories is shared."},
     "srv_lib_folders": {"en": "Shared folders"},
     "srv_lib_add": {"en": "Add folder…"},
     "srv_lib_add_title": {"en": "Share a folder"},

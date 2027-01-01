@@ -541,7 +541,10 @@ and client-only view stay on one page.
   server found (films, series, other videos - or that it is reading them),
   the shared folders: `nerd_server_library_folders` (a JSON list, each a
   folder here - never a disk's root - with Also for kids, off; a kids device
-  sees only those; Add folder… and Remove are actions). Both this
+  sees only those; Add folder… and Remove are actions),
+  `nerd_server_library_downloads` (Share what you have downloaded, off: the
+  titles under Downloaded as a folder of their own) and
+  `nerd_server_library_downloads_kids` (its Also for kids, off). All this
   computer's alone: never synced, never in a backup. `nerd_server_dlna`
   (Share with TVs by DLNA, shown while sharing: the shared folders as a DLNA
   media server for the devices let use the tuner without its token - the

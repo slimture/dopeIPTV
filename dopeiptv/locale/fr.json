@@ -4739,6 +4739,8 @@
   "srv_lib": "Partager mes fichiers",
   "srv_lib_hint": "Les appareils associés et les apps IPTV avec l’un de ses identifiants lisent les vidéos des dossiers que vous choisissez.",
   "srv_lib_ask": "Les appareils associés à ce serveur et les apps IPTV avec l’un de ses identifiants pourront alors lire toutes les vidéos des dossiers que vous choisissez – rien d’autre sur cet ordinateur. Un appareil ou un identifiant enfant ne voit que les dossiers que vous marquez pour les enfants.\n\nPartager vos fichiers ?",
+  "srv_dl": "Partager ce que vous avez téléchargé",
+  "srv_dl_hint": "Les films et séries de « Téléchargements », avec affiche et résumé. Rien des catégories pour adultes ou verrouillées n’est partagé.",
   "srv_lib_folders": "Dossiers partagés",
   "srv_lib_add": "Ajouter un dossier…",
   "srv_lib_add_title": "Partager un dossier",

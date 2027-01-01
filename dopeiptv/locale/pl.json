@@ -4739,6 +4739,8 @@
   "srv_lib": "Udostępnij moje pliki",
   "srv_lib_hint": "Sparowane urządzenia i aplikacje IPTV z jednym z jego logowań odtwarzają wideo z wybranych folderów.",
   "srv_lib_ask": "Urządzenia sparowane z tym serwerem i aplikacje IPTV z jednym z jego logowań będą mogły odtwarzać każde wideo z wybranych folderów – nic więcej na tym komputerze. Urządzenie lub logowanie dziecka widzi tylko foldery oznaczone dla dzieci.\n\nUdostępnić twoje pliki?",
+  "srv_dl": "Udostępniaj pobrane",
+  "srv_dl_hint": "Filmy i seriale z sekcji „Pobrane”, z plakatem i opisem. Nic z kategorii dla dorosłych ani zablokowanych nie jest udostępniane.",
   "srv_lib_folders": "Udostępnione foldery",
   "srv_lib_add": "Dodaj folder…",
   "srv_lib_add_title": "Udostępnij folder",

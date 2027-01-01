@@ -4739,6 +4739,8 @@
   "srv_lib": "Mijn bestanden delen",
   "srv_lib_hint": "Gekoppelde apparaten en IPTV-apps met een van zijn logins spelen de video’s in de mappen die je kiest.",
   "srv_lib_ask": "Apparaten die aan deze server zijn gekoppeld en IPTV-apps met een van zijn logins kunnen dan elke video in de mappen die je kiest afspelen – verder niets op deze computer. Een kinderapparaat of kinderlogin ziet alleen de mappen die je voor kinderen markeert.\n\nJe bestanden delen?",
+  "srv_dl": "Delen wat je hebt gedownload",
+  "srv_dl_hint": "Films en series onder ‘Gedownload’, met poster en verhaal. Uit categorieën voor volwassenen of vergrendelde categorieën wordt niets gedeeld.",
   "srv_lib_folders": "Gedeelde mappen",
   "srv_lib_add": "Map toevoegen…",
   "srv_lib_add_title": "Een map delen",

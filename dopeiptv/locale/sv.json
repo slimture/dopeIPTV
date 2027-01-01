@@ -4751,6 +4751,8 @@
   "srv_lib": "Dela mina filer",
   "srv_lib_hint": "Parkopplade enheter och IPTV-appar med en av dess inloggningar spelar videorna i mapparna du väljer.",
   "srv_lib_ask": "Enheter som är parkopplade med den här servern och IPTV-appar med en av dess inloggningar kan då spela alla videor i mapparna du väljer – inget annat på den här datorn. En barnenhet eller barninloggning ser bara mapparna du markerar för barn.\n\nDela dina filer?",
+  "srv_dl": "Dela det du har laddat ner",
+  "srv_dl_hint": "Filmer och serier under Nedladdat, med affisch och handling. Inget från vuxenkategorier eller låsta kategorier delas.",
   "srv_lib_folders": "Delade mappar",
   "srv_lib_add": "Lägg till mapp…",
   "srv_lib_add_title": "Dela en mapp",

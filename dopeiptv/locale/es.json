@@ -4739,6 +4739,8 @@
   "srv_lib": "Compartir mis archivos",
   "srv_lib_hint": "Los dispositivos emparejados y las apps de IPTV con uno de sus accesos reproducen los vídeos de las carpetas que elijas.",
   "srv_lib_ask": "Los dispositivos emparejados con este servidor y las apps de IPTV con uno de sus accesos podrán reproducir todos los vídeos de las carpetas que elijas, y nada más de este ordenador. Un dispositivo o acceso infantil solo ve las carpetas que marques para niños.\n\n¿Compartir tus archivos?",
+  "srv_dl": "Compartir lo que has descargado",
+  "srv_dl_hint": "Películas y series de «Descargas», con su póster y su argumento. No se comparte nada de categorías para adultos o bloqueadas.",
   "srv_lib_folders": "Carpetas compartidas",
   "srv_lib_add": "Añadir carpeta…",
   "srv_lib_add_title": "Compartir una carpeta",

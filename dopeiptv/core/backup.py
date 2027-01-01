@@ -183,6 +183,8 @@ _LEFT_OUT = frozenset({
     "nerd_server_library",
     "nerd_server_library_folders",
     "nerd_server_library_music",
+    "nerd_server_library_downloads",
+    "nerd_server_library_downloads_kids",
     "nerd_server_library_video_limit",
     "nerd_server_library_track_limit",
     "nerd_server_library_convert",

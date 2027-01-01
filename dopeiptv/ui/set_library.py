@@ -194,6 +194,7 @@ def card(ctx: SettingsContext, page: Any,
     """The card on *page*, its rows shown while *server_on* is; its commit
     (put) -> whether anything was written."""
     from ..services import server_dlna as sd
+    from ..services import server_downloads as sdl
     from ..services import server_library as sl
     from ..services import server_transcode as st
     win = ctx.win
@@ -234,6 +235,25 @@ def card(ctx: SettingsContext, page: Any,
     # The card alone shows the list. During construction FolderRows has
     # no parent yet, so showing it there would create a separate window.
     c.shown_if(rows_row, lambda: sharing() and bool(rows.folders))
+    got = ToggleSwitch(sdl.is_on(settings))
+    got.setAccessibleName(tr("srv_dl"))
+    got.toggled.connect(lambda _on: soon())
+    got_kids = QCheckBox(tr("srv_lib_kids"))
+    got_kids.setChecked(str(settings.value(sdl.K_KIDS, "false")) == "true")
+    got_kids.setAccessibleName(tr("srv_lib_kids_of", folder=tr("nav_downloads")))
+    got_kids.toggled.connect(lambda _on: soon())
+    both = QWidget()
+    line = QHBoxLayout(both)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(12)
+    got_kids.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+    line.addStretch(1)
+    line.addWidget(got_kids)
+    line.addWidget(got, 0, Qt.AlignmentFlag.AlignRight)
+    got_kids.setEnabled(got.isChecked())
+    got.toggled.connect(got_kids.setEnabled)
+    c.shown_if(c.row(tr("srv_dl"), both, tr("srv_dl_hint"), search="downloads downloaded offline kids"),
+               sharing)
     music = ToggleSwitch(str(settings.value(sl.K_MUSIC, "false")) == "true")
     music.setAccessibleName(tr("srv_music"))
     music.toggled.connect(lambda _on: soon())
@@ -298,7 +318,7 @@ def card(ctx: SettingsContext, page: Any,
             # Asked of the server only once what is shown is what it reads.
             if [(f.path, f.kids) for f in stored] != [(f.path, f.kids) for f in rows.folders]:
                 st = None
-            text = state_text(st, len(rows.folders))
+            text = state_text(st, len(rows.folders) + sdl.is_on(settings))
             if st and music.isChecked():
                 scan = st.get("music")
         words = music_text(scan, st["step"]) if scan and st else ""
@@ -395,6 +415,13 @@ def card(ctx: SettingsContext, page: Any,
                 music.setChecked(music_on)
             else:
                 wrote = True
+        for key, box in ((sdl.K_ON, got), (sdl.K_KIDS, got_kids)):
+            kept = str(settings.value(key, "false")) == "true"
+            if box.isChecked() != kept:
+                if put(key, "true" if box.isChecked() else "false") is False:
+                    box.setChecked(kept)
+                else:
+                    wrote = True
         for key, step in file_limits.items():
             number = step.spin.value()
             if number != sl.file_limit(settings, key):
@@ -429,6 +456,7 @@ def card(ctx: SettingsContext, page: Any,
 
     commit.switch = switch  # type: ignore[attr-defined]
     commit.dlna = dlna  # type: ignore[attr-defined]
+    commit.downloads = got, got_kids  # type: ignore[attr-defined]
     commit.limits = limits  # type: ignore[attr-defined]
     commit.file_limits = file_limits  # type: ignore[attr-defined]
     commit.rows = rows  # type: ignore[attr-defined]

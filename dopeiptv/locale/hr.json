@@ -4739,6 +4739,8 @@
   "srv_lib": "Dijeli moje datoteke",
   "srv_lib_hint": "Upareni uređaji i IPTV aplikacije s jednom od njegovih prijava reproduciraju videozapise iz mapa koje odabereš.",
   "srv_lib_ask": "Uređaji upareni s ovim poslužiteljem i IPTV aplikacije s jednom od njegovih prijava tada mogu reproducirati svaki videozapis u mapama koje odabereš – ništa drugo na ovom računalu. Dječji uređaj ili dječja prijava vidi samo mape koje označiš za djecu.\n\nDijeliti tvoje datoteke?",
+  "srv_dl": "Podijeli ono što si preuzeo",
+  "srv_dl_hint": "Filmovi i serije pod „Preuzeto”, s plakatom i radnjom. Ništa iz kategorija za odrasle ni iz zaključanih kategorija ne dijeli se.",
   "srv_lib_folders": "Dijeljene mape",
   "srv_lib_add": "Dodaj mapu…",
   "srv_lib_add_title": "Dijeli mapu",

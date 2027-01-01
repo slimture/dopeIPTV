@@ -4739,6 +4739,8 @@
   "srv_lib": "Meine Dateien freigeben",
   "srv_lib_hint": "Gekoppelte Geräte und IPTV-Apps mit einer seiner Anmeldungen spielen die Videos in den Ordnern, die du wählst.",
   "srv_lib_ask": "Mit diesem Server gekoppelte Geräte und IPTV-Apps mit einer seiner Anmeldungen können dann jedes Video in den gewählten Ordnern abspielen – sonst nichts auf diesem Computer. Ein Kindergerät oder eine Kinderanmeldung sieht nur die Ordner, die du für Kinder markierst.\n\nDeine Dateien freigeben?",
+  "srv_dl": "Heruntergeladenes freigeben",
+  "srv_dl_hint": "Filme und Serien unter „Heruntergeladen“, mit Poster und Handlung. Aus Erwachsenen- oder gesperrten Kategorien wird nichts freigegeben.",
   "srv_lib_folders": "Freigegebene Ordner",
   "srv_lib_add": "Ordner hinzufügen…",
   "srv_lib_add_title": "Einen Ordner freigeben",

@@ -2199,38 +2199,13 @@ class Downloads:
     # -- what is there ----------------------------------------------------------------
 
     def scan(self) -> None:
-        """What is downloaded, read from the sidecars in the folder (no link
-        followed, bounded in depth and number)."""
+        """What is downloaded, read from the sidecars in the folder."""
         root = self._folder
         found: dict[tuple[str, str, str], Item] = {}
-        seen = 0
-        stack = [(root, 0)]
-        while stack and seen <= SCAN_MAX:
-            d, depth = stack.pop()
-            try:
-                entries = list(os.scandir(d))
-            except OSError:
-                continue
-            for e in entries:
-                seen += 1
-                if seen > SCAN_MAX:
-                    log.info("downloads: the folder holds more than %d entries - read so far",
-                             SCAN_MAX)
-                    break
-                try:
-                    if e.is_dir(follow_symlinks=False):
-                        if depth < SCAN_DEPTH:
-                            stack.append((e.path, depth + 1))
-                        continue
-                    if not e.name.endswith(SIDECAR) or not e.is_file(follow_symlinks=False):
-                        continue
-                except OSError:
-                    continue
-                item = self._item_of(e.path)
-                if item is not None:
-                    old = found.get(item.ident)
-                    if old is None or item.added > old.added:
-                        found[item.ident] = item
+        for item in scan_folder(root):
+            old = found.get(item.ident)
+            if old is None or item.added > old.added:
+                found[item.ident] = item
         with self._lock:
             if root == self._folder:
                 self._items = found
@@ -2259,6 +2234,37 @@ class Downloads:
         if size <= 0:
             return None
         return Item(video, size, info)
+
+
+def scan_folder(root: str) -> Iterable[Item]:
+    """Each downloaded title under *root*, by its sidecar (no link followed,
+    bounded in depth and number)."""
+    seen = 0
+    stack = [(root, 0)]
+    while stack and seen <= SCAN_MAX:
+        d, depth = stack.pop()
+        try:
+            entries = list(os.scandir(d))
+        except OSError:
+            continue
+        for e in entries:
+            seen += 1
+            if seen > SCAN_MAX:
+                log.info("downloads: the folder holds more than %d entries - read so far",
+                         SCAN_MAX)
+                break
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if depth < SCAN_DEPTH:
+                        stack.append((e.path, depth + 1))
+                    continue
+                if not e.name.endswith(SIDECAR) or not e.is_file(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            item = Downloads._item_of(e.path)
+            if item is not None:
+                yield item
 
 
 class _Again(Exception):

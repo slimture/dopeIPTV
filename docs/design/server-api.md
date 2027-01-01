@@ -3130,6 +3130,13 @@ them in.
   every half hour, on changes to folders or limits, or on an admin's rescan.
   While it walks, what it has found
   is listed and the answers say `"walking": true`.
+- What the server's app has downloaded is one more folder once its owner
+  turns that on: named Downloaded in the server's language, `"kind":
+  "downloads"` in the folder list, its titles, years, plots, seasons and
+  posters those the app kept beside each file. Its items are listed, opened
+  and played as any other's and name it in `folder`. A title in a category
+  for adults or a locked one is never in it, a kids device sees it only if
+  the owner says so, and a client cannot start a download.
 - A file, a series and a folder are named by ids that say nothing of a path:
   `l_`, `s_`, `f_` and 20 hex of an HMAC-SHA256 under a key of the server's
   (from its TLS key, so ids stay from run to run; a backup has neither). A
@@ -3151,7 +3158,7 @@ also keeps where each file got to (19.5).
 
 | Request | Scope | Answer |
 |---|---|---|
-| `GET /api/v1/library` | `watch` | `{"on", "walking", "folders": [{"id", "name", "films", "series", "videos"}]}` - `on: false` and no folders while nothing is shared |
+| `GET /api/v1/library` | `watch` | `{"on", "walking", "folders": [{"id", "name", "films", "series", "videos", "kind"?}]}` - `on: false` and no folders while nothing is shared; `"kind": "downloads"` on the folder of what the server's app has downloaded (19.1), no `kind` on the others |
 | `GET /api/v1/library/films?folder=&q=&sort=&limit=&cursor=`, `…/series?…`, `…/videos?…` | `watch` | a page (below): in the walk's order, by name (`sort=name`) or the newest file first (`sort=added`); `q` the words of a search, any case or accent, the best matches first |
 | `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5) |
 | `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) and `resume` (19.5) |

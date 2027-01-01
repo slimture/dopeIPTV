@@ -4739,6 +4739,8 @@
   "srv_lib": "Compartilhar meus arquivos",
   "srv_lib_hint": "Dispositivos emparelhados e apps de IPTV com um dos seus logins reproduzem os vídeos das pastas que você escolher.",
   "srv_lib_ask": "Os dispositivos emparelhados com este servidor e os apps de IPTV com um dos seus logins poderão reproduzir todos os vídeos das pastas que você escolher – nada mais neste computador. Um dispositivo ou login infantil vê só as pastas que você marcar para crianças.\n\nCompartilhar seus arquivos?",
+  "srv_dl": "Partilhar o que transferiu",
+  "srv_dl_hint": "Filmes e séries em «Baixados», com cartaz e sinopse. Nada de categorias para adultos ou bloqueadas é partilhado.",
   "srv_lib_folders": "Pastas compartilhadas",
   "srv_lib_add": "Adicionar pasta…",
   "srv_lib_add_title": "Compartilhar uma pasta",
