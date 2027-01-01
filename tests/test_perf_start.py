@@ -73,9 +73,10 @@ TOTAL_S = 1.8
 #: more (providers/links, ui/page_header, ui/settings_icons, settings_inputs:
 #: 433 of its own), about a millisecond in all. 439 once the app's own player
 #: drew on a thread of its own and wrote its diary (media/show_thread,
-#: media/frame_pace, media/play_log), some three milliseconds.
+#: media/frame_pace, media/play_log), some three milliseconds. 442 once the
+#: window says who the home server plays for (ui/mw_serving, core/file_watch).
 MODULES = 680
-OWN_MODULES = 440
+OWN_MODULES = 442
 
 _CHILD = r"""
 import os, sys, time
