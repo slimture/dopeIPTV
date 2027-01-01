@@ -1651,7 +1651,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             step = self.seek_step()
             self._relative_seek(-step if back else step)
             return True
-        if timeline:
+        if timeline or transport.web_live(self):
             # Timeshift live edge the player won't fine-seek: swallow the bare arrow so
             # it doesn't swap the channel, but don't do a jarring multi-minute
             # jump - Shift+arrow steps into the archive when you want that.
@@ -2996,7 +2996,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             a.triggered.connect(fn)
         live =(self._seek_mode in ("live", "timeline")
                 or bool(getattr(self, "_local_buffer_enabled", False)))
-        if live and self._zap_kind != "episode":
+        if live and self._zap_kind != "episode" and not transport.web_live(self):
             act("prev", tr("tooltip_previous_channel"), lambda: self.zap.emit(-1))
             act("next", tr("tooltip_next_channel"), lambda: self.zap.emit(1))
         if self._zap_kind == "episode" and self._prev_available:

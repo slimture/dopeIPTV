@@ -88,6 +88,20 @@ for width in (360, 540, 960):
         assert p.fs_back_btn.isVisible() == (mode == "vod")
         assert abs(p.fs_pause_btn.mapTo(p, p.fs_pause_btn.rect().center()).x() - p.width() / 2) <= 2
         p.set_fullscreen_ui(False)
+# A web page's stream on the air is no channel: the 15-second buttons, never
+# the channel before and after - nor by an arrow before it can be gone back in.
+p._play_web = True
+p.set_seek_mode("live")
+app.processEvents()
+assert p.back_btn.isVisible() and p.fwd_btn.isVisible()
+assert not p.prev_btn.isVisible() and not p.next_btn.isVisible()
+p._mpv_seekable = lambda: False
+assert p.arrow_scrub(True)
+p._play_web = False
+p.set_seek_mode("live")
+app.processEvents()
+assert p.prev_btn.isVisible() and not p.back_btn.isVisible() and not p.arrow_scrub(True)
+del p._mpv_seekable
 p.current_url = None
 p.set_next_available(True)
 # No ⏭ of its own beside ▶ (#66): ▶ goes to the next episode or queued file.

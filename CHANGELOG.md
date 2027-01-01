@@ -5,6 +5,13 @@ All notable changes to dopeIPTV, newest first. This project loosely follows
 [Semantic Versioning](https://semver.org/). Each release is also published, with
 downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
+  In 2.1.1 they changed to another channel.
+
 ## [2.1.1]
 
 ### Added

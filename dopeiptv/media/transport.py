@@ -54,10 +54,15 @@ def volume_width(p, width):
     return max(VOL_MIN, min(VOL_MAX, wing - taken((p.ts_btn, p.rec_btn, p.mute_btn)) - 4))
 
 
+def web_live(p) -> bool:
+    """A web page's stream on the air: no channel, so none beside it."""
+    return p._seek_mode == "live" and bool(getattr(p, "_play_web", False))
+
+
 def arrange(p, width):
     full_song, music = getattr(p, "_song_mode", (False, False))
     live = p._seek_mode in ("live", "timeline")
-    skip = not live and not music and bool(p.current_url)
+    skip = (not live or web_live(p)) and not music and bool(p.current_url)
     for b in (p.back_btn, p.fwd_btn, p.fs_back_btn, p.fs_fwd_btn):
         b.setVisible(skip)
     for b in (p.prev_btn, p.next_btn, p.fs_prev_btn, p.fs_next_btn):
