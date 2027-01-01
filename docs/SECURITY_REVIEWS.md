@@ -2840,3 +2840,11 @@ the queue and what failed are bounded, and a request waits two seconds at
 most. A frame goes as its recording is deleted, and one older than the file
 is made again, so a name used twice never shows the other recording. No new
 host, secret or dependency.
+
+## January 2027 - the dividers after full screen on a Mac (testing)
+
+Read for the rules above: the window's frame is changed only once the mouse
+button is up, and the pointer's moves are handed over inside the app until
+macOS sends them. Nothing is sent, kept or read from outside; the log's new
+line names a kind of widget and counts moves, never a title or an address.
+No findings. Not tried on a real Mac when this was written.

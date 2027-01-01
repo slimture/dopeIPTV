@@ -210,8 +210,8 @@ class _MacInputFilter(QObject):
     #: So many moves macOS sends itself beside the picture, and it is trusted
     #: to go on: over the picture they can come and still not beside it.
     _REAL_MOVES = 30
-    #: When the window is seen to after full screen, its new frame in place.
-    _SEEN_TO_MS = (0, 150, 600)
+    #: So many clicks after full screen are told about in the log.
+    _CLICKS_TOLD = 4
 
     def moves_may_be_lost(self) -> None:
         """Full screen was left: the window's frame came back, and macOS may
@@ -219,62 +219,59 @@ class _MacInputFilter(QObject):
         not seen under the pointer, nor anything else that answers to it.
         Until moves come by themselves, those seen are handed over."""
         self._real_wanted = self._REAL_MOVES
-        self._handed = 0
+        self._handed = self._clicks_told = 0
         self._last_at = QCursor.pos()
         self._cursor_watch.start()
-        for ms in self._SEEN_TO_MS:
-            QTimer.singleShot(ms, self._see_to_window)
-
-    def _see_to_window(self) -> None:
-        """The window key and its pointer followed, after full screen."""
-        from ..core import platform_macos as mac
-        try:
-            if self._player._fs_ui:
-                return
-            view = int(self._player.window().winId())
-        except (AttributeError, RuntimeError):
-            return
-        mac.key_again(view)
-        mac.follow_pointer(view)
 
     def _hand_over(self, at) -> None:
         """The move to *at* macOS did not send, given to the window there as
         it would have come: what is under the pointer is entered, with its
         cursor. Never while a button is held: a drag's moves always come."""
-        from ..core.platform_macos import button_held
-        if button_held():
+        from ..core import platform_macos as mac
+        if mac.button_held():
             return
         top = QApplication.topLevelAt(at)
         handle = top.windowHandle() if top is not None else None
         if handle is None:
             return
-        from ..core import platform_macos as mac
         self._handed = self.__dict__.get("_handed", 0) + 1
         self._handed_at = at
         if self._handed == 1:
             log.info("video: macOS sends no pointer moves after full screen - handed over (%s)",
                      mac.pointer_state(int(top.winId())))
-        mac.hand_move(int(top.winId()))
         here = QPointF(handle.mapFromGlobal(at))
         QApplication.sendEvent(handle, QMouseEvent(
             QEvent.Type.MouseMove, here, here, QPointF(at), Qt.MouseButton.NoButton,
             Qt.MouseButton.NoButton, QApplication.keyboardModifiers()))
 
     def _count_real(self, event) -> None:
-        """A move macOS sent itself, or a click: after it they come again."""
-        if event.type() == QEvent.Type.MouseButtonPress:
-            under = QApplication.widgetAt(event.globalPosition().toPoint())
-            log.info("video: the first click after full screen, on %s: %d moves handed over, "
-                     "%d came by themselves", type(under).__name__, self.__dict__.get("_handed", 0),
-                     self._REAL_MOVES - self._real_wanted)
-            self._real_wanted = 0
-        elif event.type() == QEvent.Type.MouseMove and event.spontaneous():
+        """A move macOS sent itself. A click is no proof that they come
+        again: the next divider was as dead as the first."""
+        kind = event.type()
+        if not event.spontaneous():
+            return
+        at = event.globalPosition().toPoint()
+        if kind == QEvent.Type.MouseButtonPress:
+            self._pressed_on = type(QApplication.widgetAt(at)).__name__
+            self._dragged = 0
+        elif kind == QEvent.Type.MouseButtonRelease:
+            on, self._pressed_on = self.__dict__.get("_pressed_on"), None
+            if on and self.__dict__.get("_clicks_told", 0) < self._CLICKS_TOLD:
+                self._clicks_told += 1
+                log.info("video: a click after full screen, on %s: %d moves while held, %d handed "
+                         "over before it, %d came by themselves", on, self._dragged,
+                         self.__dict__.get("_handed", 0), self._REAL_MOVES - self._real_wanted)
+        elif kind == QEvent.Type.MouseMove:
             last = self.__dict__.get("_last_at")
-            at = event.globalPosition().toPoint()
+            if last is not None and (at - last).manhattanLength() <= 2:
+                return
+            if event.buttons() != Qt.MouseButton.NoButton:
+                self._dragged = self.__dict__.get("_dragged", 0) + 1
+                return                          # a drag's always come
             mine = self.__dict__.get("_handed_at")
             if mine is not None and (at - mine).manhattanLength() <= 2:
                 return                          # one handed over is not one of its own
-            if (last is None or (at - last).manhattanLength() > 2) and not self._over_video():
+            if not self._over_video():
                 self._real_wanted -= 1
 
     # Application-level filter = called for EVERY event in the app, so the

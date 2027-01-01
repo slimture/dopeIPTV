@@ -636,7 +636,14 @@ class _PopoutMixin:
         t = getattr(self, "_mirror_click_timer", None)
         if t is not None:
             t.stop()
-        self._toggle_popout_fullscreen()
+        from ..core.platform_macos import after_release
+        if not after_release(self._popout_dbl_click_done):
+            self._toggle_popout_fullscreen()
+
+    def _popout_dbl_click_done(self) -> None:
+        """The double click's button is up (a Mac): full screen, or out of it."""
+        if self._popout_win is not None:
+            self._toggle_popout_fullscreen()
 
     def _popout_flags(self) -> "Qt.WindowType":
         """Window flags from the saved right-click choices. Wayland can't pin a

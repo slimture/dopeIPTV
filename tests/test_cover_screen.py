@@ -104,6 +104,23 @@ for leave in (toggle, w._on_escape):
     assert asked[2:] == [15, False] and shadow[-1] is True, asked
     assert w.contentsMargins().top() == 0 and w._side.isVisible() and not own
 
+# A double click is told as its second press comes: the window's frame is left
+# alone until the button is up, both ways, or macOS sends no moves afterwards.
+down = [False]
+setattr(mac, "button_held", lambda: down[0])
+for now_full in (True, False):
+    del asked[:]
+    down[0] = True
+    toggle()
+    time.sleep(0.05); spin()
+    assert not asked and w._player_fs is not now_full, "its frame changed in the middle of a click"
+    down[0] = False
+    until = time.time() + 5
+    while w._player_fs is not now_full and time.time() < until:
+        app.processEvents()
+    spin()
+    assert w._player_fs is now_full and w.isFullScreen() is now_full and asked
+
 # TV mode from there: macOS's own full screen, of a window with its frame back.
 del asked[:]
 toggle()

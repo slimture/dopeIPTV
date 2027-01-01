@@ -1074,6 +1074,9 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
     def _toggle_player_fullscreen(self) -> None:
         if not self.player or not self.player.isVisible():
             return
+        from ..core.platform_macos import after_release
+        if after_release(self._toggle_player_fullscreen):
+            return
         if getattr(self, "_tv_on", False):
             # A double click on TV mode's picture, its fullscreen button:
             # out of TV mode's full screen, so out of TV mode.

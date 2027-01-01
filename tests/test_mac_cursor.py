@@ -226,6 +226,7 @@ def test_moves_over_the_picture_alone_are_not_trusted(monkeypatch, request):
 
     def move(x):
         f._count_real(types.SimpleNamespace(type=lambda: QEvent.Type.MouseMove, spontaneous=lambda: True,
+                                            buttons=lambda: Qt.MouseButton.NoButton,
                                             globalPosition=lambda: QPointF(x, 900)))
     for x in range(500, 1500, 10):
         move(x)
@@ -238,33 +239,62 @@ def test_moves_over_the_picture_alone_are_not_trusted(monkeypatch, request):
     assert f._real_wanted == f._REAL_MOVES - 1, "one handed over is not one of macOS's"
 
 
-def test_a_move_is_handed_over_as_macos_gives_one():
-    got = []
-    make = "mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_"
-    window = types.SimpleNamespace(mouseLocationOutsideOfEventStream=lambda: (7, 8), windowNumber=lambda: 3)
-    view = types.SimpleNamespace(window=lambda: window, mouseMoved_=lambda e: got.append(("moved", e)),
-                                 cursorUpdate_=lambda e: got.append(("cursor", e)))
-    kit = types.SimpleNamespace(
-        NSEventTypeMouseMoved=5, NSEvent=types.SimpleNamespace(**{make: lambda *a: a}),
-        NSProcessInfo=types.SimpleNamespace(processInfo=lambda: types.SimpleNamespace(systemUptime=lambda: 1.5)))
-    bridge = types.SimpleNamespace(objc_object=lambda c_void_p: view)
-    assert platform_macos.hand_move(9, kit, bridge)
-    event = (5, (7, 8), 0, 1.5, 3, None, 0, 0, 0.0)
-    assert got == [("moved", event), ("cursor", event)]
-    assert not platform_macos.hand_move(9, types.SimpleNamespace(), bridge)
+def test_what_a_double_click_asks_for_waits_until_the_button_is_up(monkeypatch):
+    """A Mac's window changed in the middle of a click never got its release,
+    and no moves of the pointer after it."""
+    from PyQt6.QtWidgets import QWidget
+    held, did = [True], []
+    monkeypatch.setattr(platform_macos, "button_held", lambda: held[0])
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert not platform_macos.after_release(lambda: did.append("linux"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    w = QWidget()
+    w.show()
+    QTest.mousePress(w, Qt.MouseButton.LeftButton)
+    assert platform_macos.after_release(lambda: did.append("up"))
+    QTest.qWait(60)
+    assert not did
+    held[0] = False                             # macOS knows, Qt has not heard
+    QTest.qWait(40)
+    assert not did
+    QTest.mouseRelease(w, Qt.MouseButton.LeftButton)
+    QTest.qWait(60)
+    assert did == ["up"]
+    assert not platform_macos.after_release(lambda: did.append("at once")), "nothing is held"
+    # A release Qt never hears of does not keep it for ever.
+    QTest.mousePress(w, Qt.MouseButton.LeftButton)
+    assert platform_macos.after_release(lambda: did.append("late"))
+    QTest.qWait(600)
+    assert did == ["up", "late"]
+    QTest.mouseRelease(w, Qt.MouseButton.LeftButton)
+    w.close()
 
 
-def test_the_window_is_key_again_only_where_none_is_and_the_app_is_in_front():
-    did = []
-    active, key = [True], [None]
-    app = types.SimpleNamespace(isActive=lambda: active[0], keyWindow=lambda: key[0])
-    kit = types.SimpleNamespace(NSApplication=types.SimpleNamespace(sharedApplication=lambda: app))
-    window = types.SimpleNamespace(isVisible=lambda: True, makeKeyAndOrderFront_=did.append)
-    bridge = types.SimpleNamespace(objc_object=lambda c_void_p: types.SimpleNamespace(window=lambda: window))
-    platform_macos.key_again(1, kit, bridge)
-    assert did == [None]
-    key[0] = window
-    platform_macos.key_again(1, kit, bridge)
-    key[0], active[0] = None, False
-    platform_macos.key_again(1, kit, bridge)
-    assert did == [None]
+def test_a_click_after_full_screen_is_no_proof_that_moves_come(monkeypatch, request):
+    """One click, and nothing more was handed over though macOS still sent
+    nothing: each divider had to be clicked before it could be dragged."""
+    from PyQt6.QtCore import QObject
+    from dopeiptv.media import embedded
+    player = QObject()
+    player._fs_ui, player.video = False, None
+    f = embedded._MacInputFilter(player)
+
+    def ended():
+        f._cursor_watch.stop()
+        QApplication.instance().removeEventFilter(f)
+    request.addfinalizer(ended)
+    monkeypatch.setattr(f, "_over_video", lambda: False)
+    said = []
+    monkeypatch.setattr(embedded.log, "info", lambda words, *a: said.append(words % a))
+    f.moves_may_be_lost()
+
+    def tell(kind, x, held=Qt.MouseButton.NoButton):
+        f._count_real(types.SimpleNamespace(type=lambda: kind, spontaneous=lambda: True, buttons=lambda: held,
+                                            globalPosition=lambda: QPointF(x, 900)))
+    left = Qt.MouseButton.LeftButton
+    tell(QEvent.Type.MouseButtonPress, 900, left)
+    for x in (910, 920, 930):
+        tell(QEvent.Type.MouseMove, x, left)
+    tell(QEvent.Type.MouseButtonRelease, 930)
+    assert f._real_wanted == f._REAL_MOVES, "a click, or a drag's moves, ended the handing over"
+    assert len(said) == 1 and "3 moves while held" in said[0]
