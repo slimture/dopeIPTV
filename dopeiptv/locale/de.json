@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Dein Proxy ist für Streams nicht nutzbar: Er muss mit http:// beginnen. Nichts wurde an ihm vorbei geöffnet.",
   "set_no_picture": "Hier kann nichts abgespielt werden: {reason}.",
   "set_tvmaze": "TVmaze nach Serien fragen",
-  "set_tvmaze_hint": "Für Serien in den Ordnern, die du von diesem Computer teilst, wenn TMDB kein Poster, keine Handlung oder keine Folgenbeschreibungen hat. TVmaze erhält den Titel der Serie. Informationen von tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Für Serien in den Ordnern, die du von diesem Computer teilst, wenn TMDB kein Poster, keine Handlung oder keine Folgenbeschreibungen hat. TVmaze erhält den Titel der Serie. Informationen von tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Serieninformationen von TVmaze (CC BY-SA)"
 }

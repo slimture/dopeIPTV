@@ -197,6 +197,10 @@ def show_about(win: Any, *, parent: QWidget | None = None) -> None:
     credit_row.addWidget(tmdb, 0, Qt.AlignmentFlag.AlignTop)
     credit_row.addWidget(credit, 1)
     lay.addLayout(credit_row)
+    # TVmaze's licence asks for its name with a link (providers/tvmaze.py).
+    maze = link(tr("about_tvmaze_credit"), "https://www.tvmaze.com")
+    maze.setStyleSheet(link_css.replace("12px", "11px").replace(P["muted"], P["muted2"], 1))
+    lay.addWidget(maze, 0, Qt.AlignmentFlag.AlignLeading)
 
     # Who makes it, beside Close: the Solecraft logotype, quiet like the
     # links above (the website's footer says it the same way).

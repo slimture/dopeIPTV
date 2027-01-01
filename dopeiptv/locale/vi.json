@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Proxy của bạn không dùng được cho luồng phát: phải là proxy http://. Không có gì được mở mà bỏ qua nó.",
   "set_no_picture": "Không thể phát gì ở đây: {reason}.",
   "set_tvmaze": "Hỏi TVmaze về phim bộ",
-  "set_tvmaze_hint": "Dành cho phim bộ trong các thư mục bạn chia sẻ từ máy tính này, khi TMDB không có áp phích, nội dung hoặc mô tả tập. TVmaze nhận được tên phim. Thông tin từ tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Dành cho phim bộ trong các thư mục bạn chia sẻ từ máy tính này, khi TMDB không có áp phích, nội dung hoặc mô tả tập. TVmaze nhận được tên phim. Thông tin từ tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Thông tin phim bộ từ TVmaze (CC BY-SA)"
 }

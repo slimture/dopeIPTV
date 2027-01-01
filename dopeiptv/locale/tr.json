@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Proxy'niz yayınlar için kullanılamıyor: http:// türünde olmalı. Onu atlayarak hiçbir şey açılmadı.",
   "set_no_picture": "Burada hiçbir şey oynatılamıyor: {reason}.",
   "set_tvmaze": "Diziler için TVmaze'e sor",
-  "set_tvmaze_hint": "Bu bilgisayardan paylaştığınız klasörlerdeki diziler için, TMDB'de afiş, konu veya bölüm açıklamaları olmadığında. TVmaze'e dizinin adı gönderilir. Bilgiler: tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Bu bilgisayardan paylaştığınız klasörlerdeki diziler için, TMDB'de afiş, konu veya bölüm açıklamaları olmadığında. TVmaze'e dizinin adı gönderilir. Bilgiler: tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Dizi bilgileri: TVmaze (CC BY-SA)"
 }

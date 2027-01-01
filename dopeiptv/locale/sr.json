@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Tvoj proksi ne može da se koristi za strimove: mora da bude http:// proksi. Ništa nije otvoreno mimo njega.",
   "set_no_picture": "Ovde ništa ne može da se pusti: {reason}.",
   "set_tvmaze": "Pitaj TVmaze o serijama",
-  "set_tvmaze_hint": "Za serije u fasciklama koje delite sa ovog računara, kada TMDB nema poster, radnju ili opise epizoda. TVmaze dobija naslov serije. Podaci sa tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Za serije u fasciklama koje delite sa ovog računara, kada TMDB nema poster, radnju ili opise epizoda. TVmaze dobija naslov serije. Podaci sa tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Podaci o serijama: TVmaze (CC BY-SA)"
 }

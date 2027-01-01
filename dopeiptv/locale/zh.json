@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "你的代理无法用于播放流：它必须以 http:// 开头。没有绕过代理打开任何内容。",
   "set_no_picture": "此处无法播放任何内容：{reason}。",
   "set_tvmaze": "向 TVmaze 查询剧集",
-  "set_tvmaze_hint": "适用于您从这台电脑共享的文件夹中的剧集，当 TMDB 没有海报、剧情或单集简介时使用。剧集标题会发送给 TVmaze。信息来自 tvmaze.com，CC BY-SA。"
+  "set_tvmaze_hint": "适用于您从这台电脑共享的文件夹中的剧集，当 TMDB 没有海报、剧情或单集简介时使用。剧集标题会发送给 TVmaze。信息来自 tvmaze.com，CC BY-SA。",
+  "about_tvmaze_credit": "剧集信息来自 TVmaze (CC BY-SA)"
 }

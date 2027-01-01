@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Tvoj proxy ne može se koristiti za streamove: mora biti http:// proxy. Ništa nije otvoreno mimo njega.",
   "set_no_picture": "Ovdje se ništa ne može reproducirati: {reason}.",
   "set_tvmaze": "Pitaj TVmaze o serijama",
-  "set_tvmaze_hint": "Za serije u mapama koje dijelite s ovog računala, kada TMDB nema plakat, radnju ili opise epizoda. TVmaze dobiva naslov serije. Podaci s tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Za serije u mapama koje dijelite s ovog računala, kada TMDB nema plakat, radnju ili opise epizoda. TVmaze dobiva naslov serije. Podaci s tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Podaci o serijama: TVmaze (CC BY-SA)"
 }

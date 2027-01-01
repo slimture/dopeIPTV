@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "Tu proxy no sirve para las transmisiones: tiene que empezar por http://. No se abrió nada sin pasar por él.",
   "set_no_picture": "Aquí no se puede reproducir nada: {reason}.",
   "set_tvmaze": "Consultar TVmaze para las series",
-  "set_tvmaze_hint": "Para las series de las carpetas que compartes desde este ordenador, cuando TMDB no tiene póster, argumento o descripciones de los episodios. TVmaze recibe el título de la serie. Información de tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "Para las series de las carpetas que compartes desde este ordenador, cuando TMDB no tiene póster, argumento o descripciones de los episodios. TVmaze recibe el título de la serie. Información de tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Información de series de TVmaze (CC BY-SA)"
 }

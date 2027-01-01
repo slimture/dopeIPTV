@@ -5239,5 +5239,6 @@
   "sim_no_card": "Inget grafikkort",
   "sim_next_channel": "(från nästa kanal)",
   "set_tvmaze": "Fråga TVmaze om serier",
-  "set_tvmaze_hint": "För serier i mapparna du delar från den här datorn, när TMDB saknar affisch, handling eller beskrivningar av avsnitten. TVmaze får seriens titel. Uppgifter från tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "För serier i mapparna du delar från den här datorn, när TMDB saknar affisch, handling eller beskrivningar av avsnitten. TVmaze får seriens titel. Uppgifter från tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "Information om serier från TVmaze (CC BY-SA)"
 }

@@ -5239,5 +5239,6 @@
   "proxy_not_taken": "프록시를 스트림에 사용할 수 없습니다. http:// 프록시여야 합니다. 프록시를 우회해 연 것은 없습니다.",
   "set_no_picture": "여기서는 아무것도 재생할 수 없습니다: {reason}.",
   "set_tvmaze": "시리즈 정보를 TVmaze에 묻기",
-  "set_tvmaze_hint": "이 컴퓨터에서 공유하는 폴더의 시리즈에 대해 TMDB에 포스터, 줄거리 또는 회차 설명이 없을 때 사용합니다. TVmaze에 시리즈 제목이 전송됩니다. 정보 제공: tvmaze.com, CC BY-SA."
+  "set_tvmaze_hint": "이 컴퓨터에서 공유하는 폴더의 시리즈에 대해 TMDB에 포스터, 줄거리 또는 회차 설명이 없을 때 사용합니다. TVmaze에 시리즈 제목이 전송됩니다. 정보 제공: tvmaze.com, CC BY-SA.",
+  "about_tvmaze_credit": "시리즈 정보 제공: TVmaze (CC BY-SA)"
 }
