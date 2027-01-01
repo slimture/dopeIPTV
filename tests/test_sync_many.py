@@ -505,3 +505,39 @@ def test_a_folder_of_a_kind_only_a_newer_version_has_stays():
         (b if now % 2000 else a).round(now)
     there = sync.unseal(KEY, a.slot.blob)["c"]["favorites"]
     assert all("v" in there[i] for i in newer)
+
+
+@pytest.mark.parametrize("old", (False, True))
+@pytest.mark.parametrize("typed", (False, True))
+@pytest.mark.parametrize("again", (0, 3))
+def test_two_that_each_have_favorites_meet_and_both_lists_stay(old, typed, again):
+    """The same provider on both, one with its FHD channels and one with the
+    HD ones of the same names: both lists on both, however many rounds the
+    first had before the other joined, and whichever version joins."""
+    slot = Slot()
+    a, b = PC("a", slot), PC("b", slot, old=old)
+    source = {"id": "default", "kind": "xtream", "name": "P", "server": "http://p.example:8080",
+              "username": "u", "password": "p"}
+    a.playlists.add(dict(source))
+    b.playlists.add(dict(source, id="typed" if typed else "default"))
+    pid = {x: x.playlists.items[0]["id"] for x in (a, b)}
+
+    def favs(x):
+        return FavoriteStore(x.settings, f"favorites_{pid[x]}")
+
+    def has(x):
+        return {(g, str(r["stream_id"])) for g, rows in favs(x).groups.items() for r in rows}
+    for x, quality, base in ((a, "FHD", 1000), (b, "HD", 2000)):
+        for i in range(20):
+            favs(x).add("all" if i % 2 else "Sport", {"stream_id": base + i, "name": f"C{i} {quality}"})
+    both = has(a) | has(b)
+    assert len(both) == 40
+    for i in range(1 + again):
+        a.round(1000 + i)
+    b.round(2000)
+    assert has(b) == both, "the one that joins keeps its own and takes the other's"
+    a.round(3000)
+    assert has(a) == both, "and so does the one that was there first"
+    for n, x in enumerate((b, a, b)):
+        x.round(4000 + n)
+    assert has(a) == has(b) == both
