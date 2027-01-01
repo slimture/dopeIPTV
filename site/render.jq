@@ -594,8 +594,8 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
         {os: "Linux", icon: "🐧", title: t("dl_t_rpm"), fmt: t("dl_f_rpm"), arch: $cpu, rank: 30, rec: false,
          short: ".rpm", cpu: $code}
       elif $n | endswith(".flatpak") then
-        {os: "Linux", icon: "📦", title: t("dl_t_flatpak"), fmt: t("dl_f_flatpak"), arch: t("arch_universal"), rank: 40, rec: false,
-         short: "Flatpak", cpu: ""}
+        {os: "Linux", icon: "📦", title: t("dl_t_flatpak"), fmt: t("dl_f_flatpak"), arch: t("arch_x86"), rank: 40, rec: false,
+         short: "Flatpak", cpu: "x64"}
       else {os: "Other", icon: "📦", title: $name, fmt: "", arch: "", rank: 99, rec: false, short: $name, cpu: ""}
       end;
   # One file's own bits: its size as GitHub reported it, the counted

@@ -25,7 +25,7 @@
 <li>Sync, Watch together and reaching your home server from away, locked – if you turn them on</li>
 <li>A visit here: your IP address becomes a country and is forgotten</li>
 <li>A payment through Stripe, or an e-mail you send</li>
-<li>Your e-mail address, if you joined the test of the app for Apple's devices</li>
+<li>Your e-mail address, if you joined the test of the app for Apple's devices or for Android</li>
 </ul>
 </div>
 </div>
@@ -33,7 +33,7 @@
 <div class="lead">
 <h2 id="summary">In short</h2>
 <ul>
-<li><strong>We do not know who you are, and we do not try to find out.</strong> You have no account with us, and what we keep holds no names and no IP addresses – but a name you give yourself with a review, to be shown with it, and an e-mail address only if you join the test of the app for Apple's devices yourself. The only things that can be tied to a person are that address, an e-mail you send us yourself and a payment, which Stripe handles.</li>
+<li><strong>We do not know who you are, and we do not try to find out.</strong> You have no account with us, and what we keep holds no names and no IP addresses – but a name you give yourself with a review, to be shown with it, and an e-mail address only if you join the test of the app for Apple's devices or for Android yourself. The only things that can be tied to a person are that address, an e-mail you send us yourself and a payment, which Stripe handles.</li>
 <li><strong>The app keeps everything on your computer.</strong> Your sources, logins, favourites, history and settings never leave it. No analytics, no telemetry, no advertising.</li>
 <li><strong>The app only contacts us when it has a reason:</strong> to look for updates (you can turn this off), when you send an error report or feedback yourself – which you see in full and which is already cleaned of names, addresses, logins and what you have watched – or a review, and, if you turn them on, for settings sync and for watching together, both encrypted so that we cannot read them, and to help your devices find your own home server from away.</li>
 <li><strong>The website's statistics never write your IP address down.</strong> No cookies and no outside analytics services. The web server hands each page view straight to our own service, which turns your IP address into a country in its memory and forgets it – no log, no file and no backup ever holds it. A visit is kept for a year – within a calendar month we can tell that visits were one visitor's, never from one month to the next – then deleted; only counts remain, and the key that links a month's visits exists only in the server's memory. That makes it much harder, though never strictly impossible, to tell who visited (see section 3).</li>
@@ -151,10 +151,13 @@
 <li><strong>Simkl</strong> – if you connect your Simkl account: what you watch, your watched marks and your lists. You sign in with a code at simkl.com/pin.</li>
 <li><strong>Plex (plex.tv)</strong> – if you add a Plex server: the sign-in in your browser at app.plex.tv, and the list of your account's servers.</li>
 <li><strong>radio-browser.info</strong> – the station lists while you use Radio; the app names only itself and its version. Which station you play is told only if you turn on <em>Tell radio-browser.info which stations I play</em>, and never during private viewing.</li>
-<li><strong>YouTube, Twitch and the like (yt-dlp)</strong> – when you open such an address, yt-dlp fetches the stream from that site. If you ask the app to, it downloads the official yt-dlp from GitHub and checks it against its published checksums.</li>
+<li><strong>YouTube, Twitch and the like (yt-dlp)</strong> – when you open such an address, or choose to play a film's or a series' trailer, the stream is fetched from that site. If you ask the app to, it downloads the official yt-dlp from GitHub and checks it against the checksums that came with your version of dopeIPTV.</li>
 <li><strong>Discord</strong> – if you turn on Discord status: the Discord app on your computer is told what plays (or only “Watching TV”, as you choose), and Discord shows it to your friends. Nothing during private viewing.</li>
-<li><strong>Apple (iTunes Search)</strong> – missing cover art for your own music files: the artist and album name. Can be turned off (<em>Look up missing album art online</em>).</li>
+<li><strong>Apple (iTunes Search)</strong> – missing cover art for your own music files: the artist and album name. Can be turned off (<em>Look up missing album art online</em>). When you search for podcasts: the words you type and the country of the store. A podcast's feed and episodes come from its own server.</li>
 <li><strong>SiliconDust</strong> – the programme guide for an HDHomeRun tuner you add, using the tuner's own guide code.</li>
+<li><strong>Schedules Direct</strong> – if you turn it on for a source: the programme guide, with your own account there.</li>
+<li><strong>ListenBrainz</strong> – if you turn it on and add your user token: the songs you play. Nothing during private viewing.</li>
+<li><strong>Hugging Face</strong> – when you ask the app to download a speech model for subtitles made from the sound: the model's file. The subtitles are made on your computer.</li>
 <li><strong>Chromecast, smart TVs (DLNA), Kodi and, on a Mac, an Apple TV (AirPlay)</strong> – found and played to on your local network. For this the app may run a small server on your network while it casts.</li>
 <li><strong>The phone remote and the server for the home</strong> – only when you turn them on: small servers that answer only devices on your home network.</li>
 <li><strong>Webhooks, MQTT and the remote API</strong> (the Nerd settings) – only to the addresses you set yourself.</li>

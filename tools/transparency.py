@@ -552,6 +552,7 @@ HOSTS: dict[str, tuple[str, str]] = {
     "dailymotion.com": ("name", "web"),
     "bilibili.com": ("name", "web"),
     "www.youtube.com": ("talks", "trailer"),
+    "googlevideo.com": ("talks", "youtubelive"),
     "tv4.se": ("name", "example"),
     "svt1.se": ("name", "example"),
     "svt1hd.se": ("name", "example"),

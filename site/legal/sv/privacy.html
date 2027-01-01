@@ -25,7 +25,7 @@
 <li>Synk, Titta tillsammans och att nå din hemserver utifrån, låsta – om du slår på dem</li>
 <li>Ett besök här: din IP-adress blir ett land och glöms</li>
 <li>En betalning via Stripe, eller ett mejl du skickar</li>
-<li>Din e-postadress, om du skrev upp dig för testet av appen för Apples enheter</li>
+<li>Din e-postadress, om du skrev upp dig för testet av appen för Apples enheter eller för Android</li>
 </ul>
 </div>
 </div>
@@ -33,7 +33,7 @@
 <div class="lead">
 <h2 id="kort">Kort sagt</h2>
 <ul>
-<li><strong>Vi vet inte vem du är, och vi försöker inte ta reda på det.</strong> Du har inget konto hos oss, och det vi sparar innehåller inga namn och inga IP-adresser – utom ett namn du själv anger med ett omdöme, för att visas med det, och en e-postadress bara om du själv skriver upp dig för testet av appen för Apples enheter. Det enda som kan knytas till en person är den adressen, ett mejl du själv skickar till oss och en betalning, som Stripe hanterar.</li>
+<li><strong>Vi vet inte vem du är, och vi försöker inte ta reda på det.</strong> Du har inget konto hos oss, och det vi sparar innehåller inga namn och inga IP-adresser – utom ett namn du själv anger med ett omdöme, för att visas med det, och en e-postadress bara om du själv skriver upp dig för testet av appen för Apples enheter eller för Android. Det enda som kan knytas till en person är den adressen, ett mejl du själv skickar till oss och en betalning, som Stripe hanterar.</li>
 <li><strong>Appen sparar allt på din dator.</strong> Dina källor, inloggningar, favoriter, din historik och dina inställningar lämnar aldrig datorn. Ingen analys, ingen telemetri, ingen reklam.</li>
 <li><strong>Appen hör bara av sig när det finns ett skäl:</strong> för att leta efter uppdateringar (det går att stänga av), när du själv skickar en felrapport eller feedback – som du ser i sin helhet och som redan är rensad från namn, adresser, inloggningar och det du har tittat på – eller ett omdöme, och, om du slår på det, för synkronisering och för att titta tillsammans, båda krypterade så att vi inte kan läsa dem, och för att hjälpa dina enheter att hitta din egen hemserver utifrån.</li>
 <li><strong>Webbplatsens statistik skriver aldrig ned din IP-adress.</strong> Inga kakor och inga externa analystjänster. Webbservern lämnar varje sidvisning direkt till vår egen tjänst, som gör om din IP-adress till ett land i sitt minne och glömmer den – ingen logg, ingen fil och ingen säkerhetskopia innehåller den någonsin. Ett besök sparas i ett år – inom en kalendermånad kan vi se att besök var samma besökares, aldrig från en månad till nästa – och raderas sedan; bara antal finns kvar, och nyckeln som kopplar ihop en månads besök finns bara i serverns minne. Det gör det mycket svårare, men aldrig helt omöjligt, att veta vem som besökte sidan (se avsnitt 3).</li>
@@ -151,10 +151,13 @@
 <li><strong>Simkl</strong> – om du kopplar ditt Simkl-konto: vad du tittar på, dina markeringar som sedd och dina listor. Du loggar in med en kod på simkl.com/pin.</li>
 <li><strong>Plex (plex.tv)</strong> – om du lägger till en Plex-server: inloggningen i din webbläsare på app.plex.tv och listan över ditt kontos servrar.</li>
 <li><strong>radio-browser.info</strong> – stationslistorna medan du använder Radio; appen anger bara sig själv och sin version. Vilken station du spelar berättas bara om du slår på <em>Berätta för radio-browser.info vilka stationer jag spelar</em>, och aldrig i privat läge.</li>
-<li><strong>YouTube, Twitch och liknande (yt-dlp)</strong> – när du öppnar en sådan adress hämtar yt-dlp strömmen från den webbplatsen. Om du ber appen om det laddar den ner den officiella yt-dlp från GitHub och kontrollerar den mot dess publicerade kontrollsummor.</li>
+<li><strong>YouTube, Twitch och liknande (yt-dlp)</strong> – när du öppnar en sådan adress, eller väljer att spela en films eller series trailer, hämtas strömmen från den webbplatsen. Om du ber appen om det laddar den ner den officiella yt-dlp från GitHub och kontrollerar den mot kontrollsummorna som följde med din version av dopeIPTV.</li>
 <li><strong>Discord</strong> – om du slår på Discord-status: Discord-appen på din dator får veta vad som spelas (eller bara ”Tittar på tv”, som du väljer), och Discord visar det för dina vänner. Inget i privat läge.</li>
-<li><strong>Apple (iTunes Search)</strong> – saknade omslagsbilder till dina egna musikfiler: artistens och albumets namn. Kan stängas av (<em>Hämta saknad albumkonst online</em>).</li>
+<li><strong>Apple (iTunes Search)</strong> – saknade omslagsbilder till dina egna musikfiler: artistens och albumets namn. Kan stängas av (<em>Hämta saknad albumkonst online</em>). När du söker efter poddar: orden du skriver och butikens land. En podds flöde och avsnitt kommer från poddens egen server.</li>
 <li><strong>SiliconDust</strong> – tablån för en HDHomeRun-mottagare som du lägger till, med mottagarens egen kod för tablån.</li>
+<li><strong>Schedules Direct</strong> – om du slår på det för en källa: tablån, med ditt eget konto där.</li>
+<li><strong>ListenBrainz</strong> – om du slår på det och lägger in din användartoken: låtarna du spelar. Inget i privat läge.</li>
+<li><strong>Hugging Face</strong> – när du ber appen ladda ner en talmodell för undertexter som görs från ljudet: modellens fil. Undertexterna görs på din dator.</li>
 <li><strong>Chromecast, smarta tv-apparater (DLNA), Kodi och, på en Mac, en Apple TV (AirPlay)</strong> – hittas och spelas till i ditt lokala nätverk. För det kan appen köra en liten server i ditt nätverk medan den castar.</li>
 <li><strong>Telefonfjärrkontrollen och servern för hemmet</strong> – bara när du slår på dem: små servrar som bara svarar enheter i ditt hemnätverk.</li>
 <li><strong>Webhooks, MQTT och fjärr-API:t</strong> (Nerd-inställningarna) – bara till de adresser du själv anger.</li>

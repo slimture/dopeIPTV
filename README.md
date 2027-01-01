@@ -3,7 +3,7 @@
 The site's address since November 2026; the old one, iptv.dope.rs, sends
 every request on to the same path here.
 
-A single-page, responsive landing site (dark "broadcast console" theme) with a
+A responsive site of several pages (dark "broadcast console" theme) with a
 download list that auto-mirrors the latest GitHub release. Static files only:
 no PHP, no framework, no build step. A POSIX `sh` script with `fetch(1)` and
 `jq` mirrors the release and renders every page in every language; nginx
@@ -36,8 +36,9 @@ website/
 │   └── apple/source/       FFmpeg's source for the Apple app, as the LGPL asks: per release <version>/ with the
 │                           source from ffmpeg.org, its signature, the build script and the licence (/apple/source/)
 ├── site/                   what the pages are made from - not web-served
-│   ├── templates/          index.html, help.html, features.html, apple.html, apple-support.html,
-│   │                       apple-source.html, legal.html, 404.html and nav.html
+│   ├── templates/          index.html, help.html, features.html, server.html, player.html, player-tech.html,
+│   │                       apple.html, apple-support.html, apple-source.html, android.html, support.html,
+│   │                       transparency.html, legal.html, 404.html and nav.html
 │   ├── lang/*.json         the texts, one file per language (en.json is the source)
 │   ├── i18n.json           language names, which are right-to-left, ICU locales
 │   ├── help.json           the help page's sections and topics
@@ -45,9 +46,9 @@ website/
 │                           its groups and their features in order, each with the help answer it links to
 │   ├── legal.json          the legal pages: their titles, the date, the languages
 │   ├── legal/{sv,en}/      their texts - Swedish governs, English is a translation
-│   ├── apple.json          dopeIPTV for iPhone, iPad and Apple TV, an app of its own: empty, the site says
-│                           it is coming (a line under the front page's download, /apple/, the menu's row); its App Store
-│                           address there, and the same places point to the store; source, the FFmpeg releases
+│   ├── apple.json          dopeIPTV for iPhone, iPad and Apple TV, an app of its own: its App Store
+│                           address (while it is empty the site says the app is in beta: a line under the front page's
+│                           download, /apple/, the menu's row; with it the same places point to the store); source, the FFmpeg releases
 │                           the app has included (each file's size and SHA-256), for /apple/source/ - a new one
 │                           added above, an old one kept at least three years after the last app that has it
 │   ├── android.json        dopeIPTV for Android, an app of its own: its Google Play address (empty: in beta, with a
@@ -318,7 +319,7 @@ content (`foot_nocontent`).
 ## SEO built in
 
 Unique `<title>` + meta description per page and language, a canonical URL
-and a full hreflang set on every page (home and help, 27 languages), Open
+and a full hreflang set on every page (27 languages), Open
 Graph + Twitter cards, `SoftwareApplication` JSON-LD, `robots.txt`, a
 generated sitemap (`sitemap.xml` is an index pointing at `/sitemap.php`),
 semantic headings, `<html lang>` per language, and fast static delivery

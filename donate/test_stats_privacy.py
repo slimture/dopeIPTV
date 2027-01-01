@@ -377,16 +377,18 @@ def test_visits_kept_to_the_second_are_written_again_to_the_minute_once():
 
 
 def test_the_old_keys_and_lists_are_made_sketches_once_and_deleted():
+    from datetime import datetime, timezone
     sc, stats = _module()
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")        # a key older than last month is forgotten
     with open(os.path.join(stats, "visitor-keys.json"), "w") as fh:
-        json.dump({"2026-11": "1" * 64}, fh)
+        json.dump({day[:7]: "1" * 64}, fh)
     a, b, r = hashlib_hex("a"), hashlib_hex("b"), hashlib_hex("r")
     with open(os.path.join(stats, "uniques.json"), "w") as fh:
-        json.dump({"2026-11-18": [a, b, r]}, fh)
+        json.dump({day: [a, b, r]}, fh)
     with open(os.path.join(stats, "kinds.json"), "w") as fh:
-        json.dump({"2026-11-18": {"p": [a], "r": [r]}}, fh)
+        json.dump({day: {"p": [a], "r": [r]}}, fh)
     os.makedirs(sc.VISITS_DIR)
-    with open(os.path.join(sc.VISITS_DIR, "2026-11-18.json"), "w") as fh:
+    with open(os.path.join(sc.VISITS_DIR, day + ".json"), "w") as fh:
         json.dump([{"id": a, "start": 1763460007, "end": 1763460057, "pages": [[1763460007, "/", 50]],
                     "time": 50, "channel": "Direct or unknown", "ref": "", "source": "", "lang": "en",
                     "blang": "en-GB", "screen": "1920×1080", "os": "Linux (Ubuntu)", "browser": "Firefox",
@@ -399,14 +401,14 @@ def test_the_old_keys_and_lists_are_made_sketches_once_and_deleted():
         assert not os.path.exists(os.path.join(stats, gone))
     assert not os.path.exists(os.path.join(stats, "sketches.json")), "made in memory, not on the disk"
     import admin
-    assert admin._union(sk, ["2026-11-18"], {"2026-11-18": {"visitors": 3}}) == 2
-    assert admin._judged(sk, ["2026-11-18"], {"2026-11-18": {"visitors": 3}})["robots"] == 1
-    (v,) = sc._load_list(os.path.join(sc.VISITS_DIR, "2026-11-18.json"))
+    assert admin._union(sk, [day], {day: {"visitors": 3}}) == 2
+    assert admin._judged(sk, [day], {day: {"visitors": 3}})["robots"] == 1
+    (v,) = sc._load_list(os.path.join(sc.VISITS_DIR, day + ".json"))
     assert v["id"] != a and a not in json.dumps(v) and v["screen"] == "Large screen" and v["blang"] == "en"
-    assert sc.unseal(state["_keys"], "2026-11-18", v["w"], v["e"]) == a
+    assert sc.unseal(state["_keys"], day, v["w"], v["e"]) == a
     assert state["kept_since"] == 2
     sc._migrate(state, sk)                                                 # once
-    assert sc._load_list(os.path.join(sc.VISITS_DIR, "2026-11-18.json")) == [v]
+    assert sc._load_list(os.path.join(sc.VISITS_DIR, day + ".json")) == [v]
 
 
 def test_a_days_lists_keep_no_name_fewer_than_five_brought_in_its_month():
