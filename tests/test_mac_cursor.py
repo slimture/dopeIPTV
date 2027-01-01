@@ -191,18 +191,80 @@ def test_after_full_screen_a_divider_is_felt_though_macos_sends_no_moves(monkeyp
     at[0] = split.mapToGlobal(QPoint(300, 50))
     f._cursor_look()
     assert not handle.underMouse()
-    # Its own moves come again: three, and it is left to macOS.
+    # Its own moves come again, a good many: it is left to macOS.
     assert f._real_wanted == f._REAL_MOVES, "one handed over is not one of macOS's"
 
     class Real(QMouseEvent):
         def spontaneous(self):
             return True
-    for x in (10, 20, 30):
+    for x in range(10, 10 + 5 * f._REAL_MOVES, 5):
         pos = QPointF(split.mapToGlobal(QPoint(x, 50)))
         ev = Real(QEvent.Type.MouseMove, pos, pos, Qt.MouseButton.NoButton,
                   Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)
         f.eventFilter(split, ev)
         f.eventFilter(handle, ev)               # the same move, at the next widget
-    at[0] = split.mapToGlobal(QPoint(30, 50))
+    at[0] = split.mapToGlobal(QPoint(x, 50))
     f._cursor_look()
     assert not f._cursor_watch.isActive()
+
+
+def test_moves_over_the_picture_alone_are_not_trusted(monkeypatch, request):
+    """They came over the picture and still not over the lists beside it."""
+    from PyQt6.QtCore import QObject
+    from dopeiptv.media import embedded
+    player = QObject()
+    player._fs_ui, player.video = False, None
+    f = embedded._MacInputFilter(player)
+
+    def ended():
+        f._cursor_watch.stop()
+        QApplication.instance().removeEventFilter(f)
+    request.addfinalizer(ended)
+    over = [True]
+    monkeypatch.setattr(f, "_over_video", lambda: over[0])
+    f.moves_may_be_lost()
+
+    def move(x):
+        f._count_real(types.SimpleNamespace(type=lambda: QEvent.Type.MouseMove, spontaneous=lambda: True,
+                                            globalPosition=lambda: QPointF(x, 900)))
+    for x in range(500, 1500, 10):
+        move(x)
+    assert f._real_wanted == f._REAL_MOVES
+    over[0] = False
+    move(600)
+    assert f._real_wanted == f._REAL_MOVES - 1
+    f._handed_at = QPoint(700, 900)
+    move(701)
+    assert f._real_wanted == f._REAL_MOVES - 1, "one handed over is not one of macOS's"
+
+
+def test_a_move_is_handed_over_as_macos_gives_one():
+    got = []
+    make = "mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_"
+    window = types.SimpleNamespace(mouseLocationOutsideOfEventStream=lambda: (7, 8), windowNumber=lambda: 3)
+    view = types.SimpleNamespace(window=lambda: window, mouseMoved_=lambda e: got.append(("moved", e)),
+                                 cursorUpdate_=lambda e: got.append(("cursor", e)))
+    kit = types.SimpleNamespace(
+        NSEventTypeMouseMoved=5, NSEvent=types.SimpleNamespace(**{make: lambda *a: a}),
+        NSProcessInfo=types.SimpleNamespace(processInfo=lambda: types.SimpleNamespace(systemUptime=lambda: 1.5)))
+    bridge = types.SimpleNamespace(objc_object=lambda c_void_p: view)
+    assert platform_macos.hand_move(9, kit, bridge)
+    event = (5, (7, 8), 0, 1.5, 3, None, 0, 0, 0.0)
+    assert got == [("moved", event), ("cursor", event)]
+    assert not platform_macos.hand_move(9, types.SimpleNamespace(), bridge)
+
+
+def test_the_window_is_key_again_only_where_none_is_and_the_app_is_in_front():
+    did = []
+    active, key = [True], [None]
+    app = types.SimpleNamespace(isActive=lambda: active[0], keyWindow=lambda: key[0])
+    kit = types.SimpleNamespace(NSApplication=types.SimpleNamespace(sharedApplication=lambda: app))
+    window = types.SimpleNamespace(isVisible=lambda: True, makeKeyAndOrderFront_=did.append)
+    bridge = types.SimpleNamespace(objc_object=lambda c_void_p: types.SimpleNamespace(window=lambda: window))
+    platform_macos.key_again(1, kit, bridge)
+    assert did == [None]
+    key[0] = window
+    platform_macos.key_again(1, kit, bridge)
+    key[0], active[0] = None, False
+    platform_macos.key_again(1, kit, bridge)
+    assert did == [None]

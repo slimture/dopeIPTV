@@ -207,8 +207,11 @@ class _MacInputFilter(QObject):
         else:
             self._last_at = at
 
-    #: So many moves macOS sends itself, and it is trusted to go on.
-    _REAL_MOVES = 3
+    #: So many moves macOS sends itself beside the picture, and it is trusted
+    #: to go on: over the picture they can come and still not beside it.
+    _REAL_MOVES = 30
+    #: When the window is seen to after full screen, its new frame in place.
+    _SEEN_TO_MS = (0, 150, 600)
 
     def moves_may_be_lost(self) -> None:
         """Full screen was left: the window's frame came back, and macOS may
@@ -216,8 +219,23 @@ class _MacInputFilter(QObject):
         not seen under the pointer, nor anything else that answers to it.
         Until moves come by themselves, those seen are handed over."""
         self._real_wanted = self._REAL_MOVES
+        self._handed = 0
         self._last_at = QCursor.pos()
         self._cursor_watch.start()
+        for ms in self._SEEN_TO_MS:
+            QTimer.singleShot(ms, self._see_to_window)
+
+    def _see_to_window(self) -> None:
+        """The window key and its pointer followed, after full screen."""
+        from ..core import platform_macos as mac
+        try:
+            if self._player._fs_ui:
+                return
+            view = int(self._player.window().winId())
+        except (AttributeError, RuntimeError):
+            return
+        mac.key_again(view)
+        mac.follow_pointer(view)
 
     def _hand_over(self, at) -> None:
         """The move to *at* macOS did not send, given to the window there as
@@ -230,9 +248,13 @@ class _MacInputFilter(QObject):
         handle = top.windowHandle() if top is not None else None
         if handle is None:
             return
-        if not self.__dict__.get("_said_lost"):
-            self._said_lost = True
-            log.info("video: macOS sends no pointer moves after full screen - handed over")
+        from ..core import platform_macos as mac
+        self._handed = self.__dict__.get("_handed", 0) + 1
+        self._handed_at = at
+        if self._handed == 1:
+            log.info("video: macOS sends no pointer moves after full screen - handed over (%s)",
+                     mac.pointer_state(int(top.winId())))
+        mac.hand_move(int(top.winId()))
         here = QPointF(handle.mapFromGlobal(at))
         QApplication.sendEvent(handle, QMouseEvent(
             QEvent.Type.MouseMove, here, here, QPointF(at), Qt.MouseButton.NoButton,
@@ -241,11 +263,18 @@ class _MacInputFilter(QObject):
     def _count_real(self, event) -> None:
         """A move macOS sent itself, or a click: after it they come again."""
         if event.type() == QEvent.Type.MouseButtonPress:
+            under = QApplication.widgetAt(event.globalPosition().toPoint())
+            log.info("video: the first click after full screen, on %s: %d moves handed over, "
+                     "%d came by themselves", type(under).__name__, self.__dict__.get("_handed", 0),
+                     self._REAL_MOVES - self._real_wanted)
             self._real_wanted = 0
         elif event.type() == QEvent.Type.MouseMove and event.spontaneous():
             last = self.__dict__.get("_last_at")
             at = event.globalPosition().toPoint()
-            if last is None or (at - last).manhattanLength() > 2:
+            mine = self.__dict__.get("_handed_at")
+            if mine is not None and (at - mine).manhattanLength() <= 2:
+                return                          # one handed over is not one of its own
+            if (last is None or (at - last).manhattanLength() > 2) and not self._over_video():
                 self._real_wanted -= 1
 
     # Application-level filter = called for EVERY event in the app, so the

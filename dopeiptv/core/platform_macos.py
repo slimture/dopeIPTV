@@ -401,6 +401,69 @@ def follow_pointer(view: int, bridge: Any = None) -> None:
         log.debug("macOS: the pointer not followed anew: %s", e)
 
 
+def key_again(view: int, kit: Any = None, bridge: Any = None) -> None:
+    """The window of the NSView *view* the one that gets keys and the pointer
+    again, if the app is in front and none of its windows is: its frame's
+    change can end with nobody key, and then the first click is spent on
+    that."""
+    try:
+        if kit is None or bridge is None:
+            import AppKit
+            import objc
+            kit, bridge = AppKit, objc
+        app = kit.NSApplication.sharedApplication()
+        window = bridge.objc_object(c_void_p=view).window()
+        if app.isActive() and app.keyWindow() is None and window.isVisible():
+            window.makeKeyAndOrderFront_(None)
+            from .log import log
+            log.info("macOS: the window is key again after full screen")
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: the key window not seen to: %s", e)
+
+
+def pointer_state(view: int, kit: Any = None, bridge: Any = None) -> str:
+    """What decides whether the window of the NSView *view* feels the pointer,
+    for the log."""
+    try:
+        if kit is None or bridge is None:
+            import AppKit
+            import objc
+            kit, bridge = AppKit, objc
+        window = bridge.objc_object(c_void_p=view).window()
+        return "active=%d key=%d main=%d moves=%d areas=%d style=%x buttons=%d" % (
+            kit.NSApplication.sharedApplication().isActive(), window.isKeyWindow(),
+            window.isMainWindow(), window.acceptsMouseMovedEvents(),
+            len(window.contentView().trackingAreas()), window.styleMask(),
+            kit.NSEvent.pressedMouseButtons())
+    except Exception as e:
+        return f"not known: {type(e).__name__}"
+
+
+def hand_move(view: int, kit: Any = None, bridge: Any = None) -> bool:
+    """A move of the pointer to where it is, given to the NSView *view* as
+    macOS gives one: Qt then knows which window it is in, what is under it
+    is entered, and the pointer takes its shape. False where it could not."""
+    try:
+        if kit is None or bridge is None:
+            import AppKit
+            import objc
+            kit, bridge = AppKit, objc
+        inside = bridge.objc_object(c_void_p=view)
+        window = inside.window()
+        make = kit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_  # noqa: E501
+        event = make(kit.NSEventTypeMouseMoved, window.mouseLocationOutsideOfEventStream(),
+                     0, kit.NSProcessInfo.processInfo().systemUptime(), window.windowNumber(),
+                     None, 0, 0, 0.0)
+        inside.mouseMoved_(event)
+        inside.cursorUpdate_(event)
+        return True
+    except Exception as e:
+        from .log import log
+        log.debug("macOS: a move not handed over: %s", e)
+        return False
+
+
 def frame_away(view: int, bridge: Any = None) -> int | None:
     """The title bar and the edges of the window of the NSView *view* taken
     away, the window itself the same: what `frame_back` puts back, None
