@@ -196,6 +196,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "srv_music_failed": {"en": "Music scan incomplete. Check that the shared folders are accessible."},
     "srv_music_limited": {"en": "Music scan incomplete. Check the folder limits in Home server."},
     "srv_video_limited": {"en": "Video scan incomplete. Check the folder limits in Home server."},
+    "srv_left_out": {"en": "Folders that could not be opened: {n}. Everything else is included."},
     "srv_song_limit": {"en": "Max songs per shared folder"},
     "srv_video_limit": {"en": "Max videos per shared folder"},
     "music_favorite_songs": {"en": "Favorite songs"},

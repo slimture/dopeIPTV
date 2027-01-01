@@ -404,7 +404,7 @@ def parse(text: str | bytes, *, limit: int = TRACKS_MAX) -> tuple[list[Track], d
     return tracks, covers
 
 
-def _read(path: str) -> bytes | None:
+def read_file(path: str) -> bytes | None:
     """A kept file's bytes, never a link's, never more than FILE_MAX + 1."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -416,16 +416,16 @@ def _read(path: str) -> bytes | None:
 
 def load(path: str, *, limit: int = TRACKS_MAX) -> tuple[list[Track], dict[str, str]]:
     """The index kept at *path*, never a link, never more than FILE_MAX."""
-    raw = _read(path)
+    raw = read_file(path)
     return ([], {}) if raw is None else parse(raw, limit=limit)
 
 
 def save(path: str, tracks: Iterable[Track], covers: dict[str, str] | None = None) -> bool:
     """The index written whole or not at all, this user's alone."""
-    return _write(path, dumps(tracks, covers).encode("utf-8", "surrogatepass"))
+    return write_file(path, dumps(tracks, covers).encode("utf-8", "surrogatepass"))
 
 
-def _write(path: str, text: bytes) -> bool:
+def write_file(path: str, text: bytes) -> bool:
     if len(text) > FILE_MAX:
         return False
     part = f"{path}.part"
@@ -504,13 +504,13 @@ def parse_away(text: str | bytes, today: int) -> Away:
 
 def load_away(path: str, today: int) -> Away:
     """The songs that are away kept at *path*, never a link."""
-    raw = _read(path)
+    raw = read_file(path)
     return {} if raw is None else parse_away(raw, today)
 
 
 def save_away(path: str, away: Away) -> bool:
     """Written whole or not at all, this user's alone."""
-    return _write(path, dumps_away(away).encode("utf-8", "surrogatepass"))
+    return write_file(path, dumps_away(away).encode("utf-8", "surrogatepass"))
 
 
 # -- the scan -----------------------------------------------------------------------------------

@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Chưa quét xong nhạc. Hãy kiểm tra quyền truy cập vào các thư mục đã chia sẻ.",
   "srv_music_limited": "Chưa quét hết nhạc. Kiểm tra giới hạn thư mục trong Máy chủ tại nhà.",
   "srv_video_limited": "Chưa quét hết video. Kiểm tra giới hạn thư mục trong Máy chủ tại nhà.",
+  "srv_left_out": "Thư mục không mở được: {n}. Mọi thứ khác đều đã có.",
   "srv_song_limit": "Số bài hát tối đa mỗi thư mục chia sẻ",
   "srv_video_limit": "Số video tối đa mỗi thư mục chia sẻ",
   "music_favorite_songs": "Bài hát yêu thích",

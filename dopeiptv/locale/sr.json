@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Pretraga muzike nije završena. Proveri da li su deljene fascikle dostupne.",
   "srv_music_limited": "Muzika nije u potpunosti učitana. Proveri ograničenja fascikli na kućnom serveru.",
   "srv_video_limited": "Video-snimci nisu u potpunosti učitani. Proveri ograničenja fascikli na kućnom serveru.",
+  "srv_left_out": "Fascikle koje nisu mogle da se otvore: {n}. Sve ostalo je uključeno.",
   "srv_song_limit": "Najviše pesama po deljenoj fascikli",
   "srv_video_limit": "Najviše video-snimaka po deljenoj fascikli",
   "music_favorite_songs": "Omiljene pesme",

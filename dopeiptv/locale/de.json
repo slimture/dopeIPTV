@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Die Musiksuche ist unvollständig. Prüfe, ob die freigegebenen Ordner erreichbar sind.",
   "srv_music_limited": "Musik nur teilweise erfasst. Prüfe die Ordnerlimits im Heimserver.",
   "srv_video_limited": "Videos nur teilweise erfasst. Prüfe die Ordnerlimits im Heimserver.",
+  "srv_left_out": "Ordner, die sich nicht öffnen ließen: {n}. Alles andere ist dabei.",
   "srv_song_limit": "Max. Titel je freigegebenem Ordner",
   "srv_video_limit": "Max. Videos je freigegebenem Ordner",
   "music_favorite_songs": "Lieblingssongs",

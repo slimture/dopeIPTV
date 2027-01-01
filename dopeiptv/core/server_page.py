@@ -57,7 +57,7 @@ WORDS = ("srv_page_title", "srv_in_use", "srv_watching", "srv_nobody", "srv_shar
          "srv_lib_card", "srv_lib_found", "srv_lib_walking", "music_walking", "set_card_folder",
          "music_songs", "music_count_songs", "music_count_songs_one", "music_count_albums",
          "music_count_albums_one", "music_count_artists", "music_count_artists_one",
-         "srv_music_empty", "srv_music_failed", "srv_music_limited", "srv_video_limited",
+         "srv_music_empty", "srv_music_failed", "srv_music_limited", "srv_video_limited", "srv_left_out",
          "nav_movies", "nav_series", "nav_local",
          "srv_state_streaming", "srv_state_connecting", "srv_state_reconnecting", "srv_state_file",
          "strm_forget", "strm_forget_hint", "strm_forget_ask", "strm_forget_yes", "strm_forgotten",
@@ -643,6 +643,7 @@ function showLibrary(lib) {
       }
     } else if (!m.failed) words.push(W.srv_music_empty);
     if (m.failed) words.push(m.limited ? W.srv_music_limited : W.srv_music_failed);
+    if (m.left_out) words.push(fill(W.srv_left_out, {n: m.left_out}));
   }
   const text = words.join(" · ");
   if (line.textContent !== text) line.textContent = text;

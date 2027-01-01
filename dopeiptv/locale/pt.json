@@ -4846,6 +4846,7 @@
   "srv_music_failed": "A busca por músicas não foi concluída. Verifique se as pastas compartilhadas estão acessíveis.",
   "srv_music_limited": "Análise de música incompleta. Verifique os limites das pastas no servidor doméstico.",
   "srv_video_limited": "Análise de vídeos incompleta. Verifique os limites das pastas no servidor doméstico.",
+  "srv_left_out": "Pastas que não foi possível abrir: {n}. Tudo o resto está incluído.",
   "srv_song_limit": "Máx. de músicas por pasta compartilhada",
   "srv_video_limit": "Máx. de vídeos por pasta compartilhada",
   "music_favorite_songs": "Músicas favoritas",

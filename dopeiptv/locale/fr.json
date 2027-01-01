@@ -4846,6 +4846,7 @@
   "srv_music_failed": "La recherche de musique est incomplète. Vérifiez que les dossiers partagés sont accessibles.",
   "srv_music_limited": "Analyse de la musique incomplète. Vérifiez les limites des dossiers sur le serveur domestique.",
   "srv_video_limited": "Analyse des vidéos incomplète. Vérifiez les limites des dossiers sur le serveur domestique.",
+  "srv_left_out": "Dossiers impossibles à ouvrir : {n}. Tout le reste est inclus.",
   "srv_song_limit": "Titres max. par dossier partagé",
   "srv_video_limit": "Vidéos max. par dossier partagé",
   "music_favorite_songs": "Titres favoris",

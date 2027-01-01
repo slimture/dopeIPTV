@@ -2848,3 +2848,14 @@ button is up, and the pointer's moves are handed over inside the app until
 macOS sends them. Nothing is sent, kept or read from outside; the log's new
 line names a kind of widget and counts moves, never a title or an address.
 No findings. Not tried on a real Mac when this was written.
+
+## January 2027 - the shared folders' lists kept over a restart (testing)
+
+| Looked at | What could go wrong | Severity | Done |
+|-----------|---------------------|----------|------|
+| The kept file | It names the person's files | low | In the cache's 0700 folder, 0600, never in a backup; gone as the folder is shared no more |
+| A kept file somebody changed | A path outside the shared folder is served | medium | Size-limited, every row checked, a path must lie inside its folder, and a file is opened only after the same checks as before |
+| A recording hidden since | Named from a list made before | medium | Hiding one takes every kept list away, and each listing and open asks the file as before |
+| A folder that cannot be opened | Its path told to a device | low | Devices and the server's page get a number; the paths are in this computer's own window alone, and the log has the kind of error |
+
+No new host, secret or dependency.

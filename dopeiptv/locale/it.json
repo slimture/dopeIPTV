@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Scansione della musica incompleta. Verifica che le cartelle condivise siano accessibili.",
   "srv_music_limited": "Scansione musicale incompleta. Controlla i limiti delle cartelle in Server di casa.",
   "srv_video_limited": "Scansione video incompleta. Controlla i limiti delle cartelle in Server di casa.",
+  "srv_left_out": "Cartelle che non è stato possibile aprire: {n}. Tutto il resto è incluso.",
   "srv_song_limit": "Max brani per cartella condivisa",
   "srv_video_limit": "Max video per cartella condivisa",
   "music_favorite_songs": "Brani preferiti",

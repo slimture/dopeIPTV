@@ -4858,6 +4858,7 @@
   "srv_music_failed": "All musik kunde inte läsas in. Kontrollera att de delade mapparna är tillgängliga.",
   "srv_music_limited": "All musik kunde inte läsas in. Kontrollera mappgränserna under Hemserver.",
   "srv_video_limited": "Alla videor kunde inte läsas in. Kontrollera mappgränserna under Hemserver.",
+  "srv_left_out": "Mappar som inte gick att öppna: {n}. Allt annat är med.",
   "srv_song_limit": "Max antal låtar per delad mapp",
   "srv_video_limit": "Max antal videor per delad mapp",
   "music_favorite_songs": "Favoritlåtar",

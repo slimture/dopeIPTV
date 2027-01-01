@@ -4846,6 +4846,7 @@
   "srv_music_failed": "No se completó la búsqueda de música. Comprueba que se pueda acceder a las carpetas compartidas.",
   "srv_music_limited": "Falta música por analizar. Revisa los límites de las carpetas en Servidor doméstico.",
   "srv_video_limited": "Faltan vídeos por analizar. Revisa los límites de las carpetas en Servidor doméstico.",
+  "srv_left_out": "Carpetas que no se pudieron abrir: {n}. Todo lo demás está incluido.",
   "srv_song_limit": "Máx. de canciones por carpeta compartida",
   "srv_video_limit": "Máx. de vídeos por carpeta compartida",
   "music_favorite_songs": "Canciones favoritas",

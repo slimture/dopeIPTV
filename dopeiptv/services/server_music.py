@@ -97,6 +97,26 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
     return found
 
 
+def kept(shelf: sl.Shelf, folder: sl.Folder, rows: list[Any]) -> list[tuple[music.Track, sl.Item]]:
+    """The songs the last run found in *folder* (core/library_kept.py), with
+    the tags kept of them: given until this one has read it. The disk is not
+    asked; a song is opened only after ``_item``'s own check."""
+    base = app_folders.cache()
+    tags = music.load(os.path.join(base, "meta", f"music_{folder.fid}.json"),
+                      limit=sl.MAX_LIMITS[sl.K_TRACK_LIMIT])[0] if base else []
+    known = {t.path: t for t in tags}
+    out: list[tuple[music.Track, sl.Item]] = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 2:
+            continue
+        path = sl._kept_path(folder, row[0])
+        song = known.get(path) if path else None
+        if song is not None:
+            out.append((song, sl.Item(shelf.ids.of("t_", sl.path_key(path)), path, folder.fid, "song",
+                                      sl._words(song.title), picture=sl._kept_path(folder, row[1]))))
+    return out
+
+
 def _cover(iid: str) -> str:
     return f"/api/v1/music/tracks/{iid}/cover"
 

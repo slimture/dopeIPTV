@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Uchanganuzi wa muziki haukukamilika. Hakikisha folda zinazoshirikiwa zinapatikana.",
   "srv_music_limited": "Uchanganuzi wa muziki haujakamilika. Angalia mipaka ya folda kwenye seva ya nyumbani.",
   "srv_video_limited": "Uchanganuzi wa video haujakamilika. Angalia mipaka ya folda kwenye seva ya nyumbani.",
+  "srv_left_out": "Folda ambazo hazikuweza kufunguliwa: {n}. Vingine vyote vimejumuishwa.",
   "srv_song_limit": "Idadi ya juu ya nyimbo kwa kila folda inayoshirikiwa",
   "srv_video_limit": "Idadi ya juu ya video kwa kila folda inayoshirikiwa",
   "music_favorite_songs": "Nyimbo pendwa",

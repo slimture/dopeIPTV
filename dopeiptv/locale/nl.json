@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Het zoeken naar muziek is niet voltooid. Controleer of de gedeelde mappen toegankelijk zijn.",
   "srv_music_limited": "Muziek deels ingelezen. Controleer de maplimieten onder Thuisserver.",
   "srv_video_limited": "Video’s deels ingelezen. Controleer de maplimieten onder Thuisserver.",
+  "srv_left_out": "Mappen die niet konden worden geopend: {n}. Al het andere is opgenomen.",
   "srv_song_limit": "Max. nummers per gedeelde map",
   "srv_video_limit": "Max. video’s per gedeelde map",
   "music_favorite_songs": "Favoriete nummers",

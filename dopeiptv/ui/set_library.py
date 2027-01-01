@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from ..i18n import tr
 from . import file_pick
 from .settings_ui import Stepper, ToggleSwitch, hbox
+from .widgets import plain_text
 
 if TYPE_CHECKING:
     from .mw_settings import SettingsContext
@@ -83,6 +84,8 @@ def music_text(scan: dict[str, Any], step: tuple[int, int] = (0, 0)) -> str:
             steps.append(f"{tr('music_songs')} {scan['read']}/{scan['total']}")
         return " · ".join(steps)
     problem = tr("srv_music_limited" if scan.get("limited") else "srv_music_failed") if scan["failed"] else ""
+    if scan.get("left_out"):
+        problem += ("\n" if problem else "") + tr("srv_left_out", n=scan["left_out"])
     if not scan["tracks"]:
         return problem or tr("srv_music_empty")
     counts = [tr("music_count_" + key + ("_one" if n == 1 else ""), n=n)
@@ -308,6 +311,9 @@ def card(ctx: SettingsContext, page: Any,
         if state.text() != text or counts.text() != words:
             state.setText(text)
             counts.setText(words)
+            # Which ones: at most a screenful.
+            missed = shelf.left_out()[:20] if scan and scan.get("left_out") else []
+            counts.setToolTip(plain_text("\n".join(missed)))
             c.refresh()
     music.toggled.connect(lambda _on: state_words())
     look = QTimer(state)

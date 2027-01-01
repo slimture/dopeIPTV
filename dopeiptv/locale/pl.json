@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Skanowanie muzyki nie zostało ukończone. Sprawdź dostęp do udostępnionych folderów.",
   "srv_music_limited": "Nie wczytano całej muzyki. Sprawdź limity folderów na serwerze domowym.",
   "srv_video_limited": "Nie wczytano wszystkich filmów. Sprawdź limity folderów na serwerze domowym.",
+  "srv_left_out": "Foldery, których nie udało się otworzyć: {n}. Cała reszta jest uwzględniona.",
   "srv_song_limit": "Maks. utworów na udostępniony folder",
   "srv_video_limit": "Maks. filmów na udostępniony folder",
   "music_favorite_songs": "Ulubione utwory",

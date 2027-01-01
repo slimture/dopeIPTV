@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Pretraživanje glazbe nije dovršeno. Provjeri jesu li dijeljene mape dostupne.",
   "srv_music_limited": "Glazba nije u cijelosti učitana. Provjeri ograničenja mapa na kućnom poslužitelju.",
   "srv_video_limited": "Videozapisi nisu u cijelosti učitani. Provjeri ograničenja mapa na kućnom poslužitelju.",
+  "srv_left_out": "Mape koje se nisu mogle otvoriti: {n}. Sve ostalo je uključeno.",
   "srv_song_limit": "Najviše pjesama po dijeljenoj mapi",
   "srv_video_limit": "Najviše videozapisa po dijeljenoj mapi",
   "music_favorite_songs": "Omiljene pjesme",

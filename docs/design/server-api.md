@@ -3475,7 +3475,8 @@ redirects to fetch a cover or sound. Never log playback URLs.
   albums and needs no viewer. Example while reading the second folder:
 
   ```json
-  {"walking":true,"ready":false,"failed":false,"limited":false,"folder":2,"folders":3,
+  {"walking":true,"ready":false,"failed":false,"limited":false,"refreshing":false,
+   "left_out":0,"folder":2,"folders":3,
    "read":25,"total":100,"artists":3,"albums":5,"tracks":51}
   ```
 
@@ -3490,7 +3491,13 @@ redirects to fetch a cover or sound. Never log playback URLs.
   example because a share was inaccessible. If `limited` is true the
   song or directory cap cut the scan short. Keep the available tracks and
   suggest checking the per-folder limits in Home server settings. Video
-  limits do not mark the music scan incomplete. A complete empty catalogue
+  limits do not mark the music scan incomplete. `walking` is the first
+  reading alone. Once every folder has a whole list, `ready` is true and
+  stays so: the server keeps the lists over a restart and gives them at
+  once, and a later reading behind them says `refreshing: true`, whose
+  results come with the next load. `left_out` counts folders inside the
+  shared ones that could not be opened; the rest is whole and `ready` is
+  true. A server before these two fields sends neither. A complete empty catalogue
   has `ready: true` and `tracks: 0`. On older servers without `scan` use
   the page's `walking` flag. For a 503 with code `starting`, respect
   `Retry-After` and retry the request while the screen remains visible.

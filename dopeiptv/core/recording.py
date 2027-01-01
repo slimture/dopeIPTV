@@ -2301,6 +2301,9 @@ class RecordingManager(QObject):
         info = self.read_info(path)
         self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
                         hidden=bool(hidden))
+        if hidden:
+            from . import library_kept
+            library_kept.forget_all()       # a shared folder's kept list may name it
         return is_hidden(path) is bool(hidden)
 
     def is_kept(self, path: str) -> bool:

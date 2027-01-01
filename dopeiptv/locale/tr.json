@@ -4846,6 +4846,7 @@
   "srv_music_failed": "Müzik taraması tamamlanamadı. Paylaşılan klasörlere erişilebildiğini kontrol edin.",
   "srv_music_limited": "Müzik taraması tamamlanamadı. Ev sunucusunda klasör sınırlarını kontrol edin.",
   "srv_video_limited": "Video taraması tamamlanamadı. Ev sunucusunda klasör sınırlarını kontrol edin.",
+  "srv_left_out": "Açılamayan klasörler: {n}. Geri kalan her şey dahil.",
   "srv_song_limit": "Paylaşılan klasör başına en fazla şarkı",
   "srv_video_limit": "Paylaşılan klasör başına en fazla video",
   "music_favorite_songs": "Favori şarkılar",

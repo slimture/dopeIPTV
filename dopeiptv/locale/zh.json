@@ -4846,6 +4846,7 @@
   "srv_music_failed": "音乐扫描未完成。请检查能否访问共享文件夹。",
   "srv_music_limited": "音乐扫描未完成。请检查家庭服务器的文件夹上限。",
   "srv_video_limited": "视频扫描未完成。请检查家庭服务器的文件夹上限。",
+  "srv_left_out": "无法打开的文件夹：{n}。其余内容均已包含。",
   "srv_song_limit": "每个共享文件夹的歌曲上限",
   "srv_video_limit": "每个共享文件夹的视频上限",
   "music_favorite_songs": "收藏的歌曲",

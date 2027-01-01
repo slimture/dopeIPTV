@@ -4846,6 +4846,7 @@
   "srv_music_failed": "음악 스캔을 완료하지 못했습니다. 공유 폴더에 접근할 수 있는지 확인하세요.",
   "srv_music_limited": "음악 스캔이 완료되지 않았습니다. 홈 서버에서 폴더 한도를 확인하세요.",
   "srv_video_limited": "동영상 스캔이 완료되지 않았습니다. 홈 서버에서 폴더 한도를 확인하세요.",
+  "srv_left_out": "열 수 없는 폴더: {n}개. 나머지는 모두 포함되어 있습니다.",
   "srv_song_limit": "공유 폴더당 최대 곡 수",
   "srv_video_limit": "공유 폴더당 최대 동영상 수",
   "music_favorite_songs": "즐겨찾는 곡",
