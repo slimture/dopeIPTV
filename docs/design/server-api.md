@@ -3196,7 +3196,7 @@ list; each may be `null` or missing, and a client shows what there is:
 | `genre`, `director`, `cast` | one text each, names with ", " between them: at most 8 genres, 5 directors, 12 of the cast |
 | `rating` | a number out of ten, one decimal |
 | `minutes` | the length, a whole number; a file's own where nothing else says it |
-| `credit` | `{"name", "url"}`, or `null`: who some of this comes from when its licence asks to be named - TVmaze. A client that shows the page shows the name as a link to `url` |
+| `credit` | `{"name", "url"}`, or `null`: who some of this comes from when its licence asks to be named - TVmaze. A client names TVmaze with a link to it somewhere in the app, such as its About page; a link on the title's own page, to `url`, is its choice |
 | `backdrop` | the path of its wide picture, as `poster` is; an episode's is its show's |
 
 They are the NFO's beside the file. A series the NFO and TMDB leave without a
