@@ -40,6 +40,7 @@ import time
 from typing import Any, Callable
 
 from ..core import home_gate
+from ..core.file_watch import Played
 from ..core.log import log
 from .server_api import ApiError
 
@@ -551,12 +552,14 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
             raise Refused(401, "this key opens nothing")
         raise Refused(404, "no such play")
     owner = api.store.get(play.device_id)
+    what: Played | None = None
     try:
         if play.iid.startswith("l_"):
             from . import server_library
-            server_library._item(api, owner, play.iid)
+            what = server_library.played(api, server_library._item(api, owner, play.iid)[1])
         elif play.iid.startswith("rec:"):
-            _recording(api, owner, play.iid[4:])
+            rec = _recording(api, owner, play.iid[4:])
+            what = Played(rec.path, rec.title)
     except ApiError:
         plays.end(play)
         raise
@@ -569,7 +572,7 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
             raise Refused(405, "use GET", {"Allow": "GET"})
         _subtitles(h, api, play, sub.group(1))
         return
-    with server.media_traffic.reading(h, owner, "web"):
+    with server.media_traffic.reading(h, owner, "web", what):
         if play.how == st.FILE:
             if name != "file":
                 raise Refused(404, "not found")

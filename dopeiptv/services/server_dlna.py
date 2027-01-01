@@ -590,18 +590,18 @@ class Dlna:
         if entry is None or folder is None or not _inside(folder.path, it.path):
             h._text(404, "not found")
             return
+        from .server_library import played, shelf_of
         server, api, fid, own = self.server, self.server.api, it.fid, home_gate.own_address(h)
 
         def alive() -> bool:
             """DLNA still on, the device still let in, the folder still shared."""
-            from .server_library import shelf_of
             shelf = shelf_of(api) if server.api is api else None
             return (shelf is not None and self.allowed(who, own)
                     and shelf.snapshot().folder(fid) is not None)
         h._idle_limit(ANSWER_S)
         log.debug("server: a DLNA device reads a shared file")
         try:
-            with server.media_traffic.reading(h, _DEVICE, "library"):
+            with server.media_traffic.reading(h, _DEVICE, "library", played(api, it)):
                 server_rec.serve_file(h, it, method == "HEAD", ctype=entry.mime,
                                       mark=str(server.mark), alive=alive,
                                       headers={"transferMode.dlna.org": "Streaming",

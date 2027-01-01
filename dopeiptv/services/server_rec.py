@@ -89,6 +89,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Protocol
 
 from ..core import num, outside_text
+from ..core.file_watch import Played
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.restream import write_media
@@ -989,7 +990,8 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         if what == "file":
             h._only(method, "GET", "HEAD")
             item = seen_recording(api, dev, rid)
-            with api.home.media_traffic.reading(h, dev, "recording"):
+            with api.home.media_traffic.reading(h, dev, "recording",
+                                                Played(item.path, item.title)):
                 serve_file(h, item, head=method == "HEAD", 
                            alive=_still_yours(h, dev, item.path))
             return True

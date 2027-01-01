@@ -1,7 +1,8 @@
 """Who watches through this computer, said in the window (MainWindow mixin).
 
 While this window runs the home server (ui/mw_server.py), its restream says
-when a device starts or stops watching (``on_watch``); the server's status is
+when a device starts or stops watching (``on_watch``), and core/file_watch.py
+when one plays a shared file or a recording of this computer; the server's status is
 then read off the window's thread - its lock may be held while a provider
 answers - and shown by an icon at the sidebar's foot (ui/serving_line.py). A
 device that starts to watch is said once in a passing note too, kept in no
@@ -43,11 +44,12 @@ class _ServingMixin:
     def _serving_listen(self, srv: Any) -> None:
         """*srv* just started: told of its devices from now on."""
         srv.restream.on_watch = lambda: on_gui_thread(self._serving_soon)
+        srv.media_traffic.files.on_watch = srv.restream.on_watch
 
     def _serving_end(self, srv: Any) -> None:
         """The server is off: nothing watches through it."""
         if srv is not None:
-            srv.restream.on_watch = None
+            srv.restream.on_watch = srv.media_traffic.files.on_watch = None
         self._serving_show(None)
 
     def _serving_soon(self) -> None:
@@ -85,6 +87,11 @@ class _ServingMixin:
     def _serving_show(self, status: dict | None) -> None:
         from .serving_line import devices, lines
         self._serving_status = status
+        if self._home is not None:      # and the files it gives: their reader knows, no lock waited for
+            files = self._home.media_traffic.files.channels()
+            if files:
+                status = {**(status or {}),
+                          "channels": [*((status or {}).get("channels") or []), *files]}
         said = lines(status, self._serving_named()) if status else []
         if self._serving is None:
             if not said or getattr(self, "_actions_box", None) is None:
@@ -101,13 +108,15 @@ class _ServingMixin:
     def _serving_news(self, status: dict | None) -> None:
         """A device that was not watching a moment ago is said once. Where
         names may not be said nothing is, then or later."""
-        from .serving_line import watching
+        from .serving_line import SEP, songs, watching
         now, on = time.monotonic(), watching(status)
         seen = {d: at for d, at in self._serving_seen.items() if now - at < AGAIN_S}
         fresh = [d for d in on if d not in seen]
         self._serving_seen = {**seen, **dict.fromkeys(on, now)}
         if fresh and self._serving_named():
-            hub_of(self).note(tr("hsw_h_channel", device=fresh[-1], channel=on[fresh[-1]]),
+            who, what = fresh[-1], on[fresh[-1]]
+            hub_of(self).note(who + SEP + what if what in songs(status)
+                              else tr("hsw_h_channel", device=who, channel=what),
                               ms=NOTE_MS, keep=False)
 
     def _serving_make(self) -> None:

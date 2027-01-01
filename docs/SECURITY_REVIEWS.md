@@ -2870,3 +2870,14 @@ No new host, secret or dependency.
 | DLNA and the Xtream output | They show it too where they are on | info | As any shared folder: the same devices, said in the settings' words |
 
 No new host, secret or dependency.
+
+## January 2027 - who plays this computer's own files, in the server's window (testing)
+
+The file a device reads of the shared folders and the recordings is known to
+the server's own window (`core/file_watch.py`), as the channels are: one a
+device, in memory, gone about a minute and a half after its last piece or as
+the device stops. It is in no log, no history and no answer to a client or the
+server's page, which go on saying only that a file is read. The rules of the
+channels hold: private has neither name nor device, and nothing is named to a
+kids profile or behind a shut parental lock. What a device plays of its own
+files is not known, and not asked for. No new host, secret or dependency.

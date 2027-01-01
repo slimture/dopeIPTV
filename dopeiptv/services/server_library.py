@@ -107,6 +107,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable
 
 from ..core import library, library_kept, nfo
+from ..core.file_watch import Played
 from ..core.log import log
 from . import server_art
 
@@ -1142,6 +1143,17 @@ def _item(api: Any, dev: Any, iid: str) -> tuple[Shelf, Item]:
     return shelf, it
 
 
+def played(api: Any, it: Item, lasts: float = 0.0) -> Played:
+    """The file *it* as the server's own window names it while a device plays
+    it: an episode with its show."""
+    shelf = shelf_of(api)
+    show = shelf.snapshot().series.get(it.sid) if shelf is not None and it.sid else None
+    title = it.title
+    if show is not None:
+        title = f"{show.title} S{it.season:02d}E{it.episode:02d}"
+    return Played(it.path, title, lasts)
+
+
 def _series(api: Any, dev: Any, sid: str) -> tuple[Shelf, Series]:
     shelf, snap, seen = _need(api, dev)
     s = snap.series.get(sid) if sid.startswith("s_") else None
@@ -1365,6 +1377,13 @@ def _is_recording(play: Any) -> bool:
     return str(play.iid).startswith("r_")
 
 
+def _played_as(api: Any, play: Any, it: Any) -> Played:
+    """What *play* plays, as the server's own window names it."""
+    if _is_recording(play):
+        return Played(it.path, it.title)
+    return played(api, it, play.duration or 0.0 if play.iid.startswith("t_") else 0.0)
+
+
 def _read_on(h: Any, plays: Any, play: Any) -> Callable[[], bool]:
     """Whether a recording's play may still be read: not ended, its device
     paired and allowed it (server_rec.may_read_on); the play renewed as it is read."""
@@ -1446,10 +1465,10 @@ def by_key(h: Any, route: str, method: str) -> bool:
     if play.how == st.FILE:
         if name == "file" and _is_recording(play):
             from . import server_rec
-            with api.home.media_traffic.reading(h, owner, "recording"):
+            with api.home.media_traffic.reading(h, owner, "recording", Played(it.path, it.title)):
                 server_rec.serve_file(h, it, head, alive=_read_on(h, plays, play))
         elif name == "file":
-            with api.home.media_traffic.reading(h, owner, "library"):
+            with api.home.media_traffic.reading(h, owner, "library", _played_as(api, play, it)):
                 serve(h, it, head)
         else:
             _file_subtitles(h, play, name, head)
@@ -1468,7 +1487,8 @@ def by_key(h: Any, route: str, method: str) -> bool:
         raise _api_error(404, "not_found", "not made yet")
     from . import server_rec
     with api.home.media_traffic.reading(h, owner,
-                                        "recording" if _is_recording(play) else "library"):
+                                        "recording" if _is_recording(play) else "library",
+                                        _played_as(api, play, it)):
         server_rec.serve_file(h, _HlsFile(path), head,
                               ctype=st.type_of(name))
     return True
@@ -1787,7 +1807,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     elif len(bits) == 3 and bits[0] == "items" and bits[2] == "file":
         h._only(method, "GET", "HEAD")
         _shelf, it = _item(api, dev, bits[1])
-        with api.home.media_traffic.reading(h, dev, "library"):
+        with api.home.media_traffic.reading(h, dev, "library", played(api, it)):
             serve(h, it, method == "HEAD", alive=still_yours(h, dev, it.iid))
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
         h._only(method, "GET", "HEAD")

@@ -8,6 +8,9 @@ Settings and the bell, there only while a device watches, with a count when it
 is more than one. Resting on it says every channel and its devices; a click
 opens a menu with the same and the way to Home server.
 
+A shared film or song of this computer, or a recording, that a device plays
+(core/file_watch.py) is said as a channel is.
+
 ``lines`` is what it says, as plain values: a channel watched privately has
 no name and no device (core/restream.py's status hands none on), and where
 *named* is False - a kids profile here, a parental lock that is shut, a
@@ -63,6 +66,11 @@ def watching(status: dict[str, Any] | None) -> dict[str, str]:
             for ch in (status or {}).get("channels") or []
             if ch.get("name") and not ch.get("private")
             for v in ch.get("viewers") or [] if v.get("device")}
+
+
+def songs(status: dict[str, Any] | None) -> set[str]:
+    """The names among them that are songs: heard, not watched."""
+    return {str(ch.get("name")) for ch in (status or {}).get("channels") or [] if ch.get("song")}
 
 
 def tip(said: list[str]) -> str:

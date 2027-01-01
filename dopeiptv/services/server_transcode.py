@@ -965,6 +965,9 @@ class Plays:
         with self._lock:
             play.ended = True
             self._by_id.pop(play.id, None)
+        traffic = getattr(getattr(self.api, "home", None), "media_traffic", None)
+        if traffic is not None:
+            traffic.files.left(play.device_id, play.path)
         if play.job is not None:
             play.job.kill()
         feed, play.feed = play.feed, None

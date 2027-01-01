@@ -89,6 +89,7 @@ from .dvr_ingest import NotAStream
 from .dvr_pool import DvrPool, NoPrivateBuffer
 from .dvr_session import DvrSession, IngestFactory
 from .dvr_store import Segment
+from .file_watch import FileWatch, Played
 from .log import log
 from .num import digits
 
@@ -237,6 +238,8 @@ class MediaTraffic:
         self._lock = threading.Lock()
         self._sent = 0
         self._active: dict[int, dict[str, Any]] = {}
+        #: Which file each device plays, for the server's own window alone.
+        self.files = FileWatch()
 
     def add(self, handler: Any, n: int) -> None:
         with self._lock:
@@ -250,16 +253,22 @@ class MediaTraffic:
             return self._sent
 
     @contextmanager
-    def reading(self, handler: Any, dev: Any, kind: str) -> Iterator[None]:
-        """File responses outside the tuner pool. No title, path or credentials."""
+    def reading(self, handler: Any, dev: Any, kind: str,
+                what: Played | None = None) -> Iterator[None]:
+        """File responses outside the tuner pool. No title, path or credentials
+        in what ``readers`` tells; *what*, the file, goes to ``files`` alone."""
         key = id(handler)
         row = {"type": kind, "client": str(handler.client_address[0]),
                "device": dev.name, "kind": dev.kind, "bytes": 0, "start": time.monotonic()}
         with self._lock:
             self._active[key] = row
+        played = (self.files.begin(dev, row["client"], what)
+                  if what is not None and getattr(handler, "command", "GET") == "GET" else None)
         try:
             yield
         finally:
+            if played is not None:
+                self.files.end(played)
             with self._lock:
                 self._active.pop(key, None)
 

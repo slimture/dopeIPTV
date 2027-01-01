@@ -402,6 +402,7 @@ files = [
     "dopeiptv/services/server_rec_pictures.py",
     "dopeiptv/services/server_downloads.py",
     "dopeiptv/core/library_kept.py",
+    "dopeiptv/core/file_watch.py",
     "dopeiptv/services/server_sessions.py",
     "dopeiptv/services/server_host.py",
     "dopeiptv/services/server_movie.py",

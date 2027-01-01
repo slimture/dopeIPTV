@@ -14,6 +14,7 @@ from typing import Any
 
 from ..core import optional_tools, privacy, profiles, safe_json, server_devices as sd
 from ..core import virtual_channels as vc
+from ..core.file_watch import Played
 from . import server_rec
 
 _SLOT = re.compile(r"virtual/([0-9a-f]{32})/([0-9]{1,14})")
@@ -234,7 +235,7 @@ def _serve(h: Any, dev: sd.Device, uid: str, start: str, head: bool) -> None:
                 and vc.video_header(os.read(fd, 512)) and _still_allowed(h, dev, share.snapshot)
                 and slot.start <= time.time() < slot.end)
 
-    with api.home.media_traffic.reading(h, dev, "virtual"):
+    with api.home.media_traffic.reading(h, dev, "virtual", Played(v.path, v.title)):
         server_rec.serve_file(h, v, head=head, alive=alive, check=check)
 
 

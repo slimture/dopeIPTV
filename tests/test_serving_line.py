@@ -13,7 +13,7 @@ import pytest
 pytest.importorskip("PyQt6")
 
 from dopeiptv.i18n import tr  # noqa: E402
-from dopeiptv.ui.serving_line import lines  # noqa: E402
+from dopeiptv.ui.serving_line import lines, songs  # noqa: E402
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -39,6 +39,11 @@ def test_no_names_where_they_may_not_be_said():
     st = {"channels": [_ch("News", "Phone"), _ch("Sport", "Phone", "TV")]}
     assert lines(st, False) == [tr("srv_head_watch", n=2)]
     assert lines({"channels": [_ch("News", "Phone")]}, False) == [tr("srv_head_watch_one")]
+
+
+def test_a_song_is_heard_not_watched():
+    st = {"channels": [_ch("News", "TV"), {**_ch("Song", "Phone"), "song": True}]}
+    assert songs(st) == {"Song"} and lines(st, True) == ["News · TV", "Song · Phone"]
 
 
 def test_nothing_while_nobody_watches():
@@ -149,12 +154,26 @@ tell()
 until(lambda: icon.isHidden())
 assert not w._serving_look.isActive()
 
+# A film of this computer's own that a device plays is said alike, and goes.
+from types import SimpleNamespace
+from dopeiptv.core.file_watch import Played
+files = w._home.media_traffic.files
+hub._note_over()
+t = threading.Thread(target=lambda: files.end(files.begin(
+    SimpleNamespace(id="d9", name="Ipad"), "x", Played("/f/a.mkv", "A film"))))
+t.start()
+t.join()
+until(lambda: icon.isVisible())
+assert "A film · Ipad" in icon.toolTip() and "A film" in hub.note_text()
+files.left("d9", "/f/a.mkv")
+until(lambda: icon.isHidden())
+
 # The server off while a device watched: gone at once.
 now = {"channels": [ch("News", "Phone")]}
 tell()
 until(lambda: icon.isVisible())
 w._server_stop(wait=True)
-assert icon.isHidden() and rs.on_watch is None
+assert icon.isHidden() and rs.on_watch is None and files.on_watch is None
 print("SERVING-OK")
 w.close()
 """

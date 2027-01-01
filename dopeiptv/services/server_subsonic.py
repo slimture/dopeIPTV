@@ -531,7 +531,8 @@ def _file(a: _Ask) -> None:
         log.info("server: a music app plays a song")
     a.handler._idle_limit(30.0)
     try:
-        with server.media_traffic.reading(a.handler, dev, "library"):
+        with server.media_traffic.reading(
+                a.handler, dev, "library", sl.played(api, it, row.get("duration") or 0.0)):
             server_rec.serve_file(a.handler, it, a.method == "HEAD",
                                   ctype=server_music.mime(it.ext), mark=str(server.mark),
                                   alive=alive)

@@ -380,7 +380,7 @@ def play(handler: Any, server: Any, out: Any, login: Any, path_kind: str, n: int
     if method != "HEAD":
         log.info("server: an Xtream login plays a shared file")
     try:
-        with server.media_traffic.reading(handler, dev, "library"):
+        with server.media_traffic.reading(handler, dev, "library", lib.played(api, it)):
             server_rec.serve_file(handler, it, method == "HEAD", mark=str(server.mark),
                                   alive=alive)
     except ApiError:

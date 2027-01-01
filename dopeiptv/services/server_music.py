@@ -442,7 +442,9 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
             _play(h, dev, it, snap.music)
         elif bits[2] == "file":
             h._only(method, "GET", "HEAD")
-            with h.api.home.media_traffic.reading(h, dev, "library"):
+            with h.api.home.media_traffic.reading(
+                    h, dev, "library",
+                    sl.played(h.api, it, snap.music.rows["tracks"][it.iid]["duration"] or 0.0)):
                 sl.serve(h, it, method == "HEAD", alive=_still_yours(h, dev, it.iid))
         elif bits[2] == "cover":
             from . import server_lineup
