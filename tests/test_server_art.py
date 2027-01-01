@@ -191,3 +191,61 @@ def test_private_or_offline_never_asks_tmdb(home, monkeypatch):
 def test_only_tmdb_pictures(suffix):
     assert not server_art._poster(metadata.TmdbClient.IMG_BASE + suffix)
     assert not server_art._poster("https://example.com/image.jpg")
+
+
+def _known(settings, **more):
+    url = metadata.TmdbClient.IMG_BASE + "/cached.jpg"
+    settings.values.update(local_tmdb_posters_v3=json.dumps({"tv:30 Rock|": url}), **more)
+    return url
+
+
+def test_a_picture_whose_address_is_known_needs_no_key(home):
+    api, settings, _, c, token, calls = home
+    url = _known(settings, tmdb_api_key="")
+    assert lib._get(api, token, _rock(c)["poster"])[0] == 200
+    assert [u for u, _ in calls] == [url]
+
+
+def test_a_title_none_was_found_for_names_no_poster(home):
+    import time
+    api, settings, _, c, _, calls = home
+    settings.values["local_tmdb_posters_v3"] = json.dumps({"tv:30 Rock|": int(time.time() // 86400)})
+    assert _rock(c)["poster"] is None and not calls
+
+
+def test_a_host_that_does_not_answer_is_asked_again_and_never_said_to_lack_it(home, monkeypatch):
+    api, settings, _, c, token, _ = home
+    _known(settings)
+    path, real = _rock(c)["poster"], metadata.requests.get
+
+    def down(url, **kw):
+        raise ConnectionError("no answer")
+    with monkeypatch.context() as patch:
+        patch.setattr(metadata.requests, "get", down)
+        status, headers, _b = lib._get(api, token, path)
+        assert status == 503 and headers["Retry-After"] == "10"
+    assert metadata.requests.get is real
+    assert lib._get(api, token, path)[0] == 200
+
+
+def test_a_host_that_stays_silent_is_given_up_for_a_while(home, monkeypatch):
+    api, settings, _, c, token, _ = home
+    _known(settings)
+    path = _rock(c)["poster"]
+
+    def down(url, **kw):
+        raise ConnectionError("no answer")
+    monkeypatch.setattr(metadata.requests, "get", down)
+    assert [lib._get(api, token, path)[0] for _ in range(3)] == [503, 503, 404]
+
+
+def test_a_picture_beside_a_film_comes_back_with_its_folder(home):
+    api, _, media, c, token, calls = home
+    film = c.call("GET", "/api/v1/library/films")[2]["items"][0]
+    away = media.with_name("asleep")
+    media.rename(away)
+    try:
+        assert lib._get(api, token, film["poster"])[0] == 503
+    finally:
+        away.rename(media)
+    assert lib._get(api, token, film["poster"])[0] == 200

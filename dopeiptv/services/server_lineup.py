@@ -71,6 +71,9 @@ PIXELS_MAX = 4096 * 4096
 #: A logo that could not be had is not asked again for this long; one kept
 #: is fetched again after FRESH_S.
 MISS_S = 3600.0
+#: ... and one whose host was down, for this long only: it is there again
+#: when the host is.
+DOWN_S = 300.0
 #: One that failed for a reason that may pass is asked for again after
 #: PASSING_REST_S; this many times in a row, and it could not be had.
 PASSING_REST_S = 8.0
@@ -678,6 +681,7 @@ class Logos:
 
     def _made(self, ch: Any, lid: str, folder: str, path: str) -> bytes | None:
         pl = self.api.home.source(ch.source)
+        down = False
         try:
             raw = self.fetch(pl, ch.logo) if pl is not None else None
         except Passing:
@@ -689,13 +693,14 @@ class Logos:
                         self._passing.clear()
                     self._passing[lid] = (times, time.monotonic())
                     raise LogoBusy() from None
+                down = True
         else:
             with self._lock:
                 self._passing.pop(lid, None)
         out = self.convert(raw) if raw else None
         if out is None:
             with self._lock:
-                self._missed[lid] = time.monotonic()
+                self._missed[lid] = time.monotonic() - (MISS_S - DOWN_S if down else 0.0)
                 if len(self._missed) > 4096:
                     self._missed.clear()
             return None

@@ -3163,7 +3163,7 @@ also keeps where each file got to (19.5).
 | `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5) |
 | `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with `plot` (the NFO's, else `null`) and `resume` (19.5) |
 | `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type and `Content-Length` - also how the desktop downloads it (19.4); a read ends once the device is revoked, its token replaced, or the file no longer shared with it |
-| `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side; `404` for none |
+| `GET /api/v1/library/items/<id>/poster`, `…/series/<id>/poster` (`HEAD` too) | `watch` | the picture beside it as `image/jpeg`, at most 600 pixels a side, else the one TMDB has of the title; `503` with `Retry-After` for one that cannot be had now (its folder or its host does not answer); `404` for none |
 | `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
 | `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
 | `PUT /api/v1/library/play/<play>/position` `{"position", "length"}` | `watch` | `{"kept"}`: where the device's own play is, kept for the profile it watches as (19.5) |

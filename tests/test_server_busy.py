@@ -264,6 +264,8 @@ def test_a_picture_that_failed_in_passing_is_asked_for_again(tmp_path, monkeypat
             with pytest.raises(sl.LogoBusy):
                 ask(second)
         assert ask(second) is None and ask(second) is None
+        missed = logos._missed[logos.id_of(second)]
+        assert time.monotonic() - missed >= sl.MISS_S - sl.DOWN_S, "its host may be back soon"
         assert ask(third) is None and ask(third) is None
         assert Busy.answers == [200]
     finally:

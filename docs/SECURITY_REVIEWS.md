@@ -2897,3 +2897,11 @@ the rules the home server had (`core/subtitle_files.py`): plain files alone,
 never through a link, 4 MB at most, 30 a video. They are read by the player
 as one picked by hand is. Nothing of it is kept, and a private playback makes
 no copy in the cache. No new host, secret or dependency.
+
+## January 2027 - posters of a shared library that cannot be had just now (testing)
+
+A device asking for a shared title's poster is told to ask again when the
+folder or the picture's host does not answer, no longer that there is none. A
+picture whose TMDB address this computer already knows is fetched without a
+key, from the same host the transparency page lists, never offline, for what
+plays privately or with artwork off. No new host, secret or dependency.

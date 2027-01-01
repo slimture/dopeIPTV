@@ -14,10 +14,13 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ..core import library, subtitle_files
+from ..core import library
 from ..core.log import log
+
+if TYPE_CHECKING:
+    from ..core import subtitle_files       # loaded with the first video file
 
 #: How long the subtitle setting waits for them before it goes by what there is.
 WAIT_S = 3.0
@@ -49,6 +52,7 @@ def _same(path: str) -> str:
 
 
 def _title(f: subtitle_files.Found) -> str:
+    from ..core import subtitle_files
     w = f.words
     if not w.lang:
         return os.path.basename(f.path)
@@ -70,6 +74,7 @@ class Beside:
         threading.Thread(target=self._look, name="subtitles-beside", daemon=True).start()
 
     def _look(self) -> None:
+        from ..core import subtitle_files
         from .tracks import _holds_subtitles, _subtitle_to_load
         try:
             for f in subtitle_files.beside(self.url)[:MOST]:

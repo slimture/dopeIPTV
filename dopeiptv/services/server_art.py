@@ -18,6 +18,20 @@ LOCAL_POSTERS = "local_tmdb_posters_v3"
 POSTER_MAX = 4 * 1024 * 1024
 MATCHES = 1000
 PICTURES = 100
+#: A picture whose host did not answer is said to be on its way this many
+#: times in PASSING_S, then not to be had.
+PASSING_TRIES = 3
+PASSING_S = 300.0
+
+
+class NotNow(Exception):
+    """A picture there is, not had for a reason that may pass: its host did
+    not answer, or as many others were being fetched as may be."""
+
+
+def _missed(known: Any) -> bool:
+    """Whether the cache says that none was found, within a month."""
+    return type(known) is int and 0 <= int(time.time() // 86400) - known < 30
 
 
 def _poster(url: Any) -> str:
@@ -34,8 +48,9 @@ class Source:
     cache: dict = field(default_factory=dict, repr=False)
 
     def offers(self, kind: str, name: str, year: str = "", has_nfo: bool = False) -> bool:
-        return bool(self.key or (has_nfo and self.cache)
-                    or _poster(self.cache.get(f"{kind}:{name}|{year}")))
+        known = self.cache.get(f"{kind}:{name}|{year}")
+        return bool(_poster(known) or (has_nfo and (self.key or self.cache))
+                    or (self.key and not _missed(known)))
 
 
 @dataclass(frozen=True)
@@ -60,10 +75,15 @@ def _jpeg(url: str, side: int, online: bool) -> bytes | None:
             return image
     if not online or offline.on() or privacy.picture_held(url) or privacy.private():
         return None
-    with requests.get(url, stream=True, timeout=3, allow_redirects=False) as response:
-        if response.status_code != 200:
-            return None
-        data = read_capped(response, limit=POSTER_MAX)
+    try:
+        with requests.get(url, stream=True, timeout=3, allow_redirects=False) as response:
+            if response.status_code != 200:
+                if response.status_code in (408, 429) or response.status_code >= 500:
+                    raise NotNow
+                return None
+            data = read_capped(response, limit=POSTER_MAX)
+    except OSError as e:                # requests' own are
+        raise NotNow from e
     return to_picture(data, side, "JPEG")
 
 
@@ -79,6 +99,7 @@ class Artwork:
         self._matches: OrderedDict[str, tuple[float, Match]] = OrderedDict()
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._busy: dict[str, threading.Event] = {}
+        self._passing: dict[str, tuple[int, float]] = {}
 
     def album(self, api: Any, path: str, tags: dict, side: int) -> bytes | None:
         from ..providers import album_art
@@ -140,7 +161,7 @@ class Artwork:
                 path: str, side: int = 0) -> tuple[str, bytes | None]:
         """Get the plot, or the picture at *side*. The NFO's id wins over a
         guessed title. A show is never looked up as a film, nor an episode
-        by its own name."""
+        by its own name. NotNow for a picture that may be had in a moment."""
         if not (src.key or src.cache) or (info and info.kind == nfo.EPISODE):
             return "", None
         title = (info.title or info.original_title if info else "") or name
@@ -164,11 +185,16 @@ class Artwork:
                 if pending is None:
                     pending = next(iter(self._busy.values()))
             if not pending.wait(max(0, deadline - time.monotonic())):
+                if side:
+                    raise NotNow
                 return "", None
         try:
-            def allowed() -> bool:
-                return bool(src.key and not offline.on() and not privacy.private_key(path)
+            def open_() -> bool:
+                return bool(not offline.on() and not privacy.private_key(path)
                             and not privacy.title_private(name) and not privacy.title_private(title))
+
+            def allowed() -> bool:
+                return bool(src.key) and open_()
 
             known = src.cache.get(key)
             url = _poster(known)
@@ -176,8 +202,7 @@ class Artwork:
                 until, hit = self._matches.get(key, (0.0, Match()))
             if until <= time.monotonic():
                 hit = Match()
-                missed = (type(known) is int and 0 <= int(time.time() // 86400) - known < 30)
-                if not missed and not (side and url) and allowed():
+                if not _missed(known) and not (side and url) and allowed():
                     from ..providers.metadata import TmdbClient
                     client = TmdbClient(src.key, poster_timeout=2)
                     if info and info.tmdb:
@@ -203,13 +228,30 @@ class Artwork:
                 if url in self._pictures:
                     self._pictures.move_to_end(url)
                     return hit.plot, self._pictures[url]
-            image = _jpeg(url, side, allowed())
+            # Its address is known: no key is needed for the picture itself.
+            try:
+                image = _jpeg(url, side, open_())
+            except NotNow:
+                with self._lock:
+                    now = time.monotonic()
+                    times, since = self._passing.get(url, (0, now))
+                    if now - since >= PASSING_S:
+                        times, since = 0, now
+                    if len(self._passing) > MATCHES:
+                        self._passing.clear()
+                    self._passing[url] = (times + 1, since)
+                if times + 1 < PASSING_TRIES:
+                    raise
+                return hit.plot, None
             if image:
                 with self._lock:
+                    self._passing.pop(url, None)
                     self._pictures[url] = image
                     if len(self._pictures) > PICTURES:
                         self._pictures.popitem(last=False)
             return hit.plot, image
+        except NotNow:
+            raise
         except Exception as e:  # noqa: BLE001 - never include the query or the key
             log.debug("server: library artwork unavailable (%s)", type(e).__name__)
             return "", None

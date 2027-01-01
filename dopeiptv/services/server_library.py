@@ -520,7 +520,7 @@ class Shelf:
         self._walk_failed = False
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
-        self.posters: OrderedDict[str, bytes | None] = OrderedDict()
+        self.posters: OrderedDict[str, bytes] = OrderedDict()
         self.nfos: OrderedDict[str, nfo.Nfo] = OrderedDict()
         self.art = server_art.Artwork()
         self.lock = threading.Lock()
@@ -1302,11 +1302,18 @@ def poster_bytes(shelf: Shelf, folder: Folder | None, path: str) -> bytes | None
         from . import server_lineup
         raw = picture_files.read_file(path, POSTER_READ_MAX, follow=False)
         data = server_lineup.to_picture(raw, POSTER_SIDE, "JPEG") if raw else None
+    if data is None:
+        return None                     # a folder asleep has it again in a moment
     with shelf.lock:
         shelf.posters[path] = data
         while len(shelf.posters) > POSTERS_KEPT:
             shelf.posters.popitem(last=False)
     return data
+
+
+def _picture_busy() -> Exception:
+    return _api_error(503, "busy", "the picture cannot be had now - ask again in a moment",
+                      headers={"Retry-After": "10"})
 
 
 def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
@@ -1323,7 +1330,12 @@ def poster(h: Any, kind: str, ident: str, method: str, dev: Any) -> None:
             entry = show
     data = poster_bytes(shelf, folder, entry.picture) if entry.picture else None
     if data is None and folder is not None:
-        _, data = _artwork(shelf, shelf.art.source(h.api), entry, POSTER_SIDE)
+        try:
+            _, data = _artwork(shelf, shelf.art.source(h.api), entry, POSTER_SIDE)
+        except server_art.NotNow:
+            raise _picture_busy() from None
+    if data is None and entry.picture and folder is not None and not os.path.isdir(folder.path):
+        raise _picture_busy()           # its folder does not answer now
     if data is None:
         raise _api_error(404, "not_found", "no such picture")
     server_lineup.serve_png(h, data, method, "image/jpeg")
