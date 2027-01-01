@@ -305,6 +305,8 @@ def fetch(pl: dict, url: str, clock: Any = time.monotonic,
     deadline = clock() + LOGO_DEADLINE_S
     for _hop in range(LOGO_HOPS + 1):
         why = refusal(url, internet, home_ok)
+        if not why and dest_guard.left_alone(urlsplit(url).hostname):
+            why = "a picture host left alone"
         if why:
             log.debug("server: a logo not fetched (%s)", why)
             return None

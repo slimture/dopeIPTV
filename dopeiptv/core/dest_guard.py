@@ -38,6 +38,7 @@ from __future__ import annotations
 import functools
 import ipaddress
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -241,8 +242,26 @@ def _tell(conn: Any, sock: socket.socket) -> socket.socket:
     return sock
 
 
+#: Picture hosts open to anybody's uploads that the app, run from its source
+#: on a Mac, never connects to: the last one asked each time macOS ended the
+#: app there for a harmful address. Their pictures are left out, and another
+#: source's shown instead where there is one.
+LEFT_ALONE = frozenset({"i.ibb.co"})
+
+
+def left_alone(host: Any) -> bool:
+    """Whether *host* is one of ``LEFT_ALONE`` and this is such a run."""
+    return sys.platform == "darwin" and not getattr(sys, "frozen", False) \
+        and str(host or "").lower().rstrip(".") in LEFT_ALONE
+
+
 def say_connecting(conn: Any) -> None:
-    """``say_host`` of urllib3's *conn*."""
+    """``say_host`` of urllib3's *conn*; one to a host ``left_alone`` fails
+    here, before its name is even looked up."""
+    for host in (getattr(conn, "host", ""), getattr(conn, "_tunnel_host", None)):
+        if left_alone(host):
+            from urllib3.exceptions import NewConnectionError
+            raise NewConnectionError(conn, "a picture host left alone - not connected")
     say_host(getattr(conn, "host", ""), getattr(conn, "port", ""))
 
 

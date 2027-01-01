@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from . import drawn_art, picture_files, privacy
+from . import dest_guard, drawn_art, picture_files, privacy
 from .log import log
 
 # A browser-style User-Agent for image fetches. python-requests'
@@ -741,6 +741,8 @@ class LogoLoader(QObject):
     def is_dead(self, url: str | None) -> bool:
         if not url:
             return False
+        if dest_guard.left_alone(self._host_of(url).partition(":")[0]):
+            return True
         now = time.monotonic()
         host_expiry = self.dead_hosts.get(self._host_of(url))
         if host_expiry is not None:
