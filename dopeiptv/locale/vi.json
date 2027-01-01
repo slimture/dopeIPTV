@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Trình phát mini đang phát nội dung. Cửa sổ riêng sẽ lấy thêm một luồng thứ hai từ nhà cung cấp, điều mà nhiều tài khoản không cho phép. Cửa sổ vẫn phát tiếp khi đóng ứng dụng. Dừng trình phát mini trước?",
   "own_window_ask_stop": "Dừng và mở",
   "proxy_not_taken": "Proxy của bạn không dùng được cho luồng phát: phải là proxy http://. Không có gì được mở mà bỏ qua nó.",
-  "set_no_picture": "Không thể phát gì ở đây: {reason}."
+  "set_no_picture": "Không thể phát gì ở đây: {reason}.",
+  "set_tvmaze": "Hỏi TVmaze về phim bộ",
+  "set_tvmaze_hint": "Dành cho phim bộ trong các thư mục bạn chia sẻ từ máy tính này, khi TMDB không có áp phích, nội dung hoặc mô tả tập. TVmaze nhận được tên phim. Thông tin từ tvmaze.com, CC BY-SA."
 }

@@ -30,8 +30,8 @@ from ..i18n import tr
 from ..providers.metadata import TmdbClient, bundled_tmdb_key
 from . import file_pick
 from .settings_ui import (
-    Chip, ChipGroups, PlaylistDelegate, ReorderList, fit_to_rows, hbox,
-    page_icon,
+    Chip, ChipGroups, PlaylistDelegate, ReorderList, ToggleSwitch, fit_to_rows,
+    hbox, page_icon,
 )
 from .source_page import KIND_NAMES
 from .theme import P
@@ -553,6 +553,10 @@ def build_metadata(ctx: SettingsContext) -> None:
     c.shown_if(on_note.parentWidget(), lambda: not tmdb_off())
     c.shown_if(off_note.parentWidget(), tmdb_off)
     meta_card = c
+    # Series of one's own that TMDB says too little of (providers/tvmaze.py).
+    maze_box = ToggleSwitch(str(win.settings.value("tvmaze_series", "true")) == "true")
+    maze_box.setAccessibleName(tr("set_tvmaze"))
+    c.shown_if(c.row(tr("set_tvmaze"), maze_box, tr("set_tvmaze_hint")), lambda: not tmdb_off())
 
     def test_tmdb_key() -> None:
         key = tmdb_key_edit.text().strip()
@@ -608,6 +612,8 @@ def build_metadata(ctx: SettingsContext) -> None:
           search="cast actors people photos names director")
 
     ctx.shown.add(meta_source_box, stored_source, "metadata_source")
+    ctx.shown.add(maze_box, lambda: str(win.settings.value("tvmaze_series", "true")) == "true",
+                  "tvmaze_series")
     ctx.shown.add(tmdb_key_edit, lambda: win.settings.value("tmdb_api_key", ""), "tmdb_api_key")
     ctx.shown.add(cast_box, lambda: str(win.settings.value(CAST_KEY, "photos") or "photos"), CAST_KEY)
     for kind, chip in pop_chips.items():
@@ -615,6 +621,8 @@ def build_metadata(ctx: SettingsContext) -> None:
 
     def commit_metadata(put, changed: set, final: bool) -> None:
         put("metadata_source", meta_source_box.currentData())
+        if flag(maze_box) != str(win.settings.value("tvmaze_series", "true")):
+            put("tvmaze_series", flag(maze_box))
         look = cast_box.currentData()
         if look != str(win.settings.value(CAST_KEY, "photos") or "photos"):
             put(CAST_KEY, look)

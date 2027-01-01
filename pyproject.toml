@@ -121,6 +121,7 @@ files = [
     "dopeiptv/providers/casting.py",
     "dopeiptv/providers/chromecast.py",
     "dopeiptv/providers/trakt.py",
+    "dopeiptv/providers/tvmaze.py",
     "dopeiptv/services/server_music.py",
     "dopeiptv/services/source_switch.py",
     "dopeiptv/providers/client.py",

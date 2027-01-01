@@ -1149,7 +1149,8 @@ change between versions; this is them in 1.7.3.
 `radio_report_clicks`, `replay_delay_min`, `seek_step`, `sort_order`,
 `start_place`, `stream_format`, `sub_background`, `sub_color`, `sub_lang`,
 `sub_lang2`, `sub_live`, `sub_mode`, `sub_scale`, `theme`,
-`theme_follow_system`, `theme_light`, `tv_density`, `tv_size`, `ui_scale`,
+`theme_follow_system`, `theme_light`, `tv_density`, `tv_size`,
+`tvmaze_series`, `ui_scale`,
 `video_deinterlace`, `video_sharpen`, `video_tonemapping`, `view_density`,
 `view_grid`.
 

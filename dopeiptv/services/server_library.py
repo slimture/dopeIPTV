@@ -1209,8 +1209,17 @@ def _nfo_words(shelf: Shelf, path: str, role: str) -> tuple[str, str, str]:
 def _artwork(shelf: Shelf, src: server_art.Source, entry: Item | Series,
              side: int = 0) -> tuple[str, bytes | None]:
     if isinstance(entry, Series):
-        return shelf.art.resolve(src, "tv", entry.title, "", _nfo(shelf, entry.nfo, nfo.SHOW),
-                                 entry.sid, side)
+        info = _nfo(shelf, entry.nfo, nfo.SHOW)
+        try:
+            plot, picture = shelf.art.resolve(src, "tv", entry.title, "", info, entry.sid, side)
+        except server_art.NotNow:
+            picture = shelf.art.poster(src, entry.title, info, entry.sid, side)
+            if picture is None:
+                raise
+            return "", picture
+        if side and picture is None:
+            picture = shelf.art.poster(src, entry.title, info, entry.sid, side)
+        return plot, picture
     if entry.kind == FILM:
         return shelf.art.resolve(src, "vod", entry.title, entry.year,
                                  _nfo(shelf, entry.nfo, nfo.MOVIE), entry.path, side)
@@ -1218,11 +1227,12 @@ def _artwork(shelf: Shelf, src: server_art.Source, entry: Item | Series,
 
 
 def _about(shelf: Shelf, src: server_art.Source, entry: Item | Series,
-           ask: bool = True) -> server_art.About:
-    """What TMDB says of a film or a show; nothing of any other file."""
+           ask: bool = True, episodes: bool = False) -> server_art.About:
+    """What TMDB, and for a show TVmaze, says of a film or a show; nothing of
+    any other file."""
     if isinstance(entry, Series):
         return shelf.art.about(src, "tv", entry.title, "", _nfo(shelf, entry.nfo, nfo.SHOW),
-                               entry.sid, ask)
+                               entry.sid, ask, episodes)
     if entry.kind == FILM:
         return shelf.art.about(src, "vod", entry.title, entry.year,
                                _nfo(shelf, entry.nfo, nfo.MOVIE), entry.path, ask)
@@ -1294,12 +1304,12 @@ def _length(api: Any, shelf: Shelf, it: Item) -> int | None:
 
 
 def _tell(shelf: Shelf, art: server_art.Source, entry: Item | Series, info: nfo.Nfo,
-          out: dict[str, Any], plot: str) -> None:
+          out: dict[str, Any], plot: str, episodes: bool = False) -> None:
     """A title's page put in *out*: the NFO's words, TMDB's for what it
     leaves out - asked only when the plot, or both the genre and the cast,
-    are missing."""
+    are missing, or the plots of a show's *episodes*."""
     need = not plot or not (info.genre or info.cast)
-    more = _about(shelf, art, entry, ask=need)
+    more = _about(shelf, art, entry, need or episodes, episodes)
     out["plot"] = plot or more.plot[:PLOT_MAX] or None
     if not out["plot"]:
         out["plot"] = _artwork(shelf, art, entry)[0][:PLOT_MAX] or None
@@ -1308,6 +1318,7 @@ def _tell(shelf: Shelf, art: server_art.Source, entry: Item | Series, info: nfo.
     out["cast"] = info.cast or more.cast or None
     out["rating"] = info.rating or more.rating
     out["minutes"] = info.minutes or more.minutes
+    out["credit"] = {"name": "TVmaze", "url": more.credit} if more.credit else None
     series = isinstance(entry, Series)
     ident = entry.sid if isinstance(entry, Series) else entry.iid
     out["backdrop"] = backdrop_path("series" if series else "items", ident) \
@@ -1335,6 +1346,13 @@ def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
     _tell(shelf, art, it, _nfo(shelf, it.nfo, role), out, it.plot or plot)
     if it.kind == EPISODE:
         show = shelf.snapshot().series.get(it.sid)
+        there = shelf.art.show(art, show.title, "", _nfo(shelf, show.nfo, nfo.SHOW), show.sid,
+                               ask=False) if show and show.fid == it.fid else None
+        more = there.episodes.get((it.season, it.episode)) if there else None
+        if there and more and not (out["plot"] and out["minutes"]):
+            out["plot"] = out["plot"] or more.plot or None
+            out["minutes"] = out["minutes"] or more.minutes
+            out["credit"] = {"name": "TVmaze", "url": there.link}
         if show and show.fid == it.fid and (
                 _wide_file(shelf, show) or _about(shelf, art, show, ask=False).wide):
             out["backdrop"] = backdrop_path("series", show.sid)
@@ -1353,16 +1371,20 @@ def series_answer(api: Any, dev: Any, sid: str) -> dict[str, Any]:
     if title:
         out["name"] = title
     out["year"] = s.year or year or None
-    _tell(shelf, art, s, _nfo(shelf, s.nfo, nfo.SHOW), out, s.plot or plot)
-    seasons: dict[int, list[dict[str, Any]]] = {}
     shown = s.episodes[:EPISODES_MAX]
-    where = file_points(api, dev, shown)
     until = time.monotonic() + EPISODE_NFO_S
-    for e in shown:
+    told = [(e, _nfo(shelf, e.nfo, nfo.EPISODE, until) if e.nfo else nfo.Nfo()) for e in shown]
+    info = _nfo(shelf, s.nfo, nfo.SHOW)
+    _tell(shelf, art, s, info, out, s.plot or plot,
+          episodes=any(not (e.plot or i.plot) for e, i in told))
+    there = shelf.art.show(art, s.title, "", info, s.sid, ask=False)
+    seasons: dict[int, list[dict[str, Any]]] = {}
+    where = file_points(api, dev, shown)
+    for e, i in told:
         view = item_view(e, series_poster=out["poster"])
-        info = _nfo(shelf, e.nfo, nfo.EPISODE, until) if e.nfo else None
-        view["plot"] = e.plot or (info.plot[:PLOT_MAX] if info else "") or None
-        view["minutes"] = info.minutes if info else None
+        more = there.episodes.get((e.season, e.episode)) if there else None
+        view["plot"] = e.plot or i.plot[:PLOT_MAX] or (more.plot if more else "") or None
+        view["minutes"] = i.minutes or (more.minutes if more else None)
         view["resume"] = where.get(e.iid)
         seasons.setdefault(e.season, []).append(view)
     out["seasons_list"] = [{"season": n, "episodes": eps} for n, eps in sorted(seasons.items())]

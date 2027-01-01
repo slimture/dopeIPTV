@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Er speelt iets in de minispeler. Een eigen venster haalt een tweede stream bij de provider op, wat veel accounts niet toestaan. Het venster speelt door als de app wordt gesloten. De minispeler eerst stoppen?",
   "own_window_ask_stop": "Stoppen en openen",
   "proxy_not_taken": "Je proxy kan niet voor streams worden gebruikt: het moet een http://-proxy zijn. Er is niets buiten de proxy om geopend.",
-  "set_no_picture": "Hier kan niets worden afgespeeld: {reason}."
+  "set_no_picture": "Hier kan niets worden afgespeeld: {reason}.",
+  "set_tvmaze": "TVmaze raadplegen voor series",
+  "set_tvmaze_hint": "Voor series in de mappen die je vanaf deze computer deelt, als TMDB geen poster, verhaal of afleveringsbeschrijvingen heeft. TVmaze krijgt de titel van de serie. Informatie van tvmaze.com, CC BY-SA."
 }

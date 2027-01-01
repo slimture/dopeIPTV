@@ -115,6 +115,7 @@ def _walked(api, want=lambda snap: bool(snap.items)):
 @pytest.fixture
 def shared(served, tmp_path):
     home, api, _host, settings = served
+    settings.values["tvmaze_series"] = "false"      # tests/test_tvmaze.py's alone
     media = tmp_path / "media"
     kids = tmp_path / "kids"
     media.mkdir()

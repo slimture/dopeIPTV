@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "W miniodtwarzaczu coś jest odtwarzane. Osobne okno pobiera od dostawcy drugi strumień, na co wiele kont nie pozwala. Okno odtwarza dalej po zamknięciu aplikacji. Zatrzymać najpierw miniodtwarzacz?",
   "own_window_ask_stop": "Zatrzymaj i otwórz",
   "proxy_not_taken": "Twojego proxy nie można użyć do strumieni: musi to być proxy http://. Nic nie zostało otwarte z jego pominięciem.",
-  "set_no_picture": "Nic nie można tu odtworzyć: {reason}."
+  "set_no_picture": "Nic nie można tu odtworzyć: {reason}.",
+  "set_tvmaze": "Pytaj TVmaze o seriale",
+  "set_tvmaze_hint": "Dla seriali w folderach udostępnianych z tego komputera, gdy TMDB nie ma plakatu, fabuły lub opisów odcinków. TVmaze otrzymuje tytuł serialu. Informacje z tvmaze.com, CC BY-SA."
 }

@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Nešto se pušta u mini plejeru. Poseban prozor povlači drugi strim od provajdera, što mnogi nalozi ne dozvoljavaju. Prozor nastavlja da pušta i kad se aplikacija zatvori. Prvo zaustaviti mini plejer?",
   "own_window_ask_stop": "Zaustavi i otvori",
   "proxy_not_taken": "Tvoj proksi ne može da se koristi za strimove: mora da bude http:// proksi. Ništa nije otvoreno mimo njega.",
-  "set_no_picture": "Ovde ništa ne može da se pusti: {reason}."
+  "set_no_picture": "Ovde ništa ne može da se pusti: {reason}.",
+  "set_tvmaze": "Pitaj TVmaze o serijama",
+  "set_tvmaze_hint": "Za serije u fasciklama koje delite sa ovog računara, kada TMDB nema poster, radnju ili opise epizoda. TVmaze dobija naslov serije. Podaci sa tvmaze.com, CC BY-SA."
 }

@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Algo está tocando no mini player. Uma janela própria puxa uma segunda transmissão do provedor, o que muitas contas não permitem. A janela continua tocando quando o app é fechado. Parar o mini player primeiro?",
   "own_window_ask_stop": "Parar e abrir",
   "proxy_not_taken": "Seu proxy não pode ser usado para transmissões: precisa ser um proxy http://. Nada foi aberto por fora dele.",
-  "set_no_picture": "Nada pode ser reproduzido aqui: {reason}."
+  "set_no_picture": "Nada pode ser reproduzido aqui: {reason}.",
+  "set_tvmaze": "Consultar o TVmaze sobre séries",
+  "set_tvmaze_hint": "Para as séries nas pastas que partilha a partir deste computador, quando o TMDB não tem cartaz, enredo ou descrições dos episódios. O TVmaze recebe o título da série. Informações de tvmaze.com, CC BY-SA."
 }

@@ -3462,6 +3462,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "meta_src_builtin": {"en": "TMDB (built-in, recommended)"},
     "meta_src_own": {"en": "TMDB (my own key)"},
     "meta_src_provider": {"en": "Provider artwork"},
+    "set_tvmaze": {"en": "Ask TVmaze about series"},
+    "set_tvmaze_hint": {"en": "For series in the folders you share from this computer, when TMDB has no poster, plot or episode descriptions. TVmaze is sent the title of the series. Information from tvmaze.com, CC BY-SA."},
     "meta_src_off": {"en": "Provider artwork, TMDB off"},
     "tmdb_enter_key": {"en": "Enter an API key first."},
     "tmdb_checking": {"en": "Checking…"},

@@ -425,7 +425,7 @@ SETTINGS_ALLOW = frozenset({
     "mv_frameless", "mv_on_top", "mv_remember_geo", "mv_stop_docked",
     "mv_new_unmuted", "mv_conflict_mode", "mv_autohide_secs", "mv_seek_step_min",
     "mv_cells", "mv_sets",
-    "metadata_source", "detail_cast", "music_art_online", "check_updates", "radio_report_clicks",
+    "metadata_source", "tvmaze_series", "detail_cast", "music_art_online", "check_updates", "radio_report_clicks",
     # One's own music (ui/mw_now_playing.py): its even loudness, the cover and words.
     "music_replaygain", "music_cover",
     # Music beside a video or one at a time (ui/mw_side_music.py).

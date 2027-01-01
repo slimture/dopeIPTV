@@ -5237,5 +5237,7 @@
   "sim_laptop": "Gammal bärbar",
   "sim_box": "Billig tv-dosa",
   "sim_no_card": "Inget grafikkort",
-  "sim_next_channel": "(från nästa kanal)"
+  "sim_next_channel": "(från nästa kanal)",
+  "set_tvmaze": "Fråga TVmaze om serier",
+  "set_tvmaze_hint": "För serier i mapparna du delar från den här datorn, när TMDB saknar affisch, handling eller beskrivningar av avsnitten. TVmaze får seriens titel. Uppgifter från tvmaze.com, CC BY-SA."
 }

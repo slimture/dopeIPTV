@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Ya se está reproduciendo algo en el minirreproductor. Una ventana propia pide una segunda transmisión al proveedor, y muchas cuentas no lo permiten. La ventana sigue reproduciendo al cerrar la aplicación. ¿Detener primero el minirreproductor?",
   "own_window_ask_stop": "Detener y abrir",
   "proxy_not_taken": "Tu proxy no sirve para las transmisiones: tiene que empezar por http://. No se abrió nada sin pasar por él.",
-  "set_no_picture": "Aquí no se puede reproducir nada: {reason}."
+  "set_no_picture": "Aquí no se puede reproducir nada: {reason}.",
+  "set_tvmaze": "Consultar TVmaze para las series",
+  "set_tvmaze_hint": "Para las series de las carpetas que compartes desde este ordenador, cuando TMDB no tiene póster, argumento o descripciones de los episodios. TVmaze recibe el título de la serie. Información de tvmaze.com, CC BY-SA."
 }

@@ -9,10 +9,13 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..core import nfo, offline, privacy, safe_json
 from ..core.log import log
+
+if TYPE_CHECKING:
+    from ..providers import tvmaze
 
 LOCAL_POSTERS = "local_tmdb_posters_v3"
 POSTER_MAX = 4 * 1024 * 1024
@@ -47,9 +50,15 @@ def _poster(url: Any, wide: bool = False) -> str:
 class Source:
     key: str = field(default="", repr=False)
     cache: dict = field(default_factory=dict, repr=False)
+    #: TVmaze may be asked about a series (providers/tvmaze.py), and the
+    #: titles it had no poster of this run.
+    tvmaze: bool = False
+    nothing: set = field(default_factory=set, repr=False, compare=False)
 
     def offers(self, kind: str, name: str, year: str = "", has_nfo: bool = False) -> bool:
         known = self.cache.get(f"{kind}:{name}|{year}")
+        if kind == "tv" and self.tvmaze and f"{kind}:{name}|{year}" not in self.nothing:
+            return True
         return bool(_poster(known) or (has_nfo and (self.key or self.cache))
                     or (self.key and not _missed(known)))
 
@@ -72,6 +81,9 @@ class About:
     rating: float | None = None
     minutes: int | None = None
     wide: str = ""
+    #: TVmaze's page of the title, where some of it is TVmaze's: the credit
+    #: its licence asks for.
+    credit: str = ""
 
 
 def _rows(value: Any) -> list[dict]:
@@ -163,6 +175,8 @@ class Artwork:
         self._read_after = 0.0
         self._matches: OrderedDict[str, tuple[float, Match]] = OrderedDict()
         self._abouts: OrderedDict[str, tuple[float, About]] = OrderedDict()
+        self._shows: OrderedDict[str, tuple[float, tvmaze.Show]] = OrderedDict()
+        self._no_poster: set[str] = set()
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._busy: dict[str, threading.Event] = {}
         self._passing: dict[str, tuple[int, float]] = {}
@@ -207,6 +221,7 @@ class Artwork:
                 source, key = tmdb_choice(store.settings)
                 if source == OFF:
                     return Source()
+                asks = str(store.settings.value("tvmaze_series", "true")) == "true"
                 raw = (store.settings.value(LOCAL_POSTERS, "") if now >= self._read_after
                        else None)
             if raw is not None:
@@ -218,7 +233,7 @@ class Artwork:
                         pass
                 self._local = cache if isinstance(cache, dict) else {}
                 self._read_after = now + 10
-            return Source(key, self._local)
+            return Source(key, self._local, asks, self._no_poster)
         except Exception as e:  # noqa: BLE001 - settings unavailable
             log.debug("server: artwork settings unavailable (%s)", type(e).__name__)
             return Source()
@@ -242,7 +257,69 @@ class Artwork:
         with self._lock:
             self._busy.pop(key).set()
 
+    def show(self, src: Source, name: str, year: str, info: nfo.Nfo | None, path: str,
+             ask: bool = True) -> tvmaze.Show | None:
+        """What TVmaze says of a series; None for what was not asked (or not
+        known already, without *ask*). Kept as ``about`` is."""
+        key, title, year = _search_key("tv", name, year, info)
+        if not key or not src.tvmaze or not _may_ask(path, name, title):
+            return None
+
+        def known() -> tvmaze.Show | None:
+            with self._lock:
+                until, got = self._shows.get(key, (0.0, None))
+            return got if until > time.monotonic() else None
+        got = known()
+        if got is not None or not ask:
+            return got
+        work = "show " + key
+        if not self._begin(work):
+            return None
+        try:
+            got = known()
+            if got is not None:
+                return got
+            from ..providers import tvmaze
+            keep = 3600
+            try:
+                got = tvmaze.find(title, int(year) if year.isdigit() else None,
+                                  info.imdb if info else "", info.tvdb if info else None,
+                                  go_on=lambda: _may_ask(path, name, title))
+                if not got.poster:
+                    if len(self._no_poster) > MATCHES:
+                        self._no_poster.clear()
+                    self._no_poster.add(f"tv:{name}|")
+            except Exception as e:  # noqa: BLE001 - never include the title
+                log.debug("server: TVmaze unavailable (%s)", type(e).__name__)
+                got, keep = tvmaze.Show(), 60
+            if not _may_ask(path, name, title):
+                return None
+            with self._lock:
+                self._shows[key] = (time.monotonic() + keep, got)
+                self._shows.move_to_end(key)
+                if len(self._shows) > MATCHES:
+                    self._shows.popitem(last=False)
+            return got
+        finally:
+            self._end(work)
+
     def about(self, src: Source, kind: str, name: str, year: str, info: nfo.Nfo | None,
+              path: str, ask: bool = True, episodes: bool = False) -> About:
+        """What TMDB says of a title, and for a series TVmaze for what TMDB
+        leaves out: the plot, or both the genre and the cast - or the words
+        of its *episodes*, which TMDB is not asked for."""
+        got = self._tmdb_about(src, kind, name, year, info, path, ask)
+        if kind != "tv":
+            return got
+        lacks = episodes or not got.plot or not (got.genre or got.cast)
+        show = self.show(src, name, year, info, path, ask and lacks)
+        if show is None or not show.ident:
+            return got
+        return About(got.plot or show.plot, got.genre or show.genre, got.director,
+                     got.cast or show.cast, got.rating or show.rating,
+                     got.minutes or show.minutes, got.wide or show.wide, show.link)
+
+    def _tmdb_about(self, src: Source, kind: str, name: str, year: str, info: nfo.Nfo | None,
               path: str, ask: bool = True) -> About:
         """What TMDB says of a title beside its poster, by the id its NFO or
         the lookup of its poster gave; what is known already without *ask*.
@@ -296,7 +373,8 @@ class Artwork:
 
     def wide(self, url: str, path: str, title: str, side: int) -> bytes | None:
         """The wide picture at TMDB's *url* (``about``). NotNow as ``resolve``."""
-        if not _poster(url, wide=True):
+        from ..providers import tvmaze
+        if not _poster(url, wide=True) and not tvmaze.picture_ok(url):
             return None
         work = "wide " + url
         if not self._begin(work):
@@ -340,6 +418,14 @@ class Artwork:
                 if len(self._pictures) > PICTURES:
                     self._pictures.popitem(last=False)
         return image
+
+    def poster(self, src: Source, name: str, info: nfo.Nfo | None, path: str,
+               side: int) -> bytes | None:
+        """A series' poster at TVmaze, where TMDB gave none."""
+        show = self.show(src, name, "", info, path)
+        if show is None or not show.poster:
+            return None
+        return self.wide(show.poster, path, name, side)
 
     def resolve(self, src: Source, kind: str, name: str, year: str, info: nfo.Nfo | None,
                 path: str, side: int = 0) -> tuple[str, bytes | None]:

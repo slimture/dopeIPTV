@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "迷你播放器中正在播放内容。独立窗口会向提供商请求第二路流，许多账户不允许这样做。关闭应用后，该窗口仍会继续播放。要先停止迷你播放器吗？",
   "own_window_ask_stop": "停止并打开",
   "proxy_not_taken": "你的代理无法用于播放流：它必须以 http:// 开头。没有绕过代理打开任何内容。",
-  "set_no_picture": "此处无法播放任何内容：{reason}。"
+  "set_no_picture": "此处无法播放任何内容：{reason}。",
+  "set_tvmaze": "向 TVmaze 查询剧集",
+  "set_tvmaze_hint": "适用于您从这台电脑共享的文件夹中的剧集，当 TMDB 没有海报、剧情或单集简介时使用。剧集标题会发送给 TVmaze。信息来自 tvmaze.com，CC BY-SA。"
 }

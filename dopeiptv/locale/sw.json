@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Kuna kitu kinachezwa kwenye kichezaji kidogo. Dirisha lake huvuta mtiririko wa pili kutoka kwa mtoa huduma, jambo ambalo akaunti nyingi haziruhusu. Dirisha huendelea kucheza programu ikifungwa. Simamisha kichezaji kidogo kwanza?",
   "own_window_ask_stop": "Simamisha na ufungue",
   "proxy_not_taken": "Proksi yako haiwezi kutumika kwa mitiririko: lazima iwe ya http://. Hakuna kilichofunguliwa kwa kuipita.",
-  "set_no_picture": "Hakuna kinachoweza kuchezwa hapa: {reason}."
+  "set_no_picture": "Hakuna kinachoweza kuchezwa hapa: {reason}.",
+  "set_tvmaze": "Uliza TVmaze kuhusu mfululizo",
+  "set_tvmaze_hint": "Kwa mfululizo ulio kwenye folda unazoshiriki kutoka kompyuta hii, TMDB isipokuwa na bango, hadithi au maelezo ya vipindi. TVmaze hupokea jina la mfululizo. Taarifa kutoka tvmaze.com, CC BY-SA."
 }

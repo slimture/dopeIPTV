@@ -3160,7 +3160,7 @@ also keeps where each file got to (19.5).
 |---|---|---|
 | `GET /api/v1/library` | `watch` | `{"on", "walking", "folders": [{"id", "name", "films", "series", "videos", "kind"?}]}` - `on: false` and no folders while nothing is shared; `"kind": "downloads"` on the folder of what the server's app has downloaded (19.1), no `kind` on the others |
 | `GET /api/v1/library/films?folder=&q=&sort=&limit=&cursor=`, `…/series?…`, `…/videos?…` | `watch` | a page (below): in the walk's order, by name (`sort=name`) or the newest file first (`sort=added`); `q` the words of a search, any case or accent, the best matches first |
-| `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5), and its `plot` and `minutes` where its NFO says them; the series' details (below) |
+| `GET /api/v1/library/series/<id>` | `watch` | the series with `year`, `plot` and `seasons_list`: `[{"season", "episodes": [item…]}]`, each episode with its `resume` (19.5), and its `plot` and `minutes` where its NFO or TVmaze says them; the series' details (below) |
 | `GET /api/v1/library/items/<id>` | `watch` | a film, an episode or a video with its details (below) and `resume` (19.5) |
 | `GET /api/v1/library/items/<id>/backdrop`, `…/series/<id>/backdrop` (`HEAD` too) | `watch` | the wide picture behind its page as `image/jpeg`, at most 1280 pixels a side: `<file>-fanart` beside a film, `fanart` in its own or its show's folder, else the one TMDB has; `503` and `404` as for a poster |
 | `GET /api/v1/library/items/<id>/file` (`HEAD` too) | `watch` | the file itself, whole or the one `Range` asked, with its type and `Content-Length` - also how the desktop downloads it (19.4); a read ends once the device is revoked, its token replaced, or the file no longer shared with it |
@@ -3196,11 +3196,15 @@ list; each may be `null` or missing, and a client shows what there is:
 | `genre`, `director`, `cast` | one text each, names with ", " between them: at most 8 genres, 5 directors, 12 of the cast |
 | `rating` | a number out of ten, one decimal |
 | `minutes` | the length, a whole number; a file's own where nothing else says it |
+| `credit` | `{"name", "url"}`, or `null`: who some of this comes from when its licence asks to be named - TVmaze. A client that shows the page shows the name as a link to `url` |
 | `backdrop` | the path of its wide picture, as `poster` is; an episode's is its show's |
 
-They are the NFO's beside the file. Where TMDB is enabled, it is asked for a
+They are the NFO's beside the file. A series the NFO and TMDB leave without a
+poster, a plot, both genre and cast, or the plots of its episodes is asked
+for at TVmaze, while that is on in Settings > Posters & info (on from the
+start, and never with the artwork source off). Where TMDB is enabled, it is asked for a
 film or a show whose NFO lacks the plot, or both the genre and the cast; an
-episode has its own NFO's alone, and a video of one's own is never asked
+episode has its own NFO's, and TVmaze's plot and length once its series was asked for, and a video of one's own is never asked
 about. A first answer can take some seconds, the next are kept.
 
 The server prefers local artwork and NFO descriptions. Where TMDB is

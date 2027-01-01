@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Ada yang sedang diputar di pemutar mini. Jendela sendiri menarik stream kedua dari penyedia, yang tidak diizinkan banyak akun. Jendela itu tetap memutar setelah aplikasi ditutup. Hentikan pemutar mini dulu?",
   "own_window_ask_stop": "Hentikan dan buka",
   "proxy_not_taken": "Proxy Anda tidak dapat dipakai untuk stream: harus berupa proxy http://. Tidak ada yang dibuka dengan melewatinya.",
-  "set_no_picture": "Tidak ada yang dapat diputar di sini: {reason}."
+  "set_no_picture": "Tidak ada yang dapat diputar di sini: {reason}.",
+  "set_tvmaze": "Tanya TVmaze tentang serial",
+  "set_tvmaze_hint": "Untuk serial di folder yang Anda bagikan dari komputer ini, saat TMDB tidak punya poster, alur cerita, atau deskripsi episode. TVmaze menerima judul serial. Informasi dari tvmaze.com, CC BY-SA."
 }

@@ -5237,5 +5237,7 @@
   "own_window_ask_body": "Quelque chose est déjà en lecture dans le mini-lecteur. Une fenêtre séparée demande un second flux au fournisseur, ce que beaucoup de comptes n'autorisent pas. La fenêtre continue la lecture une fois l'application fermée. Arrêter d'abord le mini-lecteur ?",
   "own_window_ask_stop": "Arrêter et ouvrir",
   "proxy_not_taken": "Votre proxy ne peut pas servir aux flux : il doit commencer par http://. Rien n'a été ouvert sans lui.",
-  "set_no_picture": "Rien ne peut être lu ici : {reason}."
+  "set_no_picture": "Rien ne peut être lu ici : {reason}.",
+  "set_tvmaze": "Interroger TVmaze pour les séries",
+  "set_tvmaze_hint": "Pour les séries des dossiers que vous partagez depuis cet ordinateur, quand TMDB n'a pas d'affiche, de résumé ou de description des épisodes. TVmaze reçoit le titre de la série. Informations de tvmaze.com, CC BY-SA."
 }

@@ -2916,3 +2916,16 @@ TMDB on, never offline, for what plays privately, or for a video of one's own.
 A wide picture is opened only inside the shared folder, never through a link,
 and leaves as a picture made again. A device sees it of what it may see
 alone. No new host, secret or dependency.
+
+## January 2027 - TVmaze asked about a shared series (testing)
+
+One new host kind: `api.tvmaze.com`, and `static.tvmaze.com` for its pictures.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| What is sent | A series' title (or the IMDb or TVDB id its NFO names) tells TVmaze what somebody has | low | Only for a series of the folders shared, as a paired device looks at it and the NFO and TMDB lack something; a switch of its own, nothing asked with the artwork source off, offline, or for what plays privately - asked again before each request; no key, account or name |
+| What comes back | Words, numbers and addresses from outside | low | https, no redirect followed, 8 MB at most, plain words cut to length, pictures only from TVmaze's own host by a strict pattern and made again before they leave |
+| Another show's words | A like name could bring the wrong series | info | Only the very name, and the year where one is known |
+
+The transparency page names the two hosts when the version with it is
+released. No new secret or dependency.
