@@ -32,7 +32,7 @@ Two people watching the same channel share one connection to your provider. The 
 
 dopeIPTV does not use mpv, VLC or FFmpeg. It has its own player, dopeplayer, written from scratch for this app and for live TV: streams that arrive unevenly, connections that drop, and accounts that allow only one connection.
 
-In our tests it needs less processor power than FFmpeg for H.264, HEVC and MPEG-2, the formats most TV is sent in. FFmpeg needs less for AV1 and VP9. When the server was gone for five seconds, an HLS channel played on in dopeplayer. In mpv the picture stood still for 14 seconds.
+In our tests it needs less processor power than FFmpeg for H.264, HEVC and MPEG-2, the formats most TV is sent in. When the server was gone for five seconds, an HLS channel played on in dopeplayer. In mpv the picture stood still for 14 seconds.
 
 [More about dopeplayer](https://dopeiptv.org/player/?ref=github) and [how we measured](https://dopeiptv.org/player/tech/?ref=github)
 
