@@ -18,11 +18,9 @@
 
 <br>
 
-Watch live TV, films and series from the service you already have. It works with Xtream Codes, M3U and Stalker, and with receivers and media servers at home.
+Live TV, films and series in one app, with a full guide, recording, catch-up and multiview.
 
-There is a full guide, recording, catch-up and multiview.
-
-No channels are included. Try the demo if you just want to look around.
+Works with Xtream Codes, M3U, Stalker, Enigma2, Tvheadend, HDHomeRun, Plex, Jellyfin and Emby. No channels are included, but there is a demo to try.
 
 ## One computer, every screen
 
@@ -32,7 +30,7 @@ Two people watching the same channel share one connection to your provider. The 
 
 ## Its own player
 
-Most IPTV apps are built on mpv, VLC or FFmpeg. dopeIPTV has a player written for it from scratch, in Rust. It learns how much buffer each channel needs, and picks up again by itself when a connection drops. [More about dopeplayer](https://dopeiptv.org/player/?ref=github)
+Many IPTV apps are built on mpv, VLC or FFmpeg. dopeIPTV has a player written for it from scratch, in Rust. It learns how much buffer each channel needs, and picks up again by itself when a connection drops. [More about dopeplayer](https://dopeiptv.org/player/?ref=github)
 
 ## Install
 
