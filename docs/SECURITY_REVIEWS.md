@@ -2796,3 +2796,9 @@ secret, data kept or sent, or dependency (no crate).
 | Half done | An unsigned or soon invalid file shipped | medium | Windows itself checks state, name and timestamp of every file, the installed uninstaller too; anything else ends the build (`tests/test_win_sign.py`) |
 
 Nothing in the app changed: no new host, data kept or sent by it, or dependency.
+
+## January 2027 - going back in a web page's live stream (testing)
+
+The rewind row over what the stream's own list names since it was opened: the
+player asks the same host for the same pieces again. No buffer on disk, no new
+host, second connection, secret, data kept or sent, or dependency.

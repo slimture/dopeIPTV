@@ -82,6 +82,12 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.1.1" date="2027-01-01">
+      <description>
+        <p>The Windows version is signed by Solecraft AB. YouTube's live streams play in up to 4K and can be rewound, and HDR can be shown as HDR on an HDR screen.</p>
+        <p>Also: a category for channels with catch-up, downloads from the player's own menu, a series in Local files as one row with its extras, and faster seeking in films.</p>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-12-30">
       <description>
         <p>dopeIPTV has a player of its own: it plays, records, downloads and casts, and mpv and FFmpeg are gone from the app. The downloads are smaller, a picture can go on in a window of its own when the app is closed, and casting starts with one click.</p>

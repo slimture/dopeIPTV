@@ -356,6 +356,9 @@ class _MultiviewMixin:
                      "ep_queue": list(lp.get("ep_queue") or []),
                      "ep_index": lp.get("ep_index", -1),
                      "web_file": getattr(getattr(self, "player", None), "_web_file", None)}
+        pick = getattr(self, "_web_pick", None)
+        if kind == "web" and isinstance(pick, dict) and pick.get("url") == url:
+            sent[url]["web_live"] = bool(pick.get("live"))
         while len(sent) > self.MV_DOCKED_MAX:
             sent.pop(next(iter(sent)))
 
@@ -673,6 +676,8 @@ class _MultiviewMixin:
             # The page's sound and headers kept with the title - the window's
             # last pick may be another stream's since (mw_webstreams._web_arm).
             self._web_pick = {"url": back["url"], "audio": web[0], "headers": dict(web[1])}
+            if sent.get("web_live"):
+                self._web_pick["live"] = True
         try:
             start(back["url"], sent.get("title") or back.get("title") or "", sent.get("icon"),
                   key, kind, item=it)

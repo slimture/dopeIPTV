@@ -533,6 +533,27 @@ def test_a_window_of_its_own_is_handed_the_picture_its_sound_and_headers(monkeyp
 
 # -- the player's options for that file ------------------------------------------------
 
+def test_a_web_page_on_the_air_gets_a_channels_rewind_row():
+    """yt-dlp's word for the page that plays decides: on the air, the rewind
+    row; a broadcast that ended, a film's bar; another play lets go of it."""
+    from dopeiptv.ui.main_window import MainWindow
+    w = _window()
+    modes: list = []
+    w.player.set_seek_mode = modes.append
+    w.player.set_live_badge = lambda badge: None
+    w._timeshift_days = lambda item: 0
+    item = {"url": PAGE}
+    assert not w._web_on_air(item)
+    for live, mode in ((True, "live"), (False, "vod")):
+        w._web_resolved(w._web_gen, PAGE, "name", item, FOUND, dict(resolve(SPLIT), live=live))
+        assert w._web_on_air(item) is live
+        MainWindow._apply_seek_mode(w, item, "web")
+        assert modes[-1] == mode
+    w._web_pick["live"] = True
+    w._web_arm("http://192.0.2.1/live/u/p/1.ts", "live")
+    assert not w._web_on_air(item)
+
+
 def test_the_players_options_for_that_file():
     pytest.importorskip("PyQt6.QtWidgets")
     from dopeiptv.media import embedded

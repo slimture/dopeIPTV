@@ -262,6 +262,14 @@ def test_a_web_page_sent_from_the_window_comes_back_with_its_sound_and_headers()
     h._mv_hand_back_due()
     assert h.seen[-1]["kind"] == "web" and h.seen[-1]["url"] == PIC
     assert h._web_pick == {"url": PIC, "audio": SOUND, "headers": HEADERS}
+    # On the air as it went: its rewind row again as it comes back.
+    h._web_pick["live"] = True
+    h.player = _WebPlayer()
+    h._mv_note_docked(PIC, "A Trailer")
+    h._web_pick, h.player = None, _Player()
+    h._mv_back = h._mv_hand_back_pick(_Win([_Cell(PIC, muted=False)]))
+    h._mv_hand_back_due()
+    assert h._web_pick == {"url": PIC, "audio": SOUND, "headers": HEADERS, "live": True}
     # The start's own arm (main_window._play_open) takes it for that picture.
     h.player = _WebPlayer()
     _WebStreamsMixin._web_arm(h, PIC, "web")

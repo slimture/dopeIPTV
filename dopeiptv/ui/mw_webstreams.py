@@ -255,7 +255,8 @@ class _WebStreamsMixin:
         # picture's address (_web_arm) - and offline mode's door, which
         # judges the sound's address with the picture's (_web_audio_for).
         self._web_pick = {"url": info["url"], "audio": str(info.get("audio") or ""),
-                          "headers": dict(info.get("headers") or {})}
+                          "headers": dict(info.get("headers") or {}),
+                          "live": bool(info.get("live"))}
         self._start_playback(info["url"], title, item.get("stream_icon"), url, "web",
                              record=False, item=item)
         self._web_started(found, url, offer=not item.get("_trailer"))
@@ -279,6 +280,13 @@ class _WebStreamsMixin:
             # why, in a sentence of its own (never the warnings themselves).
             text = f"{text} {tr('web_play_no_runtime')}"
         self._show_stream_error(f"{text} ({detail})" if detail else text)
+
+    def _web_on_air(self, item) -> bool:
+        """Whether yt-dlp said the page that is opened is on the air now -
+        its own word, not the saved address's mark: a broadcast that ended
+        is a film with a length."""
+        pick = self._web_pick
+        return bool(isinstance(item, dict) and pick and pick.get("live"))
 
     def _web_audio_for(self, url: str) -> str:
         """The sound's own address yt-dlp picked for the picture at *url*,

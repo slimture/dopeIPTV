@@ -307,6 +307,19 @@ ops.clear()
 other = "http://192.0.2.1/live/u/p/79.ts"
 assert p.play(other, "TS", 0.0, local_buffer=True, buffer_key="live:79", own_buffer=False)
 assert ["play", other] in ops and "demuxer-lavf-format" not in str(ops), ops
+# A web page's stream on the air: the rewind row, and neither the app's
+# buffer on disk nor another word to the player than any web page's. Without
+# web_live, or with rewinding turned off, no row.
+p._dvr_start = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a buffer for a web page"))
+page, told = "https://rr1.example.invalid/live/index.mpd", {}
+for live, minutes, row in ((True, 2, True), (False, 2, False), (True, 0, False)):
+    p._settings.setValue("live_rewind_minutes", minutes)
+    ops.clear()
+    assert p.play(page, "On air", 0.0, web=True, web_live=live, buffer_key="web:x")
+    assert bool(p._local_buffer_enabled) is row, (live, minutes)
+    assert p._play_args[3]["web_live"] is live
+    told[live, minutes] = [op for op in ops if op[0] == "play" or op[:2] == ["command", "loadfile"]]
+assert told[True, 2] == told[False, 2] == told[True, 0] != [], told
 print("RESULT" + json.dumps(out), flush=True)
 print("LOGGED" + json.dumps({
     "leaks": [w for w in ("videoplayback", "itag=", "sig=", "ip=", "203.0.113.9")

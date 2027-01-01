@@ -2121,13 +2121,15 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
              *, local_buffer: bool = False,
              buffer_key: str | None = None, web: bool = False,
              own_buffer: bool = True, outside: bool = False,
-             clock_start: bool = False) -> bool:
+             clock_start: bool = False, web_live: bool = False) -> bool:
         # local_buffer: a live channel, which gets the rewind buffer unless
         # Settings turned it off. own_buffer False: never dopeIPTV's own
         # (an address opened by hand, which need not be a stream at all) -
         # the player opens it, with the player's own rewind. outside: an address from
         # outside the source's lists, not on its server - none of its Nerd
         # headers, user agent, proxy or route (core/nerd.same_server).
+        # web_live: a web page's stream that is on the air - the rewind row,
+        # over what the stream's own list holds since it was opened.
         # An address that is no stream, whoever asks for it - a filter graph
         # or an edit list in the address itself (core/stream_address.py) -
         # is never handed to the player. A source's addresses are looked at where
@@ -2185,7 +2187,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._play_args = (url, title, start, {"local_buffer": local_buffer,
                                                "buffer_key": buffer_key, "web": web,
                                                "own_buffer": own_buffer,
-                                               "outside": outside})
+                                               "outside": outside,
+                                               "web_live": web_live})
         # The song of one's own music the player moved on to by itself (the queue's
         # next, media/gapless.py) plays already: nothing is loaded again.
         # Anything else lets a next song go - the load below replaces it.
@@ -2202,6 +2205,10 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         chan, loading_art, local_buffer = self._play_arm(url, buffer_key, local_buffer)
         try:
             source = self._play_source(url, buffer_key, live, local_buffer, web, own_buffer)
+            if web and web_live and self._live_rewind_minutes() > 0:
+                # The row alone: no buffer on disk, no second connection, and
+                # none of what a source's channel gets besides.
+                self._local_buffer_enabled = True
         except LiveHookRefused as e:
             # The home server's channel was the one way to it and could not
             # be played: said on the video, the stream before stopped - and

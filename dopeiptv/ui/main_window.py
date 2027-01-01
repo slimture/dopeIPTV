@@ -3559,7 +3559,8 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
                             local_buffer=kind == "live" and not catchup,
                             buffer_key=f"{kind}:{key}" if key and kind != "virtual" else None,
                             web=kind == "web", own_buffer=own_buffer,
-                            outside=outside, clock_start=kind == "virtual"):
+                            outside=outside, clock_start=kind == "virtual",
+                            web_live=kind == "web" and self._web_on_air(item)):
             if getattr(self.player, "gave_way", False) is True:
                 # Another play ran whole while the player's core started (its
                 # first start lets the event loop run): that one is what
@@ -3678,7 +3679,11 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not self.player:
             return
         ts_days = self._timeshift_days(item) if item is not None else 0
-        if kind != "live":
+        if kind == "web" and self._web_on_air(item):
+            # A web page's live stream: a channel's rewind row, no archive.
+            self.player.set_seek_mode("live")
+            self.player.set_live_badge(None)
+        elif kind != "live":
             self.player.set_seek_mode("vod")
             self.player.set_live_badge(None)
         elif (ts_days > 0 and self._playing_catchup
