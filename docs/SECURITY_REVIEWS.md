@@ -2830,3 +2830,13 @@ No new host, secret or dependency.
 
 Left and said in `docs/SECURITY.md`: a recordings folder shared as a library
 folder shows its files that are not hidden. No new host, secret or dependency.
+
+## January 2027 - pictures of the home server's recordings (testing)
+
+A frame is given under the right to see the recordings alone, asked again once
+it is made, and a 404 is the same for deleted, hidden and never seen. Only
+finished files of the listing are opened, one at a time, whatever is asked:
+the queue and what failed are bounded, and a request waits two seconds at
+most. A frame goes as its recording is deleted, and one older than the file
+is made again, so a name used twice never shows the other recording. No new
+host, secret or dependency.

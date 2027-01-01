@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
@@ -34,8 +35,8 @@ from typing import Any, Protocol
 
 from .mitt import EARLIER, day_group
 
-__all__ = ["Probe", "WatchedMarks", "day_of", "elapsed_text", "frame_path", "length_of",
-           "pending", "probe", "seek_for", "shown_title"]
+__all__ = ["Probe", "WatchedMarks", "day_of", "elapsed_text", "forget", "frame_path",
+           "fresh_frame", "kept_frame", "length_of", "pending", "probe", "seek_for", "shown_title"]
 
 WATCHED_KEY = "rec_watched"
 WATCHED_MAX = 500
@@ -195,6 +196,40 @@ def probe(thumbs_dir: str, path: str) -> Probe:
     have = _made(fp) or any(own_convert.picture_file(path, at, FRAME_W, fp)
                             for at in (seek_for(length), 1.0))
     return Probe(fp if have else "", length)
+
+
+def kept_frame(thumbs_dir: str, path: str, changed: float) -> str:
+    """The frame kept of a recording last written at *changed*; "" for none,
+    or one older than the file: another recording had the name then."""
+    fp = frame_path(thumbs_dir, path)
+    try:
+        st = os.stat(fp)
+    except OSError:
+        return ""
+    return fp if st.st_size > 0 and st.st_mtime >= changed else ""
+
+
+def fresh_frame(thumbs_dir: str, path: str, changed: float) -> str:
+    """(on a worker) ``kept_frame``, else made as ``probe`` does; "" when
+    none could be had."""
+    have = kept_frame(thumbs_dir, path, changed)
+    if have:
+        return have
+    if _made(frame_path(thumbs_dir, path)):
+        forget(thumbs_dir, path)
+    return probe(thumbs_dir, path).frame
+
+
+def forget(thumbs_dir: str, path: str) -> None:
+    """What is kept of a recording that is deleted: its frame, its length
+    and its timeline's pictures."""
+    fp = frame_path(thumbs_dir, path)
+    stem = os.path.splitext(fp)[0]
+    for p in (fp, stem + ".len", *glob.glob(glob.escape(stem) + "-t*.jpg")):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
 
 
 def grab(thumbs_dir: str, path: str) -> str:

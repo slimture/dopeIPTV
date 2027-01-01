@@ -55,7 +55,7 @@ know. The
 folder is walked off the host's thread, bounded (``WALK_MAX`` files,
 ``DEPTH_MAX`` folders deep), and kept ``LIST_KEEP_S``. A file is served
 with ``Range`` (one range; a 416 for one past its end), opened without
-following a link.
+following a link; its frame is services/server_rec_pictures.py's.
 
 **Jobs**: with a programme its padding is Settings > Recording's, else the
 times as given; never longer than ``LENGTH_MAX`` nor further ahead than
@@ -94,7 +94,7 @@ from ..core.privacy import for_log
 from ..core.restream import write_media
 
 #: What info's capabilities gain with this.
-CAPABILITIES = ("recordings", "recordings_play")
+CAPABILITIES = ("recordings", "recordings_play", "recordings_thumbnails")
 #: And for a device that records: making jobs and rules; for an admin:
 #: hiding a recording from the other devices.
 RECORD_CAPABILITIES = ("rules",)
@@ -984,7 +984,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             h._send(200, page)
             return True
         rid, _, what = rest.partition("/")
-        if not _RID.fullmatch(rid) or what not in ("", "file", "play"):
+        if not _RID.fullmatch(rid) or what not in ("", "file", "play", "thumbnail"):
             raise _api_error(404, "not_found", "no such thing")
         if what == "file":
             h._only(method, "GET", "HEAD")
@@ -992,6 +992,11 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             with api.home.media_traffic.reading(h, dev, "recording"):
                 serve_file(h, item, head=method == "HEAD", 
                            alive=_still_yours(h, dev, item.path))
+            return True
+        if what == "thumbnail":
+            h._only(method, "GET", "HEAD")
+            from . import server_rec_pictures
+            server_rec_pictures.serve(h, dev, seen_recording(api, dev, rid), method)
             return True
         if what == "play":
             h._only(method, "POST")

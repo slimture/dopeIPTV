@@ -2266,8 +2266,10 @@ class RecordingManager(QObject):
                 os.remove(extra)
             except OSError:
                 pass
-        from . import comskip
+        from . import comskip, rec_view
+        from .workers import default_image_cache_dir
         comskip.drop(self.comskip_folder(), path)
+        rec_view.forget(str(default_image_cache_dir("thumbs")), path)
 
     def delete_recording(self, path: str) -> None:
         """(window's thread) Recording *path* deleted - the window's Delete

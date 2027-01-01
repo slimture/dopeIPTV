@@ -818,7 +818,7 @@ Each with the least scope it needs.
 | Request | Scope | Answer |
 |---|---|---|
 | `GET /api/v1/info` | none | `{"server": {"id", "name"}, "api": ["v1"], "pairing": {"code": true, "request": false}}` |
-| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`recordings` and `recordings_play` named to a device that may see the recordings, `rules` and `events` to one with `record`, `recordings_hide` to an `admin`), `device` (this device's record without its token hash), `remote` for a device that finds the server from away - `on`, its `find` secret, the hidden `name` it asks for in TLS from outside, `t`, `addresses` - `home`, `ipv6` while on, and `ipv4` - the router's outside address and the port it forwards, only where that address is on the internet, while the router was asked; and the address dopeiptv.org's `whoami` sees this network come from, at the same port, where the router names none or another and the network is not behind carrier NAT. The same list, sealed for the device alone, at its slot on the meeting point (`core/meet.py`: its slot and seal key from `find`, the plain text `{"v": 1, "t", "addresses"}`, a blob newer than `t` taken; `docs/design/remote-access.md`, sections 5 and 12) |
+| `GET /api/v1/info` with a token | `watch` | the same, and `version`, `kind` (`window`, `headless`), `capabilities` (`recordings`, `recordings_play` and `recordings_thumbnails` named to a device that may see the recordings, `rules` and `events` to one with `record`, `recordings_hide` to an `admin`), `device` (this device's record without its token hash), `remote` for a device that finds the server from away - `on`, its `find` secret, the hidden `name` it asks for in TLS from outside, `t`, `addresses` - `home`, `ipv6` while on, and `ipv4` - the router's outside address and the port it forwards, only where that address is on the internet, while the router was asked; and the address dopeiptv.org's `whoami` sees this network come from, at the same port, where the router names none or another and the network is not behind carrier NAT. The same list, sealed for the device alone, at its slot on the meeting point (`core/meet.py`: its slot and seal key from `find`, the plain text `{"v": 1, "t", "addresses"}`, a blob newer than `t` taken; `docs/design/remote-access.md`, sections 5 and 12) |
 
 ```json
 {"server": {"id": "3f9c0b5e8d2a41c7b6e0f1a2d3c4b5a6", "name": "dopeIPTV on nas",
@@ -998,7 +998,7 @@ looked at. (`logo` is `null` when there is none.)
 |---|---|---|
 | `GET /api/v1/recordings?folder=` | `recordings` | a page of recordings, each with `hidden` for an `admin` alone |
 | `GET /api/v1/recordings/<id>/file` | `recordings` | the file, with `Range` |
-| `GET /api/v1/recordings/<id>/thumbnail` | `recordings` | a JPEG frame |
+| `GET /api/v1/recordings/<id>/thumbnail` | `recordings` | a JPEG frame (10.2) |
 | `PATCH /api/v1/recordings/<id>` `{"hidden": true}` | `admin` | `200` the recording: hidden from every device but an admin's, or shown again (10.2) |
 | `DELETE /api/v1/recordings/<id>` | `admin` | `204` |
 | `GET /api/v1/jobs` | `recordings` | what records, waits and is to come |
@@ -1850,6 +1850,16 @@ POST /api/v1/jobs {"source": "a1b2c3d4", "stream": "12345",
   recording's resume point is kept on the device alone.
 - There is no `watched` yet (`rec_watched` is a profile's today: open
   question 10).
+- **Its picture.** `GET` (`HEAD`) `…/recordings/<id>/thumbnail`
+  (`capabilities` `recordings_thumbnails`): one frame as `image/jpeg`, at most
+  480 pixels wide in the recording's own shape, from a tenth of the way in - a
+  black one is not looked for. With an `ETag` (`If-None-Match` gives `304`)
+  and `Cache-Control: private`. Made when first asked for, one at a time:
+  `503` `thumbnail_later` with `Retry-After` where it is not ready within two
+  seconds, `404` `no_thumbnail` where none can be made (looked into again
+  after ten minutes), `404` `recording_gone` as for the file. A client asks
+  only for what is on screen, two at a time at most, and drops what it keeps
+  when the recording leaves the list.
 - `DELETE /api/v1/recordings/<id>` needs `admin`.
 - **Hidden.** An admin hides a recording (`PATCH …/recordings/<id>`
   `{"hidden": true}`, `capabilities` `recordings_hide`; on the server's
@@ -2333,8 +2343,7 @@ what it reads from outside (`tests/test_fuzz_*.py`), `docs/SECURITY.md`,
    key, so ids hold from run to run and are left out of a backup with it;
    `length` is `null` (the server probes nothing) and `watched` is left out
    - the marks and resume points are each profile's in the app (decision
-   10), kept under the server's id and the recording's; no `thumbnail`
-   yet; `GET recordings` answers a kids device `403 kids`, as a kids
+   10), kept under the server's id and the recording's; `GET recordings` answers a kids device `403 kids`, as a kids
    profile plays no recording (decision 3); the devices on the page are
    listed, not revoked - step 5; the status is asked every 15 seconds only
    while the page is on screen.
