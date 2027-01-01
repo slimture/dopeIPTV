@@ -1247,7 +1247,7 @@ Both are in the website's help in every language (`fix-vlan`,
   multicast TV - and the router must let traffic through between them.
   Without that: add the device by its address in the cast window, or a
   box by its address in Add source, or list the other networks under Home
-  server › Other networks (VLANs). The README's Troubleshooting has the short
+  server › Other networks (VLANs). docs/USING.md's Troubleshooting has the short
   version.
 
 - **An Apple TV from Linux or Windows.** AirPlay is macOS only (Apple's

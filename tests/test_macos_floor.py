@@ -3,7 +3,7 @@
 failing there: both take their libraries from conda-forge (Apple Silicon
 from Homebrew, whose bottles were macOS 15's, until 1.7.2), and PyQt6's Qt
 needs 14. release.yml names it per build, the spec writes it,
-and the README says the same. Read as text: CI installs no YAML parser."""
+and docs/INSTALL.md says the same. Read as text: CI installs no YAML parser."""
 from __future__ import annotations
 
 import re
@@ -45,9 +45,9 @@ def test_the_spec_writes_it_into_the_info_plist():
     assert "'LSMinimumSystemVersion': '11.0'" not in spec
 
 
-def test_the_readme_says_the_same():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_the_install_page_says_the_same():
+    page = (ROOT / "docs" / "INSTALL.md").read_text(encoding="utf-8")
     m = re.search(r"Apple Silicon[^)]*macOS (\d+) or later\).*?Intel Macs \(macOS (\d+) or later\)",
-                  readme, re.S)
-    assert m, "README's macOS line"
+                  page, re.S)
+    assert m, "the install page's macOS line"
     assert (f"{m.group(1)}.0", f"{m.group(2)}.0") == (WANT["arm64"], WANT["x86_64"])
