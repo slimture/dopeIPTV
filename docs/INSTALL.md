@@ -43,6 +43,10 @@ user, without admin rights. The app appears in the Start menu and
 extract the matching `.zip` and run `dopeiptv.exe`. **Settings → General →
 Create shortcut** adds a shortcut. The ARM64 build has no home server API.
 
+The installer and the app's own files are signed by Solecraft AB. Windows
+or your browser may still ask about a new file that few people have
+downloaded: check that the publisher is Solecraft AB, and stop if it is not.
+
 Before uninstalling, disable server autostart and close the app and server.
 Uninstall via **Settings → Apps** to remove the installed app and its main
 settings. For the portable edition see the bundled `README.txt`. Separate
@@ -51,8 +55,8 @@ your user profile. Recordings, downloads and saved pictures are yours to keep.
 
 **Unexpected security warning?** Stop and leave protection enabled.
 Check the download against the current release on dopeiptv.org or the
-project's GitHub releases. Compare its SHA-256 checksum and check the
-publisher when signed. If the warning persists, report the version,
+project's GitHub releases. Compare its SHA-256 checksum and check that
+the publisher is Solecraft AB. If the warning persists, report the version,
 filename and warning text to support.
 
 **Docker** — the server alone, without a window: the home's tuner for Plex,

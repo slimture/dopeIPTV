@@ -13,8 +13,8 @@ porting plan; that is in this file's history.)
   with Rust's own linker and the C runtime inside. It asks Windows for
   nothing but Windows' own libraries: `tools/win_dll_audit.py` fails the
   build on any other import (issue #19 was one).
-- The picture is drawn with OpenGL, the sound goes out through WASAPI, https
-  is Schannel's.
+- The picture is drawn with Direct3D 11, or OpenGL where that does not work,
+  the sound goes out through WASAPI, https is Schannel's.
 - **Hardware decoding** goes through Direct3D 11, or Vulkan Video where that is
   missing (H.264, HEVC, VP9, AV1). It is off by default, and not tried on a real
   Windows computer yet.

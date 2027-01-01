@@ -13,9 +13,9 @@ sees). The player, dopeplayer, is a Rust library beside it, in `player/`:
 
 ## Module map
 
-Every module under `dopeiptv/`, with its role in short; the module table
-in [`MODULES.md`](MODULES.md) says more about most of them - what each owns, its rules
-and its names.
+The main modules under `dopeiptv/`, with their role in short;
+[`MODULES.md`](MODULES.md) has a row for every module - what each owns, its
+rules and its names.
 
 ```
 dopeiptv.py            Thin launcher (calls dopeiptv.app.main; --server: headless)
@@ -787,7 +787,8 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
 4. **Playback** goes through `EmbeddedPlayer` and the app's own player,
    dopeplayer (`player/`, a Rust library; `media/dope_core.py` is the app's
    side of it): it opens the stream, decodes it, plays the sound and draws the
-   picture with OpenGL (Metal on a Mac), on a thread of its own into a native window - or,
+   picture with OpenGL (Direct3D 11 on Windows, Metal on a Mac), on a thread
+   of its own into a native window - or,
    where that cannot start, inside a QOpenGLWidget on the window's
    thread - in the app, or in a window of its own: the same program in a
    process of its own (`players.launch_window`, `ui/own_window.py`), which
@@ -839,9 +840,9 @@ why `ui/__init__` exposes `MainWindow` lazily so touching `ui.theme`,
   (`player/`, Rust with its standard library alone, built by
   `packaging/own_player.py`). From the system it takes TLS (OpenSSL on Linux,
   Schannel on Windows, Network.framework on macOS), sound (ALSA, with
-  PulseAudio's library beside it; WASAPI; Core Audio), OpenGL or Metal, and hardware
-  decoding (Vulkan Video or VA-API on Linux, Direct3D 11 or Vulkan Video on
-  Windows, VideoToolbox on macOS)
+  PulseAudio's library beside it; WASAPI; Core Audio), OpenGL, Direct3D 11
+  or Metal, and hardware decoding (Vulkan Video or VA-API on Linux,
+  Direct3D 11 or Vulkan Video on Windows, VideoToolbox on macOS)
 - PyObjC's MediaPlayer wrapper on macOS and PyWinRT's Windows.Media packages
   on Windows (the system's media controls; installed and bundled only on
   their own system - the app runs without them); PyObjC's AVFoundation and

@@ -43,14 +43,14 @@ what it would attach, with each file's SHA-256, and attaches nothing.
 
 | Path | What |
 |---|---|
-| `dopeiptv/` | The app (layers: `providers/ → core/ → media/ → services/ → ui/`) |
+| `dopeiptv/` | The app (layers: `core/` → `providers/`, `media/` → `services/` → `ui/`) |
 | `player/` | dopeplayer, the app's own player: its source (`src/`, code comments in English), its C interface (`include/dopeplayer.h`), its Python binding (`python/dopeplayer.py`) and its own tests |
 | `dopeiptv/i18n.py`, `dopeiptv/locale/*.json` | English source strings; the other 26 languages |
 | `tests/` | pytest suite (headless, `QT_QPA_PLATFORM=offscreen`) |
 | `tools/` | `release.sh`, translation status, diagnostics probes |
 | `packaging/` | AppStream metainfo, desktop file, icons, Flatpak manifest, the player's build (`own_player.py`) |
 | `*.spec` | PyInstaller specs (Linux, macOS, Windows) |
-| `.github/workflows/` | `ci.yml`, `nightly.yml`, `release.yml` |
+| `.github/workflows/` | `ci.yml`, `codeql.yml`, `nightly.yml`, `release.yml` |
 | `docs/` | Architecture, what each module owns (`MODULES.md`), developer notes, features, translating, the threat model (`SECURITY.md`) and the security reviews, the performance budgets (`PERFORMANCE.md`), this file |
 
 ## Every day
@@ -239,7 +239,7 @@ Platform notes that are easy to forget:
 - macOS builds are signed with Solecraft AB's Developer ID and notarised
   ("macOS signing" below). Windows builds are signed in the same company's
   name ("Windows signing" below); SmartScreen may still ask about a file few
-  have downloaded, and the help page and README explain it.
+  have downloaded, and the help page and docs/INSTALL.md explain it.
 - Windows comes two ways: an installer (NSIS, zlib licence -
   `packaging/windows/dopeiptv.nsi`), per user in
   `%LOCALAPPDATA%\Programs\dopeIPTV` without administrator rights, with a
@@ -374,9 +374,9 @@ Only names here - the values are with the owner.
 | GitHub Actions secret `SIMKL_CLIENT_ID` | the client id of dopeIPTV's app at simkl.com/settings/developer (no secret is used: the PIN sign-in needs none), written into `dopeiptv/_simkl_key.py` (git-ignored) by every release build ("Bake built-in Simkl client id"); a client id public in the code, `PUBLIC_CLIENT_ID` (`providers/simkl.py`), wins over the file | nothing while `PUBLIC_CLIENT_ID` is set; with it empty too, Simkl is not offered in Settings |
 | Discord application | its application id is `DISCORD_APP_ID` in `dopeiptv/core/discord_rpc.py` (public, not a secret: discord.com/developers → Applications, named "dopeIPTV", since Discord shows "Watching <its name>"); a Rich Presence art asset named `dopeiptv` gives the status its picture | the Discord switch is not offered |
 | Trakt app registration | its client id is `DEFAULT_CLIENT_ID` in `providers/trakt.py`; the redirect goes through the website (see its README) | Trakt sign-in fails: there is no Settings row for a client id of one's own - a build with `DEFAULT_CLIENT_ID` empty says so on Connect |
-| The web server | runs the site and its cron sync (website branch: `README.md`; how the server is set up: the private repository `slimture/dopeiptv-server`) | the site stops updating; the app is unaffected |
+| The web server | runs the site and its cron sync (website branch: `README.md`; how the server is set up: a private repository of its own) | the site stops updating; the app is unaffected |
 | GitHub repository settings | releases, Actions, the Security tab for private reports | - |
-| Stripe (dopeIPTV's own account, under Solecraft AB) - the tip dialog | a tip and nothing else: once, any amount, nothing given for it (no key, no perk, no monthly support - from 22 November 2026; Stripe's rule for a tip is that it thanks for something already provided, and a reward would make it fundraising), in the site's tip dialog, paid through `donate/donate.py` (or a Payment Link of its own, `SUPPORT_TIP_URL`, while `SUPPORT_TIPS` is not on); the settings are the web server's, in `/usr/local/etc/iptv-site.conf` (`SUPPORT_TIPS`, `SUPPORT_TIP_URL`, `SUPPORT_TIP_HINT`), read by `sync-releases.sh` (the server's runbook, `slimture/dopeiptv-server`, "A tip alone"). `.github/FUNDING.yml` (the Sponsor button, shown with Settings → Features → Sponsorships ticked), the README's "Leave a tip" and the app's heart point at `dopeiptv.org/support/` | the site invites to no payment (the support page says "coming soon"); the app's heart still opens the support page |
+| Stripe (dopeIPTV's own account, under Solecraft AB) - the tip dialog | a tip and nothing else: once, any amount, nothing given for it (no key, no perk, no monthly support - from 22 November 2026; Stripe's rule for a tip is that it thanks for something already provided, and a reward would make it fundraising), in the site's tip dialog, paid through `donate/donate.py` (or a Payment Link of its own, `SUPPORT_TIP_URL`, while `SUPPORT_TIPS` is not on); the settings are the web server's, in `/usr/local/etc/iptv-site.conf` (`SUPPORT_TIPS`, `SUPPORT_TIP_URL`, `SUPPORT_TIP_HINT`), read by `sync-releases.sh` (the server's runbook, "A tip alone"). `.github/FUNDING.yml` (the Sponsor button, shown with Settings → Features → Sponsorships ticked) and the app's heart point at `dopeiptv.org/support/` | the site invites to no payment (the support page says "coming soon"); the app's heart still opens the support page |
 | Stripe key for the tip dialog | a restricted key (Checkout Sessions: Read, PaymentIntents: Write), on the web server in `/usr/local/etc/iptv-donate.key`, read by `donate/donate.py` | no tip can be paid in the dialog |
 | The admin page's sign-in | each admin's passkey, or a name and password (and an authenticator code if turned on); the admins in a file of the service's on the web server, a new one by an invite from another (the server's runbook, "Statistics and the admin page") | `/admin/` cannot be opened; the site is unaffected |
 | Apple Developer Program (Solecraft AB, team `6QR76TBT4J`) | the macOS builds' signature and notarisation - see "macOS signing" below | the .dmg is signed ad hoc and users allow the first start under Privacy & Security |
@@ -725,8 +725,8 @@ rather than ship something half done.
 
 The `website` branch has its own `README.md` (architecture, local
 preview, SEO). How the servers are set up - the runbook, the nginx files,
-the tests that check them - is kept out of the public repository, in the
-private `slimture/dopeiptv-server`. In short:
+the tests that check them - is kept out of the public repository, in a
+private one of its own. In short:
 
 - Static pages rendered by `sync-releases.sh` + `site/render.jq` from the
   latest GitHub release, every 15 minutes by cron on the server. It also
@@ -797,7 +797,7 @@ private `slimture/dopeiptv-server`. In short:
 ## A copy outside GitHub
 
 GitHub is where the project lives. A read-only copy is kept on the
-owner's own Forgejo/Gitea at `git.bastion.nu` as a **pull mirror**: that
+owner's own Forgejo/Gitea as a **pull mirror**: that
 server fetches every branch and tag from GitHub on a schedule, so nothing
 on the GitHub side has to know about it and no key is stored anywhere.
 (Set up there with *New migration → GitHub → "This repository will be a
@@ -1070,10 +1070,11 @@ window, `dopeiptv/headless.py`).
   checksum, made once per install, kept out of backups and sync). The
   guide at `/xmltv.xml` carries the lineup's numbers as its channel ids
   (`services/share.lineup_guide`).
-- **Who and what**: home addresses only; a token on everything but the
-  tuner's endpoints (Plex cannot send one - the settings say so), which
-  with the UDP discovery answer only this computer's own networks and
-  Nerd's other networks - not every private range (`home_net.LocalNetworks`:
+- **Who and what**: home addresses only; a token on everything - the
+  tuner's in its own address (`/t/<token>/`) - but for the devices the
+  person lets in without it (Plex cannot send one - the settings say so);
+  the tuner and the UDP discovery answer only this computer's own networks
+  and Nerd's other networks - not every private range (`home_net.LocalNetworks`:
   a VPN's other customers, carrier NAT and Tailscale's 100.64/10 get 403, and
   the log names each refused address once with the way in); the sources and
   categories chosen, never a hidden or locked one nor a channel hidden by
@@ -1094,7 +1095,8 @@ and the loopback only):
 - **Channels DVR**, VLC and Kodi on the playlist, a TV's IPTV app.
 - A Raspberry Pi or NAS without a desktop: the headless start with no
   libGL or X libraries installed, and systemd's stop.
-- Not yet: SSDP announcing (only the HDHomeRun UDP discovery). Series
+- Not yet: SSDP announcing of the tuner (only the HDHomeRun UDP
+  discovery; the shared folders are announced, services/server_dlna.py). Series
   rules and scheduled recordings run without the window
   (services/server_recorder.py); the Docker image is docs/DOCKER.md's.
 - **Later, for watching through the server**: the desktop decides from
@@ -1107,12 +1109,12 @@ and the loopback only):
   place of its counts and freshness rules (150-250 lines changed there,
   every question that decides at once made to wait for an answer).
   Two smaller gaps that ask closes as well, found by the check after the
-  ninth round: when the player's core fails, or after the person agreed to
-  go over the limit and then stopped the player, an external player's
-  hold can be refused for the source's limit and stay untold until the
-  next tick (up to a minute); and counts over a minute old with a server
-  slower than `COUNTS_NOW_S` (0.4 s) to answer ask the "not known"
-  question on a cast, a multiview cell or a download after a quiet spell.
+  ninth round: after the person agreed to go over the limit and then
+  stopped the player, the hold of a window of its own can be refused for
+  the source's limit and stay untold until the next tick (up to a minute);
+  and counts over a minute old with a server slower than `COUNTS_NOW_S`
+  (0.4 s) to answer ask the "not known" question on a cast, a multiview
+  cell or a download after a quiet spell.
 
 ### Ideas, and what came of them
 
@@ -1230,10 +1232,10 @@ server:
   CEC adapter's keymap, turns the TV remote into keys today), a channel
   list over the picture, the on-screen keyboard beyond Latin letters.
 - **dopeIPTV as an HDHomeRun tuner**: built with server mode (above).
-- **Android TV and Fire TV**: PyQt6 does not get there in practice; an
-  app of its own would be a separate project. Until then the shared
-  playlist and guide, the remote API and the HDHomeRun emulation let apps
-  on the TV use dopeIPTV as their source.
+- **Android TV and Fire TV**: PyQt6 does not get there in practice; dopeIPTV
+  for Android is an app of its own, in beta. The shared playlist and guide,
+  the remote API and the HDHomeRun emulation let other apps on the TV use
+  dopeIPTV as their source.
 
 ### For the help
 
@@ -1252,8 +1254,9 @@ Both are in the website's help in every language (`fix-vlan`,
 
 - **An Apple TV from Linux or Windows.** AirPlay is macOS only (Apple's
   frameworks; tvOS 18 shut out other senders' video). Elsewhere: cast to a
-  Chromecast, a DLNA TV or Kodi - or let an IPTV app on the Apple TV (VLC,
-  iPlayTV and the like) read dopeIPTV's shared playlist and guide, and
+  Chromecast, a DLNA TV or Kodi - or use dopeIPTV's own app on the Apple TV,
+  paired with the home server, or let an IPTV app there (VLC, iPlayTV and
+  the like) read dopeIPTV's shared playlist and guide, and
   Plex or Jellyfin find it as an HDHomeRun tuner (server mode).
 
 ### Every feature works with the others

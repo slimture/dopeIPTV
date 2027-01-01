@@ -12,7 +12,7 @@ the `rust-stable` SDK extension and no crates, so the build needs no network —
   `https://raw.githubusercontent.com/slimture/dopeIPTV/main/docs/screenshots/*.png`.
   Flathub validates these are reachable, so push the PNGs to `main`
   first (see `docs/screenshots/README.md`).
-- [ ] The app is **tagged and released** (e.g. `v0.6.2`) — the Flathub
+- [ ] The app is **tagged and released** (e.g. `v2.1.1`) — the Flathub
   manifest builds from that tag.
 - [ ] `flatpak run org.freedesktop.appstream-glib validate
   io.github.slimture.dopeIPTV.metainfo.xml` passes (or `appstreamcli
@@ -35,7 +35,7 @@ with the release tag + its commit:
 ```yaml
       - type: git
         url: https://github.com/slimture/dopeIPTV.git
-        tag: v0.6.2
+        tag: v2.1.1
         commit: <full 40-char sha of that tag>
 ```
 
