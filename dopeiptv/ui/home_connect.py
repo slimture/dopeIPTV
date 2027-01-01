@@ -203,14 +203,19 @@ class _KidsChoice:
         self.none = _label(tr("srv_pair_no_kids"), 12, P["muted"])
         self.none.setContentsMargins(26, 0, 0, 0)
         col.addWidget(self.none)
-        self.box.setEnabled(bool(profiles))
-        self.box.toggled.connect(lambda _v: self.sync())
+        self.none.setVisible(False)
+        self.box.toggled.connect(self._ticked)
+        self.sync()
+
+    def _ticked(self, on: bool) -> None:
+        """Ticked with no kids profile to belong to: why not, and unticked."""
+        if on and not self.profile.count():
+            self.none.setVisible(True)
+            self.box.setChecked(False)
         self.sync()
 
     def sync(self) -> None:
-        has = self.profile.count() > 0
-        self.row.setVisible(self.box.isChecked() and has)
-        self.none.setVisible(not has)
+        self.row.setVisible(self.box.isChecked() and self.profile.count() > 0)
 
     def chosen(self) -> tuple[bool, str]:
         kids = self.box.isChecked() and self.profile.count() > 0
@@ -223,6 +228,7 @@ class PairDialog(_Window):
 
     def __init__(self, parent: Any, api_of: Callable[[], Any], pool: Any) -> None:
         super().__init__(parent, tr("srv_pair_title"))
+        self.heading.setText(tr("srv_pair_what"))
         self._api_of, self._pool = api_of, pool
         self._offer: Any = None
         self._busy = False
@@ -254,8 +260,6 @@ class PairDialog(_Window):
         col = QVBoxLayout(self.choose)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
-        col.addWidget(_label(tr("srv_app_hint") + " " + tr("srv_join_media"), 13, P["text2"]))
-        col.addWidget(_label(tr("srv_pair_scope"), 13, P["text"], bold=True))
         self.scopes = QButtonGroup(self)
         for i, (scope, key) in enumerate(zip(SCOPES, ("srv_pair_watch", "srv_pair_record",
                                                       "srv_pair_admin"), strict=True)):
@@ -263,21 +267,31 @@ class PairDialog(_Window):
             radio.setProperty("scope", scope)
             self.scopes.addButton(radio, i)
             col.addWidget(radio)
-            if scope == "record":
+            if scope == "watch":
                 radio.setChecked(True)
+        col.addSpacing(6)
+        self.recordings = QCheckBox(tr("hs_dev_recordings"))
+        self.recordings.setToolTip(tr("hs_dev_recordings_hint"))
+        self.recordings.setAccessibleDescription(tr("hs_dev_recordings_hint"))
+        col.addWidget(self.recordings)
+        #: What was ticked while it was the person's to tick.
+        self._rec_own = False
+        self.recordings.toggled.connect(lambda on: setattr(self, "_rec_own", bool(on)))
+        self.control = QCheckBox(tr("srv_pair_control"))
+        self.control.setToolTip(tr("srv_pair_control_hint"))
+        self.control.setAccessibleDescription(tr("srv_pair_control_hint"))
+        col.addWidget(self.control)
+        self._control_own = False
+        self.control.toggled.connect(lambda on: setattr(self, "_control_own", bool(on)))
         self.kids = _KidsChoice(col, profiles)
         self.away = QCheckBox(tr("srv_pair_away"))
         self.away_hint = _label(tr("srv_pair_away_hint"), 12, P["muted"])
         self.away_hint.setContentsMargins(26, 0, 0, 0)
-        self.away_on = _label(tr("srv_pair_away_on"), 12, P["muted"])
         col.addWidget(self.away)
         col.addWidget(self.away_hint)
-        col.addWidget(self.away_on)
-        self.control = QCheckBox(tr("srv_pair_control"))
-        self.control_hint = _label(tr("srv_pair_control_hint"), 12, P["muted"])
-        self.control_hint.setContentsMargins(26, 0, 0, 0)
-        col.addWidget(self.control)
-        col.addWidget(self.control_hint)
+        self.away.toggled.connect(lambda _v: self._sync())
+        col.addSpacing(6)
+        col.addWidget(_label(tr("srv_pair_sees"), 12, P["muted"]))
         self.waiting = _label(tr("srv_starting_wait"), 12, P["muted"])
         col.addWidget(self.waiting)
         self.failed = _label(tr("srv_pair_failed"), 12, P["error"])
@@ -335,7 +349,7 @@ class PairDialog(_Window):
 
     def _scope(self) -> str:
         btn = self.scopes.checkedButton()
-        return str(btn.property("scope")) if btn is not None else "record"
+        return str(btn.property("scope")) if btn is not None else "watch"
 
     def _sync(self) -> None:
         api = self._api_of()
@@ -343,18 +357,21 @@ class PairDialog(_Window):
         kids = self.kids.box.isChecked()
         for btn in self.scopes.buttons():
             btn.setEnabled(not kids)
-        # Admin includes control. A separate checkbox would suggest it
-        # could be taken away without changing that role.
-        self.control.setVisible(not kids and self._scope() != "admin")
-        self.control_hint.setVisible(not kids and self._scope() != "admin")
-        if kids:
-            self.control.setChecked(False)
+        # What the choice above holds anyway stands ticked and held; a
+        # child's device has neither. What was ticked comes back.
+        for box, held, own in ((self.recordings, self._scope() != "watch", self._rec_own),
+                               (self.control, self._scope() == "admin", self._control_own)):
+            box.blockSignals(True)
+            box.setChecked(not kids and (held or own))
+            box.blockSignals(False)
+            box.setEnabled(not kids and not held)
         offered = api is not None and bool(api.away_offered())
         remote = api is not None and bool(getattr(api, "remote", False))
         self.away.setVisible(offered and not remote)
-        self.away_hint.setVisible(offered and not remote)
-        self.away_on.setVisible(offered and remote)
+        self.away_hint.setVisible(offered and not remote and self.away.isChecked())
         self.waiting.setVisible(api is None)
+        # The window's title says what it is for; the heading asks.
+        self.heading.setVisible(choosing)
         self.choose.setVisible(choosing)
         self.shown.setVisible(not choosing)
         self.go_btn.setVisible(choosing or not self._live())
@@ -384,7 +401,11 @@ class PairDialog(_Window):
             return
         kids, profile = self.kids.chosen()
         scope = "watch" if kids else self._scope()
-        scopes = (scope, "control") if self.control.isChecked() and not kids and scope != "admin" else (scope,)
+        scopes: tuple[str, ...] = (scope,)
+        if not kids and scope != "admin" and self.control.isChecked():
+            scopes += ("control",)
+        if not kids and scope == "watch" and self.recordings.isChecked():
+            scopes += ("recordings",)
         away = self.away.isVisible() and self.away.isChecked()
         self._busy = True
         self.failed.setVisible(False)
@@ -427,7 +448,10 @@ class PairDialog(_Window):
         scope = scopes[0] if scopes else "watch"
         what = tr({"watch": "srv_pair_watch", "record": "srv_pair_record"}.get(scope,
                                                                              "srv_pair_admin"))
-        words = [tr("srv_pair_gives_kids" if offer.kids else "srv_pair_gives", scope=what)]
+        words = [tr("srv_pair_gives_kids" if offer.kids else "srv_pair_gives", scope=what)
+                 + ("" if offer.kids else ".")]
+        if "recordings" in scopes and scope == "watch":
+            words.append(tr("hs_dev_recordings") + ".")
         if getattr(offer, "away", False):
             words.append(tr("srv_pair_away_gives"))
         if "control" in scopes or "admin" in scopes:

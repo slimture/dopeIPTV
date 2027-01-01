@@ -1233,8 +1233,8 @@ class ApiServer:
                  limiter: Any = None) -> tuple[int, dict[str, Any]]:
         """``POST /web/api/pair`` (services/web_player.py): a web browser's
         proof over F_WEB with the same live code a device would use, its
-        device made - kind ``browser``, ``watch`` alone whatever the code
-        offered, a kids device of the code's kids profile - with the key both
+        device made - kind ``browser``, ``watch`` and, where the code let it
+        see the recordings, that, whatever more the code offered -, a kids device of the code's kids profile - with the key both
         sides derive (core/server_pair.web_key): nothing secret in the
         answer, which carries the server's proof. Never turns reach from
         away on: a browser is let in at home and through WireGuard."""
@@ -1248,7 +1248,8 @@ class ApiServer:
         key = sp.web_key(offer.k_server, self.pairing.sid, n_d, n_s).hex()
         register_secrets(key)
         try:
-            dev = self.store.add_browser(device.get("name"), offer.kids, offer.profile, key)
+            dev = self.store.add_browser(device.get("name"), offer.kids, offer.profile, key,
+                                         recordings=sd.allows(offer.scopes, sd.RECORDINGS))
         except sd.Full as e:
             raise ApiError(409, "devices_full", str(e)) from e
         except ValueError as e:
@@ -1332,20 +1333,25 @@ class ApiServer:
         if dev is not None and dev.may("watch"):
             from .. import __version__
             out["server"].update(version=__version__, kind=self.home.mark)
-            from .server_rec import CAPABILITIES as REC_CAPABILITIES
+            from . import server_rec
             from . import server_virtual
-            caps = [*self.capabilities(), *REC_CAPABILITIES]
+            caps = [*self.capabilities()]
+            if dev.may("recordings") and not dev.kids:
+                caps += server_rec.CAPABILITIES
             if server_virtual.permitted(self, dev):
                 caps.append("virtual")
             if "library" in caps and not dev.kids:
                 from . import server_music
                 if server_music.enabled(self):
                     caps.extend(("music", "music_favorites"))
-            if not dev.may("record"):
-                # A watch-only device hears no word of recording (the
-                # events carry the recordings' too).
-                caps = [c for c in caps if c not in ("events", *REC_CAPABILITIES)]
+            if dev.may("record"):
+                caps += server_rec.RECORD_CAPABILITIES
+            else:
+                # The events carry what records now: a device that records
+                # alone hears them.
+                caps = [c for c in caps if c != "events"]
             if dev.may("admin"):
+                caps += server_rec.ADMIN_CAPABILITIES
                 caps += ["settings", "sync_join"]   # step 5: services/server_settings.py
             out["capabilities"] = caps
             out["device"] = _device_view(dev)
@@ -1668,6 +1674,21 @@ class ApiServer:
             raise ApiError(404, "not_found", "no such device")
         self.events.end_device(did, "its rights were changed")
         log.info("server: %s may %sschedule recordings here now (by %s)", got.name,
+                 "" if on else "not ", by.name)
+        return got
+
+    def set_recordings(self, did: str, on: bool, by: sd.Device) -> sd.Device:
+        """Whether device *did* may see and play the server's recordings, as
+        the admin *by* chose: its record now. 404 for no such device, 422
+        for one it is not asked of. What it plays of them ends within a
+        second where it was taken away."""
+        try:
+            got = self.store.set_recordings(did, on)
+        except ValueError as e:
+            raise ApiError(422, "invalid", str(e), field="recordings") from e
+        if got is None:
+            raise ApiError(404, "not_found", "no such device")
+        log.info("server: %s may %ssee the recordings now (by %s)", got.name,
                  "" if on else "not ", by.name)
         return got
 
@@ -2359,10 +2380,11 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
                 raise ApiError(422, "invalid", "kids is true or false", field="kids")
             ladder = [s for s in scopes if s in sd.LADDER] if isinstance(scopes, list) else []
             if not isinstance(scopes, list) or len(ladder) != 1 \
-                    or any(s not in (*sd.LADDER, sd.CONTROL) for s in scopes) \
+                    or any(s not in (*sd.LADDER, sd.CONTROL, sd.RECORDINGS) for s in scopes) \
                     or len(scopes) != len(set(scopes)):
                 raise ApiError(422, "invalid", "scopes is one of watch, record, admin - and "
-                               "control, to change this computer's channel", field="scopes")
+                               "control, to change this computer's channel, and recordings, "
+                               "to see them", field="scopes")
             profile = body.get("profile", "")
             if kids and (not isinstance(profile, str) or api.kids_profile(profile) is None):
                 raise ApiError(422, "invalid", "a kids device names one of the household's kids "
@@ -2457,16 +2479,17 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             did = route[len("devices/"):]
             self._only(method, "DELETE", "PATCH")
             if method == "PATCH":
-                # "May control what plays on the server computer" or "May record on
-                # the server", one at a time, changed after pairing by the admin
+                # "May control what plays on the server computer", "May record on
+                # the server" or "May see recordings", one at a time, changed after pairing by the admin
                 # (never a device on its own behalf).
                 self._need(dev, "admin")
                 body = self._read_body() or {}
-                what = "record" if "record" in body else "control"
+                changes = {"record": api.set_record, "recordings": api.set_recordings,
+                           "control": api.set_control}
+                what = next((k for k in changes if k in body), "control")
                 if not isinstance(body.get(what), bool) or set(body) != {what}:
                     raise ApiError(422, "invalid", f"{what} is true or false", field=what)
-                change = api.set_record if what == "record" else api.set_control
-                self._send(200, _device_view(change(did, body[what], dev)))
+                self._send(200, _device_view(changes[what](did, body[what], dev)))
                 return
             if did != dev.id:
                 self._need(dev, "admin")
@@ -2527,7 +2550,11 @@ def start_api(home: Any, settings: Any, lock: Any = None, port: int | None = Non
             sid = server_identity.server_id(settings)
             where = folder or server_identity.folder_for(settings)
             at = api_port(settings) if port is None else port
-        api = ApiServer(home, sd.DeviceStore(settings, lock), sid, where, port=at,
+        store = sd.DeviceStore(settings, lock)
+        given = store.carry_recordings()
+        if given:
+            log.info("server: %d device(s) paired before keep seeing the recordings", given)
+        api = ApiServer(home, store, sid, where, port=at,
                         bind=getattr(home, "bind", "0.0.0.0"))
         if library:
             from . import server_library

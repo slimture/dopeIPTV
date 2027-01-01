@@ -357,3 +357,28 @@ def test_a_qr_is_read_as_from_outside():
         assert sp.read_qr(text) is None, text
     assert sp.read_qr(good.replace("192.168.1.20:3676", "[fe80::1]:3676")) is not None, \
         "a link-local address is at home"
+
+
+def test_the_devices_paired_before_keep_the_recordings_once_and_new_ones_do_not():
+    settings = FakeSettings()
+    store = sd.DeviceStore(settings, clock=Clock())
+    watch = store.add("TV", "apple-tv", ["watch", "control"])[0].id
+    record = store.add("Phone", "phone", ["record"])[0].id
+    kid = store.add("Kid", "tablet", ["watch"], True, "k1")[0].id
+    browser = store.add_browser("Laptop", False, "", "ab" * 32).id
+    login = store.add_login("Kodi")[0].id
+    assert store.carry_recordings() == 3
+    may = {d.id for d in store.devices() if d.may("recordings")}
+    assert may == {watch, record, browser} and not store.get(kid).may("recordings")
+    assert store.get(login).scopes == ("xtream",)
+    assert store.get(record).public()["scopes"] == ["record"], "told by record itself"
+    # Taken away stays taken, and a new device has it only when given.
+    store.set_recordings(watch, False)
+    new = store.add("New", "phone", ["watch"])[0].id
+    again = sd.DeviceStore(settings, clock=Clock())
+    assert again.carry_recordings() == 0
+    assert not again.get(watch).may("recordings") and not again.get(new).may("recordings")
+    # Alone it opens nothing, and a child's record never holds it.
+    assert sd.shaped(("recordings",)) == ()
+    raw = dict(again.get(kid).stored(), scopes=["watch", "recordings"])
+    assert sd.parse_one(raw).scopes == ("watch",)

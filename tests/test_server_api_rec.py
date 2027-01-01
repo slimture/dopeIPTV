@@ -67,6 +67,14 @@ class FakeRec:
         os.remove(path)
         self.deleted.append(path)
 
+    def set_hidden(self, path, hidden):
+        from dopeiptv.core.recording import RecordingManager
+        return RecordingManager.__new__(RecordingManager).set_hidden(path, hidden)
+
+
+#: A device that watches and may see the recordings.
+SEES = ("watch", "recordings")
+
 
 @pytest.fixture
 def rec(served, tmp_path):
@@ -112,7 +120,7 @@ def test_finished_recordings_are_listed_by_ids_that_say_nothing_of_their_path(re
     os.symlink(outside, root / "link.mp4")          # a link out of the folder
     (root / ".hidden").mkdir()
     _old(root / ".hidden" / "x.mp4")
-    token, _d = _pair(api, "watch")
+    token, _d = _pair(api, SEES)
     status, _h, page = Client(api, token).call("GET", "/api/v1/recordings")
     assert status == 200, page
     titles = sorted(r["title"] for r in page["items"])
@@ -135,7 +143,7 @@ def test_a_recording_is_played_with_range_and_an_id_reaches_nothing_else(rec, tm
     root = tmp_path / "recordings"
     data = bytes(range(256)) * 40
     _old(root / "a.mp4", data)
-    token, _d = _pair(api, "watch")
+    token, _d = _pair(api, SEES)
     c = Client(api, token)
     rid = c.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
     import http.client
@@ -258,7 +266,7 @@ def test_a_job_is_made_on_the_host_s_recorder_with_its_padding(rec):
     _home, api, fake, _p = rec
     api.store.settings.setValue("rec_pad_before_min", 3)
     api.store.settings.setValue("rec_pad_after_min", 5)
-    watch, _w = _pair(api, "watch")
+    watch, _w = _pair(api, SEES)
     record, _r = _pair(api, "record")
     start = int(time.time()) + 3600
     body = {"source": "p1", "stream": "1", "title": "News at Nine",
@@ -603,7 +611,7 @@ def test_a_recording_s_read_ends_once_the_device_is_revoked(rec, tmp_path, monke
         fh.truncate(size)
     t = time.time() - 3600
     os.utime(big, (t, t))
-    token, did = _pair(api, "watch")
+    token, did = _pair(api, SEES)
     rid = Client(api, token).call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
     ctx = server_identity.client_context(api.identity.cert_pem)
     conn = http.client.HTTPSConnection("127.0.0.1", api.port, timeout=10, context=ctx)
@@ -659,7 +667,7 @@ def test_a_recording_s_play_is_opened_by_its_key_and_ends_with_the_right_to_it(r
     (root / "a.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
     _lengths(api, lambda path: 61.6)
     api.library_plays = st.Plays(api, base=str(tmp_path / "cache"))
-    token, _d = _pair(api, "watch")
+    token, _d = _pair(api, SEES)
     c = Client(api, token)
     rid = c.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
     status, _h, play = c.call("POST", f"/api/v1/recordings/{rid}/play", {})
@@ -677,7 +685,8 @@ def test_a_recording_s_play_is_opened_by_its_key_and_ends_with_the_right_to_it(r
     # The recording is gone: the play with it.
     os.remove(root / "a.ts")
     sr.forget_listing(api)
-    assert _raw(api, "GET", play["url"])[0] == 404
+    status, _h, gone = _raw(api, "GET", play["url"])
+    assert status == 404 and json.loads(gone)["error"]["code"] == "recording_gone"
     assert c.call("GET", here)[0] == 404
 
 
@@ -692,7 +701,7 @@ def test_only_who_may_see_a_recording_plays_it(rec, tmp_path, monkeypatch):
     assert Client(api, admin).call("POST", path, {})[0] == 201
     assert Client(api, admin).call("GET", path)[0] == 405
     assert Client(api, admin).call("POST", path, {"can": "mp4"})[0] == 422
-    watch, _d = _pair(api, "watch")
+    watch, _d = _pair(api, SEES)
     assert Client(api, watch).call("POST", path, {})[0] == 404, "outside its lineup"
     assert Client(api, watch).call("POST", f"/api/v1/recordings/r_{'0' * 20}/play", {})[0] == 404
     assert Client(api).call("POST", path, {})[0] == 401
@@ -714,7 +723,7 @@ def test_a_listing_tells_lengths_as_they_are_found_and_looks_once(rec, tmp_path,
         return 3600.4 if path.endswith("a.ts") else None
     _lengths(api, look)
     monkeypatch.setattr(sr.Lengths.of, "__defaults__", (0.05,))
-    token, _d = _pair(api, "watch")
+    token, _d = _pair(api, SEES)
     c = Client(api, token)
     page = c.call("GET", "/api/v1/recordings")[2]
     assert [r["length"] for r in page["items"]] == [None, None], "never waited for long"
@@ -780,7 +789,7 @@ def test_a_ts_recording_becomes_hls_for_a_device_that_plays_no_ts(rec, tmp_path)
     t = time.time() - 3600
     os.utime(clip, (t, t))
     api.library_plays = st.Plays(api, base=str(tmp_path / "cache"))
-    token, _d = _pair(api, "watch")
+    token, _d = _pair(api, SEES)
     c = Client(api, token)
     item = c.call("GET", "/api/v1/recordings")[2]["items"][0]
     status, _h, play = c.call("POST", f"/api/v1/recordings/{item['id']}/play",
@@ -791,3 +800,152 @@ def test_a_ts_recording_becomes_hls_for_a_device_that_plays_no_ts(rec, tmp_path)
     assert status == 200 and headers["Content-Type"] == "application/vnd.apple.mpegurl", text
     status, _h, init = _raw(api, "GET", play["url"].rsplit("/", 1)[0] + "/init.mp4")
     assert status == 200 and init[4:8] == b"ftyp"
+
+
+# -- who may see the recordings, and the ones hidden ----------------------------------------------
+
+def _code(answer) -> tuple:
+    return answer[0], answer[2]["error"]["code"]
+
+
+def test_a_device_that_only_watches_sees_no_recording_until_the_admin_says(rec, tmp_path):
+    _home, api, _fake, _p = rec
+    _old(tmp_path / "recordings" / "a.ts")
+    admin, _a = _pair(api, "admin", kind="desktop")
+    token, did = _pair(api, "watch")
+    _k, kid = _pair(api, "watch", kids=True)
+    browser = api.store.add_browser("Laptop", False, "", "ab" * 32)
+    login = api.store.add_login("Kodi")[0]
+    c, w = Client(api, admin), Client(api, token)
+    rid = c.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    asks = (("GET", "recordings"), ("GET", f"recordings/{rid}/file"),
+            ("POST", f"recordings/{rid}/play"), ("GET", "jobs"), ("GET", "rules"))
+
+    def refused() -> bool:
+        return all(_code(w.call(m, "/api/v1/" + at, {} if m == "POST" else None))
+                   == (403, "scope") for m, at in asks)
+    info = w.call("GET", "/api/v1/info")[2]
+    assert info["device"]["scopes"] == ["watch"] and refused()
+    assert not {"recordings", "recordings_play", "rules", "events"} & set(info["capabilities"])
+    path = f"/api/v1/devices/{did}"
+    assert w.call("PATCH", path, {"recordings": True})[0] == 403, "never by itself"
+    for bad in ({"recordings": "yes"}, {"recordings": True, "control": True}):
+        assert c.call("PATCH", path, bad)[0] == 422, bad
+    got = c.call("PATCH", path, {"recordings": True})
+    assert got[0] == 200 and got[2]["scopes"] == ["watch", "recordings"]
+    info = w.call("GET", "/api/v1/info")[2]
+    assert {"recordings", "recordings_play"} <= set(info["capabilities"])
+    assert not {"rules", "events", "recordings_hide"} & set(info["capabilities"])
+    for m, at in asks:
+        m = "HEAD" if at.endswith("file") else m
+        assert w.call(m, "/api/v1/" + at, {} if m == "POST" else None)[0] in (200, 201), at
+    job = {"source": "p1", "stream": "1", "start": int(time.time()) + 600,
+           "stop": int(time.time()) + 1200}
+    assert w.call("POST", "/api/v1/jobs", job)[0] == 403, "seeing is not recording"
+    # Recording holds it - a client is not told it twice - and gives it back.
+    assert c.call("PATCH", path, {"record": True})[2]["scopes"] == ["record"]
+    assert c.call("PATCH", path, {"recordings": False})[0] == 422
+    assert c.call("PATCH", path, {"record": False})[2]["scopes"] == ["watch", "recordings"]
+    assert c.call("PATCH", path, {"recordings": False})[2]["scopes"] == ["watch"] and refused()
+    # A browser may be given it; a child's, a login and the admin's own never.
+    assert c.call("PATCH", f"/api/v1/devices/{browser.id}", {"recordings": True})[0] == 200
+    for other in (kid, login.id, _a):
+        assert c.call("PATCH", f"/api/v1/devices/{other}", {"recordings": True})[0] == 422
+
+
+def test_a_hidden_recording_is_named_to_nobody_but_an_admin(rec, tmp_path):
+    from dopeiptv.core.recording import is_hidden
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "a.ts", info={"title": "Secret", "channel": ""})
+    _old(root / "b.ts", info={"title": "Open", "channel": ""})
+    _lengths(api, lambda path: None)
+    c, w, r = (Client(api, _pair(api, s)[0]) for s in ("admin", SEES, "record"))
+    rows = {x["title"]: x for x in c.call("GET", "/api/v1/recordings")[2]["items"]}
+    rid = rows["Secret"]["id"]
+    assert rows["Secret"]["hidden"] is False
+    assert all("hidden" not in x for x in w.call("GET", "/api/v1/recordings")[2]["items"])
+    job = fake.add_job("http://x/1", "Secret", time.time() - 100, time.time() - 50, icon="",
+                       channel="One", extra={"source": "p1", "stream_key": "1"})
+    job.update(status="done", path=str(root / "a.ts"))
+    assert [j["recording"] for j in w.call("GET", "/api/v1/jobs")[2]["items"]] == [rid]
+    play = w.call("POST", f"/api/v1/recordings/{rid}/play", {})[2]
+    at = f"/api/v1/recordings/{rid}"
+    for other in (w, r):
+        assert other.call("PATCH", at, {"hidden": True})[0] == 403
+    for bad in ({}, {"hidden": 1}, {"hidden": True, "title": "x"}):
+        assert c.call("PATCH", at, bad)[0] == 422, bad
+    status, _h, got = c.call("PATCH", at, {"hidden": True})
+    assert status == 200 and got["hidden"] is True and got["id"] == rid
+    assert is_hidden(str(root / "a.ts"))
+    for other in (w, r):                # a device that records sees no more of it
+        said = json.dumps([other.call("GET", "/api/v1/recordings")[2],
+                           other.call("GET", "/api/v1/jobs")[2]])
+        assert "Secret" not in said and rid not in said and "Open" in said
+        gone = other.call("GET", at + "/file")
+        never = other.call("GET", f"/api/v1/recordings/r_{'0' * 20}/file")
+        assert gone[2] == never[2] and _code(gone) == (404, "recording_gone"), \
+            "hidden and never there answer alike"
+        assert _code(other.call("POST", at + "/play", {})) == (404, "recording_gone")
+    status, _h, body = _raw(api, "GET", play["url"])
+    assert status == 404 and json.loads(body)["error"]["code"] == "recording_gone"
+    # The admin has it still, job and all; and shows it again.
+    assert c.call("HEAD", at + "/file")[0] == 200
+    assert [j["recording"] for j in c.call("GET", "/api/v1/jobs")[2]["items"]] == [rid]
+    assert c.call("PATCH", at, {"hidden": False})[2]["hidden"] is False
+    assert w.call("HEAD", at + "/file")[0] == 200
+    assert _code(c.call("PATCH", f"/api/v1/recordings/r_{'0' * 20}", {"hidden": True})) \
+        == (404, "recording_gone")
+
+
+def test_hidden_in_the_window_is_so_at_once_whatever_was_listed(rec, tmp_path):
+    from dopeiptv.core.recording import RecordingManager
+    _home, api, _fake, _p = rec
+    path = tmp_path / "recordings" / "a.ts"
+    _old(path)
+    w = Client(api, _pair(api, SEES)[0])
+    rid = w.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    m = RecordingManager.__new__(RecordingManager)
+    assert m.set_hidden(str(path), True)
+    assert _code(w.call("GET", f"/api/v1/recordings/{rid}/file")) == (404, "recording_gone"), \
+        "the listing is kept a while; the file itself is asked"
+
+
+@pytest.mark.parametrize("how", ("hidden", "right"))
+def test_a_read_under_way_ends_as_it_is_hidden_or_the_right_taken_away(
+        rec, tmp_path, monkeypatch, how):
+    from http.client import IncompleteRead
+    from dopeiptv.core.recording import RecordingManager
+    _home, api, _fake, _p = rec
+    path = tmp_path / "recordings" / "a.ts"
+    _old(path, b"x" * 4096)
+    token, did = _pair(api, SEES)
+    w = Client(api, token)
+    rid = w.call("GET", "/api/v1/recordings")[2]["items"][0]["id"]
+    monkeypatch.setattr(sr, "CHUNK", 1024)
+    monkeypatch.setattr(sr, "ALIVE_S", 0.0)
+    write, sent = sr.write_media, []
+
+    def one(h, chunk):
+        write(h, chunk)
+        sent.append(len(chunk))
+        if len(sent) == 1:
+            if how == "hidden":
+                RecordingManager.__new__(RecordingManager).set_hidden(str(path), True)
+            else:
+                api.store.set_recordings(did, False)
+    monkeypatch.setattr(sr, "write_media", one)
+    with pytest.raises(IncompleteRead):
+        _raw(api, "GET", f"/api/v1/recordings/{rid}/file", {"Authorization": f"Bearer {token}"})
+    assert sent == [1024]
+
+
+def test_a_shared_folder_gives_no_hidden_recording_either(tmp_path):
+    from dopeiptv.core.recording import RecordingManager
+    from dopeiptv.services import server_library as lib
+    path = tmp_path / "a.mp4"
+    _old(path)
+    it = lib.Item("l_1", str(path), "f_1", lib.VIDEO, "A")
+    assert lib._plain([it]) == [it]
+    assert RecordingManager.__new__(RecordingManager).set_hidden(str(path), True)
+    assert lib._plain([it]) == [] and lib._hidden(str(path))

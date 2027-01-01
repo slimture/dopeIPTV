@@ -421,15 +421,7 @@ class _Held:
 
 def _recording(api: Any, dev: Any, rid: str) -> Any:
     from . import server_rec
-    if dev.kids:
-        raise ApiError(403, "kids", "not for a kids device")
-    seen = server_rec.Seen(api, dev)
-    it = next((r for r in server_rec.listing(api) if r.rid == rid), None)
-    if it is None:
-        it = next((r for r in server_rec.listing(api, fresh=True) if r.rid == rid), None)
-    if it is None or not seen.recording(it):
-        raise ApiError(404, "not_found", "no such recording")
-    return it
+    return server_rec.seen_recording(api, dev, rid)
 
 
 # -- a play's life ----------------------------------------------------------------------------
@@ -661,11 +653,15 @@ def _beside(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
 
 
 def _alive(api: Any, play: Any) -> Callable[[], bool]:
+    from . import server_rec
     from . import server_transcode as st
     plays = st.plays_of(api)
 
     def alive() -> bool:
         if play.ended or api.store.get(play.device_id) is None:
+            return False
+        if play.iid.startswith("rec:") \
+                and not server_rec.may_read_on(api, play.device_id, play.path):
             return False
         plays.touch(play)               # read on: still watched
         return True

@@ -313,7 +313,8 @@ class _PlaceRecMixin(RecServer):
         job = next((j for j in self.rec.jobs if j.get("path") == path), None)
         pos, dur = self._rp_resume(path)
         length = rec_view.length_of(found.length if found else 0.0, dur, job)
-        parts = [str(it.get("_channel") or (job or {}).get("channel") or "")]
+        parts = [tr("rec_hidden") if it.get("_hidden") else "",
+                 str(it.get("_channel") or (job or {}).get("channel") or "")]
         try:
             when = float(it.get("_start") or 0) or float(it.get("added") or 0)
         except (TypeError, ValueError):

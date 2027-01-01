@@ -416,3 +416,26 @@ def test_the_windows_delete_takes_the_same_path(app, tmp_path):
     assert not rec_mp4.Journal(s).get(path) and not rec.jobs
     with pytest.raises(OSError):
         rec.delete_recording(path)
+
+
+def test_hidden_stays_through_an_edit_and_a_move_and_is_never_missing_on_the_way(tmp_path):
+    from dopeiptv.core.recording import RecordingManager, is_hidden, read_info
+    m = RecordingManager.__new__(RecordingManager)
+    a, b = tmp_path / "a.ts", tmp_path / "sub" / "a.ts"
+    b.parent.mkdir()
+    a.write_bytes(b"x")
+    m.write_info(str(a), "News", "", icon="", channel="One", start=100.0)
+    assert not is_hidden(str(a)) and m.set_hidden(str(a), True) and is_hidden(str(a))
+    m.write_info(str(a), "Late news", "Words")
+    assert is_hidden(str(a)) and read_info(str(a))["title"] == "Late news"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.ts", "a.ts.info.json", "sub"]
+    m.info_ahead(str(a), str(b))
+    assert is_hidden(str(a)) and is_hidden(str(b)), "said in both places until it is moved"
+    assert m.set_hidden(str(a), False) and not is_hidden(str(a))
+    assert read_info(str(a)) == {"title": "Late news", "description": "Words", "channel": "One",
+                                 "start": 100}
+    # Hidden with nothing else said of it: kept; shown again: no sidecar left.
+    c = tmp_path / "c.ts"
+    c.write_bytes(b"x")
+    assert m.set_hidden(str(c), True) and is_hidden(str(c))
+    assert m.set_hidden(str(c), False) and not (tmp_path / "c.ts.info.json").exists()

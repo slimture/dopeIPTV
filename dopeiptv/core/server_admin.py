@@ -331,6 +331,12 @@ def set_record(paired: sl.Paired, device: str, on: bool) -> sl.Device:
     return _set(paired, device, {"record": bool(on)})
 
 
+def set_recordings(paired: sl.Paired, device: str, on: bool) -> sl.Device:
+    """Whether device *device* may see and play the server's recordings
+    (``recordings``), as ``set_control``. An older server answers INVALID."""
+    return _set(paired, device, {"recordings": bool(on)})
+
+
 def _set(paired: sl.Paired, device: str, change: dict[str, bool]) -> sl.Device:
     if device == paired.device:
         raise sl.LinkError(sl.SCOPE)

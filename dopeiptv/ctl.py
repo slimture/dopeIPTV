@@ -377,14 +377,17 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="tuners, what is watched, recordings, the disk")
     dev = sub.add_parser("devices", help="the paired devices; revoke one, or say whether it "
-                                         "may change this computer's channel or "
-                                         "record on the server")
-    dev.add_argument("action", nargs="?", choices=("list", "revoke", "control", "record"),
+                                         "may change this computer's channel, "
+                                         "record on the server or see its recordings")
+    dev.add_argument("action", nargs="?", choices=("list", "revoke", "control", "record",
+                                                     "recordings"),
                      default="list")
-    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control or record for")
+    dev.add_argument("id", nargs="?", help="the device to revoke, or to set control, record or "
+                                           "recordings for")
     dev.add_argument("onoff", nargs="?", choices=("on", "off"),
                      help="control: whether it may change this computer's channel; "
-                          "record: whether it may schedule recordings on the server")
+                          "record: whether it may schedule recordings on the server; "
+                          "recordings: whether it may see and play the server's recordings")
     pair = sub.add_parser("pair", help="a code to pair a device with")
     pair.add_argument("action", choices=("new",))
     pair.add_argument("--scope", choices=("watch", "record", "admin"), default="watch")
@@ -397,6 +400,9 @@ def _parser() -> argparse.ArgumentParser:
     pair.add_argument("--no-control", action="store_true",
                       help="the device may not change the channel this computer's window "
                            "plays (a child's device never may)")
+    pair.add_argument("--recordings", action="store_true",
+                      help="the device may see and play the server's recordings (one that "
+                           "records or runs the server always may; a child's device never)")
     sub.add_parser("page", help="allow a browser that asks to open the server's page")
     web = sub.add_parser("web", help="allow a browser that asks to watch in the web player")
     web.add_argument("--profile", metavar="NAME",
@@ -444,7 +450,7 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
             out.write(json.dumps(st, indent=2) + "\n")
         else:
             show_status(st, out)
-    elif args.command == "devices" and args.action in ("control", "record"):
+    elif args.command == "devices" and args.action in ("control", "record", "recordings"):
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id) or not args.onoff:
             raise CtlError("Name the device by its ID and say on or off: "
                            f"dopeiptvctl devices {args.action} <ID> on")
@@ -455,6 +461,7 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
         else:
             out.write(f"{args.id} {'may' if on else 'may not'} "
                       + ("record on the server" if args.action == "record" else
+                         "see the server's recordings" if args.action == "recordings" else
                          "change this computer's channel") + " now.\n")
     elif args.command == "devices" and args.action == "revoke":
         if not args.id or not re.fullmatch(r"d_[0-9a-f]{16}", args.id):
@@ -483,6 +490,8 @@ def run(args: argparse.Namespace, cred: Credential, out: IO[str],
         scopes = ["watch" if kids else args.scope]
         if not kids and not args.no_control:
             scopes.append("control")    # ticked by default, as on the server's page
+        if not kids and args.recordings and args.scope == "watch":
+            scopes.append("recordings")
         body: dict[str, Any] = {"scopes": scopes, "kids": kids}
         if args.away:
             body["away"] = True

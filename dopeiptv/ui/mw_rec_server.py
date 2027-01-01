@@ -167,7 +167,12 @@ class RecServer:
             now_paired = self._rec_srv_paired()
             if now_paired is not None and now_paired.sid == paired.sid:
                 kind, value = got
-                if kind == "error":
+                if kind == "error" and value == sl.SCOPE:
+                    # It may not see the recordings (any more): asked again
+                    # as the place is shown next, for when it may.
+                    self._rec_srv_gone()
+                    self._rec_srv_asked = time.monotonic()
+                elif kind == "error":
                     # Not reached: what was read before stays as it is;
                     # where its library shows, why is said there.
                     self._rec_srv_error = str(value)
@@ -331,7 +336,8 @@ class RecServer:
         return [{"name": r.title, "_key": f"srv:{sid}:{r.id}", "_srv": r.id,
                  "_srv_fmt": r.format, "_channel": r.channel, "_start": r.start,
                  "_length": r.length or 0, "_size": r.size, "added": str(r.start),
-                 "stream_icon": "", "_desc": "", "_kind": "srvrec", "_filename": r.title}
+                 "stream_icon": "", "_desc": "", "_kind": "srvrec", "_filename": r.title,
+                 "_hidden": r.hidden}
                 for r in recs]
 
     def _rec_srv_load_items(self, cat: Any) -> None:

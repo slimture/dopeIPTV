@@ -156,7 +156,7 @@ _LEFT_OUT = frozenset({
     # leaves the server's identity out - its key and certificate are files
     # beside the settings no backup reads - and every device pairs again
     # after a move (the maintainer's decision 9).
-    "nerd_server_id", "nerd_server_devices",
+    "nerd_server_id", "nerd_server_devices", "nerd_server_devices_rec",
     # Devices away (core/remote_find.py): whether this server answers the
     # internet, its find master and the router's port - this computer's
     # alone; a backup put back elsewhere never opens a server to the

@@ -99,6 +99,7 @@ def _still_allowed(h: Any, dev: sd.Device, snapshot: _Snapshot) -> bool:
         return False
     current = api.store.get(dev.id)
     return (current is not None and current.may("admin") == dev.may("admin")
+            and current.may("recordings") == dev.may("recordings")
             and api.holds(current, h._token_now, str(h.client_address[0]))
             and permitted(api, current))
 
@@ -138,7 +139,7 @@ def _visible(api: Any, dev: sd.Device, share: _Share, videos: set[vc.Video]) -> 
     from ..core.recording import RecordingManager, read_info
 
     allowed = set()
-    recordings: dict[vc.Video, str] = {}
+    recordings: dict[vc.Video, tuple[str, bool]] = {}
     root = share.recordings
     for v in videos:
         if share.busy is not None and os.path.normcase(v.path) in share.busy:
@@ -152,19 +153,20 @@ def _visible(api: Any, dev: sd.Device, share: _Share, videos: set[vc.Video]) -> 
                 os.path.normcase(os.path.join(root, "")))):
             allowed.add(v)
             continue
-        if share.busy is None:
+        if share.busy is None or not dev.may("recordings"):
             continue
         parts = os.path.relpath(v.path, root).split(os.sep)
         if (len(parts) > server_rec.DEPTH_MAX + 1 or any(p.startswith(".") for p in parts)
                 or v.ext not in RecordingManager.VIDEO_EXTS
                 or time.time() - v.modified / 1e9 < server_rec.SETTLE_S):
             continue
-        recordings[v] = str(read_info(v.path).get("channel") or "")
+        info = read_info(v.path)
+        recordings[v] = str(info.get("channel") or ""), info.get("hidden") is True
     admin = dev.may("admin")
-    wanted = {name.casefold() for name in recordings.values() if name}
+    wanted = {name.casefold() for name, _hidden in recordings.values() if name}
     names = api.home.cached_recording_names(wanted) if wanted and not admin else set()
-    allowed.update(v for v, name in recordings.items()
-                   if server_rec.recording_visible(name, admin, names))
+    allowed.update(v for v, (name, hidden) in recordings.items()
+                   if server_rec.recording_visible(name, admin, names, hidden))
     return allowed
 
 

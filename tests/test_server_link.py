@@ -44,7 +44,7 @@ def server(served, tmp_path):
 
 
 def _paired(api, scope="record", name="Desk"):
-    offer = api.new_pairing((scope,), False, by="a test")
+    offer = api.new_pairing(scope if isinstance(scope, tuple) else (scope,), False, by="a test")
     return sl.pair(f"127.0.0.1:{api.port}", offer.code, name, rounds=1000)
 
 
@@ -126,7 +126,7 @@ def test_the_relay_plays_a_recording_with_range_and_nothing_else(server):
     api, _fake, root = server
     data = bytes(range(256)) * 64
     _old(root / "a.ts", data)
-    p = _paired(api, "watch")
+    p = _paired(api, ("watch", "recordings"))
     rid = sl.recordings(p)[0].id
     relay = Relay(p)
     try:
@@ -297,7 +297,7 @@ def test_a_request_has_a_deadline_however_its_answer_trickles_in(server):
 def test_the_relay_hands_on_no_header_of_the_client_s(server, monkeypatch):
     api, _fake, root = server
     _old(root / "a.ts", bytes(range(256)) * 8)
-    p = _paired(api, "watch")
+    p = _paired(api, ("watch", "recordings"))
     rid = sl.recordings(p)[0].id
     reached = []
     serve = sr.serve_file

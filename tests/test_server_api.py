@@ -174,7 +174,7 @@ class Client:
 
 
 def _pair(api, scope="watch", kids=False, name="TV", kind="apple-tv", profile=""):
-    offer = api.new_pairing((scope,), kids, by="a test",
+    offer = api.new_pairing(scope if isinstance(scope, tuple) else (scope,), kids, by="a test",
                             profile=profile or (KIDS_ID if kids else ""))
     c = Client(api)
     c.call("GET", "/api/v1/info")

@@ -312,7 +312,8 @@ def test_control_has_a_switch_on_a_device_that_watches_and_is_no_child_s(monkeyp
     switches = cards.dev_box.findChildren(ToggleSwitch)
     assert sorted(s.accessibleName() for s in switches) == [
         f"{tr('srv_pair_control')} Phone", f"{tr('srv_pair_control')} Tablet",
-        f"{tr('hs_dev_record')} Phone", f"{tr('hs_dev_record')} Tablet"]
+        f"{tr('hs_dev_record')} Phone", f"{tr('hs_dev_record')} Tablet",
+        f"{tr('hs_dev_recordings')} Phone", f"{tr('hs_dev_recordings')} Tablet"]
     by = {s.accessibleName().rsplit(" ", 1)[1]: s for s in switches
           if s.accessibleName().startswith(tr("srv_pair_control"))}
     assert by["Phone"].isChecked() and not by["Tablet"].isChecked()

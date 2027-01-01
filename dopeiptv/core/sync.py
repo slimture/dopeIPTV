@@ -474,7 +474,7 @@ SETTINGS_DENY = frozenset({
     "rec_wake", "rec_wake_set",
     # The home server's API: its id and paired devices are that computer's
     # alone (named here as well as under "nerd_", which may change).
-    "nerd_server_id", "nerd_server_devices",
+    "nerd_server_id", "nerd_server_devices", "nerd_server_devices_rec",
     "nerd_server_remote", "nerd_server_find", "nerd_server_remote_port",
     "nerd_server_remote_router", "nerd_server_remote_router_kept",
     # The device slots it wrote at the meeting point (services/meet_keeper.py).

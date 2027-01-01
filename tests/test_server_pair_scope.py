@@ -34,7 +34,7 @@ def test_the_page_says_what_its_code_gives_from_the_server_s_answer():
     start = html.index("pair = p.code ? {")
     made = html[start:html.index("} : null;", start)]
     keys = re.findall(r"(?:\{|,)\s*(\w+):", made)
-    assert keys == ["code", "until", "scope", "kids", "away", "control", "qr", "web"], \
+    assert keys == ["code", "until", "scope", "kids", "away", "control", "recordings", "qr", "web"], \
         "the pair object keeps today's fields, whether it reaches from away and changes the " \
         "channel, and the web player's address while it is on"
     assert 'id="pairGives"' in html
@@ -72,6 +72,22 @@ def test_the_page_s_code_may_change_this_computer_s_channel_never_a_child_s(serv
     assert '$("pairControlRow").hidden = kids;' in html
     for key in ("srv_pair_control", "srv_pair_control_hint", "srv_pair_control_gives"):
         assert key in server_page.WORDS
+
+
+def test_the_page_s_code_lets_a_device_see_the_recordings_only_when_ticked(served):  # noqa: F811
+    home, api, _host, _s = served
+    status, state = _page(home, "POST", {"scope": "watch", "recordings": True})
+    assert status == 200 and state["recordings"] is True
+    assert api.pairing.live().scopes == ("watch", "recordings")
+    assert _page(home, "POST", {"scope": "watch"})[1]["recordings"] is False
+    assert _page(home, "POST", {"scope": "watch", "recordings": "yes"})[0] == 400
+    _page(home, "POST", {"end": True})
+    box = re.search(r'<input type="checkbox" id="pairRec"[^>]*>', _html()).group(0)
+    assert " checked" not in box, "off for a new device"
+    out = io.StringIO()
+    assert ctl.main(["pair", "new", "--recordings"], folder=api.folder, out=out, err=out) == 0
+    assert api.pairing.live().scopes == ("watch", "control", "recordings")
+    api.pairing.end()
 
 
 def test_dopeiptvctl_pair_new_gives_watch_and_says_so(served):  # noqa: F811

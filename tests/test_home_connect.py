@@ -180,7 +180,7 @@ def test_a_pairing_code_is_made_shown_and_ended_as_its_window_closes(app):
     api = _Api()
     d = PairDialog(None, lambda: api, None)
     d.go_btn.click()
-    assert api.asked == [(("record",), False, "", False)], "record by default"
+    assert api.asked == [(("watch",), False, "", False)], "watch alone by default"
     assert d.code.text() == "K7PQM-2XDH9" and d.qr.isVisibleTo(d)
     d.reject()
     assert api.pairing.ended == 1 and d.code.text() == "", "a code nobody took: ended"
@@ -223,11 +223,42 @@ def test_change_channel_is_separate_for_record_and_included_for_admin(app):
     assert d.control.isVisibleTo(d) and not d.control.isChecked()
     d.control.setChecked(True)
     d.scopes.button(2).click()
-    assert not d.control.isVisibleTo(d)
+    assert d.control.isChecked() and not d.control.isEnabled(), "an admin's anyway"
     d.scopes.button(1).click()
-    assert d.control.isVisibleTo(d) and d.control.isChecked()
+    assert d.control.isEnabled() and d.control.isChecked()
     d.go_btn.click()
     assert api.asked == [(("record", "control"), False, "", False)]
+    d.reject()
+
+
+def test_seeing_recordings_is_ticked_by_the_person_and_held_by_recording(app):
+    from dopeiptv.ui.home_connect import PairDialog
+    api = _Api()
+    d = PairDialog(None, lambda: api, None)
+    assert d.recordings.isEnabled() and not d.recordings.isChecked(), "off for a new device"
+    for i in (1, 2):
+        d.scopes.button(i).click()
+        assert d.recordings.isChecked() and not d.recordings.isEnabled()
+    d.scopes.button(0).click()
+    assert d.recordings.isEnabled() and not d.recordings.isChecked(), "nobody ticked it"
+    d.recordings.click()
+    d.kids.box.setChecked(True)
+    assert not d.recordings.isChecked() and not d.recordings.isEnabled()
+    d.kids.box.setChecked(False)
+    assert d.recordings.isChecked(), "what was ticked comes back"
+    d.go_btn.click()
+    assert api.asked == [(("watch", "recordings"), False, "", False)]
+    d.reject()
+
+
+def test_a_child_s_box_says_why_not_only_once_it_is_clicked(app):
+    from dopeiptv.ui.home_connect import PairDialog
+    api = _Api()
+    api.kids_profiles = lambda: []
+    d = PairDialog(None, lambda: api, None)
+    assert d.kids.box.isEnabled() and not d.kids.none.isVisibleTo(d)
+    d.kids.box.click()
+    assert not d.kids.box.isChecked() and d.kids.none.isVisibleTo(d)
     d.reject()
 
 

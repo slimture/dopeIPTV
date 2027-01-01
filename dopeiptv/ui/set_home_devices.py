@@ -76,6 +76,10 @@ def set_record(api: Any, did: str, want: bool) -> None:
     api.set_record(did, want, window_device())
 
 
+def set_recordings(api: Any, did: str, want: bool) -> None:
+    api.set_recordings(did, want, window_device())
+
+
 def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> DeviceRows:
     """The section on *page*, shown while *on* (server mode's switch) is
     and the window's server runs: its rows."""
@@ -127,7 +131,7 @@ def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> Devic
         if api is None:
             DeviceRows.settle(switch, want, False)
             return
-        switch.setEnabled(False)
+        DeviceRows.ask(switch)
 
         def done(_got: Any) -> None:
             DeviceRows.settle(switch, want, True)
@@ -142,10 +146,11 @@ def card(ctx: SettingsContext, page: Any, on: Any, *, section: int = 0) -> Devic
                 rows.say(tr("hs_err_other"))
         run_async(win.pool, change, done, failed, api, dev.id, want)
 
-    rows = DeviceRows(removing, partial(changing, set_control), partial(changing, set_record))
+    rows = DeviceRows(removing, partial(changing, set_control), partial(changing, set_record),
+                      partial(changing, set_recordings))
     rows.on_shown = ask
     row = c.widget(rows, search=" ".join((
-        tr("hs_card_devices"), tr("hs_dev_hint"), tr("hs_dev_record"),
+        tr("hs_card_devices"), tr("hs_dev_hint"), tr("hs_dev_record"), tr("hs_dev_recordings"),
         tr("srv_pair_control"),
         "devices paired phone tablet TV computer browser web player login Xtream Prometheus "
         "Subsonic remove revoke control")))

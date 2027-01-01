@@ -272,7 +272,8 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
     ``{}`` for a file that is not one: missing, a link, larger than
     INFO_MAX, not UTF-8 JSON, nested past safe_json's depth. Also the
     series rule that scheduled it (``rule``, an id of its form), the
-    person's Keep (``keep``: true alone) and the airing it is of or a part
+    person's Keep (``keep``: true alone), whether it is hidden from the home
+    server's devices (``hidden``: true alone) and the airing it is of or a part
     of (``airing``: its programme's start)."""
     from . import safe_json
     try:
@@ -318,6 +319,8 @@ def _read_info_file(path: str) -> tuple[dict, bool]:
         out["rule"] = rule
     if data.get("keep") is True:
         out["keep"] = True
+    if data.get("hidden") is True:
+        out["hidden"] = True
     airing = int(number(data.get("airing"), 0.0, lo=0, hi=_INFO_START_MAX))
     if airing > 0:
         out["airing"] = airing
@@ -429,6 +432,12 @@ def rule_recordings(root: str, rule_id: str, watched: AbstractSet[str] = frozens
 def read_info(video_path: str) -> dict:
     """What recording *video_path*'s sidecar says (``_read_info_file``)."""
     return _read_info_file(RecordingManager.info_path(video_path))[0]
+
+
+def is_hidden(video_path: str) -> bool:
+    """Whether recording *video_path* is hidden from the home server's
+    devices (its sidecar's ``hidden``)."""
+    return read_info(video_path).get("hidden") is True
 
 
 #: Why a recording from a box failed when what came is encrypted: the box
@@ -699,6 +708,7 @@ class RecordingManager(QObject):
                         "_start": info.get("start") or 0,
                         # The person's Keep: a series rule never deletes it.
                         "_keep": info.get("keep") is True,
+                        "_hidden": info.get("hidden") is True,
                         "_filename": os.path.splitext(n)[0]})
         out.sort(key=lambda f: f["added"], reverse=True)
         return out
@@ -774,7 +784,7 @@ class RecordingManager(QObject):
                    start: float | None = None,
                    episode: tuple[str, str] | None = None,
                    rule: str | None = None, keep: bool | None = None,
-                   airing: float | None = None) -> None:
+                   airing: float | None = None, hidden: bool | None = None) -> None:
         """Save a title/description/icon sidecar next to the recording.
 
         *icon* is the channel logo URL, kept so the Recordings list can show
@@ -789,11 +799,16 @@ class RecordingManager(QObject):
         *keep*: the person's Keep, and *airing*: the start of the programme
         it is of - the same for every part of a recording that was carried
         on or gave way, which a rule's retention counts as one
-        (core/rec_retention.py) - None keeps what is there. When title, description, icon, channel, rule and Keep
-        are all empty the sidecar is removed so the filename is used again."""
+        (core/rec_retention.py) - None keeps what is there. *hidden*: whether
+        the home server's devices see it (``set_hidden``), None as it is -
+        and while it is hidden the sidecar is changed in one step, never for
+        a moment without saying so. When title, description, icon, channel,
+        rule, Keep and hidden are all empty the sidecar is removed so the filename is used again."""
         sidecar = self.info_path(video_path)
         old = (self.read_info(video_path)
-               if None in (icon, channel, start, episode, rule, keep, airing) else {})
+               if None in (icon, channel, start, episode, rule, keep, airing, hidden) else {})
+        if hidden is None:
+            hidden = old.get("hidden") is True
         if airing is None:
             airing = float(old.get("airing") or 0)
         if rule is None:
@@ -816,7 +831,7 @@ class RecordingManager(QObject):
         # Never an address with a login or a token in it (kept_icon).
         icon = kept_icon(icon)
         rule = rule if isinstance(rule, str) and _RULE_ID.fullmatch(rule) else ""
-        if not (title or description or icon or channel or code or rule or keep):
+        if not (title or description or icon or channel or code or rule or keep or hidden):
             try:
                 os.remove(sidecar)
             except OSError:
@@ -829,6 +844,8 @@ class RecordingManager(QObject):
             data["rule"] = rule
         if keep:
             data["keep"] = True
+        if hidden:
+            data["hidden"] = True
         if rule and isinstance(airing, (int, float)) and 1 <= airing <= _INFO_START_MAX:
             data["airing"] = int(airing)
         if programme and code:
@@ -837,10 +854,13 @@ class RecordingManager(QObject):
             data["start"] = int(start)
         try:
             # A link planted in its place is not written through.
-            fd = os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+            to = sidecar + ".new" if hidden else sidecar
+            fd = os.open(to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
                          | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(data, fh)
+            if hidden:
+                os.replace(to, sidecar)
         except (OSError, ValueError):
             pass
 
@@ -875,6 +895,13 @@ class RecordingManager(QObject):
             pass
         from . import comskip
         comskip.drop(self.comskip_folder(), video_path)
+
+    def info_ahead(self, old_video: str, new_video: str) -> None:
+        """Before a recording is renamed or moved: a hidden one's sidecar
+        put where it goes first, so that it is never there without saying
+        that it is hidden (``move_info`` comes after)."""
+        if is_hidden(old_video):
+            shutil.copyfile(self.info_path(old_video), self.info_path(new_video))
 
     def move_info(self, old_video: str, new_video: str) -> None:
         """Keep the sidecar attached when a recording is renamed or moved -
@@ -2263,6 +2290,16 @@ class RecordingManager(QObject):
         info = self.read_info(path)
         self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
                         keep=bool(keep))
+
+    def set_hidden(self, path: str, hidden: bool) -> bool:
+        """Recording *path* hidden from the home server's devices - every
+        one but an admin's (services/server_rec.py) - or shown to them
+        again: its sidecar's ``hidden``. Whether it was kept: a folder that
+        cannot be written keeps nothing."""
+        info = self.read_info(path)
+        self.write_info(path, str(info.get("title") or ""), str(info.get("description") or ""),
+                        hidden=bool(hidden))
+        return is_hidden(path) is bool(hidden)
 
     def is_kept(self, path: str) -> bool:
         return self.read_info(path).get("keep") is True

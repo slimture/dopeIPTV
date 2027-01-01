@@ -424,7 +424,8 @@ def found_in(folder: Folder, state: dict[str, Any], ids: LibIds) -> tuple[
 
 def _plain(items: list[Item]) -> list[Item]:
     """The plain files of *items* with their size and time - off every
-    request's thread; a link, a file gone or not a plain one left out (and
+    request's thread; a link, a file gone or not a plain one, a recording
+    hidden from the devices left out (and
     never served: _inside)."""
     out: list[Item] = []
     for it in items:
@@ -432,7 +433,7 @@ def _plain(items: list[Item]) -> list[Item]:
             st = os.lstat(it.path)
         except OSError:
             continue
-        if stat.S_ISREG(st.st_mode):
+        if stat.S_ISREG(st.st_mode) and not _hidden(it.path):
             it.size, it.added = int(st.st_size), int(st.st_mtime)
             out.append(it)
     return out
@@ -802,10 +803,17 @@ def listing(api: Any, dev: Any, kind: str, q: dict[str, str]) -> dict[str, Any]:
             "total": len(rows), "walking": snap.walking}
 
 
+def _hidden(path: str) -> bool:
+    """A recording hidden from the devices (services/server_rec.py) is no
+    file of a shared folder either, where the recordings lie in one."""
+    from ..core.recording import is_hidden
+    return is_hidden(path)
+
+
 def _item(api: Any, dev: Any, iid: str) -> tuple[Shelf, Item]:
     shelf, snap, seen = _need(api, dev)
     it = snap.items.get(iid) if iid.startswith("l_") else None
-    if it is None or it.fid not in seen:
+    if it is None or it.fid not in seen or _hidden(it.path):
         raise _api_error(404, "not_found", "no such file")
     return shelf, it
 
@@ -1035,11 +1043,12 @@ def _is_recording(play: Any) -> bool:
 
 def _read_on(h: Any, plays: Any, play: Any) -> Callable[[], bool]:
     """Whether a recording's play may still be read: not ended, its device
-    paired; the play renewed as it is read."""
+    paired and allowed it (server_rec.may_read_on); the play renewed as it is read."""
+    from . import server_rec
     api = h.api
 
     def alive() -> bool:
-        if play.ended or api.store.get(play.device_id) is None:
+        if play.ended or not server_rec.may_read_on(api, play.device_id, play.path):
             return False
         plays.touch(play)
         return True

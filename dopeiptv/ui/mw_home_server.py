@@ -544,8 +544,24 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
                     lambda: self._rec_toggle_watched({"_path": key}))
         if paired is not None and paired.may("admin"):
             m.addSeparator()
+            if it.get("_hidden") is not None:   # an older server hides none
+                hide = m.addAction(tr("rec_hide"))
+                hide.setCheckable(True)
+                hide.setChecked(bool(it["_hidden"]))
+                hide.toggled.connect(lambda on: self._hs_rec_hide(it, on))
             m.addAction(tr("hs_rec_delete"), lambda: self._hs_rec_delete(it))
         m.exec(at)
+
+    def _hs_rec_hide(self, it: dict, on: bool) -> None:
+        """A recording on the server hidden from its devices, or shown to
+        them again (admin)."""
+        sl = _sl()
+        paired = self._hs_paired()
+        rid = str(it.get("_srv") or "")
+        if paired is None or not rid or not paired.may("admin"):
+            return
+        self._rec_srv_send(lambda: sl.hide_recording(paired, rid, on),
+                           "rec_hidden" if on else "rec_shown")
 
     def _hs_rec_delete(self, it: dict) -> None:
         """A recording deleted from the server (admin), asked first."""
@@ -841,7 +857,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
             if p.kids:
                 return tr("hs_scope_kids")
             return tr("hs_scope_admin" if p.may("admin") else "hs_scope_record"
-                      if p.may("record") else "hs_scope_watch")
+                      if p.may("record") else "hs_scope_recordings"
+                      if p.may("recordings") else "hs_scope_watch")
 
         def redraw() -> None:
             p = paired_now()

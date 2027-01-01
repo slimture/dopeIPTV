@@ -28,7 +28,16 @@ Scopes (``allows``): ``watch`` within ``record`` within ``admin``;
 beside one of the ladder's, and ``admin`` holds it anyway (``shaped``). A
 kids device is never more than ``watch`` - or, an Xtream login's,
 ``xtream`` alone (``parse_one``) -, whatever its record says: never
-``control``.
+``control``, never ``recordings``.
+
+``recordings`` - "May see recordings" - stands beside ``watch`` the same
+way: the server's finished recordings, its jobs and its rules seen and
+played, nothing made. ``record`` and ``admin`` hold it anyway and a client
+is told it only beside ``watch`` (``told``); kept under ``record``, it is
+what stays when ``record`` is taken away. Off for a device paired now
+unless its code gave it; the devices paired before there was such a right
+- each that watched saw the recordings - were given it once, as the server
+first ran (``DeviceStore.carry_recordings``, K_CARRIED).
 
 Two kinds are made by the admin rather than paired (section 11.3 and 12.1):
 a **metrics token** (kind ``metrics``, scope ``metrics``: a token as above,
@@ -64,7 +73,7 @@ only its SHA-256 kept, every key's compared in constant time
 
 A fourth is paired from a web browser with the same code (the web player,
 services/web_player.py): a **browser** (kind ``browser``, scope ``watch``
-alone, a kids device as any other). It has no token: what its requests
+- and ``recordings``, where it may -, a kids device as any other). It has no token: what its requests
 are signed with is derived on both sides from the pairing (core/server_pair
 ``web_key``) and never crosses the network, so the server keeps it itself -
 in ``token_sha256``, as 64 hex digits (``DeviceStore.add_browser``) - and
@@ -93,11 +102,16 @@ from typing import Any, Callable
 from . import num, outside_text, safe_json
 
 K_DEVICES = "nerd_server_devices"
+#: Set once the devices paired before ``recordings`` was a right of its own
+#: were given it (``DeviceStore.carry_recordings``).
+K_CARRIED = "nerd_server_devices_rec"
 #: Every scope there is, and the ladder of the first three.
-SCOPES = ("watch", "record", "admin", "metrics", "xtream", "control", "subsonic")
+SCOPES = ("watch", "record", "admin", "metrics", "xtream", "control", "subsonic", "recordings")
 LADDER = ("watch", "record", "admin")
 #: Changing the server's own window's channel (services/server_host.py).
 CONTROL = "control"
+#: Seeing and playing the server's recordings (services/server_rec.py).
+RECORDINGS = "recordings"
 KINDS = ("desktop", "phone", "tablet", "apple-tv", "android-tv", "web", "cli", "xtream",
          "metrics", "subsonic", "browser", "other")
 #: A web browser paired with the web player (services/web_player.py).
@@ -264,20 +278,31 @@ def clean_scopes(value: Any) -> tuple[str, ...]:
 
 
 def shaped(scopes: tuple[str, ...]) -> tuple[str, ...]:
-    """*scopes* as a device may hold them: ``control`` only beside one of
-    the ladder's (alone it opens nothing it could use)."""
-    if CONTROL in scopes and not any(s in LADDER for s in scopes):
-        return tuple(s for s in scopes if s != CONTROL)
+    """*scopes* as a device may hold them: ``control`` and ``recordings``
+    only beside one of the ladder's (alone they open nothing it could use)."""
+    if not any(s in LADDER for s in scopes):
+        return tuple(s for s in scopes if s not in (CONTROL, RECORDINGS))
+    return scopes
+
+
+def told(scopes: tuple[str, ...]) -> tuple[str, ...]:
+    """*scopes* as a client is told them: ``recordings`` beside ``watch``
+    alone - ``record`` and ``admin`` say it themselves."""
+    if "record" in scopes or "admin" in scopes:
+        return tuple(s for s in scopes if s != RECORDINGS)
     return scopes
 
 
 def allows(scopes: Any, need: str) -> bool:
     """Whether *scopes* open *need*: ``watch`` within ``record`` within
-    ``admin``; ``control`` itself or ``admin``; ``metrics``, ``xtream`` and
+    ``admin``; ``control`` itself or ``admin``; ``recordings`` itself,
+    ``record`` or ``admin``; ``metrics``, ``xtream`` and
     ``subsonic`` only themselves."""
     have = shaped(clean_scopes(scopes))
     if need == CONTROL:
         return CONTROL in have or "admin" in have
+    if need == RECORDINGS:
+        return any(s in have for s in (RECORDINGS, "record", "admin"))
     if need in LADDER:
         ranks = [LADDER.index(s) for s in have if s in LADDER]
         return bool(ranks) and max(ranks) >= LADDER.index(need)
@@ -291,6 +316,13 @@ def may_get_record(dev: Any) -> bool:
     anyway)."""
     return not dev.kids and dev.kind != BROWSER and "admin" not in dev.scopes and \
         any(s in ("watch", "record") for s in dev.scopes)
+
+
+def may_get_recordings(dev: Any) -> bool:
+    """Whether the admin may give device *dev* ``recordings`` or take it
+    away: one that watches and is no child's, a web browser too - never a
+    login, nor one that records or runs the server (it sees them anyway)."""
+    return not dev.kids and "watch" in dev.scopes
 
 
 def today(clock: Callable[[], float] = time.time) -> str:
@@ -321,7 +353,7 @@ class Device:
     def public(self) -> dict[str, Any]:
         """What a client is told of it - never its token's hash."""
         return {"id": self.id, "name": self.name, "kind": self.kind,
-                "scopes": list(self.scopes), "kids": self.kids, "created": self.created,
+                "scopes": list(told(self.scopes)), "kids": self.kids, "created": self.created,
                 "seen": self.seen or None, "profile": self.profile or None,
                 "viewer": self.viewer or None}
 
@@ -525,13 +557,16 @@ class DeviceStore:
                         token_hash(key))
         return dev, shown(key)
 
-    def add_browser(self, name: Any, kids: bool, profile: str, key_hex: str) -> Device:
-        """A web browser paired with the web player: scope ``watch`` alone,
-        whatever the code offered; *key_hex* the key its requests are signed
+    def add_browser(self, name: Any, kids: bool, profile: str, key_hex: str,
+                    recordings: bool = False) -> Device:
+        """A web browser paired with the web player: scope ``watch`` -
+        with *recordings* that too -, whatever more the code offered;
+        *key_hex* the key its requests are signed
         with (core/server_pair.web_key, as 64 hex digits). Full as ``add``."""
         if not _HASH.fullmatch(key_hex or ""):
             raise ValueError("not a browser's key")
-        return self._put(clean_name(name, "Web browser"), BROWSER, ("watch",), kids, profile,
+        return self._put(clean_name(name, "Web browser"), BROWSER,
+                         ("watch", RECORDINGS) if recordings else ("watch",), kids, profile,
                          key_hex)
 
     def _put(self, name: Any, kind: Any, scopes: Any, kids: bool, profile: str,
@@ -603,6 +638,44 @@ class DeviceStore:
                     self._write(have)
                 return have[i]
         return None
+
+    def set_recordings(self, did: str, on: bool) -> Device | None:
+        """Whether the device may see and play the server's recordings
+        (``recordings``), as the admin chose after pairing: its record now,
+        or None for no such device. ValueError for one it is not asked of
+        (``may_get_recordings``)."""
+        with self.lock:
+            have = self.devices()
+            for i, d in enumerate(have):
+                if d.id != did:
+                    continue
+                if not may_get_recordings(d):
+                    raise ValueError("only a device that watches, and is no child's, is asked")
+                rest = [s for s in d.scopes if s != RECORDINGS]
+                have[i] = replace(d, scopes=clean_scopes([*rest, RECORDINGS] if on else rest))
+                if have[i] != d:
+                    self._write(have)
+                return have[i]
+        return None
+
+    def carry_recordings(self) -> int:
+        """Once per server, as it first runs with ``recordings`` a right of
+        its own: each device paired before - every one that watches and is
+        no child's saw the recordings - given it, one that records too (it
+        keeps them should ``record`` be taken away). How many were; never
+        again, so what the admin takes away stays taken."""
+        with self.lock:
+            if self.settings.value(K_CARRIED, ""):
+                return 0
+            have = self.devices()
+            new = [replace(d, scopes=clean_scopes([*d.scopes, RECORDINGS]))
+                   if not d.kids and any(s in ("watch", "record") for s in d.scopes) else d
+                   for d in have]
+            given = sum(a != b for a, b in zip(have, new, strict=True))
+            self.settings.setValue(K_CARRIED, "1")
+            if given:
+                self._write(new)
+            return given
 
     def set_viewer(self, did: str, profile: str, stamp: str = "") -> Device | None:
         """The profile device *did* watches as (services/server_continue.py)

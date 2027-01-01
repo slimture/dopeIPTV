@@ -208,7 +208,7 @@ def test_a_device_away_ends_its_own_session_at_once(watching, monkeypatch):  # n
 
 def test_away_the_internet_s_way_answers_with_the_hidden_name(served, monkeypatch):
     _home, api, _host, settings = served
-    p = _paired(api)
+    p = _paired(api, "record")
     api.set_remote(True, remote_find.master(settings))
     away = _away_paired(api, p)
     _from_outside(monkeypatch)

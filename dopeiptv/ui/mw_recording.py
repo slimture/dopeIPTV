@@ -1992,6 +1992,7 @@ class _RecordingMixin(_TimeshiftMixin):
             os.path.dirname(path),
             name + os.path.splitext(path)[1]), current=path)
         try:
+            self.rec.info_ahead(path, new_path)
             os.rename(path, new_path)
             self.rec.move_info(path, new_path)   # keep the info sidecar attached
             self._rec_file_moved(path, new_path)
@@ -2051,6 +2052,7 @@ class _RecordingMixin(_TimeshiftMixin):
                 dest = free_path(
                     os.path.join(target, os.path.basename(it["_path"])),
                     current=it["_path"])
+                self.rec.info_ahead(it["_path"], dest)
                 shutil.move(it["_path"], dest)
                 self.rec.move_info(it["_path"], dest)
                 self._rec_file_moved(it["_path"], dest)
@@ -2137,6 +2139,13 @@ class _RecordingMixin(_TimeshiftMixin):
             keep.setCheckable(True)
             keep.setChecked(bool(it.get("_keep")))
             keep.toggled.connect(partial(self._rec_set_keep, items))
+            # Hidden from the home server's devices: where there is a server
+            # here, or one hidden already.
+            if it.get("_hidden") or self._rec_srv_api() is not None:
+                hide = m.addAction(tr("rec_hide"))
+                hide.setCheckable(True)
+                hide.setChecked(bool(it.get("_hidden")))
+                hide.toggled.connect(partial(self._rec_set_hidden, items))
             m.addAction(tr("btn_open_folder"),
                         partial(self._rec_open_folder_of, it))
             # Subtitles made from the recording's own sound (mw_whisper).
@@ -2181,6 +2190,32 @@ class _RecordingMixin(_TimeshiftMixin):
             if path:
                 self.rec.set_keep(path, on)
                 it["_keep"] = bool(on)
+        cur = self.cat_list.currentItem()
+        if self.mode == "rec":
+            self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)
+
+    def _rec_srv_api(self) -> Any:
+        """This window's own running home server's API, or None."""
+        from .set_home_devices import api_of
+        return api_of(self)
+
+    def _rec_set_hidden(self, items: list[dict], on: bool) -> None:
+        """The recordings picked hidden from the home server's devices - every
+        one but an admin's - or shown to them again (their sidecar's
+        ``hidden``)."""
+        failed = False
+        for it in items:
+            path = str(it.get("_path") or "")
+            if path and self.rec.set_hidden(path, on):
+                it["_hidden"] = bool(on)
+            else:
+                failed = True
+        api = self._rec_srv_api()
+        if api is not None:
+            from ..services.server_rec import hidden_changed
+            hidden_changed(api)
+        if failed:
+            message_box.warning(self, tr("rec_hide"), tr("rec_hide_failed"))
         cur = self.cat_list.currentItem()
         if self.mode == "rec":
             self._load_items(cur.data(Qt.ItemDataRole.UserRole) if cur else None)

@@ -2339,15 +2339,16 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
                     if scope not in ("watch", "record", "admin") \
                             or not isinstance(body.get("kids", False), bool) \
                             or not isinstance(body.get("away", False), bool) \
-                            or not isinstance(body.get("control", False), bool):
-                        raise ValueError('"scope" is watch, record or admin; "kids", "away" '
-                                         'and "control" true or false')
+                            or not isinstance(body.get("control", False), bool) \
+                            or not isinstance(body.get("recordings", False), bool):
+                        raise ValueError('"scope" is watch, record or admin; "kids", "away", '
+                                         '"control" and "recordings" true or false')
                     profile = body.get("profile", "")
                     # "Also from away": asked here, on the server's own
                     # computer alone; in force once the device has paired.
                     # "May control what plays on the server computer" (services/
                     # server_host.py): never a child's device.
-                    scopes = (scope, "control") if body.get("control") is True else (scope,)
+                    scopes = (scope, *(s for s in ("control", "recordings") if body.get(s) is True))
                     api.new_pairing(scopes, bool(body.get("kids")), by="the server's page",
                                     profile=profile if isinstance(profile, str) else "",
                                     away=bool(body.get("away")))
@@ -2357,7 +2358,8 @@ def _make_handler(server: HomeServer) -> type[BaseHTTPRequestHandler]:
             if offer is not None:
                 state.update(code=offer.code, left=offer.left(time.time()),
                              scope=offer.scopes[0] if offer.scopes else "", kids=offer.kids,
-                             away=offer.away, control="control" in offer.scopes)
+                             away=offer.away, control="control" in offer.scopes,
+                             recordings="recordings" in offer.scopes)
                 if server.config.web:
                     # The web player's own address: a browser pairs with the code too.
                     state["web"] = server.for_others(self._base()) + "/web/"

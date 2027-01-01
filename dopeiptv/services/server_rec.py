@@ -13,9 +13,10 @@ with the household's rules (``series_rules_<source id>``), which that
 recorder looks through.
 
 **What a request may do** (section 8.4; the maintainer's decision 3):
-``watch`` lists the finished recordings and plays them (``Range``), lists
-the jobs and the rules; ``record`` makes, changes and cancels jobs and makes
-and removes rules; deleting a recording needs ``admin``. A kids device gets
+``recordings`` - beside ``watch``, or ``record`` and ``admin`` that hold it -
+lists the finished recordings and plays them (``Range``), lists the jobs and
+the rules; ``record`` makes, changes and cancels jobs and makes and removes
+rules; deleting a recording, and hiding one, needs ``admin``. A kids device gets
 none of it (``403 kids``): a kids profile plays no recording in the app
 (ui/mw_profiles.KIDS_NEVER), so its device does not either.
 
@@ -27,6 +28,14 @@ server lets them out) and the rules on one - a rule on any channel is the
 admin's alone to see and remove -, and of the recordings only those whose
 sidecar names a channel of its lineup, or none at all; one outside it is a
 404 as if it were not there.
+
+**Hidden** (``hide``, ``PATCH recordings/<id> {"hidden"}``): a recording the
+person hides is listed, played and named to no device but an admin's - nor
+the job that made it, in the web player, a virtual channel or a shared
+folder -, and one being read ends within ALIVE_S. Kept in its sidecar
+(core/recording ``set_hidden``). Every 404 of a recording says GONE
+(``recording_gone``), whether it was deleted, hidden or never one the device
+saw.
 
 **Recordings** are the recordings folder's video files, finished ones only
 (never one being recorded, saved as MP4 or written in the last
@@ -76,7 +85,7 @@ import threading
 import time
 import unicodedata
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Protocol
 
 from ..core import num, outside_text
@@ -85,7 +94,11 @@ from ..core.privacy import for_log
 from ..core.restream import write_media
 
 #: What info's capabilities gain with this.
-CAPABILITIES = ("recordings", "recordings_play", "rules")
+CAPABILITIES = ("recordings", "recordings_play")
+#: And for a device that records: making jobs and rules; for an admin:
+#: hiding a recording from the other devices.
+RECORD_CAPABILITIES = ("rules",)
+ADMIN_CAPABILITIES = ("recordings_hide",)
 #: A listing waits this long at most for the lengths of its page; the rest
 #: are there the next time it is asked for.
 LENGTH_WAIT_S = 1.0
@@ -217,10 +230,13 @@ class Recording:
     size: int
     ext: str
     changed: int = 0
+    #: Hidden by the person from every device but an admin's.
+    hidden: bool = False
 
-    def view(self, length: float | None = None) -> dict[str, Any]:
+    def view(self, length: float | None = None, admin: bool = False) -> dict[str, Any]:
+        """As a client is told it - whether it is hidden an *admin* alone."""
         folder = os.path.dirname(self.rel).replace(os.sep, "/")
-        return {"id": self.rid, "title": self.title, "channel": self.channel,
+        return {**({"hidden": self.hidden} if admin else {}), "id": self.rid, "title": self.title, "channel": self.channel,
                 "start": self.start, "length": length, "size": self.size,
                 "format": self.ext.lstrip("."), "folder": folder}
 
@@ -270,7 +286,7 @@ def finished(root: str, busy: set[str], ids: RecIds, now: float | None = None,
             out.append(Recording(ids.of(rel), p, rel,
                                  str(info.get("title") or os.path.splitext(n)[0])[:TITLE_MAX],
                                  str(info.get("channel") or ""), start, int(st.st_size), ext,
-                                 int(st.st_mtime)))
+                                 int(st.st_mtime), info.get("hidden") is True))
     return sorted(out, key=lambda r: r.start, reverse=True)
 
 
@@ -372,15 +388,45 @@ def lengths_of(api: Any) -> Lengths:
     return api.__dict__.setdefault("_rec_lengths", Lengths())
 
 
+#: The code of a 404 for a recording a device may no longer have: deleted,
+#: hidden or never seen by it - the same for each, so that it never says that
+#: one is there but hidden.
+GONE = "recording_gone"
+
+
+def gone() -> Exception:
+    return _api_error(404, GONE, "no such recording")
+
+
+def _need_right(dev: Any) -> None:
+    """A 403 for a device that may not see the recordings."""
+    _no_kids(dev)
+    if not dev.may("recordings"):
+        raise _api_error(403, "scope", "this device may not see the recordings")
+
+
+def may_read_on(api: Any, did: str, path: str) -> bool:
+    """Whether device *did* may go on reading the recording at *path*: still
+    paired, its right not taken away, the recording not hidden from it
+    since."""
+    from ..core.recording import is_hidden
+    now = api.store.get(did)
+    return now is not None and not now.kids and bool(now.may("recordings")) \
+        and (bool(now.may("admin")) or not is_hidden(path))
+
+
 def seen_recording(api: Any, dev: Any, rid: str) -> Recording:
     """The finished recording *rid* as *dev* sees it, else a 404 (a 403 for
-    a kids device)."""
-    _no_kids(dev)
+    a kids device or one without the right)."""
+    from ..core.recording import is_hidden
+    _need_right(dev)
     item = next((r for r in listing(api) if r.rid == rid), None)
     if item is None:
         item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
-    if item is None or not Seen(api, dev).recording(item):
-        raise _api_error(404, "not_found", "no such recording")
+    # The listing is kept a while: hidden since is asked of the file itself.
+    if item is None or not Seen(api, dev).recording(item) \
+            or not (dev.may("admin") or not is_hidden(item.path)):
+        raise gone()
     return item
 
 
@@ -389,6 +435,32 @@ def forget_listing(api: Any) -> None:
     if isinstance(keep, _Listing):
         with keep.lock:
             keep.at = -1e18
+
+
+def hidden_changed(api: Any) -> None:
+    """A recording was hidden or shown again (here, or in the host's own
+    window): what is listed is made again, the shared folders' too."""
+    forget_listing(api)
+    shelf = getattr(api, "library", None)
+    if shelf is not None:
+        shelf.rescan()
+
+
+def hide(api: Any, rid: str, hidden: bool, by: Any) -> Recording:
+    """Recording *rid* hidden from every device but an admin's, or shown
+    again, as the admin *by* chose: the recording now."""
+    item = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+    if item is None:
+        raise gone()
+
+    def keep(ctx: RecCtx) -> bool:
+        return bool(ctx.rec.set_hidden(item.path, hidden))
+    if not call(api, keep):
+        raise _api_error(409, "conflict", "the recordings folder could not be written")
+    hidden_changed(api)
+    log.info("server: a recording %s by %s - %s", "hidden" if hidden else "shown again",
+             by.name, for_log(item.title))
+    return replace(item, hidden=hidden)
 
 
 def call(api: Any, fn: Callable[[RecCtx], Any]) -> Any:
@@ -549,6 +621,7 @@ class Seen:
 
     def __init__(self, api: Any, dev: Any) -> None:
         self.all = bool(dev.may("admin"))
+        self.recordings = bool(dev.may("recordings")) and not dev.kids
         chans = [] if self.all else list(api.lineup_for(dev))
         self.keys = {(str(c.source), str(c.stream)) for c in chans}
         self.names = {str(c.name).casefold() for c in chans}
@@ -572,12 +645,13 @@ class Seen:
         return key not in (None, "") and (source, str(key)) in self.keys
 
     def recording(self, r: "Recording") -> bool:
-        return recording_visible(r.channel, self.all, self.names)
+        return self.recordings and recording_visible(r.channel, self.all, self.names, r.hidden)
 
 
-def recording_visible(channel: str, admin: bool, names: set[str]) -> bool:
-    """A virtual channel and a direct play have the same recording restrictions."""
-    return admin or not channel or channel.casefold() in names
+def recording_visible(channel: str, admin: bool, names: set[str], hidden: bool) -> bool:
+    """A virtual channel and a direct play have the same recording
+    restrictions (``recordings`` is the caller's to ask)."""
+    return admin or (not hidden and (not channel or channel.casefold() in names))
 
 
 #: A job over, whose file may be among the recordings.
@@ -589,27 +663,30 @@ def _same(path: str) -> str:
 
 
 def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[tuple[dict[str, Any], str]]:
-    """The jobs *seen* sees, each with the file it left ("" for none, or
-    one that plays privately)."""
+    """The jobs *seen* sees, each with the file it left ("" for none)."""
     out = []
     for j in list(ctx.rec.jobs):
         if seen is not None and not seen.job(j):
             continue
         view = job_view(j, ctx.who)
-        path = str(j.get("path") or "") if view["state"] in OVER and not view["private"] else ""
+        path = str(j.get("path") or "") if view["state"] in OVER else ""
         out.append((view, path))
     return sorted(out, key=lambda x: (x[0]["start"], x[0]["id"]))
 
 
 def jobs_answer(api: Any, dev: Any) -> list[dict[str, Any]]:
     """``GET jobs``: each that is over with the id of its recording, once
-    that is listed and *dev* sees it."""
+    that is listed and *dev* sees it. One whose recording is hidden from
+    *dev* is not there at all: its title would say what was hidden."""
+    from ..core.recording import is_hidden
     seen = Seen(api, dev)
     rows = call(api, lambda ctx: _jobs(ctx, seen))
+    if not seen.all:
+        rows = [(view, path) for view, path in rows if not path or not is_hidden(path)]
     if any(path for _v, path in rows):
         rids = {_same(r.path): r.rid for r in listing(api) if seen.recording(r)}
         for view, path in rows:
-            if path:
+            if path and not view["private"]:
                 view["recording"] = rids.get(_same(path))
     return [view for view, _path in rows]
 
@@ -870,18 +947,17 @@ def _no_kids(dev: Any) -> None:
         raise _api_error(403, "kids", "not for a kids device")
 
 
-def _still_yours(h: Any, dev: Any) -> Callable[[], bool]:
-    """Whether the device reading a recording may still read it: its token
-    not revoked or replaced, still one that watches and no kids device - a
-    recording of hours ends with the pairing, as the library's files do."""
+def _still_yours(h: Any, dev: Any, path: str) -> Callable[[], bool]:
+    """Whether the device reading the recording at *path* may still read it:
+    its token not revoked or replaced, its right not taken away, no kids
+    device, the recording not hidden from it since - a recording of hours ends with the pairing, as the library's files do."""
     api = h.api
     token, who = str(getattr(h, "_token_now", "") or ""), str(h.client_address[0])
 
     def alive() -> bool:
         if not api.holds(dev, token, who):
             return False
-        now = dev if getattr(dev, "local", False) else api.store.get(dev.id)
-        return now is not None and bool(now.may("watch")) and not now.kids
+        return bool(getattr(dev, "local", False)) or may_read_on(api, dev.id, path)
     return alive
 
 
@@ -894,16 +970,16 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     if first == "recordings":
         if not rest:
             h._only(method, "GET")
-            h._need(dev, "watch")
-            _no_kids(dev)
+            _need_right(dev)
             seen = Seen(api, dev)
             items = [r for r in listing(api) if seen.recording(r)]
             folder = q.get("folder")
             if folder is not None:
                 items = [r for r in items if r.view()["folder"] == folder]
-            page = paged(items, [f"{r.rid}\t{r.size}" for r in items], q)
+            page = paged(items, [f"{r.rid}\t{r.size}" + ("\th" if r.hidden else "")
+                                 for r in items], q)
             part = page["items"]
-            page["items"] = [r.view(s) for r, s in zip(part, lengths_of(api).of(part),
+            page["items"] = [r.view(s, seen.all) for r, s in zip(part, lengths_of(api).of(part),
                                                            strict=True)]
             h._send(200, page)
             return True
@@ -912,14 +988,13 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             raise _api_error(404, "not_found", "no such thing")
         if what == "file":
             h._only(method, "GET", "HEAD")
-            h._need(dev, "watch")
             item = seen_recording(api, dev, rid)
             with api.home.media_traffic.reading(h, dev, "recording"):
-                serve_file(h, item, head=method == "HEAD", alive=_still_yours(h, dev))
+                serve_file(h, item, head=method == "HEAD", 
+                           alive=_still_yours(h, dev, item.path))
             return True
         if what == "play":
             h._only(method, "POST")
-            h._need(dev, "watch")
             item = seen_recording(api, dev, rid)
             from . import server_library
             out = server_library.start_play(h, dev, item.rid, item.path)
@@ -927,31 +1002,37 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
             h._send(201, {**out, "length": None if length is None else round(length),
                           "resume": None})
             return True
-        h._only(method, "DELETE")
+        h._only(method, "PATCH", "DELETE")
         h._need(dev, "admin")
         _no_kids(dev)
-        gone = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
-        if gone is None:
-            raise _api_error(404, "not_found", "no such recording")
+        if method == "PATCH":
+            body = h._read_body() or {}
+            if set(body) != {"hidden"} or not isinstance(body["hidden"], bool):
+                raise _api_error(422, "invalid", "hidden is true or false", field="hidden")
+            kept = hide(api, rid, body["hidden"], dev)
+            h._send(200, kept.view(lengths_of(api).of([kept])[0], admin=True))
+            return True
+        target = next((r for r in listing(api, fresh=True) if r.rid == rid), None)
+        if target is None:
+            raise gone()
 
         def delete(ctx: RecCtx) -> None:
-            if _same(gone.path) in busy_paths(ctx.rec):
+            if _same(target.path) in busy_paths(ctx.rec):
                 raise _api_error(409, "conflict", "it is being written")
             try:
-                ctx.rec.delete_recording(gone.path)
+                ctx.rec.delete_recording(target.path)
             except OSError as e:
                 raise _api_error(409, "conflict", "it could not be deleted") from e
         call(api, delete)
         forget_listing(api)
-        log.info("server: a recording deleted by %s - %s", dev.name, for_log(gone.title))
+        log.info("server: a recording deleted by %s - %s", dev.name, for_log(target.title))
         h._send(204, None)
         return True
     if first == "jobs":
         if not rest:
             h._only(method, "GET", "POST")
             if method == "GET":
-                h._need(dev, "watch")
-                _no_kids(dev)
+                _need_right(dev)
                 h._send(200, {"items": jobs_answer(api, dev)})
                 return True
             h._need(dev, "record")
@@ -979,8 +1060,7 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
         if not rest:
             h._only(method, "GET", "POST")
             if method == "GET":
-                h._need(dev, "watch")
-                _no_kids(dev)
+                _need_right(dev)
                 h._send(200, {"items": rules(api, q.get("source"), Seen(api, dev))})
                 return True
             h._need(dev, "record")

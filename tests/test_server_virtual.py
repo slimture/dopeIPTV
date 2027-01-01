@@ -228,7 +228,13 @@ def test_recording_uses_existing_visibility_without_opening_a_source(tv, tmp_pat
         assert tv.client.call("GET", ROOT)[2]["items"] == []
     tv.home.lineup()  # An independent request has loaded the source's channels.
     monkeypatch.setattr(tv.home.share, "channels", lambda _: pytest.fail("tried the provider"))
+    assert tv.client.call("HEAD", tv.url)[0] == 404, "the device may not see the recordings"
+    tv.api.store.set_recordings(tv.did, True)
     assert tv.client.call("HEAD", tv.url)[0] == 200
+    from dopeiptv.core.recording import RecordingManager
+    for hidden, status in ((True, 404), (False, 200)):
+        assert RecordingManager.__new__(RecordingManager).set_hidden(video.path, hidden)
+        assert tv.client.call("HEAD", tv.url)[0] == status
     tv.rec.jobs.append({"status": "recording", "path": video.path})
     assert tv.client.call("HEAD", tv.url)[0] == 404
     tv.rec.jobs.clear()

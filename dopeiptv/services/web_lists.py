@@ -64,7 +64,7 @@ def info(api: Any, dev: Any) -> dict[str, Any]:
             sections.append(name)
     if server_library.shelf_of(api) is not None:
         sections.append("files")
-    if not dev.kids:
+    if not dev.kids and dev.may("recordings"):
         sections.append("recordings")
     return {"server": {"name": api.name}, "sections": sections,
             "device": {"id": dev.id, "name": dev.name, "kids": dev.kids}}
@@ -113,6 +113,8 @@ def answer(api: Any, dev: Any, route: str, raw: str) -> dict[str, Any] | None:
     if route == "recordings":
         if dev.kids:
             raise ApiError(403, "kids", "not for a kids device")
+        if not dev.may("recordings"):
+            raise ApiError(403, "scope", "this browser may not see the recordings")
         seen = server_rec.Seen(api, dev)
         items = [r.view() for r in server_rec.listing(api) if seen.recording(r)]
         items.sort(key=lambda v: -int(v.get("start") or 0))

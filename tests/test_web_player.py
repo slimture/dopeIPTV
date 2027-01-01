@@ -214,7 +214,8 @@ def test_a_browser_pairs_by_the_code_alone_and_watches_alone(web):
     assert _hello(home)["code"] is False
     did, key = _pair(home, api)
     dev = api.store.get(did)
-    assert dev.kind == sd.BROWSER and dev.scopes == ("watch",), "watch alone, whatever was offered"
+    assert dev.kind == sd.BROWSER and dev.scopes == ("watch", "recordings"), \
+        "watch alone, whatever was offered - and the recordings, which the code let it see"
     assert dev.token_sha256 == key and api.pairing.live() is None, "the code is spent"
     assert api.store.by_token(key) is None, "its key opens nothing of the API"
     stored = settings.values["nerd_server_devices"]

@@ -4,8 +4,9 @@ is in plain words (``kind_words``: the dopeIPTV app on a phone, a web
 browser, an IPTV app's login...), what it may do (``may_words``), a
 child's, and when it was last used (``used_words``, from the day the
 server keeps) -, Remove… at its end (never on this computer's own), and
-under one that watches and is no child's two switches: "May record on
-the server" (server_devices.may_get_record) and "May control what plays on
+under one that watches and is no child's its switches: "May record on
+the server" (server_devices.may_get_record), "May see recordings" - on and
+held where it records, which holds it - and "May control what plays on
 the server computer" (server_admin.may_get_control). Drawn again only when
 the devices changed - what a switch says left out of that, each set where
 it stands - so a button under the keyboard stays where it is.
@@ -123,25 +124,29 @@ def _today() -> str:
 
 class DeviceRows(QWidget):
     """The devices, a row each, under a line of what happened (``says``).
-    *remove* (device), *control* and *record* (device, wanted, its switch)
-    are the backend's; *may_control* whether a device has the switch (by default
+    *remove* (device), *control*, *record* and *recordings* (device, wanted,
+    its switch) are the backend's; *may_control* whether a device has the switch (by default
     server_admin.may_get_control); *on_shown* is called as it comes into
     sight."""
 
     def __init__(self, remove: Callable[[Any], None],
                  control: Callable[[Any, bool, Any], None],
                  record: Callable[[Any, bool, Any], None],
+                 recordings: Callable[[Any, bool, Any], None],
                  may_control: Callable[[Any], bool] | None = None,
                  today: Callable[[], str] = _today, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._remove, self._control, self._record = remove, control, record
+        self._recordings = recordings
         self._may_control = may_control
         self._today = today
         self.on_shown: Callable[[], None] | None = None
         self._key: tuple = ()
-        #: Each device's control switch, by its id, and its recording one.
+        #: Each device's control switch, by its id, its recording one and
+        #: the one for seeing recordings.
         self.switches: dict[str, Any] = {}
         self.rec_switches: dict[str, Any] = {}
+        self.see_switches: dict[str, Any] = {}
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(0)
@@ -176,6 +181,12 @@ class DeviceRows(QWidget):
         from ..core.server_devices import may_get_record
         return may_get_record(dev)
 
+    @staticmethod
+    def may_see(dev: Any) -> bool:
+        """Whether *dev* has the switch for seeing recordings."""
+        from ..core.server_devices import may_get_record, may_get_recordings
+        return may_get_recordings(dev) or may_get_record(dev)
+
     def show_devices(self, devs: list, own: str = "") -> bool:
         """The devices as last asked - *own* this computer's, without
         Remove or a switch. True when they were drawn again."""
@@ -183,7 +194,7 @@ class DeviceRows(QWidget):
             return False
         today = self._today()
         key = tuple((x.id, x.name, x.kind, self.may_record(x) or tuple(
-                         s for s in x.scopes if s != "control"),
+                         s for s in x.scopes if s not in ("control", "recordings")),
                      bool(x.kids), x.seen) for x in devs) + (own, today)
         if key == self._key:
             for x in devs:
@@ -193,9 +204,10 @@ class DeviceRows(QWidget):
                         sw.blockSignals(True)
                         sw.setChecked(scope in x.scopes)
                         sw.blockSignals(False)
+                self._see_stands(x)
             return False
         self._key = key
-        self.switches, self.rec_switches = {}, {}
+        self.switches, self.rec_switches, self.see_switches = {}, {}, {}
         while self.lay.count() > 1:
             item = self.lay.takeAt(1)
             w = item.widget() if item is not None else None
@@ -243,11 +255,29 @@ class DeviceRows(QWidget):
             ctl, self.rec_switches[dev.id] = self._switch_line(
                 dev, "hs_dev_record", "record", self._record)
             col.addLayout(ctl)
+        if not mine and self.may_see(dev):
+            ctl, self.see_switches[dev.id] = self._switch_line(
+                dev, "hs_dev_recordings", "recordings", self._recordings)
+            col.addLayout(ctl)
+            self._see_stands(dev)
         if switch:
             ctl, self.switches[dev.id] = self._switch_line(
                 dev, "srv_pair_control", "control", self._control)
             col.addLayout(ctl)
         return row
+
+    def _see_stands(self, dev: Any) -> None:
+        """The switch for seeing recordings as *dev* has it: on and held
+        where it records, its own otherwise - one the server is asked about
+        now left alone."""
+        sw = self.see_switches.get(dev.id)
+        if sw is None or sip.isdeleted(sw) or sw.property("asking"):
+            return
+        records = "record" in dev.scopes
+        sw.blockSignals(True)
+        sw.setChecked(records or "recordings" in dev.scopes)
+        sw.blockSignals(False)
+        sw.setEnabled(not records)
 
     def _switch_line(self, dev: Any, key: str, scope: str,
                      change: Callable[[Any, bool, Any], None]) -> tuple[QHBoxLayout, Any]:
@@ -272,6 +302,12 @@ class DeviceRows(QWidget):
         return line, on
 
     @staticmethod
+    def ask(switch: Any) -> None:
+        """A switch held while the server is asked."""
+        switch.setProperty("asking", True)
+        switch.setEnabled(False)
+
+    @staticmethod
     def settle(switch: Any, want: bool, ok: bool) -> None:
         """A switch let go once the server answered: put back where
         it was where the server refused."""
@@ -281,4 +317,5 @@ class DeviceRows(QWidget):
             switch.blockSignals(True)
             switch.setChecked(not want)
             switch.blockSignals(False)
+        switch.setProperty("asking", False)
         switch.setEnabled(True)

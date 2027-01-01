@@ -536,7 +536,8 @@ class _Conn(http.client.HTTPSConnection):
 
 
 _CODES = {"scope": SCOPE, "kids": KIDS, "cursor_expired": CONFLICT, "conflict": CONFLICT,
-          "connection_limit": FULL, "busy_tuner": CONFLICT, "not_found": NOT_FOUND,
+          "connection_limit": FULL, "busy_tuner": CONFLICT, "not_found": NOT_FOUND, "recording_gone": NOT_FOUND,
+         
           "invalid": INVALID, "disk_full": DISK_FULL, "devices_full": DEVICES_FULL, "pairing_expired": EXPIRED,
           "pair_refused": REFUSED, "too_many": BUSY, "starting": BUSY, "unavailable": BUSY,
           "no_data": NO_DATA, "private_unavailable": PRIVATE, "too_many_sessions": CONFLICT}
@@ -1336,6 +1337,8 @@ class Recording:
     size: int
     format: str
     folder: str
+    #: Hidden from the other devices: told an admin alone, None else.
+    hidden: bool | None = None
 
 
 def read_recordings(answer: Any) -> tuple[list[Recording], str | None]:
@@ -1350,7 +1353,8 @@ def read_recordings(answer: Any) -> tuple[list[Recording], str | None]:
         out.append(Recording(rid, text(r.get("title")) or rid, text(r.get("channel")),
                              _whole(r.get("start"), 0, 10 ** 11) or 0,
                              _whole(r.get("length"), 0, 10 ** 7), _whole(r.get("size")) or 0,
-                             str(fmt), text(r.get("folder"), 255)))
+                             str(fmt), text(r.get("folder"), 255),
+                             r["hidden"] if isinstance(r.get("hidden"), bool) else None))
     return out, _cursor(answer)
 
 
@@ -1810,6 +1814,12 @@ def library_episodes(paired: Paired, sid: str) -> list[LibItem]:
     if not _LSID.fullmatch(sid or ""):
         raise LinkError(NOT_FOUND)
     return read_lib_episodes(request(paired, "GET", f"/api/v1/library/series/{sid}"))
+
+
+def hide_recording(paired: Paired, rid: str, hidden: bool) -> None:
+    """A recording on the server hidden from every device but an admin's, or
+    shown again (``admin``)."""
+    request(paired, "PATCH", f"/api/v1/recordings/{rid}", {"hidden": bool(hidden)})
 
 
 def delete_recording(paired: Paired, rid: str) -> None:
