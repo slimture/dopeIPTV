@@ -12,21 +12,20 @@
 
 <hr>
 
-<h3 align="center">One computer, every screen</h3>
+<p align="center">
+  <b>One computer, every screen</b><br>
+  The <a href="https://dopeiptv.org/server/?ref=github">home server</a> sends your channels, recordings and films to every screen in the house.
+</p>
 
-<p align="center">The <a href="https://dopeiptv.org/server/?ref=github">home server</a> sends your channels, recordings and films to every screen in the house.</p>
+<p align="center">
+  <b>A player made for live TV</b><br>
+  <a href="https://dopeiptv.org/player/?ref=github">dopeplayer</a> is written from scratch. In <a href="https://dopeiptv.org/player/tech/?ref=github">our tests</a> it uses less CPU than FFmpeg for H.264 and HEVC.
+</p>
 
-<br>
-
-<h3 align="center">A player made for live TV</h3>
-
-<p align="center"><a href="https://dopeiptv.org/player/?ref=github">dopeplayer</a> is written from scratch. In <a href="https://dopeiptv.org/player/tech/?ref=github">our tests</a> it uses less CPU than FFmpeg for H.264 and HEVC.</p>
-
-<br>
-
-<h3 align="center">Works with</h3>
-
-<p align="center">Xtream Codes, M3U, Stalker, Enigma2, Tvheadend, HDHomeRun, Plex, Jellyfin and Emby.</p>
+<p align="center">
+  <b>Works with</b><br>
+  Xtream Codes, M3U, Stalker, Enigma2, Tvheadend, HDHomeRun, Plex, Jellyfin and Emby.
+</p>
 
 <hr>
 
