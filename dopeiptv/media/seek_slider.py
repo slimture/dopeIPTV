@@ -277,6 +277,9 @@ class _SeekSlider(QSlider):
         super().leaveEvent(event)
 
     def hideEvent(self, event) -> None:
+        # Hidden in the middle of a drag (the next title begins), the bar is
+        # never told of the button's release: held for good, it stood still.
+        self.dragging = False
         self._hide_hover_tip()
         super().hideEvent(event)
 

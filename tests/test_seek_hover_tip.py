@@ -151,3 +151,34 @@ def test_a_host_that_is_gone_or_elsewhere_leaves_the_tip_in_the_window(monkeypat
     assert bar._hover_tip.parent() is win and bar._hover_tip.isVisible()
     win.close()
     other.deleteLater()
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_a_bar_hidden_in_the_middle_of_a_drag_is_not_held_for_good(hidden):
+    """The next title begins while the handle is held: the bar is hidden and
+    Qt never hands it the release. Still held, it followed nothing any more."""
+    from PyQt6.QtTest import QTest
+    app = QApplication.instance() or QApplication([])
+    win = QWidget()
+    lay = QVBoxLayout(win)
+    bar = seek_slider._SeekSlider()
+    bar.setRange(0, 100)
+    lay.addWidget(bar)
+    win.resize(400, 120)
+    win.show()
+    app.processEvents()
+    went: list[int] = []
+    bar.seek_requested.connect(went.append)
+    at = bar.mapTo(win, QPoint(bar.width() // 2, bar.height() // 2))
+    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(win.windowHandle(), left, none, at)
+    assert bar.dragging
+    if hidden:
+        bar.hide()
+        bar.show()
+        app.processEvents()
+    QTest.mouseRelease(win.windowHandle(), left, none, at)
+    app.processEvents()
+    assert not bar.dragging
+    assert len(went) == (0 if hidden else 1)     # a drag nobody finished seeks nowhere
+    win.close()
