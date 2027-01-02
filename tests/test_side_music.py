@@ -712,6 +712,41 @@ def test_opening_the_side_song_never_moves_the_player_s_queue_index():
     assert jumps == [("/m/b.mp3", 1)], "nothing with no song, nor for a kids profile"
 
 
+def test_a_slow_logo_is_not_put_on_the_station_picked_after_it(monkeypatch):
+    """Each station is the first of a queue of its own: the place in the
+    queue cannot tell whose logo came."""
+    from unittest.mock import MagicMock
+
+    from dopeiptv.ui import mw_side_music
+    monkeypatch.setattr(mw_side_music.sip, "isdeleted", lambda _w: False)
+    strip, waiting = MagicMock(), {}
+
+    class Window(mw_side_music._SideMusicMixin):
+        _sm = MagicMock(made=True, url="http://radio")
+        _sm_timer = MagicMock()
+        _sm_strip = strip
+        logos = MagicMock(get=lambda icon, got: waiting.__setitem__(icon, got))
+        _sm_volume = _mpris_soon = lambda self: None
+        _np_cached = lambda self, icon: None        # noqa: E731
+
+        def _sm_build_strip(self):
+            return strip
+
+    win = Window()
+    for icon in ("one.png", "two.png"):
+        row = {"_kind": "radio", "name": icon, "stream_icon": icon}
+        win._sm_queue, win._sm_index = [row], 0
+        win._sm_show(row)
+    strip.set_art.reset_mock()
+    first, second = MagicMock(), MagicMock()
+    for pm in (first, second):
+        pm.isNull.return_value = False
+    waiting["one.png"](first)
+    strip.set_art.assert_not_called()
+    waiting["two.png"](second)
+    strip.set_art.assert_called_once_with(second)
+
+
 def test_a_song_over_a_channel_plays_beside_it(seen):
     s = seen["song_over_channel"]
     assert s["opened"] == ["http://192.0.2.1/live/u/p/1.ts"]     # the player not touched

@@ -830,10 +830,12 @@ class _SideMusicMixin:
         strip.set_art(self._np_cached(icon))
         if icon and self._np_cached(icon) is None:
             loader = getattr(self, "poster_art", None) or getattr(self, "logos", None)
-            index = self._sm_index
             if loader is not None:
-                def got(pm, i=index) -> None:
-                    if self._sm_index == i and pm is not None and not pm.isNull():
+                def got(pm) -> None:
+                    # A slow cover may come when another song or station is on,
+                    # at the same place in a queue of its own.
+                    if (self._sm_row().get("stream_icon") == row.get("stream_icon")
+                            and pm is not None and not pm.isNull()):
                         s = self._sm_strip
                         if s is not None and not sip.isdeleted(s):
                             s.set_art(pm)
