@@ -138,6 +138,30 @@ def test_many_followed_no_more_are_saved_once():
     assert not store.take(set(), {"5"}) and s.writes == 1
 
 
+def test_one_that_never_answers_does_not_keep_the_others_waiting():
+    s = FakeSettings()
+    store = FollowedSeriesStore(s, "p")
+    for i in range(6):
+        store.follow({"series_id": i, "name": str(i)})
+    assert "tried" not in store.series["0"]             # as a list from before has it
+    asked = []
+    for n in range(4):                                  # 0-3 fail or answer empty each time
+        now = 1_000_000 + n * 10_000
+        due = store.due(now, 9_000)[:2]
+        asked += due
+        store.trying(due, now)
+        for sid in due:
+            if sid in "45":
+                store.update(sid, _info((1, 1, 1, 0)), now)
+            elif sid == "0":
+                assert store.update(sid, {}, now) == []
+    assert asked == ["0", "1", "2", "3", "4", "5", "0", "1"]
+    assert store.series["0"]["checked"] == 0            # never answered: due at every round
+    assert "0" in FollowedSeriesStore(s, "p").due(now + 1, 9_000)
+    store.update("0", _info((1, 1, 1, 0)), now)
+    assert [e["id"] for e in store.update("0", _info((1, 1, 1, 0), (1, 2, 2, 0)), now)] == ["2"]
+
+
 def test_episode_label():
     pytest.importorskip("PyQt6")
     from dopeiptv.ui.mw_follow import episode_label
@@ -228,6 +252,7 @@ toasts.clear()
 w._check_followed()
 settle(lambda: not w._follow_running)
 assert toasts == [], toasts
+assert w.followed.series["12"]["tried"] > 0
 
 # Two series at once: one summary line.
 w.followed.follow({"series_id": 13, "name": "Other"})

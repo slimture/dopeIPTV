@@ -2136,12 +2136,23 @@ class FollowedSeriesStore:
         return [e.get("id") for e in entry.get("new") or []]
 
     def due(self, now: float, min_age: float) -> list[str]:
-        """Series not asked about within *min_age* seconds, the longest
-        unasked first."""
-        rows = [(int(e.get("checked") or 0), sid)
+        """Series with no answer within *min_age* seconds, the longest
+        untried first: one that fails every time never keeps those behind it
+        from their turn."""
+        rows = [(max(int(e.get("checked") or 0), int(e.get("tried") or 0)), sid)
                 for sid, e in self.series.items()
                 if now - int(e.get("checked") or 0) >= min_age]
-        return [sid for _checked, sid in sorted(rows)]
+        return [sid for _tried, sid in sorted(rows)]
+
+    def trying(self, sids: Iterable[str], now: float) -> None:
+        """*sids* are asked about now, whatever comes of it ("checked" is
+        when an answer came)."""
+        self._current()
+        asked = [self.series[s] for s in sids if s in self.series]
+        for entry in asked:
+            entry["tried"] = int(now)
+        if asked:
+            self._save()
 
     def follow(self, item: dict) -> None:
         sid = item.get("series_id")

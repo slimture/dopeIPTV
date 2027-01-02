@@ -129,6 +129,7 @@ class _FollowMixin:
         if not due:
             return
         self._follow_running = True
+        store.trying(due, time.time())
         log.info("follow: asking about %d series", len(due))
 
         unnamed = set(store.nameless())
