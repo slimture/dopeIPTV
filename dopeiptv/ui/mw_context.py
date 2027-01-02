@@ -850,6 +850,7 @@ class _ContextMenuMixin:
     def _set_category_flag(self, cid, **fields) -> None:
         self.overrides.update(self.mode, cid, **fields)
         self._load_categories()
+        self._refresh_nav_status()      # a locked series' new episodes
 
     def _set_category_color(self, cid, **fields) -> None:
         """Colour a category row without reloading the list, so the selection
@@ -888,6 +889,7 @@ class _ContextMenuMixin:
         ContentManagerDialog(
             self, self.mode, self._managed_categories(), self.overrides).exec()
         self._load_categories()
+        self._refresh_nav_status()
 
     def _managed_categories(self) -> list:
         """The categories Manage categories… lists: all of them, and for an

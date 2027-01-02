@@ -15,6 +15,7 @@ count (``_count_text``); a row found and selected (``_try_select_key``,
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 from PyQt6.QtCore import QSize, Qt, QTimer
@@ -982,13 +983,10 @@ class _ListsMixin(_SmartFoldersMixin):
             # episodes first - from the follow store's snapshots (no network
             # fetch); what is hidden, locked or not for this profile left out.
             store = self.followed
-            keep = self._catalog_filter("series")
-            # One synced from another device waits for its name, and for its
-            # category while the lock is shut on any.
-            shut = self._lock_shut().get("series")
+            shown = self._followed_filter()
+            # One synced from another device waits for its name.
             rows = [store.snapshot(sid) for sid in store.ids() if store.title(sid)]
-            rows = [r for r in rows if r.get("series_id") is not None and keep(r)
-                    and not (shut and r.get("category_id") is None)]
+            rows = [r for r in rows if r.get("series_id") is not None and shown(r)]
             rows.sort(key=lambda r: not store.new_ids(r.get("series_id")))
             self.all_items = rows
             self._apply_filter()
@@ -1470,6 +1468,14 @@ class _ListsMixin(_SmartFoldersMixin):
                                and not hidden(it, mode) and kids(it))
         return lambda it: (str(it.get("category_id")) not in excluded
                            and not hidden(it, mode))
+
+    def _followed_filter(self) -> Callable[[dict], bool]:
+        """Whether a followed series (its snapshot) may be shown or named
+        now - in the Followed list, a new episode's note, the Series pill,
+        Home: not one hidden, locked while the lock is shut, or not for this
+        profile. One whose category is not known waits while any is shut."""
+        keep, shut = self._catalog_filter("series"), self._lock_shut().get("series")
+        return lambda r: keep(r) and not (shut and r.get("category_id") in (None, ""))
 
     # -- the parental lock on what the stores kept ---------------------------------
 

@@ -262,6 +262,35 @@ w.followed.series["77"]["snap"].pop("category_id")
 w._lock_shut = lambda: {"series": frozenset({"9"})}
 assert "77" not in listed()
 
+del w._lock_shut
+
+# A series of a category locked while the lock is shut, and one whose
+# category is not known: named nowhere - no toast, no notification, no
+# number on Series, not on Home -, its episodes there once it opens.
+from dopeiptv.ui import mw_mitt
+def home():
+    return sorted(e.title for e in mw_mitt._build(w._mitt_snapshot()).new)
+for sid in ("12", "77"):
+    w.followed.seen(sid)
+w.followed.seen("13")
+base = w._nav_status()["series"]
+w.followed.series["12"]["snap"]["category_id"] = "x"
+w.overrides.update("series", "x", locked=True)
+w.parental.set_pin("1234")
+assert w._lock_shut()["series"] == {"x"}
+answers["12"]["episodes"]["1"].append({"id": "106", "episode_num": 6})
+answers["77"]["episodes"]["1"].append({"id": "702", "episode_num": 2})
+toasts.clear(); notes.clear()
+w._check_followed(); settle(lambda: not w._follow_running)
+assert toasts == [] and notes == [], (toasts, notes)
+assert w._nav_status()["series"] == base == 0 and home() == []
+w.parental.session_unlocked = True
+assert w._nav_status()["series"] == 2 and home() == ["Fav Series", "From the phone"]
+settle(lambda: w.nav_btns["series"].accessibleDescription() == tr("nav_status_new_episodes", n=2))
+w.parental.session_unlocked = False
+settle(lambda: w.nav_btns["series"].accessibleDescription() == "")
+w.parental.clear_pin()
+
 w._unfollow_series(show)
 assert not w.followed.is_followed(12)
 print("FOLLOW_OK", flush=True)

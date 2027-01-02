@@ -157,7 +157,12 @@ class _FollowMixin:
             # A playlist switch meanwhile: the old one's store is kept up to
             # date, but its news is not this playlist's to announce.
             if fresh and store is self.followed:
-                self._announce_new_episodes(fresh)
+                # One of a locked category is not named: its episodes wait
+                # in the store, and show once the lock is open.
+                shown = self._followed_filter()
+                fresh = [f for f in fresh if shown(f[0])]
+                if fresh:
+                    self._announce_new_episodes(fresh)
             # The Series entry's count of new episodes.
             self._refresh_nav_status()
 

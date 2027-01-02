@@ -404,7 +404,8 @@ def _build(snap: _Snap) -> _Data:
                 seen_live.add(e.key)
                 live.append(e)
         news = src.new if src.new is not None else \
-            FollowedSeriesStore(raw, pid or None).with_new()
+            [n for n in FollowedSeriesStore(raw, pid or None).with_new()
+             if lock_ok(pid, "series", n["snap"])]
         new.append(mitt.new_entries(news, pid))
         for section, kind, id_key in (("movie", mitt.FILM, "stream_id"),
                                       ("series", mitt.SERIES, "series_id")):
@@ -910,6 +911,7 @@ class _MittMixin:
         except Exception:
             log.debug("mine: continue", exc_info=True)
             cont = []
+        shown = self._followed_filter()
         # The parental lock as the lists have it: none of a locked category
         # (Continue watching's are left out by _continue_rows).
         here = _Source(active, names.get(active, ""), True,
@@ -919,7 +921,7 @@ class _MittMixin:
                            or ""),
                        cont=cont,
                        favs={g: list(v) for g, v in self.favs.groups.items()},
-                       locked=locked, new=list(self.followed.with_new()))
+                       locked=locked, new=[n for n in self.followed.with_new() if shown(n["snap"])])
         here.raw["_movie_groups"] = {g: list(v) for g, v in self.movie_favs.groups.items()}
         here.raw["_series_groups"] = {g: list(v) for g, v in self.series_favs.groups.items()}
         sources = [here]

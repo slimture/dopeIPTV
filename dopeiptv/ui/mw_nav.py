@@ -107,12 +107,13 @@ class _NavMixin:
         still to come."""
         rec = getattr(self, "rec", None)
         followed = getattr(self, "followed", None)
+        shown = self._followed_filter() if followed is not None else None
         later = (self._later_rows() if getattr(self, "watchlist", None) is not None
                  else ((), ()))
         return {
             "rec": rec.active_count() if rec is not None else 0,
             "series": (sum(len(r.get("new") or [])
-                           for r in followed.with_new())
+                           for r in followed.with_new() if shown(r["snap"]))
                        if followed is not None else 0),
             "mitt": len(later[0]) + len(later[1]),
             "dl": getattr(self, "_dl_queued_count", lambda: 0)(),
