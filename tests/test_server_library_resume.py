@@ -230,3 +230,39 @@ def test_the_window_names_the_source_its_local_files_keep_points_in():
     assert _ServerMixin._server_local_source(Win("resume_positions_ab12cd34")) == "ab12cd34"
     assert _ServerMixin._server_local_source(Win("resume_positions")) == ""
     assert _ServerMixin._server_local_source(Win("")) == "active"
+
+
+def test_what_was_watched_without_the_server_is_told_after_and_the_later_stands(
+        kept, monkeypatch):
+    api, resume, media, _kids = kept
+    c, _did = _watching(api)
+    now = 1_767_312_000
+    monkeypatch.setattr(sl.time, "time", lambda: float(now))
+    assert sl.CAPABILITY_POSITION in c.call("GET", "/api/v1/info")[2]["capabilities"]
+    at = f"/api/v1/library/items/{_heat(c)['id']}/position"
+    path = str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")
+
+    def put(pos, when, who=c):
+        return who.call("PUT", at, {"position": pos, "length": 6400, "at": when})[::2]
+
+    def point(pos, when):
+        return 200, {"kept": True, "resume": {"position": pos, "length": 6400, "at": when}}
+    assert put(1800, now - 500) == point(1800, now - 500)
+    assert _app(resume).progress(path, "local") == (1800, 6400, now - 500), "the app's own"
+    assert put(1800, now - 500) == point(1800, now - 500), "again: the same"
+    assert put(900, now - 600) == point(1800, now - 500), "an older one is not taken"
+    assert put(2400, now + 9999) == point(2400, now), "a clock ahead is now"
+    # Near the end: done, as a play's - but not by an older one.
+    assert put(6300, now - 10) == point(2400, now)
+    assert put(6300, now) == (200, {"kept": False, "resume": None})
+    assert _app(resume).saved_position(path, "local") == 0
+    for bad in (None, "1", True, 0, -5, 10 ** 12):
+        assert put(1800, bad)[0] == 422, bad
+    assert c.call("PUT", at, {"position": 1800, "length": 6400})[0] == 422
+    assert put(7000, now)[0] == 422
+    assert c.call("GET", at)[0] == 405
+    nobody = Client(api, _pair(api, "watch", name="Nobody")[0])
+    assert put(1800, now, nobody)[0] == 409
+    kid, _k = _watching(api, kids=True)
+    assert put(1800, now, kid)[0] == 404, "a file it does not see"
+    assert resume.values and _app(resume).saved_position(path, "local") == 0

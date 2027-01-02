@@ -141,6 +141,8 @@ KEYS = (K_ON, K_FOLDERS, K_MUSIC, K_TRACK_LIMIT, K_VIDEO_LIMIT,
 CAPABILITY = "library"
 #: ``info`` says resume points of files are kept (section 19.5).
 CAPABILITY_RESUME = "library_resume"
+#: ``PUT library/items/<id>/position``: what was watched without the server.
+CAPABILITY_POSITION = "library_position"
 #: ``info`` says a play carries its text subtitles (section 19.6).
 CAPABILITY_SUBTITLES = "library_subtitles"
 #: The group the app files a file's resume point under (Local files').
@@ -1933,6 +1935,37 @@ def report_position(h: Any, dev: Any, pid: str) -> None:
     h._send(200, {"kept": kept})
 
 
+def report_left(h: Any, dev: Any, iid: str) -> None:
+    """``PUT library/items/<id>/position`` ``{"position", "length", "at"}``:
+    where a file the device kept was left while the server was out of reach,
+    *at* (Unix time; one ahead of this clock is now). The later of it and
+    what the profile has stands: ``resume`` is that, ``kept`` whether there
+    is one - a play's rule (``report_position``)."""
+    from . import server_continue as sc
+    body = h._read_body()
+    if not isinstance(body, dict) or set(body) != {"position", "length", "at"}:
+        raise _api_error(422, "invalid", "position, length and at, in seconds")
+    at = body.pop("at")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not 0 < at < 10 ** 11:
+        raise _api_error(422, "invalid", "at is a Unix time in seconds", field="at")
+    pos, length = sc.position_of(body)
+    _shelf, it = _item(h.api, dev, iid)
+    p = sc._must_viewer(h.api, dev)
+    path, left = it.path, min(int(at), int(time.time()))
+
+    def keep(store: Any) -> tuple[float, float, int] | None:
+        have = _kept_points(store).get(path_key(path))
+        if have is None or have[2] <= left:
+            store.record(POINTS_GROUP, path, pos, length, at=left)
+        return _kept_points(store).get(path_key(path))
+    try:
+        got = sc.call(h.api, p.id, local_source(h.api), keep)
+    except Exception as e:  # noqa: BLE001 - said as unavailable
+        raise _unavailable(e) from e
+    stands = sc.point(*got) if got is not None else None
+    h._send(200, {"kept": stands is not None, "resume": stands})
+
+
 def continue_answer(api: Any, dev: Any) -> dict[str, Any]:
     """``GET library/continue``: the files under way that *dev* sees, newest
     first, at most server_continue.CONTINUE_MAX - each as listed, with its
@@ -2039,6 +2072,9 @@ def answer(h: Any, route: str, method: str, dev: Any, q: dict[str, str]) -> bool
     elif len(bits) == 3 and bits[0] in ("items", "series") and bits[2] == "poster":
         h._only(method, "GET", "HEAD")
         poster(h, bits[0], bits[1], method, dev)
+    elif len(bits) == 3 and bits[0] == "items" and bits[2] == "position":
+        h._only(method, "PUT")
+        report_left(h, dev, bits[1])
     elif len(bits) == 3 and bits[0] == "items" and bits[2] == "play":
         h._only(method, "POST")
         begin_play(h, dev, bits[1])

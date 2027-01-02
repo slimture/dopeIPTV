@@ -3184,6 +3184,7 @@ also keeps where each file got to (19.5).
 | `POST /api/v1/library/items/<id>/play` `{"can"?, "start"?}` | `watch` | `201`: a play (19.3) |
 | `GET /api/v1/library/play/<play>`, `DELETE …` | `watch` | the device's own play: renewed while paused, or ended |
 | `PUT /api/v1/library/play/<play>/position` `{"position", "length"}` | `watch` | `{"kept"}`: where the device's own play is, kept for the profile it watches as (19.5) |
+| `PUT /api/v1/library/items/<id>/position` `{"position", "length", "at"}` | `watch` | `{"kept", "resume"}`: where a kept file was left without the server (19.8) |
 | `GET /api/v1/library/continue` | `watch` | `{"items": [item…]}`: the files under way, newest first (19.5) |
 | `DELETE /api/v1/library/continue/<id>` | `watch` | `204`: a file off Continue watching, here and in the app (19.5) |
 | `GET /api/v1/library/play/<play>/<key>/<name>` (`HEAD` too) | the key in its path | the play's `file`, or its `index.m3u8`, `init.mp4` and `segNNNNN.m4s`; its subtitles: `sN.vtt`, or `master.m3u8`, `sN.m3u8` and `sN-NNNNN.vtt` (19.6) |
@@ -3506,6 +3507,22 @@ header, as all others; no address has a key in it.
   WebVTT in UTF-8 (`HEAD` too). The numbers are the list's own: fetch the
   files right after it. An empty list where there are none. The text tracks
   inside the file come with the file.
+- **What was watched without the server** (`capabilities`
+  `library_position`): `PUT /api/v1/library/items/<id>/position`
+  `{"position": 1830.5, "length": 6420, "at": 1767312000}` once the server
+  answers again - a play's position (19.5) and `at`, the Unix time it was
+  left there; one ahead of the server's clock counts as now. The later of it
+  and what the profile already has stands, and the answer says which:
+  `{"kept": true, "resume": {"position", "length", "at"}}`. `kept` is
+  `false` and `resume` `null` where no point stands now: in the first minute
+  and from 95 % on, as a play's. Sending the same again changes nothing.
+  `404` the file is gone or no longer shared (drop it), `409 no_profile`,
+  `422`, `501` and `503` as for a play. It is kept for the profile the
+  device watches as **when it is sent**: an app that changed profile since
+  sends it once it is back on that one, or drops it.
+  Honest limit: a file finished, or taken off Continue watching, leaves no
+  time behind, so an older place sent after that stands again. A recording
+  has no place on the server (10.2): its place stays on the device.
 - **One at a time.** An app fetches one file at a time, and waits while the
   same device plays from the server.
 - **Errors**: `404` the file is gone or no longer shared; `403` `scope` or

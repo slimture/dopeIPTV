@@ -109,12 +109,13 @@ class ResumeStore:
 
     def record(self, group: str, key, pos: float, dur: float,
                item: dict | None = None,
-               series_ctx: dict | None = None) -> None:
+               series_ctx: dict | None = None, at: int | None = None) -> None:
         """Store (or drop) a resume point for *group:key*. Positions in the
         first minute or past 95% of the runtime are dropped, not saved - the
         user is effectively at the start or the end. For movies and episodes an
         *item* snapshot is kept (plus the episode's *series_ctx*) so the
-        'Continue watching' list can render and replay it."""
+        'Continue watching' list can render and replay it. *at*: when it was
+        left there, now unless said."""
         if is_song(group, key) or privacy.private_key(key):
             # Private viewing, or the private playback of this title going
             # on after it ended: where it stopped is not kept - the store's
@@ -124,7 +125,7 @@ class ResumeStore:
         rkey = f"{group}:{key}"
         if dur > 0 and 60 < pos < dur * 0.95:
             entry: dict[str, Any] = {"pos": round(pos), "dur": round(dur),
-                                     "ts": int(time.time())}
+                                     "ts": int(time.time()) if at is None else at}
             if group in ("vod", "episode") and item:
                 snap = {k: item[k] for k in _SNAP_FIELDS
                         if item.get(k) is not None}

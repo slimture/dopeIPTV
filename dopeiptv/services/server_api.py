@@ -1781,6 +1781,7 @@ class ApiServer:
             out.append(server_library.CAPABILITY_SUBTITLES)
         if server_library.keeps_points(self):
             out.append(server_library.CAPABILITY_RESUME)
+            out.append(server_library.CAPABILITY_POSITION)
         return out
 
 
