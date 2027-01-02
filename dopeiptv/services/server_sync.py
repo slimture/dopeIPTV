@@ -2,7 +2,9 @@
 household alone, without a window: a NAS, a container - and the first round
 ``dopeiptv --pair`` runs (dopeiptv/terminal.py).
 
-What it syncs is the sources and the household's settings (``CATS``), never
+What it syncs is the sources and the household's settings (``CATS``) - of
+them only what the person chose, where a choice is stored (``cats_of``: the
+window's chips are this computer's choice, window or not) -, never
 a profile's own nor a ``downloads_`` key (core/sync.Context.household,
 SETTINGS_DENY_PREFIX): the server serves the household's sources, and
 nobody watches as a profile there. What a round brings is put in place as
@@ -45,7 +47,7 @@ from typing import Any
 from ..core import offline, sync, sync_devices
 from ..core.log import log
 
-#: What a computer of the household alone syncs.
+#: What a computer of the household alone syncs, at most (cats_of()).
 CATS = ("settings", "sources")
 #: Seconds between two rounds, as the window's.
 PERIOD = 30 * 60
@@ -71,6 +73,22 @@ def context(settings: Any, state: sync.State) -> sync.Context:
                         household=True)
 
 
+def cats_of(settings: Any) -> tuple[str, ...]:
+    """What a round syncs here: of CATS what was chosen in the window, all of
+    it on a computer where nobody ever chose (``--pair`` alone)."""
+    if settings.value(sync.K_CATS) is None:
+        return CATS
+    chosen = sync.chosen(settings)
+    return tuple(c for c in CATS if c in chosen)
+
+
+def forget_unchosen(state: sync.State, cats: tuple[str, ...]) -> bool:
+    """What of CATS is not synced out of *state* - forgotten, not removed: the
+    copy on the site keeps it, and chosen again it starts from what is there.
+    What only the window syncs stays as the window left it."""
+    return state.limit_to({*sync.CATEGORIES, sync.FOLLOWS} - (set(CATS) - set(cats)))
+
+
 def held_note(changes: list[sync.HeldChange]) -> str:
     """The log's line for connection settings that wait: how many sources,
     and which settings - never a value."""
@@ -93,7 +111,9 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
     _slot, key = sync.derive(raw)
     with lock:
         settings.sync()
-        snap = sync.collect(context(settings, state), CATS)
+        cats = cats_of(settings)
+        forget_unchosen(state, cats)
+        snap = sync.collect(context(settings, state), cats)
         state.adopt(snap)
         if state.name_device() and not join:
             # Before the site has it: known again after a stop in between.
@@ -102,25 +122,29 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
             settings, sync.system_of(), sync_devices.server_kind(state.devices(), state.device)))
     now = int(time.time())
     try:
-        result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, CATS, now=now,
+        result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, cats, now=now,
                                  fresh=state.fresh, joining=state.joining,
                                  seen=frozenset(state.seen), bind=not state.bound,
                                  stale_ok=stale_ok or not state.fresh, had=state.had,
                                  mine=mine)
     except sync.SyncError as e:
-        state.missed(snap, CATS, now, e.sent)
+        state.missed(snap, cats, now, e.sent)
         raise
     with lock:
         settings.sync()
+        # One turned off while the round ran is not put in place either.
+        now_cats = cats_of(settings)
+        cats = tuple(c for c in cats if c in now_cats)
         ctx = context(settings, state)
-        applied, keep = sync.apply(ctx, result, snap, sync.collect(ctx, CATS), CATS)
+        applied, keep = sync.apply(ctx, result, snap, sync.collect(ctx, cats), cats)
         state.doc, state.version = keep, result.version
         state.device = result.device
-        state.took(snap, sync.collect(ctx, CATS), applied)
+        state.took(snap, sync.collect(ctx, cats), applied)
         state.fresh = state.joining = False
         if result.uploaded:
             state.bound = True          # written with the credential: bound there
-        state.seen |= sync.seen_after(CATS, applied)
+        state.seen |= sync.seen_after(cats, applied)
+        forget_unchosen(state, cats)
         sync.write_private(state.path, state.dump())
         if join:
             settings.setValue(sync.K_CODE, sync.format_code(raw))
@@ -178,6 +202,7 @@ class ServerSync:
             with self.lock:
                 self.settings.sync()
                 raw = sync.code_of(self.settings)
+                cats = cats_of(self.settings)
         except Exception as e:
             log.debug("sync: the settings not read: %s", e)
             return False
@@ -197,6 +222,8 @@ class ServerSync:
             self._read_state()      # written by another process: what it said counts
         if now < self._next or offline.on():
             return False
+        if not cats:
+            return False                # nothing a server syncs is chosen
         try:
             if self._window_runs():
                 return False            # the window syncs: never two rounds at once

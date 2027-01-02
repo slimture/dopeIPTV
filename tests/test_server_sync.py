@@ -375,6 +375,71 @@ def test_a_running_server_takes_up_a_code_stored_meanwhile_and_keeps_in_step(tmp
     assert {p["id"] for p in PlaylistStore(s).playlists()} == {"p1", "p2"}
 
 
+@pytest.mark.parametrize("taken_before", [False, True])
+def test_a_server_syncs_only_what_was_chosen_in_the_window(tmp_path, sites, taken_before):
+    """Playlists turned off in the window: a server on the same settings
+    neither sends the sources nor takes them, and removes none from the copy."""
+    site, _ = sites
+    a, raw = _syncing(tmp_path, site, language="sv")
+    slot, key = sync.derive(raw)
+    s = _server(tmp_path)
+    path = tmp_path / "srv.json"
+    remote = sync.Remote.of(raw, site.url)
+    if taken_before:                # synced here until the person turned them off
+        state = sync.State(path, slot)
+        server_sync.run_round(s, threading.RLock(), state, raw, site.url)
+        assert "sources" in state.seen
+    mine = PlaylistStore(s)
+    mine.add(dict(PROVIDER, id="own", server="http://mine.example", password="only-here"))
+    if taken_before:
+        mine.remove("p1")
+    sync.set_chosen(s, ["favorites", "settings"])
+    s.setValue("stream_format", "ts")
+    favourite = {"x": {"t": 5, "v": "the window's"}}
+    state = sync.State.load(path, slot)
+    state.doc["c"]["favorites"] = dict(favourite)
+    state.seen.add("favorites")
+    sync.write_private(path, state.dump())
+    s.setValue(sync.K_CODE, sync.format_code(raw))
+    syncer = server_sync.ServerSync(s, threading.RLock(), endpoint=site.url, path=path)
+    assert syncer.look() and syncer.wait()
+    there = sync.unseal(key, remote.get()[1])
+    assert sync.live(there, "settings")["stream_format"] == "ts", "what was chosen goes on"
+    got = sync.live(there, "sources")
+    assert json.dumps(["s", "p1"]) in got and "only-here" not in json.dumps(there)
+    assert [p["id"] for p in PlaylistStore(s).playlists()] == ["own"]
+    kept = sync.State.load(path, slot)
+    assert "sources" not in kept.seen and "sources" not in kept.doc["c"]
+    assert "sources" not in kept.had and "sources" not in kept.known
+    assert kept.doc["c"]["favorites"] == favourite and "favorites" in kept.seen
+    # Chosen again: both sides' are put together, none is taken for removed.
+    sync.set_chosen(s, ["settings", "sources"])
+    server_sync.run_round(s, threading.RLock(), kept, raw, site.url)
+    assert {p["id"] for p in PlaylistStore(s).playlists()} == {"own", "p1"}
+    # Nothing a server syncs chosen: it asks nothing.
+    sync.set_chosen(s, ["favorites"])
+    calls = len(site.calls)
+    idle = server_sync.ServerSync(s, threading.RLock(), endpoint=site.url, path=path)
+    assert not idle.look() and len(site.calls) == calls
+
+
+def test_what_is_turned_off_while_a_servers_round_runs_is_not_put_in_place(
+        tmp_path, sites, monkeypatch):
+    site, _ = sites
+    _a, raw = _syncing(tmp_path, site, language="sv")
+    s = _server(tmp_path)
+    state = sync.State(tmp_path / "srv.json", sync.derive(raw)[0])
+    real = sync.round_trip
+
+    def meanwhile(*a, **kw):
+        sync.set_chosen(s, ["settings"])
+        return real(*a, **kw)
+    monkeypatch.setattr(sync, "round_trip", meanwhile)
+    server_sync.run_round(s, threading.RLock(), state, raw, site.url)
+    assert s.value("language") == "sv" and not PlaylistStore(s).playlists()
+    assert "sources" not in state.doc["c"] and "sources" not in state.seen
+
+
 def test_a_running_server_syncs_neither_offline_nor_while_the_window_runs(tmp_path, sites):
     site, _ = sites
     _a, raw = _syncing(tmp_path, site)
