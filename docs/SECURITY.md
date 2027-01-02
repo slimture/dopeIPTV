@@ -1798,7 +1798,12 @@ for its pictures or its guide (`dest_guard.note_outside`, from
 address either, checked on the socket after it connects: the source's own
 server names (`note_own`, from `make_client`: its server, list, guide, portal
 and backup addresses - split-horizon DNS for one's own server is common) and
-Plex's `*.plex.direct` (a home address by design) excepted. Whoever runs a
+Plex's `*.plex.direct` (a home address by design) excepted. Such a name does not
+reach this computer by its own address on the internet either, and a home
+address inside a NAT64 one (`64:ff9b::/96`) counts as itself. Not caught: a
+redirect to this computer's own address on the internet by a name nobody noted,
+and another computer at home by its IPv6 address on the internet - nothing
+tells it from any other server there. Whoever runs a
 source's own name's DNS - its provider - can point it home as well, and the
 app's requests to that name (its lists, and the pictures and guide it names
 there) then reach a device at home: a GET of its choosing whose answer it

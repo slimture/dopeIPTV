@@ -57,6 +57,9 @@ HOME = "the home network"
 #: answers): link-local or not, reached only by its address as written.
 _METADATA = frozenset({*stream_address._METADATA_IPS,
                        *map(ipaddress.ip_address, ("169.254.169.254", "169.254.170.2"))})
+#: The addresses a network that speaks IPv6 alone reaches the IPv4 ones by
+#: (NAT64, RFC 6052): the IPv4 address is the last 32 bits.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 #: The most addresses one name's answer is looked through for a redirect.
 _ANSWERS_MAX = 16
 
@@ -175,6 +178,15 @@ def ip_kind(address: str) -> str:
     return ""
 
 
+def _reached(address: str) -> str:
+    """The address a connection to *address* ends at: the IPv4 one inside a
+    NAT64 one, any other as it is."""
+    ip = stream_address._ip(str(address or ""))
+    if ip is not None and ip.version == 6 and ip in _NAT64:
+        return str(ipaddress.IPv4Address(ip.packed[12:]))
+    return address
+
+
 def named_kind(host: str) -> str:
     """What a host says it is as written: THIS_COMPUTER, LINK_LOCAL, HOME
     (a private address, a name without a dot or with a home ending) or ""
@@ -200,6 +212,7 @@ def peer_refusal(host: str, peer: str) -> str:
     or the home network while the name is a public one a source on the
     internet named (``note_outside``) and the person did not give
     (``note_own``). "" when it may."""
+    peer = _reached(peer)
     kind = ip_kind(peer)
     said = named_kind(host)
     if kind == THIS_COMPUTER and said != THIS_COMPUTER:
@@ -273,6 +286,15 @@ def say_host(host: Any, port: Any) -> None:
     log.debug("connecting to %s", privacy.for_log(f"{host}:{port}"))
 
 
+def _own_address(sock: socket.socket, peer: str) -> bool:
+    """Whether *peer*, an address on the internet, is this computer's own:
+    the connection then begins and ends at the same address."""
+    try:
+        return ip_kind(peer) == "" and sock.getsockname()[0] == peer
+    except (OSError, IndexError, TypeError, AttributeError):
+        return False
+
+
 def check_peer(conn: Any, sock: socket.socket) -> socket.socket:
     """urllib3's new connection *sock* for *conn*: returned when it may be
     used (``peer_refusal``), else closed and refused with urllib3's
@@ -298,7 +320,10 @@ def check_peer(conn: Any, sock: socket.socket) -> socket.socket:
             raise NewConnectionError(conn, f"offline mode: {gone} - not connected")
     if proxied or peer is None:
         return _tell(conn, sock)
-    why = peer_refusal(str(getattr(conn, "host", "") or ""), str(peer))
+    host = str(getattr(conn, "host", "") or "")
+    why = peer_refusal(host, str(peer))
+    if not why and _outside_name(host) and _own_address(sock, str(peer)):
+        why = THIS_COMPUTER         # by its address on the internet
     if not why:
         return _tell(conn, sock)
     try:
@@ -386,7 +411,7 @@ def redirect_refusal(origin: str, target: str, resolve: bool = True) -> str:
             port = t.port or (443 if t.scheme.lower() == "https" else 80)
         except ValueError:
             return "an address that cannot be read"
-        kinds |= {ip_kind(a) for a in _resolved(t_host, port)}
+        kinds |= {ip_kind(_reached(a)) for a in _resolved(t_host, port)}
     for kind in (THIS_COMPUTER, LINK_LOCAL):
         if kind in kinds and o_said != kind:
             return kind

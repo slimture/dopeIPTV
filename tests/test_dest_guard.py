@@ -208,6 +208,67 @@ def test_the_persons_own_names_and_plex_stay_reachable_at_home():
         g.forget_names()
 
 
+class _Sock:
+    def __init__(self, peer, own):
+        self._peer, self._own, self.closed = (peer, 80, 0, 0), (own, 50000, 0, 0), False
+
+    def getpeername(self):
+        return self._peer
+
+    def getsockname(self):
+        return self._own
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("address", ["2606:4700::5", "93.184.216.34"])
+def test_an_outsiders_name_never_reaches_this_computer_by_its_address_on_the_internet(address):
+    """With IPv6, or a fixed IPv4 address, this computer has an address on
+    the internet of its own, and a service that listens on every address
+    answers there. A name a source named may not lead to it; the person's
+    own names, and one nobody noted, go on as before."""
+    from types import SimpleNamespace as Conn
+
+    from urllib3.exceptions import NewConnectionError
+    g.forget_names()
+    try:
+        g.note_outside("http://img.provider.example/a.png")
+        here = _Sock(address, address)
+        with pytest.raises(NewConnectionError):
+            g.check_peer(Conn(host="img.provider.example"), here)
+        assert here.closed
+        g.note_own("http://tv.myhome.example")
+        for host in ("tv.myhome.example", "never-noted.example", "nas.local", address):
+            mine = _Sock(address, address)
+            assert g.check_peer(Conn(host=host), mine) is mine and not mine.closed
+        away = _Sock(address, "192.168.1.20")
+        assert g.check_peer(Conn(host="img.provider.example"), away) is away
+    finally:
+        g.forget_names()
+
+
+def test_a_home_address_inside_a_nat64_one_is_the_home_address(monkeypatch):
+    """A network with IPv6 alone reaches 192.168.1.1 as 64:ff9b::c0a8:101."""
+    g.forget_names()
+    try:
+        g.note_outside("http://img.provider.example/a.png")
+        g.note_outside("http://[64:ff9b::c0a8:101]/a.png")
+        assert g.peer_refusal("img.provider.example", "64:ff9b::c0a8:101") == g.HOME
+        assert g.peer_refusal("64:ff9b::c0a8:101", "64:ff9b::c0a8:101") == g.HOME
+        assert g.peer_refusal("any.example", "64:ff9b::7f00:1") == g.THIS_COMPUTER
+        assert g.peer_refusal("any.example", "64:ff9b::a9fe:a9fe") == g.LINK_LOCAL
+        # An ordinary server, and the person's own at home, over the same net.
+        assert g.peer_refusal("img.provider.example", "64:ff9b::5db8:d822") == ""
+        assert g.peer_refusal("any.example", "64:ff9b::c0a8:101") == ""
+        g.note_own("http://tv.myhome.example")
+        assert g.peer_refusal("tv.myhome.example", "64:ff9b::c0a8:101") == ""
+    finally:
+        g.forget_names()
+    monkeypatch.setattr(g, "_resolved", lambda host, port: ["64:ff9b::c0a8:101"])
+    assert g.redirect_refusal("http://cdn.example.com/a", "http://inside.example.com/") == g.HOME
+
+
 def test_the_noted_names_are_bounded_and_fail_closed():
     """A list naming more picture hosts than are kept never pushes an early
     one out to reach the home network: past the bound every public name is
