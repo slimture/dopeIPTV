@@ -296,6 +296,12 @@ Platform notes that are easy to forget:
      before it is in `CHANGELOG.md`, and on its own release page. Each
      paragraph and list item on one line: GitHub shows a release's every
      line break (`tests/test_tidy_release_notes.py` checks it)
+   Then see whether what the app needs has changed since the last release:
+   `git diff v<last> -- pyproject.toml requirements.txt setup.py player/Cargo.toml packaging/own_player.py docs/PACKAGING.md packaging/arch`.
+   Where it has, `docs/PACKAGING.md`, `packaging/arch/PKGBUILD` and the
+   changelog's **For packagers** say it, and the maintainer is given a short
+   text to send to the AUR package's maintainer once the release is out.
+   Where it has not, nothing but `pkgver` changes.
 2. Push `testing`; wait for CI to be green (and ideally try the test build).
    Run `python3 tools/check_demo.py` (standard library only): it asks every
    stream of the demo - its playlist, first variant and first segment, over

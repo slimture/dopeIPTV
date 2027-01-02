@@ -362,6 +362,13 @@ same tests in one process, about three times as long).
   `packaging/io.github.slimture.dopeIPTV.metainfo.xml` (software catalogs
   read the version there) - `tests/test_version.py` fails the build if any
   of them drift.
+- **What the app needs to run or build is told to the distributions'
+  packagers.** A change to it - a Python package, a library the player opens, a
+  program, the oldest Python, PyQt6 or Rust, where a file is installed - goes
+  in the same commit into `docs/PACKAGING.md`, `packaging/arch/PKGBUILD` and
+  the changelog's **For packagers**. Before every release the three are
+  compared with the last one (`docs/MAINTAINING.md`, "Cutting a release").
+  `tests/test_packaging_doc.py` holds what it can read.
 - **Before deleting, moving or renaming a file under `packaging/`, `docs/`
   or any other committed asset, grep for it INCLUDING hidden directories.**
   Plain `grep -r` and ripgrep both skip `.github/`, so a reference from a

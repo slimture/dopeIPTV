@@ -81,3 +81,18 @@ def test_the_files_they_install_are_there():
         assert (ROOT / name).is_file(), name
     for size in re.search(r"for size in ([\d ]+);", PKGBUILD)[1].split():
         assert (ROOT / f"packaging/icons/io.github.slimture.dopeIPTV-{size}.png").is_file(), size
+
+
+def test_every_library_the_player_opens_is_on_the_page():
+    """What a binary links with does not tell of these: the player opens
+    them as it runs. A new one is placed here and, where a desktop does not
+    always have it, on the page and in the recipe."""
+    on_the_page = {"ssl": "openssl", "asound": "alsa-lib", "pulse": "libpulse", "va": "libva",
+                   "va-drm": "libva", "vulkan": "vulkan-icd-loader"}
+    a_desktop_has = {"EGL", "X11", "c", "dbus-1", "wayland-client", "wayland-egl"}
+    android = {"aaudio", "android", "mediandk", "nativewindow"}
+    made_up = {"finns-inte"}            # the player's own test of one that is not there
+    opened = {name for f in (ROOT / "player" / "src").rglob("*.rs")
+              for name in re.findall(r'c"lib([A-Za-z0-9_-]+)\.so', f.read_text(encoding="utf-8"))}
+    assert opened == set(on_the_page) | a_desktop_has | android | made_up
+    assert set(on_the_page.values()) <= set(_array("depends") + _array("optdepends"))
