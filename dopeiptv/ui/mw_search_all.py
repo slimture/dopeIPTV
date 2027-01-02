@@ -614,15 +614,16 @@ class _SearchAllMixin:
             return
         self._play_channel_elsewhere(pl, hit.row)
 
-    def _play_channel_elsewhere(self, pl: dict, row: dict) -> None:
+    def _play_channel_elsewhere(self, pl: dict, row: dict, client: Any = None) -> None:
         """Channel *row* of source *pl* (not the one in use) played without
         switching to it: its address asked for off the window's thread (a
-        portal's create_link, a box's lists), then the window's path."""
+        portal's create_link, a box's lists), then the window's path.
+        *client*: the one it has for that source already (playing_source)."""
         self._sa_play_gen += 1
         # (The two generations: another hit asked for since, or anything
         # started or stopped since - failover's moves on with each.)
         gen = (self._sa_play_gen, self._failover_gen)
-        client = self._sa_store().client(pl)
+        client = client or self._sa_store().client(pl)
         fmt = self.settings.value("stream_format", "ts")
         self._set_status(tr("status_loading_content"))
         run_async(self.pool, partial(ss.play_address, client, row, fmt),

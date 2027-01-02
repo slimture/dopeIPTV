@@ -19,6 +19,7 @@ from ..i18n import tr
 from ..core.log import log
 from ..core import connections, privacy
 from ..core.privacy import for_log, url_for_log
+from . import playing_source
 from .notices import hub_of
 from ..core.workers import run_async
 from .qt_i18n import format_when
@@ -64,7 +65,7 @@ class _TimeshiftMixin:
             # A channel we've learned doesn't actually serve catch-up (the
             # provider set tv_archive but the archive URL returns HTML/live) is
             # no longer treated as timeshift, so its marker + menu disappear.
-            if str(self._item_key(it)) in self._ts_broken_set():
+            if str(self._item_key(it)) in self._ts_broken_set(playing_source.source_for(self, it)):
                 return 0
             if int(it.get("tv_archive") or 0):
                 return int(it.get("tv_archive_duration") or 1) or 1
@@ -77,11 +78,17 @@ class _TimeshiftMixin:
     # on its own, without waiting for a manual refresh.
     TS_BROKEN_TTL = 14 * 86400   # 14 days
 
-    def _ts_broken_map(self) -> dict:
-        """{channel_key: failed_at_epoch} for this playlist. Loaded lazily and
-        cached; persisted so it survives sessions."""
-        pid = ((self.playlist_store.active() or {}).get("id", "")
-               if self.playlist_store else "")
+    def _ts_pid(self, source: str | None) -> str:
+        """*source*, else the source in use."""
+        if source:
+            return source
+        store = getattr(self, "playlist_store", None)
+        return (store.active() or {}).get("id", "") if store else ""
+
+    def _ts_broken_map(self, source: str | None = None) -> dict:
+        """{channel_key: failed_at_epoch} for this playlist (or *source*).
+        Loaded lazily and cached; persisted so it survives sessions."""
+        pid = self._ts_pid(source)
         if getattr(self, "_ts_broken_pid", None) != pid:
             raw = str(self.settings.value(f"ts_broken/{pid}", "") or "")
             m: dict = {}
@@ -98,20 +105,19 @@ class _TimeshiftMixin:
             self._ts_broken_pid = pid
         return self._ts_broken
 
-    def _ts_held(self, kind: str) -> dict:
+    def _ts_held(self, kind: str, source: str | None = None) -> dict:
         """What a channel's archive taught while it played privately - its
         failure ("broken": {key: when}) or a shorter depth ("depth": {key:
         (minutes, when)}) - for this source, in memory for this run alone:
         never written to the settings, which would say which channel's
         archive was tried and when (core/privacy)."""
-        pid = ((self.playlist_store.active() or {}).get("id", "")
-               if getattr(self, "playlist_store", None) else "")
+        pid = self._ts_pid(source)
         return self.__dict__.setdefault("_ts_held_maps", {}).setdefault((kind, pid), {})
 
-    def _ts_broken_set(self) -> set:
+    def _ts_broken_set(self, source: str | None = None) -> set:
         """Channel keys still considered broken (failure within the TTL)."""
         now = time.time()
-        return {k for k, ts in {**self._ts_broken_map(), **self._ts_held("broken")}.items()
+        return {k for k, ts in {**self._ts_broken_map(source), **self._ts_held("broken", source)}.items()
                 if ts == 0.0 or now - ts < self.TS_BROKEN_TTL}
 
     def _save_ts_broken(self) -> None:
@@ -125,10 +131,11 @@ class _TimeshiftMixin:
         if it is None:
             return
         key = str(self._item_key(it))
+        source = playing_source.source_for(self, it)
         if key and privacy.playing_private():
-            self._ts_held("broken")[key] = time.time()      # this run alone, never saved
+            self._ts_held("broken", source)[key] = time.time()      # this run alone, never saved
         elif key:
-            self._ts_broken_map()[key] = time.time()
+            self._ts_broken_map(source)[key] = time.time()
             self._save_ts_broken()
         if key:
             # Redraw so the ◀◀ marker drops immediately.
@@ -173,10 +180,9 @@ class _TimeshiftMixin:
     # unmarking the channel as timeshift. Stored with a timestamp so a transient
     # failure re-expands after a while.
 
-    def _ts_depth_map(self) -> dict:
-        """{channel_key: (fail_minutes, learned_at)} for this playlist."""
-        pid = ((self.playlist_store.active() or {}).get("id", "")
-               if self.playlist_store else "")
+    def _ts_depth_map(self, source: str | None = None) -> dict:
+        """{channel_key: (fail_minutes, learned_at)} for this playlist (or *source*)."""
+        pid = self._ts_pid(source)
         if getattr(self, "_ts_depth_pid", None) != pid:
             raw = str(self.settings.value(f"ts_depth/{pid}", "") or "")
             m: dict = {}
@@ -205,8 +211,9 @@ class _TimeshiftMixin:
         shorter. Record it (only ever tightening) so the menu/requests shrink."""
         key = str(self._item_key(it))
         private = privacy.playing_private()
-        m = self._ts_held("depth") if private else self._ts_depth_map()
-        cur = self._ts_depth_of(key)
+        source = playing_source.source_for(self, it)
+        m = self._ts_held("depth", source) if private else self._ts_depth_map(source)
+        cur = self._ts_depth_of(key, source)
         if cur is None or minutes < cur[0]:
             m[key] = (int(minutes), time.time())
             if not private:
@@ -214,10 +221,10 @@ class _TimeshiftMixin:
             if hasattr(self, "listw"):
                 self.listw.viewport().update()
 
-    def _ts_depth_of(self, key: str) -> tuple | None:
+    def _ts_depth_of(self, key: str, source: str | None = None) -> tuple | None:
         """The shallowest depth learned for *key* - saved, or learned while it
         played privately (_ts_held)."""
-        found = [d for d in (self._ts_depth_map().get(key), self._ts_held("depth").get(key))
+        found = [d for d in (self._ts_depth_map(source).get(key), self._ts_held("depth", source).get(key))
                  if d is not None]
         return min(found, key=lambda d: d[0]) if found else None
 
@@ -225,12 +232,13 @@ class _TimeshiftMixin:
         """A catch-up request at *minutes* back worked: if a stale (shorter) cap
         was learned, the archive actually reaches this deep, so drop it."""
         key = str(self._item_key(it))
-        held = self._ts_held("depth")
+        source = playing_source.source_for(self, it)
+        held = self._ts_held("depth", source)
         if key in held and minutes >= held[key][0]:
             del held[key]
         if privacy.playing_private():
             return                          # the settings untouched while private
-        m = self._ts_depth_map()
+        m = self._ts_depth_map(source)
         cur = m.get(key)
         if cur is not None and minutes >= cur[0]:
             del m[key]
@@ -244,7 +252,7 @@ class _TimeshiftMixin:
         if not days:
             return 0
         full = days * 1440
-        cur = self._ts_depth_of(str(self._item_key(it)))
+        cur = self._ts_depth_of(str(self._item_key(it)), playing_source.source_for(self, it))
         if cur and (cur[1] == 0.0 or time.time() - cur[1] < self.TS_DEPTH_TTL):
             full = min(full, cur[0])
         return max(self.TS_MARGIN_MIN, full - self.TS_MARGIN_MIN)
@@ -264,13 +272,14 @@ class _TimeshiftMixin:
         cap, so its ◀◀ marker, full menu and archive depth come back. Used from
         the live channel's context menu."""
         key = str(self._item_key(it))
-        self._ts_held("broken").pop(key, None)
-        self._ts_held("depth").pop(key, None)
-        m = self._ts_broken_map()
+        source = playing_source.source_for(self, it)
+        self._ts_held("broken", source).pop(key, None)
+        self._ts_held("depth", source).pop(key, None)
+        m = self._ts_broken_map(source)
         if key in m:
             del m[key]
             self._save_ts_broken()
-        dm = self._ts_depth_map()
+        dm = self._ts_depth_map(source)
         if key in dm:
             del dm[key]
             self._save_ts_depth()
@@ -302,6 +311,13 @@ class _TimeshiftMixin:
         sid = it.get("stream_id")
         days = self._timeshift_days(it)
         if sid is None or not days:
+            return
+        # What plays may be another source's, switched away from since: its
+        # archive is asked of that one (playing_source), or not at all.
+        origin = playing_source.of(self, it)
+        client = origin.client if origin is not None else self.client
+        if client is None:
+            playing_source.no_address(self, it)
             return
         now = time.time()
         on_air = bool(prog) and from_start and prog_origin is None
@@ -335,7 +351,7 @@ class _TimeshiftMixin:
                              and not clamped
                              and requested_back_min <= self.TS_SHALLOW_MIN)
         start += self._replay_delay_minutes() * 60
-        if getattr(self.client, "archive_by_programme", False):
+        if getattr(client, "archive_by_programme", False):
             # A portal (StalkerClient) keeps its archive by programme, and
             # asking for a link takes the network (mw_portal_archive).
             self._play_portal_archive(it, start, prog, prog_origin)
@@ -348,9 +364,10 @@ class _TimeshiftMixin:
         if later is not None and later(
                 lambda: self.client.timeshift_urls(sid, datetime.fromtimestamp(start), duration_min),
                 lambda: self._play_timeshift(it, back_min, prog, prog_origin, _depth_retry,
-                                             from_start, go_on, exact)):
+                                             from_start, go_on, exact),
+                **({"client": client} if origin is not None else {})):
             return
-        urls = self.client.timeshift_urls(
+        urls = client.timeshift_urls(
             sid, datetime.fromtimestamp(start), duration_min)
         # Nerd: the source's own catch-up address goes first; the app's
         # own still follow it, so a template that does not answer with a
@@ -364,7 +381,7 @@ class _TimeshiftMixin:
                   "candidates=%s", back_min, bool(prog), days,
                   for_log(datetime.fromtimestamp(start)),
                   [url_for_log(u) for u in urls])
-        name = self.channel_display_name(it)
+        name = self.channel_display_name(it) if origin is None else str(it.get("name") or "")
         title = (tr("ts_title_programme", what=what, name=name) if what
                  else tr("ts_title_channel", name=name))
         key = self._item_key(it)
@@ -375,13 +392,13 @@ class _TimeshiftMixin:
         # gets a status message, with no stutter.
         probe_token = getattr(self, "_ts_probe_token", 0) + 1
         self._ts_probe_token = probe_token
-        was, client = self._ts_what_plays(), self.client
+        was = self._ts_what_plays()
 
         def done(res):
             if probe_token != getattr(self, "_ts_probe_token", 0):
                 return   # a newer play/probe superseded this one
             hub_of(self).end_key("ts_check")
-            if self.client is not client or self._ts_what_plays() != was:
+            if playing_source.client_for(self, it) is not client or self._ts_what_plays() != was:
                 # Another channel, a film or Stop came while it looked: the
                 # archive never starts over what the person picked since.
                 log.info("[ts] archive found too late - something else was picked")
@@ -479,18 +496,19 @@ class _TimeshiftMixin:
             # Opened again where it was, or stepped to: past what of its
             # minute comes before that.
             seen = start - self._ts_segment_start if go_on or exact else 0.0
-            self._start_playback(found[0], title, it.get("stream_icon"), key,
-                                 "live", record=False, item=it, catchup=True,
-                                 **({"start_at": seen} if seen > 2 else {}))
+            playing_source.play(self, it, found[0], title, it.get("stream_icon"), key,
+                                "live", record=False, catchup=True,
+                                **({"start_at": seen} if seen > 2 else {}))
 
-        if go_on or not self._ts_may_look():
+        if go_on or not self._ts_may_look(*([origin.pid] if origin is not None else [])):
             # The account has no room known beside what plays (here, or
             # through the home server): a look at the archive would be a
             # second connection. Played without one, each format in turn, the
             # one that played last first - and nothing learnt of the
             # channel's archive from it.
             hub_of(self).end_key("ts_check")
-            source, order = self._conn_source(), list(range(len(urls)))
+            source = origin.pid if origin is not None else self._conn_source()
+            order = list(range(len(urls)))
             good = self._ts_formats.get((source, len(urls)))
             if good is not None:
                 order.insert(0, order.pop(good))
@@ -504,7 +522,8 @@ class _TimeshiftMixin:
         hub_of(self).start(tr("ts_checking"), key="ts_check", kind="guide", mine=True,
                            timeout_ms=60_000)
         run_async(self.pool,
-                  lambda u=list(urls): self._probe_ts_candidates(u),
+                  lambda u=list(urls): self._probe_ts_candidates(
+                      u, *([client] if origin is not None else [])),
                   # A crashed probe proves nothing either - never mark on it.
                   done, lambda _e: done((None, False)))
 
@@ -523,13 +542,14 @@ class _TimeshiftMixin:
         lp = getattr(self, "_last_playback", None) or {}
         return lp.get("key"), lp.get("kind"), bool(getattr(self, "_reconnect_off", False))
 
-    def _ts_may_look(self) -> bool:
-        """Whether the archive may be asked for beside what plays: nothing
-        else holds the account, or its limit is known to have room."""
+    def _ts_may_look(self, source: str | None = None) -> bool:
+        """Whether the archive (of the source in use, or *source*) may be
+        asked for beside what plays: nothing else holds the account, or its
+        limit is known to have room."""
         if not self._hsw_may_look_beside():
             return False
         try:
-            listed, account = self._conn_by_account(self._conn_uses(), self._conn_source())
+            listed, account = self._conn_by_account(self._conn_uses(), source or self._conn_source())
             own = connections.own_count(listed, account)
             if not own:
                 return True
@@ -625,7 +645,8 @@ class _TimeshiftMixin:
         if now - at < self.TS_BEHIND_S:
             return False
         try:
-            found = self.xmltv.programmes_in(it, at, at + 1)
+            found = (self.xmltv.programmes_in(it, at, at + 1)
+                     if playing_source.of(self, it) is None else [])
         except Exception as e:
             log.debug("[ts] the next programme not looked up: %s", e)
             found = []
@@ -653,12 +674,14 @@ class _TimeshiftMixin:
         None, and nothing changes, while Nerd is off or the source asks for
         nothing of its own."""
         from ..core import catchup, nerd
-        src = nerd.source()
+        origin = playing_source.of(self, it)
+        client = origin.client if origin is not None else self.client
+        src = nerd.source() if origin is None else nerd._options_of(origin.playlist)
         if not catchup.wanted(src):
             return None
         try:
             fmt = str(self.settings.value("stream_format", "ts") or "ts")
-            live = self.client.live_url(it.get("stream_id"), fmt) or ""
+            live = client.live_url(it.get("stream_id"), fmt) or ""
             begin, finish = (datetime.fromtimestamp(start, timezone.utc),
                              datetime.fromtimestamp(end, timezone.utc))
             cid, channel = str(it.get("catchup_id") or ""), str(it.get("catchup_source") or "")
@@ -671,7 +694,7 @@ class _TimeshiftMixin:
                 # The channel's own catch-up address, no template or rule of
                 # the person's in it: the source's word, judged as its stream
                 # addresses are (core/stream_address.py).
-                judge = getattr(self.client, "played_from_source", None)
+                judge = getattr(client, "played_from_source", None)
                 if callable(judge):
                     url = judge(url) or None
         except Exception as e:
@@ -681,7 +704,7 @@ class _TimeshiftMixin:
             log.debug("[ts] the source's own catch-up address first: %s", url_for_log(url))
         return url
 
-    def _probe_ts_candidates(self, urls) -> tuple:
+    def _probe_ts_candidates(self, urls, client=None) -> tuple:
         """(worker thread) Return (url, proven_dead): the first candidate URL
         that actually serves video, or (None, flag). Filters out the HTML
         error pages / redirects a provider hands back for channels it doesn't
@@ -692,7 +715,7 @@ class _TimeshiftMixin:
         DNS/TLS or connection error says nothing about whether the channel has
         an archive, so those must never count as proof - a flaky link once
         marked working channels as broken for 14 days, silently."""
-        sess = getattr(self.client, "session", None)
+        sess = getattr(client or self.client, "session", None)
         proven_dead = False
         network_failed = False
         for u in urls:
@@ -755,7 +778,8 @@ class _TimeshiftMixin:
         ts_menu.addAction(tr("ts_go_live"),
                           lambda: self.play_live_channel(it))
         ts_menu.addSeparator()
-        prog = self.xmltv.current_programme(it)
+        # Another source's channel (switched since): this guide is not its.
+        prog = self.xmltv.current_programme(it) if playing_source.of(self, it) is None else None
         if prog:
             ts_menu.addAction(
                 tr("ts_watch_from_start_named", title=prog['title']),
@@ -814,17 +838,20 @@ class _TimeshiftMixin:
         watch_btn.clicked.connect(watch)
         lst.itemDoubleClicked.connect(watch)
 
+        origin = playing_source.of(self, it)
+        client = origin.client if origin is not None else self.client
+
         def fetch():
-            progs = self.xmltv.past_programmes(it, days)
-            if progs or it.get("stream_id") is None:
+            progs = self.xmltv.past_programmes(it, days) if origin is None else []
+            if progs or it.get("stream_id") is None or client is None:
                 return progs
             now = time.time()
             out = []
             # A portal lists its archive by day (StalkerClient.archive_table);
             # elsewhere the provider's own table is all there is.
-            table = getattr(self.client, "archive_table", None)
+            table = getattr(client, "archive_table", None)
             rows = (table(it["stream_id"], days) if table is not None
-                    else self.client.epg_table(it["stream_id"]))
+                    else client.epg_table(it["stream_id"]))
             for e in rows:
                 start, stop = epg_times(e)
                 start, stop = (self._apply_epg_delay(start),

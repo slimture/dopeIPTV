@@ -17,14 +17,17 @@ from PyQt6.QtCore import QTimer
 
 from ..core import privacy
 from ..core.log import log
+from . import playing_source
 
 
 class _MediaServerMixin:
     _ms_now: dict | None = None
     _ms_timer: QTimer | None = None
 
-    def _ms_client(self) -> Any:
-        client = getattr(self, "client", None)
+    def _ms_client(self, item: dict | None = None) -> Any:
+        """The media server in use - *item*'s own while it plays and another
+        source is in use."""
+        client = playing_source.client_for(self, item)
         return client if getattr(client, "reports_playback", False) else None
 
     def _ms_position(self) -> tuple[float, float]:
@@ -46,7 +49,7 @@ class _MediaServerMixin:
         plays it, and says where it is (mw_cast)."""
         try:
             self._ms_leave()
-            client = self._ms_client()
+            client = self._ms_client(item)
             if (client is None or kind not in ("movie", "episode", "live")
                     or privacy.playback_private(kind, key)):
                 return
@@ -148,7 +151,7 @@ class _MediaServerMixin:
     def _ms_resume_at(self, key: Any, kind: str, item: dict | None, local: float) -> float:
         """Where a title starts: this computer's resume point, or the
         server's when that is the newer (watched on a phone since)."""
-        client = self._ms_client()
+        client = self._ms_client(item)
         if client is None or kind not in ("movie", "episode"):
             return local
         try:

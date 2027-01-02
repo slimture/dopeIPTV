@@ -857,13 +857,15 @@ class _TraktMixin:
         else:
             eid = item.get("id")
             try:
-                self.watched.mark_episode_local_by_stream(int(eid))
+                self.watched.mark_episode_local_by_stream(int(eid), item.get("_source"))
             except (TypeError, ValueError):
                 return
         # Watching an episode means the show belongs in the local
         # watched list - snapshot the series (one row per show).
         if self.series_ctx:
-            self.watched.add_local_item(self.series_ctx, "series", sid)
+            series = ({**self.series_ctx, "_source": item["_source"]} if item.get("_source")
+                      else self.series_ctx)
+            self.watched.add_local_item(series, "series", sid)
         if (push_to_trakt and season is not None
                 and self._watch_accounts()):
             if sid is not None:

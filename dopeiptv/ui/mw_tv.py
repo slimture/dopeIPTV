@@ -67,6 +67,7 @@ from ..core import tv_input
 from ..core.log import log
 from ..core.stores import FAV_DEFAULT_GROUP
 from ..i18n import tr
+from . import playing_source
 
 _K = Qt.Key
 #: The keys TV mode takes, and what each does (digits: digit_<n>).
@@ -1299,14 +1300,18 @@ class _TvMixin:
         sid = it.get("stream_id")
         if sid is None or it.get("_kind") not in (None, "live"):
             return
-        if self.favs.is_favorite(sid):
-            self.favs.remove(sid)
+        # A channel still playing from a source switched away from goes among
+        # that source's own.
+        origin = playing_source.source_for(self, it)
+        favs = self._xs_fav_store(origin) if origin else self.favs
+        if favs.is_favorite(sid):
+            favs.remove(sid)
             text = tr("tv_fav_removed", name=it.get("name") or "")
         else:
             row = {k: it.get(k) for k in ("stream_id", "name", "stream_icon", "num",
                                           "epg_channel_id", "category_id", "tv_archive",
                                           "tv_archive_duration") if it.get(k) is not None}
-            self.favs.add(FAV_DEFAULT_GROUP, row)
+            favs.add(FAV_DEFAULT_GROUP, row)
             text = tr("tv_fav_added", name=it.get("name") or "")
         self._tv_say(text)
 

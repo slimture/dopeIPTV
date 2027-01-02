@@ -470,7 +470,7 @@ until(lambda: world.on == {"Kitchen": "http://192.0.2.9/series/u/p/202.mp4"})
 told, scrobbled = [], []
 server = NS(REPORT_EVERY=0.05, report_target=lambda *a: {"kind": "movie", "id": "9"},
             report=lambda what, t, pos, dur, **k: told.append((what, round(pos), round(dur))))
-w._ms_client = lambda: server
+w._ms_client = lambda *a: server
 w._ms_resume_at = lambda key, kind, item, local: local
 in_window(film(9), press("Kitchen"))
 until(lambda: w._cast_device == "Kitchen" and settled())

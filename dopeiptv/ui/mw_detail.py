@@ -23,7 +23,7 @@ from ..core.log import log
 from ..core.workers import run_async, tmdb_url_from_provider
 from ..i18n import tr
 from ..providers.client import b64, catalogue, epg_times
-from . import genre_colours
+from . import genre_colours, playing_source
 from .detail_channel import LOGO
 from .detail_media import POSTER
 from .theme import P
@@ -384,7 +384,9 @@ class _DetailMixin:
         if not isinstance(ep, dict) or not series:
             return
         self._current_key = key
-        self._show_detail({**ep, "_kind": "episode", "_series_ctx": series})
+        # Another source's (switched since): its number says another series here.
+        other = {"_elsewhere": True} if playing_source.of(self, ep) is not None else {}
+        self._show_detail({**ep, "_kind": "episode", "_series_ctx": series, **other})
         self._detail_episode = (ep, dict(series), None, key)
         self._apply_play_icon()
 
@@ -398,6 +400,8 @@ class _DetailMixin:
         self._detail_frame("media", ctx.get("name") or self._detail_name)
         self._load_detail_poster(ctx, True, "series")
         self._md_begin(it, "episode", ctx)
+        if it.get("_elsewhere"):
+            return
         sid = ctx.get("series_id")
         if sid is not None and not it.get("_info_later"):
             self._request_media_info("series", sid, self._current_key)

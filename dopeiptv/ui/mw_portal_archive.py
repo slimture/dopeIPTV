@@ -17,6 +17,7 @@ from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.workers import run_async
 from ..i18n import tr
+from . import playing_source
 from .notices import hub_of
 
 
@@ -41,7 +42,10 @@ class _PortalArchiveMixin:
         sid = it.get("stream_id")
         if sid is None:
             return
-        client = self.client
+        client = playing_source.client_for(self, it)
+        if client is None:
+            playing_source.no_address(self, it)
+            return
         stop = (prog or {}).get("stop_timestamp")
         # The ask is work the window does: a job ended by its own answer (a
         # newer ask replaces it; Stop or another source leave it to that).
@@ -67,7 +71,7 @@ class _PortalArchiveMixin:
         """Nothing newer since it was asked: no other archive, no other
         source, nothing else started playing (a preview included), no Stop."""
         return (ctx["token"] == getattr(self, "_ts_probe_token", 0)
-                and self.client is ctx["client"]
+                and playing_source.client_for(self, ctx["item"]) is ctx["client"]
                 and ctx["gen"] == getattr(self, "_failover_gen", 0))
 
     def _portal_archive_ready(self, ctx: dict, got) -> None:
@@ -79,7 +83,8 @@ class _PortalArchiveMixin:
             self._portal_archive_failed(ctx, None)
             return
         it, prog = ctx["item"], ctx["prog"]
-        name = self.channel_display_name(it)
+        name = (self.channel_display_name(it) if playing_source.of(self, it) is None
+                else str(it.get("name") or ""))
         what = (((prog or {}).get("title") or got.get("title")
                  or tr("ts_programme")) if prog else got.get("title"))
         title = (tr("ts_title_programme", what=what, name=name) if what
@@ -112,9 +117,9 @@ class _PortalArchiveMixin:
                   for_log(got.get("id")), for_log(datetime.fromtimestamp(got["start"])),
                   for_log(datetime.fromtimestamp(got["stop"])), got["offset"],
                   for_log(redact_url(url)))
-        self._start_playback(url, title, it.get("stream_icon"),
-                             self._item_key(it), "live", record=False,
-                             item=it, catchup=True, start_at=got["offset"])
+        playing_source.play(self, it, url, title, it.get("stream_icon"),
+                            self._item_key(it), "live", record=False,
+                            catchup=True, start_at=got["offset"])
 
     def _portal_archive_failed(self, ctx: dict, err) -> None:
         """No link: the portal has no such programme or gave nothing for

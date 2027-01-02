@@ -44,7 +44,7 @@ from ..core.stores import (
 )
 from .theme import P, rounded
 from ..core.wakelock import WakeLock
-from . import message_box
+from . import message_box, playing_source
 from .mw_settings import _SettingsMixin
 from .mw_trakt import _TraktMixin
 from .mw_recording import _RecordingMixin
@@ -970,7 +970,9 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if item is not None and depth_min:
             win_start = now - depth_min * 60
             span = depth_min * 60
-            progs = self.xmltv.programmes_in(item, win_start, now)
+            # Another source's channel (switched since): this guide is not its.
+            progs = (self.xmltv.programmes_in(item, win_start, now)
+                     if playing_source.of(self, item) is None else [])
             segs = []
             for p in progs:
                 a = max(0.0, (p["start_timestamp"] - win_start) / span)
@@ -1832,15 +1834,17 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
 
     # -- playback ------------------------------------------------------------------
 
-    def _link_waits(self, plan) -> tuple | None:
+    def _link_waits(self, plan, client=None) -> tuple | None:
         """(method, args, kwargs) of the address *plan* (the code that would
         ask the client for one) wants, when getting it would wait on the
         network - a portal's create_link, a media server opening a live
         channel (StalkerClient / BoxClient slow_links); None when it answers
         at once. *plan* runs against a stand-in that has the client's own
         methods and nothing else, so its getattr(client, ..., None) tests
-        come out as they would on the client."""
-        client = self.client
+        come out as they would on the client. *client*: another source's,
+        asked instead of the one in use's (playing_source)."""
+        used = self.client
+        client = client or used
         if not getattr(client, "slow_links", False):
             return None
         asked: list = []
@@ -1861,7 +1865,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         except Exception:
             pass
         finally:
-            self.client = client
+            self.client = used
         if not asked:
             return None
         name, a, k = asked[0]
@@ -1870,14 +1874,17 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             return None
         return name, a, k
 
-    def _links_later(self, plan, again, key: str = "play") -> bool:
+    def _links_later(self, plan, again, key: str = "play", client=None, fail=None) -> bool:
         """When the address *plan* wants is slow to get (_link_waits), fetch
         it off the window's thread and call *again* once it is in - the
         client then has it at once. Only the newest ask of each *key* goes
         on ("play": the player's; a multiview cell, a cast, a recording have
         their own), and only on the same provider. False when there is
-        nothing to wait for: the caller goes on."""
-        waits = MainWindow._link_waits(self, plan)
+        nothing to wait for: the caller goes on. *client*: as _link_waits
+        has it. *fail*: called when no link came and nothing more will."""
+        used = self.client
+        client = client or used
+        waits = MainWindow._link_waits(self, plan, client)
         if key == "play" and waits is not None:
             MainWindow._invalidate_play_jobs(self)
         gens = getattr(self, "_link_gens", None)
@@ -1886,7 +1893,6 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         gens[key] = gen = gens.get(key, 0) + 1
         if waits is None:
             return False
-        client = self.client
         name, a, k = waits
         # A play from the middle pane stays one once its address is in
         # (mw_pane_follow).
@@ -1908,12 +1914,14 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         def done(url) -> None:
             if waiting.get(key) == gen:
                 del waiting[key]
-            if gen != self._link_gens.get(key) or self.client is not client:
+            if gen != self._link_gens.get(key) or self.client is not used:
                 return
             # A missing command may return nothing without priming the
             # cache. Re-entering play then schedules the same job forever.
             if not url and not client.link_ready(name, a[0]):
                 self._set_status(tr("diag_generic"))
+                if fail is not None:
+                    fail()
                 return
             again()
 
@@ -1989,6 +1997,14 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         return self.client.live_url(stream_id, fmt)
 
     def play_live_channel(self, it) -> None:
+        origin = playing_source.of(self, it)
+        if origin is not None:
+            # What plays is another source's (switched since): back at live there.
+            if origin.client is None:
+                playing_source.no_address(self, it)
+            else:
+                self._play_channel_elsewhere(origin.playlist, it, origin.client)
+            return
         fmt = self.settings.value("stream_format", "ts")
         if self._links_later(
                 lambda: self.client.live_url(it.get("stream_id"), fmt),
@@ -2382,6 +2398,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                "icon_url": it.get("stream_icon"),
                                "key": self._item_key(it),
                                "kind": "live", "item": it}
+        playing_source.keep(self)
         privacy.playback_started("live", self._item_key(it))
         note_titles(self._last_playback)
         tell(self, "begin")
@@ -2755,6 +2772,9 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
             getattr(self, "_rec_auto_watched", lambda _k: None)(last.get("key"))
             return
         item = last.get("item") or {}
+        origin = playing_source.source_for(self, item)
+        if origin:
+            item = {**item, "_source": origin}      # marked in its own source, not the one in use
         if last["kind"] == "movie":
             self._mark_movie_watched(item, push_to_trakt=False)
             return
@@ -2893,7 +2913,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if last.get("kind") != "episode" or last.get("ep_index", -1) >= 0:
             return
         sid = (last.get("series_ctx") or {}).get("series_id")
-        client = getattr(self, "client", None)
+        client = playing_source.client_for(self, last.get("item"))
         if sid is None or not callable(getattr(client, "series_info", None)):
             return
         from .mw_series_page import CACHE_SECS
@@ -2911,7 +2931,8 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         """The series' episodes came: the queue of the episode that still
         plays, and the player's ◀ ▶ told. Kept nowhere else - the series
         page and Continue go on reading only what they kept themselves."""
-        if last is not getattr(self, "_last_playback", None) or client is not self.client:
+        if (last is not getattr(self, "_last_playback", None)
+                or client is not playing_source.client_for(self, last.get("item"))):
             return
         if not self._ep_queue_take(last, info):
             return
@@ -2943,17 +2964,19 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         last["ep_index"] = idx
         return True
 
-    def _advance_to_next_episode(self, ask: bool = True) -> bool:
+    def _advance_to_next_episode(self, ask: bool = True, fail=None) -> bool:
         """Play the next episode in the current series, carrying the episode
         queue forward so it keeps advancing. Returns False if there's no next
         episode or we're not on the embedded player."""
-        return self._advance_episode(1, ask)
+        return self._advance_episode(1, ask, fail)
 
-    def _advance_episode(self, direction: int, ask: bool = True) -> bool:
+    def _advance_episode(self, direction: int, ask: bool = True, fail=None) -> bool:
         """The next (1) or previous (-1) episode in the queue of the one
         playing - autoplay's, the player's button, the media keys, the phone.
         *ask* False: where it got to without the resume question (a remote
-        has no one at the computer to answer it)."""
+        has no one at the computer to answer it). An address slow to get
+        (a portal's) is waited for off the window's thread: True then too,
+        and *fail* is called should none come."""
         nxt = self._episode_step_item(direction)
         # On a running cast the next one goes to the TV (mw_cast), whatever
         # this computer plays with.
@@ -2961,6 +2984,26 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if not nxt or (self.playback_mode() != "embedded"
                        and not (callable(casting) and casting())):
             return False
+        last = self._last_playback
+        origin = playing_source.of(self, last.get("item"))
+        client = origin.client if origin is not None else self.client
+        if getattr(client, "slow_links", False):
+            ep, gen = nxt[0], getattr(self, "_failover_gen", 0)
+
+            def again() -> None:
+                # Only from the episode it was pressed at, still played: not
+                # once something else began, or Stop was pressed.
+                if (self._last_playback is last and gen == getattr(self, "_failover_gen", 0)
+                        and not self._advance_episode(direction, ask) and fail is not None):
+                    fail()
+            # A downloaded one plays its file: no link asked for.
+            source = origin.pid if origin is not None else None
+            if not playing_source.downloaded(self, source, ep, self._item_key(ep)) and self._links_later(
+                    lambda: self.client.episode_url(ep.get("id"), ep.get("container_extension")),
+                    again, client=client, fail=fail):
+                return True
+        if origin is not None:
+            return playing_source.advance(self, origin, nxt, ask)
         item, queue, index, ctx = nxt
         saved = self.series_ctx
         self.series_ctx = ctx or saved
@@ -3056,7 +3099,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Give the just-finished episode its watched mark (it reached the end).
         self._save_resume_position()
         self._maybe_auto_mark_watched()
-        if not (self._autoplay_next_episode() and self._advance_to_next_episode()):
+        if not (self._autoplay_next_episode() and self._advance_to_next_episode(fail=self._ended_wake)):
             self._ended_wake()
 
     def _play_next_episode(self) -> None:
@@ -3362,6 +3405,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
                                               if kind == "episode" else None),
                                "own_buffer": own_buffer,
                                "catchup": bool(getattr(self, "_playing_catchup", False))}
+        playing_source.keep(self)
         privacy.playback_started(kind, key)
         note_titles(self._last_playback)
         # Snapshot the ordered episode queue + current index so a natural
@@ -4434,8 +4478,8 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # The player calls a stream without a length not seekable, an archive
         # too: no reason to throw a playing one away - but one guessed on the
         # live address, which is the live channel then.
-        guess = getattr(self.client, "archive_is_guess", None)
         item = (getattr(self, "_last_playback", None) or {}).get("item") or {}
+        guess = getattr(playing_source.client_for(self, item), "archive_is_guess", None)
         guessed = guess is not None and guess(item.get("stream_id"), self.player.current_url)
         if recheck and not guessed:
             log.info("[ts] candidate %s plays and says no length - kept",
@@ -4468,10 +4512,9 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._ts_begins(cands[idx + 1])
         self._ts_candidate_started = time.monotonic()
         lp = getattr(self, "_last_playback", None) or {}
-        self._start_playback(
-            cands[idx + 1], lp.get("title", ""), lp.get("icon_url"),
-            lp.get("key"), "live", record=False,
-            item=lp.get("item"), catchup=True)
+        playing_source.play(
+            self, lp.get("item"), cands[idx + 1], lp.get("title", ""), lp.get("icon_url"),
+            lp.get("key"), "live", record=False, catchup=True)
         return True
 
     def _retry_last_stream(self) -> None:

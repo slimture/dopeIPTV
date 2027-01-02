@@ -1701,9 +1701,9 @@ class WatchedStore(_BySource):
                                     source: str | None = None) -> bool:
         return self._stream_marked("series", self.local_series_streams, series_id, source)
 
-    def mark_episode_local_by_stream(self, episode_id: int) -> None:
+    def mark_episode_local_by_stream(self, episode_id: int, source: str | None = None) -> None:
         self._current()
-        self._mark_stream("episode", self.local_episode_streams, int(episode_id))
+        self._mark_stream("episode", self.local_episode_streams, int(episode_id), source)
         self._save()
 
     def unmark_episode_by_stream(self, episode_id: int) -> None:

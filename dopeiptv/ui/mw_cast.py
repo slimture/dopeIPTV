@@ -55,6 +55,7 @@ from ..core.workers import run_async
 from ..i18n import LocalizedError, tr
 from ..media.tracks import shown_title
 from ..providers import cast_feed
+from . import playing_source
 from .cast_dialog import CastDialog, last_device, last_first
 from .mw_cast_moment import _CastMomentMixin
 from .mw_privacy import note_titles
@@ -197,6 +198,18 @@ class _CastMixin(_CastMomentMixin):
                 partial(_live_cast_address, self, sid),
                 partial(self._open_cast_dialog, it, source_id, quick), key="cast"):
             return
+        if (not live and later is not None and row_kind != "radio" and not it.get("_cast_url")
+                and getattr(self.client, "slow_links", False)):
+            series = self.series_ctx        # a series' page sets it for the moment
+
+            def again() -> None:
+                saved, self.series_ctx = self.series_ctx, series
+                try:
+                    self._open_cast_dialog(it, source_id, quick)
+                finally:
+                    self.series_ctx = saved
+            if later(partial(self._stream_for, it), again, key="cast"):
+                return
         src = self._cast_source_of(source_id)
         url, title = self._stream_for(it)
         if not url:
@@ -490,6 +503,7 @@ class _CastMixin(_CastMomentMixin):
                 "url": ctx.get("play_url") or "", "title": ctx.get("title") or "",
                 "icon_url": item.get("stream_icon") or item.get("cover"), "key": key,
                 "kind": kind, "item": item, "series_ctx": ctx.get("series_ctx")}
+            playing_source.keep(self, str(ctx.get("source_id") or ""))
             if kind == "episode":
                 self._last_playback["ep_queue"] = ctx.get("ep_queue") or []
                 self._last_playback["ep_index"] = ctx.get("ep_index", -1)
@@ -1114,12 +1128,15 @@ class _CastMixin(_CastMomentMixin):
         if kind in ("movie", "episode") and not catchup and item \
                 and self._cast_runs():
             titled = getattr(self, "_hs_cast_title_plan", None)
-            server = titled(item, kind) if callable(titled) else None
+            # The next episode of what the TV plays: its source's, switched
+            # away from or not (playing_source).
+            origin = playing_source.source_for(self, item)
+            server = (titled(item, kind, *([origin] if origin else [])) if callable(titled) else None)
             if server is not None:
                 return self._cast_title(url, title, icon_url, key, kind, item, server)
         viewer = getattr(self, "_hsw_viewer_direct", None)
         if (viewer and kind in ("live", "movie", "episode") and self._cast_runs()
-                and viewer(self._conn_source())):
+                and viewer(playing_source.source_for(self, item) or self._conn_source())):
             self._show_toast(tr("hs_err_scope"), 6000)
             return True
         if kind in ("movie", "episode") and not catchup and item \
@@ -1173,6 +1190,7 @@ class _CastMixin(_CastMomentMixin):
         self._ms_leave()
         if old.get("sid") is not None and old.get("item"):
             self._prev_live_item = old["item"]
+            self._prev_live_from = (old["item"], str(old.get("source_id") or ""), None, old.get("title"))
         self._cast_drop_feed()
         self._cast_release_buffer()         # the last channel's buffer
         self._cast_ctx = {
@@ -1194,6 +1212,7 @@ class _CastMixin(_CastMomentMixin):
                                "icon_url": icon_url, "key": key,
                                "kind": "live", "item": item,
                                "series_ctx": None}
+        playing_source.keep(self, src)
         log.info("cast: zapping %s to %s", device, for_log(title))
         self._set_status(tr("cast_starting", name=device))
         # The strip says the new channel at once: History, the reporters.
@@ -1212,7 +1231,8 @@ class _CastMixin(_CastMomentMixin):
         if timer is not None:
             timer.stop()
         device = self._cast_device
-        src = self._cast_source_of()
+        origin = playing_source.source_for(self, item)
+        src = self._cast_source_of(origin)
         if server is None and (not self._cast_pin_ok(url, source_id=src)
                                or not self._conn_ok_cast(url, source_id=src)):
             return True
@@ -1236,6 +1256,7 @@ class _CastMixin(_CastMomentMixin):
         self._ms_leave()
         if old.get("sid") is not None and old.get("item"):
             self._prev_live_item = old["item"]
+            self._prev_live_from = (old["item"], str(old.get("source_id") or ""), None, old.get("title"))
         self._cast_drop_feed()
         self._cast_release_buffer()
         rkind = self._CAST_RESUME_KIND.get(kind)
@@ -1244,8 +1265,8 @@ class _CastMixin(_CastMomentMixin):
             "source_id": src,
             "sid": None, "archive": False, "title": title,
             "group": self._RESUME_GROUP.get(rkind or ""), "key": key,
-            "resume": getattr(self, "resume", None),
-            "history": getattr(self, "history", None),
+            "resume": old.get("resume") if origin else getattr(self, "resume", None),
+            "history": old.get("history") if origin else getattr(self, "history", None),
             "series_ctx": self.series_ctx if kind == "episode" else None,
             "item": item, "kind": kind, "row_url": url, "row_source": url,
             "url": url, "source": url, "codecs": [], "height": 0, "fps": 0.0,
@@ -1261,6 +1282,7 @@ class _CastMixin(_CastMomentMixin):
                                "kind": kind, "item": item,
                                "series_ctx": (self.series_ctx
                                               if kind == "episode" else None)}
+        playing_source.keep(self, src)
         if kind == "episode":
             # The queue the next episode comes from, as a local start keeps.
             queue = getattr(self, "_ep_queue_override", None)
@@ -1974,6 +1996,9 @@ class _CastMixin(_CastMomentMixin):
         scrobble end as at the player's end, and the next episode follows
         on the TV. True when that is under way."""
         ctx = self._cast_ctx or {}
+        if (ctx.get("kind") == "episode" and ctx.get("_ended") and self._cast_device
+                and "play" in (getattr(self, "_links_waiting", None) or {})):
+            return True                 # the next one's address is on its way
         if (ctx.get("kind") != "episode" or ctx.get("_ended")
                 or not self._cast_device
                 or not str(getattr(self.cast, "state", "")

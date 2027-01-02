@@ -31,6 +31,7 @@ from ..i18n import tr
 from .channel_list import OWN_ROLE
 from .mw_fav_folders import FAV_NEW, fav_cat_group
 from .mw_local import ADD_ROWS
+from . import playing_source
 from .tv_place import guide_now_next
 from .mw_smart_folders import _SmartFoldersMixin, origin as folder_origin
 
@@ -1510,6 +1511,9 @@ class _ListsMixin(_SmartFoldersMixin):
             return True
         if source is None and getattr(self, "_failover_row_for", lambda _k: None)(key) is not None:
             source = self._failover_source or {}
+        if source is None:
+            origin = playing_source.of(self, item)
+            source = origin.playlist if origin is not None else None
         other = source is not None
         if source is not None:
             shut = self._mitt_shut(str(source.get("id") or ""),

@@ -24,6 +24,7 @@ from ..core import privacy
 from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import LocalizedError, tr
+from . import playing_source
 
 #: What the server's refusal of a cast is said as (core/server_link's
 #: codes); any other: ``cast_err_server``.
@@ -275,6 +276,7 @@ class _HomeCastMixin:
         self._ms_leave()
         if old.get("sid") is not None and old.get("item"):
             self._prev_live_item = old["item"]
+            self._prev_live_from = (old["item"], str(old.get("source_id") or ""), None, old.get("title"))
         self._cast_drop_feed()
         self._cast_release_buffer()
         self._cast_ctx = {
@@ -291,6 +293,7 @@ class _HomeCastMixin:
         self._last_playback = {"url": url, "title": title, "icon_url": icon_url,
                                "key": key, "kind": "live", "item": item,
                                "series_ctx": None}
+        playing_source.keep(self, src)
         log.info("cast: zapping %s to %s through the home server", device, for_log(title))
         self._set_status(tr("cast_starting", name=device))
         self.show_cast_strip(device, title)

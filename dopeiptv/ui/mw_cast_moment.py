@@ -25,6 +25,7 @@ from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import tr
 from ..providers import cast_feed
+from . import playing_source
 
 
 class _CastMomentMixin:
@@ -246,13 +247,16 @@ class _CastMomentMixin:
         stretch ends where the panel had written to, the next is asked
         from there (ARCHIVE_LAG behind now at the least)."""
         lag = self.ARCHIVE_LAG
+        client = playing_source.cast_client(self, getattr(self, "_cast_ctx", None) or {})
+        if client is None:
+            return None
 
         def url_at(moment: float):
             at = min(datetime.fromtimestamp(moment), datetime.now() - lag)
             minute = at.replace(second=0, microsecond=0)
             behind = max(1, int((datetime.now() - minute).total_seconds()
                                 // 60))
-            cands = self.client.timeshift_urls(sid, minute, behind + 240) or []
+            cands = client.timeshift_urls(sid, minute, behind + 240) or []
             # The transport stream, not the panel's HLS wrapper of the same
             # archive (see _cast_from_archive).
             url = next((c for c in cands if ".ts" in c), "") or \
@@ -644,9 +648,10 @@ class _CastMomentMixin:
         minute = paused_at.replace(second=0, microsecond=0)
         offset = (paused_at - minute).total_seconds()
         behind = max(1, int((datetime.now() - minute).total_seconds() // 60))
-        cands = self.client.timeshift_urls(sid, minute, behind + 240) or []
-        url = next((c for c in cands if ".ts" in c), "")
-        source = url or next(iter(cands), "")
+        client = playing_source.cast_client(self, ctx)
+        cands = client.timeshift_urls(sid, minute, behind + 240) if client is not None else []
+        url = next((c for c in cands or [] if ".ts" in c), "")
+        source = url or next(iter(cands or []), "")
         url = url or source
         if not url:
             return

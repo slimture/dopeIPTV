@@ -91,6 +91,7 @@ from ..core.connections import Use
 from ..core.log import log
 from ..core.workers import on_gui_thread, run_async
 from ..i18n import tr
+from . import playing_source
 from .mw_home_server import pair_again_words
 
 #: How often the server is asked while a served source plays (renewals, its
@@ -537,7 +538,8 @@ class _HomeWatchMixin:
             row = getattr(self, "_failover_row", None) or {}
             return str(fo.get("id") or ""), str(row.get("stream_id") or "")
         stream = item.get("stream_id") if isinstance(item, dict) else None
-        return self._conn_source(), ("" if stream is None else str(stream))
+        return (playing_source.source_for(self, item) or self._conn_source(),
+                "" if stream is None else str(stream))
 
     def _hsw_quiet_ok(self, url: str, kind: str, item: Any, key: Any, to_cast: bool) -> bool:
         """Whether the playback path's own guards would let it through - said
@@ -567,7 +569,8 @@ class _HomeWatchMixin:
         if kind == "episode":
             # The series page restores these as soon as the click returns.
             # Preserve the selected series and queue across both async asks.
-            fields = ("series_ctx", "_ep_queue_override", "_ep_index_override", "_sp_start_once")
+            fields = ("series_ctx", "_ep_queue_override", "_ep_index_override", "_sp_start_once",
+                      "_replay_resume", "_origin_next")
 
             def episode_context() -> tuple:
                 # The first episode may have no list. Preserve the player's
