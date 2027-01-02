@@ -150,6 +150,7 @@ def main() -> int:
                 f"{datetime.fromtimestamp(s[0][i]):%d/%m %H:%M} {s[2][i]}"
                 for i in later) or f"nothing after {when(s[1][-1])}"
             print(f"  {n} [{by_name[n]}]: {shown}")
+    sys.stdout.flush()      # a pipe or a file gets it too
     os._exit(0)
 
 
