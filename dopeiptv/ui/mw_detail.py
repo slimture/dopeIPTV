@@ -268,24 +268,25 @@ class _DetailMixin:
             if not pm.isNull():
                 self._set_detail_logo(pm)
 
-    def _show_music_detail(self, it: dict, name: str) -> None:
+    def _show_music_detail(self, it: dict, name: str, tags: dict | None = None) -> None:
         """Music: TMDB is a film and TV database - it knows nothing about
         albums - so the panel is built from the folders the track sits in
         (…/Artist/Album/track) plus whatever cover art is there."""
         import html as _html
         import os as _os
         # Only read the file when the row does not already carry what
-        # we need. This runs on the UI thread on every selection, and a
-        # tag read is a round trip over SMB - the enrich pass has
-        # normally filled these in already, so paying for it again on
-        # each arrow-key press is what made clicking around feel slow.
-        tags = {}
+        # we need - the enrich pass has normally filled these in already -
+        # and never on the window's thread: a tag read is a round trip over
+        # SMB, and seconds from a disk that sleeps. What the folders say is
+        # shown meanwhile.
         # A song of the home server's music has no file here: its row says
         # all there is, and its name's folders are no artist or album.
         away = bool(it.get("_srv_song"))
-        if not away and not (it.get("_artist") and it.get("_album")):
-            from ..core.audiotags import read_tags
-            tags = read_tags(it.get("_path") or "")[0]
+        if tags is None:
+            tags = {}
+            self._music_tags_of = it
+            if not away and not (it.get("_artist") and it.get("_album")):
+                self._music_tags_ask(it, name)
         d = "" if away else _os.path.dirname(it.get("_path") or "")
         artist = (it.get("_artist") or tags.get("artist")
                   or tags.get("albumartist")
@@ -304,6 +305,21 @@ class _DetailMixin:
         self.media_plot.setVisible(bool(head or rest))
         self.media_meta.setVisible(False)
         self.media_info.setVisible(bool(head or rest))
+
+    def _music_tags_ask(self, it: dict, name: str) -> None:
+        """A song's own tags read, then its words shown again - while it is
+        still the song the column shows."""
+        from ..core.audiotags import read_tags
+        key = self._current_key
+
+        def still() -> bool:
+            return self._music_tags_of is it and self._current_key == key
+
+        def came(got) -> None:
+            if got and got[0] and still():
+                self._show_music_detail(it, name, got[0])
+        run_async(self.pool, lambda: read_tags(it.get("_path") or "") if still() else None,
+                  came, lambda _e: None)
 
     def _show_detail_media(self, it: dict, media_kind) -> None:
         """A film, a series, an episode of the list's series or a local

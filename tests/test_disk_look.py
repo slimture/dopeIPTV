@@ -175,3 +175,19 @@ def test_a_share_that_is_gone_never_holds_the_window(monkeypatch, qapp):
     free.set()
     _wait(lambda: reloaded, qapp)
     assert reloaded == [[("nas", "/m/nas")]]
+
+
+def test_a_file_about_to_play_is_waited_for_a_moment_at_most(tmp_path, monkeypatch):
+    song, gone = tmp_path / "a.mp3", tmp_path / "b.mp3"
+    song.write_bytes(b"x")
+    assert disk_look.file_there(str(song)) and not disk_look.file_there(str(gone))
+    assert not disk_look.file_there("") and not disk_look.file_there(None)
+    free = threading.Event()
+    monkeypatch.setattr(disk_look, "_FILES", DiskLook(lambda _p: free.wait(10) and False, None))
+    t0 = time.monotonic()
+    assert disk_look.file_there(str(song)), "the player waits for it, not the window"
+    assert not disk_look.file_there(str(song), unsure=False)
+    assert time.monotonic() - t0 < disk_look.PATIENCE_S * 4 + 0.5
+    free.set()
+    _wait(lambda: not disk_look._FILES.waiting)
+    assert not disk_look.file_there(str(song))

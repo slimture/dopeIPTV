@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import QMenu
 
 from ..core import film_view as fv
 from ..core import local_listing as local_order
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..i18n import tr
 from .list_place import line_of
@@ -726,7 +727,7 @@ class _PlaceLocalMixin:
         path = str(it.get("_path") or "")
         if not path:
             return
-        if not os.path.isfile(path):
+        if not file_there(path):
             idx = self._choice_dialog(tr("nav_local"), tr("local_missing"),
                                       [(tr("ctx_continue_remove"), "normal"),
                                        (tr("common_cancel"), "primary")])
@@ -759,7 +760,7 @@ class _PlaceLocalMixin:
 
     def _lp_play_from_start(self, it: dict) -> None:
         path = str(it.get("_path") or "")
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             return
         self._sp_start_once = (path, 0.0)
         try:

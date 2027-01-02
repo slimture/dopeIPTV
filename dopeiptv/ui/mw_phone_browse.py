@@ -45,6 +45,7 @@ from ..core import phone_browse as pb
 from ..core import search_all as sa
 from ..core import series_view as sv
 from ..core import source_load
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..i18n import tr
 
@@ -993,7 +994,7 @@ class _PhoneBrowseMixin:
     def _pb_play_local(self, path: str, folder: list) -> bool:
         """A file of a local folder, the folder's files of the same kind
         (music, else video) its play queue - as the list plays one."""
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             raise ValueError("no such file")
         rows = [{"_path": p, "name": os.path.splitext(os.path.basename(p))[0],
                  "_key": p, "_kind": "local"} for p in folder or [path]]

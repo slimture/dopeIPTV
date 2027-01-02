@@ -40,6 +40,7 @@ from PyQt6.QtWidgets import QApplication, QMenu
 
 from ..core import privacy
 from ..core import series_view as sv
+from ..core.disk_look import file_there
 from ..core.local_listing import natural
 from ..core.log import log
 from ..core.profiles import adult_item
@@ -1024,7 +1025,7 @@ class _SeriesPageMixin:
     def _sp_play_local(self, ep: dict, at: float | None = None) -> None:
         import os
         path = ep.get("_path")
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             return
         if at is not None:
             self._sp_start_once = (path, at)

@@ -20,6 +20,7 @@ from contextlib import contextmanager
 
 from PyQt6.QtCore import Qt, QTimer
 
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..core.privacy import for_log
 from ..i18n import tr
@@ -225,7 +226,7 @@ class _QueueMixin:
             self._mu_srv_started(url)
             self._sync_queue_buttons()
             return True
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             log.info("queue: skipping missing track %s", for_log(path))
             return False
         self._track_index = index

@@ -22,6 +22,7 @@ from collections.abc import Callable, Sequence
 from PyQt6.QtGui import QImage, QPixmap
 
 from ..core import audiotags, lyrics
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..core.workers import run_async
 from ..media.now_playing import NowPlaying
@@ -387,7 +388,8 @@ class _NowPlayingMixin:
             path = it.get("_path")
             if server_song(path):
                 return None     # the server's next song starts as the queue starts it
-            if path and os.path.isfile(path):
+            # Not made ready when its disk has yet to answer: the queue starts it.
+            if file_there(path, unsure=False):
                 if not self._np_is_song(path):
                     return None
                 return path, str(it.get("_title") or it.get("name") or os.path.basename(path))

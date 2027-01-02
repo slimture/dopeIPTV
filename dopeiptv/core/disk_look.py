@@ -6,9 +6,12 @@ for good, and the window's thread is who asked.
 answers within ``PATIENCE_S`` - any that is awake - is read as before; else
 what was found last is given at once, and *late* is told on the window's
 thread once the disk has answered.
+
+``file_there`` asks the same way whether a file about to be played is there.
 """
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -88,3 +91,15 @@ class DiskLook:
                 from .workers import on_gui_thread
                 on_gui_thread(late)
             return
+
+
+_FILES = DiskLook(lambda path: os.path.isfile(path), None, "file")
+
+
+def file_there(path: Any, unsure: bool = True) -> bool:
+    """Whether there is a file at *path*; *unsure* for a disk that has yet to
+    say: the player, which opens it beside the window, is who waits then."""
+    if not path:
+        return False
+    there = _FILES.look(key=str(path))
+    return unsure if there is None else bool(there)

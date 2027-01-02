@@ -61,6 +61,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
 from ..core import beside, channel_volume, night_mode, privacy, sound_output
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..i18n import tr
 from .mw_music_server import server_song
@@ -524,7 +525,7 @@ class _SideMusicMixin:
             if not url:
                 log.info("side music: skipping a song of a server no longer paired")
             return url
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             log.info("side music: skipping a missing song")
             return ""
         return str(path)

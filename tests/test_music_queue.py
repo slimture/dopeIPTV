@@ -17,6 +17,7 @@ assert _MARK
 
 _CHILD = _HEAD + r"""
 from PyQt6.QtTest import QTest
+from dopeiptv.core import disk_look
 from dopeiptv.core import music as core_music
 
 CHANNEL = ("http://192.0.2.1/live/u/p/1.ts", "One", None, 1, "live")
@@ -144,6 +145,51 @@ for what in ("station", "song"):
     out["stays"][what] = [beside, w._sm_on(), bool(player.current_url), followed, w._place,
                           callable(w._from_pane)]
     quiet()
+# An album on a disk that sleeps: who opens its songs waits for it, never the
+# window - and once it is awake a song that is gone is passed over.
+import builtins, threading
+from dopeiptv.core import audiotags
+
+nas = os.path.join(folder, "nas")
+os.mkdir(nas)
+far = [{"name": n, "_path": os.path.join(nas, n + ".mp3"), "_kind": "local", "_music": True}
+       for n in ("a", "b", "gone", "c")]
+for r in far:
+    if r["name"] != "gone":
+        open(r["_path"], "wb").write(b"ID3")
+awake, held = threading.Event(), []
+os_stat, os_open = os.stat, builtins.open
+
+
+def sleeps(fn):
+    def ask(path, *a, **k):
+        if isinstance(path, str) and path.startswith(nas):
+            if threading.current_thread() is threading.main_thread():
+                held.append(path)
+            assert awake.wait(0 if held else 60)
+        return fn(path, *a, **k)
+    return ask
+
+
+os.stat, builtins.open = sleeps(os_stat), sleeps(os_open)
+audiotags.read_tags = lambda path: open(path, "rb").close() or ({"artist": "Who", "title": "Song"}, None)
+w.settings.setValue("sound_beside_video", "both")
+w.queue_add([dict(r) for r in far])
+w._play_queued(0)
+asleep = [now()]
+w._queue_step(1)
+asleep.append(now())
+w._show_detail(dict(far[0]))
+words = [w.media_plot.text()]
+quiet_held = list(held)
+awake.set()
+until(lambda: "Who" in w.media_plot.text())
+words.append(w.media_plot.text())
+until(lambda: not disk_look._FILES.waiting)
+w._queue_step(1)
+out["asleep"] = [asleep, quiet_held, now(), "Who" in words[0], "Who" in words[1]]
+os.stat, builtins.open = os_stat, os_open
+quiet()
 # more steps
 print("RESULT" + json.dumps(out), flush=True)
 os._exit(0)
@@ -191,3 +237,7 @@ def test_a_queue_cleared_beside_a_video_ends_with_its_song(seen):
 
 def test_a_station_or_a_song_back_in_the_player_leaves_the_place_shown(seen):
     assert seen["stays"] == dict.fromkeys(("station", "song"), [True, False, True, [], "tv", True])
+
+
+def test_an_album_on_a_sleeping_disk_never_holds_the_window(seen):
+    assert seen["asleep"] == [["a.mp3", "b.mp3"], [], "c.mp3", False, True]

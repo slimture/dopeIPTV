@@ -63,6 +63,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication, QMenu
 
 from ..core import fav_look, mitt, places, privacy, profiles, source_load, view_size
+from ..core.disk_look import file_there
 from ..core.log import log
 from ..core.privacy import for_log
 from ..core.stores import (
@@ -1862,7 +1863,7 @@ class _MittMixin:
     @from_pane
     def _mitt_play_local(self, e: mitt.Entry, how: str = "") -> None:
         path = str(e.row.get("_url") or e.row.get("_path") or e.ident)
-        if not path or not os.path.isfile(path):
+        if not file_there(path):
             idx = self._choice_dialog(tr("nav_local"), tr("local_missing"),
                                       [(tr("local_missing_remove"), "normal"),
                                        (tr("common_cancel"), "primary")])
