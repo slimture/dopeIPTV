@@ -3009,3 +3009,29 @@ No new address, host, secret or dependency.
 | Names from outside | A long or odd name could take time | low | At most 5 000 entries, four words of a name; 4 800 files take under 0.1 s, on a thread of its own |
 
 No new address, host, secret or dependency.
+
+## January 2027 - the whole app read through (testing)
+
+Ten parts read at once - sync and stores, the library, the servers, recording, casting, the
+window, playback, what comes from outside, settings, dead code - and two looks by an
+independent AI through the review kit: one for faults (24 points, all held against the code),
+one for security and privacy, which found no way in.
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| The sound output's name (Linux) | ALSA reads more than a name there: `file:` and `tee:` write a file, and `file:'\|...'` starts a program. A script or pasted player settings from somebody else could set it | high | Only the forms ALSA's own list has are taken (`own_settings._only_an_output`), anything else refused. The player is to refuse them itself too |
+| Server mode's sync | The sources with their logins went to the encrypted copy though *Playlists* was off in the window | high | The stored choice is followed (`server_sync.cats_of`). What was sent stays in the copy until the person deletes it: the changelog says how |
+| A hidden recording | Served on by DLNA, TV logins and the browser; named in lists until the next walk and by its finished job; its mark lost to a full disk or a long description | high | One question, `server_library.may_read`, asked by every door each second; out of the lists at once; its information written whole or not at all |
+| A file's play by its key | Read to its end after the device was removed or the folder no longer shared | medium | Asked each second, as for a download |
+| A script's lines | Signs that show nothing ended a line: a command could stand in what looks like a comment | medium | Lines are what the editor shows (`own_words.lines_of`) |
+| Locked categories | New episodes named in notifications, on Home and in the count; channels in *In use* | medium | One filter for all of them |
+| Private viewing | A subtitle's copy or name could be left when the folder answered late; what a device played was named afterwards | medium | Decided as the play begins, and private to its end |
+| The log | Titles, parts of addresses and playlist lines from casting and the connection test | medium | Facts and shortened addresses alone |
+| Addresses from outside | A SAT>IP list and an OpenSubtitles link could lead home; this computer by its own public address; home addresses inside NAT64 | medium | Refused, in the app's own requests and in the bridge |
+| Time | Gzip files of very many small members (guide, picture, sharing) took time with the square of their number; deep JSON ended a remote's request | medium | Linear (`core/gunzip.py`), read by `safe_json` |
+| yt-dlp | What it had started went on after it was ended | low | Ended as a group. The Windows part is untried |
+| Building a release | The Docker image went out before the files were signed; a missing file could be signed past; the Flatpak could lack its manifest; two tools were not pinned | medium | Waits for the signature, `tools/release_files.py`, `--require-key`, versions and a digest |
+| A backup without a password | It did not say that names, servers and history can be read | low | Said before saving, and in docs/SECURITY.md |
+
+Left, and known: an answer that trickles in has no limit on its whole time; most answers from
+TMDB have no limit of their own on size. No new address, host, secret or dependency.

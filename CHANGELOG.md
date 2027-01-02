@@ -65,6 +65,94 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - **Built from source** (the AUR's package, for one), the app says at once that yt-dlp is
   installed from your system's packages. It offered a download it could not do.
 
+The whole app was read through for faults and security, and this was found and mended:
+
+*Security and privacy*
+
+- **Linux:** a script or player settings from somebody else can no longer start a program or
+  write a file through the name of the sound output, nor hide a command in what looks like
+  a comment.
+- **Server mode follows your choice under Settings › Sync.** With *Playlists* switched off it
+  still sent your sources and their logins to the copy on dopeiptv.org, locked with your
+  code so that only your own devices can read them. It no longer does. If this was you: stop sync and choose to delete the copy, then start it again.
+- **Home server:** a recording you hide from your devices is gone from their lists at once,
+  cannot be played over DLNA, with a TV login or in the browser, and stops if it is playing.
+  It stays hidden when it is renamed or has a long description.
+- **Home server:** a film or a song that is playing stops when you remove the device or stop
+  sharing the folder with it, and turning sharing off holds at once.
+- New episodes of a series in a locked category are no longer named in notifications, on Home
+  or in the count on Series.
+- A film watched privately no longer leaves a copy of its subtitles behind when it is stopped
+  early, and what a device plays in private viewing is not named afterwards.
+- Channel lists, pictures and subtitle links from the internet have fewer ways to lead the
+  app to devices at home or to this computer.
+- Saving a backup without a password says what can still be read in it.
+
+*Playing*
+
+- Seeking with a held arrow key stops when the key is let go.
+- The equaliser, even loudness and the visualiser are on from the first title after the app
+  starts. The equaliser also works in a window of its own.
+- When the app has to change how the picture is drawn, a film goes on where it was with its
+  tracks and subtitles, and a channel keeps its own settings and volume.
+- A rare crash when changing channel after choosing another sound output.
+- An audio delay set in private viewing holds if the stream has to be opened again.
+- The seek bar no longer gets stuck if the next title begins while you drag it.
+- A multiview window that could not play keeps its channel's name.
+- Subtitle files: `Film.2.sv.srt` is no longer taken for `Film.mkv` when `Film.2.mkv` is
+  there, your first language comes before the second, and *Only forced* finds files marked
+  forced.
+
+*Recording and downloads*
+
+- A scheduled recording on a full account asks again after a restart or a new time, instead
+  of stopping what you watch without asking.
+- A full disk or a share that disappears no longer wipes a recording's title, its *Keep* mark
+  or that it is hidden.
+- A recording you put off no longer holds a connection, and one on a disk that was not
+  connected at start is saved as MP4 once it is back.
+- A download you cancel or pause while it is saved as MP4 is really cancelled or paused, and
+  downloads on a drive you connect later are found.
+- Live rewind keeps its history when the computer's clock is changed.
+- Hiding many recordings at once no longer stops the window.
+
+*Lists, library and sync*
+
+- Favorites, history, sources, category locks and watched marks are no longer lost when sync
+  or a second window has saved something in the meantime. Nor is a series recording you add
+  from your phone.
+- A network drive or USB disk that goes away for a while no longer empties your library.
+- A film you have finished no longer comes back under Continue watching from a phone that was
+  offline.
+- A channel whose guide id is a number shows its programmes, and one channel with a broken
+  address no longer hides the whole list of an HDHomeRun or a VDR.
+- The guide from a VDR, DVBViewer or NextPVR that is turned off halfway no longer keeps the
+  app waiting, and a guide packed in very many small parts no longer stops it for minutes.
+- Film ratings from Jellyfin, Emby and Plex are right.
+- A YouTube or Twitch page that hangs is given up in time.
+- If you follow many series, all of them are checked, also when the provider does not answer
+  about some.
+- Choosing the right film by hand twice in a row keeps your last choice, and a changed poster
+  or NFO file shows after a rescan.
+
+*Casting, devices and the web player*
+
+- Casting works with a VPN on: TVs are looked for on your home network too, and get an
+  address they can reach.
+- When you move in a paused film on the TV, the pause button shows what the TV really does.
+- A TV you have cast to before that does not answer is said to be missing, and never replaced
+  by another of the same name. Casting to the same Kodi or TV again no longer stops at once.
+- Channels with names in Cyrillic, Arabic, Greek and other scripts are found by name.
+- Trakt: a film you left quickly is no longer marked as watched in place of the next one,
+  favorites keep working after the list was deleted there, and a whole show marked as watched
+  is sent again if it did not get through.
+- **Windows and Mac:** if a downloaded update is gone or changed, the app says so and offers
+  it again.
+- **Windows:** your Discord status comes back after Discord has been restarted.
+- Web player: the film you picked last is the one that plays, and a list no longer gets stuck
+  on "Loading".
+- Two TVs playing over DLNA are counted as two.
+
 ### For packagers
 
 - [`docs/PACKAGING.md`](docs/PACKAGING.md) says what a distribution's package needs to
