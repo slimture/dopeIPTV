@@ -20,10 +20,11 @@ from PyQt6.QtWidgets import (
 from .. import VERSION
 from ..core import build_check, offline, selfupdate, snap, usage_count
 from ..core.log import log
+from ..core.selfupdate import UpdateError
 from ..core.updates import GITHUB_REPO, fetch_update, is_nightly, leave_nightly, offered
 from ..core.xdg import link_ok, open_url
 from ..core.workers import run_async
-from ..i18n import tr
+from ..i18n import LocalizedError, tr
 from .dialogs import UpdateDialog
 from .notices import hub_of
 from .theme import P
@@ -75,14 +76,14 @@ def _own_file(rel: dict) -> str:
     return str(a.get("url") or "") if a else ""
 
 
-def start_refused(e: OSError) -> str:
+def start_refused(e: Exception) -> str:
     """The update window's words when the downloaded installer would not
     start: Windows refusing it (winupdate.blocked_by_policy) said plainly,
     anything else as it is - and that nothing changed."""
     from ..core import winupdate
     if winupdate.blocked_by_policy(e):
         return tr("update_blocked_windows")
-    why = str(e).strip()
+    why = (e.localized() if isinstance(e, LocalizedError) else str(e)).strip()
     if why and why[-1].isalnum():
         why += "."
     return f"{why} {tr('update_nothing_changed')}".strip()
@@ -221,6 +222,9 @@ class _UpdatesMixin:
         """The window's hourly look: the update check, only when it is due
         - a window left open for days still checks once a day. Nothing else
         (the badge stays as it is)."""
+        staged = getattr(self, "_update_staged", None)
+        if staged is not None:
+            selfupdate.keep_staged(staged)
         if self.settings.value("check_updates", "true") != "true" or offline.on():
             return
         try:
@@ -460,22 +464,28 @@ class _UpdatesMixin:
             tag, old, new = result
             if old is not None and old != new:
                 self.settings.setValue("selfupdate_old_path", str(old))
-            self.settings.setValue("update_banner_dismissed", tag)
+            # What waits to be put in place: kept young (_update_tick) for as
+            # long as this window runs, so another copy's start leaves it.
+            if hasattr(updater, "cleanup"):
+                self._update_staged = new
 
             def chosen(code: int) -> None:
                 if code == UpdateDialog.DialogCode.Accepted:
                     try:
                         updater.restart_into(new)
-                    except OSError as e:
+                    except (OSError, UpdateError) as e:
                         # Smart App Control, an antivirus or a policy can
-                        # refuse to start the installer (WinError 4551): said
+                        # refuse to start the installer (WinError 4551), and
+                        # it can be gone or changed since its check: said
                         # in the same window, the app left as it was - an
                         # error report called it a crash.
                         log.warning("update: the installer did not start: %s", e)
                         dlg.finished.disconnect(chosen)
                         dlg.failed(start_refused(e))
                         dlg.show()
+                        self._show_update_banner(tag)
                         return
+                    self.settings.setValue("update_banner_dismissed", tag)
                     # The new copy is on its way: closed without a question
                     # (a server that runs carries the recordings on), and the
                     # menu entry left as it is - the new window opens in a
@@ -483,7 +493,9 @@ class _UpdatesMixin:
                     self._close_forced = True
                     self._restarting_for_update = True
                     self.close()
-                elif hasattr(updater, "on_exit"):
+                    return
+                self.settings.setValue("update_banner_dismissed", tag)
+                if hasattr(updater, "on_exit"):
                     # "Is installed" holds anyway: the Mac's new app goes in
                     # place when this one quits.
                     updater.on_exit(new)

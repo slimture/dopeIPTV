@@ -38,7 +38,7 @@ from pathlib import Path
 
 from . import build_check
 from .log import log
-from .selfupdate import UpdateError, download, refuse_older, signed_asset
+from .selfupdate import UpdateError, download, keep_staged, left_behind, refuse_older, signed_asset
 from .updates import is_nightly
 from .xdg import system_env
 
@@ -213,6 +213,7 @@ def install(release: dict, current_version: str,
         r = _run(["codesign", "--verify", "--deep", "--strict", str(staged)], "codesign")
         if r.returncode != 0:
             raise UpdateError("upd_err_mac_check", step="codesign")
+        keep_staged(staged)         # ditto gave it the age it has in the .dmg
     except Exception:
         shutil.rmtree(staged, ignore_errors=True)
         raise
@@ -261,7 +262,10 @@ def _swap_after_exit(staged: Path, reopen: bool, pid: int | None = None) -> None
 
 
 def restart_into(staged: Path, pid: int | None = None) -> None:
-    """Swap in *staged* once this process has exited, and open it."""
+    """Swap in *staged* once this process has exited, and open it. Gone
+    meanwhile: UpdateError, and the app goes on as it is."""
+    if not staged.is_dir():
+        raise UpdateError("upd_err_start", error=FileNotFoundError(staged.name))
     _swap_after_exit(staged, True, pid)
     log.info("update: the new version replaces this one when it has quit")
 
@@ -274,9 +278,11 @@ def on_exit(staged: Path, pid: int | None = None) -> None:
 
 def cleanup() -> None:
     """At start: a staged app no swap took (the app was killed, say) goes;
-    the next update stages its own."""
+    the next update stages its own. A young one stays: another running copy
+    puts it in place when it quits."""
     app = app_bundle()
     if app is None:
         return
     for name in (STAGED, ASIDE):
-        shutil.rmtree(app.parent / name, ignore_errors=True)
+        if left_behind(app.parent / name):
+            shutil.rmtree(app.parent / name, ignore_errors=True)

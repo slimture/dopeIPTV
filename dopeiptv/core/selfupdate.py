@@ -27,6 +27,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -281,6 +282,28 @@ def verify_again(path: Path) -> None:
         path.unlink(missing_ok=True)
         _VERIFIED.pop(str(path), None)
         raise UpdateError("upd_err_checksum")
+
+
+#: A start clears away what an update left waiting only when it is older than
+#: this: a younger one may be another running copy's (``keep_staged``).
+STAGED_S = 12 * 3600
+
+
+def keep_staged(path: Path) -> None:
+    """*path* - an update waiting to be put in place - is this running copy's:
+    said again every hour (ui/mw_updates)."""
+    try:
+        os.utime(path)
+    except OSError as e:
+        log.debug("update: %s: %s", path.name, type(e).__name__)
+
+
+def left_behind(path: Path) -> bool:
+    """Whether *path* waits for nobody any more."""
+    try:
+        return time.time() - path.stat().st_mtime > STAGED_S
+    except OSError:
+        return False
 
 
 def _others_in_group(gid: int) -> bool:

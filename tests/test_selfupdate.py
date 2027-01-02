@@ -451,6 +451,59 @@ def test_the_update_dialog_offers_the_restart_and_acts_on_it(monkeypatch, tmp_pa
     assert calls == [("on_exit", tmp_path / "new")]
 
 
+def test_an_update_that_is_gone_or_changed_says_so_and_is_offered_again(monkeypatch, tmp_path):
+    """An installer an antivirus took, or another copy's start cleared away,
+    ended in an error report with the update's banner gone for good."""
+    import types
+    from PyQt6.QtCore import QSettings
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    from dopeiptv.ui import mw_updates
+    from dopeiptv.ui.dialogs import UpdateDialog
+
+    app = QApplication.instance() or QApplication([])   # noqa: F841 - kept alive
+    calls: list = []
+
+    class _Win(mw_updates._UpdatesMixin, QWidget):
+        pool = None
+        settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+
+        def close(self):
+            calls.append("closed")
+
+        def _show_update_banner(self, tag):
+            calls.append(("banner", tag))
+    refusal = [UpdateError("upd_err_checksum")]
+
+    def restart(new, pid=None):
+        if refusal:
+            raise refusal.pop()
+    setup = tmp_path / "setup.exe"
+    setup.write_bytes(b"x")
+    fake = types.SimpleNamespace(DONE_KEY="update_ready_install", VERIFY_KEY=None,
+                                 restart_into=restart, cleanup=lambda: None)
+    monkeypatch.setattr(mw_updates, "_updater", lambda: fake)
+    monkeypatch.setattr(mw_updates, "run_async",
+                        lambda _p, _w, done, _f: done(("v1.4.5", None, setup)))
+    w = _Win()
+    w._self_update()
+    dlg = w.findChildren(UpdateDialog)[-1]
+    dlg._first.click()
+    assert dlg.mode() == "done" and dlg._title.text() == tr("update_failed_title")
+    assert tr("upd_err_checksum") in dlg._body.text() and tr("update_nothing_changed") in dlg._body.text()
+    assert calls == [("banner", "v1.4.5")]
+    assert w.settings.value("update_banner_dismissed", "") == ""
+    # What waits is kept young while the window runs, update checks or not.
+    os.utime(setup, (1_700_000_000, 1_700_000_000))
+    w.settings.setValue("check_updates", "false")
+    assert selfupdate.left_behind(setup)
+    w._update_tick()
+    assert not selfupdate.left_behind(setup)
+    w._self_update()
+    w.findChildren(UpdateDialog)[-1]._first.click()
+    assert calls[1:] == ["closed"] and w.settings.value("update_banner_dismissed") == "v1.4.5"
+
+
 def test_the_restart_keeps_the_entry_it_was_launched_from(monkeypatch, tmp_path):
     """The new version names its window after the entry the old one was
     started from (desktop_entry.launched_app_id), so the restart must hand

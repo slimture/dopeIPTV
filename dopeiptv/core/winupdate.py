@@ -33,7 +33,7 @@ from pathlib import Path
 
 from . import build_check
 from .log import log
-from .selfupdate import UpdateError, download, refuse_older, signed_asset, verify_again
+from .selfupdate import UpdateError, download, left_behind, refuse_older, signed_asset, verify_again
 
 # What the update dialog says once the installer is downloaded (i18n key:
 # install it, and dopeIPTV opens again); the download is checked as it
@@ -183,7 +183,13 @@ def _hand_over_the_front(proc: subprocess.Popen) -> None:
 
 
 def cleanup() -> None:
-    """At start: the installers an earlier update left in the temp folder.
-    One still running (it has just opened us) stays until next time."""
+    """At start: the installers an earlier update left. A young one stays
+    until next time: it may have just opened us, be on its way down or wait
+    for its answer in another window."""
     for folder in {update_folder(), legacy_update_folder()}:
-        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            held = [p for p in folder.iterdir() if not left_behind(p)]
+        except OSError:
+            continue                # none there
+        if not held:
+            shutil.rmtree(folder, ignore_errors=True)

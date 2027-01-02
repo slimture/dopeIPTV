@@ -3,6 +3,7 @@ checked, then run silently once the app has exited - only for a copy the
 installer put there."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -130,6 +131,16 @@ def test_cleanup_removes_this_versions_and_the_older_versions_folder(monkeypatch
     (local / "dopeiptv" / "dopeIPTV" / "cache").mkdir()
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     monkeypatch.setattr(winupdate.tempfile, "gettempdir", lambda: str(temp))
+    # Young: another running copy's, which waits for its answer.
+    setups = [local / "dopeiptv" / "dopeIPTV" / "update" / "setup.exe", temp / "dopeIPTV-update" / "setup.exe"]
+    winupdate.cleanup()
+    assert all(s.exists() for s in setups)
+    for s in setups:
+        os.utime(s, (1_700_000_000, 1_700_000_000))
+    selfupdate.keep_staged(setups[0])           # as a copy that runs on does
+    winupdate.cleanup()
+    assert setups[0].exists() and not setups[1].exists()
+    os.utime(setups[0], (1_700_000_000, 1_700_000_000))
     winupdate.cleanup()
     assert not (local / "dopeiptv" / "dopeIPTV" / "update").exists()
     assert not (temp / "dopeIPTV-update").exists()
@@ -158,10 +169,6 @@ def test_windows_refusing_the_installer_is_said_not_a_crash():
     assert mw_updates.start_refused(refused(4551)) == tr("update_blocked_windows")
     other = mw_updates.start_refused(refused(2))
     assert other.endswith(tr("update_nothing_changed")) and "WinError 2" in other
-    src = Path(mw_updates.__file__).read_text(encoding="utf-8")
-    at = src.index("updater.restart_into(new)")
-    assert src.rfind("try:", 0, at) > src.rfind("def chosen", 0, at)
-    assert "except OSError" in src[at:at + 200]
 
 
 def test_an_installer_changed_since_its_check_never_runs(monkeypatch, tmp_path):

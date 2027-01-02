@@ -3,6 +3,7 @@ when it is intact, Solecraft AB's and notarised, put beside this one, and
 swapped in once the app has quit."""
 from __future__ import annotations
 
+import os
 import plistlib
 import subprocess
 import sys
@@ -105,6 +106,7 @@ class FakeTools:
                                    stderr=self.gatekeeper)
         if tool == "ditto":
             Path(argv[2]).mkdir(parents=True)
+            os.utime(argv[2], (1_700_000_000, 1_700_000_000))
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
@@ -122,6 +124,13 @@ def test_a_notarised_app_of_ours_is_put_beside_this_one(monkeypatch, mac_app, tm
     staged = install_with(monkeypatch, mac_app, tools)
     assert staged == mac_app.parent / ".dopeIPTV-update.app" and staged.is_dir()
     assert tools.calls.index("spctl") < tools.calls.index("ditto")      # checked before it is copied
+    # As young as it is here, not as old as in the .dmg: another start leaves
+    # it to the copy that waits to put it in place, and takes an old one.
+    macupdate.cleanup()
+    assert staged.is_dir()
+    os.utime(staged, (1_700_000_000, 1_700_000_000))
+    macupdate.cleanup()
+    assert not staged.exists()
     assert "hdiutil" in tools.calls[-3:] or tools.calls.count("hdiutil") == 2   # mounted, then detached
 
 
@@ -154,6 +163,10 @@ def test_the_swap_waits_for_the_app_to_quit(monkeypatch, mac_app):
     monkeypatch.setattr(macupdate.subprocess, "Popen", Popen)
     monkeypatch.setattr(macupdate, "_waiting", None)
     staged = mac_app.parent / ".dopeIPTV-update.app"
+    with pytest.raises(selfupdate.UpdateError):
+        macupdate.restart_into(staged, pid=777)         # gone: the app would quit for nothing
+    assert seen == {}
+    staged.mkdir()
     macupdate.restart_into(staged, pid=777)
     argv = seen["argv"]
     assert argv[:2] == ["/bin/sh", "-c"] and argv[3] == "777"
