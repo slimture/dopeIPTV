@@ -299,6 +299,8 @@ class TracksMixin:
         from . import second_subtitles
         subs = second_subtitles.primary_only(m, subs)
         sel = next((t for t in subs if t.get("selected")), None)
+        if near is not None:
+            subs = near.choosable(subs)
         wanted = next((t for t in subs if _in_language(t, langs)), None) if langs else None
         if wanted is None:
             wanted = _main_captions(subs, mode, langs)

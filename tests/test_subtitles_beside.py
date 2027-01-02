@@ -125,6 +125,49 @@ def test_a_picked_file_has_the_language_its_name_says(tmp_path):
         core.terminate()
 
 
+def _folder(tmp_path, *names):
+    for n in names:
+        (tmp_path / n).write_text(SRT)
+
+
+def _akin(tmp_path, video):
+    return [(os.path.basename(f.path), f.words.lang) for f in subtitle_files.akin(str(tmp_path / video))]
+
+
+def test_one_of_the_same_film_named_otherwise(tmp_path):
+    """The folder of #95."""
+    short, cut = "A Moment to Remember (2004).mkv", \
+        "A.Moment.to.Remember.2004.Director's.Cut.1080p.BluRay.DTS.x264-DON.mkv"
+    _folder(tmp_path, short, cut, "A Moment to Remember (2004).en.srt",
+            "A Moment to Remember (Director Cut).Thai.ssa", "A Moment to Remember.Thai.ssa",
+            "A Moment to Remember-Thai.zip", "A Moment.srt", "A Moment to Remember 2.srt",
+            "A Moment to Remember (1999).srt", "Another Film.Thai.srt")
+    thai = [("A Moment to Remember (Director Cut).Thai.ssa", "th"), ("A Moment to Remember.Thai.ssa", "th")]
+    assert _akin(tmp_path, short) == _akin(tmp_path, cut) == thai
+    assert [f.words.lang for f in subtitle_files.beside(str(tmp_path / short))] == ["en"]
+
+
+def test_no_episode_and_no_other_film_s(tmp_path):
+    _folder(tmp_path, "Show S01E01.mkv", "Show.S01E02.srt", "Show.srt", "Show 01.mkv", "Show 02.srt",
+            "Let.It.Be.1970.mkv", "Let.It.Be.srt", "Let It.srt", "2012 (2009).mkv", "2012.sv.srt",
+            "1080p.mkv", "x.srt")
+    assert _akin(tmp_path, "Show S01E01.mkv") == [] == _akin(tmp_path, "Show 01.mkv")
+    assert _akin(tmp_path, "Let.It.Be.1970.mkv") == [("Let.It.Be.srt", "")]
+    assert _akin(tmp_path, "2012 (2009).mkv") == [("2012.sv.srt", "sv")]
+    assert _akin(tmp_path, "1080p.mkv") == [] == _akin(tmp_path, "not there.mkv")
+
+
+def test_it_is_listed_last_by_its_name_and_never_picked_by_the_app(tmp_path):
+    film = _film(tmp_path, ".en.srt")
+    (tmp_path / "Taxing Love.Thai.srt").write_text(SRT)
+    b = _looked(beside.for_play(film, []))
+    assert [(f.title, f.lang, f.akin) for f in b._files] == [
+        ("English", "en", False), ("Taxing Love.Thai.srt", "th", True)]
+    b._added = b._files
+    subs = [{"id": i, "external-filename": f.path} for i, f in enumerate(b._files)]
+    assert b.choosable(subs) == subs[:1]
+
+
 _CHILD = r"""
 import os, sys, time
 from PyQt6.QtCore import QSettings
@@ -174,6 +217,14 @@ def test_the_window_s_player_shows_it_as_the_setting_says(tmp_path, mode, shown)
     r = subprocess.run([sys.executable, "-c", _CHILD, film, mode], capture_output=True, text=True,
                        cwd=ROOT, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     assert f"SUBS 1 SHOWN {shown}" in r.stdout and "FOLDER_OK" in r.stdout, r.stdout + r.stderr[-2500:]
+
+
+def test_the_window_s_player_shows_none_named_otherwise(tmp_path):
+    film = _film(tmp_path)
+    (tmp_path / "Taxing Love.Thai.srt").write_text(SRT)
+    r = subprocess.run([sys.executable, "-c", _CHILD, film, "auto"], capture_output=True, text=True,
+                       cwd=ROOT, timeout=120, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    assert "SUBS 1 SHOWN" in r.stdout and "SUBS 1 SHOWN True" not in r.stdout, r.stdout + r.stderr[-2500:]
 
 
 def test_the_home_server_and_the_player_go_by_the_same_rules():

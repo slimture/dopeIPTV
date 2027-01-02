@@ -2,7 +2,8 @@
 
 A film played from a folder with "Film.srt" or "Film.sv.srt" beside it (core/
 subtitle_files.py says which files those are) has them in the Subtitles menu
-without being asked. They are looked for on a thread of their own, so a slow
+without being asked. One of the same film named otherwise is there too, after
+them, and shows only when picked. They are looked for on a thread of their own, so a slow
 network folder never holds the picture, and given to the player once the
 file's own tracks are known, which keep their numbers. Which one shows is the
 subtitle setting's to say (tracks._apply_sub_rule, which waits for them a
@@ -34,6 +35,7 @@ class _File:
     title: str
     plain: bool         # named as the video alone: no language, no kind
     default: bool
+    akin: bool = False  # the same film's, named otherwise: for the person to pick
 
 
 def is_here(url: str | None) -> bool:
@@ -83,6 +85,11 @@ class Beside:
                 w = f.words
                 self._files.append(_File(_subtitle_to_load(f.path), w.lang, _title(f),
                                          not (w.lang or w.forced or w.sdh), w.default))
+            for f in subtitle_files.akin(self.url)[:MOST - len(self._files)]:
+                if _same(f.path) not in self._have and _holds_subtitles(f.path):
+                    # By its whole name, which says which cut it is of.
+                    self._files.append(_File(_subtitle_to_load(f.path), f.words.lang,
+                                             os.path.basename(f.path), False, False, True))
         except Exception as e:
             log.debug("subtitles beside the file not looked for: %s", type(e).__name__)
         finally:
@@ -116,6 +123,12 @@ class Beside:
             return True
         there = {t.get("external-filename") for t in tracks}
         return any(f.path not in there for f in self._added)
+
+    def choosable(self, subs: list[dict]) -> list[dict]:
+        """*subs* without those of the same film named otherwise, which may be
+        of another cut: only the person picks one."""
+        paths = {f.path for f in self._added or () if f.akin}
+        return [t for t in subs if t.get("external-filename") not in paths] if paths else subs
 
     def best(self, subs: list[dict]) -> dict | None:
         """The one "On" shows where none is in a language asked for: the one

@@ -3000,3 +3000,12 @@ No new address, host, secret or dependency.
 | The provider | A device that gets many at once could ask much | low | The same check as before: one at a time, at most 60 a run, each at most every 2.5 hours once it answered |
 
 No new address, host, secret or dependency.
+
+## January 2027 - subtitle files of the same film, named otherwise (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| More files of a folder are read | A file nobody meant could be opened | low | Only the video's own folder, subtitle endings alone, plain files of at most 4 MB, never through a link, as those named like the video |
+| Names from outside | A long or odd name could take time | low | At most 5 000 entries, four words of a name; 4 800 files take under 0.1 s, on a thread of its own |
+
+No new address, host, secret or dependency.

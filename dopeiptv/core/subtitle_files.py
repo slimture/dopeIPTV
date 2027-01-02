@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from . import library
@@ -292,4 +293,66 @@ def beside(video: str) -> list[Found]:
                 break
         extra.sort(key=lambda f: f.key)
         found += extra
+    return found
+
+
+# -- of the same title, named otherwise ----------------------------------------------------------
+
+_LAST_WORD = re.compile(r"^(.+?)[._\-\s\[(]+([^._\-\s\[\]()]+)[\])]*$", re.S)
+_BRACKETS = re.compile(r"(?<=\S)\s*[\[(][^\[\]()]*[\])]")
+
+
+def _film(stem: str) -> tuple[str, str]:
+    """The film a file's name says, as two names are compared: its title's
+    letters and digits, and its year ("" for none)."""
+    title, year = library.clean_title(stem)
+    title = _BRACKETS.sub("", title)
+    title = unicodedata.normalize("NFC", title).casefold()
+    return " ".join(re.sub(r"[\W_]+", " ", title).split()), year
+
+
+def _names_film(base: str, title: str, year: str) -> Words | None:
+    """What the words after the film say, where *base* (a subtitle file's
+    name) is of the film *title*, *year*; None where it is of another."""
+    words: list[str] = []
+    while True:
+        its, when = _film(base)
+        if its == title and (not when or not year or when == year):
+            return words_of(words)
+        m = _LAST_WORD.match(base)
+        if m is None or len(words) >= 4:
+            return None
+        low = m.group(2).lower()
+        if not (low in _FORCED | _SDH | _DEFAULT or lang_of(low)):
+            return None
+        base = m.group(1)
+        words.insert(0, m.group(2))
+
+
+def akin(video: str) -> list[Found]:
+    """The subtitle files in *video*'s folder of the same film, but not named
+    as the file is ("Film.Thai.ssa" beside "Film (2004).mkv"), by name. They
+    may be made for another cut of it, so they are for a person to pick, never
+    for the app. None for an episode, and none another video's name begins."""
+    folder, name = os.path.split(video)
+    stem = os.path.splitext(name)[0]
+    title, year = _film(stem)
+    if not title or library.episode_info(stem):
+        return []
+    entries = _entries(folder)
+    stems = [os.path.splitext(e.name)[0].casefold() for e in entries
+             if e.name.lower().endswith(library.VIDEO_EXTS)] + [stem.casefold()]
+    found: list[Found] = []
+    for entry in entries:
+        kind = _subtitle_kind(entry.name)
+        if not kind:
+            continue
+        base = os.path.splitext(entry.name)[0]
+        words = _names_film(base, title, year)
+        if words is None or library.episode_info(base):
+            continue
+        low = base.casefold()
+        if not any(low == s or low.startswith(s + ".") for s in stems) and _plain_file(entry):
+            found.append(Found(entry.path, kind, words, entry.name.casefold()))
+    found.sort(key=lambda f: f.key)
     return found

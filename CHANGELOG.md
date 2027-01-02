@@ -45,6 +45,9 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - Subtitle files beside a video are in its Subtitles menu by themselves, and *Load subtitle
   file* opens in the video's own folder (#95).
+- A subtitle file with only the film's title in its name, such as `Film.Thai.ssa` beside
+  `Film (2004).mkv`, is in the Subtitles menu too. It shows when you pick it, as it may be
+  made for another cut of the film (#95).
 - An older subtitle file with its language written out in its name, such as
   `Film.Thai.ssa`, shows the right letters when you load it (#95).
 - The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
