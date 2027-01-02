@@ -642,3 +642,24 @@ def test_the_palette_in_the_window():
     out = subprocess.run([sys.executable, "-c", _WINDOW], cwd=_REPO_ROOT, env=env,
                          capture_output=True, text=True, timeout=180)
     assert "PALETTE_WINDOW_OK" in out.stdout, out.stdout[-2000:] + out.stderr[-4000:]
+
+
+def test_more_about_a_row_has_room_for_all_its_words(app):
+    """Tab says more about the row, and the arrows then go on to the next:
+    a longer text there was cut at the height of the one before."""
+    from PyQt6.QtWidgets import QWidget
+
+    from dopeiptv.ui.command_palette import CommandPalette, Entry
+    win = QWidget()
+    win.resize(900, 700)
+    rows = [Entry("channels", "Channel", "One", more="short"),
+            Entry("channels", "Channel", "Two", more="many words " * 40)]
+    pal = CommandPalette(win, lambda _q: rows, lambda *_a: None)
+    win.show()
+    pal.open("")
+    pal.toggle_more()
+    pal.move_selection(1)
+    app.processEvents()
+    assert pal.more.text().startswith("many")
+    assert pal.more.height() >= pal.more.heightForWidth(pal.more.width())
+    win.close()

@@ -265,12 +265,14 @@ class CommandPalette(QWidget):
 
         self.none = QLabel()
         self.none.setObjectName("PaletteNone")
+        self.none.setTextFormat(Qt.TextFormat.PlainText)
         self.none.setWordWrap(True)
         self.none.hide()
         v.addWidget(self.none)
 
         self.more = QLabel()
         self.more.setObjectName("PaletteMore")
+        self.more.setTextFormat(Qt.TextFormat.PlainText)    # a guide's, a provider's words
         self.more.setWordWrap(True)
         self.more.hide()
         v.addWidget(self.more)
@@ -574,9 +576,10 @@ QLabel#PaletteMore {{ color: {p['text2']}; font-size: 12px; padding: 8px 14px;
                 target = later[min(abs(step), len(later)) - 1] if step > 0 \
                     else later[-min(abs(step), len(later))]
         self.list.setCurrentRow(target)
-        self.list.scrollToItem(self.list.item(target))
         if self.more.isVisible():
             self._show_more()
+            self._place()               # as tall as this row's words
+        self.list.scrollToItem(self.list.item(target))
 
     def toggle_more(self) -> None:
         if self.more.isVisible():

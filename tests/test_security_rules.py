@@ -427,6 +427,8 @@ PLAIN_LABELS = {
     "media/rewind_bar.py": {"ts_label"},
     "ui/multiview_cell.py": {"_title", "_pl"},
     "ui/mw_updates.py": {"_update_banner_lbl"},
+    "ui/command_palette.py": {"none", "more"},
+    "ui/dialogs.py": {"note", "_title", "_body"},
 }
 
 

@@ -1128,9 +1128,11 @@ class UpdateDialog(QDialog):
         col = QVBoxLayout()
         col.setSpacing(6)
         self._title = QLabel()
+        self._title.setTextFormat(Qt.TextFormat.PlainText)
         self._title.setWordWrap(True)
         self._title.setStyleSheet(f"font-size:16px; font-weight:700; color:{P['text']};")
         self._body = QLabel()
+        self._body.setTextFormat(Qt.TextFormat.PlainText)   # why it failed, as a server put it
         self._body.setWordWrap(True)
         self._body.setStyleSheet(f"font-size:13px; color:{P['muted']};")
         self._bar = QProgressBar(objectName="EpgBar")
@@ -1512,6 +1514,7 @@ class ChannelNumberDialog(QDialog):
         row.addWidget(self.stepper)
         col.addLayout(row)
         self.note = QLabel("")
+        self.note.setTextFormat(Qt.TextFormat.PlainText)    # another channel's name
         self.note.setWordWrap(True)
         self.note.setStyleSheet(f"font-size:12px; color:{P.get('warn', P['muted'])};")
         col.addWidget(self.note)
