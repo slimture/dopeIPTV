@@ -7,6 +7,13 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ## [Unreleased]
 
+### Added
+
+- **Built from source on Linux** (the AUR's package, for one), the app says once when
+  something is missing on the computer, such as `yt-dlp` or the graphics card's decoding.
+  Settings › General lists what each is for, with one command to copy that installs it all
+  on Arch, Debian, Ubuntu and Fedora.
+
 ### Fixed
 
 - The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
@@ -22,6 +29,7 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   run and to build, with the names in Arch, Debian and Fedora, and
   `packaging/arch/PKGBUILD` is a recipe to copy. Since 2.1.0 `mpv`, `python-mpv`,
   `ffmpeg`, `vlc` and `pychromecast` are not used; `cryptography` and Qt's SVG plugin are.
+- The app tells the person itself which optional packages are missing.
 
 ## [2.1.1]
 

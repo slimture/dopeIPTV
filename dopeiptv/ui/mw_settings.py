@@ -431,6 +431,14 @@ class _SettingsMixin:
         except Exception as e:      # never let a nicety break startup
             log.warning("desktop entry offer failed: %s", e)
 
+    def _tell_missing(self) -> None:
+        """What a copy built from source lacks here (ui/missing_here.py)."""
+        try:
+            from . import missing_here
+            missing_here.tell(self)
+        except Exception as e:      # never let a nicety break startup
+            log.warning("what is missing could not be told: %s", e)
+
     def _tell_settings_not_private(self) -> None:
         """Once a start, when a settings file could not be made readable by
         this user alone (core/settings_files.py: a drive that keeps no

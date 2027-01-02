@@ -44,6 +44,11 @@ Debian 12 has PyQt6 6.4, which is too old.
 | YouTube, Twitch and similar sites | `yt-dlp` | `yt-dlp` | `yt-dlp` |
 | Game controllers in TV mode | `python-pysdl2` (AUR) | `python3-sdl2` | |
 
+The app itself tells the person once when one of these is missing (pulseaudio's
+library, Wayland and controllers excepted), and lists them in Settings › General
+with the command that installs them (`dopeiptv/core/missing.py`). An optional
+dependency is enough; the app needs no patch.
+
 Two things the project's own packages have and a build from source does not:
 
 - **yt-dlp by itself.** The app downloads only the release its build names,

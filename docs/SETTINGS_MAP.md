@@ -570,6 +570,10 @@ and client-only view stay on one page.
 ## SYSTEM
 
 **General** (`general`)
+- Missing on this computer: what a copy built from source on Linux lacks, one
+  command that installs it and a button to the TMDB key (Posters and info) -
+  no key; not there when nothing is missing (`missing_told`, no row: what the
+  notice has told of)
 - Language: `language`
 - Start: `start_place` (where you left off - each profile's own
   `last_place` / `last_list_place`, no row - or always on Home);

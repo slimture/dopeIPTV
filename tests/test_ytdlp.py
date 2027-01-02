@@ -553,6 +553,8 @@ def test_a_build_from_source_says_at_once_where_to_get_it(monkeypatch):
                            _choice_dialog=lambda title, text, buttons: said.append(text) or 0)
     monkeypatch.setattr(ytdlp, "asset_name", lambda *a: ASSET)
     monkeypatch.setattr(ytdlp, "find", lambda *a, **k: None)
+    # On Linux the box gives the command instead (tests/test_missing.py).
+    monkeypatch.setattr("dopeiptv.core.missing.applies", lambda *a: False)
 
     class Widget(SimpleNamespace):
         def setText(self, text):

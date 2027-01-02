@@ -335,6 +335,10 @@ class _WebStreamsMixin:
     def _ytdlp_offer(self, then=None) -> None:
         """No yt-dlp: download the app's own copy (asked), or say where to
         get one."""
+        from . import missing_here
+        if (not self._ytdlp_managed_on() or ytdlp.asset_name() is None
+                or ytdlp.pinned() is None) and missing_here.offer_ytdlp(self):
+            return
         if not self._ytdlp_managed_on():
             self._choice_dialog(tr("ytdlp_title"), tr("ytdlp_missing_system"),
                                 [(tr("common_ok"), "primary")])

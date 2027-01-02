@@ -56,6 +56,8 @@ def build_general(ctx: SettingsContext) -> None:
     shell, is_on, flag, nerd_switch = ctx.shell, ctx.is_on, ctx.flag, ctx.nerd_switch
     link_cards = ctx.link_cards
     from ..i18n import LANGUAGES, current_language
+    from . import missing_here
+    missing_here.add_card(general, win, shell.show_page)
     # A normal dropdown: click to open, scroll inside the popup.
     # _combo() caps the popup at 14 rows, scrolls per pixel and
     # keeps the scrollbar visible for the 27 languages.

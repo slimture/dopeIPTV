@@ -125,6 +125,8 @@ _LEFT_OUT = frozenset({
     # This computer's graphics and desktop: on another one X11 or a decoder
     # chosen here can cost the picture.
     "force_x11", "hwdec_mode", "hwdec_suggested", "mac_picture", "hdr_screen", "desktop_entry", "desktop_entry_asked",
+    # What this computer lacked when it was told of (core/missing.py).
+    "missing_told",
     # The copy an update replaced (deleted at start).
     "selfupdate_old_path",
     # The reply codes of this computer's feedback reports.

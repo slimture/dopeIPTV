@@ -2958,3 +2958,12 @@ No new host, secret or dependency.
 | Sizes in the lists | One more thing said of the files | info | Only of songs the device sees and can read whole; no path, no time of change |
 
 No new address, host, secret or dependency.
+
+## January 2027 - what is missing on the computer (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| A command to paste | It runs with the computer's password | medium | Made of the app's own fixed words alone: nothing of `/etc/os-release` but which of three known systems it is goes into it. The app never runs it |
+| What is missing | Could tell computers apart if sent | info | Kept on this computer: not synced, not in a backup, in no report |
+
+No new address, host, secret or dependency.

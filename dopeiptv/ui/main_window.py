@@ -541,6 +541,8 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # Offered once the window is up and doing something; a link in the
         # status row, never a dialog over the window.
         QTimer.singleShot(6000, self._maybe_offer_desktop_entry)
+        # Built from source on Linux: what is missing here, said once.
+        QTimer.singleShot(7000, self._tell_missing)
         # A settings file this start could not keep to this user (a drive
         # without permissions): said once, calmly (mw_settings).
         QTimer.singleShot(3000, self._tell_settings_not_private)
