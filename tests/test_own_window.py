@@ -420,6 +420,15 @@ c._reads_app = True
 c.step(1)
 assert len(c.plays) == 3 and c.words.text() == tr("own_window_app_reads")
 
+# The person's equaliser is heard here too, from the first picture; off, the
+# player is not told of it.
+for on, told in (("true", [([6.0, -2.0, 0.0], 0)]), ("false", [])):
+    q = window(settings=Snapshot({"eq_on": on, "eq_gains": "6,-2"}))
+    q.asked = []
+    q.player.set_equaliser = lambda gains, q=q: q.asked.append((gains[:3], len(q.plays)))
+    q.play()
+    assert q.asked == told and len(q.plays) == 1
+
 # Not opened: the player's own word, with a way on.
 f.opens = False
 f.play()

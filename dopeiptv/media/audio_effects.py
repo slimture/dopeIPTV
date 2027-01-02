@@ -17,6 +17,16 @@ from ..core.log import log
 from ..ui.theme import P
 
 
+def equaliser_of(settings) -> tuple[list[float], bool]:
+    """The ten bands the person chose, and whether the equaliser is on."""
+    raw = settings.value("eq_gains", "")
+    try:
+        gains = [float(x) for x in str(raw).split(",")] if raw else []
+    except ValueError:
+        gains = []
+    return (gains + [0.0] * 10)[:10], settings.value("eq_on", "false") == "true"
+
+
 class AudioEffectsMixin:
     # -- music: visualiser + equaliser ---------------------------------------
 

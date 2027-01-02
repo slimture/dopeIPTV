@@ -369,13 +369,8 @@ class _QueueMixin:
     # -- music: visualiser + equaliser -----------------------------------------
 
     def _eq_settings(self) -> tuple[list[float], bool]:
-        raw = self.settings.value("eq_gains", "")
-        try:
-            gains = [float(x) for x in str(raw).split(",")] if raw else []
-        except ValueError:
-            gains = []
-        gains = (gains + [0.0] * 10)[:10]
-        return gains, self.settings.value("eq_on", "false") == "true"
+        from ..media.audio_effects import equaliser_of
+        return equaliser_of(self.settings)
 
     def _apply_audio_visuals(self, url: str, audio: bool = False) -> None:
         """Music gets a visualiser in place of the black video pane, and

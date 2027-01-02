@@ -39,6 +39,7 @@ from .. import APP_NAME, ORG
 from ..core import dvr_store, nerd, offline, shortcut_keys, stream_address, window_handoff, window_notes
 from ..core.log import configure_logging, log
 from ..i18n import is_rtl, set_language, tr
+from ..media.audio_effects import equaliser_of
 from ..media.embedded import EmbeddedPlayer
 from ..media.video_thread import WindowChanges
 from .theme import P, apply_theme, build_style
@@ -422,6 +423,10 @@ class OwnWindow(WindowChanges, QWidget):
             p.set_sub_files([str(f) for f in what.get("sub_files") or ()])
         if live and key:
             p.dvr_go_on(str(key), self._place)
+        # The person's equaliser, once it is on: for all sound, as in the app.
+        gains, on = equaliser_of(what["settings"])
+        if on:
+            p.set_equaliser(gains)
         # local_buffer: it is a channel. own_buffer: one of the source's, in
         # the app's own rewind buffer; the radio, or an address opened by
         # hand, in the player's memory - as in the app.
