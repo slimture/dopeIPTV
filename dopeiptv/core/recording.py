@@ -2660,6 +2660,7 @@ class RecordingManager(QObject):
             j["status"] = "failed"
             j["error"] = "stop time passed before the app could start it"
         elif j["start"] > time.time():
+            j.pop("_opening", None)     # not about to start: no place in the count
             return                      # moved later meanwhile: asked again then
         elif requested and self._way_in(j) != self.OPEN:
             # While its address was being built, playback or another

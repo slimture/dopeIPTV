@@ -280,3 +280,23 @@ def test_another_sources_channel_asks_that_source(app, tmp_path, monkeypatch):
     assert mw_recording._live_address(portal, 9).endswith("/9.ts?play_token=t1")
     assert w._rec_address_for({RecordingManager.LATER: {"source": "nope", "stream_id": 3}}) is None
     assert w._rec_address_for({}) is None
+
+
+@pytest.mark.parametrize("moved", ["by the person", "the clock went back"])
+def test_put_off_while_its_address_was_asked_for_it_takes_no_connection(app, tmp_path, moved):
+    """It went on counting as one about to open the source: for hours
+    nothing else could be recorded or played beside it."""
+    w, portal, rec = _window(tmp_path)
+    now = time.time()
+    rec._spawn = lambda j: pytest.fail("not due any more")
+    rec.may_open = lambda j: j.update(_opening=True) or rec.OPEN
+    job = rec.add_job("", "Show", now + H, now + 2 * H, extra=w._rec_extra(portal.chans[0]))
+    rec.update_job_times(job["id"], now - 1, now + H)
+    rec.tick()
+    assert job.get("_asking") is not None and job.get("_opening")
+    if moved == "by the person":
+        rec.update_job_times(job["id"], now + H, now + 2 * H)
+    else:
+        job["start"] = now + H
+    assert _wait(app, lambda: portal.asked and "_asking" not in job)
+    assert job["status"] == "scheduled" and not job.get("_opening")
