@@ -79,3 +79,9 @@ def test_the_setting_read_safely():
     assert rec_view.order_of(S(rec_sort="channel")) == rec_view.CHANNEL
     assert rec_view.unwatched_only(S(rec_unwatched_only="true"))
     assert not rec_view.unwatched_only(S())
+
+
+def test_watched_marks_nobody_could_have_made_are_left_out():
+    """From a backup somebody made by hand: Recordings could not be opened."""
+    assert rec_view.parse('{"/a.ts": Infinity, "/b.ts": NaN, "/c.ts": "x", "/d.ts": 5}') == {"/d.ts": 5}
+    assert rec_view.parse("[" * 100_000) == {}

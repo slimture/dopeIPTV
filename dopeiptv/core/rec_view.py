@@ -363,7 +363,7 @@ def parse(raw: Any) -> dict[str, int]:
     """The marks as kept, anything malformed left out."""
     try:
         data = json.loads(raw) if isinstance(raw, str) and raw else raw
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     if not isinstance(data, dict):
         return {}
@@ -371,7 +371,7 @@ def parse(raw: Any) -> dict[str, int]:
     for k, v in data.items():
         try:
             out[str(k)] = int(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
     return out
 
