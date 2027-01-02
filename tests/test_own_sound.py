@@ -72,3 +72,88 @@ def test_the_settings_say_it_only_while_nerd_sends_it():
     assert not nerd.sends_untouched(s)
     s.update(nerd_enabled="true", nerd_spdif="")
     assert not nerd.sends_untouched(s) and not nerd.sends_untouched(None)
+
+
+class _Told(Core):
+    """A core that notes all it is told, in order."""
+
+    def __init__(self):
+        super().__init__()
+        object.__setattr__(self, "told", [])
+
+    def __setitem__(self, name, value):
+        self.told.append((name, value))
+        super().__setitem__(name, value)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return None
+
+    def __setattr__(self, name, value):
+        self.told.append((name, value))
+
+    def command(self, *what):
+        self.told.append(what)
+
+    def play(self, url):
+        self.told.append(("play", url))
+
+
+@pytest.fixture
+def first(monkeypatch):
+    """A real player before its first title: its core comes as it plays."""
+    pytest.importorskip("PyQt6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.media.embedded import EmbeddedPlayer
+    app = QApplication.instance() or QApplication([])
+    p = EmbeddedPlayer()
+    p.app = app
+
+    def core():
+        if p.video.mpv is None:
+            p.video.mpv = _Told()
+    monkeypatch.setattr(p, "_core_start", core)
+    yield p
+    p.video.mpv = None
+    p.shutdown()
+
+
+SOUND = ("equalizer", "replaygain", "visualizer", "visualizer-color")
+
+
+def _sound(p):
+    return [t for t in p.video.mpv.told if t[0] in SOUND]
+
+
+def test_the_first_title_has_the_equaliser_and_the_even_loudness_before_it_opens(first):
+    p = first
+    p.set_equaliser((6,) * 3)                   # as the window asks, before play()
+    p.set_replaygain("album")
+    assert p.video.mpv is None and p.play("http://192.0.2.1/1.mp4", "One")
+    eq = ("equalizer", "6.0,6.0,6.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0")
+    assert _sound(p) == [eq, ("replaygain", "album")]
+    told = p.video.mpv.told
+    assert told.index(eq) < told.index(("play", "http://192.0.2.1/1.mp4"))
+    told.clear()                                # the next: nothing said twice
+    p.set_equaliser((6,) * 3)
+    p.set_replaygain("album")
+    assert p.play("http://192.0.2.1/2.mp4", "Two") and _sound(p) == []
+
+
+@pytest.mark.parametrize("asked", ["never", "off", "flat", "taken back"])
+def test_a_first_title_without_them_is_told_nothing_of_them(first, asked):
+    p = first
+    if asked == "off":
+        p.set_equaliser((6,) * 10, False)
+        p.set_replaygain("no")
+    elif asked == "flat":
+        p.set_equaliser((0,) * 10)
+    elif asked == "taken back":
+        p.set_equaliser((6,) * 10)
+        p.set_replaygain("track")
+        p.set_equaliser((6,) * 10, False)
+        p.set_replaygain("no")
+    assert p.play("http://192.0.2.1/1.mp4", "One") and _sound(p) == []

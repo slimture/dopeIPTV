@@ -2276,6 +2276,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             # Night mode: on a core that has not had it yet (nothing at all
             # is written while it is off and always was).
             self._sync_night()
+            self._sync_effects()
             self._play_nerd(m, url, source, chan, buffer_key, live, web, outside)
             self._play_tracks(m, live, url)
             self._play_sound(m)

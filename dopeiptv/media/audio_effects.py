@@ -101,6 +101,7 @@ class AudioEffectsMixin:
         if mode not in self.REPLAYGAIN_MODES:
             return
         m = self.video.mpv
+        self._rg_due = mode if m is None and mode != "no" else ""
         if m is None:
             return
         now = getattr(self, "_rg_now", None)
@@ -113,16 +114,32 @@ class AudioEffectsMixin:
         except Exception as e:
             log.debug("replaygain %s failed: %s", mode, e)
 
+    #: Asked for before there was a core - every first title of a run: what
+    #: play() puts on it once it is there (_sync_effects).
+    _eq_due: tuple | None = None
+    _rg_due = ""
+
+    def _sync_effects(self) -> None:
+        """(play(), before the load) The equaliser and the even loudness that
+        waited for the core. Nothing is written when nothing waits."""
+        if self._eq_due:
+            self.set_equaliser(self._eq_due)
+        if self._rg_due:
+            self.set_replaygain(self._rg_due)
+
     def set_equaliser(self, gains, enabled: bool = True) -> None:
         """Apply a ten-band equaliser (gains in dB, -12..+12). Disabled or
         all-flat means none at all: the sound goes through untouched."""
         m = self.video.mpv
-        if m is None:
-            return
+        self._eq_due = None
         try:
             gains = [max(-12.0, min(12.0, float(g))) for g in gains][:10]
             gains += [0.0] * (10 - len(gains))
         except (TypeError, ValueError):
+            return
+        if m is None:
+            if enabled and any(abs(g) > 0.05 for g in gains):
+                self._eq_due = tuple(gains)
             return
         try:
             want = tuple(gains) if enabled else ()
