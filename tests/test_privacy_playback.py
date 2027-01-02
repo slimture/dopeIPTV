@@ -971,3 +971,35 @@ def test_a_channels_archive_tried_privately_is_never_written_to_the_settings():
     saved = json.dumps(dict(w.settings))
     assert "7:" in saved and "4242" not in saved
     assert "4242" in w._ts_broken_set()                 # still known this run
+
+
+def test_without_nerd_a_private_delay_lasts_over_a_reconnect_and_ends_with_the_title(monkeypatch):
+    pytest.importorskip("PyQt6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.media.embedded import EmbeddedPlayer
+    from tests.test_own_sound import _Told
+    app = QApplication.instance() or QApplication([])
+    p = EmbeddedPlayer()
+    p.app, core = app, _Told()
+    monkeypatch.setattr(p, "_core_start", lambda: None)
+    p.video.mpv = core
+    delays = lambda: [v for name, *v in core.told if name == "audio-delay"]  # noqa: E731
+    one = ("http://192.0.2.1/1.mp4", "One", 0.0)
+    try:
+        privacy.set_private(True)
+        privacy.playback_started("movie", 1)
+        assert p.play(*one, buffer_key="movie:1") and delays() == []
+        p._remember_delay(0.25)                     # as the menu, which has told the player
+        assert p.play(*one, buffer_key="movie:1")   # its connection went: opened again
+        assert delays() == []
+        p.stop()
+        assert p._delay_of == "" and p.play(*one, buffer_key="movie:1") and delays() == [[0.0]]
+        p._remember_delay(0.25)                     # another title never has it
+        assert p.play("http://192.0.2.1/2.mp4", "Two", 0.0, buffer_key="movie:2")
+        assert delays() == [[0.0], [0.0]]
+    finally:
+        privacy.set_private(False)
+        p.video.mpv = None
+        p.shutdown()

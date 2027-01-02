@@ -883,6 +883,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
         self._delay_chan: str | None = None
         self._delay_key: str | None = None
         self._delay_set = False
+        self._delay_private = False     # ... by hand in private: let go of in stop()
         self._delay_now = self._delay_of = ""   # what plays, and what it was set for by hand
         # The file on the core was loaded with options of its own (a web
         # page): play() ends it before it sets the next stream's.
@@ -3730,6 +3731,8 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
 
     def stop(self) -> None:
         self._seek_hold_timer.stop()
+        if self._delay_private:
+            self._delay_private, self._delay_of = False, ""     # the next start sets it back
         self._gl_forget()
         self.set_now_playing(None)
         self.ab_loop_stop()

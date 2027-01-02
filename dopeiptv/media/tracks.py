@@ -479,10 +479,15 @@ class TracksMixin:
         for a private playback, which keeps nothing of what is played (a
         channel's own delay says it was watched), though private viewing
         ended before it did: then it holds for this stream only, and the
-        next start sets the delay back."""
+        next start sets the delay back (without Nerd, a reconnect of it does
+        not)."""
         from ..core.privacy import playing_private
         if playing_private():
             self._delay_set = abs(value) >= 0.001
+            if not (getattr(self, "_delay_chan", None) or getattr(self, "_delay_key", None)):
+                # Without Nerd, over a reconnect as any title's - and, in
+                # memory alone as it is, forgotten as it is stopped.
+                self._delay_of, self._delay_private = getattr(self, "_delay_now", ""), True
             return
         chan = getattr(self, "_delay_chan", None)
         if chan and self._settings is not None:
@@ -501,6 +506,7 @@ class TracksMixin:
                 self._settings.setValue(key, f"{value:g}")
             return
         # Without Nerd: this title's alone, kept over a reconnect of it.
+        self._delay_private = False
         self._delay_set, self._delay_of = abs(value) >= 0.001, getattr(self, "_delay_now", "")
 
     def _tracks_of(self, kind: str) -> list[dict]:
