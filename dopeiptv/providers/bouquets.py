@@ -135,11 +135,6 @@ def same_ref(a: str, b: str) -> bool:
     return bool(a) and bool(b) and ref_id(a) == ref_id(b)
 
 
-def find(entries: list[Entry], ref: str) -> int:
-    """The index of the entry *ref* names, or -1."""
-    return next((i for i, e in enumerate(entries) if e.ref and same_ref(e.ref, ref)), -1)
-
-
 @dataclass(frozen=True)
 class Entry:
     """One line of a list: a channel, a marker (a heading), a spacer, a

@@ -351,8 +351,3 @@ def start(settings: Settings, sources: Iterable[dict], cache_dir: str | None) ->
             _STABLE.add(pid)
         except Exception as e:
             log.warning("m3u ids: %s not moved: %s", pid, e)
-
-
-def forget(pid: str) -> None:
-    """Tests: a source read by place again."""
-    _STABLE.discard(str(pid))

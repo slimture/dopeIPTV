@@ -48,7 +48,7 @@ from . import rec_wake
 
 WINDOWS, RTCWAKE, SYSTEMD = "windows", "rtcwake", "systemd"
 #: Why a Linux computer has no way here (``Check.why``).
-NOT_ALLOWED, NO_TOOL = "not-allowed", "no-tool"
+NOT_ALLOWED = "not-allowed"
 #: Task Scheduler's folder and task, the systemd unit.
 TASK_PATH = "\\dopeIPTV\\"
 TASK_NAME = "Wake for a recording"

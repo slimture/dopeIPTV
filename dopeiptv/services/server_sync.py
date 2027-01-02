@@ -21,7 +21,7 @@ soon again after a round that left something to do, later again after one
 that failed (``_BACKOFF``) - each on a thread of its own, the event loop
 never waiting; the settings read and written under the host's lock (the
 server's threads share them). It reads the settings again at every look
-(headless.py: every ``LOOK_S``), so a sync code a ``dopeiptv --pair`` in
+(headless.py: every half minute), so a sync code a ``dopeiptv --pair`` in
 another process stored is taken up within that, no restart. It does nothing
 while offline mode is on, while the app's window runs on this computer (the
 window syncs - its presence among the recordings' claims), nor in a
@@ -51,8 +51,6 @@ from ..core.log import log
 CATS = ("settings", "sources")
 #: Seconds between two rounds, as the window's.
 PERIOD = 30 * 60
-#: How often headless.py asks whether a round is due (seconds).
-LOOK_S = 30.0
 #: After a round that left something to do (a playlist kept its own, a
 #: change that came while it ran): the next this soon.
 SOON_S = 5.0
@@ -193,7 +191,7 @@ class ServerSync:
         return t is not None and t.is_alive()
 
     def look(self) -> bool:
-        """(the main thread, every LOOK_S) Whether a round is due - the
+        """(the main thread, every half minute) Whether a round is due - the
         settings read again first, for a code another process stored - and
         if so started. True when one started."""
         if self.busy():

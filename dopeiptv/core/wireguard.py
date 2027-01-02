@@ -476,10 +476,3 @@ def read_door_line(line: bytes, secret: str, net: ipaddress.IPv4Network | None) 
 def new_secret() -> str:
     """The run's door secret: 128 bits, hex."""
     return secrets.token_hex(16)
-
-
-def since(t: int | float | None, now: float | None = None) -> float | None:
-    """Seconds since a handshake's time (0: none yet)."""
-    if not t:
-        return None
-    return max(0.0, (time.time() if now is None else now) - float(t))

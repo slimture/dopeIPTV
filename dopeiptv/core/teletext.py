@@ -51,8 +51,6 @@ PALETTE: tuple[tuple[int, int, int], ...] = (
 #: Subpages kept per page; a page that counts its subcode as a clock would
 #: otherwise grow without end.
 MAX_SUBPAGES = 80
-#: The teletext_type values of descriptor 0x56.
-TYPE_INITIAL, TYPE_SUBTITLE, TYPE_INFO, TYPE_SCHEDULE, TYPE_HOH = 1, 2, 3, 4, 5
 
 # -- error protection -------------------------------------------------------------
 

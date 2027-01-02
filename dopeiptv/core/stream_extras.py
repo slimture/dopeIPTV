@@ -52,8 +52,6 @@ ANSWER_MAX = 64 * 1024
 KIND_RETRY_S = 300.0
 #: The most streams whose kind (on demand or not) is kept.
 KINDS_MAX = 4096
-#: The player's words for the keys: several by key id, or one for all.
-KEY_OPTIONS = ("decryption_keys", "decryption_key")
 
 _lock = threading.Lock()
 _by_url: dict[str, Extras] = {}

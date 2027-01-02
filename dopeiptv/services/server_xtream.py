@@ -18,7 +18,7 @@ towards the address's lock-out (server mode's, ``RateLimiter``) and waits
 a quarter of a second; and since a user name is easy to guess, tries at
 one are counted whatever address they come from - this computer's too -
 and lock it for every address but the ones it opened before (``Guesses``); a login revoked opens nothing from the next request on, and
-a stream it holds ends within ALIVE_S - as it does once the output is
+a stream it holds ends within home_server.ALIVE_S - as it does once the output is
 turned off, or its channel left what the login may see (a kids login's
 profile gone among the reasons: ``_live``'s *alive*).
 
@@ -92,8 +92,6 @@ XTREAM_RATE = 10.0
 XTREAM_BURST = 60.0
 XTREAM_TOTAL_RATE = 60.0
 XTREAM_TOTAL_BURST = 360.0
-#: A stream looks whether its login still opens it this often.
-ALIVE_S = 5.0
 #: Guesses at one user name, from every address together (``Guesses``):
 #: GUESS_FAILS tries within GUESS_WINDOW_S lock it for GUESS_LOCK_S, for
 #: every address but those it opened before. At most GUESS_NAMES user names

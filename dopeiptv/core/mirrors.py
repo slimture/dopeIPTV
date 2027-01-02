@@ -35,8 +35,6 @@ KEY = "backup_servers"
 KINDS = ("xtream", "m3u", "stalker")
 MAX_ADDRESSES = 10
 PICK_PREFIX = "nerd_mirror_"
-#: Why a line is refused (the check line's words for each, ``nerd_ck_mr_<why>``).
-REASONS = ("space", "scheme", "host", "port", "login", "query", "many")
 
 
 class Settings(Protocol):
@@ -49,7 +47,7 @@ class Settings(Protocol):
 class Problem:
     line: int           # 1-based, as the box numbers its lines
     text: str           # the line as typed
-    reason: str         # one of REASONS
+    reason: str         # space, scheme, host, port, login, query, many: nerd_ck_mr_<reason>
 
 
 # -- the list ------------------------------------------------------------------
@@ -80,7 +78,7 @@ def normalize(address: str) -> str:
 
 def problem(line: str, kind: str = "xtream") -> str:
     """Why *line* cannot be a backup address of a source of *kind* (one of
-    REASONS), or "" when it can."""
+    Address.reason's words), or "" when it can."""
     s = (line or "").strip()
     if any(c.isspace() for c in s):
         return "space"
