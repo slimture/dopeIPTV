@@ -70,6 +70,7 @@ class AudioEffectsMixin:
         *playing*: on the stream playing now (one found to be sound alone,
         or a style picked from the menu), not before the next one loads."""
         m = self.video.mpv
+        self._vis_due = ""
         if m is None:
             return
         want = (bool(on), style if on else "")
@@ -126,6 +127,8 @@ class AudioEffectsMixin:
             self.set_equaliser(self._eq_due)
         if self._rg_due:
             self.set_replaygain(self._rg_due)
+        if self._vis_due:
+            self.set_visualiser(True, self._vis_due)
 
     def set_equaliser(self, gains, enabled: bool = True) -> None:
         """Apply a ten-band equaliser (gains in dB, -12..+12). Disabled or
@@ -150,6 +153,21 @@ class AudioEffectsMixin:
             m["equalizer"] = ",".join(f"{g:.1f}" for g in gains) if on else ""
         except Exception as e:
             log.debug("equaliser failed: %s", e)
+
+    #: The visualiser the core before had, for the one that took its place.
+    _vis_due = ""
+
+    def _effects_new_core(self) -> None:
+        """(_video_fallback) Another core takes this one's place and has none
+        of what this one was given: it waits for the next play()."""
+        eq, rg, vis = (getattr(self, n, None) for n in ("_eq_now", "_rg_now", "_vis_now"))
+        self._eq_now = self._rg_now = None
+        self._vis_now = (False, "")
+        if eq and any(abs(g) > 0.05 for g in eq):
+            self._eq_due = eq
+        if rg and rg[1] != "no":
+            self._rg_due = rg[1]
+        self._vis_due = vis[1] if vis and vis[0] else ""
 
     # -- louder than full ------------------------------------------------------
 

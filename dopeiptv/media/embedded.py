@@ -1851,6 +1851,7 @@ class EmbeddedPlayer(TeletextSubsMixin, StreamInfoMixin, LoadingMixin,
             self.popout_requested.emit()     # back to docked first
         again = self._play_args if self.current_url is not None else None
         self._speed_key = None          # a core of its own: normal speed again
+        self._effects_new_core()        # ... and the sound's own put on it again
         self.video = swap_for_fallback(old, self._wire_video)
         self._video_swapped = True
         self._ov_surface = self.video

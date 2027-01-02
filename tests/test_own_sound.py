@@ -157,3 +157,36 @@ def test_a_first_title_without_them_is_told_nothing_of_them(first, asked):
         p.set_equaliser((6,) * 10, False)
         p.set_replaygain("no")
     assert p.play("http://192.0.2.1/1.mp4", "One") and _sound(p) == []
+
+
+def _falls_back(p, monkeypatch):
+    """The picture's thread could not draw: a surface and a core of its own."""
+    from dopeiptv.media import embedded
+    monkeypatch.setattr(embedded, "swap_for_fallback", lambda old, _wire: old)
+    monkeypatch.setattr(p.video, "threaded", True, raising=False)
+    p._video_fallback("no picture")
+    p.video.threaded = False
+    p.video.mpv = None
+    p.app.processEvents()
+
+
+def test_a_core_that_takes_anothers_place_gets_the_sound_it_had(first, monkeypatch):
+    p = first
+    p._core_start()
+    p.set_equaliser((6,) * 10)
+    p.set_replaygain("album")
+    p.set_visualiser(True, "wave")
+    assert p.play("http://192.0.2.1/1.mp3", "One")
+    old = p.video.mpv
+    _falls_back(p, monkeypatch)
+    assert p.video.mpv is not None and p.video.mpv is not old
+    assert ("play", "http://192.0.2.1/1.mp3") in p.video.mpv.told
+    assert p.video.mpv["equalizer"].startswith("6.0,") and p.video.mpv["replaygain"] == "album"
+    assert p.video.mpv["visualizer"] == "wave"
+
+
+def test_a_core_that_takes_anothers_place_is_told_nothing_that_was_off(first, monkeypatch):
+    p = first
+    assert p.play("http://192.0.2.1/1.mp4", "One")
+    _falls_back(p, monkeypatch)
+    assert ("play", "http://192.0.2.1/1.mp4") in p.video.mpv.told and _sound(p) == []
