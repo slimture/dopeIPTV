@@ -242,6 +242,17 @@ def test_a_late_answer_never_goes_over_an_edit_and_a_save_keeps_what_was_changed
     assert cards.tuners.value() == 6 and not cards.edited()
 
 
+def test_what_the_computer_may_do_learnt_meanwhile_never_leaves_the_card_asking(monkeypatch):
+    cards, pending, _asked, _a = _cards(monkeypatch)
+    cards.ask()
+    learnt = dataclasses.replace(cards.paired_now(), scopes=("admin", "record"))
+    cards.paired_now = lambda: learnt
+    pending.pop()(("ok", _answer(tuners=2)))
+    assert cards.now is None and len(pending) == 1, "asked again as what it is now"
+    pending.pop()(("ok", _answer(tuners=3)))
+    assert cards.tuners.value() == 3 and not pending
+
+
 def test_a_save_answered_by_the_server_paired_before_fills_nothing(monkeypatch):
     cards, pending, _asked, _a = _cards(monkeypatch)
     cards.ask()

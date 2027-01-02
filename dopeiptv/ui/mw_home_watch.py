@@ -1289,6 +1289,7 @@ class _HomeWatchMixin:
                 if not self._hsw_confirm_transfer(paired, plan, host, current, there):
                     if plan.only_here:          # else its turn went with there()
                         over()
+                        self._hsw_wait_hide(stamp)
                     return
 
                 def transfer() -> Any:

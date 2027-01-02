@@ -1428,6 +1428,7 @@ answer[0]=0
 only_here()
 assert said["choice"][0]["options"]==[tr("common_cancel"),tr("hs_play_on_server"),tr("hs_vod_start")]
 assert host==movie and not plays and not launched
+assert not player._ld_waiting, "Cancel: nothing is waited for any more"
 reset()
 # The third answer: the window changes to it and this computer follows.
 answer[0]=1

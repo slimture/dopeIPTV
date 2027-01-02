@@ -424,7 +424,11 @@ class AdminCards:
 
         def done(got: tuple) -> None:
             self._asking = False
-            if not self.alive() or self.paired_now() != p:
+            if not self.alive():
+                return
+            if self.paired_now() != p:
+                if self.now is None:
+                    self.ask()          # paired anew, or its rights learnt, meanwhile
                 return
             if got[0] != "ok":
                 from .mw_home_server import error_words
