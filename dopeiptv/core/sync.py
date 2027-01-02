@@ -111,6 +111,7 @@ reads and writes the stores on its own thread (collect, apply).
 from __future__ import annotations
 
 import base64
+import copy
 import functools
 import hashlib
 import hmac
@@ -2337,6 +2338,12 @@ class State:
             return False
         self.device = sync_devices.new_id()
         return True
+
+    def apart(self) -> State:
+        """A copy to note in while a worker still reads this one."""
+        st = copy.copy(self)
+        st.doc, st.seen = _copy(self.doc), set(self.seen)
+        return st
 
     def devices(self) -> dict[str, Any]:
         """The devices' entries in this computer's copy."""

@@ -558,7 +558,10 @@ class _SyncMixin:
         if applied.settings and callable(follow):
             follow(applied.settings)
         store = getattr(self, "playlist_store", None)
-        pid = str(getattr(store, "active_id", "") or "")
+        # None in the demo: its stores are in memory, a stored source's are
+        # read as it is left.
+        own = getattr(self, "_own_source_id", None)
+        pid = str((own() if callable(own) else getattr(store, "active_id", "")) or "")
         if pid and (pid in applied.favorites or pid in applied.history):
             self._sync_reload_stores(pid, pid in applied.favorites, pid in applied.history)
         if pid and applied.follows and getattr(self, "followed", None) is not None:
@@ -937,17 +940,25 @@ class _SyncMixin:
             self._sync_pool.clear()         # a queued write of an older copy goes
             if not self._sync_on():
                 return
-            if self._sync_busy:
+            job = self._sync_job if self._sync_busy else None
+            if self._sync_busy and (job is None or job[0] != self._sync_gen):
                 # The round reads its own snapshot. A category turned off
                 # since it started may still have a local write queued.
                 if self._sync_unwritten and self._sync_state is not None:
                     self._sync_write_state(self._sync_state, wait=True)
                 return
-            self._sync_pool.waitForDone(1000)   # one already writing finishes first
+            if job is None:
+                self._sync_pool.waitForDone(1000)   # one already writing finishes first
             raw = sync.code_of(self.settings)
             if raw is None:
                 return
             state = self._sync_state_for(sync.derive(raw)[0], closing=True)
+            if job is not None:
+                # A round runs and its answer is not waited for: what it was
+                # given was changed by then, as if it had not got through.
+                _gen, given, given_cats, state, asked = job
+                state = state.apart()
+                self._sync_unwritten |= state.missed(given, given_cats, asked)
             if state.fresh:
                 if self._sync_unwritten:
                     self._sync_write_state(state, wait=True)
@@ -1230,7 +1241,7 @@ class _SyncCard(QObject):
             # this change. Drop the local copy even while offline.
             self.win._sync_gen += 1
             state = self.win._sync_state_now()
-            if state is not None and state.limit_to(cats):
+            if state is not None and state.limit_to(sync.chosen(self.win.settings)):
                 self.win._sync_write_state(state)
                 self.win._sync_tell_held(state)
                 self.refresh()

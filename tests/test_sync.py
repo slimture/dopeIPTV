@@ -1405,6 +1405,75 @@ def test_closing_keeps_when_a_change_was_made(tmp_path, site, qapp):
     w._sync_pool.waitForDone(2000)
 
 
+def test_closing_while_a_round_runs_keeps_when_a_change_was_made(tmp_path, site, qapp, monkeypatch):
+    """The round's answer is never heard: what it was given counts as changed
+    when it was asked, what came after as changed at closing - and the
+    window does not wait for the network."""
+    from dopeiptv.ui import mw_sync
+    w = _window(tmp_path, "w", site)
+    assert w._sync_start_here() and _settle(w)
+    w.settings.setValue("theme", "dawn")
+    held = []
+    with monkeypatch.context() as m:
+        m.setattr(mw_sync, "run_async",
+                  lambda pool, job, *a: held.append(a) if job is mw_sync._work else None)
+        m.setattr(mw_sync.time, "time", lambda: 5_000_000_000)
+        assert w.sync_now(manual=True) and w._sync_busy and held
+    doc = w._sync_state.doc
+    was = json.dumps(doc, sort_keys=True)
+    w.settings.setValue("accent", "teal")
+    monkeypatch.setattr(w._sync_pool, "waitForDone", lambda *_a: pytest.fail("waited"))
+    with monkeypatch.context() as m:
+        m.setattr(mw_sync.time, "time", lambda: 5_000_000_060)
+        calls = len(site.calls)
+        w._sync_on_close()
+    assert len(site.calls) == calls
+    kept = json.loads(w._sync_state_file.read_text(encoding="utf-8"))["doc"]["c"]["settings"]
+    assert (kept["theme"]["v"], kept["theme"]["t"]) == ("dawn", 5_000_000_000)
+    assert (kept["accent"]["v"], kept["accent"]["t"]) == ("teal", 5_000_000_060)
+    assert w._sync_state.doc is doc and json.dumps(doc, sort_keys=True) == was   # the worker's
+    monkeypatch.undo()
+    w._sync_busy = False
+    w._sync_forget()
+    w._sync_pool.waitForDone(2000)
+
+
+def test_a_round_while_the_demo_runs_leaves_the_demos_stores_alone(tmp_path, site, qapp):
+    w = _window(tmp_path, "w", site)
+    pid = w.playlist_store.add(dict(PROVIDER))["id"]
+    w.playlist_store.set_active(pid)
+    w.favs = demo = object()
+    w._own_source_id = lambda: None
+    w._sync_show_applied(sync.Applied(favorites={pid}, history={pid}))
+    assert w.favs is demo and not hasattr(w, "history")
+    w._own_source_id = lambda: pid
+    w._sync_show_applied(sync.Applied(favorites={pid}))
+    assert w.favs is not demo
+
+
+def test_choosing_a_category_keeps_what_is_known_of_the_series_followed(tmp_path, site, qapp):
+    """They go along with the favorites and have no chip of their own: taken
+    for turned off, a series followed no more here came back."""
+    from PyQt6.QtWidgets import QDialog
+
+    from dopeiptv.ui import mw_sync
+    from dopeiptv.ui.settings_ui import SettingsPage
+    w = _window(tmp_path, "w", site)
+    sync.set_chosen(w.settings, ALL)
+    assert w._sync_start_here() and _settle(w)
+    assert sync.FOLLOWS in w._sync_state.seen
+    dlg = QDialog()
+    ui = mw_sync._SyncCard(w, SettingsPage("sync", "Sync").card("Sync"), dlg)
+    ui.chips["history"].setChecked(False)
+    assert sync.FOLLOWS in w._sync_state.seen
+    assert "history" not in w._sync_state.seen
+    ui.chips["favorites"].setChecked(False)
+    assert sync.FOLLOWS not in w._sync_state.seen
+    w._sync_forget()
+    w._sync_pool.waitForDone(2000)
+    dlg.deleteLater()
+
+
 def test_a_removal_right_after_the_update_is_kept_at_closing(tmp_path, site, qapp):
     """The first start of a version that keeps what was here (State.had) on
     a file from one that did not: noted before anything is changed, so what
