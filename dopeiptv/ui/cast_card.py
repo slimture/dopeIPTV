@@ -523,7 +523,6 @@ class CastCard(QWidget):
         self.pill = StatePill()
         st_lay.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
         st_lay.addStretch(1)
-        self.state_row = state
         words.addWidget(state)
         self.note = QLabel("")
         self.note.setTextFormat(Qt.TextFormat.PlainText)

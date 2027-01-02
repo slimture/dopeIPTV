@@ -28,7 +28,7 @@ THEMES = {
         "hover": "#1D1D24", "sel": "#26262E", "input": "#222229",
         "btn": "#2A2A32", "btn_hover": "#34343E",
         "border": "#232329", "border_in": "#2C2C34",
-        "scroll": "#33333C", "scroll_hover": "#45454F",
+        "scroll": "#33333C",
         "text": "#ECECF1", "text2": "#C9C9D2", "text3": "#A7A7B1",
         "muted": "#8B8B96", "muted2": "#6E6E79", "muted3": "#5A5A64",
         "muted4": "#7A7A85", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#A78BFA", "error": "#FF6B6B", "rec": "#FF5C5C",
@@ -39,7 +39,7 @@ THEMES = {
         "hover": "#182238", "sel": "#1E2A45", "input": "#16203A",
         "btn": "#1C2740", "btn_hover": "#28345A",
         "border": "#1C2740", "border_in": "#243052",
-        "scroll": "#2A3654", "scroll_hover": "#3A4870",
+        "scroll": "#2A3654",
         "text": "#E6EAF2", "text2": "#C3CBD9", "text3": "#9AA5B8",
         "muted": "#8E99AF", "muted2": "#6B7690", "muted3": "#57627B",
         "muted4": "#77829C", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#A78BFA", "error": "#FF6B6B", "rec": "#FF5C5C",
@@ -50,7 +50,7 @@ THEMES = {
         "hover": "#16161A", "sel": "#202026", "input": "#121216",
         "btn": "#1A1A20", "btn_hover": "#26262E",
         "border": "#1C1C22", "border_in": "#26262C",
-        "scroll": "#2E2E36", "scroll_hover": "#3E3E48",
+        "scroll": "#2E2E36",
         "text": "#F2F2F6", "text2": "#CFCFD8", "text3": "#A8A8B4",
         "muted": "#8B8B96", "muted2": "#6E6E79", "muted3": "#5A5A64",
         "muted4": "#7A7A85", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#A78BFA", "error": "#FF6B6B", "rec": "#FF5C5C",
@@ -61,7 +61,7 @@ THEMES = {
         "hover": "#3B4252", "sel": "#434C5E", "input": "#3B4252",
         "btn": "#434C5E", "btn_hover": "#4C566A",
         "border": "#262B35", "border_in": "#4C566A",
-        "scroll": "#4C566A", "scroll_hover": "#5E6A82",
+        "scroll": "#4C566A",
         "text": "#ECEFF4", "text2": "#D8DEE9", "text3": "#B8C0D0",
         "muted": "#94A0B8", "muted2": "#7B879D", "muted3": "#6A7590",
         "muted4": "#8590A6", "ok": "#A3BE8C", "warn": "#EBCB8B", "nerd": "#BD9CB7", "error": "#FF6B6B", "rec": "#FF5C5C",
@@ -73,7 +73,7 @@ THEMES = {
         "hover": "#343746", "sel": "#44475A", "input": "#21222C",
         "btn": "#343746", "btn_hover": "#44475A",
         "border": "#191A21", "border_in": "#44475A",
-        "scroll": "#44475A", "scroll_hover": "#565973",
+        "scroll": "#44475A",
         "text": "#F8F8F2", "text2": "#E4E4DE", "text3": "#C9C9C4",
         "muted": "#A2A3B2", "muted2": "#7E7F92", "muted3": "#6C6D80",
         "muted4": "#8B8C9E", "ok": "#50FA7B", "warn": "#F1FA8C", "nerd": "#8BE9FD", "error": "#FF5555", "rec": "#FF5555",
@@ -85,7 +85,7 @@ THEMES = {
         "hover": "#3C3836", "sel": "#504945", "input": "#1D2021",
         "btn": "#3C3836", "btn_hover": "#504945",
         "border": "#1D2021", "border_in": "#504945",
-        "scroll": "#504945", "scroll_hover": "#665C54",
+        "scroll": "#504945",
         "text": "#EBDBB2", "text2": "#D5C4A1", "text3": "#BDAE93",
         "muted": "#A89984", "muted2": "#928374", "muted3": "#7C6F64",
         "muted4": "#928374", "ok": "#B8BB26", "warn": "#FABD2F", "nerd": "#D3869B", "error": "#FB4934", "rec": "#FB4934",
@@ -97,7 +97,7 @@ THEMES = {
         "hover": "#0A3F4C", "sel": "#0E4B5A", "input": "#00252E",
         "btn": "#073642", "btn_hover": "#0E4B5A",
         "border": "#00212B", "border_in": "#0E4B5A",
-        "scroll": "#0E4B5A", "scroll_hover": "#14606F",
+        "scroll": "#0E4B5A",
         "text": "#EEE8D5", "text2": "#93A1A1", "text3": "#839496",
         "muted": "#768D92", "muted2": "#657B83", "muted3": "#556B72",
         "muted4": "#768D92", "ok": "#859900", "warn": "#B58900", "nerd": "#9497DD", "error": "#DC322F", "rec": "#DC322F",
@@ -109,7 +109,7 @@ THEMES = {
         "hover": "#313244", "sel": "#45475A", "input": "#181825",
         "btn": "#313244", "btn_hover": "#45475A",
         "border": "#11111B", "border_in": "#45475A",
-        "scroll": "#45475A", "scroll_hover": "#585B70",
+        "scroll": "#45475A",
         "text": "#CDD6F4", "text2": "#BAC2DE", "text3": "#A6ADC8",
         "muted": "#9399B2", "muted2": "#7F849C", "muted3": "#6C7086",
         "muted4": "#9399B2", "ok": "#A6E3A1", "warn": "#F9E2AF", "nerd": "#94E2D5", "error": "#F38BA8", "rec": "#F38BA8",
@@ -121,7 +121,7 @@ THEMES = {
         "hover": "#E4E4E9", "sel": "#D8D8DF", "input": "#FFFFFF",
         "btn": "#E8E8EC", "btn_hover": "#DCDCE2",
         "border": "#D9D9DE", "border_in": "#C9C9D2",
-        "scroll": "#C5C5CE", "scroll_hover": "#ADADB8",
+        "scroll": "#C5C5CE",
         "text": "#1B1B1F", "text2": "#3A3A42", "text3": "#55555F",
         "muted": "#6E6E79", "muted2": "#8B8B96", "muted3": "#8B8B96",
         "muted4": "#7A7A85", "ok": "#1E7F3C", "warn": "#9A6200", "nerd": "#6D28D9", "error": "#D93025", "rec": "#D93025",
@@ -133,7 +133,7 @@ THEMES = {
         "hover": "#222436", "sel": "#292E42", "input": "#16161E",
         "btn": "#24283B", "btn_hover": "#2F3549",
         "border": "#15161E", "border_in": "#2F3549",
-        "scroll": "#3B4261", "scroll_hover": "#414868",
+        "scroll": "#3B4261",
         "text": "#C0CAF5", "text2": "#A9B1D6", "text3": "#9AA5CE",
         "muted": "#8089B3", "muted2": "#737AA2", "muted3": "#5E6590",
         "muted4": "#6B7199", "ok": "#9ECE6A", "warn": "#E0AF68", "nerd": "#BB9AF7", "error": "#F7768E", "rec": "#F7768E",
@@ -145,7 +145,7 @@ THEMES = {
         "hover": "#221F31", "sel": "#2C2942", "input": "#15131F",
         "btn": "#26233A", "btn_hover": "#403D52",
         "border": "#13111B", "border_in": "#403D52",
-        "scroll": "#403D52", "scroll_hover": "#524F67",
+        "scroll": "#403D52",
         "text": "#E0DEF4", "text2": "#CDCAE6", "text3": "#ABA7C6",
         "muted": "#908CAA", "muted2": "#7E7A98", "muted3": "#6E6A86",
         "muted4": "#857F9F", "ok": "#9CCFD8", "warn": "#F6C177", "nerd": "#EBBCBA", "error": "#EB6F92", "rec": "#EB6F92",
@@ -157,7 +157,7 @@ THEMES = {
         "hover": "#2F343F", "sel": "#3E4451", "input": "#21252B",
         "btn": "#333842", "btn_hover": "#3E4451",
         "border": "#1B1F27", "border_in": "#3E4451",
-        "scroll": "#4B5263", "scroll_hover": "#5C6370",
+        "scroll": "#4B5263",
         "text": "#D7DAE0", "text2": "#ABB2BF", "text3": "#9DA5B4",
         "muted": "#8B929E", "muted2": "#7F848E", "muted3": "#636B78",
         "muted4": "#828997", "ok": "#98C379", "warn": "#E5C07B", "nerd": "#C980DF", "error": "#E06C75", "rec": "#E06C75",
@@ -169,7 +169,7 @@ THEMES = {
         "hover": "#343F44", "sel": "#3D484D", "input": "#232A2E",
         "btn": "#343F44", "btn_hover": "#3D484D",
         "border": "#1E2326", "border_in": "#475258",
-        "scroll": "#475258", "scroll_hover": "#56635F",
+        "scroll": "#475258",
         "text": "#D3C6AA", "text2": "#C4B99D", "text3": "#9DA9A0",
         "muted": "#859289", "muted2": "#7A8478", "muted3": "#68736B",
         "muted4": "#859289", "ok": "#A7C080", "warn": "#DBBC7F", "nerd": "#D699B6", "error": "#E67E80", "rec": "#E67E80",
@@ -181,7 +181,7 @@ THEMES = {
         "hover": "#2A2A37", "sel": "#2D4F67", "input": "#16161D",
         "btn": "#2A2A37", "btn_hover": "#363646",
         "border": "#16161D", "border_in": "#363646",
-        "scroll": "#363646", "scroll_hover": "#54546D",
+        "scroll": "#363646",
         "text": "#DCD7BA", "text2": "#C8C093", "text3": "#A6A28C",
         "muted": "#938F80", "muted2": "#807E72", "muted3": "#727169",
         "muted4": "#8A8878", "ok": "#98BB6C", "warn": "#E6C384", "nerd": "#9883BA", "error": "#E46876", "rec": "#E82424",
@@ -193,7 +193,7 @@ THEMES = {
         "hover": "#1F1F1F", "sel": "#333333", "input": "#000000",
         "btn": "#1A1A1A", "btn_hover": "#2E2E2E",
         "border": "#8A8A8A", "border_in": "#BFBFBF",
-        "scroll": "#8A8A8A", "scroll_hover": "#BFBFBF",
+        "scroll": "#8A8A8A",
         "text": "#FFFFFF", "text2": "#FFFFFF", "text3": "#F0F0F0",
         "muted": "#E0E0E0", "muted2": "#D0D0D0", "muted3": "#C8C8C8",
         "muted4": "#D8D8D8", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#C4B5FD", "error": "#FF6B6B", "rec": "#FF4D4D",
@@ -205,7 +205,7 @@ THEMES = {
         "hover": "#DCE0E8", "sel": "#CCD0DA", "input": "#FFFFFF",
         "btn": "#DCE0E8", "btn_hover": "#CCD0DA",
         "border": "#CCD0DA", "border_in": "#BCC0CC",
-        "scroll": "#BCC0CC", "scroll_hover": "#ACB0BE",
+        "scroll": "#BCC0CC",
         "text": "#4C4F69", "text2": "#5C5F77", "text3": "#6C6F85",
         "muted": "#6C6F85", "muted2": "#7C7F93", "muted3": "#8C8FA1",
         "muted4": "#7C7F93", "ok": "#2B7A1C", "warn": "#9C5D08", "nerd": "#11746F", "error": "#D20F39", "rec": "#D20F39",
@@ -217,7 +217,7 @@ THEMES = {
         "hover": "#EEE8D5", "sel": "#E4DCC4", "input": "#FFFDF6",
         "btn": "#EEE8D5", "btn_hover": "#E4DCC4",
         "border": "#E4DCC4", "border_in": "#D6CDB2",
-        "scroll": "#D6CDB2", "scroll_hover": "#C4BB9F",
+        "scroll": "#D6CDB2",
         "text": "#073642", "text2": "#586E75", "text3": "#657B83",
         "muted": "#657B83", "muted2": "#7B8E91", "muted3": "#839496",
         "muted4": "#7B8E91", "ok": "#5F7300", "warn": "#8A6A00", "nerd": "#585CB2", "error": "#DC322F", "rec": "#DC322F",
@@ -231,7 +231,7 @@ THEMES = {
         "hover": "#0B3A48", "sel": "#0F4A5C", "input": "#0A3644",
         "btn": "#0E4352", "btn_hover": "#145566",
         "border": "#0D3D4B", "border_in": "#13505F",
-        "scroll": "#1A5A6B", "scroll_hover": "#24707F",
+        "scroll": "#1A5A6B",
         "text": "#E3F6F8", "text2": "#BFE3E8", "text3": "#97CBD3",
         "muted": "#7FB3BC", "muted2": "#5F939C", "muted3": "#4A7A83",
         "muted4": "#6DA2AB", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#B9A6FB", "error": "#FF7A7A", "rec": "#FF6B6B",
@@ -243,7 +243,7 @@ THEMES = {
         "hover": "#163223", "sel": "#1D402D", "input": "#142E21",
         "btn": "#1A3A29", "btn_hover": "#234B36",
         "border": "#173526", "border_in": "#20462F",
-        "scroll": "#2A543B", "scroll_hover": "#36694B",
+        "scroll": "#2A543B",
         "text": "#E6F4EA", "text2": "#C4E2CD", "text3": "#9CC7A9",
         "muted": "#86B293", "muted2": "#679477", "muted3": "#527B61",
         "muted4": "#74A383", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#B9A6FB", "error": "#FF7B72", "rec": "#FF6B6B",
@@ -255,7 +255,7 @@ THEMES = {
         "hover": "#3A1522", "sel": "#4B1C2D", "input": "#36131F",
         "btn": "#441A29", "btn_hover": "#562236",
         "border": "#3D1725", "border_in": "#4F2032",
-        "scroll": "#5E2A3D", "scroll_hover": "#743650",
+        "scroll": "#5E2A3D",
         "text": "#F8E8EC", "text2": "#E7C7D0", "text3": "#D0A3B0",
         "muted": "#BB8C99", "muted2": "#9A6E7B", "muted3": "#805866",
         "muted4": "#AA7C89", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#B9A6FB", "error": "#FF9A8F", "rec": "#FF6B6B",
@@ -267,7 +267,7 @@ THEMES = {
         "hover": "#291248", "sel": "#36185E", "input": "#250F44",
         "btn": "#311553", "btn_hover": "#401C6B",
         "border": "#2D1350", "border_in": "#3C1B66",
-        "scroll": "#4A2378", "scroll_hover": "#5C2E93",
+        "scroll": "#4A2378",
         "text": "#F5EBFF", "text2": "#DCC8F5", "text3": "#BFA6E6",
         "muted": "#A68BD0", "muted2": "#866BB0", "muted3": "#6F5796",
         "muted4": "#977CC0", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#36F9F6", "error": "#FF6B9A", "rec": "#FF5C8A",
@@ -279,7 +279,7 @@ THEMES = {
         "hover": "#1C160A", "sel": "#2B210E", "input": "#17120A",
         "btn": "#221A0C", "btn_hover": "#302410",
         "border": "#211A0C", "border_in": "#2E2412",
-        "scroll": "#3A2D14", "scroll_hover": "#4D3C1A",
+        "scroll": "#3A2D14",
         "text": "#FFC24D", "text2": "#E8AE3E", "text3": "#CC9733",
         "muted": "#A87C2E", "muted2": "#86632A", "muted3": "#6B5023",
         "muted4": "#977030", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#A78BFA", "error": "#FF5F4A", "rec": "#FF5F4A",
@@ -291,7 +291,7 @@ THEMES = {
         "hover": "#2C221A", "sel": "#3A2C22", "input": "#291F18",
         "btn": "#33271E", "btn_hover": "#423328",
         "border": "#30251C", "border_in": "#3E3026",
-        "scroll": "#4A3A2E", "scroll_hover": "#5E4A3B",
+        "scroll": "#4A3A2E",
         "text": "#F3E9DF", "text2": "#DCCBBA", "text3": "#C2AC96",
         "muted": "#A88F78", "muted2": "#88715D", "muted3": "#705C4B",
         "muted4": "#98806A", "ok": "#5FCB8A", "warn": "#E5B454", "nerd": "#B9A6FB", "error": "#FF7B6B", "rec": "#FF6B5C",
@@ -303,7 +303,7 @@ THEMES = {
         "hover": "#E6D8BC", "sel": "#DCCAA6", "input": "#FFFAF0",
         "btn": "#E6D8BC", "btn_hover": "#DCCAA6",
         "border": "#DCCDAE", "border_in": "#CDBB97",
-        "scroll": "#CDBB97", "scroll_hover": "#B9A57F",
+        "scroll": "#CDBB97",
         "text": "#3B2F1E", "text2": "#55462F", "text3": "#6A5A40",
         "muted": "#6F5F45", "muted2": "#85755A", "muted3": "#9C8C70",
         "muted4": "#85755A", "ok": "#1E7F3C", "warn": "#9A6200", "nerd": "#6D28D9", "error": "#B03024", "rec": "#C0392B",
@@ -315,7 +315,7 @@ THEMES = {
         "hover": "#CFE1F3", "sel": "#BBD4EE", "input": "#FFFFFF",
         "btn": "#D3E3F4", "btn_hover": "#C2D8EF",
         "border": "#C5D9EE", "border_in": "#AFC8E3",
-        "scroll": "#AFC8E3", "scroll_hover": "#94B3D6",
+        "scroll": "#AFC8E3",
         "text": "#102A43", "text2": "#243B53", "text3": "#334E68",
         "muted": "#4A5F78", "muted2": "#627D98", "muted3": "#7B93AB",
         "muted4": "#627D98", "ok": "#1E7F3C", "warn": "#9A6200", "nerd": "#6D28D9", "error": "#C62828", "rec": "#D32F2F",
@@ -330,7 +330,7 @@ THEMES = {
         "hover": "#211C42", "sel": "#2E2658", "input": "#1C1839",
         "btn": "#27214D", "btn_hover": "#332B60",
         "border": "#221D44", "border_in": "#302858",
-        "scroll": "#3B3368", "scroll_hover": "#4D4482",
+        "scroll": "#3B3368",
         "text": "#F2EEFF", "text2": "#D5CDF3", "text3": "#B3AADB",
         "muted": "#9B92C6", "muted2": "#7C74A8", "muted3": "#655D90",
         "muted4": "#8A82B7", "ok": "#5FD6A4", "warn": "#F2C46D", "nerd": "#7FDBFF", "error": "#FF7A95", "rec": "#FF5C7C",
@@ -342,7 +342,7 @@ THEMES = {
         "hover": "#F2E3E1", "sel": "#EDD3D5", "input": "#FFFFFF",
         "btn": "#F2E3E1", "btn_hover": "#EAD5D4",
         "border": "#EEDDDB", "border_in": "#E0C9C8",
-        "scroll": "#DCC5C5", "scroll_hover": "#C9ADAF",
+        "scroll": "#DCC5C5",
         "text": "#2F1B24", "text2": "#4B313B", "text3": "#664952",
         "muted": "#7B5F67", "muted2": "#94787F", "muted3": "#AA8F95",
         "muted4": "#94787F", "ok": "#1D7A48", "warn": "#965A00", "nerd": "#6D28D9", "error": "#C2253F", "rec": "#D02C4B",
@@ -412,14 +412,6 @@ ACCENT: str = ACCENTS["blue"][1]
 #: The donate heart's colour - the website's, the same in every theme, like
 #: a brand mark: not the accent (a user's own choice) or the recording red.
 HEART = "#FF375F"
-
-
-def _rgba(hex_color: str, alpha: float) -> str:
-    """A CSS rgba() string from a #rrggbb colour - used for subtle, tinted
-    borders/fills that let some background show through."""
-    c = (hex_color or "#000000").lstrip("#")
-    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
-    return f"rgba({r},{g},{b},{alpha})"
 
 
 def _mix(fg: str, bg: str, ratio: float) -> str:
@@ -765,8 +757,6 @@ QMainWindow[videofs="true"] {{ background: #000000; }}
     background: {p['side']};
     border-right: 1px solid {p['border']};
 }}
-#AppTitle {{ font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }}
-#AppSub   {{ color: {p['muted4']}; font-size: 11px; }}
 
 QPushButton#NavBtn {{
     background: transparent; border: none; border-radius: 8px;
@@ -830,8 +820,6 @@ QListView#Channels {{
     background: transparent; border: none; outline: none; font-size: 13px;
 }}
 
-#ChNum   {{ font-size: 11px; color: {p['muted3']}; }}
-
 QProgressBar#LoadBar {{
     background: transparent; border: none; max-height: 3px;
 }}
@@ -860,35 +848,12 @@ QSlider::handle:horizontal:hover {{ background: {p['accent_hi']}; }}
    EPG panel, controls), so that recompute is what made entering/leaving
    fullscreen feel slower with every release. */
 #DetailPane[videofs="true"] {{ background: #000000; border: none; }}
-#DetailTitle {{ font-size: 20px; font-weight: 700; }}
 #DetailMeta  {{ color: {p['muted']}; font-size: 12px; }}
-#NowTitle    {{ font-size: 15px; font-weight: 600; }}
-#NowTime     {{ color: {p['accent_ink']}; font-size: 11px; font-weight: 700; }}
 #NowDesc     {{ color: {p['text3']}; font-size: 12px; }}
 
 QFrame#Card {{
     background: {p['input']}; border: 1px solid {p['border_in']}; border-radius: 12px;
 }}
-/* "On now" card: an accent-tinted panel with a left accent rail, so the
-   current programme reads as highlighted rather than a plain grey box. */
-QFrame#NowCard {{
-    background: {_rgba(ACCENT, 0.10)};
-    border: 1px solid {_rgba(ACCENT, 0.30)};
-    border-left: 2px solid {ACCENT};
-    border-radius: 12px;
-}}
-/* Upcoming programmes: slim rows (time | title) with a hover cue, instead of
-   heavy bordered cards. Opaque backgrounds (row + holder), not transparent:
-   on macOS a transparent row repainted in place over a parent that isn't
-   repainted leaves the old glyphs underneath, double-exposing the list when
-   the rows are rebuilt (e.g. right-clicking another channel). */
-#EpgHolder {{ background: {p['pane']}; }}
-QFrame#EpgRow {{ background: {p['pane']}; border: none; border-radius: 8px; }}
-QFrame#EpgRow:hover {{ background: {p['hover']}; }}
-QFrame#EpgRow:focus {{ background: {p['sel']}; }}
-QLabel#EpgRowTime  {{ color: {p['accent_ink']}; font-size: 12px; font-weight: 700;
-                      background: transparent; }}
-QLabel#EpgRowTitle {{ font-size: 13px; background: transparent; }}
 
 QPushButton {{
     background: {p['btn']}; border: 1px solid {edge}; border-radius: 9px;

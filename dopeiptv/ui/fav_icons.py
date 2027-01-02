@@ -183,12 +183,6 @@ def own_mark(name: str, dpr: float = 1.0) -> QIcon:
     return mark_icon(name, mark_ink(name), dpr=dpr)
 
 
-def forget() -> None:
-    """The pixmaps made let go (a theme changed: the accents with it)."""
-    _pixmap.cache_clear()
-    _mark_pixmap.cache_clear()
-
-
 def words_of(look: Look) -> str:
     """What a screen reader says of the icon: its words for a drawn one
     (the i18n key's), the emoji itself, "" for none."""

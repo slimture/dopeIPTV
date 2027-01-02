@@ -463,11 +463,6 @@ class RestoreBackupDialog(QDialog):
             # (Windows before 1970, year 1 or 9999).
             return created or "?"
 
-    @staticmethod
-    def _short(value: str, most: int = 90) -> str:
-        value = " ".join(value.split())
-        return value if len(value) <= most else value[:most - 1] + "…"
-
     def choice(self) -> str:
         """"replace" (everything) or "add" (its playlists only)."""
         if self.replace.isChecked() and self.replace.isEnabled():

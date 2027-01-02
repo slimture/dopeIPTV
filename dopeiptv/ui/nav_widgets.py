@@ -19,7 +19,7 @@ from .theme import P, corner_radius, ink_on, tinted
 from .widgets import plain_text
 
 #: Status kinds a nav entry can show.
-DOT, PILL, COUNT = "dot", "pill", "count"
+DOT, PILL = "dot", "pill"
 
 BAR_W = 3.0
 
