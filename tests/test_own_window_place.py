@@ -230,6 +230,7 @@ def app(tmp_path, monkeypatch):
             self.series_ctx, self.watched, self.listed, self.source = None, [], [], "src"
             self.prefs = {}
             self.client = SimpleNamespace(episode_url=lambda i, ext: f"http://h.invalid/{i}.{ext}")
+            self._dl_address_now = lambda kind, ep: self.client.episode_url(ep.get("id"), ep.get("container_extension"))
             self.history = SimpleNamespace(add=lambda *a, **k: self.listed.append(a[3]))
 
         def _conn_source(self):

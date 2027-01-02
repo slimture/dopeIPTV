@@ -125,7 +125,9 @@ class _OwnWindowListMixin:
         try:
             def url_of(ep: Any) -> str:
                 return self.client.episode_url(ep.get("id"), ep.get("container_extension")) or ""
-            if self._link_waits(lambda: url_of(queue[at])) is not None:
+            # Every one of them, not the one that plays alone: its link is in.
+            if any(self._link_waits(lambda ep=ep: url_of(ep)) is not None
+                   for ep in queue[first:at + EPISODES[1] + 1]):
                 return None
             items, about, owns, here = [], [], [], 0
             for n, ep in enumerate(queue[first:at + EPISODES[1] + 1], first):
@@ -190,8 +192,7 @@ class _OwnWindowListMixin:
     # -- what comes back ------------------------------------------------------------------
     def _ow_listed(self, kind: str, key: Any, item: dict[str, Any], ctx: Any) -> None:
         title = item.get("name") or item.get("title") or "dopeIPTV"
-        url = str(key) if kind == "local" else self.client.episode_url(
-            item.get("id"), item.get("container_extension"))
+        url = str(key) if kind == "local" else self._dl_address_now("episode", item)
         self.history.add(url or "", title, item.get("stream_icon") or item.get("cover"), key, kind,
                          extra=self._history_extra(kind, item, title, ctx))
 

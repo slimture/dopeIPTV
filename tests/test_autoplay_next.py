@@ -163,6 +163,7 @@ def test_a_history_episode_replays_from_its_stored_url():
 
     f._start_playback = start
     f._play_continue_episode = MainWindow._play_continue_episode.__get__(f)
+    f._continue_address = MainWindow._continue_address.__get__(f)
 
     row = {"_kind": "episode", "_key": "ep:88", "name": "Show · S1 E2",
            "_url": "http://srv/series/u/p/88.mkv",
@@ -188,6 +189,7 @@ def test_a_continue_watching_episode_still_builds_its_provider_url():
 
     f._start_playback = start
     f._play_continue_episode = MainWindow._play_continue_episode.__get__(f)
+    f._continue_address = MainWindow._continue_address.__get__(f)
 
     f._play_continue_episode({"id": 42, "container_extension": "mp4",
                               "_url": "http://stale/old.mp4",

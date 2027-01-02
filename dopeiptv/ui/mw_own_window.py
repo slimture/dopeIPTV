@@ -17,6 +17,7 @@ from typing import Any
 
 from ..core import privacy
 from ..core.log import log
+from . import playing_source
 from .mw_own_window_list import _OwnWindowListMixin
 
 _GROUP = {"live": "live", "movie": "vod", "vod": "vod", "episode": "episode", "recording": "rec",
@@ -30,8 +31,13 @@ class _OwnWindowMixin(_OwnWindowListMixin):
     _ow_taking: Any = None              # the take-over under way
 
     def _ow_same(self, kind: str, key: Any) -> bool:
-        """Whether that is what the app's player plays now."""
+        """Whether that is what the app's player plays now - of the source in
+        use, whose rows a window is opened from: its number is another's title
+        in the source what plays came from (playing_source)."""
         p = getattr(self, "player", None)
+        if kind in ("live", "movie", "episode") and playing_source.of(
+                self, (getattr(self, "_last_playback", None) or {}).get("item")) is not None:
+            return False
         return bool(p is not None and getattr(p, "current_url", None) and key is not None
                     and kind in _GROUP and str(key) == str(getattr(self, "_playing_key", None))
                     and getattr(self, "_playing_group", None) == _GROUP[kind])

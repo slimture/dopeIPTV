@@ -2574,25 +2574,39 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self._playback_max_pct = max(self._playback_max_pct,
                                      self.player.progress_percent())
 
+    def _continue_address(self, it) -> str:
+        """The address of a Continue watching or History episode."""
+        # A History row carries the series context (so it replays AS an
+        # episode) but no provider episode id - History stores the URL
+        # it was played from, not the catalogue entry. Building a URL
+        # from the missing id gave /series/user/pass/None.mp4, which is
+        # not empty, so the guard waved it through and playback
+        # failed on a nonsense path. Same reasoning as _stream_for.
+        url = ""
+        if it.get("id") is not None:
+            url = self.client.episode_url(
+                it.get("id"), it.get("container_extension"))
+        return url or it.get("_url") or self._history_address(it) or ""
+
     def _play_continue_episode(self, it, *, external: bool = False) -> None:
         """Replay a partly-watched episode from the Continue-watching list,
         using its stored series context to build the stream URL."""
+        if getattr(self.client, "slow_links", False):
+            once = getattr(self, "_sp_start_once", None)    # the phone's: where to start
+
+            def again() -> None:
+                self._sp_start_once = once
+                try:
+                    self._play_continue_episode(it, external=external)
+                finally:
+                    self._sp_start_once = None
+            if self._links_later(lambda: self._continue_address(it), again):
+                return
         ctx = it.get("_series_ctx") or None
         saved = self.series_ctx
         self.series_ctx = ctx or saved
         try:
-            # A History row carries the series context (so it replays AS an
-            # episode) but no provider episode id - History stores the URL
-            # it was played from, not the catalogue entry. Building a URL
-            # from the missing id gave /series/user/pass/None.mp4, which is
-            # not empty, so the guard below waved it through and playback
-            # failed on a nonsense path. Same reasoning as _stream_for.
-            url = ""
-            if it.get("id") is not None:
-                url = self.client.episode_url(
-                    it.get("id"), it.get("container_extension"))
-            if not url:
-                url = it.get("_url") or self._history_address(it) or ""
+            url = self._continue_address(it)
             if not url:
                 return
             title = it.get("name") or it.get("title") or "dopeIPTV"

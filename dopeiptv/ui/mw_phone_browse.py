@@ -913,7 +913,10 @@ class _PhoneBrowseMixin:
         sid = row.get("stream_id")
         if sid is None:
             return False
-        url = self.client.vod_url(sid, row.get("container_extension")) if sid is not None else ""
+        if self._links_later(lambda: self.client.vod_url(sid, row.get("container_extension")),
+                             lambda: self._pb_play_movie(row, at)):
+            return True
+        url = self.client.vod_url(sid, row.get("container_extension"))
         if not url:
             url = row.get("_url") or ""
         if not url:

@@ -208,6 +208,61 @@ gate.set()
 settle(lambda: len(played) > 1)
 assert played[-1] == want and w._playing_src[0] == "a", played
 """,
+    "what_else_plays_a_portals_title_waits_for_it_too": r"""
+film = {"stream_id": 31, "name": "Film", "container_extension": "mkv"}
+c = w.client
+want = [c.vod_url(31, "mkv"), c.episode_url("12", "mkv")]
+gate, asked = slow(c)
+c.slow_links = True
+assert w._pb_play_movie(film) is True                   # the phone's
+gate.set()
+settle(lambda: played)
+assert played == want[:1], played
+gate.clear()
+w._sp_start_once = ("12", 42.0)                         # the phone's "from where I was"
+w._play_continue_episode({**EPS[1], "_series_ctx": SHOW})
+w._sp_start_once = None
+starts = []
+real = w._start_playback
+w._start_playback = lambda *a, **k: (starts.append(w._sp_start_once), real(*a, **k))
+gate.set()
+settle(lambda: len(played) > 1)
+assert played == want and starts == [("12", 42.0)], (played, starts)
+assert w._last_playback["series_ctx"] == SHOW, w._last_playback
+""",
+    "a_window_of_its_own_is_of_the_source_in_use": r"""
+episode(0)
+assert w._ow_same("episode", "11")
+last = dict(w._last_playback)
+assert len(w._ow_episode_list(last, "a", False)["items"]) == 3
+gate, asked = slow(w.client)
+w.client.slow_links = True
+import threading
+gate.set()
+t = threading.Thread(target=w.client.episode_url, args=("11", "mkv"))
+t.start()
+t.join()                                                # the one that plays: its link is in
+assert w._ow_episode_list(last, "a", False) is None     # never asked for from here
+switch("b")
+assert not w._ow_same("episode", "11")                  # b's 11 is another title
+""",
+    "a_film_cast_from_a_portal_waits_for_its_address": r"""
+c = w.client
+want = c.episode_url("12", "mkv")
+gate, asked = slow(c)
+c.slow_links = True
+told = []
+real = w._stream_for
+w._stream_for = lambda it: (told.append((real(it), w.series_ctx)), ("", ""))[1]
+w.mode = "series"
+w.series_ctx = SHOW
+w._open_cast_dialog(EPS[1])
+w.series_ctx = None
+until(lambda: asked)
+gate.set()
+settle(lambda: len(told) > 1)
+assert told[-1][0][0] == want and told[-1][1] == SHOW, told
+""",
     "a_removed_source_is_not_replaced_by_the_one_in_use": r"""
 episode(0)
 switch("b")
