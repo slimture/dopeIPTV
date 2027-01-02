@@ -276,7 +276,7 @@ def fetch(host: str, port: int, timeout: float = 8.0, route: Any = None) -> Cert
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     try:
-        with ctx.wrap_socket(sock, server_hostname=None if _is_ip(host) else host) as tls:
+        with ctx.wrap_socket(sock, server_hostname=None if net_route.is_ip(host) else host) as tls:
             der = tls.getpeercert(binary_form=True)
     finally:
         sock.close()
@@ -329,15 +329,6 @@ def system_trust(host: str, port: int, timeout: float = 8.0, route: Any = None,
         return False, str(e.verify_message or e)
     finally:
         sock.close()
-
-
-def _is_ip(host: str) -> bool:
-    import ipaddress
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return True
-    except ValueError:
-        return False
 
 
 # -- a source's pin -------------------------------------------------------------

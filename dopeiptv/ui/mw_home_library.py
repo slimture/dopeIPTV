@@ -660,7 +660,7 @@ class _HomeLibraryMixin:
     def _hs_lib_line(self, it: dict) -> str | None:
         """A library row's muted line in Local files' place; None for a row
         that is not one."""
-        from .mw_place_rec import size_text
+        from .mw_downloads import size_text
         kind = it.get("_kind")
         if kind == "srvlibdir":
             try:

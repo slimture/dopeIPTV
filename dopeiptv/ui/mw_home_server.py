@@ -428,7 +428,8 @@ class _HomeServerMixin(_HomeWakeMixin, _HomeTvMixin, _HomeActivityMixin):
 
         from ..core import rec_view
         from .list_place import line_of
-        from .mw_place_rec import day_text, size_text
+        from .mw_downloads import size_text
+        from .mw_place_rec import day_text
         from .series_cards import minutes_text
         key = str(it.get("_key") or "")
         card.title = rec_view.shown_title(str(it.get("name") or card.title))

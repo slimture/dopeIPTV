@@ -2443,6 +2443,7 @@ def _rule_hosts(source: dict) -> tuple[set[tuple[str, str, int]], list[str]]:
     word, not the source's."""
     from urllib.parse import urlsplit
 
+    from ..core.net_route import is_ip
     from ..core.url_rewrite import rules_of
     places: set[tuple[str, str, int]] = set()
     paths: list[str] = []
@@ -2464,7 +2465,7 @@ def _rule_hosts(source: dict) -> tuple[set[tuple[str, str, int]], list[str]]:
             host, port = (parts.hostname or "").lower().rstrip("."), parts.port
         except ValueError:
             continue
-        if not host or (not sep and not (_is_ip(host) or ("." in host and not host.startswith(".")))):
+        if not host or (not sep and not (is_ip(host) or ("." in host and not host.startswith(".")))):
             continue                # ".m3u8", "https:" - no host the person named
         if port is None and sep:
             port = _SCHEME_PORTS.get(scheme.lower())
@@ -2472,15 +2473,6 @@ def _rule_hosts(source: dict) -> tuple[set[tuple[str, str, int]], list[str]]:
             continue                # a bare host: the port is the source's
         places.add((scheme.lower() if sep else "", host, port))
     return places, paths
-
-
-def _is_ip(host: str) -> bool:
-    import ipaddress
-    try:
-        ipaddress.ip_address(host.strip("[]"))
-        return True
-    except ValueError:
-        return False
 
 
 def _is_remote(kind: str, server: str) -> bool:

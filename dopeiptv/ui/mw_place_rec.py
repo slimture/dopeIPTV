@@ -55,6 +55,7 @@ from ..i18n import tr
 from .list_mirror import ListMirror
 from .list_place import PlaceCard, line_of
 from .media_cards import is_heading
+from .mw_downloads import size_text
 from .mw_rec_server import FOLDER, RecServer
 from .qt_i18n import format_when
 from .rec_place import RecPlace
@@ -72,15 +73,6 @@ PROBE_BATCH = 4
 ORDER_WORDS = {rec_view.NEWEST: "rec_sort_newest", rec_view.OLDEST: "rec_sort_oldest",
                rec_view.NAME: "sort_az", rec_view.CHANNEL: "rec_sort_channel",
                rec_view.LONGEST: "rec_sort_longest", rec_view.LARGEST: "rec_sort_largest"}
-
-
-def size_text(n) -> str:
-    from ..core.recording import format_size
-    try:
-        n = int(n or 0)
-    except (TypeError, ValueError):
-        return ""
-    return format_size(n) if n > 0 else ""
 
 
 def day_text(ts: float, now: float | None = None) -> str:
