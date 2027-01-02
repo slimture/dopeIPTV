@@ -130,7 +130,7 @@ def test_a_login_is_the_player_s_name_and_a_short_password_kept_as_its_hash(xt):
     _d2, user2, _p2 = api.store.add_login(dev.name)
     assert user2 == f"{user}-2"
     # A login made before (8 and 20, about 139 bits) is still taken.
-    old_user, old_pass = sd.new_login()
+    old_user, old_pass = "ABCD2345", "ABCDEFGHJKMNPQRS2345"
     old = api.store._put("Old TV", "xtream", ("xtream",), False, "",
                          sd.login_hash(old_user, old_pass))
     assert api.store.by_login(old_user.lower(), old_pass.lower()).id == old.id

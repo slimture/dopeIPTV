@@ -173,14 +173,6 @@ def token_form(text: Any) -> bool:
     return isinstance(text, str) and _TOKEN.fullmatch(text) is not None
 
 
-def new_login() -> tuple[str, str]:
-    """An Xtream login: (user name, password) from ``secrets``, each of
-    LOGIN_ALPHABET - handed out once."""
-    def pick(n: int) -> str:
-        return "".join(secrets.choice(LOGIN_ALPHABET) for _ in range(n))
-    return pick(XTREAM_USER_LEN), pick(XTREAM_PASS_LEN)
-
-
 def new_password() -> str:
     """A login's password: SHORT_PASS_LEN of LOGIN_ALPHABET from ``secrets``."""
     return "".join(secrets.choice(LOGIN_ALPHABET) for _ in range(SHORT_PASS_LEN))
