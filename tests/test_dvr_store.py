@@ -306,3 +306,131 @@ def test_what_was_watched_is_this_user_s_alone(tmp_path):
     assert [stat.S_IMODE(os.stat(g.path).st_mode) for g in s._segs] == [0o600, 0o600]
     assert s._segs[1].path.read_bytes() == b"y" * 872
     s.close()
+
+
+# -- the computer's clock set back or forward --------------------------------
+
+def _two_clocks(tmp_path, keep, max_bytes, **kw):
+    wall, age = Clock(), Clock()
+    age.t = 5.0
+
+    def on(seconds):
+        wall.t += seconds
+        age.t += seconds
+    return SegmentStore(tmp_path / "s", keep, max_bytes, clock=wall, age=age, min_free=0, **kw), wall, on
+
+
+def test_the_segments_of_an_ordinary_channel_begin_where_they_always_have(tmp_path):
+    """Two seconds or more since its first byte, on the next packet: each
+    size and time worked out here on its own, for uneven pieces."""
+    import random
+    rnd = random.Random(7)
+    s, _wall, on = _two_clocks(tmp_path, 10**6, 10**12)
+    want: list[list[float]] = []
+    total, began = 0, 0.0
+    for _ in range(3000):
+        n = rnd.choice((188, 1000, 1316, 4096, 65536))
+        now = s._clock()
+        if not want:
+            want.append([now, 0])
+            began = now
+        elif now - began >= 2.0:
+            cut = -total % TS_PACKET
+            want[-1][1] += cut
+            total += cut
+            n -= cut
+            s.append(b"x" * cut)
+            want.append([now, 0])
+            began = now
+        s.append(b"x" * n)
+        want[-1][1] += n
+        total += n
+        on(rnd.choice((0.0, 0.01, 0.04, 0.3, 1.9, 2.0)))
+    assert [[x.t0, x.size] for x in s._segs] == want and len(want) > 500
+
+
+def test_a_clock_set_back_does_not_end_the_segments(tmp_path, monkeypatch):
+    """Nothing was rolled until the clock had caught up: one file grew for
+    an hour, past the buffer's size and with no look at the disk."""
+    looks: list = []
+    s, wall, on = _two_clocks(tmp_path, 60.0, 188 * 1000)
+    monkeypatch.setattr(s, "_check_disk", lambda: looks.append(1))
+    for _ in range(20):
+        s.append(b"z" * 188 * 4)
+        on(1.0)
+    wall.t -= 3600
+    before = len(looks)
+    for _ in range(30):
+        s.append(b"z" * 188 * 4)
+        on(1.0)
+    assert len(looks) - before == 15 and all(x.size <= 188 * 8 for x in s._segs)
+    assert s.total_bytes() == 50 * 188 * 4, "and the history before it is there"
+    for _ in range(60):                 # by time
+        s.append(b"z" * 188 * 4)
+        on(1.0)
+    assert 60 <= s.total_bytes() / (188 * 4) <= 64 and not s.trimmed
+    for _ in range(40):                 # by size
+        s.append(b"z" * 188 * 40)
+        on(1.0)
+    assert s.total_bytes() <= 188 * 1000 + 188 * 80
+
+
+def test_a_clock_set_forward_throws_no_history_away(tmp_path):
+    s, wall, on = _two_clocks(tmp_path, 60.0, 10**9)
+    for _ in range(40):
+        s.append(b"z" * 188)
+        on(1.0)
+    wall.t += 3600
+    s.append(b"z" * 188)
+    s.expire()
+    assert s.total_bytes() == 41 * 188
+    on(59.0)
+    s.expire()
+    assert 0 < s.total_bytes() <= 4 * 188
+    on(10.0)
+    s.expire()
+    assert s.total_bytes() == 0
+
+
+def test_a_low_disk_keeps_its_half_minute_over_a_clock_set_either_way(tmp_path):
+    s, wall, on = _two_clocks(tmp_path, 600.0, 10**9)
+    s._check_disk = lambda: setattr(s, "_low_disk", True)
+    for step in (0, -3600, 7200):
+        wall.t += step
+        for _ in range(60):
+            s.append(b"z" * 188)
+            on(1.0)
+        assert 30 <= s.total_bytes() / 188 <= 34
+
+
+def test_history_taken_in_is_as_old_as_it_was(tmp_path):
+    a, wall, on = _two_clocks(tmp_path / "a", 60.0, 10**9)
+    for _ in range(40):
+        a.append(b"z" * 188)
+        on(1.0)
+    kept = a.hand_out(tmp_path / "b" / "s", 0.0)
+    (tmp_path / "b").mkdir(exist_ok=True)
+    age = Clock()
+    age.t = 1.0                         # another process's clock
+    b = SegmentStore(kept.root, 60.0, 10**9, clock=wall, age=age, min_free=0)
+    b.take_in(kept.segments)
+    b.expire()
+    assert len(b._segs) == len(kept.segments) == 19
+    age.t += 41.0
+    b.expire()
+    assert 9 <= len(b._segs) <= 11
+
+
+def test_no_segment_is_larger_than_its_bound_and_it_ends_on_a_packet(tmp_path, monkeypatch):
+    monkeypatch.setattr(SegmentStore, "SEG_BYTES", 10_000)
+    s, _clock = store(tmp_path)
+    for _ in range(50):
+        s.append(b"z" * 1000)
+    assert len(s._segs) == 5 and s.total_bytes() == 50_000
+    assert all(x.size % TS_PACKET == 0 and x.size < 10_000 + 1000 + TS_PACKET for x in s._segs[:-1])
+
+
+def test_the_age_clock_goes_forward_here():
+    from dopeiptv.core import dvr_store
+    a = dvr_store._elapsed()
+    assert dvr_store._elapsed() >= a > 0

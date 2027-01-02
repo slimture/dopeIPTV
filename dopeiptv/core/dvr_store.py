@@ -36,6 +36,16 @@ from .log import log, open_private, private_folder
 TS_PACKET = 188
 
 
+def _elapsed() -> float:
+    """Seconds that only go forward and that nobody sets, the time the
+    computer slept among them: what a segment's age is counted by."""
+    if sys.platform.startswith("linux"):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    if sys.platform == "darwin":        # time.monotonic stands still there in sleep
+        return time.clock_gettime(time.CLOCK_MONOTONIC)
+    return time.monotonic()
+
+
 @dataclass
 class Segment:
     seq: int
@@ -45,6 +55,7 @@ class Segment:
     size: int
     path: Path
     closed: bool = False
+    aged: float = 0.0   # its newest byte by the store's age clock
 
 
 @dataclass
@@ -67,6 +78,9 @@ class LowDisk(OSError):
 
 class SegmentStore:
     SEG_SECONDS = 2.0
+    #: No segment larger than about this, whatever the clock says: far above
+    #: two seconds of any channel (256 Mbit/s).
+    SEG_BYTES = 64 << 20
     MIN_FREE_BYTES = 1 << 30
     #: With less than that free the channel plays on, the buffer kept to what
     #: playing it takes - no longer than this, no more than this. Less than a
@@ -77,7 +91,8 @@ class SegmentStore:
 
     def __init__(self, root: Path, keep_seconds: float, max_bytes: int,
                  clock: Callable[[], float] = time.time,
-                 min_free: int | None = None, memory: bool = False) -> None:
+                 min_free: int | None = None, memory: bool = False,
+                 age: Callable[[], float] | None = None) -> None:
         self.root = root
         # What was watched, this user's alone: the folder 0700 (narrowed
         # when it was there before), each segment 0600 (open_private).
@@ -91,6 +106,9 @@ class SegmentStore:
         self.max_bytes = max_bytes
         self.min_free = self.MIN_FREE_BYTES if min_free is None else min_free
         self._clock = clock
+        # The wall clock says when something was sent. How old it is goes by a
+        # clock of its own: the wall clock can be set an hour back or forward.
+        self._age = age or (_elapsed if clock is time.time else clock)
         self._cond = threading.Condition()
         self._segs: list[Segment] = []
         self._by_seq: dict[int, Segment] = {}
@@ -151,6 +169,7 @@ class SegmentStore:
         """The history another process handed this one, already in the
         folder: held as if it were read here. What follows is a new run."""
         with self._cond:
+            now, age = self._clock(), self._age()
             for seq, run, t0, t1, size in segments:
                 path = self.root / f"{int(seq):08d}.ts"
                 try:
@@ -159,7 +178,8 @@ class SegmentStore:
                     whole = False
                 if not whole or (self._segs and seq <= self._segs[-1].seq):
                     continue
-                seg = Segment(int(seq), int(run), float(t0), float(t1), int(size), path, closed=True)
+                seg = Segment(int(seq), int(run), float(t0), float(t1), int(size), path, closed=True,
+                              aged=age - max(0.0, now - float(t1)))
                 self._segs.append(seg)
                 self._by_seq[seg.seq] = seg
             if self._segs:
@@ -174,30 +194,32 @@ class SegmentStore:
         with self._cond:
             if self._closed or self._paused:
                 return
-            now = self._clock()
+            now, age = self._clock(), self._age()
             view = memoryview(data)
             while view:
                 cur = self._cur
-                if cur is None or now - cur.t0 >= self.SEG_SECONDS:
+                if (cur is None or now - cur.t0 >= self.SEG_SECONDS
+                        or now < cur.t0 or cur.size >= self.SEG_BYTES):
                     # Roll on a TS packet boundary of the run, so every
                     # segment starts on a packet.
                     cut = (-self._run_bytes) % TS_PACKET if cur else 0
                     if cut and cur is not None:
-                        self._write(view[:cut], now)
+                        self._write(view[:cut], now, age)
                         view = view[cut:]
                     self._roll(now)
                     continue
-                self._write(view, now)
+                self._write(view, now, age)
                 break
-            self._evict(now)
+            self._evict(age)
             self._cond.notify_all()
 
-    def _write(self, view: memoryview, now: float) -> None:
+    def _write(self, view: memoryview, now: float, age: float) -> None:
         assert self._cur is not None and self._fh is not None
         self._fh.write(view)
         self._fh.flush()
         self._cur.size += len(view)
         self._cur.t1 = now
+        self._cur.aged = age
         self._run_bytes += len(view)
 
     def _roll(self, now: float) -> None:
@@ -273,13 +295,14 @@ class SegmentStore:
 
     # -- retention -----------------------------------------------------------
 
-    def _evict(self, now: float, keep_one: bool = True) -> None:
+    def _evict(self, age: float, keep_one: bool = True) -> None:
+        """*age*: now, by the store's age clock."""
         total = sum(s.size for s in self._segs)
         while len(self._segs) > (1 if keep_one else 0):
             oldest = self._segs[0]
-            too_old = now - oldest.t1 > self.keep_seconds
+            too_old = age - oldest.aged > self.keep_seconds
             too_big = total > self.max_bytes
-            low = self._low_disk and (now - oldest.t1 > self.LOW_SECONDS
+            low = self._low_disk and (age - oldest.aged > self.LOW_SECONDS
                                       or total > self.LOW_BYTES)
             if not (too_old or too_big or low):
                 break
@@ -302,7 +325,7 @@ class SegmentStore:
         """Retention for a store nothing writes to (a channel left)."""
         with self._cond:
             if not self._closed:
-                self._evict(self._clock(), keep_one=False)
+                self._evict(self._age(), keep_one=False)
 
     def trim(self, nbytes: int) -> int:
         """Let the oldest segments go until *nbytes* are freed - all of
