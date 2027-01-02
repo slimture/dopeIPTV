@@ -2045,6 +2045,11 @@ dialog.howdlg::backdrop { background: rgba(5, 7, 10, .66); }
   h1 { font-size: 2rem; }
   .cta-row { margin-top: 22px; flex-wrap: nowrap; }
   .cta-row .btn { flex: 1 1 auto; justify-content: center; padding: 12px 14px; }
+  /* The server page has three: the first alone on its row, the two shops under it,
+     side by side where their words fit on one line each. */
+  .srvp-hero .cta-row { flex-wrap: wrap; gap: 12px; max-width: 440px; margin-inline: auto; }
+  .srvp-hero .cta-row .btn { min-height: 48px; white-space: nowrap; }
+  .srvp-hero .cta-row .btn.primary { flex-basis: 100%; }
 
   /* features: a list, the icon beside the text */
   .feats { grid-template-columns: minmax(0, 1fr); gap: 26px; }
