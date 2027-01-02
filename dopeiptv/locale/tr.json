@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "Bu bilgisayardan paylaştığınız klasörlerdeki diziler için, TMDB'de afiş, konu veya bölüm açıklamaları olmadığında. TVmaze'e dizinin adı gönderilir. Bilgiler: tvmaze.com, CC BY-SA.",
   "about_tvmaze_credit": "Dizi bilgileri: TVmaze (CC BY-SA)",
   "hs_dev_download": "İndirebilir",
-  "hs_dev_download_hint": "Cihazın uygulaması filmleri, bölümleri ve kayıtları saklayıp sunucu olmadan oynatabilir."
+  "hs_dev_download_hint": "Cihazın uygulaması filmleri, bölümleri, kayıtları ve müziği saklayıp sunucu olmadan oynatabilir."
 }

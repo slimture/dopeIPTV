@@ -5466,7 +5466,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "hs_dev_record_hint": {"en": "The device can schedule, stop and cancel recordings. They are kept on the server, and each may use one of your provider's connections."},
     "hs_dev_recordings": {"en": "May see recordings"},
     "hs_dev_download": {"en": "May download"},
-    "hs_dev_download_hint": {"en": "The device's app can keep films, episodes and recordings, to play them without the server."},
+    "hs_dev_download_hint": {"en": "The device's app can keep films, episodes, recordings and music, to play them without the server."},
     "hs_dev_recordings_hint": {"en": "The device can see and play the recordings on the server. One you hide under Recordings is never shown to it."},
     "hs_dev_kids": {"en": "For a child"},
     "hs_dev_used_today": {"en": "Used today"},

@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "Para as séries nas pastas que partilha a partir deste computador, quando o TMDB não tem cartaz, enredo ou descrições dos episódios. O TVmaze recebe o título da série. Informações de tvmaze.com, CC BY-SA.",
   "about_tvmaze_credit": "Informações de séries do TVmaze (CC BY-SA)",
   "hs_dev_download": "Pode baixar",
-  "hs_dev_download_hint": "O app do dispositivo pode guardar filmes, episódios e gravações para reproduzi-los sem o servidor."
+  "hs_dev_download_hint": "O app do dispositivo pode guardar filmes, episódios, gravações e música para reproduzi-los sem o servidor."
 }

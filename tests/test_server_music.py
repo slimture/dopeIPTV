@@ -1,6 +1,7 @@
 """Music over real paired TLS, including authenticated range and keyed HLS."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -252,6 +253,8 @@ def test_music_catalogue_and_private_folders(songs):
     assert c.call("GET", ROOT + "tracks?sort=no")[0] == 422
     assert c.call("GET", ROOT + "tracks?album=missing")[0] == 404
     assert c.call("GET", ROOT + "tracks?cursor=" + page["next"])[0] == 410
+    # (the files are 132 bytes each)
+    assert [t["size"] for t in page["items"]] == [132, 132] and album["size"] == 396
     first = page["items"][0]
     status, headers, data = _get(api, c.token, first["cover"])
     assert status == 200 and headers["Content-Type"] == "image/jpeg" and data.startswith(b"\xff\xd8")
@@ -270,6 +273,48 @@ def test_music_catalogue_and_private_folders(songs):
     settings.setValue(sl.K_MUSIC, "false")
     assert c.call("GET", ROOT + "albums")[0] == 404
     assert c.call("GET", ROOT + "status")[0] == 404
+
+
+def test_an_album_with_a_song_of_unknown_size_says_none():
+    from types import SimpleNamespace
+
+    from dopeiptv.core import music
+    from dopeiptv.services import server_music
+
+    def index(*sizes):
+        songs = [(music.Track(f"/m/{i}.flac", f"T{i}", "A", "A", "B", track=i, size=n),
+                  SimpleNamespace(iid=f"t_{i}", path=f"/m/{i}.flac", title=f"T{i}", ext=".flac"))
+                 for i, n in enumerate(sizes, 1)]
+        rows = server_music.Index(sl.LibIds(b"test"), songs).rows
+        (album,) = rows["albums"].values()
+        return album["size"], [t["size"] for t in rows["tracks"].values()]
+
+    assert index(10, 20) == (30, [10, 20])
+    assert index(10, 0) == (0, [10, 0])
+
+
+def test_a_song_s_download_goes_on_only_while_the_song_is_the_same(songs):
+    api, c, settings, folder = songs
+    assert "music_downloads" in c.call("GET", "/api/v1/info")[2]["capabilities"]
+    kids = Client(api, _pair(api, kids=True)[0])
+    assert "music_downloads" not in kids.call("GET", "/api/v1/info")[2]["capabilities"]
+    song = c.call("GET", ROOT + "tracks?q=one")[2]["items"][0]
+    at = ROOT + f"tracks/{song['id']}/file"
+    status, headers, whole = _get(api, c.token, at)
+    tag = headers["ETag"]
+    assert status == 200 and re.fullmatch(r'"[0-9a-f]{20}"', tag) and len(whole) == song["size"]
+    status, headers, _b = c.call("HEAD", at)
+    assert (status, headers["ETag"], headers["Content-Length"]) == (200, tag, "132")
+    part = {"Range": "bytes=100-"}
+    status, headers, body = _get(api, c.token, at, {**part, "If-Range": tag})
+    assert (status, headers["ETag"], whole[:100] + body) == (206, tag, whole)
+    path = folder / "01 One.flac"
+    path.write_bytes(b"fLaC" + b"J" * 128)
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    status, headers, body = _get(api, c.token, at, {**part, "If-Range": tag})
+    assert (status, body) == (200, b"fLaC" + b"J" * 128) and headers["ETag"] != tag
+    settings.setValue(sl.K_MUSIC, "false")
+    assert "music_downloads" not in c.call("GET", "/api/v1/info")[2]["capabilities"]
 
 
 def test_stars_share_only_visible_songs_with_the_chosen_profile(songs):

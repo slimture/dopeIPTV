@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "Za serije u mapama koje dijelite s ovog računala, kada TMDB nema plakat, radnju ili opise epizoda. TVmaze dobiva naslov serije. Podaci s tvmaze.com, CC BY-SA.",
   "about_tvmaze_credit": "Podaci o serijama: TVmaze (CC BY-SA)",
   "hs_dev_download": "Smije preuzimati",
-  "hs_dev_download_hint": "Aplikacija uređaja može spremiti filmove, epizode i snimke te ih reproducirati bez poslužitelja."
+  "hs_dev_download_hint": "Aplikacija uređaja može spremiti filmove, epizode, snimke i glazbu te ih reproducirati bez poslužitelja."
 }

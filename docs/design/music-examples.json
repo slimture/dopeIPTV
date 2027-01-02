@@ -23,6 +23,7 @@
         "tracks": 4,
         "year": 2026,
         "duration": 16.0,
+        "size": 1648000,
         "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
       }
     ],
@@ -43,6 +44,7 @@
         "track": 1,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
       },
@@ -57,6 +59,7 @@
         "track": 2,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_7607b90e54cd96be61a7/cover"
       },
@@ -71,6 +74,7 @@
         "track": 3,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_588a3cd670e3d0312c83/cover"
       },
@@ -85,6 +89,7 @@
         "track": 4,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_752b3b5aa81275ac3361/cover"
       }
@@ -120,6 +125,7 @@
         "track": 3,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_588a3cd670e3d0312c83/cover"
       },
@@ -134,6 +140,7 @@
         "track": 1,
         "year": 2026,
         "duration": 4.0,
+        "size": 412000,
         "format": "flac",
         "cover": "/api/v1/music/tracks/t_deeaedb6e54909c683ff/cover"
       }

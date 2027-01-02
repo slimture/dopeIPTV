@@ -354,7 +354,7 @@ as the server first ran with it. A client shows the recordings where
 
 "May download" is no scope but a field of the device, `download`, told in
 `info`'s `device`, `devices/self` and the list: whether its app offers to
-keep films, episodes, videos and recordings to play without the server. An
+keep films, episodes, videos, recordings and music (20.7) to play without the server. An
 admin changes it for each device (`{"download": true|false}`, `dopeiptvctl
 devices download <ID> on|off`), a child's too; always `true` for an `admin`,
 always `false` for a web browser or a login (`422` for the three). On from
@@ -3612,11 +3612,14 @@ Each row has one of the following shapes. Empty strings or zero denote
 missing tag values. Duration is seconds as a number, possibly fractional.
 Cover is a relative path or null. Artist ids group albums by album artist,
 including compilations. A track's displayed artist can differ.
+`size` is the file's bytes as the scan read it, and an album's the sum of
+its songs; 0 where it is not known, for an album too where one song's is
+not. Servers without `music_downloads` (20.7) send none.
 
 ```json
 {"id":"ar_…","name":"Example","albums":1,"tracks":9,"cover":"/api/v1/music/tracks/t_…/cover"}
-{"id":"al_…","title":"Example album","artist":"Example","artist_id":"ar_…","year":2026,"tracks":9,"duration":2112.5,"cover":null}
-{"id":"t_…","title":"Example song","artist":"Example","artist_id":"ar_…","album":"Example album","album_id":"al_…","disc":1,"track":1,"year":2026,"duration":210.5,"format":"flac","cover":"/api/v1/music/tracks/t_…/cover"}
+{"id":"al_…","title":"Example album","artist":"Example","artist_id":"ar_…","year":2026,"tracks":9,"duration":2112.5,"size":254803968,"cover":null}
+{"id":"t_…","title":"Example song","artist":"Example","artist_id":"ar_…","album":"Example album","album_id":"al_…","disc":1,"track":1,"year":2026,"duration":210.5,"size":28311552,"format":"flac","cover":"/api/v1/music/tracks/t_…/cover"}
 {"id":"ml_…","name":"Evening","tracks":9,"revision":"…","cover":null}
 ```
 
@@ -3634,7 +3637,7 @@ third-party URL is needed on the client.
 - `GET` or `HEAD /tracks/<id>/file` serves the original, including FLAC,
   with single byte ranges (206, 416 for an invalid range). No conversion
   slot or play is needed. A client able to supply a bearer token on every
-  read can use this route directly.
+  read can use this route directly. Its `ETag` and `If-Range` are in 20.7.
 - For native players prefer `POST /tracks/<id>/play` with JSON
   `{"can":["flac","mp3","m4a","aac","wav","aiff"],"start":0}`.
   The list names file extensions the client can play directly, lowercase
@@ -3746,6 +3749,23 @@ with its revision, so a change made on a phone meanwhile is refused
 alias `Star` is never created or renamed to. The computer's own playlists
 and stars stay its own: a playlist holds the songs of its own library
 alone.
+
+### 20.7 Keeping a song: downloads
+
+An app may keep a song or an album to play without the server, where
+`capabilities` names `music_downloads` and the device's `download` is `true`:
+the same right, and the same switch, as for films (6.3, 19.8).
+
+- **The file** is `GET /tracks/<id>/file`, one at a time, with the device's
+  token and no play. It answers with the strong `ETag` of 19.8 and keeps its
+  rules: `Range: bytes=<have>-` with `If-Range` gives `206` and the same
+  `ETag` where the song is the same, `200` with the **whole** file where it
+  has changed. `HEAD` says the `ETag` and the length, which is the one to
+  trust: `size` in the lists is from the last scan.
+- **The cover** is `GET /tracks/<id>/cover`, without a play too.
+- **Without `music_downloads`** the file comes without an `ETag`, and a part
+  is given even where the song has changed: offer no downloads there.
+- The server keeps no place in a song, and gives no lyrics here.
 
 ## 21. Subsonic for music apps
 

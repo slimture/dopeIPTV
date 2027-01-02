@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "适用于您从这台电脑共享的文件夹中的剧集，当 TMDB 没有海报、剧情或单集简介时使用。剧集标题会发送给 TVmaze。信息来自 tvmaze.com，CC BY-SA。",
   "about_tvmaze_credit": "剧集信息来自 TVmaze (CC BY-SA)",
   "hs_dev_download": "可以下载",
-  "hs_dev_download_hint": "设备上的应用可以保存电影、剧集和录像，无需服务器即可播放。"
+  "hs_dev_download_hint": "设备上的应用可以保存电影、剧集、录像和音乐，无需服务器即可播放。"
 }

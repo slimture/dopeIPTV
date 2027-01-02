@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "För serier i mapparna du delar från den här datorn, när TMDB saknar affisch, handling eller beskrivningar av avsnitten. TVmaze får seriens titel. Uppgifter från tvmaze.com, CC BY-SA.",
   "about_tvmaze_credit": "Information om serier från TVmaze (CC BY-SA)",
   "hs_dev_download": "Får ladda ner",
-  "hs_dev_download_hint": "Enhetens app kan spara filmer, avsnitt och inspelningar och spela upp dem utan servern."
+  "hs_dev_download_hint": "Enhetens app kan spara filmer, avsnitt, inspelningar och musik och spela upp dem utan servern."
 }

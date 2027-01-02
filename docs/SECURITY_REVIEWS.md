@@ -2949,3 +2949,12 @@ No new host, secret or dependency.
 | A server that sends slowly on purpose | It can make the picture go down in quality | info | So can any server by being slow; nothing but the quality changes, and it goes up again when the network allows |
 
 No new host, secret or dependency.
+
+## January 2027 - songs kept by a paired device (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| A song's ETag | The same as for films: its size and time of change could be read from it | low | The same HMAC under the server's own key; told only to a device that may read the song, never to a child's |
+| Sizes in the lists | One more thing said of the files | info | Only of songs the device sees and can read whole; no path, no time of change |
+
+No new address, host, secret or dependency.

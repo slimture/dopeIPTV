@@ -5242,5 +5242,5 @@
   "set_tvmaze_hint": "Untuk serial di folder yang Anda bagikan dari komputer ini, saat TMDB tidak punya poster, alur cerita, atau deskripsi episode. TVmaze menerima judul serial. Informasi dari tvmaze.com, CC BY-SA.",
   "about_tvmaze_credit": "Informasi serial dari TVmaze (CC BY-SA)",
   "hs_dev_download": "Boleh mengunduh",
-  "hs_dev_download_hint": "Aplikasi di perangkat dapat menyimpan film, episode, dan rekaman untuk diputar tanpa server."
+  "hs_dev_download_hint": "Aplikasi di perangkat dapat menyimpan film, episode, rekaman, dan musik untuk diputar tanpa server."
 }

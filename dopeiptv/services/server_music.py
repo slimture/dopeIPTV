@@ -159,12 +159,16 @@ class Index:
                         "id": iid, "title": it.title, "artist": sl._words(t.artist) or name,
                         "artist_id": artist, "album": sl._words(album.title), "album_id": aid,
                         "disc": t.disc or 1, "track": t.track, "year": int(t.year or 0),
-                        "duration": t.length or 0, "format": it.ext[1:], "cover": _cover(iid)}
+                        "duration": t.length or 0, "size": self.sizes[iid],
+                        "format": it.ext[1:], "cover": _cover(iid)}
                 cover = cover or album_cover
+                sizes = [int(t.size or 0) for t in album.tracks]
                 self.rows["albums"][aid] = {
                     "id": aid, "title": sl._words(album.title), "artist": name, "artist_id": artist,
                     "tracks": len(album.tracks), "year": int(album.year or 0),
-                    "duration": album.length, "cover": album_cover}
+                    "duration": album.length,
+                    # Never one that is too small: an app asks before it keeps it.
+                    "size": sum(sizes) if all(sizes) else 0, "cover": album_cover}
             self.rows["artists"][artist] = {
                 "id": artist, "name": name, "albums": len(person.albums), "tracks": person.tracks, "cover": cover}
 
@@ -445,7 +449,7 @@ def answer(h: Any, rest: str, method: str, dev: Any, q: dict[str, str]) -> bool:
             with h.api.home.media_traffic.reading(
                     h, dev, "library",
                     sl.played(h.api, it, snap.music.rows["tracks"][it.iid]["duration"] or 0.0)):
-                sl.serve(h, it, method == "HEAD", alive=_still_yours(h, dev, it.iid))
+                sl.serve(h, it, method == "HEAD", alive=_still_yours(h, dev, it.iid), tagged=True)
         elif bits[2] == "cover":
             from . import server_lineup
             h._only(method, "GET", "HEAD")
