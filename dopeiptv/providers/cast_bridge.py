@@ -45,7 +45,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -182,22 +182,40 @@ def folder_bytes(folder: str | None) -> int:
     return total
 
 
-def lan_address() -> str:
-    """This machine's address on the LAN, as the Chromecast will see it.
+def lan_address(towards: Iterable[str] = ()) -> str:
+    """This machine's address on the LAN, as the receiver will see it: the
+    one on the way to *towards* (the receiver's addresses) when they are
+    known - with a VPN on, the way out is the tunnel, where no TV is.
 
     A UDP socket is 'connected' to an outside address to find out which
     interface the kernel would route through - nothing is sent, and it is the
     only way that survives a machine with several interfaces (Wi-Fi, Ethernet,
     a VPN, Docker) where the hostname resolves to the wrong one.
     """
+    for address in towards:
+        here = _way_to(address, 9)
+        if here and not here.startswith(("127.", "0.")):
+            return here
+    return _way_to("8.8.8.8", 80) or "127.0.0.1"
+
+
+def _way_to(address: str, port: int) -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
+        s.connect((address, port))
+        return str(s.getsockname()[0])
     except Exception:
-        return "127.0.0.1"
+        return ""
     finally:
         s.close()
+
+
+def search_addresses() -> list[str]:
+    """Where a search for receivers goes out: as it always has, and from
+    every other network card at home - with a VPN on the first is the
+    tunnel's."""
+    from .castv2 import _own_addresses
+    return list(dict.fromkeys([lan_address(), *_own_addresses()]))
 
 
 def _whose(url: str) -> dict | None:
@@ -1156,7 +1174,7 @@ class CastBridge:
             log.info("cast bridge: a converter from the last run was still "
                      "starting - stopping it")
             self.kill(old)
-        url = f"http://{lan_address()}:{port}{self.path}"
+        url = f"http://{lan_address(sorted(self.peers))}:{port}{self.path}"
         log.info("cast bridge: serving %s (video %s, %s as aac%s)", self.path.rsplit("/", 1)[-1],
                  "copied" if self.picture is None else "made anew",
                  f"sound track {audio.get('index')}" if audio is not None else "the sound",
@@ -1383,7 +1401,7 @@ class CastBridge:
     def slot_url(self, number: int) -> str:
         """Where the TV reads the text of slot *number*."""
         port = self._server.server_address[1] if self._server is not None else 0
-        return f"http://{lan_address()}:{port}{self.prefix}{slot_name(number)}"
+        return f"http://{lan_address(sorted(self.peers))}:{port}{self.prefix}{slot_name(number)}"
 
     def filling(self, proc: cast_player.Conversion) -> bool:
         """Whether more is still on its way into the spool."""

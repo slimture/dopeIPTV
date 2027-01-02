@@ -37,7 +37,7 @@ def run(monkeypatch, tmp_path):
     """A bridge serving a feed's playlist, its converter a stand-in."""
     monkeypatch.setattr(cb, "cast_cache_dir", lambda: str(tmp_path))
     monkeypatch.setattr(cb, "WATCH_EVERY", 0.02)
-    monkeypatch.setattr(cb, "lan_address", lambda: "127.0.0.1")
+    monkeypatch.setattr(cb, "lan_address", lambda *_a: "127.0.0.1")
     b = cb.CastBridge()
     b.UNREAD_IDLE_S, b.UNREAD_S = 0.3, 1.2
     b.state = "PLAYING/None"

@@ -375,7 +375,7 @@ def test_a_cast_s_address_is_compared_whole_in_the_same_time(monkeypatch):
 def test_a_cast_file_s_address_has_a_long_token_and_no_other_opens_it(tmp_path, monkeypatch):
     film = tmp_path / "film.mp4"
     film.write_bytes(b"x" * 100)
-    monkeypatch.setattr(dlna, "lan_address", lambda: "127.0.0.1")
+    monkeypatch.setattr(dlna, "lan_address", lambda *_a: "127.0.0.1")
     used: list[int] = []
     real = hmac.compare_digest
 

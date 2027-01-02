@@ -13,6 +13,7 @@ prov/cast.py.
 """
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -367,6 +368,67 @@ def test_only_the_chosen_tracks_files_are_kept(player):
 def test_the_address_is_one_the_chromecast_can_reach():
     addr = lan_address()
     assert addr and not addr.startswith("0."), addr
+
+
+def test_with_a_vpn_on_the_receiver_gets_the_address_it_can_reach(monkeypatch, tmp_path):
+    """The way out is the tunnel's then: its address was handed to the TV,
+    and the searches for TVs went out there alone."""
+    from dopeiptv.providers import castv2, dlna, kodi
+    ways = {"8.8.8.8": "10.8.0.2", "192.168.1.20": "192.168.1.10", "127.0.0.1": "127.0.0.1"}
+    monkeypatch.setattr(cb, "_way_to", lambda address, _port: ways.get(address, ""))
+    monkeypatch.setattr(castv2, "_own_addresses", lambda: ["192.168.1.10", "10.8.0.2"])
+    assert lan_address(["192.168.1.20"]) == "192.168.1.10"
+    # Not known, no way there, or this computer itself: as it always was.
+    for unknown in ((), ["192.0.2.9"], ["127.0.0.1"]):
+        assert lan_address(unknown) == "10.8.0.2"
+    b = CastBridge()
+    try:
+        assert b.start("http://p/x.m3u8", ["h264"], receiver="192.168.1.20").startswith("http://192.168.1.10:")
+        assert b.slot_url(1).startswith("http://192.168.1.10:")
+    finally:
+        b.stop()
+    film = tmp_path / "film.mp4"
+    film.write_bytes(b"x")
+    share = dlna.FileShare()
+    try:
+        assert share.start(str(film), "192.168.1.20").startswith("http://192.168.1.10:")
+        assert share.start(str(film)).startswith("http://10.8.0.2:")
+    finally:
+        share.stop()
+    # The searches: out the way they always went, and at home.
+    asked: list = []
+    monkeypatch.setattr(kodi.mdns, "browse", lambda *_a, **k: asked.append(list(k["ifaces"])) or [])
+    kodi.KodiManager().scan(0.1)
+    assert asked == [["10.8.0.2", "192.168.1.10"]]
+    sent: list = []
+
+    class Sock:
+        out = b""
+
+        def setsockopt(self, _level, name, value):
+            if name == socket.IP_MULTICAST_IF:
+                self.out = value
+
+        def sendto(self, _msg, _addr):
+            if self.out == socket.inet_aton("10.8.0.2"):
+                raise OSError("no multicast in a tunnel")
+            sent.append(self.out)
+
+        def settimeout(self, _s):
+            pass
+
+        def recvfrom(self, _n):
+            raise socket.timeout
+
+        def close(self):
+            pass
+    monkeypatch.setattr(dlna.socket, "socket", lambda *_a: Sock())
+    dlna.ssdp_search(0.0)
+    assert sent and set(sent) == {socket.inet_aton("192.168.1.10")}
+    # A router is looked for where the way out is, as before.
+    sent.clear()
+    dlna.ssdp_search(0.0, targets=("urn:x",))
+    assert sent == []
 
 
 def test_the_stream_is_served_over_http(player):

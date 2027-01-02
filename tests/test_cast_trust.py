@@ -87,7 +87,7 @@ def _answer(*locations):
 
 
 def test_a_description_is_taken_only_where_a_tv_can_be(monkeypatch):
-    monkeypatch.setattr(dlna, "lan_address", lambda: "192.168.1.10")
+    monkeypatch.setattr(dlna, "search_addresses", lambda: ["10.8.0.2", "192.168.1.10"])
     take = lambda loc, sender: dlna._from_sender(_answer(loc), sender, [0])   # noqa: E731
     # On the device that answered.
     assert take("http://192.168.1.20:9197/dmr", "192.168.1.20") == ["http://192.168.1.20:9197/dmr"]

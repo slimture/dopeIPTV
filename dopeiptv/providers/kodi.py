@@ -38,7 +38,7 @@ from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
 from . import mdns
-from .cast_bridge import lan_address
+from .cast_bridge import search_addresses
 from .cast_turn import CastStopped, CastTurn
 from .dlna import END_NEAR_S, FileShare, _NoBridge, _read_body
 
@@ -406,7 +406,7 @@ class KodiManager:
 
     def scan(self, timeout: float = 2.5) -> list[str]:
         found: list[KodiDevice] = []
-        for inst in mdns.browse(SERVICE, timeout, iface=lan_address()):
+        for inst in mdns.browse(SERVICE, timeout, ifaces=search_addresses()):
             if inst.port <= 0:
                 continue
             found.append(KodiDevice(name=_clean_name(inst.name), host=inst.host,
@@ -639,7 +639,7 @@ class KodiManager:
         if "://" not in target:
             if not os.path.isfile(target):
                 raise LocalizedError("cast_err_no_address")
-            target = shown = self.files.start(target)
+            target = shown = self.files.start(target, dev.host)
         else:
             # Never the app's own loopback addresses (the rewind buffer, the
             # share server): only this computer can open them.

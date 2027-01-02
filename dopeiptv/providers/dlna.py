@@ -46,7 +46,7 @@ from ..core._lazy_requests import requests
 from ..core.log import log
 from ..core.privacy import url_for_log
 from ..i18n import LocalizedError
-from .cast_bridge import lan_address
+from .cast_bridge import lan_address, receiver_addresses, search_addresses
 from .cast_turn import CastStopped, CastTurn
 from ..core.exclusive_bind import ConnectionLimitMixin, ExclusiveBindMixin, IdleTimeoutMixin
 
@@ -260,7 +260,7 @@ def _elsewhere_at_home(address: str) -> bool:
         return False
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast:
         return False
-    return str(ip) != lan_address() and home_net.is_home_client(str(ip))
+    return str(ip) not in search_addresses() and home_net.is_home_client(str(ip))
 
 
 def _from_sender(data: bytes, sender: str, named: list[int]) -> list[str]:
@@ -348,14 +348,30 @@ def ssdp_search(timeout: float = 3.0,
     found: list[str] = []
     try:
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-        try:
-            # Out of the LAN interface, not whichever one the kernel likes -
-            # a VPN or Docker bridge otherwise swallows the search.
-            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
-                            socket.inet_aton(lan_address()))
-        except OSError:
-            pass
         sock.settimeout(0.4)
+        sent = False
+
+        def ask(msg: bytes) -> None:
+            # Out of the LAN interfaces, not whichever one the kernel likes -
+            # a VPN or Docker bridge otherwise swallows the search.
+            nonlocal sent
+            failed: OSError | None = None
+            for here in ways:
+                try:
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF,
+                                    socket.inet_aton(here))
+                except OSError:
+                    pass
+                try:
+                    sock.sendto(msg, addr)
+                    sent = True
+                except OSError as e:
+                    failed = e
+            if failed is not None and not sent:
+                raise failed
+        # For TVs alone from every network at home: a router (port_map.py)
+        # is this one's own, and an address asked directly has one way there.
+        ways = search_addresses() if targets is SEARCH_TARGETS and addr == SSDP_ADDR else [lan_address()]
         for st in targets:
             msg = ("M-SEARCH * HTTP/1.1\r\n"
                    f"HOST: {SSDP_ADDR[0]}:{SSDP_ADDR[1]}\r\n"
@@ -364,7 +380,7 @@ def ssdp_search(timeout: float = 3.0,
                    f"ST: {st}\r\n"
                    f"USER-AGENT: {UA}\r\n\r\n").encode()
             for _ in range(2):          # UDP: a search can simply get lost
-                sock.sendto(msg, addr)
+                ask(msg)
         deadline = time.monotonic() + timeout
         named = [0]
         while time.monotonic() < deadline:
@@ -647,7 +663,8 @@ class FileShare:
     def __init__(self) -> None:
         self._server: _FileServer | None = None
 
-    def start(self, path: str) -> str:
+    def start(self, path: str, receiver: str = "") -> str:
+        """*path*'s address for *receiver* (its address or name)."""
         self.stop()
         name = quote(re.sub(r"[^\w.-]+", "_", os.path.basename(path))[-80:]
                      or "media")
@@ -658,7 +675,7 @@ class FileShare:
         threading.Thread(target=srv.serve_forever,
                          kwargs={"poll_interval": 0.3}, daemon=True).start()
         self._server = srv
-        return (f"http://{lan_address()}:{srv.server_address[1]}"
+        return (f"http://{lan_address(sorted(receiver_addresses(receiver)))}:{srv.server_address[1]}"
                 f"{srv.url_path}")                              # type: ignore[attr-defined]
 
     def stop(self) -> None:
@@ -883,7 +900,7 @@ class DlnaManager:
         if "://" not in target:
             if not os.path.isfile(target):
                 raise LocalizedError("cast_err_no_address")
-            target = self.files.start(target)
+            target = self.files.start(target, host_of(r.location))
         else:
             self.files.stop()
         mime = mime_for(source or url)
