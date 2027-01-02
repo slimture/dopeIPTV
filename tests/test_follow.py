@@ -122,6 +122,22 @@ def test_newest_first_capped_persisted_and_due():
     assert not st.is_followed(1) and st.ids() == ["2"]
 
 
+def test_many_followed_no_more_are_saved_once():
+    class Counting(FakeSettings):
+        writes = 0
+
+        def setValue(self, key, val):
+            self.writes += 1
+            super().setValue(key, val)
+    s = Counting()
+    store = FollowedSeriesStore(s, "p")
+    assert store.take({str(i) for i in range(300)}, set())
+    s.writes = 0
+    assert store.take({"900"}, {str(i) for i in range(1, 300)} | {"never"})
+    assert s.writes == 1 and sorted(FollowedSeriesStore(s, "p").ids()) == ["0", "900"]
+    assert not store.take(set(), {"5"}) and s.writes == 1
+
+
 def test_episode_label():
     pytest.importorskip("PyQt6")
     from dopeiptv.ui.mw_follow import episode_label

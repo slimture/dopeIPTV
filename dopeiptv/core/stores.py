@@ -2111,10 +2111,7 @@ class FollowedSeriesStore:
             self.series[sid] = {
                 "snap": {"series_id": number if number is not None and str(number) == sid else sid},
                 "known": [], "new": [], "primed": False, "checked": 0}
-        if new:
-            self._save()
-        for sid in gone:
-            self.unfollow(sid)
+        self._take_out(gone, bool(new))
         return bool(new or gone)
 
     def nameless(self) -> list[str]:
@@ -2159,15 +2156,24 @@ class FollowedSeriesStore:
         self._save()
 
     def unfollow(self, series_id: Any) -> None:
-        sid = str(series_id)
         self._current()
-        if self.series.pop(sid, None) is not None:
+        self._take_out([str(series_id)])
+
+    def _take_out(self, sids: Collection[str], changed: bool = False) -> None:
+        """*sids* followed no more, all saved once (*changed*: there is more
+        to save)."""
+        out = set(sids)
+        kept = {k: v for k, v in self.series.items() if k not in out}
+        if changed or len(kept) != len(self.series):
+            self.series = kept
             self._save()
+        if not out:
+            return
         # Nor kept in the first profile's copy under the old name
         # (core/profiles.left_behind).
         from .profiles import drop_left_behind
         drop_left_behind(self.settings, self._key,
-                         lambda d: {k: v for k, v in d.items() if k != sid}
+                         lambda d: {k: v for k, v in d.items() if k not in out}
                          if isinstance(d, dict) else d)
 
     def update(self, series_id: Any, info: Any,
