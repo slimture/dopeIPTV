@@ -143,3 +143,34 @@ def test_a_name_as_long_as_a_name_can_be_has_its_info_changed(m, tmp_path):
     path.write_bytes(b"G")
     assert m.write_info(str(path), "Mine", "") and m.set_hidden(str(path), True)
     assert m.write_info(str(path), "Another", "") and read_info(str(path))["title"] == "Another"
+
+
+@pytest.mark.parametrize("sign", ["\U0001f600", "\ud83d", "å", '"', "\\", "\n."])
+def test_a_long_description_never_costs_what_is_marked(m, video, sign):
+    """8000 emoji were written as 96 000 signs, which was more than is read:
+    the recording was neither hidden nor kept any more."""
+    words = sign * (rec.INFO_DESC_MAX // len(sign))
+    assert m.write_info(video, sign * 500, words, channel=sign * 200, hidden=True, keep=True)
+    info = read_info(video)
+    assert info["hidden"] is True and info["keep"] is True
+    assert len(info["description"]) >= len(words.strip()) - 1
+    assert os.path.getsize(video + ".info.json") <= rec.INFO_WRITE_MAX
+
+
+def test_one_an_older_release_wrote_too_long_is_hidden_again(m, video):
+    worst = {"title": "\U0001f600" * 500, "description": "\U0001f600" * 8000, "channel": "\U0001f600" * 200,
+             "programme": "\U0001f600" * 500, "episode": "1:2", "icon": "https://a.example/" + "\U0001f600" * 4000,
+             "keep": True, "hidden": True}
+    with open(video + ".info.json", "w", encoding="utf-8") as fh:
+        json.dump(worst, fh)
+    assert 64 * 1024 < os.path.getsize(video + ".info.json") < rec.INFO_MAX
+    assert is_hidden(video) and m.is_kept(video)
+    assert m.write_info(video, "Short", None)
+    assert is_hidden(video) and len(read_info(video)["description"]) == 8000
+
+
+def test_what_does_not_fit_is_cut_from_the_description(m, video, monkeypatch):
+    monkeypatch.setattr(rec, "INFO_WRITE_MAX", 2000)
+    assert m.write_info(video, "Mine", "å" * 8000, hidden=True)
+    info = read_info(video)
+    assert info["hidden"] is True and info["title"] == "Mine" and 700 < len(info["description"]) < 1000

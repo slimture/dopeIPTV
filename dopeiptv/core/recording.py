@@ -208,8 +208,11 @@ def format_size(nbytes: float) -> str:
 #: A recording's sidecar (``<file>.info.json``) is read no further than
 #: this, and what it holds no longer than these: it lies in the recordings
 #: folder - a share, a NAS, a copy from another computer - and is read as
-#: from outside (rule 5).
-INFO_MAX = 64 * 1024
+#: from outside (rule 5). 2.1.1 and before wrote each sign that is not
+#: ASCII as six or twelve: the longest texts of theirs are read as well.
+INFO_MAX = 256 * 1024
+#: The most one is written to.
+INFO_WRITE_MAX = 64 * 1024
 INFO_TITLE_MAX, INFO_DESC_MAX, INFO_CHANNEL_MAX, INFO_ICON_MAX = 500, 8000, 200, 4096
 _INFO_START_MAX = 1e11
 #: One change of a sidecar at a time in this process: each reads what is
@@ -335,6 +338,21 @@ def _read_info_file(path: str, strict: bool = False) -> tuple[dict, bool]:
     if airing > 0:
         out["airing"] = airing
     return out, bool(isinstance(raw_icon, str) and raw_icon.strip() and not icon)
+
+
+def _info_bytes(data: dict[str, Any]) -> bytes:
+    """A sidecar's *data* as it is written: UTF-8, at most INFO_WRITE_MAX -
+    a description that does not fit is cut, never what is marked."""
+    def made() -> bytes:
+        return json.dumps(data, ensure_ascii=False).encode("utf-8", "replace")
+    out = made()
+    while len(out) > INFO_WRITE_MAX and data.get("description"):
+        over = len(out) - INFO_WRITE_MAX
+        data["description"] = data["description"][:-(over // 4 + 1)].rstrip()
+        out = made()
+    if len(out) > INFO_WRITE_MAX:
+        raise ValueError("too long")
+    return out
 
 
 def _write_info_file(path: str, data: bytes, step: bool) -> None:
@@ -936,7 +954,7 @@ class RecordingManager(QObject):
         if 1 <= start <= _INFO_START_MAX:
             data["start"] = int(start)
         try:
-            _write_info_file(sidecar, json.dumps(data).encode(),
+            _write_info_file(sidecar, _info_bytes(data),
                              step=bool(hidden and old.get("hidden")))
         except (OSError, ValueError) as e:
             log.warning("record: a recording's info was not written (%s)",
