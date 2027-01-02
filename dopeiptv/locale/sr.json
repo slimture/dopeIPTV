@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Za ovo je potreban PIN odrasle osobe, a nijedan još nije podešen. Odrasla osoba može da pređe na svoj profil i dodeli mu PIN ili da podesi roditeljski PIN.",
   "profile_kids_not_here": "Dečji profil ne može to da pusti.",
   "backup_pw_short": "Koristi lozinku od najmanje {n} znakova – rezervna kopija sadrži sve prijave i kod za sinhronizaciju.",
-  "backup_no_pw_warn": "Bez lozinke rezervna kopija izostavlja sve prijave, tokene i kod za sinhronizaciju: posle vraćanja ponovo se prijavljuješ na plejliste i usluge. Daj joj lozinku da ih zadrži, šifrovane. Sačuvati bez prijava?",
+  "backup_no_pw_warn": "Bez lozinke rezervna kopija izostavlja sve prijave, tokene i kod za sinhronizaciju: posle vraćanja ponovo se prijavljuješ na plejliste i usluge. Daj joj lozinku da ih zadrži, šifrovane. Korisnička imena, adrese servera i tvoja istorija ostaju čitljivi u datoteci. Sačuvati bez prijava?",
   "backup_no_pw_go": "Sačuvaj bez prijava",
   "set_feedback_tip_card": "Povratne informacije i napojnice",
   "nerd_tls_strict": "Proveravaj sertifikat svakog strima",

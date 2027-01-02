@@ -1368,7 +1368,9 @@ While the web player is on (docs/design/server-api.md, section 22):
   the page's address: whoever uses that browser profile, or anything that
   runs script in that origin, can watch as that device. Only the page's own
   script runs there - its Content-Security-Policy names its own hashes and
-  nothing else - and the key opens the web player alone, `watch` alone.
+  nothing else - and the key opens the web player alone: watching, and the
+  recordings where the person let that browser see them (`recordings`),
+  never recording or managing.
   *Forget this browser* on the page, or removing it with the server's
   devices, ends it at once.
 - **The server keeps the key itself.** A device's token is kept as its
@@ -1978,6 +1980,17 @@ and never sent to dopeiptv.org.
 *Why:* nothing marks a path's token as one; leaving every subscription
 out of a backup without a password would lose them for everyone who has
 none.
+
+### A backup without a password still says who and what
+
+The logins are out of it, not the person: the sources' user names and
+server addresses, the history and the favorites are there to read
+(`core/backup.without_logins`) - a restore fills in this computer's own
+login only for the same account, which the user name tells. The app says so
+before it saves one.
+
+*What to do:* give the backup a password, or keep the file as private as
+the settings are.
 
 ### Schedules Direct's stored hash is as good as its password
 

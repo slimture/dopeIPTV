@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Esto necesita el PIN de un adulto y todavía no hay ninguno configurado. Un adulto puede cambiar a su propio perfil y ponerle un PIN, o configurar el PIN parental.",
   "profile_kids_not_here": "Un perfil infantil no puede reproducir eso.",
   "backup_pw_short": "Usa una contraseña de al menos {n} caracteres: la copia de seguridad contiene todos los inicios de sesión y el código de sincronización.",
-  "backup_no_pw_warn": "Sin contraseña, la copia deja fuera todas las credenciales, tokens y el código de sincronización: tras restaurarla tendrás que volver a iniciar sesión en tus listas y servicios. Ponle una contraseña para conservarlos cifrados. ¿Guardar sin tus credenciales?",
+  "backup_no_pw_warn": "Sin contraseña, la copia deja fuera todas las credenciales, tokens y el código de sincronización: tras restaurarla tendrás que volver a iniciar sesión en tus listas y servicios. Ponle una contraseña para conservarlos cifrados. Los nombres de usuario, las direcciones de los servidores y tu historial quedan legibles en el archivo. ¿Guardar sin tus credenciales?",
   "backup_no_pw_go": "Guardar sin credenciales",
   "set_feedback_tip_card": "Comentarios y propinas",
   "nerd_tls_strict": "Comprobar el certificado de cada stream",

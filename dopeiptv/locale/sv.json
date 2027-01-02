@@ -3670,7 +3670,7 @@
   "profile_kids_no_pin": "Det här kräver en vuxens PIN-kod, och ingen är inställd ännu. En vuxen kan byta till sin egen profil och ge den en PIN-kod, eller ställa in föräldralåsets PIN-kod.",
   "profile_kids_not_here": "En barnprofil kan inte spela det där.",
   "backup_pw_short": "Använd ett lösenord på minst {n} tecken – säkerhetskopian innehåller alla inloggningar och synkkoden.",
-  "backup_no_pw_warn": "Utan lösenord lämnar säkerhetskopian alla inloggningar, token och synkkoden utanför: efter en återställning loggar du in i dina spellistor och tjänster igen. Ge den ett lösenord för att behålla dem, krypterade. Spara utan dina inloggningar?",
+  "backup_no_pw_warn": "Utan lösenord lämnar säkerhetskopian alla inloggningar, token och synkkoden utanför: efter en återställning loggar du in i dina spellistor och tjänster igen. Ge den ett lösenord för att behålla dem, krypterade. Användarnamn, serveradresser och din historik går fortfarande att läsa i filen. Spara utan dina inloggningar?",
   "backup_no_pw_go": "Spara utan inloggningar",
   "set_feedback_tip_card": "Feedback och dricks",
   "nerd_tls_strict": "Kontrollera varje ströms certifikat",

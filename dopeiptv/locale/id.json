@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Ini memerlukan PIN orang dewasa, dan belum ada yang diatur. Orang dewasa dapat beralih ke profilnya sendiri dan memberinya PIN, atau mengatur PIN orang tua.",
   "profile_kids_not_here": "Profil anak tidak dapat memutar itu.",
   "backup_pw_short": "Gunakan kata sandi minimal {n} karakter - cadangan berisi semua info masuk dan kode sinkronisasi.",
-  "backup_no_pw_warn": "Tanpa kata sandi, cadangan tidak menyertakan semua info masuk, token, dan kode sinkronisasi: setelah dipulihkan, Anda masuk lagi ke daftar putar dan layanan Anda. Beri kata sandi untuk menyimpannya terenkripsi. Simpan tanpa info masuk Anda?",
+  "backup_no_pw_warn": "Tanpa kata sandi, cadangan tidak menyertakan semua info masuk, token, dan kode sinkronisasi: setelah dipulihkan, Anda masuk lagi ke daftar putar dan layanan Anda. Beri kata sandi untuk menyimpannya terenkripsi. Nama pengguna, alamat server, dan riwayat Anda tetap dapat dibaca di dalam berkas. Simpan tanpa info masuk Anda?",
   "backup_no_pw_go": "Simpan tanpa info masuk",
   "set_feedback_tip_card": "Masukan dan tip",
   "nerd_tls_strict": "Periksa sertifikat setiap stream",

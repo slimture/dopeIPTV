@@ -4094,7 +4094,7 @@ browser's own `<video controls>`.
   and by whoever has the browser's profile.
 - The server keeps the key itself (`token_sha256` holds it, not a hash):
   whoever reads the server's device store can sign as that browser - which
-  opens the web player alone, `watch` alone.
+  opens the web player alone: `watch`, and `recordings` where it was let.
 
 ### 22.8 What the server plays, and following it (#118)
 

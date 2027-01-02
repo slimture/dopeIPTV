@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Việc này cần mã PIN của người lớn, mà chưa có mã nào được đặt. Người lớn có thể chuyển sang hồ sơ của mình và đặt mã PIN cho nó, hoặc đặt mã PIN phụ huynh.",
   "profile_kids_not_here": "Hồ sơ trẻ em không thể phát nội dung đó.",
   "backup_pw_short": "Hãy dùng mật khẩu dài ít nhất {n} ký tự - bản sao lưu chứa mọi thông tin đăng nhập và mã đồng bộ.",
-  "backup_no_pw_warn": "Không có mật khẩu, bản sao lưu bỏ ra ngoài mọi thông tin đăng nhập, token và mã đồng bộ: sau khi khôi phục, bạn đăng nhập lại vào danh sách phát và dịch vụ. Đặt mật khẩu để giữ chúng ở dạng mã hóa. Lưu mà không có thông tin đăng nhập?",
+  "backup_no_pw_warn": "Không có mật khẩu, bản sao lưu bỏ ra ngoài mọi thông tin đăng nhập, token và mã đồng bộ: sau khi khôi phục, bạn đăng nhập lại vào danh sách phát và dịch vụ. Đặt mật khẩu để giữ chúng ở dạng mã hóa. Tên người dùng, địa chỉ máy chủ và lịch sử xem của bạn vẫn đọc được trong tệp. Lưu mà không có thông tin đăng nhập?",
   "backup_no_pw_go": "Lưu không kèm đăng nhập",
   "set_feedback_tip_card": "Góp ý và tiền tip",
   "nerd_tls_strict": "Kiểm tra chứng chỉ của mọi luồng",

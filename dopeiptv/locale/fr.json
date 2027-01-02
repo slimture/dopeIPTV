@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Il faut le code PIN d'un adulte, et aucun n'est encore défini. Un adulte peut passer sur son propre profil et lui donner un code PIN, ou définir le code PIN parental.",
   "profile_kids_not_here": "Un profil enfant ne peut pas lire cela.",
   "backup_pw_short": "Utilisez un mot de passe d'au moins {n} caractères : la sauvegarde contient tous les identifiants et le code de synchronisation.",
-  "backup_no_pw_warn": "Sans mot de passe, la sauvegarde laisse de côté tous les identifiants, jetons et le code de synchronisation : après une restauration, vous vous reconnectez à vos listes et services. Donnez-lui un mot de passe pour les garder, chiffrés. Enregistrer sans vos identifiants ?",
+  "backup_no_pw_warn": "Sans mot de passe, la sauvegarde laisse de côté tous les identifiants, jetons et le code de synchronisation : après une restauration, vous vous reconnectez à vos listes et services. Donnez-lui un mot de passe pour les garder, chiffrés. Les noms d'utilisateur, les adresses des serveurs et votre historique restent lisibles dans le fichier. Enregistrer sans vos identifiants ?",
   "backup_no_pw_go": "Enregistrer sans identifiants",
   "set_feedback_tip_card": "Avis et pourboires",
   "nerd_tls_strict": "Vérifier le certificat de chaque flux",

@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Hiervoor is de pincode van een volwassene nodig, en er is er nog geen ingesteld. Een volwassene kan naar het eigen profiel gaan en dat een pincode geven, of de ouderlijke pincode instellen.",
   "profile_kids_not_here": "Een kinderprofiel kan dat niet afspelen.",
   "backup_pw_short": "Gebruik een wachtwoord van minstens {n} tekens - de back-up bevat alle inloggegevens en de synchronisatiecode.",
-  "backup_no_pw_warn": "Zonder wachtwoord laat de back-up alle inloggegevens, tokens en de synchronisatiecode weg: na een herstel log je opnieuw in bij je afspeellijsten en diensten. Geef hem een wachtwoord om ze versleuteld te bewaren. Opslaan zonder je inloggegevens?",
+  "backup_no_pw_warn": "Zonder wachtwoord laat de back-up alle inloggegevens, tokens en de synchronisatiecode weg: na een herstel log je opnieuw in bij je afspeellijsten en diensten. Geef hem een wachtwoord om ze versleuteld te bewaren. Gebruikersnamen, serveradressen en je geschiedenis blijven leesbaar in het bestand. Opslaan zonder je inloggegevens?",
   "backup_no_pw_go": "Opslaan zonder inloggegevens",
   "set_feedback_tip_card": "Feedback en fooien",
   "nerd_tls_strict": "Certificaat van elke stream controleren",

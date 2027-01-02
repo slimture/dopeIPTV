@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Do tego potrzebny jest kod PIN dorosłego, a żaden nie jest jeszcze ustawiony. Dorosły może przełączyć się na własny profil i nadać mu kod PIN albo ustawić rodzicielski kod PIN.",
   "profile_kids_not_here": "Profil dziecka nie może tego odtworzyć.",
   "backup_pw_short": "Użyj hasła o długości co najmniej {n} znaków – kopia zapasowa zawiera wszystkie dane logowania i kod synchronizacji.",
-  "backup_no_pw_warn": "Bez hasła kopia pomija wszystkie dane logowania, tokeny i kod synchronizacji: po przywróceniu zalogujesz się ponownie do playlist i usług. Nadaj jej hasło, by je zachować w postaci zaszyfrowanej. Zapisać bez danych logowania?",
+  "backup_no_pw_warn": "Bez hasła kopia pomija wszystkie dane logowania, tokeny i kod synchronizacji: po przywróceniu zalogujesz się ponownie do playlist i usług. Nadaj jej hasło, by je zachować w postaci zaszyfrowanej. Nazwy użytkowników, adresy serwerów i twoja historia pozostają w pliku w czytelnej postaci. Zapisać bez danych logowania?",
   "backup_no_pw_go": "Zapisz bez danych logowania",
   "set_feedback_tip_card": "Opinie i napiwki",
   "nerd_tls_strict": "Sprawdzaj certyfikat każdego strumienia",

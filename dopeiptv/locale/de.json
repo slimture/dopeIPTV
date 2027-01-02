@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Dafür ist die PIN eines Erwachsenen nötig, und es ist noch keine festgelegt. Ein Erwachsener kann zu seinem eigenen Profil wechseln und ihm eine PIN geben oder die Kindersicherungs-PIN festlegen.",
   "profile_kids_not_here": "Ein Kinderprofil kann das nicht abspielen.",
   "backup_pw_short": "Verwende ein Passwort mit mindestens {n} Zeichen – die Sicherung enthält alle Anmeldungen und den Sync-Code.",
-  "backup_no_pw_warn": "Ohne Passwort lässt die Sicherung alle Anmeldungen, Tokens und den Sync-Code weg: Nach einer Wiederherstellung meldest du dich bei deinen Playlists und Diensten neu an. Mit einem Passwort bleiben sie verschlüsselt erhalten. Ohne deine Anmeldungen speichern?",
+  "backup_no_pw_warn": "Ohne Passwort lässt die Sicherung alle Anmeldungen, Tokens und den Sync-Code weg: Nach einer Wiederherstellung meldest du dich bei deinen Playlists und Diensten neu an. Mit einem Passwort bleiben sie verschlüsselt erhalten. Benutzernamen, Serveradressen und dein Verlauf bleiben lesbar in der Datei. Ohne deine Anmeldungen speichern?",
   "backup_no_pw_go": "Ohne Anmeldungen speichern",
   "set_feedback_tip_card": "Feedback und Trinkgeld",
   "nerd_tls_strict": "Zertifikat jedes Streams prüfen",

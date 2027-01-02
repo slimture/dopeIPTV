@@ -3658,7 +3658,7 @@
   "profile_kids_no_pin": "Serve il PIN di un adulto e non ne è ancora impostato nessuno. Un adulto può passare al proprio profilo e assegnargli un PIN, oppure impostare il PIN genitori.",
   "profile_kids_not_here": "Un profilo bambini non può riprodurre questo contenuto.",
   "backup_pw_short": "Usa una password di almeno {n} caratteri: il backup contiene tutti gli accessi e il codice di sincronizzazione.",
-  "backup_no_pw_warn": "Senza password il backup lascia fuori ogni accesso, token e il codice di sincronizzazione: dopo un ripristino accedi di nuovo alle playlist e ai servizi. Dagli una password per conservarli, cifrati. Salvare senza i tuoi accessi?",
+  "backup_no_pw_warn": "Senza password il backup lascia fuori ogni accesso, token e il codice di sincronizzazione: dopo un ripristino accedi di nuovo alle playlist e ai servizi. Dagli una password per conservarli, cifrati. I nomi utente, gli indirizzi dei server e la tua cronologia restano leggibili nel file. Salvare senza i tuoi accessi?",
   "backup_no_pw_go": "Salva senza accessi",
   "set_feedback_tip_card": "Feedback e mance",
   "nerd_tls_strict": "Verifica il certificato di ogni stream",

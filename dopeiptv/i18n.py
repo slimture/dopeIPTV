@@ -1858,7 +1858,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "set_backup_pw_none": {"en": "No password"},
     "set_backup_pw_again": {"en": "Repeat the password"},
     "backup_pw_short": {"en": "Use a password of at least {n} characters - the backup holds every login and the sync code."},
-    "backup_no_pw_warn": {"en": "Without a password the backup leaves every login, token and the sync code out: after a restore you sign in to your playlists and services again. Give it a password to keep them, encrypted. Save it without your logins?"},
+    "backup_no_pw_warn": {"en": "Without a password the backup leaves every login, token and the sync code out: after a restore you sign in to your playlists and services again. Give it a password to keep them, encrypted. User names, server addresses and your history stay readable in the file. Save it without your logins?"},
     "backup_no_pw_go": {"en": "Save without logins"},
     "backup_pw_mismatch": {"en": "The two passwords are not the same. Type the same one in both fields - or leave both empty for a backup without a password."},
     "backup_locking": {"en": "Encrypting the backup with your password…"},
