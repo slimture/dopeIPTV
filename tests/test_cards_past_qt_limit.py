@@ -4,6 +4,8 @@ reach every card on both sides of the limit, the same way - one page with
 the limit lowered under its height beside one that has room."""
 import os
 
+import time
+
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -175,11 +177,14 @@ def test_the_place_is_kept_and_let_go_as_the_page_is_laid_out(app, place):
     _spin(app, 40)
     page.resize(900, 700)
     _spin(app, 40)
-    for _ in range(50):
-        if view.metrics.cols == cols:
-            break
+    def settled():
+        return view.metrics.cols == cols and abs(min(_shown(view)) - min(shown)) <= N * 0.05
+    end = time.monotonic() + 5                          # a busy computer lays it out later
+    while not settled() and time.monotonic() < end:
         _spin(app)
-    assert abs(min(_shown(view)) - min(shown)) <= N * 0.05
+        time.sleep(0.01)
+    assert settled(), (min(shown), min(_shown(view)), cols, view.metrics.cols, at, bar.value(),
+                       bar.maximum(), view.size(), page.size())
     page.scroll_to_top()
     assert _down(page, view) == 0
     bar.setValue(bar.maximum())

@@ -252,11 +252,16 @@ def test_the_address_typed():
         assert cast_devices.parse_address(bad) is None, bad
 
 
-def test_each_kind_is_found_out_at_its_address(fake):
+def test_each_kind_is_found_out_at_its_address(fake, request):
     cc = fake(chromecast_routes("Kitchen"))
     kd = fake(kodi_routes())
     tv = fake({"/dmr": (200, RENDERER_XML, {})})
-    shut = free_port()
+    # Nobody listens there, and no other program can: a free port may be another
+    # test's a moment later.
+    held = socket.socket()
+    request.addfinalizer(held.close)
+    held.bind((LOOP, 0))
+    shut = held.getsockname()[1]
     got = cast_devices.detect(LOOP, ports={"chromecast": cc.port, "kodi": shut})
     assert got["kind"] == "chromecast" and got["name"] == "Kitchen"
     got = cast_devices.detect(f"{LOOP}:{kd.port}", ports={"chromecast": shut})

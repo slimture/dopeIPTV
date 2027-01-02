@@ -69,18 +69,20 @@ def _get(url):
 
 
 def _watch_film(url, names, seconds=30.0):
-    """A TV: every segment of the playlists, in their order. How many."""
+    """A TV: every segment of the playlists, in their order. How many. Only
+    what each of its playlists lists is asked for: the picture's segment is
+    there a moment before the sound beside it."""
     base, seen, end = url.rsplit("/", 1)[0], 0, time.monotonic() + seconds
     _get(url)
     while time.monotonic() < end:
-        for name in names:
-            listed = _get(f"{base}/{name}.m3u8").decode()
-        got = re.findall(r"^main-\d+\.m4s$", listed if names[-1] == "main" else _get(f"{base}/main.m3u8").decode(), re.M)
-        for segment in got[seen:]:
+        lists = {name: _get(f"{base}/{name}.m3u8").decode() for name in names}
+        got = {name: re.findall(rf"^{name}-\d+\.m4s$", text, re.M) for name, text in lists.items()}
+        ready = min(len(segments) for segments in got.values())
+        for n in range(seen, ready):
             for name in names:
-                assert _get(f"{base}/{segment.replace('main', name)}")
-            seen += 1
-        if "ENDLIST" in listed:
+                assert _get(f"{base}/{got[name][n]}")
+        seen = max(seen, ready)
+        if all("ENDLIST" in text for text in lists.values()):
             return seen
         time.sleep(0.01)
     return seen
