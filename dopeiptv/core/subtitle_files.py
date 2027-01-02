@@ -248,9 +248,20 @@ def _in_subs(folder: str) -> list[Found]:
     return out
 
 
+def _stems(entries: list[os.DirEntry[str]]) -> list[str]:
+    """The names of a folder's videos, folded, without what they end with."""
+    return [os.path.splitext(e.name)[0].casefold() for e in entries if e.name.lower().endswith(library.VIDEO_EXTS)]
+
+
+def _named_as(base: str, stem: str) -> bool:
+    """Whether a subtitle file's name begins with a video's (both folded)."""
+    return base == stem or base.startswith(stem + ".")
+
+
 def beside(video: str) -> list[Found]:
     """The subtitle files beside *video* (the module's docstring), by name;
-    [] when its folder cannot be read."""
+    [] when its folder cannot be read. One that fits two videos' names is the
+    longer one's: "Film.2.sv.srt" is "Film.2.mkv"'s, never "Film.mkv"'s too."""
     folder, name = os.path.split(video)
     stem = os.path.splitext(name)[0]
     if not stem:
@@ -259,7 +270,9 @@ def beside(video: str) -> list[Found]:
     found: list[Found] = []
     subs: list[os.DirEntry[str]] = []
     videos = 0
-    for entry in _entries(folder):
+    entries = _entries(folder)
+    longer = [s for s in _stems(entries) if s.startswith(low_stem + ".")]
+    for entry in entries:
         low = entry.name.lower()
         if low.endswith(library.VIDEO_EXTS):
             try:
@@ -277,6 +290,8 @@ def beside(video: str) -> list[Found]:
             continue
         rest = entry.name[len(stem):-len(os.path.splitext(entry.name)[1])]
         if rest and not rest.startswith("."):
+            continue
+        if longer and any(_named_as(os.path.splitext(entry.name)[0].casefold(), s) for s in longer):
             continue
         if not _plain_file(entry):
             continue
@@ -340,8 +355,7 @@ def akin(video: str) -> list[Found]:
     if not title or library.episode_info(stem):
         return []
     entries = _entries(folder)
-    stems = [os.path.splitext(e.name)[0].casefold() for e in entries
-             if e.name.lower().endswith(library.VIDEO_EXTS)] + [stem.casefold()]
+    stems = _stems(entries) + [stem.casefold()]
     found: list[Found] = []
     for entry in entries:
         kind = _subtitle_kind(entry.name)
@@ -352,7 +366,7 @@ def akin(video: str) -> list[Found]:
         if words is None or library.episode_info(base):
             continue
         low = base.casefold()
-        if not any(low == s or low.startswith(s + ".") for s in stems) and _plain_file(entry):
+        if not any(_named_as(low, s) for s in stems) and _plain_file(entry):
             found.append(Found(entry.path, kind, words, entry.name.casefold()))
     found.sort(key=lambda f: f.key)
     return found

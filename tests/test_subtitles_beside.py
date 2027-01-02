@@ -297,3 +297,38 @@ def test_a_film_that_is_not_private_has_its_copy(slow_folder):
     go.set()
     (f,) = _looked(beside.for_play(film, []))._files
     assert f.path.startswith(str(cache)) and [s for s in said if "The Bridge.sv.srt" in s]
+
+
+def _names(tmp_path, video):
+    return [os.path.basename(f.path) for f in subtitle_files.beside(str(tmp_path / video))]
+
+
+def test_a_subtitle_is_the_video_s_whose_name_fits_it_best(tmp_path):
+    _folder(tmp_path, "Film.mkv", "FILM.2.MP4", "Film.20.mkv", "Film.srt", "Film.sv.srt", "Film.en.forced.srt",
+            "Film.2.srt", "film.2.SV.srt", "Film.20.sv.srt", "Film.3.srt")
+    (tmp_path / "Subs").mkdir()
+    for n in ("Film", "Film.2"):
+        (tmp_path / "Subs" / n).mkdir()
+        (tmp_path / "Subs" / n / "2_English.srt").write_text(SRT)
+    # "Film.3.srt" is no other video's here, and is Film's as ever.
+    assert _names(tmp_path, "Film.mkv") == [
+        "Film.3.srt", "Film.en.forced.srt", "Film.srt", "Film.sv.srt", "2_English.srt"]
+    assert _names(tmp_path, "FILM.2.MP4") == ["Film.2.srt", "film.2.SV.srt", "2_English.srt"]
+    assert _names(tmp_path, "Film.20.mkv") == ["Film.20.sv.srt"]
+    found = {f.path for v in ("Film.mkv", "FILM.2.MP4") for f in subtitle_files.beside(str(tmp_path / v))
+             if "2_English" in f.path}
+    assert found == {str(tmp_path / "Subs" / n / "2_English.srt") for n in ("Film", "Film.2")}
+    assert _akin(tmp_path, "Film.mkv") == [], "nor by the other way, as one named otherwise"
+
+
+def test_a_film_alone_has_every_file_that_begins_with_its_name(tmp_path):
+    _folder(tmp_path, "Film.mkv", "Film.2.srt", "Film.sv.srt", "Film.en.forced.srt", "Film.srt")
+    (tmp_path / "Subs").mkdir()
+    (tmp_path / "Subs" / "Film.2.srt").write_text(SRT)
+    assert _names(tmp_path, "Film.mkv") == [
+        "Film.2.srt", "Film.en.forced.srt", "Film.srt", "Film.sv.srt", "Film.2.srt"]
+
+
+def test_the_same_film_in_two_files_shares_its_subtitles(tmp_path):
+    _folder(tmp_path, "Film.mkv", "Film.mp4", "Film.sv.srt")
+    assert _names(tmp_path, "Film.mkv") == _names(tmp_path, "Film.mp4") == ["Film.sv.srt"]
