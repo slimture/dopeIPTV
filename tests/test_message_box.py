@@ -554,3 +554,22 @@ def test_a_test_drives_it_through_exec(app, monkeypatch):
     monkeypatch.setattr(MessageDialog, "exec", lambda self: 0)
     assert message_box.choose(None, "T", "W", OPTIONS, escape=3) == 3
     assert message_box.get_int(None, "T", "L", 7) == (7, False)
+
+
+def test_a_title_that_begins_in_latin_letters_stands_at_the_right_in_arabic():
+    """"yt-dlp is missing" stood at the far side from its own words."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QApplication
+
+    from dopeiptv.ui.message_box import MessageDialog
+    app = QApplication.instance() or QApplication([])
+    was = app.layoutDirection()
+    try:
+        app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        d = MessageDialog(None, "yt-dlp x", "y")
+        assert d.heading.text() == "\u200fyt-dlp x" and d.body.text() == "\u200fy"
+        assert d.heading.accessibleName() == d.windowTitle() == "yt-dlp x"
+        assert MessageDialog(None, "x").body.text() == ""
+    finally:
+        app.setLayoutDirection(was)
+    assert MessageDialog(None, "yt-dlp x").heading.text() == "yt-dlp x"

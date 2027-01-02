@@ -317,7 +317,8 @@ class MessageDialog(QDialog):
     # -- what it shows ----------------------------------------------------------------
 
     def _label(self, words: str, name: str) -> QLabel:
-        lbl = QLabel(breakable(words), self)
+        # "yt-dlp ..." begins where the window does, right to left too.
+        lbl = QLabel(("\u200f" if words and QApplication.isRightToLeft() else "") + breakable(words), self)
         lbl.setObjectName(name)
         # Words from outside (a provider's, a box's, a file's) are words.
         lbl.setTextFormat(Qt.TextFormat.PlainText)
