@@ -210,3 +210,47 @@ def test_when_a_file_was_finished_is_kept_for_the_newest_alone_and_lists_nothing
     assert r.ended_at("local", "/m/50.mkv") == 0
     r.record("vod", 7, pos=5300.0, dur=5400.0)
     assert r.ended_at("vod", 7) == 0
+
+
+def test_on_windows_a_file_s_place_is_one_however_its_path_is_written(monkeypatch):
+    """Kept under c:\\movies, finished as C:\\Movies: the place stayed."""
+    from dopeiptv.services import resume
+    low, high = "c:\\movies\\film.mkv", "C:\\Movies/Film.mkv"
+
+    def point(ts, pos=600):
+        return {"pos": pos, "dur": 5400, "ts": ts}
+
+    def store(kept):
+        return ResumeStore(FakeSettings({"resume_positions": json.dumps(kept)}), None)
+    old = {f"local:{low}": point(10), f"local:{high}": point(20, 900), "vod:A": point(1), "vod:a": point(2)}
+    monkeypatch.setattr(resume, "_ONE_SPELLING", True)
+    r = store(old)
+    assert r.positions("local") == [(high, 900.0, 5400.0, 20)], "the later stands"
+    assert r.saved_position(low, "local") == r.progress(high, "local")[0] == 900
+    assert len(r.positions("vod")) == 2
+    r.record("local", low, 1200, 5400)
+    assert [p[:2] for p in r.positions("local")] == [(low, 1200.0)]
+    again = ResumeStore(r._settings, None)
+    assert again.saved_position(high, "local") == 1200
+    again.record("local", high, 5300, 5400)
+    assert again.positions("local") == [] == ResumeStore(r._settings, None).positions("local")
+    r = store({f"local:{low}": point(10)})
+    r.clear("local", high)
+    assert r.positions("local") == [] and r.ended_at("local", high)
+    # Elsewhere two spellings are two files.
+    monkeypatch.setattr(resume, "_ONE_SPELLING", False)
+    r = store(old)
+    r.clear("local", low)
+    assert r.positions("local") == [(high, 900.0, 5400.0, 20)]
+
+
+def test_a_place_left_behind_under_another_spelling_goes_where_the_file_was_finished(monkeypatch):
+    from dopeiptv.services import resume
+    monkeypatch.setattr(resume, "_ONE_SPELLING", True)
+    monkeypatch.setattr(resume.os.path, "normcase", lambda p: p.replace("/", "\\").lower())
+    low, high = "c:\\movies\\film.mkv", "C:\\Movies\\Film.mkv"
+    r = ResumeStore(FakeSettings(), None)
+    r.record("local", high, 5300, 5400, at=50)
+    kept = {**json.loads(r._settings.value("resume_positions")),
+            f"local:{low}": {"pos": 600, "dur": 5400, "ts": 10}}
+    assert ResumeStore(FakeSettings({"resume_positions": json.dumps(kept)}), None).positions("local") == []

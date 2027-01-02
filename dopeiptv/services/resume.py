@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import ntpath
 import os
 import time
 from typing import Any
@@ -39,6 +40,19 @@ ENDED_MAX = 300
 def _ended_key(group: str, key: Any) -> str:
     path = os.path.normcase(os.path.normpath(str(key)))
     return _ENDED + hashlib.sha256(f"{group}:{path}".encode("utf-8", "replace")).hexdigest()[:24]
+
+
+#: Windows: a path is one file however its letters and slashes are written.
+#: Elsewhere two spellings are two files.
+_ONE_SPELLING = os.name == "nt"
+
+
+def _spelled(rkey: str) -> str:
+    """A kept key as two spellings of one file's compare: a file's own on
+    Windows, any other as it is."""
+    if not _ONE_SPELLING or not rkey.startswith("local:"):
+        return rkey
+    return "local:" + ntpath.normcase(ntpath.normpath(rkey[len("local:"):]))
 
 
 # Fields worth keeping in a resume snapshot so the "Continue watching" list
@@ -87,6 +101,8 @@ class ResumeStore:
                      else "resume_positions")
         self._raw: Any = None
         self._data: dict = {}
+        #: The key each file's point is kept under, by its one spelling.
+        self._under: dict[str, str] = {}
         self._fresh()
 
     def _fresh(self, look: bool = False) -> None:
@@ -115,6 +131,40 @@ class ResumeStore:
             data = None
         self._raw = raw
         self._data = data if isinstance(data, dict) else {}
+        self._one_each()
+
+    def _one_each(self) -> None:
+        """Points kept under several spellings of one file made one, the
+        later standing - none where the file was finished since."""
+        self._under = {}
+        if not _ONE_SPELLING:
+            return
+        for rkey in [k for k in self._data if str(k).startswith("local:")]:
+            one = _spelled(rkey)
+            had = self._under.get(one)
+            if had is not None and self._ts(had) > self._ts(rkey) \
+                    or 0 < self.ended_at("local", rkey[len("local:"):]) >= self._ts(rkey):
+                del self._data[rkey]
+                continue
+            if had is not None:
+                del self._data[had]
+            self._under[one] = rkey
+
+    def _kept_as(self, group: str | None, key: Any) -> str:
+        """The key the point of *group:key* is kept under, its own if none is."""
+        rkey = f"{group}:{key}"
+        return self._under.get(_spelled(rkey), rkey) if _ONE_SPELLING else rkey
+
+    def _take(self, group: str | None, key: Any) -> Any:
+        """The point of *group:key* taken out."""
+        rkey = self._kept_as(group, key)
+        self._under.pop(_spelled(rkey), None)
+        return self._data.pop(rkey, None)
+
+    def _put(self, rkey: str, entry: Any) -> None:
+        self._data[rkey] = entry
+        if _ONE_SPELLING and rkey.startswith("local:"):
+            self._under[_spelled(rkey)] = rkey
 
     def _write(self) -> None:
         text = json.dumps(self._data)
@@ -159,16 +209,17 @@ class ResumeStore:
                         entry["ctx"] = ctx
             else:
                 # Preserve any existing snapshot when we only have position.
-                old = self._data.get(rkey) or {}
+                old = self._data.get(self._kept_as(group, key)) or {}
                 if old.get("item"):
                     entry["item"] = old["item"]
                 if old.get("ctx"):
                     entry["ctx"] = old["ctx"]
-            self._data[rkey] = entry
+            self._take(group, key)
+            self._put(rkey, entry)
             if group == "local":
                 self._data.pop(_ended_key(group, key), None)
         else:
-            self._data.pop(rkey, None)
+            self._take(group, key)
             self._end(group, key, at)
         self._write()
 
@@ -254,14 +305,14 @@ class ResumeStore:
         """Drop a single resume point (e.g. 'Remove from Continue watching')."""
         self._fresh(look=True)
         rkey = f"{group}:{key}"
-        if self._data.pop(rkey, None) is not None:
+        if self._take(group, key) is not None:
             self._end(group, key)
             self._write()
         # Nor kept in the first profile's copy under the old name
         # (core/profiles.left_behind).
         from ..core.profiles import drop_left_behind
         drop_left_behind(self._settings, self._key,
-                         lambda d: {k: v for k, v in d.items() if k != rkey}
+                         lambda d: {k: v for k, v in d.items() if _spelled(str(k)) != _spelled(rkey)}
                          if isinstance(d, dict) else d)
 
     def moved(self, old: str, new: str, kind: str = "recording") -> None:
@@ -269,9 +320,9 @@ class ResumeStore:
         under its path, goes with it."""
         group = self._KIND_TO_GROUP.get(kind)
         self._fresh(look=True)
-        saved = self._data.pop(f"{group}:{old}", None)
+        saved = self._take(group, old)
         if saved is not None:
-            self._data[f"{group}:{new}"] = saved
+            self._put(f"{group}:{new}", saved)
             self._write()
 
     def _point(self, key: Any, kind: str) -> dict | None:
@@ -279,7 +330,7 @@ class ResumeStore:
         if not group or is_song(group, key):
             return None
         self._fresh()
-        saved = self._data.get(f"{group}:{key}")
+        saved = self._data.get(self._kept_as(group, key))
         return saved if isinstance(saved, dict) else None
 
     def saved_position(self, key, kind: str) -> float:
