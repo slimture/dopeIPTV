@@ -560,13 +560,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = open(os.devnull, "w")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
-    configure_logging()
-    from .core import player_exec
-    player_exec.own_core = _own_core
     # As the window's start has it (app.py): a file or a channel on its way out
     # takes the interpreter lock for every 16 KB, and waited out 5 ms for it
     # each time while the guide was read: 22 MB/s instead of some 300.
     sys.setswitchinterval(0.001 if sys.platform == "win32" else 0.0002)
+    configure_logging()
+    from .core import player_exec
+    player_exec.own_core = _own_core
     keep_running()
     terminal = any(a in TERMINAL for a in argv)
     # A throwaway demo server: everything in a folder of its own, said in

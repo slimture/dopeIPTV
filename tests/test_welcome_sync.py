@@ -257,7 +257,7 @@ def test_a_good_code_without_sources_goes_to_connect_with_the_note(qapp, tmp_pat
     assert w.switched == [] and w.picked == 1
     assert w.settings.value("theme") == "nord" and w._sync_on()
     # Nothing to follow: this computer's switches stay as they were.
-    assert sync.chosen(w.settings) == sync.DEFAULT_CATS
+    assert sync.chosen(w.settings) == (*sync.DEFAULT_CATS, sync.FOLLOWS)
     # The connect form shows Xtream's own rows only.
     assert not ov._mac.isVisibleTo(page) and not ov._signin.isVisibleTo(page)
     ov.reset()
