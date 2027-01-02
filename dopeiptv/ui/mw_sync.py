@@ -564,6 +564,11 @@ class _SyncMixin:
         if pid and applied.follows and getattr(self, "followed", None) is not None:
             self.followed.reload()
             self._follow_changed_elsewhere()
+        if applied.favorites and getattr(self, "_xs_favs", None):
+            # Every source's list keeps the other sources' stars: read again.
+            self._xs_favs = None
+            if getattr(self, "list_model", None) is not None:
+                self.list_model.refresh_all()
         if sync.GLOBAL_FP in applied.favorites:
             # Radio stations and web streams, which are no source's: the
             # profile's in use, read again.

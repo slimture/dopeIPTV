@@ -7,6 +7,7 @@ scoped per-playlist so each provider keeps its own data.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -252,6 +253,36 @@ def _dict_list(value: Any) -> list[dict]:
     return [x for x in value if isinstance(x, dict)]
 
 
+#: A settings file's path -> the file as it was when last read here.
+_READ: dict[str, tuple[int, int]] = {}
+
+
+def _file_stamp(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _stored(settings: Any, key: str) -> str:
+    """*key*'s text as the settings have it now, another process's change
+    among it: what a store that writes its list whole looks at before it
+    changes it. The file is read again (QSettings does so in ``sync`` alone)
+    only once it changed: a sync writes what waits to be written too, the
+    whole file for each of a hundred marks made in a row."""
+    sync, name = getattr(settings, "sync", None), getattr(settings, "fileName", None)
+    if callable(sync) and callable(name):
+        path = str(name())
+        stamp = _file_stamp(path)
+        if stamp is not None and stamp != _READ.get(path):
+            sync()
+            stamp = _file_stamp(path)
+            if stamp is not None:
+                _READ[path] = stamp
+    return str(settings.value(key, "") or "")
+
+
 class FavoriteStore:
     """Favorites in user-defined groups, persisted via QSettings.
 
@@ -259,15 +290,20 @@ class FavoriteStore:
     (``stream_id``) and series (``series_id``) - each with the same default
     bucket + optional user folders + parental-lock support. The ``id_key``
     selects which provider field identifies an item so the same code drives
-    all three."""
+    all three. Another store may be open on the same key (sync's, a second
+    window's): every change is made to what is stored then."""
 
     def __init__(self, settings: QSettings, key: str = "favorites",
                  id_key: str = "stream_id") -> None:
         self.settings = settings
         self.key = key
         self.id_key = id_key
+        self._read(str(settings.value(key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            raw = json.loads(settings.value(key, "") or "{}")
+            raw = json.loads(text or "{}")
         except Exception:
             raw = {}
         if not isinstance(raw, dict):
@@ -278,6 +314,13 @@ class FavoriteStore:
         self.groups: dict[str, list[dict]] = {
             str(g): self._unique(items)
             for g, items in raw.items() if isinstance(items, list)}
+
+    def _current(self) -> None:
+        """What is stored, where something else wrote it since."""
+        text = _stored(self.settings, self.key)
+        if text != self._text:
+            self._read(text)
+            self.version += 1
 
     def _row_id(self, item: dict) -> str | None:
         # A provider may return 42 or "42". Match sync's text identity
@@ -319,7 +362,8 @@ class FavoriteStore:
         FavoriteStore.edits += 1
 
     def _save(self) -> None:
-        self.settings.setValue(self.key, json.dumps(self.groups))
+        self._text = json.dumps(self.groups)
+        self.settings.setValue(self.key, self._text)
         self.version += 1
         if self.on_change is not None:
             try:
@@ -349,6 +393,7 @@ class FavoriteStore:
     _order: list[str] = []
 
     def add(self, group: str, item: dict) -> None:
+        self._current()
         items = self.groups.setdefault(group, [])
         ident = self._row_id(item)
         if not any(self._row_id(x) == ident for x in items):
@@ -358,6 +403,7 @@ class FavoriteStore:
     def add_all(self, found: Any) -> int:
         """Every row of *found* (folder -> rows) filed in its folder, each
         once there, saved once; how many were new."""
+        self._current()
         added = 0
         for group, rows in found.items():
             items = self.groups.setdefault(str(group), [])
@@ -377,6 +423,7 @@ class FavoriteStore:
 
     def remove_all(self, idents: Iterable[Any], group: str | None = None) -> None:
         """One pass and one write for a selection of favourites."""
+        self._current()
         removed = {str(i) if i is not None else None for i in idents}
         for g in ([group] if group else list(self.groups)):
             if g not in self.groups:
@@ -393,6 +440,7 @@ class FavoriteStore:
         source = source or FAV_DEFAULT_GROUP
         if source == target:
             return
+        self._current()
         dest = self.groups.setdefault(target, [])
         have = {self._row_id(x) for x in dest}
         moved: set[str] = set()
@@ -413,6 +461,7 @@ class FavoriteStore:
         """Put the listed items of *group* in the given order. They take the
         slots they already held, so rows the view did not show (hidden
         channels) keep their place among the rest."""
+        self._current()
         rows = self.groups.get(group)
         if not rows:
             return
@@ -453,6 +502,7 @@ class FavoriteStore:
         return list(cached[1].get(str(ident), ()))
 
     def remove_group(self, group: str) -> None:
+        self._current()
         self.groups.pop(group, None)
         if group in self.locked_groups():
             self.set_group_locked(group, False)
@@ -463,6 +513,7 @@ class FavoriteStore:
     def ensure_group(self, group: str) -> None:
         """Create an empty folder so it shows in the sidebar before anything
         is filed into it."""
+        self._current()
         self.groups.setdefault(group, [])
         self._save()
 
@@ -471,6 +522,7 @@ class FavoriteStore:
         over. Renaming onto a folder that exists merges the two, and an item
         that was in both is filed there once."""
         new = (new or "").strip()
+        self._current()
         if old not in self.groups or not new or new == old:
             return
         dest = self.groups.setdefault(new, [])
@@ -615,8 +667,12 @@ class HistoryStore:
     def __init__(self, settings: QSettings, key: str = "history") -> None:
         self.settings = settings
         self.key = key
+        self._read(str(settings.value(key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            raw = json.loads(settings.value(key, "") or "[]")
+            raw = json.loads(text or "[]")
         except Exception:
             raw = []
         if not isinstance(raw, list):
@@ -649,9 +705,16 @@ class HistoryStore:
         if fixed:
             self._save()
 
+    def _current(self) -> None:
+        """What is stored, where something else wrote it since - sync, while
+        a cast still held this store for the play it was to note."""
+        text = _stored(self.settings, self.key)
+        if text != self._text:
+            self._read(text)
+
     def _save(self) -> None:
-        self.settings.setValue(self.key,
-                               json.dumps(self.entries[:self.MAX_ENTRIES]))
+        self._text = json.dumps(self.entries[:self.MAX_ENTRIES])
+        self.settings.setValue(self.key, self._text)
 
     def add(self, url: str, title: str, icon_url: str | None,
             key: str, kind: str, extra: dict | None = None) -> None:
@@ -659,6 +722,7 @@ class HistoryStore:
         # going on after it ends (a live channel's reconnect starts it again).
         if not url or privacy.playback_private(kind, key):
             return
+        self._current()
         # str() both sides: providers mix int and str ids, and a key that
         # round-tripped through JSON elsewhere may come back the other type -
         # a raw == then missed and the same title stacked up as duplicates.
@@ -683,6 +747,7 @@ class HistoryStore:
         def stays(e: Any) -> bool:
             return not (isinstance(e, dict) and str(e.get("_key")) == str(key)
                         and e.get("_kind") == kind)
+        self._current()
         self.entries = [e for e in self.entries if stays(e)]
         self._save()
         self._drop_left_behind(stays)
@@ -771,19 +836,30 @@ class CategoryOverrides:
                  key: str = "category_overrides") -> None:
         self.settings = settings
         self.key = key
+        self._read(str(settings.value(key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            self.data: dict[str, dict] = json.loads(
-                settings.value(key, "") or "{}")
+            self.data: dict[str, dict] = json.loads(text or "{}")
         except Exception:
             self.data = {}
         if not isinstance(self.data, dict):
             self.data = {}
         # The source's hidden categories for its clients (core/source_load.py):
         # their rows are kept nowhere.
-        source_load.note_overrides(key, self.data)
+        source_load.note_overrides(self.key, self.data)
+
+    def _current(self) -> None:
+        """What is stored, where another window wrote it since: a lock set
+        there is not taken off again by a name given here."""
+        text = _stored(self.settings, self.key)
+        if text != self._text:
+            self._read(text)
 
     def _save(self) -> None:
-        self.settings.setValue(self.key, json.dumps(self.data))
+        self._text = json.dumps(self.data)
+        self.settings.setValue(self.key, self._text)
         source_load.note_overrides(self.key, self.data)
 
     def get(self, mode: str, cid: str | int) -> dict:
@@ -795,6 +871,7 @@ class CategoryOverrides:
     def update_many(self, mode: str, cids: Iterable[str | int],
                     **fields: Any) -> None:
         """The same change to many categories, saved once."""
+        self._current()
         for cid in cids:
             entry = self.data.setdefault(mode, {}).setdefault(str(cid), {})
             entry.update(fields)
@@ -941,21 +1018,33 @@ class ChannelOverrides:
                  key: str = "channel_overrides") -> None:
         self.settings = settings
         self.key = key
+        self._read(str(settings.value(key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            self.data: dict[str, dict] = json.loads(
-                settings.value(key, "") or "{}")
+            self.data: dict[str, dict] = json.loads(text or "{}")
         except Exception:
             self.data = {}
         if not isinstance(self.data, dict):
             self.data = {}
 
+    def _current(self) -> None:
+        """What is stored, where another window wrote it since: what was
+        hidden or named there stays so."""
+        text = _stored(self.settings, self.key)
+        if text != self._text:
+            self._read(text)
+
     def _save(self) -> None:
-        self.settings.setValue(self.key, json.dumps(self.data))
+        self._text = json.dumps(self.data)
+        self.settings.setValue(self.key, self._text)
 
     def get(self, mode: str, key: str) -> dict:
         return self.data.get(mode, {}).get(str(key), {})
 
     def update(self, mode: str, key: str, **fields: Any) -> None:
+        self._current()
         entry = self.data.setdefault(mode, {}).setdefault(str(key), {})
         entry.update(fields)
         if not any(entry.values()):
@@ -985,6 +1074,7 @@ class ChannelOverrides:
             e.get("name") for e in d.values() if isinstance(e, dict))
 
     def reset_mode(self, mode: str) -> None:
+        self._current()
         self.data.pop(mode, None)
         self._save()
 
@@ -998,12 +1088,8 @@ class PlaylistStore:
 
     def __init__(self, settings: QSettings) -> None:
         self.settings = settings
-        try:
-            data = json.loads(settings.value("playlists", "") or "[]")
-        except Exception:
-            data = []
-        self.items: list[dict] = ([p for p in data if isinstance(p, dict)]
-                                  if isinstance(data, list) else [])
+        self.items: list[dict] = []
+        self._read(str(settings.value("playlists", "") or ""))
         self.active_id: str = settings.value("active_playlist", "")
         if not self.items:
             server = settings.value("server", "")
@@ -1024,8 +1110,26 @@ class PlaylistStore:
         # dopeiptv.org (core/site_out.py) before any client is made.
         site_out.learn(self.items, settings)
 
+    def _read(self, text: str) -> None:
+        self._text = text
+        try:
+            data = json.loads(text or "[]")
+        except Exception:
+            data = []
+        self.items = ([p for p in data if isinstance(p, dict)]
+                      if isinstance(data, list) else [])
+
+    def _current(self) -> None:
+        """The sources as they are stored, where another window wrote them
+        since: one added there stays when something is changed here."""
+        text = _stored(self.settings, "playlists")
+        if text != self._text:
+            self._read(text)
+            site_out.learn(self.items)
+
     def _save(self) -> None:
-        self.settings.setValue("playlists", json.dumps(self.items))
+        self._text = json.dumps(self.items)
+        self.settings.setValue("playlists", self._text)
         self.settings.setValue("active_playlist", self.active_id)
         site_out.learn(self.items)
 
@@ -1062,6 +1166,7 @@ class PlaylistStore:
             self.items[0] if self.items else None)
 
     def add(self, playlist: dict) -> dict:
+        self._current()
         playlist.setdefault("id", uuid.uuid4().hex[:8])
         self.items.append(playlist)
         if not self.active_id:
@@ -1069,7 +1174,14 @@ class PlaylistStore:
         self._save()
         return playlist
 
+    def replace(self, new: dict) -> None:
+        """*new* in the place of the playlist with its id."""
+        self._current()
+        self.items = [new if p.get("id") == new.get("id") else p for p in self.items]
+        self._save()
+
     def update(self, pid: str, **fields: Any) -> None:
+        self._current()
         p = self.get(pid)
         if p:
             p.update(fields)
@@ -1078,12 +1190,14 @@ class PlaylistStore:
     def remove(self, pid: str) -> None:
         from . import guide_files
         guide_files.choose(self.settings, {"id": pid}, "")
+        self._current()
         self.items = [p for p in self.items if p.get("id") != pid]
         if self.active_id == pid:
             self.active_id = self.items[0]["id"] if self.items else ""
         self._save()
 
     def set_active(self, pid: str) -> None:
+        self._current()
         if self.get(pid):
             self.active_id = pid
             self._save()
@@ -1167,6 +1281,7 @@ class PlaylistStore:
     def reorder(self, pids: list[str]) -> None:
         """Put the playlists in the order of *pids* (dragged in Settings).
         One that is not named keeps its turn after the named ones."""
+        self._current()
         by_id = {p.get("id"): p for p in self.items}
         ordered = [by_id[i] for i in dict.fromkeys(pids) if i in by_id]
         named = {p.get("id") for p in ordered}
@@ -1305,11 +1420,11 @@ class WatchedStore(_BySource):
         return out
 
     def _load(self) -> None:
-        raw = self.settings.value("trakt_watched_cache", "") or ""
-        if not raw:
+        self._text = str(self.settings.value("trakt_watched_cache", "") or "")
+        if not self._text:
             return
         try:
-            data = json.loads(raw)
+            data = json.loads(self._text)
         except (ValueError, TypeError):
             return
         # One malformed value in a hand-edited or half-written cache used to
@@ -1342,6 +1457,12 @@ class WatchedStore(_BySource):
         except (ValueError, TypeError):
             self.last_sync_at = 0
 
+    def _current(self) -> None:
+        """What is stored, where another window wrote it since."""
+        if _stored(self.settings, "trakt_watched_cache") != self._text:
+            self._empty()
+            self._load()
+
     def _save(self) -> None:
         def dump_eps(eps):
             return {str(k): sorted(v) for k, v in eps.items()}
@@ -1364,8 +1485,8 @@ class WatchedStore(_BySource):
                                   for k, v in self.trakt_show_titles.items()},
             "last_sync_at": self.last_sync_at,
         }
-        self.settings.setValue("trakt_watched_cache",
-                               json.dumps(payload, separators=(",", ":")))
+        self._text = json.dumps(payload, separators=(",", ":"))
+        self.settings.setValue("trakt_watched_cache", self._text)
 
     # -- Trakt-sync layer ----------------------------------------------------
 
@@ -1376,6 +1497,7 @@ class WatchedStore(_BySource):
         """Rebuild the Trakt layer from a fresh sync payload. Leaves the
         local layer untouched. The optional title maps (tmdb id -> title)
         let the Watched list name a row without a TMDB lookup."""
+        self._current()
         self.trakt_movies = set(movies)
         self.trakt_episodes = {
             sid: {(s, e) for s, e in pairs}
@@ -1401,6 +1523,7 @@ class WatchedStore(_BySource):
     # -- local layer (right-click 'Mark as watched (local)') -----------------
 
     def mark_movie_local(self, tmdb_id: int) -> None:
+        self._current()
         self.local_movies.add(int(tmdb_id))
         self._save()
 
@@ -1408,6 +1531,7 @@ class WatchedStore(_BySource):
         """Remove from BOTH layers so the badge disappears immediately.
         The next Trakt sync will re-add it if it's still on Trakt - the
         caller decides whether to also POST /sync/history/remove."""
+        self._current()
         tid = int(tmdb_id)
         self.trakt_movies.discard(tid)
         self.local_movies.discard(tid)
@@ -1415,6 +1539,7 @@ class WatchedStore(_BySource):
 
     def mark_episode_local(self, show_tmdb_id: int,
                            season: int, episode: int) -> None:
+        self._current()
         eps = self.local_episodes.setdefault(int(show_tmdb_id), set())
         eps.add((int(season), int(episode)))
         self._save()
@@ -1425,6 +1550,7 @@ class WatchedStore(_BySource):
         """Several episodes marked at once, saved once: a series' whole mark
         turned into marks of their own (TMDB's season and number where the
         show is known, else the episodes' own ids)."""
+        self._current()
         known = bool(pairs) and isinstance(show_tmdb_id, int)
         if known and isinstance(show_tmdb_id, int):
             eps = self.local_episodes.setdefault(show_tmdb_id, set())
@@ -1455,6 +1581,7 @@ class WatchedStore(_BySource):
         """A local movie mark has been accepted by Trakt: promote it to
         the Trakt layer so the next sync's pull keeps it and we never
         POST it a second time (which would add a duplicate watch)."""
+        self._current()
         tid = int(tmdb_id)
         self.local_movies.discard(tid)
         self.trakt_movies.add(tid)
@@ -1462,6 +1589,7 @@ class WatchedStore(_BySource):
 
     def mark_episode_synced(self, show_tmdb_id: int,
                             season: int, episode: int) -> None:
+        self._current()
         sid = int(show_tmdb_id)
         key = (int(season), int(episode))
         eps = self.local_episodes.get(sid)
@@ -1474,6 +1602,7 @@ class WatchedStore(_BySource):
 
     def unmark_episode(self, show_tmdb_id: int,
                        season: int, episode: int) -> None:
+        self._current()
         sid = int(show_tmdb_id)
         key = (int(season), int(episode))
         for layer in (self.trakt_episodes, self.local_episodes):
@@ -1537,10 +1666,12 @@ class WatchedStore(_BySource):
         return used in own or not any(s in there for s in own)
 
     def mark_movie_local_by_stream(self, stream_id: int, source: str | None = None) -> None:
+        self._current()
         self._mark_stream("movie", self.local_movie_streams, int(stream_id), source)
         self._save()
 
     def unmark_movie_by_stream(self, stream_id: int, source: str | None = None) -> None:
+        self._current()
         self._unmark_stream("movie", self.local_movie_streams, int(stream_id), source)
         self._save()
 
@@ -1549,16 +1680,19 @@ class WatchedStore(_BySource):
         return self._stream_marked("movie", self.local_movie_streams, stream_id, source)
 
     def mark_series_local_by_stream(self, series_id: int, source: str | None = None) -> None:
+        self._current()
         self._mark_stream("series", self.local_series_streams, int(series_id), source)
         self._save()
 
     # -- whole-show 'seen the series' marks (tmdb-keyed, push to Trakt) --------
 
     def mark_show_local(self, show_tmdb_id: int) -> None:
+        self._current()
         self.local_shows.add(int(show_tmdb_id))
         self._save()
 
     def unmark_show(self, show_tmdb_id: int) -> None:
+        self._current()
         tid = int(show_tmdb_id)
         self.local_shows.discard(tid)
         self.synced_shows.discard(tid)
@@ -1569,12 +1703,14 @@ class WatchedStore(_BySource):
         return sorted(self.local_shows - self.synced_shows)
 
     def mark_show_synced(self, show_tmdb_id: int) -> None:
+        self._current()
         tid = int(show_tmdb_id)
         self.local_shows.add(tid)
         self.synced_shows.add(tid)
         self._save()
 
     def unmark_series_by_stream(self, series_id: int, source: str | None = None) -> None:
+        self._current()
         self._unmark_stream("series", self.local_series_streams, int(series_id), source)
         self._save()
 
@@ -1583,16 +1719,19 @@ class WatchedStore(_BySource):
         return self._stream_marked("series", self.local_series_streams, series_id, source)
 
     def mark_episode_local_by_stream(self, episode_id: int) -> None:
+        self._current()
         self._mark_stream("episode", self.local_episode_streams, int(episode_id))
         self._save()
 
     def unmark_episode_by_stream(self, episode_id: int) -> None:
+        self._current()
         self._unmark_stream("episode", self.local_episode_streams, int(episode_id))
         self._save()
 
     def unmark_episodes_by_stream(self, episode_ids: list[int]) -> None:
         """Several episodes' own marks lifted at once, saved once (a whole
         series unmarked)."""
+        self._current()
         ids = {int(i) for i in episode_ids} & self.local_episode_streams
         if ids:
             for i in ids:
@@ -1633,6 +1772,7 @@ class WatchedStore(_BySource):
                        tmdb_id: int | None) -> None:
         """Record (or refresh) a locally-watched movie/series snapshot -
         one row per title. kind is 'vod' or 'series'."""
+        self._current()
         ident = (item.get("stream_id") if kind == "vod"
                  else item.get("series_id"))
         self.local_items = [
@@ -1643,6 +1783,7 @@ class WatchedStore(_BySource):
 
     def remove_local_item(self, kind: str, tmdb_id: int | None,
                           ident, source: str | None = None) -> None:
+        self._current()
         self.local_items = [
             x for x in self.local_items
             if not self._same_item(x, kind, tmdb_id, ident, source)]
@@ -1651,7 +1792,7 @@ class WatchedStore(_BySource):
     def local_watched_items(self) -> list[dict]:
         return list(self.local_items)
 
-    def clear(self) -> None:
+    def _empty(self) -> None:
         self.trakt_movies = set()
         self.local_movies = set()
         self.trakt_episodes = {}
@@ -1666,6 +1807,10 @@ class WatchedStore(_BySource):
         self.trakt_movie_titles = {}
         self.trakt_show_titles = {}
         self.last_sync_at = 0
+
+    def clear(self) -> None:
+        self._empty()
+        self._text = ""
         self.settings.remove("trakt_watched_cache")
 
 
@@ -1695,11 +1840,11 @@ class WatchlistStore(_BySource):
         self._load()
 
     def _load(self) -> None:
-        raw = self.settings.value("trakt_watchlist_cache", "") or ""
-        if not raw:
+        self._text = str(self.settings.value("trakt_watchlist_cache", "") or "")
+        if not self._text:
             return
         try:
-            data = json.loads(raw)
+            data = json.loads(self._text)
         except (ValueError, TypeError):
             return
         if not isinstance(data, dict):
@@ -1716,6 +1861,12 @@ class WatchlistStore(_BySource):
         except (ValueError, TypeError):
             self.last_sync_at = 0
 
+    def _current(self) -> None:
+        """What is stored, where another window wrote it since."""
+        if _stored(self.settings, "trakt_watchlist_cache") != self._text:
+            self._empty()
+            self._load()
+
     def _save(self) -> None:
         payload = {
             "movies": self.movies,
@@ -1726,14 +1877,15 @@ class WatchlistStore(_BySource):
             "been_shows": sorted(self.been_shows),
             "last_sync_at": self.last_sync_at,
         }
-        self.settings.setValue("trakt_watchlist_cache",
-                               json.dumps(payload, separators=(",", ":")))
+        self._text = json.dumps(payload, separators=(",", ":"))
+        self.settings.setValue("trakt_watchlist_cache", self._text)
 
     # -- Trakt-sync layer ---------------------------------------------------
 
     def replace(self, movies: list[int], shows: list[int]) -> None:
         """Rebuild the known-on-Trakt sets. Doesn't touch the item
         snapshots the user added locally - that's a separate concern."""
+        self._current()
         self.trakt_movies = set(movies)
         self.trakt_shows = set(shows)
         self.been_movies = (self.been_movies | self.trakt_movies) & {
@@ -1745,6 +1897,7 @@ class WatchlistStore(_BySource):
 
     def forget_account(self) -> None:
         """Signed out: the next account has had none of it."""
+        self._current()
         self.been_movies, self.been_shows = set(), set()
         self._save()
 
@@ -1794,6 +1947,7 @@ class WatchlistStore(_BySource):
 
 
     def add_movie_local(self, item: dict, tmdb_id: int | None) -> None:
+        self._current()
         if self.has_movie(tmdb_id, item.get("stream_id"), item.get("_source")):
             return
         self.movies.insert(0, self._make_entry(item, tmdb_id))
@@ -1801,6 +1955,7 @@ class WatchlistStore(_BySource):
         self._save()
 
     def add_show_local(self, item: dict, tmdb_id: int | None) -> None:
+        self._current()
         if self.has_show(tmdb_id, item.get("series_id"), item.get("_source")):
             return
         self.shows.insert(0, self._make_entry(item, tmdb_id))
@@ -1824,15 +1979,18 @@ class WatchlistStore(_BySource):
         return movies, shows
 
     def mark_movie_synced(self, tmdb_id: int) -> None:
+        self._current()
         self.trakt_movies.add(int(tmdb_id))
         self._save()
 
     def mark_show_synced(self, tmdb_id: int) -> None:
+        self._current()
         self.trakt_shows.add(int(tmdb_id))
         self._save()
 
     def remove_movie(self, tmdb_id: int | None,
                      stream_id: int | None = None, source: str | None = None) -> None:
+        self._current()
         if isinstance(tmdb_id, int):
             self.trakt_movies.discard(tmdb_id)
         self.movies = [m for m in self.movies
@@ -1841,13 +1999,14 @@ class WatchlistStore(_BySource):
 
     def remove_show(self, tmdb_id: int | None,
                     stream_id: int | None = None, source: str | None = None) -> None:
+        self._current()
         if isinstance(tmdb_id, int):
             self.trakt_shows.discard(tmdb_id)
         self.shows = [s for s in self.shows
                       if not self._match(s, tmdb_id, stream_id, source)]
         self._save()
 
-    def clear(self) -> None:
+    def _empty(self) -> None:
         self.movies = []
         self.shows = []
         self.trakt_movies = set()
@@ -1855,6 +2014,10 @@ class WatchlistStore(_BySource):
         self.been_movies = set()
         self.been_shows = set()
         self.last_sync_at = 0
+
+    def clear(self) -> None:
+        self._empty()
+        self._text = ""
         self.settings.remove("trakt_watchlist_cache")
 
 
@@ -1932,7 +2095,7 @@ class FollowedSeriesStore:
     def _current(self) -> None:
         """What is stored, where something else wrote it since (sync): a
         provider's answer that comes after never puts the old list back."""
-        if str(self.settings.value(self._key, "") or "") != self._text:
+        if _stored(self.settings, self._key) != self._text:
             self.reload()
 
     def take(self, came: Collection[str], went: Collection[str]) -> bool:

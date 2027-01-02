@@ -493,6 +493,7 @@ class _WebStreamsMixin:
         name = " ".join((name or "").split())
         if not ok or not name:
             return
+        self.web_favs._current()
         for items in self.web_favs.groups.values():
             for row in items:
                 if row.get("url") == url:

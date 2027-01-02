@@ -445,6 +445,17 @@ nine = w.list_model.items()[row_of("Nordic Nine")]
 w._xs_toggle_favorite(nine)
 assert FavoriteStore(w._own(s), "favorites_b").is_favorite(9)
 assert not w.favs.is_favorite(9) and w.is_favorite_item(nine, "live")
+# Sync took another computer's star for Nordic: shown at once, and the next
+# star set here does not take it away again.
+from dopeiptv.core import sync as _sync
+FavoriteStore(w._own(s), "favorites_b").add("all", {"stream_id": 8, "name": "Vegas Nordic"})
+w._sync_show_applied(_sync.Applied(favorites={"b"}))
+assert w.is_favorite_item(w.list_model.items()[row_of("Vegas Nordic")], "live")
+w._xs_toggle_favorite(nine)
+w._xs_toggle_favorite(nine)
+assert {x["stream_id"] for x in FavoriteStore(w._own(s), "favorites_b").items()} == {8, 9}
+FavoriteStore(w._own(s), "favorites_b").remove(8)
+w._xs_favs = None
 w._context_menu(w.listw.visualRect(w.list_model.index(row_of("Nordic Nine"))).center())
 assert menus[-1][1] == tr("ctx_remove_from_favorites")
 w._context_menu(w.listw.visualRect(w.list_model.index(0)).center())   # a heading: none

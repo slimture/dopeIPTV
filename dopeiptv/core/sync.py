@@ -1103,12 +1103,11 @@ def _still_waits(p: Any, waits: dict[str, Any]) -> list[str]:
             if name in waits and any(_plain(waits.get(k)) != _plain(here.get(k)) for k in why)]
 
 
-def _put(store: Any, p: dict, new: dict) -> None:
-    """*new* in the place of playlist *p*. A new dict, not this one changed:
+def _put(store: Any, new: dict) -> None:
+    """*new* in the place of the playlist with its id. A new dict, not this one changed:
     the playlist in use is held by what plays now, which goes on as it was
     until the next start."""
-    store.items[store.items.index(p)] = new
-    store.update(str(new.get("id")))
+    store.replace(new)
 
 
 def _hold(ctx: Context, pid: str, waits: dict[str, Any], out: Applied) -> None:
@@ -1243,7 +1242,7 @@ def take_held(store: Any, held: dict[str, dict[str, Any]],
         p = store.get(pid) if store is not None else None
         if not isinstance(p, dict):
             continue
-        _put(store, p, _with_held(p, waits))
+        _put(store, _with_held(p, waits))
         done.add(pid)
     if done:
         log.info("sync: connection settings from the copy taken for %d playlist(s), "
@@ -2142,7 +2141,7 @@ def _apply_sources(ctx: Context, new: dict[str, Any], old: dict[str, Any],
         if not isinstance(v.get("options", {}), dict):
             out.mended.add(_eid("s", e))
         if _canon(dict(taken, id=pid)) != _canon(p):
-            _put(store, p, dict(taken, id=pid))
+            _put(store, dict(taken, id=pid))
             out.sources = True
     # The newest first: of two entries of one playlist, its later login.
     for e, v in sorted(wanted.items(), key=lambda kv: -when(kv[0])):

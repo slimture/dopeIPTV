@@ -589,3 +589,87 @@ def test_a_renewals_answer_lands_only_on_the_sign_in_it_renewed():
     old.drop("tok", "ref", "slug")
     assert not new.put({"tok": "late", "ref": "r3"}, since=since)
     assert new.value("tok") is None and "tok" not in s and "slug" not in s
+
+
+def _two(tmp_path):
+    from PyQt6.QtCore import QSettings
+    return QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+
+
+def test_a_change_is_made_to_what_is_stored_by_then(tmp_path):
+    """Two stores open on one key - a window's and sync's - never put each
+    other's rows back or away."""
+    s = _two(tmp_path)
+    here = FavoriteStore(s, "favorites_p")
+    here.add("all", {"stream_id": 1})
+    calls = [lambda: here.add("all", {"stream_id": 2}),
+             lambda: here.add_all({"Kids": [{"stream_id": 3}]}),
+             lambda: here.remove(2), lambda: here.ensure_group("Empty"),
+             lambda: here.rename_group("Kids", "Small"),
+             lambda: here.move([{"stream_id": 1}], "Small"),
+             lambda: here.reorder("Small", [1, 3]), lambda: here.remove_group("Empty")]
+    for n, change in enumerate(calls):
+        seen = here.version
+        FavoriteStore(s, "favorites_p").add("There", {"stream_id": 100 + n})
+        change()
+        rows = FavoriteStore(s, "favorites_p").items("There")
+        assert [r["stream_id"] for r in rows] == list(range(100, 101 + n)), n
+        assert here.folders_of(100 + n) == ["There"] and here.version > seen
+
+    old = HistoryStore(s, "history_p")
+    HistoryStore(s, "history_p").add("http://h/a", "A", None, "a", "live")
+    old.add("http://h/b", "B", None, "b", "live")           # a cast noted late
+    assert [e["_key"] for e in HistoryStore(s, "history_p").items()] == ["b", "a"]
+    HistoryStore(s, "history_p").add("http://h/c", "C", None, "c", "live")
+    old.remove("b", "live")
+    assert [e["_key"] for e in HistoryStore(s, "history_p").items()] == ["c", "a"]
+
+
+_OTHER_WINDOW = """
+import sys
+from PyQt6.QtCore import QSettings
+from dopeiptv.core.stores import (CategoryOverrides, ChannelOverrides, FavoriteStore,
+                                  PlaylistStore, WatchedStore, WatchlistStore)
+s = QSettings(sys.argv[1], QSettings.Format.IniFormat)
+PlaylistStore(s).add({"id": "new", "name": "New", "server": "http://new"})
+CategoryOverrides(s, "category_overrides_p").update("live", "7", locked=True)
+ChannelOverrides(s, "channel_overrides_p").update("live", "7", hidden=True)
+FavoriteStore(s, "favorites_p").add("all", {"stream_id": 7})
+WatchedStore(s).mark_movie_local(7)
+WatchlistStore(s).add_movie_local({"stream_id": 7, "name": "Seven"}, 7)
+s.sync()
+"""
+
+
+def test_a_second_window_of_its_own_process_loses_nothing(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from dopeiptv.core.stores import CategoryOverrides, ChannelOverrides, PlaylistStore
+    s = _two(tmp_path)
+    sources = PlaylistStore(s)
+    sources.add({"id": "p", "name": "P", "server": "http://p"})
+    cats = CategoryOverrides(s, "category_overrides_p")
+    chans = ChannelOverrides(s, "channel_overrides_p")
+    favs = FavoriteStore(s, "favorites_p")
+    watched, later = WatchedStore(s), WatchlistStore(s)
+    s.sync()
+    subprocess.run([sys.executable, "-c", _OTHER_WINDOW, str(tmp_path / "s.ini")],
+                   check=True, timeout=60, cwd=Path(__file__).resolve().parent.parent)
+    sources.set_active("p")
+    sources.update("p", name="Renamed")
+    cats.update("live", "1", name="One")
+    chans.update("live", "1", name="One")
+    favs.add("all", {"stream_id": 1})
+    watched.mark_movie_local(1)
+    later.add_movie_local({"stream_id": 1, "name": "One"}, 1)
+    s.sync()
+    kept = _two(tmp_path)
+    assert [p["name"] for p in PlaylistStore(kept).items] == ["Renamed", "New"]
+    assert sources.active_id == "p"
+    assert CategoryOverrides(kept, "category_overrides_p").is_locked("live", "7")
+    assert ChannelOverrides(kept, "channel_overrides_p").is_hidden("live", "7")
+    assert [r["stream_id"] for r in FavoriteStore(kept, "favorites_p").items()] == [7, 1]
+    assert WatchedStore(kept).local_movies == {1, 7} == watched.local_movies
+    assert [m["stream_id"] for m in WatchlistStore(kept).movies] == [1, 7]
