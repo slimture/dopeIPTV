@@ -280,7 +280,7 @@ def test_fuzz_guide_texts(tmp_path):
 
 def test_fuzz_gunzip_gently():
     parts = [gzip.compress(b"<tv>" + b"x" * 5000 + b"</tv>", mtime=0), gzip.compress(b"a", mtime=0) * 3,
-             gzip.compress(b"\x00" * 300_000, mtime=0)]
+             gzip.compress(b"\x00" * 300_000, mtime=0), gzip.compress(b"", mtime=0) * 200 + b"\0" * 9]
 
     def target(data: bytes) -> bytes:
         out = epg.gunzip_gently(data, limit=200_000)
@@ -288,6 +288,21 @@ def test_fuzz_gunzip_gently():
         return out
     fz.fuzz("gunzip", target, lambda rng: fz.mutate_bytes(rng, rng.choice(parts), others=parts),
             allowed=(zlib.error, epg.GuideTooLarge), seeds=parts)
+
+
+@pytest.mark.parametrize("held", [b"", b"x"])
+def test_a_guide_of_many_gzip_members_takes_linear_time(tmp_path, held):
+    """What zlib hands back at a member's end was joined with the whole rest
+    of the file: a few MB of small members held the guide for minutes."""
+    from dopeiptv.services import share
+    member = gzip.compress(held, mtime=0)
+    path = tmp_path / "g.gz"
+
+    def shared(data: bytes) -> None:
+        path.write_bytes(data)
+        assert b"".join(share.plain_chunks(str(path))) == held * (len(data) // len(member))
+    for run in (epg.gunzip_gently, epg.whole_guide, shared):
+        fz.linear(run, lambda n: member * n, 4000)
 
 
 class _Answer:

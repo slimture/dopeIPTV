@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from xml.parsers import expat
 
-from ..core import app_folders, safe_xml, tagless
+from ..core import app_folders, gunzip, safe_xml, tagless
 from ..core.log import log
 from ..core.source_files import file_part
 from . import epg_meta
@@ -220,29 +220,14 @@ def gunzip_gently(data: bytes, limit: int | None = None) -> bytes:
     limit = GUIDE_UNPACKED_MAX if limit is None else limit
     out: list[bytes] = []
     size = 0
-    view = memoryview(data)
-    while len(view):
-        d = zlib.decompressobj(31)
-        pos = 0
-        while not d.eof:
-            if d.unconsumed_tail:
-                piece = d.decompress(d.unconsumed_tail, _ZLIB_OUT)
-            else:
-                if pos >= len(view):
-                    raise zlib.error("compressed data ends early")
-                piece = d.decompress(view[pos:pos + _ZLIB_STEP], _ZLIB_OUT)
-                pos += _ZLIB_STEP
-            size += len(piece)
-            if size > limit:
-                log.warning("EPG: a gzipped guide unpacks to more than %d MB "
-                            "(GUIDE_UNPACKED_MAX) - refused; no real guide is this large",
-                            limit >> 20)
-                raise GuideTooLarge(f"the guide unpacks to more than {limit >> 20} MB")
-            out.append(piece)
-        rest = d.unused_data + bytes(view[pos:])
-        if rest[:2] != b"\x1f\x8b":
-            break           # padding after the last member
-        view = memoryview(rest)
+    for piece in gunzip.pieces(io.BytesIO(data), _ZLIB_STEP, _ZLIB_OUT):
+        size += len(piece)
+        if size > limit:
+            log.warning("EPG: a gzipped guide unpacks to more than %d MB "
+                        "(GUIDE_UNPACKED_MAX) - refused; no real guide is this large",
+                        limit >> 20)
+            raise GuideTooLarge(f"the guide unpacks to more than {limit >> 20} MB")
+        out.append(piece)
     return b"".join(out)
 
 
@@ -890,25 +875,9 @@ def whole_guide(data: bytes) -> bool:
     if data[:2] != b"\x1f\x8b":
         return b"</tv>" in data[-WHOLE_TAIL:]
     tail = b""
-    view = memoryview(data)
     try:
-        while len(view):
-            d = zlib.decompressobj(31)
-            pos = 0
-            while not d.eof:
-                if d.unconsumed_tail:
-                    piece = d.decompress(d.unconsumed_tail, _ZLIB_OUT)
-                elif pos >= len(view):
-                    return False                    # the stream ends early
-                else:
-                    piece = d.decompress(view[pos:pos + _ZLIB_STEP], _ZLIB_OUT)
-                    pos += _ZLIB_STEP
-                if piece:
-                    tail = (tail + piece)[-WHOLE_TAIL:]
-            rest = d.unused_data + bytes(view[pos:])
-            if rest[:2] != b"\x1f\x8b":
-                break           # padding after the last member
-            view = memoryview(rest)
+        for piece in gunzip.pieces(io.BytesIO(data), _ZLIB_STEP, _ZLIB_OUT):
+            tail = (tail + piece)[-WHOLE_TAIL:]
     except zlib.error:
         return False
     return b"</tv>" in tail

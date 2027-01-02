@@ -771,6 +771,35 @@ def test_fuzz_drawn_pictures():
     assert app is not None
 
 
+def test_fuzz_svg_pictures():
+    """An SVG as Qt may draw it (core/svg_safe.py), gzipped or not, in one
+    member or many: what comes back names nothing outside itself."""
+    import gzip
+    from xml.parsers import expat
+
+    from dopeiptv.core import svg_safe
+    plain = (b'<svg xmlns:xlink="x"><image xlink:href="/etc/x.png"/><use xlink:href="#r"/></svg>',
+             b'<?xml version="1.0" encoding="UTF-8"?><svg><rect id="r"/></svg>',
+             b'<svg><image href="data:image/svg+xml;base64,PHN2Zy8+"/></svg>')
+    packed = tuple(gzip.compress(p[:20], mtime=0) + gzip.compress(p[20:], mtime=0) for p in plain)
+    seeds = plain + packed + (gzip.compress(b"", mtime=0) * 500,)
+
+    def target(data: bytes):
+        out, named = svg_safe.screened(data), []
+        if out is not None and svg_safe.maybe_svg(data) and svg_safe._markup(out):
+            p = expat.ParserCreate()
+            p.StartElementHandler = lambda _tag, attrs: named.extend(
+                v for k, v in attrs.items() if k.rpartition(":")[2] == "href")
+            try:
+                p.Parse(out, True)
+            except (expat.ExpatError, LookupError, ValueError):
+                pass                    # what was read before it counts
+            assert not any(v.startswith("/") for v in named), named
+        return out
+    fz.fuzz("svg", target, lambda rng: fz.mutate_bytes(rng, rng.choice(seeds), others=seeds),
+            seeds=seeds)
+
+
 def test_fuzz_tmdb_people():
     """TMDB's answer for the Search page's People (providers/metadata.people_of):
     whatever it holds, a list of at most PEOPLE_MAX people, each an id in

@@ -25,7 +25,7 @@ import time
 import zlib
 from typing import Any, Callable, Iterator
 
-from ..core import safe_xml, source_load
+from ..core import gunzip, safe_xml, source_load
 from ..core.log import log, redact_url
 from ..core.privacy import for_log
 from ..core.remote_api import stream_path
@@ -460,39 +460,10 @@ def plain_chunks(path: str) -> Iterator[bytes]:
                 if not b:
                     return
                 yield b
-        d = zlib.decompressobj(31)
-        pending = b""
-        started = False
-        while True:
-            data = pending + fh.read(_STEP)
-            pending = b""
-            if not data:
-                if started:
-                    raise ValueError("the guide was cut short")
-                return
-            while data:
-                started = True
-                out = d.decompress(data, _UNPACK_STEP)
-                while True:
-                    if out:
-                        yield out
-                    # A full slice may have more behind it, in the input
-                    # left over or inside zlib itself.
-                    if d.eof or (not d.unconsumed_tail and len(out) < _UNPACK_STEP):
-                        break
-                    out = d.decompress(d.unconsumed_tail, _UNPACK_STEP)
-                if not d.eof:
-                    data = b""
-                    continue
-                rest = d.unused_data
-                d = zlib.decompressobj(31)
-                started = False
-                if len(rest) < 2:
-                    pending, data = rest, b""
-                elif rest[:2] == b"\x1f\x8b":
-                    data = rest
-                else:
-                    return                  # padding after the last member
+        try:
+            yield from gunzip.pieces(fh, _STEP, _UNPACK_STEP)
+        except gunzip.CutShort:
+            raise ValueError("the guide was cut short") from None
 
 
 def _open_tag_end(buf: bytes) -> int | None:

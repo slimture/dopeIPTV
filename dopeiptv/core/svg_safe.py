@@ -25,11 +25,13 @@ from __future__ import annotations
 import base64
 import binascii
 import codecs
+import io
 import re
 import zlib
 from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
+from . import gunzip
 from .safe_xml import slow_codec
 
 #: The most an SVG may be, unpacked. A logo is a few KB, a detailed map a
@@ -41,6 +43,8 @@ _NESTED_MAX = 3
 #: namespaces so), and how long one may be.
 _ENTITIES_MAX = 128
 _ENTITY_LEN_MAX = 8192
+#: How many gzip members an .svgz may be (it is one).
+_MEMBERS_MAX = 64
 
 _GZIP = b"\x1f\x8b"
 _HREF = re.compile(rb"href\s*=")
@@ -91,18 +95,14 @@ def _unpacked(data: bytes) -> bytes | None:
         return data if len(data) <= SVG_MAX else None
     out: list[bytes] = []
     size = 0
-    rest = data
-    while rest[:2] == _GZIP:
-        d = zlib.decompressobj(31)
-        try:
-            piece = d.decompress(rest, SVG_MAX + 1 - size)
-        except zlib.error:
-            return None
-        size += len(piece)
-        if size > SVG_MAX or not d.eof:
-            return None             # too large, or cut short
-        out.append(piece)
-        rest = d.unused_data
+    try:
+        for piece in gunzip.pieces(io.BytesIO(data), members=_MEMBERS_MAX):
+            size += len(piece)
+            if size > SVG_MAX:
+                return None         # too large
+            out.append(piece)
+    except zlib.error:
+        return None                 # damaged, cut short, or a great many of them
     return b"".join(out)
 
 

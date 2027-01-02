@@ -734,3 +734,15 @@ def test_a_control_character_in_a_channel_s_name_makes_no_channel_of_its_own(tmp
             assert len(rows) == 2, (odd, end, rows)
             assert [c.live_url(r["stream_id"]) for r in rows] == [
                 "http://x.example/1.ts", "http://x.example/2.ts"]
+
+
+def test_a_logo_of_many_empty_gzip_members_is_no_picture():
+    """A logo of repeated empty gzip members (20 bytes each) took time with
+    the square of their number, the window waiting: 4 MB for half a minute.
+    An .svgz is one; a file of a great many is refused."""
+    import gzip
+
+    from dopeiptv.core import svg_safe
+    empty, logo = gzip.compress(b"", mtime=0), b"<svg/>"
+    assert svg_safe.screened(empty * (svg_safe._MEMBERS_MAX + 1)) is None
+    assert svg_safe.screened(empty + gzip.compress(logo[:3]) + gzip.compress(logo[3:])) == logo

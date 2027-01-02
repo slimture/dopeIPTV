@@ -95,6 +95,9 @@ def test_gentle_gzip_matches_gzip(tmp_path):
     assert epg.gunzip_gently(gzip.compress(data)) == data
     two = gzip.compress(b"one ") + gzip.compress(b"two")
     assert epg.gunzip_gently(two) == gzip.decompress(two)
+    # Joined of many, as bgzip writes them, with padding after the last.
+    many = b"".join(gzip.compress(data[i:i + 65280]) for i in range(0, len(data), 65280))
+    assert epg.gunzip_gently(many) == data == epg.gunzip_gently(many + b"\0" * 512)
     import pytest
     import zlib
     with pytest.raises(zlib.error):
