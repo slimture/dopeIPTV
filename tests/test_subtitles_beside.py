@@ -444,3 +444,37 @@ def test_the_player_shows_a_whole_file_marked_forced(tmp_path):
         assert until(lambda: not drawn(), 5)
     finally:
         core.terminate()
+
+
+@needs_player
+def test_the_window_never_asks_the_folder_for_what_the_look_found(tmp_path, monkeypatch):
+    """A drive gone slow after the look held the window, a file at a time."""
+    import threading
+    film = _film(tmp_path, ".srt", ".sv.srt")
+    other = tmp_path / "Other.srt"
+    other.write_text(SRT)
+    core = playing_core()
+    asked: list[str] = []
+    for name in ("isfile", "exists", "getsize"):
+        def ask(path, real=getattr(os.path, name)):
+            if threading.current_thread() is threading.main_thread():
+                asked.append(str(path))
+            return real(path)
+        monkeypatch.setattr(os.path, name, ask)
+    try:
+        core.play(film)
+        assert until(lambda: core.track_list)
+        b = _looked(beside.for_play(film, []))
+        asked.clear()
+        b.poll(core)
+        assert len(b._added) == 2 and not asked
+
+        def subs():
+            return [t for t in core.track_list if t["type"] == "sub"]
+        assert until(lambda: len(subs()) == 2)
+        core.command("sub-add", str(other), "select")       # picked by hand: looked at first
+        assert asked == [str(other)] and until(lambda: len(subs()) == 3)
+        with pytest.raises(RuntimeError):
+            core.command("sub-add", str(tmp_path / "gone.srt"), "select")
+    finally:
+        core.terminate()

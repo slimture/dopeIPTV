@@ -697,7 +697,9 @@ class MPV:
             self._add_unwritten(bytes.fromhex(path[6:]), how, title, language)
             return
         named = _TEXT_FILE.match(path.partition("?")[0] if "://" in path else path)
-        if "://" not in path and (named is None or not os.path.isfile(path)):
+        # "cached" was read a moment ago, on a thread of its own (media/beside.py):
+        # asked once more here, a drive gone slow would hold the window.
+        if "://" not in path and (named is None or (how != "cached" and not os.path.isfile(path))):
             raise RuntimeError("no subtitle file the player reads")
         with self._signs:
             if self._player is None or self._opened != self._entry:
