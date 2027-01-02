@@ -500,10 +500,7 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 .ic .fill { fill: currentColor; stroke: none; }
 .feat h3 { margin: 0; font-family: var(--display); font-size: 1.1rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
 .feat p { margin: 6px 0 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
-/* Home server, high on the front page: the words beside a drawing of the
-   home - the computer in the middle, the screens round it, a phone away
-   from home outside it, reached through WireGuard's lock. */
-.srv .srv-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+/* The home server's section on the front page. */
 .srv .srv-tag { color: var(--accent); margin: 0 0 12px; }
 .srv .srv-lede { color: var(--muted); font-size: 1.15rem; margin: 16px 0 0; max-width: 34em; }
 #server.srv .srv-more { margin-top: 40px; }
@@ -519,28 +516,39 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
 [dir="rtl"] :is(.srv, .feat) .srv-more .arr { transform: scaleX(-1); }
 [dir="rtl"] :is(.srv, .feat) .srv-more a:hover .arr { transform: scaleX(-1) translateX(3px); }
 @media (prefers-reduced-motion: reduce) { :is(.srv, .feat) .srv-more .arr { transition: none; } }
-.srv .srv-art svg { display: block; width: 100%; height: auto; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.srv .srv-art .house { stroke: var(--line-2); stroke-width: 2; }
-.srv .srv-art .links path { stroke: var(--accent); stroke-width: 2.5; }
-.srv .srv-art .away { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 2 9; }
-.srv .srv-art .dev { stroke: var(--muted); stroke-width: 2.5; }
-.srv .srv-art .dev rect { fill: var(--surface); }
-.srv .srv-art .hub rect, .srv .srv-art .hub > path { stroke: var(--text); stroke-width: 2.5; fill: var(--surface-2); }
-.srv .srv-art .hub .tile { fill: var(--btn); stroke: none; }
-.srv .srv-art .hub .play { fill: #fff; stroke: none; }
-.srv .srv-art .lock circle { fill: var(--bg); stroke: var(--accent); stroke-width: 2.5; }
-.srv .srv-art .lock rect, .srv .srv-art .lock path { stroke: var(--accent); stroke-width: 2.2; }
-.srv .srv-art .lock rect { fill: var(--accent); }
-@media (max-width: 880px) {
-  .srv .srv-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  .srv .srv-art { order: -1; max-width: 460px; margin: 0 auto; width: 100%; }
-}
-/* The home server's own page (/server/): its hero is the front page's
-   section (.srv), then cards, three steps, two boxes and the questions. */
-.srvp-hero { padding-top: 64px; }
-.srvp-hero h1 { font-family: var(--display); font-size: clamp(2.1rem, 5vw, 3.4rem); line-height: 1.08;
-  letter-spacing: -.03em; margin: 0; text-wrap: balance; }
-.srvp-cta { margin-top: 28px; justify-content: flex-start; }
+/* The home server's own page (/server/): the computer with our apps before
+   it, a card for each app, three steps, tiles and the questions. */
+.srvp-hero { padding: 64px 0 24px; text-align: center; }
+.srvp-hero h1 { font-family: var(--display); font-size: clamp(2.2rem, 5.4vw, 3.9rem); line-height: 1.07;
+  letter-spacing: -.03em; margin: 0 auto; max-width: 15em; text-wrap: balance; }
+.srvp-lede { color: var(--muted); font-size: 1.2rem; line-height: 1.5; margin: 18px auto 0; max-width: 34em; text-wrap: pretty; }
+.srvp-stage { position: relative; max-width: 1060px; margin: 56px auto 0; padding: 0 9% 34px; }
+.srvp-stage .srvp-pc { display: block; width: 100%; height: auto; border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--line), 0 44px 90px -48px rgba(0, 0, 0, .6); }
+.srvp-ph { position: absolute; bottom: 0; width: 18%; padding: 1%; border-radius: 18% / 8.5%; background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--line-2), 0 30px 60px -24px rgba(0, 0, 0, .7); }
+.srvp-ph img { display: block; width: 100%; height: auto; border-radius: 16% / 7.6%; }
+.srvp-ph-a { inset-inline-start: 0; }
+.srvp-ph-i { inset-inline-end: 0; }
+.srvp-cap { display: grid; grid-template-columns: 18% 1fr 18%; max-width: 1060px; margin: 18px auto 0; font-size: 15px; color: var(--muted); }
+.srvp-cap b { color: var(--text); font-weight: 600; }
+.srvp-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.srvp-app { display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border-radius: 22px; padding: 34px 34px 0; }
+.srvp-app h3 { margin: 0; font-family: var(--display); font-size: 1.45rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; text-wrap: balance; }
+.srvp-app p { margin: 10px 0 0; color: var(--muted); line-height: 1.5; }
+.srvp-app .srvp-go { margin: 20px 0 30px; }
+.srvp-pics { position: relative; height: 270px; margin-top: auto; }
+.srvp-pics img { display: block; width: 100%; height: auto; }
+.srvp-tv, .srvp-mob { position: absolute; overflow: hidden; border: 5px solid var(--surface-2); box-shadow: 0 0 0 1px var(--line-2); }
+.srvp-tv { inset-inline-start: 0; top: 0; width: 82%; border-radius: 12px; }
+.srvp-mob { inset-inline-end: 0; top: 34px; width: 27%; border-radius: 20px; }
+.srvp-ticks { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+.srvp-ticks li { background: var(--surface); border-radius: 18px; padding: 24px; }
+.srvp-ticks .ic { display: block; width: 30px; height: 30px; margin-bottom: 14px; color: var(--accent); fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.srvp-ticks .ic .fill { fill: currentColor; stroke: none; }
+.srvp-ticks h3 { margin: 0 0 6px; font-family: var(--display); font-size: 1.08rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
+.srvp-ticks p { margin: 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
 .srvp-sec .sec-head { max-width: none; margin-inline: 0; text-align: start; }
 .srvp-sec .feats { max-width: none; }
 /* The tiles side by side share their rows, so every title and every text
@@ -551,23 +559,37 @@ h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.03em; line-height:
   .srvp-sec .feat { display: grid; grid-row: span 3; grid-template-rows: subgrid; padding-bottom: 40px; }
   .srvp-sec .feat > div { display: contents; }
 }
+.srvp-sec.srvp-mid { border-top: 0; }
+.srvp-sec.srvp-mid .sec-head { max-width: 760px; margin-inline: auto; text-align: center; }
+.srvp-mid .srvp-more { text-align: center; }
+.srvp-tint { background: color-mix(in srgb, var(--surface) 45%, transparent); }
 .srvp-steps { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px; counter-reset: srvp; }
-.srvp-steps li { background: var(--surface); border-radius: 14px; padding: 22px; counter-increment: srvp; }
-.srvp-steps li::before { content: counter(srvp); display: inline-grid; place-items: center; width: 30px; height: 30px;
-  border-radius: 50%; background: var(--btn); color: var(--accent-ink); font-weight: 600; margin-bottom: 12px; }
-.srvp-steps h3, .srvp-two h3 { margin: 0 0 6px; font-family: var(--display); font-size: 1.06rem; font-weight: 600; letter-spacing: -.02em; }
-.srvp-steps p, .srvp-two p { margin: 0; color: var(--muted); line-height: 1.5; }
-.srvp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
-.srvp-two > div { background: var(--surface); border-radius: 14px; padding: 24px; }
-.srvp-two code { font-size: .92em; white-space: nowrap; }
+.srvp-steps li { background: var(--surface); border-radius: 22px; padding: 26px 28px 30px; counter-increment: srvp; }
+.srvp-art { display: block; box-sizing: border-box; width: 100%; height: 170px; padding: 21px 0; margin-bottom: 24px; border-radius: 14px;
+  background: var(--surface-2); fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.srvp-art .s { fill: var(--surface); }
+.srvp-art .acc { stroke: var(--accent); }
+.srvp-art .b { fill: var(--btn); stroke: none; }
+.srvp-art .w { fill: #fff; stroke: none; }
+.srvp-art .q { fill: var(--text); stroke: none; }
+.srvp-steps h3 { margin: 0 0 6px; font-family: var(--display); font-size: 1.2rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
+.srvp-steps h3::before { content: counter(srvp) ". "; color: var(--accent); }
+.srvp-steps p { margin: 0; color: var(--muted); line-height: 1.5; }
+.srvp-sec code { font-size: .92em; white-space: nowrap; }
 .srvp-sec { padding: 64px 0; border-top: 1px solid var(--line); }
 .srvp-faq > details, .srvp-faq > .srvp-more { max-width: 820px; }
 .srvp-more { margin-top: 28px; }
 @media (max-width: 880px) {
   .srvp-hero { padding-top: 32px; }
   .srvp-sec { padding: 44px 0; }
-  .srvp-steps, .srvp-two { grid-template-columns: minmax(0, 1fr); }
+  .srvp-steps, .srvp-apps, .srvp-ticks { grid-template-columns: minmax(0, 1fr); }
+  .srvp-ticks { gap: 12px; }
+  .srvp-stage { margin-top: 36px; padding: 0 4% 24px; }
+  .srvp-ph { width: 22%; }
+  .srvp-cap { grid-template-columns: 22% 1fr 22%; font-size: 13px; }
+  .srvp-app { padding: 26px 22px 0; }
+  .srvp-pics { height: 210px; }
 }
 .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 @media (max-width: 720px) { .shots { grid-template-columns: 1fr; } }

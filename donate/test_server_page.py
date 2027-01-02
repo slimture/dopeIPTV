@@ -50,6 +50,13 @@ def _keys():
     return [k for k in _words("en") if k.startswith("sp_")]
 
 
+def _pictures():
+    """The app's pictures as sync-releases.sh lists them: "<lang>/<name>"."""
+    shots = os.path.join(ROOT, "public", "screenshots")
+    return [f"{d}/{f[:-5]}" for d in sorted(os.listdir(shots)) if os.path.isdir(os.path.join(shots, d))
+            for f in sorted(os.listdir(os.path.join(shots, d))) if f.endswith(".webp")]
+
+
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     path = tmp_path_factory.mktemp("rel") / "releases.json"
@@ -66,12 +73,13 @@ def _render(release, page, lang="en"):
             "--arg", "sums", "", "--arg", "pics_v", "x", "--arg", "tips", "",
             "--arg", "tip_url", "", "--arg", "tip_hint", "",
             "--argjson", "avail", json.dumps(_codes()), "--argjson", "asset_urls", "{}",
-            "--argjson", "screenshots", "[]", "--argjson", "help_mtime", "0",
+            "--argjson", "screenshots", json.dumps(_pictures()), "--argjson", "help_mtime", "0",
             "--slurpfile", "site", _f("i18n.json"), "--slurpfile", "helpfile", _f("help.json"),
             "--slurpfile", "featfile", _f("features.json"), "--slurpfile", "fmt", _f("formats.json"),
             "--slurpfile", "legal", _f("legal.json"), "--slurpfile", "en", _f("lang", "en.json"),
             "--slurpfile", "tr", _f("lang", f"{lang}.json"), "--slurpfile", "rel", release,
             "--slurpfile", "dl", os.devnull, "--slurpfile", "spots", _f("spots.json"),
+            "--slurpfile", "apple", _f("apple.json"), "--slurpfile", "android", _f("android.json"),
             "--rawfile", "tpl", _f("templates", tpl) if tpl else os.devnull,
             "--rawfile", "navtpl", _f("templates", "nav.html"),
             "--rawfile", "body", os.devnull]
@@ -79,7 +87,7 @@ def _render(release, page, lang="en"):
 
 
 def _plain(s):
-    s = re.sub(r"\[/?beta\]|\[store\]", "", s)     # as it stands while the Apple app is in beta
+    s = re.sub(r"\[beta\].*?\[/beta\]|\[store\]", "", s)     # the Apple app is in its store
     return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;").replace("'", "&#039;"))
 
@@ -160,10 +168,36 @@ def test_the_page_in_each_language(release, lang):
     assert web["url"] == url and web["inLanguage"] == lang
     # Its art and icons are decoration; the words say it all.
     main = page.split("<main", 1)[1].split("</main>", 1)[0]
-    art = re.search(r'<div class="srv-art"([^>]*)>(.*?)</div>', main, re.S)
-    assert 'aria-hidden="true"' in art.group(1) and "<text" not in art.group(2)
-    for svg in re.findall(r"<svg[^>]*>", main.replace(art.group(0), "")):
+    assert "<text" not in main
+    for svg in re.findall(r"<svg[^>]*>", main):
         assert 'aria-hidden="true"' in svg, svg
+
+
+@pytest.mark.parametrize("lang", ["en", "sv", "ar", "zh"])
+def test_our_own_apps_come_first(release, lang):
+    """Each app's card with its way there - its store, or its page here while
+    it is in beta - before the apps and media servers of others; every
+    picture named is there."""
+    page = _render(release, "server", lang)
+    w = _words(lang)
+    main = page.split("<main", 1)[1].split("</main>", 1)[0]
+    assert main.count('<div class="srvp-app">') == 2
+    first = main.index("srvp-apps")
+    assert first < main.index(_plain(w["sp_apps_h"])) and first < main.index("Plex · Jellyfin · Emby")
+    with open(_f("apple.json"), encoding="utf-8") as fh:
+        apple = json.load(fh)["app_store"]
+    with open(_f("android.json"), encoding="utf-8") as fh:
+        play = json.load(fh)["play_store"]
+    assert main.count(f'href="{apple or "/apple/"}"') == 2
+    assert main.count(f'href="{play or "/android/"}"') == 2
+    # The Android app's beta is said while it is not on Google Play.
+    said = re.search(r"\[beta\](.*?)\[/beta\]", w["android_srv_p"]).group(1).strip()
+    assert (said in main) == (not play)
+    assert "[beta]" not in main and "%DEVICE%" not in main
+    # The computer with a phone of each kind, in the reader's language.
+    assert f"/screenshots/{lang}/hero-1.webp" in main and main.count("srvp-ph ") == 2
+    for src in re.findall(r'(?:src|srcset)="(/(?:apple/shots|android/shots|screenshots)/[^"?]+)', main):
+        assert os.path.isfile(os.path.join(ROOT, "public", src.lstrip("/"))), src
 
 
 def test_its_class_names_are_its_own():
@@ -176,7 +210,7 @@ def test_its_class_names_are_its_own():
     assert not [c for c in classes if c.startswith("sp-")], classes
     with open(os.path.join(ROOT, "public", "style.css"), encoding="utf-8") as fh:
         css = fh.read()
-    for c in ("srvp-hero", "srvp-sec", "srvp-steps", "srvp-two", "srvp-faq", "srvp-more"):
+    for c in ("srvp-hero", "srvp-sec", "srvp-steps", "srvp-faq", "srvp-more"):
         assert c in classes and f".{c}" in css, c
     # Tiles side by side share their rows: a title that wraps never puts
     # one tile's words lower than its neighbours'.

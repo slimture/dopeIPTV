@@ -1195,17 +1195,60 @@ $site[0] as $S | $en[0] as $E | $tr[0] as $T | $fmt[0] as $F
 
 # -- /server/: the home server --------------------------------------------------
 # What dopeIPTV is as the home's TV server, for whoever searches for one: the
-# screens it reaches, why a server, three steps, away and without a screen,
-# the common questions (also as FAQPage structured data). Its words are sp_*
+# computer with our own apps, made for it and each with its way there, three
+# steps, what else it does (media servers, other apps, away, without a
+# screen), the common questions (also as FAQPage structured data). Its words are sp_*
 # in site/lang/. It names no other IPTV player - "other IPTV apps" - only the
 # media servers it is a tuner for.
 
+  # An app's picture, one file per theme ("" where it has one look alone).
+  def srvp_shot($light; $dark; $cls; $w; $ht; $alt; $more):
+    (($ARGS.named.pics_v // "") | if test("^[A-Za-z0-9]{1,32}$") then "?v=" + . else "" end) as $q
+    | "<picture class=\"\($cls)\">"
+      + (if $dark == "" then "" else "<source srcset=\"\($dark + $q | h)\" media=\"(prefers-color-scheme: dark)\">" end)
+      + "<img src=\"\($light + $q | h)\" width=\"\($w)\" height=\"\($ht)\" alt=\"\($alt | h)\"\($more) decoding=\"async\"></picture>";
+  # The way to each app: its store once it is there, else its page here.
+  def srvp_apple_href: if $APPLE_STORE != "" then [$APPLE_STORE, " rel=\"noopener\""] else ["/apple/", ""] end;
+  def srvp_play_href: if $PLAY_STORE != "" then [$PLAY_STORE, " rel=\"noopener\""] else ["/android/", ""] end;
+  def srvp_ways:
+    # "Android (beta)": the beta word as the reader's own language writes it.
+    (if $PLAY_STORE != "" then "" else ($T.android_go // $E.android_go // "" | capture("\\[beta\\](?<b>.*?)\\[/beta\\]").b) // "" end) as $beta
+    | srvp_apple_href as [$a, $ar] | srvp_play_href as [$g, $gr]
+    | "<a class=\"btn ghost\" href=\"\($a | h)\"\($ar)>\((if $APPLE_STORE != "" then t("apple_store_btn") else t("apple_short") end) | h)</a>"
+      + "<a class=\"btn ghost\" href=\"\($g | h)\"\($gr)>\("Android" + $beta | h)</a>";
+  # The computer with a phone of each kind before its corners, each named.
+  def srvp_stage:
+    pic_img("hero-1"; 1280; 2560; 1600; t("hv_live_alt"); "(max-width: 1100px) 92vw, 870px";
+            " class=\"srvp-pc\" decoding=\"async\"") as $pc
+    | if $pc == "" then "" else
+        "      <div class=\"srvp-stage\">\n        \($pc)\n        "
+        + srvp_shot("/android/shots/phone-live-light.webp"; "/android/shots/phone-live-dark.webp"; "srvp-ph srvp-ph-a"; 660; 1467;
+                    (t("apple_alt_channels") | gsub("%DEVICE%"; "Android")); "")
+        + "\n        "
+        + srvp_shot("/apple/shots/iphone-home-light.webp"; "/apple/shots/iphone-home-dark.webp"; "srvp-ph srvp-ph-i"; 660; 1434;
+                    (t("apple_alt_home") | gsub("%DEVICE%"; "iPhone")); "")
+        + "\n      </div>\n"
+        + "      <div class=\"srvp-cap\" aria-hidden=\"true\"><span>Android</span><b>\(t("chip_server") | h)</b><span>iPhone</span></div>\n" end;
+  def srvp_apps:
+    def card($name; $words; $go; $btn; $tv; $mob):
+      $go as [$href, $rel]
+      | "        <div class=\"srvp-app\"><h3>\(t($name) | h)</h3><p>\(t($words) | h)</p>"
+        + "<p class=\"srvp-go\"><a class=\"btn primary\" href=\"\($href | h)\"\($rel)>\(t($btn) | h)</a></p>"
+        + "<div class=\"srvp-pics\" aria-hidden=\"true\">\($tv)\($mob)</div></div>\n";
+    "      <div class=\"srvp-apps\">\n"
+    + card("apple_h"; "sp_apple_p"; srvp_apple_href; (if $APPLE_STORE != "" then "apple_store_btn" else "apple_news_go" end);
+           srvp_shot("/apple/shots/appletv-home-dark.webp"; ""; "srvp-tv"; 1920; 1080; ""; " loading=\"lazy\"");
+           srvp_shot("/apple/shots/iphone-guide-light.webp"; "/apple/shots/iphone-guide-dark.webp"; "srvp-mob"; 660; 1434; ""; " loading=\"lazy\""))
+    + card("android_h"; "android_srv_p"; srvp_play_href; (if $PLAY_STORE != "" then "android_play_btn" else "android_go" end);
+           srvp_shot("/android/shots/tv-home-dark.webp"; ""; "srvp-tv"; 1920; 1080; ""; " loading=\"lazy\"");
+           srvp_shot("/android/shots/phone-guide-light.webp"; "/android/shots/phone-guide-dark.webp"; "srvp-mob"; 660; 1467; ""; " loading=\"lazy\""))
+    + "      </div>\n";
   def page_server:
     "/server/" as $path
     | url($path; $lang) as $u
     | $tpl
     | expand(common + {canonical: ($u | h)};
-        {hreflang: hreflang($path), nav: nav("server"),
+        {hreflang: hreflang($path), nav: nav("server"), ways: srvp_ways, stage: srvp_stage, apps: srvp_apps,
          nas: (t("sp_nas_p") | h | gsub("%CMD%"; "<code dir=\"ltr\">dopeiptv --server</code>")),
          jsonld: ({"@context": "https://schema.org",
                    "@graph": [

@@ -376,10 +376,10 @@ def test_the_apple_pages_ask_for_nothing(release, tmp_path):
 #: How each language writes "beta", as its texts about the Apple app do.
 BETA = re.compile("beta|bêta|bèta|بيتا|بتا|تجريبي|بیٹا|בטא|बीटा|ベータ|베타|бета|бете|беті|เบต้า|测试版", re.I)
 #: The texts that say the app is in beta, and what stands there in the store.
-BETA_KEYS = ["apple_news_go", "sp_app_p", "apple_desc", "help_server_apple_a", "help_more_away_a",
+BETA_KEYS = ["apple_news_go", "apple_desc", "help_server_apple_a", "help_more_away_a",
              "help_more_server_a", "help_more_appletv_a"]
 #: The Android app's, until that one is on Google Play (android.json).
-ANDROID_BETA_KEYS = ["android_desc", "android_intro", "android_sec_p", "android_go"]
+ANDROID_BETA_KEYS = ["android_desc", "android_intro", "android_sec_p", "android_go", "android_srv_p"]
 #: Marked the same way, for a part of the app being tested: no "beta" in it.
 ANDROID_TESTED_KEYS = ["android_does_home"]
 
@@ -418,6 +418,9 @@ def test_every_page_goes_from_the_beta_to_the_store_by_itself(release, tmp_path,
         now = _render(release, page, lang, {"app_store": store, "app_id": "1234567890"}, str(tmp_path))
         # The Android app's section says its own beta on.
         was, now = (re.sub(r'<li id="android">.*?</li>', "", out, flags=re.S) for out in (was, now))
+        # So do its button and its card on the home server's page.
+        was, now = (re.sub(r'<div class="srvp-app"><h3>(?:(?!</h3>).)*Android</h3>.*?</div></div>|<a [^>]*href="/android/">.*?</a>',
+                           "", out, flags=re.S) for out in (was, now))
         for out in (was, now):
             assert "[beta]" not in out and "[/beta]" not in out and "[store]" not in out, page
         for part in parts:

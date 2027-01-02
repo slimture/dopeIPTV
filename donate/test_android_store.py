@@ -15,7 +15,7 @@ import test_apple
 from test_apple import ANDROID_BETA_KEYS, ANDROID_TESTED_KEYS, BETA, ROOT, SITE, release  # noqa: F401 - the fixture
 
 STORE = "https://play.google.com/store/apps/details?id=org.example"
-BETA_SHOWN = [k for k in ANDROID_BETA_KEYS if k != "android_go"] + ANDROID_TESTED_KEYS
+BETA_SHOWN = [k for k in ANDROID_BETA_KEYS if k not in ("android_go", "android_srv_p")] + ANDROID_TESTED_KEYS
 
 
 def _render(release, tmp_path, page, lang="en", store=""):  # noqa: F811
