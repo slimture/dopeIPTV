@@ -193,6 +193,7 @@ def test_queue_order_kept_new_titles_at_the_end_and_moves():
     # Kept as JSON, bounded, junk read as none.
     raw = mitt.dump_order([f"vod:{i}" for i in range(900)] + ["vod:1"])
     assert len(mitt.parse_order(raw)) == mitt.ORDER_MAX
+    assert mitt.parse_order("[" * 200_000) == []
     assert mitt.parse_order("{bad") == [] and mitt.parse_order(None) == []
     assert mitt.parse_order(json.dumps(["a", 3, None, "a"])) == ["a", "3"]
 
@@ -884,3 +885,10 @@ def test_a_tiles_guide_is_asked_only_as_it_paints_and_kept_for_the_minute(app, m
     view.grab()
     assert len(calls) == n
     view.close()
+
+
+def test_a_time_at_the_calendar_s_end_is_no_time():
+    # A history from a backup: one such entry must not keep History from opening.
+    for stamp in ("9999-12-31T23:59:59-14:00", "9999-12-31T23:59:59+14:00", "0001-01-01T00:00:00"):
+        when = mitt.when_of({"_watched_at": stamp})
+        assert mitt.day_group(when, datetime(2026, 11, 21)) == (mitt.EARLIER,), stamp

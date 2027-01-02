@@ -164,7 +164,7 @@ class _SortMixin:
         if wa:
             try:
                 return int(datetime.fromisoformat(wa).timestamp())
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError, OSError):
                 pass
         return 0
 

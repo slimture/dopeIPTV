@@ -217,8 +217,10 @@ def when_of(row: Mapping[str, Any]) -> float:
     if not isinstance(stamp, str) or not stamp:
         return 0.0
     try:
-        return datetime.fromisoformat(stamp).timestamp()
-    except ValueError:
+        at = datetime.fromisoformat(stamp)
+        # The calendar's last year has no day in every time zone: no time.
+        return at.timestamp() if at.year < date.max.year else 0.0
+    except (ValueError, OverflowError, OSError):
         return 0.0
 
 
@@ -761,7 +763,7 @@ def parse_order(raw: Any) -> list[str]:
         raw = raw.decode("utf-8", "replace")
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw) if raw else []
+            raw = safe_json.loads(raw) if raw else []
         except ValueError:
             return []
     if not isinstance(raw, list):
