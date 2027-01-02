@@ -418,3 +418,28 @@ def test_another_language_and_right_to_left(app, lang):
     finally:
         i18n.set_language("en")
         app.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+
+
+def test_opened_again_it_speaks_the_language_and_wears_the_theme_of_now(app, monkeypatch):
+    """Closed, and another language and theme chosen in Settings: "Add your
+    own source" opened it in the old ones."""
+    from dopeiptv.ui.theme import P
+    ov, _got = _overlay()
+    ov.dismiss()
+    try:
+        i18n.set_language("sv")
+        monkeypatch.setitem(P, "pane", "#123456")
+        ov.reset(PAGE_CHOOSE)
+        assert ov._ch_title.text() == i18n.tr("onb_choose_title") != "What do you want to watch?"
+        assert ov._lang_combo.currentData() == "sv"
+        assert "#123456" in ov.styleSheet()
+    finally:
+        i18n.set_language("en")
+
+
+def test_a_box_s_own_name_is_shown_as_words(app):
+    """What a box found on the network calls itself is in "Connecting to"."""
+    ov, _got = _overlay()
+    ov._start("http://192.168.1.9", "", "", "enigma2", "<img src=x> box")
+    assert "<img src=x>" in ov._k_title.text()
+    assert ov._k_title.textFormat() == Qt.TextFormat.PlainText

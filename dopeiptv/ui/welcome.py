@@ -48,7 +48,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .. import APP_NAME
-from ..i18n import LANGUAGES, tr
+from ..i18n import LANGUAGES, current_language, tr
 from . import file_pick
 from . import a11y, theme
 from .box_finder import (
@@ -379,31 +379,7 @@ class WelcomeOverlay(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName(APP_NAME)
         self.setAccessibleDescription(tr("onb_welcome_sub"))
-        self.setStyleSheet(
-            f"#WelcomeOverlay {{ background: {P['bg']}; }}"
-            "#WelcomeScroll, #WelcomeScrollView { background: transparent; border: none; }"
-            f"#WelcomeCard {{ background: {P['pane']};"
-            f" border: 1px solid {P['border']}; border-radius: 16px; }}"
-            f"#Hero {{ font-size: 23px; font-weight: 800; color: {P['text']}; }}"
-            f"#OnbTitle {{ font-size: 16px; font-weight: 700;"
-            f" color: {P['text']}; }}"
-            f"#OnbSub {{ font-size: 12px; color: {P['muted']}; }}"
-            f"#OnbErr {{ font-size: 12px; color: {P['error']}; }}"
-            f"#OnbOk {{ font-size: 12px; font-weight: 700; color: {P['ok']}; }}"
-            # A tinted "tip" band so the paste-a-link hint is the first thing
-            # read on the form, clearly set apart from the fields.
-            f"#OnbTip {{ font-size: 12px; color: {P['text']};"
-            f" background: {P['input']}; border: 1px solid {P['border']};"
-            f" border-radius: 8px; padding: 8px 10px; }}"
-            # What came over from the other computer, and what did not: over
-            # the choice, set apart from the tip by the accent's edge.
-            f"#OnbNote {{ font-size: 12px; color: {P['text']};"
-            f" background: {P['input']}; border: 1px solid {P['accent']};"
-            f" border-radius: 8px; padding: 8px 10px; }}"
-            f"#OnbLink {{ font-size: 12px; padding: 3px 0; }}"
-            f"#OnbOr {{ font-size: 11px; color: {P['muted2']}; }}"
-            f"#OnbBar {{ background: {P['input']}; border: none; border-radius: 3px; }}"
-            f"#OnbBar::chunk {{ background: {P['accent']}; border-radius: 3px; }}")
+        self._look()
 
         # Stretches above and below keep the card at its natural (content)
         # height, centred - without them the card stretches to fill the whole
@@ -477,11 +453,44 @@ class WelcomeOverlay(QWidget):
         if app is not None:
             app.focusChanged.connect(self._focus_moved)
 
+    def _look(self) -> None:
+        """In the theme's colours now."""
+        self.setStyleSheet(
+            f"#WelcomeOverlay {{ background: {P['bg']}; }}"
+            "#WelcomeScroll, #WelcomeScrollView { background: transparent; border: none; }"
+            f"#WelcomeCard {{ background: {P['pane']};"
+            f" border: 1px solid {P['border']}; border-radius: 16px; }}"
+            f"#Hero {{ font-size: 23px; font-weight: 800; color: {P['text']}; }}"
+            f"#OnbTitle {{ font-size: 16px; font-weight: 700;"
+            f" color: {P['text']}; }}"
+            f"#OnbSub {{ font-size: 12px; color: {P['muted']}; }}"
+            f"#OnbErr {{ font-size: 12px; color: {P['error']}; }}"
+            f"#OnbOk {{ font-size: 12px; font-weight: 700; color: {P['ok']}; }}"
+            # A tinted "tip" band so the paste-a-link hint is the first thing
+            # read on the form, clearly set apart from the fields.
+            f"#OnbTip {{ font-size: 12px; color: {P['text']};"
+            f" background: {P['input']}; border: 1px solid {P['border']};"
+            f" border-radius: 8px; padding: 8px 10px; }}"
+            # What came over from the other computer, and what did not: over
+            # the choice, set apart from the tip by the accent's edge.
+            f"#OnbNote {{ font-size: 12px; color: {P['text']};"
+            f" background: {P['input']}; border: 1px solid {P['accent']};"
+            f" border-radius: 8px; padding: 8px 10px; }}"
+            f"#OnbLink {{ font-size: 12px; padding: 3px 0; }}"
+            f"#OnbOr {{ font-size: 11px; color: {P['muted2']}; }}"
+            f"#OnbBar {{ background: {P['input']}; border: none; border-radius: 3px; }}"
+            f"#OnbBar::chunk {{ background: {P['accent']}; border-radius: 3px; }}"
+            f"QPushButton#OnbNerd {{ background: transparent; border: none;"
+            f" color: {P['muted2']}; font-size: 11px; padding: 4px 0; }}"
+            f"QPushButton#OnbNerd:hover, QPushButton#OnbNerd:focus {{ color: {P['text']};"
+            " text-decoration: underline; }")
+
     # -- pages ---------------------------------------------------------------
 
     @staticmethod
     def _label(text: str, name: str, wrap: bool = True, centred: bool = False) -> QLabel:
         lbl = QLabel(text, objectName=name)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)      # a box's own name among them
         lbl.setWordWrap(wrap)
         if centred:
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -518,11 +527,6 @@ class WelcomeOverlay(QWidget):
         self._w_nerd = QPushButton(objectName="OnbNerd")
         self._w_nerd.setFlat(True)
         self._w_nerd.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._w_nerd.setStyleSheet(
-            f"QPushButton#OnbNerd {{ background: transparent; border: none;"
-            f" color: {P['muted2']}; font-size: 11px; padding: 4px 0; }}"
-            f"QPushButton#OnbNerd:hover, QPushButton#OnbNerd:focus {{ color: {P['text']};"
-            " text-decoration: underline; }")
         self._w_nerd.clicked.connect(self._toggle_nerd)
 
         lay.addWidget(self._hero)
@@ -1650,6 +1654,14 @@ class WelcomeOverlay(QWidget):
     def reset(self, page: int = PAGE_WELCOME) -> None:
         """Back to *page* (the first, or the choice of what to watch) with
         the greeting flashing again - when the guide is opened again."""
+        # The theme and the language may be others since it was last open.
+        self._look()
+        at = self._lang_combo.findData(current_language())
+        if at >= 0 and at != self._lang_combo.currentIndex():
+            self._lang_combo.blockSignals(True)
+            self._lang_combo.setCurrentIndex(at)
+            self._lang_combo.blockSignals(False)
+            self._retranslate()
         self._stack.setCurrentIndex(page)
         self._c_err.setText("")
         self._c_err.setVisible(False)
