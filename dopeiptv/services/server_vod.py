@@ -312,11 +312,21 @@ def item(pid: str, kind: str, ident: str, row: dict) -> dict[str, Any]:
     added = whole(row.get("added") if kind == FILM else
                   (row.get("last_modified") or row.get("added")), 0, lo=0, hi=10 ** 11)
     cid = row.get("category_id")
-    return {"source": pid, kind: ident, "name": text(row.get("name"), NAME_MAX),
-            "year": film_view.year_of(row) or None,
-            "category": None if cid in (None, "") else str(cid),
-            "poster": poster_path(pid, kind, ident) if _poster_of(row, kind) else None,
-            "rating": film_view.rating_of(row) or None, "added": added or None}
+    out = {"source": pid, kind: ident, "name": text(row.get("name"), NAME_MAX),
+           "year": film_view.year_of(row) or None,
+           "category": None if cid in (None, "") else str(cid),
+           "poster": poster_path(pid, kind, ident) if _poster_of(row, kind) else None,
+           "rating": film_view.rating_of(row) or None, "added": added or None}
+    if kind == FILM:
+        out["format"] = format_of(row)
+    return out
+
+
+def format_of(row: dict) -> str | None:
+    """A film's or an episode's format as its source names it ("mkv"), None
+    where it names none."""
+    got = str(row.get("container_extension") or "").strip().lower()
+    return got if _EXT.fullmatch(got) else None
 
 
 def _details(info: dict) -> dict:
@@ -447,6 +457,7 @@ def series_answer(pid: str, ident: str, row: dict, info: dict,
                           "title": text(series_view.episode_title(ep, name), NAME_MAX) or None,
                           "plot": text(series_view.plot_of(ep)) or None,
                           "minutes": series_view.minutes_of(ep) or None,
+                          "format": format_of(ep),
                           "still": poster_path(pid, SERIES, ident, str(ep.get("id")))
                           if picture_ok(series_view.still_of(ep)) else None,
                           "resume": (points or {}).get(series_view.episode_key(ep))}
@@ -482,8 +493,7 @@ _EXT = re.compile(r"[A-Za-z0-9]{1,5}")
 
 
 def _ext(value: Any) -> str:
-    got = str(value or "").strip().lower()
-    return got if _EXT.fullmatch(got) else "mp4"
+    return format_of({"container_extension": value}) or "mp4"
 
 
 def ext_of(row: dict) -> str:

@@ -345,6 +345,9 @@ by `core/places.retire_home` - "Open Home at startup" became `start_place`
   connection settings from sync waiting to be reviewed (an action, shown
   only while any wait), a new code (the old one's copy deleted; the other
   computers join again), stop
+- Your devices (only while sync is on): the devices that sync, this computer's
+  name among them (`sync_device_name`, Rename…; this computer's, never in a
+  backup, in the encrypted copy as its entry), Remove… for another one
 - Encrypted, and nothing about you: what dopeiptv.org gets, in plain words
 
 **Integrations** (`integrations`)

@@ -1207,7 +1207,7 @@ class ApiServer:
         log.info("server: a device paired - %s (%s, %s%s)", dev.name, dev.kind,
                  ", ".join(dev.scopes), ", kids" if dev.kids else "")
         self.events.publish("device.paired", {"device": _device_brief(dev)})
-        return 201, {"device_id": dev.id, "token": token, "scopes": list(dev.scopes),
+        return 201, {"device_id": dev.id, "token": token, "scopes": list(sd.told(dev.scopes)),
                      "kids": dev.kids, "nonce": sp.b64(n_s), "proof": sp.b64(p_s),
                      "server": {"id": self.sid, "name": self.name}}
 
@@ -2417,7 +2417,7 @@ class _Handler(IdleTimeoutMixin, BaseHTTPRequestHandler):
             offer = api.new_pairing(tuple(sd.clean_scopes(scopes)), kids, by=dev.name,
                                     profile=profile if kids else "", away=away)
             self._send(201, {"code": offer.code, "expires": int(offer.expires),
-                             "scopes": list(offer.scopes), "kids": offer.kids,
+                             "scopes": list(sd.told(offer.scopes)), "kids": offer.kids,
                              "profile": offer.profile or None, "away": offer.away,
                              "qr": api.pair_qr(offer)})
         elif route == "page_requests":

@@ -3,14 +3,17 @@ category (docs/SYNC_PROTOCOL.md, 7.8). Plain data: what a device writes of
 itself (``write``, ``leave``) and what it reads of them all (``read``).
 
 Each device writes its own entry alone, under an id made here at random and
-kept on it alone - never the hardware's, never in a backup, a new one with a
-new code. Names come from other devices: read as from outside.
+kept on it alone (core/sync.State.device) - never the hardware's, never in a
+backup, a new one with a new code. Names come from other devices: read as from
+outside. core/sync.round_trip writes a ``Mine`` along in a round,
+core/sync.sign_off takes it out as this device stops; the window shows the list
+(ui/sync_devices_card.py).
 """
 from __future__ import annotations
 
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import outside_text
@@ -27,6 +30,13 @@ SHOWN_MAX = 50
 KINDS = ("phone", "tablet", "tv", "computer", "server")
 PLATFORMS = ("ios", "ipados", "tvos", "android", "androidtv", "linux", "macos", "windows")
 
+#: The name the person gave this device (the settings; never in a backup nor
+#: synced but as this entry).
+K_NAME = "sync_device_name"
+#: What it is called until then: its system, never the computer's own name,
+#: which often holds a person's.
+SYSTEM_NAMES = {"linux": "Linux", "macos": "Mac", "windows": "Windows"}
+
 _ID = re.compile(r"[0-9a-f]{16}")
 
 
@@ -34,9 +44,42 @@ def new_id() -> str:
     return secrets.token_hex(8)
 
 
+def ident_of(value: Any) -> str:
+    """*value* as an id, "" for what is none."""
+    return value if isinstance(value, str) and _ID.fullmatch(value) else ""
+
+
 def value_of(name: str, kind: str, platform: str, version: str) -> dict[str, str]:
     return {"n": outside_text.clean(name, NAME_MAX), "k": kind, "p": platform,
             "a": outside_text.clean(version, VERSION_MAX)}
+
+
+@dataclass(frozen=True)
+class Mine:
+    """What this device writes of itself in a round: under which id, and
+    the one it takes should that be out of reach (``write``)."""
+    ident: str
+    value: dict[str, str]
+    fresh_id: str = field(default_factory=new_id)
+
+
+def own_name(settings: Any) -> str:
+    """The name the person gave this device, "" for none."""
+    return outside_text.clean(settings.value(K_NAME, ""), NAME_MAX)
+
+
+def value_here(settings: Any, system: str, kind: str = "computer") -> dict[str, str]:
+    """This computer's own value, on *system* (core/sync.system_of)."""
+    from .. import __version__
+    return value_of(own_name(settings) or SYSTEM_NAMES.get(system, ""), kind,
+                    _word(system, PLATFORMS), __version__)
+
+
+def server_kind(entries: dict[str, Any], ident: str) -> str:
+    """What a server without a window calls itself: a computer where the
+    app's window has synced under the same id, else a server."""
+    v = (entries.get(ident) or {}).get("v")
+    return "computer" if isinstance(v, dict) and v.get("k") == "computer" else "server"
 
 
 def write(entries: dict[str, Any], ident: str, value: dict[str, str], now: int,

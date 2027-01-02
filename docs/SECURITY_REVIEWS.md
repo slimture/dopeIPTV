@@ -2967,3 +2967,15 @@ No new address, host, secret or dependency.
 | What is missing | Could tell computers apart if sent | info | Kept on this computer: not synced, not in a backup, in no report |
 
 No new address, host, secret or dependency.
+
+## January 2027 - the list of synced devices, and a finished file's place (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| A computer's name | Its host name often holds a person's | medium | Never read for this: "Linux", "Mac" or "Windows" until the person writes one, in the encrypted copy alone |
+| Names from other devices | Whoever has the code writes them | low | Cleaned and cut as they are read, shown as plain text, at most fifty |
+| Stopping sends one thing more | It could pass an earlier copy the site handed back off as the latest | medium | Nothing is put back into a copy older than one seen here; nothing but the own entry changes, and stopping never waits for it |
+| Taken off the list | Could be taken for shutting a device out | medium | The question says that it has the code still, and that a new code shuts it out |
+| When a file was finished | One more trace of what was watched, also of what was taken off the list | low | Under a hash, the newest 300, in the same store as the places: whatever clears those clears it; nothing in private viewing |
+
+No new address, host, secret or dependency.

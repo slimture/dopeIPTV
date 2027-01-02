@@ -1939,8 +1939,8 @@ def report_left(h: Any, dev: Any, iid: str) -> None:
     """``PUT library/items/<id>/position`` ``{"position", "length", "at"}``:
     where a file the device kept was left while the server was out of reach,
     *at* (Unix time; one ahead of this clock is now). The later of it and
-    what the profile has stands: ``resume`` is that, ``kept`` whether there
-    is one - a play's rule (``report_position``)."""
+    what the profile has stands - a file finished or taken off the list since
+    has none: ``resume`` is that, ``kept`` whether there is one - a play's rule (``report_position``)."""
     from . import server_continue as sc
     body = h._read_body()
     if not isinstance(body, dict) or set(body) != {"position", "length", "at"}:
@@ -1955,7 +1955,7 @@ def report_left(h: Any, dev: Any, iid: str) -> None:
 
     def keep(store: Any) -> tuple[float, float, int] | None:
         have = _kept_points(store).get(path_key(path))
-        if have is None or have[2] <= left:
+        if (have[2] if have is not None else store.ended_at(POINTS_GROUP, path)) <= left:
             store.record(POINTS_GROUP, path, pos, length, at=left)
         return _kept_points(store).get(path_key(path))
     try:

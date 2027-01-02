@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp がありません",
   "missing_copy_command": "コマンドをコピー",
   "missing_ytdlp": "YouTube・Twitch などのサイトは yt-dlp で再生しますが、このコンピューターにはありません。次のようにインストールすると、アプリが自動で見つけます：",
-  "missing_ytdlp_names": "YouTube・Twitch などのサイトは yt-dlp で再生しますが、このコンピューターにはありません。システムのパッケージからインストールすると、アプリが自動で見つけます。"
+  "missing_ytdlp_names": "YouTube・Twitch などのサイトは yt-dlp で再生しますが、このコンピューターにはありません。システムのパッケージからインストールすると、アプリが自動で見つけます。",
+  "sync_dev_title": "あなたのデバイス",
+  "sync_dev_recent": "最近",
+  "sync_dev_unknown": "不明なデバイス",
+  "sync_dev_note": "古いバージョンの dopeIPTV を使っているデバイスは表示されません。",
+  "sync_dev_name_title": "このコンピューターの名前",
+  "sync_dev_name_ask": "ほかのデバイスに表示される、このコンピューターの名前です。空にすると「{name}」と表示されます。",
+  "sync_dev_remove_q": "{name} をリストから外しますか? 同期コードは残っているので、次に同期したときに戻ります。締め出すには、コードを置き換えてください。"
 }

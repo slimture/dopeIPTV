@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "Thiếu yt-dlp",
   "missing_copy_command": "Sao chép lệnh",
   "missing_ytdlp": "YouTube, Twitch và các trang tương tự phát qua yt-dlp, mà máy này chưa có. Hãy cài như sau, ứng dụng sẽ tự tìm thấy nó:",
-  "missing_ytdlp_names": "YouTube, Twitch và các trang tương tự phát qua yt-dlp, mà máy này chưa có. Hãy cài từ các gói của hệ thống, ứng dụng sẽ tự tìm thấy nó."
+  "missing_ytdlp_names": "YouTube, Twitch và các trang tương tự phát qua yt-dlp, mà máy này chưa có. Hãy cài từ các gói của hệ thống, ứng dụng sẽ tự tìm thấy nó.",
+  "sync_dev_title": "Thiết bị của bạn",
+  "sync_dev_recent": "Gần đây",
+  "sync_dev_unknown": "Thiết bị không xác định",
+  "sync_dev_note": "Các thiết bị dùng phiên bản dopeIPTV cũ hơn không được hiển thị.",
+  "sync_dev_name_title": "Tên của máy tính này",
+  "sync_dev_name_ask": "Tên mà các thiết bị khác của bạn hiển thị cho máy tính này. Để trống để hiển thị “{name}”.",
+  "sync_dev_remove_q": "Bỏ {name} khỏi danh sách? Thiết bị vẫn còn mã đồng bộ và sẽ trở lại trong lần đồng bộ tiếp theo. Để chặn thiết bị, hãy đổi mã."
 }

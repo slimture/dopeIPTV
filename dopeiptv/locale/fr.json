@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp est absent",
   "missing_copy_command": "Copier la commande",
   "missing_ytdlp": "YouTube, Twitch et les sites du même genre se lisent avec yt-dlp, absent de cet ordinateur. Installez-le ainsi, et l'application le trouvera d'elle-même :",
-  "missing_ytdlp_names": "YouTube, Twitch et les sites du même genre se lisent avec yt-dlp, absent de cet ordinateur. Installez-le depuis les paquets de votre système, et l'application le trouvera d'elle-même."
+  "missing_ytdlp_names": "YouTube, Twitch et les sites du même genre se lisent avec yt-dlp, absent de cet ordinateur. Installez-le depuis les paquets de votre système, et l'application le trouvera d'elle-même.",
+  "sync_dev_title": "Vos appareils",
+  "sync_dev_recent": "Récemment",
+  "sync_dev_unknown": "Appareil inconnu",
+  "sync_dev_note": "Les appareils avec une version plus ancienne de dopeIPTV ne sont pas affichés.",
+  "sync_dev_name_title": "Nom de cet ordinateur",
+  "sync_dev_name_ask": "Le nom que vos autres appareils affichent pour cet ordinateur. Laissez vide pour afficher « {name} ».",
+  "sync_dev_remove_q": "Retirer {name} de la liste ? Cet appareil garde le code de synchronisation et reviendra à sa prochaine synchronisation. Pour l'exclure, remplacez le code."
 }

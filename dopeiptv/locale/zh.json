@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "缺少 yt-dlp",
   "missing_copy_command": "复制命令",
   "missing_ytdlp": "YouTube、Twitch 等网站需要通过 yt-dlp 播放，而这台电脑上没有。按如下方式安装，应用会自动找到它：",
-  "missing_ytdlp_names": "YouTube、Twitch 等网站需要通过 yt-dlp 播放，而这台电脑上没有。请通过系统的软件包安装，应用会自动找到它。"
+  "missing_ytdlp_names": "YouTube、Twitch 等网站需要通过 yt-dlp 播放，而这台电脑上没有。请通过系统的软件包安装，应用会自动找到它。",
+  "sync_dev_title": "你的设备",
+  "sync_dev_recent": "最近",
+  "sync_dev_unknown": "未知设备",
+  "sync_dev_note": "使用旧版 dopeIPTV 的设备不会显示。",
+  "sync_dev_name_title": "这台电脑的名称",
+  "sync_dev_name_ask": "你的其他设备为这台电脑显示的名称。留空则显示“{name}”。",
+  "sync_dev_remove_q": "将 {name} 从列表中移除？它仍有同步代码，下次同步时会重新出现。要将它拒之门外，请更换代码。"
 }

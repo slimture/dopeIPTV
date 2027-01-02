@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp belum ada",
   "missing_copy_command": "Salin perintah",
   "missing_ytdlp": "YouTube, Twitch, dan situs serupa diputar lewat yt-dlp, yang tidak ada di komputer ini. Pasang seperti ini, dan aplikasi akan menemukannya sendiri:",
-  "missing_ytdlp_names": "YouTube, Twitch, dan situs serupa diputar lewat yt-dlp, yang tidak ada di komputer ini. Pasang dari paket sistem Anda, dan aplikasi akan menemukannya sendiri."
+  "missing_ytdlp_names": "YouTube, Twitch, dan situs serupa diputar lewat yt-dlp, yang tidak ada di komputer ini. Pasang dari paket sistem Anda, dan aplikasi akan menemukannya sendiri.",
+  "sync_dev_title": "Perangkat Anda",
+  "sync_dev_recent": "Baru-baru ini",
+  "sync_dev_unknown": "Perangkat tidak dikenal",
+  "sync_dev_note": "Perangkat dengan versi dopeIPTV yang lebih lama tidak ditampilkan.",
+  "sync_dev_name_title": "Nama komputer ini",
+  "sync_dev_name_ask": "Nama yang ditampilkan perangkat Anda yang lain untuk komputer ini. Kosongkan untuk menampilkan “{name}”.",
+  "sync_dev_remove_q": "Hapus {name} dari daftar? Perangkat ini masih punya kode sinkron dan akan kembali saat sinkron berikutnya. Untuk menutup aksesnya, ganti kodenya."
 }

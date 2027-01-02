@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "Nedostaje yt-dlp",
   "missing_copy_command": "Kopiraj komandu",
   "missing_ytdlp": "YouTube, Twitch i slični sajtovi se puštaju pomoću yt-dlp, kog nema na ovom računaru. Instaliraj ga ovako i aplikacija će ga sama pronaći:",
-  "missing_ytdlp_names": "YouTube, Twitch i slični sajtovi se puštaju pomoću yt-dlp, kog nema na ovom računaru. Instaliraj ga iz paketa svog sistema i aplikacija će ga sama pronaći."
+  "missing_ytdlp_names": "YouTube, Twitch i slični sajtovi se puštaju pomoću yt-dlp, kog nema na ovom računaru. Instaliraj ga iz paketa svog sistema i aplikacija će ga sama pronaći.",
+  "sync_dev_title": "Tvoji uređaji",
+  "sync_dev_recent": "Nedavno",
+  "sync_dev_unknown": "Nepoznat uređaj",
+  "sync_dev_note": "Uređaji sa starijom verzijom dopeIPTV-a nisu prikazani.",
+  "sync_dev_name_title": "Naziv ovog računara",
+  "sync_dev_name_ask": "Naziv koji tvoji drugi uređaji prikazuju za ovaj računar. Ostavi prazno za prikaz „{name}”.",
+  "sync_dev_remove_q": "Ukloniti {name} sa spiska? I dalje ima kod za sinhronizaciju i vraća se pri sledećoj sinhronizaciji. Da ga isključiš, zameni kod."
 }

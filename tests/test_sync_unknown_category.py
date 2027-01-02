@@ -17,7 +17,7 @@ from tests.test_sync import PROVIDER, Computer, _site_doc
 NOW = 1_900_000_000
 HERE = {"t": NOW - 50, "v": {"n": "Tablet", "k": "tablet"}}
 GONE = {"t": NOW - 40, "d": 1}
-DEVICES = {"00112233aabbccdd": HERE, "ffeeddccbbaa0099": GONE}
+LATER = {"00112233aabbccdd": HERE, "ffeeddccbbaa0099": GONE}
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def site():
 
 @pytest.fixture
 def home(tmp_path, site):
-    """Two computers in step, and the devices a third app put in the copy."""
+    """Two computers in step, and what a third app put in the copy."""
     raw = os.urandom(32)
     slot, key = sync.derive(raw)
     remote = sync.Remote.of(raw, site.url, timeout=5)
@@ -39,7 +39,7 @@ def home(tmp_path, site):
     a.round(remote, key, now=NOW - 100)
     b.state.fresh = b.state.joining = True
     b.round(remote, key, now=NOW - 90)
-    put(remote, key, DEVICES)
+    put(remote, key, LATER)
     return raw, slot, key, remote, a, b
 
 
@@ -47,13 +47,13 @@ def put(remote, key, entries):
     """As the third app's round puts them there."""
     version, blob = remote.get()
     doc = sync.unseal(key, blob)
-    doc["c"].setdefault("devices", {}).update(entries)
+    doc["c"].setdefault("later", {}).update(entries)
     doc = sync._counted(doc, sync.counter(doc) + 1, saved=NOW)
     assert remote.put(version, sync.seal(key, doc))[0]
 
 
-def devices(site, slot, key):
-    return _site_doc(site, slot, key)["c"].get("devices")
+def later(site, slot, key):
+    return _site_doc(site, slot, key)["c"].get("later")
 
 
 def test_a_round_that_changes_something_else_sends_it_back(site, home):
@@ -62,7 +62,7 @@ def test_a_round_that_changes_something_else_sends_it_back(site, home):
         c.settings.setValue("theme", name)
         result, _ = c.round(remote, key, now=NOW + 10)
         assert result.uploaded
-        assert devices(site, slot, key) == DEVICES
+        assert later(site, slot, key) == LATER
 
 
 def test_a_newer_entry_wins_over_the_one_kept_here(site, home):
@@ -72,7 +72,7 @@ def test_a_newer_entry_wins_over_the_one_kept_here(site, home):
     put(remote, key, newer)
     a.settings.setValue("theme", "x")
     a.round(remote, key, now=NOW + 10)
-    assert devices(site, slot, key) == DEVICES | newer
+    assert later(site, slot, key) == LATER | newer
 
 
 def test_switching_categories_off_leaves_it(site, home, tmp_path):
@@ -81,10 +81,10 @@ def test_switching_categories_off_leaves_it(site, home, tmp_path):
     a.state.limit_to(("settings",))
     sync.write_private(a.state.path, a.state.dump())
     a.state = sync.State.load(a.state.path, slot)
-    assert a.state.doc["c"]["devices"] == DEVICES
+    assert a.state.doc["c"]["later"] == LATER
     a.settings.setValue("theme", "x")
     a.round(remote, key, cats=("settings",), now=NOW + 10)
-    assert devices(site, slot, key) == DEVICES
+    assert later(site, slot, key) == LATER
 
 
 def test_a_restore_leaves_it(site, home):
@@ -93,10 +93,10 @@ def test_a_restore_leaves_it(site, home):
     sync.write_private(a.state.path, a.state.dump())
     assert sync.rejoin(a.state.path)
     a.state = sync.State.load(a.state.path, slot)
-    assert a.state.fresh and "devices" not in a.state.doc["c"]
+    assert a.state.fresh and "later" not in a.state.doc["c"]
     a.settings.setValue("only_here", "x")
     a.round(remote, key, now=NOW + 10)
-    assert devices(site, slot, key) == DEVICES
+    assert later(site, slot, key) == LATER
 
 
 def test_the_server_without_a_window_leaves_it(site, home, tmp_path):
@@ -106,7 +106,7 @@ def test_the_server_without_a_window_leaves_it(site, home, tmp_path):
     for _ in range(2):
         server_sync.run_round(c.settings, threading.Lock(), c.state, raw, site.url, stale_ok=True)
         # Ordinary time is earlier than NOW here: nothing is old enough to go.
-        assert devices(site, slot, key) == DEVICES
+        assert later(site, slot, key) == LATER
 
 
 def test_a_new_code_starts_without_it(site, home, tmp_path):
@@ -118,4 +118,4 @@ def test_a_new_code_starts_without_it(site, home, tmp_path):
     a.state = sync.State(a.state.path, slot)
     a.state.seen = set(sync.CATEGORIES)
     a.round(sync.Remote.of(raw, site.url, timeout=5), key, now=NOW + 10)
-    assert devices(site, slot, key) is None
+    assert later(site, slot, key) is None

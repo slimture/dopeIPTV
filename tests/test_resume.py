@@ -196,3 +196,17 @@ def test_a_local_file_resumes_where_it_stopped(tmp_path):
     assert r.saved_position(path, "local") == 0.0
     r.record("local", path, pos=5300.0, dur=5400.0)
     assert r.saved_position(path, "local") == 0.0
+
+
+def test_when_a_file_was_finished_is_kept_for_the_newest_alone_and_lists_nothing():
+    from dopeiptv.services import resume as mod
+    r = ResumeStore(FakeSettings(), "p")
+    for i in range(mod.ENDED_MAX + 20):
+        r.record("local", f"/m/{i}.mkv", pos=5300.0, dur=5400.0, at=1000 + i)
+    assert r.ended_at("local", "/m/0.mkv") == 0
+    assert r.ended_at("local", "/m/50.mkv") == 1050
+    assert r.positions("local") == [] and r.continue_watching() == []
+    r.record("local", "/m/50.mkv", pos=600.0, dur=5400.0, at=2000)
+    assert r.ended_at("local", "/m/50.mkv") == 0
+    r.record("vod", 7, pos=5300.0, dur=5400.0)
+    assert r.ended_at("vod", 7) == 0

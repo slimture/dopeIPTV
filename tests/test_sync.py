@@ -1259,7 +1259,8 @@ def test_the_settings_page_offers_sync_to_everyone_and_says_what_is_sent(
     dlg = QDialog()
     page = SettingsPage("sync", tr("sync_title"), nav_title=tr("sync_nav"))
     w._build_sync_card(page, dlg)
-    card, privacy = page.cards
+    card, devices, privacy = page.cards
+    assert not _shown_rows(devices) and devices.isHidden()          # nothing syncs yet
     assert _shown_rows(card) == [tr("sync_title")]                   # start or join, no key
     # What dopeiptv.org gets, said on the page, on or off.
     assert privacy.property("_title").text() == tr("sync_privacy_title")

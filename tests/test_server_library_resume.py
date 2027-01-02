@@ -256,6 +256,16 @@ def test_what_was_watched_without_the_server_is_told_after_and_the_later_stands(
     assert put(6300, now - 10) == point(2400, now)
     assert put(6300, now) == (200, {"kept": False, "resume": None})
     assert _app(resume).saved_position(path, "local") == 0
+    # Finished: an older place a device kept does not come back, a later one stands.
+    assert put(1800, now - 300) == (200, {"kept": False, "resume": None})
+    assert _app(resume).saved_position(path, "local") == 0
+    now += 100
+    assert put(1200, now - 20) == point(1200, now - 20)
+    # Nor one from before it was taken off the list, here in the app.
+    _app(resume).clear("local", path)
+    monkeypatch.undo()
+    assert put(1800, now - 10) == (200, {"kept": False, "resume": None})
+    assert path not in str(resume.values), "what was taken off is not named"
     for bad in (None, "1", True, 0, -5, 10 ** 12):
         assert put(1800, bad)[0] == 422, bad
     assert c.call("PUT", at, {"position": 1800, "length": 6400})[0] == 422

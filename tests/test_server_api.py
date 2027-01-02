@@ -183,6 +183,8 @@ def _pair(api, scope="watch", kids=False, name="TV", kind="apple-tv", profile=""
     status, _h, answer = c.call("POST", "/api/v1/pair", body)
     assert status == 201, answer
     assert sp.answer_ok(k_server, c.last_pin, bytes.fromhex(api.sid), n_d, answer)
+    me = c.call("GET", "/api/v1/info", token=answer["token"])[2]["device"]
+    assert answer["scopes"] == me["scopes"], "the same words at pairing and after"
     return answer["token"], answer["device_id"]
 
 

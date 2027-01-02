@@ -130,7 +130,7 @@ from typing import Any
 from . import build_check
 from . import chacha20poly1305 as aead
 from . import profiles as _profiles
-from . import shortcut_keys, site_out
+from . import shortcut_keys, site_out, sync_devices
 from .backup import RISKY_SOURCE
 from .cert_pin import KEY as _PIN
 from .cert_pin import KEY_FOR as _PIN_FOR
@@ -1695,6 +1695,9 @@ class RoundResult:
     #: When the copy there was last put there, as it came (saved_at; 0 for
     #: none or no time): what a computer that joins is told.
     saved: int = 0
+    #: The id this computer goes by among the devices from here on (*mine*'s,
+    #: or a new one: core/sync_devices.write); "" when it wrote none.
+    device: str = ""
 
 
 def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
@@ -1702,7 +1705,8 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
                fresh: bool = False, joining: bool = False,
                seen: set[str] | frozenset[str] | None = None,
                bind: bool = False, stale_ok: bool = True,
-               had: dict[str, dict[str, str]] | None = None) -> RoundResult:
+               had: dict[str, dict[str, str]] | None = None,
+               mine: sync_devices.Mine | None = None) -> RoundResult:
     """One sync, on a worker thread: the site's copy fetched, this
     computer's copy brought up to *snap* and merged in, and the result put
     back if it is any different - on a conflict (another computer was
@@ -1717,7 +1721,8 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
     has not yet written the slot with its credential (auth_of) - put it
     back even unchanged, so the site binds the slot on this first round
     and from then on refuses anyone without the credential. *had*: what this
-    computer had when it last looked (stamp()).
+    computer had when it last looked (stamp()). *mine*: what this computer
+    says of itself in the list of devices, put in where it is due.
 
     Freshness. A computer new to the slot (*fresh*: joining, or again after
     a restore) has seen no counter, so it cannot tell an earlier copy the
@@ -1759,9 +1764,15 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
               had, theirs)
         merged = merge(theirs, stamped)
         prune(merged, now)
+        device = ""
+        if mine is not None:
+            listed = merged["c"].setdefault(sync_devices.CATEGORY, {})
+            device, put = sync_devices.write(listed, mine.ident, mine.value, now, mine.fresh_id)
+            listed.update(put)
         refresh = _saved_stamp(theirs) < now - REFRESH_DAYS * 86400
         if got is not None and _canon(merged) == _canon(theirs) and not bind and not refresh:
-            return RoundResult(merged, stamped, version, False, len(got[1]), older, saved)
+            return RoundResult(merged, stamped, version, False, len(got[1]), older, saved,
+                               device)
         merged = _counted(merged, max(counter(merged), highest) + 1, saved=now)
         blob = seal(key, merged)
         if len(blob) > MAX_BLOB:
@@ -1772,9 +1783,35 @@ def round_trip(remote: Remote, key: bytes, doc: dict[str, Any], snap: Snapshot,
             e.sent = stamped
             raise
         if ok:
-            return RoundResult(merged, stamped, int(info), True, len(blob), older, saved)
+            return RoundResult(merged, stamped, int(info), True, len(blob), older, saved,
+                               device)
         got = info
     raise SyncError("busy")
+
+
+def sign_off(remote: Remote, key: bytes, doc: dict[str, Any], ident: str,
+             now: int | None = None) -> bool:
+    """This computer's last round, on a worker thread: its entry among the
+    devices taken out of the copy there, and nothing else changed - none of
+    what is here goes along. Nothing for a copy older than the one *doc* has
+    seen: putting that back would pass it off as the latest. True when it was
+    put there."""
+    now = int(time.time()) if now is None else now
+    got = remote.get()
+    for _attempt in range(4):
+        if got is None:
+            return False
+        theirs = unseal(key, got[1])
+        put = sync_devices.leave(theirs["c"].get(sync_devices.CATEGORY) or {}, ident, now)
+        if not put or counter(theirs) < counter(doc):
+            return False
+        out = _copy(theirs)
+        out["c"][sync_devices.CATEGORY].update(put)
+        ok, info = remote.put(got[0], seal(key, _counted(out, counter(theirs) + 1, saved=now)))
+        if ok:
+            return True
+        got = info
+    return False
 
 
 # -- putting it here ---------------------------------------------------------------------
@@ -2153,8 +2190,8 @@ def _household_keep(keep: dict[str, Any], stamped: dict[str, Any],
     profile's settings there as changes of its own, made now, and send them
     over what another computer changed since."""
     for cat in set(keep["c"]) | set(stamped["c"]):
-        if cat == _META:
-            continue                # the counter: the merged one, always
+        if cat in (_META, sync_devices.CATEGORY):
+            continue                # the counter, the devices: the merged one, always
         before = dict(stamped["c"].get(cat) or {})
         if cat not in cats:
             keep["c"][cat] = before
@@ -2226,6 +2263,35 @@ class State:
         #: (Snapshot.scopes). A category not in it: a state kept by a
         #: version up to 2.0.3 (adopt()).
         self.known: dict[str, dict[str, str]] = {}
+        #: The id this computer goes by among the devices that sync
+        #: (core/sync_devices.py): random, this slot's alone, in no backup.
+        self.device = ""
+
+    def name_device(self) -> bool:
+        """An id of its own for a computer that has none under this code -
+        the one in its file, where that is this code's. True when it is a
+        new one."""
+        if self.device:
+            return False
+        self.device = State.load(self.path, self.slot).device
+        if self.device:
+            return False
+        self.device = sync_devices.new_id()
+        return True
+
+    def devices(self) -> dict[str, Any]:
+        """The devices' entries in this computer's copy."""
+        return self.doc["c"].get(sync_devices.CATEGORY) or {}
+
+    def take_off(self, ident: str, now: int) -> bool:
+        """Device *ident* off the list, for the next round to take along.
+        True when it was there."""
+        put = sync_devices.leave(self.devices(), ident, now)
+        if put:
+            # A worker may still be reading the old one.
+            self.doc = _copy(self.doc)
+            self.doc["c"][sync_devices.CATEGORY].update(put)
+        return bool(put)
 
     def adopt(self, snap: Snapshot) -> bool:
         """What is new to this computer since it last looked - a source, a
@@ -2393,6 +2459,7 @@ class State:
             if kept:
                 st.held[str(pid)] = kept
         st.had, st.known = _maps(data.get("had")), _maps(data.get("known"))
+        st.device = sync_devices.ident_of(data.get("device"))
         seen = data.get("seen")
         st.seen = {str(c) for c in seen} if isinstance(seen, list) else set()
         return st
@@ -2402,7 +2469,7 @@ class State:
                            "fresh": self.fresh, "joining": self.joining,
                            "bound": self.bound, "held": self.held,
                            "seen": sorted(self.seen), "had": self.had,
-                           "known": self.known, "doc": self.doc},
+                           "known": self.known, "device": self.device, "doc": self.doc},
                           ensure_ascii=False, separators=(",", ":"))
 
 
@@ -2454,6 +2521,8 @@ def rejoin(path: Path) -> bool:
         {"slot": str(data["slot"]) if used and isinstance(data, dict) else "",
          "version": 0, "fresh": True, "joining": False, _REJOIN: True,
          "seen": sorted(str(c) for c in seen) if isinstance(seen, list) else [],
+         # The same computer still: its entry among the devices stays its own.
+         "device": sync_devices.ident_of(data.get("device")) if isinstance(data, dict) else "",
          "doc": empty_doc()}, separators=(",", ":")))
     return used
 

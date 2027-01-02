@@ -25,6 +25,10 @@ under Add another computer (core/sync_pair.py, ui/sync_pair_dialog.py):
 taken on the sync thread and joined as the sync code itself is. The page
 says plainly what dopeiptv.org gets: bytes encrypted here, under a random
 number - nothing about the person.
+
+Each round takes along what this computer says of itself in the list of
+devices (core/sync_devices.py, ui/sync_devices_card.py); stopping takes it out
+in a last round on the sync thread, and never waits for that nor fails on it.
 """
 
 from __future__ import annotations
@@ -39,7 +43,7 @@ from PyQt6.QtWidgets import (
     QApplication, QLabel, QPushButton, QVBoxLayout,
 )
 
-from ..core import build_check, offline, sync, sync_pair
+from ..core import build_check, offline, outside_text, sync, sync_devices, sync_pair
 from ..core.log import log
 from ..core.workers import run_async
 from .notices import hub_of
@@ -80,18 +84,27 @@ class _SyncSignals(QObject):
 def _work(remote: sync.Remote, key: bytes, doc: dict, snap: sync.Snapshot,
           cats: tuple[str, ...], fresh: bool, joining: bool,
           seen: frozenset[str], bind: bool = False, stale_ok: bool = True,
-          had: dict[str, dict[str, str]] | None = None) -> object:
+          had: dict[str, dict[str, str]] | None = None,
+          mine: sync_devices.Mine | None = None) -> object:
     """The round on the sync thread: its result, or the SyncError (which
     the pool's fail signal would turn into a bare string)."""
     try:
         return sync.round_trip(remote, key, doc, snap, cats, fresh=fresh,
                                joining=joining, seen=seen, bind=bind, stale_ok=stale_ok,
-                               had=had)
+                               had=had, mine=mine)
     except sync.SyncError as e:
         return e
     except Exception:
         log.warning("sync: round failed", exc_info=True)
         return sync.SyncError("fail")
+
+
+def _sign_off(remote: sync.Remote, key: bytes, doc: dict, ident: str) -> None:
+    """This computer out of the list of devices, as it stops: tried once."""
+    try:
+        sync.sign_off(remote, key, doc, ident)
+    except Exception as e:  # noqa: BLE001 - a try that never keeps anyone from stopping
+        log.info("sync: still in the list of devices (%s)", type(e).__name__)
 
 
 def _pair_take(code: str, endpoint: str | None) -> object:
@@ -375,6 +388,9 @@ class _SyncMixin:
             self._sync_set_status("fail")
             self._sync_next = now + PERIOD
             return False
+        if state.name_device():
+            self._sync_write_state(state)   # known again after a stop in between
+        mine = sync_devices.Mine(state.device, self._sync_value())
         remote = sync.Remote.of(raw, self._sync_endpoint)
         self._sync_job = (self._sync_gen, snap, cats, state, int(time.time()))
         self._sync_busy = True
@@ -385,7 +401,7 @@ class _SyncMixin:
         run_async(self._sync_pool, _work, self._sync_done, self._sync_crashed,
                   remote, key, state.doc, snap, cats, state.fresh, state.joining,
                   frozenset(state.seen), not state.bound,
-                  not state.fresh or self._sync_stale_ok, state.had)
+                  not state.fresh or self._sync_stale_ok, state.had, mine)
         return True
 
     # -- what came back ------------------------------------------------------------
@@ -437,6 +453,7 @@ class _SyncMixin:
             self._sync_failed(sync.SyncError("fail"))
             return
         state.doc, state.version = keep, result.version
+        state.device = result.device or state.device
         state.took(snap, after, applied)
         joined = state.fresh
         state.fresh = state.joining = False
@@ -446,7 +463,9 @@ class _SyncMixin:
         state.seen |= sync.seen_after(cats, applied)
         state.limit_to(cats)
         if self._sync_trial is not None:
-            # The new code worked: it takes the place of the one before.
+            # The new code worked: it takes the place of the one before,
+            # whose list this computer leaves.
+            self._sync_sign_off(sync.code_of(self.settings), self._sync_before)
             self.settings.setValue(sync.K_CODE, sync.format_code(self._sync_trial))
             self._sync_trial = self._sync_before = None
         self._sync_write_state(state)
@@ -815,12 +834,69 @@ class _SyncMixin:
         self._sync_set_status("idle")
 
     def _sync_stop(self, delete_there: bool) -> None:
-        """Sync off here; *delete_there*: the site's copy goes too."""
+        """Sync off here; *delete_there*: the site's copy goes too, else
+        this computer leaves the list of devices in it."""
         raw = sync.code_of(self.settings)
+        if not delete_there:
+            self._sync_sign_off(raw, self._sync_before or self._sync_state_now())
         if delete_there and raw is not None:
             remote = sync.Remote.of(raw, self._sync_endpoint)
             run_async(self._sync_pool, remote.delete, _ignore, self._sync_delete_failed)
         self._sync_forget()
+
+    def _sync_sign_off(self, raw: bytes | None, state: sync.State | None) -> None:
+        """This computer's entry taken out of the copy under the code *raw*
+        (*state*: what it kept of it), on the sync thread. Nothing where it
+        is offline, and none of it is waited for."""
+        if raw is None or state is None or not state.device or offline.on() \
+                or not build_check.allowed():
+            return
+        slot, key = sync.derive(raw)
+        now = self._sync_state
+        if state.slot != slot or (now is not None and now is not state and now.slot == slot):
+            return          # another code's, or the same one joined again
+        run_async(self._sync_pool, _sign_off, _ignore, None,
+                  sync.Remote.of(raw, self._sync_endpoint), key, state.doc, state.device)
+
+    # -- the devices that sync -------------------------------------------------------
+
+    def _sync_value(self) -> dict[str, str]:
+        return sync_devices.value_here(self.settings, sync.system_of())
+
+    def _sync_devices(self) -> list[sync_devices.Device]:
+        """The devices to show: as this computer's copy has them, and itself
+        as it is now."""
+        state = self._sync_state_now()
+        if state is None:
+            return []
+        now = int(time.time())
+        own = state.device or "0" * 16
+        return sync_devices.read(
+            {**state.devices(), own: {"t": now, "v": self._sync_value()}}, own, now)
+
+    def _sync_rename(self, name: str) -> None:
+        """This computer's name among the devices, "" for none of its own:
+        the others have it after the round that follows."""
+        name = outside_text.clean(name, sync_devices.NAME_MAX)
+        if name == sync_devices.own_name(self.settings):
+            return
+        if name:
+            self.settings.setValue(sync_devices.K_NAME, name)
+        else:
+            self.settings.remove(sync_devices.K_NAME)
+        self._sync_soon()
+
+    def _sync_take_off(self, ident: str) -> None:
+        """Device *ident* off the list: gone here now, for the others with
+        the round that follows. A device that still syncs is back after its
+        own next one."""
+        state = self._sync_state_now()
+        if state is None or ident == state.device or not state.take_off(ident, int(time.time())):
+            return
+        # A round under way read the copy before this: its result is not used.
+        self._sync_gen += 1
+        self._sync_write_state(state)
+        self._sync_soon()
 
     def _sync_new_code(self) -> str:
         """A new code for the same synced settings - a code that may have
@@ -913,7 +989,20 @@ class _SyncMixin:
 
     def _build_sync_card(self, page, dlg) -> None:
         # On a page of its own, titled as the card was: no heading twice.
+        from .sync_devices_card import DeviceList
         _SyncCard(self, page.card(), dlg)
+        devices = page.card(tr("sync_dev_title"))
+        rows = DeviceList(self._sync_devices, self._sync_rename, self._sync_take_off)
+        devices.shown_if(devices.widget(rows, "sync devices phone tablet tv computer name"),
+                         self._sync_on)
+        devices.shown_if(devices.note(tr("sync_dev_note")).parentWidget(), self._sync_on)
+
+        def again() -> None:
+            if not sip.isdeleted(devices):
+                rows.refresh()
+                devices.refresh()
+        self._sync_signals.changed.connect(again)
+        again()
         # What dopeiptv.org gets, in plain words, whether sync is on or off.
         page.card(tr("sync_privacy_title")).note(tr("sync_privacy"))
 

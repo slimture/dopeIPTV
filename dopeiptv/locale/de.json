@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp fehlt",
   "missing_copy_command": "Befehl kopieren",
   "missing_ytdlp": "YouTube, Twitch und ähnliche Websites laufen über yt-dlp, und das ist auf diesem Computer nicht vorhanden. Installiere es so, dann findet die App es von selbst:",
-  "missing_ytdlp_names": "YouTube, Twitch und ähnliche Websites laufen über yt-dlp, und das ist auf diesem Computer nicht vorhanden. Installiere es aus den Paketen deines Systems, dann findet die App es von selbst."
+  "missing_ytdlp_names": "YouTube, Twitch und ähnliche Websites laufen über yt-dlp, und das ist auf diesem Computer nicht vorhanden. Installiere es aus den Paketen deines Systems, dann findet die App es von selbst.",
+  "sync_dev_title": "Deine Geräte",
+  "sync_dev_recent": "Vor Kurzem",
+  "sync_dev_unknown": "Unbekanntes Gerät",
+  "sync_dev_note": "Geräte mit einer älteren Version von dopeIPTV werden nicht angezeigt.",
+  "sync_dev_name_title": "Name dieses Computers",
+  "sync_dev_name_ask": "Der Name, den deine anderen Geräte für diesen Computer anzeigen. Leer lassen, um „{name}“ anzuzeigen.",
+  "sync_dev_remove_q": "{name} aus der Liste nehmen? Das Gerät hat weiterhin den Sync-Code und kommt zurück, wenn es das nächste Mal synchronisiert. Um es auszuschließen, ersetze den Code."
 }

@@ -42,7 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ..core import offline, sync
+from ..core import offline, sync, sync_devices
 from ..core.log import log
 
 #: What a computer of the household alone syncs.
@@ -95,12 +95,18 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
         settings.sync()
         snap = sync.collect(context(settings, state), CATS)
         state.adopt(snap)
+        if state.name_device() and not join:
+            # Before the site has it: known again after a stop in between.
+            sync.write_private(state.path, state.dump())
+        mine = sync_devices.Mine(state.device, sync_devices.value_here(
+            settings, sync.system_of(), sync_devices.server_kind(state.devices(), state.device)))
     now = int(time.time())
     try:
         result = sync.round_trip(sync.Remote.of(raw, endpoint), key, state.doc, snap, CATS, now=now,
                                  fresh=state.fresh, joining=state.joining,
                                  seen=frozenset(state.seen), bind=not state.bound,
-                                 stale_ok=stale_ok or not state.fresh, had=state.had)
+                                 stale_ok=stale_ok or not state.fresh, had=state.had,
+                                 mine=mine)
     except sync.SyncError as e:
         state.missed(snap, CATS, now, e.sent)
         raise
@@ -109,6 +115,7 @@ def run_round(settings: Any, lock: Any, state: sync.State, raw: bytes,
         ctx = context(settings, state)
         applied, keep = sync.apply(ctx, result, snap, sync.collect(ctx, CATS), CATS)
         state.doc, state.version = keep, result.version
+        state.device = result.device
         state.took(snap, sync.collect(ctx, CATS), applied)
         state.fresh = state.joining = False
         if result.uploaded:

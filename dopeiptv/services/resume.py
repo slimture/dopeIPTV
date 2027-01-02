@@ -9,7 +9,9 @@ decides what to persist and what offset a title should resume from.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import time
 from typing import Any
 
@@ -25,6 +27,18 @@ _SONGS = tuple(ext for ext in AUDIO_EXTS if ext != ".m4b")
 
 def is_song(group: str | None, key: object) -> bool:
     return group == "local" and isinstance(key, str) and key.lower().endswith(_SONGS)
+
+
+# When a file's point went - finished, started over, taken off the list -, so an
+# older place a device kept offline does not come back (server_library.report_left).
+# Under a hash: a file taken off the list is not named here. The newest alone.
+_ENDED = "ended:"
+ENDED_MAX = 300
+
+
+def _ended_key(group: str, key: Any) -> str:
+    path = os.path.normcase(os.path.normpath(str(key)))
+    return _ENDED + hashlib.sha256(f"{group}:{path}".encode("utf-8", "replace")).hexdigest()[:24]
 
 
 # Fields worth keeping in a resume snapshot so the "Continue watching" list
@@ -151,9 +165,34 @@ class ResumeStore:
                 if old.get("ctx"):
                     entry["ctx"] = old["ctx"]
             self._data[rkey] = entry
+            if group == "local":
+                self._data.pop(_ended_key(group, key), None)
         else:
             self._data.pop(rkey, None)
+            self._end(group, key, at)
         self._write()
+
+    def _end(self, group: str, key: Any, at: int | None = None) -> None:
+        """A file's point is gone since *at*, now unless said."""
+        if group != "local":
+            return
+        when = int(time.time()) if at is None else at
+        self._data[_ended_key(group, key)] = {"ts": max(when, self.ended_at(group, key))}
+        ended = sorted((k for k in self._data if str(k).startswith(_ENDED)),
+                       key=self._ts, reverse=True)
+        for k in ended[ENDED_MAX:]:
+            del self._data[k]
+
+    def _ts(self, rkey: str) -> int:
+        try:
+            return int((self._data.get(rkey) or {}).get("ts") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return 0
+
+    def ended_at(self, group: str, key: Any) -> int:
+        """When a file's point went (Unix time), 0 when that is not known:
+        a place left before then is not taken."""
+        return self._ts(_ended_key(group, key))
 
     def continue_watching(self) -> list[dict]:
         """Partly-watched movies and episodes as list rows, newest first. Each
@@ -216,6 +255,7 @@ class ResumeStore:
         self._fresh(look=True)
         rkey = f"{group}:{key}"
         if self._data.pop(rkey, None) is not None:
+            self._end(group, key)
             self._write()
         # Nor kept in the first profile's copy under the old name
         # (core/profiles.left_behind).

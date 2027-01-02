@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp saknas",
   "missing_copy_command": "Kopiera kommandot",
   "missing_ytdlp": "YouTube, Twitch och liknande webbplatser spelas upp genom yt-dlp, som inte finns på den här datorn. Installera det så här, så hittar appen det själv:",
-  "missing_ytdlp_names": "YouTube, Twitch och liknande webbplatser spelas upp genom yt-dlp, som inte finns på den här datorn. Installera det från systemets paket, så hittar appen det själv."
+  "missing_ytdlp_names": "YouTube, Twitch och liknande webbplatser spelas upp genom yt-dlp, som inte finns på den här datorn. Installera det från systemets paket, så hittar appen det själv.",
+  "sync_dev_title": "Dina enheter",
+  "sync_dev_recent": "Nyligen",
+  "sync_dev_unknown": "Okänd enhet",
+  "sync_dev_note": "Enheter med en äldre version av dopeIPTV visas inte.",
+  "sync_dev_name_title": "Den här datorns namn",
+  "sync_dev_name_ask": "Namnet som dina andra enheter visar för den här datorn. Lämna tomt för att visa ”{name}”.",
+  "sync_dev_remove_q": "Ta bort {name} från listan? Den har kvar synkkoden och kommer tillbaka nästa gång den synkar. Byt kod om du vill stänga ute den."
 }

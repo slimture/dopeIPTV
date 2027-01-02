@@ -127,6 +127,8 @@ _LEFT_OUT = frozenset({
     "force_x11", "hwdec_mode", "hwdec_suggested", "mac_picture", "hdr_screen", "desktop_entry", "desktop_entry_asked",
     # What this computer lacked when it was told of (core/missing.py).
     "missing_told",
+    # The name this computer has among the ones that sync (core/sync_devices.py).
+    "sync_device_name",
     # The copy an update replaced (deleted at start).
     "selfupdate_old_path",
     # The reply codes of this computer's feedback reports.

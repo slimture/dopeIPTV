@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp haipo",
   "missing_copy_command": "Nakili amri",
   "missing_ytdlp": "YouTube, Twitch na tovuti kama hizo huchezwa kupitia yt-dlp, ambayo haipo kwenye kompyuta hii. Isakinishe hivi, na programu itaipata yenyewe:",
-  "missing_ytdlp_names": "YouTube, Twitch na tovuti kama hizo huchezwa kupitia yt-dlp, ambayo haipo kwenye kompyuta hii. Isakinishe kutoka kwenye vifurushi vya mfumo wako, na programu itaipata yenyewe."
+  "missing_ytdlp_names": "YouTube, Twitch na tovuti kama hizo huchezwa kupitia yt-dlp, ambayo haipo kwenye kompyuta hii. Isakinishe kutoka kwenye vifurushi vya mfumo wako, na programu itaipata yenyewe.",
+  "sync_dev_title": "Vifaa vyako",
+  "sync_dev_recent": "Hivi karibuni",
+  "sync_dev_unknown": "Kifaa kisichojulikana",
+  "sync_dev_note": "Vifaa vyenye toleo la zamani la dopeIPTV havionyeshwi.",
+  "sync_dev_name_title": "Jina la kompyuta hii",
+  "sync_dev_name_ask": "Jina ambalo vifaa vyako vingine vinaonyesha kwa kompyuta hii. Acha wazi ili kuonyesha “{name}”.",
+  "sync_dev_remove_q": "Ondoa {name} kwenye orodha? Bado kina msimbo wa kusawazisha na kitarudi kitakaposawazisha tena. Ili kukizuia, badilisha msimbo."
 }

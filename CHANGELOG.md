@@ -9,17 +9,49 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 ### Added
 
+- **Sync: your devices.** Settings › Sync lists the devices that sync with each other,
+  what each is and when it last synced. You can give this computer a name, and take a
+  device you no longer have off the list.
+- **Home server: watch without the network.** A paired phone or tablet can keep films,
+  episodes, recordings and music from your server, once its app can download. Where you
+  stopped is told to the server afterwards. *May download* turns it off for a device, and
+  it is off for a child's.
+- **Home server: more about your films and series.** Genre, director, cast, rating, length
+  and a wide picture, from the NFO file beside the film or from TMDB. Series TMDB does not
+  have are looked up at TVmaze, and you can turn that off.
+- **Home server: recordings.** Seeing them is now a right of its own for each device. You
+  can hide a recording from the others, and each has a picture. Devices you have already
+  paired keep seeing them.
+- **Home server: your downloads** can be shared as a folder of their own. It is off until
+  you turn it on.
+- **Home server: who is watching.** The app says so with a green mark and a short notice,
+  also for your own films, songs and recordings.
 - **Built from source on Linux** (the AUR's package, for one), the app says once when
   something is missing on the computer, such as `yt-dlp` or the graphics card's decoding.
   Settings › General lists what each is for, with one command to copy that installs it all
   on Arch, Debian, Ubuntu and Fedora.
 
+### Changed
+
+- **Pairing a device** asks plainly what it may do.
+- **Home server: films and music are listed as soon as the server starts.** What each folder
+  held is remembered, and read again in the background.
+
 ### Fixed
 
+- Subtitle files beside a video are in its Subtitles menu by themselves, and *Load subtitle
+  file* opens in the video's own folder (#95).
 - The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
   In 2.1.1 they changed to another channel.
 - On a network that turns slow, a channel, film or series with several picture qualities
   changes to a lower one sooner, so that the picture stands still less.
+- **Mac:** after full screen, the dividers in the window can be dragged at once.
+- The timeline over the picture is its whole length again when you are back at LIVE.
+- **Home server:** a folder that does not answer for a moment no longer empties the list of
+  films or music on your devices.
+- **Home server:** a poster that could not be fetched is asked for again.
+- **Home server:** a film you have finished does not go back to an older place when a device
+  that was offline comes home.
 - **Built from source** (the AUR's package, for one), the app says at once that yt-dlp is
   installed from your system's packages. It offered a download it could not do.
 

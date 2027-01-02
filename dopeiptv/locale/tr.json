@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp eksik",
   "missing_copy_command": "Komutu kopyala",
   "missing_ytdlp": "YouTube, Twitch ve benzeri siteler yt-dlp ile oynatılır ve bu bilgisayarda yt-dlp yok. Şöyle yükleyin, uygulama onu kendisi bulur:",
-  "missing_ytdlp_names": "YouTube, Twitch ve benzeri siteler yt-dlp ile oynatılır ve bu bilgisayarda yt-dlp yok. Sisteminizin paketlerinden yükleyin, uygulama onu kendisi bulur."
+  "missing_ytdlp_names": "YouTube, Twitch ve benzeri siteler yt-dlp ile oynatılır ve bu bilgisayarda yt-dlp yok. Sisteminizin paketlerinden yükleyin, uygulama onu kendisi bulur.",
+  "sync_dev_title": "Cihazlarınız",
+  "sync_dev_recent": "Yakın zamanda",
+  "sync_dev_unknown": "Bilinmeyen cihaz",
+  "sync_dev_note": "dopeIPTV'nin eski bir sürümünü kullanan cihazlar gösterilmez.",
+  "sync_dev_name_title": "Bu bilgisayarın adı",
+  "sync_dev_name_ask": "Diğer cihazlarınızın bu bilgisayar için gösterdiği ad. “{name}” gösterilsin istiyorsanız boş bırakın.",
+  "sync_dev_remove_q": "{name} listeden çıkarılsın mı? Eşitleme kodu onda kalır ve bir sonraki eşitlemesinde geri gelir. Erişimini kesmek için kodu değiştirin."
 }

@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "yt-dlp ontbreekt",
   "missing_copy_command": "Opdracht kopiëren",
   "missing_ytdlp": "YouTube, Twitch en vergelijkbare sites spelen af via yt-dlp, en dat staat niet op deze computer. Installeer het zo, dan vindt de app het vanzelf:",
-  "missing_ytdlp_names": "YouTube, Twitch en vergelijkbare sites spelen af via yt-dlp, en dat staat niet op deze computer. Installeer het uit de pakketten van je systeem, dan vindt de app het vanzelf."
+  "missing_ytdlp_names": "YouTube, Twitch en vergelijkbare sites spelen af via yt-dlp, en dat staat niet op deze computer. Installeer het uit de pakketten van je systeem, dan vindt de app het vanzelf.",
+  "sync_dev_title": "Je apparaten",
+  "sync_dev_recent": "Onlangs",
+  "sync_dev_unknown": "Onbekend apparaat",
+  "sync_dev_note": "Apparaten met een oudere versie van dopeIPTV worden niet getoond.",
+  "sync_dev_name_title": "Naam van deze computer",
+  "sync_dev_name_ask": "De naam die je andere apparaten voor deze computer tonen. Laat leeg om “{name}” te tonen.",
+  "sync_dev_remove_q": "{name} uit de lijst halen? Het heeft de synchronisatiecode nog en komt terug zodra het weer synchroniseert. Vervang de code om het buiten te sluiten."
 }

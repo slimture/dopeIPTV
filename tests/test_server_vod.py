@@ -262,7 +262,7 @@ def test_films_are_listed_as_the_source_s_lists_show_them(served):
     dune = got["items"][0]
     assert dune == {"source": "p1", "film": "1", "name": "Dune (2021)", "year": "2021",
                     "category": "7", "poster": "/api/v1/posters/p1/film/1", "rating": 7.9,
-                    "added": 1767225600}
+                    "added": 1767225600, "format": "mkv"}
     assert got["items"][1]["poster"] is None, "a picture with a login in it is never fetched"
     assert "secret1234" not in json.dumps(got)
     cats = _get(api, token, "/api/v1/films/categories?source=p1")[2]
@@ -313,7 +313,7 @@ def test_a_film_s_and_a_series_details_are_plain_and_name_the_server_s_pictures(
     assert [s["number"] for s in show["seasons"]] == [1, 0] and show["seasons"][1]["specials"]
     first = show["seasons"][0]["episodes"][0]
     assert first == {"episode": "100", "number": 1, "title": "Pilot", "plot": None,
-                     "minutes": 45, "still": "/api/v1/posters/p1/series/10/100",
+                     "minutes": 45, "format": "mp4", "still": "/api/v1/posters/p1/series/10/100",
                      "resume": None}
     assert film["resume"] is None, "no profile chosen: where it got to is nobody's"
     assert show["seasons"][0]["episodes"][1]["still"] is None
@@ -796,3 +796,12 @@ def test_a_local_play_while_the_film_catalogue_loads_wins(served, monkeypatch):
     status, _, got = Client(api, token).call("POST", "/api/v1/host/play?if_idle=1",
                                             {"source": "p1", "film": "1"})
     assert status == 409 and got["error"]["code"] == "conflict" and not sent
+
+
+def test_a_format_is_told_as_the_source_names_it_and_never_guessed():
+    from dopeiptv.services import server_vod as sv
+    for given, told in (("AVI ", "avi"), ("mkv", "mkv"), ("", None), (None, None),
+                        ("../x", None), (7, "7"), ("<b>", None)):
+        assert sv.item("p", sv.FILM, "1", {"name": "A", "container_extension": given})["format"] == told
+    assert "format" not in sv.item("p", sv.SERIES, "1", {"name": "A"})
+    assert sv.ext_of({}) == "mp4"

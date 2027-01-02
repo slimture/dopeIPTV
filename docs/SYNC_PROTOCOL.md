@@ -11,7 +11,7 @@ under the GPL; nothing here needs it.
 app (`dopeiptv/core/sync.py`, `dopeiptv/core/sync_pair.py`,
 `dopeiptv/ui/mw_sync.py`) and the service at dopeiptv.org (`donate/sync.py`,
 `donate/sync_pair.py` and `donate/donate.py` on the `website` branch).
-Section 7.8 is agreed on (1 January 2027) and in no released version yet.
+Section 7.8 is agreed on (1 January 2027) and comes with the version after 2.1.1.
 Section 14 is a **proposal** for a second implementation, marked as such;
 section 15 lists the questions it leaves open. Where this text and the code
 disagree, the code is what runs and the text is a bug.
@@ -507,7 +507,7 @@ among the categories a person chooses.
   put back on the same device - so that two devices never have one. Never
   anything of the hardware's, the system's or a store's.
 - **`n`**: at most 40 Unicode code points. Until the person writes one: the
-  kind or the model, never the computer's host name nor the name the system
+  kind, the model or the system's own name ("Linux", "Mac", "Windows"), never the computer's host name nor the name the system
   has for the device, which often hold a person's name.
 - **`k`**: `phone`, `tablet`, `tv`, `computer`, or `server` for a home server
   without a window.
@@ -528,6 +528,9 @@ never for its own sake, by the first of these that fits the merged copy:
    written with the time `max(now, old time + 1)`.
 4. Otherwise nothing is written, so that the list alone never makes devices
    send and fetch the copy.
+
+What the person does is the exception: a name just written, or a device just
+taken off, may start a round at once.
 
 **Taking one off.** The person can take another device off the list: a
 tombstone with the time `max(now, old time + 1)`. It shuts nobody out - the

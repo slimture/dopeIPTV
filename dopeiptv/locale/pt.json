@@ -5260,5 +5260,12 @@
   "missing_ytdlp_title": "Falta o yt-dlp",
   "missing_copy_command": "Copiar o comando",
   "missing_ytdlp": "YouTube, Twitch e sites parecidos tocam pelo yt-dlp, que não está neste computador. Instale assim, e o app vai encontrá-lo sozinho:",
-  "missing_ytdlp_names": "YouTube, Twitch e sites parecidos tocam pelo yt-dlp, que não está neste computador. Instale pelos pacotes do seu sistema, e o app vai encontrá-lo sozinho."
+  "missing_ytdlp_names": "YouTube, Twitch e sites parecidos tocam pelo yt-dlp, que não está neste computador. Instale pelos pacotes do seu sistema, e o app vai encontrá-lo sozinho.",
+  "sync_dev_title": "Seus dispositivos",
+  "sync_dev_recent": "Recentemente",
+  "sync_dev_unknown": "Dispositivo desconhecido",
+  "sync_dev_note": "Dispositivos com uma versão mais antiga do dopeIPTV não aparecem.",
+  "sync_dev_name_title": "Nome deste computador",
+  "sync_dev_name_ask": "O nome que seus outros dispositivos mostram para este computador. Deixe vazio para mostrar “{name}”.",
+  "sync_dev_remove_q": "Tirar {name} da lista? Ele ainda tem o código de sincronização e volta na próxima vez que sincronizar. Para deixá-lo de fora, troque o código."
 }

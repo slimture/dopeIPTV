@@ -820,7 +820,13 @@ comes after the code.
 | 422 | `invalid` | a value out of range, with `field` |
 | 429 | `too_many` | with `Retry-After` |
 | 503 | `no_data`, `starting`, `unavailable` | the provider sent nothing; the server is starting; the app is busy |
-| 507 | `disk_full` | less than the recordings' floor (1 GiB) free |
+| 404 | `recording_gone` | the recording is not there, or not this device's to see (10.2) |
+| 404, 503 | `no_thumbnail`, `thumbnail_later` | no picture of a recording, or not made yet: `Retry-After` (10.2) |
+| 403 | `home_only` | pairing asked for from outside the home network |
+| 403 | `outside` | a cast or a multicast asked for from away |
+| 409 | `superseded` | a newer request of the same session took this one's place |
+| 409 | `no_profile` | the device has not chosen who watches (9.6) |
+| 507 | `disk_full` | less than the recordings' floor (1 GiB) free, or no room to convert a file |
 
 ### 8.4 Resources
 
@@ -862,7 +868,6 @@ next `info` (the desktop: `core/server_link.learn`).
 | `GET /api/v1/pair/requests` | `admin` | the waiting requests with their six digits |
 | `POST /api/v1/pair/requests/<id>` `{"approve": true, "scopes": […], "kids": false}` | `admin` | `200` |
 | `GET /api/v1/devices` | `admin` | a page of devices (6.1, without `token_sha256`) |
-| `PATCH /api/v1/devices/<id>` `{"name"?, "scopes"?, "kids"?}` | `admin` | the device |
 | `DELETE /api/v1/devices/<id>` | `admin` (or the device itself) | `204`: revoked |
 | `PATCH /api/v1/devices/<id>` `{"record": true}` | `admin` | `200` the device: whether it may schedule recordings on the server (6.3) |
 | `PATCH /api/v1/devices/<id>` `{"recordings": true}` | `admin` | `200` the device: whether it may see and play the recordings (6.3) |
@@ -1636,17 +1641,20 @@ says it for each source (`"films"`, `"series"`: true or false).
 | `GET /api/v1/films?source=&category=&q=&sort=&limit=&cursor=` | `watch` | a page of films (below): in the source's order, the newest added first (`sort=added`) or by name (`sort=name`); `q` the words of a search, any case or accent - the best matches first |
 | `GET /api/v1/films/<source>/<id>` | `watch` | the film with its details - the list's fields and `plot`, `genre`, `director`, `cast`, `minutes`, `backdrop`; the list's fields alone when the source does not answer |
 | `GET /api/v1/series/categories?source=`, `GET /api/v1/series?…` | `watch` | the same for series (`series` in place of `film`; `sort=added` by the series' last change) |
-| `GET /api/v1/series/<source>/<id>` | `watch` | the series with its details and `seasons`: each with `number` (`0` for specials, `null` for none), `specials`, and its `episodes` (`episode`, `number`, `title`, `plot`, `minutes`, `still`); `502 source` when the source does not answer |
+| `GET /api/v1/series/<source>/<id>` | `watch` | the series with its details and `seasons`: each with `number` (`0` for specials, `null` for none), `specials`, and its `episodes` (`episode`, `number`, `title`, `plot`, `minutes`, `format`, `still`); `502 source` when the source does not answer |
 | `GET /api/v1/posters/<source>/film/<id>`, `…/film/<id>/backdrop`, `…/series/<id>`, `…/series/<id>/backdrop`, `…/series/<id>/<episode>` (`HEAD` too) | `watch` | the picture as `image/jpeg` from the server's own copy, kept a day by the client (8.1's ETag); `404` for a title the device may not see or a picture there is none of; `503` with `Retry-After` while the server's fetches are all busy |
 
 ```json
 {"items": [{"source": "a1b2c3d4", "film": "4711", "name": "Dune (2021)",
             "year": "2021", "category": "7",
             "poster": "/api/v1/posters/a1b2c3d4/film/4711",
-            "rating": 7.9, "added": 1767225600}],
+            "rating": 7.9, "added": 1767225600, "format": "mkv"}],
  "next": "eyJ2IjoiYjNmYTEiLCJvIjoxMDB9", "total": 1240}
 ```
 
+`format`, of a film and of each episode (the version after 2.1.1), is the
+file's as the provider names it, `null` where it names none: a device can
+tell before it plays one that the window does not share (an `avi`; 9.4).
 Every value may be `null` but `source`, the id and `name`; every word is
 plain text - no tags, no control characters, a name at most 300
 characters, a plot 4000. A picture is fetched by the server as a logo is
@@ -3520,10 +3528,11 @@ header, as all others; no address has a key in it.
   `422`, `501` and `503` as for a play. It is kept for the profile the
   device watches as **when it is sent**: an app that changed profile since
   sends it once it is back on that one, or drops it.
-  Honest limit: a file finished, or taken off Continue watching, leaves no
-  time behind, so an older place sent after that stands again. A recording
+  A file finished, or taken off Continue watching, since `at` stays so: an
+  older place is not taken. A recording
   has no place on the server (10.2): its place stays on the device.
-- **One at a time.** An app fetches one file at a time, and waits while the
+- **One at a time.** An app keeps one file at a time (the server lets a second
+  request through, for the end of the same file), and waits while the
   same device plays from the server.
 - **Errors**: `404` the file is gone or no longer shared; `403` `scope` or
   `kids`; a read ends when the device is revoked. What is kept is the app's.
