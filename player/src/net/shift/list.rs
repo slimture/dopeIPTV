@@ -40,6 +40,19 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// How far a segment has come.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+enum State {
+    /// More is arriving, or that is all there is.
+    #[default]
+    Coming,
+    Whole,
+    /// It was too slow and has been given up. Soon it is known whether it comes in a lighter quality.
+    Torn,
+    /// It comes once more from the beginning, so this one is no longer saved.
+    Gone,
+}
+
 /// A segment of the picture, the sound or the text.
 struct Piece {
     number: u64,
@@ -55,7 +68,7 @@ struct Piece {
     shift: Option<i64>,
     key: Option<Secret>,
     /// What has arrived, and whether that is all.
-    data: Mutex<(Vec<Arc<Body>>, bool)>,
+    data: Mutex<(Vec<Arc<Body>>, State)>,
 }
 
 impl Piece {
@@ -94,6 +107,10 @@ struct Ring {
     /// The number of the next segment, and the one being fetched now with its number in the list.
     number: u64,
     open: Option<(Arc<Piece>, u64)>,
+    /// The one that was given up, until it is known what comes instead.
+    torn: Option<(Arc<Piece>, u64)>,
+    /// The player can handle a segment beginning once more.
+    may_redo: bool,
     parts: u64,
     holes: u64,
     orders: Orders,
@@ -171,10 +188,51 @@ impl Ring {
 
     fn close(&mut self) {
         if let Some((piece, _)) = self.open.take() {
-            let mut data = lock(&piece.data);
-            data.0.last().iter().for_each(|b| self.store.close(b));
-            data.1 = true;
+            self.finish(&piece, State::Whole);
         }
+    }
+
+    fn finish(&self, piece: &Piece, state: State) {
+        let mut data = lock(&piece.data);
+        data.0.last().iter().for_each(|b| self.store.close(b));
+        data.1 = state;
+    }
+
+    /// May the segment being fetched begin again in another quality? Not if someone who records has begun
+    /// to read it.
+    fn may_redo(&self) -> bool {
+        let read = |piece: &Piece| {
+            let mut all = self.followers.iter().filter_map(Weak::upgrade);
+            all.any(|f| f64::from_bits(f.load(Ordering::Relaxed)) > piece.start + piece.half())
+        };
+        self.may_redo && !self.open.as_ref().or(self.torn.as_ref()).is_some_and(|(piece, _)| read(piece))
+    }
+
+    /// The segment was given up. The server may lack the lighter one, and then this one continues.
+    fn tear(&mut self) {
+        if let Some((piece, number)) = self.open.take_if(|(p, _)| p.role == Role::Picture) {
+            lock(&piece.data).1 = State::Torn;
+            self.torn = Some((piece, number));
+        }
+    }
+
+    /// Something else came than the one that was given up, so there is no more of it.
+    fn settle(&mut self) {
+        if let Some((piece, _)) = self.torn.take() {
+            self.finish(&piece, State::Whole);
+        }
+    }
+
+    /// What comes now is the same segment in a lighter quality. The one that was given up is thrown away, so
+    /// that only those who are reading it notice anything.
+    fn replace(&mut self) {
+        self.tear();
+        self.close();
+        let Some((piece, _)) = self.torn.take() else { return };
+        self.pieces.retain(|p| !Arc::ptr_eq(p, &piece));
+        let mut data = lock(&piece.data);
+        self.bytes = self.bytes.saturating_sub(data.0.iter().map(|b| b.len()).sum());
+        data.1 = State::Gone;
     }
 
     /// What arrived belongs to `place`.
@@ -186,8 +244,16 @@ impl Ring {
             return Arc::make_mut(&mut lane.head).extend_from_slice(data);
         }
         lane.fresh = false;
+        if let Some((piece, number)) = self.torn.take_if(|(p, n)| (p.lane, p.role, *n) == (place.lane, place.role, place.number)) {
+            self.close();
+            lock(&piece.data).1 = State::Coming;
+            self.open = Some((piece, number));
+        }
         if self.open.as_ref().is_none_or(|(p, n)| (p.lane, p.role, *n) != (place.lane, place.role, place.number)) {
             self.close();
+            if place.role == Role::Picture {
+                self.settle();
+            }
             let piece = Arc::new(Piece {
                 number: self.number, role: place.role, lane: place.lane, start: place.start, end: place.start + place.length, parts: self.parts.saturating_sub(place.behind as u64), holes: self.holes,
                 ts: data.first() == Some(&0x47), head: Some(lane.head.clone()).filter(|_| place.headed), shift: lane.shift, key: lane.key, data: Mutex::default(),
@@ -207,6 +273,7 @@ impl Ring {
         let length = |ring: &Self| ring.picture().nth(1).map(|p| p.start).zip(ring.range()).map_or(0.0, |(start, (_, end))| end - start);
         while let long = length(self) && self.pieces.len() > 1 && self.store.is_full(self.bytes, long) {
             if let Some(old) = self.pieces.pop_front() {
+                self.torn.take_if(|(piece, _)| Arc::ptr_eq(piece, &old));
                 self.bytes -= lock(&old.data).0.iter().map(|b| b.len()).sum::<usize>();
             }
         }
@@ -243,6 +310,12 @@ struct Reader {
     piece: Option<(Arc<Piece>, usize, usize)>,
     head: Option<(Arc<Vec<u8>>, usize)>,
     say: VecDeque<Chunk>,
+    /// A segment that was given up, and the position in it, while it is not known whether there will be more.
+    torn: Option<(Arc<Piece>, usize, usize)>,
+    /// A segment that was read in part comes again, if the next one of the picture starts here or before.
+    redo: Option<f64>,
+    /// The number of the latest one that came again.
+    again: Option<u64>,
     /// The next segment starts at its time plus this much.
     at: Option<f64>,
 }
@@ -251,7 +324,7 @@ const ROLES: [Role; 3] = [Role::Sound, Role::Picture, Role::Text];
 
 impl Reader {
     fn new() -> Self {
-        let mut this = Self { tracks: Default::default(), floor: 0, parts: None, lane: None, piece: None, head: None, say: VecDeque::new(), at: None };
+        let mut this = Self { tracks: Default::default(), floor: 0, parts: None, lane: None, piece: None, head: None, say: VecDeque::new(), torn: None, redo: None, again: None, at: None };
         this.go(f64::MIN, 0);
         this
     }
@@ -260,6 +333,7 @@ impl Reader {
     fn go(&mut self, time: f64, floor: u64) {
         (self.floor, self.piece, self.head, self.parts) = (floor, None, None, None);
         self.say.clear();
+        (self.torn, self.redo, self.again) = (None, None, None);
         for track in &mut self.tracks {
             (track.time, track.seen, track.pending, track.part) = (time, None, None, None);
         }
@@ -301,10 +375,32 @@ impl Reader {
         }
     }
 
+    /// Has it been decided what happens to the segment that was given up?
+    fn mend(&mut self) {
+        let Some((piece, part, at)) = self.torn.take() else { return };
+        let state = lock(&piece.data).1;
+        match state {
+            State::Torn => self.torn = Some((piece, part, at)),
+            State::Coming | State::Whole => self.piece = Some((piece, part, at)),
+            State::Gone => {
+                self.redo = Some(piece.start + piece.half());
+                self.tracks[Role::Picture as usize].time = piece.start;
+            }
+        }
+    }
+
     /// Opens the next segment, the earliest one. False when there is none.
     fn open(&mut self, ring: &Ring, dash: bool) -> bool {
+        self.mend();
+        if self.piece.is_some() {
+            return true;
+        }
         let order = |p: &Piece| (p.parts + p.holes, p.start);
-        let all = ROLES.iter().filter_map(|role| self.candidate(ring, *role));
+        // Until the picture that was given up has come again, the sound may continue but not go past it.
+        let (torn, waits) = (self.torn.is_some(), self.torn.is_some() || self.redo.is_some());
+        let early = |p: &Piece| self.parts.is_none_or(|(parts, _)| p.parts <= parts);
+        let may = |p: &&Arc<Piece>| if p.role == Role::Picture { !torn } else { !waits || early(p) };
+        let all = ROLES.iter().filter_map(|role| self.candidate(ring, *role)).filter(may);
         let Some(piece) = all.reduce(|a, b| if order(b) < order(a) { b } else { a }).cloned() else { return false };
         let track = &mut self.tracks[piece.role as usize];
         let coming = ring.coming.filter(|c| Some(Some(c.0)) == track.wanted && c.0 != piece.lane && c.1.elapsed() < PATIENCE);
@@ -334,9 +430,15 @@ impl Reader {
             self.say.push_back(Chunk::At(ticks(piece.start + apart)));
         }
         let now = (piece.parts, piece.holes);
+        let redo = if piece.role == Role::Picture { self.redo.take() } else { None };
+        let again = redo.is_some_and(|last| piece.start <= last);
         // A gap without anything having been said is what was discarded before it was read.
         let gap = track.seen.is_some() && piece.role != Role::Text && piece.start > track.time + piece.half().max(1.0);
         match self.parts {
+            Some((parts, _)) if now.0 > parts && again => {
+                self.again = Some(piece.number);
+                self.say.push_back(Chunk::Again);
+            }
             Some((parts, _)) if now.0 > parts => self.say.push_back(Chunk::New),
             Some((_, holes)) if now.1 > holes || gap => self.say.push_back(Chunk::Skipped),
             _ => {}
@@ -392,25 +494,25 @@ impl Reader {
                 continue;
             };
             let data = lock(&piece.data);
-            let Some(body) = data.0.get(*part) else {
-                if !data.1 {
-                    return None;
-                }
-                drop(data);
-                self.piece = None;
-                return Some(Chunk::Segment);
-            };
-            let count = body.len().saturating_sub(*at).min(out.len());
-            if count == 0 {
-                if *part + 1 == data.0.len() && !data.1 {
-                    return None;
-                }
-                (*part, *at) = (*part + 1, 0);
-                continue;
-            }
-            let (body, from) = (body.clone(), *at);
-            *at += count;
+            let (last, state) = (*part + 1 >= data.0.len(), data.1);
+            let body = data.0.get(*part).cloned();
             drop(data);
+            let count = body.as_ref().map_or(0, |body| body.len().saturating_sub(*at).min(out.len()));
+            let Some(body) = body.filter(|_| count > 0) else {
+                match state {
+                    _ if !last => (*part, *at) = (*part + 1, 0),
+                    State::Coming => return None,
+                    State::Whole => {
+                        self.piece = None;
+                        return Some(Chunk::Segment);
+                    }
+                    // The position stays, because more can arrive in the same part.
+                    State::Torn | State::Gone => self.torn = self.piece.take(),
+                }
+                continue;
+            };
+            let from = *at;
+            *at += count;
             drop(ring); // The disk can be slow.
             return Some(body.read(from, &mut out[..count]).map_or(Chunk::Skipped, Chunk::Data));
         }
@@ -439,7 +541,7 @@ impl Shift {
     pub fn new(mut feed: Feed, options: &Options) -> Self {
         let name = feed.list().unwrap_or("HLS");
         let ring = Ring {
-            pieces: VecDeque::new(), store: Store::new(&limits(options)), bytes: 0, number: 0, open: None, parts: 0, holes: 0, orders: Orders::default(),
+            pieces: VecDeque::new(), store: Store::new(&limits(options)), bytes: 0, number: 0, open: None, torn: None, may_redo: false, parts: 0, holes: 0, orders: Orders::default(),
             server: None, target: 1.0, speed: None, listed: feed.listed(), coming: None, end: None, quit: false, reader: None, followers: Vec::new(), apart: 0.0,
         };
         let shared = Arc::new(Shared { ring: Mutex::new(ring), changed: Condvar::new() });
@@ -449,6 +551,7 @@ impl Shift {
                 let result = fetch(&mut feed, &s);
                 let mut ring = lock(&s.ring);
                 ring.close();
+                ring.settle();
                 // Even after the end someone may want another sound track, or what the server still has.
                 let ended = result == Ok(Chunk::End);
                 if !ended || !ring.is_ordered() {
@@ -499,6 +602,9 @@ impl Shift {
     /// are corrected by the player's at each new segment.
     pub fn placed(&mut self, time: i64) {
         let Some((piece, ..)) = self.reader.piece.as_ref().filter(|p| p.0.role == Role::Picture && !self.dash) else { return };
+        if self.reader.again == Some(piece.number) {
+            return; // The first pictures in it had been shown already, so this is not where it starts.
+        }
         // In TS the last of a segment comes only when the next one starts.
         let late = usize::from(piece.ts && self.landed);
         let (number, count) = self.placed.filter(|p| p.0 == piece.number).unwrap_or((piece.number, 0));
@@ -536,6 +642,11 @@ impl Shift {
         lock(&self.shared.ring).listed.clone()
     }
 
+    /// May a segment that the player has begun to read begin again, as `Chunk::Again`?
+    pub fn redo(&mut self, may: bool) {
+        lock(&self.shared.ring).may_redo = may;
+    }
+
     pub fn lighten(&mut self, height: usize) {
         lock(&self.shared.ring).orders.heavy = Some(height);
     }
@@ -559,6 +670,7 @@ impl Shift {
         let time = seconds(time) - ring.apart;
         let Some((_, last)) = ring.window().or(ring.range()) else { return };
         self.chosen = last - time > ring.target + 3.0;
+        ring.may_redo = false; // The player says when it is there.
         // The sound that comes first can start a little before the picture in the same segment.
         (self.said, self.placed, self.landed) = (ring.apart - self.late, None, false);
         self.reader.at = Some(self.said);
@@ -613,6 +725,7 @@ fn obey(shared: &Shared, hls: &mut Hls, client: &mut Client) {
     }
     ring.orders.seek = None;
     ring.close();
+    ring.settle();
     ring.holes += 1;
     if ring.range().is_some_and(|(_, end)| time < end) {
         // Backwards: what is saved comes again, and everything must be in order.
@@ -633,6 +746,7 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
             obey(shared, hls, client);
             let mut ring = lock(&shared.ring);
             supply.keep(ring.unread());
+            hls.may_redo = ring.may_redo();
             // If the server still has it, it is fetched when someone will soon need it.
             let waits = client.vault.has_work();
             if !waits && hls.spare() > HURRY * hls.target() && ring.open.is_none() && !ring.is_hungry() && !ring.quit {
@@ -646,8 +760,11 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
         heard = Instant::now();
         let chunk = feed.read(&mut part)?;
         let Some((hls, _)) = feed.parts() else { return Ok(Chunk::End) };
-        let place = hls.place();
+        let (place, torn) = (hls.place(), hls.is_torn());
         let mut ring = lock(&shared.ring);
+        if torn {
+            ring.tear();
+        }
         if ring.quit || chunk == Chunk::End {
             return Ok(Chunk::End);
         }
@@ -655,12 +772,18 @@ fn fetch(feed: &mut Feed, shared: &Shared) -> Result<Chunk, Error> {
         match chunk {
             Chunk::Data(count) => ring.add(&part[..count], &place, lane),
             Chunk::Segment | Chunk::Behind(_) => ring.close(),
-            Chunk::New | Chunk::Again => {
+            Chunk::New => {
                 ring.close();
+                ring.settle();
+                ring.parts += 1;
+            }
+            Chunk::Again => {
+                ring.replace();
                 ring.parts += 1;
             }
             Chunk::Skipped | Chunk::Lost => {
                 ring.close();
+                ring.settle();
                 ring.holes += 1;
             }
             Chunk::Shift(by) => lane.shift = Some(by),
@@ -728,5 +851,155 @@ impl Follow {
                 None => drop(self.shared.wait(lock(&self.shared.ring))),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::store::Limits;
+
+    struct Bench {
+        ring: Mutex<Ring>,
+        lanes: [Lane; 2],
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let ring = Ring {
+                pieces: VecDeque::new(), store: Store::new(&Limits { most: 1 << 20, ..Limits::default() }), bytes: 0, number: 0, open: None, torn: None, may_redo: true, parts: 0, holes: 0,
+                orders: Orders::default(), server: None, target: 4.0, speed: None, listed: Vec::new(), coming: None, end: None, quit: false, reader: None, followers: Vec::new(), apart: 0.0,
+            };
+            Self { ring: Mutex::new(ring), lanes: Default::default() }
+        }
+
+        /// Data in segment `number`, which is four seconds long.
+        fn add(&mut self, role: Role, number: u64, behind: usize, data: &[u8]) {
+            let lane = usize::from(role == Role::Sound);
+            let place = Place { role, lane, number, start: number as f64 * 4.0, length: 4.0, behind, head: false, headed: false };
+            lock(&self.ring).add(data, &place, &mut self.lanes[lane]);
+        }
+
+        fn ring(&self) -> MutexGuard<'_, Ring> {
+            lock(&self.ring)
+        }
+
+        fn again(&self) {
+            let mut ring = self.ring();
+            ring.replace();
+            ring.parts += 1;
+        }
+
+        /// All that the reader gets now: the data, and letters for the rest.
+        fn read(&self, reader: &mut Reader) -> String {
+            let (mut text, mut out) = (String::new(), [0; 64]);
+            while let Some(chunk) = reader.read(self.ring(), true, &mut out) {
+                match chunk {
+                    Chunk::Data(count) => text += std::str::from_utf8(&out[..count]).unwrap(),
+                    Chunk::Lane(_) => {}
+                    Chunk::Segment => text.push('|'),
+                    Chunk::New => text.push('N'),
+                    Chunk::Again => text.push('A'),
+                    Chunk::Behind(n) => text += &format!("B{n}"),
+                    Chunk::Skipped => text.push('S'),
+                    other => panic!("{other:?}"),
+                }
+            }
+            text
+        }
+    }
+
+    #[test]
+    fn den_som_laser_far_biten_igen_och_andra_bara_den_nya() {
+        let mut bench = Bench::new();
+        let (mut near, mut far) = (Reader::new(), Reader::new());
+        bench.add(Role::Picture, 0, 0, b"ett");
+        bench.ring().close();
+        bench.add(Role::Picture, 1, 0, b"tu");
+        assert_eq!(bench.read(&mut near), "ett|tu");
+        bench.ring().tear();
+        assert_eq!(bench.read(&mut near), "", "inget är bestämt");
+        bench.again();
+        assert_eq!((bench.read(&mut near), bench.ring().bytes), (String::new(), 3), "den tunga är borta");
+        bench.add(Role::Picture, 1, 0, b"ny");
+        bench.ring().close();
+        assert_eq!(bench.read(&mut near), "Any|");
+        assert_eq!(bench.read(&mut far), "ett|Nny|");
+        // Back: only the new one is there.
+        let ring = bench.ring();
+        assert_eq!(near.seek(&ring, 5.0), Some(4.0));
+        drop(ring);
+        assert_eq!(bench.read(&mut near), "ny|");
+    }
+
+    #[test]
+    fn ges_upp_tva_ganger_i_rad() {
+        let mut bench = Bench::new();
+        let (mut reader, mut slow) = (Reader::new(), Reader::new());
+        bench.add(Role::Picture, 0, 0, b"a");
+        assert_eq!(bench.read(&mut reader) + &bench.read(&mut slow), "aa");
+        bench.again();
+        bench.add(Role::Picture, 0, 0, b"b");
+        assert_eq!(bench.read(&mut reader), "Ab");
+        bench.again();
+        // Once more before anything had arrived.
+        bench.again();
+        bench.add(Role::Picture, 0, 0, b"c");
+        bench.ring().close();
+        assert_eq!(bench.read(&mut reader), "Ac|");
+        assert_eq!(bench.read(&mut slow), "Ac|");
+        let ring = bench.ring();
+        assert_eq!((ring.pieces.len(), ring.bytes), (1, 1));
+    }
+
+    #[test]
+    fn biten_fortsatter_nar_det_inte_finns_nagon_lattare() {
+        let mut bench = Bench::new();
+        let mut reader = Reader::new();
+        bench.add(Role::Picture, 0, 0, b"bo");
+        assert_eq!(bench.read(&mut reader), "bo");
+        bench.ring().tear();
+        bench.add(Role::Sound, 0, 0, b"ljud");
+        assert_eq!(bench.read(&mut reader), "ljud", "ljudet fortsätter under tiden");
+        bench.add(Role::Picture, 0, 0, b"rta");
+        bench.ring().close();
+        assert_eq!(bench.read(&mut reader), "|rta|");
+        // The server no longer has it, and something later comes.
+        bench.add(Role::Picture, 1, 0, b"halv");
+        bench.ring().tear();
+        assert_eq!(bench.read(&mut reader), "halv");
+        bench.ring().settle();
+        bench.ring().parts += 1;
+        bench.add(Role::Picture, 2, 0, b"ny");
+        assert_eq!(bench.read(&mut reader), "|Nny");
+    }
+
+    #[test]
+    fn ljudet_gar_inte_forbi_bilden_som_kommer_igen() {
+        let mut bench = Bench::new();
+        let mut reader = Reader::new();
+        bench.add(Role::Picture, 0, 0, b"bild");
+        assert_eq!(bench.read(&mut reader), "bild");
+        bench.again();
+        bench.add(Role::Sound, 0, 1, b"ljud0");
+        bench.add(Role::Sound, 1, 0, b"ljud1");
+        bench.ring().close();
+        assert_eq!(bench.read(&mut reader), "ljud0|");
+        bench.add(Role::Picture, 0, 0, b"igen");
+        bench.ring().close();
+        assert_eq!(bench.read(&mut reader), "Aigen|ljud1|");
+    }
+
+    #[test]
+    fn den_som_spelar_in_far_aldrig_samma_bit_tva_ganger() {
+        let mut bench = Bench::new();
+        bench.add(Role::Picture, 0, 0, b"a");
+        let here = Arc::new(AtomicU64::new(0f64.to_bits()));
+        bench.ring().followers.push(Arc::downgrade(&here));
+        assert!(bench.ring().may_redo(), "har inte börjat på den");
+        here.store(4f64.to_bits(), Ordering::Relaxed);
+        assert!(!bench.ring().may_redo());
+        drop(here);
+        assert!(bench.ring().may_redo());
     }
 }

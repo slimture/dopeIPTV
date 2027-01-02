@@ -99,12 +99,21 @@ wait
 for test in $tests; do
     case $test in */inspelning-*) run "$test" -bilden bilden:: ;; esac
 done
+# One test plays more than any computer can keep up with and takes all cores. In Wine, every film that
+# played next to it lost 20 to 80 pictures. Alone none was lost, so it runs by itself afterwards.
+heavy=hls::tar_en_mindre_bild_nar_avkodaren_inte_hinner
 # The pace and the network are measured in real time and are disturbed by the others. By each other only on
 # a computer with few cores: on an M1 Pro with eight, four tests of 66 failed.
 for test in $tests; do
-    case $test in */takt-* | */net-* | */kortprov-*) live "$test" ;; esac
+    case $test in
+    */takt-*) live "$test" "" --skip "$heavy" ;;
+    */net-* | */kortprov-*) live "$test" ;;
+    esac
 done
 wait
+for test in $tests; do
+    case $test in */takt-*) run "$test" -tungt "$heavy" ;; esac
+done
 # Measures what a large picture costs, and needs the computer to itself.
 for test in $tests; do
     case $test in */visning_mac-*) run "$test" ;; esac

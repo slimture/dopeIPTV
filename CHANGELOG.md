@@ -44,7 +44,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
   In 2.1.1 they changed to another channel.
 - On a network that turns slow, a channel, film or series with several picture qualities
-  changes to a lower one sooner, so that the picture stands still less.
+  changes to a lower one sooner, so that the picture stands still less. With the rewind
+  buffer on too.
 - **Mac:** after full screen, the dividers in the window can be dragged at once.
 - The timeline over the picture is its whole length again when you are back at LIVE.
 - **Home server:** a folder that does not answer for a moment no longer empties the list of

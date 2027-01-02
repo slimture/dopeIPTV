@@ -2979,3 +2979,13 @@ No new address, host, secret or dependency.
 | When a file was finished | One more trace of what was watched, also of what was taken off the list | low | Under a hash, the newest 300, in the same store as the places: whatever clears those clears it; nothing in private viewing |
 
 No new address, host, secret or dependency.
+
+## January 2027 - the sooner change of quality with the rewind buffer on (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| One connection | A piece given up half way, as without the buffer | medium | Measured on a slow network with the buffer on: never two open |
+| What is kept to go back in | Half a piece could have been left in it | low | Thrown away when the lighter one comes; going back over the change plays on without a stop |
+| A recording under way | It could have had the beginning twice | medium | No piece is given up while a recording reads it |
+
+No new address, host, secret or dependency.

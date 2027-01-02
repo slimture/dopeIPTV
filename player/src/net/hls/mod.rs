@@ -949,6 +949,8 @@ impl Hls {
             let (crossed, tries) = (lane.crossed, lane.tries);
             lane.replace(&old);
             (lane.crossed, lane.tries, lane.changed) = (crossed, tries, true);
+            // If the server no longer has the one that was given up, it is not the same that comes again.
+            self.quality.partly &= lane.position < old.position + old.target() / 2.0;
             if lane.url != old.url {
                 lane.map = None; // The header can have the same name in all variants.
             }
@@ -1053,6 +1055,11 @@ impl Hls {
         let length = lane.segment().map_or(0.0, |s| s.duration);
         let behind = lane.part.map_or(0, |part| self.parts.len() - part);
         Place { role: lane.role, lane: lane.number, number: lane.next, start: lane.position, length, behind, head: self.heading, headed: lane.map.is_some() }
+    }
+
+    /// Has the reader got the beginning of a segment that was given up, and no answer yet to what comes instead?
+    pub fn is_torn(&self) -> bool {
+        self.quality.partly && self.quality.renew
     }
 
     /// The length of the segments, roughly.
