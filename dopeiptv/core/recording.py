@@ -1852,7 +1852,7 @@ class RecordingManager(QObject):
             if not error and self._has_data(j.get("path") or ""):
                 self._after(j)
             else:
-                self._drop_empty(j.get("path"))
+                self._left_nothing(j)
                 j["status"] = "failed"
                 j["error"] = error or "no data captured"
                 self.jobs_changed.emit()
@@ -1982,6 +1982,17 @@ class RecordingManager(QObject):
                      or j["status"] in ("recording", "scheduled")]
         self._save()
         self.jobs_changed.emit()
+
+    def moved(self, old: str, new: str) -> None:
+        """(window's thread) Recording *old* is *new* now - renamed, moved or
+        saved as MP4: its finished jobs name it there."""
+        was, changed = _same_file(old), False
+        for j in self.jobs:
+            if (j.get("path") and j["status"] not in ("recording", "scheduled")
+                    and _same_file(str(j["path"])) == was):
+                j["path"], changed = new, True
+        if changed:
+            self.jobs_changed.emit()
 
     def active_count(self) -> int:
         return sum(1 for j in self.jobs if j["status"] == "recording")
@@ -2126,6 +2137,15 @@ class RecordingManager(QObject):
                 os.remove(str(path))
         except OSError:
             pass
+
+    def _left_nothing(self, j: dict) -> None:
+        """*j* ended with no recording: its empty file goes, and with no
+        file the job names none - one that names a file which is not there
+        is one renamed or moved since (services/server_rec.jobs_answer)."""
+        path = str(j.get("path") or "")
+        self._drop_empty(path)
+        if path and not os.path.lexists(path) and os.path.isdir(os.path.dirname(path)):
+            j["path"] = ""
 
     @staticmethod
     def _has_data(path: str) -> bool:
@@ -2934,7 +2954,7 @@ class RecordingManager(QObject):
         if self._has_data(j.get("path") or ""):
             self._after(j)
         else:
-            self._drop_empty(j.get("path"))
+            self._left_nothing(j)
             j["status"], j["error"] = "failed", "no data captured"
         self.recording_stopped.emit(str(j.get("title") or ""), j["error"] or "stopped")
 
@@ -2988,7 +3008,7 @@ class RecordingManager(QObject):
                 j["error"] = self.STREAM_ENDED
             if not self._has_data(j.get("path") or ""):
                 j["error"] = j.get("error") or "no data captured"
-                self._drop_empty(j.get("path"))
+                self._left_nothing(j)
             j["status"] = "failed" if j.get("error") else "done"
             if not j.get("error"):
                 self._after(j)
@@ -3234,7 +3254,7 @@ class RecordingManager(QObject):
                     if ok:
                         self._after(j)
                     else:
-                        self._drop_empty(j.get("path"))
+                        self._left_nothing(j)
                         j["error"] = self.STREAM_ENDED if failed else code
                     self.recording_stopped.emit(
                         j["title"], "finished" if ok

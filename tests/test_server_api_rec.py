@@ -1003,3 +1003,22 @@ def test_the_admin_says_whose_app_may_keep_files(rec):
     for other in (aid, browser.id, login.id):
         assert c.call("PATCH", f"/api/v1/devices/{other}", {"download": True})[0] == 422
     assert c.call("PATCH", "/api/v1/devices/d_" + "0" * 16, {"download": True})[0] == 404
+
+
+def test_a_job_whose_recording_went_elsewhere_is_named_to_nobody_but_an_admin(rec, tmp_path):
+    """Hidden and then renamed in the other recorder's window: this one's
+    job still had the old name, where nothing says that it is hidden."""
+    _home, api, fake, _p = rec
+    root = tmp_path / "recordings"
+    _old(root / "new.ts", info={"title": "Secret", "hidden": True})
+    for jid, status, path in (("moved", "done", str(root / "old.ts")), ("part", "failed", str(root / "older.ts")),
+                              ("nothing", "failed", "")):
+        job = fake.add_job("http://x/1", jid, time.time() - 100, time.time() - 50, icon="",
+                           channel="One", extra={"source": "p1", "stream_key": "1"})
+        job.update(status=status, path=path)
+    c, w, r = (Client(api, _pair(api, s)[0]) for s in ("admin", SEES, "record"))
+
+    def titles(who):
+        return sorted(j["title"] for j in who.call("GET", "/api/v1/jobs")[2]["items"])
+    assert titles(w) == titles(r) == ["nothing"]
+    assert titles(c) == ["moved", "nothing", "part"]

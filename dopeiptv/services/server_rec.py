@@ -701,12 +701,14 @@ def _jobs(ctx: RecCtx, seen: Seen | None = None) -> list[tuple[dict[str, Any], s
 def jobs_answer(api: Any, dev: Any) -> list[dict[str, Any]]:
     """``GET jobs``: each that is over with the id of its recording, once
     that is listed and *dev* sees it. One whose recording is hidden from
-    *dev* is not there at all: its title would say what was hidden."""
+    *dev* is not there at all: its title would say what was hidden. Nor is
+    one whose file is not where it says - renamed or moved since, in the
+    other recorder's process perhaps: whether it is hidden is not known."""
     from ..core.recording import is_hidden
     seen = Seen(api, dev)
     rows = call(api, lambda ctx: _jobs(ctx, seen))
     if not seen.all:
-        rows = [(view, path) for view, path in rows if not path or not is_hidden(path)]
+        rows = [(view, path) for view, path in rows if not path or (os.path.isfile(path) and not is_hidden(path))]
     if any(path for _v, path in rows):
         rids = {_same(r.path): r.rid for r in listing(api) if seen.recording(r)}
         for view, path in rows:

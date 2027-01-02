@@ -218,3 +218,38 @@ def test_keep_that_could_not_be_written_is_said(win, monkeypatch):
     monkeypatch.setattr(win.rec, "write_info", lambda *a, **k: False)
     win._rec_set_keep([it], False)
     assert it["_keep"] is True and len(said) == 1
+
+
+@pytest.mark.parametrize("act", ["rename", "move", "mp4"])
+def test_its_job_goes_with_a_recording_to_its_new_place(win, act):
+    from dopeiptv.core.recording import is_hidden
+    win.rec.file_moved.connect(win._rec_file_moved)
+    job = win.rec.jobs[0]
+    job["status"] = "done"
+    other = dict(job, id="o", status="failed", path=str(win.folder / "Old.ts"))
+    win.rec.jobs.append(other)
+    assert win.rec.set_hidden(job["path"], True)
+    if act == "rename":
+        win._rename_recording(_item(win, "Now.ts"))
+    elif act == "move":
+        win._move_recordings([_item(win, "Now.ts")], "Films")
+    else:
+        new = str(win.folder / "Now.mp4")
+        win.rec.info_ahead(job["path"], new)
+        mr.os.rename(job["path"], new)
+        win.rec._remux_done(job["path"], new, "")
+    assert mr.os.path.isfile(job["path"]) and is_hidden(job["path"])
+    assert other["path"] == str(win.folder / "Old.ts")
+    win.rec.delete_recording(job["path"])
+    assert win.rec.jobs == [other]
+
+
+def test_a_job_that_left_no_recording_names_none(win):
+    empty = win.folder / "Empty.ts"
+    empty.write_bytes(b"")
+    some = str(win.folder / "Old.ts")
+    for path, left in ((str(empty), ""), (some, some), (str(win.folder / "away" / "x.ts"),) * 2, ("", "")):
+        j = {"path": path}
+        win.rec._left_nothing(j)
+        assert j["path"] == left
+    assert not empty.exists()

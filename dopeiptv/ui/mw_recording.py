@@ -2261,7 +2261,8 @@ class _RecordingMixin(_TimeshiftMixin):
 
     def _rec_file_moved(self, old: str, new: str) -> None:
         """A recording has another path - renamed, moved or saved as MP4:
-        its watched mark and where it got to go with it."""
+        its job, its watched mark and where it got to go with it."""
+        self.rec.moved(old, new)
         self._rec_watched().moved(old, new)
         self.resume.moved(old, new)
 
