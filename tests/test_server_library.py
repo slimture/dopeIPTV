@@ -295,3 +295,47 @@ def test_a_file_s_download_goes_on_only_while_the_file_is_the_same(shared):
     status, headers, _b = _get(api, token, at, {"Range": "bytes=4000-",
                                                "If-Range": headers["ETag"]})
     assert status == 416
+
+
+def test_a_recording_hidden_is_out_of_the_lists_before_a_walk_and_shown_again_after_one(
+        shared, monkeypatch):
+    from dopeiptv.core.recording import RecordingManager
+    from dopeiptv.services.server_rec import hidden_changed
+    api, _s, media, _k = shared
+    c = Client(api, _pair(api, "watch")[0])
+    keep = RecordingManager.__new__(RecordingManager)
+    film = str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")
+    pilot = str(next(media.rglob("*Pilot.mkv")))
+    walks = []
+    monkeypatch.setattr(api.library, "rescan", lambda: walks.append(1))
+
+    def said():
+        names = [f["name"] for f in c.call("GET", "/api/v1/library/films")[2]["items"]]
+        rock = next(s for s in c.call("GET", "/api/v1/library/series")[2]["items"]
+                    if s["name"] == "30 Rock")
+        top = next(f for f in c.call("GET", "/api/v1/library")[2]["folders"] if f["name"] == "media")
+        return names, rock["episodes"], (top["films"], top["series"])
+    assert said() == (["Heat"], 2, (1, 1))
+    for p in (film, pilot):
+        assert keep.set_hidden(p, True)
+    hidden_changed(api, [film, pilot], True)
+    assert walks == [1] and said() == ([], 1, (0, 1)), "no walk has been yet"
+    # A list made of what a walk found before it was hidden does not bring it back.
+    api.library._publish(api.library.snapshot().folders, walking=True)
+    assert said() == ([], 1, (0, 1))
+    monkeypatch.undo()
+    _walked(api, lambda snap: not snap.films and not api.library._hid)
+    for p in (film, pilot):
+        assert keep.set_hidden(p, False)
+    hidden_changed(api, [film, pilot], False)
+    _walked(api, lambda snap: len(snap.films) == 1)
+    assert said() == (["Heat"], 2, (1, 1))
+
+
+def test_a_file_in_two_shared_folders_is_hidden_in_both(shared, tmp_path):
+    api, settings, media, _kids = shared
+    _share(settings, (media, False), (media / "Films", False))
+    _walked(api, lambda snap: len(snap.films) == 2)
+    api.library.rescan = lambda: None
+    api.library.hide([str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")], True)
+    assert api.library.snapshot().films == []

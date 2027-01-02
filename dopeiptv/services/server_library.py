@@ -104,7 +104,8 @@ import re
 import stat
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable
 
@@ -404,6 +405,32 @@ def path_key(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
 
 
+def _without(snap: Snapshot, keys: Collection[str]) -> Snapshot:
+    """*snap* without the files at *keys* (``path_key``): *snap* itself where
+    it has none of them. The disk is not asked."""
+    hit = {k for k in keys if k in snap.by_path}
+    if not hit:
+        return snap
+    # A file in two shared folders, one in the other, is there twice.
+    gone = {i for i, it in snap.items.items() if path_key(it.path) in hit}
+
+    def left(items: list[Item]) -> list[Item]:
+        return [it for it in items if it.iid not in gone]
+    from .server_api import version_of
+    series = {s.sid: s if not any(e.iid in gone for e in s.episodes)
+              else replace(s, episodes=left(s.episodes)) for s in snap.series.values()}
+    out = replace(snap, films=left(snap.films), videos=left(snap.videos),
+                  items={i: it for i, it in snap.items.items() if i not in gone},
+                  by_path={k: it for k, it in snap.by_path.items() if k not in hit},
+                  series={i: s for i, s in series.items() if s.episodes},
+                  version=version_of([snap.version, *sorted(gone)]))
+    films, videos = Counter(it.fid for it in out.films), Counter(it.fid for it in out.videos)
+    shows = Counter(s.fid for s in out.series.values())
+    out.folders = [replace(f, films=films[f.fid], series=shows[f.fid], videos=videos[f.fid])
+                   for f in snap.folders]
+    return out
+
+
 def _year(text: str) -> str:
     return text if len(text) == 4 and text.isdigit() else ""
 
@@ -532,6 +559,10 @@ class Shelf:
         self._video_limited: set[str] = set()
         self._limits = (DEFAULT_LIMITS[K_VIDEO_LIMIT], DEFAULT_LIMITS[K_TRACK_LIMIT])
         self._walk_failed = False
+        #: The files hidden (``path_key``) since a walk of every folder was
+        #: begun: out of every Snapshot until one has left them out itself.
+        self._hid: dict[str, object] = {}
+        self._snap_lock = threading.Lock()
         #: Whether any folder is shared now (looked at every LOOK_S).
         self.on = False
         self.posters: OrderedDict[str, bytes] = OrderedDict()
@@ -564,6 +595,20 @@ class Shelf:
     def rescan(self) -> None:
         self._rescan = True
         self._wake.set()
+
+    def hide(self, paths: Collection[str], hidden: bool) -> None:
+        """The recordings at *paths* hidden from the devices, or shown again:
+        hidden ones out of the lists at once, shown ones in them again once
+        the walk asked for here has found them."""
+        keys = [path_key(p) for p in paths]
+        with self._snap_lock:
+            for k in keys:
+                if hidden:
+                    self._hid[k] = object()
+                else:
+                    self._hid.pop(k, None)
+            self._snap = _without(self._snap, self._hid)
+        self.rescan()
 
     def look(self) -> None:
         """Look at the folders chosen now, not at the next LOOK_S: Settings
@@ -670,6 +715,8 @@ class Shelf:
         want = self.wanted()
         self.on = bool(want)
         rescan, self._rescan = self._rescan, False
+        with self._snap_lock:
+            hid = dict(self._hid)
         share_music = self.on and server_music.enabled(self.api)
         if self.on:
             with self.api.store.lock:
@@ -734,6 +781,11 @@ class Shelf:
             self._publish(folders, walking=f is not due[-1])
         self._music_step = (0, 0, 0, 0)
         self._state = None
+        if rescan:
+            with self._snap_lock:
+                for k, mark in hid.items():
+                    if self._hid.get(k) is mark:    # not hidden anew meanwhile
+                        del self._hid[k]
         if due:
             log.info("server: the library walked - %d folder(s), %d film(s), %d series, "
                      "%d video(s)", len(folders), len(self._snap.films),
@@ -807,7 +859,8 @@ class Shelf:
 
         def more(old: list[Item], new: list[Item]) -> list[Item]:
             have = {it.iid for it in new}
-            return [it for it in old if it.iid not in have and self._unseen_in(folder.fid, it.path)]
+            return [it for it in old if it.iid not in have and self._unseen_in(folder.fid, it.path)
+                    and path_key(it.path) not in self._hid]
         films = films + more(was[1], films)
         videos = videos + more(was[3], videos)
         by_sid = {s.sid: s for s in shows}
@@ -956,7 +1009,8 @@ class Shelf:
                           and self._snap.music is not None else server_music.Index(
                               self.ids, [t for f in folders for t in self._songs.get(f.fid, [])]))
             self._index_of = of
-        self._snap = snap
+        with self._snap_lock:
+            self._snap = _without(snap, self._hid)
 
 
 # -- what a device sees -------------------------------------------------------------------
@@ -1154,6 +1208,15 @@ def _hidden(path: str) -> bool:
     file of a shared folder either, where the recordings lie in one."""
     from ..core.recording import is_hidden
     return is_hidden(path)
+
+
+def may_read(api: Any, dev: Any, it: Item) -> bool:
+    """Whether the shared file *it* may be read, and read on, by *dev* (None:
+    a device that has no pairing, DLNA's): its folder still shared and one it
+    sees, the file not hidden. Asked every second while it is read: what is
+    known already and the file's own sidecar, never a walk."""
+    shelf = shelf_of(api)
+    return shelf is not None and it.fid in _visible(shelf.snapshot(), dev) and not _hidden(it.path)
 
 
 def _item(api: Any, dev: Any, iid: str) -> tuple[Shelf, Item]:

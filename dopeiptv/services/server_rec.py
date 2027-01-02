@@ -438,13 +438,14 @@ def forget_listing(api: Any) -> None:
             keep.at = -1e18
 
 
-def hidden_changed(api: Any) -> None:
-    """A recording was hidden or shown again (here, or in the host's own
-    window): what is listed is made again, the shared folders' too."""
+def hidden_changed(api: Any, paths: list[str], hidden: bool) -> None:
+    """The recordings at *paths* were hidden or shown again (here, or in the
+    host's own window): what is listed is made again, the shared folders'
+    too - a hidden one out of theirs at once."""
     forget_listing(api)
     shelf = getattr(api, "library", None)
     if shelf is not None:
-        shelf.rescan()
+        shelf.hide(paths, hidden)
 
 
 def hide(api: Any, rid: str, hidden: bool, by: Any) -> Recording:
@@ -458,7 +459,7 @@ def hide(api: Any, rid: str, hidden: bool, by: Any) -> Recording:
         return bool(ctx.rec.set_hidden(item.path, hidden))
     if not call(api, keep):
         raise _api_error(409, "conflict", "the recordings folder could not be written")
-    hidden_changed(api)
+    hidden_changed(api, [item.path], hidden)
     log.info("server: a recording %s by %s - %s", "hidden" if hidden else "shown again",
              by.name, for_log(item.title))
     return replace(item, hidden=hidden)

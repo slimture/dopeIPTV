@@ -2204,16 +2204,18 @@ class _RecordingMixin(_TimeshiftMixin):
         one but an admin's - or shown to them again (their sidecar's
         ``hidden``)."""
         failed = False
+        done: list[str] = []
         for it in items:
             path = str(it.get("_path") or "")
             if path and self.rec.set_hidden(path, on):
                 it["_hidden"] = bool(on)
+                done.append(path)
             else:
                 failed = True
         api = self._rec_srv_api()
         if api is not None:
             from ..services.server_rec import hidden_changed
-            hidden_changed(api)
+            hidden_changed(api, done, bool(on))
         if failed:
             message_box.warning(self, tr("rec_hide"), tr("rec_hide_failed"))
         cur = self.cat_list.currentItem()
