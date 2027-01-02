@@ -537,3 +537,35 @@ def test_a_kids_profile_gets_no_web_page_whichever_way_it_is_asked(monkeypatch):
     monkeypatch.setattr(mw_webstreams.QTimer, "singleShot", lambda ms, fn: offers.append(fn))
     mw_webstreams._WebStreamsMixin._play_web(host, "https://www.youtube.com/watch?v=x")
     assert len(offers) == 1                                   # yt-dlp offered
+
+
+def test_a_build_from_source_says_at_once_where_to_get_it(monkeypatch):
+    """A distribution's package is built from source and names no release:
+    it offered a download that could only be refused."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from types import SimpleNamespace
+
+    from dopeiptv.i18n import tr
+    from dopeiptv.ui import mw_webstreams as mw
+
+    said, got = [], []
+    host = SimpleNamespace(_ytdlp_managed_on=lambda: True, _ytdlp_job=None, _ytdlp_download=got.append,
+                           _choice_dialog=lambda title, text, buttons: said.append(text) or 0)
+    monkeypatch.setattr(ytdlp, "asset_name", lambda *a: ASSET)
+    monkeypatch.setattr(ytdlp, "find", lambda *a, **k: None)
+
+    class Widget(SimpleNamespace):
+        def setText(self, text):
+            self.text = text
+
+        def setEnabled(self, on):
+            self.on = on
+
+    card = SimpleNamespace(win=host, box=SimpleNamespace(isChecked=lambda: True),
+                           state=Widget(), action=Widget())
+    for pin, words, offered in ((None, "ytdlp_err_pin", 0), (pin_for(GOOD), "ytdlp_offer", 1)):
+        monkeypatch.setattr(ytdlp.ytdlp_pin, "PIN", pin)
+        mw._WebStreamsMixin._ytdlp_offer(host, "then")
+        assert said[-1] == tr(words) and len(got) == offered
+        mw._YtdlpCard.refresh(card)
+        assert card.state.text == tr("ytdlp_none" if pin else words) and card.action.on is bool(pin)

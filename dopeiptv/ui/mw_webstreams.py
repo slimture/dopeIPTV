@@ -343,6 +343,10 @@ class _WebStreamsMixin:
             self._choice_dialog(tr("ytdlp_title"), tr("ytdlp_err_platform"),
                                 [(tr("common_ok"), "primary")])
             return
+        if ytdlp.pinned() is None:      # built from source: it may download none
+            self._choice_dialog(tr("ytdlp_title"), tr("ytdlp_err_pin"),
+                                [(tr("common_ok"), "primary")])
+            return
         idx = self._choice_dialog(tr("ytdlp_title"), tr("ytdlp_offer"),
                                   [(tr("ytdlp_download"), "primary"),
                                    (tr("common_cancel"), "normal")])
@@ -545,9 +549,12 @@ class _YtdlpCard(QObject):
         self.action.setText(tr("ytdlp_update_now") if found and found.managed
                             else tr("ytdlp_download"))
         self.action.setEnabled(managed_on and ytdlp.asset_name() is not None
+                               and ytdlp.pinned() is not None
                                and self.win._ytdlp_job is None)
         if found is None:
-            self.state.setText(tr("ytdlp_none") if managed_on else tr("ytdlp_none_system"))
+            self.state.setText(tr("ytdlp_none_system") if not managed_on else
+                               tr("ytdlp_none") if ytdlp.pinned() is not None else
+                               tr("ytdlp_err_pin"))
             return
         self.state.setText(tr("ytdlp_looking"))
         run_async(self.win.pool, partial(ytdlp.version_of, found.path),

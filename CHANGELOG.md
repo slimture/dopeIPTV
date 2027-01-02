@@ -13,6 +13,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
   In 2.1.1 they changed to another channel.
 - On a network that turns slow, a channel, film or series with several picture qualities
   changes to a lower one sooner, so that the picture stands still less.
+- **Built from source** (the AUR's package, for one), the app says at once that yt-dlp is
+  installed from your system's packages. It offered a download it could not do.
 
 ### For packagers
 

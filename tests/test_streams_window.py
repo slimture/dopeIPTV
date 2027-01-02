@@ -152,7 +152,9 @@ if w.player is not None:
     saved = w.web_favs.items()[0]
     assert saved["name"] == "Night stream" and saved["_live"] is True, saved
 
-    # None found: the app's own copy downloaded (asked), then the page plays.
+    # None found: the app's own copy downloaded (asked), then the page plays -
+    # in a build that names the release it may download.
+    ytdlp.ytdlp_pin.PIN = {"tag": "2099.01.02", "sums": {"yt-dlp_linux": "0" * 64}}
     w._ytdlp_offer = real_offer
     w._choice_dialog = lambda *a, **k: 0
     managed = ytdlp.Found(os.path.join(tmp, "yt-dlp"), True)
