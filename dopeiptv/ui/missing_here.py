@@ -14,7 +14,7 @@ from ..core import missing, ytdlp
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
-from ..providers.metadata import bundled_tmdb_key
+from ..services.coverart import OFF, tmdb_choice
 from . import message_box
 from .home_connect import copy_button
 from .notices import hub_of
@@ -26,9 +26,9 @@ _NAMES = {
 
 
 def _tmdb_ready(settings: Any) -> bool:
-    """A key for TMDB is there, or TMDB is not what the person chose."""
-    return bool(settings.value("metadata_source", "") or settings.value("tmdb_api_key", "")
-                or bundled_tmdb_key())
+    """A key for TMDB is there, or the person chose to do without TMDB."""
+    source, key = tmdb_choice(settings)
+    return bool(key) or (source in (OFF, "playlist") and bool(settings.value("metadata_source", "")))
 
 
 def _look(win: Any, then: Callable[[list[str]], None] | None = None) -> None:

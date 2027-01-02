@@ -138,11 +138,12 @@ def test_the_card_lists_it_with_one_command(monkeypatch):
     widgets = pytest.importorskip("PyQt6.QtWidgets")
     app = widgets.QApplication.instance() or widgets.QApplication([])
     from dopeiptv.i18n import tr
+    from dopeiptv.services import coverart
     from dopeiptv.ui import missing_here as here
     from dopeiptv.ui.settings_ui import SettingsPage
     monkeypatch.setattr(here.missing, "applies", lambda: True)
     monkeypatch.setattr(here.missing, "family", lambda: "arch")
-    monkeypatch.setattr(here, "bundled_tmdb_key", lambda: "")
+    monkeypatch.setattr(coverart, "bundled_tmdb_key", lambda: "")
     for keys, fields in ((["ytdlp", "gpu", "tmdb"], 1), (["tmdb"], 0), ([], 0)):
         begun: list = []
         monkeypatch.setattr(here, "run_async", lambda *a, begun=begun: begun.append(a))
@@ -162,3 +163,24 @@ def test_the_card_lists_it_with_one_command(monkeypatch):
             else:
                 btn.click()
         assert shown == (["metadata"] if "tmdb" in keys else [])
+
+
+def test_a_choice_of_tmdb_without_its_key_is_still_missing(monkeypatch):
+    """"My own key" chosen and none typed, or the built-in one chosen on
+    another computer: no artwork comes, and the card says so."""
+    pytest.importorskip("PyQt6.QtWidgets")
+    from dopeiptv.services import coverart
+    from dopeiptv.ui import missing_here as here
+    monkeypatch.setattr(coverart, "bundled_tmdb_key", lambda: "")
+
+    def ready(**kept):
+        return here._tmdb_ready(SimpleNamespace(value=lambda k, d=None: kept.get(k, d)))
+
+    assert not ready()
+    assert not ready(metadata_source="custom") and not ready(metadata_source="tmdb")
+    assert not ready(metadata_source="custom", tmdb_api_key=" ")
+    assert ready(metadata_source="custom", tmdb_api_key="k") and ready(tmdb_api_key="k")
+    assert ready(metadata_source="playlist") and ready(metadata_source="off")
+    monkeypatch.setattr(coverart, "bundled_tmdb_key", lambda: "k")
+    assert ready() and ready(metadata_source="tmdb")
+    assert not ready(metadata_source="custom")
