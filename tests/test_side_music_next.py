@@ -65,7 +65,7 @@ go = threading.Event()
 w.client.slow = lambda *a: (go.wait(20), "http://192.0.2.1/series/u/p/2.mp4")[1]
 w.client.link_ready = lambda *a: True
 real = mw.MainWindow._link_waits
-mw.MainWindow._link_waits = lambda self, plan: ("slow", (1,), {})
+mw.MainWindow._link_waits = lambda self, plan, *a: ("slow", (1,), {})
 began = []
 ends(lambda: w._links_later(None, lambda: began.append(1)))
 QTest.qWait(200)

@@ -76,9 +76,10 @@ TOTAL_S = 1.8
 #: media/frame_pace, media/play_log), some three milliseconds. 442 once the
 #: window says who the home server plays for (ui/mw_serving, core/file_watch).
 #: 443 once sync kept a list of the devices (core/sync_devices); 683 in all on
-#: 3.15 with those.
-MODULES = 684
-OWN_MODULES = 443
+#: 3.15 with those. 444 once what plays keeps to its source after a switch
+#: (ui/playing_source).
+MODULES = 685
+OWN_MODULES = 444
 
 _CHILD = r"""
 import os, sys, time
