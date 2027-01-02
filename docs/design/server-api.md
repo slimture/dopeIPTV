@@ -3532,8 +3532,13 @@ header, as all others; no address has a key in it.
   older place is not taken. A recording
   has no place on the server (10.2): its place stays on the device.
 - **One at a time.** An app keeps one file at a time (the server lets a second
-  request through, for the end of the same file), and waits while the
-  same device plays from the server.
+  request through, for the end of the same file). At home it may do so while
+  the same device plays from the server: a file's read takes no session and no
+  provider's connection, and the server neither refuses nor slows it for what
+  the device plays. The network is shared, so the app gives way by itself
+  while its player runs short. From outside the home it waits until nothing
+  plays. Each read ends as above, and counts towards the device's ordinary
+  requests (`429` with `Retry-After`), so ask for large parts.
 - **Errors**: `404` the file is gone or no longer shared; `403` `scope` or
   `kids`; a read ends when the device is revoked. What is kept is the app's.
 - A provider's films and series are not kept through the server.
