@@ -89,6 +89,7 @@ from typing import Any, Protocol
 from . import chacha20poly1305 as _aead
 from . import profiles as _profiles
 from .log import log
+from .privacy import ENDED
 from . import safe_json
 
 FORMAT = 1
@@ -1635,7 +1636,9 @@ def summary(b: Backup) -> dict[str, int]:
     for name, kind in (("resume", "resume"), ("follow", "followed")):
         for _key, value in _counted(b, name):
             data = _json(value)
-            counts[kind] += len(data) if isinstance(data, dict) else 0
+            # What says that a file's point went is no position (core/privacy.ENDED).
+            counts[kind] += sum(not str(k).startswith(ENDED) for k in data) \
+                if isinstance(data, dict) else 0
     for key, value in _counted(b, "cache"):
         data = _json(value)
         if key == "trakt_watched_cache" and isinstance(data, dict) \

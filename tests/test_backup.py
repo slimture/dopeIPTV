@@ -238,6 +238,18 @@ def test_what_a_backup_holds_is_counted(tmp_path):
     assert counts["settings"] >= 10
 
 
+def test_what_says_a_files_place_went_is_not_counted_as_one(tmp_path):
+    from dopeiptv.services.resume import ResumeStore
+    src = _stores(tmp_path, "src")
+    _fill(src)
+    before = backup.summary(backup.parse(backup.collect(src, "1.5.0")))["resume"]
+    r = ResumeStore(src["resume"], "p1")
+    r.record("local", "/films/A.mkv", 600, 5400)
+    r.clear("local", "/films/A.mkv")
+    assert r.ended_at("local", "/films/A.mkv")
+    assert backup.summary(backup.parse(backup.collect(src, "1.5.0")))["resume"] == before
+
+
 def test_settings_that_run_something_are_named(tmp_path):
     src = _stores(tmp_path, "src")
     src["main"].setValue("nerd_rec_post", "  /usr/bin/notify {file} ")
