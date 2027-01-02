@@ -143,10 +143,10 @@ class _SortMixin:
             return self._global_sort_order()
         return raw
 
-    def _sort_button_words(self, updated: bool = False) -> str:
+    def _sort_button_words(self) -> str:
         """What the sort button says: the order the list is in now."""
-        return order_words(self._current_sort_order(), updated,
-                           _SortMixin._fav_sort_group(self) is not None)
+        return order_words(self._current_sort_order(),
+                           own=_SortMixin._fav_sort_group(self) is not None)
 
     @staticmethod
     def _recency_key(it) -> int:

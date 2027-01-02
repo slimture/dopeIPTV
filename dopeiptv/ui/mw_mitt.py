@@ -1197,7 +1197,7 @@ class _MittMixin:
         if len(live) > mitt.LIVE_SHOWN:
             button = (tr("mitt_show_fewer") if self._mitt_live_all
                       else tr("mitt_show_all", n=len(live)))
-        page.set_section("live", [self._mitt_tile(e, many) for e in cut],
+        page.set_section("live", [self._mitt_tile(e) for e in cut],
                          tr("mitt_live_note") if data.habits_known and live else "", button)
         favs = shown(data.favs)[:200]
         page.set_section("favorites", [self._mitt_card_fav(e) for e in favs])
@@ -1300,7 +1300,7 @@ class _MittMixin:
         return Card(key=e.key, title=title, line=line, image=image or "",
                     progress=e.progress, pills=self._mitt_dl_pills(e), data=e)
 
-    def _mitt_tile(self, e: mitt.Entry, many: bool) -> ChannelRow:
+    def _mitt_tile(self, e: mitt.Entry) -> ChannelRow:
         name = e.title
         if e.kind == mitt.CHANNEL and e.source == self._mitt_active():
             try:

@@ -200,12 +200,12 @@ class VdrClient(BoxClient):
         rows = self._restful_channels()
         return rows, self._restful_recordings() if self.opt_flag("recordings", True) else []
 
-    def _paged(self, path: str, key: str, params: dict | None = None,
-               timeout: tuple[float, float] = (6.0, 90.0)) -> list[dict]:
+    def _paged(self, path: str, key: str) -> list[dict]:
         out: list[dict] = []
         start = 0
         for _ in range(200):
-            js = self.get_json(path, dict(params or {}, start=str(start), limit=str(PAGE)), timeout=timeout)
+            js = self.get_json(path, {"start": str(start), "limit": str(PAGE)},
+                               timeout=(6.0, 90.0))
             rows = rows_of(js.get(key) if isinstance(js, dict) else None)
             out += rows
             total = _int(js.get("total")) if isinstance(js, dict) else 0

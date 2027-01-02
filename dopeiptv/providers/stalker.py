@@ -1260,12 +1260,11 @@ class StalkerClient(Mirrored, ListCache):
         info = {k: show[k] for k in _SERIES_INFO_KEYS if k in show}
         return {"seasons": out_seasons, "info": info, "episodes": episodes}
 
-    def _drill(self, module: str, movie_id: str, season_id: str = "0",
-               episode_id: str = "0") -> list[dict]:
+    def _drill(self, module: str, movie_id: str, season_id: str = "0") -> list[dict]:
         try:
             return self._pages({"type": module, "action": "get_ordered_list",
                                 "movie_id": movie_id, "season_id": season_id,
-                                "episode_id": episode_id},
+                                "episode_id": "0"},
                                limit=self.SEASON_PAGES)
         except requests.HTTPError as e:
             if _not_offered(e):

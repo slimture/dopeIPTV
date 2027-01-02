@@ -233,7 +233,8 @@ def heart_path(size: float) -> QPainterPath:
     return p
 
 
-def heart_pixmap(size: int, colour: str, scale: int = 3) -> QPixmap:
+def heart_pixmap(size: int, colour: str) -> QPixmap:
+    scale = 3
     pm = QPixmap(size * scale, size * scale)
     pm.setDevicePixelRatio(float(scale))
     pm.fill(Qt.GlobalColor.transparent)

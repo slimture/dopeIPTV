@@ -116,15 +116,14 @@ class PersonPage(PlacePage):
 
     # -- what it shows -------------------------------------------------------------
 
-    def set_person(self, name: str, back: str = "") -> None:
-        """A new person: their name, the way back's words ("Back to Lantern
-        Bay"), no titles yet."""
+    def set_person(self, name: str) -> None:
+        """A new person: their name, no titles yet."""
         self._who = name
         self._picture = None
         self.name.setText(name)
         self.name.setAccessibleName(name)
         self.header.set_title(name)
-        words = back or tr("btn_back")
+        words = tr("btn_back")
         self.back.setText(words)
         self.back.setToolTip(plain_text(words))
         self.back.setAccessibleName(words)

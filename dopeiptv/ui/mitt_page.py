@@ -104,16 +104,15 @@ def tile_metrics(avail: int, min_w: int = TILE_MIN, tile_h: int = TILE_H,
     return mc.GridMetrics(cols, slot_w, card_w, tile_h + gap, gap, tile_h)
 
 
-def tile_parts(tile: QRect, rtl: bool, heart: bool = True) -> dict[str, QRect]:
+def tile_parts(tile: QRect, rtl: bool) -> dict[str, QRect]:
     """A live tile's parts: the logo at the start, the heart at the end and
     the text between them - mirrored right to left."""
     logo = QRect(tile.x() + 12, tile.y() + (tile.height() - TILE_LOGO) // 2, TILE_LOGO,
                  TILE_LOGO)
     end = tile.right() - 8
-    hrt = QRect(end - HEART + 1, tile.y() + (tile.height() - HEART) // 2, HEART, HEART) \
-        if heart else QRect()
+    hrt = QRect(end - HEART + 1, tile.y() + (tile.height() - HEART) // 2, HEART, HEART)
     tx = logo.right() + 1 + 12
-    stop = (hrt.left() - 6) if heart else (tile.right() - 12)
+    stop = hrt.left() - 6
     text = QRect(tx, tile.y() + 8, max(10, stop - tx + 1), tile.height() - 16)
     parts = {"logo": logo, "heart": hrt, "text": text}
     return {k: (mc._mirror(v, tile, rtl) if v.isValid() else v) for k, v in parts.items()}

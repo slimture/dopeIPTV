@@ -35,7 +35,7 @@ from . import message_box
 from .settings_follow import show_quietly
 from .settings_ui import (
     Chip, ChipGroups, ChoicePicker, ColorDot, FoldedPicker, IconTile, OneRowWhileRoom,
-    ThemeTile, _muted, after_shown,
+    ThemeTile, after_shown,
     hbox,
 )
 from .theme import (
@@ -526,11 +526,9 @@ def build_appearance(ctx: SettingsContext) -> None:
     just_box = c.toggle(tr("set_just_list"), _places.just_list(win.settings),
                         tr("set_just_list_hint"), badge=own())
 
-    def chips_row(heading: str, chips: list, hint: str = "") -> None:
+    def chips_row(heading: str, chips: list) -> None:
         box = ChipGroups([(heading, chips)])
-        if hint:
-            box.layout().addWidget(_muted(hint))
-        words = " ".join([heading, hint] + [ch.text() for ch in chips])
+        words = " ".join([heading] + [ch.text() for ch in chips])
         mark = own()
         if mark is None:
             c.widget(box, words)

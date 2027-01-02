@@ -276,7 +276,7 @@ class _BuildMixin(_BuildDetailMixin):
         # History entry comes back to the one last chosen.
         self._history_filter = "all"
 
-        def _make_nav(key: str, text: str, into, primary: bool = False) -> None:
+        def _make_nav(key: str, text: str, into) -> None:
             # The Guide is a place too: its page in the middle pane.
             b = NavButton(key, text)
             b.setToolTip(text)
@@ -287,7 +287,7 @@ class _BuildMixin(_BuildDetailMixin):
             # larger to match). A fixed-size icon so every label starts at the
             # same x; _apply_nav_icons paints it, muted, in the entry's
             # selected ink when checked.
-            b.setProperty("primary", "true" if primary else "false")
+            b.setProperty("primary", "true")
             b.navigate.connect(self._on_nav_clicked)
             # Right-click to give this entry a custom colour.
             b.menu_requested.connect(self._nav_color_menu)
@@ -319,12 +319,12 @@ class _BuildMixin(_BuildDetailMixin):
                  ("radio", tr("nav_radio")), ("rec", tr("nav_recordings")),
                  ("dl", tr("nav_downloads")))
         for key, text in upper:
-            _make_nav(key, text, self._places_lay, primary=True)
+            _make_nav(key, text, self._places_lay)
         # Between the two groups, on the rail too: a hairline and its gap.
         self._places_rule = SideRule()
         self._places_lay.addWidget(self._places_rule)
         for key, text in lower:
-            _make_nav(key, text, self._places_lay, primary=True)
+            _make_nav(key, text, self._places_lay)
         self._places_fold_btn = PlacesFold()
         self._places_fold_btn.clicked.connect(self._toggle_places_fold)
         self._places_lay.addWidget(self._places_fold_btn)

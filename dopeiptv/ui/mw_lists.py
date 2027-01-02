@@ -808,7 +808,7 @@ class _ListsMixin(_SmartFoldersMixin):
         if callable(sync):
             sync()                       # the headers' Edit folder (mw_fav_folders)
         self._sync_sort_box()            # show THIS category's sort order
-        self._apply_list_layout(False)   # honour the user's grid/list choice
+        self._apply_list_layout()   # honour the user's grid/list choice
         if self.mode == "radio":
             self._load_radio_items(category_id)
             return
@@ -1294,7 +1294,7 @@ class _ListsMixin(_SmartFoldersMixin):
              ("fav_web", "web", "web", web)],
             "fav", tr("fav_empty_all"))
 
-    def _apply_list_layout(self, _force_list: bool = False) -> None:
+    def _apply_list_layout(self) -> None:
         """Set the middle pane layout from the user's grid/list choice: a plain
         top-to-bottom list, or a uniform, justified poster grid. Combined views
         (favorites, watched, history, ...) use the very same grid - they just
