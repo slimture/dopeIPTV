@@ -221,6 +221,27 @@ class _PrivacyMixin:
                     memory_safe.sweep(base)
         threading.Thread(target=sweep, name="private-sweep", daemon=True).start()
 
+    #: Minutes the window has been up, and in which the old subtitle copies go
+    #: at the earliest.
+    _subs_minutes = 0
+    SUBS_SWEEP_MIN = 10
+
+    def _sweep_subtitle_copies(self) -> None:
+        """(the minute's tick) The subtitle files' old copies, which name what
+        was watched, taken away on the pool - once a session, well after the
+        start and while nothing plays."""
+        if self._subs_minutes < 0:
+            return
+        self._subs_minutes += 1
+        if self._subs_minutes < self.SUBS_SWEEP_MIN \
+                or getattr(self, "_playing_key", None) is not None:
+            return
+        self._subs_minutes = -1
+        from ..core.workers import run_async
+        from ..media.tracks import sweep_subtitle_copies
+        run_async(self.pool, sweep_subtitle_copies, lambda _n: None,
+                  lambda e: log.debug("subtitle copies not swept: %r", e))
+
     def _place_private_pill(self) -> None:
         pill = getattr(self, "_private_pill", None)
         logo = getattr(self, "_sidebar_logo", None)

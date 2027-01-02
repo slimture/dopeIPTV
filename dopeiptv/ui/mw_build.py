@@ -970,6 +970,8 @@ class _BuildMixin(_BuildDetailMixin):
         self.tick.timeout.connect(self._refresh_progress)
         # Once a minute too: big lists nobody uses let go (mw_detail, #57).
         self.tick.timeout.connect(self._let_go_lists)
+        # Old copies of subtitle files, once, while nothing plays (mw_privacy).
+        self.tick.timeout.connect(self._sweep_subtitle_copies)
         self.tick.start(60_000)
 
         # Keep the timeshift live-timeline marker current - only while the

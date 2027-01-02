@@ -111,6 +111,39 @@ def _holds_subtitles(path: str) -> bool:
         return True
 
 
+#: A copy of a subtitle file not written again for so many days goes: each
+#: play of the film writes its own anew.
+_COPY_DAYS = 30
+_COPY_DIR = re.compile(r"[0-9a-f]{12}")
+
+
+def sweep_subtitle_copies(now: float | None = None) -> int:
+    """The copies ``_subtitle_to_load`` made that are older than
+    ``_COPY_DAYS`` taken away, how many: they name what was watched, and
+    nothing else took them. Only files in folders of its own names, no link
+    followed. Off the window's thread."""
+    from ..core.app_folders import cache
+    base = os.path.join(cache() or "", "subtitles")
+    oldest = (time.time() if now is None else now) - _COPY_DAYS * 86400
+    gone = 0
+    try:
+        folders = [e.path for e in os.scandir(base)
+                   if _COPY_DIR.fullmatch(e.name) and e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return 0
+    for folder in folders:
+        try:
+            for e in list(os.scandir(folder)):
+                if e.is_file(follow_symlinks=False) \
+                        and e.stat(follow_symlinks=False).st_mtime < oldest:
+                    os.unlink(e.path)
+                    gone += 1
+            os.rmdir(folder)
+        except OSError:
+            continue                    # one newer in it, or not ours to take
+    return gone
+
+
 def _subtitle_to_load(path: str) -> str:
     """*path*, or a copy of it without the right-to-left marks a file
     translated from Arabic or Hebrew can keep around every line
