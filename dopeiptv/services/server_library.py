@@ -2246,7 +2246,8 @@ def report_left(h: Any, dev: Any, iid: str) -> None:
 
     def keep(store: Any) -> tuple[float, float, int] | None:
         have = _kept_points(store).get(path_key(path))
-        if (have[2] if have is not None else store.ended_at(POINTS_GROUP, path)) <= left:
+        # Whole seconds are kept: of two in one, a finished one stands.
+        if have[2] <= left if have is not None else store.ended_at(POINTS_GROUP, path) < left:
             store.record(POINTS_GROUP, path, pos, length, at=left)
         return _kept_points(store).get(path_key(path))
     try:

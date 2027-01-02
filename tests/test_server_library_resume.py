@@ -258,6 +258,7 @@ def test_what_was_watched_without_the_server_is_told_after_and_the_later_stands(
     assert _app(resume).saved_position(path, "local") == 0
     # Finished: an older place a device kept does not come back, a later one stands.
     assert put(1800, now - 300) == (200, {"kept": False, "resume": None})
+    assert put(1800, now) == (200, {"kept": False, "resume": None}), "left in the same second"
     assert _app(resume).saved_position(path, "local") == 0
     now += 100
     assert put(1200, now - 20) == point(1200, now - 20)
