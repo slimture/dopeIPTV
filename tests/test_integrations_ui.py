@@ -154,6 +154,45 @@ def test_a_list_read_in_part_takes_nothing_away_and_sends_nothing(monkeypatch):
         ("add_movie_history", 3), ("add_episode_history", 12), ("add_movie_watchlist", 6)}
 
 
+def test_a_show_an_account_did_not_take_is_sent_by_the_next_sync(monkeypatch):
+    """It was kept as sent whether or not it was: shown as on Trakt, and never
+    tried again."""
+    from dopeiptv.core import offline
+    from dopeiptv.core.stores import WatchedStore
+    from dopeiptv.ui import mw_trakt
+    _inline_threads(monkeypatch, mw_trakt)
+    monkeypatch.setattr(mw_trakt, "_marks_changed", lambda _w: None)
+    trakt = Account("T")
+    w = _accounts_window(trakt, None)
+    w.watched = WatchedStore(FakeSettings())
+    w._ms_mark = lambda *_a: None
+    w._tmdb_id_for_item = lambda item, _kind: item.get("tid")
+    w._resolve_tmdb_id_async = lambda item, _kind, on_id: on_id(item["later"])
+    w.tmdb = object()
+    refuse = [True]
+
+    def add_show_history(tid):
+        if refuse[0]:
+            raise RuntimeError("down")
+        trakt.calls.append(("add_show_history", tid))
+    trakt.add_show_history = add_show_history
+    w._mark_series_watched({"name": "A", "series_id": 1, "tid": 50}, True)
+    w._mark_series_watched({"name": "B", "series_id": 2, "later": 51}, True)
+    assert w.watched.pending_show_pushes() == [50, 51]
+    refuse[0] = False
+    monkeypatch.setattr(offline, "on", lambda: True)
+    w._mark_series_watched({"name": "C", "series_id": 3, "tid": 52}, True)
+    assert w.watched.pending_show_pushes() == [50, 51, 52] and trakt.calls == []
+    monkeypatch.setattr(offline, "on", lambda: False)
+    w._mark_series_watched({"name": "D", "series_id": 4, "tid": 53}, True)
+    assert trakt.calls == [("add_show_history", 53)]
+    assert w.watched.pending_show_pushes() == [50, 51, 52]
+    # Unmarked before the answer: it does not come back.
+    trakt.add_show_history = lambda tid: w.watched.unmark_show(tid)
+    w._mark_series_watched({"name": "E", "series_id": 5, "tid": 54}, True)
+    assert 54 not in w.watched.local_shows
+
+
 def test_a_mark_goes_to_every_account_and_the_menu_names_them(monkeypatch):
     from dopeiptv.i18n import tr
     from dopeiptv.ui import mw_trakt

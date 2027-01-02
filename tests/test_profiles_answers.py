@@ -50,6 +50,9 @@ class _Watched:
     def mark_show_synced(self, tid):
         self.synced.append(tid)
 
+    def pending_show_pushes(self):
+        return [t for t in self.shows if t not in self.synced]
+
     def add_local_item(self, item, kind, tid):
         pass
 

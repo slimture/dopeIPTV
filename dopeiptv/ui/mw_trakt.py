@@ -93,24 +93,30 @@ class _TraktMixin:
                  and getattr(self, attr).is_connected()]
         return " + ".join(names)
 
-    def _accounts_push(self, method: str, *args, accounts: list | None = None) -> None:
+    def _accounts_push(self, method: str, *args, accounts: list | None = None,
+                       taken=None) -> None:
         """Tell every signed-in account the same change (a method of the
         account clients: add_movie_history, remove_show_watchlist, ...), on
         a daemon thread - killed at quit, so a request in flight never
         crashes teardown. *accounts*: those of the profile that asked (a
-        late answer), else the profile in use's."""
+        late answer), else the profile in use's. *taken*: called on that
+        thread once an account took it."""
         if accounts is None:
             accounts = self._watch_accounts()
         if not accounts or offline.on():
             return
 
         def job() -> None:
+            took = False
             for acc in accounts:
                 try:
                     getattr(acc, method)(*args)
+                    took = True
                 except Exception as e:
                     log.debug("%s: %s failed (%s)", type(acc).__name__,
                               method, type(e).__name__)
+            if took and taken is not None:
+                taken()
         threading.Thread(target=job, daemon=True).start()
     def _watch_accounts_start(self, kind: str, key, item) -> None:
         """Trakt and Simkl told what began to play - asked of this playback,
@@ -325,6 +331,14 @@ class _TraktMixin:
             QTimer.singleShot(0, self._on_watched_sync_done)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _push_show(self, watched, tid: int, accounts: list | None = None) -> None:
+        """A whole show to the accounts; *watched* has it as sent once one of
+        them took it - until then the next sync sends it."""
+        def taken() -> None:
+            if tid in watched.pending_show_pushes():    # not unmarked meanwhile
+                watched.mark_show_synced(tid)
+        self._accounts_push("add_show_history", tid, accounts=accounts, taken=taken)
 
     def _push_to_accounts(self, method: str, *args, accounts=None) -> bool:
         """Runs on the sync worker thread: *method* on every signed-in
@@ -995,8 +1009,7 @@ class _TraktMixin:
             # variant; the +Trakt variant also pushes right away.
             self.watched.mark_show_local(tid)
             if push_to_trakt and self._watch_accounts():
-                self._accounts_push("add_show_history", tid)
-                self.watched.mark_show_synced(tid)
+                self._push_show(self.watched, tid)
         elif self.tmdb is not None:
             # No cached id yet - resolve it in the background so the show
             # can still reach Trakt (now if +Trakt, otherwise on the next
@@ -1026,8 +1039,7 @@ class _TraktMixin:
         watched.mark_show_local(tid)
         watched.add_local_item(item, "series", tid)
         if push_to_trakt and accounts:
-            watched.mark_show_synced(tid)
-            self._accounts_push("add_show_history", tid, accounts=accounts)
+            self._push_show(watched, tid, accounts)
         _marks_changed(self)
 
     def _unmark_series_watched(self, item: dict,
