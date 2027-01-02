@@ -464,6 +464,18 @@ def test_a_device_not_met_in_this_run_is_looked_for_before_it_is_judged():
     assert sent == [] and cc.devices == [found]
 
 
+def test_a_device_that_does_not_answer_is_not_cast_to_by_its_name_alone():
+    """It went on, and the cast's own search sent the address to whatever
+    answered to the name by then."""
+    cc = _chromecasts()
+    cc.scan = lambda: []                                          # type: ignore[method-assign]
+    sent: list = []
+    cc.cast = lambda name, url, title, *a, **k: sent.append(name) or name      # type: ignore[method-assign]
+    with pytest.raises(LocalizedError) as e:
+        _hub(cc).cast("Kitchen", "http://x/1.m3u8", "News", expect="chromecast:abc@192.168.1.21")
+    assert e.value.key == "cast_err_not_found" and sent == []
+
+
 # -- the cast window --------------------------------------------------------------------------
 
 class _FakeHub:

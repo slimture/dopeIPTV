@@ -490,7 +490,12 @@ class CastHub:
             if not now and callable(find):
                 find(device_name)       # not met in this run yet: looked for
                 now = self.ident(device_name)
-            if now and now != expect:
+            if not now:
+                # Nobody to compare with: never a search of the cast's own,
+                # which takes whoever answers to the name by then.
+                log.info("cast: %s was not found - nothing sent", device_name)
+                raise LocalizedError("cast_err_not_found", name=device_name)
+            if now != expect:
                 log.warning("cast: %s is not the device it was (%s) - nothing sent to it",
                             device_name, self.where(device_name))
                 raise LocalizedError("cast_other_device", name=device_name,
