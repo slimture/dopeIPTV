@@ -144,3 +144,26 @@ def test_a_match_picked_by_hand_outlives_a_full_cache(app, resolver):
     assert len(resolver._cache) == 10
     assert resolver._cache["vod:mine"]["tmdb_id"] == 5
     assert "vod:film 29" in resolver._cache and "vod:film 0" not in resolver._cache
+
+
+def test_the_last_match_picked_by_hand_stands(app, resolver):
+    """Two picks in a row: the first one's details came after the second and
+    put it back."""
+    hold = threading.Event()
+
+    def details(tid, _kind):
+        assert hold.wait(20)
+        return {"title": f"Film {tid}", "tmdb_id": tid, "poster_url": f"/{tid}"}
+    resolver.client.fetch_details_by_id = details
+    told = []
+    resolver.set_manual_match("mine", "vod", 5, told.append)
+    resolver.set_manual_match("mine", "vod", 6, told.append)
+    resolver.set_manual_match("other", "vod", 7, told.append)
+    resolver.clear_manual_match("other", "vod")
+    hold.set()
+    assert resolver.pool.waitForDone(20000)
+    _settle(app, lambda: resolver._cache["vod:mine"].get("title"))
+    for _ in range(5):
+        app.processEvents()
+    assert resolver._cache["vod:mine"]["tmdb_id"] == 6
+    assert resolver._cache["vod:mine"]["title"] == "Film 6" and "vod:other" not in resolver._cache

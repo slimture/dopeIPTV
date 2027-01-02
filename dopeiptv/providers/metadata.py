@@ -1249,7 +1249,9 @@ class PosterResolver(QObject):
             # any seed field the details endpoint didn't return
             # (poster_url in particular - the search result's poster
             # is authoritative for the user's pick).
-            d = dict(self._cache.get(key) or seed)
+            d = dict(self._cache.get(key) or {})
+            if not d.get("manual") or d.get("tmdb_id") != tmdb_id:
+                return              # another picked, or the pick taken back, meanwhile
             for k, v in (details or {}).items():
                 if v is None and d.get(k) is not None:
                     continue
