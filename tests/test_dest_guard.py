@@ -430,3 +430,10 @@ def test_the_players_bridge_names_its_host_before_it_connects():
     for connects in ("net_route.open_connection(self.route, host", "socket.create_connection((up.host"):
         before = code[:code.index(connects)].splitlines()[-2]
         assert "dest_guard.say_host(" in before
+
+
+def test_the_bridge_judges_the_ipv4_address_inside_a_nat64_one():
+    from dopeiptv.core.net_bridge import Policy
+    for inside, why in (("c0a8:105", g.HOME), ("7f00:1", g.THIS_COMPUTER),
+                        ("a9fe:a9fe", g.LINK_LOCAL), ("808:808", "")):
+        assert Policy(internet=True).landed("tv.example.org", 80, f"64:ff9b::{inside}") == why

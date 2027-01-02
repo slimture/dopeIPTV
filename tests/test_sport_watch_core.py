@@ -67,7 +67,7 @@ def test_extend_keeps_padding_and_caps_total_change():
     job = {"id": "1", "status": "scheduled", "sport_extend": True, "sport_id": "match",
                "start": start, "stop": end + 600, "prog_stop": end}
     saved = []
-    rec = SimpleNamespace(jobs=[job], _save=lambda: saved.append(1),
+    rec = SimpleNamespace(jobs=[job], _save=lambda: saved.append(1), _put_off=RecordingManager._put_off,
                           jobs_changed=SimpleNamespace(emit=lambda: None))
     rec.update_job_times = lambda *a: RecordingManager.update_job_times(rec, *a)
 

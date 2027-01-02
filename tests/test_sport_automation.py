@@ -31,6 +31,7 @@ class Settings(dict):
 class Recorder:
     add_job = RecordingManager.add_job
     update_job_times = RecordingManager.update_job_times
+    _put_off = staticmethod(RecordingManager._put_off)
     extend_sport = RecordingManager.extend_sport
     full = False
     recorder = staticmethod(lambda: ("ffmpeg", "ffmpeg"))

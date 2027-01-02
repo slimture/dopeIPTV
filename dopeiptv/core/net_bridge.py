@@ -269,14 +269,15 @@ def _name(host: str) -> str:
 
 def place_of(address: str) -> str:
     """Where a connected peer is: dest_guard.ip_kind's THIS_COMPUTER,
-    LINK_LOCAL, HOME or "" for the internet. (The tests stand their loopback
+    LINK_LOCAL, HOME or "" for the internet - of the IPv4 address inside a
+    NAT64 one where it is that. (The tests stand their loopback
     servers in for the internet or the home network here - the policy itself
     is the same.)"""
-    return dest_guard.ip_kind(address)
+    return dest_guard.ip_kind(dest_guard._reached(address))
 
 
 def _metadata(address: str) -> bool:
-    return stream_address._ip(address) in dest_guard._METADATA
+    return stream_address._ip(dest_guard._reached(address)) in dest_guard._METADATA
 
 
 def _given(host: str) -> bool:
