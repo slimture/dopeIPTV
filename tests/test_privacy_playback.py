@@ -352,6 +352,56 @@ def test_trakt_is_not_told_when_private_viewing_began_during_its_lookup():
         mw_trakt.run_async = orig
 
 
+def test_a_late_answer_from_trakt_is_not_taken_for_what_plays_now(monkeypatch):
+    """A film's lookup answered after the next one began made the first one
+    watched when the second ended, and the second nothing at all."""
+    from dopeiptv.ui import mw_trakt
+    sent: list = []
+    jobs: list = []
+
+    class Trakt:
+        def is_connected(self):
+            return True
+
+        def find_movie(self, title):
+            return {"title": title}
+
+        def scrobble_start(self, payload, progress):
+            sent.append(("start", payload["movie"]["title"]))
+
+        def scrobble_stop(self, payload, progress):
+            sent.append(("stop", payload["movie"]["title"], progress))
+
+    class W(mw_trakt._TraktMixin):
+        trakt, simkl, pool, series_ctx, _trakt_active = Trakt(), None, None, None, None
+
+        def _simkl_start_for_item(self, kind, item):
+            pass
+
+        def _watched_percent(self):
+            return 95.0
+    monkeypatch.setattr(mw_trakt, "run_async",
+                        lambda pool, job, done=lambda _r: None, fail=None: jobs.append((job, done)))
+
+    def answer(n):
+        job, done = jobs.pop(n)
+        done(job())
+    w = W()
+    w._watch_accounts_start("movie", 1, {"name": "A"})
+    w._trakt_stop_current()
+    w._watch_accounts_start("movie", 2, {"name": "B"})
+    answer(1)
+    answer(0)                       # A's, last
+    w._trakt_stop_current()
+    answer(0)
+    assert sent == [("start", "B"), ("stop", "B", 95.0)]
+    # A film left for something Trakt is not told of (a channel).
+    w._watch_accounts_start("movie", 1, {"name": "A"})
+    w._trakt_stop_current()
+    answer(0)
+    assert w._trakt_active is None and len(sent) == 2
+
+
 def test_a_title_cast_again_after_private_viewing_is_asked_of_its_playback():
     """The cast's start goes through the same question as a start here."""
     src = Path(__file__).resolve().parent.parent.joinpath(

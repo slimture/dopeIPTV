@@ -140,11 +140,13 @@ class _TraktMixin:
     def _trakt_start_for_item(self, kind: str, item) -> None:
         from ..core import privacy
         ident = getattr(self, "_watch_ident", None)
+        turn = self._trakt_turn = getattr(self, "_trakt_turn", 0) + 1
 
-        def still_public() -> bool:
-            # Asked again once Trakt has answered the lookup.
-            return not (privacy.playback_private(*ident) if ident is not None
-                        else privacy.private())
+        def still_wanted() -> bool:
+            # Asked again once Trakt has answered the lookup: something else
+            # may play by then.
+            return turn == self._trakt_turn and not (
+                privacy.playback_private(*ident) if ident is not None else privacy.private())
 
         # The account of the profile watching, whatever profile is in use by
         # the time the answer comes (core/profiles.py).
@@ -158,7 +160,7 @@ class _TraktMixin:
 
             def job(title=title):
                 movie = trakt.find_movie(title)
-                if not movie or not still_public():
+                if not movie or not still_wanted():
                     return None
                 payload = {"movie": movie}
                 trakt.scrobble_start(payload, 0.0)
@@ -177,7 +179,7 @@ class _TraktMixin:
 
             def job(show_title=show_title, season=season, episode=episode):
                 ep = trakt.find_episode(show_title, season, episode)
-                if not ep or not still_public():
+                if not ep or not still_wanted():
                     return None
                 payload = {"episode": ep}
                 trakt.scrobble_start(payload, 0.0)
@@ -186,7 +188,7 @@ class _TraktMixin:
             return
 
         def done(payload):
-            if payload and trakt is self.trakt and still_public():
+            if payload and trakt is self.trakt and still_wanted():
                 self._trakt_active = {"payload": payload, "client": trakt}
 
         run_async(self.pool, job, done, lambda _e: None)
@@ -201,6 +203,8 @@ class _TraktMixin:
         return self.player.progress_percent() if self.player else 0.0
 
     def _trakt_stop_current(self) -> None:
+        # A lookup under way was for what ends here.
+        self._trakt_turn = getattr(self, "_trakt_turn", 0) + 1
         if not self._trakt_active:
             return
         active = self._trakt_active
