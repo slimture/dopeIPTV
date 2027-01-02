@@ -60,6 +60,15 @@ _EXPIRY_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
                    "%d.%m.%Y %H:%M", "%d.%m.%Y", "%d/%m/%Y",
                    "%B %d, %Y, %I:%M %p", "%B %d, %Y %I:%M %p", "%B %d, %Y",
                    "%b %d, %Y", "%d %B %Y")
+# The same in English words, read here: strptime's month names and am/pm are
+# those of the computer's language once Qt runs, and no portal's are.
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = (r"(?P<month>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+          r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_EXPIRY_WORDS = (
+    re.compile(_MONTH + r"\s{1,9}(?P<day>\d{1,2}),\s{0,9}(?P<year>\d{4})"
+               r"(?:,?\s{1,9}(?P<hour>\d{1,2}):(?P<minute>\d{2})\s{0,9}(?P<half>[ap])m)?", re.I | re.A),
+    re.compile(r"(?P<day>\d{1,2})\s{1,9}" + _MONTH + r"\s{1,9}(?P<year>\d{4})", re.I | re.A))
 _SERIES_INFO_KEYS = ("name", "cover", "plot", "cast", "director", "genre",
                      "releaseDate", "last_modified", "rating",
                      "rating_5based", "backdrop_path", "youtube_trailer",
@@ -278,6 +287,21 @@ def _expiry(value: Any) -> int | None:
     if _digits(s):
         n = int(s)
         return n if n > 10 ** 8 else None
+    for words in _EXPIRY_WORDS:
+        m = words.fullmatch(s)
+        if m is None:
+            continue
+        said = m.groupdict()
+        hour, minute = int(said.get("hour") or 0), int(said.get("minute") or 0)
+        if said.get("half"):
+            if not 1 <= hour <= 12:
+                return None
+            hour = hour % 12 + (12 if said["half"].lower() == "p" else 0)
+        try:
+            return int(datetime(int(said["year"]), _MONTHS.index(said["month"][:3].lower()) + 1,
+                                int(said["day"]), hour, minute).timestamp())
+        except (ValueError, OverflowError, OSError):
+            return None
     for fmt in _EXPIRY_FORMATS:
         try:
             return int(datetime.strptime(s, fmt).timestamp())
@@ -1255,7 +1279,7 @@ class StalkerClient(Mirrored, ListCache):
         name = str(srow.get("name") or srow.get("season_name") or "").strip()
         digits = re.search(r"\d+", name)
         snum = (_int(srow.get("season_number"))
-                or (int(digits.group()) if digits else 0) or index)
+                or (_int(digits.group()) if digits else 0) or index)
         nums = _numbers(srow.get("series"))
         if nums:
             cmd = str(srow.get("cmd") or "")

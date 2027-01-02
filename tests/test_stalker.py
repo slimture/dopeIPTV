@@ -938,3 +938,25 @@ def test_what_looks_through_a_catalogue_by_itself_asks_a_portal_nothing(portal):
     asked = len(p.api_calls())
     assert {r["stream_id"] for r in catalogue(c, "vod")} == {r["stream_id"] for r in rows}
     assert len(p.api_calls()) == asked
+
+
+def test_an_end_date_in_english_words_is_read_in_every_language(monkeypatch):
+    """strptime's month names are the computer's language's once Qt runs: on
+    a Swedish desktop "January 5, 2027, 12:00 am" was no date, and the
+    account's end was neither shown nor warned of. Read without it."""
+    from datetime import datetime
+
+    from dopeiptv.providers import stalker
+    monkeypatch.setattr(stalker, "_EXPIRY_FORMATS", ())
+    read = stalker._expiry
+    names = ("January", "February", "March", "April", "May", "June", "July", "August",
+             "September", "October", "November", "December")
+    for n, name in enumerate(names, 1):
+        want = datetime(2027, n, 5)
+        for text in (f"{name} 5, 2027, 12:00 am", f"{name} 5, 2027 12:00 AM", f"{name} 05, 2027",
+                     f"{name[:3]} 5, 2027", f"5 {name} 2027"):
+            assert read(text) == int(want.timestamp()), text
+        assert read(f"{name} 5, 2027, 12:30 pm") == int(want.replace(hour=12, minute=30).timestamp())
+        assert read(f"{name} 5, 2027, 11:05 PM") == int(want.replace(hour=23, minute=5).timestamp())
+    for none in ("February 30, 2027", "May 5, 2027, 13:00 pm", "May 5, 0000", "Mayor 5, 2027", "Unlimited"):
+        assert read(none) is None, none

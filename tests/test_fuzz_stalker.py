@@ -122,8 +122,12 @@ def test_fuzz_stalker_portal():
 def test_fuzz_stalker_readers():
     """The small readers every answer goes through: none raises, whatever
     the value."""
+    client = stalker.StalkerClient("http://portal.example/c/", "00:1A:79:00:00:01")
+    season = {"name": "Season 1", "cmd": "x", "series": [1, 2]}
+
     def make(rng: random.Random) -> object:
-        return fz.json_value(rng, rng.choice((CHANNEL, FILM, PROGRAMME, ["x", 1])))
+        return fz.json_value(rng, rng.choice((CHANNEL, FILM, PROGRAMME, season, ["x", 1],
+                                              "January 31, 2030, 12:00 am", "5 May 2027")))
 
     def target(v: object) -> tuple:
         row = v if isinstance(v, dict) else {"x": v}
@@ -134,6 +138,7 @@ def test_fuzz_stalker_readers():
             stalker.archive_address(x), stalker.archive_address({"cmd": x})
         stalker._rating(row), stalker._archive_days(row), stalker._is_episode(row)
         stalker._is_season(row, "31"), stalker.archive_cmds(row)
+        client._season("vod", "31", 1, dict(row, series=[1]))      # nothing asked for it
         rows = stalker._archive_rows([r for r in (row, PROGRAMME) if isinstance(r, dict)])
         stalker.pick_programme(rows, 1779962500.0)
         stalker.pick_programme(rows, 1779962500.0, 1779964000.0)

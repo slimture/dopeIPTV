@@ -755,3 +755,23 @@ def test_a_row_s_guide_id_or_name_that_is_no_text(row, want):
     """A guide id sent as a number, or a name that is a list, raised
     AttributeError out of every look in the guide."""
     assert epg.channel_key(row, {"7"}, {"c7": "7"}) == want
+
+
+def test_a_season_named_by_thousands_of_digits_is_its_place_in_the_list():
+    """int() refuses more than 4300 digits: a portal's season of 5000 raised
+    ValueError out of the whole series."""
+    c = StalkerClient("http://portal.example/c/", "00:1A:79:00:00:01")
+    season = {"name": "Season " + "9" * 5000, "series": [1]}
+    assert c._season("vod", "1", 3, season)[0] == 3
+    assert c._season("vod", "1", 3, {"name": "Season 12", "series": [1]})[0] == 12
+
+
+def test_a_box_s_transcoding_limit_of_thousands_of_digits_is_none(monkeypatch):
+    """The same of an Enigma2's highest bitrate: its channels were not read."""
+    from dopeiptv.providers.enigma2 import Enigma2Client
+    c = Enigma2Client("192.168.1.50")
+    for limits, want in ((f"1-{'9' * 5000}", None), ("100-3000", (100, 3000))):
+        xml = ("<e2configs><encoder><e2config><e2configname>bitrate</e2configname>"
+               f"<e2configlimits>{limits}</e2configlimits></e2config></encoder></e2configs>")
+        monkeypatch.setattr(c, "get_xml", lambda *a, _x=xml, **k: ET.fromstring(_x))
+        assert c._read_transcoder().get("bitrate_limits") == want

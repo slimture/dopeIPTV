@@ -668,7 +668,7 @@ class Enigma2Client(BoxClient):
             limits = child_text(conf, "e2configlimits")
             choices = [c.strip() for c in child_text(conf, "e2configchoices").split(",") if c.strip()]
             if name == "bitrate":
-                m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*$", limits)
+                m = re.match(r"^\s*(\d{1,12})\s*-\s*(\d{1,12})\s*$", limits)
                 if m:
                     out["bitrate_limits"] = (int(m.group(1)), int(m.group(2)))
                 nums = [_int(c) for c in choices if c.isdigit()]
