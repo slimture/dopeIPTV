@@ -1334,7 +1334,9 @@ class XmltvGuide:
                     f"{self.client.server}/xmltv.php",
                     params=params, stream=True, timeout=(20, 300))
         r.raise_for_status()
-        total = int(r.headers.get("content-length") or 0)
+        said_size = str(r.headers.get("content-length") or "").strip()
+        # Repeated ("123, 123") or odd: only the percentage goes without it.
+        total = int(said_size) if said_size.isdecimal() and len(said_size) <= 18 else 0
         # Reported when the figure changes, and without a total twice a
         # second: once per 64 KB it was ~2,200 calls into the window for a
         # 140 MB guide, each one restyling the loading strip.

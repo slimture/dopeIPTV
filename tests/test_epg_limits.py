@@ -106,6 +106,19 @@ def test_an_answer_that_never_ends_is_cut_off(monkeypatch):
     assert g._download() == _xmltv()
 
 
+@pytest.mark.parametrize("said", ["5, 5", "x", "\u00b2", "9" * 5000, "-1"])
+def test_a_guide_whose_length_is_no_number_is_downloaded(monkeypatch, said):
+    """A proxy that repeats Content-Length ("5, 5") made every download of
+    the guide fail: only the percentage is lost."""
+    g = XmltvGuide(None, "http://guide.invalid/a.xml")
+    told: list[int] = []
+    g.progress_cb = told.append
+    whole = _Whole(_xmltv())
+    whole.headers["content-length"] = said
+    monkeypatch.setattr(g, "_get", lambda url, **kw: whole)
+    assert g._download() == _xmltv() and told[-1] == 100
+
+
 def test_of_several_guides_the_one_too_large_is_left_out(monkeypatch):
     monkeypatch.setattr(epg, "GUIDE_DOWNLOAD_MAX", 1 << 20)
     asked: list[dict] = []
