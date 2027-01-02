@@ -101,6 +101,7 @@ w._show_epg = lambda rows, key, *a: shown.append(rows)
 w._current_key = w._item_key(row)
 w._dc_item = row
 w._request_epg(row)
+until(lambda: held.asked)               # on its way as the source changes
 to_b()
 w._current_key = w._item_key(row)
 held.go()
