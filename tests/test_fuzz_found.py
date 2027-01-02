@@ -261,6 +261,10 @@ def test_media_server_lists_and_lengths_of_the_wrong_kind():
         assert c._film({"Id": "a", "Genres": 5, "BackdropImageTags": 3, "RunTimeTicks": 1e308 * 10}, "")["secs"] == 0
         row = c._episode_row({"key": "k", "season": float("inf"), "episode": float("-inf"), "title": "x"})
         assert row["season"] == 0 and row["episode_num"] == 0
+        # A rating past any number raised, and the whole server did not load.
+        for odd in (10 ** 400, "1e400", float("nan"), [8], None):
+            row = c._movie_row(c._film({"Id": "a", "Name": "A", "CommunityRating": odd}, ""), 1, 1)
+            assert row["rating"] == "" and row["rating_5based"] == 0, odd
     finally:
         mediaserver.install_device_store(None)
 

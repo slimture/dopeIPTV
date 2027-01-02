@@ -143,7 +143,7 @@ def test_fuzz_stalker_readers():
         stalker.pick_programme(rows, 1779962500.0)
         stalker.pick_programme(rows, 1779962500.0, 1779964000.0)
         return rows
-    fz.fuzz("stalker-readers", target, make)
+    fz.fuzz("stalker-readers", target, make, seeds=[{"name": "Season " + "9" * 5000}])
 
 
 PORTALS = ("http://portal.example:8080/c/", "portal.example/stalker_portal/c/index.html",

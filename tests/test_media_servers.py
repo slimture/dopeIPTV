@@ -1013,3 +1013,14 @@ def test_plain_http_to_a_plex_direct_name_from_the_internet_is_refused(monkeypat
     with pytest.raises(OSError):
         home._open_plain("192-168-1-5.x.plex.direct", 32400)
     assert tried, "a source at home: as before"
+
+
+@pytest.mark.parametrize("said, shown", [(7.5, "7.5"), (8.1, "8.1"), (6.66, "6.7"), ("7.3", "7.3"), (8, "8.0"), (0, "")])
+def test_a_film_s_rating_is_the_server_s_own(said, shown):
+    """Rounded out of five and doubled, 7.5 was shown as 7.6 and 8.1 as 8.0."""
+    from dopeiptv.providers.mediaserver import MediaServerClient
+    c = MediaServerClient("http://192.168.1.50:8096", "t" * 32)
+    for row in (c._movie_row({"key": "a", "title": "A", "rating": said}, 1, 1),
+                c._series_row({"key": "a", "title": "A", "rating": said}, 1, 1)):
+        assert row["rating"] == shown
+        assert row["rating_5based"] == round(float(shown or 0) / 2, 1)

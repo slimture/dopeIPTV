@@ -156,12 +156,14 @@ def _secs_text(secs: float) -> str:
     return _hms(int(secs)) if secs > 0 else ""
 
 
-def _rating5(value: Any) -> float:
+def _rating10(value: Any) -> float:
+    """A server's rating out of ten with one decimal, 0 for none that is a
+    finite number."""
     try:
         r = float(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
-    return round(max(0.0, min(10.0, r)) / 2, 1)
+    return round(max(0.0, min(10.0, r)), 1) if math.isfinite(r) else 0.0
 
 
 def _named(title: str, year: Any) -> str:
@@ -397,13 +399,13 @@ class MediaServerClient(BoxClient):
                 "releasedate": released, "o_name": "",
                 "rating": str(item.get("official") or ""),
                 "backdrop_path": list(item.get("backdrop") or [])}
-        rating = _rating5(item.get("rating"))
+        rating = _rating10(item.get("rating"))
         row: dict[str, Any] = {
             "num": num, "name": _named(clean_text(item.get("title")) or "?", item.get("year")),
             "stream_type": "movie", "stream_id": sid, "stream_icon": str(item.get("icon") or ""),
             "added": str(int(item.get("added") or 0)), "category_id": str(item.get("category") or ""),
             "category_ids": [], "container_extension": str(item.get("ext") or "mkv").lstrip(".") or "mkv",
-            "rating": str(round(rating * 2, 1)) if rating else "", "rating_5based": rating,
+            "rating": str(rating) if rating else "", "rating_5based": round(rating / 2, 1),
             "is_adult": 0, "custom_sid": "", "direct_source": "", "year": str(item.get("year") or ""),
             "_url": str(item.get("url") or ""), "_info": info, "_ms_id": str(item["key"])}
         tmdb = to_int(item.get("tmdb"))
@@ -426,14 +428,14 @@ class MediaServerClient(BoxClient):
 
     def _series_row(self, item: dict, sid: int, num: int) -> dict:
         plot = clean_text(item.get("plot"), lines=True)
-        rating = _rating5(item.get("rating"))
+        rating = _rating10(item.get("rating"))
         row: dict[str, Any] = {
             "num": num, "name": _named(clean_text(item.get("title")) or "?", item.get("year")),
             "series_id": sid, "cover": str(item.get("icon") or ""), "plot": plot,
             "cast": clean_text(item.get("cast")), "director": clean_text(item.get("director")),
             "genre": clean_text(item.get("genre")), "releaseDate": str(item.get("released") or "")[:10],
             "last_modified": str(int(item.get("updated") or item.get("added") or 0)),
-            "rating": str(round(rating * 2, 1)) if rating else "", "rating_5based": rating,
+            "rating": str(rating) if rating else "", "rating_5based": round(rating / 2, 1),
             "backdrop_path": list(item.get("backdrop") or []), "youtube_trailer": "",
             "episode_run_time": "", "category_id": str(item.get("category") or ""),
             "category_ids": [], "_ms_id": str(item["key"]), "_played": bool(item.get("played"))}
