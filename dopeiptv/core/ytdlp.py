@@ -35,6 +35,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -424,49 +425,129 @@ class TooLarge(subprocess.SubprocessError):
     """yt-dlp answered with more than ``OUTPUT_MAX``: stopped, not read."""
 
 
+class _Group:
+    """A program started with whatever it starts itself as one group, so
+    that all of it ends together: the official yt-dlp binary is a loader
+    that starts the real one, and killing the loader alone left that one
+    running, its pipes open. A session of its own on Linux and macOS, a job
+    object on Windows - never anything the program did not start."""
+
+    def __init__(self, cmd: list[str], **kw: Any) -> None:
+        self.job: Any = None
+        if sys.platform != "win32":
+            kw["start_new_session"] = True
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+        if sys.platform == "win32":
+            self.job = _job_of(self.proc)
+
+    def kill(self) -> None:
+        """All of it ended. Only before the program itself was waited for:
+        until then its number is nobody else's."""
+        if self.proc.returncode is not None:
+            return
+        if sys.platform != "win32":
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        elif self.job is not None:
+            try:
+                _kernel32().TerminateJobObject(self.job, 1)
+            except OSError:
+                pass
+        self.proc.kill()
+
+    def close(self) -> None:
+        if self.job is not None:
+            job, self.job = self.job, None
+            _kernel32().CloseHandle(job)
+
+
+def _kernel32() -> Any:
+    import ctypes
+    from ctypes import wintypes
+    k: Any = ctypes.WinDLL("kernel32", use_last_error=True)     # type: ignore[attr-defined]
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    return k
+
+
+def _job_of(proc: subprocess.Popen) -> Any:
+    """Windows: a job object holding *proc* and what it starts from here
+    on, or None - then the program alone is ended, as before."""
+    try:
+        k = _kernel32()
+        job = k.CreateJobObjectW(None, None)
+        if job and not k.AssignProcessToJobObject(job, int(proc._handle)):  # type: ignore[attr-defined]
+            k.CloseHandle(job)
+            job = None
+        return job or None
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
+
+
 def capped_run(cmd: list[str], timeout: float, cap: int = OUTPUT_MAX,
                **kw: Any) -> subprocess.CompletedProcess:
     """``subprocess.run`` as ``resolve`` asks it, its output read no further
     than *cap* bytes - past it the program is killed and ``TooLarge``
-    raised - and of stderr only the last ``_ERR_KEEP``. *kw* as
+    raised - and of stderr only the last ``_ERR_KEEP``. Past *timeout* it is
+    killed with all it started (``_Group``), and the call returns. *kw* as
     ``_run_kwargs`` gives them (capture_output, text: what this does)."""
     kw.pop("capture_output", None)
     text = bool(kw.pop("text", False))
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+    ends = time.monotonic() + timeout
+    group = _Group(cmd, **kw)
+    proc = group.proc
     out, err = bytearray(), bytearray()
-    over = threading.Event()
+    over, moved = threading.Event(), threading.Event()
+    done: list[str] = []
 
-    def take_out() -> None:
-        assert proc.stdout is not None
-        while chunk := proc.stdout.read(65536):
+    # Each pipe is closed by its own reader: closed from here while it is
+    # read, the call waited for whoever still held the other end.
+    def take_out(pipe: Any) -> None:
+        while chunk := pipe.read1(65536):
             if len(out) + len(chunk) > cap:
                 over.set()
-                proc.kill()
                 return
             out.extend(chunk)
 
-    def take_err() -> None:
-        assert proc.stderr is not None
-        while chunk := proc.stderr.read(65536):
+    def take_err(pipe: Any) -> None:
+        while chunk := pipe.read1(65536):
             err.extend(chunk)
             if len(err) > _ERR_KEEP:
                 del err[:len(err) - _ERR_KEEP]
 
-    readers = [threading.Thread(target=f, daemon=True) for f in (take_out, take_err)]
+    def reading(take: Callable[[Any], None], pipe: Any) -> None:
+        try:
+            with pipe:
+                take(pipe)
+        finally:
+            done.append(take.__name__)
+            moved.set()
+
+    readers = [threading.Thread(target=reading, args=a, daemon=True)
+               for a in ((take_out, proc.stdout), (take_err, proc.stderr))]
     for t in readers:
         t.start()
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        raise
+        while len(done) < len(readers) and not over.is_set():
+            if not moved.wait(max(0.0, ends - time.monotonic())):
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            moved.clear()
+        if not over.is_set():
+            proc.wait(timeout=max(0.0, ends - time.monotonic()))
     finally:
+        group.kill()                # nothing once it ended by itself
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass                    # held by the system: not waited for
+        group.close()
         for t in readers:
-            t.join(5)
-        for pipe in (proc.stdout, proc.stderr):
-            if pipe is not None:
-                pipe.close()
+            t.join(0.5)
     if over.is_set():
         raise TooLarge(f"more than {cap} bytes")
     if text:

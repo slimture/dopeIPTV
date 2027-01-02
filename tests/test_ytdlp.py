@@ -539,6 +539,50 @@ def test_a_kids_profile_gets_no_web_page_whichever_way_it_is_asked(monkeypatch):
     assert len(offers) == 1                                   # yt-dlp offered
 
 
+#: A loader that starts the real program and waits for it, as the official
+#: one-file yt-dlp does: the child holds the pipes and writes its number.
+_LOADER = """import subprocess, sys
+subprocess.run([sys.executable, "-c", '''import os, sys, time
+with open(sys.argv[1] + ".part", "w") as f: f.write(str(os.getpid()))
+os.rename(sys.argv[1] + ".part", sys.argv[1])
+print("a" * int(sys.argv[2]), flush=True)
+time.sleep(60)''', *sys.argv[1:]])
+"""
+
+
+def _gone(pid: int) -> bool:
+    """Whether process *pid* ends within a few seconds."""
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        try:
+            with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as fh:
+                if fh.read().rpartition(")")[2].split()[0] == "Z":
+                    return True
+        except OSError:
+            pass
+        time.sleep(0.02)
+    return False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups")
+@pytest.mark.parametrize("says, error", [(10, subprocess.TimeoutExpired), (9000, ytdlp.TooLarge)])
+def test_a_program_that_is_ended_takes_what_it_started_with_it(tmp_path, says, error):
+    """The loader alone was ended: the real program went on, and the call
+    waited for it - a page that hung was waited for without end."""
+    number = tmp_path / "pid"
+    began = time.monotonic()
+    with pytest.raises(error):
+        ytdlp.capped_run([sys.executable, "-c", _LOADER, str(number), str(says)], timeout=4,
+                         cap=4000, text=True, stdin=subprocess.DEVNULL)
+    assert time.monotonic() - began < 10
+    assert _gone(int(number.read_text()))
+
+
+
 def test_a_build_from_source_says_at_once_where_to_get_it(monkeypatch):
     """A distribution's package is built from source and names no release:
     it offered a download that could only be refused."""
