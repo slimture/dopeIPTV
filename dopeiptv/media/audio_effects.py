@@ -80,7 +80,7 @@ class AudioEffectsMixin:
         *playing*: on the stream playing now (one found to be sound alone,
         or a style picked from the menu), not before the next one loads."""
         m = self.video.mpv
-        self._vis_due = ""
+        self._vis_due = style if m is None and on else ""
         if m is None:
             return
         want = (bool(on), style if on else "")
@@ -131,8 +131,8 @@ class AudioEffectsMixin:
     _rg_due = ""
 
     def _sync_effects(self) -> None:
-        """(play(), before the load) The equaliser and the even loudness that
-        waited for the core. Nothing is written when nothing waits."""
+        """(play(), before the load) The equaliser, the even loudness and the
+        visualiser that waited for the core. Nothing is written when nothing waits."""
         if self._eq_due:
             self.set_equaliser(self._eq_due)
         if self._rg_due:
@@ -164,7 +164,8 @@ class AudioEffectsMixin:
         except Exception as e:
             log.debug("equaliser failed: %s", e)
 
-    #: The visualiser the core before had, for the one that took its place.
+    #: The visualiser asked for before there was a core, or that the core
+    #: before had: for play().
     _vis_due = ""
 
     def _effects_new_core(self) -> None:

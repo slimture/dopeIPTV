@@ -143,6 +143,18 @@ def test_the_first_title_has_the_equaliser_and_the_even_loudness_before_it_opens
     assert p.play("http://192.0.2.1/2.mp4", "Two") and _sound(p) == []
 
 
+def test_the_first_song_or_station_has_its_visualiser_and_a_film_after_it_none(first):
+    p = first
+    p.set_visualiser(True, "wave")
+    p.set_visualiser(False)                     # a film first after all
+    assert p._vis_due == ""
+    p.set_visualiser(True, "wave")
+    assert p.play("http://192.0.2.1/1.mp3", "One")
+    assert ("visualizer", "wave") in _sound(p)
+    p.set_visualiser(False)
+    assert p._vis_now == (False, "") and p._vis_due == ""
+
+
 @pytest.mark.parametrize("asked", ["never", "off", "flat", "taken back"])
 def test_a_first_title_without_them_is_told_nothing_of_them(first, asked):
     p = first
