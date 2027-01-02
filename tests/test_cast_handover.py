@@ -42,7 +42,7 @@ _METHODS = ("_stop_cast_for_local_playback", "_end_cast", "show_cast_strip", "_c
             "_save_cast_position", "_recast_with", "_track_label",
             "_cast_volume", "_cast_quality", "_cast_quality_key",
             "_record_cast_history", "_history_extra",
-            "_show_cast_progress", "_cast_seek", "_cast_seek_released",
+            "_show_cast_progress", "_cast_plays_on", "_cast_seek", "_cast_seek_released",
             "_fmt_hms", "_cast_moment", "_cast_to_moment", "_cast_go_live",
             "_local_tracks", "_cast_continue_archive", "_cast_time_at",
             "_cast_timeline", "_show_cast_timeline", "_cast_programme_at",
