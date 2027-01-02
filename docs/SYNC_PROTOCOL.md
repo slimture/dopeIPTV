@@ -11,7 +11,8 @@ under the GPL; nothing here needs it.
 app (`dopeiptv/core/sync.py`, `dopeiptv/core/sync_pair.py`,
 `dopeiptv/ui/mw_sync.py`) and the service at dopeiptv.org (`donate/sync.py`,
 `donate/sync_pair.py` and `donate/donate.py` on the `website` branch).
-Section 7.8 is agreed on (1 January 2027) and comes with the version after 2.1.1.
+Sections 7.8 (1 January 2027) and 7.9 (2 January 2027) are agreed on and come
+with the version after 2.1.1.
 Section 14 is a **proposal** for a second implementation, marked as such;
 section 15 lists the questions it leaves open. Where this text and the code
 disagree, the code is what runs and the text is a bug.
@@ -338,7 +339,7 @@ Vectors: `entry_ids`.
 
 ### 7.3 A source's tag
 
-Favourites and history name the source they belong to by its
+Favourites, history and the series followed name the source they belong to by its
 **fingerprint**, the same on every computer whatever the playlist's id
 there:
 
@@ -554,6 +555,47 @@ not in the list.
 
 Vectors: `devices_write`, `devices_leave`, `devices_read`.
 
+### 7.9 `follows`
+
+The series a person follows, to hear of their new episodes. Agreed on 2
+January 2027; versions up to 2.1.1 do not know the category and keep it as
+any other they do not know. It goes along with `favorites`: on where that is
+on, off where it is off, no switch of its own.
+
+| Entry id | Value |
+|---|---|
+| `[tag, "series", series id]` | `1`: the series is followed |
+
+`tag` is the source's (7.3), a profile's with `@` and its id; the series id is
+the provider's, as decimal text (7.2, 14.2). Following no more is a
+tombstone.
+
+- **Written only when the person begins or stops following.** Never when the
+  provider is asked, an episode comes out or a series is opened: what has
+  been seen, and how many episodes there are, is each device's own and not in
+  the copy. An entry that came from another device is not sent again as a
+  change made here (8.2).
+- **A series that came from another device gives no notices for what is out
+  already.** The receiver asks the provider about it, takes what is listed
+  then as known, and tells only of what comes after. An empty or failed answer
+  is no such look.
+- The entry holds no name, picture or category. The receiver takes them from
+  the provider's answer or its own list. Until it has a name, the series is
+  not shown; where a parental lock is shut, not until its category is known.
+- **A receiver that lacks the source, or does not find the series there,**
+  shows nothing, says nothing, and leaves the entry in the copy. It writes no
+  tombstone for it.
+- Hidden and locked categories and kids profiles hold for these series as for
+  any other series.
+- The last one wins: one device that stops following, and one that begins
+  later, leave the series followed (9.1). A newcomer's own are added to the
+  copy's with the time 0 (8.2).
+- A reader passes over an id of another form, and keeps it. A value other than
+  `1` is followed all the same; it may hold more in a later version, so a
+  device that did not change the series leaves the value as it came.
+
+Vectors: `entry_ids` (the three that name `follows`), `merge`.
+
 ## 8. A round
 
 ### 8.1 The steps
@@ -676,6 +718,7 @@ and that is its own:
 - `favorites`: the tag `*`, and the tags of its own sources (with its
   profiles).
 - `history`: the tags of its own sources.
+- `follows`: the tags of its own sources (with its profiles).
 - `sources`: any playlist - but not another computer's entry for a playlist
   this computer has under an id of its own (the same fingerprint). Taken
   out here, a playlist goes under every id the copy has it by.
@@ -739,7 +782,7 @@ After every merge:
 ## 10. Applying a copy
 
 What the desktop does with a merged copy, in this order: playlists,
-settings, favourites, history. Another implementation does the same in its
+settings, favourites, history, the series followed. Another implementation does the same in its
 own data, for what it understands, and must keep the rest in its copy.
 
 The desktop merges the complete document for upload. In its own
@@ -780,6 +823,9 @@ their data. On opting back in, this computer joins that category afresh.
   titles added, all ordered by `_watched_at` (newest first) and cut to 300;
   resume points of `vod` and `episode` replaced by the copy's, the others
   kept.
+- **The series followed:** what the copy has more is followed here, what it
+  has as a tombstone is followed no more; what this device knows of the
+  others' episodes stays as it is (7.9).
 
 ## 11. Connection settings that wait for the person
 

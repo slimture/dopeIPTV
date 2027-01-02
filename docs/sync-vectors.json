@@ -384,6 +384,45 @@
       "out": {
         "id": "[\"o\"]"
       }
+    },
+    {
+      "about": "follows: a series, the first profile",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843",
+          "series",
+          "7001"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843\", \"series\", \"7001\"]"
+      }
+    },
+    {
+      "about": "follows: the same one, another profile's",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843@p1a2b3c4",
+          "series",
+          "7001"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843@p1a2b3c4\", \"series\", \"7001\"]"
+      }
+    },
+    {
+      "about": "follows: an id that is no number",
+      "in": {
+        "parts": [
+          "48d520a0d2594914d843",
+          "series",
+          "tt-å\"1"
+        ]
+      },
+      "out": {
+        "id": "[\"48d520a0d2594914d843\", \"series\", \"tt-å\\\"1\"]"
+      }
     }
   ],
   "source_fp": [
@@ -1020,12 +1059,6 @@
         "merged": {
           "v": 1,
           "c": {
-            "settings": {
-              "theme": {
-                "t": 1767225650,
-                "v": "paper"
-              }
-            },
             "~": {
               "n": {
                 "t": 8,
@@ -1034,6 +1067,12 @@
               "s": {
                 "t": 1767225699,
                 "v": 1767225699
+              }
+            },
+            "settings": {
+              "theme": {
+                "t": 1767225650,
+                "v": "paper"
               }
             },
             "favorites": {
@@ -1101,6 +1140,82 @@
               "accent": {
                 "t": 0,
                 "v": "#3e63dd"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "about": "follows: followed on one side alone, stopped later, begun again later, and another device's source kept",
+      "in": {
+        "a": {
+          "v": 1,
+          "c": {
+            "follows": {
+              "[\"48d520a0d2594914d843\", \"series\", \"1\"]": {
+                "t": 1798761600,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"2\"]": {
+                "t": 1798761600,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"3\"]": {
+                "t": 1798761900,
+                "v": 1
+              },
+              "[\"ffffffffffffffffffff\", \"series\", \"9\"]": {
+                "t": 1798761000,
+                "v": 1
+              }
+            }
+          }
+        },
+        "b": {
+          "v": 1,
+          "c": {
+            "follows": {
+              "[\"48d520a0d2594914d843\", \"series\", \"2\"]": {
+                "t": 1798761700,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"3\"]": {
+                "t": 1798761800,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"4\"]": {
+                "t": 0,
+                "v": 1
+              }
+            }
+          }
+        }
+      },
+      "out": {
+        "merged": {
+          "v": 1,
+          "c": {
+            "follows": {
+              "[\"48d520a0d2594914d843\", \"series\", \"1\"]": {
+                "t": 1798761600,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"2\"]": {
+                "t": 1798761700,
+                "d": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"3\"]": {
+                "t": 1798761900,
+                "v": 1
+              },
+              "[\"ffffffffffffffffffff\", \"series\", \"9\"]": {
+                "t": 1798761000,
+                "v": 1
+              },
+              "[\"48d520a0d2594914d843\", \"series\", \"4\"]": {
+                "t": 0,
+                "v": 1
               }
             }
           }
