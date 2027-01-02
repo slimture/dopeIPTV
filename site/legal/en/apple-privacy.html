@@ -1,10 +1,13 @@
 <nav class="legal-toc" aria-label="Contents">
 <ol>
 <li><a href="#provider">Your provider and playlists</a></li>
+<li><a href="#tvmaze">Series info from TVmaze</a></li>
 <li><a href="#home-server">Your home server</a></li>
+<li><a href="#downloads">Downloads</a></li>
 <li><a href="#icloud">iCloud and Apple services</a></li>
 <li><a href="#sync">Sync through dopeiptv.org</a></li>
 <li><a href="#airplay">AirPlay</a></li>
+<li><a href="#chromecast">A Chromecast</a></li>
 <li><a href="#support">Support</a></li>
 <li><a href="#delete">Your choices and deletion</a></li>
 <li><a href="#contact">Contact</a></li>
@@ -15,26 +18,35 @@
 <p>Your provider and the services named in its lists supply channels, program information, images and streams. They can see your internet address and what you request. Your provider's privacy terms apply to its service. Some providers use unencrypted connections. If you add Solecraft's demo service, it receives the requests needed to supply the demonstration material.</p>
 <p>The app keeps your provider sign-in in the device's keychain. It caches lists, guide data and images on the device. Links in an M3U playlist may include sign-in details, including in the cached list. If you import a playlist from Files on iPhone or iPad, the app keeps a copy on that device. The app does not sync that file to your other devices.</p>
 
-<h2 id="home-server">2. Your home server</h2>
+<h2 id="tvmaze">2. Series info from TVmaze</h2>
+<p>From version 1.2. This is off until you turn it on in Settings under Playback. When it is on and you open a series, the app sends the name of the series to TVmaze (tvmaze.com), a free catalogue of TV series, to fill in pictures, cast, ratings and descriptions that your provider leaves out. TVmaze also sees your internet address. Apart from the name, nothing about you, your provider or what you watch is sent. Nothing is asked during Private viewing.</p>
+
+<h2 id="home-server">3. Your home server</h2>
 <p>If you use a dopeIPTV home server, it runs on your computer. You can ask the app to look for it on your local network. When you pair, the app sends your server the device name and type and proof that you know the pairing code. It saves the server address, a fingerprint of its key and the device's access token in the keychain on that device. Each device pairs separately.</p>
 <p>On iPhone and iPad, choosing Scan QR code opens the camera. The app reads the pairing code on the device. It does not save or send camera images. You can also enter the code by hand.</p>
 <p>The app uses an encrypted connection and checks your paired server's key at home and when connecting remotely. Your server receives your profile selection, a profile PIN if required, requests for media and images, playback progress and any commands you send to control playback. On iPhone and iPad, changes to music playlists and favorite songs also go to your server. You manage the data on your server.</p>
 
-<h2 id="icloud">3. iCloud and Apple services</h2>
+<h2 id="downloads">4. Downloads</h2>
+<p>From version 1.2, on iPhone and iPad, you can keep films, episodes and recordings from your own dopeIPTV home server on the device, to watch without a network, when whoever looks after the server allows it for your device. The files are fetched from your server and kept only in the app on this device. They are not in iCloud and not in a backup, and nothing about them is sent to us or to anyone else. Where you stopped watching is kept with your other viewing, as for anything you watch, and your own server is told it when the app next reaches it, as when you watch from the server. Removing a download, the server, the profile or the app removes the files.</p>
+
+<h2 id="icloud">5. iCloud and Apple services</h2>
 <p>If you set a parental PIN, the app keeps a protected form of it in the keychain. With iCloud enabled, provider sign-ins and the protected PIN can sync through encrypted fields in your private iCloud database. Apple also stores synced profiles, favorites, viewing progress, history, followed series and preferences in your iCloud. Solecraft cannot read these records.</p>
 <p>Depending on the device and features you use, titles, channel names, artwork and progress can appear outside the app in widgets, Apple TV's Top Shelf, search, Siri suggestions, Handoff or playback controls.</p>
 <p>Apple handles the trial, subscriptions, renewals and one-time purchases. The app checks your purchase status with the App Store on the device. Solecraft does not receive your payment card details.</p>
 
-<h2 id="sync">4. Sync through dopeiptv.org</h2>
+<h2 id="sync">6. Sync through dopeiptv.org</h2>
 <p>Sync is off until you turn it on. It keeps your favorites, lists, history, viewing progress and profiles the same in dopeIPTV on other kinds of devices. Your providers and their sign-ins are included only if you say so.</p>
 <p>The app encrypts this on your device before sending it. The key is in the code your devices share, and we never receive it, so we cannot read the copy. dopeiptv.org keeps the encrypted copy and sees the internet address used for the connection, when it is made, and the app version.</p>
 <p>When you add a device, the code is left on the server, encrypted, for at most ten minutes, and can be fetched once.</p>
 <p>A copy that no device has used for 180 days is deleted, and one that was written once and never read back after 7 days. In Settings under Sync you can stop syncing on a device or delete the copy.</p>
 
-<h2 id="airplay">5. AirPlay</h2>
+<h2 id="airplay">7. AirPlay</h2>
 <p>When you choose a television, it may fetch the stream from your iPhone or iPad over your local network while you watch. This local transfer can be unencrypted. For some streams the television receives the provider's stream address, which may contain sign-in details. Use AirPlay on a trusted network with a television you trust.</p>
 
-<h2 id="support">6. Support</h2>
+<h2 id="chromecast">8. A Chromecast</h2>
+<p>From version 1.2, on iPhone and iPad. When you choose to cast, the app asks your local network which Chromecasts are on it. Once you have cast, it also asks while the player is open. The one you pick is told the title of what you are watching and where to fetch it. Channels, and some films, it fetches from your iPhone or iPad over your own Wi-Fi. Other films it fetches from your provider, by an address which with some providers contains your user name and password. The app itself sends nothing to Google; what the Chromecast reports to Google is up to the device and its settings.</p>
+
+<h2 id="support">9. Support</h2>
 <p>In Settings, open Help and about and choose Report a problem. You can send a problem report or a feature request. When you choose Send, dopeiptv.org receives your message, the app version and build number, build type and system version. These details accompany both kinds of message even when additional technical details are off. The service also sees the internet address used for the connection.</p>
 <p>For a problem report, Include technical details starts on. You can review the extra details and turn them off before sending. They can include your device model, language, type of provider, player settings, the times and results of recent playback attempts, codecs, picture quality, AirPlay use, interruptions, recovery times and error codes. On iPhone and iPad they can also include summaries of crashes and hangs with parts of the call stack. Feature requests omit this extra report.</p>
 <p>We use messages to investigate problems and respond to requests. The app tries to remove recognizable web addresses and known sign-in details from what you write. Review your message and avoid including personal details, passwords, pairing codes or PINs.</p>
@@ -42,7 +54,7 @@
 <p>The app also saves recent sending times and a hash of the last message on your device to limit repeated submissions.</p>
 <p>We delete messages and replies automatically 12 months after they were sent. Anything deleted is gone from our backups within two days.</p>
 
-<h2 id="delete">7. Your choices and deletion</h2>
+<h2 id="delete">10. Your choices and deletion</h2>
 <ul>
 <li>In Settings under Privacy, use Private viewing to pause app history and resume points. Clear history removes past entries for the active profile and provider. Your provider still receives requests when you watch.</li>
 <li>Removing a provider removes its saved sign-in and local playlist copy, if any. Changes to synced accounts and viewing data reach your other devices through iCloud. Your original playlist file remains where you saved it.</li>
@@ -52,6 +64,6 @@
 </ul>
 <p>For privacy questions or to request deletion of a support message, contact Solecraft AB through <a href="/apple/support/">dopeIPTV Support</a>. Include the approximate date and a brief description of the issue. We may be unable to identify an anonymous message. Please leave out sign-in details, pairing codes and PINs.</p>
 
-<h2 id="contact">8. Contact</h2>
+<h2 id="contact">11. Contact</h2>
 <p>Solecraft AB (company registration number 559601-3176), Mogatan 21, SE-702 13 Örebro, Sweden, <a href="mailto:info@solecraft.se">info@solecraft.se</a>.</p>
 <p>This policy covers dopeIPTV on iPhone, iPad and Apple TV. The website, its services and the dopeIPTV app for computers are covered by our <a href="/privacy/">privacy policy</a>, which also says how the waiting list for the test of the app works.</p>

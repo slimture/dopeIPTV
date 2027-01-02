@@ -1,10 +1,13 @@
 <nav class="legal-toc" aria-label="Innehåll">
 <ol>
 <li><a href="#leverantor">Din leverantör och dina spellistor</a></li>
+<li><a href="#tvmaze">Serieinfo från TVmaze</a></li>
 <li><a href="#hemserver">Din hemserver</a></li>
+<li><a href="#nedladdningar">Nedladdningar</a></li>
 <li><a href="#icloud">iCloud och Apples tjänster</a></li>
 <li><a href="#synk">Synkning via dopeiptv.org</a></li>
 <li><a href="#airplay">AirPlay</a></li>
+<li><a href="#chromecast">En Chromecast</a></li>
 <li><a href="#support">Support</a></li>
 <li><a href="#radera">Dina val och radering</a></li>
 <li><a href="#kontakt">Kontakt</a></li>
@@ -15,26 +18,35 @@
 <p>Din leverantör och de tjänster som anges i dess listor levererar kanaler, programinformation, bilder och strömmar. De kan se din internetadress och vad du begär. Leverantörens egna integritetsvillkor gäller för dess tjänst. Vissa leverantörer använder okrypterade anslutningar. Om du lägger till Solecrafts demotjänst tar den emot de förfrågningar som behövs för att visa demomaterialet.</p>
 <p>Appen sparar inloggningen till din leverantör i enhetens nyckelring. Listor, programguide och bilder lagras tillfälligt på enheten. Länkar i en M3U-spellista kan innehålla inloggningsuppgifter, även i den lista som lagras tillfälligt. Om du importerar en spellista från Filer på iPhone eller iPad sparar appen en kopia på den enheten. Appen synkar inte den filen till dina andra enheter.</p>
 
-<h2 id="hemserver">2. Din hemserver</h2>
+<h2 id="tvmaze">2. Serieinfo från TVmaze</h2>
+<p>Från version 1.2. Detta är avstängt tills du slår på det i Inställningar under Uppspelning. När det är på och du öppnar en serie skickar appen seriens namn till TVmaze (tvmaze.com), en fri katalog över tv-serier, för att fylla i bilder, skådespelare, betyg och beskrivningar som din leverantör saknar. TVmaze ser också din internetadress. Förutom namnet skickas inget om dig, din leverantör eller vad du tittar på. Inget frågas under Privat visning.</p>
+
+<h2 id="hemserver">3. Din hemserver</h2>
 <p>En dopeIPTV-hemserver körs på din egen dator. Du kan be appen att söka efter den i ditt lokala nätverk. När du parkopplar skickar appen enhetens namn och typ till din server, tillsammans med bevis på att du har parkopplingskoden. Appen sparar serverns adress, ett fingeravtryck av dess nyckel och enhetens åtkomstnyckel i nyckelringen på den enheten. Varje enhet parkopplas för sig.</p>
 <p>På iPhone och iPad öppnas kameran när du väljer Skanna QR-kod. Appen läser parkopplingskoden på enheten. Den sparar eller skickar inga bilder från kameran. Du kan också skriva in koden för hand.</p>
 <p>Appen använder en krypterad anslutning och kontrollerar den parkopplade serverns nyckel, både hemma och när du ansluter på distans. Din server får veta vilken profil du väljer, profilens PIN-kod om en sådan krävs, vilka medier och bilder du begär, hur långt du har tittat och de kommandon du skickar för att styra uppspelningen. På iPhone och iPad skickas även ändringar i musikspellistor och favoritlåtar till din server. Du ansvarar själv för uppgifterna på din server.</p>
 
-<h2 id="icloud">3. iCloud och Apples tjänster</h2>
+<h2 id="nedladdningar">4. Nedladdningar</h2>
+<p>Från version 1.2 kan du på iPhone och iPad spara filmer, avsnitt och inspelningar från din egen dopeIPTV-hemserver på enheten och titta utan nätverk, när den som sköter servern tillåter det för din enhet. Filerna hämtas från din server och finns bara i appen på den här enheten. De finns inte i iCloud och inte i någon säkerhetskopia, och inget om dem skickas till oss eller någon annan. Var du slutade titta sparas med ditt övriga tittande, som för allt du tittar på, och din egen server får veta det när appen når den nästa gång, som när du tittar från servern. Tar du bort en nedladdning, servern, profilen eller appen tas filerna bort.</p>
+
+<h2 id="icloud">5. iCloud och Apples tjänster</h2>
 <p>Om du anger en PIN-kod för föräldrakontroll sparar appen en skyddad form av den i nyckelringen. När iCloud är aktiverat kan inloggningar till leverantörer och den skyddade PIN-koden synkas i krypterade fält i din privata iCloud-databas. Apple lagrar också synkade profiler, favoriter, hur långt du har tittat, historik, serier du följer och inställningar i ditt iCloud. Solecraft kan inte läsa de uppgifterna.</p>
 <p>Beroende på enhet och vilka funktioner du använder kan titlar, kanalnamn, bilder och hur långt du har tittat visas utanför appen, i widgetar, på hemskärmen på Apple TV, i sökning, Siri-förslag, Handoff eller uppspelningskontroller.</p>
 <p>Apple hanterar provperioden, abonnemang, förnyelser och engångsköp. Appen kontrollerar dina köp mot App Store på enheten. Solecraft får inte dina kortuppgifter.</p>
 
-<h2 id="synk">4. Synkning via dopeiptv.org</h2>
+<h2 id="synk">6. Synkning via dopeiptv.org</h2>
 <p>Synkningen är avstängd tills du slår på den. Den håller favoriter, listor, historik, hur långt du har tittat och profiler lika i dopeIPTV på andra sorters enheter. Dina leverantörer och deras inloggningar är med bara om du väljer det.</p>
 <p>Appen krypterar uppgifterna på din enhet innan de skickas. Nyckeln finns i koden som dina enheter delar. Vi får den aldrig och kan inte läsa kopian. dopeiptv.org sparar den krypterade kopian och ser vilken internetadress anslutningen kommer från, när den görs och appens version.</p>
 <p>När du lägger till en enhet ligger koden krypterad på servern i högst tio minuter och kan hämtas en gång.</p>
 <p>En kopia som ingen enhet har använt på 180 dagar raderas, och en som skrevs en gång och aldrig lästes igen efter 7 dagar. I Inställningar under Synk kan du sluta synka på en enhet eller radera kopian.</p>
 
-<h2 id="airplay">5. AirPlay</h2>
+<h2 id="airplay">7. AirPlay</h2>
 <p>När du väljer en tv kan den hämta strömmen från din iPhone eller iPad över ditt lokala nätverk medan du tittar. Den lokala överföringen kan vara okrypterad. För vissa strömmar får tv:n leverantörens adress till strömmen, som kan innehålla inloggningsuppgifter. Använd AirPlay i ett nätverk och med en tv som du litar på.</p>
 
-<h2 id="support">6. Support</h2>
+<h2 id="chromecast">8. En Chromecast</h2>
+<p>Från version 1.2, på iPhone och iPad. När du väljer att casta frågar appen ditt lokala nätverk vilka Chromecast-enheter som finns där. När du har castat en gång frågar den också medan spelaren är öppen. Den du väljer får veta titeln på det du tittar på och var det ska hämtas. Kanaler och en del filmer hämtar den från din iPhone eller iPad över ditt eget wifi. Andra filmer hämtar den från din leverantör, med en adress som hos en del leverantörer innehåller ditt användarnamn och lösenord. Appen själv skickar inget till Google; vad Chromecast-enheten rapporterar till Google avgörs av enheten och dess inställningar.</p>
+
+<h2 id="support">9. Support</h2>
 <p>Öppna Hjälp och om appen i Inställningar och välj Rapportera ett problem. Du kan skicka en problemrapport eller ett önskemål. När du väljer Skicka får dopeiptv.org ditt meddelande, appens version och byggnummer, typ av bygge och systemversion. De uppgifterna följer med båda typerna av meddelanden, även när extra tekniska detaljer är avstängda. Tjänsten ser också den internetadress som används för anslutningen.</p>
 <p>För en problemrapport är Ta med tekniska detaljer förvalt. Du kan granska de extra uppgifterna och stänga av dem innan du skickar. De kan omfatta enhetsmodell, språk, typ av leverantör, spelarinställningar, tider och resultat för de senaste uppspelningsförsöken, kodekar, bildkvalitet, användning av AirPlay, avbrott, återhämtningstider och felkoder. På iPhone och iPad kan de också omfatta sammanfattningar av krascher och hängningar med delar av anropsstacken. Önskemål skickas utan denna extra rapport.</p>
 <p>Vi använder meddelanden för att utreda problem och svara på önskemål. Appen försöker ta bort webbadresser och kända inloggningsuppgifter som går att känna igen i det du skriver. Läs igenom ditt meddelande och undvik personuppgifter, lösenord, parkopplingskoder och PIN-koder.</p>
@@ -42,7 +54,7 @@
 <p>Appen sparar även tidpunkter för de senaste utskicken och en kontrollsumma av det senaste meddelandet på enheten för att begränsa upprepade utskick.</p>
 <p>Vi raderar meddelanden och svar automatiskt 12 månader efter att de skickades. Det som raderas försvinner ur våra säkerhetskopior inom två dygn.</p>
 
-<h2 id="radera">7. Dina val och radering</h2>
+<h2 id="radera">10. Dina val och radering</h2>
 <ul>
 <li>I Inställningar under Integritet kan du använda Privat visning för att pausa appens historik och platser att fortsätta från. Rensa historik tar bort tidigare poster för den aktiva profilen och leverantören. Din leverantör får fortfarande förfrågningar när du tittar.</li>
 <li>Tar du bort en leverantör raderas dess sparade inloggning och en eventuell lokal kopia av spellistan. Ändringar av synkade konton och tittaruppgifter når dina andra enheter via iCloud. Den ursprungliga spellistefilen finns kvar där du sparade den.</li>
@@ -52,6 +64,6 @@
 </ul>
 <p>Har du frågor om integritet eller vill begära att ett supportmeddelande raderas kontaktar du Solecraft AB via <a href="/apple/support/">dopeIPTV Support</a>. Ange ungefärligt datum och en kort beskrivning av ärendet. Det kan vara omöjligt för oss att identifiera ett anonymt meddelande. Skriv inte inloggningsuppgifter, parkopplingskoder eller PIN-koder.</p>
 
-<h2 id="kontakt">8. Kontakt</h2>
+<h2 id="kontakt">11. Kontakt</h2>
 <p>Solecraft AB (org.nr 559601-3176), Mogatan 21, 702 13 Örebro, Sverige, <a href="mailto:info@solecraft.se">info@solecraft.se</a>.</p>
 <p>Den här policyn gäller dopeIPTV på iPhone, iPad och Apple TV. För webbplatsen, dess tjänster och appen dopeIPTV för datorer gäller vår <a href="/privacy/">integritetspolicy</a>, som också beskriver hur väntelistan för testet av appen fungerar.</p>
