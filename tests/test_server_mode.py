@@ -2443,3 +2443,29 @@ def test_manual_tuners_never_raise_a_known_account_limit(server, monkeypatch):
     assert srv.limit("copy") == srv.limit("p1") == 2
     first["options"] = {cn.OWN_KEY: cn.OWN_NONE}
     assert srv.limit("copy") == srv.limit("p1") == 4
+
+
+def test_a_busy_server_gives_what_it_sends_its_turn_soon(monkeypatch):
+    """The window's start sets it too; Python's own 5 ms held a file to a
+    tenth of its speed while the guide was read."""
+    import sys
+
+    from dopeiptv import headless
+    from dopeiptv.core import player_exec
+
+    class Far(Exception):
+        pass
+
+    def far():
+        raise Far
+    monkeypatch.setattr(player_exec, "own_core", player_exec.own_core)
+    monkeypatch.setattr(headless, "configure_logging", lambda: None)
+    monkeypatch.setattr(headless, "keep_running", far)
+    was = sys.getswitchinterval()
+    try:
+        sys.setswitchinterval(0.005)
+        with pytest.raises(Far):
+            headless.main([])
+        assert sys.getswitchinterval() <= 0.0011
+    finally:
+        sys.setswitchinterval(was)

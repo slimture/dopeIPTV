@@ -36,6 +36,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - **Pairing a device** asks plainly what it may do.
 - **Home server: films and music are listed as soon as the server starts.** What each folder
   held is remembered, and read again in the background.
+- **Home server without a window** (`--server`, Docker): files go out faster to your devices
+  while the server is busy with something else, such as the guide.
 
 ### Fixed
 
