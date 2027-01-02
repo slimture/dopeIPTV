@@ -156,3 +156,53 @@ def test_saved_as_mp4_what_is_kept_of_it_goes_along(win):
     win.rec._remux_done("/r/A.ts", "/r/A.mp4", "")
     win.rec._remux_done("/r/B.ts", "/r/B.ts", "ffmpeg ended with 1")
     assert moved == [("/r/A.ts", "/r/A.mp4")]
+
+
+# -- a hidden recording ------------------------------------------------------
+
+def test_a_hidden_one_given_the_name_it_has_is_no_error(win, monkeypatch):
+    from dopeiptv.core.recording import is_hidden
+    old = str(win.folder / "Old.ts")
+    assert win.rec.set_hidden(old, True)
+    said: list = []
+    monkeypatch.setattr(mr.message_box, "warning", lambda *a, **k: said.append(a))
+    monkeypatch.setattr(mr.message_box, "get_text", lambda *a, **k: ("Old", True))
+    win._rename_recording({"_path": old, "name": "Old"})
+    assert said == [] and is_hidden(old)
+
+
+def test_a_hidden_one_already_in_the_folder_does_not_stop_the_rest(win, monkeypatch):
+    from dopeiptv.core.recording import is_hidden
+    films = win.folder / "Films"
+    films.mkdir()
+    there = str(films / "There.ts")
+    (films / "There.ts").write_bytes(b"G" * 188)
+    assert win.rec.set_hidden(there, True)
+    said: list = []
+    monkeypatch.setattr(mr.message_box, "warning", lambda *a, **k: said.append(a))
+    win._move_recordings([{"_path": there}, _item(win, "Old.ts")], "Films")
+    assert said == [] and is_hidden(there)
+    assert (films / "Old.ts").exists() and not (win.folder / "Old.ts").exists()
+
+
+@pytest.mark.parametrize("act", ["rename", "move"])
+def test_a_hidden_one_that_could_not_go_leaves_nothing_where_it_was_to_go(win, monkeypatch, act):
+    """A note with the recording's title was left at the new name, and
+    hid the next recording that got it."""
+    from dopeiptv.core.recording import is_hidden
+
+    def refused(*_a, **_k):
+        raise PermissionError("in use")
+    old = str(win.folder / "Old.ts")
+    assert win.rec.set_hidden(old, True)
+    said: list = []
+    monkeypatch.setattr(mr.message_box, "warning", lambda *a, **k: said.append(a))
+    monkeypatch.setattr(mr.os, "rename", refused)
+    monkeypatch.setattr(mr.shutil, "move", refused)
+    if act == "rename":
+        win._rename_recording({"_path": old, "name": "Old"})
+    else:
+        win._move_recordings([{"_path": old}], "Films")
+    assert len(said) == 1 and is_hidden(old)
+    assert not list(win.folder.rglob("Other.ts*"))
+    assert not list((win.folder / "Films").glob("*"))

@@ -1997,6 +1997,7 @@ class _RecordingMixin(_TimeshiftMixin):
             self.rec.move_info(path, new_path)   # keep the info sidecar attached
             self._rec_file_moved(path, new_path)
         except OSError as e:
+            self.rec.info_back(path, new_path)
             message_box.warning(self, tr("msg_rename_rec_title"), str(e))
         cur = self.cat_list.currentItem()
         self._load_items(
@@ -2052,8 +2053,12 @@ class _RecordingMixin(_TimeshiftMixin):
                 dest = free_path(
                     os.path.join(target, os.path.basename(it["_path"])),
                     current=it["_path"])
-                self.rec.info_ahead(it["_path"], dest)
-                shutil.move(it["_path"], dest)
+                try:
+                    self.rec.info_ahead(it["_path"], dest)
+                    shutil.move(it["_path"], dest)
+                except OSError:
+                    self.rec.info_back(it["_path"], dest)
+                    raise
                 self.rec.move_info(it["_path"], dest)
                 self._rec_file_moved(it["_path"], dest)
         except OSError as e:

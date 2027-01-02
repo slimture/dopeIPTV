@@ -906,9 +906,20 @@ class RecordingManager(QObject):
     def info_ahead(self, old_video: str, new_video: str) -> None:
         """Before a recording is renamed or moved: a hidden one's sidecar
         put where it goes first, so that it is never there without saying
-        that it is hidden (``move_info`` comes after)."""
-        if is_hidden(old_video):
+        that it is hidden (``move_info`` comes after). Nothing for one that
+        stays where it is."""
+        if is_hidden(old_video) and os.path.abspath(old_video) != os.path.abspath(new_video):
             shutil.copyfile(self.info_path(old_video), self.info_path(new_video))
+
+    def info_back(self, old_video: str, new_video: str) -> None:
+        """The recording was not renamed or moved after all: what
+        ``info_ahead`` put where it was to go is taken away."""
+        if (is_hidden(old_video) and os.path.exists(old_video)
+                and not os.path.exists(new_video)):
+            try:
+                os.remove(self.info_path(new_video))
+            except OSError:
+                pass
 
     def move_info(self, old_video: str, new_video: str) -> None:
         """Keep the sidecar attached when a recording is renamed or moved -
