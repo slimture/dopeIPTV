@@ -1442,11 +1442,14 @@ class _ServerMixin(_ServingMixin):
         if srv is None:
             return []
         st = srv.restream.status(wait=False)
+        named = self._hsw_titles_ok()
         lines = [("head", tr("inuse_server", n=st["in_use"], total=srv.total()))]
         for ch in st["channels"]:
             who = ", ".join(v["client"] for v in ch["viewers"]) or "-"
-            name = tr("private_menu") if ch.get("private") else ch["name"]
-            lines.append(("item", f"• {name} → {who}"))
+            # As In use now on the home server's page: with the parental lock
+            # shut, and for a kids profile, who it is for and never what it is.
+            name = tr("private_menu") if ch.get("private") else ch["name"] if named else ""
+            lines.append(("item", f"• {name} → {who}" if name else f"• {who}"))
         return lines
 
 

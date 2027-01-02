@@ -1627,7 +1627,7 @@ def test_private_viewing_never_names_the_person_s_channel(server):
             ch = srv.restream.status()["channels"][0]
             assert ch["shared"] and ch["private"] and "One" not in (ch["name"], ch["stream"])
             w = type("W", (mw_server._ServerMixin,), {})()
-            w._home = srv
+            w._home, w._hsw_titles_ok = srv, lambda: True
             told = " ".join(text for _kind, text in w._server_in_use_lines())
             assert "One" not in told and "127.0.0.1" in told, told
         finally:
@@ -1636,6 +1636,22 @@ def test_private_viewing_never_names_the_person_s_channel(server):
         privacy.set_private(False)
         logger.removeHandler(keep)
         logger.setLevel(level)
+
+
+def test_in_use_now_names_no_channel_while_the_parental_lock_is_shut(server):
+    from dopeiptv.ui import mw_server
+
+    srv, _host, _provider, _pool = server
+    a = _watch(srv, f"/stream/p1/1?token={TOKEN}")
+    try:
+        w = type("W", (mw_server._ServerMixin,), {})()
+        w._home, w._hsw_titles_ok = srv, lambda: True
+        assert any("One" in text and "127.0.0.1" in text for _kind, text in w._server_in_use_lines())
+        w._hsw_titles_ok = lambda: False
+        told = [text for _kind, text in w._server_in_use_lines()]
+        assert len(told) == 2 and "127.0.0.1" in told[1] and "One" not in told[1], told
+    finally:
+        a.close()
 
 
 # -- channels for adults: out unless the person lets them out ---------------------------------
