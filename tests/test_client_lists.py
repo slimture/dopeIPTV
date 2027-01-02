@@ -89,6 +89,24 @@ def test_a_name_sent_as_a_number_is_text(tmp_path):
     assert [r["name"] for r in again.vod_streams()] == ["1917", "B"]
 
 
+def test_a_guide_id_sent_as_a_number_finds_its_programmes(tmp_path):
+    """"epg_channel_id": 1234 raised where the guide was asked of the row:
+    the command palette, Sport and the guide's grid showed nothing of the
+    whole list, and the row could not be drawn."""
+    from dopeiptv.providers import epg
+    c, _ = _client(tmp_path, b'[{"stream_id": 1, "name": "A", "epg_channel_id": 1234},'
+                             b' {"stream_id": 2, "name": "B", "epg_channel_id": null}]')
+    rows = c.live_streams()
+    assert [r["epg_channel_id"] for r in rows] == ["1234", None]
+    g = epg.XmltvGuide(c)
+    g._by_id, g._by_name, g._meta = epg.parse_xmltv_full(
+        b'<tv><channel id="1234"/><programme channel="1234" start="20200101000000 +0000" '
+        b'stop="20200101010000 +0000"><title>Old news</title></programme></tv>', 10 ** 5)
+    g._loaded = True
+    assert [e["title"] for e in g._entries_for(rows[0])] == ["Old news"]
+    assert g._entries_for(rows[1]) == []
+
+
 def test_a_list_is_kept_as_the_provider_sent_it(tmp_path):
     body = (b'[ {"stream_id": 1, "name": "Kanal \xc3\x85"},\n'
             b'  {"stream_id": 2,"name":"B"} ]')

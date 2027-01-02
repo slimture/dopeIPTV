@@ -746,3 +746,12 @@ def test_a_logo_of_many_empty_gzip_members_is_no_picture():
     empty, logo = gzip.compress(b"", mtime=0), b"<svg/>"
     assert svg_safe.screened(empty * (svg_safe._MEMBERS_MAX + 1)) is None
     assert svg_safe.screened(empty + gzip.compress(logo[:3]) + gzip.compress(logo[3:])) == logo
+
+
+@pytest.mark.parametrize("row, want", [
+    ({"epg_channel_id": 7}, "7"), ({"epg_channel_id": ["7"], "name": "C 7"}, "7"),
+    ({"name": 7}, None), ({"name": {"a": 1}}, None), ({"epg_channel_id": True, "name": None}, None)])
+def test_a_row_s_guide_id_or_name_that_is_no_text(row, want):
+    """A guide id sent as a number, or a name that is a list, raised
+    AttributeError out of every look in the guide."""
+    assert epg.channel_key(row, {"7"}, {"c7": "7"}) == want

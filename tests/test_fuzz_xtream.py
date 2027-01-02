@@ -14,6 +14,7 @@ from dopeiptv.core import connections, film_view, series_view
 from dopeiptv.core._lazy_requests import requests
 from dopeiptv.i18n import LocalizedError
 from dopeiptv.providers import client as xc
+from dopeiptv.providers import epg
 from tests import fuzz_util as fz
 
 USER_INFO = {"user_info": {"username": "u", "password": "p", "auth": 1, "status": "Active",
@@ -101,6 +102,8 @@ def test_fuzz_xtream_client():
                 continue
             assert isinstance(rows, list) and all(isinstance(r, dict) for r in rows), call.__name__
             out.append(rows)
+            for r in rows:              # the guide's look at every row of a list
+                epg.channel_key(r, {"svt1.se"}, {"svt1": "svt1.se"})
         for call, arg in ((c.series_info, 301), (c.vod_info, 201)):
             got = call(arg)
             assert isinstance(got, dict), f"{call.__name__} gave a {type(got).__name__}"

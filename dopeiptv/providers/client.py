@@ -98,8 +98,9 @@ def guide_keys_of(rows: Any) -> frozenset[tuple[str, str]]:
     return frozenset(out)
 
 
-#: What a row is called: always text (json_object).
-_WORDS = ("name", "title", "category_name")
+#: What a row is called, and its channel in the guide: always text
+#: (json_object).
+_WORDS = ("name", "title", "category_name", "epg_channel_id")
 
 
 def json_object(pairs: list[tuple[str, Any]]) -> dict:
@@ -110,7 +111,8 @@ def json_object(pairs: list[tuple[str, Any]]) -> dict:
     most), for a fifth more parse time. Keys stay shared between rows, as
     with a plain json.loads(). A name some panels send as a number (the film
     "1917") is text from here on: one such row stopped the filter and the
-    A-Z order of its whole list."""
+    A-Z order of its whole list - and so is a guide id sent as one (1234),
+    which stopped everything that asks the guide of a whole list."""
     row = dict(pairs)
     for key in _WORDS:
         if isinstance(row.get(key), (int, float)):

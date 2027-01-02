@@ -280,9 +280,17 @@ def _tv_part(data: bytes) -> bytes:
     return _tv_body(data)
 
 
-def normalize_name(s: str | None) -> str:
+def _row_text(value: Any) -> str:
+    """A row's id or name as text: some panels send a number, a broken one
+    anything."""
+    if isinstance(value, str):
+        return value
+    return str(value) if isinstance(value, (int, float)) else ""
+
+
+def normalize_name(s: Any) -> str:
     """Normalize a channel name for fuzzy matching ("SE: SVT 1 HD" -> "svt1hd")."""
-    return "".join(c for c in (s or "").lower() if c.isalnum())
+    return "".join(c for c in _row_text(s).lower() if c.isalnum())
 
 
 def channel_key(item: Mapping[str, Any], ids: Container[str],
@@ -291,7 +299,7 @@ def channel_key(item: Mapping[str, Any], ids: Container[str],
     the guide has that channel (*ids*), else the one its name's normalised
     form names - None without either. XmltvGuide.schedule's rule, and the
     rule a guide's texts on disk find a row's by (providers/epg_texts.py)."""
-    cid = (item.get("epg_channel_id") or "").strip().lower()
+    cid = _row_text(item.get("epg_channel_id")).strip().lower()
     if cid in ids:
         return cid
     named = by_name.get(normalize_name(item.get("name")))
