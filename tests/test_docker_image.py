@@ -59,7 +59,9 @@ def test_only_the_publish_job_may_push_and_only_its_own_package():
     granted = {ln.split(":")[0].strip() for ln in perms.group(1).splitlines()}
     assert granted == {"contents", "packages", "id-token", "attestations"}
     assert "IMAGE: ghcr.io/slimture/dopeiptv" in publish
-    assert "needs: docker" in publish
+    assert "needs: [docker, checksums]" in publish
+    assert ("startsWith(github.ref, 'refs/tags/') && needs.docker.result == 'success' "
+            "&& needs.checksums.result == 'success'") in publish, "a release's image waits for the signed files"
     assert "actions/attest-build-provenance@" in publish, "every image's provenance signed"
     assert "inputs.replace_macos_dmg" in publish, "never on a run that only rebuilds the .dmg"
 

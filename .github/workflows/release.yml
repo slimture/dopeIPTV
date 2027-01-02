@@ -555,7 +555,7 @@ jobs:
           # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends \
             -o Dir::Cache::Archives="$debs" $x11
-          sudo gem install --no-document fpm
+          sudo gem install --no-document fpm -v 1.18.0
           # appimagetool and the runtime, AppImage's own files: each only as
           # the bytes packaging/build-inputs.json names (tools/build_inputs.py
           # checks the SHA-256 and stops otherwise - a changed or truncated
@@ -2353,7 +2353,8 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: ${{ (inputs.nightly_version || '') != '' }}
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      # By its digest: a tag can be moved to another image after this was read.
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08@sha256:769eb9674d06c35e088f35176206cd811330be3576a5f1ead44dba7e7adc2e03
       options: --privileged
       # The image comes with the SDK installed in a layer of its own; once
       # Flathub has a newer SDK, updating it there fails ("Invalid
@@ -2447,8 +2448,8 @@ jobs:
         # names its .py files and the data pyproject.toml ships, signed into
         # dopeiptv/ before the build installs it (tools/build_manifest.py
         # tree, dopeiptv/core/build_check.py). Without a python3 here the
-        # Flatpak carries none and says it runs from source.
-        continue-on-error: true
+        # Flatpak carries none and says it runs from source - a release stops.
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
         env:
           # A key that signs file lists and nothing else (docs/MAINTAINING.md,
           # "The release key") - never the update key: this job has run
@@ -2460,9 +2461,9 @@ jobs:
         run: |
           if ! command -v python3 >/dev/null 2>&1; then
             echo "::warning::no python3 in this container - the Flatpak carries no build manifest"
-            exit 0
+            exit ${{ startsWith(github.ref, 'refs/tags/') && '1' || '0' }}
           fi
-          python3 -I -S tools/build_manifest.py tree dopeiptv
+          python3 -I -S tools/build_manifest.py tree dopeiptv ${{ startsWith(github.ref, 'refs/tags/') && '--require-key' || '' }}
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3   # v6.8
         with:
           bundle: dopeIPTV.flatpak
@@ -2670,8 +2671,9 @@ jobs:
   # The one job that may push, and only to this repository's package.
   docker-publish:
     name: Publish the Docker image
-    needs: docker
-    if: ${{ !cancelled() && (inputs.late_macos_dmg || '') == '' && (inputs.replace_macos_dmg || '') == '' && (startsWith(github.ref, 'refs/tags/') || (inputs.nightly_version != '' && github.run_attempt == '1')) }}
+    # A release's image goes out once its files are signed, never before.
+    needs: [docker, checksums]
+    if: ${{ !cancelled() && (inputs.late_macos_dmg || '') == '' && (inputs.replace_macos_dmg || '') == '' && ((startsWith(github.ref, 'refs/tags/') && needs.docker.result == 'success' && needs.checksums.result == 'success') || (needs.docker.result == 'success' && inputs.nightly_version != '' && github.run_attempt == '1')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

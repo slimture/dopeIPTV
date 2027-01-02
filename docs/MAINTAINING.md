@@ -177,7 +177,8 @@ pytest). Logs: `DOPEIPTV_LOG=debug DOPEIPTV_LOG_FILE=/tmp/dope.log`.
   for its page and stopped, with read rights alone), pushed to
   `ghcr.io/slimture/dopeiptv` as `X.Y.Z` and `latest` (a test build as
   its version and `nightly`) by **docker-publish**, the one job with
-  `packages: write`, which signs its provenance (docs/DOCKER.md). The
+  `packages: write`, which signs its provenance (docs/DOCKER.md) - a
+  release's only once its checksum list is signed. The
   package is made public once, by hand, in its settings on GitHub.
   And the Snap, made of that run's .deb for x86_64 and arm64 too (the
   **snap** jobs: packed with snapcraft from `packaging/snap/snapcraft.yaml`,

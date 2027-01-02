@@ -45,7 +45,7 @@ jobs:
           # Keep the type gate on a verified binding until that stub is fixed.
           pip install -r requirements.txt "PyQt6==6.10.2"
       - name: Ruff (lint)
-        run: ruff check dopeiptv tests
+        run: ruff check dopeiptv tests tools
       - name: Mypy (types, scoped to the logic modules)
         run: mypy
 

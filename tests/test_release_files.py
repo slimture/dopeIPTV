@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 
 import pytest
+
+from tests import workflows
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -94,3 +97,12 @@ def test_a_commit_that_is_here_alone_is_never_released(tmp_path, mode):
     assert "main here has commits origin/main lacks" in ran.stdout + ran.stderr
     assert "Checking version" not in ran.stdout
     assert _git(far, "tag") == ""
+
+
+def test_what_builds_a_release_is_pinned_and_its_flatpak_is_never_without_a_manifest():
+    wf = workflows.read("release.yml")
+    assert "gem install --no-document fpm -v " in wf
+    assert re.search(r"image: \S+flatpak-github-actions:\S+@sha256:[0-9a-f]{64}\n", wf)
+    flatpak = wf.split("\n  flatpak:\n", 1)[1].split("\n  docker:\n", 1)[0]
+    assert "build_manifest.py tree dopeiptv ${{ startsWith(github.ref, 'refs/tags/') && '--require-key' || '' }}" in flatpak
+    assert "continue-on-error: true" not in flatpak
