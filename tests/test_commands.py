@@ -110,6 +110,21 @@ def test_a_channel_by_name():
     assert find_channel(rows, "") is None
 
 
+def test_a_channel_by_a_name_in_any_script():
+    """Names in Cyrillic or Arabic had no letters left to compare, and the
+    first channel of the list played whatever was asked for."""
+    rows = [{"stream_id": n, "name": name} for n, name in enumerate(
+        ("NRK 1", "Россия 24", "Первый канал HD", "الجزيرة", "TV Ström", "Canal+"), 1)]
+    assert find_channel(rows, "Первый канал")["stream_id"] == 3
+    assert find_channel(rows, "ПЕРВЫЙКАНАЛHD")["stream_id"] == 3
+    assert find_channel(rows, "الجزيرة")["stream_id"] == 4
+    assert find_channel(rows, "TV Stro\u0308m")["stream_id"] == 5     # a Mac's own ö
+    assert find_channel(rows, "Культура") is None
+    for nothing in ("+", "— —", "***"):
+        assert find_channel(rows, nothing) is None, nothing
+    assert find_channel(rows + [{"stream_id": 9, "name": "***"}], "***")["stream_id"] == 9
+
+
 # -- a second start hands over -----------------------------------------------
 
 @pytest.fixture

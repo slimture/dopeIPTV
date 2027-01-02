@@ -18,28 +18,31 @@ mw_onboarding) - after a link's question, never before it."""
 from __future__ import annotations
 
 import os
-import re
 from typing import Any
 
+from ..core import palette_match
 from ..core.log import log
 from ..core.workers import run_async
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"[^0-9a-z]", "", (s or "").casefold())
+    """The letters and digits of *s* in any script, folded as the command
+    palette folds them."""
+    return palette_match.fold(s).replace(" ", "")
 
 
 def find_channel(rows: list[dict], name: str) -> dict | None:
     """The channel *name* means: its exact name, then the same letters and
     digits ("svt1hd" for "SVT1 HD"), then one it starts, then one holding
-    it."""
+    it. A name with no letter or digit in it ("+") is found by its exact
+    name alone."""
     want, flat = (name or "").casefold().strip(), _norm(name)
     if not want:
         return None
     for test in (lambda r: str(r.get("name") or "").casefold() == want,
                  lambda r: _norm(str(r.get("name") or "")) == flat,
                  lambda r: _norm(str(r.get("name") or "")).startswith(flat),
-                 lambda r: flat in _norm(str(r.get("name") or ""))):
+                 lambda r: flat in _norm(str(r.get("name") or "")))[:4 if flat else 1]:
         for r in rows:
             if r.get("stream_id") is not None and test(r):
                 return r
