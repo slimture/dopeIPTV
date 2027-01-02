@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import QApplication, QMenu
 from ..core.log import log
 from ..core.workers import run_async
 from ..i18n import tr
-from . import message_box
+from . import message_box, playing_source
 from .message_box import confirm
 from .widgets import submenu
 
@@ -476,7 +476,8 @@ class _BoxMixin:
 
     def _box_tuned_now(self) -> Any:
         """The box client whose own tuned channel plays now, or None."""
-        c, it = self.client, getattr(self, "_playing_item", None) or {}
+        it = getattr(self, "_playing_item", None) or {}
+        c = playing_source.client_for(self, it)
         if (not hasattr(c, "signal") or getattr(self, "_playing_group", None) != "live"
                 or getattr(self, "_playing_catchup", False) or it.get("stream_id") is None):
             return None
@@ -520,7 +521,7 @@ class _BoxMixin:
         another source. Nothing for any other source."""
         lp = getattr(self, "_last_playback", None) or {}
         url, key = lp.get("url"), lp.get("key")
-        check = getattr(self.client, "scrambled", None)
+        check = getattr(playing_source.client_for(self, lp.get("item")), "scrambled", None)
         if not (url and callable(check)) or lp.get("kind") != "live":
             return
         hkey = self.health.current

@@ -4126,10 +4126,11 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         hkey = self.health.current
 
         gen = getattr(self, "_diag_gen", 0)
-        client = self.client
+        used = self.client
+        client = playing_source.client_for(self, (lp or {}).get("item"))
 
         def show(reason: str) -> None:
-            if (gen != getattr(self, "_diag_gen", 0) or self.client is not client
+            if (gen != getattr(self, "_diag_gen", 0) or self.client is not used
                     or getattr(self, "_last_playback", None) is not lp
                     or getattr(self, "_reconnect_off", False)):
                 return
@@ -4264,7 +4265,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         if tell(self, "covers"):
             return      # said over the picture (mw_account_use)
         from ..providers.diagnostics import account_reason
-        client = self.client
+        client = playing_source.client_for(self, (getattr(self, "_last_playback", None) or {}).get("item"))
 
         def show(reason) -> None:
             self._show_toast(reason or tr("stream_contested"), 15000)

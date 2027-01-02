@@ -32,6 +32,7 @@ from typing import Any
 from ..core import privacy
 from ..core.log import log
 from ..core.workers import run_async
+from . import playing_source
 
 
 class _PlayExtrasMixin:
@@ -40,7 +41,7 @@ class _PlayExtrasMixin:
         p = getattr(self, "player", None)
         if p is None:
             return
-        client = getattr(self, "client", None)
+        client = playing_source.client_for(self, item)      # its own source's, another in use or not
         try:
             marks: list = []
             fn = getattr(client, "marks_of", None)
