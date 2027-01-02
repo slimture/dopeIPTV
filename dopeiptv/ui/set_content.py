@@ -339,7 +339,9 @@ def build_mine(ctx: SettingsContext) -> None:
     fol_store = win.followed
     for sid in sorted(fol_store.ids(), key=lambda i: str(
             fol_store.snapshot(i).get("name") or "").casefold()):
-        name = fol_store.snapshot(sid).get("name") or str(sid)
+        name = fol_store.title(sid)
+        if not name:
+            continue            # from another device, not asked about yet
         item = QListWidgetItem(series_icon, name)
         item.setData(Qt.ItemDataRole.UserRole, sid)
         fol_list.addItem(item)

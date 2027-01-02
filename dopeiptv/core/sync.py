@@ -30,7 +30,7 @@ written only by an older app, which sends none, goes on as before until a
 computer with this one writes to it; after that the older app's requests
 are turned down and it says so (sync_err_refused) until it is updated.
 
-What syncs (one switch each): favorites with their folders, settings from
+What syncs (one switch each): favorites with their folders and the series followed, settings from
 an explicit allow-list (never window sizes, folders and paths of this
 computer, the sync code, logins of other services),
 playlists with their logins (off by default), and watch history with resume
@@ -121,7 +121,7 @@ import sys
 import threading
 import time
 import zlib
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -135,7 +135,7 @@ from .backup import RISKY_SOURCE
 from .cert_pin import KEY as _PIN
 from .cert_pin import KEY_FOR as _PIN_FOR
 from .log import log, register_secrets
-from .stores import FavoriteStore, HistoryStore
+from .stores import FavoriteStore, FollowedSeriesStore, HistoryStore
 from . import safe_json
 
 ENDPOINT = "https://dopeiptv.org/sync/"
@@ -149,6 +149,11 @@ _MAX_PLAIN = 64 * 1024 * 1024
 
 CATEGORIES = ("favorites", "settings", "sources", "history")
 DEFAULT_CATS = ("favorites", "settings")
+#: The series a profile follows: goes along with the favorites, no switch of
+#: its own (docs/SYNC_PROTOCOL.md, 7.9).
+FOLLOWS = "follows"
+#: Whose entries are each a source's, named by its tag first.
+_BY_SOURCE = ("favorites", "history", FOLLOWS)
 
 # This computer's own keys in the shared settings (all "sync_": none syncs).
 K_CODE = "sync_code"
@@ -721,6 +726,8 @@ class Context:
     #: settings are the household's, read as they are stored - a profile's
     #: own is never collected, put in place or taken out by it (profile_part).
     household: bool = False
+    #: Where a profile's followed series are kept, by its id (None: not here).
+    follows: Callable[[str], Any] | None = None
 
     def refresh_others(self) -> None:
         """The other profiles as the registry has them now."""
@@ -789,7 +796,7 @@ class Snapshot:
         what it is kept under here: a source's favorites or history (its
         tag -> the playlist's id - added again it is another one), and every
         setting it syncs, set or not."""
-        if cat in ("favorites", "history"):
+        if cat in _BY_SOURCE:
             return dict(self.fps)
         if cat != "settings":
             return {}
@@ -817,7 +824,7 @@ def profile_part(ident: str) -> bool:
 def _scope_of(cat: str, ident: str) -> str:
     """The part of *cat* (Snapshot.scopes) entry *ident* is in; "" for the
     sources, which are all one."""
-    if cat in ("favorites", "history"):
+    if cat in _BY_SOURCE:
         return (_parts(ident) or [""])[0]
     if cat != "settings" or ident.startswith(PROFILE_ENTRY):
         return ident if cat == "settings" else ""
@@ -886,6 +893,27 @@ def _collect_favorites(ctx: Context, fps: dict[str, str]) -> dict[str, Any]:
         for kind, key, id_key in _GLOBAL_FAV_KINDS:
             _collect_store(out, settings, tag(GLOBAL_FP, label), kind, key, id_key)
     return out
+
+
+@functools.lru_cache(maxsize=32)
+def _followed_ids(text: str) -> tuple[str, ...]:
+    """The series followed, of a store's text: asked every few seconds for
+    the same one (digest())."""
+    return tuple(sorted(k for k, v in _json(text, {}).items()
+                        if k and isinstance(v, dict) and isinstance(v.get("snap"), dict)))
+
+
+def _follow_views(ctx: Context) -> list[tuple[str, Any]]:
+    """(profile, where its followed series are kept); "" for the first."""
+    if ctx.follows is None:
+        return []
+    return [(label, ctx.follows(label or _profiles.MAIN_ID)) for label, _st, _rs in ctx.views()]
+
+
+def _collect_follows(ctx: Context, fps: dict[str, str]) -> dict[str, Any]:
+    return {_eid(tag(fp, label), "series", sid): 1
+            for label, store in _follow_views(ctx) for fp, pid in fps.items()
+            for sid in _followed_ids(str(store.value(f"followed_series_{pid}", "") or ""))}
 
 
 def _collect_history(ctx: Context, fps: dict[str, str],
@@ -1297,6 +1325,8 @@ def collect(ctx: Context, cats: tuple[str, ...] | list[str]) -> Snapshot:
         snap.values["settings"] = _collect_settings(ctx)
     if "favorites" in cats:
         snap.values["favorites"] = _collect_favorites(ctx, fps)
+    if FOLLOWS in cats and ctx.follows is not None:
+        snap.values[FOLLOWS] = _collect_follows(ctx, fps)
     if "history" in cats:
         snap.values["history"] = _collect_history(ctx, fps, snap.capped)
     if "sources" in cats and ctx.playlists is not None:
@@ -1349,6 +1379,12 @@ def digest(ctx: Context, cats: tuple[str, ...] | list[str]) -> str:
                 take(view, f"history_{pid}")
                 if resume is not None:
                     take(resume, f"resume_positions_{pid}")
+    if FOLLOWS in cats:
+        # Which, not their whole text: that changes as the provider is asked.
+        for label, store in _follow_views(ctx):
+            for pid in pids:
+                ids = _followed_ids(str(store.value(f"followed_series_{pid}", "") or ""))
+                h.update(_canon([label, pid, *ids]).encode("utf-8", "replace") + b"\5")
     return h.hexdigest()
 
 
@@ -1389,7 +1425,7 @@ def _in_domain(cat: str, ident: str, entry: dict, snap: Snapshot) -> bool:
     parts = _parts(ident)
     if cat == "favorites" and parts[:1] == [GLOBAL_FP]:
         return True
-    if cat in ("favorites", "history"):
+    if cat in _BY_SOURCE:
         return bool(parts) and parts[0] in snap.fps
     if cat == "sources":
         if parts[:1] == ["s"] and isinstance(entry.get("v"), dict):
@@ -1822,6 +1858,8 @@ class Applied:
     settings: set[str] = field(default_factory=set)
     favorites: set[str] = field(default_factory=set)     # playlist ids, GLOBAL_FP
     history: set[str] = field(default_factory=set)       # playlist ids
+    #: (profile's id, playlist's id) whose followed series changed.
+    follows: set[tuple[str, str]] = field(default_factory=set)
     sources: bool = False
     skipped: set[str] = field(default_factory=set)       # changed meanwhile
     #: Something of this computer's own the copy does not have yet (a
@@ -1841,7 +1879,8 @@ class Applied:
     mended: set[str] = field(default_factory=set)
 
     def any(self) -> bool:
-        return bool(self.settings or self.favorites or self.history or self.sources)
+        return bool(self.settings or self.favorites or self.history or self.sources
+                    or self.follows)
 
 
 def _apply_profiles(ctx: Context, new: dict[str, Any], old: dict[str, Any],
@@ -1954,6 +1993,25 @@ def _apply_favorites(ctx: Context, entries: dict[str, dict], new: dict[str, Any]
         else:
             settings.remove(f"{key}_colors")
         out.favorites.add(pid)
+
+
+def _apply_follows(ctx: Context, new: dict[str, Any], old: dict[str, Any], out: Applied) -> None:
+    """The series followed elsewhere followed here, and the other way: only
+    what the copy has otherwise than this computer had it."""
+    came: dict[str, set[str]] = {}
+    went: dict[str, set[str]] = {}
+    for ident in new.keys() ^ old.keys():
+        parts = _parts(ident)
+        if len(parts) == 3 and parts[1] == "series" and parts[2]:
+            (came if ident in new else went).setdefault(parts[0], set()).add(parts[2])
+    fps = ctx.fps()
+    for label, settings in _follow_views(ctx):
+        for fp, pid in fps.items():
+            at = tag(fp, label)
+            if at in out.moved or not (at in came or at in went):
+                continue
+            if FollowedSeriesStore(settings, pid).take(came.get(at, set()), went.get(at, set())):
+                out.follows.add((label or _profiles.MAIN_ID, pid))
 
 
 def _apply_history(ctx: Context, new: dict[str, Any], old: dict[str, Any],
@@ -2141,7 +2199,7 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
         if _canon(before.values[cat]) != _canon(now_here.values.get(cat, {})):
             out.skipped.add(cat)
             keep["c"][cat] = dict(result.stamped["c"].get(cat) or {})
-    order = [c for c in ("sources", "settings", "favorites", "history")
+    order = [c for c in ("sources", "settings", "favorites", "history", FOLLOWS)
              if c in cats and c in before.values and c not in out.skipped]
     for cat in order:
         new = live(result.merged, cat)
@@ -2152,7 +2210,7 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
         elif cat == "sources":
             _apply_sources(ctx, new, old, out, result.merged["c"].get(cat) or {},
                            result.stamped["c"].get(cat) or {})
-            held_here = {_scope_of(c, i) for c in ("favorites", "history")
+            held_here = {_scope_of(c, i) for c in _BY_SOURCE
                          for i in before.values.get(c, {})}
             had_it = {(t.partition("@")[2], pid) for t, pid in before.fps.items()
                       if t in held_here}
@@ -2164,6 +2222,8 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
                              ctx.places(), out)
         elif cat == "history":
             _apply_history(ctx, new, old, ctx.places(), out)
+        elif cat == FOLLOWS:
+            _apply_follows(ctx, new, old, out)
     if ctx.held and ctx.playlists is not None:
         settle_held(ctx.playlists, ctx.held)
     if ctx.household:
@@ -2172,7 +2232,7 @@ def apply(ctx: Context, result: RoundResult, before: Snapshot, now_here: Snapsho
         # A round merges the whole household copy for the site. Its local
         # baseline only needs the selected categories. Keep unknown ones
         # and the copy's counter for compatibility.
-        for cat in CATEGORIES:
+        for cat in (*CATEGORIES, FOLLOWS):
             if cat not in cats:
                 keep["c"].pop(cat, None)
     return out, keep
@@ -2311,7 +2371,7 @@ class State:
         for cat, local in snap.values.items():
             scopes, known = snap.scopes(cat), dict(self.known.get(cat, {}))
             first = cat not in self.known
-            if cat in ("favorites", "history"):
+            if cat in _BY_SOURCE:
                 # A source that is gone here: added again, it is a new one.
                 gone = {s for s, pid in known.items() if pid != GLOBAL_FP and pid not in snap.pids}
             elif cat == "settings" and not snap.household:
@@ -2415,7 +2475,7 @@ class State:
         """Forget disabled categories in a desktop's working copy only.
         Leave the user's stores alone. On rejoining a category, take its
         current baseline from the site before considering local changes."""
-        off = set(CATEGORIES) - set(cats)
+        off = {*CATEGORIES, FOLLOWS} - set(cats)
         discard = off | ({SEEN_SHORTCUTS} if "settings" in off else set())
         changed = bool(self.seen & discard)
         self.seen.difference_update(discard)
@@ -2536,12 +2596,13 @@ def forget(path: Path) -> None:
 
 
 def chosen(settings: Any) -> tuple[str, ...]:
-    """The categories this computer syncs."""
+    """The categories this computer syncs: those chosen, and with the
+    favorites the series followed."""
     raw = settings.value(K_CATS)
-    if raw is None:
-        return DEFAULT_CATS
-    text = ",".join(raw) if isinstance(raw, list) else str(raw)
-    return tuple(c for c in CATEGORIES if c in text.split(","))
+    text = ",".join(DEFAULT_CATS if raw is None else raw) if raw is None or isinstance(raw, list) \
+        else str(raw)
+    cats = tuple(c for c in CATEGORIES if c in text.split(","))
+    return (*cats, FOLLOWS) if "favorites" in cats else cats
 
 
 def set_chosen(settings: Any, cats: tuple[str, ...] | list[str]) -> None:

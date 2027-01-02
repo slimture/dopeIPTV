@@ -15,11 +15,12 @@ from PyQt6.QtCore import QTimer, QUrl
 
 from ..core import offline
 from ..core.log import log
-from ..core.stores import episode_rows
+from ..core.stores import episode_rows, series_about
 from ..core.workers import run_async
 from ..i18n import tr
 
 FIRST_CHECK_MS = 90 * 1000
+SYNCED_CHECK_MS = 3 * 1000
 CHECK_EVERY_MS = 3 * 60 * 60 * 1000
 # A series asked about within this long is left alone - a restart, or a
 # playlist switch there and back, does not ask every provider again.
@@ -41,7 +42,7 @@ class _FollowMixin:
     """MainWindow mixin: Follow series, the background check, the news."""
 
     def _start_follow_checks(self) -> None:
-        self._follow_running = False
+        self._follow_running = self._follow_again = False
         self._follow_timer = QTimer(self)
         self._follow_timer.timeout.connect(self._check_followed)
         self._follow_timer.start(CHECK_EVERY_MS)
@@ -83,6 +84,14 @@ class _FollowMixin:
         self._show_toast(tr("follow_off_toast", name=name), 4000)
         self._refresh_places("follow")
 
+    def _follow_changed_elsewhere(self) -> None:
+        """Sync brought what is followed on another device (mw_sync): one new
+        here is asked about soon, for its name and the episodes out now."""
+        self._refresh_nav_status()
+        self._refresh_places("follow")
+        if self.followed.nameless():
+            QTimer.singleShot(SYNCED_CHECK_MS, self._check_followed)
+
     def _follow_mark_seen(self, series_id: Any) -> None:
         self.followed.seen(series_id)
         self._refresh_nav_status()
@@ -111,7 +120,10 @@ class _FollowMixin:
 
     def _check_followed(self) -> None:
         store, client = self.followed, self.client
-        if self._follow_running or not store.ids() or offline.on():
+        if not store.ids() or offline.on():
+            return
+        if self._follow_running:
+            self._follow_again = True
             return
         due = store.due(time.time(), MIN_AGE_S)[:MAX_PER_RUN]
         if not due:
@@ -119,11 +131,14 @@ class _FollowMixin:
         self._follow_running = True
         log.info("follow: asking about %d series", len(due))
 
+        unnamed = set(store.nameless())
+
         def work() -> dict:
             out = {}
             for sid in due:
                 try:
-                    out[sid] = episode_rows(client.series_info(sid))
+                    info = client.series_info(sid)
+                    out[sid] = episode_rows(info), series_about(info) if sid in unnamed else None
                 except Exception as e:
                     # One series failing is not the run failing.
                     log.info("follow: series %s: %s", sid, e)
@@ -131,10 +146,13 @@ class _FollowMixin:
 
         def done(answers: dict) -> None:
             self._follow_running = False
+            if self._follow_again:          # another source, or synced meanwhile
+                self._follow_again = False
+                QTimer.singleShot(SYNCED_CHECK_MS, self._check_followed)
             fresh = []
-            for sid, rows in answers.items():
-                eps = store.update_rows(sid, rows)
-                if eps:
+            for sid, (rows, about) in answers.items():
+                eps = store.update_rows(sid, rows, about=about)
+                if eps and store.title(sid):
                     fresh.append((store.snapshot(sid), eps))
             # A playlist switch meanwhile: the old one's store is kept up to
             # date, but its news is not this playlist's to announce.

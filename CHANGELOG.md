@@ -12,6 +12,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 - **Sync: your devices.** Settings › Sync lists the devices that sync with each other,
   what each is and when it last synced. You can give this computer a name, and take a
   device you no longer have off the list.
+- **Sync: the series you follow.** Follow a series on one computer and it is followed on
+  the others too, for each profile. It goes along with your favorites.
 - **Home server: watch without the network.** A paired phone or tablet can keep films,
   episodes, recordings and music from your server, once its app can download. Where you
   stopped is told to the server afterwards. *May download* turns it off for a device, and

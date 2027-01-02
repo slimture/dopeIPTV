@@ -2989,3 +2989,14 @@ No new address, host, secret or dependency.
 | A recording under way | It could have had the beginning twice | medium | No piece is given up while a recording reads it |
 
 No new address, host, secret or dependency.
+
+## January 2027 - the series followed, synced (testing)
+
+| Area | Finding | Severity | Done |
+|------|---------|----------|------|
+| What is kept there | One more trace of what a person watches | low | In the encrypted copy alone, and only the provider's number of the series: no name, no picture, no address, no time of what was seen |
+| Entries from other devices | Whoever has the code writes them | low | The form is checked, the rest passed over; the name comes from the person's own provider and is shown as plain text |
+| A locked category | A series from another device does not say its category | medium | Not shown until its name is known, and not in Following while the lock is shut until its category is too |
+| The provider | A device that gets many at once could ask much | low | The same check as before: one at a time, at most 60 a run, each at most every 2.5 hours once it answered |
+
+No new address, host, secret or dependency.

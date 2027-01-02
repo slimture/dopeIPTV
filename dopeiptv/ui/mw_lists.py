@@ -485,7 +485,7 @@ class _ListsMixin(_SmartFoldersMixin):
             if self.mode == "live" and self.overrides.get("live", CATCHUP).get("seen"):
                 self.cat_list.addItem(self._own_row(tr("cat_catchup"), CATCHUP, "replay"))
             # The series followed (mw_follow), with their news first.
-            if self.mode == "series" and self.followed.ids():
+            if self.mode == "series" and any(map(self.followed.title, self.followed.ids())):
                 self.cat_list.addItem(self._own_row(tr("cat_following"), "__followed__", "bell"))
             # ★ Favourites of this kind and its folders, in the person's
             # order and with their icons (mw_fav_folders).
@@ -983,8 +983,12 @@ class _ListsMixin(_SmartFoldersMixin):
             # fetch); what is hidden, locked or not for this profile left out.
             store = self.followed
             keep = self._catalog_filter("series")
-            rows = [store.snapshot(sid) for sid in store.ids()]
-            rows = [r for r in rows if r.get("series_id") is not None and keep(r)]
+            # One synced from another device waits for its name, and for its
+            # category while the lock is shut on any.
+            shut = self._lock_shut().get("series")
+            rows = [store.snapshot(sid) for sid in store.ids() if store.title(sid)]
+            rows = [r for r in rows if r.get("series_id") is not None and keep(r)
+                    and not (shut and r.get("category_id") is None)]
             rows.sort(key=lambda r: not store.new_ids(r.get("series_id")))
             self.all_items = rows
             self._apply_filter()

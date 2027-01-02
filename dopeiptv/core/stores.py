@@ -19,6 +19,7 @@ from PyQt6.QtCore import QSettings
 from . import fav_look, pins, privacy, site_out, source_load
 from .log import log, register_secrets
 from .names import collapse_repeats, renamed, source_name
+from .num import digits
 
 
 class PassingSettings:
@@ -1885,6 +1886,15 @@ def episode_rows(info: Any) -> list[dict]:
     return out
 
 
+def series_about(info: Any) -> dict:
+    """What a provider's answer about a series says of the series itself, as
+    a followed one is kept (FollowedSeriesStore)."""
+    got = info.get("info") if isinstance(info, dict) else None
+    got = got if isinstance(got, dict) else {}
+    return {k: got[k] for k in ("name", "title", "cover", "stream_icon", "category_id")
+            if isinstance(got.get(k), (str, int)) and not isinstance(got[k], bool) and got[k] != ""}
+
+
 class FollowedSeriesStore:
     """Series being followed, and their episodes that arrived since the user
     last looked. Per playlist: a series id means nothing on another provider.
@@ -1901,9 +1911,13 @@ class FollowedSeriesStore:
         self.settings = settings
         self._key = (f"followed_series_{playlist_id}" if playlist_id
                      else "followed_series")
+        self.reload()
+
+    def reload(self) -> None:
+        self._text = str(self.settings.value(self._key, "") or "")
         self.series: dict[str, dict] = {}
         try:
-            data = json.loads(settings.value(self._key, "") or "{}")
+            data = json.loads(self._text or "{}")
         except (ValueError, TypeError):
             data = {}
         if isinstance(data, dict):
@@ -1912,8 +1926,41 @@ class FollowedSeriesStore:
                            and isinstance(v.get("snap"), dict)}
 
     def _save(self) -> None:
-        self.settings.setValue(self._key, json.dumps(
-            self.series, separators=(",", ":")))
+        self._text = json.dumps(self.series, separators=(",", ":"))
+        self.settings.setValue(self._key, self._text)
+
+    def _current(self) -> None:
+        """What is stored, where something else wrote it since (sync): a
+        provider's answer that comes after never puts the old list back."""
+        if str(self.settings.value(self._key, "") or "") != self._text:
+            self.reload()
+
+    def take(self, came: Collection[str], went: Collection[str]) -> bool:
+        """The series followed (*came*) and followed no more (*went*) on
+        another device (core/sync.py). One that came has no name and no
+        episodes until the provider is asked: the first look learns both, and
+        what is out by then is no news. True when anything changed."""
+        self._current()
+        new = [sid for sid in sorted(came) if sid not in self.series]
+        gone = [sid for sid in went if sid in self.series]
+        for sid in new:
+            number = digits(sid)
+            self.series[sid] = {
+                "snap": {"series_id": number if number is not None and str(number) == sid else sid},
+                "known": [], "new": [], "primed": False, "checked": 0}
+        if new:
+            self._save()
+        for sid in gone:
+            self.unfollow(sid)
+        return bool(new or gone)
+
+    def nameless(self) -> list[str]:
+        """Those that came from another device and were not asked about yet."""
+        return [sid for sid in self.series if not self.title(sid)]
+
+    def title(self, series_id: Any) -> str:
+        snap = (self.series.get(str(series_id)) or {}).get("snap") or {}
+        return str(snap.get("name") or snap.get("title") or "")
 
     def is_followed(self, series_id: Any) -> bool:
         return series_id is not None and str(series_id) in self.series
@@ -1938,6 +1985,7 @@ class FollowedSeriesStore:
 
     def follow(self, item: dict) -> None:
         sid = item.get("series_id")
+        self._current()
         if sid is None or self.is_followed(sid):
             return
         snap = {k: item.get(k) for k in (
@@ -1949,6 +1997,7 @@ class FollowedSeriesStore:
 
     def unfollow(self, series_id: Any) -> None:
         sid = str(series_id)
+        self._current()
         if self.series.pop(sid, None) is not None:
             self._save()
         # Nor kept in the first profile's copy under the old name
@@ -1965,12 +2014,17 @@ class FollowedSeriesStore:
         return self.update_rows(series_id, episode_rows(info), now)
 
     def update_rows(self, series_id: Any, eps: list[dict],
-                    now: float | None = None) -> list[dict]:
+                    now: float | None = None, about: dict | None = None) -> list[dict]:
         """update(), from episode_rows() already taken - the background
-        check slims each answer on its own thread."""
+        check slims each answer on its own thread. *about*: what the answer
+        says of the series (series_about()), for one that has no name yet."""
+        self._current()
         entry = self.series.get(str(series_id))
         if entry is None:
             return []
+        if about and not self.title(series_id):
+            entry["snap"] = {**about, **entry["snap"]}
+            self._save()
         if not eps:
             # An empty answer is a provider hiccup, not a series that lost
             # every episode - and treating it as one would announce the
@@ -1997,6 +2051,7 @@ class FollowedSeriesStore:
     def seen(self, series_id: Any, info: Any = None) -> None:
         """The series was opened: its new episodes are new no longer, and
         what it lists now is known."""
+        self._current()
         entry = self.series.get(str(series_id))
         if entry is None:
             return
@@ -2012,8 +2067,8 @@ class FollowedSeriesStore:
     def with_new(self) -> list[dict]:
         """{snap, new} for every series with something new, the most
         recently added first."""
-        rows = [(e["snap"], e.get("new") or []) for e in self.series.values()
-                if e.get("new")]
+        rows = [(e["snap"], e.get("new") or []) for sid, e in self.series.items()
+                if e.get("new") and self.title(sid)]
         rows.sort(key=lambda r: max((x.get("added") or 0) for x in r[1]),
                   reverse=True)
         return [{"snap": s, "new": n} for s, n in rows]

@@ -232,13 +232,15 @@ class _SyncMixin:
         state in use: core/sync.State.held)."""
         from ..core import profiles
         st, rs = self.settings, getattr(self, "_resume_settings", None)
+        fs = getattr(self, "_follow_settings", None)
         store = getattr(self, "playlist_store", None)
         reg = getattr(self, "profiles", None)
         if state is None:
             state = self._sync_state_now()
         held = state.held if state is not None else {}
         if not isinstance(st, profiles.ProfileSettings) or reg is None:
-            return sync.Context(st, rs, store, held=held)
+            return sync.Context(st, rs, store, held=held,
+                                follows=(lambda _pid: fs) if fs is not None else None)
 
         def pin(s, pid):
             return profiles.pinned(s, pid) if s is not None else None
@@ -247,7 +249,8 @@ class _SyncMixin:
             return pin(st, pid), pin(rs, pid)
 
         ctx = sync.Context(pin(st, profiles.MAIN_ID), pin(rs, profiles.MAIN_ID), store,
-                           registry=reg, pin=views, held=held)
+                           registry=reg, pin=views, held=held,
+                           follows=(lambda pid: pin(fs, pid)) if fs is not None else None)
         ctx.refresh_others()
         return ctx
 
@@ -558,6 +561,9 @@ class _SyncMixin:
         pid = str(getattr(store, "active_id", "") or "")
         if pid and (pid in applied.favorites or pid in applied.history):
             self._sync_reload_stores(pid, pid in applied.favorites, pid in applied.history)
+        if pid and applied.follows and getattr(self, "followed", None) is not None:
+            self.followed.reload()
+            self._follow_changed_elsewhere()
         if sync.GLOBAL_FP in applied.favorites:
             # Radio stations and web streams, which are no source's: the
             # profile's in use, read again.

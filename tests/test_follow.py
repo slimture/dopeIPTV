@@ -234,6 +234,34 @@ assert toasts == [] and notes == [], (toasts, notes)
 assert "105" in w.followed.new_ids(12)
 settings.setValue("follow_notify", "true")
 
+# One followed on another device (sync): nothing of it shown until the
+# provider said its name, then listed, and what is out already is no news.
+mw_follow.SYNCED_CHECK_MS = 0
+from dopeiptv.core.stores import FollowedSeriesStore
+pid = str(getattr(w.playlist_store, "active_id", "") or "")
+other = FollowedSeriesStore(w.followed.settings, pid or None)
+assert other._key == w.followed._key
+answers["77"] = {"info": {"name": "From the phone", "category_id": "4"},
+                 "episodes": {"1": [{"id": "701", "episode_num": 1}]}}
+assert other.take({"77"}, set())
+w.followed.reload()
+def listed():
+    w.mode = "series"
+    w._load_items("__followed__")
+    return [str(r["series_id"]) for r in w.all_items]
+
+assert "77" not in listed() and "13" in listed()
+toasts.clear(); notes.clear()
+w._follow_changed_elsewhere()
+settle(lambda: w.followed.title("77") == "From the phone")
+settle(lambda: not w._follow_running)
+assert toasts == [] and notes == [], (toasts, notes)
+assert "77" in listed()
+# One without a category is held back while the lock is shut on any.
+w.followed.series["77"]["snap"].pop("category_id")
+w._lock_shut = lambda: {"series": frozenset({"9"})}
+assert "77" not in listed()
+
 w._unfollow_series(show)
 assert not w.followed.is_followed(12)
 print("FOLLOW_OK", flush=True)
