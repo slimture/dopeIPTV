@@ -523,7 +523,6 @@ class Shelf:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._snap = Snapshot()
-        self._want: list[Shared] = []
         self._rescan = False
         self._walked: dict[str, tuple[float, list[Item], list[Series], list[Item]]] = {}
         self._songs: dict[str, list[Any]] = {}
@@ -1544,7 +1543,7 @@ def _wide_file(shelf: Shelf, entry: Item | Series) -> str:
     return got
 
 
-def _length(api: Any, shelf: Shelf, it: Item) -> int | None:
+def _length(shelf: Shelf, it: Item) -> int | None:
     """A video's length in whole minutes as its file says, asked of the
     player once; None when it does not say within ``LENGTH_S``."""
     with shelf.lock:
@@ -1626,7 +1625,7 @@ def details(api: Any, dev: Any, iid: str) -> dict[str, Any]:
                 _wide_file(shelf, show) or _about(shelf, art, show, ask=False).wide):
             out["backdrop"] = backdrop_path("series", show.sid)
     if not out["minutes"]:
-        out["minutes"] = _length(api, shelf, it)
+        out["minutes"] = _length(shelf, it)
     out["resume"] = file_points(api, dev, [it]).get(it.iid)
     return out
 
