@@ -1595,6 +1595,7 @@ class _RecordingMixin(_TimeshiftMixin):
                 url=self._rec_inplayer_url(it),
                 icon=it.get("stream_icon"),
                 recorder=self.player.take_buffer_recorder(),
+                channel=self.channel_display_name(it),
                 extra=self._rec_player_source())
             hub_of(self).post("● " + tr("rec_started_inplayer",
                                          title=title, length=length), ms=6000)

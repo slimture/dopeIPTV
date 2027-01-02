@@ -581,3 +581,13 @@ const api = async () => ({ok: true}), soon = () => 0, askSheet = () => 0, toast 
 })();"""
     out = subprocess.run([node, "-e", prog], capture_output=True, text=True, timeout=60, check=False)
     assert json.loads(out.stdout or "[]") == [["api/next", {}], ["api/next", {}], ["api/seek", {"live": True}]], out.stderr
+
+
+def test_switched_to_and_recorded_it_knows_its_channel(window):
+    """The recording's folder, info and command after it go by the channel:
+    one begun by Switch and record had none."""
+    from dopeiptv.ui.mw_recording import _RecordingMixin
+    w = window
+    w.play_live_channel = lambda it: None
+    _RecordingMixin._switch_and_record(w, dict(CH), None, "")
+    assert w.rec.jobs[-1]["inplayer"] and w.rec.jobs[-1]["channel"] == "SVT1"
