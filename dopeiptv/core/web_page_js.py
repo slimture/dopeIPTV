@@ -403,6 +403,9 @@ async function pair(ev) {
 const TABS = {live: "webp_live", films: "nav_movies", series: "nav_series", files: "webp_files", recordings: "nav_recordings"};
 const STEP = 300;
 let INFO = null, tab = "", view = null, rows = [], shown = STEP, next = null, nowOf = new Map(), timer = 0, ask = 0;
+// Each pick's number, apart from the lists' own (ask): what was picked last is
+// what plays, and a list still being read goes on behind the player.
+let plays = 0;
 let layout = {};
 try { layout = JSON.parse(store.get("web.layout") || "{}") || {}; } catch (e) { layout = {}; }
 const kindOf = {films: "films", series: "series", videos: "videos"};
@@ -439,18 +442,20 @@ function openTab(s) {
   load();
 }
 async function sources() {
-  const sel = $("source");
+  const sel = $("source"), mine = ++ask;
+  rows = []; next = null; $("list").textContent = "";     // the tab's before are not this one's
   sel.textContent = "";
   try {
     const got = await call("sources");
+    if (mine !== ask) return;
     const kind = tab === "films" ? "films" : "series";
     for (const it of (got.items || []).filter((x) => x[kind])) {
       const o = el("option", "", it.name || it.id);
       o.value = it.id; sel.appendChild(o);
     }
-  } catch (e) { if (e.status !== 401 || KEY) say("listSay", why(e), true); return; }
+  } catch (e) { if (mine === ask && (e.status !== 401 || KEY)) say("listSay", why(e), true); return; }
   sel.hidden = sel.options.length < 2;
-  if (!sel.options.length) { draw([]); return; }
+  if (!sel.options.length) { draw(); return; }
   if (Array.from(sel.options).some((o) => o.value === source)) sel.value = source;
   source = sel.value;
   load();
@@ -485,7 +490,9 @@ async function load(more) {
       } while (cursor && pages < 20);
       guideNow(mine);
     } else if (tab === "recordings") {
-      rows = (await call("recordings")).items || [];
+      const got = await call("recordings");
+      if (mine !== ask) return;
+      rows = got.items || [];
     } else {
       const route = tab === "files" ? "files?" + q({kind: kindOf[fileKind], q: words, limit: 60, cursor: more ? next : null})
         : tab + "?" + q({source, q: words, limit: 60, cursor: more ? next : null});
@@ -637,12 +644,14 @@ async function picked(r) {
   }
   if (tab === "recordings") return play({what: "rec", id: r.id}, r.title || r.name, r.channel || "", 0);
   if (tab === "series" || (tab === "files" && r.kind === "series")) return openSeries(r);
+  const mine = ++plays, at = tab;
   let res = 0;
   try {
     const d = tab === "films" ? await call("films/" + encodeURIComponent(r.source) + "/" + encodeURIComponent(r.film))
       : await call("files/item/" + encodeURIComponent(r.id));
     res = resumeOf(d && d.resume);
   } catch (e) { if (e.status === 401) return; }
+  if (mine !== plays || tab !== at) return;          // another was picked meanwhile
   const ask2 = tab === "films" ? {what: "film", source: r.source, film: r.film} : {what: "file", id: r.id};
   return choose(res, (from) => play(ask2, r.name, r.year ? String(r.year) : "", from));
 }
@@ -676,17 +685,17 @@ async function play(body, title, sub, from) {
   followSync();
   const sent = Object.assign({can: playsBesides()}, QUALITY[store.get("web.quality")] || {}, body);
   if (from && (body.what === "file" || body.what === "rec")) sent.start = Math.floor(from);
-  const mine = ++ask;
+  const mine = ++plays;
   let p;
   try { p = await call("play", sent); } catch (e) {
-    if ((e.status !== 401 || KEY) && mine === ask) say("pSay", why(e), true);
+    if ((e.status !== 401 || KEY) && mine === plays) say("pSay", why(e), true);
     // The server's window changed meanwhile, or its channel was a moment
     // from streaming: the next look tries it again, a few times at most.
     const k = body.follow ? liveKey(body.source, body.stream) : "";
     if (k && following && followed === k && (followTries.get(k) || 0) < 3) followed = "";
     return;
   }
-  if (mine !== ask) { stopOne(p.play); return; }
+  if (mine !== plays) { stopOne(p.play); return; }
   if (body.follow) followTries.clear();
   CUR = {play: p.play, live: !!p.live, base: p.how === "file" ? 0 : Number(p.start) || 0, duration: Number(p.duration) || 0,
     key: body.what === "live" ? liveKey(body.source, body.stream) : "", again: {body, title, sub}, far: sent.start !== undefined || body.what === "file" || body.what === "rec"};
@@ -793,7 +802,7 @@ function stopPlay() {
   video.load();
 }
 function back() {
-  ask++;
+  plays++;
   following = false;
   stopPlay();
   show("browse");

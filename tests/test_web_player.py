@@ -710,6 +710,98 @@ def test_the_page_s_keys_proofs_and_key_are_the_server_s(tmp_path):
         "7JK3MPQ29X", "", ""], "the code read as the server reads it"
 
 
+#: As little of a browser as the page's lists need: elements that keep what
+#: is put in them, and requests the test answers when it likes (``answer``).
+_BROWSER = """
+class El {
+  constructor() { this.kids = []; this.dataset = {}; this.style = {}; this.options = this.kids; this.hidden = false; this.value = "";
+    this.said = ""; this.on = {}; this.classList = {add() {}, remove() {}, toggle() {}}; }
+  get children() { return this.kids; }
+  get textContent() { return this.said; }
+  set textContent(t) { this.said = t; this.kids.length = 0; }
+  setAttribute() {} removeAttribute() {} getAttribute() { return null; }
+  appendChild(k) { this.kids.push(k); } append(...k) { this.kids.push(...k); }
+  addEventListener(n, f) { this.on[n] = f; }
+  contains() { return false; } getClientRects() { return []; } focus() {} pause() {} load() {} canPlayType() { return ""; }
+  querySelector() { return this.kids[0]; } querySelectorAll() { return this.kids; }
+}
+const made = {};
+const window = {addEventListener() {}};
+const document = {documentElement: {lang: "en"}, hidden: true, addEventListener() {}, createElement: () => new El(),
+  getElementById: (id) => made[id] = made[id] || new El()};
+const asked = [];
+function call(route, body) { return new Promise((ok) => asked.push({route, body, ok})); }
+async function answer(route, data) {
+  const i = asked.findIndex((a) => a.route.split("?")[0] === route);
+  if (i < 0) throw new Error("not asked: " + route + " of " + asked.map((a) => a.route));
+  asked.splice(i, 1)[0].ok(data);
+  await new Promise((ok) => setTimeout(ok, 0));
+}
+"""
+
+
+def _run_page(tmp_path, tail):
+    """The whole page's script run by node in _BROWSER, then *tail*."""
+    html, _csp = web_page.render({}, {}, {})
+    script = re.search(r"<script>(.*?)</script>", html.decode("utf-8"), re.S).group(1)
+    was = "async function call(route, body) {"
+    assert script.count(was) == 1
+    harness = tmp_path / "harness.js"
+    harness.write_text(_BROWSER + script.replace(was, "async function asks(route, body) {")
+                       + "\n(async () => {\n" + tail + "\nprocess.exit(0);\n})();\n", encoding="utf-8")
+    out = subprocess.run([_node(), str(harness)], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_a_tab_left_while_it_is_read_puts_nothing_in_the_next(tmp_path):
+    """Movies left for Series and then for Live TV before the sources were
+    told: one list of sources, and none of it over the channels; recordings
+    left for Movies the same."""
+    both = json.dumps({"items": [{"id": "a", "films": True, "series": True},
+                                 {"id": "b", "films": True, "series": True}]})
+    got = _run_page(tmp_path, f"""
+      openTab("films"); openTab("series");
+      await answer("sources", {both}); await answer("sources", {both});
+      const options = $("source").options.length;
+      openTab("films"); openTab("live");
+      await answer("sources", {both});
+      await answer("channels", {{items: [{{source: "a", stream: "1", name: "One"}}]}});
+      const live = [$("source").hidden, rows.map((r) => r.name)];
+      openTab("recordings"); openTab("live");
+      await answer("recordings", {{items: [{{id: "r", title: "Old"}}]}});
+      await answer("channels", {{items: [{{source: "a", stream: "1", name: "One"}}]}});
+      const again = rows.map((r) => r.name || r.title);
+      openTab("films");
+      await answer("sources", {{items: []}});
+      console.log(JSON.stringify([options, live, again, $("list").children.length]));""")
+    assert got == [2, [True, ["One"]], ["One"], 0]
+
+
+def test_the_film_picked_last_is_the_one_that_plays(tmp_path):
+    got = _run_page(tmp_path, """
+      tab = "films";
+      picked({source: "a", film: "1", name: "First"});
+      picked({source: "a", film: "2", name: "Second"});
+      await answer("films/a/2", {}); await answer("films/a/1", {});
+      const played = asked.filter((a) => a.route === "play").map((a) => a.body.film);
+      picked({source: "a", film: "3", name: "Third"});
+      tab = "live";
+      await answer("films/a/3", {});
+      console.log(JSON.stringify([played, asked.filter((a) => a.route === "play").length]));""")
+    assert got == [["2"], 1]
+
+
+def test_a_list_still_read_as_something_plays_is_there_after_it(tmp_path):
+    got = _run_page(tmp_path, """
+      openTab("live");
+      play({what: "live", source: "a", stream: "1", follow: true}, "One", "", 0);
+      await answer("channels", {items: [{source: "a", stream: "1", name: "One"}]});
+      back();
+      console.log(JSON.stringify([$("list").children.length, $("listSay").textContent]));""")
+    assert got == [1, ""]
+
+
 @needs_ffmpeg
 @needs_player
 def test_the_page_reads_the_codecs_the_server_writes(tmp_path):
