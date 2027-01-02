@@ -686,6 +686,110 @@ def test_a_first_click_in_history_on_a_scrolled_page_picks_the_row_clicked(app):
     finally:
         page.close()
 
+
+def _history_of(app, n=6):
+    """The page with *n* rows under two days, and what it says: rows played,
+    rows to go, menus asked for (with what was picked then), rows shown beside."""
+    from dopeiptv.ui.media_cards import Card
+    from dopeiptv.ui.mitt_page import Heading
+    page = _page(app)
+    cards = [Card(key=f"k{i}", title=f"T{i}") for i in range(n)]
+    page.set_section("history", [Heading(key="h1", title="Today"), *cards[:3],
+                                 Heading(key="h2", title="Yesterday"), *cards[3:]])
+    _spin(app)
+    said = {"played": [], "gone": [], "menu": [], "shown": []}
+    tl = page.timeline
+    page.activated.connect(lambda s, c: said["played"].append(c.key))
+    page.history_remove.connect(lambda cs: said["gone"].append([c.key for c in cs]))
+    page.menu_requested.connect(
+        lambda s, c, pos: said["menu"].append((c.key, [x.key for x in tl.selected_cards()])))
+    page.picked.connect(lambda s, c: said["shown"].append(c.key))
+
+    def at(key):
+        return tl.visualRect(tl.model_.index(tl.row_of(key), 0)).center()
+    return page, tl, said, at
+
+
+def _keys(view):
+    return [c.key for c in view.selected_cards()]
+
+
+def test_several_history_rows_are_picked_with_ctrl_and_shift_and_go_with_delete(app, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+    page, tl, said, at = _history_of(app)
+    left, ctrl, shift = (Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier,
+                         Qt.KeyboardModifier.ShiftModifier)
+
+    def click(key, mods=Qt.KeyboardModifier.NoModifier):
+        monkeypatch.setattr(QApplication, "keyboardModifiers", staticmethod(lambda: mods))
+        QTest.mouseClick(tl.viewport(), left, mods, at(key))
+    try:
+        click("k0")
+        assert said["played"] == ["k0"] and _keys(tl) == ["k0"]     # a plain click plays, as before
+        click("k2", ctrl)
+        assert _keys(tl) == ["k0", "k2"]
+        assert said["shown"][-1] == "k2"                # the detail column: the row clicked last
+        click("k2", ctrl)
+        assert _keys(tl) == ["k0"]                      # let go again
+        click("k4", shift)                              # a stretch, over a day's heading
+        assert _keys(tl)[-1] == "k4" and len(_keys(tl)) >= 3
+        assert said["played"] == ["k0"], "gathering plays nothing"
+        picked = _keys(tl)
+        QTest.keyClick(tl, Qt.Key.Key_Delete)
+        assert said["gone"] == [picked]
+        QTest.keyClick(tl, Qt.Key.Key_A, ctrl)
+        assert _keys(tl) == [f"k{i}" for i in range(6)]
+        click("k1")
+        assert _keys(tl) == ["k1"] and said["played"] == ["k0", "k1"]   # a plain click: that one alone
+    finally:
+        page.close()
+
+
+def test_a_double_click_while_history_rows_are_gathered_plays_nothing(app, monkeypatch):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    page, tl, said, at = _history_of(app)
+    left = Qt.MouseButton.LeftButton
+    try:
+        tl.click_plays = lambda: False                  # autoplay off: a double click plays
+        QTest.mouseDClick(tl.viewport(), left, Qt.KeyboardModifier.ControlModifier, at("k1"))
+        QTest.mouseDClick(tl.viewport(), left, Qt.KeyboardModifier.ShiftModifier, at("k2"))
+        assert said["played"] == []
+        QTest.mouseDClick(tl.viewport(), left, pos=at("k1"))
+        assert said["played"] == ["k1"]
+    finally:
+        page.close()
+
+
+def test_a_right_click_on_one_of_several_picked_keeps_them_picked(app):
+    from PyQt6.QtCore import QItemSelectionModel, Qt
+    from PyQt6.QtGui import QContextMenuEvent
+    from PyQt6.QtTest import QTest
+    page, tl, said, at = _history_of(app)
+
+    def right(key):
+        QTest.mousePress(tl.viewport(), Qt.MouseButton.RightButton, pos=at(key))
+        pos = at(key)
+        app.sendEvent(tl.viewport(), QContextMenuEvent(
+            QContextMenuEvent.Reason.Mouse, pos, tl.viewport().mapToGlobal(pos)))
+        QTest.mouseRelease(tl.viewport(), Qt.MouseButton.RightButton, pos=at(key))
+    try:
+        for key in ("k0", "k2", "k4"):
+            tl.selectionModel().select(tl.model_.index(tl.row_of(key), 0),
+                                       QItemSelectionModel.SelectionFlag.Select)
+        said["menu"].clear()
+        right("k2")
+        assert said["menu"][-1] == ("k2", ["k0", "k2", "k4"])
+        assert tl.current_item().key == "k2"
+        right("k5")                                     # one not picked: that one alone
+        assert said["menu"][-1] == ("k5", ["k5"])
+        assert said["played"] == []
+    finally:
+        page.close()
+
+
 def test_the_parts_are_mirrored_right_to_left(app):
     from PyQt6.QtCore import QRect
     from dopeiptv.ui import mitt_page as mp

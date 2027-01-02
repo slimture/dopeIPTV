@@ -19,7 +19,8 @@ _CHILD = r"""
 import json, os, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from datetime import datetime, timedelta
-from PyQt6.QtCore import QPoint, QSettings
+from PyQt6.QtCore import QItemSelectionModel, QPoint, QSettings, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMenu
 
 _tmp = tempfile.mkdtemp()
@@ -149,6 +150,37 @@ assert seen.get(tr("sa_from_source", source="Nordic")) is False, seen      # sai
 assert tr("btn_play") in seen and tr("ctx_add_to_favorites") not in seen
 assert json.loads(own.value("history_pb") or "[]") == [], "out of Nordic's History"
 
+# -- several picked, this source's and another's: Remove on one of them takes them all ---
+def several():
+    w.history.entries = [h(f"Film {k}", "movie", k, timedelta(minutes=k)) for k in (50, 51, 52, 53)]
+    w.history._save()
+    own.setValue("history_pb", json.dumps([h("Nordic Two", "live", 78, timedelta(minutes=5))]))
+    rebuilt(lambda: {"50", "51", "52", "53", "78"} <= {c.data.ident for c in items("history")
+                                                       if isinstance(getattr(c, "data", None), mitt.Entry)})
+    page.timeline.clearSelection()
+    for ident in ("50", "52", "78"):
+        card = keyed("history", lambda e: e.ident == ident)
+        page.timeline.selectionModel().select(
+            page.timeline.model_.index(page.timeline.row_of(card.key), 0),
+            QItemSelectionModel.SelectionFlag.Select)
+    assert len(page.timeline.selected_cards()) == 3
+
+def taken_out():
+    assert sorted(x["_key"] for x in w.history.entries) == [51, 53], w.history.entries
+    assert json.loads(own.value("history_pb") or "[]") == []
+    left = {c.data.ident for c in items("history") if isinstance(getattr(c, "data", None), mitt.Entry)}
+    assert left == {"51", "53"}, left
+
+several()
+choose("history", keyed("history", lambda e: e.ident == "52"), tr("local_missing_remove"))
+taken_out()
+several()                                                   # Delete does the same
+QTest.keyClick(page.timeline, Qt.Key.Key_Delete)
+taken_out()
+several()                                                   # Remove on one not picked: that one
+choose("history", keyed("history", lambda e: e.ident == "51"), tr("local_missing_remove"))
+assert sorted(x["_key"] for x in w.history.entries) == [50, 52, 53], w.history.entries
+
 # -- the queue: to the top, then off Watch Later ----------------------------------------
 choose("queue", keyed("queue", lambda e: e.ident == "43"), tr("mitt_move_top"))
 assert [c.title for c in items("queue")][:3] == ["Queue Film C", "Queue Film A", "Queue Film B"]
@@ -160,6 +192,13 @@ rebuilt(lambda: "Queue Film A" not in [c.title for c in items("queue")])
 w._mitt_queue_remove(keyed("queue", lambda e: e.ident == "42"))
 assert not w.watchlist.has_movie(None, 42)
 assert "Queue Film B" not in [c.title for c in items("queue")]
+
+# Delete on the row, in the window: the window's own Delete shortcut leaves it the key.
+assert w.watchlist.has_movie(None, 43)
+page.queue.setCurrentIndex(page.queue.model_.index(
+    page.queue.row_of(keyed("queue", lambda e: e.ident == "43").key), 0))
+QTest.keyClick(page.queue, Qt.Key.Key_Delete)
+assert not w.watchlist.has_movie(None, 43)
 
 # -- Continue: the resume point forgotten ------------------------------------------------
 assert w.resume.saved_position(30, "movie") == 1200

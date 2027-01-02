@@ -39,7 +39,7 @@ from typing import Any, Callable, Iterable, Sequence
 
 from PyQt6 import sip
 from PyQt6.QtCore import (
-    QAbstractListModel, QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt,
+    QAbstractListModel, QEvent, QItemSelectionModel, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt,
     QTimer, pyqtSignal,
 )
 from PyQt6.QtGui import (
@@ -1592,7 +1592,12 @@ class _PaintedView(QListView):
         it = self.model_.item_at(idx.row()) if idx.isValid() else None
         if it is None or is_heading(it):
             return
-        self.setCurrentIndex(idx)
+        if self.selectionModel().isSelected(idx):
+            # One of several picked: they stay picked, the menu is for them all.
+            self.selectionModel().setCurrentIndex(
+                idx, QItemSelectionModel.SelectionFlag.NoUpdate)
+        else:
+            self.setCurrentIndex(idx)
         self.menu.emit(it, e.globalPos())
 
     def wheelEvent(self, e) -> None:

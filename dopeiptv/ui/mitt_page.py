@@ -401,7 +401,20 @@ class TileDelegate(QStyledItemDelegate):
         p.restore()
 
 
-class TileView(mc.CardView):
+class _OwnDelete:
+    """A list whose Delete key is its own: in the window the key is a
+    shortcut (History's and Recordings' lists, main_window._delete_pressed),
+    which took it before a list on Home's page saw it."""
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.ShortcutOverride and e.key() == Qt.Key.Key_Delete \
+                and not (e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+            e.accept()
+            return True
+        return super().event(e)
+
+
+class TileView(_OwnDelete, mc.CardView):
     """The favourite channels (and stations) live now, as tiles. Feed it
     ``ChannelRow``s; what is on comes from ``guide`` (asked as a tile
     paints, kept for the minute). Its heart says ``heart(row)``; ``off``
@@ -612,7 +625,7 @@ class QueueDelegate(_RowDelegate):
         p.restore()
 
 
-class QueueView(_RowList):
+class QueueView(_OwnDelete, _RowList):
     """Watch later as a queue: rows that say their place, with Move up,
     Move down and Remove; a row dragged to another place (``moved_to``),
     Alt+Up / Alt+Down (``nudged``) and Delete (``removed``) with the keys."""
@@ -779,7 +792,7 @@ class TimelineDelegate(_RowDelegate):
         p.restore()
 
 
-class TimelineView(_RowList):
+class TimelineView(_OwnDelete, _RowList):
     """History as a timeline: day ``Heading``s and the rows under them,
     each its group's surface; the arrows step over the headings. A row's
     words beside its title (its kind, its button, its time) come from
@@ -804,6 +817,8 @@ class TimelineView(_RowList):
         self._even: tuple[tuple, tuple[int, int]] | None = None
         super().__init__(loader, parent)
         self.setItemDelegate(TimelineDelegate(self))
+        # Several rows picked with Ctrl / Shift, to take them out at once.
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
 
     @staticmethod
     def kind_width(fm: QFontMetrics, word: str) -> int:
@@ -828,8 +843,6 @@ class TimelineView(_RowList):
         cap = max(72, row_w // self.EVEN_SHARE)
         kind_w = max(min(even_kind, cap), self.kind_width(kfm, kind)) if kind else 0
         return kind_w, max(min(even_action, cap), self.action_width(afm, action))
-        # Several rows picked with Ctrl / Shift, to take them out at once.
-        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
 
     def selected_cards(self) -> list[Card]:
         rows = sorted(i.row() for i in self.selectionModel().selectedRows())
@@ -887,6 +900,13 @@ class TimelineView(_RowList):
                 | Qt.KeyboardModifier.MetaModifier):
             return                      # gathering rows to take out: nothing plays
         super()._clicked(idx)
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if e.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+                            | Qt.KeyboardModifier.MetaModifier):
+            e.accept()                  # two quick clicks while gathering: nothing plays either
+            return
+        super().mouseDoubleClickEvent(e)
 
     def mouseMoveEvent(self, e) -> None:
         idx = self.indexAt(e.position().toPoint())
