@@ -46,6 +46,7 @@ from typing import Any, Callable, Iterable, Protocol
 
 from . import rec_priority
 from .num import number, whole
+from .stores import stored_now
 
 #: How far ahead the guide is looked through.
 DAYS = 7
@@ -896,8 +897,12 @@ class SeriesRuleStore:
         self._settings = settings
         self._key = (f"series_rules_{playlist_id}" if playlist_id
                      else "series_rules")
+        self._read(str(settings.value(self._key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            data = json.loads(settings.value(self._key, "") or "{}")
+            data = json.loads(text or "{}")
         except (TypeError, ValueError):
             data = {}
         if not isinstance(data, dict):
@@ -919,6 +924,13 @@ class SeriesRuleStore:
                 if got:
                     self._episodes[rid] = got[-EPISODES_KEPT:]
 
+    def _current(self) -> None:
+        """What is stored, where another process wrote it since: a rule a
+        phone gave `dopeiptv --server` stays when the window saves its own."""
+        text = stored_now(self._settings, self._key)
+        if text != self._text:
+            self._read(text)
+
     def rules(self) -> list[dict]:
         return [dict(r) for r in self._rules]
 
@@ -930,6 +942,7 @@ class SeriesRuleStore:
         reset an existing opt-in while the rule still asks for new episodes."""
         if not _valid(rule):
             return None
+        self._current()
         for r in self._rules:
             if (r.get("kind"), norm(r.get("text")), rule_key(r), action(r)) == (
                     rule.get("kind"), norm(rule.get("text")), rule_key(rule),
@@ -961,6 +974,7 @@ class SeriesRuleStore:
     def set_priority(self, rule_id: str, level: int) -> bool:
         """Rule *rule_id*'s priority (core/rec_priority.py): what it
         schedules from now on carries it. Whether it changed."""
+        self._current()
         rule = next((r for r in self._rules if r["id"] == rule_id), None)
         if rule is None or rec_priority.of(rule) == rec_priority.of({rec_priority.KEY: level}):
             return False
@@ -973,6 +987,7 @@ class SeriesRuleStore:
         """How many of its recordings rule *rule_id* keeps
         (core/rec_retention.py; None: every one). Whether it changed."""
         from . import rec_retention
+        self._current()
         rule = next((r for r in self._rules if r["id"] == rule_id), None)
         if rule is None:
             return False
@@ -987,6 +1002,7 @@ class SeriesRuleStore:
     def remove(self, rule_id: str) -> bool:
         """Drop a rule and what it scheduled from the memory: a rule made
         again for the same title schedules its airings anew."""
+        self._current()
         before = len(self._rules)
         self._rules = [r for r in self._rules if r["id"] != rule_id]
         if len(self._rules) == before:
@@ -1004,6 +1020,7 @@ class SeriesRuleStore:
         """Rule *rule_id* has had the episodes *keys*: remembered, the newest
         EPISODES_KEPT kept - only for a rule that asks for new episodes only.
         Whether anything was new."""
+        self._current()
         rule = next((r for r in self._rules if r["id"] == rule_id), None)
         if rule is None or not new_only(rule):
             return False
@@ -1030,6 +1047,7 @@ class SeriesRuleStore:
         """What *jobs* (a rule's recordings, by channel and programme start)
         were scheduled for, out of the memory: the box records them now, and
         should it stop, a rule may schedule them again."""
+        self._current()
         gone = {(str(j.get("stream_key") or ""), _num(j.get("prog_start"), -1.0))
                 for j in jobs if isinstance(j, dict)}
         keep = [t for t in self._taken
@@ -1042,6 +1060,7 @@ class SeriesRuleStore:
         """What was scheduled, so it is not scheduled again; what ended long
         ago is forgotten."""
         now = time.time() if now is None else now
+        self._current()
         keep = [t for t in self._taken
                 if _num(t.get("stop"), 0.0) > now - TAKEN_KEEP_S]
         for p in plans:
@@ -1056,4 +1075,5 @@ class SeriesRuleStore:
         data: dict[str, Any] = {"rules": self._rules, "taken": self._taken}
         if self._episodes:
             data["episodes"] = self._episodes
-        self._settings.setValue(self._key, json.dumps(data))
+        self._text = json.dumps(data)
+        self._settings.setValue(self._key, self._text)

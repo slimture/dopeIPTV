@@ -265,7 +265,7 @@ def _file_stamp(path: str) -> tuple[int, int] | None:
     return st.st_mtime_ns, st.st_size
 
 
-def _stored(settings: Any, key: str) -> str:
+def stored_now(settings: Any, key: str) -> str:
     """*key*'s text as the settings have it now, another process's change
     among it: what a store that writes its list whole looks at before it
     changes it. The file is read again (QSettings does so in ``sync`` alone)
@@ -317,7 +317,7 @@ class FavoriteStore:
 
     def _current(self) -> None:
         """What is stored, where something else wrote it since."""
-        text = _stored(self.settings, self.key)
+        text = stored_now(self.settings, self.key)
         if text != self._text:
             self._read(text)
             self.version += 1
@@ -708,7 +708,7 @@ class HistoryStore:
     def _current(self) -> None:
         """What is stored, where something else wrote it since - sync, while
         a cast still held this store for the play it was to note."""
-        text = _stored(self.settings, self.key)
+        text = stored_now(self.settings, self.key)
         if text != self._text:
             self._read(text)
 
@@ -853,7 +853,7 @@ class CategoryOverrides:
     def _current(self) -> None:
         """What is stored, where another window wrote it since: a lock set
         there is not taken off again by a name given here."""
-        text = _stored(self.settings, self.key)
+        text = stored_now(self.settings, self.key)
         if text != self._text:
             self._read(text)
 
@@ -1032,7 +1032,7 @@ class ChannelOverrides:
     def _current(self) -> None:
         """What is stored, where another window wrote it since: what was
         hidden or named there stays so."""
-        text = _stored(self.settings, self.key)
+        text = stored_now(self.settings, self.key)
         if text != self._text:
             self._read(text)
 
@@ -1122,7 +1122,7 @@ class PlaylistStore:
     def _current(self) -> None:
         """The sources as they are stored, where another window wrote them
         since: one added there stays when something is changed here."""
-        text = _stored(self.settings, "playlists")
+        text = stored_now(self.settings, "playlists")
         if text != self._text:
             self._read(text)
             site_out.learn(self.items)
@@ -1459,7 +1459,7 @@ class WatchedStore(_BySource):
 
     def _current(self) -> None:
         """What is stored, where another window wrote it since."""
-        if _stored(self.settings, "trakt_watched_cache") != self._text:
+        if stored_now(self.settings, "trakt_watched_cache") != self._text:
             self._empty()
             self._load()
 
@@ -1863,7 +1863,7 @@ class WatchlistStore(_BySource):
 
     def _current(self) -> None:
         """What is stored, where another window wrote it since."""
-        if _stored(self.settings, "trakt_watchlist_cache") != self._text:
+        if stored_now(self.settings, "trakt_watchlist_cache") != self._text:
             self._empty()
             self._load()
 
@@ -2095,7 +2095,7 @@ class FollowedSeriesStore:
     def _current(self) -> None:
         """What is stored, where something else wrote it since (sync): a
         provider's answer that comes after never puts the old list back."""
-        if _stored(self.settings, self._key) != self._text:
+        if stored_now(self.settings, self._key) != self._text:
             self.reload()
 
     def take(self, came: Collection[str], went: Collection[str]) -> bool:

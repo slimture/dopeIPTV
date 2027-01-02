@@ -630,6 +630,8 @@ import sys
 from PyQt6.QtCore import QSettings
 from dopeiptv.core.stores import (CategoryOverrides, ChannelOverrides, FavoriteStore,
                                   PlaylistStore, WatchedStore, WatchlistStore)
+from dopeiptv.core.series_rules import SeriesRuleStore, make_rule
+from dopeiptv.services.reminders import ReminderStore
 s = QSettings(sys.argv[1], QSettings.Format.IniFormat)
 PlaylistStore(s).add({"id": "new", "name": "New", "server": "http://new"})
 CategoryOverrides(s, "category_overrides_p").update("live", "7", locked=True)
@@ -637,6 +639,8 @@ ChannelOverrides(s, "channel_overrides_p").update("live", "7", hidden=True)
 FavoriteStore(s, "favorites_p").add("all", {"stream_id": 7})
 WatchedStore(s).mark_movie_local(7)
 WatchlistStore(s).add_movie_local({"stream_id": 7, "name": "Seven"}, 7)
+SeriesRuleStore(s, "p").add(make_rule("From the phone"))
+ReminderStore(s, "p").add({"stream_id": 7}, "Seven", 4_000_000_000)
 s.sync()
 """
 
@@ -646,13 +650,16 @@ def test_a_second_window_of_its_own_process_loses_nothing(tmp_path):
     import sys
     from pathlib import Path
 
+    from dopeiptv.core.series_rules import SeriesRuleStore, make_rule
     from dopeiptv.core.stores import CategoryOverrides, ChannelOverrides, PlaylistStore
+    from dopeiptv.services.reminders import ReminderStore
     s = _two(tmp_path)
     sources = PlaylistStore(s)
     sources.add({"id": "p", "name": "P", "server": "http://p"})
     cats = CategoryOverrides(s, "category_overrides_p")
     chans = ChannelOverrides(s, "channel_overrides_p")
     favs = FavoriteStore(s, "favorites_p")
+    rules, reminders = SeriesRuleStore(s, "p"), ReminderStore(s, "p")
     watched, later = WatchedStore(s), WatchlistStore(s)
     s.sync()
     subprocess.run([sys.executable, "-c", _OTHER_WINDOW, str(tmp_path / "s.ini")],
@@ -663,6 +670,8 @@ def test_a_second_window_of_its_own_process_loses_nothing(tmp_path):
     chans.update("live", "1", name="One")
     favs.add("all", {"stream_id": 1})
     watched.mark_movie_local(1)
+    rules.add(make_rule("Mine"))
+    reminders.add({"stream_id": 1}, "One", 4_000_000_000)
     later.add_movie_local({"stream_id": 1, "name": "One"}, 1)
     s.sync()
     kept = _two(tmp_path)
@@ -671,5 +680,7 @@ def test_a_second_window_of_its_own_process_loses_nothing(tmp_path):
     assert CategoryOverrides(kept, "category_overrides_p").is_locked("live", "7")
     assert ChannelOverrides(kept, "channel_overrides_p").is_hidden("live", "7")
     assert [r["stream_id"] for r in FavoriteStore(kept, "favorites_p").items()] == [7, 1]
+    assert [r["text"] for r in SeriesRuleStore(kept, "p").rules()] == ["From the phone", "Mine"]
+    assert [r["title"] for r in ReminderStore(kept, "p").all()] == ["Seven", "One"]
     assert WatchedStore(kept).local_movies == {1, 7} == watched.local_movies
     assert [m["stream_id"] for m in WatchlistStore(kept).movies] == [1, 7]

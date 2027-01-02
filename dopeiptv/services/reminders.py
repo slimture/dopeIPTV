@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 
+from ..core.stores import stored_now
+
 # Channel fields kept so a reminder can tune the channel when it fires.
 _CH_FIELDS = ("name", "num", "stream_id", "stream_icon",
               "epg_channel_id", "category_id")
@@ -28,11 +30,21 @@ class ReminderStore:
         self._settings = settings
         self._key = (f"epg_reminders_{playlist_id}" if playlist_id
                      else "epg_reminders")
+        self._read(str(settings.value(self._key, "") or ""))
+
+    def _read(self, text: str) -> None:
+        self._text = text
         try:
-            data = json.loads(settings.value(self._key, "") or "[]")
+            data = json.loads(text or "[]")
         except (ValueError, TypeError):
             data = []
         self._items: list[dict] = data if isinstance(data, list) else []
+
+    def _current(self) -> None:
+        """What is stored, where another window wrote it since."""
+        text = stored_now(self._settings, self._key)
+        if text != self._text:
+            self._read(text)
 
     def add(self, ch: dict, title: str, start, rule: str | None = None,
             stop=None) -> None:
@@ -42,6 +54,7 @@ class ReminderStore:
         shows it as long as it is)."""
         sid = ch.get("stream_id")
         start = int(start)
+        self._current()
         self._items = [r for r in self._items
                        if not (r.get("stream_id") == sid
                                and r.get("start") == start)]
@@ -65,6 +78,7 @@ class ReminderStore:
     def remove_rule(self, rule_id: str, now: float) -> int:
         """The upcoming reminders the series rule *rule_id* set, removed
         with it. How many went."""
+        self._current()
         keep = [r for r in self._items
                 if not (r.get("rule") == rule_id
                         and int(r.get("start") or 0) > now)]
@@ -78,6 +92,7 @@ class ReminderStore:
         """The reminder for *sid* at *start* moved to *new_start* (its
         programme moved in the guide); False when there is none."""
         start, new_start = int(start), int(new_start)
+        self._current()
         for r in self._items:
             if r.get("stream_id") == sid and r.get("start") == start:
                 self._items = [o for o in self._items
@@ -92,6 +107,7 @@ class ReminderStore:
 
     def remove(self, sid, start) -> None:
         start = int(start)
+        self._current()
         before = len(self._items)
         self._items = [r for r in self._items
                        if not (r.get("stream_id") == sid
@@ -112,6 +128,7 @@ class ReminderStore:
     def due(self, now: int) -> list[dict]:
         """Reminders whose start has arrived (within the grace window). Fired
         and missed reminders are both removed; upcoming ones are kept."""
+        self._current()
         due, keep = [], []
         for r in self._items:
             st = int(r.get("start") or 0)
@@ -137,4 +154,5 @@ class ReminderStore:
                 if r.get(k) is not None:
                     row[k] = r[k]
             clean.append(row)
-        self._settings.setValue(self._key, json.dumps(clean))
+        self._text = json.dumps(clean)
+        self._settings.setValue(self._key, self._text)
