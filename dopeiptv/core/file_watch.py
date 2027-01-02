@@ -42,6 +42,7 @@ class _Row:
     what: Played
     device: str
     client: str
+    paired: bool
     reading: int
     until: float
     private: bool = False
@@ -84,7 +85,7 @@ class FileWatch:
             row = self._rows.get(key)
             fresh = row is None or row.what.path != what.path
             if row is None or fresh:
-                row = _Row(what, str(dev.name), client, 0, now + max(
+                row = _Row(what, str(dev.name), client, bool(getattr(dev, "id", "")), 0, now + max(
                     LINGER_S, min(what.lasts, LASTS_MAX)))
                 self._rows.pop(key, None)
                 self._rows[key] = row
@@ -112,7 +113,9 @@ class FileWatch:
 
     def channels(self) -> list[dict[str, Any]]:
         """What is played now, shaped as the restream's status has a channel
-        (core/restream.py), so that both are said alike."""
+        (core/restream.py), so that both are said alike. One that is not
+        paired has a name it shares with others (a TV's by DLNA): ``key``
+        tells it from them - its address, never to be shown or logged."""
         with self._lock:
             self._tidy(self._clock())
             out: list[dict[str, Any]] = []
@@ -120,6 +123,6 @@ class FileWatch:
                 r.look()
                 out.append({"name": r.what.title, "private": r.private,
                             "song": r.what.lasts > 0,
-                            "viewers": [{"client": r.client,
+                            "viewers": [{"client": r.client, **({} if r.paired else {"key": r.client}),
                                          **({} if r.private else {"device": r.device})}]})
         return out

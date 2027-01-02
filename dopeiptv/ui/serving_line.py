@@ -32,9 +32,15 @@ from .widgets import plain_text
 SEP = " · "
 
 
+def _key(v: dict[str, Any]) -> str:
+    """What tells viewer *v*'s device from the others - never shown nor
+    logged: two TVs by DLNA have one name (core/file_watch.py's ``key``)."""
+    return str(v.get("key") or v.get("device") or v.get("client") or "")
+
+
 def devices(status: dict[str, Any] | None) -> int:
     """How many devices watch through this computer."""
-    return len({str(v.get("device") or v.get("client") or "")
+    return len({_key(v)
                 for ch in (status or {}).get("channels") or [] for v in ch.get("viewers") or []})
 
 
@@ -59,10 +65,10 @@ def lines(status: dict[str, Any] | None, named: bool) -> list[str]:
     return out
 
 
-def watching(status: dict[str, Any] | None) -> dict[str, str]:
-    """Each named device and the channel it watches - none that is private,
-    nor one nothing is known of."""
-    return {str(v["device"]): str(ch["name"])
+def watching(status: dict[str, Any] | None) -> dict[str, tuple[str, str]]:
+    """Each named device by its ``_key``: its name and the channel it
+    watches - none that is private, nor one nothing is known of."""
+    return {_key(v): (str(v["device"]), str(ch["name"]))
             for ch in (status or {}).get("channels") or []
             if ch.get("name") and not ch.get("private")
             for v in ch.get("viewers") or [] if v.get("device")}

@@ -167,6 +167,15 @@ until(lambda: icon.isVisible())
 assert "A film · Ipad" in icon.toolTip() and "A film" in hub.note_text()
 files.left("d9", "/f/a.mkv")
 until(lambda: icon.isHidden())
+for at, film in (("192.0.2.1", "Film one"), ("192.0.2.2", "Film two")):
+    hub._note_over()
+    files.end(files.begin(SimpleNamespace(name="DLNA"), at, Played("/f/" + film, film)))
+    until(lambda: film in hub.note_text())
+    assert "192.0.2" not in hub.note_text() + icon.toolTip() + icon.accessibleName()
+assert icon.badge() == 2
+for at, film in (("192.0.2.1", "Film one"), ("192.0.2.2", "Film two")):
+    files.left(at, "/f/" + film)
+until(lambda: icon.isHidden())
 
 # The server off while a device watched: gone at once.
 now = {"channels": [ch("News", "Phone")]}

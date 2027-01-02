@@ -34,7 +34,7 @@ AGAIN_S = 120.0
 class _ServingMixin:
     _serving: Any = None                # ui/serving_line.ServingIcon, once needed
     _serving_said: list[str] = []
-    _serving_seen: dict[str, float] = {}        # each device, when it last watched
+    _serving_seen: dict[str, float] = {}        # each device's key, when it last watched
     _serving_status: dict | None = None
     _serving_wait: QTimer | None = None
     _serving_look: QTimer | None = None
@@ -114,7 +114,7 @@ class _ServingMixin:
         fresh = [d for d in on if d not in seen]
         self._serving_seen = {**seen, **dict.fromkeys(on, now)}
         if fresh and self._serving_named():
-            who, what = fresh[-1], on[fresh[-1]]
+            who, what = on[fresh[-1]]
             hub_of(self).note(who + SEP + what if what in songs(status)
                               else tr("hsw_h_channel", device=who, channel=what),
                               ms=NOTE_MS, keep=False)

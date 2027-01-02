@@ -106,6 +106,21 @@ def test_what_was_private_once_is_not_named_when_private_viewing_ends(monkeypatc
     assert said(w) == hidden
 
 
+def test_two_tvs_of_one_name_are_two_devices():
+    from dopeiptv.ui import serving_line
+    w, _now, _told = _watch()
+    tv = SimpleNamespace(name="DLNA")
+    w.begin(tv, "192.0.2.1", fw.Played("/f/a", "A"))
+    w.begin(tv, "192.0.2.2", fw.Played("/f/b", "B"))
+    w.begin(PHONE, "192.0.2.3", fw.Played("/f/b", "B"))
+    st = {"channels": [*w.channels(), {"name": "News", "private": False, "viewers": [
+        {"client": "192.0.2.4", "device": "Phone"}]}]}
+    assert serving_line.devices(st) == 3, "the phone's channel and file are one phone's"
+    assert sorted(serving_line.watching(st).values()) == [("DLNA", "A"), ("DLNA", "B"), ("Phone", "News")]
+    for named in (True, False):
+        assert "192.0.2" not in serving_line.tip(serving_line.lines(st, named))
+
+
 def test_devices_without_end_are_not_kept():
     w, _now, _told = _watch()
     for i in range(fw.DEVICES_MAX + 50):
