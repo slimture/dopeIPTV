@@ -739,7 +739,7 @@ class KodiManager:
             silent = 0
             while gen == self._poll_gen and self.active is not None:
                 try:
-                    missing = self._poll(n, missing)
+                    missing = self._poll(n, missing, gen)
                     silent = 0
                 except Exception as e:
                     log.debug("kodi: poll failed (%s)", type(e).__name__)
@@ -752,8 +752,15 @@ class KodiManager:
 
         threading.Thread(target=run, daemon=True, name="kodi-poll").start()
 
-    def _poll(self, n: int, missing: int) -> int:
+    def _past(self, gen: int | None) -> bool:
+        """Whether an answer asked for in *gen* came after another cast
+        began: it is about the last one's item."""
+        return gen is not None and gen != self._poll_gen
+
+    def _poll(self, n: int, missing: int, gen: int | None = None) -> int:
         players = self._players()
+        if self._past(gen):
+            return missing
         if not players:
             missing += 1
             if self._played and missing >= GONE_AFTER:
@@ -778,6 +785,8 @@ class KodiManager:
             return missing
         self._player_id = int(players[0].get("playerid") or 0)
         props = self._properties()
+        if self._past(gen):
+            return missing
         speed = float(props.get("speed") or 0)
         new = "PLAYING/None" if speed > 0 else "PAUSED/None"
         if speed > 0:
@@ -790,7 +799,7 @@ class KodiManager:
         self._track_length = seconds_of(props.get("totaltime")) or self._track_length
         if n % 4 == 0:
             self._read_volume()
-            self._check_item()
+            self._check_item(gen)
         return 0
 
     def length(self) -> float:
@@ -815,7 +824,7 @@ class KodiManager:
         self._poll_gen += 1
         self._drop()
 
-    def _check_item(self) -> None:
+    def _check_item(self, gen: int | None = None) -> None:
         """Whether Kodi still plays what was cast: another item started on
         Kodi itself ends the cast here, without stopping that one."""
         got = self._call("Player.GetItem",
@@ -823,7 +832,7 @@ class KodiManager:
                          timeout=4)
         item = (got or {}).get("item") if isinstance(got, dict) else None
         f = str((item or {}).get("file") or "")
-        if not f:
+        if not f or self._past(gen):
             return
         if not self._file:
             self._file = f

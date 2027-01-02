@@ -977,7 +977,7 @@ class DlnaManager:
             n = 0
             while gen == self._poll_gen and self.active is not None:
                 try:
-                    self._poll(n)
+                    self._poll(n, gen)
                 except Exception as e:
                     log.debug("dlna: poll failed (%s)", e)
                 n += 1
@@ -985,8 +985,10 @@ class DlnaManager:
 
         threading.Thread(target=run, daemon=True).start()
 
-    def _poll(self, n: int) -> None:
+    def _poll(self, n: int, gen: int | None = None) -> None:
         state, status = self._transport()
+        if gen is not None and gen != self._poll_gen:
+            return                      # about the last cast, not this one
         if state == "PLAYING":
             self._played = True
             new = "PLAYING/None"
@@ -1015,6 +1017,8 @@ class DlnaManager:
                      new)
         self.state = new
         pos = self._call("GetPositionInfo", [("InstanceID", 0)])
+        if gen is not None and gen != self._poll_gen:
+            return
         # The length is the one the cast was started with: a TV reports a
         # broadcast's buffer as its "duration", and a bar measuring that
         # would be measuring nothing.

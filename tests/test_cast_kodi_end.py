@@ -98,3 +98,41 @@ def test_a_dlna_tv_says_its_length_too(monkeypatch):
     hub._current = d
     assert _window(hub, "movie")._cast_length() == 5400.0
     assert abs(hub.position() - 1200.0) < 5
+
+
+@pytest.mark.parametrize("late", ["Player.GetActivePlayers", "Player.GetProperties", "Player.GetItem"])
+def test_an_answer_about_the_last_cast_ends_no_new_one(tv, late):
+    """The watcher of the cast before, its question still out as the next one
+    began, took the old file for the new cast's - and the next look ended it
+    as "something else plays on Kodi" while it played on."""
+    k = tv.kodi
+    k.answers["Player.GetItem"] = {"item": {"file": "http://x/old.ts"}}
+    call = k._call
+
+    def slow(method, *a, **kw):
+        got = call(method, *a, **kw)
+        if method == late:              # the next cast, as cast() begins one
+            k._poll_gen += 1
+            k.state, k._file, k._played, k._track_length = "", "", False, 0.0
+            k._call = call
+            k.answers["Player.GetItem"] = {"item": {"file": "http://x/new.ts"}}
+        return got
+    k._call = slow
+    k._poll(0, 0, k._poll_gen)
+    assert k._file == "" and k.state == "" and not k._played
+    k._poll(0, 0, k._poll_gen)
+    k._poll(4, 0, k._poll_gen)
+    assert k._file == "http://x/new.ts" and k.active is not None and not k.gone
+
+
+def test_a_dlna_tv_s_answer_about_the_last_cast_is_left(monkeypatch):
+    d = dlna.DlnaManager()
+    d.active = dlna.Renderer(name="L", location="http://192.0.2.6/d.xml", av_url="http://192.0.2.6/av",
+                             av_type="av", rc_url="", rc_type="", udn="u")
+
+    def soap(*_a, **_k):
+        d._poll_gen += 1                # the next cast begins
+        return {"CurrentTransportState": "PLAYING", "RelTime": "0:20:00"}
+    monkeypatch.setattr(dlna, "soap", soap)
+    d._poll(1, d._poll_gen)
+    assert d.state == "" and not d._played and d.last_position == 0.0
