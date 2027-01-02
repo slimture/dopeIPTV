@@ -203,3 +203,43 @@ def test_episodes_nfos_are_read_for_a_bounded_time(home, monkeypatch):
     monkeypatch.setattr(server_library, "EPISODE_NFO_S", -1.0)
     show = c.call("GET", "/api/v1/library/series?sort=name")[2]["items"][0]
     assert _page(c, show)["seasons_list"]
+
+
+def test_what_changed_beside_a_film_shows_after_a_rescan(home, monkeypatch):
+    """An NFO's words and a poster were kept as first read until the server
+    was started again."""
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QImage
+
+    from dopeiptv.core import nfo
+    api, _, media, c, token, _calls = home
+    it = api.library.snapshot().films[0]
+
+    def tell(plot):
+        with open(it.nfo, "w") as f:
+            f.write(f"<movie><title>Heat</title><plot>{plot}</plot></movie>")
+
+    def read_again():
+        before = api.library.snapshot().version
+        lib._walked(api, lambda s: s.version != before)
+    film = _film(c)
+    assert _page(c, film)["plot"] == "A crew of thieves."
+    old = lib._get(api, token, film["poster"])[2]
+    tell("Other words.")
+    image = QImage(32, 32, QImage.Format.Format_RGB32)
+    image.fill(0x00FF00)
+    buffer = QBuffer()
+    buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+    image.save(buffer, "PNG")
+    with open(it.picture, "wb") as f:
+        f.write(bytes(buffer.data()))
+    read_again()
+    assert _page(c, film)["plot"] == "Other words."
+    assert lib._get(api, token, film["poster"])[2] != old
+    # A share that does not answer for a moment: asked again.
+    read_again()
+    look = nfo.look
+    monkeypatch.setattr(nfo, "look", lambda _p: (nfo.AWAY, None))
+    assert _page(c, film)["plot"] != "Other words."
+    monkeypatch.setattr(nfo, "look", look)
+    assert _page(c, film)["plot"] == "Other words."

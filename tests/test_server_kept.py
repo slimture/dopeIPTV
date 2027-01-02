@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from dopeiptv.core import app_folders, library_kept
+from dopeiptv.core import app_folders, library_kept, whole_listing
 from dopeiptv.services import server_library as sl
 from tests import test_server_api as base
 from tests.test_server_api import Client, _pair
@@ -249,3 +249,137 @@ def test_a_kept_list_names_nothing_outside_its_folder(house, cache, tmp_path):
         path.write_bytes(raw)
         assert library_kept.load(folder.fid) is None
     assert library_kept.load("../x") is None and not library_kept.save("../x", {})
+
+
+@pytest.fixture
+def drive(house, monkeypatch):
+    """The shared folder as a drive of its own, mounted or not."""
+    _api, _settings, root = house
+    at = ["drive"]
+    monkeypatch.setattr(whole_listing, "mount_of", lambda _p: at[0])
+    monkeypatch.setattr(sl, "LOOK_S", 0.05)
+    _api.library.rescan()
+    fid = _api.library.snapshot().folders[0].fid
+    _until(lambda: _api.library._mounts.get(fid) == "drive", "its place is not known")
+    return _api, root, fid, at
+
+
+def _listed(api):
+    snap = api.library.snapshot()
+    return len(snap.films), len(snap.series), len(snap.music.files)
+
+
+def _read_once(api):
+    before = api.library.snapshot().version
+    _walked(api, lambda s: s.version != before)
+
+
+def _kept(fid):
+    data = library_kept.load(fid)
+    return len(data["films"]), len(data["series"]), len(data["songs"])
+
+
+@pytest.mark.parametrize("left", [True, False], ids=["an empty mount point", "no folder"])
+def test_a_drive_unmounted_takes_nothing_off_the_lists(drive, left):
+    api, root, fid, at = drive
+    away = root.with_name("Away")
+    root.rename(away)
+    at[0] = "/"
+    if left:
+        root.mkdir()
+    _read_once(api)
+    assert _listed(api) == (1, 1, 2) == _kept(fid)
+    assert api.library.music_status(api.library.snapshot())["failed"], "said to be whole"
+    if left:
+        root.rmdir()
+    (away / "New (2021).mkv").write_bytes(b"x")
+    away.rename(root)
+    at[0] = "drive"
+    _until(lambda: _listed(api) == (2, 1, 2) and not api.library.snapshot().walking,
+           "not read as it came back")
+    _until(lambda: _kept(fid) == (2, 1, 2), "not kept")
+
+
+def test_a_folder_the_person_emptied_becomes_empty(drive):
+    import shutil
+    api, root, fid, _at = drive
+    for d in list(root.iterdir()):
+        shutil.rmtree(d)
+    _read_once(api)
+    assert _listed(api) == (0, 0, 0)
+    _until(lambda: _kept(fid) == (0, 0, 0), "the old list is kept")
+
+
+def test_a_library_moved_to_another_disk_is_read_as_it_is_there(drive):
+    import shutil
+    api, root, fid, at = drive
+    shutil.rmtree(root / "A Show")
+    at[0] = "/"
+    _read_once(api)
+    assert _listed(api) == (1, 0, 2)
+    _until(lambda: _kept(fid) == (1, 0, 2), "not kept")
+
+
+def test_a_share_gone_while_its_songs_are_read_loses_none(drive, cache, monkeypatch):
+    from dopeiptv.core import music
+    from dopeiptv.services import server_music
+    api, root, fid, at = drive
+    inside, away = server_music._inside, root.with_name("Away")
+
+    def gone(folder, path):
+        if path.endswith("02 Two.flac") and root.exists():
+            root.rename(away)
+            at[0] = "/"
+        return inside(folder, path) or path.endswith(".flac")
+    monkeypatch.setattr(server_music, "_inside", gone)
+    _read_once(api)
+    tags = str(cache / f"music_{fid}.json")
+    assert away.exists() and _listed(api) == (1, 1, 2) == _kept(fid)
+    assert len(music.load(tags)[0]) == 2
+    monkeypatch.setattr(server_music, "_inside", inside)
+    away.rename(root)
+    at[0] = "drive"
+    _until(lambda: not api.library.music_status(api.library.snapshot())["failed"],
+           "not read as it came back")
+    assert _listed(api) == (1, 1, 2)
+
+
+def test_sharing_turned_off_is_off_while_the_songs_are_read(house, tmp_path, monkeypatch):
+    """Off took effect as the reading ended: on a large share, minutes."""
+    from dopeiptv.core import audiotags
+    api, settings, root = house
+    other = tmp_path / "Other"
+    other.mkdir()
+    (other / "Else (2001).mkv").write_bytes(b"x")
+    (root / "Band" / "Album" / "03 Three.flac").write_bytes(b"fLaC")
+    reading, go_on = threading.Event(), threading.Event()
+
+    def probe(_path):
+        reading.set()
+        assert go_on.wait(20)
+        return audiotags.Probe({"artist": "Test"})
+    monkeypatch.setattr(audiotags, "probe", probe)
+    _share(settings, (other, False), (root, False))
+    phone, child = Client(api, _pair(api)[0]), Client(api, _pair(api, kids=True)[0])
+    api.library.rescan()
+
+    def films(c):
+        return sorted(f["name"] for f in c.call("GET", "/api/v1/library/films")[2].get("items", ()))
+    try:
+        assert reading.wait(10)
+        assert films(phone) == ["A Film", "Else"] and films(child) == []
+        _share(settings, (other, True), (root, False))
+        api.library.look()
+        assert films(child) == ["Else"]
+        _share(settings, (other, False))
+        api.library.look()
+        assert films(phone) == ["Else"] and films(child) == []
+        assert phone.call("GET", MUSIC + "tracks")[2]["total"] == 0
+        assert phone.call("GET", "/api/v1/library/series")[2]["total"] == 0
+        _share(settings, on=False)
+        api.library.look()
+        assert phone.call("GET", "/api/v1/library")[2] == {"on": False, "walking": False, "folders": []}
+        assert phone.call("GET", "/api/v1/library/films")[0] == 404
+        assert not api.library.on
+    finally:
+        go_on.set()

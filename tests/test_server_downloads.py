@@ -123,3 +123,39 @@ def test_no_download_yet_is_no_fault(served, tmp_path, monkeypatch):
     _walked(api, lambda s: s.folders)
     scan = api.library.music_status(api.library.snapshot())
     assert scan["ready"] and not scan["failed"]
+
+
+def test_a_download_done_while_the_folder_is_read_is_there_at_once(house, monkeypatch):
+    api, settings, root = house
+    scan = dl.scan_folder
+    done = []
+
+    def slow(path):
+        found = list(scan(path))
+        if not done:
+            done.append(_one(root, "Movies/x3.mp4", kind="movie", title="New", category_name="Drama"))
+        return found
+    monkeypatch.setattr(dl, "scan_folder", slow)
+    settings.setValue(sdl.K_ON, "true")
+    _until(lambda: len(api.library.snapshot().films) == 2, "a new download is not listed")
+
+
+def test_downloads_on_a_drive_that_is_away_stay_listed_but_none_locked_since(house, monkeypatch):
+    from dopeiptv.core import whole_listing
+    api, settings, root = house
+    at = ["drive"]
+    monkeypatch.setattr(whole_listing, "mount_of", lambda _p: at[0])
+    settings.setValue(sdl.K_ON, "true")
+    _walked(api, lambda s: s.films and s.series)
+    away = root.with_name("Away")
+    at[0] = "/"
+    root.rename(away)
+    shelf = api.library
+    _until(lambda: shelf._gone and not shelf.snapshot().walking, "never looked")
+    assert len(shelf.snapshot().films) == len(shelf.snapshot().series) == 1
+    settings.setValue("category_overrides_src1", json.dumps({"vod": {"5": {"locked": True}}}))
+    _until(lambda: not shelf.snapshot().films, "a title locked since is listed")
+    at[0] = "drive"
+    away.rename(root)
+    _until(lambda: shelf.snapshot().series and not shelf._gone, "not read as it came back")
+    assert not shelf.snapshot().films

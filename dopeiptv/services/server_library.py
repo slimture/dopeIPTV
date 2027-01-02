@@ -109,24 +109,23 @@ from collections.abc import Collection
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, Callable
 
-from ..core import library, library_kept, local_art, nfo, num
+from ..core import library, library_kept, local_art, nfo, num, whole_listing
 from ..core.file_watch import Played
 from ..core.log import log
 from . import server_art
 
-#: A folder inside a shared one that gives one of these cannot be opened by
-#: this person, or not by this name: it is left out and the rest is whole.
-#: Any other error is the share's own - it went away, and what was found is
-#: not all there is.
-_LEFT_OUT = frozenset({errno.EACCES, errno.EPERM, errno.ENOENT, errno.ENOTDIR,
-                       errno.EINVAL, errno.ENAMETOOLONG, errno.ELOOP})
-
 #: A folder that could not be opened is tried again in the same reading after
 #: so many seconds each (a network drive under load, too many files open);
-#: one of ``_LEFT_OUT`` once.
+#: one of ``whole_listing.LEFT_OUT`` once.
 _AGAIN_S = (1.0, 3.0, 10.0)
 #: A share not read to its end is read again after so long, not at REWALK_S.
 _SOON_S = (120.0, 300.0, 900.0)
+#: So many folders with files that could not be read, and the share is taken
+#: as not read at all.
+_LOST_MAX = 100
+#: How long what is shared is taken as known without asking the settings
+#: again; ``look`` and ``rescan`` have them asked at once.
+SHARED_S = 1.0
 
 K_ON = "nerd_server_library"
 K_FOLDERS = "nerd_server_library_folders"
@@ -489,16 +488,18 @@ def found_in(folder: Folder, state: dict[str, Any], ids: LibIds) -> tuple[
     return films, shows, videos
 
 
-def _plain(items: list[Item]) -> list[Item]:
+def _plain(items: list[Item],
+           lost: Callable[[str, OSError], None] = lambda _path, _e: None) -> list[Item]:
     """The plain files of *items* with their size and time - off every
     request's thread; a link, a file gone or not a plain one, a recording
     hidden from the devices left out (and
-    never served: _inside)."""
+    never served: _inside). *lost* is told of each that could not be asked."""
     out: list[Item] = []
     for it in items:
         try:
             st = os.lstat(it.path)
-        except OSError:
+        except OSError as e:
+            lost(it.path, e)
             continue
         if stat.S_ISREG(st.st_mode) and not _hidden(it.path):
             it.size, it.added = int(st.st_size), int(st.st_mtime)
@@ -543,6 +544,8 @@ class Shelf:
         #: The shared folders that were not there when they were to be read:
         #: looked for at every LOOK_S.
         self._gone: set[str] = set()
+        #: Where each shared folder was mounted when it was last seen whole.
+        self._mounts: dict[str, str] = {}
         #: The folders inside each shared one that could not be opened.
         self._left_out: dict[str, list[str]] = {}
         #: The folders this reading has not seen though they may be there:
@@ -555,6 +558,8 @@ class Shelf:
         self._dl_root = ""
         self._dl_was: tuple[Any, ...] = ()
         self._dl_sources: set[str] = set()
+        #: Each source's locked categories as its titles were read.
+        self._dl_held: dict[str, Any] = {}
         self._limited: set[str] = set()
         self._video_limited: set[str] = set()
         self._limits = (DEFAULT_LIMITS[K_VIDEO_LIMIT], DEFAULT_LIMITS[K_TRACK_LIMIT])
@@ -563,8 +568,14 @@ class Shelf:
         #: begun: out of every Snapshot until one has left them out itself.
         self._hid: dict[str, object] = {}
         self._snap_lock = threading.Lock()
-        #: Whether any folder is shared now (looked at every LOOK_S).
-        self.on = False
+        self._on = False
+        #: What is shared now ((when it was asked, each folder's id and
+        #: whether it is for kids), ``_shared_now``), how many times it was
+        #: to be asked anew, and the newest Snapshot without what is not.
+        self._now: tuple[float, dict[str, bool]] | None = None
+        self._asks = 0
+        self._narrow: tuple[Snapshot, dict[str, bool], Snapshot] | None = None
+        self._narrow_lock = threading.Lock()
         self.posters: OrderedDict[str, bytes] = OrderedDict()
         self.nfos: OrderedDict[str, nfo.Nfo] = OrderedDict()
         self.wides: OrderedDict[str, bytes] = OrderedDict()
@@ -589,12 +600,64 @@ class Shelf:
         t = self._thread
         return t is not None and t.is_alive()
 
+    @property
+    def on(self) -> bool:
+        """Whether any folder is shared, off as soon as sharing is turned off."""
+        return self._on and bool(self._shared_now())
+
     def snapshot(self) -> Snapshot:
-        return self._snap
+        """What is listed now: the newest walk's, without a folder no longer
+        shared - a walk under way may take minutes to say so."""
+        snap, now = self._snap, self._shared_now()
+        if all(now.get(f.fid) == f.kids for f in snap.folders):
+            return snap
+        with self._narrow_lock:
+            had = self._narrow
+            if had is None or had[0] is not snap or had[1] != now:
+                had = self._narrow = (snap, now, self._narrowed(snap, now))
+            return had[2]
+
+    def _shared_now(self) -> dict[str, bool]:
+        got, asks = self._now, self._asks
+        if got is not None and time.monotonic() - got[0] < SHARED_S:
+            return got[1]
+        now: dict[str, bool] = {}
+        for sh in self.wanted():
+            fid = self._fid_of(sh)
+            now[fid] = sh.kids and now.get(fid, True)
+        if asks == self._asks:
+            self._now = (time.monotonic(), now)
+        return now
+
+    def _ask_again(self) -> None:
+        self._asks += 1
+        self._now = None
+        self._wake.set()
+
+    def _narrowed(self, snap: Snapshot, now: dict[str, bool]) -> Snapshot:
+        from .server_api import version_of
+        out = Snapshot(
+            folders=[replace(f, kids=now[f.fid]) for f in snap.folders if f.fid in now],
+            items={k: it for k, it in snap.items.items() if it.fid in now},
+            series={k: s for k, s in snap.series.items() if s.fid in now},
+            films=[it for it in snap.films if it.fid in now],
+            videos=[it for it in snap.videos if it.fid in now],
+            walking=snap.walking,
+            version=version_of([snap.version, *(f"{k}:{int(v)}" for k, v in sorted(now.items()))]),
+            by_path={k: it for k, it in snap.by_path.items() if it.fid in now}, music=snap.music)
+        if snap.music is not None and len(out.folders) < len(snap.folders):
+            from . import server_music
+            out.music = server_music.Index(self.ids, [
+                row for f in out.folders for row in self._songs.get(f.fid, [])])
+        return out
+
+    def dropped(self, folder: Folder) -> bool:
+        """Whether *folder* is shared no more: its walk ends."""
+        return folder.fid not in self._shared_now()
 
     def rescan(self) -> None:
         self._rescan = True
-        self._wake.set()
+        self._ask_again()
 
     def hide(self, paths: Collection[str], hidden: bool) -> None:
         """The recordings at *paths* hidden from the devices, or shown again:
@@ -613,7 +676,7 @@ class Shelf:
     def look(self) -> None:
         """Look at the folders chosen now, not at the next LOOK_S: Settings
         changed them."""
-        self._wake.set()
+        self._ask_again()
 
     def summary(self) -> dict[str, Any]:
         """What Settings says of it: whether anything is shared, whether a
@@ -701,24 +764,25 @@ class Shelf:
             self._wake.wait(LOOK_S)
             self._wake.clear()
 
+    def _fid_of(self, sh: Shared) -> str:
+        return self.ids.of("f_", (sh.kind + "\0" if sh.kind else "") + os.path.normcase(sh.path))
+
     def _folder_of(self, sh: Shared) -> Folder:
         if sh.kind:
             from ..i18n import tr
-            return Folder(self.ids.of("f_", sh.kind + "\0" + os.path.normcase(sh.path)), sh.path,
-                          tr("nav_downloads"), sh.kids, kind=sh.kind)
-        fid = self.ids.of("f_", os.path.normcase(sh.path))
+            return Folder(self._fid_of(sh), sh.path, tr("nav_downloads"), sh.kids, kind=sh.kind)
         name = _words(os.path.basename(sh.path.rstrip("/\\")) or sh.path)
-        return Folder(fid, sh.path, name, sh.kids)
+        return Folder(self._fid_of(sh), sh.path, name, sh.kids)
 
     def _tick(self) -> None:
         from . import server_music
         want = self.wanted()
-        self.on = bool(want)
+        self._on = bool(want)
         rescan, self._rescan = self._rescan, False
         with self._snap_lock:
             hid = dict(self._hid)
-        share_music = self.on and server_music.enabled(self.api)
-        if self.on:
+        share_music = self._on and server_music.enabled(self.api)
+        if self._on:
             with self.api.store.lock:
                 settings = self.api.store.settings
                 limits = file_limit(settings, K_VIDEO_LIMIT), file_limit(settings, K_TRACK_LIMIT)
@@ -737,7 +801,7 @@ class Shelf:
         self._unreadable.intersection_update(keep)
         self._limited.intersection_update(keep)
         self._video_limited.intersection_update(keep)
-        for by_folder in (self._left_out, self._unseen, self._short):
+        for by_folder in (self._left_out, self._unseen, self._short, self._mounts):
             for fid in [k for k in by_folder if k not in keep]:
                 del by_folder[fid]  # type: ignore[attr-defined]
         for fid in [k for k in self._walked if k not in keep]:
@@ -754,11 +818,14 @@ class Shelf:
             self._dl_root = root
             rescan = True               # a folder around it lists them, or no longer
         for f in folders:
-            if f.fid in self._gone and os.path.isdir(f.path):
+            if f.fid in self._gone and self._back(f):
                 # A network drive connected again: its list back at once, and
                 # read anew now rather than at the next round.
                 self._gone.discard(f.fid)
-                self._walked.pop(f.fid, None)
+                if any(self._walked.get(f.fid, ())[1:]):
+                    self._due(f)
+                else:
+                    self._walked.pop(f.fid, None)
                 self._tried -= {(f.fid, True), (f.fid, False)}
             if not f.kind:
                 self._take_kept(f)
@@ -775,9 +842,13 @@ class Shelf:
             self._music_step = (i, len(due), 0, 0)
             if self._stop.is_set():
                 return
+            if self.dropped(f):
+                continue
             got = self._walk(f, folders)
             if got is not None:
                 self._walked[f.fid] = (self._clock(), *got)
+            else:
+                rescan = False          # not every folder read: what is hidden is kept out
             self._publish(folders, walking=f is not due[-1])
         self._music_step = (0, 0, 0, 0)
         self._state = None
@@ -791,6 +862,12 @@ class Shelf:
                      "%d video(s)", len(folders), len(self._snap.films),
                      len(self._snap.series), len(self._snap.videos))
 
+    def _due(self, folder: Folder) -> None:
+        """*folder* read anew at the next look, what is listed of it kept."""
+        was = self._walked.get(folder.fid)
+        if was is not None:
+            self._walked[folder.fid] = (self._clock() - REWALK_S - 1.0, *was[1:])
+
     def _take_kept(self, folder: Folder) -> None:
         """What the last run found in *folder*, given until this one has read
         it: looked for once, and its songs once they are shared."""
@@ -801,6 +878,9 @@ class Shelf:
         got = found_kept(folder, data) if data is not None else None
         if data is None or got is None:
             return
+        mount = data.get("mount")
+        if folder.fid not in self._mounts and isinstance(mount, str) and len(mount) <= 4096:
+            self._mounts[folder.fid] = mount
         if folder.fid not in self._walked:
             self._walked[folder.fid] = (self._clock() - REWALK_S - 1.0, *got)   # due at once
         if self._share_music and folder.fid not in self._songs and isinstance(data.get("songs"), list):
@@ -826,7 +906,7 @@ class Shelf:
         failed: list[OSError] = []
         yield from os.walk(folder.path, onerror=failed.append)
         for n, wait in enumerate(_AGAIN_S):
-            again = [e for e in failed if e.filename and (n == 0 or e.errno not in _LEFT_OUT)]
+            again = [e for e in failed if e.filename and (n == 0 or e.errno not in whole_listing.LEFT_OUT)]
             if not again:
                 break
             if self._stop.wait(wait):
@@ -859,8 +939,9 @@ class Shelf:
 
         def more(old: list[Item], new: list[Item]) -> list[Item]:
             have = {it.iid for it in new}
-            return [it for it in old if it.iid not in have and self._unseen_in(folder.fid, it.path)
-                    and path_key(it.path) not in self._hid]
+            kept = [it for it in old if it.iid not in have and self._unseen_in(folder.fid, it.path)
+                    and path_key(it.path) not in self._hid and not _hidden(it.path)]
+            return self._less_downloads(kept) if self._dl_root and not folder.kind else kept
         films = films + more(was[1], films)
         videos = videos + more(was[3], videos)
         by_sid = {s.sid: s for s in shows}
@@ -887,7 +968,8 @@ class Shelf:
             return
         films, shows, videos = got
         library_kept.save(folder.fid, {
-            "root": folder.path, "limited": folder.fid in self._limited,
+            "root": folder.path, "mount": self._mounts.get(folder.fid, ""),
+            "limited": folder.fid in self._limited,
             "films": [asdict(x) for x in films],
             "series": [asdict(x) for x in shows], "videos": [asdict(x) for x in videos],
             **({"songs": [[it.path, it.picture] for _t, it in songs]} if songs is not None else {})})
@@ -899,7 +981,7 @@ class Shelf:
         root = not where or path_key(where) == path_key(folder.path)
         if e.errno not in (errno.ENOENT, errno.ENOTDIR):
             self._unseen.setdefault(folder.fid, []).append(path_key(where or folder.path))
-        if root or e.errno not in _LEFT_OUT:
+        if root or e.errno not in whole_listing.LEFT_OUT:
             if folder.fid not in self._unreadable:
                 log.warning("server: a shared folder was not read to its end (%s)",
                             errno.errorcode.get(e.errno or 0, type(e).__name__))
@@ -911,6 +993,86 @@ class Shelf:
         if len(found) == 1:
             log.info("server: a folder inside a shared one could not be opened (%s), and is left out",
                      errno.errorcode.get(e.errno or 0, "?"))
+
+    # -- whether a folder was seen whole (core/whole_listing.py) ------------------------------
+    def lost(self, folder: Folder, path: str, e: OSError) -> None:
+        """A file the walk saw could not be read after it: gone, or its
+        share with it."""
+        seen = self._unseen.setdefault(folder.fid, [])
+        root = path_key(folder.path)
+        if root in seen:
+            return
+        if not os.path.isdir(folder.path):
+            self._away(folder)
+        elif e.errno not in whole_listing.LEFT_OUT:
+            where = path_key(os.path.dirname(path))
+            if where not in seen:
+                seen.append(root if len(seen) >= _LOST_MAX else where)
+            self._unreadable.add(folder.fid)
+
+    def _away(self, folder: Folder) -> None:
+        """*folder* was not seen whole, its file system away: what was known
+        of it stays, nothing is kept over it, and it is looked for at every
+        LOOK_S."""
+        if folder.fid not in self._gone:
+            log.warning("server: a shared folder went away - what was known of it stays listed")
+        self._unseen.setdefault(folder.fid, []).append(path_key(folder.path))
+        self._unreadable.add(folder.fid)
+        self._gone.add(folder.fid)
+
+    def _back(self, folder: Folder) -> bool:
+        now, last = whole_listing.place(folder.path), self._mounts.get(folder.fid, "")
+        return now is not None and (not last or now.mount == last)
+
+    def _known(self, folder: Folder) -> set[str]:
+        """Every file listed of *folder* now."""
+        was = self._walked.get(folder.fid)
+        rows = [] if was is None else [*was[1], *was[3], *(e for s in was[2] for e in s.episodes)]
+        return {it.path for it in rows} | {it.path for _t, it in self._songs.get(folder.fid, [])}
+
+    def whole(self, folder: Folder, before: whole_listing.Place | None, found: set[str]) -> bool:
+        """Whether *folder*, at *before* as its walk began, was seen whole:
+        ``_away`` where it was not."""
+        after = whole_listing.place(folder.path)
+        if before is None and after is None and os.path.isdir(folder.path):
+            return False                # there, and not ours to list: _not_opened said so
+        last = self._mounts.get(folder.fid, "")
+        known = self._known(folder) if after is not None and last not in ("", after.mount) else ()
+        if whole_listing.same(before, after, last, known, found):
+            if folder.fid not in self._unreadable and after is not None:
+                self._mounts[folder.fid] = after.mount
+            return True
+        self._away(folder)
+        return False
+
+    def _not_there(self, folder: Folder) -> _Found:
+        """*folder* is not there. Taken away by somebody, it has nothing now
+        (its kept list stays, should it come back); its drive away, what was
+        known of it stays."""
+        if whole_listing.moved_away(folder.path, self._mounts.get(folder.fid, "")):
+            self._unreadable.add(folder.fid)
+            self._gone.add(folder.fid)
+            self._set_songs(folder, None)
+            return [], [], []
+        self._away(folder)
+        return self._with_old(folder, ([], [], []))
+
+    def _forget_read(self, folder: Folder, got: _Found) -> None:
+        """What was read of *folder*'s files, as its walk ends: an NFO edited,
+        a picture replaced or a file written again is read anew."""
+        films, shows, videos = got
+        was = self._walked.get(folder.fid)
+        now = {it.iid: (it.size, it.added)
+               for it in [*films, *videos, *(e for s in shows for e in s.episodes)]}
+        old = [] if was is None else [*was[1], *was[3], *(e for s in was[2] for e in s.episodes)]
+        root = path_key(folder.path).rstrip(os.sep) + os.sep
+        with self.lock:
+            for kept in (self.nfos, self.posters, self.wides):
+                for path in [p for p in kept if path_key(p).startswith(root)]:
+                    del kept[path]
+            for it in old:
+                if now.get(it.iid) != (it.size, it.added):
+                    self.lengths.pop(it.iid, None)
 
     def _dl_locks(self, source: str) -> dict[str, Any]:
         from . import server_downloads
@@ -924,11 +1086,33 @@ class Shelf:
 
     def _downloaded(self, folder: Folder) -> _Found:
         from . import server_downloads
-        films, shows, videos, self._dl_sources = server_downloads.found(
-            folder, self._dl_locks, self.ids)
-        self._dl_was = self._dl_now(folder)
+        # As it is before it is read: a download done meanwhile, or a lock
+        # changed, is a change since.
+        times = server_downloads.signature(folder.path, [])
+        locks: dict[str, Any] = {}
+
+        def locks_of(source: str) -> dict[str, Any]:
+            if source not in locks:
+                locks[source] = self._dl_locks(source)
+            return locks[source]
+        for marked in (self._unreadable, self._gone):
+            marked.discard(folder.fid)
+        self._unseen.pop(folder.fid, None)
+        before = whole_listing.place(folder.path)
+        films, shows, videos, sources = server_downloads.found(folder, locks_of, self.ids)
+        got: _Found = films, shows, videos
+        found = {it.path for it in [*films, *videos, *(e for s in shows for e in s.episodes)]}
+        if not (before is None and whole_listing.moved_away(folder.path, self._mounts.get(folder.fid, ""))
+                or self.whole(folder, before, found)) \
+                and all(locks_of(s) == held for s, held in self._dl_held.items()):
+            # Away, with no category locked since: what was listed stays.
+            sources |= set(self._dl_held)
+            got = self._with_old(folder, got)
+        self._dl_sources = sources
+        self._dl_held = {s: locks_of(s) for s in sorted(sources)}
+        self._dl_was = (*times, *self._dl_held.values())
         self._set_songs(folder, [])
-        return films, shows, videos
+        return got
 
     def _walk(self, folder: Folder, folders: list[Folder]) -> _Found | None:
         if folder.kind:
@@ -938,17 +1122,16 @@ class Shelf:
         self._video_limited.discard(folder.fid)
         self._left_out.pop(folder.fid, None)
         self._unseen.pop(folder.fid, None)
-        if not os.path.isdir(folder.path):
-            self._unreadable.add(folder.fid)
-            self._gone.add(folder.fid)
-            self._set_songs(folder, None)
-            return [], [], []
+        before = whole_listing.place(folder.path)
+        if before is None and not os.path.isdir(folder.path):
+            return self._not_there(folder)
+        self._gone.discard(folder.fid)
         state = self._state = library.new_walk(folder.path)
         if self._share_music:
             state["audio_paths"] = []
         state["walker"] = self._walker(folder)
         audio = library.AUDIO_EXTS if self._share_music else ()
-        while not self._stop.is_set():
+        while not (self._stop.is_set() or self.dropped(folder)):
             finished, cut = library.walk_slice(state, seconds=1.0,
                                                media_exts=library.VIDEO_EXTS + audio,
                                                server_limits=self._limits)
@@ -958,27 +1141,42 @@ class Shelf:
                 if cut or state.get("video_limited"):
                     self._video_limited.add(folder.fid)
                 break
-        if self._stop.is_set():
+        if self._stop.is_set() or self.dropped(folder):
+            self._due(folder)
             return None
         films, shows, videos = found_in(folder, state, self.ids)
+
+        def lost(path: str, e: OSError) -> None:
+            self.lost(folder, path, e)
+        films, videos = _plain(films, lost), _plain(videos, lost)
         for show in shows:
-            show.episodes = _plain(show.episodes)
+            show.episodes = _plain(show.episodes, lost)
+        there = self.whole(folder, before, {
+            *(it.path for it in [*films, *videos, *(e for s in shows for e in s.episodes)]),
+            *state.get("audio_paths", ())})
         if self._dl_root:
             films, videos = self._less_downloads(films), self._less_downloads(videos)
             for show in shows:
                 show.episodes = self._less_downloads(show.episodes)
-        got = self._with_old(folder, (_plain(films), [x for x in shows if x.episodes], _plain(videos)))
-        if folder.fid in self._unreadable:
-            self._short[folder.fid] = self._short.get(folder.fid, 0) + 1
-        else:
-            self._short.pop(folder.fid, None)
-        if self._share_music:
+        got = self._with_old(folder, (films, [x for x in shows if x.episodes], videos))
+        if there:
+            self._forget_read(folder, got)
+        if self._share_music and there:
             # The songs may take minutes more: the films do not wait for them.
             self._walked[folder.fid] = (self._clock(), *got)
             self._publish(folders, walking=True)
             from . import server_music
-            self._set_songs(folder, self._songs_with_old(folder, server_music.scan(self, folder, state)))
-        self._keep(folder, got)
+            songs = server_music.scan(self, folder, state, before)
+            if songs is None:
+                self._due(folder)
+                return None
+            self._set_songs(folder, self._songs_with_old(folder, songs))
+        if folder.fid in self._unreadable:
+            self._short[folder.fid] = self._short.get(folder.fid, 0) + 1
+        else:
+            self._short.pop(folder.fid, None)
+        if folder.fid not in self._gone:
+            self._keep(folder, got)
         return got
 
     def _publish(self, folders: list[Folder], walking: bool) -> None:
@@ -1258,7 +1456,13 @@ def _nfo(shelf: Shelf, path: str, role: str, until: float = 0.0) -> nfo.Nfo:
             return got
     if until and time.monotonic() >= until:
         return nfo.Nfo()
-    out = nfo.load(path, role) or nfo.Nfo()
+    try:
+        how, data = nfo.look(path)
+        out = (nfo.parse(data, role) if data else None) or nfo.Nfo()
+    except Exception:  # noqa: BLE001 - somebody else's file
+        how, out = nfo.NOTHING, nfo.Nfo()
+    if how == nfo.AWAY:
+        return out                      # a share asleep: asked again next time
     with shelf.lock:
         shelf.nfos[path] = out
         while len(shelf.nfos) > NFO_KEPT:

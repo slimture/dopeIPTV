@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
 
-from ..core import app_folders, audiotags, music, music_lists, palette_match, profiles
+from ..core import app_folders, audiotags, music, music_lists, palette_match, profiles, whole_listing
 from ..core.recording import _inside
 from . import server_library as sl
 from .server_api import ApiError, make_cursor, page_limit, read_cursor, version_of
@@ -38,7 +38,12 @@ def mime(ext: str) -> str:
     return types.get(ext) or mimetypes.types_map.get(ext) or "application/octet-stream"
 
 
-def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Track, sl.Item]]:
+def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row,
+         before: whole_listing.Place | None = None) -> list[tuple[music.Track, sl.Item]] | None:
+    """The songs the walk *state* of *folder* found, their tags read where the
+    files are others; None where it was given up - the server stops, music or
+    the folder no longer shared. *before*: where the folder was as the walk
+    began (core/whole_listing.py)."""
     # A separate tag index per share. Only today's walk can supply paths,
     # artwork, or authority to serve a file. Never publish from the cache.
     base = app_folders.cache()
@@ -54,7 +59,8 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
             return None
         try:
             st = os.stat(path, follow_symlinks=False)
-        except OSError:
+        except OSError as e:
+            shelf.lost(folder, path, e)
             return None
         song = known.get(path)
         if song is not None and song.size == st.st_size and song.mtime == st.st_mtime_ns:
@@ -66,6 +72,10 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
                 os.path.dirname(folder.path)):
             tags["album"] = folder.name
         return music.track_of(path, tags, data.length, st.st_size, st.st_mtime_ns)
+
+    def given_up() -> bool:
+        return shelf._stop.is_set() or shelf.api is not None and (
+            shelf.dropped(folder) or shelf._wake.is_set() and not enabled(shelf.api))
 
     # A few at once: on a share nearly all the time is spent waiting for each.
     readers = ThreadPoolExecutor(music.READERS, "server music")
@@ -79,9 +89,9 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
             music.save(cache, [song for song, _ in found]
                        + [t for t in previous if t.path not in read_now])
             kept_at = time.monotonic()
-        if shelf._stop.is_set() or shelf._wake.is_set() and not enabled(shelf.api):
+        if given_up():
             readers.shutdown(wait=False, cancel_futures=True)
-            return []
+            return None
         if song is None:
             continue
         picture = state.get("dircover", {}).get(os.path.dirname(path), "")
@@ -90,6 +100,8 @@ def scan(shelf: sl.Shelf, folder: sl.Folder, state: Row) -> list[tuple[music.Tra
                                     picture=picture)))
     readers.shutdown(wait=False)
     shelf.music_step(total, total)
+    if before is not None:
+        shelf.whole(folder, before, set(paths))
     if cache and not shelf._stop.is_set():
         tracks = [t for t, _ in found]
         if shelf._unseen.get(folder.fid):
