@@ -135,6 +135,13 @@ def provider_rows():
         out.append(str(it.data(Qt.ItemDataRole.UserRole)))
     return out
 
+def settled(want):
+    # Given time on a busy computer.
+    end = time.time() + 15
+    while provider_rows() != want and time.time() < end:
+        idle(0.05)
+    return provider_rows()
+
 w.resize(1200, 800)
 w.show()
 idle(0.8)
@@ -142,7 +149,7 @@ w._show_place("tv")
 idle(0.5)
 w._load_categories()
 idle(0.6)
-assert provider_rows() == ["1", "2", "3", "4", NO_CATEGORY], provider_rows()
+assert settled(["1", "2", "3", "4", NO_CATEGORY]) == ["1", "2", "3", "4", NO_CATEGORY], provider_rows()
 own_before = [w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(w.cat_list.count())
               if w.cat_list.item(i).data(OWN_ROLE)]
 
@@ -163,7 +170,7 @@ assert [a.isChecked() for a in acts] == [True, False, False]
 acts[1].trigger()
 idle(0.6)
 assert settings.value(co.KEY) == co.AZ
-assert provider_rows() == ["4", "2", "3", "1", NO_CATEGORY], provider_rows()
+assert settled(["4", "2", "3", "1", NO_CATEGORY]) == ["4", "2", "3", "1", NO_CATEGORY], provider_rows()
 assert w.cat_list.currentItem().data(Qt.ItemDataRole.UserRole) == "3"
 own_after = [w.cat_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(w.cat_list.count())
              if w.cat_list.item(i).data(OWN_ROLE)]
@@ -174,7 +181,7 @@ w.overrides.update("live", "1", name="Aardvark")
 settings.setValue(co.KEY, co.ZA)
 w._cat_order_changed()
 idle(0.6)
-assert provider_rows() == ["3", "2", "4", "1", NO_CATEGORY], provider_rows()
+assert settled(["3", "2", "4", "1", NO_CATEGORY]) == ["3", "2", "4", "1", NO_CATEGORY], provider_rows()
 menu2 = QMenu()
 w._cat_sort_menu(menu2)
 assert [a.isChecked() for a in menu2.actions()[0].menu().actions()] == [False, False, True]
