@@ -440,6 +440,8 @@ class Play:
     height: int = 0
     #: Its picture is made here.
     coded: bool = False
+    #: Its device's token as it began, hashed.
+    token: str = field(default="", repr=False)
 
     @property
     def making(self) -> bool:
@@ -758,7 +760,8 @@ class Plays:
         key = secrets.token_urlsafe(16)
         play = Play("p_" + secrets.token_hex(10), key_digest(key), dev.id, iid, path, p.how,
                     self._clock(), start=start if p.how != FILE else 0.0,
-                    duration=media.duration, drawn=media.drawn, burn=p.burn, height=p.height)
+                    duration=media.duration, drawn=media.drawn, burn=p.burn, height=p.height,
+                    token=str(getattr(dev, "token_sha256", "")))
         play.begins = play.start
         if not audio_only:
             self._subtitles(play, p, media)

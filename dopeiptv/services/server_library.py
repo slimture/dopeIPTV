@@ -1662,6 +1662,30 @@ def _read_on(h: Any, plays: Any, play: Any) -> Callable[[], bool]:
     return alive
 
 
+def _play_on(h: Any, plays: Any, play: Any) -> Callable[[], bool]:
+    """Whether a file's or a song's play may still be read, as ``still_yours``
+    says of a download: its device paired with the token it began it with, the
+    file still shared with it. One that idled out while its player was paused
+    reads on."""
+    from . import server_music
+    api = h.api
+
+    def alive() -> bool:
+        now = api.store.get(play.device_id)
+        if now is None or now.token_sha256 != play.token:
+            return False
+        try:
+            if play.iid.startswith("t_"):
+                server_music.item(api, now, play.iid)
+            else:
+                _item(api, now, play.iid)
+        except Exception:  # noqa: BLE001 - not its to read any more
+            return False
+        plays.touch(play)
+        return True
+    return alive
+
+
 def play_route(h: Any, dev: Any, method: str, pid: str) -> None:
     """``GET library/play/<id>`` (renews it while paused) and ``DELETE``
     (ends it): the device's own play alone."""
@@ -1733,7 +1757,7 @@ def by_key(h: Any, route: str, method: str) -> bool:
                 server_rec.serve_file(h, it, head, alive=_read_on(h, plays, play))
         elif name == "file":
             with api.home.media_traffic.reading(h, owner, "library", _played_as(api, play, it)):
-                serve(h, it, head)
+                serve(h, it, head, alive=_play_on(h, plays, play))
         else:
             _file_subtitles(h, play, name, head)
         return True

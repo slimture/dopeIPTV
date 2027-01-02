@@ -339,3 +339,94 @@ def test_a_file_in_two_shared_folders_is_hidden_in_both(shared, tmp_path):
     api.library.rescan = lambda: None
     api.library.hide([str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")], True)
     assert api.library.snapshot().films == []
+
+
+def _big(folder, name):
+    size = 256 * 1024 * 1024
+    with open(folder / name, "wb") as fh:
+        fh.write(b"fLaC" + bytes(128))
+        fh.truncate(size)
+    return size
+
+
+def _read_play(api, url, meanwhile):
+    """A play's file read by its key, *meanwhile* run after its first bytes."""
+    import http.client
+    conn = _Conn(api.port, Client(api).ctx, Client(api).name)
+    got = 0
+    try:
+        conn.request("GET", url)
+        r = conn.getresponse()
+        assert r.status == 200
+        got += len(r.read(64 * 1024))
+        meanwhile()
+        while True:
+            try:
+                chunk = r.read(256 * 1024)
+            except (http.client.IncompleteRead, OSError):
+                break
+            if not chunk:
+                break
+            got += len(chunk)
+    finally:
+        conn.close()
+    return got
+
+
+@pytest.mark.parametrize("what, why", [
+    *((w, y) for w in ("film", "song") for y in ("revoked", "token", "unshared")), ("film", "kids")])
+def test_a_play_s_read_ends_once_its_device_may_not_have_it(served, tmp_path, monkeypatch, what, why):
+    """By the play's own key as by the device's token: a film of hours ends
+    with the pairing, not at its end."""
+    from dopeiptv.services import server_rec
+    _home, api, _host, settings = served
+    settings.values["tvmaze_series"] = "false"
+    monkeypatch.setattr(server_rec, "ALIVE_S", 0.0)
+    folder = tmp_path / "Shared"
+    folder.mkdir()
+    size = _big(folder, "Long.2001.mkv" if what == "film" else "Long.flac")
+    settings.values[sl.K_MUSIC] = "true"
+    _share(settings, (folder, True))
+    _walked(api, lambda s: s.films if what == "film" else s.music and s.music.files)
+    token, did = _pair(api, "watch", kids=why == "kids")
+    c = Client(api, token)
+    root = "/api/v1/library/items/" if what == "film" else "/api/v1/music/tracks/"
+    listed = "/api/v1/library/films" if what == "film" else "/api/v1/music/tracks"
+    iid = c.call("GET", listed)[2]["items"][0]["id"]
+    status, _h, play = c.call("POST", f"{root}{iid}/play", {"can": ["flac"]} if what == "song" else {})
+    assert status == 201 and play["how"] == "file", play
+
+    def ends():
+        if why == "revoked":
+            api.store.revoke(did)
+        elif why == "token":
+            assert c.call("POST", "/api/v1/devices/self/token")[0] == 200
+        else:
+            _share(settings, *([(folder, False)] if why == "kids" else []))
+            api.library.look()
+    assert _read_play(api, play["url"], ends) < size // 4
+
+
+def test_a_play_paused_for_long_is_read_on(served, tmp_path, monkeypatch):
+    """A player that reads nothing while it is paused: its play idles out,
+    and what it had asked for still comes."""
+    from dopeiptv.services import server_rec
+    from dopeiptv.services import server_transcode as st
+    _home, api, _host, settings = served
+    monkeypatch.setattr(server_rec, "ALIVE_S", 0.0)
+    folder = tmp_path / "Shared"
+    folder.mkdir()
+    size = _big(folder, "Long.2001.mkv")
+    _share(settings, (folder, False))
+    _walked(api)
+    c = Client(api, _pair(api, "watch")[0])
+    iid = c.call("GET", "/api/v1/library/films")[2]["items"][0]["id"]
+    play = c.call("POST", f"/api/v1/library/items/{iid}/play", {})[2]
+    plays = st.plays_of(api)
+
+    def idle():
+        for p in plays.all():
+            p.seen -= 10 * st.IDLE_S
+        plays.look()
+        assert not plays.all()
+    assert _read_play(api, play["url"], idle) == size
