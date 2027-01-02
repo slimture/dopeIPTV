@@ -71,6 +71,13 @@ says so: ``hold_direct``) is counted as a connection a device watches:
 never let go by ``make_room`` - the device holds it, not the server.
 
 It counts, decides and moves bytes; the HTTP side only asks.
+
+What is only shown - the window's count and its In use now, once a second -
+is read without the lock (*wait* False: ``in_use``, ``status``): from who
+was there when the lock was last let go (``_Lock``). A device tuning in
+holds the lock while its channel is opened and another is closed, which a
+busy disk can make seconds of. What decides whether a connection may open
+always waits for it.
 """
 from __future__ import annotations
 
@@ -122,6 +129,29 @@ class Busy(Exception):
 PRIVATE = "private"
 #: A viewer's *why* when a channel left to private viewers found no memory.
 NO_PRIVATE_MEMORY = "no memory for a private stream"
+
+
+class _Lock:
+    """The restream's lock, reentrant; *done* is called as it is let go of
+    for good, still under it."""
+
+    def __init__(self, done: Callable[[], None]) -> None:
+        self._lock = threading.RLock()
+        self._depth = 0
+        self._done = done
+
+    def __enter__(self) -> "_Lock":
+        self._lock.acquire()
+        self._depth += 1
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        try:
+            if self._depth == 1:
+                self._done()
+        finally:
+            self._depth -= 1
+            self._lock.release()
 
 
 class _WouldOpen:
@@ -446,9 +476,12 @@ class Restreamer:
         self._before_open = before_open
         self.grace = self.GRACE if grace is None else grace
         self._clock = clock
-        self._lock = threading.RLock()
+        self._lock = _Lock(self._picture)
         self._channels: dict[str, Channel] = {}
         self._held: dict[int, Held] = {}
+        #: Each channel with who watches it, and what devices hold, as the
+        #: lock was last let go: replaced whole, never changed.
+        self._seen: tuple[tuple[tuple[Channel, tuple[Viewer, ...]], ...], tuple[Held, ...]] = ((), ())
         self._pools: set[Any] = set()
         self._ids = itertools.count(1)
         self._epoch = 0
@@ -461,6 +494,11 @@ class Restreamer:
         self.on_watch: Callable[[], None] | None = None
         self._thread = threading.Thread(target=self._tick, name="restream", daemon=True)
         self._thread.start()
+
+    def _picture(self) -> None:
+        """(under the lock) What the next readers without it see."""
+        self._seen = (tuple((ch, tuple(ch.viewers)) for ch in self._channels.values()),
+                      tuple(self._held.values()))
 
     def _tell(self, kind: str, ch: Channel | None = None, hidden: bool | None = None,
               **more: Any) -> None:
@@ -524,9 +562,15 @@ class Restreamer:
         """The server's own connections: its channels and what devices hold."""
         return len(self._own(source)) + len(self._helds(source))
 
-    def in_use(self, source: str | None = None) -> int:
-        """The server's own connections (to *source*, else to every one)."""
+    def in_use(self, source: str | None = None, wait: bool = True) -> int:
+        """The server's own connections (to *source*, else to every one).
+        *wait* False: to show, never to decide by - the lock not waited for."""
         # The window adds the sources on an account itself.
+        if not wait:
+            channels, helds = self._seen
+            return (sum((source is None or ch.source == source) and not ch.closed
+                        and ch.session.streaming and not self._app_uses(ch) for ch, _v in channels)
+                    + sum((source is None or h.source == source) and not h.gone for h in helds))
         with self._lock:
             if source is None:
                 return self._count()
@@ -1468,41 +1512,53 @@ class Restreamer:
 
     # -- what is said ----------------------------------------------------------------
 
-    def status(self) -> dict[str, Any]:
-        now = self._clock()
+    def status(self, wait: bool = True) -> dict[str, Any]:
+        """Who watches what now. *wait* False: to show, the lock not waited for."""
+        if not wait:
+            return self._status(*self._seen, self.in_use(wait=False))
         with self._lock:
-            chans = []
-            for ch in self._channels.values():
-                s = ch.session
-                shared = self._app_uses(ch)
-                # The channel the person watches privately is not named:
-                # the page, In use now and the Nerd line read this - nor
-                # one a device watches privately, to anyone.
-                hidden = self._hidden(ch)
-                leader = next((v.broadcast for v in ch.viewers if v.broadcast), "")
-                chans.append({
-                    **({"broadcast": leader} if leader and not hidden else {}),
-                    "source": ch.source, "stream": "" if hidden else ch.stream,
-                    "name": "" if hidden else ch.name, "private": hidden,
-                    "state": s.state, "connections": s.connections + getattr(s.ingest, "connections", 0),
-                    "shared": shared, "since": round(now - ch.opened),
-                    "idle": not ch.viewers and not shared,
-                    "viewers": [{"client": v.client, "since": round(now - v.since),
-                                 "mb": round(v.sent / 1e6, 1), "bytes": v.sent,
-                                 "kind": v.kind if not hidden else "",
-                                 **({"device": v.device} if v.device and not hidden else {})}
-                                for v in ch.viewers]})
-            for h in self._helds():
-                chans.append({
-                    "source": h.source, "stream": "", "name": "" if h.private else h.name,
-                    "private": h.private, "state": "direct" if h.direct else "file",
-                    "connections": 1, "shared": False, "idle": False,
-                    "since": round(now - h.opened),
-                    "viewers": [{"client": h.client, "since": round(now - h.opened),
-                                 "mb": round(h.sent / 1e6, 1), "bytes": h.sent,
-                                 "kind": h.kind if not h.private else "",
-                                 **({"device": h.device} if h.device and not h.private else {})}]})
-            return {"in_use": self._count(), "tuners": self._total(), "channels": chans}
+            self._picture()
+            return self._status(*self._seen, self._count())
+
+    def _status(self, channels: tuple[tuple[Channel, tuple[Viewer, ...]], ...],
+                helds: tuple[Held, ...], in_use: int) -> dict[str, Any]:
+        now = self._clock()
+        chans = []
+        for ch, viewers in channels:
+            if ch.closed:
+                continue
+            s = ch.session
+            shared = self._app_uses(ch)
+            # The channel the person watches privately is not named:
+            # the page, In use now and the Nerd line read this - nor
+            # one a device watches privately, to anyone.
+            hidden = self._hidden(ch)
+            leader = next((v.broadcast for v in viewers if v.broadcast), "")
+            chans.append({
+                **({"broadcast": leader} if leader and not hidden else {}),
+                "source": ch.source, "stream": "" if hidden else ch.stream,
+                "name": "" if hidden else ch.name, "private": hidden,
+                "state": s.state, "connections": s.connections + getattr(s.ingest, "connections", 0),
+                "shared": shared, "since": round(now - ch.opened),
+                "idle": not viewers and not shared,
+                "viewers": [{"client": v.client, "since": round(now - v.since),
+                             "mb": round(v.sent / 1e6, 1), "bytes": v.sent,
+                             "kind": v.kind if not hidden else "",
+                             **({"device": v.device} if v.device and not hidden else {})}
+                            for v in viewers]})
+        for h in helds:
+            if h.gone:
+                continue
+            chans.append({
+                "source": h.source, "stream": "", "name": "" if h.private else h.name,
+                "private": h.private, "state": "direct" if h.direct else "file",
+                "connections": 1, "shared": False, "idle": False,
+                "since": round(now - h.opened),
+                "viewers": [{"client": h.client, "since": round(now - h.opened),
+                             "mb": round(h.sent / 1e6, 1), "bytes": h.sent,
+                             "kind": h.kind if not h.private else "",
+                             **({"device": h.device} if h.device and not h.private else {})}]})
+        return {"in_use": in_use, "tuners": self._total(), "channels": chans}
 
     def holders(self, source: str | None) -> list[dict[str, Any]]:
         """Who holds the server's own connections to *source* (None: to

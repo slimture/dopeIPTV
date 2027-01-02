@@ -133,7 +133,7 @@ class _AccountUseMixin:
                 if not (u.kind == "buffer" and here and u.url == here)]
         source = self._conn_player_source()
         return (*kinds_of(on_accounts(uses, self._conn_accounts()), account),
-                *(["server"] * self._conn_served(source)))
+                *(["server"] * self._conn_served(source, wait=False)))
 
     # -- the playback path's hooks -----------------------------------------------------
 

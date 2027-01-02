@@ -97,6 +97,47 @@ def test_on_watch_hears_who_comes_and_goes(tmp_path):
         _close(r, pool)
 
 
+def test_what_is_only_shown_never_waits_for_a_channel_being_opened(tmp_path):
+    """The window counts once a second: a disk that holds up a device's tune-in
+    never holds the window too - and what it is told is who is there now."""
+    r, pool, _told = _restream(tmp_path, None)
+    busy, go = threading.Event(), threading.Event()
+    try:
+        v = r.watch("p1", "7", URL.format(7), "192.168.1.30", "News", device="Phone",
+                    device_id="d_1")
+        acquire = pool.acquire
+
+        def slow(*a, **k):
+            busy.set()
+            assert go.wait(30)
+            return acquire(*a, **k)
+
+        pool.acquire = slow
+        tunes = threading.Thread(target=r.watch, args=("p1", "8", URL.format(8), "192.168.1.31"))
+        tunes.start()
+        assert busy.wait(30)
+        seen: list = []
+        asks = threading.Thread(target=lambda: seen.extend(
+            (r.in_use(wait=False), r.in_use("p1", wait=False), r.in_use("p2", wait=False),
+             r.status(wait=False))), daemon=True)
+        asks.start()
+        asks.join(10)
+        assert not asks.is_alive(), "it waited for the disk"
+        assert seen[:3] == [1, 1, 0] and seen[3]["in_use"] == 1
+        assert [c["name"] for c in seen[3]["channels"]] == ["News"]
+        v.channel.private = True            # private viewing is never an old picture
+        assert r.status(wait=False)["channels"][0]["name"] == ""
+        go.set()
+        tunes.join(30)
+        assert r.in_use(wait=False) == r.in_use() == 2
+        r.leave(v, at_once=True)
+        assert r.in_use(wait=False) == r.in_use() == 1
+        assert r.status(wait=False) == r.status()
+    finally:
+        go.set()
+        _close(r, pool)
+
+
 def test_a_private_session_is_named_nowhere_and_never_on_the_disk(tmp_path, memory, caplog):
     r, pool, told = _restream(tmp_path, memory)
     caplog.set_level(logging.INFO)

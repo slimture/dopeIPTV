@@ -1023,7 +1023,7 @@ class _ServerMixin(_ServingMixin):
         base = srv.base()
         taken = self._home_taken if self._home_taken != srv.port else 0
         return {"on": True, "running": srv.running, "port": srv.port, "error": self._home_error,
-                "status": srv.restream.status(),
+                "status": srv.restream.status(wait=False),
                 "addresses": srv.addresses(base), "taken": taken, "avoid": avoid}
 
     # -- its port in use -----------------------------------------------------------------------
@@ -1441,7 +1441,7 @@ class _ServerMixin(_ServingMixin):
         srv = self._home
         if srv is None:
             return []
-        st = srv.restream.status()
+        st = srv.restream.status(wait=False)
         lines = [("head", tr("inuse_server", n=st["in_use"], total=srv.total()))]
         for ch in st["channels"]:
             who = ", ".join(v["client"] for v in ch["viewers"]) or "-"

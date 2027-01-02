@@ -380,10 +380,11 @@ class _ConnectionsMixin:
         elif src == self._conn_source():
             led.report(key, self._conn_limit())
 
-    def _conn_served(self, source: str) -> int:
+    def _conn_served(self, source: str, wait: bool = True) -> int:
         """Connections server mode holds to *source*'s account (every source
         on it) for other devices: the app's, as the provider counts them,
-        though not the app's own use."""
+        though not the app's own use. *wait* False where it is only shown:
+        a device tuning in never holds the window (core/restream.in_use)."""
         srv = getattr(self, "_home", None)
         if srv is None:
             return 0
@@ -391,7 +392,7 @@ class _ConnectionsMixin:
             acc = self._conn_accounts()
             key = acc.get(source, source)
             pids = [p for p, k in acc.items() if k == key] or [source]
-            return sum(int(srv.restream.in_use(p)) for p in pids)
+            return sum(int(srv.restream.in_use(p, wait=wait)) for p in pids)
         except Exception:
             return 0
 
@@ -399,7 +400,7 @@ class _ConnectionsMixin:
         """The app's connections to *source*'s account now as its provider
         counts them: its own, and those server mode holds for other
         devices."""
-        return self._conn_own(self._conn_uses(), source) + self._conn_served(source)
+        return self._conn_own(self._conn_uses(), source) + self._conn_served(source, wait=False)
 
     def _conn_count_text(self, source: str) -> str:
         """The one sentence for *source*'s account (core/connections.
@@ -1023,7 +1024,7 @@ class _ConnectionsMixin:
         if active not in by_source and self._conn_limit():
             by_source[active] = []
         for pid, used in by_source.items():
-            served = self._conn_served(pid)
+            served = self._conn_served(pid, wait=False)
             word, values = connections.count_key(len(used) + served, self._conn_cap(pid))
             names = [self._tuner_source_name(p) for p, k in acc.items() if k == pid] or [
                 self._tuner_source_name(pid)]

@@ -498,7 +498,7 @@ class Restream:
         self.idle_only: list[bool] = []
         self.sessions: dict = {}
 
-    def in_use(self, source=None):
+    def in_use(self, source=None, wait=True):
         return len(self.channels) if source in (None, "a") else 0
 
     def make_room(self, source, own, keep=None, idle_only=False):
