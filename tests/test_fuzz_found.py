@@ -779,3 +779,44 @@ def test_a_box_s_transcoding_limit_of_thousands_of_digits_is_none(monkeypatch):
                f"<e2configlimits>{limits}</e2configlimits></e2config></encoder></e2configs>")
         monkeypatch.setattr(c, "get_xml", lambda *a, _x=xml, **k: ET.fromstring(_x))
         assert c._read_transcoder().get("bitrate_limits") == want
+
+
+@pytest.mark.parametrize("bad", ["http://127.0.0.1:99999/x", "http://[", "http://localhost:x/1"])
+def test_a_tuner_s_channel_with_no_readable_address_is_not_the_end_of_the_list(bad, monkeypatch):
+    """A port above 65535, or "http://[", raised ValueError out of the whole
+    lineup: "that is not an HDHomeRun"."""
+    from dopeiptv.providers.hdhomerun import HDHomeRunClient
+    c = HDHomeRunClient("192.168.1.50", "me", "pw")
+    good = {"GuideNumber": "1", "GuideName": "One", "URL": "http://192.168.1.50:5004/auto/v1"}
+    answers = {"/discover.json": {"DeviceID": "1", "LineupURL": bad if "[" in bad else ""}}
+    monkeypatch.setattr(c, "get_json", lambda url, *a, **k: answers.get(
+        url, [{"GuideNumber": "9", "URL": bad}, good]))
+    c.authenticate()
+    assert "One" in [r["name"] for r in c.live_streams()]
+
+
+def test_a_streamdev_channel_with_no_readable_address_is_left_out():
+    """The same of a VDR's list, by way of urlsplit."""
+    from dopeiptv.providers.vdr import parse_m3u
+    got = parse_m3u("#EXTM3U\n#EXTINF:-1,Bad\nhttp://[\n#EXTINF:-1,Two\nhttp://h:3000/2\n")
+    assert [(e["name"], e["url"]) for e in got] == [("Two", "http://h:3000/2")]
+
+
+def test_a_tuner_s_genre_of_another_shape_keeps_its_guide(monkeypatch):
+    """The guide service's "Filter" as a list holding a number raised
+    TypeError out of the whole guide."""
+    import time as clock
+
+    from dopeiptv.providers.hdhomerun import HDHomeRunClient
+    c = HDHomeRunClient("192.168.1.50")
+    now = int(clock.time())
+    shows = [{"StartTime": now + i * 60, "EndTime": now + i * 60 + 60, "Title": f"P{i}", "Filter": f}
+             for i, f in enumerate((["News", 5], "News", 5, None, ["Movies"]))]
+    c._device = {"DeviceAuth": "x"}
+    c._by_id = {1: {"epg_channel_id": "2.1", "name": "Two"}}
+    monkeypatch.setattr(c, "get_json", lambda *a, **k: {})
+    monkeypatch.setattr(c.session, "get", lambda *a, **k: types.SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: [{"GuideNumber": "2.1", "Guide": shows}]))
+    got = c._guide(None)
+    assert all(f"<title>P{i}</title>".encode() in got for i in range(5))
+    assert b"<category>News, 5</category>" in got and b"<category>Movies</category>" in got

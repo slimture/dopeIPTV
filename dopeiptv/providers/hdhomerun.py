@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from ..core.log import log
 from ..i18n import tr
 from . import device_urls
-from .boxes import BoxClient, _number, build_xmltv, clean_text
+from .boxes import BoxClient, _number, build_xmltv, clean_text, items
 
 GUIDE_API = "https://api.hdhomerun.com/api/guide.php"
 DISCOVER_PORT = 65001
@@ -57,8 +57,11 @@ class HDHomeRunClient(BoxClient):
         url = str(getattr(self, "_device", {}).get("LineupURL") or "")
         # A device behind NAT or a container names an address of its own;
         # the one the user typed is the one that answers.
-        if url.startswith(("http://", "https://")):
+        try:
             path = urlsplit(url)
+        except ValueError:
+            return self.url("/lineup.json")
+        if url.startswith(("http://", "https://")):
             return self.url(path.path + (f"?{path.query}" if path.query else ""))
         return self.url("/lineup.json")
 
@@ -70,12 +73,13 @@ class HDHomeRunClient(BoxClient):
         try:
             u = urlsplit(url)
             host = (u.hostname or "").lower()
+            port = u.port
             mine = urlsplit(self.server).hostname or ""
         except ValueError:
             return url
         if not mine or not (host in ("localhost", "0.0.0.0", "::", "::1") or host.startswith("127.")):
             return url
-        netloc = (f"[{mine}]" if ":" in mine else mine) + (f":{u.port}" if u.port else "")
+        netloc = (f"[{mine}]" if ":" in mine else mine) + (f":{port}" if port else "")
         return u._replace(netloc=netloc).geturl()
 
     def _load(self) -> tuple[list[dict], list[dict]]:
@@ -168,7 +172,7 @@ class HDHomeRunClient(BoxClient):
                                    "title": clean_text(p.get("Title")),
                                    "subtitle": clean_text(p.get("EpisodeTitle")),
                                    "desc": clean_text(p.get("Synopsis"), True),
-                                   "category": ", ".join(p.get("Filter") or [])})
+                                   "category": ", ".join(clean_text(f) for f in items(p.get("Filter")))})
             if progress:
                 progress(min(99, (step + 1) * 100 // self.GUIDE_STEPS))
             start = begins or ends

@@ -31,7 +31,7 @@ from dopeiptv.providers.tvheadend import TvheadendClient
 from dopeiptv.providers.vdr import VdrClient
 from tests import fuzz_util as fz
 from tests.test_boxes import dreambox_routes, hdhr_routes, openwebif_routes, tvh_routes
-from tests.test_home_backends import NextPVR, dvb_routes, myth_routes, vdr_routes
+from tests.test_home_backends import STREAMDEV_M3U, NextPVR, dvb_routes, myth_routes, vdr_routes
 from tests.test_media_servers import TOKEN, UID, jellyfin_routes, plex_routes
 from tests.test_satip import SERVER_M3U, description
 
@@ -334,3 +334,31 @@ def test_stable_ids_that_hash_alike_take_linear_time(monkeypatch):
         monkeypatch.setattr(boxes, "zlib", types.SimpleNamespace(
             crc32=lambda data: 0x7FFFFFFF if int(data[1:]) % 3 == 0 else 12345))
         assert [boxes.stable_id(f"k{i}", runs) for i in range(300)] == want
+
+
+def test_fuzz_tuner_and_streamdev_rows():
+    """A tuner's lineup and streamdev's list, whatever a row says: a row that
+    cannot be read is left out, and nothing is raised - the rest is shown."""
+    lineup = hdhr_routes([])["/lineup.json"]
+    ports = ("http://127.0.0.1:99999/x", "http://[", "http://localhost:x/1", "http://[::1]:5004/auto/v1")
+
+    def make(rng: random.Random) -> object:
+        rows = fz.mutate_json(rng, lineup)
+        if isinstance(rows, list) and rng.random() < 0.5:
+            rows = [*rows, {"GuideNumber": "9", "GuideName": "X", "URL": rng.choice(ports)}]
+        return rows
+
+    def tuner(rows: object) -> list:
+        c = HDHomeRunClient(BASE, "me", "pw")
+        c.get_json = lambda *a, **k: rows
+        channels, recordings = c._load()
+        c._take(channels, recordings)
+        return channels
+    fz.fuzz("hdhomerun-rows", tuner, make)
+
+    def streamdev(text: str) -> list:
+        c = VdrClient(BASE)
+        c._streamdev, c._m3u = BASE, text.encode("utf-8", "surrogatepass") or b"\n"
+        return c._streamdev_channels()
+    fz.fuzz("streamdev-rows", streamdev, lambda rng: fz.decoded(fz.mutate_text(rng, STREAMDEV_M3U, tokens=(
+        "#EXTINF:", ",", '"', "\n", "[", "]", "://", ":", "http://[", "/", "#EXTGRP:"))))

@@ -167,7 +167,10 @@ def with_login(url: str, user: str, password: str) -> str:
     a basic one."""
     if not user:
         return url
-    u = urlsplit(url)
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return url          # "http://[": no address, and no reason to lose the whole list
     host = u.netloc.rsplit("@", 1)[-1]
     auth = quote(user, safe="") + (":" + quote(password, safe="") if password else "")
     return urlunsplit((u.scheme, f"{auth}@{host}", u.path, u.query, u.fragment))

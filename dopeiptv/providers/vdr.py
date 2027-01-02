@@ -84,6 +84,11 @@ def parse_m3u(text: str) -> list[dict]:
         elif line.startswith("#EXTGRP:"):
             group = line[len("#EXTGRP:"):].strip()
         elif not line.startswith("#"):
+            try:
+                urlsplit(line)
+            except ValueError:
+                pending = None          # "http://[": that channel left out, not the list
+                continue
             entry = pending or {"name": "", "group": "", "logo": "", "tvg_id": ""}
             entry["url"] = line
             entry["group"] = entry["group"] or group
