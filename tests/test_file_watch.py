@@ -97,7 +97,12 @@ def test_what_was_private_once_is_not_named_when_private_viewing_ends(monkeypatc
     w.end(row)                                          # private as it ended alone
     on[0] = False
     assert said(w) == hidden
-    now[0] += fw.LINGER_S
+    w, now, _told = _watch()
+    w.begin(PHONE, "192.0.2.1", film)
+    on[0] = True
+    w.begin(PHONE, "192.0.2.1", film)                   # private as a piece began alone
+    on[0] = False
+    assert said(w) == hidden
     w, now, _told = _watch()
     w.begin(PHONE, "192.0.2.1", film)
     on[0] = True
