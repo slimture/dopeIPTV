@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PyQt6 import sip
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
@@ -58,6 +58,9 @@ class DeviceList(QWidget):
     """The rows. *devices* says what to show, *rename* (the new name) and
     *take_off* (a device's id) are the window's."""
 
+    #: Read again, whether or not a row changed.
+    drawn = pyqtSignal()
+
     def __init__(self, devices: Callable[[], list[sync_devices.Device]],
                  rename: Callable[[str], None], take_off: Callable[[str], None],
                  parent: QWidget | None = None) -> None:
@@ -73,6 +76,10 @@ class DeviceList(QWidget):
     def refresh(self) -> None:
         if sip.isdeleted(self):
             return
+        self._draw()
+        self.drawn.emit()
+
+    def _draw(self) -> None:
         devs = self._devices()
         key = tuple((d.ident, shown_name(d), facts(d)) for d in devs)
         if key == self._key:

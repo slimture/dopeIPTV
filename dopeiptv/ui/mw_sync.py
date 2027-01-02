@@ -43,7 +43,7 @@ from PyQt6.QtWidgets import (
     QApplication, QLabel, QPushButton, QVBoxLayout,
 )
 
-from ..core import build_check, offline, outside_text, sync, sync_devices, sync_pair
+from ..core import build_check, offline, sync, sync_devices, sync_pair
 from ..core.log import log
 from ..core.workers import run_async
 from .notices import hub_of
@@ -877,6 +877,7 @@ class _SyncMixin:
     def _sync_rename(self, name: str) -> None:
         """This computer's name among the devices, "" for none of its own:
         the others have it after the round that follows."""
+        from ..core import outside_text
         name = outside_text.clean(name, sync_devices.NAME_MAX)
         if name == sync_devices.own_name(self.settings):
             return
@@ -996,13 +997,11 @@ class _SyncMixin:
         devices.shown_if(devices.widget(rows, "sync devices phone tablet tv computer name"),
                          self._sync_on)
         devices.shown_if(devices.note(tr("sync_dev_note")).parentWidget(), self._sync_on)
-
-        def again() -> None:
-            if not sip.isdeleted(devices):
-                rows.refresh()
-                devices.refresh()
-        self._sync_signals.changed.connect(again)
-        again()
+        # The rows' own methods: a function of this page's would be held, and
+        # the rows with it, after Settings is closed.
+        rows.drawn.connect(devices.refresh)
+        self._sync_signals.changed.connect(rows.refresh)
+        rows.refresh()
         # What dopeiptv.org gets, in plain words, whether sync is on or off.
         page.card(tr("sync_privacy_title")).note(tr("sync_privacy"))
 

@@ -16,8 +16,6 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import outside_text
-
 CATEGORY = "devices"
 #: An entry is written again once it is this old, in a round run anyway -
 #: and one of its own further ahead than this was made by a wrong clock.
@@ -40,6 +38,11 @@ SYSTEM_NAMES = {"linux": "Linux", "macos": "Mac", "windows": "Windows"}
 _ID = re.compile(r"[0-9a-f]{16}")
 
 
+def _clean(text: Any, limit: int) -> str:
+    from . import outside_text      # not at the start, which reads this module
+    return outside_text.clean(text, limit)
+
+
 def new_id() -> str:
     return secrets.token_hex(8)
 
@@ -50,8 +53,8 @@ def ident_of(value: Any) -> str:
 
 
 def value_of(name: str, kind: str, platform: str, version: str) -> dict[str, str]:
-    return {"n": outside_text.clean(name, NAME_MAX), "k": kind, "p": platform,
-            "a": outside_text.clean(version, VERSION_MAX)}
+    return {"n": _clean(name, NAME_MAX), "k": kind, "p": platform,
+            "a": _clean(version, VERSION_MAX)}
 
 
 @dataclass(frozen=True)
@@ -65,7 +68,7 @@ class Mine:
 
 def own_name(settings: Any) -> str:
     """The name the person gave this device, "" for none."""
-    return outside_text.clean(settings.value(K_NAME, ""), NAME_MAX)
+    return _clean(settings.value(K_NAME, ""), NAME_MAX)
 
 
 def value_here(settings: Any, system: str, kind: str = "computer") -> dict[str, str]:
@@ -138,8 +141,8 @@ def read(entries: dict[str, Any], own: str, now: int) -> list[Device]:
         seen = max(0, min(int(e["t"]), now))
         ago = now - seen
         found.append(Device(
-            ident, outside_text.clean(v.get("n"), NAME_MAX), _word(v.get("k"), KINDS),
-            _word(v.get("p"), PLATFORMS), outside_text.clean(v.get("a"), VERSION_MAX),
+            ident, _clean(v.get("n"), NAME_MAX), _word(v.get("k"), KINDS),
+            _word(v.get("p"), PLATFORMS), _clean(v.get("a"), VERSION_MAX),
             seen, None if ago < RECENT_S else ago // 86_400, ident == own))
     found.sort(key=lambda d: (not d.own, -d.seen, d.ident))
     return found[:SHOWN_MAX]

@@ -75,8 +75,9 @@ TOTAL_S = 1.8
 #: drew on a thread of its own and wrote its diary (media/show_thread,
 #: media/frame_pace, media/play_log), some three milliseconds. 442 once the
 #: window says who the home server plays for (ui/mw_serving, core/file_watch).
+#: 443 once sync kept a list of the devices (core/sync_devices).
 MODULES = 680
-OWN_MODULES = 442
+OWN_MODULES = 443
 
 _CHILD = r"""
 import os, sys, time

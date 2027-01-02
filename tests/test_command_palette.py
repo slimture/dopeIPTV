@@ -449,8 +449,10 @@ tmp = tempfile.mkdtemp()
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, tmp)
 s = QSettings(os.path.join(tmp, "s.ini"), QSettings.Format.IniFormat)
 s.setValue("nerd_enabled", "false")
-from dopeiptv.core import nerd, privacy
+from dopeiptv.core import missing, nerd, privacy
 nerd.install(s)
+# What the computer lacks is looked up a while after the start and adds rows of its own.
+missing.applies = lambda *a, **k: False
 from dopeiptv.core.stores import PlaylistStore
 from dopeiptv.i18n import tr
 from dopeiptv.providers.client import DemoClient
