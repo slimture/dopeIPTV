@@ -298,3 +298,167 @@ if len(read) != 1:
 print(failed)
 end()
 """, tmp_path)
+
+
+def test_nothing_is_stored_while_a_question_stands(tmp_path):
+    """A switch that asks first is on while its question stands. A field
+    changed just before it had started the window's change timer, which
+    stored the switch and put it in force - devices on the internet let in -
+    before the person had answered. Every switch of every page is turned on
+    here with such a change waiting, its own question really open."""
+    _child(r"""
+from dopeiptv.core import wireguard
+from dopeiptv.services import home_server, server_library
+REAL = QDialog.exec
+wireguard.program = lambda *a, **k: "/bin/true"
+applied = []
+for name in ("_server_apply", "_server_remote_apply", "_remote_apply", "_events_apply", "_cast_rx_apply"):
+    setattr(w, name, lambda *a, **k: applied.append(1))
+SHARE = server_library.K_VIDEO_LIMIT
+s.setValue("nerd_enabled", "true")
+s.setValue(server_library.K_ON, "true")
+asked, now = [], []
+
+
+def snap():
+    return {k: str(s.value(k)) for k in s.allKeys()}
+
+
+def answer(dialog):
+    # The question is up: the timer a change started runs out under it.
+    def under():
+        before, n = snap(), len(applied)
+        timer = next(t for t in settings_window[0].findChildren(QTimer)
+                     if t.isSingleShot() and t.interval() == 350)
+        timer.timeout.emit()
+        if snap() != before or len(applied) != n:
+            failed.append(f"stored under {now[-1]}: {set(snap().items()) ^ set(before.items())}")
+        if not timer.isActive():
+            failed.append(f"{now[-1]}: the other change is no longer waited for")
+        asked.append(now[-1])
+        dialog.reject()
+    QTimer.singleShot(0, under)
+    return REAL(dialog)
+
+
+message_box.MessageDialog.exec = answer
+settings_window = []
+
+
+def step(dialog, shell):
+    settings_window[:] = [dialog]
+    for p in list(shell.pages):
+        page_of(shell, p.key)
+    for key in ("home_server", *(p.key for p in shell.pages if p.key != "home_server")):
+        for box in page_of(shell, key).findChildren(QAbstractButton):
+            if not box.isCheckable() or not box.accessibleName() or type(box).__name__ != "ToggleSwitch":
+                continue
+            was = box.isChecked()
+            now.append(f"{key}: {box.accessibleName()}")
+            if was:
+                box.blockSignals(True)
+                box.setChecked(False)
+                box.blockSignals(False)
+            n = len(asked)
+            stored = snap()
+            if key == "home_server" and box.accessibleName() in KEYS:
+                s.setValue(KEYS[box.accessibleName()], "false")
+            box.setChecked(True)
+            if len(asked) > n and box.isChecked():
+                failed.append(f"{now[-1]}: on after No")
+            box.blockSignals(True)
+            box.setChecked(was)
+            box.blockSignals(False)
+            for k, v in stored.items():
+                s.setValue(k, v)
+
+
+from dopeiptv.core import remote_find
+from dopeiptv.i18n import tr
+from dopeiptv.services import server_dlna
+KEYS = {tr("nerd_server"): home_server.K_ON, tr("srv_router"): remote_find.K_ROUTER,
+        tr("srv_away"): remote_find.K_REMOTE, tr("srv_lib"): server_library.K_ON,
+        tr("srv_dlna"): server_dlna.K_DLNA, tr("srv_wg"): wireguard.K_ON}
+visit("home_server", step)
+print("asked", sorted(asked))
+missed = {f"home_server: {name}" for name in KEYS} - set(asked)
+if missed:
+    failed.append(f"not asked: {missed}")
+print(failed)
+end()
+""", tmp_path)
+
+
+def test_the_change_before_a_question_is_stored_once_it_is_answered(tmp_path):
+    """The number typed just before is stored after a No - the switch is
+    not; and the window closed under the question never stores it either."""
+    _child(r"""
+from dopeiptv.services import home_server, server_dlna, server_library
+REAL = QDialog.exec
+for name in ("_server_apply", "_server_remote_apply"):
+    setattr(w, name, lambda *a, **k: None)
+s.setValue(home_server.K_ON, "true")
+s.setValue(home_server.K_OPEN, home_server.OPEN_OFF)
+s.setValue(server_library.K_ON, "true")
+closing = [False]
+
+
+def typed():
+    return "6000" if closing[0] else "5000"
+
+
+def answer(dialog):
+    def under():
+        timer.timeout.emit()
+        if server_dlna.is_on(s) or s.value(server_library.K_VIDEO_LIMIT) == typed():
+            failed.append("stored under the question")
+        if closing[0]:
+            window[0].reject()              # Settings closed from elsewhere
+            if server_dlna.is_on(s):
+                failed.append("stored as Settings closed")
+        dialog.reject()
+    QTimer.singleShot(0, under)
+    return REAL(dialog)
+
+
+message_box.MessageDialog.exec = answer
+window = []
+
+
+def step(dialog):
+    global timer
+    window[:] = [dialog]
+    page = page_of(dialog.findChild(SettingsShell), "home_server")
+    timer = next(t for t in dialog.findChildren(QTimer) if t.isSingleShot() and t.interval() == 350)
+    from dopeiptv.i18n import tr
+    limit = next(b for b in page.findChildren(QSpinBox) if b.accessibleName() == tr("srv_video_limit"))
+    dlna = next(b for b in page.findChildren(QAbstractButton) if b.accessibleName() == tr("srv_dlna"))
+    limit.setValue(int(typed()))
+    if not timer.isActive():
+        failed.append("no change waits")
+    dlna.setChecked(True)
+    if dlna.isChecked():
+        failed.append("on after No")
+    if not closing[0]:
+        settled(dialog)
+        if s.value(server_library.K_VIDEO_LIMIT) != "5000" or server_dlna.is_on(s):
+            failed.append(f"after No: {s.value(server_library.K_VIDEO_LIMIT)}, {s.value(server_dlna.K_DLNA)}")
+        dialog.reject()
+
+
+from PyQt6.QtWidgets import QSpinBox
+
+
+def really(dialog):
+    QTimer.singleShot(0, lambda: step(dialog))
+    return REAL(dialog)
+
+
+QDialog.exec = really
+for closing[0] in (False, True):
+    w.open_settings(at_page="home_server")
+if s.value(server_library.K_VIDEO_LIMIT) != "6000" or server_dlna.is_on(s):
+    failed.append(f"closed: {s.value(server_library.K_VIDEO_LIMIT)}, {s.value(server_dlna.K_DLNA)}")
+print(failed)
+end()
+""", tmp_path)

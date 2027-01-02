@@ -1458,7 +1458,16 @@ class _SettingsMixin:
         live = QTimer(d)
         live.setSingleShot(True)
         live.setInterval(350)
-        live.timeout.connect(lambda: current_profile() and commit())
+
+        def due() -> None:
+            # Never while a question stands: a switch that asks first is on
+            # until it is answered, and would be stored without a yes.
+            from . import message_box
+            if message_box.asking():
+                live.start()
+            elif current_profile():
+                commit()
+        live.timeout.connect(due)
 
         def soon(*_a) -> None:
             if current_profile():

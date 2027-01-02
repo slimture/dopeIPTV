@@ -40,7 +40,7 @@ from typing import Sequence
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
@@ -464,6 +464,12 @@ def run(dialog: MessageDialog) -> int | None:
         # Asked and answered: gone, not a child of its parent for the rest
         # of the session (docs/PERFORMANCE.md).
         dialog.deleteLater()
+
+
+def asking() -> bool:
+    """Whether a question stands: Settings stores nothing meanwhile, since
+    a switch that asks first is already on while it does."""
+    return any(isinstance(w, MessageDialog) and w.isVisible() for w in QApplication.topLevelWidgets())
 
 
 # -- messages ---------------------------------------------------------------------------
