@@ -11,8 +11,13 @@ from __future__ import annotations
 
 import os
 import time
+from http.client import IncompleteRead
 
+import pytest
+
+from dopeiptv.core.recording import RecordingManager
 from dopeiptv.services import server_library as sl
+from dopeiptv.services import server_rec
 from dopeiptv.services import server_xtream_lib as xl
 from dopeiptv.services import server_xtream_vod as xv
 from tests.test_server_library import _share, _tree, _walked
@@ -280,3 +285,35 @@ def test_a_server_with_no_source_offers_its_files_alone(xt, tmp_path, monkeypatc
     heat = next(f for f in _api(home, login, action="get_vod_streams") if f["name"] == "Heat")
     status, _h, body = _get(home, f"/movie/{login[0]}/{login[1]}/{heat['stream_id']}.mkv")
     assert status == 200 and body == b"H" * 4000
+
+
+def _cut_short(monkeypatch, change):
+    """What a read has sent when *change* is done after its first KiB."""
+    write, sent = server_rec.write_media, []
+    monkeypatch.setattr(server_rec, "CHUNK", 1024)
+    monkeypatch.setattr(server_rec, "ALIVE_S", 0.0)
+
+    def one(h, chunk):
+        write(h, chunk)
+        sent.append(len(chunk))
+        if len(sent) == 1:
+            change()
+    monkeypatch.setattr(server_rec, "write_media", one)
+    return sent
+
+
+def test_a_recording_hidden_while_it_plays_ends_and_is_not_played_anew(xt, tmp_path, monkeypatch):
+    home, api, *_rest = xt
+    media, _kids = _shared(api, tmp_path)
+    login = _login(api)
+    heat = next(f for f in _api(home, login, action="get_vod_streams") if f["name"] == "Heat")
+    at = f"/movie/{login[0]}/{login[1]}/{heat['stream_id']}.mkv"
+    film = str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")
+    keep = RecordingManager.__new__(RecordingManager)
+    sent = _cut_short(monkeypatch, lambda: keep.set_hidden(film, True))     # no walk has seen it
+    with pytest.raises(IncompleteRead):
+        _get(home, at)
+    assert sent == [1024]
+    assert _get(home, at)[0] == 404
+    keep.set_hidden(film, False)
+    assert _get(home, at)[0] == 200

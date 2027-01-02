@@ -587,17 +587,16 @@ class Dlna:
         entry = tree.nodes.get(iid)
         it: Any = entry.item if entry is not None else None
         folder = tree.snap.folder(it.fid) if it is not None else None
-        if entry is None or folder is None or not _inside(folder.path, it.path):
+        from .server_library import may_read, played
+        server, api, own = self.server, self.server.api, home_gate.own_address(h)
+        if entry is None or folder is None or not _inside(folder.path, it.path) \
+                or not may_read(api, None, it):
             h._text(404, "not found")
             return
-        from .server_library import played, shelf_of
-        server, api, fid, own = self.server, self.server.api, it.fid, home_gate.own_address(h)
 
         def alive() -> bool:
-            """DLNA still on, the device still let in, the folder still shared."""
-            shelf = shelf_of(api) if server.api is api else None
-            return (shelf is not None and self.allowed(who, own)
-                    and shelf.snapshot().folder(fid) is not None)
+            """DLNA still on, the device still let in, the file still shared."""
+            return server.api is api and self.allowed(who, own) and may_read(api, None, it)
         h._idle_limit(ANSWER_S)
         log.debug("server: a DLNA device reads a shared file")
         try:

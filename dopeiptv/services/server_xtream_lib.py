@@ -362,20 +362,21 @@ def play(handler: Any, server: Any, out: Any, login: Any, path_kind: str, n: int
             return False
         ep = episode(server, out, login, n)
         it, folder = (ep[1], ep[2]) if ep is not None else (None, None)
-    if it is None or folder is None or not _inside(folder.path, it.path):
+    api, dev = server.api, login.dev
+    if it is None or folder is None or not _inside(folder.path, it.path) \
+            or not lib.may_read(api, dev, it):
         raise Refused(404, "no such title")
-    api, dev, fid = server.api, login.dev, it.fid
 
     def alive() -> bool:
         """The output still on, the login neither revoked nor changed, the
-        file's folder still shared for it."""
+        file still shared for it."""
         if server.api is not api or not getattr(server.config, "xtream", False):
             return False
         now = api.store.get(dev.id)
         if now is None or now.token_sha256 != dev.token_sha256:
             return False
         seen = _seen(server, login)
-        return seen is not None and fid in seen[2]
+        return seen is not None and it.fid in seen[2] and lib.may_read(api, dev, it)
     handler._idle_limit(30.0)
     if method != "HEAD":
         log.info("server: an Xtream login plays a shared file")

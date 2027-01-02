@@ -553,10 +553,12 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
         raise Refused(404, "no such play")
     owner = api.store.get(play.device_id)
     what: Played | None = None
+    shared: Any = None
     try:
         if play.iid.startswith("l_"):
             from . import server_library
-            what = server_library.played(api, server_library._item(api, owner, play.iid)[1])
+            shared = server_library._item(api, owner, play.iid)[1]
+            what = server_library.played(api, shared)
         elif play.iid.startswith("rec:"):
             rec = _recording(api, owner, play.iid[4:])
             what = Played(rec.path, rec.title)
@@ -565,7 +567,7 @@ def media(h: Any, server: Any, api: Any, method: str, who: str, rest: str) -> No
         raise
     plays.touch(play)
     head = method == "HEAD"
-    alive = _alive(api, play)
+    alive = _alive(api, play, shared)
     sub = SUBS.fullmatch(name)
     if sub is not None:
         if head:
@@ -655,13 +657,17 @@ def _beside(api: Any, play: Any, t: Any) -> tuple[Any, ...]:
     return t.cues
 
 
-def _alive(api: Any, play: Any) -> Callable[[], bool]:
-    from . import server_rec
+def _alive(api: Any, play: Any, shared: Any = None) -> Callable[[], bool]:
+    """Whether *play* may be read on; *shared* the library's file it plays."""
+    from . import server_library, server_rec
     from . import server_transcode as st
     plays = st.plays_of(api)
 
     def alive() -> bool:
-        if play.ended or api.store.get(play.device_id) is None:
+        dev = api.store.get(play.device_id)
+        if play.ended or dev is None:
+            return False
+        if shared is not None and not server_library.may_read(api, dev, shared):
             return False
         if play.iid.startswith("rec:") \
                 and not server_rec.may_read_on(api, play.device_id, play.path):

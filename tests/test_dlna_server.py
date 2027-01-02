@@ -15,15 +15,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from http.client import IncompleteRead
 from types import SimpleNamespace
 
 import pytest
 
 from dopeiptv.core import backup, sync
+from dopeiptv.core.recording import RecordingManager
 from dopeiptv.services import home_server as hs
 from dopeiptv.services import server_dlna as sd
 from tests.test_server_api import OPENER, FakeSettings
-from tests.test_server_xtream_lib import _shared
+from tests.test_server_xtream_lib import _cut_short, _shared
 from tests import test_server_xtream_vod as base
 
 xt = base.xt
@@ -541,3 +543,20 @@ def test_a_song_s_cover_from_its_folder_or_inside_it_never_online(xt, tmp_path, 
     read: list = []
     monkeypatch.setattr(audiotags, "read_tags", lambda path, want_cover=False: read.append(path) or ({}, None))
     assert _ask(home, _art_path(_arts(two)[0][1]))[0] == 404 and not read
+
+
+def test_a_recording_hidden_while_a_tv_plays_it_ends_and_is_not_played_anew(xt, tmp_path, monkeypatch):
+    home, api, *_rest = xt
+    media, _kids = _shared(api, tmp_path)
+    _door(home)
+    heat = _browse(home, _child(home, _child(home, "0", "media"), "Movies"))[0][0]
+    at = "/" + heat.find("d:res", NS).text.split("/", 3)[3]
+    film = str(media / "Films" / "Heat (1995)" / "Heat.1995.1080p.BluRay.mkv")
+    keep = RecordingManager.__new__(RecordingManager)
+    sent = _cut_short(monkeypatch, lambda: keep.set_hidden(film, True))     # no walk has seen it
+    with pytest.raises(IncompleteRead):
+        _ask(home, at)
+    assert sent == [1024]
+    assert _ask(home, at)[0] == 404
+    keep.set_hidden(film, False)
+    assert _ask(home, at)[0] == 200

@@ -372,6 +372,30 @@ def test_a_kids_browser_sees_the_folders_for_kids_alone(shared, served):
 
 # -- media and the logs ---------------------------------------------------------------------------
 
+def test_a_browser_s_read_of_a_shared_file_ends_as_it_is_hidden_or_no_longer_shared(shared):
+    from types import SimpleNamespace
+
+    from dopeiptv.core.recording import RecordingManager
+    api, settings, _media, _kids = shared
+    grown, kid = (api.store.get(base._pair(api, "watch", kids=k)[1]) for k in (False, True))
+    it = next(f for f in api.library.snapshot().films if f.title == "Heat")
+    api.library_plays = SimpleNamespace(touch=lambda _play: None)
+
+    def alive(dev):
+        play = SimpleNamespace(ended=False, device_id=dev.id, iid=it.iid, path=it.path)
+        return web_play._alive(api, play, it)()
+    assert alive(grown) and not alive(kid), "the folder is not one for kids"
+    keep = RecordingManager.__new__(RecordingManager)
+    assert keep.set_hidden(it.path, True) and not alive(grown)
+    assert keep.set_hidden(it.path, False) and alive(grown)
+    lib._share(settings, on=False)
+    api.library.look()
+    end = time.monotonic() + 10
+    while api.library.on and time.monotonic() < end:
+        time.sleep(0.01)
+    assert not alive(grown)
+
+
 def _clip(path, vcodec="libx264", acodec="aac", seconds=6, fmt=None):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
