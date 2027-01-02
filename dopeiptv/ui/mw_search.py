@@ -11,6 +11,8 @@ the list filters the list shown, the sidebar's finds categories.
 """
 from __future__ import annotations
 
+from functools import partial
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QListWidgetItem
 
@@ -78,7 +80,7 @@ class _SearchMixin:
                 self._load_categories()   # restore the normal category list
                 return
             self._ensure_search_index(
-                self.mode, lambda idx: self._render_cat_search(q, idx))
+                self.mode, partial(self._cat_search_came, self.mode, q))
         elif self.mode in ("fav", "watchlist", "watched", "rec", "history",
                            "local"):
             # Folder/list sections have no provider categories to rank, so the
@@ -87,6 +89,12 @@ class _SearchMixin:
                 self._apply_filter()
             else:
                 self._render_item_search(q)
+
+    def _cat_search_came(self, mode: str, q: str, idx: dict) -> None:
+        """Drawn only where it was asked for, and while that is still what
+        the box says: another place has a column of its own by now."""
+        if mode == self.mode and q == self.cat_search.text().strip().lower():
+            self._render_cat_search(q, idx)
 
     def _render_item_search(self, q: str) -> None:
         kind = self._content_kind()
@@ -112,7 +120,10 @@ class _SearchMixin:
         """Fetch every channel of *mode* once (grouped by category_id) so the
         search can rank categories by how many of their channels match. Cached
         per mode for the session; rebuilt when categories reload."""
-        cached = self._search_index_cache.get(mode)
+        # A new one for each source, profile and refresh: what was asked for
+        # before says nothing about the one after.
+        cache = self._search_index_cache
+        cached = cache.get(mode)
         if cached is not None:
             cb(cached)
             return
@@ -139,10 +150,15 @@ class _SearchMixin:
             return idx
 
         def done(idx) -> None:
-            self._search_index_cache[mode] = idx
-            cb(idx)
+            if cache is self._search_index_cache:
+                cache[mode] = idx
+                cb(idx)
 
-        run_async(self.pool, build, done, lambda _m: cb({}))
+        def fail(_m) -> None:
+            if cache is self._search_index_cache:
+                cb({})
+
+        run_async(self.pool, build, done, fail)
 
     def _render_cat_search(self, q: str, idx: dict) -> None:
         results = []

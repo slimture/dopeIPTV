@@ -78,10 +78,14 @@ class _RemindersMixin:
         if sid is None:
             return
 
+        client, kept = self.client, self.reminders
+
         def work():
-            return self.client.short_epg(sid, limit=4)
+            return client.short_epg(sid, limit=4)
 
         def done(epg):
+            if self.reminders is not kept:
+                return                  # another source's or profile's by now
             now = time.time()
             for e in (epg or []):
                 try:

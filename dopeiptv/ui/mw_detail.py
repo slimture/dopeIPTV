@@ -597,6 +597,8 @@ class _DetailMixin:
                 self._full_catalog = items
                 self._full_catalog_used = time.monotonic()
                 self._full_catalog_gone = None
+            else:
+                items = []              # another source by now: not its titles
             callback(items)
 
         run_async(self.pool, fetch, done, lambda _e: callback([]))
@@ -710,7 +712,9 @@ class _DetailMixin:
 
         def past() -> bool:
             # Another row picked meanwhile: nothing asked for this one.
-            return gen != self._epg_gen or key != self._current_key
+            # Nor another source's, where its number is another channel.
+            return (gen != self._epg_gen or key != self._current_key
+                    or client is not self.client)
 
         def fetch():
             # Many providers' short_epg returns only 2-3 entries even when the
@@ -739,8 +743,8 @@ class _DetailMixin:
         def ask() -> None:
             if not past():
                 run_async(self.pool, fetch,
-                          lambda e: None if e is None else self._show_epg(e, key),
-                          lambda _: self._epg_error(key))
+                          lambda e: None if e is None or past() else self._show_epg(e, key),
+                          lambda _: None if past() else self._epg_error(key))
 
         # At once for a row picked by itself; while they are run through,
         # once the person stops - two requests for every row passed kept the
@@ -787,14 +791,17 @@ class _DetailMixin:
         if cached is not None:
             self._show_media_info(cached, key)
             return
+        client = self.client
         if kind == "vod":
             fetch = lambda: (
-                self.client.vod_info(mid) or {}).get("info") or {}
+                client.vod_info(mid) or {}).get("info") or {}
         else:
             fetch = lambda: (
-                self.client.series_info(mid) or {}).get("info") or {}
+                client.series_info(mid) or {}).get("info") or {}
 
         def done(info):
+            if client is not self.client:
+                return                  # its number is another title here
             if not isinstance(info, dict):
                 info = {}
             # Kept only with something in it: an answer of nothing - a

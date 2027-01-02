@@ -1514,6 +1514,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         self.xmltv = XmltvGuide(self.client, None, cache_path=None,
                                 progress_cb=self._guide_progress(0))
         self._guide_source_changed()
+        self._close_person_page()
         self._sp_source_changed()
         self._pf_source_changed()
         self._place_series_source_changed()
@@ -1639,6 +1640,7 @@ class MainWindow(CoversScreen, _SettingsMixin, _TraktMixin, _RecordingMixin,
         # it means nothing for this one.
         self._recent_cache = {}
         self._guide_source_changed()    # the old source's guide goes
+        self._close_person_page()       # the old source's films with an actor
         self._sp_source_changed()       # and a series' page of it
         self._pf_source_changed()       # the Movies place and a film's page
         self._place_series_source_changed()   # the Series place's rows

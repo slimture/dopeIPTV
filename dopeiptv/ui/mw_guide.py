@@ -485,6 +485,7 @@ class _GuideMixin:
         if self._guide_page_showing():
             self._close_guide_page()
             self._check_nav(self._nav_key_for_mode(self.mode))
+        self._guide_gen += 1            # channels asked for, still on their way, are the old one's
         self._drop_guide_grid()
 
     # -- theme and language -------------------------------------------------------

@@ -205,6 +205,8 @@ class _CommandsMixin:
         client = self.client
 
         def done(rows: Any) -> None:
+            if client is not self.client:
+                return                  # the source changed meanwhile
             # Only what the lists show, as by number and from the phone:
             # none from a hidden category, or a locked one while locked.
             it = find_channel(self._chno_rows(list(rows or [])), name)
