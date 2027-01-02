@@ -567,11 +567,21 @@ impl Lane {
 
     /// Follows another list that has `main.next` in turn.
     fn follow(&mut self, main: &Lane) {
-        self.find(main);
+        self.find(main, 0.0);
         self.begins = self.position - self.start_of(self.next);
     }
 
-    fn find(&mut self, main: &Lane) {
+    /// Continues where `old`, the same stream in another quality, was. Its list may be old, when a slow segment was
+    /// fetched in the meantime. In a live stream the end has then moved on by as much as the time that has passed.
+    fn replace(&mut self, old: &Lane) {
+        let gone = self.loaded.saturating_duration_since(old.loaded).as_secs_f64();
+        let whole = (gone / old.target()).floor() * old.target();
+        self.find(old, if old.list.ended { 0.0 } else { whole });
+        self.begins = self.position - self.start_of(self.next);
+    }
+
+    /// `gone`: how much older the other list is, in seconds.
+    fn find(&mut self, main: &Lane, gone: f64) {
         if self.list.placed {
             let number = self.dates().take_while(|d| d.1 <= main.position + 0.01).last().map_or(self.list.first, |d| d.0);
             return self.go(number, main.position);
@@ -588,11 +598,17 @@ impl Lane {
         if let Some(date) = date && let Some(own) = self.dates().take_while(|d| d.1 <= date + 0.01).last() {
             return self.go(own.0, main.position + own.1 - date);
         }
-        let alike = self.list.first.abs_diff(main.list.first) <= 2 && (self.length() - main.length()).abs() < 1.5 * main.target();
+        let most = main.end() + (gone / main.target()).ceil() as u64 + 2;
+        let moved = gone > 0.0 && self.list.first + 2 >= main.list.first && (main.end().saturating_sub(2)..=most).contains(&self.end());
+        let alike = moved || self.list.first.abs_diff(main.list.first) <= 2 && (self.length() - main.length()).abs() < 1.5 * main.target();
         if alike && (self.list.first..self.end()).contains(&main.next) {
             return self.go(main.next, main.position);
         }
-        let wanted = self.length() - (main.length() - start) - self.target();
+        if moved && main.next < self.list.first {
+            // The server no longer has it: the oldest that is left, so that as little as possible is lost.
+            return self.go(self.list.first, main.position + (self.list.first - main.next) as f64 * self.target());
+        }
+        let wanted = self.length() - (main.length() - start) - self.target() - gone;
         let number = self.number_at(wanted);
         self.go(number, main.position + self.start_of(number) - wanted - self.target());
     }
@@ -931,7 +947,7 @@ impl Hls {
             let old = lane.clone();
             lane.take(list, url, started);
             let (crossed, tries) = (lane.crossed, lane.tries);
-            lane.follow(&old);
+            lane.replace(&old);
             (lane.crossed, lane.tries, lane.changed) = (crossed, tries, true);
             if lane.url != old.url {
                 lane.map = None; // The header can have the same name in all variants.
@@ -1538,8 +1554,9 @@ impl Hls {
         // too high.
         let took = if open.paused { (open.last - open.begun).as_secs_f64() } else { busy };
         let short = haste::runs_out(self.supply.left(Instant::now()), length, busy);
-        // Otherwise it may be that the server does not have more than this.
-        let more = self.lanes[0].next + 1 < self.lanes[0].end();
+        // Otherwise it may be that the server does not have more than this. One that says how big the segment
+        // is has all of it. In a live stream the list is as old as the segment was slow, so it says nothing.
+        let more = open.size.is_some() || self.lanes[0].next + 1 < self.lanes[0].end();
         let quality = &mut self.quality;
         quality.tight = if more && busy > haste::TIGHT * length { quality.tight + 1 } else { 0 };
         // A server that sends the segment while it is being made is close to 1.
@@ -1888,4 +1905,35 @@ fn check(data: &[u8], locked: bool, headed: bool, text: bool) -> Result<(), Erro
         _ => return Ok(()),
     };
     Err(kind.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Six seconds each, from `first`, fetched `at`.
+    fn lane(first: u64, count: u64, at: Instant) -> Lane {
+        let parts: String = (0..count).map(|n| format!("#EXTINF:6,\n{}.ts\n", first + n)).collect();
+        let text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:{first}\n{parts}");
+        let url = Url::parse("http://a/l").unwrap();
+        let Ok(Playlist::Media(list)) = playlist::parse(text.as_bytes()) else { panic!("{text}") };
+        let mut lane = Lane::new(Role::Picture, 0, None, url.clone());
+        lane.take(list, url, at);
+        lane
+    }
+
+    #[test]
+    fn byte_med_en_gammal_lista_hoppar_inte_over_nagot() {
+        let start = Instant::now();
+        let later = |seconds| start + Duration::from_secs(seconds);
+        // The old one had 4 to 8 and 7 is in turn. The new one came later: first segment, seconds, and where it continues.
+        for (first, seconds, next, position) in [(4, 1, 7, 100.0), (5, 7, 7, 100.0), (7, 18, 7, 100.0), (8, 20, 8, 106.0), (10, 36, 10, 118.0)] {
+            let mut old = lane(4, 5, start);
+            old.go(7, 100.0);
+            let mut new = lane(first, 5 + u64::from(first == 4), later(seconds));
+            new.replace(&old);
+            assert_eq!((new.next, new.position), (next, position), "{first} efter {seconds} s");
+            assert_eq!(new.begins + new.start_of(next), position);
+        }
+    }
 }

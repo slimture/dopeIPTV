@@ -4,6 +4,8 @@ use super::dash::dash;
 use super::mp4::{APART, FMP4, Files, SECONDS, hls};
 use super::nat::{alone, net, server::{Server, file, respond}};
 use super::{check, common::fair, film, watch};
+use dopeplayer::net::{Feed, Options};
+use dopeplayer::player::Source;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -258,6 +260,51 @@ fn avbruten_bit_med_spolning_inspelning_och_direkt() {
                 assert_eq!(seen.stats.stalls, 0);
                 alone(&server);
             });
+        });
+    });
+}
+
+/// With time shift no segment is given up, but the next one is to be the lighter one. While the slow one was
+/// fetched the live list grew old, so it does not say that there is more.
+#[test]
+fn direkt_med_tidsforskjutning_byter_efter_en_langsam_bit() {
+    let case = Case { name: "forskjutet", first: H264.to_vec(), second: H264.to_vec(), pack: vec![], zero: "900", long: "4", dash: false };
+    let files = made(&case);
+    fair(|| {
+        std::thread::scope(|scope| {
+            // The whole list or a window that moves, and the same numbers in both qualities or not.
+            for (window, other, slow) in [(5, 0, 7.0), (2, 0, 7.0), (5, 1000, 7.0), (2, 0, 14.0)] {
+                let files = files.clone();
+                scope.spawn(move || {
+                    let begun = Instant::now();
+                    let server = Server::single(move |r, s| {
+                        if r.path.ends_with("allt.m3u8") {
+                            let last = (2 + begun.elapsed().as_secs() as usize / 4).min(5);
+                            let first = last.saturating_sub(window);
+                            let parts: String = (first..last).map(|n| format!("#EXTINF:4.0,\nallt{n}.ts\n")).collect();
+                            let end = if last == 5 { "#EXT-X-ENDLIST\n" } else { "" };
+                            let number = first + if r.path.starts_with("/b/") { other } else { 0 };
+                            return respond(s, "200 OK", "", format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:{number}\n{parts}{end}").as_bytes());
+                        }
+                        if !is_picture(&r.path) {
+                            return file(r, s, &files[&r.path]);
+                        }
+                        slowly(s, &files[&r.path], if r.path.starts_with("/a/") && !r.path.contains("allt0") { slow } else { 0.4 })
+                    });
+                    let options = Options { timeshift: 64 << 20, ..Options::default() };
+                    let seen = watch(Source::Net(Box::new(Feed::new(&server.url("/m"), options).unwrap())), 1.0, |_, _| {});
+                    let asked = paths(&server);
+                    println!("fönster {window}, {slow} s, andra nummer {other}: {asked:?}, {:?}", seen.stats);
+                    assert_eq!(asked[..2], ["/a/allt0.ts", "/a/allt1.ts"]);
+                    // With other numbers it is only known roughly where it is, and then it is better a little early.
+                    let after = if other > 0 && asked[2] == "/b/allt1.ts" { &asked[3..] } else { &asked[2..] };
+                    // After 14 seconds only 3 and 4 are left in the list, and then it is the oldest of them.
+                    let wanted = &["/b/allt2.ts", "/b/allt3.ts", "/b/allt4.ts"][usize::from(slow > 8.0)..];
+                    assert_eq!(after, wanted, "{window} {other} {slow}");
+                    assert!(seen.error.is_none());
+                    alone(&server);
+                });
+            }
         });
     });
 }

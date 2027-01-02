@@ -11,9 +11,8 @@ downloads, on the [GitHub releases page](https://github.com/slimture/dopeIPTV/re
 
 - The buttons beside Pause go 15 seconds back and forward in a YouTube live stream too.
   In 2.1.1 they changed to another channel.
-- On a network that turns slow, a film or series with several picture qualities changes to
-  a lower one sooner, so that the picture stands still less. So does a live channel without
-  the rewind buffer.
+- On a network that turns slow, a channel, film or series with several picture qualities
+  changes to a lower one sooner, so that the picture stands still less.
 
 ## [2.1.1]
 
