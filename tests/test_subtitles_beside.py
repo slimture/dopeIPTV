@@ -391,3 +391,56 @@ def _shown(tmp_path, mode, langs, files=(), inside=(), selected=None):
 ])
 def test_the_languages_are_taken_in_the_person_s_order(tmp_path, mode, langs, files, inside, selected, shown):
     assert _shown(tmp_path, mode, langs, files, inside, selected) == shown
+
+
+@pytest.mark.parametrize("langs, files, inside, selected, shown", [
+    (("swe",), ("sv", "sv.forced"), (), None, "sv.forced"),
+    (("swe", "eng"), ("en.forced", "sv.forced"), (), None, "sv.forced"),
+    (("swe", "eng"), ("en.forced", "sv"), (), None, "en.forced"),
+    (("swe",), ("sv.forced",), ("eng",), None, "sv.forced"),
+    (("swe", "eng"), ("sv.forced",), ("eng forced",), "eng forced", "sv.forced"),
+    (("swe",), ("sv.forced",), ("swe forced",), "swe forced", "swe forced"),     # the film's own first
+    (("swe", "eng"), ("en.forced",), ("swe forced",), "swe forced", "swe forced"),
+    (("swe",), ("sv", "en.forced", "forced"), (), None, None),                   # none in the language
+    ((), ("sv.forced",), (), None, None),                                        # no language chosen
+    (("swe",), (), ("swe", "eng forced"), "eng forced", "eng forced"),           # what the player chose stays
+])
+def test_only_forced_takes_the_file_marked_so(tmp_path, langs, files, inside, selected, shown):
+    assert _shown(tmp_path, "forced", langs, files, inside, selected) == shown
+
+
+def test_only_forced_leaves_one_of_the_same_film_named_otherwise(tmp_path):
+    (tmp_path / "Film (Director Cut).sv.forced.srt").write_text(SRT)
+    assert _shown(tmp_path, "forced", ("swe",)) is None
+
+
+@needs_player
+def test_the_player_shows_a_whole_file_marked_forced(tmp_path):
+    """Chosen by its number, its lines are drawn though the player shows
+    forced subtitles alone."""
+    film = _film(tmp_path, ".sv.srt", ".sv.forced.srt", name="Film")
+    core = playing_core()
+    try:
+        core["sub-forced-events-only"] = True
+        core["slang"] = "swe,sv"
+        core["sid"], core["sub-visibility"] = "auto", True
+        core.play(film)
+        assert until(lambda: core.track_list)
+        b = _looked(beside.for_play(film, []))
+        b.poll(core)
+
+        def subs():
+            return [t for t in core.track_list if t["type"] == "sub"]
+        assert until(lambda: len(subs()) == 2) and not any(t["selected"] for t in subs())
+        (signs,) = [t for t in subs() if b.forced(t)]
+        assert signs["external-filename"].endswith(".sv.forced.srt")
+        core["sid"] = signs["id"]
+        core.pause = True
+
+        def drawn():
+            return core._player.still() != core._player.still(text=False)
+        assert until(drawn, 5), "no words on the picture"
+        core["sid"] = "auto"                    # left to the player, it knows none marked so
+        assert until(lambda: not drawn(), 5)
+    finally:
+        core.terminate()

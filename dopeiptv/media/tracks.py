@@ -259,6 +259,10 @@ class TracksMixin:
                 # Captions come with the first words said, after any silence.
                 self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)),
                                    self.CAPTIONS_WAIT_S)
+            elif mode == "forced" and langs and not live:
+                # The player knows a track marked so inside the film; a file
+                # beside it only the app, by its name.
+                self._arm_sub_rule((mode, channel_prefs.all_spellings(langs)))
             return
         set_opt("sid", "auto")
         # The track picked is the one most likely to be turned on: the
@@ -349,6 +353,15 @@ class TracksMixin:
         sel = next((t for t in subs if t.get("selected")), None)
         if near is not None:
             subs = near.choosable(subs)
+        if mode == "forced":
+            # One marked so in the film is the player's own to choose, unless
+            # a file beside it is in a language wanted more.
+            signs = [(at, near is None or not near.forced(t), n) for n, t in enumerate(subs)
+                     if _only_signs(t, near) and (at := _language_place(t, langs)) is not None]
+            best = min(signs, key=lambda s: (s[0], not s[1], s[2]), default=None)
+            if best is not None and not best[1]:
+                _show_track(self, m, sel, subs[best[2]])
+            return
         # The first in the language wanted most. Only the signs in a better
         # one ("forced") are no reason to pass by all that is said.
         spoken = [(at, n) for n, t in enumerate(subs) if (at := _language_place(t, langs)) is not None]
